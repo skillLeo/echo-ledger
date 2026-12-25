@@ -29,7 +29,7 @@ use Throwable;
 
 /**
  * `POST /api/internal/madad/calls/agreement` (docs/MADAD_API.md): what both sides said yes to in a call, saved in the file
- * of that call as one version of an agreement, whole and once.
+ * of that call as one version of an agreement, whole and once; and that it is agreed no more.
  *
  * Whose it is and into which file it goes is read from the server's own row of the call and never from the message. What
  * was said stands in the sealed columns only: no refusal here repeats a word of it, so none reaches a log.
@@ -94,8 +94,8 @@ final class CallAgreementController extends Controller
     }
 
     /**
-     * @param  array{call: string, file_v: int, langs: non-empty-list<string>, at: CarbonImmutable, points: non-empty-list<DealPoint>}  $sent
-     * @return array{saved: bool, agreement: string, version: int}
+     * @param  array{call: string, file_v: int, langs: non-empty-list<string>, at: CarbonImmutable, points: list<DealPoint>}  $sent
+     * @return array{saved: bool, agreement: string|null, version: int|null}
      */
     private function save(MadadCall $call, User $person, array $sent): array
     {
@@ -105,7 +105,7 @@ final class CallAgreementController extends Controller
         // waits here, and then sees what was saved.
         DB::table('workspaces')->where('id', $keys['workspace_id'])->sharedLock()->value('id');
         DB::table('users')->where('id', $keys['user_id'])->sharedLock()->value('id');
-        $recording = CaptureSession::acrossPeople()->where($keys)->whereKey($callId)->sharedLock()->first(['id', 'client_id', 'status', 'created_at', 'started_at', 'ended_at']);
+        $recording = CaptureSession::acrossPeople()->where($keys)->whereKey($callId)->sharedLock()->first(['id', 'workspace_id', 'user_id', 'client_id', 'status', 'created_at', 'started_at', 'ended_at']);
         $call = MadadCall::acrossPeople()->where($keys)->whereKey($callId)->lockForUpdate()->first();
         if ($recording === null || $call === null) {
             throw self::unknownCall();
@@ -114,6 +114,12 @@ final class CallAgreementController extends Controller
         $goesOn = CallTicket::runs($recording->status, $recording->created_at) || $recording->ended_at?->gte($late) === true;
         if (! $goesOn || $call->ticket_ends_at === null || $call->ticket_ends_at->lt($late)) {
             throw new ApiError(409, 'call_over', 'This call ended too long ago.');
+        }
+        $at = $sent['at']->utc()->format('Y-m-d\TH:i:s.u\Z');
+        // Nothing of this call is agreed any more. That asks for no file: another one may have been chosen since, and what the
+        // call agreed goes in each of them.
+        if ($sent['points'] === []) {
+            return self::answer(false, ProjectFacts::takeBackOfCall($recording, until: $at));
         }
         $file = $call->client_id === null ? null : Client::acrossPeople()->where($keys)->whereKey($call->client_id)->lockForUpdate()->value('id');
         if (! is_string($file)) {
@@ -125,7 +131,6 @@ final class CallAgreementController extends Controller
         self::assertOfFile($sent['points'], [...$keys, 'client_id' => $file]);
 
         $door = ProjectFacts::of($file, $keys['workspace_id'], $keys['user_id']);
-        $at = $sent['at']->utc()->format('Y-m-d\TH:i:s.u\Z');
         $newest = [];
         $lastHere = null;
         foreach ($door->agreements() as $agreement) { // the newest first
@@ -152,8 +157,7 @@ final class CallAgreementController extends Controller
             ?? array_find($open, static fn (array $a): bool => array_any($a['lines']['points'], static fn (array $old): bool => self::placeOf($old, $points) !== null));
         if ($previous !== null) {
             $points = self::together($previous['lines']['points'], $points, $callId);
-            $values = static fn (array $of): array => array_column($of, 'value');
-            if ($values($points) === $values($previous['lines']['points'])) {
+            if (self::sayTheSame($points, $previous['lines']['points'])) {
                 return self::answer(false, $previous);
             }
         }
@@ -182,12 +186,12 @@ final class CallAgreementController extends Controller
     }
 
     /**
-     * @param  array{id: string, version: int, ...}  $agreement
-     * @return array{saved: bool, agreement: string, version: int}
+     * @param  array{id: string, version: int, ...}|null  $agreement
+     * @return array{saved: bool, agreement: string|null, version: int|null}
      */
-    private static function answer(bool $saved, array $agreement): array
+    private static function answer(bool $saved, ?array $agreement): array
     {
-        return ['saved' => $saved, 'agreement' => $agreement['id'], 'version' => $agreement['version']];
+        return ['saved' => $saved, 'agreement' => $agreement['id'] ?? null, 'version' => $agreement['version'] ?? null];
     }
 
     /**
@@ -238,9 +242,9 @@ final class CallAgreementController extends Controller
     /**
      * The topics as this file knows them. A name that is not one of its own is left out: the point keeps its words.
      *
-     * @param  non-empty-list<DealPoint>  $points
+     * @param  list<DealPoint>  $points
      * @param  list<array{id: string, slug: string, ...}>  $topics
-     * @return non-empty-list<DealPoint>
+     * @return list<DealPoint>
      */
     private static function withTopics(array $points, array $topics): array
     {
@@ -274,17 +278,36 @@ final class CallAgreementController extends Controller
     }
 
     /**
-     * Which of [$points] is about the same thing: the same topic, or the same name for one that came up in a call before
-     * the file had a topic for it.
+     * Which of [$points] is about the same thing: the same topic of the file, or the same name when one of the two came up
+     * before the file had a topic for it.
      *
      * @param  DealPoint  $point
      * @param  array<int, DealPoint>  $points
      */
     private static function placeOf(array $point, array $points): ?int
     {
-        $name = static fn (array $of): string => mb_strtolower(trim($of['words']['en'][0]));
+        return array_find_key($points, static fn (array $other): bool => $point['topic'] !== null && $other['topic'] !== null
+            ? $point['topic'] === $other['topic'] : self::name($point) === self::name($other));
+    }
 
-        return array_find_key($points, static fn (array $other): bool => ($point['topic'] !== null && $point['topic'] === $other['topic']) || $name($point) === $name($other));
+    /** @param  DealPoint  $point */
+    private static function name(array $point): string
+    {
+        return mb_strtolower($point['words']['en'][0]);
+    }
+
+    /**
+     * Whether nothing changed: every point is about the same topic, has the same name in each language, and the same value
+     * with its unit. "Price 5,000" is not "deposit 5,000".
+     *
+     * @param  list<DealPoint>  $new
+     * @param  list<DealPoint>  $old
+     */
+    private static function sayTheSame(array $new, array $old): bool
+    {
+        $all = static fn (array $points): array => array_map(static fn (array $point): array => [$point['topic'], array_map(static fn (array $words): string => $words[0], $point['words']), $point['value']], $points);
+
+        return $all($new) === $all($old);
     }
 
     /**
@@ -314,7 +337,7 @@ final class CallAgreementController extends Controller
     /**
      * The message, or 422. Only what is named here is taken. A refusal names the place, never what was sent.
      *
-     * @return array{call: string, file_v: int, langs: non-empty-list<string>, at: CarbonImmutable, points: non-empty-list<DealPoint>}
+     * @return array{call: string, file_v: int, langs: non-empty-list<string>, at: CarbonImmutable, points: list<DealPoint>}
      */
     private static function read(mixed $body): array
     {
@@ -330,21 +353,21 @@ final class CallAgreementController extends Controller
         if (! is_int($version) || $version < 0) {
             throw self::refused('file_v is the number of the choice of a file, as in the ticket; 0 without one.');
         }
-        $languages = $body['langs'] ?? null;
+        $items = $body['items'] ?? null;
+        $languages = $body['langs'] ?? ($items === [] ? self::LANGUAGES : null); // nothing is written, so no card has a language
         if (! is_array($languages) || $languages === [] || ! array_is_list($languages) || array_diff_key($languages, self::LANGUAGES) !== []
             || array_filter($languages, static fn (mixed $l): bool => ! in_array($l, self::LANGUAGES, true)) !== [] || array_unique($languages) !== $languages) {
             throw self::refused('langs lists the languages of the card, each once: en, ar, ur.');
         }
         $at = self::time($body['agreed_at'] ?? null) ?? throw self::refused('agreed_at is a date and time with its offset.');
-        $items = $body['items'] ?? null;
-        if (! is_array($items) || $items === [] || ! array_is_list($items) || count($items) > self::MOST_POINTS) {
-            throw self::refused('items is a list of 1 to '.self::MOST_POINTS.' points.');
+        if (! is_array($items) || ! array_is_list($items) || count($items) > self::MOST_POINTS) {
+            throw self::refused('items is a list of at most '.self::MOST_POINTS.' points; an empty one takes back what this call agreed.');
         }
         $points = [];
         foreach ($items as $place => $item) {
             $no = 'items '.($place + 1);
             $point = self::point($item, $callId, $no);
-            if (self::placeOf($point, $points) !== null) {
+            if (array_any($points, static fn (array $other): bool => $other['topic'] === $point['topic'] || self::name($other) === self::name($point))) {
                 throw self::refused("{$no}: this topic stands there twice.");
             }
             $points[] = $point;
