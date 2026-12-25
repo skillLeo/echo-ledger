@@ -13,6 +13,7 @@ pub mod practice_mic;
 pub mod protocol;
 pub mod seam;
 pub mod shared;
+pub mod sound_time;
 pub mod stream;
 pub mod terms;
 

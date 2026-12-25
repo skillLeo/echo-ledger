@@ -20,6 +20,7 @@ use super::protocol::{
     ASSEMBLYAI_FORCE_ENDPOINT, ASSEMBLYAI_KEEPALIVE, ASSEMBLYAI_TERMINATE, SONIOX_END_OF_AUDIO, SONIOX_KEEPALIVE, SonioxLines, SttEvent, assemblyai_session_seconds,
     elevenlabs_audio_message, parse_assemblyai, parse_elevenlabs, provider_error_text,
 };
+use super::sound_time::SoundTime;
 use crate::net::models::Grant;
 use crate::net::pinning::public_tls_config;
 
@@ -441,6 +442,13 @@ async fn stream_socket(
 
     let mut started = false;
     let mut pending: Vec<u8> = Vec::new();
+    // The engine times its words by the sound it got; they leave here timed by the sound this socket was given.
+    let sound = std::sync::Mutex::new(SoundTime::default());
+    let sound_time = || sound.lock().unwrap_or_else(|p| p.into_inner());
+    let on_event = &|event: SttEvent| {
+        let event = sound_time().timed(event);
+        on_event(event);
+    };
     // Before Begin: live sessions keep one second (more, sent at once, leaves a provider throttled to about 1.25x real
     // time catching up for four times as long); dictation keeps ten, its first words being the result.
     let max_buffer = pre_begin_bytes(frame_bytes, options.pre_begin);
@@ -577,6 +585,7 @@ async fn stream_socket(
                                     let whole = pending.len() - pending.len() % frame_bytes;
                                     for frame in pending[..whole].chunks(frame_bytes) {
                                         send_audio(&mut tx, protocol, frame).await?;
+                                        sound_time().sent(frame.len());
                                         waits.sent(frame);
                                         probe_sent(&options, frame);
                                     }
@@ -602,13 +611,16 @@ async fn stream_socket(
             audio = pcm.recv(), if !terminating => {
                 match audio {
                     // No feature listens: the audio stays on this computer (KeepAlive keeps the session).
-                    Some(_) if !options.audio_open() => {}
+                    Some(bytes) if !options.audio_open() => {
+                        sound_time().left_out(pending.len(), bytes.len());
+                    }
                     Some(bytes) => {
                         pending.extend_from_slice(&bytes);
                         if started {
                             while pending.len() >= frame_bytes {
                                 let frame: Vec<u8> = pending.drain(..frame_bytes).collect();
                                 send_audio(&mut tx, protocol, &frame).await?;
+                                sound_time().sent(frame.len());
                                 waits.sent(&frame);
                                 probe_sent(&options, &frame);
                                 last_sent = tokio::time::Instant::now();
@@ -616,6 +628,7 @@ async fn stream_socket(
                         } else if pending.len() > max_buffer {
                             let excess = pending.len() - max_buffer;
                             pending.drain(..excess);
+                            sound_time().left_out(0, excess);
                         }
                     }
                     None => {
@@ -686,6 +699,7 @@ async fn stream_socket(
                 // ElevenLabs closes after 15 s without frames; keep the session alive with silence.
                 if pending.is_empty() {
                     send_audio(&mut tx, protocol, &vec![0u8; frame_bytes]).await?;
+                    sound_time().added(frame_bytes);
                 }
             }
         }
@@ -936,7 +950,7 @@ type WsStream = futures_util::stream::SplitStream<tokio_tungstenite::WebSocketSt
 /// own) the wait after an answer is STOP_GRACE_FIRST, then STOP_GRACE; never past TERMINATE_WAIT. A provider that
 /// answers the end's commit more than STOP_GRACE_FIRST after an earlier answer loses that last answer: the limit of
 /// telling answers apart by order. Then the socket is closed.
-async fn last_answers(rx: &mut WsStream, tx: &mut WsSink, waits: &mut CaptionWait, on_event: &(impl Fn(SttEvent) + Send + 'static)) {
+async fn last_answers(rx: &mut WsStream, tx: &mut WsSink, waits: &mut CaptionWait, on_event: &impl Fn(SttEvent)) {
     let protocol = Protocol::ElevenLabsRealtime;
     waits.forced_end();
     let cap = tokio::time::Instant::now() + TERMINATE_WAIT;
