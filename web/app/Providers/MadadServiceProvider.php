@@ -15,9 +15,7 @@ use App\Http\Middleware\RecordAppVersion;
 use App\Http\Middleware\RefuseUnsavedCalls;
 use App\Http\Middleware\TouchDevice;
 use App\Http\Middleware\VerifyAssistRelay;
-use App\Models\Transcript;
 use App\Services\Madad\CompanyRoom;
-use App\Services\Madad\ComparedAfterCall;
 use Filament\Http\Middleware\AuthenticateSession;
 use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
 use Illuminate\Cookie\Middleware\EncryptCookies;
@@ -65,7 +63,6 @@ final class MadadServiceProvider extends ServiceProvider
         if (config('madad.open') === true && ! $this->app->routesAreCached()) {
             self::load(base_path('routes/madad'));
         }
-        Transcript::saved(ComparedAfterCall::transcriptSaved(...)); // what the call leaves to check; asks nothing while the door is shut
     }
 
     /** Reads every card's file in [$folder], each behind the locks of its kind. */

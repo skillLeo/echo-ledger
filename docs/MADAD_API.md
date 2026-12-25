@@ -226,6 +226,71 @@ relay, and there must be only one: a second one could miss the new key for up to
 For a stolen key: make a new one, then "End the old key now". The old one ends at the server at once, and at the relay with
 its next look, within 10 minutes. Until then calls have captions without checks.
 
+## MA-12
+
+What a call leaves for its person to check. After the call the best transcript is laid beside what stood on the screen. Where a
+price, a percent, a date or a "not" differs, that is a point: "listen again". There are at most five, money first. The best
+transcript is only the better hearing, not the truth, so nothing in a transcript is changed here.
+
+Nobody starts it. The lines of the call do when they are kept (MA-12b), and so does the first look at the list when there are
+none. It waits for the best transcript, and at most ten minutes for a second engine that listens again.
+
+### `GET /api/madad/calls/{session}/to-confirm`
+
+`{session}` is the recording's id. Needs the right `library:read` and the flag `md_window`.
+
+```json
+{
+  "state": "done",
+  "points": [
+    {"id": "9f2c51d07ab3e846", "side": "them", "at_ms": 754200, "kind": "amount", "screen": "4,500 SAR", "transcript": "4,000 SAR", "why": "differs"}
+  ],
+  "answered": 1
+}
+```
+
+- `state`: `waiting` (the best transcript is still to come, or the two are being compared: ask again later), `done`, or `none`
+  (nothing to compare: no captions, no transcript, or it failed). `points` is empty unless it is `done`.
+- `points`: those still open. `done` with no points and `answered: 0` means that nothing differed.
+- `side`: `me`, `them`, or `both` when one microphone heard everybody. `at_ms` is where to play from.
+- `kind`: `amount`, `per`, `percent`, `date`, `weekday`, `month`, `day`, `event`, `time`, `prayer`, `duration`, `not`, `number` or
+  `code`. Show a kind you do not know without a name.
+- `screen`, `transcript`: the words of each. `null`: it has none for this place.
+- `why`: `differs`, `only_on_the_screen`, `only_in_the_transcript` or `was_never_cleared` (the screen never said "clear"). The last
+  one needs the lines of the call.
+- `answered`: how many points were answered already.
+
+A point goes away when it is answered, and when its words in the transcript are written anew. When another transcript becomes
+the best one, the two are compared again. An answer about the same place (one side, one kind, within a second) still counts, so
+nobody is asked twice.
+
+### `PUT /api/madad/calls/{session}/to-confirm/{point}`
+
+Which one was right. Needs the right `sessions:write` and the flag `md_window`.
+
+```json
+{"right": "transcript"}
+```
+
+`right` is `screen`, `transcript` or `neither`, and `null` takes the answer back. It has to be there. `200` is the list as above,
+without the point. An answer changes no transcript: a person who wants it put right there edits its line.
+
+| Answer | When | The app |
+|---|---|---|
+| `404 not_found` | The person does not have the call window (`md_window`) now | hides the list |
+| `404 session_not_found` | Not the person's own recording in this workspace, or deleted | hides the list |
+| `403 not_allowed` | `PUT` only: the person may only view in this workspace | shows the list without its buttons |
+| `404 point_not_found` | `PUT` only: compared again meanwhile, and the point is gone | reads the list again |
+| `422 validation_failed` | `PUT` only: `right` is missing or another word | is a mistake in the app |
+
+The points hang on the live transcript, sealed, and go with it in every way a recording can go. They are not in the person's
+export: both transcripts they come from are. In the server's own code `App\Services\Madad\ComparedAfterCall` has `of($recording)`
+and `answer($recording, $id, $right)`, for the page of a recording.
+
+The weekly numbers (MA-13a) are counted with it, once in the life of a call, in the week it began, and only for a call whose
+lines were kept: `clear_checked` and `clear_wrong` for each language, and `final_checked` and `final_same` for the first ear of
+a translated call. They hold no word of the call.
+
 ## MA-12b
 
 What stood on the screen stays with the recording: the last record of every line of a captioned call, as
@@ -263,6 +328,8 @@ captions.
 | `413 too_large` | More than 8 MB | throws them away |
 | `422 validation_failed` | `errors` names the place, such as `lines.3.heard.text`, never what stands there | throws them away |
 | `401`, `429`, any `5xx`, no answer at all | Signed out, too many at once, the server's own trouble, no internet | comes again, for 14 days |
+
+When they are kept, the best transcript is compared with them (MA-12).
 
 They hang on the live transcript, packed and sealed. They go with it in every way a recording can go, stay when only the sound
 is deleted, and stand in the person's own export as `live-captions-records.json`. Records that cannot be opened never stop an

@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace App\Services\Health;
 
 use App\Jobs\AssembleRecordingJob;
-use App\Jobs\CompareAfterCallJob;
 use App\Jobs\BuildAssistPrepJob;
+use App\Jobs\CompareAfterCallJob;
 use App\Jobs\DescribeScreenJob;
 use App\Jobs\DoubleCheckJob;
 use App\Jobs\EngineFallbackJob;

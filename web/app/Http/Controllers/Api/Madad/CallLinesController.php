@@ -25,7 +25,7 @@ final class CallLinesController extends Controller
         $recording = CaptureSession::query()->where('workspace_id', $device->workspace_id)->where('user_id', $device->user_id)->findOrFail($session);
         $kept = $lines->keep($recording, (string) $request->getContent());
         if ($kept['kept']) {
-            CompareAfterCallJob::start($recording->id);
+            CompareAfterCallJob::dispatch($recording->id);
         }
 
         return response()->json(['lines' => $kept['lines'], 'contract' => $kept['contract']], $kept['kept'] ? 201 : 200)->header('Cache-Control', 'no-store, private');

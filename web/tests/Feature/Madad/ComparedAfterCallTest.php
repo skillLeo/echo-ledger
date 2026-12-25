@@ -1,0 +1,592 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Enums\TranscriptErrorCode;
+use App\Enums\TranscriptKind;
+use App\Enums\TranscriptStatus;
+use App\Jobs\CompareAfterCallJob;
+use App\Models\CaptureSession;
+use App\Models\Device;
+use App\Models\MadadNumber;
+use App\Models\MadadScreenNumber;
+use App\Models\Transcript;
+use App\Services\Madad\ComparedAfterCall;
+use App\Services\Retranscriber;
+use App\Services\TranscriptEditor;
+use App\Services\TranscriptStore;
+use App\Stt\Data\NormalizedTranscript;
+use App\Stt\Data\Segment;
+use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Database\QueryException;
+use Illuminate\Log\Events\MessageLogged;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Queue;
+use Tests\Feature\Security\Support\SecurityFixtures as Fx;
+use Tests\TestCase;
+
+/*
+| What a call leaves for its person to check (docs/MADAD_API.md, MA-12): the best transcript beside what stood on the screen,
+| on its real way: the app sends the captions and their lines, the engine's result is stored, and the person asks for the list.
+| How the two are laid beside each other is ToConfirmTest's.
+*/
+
+require_once __DIR__.'/Support/madad_routes.php';
+
+beforeEach(function (): void {
+    Fx::fakeRecordingsDisk();
+    madadOpen(base_path('routes/madad'));
+    madadFlag('md_window', true);
+    $this->device = Fx::device();
+});
+
+afterEach(fn () => Fx::cleanupDisks());
+
+/**
+ * Lines as an engine gives them: every word lasts half a second.
+ *
+ * @param  list<array{int, int, string}>  $lines  channel, start, words
+ * @return list<array<string, mixed>>
+ */
+function heardLines(array $lines, string $language = 'en'): array
+{
+    return array_map(static function (array $line) use ($language): array {
+        [$channel, $start, $text] = $line;
+        $words = [];
+        foreach (explode(' ', $text) as $n => $word) {
+            $words[] = ['text' => $word, 'start_ms' => $start + 500 * $n, 'end_ms' => $start + 500 * ($n + 1), 'confidence' => 0.9];
+        }
+
+        return ['channel' => $channel, 'start_ms' => $start, 'end_ms' => $start + 500 * count($words), 'text' => $text, 'words' => $words, 'language' => $language];
+    }, $lines);
+}
+
+/** A call of 20 minutes, so no second engine listens to it for its length. */
+function calledFor(object $test, array $attributes = []): CaptureSession
+{
+    return Fx::session($test->device->user, $test->device, ['workspace_id' => $test->device->workspace_id, 'duration_ms' => 1_200_000, 'transcribe' => true, ...$attributes]);
+}
+
+/** The person's app asks, as itself. */
+function appOf(Device $device): TestCase
+{
+    app('auth')->forgetGuards();
+
+    return test()->withToken(Fx::token($device));
+}
+
+/** The app sends its live captions, as they stood on the screen. */
+function sendCaptions(object $test, CaptureSession $call, array $lines, string $language = 'en', string $provider = 'soniox'): void
+{
+    appOf($test->device)->postJson("/api/sessions/{$call->id}/transcripts", ['kind' => 'live', 'provider' => $provider, 'language' => $language, 'segments' => heardLines($lines, $language)])->assertCreated();
+}
+
+/**
+ * The app sends the last record of every line: what the first ear heard, what stood there in the end, and that it was clear.
+ *
+ * @param  list<array{int, int, string}>  $shown
+ * @param  list<array{int, int, string}>|null  $heard  the same as shown, unless the checks put something right
+ */
+function sendRecords(object $test, CaptureSession $call, array $shown, string $language = 'en', ?array $heard = null, bool $translated = true): void
+{
+    $lines = [];
+    foreach ($shown as $n => [$channel, $start, $text]) {
+        $side = $channel === 2 ? 'them' : 'me';
+        $lines[] = ['id' => "{$side}-".($n + 1), 'side' => $side, 'n' => $n + 1, 'rev' => 3, 'state' => 'clear', 'start_ms' => $start, 'end_ms' => $start + 500 * count(explode(' ', $text)),
+            'lang' => $language, 'ears' => 2, 'heard' => ['text' => ($heard ?? $shown)[$n][2]], 'shown' => ['text' => $text, 'from' => 'ear1'], ...($translated ? ['translation' => ['lang' => 'ur', 'text' => '…', 'state' => 'settled']] : []),
+            'facts' => [['id' => "{$side}-".($n + 1).'/f1', 'kind' => 'number', 'state' => 'clear', 'in_shown' => [0, mb_strlen($text)]]]];
+    }
+    appOf($test->device)->putJson("/api/madad/calls/{$call->id}/lines", ['contract' => '1.3.0', 'lines' => $lines])->assertCreated();
+}
+
+/** The engine's result for the whole recording is stored, as the server does it for every recording. */
+function bestTranscript(CaptureSession $call, array $lines, string $language = 'en', TranscriptKind $kind = TranscriptKind::Final): Transcript
+{
+    $transcript = $call->transcripts()->firstOrCreate(['kind' => $kind], ['provider' => 'assemblyai', 'status' => TranscriptStatus::Processing, 'language' => $language]);
+    $segments = array_map(Segment::fromArray(...), array_map(static fn (array $row): array => ['speaker' => $row['channel'] === 2 ? 'Client' : 'Me'] + $row, heardLines($lines, $language)));
+
+    return app(TranscriptStore::class)->complete($transcript, new NormalizedTranscript('', $segments, $language, []));
+}
+
+/** @return array<string, mixed> what the person's app gets; it asks again while it is told to wait, as the first look may start the work */
+function toConfirm(object $test, CaptureSession $call): array
+{
+    $list = firstLook($test, $call);
+
+    return $list['state'] === 'waiting' ? firstLook($test, $call) : $list;
+}
+
+/** @return array<string, mixed> */
+function firstLook(object $test, CaptureSession $call): array
+{
+    return appOf($test->device)->getJson("/api/madad/calls/{$call->id}/to-confirm")->assertOk()->assertHeader('Cache-Control', 'no-store, private')->json();
+}
+
+/** @return array<string, mixed> the same, after one was answered */
+function answerPoint(object $test, CaptureSession $call, string $point, ?string $right): array
+{
+    return appOf($test->device)->putJson("/api/madad/calls/{$call->id}/to-confirm/{$point}", ['right' => $right])->assertOk()->assertHeader('Cache-Control', 'no-store, private')->json();
+}
+
+/** @return list<array{string, string|null, string|null}> kind, screen, transcript */
+function shortPoints(array $list): array
+{
+    return array_map(static fn (array $point): array => [$point['kind'], $point['screen'], $point['transcript']], $list['points']);
+}
+
+const PRICE_ON_SCREEN = [[2, 0, 'The website costs 50,000 riyals.'], [1, 6000, 'We start on 13 March.']];
+
+const PRICE_AND_DATE = [[2, 0, 'The website costs 15,000 riyals.'], [1, 6000, 'We start on 30 March.']];
+
+const PRICE_POINTS = [['amount', '50,000 riyals', '15,000 riyals'], ['date', '13 March', '30 March']];
+
+describe('the points of a call', function (): void {
+    it('are exactly the three planted mistakes, each with the second to play from', function (string $language, bool $withRecords): void {
+        $story = json_decode((string) file_get_contents(base_path('tests/Unit/Madad/to-confirm-calls.json')), true, flags: JSON_THROW_ON_ERROR)['calls'][$language];
+        $screen = $story['screen'];
+        foreach ($story['mistakes'] as $line => $words) {
+            $screen[(int) $line][2] = $words;
+        }
+        $call = calledFor($this);
+
+        expect(toConfirm($this, $call))->toBe(['state' => 'none', 'points' => [], 'answered' => 0]);
+        sendCaptions($this, $call, $screen, $language);
+        if ($withRecords) {
+            sendRecords($this, $call, $screen, $language);
+        }
+        expect(toConfirm($this, $call))->toBe(['state' => 'waiting', 'points' => [], 'answered' => 0]);
+        bestTranscript($call, $story['best']['in words'], $language);
+
+        $list = toConfirm($this, $call);
+        expect($list['state'])->toBe('done')->and($list['answered'])->toBe(0)
+            ->and(array_map(static fn (array $point): array => array_values(array_diff_key($point, ['id' => true])), $list['points']))
+            ->toBe(array_map(static fn (array $p): array => [$p[0], $p[1], $p[2], $p[3], $p[4], str_replace(' ', '_', $p[5])], $story['points']))
+            ->and(array_unique(array_column($list['points'], 'id')))->toHaveCount(3)
+            ->and(array_keys($list['points'][0]))->toBe(['id', 'side', 'at_ms', 'kind', 'screen', 'transcript', 'why']);
+    })->with(['en', 'ar', 'ur'])->with(['with its captions alone' => false, 'with the records of its lines' => true]);
+
+    it('are none when the screen was right', function (): void {
+        $call = calledFor($this);
+        sendCaptions($this, $call, PRICE_AND_DATE);
+        sendRecords($this, $call, PRICE_AND_DATE);
+        bestTranscript($call, PRICE_AND_DATE);
+
+        expect(toConfirm($this, $call))->toBe(['state' => 'done', 'points' => [], 'answered' => 0]);
+    });
+
+    it('are five at most', function (): void {
+        $call = calledFor($this);
+        $price = static fn (int $riyals): array => array_map(static fn (int $n): array => [2, $n * 10_000, 'Part '.chr(65 + $n).' costs '.($riyals + $n * 100).' riyals.'], range(0, 7));
+        sendCaptions($this, $call, $price(1000));
+        bestTranscript($call, $price(5000));
+
+        expect(toConfirm($this, $call)['points'])->toHaveCount(5);
+    });
+
+    it('are what stood on the screen in the end, when the records of the lines come later', function (): void {
+        $call = calledFor($this);
+        sendCaptions($this, $call, PRICE_ON_SCREEN);
+        bestTranscript($call, PRICE_AND_DATE);
+        expect(shortPoints(toConfirm($this, $call)))->toBe(PRICE_POINTS);
+
+        // The checks had put the price right on the screen; the plain captions do not know that.
+        sendRecords($this, $call, [PRICE_AND_DATE[0], PRICE_ON_SCREEN[1]], heard: PRICE_ON_SCREEN);
+
+        expect(shortPoints(toConfirm($this, $call)))->toBe([PRICE_POINTS[1]]);
+    });
+
+    it('are those of the records, also when these come while the captions alone are compared', function (): void {
+        $call = calledFor($this);
+        sendCaptions($this, $call, PRICE_ON_SCREEN);
+        bestTranscript($call, PRICE_AND_DATE);
+        $runs = 0;
+        DB::listen(function (QueryExecuted $query) use ($call, &$runs): void {
+            if (str_contains($query->sql, 'transcript_line_records') && $runs++ === 0) {
+                sendRecords($this, $call, [PRICE_AND_DATE[0], PRICE_ON_SCREEN[1]], heard: PRICE_ON_SCREEN);
+            }
+        });
+
+        app(ComparedAfterCall::class)->compare($call->refresh());
+
+        expect($runs)->toBeGreaterThan(1)->and(shortPoints(firstLook($this, $call)))->toBe([PRICE_POINTS[1]]);
+    });
+
+    it('wait for a transcript that is still to come, and are none where there is nothing to compare', function (): void {
+        $call = calledFor($this);
+        bestTranscript($call, PRICE_AND_DATE);
+        expect(toConfirm($this, $call)['state'])->toBe('none'); // nothing stood on a screen
+
+        $call = calledFor($this);
+        sendCaptions($this, $call, PRICE_ON_SCREEN);
+        $final = $call->transcripts()->create(['kind' => TranscriptKind::Final, 'provider' => 'assemblyai', 'status' => TranscriptStatus::Processing]);
+        expect(toConfirm($this, $call)['state'])->toBe('waiting');
+        app(TranscriptStore::class)->fail($final, 'No.', TranscriptErrorCode::ProviderRejected);
+        expect(toConfirm($this, $call)['state'])->toBe('none');
+
+        $call = calledFor($this, ['transcribe' => false]);
+        Fx::transcript($call, 'It costs 50,000 riyals.', TranscriptKind::Live);
+        expect(toConfirm($this, $call)['state'])->toBe('none');
+    });
+
+    it('stand in no other answer about the recording', function (): void {
+        $call = calledFor($this);
+        sendCaptions($this, $call, PRICE_ON_SCREEN);
+        bestTranscript($call, PRICE_AND_DATE);
+        expect(toConfirm($this, $call)['points'])->toHaveCount(2);
+
+        foreach (["/api/sessions/{$call->id}", '/api/library', "/api/library/{$call->id}"] as $address) {
+            expect((string) appOf($this->device)->getJson($address)->getContent())->not->toContain('to_confirm')->not->toContain('to-confirm');
+        }
+    });
+});
+
+describe('a second engine', function (): void {
+    beforeEach(function (): void {
+        Queue::fake([CompareAfterCallJob::class]);
+        $this->call = calledFor($this, ['duration_ms' => 60_000]); // so short that it is heard twice
+        sendCaptions($this, $this->call, PRICE_ON_SCREEN);
+        $this->best = $this->call->transcripts()->create(['kind' => TranscriptKind::Final, 'provider' => 'assemblyai', 'status' => TranscriptStatus::Completed, 'language' => 'en',
+            'text' => 'Its words.', 'segments' => heardLines(PRICE_AND_DATE), 'completed_at' => now()]);
+        $this->run = function (): CompareAfterCallJob {
+            $job = (new CompareAfterCallJob($this->call->id))->withFakeQueueInteractions();
+            $job->handle(app(ComparedAfterCall::class));
+
+            return $job;
+        };
+    });
+
+    it('is waited for, and the points come without a mark of its own', function (string $check): void {
+        ($this->run)()->assertReleased(60);
+        expect(toConfirm($this, $this->call)['state'])->toBe('waiting');
+        Queue::assertNothingPushed();
+
+        $this->best->forceFill(['meta' => [$check => ['skipped' => 'no_second_engine']]])->save();
+        ($this->run)()->assertNotReleased();
+        expect(shortPoints(toConfirm($this, $this->call)))->toBe(PRICE_POINTS);
+    })->with(['short_check', 'double_check']);
+
+    it('is not waited for longer than ten minutes', function (): void {
+        $this->travel(9)->minutes();
+        ($this->run)()->assertReleased(60);
+        $this->travel(2)->minutes();
+        ($this->run)()->assertNotReleased();
+        expect(shortPoints(toConfirm($this, $this->call)))->toBe(PRICE_POINTS);
+    });
+});
+
+describe('the job', function (): void {
+    it('starts with the lines of a call and waits for the best transcript: every minute, then every ten, for a day', function (): void {
+        Queue::fake([CompareAfterCallJob::class]);
+        $call = calledFor($this);
+        sendCaptions($this, $call, PRICE_ON_SCREEN);
+        Queue::assertNothingPushed();
+        sendRecords($this, $call, PRICE_ON_SCREEN);
+        Queue::assertPushed(CompareAfterCallJob::class, fn (CompareAfterCallJob $job): bool => $job->recordingId === $call->id && $job->afterCommit === true);
+        $visit = function (int $n) use ($call): CompareAfterCallJob {
+            $job = (new CompareAfterCallJob($call->id))->withFakeQueueInteractions();
+            $job->job->attempts = $n;
+            $job->handle(app(ComparedAfterCall::class));
+
+            return $job;
+        };
+        $visit(1)->assertReleased(60);
+        $visit(14)->assertReleased(60);
+        $visit(15)->assertReleased(600);
+        $visit(159)->assertReleased(600);
+        $visit(160)->assertNotReleased()->assertNotFailed();
+
+        bestTranscript($call, PRICE_AND_DATE);
+        $visit(2)->assertNotReleased();
+        expect(shortPoints(firstLook($this, $call)))->toBe(PRICE_POINTS);
+    });
+
+    it('stops where nothing will come', function (Closure $change): void {
+        $call = calledFor($this);
+        sendCaptions($this, $call, PRICE_ON_SCREEN);
+        $change($call);
+        $job = (new CompareAfterCallJob($call->id))->withFakeQueueInteractions();
+        $job->handle(app(ComparedAfterCall::class));
+        $job->assertNotReleased()->assertNotFailed();
+    })->with([
+        'its transcript failed' => [fn (CaptureSession $call) => $call->transcripts()->create(['kind' => TranscriptKind::Final, 'provider' => 'assemblyai', 'status' => TranscriptStatus::Failed])],
+        'its captions are gone' => [fn (CaptureSession $call) => $call->transcripts()->delete()],
+        'it is kept as audio only' => [fn (CaptureSession $call) => $call->update(['transcribe' => false])],
+        'it is in Trash' => [fn (CaptureSession $call) => $call->delete()],
+        'its person has the window no more' => [fn (CaptureSession $call) => madadFlag('md_window', false)],
+    ]);
+
+    it('is started by a look when nobody else did, once', function (): void {
+        Queue::fake([CompareAfterCallJob::class]);
+        $call = calledFor($this);
+        sendCaptions($this, $call, PRICE_ON_SCREEN);
+        expect(firstLook($this, $call)['state'])->toBe('waiting');
+        Queue::assertNothingPushed(); // the transcript is not here yet
+        bestTranscript($call, PRICE_AND_DATE);
+
+        foreach (range(1, 3) as $ignored) {
+            expect(firstLook($this, $call)['state'])->toBe('waiting');
+        }
+        Queue::assertPushed(CompareAfterCallJob::class, 1);
+    });
+});
+
+describe('an answer', function (): void {
+    beforeEach(function (): void {
+        $this->call = calledFor($this);
+        sendCaptions($this, $this->call, PRICE_ON_SCREEN);
+        bestTranscript($this->call, PRICE_AND_DATE);
+        [$this->price, $this->date] = array_column(toConfirm($this, $this->call)['points'], 'id');
+    });
+
+    it('takes its point away, and nothing else changes', function (string $right): void {
+        $live = fn (): Transcript => Transcript::query()->where('kind', TranscriptKind::Live)->sole();
+        $live()->forceFill(['meta' => ['script_warning' => 'latin'] + $live()->meta])->save();
+        $before = [$this->call->refresh()->getAttributes(), DB::table('transcripts')->orderBy('id')->get(['segments', 'text', 'edited_at'])->all()];
+        $this->travel(3)->minutes();
+
+        $list = answerPoint($this, $this->call, $this->price, $right);
+
+        expect(shortPoints($list))->toBe([PRICE_POINTS[1]])->and($list['answered'])->toBe(1)->and(toConfirm($this, $this->call))->toBe($list)
+            ->and([$this->call->refresh()->getAttributes(), DB::table('transcripts')->orderBy('id')->get(['segments', 'text', 'edited_at'])->all()])->toEqual($before);
+        expect(answerPoint($this, $this->call, $this->date, $right))->toBe(['state' => 'done', 'points' => [], 'answered' => 2])
+            ->and($live()->meta['script_warning'])->toBe('latin');
+    })->with(ComparedAfterCall::RIGHT);
+
+    it('can be taken back and changed, and the last one counts', function (): void {
+        $all = toConfirm($this, $this->call);
+        answerPoint($this, $this->call, $this->price, 'screen');
+        answerPoint($this, $this->call, $this->price, 'neither');
+        expect(Transcript::query()->where('kind', TranscriptKind::Live)->sole()->meta['to_confirm']['answers'])->toHaveCount(1)
+            ->and(Transcript::query()->where('kind', TranscriptKind::Live)->sole()->meta['to_confirm']['answers'][0]['right'])->toBe('neither');
+
+        expect(answerPoint($this, $this->call, $this->price, null))->toBe($all)->and(toConfirm($this, $this->call))->toBe($all);
+    });
+
+    it('is one of the three words, about a point that is there', function (): void {
+        $put = fn (string $point, array $body) => appOf($this->device)->putJson("/api/madad/calls/{$this->call->id}/to-confirm/{$point}", $body);
+
+        foreach ([[], ['right' => 'maybe'], ['right' => ['screen']], ['right' => '']] as $n => $body) {
+            $answer = $put($this->price, $body);
+            // An empty text is null for Laravel: the answer is taken back.
+            $n === 3 ? $answer->assertOk() : $answer->assertUnprocessable()->assertJsonPath('code', 'validation_failed');
+        }
+        $put('0123456789abcdef', ['right' => 'screen'])->assertNotFound()->assertJsonPath('code', 'point_not_found');
+        expect(toConfirm($this, $this->call)['points'])->toHaveCount(2);
+    });
+
+    it('stays when another engine says the same place in other words', function (): void {
+        answerPoint($this, $this->call, $this->price, 'transcript');
+
+        $this->travel(1)->minutes();
+        bestTranscript($this->call, [[2, 200, 'The website is fifteen thousand riyals.'], [1, 6000, 'We start on 30 March.']]);
+
+        $list = toConfirm($this, $this->call);
+        expect(shortPoints($list))->toBe([PRICE_POINTS[1]])->and($list['answered'])->toBe(1)
+            ->and(Transcript::query()->where('kind', TranscriptKind::Live)->sole()->meta['to_confirm']['points'][0]['id'])->not->toBe($this->price);
+    });
+});
+
+it('an answer is about its own point alone, not about another one of the same moment', function (array $screen, array $best): void {
+    $call = calledFor($this);
+    sendCaptions($this, $call, $screen);
+    bestTranscript($call, $best);
+    [$first, $second] = toConfirm($this, $call)['points'];
+    expect(abs($first['at_ms'] - $second['at_ms']))->toBeLessThanOrEqual(1000);
+
+    expect(answerPoint($this, $call, $first['id'], 'screen'))->toBe(['state' => 'done', 'points' => [$second], 'answered' => 1])
+        ->and(answerPoint($this, $call, $second['id'], 'transcript'))->toBe(['state' => 'done', 'points' => [], 'answered' => 2])
+        ->and(answerPoint($this, $call, $first['id'], null))->toBe(['state' => 'done', 'points' => [$first], 'answered' => 1]);
+})->with([
+    'both speak at once' => [[[1, 0, 'I can pay 50,000 riyals.'], [2, 0, 'The website costs 50,000 riyals.']], [[1, 0, 'I can pay 15,000 riyals.'], [2, 0, 'The website costs 15,000 riyals.']]],
+    'a price and a day in one breath' => [[[2, 0, 'Pay 50,000 riyals 13 March.']], [[2, 0, 'Pay 15,000 riyals 30 March.']]],
+]);
+
+describe('when somebody writes in the transcript', function (): void {
+    beforeEach(function (): void {
+        $this->call = calledFor($this);
+        sendCaptions($this, $this->call, [...PRICE_ON_SCREEN, [2, 12_000, 'The deposit is 40% now.']]);
+        $this->best = bestTranscript($this->call, [...PRICE_AND_DATE, [2, 12_000, 'The deposit is paid now.']]);
+        $this->edit = function (int $line, string $text): array {
+            app(TranscriptEditor::class)->edit($this->best->refresh(), [$line => $text], 'Me');
+
+            return shortPoints(toConfirm($this, $this->call));
+        };
+        expect(shortPoints(toConfirm($this, $this->call)))->toBe([PRICE_POINTS[0], ['percent', '40%', null], PRICE_POINTS[1]]);
+    });
+
+    it('a point goes with its words, and comes back with them', function (): void {
+        expect(($this->edit)(0, 'The website costs 16,000 riyals.'))->toBe([['percent', '40%', null], PRICE_POINTS[1]])
+            ->and(($this->edit)(2, 'The deposit is 40% now.'))->toBe([PRICE_POINTS[1]]);
+
+        app(TranscriptEditor::class)->restoreOriginal($this->best->refresh());
+        expect(toConfirm($this, $this->call)['points'])->toHaveCount(3);
+    });
+
+    it('it stays when another word of its line is put right', function (): void {
+        expect(($this->edit)(0, 'The new website costs  15,000 riyals.'))->toHaveCount(3);
+    });
+});
+
+describe('another best transcript', function (): void {
+    it('is compared again', function (): void {
+        $call = calledFor($this);
+        sendCaptions($this, $call, PRICE_ON_SCREEN);
+        bestTranscript($call, PRICE_AND_DATE);
+        expect(toConfirm($this, $call)['points'])->toHaveCount(2);
+
+        $this->travel(1)->minutes();
+        bestTranscript($call, [PRICE_ON_SCREEN[0], PRICE_AND_DATE[1]]); // the same row, written by another run
+
+        expect(shortPoints(toConfirm($this, $call)))->toBe([PRICE_POINTS[1]]);
+    });
+
+    it('that was chosen from the versions is compared when the person looks', function (): void {
+        $call = calledFor($this);
+        sendCaptions($this, $call, PRICE_ON_SCREEN);
+        bestTranscript($call, PRICE_AND_DATE);
+        $other = bestTranscript($call, [PRICE_ON_SCREEN[0], PRICE_AND_DATE[1]], kind: TranscriptKind::Alternate);
+        expect(shortPoints(toConfirm($this, $call)))->toBe(PRICE_POINTS);
+
+        app(Retranscriber::class)->choose($other);
+
+        // Never the points of the version before.
+        expect(firstLook($this, $call))->toBe(['state' => 'waiting', 'points' => [], 'answered' => 0])
+            ->and(shortPoints(firstLook($this, $call)))->toBe([PRICE_POINTS[1]]);
+    });
+
+    it('that came while the two were compared wins', function (): void {
+        $call = calledFor($this);
+        sendCaptions($this, $call, PRICE_ON_SCREEN);
+        $best = bestTranscript($call, PRICE_AND_DATE);
+        DB::table('transcripts')->where('kind', 'live')->update(['meta' => '{}']);
+        // Another run ends between the reading and the keeping.
+        $runs = 0;
+        DB::listen(function (QueryExecuted $query) use ($best, &$runs): void {
+            if (str_contains($query->sql, 'transcript_line_records') && $runs++ === 0) {
+                DB::table('transcripts')->where('id', $best->id)->update(['completed_at' => now()->addMinute()]);
+            }
+        });
+
+        app(ComparedAfterCall::class)->compare($call->refresh());
+
+        expect($runs)->toBeGreaterThan(0)->and(Transcript::query()->where('kind', TranscriptKind::Live)->sole()->meta['to_confirm']['points'] ?? [])->toBe([]);
+    });
+});
+
+describe('the weekly numbers', function (): void {
+    it('are counted once for a call, in the week it was, as numbers alone', function (): void {
+        $call = calledFor($this, ['started_at' => '2026-12-09 10:00:00']);
+        sendCaptions($this, $call, PRICE_ON_SCREEN);
+        bestTranscript($call, PRICE_AND_DATE);
+        expect(toConfirm($this, $call)['points'])->toHaveCount(2)->and(MadadScreenNumber::query()->count() + MadadNumber::query()->count())->toBe(0); // plain captions never said "clear"
+
+        // The first ear heard both wrong, and the checks put the price right.
+        sendRecords($this, $call, [PRICE_AND_DATE[0], PRICE_ON_SCREEN[1]], heard: PRICE_ON_SCREEN);
+        $this->travel(1)->minutes();
+        bestTranscript($call, PRICE_AND_DATE);
+        expect(firstLook($this, $call)['state'])->toBe('waiting')->and(firstLook($this, $call)['state'])->toBe('done'); // compared again, not counted again
+
+        $row = MadadScreenNumber::query()->sole();
+        expect([$row->week->toDateString(), $row->language, $row->clear_checked, $row->clear_wrong])->toBe(['2026-12-07', 'en', 2, 1]);
+        $row = MadadNumber::query()->sole();
+        expect([$row->week->toDateString(), $row->language, $row->engine, $row->job, $row->final_checked, $row->final_same, $row->asked])->toBe(['2026-12-07', 'en', 'soniox-rt-v6', 'ear1', 2, 0, 0]);
+    });
+
+    it('name no engine that is not known for certain', function (string $provider, bool $translated): void {
+        $call = calledFor($this);
+        sendCaptions($this, $call, PRICE_AND_DATE, provider: $provider);
+        sendRecords($this, $call, PRICE_AND_DATE, translated: $translated);
+        bestTranscript($call, PRICE_AND_DATE);
+        toConfirm($this, $call);
+
+        expect(MadadScreenNumber::query()->sole()->only(['clear_checked', 'clear_wrong']))->toBe(['clear_checked' => 2, 'clear_wrong' => 0])->and(MadadNumber::query()->count())->toBe(0);
+    })->with(['another engine' => ['assemblyai', true], 'lines nobody translated' => ['soniox', false]]);
+});
+
+describe('it costs nobody anything', function (): void {
+    it('starts nothing when a transcript is finished or written in, whoever it is', function (): void {
+        $call = calledFor($this);
+        sendCaptions($this, $call, PRICE_ON_SCREEN);
+        Queue::fake([CompareAfterCallJob::class]);
+
+        $best = bestTranscript($call, PRICE_AND_DATE);
+        app(TranscriptEditor::class)->edit($best->refresh(), [0 => 'The website costs 16,000 riyals.'], 'Me');
+
+        Queue::assertNotPushed(CompareAfterCallJob::class);
+    });
+
+    it('keeps nothing for a person whose window went off meanwhile, or for a recording in Trash', function (): void {
+        Queue::fake([CompareAfterCallJob::class]);
+        $kept = fn (): array => array_filter(Transcript::query()->get()->map(fn (Transcript $t): mixed => $t->meta['to_confirm'] ?? null)->all());
+        $call = calledFor($this);
+        sendCaptions($this, $call, PRICE_ON_SCREEN);
+        bestTranscript($call, PRICE_AND_DATE);
+
+        madadFlag('md_window', false);
+        (new CompareAfterCallJob($call->id))->handle(app(ComparedAfterCall::class));
+        madadFlag('md_window', true);
+        $call->delete();
+        (new CompareAfterCallJob($call->id))->handle(app(ComparedAfterCall::class));
+        expect($kept())->toBe([]);
+
+        $call->restore();
+        (new CompareAfterCallJob($call->id))->handle(app(ComparedAfterCall::class));
+        expect($kept())->toHaveCount(1);
+    });
+
+    it('lays an hour of talk beside its captions in seconds, and in little memory', function (): void {
+        $call = calledFor($this, ['duration_ms' => 3_605_000]);
+        [$screen, $best] = [[], []];
+        foreach (range(0, 1199) as $n) { // a line every three seconds, a fact in every other
+            $text = $n % 2 === 0 ? 'Part '.$n.' of the work costs '.(1000 + $n).' riyals and not more.' : 'We talk about it again with the others later today.';
+            $best[] = [1 + $n % 2, $n * 3000, $text];
+            $screen[] = [1 + $n % 2, $n * 3000, $n % 240 === 0 ? str_replace((string) (1000 + $n), (string) (7000 + $n), $text) : $text];
+        }
+        sendCaptions($this, $call, $screen);
+        Queue::fake([CompareAfterCallJob::class]);
+        bestTranscript($call, $best);
+        sendRecords($this, $call, $screen);
+        $spent = static fn (): float => array_sum(array_map(static fn (string $of): float => getrusage()["ru_{$of}.tv_sec"] + getrusage()["ru_{$of}.tv_usec"] / 1e6, ['utime', 'stime']));
+        gc_collect_cycles();
+        memory_reset_peak_usage();
+        [$before, $memory] = [$spent(), memory_get_usage()];
+
+        app(ComparedAfterCall::class)->compare($call->refresh());
+
+        [$seconds, $bytes] = [$spent() - $before, memory_get_peak_usage() - $memory];
+        expect(toConfirm($this, $call)['points'])->toHaveCount(5)->and($seconds)->toBeLessThan(20)->and($bytes)->toBeLessThan(200 * 1024 * 1024);
+    });
+});
+
+it('writes no word of the call into a log, also when the points cannot be kept', function (): void {
+    $logged = [];
+    Event::listen(MessageLogged::class, function (MessageLogged $message) use (&$logged): void {
+        $logged[] = $message->message.' '.json_encode(array_map(fn ($c) => $c instanceof Throwable ? (string) $c : $c, $message->context), JSON_PARTIAL_OUTPUT_ON_ERROR);
+    });
+    Queue::fake([CompareAfterCallJob::class]);
+    $call = calledFor($this);
+    sendCaptions($this, $call, PRICE_ON_SCREEN);
+    sendRecords($this, $call, PRICE_ON_SCREEN);
+    bestTranscript($call, PRICE_AND_DATE);
+    $before = count($logged);
+    DB::table('transcript_line_records')->update(['records' => 'broken']); // cannot be opened: the captions themselves are compared
+    app(ComparedAfterCall::class)->compare($call->refresh());
+    expect(shortPoints(toConfirm($this, $call)))->toBe(PRICE_POINTS)->and(count($logged))->toBe($before + 1);
+
+    DB::table('transcripts')->where('kind', 'live')->update(['meta' => null]);
+    DB::connection()->beforeExecuting(function (string $query, array $bindings): void {
+        if (preg_match('/^update .?transcripts/', $query) === 1) {
+            throw new QueryException('mariadb', $query, $bindings, new PDOException('Lost connection'));
+        }
+    });
+    $thrown = null;
+    try {
+        app(ComparedAfterCall::class)->compare($call->refresh());
+    } catch (Throwable $e) {
+        $thrown = $e;
+    }
+
+    expect($thrown)->toBeInstanceOf(RuntimeException::class)->and((string) $thrown)->toContain('could not be kept')
+        ->and(implode("\n", [...$logged, (string) $thrown]))->not->toContain('50,000')->not->toContain('15,000')->not->toContain('13 March');
+});

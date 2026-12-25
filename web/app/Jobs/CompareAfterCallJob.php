@@ -12,15 +12,15 @@ use Illuminate\Foundation\Queue\Queueable;
 
 /**
  * Lays the best transcript of a call beside what stood on the screen (App\Services\Madad\ComparedAfterCall, MA-12). It asks
- * no engine and costs nothing. While a second engine still listens it comes again every minute. It carries the recording's
- * id alone.
+ * no engine and costs nothing. The lines of a call come before its best transcript: until that is here, and while a second
+ * engine still listens, it comes again. It carries the recording's id alone.
  */
 final class CompareAfterCallJob implements ShouldBeUniqueUntilProcessing, ShouldQueue
 {
     use Queueable;
 
-    /** Once a minute while a second engine listens, for ten minutes, and some to spare. */
-    public int $tries = 15;
+    /** More than MOST_VISITS: a job that only waited too long ends quietly and is no fault. */
+    public int $tries = 200;
 
     public int $maxExceptions = 2;
 
@@ -30,12 +30,14 @@ final class CompareAfterCallJob implements ShouldBeUniqueUntilProcessing, Should
 
     public int $uniqueFor = 900;
 
-    public function __construct(public readonly string $recordingId) {}
+    /** Every minute for a quarter of an hour, then every ten minutes: a day. After that it starts when somebody looks. */
+    public const MOST_VISITS = 160;
 
-    /** After what is being saved now, and after the vocabulary, which is put into a new transcript right behind it. */
-    public static function start(string $recordingId): void
+    private const QUICK_VISITS = 15;
+
+    public function __construct(public readonly string $recordingId)
     {
-        self::dispatch($recordingId)->afterCommit()->delay(10);
+        $this->afterCommit();
     }
 
     public function uniqueId(): string
@@ -46,8 +48,8 @@ final class CompareAfterCallJob implements ShouldBeUniqueUntilProcessing, Should
     public function handle(ComparedAfterCall $compared): void
     {
         $recording = CaptureSession::acrossPeople()->find($this->recordingId);
-        if ($recording instanceof CaptureSession && ! $compared->compare($recording)) {
-            $this->release(60);
+        if ($recording instanceof CaptureSession && ! $compared->compare($recording) && $this->attempts() < self::MOST_VISITS) {
+            $this->release($this->attempts() < self::QUICK_VISITS ? 60 : 600);
         }
     }
 }

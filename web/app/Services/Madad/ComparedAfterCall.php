@@ -64,18 +64,6 @@ final class ComparedAfterCall
     ) {}
 
     /**
-     * A best transcript was saved: it is laid beside the captions when this is a new one, not when somebody writes in it.
-     * Runs at every save of every transcript, so nothing is asked before it matters.
-     */
-    public static function transcriptSaved(Transcript $transcript): void
-    {
-        if (config('madad.open') === true && $transcript->kind === TranscriptKind::Final && $transcript->status === TranscriptStatus::Completed
-            && ($transcript->wasRecentlyCreated || $transcript->wasChanged(['kind', 'status', 'completed_at'])) && self::isOpenFor($transcript->captureSession)) {
-            CompareAfterCallJob::start($transcript->capture_session_id);
-        }
-    }
-
-    /**
      * The points still open, for the person whose recording it is.
      *
      * @return array{state: string, points: list<Point>, answered: int}
@@ -86,9 +74,10 @@ final class ComparedAfterCall
         $kept = self::kept($live);
         if ($live === null || $best?->status !== TranscriptStatus::Completed || ($kept['best'] ?? null) !== self::run($best)) {
             $state = self::isToCome($recording, $live, $best) ? self::WAITING : self::NONE;
-            // Another transcript became the best one, or this call is older than this list: nobody else asks for it.
+            // The lines of the call start this by themselves. Nobody did when there are none, or when another transcript became
+            // the best one: so nothing has to listen to every transcript that is saved.
             if ($state === self::WAITING && $best?->status === TranscriptStatus::Completed && $this->isHeardOut($best)) {
-                CompareAfterCallJob::start($recording->id);
+                CompareAfterCallJob::dispatch($recording->id);
             }
 
             return ['state' => $state, 'points' => [], 'answered' => 0];
@@ -130,15 +119,15 @@ final class ComparedAfterCall
      * Lays the best transcript beside the screen and keeps the points. The weekly numbers of the call are counted with it,
      * once in its life.
      *
-     * @return bool false when a second engine still listens: come again
+     * @return bool false when the best transcript is still to come, or a second engine still listens: come again
      */
     public function compare(CaptureSession $recording): bool
     {
         [$live, $best] = self::transcripts($recording);
-        if ($live?->status !== TranscriptStatus::Completed || $best?->status !== TranscriptStatus::Completed || ! self::isOpenFor($recording)) {
+        if (! self::isToCome($recording, $live, $best) || ! self::isOpenFor($recording)) {
             return true;
         }
-        if (! $this->isHeardOut($best)) {
+        if ($live?->status !== TranscriptStatus::Completed || $best?->status !== TranscriptStatus::Completed || ! $this->isHeardOut($best)) {
             return false;
         }
         $lines = $this->records($recording);
@@ -172,7 +161,8 @@ final class ComparedAfterCall
     /** @return array{Transcript|null, Transcript|null} what stood there live, and the best one */
     private static function transcripts(CaptureSession $recording): array
     {
-        return [$recording->liveTranscript()->first(), $recording->finalTranscript()->first()];
+        // The recording is given to it: a job has nobody signed in for whom it could be looked up.
+        return [$recording->liveTranscript()->first(), $recording->finalTranscript()->first()?->setRelation('captureSession', $recording)];
     }
 
     /** One run of an engine: the same row is written again when a recording is transcribed anew. */
@@ -339,7 +329,7 @@ final class ComparedAfterCall
                     return;
                 }
                 $kept = $change(self::kept($live));
-                Transcript::withoutTouching(static fn (): bool => $live->forceFill(['meta' => [...($live->meta ?? []), self::META => $kept]])->save());
+                CaptureSession::withoutTouching(static fn (): bool => $live->forceFill(['meta' => [...($live->meta ?? []), self::META => $kept]])->save());
             }, attempts: 3);
         } catch (QueryException $e) {
             // Its text would carry words of the call into the log.
