@@ -113,8 +113,11 @@ it('signs with the secret the relay has while a new one is on its way', function
 
 it('asks for nobody else, and for no sentence that is none', function (): void {
     relayAnswers();
-    $stranger = Client::factory()->create(['user_id' => User::factory()->create()->id]);
-    trySentence($this->device, $stranger)->assertNotFound();
+    // Somebody elsewhere, and a teammate in the same workspace: a project is its maker's alone.
+    foreach ([[], ['workspace_id' => $this->device->workspace_id]] as $where) {
+        $theirs = Client::factory()->create(['user_id' => User::factory()->create()->id, ...$where]);
+        trySentence($this->device, $theirs)->assertNotFound();
+    }
     trySentence($this->device, 'c-unknown')->assertNotFound();
     foreach (['', '   ', null, ['a'], str_repeat('a', 301)] as $text) {
         trySentence($this->device, $this->story['file'], $text)->assertUnprocessable();
