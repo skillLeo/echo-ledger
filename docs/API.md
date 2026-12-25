@@ -2340,14 +2340,16 @@ token; the page then uploads each file with the calls of "Request links" (`POST 
 `complete`; resumed as before) and sends the submission. Every call under `/r/{token}/files` and `POST
 /r/{token}/submissions` carries the token in a `Send-Token` header; a missing or unknown one, one of another link or
 one older than 24 hours is `403 send_token_invalid` ("Open the page again to send."). An upload belongs to its send.
-- `POST /r/{token}/sends` — throttled (the request page's limiter, and with the submissions' 10 an hour per address):
+- `POST /r/{token}/sends` — throttled (the request page's limiter, and with the submissions' 10 an hour per network:
+  an IPv4 address, or an IPv6 address's /64):
   `{"turnstile": "…" | null}` → `201 {"data": {"send_token": "…", "expires_at": "…"}}`. `turnstile` is required
   while the server's Turnstile keys are set (`422 turnstile_failed`), so no file comes in before the check. "Send
   more" starts a new send.
 - `POST /r/{token}/files` takes an optional `part`: `voice_note` or `screenshot` (without it, sound and video are a
   `recording` and anything else a `file`). A screenshot is a PNG, JPEG or WebP image. While the flag is on for the
   link's maker, documents and images are taken without a project too. `max_files` stays the link's total over all its
-  submissions (finished files and files still coming), as before.
+  submissions (finished files and files still coming), as before. One send starts at most `max_files` uploads, refused
+  ones included (`422 too_many_files`, "Open the page again to send more."), so a refused voice note keeps its place.
 - Voice notes: the server reads every voice note's length itself at `complete` (ffmpeg, local files only). One longer
   than the link's `voice_note_max_minutes` (5 seconds of slack) is `422 voice_note_too_long` with `limit_minutes`;
   one it cannot read is `422 voice_unreadable`. An optional `duration_ms` on `POST /r/{token}/files` only lets the
@@ -2356,7 +2358,7 @@ one older than 24 hours is `403 send_token_invalid` ("Open the page again to sen
 - Nothing is filed before its submission is sent: sound, video, documents and images are checked and kept on their
   upload, and an upload not sent within 24 hours is erased, as an abandoned upload is. Once sent, sound and video
   become recordings, transcribed like any recording (language Auto, or the project's).
-- `POST /r/{token}/submissions` — throttled (the request page's limiter, plus 10 an hour per address and 100 a day
+- `POST /r/{token}/submissions` — throttled (the request page's limiter, plus 10 an hour per network and 100 a day
   per link, `429 rate_limited`):
   ```json
   {"message_html": "<p>Here are the <strong>invoices</strong>.</p>", "sender_name": "Ahmed" | null,

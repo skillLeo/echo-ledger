@@ -230,12 +230,19 @@ final class RequestLinks
     }
 
     /**
-     * `422 too_many_files` when the link's files (finished or still coming, $mine of them this request's) are all taken.
+     * `422 too_many_files` when the link's files (finished or still coming, $mine of them this request's) are all taken,
+     * or [$send] has started as many as the link takes.
      */
     private function assertFilesLeft(RequestLink $link, int $mine, ?RequestSend $send): void
     {
         if ($this->filesTaken($link, $send) - $mine >= $link->max_files) {
             throw self::tooManyFiles($link);
+        }
+        // A send starts at most as many uploads as its link takes files, whatever became of them: a file refused once it
+        // was read whole (a voice note too long, say) does not give its place back, so one send cannot have it read again
+        // and again.
+        if ($send !== null && $link->uploads()->where('request_send_id', $send->id)->count() - $mine >= $link->max_files) {
+            throw new ApiError(422, 'too_many_files', 'This message has started all the files its link takes. Open the page again to send more.');
         }
     }
 

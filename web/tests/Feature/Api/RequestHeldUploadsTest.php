@@ -125,6 +125,22 @@ it('reads a voice note\'s length itself and keeps it within the link\'s minutes 
     expect(RequestUpload::query()->where('status', 'refused')->pluck('path')->all())->toBe([null, null]);
 });
 
+it('counts a refused voice note among its send\'s files, so one send cannot have notes read again and again', function () {
+    RequestLink::acrossPeople()->sole()->update(['max_files' => 2]);
+    heldFfmpeg('size=N/A time=00:03:00.00 bitrate=N/A', $calls = new ArrayObject);
+    foreach ([1, 2] as $i) {
+        heldSend($this, heldWav(), 'note.wav', ['part' => 'voice_note'])->assertStatus(422)->assertJsonPath('code', 'voice_note_too_long');
+    }
+
+    // The send has started all the files its link takes: the next start is refused before anything is kept or read.
+    heldStart($this, heldWav(), 'note.wav', ['part' => 'voice_note'])->assertStatus(422)->assertJsonPath('code', 'too_many_files');
+    expect(RequestUpload::query()->count())->toBe(2)->and($calls)->toHaveCount(2);
+
+    // A new send has the link's places, as nothing was taken.
+    $this->sendToken = $this->withHeaders(['Authorization' => '', RequestSends::HEADER => ''])->postJson($this->path.'/sends')->assertCreated()->json('data.send_token');
+    heldStart($this, heldWav(), 'note.wav', ['part' => 'voice_note'])->assertCreated();
+});
+
 it('never believes a voice note\'s own length, but refuses one that says it is too long at once', function () {
     heldFfmpeg('time=00:00:01.00');
     heldStart($this, heldWav(), 'note.wav', ['part' => 'voice_note', 'duration_ms' => 125_001])->assertStatus(422)->assertJsonPath('code', 'voice_note_too_long');
