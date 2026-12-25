@@ -18,6 +18,8 @@ const MOST_AROUND_A_DOUBT_MS = 3700;
 
 /** From the moment a number is clear until its card: the 1.2 s in which the checking model has to answer, and a busy machine. */
 const CARD_WITHIN_MS = 1_200 + 300;
+/** The number of the green card. */
+const BOTH_SAID_YES = 9;
 
 /** What Groq takes for a clip, in millionths of a dollar: 0.111 USD an hour, and at least 10 s (console.groq.com/docs/model/whisper-large-v3). */
 const priceOf = (ms) => (Math.max(ms, 10_000) * 111_000) / 3_600_000;
@@ -98,7 +100,7 @@ export function wayOf(log) {
  * gone when the other side says the agreed value again. `file` has the ids of the person and of the earlier call.
  */
 function cardsOf({ call, times: { messages, said }, file }) {
-  const came = messages.filter(({ type }) => type === 'check.card').map(({ at_ms, data }) => ({ at_ms, ...data.card }));
+  const came = messages.filter(({ type, data }) => type === 'check.card' && data.card.check !== BOTH_SAID_YES).map(({ at_ms, data }) => ({ at_ms, ...data.card }));
   const wanted = said.filter(({ line }) => line.card);
   const rowOf = (n) => said.find(({ line }) => line.n === n)?.row;
   const strange = came.filter((card) => !wanted.some(({ row }) => row?.id === card.why?.line_id)).map((card) => `a card "${card.title_key}" for ${card.why?.line_id}, which should have none`);
@@ -121,6 +123,46 @@ function cardsOf({ call, times: { messages, said }, file }) {
   });
   const [first] = wanted.map(({ row }) => came.find((one) => one.why?.line_id === row?.id)).filter(Boolean);
   return { faults: [...strange, ...faults], good: `${came.length} card, at ${seconds(first?.at_ms)} s, from the earlier call, and gone when they said the agreed price` };
+}
+
+/**
+ * An agreement of the call, from their offer to the server: our user reads it back, they say yes, the green card comes, and
+ * one version is saved with this call. `deal` says which lines did what.
+ */
+function dealOf({ call: { deal }, times: { messages, said }, file, server, report }) {
+  const id = (n) => said.find(({ line }) => line.n === n)?.row?.id;
+  const news = messages.filter(({ type }) => type === 'agreed.changed');
+  const states = news.map(({ data }) => data.state).filter((state, i, all) => state !== all[i - 1]);
+  const last = news.at(-1)?.data;
+  const item = last?.items.find(({ topic }) => topic.names.en === deal.topic);
+  const cards = messages.filter(({ type, data }) => type === 'check.card' && data.card.check === BOTH_SAID_YES);
+  const [green] = cards;
+  const yes_at = said.find(({ line }) => line.n === deal.yes)?.row?.settled_at;
+  const rows = server.client_agreements;
+  return [
+    states.join() !== 'draft,reading_back,waiting_them,agreed' && `the agreement went ${states.join() || 'nowhere'}`,
+    (item?.deal?.value.value !== deal.value || item.deal.value.unit !== deal.unit || item.offer) && `it ends with ${JSON.stringify(item?.deal?.value ?? item ?? null)}`,
+    item && item.deal?.proof.map(({ said_by, line_id }) => `${said_by} ${line_id}`).join() !== [`them ${id(deal.offer)}`, `me ${id(deal.read)}`, `them ${id(deal.yes)}`].join() && `its proof is ${JSON.stringify(item.deal?.proof.map(({ said_by, line_id }) => [said_by, line_id]))}`,
+    cards.length !== 1 && `${cards.length} green cards`,
+    green && (green.data.card.level !== 'green' || green.data.card.title_key !== 'check.both_yes' || green.data.card.file_id !== file.project) && `the green card is ${JSON.stringify({ level: green.data.card.level, title_key: green.data.card.title_key })}`,
+    green && !(green.at_ms >= yes_at && green.at_ms - yes_at <= CARD_WITHIN_MS) && `the green card came ${seconds(green.at_ms - yes_at)} s after their yes`,
+    rows.length !== 1 && `the server has ${rows.length} versions`,
+    rows.some((row) => row.capture_session_id !== report.session || row.client_id !== file.project || !row.agreed_at) && 'the saved version is not of this call and person',
+  ].filter(Boolean);
+}
+
+/** What the client sees: the point both said yes to, never our user's rule, and their own yes is kept. */
+function pageOf({ call: { deal, file: { rule } }, page, server }) {
+  if (!page) return ['nothing was saved, so there is no page'];
+  if (page.page !== 200) return [`the link was made with ${page.made} (${JSON.stringify(page.says ?? null)}), and the page said ${page.page}`];
+  const secret = [rule.text, String(rule.value), rule.value.toLocaleString('en')].filter((text) => page.shown.includes(text));
+  return [
+    ...[deal.topic, deal.shown].filter((text) => !page.shown.includes(text)).map((text) => `the page does not say ${text}`),
+    secret.length && 'the page says the private rule',
+    !/no-store/.test(page.headers['cache-control'] ?? '') && 'a browser may keep the page',
+    page.answer !== 200 && `the yes of the client was answered with ${page.answer}`,
+    server.client_agreements[0]?.client_answer !== 'yes' && `the server has the answer ${server.client_agreements[0]?.client_answer}`,
+  ].filter(Boolean);
 }
 
 /**
@@ -147,7 +189,7 @@ function endOf({ line: { n, ends }, row }) {
 }
 
 /** Every check of a finished run with one of FAULTS: `{ name, state, says }`. `holding` counts the requests with a text in them. */
-export function checksOf({ call, bytes, report, server, requests, holding, file, folder, secrets, fault = {} }) {
+export function checksOf({ call, bytes, report, server, page, requests, holding, file, folder, secrets, fault = {} }) {
   const { ends_as = {}, one_ear: by_one = [], late: may_be_late = [], lost = [], open: were_open = [], mutes = [], happens = [], starts = 1 } = fault;
   const one_ear = [...by_one, ...call.lines.map(({ n }) => n).filter((n) => n >= (call.ears_away_from ?? Infinity))];
   const checks = [];
@@ -217,6 +259,11 @@ export function checksOf({ call, bytes, report, server, requests, holding, file,
     add('the private rule stays with us', [!asked && 'the checking model was never asked', holding(call.file.rule.text) && 'it went to a company'].filter(Boolean), `in none of ${asked} questions to the checking model`);
   }
 
+  if (call.deal) {
+    add('both sides say yes, and it is saved once', dealOf({ call, times, file, server, report }), `${call.deal.topic}, ${call.deal.shown}, with the green card`);
+    add('the client sees it and says yes', pageOf({ call, page, server }), 'the page has the point, and nothing private');
+  }
+
   // Of our user only what can hurt is heard again: a line with a fact.
   const by_two = said.filter(({ line, row }) => row && !one_ear.includes(line.n) && (line.side === 'them' || row.line?.facts.length));
   add('two ears hear every line that counts', by_two.filter(({ row }) => !(row.line?.ears >= 2)).map(({ line, row }) => `line ${line.n} was heard by ${row.line?.ears ?? 'no'} ear`),
@@ -226,7 +273,7 @@ export function checksOf({ call, bytes, report, server, requests, holding, file,
   add('no fact is left without its mark', open, `${rows.flatMap(({ line }) => line?.facts ?? []).length} facts`);
 
   // A fault may close a company; else each takes what it is asked. The last question can be on its way when the call ends.
-  const refused = requests.filter(({ status, hung_up }) => !hung_up && status !== null && ![101, 200].includes(status)).map(({ engine, status }) => `${engine ?? 'an unknown address'} said ${status}`);
+  const refused = requests.filter(({ status, hung_up }) => !hung_up && status !== null && !(status === 101 || (status >= 200 && status < 300))).map(({ engine, status }) => `${engine ?? 'an unknown address'} said ${status}`);
   if (!happens.length) add('every company answers', [...new Set(refused)], `${requests.length} requests`);
 
   const clips = requests.filter(({ engine }) => call.ears.includes(engine)).map(({ clip }) => ({ ...clip, line: lineOf(call, clip.loudest) }));

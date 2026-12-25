@@ -52,6 +52,12 @@ const SAMPLES: usize = (TARGET_RATE as u64 * PACKET_MS / 1000) as usize;
 const ASLEEP: Duration = Duration::from_secs(5);
 const CHANNELS: [Channel; 2] = [Channel::Mic, Channel::System];
 
+#[derive(Clone, Deserialize)]
+struct Press {
+    command: String,
+    at_ms: u64,
+}
+
 /// Where everything is, written by tools/madad-whole-call/machine.mjs.
 #[derive(Deserialize)]
 struct Plan {
@@ -62,6 +68,8 @@ struct Plan {
     project: String,
     /// Our user picks the project's person in the window when the call begins.
     picks: bool,
+    /// What our user presses in the window, each at its place in the call.
+    commands: Vec<Press>,
     name: String,
     title: String,
     sides: Both<Person>,
@@ -131,14 +139,25 @@ async fn a_whole_call() {
     calls.joined(door.clone());
     let (window, began, closed) = Window::new(&plan);
     door.put(Order::Follow { label: "window".into(), from: None, lines: None, reader: Box::new(window) });
-    if plan.picks {
-        let (door, person) = (door.clone(), plan.project.clone());
-        tokio::spawn(async move {
+    tokio::spawn({
+        let (door, person, commands, app) = (door.clone(), plan.picks.then(|| plan.project.clone()), plan.commands.clone(), app.clone());
+        async move {
             let Ok(call) = began.await else { return };
-            let data = json!({"file_id": person}).as_object().cloned().unwrap();
-            door.put(Order::Command(Command { command: "file.pick".into(), command_id: "u-1".into(), call, data }));
-        });
-    }
+            let press = |n: usize, command: &str, data: Value| {
+                let data = data.as_object().cloned().unwrap();
+                door.put(Order::Command(Command { command: command.into(), command_id: format!("u-{n}"), call: call.clone(), data }));
+            };
+            if let Some(person) = person {
+                press(1, "file.pick", json!({"file_id": person}));
+            }
+            for (n, one) in commands.into_iter().enumerate() {
+                while app.began.get().is_none_or(|began| began.elapsed() < Duration::from_millis(one.at_ms)) {
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+                press(n + 2, &one.command, json!({}));
+            }
+        }
+    });
 
     // ---- ear 1, wired as `RunSpec::spawn_run` does it for the app's windows
     let ears = Arc::new(Ears::default());

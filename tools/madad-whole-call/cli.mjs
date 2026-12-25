@@ -22,7 +22,7 @@ const PRETENDS = [
 
 /** Parts of a call that this one never comes to: "ok" above says nothing about them. */
 const NOT_PLAYED = [
-  'a sentence of "What to say", the web, and an agreement that is sent to somebody',
+  'a sentence of "What to say", and the web',
   'a page of the website that follows the call',
 ];
 
@@ -78,8 +78,11 @@ async function play(call, fault, place) {
     const events = [...happens, ...earsAway(call)];
     const { report, messages: bytes } = await machine.play({ events, mutes });
     await machine.stopRelay();
-    const server = await machine.look();
-    const { checks, times } = checksOf({ call, bytes, report, server, requests: machine.companies.requests(), holding: (text) => machine.companies.holding(text).length, file: machine.paired, folder: place, secrets: machine.secrets, fault: { ...FAULTS[fault], happens: events } });
+    let server = await machine.look();
+    const [saved] = server.client_agreements;
+    const page = call.deal && saved && await machine.clientPage(saved);
+    if (page) server = await machine.look();
+    const { checks, times } = checksOf({ call, bytes, report, server, page, requests: machine.companies.requests(), holding: (text) => machine.companies.holding(text).length, file: machine.paired, folder: place, secrets: machine.secrets, fault: { ...FAULTS[fault], happens: events } });
     writeFileSync(join(place, 'checks.json'), JSON.stringify(checks, null, 2));
     // Each request: which engine got it, when it came and ended, and how long and loud its clip was. No word and no key.
     const clips = machine.companies.requests().map(({ engine, at_ms, ended_ms, status, hung_up, clip }) => ({ engine, at_ms, ended_ms, status, hung_up, ms: clip?.ms, loudest: clip?.loudest }));
