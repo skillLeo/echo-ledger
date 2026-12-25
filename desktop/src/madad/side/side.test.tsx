@@ -120,6 +120,8 @@ describe("an opened proof", () => {
     open(call, { lang, sound: still({ cannot: "headphones", ask: { device: "External Headphones", onAnswer } }) });
     const question = screen.getByRole("group", { name: word("side.isHeadset", lang) });
     expect(question.textContent).toContain("External Headphones");
+    // A wrong answer would let the other side hear it, so it says why it asks.
+    expect(document.getElementById(question.getAttribute("aria-describedby")!)!.textContent).toBe(word("side.headsetWhy", lang));
     // The question stands in place of the reason.
     expect(screen.queryByText(word("side.noHeadphones", lang))).toBeNull();
     const [headset, speakers, ...more] = within(question).getAllByRole("button");
@@ -129,6 +131,20 @@ describe("an opened proof", () => {
     fireEvent.click(headset);
     expect(onAnswer.mock.calls).toEqual([[false], [true]]);
     expect(screen.getByRole("button", { name: new RegExp(word("L.hear", lang)) }).getAttribute("aria-disabled")).toBe("true");
+  });
+
+  it("puts the keyboard on the play button after the answer, and leaves one that stands somewhere else", () => {
+    const asks = still({ cannot: "headphones", ask: { device: "External Headphones", onAnswer: () => {} } });
+    const { rerender } = open(call, { sound: asks });
+    const answer = () => { const headset = button("Headset"); headset.focus(); fireEvent.click(headset); };
+    answer();
+    rerender(<ProofPanel {...base} proof={call} sound={still()} />);
+    expect(document.activeElement).toBe(button(/^Hear it: /));
+    rerender(<ProofPanel {...base} proof={call} sound={asks} />);
+    answer();
+    button("Close the proof").focus();
+    rerender(<ProofPanel {...base} proof={call} sound={still()} />);
+    expect(document.activeElement).toBe(button("Close the proof"));
   });
 
   it("names a website and when it was looked at, and leads nowhere", () => {

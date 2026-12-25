@@ -1,6 +1,6 @@
 // An opened proof: where it was said or written, its sound, and the words around it. The page itself never plays: what is played in the
 // page would be heard on the other side, so a press only asks the core, and the core says what it plays.
-import { useEffect, useId, useRef } from "react";
+import { useEffect, useId, useLayoutEffect, useRef } from "react";
 import { dayText } from "../cards";
 import { CardIcon } from "../cards/CardIcon";
 import { countryText, proofText } from "../cards/cardText";
@@ -96,17 +96,25 @@ function OneLine({ line: { said_by, start_ms, text, lang: said, unsure }, lang, 
 
 /** One button, how far it is, and how long it is. Like every player it runs from left to right in all languages. */
 function PlayBar({ ms, lang, digits, quote, sound, reason, ask }: { ms: number; lang: WindowLang; digits?: Digits; quote: string; sound: ProofSound | null; reason: string | null; ask: ProofSound["ask"] }) {
-  const why = useId();
+  const [why, because] = [useId(), useId()];
   const playing = reason === null ? sound?.playing ?? null : null;
   // Its sound ends with it, whatever closes it.
   const last = useRef({ sound, playing });
   last.current = { sound, playing };
   useEffect(() => () => { if (last.current.playing !== null) last.current.sound?.onStop(); }, []);
+  // The answer takes its own buttons away: the keyboard goes on at the button that plays.
+  const [play, answered] = [useRef<HTMLButtonElement>(null), useRef(false)];
+  const asks = Boolean(ask);
+  useLayoutEffect(() => {
+    if (!asks && answered.current && document.activeElement === document.body) play.current?.focus({ preventScroll: true });
+    answered.current = false;
+  }, [asks]);
+  const answer = (headset: boolean) => () => { answered.current = true; ask?.onAnswer(headset); };
   const played = playing === null || ms <= 0 ? 0 : Math.min(1, playing / ms);
   return (
     <div>
       <div className="mdx-play" dir="ltr">
-        <button type="button" className="mdx-play-button" aria-label={playing === null ? `${word("L.hear", lang)}: ${quote}` : word("side.stopSound", lang)} aria-disabled={reason ? true : undefined} aria-describedby={reason ? why : undefined}
+        <button ref={play} type="button" className="mdx-play-button" aria-label={playing === null ? `${word("L.hear", lang)}: ${quote}` : word("side.stopSound", lang)} aria-disabled={reason ? true : undefined} aria-describedby={reason ? why : undefined}
           onClick={() => { if (!reason) (playing === null ? sound?.onPlay : sound?.onStop)?.(); }}>
           <FrameIcon name={playing === null ? "play" : "stop"} />
         </button>
@@ -115,12 +123,13 @@ function PlayBar({ ms, lang, digits, quote, sound, reason, ask }: { ms: number; 
       </div>
       {reason && !ask && <p id={why} className="mdx-quiet mdx-why"><Said own text={reason} lang={lang} /></p>}
       {ask && (
-        <div className="mdx-headset" role="group" aria-labelledby={why}>
+        <div className="mdx-headset" role="group" aria-labelledby={why} aria-describedby={because}>
           <p id={why}><Said own text={reason ?? ""} lang={lang} /></p>
           <p className="mdx-quiet"><bdi>{ask.device}</bdi></p>
+          <p id={because} className="mdx-quiet"><Said own text={word("side.headsetWhy", lang)} lang={lang} /></p>
           <div>
-            <Act look="outlined" onPress={() => ask.onAnswer(true)}>{word("side.headset", lang)}</Act>
-            <Act look="outlined" onPress={() => ask.onAnswer(false)}>{word("side.speakers", lang)}</Act>
+            <Act look="outlined" onPress={answer(true)}>{word("side.headset", lang)}</Act>
+            <Act look="outlined" onPress={answer(false)}>{word("side.speakers", lang)}</Act>
           </div>
         </div>
       )}

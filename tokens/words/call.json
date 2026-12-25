@@ -1127,6 +1127,12 @@
       "ur": "کیا یہ ہیڈسیٹ ہے؟",
       "note": "New text, not in the design: asked once for a device the computer cannot tell from a speaker, before anything plays"
     },
+    "side.headsetWhy": {
+      "en": "It plays only in a headset, so the other side does not hear it.",
+      "ar": "يُشغَّل الصوت في سماعة الرأس فقط، حتى لا يسمعه الطرف الآخر.",
+      "ur": "آواز صرف ہیڈسیٹ میں چلتی ہے، تاکہ دوسری طرف والے اسے نہ سنیں۔",
+      "note": "New text, not in the design: under side.isHeadset, why it asks"
+    },
     "side.headset": {
       "en": "Headset",
       "ar": "سماعة رأس",
