@@ -41,14 +41,58 @@ use crate::hearing::sender::{self, NoTicket, Policy, Sender, Tickets};
 const LOOK: Duration = Duration::from_secs(5);
 const FORGOTTEN: u32 = 4;
 
+/// Whose file the server is asked to open with a ticket.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Person {
+    /// Nobody was picked since the last ticket. The server keeps the one it has: the call may have been moved to another
+    /// person on the website since, and that stays.
+    #[default]
+    AsBefore,
+    /// Our user picked "nobody".
+    Nobody,
+    /// This person, by the id of the file.
+    Is(String),
+}
+
+/// The person our user picked in the record of a call, until the server has heard of it.
+#[derive(Default)]
+struct Picked {
+    person: Option<String>,
+    is_new: bool,
+}
+
+impl Picked {
+    /// `true`: it is another one than before.
+    fn pick(&mut self, person: Option<String>) -> bool {
+        let is_another = self.person != person;
+        self.is_new |= is_another;
+        self.person = person;
+        is_another
+    }
+
+    fn ask(&self) -> Person {
+        match &self.person {
+            _ if !self.is_new => Person::AsBefore,
+            None => Person::Nobody,
+            Some(id) => Person::Is(id.clone()),
+        }
+    }
+
+    /// The server gave a ticket for `asked`. Another one may have been picked meanwhile.
+    fn told(&mut self, asked: &Person) {
+        self.is_new &= self.ask() != *asked;
+    }
+}
+
 /// What a call needs of the app around it. Nothing here may take long, only the ticket may.
 pub trait Here: Send + Sync {
     /// The call that is recorded now (its client_ref).
     fn recording(&self) -> Option<Arc<str>>;
     /// The server's own id of `recording`, once its captions have opened it there.
     fn session(&self, recording: &str) -> Option<String>;
-    /// Asks the server for the relay's ticket for its recording `session`.
-    fn ticket(&self, session: String) -> BoxFuture<'static, Result<RelayGrant, NoTicket>>;
+    /// Asks the server for the relay's ticket for its recording `session`, with the file of `person`. A person the server
+    /// does not know (any more) means a ticket without a file, not a no.
+    fn ticket(&self, session: String, person: Person) -> BoxFuture<'static, Result<RelayGrant, NoTicket>>;
     /// Where a side of `recording` goes beside its file; `None`: nowhere. Of no effect once another one is recorded.
     fn listen(&self, recording: &str, side: Channel, sink: Option<CheckSink>);
     /// The two languages of `recording` for the live engine, as they are now; `None`: the next call is not translated by it.
@@ -101,11 +145,16 @@ impl Current {
     }
 }
 
+fn lock<T>(of: &Mutex<T>) -> MutexGuard<'_, T> {
+    of.lock().unwrap_or_else(|p| p.into_inner())
+}
+
 /// One record's way to the relay.
 struct Run {
     recording: Arc<str>,
     way: Arc<Way>,
     sender: Sender,
+    picked: Arc<Mutex<Picked>>,
     over: Arc<AtomicBool>,
     /// Its other end goes with the connection.
     gone: Mutex<Receiver<()>>,
@@ -176,7 +225,7 @@ impl Calls {
     }
 
     fn lock(&self) -> MutexGuard<'_, Current> {
-        self.now.lock().unwrap_or_else(|p| p.into_inner())
+        lock(&self.now)
     }
 
     /// Called on the thread of the record: it only starts things.
@@ -202,12 +251,13 @@ impl Calls {
             Own { folder, format: self.policy.format, can }
         });
         let way = Arc::new(Way::with_older(call.clone(), door, own));
+        let picked = Arc::<Mutex<Picked>>::default();
         let (held, gone) = channel();
         let sender = {
             let _within = self.runtime.enter();
             // What it tells is of the connection alone, and the record hears that from the way.
             let on_event = Arc::new(move |_| drop(held.clone()));
-            sender::spawn(self.tickets(recording.clone()), way.clone(), self.policy.clone(), on_event)
+            sender::spawn(self.tickets(recording.clone(), picked.clone()), way.clone(), self.policy.clone(), on_event)
         };
         let muted = *now.muted(&recording);
         for side in [Channel::Mic, Channel::System] {
@@ -215,17 +265,25 @@ impl Calls {
             way.mute(of(side), muted[side.index()]);
         }
         self.here.translate(Some(&recording));
-        let run = Arc::new(Run { recording, way, sender, over, gone: Mutex::new(gone) });
+        let run = Arc::new(Run { recording, way, sender, picked, over, gone: Mutex::new(gone) });
         now.run = Some(run.clone());
         self.runtime.spawn(self.clone().watch(run.clone()));
         Box::new(Line { calls: self.clone(), run, sides: None })
     }
 
-    fn tickets(&self, recording: Arc<str>) -> Tickets {
+    fn tickets(&self, recording: Arc<str>, picked: Arc<Mutex<Picked>>) -> Tickets {
         let here = self.here.clone();
-        Arc::new(move || match here.session(&recording) {
-            Some(session) => here.ticket(session),
-            None => Box::pin(std::future::ready(Err(NoTicket::NotYet))),
+        Arc::new(move || {
+            let Some(session) = here.session(&recording) else { return Box::pin(std::future::ready(Err(NoTicket::NotYet))) };
+            let person = lock(&picked).ask();
+            let (answer, picked) = (here.ticket(session, person.clone()), picked.clone());
+            Box::pin(async move {
+                let answer = answer.await;
+                if answer.is_ok() {
+                    lock(&picked).told(&person);
+                }
+                answer
+            })
         })
     }
 
@@ -282,6 +340,10 @@ struct Line {
 impl Link for Line {
     fn give(&mut self, now: Now, out: &Out) -> bool {
         let is_there = self.run.way.give(now, out);
+        // The relay opens a file only when the record and the newest ticket name the same person.
+        if Way::picked(out).is_some_and(|person| lock(&self.run.picked).pick(person)) {
+            self.run.sender.wants_another();
+        }
         if let Some(sides) = Way::sides(out) {
             // The person chose another language in the middle of the call: the next stream is asked for with it.
             if self.sides.as_ref().is_some_and(|before| *before != sides) && !self.run.over.load(Ordering::SeqCst) {
