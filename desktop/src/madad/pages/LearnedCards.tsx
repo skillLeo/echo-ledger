@@ -5,6 +5,7 @@ import { FrameIcon } from "../frame/icons";
 import { word, type WindowLang, type WordKey } from "../words";
 import { Act } from "./Act";
 import type { Learned } from "./data";
+import { Words } from "./Words";
 
 export type LearnedAnswer = { answer: "right" } | { answer: "fix"; text: string } | { answer: "not_important" };
 
@@ -28,13 +29,13 @@ function LearnedCard({ lang, learned, onAnswer }: { lang: WindowLang; learned: L
   return (
     <section className="mdp-learned" aria-label={learned.topic}>
       <span className="mdp-quiet">{learned.topic}</span>
-      {fixing === null ? <strong>{learned.text}</strong> : (
+      {fixing === null ? <strong><Words lang={lang}>{learned.text}</Words></strong> : (
         <form id={`fix-${learned.id}`} onSubmit={(e) => { e.preventDefault(); if (text) { onAnswer({ answer: "fix", text }); setFixing(null); } }}>
           <input type="text" dir="auto" aria-label={`${w("after.whatIsRight")} ${learned.topic}`} value={fixing} autoFocus onFocus={(e) => e.target.select()} onChange={(e) => setFixing(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setFixing(null); } }} />
         </form>
       )}
-      <span className="mdp-quiet">{learned.from}</span>
+      <span className="mdp-quiet"><Words lang={lang}>{learned.from}</Words></span>
       <div className="mdp-learned-acts">
         {learned.answer ? <span className="mdp-answered" role="status">{learned.answer !== "not_important" && <FrameIcon name="check" />}{w(SAYS[learned.answer])}</span> : fixing !== null ? (
           <>

@@ -85,7 +85,7 @@ function Call({ lang, assistant, file, links, filePanel, agreedPanel, status, ti
   return (
     <FrameView
       lang={lang} moment={moment} time={time} assistant={assistant} file={file} fileFixed them={them} app={state?.app}
-      privacy="visible" ownButtons={false} captionsOn layout={choices.layout} onLayout={(layout) => change({ layout })} onAction={() => undefined}
+      privacy="web" ownButtons={false} captionsOn layout={choices.layout} onLayout={(layout) => change({ layout })} onAction={() => undefined}
       tabs={["file", "agreed"]} panelShown={choices.panel}
       signs={<span className="mdww-follows"><FrameIcon name="screen" /><span>{word("web.follows", lang)}</span></span>}
       stripHead={<Shown lang={lang} choices={choices} onChange={change} />}
@@ -98,7 +98,7 @@ function Call({ lang, assistant, file, links, filePanel, agreedPanel, status, ti
         return as === "row" ? cards[0] : cards;
       }}
       panel={(tab) => (tab === "agreed" ? agreedPanel : tab === "file" ? <FilePanel lang={lang} href={links.file}>{filePanel}</FilePanel> : null)}
-      adjust={({ onClose, side }) => <AdjustPanel lang={lang} captionLang={captionLang} choices={choices} onChange={change} hidden={null} onTop={null} onSideView={null} side={side} onClose={onClose} />}
+      adjust={({ onClose, side }) => <AdjustPanel lang={lang} captionLang={captionLang} choices={choices} onChange={change} side={side} onClose={onClose} />}
       foot={
         <div className="mdww-foot">
           <FootWords lang={lang} status={status} moment={moment} known={state !== undefined} />

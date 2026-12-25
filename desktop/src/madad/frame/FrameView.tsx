@@ -4,7 +4,6 @@
 //
 // The middle is the caption box's, the strip and the side panel are filled from outside. Empty, they keep their size.
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
-import type { ShareLineKind } from "../../lib/ipc";
 import { word, type WindowLang, type WordKey } from "../words";
 import { BarButton, IconButton } from "./BarButton";
 import { Bars } from "./Bars";
@@ -12,7 +11,7 @@ import { CallClock, type CallTime } from "./clock";
 import { AssistantMark, FrameIcon, type FrameIconName } from "./icons";
 import { menuProps } from "./menuText";
 import { PopUp } from "./PopUp";
-import { PRIVACY } from "./privacy";
+import { PRIVACY, type PrivacyKind } from "./privacy";
 import { frameSize, sameSize, type FrameSize } from "./size";
 
 /** The core's call.state, with "after" and "ended" shown alike. */
@@ -20,7 +19,7 @@ export type Moment = "before" | "live" | "paused" | "after";
 export type Layout = "split" | "column" | "focus";
 export type PanelTab = "file" | "agreed" | "ask";
 
-/** What a press reports. The page connects them (MC-03). */
+/** What a press reports. The page connects them. */
 export type FrameAction =
   | "file" | "adjust" | "small_bar" | "bigger" | "whole_window" | "close"
   | "your_voice" | "their_voice" | "languages" | "captions" | "look_at_screen" | "mark" | "read_back"
@@ -36,10 +35,12 @@ export interface FrameViewProps {
   /** The other side's name, for words that say it. */
   them: string;
   app?: string;
-  privacy: ShareLineKind;
+  privacy: PrivacyKind;
   layout: Layout;
   onLayout: (layout: Layout) => void;
   onAction: (action: FrameAction) => void;
+  /** The presses that do something so far. The others stay in their place, grey, and say that they do not work yet. Left out: all do. */
+  works?: readonly FrameAction[];
   captionsOn: boolean;
   /** Who speaks now, for the bars beside the voices. */
   talking?: "me" | "them" | null;
@@ -82,6 +83,8 @@ const TABS: { tab: PanelTab; name: WordKey; empty: WordKey }[] = [
   { tab: "ask", name: "tab.2", empty: "window.emptyAsk" },
 ];
 const STATE: Record<Moment, WordKey> = { before: "L.none", live: "L.rec", paused: "L.paused", after: "L.ended" };
+/** Why a press cannot do anything now, or null. */
+const notYet = (action: FrameAction, { works, lang }: Pick<FrameViewProps, "works" | "lang">) => (!works || works.includes(action) ? null : word("after.notYet", lang));
 const CLOSE: Record<Moment, WordKey> = { before: "window.close", live: "L.close", paused: "window.closeWhilePaused", after: "window.close" };
 
 function useFrameSize(sideView: boolean | null) {
@@ -225,12 +228,19 @@ function FileName({ name }: { name: string }) {
 }
 
 /** Who the call is with: the button that opens the choice, or only the words where it cannot be changed. */
-function FilePlace({ fixed, from, open, onPress, children }: { fixed?: boolean; from: RefObject<HTMLSpanElement | null>; open: boolean; onPress: () => void; children: ReactNode }) {
-  return <span ref={from} className="mdf-file-place">{fixed ? <span className="mdf-file">{children}</span> : <button type="button" className="mdf-file" aria-expanded={open} onClick={onPress}>{children}</button>}</span>;
+function FilePlace({ fixed, from, open, reason, onPress, children }: { fixed?: boolean; from: RefObject<HTMLSpanElement | null>; open: boolean; reason: string | null; onPress: () => void; children: ReactNode }) {
+  const why = useId();
+  if (fixed) return <span ref={from} className="mdf-file-place"><span className="mdf-file">{children}</span></span>;
+  return (
+    <span ref={from} className="mdf-file-place mdf-holder">
+      <button type="button" className="mdf-file" aria-expanded={reason ? undefined : open} aria-disabled={reason ? true : undefined} aria-describedby={reason ? why : undefined} onClick={() => { if (!reason) onPress(); }}>{children}</button>
+      {reason && <span className="mdf-tip mdf-tip--below" role="tooltip" id={why}>{reason}</span>}
+    </span>
+  );
 }
 
 /** The privacy sign. A press explains it. `short` is what fits in a narrow window: nothing but the sign, or one word. */
-function PrivacySign({ lang, privacy, short }: { lang: WindowLang; privacy: ShareLineKind; short: string | null }) {
+function PrivacySign({ lang, privacy, short }: { lang: WindowLang; privacy: PrivacyKind; short: string | null }) {
   const [open, setOpen] = useState(false);
   const place = useRef<HTMLSpanElement>(null);
   const about = useId();
@@ -252,14 +262,14 @@ function PrivacySign({ lang, privacy, short }: { lang: WindowLang; privacy: Shar
 }
 
 /** The side view: who, how the call stands, and the way back to the big window. */
-function SideTopBar({ lang, moment, time, file, privacy, onAction, ownButtons, signs, foot, fileFixed, adjust, words, opened, adjustFrom, fileFrom }: FrameViewProps & Opens & { words: boolean }) {
+function SideTopBar({ lang, moment, time, file, privacy, onAction, works, ownButtons, signs, foot, fileFixed, adjust, words, opened, adjustFrom, fileFrom }: FrameViewProps & Opens & { words: boolean }) {
   const w = (key: WordKey) => word(key, lang);
   return (
     <header className="mdf-top">
       <h1 className="mdf-only-heard">{w("L.win")}</h1>
       <AssistantMark />
       <div className="mdf-side-words">
-        <FilePlace fixed={fileFixed} from={fileFrom} open={opened === "file"} onPress={() => onAction("file")}><FileName name={file?.name ?? w("L.noFile")} /></FilePlace>
+        <FilePlace fixed={fileFixed} from={fileFrom} open={opened === "file"} reason={notYet("file", { works, lang })} onPress={() => onAction("file")}><FileName name={file?.name ?? w("L.noFile")} /></FilePlace>
         <div className="mdf-state">
           <span className="mdf-dot" aria-hidden="true" />
           <span className="mdf-state-word" role="status">{w(STATE[moment])}</span>
@@ -277,13 +287,13 @@ function SideTopBar({ lang, moment, time, file, privacy, onAction, ownButtons, s
   );
 }
 
-function TopBar({ lang, moment, time, file, app, privacy, layout, onLayout, onAction, ownButtons, signs, foot, fileFixed, adjust, stacked, wide, panelButton, opened, adjustFrom, fileFrom }: FrameViewProps & Opens & { stacked: boolean; /** Room for the app and the layouts too; narrower, the layouts are in Adjust. */ wide: boolean; panelButton: ReactNode }) {
+function TopBar({ lang, moment, time, file, app, privacy, layout, onLayout, onAction, works, ownButtons, signs, foot, fileFixed, adjust, stacked, wide, panelButton, opened, adjustFrom, fileFrom }: FrameViewProps & Opens & { stacked: boolean; /** Room for the app and the layouts too; narrower, the layouts are in Adjust. */ wide: boolean; panelButton: ReactNode }) {
   const inCall = moment === "live" || moment === "paused";
   const w = (key: WordKey) => word(key, lang);
   return (
     <header className="mdf-top">
       <h1 className="mdf-only-heard">{w("L.win")}</h1>
-      <FilePlace fixed={fileFixed} from={fileFrom} open={opened === "file"} onPress={() => onAction("file")}>
+      <FilePlace fixed={fileFixed} from={fileFrom} open={opened === "file"} reason={notYet("file", { works, lang })} onPress={() => onAction("file")}>
         <span className="mdf-file-icon" aria-hidden="true"><FrameIcon name="folder" /></span>
         <span className="mdf-file-words">
           <FileName name={file?.name ?? w("L.noFile")} />
@@ -330,11 +340,12 @@ function TopBar({ lang, moment, time, file, app, privacy, layout, onLayout, onAc
   );
 }
 
-function BottomBar({ lang, moment, them, talking, captionsOn, onAction, stacked, side, opened, adjustFrom }: FrameViewProps & Opens & { stacked: boolean; side: boolean }) {
+function BottomBar({ lang, moment, them, talking, captionsOn, onAction, works, stacked, side, opened, adjustFrom }: FrameViewProps & Opens & { stacked: boolean; side: boolean }) {
   const [more, setMore] = useState(false);
   const moreId = useId();
   const w = (key: WordKey, fill?: Record<string, string>) => word(key, lang, fill);
   const why = moment === "before" ? w("L.needCall") : null;
+  const cannot = (action: FrameAction) => notYet(action, { works, lang });
   const talks = moment === "live" ? talking : null;
   const press = (action: FrameAction) => () => { setMore(false); onAction(action); };
   const tools = useMemo(() => [
@@ -346,20 +357,20 @@ function BottomBar({ lang, moment, them, talking, captionsOn, onAction, stacked,
   ] as const, [captionsOn]);
   const [languages, , , , readBack] = tools;
   const button = (t: (typeof tools)[number]) => (
-    <BarButton key={t.action} icon={t.icon} label={w(t.name)} onPress={press(t.action)} reason={t.needsCall ? why : null} on={"on" in t ? t.on : undefined} look={"look" in t && !why ? t.look : "plain"} />
+    <BarButton key={t.action} icon={t.icon} label={w(t.name)} onPress={press(t.action)} reason={(t.needsCall ? why : null) ?? cannot(t.action)} on={"on" in t ? t.on : undefined} look={"look" in t && !why && !cannot(t.action) ? t.look : "plain"} />
   );
   if (moment === "after") {
     return (
       <footer className="mdf-bottom">
-        <BarButton icon="play" label={w("bar.12")} look="outlined" onPress={press("open_recording")} />
-        <BarButton icon="check" label={w("bar.13")} look="main" onPress={press("done")} />
+        <BarButton icon="play" label={w("bar.12")} look="outlined" reason={cannot("open_recording")} onPress={press("open_recording")} />
+        <BarButton icon="check" label={w("bar.13")} look={cannot("done") ? "plain" : "main"} reason={cannot("done")} onPress={press("done")} />
       </footer>
     );
   }
-  const ends = moment === "before" ? <BarButton icon="start" label={w("bar.10")} look="record" onPress={press("start")} /> : (
+  const ends = moment === "before" ? <BarButton icon="start" label={w("bar.10")} look={cannot("start") ? "plain" : "record"} reason={cannot("start")} onPress={press("start")} /> : (
     <>
-      {moment === "paused" ? <BarButton icon="play" label={w("bar.11")} onPress={press("resume")} /> : <BarButton icon="pause" label={w("bar.8")} onPress={press("pause")} />}
-      <BarButton icon="stop" label={w("bar.9")} look="record" onPress={press("stop")} />
+      {moment === "paused" ? <BarButton icon="play" label={w("bar.11")} reason={cannot("resume")} onPress={press("resume")} /> : <BarButton icon="pause" label={w("bar.8")} reason={cannot("pause")} onPress={press("pause")} />}
+      <BarButton icon="stop" label={w("bar.9")} look={cannot("stop") ? "plain" : "record"} reason={cannot("stop")} onPress={press("stop")} />
     </>
   );
   if (side) {
@@ -390,8 +401,8 @@ function BottomBar({ lang, moment, them, talking, captionsOn, onAction, stacked,
   }
   return (
     <footer className="mdf-bottom">
-      <BarButton icon="mic" label={w("bar.0")} beside={<Bars side="me" on={talks === "me"} />} onPress={press("your_voice")} />
-      <BarButton icon="speaker" label={w("bar.1", { name: them })} beside={<Bars side="them" on={talks === "them"} />} onPress={press("their_voice")} />
+      <BarButton icon="mic" label={w("bar.0")} beside={<Bars side="me" on={talks === "me"} />} reason={cannot("your_voice")} onPress={press("your_voice")} />
+      <BarButton icon="speaker" label={w("bar.1", { name: them || w("before.they") })} beside={<Bars side="them" on={talks === "them"} />} reason={cannot("their_voice")} onPress={press("their_voice")} />
       <span className="mdf-rule" aria-hidden="true" />
       {tools.map(button)}
       <span className="mdf-rule" aria-hidden="true" />
