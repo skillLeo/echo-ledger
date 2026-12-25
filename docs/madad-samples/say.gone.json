@@ -1,0 +1,8 @@
+{
+  "v": 1,
+  "seq": 1467,
+  "type": "say.gone",
+  "call": "c_7f3k",
+  "at_ms": 331800,
+  "data": {"id": "say-12", "reason": "closed"}
+}

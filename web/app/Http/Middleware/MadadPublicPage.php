@@ -1,0 +1,87 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Http\Middleware;
+
+use App\Support\IpNetwork;
+use Closure;
+use Illuminate\Contracts\Debug\ExceptionHandler;
+use Illuminate\Http\Exceptions\ThrottleRequestsException;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\RateLimiter;
+use Symfony\Component\HttpFoundation\Response;
+
+/**
+ * The outer lock of Madad's pages without sign-in (`<card>.public.php`, App\Providers\MadadServiceProvider): the link's
+ * secret, 43 characters of the address, is the only key.
+ *
+ * - A right link always opens: thousands of people can share one mobile network's address, so one of them trying links
+ *   must not shut the page for the rest. Wrong links are counted per network (IpNetwork: an IPv6 address by its /64);
+ *   past WRONG in WINDOW seconds, or the card's own `wrong_links` (config/madad.php), a wrong one gets 429. An answer
+ *   that is an error counts as wrong too, but a form sent back (422) comes from a link that opened.
+ * - Every link that does not open gets one and the same page, whatever the card answered with its 404: not a link's
+ *   form, unknown, ended, taken back, the flag or the door off.
+ * - Every answer, an error too, stays out of caches and search engines and gives the address to no other site.
+ *
+ * No secret goes into a limit's name; these pages have no session, so they set no cookie and read none.
+ */
+final class MadadPublicPage
+{
+    /** What a link's secret looks like: 32 random bytes in base64url. */
+    public const TOKEN = '/\A[A-Za-z0-9_-]{43}\z/';
+
+    public const WRONG = 30;
+
+    public const WINDOW = 600;
+
+    /** Every request of one network, right links too, a minute. */
+    public const REQUESTS = 120;
+
+    public const HEADERS = [
+        'Cache-Control' => 'no-store, private',
+        'X-Robots-Tag' => 'noindex, nofollow',
+        'Referrer-Policy' => 'no-referrer',
+    ];
+
+    public function handle(Request $request, Closure $next, string $card): Response
+    {
+        $network = IpNetwork::of((string) $request->ip());
+        $answer = $this->limited($request, 'madad-public:'.$network, self::REQUESTS, 60)
+            ?? $this->opened($request, $next, 'madad-public-wrong:'.$card.':'.$network, self::wrongLinks($card));
+        foreach (self::HEADERS as $name => $value) {
+            $answer->headers->set($name, $value);
+        }
+
+        return $answer;
+    }
+
+    /** The wrong links a network may try for [$card] in WINDOW: the card's own number, else WRONG. */
+    public static function wrongLinks(string $card): int
+    {
+        $own = config("madad.{$card}.wrong_links");
+
+        return is_int($own) && $own > 0 ? $own : self::WRONG;
+    }
+
+    private function opened(Request $request, Closure $next, string $tries, int $limit): Response
+    {
+        $answer = preg_match(self::TOKEN, (string) $request->route('token')) === 1 ? $next($request) : null;
+        $status = $answer?->getStatusCode() ?? 404;
+        if ($status < 400 || $status === 422) {
+            return $answer;
+        }
+
+        return $this->limited($request, $tries, $limit, self::WINDOW) ?? ($status === 404 ? response()->view('share.gone', [], 404) : $answer);
+    }
+
+    /** Counts one more under [$key]; past [$most] in [$seconds] the usual 429 page, with Retry-After. */
+    private function limited(Request $request, string $key, int $most, int $seconds): ?Response
+    {
+        if (RateLimiter::hit($key, $seconds) <= $most) {
+            return null;
+        }
+
+        return app(ExceptionHandler::class)->render($request, new ThrottleRequestsException('Too Many Attempts.', null, ['Retry-After' => RateLimiter::availableIn($key)]));
+    }
+}
