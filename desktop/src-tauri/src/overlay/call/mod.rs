@@ -213,6 +213,7 @@ fn note(event: Event) {
     };
     if gone {
         goal::goal_now().window_closed();
+        crate::said_yes::gate::window_closed();
     }
     if changed {
         NEWS.notify_one();

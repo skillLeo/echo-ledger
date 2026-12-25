@@ -2257,6 +2257,24 @@
       "ur": "کسی نے منع کیا۔ نہ کچھ سنا گیا، نہ محفوظ ہوا۔",
       "note": "Draft for Hassam and the lawyer"
     },
+    "yes.stopped.recording": {
+      "en": "Someone said no. What was recorded of this call is deleted.",
+      "ar": "رفض أحدهم. حُذِف ما سُجِّل من هذه المكالمة.",
+      "ur": "کسی نے منع کیا۔ اس کال کی جو ریکارڈنگ ہوئی تھی، وہ حذف کر دی گئی ہے۔",
+      "note": "Draft for Hassam and the lawyer; after a no in the middle of the call"
+    },
+    "yes.stopped.read_only": {
+      "en": "Someone said no. The translation has stopped and nothing was kept.",
+      "ar": "رفض أحدهم. توقفت الترجمة ولم يُحفَظ شيء.",
+      "ur": "کسی نے منع کیا۔ ترجمہ رک گیا ہے اور کچھ محفوظ نہیں ہوا۔",
+      "note": "Draft for Hassam and the lawyer; after a no in the middle of the call"
+    },
+    "yes.failed": {
+      "en": "It did not start. Press once more to try again.",
+      "ar": "لم يبدأ. اضغط مرة أخرى للمحاولة من جديد.",
+      "ur": "یہ شروع نہیں ہو سکا۔ دوبارہ کوشش کے لیے ایک بار پھر دبائیں۔",
+      "note": "Draft for Hassam and the lawyer; the reason stands under it"
+    },
     "yes.again": {
       "en": "Ask again",
       "ar": "اسأل مرة أخرى",

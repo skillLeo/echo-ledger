@@ -19,8 +19,8 @@
 .mdy-notice > .mdy-quiet { font-weight: 600; }
 .mdy-say { font-weight: 600; overflow-wrap: anywhere; user-select: text; }
 /* Their own direction, but on the side where the window's reading starts. */
-[dir="ltr"] :is(.mdy-say, .mdy-meaning) { text-align: left; }
-[dir="rtl"] :is(.mdy-say, .mdy-meaning) { text-align: right; }
+[dir="ltr"] :is(.mdy-say, .mdy-meaning, .mdy-why > p) { text-align: left; }
+[dir="rtl"] :is(.mdy-say, .mdy-meaning, .mdy-why > p) { text-align: right; }
 :is(.mdy-say, .mdy-meaning)[data-face="ur"] { line-height: var(--el-call-caption-urdu-line); }
 .mdy-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-8); }
 .mdy-languages { display: flex; flex: none; border: var(--mdf-line); border-radius: var(--el-radius-lg); background: var(--el-role-bg-surface); }
@@ -30,6 +30,8 @@
 
 .mdy-ask { gap: var(--el-space-12); padding-block-start: var(--el-space-12); }
 .mdy-question > .mdf-holder > .mdp-act { inline-size: 100%; }
+.mdy-why { display: flex; flex-direction: column; gap: var(--el-space-2); padding: var(--el-space-8) var(--el-space-12); border-radius: var(--el-radius-md); background: var(--el-role-bg-canvas); overflow-wrap: anywhere; }
+.mdy-why > strong { color: var(--el-role-danger-default); font-weight: 600; }
 .mdy-others > .mdf-holder { flex: 1 1 auto; }
 .mdy-others .mdp-act { inline-size: 100%; }
 

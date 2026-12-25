@@ -206,7 +206,8 @@ commands.allow = [
 identifier = "window-call"
 description = "The call window (views/call/CallApp)."
 commands.allow = [
-  "call_facts", "call_goal", "call_goal_set", "call_share", "call_window", "error_report", "live_translate_status",
+  "call_facts", "call_goal", "call_goal_set", "call_share", "call_window", "call_yes", "error_report",
+  "live_translate_status",
   "madad_command", "madad_follow", "madad_headset", "madad_hear", "madad_hear_ready", "madad_hear_stop",
   "privacy_concealed", "privacy_status", "set_window_theme", "title_double_click", "translate_apps",
   "translate_start", "translate_status", "translate_stop",

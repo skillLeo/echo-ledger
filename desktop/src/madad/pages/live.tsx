@@ -1,6 +1,6 @@
 // The page before a call in the real window, from what the core has said so far: the languages, and the deal of the last calls with what is
 // still open in it. Nobody has listened to the two voices yet, so nothing here is called ready, and what is missing is not called nothing.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { api } from "../../lib/ipc";
 import { initial, languageName } from "../frame/SideHead";
 import type { AgreedItem, Proof } from "../store/events";
@@ -58,16 +58,18 @@ export function beforeLive({ state, agreed }: Pick<CallView, "state" | "agreed">
   };
 }
 
-export function LiveBefore({ lang, assistant, oneColumn }: { lang: WindowLang; assistant: string; oneColumn?: boolean }) {
-  const call = useCall();
-  const { state } = call;
+export function LiveBefore({ lang, assistant, oneColumn, first }: { lang: WindowLang; assistant: string; oneColumn?: boolean; first?: ReactNode }) {
+  const now = useCall();
+  // A call that has to be agreed to first (`first`) is a new one: what the call before it left here is not about it.
+  const state = first && now.state?.state === "after" ? null : now.state;
+  const call = useMemo(() => ({ ...now, state }), [now, state]);
   const [none, setNone] = useState(false);
   useEffect(() => {
     if (state) return;
     const end = setTimeout(() => setNone(true), NO_CALL_MS);
     return () => clearTimeout(end);
   }, [state]);
-  return state || none ? <BeforeNow lang={lang} assistant={assistant} oneColumn={oneColumn} call={call} /> : null;
+  return state || none || first ? <BeforeNow lang={lang} assistant={assistant} oneColumn={oneColumn} first={first} call={call} /> : null;
 }
 
 /** Its goal is written when it goes, so with the first word of the call at the latest. */

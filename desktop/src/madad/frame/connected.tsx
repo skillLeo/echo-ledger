@@ -9,6 +9,7 @@ import { LiveBefore } from "../pages";
 import { SideOf } from "../side";
 import { CallStrip, stripOpen } from "../strip";
 import { word, type WindowLang } from "../words";
+import { LiveTheirYes, LiveYesStep, startWhy, useYes } from "../yes";
 import { FrameView, type FrameAction } from "./FrameView";
 import { privacyOfCards } from "./privacy";
 import { SmallBarView } from "./SmallBarView";
@@ -42,6 +43,7 @@ export function CallFrame({ onClose, onEnlarge }: CallFrameProps) {
   useCallZoom();
   const core = useCallCore();
   const { facts } = core;
+  const yes = useYes();
   const act = (action: FrameAction) => {
     if (action === "close" || action === "small_bar") onClose();
     if (action === "bigger") onEnlarge();
@@ -51,10 +53,14 @@ export function CallFrame({ onClose, onEnlarge }: CallFrameProps) {
   const privacy = facts?.line ?? "not_checked";
   return (
     <LiveCall>
-      {({ call, fact, lineStart, captionLang, actions, onLevel, send, ...live }) => (
+      {({ call, fact, lineStart, captionLang, actions, onLevel, send, ...heard }) => {
+        // A call that waits for its yes is a call before its start, whatever the one before it left in the window.
+        const live = yes.step ? { ...heard, moment: "before" as const } : heard;
+        return (
         <SideOf lang={lang} digits={choices.digits} assistant={ASSISTANT} call={call} whole={call.whole} them={live.them} live={live.moment === "live" || live.moment === "paused"} privacy={privacyOfCards(facts)}
           ask={send && actions.onAsk && ((text) => send("say.ask", { text }))}>{(side) => (
         <FrameView {...live} lang={lang} assistant={ASSISTANT} file={call.state?.file_id ? { name: live.them || word("before.they", lang) } : null} privacy={privacy} sideView={facts?.side ?? null} layout={choices.layout} onLayout={(layout) => change({ layout })}
+          signs={<LiveTheirYes lang={lang} yes={yes} />} startReason={startWhy(yes.step, lang)}
           onAction={act} works={WORKS} ownButtons={drawsButtons()} panelShown={choices.panel}
           panel={(tab) => { const page = side.panel(tab); return page && <Guard of={call} instead={null}>{page}</Guard>; }}
           proof={side.proof && { ...side.proof, body: <Guard of={side.proof.id} instead={null}>{side.proof.body}</Guard> }}
@@ -66,11 +72,12 @@ export function CallFrame({ onClose, onEnlarge }: CallFrameProps) {
           adjust={(as) => <AdjustPanel {...as} lang={lang} captionLang={captionLang ?? lang} choices={choices} onChange={change} onSideView={facts && core.sideView}
             hidden={facts && { on: !facts.shown, set: core.hide }} onTop={facts && { on: facts.onTop, set: core.keepOnTop }} level={onLevel && { now: call.state?.level ?? null, set: onLevel }} />}>
           {/* After the call its lines stay until the server has read it: a page that says "no next steps" before would not be true. */}
-          {({ stacked }) => live.moment === "before" ? <LiveBefore lang={lang} assistant={ASSISTANT} oneColumn={stacked} />
+          {({ stacked }) => live.moment === "before" ? <LiveBefore lang={lang} assistant={ASSISTANT} oneColumn={stacked} first={yes.step && <LiveYesStep lang={lang} yes={yes} onNotYet={onClose} />} />
             : <CallLines lang={lang} them={live.them || word("before.they", lang)} stacked={stacked} choices={choices} onChange={change} />}
         </FrameView>
         )}</SideOf>
-      )}
+        );
+      }}
     </LiveCall>
   );
 }

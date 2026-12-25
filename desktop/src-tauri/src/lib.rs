@@ -915,6 +915,7 @@ pub fn run() {
             overlay::call::call_goal,
             overlay::call::call_goal_set,
             overlay::call::call_share,
+            said_yes::gate::call_yes,
             commands::privacy_status,
             commands::share_check_run,
             commands::share_check_drawn,
