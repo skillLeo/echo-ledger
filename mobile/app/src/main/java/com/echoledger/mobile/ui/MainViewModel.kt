@@ -330,9 +330,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 deviceId = response.device.id,
                 deviceName = response.device.name,
                 serverApiVersion = response.config.apiVersion,
-                // The last account's language and colour go: this one's are read below (no flash of the old one).
+                // The last account's language, colour and bottom bar go: this one's are read below (no flash of the old
+                // one), and a bar choice the last account didn't send yet is never sent for this one.
                 accountLanguage = null,
                 avatarColor = null,
+                phoneTabs = null,
+                phoneTabsPending = null,
+                sidebarVersion = null,
                 markerTags = response.config.markers?.tags.orEmpty(),
                 unsureStyle = response.config.unsure?.style ?: "brackets",
                 unsureThreshold = response.config.unsure?.threshold ?: 0.5,

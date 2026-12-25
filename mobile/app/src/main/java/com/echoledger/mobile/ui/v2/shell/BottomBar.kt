@@ -73,6 +73,7 @@ object BottomBarSync {
     /** After `GET /api/config`. */
     suspend fun follow(store: SettingsStore, api: ApiClient, config: ServerConfig) {
         val local = store.current()
+        val signIn = local.signIns
         if (config.uiFlags[BottomBar.FLAG] != true) {
             if (local.phoneTabs != null || local.phoneTabsPending != null || local.sidebarVersion != null) {
                 store.update { it.copy(phoneTabs = null, phoneTabsPending = null, sidebarVersion = null) }
@@ -81,16 +82,20 @@ object BottomBarSync {
         }
         val pending = local.phoneTabsPending
         if (pending != null) {
-            send(store, api, pending)
+            send(store, api, pending, signIn)
         } else if (local.phoneTabs == null || config.sidebar?.version != local.sidebarVersion) {
-            read(api)?.let { keep(store, it) }
+            read(api)?.let { keep(store, it, signIn) }
         }
     }
 
     /** The person chose [tabs] (Settings › Bottom bar): drawn at once, then sent. */
     suspend fun choose(store: SettingsStore, api: ApiClient?, tabs: List<String>) {
-        store.update { it.copy(phoneTabs = tabs, phoneTabsPending = tabs) }
-        if (api != null) send(store, api, tabs)
+        var signIn = 0L
+        store.update {
+            signIn = it.signIns
+            it.copy(phoneTabs = tabs, phoneTabsPending = tabs)
+        }
+        if (api != null) send(store, api, tabs, signIn)
     }
 
     private suspend fun read(api: ApiClient): SidebarDto? = try {
@@ -101,8 +106,11 @@ object BottomBarSync {
         null
     }
 
-    /** The server's answer to [tabs]: kept unless the person chose again meanwhile (that choice is sent next). */
-    private suspend fun send(store: SettingsStore, api: ApiClient, tabs: List<String>) {
+    /**
+     * The server's answer to [tabs]: kept unless the person chose again meanwhile (that choice is sent next), and only
+     * for the sign-in it was sent for ([signIn]: an answer that lands after another sign-in is dropped).
+     */
+    private suspend fun send(store: SettingsStore, api: ApiClient, tabs: List<String>, signIn: Long) {
         val answer = try {
             api.setPhoneTabs(tabs)
         } catch (e: CancellationException) {
@@ -110,11 +118,11 @@ object BottomBarSync {
         } catch (e: Exception) {
             return
         }
-        store.update { if (it.phoneTabsPending == tabs) kept(it, answer) else it }
+        store.update { if (it.signIns == signIn && it.phoneTabsPending == tabs) kept(it, answer) else it }
     }
 
-    private suspend fun keep(store: SettingsStore, answer: SidebarDto) {
-        store.update { if (it.phoneTabsPending == null) kept(it, answer) else it }
+    private suspend fun keep(store: SettingsStore, answer: SidebarDto, signIn: Long) {
+        store.update { if (it.signIns == signIn && it.phoneTabsPending == null) kept(it, answer) else it }
     }
 
     private fun kept(settings: com.echoledger.mobile.data.AppSettings, answer: SidebarDto) =

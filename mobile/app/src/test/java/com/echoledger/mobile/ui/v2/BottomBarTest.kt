@@ -173,4 +173,36 @@ class BottomBarTest : AppTest() {
         assertTrue(server.requestsTo("GET", path).isEmpty() && server.requestsTo("PUT", path).isEmpty())
         assertEquals("the bar is today's again", BottomBar.DEFAULT, BottomBar.tabs(now.phoneTabs))
     }
+
+    @Test
+    fun `signing out forgets the tabs, so a choice not sent yet never goes for the next account`() = runBlocking {
+        serve(fail = true)
+        val store = app.graph.settings
+        BottomBarSync.choose(store, api(), listOf("activity"))
+        assertEquals(listOf("activity"), store.current().phoneTabsPending)
+        store.clearPairing()
+        val now = store.current()
+        assertNull(now.phoneTabs)
+        assertNull(now.phoneTabsPending)
+        assertNull(now.sidebarVersion)
+        serve()
+        BottomBarSync.follow(store, api(), config(true, sidebar = 1))
+        assertEquals("only the failed send of the first account", 1, server.requestsTo("PUT", path).size)
+    }
+
+    @Test
+    fun `an answer that lands after another sign-in is dropped`() = runBlocking {
+        val store = app.graph.settings
+        tabs = listOf("ask")
+        version = 5
+        // Another account signs in while the read is on its way.
+        server.on("GET", path) {
+            runBlocking { store.update { s -> s.copy(signIns = s.signIns + 1) } }
+            FakeServer.json(200, answer())
+        }
+        BottomBarSync.follow(store, api(), config(true, sidebar = 5))
+        assertEquals(1, server.requestsTo("GET", path).size)
+        assertNull("the last account's tabs are not kept", store.current().phoneTabs)
+        assertNull(store.current().sidebarVersion)
+    }
 }
