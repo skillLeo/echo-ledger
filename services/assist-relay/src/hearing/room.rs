@@ -18,7 +18,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use madad_engines::engine::Pending;
+use madad_engines::engine::{Held, Pending};
 use madad_engines::judge::{Bill, NoVerdict};
 use madad_engines::{
     Ask, Clip, ClipEngine, EngineError, Heard, Info, Judge, JudgeAsk, Told, Verdict,
@@ -116,6 +116,27 @@ pub struct Share {
     /// The server itself was told "too many": nothing goes there for so long.
     #[serde(default)]
     wait_seconds: u64,
+}
+
+impl Share {
+    /// Checks and translations ask the same company, and each counts in a room of its own. A quarter is for the translations.
+    pub(crate) fn for_translations(self) -> Self {
+        self.each(|most| most / 4)
+    }
+
+    /// And the rest for the checks: together they never take more than there is.
+    pub(crate) fn for_checks(self) -> Self {
+        self.each(|most| most - most / 4)
+    }
+
+    fn each(self, part: impl Fn(u32) -> u32) -> Self {
+        Share {
+            at_once: self.at_once.map(&part),
+            a_minute: self.a_minute.map(&part),
+            a_day: self.a_day.map(&part),
+            ..self
+        }
+    }
 }
 
 /// The room at every company. One for the relay, for all calls together.
@@ -217,7 +238,8 @@ impl Rooms {
     }
 }
 
-/// A question's place at a company. It is free again when this is dropped.
+/// A question's place at a company. It is free again when this is dropped. A company that keeps a copy may go on with a clip
+/// long after its time limit: the engine holds this until then, too.
 #[derive(Debug)]
 pub(crate) struct Pass {
     rooms: Arc<Rooms>,
@@ -242,7 +264,7 @@ impl Pass {
 
     /// There is an answer. When the question never left, the company knows nothing of it; and one that is busy is left alone
     /// by all its engines.
-    fn over(self, sent: bool, error: Option<EngineError>) {
+    fn over(&self, sent: bool, error: Option<EngineError>) {
         if !sent {
             if let Some(room) = self.rooms.all().get_mut(self.vendor) {
                 let first = room.began.partition_point(|began| *began < self.began);
@@ -307,7 +329,7 @@ impl ClipEngine for InRoom<dyn ClipEngine> {
     fn hear_and_tell<'a>(&'a self, clip: &'a Clip, ask: &'a Ask<'a>) -> Pending<'a, Told> {
         Box::pin(async move {
             let pass = match self.enter(self.info(), CLIP) {
-                Ok(pass) => pass,
+                Ok(pass) => Arc::new(pass),
                 Err(error) => {
                     return Told {
                         sent: false,
@@ -315,7 +337,8 @@ impl ClipEngine for InRoom<dyn ClipEngine> {
                     };
                 }
             };
-            let told = self.asks.hear_and_tell(clip, ask).await;
+            let held: Held = pass.clone();
+            let told = self.asks.hear_and_tell(clip, &ask.held_by(&held)).await;
             pass.over(told.sent, told.answer.as_ref().err().copied());
             told
         })
@@ -389,6 +412,7 @@ impl Judge for InRoom<dyn Judge> {
 impl Calls {
     fn take_rows(&self, rows: Rows) {
         self.checks.take_rows(&rows);
+        self.translator.take_rows(&rows);
         self.ears.take_rows(rows);
     }
 
@@ -465,6 +489,23 @@ mod tests {
 
     async fn seconds(seconds: u64) {
         tokio::time::advance(Duration::from_secs(seconds)).await;
+    }
+
+    #[test]
+    fn checks_and_translations_together_take_the_whole_share_and_no_more() {
+        for most in (0..=9).chain([1_990]) {
+            let named = json!({"at_once": most, "a_minute": most * 10, "a_day": null, "wait_seconds": 7});
+            let share: Share = serde_json::from_value(named).unwrap();
+            let (checks, translations) = (share.for_checks(), share.for_translations());
+            let sum = |of: fn(&Share) -> Option<u32>| Some(of(&checks)? + of(&translations)?);
+            assert_eq!(sum(|share| share.at_once), share.at_once);
+            assert_eq!(sum(|share| share.a_minute), share.a_minute);
+            assert!(checks.at_once >= translations.at_once);
+            // A company that names no limit has none for either, and both keep away for as long as it says.
+            for part in [checks, translations] {
+                assert_eq!((part.a_day, part.wait_seconds), (None, 7));
+            }
+        }
     }
 
     #[tokio::test(start_paused = true)]

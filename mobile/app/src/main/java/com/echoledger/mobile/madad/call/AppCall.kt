@@ -125,7 +125,7 @@ internal class AppCall(
         )
 
         override fun captions(on: Boolean) = if (on) {
-            tickets.languages = languages(host.now())
+            tickets.languages = languagesOf(host.now())
             ear.start()
         } else {
             ear.stop()
@@ -227,19 +227,9 @@ internal class AppCall(
     }
 
     companion object {
-        /** The languages a side can be asked for in ear 1's streams and in the relay's ticket. */
+        /** The languages a side can be named in, in the relay's ticket. */
         private val SPOKEN = setOf("ar", "ur", "en")
 
         private fun single(speaks: String?): String? = speaks?.takeIf { it in SPOKEN }
-
-        /**
-         * What the call is translated into: their words into the language our user reads, ours into the one they speak. While
-         * nobody knows that one, English for who reads Urdu or Arabic, else Urdu.
-         */
-        fun languages(now: Recorded): EarLanguages {
-            val said = single(now.speaks)
-            val theirs = said?.takeIf { it != now.reads } ?: if (now.reads == "en") "ur" else "en"
-            return EarLanguages(me = SideLanguages(said, said != null, theirs), them = SideLanguages(said, said != null, now.reads))
-        }
     }
 }

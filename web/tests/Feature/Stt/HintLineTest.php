@@ -38,6 +38,7 @@ function hintFor(string $name): string
 }
 
 beforeEach(function (): void {
+    checkNumbers();
     Filament::setCurrentPanel('app');
 });
 

@@ -428,6 +428,7 @@ it('opens a share link in the chosen view once it is made, and in the original w
 });
 
 it('asks once more for a translation that changes a number, and keeps it marked to check when it still does (Gulf plan GT-02)', function () {
+    checkNumbers();
     app(CredentialVault::class)->put('anthropic', 'api_key', 'sk-ant-test-1234567890');
     $fake = new class implements TranscriptConverter
     {
@@ -473,6 +474,7 @@ it('asks once more for a translation that changes a number, and keeps it marked 
 });
 
 it('keeps the first answers, marked to check, when the second request fails, and sends no third one after two failures', function () {
+    checkNumbers();
     app(CredentialVault::class)->put('anthropic', 'api_key', 'sk-ant-test-1234567890');
     $fake = new class implements TranscriptConverter
     {
@@ -516,6 +518,7 @@ it('keeps the first answers, marked to check, when the second request fails, and
 });
 
 it('sends no word-by-word request after a second request that failed', function () {
+    checkNumbers();
     app(CredentialVault::class)->put('anthropic', 'api_key', 'sk-ant-test-1234567890');
     $fake = new class implements TranscriptConverter, WordByWordConverter
     {
@@ -574,6 +577,7 @@ it('marks a wrong number in Roman Urdu, the view an Urdu call opens in', functio
 });
 
 it('makes the views without the check when the key facts reader fails, and tells nobody why', function () {
+    checkNumbers();
     app(CredentialVault::class)->put('anthropic', 'api_key', 'sk-ant-test-1234567890');
     fakeConverter();
     $transcript = urduTranscript($this);

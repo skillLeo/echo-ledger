@@ -576,8 +576,12 @@ enum Read {
 /// What came of a job, as the record takes it. The words it was made from go with a result: when the line says something else
 /// by now, the record drops it.
 fn result(said: Said) -> Read {
-    let Some(line_id) = said.line_id else { return Read::Unread };
     let input = |input: &str, data: Value| json!({"in": input, "data": data}).to_string();
+    // What the checks say can stand on more than one line. It names them itself, each with the words it was made from.
+    if let (Some(of @ ("card" | "card_gone" | "say" | "say_gone" | "agreed")), Some(data @ Value::Object(_))) = (said.of.as_deref(), &said.data) {
+        return Read::Result(input(of, data.clone()));
+    }
+    let Some(line_id) = said.line_id else { return Read::Unread };
     if said.kind == "not_here" {
         return Read::Unheard(match said.job.as_deref() {
             Some("second_ear") => Some(input("not_heard_again", json!({"line_id": line_id, "why": "not_here"}))),

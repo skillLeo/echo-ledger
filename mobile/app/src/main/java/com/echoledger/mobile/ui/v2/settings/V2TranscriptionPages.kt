@@ -26,6 +26,7 @@ import com.echoledger.mobile.core.Languages
 import com.echoledger.mobile.core.PlanState
 import com.echoledger.mobile.data.AppSettings
 import com.echoledger.mobile.ui.MainViewModel
+import com.echoledger.mobile.ui.v2.assistant.AssistantFlags
 import com.echoledger.mobile.ui.v2.components.EchoButton
 import com.echoledger.mobile.ui.v2.components.EchoButtonKind
 import com.echoledger.mobile.ui.v2.components.EchoDialog
@@ -48,12 +49,18 @@ private fun Line(words: String, modifier: Modifier = Modifier) {
     )
 }
 
-/** The quiet line under a name with a number in it: what is listened for ([HintWords]). Null: nothing to say. */
+/**
+ * The quiet line under a name with a number in it: what is listened for ([HintWords]). Null: nothing to say, as always while
+ * the server gives the engines numbers too.
+ */
 @Composable
-internal fun hintLine(typed: String): String? = when (val name = HintWords.heard(typed)) {
-    null -> null
-    "" -> stringResource(R.string.v2_tr_heard_nothing)
-    else -> stringResource(R.string.v2_tr_heard_name, AccountFormat.balanced(name))
+internal fun hintLine(typed: String): String? {
+    if (!AssistantFlags.on(HintWords.FLAG)) return null
+    return when (val name = HintWords.heard(typed)) {
+        null -> null
+        "" -> stringResource(R.string.v2_tr_heard_nothing)
+        else -> stringResource(R.string.v2_tr_heard_name, AccountFormat.balanced(name))
+    }
 }
 
 /** What a main language choice means, in the screen's language (also Settings' Transcription & language row). */

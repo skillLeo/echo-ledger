@@ -24,7 +24,9 @@
     <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
     <!-- Turns auto-record back on after a restart or an app update (it reconnects the capture helper). -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-    <!-- Only for scanning the pairing QR code; requested when the user taps "Scan QR code". -->
+    <!-- For scanning the sign-in QR code, and for a photo taken for the profile or for a box of Get ready: asked for on that
+         button's first tap, never at start. As it is named here, Android opens the phone's own camera app for EchoLedger only
+         once the person has allowed it too (ui/v2/components/TakePhoto.kt). -->
     <uses-permission android:name="android.permission.CAMERA" />
 
     <uses-feature
