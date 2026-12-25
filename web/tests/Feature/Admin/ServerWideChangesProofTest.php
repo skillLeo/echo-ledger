@@ -68,7 +68,8 @@ it('asks on top of Engine results, which stays open once the engine is the defau
     expect(array_column($page->get('mountedActions'), 'name'))->toBe(['engine_results', 'confirmItsYou'])
         ->and(($this->first)())->not->toBe('soniox');
 
-    $page->fillForm(['proof' => ($this->code)()])->callMountedAction()->assertHasNoActionErrors();
+    // Engine results has no form of its own, so the page is asked for errors and not the window that is left.
+    $page->fillForm(['proof' => ($this->code)()])->callMountedAction()->assertHasNoErrors();
     expect(array_column($page->get('mountedActions'), 'name'))->toBe(['engine_results'])
         ->and(($this->first)())->toBe('soniox');
 });
