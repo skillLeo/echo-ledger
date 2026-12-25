@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::Duration;
 
-use madad_record::input::{Command, Input, Relay};
+use madad_record::input::{Command, Relay};
 use madad_record::output::Message;
 
 use super::recorded::{Recorded, Time};
@@ -16,12 +16,8 @@ use super::recorded::{Recorded, Time};
 /// So many things wait before words are dropped: more than a minute of two people who talk at the same time.
 pub const MOST_WAITING: usize = 2_000;
 
-/// What ear 1 heard: `input` for the record of the recording `recording` (its client_ref). The shape of `stt::heard::Told`.
-#[derive(Clone)]
-pub struct Told {
-    pub recording: Arc<str>,
-    pub input: Input,
-}
+/// What ear 1 heard, for the record of the recording it is of.
+pub use crate::stt::heard::Told;
 
 /// A window that follows the call.
 pub trait Reader: Send {
