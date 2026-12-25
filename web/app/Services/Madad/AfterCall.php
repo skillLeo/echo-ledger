@@ -34,23 +34,20 @@ final readonly class AfterCall
     public const KEPT_NOTHING = ['kept' => false, 'reason' => 'keep_nothing', 'state' => 'ready', 'file' => null, 'steps' => [], 'open' => [], 'learned' => []];
 
     /** @param  list<FactRow>  $heard  of this call, newest said first */
-    private function __construct(private Known $known, private CaptureSession $call, private array $heard) {}
+    private function __construct(private Known $known, private array $heard) {}
 
     /** @return array<string, mixed> */
     public static function of(CaptureSession $call, ?Client $file): array
     {
-        $known = $file === null ? null : Known::of($file);
-        $heard = $known?->door->heardIn($call->id);
-        $page = $known === null ? null : new self($known, $call, $heard['facts']);
+        $page = ['kept' => true, 'state' => 'ready', 'file' => $file?->only(['id', 'name', 'kind']), 'steps' => [], 'open' => [], 'learned' => []];
+        if ($file === null) {
+            return [...$page, 'state' => self::isReading($call, false, null) ? 'reading' : 'ready'];
+        }
+        $known = Known::of($file);
+        $heard = $known->door->heardIn($call->id);
+        $of = new self($known, $heard['facts']);
 
-        return [
-            'kept' => true,
-            'state' => self::isReading($call, $file !== null, $heard['state'] ?? null) ? 'reading' : 'ready',
-            'file' => $file?->only(['id', 'name', 'kind']),
-            'steps' => $page?->steps() ?? [],
-            'open' => $page?->open() ?? [],
-            'learned' => $page?->learned() ?? [],
-        ];
+        return [...$page, 'state' => self::isReading($call, true, $heard['state']) ? 'reading' : 'ready', 'steps' => $of->steps(), 'open' => $of->open(), 'learned' => $of->learned()];
     }
 
     /**

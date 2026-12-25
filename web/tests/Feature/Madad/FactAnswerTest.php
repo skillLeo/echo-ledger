@@ -160,6 +160,22 @@ it('takes the right one of two values as the deal, and asks no more', function (
         ->and(TwoValues::ask(Known::of($story['file']->fresh())))->toBeNull();
 })->with([['accepted', 6000], ['agreed', 5000]]);
 
+it('makes a price that only stands in a paper the deal by the person\'s own word, also when the press comes twice', function () {
+    $story = afterStory();
+    factAnswer($story, $story['heard']['website']->id, ['answer' => 'not_important'])->assertOk();
+    $paper = packWritten($story['paper'], $story['topics']['website'], 1, 'Website 6,500 SAR', ['happened_at' => packTime('2026-12-20 09:00'), 'value' => ['kind' => 'amount', 'value' => 6500, 'unit' => 'SAR']]);
+    $pick = fn (): array => topicAnswer($story, $story['topics']['website']->id, ['fact_id' => $paper->id])->assertOk()->json('fact');
+
+    $first = $pick();
+
+    expect($first)->toMatchArray(['status' => 'agreed', 'value' => ['kind' => 'amount', 'value' => 6500, 'unit' => 'SAR']])
+        ->and($first['id'])->not->toBe($paper->id)
+        ->and($first['proof'][0])->toMatchArray(['kind' => 'user', 'text' => 'Website 6,500 SAR'])
+        ->and(factDeals($story))->toBe(['website' => 6500]);
+    $facts = ClientFact::query()->count();
+    expect($pick())->toEqual($first)->and(ClientFact::query()->count())->toBe($facts);
+});
+
 it('lets the person say later, and asks again on their next day', function () {
     $story = afterStory();
     $topic = $story['topics']['website']->id;
