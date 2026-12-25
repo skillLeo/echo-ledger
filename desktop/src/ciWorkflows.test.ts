@@ -358,7 +358,7 @@ describe("a v* tag's build starts from no cache; main and v1.1 keep theirs (SN-0
 });
 
 describe("a branch runs the heavy jobs only when it changed what they check since it left v1.1 (CI-QUEUE)", () => {
-  const HEAVY: Record<string, string[]> = { "desktop-mac.yml": ["build"], "desktop-windows.yml": ["build"], "web.yml": ["tests"] };
+  const HEAVY: Record<string, string[]> = { "desktop-mac.yml": ["build"], "desktop-windows.yml": ["build"], "web.yml": ["tests"], "relay.yml": ["relay"] };
   const ALWAYS = "ALWAYS: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/v1.1' || startsWith(github.ref, 'refs/tags/v') }}";
   /** The workflow's jobs, each name with its own lines. */
   const jobs = (workflow: string) =>
@@ -428,7 +428,7 @@ describe("a branch runs the heavy jobs only when it changed what they check sinc
       const left = git("rev-parse", "HEAD");
       // v1.1 moves on with changes every workflow checks; a branch that left it before only changes a runbook.
       git("checkout", "-q", "v1.1");
-      commit("desktop/src/later.ts", "web/app/Later.php");
+      commit("desktop/src/later.ts", "web/app/Later.php", "services/assist-relay/src/later.rs");
       git("update-ref", "refs/remotes/origin/v1.1", "HEAD");
       git("checkout", "-q", "-b", "runbook", left);
       commit("docs/runbook.md", "desktop-notes.md");
