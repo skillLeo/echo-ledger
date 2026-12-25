@@ -10,6 +10,10 @@ pub enum AppError {
     Coded { code: String, detail: serde_json::Value },
     #[error("This computer is not signed in to an EchoLedger server yet.")]
     NotPaired,
+    /// A call's start that waits: the call window came with its question (`said_yes::gate`). Nothing failed and nothing
+    /// started, so whoever asked for the recording does not go on as if one ran.
+    #[error("Nothing is recorded yet. The call window asks first whether everybody said yes.")]
+    WaitsForYes,
     /// A request that didn't reach the server, or whose answer didn't come back: said in the app's own words
     /// ([`Connection`]), its transport text logged once where it happened (DP-B8).
     #[error("{0}")]
