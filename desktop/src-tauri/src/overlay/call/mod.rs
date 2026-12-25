@@ -782,24 +782,31 @@ pub async fn call_share(window: WebviewWindow, shown: bool) -> crate::error::App
     call_facts(window).await
 }
 
-/// "What do you want from this call?" ([`goal`]): what the person typed, empty when nothing.
-#[tauri::command]
-pub async fn call_goal(window: WebviewWindow) -> crate::error::AppResult<String> {
+/// The recording of the call a page names (none on the page before a call), and the call that is recorded now.
+fn goal_of(window: &WebviewWindow, call: Option<&str>) -> crate::error::AppResult<(Option<String>, Option<String>)> {
     if window.label() != CALL {
         return Err(crate::error::AppError::msg("Only the call window can do that."));
     }
-    Ok(goal::goal_now().text().to_owned())
+    let info = window.state::<crate::AppState>().capture.info();
+    let runs = info.filter(|info| info.mode == crate::audio::RecordingMode::Call).map(|info| info.client_ref);
+    let of = call.map(|call| crate::madad::hear::recording_of(call).ok_or_else(|| crate::error::AppError::msg("This call is over.")));
+    Ok((of.transpose()?, runs))
+}
+
+/// "What do you want from this call?" ([`goal`]): what the person typed for `call`, or for the next one; empty when nothing.
+#[tauri::command]
+pub async fn call_goal(window: WebviewWindow, call: Option<String>) -> crate::error::AppResult<String> {
+    let (of, runs) = goal_of(&window, call.as_deref())?;
+    Ok(goal::goal_now().text(goal::Of { call: of.as_deref(), runs: runs.as_deref() }).to_owned())
 }
 
 /// Keeps it, at most [`goal::MOST`] letters; empty takes it back.
 #[tauri::command]
-pub async fn call_goal_set(window: WebviewWindow, text: String) -> crate::error::AppResult<()> {
-    if window.label() != CALL {
-        return Err(crate::error::AppError::msg("Only the call window can do that."));
-    }
+pub async fn call_goal_set(window: WebviewWindow, call: Option<String>, text: String) -> crate::error::AppResult<()> {
+    let (of, runs) = goal_of(&window, call.as_deref())?;
     let recordings = crate::net::sync::paths::recordings(&window.state::<crate::AppState>().data_dir);
-    goal::goal_now().set(&recordings, &text);
-    Ok(())
+    let kept = goal::goal_now().set(&recordings, goal::Of { call: of.as_deref(), runs: runs.as_deref() }, &text);
+    kept.then_some(()).ok_or_else(|| crate::error::AppError::msg("This call is over."))
 }
 
 /// Above ordinary windows, or only where the last click leaves it.

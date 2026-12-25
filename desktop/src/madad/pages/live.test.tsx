@@ -125,6 +125,20 @@ describe("the page before a call in the real window", () => {
     await pass(GOAL_PAUSE_MS - 1);
     expect(callsOf("call_goal_set")).toEqual([]);
     unmount();
-    expect(callsOf("call_goal_set")).toEqual([{ text: "Agree on the price" }]);
+    expect(callsOf("call_goal")).toEqual([{ call: "c_1" }]);
+    expect(callsOf("call_goal_set")).toEqual([{ call: "c_1", text: "Agree on the price" }]);
+  });
+
+  it("says that a goal is for the next call while there is none, and for that call once it has begun", async () => {
+    const { say } = start();
+    await pass(NO_CALL_MS);
+    const type = async (value: string) => { fireEvent.change(screen.getByRole("textbox"), { target: { value } }); await pass(GOAL_PAUSE_MS); };
+    await type("Agree on the price");
+    say(state());
+    await pass(0);
+    expect(screen.getByRole<HTMLInputElement>("textbox").value).toBe("Agree on the price");
+    await type("Agree on the price and a date");
+    expect(callsOf("call_goal")).toEqual([{ call: null }]);
+    expect(callsOf("call_goal_set")).toEqual([{ call: null, text: "Agree on the price" }, { call: "c_1", text: "Agree on the price and a date" }]);
   });
 });

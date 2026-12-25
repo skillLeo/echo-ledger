@@ -36,6 +36,8 @@ describe("api wrappers", () => {
     ["madadHear", () => api.madadHear({ kind: "call", recording_id: "r_1", start_ms: 1, end_ms: 2, playable: true }), "madad_hear",
       { proof: { kind: "call", recording_id: "r_1", start_ms: 1, end_ms: 2, playable: true } }],
     ["madadHearStop", () => api.madadHearStop(), "madad_hear_stop", undefined],
+    ["callGoal", () => api.callGoal(null), "call_goal", { call: null }],
+    ["callGoalSet", () => api.callGoalSet("c_1", "A date"), "call_goal_set", { call: "c_1", text: "A date" }],
     ["retryCaptions", () => api.retryCaptions(), "retry_captions", undefined],
     ["micUsers", () => api.micUsers(), "mic_users", undefined],
     ["micLastNotRecorded", () => api.micLastNotRecorded(), "mic_last_not_recorded", undefined],
