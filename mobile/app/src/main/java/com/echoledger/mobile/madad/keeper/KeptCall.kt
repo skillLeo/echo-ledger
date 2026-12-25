@@ -160,7 +160,7 @@ internal class KeptCall(
     /** A result of the relay for [call]. One for a record that is gone is for nobody. */
     fun result(call: String, result: String) = orders.put(FromRelay(call, result))
 
-    /** The relay is `on`, `away`, or back without this call (`new`). */
+    /** The relay is `on`, `away`, back without this call (`new`), or has no checks left for it (`used_up`). */
     fun relayIs(call: String, now: String) = orders.put(RelayIs(call, now))
 
     /** Something about the recording changed: a pause, captions, who the call is with. */
@@ -276,7 +276,7 @@ internal class KeptCall(
     }
 
     private fun relayIs(now: String) {
-        away = now == "away"
+        away = now == "away" || now == "used_up"
         give { record.app(it, """{"in":"relay","data":"$now"}""") }
     }
 

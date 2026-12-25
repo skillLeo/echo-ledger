@@ -192,20 +192,29 @@ private fun OnlyYou() {
 /** What is different right now, and that the recording goes on. */
 @Composable
 private fun Notice(state: CallState?) {
-    val key = when {
-        state?.state == "paused" -> "window.pausedStrip"
-        state?.state == "live" && state.captions == "reconnecting" -> "window.crashed"
-        state?.state == "live" && state.captions == "off" -> "phone.captionsOff"
-        state?.state == "live" && state.checks != "on" -> "strip.noChecks"
+    val words = CallLook.words
+    val text = when {
+        state?.state == "paused" -> words.word("window.pausedStrip")
+        state?.state == "live" && state.captions == "reconnecting" -> words.word("window.crashed")
+        state?.state == "live" && state.captions == "off" -> words.word("phone.captionsOff")
+        state?.state == "live" && state.checks != "on" -> noChecksText(state)
         else -> return
     }
     val app = CallLook.colors.app
     Word(
-        CallLook.words.word(key),
+        text,
         EchoTokens.Phone.callNote,
         app.warning,
         Modifier.fillMaxWidth().background(app.warningSoft).padding(horizontal = EchoTokens.Space.s16, vertical = EchoTokens.Space.s8)
     )
+}
+
+/** Why nothing is checked while the captions go on. A pause for a moment ends by itself; checks that are used up do not. */
+@Composable
+internal fun noChecksText(state: CallState): String {
+    val words = CallLook.words
+    val keys = if (state.checksUsedUp) listOf("strip.checksUsedUp", "strip.captionsGoOn") else listOf("strip.noChecks")
+    return keys.joinToString(" ") { words.word(it) }
 }
 
 /** One place of the bar. One with a ground of its own has the stronger words too. */

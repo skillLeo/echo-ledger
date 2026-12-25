@@ -57,6 +57,7 @@ impl Recorded {
             },
             captions: self.captions,
             checks: Checks::On,
+            checks_why: None,
             sentences: None,
             sentences_why: None,
             wall,

@@ -180,6 +180,26 @@ class RelayTalkTest {
     }
 
     @Test
+    fun `checks that are used up say so until a ticket brings more`() {
+        record()
+        fun state() = shown.last { it.type == "call.state" }.let { Json.parseToJsonElement(it.json).jsonObject }.data()
+        fun says(state: String, code: String) = relay.connections[0].socket!!.send("""{"type":"checks","state":"$state","code":"$code"}""")
+        waitFor("the first message") { relay.connections.firstOrNull()?.came?.isNotEmpty() == true }
+        says("paused", "too_much_sound")
+        waitFor("a pause") { state().word("checks") == "paused" }
+        assertNull("for a moment", state().word("checks_why"))
+        says("on", "resumed")
+        waitFor("the checks again") { state().word("checks") == "on" }
+        says("paused", "no_money")
+        waitFor("used up") { state().word("checks_why") == "used_up" }
+        assertEquals("paused", state().word("checks"))
+        assertEquals("the captions go on", "on", state().word("captions"))
+        says("on", "resumed")
+        waitFor("a ticket brought more") { state().word("checks") == "on" }
+        assertNull(state().word("checks_why"))
+    }
+
+    @Test
     fun `whether anybody can write a sentence comes with ready, and used up stays so through a new connection`() {
         relay.saysReady = false
         val call = record()
