@@ -1,0 +1,29 @@
+# The connection of the Call Assistant (assist/client.rs) as a small crate on one Linux machine: its real files and tests.
+name: Assistant connection
+on:
+  push:
+    branches: ['madad/ci-token*']
+permissions:
+  contents: read
+jobs:
+  client:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: As it is
+        run: |
+          bash .github/client-crate.sh desktop/src-tauri "$RUNNER_TEMP/crate"
+          cd "$RUNNER_TEMP/crate" && cargo test --no-fail-fast --lib assist::client
+          cargo test --no-fail-fast --test assist_client | tee all.txt
+          grep -q "^test result: ok. 16 passed; 0 failed" all.txt
+      - name: With the repair taken out, only its test is red
+        run: |
+          f=desktop/src-tauri/src/assist/client.rs
+          sed -i 's/if lasted >= self.policy.good_after {/if lasted >= Duration::ZERO {/' "$f"
+          if git diff --quiet -- "$f"; then echo "the cut changed nothing"; exit 1; fi
+          cd "$RUNNER_TEMP/crate" && cargo test --no-fail-fast --test assist_client > out.txt 2>&1 && { echo "GREEN without the repair"; exit 1; }
+          grep -E "FAILED|panicked|left:|right:|^test result" out.txt
+          [ "$(grep -cE '^test .* FAILED$' out.txt)" = 1 ] && grep -q "15 passed; 1 failed" out.txt && grep -q '^test a_relay_that_says_ready_and_closes_at_once_is_asked_less_and_less_often ... FAILED' out.txt
