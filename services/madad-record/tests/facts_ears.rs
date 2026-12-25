@@ -29,8 +29,8 @@ const PAIRS: Rows = &[
         "السعر تسعة آلاف ريال.",
         "السعر 9,000 ريال.",
         "",
-        "Ear2 agrees",
-        &["clear amount 9000 riyal «9,000 ريال» [9000 riyal=9,000 ريال(2)]"],
+        "Ear1 agrees",
+        &["clear amount 9000 riyal «تسعة آلاف ريال» [9000 riyal=9,000 ريال(2)]"],
     ),
     (
         "ar",
@@ -45,8 +45,8 @@ const PAIRS: Rows = &[
         "السعر تسعة آلاف ريال.",
         "السّعرُ تِسعةُ آلافِ ريال.",
         "",
-        "Ear2 agrees",
-        &["clear amount 9000 riyal «تِسعةُ آلافِ ريال» [9000 riyal=9,000 ريال(2)]"],
+        "Ear1 agrees",
+        &["clear amount 9000 riyal «تسعة آلاف ريال» [9000 riyal=9,000 ريال(2)]"],
     ),
     (
         "en",
@@ -428,7 +428,7 @@ const PAIRS: Rows = &[
         "",
         "Ear1",
         &[
-            "checking name خالد_المنصوري =khalid «لخالد المنصوري» [خالد_المنصوري=لخالد المنصوري(1) | null=للحل المنصوري(1)]",
+            "checking name خالد_المنصوري =khalid «لخالد المنصوري» [خالد_المنصوري=لخالد المنصوري(1) | للحل_المنصوري=للحل المنصوري(1)]",
             "clear day today «اليوم» [today=اليوم(2)]",
         ],
     ),
@@ -480,7 +480,7 @@ const PAIRS: Rows = &[
         &["clear yesno no «No» [no=No(2)]", "clear not not «no» [not=no(2)]", "clear not not «can't» [not=can't(2)]"],
     ),
     ("en", "Half of it is paid now.", "A quarter of it is paid now.", "", "Ear1", &["checking number ? «Half» [?=Half(1) | ?=quarter(1)]"]),
-    ("ar", "لست موافق على السعر.", "لست موافق على السعر.", "", "Ear2 agrees", &["clear not not «لست» [not=لست(2)]"]),
+    ("ar", "لست موافق على السعر.", "لست موافق على السعر.", "", "Ear1 agrees", &["clear not not «لست» [not=لست(2)]"]),
     ("ar", "لست موافق على السعر.", "أنا موافق على السعر.", "", "Ear1", &["checking not not «لست» [not=لست(1) | null=أنا(1)]"]),
     (
         "en",
@@ -596,6 +596,27 @@ fn settle(lang: &str, one: &str, other: &str, unsure: &str) -> Settled {
 
 fn short(settled: &Settled) -> Vec<String> {
     settled.facts.iter().map(|f| settled_row(f, &settled.shown.text)).collect()
+}
+
+/// Whoever answers which name it was gets the line that one of the two ears heard: no word is lost, and none stands there twice.
+#[test]
+fn a_picked_name_takes_all_of_its_words() {
+    let pairs = [
+        ("ar", "السعر لخالد المنصوري أقل اليوم.", "السعر للحل المنصوري أقل اليوم."),
+        ("en", "The price for Khalid Al Mansoori is low.", "The price for Colin Al Mansoori is low."),
+        ("en", "Blue Falcon will pay.", "Blue Talcum will pay."),
+        ("en", "Ask Five Star Trading today.", "Ask Fire Star Trading today."),
+        ("en", "Khalid Al Mansoori, 5,000.", "Colin Al Mansoori, 5,000."),
+    ];
+    for (lang, one, other) in pairs.into_iter().flat_map(|(lang, a, b)| [(lang, a, b), (lang, b, a)]) {
+        let settled = settle(lang, one, other, "");
+        let asked: Vec<_> = settled.facts.iter().filter(|f| f.readings.len() > 1).collect();
+        assert!(asked.len() == 1 && asked[0].kind == "name", "{one} / {other}: {:#?}", short(&settled));
+        let (shown, [from, to]) = (&settled.shown.text, asked[0].in_shown);
+        let all = shown.encode_utf16().count();
+        let with = |reading: usize| format!("{}{}{}", at(shown, [0, from]), asked[0].readings[reading].text, at(shown, [to, all]));
+        assert_eq!([with(0), with(1)], [one, other]);
+    }
 }
 
 #[test]

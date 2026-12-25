@@ -314,9 +314,10 @@ fn read<T: for<'de> Deserialize<'de>>(value: &Value) -> T {
 }
 
 impl Unplay<'_> {
-    /// Whoever hears a name knows the list too, and says which one it is.
+    /// Whoever hears a name knows the list too, and says which one it is: here in the list of [`names`], not in the one of the call that
+    /// was saved.
     fn named(&self, mut fact: Fact) -> Fact {
-        if fact.kind == "name" && fact.name_id.is_none() {
+        if fact.kind == "name" {
             let value = fact.value.as_ref().and_then(Value::as_str).unwrap_or_default();
             fact.name_id = self.names.iter().find(|name| name.forms.iter().any(|form| form == value)).map(|name| name.id.clone());
         }

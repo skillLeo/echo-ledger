@@ -20,7 +20,7 @@ pub mod record;
 pub mod way;
 
 /// The version of docs/MADAD_CONTRACT.md that this crate writes. An app says it in `call.state`.
-pub const CONTRACT: &str = "1.7.0";
+pub const CONTRACT: &str = "1.10.0";
 
 pub use input::Input;
 pub use keeper::{Keeper, Now, Settings};

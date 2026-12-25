@@ -29,11 +29,16 @@ fn little() -> Saved {
     Saved::read(include_str!("support/little-call.jsonl")).expect("the small call can be read")
 }
 
+/// A call in which the engines write a coin, a "not" and a name's neighbour in their own way, and the screen in the usual one.
+fn written() -> Saved {
+    Saved::read(include_str!("support/written-call.jsonl")).expect("the written call can be read")
+}
+
 fn all() -> Vec<Saved> {
-    let mut all = vec![little()];
+    let mut all = vec![little(), written()];
     all.extend(saved::all());
-    if all.len() == 1 {
-        println!("only the small call: no saved calls in tools/madad-pretend-call/calls/, and MADAD_CALLS names no folder with them");
+    if all.len() == 2 {
+        println!("only the two small calls: no saved calls in tools/madad-pretend-call/calls/, and MADAD_CALLS names no folder with them");
     }
     all
 }
@@ -229,6 +234,12 @@ const BENDS: &[(&str, Bend)] = &[
     ("heard", |c| c.set(12, "/data/line/heard/text", json!("I can pay fifteen percent now."))),
     ("words", |c| c.set(12, "/data/line/shown/text", json!("I will pay fifteen percent first."))),
     ("words", |c| c.set(14, "/data/line/shown/text", json!("I can do 15% or 50%? first."))),
+    ("words", |c| {
+        // It says that it is written in another way than it was heard, but only the words of its facts may be.
+        c.set(12, "/data/line/shown/text", json!("I will pay fifteen percent first."));
+        c.set(12, "/data/line/facts/0/in_shown", json!([11, 26]));
+        c.add(12, "/data/line/shown", "names", json!(true));
+    }),
     ("changed", |c| c.set(10, "/data/changed", json!(true))),
     ("changed", |c| c.set(31, "/data/changed", json!(false))),
     ("stable", |c| c.set(7, "/data/line/shown/stable", json!(1))),
@@ -411,6 +422,30 @@ fn the_judge_finds_every_rule_that_is_broken() {
     let never: Vec<&str> = RULES.iter().map(|rule| rule.0).filter(|rule| !seen.contains(rule)).collect();
     assert!(missed.is_empty(), "the judge does not see {missed:#?}");
     assert!(never.is_empty(), "nothing breaks {never:?}");
+}
+
+/// Words in another way than an ear wrote them: only when the line says so, and only where a fact stands.
+#[test]
+fn the_judge_finds_what_was_not_heard_so() {
+    let call = written();
+    let bends: [(&str, Bend); 7] = [
+        ("words", |c| c.cut(5, "/data/line/shown", "names")),
+        ("words", |c| c.cut(25, "/data/line/shown", "names")),
+        ("words", |c| c.set(5, "/data/line/shown/text", json!("الاجتماع مو لاهوري."))),
+        ("words", |c| c.set(25, "/data/line/shown/text", json!("We got 750 riyals."))),
+        // The place of the "not" cuts the word that the ear wrote it into, and then it stands at another word.
+        ("place", |c| c.set(5, "/data/line/facts/0/in_heard", json!([11, 17]))),
+        ("covers", |c| c.set(5, "/data/line/facts/0/in_heard", json!([0, 8]))),
+        ("covers", |c| c.set(34, "/data/line/facts/0/in_heard", json!([7, 15]))),
+    ];
+    for (k, (rule, bend)) in bends.into_iter().enumerate() {
+        let rows = call.sent.iter().map(|sent| (sent.steady_ms, serde_json::to_value(sent.message.as_ref().unwrap()).unwrap())).collect();
+        let mut bent = Bent { rows };
+        bend(&mut bent);
+        let sent: Vec<Sent> = bent.rows.iter().map(|(steady, row)| Sent::new(*steady, row.to_string().into())).collect();
+        let found: Vec<&str> = judge(&sent, Setting::of(call.clock.clone())).broken.iter().map(|broken| broken.rule).collect();
+        assert!(found.contains(&rule), "{k}: {rule}, found {found:?}");
+    }
 }
 
 /// What is right in the new messages is not blamed: the same calls as above without the mistake.

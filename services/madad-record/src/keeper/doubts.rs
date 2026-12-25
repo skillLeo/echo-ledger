@@ -551,6 +551,10 @@ impl Keeper {
         }
         let own = &fact.readings.get(k)?.text;
         if is_said(fact) || given.as_deref().is_some_and(|words| !words.trim().is_empty()) {
+            // An ear that listened again writes a coin and a "not" in its own way too. Of words that do not say the whole value ("715
+            // reels") the screen takes none.
+            let lang = self.lang_of(&self.lines[i].line);
+            let given = given.map(|words| facts::as_shown(&words, own, &lang, &self.names)).filter(|words| !is_said(fact) || facts::says_all(words, &lang, fact));
             return Some(given.unwrap_or_else(|| own.clone()));
         }
         // Nobody said it, so its words go. The word beside them may stand in its place too: "a month first" becomes "first".
@@ -1214,8 +1218,8 @@ impl Keeper {
     }
 }
 
-/// The same words in the shown text. The texts differ only where a name is written in another way or a fact has other
-/// words now, so a place is counted from the last fact before it.
+/// The same words in the shown text. The texts differ only where a name or a coin is written in another way, where a "not" stands
+/// apart, or where a fact has other words now, so a place is counted from the last fact before it.
 fn in_shown(line: &Line, place: Place) -> Option<Place> {
     let heard = &line.heard.as_ref()?.text;
     let words = at(heard, place)?;
@@ -1248,7 +1252,10 @@ fn in_heard(line: &Line, place: Place) -> Option<Place> {
     if at(heard, then) == Some(words) {
         return Some(then);
     }
-    nearest(heard, words, then[0]).or_else(|| word_places(heard).into_iter().min_by_key(|word| word[0].abs_diff(then[0])).and_then(|word| without_signs(heard, word)))
+    // A name that ear 1 wrote as one word with its "not" is a part of that word.
+    let joined = || line.facts.iter().filter(|fact| fact.kind == "not").filter_map(|fact| fact.in_heard).find(|place| at(heard, *place).is_some_and(|word| word.contains(words)));
+    let near = || word_places(heard).into_iter().min_by_key(|word| word[0].abs_diff(then[0])).and_then(|word| without_signs(heard, word));
+    nearest(heard, words, then[0]).or_else(joined).or_else(near)
 }
 
 fn nearest(text: &str, words: &str, to: usize) -> Option<Place> {

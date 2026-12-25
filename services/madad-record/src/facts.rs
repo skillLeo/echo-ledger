@@ -99,6 +99,13 @@ pub fn with_late_ear2(job: &SecondEar, ear2: &Ear2Words, names: &NameList) -> Se
     settle::with_ear2(job, ear2, names, true)
 }
 
+/// The words of a value that was heard once more, as the screen writes them: a coin in its usual form ("715 riyals" for "715 reals"), and
+/// a "not" as a word of its own (مو كراتشي for موكراتشي). `other`: how the line has this value.
+pub fn as_shown(words: &str, other: &str, lang: &str, names: &NameList) -> String {
+    let [words, other] = [words, other].map(|words| text::Text::heard(words, lang, names));
+    ears::written(&words, Some(&other), None).text
+}
+
 /// Whether the words at this place are no value that anybody says ("8-1000 riyals", "3hirtwo"). Who hears them once more has
 /// still not heard a value.
 pub fn nobody_says(text: &str, lang: &str, place: Place) -> bool {
@@ -117,6 +124,14 @@ pub fn same(a: &Fact, b: &Fact) -> bool {
 /// The same for two values of a card or of the deal.
 pub fn same_worth(a: &Worth, b: &Worth) -> bool {
     value::same_worth(a, b)
+}
+
+/// Whether these words say all of the fact's value: "715 riyals", and not only 715. A name, a code and a "not" have none that can
+/// be read, so any words will do.
+pub fn says_all(words: &str, lang: &str, fact: &Fact) -> bool {
+    let Some(value) = fact.value.as_ref().filter(|_| !matches!(fact.kind.as_str(), "name" | "code" | "word" | "not")) else { return true };
+    let wanted = Worth { kind: fact.kind.clone(), value: Some(value.clone()), unit: fact.unit.clone(), per: None, names: None };
+    values(words, lang).iter().any(|said| said.kind == wanted.kind && said.unit == wanted.unit && same_worth(said, &wanted))
 }
 
 /// Every value that a text says, in its order.

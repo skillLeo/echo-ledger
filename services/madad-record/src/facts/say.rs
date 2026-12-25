@@ -54,7 +54,7 @@ fn latin_digits(text: &str) -> String {
 /// What a button shows for fact `k`: a number in digits with its sign or its unit as it was said, everything else as heard.
 pub(super) fn button(text: &Text, pieces: &[Piece], k: usize) -> String {
     let piece = &pieces[k];
-    let heard = || text.slice(piece.at);
+    let heard = || text.written(piece.at);
     let Some(v) = piece.number() else { return heard() };
     match piece.kind.as_str() {
         "percent" => format!("{}%", digits(v, false)),
@@ -94,7 +94,7 @@ fn unit_words(text: &Text, at: Span) -> Option<(String, String)> {
     }
     let (from, to) = number.filter(|_| found).and_then(|n| text.span_of(n))?;
     let sign = |c: &char| c.is_whitespace() || c.is_alphabetic() || matches!(c, '$' | '£' | '€' | '₨' | '.' | '-' | '\'' | '’');
-    let (before, after) = (text.slice((at.0.min(from), from)), text.slice((to, at.1.max(to))));
+    let (before, after) = (text.written((at.0.min(from), from)), text.written((to, at.1.max(to))));
     if !before.is_empty() && (!after.is_empty() || before.chars().any(|c| madad_core::text::arabic_letters(&c.to_string()))) {
         return None;
     }

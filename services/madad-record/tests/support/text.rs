@@ -114,6 +114,29 @@ impl Units {
         }
         rest + &self.after(last).unwrap_or_default()
     }
+
+    /// The words outside of these places, and one mark where places stand beside each other.
+    pub fn outside(&self, places: &[[usize; 2]]) -> Vec<String> {
+        const MARK: &str = "\u{0}";
+        let mut words: Vec<String> = Vec::new();
+        let mut goes_on = false;
+        for (at, c) in &self.chars {
+            if places.iter().any(|[from, to]| (*from..*to).contains(at)) {
+                if words.last().is_none_or(|word| word != MARK) {
+                    words.push(MARK.to_string());
+                }
+                goes_on = false;
+            } else if c.is_whitespace() {
+                goes_on = false;
+            } else if goes_on {
+                words.last_mut().expect("a word that goes on").push(*c);
+            } else {
+                words.push(c.to_string());
+                goes_on = true;
+            }
+        }
+        words
+    }
 }
 
 /// The words of a text, each with its place.

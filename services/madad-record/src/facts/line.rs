@@ -1,65 +1,45 @@
 //! A finished line of ear 1: the words of the screen, where each word was in the recording, and the facts as the contract
 //! writes them.
 
-use madad_core::names::NameList;
+use madad_core::names::{NameList, Written};
 
-use super::read::{Look, Piece, Span, look, overlap, spellings};
+use super::read::{Look, Piece, Span, changes, overlap, read_alone};
 use super::say;
-use super::text::Text;
+use super::text::{Text, units};
 use super::translate::Spoken;
 use super::{HeardLine, ears, value};
 use crate::input::HeardWord;
 use crate::record::{Ear, Fact, Place, Range, Reading, Shown, State};
 
-/// The words of the screen: the ones that were heard, with the names as the user writes them.
+/// The words of the screen: the ones that were heard, as [`ears::written`] writes them.
 pub(super) struct Screen {
-    pub text: String,
-    /// Place in the heard text, in characters and in UTF-16 units, and how many units the new words have.
-    changes: Vec<(Span, Place, usize)>,
+    written: Written,
+    /// Where each character of them begins, in UTF-16 units; one more for the end.
+    units: Vec<usize>,
 }
 
 impl Screen {
-    pub fn new(heard: &Text, names: &NameList) -> Self {
-        Screen::with(heard, spellings(heard.raw, heard.lang, names))
+    pub fn new(written: Written) -> Self {
+        Screen { units: units(&written.text), written }
     }
 
-    /// With the names that a [`Look`] at the text has found.
-    fn with(heard: &Text, spellings: Vec<(Span, String)>) -> Self {
-        let mut text = String::with_capacity(heard.raw.len());
-        let (mut changes, mut at) = (Vec::new(), 0);
-        for (span, words) in spellings {
-            text.push_str(&heard.slice((at, span.0)));
-            text.push_str(&words);
-            changes.push((span, heard.place(span), words.encode_utf16().count()));
-            at = span.1;
-        }
-        text.push_str(&heard.slice((at, heard.chars.len())));
-        Screen { text, changes }
+    /// `heard`: the ear whose words these are.
+    pub fn shown(self, heard: &Text, from: Ear) -> Shown {
+        let names = self.written.text != heard.raw;
+        Shown { text: self.written.text, from, names, corrected: false, stable: None }
     }
 
-    pub fn shown(self, from: Ear) -> Shown {
-        Shown { text: self.text, from, names: !self.changes.is_empty(), corrected: false, stable: None }
+    /// Where a place of what was heard stands on the screen.
+    pub fn place(&self, (from, to): Span) -> Place {
+        let ((from, to), last) = (self.written.place(from, to), self.units.len() - 1);
+        [self.units[from.min(last)], self.units[to.min(last)]]
     }
+}
 
-    /// Where a place of the heard text stands on the screen.
-    pub fn place(&self, heard: &Text, span: Span) -> Place {
-        let [mut from, mut to] = heard.place(span);
-        let place = [from, to];
-        for (_, [start, end], units) in &self.changes {
-            let grown = |p: usize| (p + units).saturating_sub(end - start);
-            if *end <= place[0] {
-                from = grown(from);
-            } else if *start < place[0] {
-                from -= place[0] - start; // it begins inside the new name
-            }
-            if *end <= place[1] {
-                to = grown(to);
-            } else if *start < place[1] {
-                to = to - (place[1] - start) + units;
-            }
-        }
-        [from, to.max(from + 1)]
-    }
+/// The words of the facts that are written in their usual form. A name on a button stays as it was heard.
+pub(super) fn usual(written: &Written, pieces: &[Piece]) -> Vec<(Span, String)> {
+    let is_in_a_fact = |at: Span| pieces.iter().any(|piece| piece.kind != "name" && overlap(piece.at, at));
+    changes(written).into_iter().filter(|(at, _)| is_in_a_fact(*at)).collect()
 }
 
 /// Where each word of ear 1 stands in its text and in the recording.
@@ -73,6 +53,9 @@ pub(super) struct Sounds {
 impl Sounds {
     pub fn new(text: &Text, words: &[HeardWord], start_ms: u64, end_ms: u64) -> Self {
         let mut placed = Vec::with_capacity(words.len());
+        // The words of the engine are those of the text that came in.
+        let own = (text.read != text.raw).then(|| Text::new(text.raw, text.lang));
+        let chars = &own.as_ref().unwrap_or(text).chars;
         let mut at = 0;
         for word in words {
             let letters: Vec<char> = word.text.trim().chars().collect();
@@ -80,10 +63,13 @@ impl Sounds {
                 continue;
             }
             // The words come in order, so the next one is never far.
-            let near = &text.chars[at..text.chars.len().min(at + letters.len() + 40)];
+            let near = &chars[at..chars.len().min(at + letters.len() + 40)];
             if let Some(from) = near.windows(letters.len()).position(|w| w == letters) {
-                placed.push(((at + from, at + from + letters.len()), word.clone()));
-                at += from + letters.len();
+                let there = (at + from, at + from + letters.len());
+                at = there.1;
+                if let Some(there) = own.as_ref().map_or(Some(there), |own| text.span(own.place(there))) {
+                    placed.push((there, word.clone()));
+                }
             }
         }
         Sounds { words: placed, start_ms, end_ms, chars: text.chars.len().max(1) }
@@ -178,19 +164,25 @@ pub(super) fn wait_for_partners(facts: &mut [Fact]) {
 
 /// See [`super::finished_and_read`].
 pub(super) fn finished(line: &HeardLine, names: &NameList) -> (Shown, Vec<Fact>, Spoken) {
-    let text = Text::new(line.text, line.lang);
-    let Look { pieces, soft, spellings } = look(&text, names);
-    let screen = Screen::with(&text, spellings);
+    let mut text = Text::heard(line.text, line.lang, names);
+    let Look { pieces, soft } = read_alone(&text, names);
+    let written = ears::written(&text, None, Some(names));
+    text.usual = usual(&written, &pieces);
+    let screen = Screen::new(written);
     let sounds = Sounds::new(&text, line.words, line.start_ms, line.end_ms);
     let mut facts: Vec<Fact> = Vec::with_capacity(pieces.len());
     for (k, piece) in pieces.iter().enumerate() {
         let mut one = fact(piece, State::Held, vec![reading(&text, &pieces, k, 1)], sounds.of(piece.at));
         one.in_heard = Some(text.place(piece.at));
-        one.in_shown = screen.place(&text, piece.at);
+        one.in_shown = screen.place(piece.at);
         one.range = piece.range.map(|(other, end)| Range { with: format!("#{other}"), end });
         facts.push(one);
     }
-    (screen.shown(Ear::Ear1), facts, Spoken::known(line.text, line.lang, soft, pieces))
+    // Where a "not" was taken out of a word, or may be in one, these are not the facts of the words as they came in.
+    let is_as_it_came = text.read == text.raw && text.maybe.is_empty();
+    let shown = screen.shown(&text, Ear::Ear1);
+    let spoken = if is_as_it_came { Spoken::known(line.text, line.lang, soft, pieces) } else { Spoken::new(line.text, line.lang) };
+    (shown, facts, spoken)
 }
 
 /// See [`super::alone`].
