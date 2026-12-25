@@ -29,7 +29,7 @@ def drivers() -> list[dict]:
     rate = {"sound": {"per_hour": 360_000, "min_billed_ms": 0, "terms_per_hour": 0, "per_term": 0}}
     one = lambda i, **more: {"id": i, "kind": "engine", "built": True, "needs": [], "family": i, "models": [i], "languages": ["en"], "key_env": "PRETEND_KEY", "price": {"rate": rate, "read_on": "2026-12-25"}, **more}
     return [*(one(i) for i in ("usual", "second", "same", "perfect", "empty", "prices", "nots", "hole", "fails", "dies")), one("steps", price={"rate": {"steps": {"per_hour": 540_000, "step_ms": 1000}}, "read_on": "2026-12-25"}),
-            one("trains", needs=["the vendor's opt-out from training, then --opted-out"]), one("later", needs=["a driver"])]
+            one("twin", family="usual"), one("trains", needs=["the vendor's opt-out from training, then --opted-out"]), one("later", needs=["a driver"])]
 
 
 def pretend(args: list[str]) -> int:
@@ -40,7 +40,7 @@ def pretend(args: list[str]) -> int:
     name = args[args.index("--engine") + 1]
     said = json.loads(Path(os.environ["PRETEND_SAID"]).read_text(encoding="utf-8"))
     row = next(d for d in drivers() if d["id"] == name)
-    print(json.dumps({"ready": True, "engine": name, "family": name, "langs": ["en"], "settings": {"with_english": "--with-english" in args}}), flush=True)
+    print(json.dumps({"ready": True, "engine": name, "family": row["family"], "langs": ["en"], "settings": {"with_english": "--with-english" in args}}), flush=True)
     for n, line in enumerate(sys.stdin):
         x = json.loads(line)
         with open(os.environ["PRETEND_SAID"] + ".asked", "a", encoding="utf-8") as f:
@@ -171,6 +171,7 @@ class Match(unittest.TestCase):
         self.assertIn("but 24 silent mistakes in place of 1", v["why"]["prices"])
         self.assertIn("but 24 silent mistakes in place of 1", v["why"]["nots"])
         self.assertIn("**perfect takes the place of usual**", page)
+        self.assertIn("**perfect would take the place of usual**. These sentences are open", page)
         for bad in ("same", "empty", "prices", "nots"):
             with self.subTest(bad):
                 self.go("count", "usual", bad)
@@ -189,20 +190,25 @@ class Match(unittest.TestCase):
         self.assertIn("| perfect (tests only) | 0.0", page)
 
     def test_the_rule_itself(self):
-        today = {str(i): (4, 20, i == 0) for i in range(50)}
-        new = lambda wrong, silent=1: {str(i): (wrong(i), 20, i < silent) for i in range(50)}
+        today = {str(i): (4, 20, i == 0, 0, 1, 0) for i in range(50)}
+        new = lambda wrong, silent=1: {str(i): (wrong(i), 20, i < silent, 0, 1, 0) for i in range(50)}
         self.assertTrue(winner.compare(today, new(lambda i: 3 if i % 2 else 4))[0])                      # 12% fewer
         self.assertIn("at least 10% fewer", winner.compare(today, new(lambda i: 3 if i % 3 == 0 else 4))[1])   # 8% fewer
         ok, why = winner.compare(today, new(lambda i: 3 if i % 5 < 3 else 4, 2))                          # 15% fewer, one more silent mistake
         self.assertEqual((ok, why), (False, "170 word mistakes in place of 200, 15% fewer, but 2 silent mistakes in place of 1"))
         ok, why = winner.compare(today, new(lambda i: 0 if i < 8 else 4))                                 # 16% fewer, all of it in eight sentences: it holds
         self.assertTrue(ok, why)
-        one = {**{str(i): (0, 20, 0) for i in range(50)}, "0": (10, 20, 0)}                               # the whole difference is one sentence: chance
-        self.assertIn("it may be chance", winner.compare(one, {**one, "0": (5, 20, 0)})[1])
+        one = {**{str(i): (0, 20, 0, 0, 1, 0) for i in range(50)}, "0": (10, 20, 0, 0, 1, 0)}                               # the whole difference is one sentence: chance
+        self.assertIn("it may be chance", winner.compare(one, {**one, "0": (5, 20, 0, 0, 1, 0)})[1])
         self.assertIn("30 are needed", winner.compare(dict(list(today.items())[:29]), dict(list(new(lambda i: 0).items())[:29]))[1])
         self.assertEqual(winner.compare(today, new(lambda i: 3)), winner.compare(today, new(lambda i: 3)))
         with self.assertRaises(ValueError):
-            winner.compare(today, {"0": (0, 1, 0)})
+            winner.compare(today, {"0": (0, 1, 0, 0, 1, 0)})
+        red = {i: (1, 20, 0, 1, 0, 0) if int(i) < 9 else (1, 20, 0, 0, 1, int(i) == 9) for i in today}     # nothing silent, but nine red lines and one fact gone
+        ok, why = winner.compare(today, red)
+        self.assertEqual((ok, why), (False, "50 word mistakes in place of 200, 75% fewer, 0 silent mistakes in place of 1, 9 facts with a red line in place of 0, 1 facts gone in place of 0: "
+                                            "only 41 facts are right without a red line in place of 50, so a person decides"))
+        self.assertEqual((winner.decide({"a": today, "b": red}, "a")["winner"], winner.decide({"a": today, "b": red}, "a")["for a person"]), (None, ["b"]))
         d = winner.decide({"a": today, "b": new(lambda i: 2), "c": new(lambda i: 3, 0)}, "a")
         self.assertEqual(d["winner"], "c")                                                                # fewer silent mistakes go before fewer wrong words
 
@@ -212,14 +218,48 @@ class Match(unittest.TestCase):
         self.assertIn("only the locked ones decide", first)
         self.assertNotIn("only the locked ones decide", second)
 
+    def test_a_better_second_ear_wins_with_its_own_words(self):
+        """The screen shows the words of ear 1, so the pair has as many wrong words with a perfect ear 2 as with today's."""
+        self.go("run", {"name": "usual", "driver": "usual", "jobs": ["ear 1"]}, {"name": "same", "driver": "same", "jobs": ["ear 2"]}, {"name": "perfect", "driver": "perfect", "jobs": ["ear 2"]},
+                more=("--usd", "1"), today={"ear 1": "usual", "ear 2": "same"})
+        t = self.table()
+        self.assertEqual(t["pairs"]["usual + same"]["words wrong %"]["good"], t["pairs"]["usual + perfect"]["words wrong %"]["good"])
+        v = t["verdict"]["ear 2"]
+        self.assertEqual((v["winner"], v["says"]), ("perfect", "perfect takes the place of same"))
+        self.assertIn(f"0 word mistakes in place of {t['alone']['same']['words wrong %']['good']}, 100% fewer, 0 silent mistakes in place of 1", v["why"]["perfect"])
+
+    def test_the_company_of_the_other_ear_takes_no_place(self):
+        """twin hears every word right, and comes from the company of ear 1."""
+        rows = [{"name": "usual", "driver": "usual", "jobs": ["ear 1"]}, {"name": "same", "driver": "same", "jobs": ["ear 2", "other family"]}, {"name": "twin", "driver": "twin", "jobs": ["ear 2", "other family"]}]
+        today = {"ear 1": "usual", "ear 2": "same", "other family": "same"}
+        self.go("run", *rows, more=("--usd", "1"), today=today)
+        for again in (False, True):
+            if again:
+                self.go("count", *rows, today=today)                                                      # without the drivers' command: the company stands beside the answers
+            for job in ("ear 2", "other family"):
+                v = self.table()["verdict"][job]
+                self.assertEqual((v["winner"], v["why"]["twin"]), (None, "it comes from the same company as usual, so it takes no place"))
+        self.assertIn("nobody knows the company of usual", match.no_place("twin", "ear 2", {"twin": {}}, {"twin": "usual"}, today))
+
+    def test_who_may_hear_no_customer_is_marked_and_customers_have_an_answer_of_their_own(self):
+        made_up = {"name": "usual", "driver": "usual", "jobs": ["other family"], "made-up voices only": True}
+        _, page, _ = self.go("run", made_up, "same", "perfect", more=("--usd", "1"), today={"other family": "usual", "other family, for customers": "same"})
+        v = self.table()["verdict"]
+        self.assertEqual(v["other family"]["says"], "perfect takes the place of usual (made-up voices only)")
+        self.assertEqual((v["other family, for customers"]["says"], v["other family, for customers"]["why"]["usual"]), ("perfect takes the place of same", "it may hear no customer, so it takes no place here"))
+        self.assertIn("| usual (made-up voices only) |", page)
+
     def test_two_ears_wear_red_lines(self):
-        """The price that ear 1 hears wrong is silent alone, and wears a red line beside an ear that hears it right."""
+        """The price that ear 1 hears wrong is silent alone, and wears a red line beside an ear that hears it right. By the letter of the rule it
+        would win, but every second fact would be red: that is for a person."""
         self.go("run", {"name": "usual", "driver": "usual", "jobs": ["ear 1"]}, {"name": "prices", "driver": "prices", "jobs": ["ear 1"]}, {"name": "second", "driver": "second", "jobs": ["ear 2"]},
                 more=("--usd", "1"), today={"ear 1": "usual", "ear 2": "second"})
         t = self.table()
         self.assertEqual(set(t["pairs"]), {"usual + second", "prices + second"})
         self.assertEqual((t["alone"]["prices"]["wrong %"]["good"], t["pairs"]["prices + second"]["wrong %"]["good"], t["pairs"]["prices + second"]["red line %"]["good"]), (24, 0, 24))
-        self.assertEqual(t["verdict"]["ear 1"]["winner"], "prices")                                       # with the red lines its mistakes are not silent any more
+        v = t["verdict"]["ear 1"]
+        self.assertEqual((v["winner"], v["for a person"], v["says"]), (None, ["prices"], "no winner, keep usual; a person decides about prices"))
+        self.assertIn("24 facts with a red line in place of 1, 0 facts gone in place of 0: only 24 facts are right without a red line in place of 47, so a person decides", v["why"]["prices"])
 
     # ------------------------------------------------------------ the same clips, the same table
     def test_the_second_run_pays_nothing_and_says_the_same(self):
@@ -395,9 +435,12 @@ class Match(unittest.TestCase):
         self.assertEqual({j for e in file["engines"] for j in e["jobs"]}, {"ear 1", "ear 2", "other family", "judge", "translation", "after the call"})
         self.assertEqual(set(file["today"]), set(match.TALKS))
         for talk, jobs in file["today"].items():
-            self.assertEqual(set(jobs), set(match.JOBS))
-            for job, name in jobs.items():
-                self.assertIn(job, next(e for e in file["engines"] if e["name"] == name)["jobs"], (talk, job))
+            row = {job: next(e for e in file["engines"] if e["name"] == name) for job, name in jobs.items()}
+            self.assertEqual({job.removesuffix(match.CUSTOMERS) for job in jobs}, set(match.JOBS))
+            for job, e in row.items():
+                self.assertIn(job.removesuffix(match.CUSTOMERS), e["jobs"], (talk, job))
+                self.assertEqual("made-up voices only" in e, job + match.CUSTOMERS in jobs, (talk, job))     # then customers need another one
+            self.assertTrue(row["ear 1"]["family"] and row["ear 2"]["family"] and row["ear 1"]["family"] != row["ear 2"]["family"])
         for e in file["engines"]:
             self.assertEqual(sum(k in e for k in ("driver", "cmd", "not measured")), 1, e["name"])
         self.assertEqual(len(names), len(file["engines"]))

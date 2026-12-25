@@ -38,10 +38,11 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.dont_write_bytecode = True
 sys.path[:0] = [p for p in (str(HERE), str(HERE.parent)) if p not in sys.path]          # this folder and the bench
-from winner import decide  # noqa: E402
+from winner import PERSON, decide  # noqa: E402
 
 TALKS = {"ar": "Arabic", "ar-en": "Arabic with English words", "ur": "Urdu", "ur-en": "Urdu with English words", "en": "English"}
 JOBS = ("ear 1", "ear 2", "other family")                    # what the tables can decide
+CUSTOMERS = ", for customers"                                # a second answer for a job whose engine of today may hear no customer
 NOT_BILLED = ("unsupported", "bad_sound", "bad_line", "refused", "busy")      # nothing went out, or it was sent back
 ENOUGH = 0.95                                                # an engine with fewer answers is not compared: it would take too many clips from the others
 
@@ -234,7 +235,7 @@ class Book:
 
 
 def kept(name: str, hello: dict, c: dict, sound: bytes) -> Path:
-    """Where the bench keeps the answer of this engine to this clip (Ear.one in ears.py)."""
+    """Where the bench keeps the answer of this engine to this clip (Ear.kept in ears.py)."""
     from common import WORK
     key = hashlib.sha256(json.dumps([hello["engine"], hello["settings"], c["lang"], []], sort_keys=True, ensure_ascii=False).encode() + sound).hexdigest()
     return WORK / "answers" / name / key[:2] / f"{key}.json"
@@ -272,7 +273,7 @@ def ask(e: dict, clips: list[dict], cmd: list[str], book: Book, money: Ceiling, 
                 return "the money is over"
             got, paid = {"error": "stopped"}, aside
             try:
-                got = p.ask(sound, c["lang"], (), c["sha"])
+                got, = p.ask([(c["sha"], sound, c["lang"], ())])
                 paid = got.get("cost_usd", 0.0 if got.get("error") in NOT_BILLED else aside)
             finally:                                           # when the process dies, the clip may be on its way: paid
                 money.pay(aside, paid)
@@ -336,11 +337,12 @@ class Rules:
 
 def add_up(rules, rows: list[dict]) -> dict:
     """What bench_score.numbers says about these rows, and beside it what every sentence adds: the rule for a winner needs it."""
-    n, words, by = Counter(), Counter(), defaultdict(lambda: [0, 0, 0])
+    n, words, by = Counter(), Counter(), defaultdict(lambda: [0] * 6)
     for r in rows:
         c = rules.judge(r)
-        silent = sum(f.verdict in ("wrong", "never said") for f in c.facts)
-        for k, v in enumerate((c.wrong_words, c.words, silent)):
+        many = lambda *verdicts: sum(f.verdict in verdicts for f in c.facts)
+        clear = sum(f.verdict == "right" and not f.red for f in c.facts)
+        for k, v in enumerate((c.wrong_words, c.words, many("wrong", "never said"), many("marked", "right") - clear, clear, many("lost", "part lost"))):      # as winner.compare takes them
             by[r["clip"]][k] += v
         words["all"] += c.words
         words["wrong"] += c.wrong_words
@@ -362,6 +364,25 @@ def add_up(rules, rows: list[dict]) -> dict:
 def middle(values: list, part: float = 0.5):
     v = sorted(x for x in values if x is not None)
     return v[max(0, math.ceil(len(v) * part) - 1)] if v else None
+
+
+def label(e: str, info: dict) -> str:
+    """The name of an engine, and beside it who may not be heard by it."""
+    row = info.get(e, {})
+    return e + (" (tests only)" if "tests only" in row else " (made-up voices only)" if row.get("made-up voices only") else "")
+
+
+def no_place(e: str, job: str, info: dict, family: dict, today: dict) -> str:
+    """Why this engine takes no place, whatever it hears. Two ears of one company make the same mistakes: when they agree, that proves nothing."""
+    if "tests only" in info[e]:
+        return "for tests only, so it takes no place"
+    if job.endswith(CUSTOMERS) and info[e].get("made-up voices only"):
+        return "it may hear no customer, so it takes no place here"
+    others = [x for j, x in today.items() if j in ("ear 1", "ear 2") and j != job]
+    if unknown := [x for x in (e, *others) if not family.get(x)]:
+        return f"nobody knows the company of {unknown[0]}, so it takes no place"
+    same = [x for x in others if family[x] == family[e]]
+    return f"it comes from the same company as {same[0]}, so it takes no place" if same else ""
 
 
 def one_table(rules, clips: list[dict], books: dict[str, Book], engines: list[dict], today: dict[str, str]) -> dict:
@@ -390,23 +411,31 @@ def one_table(rules, clips: list[dict], books: dict[str, Book], engines: list[di
                 if (a, b) not in pairs:
                     rows = [r for (c, x), (_, y) in zip(got[a], got[b]) for r in rules.together(c, {**x, "engine": a}, {**y, "engine": b})]
                     pairs[a, b] = add_up(rules, rows)
-                lines[job][e] = pairs[a, b]["by sentence"]
+                # The words on the screen are those of one ear, so they say nothing about the other one: every engine stands for its own words.
+                # What a person is not warned about, both ears decide together.
+                own, both = alone[e]["by sentence"], pairs[a, b]["by sentence"]
+                lines[job][e] = {i: (*own[i][:2], *both[i][2:]) for i in own}
             elif job in info.get(e, {}).get("jobs", ()):
                 lines[job][e] = alone[e]["by sentence"]
     verdict = {}
-    for job in JOBS:
-        now, there = today.get(job), lines[job]
+    family = {e: next((h["family"] for h in books[e].hello.values() if h.get("family")), None) if e in books else None for e in {*info, *books}}
+    family = {e: f or info.get(e, {}).get("family") for e, f in family.items()}
+    for job in (*JOBS, *(j for j in today if j.endswith(CUSTOMERS))):
+        now, there = today.get(job), lines[job.removesuffix(CUSTOMERS)]
         many = len({c["id"] for c in common})
         if now not in there:
             verdict[job] = f"not decided: {now or 'the engine of today'} has no answers here"
         elif len(there) == 1:
             verdict[job] = f"not decided: only {now} has answers here"
         else:
-            only = [e for e in there if e != now and "tests only" in info[e]]
-            d = decide({e: x for e, x in there.items() if e not in only}, now)
-            d["why"].update({e: "for tests only, so it takes no place" for e in only})
-            alone_ = "" if job == "other family" or beside[job] in here else f" (each alone, because {beside[job]} has no answers here)"
-            verdict[job] = {**d, "says": (f"{d['winner']} takes the place of {now}" if d["winner"] else f"no winner, keep {now}") + alone_, "sentences": many}
+            out = {e: why for e in there if e != now and (why := no_place(e, job, info, family, today))}
+            d = decide({e: x for e, x in there.items() if e not in out}, now)
+            d["why"].update(out)
+            alone_ = "" if job not in beside or beside[job] in here else f" (each alone, because {beside[job]} has no answers here)"
+            says = f"{label(d['winner'], info)} {'takes' if clips[0]['locked'] else 'would take'} the place of {label(now, info)}" if d["winner"] else f"no winner, keep {label(now, info)}"
+            if d["for a person"] and not d["winner"]:
+                says += f"; {PERSON} about {', '.join(label(e, info) for e in d['for a person'])}"
+            verdict[job] = {**d, "says": says + alone_, "sentences": many}
     return {"clips": len(clips), "compared": len(common), "sentences": len({c["id"] for c in common}), "facts": sum(len(c["facts"]) for c in common), "sounds": list(dict.fromkeys(c["sound"] for c in clips)),
             "left out for all": {e: len(clips) - len(has[e]) for e in here if len(has[e]) < len(clips)}, "too few answers": {e: len(has[e]) for e in books if tried[e] and e not in here}, "alone": alone, "pairs": {f"{a} + {b}": s for (a, b), s in pairs.items()}, "verdict": verdict}
 
@@ -416,14 +445,15 @@ def md(rules, rows: list[dict]) -> str:
     return "| " + " | ".join(keep) + " |\n|" + "---|" * len(keep) + "\n" + "".join("| " + " | ".join(rules.text(r[k]) for k in keep) + " |\n" for r in rows)
 
 
-def page(rules, tables: dict[tuple, dict], engines: list[dict], books: dict[str, Book]) -> str:
+def page(rules, tables: dict[tuple, dict], engines: list[dict], books: dict[str, Book], about: str = "") -> str:
     read_on = sorted({h["price"]["read_on"] for b in books.values() for h in b.hello.values() if h.get("price")})
     out = ["# The engine match", "", "The same clips for every engine. Behind a percentage: its 95% range, and the number of facts or words it rests on. One engine alone warns nobody, so what it",
            "hears wrong has no red line. Milliseconds: from this computer to the vendor and back; for a live engine from the end of the voice until the line is settled."
            + (f" Prices: the vendors' lists, read on {' and '.join(read_on)}. The bill is the truth." if read_on else ""), ""]
+    out += ["Who takes a place: the word mistakes are those of the engine alone, and what nobody is warned about is counted with today's other ear beside it." + (f" {about}" if about else ""), ""]
     if any(voices == "computer voices" for voices, *_ in tables):
         out += ["**Computer voices** read written sentences. That shows which engine to try first. It says nothing about how well people in a real call are heard.", ""]
-    names = lambda e: e + (" (tests only)" if next((x for x in engines if x["name"] == e and "tests only" in x), None) else "")
+    names = lambda e: label(e, {x["name"]: x for x in engines})
     for (voices, talk, country, locked), t in tables.items():
         out += [f"## {TALKS[talk]}{f' of {country}' if country else ''}, {voices}, {'locked' if locked else 'open'} sentences", "", f"{t['sentences']} sentences, {t['facts']} facts, as {', '.join(t['sounds'])}." + "".join(
             f" {e} gave no answer to {n} of {t['clips']} clips: they are left out for all." for e, n in t["left out for all"].items()) + "".join(f" {e} answered only {n} of {t['clips']} clips and is not compared." for e, n in t["too few answers"].items()), ""]
@@ -451,7 +481,8 @@ def one_job(args: tuple) -> dict:
 
 
 def count(folder: Path, clips: list[dict], file: Path, rules=None) -> str:
-    engines, today = engines_of(file), json.loads(file.read_text(encoding="utf-8"))["today"]
+    engines, who = engines_of(file), json.loads(file.read_text(encoding="utf-8"))
+    today = who["today"]
     names = sorted({p.stem for p in (*folder.glob("answers/*.jsonl"), *folder.glob("locked/answers/*.jsonl"))})
     books = {n: Book(folder, n) for n in names}
     groups = defaultdict(list)
@@ -468,7 +499,7 @@ def count(folder: Path, clips: list[dict], file: Path, rules=None) -> str:
             tables = dict(zip(order, pool.map(one_job, work)))
     else:
         tables = {g: one_table(rules, *w) for g, w in zip(order, work)}
-    text = page(rules or Rules(), tables, engines, books)
+    text = page(rules or Rules(), tables, engines, books, who.get("about today", ""))
     (folder / "table.md").write_text(text, encoding="utf-8")
     for t in tables.values():
         for s in (*t["alone"].values(), *t["pairs"].values()):

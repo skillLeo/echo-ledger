@@ -113,4 +113,5 @@ name no winner**, and the table says so. A winner needs at least 30 locked sente
 ## 5. When a table names a winner
 
 Change the name in `today` of `engines.json` for that language and that job, and for no other. Put the table beside the
-change. An engine that is for tests only is measured, but the table never names it as the winner.
+change. "A person decides" means: fewer word mistakes and no more silent ones, but fewer facts that are right without a red
+line. Then read the reason, and ask the person who answers for the captions. An engine that is for tests only is measured, but the table never names it as the winner.
