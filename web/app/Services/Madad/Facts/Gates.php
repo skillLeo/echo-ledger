@@ -129,16 +129,20 @@ final class Gates
             return false;
         }
         $at = (int) array_search($line, $lines, true);
-        if ($fact->value?->fact === null) {
-            return in_array($fact->kind, ['scope', 'promise'], true) && self::isTakenBack($fact, $lines[$at + 1] ?? null);
+        $next = $lines[$at + 1] ?? null;
+        $isWords = $fact->value?->fact === null;
+        if ($isWords && in_array($fact->kind, ['scope', 'promise'], true) && self::isTakenBack($fact, $next)) {
+            return true;
+        }
+        if ($fact->value === null) {
+            return false;
         }
         $isSame = static fn (Line $other): bool => $other->side === $line->side && $other->speaker === $line->speaker;
-        $next = $lines[$at + 1] ?? null;
-        if ($next !== null && $isSame($next) && Nearby::isRefusal($next->text, $next->lang())) {
+        if (! $isWords && $next !== null && $isSame($next) && Nearby::isRefusal($next->text, $next->lang())) {
             return true;
         }
         foreach (array_slice(array_filter(array_slice($lines, $at + 1, self::CORRECTS_WITHIN), $isSame), 0, self::CORRECTS) as $other) {
-            if (self::isOtherValue($other, $fact->value)) {
+            if (! $isWords && self::isOtherValue($other, $fact->value)) {
                 return true;
             }
             foreach ($facts as $later) {

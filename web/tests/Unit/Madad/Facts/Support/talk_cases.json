@@ -1573,5 +1573,18 @@
 {"w": "a promise, then sorry", "l": "en", "t": ["them: I will send it.", "them: Actually, forget that."], "c": [["L1", "I will send it", "promise"]], "x": "-"},
 {"w": "a promise, then sorry", "l": "ar", "t": ["them: أرسله الخميس.", "them: لا آسف الخميس مشغول"], "c": [["L1", "أرسله الخميس", "promise"]], "x": "-"},
 {"w": "a promise, then sorry", "l": "ur", "t": ["them: جمعرات کو بھیج دوں گا۔", "them: سوری جمعرات کو نہیں"], "c": [["L1", "جمعرات کو بھیج دوں گا", "promise"]], "x": "-"},
-{"w": "a promise, then sorry", "l": "ur-Latn", "t": ["them: jumeraat ko bhej dunga.", "them: sorry jumeraat ko nahi"], "c": [["L1", "jumeraat ko bhej dunga", "promise"]], "x": "-"}
+{"w": "a promise, then sorry", "l": "ur-Latn", "t": ["them: jumeraat ko bhej dunga.", "them: sorry jumeraat ko nahi"], "c": [["L1", "jumeraat ko bhej dunga", "promise"]], "x": "-"},
+{"w": "two opposite things in a row: the later one counts", "l": "en", "t": ["them: The hosting is included.", "them: The hosting is not included."], "c": [["L1", "included", "scope", ["hosting"]], ["L2", "not included", "scope", ["hosting"]]], "x": "offered scope not_included"},
+{"w": "two opposite things in a row: the later one counts", "l": "ar", "t": ["them: الاستضافة شاملة", "them: الاستضافة غير شاملة"], "c": [["L1", "شاملة", "scope", ["الاستضافة"]], ["L2", "غير شاملة", "scope", ["الاستضافة"]]], "x": "offered scope not_included"},
+{"w": "two opposite things in a row: the later one counts", "l": "ur", "t": ["them: ہوسٹنگ شامل ہے", "them: ہوسٹنگ شامل نہیں ہے"], "c": [["L1", "شامل ہے", "scope", ["ہوسٹنگ"]], ["L2", "شامل نہیں", "scope", ["ہوسٹنگ"]]], "x": "offered scope not_included"},
+{"w": "two opposite things in a row: the later one counts", "l": "ur-Latn", "t": ["them: hosting shamil hai", "them: hosting shamil nahi hai"], "c": [["L1", "shamil hai", "scope", ["hosting"]], ["L2", "shamil nahi", "scope", ["hosting"]]], "x": "offered scope not_included"},
+{"w": "two opposite things in a row: the later one counts", "l": "en", "t": ["them: The hosting is included.", "me: The hosting is not included."], "c": [["L1", "included", "scope", ["hosting"]], ["L2", "not included", "scope", ["hosting"]]], "x": "offered scope included | offered scope not_included"},
+{"w": "a day that suits somebody", "l": "en", "t": ["them: We can do Thursday"], "c": [["L1", "Thursday", "date"]], "x": "offered weekday thursday"},
+{"w": "a day that suits somebody", "l": "en", "t": ["them: We can do nothing on Thursday"], "c": [["L1", "Thursday", "date"]], "x": "-"},
+{"w": "a day that suits somebody", "l": "ar", "t": ["them: نقدر الخميس"], "c": [["L1", "الخميس", "date"]], "x": "offered weekday thursday"},
+{"w": "a day that suits somebody", "l": "ar", "t": ["them: ما نقدر الخميس"], "c": [["L1", "الخميس", "date"]], "x": "-"},
+{"w": "a day that suits somebody", "l": "ur", "t": ["them: جمعرات ٹھیک ہے ہمارے لیے"], "c": [["L1", "جمعرات", "date"]], "x": "offered weekday thursday"},
+{"w": "a day that suits somebody", "l": "ur", "t": ["them: جمعرات ٹھیک نہیں ہے ہمارے لیے"], "c": [["L1", "جمعرات", "date"]], "x": "-"},
+{"w": "a day that suits somebody", "l": "ur-Latn", "t": ["them: jumeraat theek hai hamare liye"], "c": [["L1", "jumeraat", "date"]], "x": "offered weekday thursday"},
+{"w": "a day that suits somebody", "l": "ur-Latn", "t": ["them: jumeraat theek nahi hamare liye"], "c": [["L1", "jumeraat", "date"]], "x": "-"}
 ]
