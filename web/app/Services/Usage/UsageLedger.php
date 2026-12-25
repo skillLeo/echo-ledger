@@ -20,6 +20,8 @@ use App\Services\Workspaces\PlanLimits;
 use App\Stt\Data\NormalizedTranscript;
 use App\Stt\Drivers\AssemblyAiDriver;
 use App\Stt\SonioxFallback;
+use App\Stt\Support\PaidAudio;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
@@ -63,17 +65,30 @@ final class UsageLedger
     }
 
     /**
+     * How much of a report not stored yet counts (StreamingGrants::take), for a caller that stores it inside a transaction
+     * of its own; null when it is stored already, so a repeat takes nothing.
+     *
+     * @param  array{report_id: string, streamed_ms: int|string}  $data
+     */
+    public function countStreaming(Device $device, array $data): ?int
+    {
+        return UsageLedgerEntry::query()->withoutGlobalScopes()->where('user_id', $device->user_id)->where('report_id', $data['report_id'])->exists()
+            ? null : $this->grants->take($device, (int) $data['streamed_ms']);
+    }
+
+    /**
      * Stores one streaming report, idempotent on (owner, report_id): a repeat returns the stored row unchanged. Since v1.5
      * it counts only for streaming the device was granted (StreamingGrants): past that, with what was left, down to 0.
      *
      * A [$practice]'s speech (PracticeSpeech::report, since 2.0.0-ax) is priced as dictation on one channel and kept as
      * use case `practice` in the practice's workspace, with its time but no billed minutes: its cost comes off the
-     * Practice budget (and counts in the server's monthly spend), never the person's transcription minutes.
+     * Practice budget (and counts in the server's monthly spend), never the person's transcription minutes. [$counted] is
+     * what countStreaming() took for it already.
      *
      * @param  array{report_id: string, use_case: string, provider: string, session_id?: string|null, streamed_ms: int|string, channels: int|string, ended_at?: string|null, grant_id?: string|null}  $data  validated body
      * @return array{entry: UsageLedgerEntry, duplicate: bool}
      */
-    public function recordStreaming(Device $device, array $data, ?AssistSession $practice = null): array
+    public function recordStreaming(Device $device, array $data, ?AssistSession $practice = null, ?int $counted = null): array
     {
         $provider = SttProviderKey::from($data['provider']);
         $useCase = $practice !== null || $data['use_case'] === PracticeSpeech::USE_CASE ? SttUseCase::Dictation : SttUseCase::from($data['use_case']);
@@ -85,8 +100,8 @@ final class UsageLedger
         $entry = UsageLedgerEntry::query()->firstOrCreate(
             ['user_id' => $device->user_id, 'report_id' => $data['report_id']],
             // A function: a repeat of a report is stored already and takes nothing from what the device has left.
-            function () use ($device, $practice, $sessionId, $provider, $useCase, $streamed, $channels, $data): array {
-                $counted = $this->grants->take($device, $streamed);
+            function () use ($device, $practice, $sessionId, $provider, $useCase, $streamed, $channels, $data, $counted): array {
+                $counted ??= $this->grants->take($device, $streamed);
                 // Since launch (2.3): the grant it came under is marked; under one charged already, what goes beyond.
                 $counted = app(SttGrants::class)->report($device, self::grantKinds($data['use_case'], $practice), $provider->value, $streamed, $counted,
                     $this->clampedEnd($data['ended_at'] ?? null), is_string($data['grant_id'] ?? null) ? $data['grant_id'] : null);
@@ -160,7 +175,8 @@ final class UsageLedger
 
     /**
      * Stores the provider minutes of a completed final transcript. Returns the existing row when the same provider
-     * job was recorded before (a webhook and the reconciler may both complete it).
+     * job was recorded before (a webhook and the reconciler may both complete it). A transcript takes the person's
+     * minutes once (minutesTaken): a run after that has its cost and no billed minutes.
      */
     public function recordFinal(Transcript $transcript, NormalizedTranscript $result): ?UsageLedgerEntry
     {
@@ -216,7 +232,57 @@ final class UsageLedger
                 'transcript_id' => $transcript->id,
                 'source' => $ownKey ? UsageLedgerEntry::SOURCE_OWN_KEY : UsageLedgerEntry::SOURCE_SERVER,
                 ...$this->pricing($provider, $useCase, max(0, $duration), $channels, $billable),
+                ...(self::minutesTaken($transcript, $billable) ? ['billed_ms' => 0] : []),
                 'model' => is_string($model) ? mb_substr($model, 0, 64) : null,
+                'occurred_at' => now(),
+            ],
+        );
+    }
+
+    /**
+     * Whether a run of [$transcript] took the person's minutes already. The server runs a transcript again by itself (the
+     * language forced, the heard language's own engine) and somebody presses Retry when such a run failed: each costs the
+     * server, and the person pays minutes for one transcript. "Improve" makes a transcript of its own, and says what it uses.
+     * A run on the person's own key or on an engine that charges nothing has its length in the ledger and took no minutes
+     * (`billable` false, as PlanLimits counts), so the paid run after it takes them. [$paid] false: this run is such a one
+     * itself, and its length is there once, whatever ran before.
+     */
+    public static function minutesTaken(Transcript $transcript, bool $paid = true): bool
+    {
+        // By the person and the start of the report's id: the table's own index.
+        return $transcript->earlierRunCount() > 0 && UsageLedgerEntry::query()->withoutGlobalScopes()
+            ->whereIn('user_id', CaptureSession::query()->withoutGlobalScopes()->whereKey($transcript->capture_session_id)->select('user_id'))
+            ->where('report_id', 'like', 'final/'.$transcript->id.'/%')
+            ->when($paid, fn (Builder $rows): Builder => $rows->where('billable', true))
+            ->where('billed_ms', '>', 0)->exists();
+    }
+
+    /**
+     * A run that failed after the engine had answered a part of it (BW-122): one side of a stereo recording, or some of
+     * the pieces of a long one. The engine charges for those, so their cost is in the server's month and its US$ limit;
+     * they are no minutes of the person's plan, who got no transcript for them. The run has its own row, as a finished
+     * one has (finalReportId), and the run after it another.
+     */
+    public function recordUnfinished(Transcript $transcript, PaidAudio $paid): ?UsageLedgerEntry
+    {
+        $provider = $transcript->providerKey();
+        $session = CaptureSession::withTrashed()->find($transcript->capture_session_id);
+        if ($paid->isEmpty() || $provider === null || $session === null || (bool) (($transcript->meta ?? [])['own_key'] ?? false)) {
+            return null;
+        }
+        [$duration, $channels] = $paid->sides() > 0 ? [PlanLimits::recordingMs($session), $paid->sides()] : [$paid->ms(), 1];
+
+        return UsageLedgerEntry::query()->firstOrCreate(
+            ['user_id' => $session->user_id, 'report_id' => self::finalReportId($transcript)],
+            [
+                'workspace_id' => $session->workspace_id,
+                'device_id' => $session->device_id,
+                'capture_session_id' => $session->id,
+                'transcript_id' => $transcript->id,
+                'source' => UsageLedgerEntry::SOURCE_SERVER,
+                ...$this->pricing($provider, FinalTranscriptCoordinator::useCaseFor($session), $duration, $channels),
+                'billed_ms' => 0,
+                'model' => $paid->model() !== null ? mb_substr($paid->model(), 0, 64) : null,
                 'occurred_at' => now(),
             ],
         );
@@ -287,14 +353,15 @@ final class UsageLedger
     }
 
     /**
-     * `final/{transcript id}/{provider job}` (or `a{attempt}` for providers without job ids). The `/` keeps server rows
+     * `final/{transcript id}/{provider job}` (or `a{run}` for providers without job ids, counted over every start of the
+     * transcript: Transcript::runNumber). The `/` keeps server rows
      * out of the device report-id alphabet, so a device can never claim one; long job ids are hashed to fit 64 chars.
      */
     public static function finalReportId(Transcript $transcript): string
     {
         $job = $transcript->provider_job_id;
         $suffix = match (true) {
-            $job === null || $job === '' => 'a'.$transcript->attempts,
+            $job === null || $job === '' => 'a'.$transcript->runNumber(),
             strlen($job) <= 30 && preg_match('/^[A-Za-z0-9._:-]+$/', $job) === 1 => $job,
             default => 'h'.substr(hash('sha256', $job), 0, 29),
         };

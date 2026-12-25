@@ -146,6 +146,17 @@ describe('the 7 days', function () {
             ->and(AuditEvent::query()->where('event', 'account_deletion_cancelled')->exists())->toBeTrue();
         $this->actingAs($user->fresh(), 'web')->get('/app')->assertOk();
     });
+
+    it('says so when the account is being erased at this moment, and keeps nothing', function () {
+        $user = Fx::user();
+        $user->forceFill(['deletion_requested_at' => now()->subDays(7), 'deletes_at' => now()->subMinute()])->save();
+        $this->actingAs($user, 'web');
+        AccountDeletion::erasing($user->id)->get(); // the hourly run is at this account
+
+        Livewire::test(AccountBeingDeleted::class)->callAction(TestAction::make('keepAccount')->schemaComponent('deletion-actions', schema: 'content'))
+            ->assertNotified('Your account is being deleted')->assertNoRedirect();
+        expect($user->fresh()->deletes_at)->not->toBeNull();
+    });
 });
 
 describe('/account/delete', function () {

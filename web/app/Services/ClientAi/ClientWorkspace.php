@@ -503,37 +503,44 @@ final class ClientWorkspace
         }
         // Since v1.5 (Phase 1C) the views add their own ("view_check"): those stay, with their ids; this run's earlier
         // fixes still open are put aside for the new ones.
-        $suggestions = $transcript->meta['suggestions'] ?? [];
-        $suggestions = is_array($suggestions) ? $suggestions : [];
-        foreach ($suggestions as $n => $s) {
-            if (is_array($s) && ($s['reason'] ?? null) !== 'view_check' && ($s['status'] ?? 'open') === 'open') {
-                $suggestions[$n]['status'] = 'stale';
+        $transcript->changeMeta(function (array $meta) use ($fixes): array {
+            $suggestions = is_array($meta['suggestions'] ?? null) ? $meta['suggestions'] : [];
+            foreach ($suggestions as $n => $s) {
+                if (is_array($s) && ($s['reason'] ?? null) !== 'view_check' && ($s['status'] ?? 'open') === 'open') {
+                    $suggestions[$n]['status'] = 'stale';
+                }
             }
-        }
-        $transcript->forceFill(['meta' => [...($transcript->meta ?? []), 'suggestions' => [...$suggestions, ...array_slice($fixes, 0, 10)]]])->save();
+
+            return [...$meta, 'suggestions' => [...$suggestions, ...array_slice($fixes, 0, 10)]];
+        });
     }
 
     /** Accepts (the words are changed in that line, as an edit) or dismisses one suggestion. */
     public function decideFix(Transcript $transcript, int $id, bool $accept, ?string $author = null): Transcript
     {
-        $suggestions = $transcript->meta['suggestions'] ?? [];
-        $fix = $suggestions[$id] ?? null;
-        if (! is_array($fix) || ($fix['status'] ?? 'open') !== 'open') {
-            throw new ApiError(404, 'suggestion_not_found', 'That suggestion is no longer open.');
-        }
-        $suggestions[$id]['status'] = $accept ? 'accepted' : 'dismissed';
-        $transcript->forceFill(['meta' => [...($transcript->meta ?? []), 'suggestions' => $suggestions]])->save();
-        if (! $accept) {
-            return $transcript;
-        }
-        $text = (string) (($transcript->segments ?? [])[(int) $fix['line']]['text'] ?? '');
-        $pos = mb_strpos($text, (string) $fix['from']);
-        if ($pos === false) {
-            return $transcript;
-        }
-        $fixed = mb_substr($text, 0, $pos).$fix['to'].mb_substr($text, $pos + mb_strlen((string) $fix['from']));
+        return DB::transaction(function () use ($transcript, $id, $accept, $author): Transcript {
+            $fix = null;
+            $transcript->changeMeta(function (array $meta) use ($id, $accept, &$fix): array {
+                $fix = $meta['suggestions'][$id] ?? null;
+                if (! is_array($fix) || ($fix['status'] ?? 'open') !== 'open') {
+                    throw new ApiError(404, 'suggestion_not_found', 'That suggestion is no longer open.');
+                }
+                $meta['suggestions'][$id]['status'] = $accept ? 'accepted' : 'dismissed';
 
-        return app(TranscriptEditor::class)->edit($transcript, [(int) $fix['line'] => $fixed], $author);
+                return $meta;
+            });
+            if (! $accept) {
+                return $transcript;
+            }
+            $text = (string) (($transcript->segments ?? [])[(int) $fix['line']]['text'] ?? '');
+            $pos = mb_strpos($text, (string) $fix['from']);
+            if ($pos === false) {
+                return $transcript;
+            }
+            $fixed = mb_substr($text, 0, $pos).$fix['to'].mb_substr($text, $pos + mb_strlen((string) $fix['from']));
+
+            return app(TranscriptEditor::class)->edit($transcript, [(int) $fix['line'] => $fixed], $author);
+        });
     }
 
     // ---- Brief -----------------------------------------------------------------------------------------------------

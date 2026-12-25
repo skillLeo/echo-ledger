@@ -9,6 +9,7 @@ use App\Enums\TranscriptErrorCode;
 use App\Enums\TranscriptKind;
 use App\Enums\TranscriptStatus;
 use App\Support\UrduText;
+use Closure;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Model;
@@ -16,6 +17,7 @@ use Illuminate\Database\Eloquent\Prunable;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Live or final transcript in the shared segment shape (docs/API.md "Segment").
@@ -81,6 +83,41 @@ class Transcript extends Model
     public function revisions(): HasMany
     {
         return $this->hasMany(TranscriptRevision::class);
+    }
+
+    /**
+     * Whether somebody else went on with this run since it was read: [$now], its row under a lock, is finished now, or
+     * runs on another engine or as another job. A job number that came in meanwhile is this run's own, and one that was
+     * only marked failed meanwhile still takes its words when they come after all.
+     */
+    public function wentOn(self $now): bool
+    {
+        $job = $this->getOriginal('provider_job_id');
+
+        return ($now->status === TranscriptStatus::Completed && $this->getOriginal('status') !== TranscriptStatus::Completed)
+            || $now->provider !== $this->getOriginal('provider') || ($job !== null && $now->provider_job_id !== $job);
+    }
+
+    /**
+     * Changes the notes kept beside the words (`meta`) as they are now, read under the row's lock: two saves at the same
+     * moment follow each other, and both stay. Nothing happens when the transcript is gone.
+     *
+     * @param  Closure(array<string, mixed>, self): array<string, mixed>  $change  gets the notes and the fresh transcript
+     */
+    public function changeMeta(Closure $change): void
+    {
+        DB::transaction(function () use ($change): void {
+            $now = self::query()->whereKey($this->getKey())->lockForUpdate()->first();
+            if ($now === null) {
+                return;
+            }
+            $meta = $now->meta ?? [];
+            $changed = $change($meta, $now);
+            if ($changed !== $meta) {
+                $now->forceFill(['meta' => $changed])->save();
+            }
+            $this->setRawAttributes($now->getAttributes(), true);
+        });
     }
 
     public function providerKey(): ?SttProviderKey
@@ -178,6 +215,29 @@ class Transcript extends Model
     public function prunable(): Builder
     {
         return static::query()->whereIn('capture_session_id', CaptureSession::erasedPastRetentionIds());
+    }
+
+    /**
+     * The runs an engine took of this transcript, over every start of it: `attempts` begins at 0 again when the language
+     * is forced, the heard language has another engine or somebody presses Retry, so the runs before that are kept in
+     * `meta.earlier_runs` (BW-114). The usage ledger names a run by it where the engine gives no job id.
+     */
+    public function runNumber(): int
+    {
+        return $this->earlierRunCount() + (int) $this->attempts;
+    }
+
+    public function earlierRunCount(): int
+    {
+        return (int) (($this->meta ?? [])['earlier_runs'] ?? 0);
+    }
+
+    /** @return array{earlier_runs?: int} for `meta` when `attempts` begins at 0 again; nothing before the first run */
+    public function earlierRuns(): array
+    {
+        $runs = $this->runNumber();
+
+        return $runs > 0 ? ['earlier_runs' => $runs] : [];
     }
 
     /** @return array<string, string> */

@@ -10,6 +10,7 @@ use App\Models\CaptureSession;
 use App\Models\Transcript;
 use App\Models\TranscriptRevision;
 use App\Services\Views\TranscriptViews;
+use Closure;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
@@ -34,8 +35,16 @@ final class TranscriptEditor
      */
     public function edit(Transcript $transcript, array $edits, ?string $author = null, string $source = TranscriptRevision::EDIT): Transcript
     {
-        $this->assertEditable($transcript);
-        $segments = $transcript->segments ?? [];
+        return $this->change($transcript, $source, $author, fn (array $segments): array => self::withEdits($segments, $edits));
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $segments
+     * @param  array<int, string>  $edits
+     * @return list<array<string, mixed>>
+     */
+    private static function withEdits(array $segments, array $edits): array
+    {
         foreach ($edits as $index => $text) {
             if (! array_key_exists($index, $segments)) {
                 throw new ApiError(422, 'segment_not_found', "There is no segment {$index} in this transcript.");
@@ -54,7 +63,7 @@ final class TranscriptEditor
             $segments[$index] = $segment;
         }
 
-        return $this->save($transcript, $segments, $source, $author);
+        return $segments;
     }
 
     /**
@@ -69,21 +78,23 @@ final class TranscriptEditor
             throw new ApiError(422, 'find_empty', 'Type the text to find.');
         }
         $pattern = self::pattern($find, $matchCase, $wholeWord);
-        $edits = [];
         $count = 0;
-        foreach ($transcript->segments ?? [] as $index => $segment) {
-            $text = (string) ($segment['text'] ?? '');
-            $replaced = preg_replace_callback($pattern, static fn (): string => $replace, $text, -1, $n);
-            if ($n > 0 && $replaced !== null && self::cleanText($replaced) !== '') {
-                $edits[$index] = $replaced;
-                $count += $n;
+        $changed = $this->change($transcript, TranscriptRevision::REPLACE, $author, function (array $segments) use ($pattern, $replace, &$count): array {
+            $edits = [];
+            $count = 0;
+            foreach ($segments as $index => $segment) {
+                $text = (string) ($segment['text'] ?? '');
+                $replaced = preg_replace_callback($pattern, static fn (): string => $replace, $text, -1, $n);
+                if ($n > 0 && $replaced !== null && self::cleanText($replaced) !== '') {
+                    $edits[$index] = $replaced;
+                    $count += $n;
+                }
             }
-        }
-        if ($count === 0) {
-            return [$transcript, 0];
-        }
 
-        return [$this->edit($transcript, $edits, $author, TranscriptRevision::REPLACE), $count];
+            return self::withEdits($segments, $edits);
+        });
+
+        return [$changed, $count];
     }
 
     /**
@@ -139,6 +150,7 @@ final class TranscriptEditor
             return $transcript;
         }
         DB::transaction(function () use ($transcript, $original, $author): void {
+            $transcript->newQueryWithoutScopes()->whereKey($transcript->getKey())->lockForUpdate()->firstOrFail();
             $transcript->update(['segments' => $original->segments, 'text' => $original->text, 'edited_at' => null]);
             $transcript->revisions()->create([
                 'source' => TranscriptRevision::RESTORE, 'segments' => $original->segments, 'text' => $original->text, 'author' => $author,
@@ -173,51 +185,69 @@ final class TranscriptEditor
      */
     public function renameSpeakers(CaptureSession $session, array $names, bool $rememberForClient = false): array
     {
-        $current = $session->speaker_names ?? [];
-        foreach ($names as $label => $name) {
-            $label = SessionMarkers::cleanText((string) $label);
-            if ($label === null) {
-                continue;
-            }
-            $clean = SessionMarkers::cleanText($name);
-            if ($clean === null || $clean === $label) {
-                unset($current[$label]);
-            } else {
-                $current[$label] = mb_substr($clean, 0, self::MAX_SPEAKER_CHARS);
-            }
-        }
-        $session->update(['speaker_names' => $current === [] ? null : $current]);
-        if ($rememberForClient && $session->client !== null) {
-            $client = $session->client;
-            $remembered = array_merge($client->speaker_names ?? [], $current);
+        DB::transaction(function () use ($session, $names, $rememberForClient): void {
+            // The names as they are now, under the row's lock: two people naming two speakers at once keep both names.
+            $now = $session->newQueryWithoutScopes()->whereKey($session->getKey())->lockForUpdate()->firstOrFail();
+            $current = $now->speaker_names ?? [];
             foreach ($names as $label => $name) {
-                if (SessionMarkers::cleanText($name) === null) {
-                    unset($remembered[(string) $label]);
+                $label = SessionMarkers::cleanText((string) $label);
+                if ($label === null) {
+                    continue;
+                }
+                $clean = SessionMarkers::cleanText($name);
+                if ($clean === null || $clean === $label) {
+                    unset($current[$label]);
+                } else {
+                    $current[$label] = mb_substr($clean, 0, self::MAX_SPEAKER_CHARS);
                 }
             }
-            $client->update(['speaker_names' => $remembered === [] ? null : $remembered]);
-        }
+            $now->update(['speaker_names' => $current === [] ? null : $current]);
+            $client = $rememberForClient ? $now->client()->lockForUpdate()->first() : null;
+            if ($client !== null) {
+                $remembered = array_merge($client->speaker_names ?? [], $current);
+                foreach ($names as $label => $name) {
+                    if (SessionMarkers::cleanText($name) === null) {
+                        unset($remembered[(string) $label]);
+                    }
+                }
+                $client->update(['speaker_names' => $remembered === [] ? null : $remembered]);
+            }
+        });
 
         return $this->speakerNames($session->refresh());
     }
 
     /**
-     * Saves whole segments (vocabulary replacements on a new transcript) with a revision, keeping the original.
+     * Saves whole segments (vocabulary replacements on a new transcript) with a revision, keeping the original. They were
+     * made from [$transcript]'s segments as it was read: when a person has edited it since, their words stay.
      *
      * @param  list<array<string, mixed>>  $segments
      */
     public function saveSegments(Transcript $transcript, array $segments, string $source, ?string $author): Transcript
     {
-        return $this->save($transcript, $segments, $source, $author);
+        $madeFrom = $transcript->segments ?? [];
+
+        return $this->change($transcript, $source, $author, fn (array $now): array => $now === $madeFrom ? $segments : $now, onlyFinished: false);
     }
 
-    /** @param list<array<string, mixed>> $segments */
-    private function save(Transcript $transcript, array $segments, string $source, ?string $author): Transcript
+    /**
+     * Saves what [$make] makes of the segments as they are now, read under the transcript's row lock, with a revision: two
+     * edits at the same moment follow each other, and neither takes the other's words back.
+     *
+     * @param  Closure(list<array<string, mixed>>): list<array<string, mixed>>  $make
+     */
+    private function change(Transcript $transcript, string $source, ?string $author, Closure $make, bool $onlyFinished = true): Transcript
     {
-        if ($segments === ($transcript->segments ?? [])) {
-            return $transcript;
-        }
-        DB::transaction(function () use ($transcript, $segments, $source, $author): void {
+        $saved = DB::transaction(function () use ($transcript, $source, $author, $make, $onlyFinished): bool {
+            $now = $transcript->newQueryWithoutScopes()->whereKey($transcript->getKey())->lockForUpdate()->firstOrFail();
+            if ($onlyFinished) {
+                $this->assertEditable($now);
+            }
+            $segments = $make($now->segments ?? []);
+            if ($segments === ($now->segments ?? [])) {
+                return false;
+            }
+            $transcript->setRawAttributes($now->getAttributes(), true);
             if (! $transcript->revisions()->where('source', TranscriptRevision::ORIGINAL)->exists()) {
                 $transcript->revisions()->create([
                     'source' => TranscriptRevision::ORIGINAL, 'segments' => $transcript->segments ?? [], 'text' => $transcript->text,
@@ -227,7 +257,12 @@ final class TranscriptEditor
             $transcript->update(['segments' => $segments, 'text' => $text, 'edited_at' => now()]);
             $transcript->revisions()->create(['source' => $source, 'segments' => $segments, 'text' => $text, 'author' => $author]);
             $this->prune($transcript);
+
+            return true;
         });
+        if (! $saved) {
+            return $transcript;
+        }
         // The edit made the views stale: Roman Urdu (or the language's default view) is made again (plan A3), since launch
         // (2.3) once the edits stop for a while, so a run of edits makes them once.
         app(TranscriptViews::class)->autoMake($transcript->refresh(), afterEdit: true);
