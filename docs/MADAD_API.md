@@ -1194,7 +1194,7 @@ While it is off:
 - `asks` in `GET /api/internal/madad/engines` is empty, and `AiSteps::ask()` is `null`: no model is asked anything for a call,
   also not by a job of this server that is in the middle of its work. The switches of the kinds and of the engines keep their
   places.
-- `POST /api/madad/projects/{project}/try` (MM-15b) answers `403 feature_not_in_plan` too: it is one more way to ask for the checks.
+- `POST /api/madad/projects/{project}/try` (MM-15b) answers the same `403`: it is one more way to ask for the checks.
 - `POST /api/stt/token`, `POST /api/usage` and the recording go on as before, and so does what the relay reports about a call
   that is over (MA-13a).
 
@@ -1326,8 +1326,9 @@ word is in a table, a log or an error, on either side.
 | Answer | When |
 |---|---|
 | `402 budget_exhausted` | The month's AI money is used up (`reason`: `ai_paused`) |
-| `403 turned_off` | The checks are switched off for this person |
-| `403 feature_not_in_plan` | The plan has no checks, or Madad in calls is switched off for everybody (MM-14d) |
+| `403 turned_off`, `feature`: `call_checks` | The checks are switched off for this person |
+| `403 turned_off`, `feature`: `madad` | Madad in calls is switched off for everybody (MM-14d) |
+| `403 feature_not_in_plan` | The plan has no checks |
 | `404` | Not the caller's own project, or the flag is off |
 | `422 validation_failed` | No sentence, or more than 300 letters |
 | `429 rate_limited` | More than 20 tries in an hour or 100 in a day, on all devices of the person together. `in` says which (`an_hour`, `a_day`), `most` how many there are, `Retry-After` the seconds |
