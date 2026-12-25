@@ -1,7 +1,11 @@
 package com.echoledger.mobile.ui.v2.library
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
@@ -10,11 +14,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -25,6 +35,7 @@ import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.round
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import com.echoledger.mobile.R
@@ -85,17 +96,79 @@ internal fun RowPopupMenu(
     onOpen: () -> Unit,
     onAction: (SelectionAction) -> Unit,
     onSheet: (RowPage) -> Unit,
-    onSelect: () -> Unit,
+    /** Select: choosing starts with this row; null: the list has no choosing (Select is not offered). */
+    onSelect: (() -> Unit)?,
     onTrash: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val margin = with(LocalDensity.current) { EchoTokens.Space.s8.roundToPx() }
-    val tallest = (LocalConfiguration.current.screenHeightDp.dp - EchoTokens.Space.s8 * 2).coerceAtLeast(EchoTokens.Layout.controlTouchMin)
     var sub by remember(item.id) { mutableStateOf<RowSub?>(null) }
     fun then(run: () -> Unit) {
         onDismiss()
         run()
     }
+    RowMenuPopup(press, onDismiss) {
+        when (sub) {
+            null -> RowMenuItems(
+                item,
+                canTranscribe = LibraryModel.audioOnly(item),
+                onOpen = { then(onOpen) },
+                onAction = { a -> then { onAction(a) } },
+                onSub = { sub = it },
+                onSelect = onSelect?.let { select -> { then(select) } },
+                onSheet = { page -> then { onSheet(page) } },
+                onTrash = { then(onTrash) }
+            )
+
+            RowSub.Labels -> {
+                SubHeader(R.string.v2_rec_labels) { sub = null }
+                labels.forEach { l ->
+                    val has = l in item.labels
+                    val icon = if (has) EchoIcons.Check else EchoIcons.Label
+                    MenuRow(icon, l, { then { onAction(SelectionAction.Label(l, !has)) } })
+                }
+                MenuRow(PhoneAction.NewLabel, { then { onSheet(RowPage.Labels) } })
+            }
+
+            RowSub.Move -> {
+                SubHeader(R.string.v2_rec_move) { sub = null }
+                val none = stringResource(R.string.v2_lib_no_project)
+                MenuRow(EchoIcons.Library, none, { then { onAction(SelectionAction.Move(null)) } })
+                folders.forEach { f ->
+                    val here = f.id == item.client?.id
+                    val icon = if (here) EchoIcons.Check else EchoIcons.Folder
+                    MenuRow(icon, f.name, { then { onAction(SelectionAction.Move(f.id)) } })
+                }
+                MenuRow(PhoneAction.NewProject, { then { onSheet(RowPage.Move) } })
+            }
+
+            RowSub.Export -> {
+                SubHeader(R.string.v2_rec_menu_export) { sub = null }
+                SELECTION_EXPORTS.forEach { format ->
+                    MenuRow(EchoIcons.Export, exportName(format), { then { onAction(SelectionAction.Export(format)) } })
+                }
+            }
+
+            RowSub.ForAi -> {
+                SubHeader(R.string.v2_rec_export_for_ai) { sub = null }
+                val copy = stringResource(R.string.v2_rec_copy_ai)
+                MenuRow(RecordingIcons.Copy, copy, { then { onAction(SelectionAction.CopyForAi) } })
+                ExportFormat.entries.filter { it.ai }.forEach { f ->
+                    MenuRow(EchoIcons.Export, stringResource(f.label), { then { onAction(SelectionAction.ExportForAi(f.wire)) } })
+                }
+            }
+        }
+    }
+}
+
+/**
+ * The row menu's frame (ROW_MENU.md 7), for every list's rows: at [press] in window pixels, inside the window, 220 to
+ * 260 dp wide, 8 dp corners, a soft shadow, scrolled when taller than the window; focusable, so Back and a tap outside
+ * close it.
+ */
+@Composable
+internal fun RowMenuPopup(press: IntOffset, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    val margin = with(LocalDensity.current) { EchoTokens.Space.s8.roundToPx() }
+    val tallest = (LocalConfiguration.current.screenHeightDp.dp - EchoTokens.Space.s8 * 2).coerceAtLeast(EchoTokens.Layout.controlTouchMin)
     Popup(remember(press, margin) { RowMenuPosition(press, margin) }, onDismiss, PopupProperties(focusable = true)) {
         Surface(
             shape = RoundedCornerShape(EchoTokens.Radius.md),
@@ -104,61 +177,37 @@ internal fun RowPopupMenu(
             border = BorderStroke(1.dp, EchoV2.colors.borderDefault),
             modifier = Modifier.widthIn(min = MENU_MIN, max = MENU_MAX).heightIn(max = tallest)
         ) {
-            Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = EchoTokens.Space.s4)) {
-                when (sub) {
-                    null -> RowMenuItems(
-                        item,
-                        canTranscribe = LibraryModel.audioOnly(item),
-                        onOpen = { then(onOpen) },
-                        onAction = { a -> then { onAction(a) } },
-                        onSub = { sub = it },
-                        onSelect = { then(onSelect) },
-                        onSheet = { page -> then { onSheet(page) } },
-                        onTrash = { then(onTrash) }
-                    )
-
-                    RowSub.Labels -> {
-                        SubHeader(R.string.v2_rec_labels) { sub = null }
-                        labels.forEach { l ->
-                            val has = l in item.labels
-                            val icon = if (has) EchoIcons.Check else EchoIcons.Label
-                            MenuRow(icon, l, { then { onAction(SelectionAction.Label(l, !has)) } })
-                        }
-                        MenuRow(PhoneAction.NewLabel, { then { onSheet(RowPage.Labels) } })
-                    }
-
-                    RowSub.Move -> {
-                        SubHeader(R.string.v2_rec_move) { sub = null }
-                        val none = stringResource(R.string.v2_lib_no_project)
-                        MenuRow(EchoIcons.Library, none, { then { onAction(SelectionAction.Move(null)) } })
-                        folders.forEach { f ->
-                            val here = f.id == item.client?.id
-                            val icon = if (here) EchoIcons.Check else EchoIcons.Folder
-                            MenuRow(icon, f.name, { then { onAction(SelectionAction.Move(f.id)) } })
-                        }
-                        MenuRow(PhoneAction.NewProject, { then { onSheet(RowPage.Move) } })
-                    }
-
-                    RowSub.Export -> {
-                        SubHeader(R.string.v2_rec_menu_export) { sub = null }
-                        SELECTION_EXPORTS.forEach { format ->
-                            MenuRow(EchoIcons.Export, exportName(format), { then { onAction(SelectionAction.Export(format)) } })
-                        }
-                    }
-
-                    RowSub.ForAi -> {
-                        SubHeader(R.string.v2_rec_export_for_ai) { sub = null }
-                        val copy = stringResource(R.string.v2_rec_copy_ai)
-                        MenuRow(RecordingIcons.Copy, copy, { then { onAction(SelectionAction.CopyForAi) } })
-                        ExportFormat.entries.filter { it.ai }.forEach { f ->
-                            MenuRow(EchoIcons.Export, stringResource(f.label), { then { onAction(SelectionAction.ExportForAi(f.wire)) } })
-                        }
-                    }
-                }
-            }
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = EchoTokens.Space.s4), content = content)
         }
     }
 }
+
+/**
+ * Where the last press on a list was, in window pixels: a row menu opens there. Watched, never taken, so taps, long
+ * presses and scrolling work as before; between presses (TalkBack's long press) [at] is the list's middle.
+ */
+@Stable
+internal class RowPress {
+    private var list by mutableStateOf<LayoutCoordinates?>(null)
+    private var press by mutableStateOf<IntOffset?>(null)
+
+    /** On the list (a LazyColumn): it sees each press go down, without taking it. */
+    val modifier: Modifier = Modifier.onGloballyPositioned { list = it }.pointerInput(Unit) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            press = list?.takeIf { it.isAttached }?.localToWindow(down.position)?.round()
+            waitForUpOrCancellation(PointerEventPass.Initial)
+            press = null
+        }
+    }
+
+    fun at(): IntOffset = press ?: list?.takeIf { it.isAttached }?.let { l ->
+        l.localToWindow(Offset(l.size.width / 2f, l.size.height / 2f)).round()
+    } ?: IntOffset.Zero
+}
+
+@Composable
+internal fun rememberRowPress(): RowPress = remember { RowPress() }
 
 /**
  * The menu's lines (plans/ROW_MENU.md §5 and RM5), without the pop-up (tests and pictures): Open · Transcribe… (audio
@@ -172,7 +221,7 @@ internal fun RowMenuItems(
     onOpen: () -> Unit,
     onAction: (SelectionAction) -> Unit,
     onSub: (RowSub) -> Unit,
-    onSelect: () -> Unit,
+    onSelect: (() -> Unit)?,
     /** Rename… and Share ›: the ⋮'s own sheets, at that step. */
     onSheet: (RowPage) -> Unit,
     onTrash: () -> Unit
@@ -198,7 +247,7 @@ internal fun RowMenuItems(
     MenuRow(PhoneAction.Labels, { onSub(RowSub.Labels) }, trailing = EchoIcons.Next)
     MenuRow(PhoneAction.MoveToProject, { onSub(RowSub.Move) }, trailing = EchoIcons.Next)
     EchoDivider()
-    MenuRow(PhoneAction.Select, onSelect)
+    onSelect?.let { MenuRow(PhoneAction.Select, it) }
     MenuRow(PhoneAction.Rename, { onSheet(RowPage.Rename) })
     MenuRow(PhoneAction.Share, { onSheet(RowPage.Share) }, trailing = EchoIcons.Next)
     MenuRow(PhoneAction.Export, { onSub(RowSub.Export) }, trailing = EchoIcons.Next)
