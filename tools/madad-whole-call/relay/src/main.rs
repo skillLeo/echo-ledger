@@ -14,7 +14,7 @@ use assist_relay::provider::{MockStats, Providers};
 use assist_relay::telemetry::LogSink;
 use assist_relay::{Parts, app_state, logging, runtime, server};
 use madad_engines::testing::{KEY, PretendVendor};
-use madad_engines::{SetupError, registry};
+use madad_engines::{Key, Settings as EngineSettings, SetupError, registry};
 
 fn main() -> Result<(), Box<dyn Error>> {
     let settings = Settings::from_env()?;
@@ -42,11 +42,16 @@ async fn run(settings: Settings, companies: PretendVendor) -> Result<(), Box<dyn
     });
     // The relay's own row, languages, patience and rests, and the real drivers. The server's key says which companies there
     // are, as always; what goes out is the made-up one, as nobody can read a key back.
-    let make = move |id: &str, _: &madad_engines::Key, settings: &madad_engines::Settings| {
+    let judges = companies.clone();
+    let make = move |id: &str, _: &Key, settings: &EngineSettings| {
         let info = registry::info(id).ok_or(SetupError::UnknownEngine)?;
         Ok(companies.engine_of(info, KEY, settings))
     };
-    let ears = Arc::new(SecondEars::made_by(file.ears.clone(), Box::new(make)));
+    let make_judge = move |id: &str, _: &Key, settings: &EngineSettings| {
+        let info = registry::info(id).ok_or(SetupError::UnknownEngine)?;
+        Ok(judges.judge_of(info, KEY, settings))
+    };
+    let ears = Arc::new(SecondEars::made_by(file.ears.clone(), file.again.clone(), Box::new(make), Box::new(make_judge)));
     state.calls = Calls::new(config, settings.token_issuer, ears);
     state.calls.fetch_keys(api()?);
     state.calls.fetch_engine_keys(api()?);
