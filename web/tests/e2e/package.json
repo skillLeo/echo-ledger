@@ -4,6 +4,7 @@
     "type": "module",
     "scripts": {
         "test": "playwright test",
+        "pictures": "playwright test $(grep -l checkScreen journeys/*.spec.ts)",
         "update-pictures": "playwright test --update-snapshots"
     },
     "devDependencies": {

@@ -84,6 +84,8 @@ A visible recording indicator is mandatory whenever audio is captured.
 - Branch from `main`; keep commits focused, with imperative, descriptive messages (`feat: …`, `fix: …`, `docs: …`).
 - Before pushing, run the checks for every app you touched:
   - Server: `php artisan test`, `vendor/bin/pint --test`, `vendor/bin/phpstan analyse`
+    - "Browser tests" (`.github/workflows/web-e2e.yml`) runs every browser journey of `web/tests/e2e` in its eight looks on Linux, all but the pictures (`npm run pictures` there, on a Mac).
+    - Start it with `git push origin <commit>:refs/heads/ci/e2e-<name>`, or `gh workflow run web-e2e.yml -R skillLeo/echo-ledger --ref <branch>`.
   - Desktop: `npm run test`, `npm run build`, `cargo test`, `cargo clippy --all-targets -- -D warnings`
     - "Desktop tests" (`.github/workflows/desktop-tests.yml`) runs every front end test in its three modes, and the types, on Linux.
     - Start it with `git push origin <commit>:refs/heads/ci/desk-<name>`, or `gh workflow run desktop-tests.yml -R skillLeo/echo-ledger --ref <branch>`.

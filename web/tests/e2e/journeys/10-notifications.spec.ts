@@ -35,3 +35,39 @@ test('the bell in the header opens the notices panel and Esc closes it', async (
     await page.keyboard.press('Escape');
     await expect(panel).toBeHidden();
 });
+
+test('the side bar\'s answer may come after its page was left (BW-173)', async ({ page, problems }) => {
+    // Opening a notice asks the side bar for its new number and leaves the page at once: on a slow line the answer comes
+    // when the next page is already there. Held back here until it is.
+    let left = () => {};
+    const pageLeft = new Promise<void>((resolve) => { left = resolve; });
+    let held = 0;
+    await page.route((url) => url.pathname.startsWith('/livewire') && url.pathname.endsWith('/update'), async (route) => {
+        if (!(route.request().postData() ?? '').includes('refresh-sidebar')) return route.fallback();
+        held += 1;
+        const response = await route.fetch();
+        await pageLeft;
+        await route.fulfill({ response });
+    });
+    await page.goto('/app/activity');
+    const open = page.locator('.fi-main button.el-row-btn[wire\\:click^="open("]').first();
+    await expect(open).toBeVisible();
+    await page.evaluate(() => {
+        const seen = document.documentElement.dataset;
+        // Livewire says so on the first page too.
+        document.addEventListener('livewire:navigated', () => { if (location.pathname !== '/app/activity') seen.e2eNextPage = 'yes'; });
+        (window as unknown as { Livewire: any }).Livewire.interceptMessage(({ message, onFinish }: any) => {
+            const { el } = message.component;
+            if (el.querySelector('#fi-main-sidebar') !== null) onFinish(() => { if (!el.isConnected) seen.e2eLateAnswer = 'yes'; });
+        });
+    });
+    await open.click();
+    const root = page.locator('html');
+    await expect(root).toHaveAttribute('data-e2e-next-page', 'yes');
+    expect(held, 'the side bar was asked for its new number').toBeGreaterThan(0);
+    const before = problems.count();
+    left();
+    await expect(root).toHaveAttribute('data-e2e-late-answer', 'yes');
+    await settle(page);
+    expect(problems.since(before), 'what the late answer caused').toEqual([]);
+});
