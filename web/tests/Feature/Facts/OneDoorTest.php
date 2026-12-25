@@ -26,7 +26,11 @@ const ONE_DOOR_FILES = ['app/Models/ClientTopic.php', 'app/Models/ClientFact.php
     'database/migrations/2027_03_09_000001_topics_keep_when_they_were_answered.php'];
 
 /** Who may open the door. Add a new caller here with the reason; staff pages, exports for others and public pages never. */
-const ONE_DOOR_CALLERS = ['app/Services/Madad/ProjectFacts.php'];
+const ONE_DOOR_CALLERS = [
+    'app/Http/Controllers/Api/Madad/CallAgreementController.php', // what both sides agreed in a call, with the ids of the call's own row
+    'app/Models/CaptureSession.php', // a call that is moved: what it agreed is taken back, with the ids of its own row
+    'app/Services/Madad/ProjectFacts.php',
+];
 
 /**
  * The public page of an agreement, behind the client's link: it may name one method of the door, `onPage`, which gives
@@ -144,6 +148,7 @@ it('refuses every id of another file, also of the same person and workspace', fu
                 fn () => $door->changeRule($o['rules'][0], ['kind' => 'price', 'op' => 'at_least', 'text' => 'x']),
                 fn () => $door->changeRule($w['rules'][0], ['kind' => 'price', 'op' => 'at_least', 'text' => 'x', 'topic_id' => $o['topics'][1]]),
                 fn () => $door->markSent($o['agreements'][0]),
+                fn () => $door->takeBack($o['agreements'][0]),
                 fn () => $door->addRule(['kind' => 'price', 'op' => 'at_least', 'text' => 'x', 'topic_id' => $o['topics'][1]]),
                 fn () => $door->addAgreement(factsShown(), [], ['capture_session_id' => $o['session']->id]),
                 fn () => $door->addAgreement(factsShown(), [], ['root_id' => $o['agreements'][0], 'version' => 3]),
