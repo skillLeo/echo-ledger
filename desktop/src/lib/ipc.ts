@@ -3537,8 +3537,16 @@ export const api = {
   madadWhereSet: (file: string, country: string | null, city: string | null) => invoke<unknown>("madad_where_set", { file, country, city }),
   /** Who may be on the call that runs: at most two files, a question and never an answer. */
   madadWho: () => invoke<unknown>("madad_who"),
+  /** The question of the page after a call: other people can see the file that was picked, so the call is not in it yet. Null: nothing to
+   *  ask. `was`: where it is now. `people` null: the server cannot say how many. */
+  madadFiling: (call: string) => invoke<{ id: number; file: string; was: string | null; people: number | null; link: boolean } | null>("madad_filing", { call }),
+  /** Its one button; `ask` is the id of the question that stood there. False: the person filed it by hand meanwhile, and it stays there. `seen_changed`: other people can see that file than the
+   *  page said, so it asks again. */
+  madadFileNow: (call: string, ask: number) => invoke<boolean>("madad_file_now", { call, ask }),
   /** The person's own files, by name only. */
   madadPeople: () => invoke<{ id: string; name: string; kind: string | null }[]>("madad_people"),
+  /** "Add new" in that list. `validation_failed`: there is one with this name already. */
+  madadPersonNew: (name: string) => invoke<{ id: string; name: string; kind: string | null }>("madad_person_new", { name }),
   mainView: () => invoke<string | null>("main_view_get"),
   saveMainView: (view: string) => invoke<void>("main_view_set", { view }),
   // Screen moments and the meeting pack (since v1.5).

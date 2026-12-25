@@ -11,6 +11,7 @@
 //! - [`call`]: where the second hearing of a call starts and ends: ticket, connection, sound and link.
 //! - [`hear`]: "Hear it", the sound of a proof.
 //! - [`after`]: what the pages before and after a call ask the server for, and who the call is with.
+//! - [`filing`]: the call is saved in that person's file.
 //!
 //! With the switch off ([`FLAG`]) nothing of this is there: no thread, no queue, nobody listens, and both commands do
 //! nothing.
@@ -23,6 +24,7 @@ pub mod apart;
 pub mod call;
 pub mod desk;
 pub mod door;
+pub mod filing;
 pub mod hear;
 pub mod last_records;
 pub mod link;
@@ -93,7 +95,7 @@ pub fn follow_flag(app: &AppHandle, on: bool) {
     // Asked for when the record of a call opens, so the recording that runs then is its own.
     let links = Arc::new(move |call: &Arc<str>| {
         hear::named(&records, call);
-        after::opens(call);
+        after::opens(&records, call);
         links(call)
     });
     let desk = Desk::new(links, Box::new(move || recorded_now(&looks)), wall).keeps(Box::new(
@@ -144,6 +146,7 @@ pub fn app_ends() {
 pub fn sign_in_ends() {
     hear::forget();
     after::forget();
+    filing::forget();
     let calls = runs().as_ref().map(|runs| runs.calls.clone());
     if let Some(calls) = calls {
         calls.end_all();

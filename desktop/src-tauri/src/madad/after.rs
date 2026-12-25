@@ -11,9 +11,9 @@ use std::sync::{Mutex, MutexGuard};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
-use tauri::{Manager, WebviewWindow};
+use tauri::{AppHandle, Manager, WebviewWindow};
 
-use super::{hear, last_records};
+use super::{filing, hear, last_records};
 use crate::AppState;
 use crate::audio::RecordingMode;
 use crate::error::{AppError, AppResult};
@@ -27,7 +27,7 @@ use crate::pending::{PendingDecision, PendingStore};
 // ---- Who may ask, and what a refusal looks like --------------------------------------------------------------------
 
 /// A refusal the page has its own words for.
-fn refused(code: &str, text: &str) -> AppError {
+pub(super) fn refused(code: &str, text: &str) -> AppError {
     AppError::coded(code, json!({ "text": text }))
 }
 
@@ -41,7 +41,7 @@ fn may_ask(window: &str, locked: bool) -> AppResult<()> {
     Ok(())
 }
 
-fn asks(window: &WebviewWindow) -> AppResult<()> {
+pub(super) fn asks(window: &WebviewWindow) -> AppResult<()> {
     may_ask(window.label(), window.state::<AppState>().lock.is_locked())
 }
 
@@ -55,7 +55,7 @@ fn id(id: &str) -> AppResult<&str> {
 }
 
 /// The server's refusal with its code and status, so the page can say it in its own language.
-fn for_page(e: AppError) -> AppError {
+pub(super) fn for_page(e: AppError) -> AppError {
     let Some(status) = e.status() else { return e };
     let code = e.code().map_or_else(|| format!("http_{status}"), str::to_owned);
     AppError::coded(&code, json!({ "text": e.to_string(), "status": status }))
@@ -106,7 +106,7 @@ fn is_on_its_way(state: &AppState, recording: &str) -> bool {
     state.capture.info().is_some_and(|info| info.client_ref == recording) || folder.is_dir() && !crate::recovery::is_leaving(&folder)
 }
 
-fn not_yet() -> AppError {
+pub(super) fn not_yet() -> AppError {
     refused("not_yet", "The recording is still on this computer.")
 }
 
@@ -178,12 +178,20 @@ fn picked() -> MutexGuard<'static, Picked> {
 }
 
 /// The record of a call opened under this name: the file that waits goes to it.
-pub fn opens(call: &str) {
+pub fn opens(app: &AppHandle, call: &str) {
     if let Some(file) = picked().0.take() {
-        let call = call.to_owned();
+        let (app, call) = (app.clone(), call.to_owned());
         // Asked from the worker itself, while it opens the record.
-        tauri::async_runtime::spawn(async move { super::pick(call, Some(file)) });
+        tauri::async_runtime::spawn(async move { give(&app, call, Some(file)) });
     }
+}
+
+/// The call that runs is with `file`: its record knows it from now on, and its recording is saved there.
+fn give(app: &AppHandle, call: String, file: Option<String>) {
+    if let Some(recording) = hear::recording_of(&call) {
+        filing::keep(&paths::recordings(&app.state::<AppState>().data_dir), &recording, file.as_deref());
+    }
+    super::pick(call, file);
 }
 
 /// The window is closed with no call in it, or the sign-in ends.
@@ -205,7 +213,7 @@ pub async fn madad_pick(window: WebviewWindow, call: Option<String>, file: Optio
     if call.is_some() && call != runs {
         return Err(refused("call_over", "This call is over."));
     }
-    picked.pick(file, runs, super::pick);
+    picked.pick(file, runs, |call, file| give(window.app_handle(), call, file));
     Ok(())
 }
 
@@ -287,7 +295,16 @@ pub struct Person {
 
 pub fn people_in(mut answer: Value) -> Vec<Person> {
     let all = answer.get_mut("data").and_then(Value::as_array_mut).map(std::mem::take).unwrap_or_default();
-    all.into_iter().filter_map(|one| serde_json::from_value::<Person>(one).ok()).filter(|one| safe_id(&one.id)).collect()
+    all.into_iter().filter_map(person).collect()
+}
+
+fn person(one: Value) -> Option<Person> {
+    serde_json::from_value::<Person>(one).ok().filter(|one| safe_id(&one.id))
+}
+
+/// The one that was made just now.
+pub fn person_in(mut answer: Value) -> Option<Person> {
+    answer.get_mut("data").map(Value::take).and_then(person)
 }
 
 /// Our user's own files, for the search.
@@ -295,6 +312,19 @@ pub fn people_in(mut answer: Value) -> Vec<Person> {
 pub async fn madad_people(window: WebviewWindow) -> AppResult<Vec<Person>> {
     asks(&window)?;
     window.state::<AppState>().api()?.clients().await.map(people_in).map_err(for_page)
+}
+
+/// "Add new": a file with the name our user typed and nothing else. Who the call is with is still theirs to pick
+/// ([`madad_pick`]).
+#[tauri::command]
+pub async fn madad_person_new(window: WebviewWindow, name: String) -> AppResult<Person> {
+    asks(&window)?;
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(refused("name_needed", "Give it a name first."));
+    }
+    let answer = window.state::<AppState>().api()?.create_client(&json!({ "name": name })).await.map_err(for_page)?;
+    person_in(answer).ok_or_else(|| refused("not_understood", "The answer could not be read."))
 }
 
 #[cfg(test)]
@@ -316,7 +346,7 @@ mod tests {
         let source = include_str!("after.rs");
         let source = &source[..source.find("#[cfg(test)]").unwrap()];
         let commands: Vec<&str> = source.split("#[tauri::command]").skip(1).collect();
-        assert_eq!(commands.len(), 9);
+        assert_eq!(commands.len(), 10);
         for command in commands {
             let (head, body) = command.split_once("{\n").unwrap();
             assert!(head.contains("window: WebviewWindow") && body.trim_start().starts_with("asks(&window)?;"), "{head}");
@@ -411,5 +441,10 @@ mod tests {
         ]});
         assert_eq!(json!(people_in(answer)), json!([{"id": "f-1", "name": "Harbor Foods", "kind": "client"}, {"id": "f-2", "name": "Website", "kind": null}]));
         assert!(people_in(json!({"message": "No."})).is_empty());
+        // The one that was made just now: no more of it either, and an answer without one is no name.
+        assert_eq!(json!(person_in(json!({"data": {"id": "f-3", "name": "Sara", "color": null, "parent_id": null}}))), json!({"id": "f-3", "name": "Sara", "kind": null}));
+        for wrong in [json!({"data": {"id": "../x", "name": "Sara"}}), json!({"data": null}), json!({"message": "No."}), json!("No."), Value::Null] {
+            assert_eq!(person_in(wrong.clone()), None, "{wrong}");
+        }
     }
 }
