@@ -8,7 +8,7 @@ use madad_core::names::NameList;
 
 use crate::input::{HeardWord, Settled};
 use crate::output::SecondEar;
-use crate::record::{Fact, Place, Question, Reading, Shown};
+use crate::record::{Fact, Place, Question, Reading, Shown, Worth};
 
 mod answer;
 mod ears;
@@ -81,6 +81,17 @@ pub fn with_ear2(job: &SecondEar, ear2: &Ear2Words, names: &NameList) -> Settled
 /// with one `ref` are one name.
 pub fn same(a: &Fact, b: &Fact) -> bool {
     value::same(a, b)
+}
+
+/// The same for two values of a card or of the deal.
+pub fn same_worth(a: &Worth, b: &Worth) -> bool {
+    value::same_worth(a, b)
+}
+
+/// Every value that a text says, in its order.
+pub fn values(text: &str, lang: &str) -> Vec<Worth> {
+    let found = read::read(&text::Text::new(text, lang), &NameList::new(&[]));
+    found.into_iter().filter_map(|piece| Some(Worth { kind: piece.kind, value: Some(piece.value?), unit: piece.unit, per: piece.per, names: None })).collect()
 }
 
 /// Compares every fact of the line with its translation.

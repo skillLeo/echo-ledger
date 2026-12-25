@@ -173,9 +173,15 @@ After a break the keeper gives the jobs for every line that is still open again.
 - An open question closes when the side that said it says exactly one of the readings again and both ears hear it, or with a tap
   (`fact.pick`). Nothing else closes it. The readings a window offers are those with a value, and "never said" (`null`).
 - Which card is shown, and when: 7, 1, 2, 3, 4, 6, 5, 9, 8; one at a time; at most one new one in 20 s except 7 and 1; one that waited 20 s is dropped.
-  `card.not_important`, `card.wrong` and `card.close` close it at once and go on to the relay.
-- What stands in one of our user's own rules never leaves: a sentence or a value of the deal that tells it is dropped, and so is a value with
-  a rule among its proofs, or with no proof. A number is no secret when it was said in this call or stands in the quote that proves it.
+  `card.not_important`, `card.wrong` and `card.close` close it at once and go on to the relay. This card (its `id`) never comes again, also when
+  a question had just taken its place.
+- What stands in one of our user's own rules never leaves: its number, its day and its words, in any of the three languages. A sentence or a value
+  of the deal that tells it is dropped, and so is a value with a rule among its proofs, or with no proof. A card that tells it is private.
+  The limit is no secret any more when the same value (not only the same number) was said in this call by either side and is clear, stands in the
+  deal, or stands in a quote of the other side that proves it. Our user's own papers, notes and older recordings make nothing known.
+  The keeper knows only the rules whose cards it got: the relay compares every sentence with all rules of the file.
+- A sentence comes only when every text in its `made_from` is still the present one. "What did I miss?" tells only lines in which nothing is open.
+- Nothing is `agreed` without at least one point that both said yes to.
 - Before a fact in `why` or in a proof changes, or its line goes, the card and the sentence go first, and offers and yeses that stood on it are
   taken back. Everything of another `file_id` is dropped.
 - The deal only goes forward: one in which a point has a lower `version` than in the last `agreed.changed` is dropped, because whoever made it does

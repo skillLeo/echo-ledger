@@ -7,6 +7,7 @@ mod late;
 mod line;
 mod places;
 mod row;
+mod secrets;
 mod speaking;
 #[cfg(test)]
 mod testing;
