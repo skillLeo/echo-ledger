@@ -1,0 +1,182 @@
+"""Tests of the count itself:  MADAD_STARTER=... python3 -m unittest test_counting   (from this folder)
+First single lines that once were counted wrong. Then whole engines whose result is known before: a perfect one must get everything right, and
+the terrible ones must never pass the gate."""
+import random
+import unittest
+from collections import Counter, defaultdict
+
+import bench_score
+import new_sentences as ns
+from counting import count
+
+A = "right of the facts without a red line %"
+B = "right on the screen, of all facts said %"
+
+
+def line(lang, truth, facts, heard, red=()):
+    """facts: (kind, value, unit, words). red: the words with a red line."""
+    row = {"lang": lang, "truth": truth, "truth_facts": [list(f[:3]) for f in facts], "words": [f[3] for f in facts], "heard": heard, "marked": list(red)}
+    c = bench_score.judge(row)
+    return [(v.kind, v.verdict) for v in c.facts], c.wrong_words, c
+
+
+FIVE = ("amount", 5000, "riyal", "five thousand riyals")
+FIFTY = ("percent", 50, None, "fifty percent")
+NOT = lambda w="can't": ("not", "not", None, w)
+
+
+class Lines(unittest.TestCase):
+    def verdicts(self, *args, **more):
+        return line(*args, **more)[0]
+
+    def test_the_true_words_inside_another_number_do_not_save_it(self):
+        for lang, truth, fact, heard in (
+                ("en", "it costs five thousand riyals", FIVE, "it costs thirty-five thousand riyals"),
+                ("en", "it costs fifteen thousand riyals", ("amount", 15000, "riyal", "fifteen thousand riyals"), "it costs one hundred fifteen thousand riyals"),
+                ("en", "we pay fifty percent", FIFTY, "we pay one hundred fifty percent"),
+                ("ur", "قیمت پانچ ہزار روپے ہے", ("amount", 5000, "rupee", "پانچ ہزار روپے"), "قیمت ایک لاکھ پانچ ہزار روپے ہے"),
+                ("ar", "السعر خمسمية ألف ريال", ("amount", 500000, "riyal", "خمسمية ألف ريال"), "السعر مليون خمسمية ألف ريال")):
+            self.assertEqual(self.verdicts(lang, truth, [fact], heard), [(fact[0], "wrong")], heard)
+
+    def test_one_not_cannot_stand_for_two(self):
+        self.assertEqual(self.verdicts("en", "we can't come and we can't pay", [NOT(), NOT()], "we can't come and we can pay"), [("not", "right"), ("not", "wrong")])
+        self.assertEqual(self.verdicts("ar", "ما نقدر نجي وما نقدر ندفع", [NOT("ما"), NOT("ما")], "ما نقدر نجي ونقدر ندفع"), [("not", "right"), ("not", "wrong")])
+
+    def test_two_prices_that_changed_places_are_two_wrong_prices(self):
+        facts = [("amount", 500, "dollar", "500 dollars"), ("amount", 300, "dollar", "300 dollars")]
+        self.assertEqual(self.verdicts("en", "500 dollars now and 300 dollars later", facts, "300 dollars now and 500 dollars later"), [("amount", "wrong"), ("amount", "wrong")])
+
+    def test_a_not_that_moved_or_was_added_is_a_mistake(self):
+        said = "the design is not included, the hosting is included"
+        self.assertEqual(self.verdicts("en", said, [NOT("not")], "the design is included, the hosting is not included"), [("not", "wrong"), ("not", "never said")])
+        self.assertEqual(self.verdicts("en", "we can deliver", [], "we can't deliver"), [("not", "never said")])
+        self.assertEqual(self.verdicts("ur-en"[:2], "first payment دس فیصد ہوگی", [("percent", 10, None, "دس فیصد")], "first payment نہیں 10% ہوگی"), [("percent", "right"), ("not", "never said")])
+
+    def test_every_way_of_writing_a_value_is_the_same_word(self):
+        for lang, truth, fact, heard in (
+                ("en", "fifteen percent off", ("percent", 15, None, "fifteen percent"), "15% off"),
+                ("en", "it costs fifty dollars", ("amount", 50, "dollar", "fifty dollars"), "It costs $50."),
+                ("en", "at ten o'clock", ("time", 600, None, "ten o'clock"), "at 10:00"),
+                ("en", "half past three", ("time", 210, None, "half past three"), "3:30"),
+                ("en", "the fifteenth of January", ("date", "15-1", None, "the fifteenth of January"), "January 15th"),
+                ("ur", "ساڑھے تین بجے آئیں", ("time", 210, None, "ساڑھے تین بجے"), "3:30 بجے آئیں"),
+                ("ar", "الرحلة يوم تسعة يوليو", ("date", "9-7", None, "تسعة يوليو"), "الرحلة يوم ٩ يوليو"),
+                ("ar", "نخلصه بخمسة وأربعين ألف دينار", ("amount", 45000, "dinar", "خمسة وأربعين ألف دينار"), "نخلصه ب٤٥٠٠٠ دينار"),
+                ("ar", "نرسله يوم fourth of May", ("date", "4-5", None, "fourth of May"), "نرسله يوم 4th May"),
+                ("ar", "قبل ثلاث ونص", ("time", 210, None, "ثلاث ونص"), "قبل 3 ونص"),
+                ("ar", "بعشرة بالمية", ("percent", 10, None, "عشرة بالمية"), "ب10%")):
+            got, wrong, _ = line(lang, truth, [fact], heard)
+            self.assertEqual((got, wrong), ([(fact[0], "right")], 0), heard)
+
+    def test_two_facts_that_touch_stay_two(self):
+        facts = [("amount", 3400, "riyal", "ثلاثة آلاف وأربعمية ريال"), ("date", "24-5", None, "أربعة وعشرين مايو")]
+        self.assertEqual(self.verdicts("ar", "ندفع ثلاثة آلاف وأربعمية ريال يوم أربعة وعشرين مايو", facts, "ندفع 3400 ريال يوم ٢٤ مايو"), [("amount", "right"), ("date", "right")])
+
+    def test_words_that_are_the_same_for_a_reader(self):
+        for lang, truth, heard, wrong in (("en", "we cannot do it, it is late", "we can't do it, it's late", 0), ("ur", "ہو\u200cگیا", "ہو گیا", 0), ("ur", "ہو گیا", "ہوگیا", 0), ("ar", "إن شاء الله في المدينة", "ان شاء الله فى المدينه", 0),
+                                          ("ur", "میرے پیسے تھے", "میری پیسے تھی", 2), ("ur", "اس نے کہا", "اس نے کھا", 1), ("en", "one more word", "one word", 1), ("en", "one word", "one more word", 1), ("en", "all of it", "", 3)):
+            self.assertEqual(line(lang, truth, [], heard)[1], wrong, heard)
+
+    def test_english_words_in_other_letters_are_right_and_counted(self):
+        for lang, truth, heard in (("ur", "invoice بھیج دیں", "انوائس بھیج دیں"), ("ar", "أرسل ال budget اليوم", "أرسل البجت اليوم"), ("ur", "website اچھی ہے", "ویب سائٹ اچھی ہے")):
+            _, wrong, c = line(lang, truth, [], heard)
+            self.assertEqual((wrong, c.other_letters), (0, 1), heard)
+        self.assertEqual(line("ur", "payment ہوگی", [], "نہیں ہوگی")[1], 1)
+
+    def test_a_red_line_on_the_misheard_word_counts(self):
+        nine = ("amount", 9000, "riyal", "nine thousand riyals")
+        self.assertEqual(self.verdicts("en", "it is nine thousand riyals", [nine], "it is mine thousand riyals", red=["mine"]), [("amount", "marked")])
+        self.assertEqual(self.verdicts("en", "it is nine thousand riyals", [nine], "it is mine thousand riyals"), [("amount", "wrong")])
+        self.assertEqual(self.verdicts("ur", "پچھتر ہزار روپے", [("amount", 75000, "rupee", "پچھتر ہزار روپے")], "پچتر ہزار روپے", red=["پچتر"]), [("amount", "marked")])
+
+    def test_a_red_line_somewhere_else_does_not_count(self):
+        facts = [NOT("not"), ("duration", 5, "day", "5 days")]
+        self.assertEqual(self.verdicts("en", "we can not deliver in 5 days", facts, "we can deliver in 5 days", red=["5 days"]), [("not", "wrong"), ("duration", "right")])
+        self.assertEqual(self.verdicts("en", "we can not deliver in 5 days", facts, "we can deliver in 5 days", red=["can deliver"]), [("not", "marked"), ("duration", "right")])
+
+    def test_one_price_gives_one_result(self):
+        self.assertEqual(self.verdicts("ur", "چھیاسی ہزار روپے", [("amount", 86000, "rupee", "چھیاسی ہزار روپے")], "چھ آسی ہزار روپے"), [("amount", "wrong")])
+        self.assertEqual(self.verdicts("en", "it costs five thousand riyals", [FIVE], "it costs five hundred thousand riyals"), [("amount", "wrong")])
+
+    def test_a_lost_unit_is_not_right(self):
+        for truth, fact, heard in (("it costs 9,000 riyals", ("amount", 9000, "riyal", "9,000 riyals"), "it costs 9,000"), ("it costs 9,000 riyals", ("amount", 9000, "riyal", "9,000 riyals"), "it costs 9,000 reels"),
+                                   ("we need 3 weeks", ("duration", 3, "week", "3 weeks"), "we need 3"), ("at 5 pm", ("time", 300, "pm", "5 pm"), "at 5"), ("four o'clock", ("time", 240, None, "four o'clock"), "4")):
+            self.assertEqual(self.verdicts("en", truth, [fact], heard), [(fact[0], "part lost")], heard)
+        self.assertEqual(self.verdicts("en", "it costs 9,000 riyals", [("amount", 9000, "riyal", "9,000 riyals")], "it costs 9,000 dollars"), [("coin", "wrong")])
+
+    def test_the_reader_is_not_the_captions_fault(self):
+        """The reader does not know "ستر لوگ" as 70 people. It stands there as it was said, so the caption is right."""
+        got, wrong, c = line("ur", "ستر لوگ ہیں", [("number", 70, None, "ستر")], "ستر لوگ ہیں")
+        self.assertEqual((got, wrong), ([("number", "right")], 0))
+        self.assertEqual(line("ur", "ستر لوگ ہیں", [("number", 70, None, "ستر")], "سترہ لوگ ہیں")[0], [("number", "wrong")])
+
+
+def sentences(group, many, seed):
+    r = random.Random(f"{seed} {group}")
+    return ns.draw(group, many, r, set()), r
+
+
+def row(s, heard, clip):
+    words = []
+    truth = s.text(pieces=words)
+    return {"lang": s.lang, "clip": clip, "truth": truth, "truth_facts": s.facts, "words": words, "heard": heard, "marked": [], "ear1": heard}
+
+
+def perfect(s, r):
+    return s.text(ns.written, r=r)
+
+
+def adds_a_not(s, r):
+    """Puts one into every line, but never into the middle of a value."""
+    pieces: list[str] = []
+    text, closed, at = s.text(ns.written, r=r, pieces=pieces), set(), 0
+    for x in pieces:
+        at = text.index(x, at)
+        closed |= set(range(at + 1, at + len(x)))
+        at += len(x)
+    i = next((i for i, c in enumerate(text) if c == " " and not {i, i + 1} & closed), 0)
+    return f"{text[:i]} {({'en': 'not', 'ar': 'مو', 'ur': 'نہیں'})[s.lang]} {text[i:].strip()}"
+
+
+def swaps_every_price(s, r):
+    facts, by = [list(f) for f in s.facts], defaultdict(list)
+    for i, f in enumerate(s.facts):
+        by[f[0]].append(i)
+    for kind, places in by.items():
+        for a, b in zip(places, places[1:] + places[:1]) if kind not in ("not", "per") else ():
+            fits = s.facts[a] != s.facts[b] and (s.facts[b][2] is None or s.facts[b][2] in ns.TIMES or s.facts[b][2] in ns.COIN[s.said_in[a]])
+            facts[a] = s.facts[b] if fits else ns.other(s.facts[a], s.said_in[a], r)
+    return s.text(ns.written, facts=facts, r=r)
+
+
+class Engines(unittest.TestCase):
+    def numbers(self, engine, group, many=60, seed="engines"):
+        some, r = sentences(group, many, seed)
+        return bench_score.numbers([row(s, engine(s, r), str(i)) for i, s in enumerate(some)])
+
+    def test_a_perfect_engine_gets_everything_right(self):
+        """Written in digits, with $ or SAR, 3:30 or half past three, January 15th or the 15th of January."""
+        for group in ns.GROUPS:
+            for engine in (perfect, lambda s, r: s.text()):
+                got = self.numbers(engine, group)
+                self.assertEqual((got[A]["%"], got[B]["%"], got["words right %"]["%"], got["wrong"], got["never said"], got["lost"], got["part lost"]), (100.0, 100.0, 100.0, 0, 0, 0, 0), group)
+                self.assertTrue(got["1 in 100"].startswith("not proven"), "60 sentences prove nothing")
+        self.assertEqual(self.numbers(perfect, "en", 240)["1 in 100"], "inside 1 in 100")
+
+    def test_the_terrible_engines_never_pass(self):
+        for group in ns.GROUPS:
+            got = self.numbers(adds_a_not, group)
+            self.assertGreaterEqual(got["wrong price or not, no red line"], 55, group)
+            self.assertTrue(got["1 in 100"].startswith("outside"), group)
+            got = self.numbers(swaps_every_price, group)
+            self.assertLess(got[A]["%"], 25, group)
+            self.assertTrue(got["1 in 100"].startswith("outside"), group)
+            got = self.numbers(lambda s, r: "", group)
+            self.assertEqual((got[B]["%"], got["words right %"]["%"]), (0.0, 0.0), group)
+            self.assertFalse(got["1 in 100"].startswith("inside"), group)
+        got = self.numbers(lambda s, r: s.text(ns.written, lost=True, r=r), "ar")
+        self.assertEqual(got["wrong"], sum(f[0] == "not" for s in sentences("ar", 60, "engines")[0] for f in s.facts))
+
+
+if __name__ == "__main__":
+    unittest.main()
