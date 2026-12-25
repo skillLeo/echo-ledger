@@ -55,6 +55,8 @@ madad-core = { version = "0.1.0", path = "../madad-core" }
 # The engines that hear a line of a call again.
 madad-engines = { version = "0.1.0", path = "../madad-engines" }
 madad-record = { version = "0.1.0", path = "../madad-record" }
+# The ready sentences for a card, and the check that every sentence of a model passes before anybody sees it.
+madad-say = { version = "0.1.0", path = "../madad-say" }
 # The sound of a call in memory, the same code as in the desktop app: its messages, the last 90 seconds, short clips.
 madad-sound = { version = "0.1.0", path = "../madad-sound" }
 # Which person's file a call has open.
