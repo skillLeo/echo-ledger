@@ -104,6 +104,9 @@ final class ProjectFacts
     /** A source of which nothing was read yet. */
     private const UNREAD = ['text_hash' => null, 'tries' => 0, 'parts' => 0, 'kept' => 0, 'dropped' => null, 'read_at' => null];
 
+    /** In place of a label: the person was asked which voice is theirs and cannot say. For everybody else it is not known. */
+    private const NOT_SURE = '';
+
     /** A source in one of these states was read here, or is going to be. */
     private const KNOWN = ['waiting', 'reading', 'read'];
 
@@ -1070,6 +1073,8 @@ final class ProjectFacts
             if (! $isNew && ! ($again && (in_array($row->state, ['failed', 'skipped'], true) || ($row->state === 'waiting' && $row->reason === 'long')))) {
                 return false;
             }
+            // Written down anew while it waited: it is still one the person asked for, and may stop.
+            $reason ??= $row?->state === 'waiting' && $row->reason === 'asked' ? 'asked' : null;
             $row ??= new ClientFactSource([...$this->keys(), ...$source]);
             // Another transcript has its own labels: who of them is the person must be asked again.
             $row->fill([...$source, ...self::UNREAD, 'state' => $skip === null ? 'waiting' : 'skipped', 'reason' => $skip ?? $reason, ...($isNew ? ['my_speaker' => null] : [])]);
@@ -1235,7 +1240,7 @@ final class ProjectFacts
     }
 
     /** How long a call was, for its price. When nobody measured it, from its start to its end; when it has none, an hour. */
-    private static function length(object $call): int
+    public static function length(object $call): int
     {
         $ms = (int) $call->duration_ms ?: (int) ($call->ended_at === null ? 0 : Carbon::parse($call->started_at)->diffInMilliseconds($call->ended_at));
 
@@ -1396,26 +1401,96 @@ final class ProjectFacts
     }
 
     /**
-     * The person says which of the two voices of a recording is theirs. It is read once more, now with who said what.
+     * The person says which of the two voices of a recording is theirs. A call that still waits is read with the answer, for
+     * nothing more. One that was read, in part or whole, begins anew and is paid anew: only when they know that ([$again]).
      *
-     * @return bool false when nothing of this call was read, or when they said the same before
+     * @return bool false when nothing changed: it is known already, was never read, or would be paid once more and not [$again]
      */
-    public function iAm(string $recordingId, string $transcriptId, string $label): bool
+    public function iAm(string $recordingId, string $transcriptId, string $label, bool $again = true): bool
     {
         $links = ['capture_session_id' => $recordingId, 'transcript_id' => $transcriptId];
 
-        return $this->saving(function () use ($links, $label): bool {
+        return $this->saving(function () use ($links, $label, $again): bool {
             $row = $this->rows(ClientFactSource::class)->where($links)->lockForUpdate()->first();
-
             // One that was left out stays left out: nobody knows its day, or it says nothing.
-            return $row !== null && in_array($row->state, self::KNOWN, true) && $row->my_speaker !== $label && $row->fill([...self::UNREAD, 'state' => 'waiting', 'reason' => 'who', 'my_speaker' => $label])->touch();
+            if ($row === null || $row->my_speaker === $label || ! in_array($row->state, self::KNOWN, true)) {
+                return false;
+            }
+            if ($row->state === 'waiting' && $row->reason !== 'edited' && $row->parts === 0) {
+                return $row->fill(['my_speaker' => $label])->touch();
+            }
+
+            return $again && $row->fill([...self::UNREAD, 'state' => 'waiting', 'reason' => 'who', 'my_speaker' => $label])->touch();
         }, $links);
+    }
+
+    /** The person cannot say which of the two voices is theirs, and is not asked again: nobody said yes in this call then. */
+    public function cannotSay(string $recordingId, string $transcriptId): bool
+    {
+        $links = ['capture_session_id' => $recordingId, 'transcript_id' => $transcriptId];
+
+        return $this->saving(fn (): bool => $this->rows(ClientFactSource::class)->where($links)->whereNull('my_speaker')->update(['my_speaker' => self::NOT_SURE]) > 0, $links);
+    }
+
+    /**
+     * The person wants no more old calls read. The one that is read now is finished, for it is paid; those that only wait do
+     * so no more. A call that ended just now, corrected words and an answered question are not what they stopped.
+     *
+     * @param  Carbon  $before  a call from before then is an old one
+     * @return int how many do not wait any more
+     */
+    public function stopWaiting(Carbon $before): int
+    {
+        return $this->saving(fn (): int => $this->askedFor($before)->update(['state' => 'failed', 'reason' => 'stopped']));
+    }
+
+    /** Whether calls wait that the person said yes to, and that Stop would stop. */
+    public function asksForOld(Carbon $before): bool
+    {
+        return $this->askedFor($before)->exists();
+    }
+
+    /**
+     * The calls that wait because the person asked. One that was tried says only why it waits (`busy`, `money`, `key`): an old
+     * one was asked for, a new one is read by itself. A long one that is read in part is not among them: the rest of it is
+     * read as well, or what was paid would be lost.
+     *
+     * @return Builder<ClientFactSource>
+     */
+    private function askedFor(Carbon $before): Builder
+    {
+        return $this->rows(ClientFactSource::class)->whereNotNull('capture_session_id')->where(['state' => 'waiting', 'parts' => 0])
+            ->where(fn (Builder $why) => $why->where('reason', 'asked')->orWhere(fn (Builder $late) => $late->whereNotIn('reason', ['asked', 'edited', 'who'])->where('happened_at', '<', $before)));
+    }
+
+    /**
+     * How many calls and voice notes of this file are how far, by their state and the fixed word beside it.
+     *
+     * @return list<array{state: string, reason: string|null, calls: int}>
+     */
+    public function howFar(): array
+    {
+        return array_values($this->rows(ClientFactSource::class)->whereIn('capture_session_id', $this->rows(CaptureSession::class)->select('id'))
+            ->toBase()->groupBy('state', 'reason')->orderBy('state')->orderBy('reason')->selectRaw('state, reason, count(*) as calls')->get()
+            ->map(static fn (object $row): array => ['state' => (string) $row->state, 'reason' => $row->reason === null ? null : (string) $row->reason, 'calls' => (int) $row->calls])->all());
+    }
+
+    /** @return list<string> the recordings the person asked for that are read next and nobody said whose voice is whose, newest first */
+    public function askedNext(int $most): array
+    {
+        return array_values(array_map(strval(...), $this->rows(ClientFactSource::class)->where(['state' => 'waiting', 'reason' => 'asked'])->whereNull('my_speaker')
+            ->whereIn('capture_session_id', $this->rows(CaptureSession::class)->select('id'))->orderByDesc('happened_at')->orderByDesc('id')->limit($most)->pluck('capture_session_id')->all()));
     }
 
     /** The label that is the person in a recording with one channel, once they said it. */
     public function mySpeaker(string $recordingId, string $transcriptId): ?string
     {
-        return $this->rows(ClientFactSource::class)->where(['capture_session_id' => $recordingId, 'transcript_id' => $transcriptId])->first()?->my_speaker;
+        return self::known($this->rows(ClientFactSource::class)->where(['capture_session_id' => $recordingId, 'transcript_id' => $transcriptId])->first()?->my_speaker);
+    }
+
+    private static function known(?string $label): ?string
+    {
+        return $label === self::NOT_SURE ? null : $label;
     }
 
     /** @return list<string> the recordings that were read without knowing which of their two voices is the person, newest first */
@@ -1604,7 +1679,7 @@ final class ProjectFacts
      */
     private static function taken(ClientFactSource $row, bool $isLost, array $links): array
     {
-        return ['id' => $row->id, 'text_hash' => (string) $row->text_hash, 'try' => $row->tries, 'part' => $row->parts, 'lost' => $isLost, 'my_speaker' => $row->my_speaker, 'pages' => $row->pages, 'links' => $links];
+        return ['id' => $row->id, 'text_hash' => (string) $row->text_hash, 'try' => $row->tries, 'part' => $row->parts, 'lost' => $isLost, 'my_speaker' => self::known($row->my_speaker), 'pages' => $row->pages, 'links' => $links];
     }
 
     /**

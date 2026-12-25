@@ -1422,6 +1422,62 @@ doesn't know the key misses only the sentence of the full list. The words are in
 
 After an edit the apps offer new words without a digit while `md_people` is on: no engine is ever given one.
 
+## MM-15c
+
+Old calls as a source: calls and voice notes of a file that were there before Madad and that nobody read. The price comes
+first and nothing is read without a yes to that very sum. All of it is behind `md_people`, for the person who made the file, in
+the file's workspace; for everybody else, a teammate and a shared project too, every address is a 404. Looking needs
+`library:read`. The others need `sessions:write` and a role that may change its own content, and take 30 calls a minute from
+one app (`429`).
+
+| Address | What it does |
+|---|---|
+| `GET /api/madad/projects/{project}/old-calls` | The whole state, below. An app asks again every few seconds while `waiting` is more than 0 |
+| `POST /api/madad/projects/{project}/old-calls/read` | `{"calls": 12, "usd": 2.4}`, the `offer` the person saw and said yes to: `202`, or `409 price_changed` and nothing is read |
+| `POST /api/madad/projects/{project}/old-calls/stop` | Those that wait do so no more. What was read stays, and the one that is read now is finished |
+| `POST /api/madad/projects/{project}/old-calls/voice` | "Which one is you?": `{"recording_id": "01KDB2", "voice": "Speaker 1", "usd": 0}`; `"voice": null` is "Not sure" |
+
+Every answer is the whole state, so an app draws the screen from the last one:
+
+```json
+{"data": {
+  "price": {"calls": 14, "minutes": 420, "usd": 2.8}, "offer": {"calls": 12, "minutes": 360, "usd": 2.4}, "credits_left_usd": 2.41,
+  "left_out": 1, "done": 3, "waiting": 0, "asked": false, "failed": [{"why": "try_again", "calls": 1}], "waits_for": null,
+  "questions": [{"recording_id": "01KDB2", "name": "Budget call", "at": "2026-11-25T10:00:00+00:00", "usd": 0,
+    "voices": [{"voice": "Speaker 1", "lines": [{"text": "I can send the offer tomorrow.", "language": "en", "at_ms": 4200}]},
+               {"voice": "Speaker 2", "lines": [{"text": "We need it before the end of the month.", "language": "en", "at_ms": 9100}]}]}],
+  "off": null}}
+```
+
+- **`price`** is for every call nobody read, **`offer`** for what one yes can be for now: the newest ones that the month's AI
+  credits still pay, at most 200. The button names the `offer`, never the `price`. `offer` is `null` while calls wait that somebody
+  said yes to, when not even one fits, and when `off` says why nothing can be read (`code` and a sentence for the person).
+- **`usd`** is a little more than reading was measured to cost, rounded up to the cent. What was really spent is in the usage
+  ledger as `client_call_facts`. Reading uses AI credits and none of the plan's minutes.
+- **It costs more by now** (`409 price_changed`): the answer has the new `offer`. Show it and ask again; never send it by itself.
+- **Two devices** that say yes read once and pay once: the second one gets the same `202`.
+- **`failed`:** `try_again` (they are in `price` again) or `refused` (the AI did not accept the words; asking again seldom helps).
+  Calls that were stopped are in `price` and not in `failed`.
+- **`asked`:** calls wait that the person said yes to. Only then say "Reading earlier calls" and offer Stop: a call that ended just
+  now is in `waiting` too, is read by itself, and is not stopped.
+- **`waits_for`:** `credits` (they go on when there are new ones) or `ai` (it cannot be reached or is switched off); else `null`.
+- **`left_out`:** recordings that were uploaded or came through a link. Nobody knows their day, so they are not read.
+- **`questions`**, three at most: recordings with one channel and two voices. Until it is answered nothing in that call counts as
+  agreed. One with `usd` 0 still waits and is read with the answer. The others were read already and are read once more, for the
+  `usd` that stands there: send it back as the yes to it. "Not sure" costs nothing and is not asked again.
+- `lines` are words of the call: for the person's own screen, never for a log, a report or a window that is being shared.
+
+| HTTP | `code` | Meaning |
+|---|---|---|
+| 409 | `price_changed` | It costs more than `usd`, or fewer calls fit the credits; `offer` is the new one (`null` for an answer) |
+| 409 | `busy` | Another device said yes at this very moment. Try again in a moment |
+| 409 | `being_read` | This call is being read right now: the answer can be given again when it is done |
+| 409 | `ai_notes_off`, `ai_unavailable` | The file has its AI notes off, or nothing can read |
+| 403 | `ai_budget_reached`, `feature_not_in_plan`, `turned_off` | As for the call notes |
+| 422 | `no_such_voice` | Not one of the two voices, or nobody asked for this call to be read |
+
+`App\Services\Madad\OldCalls` is behind these addresses and behind the part over a project's recordings on the website.
+
 ## MM-16
 
 No address yet.

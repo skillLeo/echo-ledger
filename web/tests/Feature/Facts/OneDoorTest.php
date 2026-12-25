@@ -45,6 +45,8 @@ const ONE_DOOR_CALLERS = [
     'app/Services/Deletions/DeletedKinds.php',
     // Their own page after a call, and what they typed in place of a value.
     'app/Services/Madad/AfterCall.php', 'app/Services/Madad/Correction.php',
+    // Old calls as a source: their price, how far the reading is, and which voice is the person's.
+    'app/Services/Madad/OldCalls.php',
     // What the relay gets for a call that runs, and what a file knows, for it and for the person's own pages.
     'app/Services/Madad/Pack/CallPack.php', 'app/Services/Madad/Pack/Known.php',
     // The names an engine is told before it hears a call, and how they are written in the other alphabets.

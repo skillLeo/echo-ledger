@@ -261,6 +261,18 @@ return [
         'a_minute' => 20,
     ],
 
+    // Old calls as a source (App\Services\Madad\OldCalls): read only after a yes to the price.
+    'MM-15c' => [
+        // The newest calls one yes is for. More are asked about again when these are read.
+        'most_calls' => 200,
+        // "Which one is you?", for so many recordings at once.
+        'questions' => 3,
+        // Read, stop and answer together, from one app, a minute.
+        'a_minute' => 30,
+        // So long a yes waits for one that another device gave at the same moment.
+        'wait_seconds' => 10,
+    ],
+
     // Change the file in the call.
     'MM-16' => [
     ],

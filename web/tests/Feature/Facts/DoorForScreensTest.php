@@ -709,6 +709,8 @@ it('locks before it reads in everything it saves, from the top down', function (
         'lookedAgain' => fn () => $door->lookedAgain($w['session']->id, $w['transcript']->id, [], ['text_hash' => 'x', 'reason' => null], fn (): bool => true),
         'couldNotLook' => fn () => $door->couldNotLook($w['session']->id, $w['transcript']->id),
         'iAm' => fn () => $door->iAm($w['session']->id, $w['transcript']->id, 'A'),
+        'cannotSay' => fn () => $door->cannotSay($w['session']->id, $w['transcript']->id),
+        'stopWaiting' => fn () => $door->stopWaiting(now()),
         'forgetCall' => fn () => $door->forgetCall($w['session']->id),
         'forgetPaper' => fn () => $door->forgetPaper('x'),
         'takeToRead' => fn () => $door->takeToRead(Arr::only($call, ['source_type', 'capture_session_id', 'transcript_id']), ['text_hash' => 'x', 'reader' => 'x', 'prompt' => 'x']),
@@ -718,7 +720,7 @@ it('locks before it reads in everything it saves, from the top down', function (
     // Every way in is here, or only reads. `takeBackOfCall` goes in by `takeBack`, in one file after the other, and
     // `callErased` drops names that nothing carries any more, when the call is gone.
     $reads = ['topics', 'nameForms', 'withNameForms', 'facts', 'fact', 'heardIn', 'deal', 'waiting', 'dismissedPromises', 'privateRules', 'agreements', 'reading', 'sourceStates', 'counts', 'countsFor', 'deletions', 'of', 'ofAgreement', 'ofFact', 'ofTopic', 'onPage', 'takeBackOfCall', 'callErased',
-        'nextToRead', 'whereSourcesWait', 'missed', 'missedPapers', 'changed', 'knows', 'unreadCalls', 'unreadPapers', 'soFar', 'toLookAt', 'mySpeaker', 'askWho'];
+        'nextToRead', 'whereSourcesWait', 'missed', 'missedPapers', 'changed', 'knows', 'unreadCalls', 'unreadPapers', 'soFar', 'toLookAt', 'mySpeaker', 'askWho', 'length', 'howFar', 'askedNext', 'asksForOld'];
     $ways = array_map(fn (ReflectionMethod $method): string => $method->getName(), (new ReflectionClass(ProjectFacts::class))->getMethods(ReflectionMethod::IS_PUBLIC));
     expect(array_keys($saves))->toEqualCanonicalizing(array_values(array_diff($ways, $reads)));
 
@@ -736,8 +738,8 @@ it('locks before it reads in everything it saves, from the top down', function (
             }
             expect($locks)->toBe([
                 'workspaces lock in share mode', 'users lock in share mode',
-                ...(in_array($name, ['addFact', 'takeToRead', 'takePart', 'wasRead', 'waits', 'wordsChanged', 'lookedAgain', 'couldNotLook', 'iAm'], true) ? ['transcripts lock in share mode'] : []),
-                ...(in_array($name, ['addFact', 'takeToRead', 'takePart', 'wasRead', 'waits', 'wordsChanged', 'lookedAgain', 'couldNotLook', 'iAm', 'forgetCall', 'addAgreement'], true) ? ['capture_sessions lock in share mode'] : []),
+                ...(in_array($name, ['addFact', 'takeToRead', 'takePart', 'wasRead', 'waits', 'wordsChanged', 'lookedAgain', 'couldNotLook', 'iAm', 'cannotSay'], true) ? ['transcripts lock in share mode'] : []),
+                ...(in_array($name, ['addFact', 'takeToRead', 'takePart', 'wasRead', 'waits', 'wordsChanged', 'lookedAgain', 'couldNotLook', 'iAm', 'cannotSay', 'forgetCall', 'addAgreement'], true) ? ['capture_sessions lock in share mode'] : []),
                 'clients for update',
             ], $name);
         }
