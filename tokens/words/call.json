@@ -2256,6 +2256,12 @@
       "ar": "بانتظار موافقتك",
       "ur": "آپ کی ہاں باقی ہے",
       "note": "New text: the other side read it back (contract 1.3.0, waiting_me; nobody sends it yet)"
+    },
+    "brand.assistant": {
+      "en": "Madad",
+      "ar": "Madad",
+      "ur": "Madad",
+      "note": "The working name of the assistant, and the only place that has it: every other text says {assistant}"
     }
   }
 }
