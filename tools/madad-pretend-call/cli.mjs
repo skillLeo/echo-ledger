@@ -98,7 +98,8 @@ const COMMANDS = {
   },
 };
 
-async function main(args) {
+/** Runs one command and gives its exit code: 0 for good, 1 for a refused call, 2 for a command it does not understand. */
+export async function main(args) {
   const options = {
     speed: { type: 'string', default: '1' },
     from: { type: 'string' },

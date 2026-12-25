@@ -274,7 +274,16 @@
           "then": {"required": ["question"], "properties": {"readings": {"minItems": 2}}},
           "else": {"properties": {"question": false}}
         },
-        {"if": {"properties": {"kind": {"const": "word"}}}, "then": {"properties": {"state": {"enum": ["held", "clear", "checking", "unsure", "not_checked"]}}}, "else": {"properties": {"state": {"enum": ["held", "clear", "checking", "ask", "not_checked"]}}}}
+        {
+          "$comment": "Two ears that differ are a doubt: such a fact is checking, never held or not checked. Only a word may wait for its quiet check.",
+          "if": {"properties": {"kind": {"const": "word"}}},
+          "then": {"properties": {"state": {"enum": ["held", "clear", "checking", "unsure", "not_checked"]}}},
+          "else": {
+            "properties": {"state": {"enum": ["held", "clear", "checking", "ask", "not_checked"]}},
+            "if": {"properties": {"state": {"enum": ["held", "not_checked"]}}},
+            "then": {"properties": {"readings": {"maxItems": 1}}}
+          }
+        }
       ]
     },
     "perWhat": {"enum": ["hour", "day", "week", "month", "year", "piece"]},
@@ -351,7 +360,18 @@
         }
       }
     },
-    "line.settled": {"type": "object", "required": ["line", "changed"], "properties": {"line": {"$ref": "#/$defs/finishedLine"}, "changed": {"type": "boolean"}}},
+    "line.settled": {
+      "type": "object",
+      "required": ["line", "changed"],
+      "properties": {
+        "line": {
+          "$comment": "The silent mistake: a fact that two ears heard in two ways is never clear here. fact.checking comes first.",
+          "$ref": "#/$defs/finishedLine",
+          "properties": {"facts": {"items": {"if": {"properties": {"state": {"const": "clear"}}}, "then": {"properties": {"readings": {"maxItems": 1}}}}}}
+        },
+        "changed": {"type": "boolean"}
+      }
+    },
     "line.translation": {"type": "object", "required": ["line"], "properties": {"line": {"$ref": "#/$defs/finishedLine", "required": ["translation"]}}},
     "line.gone": {"type": "object", "required": ["line_id", "reason"], "properties": {"line_id": {"$ref": "#/$defs/lineId"}, "reason": {"enum": ["echo", "empty"]}}},
     "aboutFact": {"type": "object", "required": ["line", "fact_id"], "properties": {"line": {"$ref": "#/$defs/finishedLine"}, "fact_id": {"$ref": "#/$defs/factId"}}},
