@@ -290,12 +290,11 @@ internal fun quietTime(typed: String): String {
 }
 
 /** Plan & payments' name and line; the Google Play build sells nothing, so there they speak of the plan only. */
-private fun planKindWords(): Pair<Int, Int> =
-    if (manualPayments) {
-        R.string.v2_ntf_plan_payments to R.string.v2_ntf_plan_payments_help
-    } else {
-        R.string.v2_ntf_plan to R.string.v2_ntf_plan_help
-    }
+private fun planKindWords(): Pair<Int, Int> = if (manualPayments) {
+    R.string.v2_ntf_plan_payments to R.string.v2_ntf_plan_payments_help
+} else {
+    R.string.v2_ntf_plan to R.string.v2_ntf_plan_help
+}
 
 /** A kind of notification's name and line, in the screen's language. */
 private fun kindWords(category: NotifyCategory): Pair<Int, Int> = when (category) {
