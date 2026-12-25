@@ -384,7 +384,7 @@ impl Joined {
 #[test]
 fn answers_that_are_used_up_stay_so_until_the_call_ends_and_everything_else_goes_on() {
     let mut call = Joined::new();
-    assert_eq!((call.sentences(), call.ask()), ((None, None), 1), "a call begins with sentences");
+    assert_eq!((call.ask(), call.sentences()), (1, (None, None)), "a call begins with sentences");
     let before = call.states.len();
     call.relay(USED_UP);
     assert_eq!((call.sentences(), call.states.len()), ((Some("off"), Some("used_up")), before + 1));
@@ -397,7 +397,7 @@ fn answers_that_are_used_up_stay_so_until_the_call_ends_and_everything_else_goes
     let lost = call.way.lost();
     call.hand_on(lost);
     call.ready(READY);
-    assert_eq!((call.sentences(), call.ask()), ((Some("off"), Some("used_up")), 0));
+    assert_eq!((call.ask(), call.sentences()), (0, (Some("off"), Some("used_up"))));
     // Captions and checks go on.
     let state = call.states.last().unwrap();
     assert_eq!((state["captions"].as_str(), state["checks"].as_str(), state["state"].as_str()), (Some("on"), Some("on"), Some("live")));
@@ -414,7 +414,7 @@ fn sentences_that_nobody_can_write_for_now_come_back() {
     let mut call = Joined::new();
     let off = READY.replace("true}", r#"true,"sentences":"off"}"#);
     call.ready(&off);
-    assert_eq!((call.sentences(), call.ask()), ((Some("off"), None), 0), "without a reason nobody is told that they are used up");
+    assert_eq!((call.ask(), call.sentences()), (0, (Some("off"), None)), "without a reason nobody is told that they are used up");
     call.relay(r#"{"type":"sentences","call":"c_1","state":"on"}"#);
-    assert_eq!((call.sentences(), call.ask()), ((Some("on"), None), 1));
+    assert_eq!((call.ask(), call.sentences()), (1, (Some("on"), None)));
 }
