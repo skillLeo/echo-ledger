@@ -10,6 +10,7 @@ use App\Jobs\DescribeScreenJob;
 use App\Jobs\DoubleCheckJob;
 use App\Jobs\EngineFallbackJob;
 use App\Jobs\ExtractClientFileJob;
+use App\Jobs\FileRequestSubmissionJob;
 use App\Jobs\MakeAccountExportJob;
 use App\Jobs\MakeAiExportJob;
 use App\Jobs\MakeAssistReportJob;
@@ -79,6 +80,7 @@ final class DeployPreflight
         DoubleCheckJob::class => null,
         EngineFallbackJob::class => null,
         ExtractClientFileJob::class => null,
+        FileRequestSubmissionJob::class => null,
         MakeAccountExportJob::class => null,
         MakeAutoTitleJob::class => null,
         MakeCallNotesJob::class => null,

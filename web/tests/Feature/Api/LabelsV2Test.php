@@ -15,6 +15,7 @@ use App\Models\Workspace;
 use App\Services\Accounts\AccountEraser;
 use App\Services\Accounts\SignUp;
 use App\Services\InterfaceFlags;
+use App\Services\Lists\DefaultLabels;
 use App\Services\Lists\LabelLists;
 use App\Services\Workspaces\Workspaces;
 use App\Support\IconsAndColours;
@@ -261,6 +262,30 @@ describe('at most 100 lists while labels_v2 is on', function () {
             ->and(LabelList::query()->where('user_id', $this->me->id)->count())->toBe(100);
     });
 
+    it('counts the 100 again under the lock: a list another device made after the first check still stops the 101st, and nothing changes', function () {
+        lv2Lists($this->me, 99);
+        $session = lv2Labelled($this->me, ['List 1']);
+        $writes = 0;
+        // Another device's new list comes in just after this request's first check, as this request writes its first label.
+        SessionLabel::creating(function () use (&$writes): void {
+            if ($writes++ === 0) {
+                DB::table('label_lists')->insert(['workspace_id' => $this->workspace->id, 'user_id' => $this->me->id, 'label_key' => 'from another device',
+                    'name' => 'From another device', 'position' => 99, 'created_at' => now(), 'updated_at' => now()]);
+            }
+        });
+
+        $this->api($this->token)->patchJson("/api/sessions/{$session->id}", ['labels' => ['List 1', 'Brand new']])->assertStatus(409)
+            ->assertExactJson(['message' => 'You can have at most 100 labels.', 'code' => 'label_limit_reached']);
+        // Refused after both labels were written (past the first check), and rolled back.
+        expect($writes)->toBe(2)->and(lv2LabelsOf($session->id))->toBe(['List 1'])->and(LabelList::query()->where('label_key', 'brand new')->exists())->toBeFalse();
+
+        $writes = 0;
+        $this->api($this->token)->postJson('/api/sessions/bulk', ['ids' => [$session->id], 'action' => 'label', 'label' => 'Brand new'])->assertStatus(409)
+            ->assertJsonPath('code', 'label_limit_reached');
+        expect(lv2LabelsOf($session->id))->toBe(['List 1'])->and(LabelList::query()->where('label_key', 'brand new')->exists())->toBeFalse()
+            ->and($writes)->toBe(1);
+    });
+
     it('counts a label a recording carries without a list yet as one of the 100', function () {
         lv2Lists($this->me, 99);
         lv2Labelled($this->me, ['Carried']);
@@ -490,14 +515,63 @@ describe('Undo after a delete', function () {
         expect(lv2LabelsOf($session->id))->toBe(['Clients']);
     });
 
-    it('keeps the 100: a delete, a new list and an Undo never make a 101st', function () {
+    it('works within its minute for someone with more than 100 lists: it brings back what was there', function () {
+        lv2Lists($this->me, 120);
+        $session = lv2Labelled($this->me, ['List 7']);
+        $this->api($this->token)->deleteJson('/api/lists/list%207')->assertOk()->assertJsonPath('changed', 1);
+
+        $this->api($this->token)->postJson('/api/lists/list%207/restore')->assertOk()->assertJson(['changed' => 1, 'data' => ['name' => 'List 7', 'position' => 6]]);
+        expect(LabelList::query()->where('user_id', $this->me->id)->count())->toBe(120)->and(lv2LabelsOf($session->id))->toBe(['List 7']);
+    });
+
+    it('works within its minute even after a new list took the place under the 100, and then no list can be added', function () {
         lv2Lists($this->me, 99);
-        lv2Labelled($this->me, ['Clients']);
+        $session = lv2Labelled($this->me, ['Clients']);
         $this->api($this->token)->deleteJson('/api/lists/clients')->assertOk();
         $this->api($this->token)->postJson('/api/lists', ['name' => 'Newcomer'])->assertCreated();
 
-        $this->api($this->token)->postJson('/api/lists/clients/restore')->assertStatus(409)->assertJson(['code' => 'label_limit_reached']);
-        expect(LabelList::query()->where('user_id', $this->me->id)->count())->toBe(100);
+        $this->api($this->token)->postJson('/api/lists/clients/restore')->assertOk()->assertJsonPath('changed', 1);
+        expect(LabelList::query()->where('user_id', $this->me->id)->count())->toBe(101)->and(lv2LabelsOf($session->id))->toBe(['Clients']);
+        $this->api($this->token)->postJson('/api/lists', ['name' => 'One more'])->assertStatus(409)->assertJsonPath('code', 'label_limit_reached');
+    });
+
+    it('takes the new name off the recordings when another device renamed the list as it was deleted', function () {
+        $session = lv2Labelled($this->me, ['Clients', 'Other']);
+        lv2ListsOf($this, $this->token);
+        $lists = app(LabelLists::class);
+        $renamed = false;
+        LabelList::retrieved(function () use (&$renamed, $lists): void {
+            if (! $renamed) {
+                $renamed = true;
+                // The other device's rename goes through just after this delete read the list.
+                $lists->update($this->workspace->id, $this->me->id, 'clients', true, 'Customers', false, null);
+            }
+        });
+
+        expect($lists->delete($this->workspace->id, $this->me->id, 'clients'))->toMatchArray(['key' => 'customers', 'changed' => 1])
+            ->and(lv2LabelsOf($session->id))->toBe(['Other'])
+            ->and(lv2Names($this->me, $this->workspace->id))->toBe(['Other'])
+            ->and(LabelListUndo::query()->sole()->only(['label_key', 'name', 'labels']))->toBe(['label_key' => 'customers', 'name' => 'Customers', 'labels' => ['Customers' => [$session->id]]]);
+    });
+
+    it('keeps one name on the list and its recordings when two devices rename it in the same moment', function () {
+        $session = lv2Labelled($this->me, ['Clients', 'Other']);
+        lv2ListsOf($this, $this->token);
+        $lists = app(LabelLists::class);
+        $renamed = false;
+        LabelList::retrieved(function () use (&$renamed, $lists): void {
+            if (! $renamed) {
+                $renamed = true;
+                // The other device's rename goes through just after this rename read the list.
+                $lists->update($this->workspace->id, $this->me->id, 'clients', true, 'Customers', false, null);
+            }
+        });
+
+        expect($lists->update($this->workspace->id, $this->me->id, 'clients', true, 'Buyers', false, null))->toMatchArray(['key' => 'buyers', 'name' => 'Buyers', 'count' => 1])
+            ->and(lv2LabelsOf($session->id))->toBe(['Buyers', 'Other'])
+            ->and(lv2Names($this->me, $this->workspace->id))->toBe(['Buyers', 'Other'])
+            ->and(AuditEvent::query()->where('event', 'list_renamed')->orderBy('id')->pluck('summary')->all())
+            ->toBe(['List renamed: Clients → Customers', 'List renamed: Customers → Buyers']);
     });
 
     it('brings back the latest delete of a name', function () {
@@ -618,6 +692,24 @@ describe('the default labels for accounts', function () {
             ->and($english->fresh()->default_labels_at)->not->toBeNull()
             // Made by the server, not by the person: not in their activity.
             ->and(AuditEvent::query()->where('event', 'list_created')->whereIn('user_id', [$english->id, $urdu->id])->count())->toBe(0);
+    });
+
+    it('makes no default labels where the person is a viewer, at sign-up or from the fill command', function () {
+        lv2Everyone();
+        $owner = Fx::user(['name' => 'Sana Malik', 'email' => 'sana.labels@example.test']);
+        $team = Workspace::query()->findOrFail($owner->current_workspace_id);
+        $invited = Fx::user(['name' => 'Omar Farooq', 'email' => 'omar.labels@example.test']);
+        foreach ([$this->me, $invited] as $viewer) {
+            app(Workspaces::class)->addMember($team, $viewer, WorkspaceRole::Viewer);
+        }
+
+        app(DefaultLabels::class)->atSignUp($invited);
+        $this->artisan('echoledger:default-labels')->expectsOutput('Got the default labels: 2 people. Left as they are, with labels of their own: 0.')->assertSuccessful();
+
+        expect(lv2Names($invited, (int) $invited->current_workspace_id))->toHaveCount(5)
+            ->and(lv2Names($this->me, $this->workspace->id))->toHaveCount(5)
+            ->and(lv2Names($owner, $team->id))->toHaveCount(5)
+            ->and(LabelList::query()->where('workspace_id', $team->id)->whereIn('user_id', [$this->me->id, $invited->id])->count())->toBe(0);
     });
 
     it('refuses to run the fill command until labels_v2 is on for everyone, unless it is a dry run', function () {

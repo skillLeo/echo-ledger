@@ -114,6 +114,8 @@ class CaptureSession extends Model
     protected $fillable = [
         'workspace_id', 'user_id', 'device_id', 'client_id', 'filed_by', 'origin', 'client_ref', 'source_device', 'source_app', 'recording_mode', 'title', 'title_auto', 'file_name', 'language',
         'started_at', 'ended_at', 'duration_ms', 'pauses', 'language_marks', 'speaker_names', 'status', 'pinned', 'keep_forever', 'important', 'transcribe', 'final_provider',
+        // Since 2.0.0-cc: the request message it came with.
+        'request_submission_id',
     ];
 
     /** @return BelongsTo<User, $this> */

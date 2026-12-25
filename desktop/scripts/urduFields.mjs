@@ -1,17 +1,23 @@
-// Desktop Urdu: the shared text fields (v2 TextField, SearchField and TextArea, the menus' search field) never cut
-// Nastaliq, focused or not, and keep their height when focused. A field draws its line inside a box of its own that clips
-// at the line's edges, whatever its padding, and Nastaliq reaches far past an ordinary line: up to about 35 px above its
-// baseline at 16 px where a word starts with ک or گ ("کیجیے"), almost 10 px below for a ے or a final م, and about 6 px
-// past where the words start for a starting ک's stroke.
+// Desktop Urdu: the text fields never cut Nastaliq, focused or not, and keep their height when focused: the shared ones
+// (v2 TextField, SearchField and TextArea, the menus' search field), the Assistant's Composer and a sent item being
+// edited, a transcript line being edited, the title row's search and the command palette. A field draws its line inside
+// a box of its own that clips at the line's edges, whatever its padding, and Nastaliq reaches far past an ordinary line:
+// up to about 35 px above its baseline at 16 px where a word starts with ک or گ ("کیجیے"), almost 10 px below for a ے
+// or a final م, and about 6 px past where the words start for a starting ک's stroke.
 // Scenes: the fields' own page (scripts/screens/urduFields.html: every shared field, Urdu words with those strokes); in
 // the screens fixture (every v2 flag; in Urdu v21_urdu on and the account's language Urdu, "&applang=ur") Settings'
-// search, a recording's Rename dialog, Ask's question and a row's Labels list with its search field. Each is pictured at
-// rest and focused, light and dark, on a Mac in WebKit (the engine of the Mac app's web view) and on Windows in Chromium
-// (WebView2's engine). Each visible field is measured in both states: its height, and its words' ink against the same
-// words drawn unclipped in its font, size and line height. Saves <out>/<platform>-<scene>-<state>-<theme>.png (out:
+// search, a recording's Rename dialog, Ask's question, a row's Labels list with its search field, the Assistant's
+// Composer and a sent item's words being edited, a transcript line being edited (an Urdu recording's in Urdu, an English
+// one's in English), the title row's search (its words, focused with its scope, a search typed) and the command
+// palette. Each is pictured at rest and focused, light and dark, on a Mac in WebKit (the engine of the Mac app's web
+// view) and on Windows in Chromium (WebView2's engine). Each visible field, and each of the title row's words that clip
+// (its search button's words and its scope), is measured in both states: its height, and its words' ink against the
+// same words drawn unclipped in its font, size and line height. "--words=ur" types Urdu in an English window (what a
+// person writing Urdu with the app in English sees). Saves <out>/<platform>-<scene>-<state>-<theme>.png (out:
 // docs/design/screens/desktop/urdu-fields/<lang> unless --out says) and fails when a field loses more than half a pixel
-// of ink or its height changes with focus.
-//   node scripts/urduFields.mjs [--lang=ur|en] [--out=<folder>] [--only=macos,windows] [--themes=light,dark] [--scenes=fields,settings]
+// of ink or its height changes with focus (with Urdu typed in an English window a field grows for its words, as it
+// should, so its empty and typed heights aren't compared).
+//   node scripts/urduFields.mjs [--lang=ur|en] [--words=ur|en] [--out=<folder>] [--only=macos,windows] [--themes=light,dark] [--scenes=fields,settings]
 import { createServer } from "vite";
 import { chromium, webkit } from "playwright";
 import { mkdir } from "node:fs/promises";
@@ -21,6 +27,10 @@ import { FLAGS, LAUNCH_FLAGS } from "../src/v2/gallery/cases.mjs";
 
 const arg = (name) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
 const lang = arg("lang") === "en" ? "en" : "ur";
+/** The words typed: the window's language unless --words says (Urdu typed in an English window). */
+const words = arg("words") === "en" || arg("words") === "ur" ? arg("words") : lang;
+/** An empty field and the same field typed in hold words of one language (its placeholder's is the window's). */
+const oneLanguage = words === lang;
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = resolve(arg("out") ?? join(desktop, "..", "docs", "design", "screens", "desktop", "urdu-fields", lang));
 const platforms = (arg("only") ?? "macos,windows").split(",");
@@ -29,11 +39,15 @@ const wanted = arg("scenes")?.split(",");
 process.env.ECHOLEDGER_DEFAULT_SERVER ??= "https://ledger.example.com";
 
 /** What each scene types: Urdu with the tallest strokes up front (a starting ک or گ) and deep ones (ے), or English. */
-const WORDS = lang === "ur"
+const WORDS = words === "ur"
   ? { settings: "کیسے ریکارڈ کریں", rename: "گفتگو: کمپنی کے ساتھ ہفتے کی میٹنگ", labels: "گھر",
-    ask: "کیسے طے ہوا کہ کمپنی ادائیگی مارچ میں کرے گی؟\nگفتگو کا خلاصہ بھی بتائیں۔" }
+    ask: "کیسے طے ہوا کہ کمپنی ادائیگی مارچ میں کرے گی؟\nگفتگو کا خلاصہ بھی بتائیں۔",
+    composer: "کیجیے: کمپنی میں دو سال، React اور ٹیم کی قیادت", bubble: "کیجیے: React میں دو سال کا تجربہ۔\nگفتگو کے لیے تیار رہیں۔",
+    line: "کیجیے: invoice کی رقم اور ادائیگی کی تاریخ دوبارہ دیکھیں۔", titlerow: "کیسٹرل", palette: "گفتگو کی ریکارڈنگ" }
   : { settings: "How to record", rename: "Talk: weekly meeting with the company", labels: "Home",
-    ask: "How was it agreed that the company pays in March?\nAlso give a summary of the talk." };
+    ask: "How was it agreed that the company pays in March?\nAlso give a summary of the talk.",
+    composer: "Two years at the company, React and leading the team", bubble: "Two years of React.\nBe ready to talk it through.",
+    line: "Please check the invoice amount and the payment date again.", titlerow: "Kestrel", palette: "Talk recording" };
 
 const server = await createServer({ root: desktop, logLevel: "error", server: { port: 5291, strictPort: false } });
 await server.listen();
@@ -41,20 +55,25 @@ const base = server.resolvedUrls.local[0];
 await mkdir(out, { recursive: true });
 const problems = [];
 
-/** The fields on the page now: text inputs and text areas that are drawn and say something (a value or a placeholder). */
-const markFields = (page) => page.evaluate(() => {
-  const fields = [...document.querySelectorAll("input, textarea")].filter((el) => {
+/** What is measured: text inputs and text areas, and the title row's words that clip for an ellipsis. */
+const HOLDERS = "input, textarea, .el-titlerow__placeholder, .el-titlerow__scope > span";
+
+/** The holders on the page now that are drawn and say something (a value, a placeholder or their text). */
+const markFields = (page) => page.evaluate((holders) => {
+  const read = (el) => (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ? el.value || el.placeholder : el.textContent ?? "");
+  const fields = [...document.querySelectorAll(holders)].filter((el) => {
     if (el instanceof HTMLInputElement && !["text", "search", "email", "url", "tel", "password", ""].includes(el.type)) return false;
     const r = el.getBoundingClientRect();
     const s = getComputedStyle(el);
-    return r.width > 8 && r.height > 8 && s.visibility === "visible" && Number(s.opacity) > 0.05 && (el.value || el.placeholder).trim() !== "";
+    return r.width > 8 && r.height > 8 && s.visibility === "visible" && Number(s.opacity) > 0.05 && read(el).trim() !== "";
   });
   document.querySelectorAll("[data-ink-field]").forEach((el) => el.removeAttribute("data-ink-field"));
   return fields.map((el, i) => {
     el.setAttribute("data-ink-field", String(i));
-    return { index: i, name: el.getAttribute("aria-label") || el.labels?.[0]?.textContent?.trim() || el.placeholder || el.tagName.toLowerCase() };
+    const own = el.matches(".el-titlerow__placeholder") ? "title row's search button" : el.matches(".el-titlerow__scope > span") ? "title row's scope" : null;
+    return { index: i, name: own || el.getAttribute("aria-label") || el.labels?.[0]?.textContent?.trim() || el.placeholder || el.tagName.toLowerCase() };
   });
-});
+}, HOLDERS);
 
 const INK_STYLE = `[data-ink], [data-ink]::placeholder { color: #ff00ff !important; -webkit-text-fill-color: #ff00ff !important; caret-color: transparent !important; opacity: 1 !important; }
 [data-ink-hide], [data-ink-hide]::placeholder { color: transparent !important; -webkit-text-fill-color: transparent !important; caret-color: transparent !important; }`;
@@ -88,17 +107,38 @@ async function inkRows(page, clip) {
 /**
  * One field's height and the ink it loses: its words drawn in magenta as the field draws them, then hidden and drawn
  * again over it in a plain box that clips nothing (its font, size, line height, direction and width), the two inks'
- * heights compared. The box is the field's own, or the bordered box it sits in (.el-input).
+ * heights compared. The box is the field's own, or the bordered box it sits in (.el-input). Words cut short with an
+ * ellipsis are compared up to the box's end only (the rest isn't drawn there, by design), and a holder under something
+ * else (a dialog's scrim) isn't measured: null, with the reason.
  */
 async function measure(page, index) {
   const sel = `[data-ink-field="${index}"]`;
   const box = await page.evaluate((sel) => {
     const el = document.querySelector(sel);
     const frame = el.closest(".el-input") ?? el;
+    // A field under the fold (a long page) is scrolled to first: its ink and its copy's are read from the window.
+    const before = frame.getBoundingClientRect();
+    if (before.top < 80 || before.bottom > innerHeight - 80) frame.scrollIntoView({ block: "center" });
     const r = frame.getBoundingClientRect();
-    return { x: r.left, y: r.top, width: r.width, height: r.height };
+    const own = el.getBoundingClientRect();
+    const hit = document.elementFromPoint(own.left + own.width / 2, own.top + own.height / 2);
+    const covered = !hit || (hit !== el && !el.contains(hit) && !hit.contains(el));
+    const s = getComputedStyle(el);
+    const shortened = s.textOverflow === "ellipsis" && el.scrollWidth > el.clientWidth + 1;
+    return { x: r.left, y: r.top, width: r.width, height: r.height, viewWidth: innerWidth, viewHeight: innerHeight, covered, shortened, rtl: s.direction === "rtl" };
   }, sel);
-  const clip = { x: Math.max(0, box.x - 24), y: Math.max(0, box.y - 40), width: box.width + 48, height: box.height + 80 };
+  if (box.covered) return { skipped: "under something else" };
+  /** A part of the window around the field, kept inside the window. */
+  const inside = (x, y, width, height) => {
+    const left = Math.max(0, x);
+    const top = Math.max(0, y);
+    return { x: left, y: top, width: Math.min(box.viewWidth - left, width - (left - x)), height: Math.min(box.viewHeight - top, height - (top - y)) };
+  };
+  // Room for a starting stroke past the words' start; cut short, nothing past the box's end (where the ellipsis is).
+  const left = box.shortened && !box.rtl ? box.x - 24 : box.shortened ? box.x : box.x - 24;
+  const right = box.shortened && box.rtl ? box.x + box.width + 24 : box.shortened ? box.x + box.width : box.x + box.width + 24;
+  const clip = inside(left, box.y - 40, right - left, box.height + 80);
+  if (clip.width < 1 || clip.height < 1 || box.y + box.height <= 0 || box.y >= box.viewHeight) return { skipped: "can't be brought into the window" };
   await page.evaluate((sel) => document.querySelector(sel).setAttribute("data-ink", ""), sel);
   await page.waitForTimeout(60);
   const drawn = await inkRows(page, clip);
@@ -108,20 +148,25 @@ async function measure(page, index) {
     el.setAttribute("data-ink-hide", "");
     const s = getComputedStyle(el);
     const r = el.getBoundingClientRect();
+    // Words cut short draw an ellipsis where their last letters were: the copy cuts them short the same way, with
+    // room above and below its line, so it still clips nothing up or down.
+    const shortened = s.textOverflow === "ellipsis" && el.scrollWidth > el.clientWidth + 1;
+    const room = shortened ? 80 : 0;
     const copy = document.createElement("div");
     copy.id = "ink-copy";
     Object.assign(copy.style, {
-      position: "fixed", zIndex: "2147483647", pointerEvents: "none", overflow: "visible", color: "#ff00ff",
-      left: `${r.left + el.clientLeft + parseFloat(s.paddingLeft)}px`, top: `${r.top + el.clientTop + parseFloat(s.paddingTop)}px`,
+      position: "fixed", zIndex: "2147483647", pointerEvents: "none", overflow: shortened ? "hidden" : "visible", color: "#ff00ff",
+      left: `${r.left + el.clientLeft + parseFloat(s.paddingLeft)}px`, top: `${r.top + el.clientTop + parseFloat(s.paddingTop) - room}px`,
       width: `${el.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight)}px`,
+      paddingTop: `${room}px`, paddingBottom: `${room}px`, textOverflow: shortened ? "ellipsis" : "clip",
       font: `${s.fontStyle} ${s.fontWeight} ${s.fontSize} / ${s.lineHeight} ${s.fontFamily}`,
       whiteSpace: el.tagName === "TEXTAREA" ? "pre-wrap" : "pre", direction: s.direction, textAlign: s.textAlign,
     });
-    copy.textContent = el.value || el.placeholder;
+    copy.textContent = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ? el.value || el.placeholder : el.textContent;
     document.body.append(copy);
   }, sel);
   await page.waitForTimeout(60);
-  const whole = await inkRows(page, { ...clip, y: Math.max(0, clip.y - 40), height: clip.height + 80 });
+  const whole = await inkRows(page, inside(left, box.y - 80, right - left, box.height + 160));
   await page.evaluate((sel) => {
     document.querySelector(sel).removeAttribute("data-ink-hide");
     document.getElementById("ink-copy")?.remove();
@@ -138,6 +183,10 @@ async function measureAll(page, label, onlyFocused = false) {
   for (const field of fields) {
     if (onlyFocused && String(field.index) !== focused) continue;
     const m = await measure(page, field.index);
+    if (m.skipped) {
+      console.log(`  ${label}: “${field.name}” ${m.skipped} (not measured)`);
+      continue;
+    }
     results.set(field.name, m);
     const note = `${label}: “${field.name}” ${m.height} px, ink lost ${m.lost} px`;
     console.log(`  ${note}`);
@@ -167,14 +216,14 @@ const shot = async (page, platform, scene, state, theme) => {
 
 const blur = (page) => page.evaluate(() => (document.activeElement instanceof HTMLElement ? document.activeElement.blur() : undefined));
 
-/** The screens fixture on `screen`, in this run's language, as on `platform`. */
-async function fixture(browser, platform, theme, screen) {
+/** The screens fixture on `screen` (and `extra`, "&assistant=1"), in this run's language, as on `platform`. */
+async function fixture(browser, platform, theme, screen, extra = "") {
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2, reducedMotion: "reduce", colorScheme: theme });
   page.setDefaultTimeout(120_000);
   await page.addInitScript((mac) => Object.defineProperty(navigator, "platform", { value: mac ? "MacIntel" : "Win32", configurable: true }), platform === "macos");
   const where = platform === "windows" ? "&platform=windows" : "&platform=macos&computer=macos&lights=1";
   const urdu = lang === "ur" ? ",v21_urdu&applang=ur" : "";
-  await page.goto(`${base}scripts/screens/index.html?screen=${screen}&plan=pro&theme=${theme}${where}&uiflags=${FLAGS},${LAUNCH_FLAGS},row_menu_v2,labels_v2${urdu}`);
+  await page.goto(`${base}scripts/screens/index.html?screen=${screen}${extra}&plan=pro&theme=${theme}${where}&uiflags=${FLAGS},${LAUNCH_FLAGS},row_menu_v2,labels_v2${urdu}`);
   await page.locator('nav[data-nav="main"]').waitFor();
   if (lang === "ur") await page.waitForFunction(() => document.documentElement.dir === "rtl", null, { timeout: 30_000 }).catch(() => undefined);
   await page.evaluate(() => document.fonts.ready);
@@ -184,11 +233,23 @@ async function fixture(browser, platform, theme, screen) {
   return page;
 }
 
+/** The Assistant's interview prep in the screens fixture (the Frontend developer interview: its boxes and sent items). */
+async function prep(browser, platform, theme) {
+  const page = await fixture(browser, platform, theme, "library", "&assistant=1");
+  await page.locator('.el-rail__item[data-place="coach"]').first().click();
+  await page.locator('[data-v2="assistant"]').waitFor();
+  await page.locator(".el-row", { hasText: "Frontend developer" }).first().click();
+  await page.locator('[data-v2="assistant-prep"]').waitFor();
+  await page.evaluate(() => document.fonts.ready);
+  await page.waitForTimeout(500);
+  return page;
+}
+
 const SCENES = {
   /** Every shared field on its own page, at rest; then each one focused in turn (the picture: the title's). */
   async fields(browser, platform, theme, label) {
     const page = await browser.newPage({ viewport: { width: 1024, height: 900 }, deviceScaleFactor: 2, reducedMotion: "reduce", colorScheme: theme });
-    await page.goto(`${base}scripts/screens/urduFields.html?platform=${platform}&theme=${theme}&lang=${lang}`);
+    await page.goto(`${base}scripts/screens/urduFields.html?platform=${platform}&theme=${theme}&lang=${lang}&values=${words}`);
     await page.locator('[data-ready="true"]').waitFor();
     await page.evaluate(() => document.fonts.ready);
     await page.addStyleTag({ content: INK_STYLE });
@@ -217,7 +278,7 @@ const SCENES = {
     await blur(page);
     const typed = await measureAll(page, `${label} settings, typed, at rest`);
     sameHeights(`${label} settings`, typed, focused);
-    sameHeights(`${label} settings (empty)`, rest, focused);
+    if (oneLanguage) sameHeights(`${label} settings (empty)`, rest, focused);
     await page.close();
   },
   /** A recording's Rename dialog (a press on its title) with a new title typed: focused, then not. */
@@ -249,7 +310,7 @@ const SCENES = {
     await question.fill(WORDS.ask);
     await shot(page, platform, "ask", "focused", theme);
     const focused = await measureAll(page, `${label} ask, typed and focused`, true);
-    sameHeights(`${label} ask`, rest, focused);
+    if (oneLanguage) sameHeights(`${label} ask`, rest, focused);
     await page.close();
   },
   /** A row's Labels list (the row's chevron, then Labels) with a label's name typed in its search field. */
@@ -268,6 +329,99 @@ const SCENES = {
     await page.waitForTimeout(300);
     await shot(page, platform, "labels", "focused", theme);
     await measureAll(page, `${label} labels, typed and focused`, true);
+    await page.close();
+  },
+  /** The Assistant's interview prep: a box's Composer field, its placeholder at rest, then words typed (focused, then not). */
+  async composer(browser, platform, theme, label) {
+    const page = await prep(browser, platform, theme);
+    const field = page.locator(".el-box__field").first();
+    await field.waitFor();
+    await blur(page);
+    await shot(page, platform, "composer", "rest", theme);
+    await measureAll(page, `${label} composer at rest`);
+    await field.fill(WORDS.composer);
+    await shot(page, platform, "composer", "focused", theme);
+    const focused = await measureAll(page, `${label} composer, typed and focused`, true);
+    await blur(page);
+    const typed = await measureAll(page, `${label} composer, typed, at rest`);
+    sameHeights(`${label} composer`, typed, focused);
+    await page.close();
+  },
+  /** A sent item's words being edited (its menu, then Edit), with new words typed: focused, then not. */
+  async bubble(browser, platform, theme, label) {
+    const page = await prep(browser, platform, theme);
+    const item = page.locator(".el-bubble").first();
+    await item.waitFor();
+    await item.locator("button").last().click();
+    await page.getByRole("menuitem", { name: lang === "ur" ? "ترمیم کریں" : "Edit" }).first().click();
+    const field = page.locator(".el-bubble__field").first();
+    await field.waitFor();
+    await field.fill(WORDS.bubble);
+    await page.waitForTimeout(300);
+    await shot(page, platform, "bubble", "focused", theme);
+    const focused = await measureAll(page, `${label} bubble, typed and focused`, true);
+    await blur(page);
+    await shot(page, platform, "bubble", "rest", theme);
+    const rest = await measureAll(page, `${label} bubble at rest`);
+    sameHeights(`${label} bubble`, rest, focused);
+    await page.close();
+  },
+  /**
+   * A transcript line being edited (Edit text, then the line): in Urdu an Urdu recording's line ("Invoice questions"),
+   * in English an English one's ("Kick-off: Contoso website"); the words typed over it: focused, then not.
+   */
+  async line(browser, platform, theme, label) {
+    const page = await fixture(browser, platform, theme, "library");
+    await page.locator(".el-page__back").first().click();
+    await page.locator(".el-lib-list li", { hasText: lang === "ur" ? "Invoice questions" : "Kick-off: Contoso website" }).first().click();
+    await page.getByRole("button", { name: lang === "ur" ? "متن میں ترمیم" : "Edit text" }).first().click();
+    await page.locator(".el-line-edit").first().click();
+    const field = page.locator(".el-line-editor").first();
+    await field.waitFor();
+    await field.fill(WORDS.line);
+    await page.waitForTimeout(300);
+    await shot(page, platform, "line", "focused", theme);
+    const focused = await measureAll(page, `${label} line, typed and focused`, true);
+    // Leaving the line saves it: its height is measured while it is still the editor (focus moved by the script).
+    await page.close();
+    if (!focused.size) problems.push(`${label} line: the line editor wasn't measured`);
+  },
+  /** The title row's search over the Library's list: its placeholder at rest, focused with its scope, a search typed. */
+  async titlerow(browser, platform, theme, label) {
+    const page = await fixture(browser, platform, theme, "library");
+    await page.locator(".el-page__back").first().click();
+    const field = page.locator(".el-titlerow__field").first();
+    await field.waitFor();
+    await page.waitForTimeout(300);
+    await shot(page, platform, "titlerow", "rest", theme);
+    const rest = await measureAll(page, `${label} title row at rest`);
+    await field.click();
+    await page.waitForTimeout(300);
+    const scoped = await measureAll(page, `${label} title row, focused`);
+    await field.fill(WORDS.titlerow);
+    await page.waitForTimeout(300);
+    await shot(page, platform, "titlerow", "focused", theme);
+    const focused = await measureAll(page, `${label} title row, typed and focused`);
+    sameHeights(`${label} title row`, rest, scoped);
+    if (oneLanguage) sameHeights(`${label} title row (typed)`, rest, focused);
+    await page.close();
+  },
+  /** The command palette (⌘K or Ctrl+K, from the title row as v2 has it): its placeholder, then a search typed. */
+  async palette(browser, platform, theme, label) {
+    const page = await fixture(browser, platform, theme, "library");
+    await page.locator(".el-page__back").first().click();
+    await page.locator(".el-titlerow__field").first().waitFor();
+    await page.keyboard.press(platform === "macos" ? "Meta+k" : "Control+k");
+    const field = page.locator(".palette-input").first();
+    await field.waitFor();
+    await page.waitForTimeout(300);
+    await shot(page, platform, "palette", "rest", theme);
+    const rest = await measureAll(page, `${label} palette, empty`, true);
+    await field.fill(WORDS.palette);
+    await page.waitForTimeout(300);
+    await shot(page, platform, "palette", "focused", theme);
+    const focused = await measureAll(page, `${label} palette, typed`, true);
+    if (oneLanguage) sameHeights(`${label} palette`, rest, focused);
     await page.close();
   },
 };

@@ -264,6 +264,33 @@
     }
 
     /**
+     * Where the page stands as a menu opens (BW-85): the window's scrollX and scrollY, and the scrollLeft and scrollTop
+     * of each element from `from` (what the menu was opened on) up to the page. Read once the menu is placed and has the
+     * focus, so a scroll its own opening or placing caused is already in it.
+     */
+    function scrollsAt(win, from) {
+        const els = new Map();
+        for (let el = from; el && el.nodeType === 1; el = el.parentElement) els.set(el, [el.scrollLeft, el.scrollTop]);
+        return { win: [win.scrollX, win.scrollY], els };
+    }
+
+    /**
+     * Whether a scroll event on `target` (the document for the window's own) while a menu is open is the page moving
+     * away from it, so the menu closes (BW-85): the window, or the element that scrolled, is a pixel or more from where
+     * it stood as the menu opened (`seen`, from scrollsAt). A scroll event that moved nothing (the browser's own as the
+     * menu opens at the end of the list) leaves it open, and so does a scroll in the menu's own `layer` (a sub-menu as
+     * tall as the room scrolling). A scroll of an element it did not see (another part of the page) closes it, as every
+     * scroll did before.
+     */
+    function scrolledAway(seen, target, win, layer) {
+        const moved = (was, now) => ! was || Math.abs(now[0] - was[0]) >= 1 || Math.abs(now[1] - was[1]) >= 1;
+        if (! seen || moved(seen.win, [win.scrollX, win.scrollY])) return true;
+        if (! target || target === win || target.nodeType === 9) return false;
+        if (layer && layer.contains(target)) return false;
+        return moved(seen.els.get(target), [target.scrollLeft, target.scrollTop]);
+    }
+
+    /**
      * Where a menu of w × h opens inside a window of W × H (window px, as getBoundingClientRect gives them), at least
      * MARGIN from every edge. From a row's arrow (anchor: its box): just below it, GAP apart, with the menu's end edge on
      * the arrow's (right; left right to left), else above it. From a right-click (point): at the pointer, growing
@@ -317,5 +344,5 @@
         return { x, y, up, flipped };
     }
 
-    return { RECORDING_ONE, RECORDING_MANY, ROW_MENU_ONE, ROW_MENU_MANY, SHARE, OBJECTS, MARGIN, SUB_SETTLE, menu, choices, title, label, icon, glyph, recordingMenu, objectMenu, move, place, position, tooSoon };
+    return { RECORDING_ONE, RECORDING_MANY, ROW_MENU_ONE, ROW_MENU_MANY, SHARE, OBJECTS, MARGIN, SUB_SETTLE, menu, choices, title, label, icon, glyph, recordingMenu, objectMenu, move, place, position, tooSoon, scrollsAt, scrolledAway };
 });
