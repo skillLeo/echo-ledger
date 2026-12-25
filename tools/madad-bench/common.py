@@ -22,6 +22,11 @@ sys.path.insert(0, str(STARTER))
 
 import key_facts  # noqa: E402  (starter)
 
+RULES = os.environ.get("MADAD_RULES", "")      # a program from rules.py: the rules as the app ships them, not the Python reference
+if RULES:
+    import rules  # noqa: E402
+    rules.take_over(RULES)
+
 LANGS = ("ar", "ur", "en")
 # Voices that are heard on clean sound only. eSpeak's Urdu says the right phonemes, but Whisper gets about 100 of 100 words wrong with it (19
 # with the Urdu Matcha voice). It keeps its own row in every table, so nobody can say it was hidden, and it is left out where sounds are compared:
@@ -39,8 +44,11 @@ def hard(facts: list[list]) -> list[list]:
     return [f for f in facts if f]
 
 
-def sentences() -> list[dict]:
-    """Every layer-1 sentence: the reading lists (facts from data/key_facts.json, written by hand) and the sound-alike pairs."""
+def sentences(which: str = "layer1") -> list[dict]:
+    """Every layer-1 sentence: the reading lists (facts from data/key_facts.json, written by hand) and the sound-alike pairs.
+    round-007: the new sentences of round 7 (new_sentences.py)."""
+    if which != "layer1":
+        return [json.loads(line) for line in (WORK / f"rounds/{which.removeprefix('round-')}.jsonl").read_text(encoding="utf-8").splitlines()]
     table = {c["id"]: c for c in json.loads((STARTER / "data/key_facts.json").read_text(encoding="utf-8"))["read"]}
     out = []
     for lang in LANGS:

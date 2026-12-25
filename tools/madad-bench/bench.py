@@ -21,8 +21,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import bench_score
-import score as starter
 from common import BENCH, CLEAN_ONLY, LANGS, SOUND, STARTER, WORK, facts_of, key_facts, sentences
+from common import RULES as SHIPPED
 from degrade import CONDITIONS, load
 from ears import Ear, MoneyOver, Purse, TimeOver, Wanted
 from path_full import Path as Way
@@ -50,37 +50,33 @@ def middle(values: list, share: float = 0.5):
     return v[min(len(v) - 1, max(0, -(-len(v) * share // 1).__int__() - 1))] if v else None
 
 
-def alone(r: dict) -> dict:
-    """The same line as ear 1 wrote it, before anybody checked it."""
-    return {k: v for k, v in {**r, "heard": r["ear1"], "marked": []}.items() if k != "not checked"}
-
-
-def way_table(rows: list[dict], reds: list[dict], minutes: dict) -> list[dict]:
-    by, red = defaultdict(list), defaultdict(list)
+def way_table(rows: list[dict], reds: list[dict], minutes: dict, by_talk: str = "lang") -> list[dict]:
+    """The table of the whole way. by_talk: what makes a table of its own. In a round that is the kind of talk (its folder of clips), so mixed
+    talk never hides in Urdu."""
+    by, red, key = defaultdict(list), defaultdict(list), (by_talk, "engine", "condition")
     for r in rows:
-        by[r["lang"], r["engine"], r["condition"]].append(r)
+        by[tuple(r[k] for k in key)].append(r)
     for x in reds:
-        red[x["lang"], x["engine"], x["condition"]].append(x)
+        red[tuple(x[k] for k in key)].append(x)
     out = []
-    for t in bench_score.table(rows, ("lang", "engine", "condition")):
-        k = (t["lang"], t["engine"], t["condition"])
-        rs, xs, wrong = by[k], red[k], t["marked"] + t["silent"] + t["missing"]
-        share = lambda n: round(100 * n / len(xs)) if xs else None
-        t.pop("ms per clip (middle)")
-        out.append({**t, "wrong ones marked %": round(100 * t["marked"] / wrong) if wrong else None, "ear 1 alone: silent": sum(bench_score.one(alone(r))["silent"] for r in rs),
-                    "red lines": len(xs), "a minute": round(len(xs) / minutes[k], 1), "useful %": share(sum(x["useful"] for x in xs)),
-                    "went away %": share(sum(x["end"] == "clear" for x in xs)), "asked %": share(sum(x["end"] == "ask" for x in xs)),
-                    "settled ms (middle)": middle([r["settled_ms"] for r in rs]), "settled ms (95 of 100)": middle([r["settled_ms"] for r in rs], 0.95),
-                    "red line ms (middle)": middle([x["ms"] for x in xs]), "red line ms (longest)": middle([x["ms"] for x in xs], 1.0)})
+    for k, rs in sorted(by.items()):
+        xs, first = red[k], bench_score.numbers([bench_score.alone(r) for r in rs])
+        part = lambda n: bench_score.share(n, len(xs))
+        out.append({"lang": k[0], "engine": k[1], "condition": k[2], **bench_score.numbers(rs), "ear 1 alone: right of the facts %": first["right of the facts without a red line %"],
+                    "red lines": len(xs), "red lines a minute": round(len(xs) / minutes[k], 1), "red lines gone in 6 s % (times assumed)": part(sum(x["end"] == "clear" and x["ms"] is not None and x["ms"] <= 6000 for x in xs)),
+                    "red lines that became a question %": part(sum(x["end"] == "ask" for x in xs)), "red lines on a real mistake of ear 1 %": part(sum(x["useful"] for x in xs)),
+                    "settled ms, middle and slowest 5 of 100 (assumed)": f"{middle([r['settled_ms'] for r in rs])}, {middle([r['settled_ms'] for r in rs], 0.95)}"})
     return out
 
 
 def the_way(a, sounds: list[str], ears: list[Ear], stop_at: float, out: Path) -> dict:
     ear1, row = ears[0], ears[1:]
     name, tapes, minutes = "way: " + " + ".join(e.engine for e in ears), [], defaultdict(float)
+    by_talk = "lang" if a.set == "layer1" else "voice"
     for lang in a.lang:
-        rows = [r for r in sentences() if r["lang"] == lang]
+        rows = [r for r in sentences(a.set) if r["lang"] == lang]
         rows = rows[: a.lines] if a.lines else rows
+        words = {r["id"]: r.get("words") for r in rows}              # which words are the facts, when we made the sentence
         for family, voice in voices(lang, {r["id"] for r in rows}):
             if a.voices and voice not in a.voices:
                 continue
@@ -88,8 +84,9 @@ def the_way(a, sounds: list[str], ears: list[Ear], stop_at: float, out: Path) ->
                 if c != "clean" and (family, voice) in CLEAN_ONLY:
                     continue
                 x, lines = tape(rows, family, voice, lang, c)
+                lines = [{**line, "words": words.get(line["clip"])} for line in lines]
                 tapes.append(({"engine": name, "condition": c, "family": family, "voice": voice}, lang, x.astype("<i2"), lines))
-                minutes[lang, name, c] += len(x) / 16000 / 60
+                minutes[lang if by_talk == "lang" else voice, name, c] += len(x) / 16000 / 60
     if not tapes:
         sys.exit("no sound for this choice: python3 speak.py, then python3 degrade.py")
 
@@ -107,15 +104,15 @@ def the_way(a, sounds: list[str], ears: list[Ear], stop_at: float, out: Path) ->
             counts[k] += v if isinstance(v, int) else 0
     (out / "reds.jsonl").write_text("".join(json.dumps(x, ensure_ascii=False) + "\n" for x in reds), encoding="utf-8")
     kept = bench_score.compared(rows)
-    return {"rows": rows, "tables": {"by_condition": way_table(kept, [x for x in reds if (x["family"], x["voice"]) not in CLEAN_ONLY], minutes),
+    return {"rows": rows, "tables": {"by_condition": way_table(kept, [x for x in reds if (x["family"], x["voice"]) not in CLEAN_ONLY], minutes, by_talk),
                                      "voices": bench_score.table(rows, ("lang", "condition", "family", "voice")), "pairs": bench_score.pairs_swaps(kept)},
-            "counts": {k: v for k, v in counts.items() if k != "real ms"}, "minutes of sound": round(sum(minutes.values()), 1)}
+            "counts": {k: v for k, v in counts.items() if k != "real ms"}, "minutes of sound": round(sum(minutes.values()), 1), "minutes": {k: round(sum(v for x, v in minutes.items() if x[0] == k), 3) for k in {x[0] for x in minutes}}}
 
 
 def engines_alone(a, sounds: list[str], ears: list[Ear], stop_at: float) -> dict:
     clips = []
     for lang in a.lang:
-        rows = [r for r in sentences() if r["lang"] == lang]
+        rows = [r for r in sentences(a.set) if r["lang"] == lang]
         for family, voice in voices(lang, {r["id"] for r in rows}):
             if a.voices and voice not in a.voices:
                 continue
@@ -157,11 +154,12 @@ def git(*args: str) -> str:
 def page(result: dict, title: str, sounds: list[str]) -> str:
     order = {c: i for i, c in enumerate(sounds)}
     first = sorted(result["tables"]["by_condition"], key=lambda t: (t["lang"], t["engine"], order.get(t["condition"], 99)))
-    lines = [f"# {title}", "", "Computer voices: for finding bugs, never a claim. One row for each language, never one average.", ""]
+    lines = [f"# {title}", "", "Computer voices: for finding bugs, never a claim. One table for each language, never one average.",
+             "Behind every percentage: its 95% range, and the number of facts, words or red lines it rests on.", ""]
     for i, lang in enumerate(sorted({t["lang"] for t in first})):
         mine = [t for t in first if t["lang"] == lang]
         lines += [f"## {lang}", "", "| |" + "".join(f" {t['engine'] + ', ' if len({x['engine'] for x in mine}) > 1 else ''}{t['condition']} |" for t in mine), "|---|" + "---|" * len(mine)]
-        lines += [f"| {k} |" + "".join(f" {'' if t.get(k) is None else t[k]} |" for t in mine) for k in mine[0] if k not in ("lang", "engine", "condition")] + [""]
+        lines += [f"| {k} |" + "".join(f" {bench_score.text(t.get(k))} |" for t in mine) for k in mine[0] if k not in ("lang", "engine", "condition")] + [""]
     lines += ["## Every voice alone (a bad voice shows here: its mistakes are not the engine's)", "", bench_score.md(result["tables"]["voices"]),
               "## Sound-alike pairs: right number, or the partner's number", "", bench_score.md(result["tables"]["pairs"])]
     return "\n".join(lines) + "\n"
@@ -170,7 +168,7 @@ def page(result: dict, title: str, sounds: list[str]) -> str:
 def main(argv: list[str] | None = None) -> int:
     split = lambda s: [x for x in s.split(",") if x]
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--set", default="layer1", choices=["layer1"], help="which sound (people reading and real calls join when there are any)")
+    ap.add_argument("--set", default="layer1", help="which sound: layer1, or round-007 (people reading and real calls join when there are any)")
     ap.add_argument("--lang", default="ar,ur,en", type=split)
     ap.add_argument("--path", choices=["full"], help="the whole way instead of single engines")
     ap.add_argument("--engines", type=split, help="engines to hear alone")
@@ -214,7 +212,8 @@ def main(argv: list[str] | None = None) -> int:
     manifest = {"started": started, "finished": datetime.now(timezone.utc).isoformat(timespec="seconds"), "command": sys.argv[1:] if argv is None else argv,
                 "ears": {("ear 1" if i == 0 else "ear 2" if i == 1 else f"next {i - 1}") if a.path else e.engine: {"name": e.engine, **e.about()} for i, e in enumerate(ears)},
                 "money_usd": round(purse.spent, 4), "machine": f"{platform.machine()} {platform.mac_ver()[0]}", "bench": git("rev-parse", "HEAD") + ("+" if git("status", "--porcelain", ".") else ""),
-                "rules_sha": sha([STARTER / n for n in RULES] + list((STARTER / "data").glob("*.json"))), "sentences_sha": sha([SOUND / "sentences.jsonl"]),
+                "rules": SHIPPED or "the Python reference", "rules_sha": sha([Path(SHIPPED)] if SHIPPED else [STARTER / n for n in RULES] + list((STARTER / "data").glob("*.json"))),
+                "set": a.set, "sentences_sha": sha([SOUND / "sentences.jsonl" if a.set == "layer1" else WORK / f"rounds/{a.set.removeprefix('round-')}.jsonl"]),
                 "truth the reader misreads": misread, **{k: v for k, v in result.items() if k not in ("rows", "tables")}, "note": "computer voices: for finding bugs, never a claim"}
     for name, text in (("rows.jsonl", "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in result["rows"])), ("table.json", json.dumps(result["tables"], ensure_ascii=False, indent=1)),
                        ("table.md", page(result, title, sounds)), ("manifest.json", json.dumps(manifest, ensure_ascii=False, indent=1))):

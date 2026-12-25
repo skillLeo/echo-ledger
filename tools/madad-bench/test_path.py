@@ -67,7 +67,7 @@ class TheWay(unittest.TestCase):
         rec = end(m)
         self.assertEqual((rec["state"], rec["facts"][0]["state"], rec["facts"][0]["ears"], rec["facts"][0]["value"], rec["ears"]), ("clear", "clear", 2, 9000, 2))
         got, reds = count(m, items)
-        self.assertEqual((got["right"], got["silent"], reds), (1, 0, []))
+        self.assertEqual((got["right"], got["wrong"], reds), (1, 0, []))
 
     def test_ear_1_was_wrong_and_the_others_agree(self):
         truth = "so it's nine thousand riyals for everything"
@@ -78,7 +78,7 @@ class TheWay(unittest.TestCase):
         self.assertEqual((f["state"], f["value"], f["ears"], rec["shown"]["text"][f["in_shown"][0]:f["in_shown"][1]]), ("clear", 9000, 2, "nine thousand riyals"))
         self.assertEqual([r["value"] for r in f["readings"]], [7000, 9000])
         got, reds = count(m, items)
-        self.assertEqual((got["right"], got["silent"], [(r["end"], r["useful"]) for r in reds]), (1, 0, [("clear", True)]))
+        self.assertEqual((got["right"], got["wrong"], [(r["end"], r["useful"]) for r in reds]), (1, 0, [("clear", True)]))
 
     def test_nobody_knows_so_a_question_stays(self):
         m, items = call(["fifteen percent off"], Pretend("a", {1: "fifteen percent off"}), Pretend("b", {1: "fifty percent off"}), [Pretend("c", {1: "sixty percent off"})])
@@ -86,11 +86,11 @@ class TheWay(unittest.TestCase):
         self.assertEqual((rec["state"], rec["shown"]["text"]), ("ask", "fifteen percent or fifty percent? off"))
         self.assertEqual(kinds(m)[-1], "fact.ask")
         got, reds = count(m, items)
-        self.assertEqual((got["right"], got["right but marked"], got["silent"], got["invented"]), (1, 1, 0, 0))      # never counted as a clear right
+        self.assertEqual((got["right"], got["right, still red"], got["wrong"], got["never said"]), (0, 1, 0, 0))      # never counted as a clear right
         self.assertEqual([(r["end"], r["useful"]) for r in reds], [("ask", False)])
         m, items = call(["fifty percent off"], Pretend("a", {1: "fifteen percent off"}), Pretend("b", {1: "fifty percent off"}), [Pretend("c", {1: "sixty percent off"})])
         got, reds = count(m, items)
-        self.assertEqual((got["right"], got["marked"], got["silent"], reds[0]["useful"]), (0, 1, 0, True))
+        self.assertEqual((got["right"], got["with a red line"], got["wrong"], reds[0]["useful"]), (0, 1, 0, True))
 
     def test_a_lost_no_comes_back(self):
         for lang, truth, heard in (("en", "we can't deliver in 5 days", "we can deliver in 5 days"), ("ar", "ما نقدر نسلم الأحد", "نقدر نسلم الأحد"),
@@ -103,13 +103,13 @@ class TheWay(unittest.TestCase):
                 during = next(x["data"]["line"] for x in m if x["type"] == "line.settled")
                 f = next(f for f in during["facts"] if f["kind"] == "not")
                 self.assertEqual((f["state"], f["missing"], during["state"], f["readings"][0]["value"]), ("checking", ["heard", "shown"], "checking", None))
-                self.assertEqual(count(m, items)[0]["silent"], 0)
+                self.assertEqual(count(m, items)[0]["wrong"], 0)
 
     def test_a_lost_no_that_stays_open_is_marked_at_its_place(self):
         m, items = call(["we can't deliver in 5 days"], Pretend("a", {1: "we can deliver in 5 days"}), Pretend("b", {1: "we can't deliver in 5 days"}), [Pretend("c", {})])
         self.assertEqual(end(m)["shown"]["text"], "we can or can't? deliver in 5 days")
         got, _ = count(m, items)
-        self.assertEqual((got["marked"], got["silent"], got["right"]), (1, 0, 1))
+        self.assertEqual((got["with a red line"], got["wrong"], got["right"]), (1, 0, 1))
 
     def test_a_no_that_nobody_said_leaves_the_screen(self):
         truth = "we can deliver in 5 days"
@@ -118,21 +118,21 @@ class TheWay(unittest.TestCase):
         self.assertEqual(rec["shown"]["text"], truth)
         f = next(f for f in rec["facts"] if f["kind"] == "not")
         self.assertEqual((f["value"], f["state"], "in_shown" in f), (None, "clear", False))
-        self.assertEqual(count(m, items)[0]["invented"], 0)
+        self.assertEqual(count(m, items)[0]["never said"], 0)
 
     def test_without_a_second_ear(self):
         m, items = call(["fifteen percent off and three pages"], Pretend("a", {1: "fifty percent off and three pages"}))
         f = {x["kind"]: x["state"] for x in end(m)["facts"]}
         self.assertEqual(f, {"percent": "not_checked", "number": "clear"})
         got, _ = count(m, items)
-        self.assertEqual((got["silent"], got["silent, but grey"], got["marked"]), (1, 1, 0))             # grey is not a red line
+        self.assertEqual((got["wrong"], got["wrong under Not checked"], got["with a red line"]), (1, 1, 0))             # grey is not a red line
 
     def test_ear_2_down_then_the_next_one_answers(self):
         truth = "the price is nine thousand riyals"
         m, items = call([truth], Pretend("a", {1: "the price is seven thousand riyals"}), Pretend("b", {}, ms=2000), [Pretend("c", {1: truth}, ms=400)])
         self.assertEqual(kinds(m)[:2], ["line.final", "line.settled"])
         self.assertEqual(end(m)["state"], "ask")                                                         # one against one stays a question
-        self.assertEqual(count(m, items)[0]["silent"], 0)
+        self.assertEqual(count(m, items)[0]["wrong"], 0)
 
     def test_a_fact_waits_while_another_ear_may_still_answer(self):
         """7,000 sounds like no other number in English. If it turned white when ear 2 is late, the next ear's 9,000 would come too late."""
@@ -157,7 +157,7 @@ class TheWay(unittest.TestCase):
         m, items = call([truth], *ears(2600))
         states = [x["data"]["line"]["facts"][0]["state"] for x in m if x["type"].startswith(("line", "fact"))]
         self.assertEqual((states[2], states[-1]), ("clear", "ask"))                                       # they sound alike: two against one is not enough
-        self.assertEqual((count(m, items)[0]["silent"], end(m)["shown"]["text"]), (0, "fifteen percent or fifty percent? off"))
+        self.assertEqual((count(m, items)[0]["wrong"], end(m)["shown"]["text"]), (0, "fifteen percent or fifty percent? off"))
         m, _ = call([truth], *ears(9000))                                                                 # after 6 s nothing opens by itself any more
         self.assertEqual(end(m)["state"], "clear")
         t = "the price is nine thousand riyals"
@@ -218,9 +218,9 @@ class Judge(unittest.TestCase):
         rows, _ = score_rows(read_call([rec(1, 1000, 3500, "the price is 500 dollars in ten days")]), said, BASE)
         self.assertEqual([(r["clip"], r["heard"]) for r in rows], [("A+B", "the price is 500 dollars in ten days"), ("C", "")])
         got = bench_score.table(rows, ("lang",))[0]
-        self.assertEqual((got["key facts"], got["right"], got["silent"], got["missing"]), (4, 2, 1, 1))      # the line that never came lost a "not"
+        self.assertEqual((got["key facts said"], got["right"], got["wrong"], got["lost"]), (4, 2, 1, 1))      # the line that never came lost a "not"
         rows, _ = score_rows(read_call([rec(1, 6000, 7000, "for 900 dollars")]), [], BASE)
-        self.assertEqual((rows[0]["clip"], bench_score.table(rows, ("lang",))[0]["invented"]), ("nothing was said", 1))
+        self.assertEqual((rows[0]["clip"], bench_score.table(rows, ("lang",))[0]["never said"]), ("nothing was said", 1))
 
     def test_what_stands_opposite(self):
         read = lambda t, lang: key_facts.read(t, lang)

@@ -138,7 +138,7 @@ def score_rows(call: Call, truth: list[dict], base: dict, side: str = "them") ->
     rows, reds = [], []
     for lines, said in together([l for l in call.lines.values() if l.rec["side"] == side], truth):
         lang = said[0]["lang"] if said else lines[0].rec.get("lang", "en")
-        text, red, grey, first, first_red = "", [], [], "", []
+        text, red, grey, first, first_red, second = "", [], [], "", [], []
         for l in lines:
             shown, r, g = on_screen(l.rec)
             text, first = (text + "\n" if text else ""), (first + "\n" if first else "")
@@ -149,9 +149,10 @@ def score_rows(call: Call, truth: list[dict], base: dict, side: str = "them") ->
                 place = from_u16(heard, x["in_heard"]) if x["in_heard"] else None
                 first_red.append((x, l, (place[0] + len(first), place[1] + len(first)) if place else None))
             text, first = text + shown, first + heard
+            second += [l.rec["ear2"]["text"]] if l.rec.get("ear2", {}).get("text") else []
         what = "\n".join(t["truth"] for t in said)
         rows.append({**base, "lang": lang, "clip": "+".join(t["clip"] for t in said) or "nothing was said", "set": "+".join(sorted({t["set"] for t in said})),
-                     "truth": what, "truth_facts": [f for t in said for f in t["truth_facts"]], "heard": text, "marked": red, "not checked": grey, "ear1": first,
+                     "truth": what, "truth_facts": [f for t in said for f in t["truth_facts"]], **({"words": [w for t in said for w in t["words"]]} if all(t.get("words") is not None for t in said) else {}), "heard": text, "marked": red, "not checked": grey, "ear1": first, "ear2": "\n".join(second),
                      "first_word_ms": min((l.words_ms - l.rec["start_ms"] for l in lines if l.words_ms is not None), default=None),
                      "settled_ms": max((l.settled_ms - l.rec["end_ms"] for l in lines if l.settled_ms is not None), default=None),
                      "done_ms": max((l.done_ms - l.rec["end_ms"] for l in lines if l.done_ms is not None), default=None)})

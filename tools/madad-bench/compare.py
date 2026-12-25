@@ -1,12 +1,12 @@
-"""Same command, same sound, same table: compares two runs of bench.py. Passes when in every row the words wrong and the counts of key facts
-(right, marked, missing, silent, invented) differ by at most 1 point.
+"""Same command, same sound, same table: compares two runs of bench.py. Passes when in every row the words right and the counts of key facts
+(right, with a red line, wrong, never said, lost) differ by at most 1 point.
     python3 compare.py runs/A/table.json runs/B/table.json"""
 from __future__ import annotations
 
 import json
 import sys
 
-COUNTS = ("right", "right but marked", "marked", "missing", "silent", "invented")
+COUNTS = ("right", "right, still red", "with a red line", "wrong", "never said", "lost", "part lost")
 
 
 def compare(a: list[dict], b: list[dict]) -> tuple[float, list[str]]:
@@ -19,16 +19,17 @@ def compare(a: list[dict], b: list[dict]) -> tuple[float, list[str]]:
             said.append(f"{k}: only in one run")
             continue
         x, y = A[k], B[k]
-        if (x["clips"], x["key facts"]) != (y["clips"], y["key facts"]):
+        if (x["lines"], x["key facts said"]) != (y["lines"], y["key facts said"]):
             worst = 100.0
-            said.append(f"{k}: not the same test: {x['clips']} clips with {x['key facts']} facts, and {y['clips']} with {y['key facts']}")
+            said.append(f"{k}: not the same test: {x['lines']} lines with {x['key facts said']} facts, and {y['lines']} with {y['key facts said']}")
             continue
-        words = abs(x["words wrong %"] - y["words wrong %"])
+        right = lambda r: (r["words right %"] or {"%": 0.0})["%"]
+        words = round(abs(right(x) - right(y)), 1)
         moved = {c: y[c] - x[c] for c in COUNTS if c in x and c in y and x[c] != y[c]}
-        points = max((abs(n) for n in moved.values()), default=0) * 100 / max(1, x["key facts"])
+        points = max((abs(n) for n in moved.values()), default=0) * 100 / max(1, x["key facts said"])
         worst = max(worst, words, points)
         if words or moved:
-            said.append(f"{k}: words wrong {x['words wrong %']} and {y['words wrong %']}, " + (", ".join(f"{c} {n:+}" for c, n in moved.items()) or "no fact moved"))
+            said.append(f"{k}: words right {right(x)} and {right(y)}, " + (", ".join(f"{c} {n:+}" for c, n in moved.items()) or "no fact moved"))
     return worst, said
 
 

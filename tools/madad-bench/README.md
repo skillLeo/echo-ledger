@@ -6,22 +6,34 @@ Measures what matters for the call window: how often a **key fact** (price, perc
 
 ## What it counts
 
-For every key fact that was really said:
+What was said and what stands on the screen are lined up once (`counting.py`), and words and facts are counted in that one line-up. In it every
+fact is one word, however it is written: "fifteen percent" and "15%" are the same word. So one price gives one result, and two prices that changed
+places are two wrong prices.
 
 | Result | Meaning |
 |---|---|
-| right | the screen shows it |
-| marked | wrong on the screen, but with a red line or a question (safe) |
-| missing | not on the screen at all |
-| **silent** | **wrong on the screen and no mark** |
-| invented | on the screen, but nobody said it |
+| right | it stands there |
+| right, still red | it stands there, but with a red line: right, and nobody can use it yet |
+| with a red line | wrong or gone, and a red line stands at that place (safe) |
+| **wrong** | **another value stands there and nobody is warned.** A lost "not" is wrong too: the sentence now says the opposite |
+| **never said** | **nobody said it, it stands there, and nobody is warned.** An added "not" turns the meaning round like a lost one |
+| lost, part lost | nothing stands there, or the value without its unit ("9,000" for "9,000 riyals", "5" for "5 pm") |
 
-- The true facts come from hand-written tables, never from the reader that is being judged. If the reader misreads a true sentence,
-  the run lists it instead of quietly dropping the fact.
-- A mark covers a fact only where it is (`[start, end]` in the shown text). A red line somewhere else never makes a silent mistake safe.
-- The 1-in-100 line: 95% sure that at most 1 key fact in 100 is silent and wrong. It needs at least 300 facts (0 allowed),
-  500 (1), 800 (3), 1,000 (4). It is checked on the exact number, never on a rounded one.
-- One table per language, engine and sound condition. Never one average across languages.
+Two numbers always stand together: of the facts **without a red line**, how many are right (goal: 99 of 100), and of **all facts that were said**, how
+many stand there at all. An engine that writes nothing makes no mistake in the first one and gets 0 in the second one.
+
+- **Behind every percentage: its exact 95% range and the number of facts.** Voices that read the same sentence do not make it more facts.
+- The gate ("1 in 100"): 95% sure that at most 1 fact in 100 is wrong and nobody is warned. It opens with 0 wrong at 299 facts, 1 at 473, 2 at 628,
+  3 at 773, 4 at 913. "Not proven" is not "nearly passed".
+- What was said is known, because we chose the values or a person wrote them down. The reader only finds what stands on the screen, and a mistake of
+  the reader is no mistake of the caption: such a fact is right, but "the rules do not understand it".
+- A red line covers a fact only where it stands. A grey "Not checked" is no warning.
+- English words that a caption writes in Arabic or Urdu letters (invoice, انوائس) are right and have their own number.
+- One table per language, engine and sound. Never one average across languages.
+- `test_counting.py` holds the count itself to account: a perfect engine gets everything right in every way of writing, and three terrible ones
+  (a "not" in every line, every price on the wrong thing, nothing at all) never pass the gate.
+
+Not counted yet: names, translations, two people talking at once.
 
 ## Layers of test sound
 
@@ -48,7 +60,13 @@ python3 bench.py --lang ar,ur,en --engines A,B                            # ever
 python3 compare.py runs/<one>/table.json runs/<two>/table.json            # the same command twice: within 1 point
 
 ./run_layer1.sh                  # all of it; ./install_nightly.sh runs it at 03:30
-python3 -m unittest test_bench test_path                                  # tests of the bench itself
+python3 -m unittest test_counting test_bench test_path                    # tests of the bench itself
+```
+
+A round, with sentences nobody has heard before:
+
+```
+python3 round.py 7 --rules <commit> --ear2 B --changed "what changed since the last round" --book ROUNDS.md
 ```
 
 `bench.py` writes a folder with `table.md` (to read), `table.json` (to compare), `rows.jsonl`, `manifest.json` and, for the whole way, the
@@ -57,17 +75,32 @@ later), `--usd 1` (stops when paid engines have cost that much), `--fresh --out 
 
 On a computer that others use too, start everything that loads a large model with `python3 one_model.py <command>`: it waits for its turn.
 
+## A round
+
+A rule that was made for a sentence is right for that sentence. So every round brings new ones: `new_sentences.py` fills the frames in `frames/`
+with new values (the number of the round is the seed), `round_sound.py` lets the voices take turns, `bench.py` plays the whole way with the rules of
+one commit (`rules.py` builds them), and `round.py` writes one table for each kind of talk (Arabic, Urdu, English, Urdu with English, Arabic with
+English), the five mistakes that cost a user most, and one line for the book.
+
+- Only the first hearing counts. The same number again with other rules takes seconds and shows only whether something got worse.
+- New values in known frames still flatter the rules, because whoever builds them has seen the frames. `MADAD_LOCKED` names a folder with frames that
+  no builder has seen. They have their own tables, and their sentences never leave `locked.json`.
+- `python3 read_check.py 1000 --start 7` asks the rules alone, without sound: do they read what was said, in words and in digits, do two right ears
+  agree, does a wrong one get a red line, and the same for translations we wrote ourselves. It tests the rules, never an engine or a translator.
+- The voices are programs of their own, named in `voices.json` in the work folder:
+  `{"supertonic": {"cmd": [python, "voice_supertonic.py", model folder], "jobs": 2}, "matcha": {"cmd": [python, "voice_matcha.py", model folder, vocoder folder]}}`
+
 ## The whole way
 
 A user never sees an engine, only what is left on the screen at the end. So the bench plays a *tape*: the sentences of one voice as the other
 side of a call, with pauses. `path_full.py` does with it what the app does: ear 1 writes, ear 2 hears the finished line again, the shared rules
 compare, listen again up to three times, and ask where nobody knows. It gives the messages of the call record
-contract (one line, one record), and `record.py` counts what stands on the screen at the end. The count knows nothing of the rules it judges: the relay, the app or a saved call
-can take the place of `path_full.py` without a change in the scorer.
+contract (one line, one record), and `record.py` takes from it what stands on the screen at the end. The relay, the app or a saved call can take the
+place of `path_full.py` without a change in the count.
 
-- A question ("15% or 50%?") counts as marked, never as right. A grey "Not checked" counts as silent, and has its own column.
+- A question ("15% or 50%?") counts as a red line, never as right. What is wrong under a grey "Not checked" counts as wrong, and has its own row.
 - Time is counted, not waited for: an engine's measured milliseconds move a clock. Engines on this computer count with a fixed time, because how
-  fast they are beside other work says nothing about the product.
+  fast they are beside other work says nothing about the product. Every row that rests on such a time says "assumed".
 - A tape is full of prices, a real call is not: "red lines a minute" of a tape is for comparing two runs, not for the limit of 2 a minute.
 
 ## An ear
