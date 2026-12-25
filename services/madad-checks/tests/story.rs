@@ -6,7 +6,7 @@ mod talk;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use cases::{short, text};
+use cases::{is_of_a_deal, short, text};
 use madad_checks::{Checks, Look, LookId, Out, Step};
 use madad_record::record::{Agreed, CallState, Line};
 use serde_json::{Value, json};
@@ -55,11 +55,13 @@ impl Story<'_> {
         for out in talk::json(out) {
             if let Some(card) = out.get("card").map(|card| &card["item"]) {
                 self.checks.shown(text(card, "id"));
-                if card["check"].as_u64() <= Some(3) {
+                if is_of_a_deal(card) {
                     self.cards.push((at_ms, card.clone()));
                 }
             } else if let Some(gone) = out.get("gone") {
-                self.cards.push((at_ms, gone.clone()));
+                if self.cards.iter().any(|(_, card)| card["id"] == gone["id"]) {
+                    self.cards.push((at_ms, gone.clone()));
+                }
             } else if let Some(said) = out.get("said") {
                 let mark = if said["asked"] == true { "?" } else { "" };
                 let topic = text(&said["topic"], "id").trim_start_matches("t-").to_string();
@@ -146,7 +148,7 @@ fn wanted(call: &str) -> Vec<Happened> {
     for message in messages(call) {
         let (at_ms, data) = (message["at_ms"].as_u64().expect("at_ms"), &message["data"]);
         let card = &data["card"];
-        if text(&message, "type") == "check.card" && card["check"].as_u64() <= Some(3) {
+        if text(&message, "type") == "check.card" && is_of_a_deal(card) {
             ids.push(card["id"].clone());
             all.push((at_ms, card.clone()));
         } else if text(&message, "type") == "check.gone" && ids.contains(&data["card_id"]) {

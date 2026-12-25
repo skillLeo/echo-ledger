@@ -5,7 +5,7 @@
 
 mod talk;
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use madad_checks::{Checks, Look, Step};
 use serde_json::{Value, json};
@@ -25,24 +25,25 @@ fn large_pack() -> Value {
     pack
 }
 
-#[test]
-#[ignore = "a measurement: run it in a release build"]
-fn a_line_takes_less_than_a_millisecond() {
+fn text(n: usize) -> String {
+    match n % 4 {
+        0 => format!("So the website is {} riyals and the app is extra, right?", 3_000 + n),
+        1 => "Yes, I looked at the pictures again with my team and we like them.".into(),
+        2 => format!("The first payment is {} percent, and the rest comes later.", 10 + n % 60),
+        _ => "And how is the weather over there today?".into(),
+    }
+}
+
+/// How long each line of the call takes, with the answer of the first look.
+fn play(pack: &Value) -> Vec<Duration> {
     let mut checks = Checks::new();
     state(&mut checks, &call(Some("p_test")), 0);
-    give_pack(&mut checks, &large_pack());
+    give_pack(&mut checks, pack);
     let mut times = Vec::new();
     for n in 1..=LINES {
         let side = if n % 3 == 0 { "me" } else { "them" };
-        let text = match n % 4 {
-            0 => format!("So the website is {} riyals and the app is extra, right?", 3_000 + n),
-            1 => "Yes, I looked at the pictures again with my team and we like them.".into(),
-            2 => format!("The first payment is {} percent, and the rest comes later.", 10 + n % 60),
-            _ => "And how is the weather over there today?".into(),
-        };
-        let said = line(&format!("{side}-{n}"), 4_000 * n as u64, &text);
-        let topic = if n % 4 == 0 { "t-website" } else { "t-first-payment" };
-        let facts = [("f1", topic)];
+        let said = line(&format!("{side}-{n}"), 4_000 * n as u64, &text(n));
+        let facts = [("f1", if n % 4 == 0 { "t-website" } else { "t-first-payment" })];
         let looked = Look::new(answer("offer", &facts[..facts.len() * usize::from(n % 2 == 0)]));
         let from = Instant::now();
         let (step, out) = checks.line(&said);
@@ -56,8 +57,20 @@ fn a_line_takes_less_than_a_millisecond() {
         }
     }
     let counts = checks.counts();
-    times.sort_unstable();
-    println!("{LINES} lines, {} cards: middle {:?}, slowest {:?}", counts.cards, times[LINES / 2], times[LINES - 1]);
     assert!(counts.lies == 0 && counts.cards > 0, "it measures the checks at work");
-    assert!(times[LINES - 1].as_micros() < 1_000, "the slowest line took {:?}", times[LINES - 1]);
+    times
+}
+
+#[test]
+#[ignore = "a measurement: run it in a release build"]
+fn a_line_takes_less_than_a_millisecond() {
+    let pack = large_pack();
+    // The first line of all reads the lists of words, once for as long as the program runs. And another program may take the
+    // processor away in the middle of a line, but hardly in the same line every time.
+    play(&pack);
+    let runs: Vec<Vec<Duration>> = (0..5).map(|_| play(&pack)).collect();
+    let mut times: Vec<Duration> = (0..LINES).filter_map(|line| runs.iter().map(|run| run[line]).min()).collect();
+    times.sort_unstable();
+    println!("{LINES} lines: middle {:?}, slowest {:?}", times[LINES / 2], times[LINES - 1]);
+    assert!(times[LINES - 1] < Duration::from_millis(1), "the slowest line took {:?}", times[LINES - 1]);
 }

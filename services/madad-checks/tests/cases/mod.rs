@@ -212,13 +212,14 @@ impl Talk {
         if self.checks.counts().lies > lies { Err(format!("the answer does not fit {:?}", line.shown.text)) } else { Ok(out) }
     }
 
+    /// The cards of checks 1 to 3. The other checks have tables of their own, and a line may well be something for two of them.
     fn write(&mut self, out: Vec<madad_checks::Out>) {
         let n = self.lines.len();
         for out in json_of(out) {
-            if let Some(gone) = out.get("gone") {
+            if let Some(gone) = out.get("gone").filter(|gone| self.cards.iter().any(|id| *id == gone["id"])) {
                 self.out.push(format!("{n}: {}", text(gone, "reason")));
             }
-            let Some(card) = out.get("card").map(|card| &card["item"]) else { continue };
+            let Some(card) = out.get("card").map(|card| &card["item"]).filter(|card| is_of_a_deal(card)) else { continue };
             let id = text(card, "id").to_string();
             let again = if self.cards.contains(&id) { "same " } else { "" };
             self.out.push(format!("{n}: {again}{}", describe(card)));
@@ -228,6 +229,11 @@ impl Talk {
             self.cards.push(id);
         }
     }
+}
+
+/// A card of checks 1 to 3.
+pub fn is_of_a_deal(card: &Value) -> bool {
+    card["check"].as_u64().is_some_and(|check| check <= 3)
 }
 
 /// `1 website: 5000 SAR > 4000 SAR for website + app`
