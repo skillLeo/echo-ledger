@@ -1,7 +1,6 @@
 package com.echoledger.mobile.madad
 
 import android.app.Application
-import android.content.res.Configuration
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -19,19 +18,13 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import com.github.takahirom.roborazzi.captureScreenRoboImage
-import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -52,9 +45,6 @@ class EveryPhoneLookTest {
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
 
-    private val out = File(File(System.getProperty("screenshots.dir") ?: "build/screenshots"), "phone/every-look")
-    private val record = System.getProperty("roborazzi.test.record") == "true"
-
     private class Look(
         val name: String,
         val ms: Long,
@@ -63,8 +53,6 @@ class EveryPhoneLookTest {
         val theirVoice: Boolean = true,
         val change: (CallNow) -> CallNow = { it }
     )
-
-    private class Shot(val look: Look, val language: String, val dark: Boolean, val scale: Float)
 
     private fun CallNow.where(change: CallState.() -> CallState) = copy(state = state?.change())
 
@@ -105,31 +93,15 @@ class EveryPhoneLookTest {
         return Say("missed-1", "missed", now.state?.sides?.me?.lang, points = points)
     }
 
-    private val nothing = {}
-    private val everything = CallActions({}, nothing, nothing, nothing, nothing, nothing, nothing, nothing, nothing, hear = {})
+    private var shot by mutableStateOf<PhoneLook?>(null)
 
-    private var shot by mutableStateOf<Shot?>(null)
-
-    @Composable
-    private fun Drawn(one: Shot) {
-        val config = Configuration(LocalConfiguration.current).apply { fontScale = one.scale }
-        val density = Density(LocalContext.current.createConfigurationContext(config))
-        CompositionLocalProvider(LocalDensity provides density, LocalConfiguration provides config) {
-            CallTheme(one.language, one.dark) {
-                val look = one.look
-                val around = CallAround(look.hidden, "Madad", { look.ms }, look.myVoice, look.theirVoice)
-                CallScreen(look.change(SavedCall.at(one.language, look.ms)), around, everything)
-            }
-        }
-    }
-
-    private fun draw(one: Shot) {
+    private fun draw(look: Look, language: String, dark: Boolean = true, scale: Float = 1f): PhoneLook {
+        val around = CallAround(look.hidden, "Madad", { look.ms }, look.myVoice, look.theirVoice)
+        val one = PhoneLook(look.name, language, look.change(SavedCall.at(language, look.ms)), around, dark, scale)
         shot = one
         compose.waitForIdle()
-        if (!record) return
-        val size = if (one.scale > 1f) "360-${(one.scale * 100).toInt()}" else "360"
-        val name = "phoneCall_${one.look.name}_${size}_${if (one.dark) "dark" else "light"}_${one.language}.png"
-        captureScreenRoboImage(File(out, name))
+        one.keep()
+        return one
     }
 
     private fun every(language: String) {
@@ -137,11 +109,11 @@ class EveryPhoneLookTest {
         val measure = LookMeasure(compose)
         val wrong = looks.flatMap { look ->
             listOf(1f, 2f).flatMap { scale ->
-                draw(Shot(look, language, dark = true, scale))
-                measure.findings().map { "${look.name}, $language, ${(scale * 100).toInt()} %: $it" }
+                val drawn = draw(look, language, scale = scale)
+                measure.findings().map { "$drawn: $it" }
             }
         }
-        if (record) looks.forEach { draw(Shot(it, language, dark = false, scale = 1f)) }
+        looks.forEach { draw(it, language, dark = false) }
         assertEquals("", wrong.joinToString("\n"))
     }
 
@@ -196,10 +168,10 @@ class EveryPhoneLookTest {
         val measure = LookMeasure(compose)
         val wrong = listOf("ur", "ar", "en").flatMap { language ->
             looks.filter { it.name !in listOf("first", "before", "before-no-voice", "agreed", "ended") }.flatMap { look ->
-                draw(Shot(look, language, dark = true, scale = 1f))
-                val newest = look.change(SavedCall.at(language, look.ms)).lines.last { !it.gone }.line
+                val drawn = draw(look, language)
+                val newest = drawn.call.lines.last { !it.gone }.line
                 val reads = newest.translation?.text ?: newest.shown.text
-                measure.findings(reads).filter { it.startsWith("NOT") }.map { "${look.name}, $language: $it" }
+                measure.findings(reads).filter { it.startsWith("NOT") }.map { "$drawn: $it" }
             }
         }
         assertEquals("", wrong.joinToString("\n"))

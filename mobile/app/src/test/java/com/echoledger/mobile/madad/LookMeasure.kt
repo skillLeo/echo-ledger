@@ -1,5 +1,6 @@
 package com.echoledger.mobile.madad
 
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -10,6 +11,8 @@ import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.toSize
+import kotlin.math.abs
 
 /**
  * What an eye would find wrong on a screen, measured: words cut off, a number in two pieces or turned around, something
@@ -21,7 +24,7 @@ internal class LookMeasure(private val compose: ComposeTestRule) {
 
     /** [newest]: the text that must stay whole in sight, whatever else is open. */
     fun findings(newest: String? = null): List<String> {
-        val texts = nodes(SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult), unmerged = true)
+        val texts = texts()
         val taps = nodes(hasClickAction())
         val root = compose.onRoot().fetchSemanticsNode().size
         return texts.flatMap(::text) +
@@ -30,6 +33,36 @@ internal class LookMeasure(private val compose: ComposeTestRule) {
             onTop(taps) +
             listOfNotNull(newest?.let { inSight(it, texts) })
     }
+
+    /** Whether [words] stand on the screen. */
+    fun reads(words: String): Boolean = texts().any { words.bare() in it.words() }
+
+    /** Where the words of each line stand, by the line and what they say. */
+    fun places(call: CallNow): Map<String, Map<String, Rect>> {
+        val texts = texts()
+        return call.lines.filter { !it.gone }.associate { (line) ->
+            val both = listOfNotNull(line.shown.text, line.translation?.text).map { it.bare() }.filter { it.isNotEmpty() }
+            val nodes = both.associateWith { words -> texts.lastOrNull { it.words() == words } }
+            line.id to nodes.mapNotNull { (words, node) -> node?.let { words to Rect(it.positionInRoot, it.size.toSize()) } }.toMap()
+        }
+    }
+
+    /** What another line did when [changed] did: it may give way by the rows that line has got more, and by nothing else. */
+    fun moved(before: Map<String, Map<String, Rect>>, after: Map<String, Map<String, Rect>>, changed: String): List<String> {
+        fun rows(at: Map<String, Map<String, Rect>>) = at[changed].orEmpty().values.sumOf { it.height.toDouble() }.toFloat()
+        val more = rows(after) - rows(before)
+        return before.filterKeys { it != changed }.flatMap { (line, places) ->
+            places.mapNotNull { (words, was) ->
+                val now = after[line]?.get(words) ?: return@mapNotNull null
+                val moved = now.topLeft - was.topLeft
+                "MOVED by $moved, not by ${-more}: $words".takeIf { abs(moved.y + more) > 1 || abs(moved.x) > 1 }
+            }
+        }
+    }
+
+    private fun texts() = nodes(SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult), unmerged = true)
+
+    private fun SemanticsNode.words() = laid()?.layoutInput?.text?.text.orEmpty().bare()
 
     private fun nodes(what: SemanticsMatcher, unmerged: Boolean = false) =
         compose.onAllNodes(what, useUnmergedTree = unmerged).fetchSemanticsNodes()
@@ -76,7 +109,7 @@ internal class LookMeasure(private val compose: ComposeTestRule) {
     }
 
     private fun inSight(newest: String, texts: List<SemanticsNode>): String? {
-        val node = texts.lastOrNull { it.laid()?.layoutInput?.text?.text?.bare() == newest.bare() } ?: return "NOT THERE: $newest"
+        val node = texts.lastOrNull { it.words() == newest.bare() } ?: return "NOT THERE: $newest"
         return "NOT WHOLE IN SIGHT: $newest".takeIf { node.boundsInRoot.height < node.size.height - 1 }
     }
 
