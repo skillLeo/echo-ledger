@@ -250,6 +250,12 @@ class ApiSamplesTest {
         "ask.data.citations[0].file_id",
         "ask.data.citations[0].page",
         "session_notes.data.sections[0].items[0].kind",
+        // A list's icon and its Undo time after Delete (contract 2.0.0-ce), until the server's samples carry them.
+        "lists.data[0].icon",
+        "list_create.data.icon",
+        "list_update.data.icon",
+        "list_order.data[0].icon",
+        "list_delete.restore_until",
         "shared_save.client_id",
         // Since v1.8 (contract 1.8.0-b) only a missed_recording item carries its reason and its row's id.
         "activity.data[0].reason",

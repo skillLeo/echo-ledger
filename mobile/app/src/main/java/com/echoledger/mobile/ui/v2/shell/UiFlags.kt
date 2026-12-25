@@ -71,6 +71,12 @@ data class UiFlags(
          */
         const val ROW_MENU_V2 = "row_menu_v2"
 
+        /**
+         * Default labels and the full label editor (2.0.0-ce, plans/LABELS.md): icons, 12 colours and grey, names up to
+         * 30 letters, at most 100, Undo after Delete on every device. Off by default.
+         */
+        const val LABELS_V2 = "labels_v2"
+
         const val ADMIN = "ui_v2.admin"
         const val WEBSITE = "ui_v2.website"
 
