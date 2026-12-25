@@ -1,10 +1,14 @@
 // The two parts as the call window's pages load them (views/call/frame.ts). The page gives the window's own buttons; all that
-// is about the call comes from the core. What the core has not said is not shown as known: a window whose hiding nobody
-// checked is never called private, and a button whose work is not connected says why.
+// is about the call comes from the core: its lines, moment and names through live/, the state of the window from useCallCore.
+// What the core has not said is not shown as known: a window whose hiding nobody checked is never called private, and a
+// button whose work is not connected says why.
 import { useLanguage } from "../../i18n";
 import { AdjustPanel, useCallTheme, useChoices } from "../adjust";
-import type { WindowLang } from "../words";
+import { CallLines, Guard, LiveCall } from "../live";
+import { CallStrip, NO_ACTIONS, stripOpen } from "../strip";
+import { word, type WindowLang } from "../words";
 import { FrameView, type FrameAction } from "./FrameView";
+import { privacyOfCards } from "./privacy";
 import { SmallBarView } from "./SmallBarView";
 import { useCallCore } from "./useCallCore";
 import { useCallZoom } from "./useCallZoom";
@@ -39,13 +43,22 @@ export function CallFrame({ onClose, onEnlarge }: CallFrameProps) {
     if (action === "bigger") onEnlarge();
     if (action === "whole_window") core.bigWindow();
   };
+  // The sign says how the window is now; a card that is only for the user needs a window that stays so (privacyOfCards).
+  const privacy = facts?.line ?? "not_checked";
   return (
-    <FrameView lang={lang} moment="before" time={{ ms: 0, running: false }} assistant="EchoLedger" file={null} them="" privacy={facts?.line ?? "not_checked"} sideView={facts?.side ?? null} layout={choices.layout} onLayout={(layout) => change({ layout })}
-      onAction={act} works={WORKS} captionsOn={false} ownButtons={drawsButtons()} panel={() => null} panelShown={choices.panel}
-      adjust={(as) => <AdjustPanel {...as} lang={lang} captionLang={lang} choices={choices} onChange={change} onSideView={facts && core.sideView}
-        hidden={facts && { on: !facts.shown, set: core.hide }} onTop={facts && { on: facts.onTop, set: core.keepOnTop }} />}>
-      {null}
-    </FrameView>
+    <LiveCall>
+      {({ call, fact, lineStart, captionLang, ...live }) => (
+        <FrameView {...live} lang={lang} assistant="EchoLedger" file={null} privacy={privacy} sideView={facts?.side ?? null} layout={choices.layout} onLayout={(layout) => change({ layout })}
+          onAction={act} works={WORKS} ownButtons={drawsButtons()} panel={() => null} panelShown={choices.panel}
+          stripOpen={!call.state || stripOpen(call, choices)}
+          strip={call.state && ((as) => <Guard of={call} instead={null}><CallStrip lang={lang} as={as} call={call} fact={fact} lineStart={lineStart} choices={choices} privacy={privacyOfCards(facts)} actions={NO_ACTIONS} /></Guard>)}
+          adjust={(as) => <AdjustPanel {...as} lang={lang} captionLang={captionLang ?? lang} choices={choices} onChange={change} onSideView={facts && core.sideView}
+            hidden={facts && { on: !facts.shown, set: core.hide }} onTop={facts && { on: facts.onTop, set: core.keepOnTop }} />}>
+          {/* The pages before and after a call stand here (MC-08). Until then the lines stay after it. */}
+          {({ stacked }) => live.moment !== "before" && <CallLines lang={lang} them={live.them || word("before.they", lang)} stacked={stacked} choices={choices} onChange={change} />}
+        </FrameView>
+      )}
+    </LiveCall>
   );
 }
 

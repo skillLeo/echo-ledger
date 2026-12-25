@@ -62,7 +62,7 @@ fn compared(rows: &str) -> Vec<(String, String, usize, Local, Option<About>)> {
 }
 
 #[test]
-fn five_cities_on_twelve_days_differ_by_three_minutes_at_most() {
+fn seven_cities_on_twelve_days_differ_by_three_minutes_at_most() {
     let mut days = BTreeMap::<String, BTreeSet<String>>::new();
     let mut not_known = 0;
     for (id, day, k, printed, ours) in compared("year") {
@@ -81,9 +81,30 @@ fn five_cities_on_twelve_days_differ_by_three_minutes_at_most() {
             NAMES[k]
         );
     }
-    assert_eq!(days.len(), 5);
+    assert_eq!(days.len(), 7);
     assert!(days.values().all(|d| d.len() == 12), "{days:?}");
     assert_eq!(not_known, 12);
+}
+
+/// The rule stands on calendars of the states themselves; London and Qatif come on top.
+#[test]
+fn five_of_these_calendars_are_the_states_own() {
+    let table: Value = serde_json::from_str(include_str!("../data/prayer.json")).unwrap();
+    let official: BTreeMap<_, _> = table["sources"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| (s["id"].as_str().unwrap(), s["official"] == true))
+        .collect();
+    let all = printed();
+    let mut cities = BTreeSet::new();
+    for row in all["year"].as_array().unwrap() {
+        if official[row["source"].as_str().unwrap()] {
+            cities.insert(row["city"].as_str().unwrap());
+        }
+    }
+    let states = ["abu_dhabi", "doha", "muscat", "riyadh", "sharjah"];
+    assert_eq!(cities, BTreeSet::from(states));
 }
 
 #[test]
