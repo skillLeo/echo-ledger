@@ -26,6 +26,7 @@ const STAYS_WITHOUT_PROJECT = [
     'capture_sessions' => 'the recordings stay in All recordings, with no project',
     'assist_preps' => 'a prepared meeting is the person\'s own, with no project',
     'clients' => 'subprojects move up a level',
+    'madad_calls' => 'the tickets of a call that got captions: ids, numbers and the names of what was allowed, no word of the project; they go with their recording',
     'request_links' => 'a request link is the person\'s own, with no project',
     'request_submissions' => 'what was sent through a request link stays with the link',
     'request_uploads' => 'what was sent through a request link stays with the link',
