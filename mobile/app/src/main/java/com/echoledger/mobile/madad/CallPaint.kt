@@ -75,7 +75,8 @@ fun paintLine(stored: StoredLine, uiLang: String, call: CallState?, old: Boolean
     fun has(state: FactState) = facts.any { it.look == state }
 
     val lang = line.lang ?: call?.sides?.let { if (mine) it.me.lang else it.them.lang }.orEmpty()
-    val quiet = has(FactState.NOT_CHECKED) && (call?.checks == "paused" || call?.checks == "off")
+    // Half a sentence says so also while nobody checks: "we agree" may have gone on with "but not now".
+    val quiet = !line.cut && has(FactState.NOT_CHECKED) && (call?.checks == "paused" || call?.checks == "off")
     // Empty and settled: the line is in the reader's own language. Its words are big, and the second row keeps its place.
     val ownLanguage = translation?.state == "settled" && translation.text.isEmpty()
     val corrected = stored.moments.filterIsInstance<Moment.Corrected>().map { it.factId }

@@ -188,6 +188,14 @@ describe("how the words look", () => {
     for (const checks of ["paused", "off"] as const) expect(seen(checks)).toEqual([{ look: "clear" }, undefined]);
   });
 
+  it("half a sentence says that it is not checked also while nobody checks", () => {
+    const { record, ...rest } = priced("not_checked");
+    for (const checks of ["on", "paused", "off"] as const) {
+      const { big, note } = paintLine({ ...rest, record: { ...record, cut: true } as FinishedLine }, { ...ar, call: { ...callState, checks } });
+      expect([worn(big)?.[0][1], note], checks).toEqual([{ look: "not_checked" }, { kind: "notChecked" }]);
+    }
+  });
+
   it("a mark and the soft background of a corrected word stand in both rows", () => {
     const { small, big } = paintLine(priced("clear", {}, { marks: { "them-1/f1": "diff" }, moments: [{ kind: "corrected", fact_id: "them-1/f1" }] }), ar);
     for (const row of [small, big]) expect(worn(row)).toEqual([["9,000", { look: "clear", mark: "diff", corrected: true }]]);

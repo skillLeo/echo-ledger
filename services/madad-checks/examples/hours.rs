@@ -258,6 +258,7 @@ impl<'a> Sheet<'a> {
             dialect: None,
             speaker: (side == Side::Them).then(|| who.into()),
             echo: false,
+            cut: false,
             sound: None,
             ears: 2,
             ear2: None,

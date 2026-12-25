@@ -169,6 +169,7 @@ impl Speaks {
             dialect: None,
             speaker: None,
             echo: false,
+            cut: false,
             sound: None,
             translation: Some(self.live.join(" ")),
         })
