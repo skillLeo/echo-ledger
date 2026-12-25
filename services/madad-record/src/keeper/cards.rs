@@ -91,7 +91,7 @@ fn never_waits(card: &Card) -> bool {
 }
 
 /// The most important first: a question, then what changed in the deal, a deadline, a day off, a hint.
-fn rank(card: &Card) -> usize {
+pub fn rank(card: &Card) -> usize {
     [7, 1, 2, 3, 4, 6, 5, 9, 8].iter().position(|check| *check == card.check).unwrap_or(9)
 }
 

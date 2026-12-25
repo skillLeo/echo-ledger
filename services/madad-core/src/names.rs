@@ -783,6 +783,9 @@ struct Known {
     /// `common_names` and `not_a_not`, folded: for a "not" that is written into a name ([`crate::glued`]).
     common: HashSet<String>,
     not_a_not: HashSet<String>,
+    with_heh: HashSet<String>,
+    perhaps_a_not: HashSet<String>,
+    glued_to: HashSet<String>,
 }
 
 fn known() -> &'static Known {
@@ -801,7 +804,8 @@ fn known() -> &'static Known {
         }
         let ordinary = strings(&table["ordinary_words"]).iter().map(|w| word_key(&w.chars().collect::<Vec<_>>())).collect();
         let folded = |key: &str| strings(&table[key]).iter().map(|w| fold(w, "ar")).collect();
-        Known { names, ordinary, common: folded("common_names"), not_a_not: folded("not_a_not") }
+        let with_heh = strings(&table["not_a_not"]).iter().filter(|w| w.ends_with('ه')).map(|w| fold(w, "ar")).collect();
+        Known { names, ordinary, common: folded("common_names"), not_a_not: folded("not_a_not"), with_heh, perhaps_a_not: folded("perhaps_a_not"), glued_to: folded("glued_to") }
     })
 }
 
@@ -811,8 +815,20 @@ pub(crate) fn is_common_name(word: &str) -> bool {
 }
 
 /// An everyday word that only looks like a "not" in front of a name: موهبة, "talent", is no مو هبة.
+/// With a ه it is one only with a ه: مساره is "his path", and مسارة nothing at all.
 pub(crate) fn is_not_a_not(word: &str) -> bool {
-    known().not_a_not.contains(&fold(word, "ar"))
+    let known = known();
+    known.not_a_not.contains(&fold(word, "ar")) && !(word.ends_with('ة') && known.with_heh.contains(&fold(word, "ar")))
+}
+
+/// The same, but it may be one beside the names of a call: منورة, "bright", or مو نورة.
+pub(crate) fn is_perhaps_a_not(word: &str) -> bool {
+    known().perhaps_a_not.contains(&fold(word, "ar"))
+}
+
+/// A short word that a "not" is written into as well: موألف, "not a thousand".
+pub(crate) fn takes_a_not(word: &str) -> bool {
+    known().glued_to.contains(&fold(word, "ar"))
 }
 
 /// A word of a name in the form the table is asked with: folded, small letters, no accents on vowels.

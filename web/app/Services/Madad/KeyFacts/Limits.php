@@ -57,7 +57,7 @@ final class Limits
         [$ofA, $ofB, $same] = [$a->count(0), $b->count(0), count($a->all) === count($b->all)];
         $turned = $same ? $ofA !== $ofB : $a->hasOneSide() && $b->hasOneSide() && ($ofA === 0) !== ($ofB === 0);
         // "I don't think it will take more than" and مجھے نہیں لگتا کہ: the same "nots" and the same words
-        if (! $turned || ($same && $a->written() === $b->written() && $a->nots() === $b->nots())) {
+        if (! $turned || ($same && $a->written() === $b->written() && $a->nots() === $b->nots() && $a->areNotsInFront() && $b->areNotsInFront())) {
             return null;
         }
         $more = $ofA <= $ofB ? 1 : 0; // the side that the first text has more of
@@ -113,6 +113,18 @@ final class Limits
     private function written(): int
     {
         return count(array_filter($this->all, static fn (array $limit): bool => $limit['side'] === 0));
+    }
+
+    /**
+     * Every "not" of the sentence stands before a limit or belongs to one: "I don't think it will take more than". In "more
+     * than 5,000, not 4,000" it belongs to something else.
+     */
+    private function areNotsInFront(): bool
+    {
+        $last = max([0, ...array_column($this->all, 'from')]);
+        $own = array_column($this->all, 'not');
+
+        return array_all($this->line->every, fn (Fact $f): bool => $f->kind !== 'not' || $f->reply || $f->soft || in_array($f, $own, true) || $this->line->span($f)[0] < $last);
     }
 
     /** The "nots" of the sentence, a polite one only when it makes a limit: "not more than". */

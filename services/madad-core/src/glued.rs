@@ -5,7 +5,7 @@
 use std::ops::Range;
 
 use crate::key_facts::{Fact, book, language};
-use crate::names::{NameList, is_common_name, is_not_a_not};
+use crate::names::{NameList, is_common_name, is_not_a_not, is_perhaps_a_not, takes_a_not};
 use crate::text::{Token, fold, strip, tokens};
 
 /// مو, مب and مش as the reader folds them.
@@ -89,12 +89,13 @@ fn glued(t: &Token, last: Option<&Token>, next: Option<&Token>, names: Option<&N
     let text = |r: Range<usize>| c[r].iter().collect::<String>();
     let of_call = |word: &str| names.is_some_and(|n| n.is_name(word));
     let is_name = |word: &str| word.chars().count() >= 3 && (is_common_name(word) || of_call(word));
-    if is_name(&t.text) {
-        return None; // محمد is no مو حمد
+    if is_name(&t.text) || is_not_a_not(&t.text) {
+        return None; // محمد is no مو حمد, and موعد is an appointment, whoever وعد is
     }
+    let part = |word: &str| word.chars().count() >= 3 && (takes_a_not(word) || book("ar").is_fact_word(word));
     let mut lone = None;
     for i in (0..end).filter(|i| c[*i] == 'م') {
-        if is_not_a_not(&text(i..end)) {
+        if is_not_a_not(&text(i..end)) || is_perhaps_a_not(&text(i..end)) {
             continue; // الموهبة, "the talent"
         }
         for j in i + 1..=end.min(i + 3) {
@@ -102,7 +103,7 @@ fn glued(t: &Token, last: Option<&Token>, next: Option<&Token>, names: Option<&N
                 continue;
             }
             let before = (i > 0).then(|| is_name(&text(0..i)));
-            let after = (j < end).then(|| text(j..end)).map(|w| is_name(&w) || (w.chars().count() >= 3 && book("ar").is_fact_word(&w)));
+            let after = (j < end).then(|| text(j..end)).map(|w| is_name(&w) || part(&w));
             match (before, after) {
                 (None | Some(true), Some(true)) | (Some(true), None) => return Some((i..j, true)),
                 (Some(false), Some(true)) => lone = lone.or(Some(i..j)), // مامتمومريم
@@ -113,8 +114,8 @@ fn glued(t: &Token, last: Option<&Token>, next: Option<&Token>, names: Option<&N
     let rest = text(1..end);
     // منورة is an everyday word, unless نورة is somebody of this call or the word before is a name: اسأل آمنة منورة
     let swallowed = || {
-        let everyday = is_not_a_not(&t.text) && !last.is_some_and(|l| is_name(&l.text));
-        c[0] == 'م' && if everyday { rest.chars().count() >= 3 && of_call(&rest) } else { is_name(&rest) }
+        let perhaps = || if last.is_some_and(|l| is_name(&l.text)) { is_name(&rest) } else { rest.chars().count() >= 3 && of_call(&rest) };
+        c[0] == 'م' && if is_perhaps_a_not(&t.text) { perhaps() } else { is_name(&rest) }
     };
     // كراتشيم والشارقة: the و of مو went to the next word
     let shared = || {
