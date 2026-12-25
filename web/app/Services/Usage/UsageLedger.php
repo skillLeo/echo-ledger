@@ -273,6 +273,28 @@ final class UsageLedger
         }
         [$duration, $channels] = $paid->sides() > 0 ? [PlanLimits::recordingMs($session), $paid->sides()] : [$paid->ms(), 1];
 
+        return $this->recordUnread($transcript, $session, $provider, $duration, $channels, $paid->model());
+    }
+
+    /**
+     * A run that was stopped after the engine had taken the whole recording. The engine works on and charges for it, and
+     * nobody asks for its answer: counted as BudgetGuard expected it before the run, with no minutes of the person's plan.
+     */
+    public function recordStopped(Transcript $transcript): ?UsageLedgerEntry
+    {
+        $provider = $transcript->providerKey();
+        $session = CaptureSession::withTrashed()->find($transcript->capture_session_id);
+        if ($provider === null || $session === null || ! self::isBillable($provider) || (bool) (($transcript->meta ?? [])['own_key'] ?? false)) {
+            return null;
+        }
+        $channels = (int) ($session->recordings()->where('role', RecordingRole::Primary->value)->value('channels') ?? 1);
+
+        return $this->recordUnread($transcript, $session, $provider, PlanLimits::recordingMs($session), self::estimatedChannels($provider, $channels));
+    }
+
+    /** One run whose words nobody got: its cost, and no minutes. Once for a run, as a finished one (finalReportId). */
+    private function recordUnread(Transcript $transcript, CaptureSession $session, SttProviderKey $provider, int $duration, int $channels, ?string $model = null): UsageLedgerEntry
+    {
         return UsageLedgerEntry::query()->firstOrCreate(
             ['user_id' => $session->user_id, 'report_id' => self::finalReportId($transcript)],
             [
@@ -283,7 +305,7 @@ final class UsageLedger
                 'source' => UsageLedgerEntry::SOURCE_SERVER,
                 ...$this->pricing($provider, FinalTranscriptCoordinator::useCaseFor($session), $duration, $channels),
                 'billed_ms' => 0,
-                'model' => $paid->model() !== null ? mb_substr($paid->model(), 0, 64) : null,
+                'model' => $model !== null ? mb_substr($model, 0, 64) : null,
                 'occurred_at' => now(),
             ],
         );

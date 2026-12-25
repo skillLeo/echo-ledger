@@ -14,6 +14,7 @@ use App\Models\CaptureSession;
 use App\Models\Transcript;
 use App\Models\User;
 use App\Services\Storage\AudioBin;
+use App\Services\Usage\UsageLedger;
 use App\Stt\LanguageChoice;
 use App\Stt\LanguageRouter;
 use Illuminate\Support\Facades\DB;
@@ -163,6 +164,10 @@ final class Retranscriber
         $provider = $alternate->providerKey();
         if ($alternate->provider_job_id !== null && $alternate->provider_job_id !== '' && $provider !== null && $alternate->provider_deleted_at === null) {
             app(ProviderCopyEraser::class)->schedule($provider, $alternate->provider_job_id, $alternate->provider_transcript_id);
+        }
+        if ($alternate->status === TranscriptStatus::Submitted) {
+            // Stopped while the engine has it: its answer finds no row any more, so the cost is counted here.
+            app(UsageLedger::class)->recordStopped($alternate);
         }
         $alternate->delete();
     }

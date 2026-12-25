@@ -328,13 +328,14 @@ final class TranscribeFinalJob implements ShouldQueue
     }
 
     /**
-     * The session was deleted while the provider worked: erase the provider's copy (or queue it), and keep the
-     * provider minutes of a finished job in the usage ledger, since they were billed.
+     * The run was stopped, or its recording erased, while the provider worked: erase the provider's copy (or queue it).
+     * What a finished job cost stays in the usage ledger as the server's own; the person got no transcript from it, so it
+     * takes none of the plan's minutes.
      */
     private function orphaned(Transcript $transcript, SubmitResult $result): void
     {
         if ($result->state === 'completed' && $result->result !== null) {
-            app(UsageLedger::class)->recordFinal($transcript->forceFill(['provider_job_id' => $result->jobId ?: null]), $result->result);
+            app(UsageLedger::class)->recordFinal($transcript->forceFill(['provider_job_id' => $result->jobId ?: null]), $result->result, kept: false);
         }
         if ($result->jobId !== null && $result->jobId !== '') {
             app(ProviderCopyEraser::class)->erase($transcript->forceFill([
