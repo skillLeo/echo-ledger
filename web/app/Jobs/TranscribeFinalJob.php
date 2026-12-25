@@ -134,7 +134,8 @@ final class TranscribeFinalJob implements ShouldQueue
 
                 return;
             }
-            $left = app(PlanLimits::class)->minutesLeft($session->workspace_id, $session->user_id, $transcript);
+            // A run after the one that took the person's minutes takes none, so the plan's limit does not stop it.
+            $left = UsageLedger::minutesTaken($transcript) ? null : app(PlanLimits::class)->minutesLeft($session->workspace_id, $session->user_id, $transcript);
             if (app(BudgetGuard::class)->finalPasses($transcript, $session, $provider) || ($left !== null && ($left <= 0 || PlanLimits::estimatedMinutes($session, $provider) > $left))) {
                 $store->failWith($transcript, TranscriptErrorCode::BudgetExceeded);
 
@@ -265,7 +266,7 @@ final class TranscribeFinalJob implements ShouldQueue
     private function submit(SttProvider $driver, FinalJobRequest $request, Transcript $transcript, TranscriptStore $store): ?SubmitResult
     {
         try {
-            return $driver->submitFinal($request);
+            return $this->sent($driver, $request, $transcript);
         } catch (ProviderBusy $e) {
             // The engine's limits have no room now (since v1.5, Groq): not a failure, the same engine goes on later where
             // it stopped. An Urdu or Auto recording whose wait is over goes to the next engine, as after a rate limit.
@@ -293,6 +294,19 @@ final class TranscribeFinalJob implements ShouldQueue
         }
 
         return null;
+    }
+
+    /** The provider call itself; what the engine answered before a failure is counted (BW-122), whatever the failure is. */
+    private function sent(SttProvider $driver, FinalJobRequest $request, Transcript $transcript): SubmitResult
+    {
+        try {
+            return $driver->submitFinal($request);
+        } catch (Throwable $e) {
+            // Counting must never hide why the run failed.
+            rescue(fn () => app(UsageLedger::class)->recordUnfinished($transcript, $request->paid));
+
+            throw $e;
+        }
     }
 
     /** The provider's own words for a refused request (its JSON error field), else the HTTP status. */
