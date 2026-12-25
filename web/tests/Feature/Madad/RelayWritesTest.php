@@ -966,9 +966,10 @@ describe('one deal about points of two agreements', function (): void {
 
     it('starts again from the top when what it kept is taken back on the website in between', function (): void {
         ($this->say)(4500, 700, '12:00')->assertJsonPath('saved', true);
-        $turns = 0;
-        Event::listen(TransactionCommitted::class, function () use (&$turns): void {
-            if (++$turns === 1) {
+        [$turns, $outside] = [0, DB::transactionLevel()];
+        Event::listen(TransactionCommitted::class, function (TransactionCommitted $done) use (&$turns, $outside): void {
+            // The steps inside a turn say it too.
+            if ($done->connection->transactionLevel() === $outside && ++$turns === 1) {
                 DB::table('client_agreements')->where(['root_id' => $this->website, 'version' => 2])->update(['withdrawn_at' => now()]);
             }
         });
