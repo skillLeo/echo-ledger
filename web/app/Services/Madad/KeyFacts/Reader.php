@@ -216,7 +216,7 @@ final class Reader
             $tens = $l->value[$this->word($i - 1)] ?? 0;
             $behind = $i > 0 && $this->isEnglishWord($i - 1) && (($tens >= 20 && $tens <= 90) || isset($l->point[$this->word($i - 1)]))
                 && $this->joined($i) && ! str_starts_with($this->word($i + 1), 'ال');
-            if ($behind || $this->isEnglishWord($i + 1) || in_array($next(), ['hundred', 'scale'], true)) {
+            if ($behind || $this->isEnglishWord($i + 1)) { // never beside ألف: تو ألف is "a thousand, just now"
                 return ['value', $l->englishBeside[$w], false];
             }
         }
@@ -885,6 +885,24 @@ final class Reader
         return $end === $j + 1 || $two ? null : [(int) implode('', array_map($this->word(...), range($j, $end - 1))), $end - $j];
     }
 
+    /**
+     * "20 500 riyal notes", "150 ,200 and 300": one number, or a count and what is counted. Not "15 000", because nobody says
+     * three zeros, and not three groups. By their characters.
+     *
+     * @return list<array{0: int, 1: int}>
+     */
+    private function perhapsTwo(): array
+    {
+        $out = [];
+        foreach ($this->toks as $j => $t) {
+            if (($this->spacedThousands($j)[1] ?? 0) === 2 && $this->word($j + 1) !== '000') {
+                $out[] = [$t->start, $this->toks[$j + 1]->end];
+            }
+        }
+
+        return $out;
+    }
+
     /** Can [$v] follow [$cur] inside one number? The number they make, or null. [$english]: both are English words in other letters. */
     private function join(int|float|null $cur, int|float $v, bool $and, int|float $total, bool $onlySpace, bool $english): int|float|null
     {
@@ -1072,15 +1090,36 @@ final class Reader
             $f->maybe = $f->maybe && $f->kind === 'per'; // "two" got its thousand or its days from the number behind it
             $facts[] = $f;
         }
+        $this->lateMoney($facts);
         $this->oddRanges($facts);
         $this->lostAnd($facts);
-        foreach ($this->brokenWords() as [$start, $end]) {
+        foreach ([...$this->brokenWords(), ...$this->perhapsTwo()] as [$start, $end]) {
             foreach ([...$facts, ...$weak] as $f) { // "3hirtwo thousand": the thousand too
                 $f->odd = $f->odd || (($f->start < $end || ($f->bare && $f->start <= $end + 1)) && $f->end > $start);
             }
         }
 
         return [$facts, $weak];
+    }
+
+    /**
+     * "32,000 reels" are riyals, "30 reels" are films.
+     *
+     * @param  list<Fact>  $facts
+     */
+    private function lateMoney(array $facts): void
+    {
+        foreach ($facts as $f) {
+            if ($f->kind !== 'number' || (Text::number($f->value) ?? 0) < $this->b->lateMoney['from']) {
+                continue;
+            }
+            $next = ($this->tokenAt($f->end - 1) ?? $this->n) + 1;
+            $coin = $this->b->lateMoney['words'][$this->word($next)] ?? null;
+            if ($coin !== null && $this->joined($next)) {
+                [$f->kind, $f->unit, $f->end] = ['amount', $coin, $this->toks[$next]->end];
+                $f->text = $this->slice($f->start, $f->end);
+            }
+        }
     }
 
     /**
@@ -1299,16 +1338,22 @@ final class Reader
         }
         $w = $this->word($i);
         // "الساعة 5 م موافق" is "at 5 pm, agreed"
-        if ($this->b->has('not', $w) || $this->b->has('not_joined', $w) || ((mb_strlen($w) > 1 || $this->used !== $i) && $this->at('not_before', $i) !== null)) {
+        if ($this->b->has('not', $w) || $this->hasNotInside($i, $w) || $this->b->has('not_rough', $w) || ((mb_strlen($w) > 1 || $this->used !== $i) && $this->at('not_before', $i) !== null)) {
             $reply = $this->isReply($i);
 
             return [new Fact('not', 'not', soft: ! $reply && $this->maybeNoPartner($i), reply: $reply), $i + 1];
         }
-        if ($this->lang === 'ar' && preg_match('/^[وف](.*)$/us', $w, $m) && $this->b->has('not', $m[1]) && $w !== 'ولا' && $w !== 'ومن') {
+        if ($this->lang === 'ar' && preg_match('/^[وف](.*)$/us', $w, $m) && ($this->b->has('not', $m[1]) || $this->hasNotInside($i, $m[1])) && $w !== 'ولا' && $w !== 'ومن') {
             return [new Fact('not', 'not'), $i + 1];
         }
 
         return null;
+    }
+
+    /** ماندفع, ماقدرنا, لاتسلم, نہیںہے; not in كل ماندفع, "whatever we pay". */
+    private function hasNotInside(int $i, string $word): bool
+    {
+        return $this->b->hasNotInside($word) && ! (str_starts_with($word, 'ما') && $this->b->has('not_in_verb_not_after', $this->word($i - 1)));
     }
 
     /** "No, we can deliver", "لا، ما نقدر", "لا ما نقدر": a no that answers, not the "not" of the sentence. */
@@ -1703,13 +1748,16 @@ final class Reader
         if ($hit !== null && ($this->b->has('event_always', (string) $hit[0]) || $this->isEventNear($i, $hit[1]))) {
             return [new Fact('event', $hit[0]), $i + $hit[1]];
         }
-        $hit = $this->at('day', $i);
+        // اليوم الخامس عشر is the fifteenth day; اليوم الثالثة عصرا is today at three
+        $theDay = $this->lang === 'ar' && $this->word($i) === 'اليوم' && str_starts_with($this->word($i + 1), 'ال')
+            && isset($this->b->words->ordinal[substr($this->word($i + 1), strlen('ال'))]);
+        $hit = $theDay ? null : $this->at('day', $i);
         if ($hit !== null) {
             $total = $hit[0] === 'kal' && $this->isTotal($i + $hit[1]);
 
             return [new Fact('day', $hit[0], twoMeanings: Lists::all()->twoMeanings[$hit[0]] ?? [], weak: $total), $i + $hit[1]];
         }
-        $weekday = $this->at('weekday', $i, $this->lang === 'ar' && preg_match('/^[وبلف]/u', $this->word($i)) === 1);
+        $weekday = $this->weekday($i);
         if ($weekday !== null && ! $this->isDayNumber($i + $weekday[1])) {
             return [new Fact('weekday', $weekday[0]), $i + $weekday[1]];
         }
@@ -1724,6 +1772,21 @@ final class Reader
         $hit = $this->at('month', $i);
 
         return $hit === null ? null : $this->monthFact($i, (string) $hit[0], $i + $hit[1]);
+    }
+
+    /** @return array{0: mixed, 1: int}|null */
+    private function weekday(int $i): ?array
+    {
+        if ($this->lang !== 'ar') {
+            return $this->at('weekday', $i);
+        }
+        if ($this->word($i) === 'كل') {
+            return null; // كل جمعة: the day begins behind the "every"
+        }
+        $every = $this->word($i - 1) === 'كل' ? $this->at('weekday', $i - 1) : null;
+
+        return $this->at('weekday', $i) ?? ($every !== null && $every[1] > 1 ? [$every[0], $every[1] - 1] : null)
+            ?? (preg_match('/^[وبلف]/u', $this->word($i)) === 1 ? $this->at('weekday', $i, true) : null);
     }
 
     /**
@@ -1838,7 +1901,10 @@ final class Reader
             }
         }
 
-        return [new Fact('month', $month, weak: $this->b->has('month_needs_day', $this->word($i))), $next]; // march, may, جون
+        // march, may, جون; "in May" is the month
+        $sure = isset($this->b->monthSureAfter[$this->word($i - 1)][$this->word($i)]);
+
+        return [new Fact('month', $month, weak: $this->b->has('month_needs_day', $this->word($i)) && ! $sure), $next];
     }
 
     private static function isDay(int|float $v): bool

@@ -117,6 +117,21 @@ final class Book
         return self::$books[$lang] ??= new self($lang);
     }
 
+    /** @var array{from: int|float, words: array<string, string>} "reels" behind 1,000 or more: riyals */
+    public readonly array $lateMoney;
+
+    /** @var array<string, array<string, true>> "in May", "by March", في جون: behind these words they are the month */
+    public readonly array $monthSureAfter;
+
+    /** @var list<array{0: Phrases, 1: Phrases}> at least and at most, before and after: a translation must not turn them round */
+    public readonly array $turned;
+
+    /** @var array<string, array<string, true>> how a translation may say the time of a prayer: "in the afternoon" */
+    public readonly array $prayerSaid;
+
+    /** A "not" written into its verb, told by the beginning and the ending: ماقدرنا, لاتسلم, مايدفعون, مانقدرش. */
+    private readonly ?string $notInVerb;
+
     private function __construct(public readonly string $lang)
     {
         $d = self::data();
@@ -197,6 +212,16 @@ final class Book
         $other = array_map('strval', $notIn[$lang] ?? []);
         $folded = static fn (array $list): array => array_fill_keys(array_map(static fn (string $x): string => Text::fold($x, $lang), array_values(array_diff(array_map('strval', $list), $other))), true);
         $all = static fn (array $list): array => array_fill_keys(array_map(static fn (int|string $x): string => Text::fold((string) $x, $lang), $list), true);
+        $this->lateMoney = ['from' => $u['late_money']['from'], 'words' => array_combine(
+            array_map(static fn (string $word): string => Text::fold($word, $lang), array_keys($u['late_money']['words'])),
+            array_values($u['late_money']['words']),
+        )];
+        $sure = $w['month_needs_day']['sure_after'][$lang] ?? [];
+        $this->monthSureAfter = array_combine(array_map(static fn (string $word): string => Text::fold($word, $lang), array_keys($sure)), array_map($folded, array_values($sure)));
+        $this->turned = array_map(static fn (array $pair): array => [$make($true($pair[0])), $make($true($pair[1]))], $m['turned']['pairs']);
+        $this->prayerSaid = array_map($folded, array_filter($w['prayer_said'], is_array(...)));
+        $verb = $m['not_in_verb'][$lang] ?? null;
+        $this->notInVerb = $verb === null ? null : self::verbs($verb, $lang);
         $urdu = str_starts_with($lang, 'ur');
         $this->sets = [
             'per_not_before' => $folded($w['per_after_amount']['not_before']),
@@ -248,7 +273,10 @@ final class Book
             'range' => $folded($d['range_link']['words']),
             'range_from' => $folded($d['range_link']['from']), // "from", "between": such a range is meant as one
             'not' => $all($both($m['negation'])),
-            'not_joined' => $all([...$joined, ...$rough]),
+            'not_joined' => $all($joined),
+            'not_rough' => $all($rough),
+            'not_in_verb_never' => $all($verb['never'] ?? []), // words that only look like one
+            'not_in_verb_not_after' => $all($verb['not_after'] ?? []), // كل ماندفع is "whatever we pay"
             'not_listed' => $folded($m['not_prefix']['listed']),
             'reply_no' => $folded($m['reply_no']['words']),
             'reply_then' => $folded($m['reply_no']['then']),
@@ -263,6 +291,32 @@ final class Book
             'after_digits' => $folded($m['with_digits']['after']),
         ];
         $this->notPrefix = array_map('strval', array_keys($all($m['not_prefix'][explode('-', $lang)[0]])));
+    }
+
+    /**
+     * The words with a "not" in their verb: one of `first`, then the verb of today with its person (and "will" before that,
+     * where the group has it) or the one of the past, its ending, for whom, and one of `last`.
+     *
+     * @param  array<string, mixed>  $verb
+     */
+    private static function verbs(array $verb, string $lang): string
+    {
+        $any = static fn (array $list): string => '(?:'.implode('|', array_map(static fn (string $x): string => preg_quote(Text::fold($x, $lang), '/'), $list)).')';
+        $ends = array_filter($verb['past_ends'], static fn (string $x): bool => $x !== '');
+        $now = $any($verb['person']).$any($verb['now']).$any($verb['now_ends']);
+        $past = $any($verb['past']).$any($verb['past_ends']).'|'.$any($verb['past_with_end']).$any($ends); // شف is a past only with an ending: شفنا
+        $groups = array_map(static fn (array $group): string => $any($group['first'])
+            .'(?:'.($group['will'] ? $any($verb['will']).'?' : '').$now.($group['past'] ? '|'.$past : '').')'
+            .$any($verb['whom']).$any($group['last']), $verb['groups']);
+
+        return '/^(?:'.implode('|', $groups).')$/Du';
+    }
+
+    /** ماندفع, ماقدرنا, نہیںہے: a "not" inside the word, as people write it. */
+    public function hasNotInside(string $word): bool
+    {
+        return $this->has('not_joined', $word)
+            || ($this->notInVerb !== null && preg_match($this->notInVerb, $word) === 1 && ! $this->has('not_in_verb_never', $word));
     }
 
     /**

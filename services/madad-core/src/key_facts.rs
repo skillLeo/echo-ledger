@@ -246,6 +246,8 @@ impl Phrases {
         }
         for rows in by_first.values_mut() {
             rows.sort_by_key(|r| std::cmp::Reverse(r.0.len())); // stable, as Python's sort
+            // a JSON object has no order, so a table must never need one
+            debug_assert!(rows.iter().enumerate().all(|(n, (key, v))| rows[..n].iter().all(|(k, w)| k != key || w == v)), "{lang}: one phrase, two meanings: {rows:?}");
         }
         Phrases { by_first }
     }
@@ -271,6 +273,63 @@ impl Phrases {
 
 fn not_in(lang: &str) -> Vec<String> {
     number_words()["not_in"].get(lang).map(strings).unwrap_or_default()
+}
+
+/// A "not" written into its verb, told by the beginning and the ending: ماقدرنا, لاتسلم, مايدفعون, مانقدرش.
+#[derive(Default)]
+struct NotInVerb {
+    /// The words for "not", whether the past and "will" may follow, and how the verb then ends.
+    groups: Vec<(Vec<String>, bool, bool, Vec<String>)>,
+    now: Vec<String>,
+    past: Vec<String>,
+    /// These are a past only with an ending: شف of شفنا.
+    past_with_end: Vec<String>,
+    person: Vec<String>,
+    will: Vec<String>,
+    now_ends: Vec<String>,
+    past_ends: Vec<String>,
+    whom: Vec<String>,
+    never: HashSet<String>,
+    not_after: HashSet<String>,
+}
+
+impl NotInVerb {
+    fn new(v: &J, lang: &str) -> Self {
+        let list = |v: &J| strings(v).iter().map(|x| fold(x, lang)).collect::<Vec<String>>();
+        let is = |v: &J| v.as_bool() == Some(true);
+        NotInVerb {
+            groups: v["groups"].as_array().into_iter().flatten().map(|g| (list(&g["first"]), is(&g["past"]), is(&g["will"]), list(&g["last"]))).collect(),
+            now: list(&v["now"]),
+            past: list(&v["past"]),
+            past_with_end: list(&v["past_with_end"]),
+            person: list(&v["person"]),
+            will: list(&v["will"]),
+            now_ends: list(&v["now_ends"]),
+            past_ends: list(&v["past_ends"]),
+            whom: list(&v["whom"]),
+            never: list(&v["never"]).into_iter().collect(),
+            not_after: list(&v["not_after"]).into_iter().collect(),
+        }
+    }
+
+    fn holds(&self, w: &str) -> bool {
+        let after = |rest: &str, list: &[String], last: &[String], fits: &dyn Fn(&str, &[String]) -> bool| list.iter().filter_map(|x| rest.strip_prefix(x.as_str())).any(|rest| fits(rest, last));
+        let ends = |rest: &str, last: &[String]| self.whom.iter().filter_map(|x| rest.strip_prefix(x.as_str())).any(|rest| last.iter().any(|x| x == rest));
+        let now = |rest: &str, last: &[String]| after(rest, &self.now, last, &|rest, last| after(rest, &self.now_ends, last, &ends));
+        let person = |rest: &str, last: &[String]| after(rest, &self.person, last, &now);
+        let past = |rest: &str, last: &[String]| after(rest, &self.past, last, &|rest, last| after(rest, &self.past_ends, last, &ends));
+        let short = |rest: &str, last: &[String]| {
+            let some: Vec<String> = self.past_ends.iter().filter(|x| !x.is_empty()).cloned().collect();
+            after(rest, &self.past_with_end, last, &|rest, last| after(rest, &some, last, &ends))
+        };
+        let verb = |rest: &str, g: &(Vec<String>, bool, bool, Vec<String>)| {
+            let (_, was, will, last) = g;
+            person(rest, last) || (*will && after(rest, &self.will, last, &person)) || (*was && (past(rest, last) || short(rest, last)))
+        };
+        let may = |g: &(Vec<String>, bool, bool, Vec<String>)| g.3.iter().any(|x| w.ends_with(x.as_str()));
+        let fits = |g: &(Vec<String>, bool, bool, Vec<String>)| may(g) && g.0.iter().filter_map(|x| w.strip_prefix(x.as_str())).any(|rest| verb(rest, g));
+        self.groups.iter().any(fits) && !self.never.contains(w)
+    }
 }
 
 /// What a weak number can count, by the word behind it.
@@ -363,11 +422,15 @@ impl Words {
     fn new(lang: &str) -> Self {
         let src = &number_words()["numbers"][lang];
         let f = |w: &str| fold(w, lang);
-        // in the order of the file, so that every start of the program gives the same answers
+        // in one fixed order, so that every start of the program gives the same answers
         let list = |key: &str| -> Vec<(String, f64)> {
             src.get(key).and_then(J::as_object).into_iter().flatten().filter_map(|(w, v)| v.as_f64().map(|v| (f(w), v))).collect()
         };
-        let map = |key: &str| -> HashMap<String, f64> { list(key).into_iter().collect() };
+        let map = |key: &str| -> HashMap<String, f64> {
+            let words = list(key);
+            debug_assert!(words.iter().enumerate().all(|(n, (w, v))| words[..n].iter().all(|(x, u)| x != w || u == v)), "{lang}, {key}: one word, two numbers");
+            words.into_iter().collect()
+        };
         let set = |key: &str| -> HashSet<String> { src.get(key).map(strings).unwrap_or_default().iter().map(|w| f(w)).collect() };
         let mut once: HashMap<String, Option<(String, f64)>> = HashMap::new();
         for (word, value) in ["value", "hundreds", "scale", "dual_scale", "joined_scale", "times"].iter().flat_map(|k| list(k)) {
@@ -475,6 +538,8 @@ pub struct Book {
     en: Words,
     currency: Phrases,
     currency_dual: Phrases,
+    /// "reels" behind 1,000 or more: riyals.
+    late_money: (f64, HashMap<String, String>),
     /// Paisa, fils, cents: the words, and how many of them make one of each money.
     small_money: Vec<(Phrases, HashMap<String, f64>)>,
     /// A half, a third: in percent. And the words about paying that must stand beside it.
@@ -508,9 +573,10 @@ pub struct Book {
     event: Phrases,
     before: Phrases,
     after: Phrases,
-    not: HashSet<String>,
+    pub(crate) not: HashSet<String>,
     /// A "not" written into the next word or the one before: ماندفع, نہیںہے.
     not_joined: HashSet<String>,
+    not_in_verb: NotInVerb,
     /// The same in a form that people do not write: مموافق and أنامو for مو موافق. The other ear's words are better then.
     not_rough: HashSet<String>,
     /// A "not" only before these words: نا کریں is "do not", نا alone "is it not".
@@ -540,6 +606,8 @@ pub struct Book {
     time_near: HashSet<String>,
     /// Months that are also other words: march, may; in Arabic جون is a man's name.
     month_needs_day: HashSet<String>,
+    /// "in May", "by March", في جون: behind these words they are the month.
+    month_sure_after: HashMap<String, HashSet<String>>,
     /// What may follow the day in "March 5".
     month_first: HashSet<String>,
     /// شهر in "شهر ثلاثة", what it does not follow there (كل), and what stands between a day and its month.
@@ -580,6 +648,10 @@ pub struct Book {
     /// Less and more, buy and sell, لیں and دیں: the pair and the side of each word, and what makes such a verb a small one.
     opposites: HashMap<String, Vec<(usize, bool)>>,
     pub(crate) opposites_not_after: HashSet<String>,
+    /// At least and at most, before and after: a translation must not turn them round.
+    pub(crate) turned: Vec<[Phrases; 2]>,
+    /// How a translation may say the time of a prayer: "in the afternoon".
+    pub(crate) prayer_said: HashMap<String, HashSet<String>>,
     /// What may stand in one word with digits, before them (و50, رقم5) and behind them (3rd, 5kg, 5م).
     with_digits: [HashSet<String>; 2],
     /// "from", "between": such a range is meant as one.
@@ -621,6 +693,10 @@ impl Book {
             en: Words::new("en"),
             currency: Phrases::new(&Ordered::flip(&u["currency"]), lang),
             currency_dual: Phrases::new(&Ordered::pairs(&u["currency_dual"]), lang),
+            late_money: (
+                u["late_money"]["from"].as_f64().unwrap_or(f64::MAX),
+                u["late_money"]["words"].as_object().into_iter().flatten().filter_map(|(x, coin)| Some((fold(x, lang), coin.as_str()?.to_string()))).collect(),
+            ),
             small_money: u["small_money"]
                 .as_object()
                 .into_iter()
@@ -657,6 +733,7 @@ impl Book {
             after: Phrases::new(&Ordered::named(&list(&w["after"]), "after"), lang),
             not: negation.iter().map(|x| fold(x, lang)).collect(),
             not_joined: joined,
+            not_in_verb: NotInVerb::new(&m["not_in_verb"][lang], lang),
             not_rough: rough,
             not_before: Phrases::new(&Ordered::yes(&apart), lang),
             reply_no: folded(&m["reply_no"]["words"]),
@@ -679,6 +756,7 @@ impl Book {
             to_ur: Phrases::new(&Ordered::yes(&list(&w["clock_minutes"]["ur_to"])), lang),
             time_near: folded(&w["time_near"]["words"]),
             month_needs_day: folded(&w["month_needs_day"]["any"]).into_iter().chain(folded(&w["month_needs_day"][lang])).collect(),
+            month_sure_after: w["month_needs_day"]["sure_after"][lang].as_object().into_iter().flatten().map(|(k, v)| (fold(k, lang), folded(v))).collect(),
             month_first: folded(&w["month_first"]["then"]),
             month_word: if lang == "ar" { folded(&w["month_by_number"]["words"]) } else { HashSet::new() }, // Urdu شہر is a city
             month_word_not_after: folded(&w["month_by_number"]["not_after"]),
@@ -710,6 +788,8 @@ impl Book {
                 sides
             },
             opposites_not_after: folded(&m["opposites"]["not_after"]),
+            turned: m["turned"]["pairs"].as_array().into_iter().flatten().map(|pair| [0, 1].map(|n| Phrases::new(&Ordered::yes(&list(&pair[n])), lang))).collect(),
+            prayer_said: w["prayer_said"].as_object().into_iter().flatten().filter(|(_, v)| v.is_array()).map(|(k, v)| (k.clone(), folded(v))).collect(),
             with_digits: ["before", "after"].map(|k| folded(&m["with_digits"][k])),
             range_from: folded(&d["range_link"]["from"]),
         }
@@ -1005,7 +1085,8 @@ impl<'a> Reader<'a> {
             // فور هندرد, تونتي فور, ون پوائنٹ فائیو; and فور التوقيع is "upon signing"
             let tens = |p: usize| l.value.get(self.word(p)).is_some_and(|v| (20.0..=90.0).contains(v)) || l.point.contains(self.word(p));
             let behind = i.checked_sub(1).is_some_and(|p| self.english_word(p) && tens(p)) && strip(&self.toks[i].gap).is_empty() && !self.word(i + 1).starts_with("ال");
-            if behind || self.english_word(i + 1) || matches!(next(), Some(K::Hundred | K::Scale)) {
+            // never beside ألف or مية: تو ألف is "a thousand, just now"
+            if behind || self.english_word(i + 1) {
                 return look(K::Value, v, false);
             }
         }
@@ -1588,6 +1669,13 @@ impl<'a> Reader<'a> {
         (j..end).map(|n| self.word(n)).collect::<String>().parse().ok().map(|whole| (whole, end - j))
     }
 
+    /// "20 500 riyal notes", "150 ,200 and 300": one number, or a count and what is counted. Not "15 000", because nobody
+    /// says three zeros, and not three groups. By their characters.
+    fn perhaps_two(&self) -> Vec<(usize, usize)> {
+        let two = |j: usize| self.spaced_thousands(j).is_some_and(|(_, n)| n == 2) && self.word(j + 1) != "000";
+        (0..self.toks.len()).filter(|j| two(*j)).map(|j| (self.toks[j].start, self.toks[j + 1].end)).collect()
+    }
+
     /// Can v follow cur inside one number? (`Reader.join`) `english`: both are English words in other letters.
     fn join(&self, cur: Option<f64>, v: f64, has_and: bool, total: f64, only_space: bool, english: bool) -> Option<f64> {
         let Some(cur) = cur else { return Some(v) };
@@ -1738,15 +1826,28 @@ impl<'a> Reader<'a> {
             f.maybe &= f.kind == "per"; // "two" got its thousand or its days from the number behind it
             true
         });
+        self.late_money(&mut out);
         self.share_per(&mut out);
         self.odd_ranges(&mut out);
         self.lost_and(&mut out);
-        for (start, end) in self.broken_words() {
+        for (start, end) in self.broken_words().into_iter().chain(self.perhaps_two()) {
             // "3hirtwo thousand": the thousand too
             let touches = |f: &Fact| (f.start < end as i64 || (f.bare && f.start <= end as i64 + 1)) && f.end > start as i64;
             out.iter_mut().chain(&mut weak).filter(|f| touches(f)).for_each(|f| f.odd = true);
         }
         (out, weak)
+    }
+
+    /// "32,000 reels" are riyals, "30 reels" are films.
+    fn late_money(&self, facts: &mut [Fact]) {
+        let (from, words) = &self.b.late_money;
+        for f in facts.iter_mut().filter(|f| f.kind == "number" && f.value.num().is_some_and(|v| v >= *from)) {
+            let next = self.token_at(f.end - 1).map(|n| n + 1).and_then(|n| self.toks.get(n)).filter(|t| strip(&t.gap).is_empty());
+            if let Some((t, coin)) = next.and_then(|t| Some((t, words.get(&t.word)?))) {
+                (f.kind, f.unit, f.end) = ("amount".into(), Some(coin.clone()), t.end as i64);
+                f.text = slice(&self.chars, f.start as usize, t.end);
+            }
+        }
     }
 
     /// "6-6,000 dollars" is sixty-six thousand, "six to three chairs" sixty-three, and so is "60 3 chairs": an engine wrote one
@@ -1905,7 +2006,7 @@ impl<'a> Reader<'a> {
         let w = &self.toks[i].word;
         // الساعة 5 م موافق is "at 5 pm, agreed"
         let before = || self.b.not_before.at(&self.toks, i, false).is_some() && (w.chars().count() > 1 || self.used.get() != i);
-        if self.b.not.contains(w) || self.b.not_joined.contains(w) || self.b.not_rough.contains(w) || before() {
+        if self.b.not.contains(w) || self.not_inside(i, w) || self.b.not_rough.contains(w) || before() {
             let mut f = Fact::new("not", "not", None);
             f.reply = self.is_reply(i);
             f.soft = !f.reply && self.maybe_no_partner(i);
@@ -1915,7 +2016,7 @@ impl<'a> Reader<'a> {
             let mut cs = w.chars();
             if let Some(c0) = cs.next()
                 && (c0 == 'و' || c0 == 'ف')
-                && self.b.not.contains(cs.as_str())
+                && (self.b.not.contains(cs.as_str()) || self.not_inside(i, cs.as_str()))
                 && w != "ولا"
                 && w != "ومن"
             {
@@ -1923,6 +2024,12 @@ impl<'a> Reader<'a> {
             }
         }
         None
+    }
+
+    /// ماندفع, ماقدرنا, لاتسلم, نہیںہے; not in كل ماندفع, "whatever we pay".
+    fn not_inside(&self, i: usize, w: &str) -> bool {
+        let found = self.b.not_joined.contains(w) || self.b.not_in_verb.holds(w);
+        found && !(w.starts_with("ما") && i > 0 && self.b.not_in_verb.not_after.contains(self.word(i - 1)))
     }
 
     /// "No, we can deliver", "لا، ما نقدر", "لا ما نقدر": a no that answers, not the "not" of the sentence.
@@ -2273,14 +2380,19 @@ impl<'a> Reader<'a> {
         {
             return Some((Some(Fact::new("event", hit.name(), None)), i + n));
         }
-        if let Some((hit, n)) = b.day.at(t, i, false) {
+        // اليوم الخامس عشر is the fifteenth day; اليوم الثالثة عصرا is today at three
+        let the_day = |i: usize| self.lang == "ar" && self.word(i) == "اليوم" && self.word(i + 1).strip_prefix("ال").is_some_and(|w| b.words.ordinal.contains_key(w));
+        if let Some((hit, n)) = b.day.at(t, i, false).filter(|_| !the_day(i)) {
             let name = hit.name();
             let mut f = Fact::new("day", name.clone(), None);
             f.two_meanings = lists().two_meanings.get(&name).cloned().unwrap_or_default();
             f.weak = name == "kal" && self.is_total(i + n);
             return Some((Some(f), i + n));
         }
-        let weekday = b.weekday.at(t, i, false).or_else(|| {
+        // كل جمعة: the day begins behind the "every"
+        let every = |i: usize| self.lang == "ar" && self.word(i) == "كل";
+        let behind = |i: usize| i.checked_sub(1).filter(|p| every(*p)).and_then(|p| b.weekday.at(t, p, false)).filter(|(_, n)| *n > 1).map(|(hit, n)| (hit, n - 1));
+        let weekday = b.weekday.at(t, i, false).filter(|_| !every(i)).or_else(|| behind(i)).or_else(|| {
             let first = t[i].word.chars().next();
             if self.lang == "ar" && first.is_some_and(|c| "وبلف".contains(c)) { b.weekday.at(t, i, true) } else { None }
         });
@@ -2340,7 +2452,8 @@ impl<'a> Reader<'a> {
                 return Some(self.with_year(n.value, &month, after));
             }
             let mut f = Fact::new("month", month, None);
-            f.weak = b.month_needs_day.contains(&t[i].word); // march, may, جون
+            let sure = i > 0 && b.month_sure_after.get(self.word(i - 1)).is_some_and(|months| months.contains(&t[i].word));
+            f.weak = b.month_needs_day.contains(&t[i].word) && !sure; // march, may, جون
             return Some((Some(f), nxt));
         }
         None
@@ -3191,11 +3304,14 @@ pub(crate) struct Line {
     pub include: bool,
     /// The first word that nobody writes like this, by its characters: digits and letters mixed, or a "not" inside it.
     pub broken: Option<(usize, usize)>,
+    /// What [`answer_at`] says of it.
+    pub answer: Option<(&'static str, usize, usize)>,
 }
 
 pub(crate) fn line(text: &str, lang: &str) -> Line {
     let r = Reader::new(text, lang);
     let (mut every, weak) = r.facts_and_weak();
+    let answer = answer_in(&r, text, &every, &weak);
     every.extend(weak);
     every.sort_by_key(|f| f.start);
     let (b, t) = (r.b, &r.toks);
@@ -3229,6 +3345,7 @@ pub(crate) fn line(text: &str, lang: &str) -> Line {
         include: t.iter().any(|x| b.include.contains(&x.word)),
         broken: r.broken_words().first().copied().or_else(|| t.iter().find(|x| b.not_rough.contains(&x.word)).map(|x| (x.start, x.end))),
         maybe_not,
+        answer,
         every,
         toks: r.toks.clone(),
         chars: r.chars,
@@ -3281,8 +3398,13 @@ pub fn answer(text: &str, lang: Option<&str>) -> Option<&'static str> {
 
 /// [`answer`], and the word that says it: its first character and the first one behind it.
 pub fn answer_at(text: &str, lang: Option<&str>) -> Option<(&'static str, usize, usize)> {
-    let lang = lang.unwrap_or_else(|| guess_lang(text));
-    let r = Reader::new(text, lang);
+    let r = Reader::new(text, lang.unwrap_or_else(|| guess_lang(text)));
+    let (facts, weak) = r.facts_and_weak();
+    answer_in(&r, text, &facts, &weak)
+}
+
+/// [`answer_at`] for a line whose facts are read already.
+fn answer_in(r: &Reader, text: &str, facts: &[Fact], weak: &[Fact]) -> Option<(&'static str, usize, usize)> {
     let (toks, b) = (&r.toks, r.b);
     let mut found: Vec<(String, usize, usize)> = Vec::new();
     let mut explained = vec![false; toks.len()];
@@ -3309,7 +3431,6 @@ pub fn answer_at(text: &str, lang: Option<&str>) -> Option<(&'static str, usize,
     if asks || text.trim_end().ends_with(['?', '؟']) {
         return None;
     }
-    let (facts, weak) = r.facts_and_weak();
     let value = facts.iter().any(|f| matches!(f.kind.as_str(), "amount" | "percent" | "number" | "duration" | "time" | "date"))
         || weak.iter().any(|f| f.value.num().is_some_and(|v| v >= 100.0));
     let not = facts.iter().any(|f| f.kind == "not" && toks.iter().zip(&explained).any(|(t, known)| t.start as i64 == f.start && !known));
@@ -3332,13 +3453,19 @@ pub fn answer_at(text: &str, lang: Option<&str>) -> Option<(&'static str, usize,
 }
 
 /// Urdu 'kal' is yesterday or tomorrow. The verb tells which one, first the verb of its own part of the line. None = ask,
-/// do not guess.
+/// do not guess. A line without a 'kal' gives its tense: پیر کو بات ہوئی تھی was a Monday that is over.
 pub fn which_day(text: &str, lang: Option<&str>) -> Option<&'static str> {
     let lang = language(lang.unwrap_or_else(|| guess_lang(text)));
     let toks = tokens(text, lang);
     let kal = &lists().kal;
-    // nothing to decide without a "kal"
-    let k = (0..toks.len()).find(|n| book(lang).day.at(&toks, *n, false).is_some_and(|(day, _)| day.name() == "kal"))?;
+    let Some(k) = (0..toks.len()).find(|n| book(lang).day.at(&toks, *n, false).is_some_and(|(day, _)| day.name() == "kal")) else {
+        let has = |k: &str| toks.iter().any(|t| kal[k].contains(&fold(&t.word, "ur")));
+        return match (has("future"), has("past")) {
+            (true, false) => Some("tomorrow"),
+            (false, true) => Some("yesterday"),
+            _ => None,
+        };
+    };
     if toks.get(k + 1).is_some_and(|t| t.gap.trim().is_empty() && kal["unclear_after"].contains(&fold(&t.word, "ur"))) {
         return None; // کل کی میٹنگ, کل سے
     }

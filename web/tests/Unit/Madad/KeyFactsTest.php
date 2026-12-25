@@ -127,6 +127,9 @@ it('calls a number odd that is written as nobody says it, and leaves a range tha
         ->and($odd('It costs from 6 to 6,000 dollars', 'en'))->toBe([false, false])
         ->and($odd('It costs 3hirtwo thousand dollars', 'en'))->toContain(true)
         ->and($odd('It is on the 3rd at 5pm', 'en'))->not->toContain(true)
+        ->and($odd('We print 20 500 riyal notes', 'en'))->toBe([true])
+        ->and($odd('It costs 15 000 riyals', 'en'))->toBe([false])
+        ->and($odd('It costs 1 500 000 riyals', 'en'))->toBe([false])
         ->and($odd('التكلفة واحد ثلاثين ألف ريال', 'ar'))->toContain(true)
         ->and($odd('التكلفة واحد وثلاثين ألف ريال', 'ar'))->toBe([false]);
 });

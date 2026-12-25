@@ -168,8 +168,8 @@ impl Table<'_> {
 }
 
 /// The yes or no of a line as a fact.
-fn yes_or_no(text: &str, lang: &str) -> Option<Fact> {
-    let (said, start, end) = answer_at(text, Some(lang))?;
+fn yes_or_no(text: &str, answer: Option<(&'static str, usize, usize)>) -> Option<Fact> {
+    let (said, start, end) = answer?;
     let mut f = Fact::new("yesno", said, None);
     (f.text, f.start, f.end) = (text.chars().skip(start).take(end - start).collect(), start as i64, end as i64);
     Some(f)
@@ -182,8 +182,9 @@ pub fn wants_ear2(text: &str, lang: &str, confidence: &[(String, f64)], names: O
     let small: HashSet<String> = small_words(lang).split_whitespace().map(|w| fold(w, lang)).collect();
     // "one" is an ordinary word
     let says = |f: &Fact| !f.weak || f.value.num().is_none_or(|v| v >= 2.0);
-    line(text, lang).every.iter().any(says)
-        || answer_at(text, Some(lang)).is_some()
+    let read = line(text, lang);
+    read.every.iter().any(says)
+        || read.answer.is_some()
         || Scores::new(text, lang, confidence).low().iter().any(|w| !small.contains(w))
         || names.is_some_and(|n| !n.find(text, lang).is_empty())
         || wrong_script(text, lang)
@@ -267,7 +268,7 @@ pub fn settle(
             let waits = |f: &Fact| nothing || unsure(f) || two_ears(f) || f.bare || f.odd || f.with_one.is_some() || unread(f) || sounds_like_another(f, lang);
             let mut table = Table { shown: write(ear1), from_ear2: false, places: None, scores: &scores, rows: Vec::new() };
             facts.iter().for_each(|f| table.add(if waits(f) { State::Held } else { State::Clear }, Some(f.clone()), None, None));
-            if let Some(f) = yes_or_no(ear1, lang) {
+            if let Some(f) = yes_or_no(ear1, answer_at(ear1, Some(lang))) {
                 table.add(State::Held, Some(f), None, None);
             }
             let line = &scores.toks;
@@ -286,7 +287,7 @@ pub fn settle(
     if bad1 {
         let quiet = read(ear2, Some(lang));
         let mut table = Table { shown: write(ear2), from_ear2: true, places: None, scores: &scores, rows: Vec::new() };
-        quiet.iter().cloned().chain(yes_or_no(ear2, lang)).for_each(|f| table.add(State::Held, None, Some(f), None));
+        quiet.iter().cloned().chain(yes_or_no(ear2, answer_at(ear2, Some(lang)))).for_each(|f| table.add(State::Held, None, Some(f), None));
         let (shown, facts) = table.done();
         return Settled { shown, came_from: "ear2", doubts: Vec::new(), word: None, quiet, clear: Vec::new(), note: "ear 1 wrote in the wrong letters", alike: 0.0, facts };
     }
@@ -298,7 +299,7 @@ pub fn settle(
         doubts.extend(n.compare(ear1, ear2, lang));
     }
     // a yes against a no. When a "not" of the sentence is lost ("yes we can", "yes we can't"), that is the doubt
-    let (said1, said2) = (yes_or_no(ear1, lang), yes_or_no(ear2, lang));
+    let (said1, said2) = (yes_or_no(ear1, lined.answers[0]), yes_or_no(ear2, lined.answers[1]));
     let turned = said1.as_ref().zip(said2.as_ref()).filter(|(x, y)| x.value != y.value);
     let inside = |d: &Doubt| d.kind == "not" && d.first.iter().chain(&d.second).any(|f| !f.reply);
     if let Some((x, y)) = turned

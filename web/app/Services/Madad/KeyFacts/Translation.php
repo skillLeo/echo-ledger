@@ -24,6 +24,8 @@ final class Translation
 
             return;
         }
+        self::prayerSaid($a, $b, $to);
+        self::prayerSaid($b, $a, $from);
         $hours = self::plainHours($a, $from) + self::plainHours($b, $to);
         $dual = self::hasDual($a, $from) || self::hasDual($b, $to);
         foreach (KeyFacts::GROUPS as $group) {
@@ -40,6 +42,60 @@ final class Translation
         $this->monthByNumber([...self::saidMonths($b, $to), ...self::saidMonths($a, $from)]);
         $this->codes($a, $b);
         $this->nots($a, $b);
+        $this->turnedRound($a, Book::for($from), $b, Book::for($to));
+    }
+
+    /** بعد الظهر is "in the afternoon" and "after noon" as well: then neither the prayer nor the noon needs a partner. */
+    private static function prayerSaid(Line $own, Line $other, string $to): void
+    {
+        $says = Book::for($to)->prayerSaid;
+        foreach ($other->of(['prayer']) === [] ? $own->of(['prayer']) : [] as $prayer) {
+            $words = $says[(string) $prayer->value] ?? [];
+            if (! array_any($other->toks, static fn (Token $t): bool => isset($words[$t->word]))) {
+                continue;
+            }
+            $prayer->soft = true;
+            foreach ($prayer->value === 'dhuhr' ? $other->of(['time']) : [] as $time) {
+                $time->soft = $time->soft || ($time->unit === 'pm' && Text::same($time->value, 720));
+            }
+        }
+    }
+
+    /**
+     * "At least 5,000" that became "at most", "before Friday" that became "after": the numbers are right and the meaning is
+     * turned round. Only when each text has nothing but its own side.
+     */
+    private function turnedRound(Line $a, Book $from, Line $b, Book $to): void
+    {
+        foreach ($from->turned as $n => $sides) {
+            foreach ([0, 1] as $side) {
+                $here = self::limit($a, $from, $sides[$side]);
+                $there = $here === null ? null : self::limit($b, $to, $to->turned[$n][1 - $side]);
+                if ($there !== null && self::limit($a, $from, $sides[1 - $side]) === null && self::limit($b, $to, $to->turned[$n][$side]) === null) {
+                    $this->doubts[] = new Doubt('word', $here, $there, 'differs');
+
+                    return;
+                }
+            }
+        }
+    }
+
+    /** The first phrase of a list in a line. Not right behind a "not", and not a part of a fact: "before" a prayer. */
+    private static function limit(Line $line, Book $book, Phrases $phrases): ?Fact
+    {
+        foreach ($line->toks as $i => $t) {
+            $hit = $phrases->at($line->toks, $i);
+            if ($hit === null || $book->has('not', $line->toks[$i - 1]->word ?? '')
+                || array_any($line->every, static fn (Fact $f): bool => $f->kind !== 'not' && $line->span($f)[0] <= $i && $i < $line->span($f)[1])) {
+                continue;
+            }
+            $limit = $line->words('word', $i, $i + $hit[1]);
+            $limit->value = implode(' ', array_column(array_slice($line->toks, $i, $hit[1]), 'word'));
+
+            return $limit;
+        }
+
+        return null;
     }
 
     /** The same kind and the same unit. */

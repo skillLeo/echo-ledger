@@ -1902,6 +1902,138 @@
      "ثلاثين ألف ريال"
     ]
    ]
+  },
+  {
+   "id": "W96",
+   "name": "digits apart by a space may be two numbers: it waits",
+   "lang": "en",
+   "ear1": "we have 20 500 riyal notes",
+   "ear2": "we have 20 500 riyal notes",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 1,
+   "clear": 0,
+   "word": null,
+   "shown": "we have 20 500 riyal notes",
+   "facts": [
+    [
+     "held",
+     "amount",
+     20500,
+     20500,
+     "20 500 riyal"
+    ]
+   ]
+  },
+  {
+   "id": "W97",
+   "name": "a comma that belongs to a list: it waits",
+   "lang": "en",
+   "ear1": "boxes of 150 ,200 and 300",
+   "ear2": "boxes of 150 ,200 and 300",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 1,
+   "clear": 1,
+   "word": null,
+   "shown": "boxes of 150 ,200 and 300",
+   "facts": [
+    [
+     "held",
+     "number",
+     150200,
+     150200,
+     "150 ,200"
+    ],
+    [
+     "clear",
+     "number",
+     300,
+     300,
+     "300"
+    ]
+   ]
+  },
+  {
+   "id": "W98",
+   "name": "three zeros are no number of their own",
+   "lang": "en",
+   "ear1": "the price is 15 000 riyals",
+   "ear2": "the price is 15 000 riyals",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 1,
+   "word": null,
+   "shown": "the price is 15 000 riyals",
+   "facts": [
+    [
+     "clear",
+     "amount",
+     15000,
+     15000,
+     "15 000 riyals"
+    ]
+   ]
+  },
+  {
+   "id": "W99",
+   "name": "just now a thousand, in both",
+   "lang": "ar",
+   "ear1": "جانا تو ألف كرتون",
+   "ear2": "جانا تو ألف كرتون",
+   "confidence": {},
+   "came_from": "ear2",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 1,
+   "word": null,
+   "shown": "جانا تو ألف كرتون",
+   "facts": [
+    [
+     "clear",
+     "number",
+     1000,
+     1000,
+     "ألف"
+    ]
+   ]
+  },
+  {
+   "id": "W100",
+   "name": "before in one ear, after in the other: one more listen",
+   "lang": "en",
+   "ear1": "I need it before Friday",
+   "ear2": "I need it after Friday",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 1,
+   "word": [
+    "before",
+    "after"
+   ],
+   "shown": "I need it before Friday",
+   "facts": [
+    [
+     "held",
+     "word",
+     "before",
+     "after",
+     "before"
+    ],
+    [
+     "clear",
+     "weekday",
+     "friday",
+     "friday",
+     "Friday"
+    ]
+   ]
   }
  ]
 }

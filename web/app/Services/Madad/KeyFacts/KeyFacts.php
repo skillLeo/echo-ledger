@@ -133,7 +133,7 @@ final class KeyFacts
 
     /**
      * Urdu "kal" is yesterday or tomorrow. The verb tells which one, first the verb of its own part of the line. Null =
-     * ask, do not guess.
+     * ask, do not guess. A line without a "kal" gives its tense: پیر کو بات ہوئی تھی was a Monday that is over.
      */
     public static function whichDay(string $text, ?string $lang = null): ?string
     {
@@ -141,9 +141,14 @@ final class KeyFacts
         $toks = Text::tokens($text, $lang);
         $verbs = Lists::all()->kal;
         $k = array_find_key($toks, static fn (Token $t, int $n): bool => (Book::for($lang)->at('day', $toks, $n)[0] ?? '') === 'kal');
-        $next = $toks[($k ?? 0) + 1] ?? null;
-        if ($k === null || ($next !== null && trim($next->gap) === '' && isset($verbs['unclear_after'][Text::fold($next->word, 'ur')]))) {
-            return null; // nothing to decide without a "kal"; کل کی میٹنگ, کل سے
+        if ($k === null) {
+            $says = static fn (string $kind): bool => array_any($toks, static fn (Token $t): bool => isset($verbs[$kind][Text::fold($t->word, 'ur')]));
+
+            return $says('future') === $says('past') ? null : ($says('future') ? 'tomorrow' : 'yesterday');
+        }
+        $next = $toks[$k + 1] ?? null;
+        if ($next !== null && trim($next->gap) === '' && isset($verbs['unclear_after'][Text::fold($next->word, 'ur')])) {
+            return null; // کل کی میٹنگ, کل سے
         }
         $mark = static fn (Token $t): bool => preg_match('/[,،.!?؟;؛۔]/u', $t->gap) === 1;
         $from = $k;

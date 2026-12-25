@@ -146,7 +146,7 @@ final class NoteCheck
             return $this->currencies;
         }
         $named = [];
-        foreach ($this->lines as $line) {
+        foreach ($this->lines as $n => $line) {
             $lang = self::languageOf($line, $this->call);
             $book = Book::for($lang);
             $toks = Text::tokens($line, $lang);
@@ -155,6 +155,10 @@ final class NoteCheck
                 $dual = $hit === null ? $book->at('currency_dual', $toks, $i) : null;
                 if ($hit !== null || $dual !== null) {
                     $named[(string) ($hit[0] ?? $dual[0][0])] = true;
+                } elseif (isset($book->lateMoney['words'][$toks[$i]->word])) { // "32,000 reels" names riyals, "30 reels" does not
+                    foreach ($this->heardIn($n)[0] as $f) {
+                        $named += $f->kind === 'amount' && $f->unit !== null ? [$f->unit => true] : [];
+                    }
                 }
             }
         }
