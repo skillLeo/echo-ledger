@@ -68,6 +68,16 @@ function withoutRealKeys(incoming) {
   for (const name of KEYS) if (headers[name] !== undefined && !isMadeUp(headers[name])) [headers[name], real] = [LEFT_OUT, true];
   return { headers, url, real };
 }
+/**
+ * A text of a stream as it is kept: written again from what it says, so that no spelling of a key gets past, and without
+ * any key that may be a real one. A text that is no JSON may hold one too.
+ */
+function withoutRealKey(text) {
+  if (text === '') return text;
+  const said = jsonOf(Buffer.from(text));
+  if (said === undefined) return '(left out: no JSON)';
+  return JSON.stringify(said, (name, value) => (name === 'api_key' && !isMadeUp(String(value)) ? LEFT_OUT : value));
+}
 /** Where a test talks to the program itself. No vendor has such a path. */
 const OWN = '/_pretend/';
 
@@ -260,8 +270,9 @@ export class PretendEngines {
         try {
           if (!stream) open(isText ? bytes.toString('utf8') : null);
           else if (isText) {
-            texts.push(bytes.toString('utf8'));
-            stream.text(texts.at(-1));
+            const text = bytes.toString('utf8');
+            texts.push(withoutRealKey(text));
+            stream.text(text);
           } else {
             sound.push(bytes);
             stream.sound(bytes);
@@ -329,7 +340,7 @@ export class PretendEngines {
       const asked = text === null ? undefined : jsonOf(Buffer.from(text));
       const key = typeof asked?.api_key === 'string' ? asked.api_key : '';
       const real = key && !isMadeUp(key);
-      texts.push(real ? text.replaceAll(key, LEFT_OUT) : text ?? '');
+      texts.push(withoutRealKey(text ?? ''));
       if (real || realKey) return end({ tokens: [], error_code: 500, error_type: 'pretend', error_message: NOT_MADE_UP });
       if (asked === null || typeof asked !== 'object') return end(engine.asMessage(engine.wrong('the first message is not a JSON object')));
       if (refused) return end(engine.asMessage(refused));

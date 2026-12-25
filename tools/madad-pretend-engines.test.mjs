@@ -852,8 +852,15 @@ describe('the pretend engines', () => {
       assert.equal(await why({ api_key: undefined }), 401);
       for (const changes of [{ model: 'stt-async-v6' }, { audio_format: 'auto' }, { sample_rate: undefined }, { language_hints: ['xx'] }, { max_endpoint_delay_ms: 100 }, { context: { terms: 'Khan' } }, { enable_endpoint_detection: 'yes' }, { translation: { type: 'one_way' } }]) assert.equal(await why(changes), 400, JSON.stringify(changes));
       for (const first of ['no json', 'null', '7', Buffer.alloc(10)]) assert.equal(await why({}, first), 400);
-      assert.equal(await why({ api_key: 'c0ffee-a-real-one' }), 500);
-      assert.deepEqual(engines.holding('c0ffee'), []);
+      const real = 'c0ffee-a-real-one';
+      assert.equal(await why({ api_key: real }), 500);
+      assert.equal(await why({}, JSON.stringify({ ...SAY, api_key: real }).replace('c0ffee', '\\u00630ffee')), 500, 'written with an escape');
+      await why({ api_key: [real] });
+      await why({ api_key: undefined, more: { api_key: real } });
+      await why({}, `{"api_key": "${real}"`);
+      await why({}, `{"api_key": "${real}", "api_key": "${KEY}"}`);
+      await speak([JSON.stringify({ api_key: real })]);
+      for (const text of [real, '0ffee-a-real']) assert.deepEqual(engines.holding(text), []);
       const { answers } = await speak([pcm(1), '{"type":"dance"}']);
       assert.equal(answers.at(-1).error_code, 400);
     });
