@@ -58,6 +58,10 @@ impl Known {
         is_other
     }
 
+    pub fn not_before(&mut self, at_ms: u64) {
+        self.since_ms = self.since_ms.max(at_ms);
+    }
+
     /// Both sides with what is known of their country and time zone, and the time of day (`wall` at `wall_at_ms`).
     pub fn call(&self) -> Option<&CallState> {
         self.call.as_ref()

@@ -466,7 +466,7 @@ impl Call {
 
     fn line(&mut self, id: &str, text: &str) {
         self.texts.insert(id.into(), text.into());
-        self.facts.line(&serde_json::from_value(line(id, text)).expect("a line"));
+        self.facts.line(&serde_json::from_value(line(id, text)).expect("a line"), true);
     }
 
     fn card(&mut self, card: &Value) {
@@ -928,7 +928,7 @@ async fn play(story: &str, claude: &Claude, key: Arc<Shared<Option<Secret>>>, is
             call.pack(&pack_with(&json!([a_rule()])));
         } else if let Some(line) = data.get("line") {
             call.texts.insert(line["id"].as_str().unwrap().into(), line["shown"]["text"].as_str().unwrap().into());
-            call.facts.line(&serde_json::from_value(line.clone()).expect("a line"));
+            call.facts.line(&serde_json::from_value(line.clone()).expect("a line"), true);
         } else if message["type"] == "check.card" {
             call.card(&data["card"]);
             let begin = Instant::now();
@@ -1131,7 +1131,9 @@ async fn a_sentence_never_comes_twice_in_a_row() {
     assert_eq!((one.why_not(), two.why_not()), (Some(WhyNot::Same), Some(WhyNot::Same)));
     let texts = HashSet::from([text(&one), text(&two), first_line(KEEP)]);
     assert_eq!(texts.len(), 3);
-    assert_eq!((one.command_id(), two.command_id()), (Some("cmd-1"), Some("cmd-2")));
+    // Both run at the same moment, and each answer names its own tap.
+    let taps: HashSet<_> = [one.command_id(), two.command_id()].into();
+    assert_eq!(taps, HashSet::from([Some("cmd-1"), Some("cmd-2")]));
 }
 
 // ---- all rules of the person, every time

@@ -1215,7 +1215,13 @@ about who, which call or which file it is. relay.toml, `[again]`.
 what a number is for (docs/MADAD_CHECKS.md); it has 1.2 seconds and is asked only while the server names `first_look` in
 `asks`, there is room at its company, and the call has money. Without its answer the code decides alone, and stays quiet more
 often. When another file is opened, everything of the old one goes at once: its cards, its pack, and every question that is
-on its way. The checks pause with `call.state` `checks`; what is said meanwhile is remembered.
+on its way. The checks pause with `call.state` `checks`; what is said meanwhile is remembered. While they are `off` no card and no sentence
+is said again to a new connection; that comes when they are on again.
+
+**The sentence to say** is for a line that counts: its `line.settled` has come, no `not` and no `yesno` in it is open, and it is no
+echo (contract, rule 5). It may be asked for at `line.final`; then it stays here until the line counts, 8 seconds at most, and
+when the words changed meanwhile it is asked for anew. A line whose `not` stays in doubt is never answered: "Help me" is then
+about their line before it.
 
 **Agreed in the call.** It needs the right `agreed`, and `checks` too, which say what a price is for. The rules are those of the
 contract (section 6.3, services/madad-agreed); a call without a file can collect points, and only one with a file is read back.
@@ -1266,12 +1272,17 @@ the call: the names of languages, engines and jobs are the relay's own, and a la
 Each has the `call` of its record, once the app has named one, and none has `seq`, `at_ms` or `rev`: the app numbers what
 it passes on.
 
-- `ready` `{"resumed", "rights", "sound", "sentences"?}`: `rights` are the ones that count, `sound` whether sound is wanted at
+- `ready` `{"resumed", "rights", "sound", "sentences"?, "pack"?}`: `rights` are the ones that count, `sound` whether sound is wanted at
   all. `sentences: "off"`: nobody can write a sentence now; missing means on, so each `ready` begins it anew.
 - `sentences` `{"state": "off" | "on"}`: the same when it changes after `ready`, once each way. `off` while the ticket has no
   right `sentences`, the server gives no key for the models or has every kind that writes switched off (`sentence`,
   `short_reply`, `answer` in `asks`), or their money or that of the call or of the month is used up. A company that is busy for
   a moment does not count. The app puts it into `call.state.sentences`, so no window sends a question that nobody can answer.
+- `pack` `{"state": "none" | "reading" | "ready"}`: what the checks have of the file of this call, whenever it changes; the first
+  one stands in `ready`, and missing there means `none`. `reading`: the server was asked for it. `ready`: every price is compared
+  with it. `none`: no file is open here, the server cannot be reached, or nobody can read what it gives; the relay asks again,
+  after 1 second and then after twice as long each time, 30 seconds at most. An old pack counts while a newer one is on its way.
+  The app says in `call.state.pack` never more than this: without `ready` no window says "Nothing to fix" (contract, section 6.4).
 - `result` `{"line_id", "text", "of", "data"}`: `text` is the exact `heard` it was made from; when the line says something
   else by now, the app drops the result.
   - `of: "ear2"`: `data` is what the app's keeper takes for a settled line: `shown`, `ears`, `ear2` and `facts`

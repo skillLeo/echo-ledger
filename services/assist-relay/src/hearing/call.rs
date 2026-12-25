@@ -501,6 +501,7 @@ impl Call {
         self.agreed.say_again();
         let (rights, sound) = (self.claims.allowed(), self.claims.allows_sound());
         let sentences = (!self.checks.sentences()).then_some("off");
+        let pack = self.checks.file_now();
         self.send(
             Reply::Ready {
                 call: self.record.as_deref(),
@@ -508,6 +509,7 @@ impl Call {
                 rights,
                 sound,
                 sentences,
+                pack,
             }
             .text(),
         )
@@ -631,6 +633,12 @@ impl Call {
             let (call, state) = (self.record.as_deref(), if can_write { "on" } else { "off" });
             let reply = Reply::Sentences { call, state }.text();
             self.send(reply).await;
+        }
+        if self.wire.is_some()
+            && let Some(state) = self.checks.file_changed()
+        {
+            let call = self.record.as_deref();
+            self.send(Reply::Pack { call, state }.text()).await;
         }
         self.go_on_agreeing();
         // Nobody knows yet which record this connection is about.

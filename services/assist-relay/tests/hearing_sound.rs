@@ -531,6 +531,7 @@ async fn a_ticket_for_a_call_of_somebody_else_an_old_and_a_replaced_one_open_not
             call: "c_1".into(),
             seq: 0,
             at_ms: 0,
+            file: Vec::new(),
         };
         assert_eq!(
             stranger.next().await,
@@ -1326,6 +1327,7 @@ async fn what_the_server_takes_from_a_ticket_counts_for_all_before_it_and_for_ca
         call: "c_1".into(),
         seq: 0,
         at_ms: 0,
+        file: Vec::new(),
     };
     let close = json!({"type": "close", "code": 4401, "reason": "ticket_refused"});
     assert_eq!(app.next().await, close);
@@ -1830,6 +1832,7 @@ async fn open(
         call: "c_1".into(),
         seq: 0,
         at_ms: 0,
+        file: Vec::new(),
     })
 }
 

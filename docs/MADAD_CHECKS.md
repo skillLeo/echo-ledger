@@ -14,6 +14,7 @@ Pure code for one call: no clock, no network, no thread, no log. The relay bring
 impl Checks {
     pub fn new() -> Self;
     pub fn state(&mut self, s: &CallState) -> Vec<Out>;          // every call.state
+    pub fn left_the_old_file(&mut self, at_ms: u64);             // when it was closed, if that is later than the last call.state
     pub fn pick(&self) -> u32;                                   // number of the file choice: ask the server for the pack with it
     pub fn pack(&mut self, pick: u32, p: Pack) -> Vec<Out>;      // a pack of another pick is dropped
     pub fn line(&mut self, l: &Line) -> (Step, Vec<Out>);        // every message with a finished line

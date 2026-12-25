@@ -141,6 +141,12 @@ impl Checks {
         out
     }
 
+    /// The file before this one was open until then. The last `call.state` can be older than that, and a line that ended before was
+    /// not said about the new file.
+    pub fn left_the_old_file(&mut self, at_ms: u64) {
+        self.known.not_before(at_ms);
+    }
+
     /// The number of the file choice. The pack is asked for with it: open one file, another, and the first one again are three.
     pub fn pick(&self) -> u32 {
         self.pick
