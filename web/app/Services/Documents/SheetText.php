@@ -182,7 +182,9 @@ final class SheetText
         } catch (UnexpectedValueException $stopped) {
             return new SheetFile($stopped->getMessage());
         } finally {
-            @unlink($path);
+            if (is_file($path)) {
+                unlink($path);
+            }
             libxml_clear_errors();
             libxml_use_internal_errors($errors);
         }
@@ -852,9 +854,10 @@ final class SheetText
         $part = $marks['tiny'] || array_filter($marks['inks'], fn (?array $ink): bool => self::same($ink, $style['paper']) !== false) !== [];
         // A colour nobody told us (`same` is null) can be the paper's: then the person looks.
         $exact = $read['exact'] && $same !== null && ! $part && ! ($cell['formula'] && ($formulas || $this->worksOut));
-        unset($read['colour']);
+        $wide = $read['signs'] ?? self::wide($read['text']);
+        unset($read['colour'], $read['signs']);
 
-        return ['exact' => $exact, 'hidden' => $read['hidden'] || $style['tiny'] || ($same === true && ! $white), 'white' => $white, 'wide' => self::wide($read['text']) * $style['size']] + $read;
+        return ['exact' => $exact, 'hidden' => $read['hidden'] || $style['tiny'] || ($same === true && ! $white), 'white' => $white, 'wide' => $wide * $style['size']] + $read;
     }
 
     /** About how many digits wide a text is: a comma and a space are half a digit, a capital letter is a little more. */

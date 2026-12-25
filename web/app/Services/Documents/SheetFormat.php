@@ -15,11 +15,12 @@ use DateTimeZone;
  */
 final class SheetFormat
 {
-    /** The formats Excel knows by number and does not write into the file (the ones that differ by country are left out). */
+    /** The formats Excel knows by number and does not write into the file (the ones that differ by country are left out; 14 and 22
+     *  are the country's own short date, of which this is the shortest). */
     private const BUILT_IN = [
         0 => 'General', 1 => '0', 2 => '0.00', 3 => '#,##0', 4 => '#,##0.00', 9 => '0%', 10 => '0.00%', 11 => '0.00E+00', 12 => '# ?/?', 13 => '# ??/??',
-        14 => 'yyyy-mm-dd', 15 => 'd-mmm-yy', 16 => 'd-mmm', 17 => 'mmm-yy', 18 => 'h:mm AM/PM', 19 => 'h:mm:ss AM/PM', 20 => 'h:mm', 21 => 'h:mm:ss',
-        22 => 'yyyy-mm-dd h:mm', 37 => '#,##0;(#,##0)', 38 => '#,##0;[Red](#,##0)', 39 => '#,##0.00;(#,##0.00)', 40 => '#,##0.00;[Red](#,##0.00)',
+        14 => 'm/d/yyyy', 15 => 'd-mmm-yy', 16 => 'd-mmm', 17 => 'mmm-yy', 18 => 'h:mm AM/PM', 19 => 'h:mm:ss AM/PM', 20 => 'h:mm', 21 => 'h:mm:ss',
+        22 => 'm/d/yyyy h:mm', 37 => '#,##0;(#,##0)', 38 => '#,##0;[Red](#,##0)', 39 => '#,##0.00;(#,##0.00)', 40 => '#,##0.00;[Red](#,##0.00)',
         41 => '#,##0;(#,##0);"-"', 42 => '#,##0;(#,##0);"-"', 43 => '#,##0.00;(#,##0.00);"-"', 44 => '#,##0.00;(#,##0.00);"-"',
         45 => 'mm:ss', 46 => '[h]:mm:ss', 47 => 'mm:ss.0', 48 => '##0.0E+0', 49 => '@',
     ];
@@ -71,8 +72,8 @@ final class SheetFormat
 
     /**
      * @param  string|null  $code  null for a format we do not know
-     * @return array{kind: string, text: string, value: int|float|string|null, exact: bool, hidden: bool, colour: string|null} `colour`: the
-     *                                                                                                                         one the format gives the number instead of its cell's (white, color12)
+     * @return array{kind: string, text: string, value: int|float|string|null, exact: bool, hidden: bool, colour: string|null, signs?: float} `colour`: the
+     *                                                                                                                                        one the format gives the number instead of its cell's (white, color12); `signs`: how many signs a day or a time takes there
      */
     public static function show(float $number, ?string $code, bool $since1904 = false): array
     {
@@ -127,7 +128,7 @@ final class SheetFormat
             }
         }
         if ($times !== [] && ! $plain) {
-            return ['colour' => $colour] + self::date($number, $times, $exact, $since1904);
+            return ['colour' => $colour] + self::date($number, $times, $exact, $since1904, mb_strlen($before) / 2);
         }
         // Nothing for a digit: the cell is empty to the eye, or shows only the format's words.
         if ($places === '' && ! $plain) {
@@ -192,11 +193,13 @@ final class SheetFormat
      * A day and a time from a number of days, with what the format shows of them.
      *
      * @param  list<string>  $times  the format's letter groups in their order
-     * @return array{kind: string, text: string, value: int|float|string|null, exact: bool, hidden: bool}
+     * @param  float  $signs  how many signs what stands between them takes
+     * @return array{kind: string, text: string, value: int|float|string|null, exact: bool, hidden: bool, signs?: float}
      */
-    private static function date(float $number, array $times, bool $exact, bool $since1904): array
+    private static function date(float $number, array $times, bool $exact, bool $since1904, float $signs): array
     {
         $day = $month = $year = $week = $clock = $seconds = false;
+        $shape = '';
         $whole = null;
         foreach ($times as $i => $group) {
             $minutes = strlen($group) < 3 && (str_starts_with($times[$i - 1] ?? '', 'h') || ($times[$i - 1] ?? '') === '[h' || str_starts_with($times[$i + 1] ?? '', 's'));
@@ -208,6 +211,9 @@ final class SheetFormat
                 default => $clock = true,
             };
             $seconds = $seconds || $group[0] === 's' || $group === '[s';
+            // The same in PHP's letters: 3 or 03, Mar or March.
+            $long = min(4, strlen($group)) - 1;
+            $shape .= $minutes && $group[0] === 'm' ? 'i' : (['y' => 'yyYY', 'm' => 'nmMF', 'd' => 'jdDl', 'h' => 'GHHH', 's' => 'ssss'][$group[0]][$long] ?? '');
         }
         $all = (int) round($number * 86_400);
         $days = intdiv($all, 86_400) + ($since1904 ? 1462 : 0);
@@ -233,6 +239,8 @@ final class SheetFormat
         };
         $time = $clock ? sprintf('%02d:%02d', intdiv($all, 3600) % 24, intdiv($all, 60) % 60).($seconds ? sprintf(':%02d', $all % 60) : '') : '';
 
-        return ['kind' => SheetCell::DATE, 'text' => trim($date.' '.$time), 'value' => null, 'exact' => $exact && ($day || ! $week), 'hidden' => false];
+        $signs += strlen($at->setTime(0, 0, $all % 86_400)->format($shape));
+
+        return ['kind' => SheetCell::DATE, 'text' => trim($date.' '.$time), 'value' => null, 'exact' => $exact && ($day || ! $week), 'hidden' => false, 'signs' => $signs];
     }
 }

@@ -72,9 +72,11 @@ function hiddenPlaces(SheetFile $file): array
 }
 
 const PRICE_STYLES = '<numFmts><numFmt numFmtId="164" formatCode="#,##0 &quot;SAR&quot;"/><numFmt numFmtId="165" formatCode="&quot;5000&quot;"/></numFmts>'
-    .'<fonts><font/><font><color rgb="FFFFFFFF"/></font><font><color theme="0"/></font><font><sz val="1"/></font></fonts>'
+    .'<fonts><font><sz val="11"/></font><font><color rgb="FFFFFFFF"/></font><font><color theme="0"/></font><font><sz val="1"/></font></fonts>'
     .'<fills><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF203040"/></patternFill></fill></fills>'
-    .'<cellXfs><xf numFmtId="0"/><xf numFmtId="164"/><xf numFmtId="165"/><xf numFmtId="14"/><xf numFmtId="9"/><xf numFmtId="0" fontId="1"/><xf numFmtId="0" fontId="2" fillId="2"/><xf numFmtId="0" fontId="3"/></cellXfs>';
+    .'<cellStyleXfs><xf numFmtId="0" fontId="0"/></cellStyleXfs><cellXfs><xf numFmtId="0"/><xf numFmtId="164"/><xf numFmtId="165"/><xf numFmtId="14"/><xf numFmtId="9"/><xf numFmtId="0" fontId="1"/><xf numFmtId="0" fontId="2" fillId="2"/><xf numFmtId="0" fontId="3"/></cellXfs>'
+    // As Excel writes it into every file: which of the styles is the normal one.
+    .'<cellStyles><cellStyle xfId="0" builtinId="0"/></cellStyles>';
 
 it('gives each cell with its place, as a person sees it', function () {
     $file = SheetText::read(workbookFile([
@@ -92,14 +94,15 @@ it('gives each cell with its place, as a person sees it', function () {
 });
 
 it('confirms only the value a cell shows', function (string $place, int|float|string $value, bool $yes) {
+    $columns = '<cols><col min="11" max="11" width="8" customWidth="1"/></cols>';
     $file = SheetText::read(workbookFile(pricesSheet('<row r="1">'.cellXml('A1', 5000, 1).cellXml('B1', 5000, 2).cellXml('C1', 0.15, 4).cellXml('D1', 46096, 3).cellXml('E1', -5000)
-        .cellXml('F1', 0, 0, 's').cellXml('G1', 5000, 5).'<c r="H1"><f>NOW()</f></c><c r="I1"><f>A1+1000</f><v>6000</v></c>'.cellXml('J1', '#REF!', 0, 'e').'</row>'), PRICE_STYLES, ['السعر ٥٬٠٠٠ ريال، الطلب 05512']));
+        .cellXml('F1', 0, 0, 's').cellXml('G1', 5000, 5).'<c r="H1"><f>NOW()</f></c><c r="I1"><f>A1+1000</f><v>6000</v></c>'.cellXml('J1', '#REF!', 0, 'e').cellXml('K1', 46096, 3).'</row>', $columns), PRICE_STYLES, ['السعر ٥٬٠٠٠ ريال، الطلب 05512']));
     expect($file->cell($place)->confirms($value))->toBe($yes);
 })->with([
     ['Prices!A1', 5000, true], ['Prices!A1', 500, false], ['Prices!A1', '5000', true],
     'a format that shows 5000 for any number' => ['Prices!B1', 5000, false],
     ['Prices!C1', 15, true], ['Prices!C1', 0.15, false],
-    ['Prices!D1', '2026-03-15', true], ['Prices!D1', 2026, false],
+    ['Prices!D1', '2026-03-15', true], ['Prices!D1', 2026, false], 'a date without room: ######' => ['Prices!K1', '2026-03-15', false],
     'a number below zero' => ['Prices!E1', -5000, true], 'without its sign' => ['Prices!E1', 5000, false],
     'a number in words' => ['Prices!F1', 5000, true], 'a code' => ['Prices!F1', '05512', true], 'a code without its zero' => ['Prices!F1', 5512, false],
     'white on white' => ['Prices!G1', 5000, false],
@@ -287,6 +290,16 @@ it('confirms no number a person does not see for its row or its column', functio
     'all rows of no height but this one' => ['<sheetFormatPr defaultRowHeight="0" customHeight="1"/>', 'ht="15"', false, true],
     'a number wider than its column: ####' => ['<cols><col min="2" max="2" width="5"/></cols>', '', false, false],
     'as narrow, but joined with the next one' => ['<cols><col min="2" max="2" width="5"/></cols>', '', false, true, '<mergeCells><mergeCell ref="B4:C4"/></mergeCells>'],
+]);
+
+it('gives a date the room its format takes', function (string $code, float $width, bool $confirms) {
+    $file = SheetText::read(workbookFile(pricesSheet('<row r="1">'.cellXml('A1', 46096, 1).'</row>', "<cols><col min=\"1\" max=\"1\" width=\"{$width}\"/></cols>"), '<numFmts><numFmt numFmtId="170" formatCode="'.$code.'"/></numFmts>'
+        .'<fonts><font><sz val="11"/></font></fonts><cellStyleXfs><xf/></cellStyleXfs><cellXfs><xf/><xf numFmtId="170"/></cellXfs><cellStyles><cellStyle xfId="0" builtinId="0"/></cellStyles>'));
+    expect($file->cell('Prices!A1')->confirms('2026-03-15'))->toBe($confirms);
+})->with([
+    // The widths Excel gives a column that fits its dates.
+    'day first' => ['dd/mm/yyyy', 10.7109375, true], 'month first' => ['m/d/yyyy', 9.7109375, true], 'a short year' => ['d/m/yy', 7.7109375, true], 'the month in letters' => ['d\-mmm\-yy', 9.7109375, true],
+    'day first in the usual width: ########' => ['dd/mm/yyyy', 9.14, false], 'the whole month in the usual width' => ['d mmmm yyyy', 9.14, false],
 ]);
 
 it('counts a column in the letters of the file\'s own normal style', function (string $fonts, string $styles, bool $confirms) {
