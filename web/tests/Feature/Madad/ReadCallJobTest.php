@@ -357,6 +357,24 @@ it('never leaves a price with a thing when its line is about another thing by no
     expect(readJobFacts($w))->toBe(['app-price 3000 offered', 'website-price 5000 '.($isRight ? 'agreed' : 'accepted')]);
 })->with(['nobody looked at it yet' => [false], 'the person said it is right' => [true]]);
 
+it('gives each of two prices to the other thing when their names are put right, and back', function () {
+    $w = readJobCall(readJobFile(), [['Me', 'The website is five thousand riyals, the app is three thousand riyals.'], ['Client', 'I must think about it.']]);
+    readJobRun();
+    $asHeard = ['app-price 3000 offered', 'website-price 5000 offered'];
+    $asSaid = ['app-price 5000 offered', 'website-price 3000 offered'];
+    expect(readJobFacts($w))->toBe($asHeard);
+
+    foreach ([1, 2] as $time) {
+        app(TranscriptEditor::class)->replace($w['transcript']->refresh(), 'The website is five thousand riyals, the app is', 'The app is five thousand riyals, the website is');
+        readJobRun();
+        expect(readJobFacts($w))->toBe($asSaid, "put right, time $time");
+        app(TranscriptEditor::class)->replace($w['transcript']->refresh(), 'The app is five thousand riyals, the website is', 'The website is five thousand riyals, the app is');
+        readJobRun();
+        expect(readJobFacts($w))->toBe($asHeard, "back, time $time");
+    }
+    expect($this->model->asked)->toBe(1)->and(ClientFact::query()->count())->toBe(4);
+});
+
 it('gives a deal back when the yes to it was changed by mistake and is put back', function (bool $isRight) {
     $w = readJobCall(readJobFile());
     readJobRun();

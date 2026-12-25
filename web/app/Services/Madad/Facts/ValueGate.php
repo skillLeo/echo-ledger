@@ -188,6 +188,31 @@ final class ValueGate
     }
 
     /**
+     * Where the values stand that a claim of this kind with this quote can mean, and where the others of their kind stand in
+     * its line. Both are empty for a kind that has no value of its own.
+     *
+     * @return array{0: list<array{0: int, 1: int}>, 1: list<array{0: int, 1: int}>} in characters
+     */
+    public static function places(Span $quote, string $kind): array
+    {
+        $line = isset(self::WANTED[$kind]) ? self::withMore($quote, $kind, [], null)->line : $quote->line;
+        foreach (self::WANTED[$kind] ?? [] as $kinds) {
+            $found = array_filter($line->facts(), static fn (Fact $fact): bool => in_array($fact->kind, $kinds, true) && $quote->holds($fact->start, $fact->end));
+            if ($found === []) {
+                continue;
+            }
+            // "Ten pages for 5,000": how many there are is no other price.
+            $isOther = static fn (Fact $fact): bool => ! $quote->holds($fact->start, $fact->end)
+                && (in_array($fact->kind, array_diff($kinds, ['number']), true) || ($fact->kind === 'number' && (in_array($kind, self::MONEY, true) ? self::isSum($fact->value) : in_array('number', $kinds, true))));
+            $places = static fn (array $facts): array => array_values(array_map(static fn (Fact $fact): array => [$fact->start, $fact->end], $facts));
+
+            return [$places($found), $places(array_filter($line->facts(), $isOther))];
+        }
+
+        return [[], []];
+    }
+
+    /**
      * The sentence ends with a question mark, and the question is about this. "It is 5,000 riyals, shall I send you the
      * offer?" asks about the offer: the price stands.
      */
@@ -522,10 +547,9 @@ final class ValueGate
         }
         $line = $here->line;
         $lang = $line->lang();
-        $isYear = $value >= 1990 && $value <= 2099 && $value != 2000;
         $sentence = $here->sentence(PHP_INT_MAX);
         $phone = array_filter($line->facts(), static fn (Fact $f): bool => $f->kind === 'code' && $sentence->touches($f->start, $f->end)) !== [];
-        if ($value < 100 || $isYear || $phone) {
+        if (! self::isSum($value) || $phone) {
             return true;
         }
         $after = mb_substr($line->text, $here->to, $here->clause()->to - $here->to, 'UTF-8');
@@ -537,6 +561,12 @@ final class ValueGate
 
         return $next !== null && ! ($lang === 'ar' && PlainWords::hasArticle($next->word))
             && ! array_filter(Words::spans('after_price', $after, $lang), static fn (array $span): bool => $span[0] === $next->start);
+    }
+
+    /** Not small, and no year. */
+    private static function isSum(mixed $value): bool
+    {
+        return (is_int($value) || is_float($value)) && $value >= 100 && ($value < 1990 || $value > 2099 || $value == 2000);
     }
 
     /** "Three thousand deposit", "بیس ہزار ابھی", "تیس ہزار یکم کو": when or as what it is paid, no thing that is counted. */
