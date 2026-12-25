@@ -779,6 +779,64 @@ final class ProjectFacts
     }
 
     /**
+     * Takes a version back: it stays readable and is agreed no more, and the client's page shows nothing of it. A fact it had
+     * closed is again what it was before the read back, a yes that waits for the person; one they said "Right" to is their
+     * own word and stays.
+     *
+     * @return bool false when it was taken back before, and nothing changed
+     */
+    public function takeBack(string $agreementId): bool
+    {
+        return $this->saving(function () use ($agreementId): bool {
+            $agreement = $this->one(ClientAgreement::class, $agreementId, lock: true);
+            if ($agreement->withdrawn_at !== null) {
+                return false;
+            }
+            $closed = $this->rows(ClientFact::class)->where(['agreement_id' => $agreement->id, 'status' => 'agreed', 'closed_by' => 'read_back'])->whereNull('confirmed_at');
+            foreach ($closed->lockForUpdate()->get() as $fact) {
+                $fact->update(['status' => 'accepted', 'closed_by' => null]);
+            }
+
+            return $agreement->update(['status' => 'withdrawn', 'withdrawn_at' => now()]);
+        });
+    }
+
+    /**
+     * Takes back all that one call agreed, in every version of it: up to the moment [$until], and in every file of its person
+     * that [$in] lets through, because another one may have been chosen since. Whose it is comes from the recording's own
+     * row, and which call an agreement is of from its lines: it names no recording that is filed elsewhere.
+     *
+     * @param  string|null  $until  as `at` stands in the lines
+     * @param  (Closure(string): bool)|null  $in  asked with the id of a file; null: in all of them
+     * @return array{id: string, version: int}|null the last of what it had agreed, also when it was taken back before
+     */
+    public static function takeBackOfCall(CaptureSession $recording, ?string $until = null, ?Closure $in = null): ?array
+    {
+        [$workspaceId, $userId] = [(int) $recording->workspace_id, (int) $recording->user_id];
+
+        return DB::transaction(function () use ($recording, $until, $in, $workspaceId, $userId): ?array {
+            $files = ClientAgreement::query()->withoutGlobalScopes([WorkspaceScope::class, OwnerScope::class])->where(['workspace_id' => $workspaceId, 'user_id' => $userId])
+                ->where('created_at', '>=', $recording->created_at)->distinct()->orderBy('client_id')->pluck('client_id')->all();
+            $made = [];
+            foreach ($in === null ? $files : array_filter($files, $in) as $file) {
+                $door = new self($file, $workspaceId, $userId);
+                $made = [...$made, ...$door->saving(function () use ($door, $recording, $until): array {
+                    $here = array_values(array_filter($door->agreements(), static fn (array $agreement): bool => ($agreement['lines']['call'] ?? null) === $recording->id
+                        && ($until === null || $agreement['lines']['at'] <= $until)));
+                    foreach ($here as $agreement) {
+                        $door->takeBack($agreement['id']);
+                    }
+
+                    return $here;
+                })];
+            }
+            usort($made, static fn (array $one, array $other): int => $other['lines']['at'] <=> $one['lines']['at']);
+
+            return $made === [] ? null : ['id' => $made[0]['id'], 'version' => $made[0]['version']];
+        }, self::ATTEMPTS);
+    }
+
+    /**
      * For the client's page and nothing else (the test of this door names its one caller): the newest sent version of one
      * agreement. The page is open to whoever has the link, also to somebody signed in to another account, so it never
      * opens this door. The ids are those of the link's own row: [$agreementId] is version 1.
