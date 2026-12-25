@@ -495,6 +495,63 @@ fn the_app_cannot_say_what_is_agreed() {
     assert!(!talk.has_green_card());
 }
 
+/// The relay is another one in the middle of the call, and the app says what it has.
+#[test]
+fn of_a_deal_from_before_only_the_names_of_its_points_count() {
+    let point = |id: &str, of: &str, more: Value| {
+        let value = json!({"kind": "amount", "value": 1, "unit": "SAR"});
+        let mut item = json!({"id": id, "version": 2, "topic": names_of(of), "deal": {"value": value, "proof": []}});
+        item.as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        item
+    };
+    let deal = |file: &str, items: &[Value]| json!({"state": "agreed", "agreed_at": "2027-01-05T10:00:20+03:00", "file_id": file, "items": items});
+    let keeps = |talk: &Talk| {
+        talk.agreed
+            .deal
+            .as_ref()
+            .map_or(Vec::new(), |deal| deal.keeps.clone())
+    };
+
+    let mut talk = Talk::new("en");
+    // Of another person, or nothing that can be read: it is nothing.
+    talk.send(
+        "agreed.changed",
+        &deal("p_sara", &[point("ag-7", "t-app", json!({}))]),
+    );
+    talk.send(
+        "agreed.changed",
+        &json!({"file_id": "p_james", "items": "all"}),
+    );
+    talk.send(
+        "agreed.changed",
+        &deal(
+            "p_james",
+            &[point("ag-1", "t-website", json!({"version": -1}))],
+        ),
+    );
+    assert!(keeps(&talk).is_empty());
+
+    talk.send(
+        "agreed.changed",
+        &deal("p_james", &[point("ag-1", "t-website", json!({}))]),
+    );
+    assert_eq!(
+        (talk.state(), &talk.deal["items"], keeps(&talk)),
+        ("none", &json!([]), vec!["ag-1".to_owned()])
+    );
+    assert!(!talk.has_green_card());
+
+    talk.read_out(OFFER);
+    talk.says(Side::Them, YES, Ear::Same);
+    assert_eq!(
+        (talk.state(), &talk.deal["items"][0]["version"]),
+        ("agreed", &json!(3))
+    );
+    assert!(keeps(&talk).is_empty() && talk.has_green_card());
+}
+
 #[test]
 fn a_corrected_line_or_fact_is_no_yes() {
     for kind in [

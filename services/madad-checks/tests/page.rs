@@ -20,5 +20,5 @@ fn the_example_of_the_page_gives_the_card_of_the_page() {
     let (step, _) = checks.line(&line("them-5", 250_000, "So it’s four thousand for everything, the website and the app, right?"));
     let out = talk::json(checks.look(&asked(step), Look::new(look)));
     let cards: Vec<String> = out.iter().filter_map(|out| Some(&out.get("card")?["item"])).filter(|card| cases::is_of_a_deal(card)).map(cases::describe).collect();
-    assert_eq!(cards, ["1 t-website: 5000 SAR > 4000 SAR for t-website + t-app"]);
+    assert_eq!(cards, ["1 website: 5000 SAR > 4000 SAR for website + mobile-app"]);
 }
