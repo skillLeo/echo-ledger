@@ -253,7 +253,7 @@ const LINES = {
   "why.busy": ["These calls are being prepared. Try again in a moment.", "يجري تجهيز هذه المكالمات. حاول مرة أخرى بعد لحظة.", "یہ کالز تیار کی جا رہی ہیں۔ تھوڑی دیر میں دوبارہ کوشش کریں۔"],
   "why.being_read": ["This call is being read right now. Answer again when it is done.", "تتم قراءة هذه المكالمة الآن. أجب مرة أخرى عند الانتهاء.", "یہ کال ابھی پڑھی جا رہی ہے۔ مکمل ہونے پر دوبارہ جواب دیں۔"],
   "why.no_such_voice": ["This call was changed meanwhile. Look at it again.", "تغيّرت هذه المكالمة في هذه الأثناء. راجعها مرة أخرى.", "اس دوران یہ کال بدل گئی ہے۔ دوبارہ دیکھیں۔"],
-  "why.ai_notes_off": ["AI notes are off for this project. Turn them on to read its calls.", "ملاحظات الذكاء الاصطناعي متوقفة لهذا المشروع. فعّلها لقراءة مكالماته.", "اس پروجیکٹ کے لیے AI نوٹس بند ہیں۔ اس کی کالز پڑھنے کے لیے انہیں آن کریں۔"],
+  "why.ai_notes_off": ["AI notes are off for this project. Turn them on to read its calls.", "ملاحظات الذكاء الاصطناعي متوقفة لهذا المشروع. فعّلها لقراءة مكالماته.", "اس پروجیکٹ کے لیے اے آئی نوٹس بند ہیں۔ اس کی کالز پڑھنے کے لیے انہیں آن کریں۔"],
   "why.ai_unavailable": ["Calls cannot be read right now.", "لا يمكن قراءة المكالمات الآن.", "کالز ابھی پڑھی نہیں جا سکتیں۔"],
   "why.ai_budget_reached": ["Your AI credits for this month are used up.", "نفد رصيد الذكاء الاصطناعي لهذا الشهر.", "اس مہینے کے AI کریڈٹس ختم ہو گئے۔"],
   "why.rule_changed": ["This rule was changed somewhere else. Look at it again.", "تغيّرت هذه التعليمة في مكان آخر. راجعها مرة أخرى.", "یہ ہدایت کہیں اور بدل دی گئی ہے۔ دوبارہ دیکھیں۔"],

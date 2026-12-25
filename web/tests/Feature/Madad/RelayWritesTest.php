@@ -14,6 +14,7 @@ use App\Services\InterfaceFlags;
 use App\Services\LibraryOrganiser;
 use App\Services\Madad\ProjectFacts;
 use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Database\Events\TransactionCommitted;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Database\Query\Grammars\SQLiteGrammar;
 use Illuminate\Log\Events\MessageLogged;
@@ -961,6 +962,21 @@ describe('one deal about points of two agreements', function (): void {
         $stands = ($this->stands)();
         expect([$stands['website']['Logo'], $stands['logo']['Logo']])->toBe(['700 SAR', '700 SAR'])->and($stands['website']['Website'])->toBe('4,900 SAR')
             ->and(array_filter($stands, static fn (array $points): bool => isset($points['Hosting'])))->toHaveCount(1);
+    });
+
+    it('starts again from the top when what it kept is taken back on the website in between', function (): void {
+        ($this->say)(4500, 700, '12:00')->assertJsonPath('saved', true);
+        $turns = 0;
+        Event::listen(TransactionCommitted::class, function () use (&$turns): void {
+            if (++$turns === 1) {
+                DB::table('client_agreements')->where(['root_id' => $this->website, 'version' => 2])->update(['withdrawn_at' => now()]);
+            }
+        });
+        // The logo goes and the website stays, so it asks for the locks first; then the website is gone too.
+        sendDeal(dealBody($this->call, [], '2027-01-05T11:13:00+03:00', ['keeps' => [dealKept('website', 'Website')]]))
+            ->assertOk()->assertJsonPath('saved', false)->assertJsonPath('version', 2);
+        expect($turns)->toBe(3)
+            ->and(($this->stands)())->toBe(['website' => [1, 'Website' => '5,000 SAR', 'First payment' => '50%'], 'logo' => [1, 'Logo' => '900 SAR']]);
     });
 
     it('locks the recordings of the other calls before the file, also when a point goes', function (): void {

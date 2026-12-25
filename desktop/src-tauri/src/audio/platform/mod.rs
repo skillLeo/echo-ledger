@@ -65,6 +65,28 @@ pub fn mic_in_use<'a>(devices: &'a [InputDevice], preferred: Option<&str>) -> Op
     }
 }
 
+/// The hands-free profile of Bluetooth sends 8,000 or 16,000 samples a second, squeezed for a telephone call.
+const HANDS_FREE_RATE: u32 = 16_000;
+
+/// Whether a microphone sends only telephone sound (pure): a Bluetooth headset in the hands-free profile. Another
+/// microphone may take 16,000 a second and take them well, and a rate the system does not say is no answer.
+pub fn is_telephone_sound(mic: &InputDevice, rate: Option<u32>) -> bool {
+    mic.bluetooth && rate.is_some_and(|rate| (1..=HANDS_FREE_RATE).contains(&rate))
+}
+
+/// How many samples a second the microphone sends, read from the system without opening it; none where it can't be read.
+pub fn mic_rate(mic: &InputDevice) -> Option<u32> {
+    #[cfg(windows)]
+    return windows::mic_rate(&mic.id);
+    #[cfg(target_os = "macos")]
+    return macos::mic_rate(&mic.id);
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        let _ = mic;
+        None
+    }
+}
+
 static PREFERRED_MIC: RwLock<Option<String>> = RwLock::new(None);
 
 /// The microphone the next stream opens (`inputDevice`); none follows the system default.

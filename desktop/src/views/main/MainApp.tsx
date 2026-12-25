@@ -94,6 +94,7 @@ import { lastViewsAccount, rememberViewsAccount, settleViewsAccount, useViewsAcc
 import { sourceAppLabel } from "../../lib/format";
 import { isMicNote } from "../../lib/controls";
 import { placeEnglish, placeText, setPeopleNames } from "../../lib/placeNames";
+import { setNumbersKept } from "../../lib/hintWords";
 import { retryAllWords } from "../../lib/retryWords";
 import { useHears } from "../../lib/hears";
 import type { HelpTab } from "../../v2/help/HelpV2";
@@ -232,6 +233,7 @@ export default function MainApp() {
   setNewNames(!!ui.flags.ca_names);
   // The projects' place by its new name while `md_people` is on (lib/placeNames.ts), before the page draws too.
   setPeopleNames(!!ui.flags.md_people);
+  setNumbersKept(!!ui.flags.gt_numbers);
   // UX-07 (v21_zoom): zoom like Chrome, in this window only. Off, the window is at 100% (main.tsx may have put a kept
   // zoom back before the flags were known). On: the kept zoom, the keys (⌘+ ⌘= ⌘− ⌘0, Ctrl elsewhere, the number pad's
   // too; the menu bar's own on a Mac), Ctrl + the wheel, and the menu bar's View items.

@@ -8,7 +8,8 @@ use App\Stt\KeytermPolicy;
 
 /**
  * The quiet line under a name that carries a number: the engines get the name without it, so the person knows what is
- * listened for. It asks the rule itself (KeytermPolicy::forEngines), so the line and what is sent never say two things.
+ * listened for. It asks the rule itself (KeytermPolicy::toSend), so the line and what is sent never say two things: no line
+ * while the server sends names as they are written.
  * The apps have the same line (desktop hintWords.ts, phone HintWords.kt).
  */
 final class HintLine
@@ -17,7 +18,7 @@ final class HintLine
     public static function for(?string $typed): ?string
     {
         $written = KeytermPolicy::sanitize([$typed]);
-        $sent = KeytermPolicy::forEngines([$typed]);
+        $sent = KeytermPolicy::toSend([$typed]);
         if ($sent === $written) {
             return null;
         }
@@ -37,7 +38,7 @@ final class HintLine
      */
     public static function forMany(array $terms): ?string
     {
-        $sent = array_map(fn (string $term): array => [$term, KeytermPolicy::forEngines([$term])], $terms);
+        $sent = array_map(fn (string $term): array => [$term, KeytermPolicy::toSend([$term])], $terms);
         $none = count(array_filter($sent, fn (array $one): bool => $one[1] === []));
         $part = count(array_filter($sent, fn (array $one): bool => $one[1] !== [] && $one[1] !== [$one[0]]));
         $lines = [

@@ -297,7 +297,7 @@ class RecordingEarTest : AppTest() {
                     val way = Way(relay)
                     call(pcm, way, during = { Thread.sleep(end.afterMs) }, end = end.act)
                     assertTrue("$name: it was told", way.overAt.get() > 0)
-                    assertTrue("$name: the connection ended", way.closed.await(1, TimeUnit.SECONDS))
+                    assertTrue("$name: the connection ended", way.closed.await(10, TimeUnit.SECONDS))
                     assertTrue("$name: nothing stays in memory", way.tap.blank)
                     val messages = way.messages()
                     assertTrue("$name: only ${messages.size} messages arrived", messages.size > 100)

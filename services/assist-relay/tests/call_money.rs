@@ -249,6 +249,29 @@ async fn a_newer_ticket_brings_the_checks_back_only_with_more_money() {
     assert!(spent(&relay) <= 3 * CENT);
 }
 
+/// The money is gone, and then the ticket loses its sound too: nothing is on, and nobody says so.
+#[tokio::test(start_paused = true)]
+async fn the_checks_are_on_again_only_when_the_ticket_allows_the_sound() {
+    let relay = relay();
+    never_agrees(&relay);
+    let mut app = App::with(&relay, CALL, with_cents(Some(1), CALL)).await;
+    for _ in 0..25 {
+        app.line(FOUR, "en", "").await;
+        app.pass(7_000).await;
+    }
+    assert_eq!(codes(&app), ["no_money"]);
+    let without_sound = CallClaims {
+        cents: Some(1),
+        ..claims(&["checks"], CALL, "user-1")
+    };
+    app.renew(&number(2, without_sound)).await;
+    app.pass(5_000).await;
+    assert_eq!(codes(&app), ["no_money"]);
+    app.renew(&number(3, with_cents(Some(3), CALL))).await;
+    app.pass(2_000).await;
+    assert_eq!(codes(&app), ["no_money", "resumed"]);
+}
+
 /// Our user picks another person in the middle of a call, again and again: every choice comes with a ticket of its own, and
 /// all of them together pay for one call.
 #[tokio::test(start_paused = true)]
