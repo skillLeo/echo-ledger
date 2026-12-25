@@ -1171,6 +1171,8 @@ while Madad in calls is switched off (MM-14d).
 - `most_asks` and `most_cents` count for one call and one kind, all its models together. A question that was sent counts, also
   without an answer. A question is sent only when what the kind has cost so far and the most this question can cost fit into
   `most_cents`. Reached: the kind is quiet for the rest of the call; the captions and the checks by code go on.
+- `fast`: only ever in `sentence`, and only as `true`. Then Claude Opus 5.5 is asked with `speed: "fast"`: sooner, for twice the
+  price. **Missing means no**: the question goes without `speed`, at the usual price. It is off until somebody switches it on.
 
 ### What the server asks itself
 

@@ -89,6 +89,25 @@ it('tells the relay each kind that is on, with its models and its limits, and ne
         ->and($given['sentence']['models'])->toBe(['claude-opus-5-5']);
 });
 
+it('names the fast way only for the sentences, and only once somebody has switched it on', function (): void {
+    $limits = ['models' => ['claude-opus-5-5'], 'timeout_ms' => 1500, 'most_asks' => 75, 'most_cents' => 130];
+    $this->steps->set('sentence', true, 1500, 75, 130, 1);
+    expect(($this->given)()['sentence'])->toBe($limits);
+    $this->steps->set('sentence', true, 1500, 75, 130, 1, true);
+    expect(($this->given)()['sentence'])->toBe([...$limits, 'fast' => true]);
+    $this->steps->set('sentence', true, 1500, 75, 130, 1);
+    expect(($this->given)()['sentence'])->toBe($limits);
+
+    // The other kinds have no such way, whatever is saved, and a word that is not exactly "yes" is a no.
+    $this->steps->set('short_reply', true, 1500, 75, 130, 1, true);
+    app(SettingsRepository::class)->set('madad.ask.short_reply', ['on' => true, 'timeout_ms' => 1500, 'most_asks' => 75, 'most_cents' => 130, 'fast' => true]);
+    expect(($this->given)()['short_reply'])->not->toHaveKey('fast');
+    foreach ([null, 1, 'true', 'on', []] as $broken) {
+        app(SettingsRepository::class)->set('madad.ask.sentence', ['on' => true, 'timeout_ms' => 1500, 'most_asks' => 75, 'most_cents' => 130, 'fast' => $broken]);
+        expect(($this->given)()['sentence'])->toBe($limits);
+    }
+});
+
 it('is gone from the relay\'s very next answer when it is switched off', function (): void {
     switchAsk('first_look', true, 1200, 1000, 15);
     switchAsk('sentence', true);
