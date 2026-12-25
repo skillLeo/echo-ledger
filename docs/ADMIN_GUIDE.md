@@ -1329,7 +1329,8 @@ plain words, so running it again is safe (`--dry-run` only counts them).
 - Clicks and saves in the console and here are limited too: 600 a minute per signed-in person, and 300 per network for
   signed-out visitors. When a large office behind one address gets "Too Many Requests" while signing in, raise the
   second one: `ECHOLEDGER_CONSOLE_GUEST_ACTIONS_PER_MINUTE` in `.env` (the first is
-  `ECHOLEDGER_CONSOLE_ACTIONS_PER_MINUTE`), then `php artisan config:cache`. A wrong line counts as none; never below 60.
+  `ECHOLEDGER_CONSOLE_ACTIONS_PER_MINUTE`), then `php artisan config:cache`. A wrong line counts as none; never below 60. The public website has a limit of its own,
+  300 pages a minute for one network: `ECHOLEDGER_SITE_REQUESTS_PER_MINUTE`.
 - The server answers only the address in `APP_URL` and builds every link from it: a wrong `APP_URL` makes every request
   fail with 400 (see `web/DEPLOY.md`).
 - **Forgot password?** signs the account out everywhere: browsers, devices and connected apps. It also

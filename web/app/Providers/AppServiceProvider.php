@@ -540,7 +540,11 @@ class AppServiceProvider extends ServiceProvider
         // Sign in with Google (since v1.5): the redirect, Google's answer and the "confirm it is you" step.
         RateLimiter::for('google', fn (Request $request) => Limit::perMinute(20)->by('google:'.$request->ip()));
         RateLimiter::for('webhooks', fn (Request $request) => Limit::perMinute(300)->by('hook:'.$request->ip()));
-        // The public site (since v1.5): the landing and downloads pages and the apps' update manifests.
-        RateLimiter::for('site', fn (Request $request) => Limit::perMinute(60)->by('site:'.$request->ip()));
+        // The public site (since v1.5): the landing and downloads pages, the apps' update manifests and sign-in options.
+        // One network can be many people (mobile carriers and offices share an address), so the pages have room for them
+        // all; an app's file is large, so files keep 60 a minute, counted apart from the pages.
+        RateLimiter::for('site', fn (Request $request) => $request->routeIs('downloads.file')
+            ? Limit::perMinute(60)->by('site-files:'.IpNetwork::of((string) $request->ip()))
+            : Limit::perMinute((int) config('echoledger.site_requests_per_minute', 300))->by('site:'.IpNetwork::of((string) $request->ip())));
     }
 }
