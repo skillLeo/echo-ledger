@@ -4,6 +4,7 @@ import type { CallFacts } from "../../lib/ipc";
 import { setZoom } from "../../lib/zoom";
 import { callsOf, emitEvent, fail, flushAsync, resetTauriMock, respond, respondAll, respondWith } from "../../test/tauri";
 import { CallFrame, SmallBar } from "./index";
+import { PRIVACY, privacyOfCards } from "./privacy";
 import { ANSWER_MS } from "./useCallCore";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
@@ -43,6 +44,14 @@ describe("the frame and the core", () => {
     await flushAsync();
     expect(screen.queryByText("Only you can see this")).toBeNull();
     expect(screen.getByRole("button", { name: "Others may see this" })).toBeTruthy();
+  });
+
+  it("lets a card that is only for the user stand only while nothing outside the window can show it to others", () => {
+    expect(privacyOfCards(facts({ staysPrivate: true }))).toBe("private");
+    // Private now, but the next call may show it; a core that does not say so; no answer.
+    for (const now of [facts({ staysPrivate: false }), facts(), null]) expect(privacyOfCards(now)).toBe("not_checked");
+    // Any other sign stays as it is, whatever else is said.
+    for (const line of Object.keys(PRIVACY).filter((kind) => kind !== "private" && kind !== "web") as CallFacts["line"][]) expect(privacyOfCards(facts({ line, staysPrivate: true }))).toBe(line);
   });
 
   it("stays with 'Not checked yet' when the core does not answer", async () => {
@@ -126,6 +135,32 @@ describe("the frame and the core", () => {
       respond("call_facts", facts({ shown: true, line: "visible" }));
       await act(async () => { answer(facts({ shown: true, line: "visible" })); await vi.advanceTimersByTimeAsync(10); });
       expect(screen.getByRole("button", { name: "Others can see this" })).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([["before", 0], ["after", 200]] as const)("ends hidden when 'Hidden' is pressed right after 'Shown', %s the core was asked to show it", async (_when, wait) => {
+    await open(facts({ shown: true, line: "may_show" }));
+    fireEvent.click(screen.getByRole("button", { name: "Adjust" }));
+    const answers: (() => void)[] = [];
+    respondWith("call_share", (args) => new Promise<CallFacts>((done) => { const shown = (args as { shown: boolean }).shown; answers.push(() => done(facts(shown ? { shown, line: "visible" } : {}))); }));
+    const press = (name: string) => act(() => { fireEvent.click(group("In screen sharing").getByRole("radio", { name })); });
+    vi.useFakeTimers();
+    try {
+      respond("call_facts", facts());
+      await act(async () => { await emitEvent("call:changed", null); await vi.advanceTimersByTimeAsync(0); });
+      press("Shown");
+      await act(async () => { await vi.advanceTimersByTimeAsync(wait); });
+      respond("call_facts", facts({ shown: true, line: "visible" }));
+      await act(async () => { await emitEvent("call:changed", null); await vi.advanceTimersByTimeAsync(0); });
+      press("Hidden");
+      respond("call_facts", facts());
+      await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+      // The core answers in any order.
+      for (let n = 0; n < answers.length; n += 1) await act(async () => { answers[n](); await vi.advanceTimersByTimeAsync(10); });
+      expect(callsOf("call_share")).toEqual(wait === 0 ? [{ shown: false }] : [{ shown: true }, { shown: false }, { shown: false }]);
+      expect(screen.getByRole("button", { name: "Only you can see this" })).toBeTruthy();
     } finally {
       vi.useRealTimers();
     }
