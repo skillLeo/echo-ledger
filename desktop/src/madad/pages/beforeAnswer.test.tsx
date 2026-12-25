@@ -13,7 +13,7 @@ const answer: BeforeAnswer = {
   last_agreed: { id: "d1", topic: website, by: "them", value: { kind: "amount", value: 5000, unit: "SAR" }, tax: "plus", proof: [call] },
   open: [
     { what: "promise", id: "p1", topic: logo, by: "them", due: "2026-12-27", late: false, times: 2, proof: [call] },
-    { what: "yes_waits", id: "y1", topic: website, by: "them", value: { kind: "percent", value: 50 }, proof: [call] },
+    { what: "yes_waits", id: "y1", topic: website, by: "me", yes_by: "them", value: { kind: "percent", value: 50 }, proof: [call] },
     { what: "offer", id: "o1", topic: website, by: "me", value: { kind: "amount", value: 4500, unit: "SAR" }, proof: [call] },
   ],
 };
@@ -42,6 +42,14 @@ describe("the server's answer before a call", () => {
     expect(beforeFrom({ ...answer, last_agreed: null }, "en").lastAgreed).toBeNull();
     // A document says neither who nor yes.
     expect(texts({ open: [{ ...offer, by: undefined }] })).toEqual(["Website: 4,500 SAR"]);
+    // Who named the price is not who said yes to it.
+    expect(texts({ open: [{ ...yes, by: "them", yes_by: "me" }, { ...yes, by: "them", yes_by: undefined }] })).toEqual(["Website: 50%. You said yes. Right?", "Website: 50%"]);
+  });
+
+  it("asks our user only about the other side's yes, with its value, under the id it has among what is open", () => {
+    const asks = (open: BeforeAnswer["open"]) => beforeFrom({ ...answer, open }, "en").confirm;
+    expect(asks(answer.open)).toEqual([{ id: "y1", topic: "Website: James said yes. Is that right?", text: "50%", from: expect.stringContaining("minute 14:32") }]);
+    expect(asks([{ ...yes, by: "them", yes_by: "me" }, { ...yes, by: "them", yes_by: undefined }, { ...yes, value: undefined }, offer, promise])).toEqual([]);
   });
 
   it("calls a person by the part before the company, a project by its whole name", () => {
