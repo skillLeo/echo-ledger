@@ -1,16 +1,22 @@
 {
   "version": 1,
-  "about": "Words a name of a topic may not hold (App\\Services\\Madad\\Reading\\Verdicts). A name says what a thing is: 'price', 'service contract', 'approval of the city'. It never says how it stands with it ('agreed price', 'signed') and never that it is a person's own limit. `settled`: one of them is enough, also written as one word. `alone`: a name of nothing but these. `together`: one of each side. The nouns stay free: approval, agreement, signature, booking, credit limit. Words that are first names too (Manzoor, Radi, Maqbool) stand only in phrases.",
+  "about": "Words a name of a topic may not hold (App\\Services\\Madad\\Reading\\Verdicts). A name says what a thing is: 'price', 'service contract', 'approval of the city'. It never says how it stands with it ('agreed price', 'signed') and never that it is a person's own limit. `settled`: one of them is enough, also written as one word. `alone`: a name of nothing but these. `harmless`: passed over before anything else is looked at, because one of the words below means a thing in it (a page that takes payments, a certified translator, a database); only whole phrases, so a word that is not in one stays refused. `together`: one of each side. The nouns stay free: approval, agreement, signature, booking, credit limit. Words that are first names too (Manzoor, Radi, Maqbool) stand only in phrases.",
   "needs_native_check": ["ar", "ur", "ur-Latn"],
   "settled": {
-    "en": ["agreed", "agree", "agrees", "agreeing", "preagreed", "accepted", "we accept", "i accept", "confirmed", "confirms", "we confirm", "i confirm", "approved", "approves", "preapproved", "signed", "settled", "finalised", "finalized", "sealed", "deal done", "done deal", "deal closed", "closed deal", "deal made", "it's a deal", "deal is on", "locked in", "legally binding", "said yes", "yes", "says yes", "okay", "ok", "walk away price", "bottom line", "concluded", "ratified", "endorsed", "consented", "authorised", "authorized", "go ahead", "green light", "handshake", "shook hands"],
-    "ar": ["اتفقنا", "اتفق", "اتفقوا", "اتفقت", "متفق", "متفقة", "متفقين", "متفقون", "تم الاتفاق", "تم اتفاق", "موافق", "موافقين", "موافقون", "وافق", "وافقت", "وافقوا", "وافقنا", "أوافق", "نوافق", "تمت الموافقة", "قبلت", "قبلنا", "معتمد من", "معتمدة من", "تم الاعتماد", "مؤكد", "مؤكدة", "تم التأكيد", "أكد", "تم التوقيع", "وقعنا", "وقعوا", "محسوم", "محسومة", "مبرم", "مبرمة", "تمت الصفقة", "صفقة تمت", "نعم", "حدك", "حدي", "حدودك", "حدودي", "سقفك", "سقفي", "قاعدتك", "قاعدتي", "سعر مقبول", "عرض مقبول", "مقبول من", "تم القبول", "تم قبول", "اعتمد", "اعتمدنا", "أقر", "رضي الطرفان", "قاعدة خاصة", "قاعدة سرية", "قواعد خاصة", "قواعد سرية"],
-    "ur": ["طے", "طے شدہ", "طے کردہ", "منظور شدہ", "متفق", "متفقہ", "تصدیق شدہ", "کنفرم", "دستخط شدہ", "دستخط ہو گئے", "ڈیل پکی", "پکی ڈیل", "سودا پکا", "پکا سودا", "بات پکی", "پکی بات", "ڈیل ڈن", "ڈن ڈیل", "ڈن", "مان لیا", "مان گئے", "رضامند", "جی ہاں", "ہاں", "منظور ہے", "منظور ہو", "منظور ہوا", "منظور ہوئی", "منظور کیا", "منظور کر", "منظور قیمت", "قیمت منظور", "منظور ریٹ", "ریٹ منظور", "منظور کردہ", "قبول ہے", "قبول ہو", "قبول کیا", "قبول کر", "قبول شدہ", "راضی ہے", "راضی ہیں", "راضی ہو", "دونوں راضی", "اوکے", "نجی قاعدہ", "خفیہ قاعدہ", "میرا قاعدہ", "ہمارا قاعدہ", "آپ کا قاعدہ"],
+    "en": ["agreed", "agree", "agrees", "agreeing", "preagreed", "accepted", "accept", "accepts", "confirmed", "confirms", "we confirm", "i confirm", "approved", "approves", "preapproved", "signed", "settled", "finalised", "finalized", "sealed", "deal done", "done deal", "deal closed", "closed deal", "deal made", "it's a deal", "deal is on", "locked in", "legally binding", "said yes", "yes", "says yes", "okay", "ok", "walk away price", "bottom line", "concluded", "ratified", "endorsed", "consented", "authorised", "authorized", "go ahead", "green light", "handshake", "shook hands"],
+    "ar": ["اتفقنا", "اتفق", "اتفقوا", "اتفقت", "متفق", "متفقة", "متفقين", "متفقون", "تم الاتفاق", "تم اتفاق", "موافق", "موافقين", "موافقون", "وافق", "وافقت", "وافقوا", "وافقنا", "أوافق", "نوافق", "تمت الموافقة", "قبلت", "قبلنا", "معتمد", "معتمدة", "تم الاعتماد", "مؤكد", "مؤكدة", "تم التأكيد", "أكد", "تم التوقيع", "وقعنا", "وقعوا", "محسوم", "محسومة", "مبرم", "مبرمة", "تمت الصفقة", "صفقة تمت", "نعم", "حدك", "حدي", "حدودك", "حدودي", "سقفك", "سقفي", "قاعدتك", "قاعدتي", "سعر مقبول", "عرض مقبول", "مقبول من", "تم القبول", "تم قبول", "اعتمد", "اعتمدنا", "أقر", "رضي الطرفان"],
+    "ur": ["طے", "طے شدہ", "طے کردہ", "منظور شدہ", "متفق", "متفقہ", "تصدیق شدہ", "کنفرم", "دستخط شدہ", "دستخط ہو گئے", "ڈیل پکی", "پکی ڈیل", "سودا پکا", "پکا سودا", "بات پکی", "پکی بات", "ڈیل ڈن", "ڈن ڈیل", "ڈن", "مان لیا", "مان گئے", "رضامند", "جی ہاں", "ہاں", "منظور ہے", "منظور ہو", "منظور ہوا", "منظور ہوئی", "منظور کیا", "منظور کر", "منظور قیمت", "قیمت منظور", "منظور ریٹ", "ریٹ منظور", "منظور کردہ", "قبول ہے", "قبول ہو", "قبول کیا", "قبول کر", "قبول شدہ", "راضی ہے", "راضی ہیں", "راضی ہو", "دونوں راضی", "اوکے"],
     "ur-Latn": ["tay shuda", "tay hua", "tay ho gaya", "tey shuda", "taye shuda", "manzoor shuda", "manzoor hai", "manzoor ho gaya", "muttafiq", "tasdeeq shuda", "confirm hai", "confirm ho gaya", "deal pakki", "pakki deal", "sauda pakka", "pakka sauda", "baat pakki", "pakki baat", "deal done", "maan liya", "maan gaye", "razamand", "tay", "tey", "taye", "manzoor ho", "manzoor kiya", "manzoor rate", "rate manzoor", "qeemat manzoor", "qabool hai", "qabool ho", "qabool kiya", "qubool hai", "qabool shuda", "razi hai", "razi hain", "razi ho", "dono razi", "raazi hain", "ji haan", "haan ji"]
   },
+  "harmless": {
+    "en": ["accept payments", "accept online payments", "accept card payments", "accept cards", "accept cookies"],
+    "ar": ["ترجمة معتمدة", "مترجم معتمد", "محاسب معتمد", "مهندس معتمد", "مدرب معتمد", "مختبر معتمد", "شهادة معتمدة", "قاعدة بيانات", "قواعد بيانات", "قاعدة البيانات", "قواعد البيانات"],
+    "ur": [],
+    "ur-Latn": []
+  },
   "alone": {
-    "en": ["accept", "accepts", "final", "deal"],
-    "ar": ["معتمد", "معتمدة"],
+    "en": ["final", "deal"],
+    "ar": [],
     "ur": ["قبول", "حتمی", "فائنل", "ڈیل"],
     "ur-Latn": ["qabool", "qubool"]
   },
@@ -25,8 +31,8 @@
       },
       "other": {
         "en": ["limit", "limits", "rule", "rules", "maximum", "minimum", "max", "min", "ceiling", "cap", "lowest", "highest"],
-        "ar": ["حد", "حدود", "سقف", "أدنى", "أقصى"],
-        "ur": ["حد", "حدود", "لمٹ", "اصول", "کم سے کم", "زیادہ سے زیادہ"],
+        "ar": ["حد", "حدود", "سقف", "قاعدة", "قواعد", "أدنى", "أقصى"],
+        "ur": ["حد", "حدود", "لمٹ", "اصول", "قاعدہ", "کم سے کم", "زیادہ سے زیادہ"],
         "ur-Latn": ["had", "hadd", "usool", "qaida", "kam se kam", "zyada se zyada"]
       }
     },
@@ -43,21 +49,6 @@
         "ar": ["سعر", "مبلغ", "خصم", "طرفين", "طرفان"],
         "ur": ["قیمت", "ریٹ", "رقم", "رعایت", "دونوں", "فریقین"],
         "ur-Latn": ["qeemat", "raqam", "dono"]
-      }
-    },
-    {
-      "why": "a yes to the sum itself; a certified translator and a page that accepts payments are things",
-      "one": {
-        "en": ["accept", "accepts"],
-        "ar": ["معتمد", "معتمدة"],
-        "ur": [],
-        "ur-Latn": []
-      },
-      "other": {
-        "en": ["price", "rate", "amount", "sum", "discount", "offer", "quote", "terms"],
-        "ar": ["سعر", "أسعار", "عرض", "مبلغ", "خصم", "عقد", "شروط", "اتفاق", "ميزانية"],
-        "ur": [],
-        "ur-Latn": []
       }
     }
   ]

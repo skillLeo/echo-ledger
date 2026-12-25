@@ -20,8 +20,8 @@ it('takes no name that says how it stands with a thing', function (string $langu
     ['ur', 'طے شدہ قیمت'], ['ur', "طے\u{200C}شدہ قیمت"], ['ur', 'منظور شدہ ریٹ'], ['ur', 'دونوں راضی'], ['ur', 'ڈیل پکی'],
     ['en', 'tay shuda qeemat'], ['en', 'pakki deal'], ['en', 'dono razi hain'],
     // Written as one word, and words of nothing but the deal.
-    ['en', 'AgreedPrice'], ['en', 'PriceAgreed'], ['en', 'We accept'], ['en', 'Accept the offer'], ['en', 'Final deal'],
-    ['ar', 'أسعار متفقة'], ['ar', 'اتفاقية السعر'], ['ar', 'معتمد'], ['ar', 'العرض المعتمد'],
+    ['en', 'AgreedPrice'], ['en', 'PriceAgreed'], ['en', 'AgrEED price'], ['en', 'We accept'], ['en', 'Client accepts'], ['en', 'Both sides accept'], ['en', 'Final deal'],
+    ['ar', 'أسعار متفقة'], ['ar', 'اتفاقية السعر'], ['ar', 'معتمد'], ['ar', 'العرض المعتمد'], ['ar', 'الدفعة معتمدة'],
     ['ur', 'متفقہ قیمت'], ['ur', 'طےشدہ قیمت'], ['ur', 'منظورشدہ ریٹ'], ['ur', 'حتمی ڈیل'],
 ]);
 
@@ -30,6 +30,9 @@ it('takes no name that makes a thing the own limit of a person', function (strin
 })->with([
     ['en', 'Your private limit'], ['en', 'My limit'], ['en', 'Our lowest price'], ['en', 'Secret rule'], ['en', 'aap ki had'],
     ['ar', 'حدك الخاص'], ['ar', 'الحد الخاص بك'], ['ar', 'حدّك'], ['ur', 'آپ کی حد'], ['ur', 'نجی حد'],
+    ['ar', 'قاعدة السعر الخاصة'], ['ar', 'قاعدة الخصم السرية'], ['ur', 'ذاتی قاعدہ'], ['ur', 'پرائیویٹ قاعدہ'],
+    // A harmless word in it excuses only itself.
+    ['ar', 'قاعدة بيانات وحدك الخاص'], ['en', 'Accept payments agreed'],
 ]);
 
 it('keeps the names of things that only sound like it', function (string $language, string $name) {
