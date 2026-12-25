@@ -47,7 +47,8 @@ function started(branch) {
 
 test("only a branch named cc/… starts anything, and its name says what", () => {
   for (const branch of ["main", "v1.1", "v1.1.0", "madad/main", "madad/MQ-14", "ci/madad-12", "cc", "cc/", "accc/web-1", "fix-web/cc/web-1", "pull/12/head", ""]) assert.deepEqual(started(branch), [], branch);
-  assert.deepEqual(Object.keys(flows).sort(), ["desktop", "files", "maria", "rust", "web"]);
+  assert.deepEqual(Object.keys(flows).sort(), ["core", "crates", "desktop", "files", "front", "maria", "relay", "rust", "web"]);
+  for (const kind of ["core", "crates", "front", "relay"]) assert.deepEqual(started(`cc/${kind}-1a2b`), [kind], kind);
   for (const [branch, flow] of [["cc/web-1a2b", "web"], ["cc/files-120000-1a2b", "files"], ["cc/maria-1a2b", "maria"], ["cc/desk-1a2b", "desktop"], ["cc/rust-1a2b", "rust"]]) assert.deepEqual(started(branch), [flow], branch);
   assert.deepEqual(started("cc/m13").sort(), ["desktop", "maria", "rust", "web"]);
 });
@@ -93,6 +94,24 @@ test("Web runs there in both of its modes, every part once, and money and locks 
     assert.ok(parts.every(([, of]) => of === parts.length), mode);
   }
   assert.equal(web.filter((job) => job.job === "money").length, 1);
+});
+
+test("a small run has one machine, runs a job of the whole run, and only what its commit names", () => {
+  const small = Object.fromEntries(["core", "crates", "front", "relay"].map((flow) => [flow, jobs.filter((job) => job.flow === flow)]));
+  for (const [flow, list] of Object.entries(small)) {
+    assert.equal(list.length, 1, flow);
+    assert.ok(jobs.some((job) => ["desktop", "rust"].includes(job.flow) && job.workflow === list[0].workflow && job.job === list[0].job), flow);
+  }
+  // The whole part 1 of 1, or files would be missing without a word.
+  assert.match(small.front[0].more, /--also types .*--pick part=1 --env PARTS=1 --asked$/);
+  assert.match(small.crates[0].more, /--asked$/);
+  // What a commit can name for each: the runner reads these lines, and config.yml's first lines tell them.
+  for (const line of ["test: ", "front: ", "crate: "]) assert.ok(config.includes(`"${line}`), line);
+});
+
+test("a run that nobody wants any more ends before it loads anything", () => {
+  const steps = config.slice(config.indexOf("    steps:\n"));
+  assert.ok(steps.indexOf("name: Is it still wanted") > 0 && steps.indexOf("name: Is it still wanted") < steps.indexOf("- checkout"));
 });
 
 test("run-job.py knows every action these jobs use", () => {
