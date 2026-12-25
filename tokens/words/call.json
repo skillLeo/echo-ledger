@@ -958,6 +958,12 @@
       "ur": "ابھی تنبیہات بند ہیں۔ ترجمہ جاری ہے۔",
       "note": "New text, not in the design: the checks are paused or off for this call"
     },
+    "strip.noAnswers": {
+      "en": "Suggested answers are off right now.",
+      "ar": "الردود المقترحة متوقفة الآن.",
+      "ur": "ابھی تجویز کردہ جواب بند ہیں۔",
+      "note": "New text, not in the design: why nobody can be asked for an answer while the checks still run"
+    },
     "window.close": {
       "en": "Close this window",
       "ar": "إغلاق النافذة",

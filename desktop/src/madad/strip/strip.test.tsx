@@ -445,7 +445,7 @@ describe("a question of the user", () => {
       [{ checks: "paused", checks_why: "used_up", sentences: "off", sentences_why: "used_up" }, "strip.checksUsedUp"],
       [{ sentences: "off", sentences_why: "used_up" }, "strip.usedUp"],
       [{ checks: "paused" }, "strip.noChecks"],
-      [{ sentences: "off" }, "strip.noChecks"],
+      [{ sentences: "off" }, "strip.noAnswers"],
       [{}, "strip.firstWords"],
     ];
     expect(why.map(([change]) => whyNoAsk(change ? { ...state, ...change } : undefined))).toEqual(why.map(([, key]) => key));

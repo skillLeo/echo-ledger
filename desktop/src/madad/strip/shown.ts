@@ -59,7 +59,8 @@ export function whyNoAsk(state: CallState | undefined): WordKey {
   if (state.state === "paused") return "window.pausedStrip";
   if (checksUsedUp(state)) return "strip.checksUsedUp";
   if (usedUp(state)) return "strip.usedUp";
-  return state.checks !== "on" || state.sentences === "off" ? "strip.noChecks" : "strip.firstWords";
+  if (state.checks !== "on") return "strip.noChecks";
+  return state.sentences === "off" ? "strip.noAnswers" : "strip.firstWords";
 }
 
 /** The words for it. That the rest goes on stands there only while it does. */
