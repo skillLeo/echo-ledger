@@ -256,8 +256,9 @@ final class RequestLinks
         $links = RequestLink::acrossPeople()->where('workspace_id', $link->workspace_id)->select('id');
         $coming = (int) RequestUpload::query()->whereIn('request_link_id', $links)
             ->where(fn ($q) => $q->where(fn ($q) => $q->where('status', 'uploading')->where('updated_at', '>=', now()->subHours(self::ABANDONED_HOURS)))
-                // Since 2.0.0-cc: held for a send that is not sent yet (stored once it is).
-                ->orWhere(fn ($q) => $q->where('status', 'ready')->whereNotNull('path')->whereNull('request_submission_id')))
+                // Since 2.0.0-cc: held on its upload, for a send not sent yet or sent and not filed yet (a recording or a
+                // project file then, counted by StorageAccount).
+                ->orWhere(fn ($q) => $q->where('status', 'ready')->whereNotNull('path')))
             ->whereNull('recording_id')
             ->sum('size_bytes');
         try {

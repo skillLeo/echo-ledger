@@ -9,11 +9,13 @@ use App\Http\Middleware\SecurityHeaders;
 use App\Models\RequestLink;
 use App\Models\RequestSend;
 use App\Models\RequestUpload;
+use App\Models\User;
 use App\Services\Accounts\Turnstile;
 use App\Services\ClientAi\ClientWorkspace;
 use App\Services\ConsoleUploads;
 use App\Services\Sharing\RequestLinks;
 use App\Services\Sharing\RequestSends;
+use App\Services\Sharing\RequestSubmissions;
 use App\Services\Workspaces\CurrentWorkspace;
 use App\Stt\Audio\AudioPrep;
 use Closure;
@@ -21,6 +23,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\App;
+use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 
 /**
@@ -116,6 +119,34 @@ final class RequestLinkPageController extends Controller
         }, sent: false);
     }
 
+    /**
+     * POST /r/{token}/submissions (since 2.0.0-cc, a message page only): the message and the send's finished uploads,
+     * sent together; 201 the submission, 200 the same one sent again.
+     */
+    public function submit(Request $request, string $token): JsonResponse
+    {
+        return $this->forLink($token, function (RequestLink $link, ?RequestSend $send) use ($request): JsonResponse {
+            if ($send === null) {
+                throw new ApiError(404, 'not_found', 'This link is no longer available.');
+            }
+            $data = $request->validate([
+                'message_html' => ['nullable', 'string'],
+                'sender_name' => [$link->name_required ? 'required' : 'nullable', 'string', 'max:120'],
+                'sender_email' => [$link->email_required ? 'required' : 'nullable', 'string', 'email', 'max:255'],
+                'upload_ids' => ['nullable', 'array', 'max:'.RequestSubmissions::MAX_UPLOADS],
+                'upload_ids.*' => ['string', 'max:64'],
+            ], ['sender_name.required' => 'Add your name.', 'sender_email.required' => 'Add your email address.']);
+            [$submission, $new] = app(RequestSubmissions::class)->submit($link, $send, $data);
+
+            return response()->json(['data' => [
+                'id' => $submission->id,
+                'files' => $submission->voice_notes + $submission->screenshots + $submission->recordings + $submission->files,
+                'voice_notes' => $submission->voice_notes,
+                'owner_name' => (string) User::query()->whereKey($link->user_id)->value('name'),
+            ]], $new ? 201 : 200, self::HEADERS);
+        });
+    }
+
     /** POST /r/{token}/files: 201 a new upload, 200 the same file's unfinished one (send its `missing_chunks`). */
     public function store(Request $request, string $token): JsonResponse
     {
@@ -176,6 +207,8 @@ final class RequestLinkPageController extends Controller
             });
         } catch (ApiError $e) {
             return response()->json(['message' => $e->getMessage(), 'code' => $e->apiCode(), ...$e->extra()], $e->getStatusCode(), self::HEADERS);
+        } catch (ValidationException $e) {
+            return response()->json(['message' => $e->getMessage(), 'code' => 'validation_failed', 'errors' => $e->errors()], $e->status, self::HEADERS);
         } catch (HttpExceptionInterface $e) {
             // Fixed texts from the chunk checks (too large, already complete); never a trace.
             return response()->json(['message' => $e->getMessage() !== '' ? $e->getMessage() : 'The upload was refused.', 'code' => 'upload_refused'], $e->getStatusCode(), self::HEADERS);
