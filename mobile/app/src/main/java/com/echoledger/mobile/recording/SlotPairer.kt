@@ -6,8 +6,10 @@ package com.echoledger.mobile.recording
  * other side) is released once both sides have reached it, or once one side is [maxLagMs] behind the other (its part
  * of the slot is then silence). A side's chunks stay back to back while their times agree within [jitterMs]; a larger
  * jump forward is a gap (filled with silence), a jump back an overlap (the newer samples replace what was written
- * there). A jump beyond [maxGapMs] is not believed (a recorder's clock glitch): the side simply continues. So the sides
- * stay in sync however unevenly the two recorders deliver, and memory stays bounded.
+ * there). A jump beyond [maxGapMs] is not believed (a recorder's clock glitch): the side simply continues. A side that
+ * gave nothing for longer than that (a microphone that changes with the headset) is back at its own time as soon as that
+ * time fits what is written by now. So the sides stay in sync however unevenly the two recorders deliver, and memory
+ * stays bounded.
  */
 class SlotPairer(private val rate: Int, slotMs: Int = 20, jitterMs: Int = 30, maxLagMs: Int = 400, maxGapMs: Int = 2_000) {
     val slotFrames = rate * slotMs / 1000
@@ -54,7 +56,10 @@ class SlotPairer(private val rate: Int, slotMs: Int = 20, jitterMs: Int = 30, ma
         val start = when {
             lane.cursor < 0 -> at.coerceAtMost(released + maxGap)
 
-            drift > maxGap || drift < -maxGap -> lane.cursor
+            // Not believed: on behind its last sample. If that place is written already, this sample and every later one
+            // would be dropped as late: then on beside the other side, which is where the call is by now.
+            drift < -maxGap || (drift > maxGap && at > released + maxGap) ->
+                if (lane.cursor < released) maxOf(released, lanes[1 - side].cursor) else lane.cursor
 
             drift > jitter -> {
                 lane.gapFrames += drift

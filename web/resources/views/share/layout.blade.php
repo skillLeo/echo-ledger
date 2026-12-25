@@ -43,6 +43,9 @@
         main { max-width: 760px; margin: 0 auto; padding: 32px 16px 48px; }
         .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 24px; }
         h1 { font-size: 22px; line-height: 1.3; margin: 0 0 6px; overflow-wrap: anywhere; }
+        /* Urdu letters reach far up and down: in 1.3 the second line of a heading runs into the first. */
+        h1:dir(rtl) { line-height: 1.9; }
+        body:lang(ur) { line-height: 1.9; }
         .muted { color: var(--muted); }
         .facts { color: var(--muted); margin: 0 0 18px; font-size: 14px; }
         .line { margin: 0 0 12px; overflow-wrap: anywhere; }

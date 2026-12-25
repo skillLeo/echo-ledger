@@ -114,8 +114,9 @@ html[lang='ur'] .fi-body :is(.v2-sb-note, .el-set-sub, .el-set-foot, .el-meter-l
 }
 
 /* The same for the small words inside a page's cards: a project's notes, its Brief's date, an empty list's text, a
-   sentence without a class of its own ("… are not in your plan."), and where a row of Assistant works. */
-html[lang='ur'] .fi-body :is(.el-caption, .el-meta, .el-empty-text),
+   sentence without a class of its own ("… are not in your plan."), where a row of Assistant works, a line of help, and
+   what the line over a transcript says about improving it. */
+html[lang='ur'] .fi-body :is(.el-caption, .el-meta, .el-empty-text, .v2-help, .v2-improve-text),
 html[lang='ur'] .fi-body .el-card p:not([class]),
 html[lang='ur'] .v2-live .v2-row-value {
     line-height: var(--el-text-urdu-caption-line);
