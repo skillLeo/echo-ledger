@@ -244,7 +244,7 @@ describe('the public pages', function () {
 
     it('say 120 minutes a month, then the own Groq key, while Free has them', function () use ($cell) {
         expect($cell())->toBe('120 minutes a month, then your own Groq key')
-            ->and((string) $this->get('/pricing?lang=ur')->getContent())->toContain('ہر مہینے 120 منٹ، پھر آپ کی اپنی Groq کلید')
+            ->and((string) $this->get('/pricing?lang=ur')->getContent())->toContain("ہر مہینے \u{2068}120\u{2069} منٹ، پھر آپ کی اپنی Groq کلید")
             ->and((string) $this->get('/privacy')->getContent())->toContain('<strong>Free plan:</strong> 120 minutes a month, then your own Groq key.');
     });
 
