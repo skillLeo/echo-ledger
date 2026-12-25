@@ -96,11 +96,12 @@ it('gives what was heard in one call, with what the person answered, and how far
     $source = ['source_type' => 'call', 'capture_session_id' => $call, 'transcript_id' => $w['transcript']->id];
     $taken = $door->takeToRead($source, $read);
     expect($door->heardIn($call)['state'])->toBe('reading');
+    // A job says first that it read the call, and saves what it found in the same transaction.
+    $door->wasRead($taken, 'read', ['kept' => 4]);
     $first = screensYes($w, $topic, 3, 5000);
     $second = screensYes($w, $topic, 9, 5200);
     $third = screensYes($w, $topic, 12, 700);
     $offer = screensYes($w, $topic, 15, 650, ['status' => 'offered', 'answer' => null]);
-    $door->wasRead($taken, 'read', ['kept' => 4]);
 
     // Another call of the same file, and one of another file of the same person.
     $other = CaptureSession::factory()->create(['user_id' => $w['user']->id, 'client_id' => $w['client']->id, 'workspace_id' => $w['client']->workspace_id]);
