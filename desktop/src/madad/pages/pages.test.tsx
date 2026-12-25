@@ -47,6 +47,20 @@ describe("before the call", () => {
     expect(says({ data: { ...ready, checks: ready.checks.slice(1) } })).toBe(word("before.checking", "en"));
   });
 
+  it("puts what has to be done with the other side first above all that is known about them, and leaves nothing where there is nothing", () => {
+    const side = (props: Partial<BeforeProps>) => {
+      const { container, unmount } = beforePage(props);
+      const parts = [...container.querySelectorAll(".mdp-side:not(.mdp-side--me) > *")].map((el) => el.className || el.textContent);
+      unmount();
+      return parts;
+    };
+    const today = side({});
+    expect(side({ first: null })).toEqual(today);
+    expect(side({ first: <p>Ask everybody</p> })).toEqual([today[0], "Ask everybody", ...today.slice(1)]);
+    // Also before the person is chosen.
+    expect(side({ first: <p>Ask everybody</p>, data: { ...before("en", "ready"), them: null } })[1]).toBe("Ask everybody");
+  });
+
   it("says beside the check that fails what to do, and a press opens that check", () => {
     const onCheck = vi.fn();
     beforePage({ data: before("en", "no-sound"), onCheck });
