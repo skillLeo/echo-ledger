@@ -25,6 +25,7 @@ use App\Models\UsageLedgerEntry;
 use App\Models\Workspace;
 use App\Services\CredentialVault;
 use App\Services\Documents\DocumentText;
+use App\Services\Madad\KeyFacts\NoteCheck;
 use App\Services\SettingsRepository;
 use App\Services\Storage\RecordingFiles;
 use App\Services\Storage\StorageAccount;
@@ -33,7 +34,9 @@ use App\Services\Usage\AiOff;
 use App\Services\Usage\AiPause;
 use App\Services\Usage\PaidCall;
 use App\Services\Usage\UnusableAnswer;
+use App\Services\Views\TranscriptViews;
 use App\Services\Workspaces\PlanLimits;
+use App\Stt\LanguageChoice;
 use App\Stt\SttManager;
 use App\Support\PictureMetadata;
 use Closure;
@@ -150,8 +153,9 @@ final class ClientWorkspace
         $budget = $this->budget($workspaceId);
         if ($budget['spent_usd'] >= $budget['budget_usd']) {
             throw new ApiError(403, 'ai_budget_reached', app(PlanLimits::class)->aiCredits($workspaceId) !== null
-                ? sprintf("This month's AI credits (\$%.2f) are used up. They come back next month, or with a bigger plan.", $budget['budget_usd'])
-                : sprintf("This month's AI budget (\$%.2f) is used up. Raise it in Settings → AI.", $budget['budget_usd']));
+                ? "This month's AI credits (:amount) are used up. They come back next month, or with a bigger plan."
+                : "This month's AI budget (:amount) is used up. Raise it in Settings → AI.",
+                values: ['amount' => sprintf('$%.2f', $budget['budget_usd'])]);
         }
     }
 
@@ -386,7 +390,9 @@ final class ClientWorkspace
 
             return $note;
         }
-        $note->fill(['status' => 'ready', 'error' => null, 'model' => $result['model'], 'sections' => self::cleanNotes($result['sections'], $segments)])->save();
+        $names = [$client->name, ...array_values(array_unique(array_column($lines, 'speaker')))];
+        $sections = self::cleanNotes($result['sections'], $segments, LanguageChoice::normalize($transcript->language), $note->language, $names);
+        $note->fill(['status' => 'ready', 'error' => null, 'model' => $result['model'], 'sections' => $sections])->save();
         $this->remember($note, $session);
         $this->suggestFixes($transcript, $client);
         if ($brief?->edited !== true && ! self::briefFiles($client->id)->exists()) {
@@ -397,15 +403,23 @@ final class ClientWorkspace
     }
 
     /**
-     * Keeps only well-formed items whose lines exist, with the moment of their first line.
+     * Keeps only well-formed items whose lines exist, with the moment of their first line. An item with a number, amount,
+     * percent, date or time that none of its lines says, or a currency nobody named in the call, is marked "verify" too,
+     * with the reason in `check`; the mark of the model is never taken away and the words are never changed.
      *
      * @param  array<string, mixed>  $sections
      * @param  list<array<string, mixed>>  $segments
+     * @param  string|null  $call  the call's language (null = Auto)
+     * @param  string  $notes  the language the notes are written in
+     * @param  list<string>  $names  the speakers and the project, which may have a number in their name
      * @return array<string, list<array<string, mixed>>>
      */
-    public static function cleanNotes(array $sections, array $segments): array
+    public static function cleanNotes(array $sections, array $segments, ?string $call = null, string $notes = 'en', array $names = []): array
     {
         $out = [];
+        // The words as the engine kept them, without the signs of a word it was not sure of ("[?fifteen] thousand").
+        $words = array_map(fn (array $s): string => preg_replace('/\[\?([^\]]*)\]/u', '$1', TranscriptViews::withoutAlternatives((string) ($s['text'] ?? ''))) ?? '', $segments);
+        $currencies = self::neverCosts(fn (): array => NoteCheck::currencies($words, $call), null);
         foreach (array_keys(CallNote::SECTIONS) as $key) {
             $items = [];
             foreach (is_array($sections[$key] ?? null) ? $sections[$key] : [] as $item) {
@@ -427,12 +441,39 @@ final class ClientWorkspace
                 if ($key === 'changes') {
                     $clean['kind'] = in_array($item['kind'] ?? null, ['add', 'remove', 'modify'], true) ? $item['kind'] : 'modify';
                 }
+                // All its lines and its whole text: a number cut in half at the end would look like a wrong one.
+                $said = array_map(fn (int $i): string => $words[$i], $lines);
+                $check = self::neverCosts(fn (): array => NoteCheck::doubts($text, $said, $call, $notes, $names, $currencies), []);
+                if ($check !== []) {
+                    $clean['verify'] = true;
+                    $clean['check'] = $check;
+                }
                 $items[] = $clean;
             }
             $out[$key] = $items;
         }
 
         return $out;
+    }
+
+    /**
+     * What [$check] of the notes' numbers says, or [$otherwise] when it breaks: the notes are paid for by then, and stay.
+     *
+     * @template T of array|null
+     *
+     * @param  Closure(): T  $check
+     * @param  T  $otherwise
+     * @return T
+     */
+    private static function neverCosts(Closure $check, ?array $otherwise): ?array
+    {
+        try {
+            return $check();
+        } catch (Throwable $e) {
+            Log::warning('The numbers of a call note were not checked', ['error' => $e::class]); // never its words
+
+            return $otherwise;
+        }
     }
 
     /** The memory lines of one call: its decisions, changes and open points, dated and citing their moment. */

@@ -103,13 +103,14 @@ private fun NotificationKinds(settings: AppSettings, update: ((AppSettings) -> A
     fun open(intent: Intent) = runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
     Text("Kinds of notification", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
     NotifyCategory.entries.forEach { category ->
+        val (title, line) = category.words(manualPayments)
         val on = category.key !in settings.notifyOff
         val androidOn = remember(looked, on) { Notifications.channelOn(context, category) }
         Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(category.title)
-                    Text(category.description, color = Brand.Muted, fontSize = 12.sp)
+                    Text(title)
+                    Text(line, color = Brand.Muted, fontSize = 12.sp)
                 }
                 if (category == NotifyCategory.RECORDING) {
                     Text("Always on", color = Brand.Muted, fontSize = 12.sp)
@@ -123,7 +124,7 @@ private fun NotificationKinds(settings: AppSettings, update: ((AppSettings) -> A
                             Notifications.switchKind(context, category, v)?.let(::open)
                             looked++
                         },
-                        modifier = Modifier.semantics { contentDescription = category.title }
+                        modifier = Modifier.semantics { contentDescription = title }
                     )
                 }
             }
@@ -147,13 +148,13 @@ private fun NotificationKinds(settings: AppSettings, update: ((AppSettings) -> A
                             ) ?: Toast.makeText(context, "Allow notifications for EchoLedger first.", Toast.LENGTH_SHORT).show()
                         }
                     },
-                    modifier = Modifier.semantics { contentDescription = "Test ${category.title}" },
+                    modifier = Modifier.semantics { contentDescription = "Test $title" },
                     // Switched off here, nothing of this kind shows (most have no channel then): nothing to test.
                     enabled = on
                 ) { Text("Test") }
                 TextButton(
                     onClick = { open(Notifications.channelSettings(context, category)) },
-                    modifier = Modifier.semantics { contentDescription = "Sound and vibration for ${category.title}" },
+                    modifier = Modifier.semantics { contentDescription = "Sound and vibration for $title" },
                     // Nor any sound to set while it is off here.
                     enabled = on
                 ) { Text(if (on && !androidOn) "Turn on in Android" else "Sound & vibration") }

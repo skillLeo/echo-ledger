@@ -58,8 +58,8 @@
     const PROJECT = ['project.open', 'project.pin', '-', 'project.rename', 'project.instructions', 'project.requestFiles', 'project.members', '-', 'project.archive', '-', 'project.delete'];
     /** One of My views: Open | Rename… · Edit filters… · Duplicate · Move up · Move down | Delete view…. */
     const MY_VIEW = ['place.open', '-', 'file.rename', 'view.editFilters', 'view.duplicate', 'view.moveUp', 'view.moveDown', '-', 'view.delete'];
-    /** A label: Show recordings | Rename… · Colour › · Move up · Move down | Delete label…. */
-    const LABEL = ['label.showRecordings', '-', 'file.rename', 'label.colour', 'view.moveUp', 'view.moveDown', '-', 'label.delete'];
+    /** A label: Show recordings | Edit label… (labels_v2) or Rename… · Colour › · Move up · Move down | Delete label…. */
+    const LABEL = ['label.showRecordings', '-', 'label.edit', 'file.rename', 'label.colour', 'view.moveUp', 'view.moveDown', '-', 'label.delete'];
     /** A recording in Trash: Restore | Delete immediately…; Trash itself: Empty trash…. */
     const TRASH_ITEM = ['trash.restore', '-', 'recording.deleteNow'];
     const TRASH = ['trash.empty'];

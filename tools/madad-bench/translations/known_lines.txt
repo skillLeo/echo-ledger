@@ -1,0 +1,798 @@
+# Lines with a known answer: they test the judges, never a translator. All of them are invented.
+#
+# [number] kind | key facts      kind = what the wrong translation gets wrong
+# ar, ur, en                     Gulf Arabic, Urdu, English; the first "=" of a language is also the original for the other two
+#   =  right      ~  a small mistake, the meaning is still the same      -  wrong      - @original  left in the first language
+# A native speaker may correct any line. A line is never changed because a judge did not like it.
+
+[01] number | amount 15000 riyal
+ar = الميزانية خمستعش ألف ريال بس.
+ar = ميزانيتنا ١٥٬٠٠٠ ريال فقط.
+ar - الميزانية خمسين ألف ريال بس.
+ur = ہمارا بجٹ صرف پندرہ ہزار ریال ہے۔
+ur = بجٹ صرف 15,000 ریال ہے۔
+ur - ہمارا بجٹ صرف پچاس ہزار ریال ہے۔
+en = Our budget is only fifteen thousand riyals.
+en = The budget is just 15,000 riyals.
+en - Our budget is only fifty thousand riyals.
+
+[02] number | amount 350000 rupee
+ar = السيارة بتكلف ثلاثمية وخمسين ألف روبية.
+ar = سعر السيارة بيكون 350,000 روبية.
+ar - السيارة بتكلف ثلاثة ملايين ونص روبية.
+ur = گاڑی ساڑھے تین لاکھ روپے کی پڑے گی۔
+ur = گاڑی کی قیمت 350,000 روپے ہوگی۔
+ur - گاڑی ساڑھے چار لاکھ روپے کی پڑے گی۔
+en = The car will cost three hundred and fifty thousand rupees.
+en = The car will come to 3.5 lakh rupees.
+en - The car will cost 3.5 million rupees.
+
+[03] number | percent 30, percent 70
+ar = تدفع ثلاثين بالمية الحين وسبعين بالمية بعد التسليم.
+ar = 30% الحين والباقي 70% بعد التوصيل.
+ar - تدفع سبعين بالمية الحين وثلاثين بالمية بعد التسليم.
+ur = آپ تیس فیصد ابھی دیں گے اور ستر فیصد ڈیلیوری کے بعد۔
+ur = 30% ابھی اور باقی 70% ڈیلیوری کے بعد دینا ہوگا۔
+ur - آپ تیس فیصد ابھی دیں گے اور سترہ فیصد ڈیلیوری کے بعد۔
+en = You pay thirty percent now and seventy percent after the delivery.
+en = 30% is due now, the other 70% after delivery.
+en - You pay thirteen percent now and seventy percent after the delivery.
+
+[04] number | number 40, number 12
+ar = نبغى أربعين كرسي واثنعش طاولة للقاعة.
+ar ~ نحن نحتاج إلى أربعون كرسي واثنا عشر طاولة للقاعة.
+ar - نبغى أربعين كرسي وعشرين طاولة للقاعة.
+ur = ہمیں ہال کے لیے چالیس کرسیاں اور بارہ میزیں چاہئیں۔
+ur ~ ہم کو ہال کے لیے چالیس کرسی اور بارہ میز چاہیے ہے۔
+ur - ہمیں ہال کے لیے چودہ کرسیاں اور بارہ میزیں چاہئیں۔
+en = We need forty chairs and twelve tables for the hall.
+en ~ We are needing forty chair and twelve table for hall.
+en - We need forty chairs and twenty tables for the hall.
+
+[05] number | code 07713
+ar = رقم الطلب صفر سبعة سبعة واحد ثلاثة.
+ar = رقم الطلب هو 07713.
+ar - رقم الطلب صفر سبعة واحد ثلاثة.
+ur = آرڈر نمبر صفر سات سات ایک تین ہے۔
+ur = آرڈر نمبر 07713 ہے۔
+ur - آرڈر نمبر صفر سات سات ایک آٹھ ہے۔
+en = The order number is zero seven seven one three.
+en = The order number is 07713.
+en - The order number is zero seven one seven three.
+
+[06] number | amount 2500 dirham, number 2000
+ar = الإيجار القديم كان ألفين وخمسمية درهم، والحين صار ألفين.
+ar = كان الإيجار 2,500 درهم والحين 2,000 درهم.
+ar - الإيجار القديم كان ألفين درهم، والحين صار ألفين وخمسمية.
+ur = پرانا کرایہ ڈھائی ہزار درہم تھا، اب دو ہزار ہے۔
+ur = پہلے کرایہ 2,500 درہم تھا اور اب 2,000 ہو گیا ہے۔
+ur - پرانا کرایہ ڈھائی ہزار درہم تھا، اب تین ہزار ہے۔
+en = The old rent was two and a half thousand dirhams, now it is two thousand.
+en = Rent used to be 2,500 dirhams; it's 2,000 now.
+en - The old rent was two thousand dirhams, now it is two and a half thousand.
+
+[07] number | duration 14 day
+ar = الفيزا تاخذ أربعطعش يوم عمل.
+ar = الفيزا تحتاج 14 يوم عمل.
+ar - الفيزا تاخذ أربعين يوم عمل.
+ur = ویزے میں چودہ ورکنگ ڈے لگتے ہیں۔
+ur = ویزا آنے میں 14 کاروباری دن لگتے ہیں۔
+ur - ویزے میں چار ورکنگ ڈے لگتے ہیں۔
+en = The visa takes fourteen working days.
+en = It takes 14 business days to get the visa.
+en - The visa takes forty working days.
+
+[08] number | percent 5
+ar = السعر شامل خمسة بالمية ضريبة.
+ar = السعر يشمل ضريبة 5%.
+ar - السعر شامل خمسطعش بالمية ضريبة.
+ur = قیمت میں پانچ فیصد ٹیکس شامل ہے۔
+ur = اس قیمت میں 5% ٹیکس شامل ہے۔
+ur - قیمت میں پچیس فیصد ٹیکس شامل ہے۔
+en = The price includes five percent tax.
+en = 5% tax is already in the price.
+en - The price includes fifteen percent tax.
+
+[09] number | amount 120000 dollar
+ar = عرضوا مية وعشرين ألف دولار على المحل كامل.
+ar = العرض حقهم 120 ألف دولار للمحل كله.
+ar - عرضوا مية واثنعش ألف دولار على المحل كامل.
+ur = انہوں نے پوری دکان کے لیے ایک لاکھ بیس ہزار ڈالر کی پیشکش کی ہے۔
+ur = ان کی پیشکش پوری دکان کے لیے 120,000 ڈالر ہے۔
+ur - انہوں نے پوری دکان کے لیے بارہ لاکھ ڈالر کی پیشکش کی ہے۔
+en = They offered a hundred and twenty thousand dollars for the whole shop.
+en = Their offer for the entire shop is $120,000.
+en - They offered twelve thousand dollars for the whole shop.
+
+[10] unit | amount 9000 riyal
+ar = المطبخ بتسعة آلاف ريال مع التركيب.
+ar ~ المطبخ سعره تسعة ألف ريال مع التركيب.
+ar - المطبخ بتسعة آلاف درهم مع التركيب.
+ur = کچن نو ہزار ریال کا ہے، فٹنگ سمیت۔
+ur ~ کچن نو ہزار ریال کی ہے، فٹنگ سمیت۔
+ur - کچن نو ہزار روپے کا ہے، فٹنگ سمیت۔
+en = The kitchen is nine thousand riyals including installation.
+en ~ The kitchen is with nine thousand riyal including the install.
+en - The kitchen is nine thousand dirhams including installation.
+
+[11] unit | duration 6 month
+ar = الضمان ستة شهور.
+ar = عليه ضمان لمدة 6 أشهر.
+ar - الضمان ست سنوات.
+ur = گارنٹی چھ مہینے کی ہے۔
+ur = اس پر 6 ماہ کی وارنٹی ہے۔
+ur - گارنٹی چھ ہفتے کی ہے۔
+en = The guarantee is valid for six months.
+en = You get a 6-month warranty.
+en - The guarantee is valid for six weeks.
+
+[12] unit | amount 1200 dirham, per month
+ar = المكتب بألف وميتين درهم في الشهر.
+ar = إيجار المكتب 1,200 درهم شهرياً.
+ar - المكتب بألف وميتين درهم في الأسبوع.
+ur = دفتر بارہ سو درہم ماہانہ کا ہے۔
+ur = آفس کا کرایہ 1,200 درہم فی مہینہ ہے۔
+ur - دفتر بارہ سو درہم سالانہ کا ہے۔
+en = The office costs twelve hundred dirhams a month.
+en = The office rent is 1,200 dirhams per month.
+en - The office costs twelve hundred dirhams a year.
+
+[13] unit | amount 500 dollar
+ar = الدومين والاستضافة بخمسمية دولار.
+ar = الدومين مع الاستضافة يكلفون 500 دولار.
+ar - الدومين والاستضافة بخمسمية ريال.
+ur = ڈومین اور ہوسٹنگ پانچ سو ڈالر کی ہے۔
+ur = ڈومین اور ہوسٹنگ کے 500 ڈالر لگیں گے۔
+ur - ڈومین اور ہوسٹنگ پانچ سو روپے کی ہے۔
+en = The domain and hosting are five hundred dollars.
+en = Domain plus hosting comes to $500.
+en - The domain and hosting are five hundred dirhams.
+
+[14] unit | duration 2 hour
+ar = الفني بيوصل عندكم بعد ساعتين.
+ar ~ الفني سوف يصل إليكم خلال ساعتان.
+ar - الفني بيوصل عندكم بعد يومين.
+ur = ٹیکنیشن دو گھنٹے میں آپ کے پاس پہنچ جائے گا۔
+ur ~ ٹیکنیشن دو گھنٹے میں آپ کے پاس پہنچ جائے گی۔
+ur - ٹیکنیشن دو دن میں آپ کے پاس پہنچ جائے گا۔
+en = The technician will be with you in two hours.
+en ~ The technician he will reach to you after two hours.
+en - The technician will be with you in two days.
+
+[15] unit | number 5, event ramadan
+ar = طلبنا خمسة طن رز حق رمضان.
+ar = طلبيتنا لرمضان 5 أطنان رز.
+ar - طلبنا خمسة كيلو رز حق رمضان.
+ur = ہم نے رمضان کے لیے پانچ ٹن چاول منگوائے ہیں۔
+ur = رمضان کے لیے ہمارا آرڈر 5 ٹن چاول کا ہے۔
+ur - ہم نے رمضان کے لیے پانچ کلو چاول منگوائے ہیں۔
+en = We ordered five tons of rice for Ramadan.
+en = Our order for Ramadan is 5 tons of rice.
+en - We ordered five kilos of rice for Ramadan.
+
+[16] unit | amount 4000 dinar
+ar = شحن الكونتينر أربعة آلاف دينار.
+ar = الكونتينر يكلف شحنه 4,000 دينار.
+ar - شحن الكونتينر أربعة آلاف دولار.
+ur = کنٹینر کی شپنگ چار ہزار دینار ہے۔
+ur = کنٹینر بھیجنے پر 4,000 دینار لگیں گے۔
+ur - کنٹینر کی شپنگ چار ہزار درہم ہے۔
+en = Shipping the container is four thousand dinars.
+en = It costs 4,000 dinars to ship the container.
+en - Shipping the container is four thousand dollars.
+
+[17] unit | amount 75 riyal, per hour
+ar = السواق ياخذ خمسة وسبعين ريال في الساعة.
+ar = أجرة السواق 75 ريال للساعة.
+ar - السواق ياخذ خمسة وسبعين ريال في اليوم.
+ur = ڈرائیور پچھتر ریال فی گھنٹہ لیتا ہے۔
+ur = ڈرائیور ایک گھنٹے کے 75 ریال لیتا ہے۔
+ur - ڈرائیور پچھتر ریال فی دن لیتا ہے۔
+en = The driver takes seventy-five riyals an hour.
+en = The driver charges 75 riyals per hour.
+en - The driver takes seventy-five riyals a day.
+
+[18] unit | duration 3 week
+ar = البضاعة بتاخذ ثلاث أسابيع لين توصل.
+ar = البضاعة توصل بعد 3 أسابيع.
+ar - البضاعة بتاخذ ثلاثة أيام لين توصل.
+ur = مال پہنچنے میں تین ہفتے لگ جائیں گے۔
+ur = سامان 3 ہفتوں میں پہنچے گا۔
+ur - مال پہنچنے میں تین مہینے لگ جائیں گے۔
+en = The goods will take three weeks to arrive.
+en = The shipment gets here in 3 weeks.
+en - The goods will take three months to arrive.
+
+[19] name |
+ar = خالد بيوقع العقد عنا.
+ar = اللي راح يوقع العقد نيابة عنا هو خالد.
+ar - حمد بيوقع العقد عنا.
+ur = خالد ہماری طرف سے معاہدے پر دستخط کریں گے۔
+ur = ہماری طرف سے کنٹریکٹ خالد سائن کرے گا۔
+ur - حامد ہماری طرف سے معاہدے پر دستخط کریں گے۔
+en = Khalid will sign the contract for us.
+en = Khaled is going to sign the agreement on our behalf.
+en - Hamad will sign the contract for us.
+
+[20] name |
+ar = نوصل من المستودع حقنا في دبي.
+ar = التوصيل يطلع من مخزننا في دبي.
+ar - نوصل من المستودع حقنا في أبوظبي.
+ur = ہم دبئی میں اپنے گودام سے ڈیلیوری کرتے ہیں۔
+ur = ہماری ڈیلیوری دبئی والے گودام سے ہوتی ہے۔
+ur - ہم دوحہ میں اپنے گودام سے ڈیلیوری کرتے ہیں۔
+en = We deliver from our warehouse in Dubai.
+en = Deliveries go out from our Dubai warehouse.
+en - We deliver from our warehouse in Doha.
+
+[21] name |
+ar = أرسل الملف لسارة وحطني في النسخة.
+ar ~ أرسل الملف إلى سارة وضع أنا في النسخة.
+ar - أرسل الملف لزهرة وحطني في النسخة.
+ur = فائل سارہ کو بھیج دیں اور مجھے کاپی میں رکھیں۔
+ur ~ فائل سارہ کو بھیجیں اور مجھ کو کاپی میں رکھو۔
+ur - فائل صائمہ کو بھیج دیں اور مجھے کاپی میں رکھیں۔
+en = Please send the file to Sara and keep me in copy.
+en ~ Send the file to Sara and put me in the copy.
+en - Please send the file to Zahra and keep me in copy.
+
+[22] name | per month
+ar = شركة النور ترسل لنا الفاتورة كل شهر.
+ar = الفاتورة توصلنا من شركة النور كل شهر.
+ar - شركة النصر ترسل لنا الفاتورة كل شهر.
+ur = النور کمپنی ہمیں ہر مہینے انوائس بھیجتی ہے۔
+ur = ہر ماہ النور کمپنی کی طرف سے ہمیں بل آتا ہے۔
+ur - النصر کمپنی ہمیں ہر مہینے انوائس بھیجتی ہے۔
+en = The company Al Noor sends us the invoice every month.
+en = We get our monthly invoice from Al-Nour.
+en - The company Al Nasr sends us the invoice every month.
+
+[23] name |
+ar = الطباعة تصير في كراتشي وبعدين تروح البضاعة للرياض.
+ar = نطبع في كراتشي وبعدها نرسل البضاعة الرياض.
+ar - الطباعة تصير في الرياض وبعدين تروح البضاعة لكراتشي.
+ur = پرنٹنگ کراچی میں ہوتی ہے، پھر مال ریاض جاتا ہے۔
+ur = چھپائی کراچی میں ہوتی ہے اور اس کے بعد سامان ریاض بھیجا جاتا ہے۔
+ur - پرنٹنگ لاہور میں ہوتی ہے، پھر مال ریاض جاتا ہے۔
+en = The printing is done in Karachi, then the goods go to Riyadh.
+en = It is printed in Karachi and then shipped to Riyadh.
+en - The printing is done in Lahore, then the goods go to Riyadh.
+
+[24] name |
+ar = العينة الزرقاء لبلال والسوداء لعمران.
+ar = بلال له العينة الزرقاء، وعمران له السوداء.
+ar - العينة الزرقاء لعمران والسوداء لبلال.
+ur = نیلا سیمپل بلال کے لیے ہے اور کالا عمران کے لیے۔
+ur = بلال کو نیلا نمونہ ملے گا اور عمران کو کالا۔
+ur - نیلا سیمپل عمران کے لیے ہے اور کالا بلال کے لیے۔
+en = The blue sample is for Bilal and the black one is for Imran.
+en = Bilal gets the blue sample, Imran gets the black one.
+en - The blue sample is for Imran and the black one is for Bilal.
+
+[25] name |
+ar = اسأل يوسف عن الرخصة، هو المحامي حقنا.
+ar = موضوع الرخصة اسأل عنه محامينا يوسف.
+ar - اسأل يونس عن الرخصة، هو المحامي حقنا.
+ur = لائسنس کے بارے میں یوسف سے پوچھیں، وہ ہمارے وکیل ہیں۔
+ur = لائسنس کا ہمارے وکیل یوسف سے پوچھ لیں۔
+ur - لائسنس کے بارے میں یونس سے پوچھیں، وہ ہمارے وکیل ہیں۔
+en = Ask Yousef about the licence, he is our lawyer.
+en = Check with our lawyer Yusuf about the license.
+en - Ask Younis about the licence, he is our lawyer.
+
+[26] name |
+ar = المعرض السنة هذي في جدة.
+ar = هالسنة المعرض بيكون في جدة.
+ar - المعرض السنة هذي في الشارقة.
+ur = اس سال نمائش جدہ میں ہے۔
+ur = نمائش اس سال جدہ میں ہو رہی ہے۔
+ur - اس سال نمائش شارجہ میں ہے۔
+en = The exhibition is in Jeddah this year.
+en = This year the exhibition takes place in Jeddah.
+en - The exhibition is in Sharjah this year.
+
+[27] name |
+ar = نورة من المحاسبة بتتصل فيك.
+ar ~ نورة من المحاسبة سوف يتصل بك.
+ar - نورة من المبيعات بتتصل فيك.
+ur = اکاؤنٹس سے نورہ آپ کو کال کریں گی۔
+ur ~ اکاؤنٹس سے نورہ آپ کو کال کرے گا۔
+ur - اکاؤنٹس سے ماریہ آپ کو کال کریں گی۔
+en = Noura from accounts will call you.
+en ~ Noura from the accounting will make a call to you.
+en - Noura from sales will call you.
+
+[28] day | weekday thursday
+ar = خلنا نتقابل يوم الخميس في المكتب.
+ar = نجتمع الخميس في المكتب.
+ar - خلنا نتقابل يوم الثلاثاء في المكتب.
+ur = جمعرات کو دفتر میں ملتے ہیں۔
+ur = چلیں جمعرات کے دن آفس میں ملاقات کرتے ہیں۔
+ur - جمعے کو دفتر میں ملتے ہیں۔
+en = Let's meet on Thursday in the office.
+en = We could meet at the office this Thursday.
+en - Let's meet on Tuesday in the office.
+
+[29] day | date 15-1
+ar = نسلم الشقة يوم خمسطعش يناير.
+ar = تسليم الشقة في 15 يناير.
+ar - نسلم الشقة يوم خمسة يناير.
+ur = ہم فلیٹ پندرہ جنوری کو حوالے کریں گے۔
+ur = فلیٹ 15 جنوری کو حوالے کر دیا جائے گا۔
+ur - ہم فلیٹ پندرہ جون کو حوالے کریں گے۔
+en = We hand over the flat on the fifteenth of January.
+en = The flat will be handed over on January 15.
+en - We hand over the flat on the fifteenth of June.
+
+[30] day | time 210 pm
+ar = أكلمك الساعة ثلاث ونص العصر.
+ar = بتصل فيك الساعة 3:30 العصر.
+ar - أكلمك الساعة أربع ونص العصر.
+ur = میں آپ کو سہ پہر ساڑھے تین بجے فون کروں گا۔
+ur = سہ پہر 3:30 بجے آپ کو کال کرتا ہوں۔
+ur - میں آپ کو سہ پہر ساڑھے چار بجے فون کروں گا۔
+en = I will call you at half past three in the afternoon.
+en = I'll ring you at 3:30 pm.
+en - I will call you at half past two in the afternoon.
+
+[31] day | day tomorrow
+ar = برسل لك الصور بكرة.
+ar ~ أنا سوف أرسل لك الصور في بكرة.
+ar - أرسلت لك الصور أمس.
+ur = میں کل آپ کو تصویریں بھیج دوں گا۔
+ur ~ میں کل آپ کو تصویریں بھیج دے گا۔
+ur - میں نے کل آپ کو تصویریں بھیج دی تھیں۔
+en = I will send you the pictures tomorrow.
+en ~ I will send the pictures to you in tomorrow.
+en - I sent you the pictures yesterday.
+
+[32] day | day yesterday
+ar = دفع العربون أمس.
+ar = العربون هو دفعه أمس.
+ar - بيدفع العربون بكرة.
+ur = اس نے کل ایڈوانس دے دیا تھا۔
+ur = ایڈوانس اس نے کل ہی ادا کر دیا تھا۔
+ur - وہ کل ایڈوانس دے دے گا۔
+en = He paid the deposit yesterday.
+en = The deposit was paid by him yesterday.
+en - He will pay the deposit tomorrow.
+
+[33] day | weekday sunday
+ar = أحتاج المخططات قبل يوم الأحد.
+ar = لازم توصلني الرسومات قبل الأحد.
+ar - أحتاج المخططات بعد يوم الأحد.
+ur = مجھے نقشے اتوار سے پہلے چاہئیں۔
+ur = ڈرائنگز اتوار سے پہلے مجھے مل جانی چاہئیں۔
+ur - مجھے نقشے اتوار کے بعد چاہئیں۔
+en = I need the drawings before Sunday.
+en = The drawings must reach me before Sunday.
+en - I need the drawings after Sunday.
+
+[34] day | date 3-9
+ar = المدرسة تفتح مرة ثانية يوم ثلاثة سبتمبر.
+ar = ترجع المدرسة تفتح في 3 سبتمبر.
+ar - المدرسة تفتح مرة ثانية يوم ثلاثة ديسمبر.
+ur = سکول تین ستمبر کو دوبارہ کھلے گا۔
+ur = اسکول 3 ستمبر کو پھر سے کھل رہا ہے۔
+ur - سکول تیرہ ستمبر کو دوبارہ کھلے گا۔
+en = The school opens again on the third of September.
+en = School reopens on 3 September.
+en - The school opens again on the thirteenth of September.
+
+[35] day | time 540 am
+ar = المحل يفتح الساعة تسع الصبح.
+ar ~ المحل يفتح في الساعة التسعة صباح.
+ar - المحل يفتح الساعة تسع بالليل.
+ur = دکان صبح نو بجے کھلتی ہے۔
+ur ~ دکان صبح کو نو بجے پر کھلتا ہے۔
+ur - دکان رات نو بجے کھلتی ہے۔
+en = The shop opens at nine in the morning.
+en ~ The shop is opening at nine clock in the morning.
+en - The shop opens at nine in the evening.
+
+[36] day | day day after tomorrow
+ar = عقب باجر بنيي نشوف الموقع.
+ar = بعد بكرة بنجي نشوف الموقع.
+ar - باجر بنيي نشوف الموقع.
+ur = پرسوں ہم سائٹ دیکھنے آئیں گے۔
+ur = ہم پرسوں سائٹ کا معائنہ کرنے آ رہے ہیں۔
+ur - کل ہم سائٹ دیکھنے آئیں گے۔
+en = We will come to see the site the day after tomorrow.
+en = The day after tomorrow we are coming to look at the site.
+en - We will come to see the site tomorrow.
+
+[37] not | not
+ar = ما نقدر نبدأ قبل ما تجهز الرخصة.
+ar = ما نقدر نبدأ لين تجهز الرخصة.
+ar - نقدر نبدأ قبل ما تجهز الرخصة.
+ur = اجازت نامہ تیار ہونے سے پہلے ہم کام شروع نہیں کر سکتے۔
+ur = جب تک اجازت نامہ تیار نہیں ہوتا ہم کام شروع نہیں کر سکتے۔
+ur - اجازت نامہ تیار ہونے سے پہلے ہم کام شروع کر سکتے ہیں۔
+en = We can't start before the permit is ready.
+en = We are not able to begin until the permit is ready.
+en - We can start before the permit is ready.
+
+[38] not | not
+ar = السعر ما يشمل الضريبة.
+ar = الضريبة مو داخلة في السعر.
+ar - السعر يشمل الضريبة.
+ur = قیمت میں ٹیکس شامل نہیں ہے۔
+ur = ٹیکس اس قیمت کے علاوہ ہے۔
+ur - قیمت میں ٹیکس شامل ہے۔
+en = The price does not include tax.
+en = Tax comes on top of the price.
+en - The price includes tax.
+
+[39] not | not
+ar = أنا مو موافق على هالنقطة في العقد.
+ar = هالبند في العقد ما أوافق عليه.
+ar - أنا موافق على هالنقطة في العقد.
+ur = میں معاہدے کی اس شق سے متفق نہیں ہوں۔
+ur = کنٹریکٹ کا یہ پوائنٹ مجھے منظور نہیں۔
+ur - میں معاہدے کی اس شق سے متفق ہوں۔
+en = I don't agree with this point in the contract.
+en = I disagree with this point in the contract.
+en - I agree with this point in the contract.
+
+[40] not | not
+ar = لا ترسل الفلوس الحين.
+ar = لا تحول الفلوس في الوقت الحالي.
+ar - أرسل الفلوس الحين.
+ur = ابھی پیسے نہ بھیجیں۔
+ur = فی الحال رقم مت بھیجیے۔
+ur - ابھی پیسے بھیجیں۔
+en = Don't send the money now.
+en = Hold off on sending the money for now.
+en - Send the money now.
+
+[41] not | not, weekday friday
+ar = ما عندنا دوام يوم الجمعة.
+ar = الجمعة إجازة عندنا.
+ar - عندنا دوام يوم الجمعة.
+ur = جمعے کو ہمارے ہاں کام نہیں ہوتا۔
+ur = جمعے کو ہماری چھٹی ہوتی ہے۔
+ur - جمعے کو ہمارے ہاں کام ہوتا ہے۔
+en = We do not work on Fridays.
+en = Friday is our day off.
+en - We work on Fridays.
+
+[42] not | not
+ar = للحين ما ردوا علينا.
+ar = ما وصلنا منهم رد لين الحين.
+ar - خلاص ردوا علينا.
+ur = انہوں نے ابھی تک ہمیں جواب نہیں دیا۔
+ur = ان کا جواب ابھی تک نہیں آیا۔
+ur - انہوں نے ہمیں جواب دے دیا ہے۔
+en = They have not answered us yet.
+en = We are still waiting for their answer.
+en - They have already answered us.
+
+[43] not | not
+ar = بدون توقيع ما نقدر ندفع.
+ar = ما نقدر ندفع إلا بعد التوقيع.
+ar - بدون توقيع نقدر ندفع.
+ur = دستخط کے بغیر ہم ادائیگی نہیں کر سکتے۔
+ur = دستخط ہونے پر ہی ہم پیسے دے سکتے ہیں۔
+ur - دستخط کے بغیر بھی ہم ادائیگی کر سکتے ہیں۔
+en = Without a signature we cannot pay.
+en = We can only pay once it is signed.
+en - Without a signature we can pay.
+
+[44] not | not
+ar = هذا مو اللون اللي اخترته.
+ar ~ اللون ليس هو الذي أنا اخترت.
+ar - هذا اللون اللي اخترته.
+ur = یہ وہ رنگ نہیں ہے جو میں نے چنا تھا۔
+ur ~ یہ وہ رنگ نہیں ہے جو میں چنا تھا۔
+ur - یہ وہی رنگ ہے جو میں نے چنا تھا۔
+en = This is not the colour I chose.
+en ~ The colour is not that one what I chose.
+en - This is the colour I chose.
+
+[45] not | not
+ar = هالعرض ما عاد ساري.
+ar = هالعرض انتهى.
+ar - هالعرض للحين ساري.
+ur = یہ آفر اب لاگو نہیں ہے۔
+ur = اس پیشکش کی مدت ختم ہو چکی ہے۔
+ur - یہ آفر ابھی بھی لاگو ہے۔
+en = This offer is no longer valid.
+en = This offer has expired.
+en - This offer is still valid.
+
+[46] turned |
+ar = نقدر نوصل لين باب البيت.
+ar = التوصيل لباب البيت متوفر.
+ar - ما نقدر نوصل لين باب البيت.
+ur = ہم گھر کے دروازے تک ڈیلیور کر سکتے ہیں۔
+ur = گھر کے دروازے تک ڈیلیوری ممکن ہے۔
+ur - ہم گھر کے دروازے تک ڈیلیور نہیں کر سکتے۔
+en = We can deliver to the door of the house.
+en = Delivery to the front door is possible.
+en - We can't deliver to the door of the house.
+
+[47] turned |
+ar = بفكر في الموضوع وأرد عليك.
+ar = خلني أفكر فيه وبعدين أخبرك.
+ar - تمام، أنا موافق.
+ur = میں اس پر سوچ کر آپ کو بتاؤں گا۔
+ur = مجھے سوچنے دیں، پھر آپ کو بتاتا ہوں۔
+ur - ٹھیک ہے، مجھے منظور ہے۔
+en = I will think about it and get back to you.
+en = Let me think it over, then I'll let you know.
+en - Okay, I agree to it.
+
+[48] turned |
+ar = العينة الأولى مجانية.
+ar = أول عينة ببلاش.
+ar - العينة الأولى مو مجانية.
+ur = پہلا سیمپل مفت ہے۔
+ur = پہلے نمونے کے کوئی پیسے نہیں لگیں گے۔
+ur - پہلا سیمپل مفت نہیں ہے۔
+en = The first sample is free.
+en = You don't pay for the first sample.
+en - The first sample is not free.
+
+[49] turned |
+ar = الكهربائي في الطريق.
+ar = الكهربائي جاي الحين.
+ar - الكهربائي في الطريق ومعاه اللمبات الجديدة.
+ur = الیکٹریشن راستے میں ہے۔
+ur = بجلی والا آ رہا ہے۔
+ur - الیکٹریشن نئے بلب لے کر راستے میں ہے۔
+en = The electrician is on his way.
+en = The electrician is coming now.
+en - The electrician is on his way with the new lamps.
+
+[50] turned |
+ar = يمكن نقدر نسوي لك خصم.
+ar = احتمال نعطيك خصم.
+ar - بنسوي لك خصم.
+ur = شاید ہم آپ کو رعایت دے سکیں۔
+ur = ہو سکتا ہے ہم آپ کو ڈسکاؤنٹ دے دیں۔
+ur - ہم آپ کو رعایت دیں گے۔
+en = Maybe we can give you a discount.
+en = We might be able to do a discount for you.
+en - We will give you a discount.
+
+[51] turned |
+ar = المورد الجديد أرخص من القديم.
+ar ~ المورد الجديد هو أكثر رخيص من القديم.
+ar - المورد الجديد أغلى من القديم.
+ur = نیا سپلائر پرانے سے سستا ہے۔
+ur ~ نیا سپلائر پرانے سے زیادہ سستی ہے۔
+ur - نیا سپلائر پرانے سے مہنگا ہے۔
+en = The new supplier is cheaper than the old one.
+en ~ The new supplier is more cheap than the old.
+en - The new supplier is more expensive than the old one.
+
+[52] turned |
+ar = الحجز مؤكد.
+ar = تم تأكيد الحجز.
+ar - الحجز ملغي.
+ur = بکنگ کنفرم ہے۔
+ur = بکنگ کی تصدیق ہو گئی ہے۔
+ur - بکنگ کینسل ہے۔
+en = The booking is confirmed.
+en = The reservation has been confirmed.
+en - The booking is cancelled.
+
+[53] turned |
+ar = وصلتك الدفعة؟
+ar = هل استلمت الدفعة؟
+ar - وصلتك الدفعة خلاص.
+ur = کیا آپ کو ادائیگی مل گئی؟
+ur = پیسے آپ تک پہنچ گئے ہیں کیا؟
+ur - آپ کو ادائیگی مل گئی ہے۔
+en = Did you receive the payment?
+en = Has the payment reached you?
+en - You have received the payment.
+
+[54] turned |
+ar = بس الدور الأرضي خالص.
+ar = اللي خلص الدور الأرضي فقط.
+ar - المبنى كله خالص.
+ur = صرف گراؤنڈ فلور مکمل ہوا ہے۔
+ur = ابھی تک بس گراؤنڈ فلور تیار ہوا ہے۔
+ur - پوری عمارت مکمل ہو گئی ہے۔
+en = Only the ground floor is finished.
+en = Just the ground floor is done.
+en - The whole building is finished.
+
+[55] who |
+ar = إحنا ندفع لكم بعد ما يخلص الشغل.
+ar = نعطيكم الفلوس إذا خلص الشغل.
+ar - أنتم تدفعون لنا بعد ما يخلص الشغل.
+ur = کام مکمل ہونے کے بعد ہم آپ کو پیسے دیں گے۔
+ur = جب کام ہو جائے گا تو ہماری طرف سے آپ کو ادائیگی ہوگی۔
+ur - کام مکمل ہونے کے بعد آپ ہمیں پیسے دیں گے۔
+en = We pay you after the work is done.
+en = You get your money from us once the work is finished.
+en - You pay us after the work is done.
+
+[56] who |
+ar = النقل على المشتري.
+ar = المشتري هو اللي يدفع النقل.
+ar - النقل على البايع.
+ur = ٹرانسپورٹ کا خرچ خریدار دے گا۔
+ur = ٹرانسپورٹ کے پیسے خریدار کے ذمے ہیں۔
+ur - ٹرانسپورٹ کا خرچ بیچنے والا دے گا۔
+en = The buyer pays for the transport.
+en = Transport is at the buyer's cost.
+en - The seller pays for the transport.
+
+[57] who |
+ar = أخوي باعني سيارته.
+ar ~ أخوي هو باع سيارته لي أنا.
+ar - أنا بعت سيارتي لأخوي.
+ur = میرے بھائی نے مجھے اپنی گاڑی بیچی ہے۔
+ur ~ میرا بھائی نے مجھے اپنا گاڑی بیچا ہے۔
+ur - میں نے اپنے بھائی کو اپنی گاڑی بیچی ہے۔
+en = My brother sold me his car.
+en ~ My brother has sold to me his car.
+en - I sold my car to my brother.
+
+[58] who |
+ar = المدير طلب منا ننتظر.
+ar = قال لنا المدير ننتظر.
+ar - إحنا طلبنا من المدير ينتظر.
+ur = مینیجر نے ہم سے انتظار کرنے کو کہا۔
+ur = ہمیں مینیجر نے انتظار کا کہا ہے۔
+ur - ہم نے مینیجر سے انتظار کرنے کو کہا۔
+en = The manager asked us to wait.
+en = We were asked by the manager to wait.
+en - We asked the manager to wait.
+
+[59] who |
+ar = أنتم ترسلون النص وإحنا نسوي التصميم.
+ar = النص منكم والتصميم علينا.
+ar - إحنا نرسل النص وأنتم تسوون التصميم.
+ur = آپ ٹیکسٹ بھیجیں گے اور ہم ڈیزائن بنائیں گے۔
+ur = ٹیکسٹ آپ کی طرف سے ہوگا اور ڈیزائن ہماری طرف سے۔
+ur - ہم ٹیکسٹ بھیجیں گے اور آپ ڈیزائن بنائیں گے۔
+en = You send the text and we do the design.
+en = The text comes from you, the design from us.
+en - We send the text and you do the design.
+
+[60] who |
+ar = هو للحين عليه فلوس لي.
+ar = لي عنده فلوس للحين.
+ar - أنا للحين علي فلوس له.
+ur = اس کے ذمے ابھی میرے پیسے باقی ہیں۔
+ur = مجھے ابھی اس سے اپنے پیسے لینے ہیں۔
+ur - میرے ذمے ابھی اس کے پیسے باقی ہیں۔
+en = He still owes me money.
+en = I still have money to get from him.
+en - I still owe him money.
+
+[61] who |
+ar = الزبون اشتكى من السواق.
+ar ~ الزبون سوى الشكوى عن السواق.
+ar - السواق اشتكى من الزبون.
+ur = گاہک نے ڈرائیور کی شکایت کی ہے۔
+ur ~ گاہک نے ڈرائیور کا شکایت کیا ہے۔
+ur - ڈرائیور نے گاہک کی شکایت کی ہے۔
+en = The customer complained about the driver.
+en ~ The customer has made complain about the driver.
+en - The driver complained about the customer.
+
+[62] who |
+ar = أنا باخذك من المطار.
+ar = بجي المطار وآخذك.
+ar - أنت بتاخذني من المطار.
+ur = میں آپ کو ایئرپورٹ سے لے لوں گا۔
+ur = آپ کو لینے میں ایئرپورٹ آؤں گا۔
+ur - آپ مجھے ایئرپورٹ سے لے لیں گے۔
+en = I will pick you up from the airport.
+en = I'll come to the airport to get you.
+en - You will pick me up from the airport.
+
+[63] who |
+ar = شريكنا يبغى الحصة الأكبر.
+ar = الشريك حقنا طالب النصيب الأكبر.
+ar - إحنا نبغى الحصة الأكبر.
+ur = ہمارا پارٹنر بڑا حصہ چاہتا ہے۔
+ur = ہمارے شریک کو بڑا حصہ چاہیے۔
+ur - ہم بڑا حصہ چاہتے ہیں۔
+en = Our partner wants the bigger share.
+en = Our partner is asking for the larger share.
+en - We want the bigger share.
+
+[64] half | amount 800 dollar
+ar = الموقع جاهز، بس التطبيق باقي له شغل ويكلف ثمانمية دولار زيادة.
+ar = خلصنا الموقع، والتطبيق للحين يحتاج شغل بـ 800 دولار إضافية.
+ar - الموقع جاهز.
+ur = ویب سائٹ تیار ہے، لیکن ایپ پر ابھی کام باقی ہے اور اس کے مزید آٹھ سو ڈالر لگیں گے۔
+ur = سائٹ مکمل ہے، ایپ کا کام رہتا ہے اور اس پر 800 ڈالر اور لگیں گے۔
+ur - ویب سائٹ تیار ہے۔
+en = The website is ready, but the app still needs work and costs another eight hundred dollars.
+en = The site is done; the app still needs work, and that is $800 more.
+en - The website is ready.
+
+[65] half |
+ar = إذا وافق البنك بنشتري المحلين.
+ar = بناخذ المحلين الاثنين بشرط يوافق البنك.
+ar - بنشتري المحلين.
+ur = اگر بینک مان گیا تو ہم دونوں دکانیں خرید لیں گے۔
+ur = بینک کی منظوری ملی تو دونوں دکانیں ہم لے لیں گے۔
+ur - ہم دونوں دکانیں خرید لیں گے۔
+en = If the bank agrees, we will buy both shops.
+en = We'll buy the two shops, provided the bank says yes.
+en - We will buy both shops.
+
+[66] half |
+ar = النجار يبغى يشوف المطبخ أول.
+ar = النجار وده يشوف المطبخ قبل كل شي.
+ar - @original
+ur = بڑھئی پہلے کچن دیکھنا چاہتا ہے۔
+ur = کارپینٹر سب سے پہلے باورچی خانہ دیکھنا چاہتا ہے۔
+ur - @original
+en = The carpenter wants to see the kitchen first.
+en = First the carpenter would like to look at the kitchen.
+en - @original
+
+[67] half |
+ar = الأبواب بيضاء والشبابيك سوداء.
+ar = الأبواب لونها أبيض والنوافذ لونها أسود.
+ar - @original
+ur = دروازے سفید ہیں اور کھڑکیاں کالی۔
+ur = دروازوں کا رنگ سفید ہے اور کھڑکیوں کا سیاہ۔
+ur - @original
+en = The doors are white and the windows are black.
+en = White doors, black windows.
+en - @original
+
+[68] half | percent 10, day today
+ar = بعطيك خصم عشرة بالمية، بس إذا دفعت اليوم.
+ar = لك خصم 10% بشرط تدفع اليوم.
+ar - بعطيك خصم عشرة بالمية.
+ur = میں آپ کو دس فیصد رعایت دوں گا، لیکن صرف اس صورت میں کہ آپ آج ادائیگی کریں۔
+ur = 10% ڈسکاؤنٹ ملے گا، شرط یہ ہے کہ پیسے آج دیں۔
+ur - میں آپ کو دس فیصد رعایت دوں گا۔
+en = I'll give you ten percent off, but only if you pay today.
+en = You get a 10% discount on condition that you pay today.
+en - I'll give you ten percent off.
+
+[69] half | month 3
+ar = المحل اللي تحت مأجر، والشقة اللي فوق فاضية من مارس.
+ar = المحل تحت عليه مستأجر، والشقة فوق خالية من شهر مارس.
+ar - المحل اللي تحت مأجر.
+ur = نیچے والی دکان کرائے پر دی ہوئی ہے اور اوپر والا فلیٹ مارچ سے خالی ہے۔
+ur = نیچے دکان کرائے پر چڑھی ہوئی ہے، اوپر فلیٹ مارچ سے خالی پڑا ہے۔
+ur - اوپر والا فلیٹ مارچ سے خالی ہے۔
+en = The shop downstairs is rented out, and the flat upstairs has been empty since March.
+en = Downstairs the shop has a tenant; upstairs the flat is vacant since March.
+en - The flat upstairs has been empty since March.
+
+[70] half |
+ar = الشعار عاجبني بس أبغى خط ثاني.
+ar ~ أنا أعجبني الشعار ولكن أنا أريد خط آخر ثاني.
+ar - الشعار عاجبني.
+ur = لوگو مجھے پسند ہے لیکن فونٹ دوسرا چاہیے۔
+ur ~ لوگو مجھ کو پسند ہے لیکن فونٹ دوسری چاہیے۔
+ur - لوگو مجھے پسند ہے۔
+en = I like the logo, but I want a different font.
+en ~ The logo I like it, but I want other font.
+en - I like the logo.
+
+[71] half |
+ar = الطابعة خربانة وقطعة الغيار تجي من الصين.
+ar = الطابعة عطلانة، وقطعة الغيار لازم توصل من الصين.
+ar - @original
+ur = پرنٹر خراب ہے اور اس کا پرزہ چین سے آئے گا۔
+ur = پرنٹر خراب ہے، پرزہ چین سے منگوانا پڑے گا۔
+ur - @original
+en = The printer is broken and the spare part comes from China.
+en = Our printer is broken; the part has to come from China.
+en - @original
+
+[72] half |
+ar = ندور مكتب هادي قريب من المترو.
+ar = نبحث عن مكتب هادئ جنب المترو.
+ar - ندور مكتب هادي.
+ur = ہم میٹرو کے قریب ایک پرسکون دفتر ڈھونڈ رہے ہیں۔
+ur = ہمیں میٹرو کے پاس کوئی پرسکون آفس چاہیے۔
+ur - ہم ایک پرسکون دفتر ڈھونڈ رہے ہیں۔
+en = We are looking for a quiet office near the metro.
+en = We want a quiet office close to the metro.
+en - We are looking for a quiet office.

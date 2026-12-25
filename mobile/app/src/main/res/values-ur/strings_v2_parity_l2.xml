@@ -68,4 +68,13 @@
     <string name="v2_fold_save_named">%1$s میری لائبریری میں محفوظ کریں</string>
     <string name="v2_fold_remove_named">%1$s ہٹائیں</string>
     <string name="v2_req_turn_off_named">%1$s بند کریں</string>
+    <!-- Shared › My links (as the desktop's): every link the person made. -->
+    <string name="v2_links_title">میرے لنکس</string>
+    <string name="v2_links_empty_title">ابھی کوئی لنک نہیں</string>
+    <string name="v2_links_empty_body">کسی ریکارڈنگ یا پروجیکٹ کو اس کے صفحے سے شیئر کریں؛ لنک یہاں نظر آئے گا، اور یہ بھی کہ اسے کتنی بار دیکھا گیا۔</string>
+    <string name="v2_links_project">پروجیکٹ: %1$s</string>
+    <string name="v2_links_a_recording">ایک ریکارڈنگ</string>
+    <string name="v2_links_a_project">ایک پروجیکٹ</string>
+    <string name="v2_links_a_link">ایک لنک</string>
+    <string name="v2_links_revoke_named">%1$s واپس لیں</string>
 </resources>
