@@ -1,0 +1,13 @@
+/* The places the cards get in the window: the strip's height and shares, the side panel's width. */
+.mdt { display: flex; flex-direction: column; gap: 16px; min-block-size: 100%; padding: 16px; background: var(--el-role-bg-canvas); }
+.mdt-strip { display: flex; gap: var(--el-space-12); block-size: calc(var(--el-call-window-strip) - 14px); }
+.mdt[data-lang="ur"] .mdt-strip { block-size: calc(var(--el-call-window-strip-urdu) - 14px); }
+.mdt-card, .mdt-say { min-inline-size: 0; container: mdc-place / inline-size; }
+.mdt-card { flex: 1.32; }
+.mdt-say { flex: 1; }
+.mdt[data-place="row"] .mdt-strip { block-size: 46px; }
+.mdt[data-place="side"] { inline-size: 418px; }
+.mdt[data-place="side"] .mdt-strip { flex-direction: column; block-size: auto !important; }
+.mdt[data-place="side"] :is(.mdt-card, .mdt-say) { flex: none; }
+.mdt-button { block-size: 34px; padding-inline: 12px; border: 0; border-radius: 8px; background: var(--el-role-accent-soft); color: var(--el-role-accent-text); font: inherit; font-size: 13px; font-weight: 600; white-space: nowrap; }
+.mdt-choices { display: flex; gap: 8px; }

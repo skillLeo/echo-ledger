@@ -23,6 +23,9 @@ const ReviewApp = lazy(() => import("./views/review/ReviewApp"));
 const MicPromptApp = lazy(() => import("./views/micprompt/MicPromptApp"));
 const TranslateOverlayApp = lazy(() => import("./views/translate/TranslateOverlayApp"));
 const ShareCheckWindow = lazy(() => import("./views/sharecheck/ShareCheckWindow"));
+// The call window and the small bar that stands in for it once it is closed (the core opens them: overlay/call/).
+const CallApp = lazy(() => import("./views/call/CallApp"));
+const CallBar = lazy(() => import("./views/call/CallBar"));
 // Live Assist's card (v1.9 L4), a window the core opens for a session; it draws nothing unless its flags are on.
 const AssistApp = lazy(() => import("./v2/assist/AssistApp"));
 // A recording in a window of its own (the row menu's Open in new window): `recording-<id>`, one per recording.
@@ -45,6 +48,8 @@ const WINDOW_VIEWS = new Map<string, React.ComponentType>([
   ["share-check-control", ShareCheckControl],
   ["share-check-card", ShareCheckCard],
   ["assist", AssistApp],
+  ["call", CallApp],
+  ["call-bar", CallBar],
 ]);
 
 function currentLabel(): string {
@@ -68,8 +73,8 @@ watchSystemTheme();
 applyPreferences(loadPreferences());
 // UX-07: the main window's kept zoom, before it first shows (it is hidden until its page is ready), so it doesn't jump;
 // only when the core's cached flags say v21_zoom is on, so with it off the window never opens zoomed. A recording's own
-// window shows the same page at the same zoom.
-if ((label === "main" || recordingWindow) && loadZoom() !== ZOOM_DEFAULT) {
+// window shows the same page at the same zoom, and the call window is read as much; its small bar has one size.
+if ((label === "main" || label === "call" || recordingWindow) && loadZoom() !== ZOOM_DEFAULT) {
   api.uiFlags().then((a) => { if (a.ui_flags?.v21_zoom) setZoom(loadZoom(), false); }, () => undefined);
 }
 
