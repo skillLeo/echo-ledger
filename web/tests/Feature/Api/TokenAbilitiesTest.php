@@ -91,6 +91,7 @@ function abilityRoutes(): array
         // Since 2.0.0-cc: the maker's submissions.
         'list request submissions' => ['GET', '/api/request-submissions', 'library:read'],
         'show request submission' => ['GET', "/api/request-submissions/{$id}", 'library:read'],
+        'request submission zip' => ['GET', "/api/request-submissions/{$id}/zip", 'library:read'],
         'delete request submission' => ['DELETE', "/api/request-submissions/{$id}", 'sessions:write'],
         'move request submission' => ['POST', "/api/request-submissions/{$id}/move", 'sessions:write'],
         'take a part out' => ['DELETE', "/api/request-submissions/{$id}/parts/{$id}", 'sessions:write'],
