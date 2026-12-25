@@ -50,7 +50,7 @@ fn row(answer: &Answer) -> Value {
         When::Unclear => ("unclear", vec![]),
     };
     let last = last_moment(answer).map(|d| d.to_string());
-    json!([is, days, answer.expected, answer.open, last])
+    json!([is, days, answer.expected, answer.open, answer.past, last])
 }
 
 fn table(text: &str) -> Value {
@@ -63,7 +63,14 @@ fn every_line_of_the_shared_list_gives_its_day() {
     let mut wrong = Vec::new();
     let mut lines = std::collections::HashMap::new();
     for r in cases["rows"].as_array().expect("rows") {
-        let want = json!([r["is"], r["days"], r["expected"], r["open"], r["last"]]);
+        let want = json!([
+            r["is"],
+            r["days"],
+            r["expected"],
+            r["open"],
+            r["past"],
+            r["last"]
+        ]);
         for (lang, texts) in r["say"].as_object().expect("say") {
             for text in texts.as_array().expect("lines") {
                 let text = text.as_str().expect("a line");

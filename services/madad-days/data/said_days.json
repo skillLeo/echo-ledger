@@ -11,6 +11,7 @@
       "next": ["next", "following"],
       "coming": ["coming", "upcoming", "this coming"],
       "past": ["last", "past", "previous"],
+      "next2": ["next to next", "next next"],
       "next2+week": ["week after next"],
       "next2+month": ["month after next"],
       "every": ["every", "each"],
@@ -21,6 +22,7 @@
       "within": ["within", "in under", "in less than"],
       "in": ["in"],
       "from": ["from", "starting", "starting from", "as of", "as from"],
+      "since": ["since"],
       "later": ["from now", "later"],
       "ago": ["ago"],
       "day_after": ["day after"],
@@ -40,13 +42,17 @@
       "eid_al_adha": ["eid al adha", "eid ul adha", "eid el adha", "eid aladha", "eid ul azha", "eid al azha", "big eid", "bakra eid"],
       "ramadan": ["ramadan", "ramazan", "ramadhan", "ramzan"],
       "national_day": ["national day"],
-      "other": ["at the end of the day", "in the end", "day after day", "eid milad", "last minute", "last time", "next time", "this time"],
-      "skip": ["the", "of", "on", "at"]
+      "other": ["at the end of the day", "in the end", "day after day", "eid milad", "last minute", "last time", "next time", "this time", "why not", "of course"],
+      "then": ["after that", "before that", "after this", "after it"],
+      "daytime": ["lunch", "breakfast", "dinner", "work", "noon", "midday", "office hours", "working hours", "business hours", "school", "prayer", "prayers"],
+      "of": ["of"],
+      "skip": ["the", "on", "at"]
     },
     "ar": {
       "this": ["هذا", "هذي", "هذه", "هاذا", "هاي"],
       "next": ["الجاي", "الجاية", "الجي", "القادم", "القادمة", "المقبل", "المقبلة", "الياي", "الياية", "التالي", "اللي جاي", "اللي جاية", "الجايين", "القادمين", "القادمة", "المقبلين"],
       "past": ["الماضي", "الماضية", "الفايت", "الفايتة", "اللي فات", "اللي فاتت", "اللي راح", "السابق", "المنصرم"],
+      "after_it": ["اللي بعده", "اللي بعدها", "اللي بعدهم", "اللي وراه", "اللي وراها", "اللي عقبه", "اللي عقبها", "الذي يليه", "التي تليها"],
       "next2+week": ["الأسبوع اللي بعد الجاي", "الأسبوع بعد الجاي", "الأسبوع بعد القادم", "الأسبوع بعد المقبل"],
       "next2+month": ["الشهر اللي بعد الجاي", "الشهر بعد الجاي", "الشهر بعد القادم"],
       "every": ["كل"],
@@ -56,6 +62,7 @@
       "after": ["بعد"],
       "within": ["خلال", "في غضون", "بغضون", "ضمن"],
       "from": ["ابتداء من", "بدءا من", "اعتبارا من"],
+      "since": ["منذ", "من أول"],
       "later": ["من الحين", "من الآن", "من هالحين"],
       "start": ["أول", "بداية", "مطلع", "أوائل"],
       "middle": ["نص", "نصف", "منتصف", "وسط", "أواسط"],
@@ -75,8 +82,11 @@
       "eid_al_adha": ["عيد الأضحى", "العيد الكبير", "عيد الحج", "عيد الضحية"],
       "ramadan": ["رمضان"],
       "national_day": ["اليوم الوطني", "العيد الوطني"],
-      "other": ["عيد ميلاد", "عيد ميلادي", "عيد ميلاده", "عيد ميلادها", "عيد ميلادك", "عيد الميلاد", "عيد الأم", "عيد الحب", "عيد زواج", "عيد الزواج", "عيد الاتحاد", "آخر مرة", "أول مرة", "هالمرة", "نص ساعة", "كل شي", "كل شيء"],
-      "skip": ["يوم", "من", "في", "تاريخ", "على", "عند"]
+      "other": ["عيد ميلاد", "عيد ميلادي", "عيد ميلاده", "عيد ميلادها", "عيد ميلادك", "عيد الميلاد", "عيد الأم", "عيد الحب", "عيد زواج", "عيد الزواج", "عيد الاتحاد", "آخر مرة", "أول مرة", "هالمرة", "نص ساعة", "كل شي", "كل شيء", "بعد إذنك", "بعد إذنكم", "من فضلك", "من فضلكم", "من دون", "من غير", "من عندي", "من عندنا", "من جهتي", "من جهتنا"],
+      "then": ["بعد كذا", "بعد كذه", "بعد هيك", "بعد هذا", "بعد ذلك", "قبل كذا", "قبل ذلك"],
+      "daytime": ["الغدا", "الغداء", "العشا", "العشاء", "الفطور", "الدوام", "الظهر", "الصلاة", "صلاة"],
+      "of": ["من"],
+      "skip": ["يوم", "في", "تاريخ", "على", "عند", "اللي", "التي", "الذي"]
     },
     "ur": {
       "this": ["اس"],
@@ -108,9 +118,12 @@
       "eid_al_adha": ["عید الاضحیٰ", "عیدالاضحیٰ", "عید الاضحی", "بڑی عید", "بقر عید", "بقرعید", "بکرا عید", "قربانی کی عید", "عید قربان"],
       "ramadan": ["رمضان"],
       "national_day": ["قومی دن"],
-      "other": ["عید میلاد", "عید میلاد النبی", "اس کے بعد", "اس سے پہلے", "بعد میں", "پہلے سے", "آخر میں کیا"],
+      "other": ["عید میلاد", "عید میلاد النبی", "بعد میں", "پہلے سے", "آخر میں کیا", "میرے خیال سے", "میرے حساب سے", "کم سے کم"],
+      "later": ["اب سے"],
+      "then": ["اس کے بعد", "اس سے پہلے", "اس کے"],
       "ko": ["کو"],
-      "skip": ["کے", "کی", "کا", "دن", "تاریخ", "والے", "ہی", "پر", "روز"]
+      "of": ["کے"],
+      "skip": ["کا", "دن", "تاریخ", "والے", "ہی", "پر", "روز"]
     },
     "ur-Latn": {
       "this": ["is", "isi"],
@@ -135,9 +148,12 @@
       "today": ["aaj raat"],
       "eid_al_fitr": ["chhoti eid", "choti eid", "meethi eid", "eid ul fitr"],
       "eid_al_adha": ["bari eid", "badi eid", "baqra eid", "baqr eid", "qurbani wali eid", "qurbani ki eid"],
-      "other": ["is ke baad", "is se pehle", "baad mein", "baad me", "baad main", "pehle se", "eid milad"],
+      "other": ["baad mein", "baad me", "baad main", "pehle se", "eid milad", "mere khayal se", "mere hisab se", "kam se kam"],
+      "later": ["ab se"],
+      "then": ["is ke baad", "us ke baad", "is se pehle", "us se pehle", "uske baad", "iske baad", "is ke", "us ke", "uske", "iske"],
       "ko": ["ko"],
-      "skip": ["ke", "ki", "ka", "kay", "k", "din", "tareekh", "tarikh", "wale", "wali", "hi", "par", "roz"]
+      "of": ["ke", "kay", "k"],
+      "skip": ["ki", "ka", "din", "tareekh", "tarikh", "wale", "wali", "hi", "par", "roz"]
     }
   },
   "weeks": {

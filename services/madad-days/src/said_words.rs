@@ -128,18 +128,31 @@ type Words = HashMap<String, (Vec<&'static str>, bool)>;
 
 /// Each group of words that names a day. None in the list: it does, and it stays unclear.
 pub fn read(said: &Said) -> Vec<Option<Meaning>> {
-    let items = items(said);
+    let behind = table()["relation_stands"][said.lang] == "after";
     let mut out = Vec::new();
-    for (group, beside) in groups(&items) {
-        let Some(meaning) = meaning(&group, said.which_day) else {
+    for group in groups(&items(said)) {
+        let Some(meaning) = meaning(&group, said) else {
             continue;
         };
-        // "Friday or Saturday", "not before Friday".
-        let or = beside.contains(&"or");
-        let not = beside.contains(&"not");
-        out.push(meaning.filter(|m| !or && !(not && m.link.is_some())));
+        // "Friday or Saturday", "not before Friday", "not on Friday".
+        let or = group.beside.contains(&"or");
+        let not = group.beside.contains(&"not");
+        let not_it = (if behind { group.back } else { group.front }) == "not";
+        out.push(
+            meaning.filter(|m| {
+                !or && !not_it && !(not && m.link.is_some()) && !over(m, said.which_day)
+            }),
+        );
     }
     out
+}
+
+/// Whether a line of the past ("Monday ko bhej diya tha") leaves this day open: not "kal", "last Monday" or "two days ago".
+fn over(m: &Meaning, which_day: Option<&str>) -> bool {
+    which_day == Some("yesterday")
+        && m.day.is_none()
+        && m.modifier != Some(Mod::Past)
+        && (m.anchored || m.link != Some(Link::Before))
 }
 
 /// One kept fact (contract 4.3).
@@ -298,6 +311,10 @@ fn items<'a>(said: &Said<'a>) -> Vec<Item<'a>> {
                     gap,
                 });
             }
+            Some(f) if matches!(f.kind.as_str(), "prayer" | "time") => out.push(Item {
+                what: What::Tag("daytime", false),
+                gap,
+            }),
             _ => out.push(Item {
                 what: What::Other,
                 gap,
@@ -305,7 +322,38 @@ fn items<'a>(said: &Said<'a>) -> Vec<Item<'a>> {
         }
         i = next;
     }
+    // "Last Friday" is one, "ten past five on Monday" is not, and "past the 15th" is no day at all.
+    if said.lang != "ar" {
+        for i in 0..out.len() {
+            let tag = |n: usize| out.get(n).map_or("", Item::tag);
+            if tag(i) == "past" && !can_be_last(tag(i + 1)) {
+                let day = tag(i + 1) == "skip" && matches!(tag(i + 2), "weekday" | "date");
+                out[i].what = if day {
+                    What::Tag("since", false)
+                } else {
+                    What::Other
+                };
+            }
+        }
+    }
     out
+}
+
+fn can_be_last(tag: &str) -> bool {
+    matches!(
+        tag,
+        "weekday"
+            | "date"
+            | "month"
+            | "duration"
+            | "week"
+            | "year"
+            | "weekend"
+            | "ramadan"
+            | "eid"
+            | "eid_al_fitr"
+            | "eid_al_adha"
+    )
 }
 
 fn same(a: Option<&Found>, b: Option<&Found>) -> bool {
@@ -457,73 +505,108 @@ fn phrase(
     None
 }
 
+/// Words that stand together, and what touches them: `beside` also over a comma, `front` and `back` only directly.
 struct Group<'a> {
     items: Vec<Item<'a>>,
     beside: Vec<&'static str>,
-    comma: bool,
+    front: &'static str,
+    back: &'static str,
 }
 
-/// Words that stand together, and what touches them.
-fn groups<'a>(items: &[Item<'a>]) -> Vec<(Vec<Item<'a>>, Vec<&'static str>)> {
-    let mut all: Vec<Group> = Vec::new();
+fn groups<'a>(items: &[Item<'a>]) -> Vec<Group<'a>> {
+    let mut all: Vec<(Group, bool)> = Vec::new();
     let mut now: Vec<Item> = Vec::new();
-    let mut before: Vec<&'static str> = Vec::new();
+    let mut front = "";
     let last = Item {
         what: What::Other,
         gap: 2,
     };
     for item in items.iter().chain([&last]) {
         let edge = match item.tag() {
-            "or" => Some("or"),
-            "not" => Some("not"),
-            "other" => Some("other"),
-            _ => None,
+            "or" => "or",
+            "not" => "not",
+            "other" => "other",
+            "then" => "then",
+            "daytime" => "daytime",
+            _ => "",
         };
-        if !now.is_empty() && (edge.is_some() || item.gap > 0) {
-            let mut beside = std::mem::take(&mut before);
-            if item.gap < 2 {
-                beside.extend(edge);
-            }
-            all.push(Group {
+        if !now.is_empty() && (!edge.is_empty() || item.gap > 0) {
+            let near = if item.gap < 2 { edge } else { "" };
+            let group = Group {
                 items: std::mem::take(&mut now),
-                beside,
-                comma: item.gap == 1 && edge.is_none(),
-            });
+                beside: [front, near]
+                    .into_iter()
+                    .filter(|e| !e.is_empty())
+                    .collect(),
+                front,
+                back: if item.gap == 0 { edge } else { "" },
+            };
+            all.push((group, item.gap == 1 && edge.is_empty()));
+            front = "";
         }
-        if let Some(edge) = edge {
-            before = vec![edge];
+        if !edge.is_empty() {
+            front = edge;
             continue;
         }
         if now.is_empty() && item.gap > 0 {
-            before.clear();
+            front = "";
         }
         now.push(*item);
     }
     // "Friday, the 15th" and "tomorrow, Friday" name one day in two ways.
     let is_name = |tag: &str| matches!(tag, "weekday" | "date" | "day");
-    let mut out: Vec<(Vec<Item>, Vec<&'static str>)> = Vec::new();
+    let mut out: Vec<Group> = Vec::new();
     let mut joins = false;
-    for group in all {
-        let mut here = group.items.iter().map(Item::tag).filter(|t| *t != "skip");
+    for (group, comma) in all {
+        let tags = group.items.iter().map(Item::tag);
+        let mut here = tags.filter(|t| !matches!(*t, "skip" | "of"));
         let name = here.next().filter(|t| is_name(t) && here.next().is_none());
         match (name, out.last_mut()) {
-            (Some(name), Some((items, beside)))
+            (Some(name), Some(last))
                 if joins
-                    && items.iter().any(|x| is_name(x.tag()))
-                    && items.iter().all(|x| x.tag() != name) =>
+                    && last.items.iter().any(|x| is_name(x.tag()))
+                    && last.items.iter().all(|x| x.tag() != name) =>
             {
-                beside.extend(&group.beside);
-                items.extend(&group.items);
+                last.beside.extend(&group.beside);
+                last.items.extend(&group.items);
+                last.back = group.back;
             }
-            _ => out.push((group.items, group.beside)),
+            _ => out.push(group),
         }
-        joins = group.comma;
+        joins = comma;
+    }
+    out
+}
+
+/// "The Friday after next", "agle se agle hafte": one word for both. After "is se agle" nobody knows from where.
+fn after_next<'a>(items: &[Item<'a>]) -> Vec<Item<'a>> {
+    let tag = |i: usize| items.get(i).map_or("", Item::tag);
+    let mut out = items.to_vec();
+    for (i, item) in items.iter().enumerate() {
+        let ends = items.iter().skip(i + 2).all(|x| x.tag() == "skip");
+        let (word, length) = match item.what {
+            What::Tag("after", false) if ends && matches!(tag(i + 1), "next" | "coming") => {
+                ("next2", 2)
+            }
+            What::Tag("this", _) if tag(i + 1) == "from" && tag(i + 2) == "next" => ("after_it", 3),
+            What::Tag("next" | "coming", _) if tag(i + 1) == "from" && tag(i + 2) == "next" => {
+                ("next2", 3)
+            }
+            _ => continue,
+        };
+        let one = Item {
+            what: What::Tag(word, false),
+            gap: item.gap,
+        };
+        out.splice(i..i + length, [one]);
+        break;
     }
     out
 }
 
 /// What a group names. None: no day. Some(None): a day, and nobody can say which.
-fn meaning(items: &[Item], which_day: Option<&str>) -> Option<Option<Meaning>> {
+fn meaning(group: &Group, said: &Said) -> Option<Option<Meaning>> {
+    let items = after_next(&group.items);
     let mut m = Meaning::default();
     let mut mods: Vec<Mod> = Vec::new();
     let mut links: Vec<(Link, bool, usize)> = Vec::new();
@@ -548,7 +631,7 @@ fn meaning(items: &[Item], which_day: Option<&str>) -> Option<Option<Meaning>> {
                     }
                 }
                 kind => {
-                    let read = fact(kind, &f.value, f.unit.as_deref(), which_day);
+                    let read = fact(kind, &f.value, f.unit.as_deref(), said.which_day);
                     unclear |= read.is_none() || f.doubtful;
                     let read = read.unwrap_or_default();
                     match kind {
@@ -605,7 +688,7 @@ fn meaning(items: &[Item], which_day: Option<&str>) -> Option<Option<Meaning>> {
                     });
                 }
                 "last_day" => m.last_day = true,
-                "every" | "working" => unclear = true,
+                "every" | "working" | "since" | "after_it" => unclear = true,
                 _ => {
                     if let Some(word) = modifier(tag) {
                         if !mods.contains(&word) {
@@ -674,11 +757,22 @@ fn meaning(items: &[Item], which_day: Option<&str>) -> Option<Option<Meaning>> {
     let has = |part: &[Item]| {
         part.iter().any(|x| {
             let tag = x.tag();
-            tag != "skip" && tag != "ko" && link(tag).is_none() && modifier(tag).is_none()
+            !matches!(tag, "skip" | "of" | "ko") && link(tag).is_none() && modifier(tag).is_none()
         })
     };
+    let last_word = items.iter().rposition(|x| x.tag() != "skip");
     let mut found: Vec<Link> = Vec::new();
     for (link, after, i) in links {
+        if !after && matches!(link, Link::Before | Link::After) {
+            // "Friday after the meeting", "Friday after next week": counted from there, not from here. "Friday after lunch"
+            // is Friday.
+            unclear |= if last_word == Some(i) {
+                group.back != "daytime"
+            } else {
+                let is_day = |tag: &str| matches!(tag, "weekday" | "date" | "day" | "month");
+                items[..i].iter().any(|x| is_day(x.tag()))
+            };
+        }
         let after = after || matches!(link, Link::Later | Link::Ago);
         if has(if after { &items[..i] } else { &items[i + 1..] }) {
             if !found.contains(&link) {
@@ -689,16 +783,41 @@ fn meaning(items: &[Item], which_day: Option<&str>) -> Option<Option<Meaning>> {
             unclear |= m.anchored;
         }
     }
-    // "عید سے دو دن پہلے": the "from" belongs to the "before".
-    let before = found.contains(&Link::Before);
+    // "عید سے دو دن پہلے", "aaj se do din baad": the "from" belongs to the count. "Within two weeks from now" is within.
+    let has_one = |links: &[Link]| links.iter().any(|l| found.contains(l));
+    let counts = has_one(&[Link::Before])
+        || (m.length.is_some() && has_one(&[Link::After, Link::Within, Link::Mein]));
+    let later = !has_one(&[Link::After, Link::Within]);
     let strong: Vec<Link> = found
         .iter()
         .copied()
         .filter(|l| !matches!(l, Link::By | Link::In | Link::Mein))
-        .filter(|l| !(before && *l == Link::From))
+        .filter(|l| !(counts && *l == Link::From) && (later || *l != Link::Later))
         .collect();
     unclear |= strong.len() > 1;
     let strong = strong.first().copied();
+    // "Within two weeks from today" is within two weeks.
+    let within = strong == Some(Link::Within) || (strong.is_none() && found.contains(&Link::Mein));
+    if within
+        && m.length.is_some()
+        && m.day == Some(Day::Today)
+        && named.iter().all(|n| *n == "day")
+    {
+        m.day = None;
+        m.anchored = false;
+    }
+
+    // "Within 14 days of the invoice", "invoice ke do din baad": counted from something else than today.
+    let starts = |word: Option<&Item>, edge: &str, after: bool| {
+        let link = matches!(word.map(|w| w.what),
+            Some(What::Tag("of" | "from" | "before" | "after", stands)) if stands == after);
+        link && matches!(edge, "other" | "then")
+    };
+    let first = items.iter().find(|x| x.tag() != "skip");
+    let elsewhere = starts(last_word.map(|i| &items[i]), group.back, false)
+        || starts(first, group.front, true)
+        || group.front == "then"
+        || group.back == "then";
 
     if !m.anchored {
         // A bare length is no day: "two weeks" can be how long it takes.
@@ -713,9 +832,19 @@ fn meaning(items: &[Item], which_day: Option<&str>) -> Option<Option<Meaning>> {
             _ => None,
         };
         m.link?;
-        return Some((!unclear).then_some(m));
+        return Some((!unclear && !elsewhere).then_some(m));
     }
     m.link = strong;
+    // "من الأحد" is since or from Sunday.
+    if said.lang == "ar" && m.length.is_none() {
+        let words: Vec<&str> = items
+            .iter()
+            .map(Item::tag)
+            .filter(|t| *t != "skip")
+            .collect();
+        let is_day = |tag: &str| matches!(tag, "weekday" | "date" | "day");
+        unclear |= words.windows(2).any(|w| w[0] == "of" && is_day(w[1]));
+    }
     named.sort_unstable();
     named.dedup();
     let fits = fits(&m, &named, period);

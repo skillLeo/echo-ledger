@@ -25,14 +25,14 @@ function saidRows(): array
     return $out;
 }
 
-/** @return array{0: string, 1: list<array{0: string, 1: string}>, 2: bool, 3: bool, 4: ?string} */
+/** @return array{0: string, 1: list<array{0: string, 1: string}>, 2: bool, 3: bool, 4: bool, 5: ?string} */
 function saidAnswer(SaidWhen $when): array
 {
-    return [$when->kind(), $when->days(), $when->expected, $when->open, $when->lastMoment()?->toDateString()];
+    return [$when->kind(), $when->days(), $when->expected, $when->open, $when->past, $when->lastMoment()?->toDateString()];
 }
 
 it('gives the day of every line in the shared list', function (array $row, string $lang, string $line) {
-    expect(saidAnswer(SaidDay::when($line, $lang, $row['on'], $row['country'])))->toBe([$row['is'], $row['days'], $row['expected'], $row['open'], $row['last']]);
+    expect(saidAnswer(SaidDay::when($line, $lang, $row['on'], $row['country'])))->toBe([$row['is'], $row['days'], $row['expected'], $row['open'], $row['past'], $row['last']]);
 })->with(saidRows());
 
 it('has at least sixty lines in each of the four writings', function () {
@@ -67,7 +67,7 @@ it('gives the last day that fits a kept fact', function (array $fact, string $sa
 
 it('says which day "after Eid" begins, and takes a time in the zone of the speaker', function () {
     $after = SaidDay::fact(['kind' => 'event', 'value' => 'eid', 'unit' => 'after'], '2027-02-10', 'AE');
-    expect(saidAnswer($after))->toBe(['day', [['2027-03-12', '2027-03-12']], true, true, null]);
+    expect(saidAnswer($after))->toBe(['day', [['2027-03-12', '2027-03-12']], true, true, false, null]);
     // 23:50 in London is 04:50 of the next day in Lahore.
     $said = new DateTimeImmutable('2026-12-31T23:50:00+00:00');
     expect(SaidDay::when('today', 'en', $said, 'GB')->days())->toBe([['2026-12-31', '2026-12-31']])

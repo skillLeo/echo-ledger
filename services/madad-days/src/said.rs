@@ -36,12 +36,15 @@ pub struct Answer {
     pub expected: bool,
     /// "After Eid", "from Monday": the first day it can be, with no last one.
     pub open: bool,
+    /// "Last Friday": all of it lies before the day of the call.
+    pub past: bool,
 }
 
 const UNCLEAR: Answer = Answer {
     when: When::Unclear,
     expected: false,
     open: false,
+    past: false,
 };
 
 /// A fact as the reader found it (contract 4.3). `start` and `end` count characters of the line.
@@ -94,10 +97,11 @@ pub fn fact(
 }
 
 /// The last day that fits the words, so "not kept" never comes too early. None when it is unclear, when two readings are
-/// possible, and when the words have no last day ("after Eid"). A day of the moon may come one day later.
+/// possible, when the words have no last day ("after Eid"), and when the day is over: nobody promises last Friday. A day of
+/// the moon may come one day later.
 pub fn last_moment(answer: &Answer) -> Option<Date> {
     match answer.when {
-        When::Day(to) | When::Days(_, to) if !answer.open => {
+        When::Day(to) | When::Days(_, to) if !answer.open && !answer.past => {
             Some(to.plus(i32::from(answer.expected)))
         }
         _ => None,
@@ -171,10 +175,12 @@ impl Call {
             [one, other] => When::Either(span(one), span(other)),
             _ => return UNCLEAR,
         };
+        let open = matches!(link, Some(Link::After | Link::From));
         Answer {
             when,
             expected: self.expected,
-            open: matches!(link, Some(Link::After | Link::From)),
+            open,
+            past: !open && out.iter().all(|r| r.1 < self.on),
         }
     }
 

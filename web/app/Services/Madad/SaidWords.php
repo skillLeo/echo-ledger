@@ -10,6 +10,7 @@ use App\Services\Madad\KeyFacts\Fact;
  * ends the group, so "before the meeting, on Friday" is Friday. The same rules as in services/madad-days/src/said.rs.
  *
  * @phpstan-type Item array{tag: string, after: bool, fact: ?Fact, gap: int, of: string}
+ * @phpstan-type Group array{items: list<Item>, beside: list<string>, front: string, back: string}
  */
 final class SaidWords
 {
@@ -20,6 +21,11 @@ final class SaidWords
     private const LINKS = ['before', 'by', 'after', 'within', 'in', 'mein', 'from', 'later', 'ago', 'day_after', 'day_before'];
 
     private const MODS = ['this', 'next', 'coming', 'next2', 'past'];
+
+    /** Words that end a group; what they say about it: `front` and `back` in read() and meaning(). */
+    private const EDGES = ['other', 'or', 'not', 'then', 'daytime'];
+
+    private const CAN_BE_LAST = ['weekday', 'date', 'month', 'duration', 'week', 'year', 'weekend', 'ramadan', 'eid', 'eid_al_fitr', 'eid_al_adha'];
 
     private const LONGEST = 6;
 
@@ -35,15 +41,16 @@ final class SaidWords
      */
     public static function read(string $text, string $lang, array $facts, ?string $which = null): array
     {
-        $groups = self::groups(self::items($text, $lang, $facts));
+        $behind = (self::table()['relation_stands'][$lang] ?? '') === 'after';
         $out = [];
-        foreach ($groups as [$group, $beside]) {
-            $m = self::meaning($group, $which);
+        foreach (self::groups(self::items($text, $lang, $facts)) as $group) {
+            $m = self::meaning($group, $which, $lang);
             if ($m === false) {
                 continue;
             }
-            // "Friday or Saturday", "not before Friday".
-            if (in_array('or', $beside, true) || ($m !== null && in_array('not', $beside, true) && $m['rel'] !== null)) {
+            // "Friday or Saturday", "not before Friday", "not on Friday".
+            $not = $group[$behind ? 'back' : 'front'] === 'not' || (in_array('not', $group['beside'], true) && $m !== null && $m['rel'] !== null);
+            if (in_array('or', $group['beside'], true) || $not || ($m !== null && self::over($m, $which))) {
                 $m = null;
             }
             $out[] = $m;
@@ -82,6 +89,18 @@ final class SaidWords
         }
 
         return null;
+    }
+
+    /** Whether a line of the past ("Monday ko bhej diya tha") leaves this day open: not "kal", "last Monday" or "two days ago". @param  array<string, mixed>  $m */
+    private static function over(array $m, ?string $which): bool
+    {
+        return $which === 'yesterday' && $m['day'] === null && $m['mod'] !== 'past' && ($m['anchored'] || $m['rel'] !== 'before');
+    }
+
+    /** @return array<string, mixed> */
+    private static function table(): array
+    {
+        return SaidDay::table();
     }
 
     private static function year(mixed $year): ?int
@@ -143,10 +162,21 @@ final class SaidWords
                 $items[] = ['tag' => 'next', 'after' => false, 'fact' => null, 'gap' => $gap, 'of' => ''];
                 $items[] = ['tag' => substr($fact->value, 5), 'after' => false, 'fact' => null, 'gap' => 0, 'of' => ''];
             } else {
-                $tag = in_array($fact?->kind, ['weekday', 'date', 'day', 'month', 'duration', 'not', 'number'], true) ? $fact->kind : 'other';
+                $tag = match (true) {
+                    in_array($fact?->kind, ['weekday', 'date', 'day', 'month', 'duration', 'not', 'number'], true) => $fact->kind,
+                    $fact?->kind === 'prayer', $fact?->kind === 'time' => 'daytime',
+                    default => 'other',
+                };
                 $items[] = ['tag' => $tag, 'after' => false, 'fact' => $fact, 'gap' => $gap, 'of' => implode(' ', array_column(array_slice($tokens, $i, $next - $i), 0))];
             }
             $i = $next;
+        }
+        // "Last Friday" is one, "ten past five on Monday" is not, and "past the 15th" is no day at all.
+        foreach ($lang === 'ar' ? [] : $items as $i => $item) {
+            $next = $items[$i + 1]['tag'] ?? '';
+            if ($item['tag'] === 'past' && ! in_array($next, self::CAN_BE_LAST, true)) {
+                $items[$i]['tag'] = $next === 'skip' && in_array($items[$i + 2]['tag'] ?? '', ['weekday', 'date'], true) ? 'since' : 'other';
+            }
         }
 
         return $items;
@@ -165,7 +195,7 @@ final class SaidWords
             // و، ب، ل and هال stand inside the word: "لآخر الشهر", "هالأسبوع".
             for ($depth = 0; $depth < 2; $depth++) {
                 foreach ($starts as [$word, $tags]) {
-                    foreach (SaidDay::table()['arabic_prefixes'] as [$prefix, $tag, $puts]) {
+                    foreach (self::table()['arabic_prefixes'] as [$prefix, $tag, $puts]) {
                         if (str_starts_with($word, $prefix) && strlen($word) > strlen($prefix) + 2) {
                             $starts[] = [$puts.substr($word, strlen($prefix)), $tag === '' ? $tags : [...$tags, [$tag, false]]];
                         }
@@ -201,7 +231,7 @@ final class SaidWords
         if (isset(self::$words[$lang])) {
             return self::$words[$lang];
         }
-        $table = SaidDay::table();
+        $table = self::table();
         $out = [];
         // People mix: "next week tak". The language's own words win.
         foreach (in_array($lang, $table['also_english'], true) ? [$lang, 'en'] : [$lang] as $of) {
@@ -220,51 +250,55 @@ final class SaidWords
     {
         $word = preg_replace('/[\x{0640}\x{064B}-\x{065F}\x{0670}\x{06D6}-\x{06ED}]/u', '', mb_strtolower($word, 'UTF-8')) ?? '';
 
-        return strtr($word, SaidDay::table()['letters']);
+        return strtr($word, self::table()['letters']);
     }
 
     /**
-     * Words that stand together, and what touches them.
+     * Words that stand together, and what touches them: `beside` also over a comma, `front` and `back` only directly.
      *
      * @param  list<Item>  $items
-     * @return list<array{0: list<Item>, 1: list<string>}>
+     * @return list<Group>
      */
     private static function groups(array $items): array
     {
         $groups = [];
         $now = [];
-        $before = [];
+        $front = '';
         foreach ([...$items, ['tag' => 'other', 'after' => false, 'fact' => null, 'gap' => 2, 'of' => '']] as $item) {
-            $ends = in_array($item['tag'], ['other', 'or', 'not'], true);
-            if ($now !== [] && ($ends || $item['gap'] > 0)) {
-                $groups[] = [$now, $item['gap'] === 2 ? $before : [...$before, $item['tag']], $item['gap'] === 1 && ! $ends];
-                [$now, $before] = [[], []];
+            $edge = in_array($item['tag'], self::EDGES, true) ? $item['tag'] : '';
+            if ($now !== [] && ($edge !== '' || $item['gap'] > 0)) {
+                $beside = array_values(array_filter([$front, $item['gap'] === 2 ? '' : $edge]));
+                $groups[] = [['items' => $now, 'beside' => $beside, 'front' => $front, 'back' => $item['gap'] === 0 ? $edge : ''], $item['gap'] === 1 && $edge === ''];
+                [$now, $front] = [[], ''];
             }
-            if ($ends) {
-                $before = [$item['tag']];
+            if ($edge !== '') {
+                $front = $edge;
 
                 continue;
             }
-            $now === [] && $item['gap'] > 0 && $before = [];
+            if ($now === []) {
+                $front = $item['gap'] > 0 ? '' : $front;
+            }
             $now[] = $item;
         }
         // "Friday, the 15th" and "tomorrow, Friday" name one day in two ways.
-        $names = static fn (array $group): array => array_values(array_diff(array_column($group, 'tag'), ['skip']));
+        $names = static fn (array $group): array => array_values(array_diff(array_column($group['items'], 'tag'), ['skip', 'of']));
         $out = [];
         $joins = false;
-        foreach ($groups as [$group, $beside, $comma]) {
+        foreach ($groups as [$group, $comma]) {
             $last = array_key_last($out);
             if ($joins && $last !== null) {
                 $here = $names($group);
-                $there = $names($out[$last][0]);
+                $there = $names($out[$last]);
                 if (count($here) === 1 && in_array($here[0], ['weekday', 'date', 'day'], true) && ! in_array($here[0], $there, true) && array_intersect($there, ['weekday', 'date', 'day']) !== []) {
-                    $out[$last] = [[...$out[$last][0], ...$group], [...$out[$last][1], ...$beside]];
+                    $out[$last] = ['items' => [...$out[$last]['items'], ...$group['items']], 'beside' => [...$out[$last]['beside'], ...$group['beside']],
+                        'front' => $out[$last]['front'], 'back' => $group['back']];
                     $joins = $comma;
 
                     continue;
                 }
             }
-            $out[] = [$group, $beside];
+            $out[] = $group;
             $joins = $comma;
         }
 
@@ -272,13 +306,41 @@ final class SaidWords
     }
 
     /**
-     * What a group names. False: no day. Null: a day, and nobody can say which.
+     * "The Friday after next", "agle se agle hafte": one word for both. After "is se agle" nobody knows from where.
      *
      * @param  list<Item>  $items
+     * @return list<Item>
+     */
+    private static function afterNext(array $items): array
+    {
+        $tag = static fn (int $i): string => $items[$i]['tag'] ?? '';
+        foreach ($items as $i => $item) {
+            $ends = array_diff(array_column(array_slice($items, $i + 2), 'tag'), ['skip']) === [];
+            $next = in_array($tag($i + 1), ['next', 'coming'], true);
+            if ($item['tag'] === 'after' && ! $item['after'] && $next && $ends) {
+                array_splice($items, $i, 2, [['tag' => 'next2'] + $item]);
+
+                return $items;
+            }
+            if (in_array($item['tag'], ['this', 'next', 'coming'], true) && $tag($i + 1) === 'from' && $tag($i + 2) === 'next') {
+                array_splice($items, $i, 3, [['tag' => $item['tag'] === 'this' ? 'after_it' : 'next2'] + $item]);
+
+                return $items;
+            }
+        }
+
+        return $items;
+    }
+
+    /**
+     * What a group names. False: no day. Null: a day, and nobody can say which.
+     *
+     * @param  Group  $group
      * @return array<string, mixed>|false|null
      */
-    private static function meaning(array $items, ?string $which): array|false|null
+    private static function meaning(array $group, ?string $which, string $lang): array|false|null
     {
+        $items = self::afterNext($group['items']);
         $m = self::NOTHING;
         $mods = $links = $named = [];
         $one = null;
@@ -335,7 +397,7 @@ final class SaidWords
                 case in_array($tag, self::MODS, true):
                     $mods[$tag] = true;
                     break;
-                case $tag === 'every' || $tag === 'working':
+                case in_array($tag, ['every', 'working', 'since', 'after_it'], true):
                     $unclear = true;
                     break;
                 case in_array($tag, self::LINKS, true):
@@ -376,9 +438,15 @@ final class SaidWords
         $m['anchored'] = $named !== [];
 
         // A link belongs to what follows it, in Urdu to what stands before it.
-        $has = static fn (int $from, int $to): bool => array_filter(array_slice($items, $from, max(0, $to - $from)), static fn (array $x): bool => ! in_array($x['tag'], ['skip', 'ko', ...self::LINKS, ...self::MODS], true)) !== [];
+        $has = static fn (int $from, int $to): bool => array_filter(array_slice($items, $from, max(0, $to - $from)), static fn (array $x): bool => ! in_array($x['tag'], ['skip', 'of', 'ko', ...self::LINKS, ...self::MODS], true)) !== [];
         $rels = [];
+        $words = array_filter($items, static fn (array $x): bool => $x['tag'] !== 'skip');
         foreach ($links as [$tag, $after, $i]) {
+            if (! $after && ($tag === 'before' || $tag === 'after')) {
+                // "Friday after the meeting", "Friday after next week": counted from there, not from here. "Friday after lunch" is Friday.
+                $unclear = $unclear || ($i === array_key_last($words) ? $group['back'] !== 'daytime'
+                    : array_intersect(array_column(array_slice($items, 0, $i), 'tag'), ['weekday', 'date', 'day', 'month']) !== []);
+            }
             $belongs = $after || in_array($tag, ['later', 'ago'], true) ? $has(0, $i) : $has($i + 1, count($items));
             if ($belongs) {
                 $rels[$tag] = true;
@@ -387,12 +455,23 @@ final class SaidWords
                 $unclear = $unclear || $m['anchored'];
             }
         }
-        // "عید سے دو دن پہلے": the "from" belongs to the "before".
-        $strong = array_keys(array_diff_key($rels, ['by' => 0, 'in' => 0, 'mein' => 0], isset($rels['before']) ? ['from' => 0] : []));
+        // "عید سے دو دن پہلے", "aaj se do din baad": the "from" belongs to the count. "Within two weeks from now" is within.
+        $counts = isset($rels['before']) || ($m['n'] !== null && array_intersect_key($rels, ['after' => 0, 'within' => 0, 'mein' => 0]) !== []);
+        $strong = array_keys(array_diff_key($rels, ['by' => 0, 'in' => 0, 'mein' => 0], $counts ? ['from' => 0] : [], isset($rels['within']) || isset($rels['after']) ? ['later' => 0] : []));
         $unclear = $unclear || count($strong) > 1;
         $rel = $strong[0] ?? null;
+        // "Within two weeks from today" is within two weeks.
+        if ($m['n'] !== null && $m['day'] === 'today' && array_unique($named) === ['day'] && ($rel === 'within' || ($rel === null && isset($rels['mein'])))) {
+            [$m['day'], $m['anchored']] = [null, false];
+        }
+
+        // "Within 14 days of the invoice", "invoice ke do din baad": counted from something else than today.
+        $starts = static fn (?array $link, string $edge, bool $after): bool => $link !== null && $link['after'] === $after
+            && in_array($link['tag'], ['of', 'from', 'before', 'after'], true) && in_array($edge, ['other', 'then'], true);
+        $elsewhere = $starts($words[array_key_last($words)] ?? null, $group['back'], false) || $starts($words[array_key_first($words)] ?? null, $group['front'], true) || $group['front'] === 'then' || $group['back'] === 'then';
 
         if (! $m['anchored']) {
+            $unclear = $unclear || $elsewhere;
             // A bare length is no day: "two weeks" can be how long it takes.
             $m['rel'] = match (true) {
                 $m['n'] === null => null,
@@ -406,6 +485,11 @@ final class SaidWords
             return $m['rel'] === null ? false : ($unclear ? null : $m);
         }
         $m['rel'] = $rel;
+        // "من الأحد" is since or from Sunday.
+        $words = array_values($words);
+        foreach ($lang === 'ar' && $m['n'] === null ? $words : [] as $i => $word) {
+            $unclear = $unclear || ($word['tag'] === 'of' && in_array($words[$i + 1]['tag'] ?? '', ['weekday', 'date', 'day'], true));
+        }
 
         return $unclear || ! self::fits($m, array_values(array_unique($named)), $period) ? null : $m;
     }

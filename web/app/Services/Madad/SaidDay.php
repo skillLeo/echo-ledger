@@ -119,7 +119,10 @@ final class SaidDay
         }
         $out = self::merged($out);
 
-        return count($out) > 2 || $out === [] ? new SaidWhen : new SaidWhen($out, $this->expected, in_array($rel, ['after', 'from'], true));
+        $open = in_array($rel, ['after', 'from'], true);
+        $past = ! $open && $out !== [] && max(array_column($out, 1)) < $this->on;
+
+        return count($out) > 2 || $out === [] ? new SaidWhen : new SaidWhen($out, $this->expected, $open, $past);
     }
 
     /**
