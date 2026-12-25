@@ -41,9 +41,11 @@ fn a_value_against_a_rule_gets_its_private_card_and_nothing_else_does() {
                 let proof = json!([{"kind": "rule", "rule_id": rule["id"], "text": rule["text"]}]);
                 let limit = if rule["op"] == "never" { &Value::Null } else { &rule["value"] };
                 let must = json!([6, "amber", "check.your_rule", true, topic, rule["op"], limit, now, proof]);
+                // The earlier price is its second line, with a proof of its own: that has its own tests below.
                 let is = |card: &Value| {
                     let vars = &card["vars"];
-                    json!([card["check"], card["level"], card["title_key"], card["private"], card["topic"], vars["op"], vars["limit"], vars["now"], card["proof"]])
+                    let proof: Vec<&Value> = card["proof"].as_array().into_iter().flatten().filter(|proof| proof["kind"] == "rule").collect();
+                    json!([card["check"], card["level"], card["title_key"], card["private"], card["topic"], vars["op"], vars["limit"], vars["now"], proof])
                 };
                 let cards: Vec<Value> = heard.cards(6).into_iter().map(is).collect();
                 if cards != [must.clone()] {
@@ -141,7 +143,7 @@ fn a_number_that_is_new_and_breaks_a_rule_has_one_card() {
 fn the_value_of_a_few_minutes_ago_is_the_second_line_too() {
     let mut checks = open(&file(&[rule("r_first")]), None);
     assert_eq!(told(&say(&mut checks, 0, ["them", "The first payment is 50%.", "statement first-payment"])), Vec::<Value>::new());
-    say(&mut checks, 1, ["me", "How are you today?", "small_talk"]);
+    hear(&mut checks, 1, &json!(["me", "How are you today?"])).expect("nobody is asked about small talk of our user");
     let out = say(&mut checks, 2, ["them", "The first payment is 30%.", "statement first-payment"]);
     assert_eq!(told(&out).len(), 1, "{out:?}");
     let card = &out.iter().find_map(|out| out.get("card")).expect("a card")["item"];
@@ -195,8 +197,11 @@ fn a_tap_on_it_closes_the_rule_and_the_price() {
     let id = told(&say(&mut checks, 0, LOW))[0][0].clone();
     checks.shown(id.as_str().expect("an id"));
     assert_eq!(told(&say(&mut checks, 1, ["them", "Yes, the website for 4,000 riyals.", "offer website"])), Vec::<Value>::new());
-    // Its line goes, and the one card with it.
-    assert_eq!(told(&talk::json(checks.line_gone("them-1"))), [json!([id, "line_gone"])]);
+    // Its line goes, and the one card with it. The price still stands in the other line, so that one has its card now, and one only.
+    let out = told(&talk::json(checks.line_gone("them-1")));
+    let [gone, card] = &out[..] else { panic!("{out:?}") };
+    assert_eq!((gone, &card[1], &card[2]), (&json!([id, "line_gone"]), &json!(6), &json!(4_000)));
+    assert_ne!(card[0], id);
 }
 
 /// A rule that nobody can ever compare with anything is not used: it would only look as if it watched.
