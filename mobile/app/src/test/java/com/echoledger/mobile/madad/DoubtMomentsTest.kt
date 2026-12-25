@@ -115,10 +115,17 @@ class DoubtMomentsTest {
         val line = moment.call.lines.last()
         if (line.line.id != moment.line || moment.name == "before") return emptyList()
         fun word(key: String) = SavedCall.words(language).word(key, "value" to "\u0000").substringBefore('\u0000').trim()
+        val was = moment.was.states()
+        // Two facts of one line can end in one message: "nine" is clear now, and the word "partner" is not.
+        val cleared = line.line.facts.filter { it.look == FactState.CLEAR && was[it.id]?.second in OPEN }
+        // New words are named only where the reader finds them: not while their translation is still being written.
+        val reads = line.line.translation?.takeIf { line.line.side != "me" && it.lang == language }
+        val named = cleared.isNotEmpty() && cleared.all { it.missing.isEmpty() } &&
+            !(line.line.shown.corrected && reads?.state == "moving")
         val expected = when {
             line.line.facts.any { it.look == FactState.ASK } -> setOf("line.ask")
             line.line.facts.any { it.look == FactState.CHECKING } -> setOf("line.listening")
-            moment.end == FactState.CLEAR && line.line.facts.all { it.missing.isEmpty() } -> setOf("line.clear", "line.clearNow")
+            named -> setOf("line.clear", "line.clearNow")
             else -> emptySet()
         }
         val there = listOf("line.ask", "line.listening", "line.clear", "line.clearNow").filter { measure.reads(word(it)) }

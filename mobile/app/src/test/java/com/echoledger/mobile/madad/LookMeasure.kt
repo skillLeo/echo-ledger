@@ -1,6 +1,7 @@
 package com.echoledger.mobile.madad
 
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.LayoutInfo
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -70,7 +71,10 @@ internal class LookMeasure(private val compose: ComposeTestRule) {
     private fun SemanticsNode.words() = laid()?.layoutInput?.text?.text.orEmpty().bare()
 
     private fun nodes(what: SemanticsMatcher, unmerged: Boolean = false) =
-        compose.onAllNodes(what, useUnmergedTree = unmerged).fetchSemanticsNodes().filter { it.layoutInfo.isPlaced }
+        compose.onAllNodes(what, useUnmergedTree = unmerged).fetchSemanticsNodes().filter { it.layoutInfo.stands() }
+
+    /** On the screen with all it stands in: a row that a list has only got ready says of its own words that they are placed. */
+    private fun LayoutInfo.stands() = generateSequence(this) { it.parentInfo }.all { it.isPlaced }
 
     private fun text(node: SemanticsNode): List<String> {
         val laid = node.laid() ?: return emptyList()
@@ -79,9 +83,12 @@ internal class LookMeasure(private val compose: ComposeTestRule) {
         return NUMBER.findAll(words).filterNot { whole(laid, it.range) }.map { "NUMBER ${it.value} in: $words" }.toList()
     }
 
-    /** More than its place holds. A last pixel is only how a size was rounded: Arabic letters have one more now and then. */
+    /**
+     * More than its place holds. A last pixel is only how a size was rounded: Arabic letters have one more now and then. The
+     * lines themselves are measured: the paragraph around a plain text says how much room it was offered, not what it took.
+     */
     private fun TextLayoutResult.cut() = multiParagraph.didExceedMaxLines || (0 until lineCount).any(::isLineEllipsized) ||
-        multiParagraph.height > size.height + 1 || multiParagraph.width > size.width + 1
+        multiParagraph.height > size.height + 1 || (0 until lineCount).any { getLineRight(it) - getLineLeft(it) > size.width + 1 }
 
     /** All on one line, and each sign to the right of the one before it: so is a number read in Arabic and Urdu too. */
     private fun whole(laid: TextLayoutResult, range: IntRange): Boolean {
@@ -96,8 +103,11 @@ internal class LookMeasure(private val compose: ComposeTestRule) {
         val aside = around.none { SemanticsProperties.HorizontalScrollAxisRange in it.config }
         val below = around.none { SemanticsProperties.VerticalScrollAxisRange in it.config }
         return when {
-            aside && (at.x < -1 || at.x + node.size.width > root.width + 1) -> "BESIDE THE SCREEN, at ${at.x}, ${node.size.width} wide: ${node.reads()}"
+            aside && (at.x < -1 || at.x + node.size.width > root.width + 1) ->
+                "BESIDE THE SCREEN, at ${at.x}, ${node.size.width} wide: ${node.reads()}"
+
             below && (at.y < -1 || at.y + node.size.height > root.height + 1) -> "UNDER THE EDGE: ${node.reads()}"
+
             else -> null
         }
     }
