@@ -232,9 +232,13 @@ pub fn follow_flag(app: &AppHandle, on: bool) {
         let mut inner = inner();
         (inner.on, inner.fresh, inner.places) = (true, true, places);
     }
-    let changed = app.clone();
+    let (starts, changed) = (app.clone(), app.clone());
     *listens = Some([
-        app.listen_any("recording:state", |event| hear(event.payload())),
+        app.listen_any("recording:state", move |event| {
+            if hear(event.payload()) {
+                crate::privacy::call_window_private_again(&starts);
+            }
+        }),
         app.listen_any("privacy:changed", move |_| tell_changed(&changed)),
     ]);
     if !FOLLOWS.swap(true, Ordering::SeqCst) {
@@ -248,22 +252,30 @@ pub fn switched_on() -> bool {
     inner().on
 }
 
+/// Whether the window or its small bar is wanted on the screen now, built or about to be built again.
+pub fn stands() -> bool {
+    inner().call.shows != Shows::Nothing
+}
+
 /// The tray's "Show call window": it opens, or comes in front where the meeting covers it, and never takes the keyboard.
 pub fn ask_for_it() {
     note(Event::Open);
 }
 
-/// What `recording:state` says. A call that ran before the switch went on is left alone until it ends.
-fn hear(payload: &str) {
-    let Some(heard) = state::heard(payload) else { return };
-    {
+/// What `recording:state` says. A call that ran before the switch went on is left alone until it ends. True when a call
+/// starts with it.
+fn hear(payload: &str) -> bool {
+    let Some(heard) = state::heard(payload) else { return false };
+    let before = {
         let mut inner = inner();
         if inner.fresh && !state::counts_as_first(heard) {
-            return;
+            return false;
         }
         inner.fresh = false;
-    }
+        inner.call.recording
+    };
     note(Event::Recording(heard.0));
+    before == Recording::Off && inner().call.recording != Recording::Off
 }
 
 fn tell_changed<R: Runtime>(app: &AppHandle<R>) {
@@ -1086,25 +1098,29 @@ mod tests {
             serde_json::to_string(&now).unwrap()
         };
         // Off (the start): a recording, "Open again" and the X change nothing.
-        hear(&call(0));
+        assert!(!hear(&call(0)));
         note(Event::Open);
         assert_eq!(inner().call, Call::default());
         // On while a call runs: it waits for the next one.
         inner().on = true;
         inner().fresh = true;
-        hear(&call(60_000));
+        assert!(!hear(&call(60_000)));
         assert_eq!(inner().call, Call::default());
-        hear(r#"{"active":false}"#);
-        hear(&call(200));
+        assert!(!hear(r#"{"active":false}"#) && !stands());
+        assert!(hear(&call(200)), "a call starts");
         assert_eq!(inner().call, Call { recording: Recording::On, shows: Shows::Window });
         // Heard once, a long call goes on counting.
-        hear(&call(3_600_000));
+        assert!(!hear(&call(3_600_000)));
         assert_eq!(inner().call.shows, Shows::Window);
+        // Closed, the small bar still stands for it: a choice to hide it in screen shares holds.
+        note(Event::Close);
+        assert!(stands());
+        note(Event::Open);
         // Off in the middle of a call: nothing is left, and what still comes in counts no more.
         note(Event::TurnedOff);
-        assert!(!inner().on);
+        assert!(!inner().on && !stands());
         assert_eq!(built_for(inner().call, true), (false, false));
-        hear(&call(3_601_000));
+        assert!(!hear(&call(3_601_000)));
         assert_eq!(inner().call, Call::default());
         inner().fresh = true;
         // Both places follow it: the app's start and every change of the flags.

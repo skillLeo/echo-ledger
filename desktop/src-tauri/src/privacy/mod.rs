@@ -672,6 +672,12 @@ impl Privacy {
         lock(&self.own).remove(&which).is_some()
     }
 
+    /// A choice to show the window ends now, one to hide it stays. True when there was one.
+    pub fn forget_shown(&self, which: share::Pinned) -> bool {
+        let mut own = lock(&self.own);
+        own.get(&which).is_some_and(|(shown, _)| *shown) && own.remove(&which).is_some()
+    }
+
     /// A call started or ended at `changed` (and stayed so, [`CALL_SETTLE`]): every Visible choice made before it goes,
     /// so the next call starts private again; one made since (the person showing a window in the new call) stays. A
     /// choice to hide is never undone by itself. True when one went.
@@ -1286,6 +1292,8 @@ pub fn destroyed<R: Runtime>(app: &AppHandle<R>, label: &str) {
         let which = share::Pinned::of_label(label).or_else(|| crate::recording_window::is_label(label).then_some(share::Pinned::Main));
         if let Some(which) = which
             && own_ends(which, label, open.keys().map(String::as_str))
+            // The call window only goes to be built anew (its page's process ended): a choice to hide it still holds.
+            && !(which == share::Pinned::Call && crate::overlay::call::stands())
             && privacy.forget_own(which)
         {
             let _ = app.emit("privacy:changed", ());
@@ -1458,9 +1466,20 @@ pub fn calls_changed<R: Runtime>(app: &AppHandle<R>) {
     // A call starts with the account's switch as it is now, and keeps it until it ends (V23-11).
     let account = app.try_state::<crate::AppState>().is_none_or(|s| s.settings_with(|s| s.hide_from_sharing != ShareHiding::Off));
     privacy.note_call_private(in_call.then_some(account));
+    // The call window may stay open from one call to the next: shown in the last one, it is private again at once.
+    privacy.forget_shown(share::Pinned::Call);
     apply_all(app);
     if let Some(app) = (app as &dyn std::any::Any).downcast_ref::<AppHandle>() {
         crate::actions::emit_status(app);
+    }
+}
+
+/// A call's recording starts: the call window, which may still be open from the one before, is private again, also where
+/// the meeting itself went on in between (then [`calls_changed`] saw no change). As the answer card's, a choice to show
+/// it is for one call.
+pub fn call_window_private_again<R: Runtime>(app: &AppHandle<R>) {
+    if app.try_state::<Privacy>().is_some_and(|privacy| privacy.forget_shown(share::Pinned::Call)) {
+        apply_all(app);
     }
 }
 
@@ -2263,7 +2282,16 @@ mod tests {
         let privacy = Privacy::new();
         privacy.set_own(share::Pinned::Call, Some(true));
         assert_eq!((privacy.own_choice(share::Pinned::Call), privacy.own_choices()), (Some(true), [None; 4]));
-        assert!(privacy.forget_visible_own(Instant::now() + Duration::from_secs(1)) && privacy.own_choice(share::Pinned::Call).is_none(), "the next call starts private");
+        // The next call starts private, whatever `ca_privacy_v2` says, and a choice to hide it outlives that.
+        assert!(privacy.forget_shown(share::Pinned::Call) && !privacy.forget_shown(share::Pinned::Call));
+        assert_eq!(privacy.own_choice(share::Pinned::Call), None);
+        privacy.set_own(share::Pinned::Call, Some(false));
+        assert!(!privacy.forget_shown(share::Pinned::Call));
+        assert_eq!(privacy.own_choice(share::Pinned::Call), Some(false));
+        let calls = body_of(include_str!("mod.rs"), "pub fn calls_changed<");
+        assert!(calls.find("privacy.forget_shown(share::Pinned::Call);").unwrap() < calls.find("apply_all(app);").unwrap(), "before any flag is set for the new call");
+        let gone = body_of(include_str!("mod.rs"), "pub fn destroyed<");
+        assert!(gone.find("!(which == share::Pinned::Call && crate::overlay::call::stands())").unwrap() < gone.find("privacy.forget_own(which)").unwrap());
     }
 
     #[test]
