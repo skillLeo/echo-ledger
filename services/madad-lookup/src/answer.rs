@@ -538,6 +538,8 @@ fn clean(page: &str) -> Option<String> {
             // Between two letters of an Urdu word they say how the letters join; anywhere else they only hide something.
             NOT_JOINED | JOINED if arabic(n.checked_sub(1)) && arabic(Some(n + 1)) => out.push(c),
             NOT_JOINED | JOINED => {}
+            // A vowel sign or a long stroke belongs to an Arabic letter. Beside anything else it only cuts a number or a name in two.
+            c if mark(c) && !out.chars().next_back().is_some_and(|before| before >= '\u{600}' && (before.is_alphabetic() || mark(before))) => return None,
             c if shown(c) => out.push(c),
             _ => return None,
         }
@@ -559,6 +561,10 @@ fn shown(c: char) -> bool {
         '\u{20a0}'..='\u{20cf}' | '\u{2116}' | '\u{2122}' | '\u{2212}' | '\u{25a0}'..='\u{25cf}' => true,
         _ => false,
     }
+}
+
+fn mark(c: char) -> bool {
+    text::is_mark(c) || matches!(c, '\u{8ca}'..='\u{8ff}')
 }
 
 const NOT_JOINED: char = '\u{200c}';
@@ -593,64 +599,86 @@ fn plain(page: &str, from: &Address) -> bool {
     })
 }
 
-/// What may stand between two Latin words without a space, beside letters. Anything else can be taken for a dot.
-const BETWEEN: &str = " \n-'\u{2018}\u{2019}/&+,:;()\"\u{201c}\u{201d}\u{2013}\u{2014}_|!?%=*#$€£";
+/// What may stand between two words without a space. A Latin word, any other sign and a Latin word can be taken for an address.
+const BETWEEN: &str = " \n-'\u{2018}\u{2019}/&+,:;()\"\u{201c}\u{201d}\u{2013}\u{2014}\u{2026}_|!?%=*#$€£";
 
-/// "t.me/pay", "zatca-refund.com": a letter or a digit, a dot (or a sign that looks like one) and two letters, without a
+/// "t.me/pay", "zatca-refund.com": a letter or a digit, a dot (or signs that look like one) and two letters, without a
 /// space. The page's own site may be named, but not a place on it.
 fn names_a_site(page: &str, from: &Address) -> bool {
     let chars: Vec<char> = page.chars().collect();
+    // The digits of the Arabic writing are signs here: its zero is a dot.
+    let word = |c: &char| c.is_alphanumeric() && !mark(*c) && !matches!(c, '\u{660}'..='\u{669}' | '\u{6f0}'..='\u{6f9}');
+    let latin = |c: &char| c.is_alphanumeric() && *c < '\u{180}';
     let part = |c: &char| c.is_alphanumeric() || matches!(c, '-' | '.');
-    (1..chars.len().saturating_sub(2)).any(|n| {
-        let (before, sign, after) = (chars[n - 1], chars[n], &chars[n + 1..n + 3]);
-        if sign != '.' {
-            let latin_letter = sign.is_alphanumeric() && sign < '\u{180}';
-            return before.is_ascii_alphanumeric() && after.iter().all(char::is_ascii_alphabetic) && !latin_letter && !BETWEEN.contains(sign);
+    let mut n = 1;
+    while n < chars.len() {
+        let signs = chars[n..].iter().take_while(|c| !word(c)).count();
+        let (start, end) = (n, n + signs);
+        n = end + 1;
+        let Some(after) = chars.get(end..end + 2) else { break };
+        let (before, between) = (&chars[start - 1], &chars[start..end]);
+        if signs == 0 || !word(before) || between.iter().any(|c| BETWEEN.contains(*c)) || !after.iter().all(|c| c.is_alphabetic()) {
+            continue;
         }
-        if !before.is_alphanumeric() || !after.iter().all(|c| c.is_alphabetic()) {
-            return false;
+        if between == ['.'] {
+            let first = start - chars[..start].iter().rev().take_while(|c| part(c)).count();
+            let last = end + chars[end..].iter().take_while(|c| part(c)).count();
+            let name = chars[first..last].iter().collect::<String>().to_lowercase();
+            if !from.under(name.trim_matches('.')) || chars.get(last) == Some(&'/') {
+                return true;
+            }
+        } else if latin(before) && after.iter().all(latin) && !between.iter().all(|c| *c == '.') {
+            return true;
         }
-        let start = n - chars[..n].iter().rev().take_while(|c| part(c)).count();
-        let end = n + chars[n..].iter().take_while(|c| part(c)).count();
-        let name = chars[start..end].iter().collect::<String>().to_lowercase();
-        !from.under(name.trim_matches('.')) || chars.get(end) == Some(&'/')
-    })
+    }
+    false
 }
 
 /// For each digit of a text whether it belongs to something that is surely no phone number: a date, a time, a percent, a
-/// year, a rate ("278.45"). `amounts`: also an amount of at most seven digits.
+/// rate ("278.45"), a year that stands alone. `amounts`: also an amount of at most seven digits.
 fn known_digits(page: &str, facts: &[Fact], amounts: bool) -> Vec<bool> {
     let chars: Vec<char> = page.chars().collect();
-    let digit = |n: usize| chars.get(n).and_then(|c| text::digit_value(*c));
+    let is_digit = |c: &char| text::digit_value(*c).is_some();
     let mut known = vec![false; chars.len()];
     for fact in facts {
-        let place = fact.start.max(0) as usize..(fact.end.max(0) as usize).min(chars.len());
-        let count = place.clone().filter(|n| digit(*n).is_some()).count();
+        let end = (fact.end.max(0) as usize).min(chars.len());
+        let place = (fact.start.max(0) as usize).min(end)..end;
+        let count = chars[place.clone()].iter().filter(|c| is_digit(c)).count();
         let sure = match fact.kind.as_str() {
             "date" => count <= 8,
-            "time" | "percent" => count <= 5,
-            "amount" => amounts && count <= 7 || is_rate(&chars[place.clone()]),
+            "time" => count <= 4,
+            "percent" => decimal(&chars[place.clone()], 3, 3),
+            "amount" => (amounts && count <= 7) || decimal(&chars[place.clone()], 4, 3) || decimal(&chars[place.clone()], 3, 4),
             _ => false,
         };
         if sure {
             place.for_each(|n| known[n] = true);
         }
     }
-    for n in 0..chars.len() {
-        let year = (n..n + 4).try_fold(0, |year, n| Some(year * 10 + digit(n)?));
-        if year.is_some_and(|y| (1990..=2035).contains(&y)) && digit(n + 4).is_none() && (n == 0 || digit(n - 1).is_none()) {
-            known[n..n + 4].fill(true);
+    // The groups of digits between two words or commas; a year alone in one is a year. "2020 2021" can be called.
+    let mut start = 0;
+    while start < chars.len() {
+        let ends = |n: &usize| matches!(chars[*n], ',' | '،' | '\n') || chars[*n..].iter().take(2).filter(|c| c.is_alphabetic() && !mark(**c)).count() == 2;
+        let end = (start + 1..chars.len()).find(ends).unwrap_or(chars.len());
+        let digits: Vec<usize> = (start..end).filter(|n| is_digit(&chars[*n])).collect();
+        let year = digits.iter().filter_map(|n| text::digit_value(chars[*n])).fold(0, |year, digit| (year * 10 + digit).min(9_999));
+        if digits.len() == 4 && digits[3] - digits[0] == 3 && (1990..=2035).contains(&year) {
+            digits.iter().for_each(|n| known[*n] = true);
         }
+        start = end;
     }
     known
 }
 
-/// "278.45 PKR": up to four digits, a point and up to four more.
-fn is_rate(amount: &[char]) -> bool {
-    let number: Vec<char> = amount.iter().copied().filter(|c| text::digit_value(*c).is_some() || matches!(c, '.' | '٫' | ',')).collect();
-    let mut parts = number.split(|c| matches!(c, '.' | '٫'));
-    let short = |part: Option<&[char]>| part.is_some_and(|p| (1..=4).contains(&p.len()) && !p.contains(&','));
-    short(parts.next()) && short(parts.next()) && parts.next().is_none()
+/// The one number in these signs has no more than so many digits before and behind its point, and does not begin like a
+/// phone number ("055.1234").
+fn decimal(signs: &[char], before: usize, behind: usize) -> bool {
+    let number: Vec<char> = signs.iter().copied().filter(|c| text::digit_value(*c).is_some() || matches!(c, '.' | '٫' | ',')).collect();
+    let mut parts = number.split(|c| matches!(c, '.' | '٫')).filter(|part| !part.is_empty());
+    let whole = parts.next().unwrap_or_default();
+    let rest = parts.next().unwrap_or_default();
+    let starts_with_zero = whole.len() > 1 && text::digit_value(whole[0]) == Some(0);
+    !starts_with_zero && whole.len() <= before && rest.len() <= behind && !number.contains(&',') && parts.next().is_none()
 }
 
 /// Seven digits or more without a word between them. What is surely something else does not count, but only when there is
