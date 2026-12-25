@@ -1,0 +1,82 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\Madad\Facts;
+
+use App\Services\Madad\KeyFacts\Fact;
+use App\Services\Madad\KeyFacts\KeyFacts;
+
+/** One line a fact can be quoted from: of a finished transcript, or of a page. Its text is ours, never a model's. */
+final class Line
+{
+    /** @var list<Fact>|null */
+    private ?array $facts = null;
+
+    private ?string $lang = null;
+
+    /**
+     * @param  string  $ref  what the model points with: "L12" in a call, "P2:L14" on a page
+     * @param  string|null  $side  me | them; null when it is not known who speaks
+     * @param  string|null  $speaker  the transcript's label, never a name
+     * @param  int|null  $index  its place among the transcript's lines
+     * @param  bool  $clear  false: the engine or the second one was not sure of it, or nobody can see it on the page
+     * @param  list<string>  $unsure  single words the engine was not sure of, as they stand in the text
+     * @param  bool  $written  from a page: its words can be torn apart and joined letters swapped
+     * @param  list<int|float|string>|null  $numbers  a page: the values in this line that a second reader saw too (numbers,
+     *                                                days, times); null: there was no second one
+     * @param  string|null  $second  a call: what a second engine heard here, when it heard something else
+     * @param  list<int|float|string>  $seenOnly  a page: the numbers that only its second reader saw, for a value that waits
+     */
+    public function __construct(
+        public readonly string $ref,
+        public readonly string $text,
+        public readonly ?string $side = null,
+        public readonly ?string $speaker = null,
+        public readonly ?string $language = null,
+        public readonly ?int $index = null,
+        public readonly ?int $page = null,
+        public readonly ?int $startMs = null,
+        public readonly ?int $endMs = null,
+        public readonly bool $clear = true,
+        public readonly array $unsure = [],
+        public readonly bool $written = false,
+        public readonly ?array $numbers = null,
+        public readonly ?string $second = null,
+        public readonly array $seenOnly = [],
+    ) {}
+
+    /**
+     * The language its words are read in: what the engine said when it fits the letters, else told from them. Engines mix up
+     * languages with the same letters, so the one in which more numbers and days are found counts.
+     */
+    public function lang(): string
+    {
+        return $this->lang ??= $this->findLang();
+    }
+
+    private function findLang(): string
+    {
+        $fits = preg_match('/\p{Arabic}/u', $this->text) === 1 ? ['ar', 'ur'] : ['en', 'ur-Latn'];
+        $guess = KeyFacts::guessLang($this->text);
+        if ($this->language === null || ! in_array($this->language, $fits, true) || $guess === $this->language) {
+            return $guess;
+        }
+
+        return count(KeyFacts::read($this->text, $guess)) > count(KeyFacts::read($this->text, $this->language)) ? $guess : $this->language;
+    }
+
+    /**
+     * What the number reader finds in the whole line, never only in a part of it: "five thousand" of "five thousand
+     * five hundred" is another price. In Roman Urdu "saath" is sixty and "with": in "ke saath" it is no number.
+     *
+     * @return list<Fact>
+     */
+    public function facts(): array
+    {
+        return $this->facts ??= array_values(array_filter(
+            KeyFacts::read($this->text, $this->lang()),
+            fn (Fact $fact): bool => ! $fact->maybe || ! Nearby::isInside($fact->start, $fact->end, Words::spans('describes', $this->text, $this->lang())),
+        ));
+    }
+}

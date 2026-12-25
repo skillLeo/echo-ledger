@@ -1,0 +1,202 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\Madad\Facts;
+
+use App\Services\Madad\KeyFacts\Book;
+use App\Services\Madad\KeyFacts\Fact;
+use App\Services\Madad\KeyFacts\KeyFacts;
+use App\Services\Madad\KeyFacts\Text;
+
+/**
+ * What belongs to a price without being a part of the number: "per month", "per piece", "plus VAT". People say it in the
+ * same sentence or right behind it: "Hosting is 300 riyals. Every month."
+ */
+final class Belongs
+{
+    /** Words that say how often, for the reader's own words see KeyFacts ("per month", "ماہانہ"). */
+    private const OFTEN = ['per_month' => 'month', 'per_year' => 'year'];
+
+    /** A sentence with nothing in it but this says it about the price before it. */
+    private const SMALL = ['filler', 'links', 'with_yes', 'yes_weak', 'fee', 'ends_offer', 'tax', 'tax_with', 'tax_without', 'tax_none'];
+
+    /** So many lines behind a price can still say what belongs to it. */
+    private const LINES = 3;
+
+    /**
+     * It belongs to the number right before it, whatever else is named; else to the only number in the same part of the
+     * sentence.
+     */
+    public static function per(Span $here, Fact $fact): string|Refusal|null
+    {
+        $line = $here->line;
+        $clause = $here->clause();
+        $numbers = array_filter($line->facts(), static fn (Fact $f): bool => $clause->holds($f->start, $f->end) && in_array($f->kind, ['amount', 'number', 'percent'], true));
+        $mine = $open = [];
+        foreach (self::pers($clause) as [$from, , $what]) {
+            $owner = array_filter($numbers, static fn (Fact $f): bool => $f->end <= $from && Nearby::words($line, $f->end, $from) === 0);
+            if ($owner === []) {
+                $open[] = $what;
+            } elseif (current($owner)->start === $fact->start) {
+                $mine[] = $what;
+            }
+        }
+        $all = [...$mine, ...$open];
+        if ($all === [] || in_array(null, $all, true)) {
+            return $all === [] ? null : Refusal::Doubt;
+        }
+
+        return count(array_unique($all)) === 1 && ($mine !== [] || count($numbers) === 1) ? $all[0] : Refusal::Doubt;
+    }
+
+    /**
+     * Every "per" of a part of a line. "Each" and "every" and "لكل" with a thing behind them say: for each one of it. With
+     * a number behind them ("every three months") nobody can tell in one word: null.
+     *
+     * @return list<array{0: int, 1: int, 2: string|null}>
+     */
+    private static function pers(Span $area): array
+    {
+        $line = $area->line;
+        $lang = $line->lang();
+        $found = [];
+        foreach ($line->facts() as $fact) {
+            if ($fact->kind === 'per' && $area->holds($fact->start, $fact->end)) {
+                $found[] = [$fact->start, $fact->end, (string) $fact->value];
+            }
+        }
+        $times = array_map(static fn (Fact $fact): array => [$fact->start, $fact->end], array_filter($line->facts(), static fn (Fact $fact): bool => in_array($fact->kind, ['duration', 'day', 'month', 'date'], true)));
+        foreach (self::OFTEN as $list => $per) {
+            foreach (Nearby::free($list, $line) as [$from, $to]) {
+                $found[] = [$from, $to, Nearby::isInside($from, $to, $times) ? '' : $per];
+            }
+        }
+        foreach (['piece' => true, 'piece_of' => false] as $list => $isWhole) {
+            foreach (Nearby::free($list, $line) as [$from, $to]) {
+                $found[] = [$from, $to, $isWhole && ! Words::has('piece_of', mb_substr($line->text, $from, $to - $from, 'UTF-8'), $lang) ? 'piece' : self::each($area, $to)];
+            }
+        }
+        $known = [];
+        foreach ($found as $per) {
+            if ($per[2] !== '' && $area->holds($per[0], $per[1]) && ! Nearby::isInside($per[0], $per[1], $known, touching: true)) {
+                $known[] = $per;
+            }
+        }
+
+        return $known;
+    }
+
+    /** What stands behind "every": a month, a number of months (null), any other thing ("piece"), or nothing we count (""). */
+    private static function each(Span $area, int $at): ?string
+    {
+        $line = $area->line;
+        $lang = $line->lang();
+        $rest = mb_substr($line->text, $at, max(0, $area->to - $at), 'UTF-8');
+        $next = Text::tokens($rest, $lang);
+        if ($next === []) {
+            return 'piece';
+        }
+        $isNumber = array_filter($line->facts(), static fn (Fact $fact): bool => $fact->start === $at + $next[0]->start && in_array($fact->kind, ['number', 'amount', 'duration', 'percent'], true) && $fact->value !== 1) !== [];
+        if ($isNumber || Text::startsWithDigit($next[0]->word) || Words::startsWith('part_of_year', $rest, $lang)) {
+            return null;
+        }
+        // "كل الموقع" is the whole website.
+        if ($lang === 'ar' && str_starts_with($next[0]->word, 'ال')) {
+            return '';
+        }
+
+        return Book::for($lang)->at('duration', $next, 0)[0] ?? 'piece';
+    }
+
+    /** "Plus VAT", "with VAT", "no VAT" (null). A tax word that does not say which one leaves the price open. */
+    public static function tax(Span $sentence): string|Refusal|null
+    {
+        $text = $sentence->text();
+        $lang = $sentence->line->lang();
+        $tax = Words::spans('tax', $text, $lang);
+        if ($tax === [] || Words::has('tax_none', $text, $lang)) {
+            return null;
+        }
+        [$from, $to] = [$tax[0][0], end($tax)[1]];
+        $near = mb_substr($text, max(0, $from - 24), $to - max(0, $from - 24) + 16, 'UTF-8');
+        $without = Words::has('tax_without', $near, $lang) || preg_match('/\+\s*(?:\p{Nd}+\s*[%٪]\s*)?\p{L}/u', $near) === 1;
+        $with = ! $without && Words::has('tax_with', $near, $lang);
+
+        return $without ? 'plus' : ($with ? 'included' : Refusal::Doubt);
+    }
+
+    /** The sentence behind the price in the same line, when it says nothing but what belongs to it. */
+    public static function nextSentence(Span $sentence): ?Span
+    {
+        $line = $sentence->line;
+        $rest = mb_substr($line->text, $sentence->to, null, 'UTF-8');
+        $from = $sentence->to + mb_strlen($rest, 'UTF-8') - mb_strlen(ltrim($rest), 'UTF-8');
+        if (trim($rest) === '') {
+            return null;
+        }
+        $next = (new Span($line, $from, $from))->sentence(PHP_INT_MAX);
+
+        return self::isAdded($next->text(), $line->lang()) ? $next : null;
+    }
+
+    /** The words say how often or which tax, and nothing else: "Per month.", "That is plus VAT." */
+    public static function isAdded(string $text, string $lang): bool
+    {
+        $line = new Span(new Line(ref: '', text: $text, language: $lang), 0, mb_strlen($text, 'UTF-8'));
+        $pers = self::pers($line);
+        if ($pers === [] && ! Words::has('tax', $text, $lang)) {
+            return false;
+        }
+        $free = array_map(static fn (array $per): array => [$per[0], $per[1]], $pers);
+        foreach (KeyFacts::read($text, $lang) as $fact) {
+            if (in_array($fact->kind, ['duration', 'not', 'per'], true)) {
+                $free[] = [$fact->start, $fact->end];
+            } elseif ($fact->kind === 'amount') {
+                return false;
+            }
+        }
+        $behind = array_map(static fn (array $per): ?array => Nearby::wordAfter($line, $per[1]), $pers);
+        array_push($free, ...array_filter($behind));
+
+        return Nearby::isOnly(self::SMALL, $text, $lang, $free);
+    }
+
+    /**
+     * The value with what the same side says about it in the next lines, before anybody talks about something else.
+     *
+     * @param  list<Line>  $lines
+     */
+    public static function withNextLines(Value $value, Line $said, array $lines): Value|Refusal
+    {
+        if ($said->side === null || $said->written || ! in_array($value->fact?->kind, ['amount', 'number'], true)) {
+            return $value;
+        }
+        $at = (int) array_search($said, $lines, true);
+        for ($i = $at + 1; $i <= $at + self::LINES && isset($lines[$i]); $i++) {
+            $line = $lines[$i];
+            if ($line->side === $said->side && self::isAdded($line->text, $line->lang())) {
+                $value = self::with($value, new Span($line, 0, mb_strlen($line->text, 'UTF-8')));
+                if ($value instanceof Refusal) {
+                    return $value;
+                }
+            } elseif (! Nearby::isOnly(['filler', 'tags', 'thanks'], $line->text, $line->lang(), Answers::yes($line->text, $line->lang()))) {
+                break;
+            }
+        }
+
+        return $value;
+    }
+
+    /** What a short sentence behind the price adds to it. */
+    public static function with(Value $value, Span $words): Value|Refusal
+    {
+        $pers = array_values(array_unique(array_column(self::pers($words), 2)));
+        $tax = self::tax($words);
+        if (count($pers) > 1 || $pers === [null] || $tax instanceof Refusal || ($pers !== [] && $value->per !== null && $value->per !== $pers[0])) {
+            return Refusal::Doubt;
+        }
+
+        return new Value($value->kind, $value->value, $value->fact, $value->per ?? $pers[0] ?? null, $value->soft, $value->tax ?? $tax, $value->time, $value->check);
+    }
+}
