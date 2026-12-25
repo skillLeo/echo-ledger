@@ -9,9 +9,12 @@ use App\Http\Controllers\Api\ConfigController;
 use App\Models\CaptureSession;
 use App\Models\Client;
 use App\Models\ClientFile;
+use App\Models\RequestLink;
+use App\Models\RequestSubmission;
 use App\Models\Scopes\WorkspaceScope;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Services\Sharing\RequestSubmissionChanges;
 use App\Services\Storage\RecordingFiles;
 use App\Services\Workspaces\Workspaces;
 use Closure;
@@ -282,7 +285,7 @@ final class ProjectTree
 
     private static function tooDeep(): ApiError
     {
-        return new ApiError(422, 'too_deep', 'Projects nest at most '.Client::MAX_DEPTH.' levels.', ['errors' => ['parent_id' => ['Pick a higher folder.']]]);
+        return new ApiError(422, 'too_deep', 'Projects nest at most :levels levels.', ['errors' => ['parent_id' => ['Pick a higher folder.']]], values: ['levels' => Client::MAX_DEPTH]);
     }
 
     /**
@@ -358,18 +361,32 @@ final class ProjectTree
         if ($actor !== null && ! $this->canDelete($actor, $project)) {
             throw new ApiError(403, 'not_allowed', 'Only the person who made a project can delete it.');
         }
+        if ($actor !== null) {
+            // What came with a request message goes back to it first (an account or workspace that ends keeps nothing).
+            // Every one of them: each() would stop at the first that cannot go back, and lose the others with the project.
+            foreach (ClientFile::query()->withoutGlobalScopes()->where('client_id', $project->id)->whereNotNull('request_submission_id')->get() as $file) {
+                app(RequestSubmissionChanges::class)->backToMessage($file);
+            }
+        }
         $paths = [];
 
         $result = DB::transaction(function () use ($project, &$paths): array {
+            // Its request links and what was sent through them lose their project with it: locked before the workspace, as
+            // sending, filing and moving a message do (docs/runbooks/DATABASE_LOCKS.md).
+            RequestLink::query()->withoutGlobalScopes()->where('client_id', $project->id)->orderBy('id')->lockForUpdate()->pluck('id');
+            RequestSubmission::acrossPeople()->where('client_id', $project->id)->orderBy('id')->lockForUpdate()->pluck('id');
             // No subfolder, name or file of the project changes meanwhile (moving them up checks names in the parent).
             self::lock($project->workspace_id);
-            $paths = ClientFile::query()->withoutGlobalScope(WorkspaceScope::class)->where('client_id', $project->id)
-                ->whereNotNull('path')->pluck('path')->map(fn ($p): string => (string) $p)->all();
+            // Read again: moved meanwhile, its subfolders go to the folder it is in now; deleted by the other device, `404`.
+            $project->refresh();
             $now = now();
             $sessions = CaptureSession::query()->withoutGlobalScopes()->where('client_id', $project->id);
             $moved = (clone $sessions)->whereNull('deleted_at')->count();
             // Bumping updated_at makes every device pick the move up on its next sync.
             $sessions->update(['client_id' => null, 'filed_by' => null, 'updated_at' => $now]);
+            // Locked: a file being stored is saved with its path before this reads it, or finds its row gone (storeFile).
+            $paths = ClientFile::query()->withoutGlobalScope(WorkspaceScope::class)->where('client_id', $project->id)->orderBy('id')->lockForUpdate()
+                ->pluck('path')->filter()->map(fn ($p): string => (string) $p)->values()->all();
 
             /** @var Collection<int, Client> $children */
             $children = Client::acrossPeople()->where('parent_id', $project->id)->orderBy('name')->get();
@@ -382,7 +399,7 @@ final class ProjectTree
             $project->delete();
 
             return ['moved_sessions' => $moved, 'moved_projects' => $children->count()];
-        });
+        }, attempts: 3);
 
         // The rows are gone; the encrypted originals of the project's files go after the commit.
         app(RecordingFiles::class)->erase($paths);

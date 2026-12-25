@@ -5,8 +5,12 @@ If implementation and this file disagree, fix one of them in the same change —
 
 **Contract revision: 2.0.0-cu (2026-12-25; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
 2.0.0-cu (proposed 2026-12-25, accepted when merged; BW-157, built on 2.0.0-cq; cr to ct belong to other branches; see "Caption time (since 2.0.0-cu)"): the server compares what an app reports for a recording's live captions with the lines of its live transcript, and counts what is clearly missing itself. No request and no answer changes; an app that reports what it streamed notices nothing.
+2.0.0-cs (proposed 2026-12-25, accepted when merged; built on 2.0.0-cm; see `PATCH /api/transcripts/{id}` and "Vocabulary (since v1.1)"): a corrected number is no rule. `learn` no longer offers a correction that changes a number, an amount, a percent, a date or a time, in digits or in English, Arabic or Urdu words ("4,000" → "5,000", "چار" → "پانچ", "May" → "March"), and `POST /api/vocabulary/replacements` answers one with `422 number_rule` and a sentence to show. Rules a project already has stay, and one typed by hand in the project's settings on the web is still saved. The apps change nothing
+2.0.0-cr (proposed 2026-12-25, accepted when merged; built on 2.0.0-co; see "Request messages (since 2.0.0-cc)", "Where the parts go"): what a request message brought is its own. Deleting its text file from a project (`DELETE /api/clients/{id}/files/{file}`) leaves the message, where before the message counted as taken out and was erased after 7 days; deleting a sent screenshot or document there, or deleting the project, gives the file back to its submission, where before it was gone and its part stayed without a file. No call and no field changes. Behind the flag `request_messages`.
 2.0.0-cq (proposed 2026-12-25, accepted when merged; BW-123, built on 2.0.0-cl; see "`PUT /api/sessions/{id}/speakers`"): a speaker whose name is `null` keeps the name it has; only an empty name removes it. The desktop up to 2.2.0 sends `null` for every blank field, also when it had not read the names yet, and took them away. No field changes.
 2.0.0-cp (proposed 2026-12-25, accepted when merged; BW-114 and BW-122, built on 2.0.0-cl; cm to co belong to the request links' branches; see "Usage and monthly limit"): every run of a transcript an engine is paid for is in the usage ledger once, also on Azure, Groq and Gemini, which give no job id. A transcript takes the person's monthly minutes once; what the server runs again by itself is counted in the monthly limit's US dollars only. The answered part of a run that fails half way is counted the same way. No endpoint and no field changes.
+2.0.0-co (proposed 2026-12-25, accepted when merged; built on 2.0.0-cn; see "Request messages (since 2.0.0-cc)"): a submission's ZIP (`GET /api/request-submissions/{id}/zip` and Download all in the web console) leaves out a part the server cannot read and names it in `not-included.txt`, where before the download broke off. It is sent for at most an hour. A `HEAD` request reads sizes only. No call and no field changes. Behind the flag `request_messages`.
+2.0.0-cn (proposed 2026-12-25, accepted when merged; built on 2.0.0-cm; see "Request messages (since 2.0.0-cc)"): a submission gains `message_cut`. `GET /api/request-submissions` carries a limited amount of message in one answer (about 1 MB, 0.3 MB for one message), so a message past it comes cut: `message_cut` `true`, `message_html` `null` and `message_text` its first 1,000 characters. `GET /api/request-submissions/{id}` and the changes' answers always give it whole. A run of white space in a message is kept as one space, as it is counted, and the markup kept with a message is held closer to its length (`422 message_too_long`). Starting a send and sending it are counted apart, 10 an hour for one link from one network and 60 an hour for one network over all links (before: 10 an hour for both together), and a message refused for its form is not counted. Behind the flag `request_messages`.
 2.0.0-cm (proposed 2026-12-25, accepted when merged; built on 2.0.0-cl; see "Request messages (since 2.0.0-cc)", "In the web console"): the web console's Submissions do what the apps do through the same calls, and Download all is `GET /admin-export/submissions/{id}/zip` behind the console's session, the ZIP of `GET /api/request-submissions/{id}/zip` with its one-at-a-time turn. No API call changes; behind the flag `request_messages`.
 2.0.0-cl (proposed 2026-12-25, accepted when merged; SW-47, built on 2.0.0-cj, after 2.0.0-ck; see "Request messages (since 2.0.0-cc)"): a request message is also measured once cleaned. Cleaning can make HTML larger than the page sent (each paragraph's end tag, a table's body and row for a cell), and every view cleans the stored message again, so the cleaned message is at most 1 MB, 10,000 elements and 20,000 tags, else `422 message_too_long` (with `limit`). `GET /api/request-submissions/{id}/zip` makes one ZIP at a time for each person: another asked for while one is being made is `429 rate_limited` with `Retry-After: 30`; a `HEAD` request takes no turn. Refusals only, behind the flag `request_messages`.
 2.0.0-ck (proposed 2026-12-25, accepted when merged; built on 2.0.0-cj): Soniox's key goes with the connection. From 15 January 2027 Soniox refuses a real-time stream whose key comes only in its first message (`api_key`, an `unauthenticated` error once the socket opens); the key must come with the connection. Apps that send it as `Authorization: Bearer <key>` on the WebSocket upgrade, and never in a message, list `soniox_rt_header` in `protocols` of `POST /api/stt/token` (with `soniox_rt`, for older servers) and of `POST /api/live-translate/token` (which now takes `protocols`, at most 8 names of 32 characters). A Soniox grant for such an app has `protocol: "soniox_rt_header"` and the key in its own `api_key` field; its `init_messages` configuration has no `api_key`. Before the cutoff (`ECHOLEDGER_SONIOX_KEY_IN_MESSAGE_UNTIL`, `2027-01-14T10:00:00Z` by default: Soniox names the day but no time zone, and this is the day's first moment anywhere) nothing changes for other apps. From it, an app that lists only `soniox_rt` (or asks with `fallback: "soniox"` without `soniox_rt_header`) gets no Soniox grant (its start waits as every older app's does, `429 streaming_busy`), and `POST /api/live-translate/token` without `soniox_rt_header` answers `403 not_allowed` ("Live Translate needs the latest version of the app.", in the person's language). **Clients** (Mac, Windows and Android): list `soniox_rt_header`, send the key of a Soniox grant (its `api_key`, else the one an older server put in `init_messages`) and Live Translate's key as `Authorization: Bearer`, and strip `api_key` from every frame; these apps ship in the release before the cutoff. Additions only, besides the refusals from the cutoff.
@@ -2517,7 +2521,8 @@ project can sit inside another one (subfolders, at most 4 levels), and recording
 - `POST /api/clients` and `PATCH /api/clients/{id}` accept `parent_id` (a project of the same workspace, or `null`).
   A move under itself or one of its own subfolders is `422 invalid_parent`; deeper than 4 levels is `422 too_deep`.
 - `DELETE /api/clients/{id}` — `sessions:write`: deletes the project. Its recordings go to the Inbox (nothing is
-  deleted), its subfolders move up to its parent, and its files, brief, notes, memory and rules go with it.
+  deleted), its subfolders move up to its parent, and its files, brief, notes, memory and rules go with it (files that
+  came with a request message go back to that message, since 2.0.0-cr).
   `200 {"moved_sessions": 12, "moved_projects": 2}`; `404 client_not_found` (since v1.5 also for a project someone
   else made: projects are private to their maker).
 - `GET /api/library` gains `folder` (the smart folders, computed views and never copies): `inbox` (no project),
@@ -2785,8 +2790,8 @@ token; the page then uploads each file with the calls of "Request links" (`POST 
 /r/{token}/submissions` carries the token in a `Send-Token` header; a missing or unknown one, one of another link or
 one older than 24 hours is `403 send_token_invalid` ("Open the page again to send."). An upload belongs to its send.
 Once its send made its submission, a file call on it is `409 already_sent` ("Send more" starts a new send).
-- `POST /r/{token}/sends` — throttled (the request page's limiter, and with the submissions' 10 an hour per network:
-  an IPv4 address, or an IPv6 address's /64):
+- `POST /r/{token}/sends` — throttled (the request page's limiter, and since 2.0.0-cn 10 an hour for one link from one
+  network and 60 an hour for one network over all links; a network is an IPv4 address, or an IPv6 address's /64):
   `{"turnstile": "…" | null}` → `201 {"data": {"send_token": "…", "expires_at": "…"}}`. `turnstile` is required
   while the server's Turnstile keys are set (`422 turnstile_failed`), so no file comes in before the check. "Send
   more" starts a new send.
@@ -2809,8 +2814,10 @@ Once its send made its submission, a file call on it is `409 already_sent` ("Sen
   upload, and an upload not sent within 24 hours is erased, as an abandoned upload is (one still coming is erased once
   its send token ends). Once sent, sound and video
   become recordings, transcribed like any recording (language Auto, or the project's).
-- `POST /r/{token}/submissions` — throttled (the request page's limiter, plus 10 an hour per network and 100 a day
-  per link, `429 rate_limited`):
+- `POST /r/{token}/submissions` — throttled (the request page's limiter, 100 a day per link, and since 2.0.0-cn the same
+  10 and 60 an hour as `sends`, counted apart from them; `429 rate_limited` with `Retry-After`). A message refused for
+  its form or for want of room, and one sent again, is not counted; a wrong send token or anti-bot answer is. Past 60
+  of those uncounted calls an hour a network waits too:
   ```json
   {"message_html": "<p>Here are the <strong>invoices</strong>.</p>", "sender_name": "Ahmed" | null,
    "sender_email": "ahmed@example.com" | null, "upload_ids": ["01JF…"]}
@@ -2838,7 +2845,10 @@ any file, so Ask, AI notes, the brief and Copy for AI read them. Without a proje
 recordings go to the Inbox, and the message, screenshots and documents stay with the submission, in the Library's
 Submissions. Every part counts in the maker's storage. Each part is filed once, where the submission is as it is
 filed (a move meanwhile is followed); a part its maker moved back to the submission stays there, and filing a part
-needs no new room (its bytes are counted already).
+needs no new room (its bytes are counted already). What was sent is deleted only as a part or with its submission
+(since 2.0.0-cr): a screenshot or document deleted from the project's Files, or with its project, goes back to its
+submission (`client_id` and `file_id` `null`), and deleting the message's text file leaves the message. Neither is filed
+again by itself; a move of that part files it.
 
 The sender's name, email and file names are a stranger's words. In file names (the message's text file, the ZIP and
 its entries) only a safe name is used: no `/`, `\`, control or direction characters, at most 100 characters, and a
@@ -2850,7 +2860,7 @@ addresses not made into links.
 {"id": "01JG…", "request_link_id": "01JA…", "request_link_title": "Send me your files", "client_id": "01JB…" | null,
  "sender": {"name": "Ahmed" | null, "email": "ahmed@example.com" | null},
  "message_html": "<p>Here are the <strong>invoices</strong>.</p>", "message_text": "Here are the invoices.",
- "message_chars": 22, "counts": {"voice_notes": 1, "recordings": 0, "screenshots": 2, "files": 1},
+ "message_cut": false, "message_chars": 22, "counts": {"voice_notes": 1, "recordings": 0, "screenshots": 2, "files": 1},
  "parts": [{"id": "01JF…", "kind": "voice_note", "name": "Voice note 1", "mime": "audio/webm", "size_bytes": 81234,
             "client_id": "01JB…" | null, "session_id": "01JH…" | null, "file_id": null, "removed_at": null}],
  "created_at": "…"}
@@ -2864,8 +2874,12 @@ changes its submissions; anyone else's is `404 not_found`.
 
 - `GET /api/request-submissions?client_id=&request_link_id=&cursor=` — `library:read` → `200 {"data": [<submission>],
   "next_cursor": "…" | null}`, newest first, 30 a page. `client_id` is a project (its submissions) or `none` (the
-  Library's Submissions: no project); without it, all of them. `422 invalid_cursor`.
-- `GET /api/request-submissions/{id}` — `library:read` → `200 {"data": <submission>}`.
+  Library's Submissions: no project); without it, all of them. `422 invalid_cursor`. A list carries about 1 MB of
+  messages, and at most 0.3 MB of one (since 2.0.0-cn): a message past that has `message_cut` `true`, `message_html`
+  `null` and only its first 1,000 characters in `message_text` (then `…`); `message_chars` stays the whole message's.
+  An app shows those words and gets the whole message with the next call when it is opened or copied.
+- `GET /api/request-submissions/{id}` — `library:read` → `200 {"data": <submission>}`, its message always whole
+  (`message_cut` `false`).
 - `POST /api/request-submissions/{id}/move` — `sessions:write`: `{"client_id": "01JB…" | null, "part_ids":
   ["01JF…"]}`. `client_id` is one of the caller's own projects in the link's workspace (anything else is `404
   client_not_found`; an archived one `409 project_archived`, as for recordings). Without `part_ids` the whole submission moves (its `client_id` and every part that is where it is);
@@ -2888,10 +2902,13 @@ changes its submissions; anyone else's is `404 not_found`.
 - `GET /api/request-submissions/{id}/zip` — `library:read` → `200 application/zip`, sent as it is made, named
   `<sender's name, or "Submission"> <YYYY-MM-DD>.zip`: `message.html` (the cleaned message in a plain page),
   `message.txt`, and the originals in `voice-notes/`, `recordings/`, `screenshots/` and `files/`. Removed parts and
-  audio in Trash or erased are left out. More than 2 GB of parts is `413 too_large`. One ZIP at a time for each
-  person (since 2.0.0-cl): another asked for while one is being made is `429 rate_limited` with `Retry-After: 30`; a
-  `HEAD` request takes no turn.
-- Copy the message: from `message_text` (or `message_html`); there is no call for it.
+  audio in Trash or erased are left out. A part the server cannot read is left out too, and `not-included.txt` in the
+  ZIP names it (since 2.0.0-co). More than 2 GB of parts is `413 too_large`. One ZIP at a time for each person (since
+  2.0.0-cl): another asked for while one is being made is `429 rate_limited` with `Retry-After: 30`; a `HEAD` request
+  takes no turn and reads sizes only. A ZIP is sent for at most an hour (since 2.0.0-co); a download slower than that
+  breaks off.
+- Copy the message: from `message_text` (or `message_html`), of the submission by itself when `message_cut` is `true`;
+  there is no call for it.
 - Library items (`GET /api/library`, `GET /api/sessions/{id}`) and a project's `files` (`GET /api/clients/{id}/workspace`)
   gain `request_submission_id` (string or `null`). `GET /api/library/views` `folders` gains `submissions`: the
   submissions with no project.
@@ -2903,7 +2920,8 @@ the small console reads), Copy message (`message_text`) and Download all. Downlo
 `GET /admin-export/submissions/{id}/zip` behind the console's session (since 2.0.0-cm): the same ZIP as
 `GET /api/request-submissions/{id}/zip`, the same one ZIP at a time for each person (a `HEAD` request takes no turn).
 A ZIP asked for while one is being made, or one too large, does not download: the browser goes back to the
-submission's list, which tells why. Someone else's submission, or any while the flag is off, is `404`.
+submission's list, which tells why. Someone else's submission, or any while the flag is off, is `404`. The page shows
+at most 60 submissions at once and cuts long messages as the list above does, with Show more for the whole of one.
 
 **The bell and the email.** One Activity item per submission, kind `request_received`, for the link's maker. Its
 title says what came: "New message and 3 files from Ahmed", "New message from Ahmed" or "3 files from Ahmed" ("from
@@ -3080,7 +3098,8 @@ whitespace runs collapse) → `200` transcript. `422 segment_not_found` for an i
 
 - **Since v1.4:** for a recording filed under a client the answer also carries top-level `"learn": [{"from": "la
   ravel", "to": "Laravel", "client_id": "01JB…", "client_name": "Acme"}]`: the words the edit changed (1–4 words, not
-  just punctuation, at most 3, none the client already has a rule for). Apps ask "Always write *la ravel* as
+  just punctuation, at most 3, none the client already has a rule for, and since 2.0.0-cs none that changes a number, an
+  amount, a percent, a date or a time). Apps ask "Always write *la ravel* as
   *Laravel* for Acme?" and, on yes, send `POST /api/vocabulary/replacements` with that `client_id`. Empty for other
   recordings.
 
@@ -3455,7 +3474,9 @@ duplicate is not added twice). Terms are at most 50 characters and 5 words; 200 
 
 ### `POST /api/vocabulary/replacements` — `sessions:write` (since v1.1)
 `{"from": "acme limited", "to": "Acme Ltd", "match_case": false, "whole_word": true, "client_id": "optional"}` →
-`201 {"replacements": [...]}`. The newest rule comes first; at most 200 rules of 100 characters each.
+`201 {"replacements": [...]}`. The newest rule comes first; at most 200 rules of 100 characters each. Since 2.0.0-cs
+`422 number_rule` for a rule that changes a number, an amount, a percent, a date or a time, in digits or in words: it is
+right in the line that was corrected, and as a rule it would change every later recording.
 
 ### Retention and the undo bin (since v1.1)
 Recordings older than their retention (the client's `retention_days`, else the general setting: 7, 14, 30 or a custom
@@ -3560,7 +3581,8 @@ read on the queue (PDFs through Claude Haiku, page by page) and the brief is ref
 `201 {"data": <file>}` with `status` `extracting` (a file) or `ready` (instructions).
 
 ### `DELETE /api/clients/{id}/files/{file}` — `sessions:write` (since v1.4)
-Deletes the file and its encrypted original. `204`; `404 file_not_found`.
+Deletes the file and its encrypted original. `204`; `404 file_not_found`. A file that came with a request message goes
+back to that message (since 2.0.0-cr).
 
 ### `POST /api/clients/{id}/ask` — `sessions:write`, throttled (20/min/person) (since v1.4)
 `{"question": "When do we launch?", "language": "en"}` (`language` en | roman_urdu, default en; question 3–500

@@ -11,6 +11,7 @@ use App\Models\Device;
 use App\Services\SettingsRepository;
 use App\Services\TextReplacements;
 use App\Stt\KeytermPolicy;
+use App\Support\NumberWords;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -95,6 +96,10 @@ final class VocabularyController extends Controller
         ]]);
         if ($rule === []) {
             throw new ApiError(422, 'validation_failed', 'Type the words to replace and what to write instead.');
+        }
+        // Installed apps may still offer one. Rules typed by hand are saved in the project's settings, not here.
+        if (NumberWords::changedBy($rule[0]['from'], $rule[0]['to'])) {
+            throw new ApiError(422, 'number_rule', 'A number, a date or a time is right in that line only, so it cannot be a rule.');
         }
         if (isset($data['client_id'])) {
             $client = $this->client($request, $data['client_id']);

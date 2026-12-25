@@ -41,6 +41,7 @@ use Composer\InstalledVersions;
 use Illuminate\Database\Migrations\Migrator;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use PDOException;
 use ReflectionClass;
@@ -133,6 +134,7 @@ final class DeployPreflight
             $this->guard('Soniox key (the captions fallback)', fn (): array => $this->soniox(), 'the database'),
             $this->guard('AssemblyAI new live sessions per minute', fn (): array => $this->assemblyAiStarts(), 'the database'),
             $this->guard('Database migrations', fn (): array => $this->migrations(), 'the database'),
+            $this->guard('Database locks', fn (): array => $this->locks(), 'the database'),
             $this->guard('Anti-bot check (Turnstile)', fn (): array => $this->antiBot(), 'the database'),
             $this->guard('Session cookie (Secure)', fn (): array => $this->secureCookie()),
             $this->guard('Debug mode (APP_DEBUG)', fn (): array => $this->debugMode()),
@@ -301,6 +303,37 @@ final class DeployPreflight
 
         return self::result($name, $pending === [], $pending === [] ? 'none pending.'
             : count($pending).' pending (the first: '.$pending[0].'): run php artisan migrate --force.');
+    }
+
+    /**
+     * A lock reads the newest row: MariaDB's `innodb_snapshot_isolation` (on by default since 11.6.2) is off for the app's
+     * own connection (config/database.php), else a save that meets another one ends in error 1020, a 500 for the person.
+     * And a transaction sees what others have saved by now (READ COMMITTED), as everywhere the app is tested. Read from the
+     * connection itself, so a settings file cached before a deploy shows here too.
+     *
+     * @return array{check: string, ok: bool, line: string}
+     */
+    private function locks(): array
+    {
+        $name = 'Database locks';
+        $connection = DB::connection();
+        if (! in_array($connection->getDriverName(), ['mysql', 'mariadb'], true)) {
+            return self::result($name, true, $connection->getDriverName().' (production uses MariaDB or MySQL).');
+        }
+        $version = (string) $connection->scalar('select version()');
+        $is = array_change_key_case(array_column($connection->select("show session variables where Variable_name in ('innodb_snapshot_isolation', 'transaction_isolation', 'tx_isolation')"), 'Value', 'Variable_name'));
+        $value = isset($is['innodb_snapshot_isolation']) ? strtoupper((string) $is['innodb_snapshot_isolation']) : null;
+        // MariaDB before 11.1 has only the older name.
+        $level = strtoupper((string) ($is['transaction_isolation'] ?? $is['tx_isolation'] ?? 'unknown'));
+        if ($level !== 'READ-COMMITTED') {
+            return self::result($name, false, 'the isolation is '.$level.' ('.$version.'): inside a transaction the app may decide from older rows. config/database.php sets READ COMMITTED: run php artisan config:cache.');
+        }
+
+        return self::result($name, $value !== 'ON', match ($value) {
+            null => $version.' has no innodb_snapshot_isolation: a lock reads the newest row ('.$level.').',
+            'ON' => 'innodb_snapshot_isolation is ON ('.$version.'): two saves that meet can end in an error. config/database.php switches it off: run php artisan config:cache.',
+            default => 'innodb_snapshot_isolation is '.$value.' for this connection ('.$version.', '.$level.'): a lock reads the newest row.',
+        });
     }
 
     /**
