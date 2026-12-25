@@ -148,8 +148,9 @@ export function shared(run, pictures) {
   return passed(`the window says it is left out (${promise}), and it is in none of the pictures (${ways(good)})`);
 }
 
-/** The call window among the app's windows: it stays on top and is never smaller than this (`place.rs`, LEAST; the small bar is lower). */
-export const callWindow = (windows) => windows.find((w) => w.onTop && w.width >= 800 && w.height >= 500) ?? null;
+/** The call windows among the app's windows: they stay on top and are never smaller than this (`place.rs`, LEAST; the small bar is lower). */
+const callWindows = (windows) => windows.filter((w) => w.onTop && w.width >= 800 && w.height >= 500);
+export const callWindow = (windows) => callWindows(windows)[0] ?? null;
 
 /**
  * What a recording's own script has to say when everything stood still from second 70 to 130: nothing was recorded in that
@@ -180,4 +181,26 @@ export function call({ summary, seen, done, startedAt, endedAt }, { words, expec
   if (gone.length === during.length) return failed("the call window never came");
   if (gone.length) return failed(`the call window was not there ${gone.length} of ${during.length} times, the first time ${Math.round((gone[0].at - startedAt) / 1000)} s after the recording started`);
   return passed(`${words}; the window stood all ${during.length} times it was looked for`);
+}
+
+/**
+ * Many calls in one run of the app (call.mjs, `fifty`): `calls` says when each started and ended, `seen` the app's windows about
+ * every second. That each started, ended and was sent, that the app lived and what it holds is the recording's own script's to say.
+ */
+export function manyCalls({ summary, calls, seen }, asked) {
+  if (!summary) return unmeasured("the recording's own script ended without a summary");
+  const made = summary.calls ?? 0;
+  if (summary.failures.length) return failed(`${summary.failures.join(" · ")} (${made} of ${asked} calls were made and sent)`);
+  if (made < asked || calls.length < asked) return failed(`only ${Math.min(made, calls.length)} of ${asked} calls were made`);
+  const during = calls.map(({ startedAt, endedAt }) => seen.filter(({ at }) => at >= startedAt && at <= endedAt));
+  const numbers = (is) => during.flatMap((looks, i) => (is(looks) ? [i + 1] : []));
+  const unseen = numbers((looks) => !looks.length);
+  if (unseen.length) return unmeasured(`nobody looked at the windows in ${unseen.length} of ${asked} calls: ${unseen.join(", ")}`);
+  const twice = numbers((looks) => looks.some(({ windows }) => callWindows(windows).length > 1));
+  if (twice.length) return failed(`two call windows at once in call ${twice.join(", ")}`);
+  const missing = numbers((looks) => !looks.some(({ windows }) => callWindow(windows)));
+  if (missing.length) return failed(`the call window never came in ${missing.length} of ${asked} calls: ${missing.join(", ")}`);
+  const between = calls.slice(1).map(({ startedAt }, i) => seen.filter(({ at }) => at > calls[i].endedAt && at < startedAt));
+  const went = between.filter((looks) => looks.some(({ windows }) => !callWindow(windows))).length;
+  return passed(`${asked} calls in one run of the app: each was sent, the call window came in every one of them, never two at once; it was gone again after ${went} of ${between.length}`);
 }

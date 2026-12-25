@@ -6,7 +6,8 @@
 # (madad-window-tests).
 #
 # Never on a working branch's push: only on ci/madad-real-<n>, which names the build in
-# desktop/scripts/madad-real-window/build.txt, or by hand once this file is on the default branch. No secret is used.
+# desktop/scripts/madad-real-window/build.txt, or by hand once this file is on the default branch. That file may also choose the
+# tests, on lines of their own: "only: none" and "calls: fifty". No secret is used.
 name: Madad real window
 
 on:
@@ -18,13 +19,11 @@ on:
         description: The branch of the test build (ci/madad-desktop-<n>)
         required: true
       only:
-        description: Which tests of the window
+        description: Which tests of the window, or none (plain,typing,clock,killed,screen,busy,shared)
         required: false
-        default: plain,typing,clock,killed,screen,busy,shared
       calls:
-        description: Which real recordings (headset, held, server; long takes three hours)
+        description: Which real recordings, or none (headset,held,server; fifty calls take half an hour, long takes three hours)
         required: false
-        default: headset,held,server
 
 permissions:
   contents: read
@@ -43,6 +42,8 @@ jobs:
     outputs:
       mac: ${{ steps.find.outputs.mac }}
       windows: ${{ steps.find.outputs.windows }}
+      only: ${{ steps.which.outputs.only }}
+      calls: ${{ steps.which.outputs.calls }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -50,6 +51,12 @@ jobs:
           persist-credentials: false
       - name: The rules that decide a run
         run: node --test desktop/scripts/madad-real-window/verdict.test.mjs
+      - name: Which tests
+        id: which
+        env:
+          ONLY: ${{ inputs.only }}
+          CALLS: ${{ inputs.calls }}
+        run: sh desktop/scripts/madad-real-window/which.sh desktop/scripts/madad-real-window/build.txt >> "$GITHUB_OUTPUT"
       # The newest run that kept its files, also one with a red test in it: these tests judge the window for themselves.
       - name: Find the newest builds of that branch
         id: find
@@ -80,7 +87,7 @@ jobs:
   mac:
     name: ${{ matrix.runner }}
     needs: build
-    if: needs.build.outputs.mac != ''
+    if: needs.build.outputs.mac != '' && needs.build.outputs.only != 'none'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     strategy:
@@ -100,7 +107,7 @@ jobs:
           github-token: ${{ github.token }}
       - name: Run them
         env:
-          ONLY: ${{ inputs.only || 'plain,typing,clock,killed,screen,busy,shared' }}
+          ONLY: ${{ needs.build.outputs.only }}
         run: |
           hdiutil attach "$(find downloaded -name '*.dmg' | head -1)" -nobrowse -readonly -mountpoint /tmp/echoledger-dmg
           cp -R "/tmp/echoledger-dmg/EchoLedger Test.app" "$RUNNER_TEMP/EchoLedger Test.app"
@@ -117,7 +124,7 @@ jobs:
   windows:
     name: ${{ matrix.runner }}
     needs: build
-    if: needs.build.outputs.windows != ''
+    if: needs.build.outputs.windows != '' && needs.build.outputs.only != 'none'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     strategy:
@@ -139,7 +146,7 @@ jobs:
       - name: Install it and run them
         shell: pwsh
         env:
-          ONLY: ${{ inputs.only || 'plain,typing,clock,killed,screen,busy,shared' }}
+          ONLY: ${{ needs.build.outputs.only }}
         run: |
           $installer = Get-ChildItem installer -Recurse | Where-Object { $_.Name -like '*-setup.exe' } | Select-Object -First 1
           if (-not $installer) { throw 'No installer in the artifact.' }
@@ -163,7 +170,7 @@ jobs:
   call-mac:
     name: A real recording, macOS 15
     needs: build
-    if: needs.build.outputs.mac != ''
+    if: needs.build.outputs.mac != '' && needs.build.outputs.calls != 'none'
     runs-on: macos-15
     timeout-minutes: 240
     steps:
@@ -191,7 +198,7 @@ jobs:
           SwitchAudioSource -a
       - name: Record
         env:
-          CALLS: ${{ inputs.calls || 'headset,held,server' }}
+          CALLS: ${{ needs.build.outputs.calls }}
         run: |
           hdiutil attach "$(find downloaded -name '*.dmg' | head -1)" -nobrowse -readonly -mountpoint /tmp/echoledger-dmg
           cp -R "/tmp/echoledger-dmg/EchoLedger Test.app" "$RUNNER_TEMP/EchoLedger Test.app"
@@ -208,7 +215,7 @@ jobs:
   call-windows:
     name: A real recording, Server 2025
     needs: build
-    if: needs.build.outputs.windows != ''
+    if: needs.build.outputs.windows != '' && needs.build.outputs.calls != 'none'
     runs-on: windows-2025
     timeout-minutes: 240
     steps:
@@ -231,7 +238,7 @@ jobs:
       - name: Install it and record
         shell: pwsh
         env:
-          CALLS: ${{ inputs.calls || 'headset,held,server' }}
+          CALLS: ${{ needs.build.outputs.calls }}
           SOUND: ${{ steps.sound.outputs.sound }}
         run: |
           if ($env:SOUND -ne 'true') { throw 'VB-Cable did not install on this runner: nothing could be recorded.' }

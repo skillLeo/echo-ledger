@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { answer, endAll, now, smoke, stands as stoodTimes } from "./smoke.mjs";
-import { arrived, busy, call, callWindow, clock, FIRST, heldStill, killed, moments, shared, smaller, standing, typing } from "./verdict.mjs";
+import { arrived, busy, call, callWindow, clock, FIRST, heldStill, killed, manyCalls, moments, shared, smaller, standing, typing } from "./verdict.mjs";
 
 /** The app started at 0, its recording at 1000, its window was open at 1400, and it was done at 9000. */
 const lines = [
@@ -86,6 +86,35 @@ test("the call window is neither the main window nor the small bar", () => {
 test("call: a good recording with the window standing", () => {
   assert.equal(call(recorded, { words: "so", needs: ["headset out"] }).result, "passed");
   assert.equal(call({ ...recorded, seen: looks([1, 2]) }, { words: "so" }).result, "passed", "it may take its time to come");
+});
+
+/** Fifty calls of 20 s, 5 s apart; the window comes 3 s after each start, and the app's windows are listed every second. */
+const fifty = Array.from({ length: 50 }, (_, i) => ({ startedAt: i * 25_000, endedAt: i * 25_000 + 20_000 }));
+const watched = (without = [], twice = []) => Array.from({ length: 50 * 25 }, (_, second) => {
+  const [n, into] = [Math.floor(second / 25) + 1, second % 25];
+  const stands = into >= 3 && into < 21 && !without.includes(n);
+  return { at: second * 1000, windows: stands ? Array(twice.includes(n) ? 2 : 1).fill(big) : [{ ...big, onTop: false }] };
+});
+const summary50 = { calls: 50, failures: [] };
+
+test("many calls: the window comes in each of them, never two at once, and goes again", () => {
+  const good = manyCalls({ summary: summary50, calls: fifty, seen: watched() }, 50);
+  assert.equal(good.result, "passed", good.words);
+  assert.match(good.words, /^50 calls in one run of the app: .* in every one .*, never two at once; .* after 49 of 49/);
+  assert.match(manyCalls({ summary: summary50, calls: fifty, seen: watched([7, 31]) }, 50).words, /never came in 2 of 50 calls: 7, 31$/);
+  assert.match(manyCalls({ summary: summary50, calls: fifty, seen: watched([], [12]) }, 50).words, /two call windows at once in call 12$/);
+});
+
+test("many calls: a window that stays between two calls is told, and is no failure by itself", () => {
+  const stays = watched().map((one) => ({ ...one, windows: [big] }));
+  assert.match(manyCalls({ summary: summary50, calls: fifty, seen: stays }, 50).words, /after 0 of 49/);
+});
+
+test("many calls: fewer than were asked for is a failure, also when the script says nothing else", () => {
+  assert.match(manyCalls({ summary: { calls: 12, failures: [] }, calls: fifty.slice(0, 13), seen: watched() }, 50).words, /^only 12 of 50 calls/);
+  assert.match(manyCalls({ summary: { calls: 12, failures: ["The app stopped in call 13 of 50."] }, calls: fifty.slice(0, 13), seen: watched() }, 50).words, /^The app stopped in call 13 of 50\. \(12 of 50 calls were made and sent\)$/);
+  assert.equal(manyCalls({ summary: null, calls: [], seen: [] }, 50).result, "not measured");
+  assert.equal(manyCalls({ summary: summary50, calls: fifty, seen: watched().filter(({ at }) => at < 500_000 || at > 530_000) }, 50).result, "not measured", "nobody looked in call 21");
 });
 
 test("call: a window that goes away, or never comes, is a failure", () => {
@@ -248,6 +277,24 @@ test("every answer of the Windows tools is one that can be read", () => {
   const ended = readFileSync(new URL("computer-windows.ps1", import.meta.url), "utf8").match(/^ {2}"(\{""pages.*\})"\s*$/m)[1];
   assert.deepEqual(answer(ended.replaceAll('""', '"').replace("$($pages.Count)", "2").replace("$at", "1766671200000")), { pages: 2, at: 1766671200000 });
   assert.throws(() => answer("ok"), /that is no answer: ok/);
+});
+
+test("which tests a run makes: by hand, else as build.txt says, else the usual ones", here, () => {
+  const folder = mkdtempSync(join(tmpdir(), "which-"));
+  const file = join(folder, "build.txt");
+  const which = (text, env = {}) => {
+    writeFileSync(file, text);
+    const ran = spawnSync("sh", [fileURLToPath(new URL("which.sh", import.meta.url)), file], { env: { PATH: process.env.PATH, ...env }, encoding: "utf8" });
+    return ran.status === 0 ? ran.stdout.trim().split("\n") : ran.status;
+  };
+  const usual = ["only=plain,typing,clock,killed,screen,busy,shared", "calls=headset,held,server"];
+  try {
+    assert.deepEqual(which("ci/madad-desktop-9\n"), usual);
+    assert.deepEqual(which("ci/madad-desktop-9\nonly: none\ncalls: fifty\n"), ["only=none", "calls=fifty"]);
+    assert.deepEqual(which("ci/madad-desktop-9\r\ncalls: fifty\r\n"), [usual[0], "calls=fifty"]);
+    assert.deepEqual(which("ci/madad-desktop-9\ncalls: fifty\n", { CALLS: "long", ONLY: "" }), [usual[0], "calls=long"]);
+    assert.equal(which("ci/madad-desktop-9\ncalls: $(id)\n"), 1);
+  } finally { rmSync(folder, { recursive: true }); }
 });
 
 test("nothing of this starts on anybody's own computer", () => {
