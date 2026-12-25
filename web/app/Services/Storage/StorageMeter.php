@@ -129,6 +129,17 @@ final class StorageMeter
         return $total;
     }
 
+    /**
+     * Brings the counter up to date now, for a limit checked in the caller's transaction: the person's row stays locked until
+     * that one ends, so two that add files at once are checked one after the other, each with the other's files counted.
+     * The caller has read nothing but locked rows before.
+     */
+    public function settleLocked(int $userId): void
+    {
+        DB::table('users')->where('id', $userId)->lockForUpdate()->value('id');
+        DB::table('users')->where('id', $userId)->update(['used_bytes' => $this->count($userId)['total'], 'storage_counted_at' => now()]);
+    }
+
     /** A recording's audio or screens changed: its size, then its maker's counter; after the commit, as refresh(). */
     public function touchSession(string $sessionId): void
     {

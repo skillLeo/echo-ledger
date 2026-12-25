@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 
 /*
@@ -28,9 +29,9 @@ function saveForEverybody(object $test): void
     }
     DB::rollBack(0);
     config(['database.connections.somebody_else' => DB::connection()->getConfig()]);
-    foreach ([DB::connection(), DB::connection('somebody_else')] as $connection) {
-        $connection->statement('set session innodb_lock_wait_timeout = 3'); // A test that waits for itself fails soon.
-    }
+    // A test that waits for itself fails soon, and somebody who has to wait for us (hasToWait()) gives up sooner.
+    DB::statement('set session innodb_lock_wait_timeout = 3');
+    DB::connection('somebody_else')->statement('set session innodb_lock_wait_timeout = 1');
     $test->wasThere = [];
     foreach (DB::connection()->getSchemaBuilder()->getTableListing(DB::connection()->getDatabaseName(), schemaQualified: false) as $table) {
         $test->wasThere[$table] = DB::table($table)->get()->map(fn (object $row): array => (array) $row)->all();
@@ -75,6 +76,25 @@ function asSomebodyElse(Closure $do): mixed
     } finally {
         DB::setDefaultConnection($mine);
     }
+}
+
+/**
+ * Whether [$do] has to wait for a row our transaction holds. In a test it would wait for ever, so it gives up after a
+ * second and nothing of it is saved; a real request goes on when we are done, which the test does by hand.
+ */
+function hasToWait(Closure $do): bool
+{
+    try {
+        $do();
+    } catch (QueryException $e) {
+        if (($e->errorInfo[1] ?? null) === 1205) {
+            return true;
+        }
+
+        throw $e;
+    }
+
+    return false;
 }
 
 /**

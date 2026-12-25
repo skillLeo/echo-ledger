@@ -371,14 +371,14 @@ final class ProjectTree
             self::lock($project->workspace_id);
             // Read again: moved meanwhile, its subfolders go to the folder it is in now; deleted by the other device, `404`.
             $project->refresh();
-            // Locked: a file being stored is saved with its path before this reads it, or finds its row gone (storeFile).
-            $paths = ClientFile::query()->withoutGlobalScope(WorkspaceScope::class)->where('client_id', $project->id)->orderBy('id')->lockForUpdate()
-                ->pluck('path')->filter()->map(fn ($p): string => (string) $p)->values()->all();
             $now = now();
             $sessions = CaptureSession::query()->withoutGlobalScopes()->where('client_id', $project->id);
             $moved = (clone $sessions)->whereNull('deleted_at')->count();
             // Bumping updated_at makes every device pick the move up on its next sync.
             $sessions->update(['client_id' => null, 'filed_by' => null, 'updated_at' => $now]);
+            // Locked: a file being stored is saved with its path before this reads it, or finds its row gone (storeFile).
+            $paths = ClientFile::query()->withoutGlobalScope(WorkspaceScope::class)->where('client_id', $project->id)->orderBy('id')->lockForUpdate()
+                ->pluck('path')->filter()->map(fn ($p): string => (string) $p)->values()->all();
 
             /** @var Collection<int, Client> $children */
             $children = Client::acrossPeople()->where('parent_id', $project->id)->orderBy('name')->get();

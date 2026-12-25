@@ -442,14 +442,17 @@ class CaptureSession extends Model
     /**
      * In Trash while it was still recording or uploading: nothing finished to restore, so the partial audio goes at once.
      * Asked of the row as it is now, not as it was read: an upload that ended just before the delete waits in Trash as any
-     * recording does, and so does one with a finished file whose session does not say so yet.
+     * recording does, and so does one whose files are all there while the session does not say so yet.
      */
     private function purgeUnfinished(): void
     {
         DB::transaction(function (): void {
-            $now = self::acrossPeople()->onlyTrashed()->whereKey($this->id)->whereNull('media_erased_at')->lockForUpdate()->first();
-            if ($now === null || ! in_array($now->status, [SessionStatus::Recording, SessionStatus::Uploading], true)
-                || $now->recordings()->where('upload_status', UploadStatus::Ready->value)->exists()) {
+            $now = self::query()->withoutGlobalScopes()->whereKey($this->id)->whereNotNull('deleted_at')->whereNull('media_erased_at')->lockForUpdate()->first();
+            if ($now === null || ! in_array($now->status, [SessionStatus::Recording, SessionStatus::Uploading], true)) {
+                return;
+            }
+            $files = $now->recordings()->get();
+            if ($files->isNotEmpty() && $files->every(fn (Recording $r): bool => $r->upload_status === UploadStatus::Ready)) {
                 return;
             }
             $now->purgeMedia();
