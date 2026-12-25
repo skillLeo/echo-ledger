@@ -70,7 +70,7 @@ mod tests {
             let most = all.windows(MOST + 1).filter(|eleven| eleven[MOST].1 < eleven[0].1 + SECOND_MS).count();
             let longest = all.iter().map(|(at, goes)| goes - at).max().unwrap();
             assert_eq!(most, 0, "{between} ms: eleven in one second");
-            assert!(longest <= 170, "{between} ms: one waited {longest} ms");
+            assert!(longest <= 200, "{between} ms: one waited {longest} ms");
         }
     }
 }

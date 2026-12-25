@@ -445,6 +445,15 @@ jobs:
         shell: pwsh
         run: ./desktop/scripts/smoke-windows.ps1 -Exe $env:INSTALLED_EXE -More '--call-window'
 
+      # Red when a word needs more than 50 ms from ear 1 to the screen, for 95 of 100. 3000 lines are a call of three hours.
+      - name: How long a word needs to the screen, in a new call and after three hours
+        if: contains(github.ref_name, 'madad')
+        shell: pwsh
+        run: |
+          foreach ($lines in 1, 3000) {
+            ./desktop/scripts/smoke-windows.ps1 -Exe $env:INSTALLED_EXE -Limit 300 -More "--call-window --stands 60 --words $lines"
+          }
+
       # Only this check may fail on the Windows 11 Arm runner without failing the run: on that image another process's
       # window (Windows.UI.Core.CoreWindow, the runner image's own; see the check's diagnostic output) covers the test
       # window, so the check there measures that window, not EchoLedger's. Server 2022 and 2025 must pass it, and the

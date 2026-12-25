@@ -365,6 +365,14 @@ jobs:
         if: contains(github.ref_name, 'madad')
         run: sh scripts/smoke-mac.sh "src-tauri/target/${{ matrix.target }}/release/bundle/macos/$APP_NAME.app" 180 --call-window
 
+      # Red when a word needs more than 50 ms from ear 1 to the screen, for 95 of 100. 3000 lines are a call of three hours.
+      - name: How long a word needs to the screen, in a new call and after three hours
+        if: contains(github.ref_name, 'madad')
+        run: |
+          for lines in 1 3000; do
+            sh scripts/smoke-mac.sh "src-tauri/target/${{ matrix.target }}/release/bundle/macos/$APP_NAME.app" 300 "--call-window --stands 60 --words $lines"
+          done
+
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ${{ matrix.artifact }}

@@ -167,6 +167,19 @@ pub fn made_up_words(told: Told) {
     }
 }
 
+/// Follows the made-up call beside its window (`smoke::words`).
+pub fn made_up_reader(label: &str, reader: Box<dyn Reader>) {
+    if let Some(runs) = &*runs() {
+        let label = label.to_string();
+        runs.door.put(Order::Follow {
+            label,
+            from: None,
+            lines: Some(0),
+            reader,
+        });
+    }
+}
+
 /// The call the app records now, `Some(None)` when it records none; `None` while a voice note is saved because a call
 /// starts. It is what `recording:state` is made of, read again: only what is needed here, and a few short locks.
 fn recorded_now(app: &AppHandle) -> Option<Option<Recorded>> {

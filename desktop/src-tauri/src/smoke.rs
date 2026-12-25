@@ -9,6 +9,7 @@
 //! its setup before anything that records, uploads or polls starts; `tests/app_config.rs` holds it to that.
 
 pub mod stands;
+pub mod words;
 
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -621,7 +622,7 @@ pub fn drive_call_window(app: tauri::AppHandle) {
     });
     std::thread::spawn(move || {
         let done = match asked.stands {
-            Some(stands) => call_window_stands(&app, &dir, stands, asked.slow),
+            Some(stands) => call_window_stands(&app, &dir, stands, asked),
             None => call_window_holds(&app, &dir, asked.slow),
         };
         let code = match done {
@@ -643,20 +644,23 @@ fn tell_recording(app: &tauri::AppHandle, active: bool) {
 
 /// `--stands`: the window stays open with a call of made-up lines ([`stands`]). What is done to the computer meanwhile, and
 /// whether the window bore it, is judged from outside; the recording is judged here, as always.
-fn call_window_stands(app: &tauri::AppHandle, dir: &Path, long: Duration, slow: u32) -> Result<(), String> {
+fn call_window_stands(app: &tauri::AppHandle, dir: &Path, long: Duration, asked: stands::Asked) -> Result<(), String> {
     use crate::overlay::call::{self, state::Shows};
     let tone = Tone::start(dir)?;
     stands::begin_made_up_call(app);
     let from = Instant::now();
     while !matches!(call::standing(), call::Standing { shows: Shows::Window, drawn: (true, _), .. }) {
-        if from.elapsed() > CALL_WINDOW_FIRST * slow {
+        if from.elapsed() > CALL_WINDOW_FIRST * asked.slow {
             return Err(format!("the window did not open in time ({:?})", call::standing()));
         }
         tell_recording(app, true);
         std::thread::sleep(Duration::from_millis(500));
     }
     say(&format!("call window: open {} ms after the recording started, it stands for {} s", from.elapsed().as_millis(), long.as_secs()));
-    stands::keep_standing(app, long, &|active| tell_recording(app, active));
+    match asked.words {
+        Some(lines) => words::measure(app, lines, long, asked.slow, &|active| tell_recording(app, active))?,
+        None => stands::keep_standing(app, long, &|active| tell_recording(app, active)),
+    }
     tell_recording(app, false);
     say(&format!("ok: the recording ran through it all, {:.1} s without a gap", tone.end()?.as_secs_f32()));
     Ok(())
