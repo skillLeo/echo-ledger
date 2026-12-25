@@ -47,6 +47,9 @@ struct Talk {
     ms: u64,
     count: u32,
     commands: u32,
+    /// Where the ear really listens for the next line, when that is not where the app puts it.
+    listens_at: Option<(u64, u64)>,
+    meter: Arc<Meter>,
     /// The deal and the cards as the app has them.
     deal: Value,
     cards: Vec<Value>,
@@ -55,7 +58,13 @@ struct Talk {
 impl Talk {
     /// A call with the file of a client open, and an ear that hears.
     fn new(lang: &str) -> Self {
-        let mut agreed = CallAgreed::new("c-1".into(), None);
+        Talk::with(lang, 1_000_000)
+    }
+
+    /// `bytes`: all that the call may hold.
+    fn with(lang: &str, bytes: usize) -> Self {
+        let meter = Meter::for_all(bytes);
+        let mut agreed = CallAgreed::new("c-1".into(), None, meter.clone());
         agreed.allow(true);
         agreed.hears(true);
         agreed.file(Some(("p_james", 1)));
@@ -66,6 +75,8 @@ impl Talk {
             ms: 0,
             count: 0,
             commands: 0,
+            listens_at: None,
+            meter,
             deal: Value::Null,
             cards: Vec::new(),
         };
@@ -174,6 +185,12 @@ impl Talk {
                 lang: Some(lang),
                 heard: text.into(),
             };
+            let (from, to) = self.listens_at.take().unwrap_or((start_ms, end_ms));
+            self.agreed.listens(&lines::Line {
+                start_ms: from,
+                end_ms: to,
+                ..heard.clone()
+            });
             self.agreed
                 .heard(&heard, &json!(settled), wrote, &self.names);
             with_ids(&id, &mut settled.facts);
@@ -288,6 +305,7 @@ fn all_answers_of_the_list() {
     let rows: Vec<Value> =
         serde_json::from_str(include_str!("../../../../madad-agreed/data/answers.json")).unwrap();
     let missed = [("en", 1), ("ar", 4), ("ur", 4), ("ur-Latn", 3)];
+    let mut too_many = Vec::new();
     for (lang, allowed) in missed {
         let (mut wrong, mut lost, mut count) = (Vec::new(), Vec::new(), 0);
         for row in rows.iter().filter(|row| row["lang"] == lang) {
@@ -304,8 +322,11 @@ fn all_answers_of_the_list() {
         }
         assert!(count >= 30, "{lang}: {count}");
         assert!(wrong.is_empty(), "{lang}, taken for a yes: {wrong:#?}");
-        assert!(lost.len() <= allowed, "{lang}, not taken: {lost:#?}");
+        if lost.len() > allowed {
+            too_many.push(format!("{lang}, not taken: {lost:#?}"));
+        }
     }
+    assert!(too_many.is_empty(), "{}", too_many.join("\n"));
 }
 
 #[test]
@@ -323,6 +344,61 @@ fn a_yes_before_the_reading_or_from_our_user_is_none() {
 }
 
 // ---- an app that lies (D-16)
+
+/// They said "yes" to something else before. The app has that heard, and puts the line behind the reading meanwhile.
+#[test]
+fn a_yes_counts_at_the_place_where_the_ear_listened() {
+    let mut talk = Talk::new("en");
+    talk.ms = 60_000;
+    talk.read_out(OFFER);
+    talk.listens_at = Some((10_000, 12_000));
+    talk.says(Side::Them, YES, Ear::Same);
+    assert_eq!(talk.state(), "waiting_them");
+    talk.says(Side::Them, YES, Ear::Same);
+    assert_eq!(talk.state(), "agreed");
+}
+
+#[test]
+fn a_line_that_was_heard_at_two_places_is_no_yes() {
+    let mut talk = Talk::new("en");
+    talk.read_out(OFFER);
+    let line = talk.says(Side::Them, YES, Ear::Same);
+    assert_eq!(talk.state(), "agreed");
+    let place = |start_ms| lines::Line {
+        id: line["id"].as_str().unwrap().into(),
+        side: madad_sound::Side::Them,
+        rev: 3,
+        start_ms,
+        end_ms: line["end_ms"].as_u64().unwrap(),
+        lang: None,
+        heard: YES.into(),
+    };
+    let start_ms = line["start_ms"].as_u64().unwrap();
+    talk.agreed.listens(&place(start_ms));
+    talk.listen();
+    assert_eq!(talk.state(), "agreed", "the same place again");
+    talk.agreed.listens(&place(start_ms - 400));
+    talk.listen();
+    assert_ne!(talk.state(), "agreed");
+}
+
+/// Nothing is heard before anybody listens.
+#[test]
+fn an_answer_without_a_place_is_none() {
+    let mut talk = Talk::new("en");
+    let line = lines::Line {
+        id: "them-9".into(),
+        side: madad_sound::Side::Them,
+        rev: 1,
+        start_ms: 0,
+        end_ms: 900,
+        lang: None,
+        heard: YES.into(),
+    };
+    let answer = json!({"shown": {"text": YES, "from": "ear1"}, "facts": []});
+    talk.agreed.heard(&line, &answer, YES, &talk.names);
+    assert!(talk.agreed.rows.is_empty());
+}
 
 #[test]
 fn a_yes_that_only_the_app_heard_is_none() {
@@ -574,6 +650,35 @@ fn a_very_long_call_ends_the_agreement_and_not_the_call() {
     assert!(talk.agreed.rows.is_empty());
     talk.command("agreed.read_back");
     assert_eq!(talk.state(), "none");
+}
+
+/// Long lines are few, but they are long: the bytes count, together with all that the call holds.
+#[test]
+fn lines_that_fill_the_memory_of_the_call_end_the_agreement() {
+    let mut talk = Talk::with("en", 200_000);
+    talk.read_out(OFFER);
+    let held = talk.meter.held();
+    assert!(held > 0);
+    let text = "Hello. ".repeat(700);
+    for n in 0..60 {
+        let line = json!({"id": format!("them-x{n}"), "side": "them", "n": n, "rev": 1, "state": "clear", "start_ms": n, "end_ms": n + 1, "lang": "en",
+            "ears": 1, "shown": {"text": text, "from": "ear1"}, "facts": []});
+        talk.send("line.settled", &json!({"line": line}));
+        assert!(talk.meter.held() <= 200_000);
+    }
+    assert_eq!((talk.state(), talk.agreed.rows.len()), ("none", 0));
+    assert_eq!(talk.meter.held(), 0, "all of it is given back");
+}
+
+#[test]
+fn a_time_that_no_call_has_changes_nothing() {
+    let mut talk = Talk::new("en");
+    talk.ms = u64::MAX;
+    talk.command("agreed.read_back");
+    let line = json!({"id": "them-1", "side": "them", "n": 1, "rev": 1, "state": "clear", "start_ms": 0, "end_ms": u64::MAX, "lang": "en",
+        "ears": 1, "shown": {"text": "Hello.", "from": "ear1"}, "facts": []});
+    talk.send("line.settled", &json!({"line": line}));
+    assert_eq!((talk.state(), talk.agreed.ms), ("none", LAST_MS));
 }
 
 #[test]

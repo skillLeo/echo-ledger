@@ -4,7 +4,8 @@
 //! given. So here is decided which lines those are. Only what the relay heard itself counts:
 //!
 //! - **A line** of the app goes in as far as the relay's own second ear stands for it ([`own`]). A yes needs two ears, and
-//!   the words of the second one must be a yes as well.
+//!   the words of the second one must be a yes as well. What an ear heard was said at the place it listened to, wherever the
+//!   app puts the line later.
 //! - **The state** of the agreement comes from here and from nowhere else. An app that sends `agreed.changed`, a fact or a
 //!   corrected line changes nothing by that.
 //! - **While no second ear can hear,** a value stands as the app has it, and both yeses are only possible by our user's own
@@ -43,6 +44,7 @@ use tokio::task::JoinHandle;
 
 use self::own::{Own, Trust, short, vetted};
 use self::save::{Agreement, Order, Saver};
+use super::limits::{Hold, Meter};
 use super::lines;
 use crate::checks::run::{News as Found, Point};
 use crate::internal::InternalApi;
@@ -60,6 +62,10 @@ const MOST_LINES: usize = 2_000;
 const MOST_COMMANDS: usize = 64;
 /// More points than this are no card. The server takes no more.
 const MOST_POINTS: usize = 12;
+/// A line takes about this many times the bytes of its message: it is here twice, and what the ears heard of it once more.
+const LINE_COST: usize = 3;
+/// No call is longer than a week. An app that says so changes nothing by it.
+const LAST_MS: u64 = 7 * 24 * 60 * 60 * 1_000;
 
 /// What the sentence for our user is made from.
 #[allow(
@@ -82,11 +88,19 @@ enum Word {
     Gone(Value),
 }
 
+/// Whose sound an ear listens to, from where to where.
+type Place = (Side, u64, u64);
+
 /// A line, for as long as somebody may ask for it.
 #[derive(Default)]
 struct Row {
-    /// As the app has it now.
+    /// As the app has it now, and its bytes.
     line: Option<Line>,
+    held: Option<Hold>,
+    /// Where our ears listened for it.
+    place: Option<Place>,
+    /// They listened at two places. Nobody can say any more which of it is this line.
+    is_moved: bool,
     own: Option<Own>,
     /// The rules have it: every change goes there too.
     given: bool,
@@ -112,6 +126,8 @@ pub(super) struct CallAgreed {
     call: String,
     server: Option<Arc<InternalApi>>,
     saver: Option<Saver>,
+    /// What the call holds. Its lines here count with it.
+    meter: Arc<Meter>,
     /// The ticket allows it.
     allowed: bool,
     /// A second ear can hear now.
@@ -183,12 +199,13 @@ struct Gone {
 }
 
 impl CallAgreed {
-    /// `server`: where an agreement is saved. Without it nothing is.
-    pub fn new(call: String, server: Option<Arc<InternalApi>>) -> Self {
+    /// `server`: where an agreement is saved. Without it nothing is. `meter`: that of the call.
+    pub fn new(call: String, server: Option<Arc<InternalApi>>, meter: Arc<Meter>) -> Self {
         CallAgreed {
             call,
             server,
             saver: None,
+            meter,
             allowed: false,
             hears: false,
             state: None,
@@ -224,7 +241,8 @@ impl CallAgreed {
         self.say.clear();
     }
 
-    /// Whether the newest ticket allows it. Without that there is no agreement, and the one the app shows goes.
+    /// Whether the newest ticket allows it. Without that there is no agreement, the one the app shows goes, and what has not
+    /// left yet is not sent any more.
     pub fn allow(&mut self, allowed: bool) {
         if mem::replace(&mut self.allowed, allowed) != allowed {
             self.start_again();
@@ -324,7 +342,7 @@ impl CallAgreed {
         else {
             return;
         };
-        self.ms = self.ms.max(at_ms);
+        self.ms = self.ms.max(at_ms.min(LAST_MS));
         let data = data.get();
         if kind == "call.state" {
             match serde_json::from_str(data) {
@@ -351,12 +369,33 @@ impl CallAgreed {
             // `agreed.changed` is this part's own word that comes back. It is never read.
             kind if kind.starts_with("line.") || kind.starts_with("fact.") => {
                 serde_json::from_str(data)
-                    .map(|WithLine { line }| self.line(&line))
+                    .map(|WithLine { line }| self.line(&line, data.len()))
                     .is_ok()
             }
             _ => true,
         };
         self.counts.unread += u32::from(!is_read);
+    }
+
+    /// An ear listens to this line now, at this place. What it hears was said there, also when the app moves the line
+    /// meanwhile: a yes from before the reading is not one for after it.
+    pub fn listens(&mut self, line: &lines::Line) {
+        if !self.allowed {
+            return;
+        }
+        let side = match line.side {
+            madad_sound::Side::Me => Side::Me,
+            madad_sound::Side::Them => Side::Them,
+        };
+        let place = (side, line.start_ms, line.end_ms);
+        let row = self.rows.entry(line.id.clone()).or_default();
+        row.at_ms = self.ms;
+        if *row.place.get_or_insert(place) != place {
+            (row.is_moved, row.own) = (true, None);
+            if row.given {
+                self.give(&line.id);
+            }
+        }
     }
 
     /// A second ear answered for this line: what goes to the app, and what the ear wrote. `names`: those of the call.
@@ -434,6 +473,9 @@ impl CallAgreed {
 
     /// The same, and the app is told that nothing stands any more.
     fn start_again(&mut self) {
+        if let Some(saver) = &self.saver {
+            saver.stop();
+        }
         let (deal, card) = (self.deal.take(), self.card.take());
         self.forget();
         self.say.clear();
@@ -466,12 +508,17 @@ impl CallAgreed {
         self.step(|deals, now| deals.state(now, &state));
     }
 
-    fn line(&mut self, line: &Line) {
+    /// `bytes`: how long its message is.
+    fn line(&mut self, line: &Line, bytes: usize) {
         let row = self.rows.entry(line.id.clone()).or_default();
         if row.line.as_ref().is_some_and(|known| known.rev > line.rev) {
             return;
         }
-        (row.line, row.at_ms) = (Some(short(line)), self.ms);
+        // It may be the one that takes the yes back. So the agreement does not go on without it.
+        let Ok(held) = Hold::of(&self.meter, bytes.saturating_mul(LINE_COST)) else {
+            return self.too_much();
+        };
+        (row.line, row.held, row.at_ms) = (Some(short(line)), Some(held), self.ms);
         let is_followed = self
             .follows
             .is_some_and(|(from, to)| (from..=to.unwrap_or(u64::MAX)).contains(&line.start_ms));
@@ -492,18 +539,16 @@ impl CallAgreed {
         if !self.allowed {
             return;
         }
-        let side = match line.side {
-            madad_sound::Side::Me => Side::Me,
-            madad_sound::Side::Them => Side::Them,
+        // Without a place nobody knows what was listened to.
+        let known = self.rows.get_mut(&line.id).filter(|row| !row.is_moved);
+        let Some((row, place)) = known.and_then(|row| row.place.map(|place| (row, place))) else {
+            return;
         };
-        let row = self.rows.entry(line.id.clone()).or_default();
-        let at = (line.start_ms, line.end_ms);
-        let own = row
-            .own
-            .get_or_insert_with(|| Own::new(side, at, (&line.heard, line.lang.as_deref()), names));
+        let words = (line.heard.as_str(), line.lang.as_deref());
+        let own = row.own.get_or_insert_with(|| Own::new(place, words, names));
         tells(own);
         // The sound of it was here, so the recording was there.
-        self.ms = self.ms.max(own.end_ms());
+        self.ms = self.ms.max(own.end_ms().min(LAST_MS));
         row.at_ms = self.ms;
         if row.given {
             self.give(&line.id);
@@ -533,9 +578,7 @@ impl CallAgreed {
     /// Lines that nobody asked for go after a while.
     fn tidy(&mut self) {
         if self.rows.len() > MOST_LINES {
-            tracing::warn!(event = "agreement_too_long", call = %self.call);
-            self.allowed = false;
-            self.start_again();
+            self.too_much();
         }
         if self.ms < self.tidy_ms {
             return;
@@ -543,6 +586,13 @@ impl CallAgreed {
         self.tidy_ms = self.ms + KEPT_MS / 4;
         self.rows
             .retain(|_, row| row.given || row.at_ms + KEPT_MS > self.ms);
+    }
+
+    /// The agreement of this record ends. The call goes on.
+    fn too_much(&mut self) {
+        tracing::warn!(event = "agreement_too_long", call = %self.call, lines = self.rows.len());
+        self.allowed = false;
+        self.start_again();
     }
 
     fn command(&mut self, command: &Command) {

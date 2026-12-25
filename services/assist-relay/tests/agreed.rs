@@ -282,6 +282,35 @@ async fn what_is_taken_back_is_told_also_when_another_file_follows() {
     assert!(said.as_str() < over.as_str(), "{said} {over}");
 }
 
+/// The right is taken away while the yes still waits, or while the server cannot take it: then it does not leave any more.
+#[tokio::test]
+async fn an_agreement_that_waits_does_not_outlive_the_right() {
+    let without = CallClaims {
+        rights: Some(vec!["ear2".into(), "checks".into()]),
+        ..with_file(2, "p_1", 1)
+    };
+    let (relay, server) = world().await;
+    let mut app = agree(&relay).await;
+    app.renew(&without).await;
+    app.pass(200).await;
+    assert_eq!(state(&app), "none");
+    later(&mut app, 60_000).await;
+    assert_eq!(server.tries.load(Ordering::SeqCst), 0);
+
+    let (relay, server) = world().await;
+    server.faults.store(1, Ordering::SeqCst);
+    let mut app = agree(&relay).await;
+    later(&mut app, 10_000).await;
+    let until = Instant::now() + Duration::from_secs(5);
+    while server.tries.load(Ordering::SeqCst) == 0 && Instant::now() < until {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    app.renew(&without).await;
+    later(&mut app, 60_000).await;
+    assert_eq!(server.tries.load(Ordering::SeqCst), 1);
+    assert_eq!(server.saved(), Vec::<Value>::new());
+}
+
 #[tokio::test]
 async fn a_ticket_without_the_right_has_no_deal() {
     let (relay, server) = world().await;

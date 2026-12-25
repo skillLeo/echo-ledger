@@ -51,9 +51,9 @@ pub(super) struct Own {
 }
 
 impl Own {
+    /// The place is the one where the ears listened, and the words are those they were compared with.
     pub fn new(
-        side: Side,
-        (start_ms, end_ms): (u64, u64),
+        (side, start_ms, end_ms): (Side, u64, u64),
         (heard, lang): (&str, Option<&str>),
         names: &NameList,
     ) -> Self {

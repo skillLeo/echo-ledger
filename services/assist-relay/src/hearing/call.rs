@@ -316,7 +316,7 @@ impl Call {
         let (kit, money) = (place.calls.checks.clone(), place.money.clone());
         let saved_at = place.calls.agreements.get().cloned();
         Call {
-            agreed: CallAgreed::new(place.id.clone(), saved_at),
+            agreed: CallAgreed::new(place.id.clone(), saved_at, held.clone()),
             checks: CallChecks::new(kit, whose, money, place.kinds.clone()),
             again: Again::new(place.tries.clone(), &config.again),
             told_no_money: false,
@@ -950,6 +950,7 @@ impl Call {
             return self.no_clip(&asked.line.id, NoClip::Saving).await;
         }
         self.lines.ear1(&asked.line.id, asked.ear1.as_deref());
+        self.agreed.listens(&asked.line);
         self.pausing.line(&asked.line);
         let started = self.pausing.take(&asked);
         if started.is_none() && self.waiting.len() >= MAX_WAITING {
@@ -1018,6 +1019,7 @@ impl Call {
         };
         let listeners = listeners.paid_by(&self.place.money);
         let (side, at) = (line.side, (line.start_ms, line.end_ms));
+        self.agreed.listens(line);
         if matches!(sound, LineSound::NotCut) {
             *sound = match self.cut_for_again(side, at, now).await {
                 Some(cut) => LineSound::Cut(Arc::new(cut)),

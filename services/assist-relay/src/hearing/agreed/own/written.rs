@@ -199,7 +199,7 @@ mod tests {
     fn names() -> NameList {
         NameList::new(&[NameIn {
             id: "n1".into(),
-            kind: "person".into(),
+            kind: Some("person".into()),
             forms: vec!["James".into()],
         }])
     }
