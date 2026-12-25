@@ -5,11 +5,20 @@ import android.content.res.Configuration
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import com.echoledger.mobile.data.ClientDto
 import com.echoledger.mobile.testsupport.FakeServer
 import com.echoledger.mobile.testsupport.ScreenTest
@@ -21,6 +30,11 @@ import com.echoledger.mobile.ui.PlaceNames
 import com.echoledger.mobile.ui.PlaceNames.Line
 import com.echoledger.mobile.ui.ProjectsScreen
 import com.echoledger.mobile.ui.placeText
+import com.echoledger.mobile.ui.v2.components.EchoBottomBar
+import com.echoledger.mobile.ui.v2.shell.V2Tab
+import com.echoledger.mobile.ui.v2.shell.barDestination
+import com.echoledger.mobile.ui.v2.shell.barLabels
+import com.echoledger.mobile.ui.v2.shell.barWords
 import java.io.File
 import java.time.LocalDate
 import java.util.Locale
@@ -56,7 +70,8 @@ class PlaceNamesTest : ScreenTest() {
             for (line in Line.entries) assertEquals(line.name, line.off, PlaceNames.text(line, flags))
             assertEquals("Projects", PlaceNames.classic(flags))
         }
-        for (line in listOf(Line.Nav, Line.Title, Line.Heading)) assertEquals(line.name, "Projects", words("en").getString(line.off))
+        val names = listOf(Line.Nav, Line.Bar, Line.Title, Line.Heading)
+        for (line in names) assertEquals(line.name, "Projects", words("en").getString(line.off))
     }
 
     @Test
@@ -65,8 +80,10 @@ class PlaceNamesTest : ScreenTest() {
         for (line in Line.entries) {
             val english = words("en").getString(PlaceNames.text(line, on), "Acme")
             val urdu = words("ur").getString(PlaceNames.text(line, on), "Acme")
-            // What is archived goes to a place of its own, so that line names neither.
-            if (line != Line.ArchivedEmpty) {
+            // What is archived goes to a place of its own, so that line names neither; the bar has room for the short name.
+            if (line == Line.Bar) {
+                assertEquals("People" to "لوگ", english to urdu)
+            } else if (line != Line.ArchivedEmpty) {
                 assertTrue("${line.name}: $english", english.contains("People & projects"))
                 assertTrue("${line.name}: $urdu", urdu.contains("لوگ اور پروجیکٹ"))
             }
@@ -144,6 +161,26 @@ class PlaceNamesTest : ScreenTest() {
         assertEquals(pinned, said())
     }
 
+    /** Every name on the bar has the same size, so a long one would make them all small. */
+    @Test
+    fun `the bar says People and is read whole, off it says Projects`() {
+        var new by mutableStateOf(true)
+        show {
+            CompositionLocalProvider(LocalPeopleNames provides new) {
+                val tabs = V2Tab.entries.map { barDestination(it, barLabels(), barWords()) }
+                EchoBottomBar(tabs, selectedKey = V2Tab.Library.name, onSelect = {})
+            }
+        }
+        compose.onNodeWithContentDescription("People & projects").assertIsDisplayed().assert(hasClickAction())
+        compose.onAllNodesWithText("People", useUnmergedTree = true).assertCountEquals(1)
+        assertFalse(said().any { it == "Projects" })
+
+        new = false
+        compose.waitForIdle()
+        compose.onNodeWithText("Projects").assertIsDisplayed().assert(hasClickAction())
+        assertFalse(said().any { it.contains("People") })
+    }
+
     @Test
     fun `off, a project's way back says Projects`() {
         showProjectInAFolder()
@@ -159,16 +196,6 @@ class PlaceNamesTest : ScreenTest() {
     }
 
     // The source
-
-    /** The files that still say the place's name themselves; each one leaves this list when it asks [PlaceNames]. */
-    private val waiting = setOf(
-        "MainActivity.kt",
-        "ui/v2/library/V2Library.kt",
-        "ui/v2/shell/EchoV2Shell.kt",
-        "ui/v2/workspace/ProjectCards.kt",
-        "ui/v2/workspace/V2Workspace.kt",
-        "ui/v2/workspace/V2Workspaces.kt"
-    )
 
     @Test
     fun `no other screen says the name itself`() {
@@ -187,6 +214,6 @@ class PlaceNamesTest : ScreenTest() {
                 used.containsMatchIn(line) || written.findAll(line.substringBefore(" // ")).any { oldName.containsMatchIn(it.value) }
             }
         }.map { it.relativeTo(root).path }.toSet()
-        assertEquals(waiting, sayIt)
+        assertEquals("these files say the place's name themselves", emptySet<String>(), sayIt)
     }
 }

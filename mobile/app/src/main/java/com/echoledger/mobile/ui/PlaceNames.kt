@@ -17,8 +17,11 @@ object PlaceNames {
 
     /** Every line that says the place's name: today's, and the one with the new name. */
     enum class Line(@StringRes val off: Int, @StringRes val on: Int) {
-        /** The place in the bottom bar. */
+        /** The place in the lists of places: More, Settings › Bottom bar. */
         Nav(R.string.v2_nav_projects, R.string.md_place_name),
+
+        /** The place under its icon in the bottom bar, where only a short name fits. */
+        Bar(R.string.v2_nav_projects, R.string.md_place_name_bar),
 
         /** The page's title. */
         Title(R.string.v2_pj_title, R.string.md_place_name),

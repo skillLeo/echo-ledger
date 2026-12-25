@@ -276,7 +276,7 @@ private fun SegmentOption(label: String, supporting: String?, selected: Boolean,
 /**
  * One destination of the bottom bar. A [badge] above 0 shows on its icon (Activity's number), [badgeName] saying what
  * it counts ("Activity, 6 need you"); the destination is then read by that name. [badgeFailed]: the number is red, as
- * the bell's when something failed.
+ * the bell's when something failed. [spoken]: the whole name, read in place of a [label] that is a short form of it.
  */
 data class EchoDestination(
     val key: String,
@@ -284,7 +284,8 @@ data class EchoDestination(
     val icon: ImageVector,
     val badge: Int = 0,
     val badgeName: String? = null,
-    val badgeFailed: Boolean = false
+    val badgeFailed: Boolean = false,
+    val spoken: String? = null
 )
 
 /**
@@ -376,10 +377,11 @@ private fun sharedLabelStyle(labels: List<String>, style: TextStyle, tab: Dp): T
 private fun BarItem(d: EchoDestination, selected: Boolean, labelStyle: TextStyle, modifier: Modifier, onClick: () -> Unit) {
     val c = EchoV2.colors
     val counted = d.badgeName.takeIf { d.badge > 0 }
+    val said = counted ?: d.spoken
     Column(
         modifier
             .selectable(selected = selected, role = Role.Tab, onClick = onClick)
-            .then(if (counted != null) Modifier.clearAndSetSemantics { contentDescription = counted } else Modifier)
+            .then(if (said != null) Modifier.clearAndSetSemantics { contentDescription = said } else Modifier)
             .defaultMinSize(minHeight = EchoTokens.Space.s64)
             .padding(vertical = EchoTokens.Space.s8),
         horizontalAlignment = Alignment.CenterHorizontally,
