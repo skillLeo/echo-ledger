@@ -116,6 +116,43 @@ html[lang='ur'] .fi-wi-stats-overview-stat-value {
     line-height: calc(var(--el-text-title-l-line) * 1.8);
 }
 
+/* One-line names and labels end in "…" sideways only (BW-94): hiding the overflow both ways also cut the tops of the
+   tallest letters, even in the Urdu line ("سرگرمی" read "سرلرمی"). As the desktop's .el-listchip__name. A clipped box, unlike
+   a hidden one, does not shrink below its words by itself, so its smallest width is set too. */
+html[lang='ur'] :is(.v2-rail-label, .v2-sb-label, .v2-pv2-name, .v2-pv2-rec-title, .v2-lib-title, .v2-lib-line, .v2-lib-opt-label,
+    .v2-lib-opt-parts, .v2-row-title, .v2-row-meta, .v2-project-card-name, .v2-project-icon-letters, .v2-ap-tile-name,
+    .v2-ap-tile-description, .v2-ap-tile-meta, .v2-pp-name, .v2-po-rec-title, .v2-person-name, .v2-person-sub, .v2-um-email,
+    .v2-moment-file, .v2-pill-values, .el-row-title, .el-tb-workspace-name, .el-waiting-chip-label, .el-sb-label, .el-col-label,
+    .fi-badge-label),
+html[lang='ur'] .el-row-sub > .el-row-meta,
+html[lang='ur'] .el-chip > span,
+html[lang='ur'] .v2-lbl-chip > bdi,
+html[lang='ur'] .el-auth-btn > span {
+    overflow-x: clip;
+    overflow-y: visible;
+    min-inline-size: 0;
+}
+
+html[lang='ur'] .fi-badge {
+    overflow: visible;
+}
+
+/* A place's name in the rail stands right under its icon: room for its tall letters between the two, taken in part from
+   above the icon, so the whole rail still fits a small laptop's window. */
+html[lang='ur'] .v2-rail-item {
+    gap: var(--el-space-4);
+    padding-block-start: var(--el-space-4);
+}
+
+html[lang='ur'] .v2-rail-label {
+    padding-block-start: var(--el-space-4);
+}
+
+/* The workspace's name and the role under it: the Urdu caption's line keeps the name's tails off the role. */
+html[lang='ur'] .el-tb-workspace-name {
+    line-height: var(--el-text-urdu-caption-line);
+}
+
 .v2-mono,
 .v2-row-length {
     font-family: var(--el-font-family-mono);
