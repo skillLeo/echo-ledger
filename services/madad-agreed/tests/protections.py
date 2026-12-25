@@ -4,7 +4,7 @@
     python3 tests/protections.py <empty folder for the copy>
 
 The crate is copied. In the copy each protection becomes `if out(n) { without } else { with }`, so it is compiled only once;
-the tests then run once for each number, until one falls. Without a number everything must pass. The calls in mixed order
+the tests then run once for each number, until one falls, three numbers at a time. Without a number everything must pass. The calls in mixed order
 are fewer here, and nobody measures the time.
 """
 import os
@@ -12,6 +12,7 @@ import re
 import shutil
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 
 A, D, F, L, V = "answer.rs", "deals.rs", "forms.rs", "lines.rs", "value.rs"
 
@@ -90,7 +91,7 @@ ALL = [
     ("the reading ends with the points", A, "!(last.marked || said.asks(&last.words, &known))", "true"),
     ("each value of the reading has its own words", A, "!used[*k]", "true"),
     ("no other number in the reading", A, "(0..used.len()).any(is_other)", "false"),
-    ("no 'too much', no 'if' and no 'maybe' in the reading", A, "said.speaks_against(&[List::Rejected, List::Condition, List::Maybe])", "false"),
+    ("no 'too much', no 'if' and no 'maybe' in the reading", A, "said.speaks_against(&against, &self.named(&said))", "false"),
     ("no 'not' in the reading", A, "line.facts.iter().any(is_not) || has_not()", "false"),
     ("a not in doubt is no reading", A, ".filter(turns) .any(|fact| fact.state != State::Clear)", ".filter(turns) .any(|fact| fact.state != State::Clear && !crate::out(N))"),
     ("the ears have settled the reading", A, "[[line.state == State::Clear || line.facts.iter().any(|fact| fact.state == State::Clear)]]; (is_settled", "true"),
@@ -143,7 +144,7 @@ ALL = [
     ("the agreed value is no offer", D, "deal.is_none_or(|deal| !same(deal, &offered.value))", "true"),
     ("the same deal is not sent twice", D, "whole == self.sent", "false"),
     # a relay that begins in the middle of a call
-    ("a version never goes down", D, "point.version += 1;", "point.version = if crate::out(N) { 1 } else { point.version + 1 };"),
+    ("a version never goes down", D, "self.points[offered.point].version += 1;", "self.points[offered.point].version = if crate::out(N) { 1 } else { self.points[offered.point].version + 1 };"),
     ("only a number of ours names a point", D, "(1..=HIGHEST).contains(n)", "true"),
     ("a version that nobody can reach is none", D, "known.version <= HIGHEST", "true"),
     ("its own word that comes back changes nothing", D, "if [[is_ours]] {", "false"),
@@ -153,12 +154,12 @@ ALL = [
     ("no longer names than that", D, "names.iter().any(|name| name.chars().count() > LONGEST_NAME)", "false"),
     ("without a file there is nothing to go on from", D, "if [[self.file_id.is_none()]] { return out; } let mut is_new", "false"),
     ("a topic of the call is known by its name", D, "[[is_same_topic(&point.topic, &known.topic)]]", "point.topic.id == known.topic.id"),
-    ("what was said before is history", D, ".max(point.known_ms)", ".max(point.known_ms.filter(|_| !crate::out(N)))"),
+    ("what was said before is history", D, ".max(point.known_ms);", ".max(point.known_ms.filter(|_| !crate::out(N)));"),
     ("a yes that was given without the relay ends its read back", D, ".is_some_and(|round| [[round.frozen.iter().any(is_known)]])", "false"),
     ("a point that is not known here is not shown", D, "[[offer.is_none() && self.is_known(k)]] { continue; }", "false"),
     ("a new yes makes the point one of ours", D, "self.known.retain(|known| known.id != point.id)", "if !crate::out(N) { self.known.retain(|known| known.id != point.id) }"),
-    ("the server does not keep an older value than the app has", D, "&& !self.outdated.contains(&known.id)", ""),
-    ("what was agreed here is out of date once the app has a newer one", D, "if [[!std::mem::take(&mut point.made).is_empty()]] { self.outdated", "!std::mem::take(&mut point.made).is_empty() && !crate::out(N)"),
+    ("the server does not keep an older value than the app has", D, "known.version > 0 && [[!self.outdated.contains(&known.id)]]", "true"),
+    ("what was agreed here is out of date once the app has a newer one", D, "if [[!std::mem::take(&mut point.made).is_empty()]] { self.outdated", "if !std::mem::take(&mut point.made).is_empty() && !crate::out(N) { self.outdated"),
     ("a new yes counts more than what the app had", D, "[[!point.made.is_empty()]] { point.version += 1; self.known.remove(j);", "false"),
     ("only an agreement has a date", D, ".filter(|_| self.state == State::Agreed); Agreed", ".filter(|_| self.state == State::Agreed || crate::out(N)); Agreed"),
 ]
@@ -204,7 +205,7 @@ def patch(folder):
 def main():
     here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     copy = sys.argv[1]
-    for crate in ("madad-agreed", "madad-core", "madad-record"):
+    for crate in ("madad-agreed", "madad-core", "madad-record", "madad-translate"):
         shutil.copytree(os.path.join(os.path.dirname(here), crate), os.path.join(copy, crate), ignore=shutil.ignore_patterns("target"))
     folder = os.path.join(copy, "madad-agreed")
     patch(folder)
@@ -220,20 +221,25 @@ def main():
     # The short tests first: most protections fall there.
     order = ["cases", "answers", "questions", "calls", "goes_on", "story", "madad_agreed", "mixed"]
     tests.sort(key=lambda path: next(k for k, name in enumerate(order) if name in os.path.basename(path)))
-    stays = []
-    for n in range(0, len(ALL) + 1):
-        failed = ""
+
+    def falls(n):
+        """The tests that fail without this protection."""
         for test in tests:
             run = subprocess.run([test, "--skip", "one_step"], cwd=folder, capture_output=True, text=True, env={**os.environ, "OUT": str(n)})
             if run.returncode:
-                failed = ", ".join(re.findall(r"^test (\S+) \.\.\. FAILED", run.stdout, re.M)) or "it stopped"
-                break
-        name = ALL[n - 1][0] if n else "nothing taken out"
-        print(f"{n:3} {name}: {failed or 'every test passes'}", flush=True)
-        if n == 0 and failed:
-            sys.exit("The tests fail with every protection in place, so this run would prove nothing.")
-        if n and not failed and name not in HELD_TWICE:
-            stays.append(name)
+                return ", ".join(re.findall(r"^test (\S+) \.\.\. FAILED", run.stdout, re.M)) or "it stopped"
+        return ""
+
+    failed = falls(0)
+    if failed:
+        sys.exit(f"The tests fail with every protection in place, so this run would prove nothing: {failed}")
+    stays = []
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        for n, failed in enumerate(pool.map(falls, range(1, len(ALL) + 1)), 1):
+            name = ALL[n - 1][0]
+            print(f"{n:3} {name}: {failed or 'every test passes'}", flush=True)
+            if not failed and name not in HELD_TWICE:
+                stays.append(name)
     print(f"{len(ALL)} protections, {len(stays)} without a test, {len(HELD_TWICE)} held twice")
     sys.exit(1 if stays else 0)
 
