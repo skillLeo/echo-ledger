@@ -1,0 +1,826 @@
+//! The open card, the sentence to say and the deal of this call: when they come, what they may stand on, and that they go
+//! before it changes (contract, sections 2 and 6).
+
+use std::collections::HashSet;
+
+use madad_core::key_facts::said_numbers;
+use serde::Serialize;
+use serde_json::Value;
+
+use super::line::{is_said, is_used, turns_the_line};
+use super::places::{at, overlap, units};
+use super::{Keeper, Phase};
+use crate::facts;
+use crate::input::{Away, By, FromChecks, MadeFrom, Reason};
+use crate::record::{Agreed, AgreedState, Card, CardLevel, Fact, Level, Line, Moment, Names, OfferState, Proof, Purpose, Say, State, Why, Worth};
+
+/// Between two new cards, and as long as a card may wait for its turn. A question and a changed price never wait.
+const BETWEEN_MS: u64 = 20_000;
+
+pub struct Help {
+    card: Option<OpenCard>,
+    waiting: Vec<WaitingCard>,
+    /// When the last new card came.
+    last: Option<u64>,
+    /// Cards that were on the screen, and sentences.
+    shown: HashSet<String>,
+    said: HashSet<String>,
+    say: Option<Say>,
+    /// Sentences whose card waits.
+    says: Vec<Say>,
+    deal: Agreed,
+    /// Limits and words of our user's own rules, which no sentence may hold.
+    secrets: Vec<Secret>,
+}
+
+struct OpenCard {
+    card: Card,
+    since: u64,
+}
+
+struct WaitingCard {
+    card: Card,
+    until: u64,
+    /// It was open already, and a question took its place for a moment.
+    is_back: bool,
+}
+
+#[derive(PartialEq)]
+enum Secret {
+    Number(f64),
+    Words(String),
+}
+
+impl Default for Help {
+    fn default() -> Self {
+        Help {
+            card: None,
+            waiting: Vec::new(),
+            last: None,
+            shown: HashSet::new(),
+            said: HashSet::new(),
+            say: None,
+            says: Vec::new(),
+            deal: Agreed { state: AgreedState::None, agreed_at: None, file_id: None, items: Vec::new() },
+            secrets: Vec::new(),
+        }
+    }
+}
+
+/// The most important first: a question, then what changed in the deal, a deadline, a day off, a hint.
+fn rank(card: &Card) -> usize {
+    [7, 1, 2, 3, 4, 6, 5, 9, 8].iter().position(|check| *check == card.check).unwrap_or(9)
+}
+
+impl Help {
+    /// When this card may take the place on the screen.
+    fn turn_of(&self, waiting: &WaitingCard) -> u64 {
+        let never_waits = waiting.is_back || matches!(waiting.card.check, 1 | 7);
+        let after_last = self.last.filter(|_| !never_waits).map_or(0, |last| last + BETWEEN_MS);
+        let after_open = self.card.as_ref().filter(|open| rank(&waiting.card) >= rank(&open.card)).map_or(0, |open| open.since + BETWEEN_MS);
+        after_last.max(after_open)
+    }
+
+    pub fn due(&self, now: u64) -> Option<u64> {
+        self.waiting.iter().map(|waiting| self.turn_of(waiting).min(waiting.until)).filter(|due| *due > now).min()
+    }
+
+    /// Nothing waits for its turn any more.
+    pub fn forget_waiting(&mut self) {
+        self.waiting.clear();
+        self.says.clear();
+    }
+
+    pub fn deal(&self) -> &Agreed {
+        &self.deal
+    }
+
+    pub fn card(&self) -> Option<&Card> {
+        self.card.as_ref().map(|open| &open.card)
+    }
+
+    pub fn sentence(&self) -> Option<&Say> {
+        self.say.as_ref()
+    }
+}
+
+#[derive(Serialize)]
+struct CardIn<'a> {
+    card: &'a Card,
+}
+
+#[derive(Serialize)]
+struct CardGone<'a> {
+    card_id: &'a str,
+    reason: Reason,
+}
+
+#[derive(Serialize)]
+struct SayGone<'a> {
+    id: &'a str,
+    reason: Reason,
+}
+
+/// Something of a line: what a card, a sentence or a point of the deal stands on.
+#[derive(Clone, Copy)]
+struct Ground<'a> {
+    line_id: &'a str,
+    fact_id: Option<&'a str>,
+    quote: Option<&'a str>,
+}
+
+impl<'a> From<&'a Why> for Ground<'a> {
+    fn from(why: &'a Why) -> Self {
+        Ground { line_id: &why.line_id, fact_id: why.fact_id.as_deref(), quote: None }
+    }
+}
+
+fn in_this_call(proof: &Proof) -> Option<Ground<'_>> {
+    match proof {
+        Proof::ThisCall { line_id, fact_id, quote, .. } => Some(Ground { line_id, fact_id: fact_id.as_deref(), quote: Some(quote) }),
+        _ => None,
+    }
+}
+
+fn grounds_of(card: &Card) -> Vec<Ground<'_>> {
+    card.why.iter().map(Ground::from).chain(card.proof.iter().flatten().filter_map(in_this_call)).collect()
+}
+
+/// What happens to a line: its next record, or nothing when it goes.
+struct Step<'a> {
+    before: &'a Line,
+    next: Option<&'a Line>,
+    /// The facts that will have another state or value, as they were.
+    changed: Vec<&'a Fact>,
+}
+
+impl<'a> Step<'a> {
+    fn new(before: &'a Line, next: Option<&'a Line>) -> Self {
+        let is_changed = |old: &&Fact| {
+            let now = next.and_then(|next| next.facts.iter().find(|fact| fact.id == old.id));
+            now.is_none_or(|now| (now.state, &now.value, &now.unit, &now.per) != (old.state, &old.value, &old.unit, &old.per))
+        };
+        Step { before, next, changed: before.facts.iter().filter(is_changed).collect() }
+    }
+
+    /// Whether something that stands on this ground has to go first.
+    fn takes(&self, ground: Ground) -> bool {
+        if ground.line_id != self.before.id {
+            return false;
+        }
+        let Some(next) = self.next else { return true };
+        if let Some(id) = ground.fact_id {
+            return self.changed.iter().any(|fact| fact.id == id);
+        }
+        match ground.quote {
+            None => next.shown.text != self.before.shown.text,
+            Some(quote) => {
+                let place = place_of_quote(&self.before.shown.text, quote);
+                place.is_some_and(|place| self.changed.iter().any(|fact| overlap(fact.in_shown, place))) || !next.shown.text.contains(quote)
+            }
+        }
+    }
+}
+
+fn place_of_quote(text: &str, quote: &str) -> Option<[usize; 2]> {
+    let from = units(&text[..text.find(quote)?]);
+    Some([from, from + units(quote)])
+}
+
+fn is_rule(proof: &Proof) -> bool {
+    matches!(proof, Proof::Rule { .. })
+}
+
+/// The words that prove a value to both sides: what was said, and what stands in a document. Not what our user wrote alone.
+fn quote_of(proof: &Proof) -> Option<(&str, &str)> {
+    match proof {
+        Proof::ThisCall { quote, quote_lang, .. } | Proof::Document { quote, quote_lang, .. } => Some((quote, quote_lang)),
+        Proof::Call(call) | Proof::VoiceNote(call) => Some((&call.quote, &call.quote_lang)),
+        _ => None,
+    }
+}
+
+fn texts_of(names: &Names) -> [(&str, &str); 3] {
+    [(&names.en, "en"), (&names.ar, "ar"), (&names.ur, "ur")]
+}
+
+impl Keeper {
+    // ---- what may be used
+
+    /// The line, when this ground may be used: settled, clear and said, and no "not" or yes of the line is open. `asks`: a
+    /// question may name a fact that is open.
+    fn used(&self, ground: Ground, asks: bool) -> Option<&Line> {
+        let entry = &self.lines[*self.by_id.get(ground.line_id)?];
+        let line = &entry.line;
+        if entry.phase != Phase::Settled || !is_used(line) {
+            return None;
+        }
+        if let Some(id) = ground.fact_id {
+            let fact = entry.fact(id)?;
+            if asks && fact.state == State::Ask {
+                return Some(line);
+            }
+            if fact.state != State::Clear || !is_said(fact) {
+                return None;
+            }
+        }
+        let is_open = line.facts.iter().any(|fact| turns_the_line(&fact.kind) && fact.state != State::Clear);
+        (!is_open).then_some(line)
+    }
+
+    /// Whether a proof from this call says what its line says.
+    fn is_proof(&self, proof: &Proof) -> bool {
+        let Proof::ThisCall { start_ms, end_ms, said_by, quote, quote_lang, .. } = proof else { return true };
+        let Some(line) = in_this_call(proof).and_then(|ground| self.used(ground, false)) else { return false };
+        let Some(place) = place_of_quote(&line.shown.text, quote) else { return false };
+        let is_open = line.facts.iter().any(|fact| fact.state != State::Clear && overlap(fact.in_shown, place));
+        let is_inside = start_ms < end_ms && *start_ms >= line.start_ms && line.end_ms.is_some_and(|end| *end_ms <= end);
+        *said_by == line.side && is_inside && line.lang.as_ref().is_none_or(|lang| lang == quote_lang) && !is_open
+    }
+
+    /// Whether a result still fits lines whose text changed after it was made: the words of every fact it names stood in its
+    /// text too. Quotes are looked for in the present text anyway.
+    fn is_about(&self, made_from: &[MadeFrom], grounds: &[Ground]) -> bool {
+        made_from.iter().all(|made| {
+            let Some(line) = self.by_id.get(&made.line_id).map(|i| &self.lines[*i].line) else { return false };
+            made.text == line.shown.text
+                || grounds.iter().filter(|ground| ground.line_id == line.id).all(|ground| match ground.fact_id {
+                    Some(id) => line.facts.iter().find(|fact| fact.id == id).and_then(|fact| at(&line.shown.text, fact.in_shown)).is_some_and(|words| made.text.contains(words)),
+                    None => ground.quote.is_some(),
+                })
+        })
+    }
+
+    fn is_of_this_file(&mut self, file_id: Option<&String>) -> bool {
+        let is_it = file_id.is_none_or(|file| self.state.file_id.as_ref() == Some(file));
+        self.counts.other_file += u64::from(!is_it);
+        is_it
+    }
+
+    /// Whether there is anything to help with now.
+    fn wants_help(&self) -> bool {
+        self.state.level != Level::Captions && matches!(self.state.state, Moment::Before | Moment::Live | Moment::Paused)
+    }
+
+    // ---- cards
+
+    /// A card from the checks, new or changed.
+    pub(super) fn card(&mut self, from: FromChecks<Card>) {
+        let FromChecks { made_from, item: mut card } = from;
+        if !self.wants_help() {
+            self.counts.late += 1;
+            return;
+        }
+        if !self.is_of_this_file(card.file_id.as_ref()) {
+            return;
+        }
+        // A card with something from our user's own rules is always private, also when its maker forgot to say so.
+        card.private |= card.check == 6 || card.proof.iter().flatten().any(|proof| matches!(proof, Proof::Rule { .. }));
+        if !self.is_right(&card) || !self.is_about(&made_from, &grounds_of(&card)) {
+            self.counts.old_text += 1;
+            return;
+        }
+        self.offer_card(card);
+    }
+
+    fn offer_card(&mut self, mut card: Card) {
+        let now = self.now.steady_ms;
+        self.remember_secrets(&card);
+        card.since_ms = None;
+        if let Some(open) = self.help.card.as_mut().filter(|open| open.card.id == card.id) {
+            card.since_ms = open.card.since_ms;
+            if card != open.card {
+                open.card = card.clone();
+                self.send("check.card", &CardIn { card: &card });
+            }
+            return;
+        }
+        let until = now + BETWEEN_MS;
+        match self.help.waiting.iter_mut().find(|waiting| waiting.card.id == card.id) {
+            Some(waiting) => (waiting.card, waiting.until) = (card, until),
+            None => self.help.waiting.push(WaitingCard { card, until, is_back: false }),
+        }
+    }
+
+    fn is_right(&self, card: &Card) -> bool {
+        let Some(why) = &card.why else { return false };
+        let Some(line) = self.used(Ground::from(why), card.check == 7) else { return false };
+        let proof = card.proof.as_deref().unwrap_or_default();
+        let var = |name: &str| card.vars.as_ref().and_then(|vars| vars.get(name)).cloned();
+        let needs_proof = matches!(card.check, 1..=6 | 9);
+        // The value on the card is the one its fact has now.
+        let fact = why.fact_id.as_ref().and_then(|id| line.facts.iter().find(|fact| fact.id == *id));
+        let is_its_value = match (fact, var("now").and_then(|now| serde_json::from_value::<Worth>(now).ok())) {
+            (Some(fact), Some(now)) if matches!(card.check, 1 | 2 | 6) && now.kind == fact.kind => facts::same(&Fact { value: now.value, unit: now.unit, ..fact.clone() }, fact),
+            _ => true,
+        };
+        let is_agreed = card.check != 9 || {
+            let ids = var("item_ids").and_then(|ids| ids.as_array().cloned()).unwrap_or_default();
+            let deal = &self.help.deal;
+            deal.state == AgreedState::Agreed && !ids.is_empty() && ids.iter().all(|id| deal.items.iter().any(|item| id.as_str() == Some(item.id.as_str())))
+        };
+        (1..=9).contains(&card.check) && !(needs_proof && proof.is_empty()) && proof.iter().all(|proof| self.is_proof(proof)) && is_its_value && is_agreed
+    }
+
+    /// "Not sure I heard this": it comes with every open question.
+    pub(super) fn question_card(&mut self, i: usize, fact_id: &str) {
+        let entry = &self.lines[i];
+        if !is_used(&entry.line) || !self.wants_help() {
+            return;
+        }
+        let card = Card {
+            id: format!("ask-{fact_id}-{}", entry.round(fact_id)),
+            check: 7,
+            level: CardLevel::Red,
+            title_key: "check.not_sure".to_string(),
+            topic: None,
+            vars: None,
+            proof: None,
+            private: false,
+            file_id: None,
+            why: Some(Why { line_id: entry.line.id.clone(), fact_id: Some(fact_id.to_string()) }),
+            since_ms: None,
+        };
+        self.offer_card(card);
+    }
+
+    /// Shows the next card when its turn has come.
+    pub(super) fn next_card(&mut self) {
+        let now = self.now.steady_ms;
+        let help = &mut self.help;
+        help.waiting.retain(|waiting| waiting.until > now);
+        help.says.retain(|say| say.card_id.as_ref().is_some_and(|id| help.waiting.iter().any(|waiting| waiting.card.id == *id)));
+        let Some(k) = (0..help.waiting.len()).filter(|k| help.turn_of(&help.waiting[*k]) <= now).min_by_key(|k| rank(&help.waiting[*k].card)) else { return };
+        let WaitingCard { mut card, is_back, .. } = help.waiting.remove(k);
+        if let Some(open) = help.card.take() {
+            // A question takes the place of another card only for a moment.
+            if card.check == 7 && open.card.check != 7 && open.since + BETWEEN_MS > now {
+                help.waiting.push(WaitingCard { card: Card { since_ms: None, ..open.card.clone() }, until: now + BETWEEN_MS, is_back: true });
+            }
+            self.send("check.gone", &CardGone { card_id: &open.card.id, reason: Reason::Replaced });
+        }
+        card.since_ms = Some(self.at_ms);
+        self.send("check.card", &CardIn { card: &card });
+        let help = &mut self.help;
+        if !is_back {
+            help.last = Some(now);
+        }
+        help.shown.insert(card.id.clone());
+        let say = help.says.iter().position(|say| say.card_id.as_ref() == Some(&card.id)).map(|k| help.says.remove(k));
+        help.card = Some(OpenCard { card, since: now });
+        // More of our user's rules may be known now than when the sentence came.
+        match say {
+            Some(say) if self.tells_secret(&say) => self.counts.old_text += 1,
+            Some(say) => self.show_say(say),
+            None => {}
+        }
+    }
+
+    /// The checks take a card back.
+    pub(super) fn card_gone(&mut self, away: &Away) {
+        self.help.waiting.retain(|waiting| waiting.card.id != away.id);
+        self.close_card(&away.id, away.reason);
+    }
+
+    /// `false`: this card is not open.
+    pub(super) fn close_card(&mut self, id: &str, reason: Reason) -> bool {
+        let is_open = self.help.card().is_some_and(|card| card.id == id);
+        if is_open {
+            self.help.card = None;
+            self.send("check.gone", &CardGone { card_id: id, reason });
+        }
+        is_open
+    }
+
+    // ---- sentences
+
+    /// A sentence to say, whole and checked.
+    pub(super) fn say(&mut self, from: FromChecks<Say>) {
+        let FromChecks { made_from, item: say } = from;
+        // What our user asked for comes also when he wants no cards.
+        let is_wanted = self.wants_help() || (say.purpose != Purpose::Reply && self.state.level == Level::Captions && self.state.state != Moment::After);
+        if !is_wanted {
+            self.counts.late += 1;
+            return;
+        }
+        if !self.is_of_this_file(say.file_id.as_ref()) {
+            return;
+        }
+        let ground = Ground::from(&say.why);
+        let has_words = say.text.is_some() || say.note.is_some();
+        // A sentence may stand on a page, a document or a call, never on one of our user's own rules (section 6.2).
+        let is_right =
+            has_words && say.text.is_some() == say.lang.is_some() && self.used(ground, say.purpose == Purpose::Reply).is_some() && !say.sources.iter().any(is_rule);
+        if !is_right || !say.sources.iter().all(|proof| self.is_proof(proof)) || !self.is_about(&made_from, &[ground]) || self.help.said.contains(&say.id) || self.tells_secret(&say) {
+            self.counts.old_text += 1;
+            return;
+        }
+        let Some(card_id) = &say.card_id else {
+            self.show_say(say);
+            return;
+        };
+        if self.help.card().is_some_and(|card| card.id == *card_id) {
+            self.show_say(say);
+        } else if self.help.waiting.iter().any(|waiting| waiting.card.id == *card_id) {
+            self.help.says.retain(|other| other.card_id != say.card_id);
+            self.help.says.push(say);
+        } else {
+            // Its card is gone already.
+            self.counts.late += 1;
+        }
+    }
+
+    fn show_say(&mut self, say: Say) {
+        self.send("say.text", &say);
+        self.help.said.insert(say.id.clone());
+        self.help.say = Some(say);
+    }
+
+    pub(super) fn say_gone(&mut self, away: &Away) {
+        self.help.says.retain(|say| say.id != away.id);
+        self.close_say(&away.id, away.reason);
+    }
+
+    pub(super) fn close_say(&mut self, id: &str, reason: Reason) -> bool {
+        let is_there = self.help.sentence().is_some_and(|say| say.id == id);
+        if is_there {
+            self.help.say = None;
+            self.send("say.gone", &SayGone { id, reason });
+        }
+        is_there
+    }
+
+    /// The limit of a rule, its text and every number in the text. An open sentence that holds one of them goes at once, and so
+    /// does a value of the deal.
+    fn remember_secrets(&mut self, card: &Card) {
+        if !card.private {
+            return;
+        }
+        let limit = card.vars.as_ref().and_then(|vars| vars.get("limit")).and_then(|limit| limit.get("value")).and_then(Value::as_f64);
+        let mut found: Vec<Secret> = limit.map(Secret::Number).into_iter().collect();
+        for proof in card.proof.iter().flatten() {
+            if let Proof::Rule { text, .. } = proof {
+                // Nobody says in which language our user wrote it.
+                found.extend(["en", "ar", "ur"].into_iter().flat_map(|lang| said_numbers(text, Some(lang))).map(Secret::Number));
+                found.extend((!text.trim().is_empty()).then(|| Secret::Words(text.trim().to_string())));
+            }
+        }
+        for secret in found {
+            if !self.help.secrets.contains(&secret) {
+                self.help.secrets.push(secret);
+            }
+        }
+        if let Some(id) = self.help.sentence().filter(|say| self.tells_secret(say)).map(|say| say.id.clone()) {
+            self.close_say(&id, Reason::Expired);
+        }
+        let mut deal = self.help.deal.clone();
+        self.keep_for_both(&mut deal);
+        self.set_deal(deal);
+    }
+
+    /// Whether these words hold something from our user's own rules. A number may stand there when the other side knows it.
+    fn is_secret(&self, text: &str, lang: Option<&str>, is_known: impl Fn(f64) -> bool) -> bool {
+        self.help.secrets.iter().any(|secret| match secret {
+            Secret::Words(words) => text.contains(words.as_str()),
+            Secret::Number(number) => said_numbers(text, lang).contains(number) && !is_known(*number),
+        })
+    }
+
+    /// Whether somebody said this number in this call.
+    fn was_said(&self, number: f64) -> bool {
+        self.lines.iter().flat_map(|entry| &entry.line.facts).any(|fact| fact.value.as_ref().and_then(Value::as_f64) == Some(number))
+    }
+
+    fn tells_secret(&self, say: &Say) -> bool {
+        let more = say.meaning.iter().chain(&say.note).map(|words| (words.text.as_str(), Some(words.lang.as_str())));
+        let mut texts = say.text.iter().map(|text| (text.as_str(), say.lang.as_deref())).chain(more);
+        texts.any(|(text, lang)| self.is_secret(text, lang, |number| self.was_said(number)))
+    }
+
+    // ---- the deal
+
+    pub(super) fn agreed(&mut self, from: FromChecks<Agreed>) {
+        let FromChecks { made_from, item: mut deal } = from;
+        if !self.is_of_this_file(deal.file_id.as_ref()) {
+            return;
+        }
+        self.keep_for_both(&mut deal);
+        let proofs = || deal.items.iter().flat_map(|item| item.deal.iter().flat_map(|deal| &deal.proof).chain(item.offer.iter().flat_map(|offer| &offer.proof)));
+        let grounds: Vec<Ground> = proofs().filter_map(in_this_call).collect();
+        if !proofs().all(|proof| self.is_proof(proof)) || !self.is_about(&made_from, &grounds) {
+            self.counts.old_text += 1;
+            return;
+        }
+        self.set_deal(deal);
+    }
+
+    /// The deal is for both sides. A value is not taken when nothing proves it, and when it stands on one of our user's own rules
+    /// or tells one.
+    fn keep_for_both(&self, deal: &mut Agreed) {
+        let mut is_less = false;
+        deal.items.retain_mut(|item| {
+            let is_named = !texts_of(&item.topic.names).iter().any(|(text, lang)| self.is_secret(text, Some(lang), |number| self.was_said(number)));
+            let goes = item.deal.take_if(|deal| !is_named || !self.is_for_both(&deal.value, &deal.proof)).is_some()
+                | item.offer.take_if(|offer| !is_named || !self.is_for_both(&offer.value, &offer.proof)).is_some();
+            is_less |= goes;
+            is_named && (!goes || item.deal.is_some() || item.offer.is_some())
+        });
+        if is_less && deal.state == AgreedState::Agreed {
+            (deal.state, deal.agreed_at) = (AgreedState::Draft, None);
+        }
+    }
+
+    fn is_for_both(&self, value: &Worth, proof: &[Proof]) -> bool {
+        let quoted: Vec<f64> = proof.iter().filter_map(quote_of).flat_map(|(text, lang)| said_numbers(text, Some(lang))).collect();
+        let is_known = |number: f64| self.was_said(number) || quoted.contains(&number);
+        let number = value.value.as_ref().and_then(Value::as_f64);
+        let is_limit = number.is_some_and(|number| self.help.secrets.contains(&Secret::Number(number)) && !is_known(number));
+        let names = value.names.iter().flat_map(texts_of).map(|(text, lang)| (text, Some(lang)));
+        let notes = proof.iter().filter_map(|proof| match proof {
+            Proof::User { text, .. } => Some((text.as_str(), None)),
+            _ => None,
+        });
+        !proof.is_empty() && !proof.iter().any(is_rule) && !is_limit && !names.chain(notes).any(|(text, lang)| self.is_secret(text, lang, is_known))
+    }
+
+    fn set_deal(&mut self, deal: Agreed) {
+        if deal == self.help.deal {
+            return;
+        }
+        let is_agreed = deal.state == AgreedState::Agreed;
+        if let Some(green) = self.help.card().filter(|card| card.check == 9 && !is_agreed).map(|card| card.id.clone()) {
+            self.close_card(&green, Reason::FactChanged);
+        }
+        self.help.waiting.retain(|waiting| waiting.card.check != 9 || is_agreed);
+        self.send("agreed.changed", &deal);
+        self.help.deal = deal;
+    }
+
+    // ---- before something changes
+
+    /// A line gets another record: what stands on something that changes goes first.
+    pub(super) fn take_back(&mut self, i: usize, next: &Line, by: Option<By>) {
+        let before = self.lines[i].line.clone();
+        let step = Step::new(&before, Some(next));
+        if !step.changed.is_empty() || next.shown.text != before.shown.text {
+            let is_answer = matches!(by, Some(By::Answer | By::Tap));
+            self.take_back_for(&step, if is_answer { Reason::Answered } else { Reason::FactChanged });
+        }
+    }
+
+    /// The line goes.
+    pub(super) fn take_back_line(&mut self, i: usize) {
+        let before = self.lines[i].line.clone();
+        self.take_back_for(&Step::new(&before, None), Reason::LineGone);
+    }
+
+    fn take_back_for(&mut self, step: &Step, reason: Reason) {
+        self.help.waiting.retain(|waiting| !grounds_of(&waiting.card).into_iter().any(|ground| step.takes(ground)));
+        self.help.says.retain(|say| !step.takes(Ground::from(&say.why)));
+        if let Some(card) = self.help.card().filter(|card| grounds_of(card).into_iter().any(|ground| step.takes(ground))) {
+            // Only a question is answered by the fact it asks about.
+            let reason = if reason == Reason::Answered && card.check != 7 { Reason::FactChanged } else { reason };
+            let id = card.id.clone();
+            self.close_card(&id, reason);
+        }
+        if let Some(say) = self.help.sentence().filter(|say| step.takes(Ground::from(&say.why))) {
+            let id = say.id.clone();
+            self.close_say(&id, reason);
+        }
+        if let Some(deal) = self.deal_without(step) {
+            self.set_deal(deal);
+        }
+    }
+
+    /// The deal without every point and every yes that stands on something that changes. `None`: nothing of it does.
+    fn deal_without(&self, step: &Step) -> Option<Agreed> {
+        let takes = |proof: &Proof| in_this_call(proof).is_some_and(|ground| step.takes(ground));
+        let is_yes = |proof: &Proof| in_this_call(proof).and_then(|ground| ground.fact_id).and_then(|id| step.before.facts.iter().find(|fact| fact.id == id)).is_some_and(|fact| fact.kind == "yesno");
+        let mut deal = self.help.deal.clone();
+        let mut is_other = false;
+        for item in &mut deal.items {
+            if item.deal.as_ref().is_some_and(|deal| deal.proof.iter().any(takes)) {
+                item.deal = None;
+                is_other = true;
+            }
+            if let Some(offer) = &mut item.offer {
+                if offer.proof.iter().any(|proof| takes(proof) && !is_yes(proof)) {
+                    item.offer = None;
+                    is_other = true;
+                } else if offer.proof.iter().any(takes) {
+                    offer.proof.retain(|proof| !takes(proof));
+                    is_other = true;
+                }
+            }
+        }
+        if !is_other {
+            return None;
+        }
+        // Nothing is read back or agreed any more: the points are as good as when they were said.
+        (deal.state, deal.agreed_at) = (AgreedState::Draft, None);
+        for item in &mut deal.items {
+            if let Some(offer) = &mut item.offer {
+                offer.state = OfferState::Proposed;
+            }
+            if item.offer.as_ref().is_some_and(|offer| offer.proof.is_empty()) {
+                item.offer = None;
+            }
+        }
+        Some(deal)
+    }
+
+    /// Another person or project: what was made from the old file goes first.
+    pub(super) fn forget_file(&mut self) {
+        let old = self.state.file_id.clone();
+        let is_old = |file: &Option<String>| file.is_some() && *file == old;
+        self.help.waiting.retain(|waiting| !is_old(&waiting.card.file_id));
+        self.help.says.retain(|say| !is_old(&say.file_id));
+        if let Some(id) = self.help.card().filter(|card| is_old(&card.file_id)).map(|card| card.id.clone()) {
+            self.close_card(&id, Reason::FileChanged);
+        }
+        if let Some(id) = self.help.sentence().filter(|say| is_old(&say.file_id)).map(|say| say.id.clone()) {
+            self.close_say(&id, Reason::FileChanged);
+        }
+        if is_old(&self.help.deal.file_id) {
+            self.set_deal(Help::default().deal);
+        }
+    }
+
+    /// No card and no sentence any more. `all`: also what our user asked for himself.
+    pub(super) fn forget_help(&mut self, reason: Reason, all: bool) {
+        self.help.forget_waiting();
+        if let Some(id) = self.help.card().map(|card| card.id.clone()) {
+            self.close_card(&id, reason);
+        }
+        if let Some(id) = self.help.sentence().filter(|say| all || say.purpose == Purpose::Reply).map(|say| say.id.clone()) {
+            self.close_say(&id, reason);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+
+    use crate::keeper::testing::Call;
+
+    const RULE: &str = "Never below 4,300 riyals.";
+
+    /// A call in which the other side said two prices, both clear.
+    fn call() -> Call {
+        let mut call = Call::new();
+        for (n, start, text, value, spoken) in [(1, 1_000, "It is 5,000 riyals.", 5_000, "5,000 riyals"), (2, 3_000, "Now it is 4,000 riyals.", 4_000, "4,000 riyals")] {
+            let from = text.find(spoken).expect("the price");
+            let place = json!([from, from + spoken.len()]);
+            let reading = json!({"value": value, "unit": "SAR", "text": spoken, "ears": 2});
+            let fact = json!({"id": format!("them-{n}/f1"), "kind": "amount", "value": value, "unit": "SAR", "state": "clear", "ears": 2, "tries": 0,
+                "in_heard": place, "in_shown": place, "sound": [start, start + 900], "readings": [reading]});
+            call.line(start, text, json!([fact]));
+        }
+        assert_eq!(call.newest("line.settled")["line"]["facts"][0]["state"], "clear");
+        call
+    }
+
+    fn quote(n: u64, start: u64, text: &str) -> Value {
+        json!({"kind": "this_call", "line_id": format!("them-{n}"), "start_ms": start, "end_ms": start + 900, "said_by": "them", "quote": text, "quote_lang": "en"})
+    }
+
+    fn rule() -> Value {
+        json!({"kind": "rule", "rule_id": "u-1", "text": RULE})
+    }
+
+    /// A card about a changed price: it never waits.
+    fn price(call: &mut Call, at: u64) {
+        let vars = json!({"agreed": {"kind": "amount", "value": 5_000, "unit": "SAR"}, "now": {"kind": "amount", "value": 4_000, "unit": "SAR"}});
+        let card = json!({"id": "card-1", "check": 1, "level": "amber", "title_key": "check.price_changed", "vars": vars,
+            "proof": [quote(1, 1_000, "It is 5,000 riyals.")], "why": {"line_id": "them-2", "fact_id": "them-2/f1"}});
+        call.put(at, "card", json!({"made_from": [], "item": card}));
+    }
+
+    /// A card about our user's lowest price: it waits while the other one is open. `limit`: as a number, not only in the text.
+    fn private(call: &mut Call, at: u64, limit: bool) {
+        let mut vars = json!({"op": "at_least", "now": {"kind": "amount", "value": 4_000, "unit": "SAR"}});
+        if limit {
+            vars["limit"] = json!({"kind": "amount", "value": 4_300, "unit": "SAR"});
+        }
+        let card = json!({"id": "card-2", "check": 6, "level": "amber", "title_key": "check.your_rule", "vars": vars, "proof": [rule()],
+            "why": {"line_id": "them-2", "fact_id": "them-2/f1"}});
+        call.put(at, "card", json!({"made_from": [], "item": card}));
+    }
+
+    fn say(call: &mut Call, at: u64, id: &str, more: Value) {
+        let mut say = json!({"id": id, "purpose": "reply", "lang": "en", "why": {"line_id": "them-2", "fact_id": "them-2/f1"}});
+        say.as_object_mut().expect("an object").extend(more.as_object().expect("an object").clone());
+        call.put(at, "say", json!({"made_from": [], "item": say}));
+    }
+
+    #[test]
+    fn a_sentence_that_waits_with_its_card_never_tells_the_rule() {
+        for limit in [true, false] {
+            let mut call = call();
+            price(&mut call, 6_000);
+            private(&mut call, 6_100, limit);
+            say(&mut call, 6_200, "say-1", json!({"text": "I cannot go below 4,300 riyals.", "card_id": "card-2"}));
+            call.until(40_000);
+            assert_eq!(call.newest("check.card")["card"]["id"], "card-2", "the private card came at last");
+            assert!(!call.kinds(0).contains(&"say.text"), "limit {limit}");
+            assert_eq!(call.keeper.counts().old_text, 1);
+        }
+    }
+
+    #[test]
+    fn a_number_from_the_rule_may_be_said_when_it_was_said_in_the_call() {
+        let mut call = call();
+        private(&mut call, 6_000, true);
+        say(&mut call, 6_200, "say-1", json!({"text": "You said 4,000 riyals.", "card_id": "card-2"}));
+        assert_eq!(call.newest("say.text")["id"], "say-1");
+    }
+
+    #[test]
+    fn an_open_sentence_goes_when_it_turns_out_to_tell_a_rule() {
+        let mut call = call();
+        say(&mut call, 6_000, "say-1", json!({"text": "Can we do 4,300 riyals?"}));
+        assert_eq!(call.newest("say.text")["id"], "say-1");
+        price(&mut call, 6_100);
+        let before = call.sent.len();
+        private(&mut call, 6_200, false);
+        assert_eq!(call.kinds(before), ["say.gone"]);
+        assert_eq!(*call.newest("say.gone"), json!({"id": "say-1", "reason": "expired"}));
+    }
+
+    #[test]
+    fn a_waiting_sentence_goes_when_another_card_brings_the_rule() {
+        let mut call = call();
+        price(&mut call, 6_000);
+        let card = json!({"id": "card-3", "check": 3, "level": "amber", "title_key": "check.extra_work", "proof": [quote(1, 1_000, "It is 5,000 riyals.")],
+            "why": {"line_id": "them-2", "fact_id": "them-2/f1"}});
+        call.put(6_050, "card", json!({"made_from": [], "item": card}));
+        say(&mut call, 6_100, "say-1", json!({"text": "Can we do 4,300 riyals?", "card_id": "card-3"}));
+        private(&mut call, 6_200, false);
+        call.until(60_000);
+        assert!(!call.kinds(0).contains(&"say.text"));
+    }
+
+    #[test]
+    fn no_sentence_and_no_deal_stands_on_a_rule() {
+        let mut call = call();
+        say(&mut call, 6_000, "say-1", json!({"text": "That is too low.", "sources": [rule()]}));
+        assert!(!call.kinds(0).contains(&"say.text"));
+
+        let value = json!({"kind": "amount", "value": 4_000, "unit": "SAR"});
+        let offer = |proof: Value| json!({"value": value, "by": "them", "state": "proposed", "proof": proof});
+        let topic = |k: u64| json!({"id": format!("t-{k}"), "names": {"en": "Point", "ar": "نقطة", "ur": "نکتہ"}});
+        let items = json!([
+            {"id": "ag-1", "version": 1, "topic": topic(1), "offer": offer(json!([rule(), quote(2, 3_000, "Now it is 4,000 riyals.")]))},
+            {"id": "ag-2", "version": 1, "topic": topic(2), "offer": offer(json!([]))},
+            {"id": "ag-3", "version": 1, "topic": topic(3), "deal": {"value": value, "proof": [rule()]}, "offer": offer(json!([quote(2, 3_000, "Now it is 4,000 riyals.")]))},
+            {"id": "ag-4", "version": 0, "topic": topic(4)},
+        ]);
+        call.put(6_100, "agreed", json!({"made_from": [], "item": {"state": "draft", "items": items}}));
+        let deal = call.newest("agreed.changed");
+        let ids: Vec<&str> = deal["items"].as_array().expect("items").iter().filter_map(|item| item["id"].as_str()).collect();
+        assert_eq!(ids, ["ag-3", "ag-4"], "a value with a rule behind it, or with nothing, is not taken");
+        assert!(deal["items"][0].get("deal").is_none());
+        let all = call.sent.iter().map(Value::to_string).chain(call.web.iter().cloned());
+        assert!(all.into_iter().all(|message| !message.contains(RULE)));
+    }
+
+    #[test]
+    fn a_limit_of_our_user_never_stands_in_the_deal() {
+        let value = |number: u64| json!({"kind": "amount", "value": number, "unit": "SAR"});
+        let said = |text: &str| json!([quote(2, 3_000, text)]);
+        let before = |text: &str| json!([{"kind": "call", "recording_id": "r_1", "start_ms": 1_000, "end_ms": 2_000, "said_by": "them", "quote": text, "quote_lang": "en",
+            "at": "2026-12-01T15:12:00+03:00", "playable": true}]);
+        let note = json!([{"kind": "user", "text": RULE, "at": "2026-12-01T15:12:00+03:00"}]);
+        // The value, what proves it, and whether both sides may see it once the rule is known.
+        let all = [
+            (value(4_300), said("Now it is 4,000 riyals."), false),
+            (value(4_000), said("Now it is 4,000 riyals."), true),
+            (value(4_300), before("4,300 riyals is fine."), true),
+            (value(4_300), before("We talked about the price."), false),
+            (value(4_000), note, false),
+        ];
+        for (k, (value, proof, is_shown)) in all.into_iter().enumerate() {
+            let topic = json!({"id": "t-1", "names": {"en": "Price", "ar": "السعر", "ur": "قیمت"}});
+            let item = json!({"id": "ag-1", "version": 1, "topic": topic, "deal": {"value": value, "proof": proof}});
+            let deal = json!({"made_from": [], "item": {"state": "agreed", "agreed_at": "2026-12-22T11:00:00+03:00", "items": [item]}});
+            // The rule is known before the deal comes, or only after it.
+            for is_first in [true, false] {
+                let mut call = call();
+                let points = |message: &Value| message["data"]["items"].as_array().map_or(0, Vec::len);
+                let shown = |call: &Call| call.sent.iter().rev().find(|message| message["type"] == "agreed.changed").map_or(0, points);
+                if is_first {
+                    private(&mut call, 6_000, true);
+                }
+                call.put(6_100, "agreed", deal.clone());
+                if !is_first {
+                    assert_eq!(shown(&call), 1, "{k}: nobody knows the rule yet");
+                    private(&mut call, 6_200, true);
+                }
+                assert_eq!(shown(&call), usize::from(is_shown), "{k}, the rule first: {is_first}");
+                let was_ever_shown = call.sent.iter().any(|message| message["type"] == "agreed.changed" && points(message) > 0);
+                assert_eq!(was_ever_shown, is_shown || !is_first, "{k}");
+            }
+        }
+    }
+}

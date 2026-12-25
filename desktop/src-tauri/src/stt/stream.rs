@@ -17,7 +17,7 @@ use tokio_tungstenite::tungstenite::{ClientRequestBuilder, Message, http::Uri};
 use tokio_tungstenite::{Connector, connect_async_tls_with_config};
 
 use super::protocol::{
-    ASSEMBLYAI_FORCE_ENDPOINT, ASSEMBLYAI_KEEPALIVE, ASSEMBLYAI_TERMINATE, SONIOX_END_OF_AUDIO, SONIOX_KEEPALIVE, SonioxLines, SttEvent, assemblyai_session_seconds,
+    ASSEMBLYAI_FORCE_ENDPOINT, ASSEMBLYAI_KEEPALIVE, ASSEMBLYAI_TERMINATE, SONIOX_END_OF_AUDIO, SONIOX_KEEPALIVE, SonioxLines, SttEvent, TurnWords, assemblyai_session_seconds,
     elevenlabs_audio_message, parse_assemblyai, parse_elevenlabs, provider_error_text,
 };
 use crate::net::models::Grant;
@@ -154,6 +154,9 @@ pub struct SessionOptions {
     /// Asked once for a new grant when the token ran out before the stream started (API 2.0.0-by). None: the socket
     /// ends as a dropped connection then.
     pub fresh: Option<Fresh>,
+    /// The words behind the captions are told too ([`SttEvent::Line`], `heard`). Off, the session says exactly what it
+    /// always said.
+    pub words: bool,
 }
 
 impl PartialEq for SessionOptions {
@@ -173,6 +176,7 @@ impl PartialEq for SessionOptions {
         self.pre_begin == other.pre_begin
             && self.keepalive == other.keepalive
             && self.quiet == other.quiet
+            && self.words == other.words
             && same(&self.probe, &other.probe)
             && same(&self.audio, &other.audio)
             && same(&self.clock, &other.clock)
@@ -187,9 +191,9 @@ impl PartialEq for SessionOptions {
 
 impl SessionOptions {
     /// Captions and Live Assist: one second, so a provider throttled to about 1.25x real time never starts behind.
-    pub const LIVE: Self = Self { pre_begin: Duration::from_secs(1), probe: None, keepalive: KEEPALIVE_AFTER, audio: None, terms: None, quiet: SONIOX_QUIET, clock: None, fresh: None };
+    pub const LIVE: Self = Self { pre_begin: Duration::from_secs(1), probe: None, keepalive: KEEPALIVE_AFTER, audio: None, terms: None, quiet: SONIOX_QUIET, clock: None, fresh: None, words: false };
     /// Dictation: ten seconds, because its first words are the result.
-    pub const DICTATION: Self = Self { pre_begin: Duration::from_secs(10), probe: None, keepalive: KEEPALIVE_AFTER, audio: None, terms: None, quiet: SONIOX_QUIET, clock: None, fresh: None };
+    pub const DICTATION: Self = Self { pre_begin: Duration::from_secs(10), probe: None, keepalive: KEEPALIVE_AFTER, audio: None, terms: None, quiet: SONIOX_QUIET, clock: None, fresh: None, words: false };
 
     /// The same options with a latency probe.
     pub fn with_probe(self, probe: Option<std::sync::Arc<super::latency::Probe>>) -> Self {
@@ -224,6 +228,11 @@ impl SessionOptions {
     /// The same options asking `fresh` for a new grant once, should the token run out before the stream started.
     pub fn with_fresh(self, fresh: Fresh) -> Self {
         Self { fresh: Some(fresh), ..self }
+    }
+
+    /// The same options telling the words behind the captions too, or not.
+    pub fn with_words(self, words: bool) -> Self {
+        Self { words, ..self }
     }
 
     /// Whether audio may go to the provider now.
@@ -461,7 +470,9 @@ async fn stream_socket(
     // Soniox sends nothing first: its configuration (the grant's one init message) goes now and the audio after it, but
     // the session has started (the stream's Started: it is live, its busy count cleared) only at Soniox's first reply
     // that is no error, or once SONIOX_GRACE passed with neither; until then the stream's open timeout still runs.
-    let mut soniox = (protocol == Protocol::SonioxRt).then(SonioxLines::default);
+    let mut soniox = (protocol == Protocol::SonioxRt).then(|| SonioxLines::new(options.words));
+    // The other engines say of a turn only what it is now: its words are read beside its caption.
+    let mut turns = TurnWords::new(options.words);
     let mut soniox_grace: Option<tokio::time::Instant> = None;
     // The last time Soniox sent anything (a reply, a pong), and when a ping went since: nothing within `options.quiet`
     // sends a ping, nothing within half as long again ends the run (a dropped connection).
@@ -487,7 +498,7 @@ async fn stream_socket(
                     let _ = stop_now(&mut tx, protocol).await;
                     terminate_deadline = Some(tokio::time::Instant::now() + TERMINATE_WAIT);
                     if protocol == Protocol::ElevenLabsRealtime {
-                        last_answers(&mut rx, &mut tx, &mut waits, on_event).await;
+                        last_answers(&mut rx, &mut tx, &mut waits, &mut turns, on_event).await;
                         return Ok(());
                     }
                 }
@@ -586,6 +597,9 @@ async fn stream_socket(
                                 SttEvent::Terminated => { on_event(event); let _ = tx.send(Message::Close(None)).await; return Ok(()); }
                                 _ => {}
                             }
+                            if let Some(words) = turns.of(text.as_str(), &event) {
+                                on_event(words);
+                            }
                             on_event(event);
                         }
                     }
@@ -626,7 +640,7 @@ async fn stream_socket(
                         // Its audio ended (a run that handed over, a microphone that stopped): ElevenLabs keeps the
                         // socket open after the commit, so its last answers are waited for as after a stop.
                         if protocol == Protocol::ElevenLabsRealtime {
-                            last_answers(&mut rx, &mut tx, &mut waits, on_event).await;
+                            last_answers(&mut rx, &mut tx, &mut waits, &mut turns, on_event).await;
                             return Ok(());
                         }
                         terminating = true;
@@ -936,7 +950,7 @@ type WsStream = futures_util::stream::SplitStream<tokio_tungstenite::WebSocketSt
 /// own) the wait after an answer is STOP_GRACE_FIRST, then STOP_GRACE; never past TERMINATE_WAIT. A provider that
 /// answers the end's commit more than STOP_GRACE_FIRST after an earlier answer loses that last answer: the limit of
 /// telling answers apart by order. Then the socket is closed.
-async fn last_answers(rx: &mut WsStream, tx: &mut WsSink, waits: &mut CaptionWait, on_event: &(impl Fn(SttEvent) + Send + 'static)) {
+async fn last_answers(rx: &mut WsStream, tx: &mut WsSink, waits: &mut CaptionWait, turns: &mut TurnWords, on_event: &(impl Fn(SttEvent) + Send + 'static)) {
     let protocol = Protocol::ElevenLabsRealtime;
     waits.forced_end();
     let cap = tokio::time::Instant::now() + TERMINATE_WAIT;
@@ -953,6 +967,9 @@ async fn last_answers(rx: &mut WsStream, tx: &mut WsSink, waits: &mut CaptionWai
             }
         }
         if let Some(ev) = protocol.parse(raw) {
+            if let Some(words) = turns.of(raw, &ev) {
+                on_event(words);
+            }
             on_event(ev);
         }
     }
