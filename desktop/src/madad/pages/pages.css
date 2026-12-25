@@ -55,7 +55,9 @@
 .mdp-brief > h3 { display: flex; align-items: center; gap: var(--el-space-4); color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-secondary-size); font-weight: 600; }
 .mdp-brief > h3[data-tone="good"] { color: var(--el-role-success-default); }
 .mdp-brief > h3[data-tone="care"] { color: var(--el-role-warning-default); }
+.mdf[data-strip="row"] .mdf-strip-note > .mdp-asks { position: absolute; inline-size: var(--el-border-hairline); block-size: var(--el-border-hairline); overflow: hidden; clip-path: inset(50%); }
 .mdp-known { display: flex; flex-direction: column; }
+.mdp-whole { white-space: nowrap; }
 .mdp-known > strong, .mdp-learned > strong { font-size: var(--el-desktop-text-page-title-size); line-height: var(--el-desktop-text-page-title-line); font-weight: 600; }
 .mdp .mdp-title { margin-block-start: var(--el-space-4); color: var(--el-role-accent-text); font-size: var(--el-desktop-text-secondary-size); font-weight: 600; }
 .mdp-sentence { display: flex; align-items: center; gap: var(--el-space-12); padding: var(--el-space-12); padding-inline-start: var(--el-space-16); border: var(--mdf-line); border-radius: var(--el-radius-lg); background: var(--el-role-bg-surface); }

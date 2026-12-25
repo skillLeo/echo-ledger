@@ -3572,6 +3572,8 @@ export const api = {
   /** Its one button; `ask` is the id of the question that stood there. False: the person filed it by hand meanwhile, and it stays there. `seen_changed`: other people can see that file than the
    *  page said, so it asks again. */
   madadFileNow: (call: string, ask: number) => invoke<boolean>("madad_file_now", { call, ask }),
+  /** "Open recording" on the page after a call: the main window comes to the front with it, also while it still waits on this computer. */
+  madadOpenRecording: (call: string) => invoke<void>("madad_open_recording", { call }),
   /** The person's own files, by name only. */
   madadPeople: () => invoke<{ id: string; name: string; kind: string | null }[]>("madad_people"),
   /** "Add new" in that list. `validation_failed`: there is one with this name already. */

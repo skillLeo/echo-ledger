@@ -86,6 +86,16 @@ const SHOTS = process.argv.includes("--side") ? SIDE : storyFile ? arg("at", "0"
   ["side-before", "moment=before&file=none", 418, 860],
   ["side-adjust", "moment=live&core=1", 418, 860, 1, ".mdf-bottom button[aria-expanded]"],
   ["side-at-200", "moment=live", 512, 1000, 2],
+  // Every size on a 1024 x 700 display with letters at 100%, 150% and 200%: the side view takes half of it at most.
+  ...[1, 1.5, 2].flatMap((zoom) => [
+    ...["split", "column", "focus"].map((layout) => [`size-${layout}-at-${zoom * 100}`, `moment=live&layout=${layout}`, 1024, 700, zoom]),
+    [`size-side-at-${zoom * 100}`, "moment=live", zoom === 1 ? 418 : 512, 700, zoom],
+  ]),
+  // The side view on a low display at 200% text, as it opens and as narrow as it can be made.
+  ...[["low", 720, 860], ["narrow", 418, 860], ["narrowest", 360, 420]].flatMap(([name, width, height]) => [
+    [`side-${name}-at-200`, "moment=live", width, height, 2], [`side-${name}-paused-at-200`, "moment=paused", width, height, 2],
+    [`side-${name}-before-at-200`, "moment=before&page=ready", width, height, 2], [`side-${name}-after-at-200`, "moment=after&page=agreed", width, height, 2],
+  ]),
   // The pages before and after a call, and the choice of the person.
   ["page-before", "moment=before&page=ready", 1440, 900],
   ["page-before-reading", "moment=before&page=reading", 1440, 900],
