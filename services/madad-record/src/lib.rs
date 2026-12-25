@@ -30,8 +30,7 @@ pub use output::{Job, Message, Out};
 mod tests {
     #[test]
     fn it_says_the_version_that_the_contract_has() {
-        let contract = std::fs::read_to_string("../../docs/MADAD_CONTRACT.md").expect("the contract");
-        let title = contract.lines().next().unwrap_or_default();
+        let title = include_str!("../../../docs/MADAD_CONTRACT.md").lines().next().unwrap_or_default();
         assert!(title.ends_with(&format!(" version {}", super::CONTRACT)), "`{title}`, and CONTRACT is {}", super::CONTRACT);
     }
 }
