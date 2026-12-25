@@ -4,7 +4,7 @@ import type { AfterData, CardSide } from "../pages/data";
 import type { Agreed, AgreedItem } from "../store/events";
 import { valueText } from "../cards";
 import { word, type WindowLang } from "../words";
-import { clockOf, dayOf } from "./points";
+import { clockOf, dayOf, plainWords } from "./points";
 
 export type Card = AfterData["card"];
 
@@ -23,7 +23,7 @@ export function cardOf(agreed: Agreed, mine: string, theirs: string): Card | und
   // Theirs first: the client reads this card.
   for (const lang of new Set([cardLang(theirs), cardLang(mine)])) {
     const rows = items.flatMap((item) => {
-      const [topic, value] = [item.topic.names[lang], valueText(valueOf(item)!, lang)];
+      const [topic, value] = [item.topic.names[lang], valueText(valueOf(item)!, lang)].map((text) => text && plainWords(text));
       return topic && value ? [{ topic, value }] : [];
     });
     if (rows.length !== items.length) return undefined;
@@ -38,7 +38,7 @@ export function cardOf(agreed: Agreed, mine: string, theirs: string): Card | und
 /** The message that goes with the card, in the other side's language. */
 export function messageText(card: Card, { theirs, name, link, day }: { theirs: string; name?: string; link: string; day?: string }): string {
   const lang = cardLang(theirs);
-  const them = name?.replace(/\s+/g, " ").trim();
+  const them = name && plainWords(name).replace(/\s+/g, " ").trim();
   const on = dayOf(day, lang);
   return [[them && word("agreed.hello", lang, { name: them }), card.state === "agreed" && on ? word("agreed.message", lang, { day: on }) : word("agreed.messageNow", lang)].filter(Boolean).join(" "), link].join("\n");
 }

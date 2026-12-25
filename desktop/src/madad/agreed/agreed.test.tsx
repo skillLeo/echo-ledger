@@ -37,6 +37,14 @@ describe("the deal so far", () => {
     expect(plain(app.textContent)).toBe("Mobile appNot said yet");
   });
 
+  it("lets no name and no topic turn the value beside it round", () => {
+    const turned = (text: string) => `\u2069\u202E${text}\u2066`;
+    const { container } = render(<Deal agreed={{ ...sample("agreed.changed"), items: [item({ offer: offer(sar(4000), "them") }, turned("Website"))] }} lang="en" name={turned("James")} />);
+    expect(container.textContent).toContain("Website");
+    // What stays are our own two marks, one pair round the name.
+    expect([...container.textContent!.matchAll(/[\u202A-\u202E\u2066-\u2069]/g)].map(([sign]) => sign.codePointAt(0)!.toString(16))).toEqual(["2068", "2069"]);
+  });
+
   it("says a whole date shortly, with its weekday, and a part of one as it was said", () => {
     const day = (value: object) => (lang: WindowLang) => plain(pointOf(item({ deal: { value: { kind: "date", value } as CardValue, proof: [heard("them", "Yes.")] } }), lang).parts[0].value);
     expect(LANGS.map(day({ day: 14, month: 1, year: 2027 }))).toEqual(["Thu 14 Jan", "الخميس 14 يناير", "جمعرات 14 جنوری"]);

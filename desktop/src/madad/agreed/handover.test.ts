@@ -30,6 +30,14 @@ describe("the card that goes to the client", () => {
     expect(cardOf(agreed, "ar-SA", "de")!.sides.map(({ lang }) => lang)).toEqual(["en", "ar"]);
   });
 
+  it("holds no sign that turns the words behind it round, whoever wrote the topic or the name", () => {
+    const turned = (text: string) => `\u2069\u202E${text}\u2066`;
+    const items = agreed.items.map((item) => ({ ...item, topic: { ...item.topic, names: Object.fromEntries(Object.entries(item.topic.names).map(([lang, text]) => [lang, turned(text)])) as typeof item.topic.names } }));
+    const card = cardOf({ ...agreed, items }, "ar", "en")!;
+    expect(card).toEqual(cardOf(agreed, "ar", "en"));
+    expect(messageText(card, { theirs: "en", name: turned("James"), link })).toBe(messageText(card, { theirs: "en", name: "James", link }));
+  });
+
   it("is not called agreed before both said yes", () => {
     const card = cardOf(reading, "ar", "en")!;
     expect(card.state).toBe("said");

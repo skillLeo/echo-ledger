@@ -5,8 +5,11 @@ import { proofText, type ProofText } from "../cards/cardText";
 import type { Agreed, AgreedItem, CardValue, FinishedLine, Proof } from "../store/events";
 import { word, type WindowLang } from "../words";
 
+/** Without the signs that turn the text behind them round. In a name or a topic from outside, one of them would show the price beside it
+ *  backwards, also in the message the client gets. */
+export const plainWords = (text: string) => text.replace(/[\u202A-\u202E\u2066-\u2069]/g, "");
 /** Words that come from outside (a name, a value) keep their own direction inside a sentence. */
-export const own = (text: string) => `\u2068${text}\u2069`;
+export const own = (text: string) => `\u2068${plainWords(text)}\u2069`;
 export const nameOf = (name: string | undefined, lang: WindowLang) => (name ? own(name) : word("before.they", lang));
 
 export interface PartOfPoint {
@@ -51,7 +54,7 @@ export function shortValue(value: CardValue, lang: WindowLang): string | undefin
 }
 
 export function pointOf(item: AgreedItem, lang: WindowLang, name?: string): Point {
-  const topic = item.topic.names[lang] || item.topic.names.en;
+  const topic = plainWords(item.topic.names[lang] || item.topic.names.en);
   const part = (tone: PartOfPoint["tone"], state: string, given: { value: CardValue; proof: Proof[] }): PartOfPoint => ({
     tone,
     state,
