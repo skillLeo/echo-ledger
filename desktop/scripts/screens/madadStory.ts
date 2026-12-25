@@ -30,7 +30,7 @@ export function readStory({ events, ...given }: Saved): Story {
     lines: (list, view) => {
       const ids = store.lists[list].ids();
       // The newest line of each side is big; the ones above it are not.
-      const newest = new Set((["me", "them"] as const).map((side) => store.lists[side].ids().at(-1)));
+      const newest = new Set((["me", "them"] as const).map((side) => store.lists[side].ids().slice(-1)[0]));
       return ids.map((id) => paintLine(store.line(id)!, { ...view, call: state, old: !newest.has(id) }));
     },
   };

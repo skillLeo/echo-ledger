@@ -422,6 +422,11 @@ jobs:
           ECHOLEDGER_STALL_DIR: ${{ runner.temp }}/stall
         run: ./desktop/scripts/smoke-windows.ps1 -Exe $env:INSTALLED_EXE
 
+      - name: The call window, opened, closed and its page killed while a call is recorded
+        if: contains(github.ref_name, 'madad')
+        shell: pwsh
+        run: ./desktop/scripts/smoke-windows.ps1 -Exe $env:INSTALLED_EXE -More '--call-window'
+
       # Only this check may fail on the Windows 11 Arm runner without failing the run: on that image another process's
       # window (Windows.UI.Core.CoreWindow, the runner image's own; see the check's diagnostic output) covers the test
       # window, so the check there measures that window, not EchoLedger's. Server 2022 and 2025 must pass it, and the
