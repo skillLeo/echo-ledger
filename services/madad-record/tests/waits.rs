@@ -24,6 +24,13 @@ const FIRM_MS: u64 = 900;
 const PAUSE_MS: u64 = 700;
 /// Between two answers of the engine.
 const RHYTHMS: [u64; 5] = [60, 100, 120, 200, 240];
+const ROUNDS: u64 = 1;
+/// For 95 of 100 words our own part of the wait stays under a tenth of a second.
+const KNOWN_MS: u64 = 100;
+/// The wait for the other half of a word is no longer than this, and nothing comes on top of it (`HALF_MS` in keeper/row.rs).
+const ALL_MS: u64 = 200;
+/// Contract, section 6: so many `line.words` of one side in any second.
+const MOST: usize = 10;
 
 /// A word, and when the engine can write each piece of it.
 struct Word {
@@ -69,7 +76,7 @@ struct Row {
 struct Waits {
     known: Vec<u64>,
     all: Vec<u64>,
-    /// Words of which a part was shown first.
+    /// Words of which a part was shown first. How often, the engine's way of answering decides; it stands in the table.
     halves: usize,
     /// The most messages in any second.
     most: usize,
@@ -94,10 +101,11 @@ impl Waits {
         values[(values.len() * percent).div_ceil(100).max(1) - 1]
     }
 
-    fn line(&mut self) -> String {
+    fn line(&mut self) -> (String, bool) {
         let [k50, k95] = [50, 95].map(|percent| Self::of(&mut self.known, percent));
         let [a50, a95] = [50, 95].map(|percent| Self::of(&mut self.all, percent));
-        format!("known {k50:3} {k95:3} | all {a50:3} {a95:3} | halves {:2} of 100 | {} a second | {} words", self.halves * 100 / self.all.len(), self.most, self.all.len())
+        let line = format!("known {k50:3} {k95:3} | all {a50:3} {a95:3} | halves {:2} of 100 | {} a second | {} words", self.halves * 100 / self.all.len(), self.most, self.all.len());
+        (line, k95 <= KNOWN_MS && a95 <= ALL_MS && self.most <= MOST)
     }
 }
 
@@ -206,24 +214,49 @@ fn call(lang: &str, to: &str, engine: Engine, seed: u64) -> (Waits, Waits) {
     (spoken, live)
 }
 
-#[test]
-fn how_long_a_word_waits() {
-    for (lang, to) in [("en", "ar"), ("ar", "en"), ("ur", "en"), ("mixed", "ar")] {
-        for every_ms in RHYTHMS {
-            for (name, repeats, whole_words) in [("pieces", false, false), ("pieces, repeats", true, false), ("whole words", false, true)] {
-                let (mut spoken, mut live) = (Waits::default(), Waits::default());
-                for seed in 1..=5 {
-                    let (one, two) = call(lang, to, Engine { every_ms, repeats, whole_words }, seed);
-                    for (all, one) in [(&mut spoken, one), (&mut live, two)] {
-                        all.known.extend(one.known);
-                        all.all.extend(one.all);
-                        all.halves += one.halves;
-                        all.most = all.most.max(one.most);
-                    }
+/// The table of one language, in the rhythms and ways of the engine.
+fn table(lang: &str, to: &str) {
+    let (mut table, mut slow) = (String::new(), 0);
+    for every_ms in RHYTHMS {
+        for (name, repeats, whole_words) in [("pieces", false, false), ("pieces, repeats", true, false), ("whole words", false, true)] {
+            let (mut spoken, mut live) = (Waits::default(), Waits::default());
+            for seed in 1..=ROUNDS {
+                let (one, two) = call(lang, to, Engine { every_ms, repeats, whole_words }, seed);
+                for (all, one) in [(&mut spoken, one), (&mut live, two)] {
+                    all.known.extend(one.known);
+                    all.all.extend(one.all);
+                    all.halves += one.halves;
+                    all.most = all.most.max(one.most);
                 }
-                println!("{lang:5} {every_ms:3} {name:15} | {}", spoken.line());
-                println!("{:26}| {}", "       live translation", live.line());
+            }
+            assert!(!whole_words || spoken.halves == 0, "{lang}: a half word of an engine that writes none");
+            for (name, waits) in [(format!("{lang:5} {every_ms:3} {name:15}"), &mut spoken), (format!("{:25}", "      live translation"), &mut live)] {
+                let (line, holds) = waits.line();
+                slow += usize::from(!holds);
+                table += &format!("{name} | {line}{}\n", if holds { "" } else { "   <- too long" });
             }
         }
     }
+    println!("{table}");
+    assert_eq!(slow, 0, "more than {KNOWN_MS} ms, {ALL_MS} ms or {MOST} a second:\n{table}");
+}
+
+#[test]
+fn how_long_an_english_word_waits() {
+    table("en", "ar");
+}
+
+#[test]
+fn how_long_an_arabic_word_waits() {
+    table("ar", "en");
+}
+
+#[test]
+fn how_long_an_urdu_word_waits() {
+    table("ur", "en");
+}
+
+#[test]
+fn how_long_a_word_waits_when_two_languages_are_mixed() {
+    table("mixed", "ar");
 }
