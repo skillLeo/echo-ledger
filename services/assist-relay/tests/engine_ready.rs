@@ -168,4 +168,8 @@ fn the_built_in_settings_name_engines_that_there_are() {
         assert_eq!(config.ears.row[language][0], "mai-2.5", "{language}");
     }
     assert!(!config.calls.enabled);
+    assert!(
+        config.ears.engines.values().all(|engine| !engine.opted_out),
+        "only a person who has looked at the company's switch writes that"
+    );
 }
