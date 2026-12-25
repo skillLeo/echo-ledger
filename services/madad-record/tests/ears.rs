@@ -672,7 +672,8 @@ const HARD_TO_HEAR: [&str; 3] = ["quiet", "clipped", "gaps"];
 /// The other side says the line, and this is how it sounded.
 fn sounded(line: &str, sound: Option<&str>) -> Call {
     let mut call = Call::new("en", "ar", &[vec!["Khalid"]]);
-    call.put(2_100, "end", json!({"side": "them", "ear_line": 1, "start_ms": 1_000, "end_ms": 2_000, "text": line, "lang": "en", "sound": sound}));
+    let words: Vec<Value> = line.split(' ').map(|word| json!({"text": word, "conf": 0.97})).collect();
+    call.put(2_100, "end", json!({"side": "them", "ear_line": 1, "start_ms": 1_000, "end_ms": 2_000, "text": line, "words": words, "lang": "en", "sound": sound}));
     call
 }
 
@@ -743,24 +744,24 @@ fn a_line_with_normal_sound_is_treated_as_one_whose_sound_nobody_knows() {
 /// One ear is enough for a value that sounds like no other one, but not when it was hard to hear.
 #[test]
 fn one_ear_is_not_enough_for_bad_sound() {
-    let line = "We can pay 3,000 riyals first";
+    let line = "Can you do it for 6,000?";
     for sound in [None, Some("normal")].into_iter().chain(HARD_TO_HEAR.map(Some)) {
         let is_bad = sound.is_some_and(|sound| sound != "normal");
         // Nobody can hear it again.
         let mut call = sounded(line, sound);
         call.put(2_500, "not_heard_again", json!({"line_id": "them-1", "why": "no_ear"}));
-        assert_eq!(seen(&call, "amount").1, if is_bad { "not_checked" } else { "clear" }, "{sound:?}");
+        assert_eq!(seen(&call, "number").1, if is_bad { "not_checked" } else { "clear" }, "{sound:?}");
         // Ear 2 is late.
         let mut call = sounded(line, sound);
         call.until(4_000);
-        assert_eq!(seen(&call, "amount").1, if is_bad { "held" } else { "clear" }, "{sound:?}");
+        assert_eq!(seen(&call, "number").1, if is_bad { "held" } else { "clear" }, "{sound:?}");
         // Somebody calls it clear whom only one ear stands behind.
         if is_bad {
-            let now = fact(&call, "amount").clone();
-            let alone = json!({"id": now["id"], "kind": "amount", "value": now["value"], "unit": now["unit"], "state": "clear", "ears": 1, "tries": 0,
+            let now = fact(&call, "number").clone();
+            let alone = json!({"id": now["id"], "kind": "number", "value": now["value"], "state": "clear", "ears": 1, "tries": 0,
                 "in_heard": now["in_heard"], "in_shown": now["in_shown"], "readings": now["readings"]});
             call.put(4_100, "fact", json!({"line_id": "them-1", "made_from": line, "round": 1, "by": "ears", "fact": alone}));
-            assert_eq!(seen(&call, "amount").1, "held", "{sound:?}");
+            assert_eq!(seen(&call, "number").1, "held", "{sound:?}");
         }
     }
 }
