@@ -119,6 +119,13 @@ pub fn input_devices() -> Vec<super::InputDevice> {
     unsafe { input_devices_inner() }
 }
 
+/// How many samples a second the input device sends (its nominal rate).
+pub fn mic_rate(uid: &str) -> Option<u32> {
+    // SAFETY: plain property reads of the device.
+    let rate = unsafe { get_f64(device_with_uid(uid)?, kAudioDevicePropertyNominalSampleRate) }?;
+    (rate > 0.0).then_some(rate as u32)
+}
+
 /// The system's default output device (V23-25's headphones; a call app's own speaker choice can differ): its name, what
 /// it is from its transport type and, built in, its data source (the headphone jack or the speakers), and Bluetooth
 /// from its transport (else its name).

@@ -63,9 +63,9 @@ describe("a page without a mistake", { concurrency: 3 }, () => {
     assert.deepEqual(await everything(lang, "", { engine: "webkit" }), []);
   });
 
-  const HARMLESS = ["window-turns-itself", "cut-by-the-page-around", "hidden-field-below-a-window-that-never-scrolls", "said-to-everybody", "proof-is-a-date", "words-of-its-own", "closes-when-left", "card-shows-it", "words-at-the-windows-edge", "two-people-side-by-side", "two-full-names", "price-in-arabic-digits", "wave-under-a-word", "teal-card", "field-with-words", "opened-over-a-button", "a-name-of-three-words", "a-ring-of-shadow", "busy", "said-or-own"];
+  const HARMLESS = ["window-turns-itself", "cut-by-the-page-around", "hidden-field-below-a-window-that-never-scrolls", "said-to-everybody", "proof-is-a-date", "words-of-its-own", "closes-when-left", "card-shows-it", "words-at-the-windows-edge", "two-people-side-by-side", "two-full-names", "price-in-arabic-digits", "wave-under-a-word", "teal-card", "field-with-words", "opened-over-a-button", "a-name-of-three-words", "a-ring-of-shadow", "busy", "said-or-own", "arrows-go-on", "note-under-an-urdu-line"];
   for (const harmless of HARMLESS) it(`gives nothing for "${harmless}", which only looks like a mistake`, async () => {
-    for (const lang of ["en", "ur"]) assert.deepEqual(await everything(lang, harmless, { keys: ["closes-when-left", "card-shows-it", "a-ring-of-shadow"].includes(harmless) }), []);
+    for (const lang of ["en", "ur"]) assert.deepEqual(await everything(lang, harmless, { keys: ["closes-when-left", "card-shows-it", "a-ring-of-shadow", "arrows-go-on"].includes(harmless) }), []);
   });
 
   it("has every harmless one of the page in this list", async () => {
@@ -99,6 +99,7 @@ const MISTAKES = [
   ["page-not-turned", "ur", /the page reads ltr, not rtl/],
   ["urdu-in-arabic-face", "en", /Urdu that is said, not in Nastaliq: "“چالیس/],
   ["line-in-menu-face", "ur", /Urdu that is said, not in Nastaliq: "ٹھیک/],
+  ["note-in-line-face", "ur", /the window's own Urdu in Nastaliq: "صاف/],
   ["menu-in-line-face", "ur", /the window's own Urdu in Nastaliq: "اب تک/],
   ["urdu-in-two-faces", "en", /Urdu in two faces: "ٹھیک/],
   ["system-letters", "en", /letters from the system's font Courier/],
@@ -126,6 +127,7 @@ const MISTAKES = [
   ["wrong-voice", "en", /"Is that right, 50% first\?" is read in the Urdu voice/],
   ["name-is-another", "en", /label-content-name-mismatch/],
   ["tab-misses", "en", /the keyboard does not reach "Back"/, true],
+  ["arrows-miss-one", "en", /the keyboard does not reach "Hear it again 2"/, true],
   ["focus-not-seen", "en", /nothing shows that the keyboard is on "Back"/, true],
   ["focus-in-the-colour-of-the-page", "en", /nothing shows that the keyboard is on "Back"/, true],
   ["focus-is-a-shadow-that-was-there", "en", /nothing shows that the keyboard is on "Back"/, true],

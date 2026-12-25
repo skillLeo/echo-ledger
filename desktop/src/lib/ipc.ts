@@ -422,7 +422,7 @@ export interface CoreSentence {
   values: Record<string, string | string[]>;
 }
 export interface ReadyCheck {
-  id: "account" | "microphone" | "microphone_permission" | "other_side" | "detection" | "shortcuts" | "overlay_protection";
+  id: "account" | "microphone" | "headset" | "microphone_permission" | "other_side" | "detection" | "shortcuts" | "overlay_protection";
   label: string;
   ok: boolean;
   detail: string | null;
