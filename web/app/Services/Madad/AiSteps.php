@@ -30,6 +30,9 @@ final class AiSteps
     /** They are read while they are written: the time limit is that of the first words. */
     public const FIRST_WORDS = ['sentence', 'short_reply'];
 
+    /** Their model has a fast way: the answer comes sooner and costs twice as much. Off until somebody switches it on. */
+    public const FAST = ['sentence'];
+
     /** What can be missing in a row. `on` is the switch itself. */
     public const PARTS = ['known', 'model', 'timeout_ms', 'most_asks', 'most_cents', 'on'];
 
@@ -66,7 +69,7 @@ final class AiSteps
      * One row, or null for a kind nobody knows. `models` are asked one after the other: the second only when the first has no
      * answer that can be used.
      *
-     * @return array{id: string, name: string, models: list<string>, on: bool, timeout_ms: int|null, most_asks: int|null, most_cents: int|null, by: int|null, at: string|null}|null
+     * @return array{id: string, name: string, models: list<string>, on: bool, timeout_ms: int|null, most_asks: int|null, most_cents: int|null, fast: bool, by: int|null, at: string|null}|null
      */
     public function row(string $id): ?array
     {
@@ -82,6 +85,7 @@ final class AiSteps
             'models' => array_values(array_filter((array) ($this->start($id)['models'] ?? []), 'is_string')),
             'on' => ($saved['on'] ?? false) === true,
             ...self::limits($id, $saved),
+            'fast' => in_array($id, self::FAST, true) && ($saved['fast'] ?? false) === true,
             'by' => is_int($saved['by'] ?? null) ? $saved['by'] : null,
             'at' => is_string($saved['at'] ?? null) && strtotime($saved['at']) !== false ? Carbon::parse($saved['at'])->toIso8601String() : null,
         ];
@@ -120,16 +124,16 @@ final class AiSteps
         return array_values(array_filter(self::PARTS, static fn (string $part): bool => ! $there[$part]));
     }
 
-    public function set(string $id, bool $on, int $timeoutMs, int $asks, int $cents, int $by): void
+    public function set(string $id, bool $on, int $timeoutMs, int $asks, int $cents, int $by, bool $fast = false): void
     {
         $limits = self::limits($id, ['timeout_ms' => $timeoutMs, 'most_asks' => $asks, 'most_cents' => $cents]);
-        $this->settings->set(self::SAVED.$id, ['on' => $on, ...$limits, 'by' => $by, 'at' => now()->toIso8601String()]);
+        $this->settings->set(self::SAVED.$id, ['on' => $on, ...$limits, 'fast' => $fast && in_array($id, self::FAST, true), 'by' => $by, 'at' => now()->toIso8601String()]);
     }
 
     /**
      * What the relay may ask now, by kind. What is not named is off.
      *
-     * @return array<string, array{models: list<string>, timeout_ms: int|null, most_asks: int|null, most_cents: int|null}>
+     * @return array<string, array{models: list<string>, timeout_ms: int|null, most_asks: int|null, most_cents: int|null, fast?: true}>
      */
     public function give(): array
     {
@@ -154,7 +158,7 @@ final class AiSteps
      * @param  int  $asks  how often this call was asked for this before
      * @param  float  $cents  what that has cost
      * @param  float  $next  the most this question can cost
-     * @return array{models: list<string>, timeout_ms: int|null, most_asks: int|null, most_cents: int|null}|null
+     * @return array{models: list<string>, timeout_ms: int|null, most_asks: int|null, most_cents: int|null, fast?: true}|null
      */
     public function ask(string $id, int $asks, float $cents, float $next): ?array
     {
@@ -186,11 +190,11 @@ final class AiSteps
 
     /**
      * @param  array<string, mixed>  $row
-     * @return array{models: list<string>, timeout_ms: int|null, most_asks: int|null, most_cents: int|null}
+     * @return array{models: list<string>, timeout_ms: int|null, most_asks: int|null, most_cents: int|null, fast?: true}
      */
     private function asked(array $row): array
     {
-        return ['models' => $this->openModels($row['models']), 'timeout_ms' => $row['timeout_ms'], 'most_asks' => $row['most_asks'], 'most_cents' => $row['most_cents']];
+        return ['models' => $this->openModels($row['models']), 'timeout_ms' => $row['timeout_ms'], 'most_asks' => $row['most_asks'], 'most_cents' => $row['most_cents'], ...($row['fast'] ? ['fast' => true] : [])];
     }
 
     /** @return array<string, mixed> */
