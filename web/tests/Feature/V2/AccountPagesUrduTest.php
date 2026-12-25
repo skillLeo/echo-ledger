@@ -4,9 +4,12 @@ declare(strict_types=1);
 
 use App\Enums\WorkspaceRole;
 use App\Http\Middleware\VisitorLanguage;
+use App\Mail\EmailChangedMail;
 use App\Models\Plan;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Services\Accounts\DeviceSignIn;
+use App\Services\Accounts\EmailChange;
 use App\Services\Accounts\Invitations;
 use App\Services\Accounts\InviteLinks;
 use App\Services\Accounts\SignUp;
@@ -19,8 +22,8 @@ use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 require_once dirname(__DIR__).'/Accounts/Support/account_helpers.php';
 
 /*
- * BW-118: the pages a person can meet before the console, joining a team, accepting an invitation, deleting the account
- * and what Google sign-in answers, are in the reader's language: a visitor's (their browser's, or the one they picked),
+ * BW-118: the pages a person can meet before the console, joining a team, accepting an invitation, deleting the account,
+ * what Google sign-in answers, signing in a device and putting the old address back, are in the reader's language: a visitor's (their browser's, or the one they picked),
  * a signed-in person's own. In English they say what they said before.
  */
 
@@ -57,7 +60,7 @@ function expectAllUrdu(TestResponse $page): string
     preg_match('~<title>(.*?)</title>~s', (string) $page->getContent(), $title);
     $words = accountPageWords($page);
     foreach ([$words, str_replace(["\u{2068}", "\u{2069}"], '', html_entity_decode($title[1] ?? '', ENT_QUOTES))] as $text) {
-        $left = (string) preg_replace('/\S+@\S+|https?:\S+|EchoLedger|Omar Owner|Acme|Google/u', '', $text);
+        $left = (string) preg_replace('/\S+@\S+|https?:\S+|EchoLedger|Omar Owner|Acme|Google|Windows/u', '', $text);
         expect($text)->toMatch('/\p{Arabic}/u')->and(preg_match_all('/[A-Za-z]{2,}/', $left, $english))->toBe(0, implode(' ', $english[0]));
     }
 
@@ -72,6 +75,22 @@ function accountPagesTeam(): array
     $team->forceFill(['name' => 'Acme'])->save();
 
     return [$owner, $team];
+}
+
+/** What the app on a Windows computer named [$name] opens in the browser. @return array<string, string> */
+function accountPagesDevice(string $name): array
+{
+    return ['code_challenge' => str_repeat('A', 43), 'code_challenge_method' => 'S256', 'state' => 's', 'redirect_uri' => DeviceSignIn::REDIRECT_URI, 'name' => $name, 'platform' => 'windows'];
+}
+
+/** The link that the old address gets when [$user]'s address changes. */
+function accountPagesRestoreLink(User $user, string $new): string
+{
+    $old = $user->email;
+    $user->forceFill(['email' => $new])->save();
+    app(EmailChange::class)->tellOldAddress($user, $old);
+
+    return (string) Mail::queued(EmailChangedMail::class)->last()->restoreUrl;
 }
 
 it('invites to a team in Urdu: a visitor whose browser asks for it, someone signed in, and a member', function () {
@@ -140,6 +159,52 @@ it('answers a Google sign-in in Urdu: cancelled, and the step that links it', fu
     expect(expectAllUrdu($this->post(route('auth.google.confirm.store'), ['password' => 'wrong'], ['Accept-Language' => 'ur'])->assertOk()))->toContain('یہ پاس ورڈ غلط ہے۔');
 });
 
+it('signs in a device in Urdu: the question, a wrong password, an account that cannot, and a broken link', function () {
+    $user = accountPagesReader('ur', ['email' => 'reader@example.test', 'password' => 'right-password-1']);
+    Workspace::query()->whereKey($user->current_workspace_id)->update(['name' => 'Acme']);
+    $page = route('device.sign-in', $device = accountPagesDevice('دفتر کا لیپ ٹاپ'));
+    $this->actingAs($user, 'web');
+    expect(expectAllUrdu($this->get($page)->assertOk()))->toContain('دفتر کا لیپ ٹاپ پر EchoLedger کو سائن اِن کریں؟')
+        ->toContain('دفتر کا لیپ ٹاپ (Windows) پر EchoLedger ایپ reader@example.test سے سائن اِن ہو گی اور Acme میں ریکارڈ کرے گی۔')
+        ->toContain('اکاؤنٹ ← ڈیوائسز');
+    $this->post(route('device.sign-in.approve'), [...$device, 'proof' => 'wrong'])->assertRedirect($page);
+    expect(expectAllUrdu($this->get($page)->assertOk()))->toContain('یہ پاس ورڈ غلط ہے۔');
+
+    $user->forceFill(['email_verified_at' => null])->save();
+    expect(expectAllUrdu($this->get($page)->assertForbidden()))->toContain('یہ اکاؤنٹ کسی ڈیوائس کو سائن اِن نہیں کر سکتا')->toContain('پہلے اپنی ای میل کی تصدیق کریں:');
+    expect(expectAllUrdu($this->post(route('device.sign-in.approve'), $device)->assertForbidden()))->toContain('یہ ڈیوائس سائن اِن نہیں ہو سکتی');
+
+    app('auth')->forgetGuards();
+    expect(expectAllUrdu($this->get('/device/sign-in', ['Accept-Language' => 'ur'])->assertStatus(400)))->toContain('EchoLedger ایپ سے سائن اِن دوبارہ شروع کریں۔');
+});
+
+it('puts the old address back in Urdu: the question, what happened, and a link that was used', function () {
+    $url = accountPagesRestoreLink(Fx::user(['email' => 'farah@example.test']), 'new@example.test');
+    $urdu = ['Accept-Language' => 'ur'];
+
+    expect(expectAllUrdu($this->get($url, $urdu)->assertOk()))->toContain('اکاؤنٹ واپس f…@example.test پر آ جاتا ہے۔')->toContain('واپس لگائیں اور ہر جگہ سے سائن آؤٹ کریں');
+    expect(expectAllUrdu($this->post($url, [], $urdu)->assertOk()))->toContain('آپ کا پتا واپس لگ گیا')->toContain('اکاؤنٹ دوبارہ f…@example.test استعمال کرتا ہے');
+    expect(expectAllUrdu($this->get($url, $urdu)->assertStatus(410)))->toContain('یہ لنک اب کام نہیں کرتا')->toContain('سائن اِن پر جائیں');
+});
+
+it('says the same as before in English when a device signs in and when the old address comes back', function () {
+    $user = accountPagesReader('en', ['email' => 'reader@example.test', 'password' => 'right-password-1']);
+    Workspace::query()->whereKey($user->current_workspace_id)->update(['name' => 'Acme']);
+    $page = route('device.sign-in', accountPagesDevice('Work laptop'));
+    expect(accountPageWords($this->actingAs($user, 'web')->get($page)->assertOk()))->toBe('Sign in EchoLedger on Work laptop? The EchoLedger app on Work laptop (Windows) will sign in as reader@example.test and record into Acme. '
+        .'Approve only if you started this sign-in in the app yourself, just now. You can revoke the device at any time under Account → Devices. Your password Sign in Cancel Not you? Use another account');
+    $user->forceFill(['email_verified_at' => null])->save();
+    expect(accountPageWords($this->get($page)->assertForbidden()))->toBe('This account cannot sign in a device Confirm your email first: open the link in the email the console sent you. Open the console');
+    app('auth')->forgetGuards();
+    expect(accountPageWords($this->get('/device/sign-in')->assertStatus(400)))->toBe('This sign-in link is not valid Start the sign-in again from the EchoLedger app.');
+
+    $url = accountPagesRestoreLink(Fx::user(['email' => 'farah@example.test']), 'new@example.test');
+    expect(accountPageWords($this->get($url)->assertOk()))->toBe('Put your address back? The account goes back to f…@example.test. Every phone, computer and browser signed in to it is signed out, its password stops working '
+        .'(we email f…@example.test a link to choose a new one), and two-step sign-in, passkeys and Google added since the change are removed. Put it back and sign out everywhere');
+    expect(accountPageWords($this->post($url)->assertOk()))->toBe('Your address is back The account uses f…@example.test again and is signed out everywhere. Its password no longer works: open the email we just sent there to choose a new one. Go to sign in');
+    expect(accountPageWords($this->get($url)->assertStatus(410)))->toBe('This link no longer works The address was put back already, or the 7 days are over. Sign in, or use "Forgot password?" on the sign-in page. Go to sign in');
+});
+
 it('says the same as before in English', function () {
     app(SettingsRepository::class)->set('signup.mode', SignUp::ANYONE);
     [$owner, $team] = accountPagesTeam();
@@ -168,4 +233,7 @@ it('keeps a name with markup in it as text', function () {
     $this->actingAs(accountPagesReader('ur', ['email' => 'guest@example.test']), 'web');
 
     expect((string) $this->get($url)->assertOk()->getContent())->not->toContain('<img src=x')->toContain('&lt;img src=x onerror=alert(1)&gt; :email');
+    // A device names itself, and its name stands inside markup.
+    expect((string) $this->get(route('device.sign-in', accountPagesDevice('<img src=x onerror=alert(2)> :workspace')))->assertOk()->getContent())
+        ->not->toContain('<img src=x')->toContain('&lt;img src=x onerror=alert(2)&gt;');
 });
