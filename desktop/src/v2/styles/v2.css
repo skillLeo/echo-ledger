@@ -4111,6 +4111,8 @@ button.el-row__label:hover { color: var(--el-role-text-primary); }
 .el-submission__head { display: flex; align-items: flex-start; gap: var(--el-space-12); }
 .el-submission__who { display: flex; flex-direction: column; gap: var(--el-space-2); flex: 1; min-inline-size: 0; }
 .el-submission__who > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Show more under a cut message: close below it, the button's words in line with the message's. */
+.el-submission__whole { margin-block-start: calc(-1 * var(--el-space-8)); margin-inline-start: calc(-1 * var(--el-space-8)); }
 .el-submission__group { display: flex; flex-direction: column; gap: var(--el-space-4); }
 .el-submission__group > h4 { display: flex; align-items: center; gap: var(--el-space-8); margin: 0; }
 .el-submission__parts {
@@ -4140,9 +4142,15 @@ button.el-submission__part-main:hover .el-submission__part-name { text-decoratio
 .el-message :where(h3) { font-size: var(--el-text-body-strong-size); font-weight: var(--el-text-body-strong-weight); }
 .el-message ul { padding-inline-start: var(--el-space-20); list-style: disc; }
 .el-message ol { padding-inline-start: var(--el-space-20); list-style: decimal; }
+/* An item's or a cell's words stand at its number or edge, also when they read the other way (the server gives an Urdu or
+   Arabic list and table dir="rtl", with all in it). */
+.el-message :is(li, td, th)[dir="rtl"] > p { text-align: right; }
+.el-message :is(ul, ol, table):not([dir="rtl"]) :is(li, td, th):not([dir="rtl"]) > p { text-align: left; }
 .el-message :where(blockquote) { padding-inline-start: var(--el-space-12); border-inline-start: var(--el-space-2) solid var(--el-role-border-strong); color: var(--el-role-text-secondary); }
-.el-message :where(table) { border-collapse: collapse; }
-.el-message :where(th, td) { padding: var(--el-space-4) var(--el-space-8); border: var(--el-border-hairline) solid var(--el-role-border-default); text-align: start; }
+/* A wide table scrolls inside its card, its columns never narrower than their longest word (the message's own words may
+   break anywhere, which made columns of single letters). */
+.el-message :where(table) { display: block; max-inline-size: 100%; overflow-x: auto; border-collapse: collapse; }
+.el-message :where(th, td) { padding: var(--el-space-4) var(--el-space-8); border: var(--el-border-hairline) solid var(--el-role-border-default); text-align: start; overflow-wrap: break-word; }
 .el-message :where(th) { background: var(--el-role-bg-subtle); }
 .msg-link { color: var(--el-role-accent-text); text-decoration: underline; cursor: pointer; }
 .msg-size-small { font-size: var(--el-text-caption-size); }

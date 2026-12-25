@@ -3787,6 +3787,14 @@ pub async fn request_submissions(state: State<'_, AppState>, client_id: Option<S
     when_available(state.api()?.request_submissions(&query).await)
 }
 
+/// One submission by itself, its message always whole: the list cuts a very long one (`message_cut`, 2.0.0-cn), and
+/// the window reads it here when it is opened or copied.
+#[tauri::command]
+pub async fn request_submission(state: State<'_, AppState>, id: String) -> AppResult<serde_json::Value> {
+    ensure_unlocked(&state)?;
+    state.api()?.request_submission(crate::sharing::submission_id(&id)?).await
+}
+
 /// Moves a submission, or only the parts named, into a project (none: back to the submission; a recording to the
 /// Inbox). The answer is the submission as it now is.
 #[tauri::command]
