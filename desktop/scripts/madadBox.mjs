@@ -1,11 +1,13 @@
 // The caption box of the call window (flag md_window): pictures of it, and the measures that nothing in it jumps.
 //   node scripts/madadBox.mjs shots <outdir> --call=<saved call> --at=<ms>[,…] [--langs=en,ar,ur] [--layouts=split,column,focus]
-//   node scripts/madadBox.mjs calm  [--call=<saved call>[,…]] [--from=<ms>] [--seconds=30] [--speed=1] [--reading]
+//   node scripts/madadBox.mjs calm  [--call=<saved call>[,…]] [--from=150000] [--seconds=30] [--speed=1] [--reading]
 //   node scripts/madadBox.mjs long  [--seconds=60]: three hours of made-up talk in that time, with the memory it takes
 // All: [--engines=webkit,chromium] [--themes=dark,light] [--size=1440x534] [--css=<styles to try>] [--name=<end of the
 // file names>]. A saved call is a .jsonl of the pretend call (its first line says what it is); without one the made-up
-// call of the store's tests is played. calm --one: one page after the other, for the times. calm --reading: the reader
-// has scrolled up, so nothing at all may move.
+// call of the store's tests is played. calm opens the window in the middle of the call, with more lines than the page
+// holds, plays on from there, and ends with 1 when a row came down or jumped, a word moved, or the box left the newest
+// words by itself. calm --one: one page after the other, for the times. calm --reading: the reader has scrolled up, so
+// nothing at all may move.
 import { createServer } from "vite";
 import { chromium, webkit } from "playwright";
 import { mkdir, readFile } from "node:fs/promises";
@@ -40,6 +42,7 @@ const server = await createServer({ root: desktop, logLevel: "error", server: { 
 await server.listen();
 const base = server.resolvedUrls.local[0];
 const errors = [];
+let failed = false;
 
 async function open(browser, engine, query, options) {
   const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1.5, ...options });
@@ -70,36 +73,39 @@ const part = (sorted, share) => sorted[Math.min(sorted.length - 1, Math.floor(so
 async function calm(engine, browser) {
   const seconds = Number(arg("seconds", "30")[0]);
   const speed = Number(arg("speed", "1")[0]);
-  const from = Number(arg("from", "0")[0]);
+  const from = Number(arg("from", "150000")[0]);
   const all = calls.length ? calls : [{ name: "made", messages: null }];
   await each(all.flatMap((call) => layouts.map((layout) => ({ call, layout }))), async ({ call, layout }) => {
     const lang = call.messages ? langsOf(call)[0] : "en";
     const page = await open(browser, engine, `lang=${lang}&theme=dark&layout=${layout}`, {});
-    await page.evaluate(async ({ messages, from, seconds, speed }) => {
+    await page.evaluate(async ({ messages, from, seconds, speed, isReading }) => {
       const { box } = window;
       box.list = messages ?? box.made({ minutes: Math.ceil((from / 1000 + seconds * speed) / 60) + 1, facts: true });
-      box.push(box.list.filter((message) => message.at_ms <= from));
+      if (!isReading) box.watch();
+      box.join(box.list.filter((message) => message.at_ms <= from));
       await new Promise((done) => setTimeout(done, 500));
-    }, { messages: call.messages, from, seconds, speed });
+    }, { messages: call.messages, from, seconds, speed, isReading });
     if (isReading) for (const column of await page.locator(".mdb-box").all()) {
       await column.hover();
       await page.mouse.wheel(0, -700);
       await page.waitForTimeout(400);
     }
-    const seen = await page.evaluate(async ({ from, seconds, speed }) => {
+    const seen = await page.evaluate(async ({ from, seconds, speed, isReading }) => {
       const { box } = window;
       const { list } = box;
       box.busy.length = 0;
-      box.watch();
+      if (isReading) box.watch();
       await box.play(list, from, from + seconds * 1000 * speed, speed);
       await new Promise((done) => setTimeout(done, 400));
       box.stop();
-      return { ...box.seen, busy: [...box.busy], skipped: box.store.skipped() };
-    }, { from, seconds, speed });
+      return { ...box.seen, busy: [...box.busy], skipped: box.store.skipped(), count: box.store.lists.all.ids().length };
+    }, { from, seconds, speed, isReading });
+    if (isReading) seen.off.length = 0;
+    failed ||= seen.down.length + seen.jumps.length + seen.words.length + seen.off.length > 0;
     const busy = seen.busy.sort((a, b) => a - b);
     const frames = seen.frames.sort((a, b) => a - b);
-    console.log(`${engine} ${call.name} ${layout}: down ${seen.down.length}, jumps ${seen.jumps.length}, words moved ${seen.words.length} (and ${seen.across} that run the other way), moving frames ${seen.moves} of ${frames.length}; paint ms median ${part(busy, 0.5)} p95 ${part(busy, 0.95)} longest ${part(busy, 1)} (${busy.length}); frame ms median ${part(frames, 0.5)} p99 ${part(frames, 0.99)} longest ${part(frames, 1)}; lines in the page ${seen.lines}; skipped ${seen.skipped}`);
-    for (const [name, list] of [["down", seen.down], ["jump", seen.jumps], ["word", seen.words]]) for (const one of list.slice(0, 6)) console.log(`   ${name}: ${one}`);
+    console.log(`${engine} ${call.name} ${layout}, ${seen.count} lines: down ${seen.down.length}, jumps ${seen.jumps.length}, off the end ${seen.off.length}, words moved ${seen.words.length} (and ${seen.across} that run the other way), moving frames ${seen.moves} of ${frames.length}; paint ms median ${part(busy, 0.5)} p95 ${part(busy, 0.95)} longest ${part(busy, 1)} (${busy.length}); frame ms median ${part(frames, 0.5)} p99 ${part(frames, 0.99)} longest ${part(frames, 1)}; lines in the page ${seen.lines}; skipped ${seen.skipped}`);
+    for (const [name, list] of [["down", seen.down], ["jump", seen.jumps], ["off", seen.off], ["word", seen.words]]) for (const one of list.slice(0, 6)) console.log(`   ${name}: ${one}`);
     await page.close();
   });
 }
@@ -117,7 +123,7 @@ async function long(engine, browser) {
     for (let part = 0; part < HOURS * 6; part++) {
       const [from, to] = [part * 600_000, (part + 1) * 600_000];
       box.busy.length = 0;
-      await box.play(list, from, to, (HOURS * 3600) / seconds, true);
+      await box.play(list, from, to, (HOURS * 3600) / seconds);
       window.gc?.();
       const busy = [...box.busy].sort((a, b) => a - b);
       out.push(`${(part + 1) * 10} min: ${box.store.lists.all.ids().length} lines, ${document.querySelectorAll("*").length} elements, ${performance.memory ? `${(performance.memory.usedJSHeapSize / 1048576).toFixed(1)} MB, ` : ""}paint ms median ${busy[busy.length >> 1]?.toFixed(1)} longest ${busy[busy.length - 1]?.toFixed(1)}`);
@@ -141,4 +147,4 @@ try {
   await server.close();
 }
 for (const error of [...new Set(errors)].slice(0, 5)) console.log(`error: ${error}`);
-process.exitCode = errors.length ? 1 : 0;
+process.exitCode = errors.length || failed ? 1 : 0;

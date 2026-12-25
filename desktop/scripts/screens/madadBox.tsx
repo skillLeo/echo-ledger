@@ -9,7 +9,7 @@ import { CaptionBox, type CaptionBoxProps } from "../../src/madad/captions/Capti
 import type { CallEvent } from "../../src/madad/store/events";
 import { LineStoreProvider } from "../../src/madad/store/hooks";
 import { browserClock, createLineStore } from "../../src/madad/store/lineStore";
-import { fastCall } from "../../src/madad/store/testCall";
+import { fastCall, snapshotParts } from "../../src/madad/store/testCall";
 import type { WindowLang } from "../../src/madad/words";
 import { watchBox } from "./madadBoxWatch";
 import "./madadBox.css";
@@ -54,13 +54,20 @@ const box = {
   made: fastCall,
   props: (next: Partial<CaptionBoxProps>) => give(next),
   push: (messages: CallEvent[]) => messages.forEach((message) => store.push(message)),
+  /** The window is opened in the middle of the call: everything until then comes at once, as the recording app sends it. */
+  join: (messages: CallEvent[]) => {
+    const { seq, at_ms, call } = messages[messages.length - 1];
+    const before = createLineStore();
+    messages.forEach(before.push);
+    const { state, agreed = { state: "draft", items: [] }, card = null, say = null } = before.call();
+    const lines = before.lists.all.ids().map((id) => before.line(id)!).filter((line) => !line.gone).map(({ record }) => record);
+    snapshotParts(lines, { call: state!, agreed, card, say } as Parameters<typeof snapshotParts>[1], { seq, at_ms }).forEach((part) => store.push({ ...part, call }));
+  },
   /** What is played. */
   list: [] as CallEvent[],
-  /** Plays the part from `from` to `to` as fast as it was said, or `speed` times as fast. Everything before comes at
-   *  once, unless it goes `on` from there. */
-  play: (messages: CallEvent[], from: number, to: number, speed = 1, on = false) => new Promise<void>((resolve) => {
+  /** Plays the part from `from` to `to` as fast as it was said, or `speed` times as fast. */
+  play: (messages: CallEvent[], from: number, to: number, speed = 1) => new Promise<void>((resolve) => {
     let next = messages.findIndex((message) => message.at_ms > from);
-    if (!on) box.push(messages.slice(0, next < 0 ? undefined : next));
     const start = performance.now();
     const step = (now: number) => {
       const until = Math.min(to, from + (now - start) * speed);
@@ -72,7 +79,7 @@ const box = {
   }),
   watch: () => { stop = watchBox(box.seen); },
   stop: () => stop(),
-  seen: { frames: [] as number[], down: [] as string[], jumps: [] as string[], moves: 0, words: [] as string[], across: 0, lines: 0 },
+  seen: { frames: [] as number[], down: [] as string[], jumps: [] as string[], off: [] as string[], moves: 0, words: [] as string[], across: 0, lines: 0 },
 };
 export type BoxPage = typeof box;
 (window as unknown as { box: BoxPage }).box = box;
