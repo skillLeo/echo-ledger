@@ -74,6 +74,7 @@ it('asks "Confirm it\'s you" first and changes nothing without it', function (ar
 
 it('leaves the switch as it is when the page is saved for another reason', function (array $stored) {
     app(SettingsRepository::class)->set('routing.open_premium_for', $stored);
+    WebProof::remember();
 
     Livewire::test(Settings::class)->set('data.retention_days', 60)->call('save')->assertHasNoFormErrors()->assertNotified('Settings saved');
 
