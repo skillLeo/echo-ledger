@@ -65,6 +65,7 @@ class LabelEditorTest : ScreenTest() {
     private fun seed(lists: String = listsJson, count: Int = 2) {
         runBlocking { app.pairLocally(server) }
         vm.updateSettings { it.copy(uiFlags = it.uiFlags + (UiFlags.LABELS_V2 to true)) }
+        pumpUntil("the flag") { vm.settings.value.uiFlags[UiFlags.LABELS_V2] == true }
         server.on("*", ".*", FakeServer.json(404, """{"message":"Not found","code":"not_found"}"""))
         server.on(
             "GET",

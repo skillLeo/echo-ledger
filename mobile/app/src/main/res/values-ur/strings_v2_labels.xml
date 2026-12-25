@@ -24,4 +24,6 @@
         <item quantity="one">%1$d لیبل شامل ہو گیا</item>
         <item quantity="other">%1$d لیبل شامل ہو گئے</item>
     </plurals>
+    <string name="v2_lb_search">لیبل تلاش کریں یا بنائیں</string>
+    <string name="v2_lb_create_named">لیبل “%1$s” بنائیں</string>
 </resources>
