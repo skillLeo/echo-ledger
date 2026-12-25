@@ -23,6 +23,10 @@ const NOBODY_ELSE = { HTTPS_PROXY: 'http://127.0.0.1:9', HTTP_PROXY: 'http://127
 
 const run = promisify(execFile);
 
+/** The rules of the lines read their tables with the first line of a call. Built without this it takes them 0.4 s, and that
+ * line is over before its second ear is back. The app that people get is built like this in all its parts. */
+const QUICK = ['madad-core', 'madad-record'].flatMap((name) => ['--config', `profile.dev.package.${name}.opt-level=3`]);
+
 async function freePort() {
   const server = createServer();
   await new Promise((ready, failed) => server.once('error', failed).listen(0, '127.0.0.1', ready));
@@ -52,7 +56,7 @@ const json = async (url) => {
 export async function build() {
   const programs = [
     ['the relay', RELAY, ['build', '--locked']],
-    ["the app's core", APP, ['test', '--locked', '--no-run', '--test', APP_TEST]],
+    ["the app's core", APP, ['test', '--locked', ...QUICK, '--no-run', '--test', APP_TEST]],
   ];
   const broken = [];
   for (const [name, cwd, args] of programs) {
@@ -225,11 +229,11 @@ export class Machine {
     writeFileSync(plan, JSON.stringify({
       server: `http://127.0.0.1:${ports.server}`, relay: `127.0.0.1:${this.toRelay.port}`, companies: `127.0.0.1:${this.toSoniox.port}`, token: paired.token, project: paired.project, picks: Boolean(call.file),
       name: call.name, title: call.title, sides: call.sides, names: call.names, tapes: { me: join(folder, 'me.pcm'), them: join(folder, 'them.pcm') },
-      recording: join(folder, 'recording'), mutes, ...files,
+      recording: join(folder, 'recording'), mutes, commands: call.commands, ...files,
     }));
     const out = openSync(this.log('app'), 'a');
     // A group of its own, so that a computer that sleeps stops all of it.
-    this.app = spawn(CARGO, ['test', '--locked', '--test', APP_TEST, '--', '--nocapture'], { cwd: APP, stdio: ['ignore', out, out], detached: true, env: { ...process.env, ...NOBODY_ELSE, CARGO_NET_OFFLINE: 'true', MADAD_WHOLE_CALL: plan } });
+    this.app = spawn(CARGO, ['test', '--locked', ...QUICK, '--test', APP_TEST, '--', '--nocapture'], { cwd: APP, stdio: ['ignore', out, out], detached: true, env: { ...process.env, ...NOBODY_ELSE, CARGO_NET_OFFLINE: 'true', MADAD_WHOLE_CALL: plan } });
     const ended = new Promise((over, failed) => this.app.once('error', failed).once('exit', over));
     const playing = this.#happen(events, files.began, ended);
     const code = await ended;
@@ -261,6 +265,26 @@ export class Machine {
 
   stopRelay() {
     return this.#stop('relay');
+  }
+
+  /**
+   * The client's page of a saved agreement: our user makes its link, somebody else opens it and says yes there. Gives what
+   * each of them got.
+   */
+  async clientPage({ id }) {
+    const base = `http://127.0.0.1:${this.ports.server}`;
+    const made = await fetch(`${base}/api/madad/agreements/${id}/links`, {
+      method: 'POST', headers: { authorization: `Bearer ${this.paired.token}`, accept: 'application/json', 'content-type': 'application/json' }, body: JSON.stringify({ client_ref: 'whole-call-1' }),
+    });
+    const said = await made.json();
+    const url = JSON.stringify(said).match(/\/a\/([\w-]+)/)?.[0].replaceAll('\\', '');
+    if (!url) return { made: made.status, says: said.error ?? said.message ?? null };
+    const page = await fetch(base + url);
+    const shown = await page.text();
+    const field = (name) => shown.match(new RegExp(`name="${name}"[^>]*value="([^"]*)"`))?.[1] ?? '';
+    const cookie = page.headers.getSetCookie().map((one) => one.split(';')[0]).join('; ');
+    const answer = await fetch(base + url, { method: 'POST', redirect: 'manual', headers: { cookie }, body: new URLSearchParams({ answer: 'yes', fingerprint: field('fingerprint'), code: field('code') }) });
+    return { made: made.status, page: page.status, shown, answer: answer.status, headers: Object.fromEntries(page.headers) };
   }
 
   async stop() {

@@ -13,19 +13,20 @@ const LOUDER_BY = 1000;
 /** Opus makes a tone a little louder or quieter: up to 1.4% was seen. The lines are further apart than twice this. */
 const AFTER_OPUS = 0.03;
 const MOST_LINES = 16;
+const PRESSED_AFTER_MS = 2_000;
 
 /** The checking model at tools/madad-pretend-engines. */
 export const MODEL = 'claude-messages';
-/** Where the number of a line begins. */
 /** The engines that hear a line again, when the call names none: the one we have a key for. */
 const EARS = ['groq-whisper'];
 /** Asked about more of the call an engine gets 1.5 s more on both sides; the usual clip has 0.3 s (services/madad-engines). */
 const MORE_OF_THE_CALL_MS = 2_000;
+/** Where the number of a line begins. */
 const NUMBER = / (?:two|three|four|five|six|seven|eight|nine) thousand/;
 
 const HERE = new URL('./calls/', import.meta.url);
 /** Every call there is, the one with the faults first. */
-export const CALLS = ['ten-lines', 'wrong-price', 'doubts-en', 'doubts-ar', 'doubts-ur'];
+export const CALLS = ['ten-lines', 'wrong-price', 'agreed', 'doubts-en', 'doubts-ar', 'doubts-ur'];
 
 /** The call, each line with its number, its loudness and its place. */
 export function readCall(name) {
@@ -38,6 +39,8 @@ export function readCall(name) {
     at += line.ms + call.pause_ms;
     return { ...line, n: i + 1, loudness: (i + 1) * LOUDER_BY, start_ms, end_ms: start_ms + line.ms };
   });
+  // What our user presses after a line: it is settled by then, and nobody speaks yet.
+  call.commands = call.lines.filter((line) => line.then).map(({ then, end_ms }) => ({ command: then, at_ms: end_ms + PRESSED_AFTER_MS }));
   call.duration_ms = at - call.pause_ms + call.ends_ms;
   if (call.lines.some((line) => line.ms % 10) || call.lines.length > MOST_LINES) throw new Error(`${name}: a line lasts whole 10 ms, and there are at most ${MOST_LINES} of them`);
   return call;
