@@ -137,6 +137,8 @@ async fn help_me_brings_an_answer_to_their_newest_line() {
     assert_eq!((&say["item"]["purpose"], &say["item"]["command_id"], &say["item"]["why"]["line_id"]), (&json!("answer"), &json!("k-1"), &json!("them-1")));
     // A question in words is no wish for a sentence.
     command(&mut app, "say.ask", "k-2", json!({"text": "What did we agree?"})).await;
+    // And no name of a command goes on and on.
+    command(&mut app, "say.ask", &"k".repeat(101), json!({"text": ""})).await;
     app.stay(A_MOMENT).await;
     assert_eq!(world.model.wrote_for().len(), 1);
 }

@@ -55,6 +55,8 @@ use crate::provider::anthropic;
 const MOST_GONE: usize = 64;
 /// A command that comes a second time counts once, while it is among the newest.
 const MOST_COMMANDS: usize = 64;
+/// The app makes the name of a command itself. One that is longer is no name, and what it names is not done.
+const LONGEST_COMMAND_ID: usize = 100;
 /// The app says that the pack changed as often as it likes. The server is asked for it this seldom.
 const PACK_EVERY: Duration = Duration::from_secs(2);
 /// A file that was just opened does not wait for that, for so many of them in a row.
@@ -463,7 +465,7 @@ impl CallChecks {
     fn on_command(&mut self, command: &Command, at_ms: u64) {
         let word = |name: &str| command.data.get(name).and_then(Value::as_str);
         let command_id = command.command_id.clone();
-        if self.commands.contains(&command_id) {
+        if command_id.len() > LONGEST_COMMAND_ID || self.commands.contains(&command_id) {
             return;
         }
         if self.commands.len() >= MOST_COMMANDS {
