@@ -187,6 +187,12 @@ final class ValueGate
         return new Span($full, $quote->from, $quote->to);
     }
 
+    /** Whether what is claimed of this kind is a value: a condition or a promise has none. */
+    public static function isValue(string $kind): bool
+    {
+        return isset(self::WANTED[$kind]);
+    }
+
     /**
      * Where the values stand that a claim of this kind with this quote can mean, and where the others of their kind stand in
      * its line. Both are empty for a kind that has no value of its own.
