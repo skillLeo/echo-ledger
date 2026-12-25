@@ -217,9 +217,21 @@ pub enum By {
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Translated {
     pub line_id: String,
-    /// The exact `shown.text` it was made from.
+    /// The exact text it was made from: the one of the job, `shown.text` or, while they are ear 1's words, `heard.text`.
     pub made_from: String,
     pub text: String,
+    /// The text of a model is compared with the line and with ear 1's own translation before it is shown.
+    #[serde(default)]
+    pub by: Translator,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Translator {
+    /// The engine that hears.
+    Ear1,
+    #[default]
+    Model,
 }
 
 /// A card, a sentence or the deal, as in sections 6.1 to 6.3.

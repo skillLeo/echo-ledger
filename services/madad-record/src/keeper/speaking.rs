@@ -1,0 +1,513 @@
+//! A line while it is spoken, and its end.
+
+use madad_core::settle::NOT_SURE;
+use serde::Serialize;
+
+use super::line::{KINDS, close_ranges, in_order, is_lang, is_speaker, matching, mend};
+use super::places::{fits, tidy, units, word_places};
+use super::row::{MOST_UNITS, Row};
+use super::translate::Trust;
+use super::{About, Entry, Keeper, Phase, Work, limit, place_of};
+use crate::facts::{self, HeardLine};
+use crate::input::{End, Gone, GoneReason, HeardWord, Relay, Words};
+use crate::output::{Job, SecondEar};
+use crate::record::{Captions, Checks, Ear, Fact, Heard, Line, Moment, Place, Shown, Side, State, Translation, TranslationState};
+
+/// At most 10 `line.words` a second for each side (contract, section 6), evenly.
+const BETWEEN_MS: u64 = 105;
+
+pub struct Speaking {
+    side: Side,
+    start_ms: u64,
+    /// Its place in `lines`, from its first message on.
+    line: Option<usize>,
+    words: Row,
+    /// Ear 1's own translation of it.
+    live: Row,
+    /// All words ear 1 has said so far, also one that still waits for its other half.
+    said: Vec<String>,
+    lang: Option<String>,
+    dialect: Option<String>,
+    speaker: Option<String>,
+    /// The first words of ear 1's text that stand in the line before this one already ([`Cut`]).
+    skip: Skip,
+    is_new: bool,
+    next_at: u64,
+    ends: Option<Ends>,
+}
+
+/// The line has to end here when ear 1 does not do it.
+#[derive(Clone, Copy)]
+struct Ends {
+    at: u64,
+    /// The recording's clock when ear 1 broke off.
+    end_ms: u64,
+    /// Words that still come do not change it: the contract gives a line 2 s after a pause.
+    for_sure: bool,
+}
+
+/// A line that ended here. Ear 1 does not know that and may go on with all its words from the start of that line.
+pub struct Cut {
+    end_ms: u64,
+    skip: Skip,
+}
+
+#[derive(Clone, Copy, Default)]
+struct Skip {
+    words: usize,
+    live: usize,
+}
+
+impl Speaking {
+    pub fn due(&self) -> Option<u64> {
+        let show = self.is_new.then_some(self.next_at);
+        [self.words.due(), self.live.due(), show, self.ends.map(|ends| ends.at)].into_iter().flatten().min()
+    }
+}
+
+/// Words without spaces around them, and none that is empty.
+fn clean(words: Vec<String>, skip: usize) -> Vec<String> {
+    words.iter().map(|word| tidy(word)).filter(|word| !word.is_empty()).skip(skip).collect()
+}
+
+impl Keeper {
+    /// More of the line that is being spoken.
+    pub(super) fn words(&mut self, words: Words) {
+        let side = place_of(words.side);
+        let now = self.now.steady_ms;
+        let mut speaking = match self.speaking[side].take() {
+            Some(speaking) => speaking,
+            None => self.start(words.side, words.start_ms),
+        };
+        let count = clean(words.fixed.clone(), 0).len();
+        let fixed = clean(words.fixed, speaking.skip.words);
+        let moving = clean(words.moving, speaking.skip.words.saturating_sub(count));
+        if fixed.is_empty() && moving.is_empty() {
+            // Nothing is said yet. A line that is there keeps its words.
+            self.speaking[side] = speaking.line.is_some().then_some(speaking);
+            return;
+        }
+        speaking.said = fixed.iter().chain(&moving).cloned().collect();
+        speaking.words.take(&fixed, &moving, now);
+        if let Some(live) = words.translation {
+            let count = clean(live.fixed.clone(), 0).len();
+            let fixed = clean(live.fixed, speaking.skip.live);
+            speaking.live.take(&fixed, &clean(live.moving, speaking.skip.live.saturating_sub(count)), now);
+        }
+        speaking.lang = words.lang.filter(|lang| is_lang(lang)).or(speaking.lang);
+        speaking.dialect = words.dialect.or(speaking.dialect);
+        speaking.speaker = words.speaker.filter(|name| is_speaker(name)).or(speaking.speaker);
+        speaking.ends = speaking.ends.filter(|ends| ends.for_sure);
+        self.speaking[side] = Some(speaking);
+    }
+
+    fn start(&self, side: Side, start_ms: u64) -> Speaking {
+        let goes_on = self.cut[place_of(side)].as_ref().filter(|cut| start_ms < cut.end_ms);
+        let start_ms = goes_on.map_or(start_ms, |cut| cut.end_ms).min(self.at_ms);
+        Speaking {
+            side,
+            start_ms,
+            line: None,
+            words: Row::default(),
+            live: Row::default(),
+            said: Vec::new(),
+            lang: None,
+            dialect: None,
+            speaker: None,
+            skip: goes_on.map(|cut| cut.skip).unwrap_or_default(),
+            is_new: false,
+            next_at: 0,
+            ends: (!self.is_heard()).then(|| self.ends(true)),
+        }
+    }
+
+    /// Whether ear 1 hears the call now.
+    pub(super) fn is_heard(&self) -> bool {
+        self.state.captions == Captions::On && matches!(self.state.state, Moment::Before | Moment::Live)
+    }
+
+    fn ends(&self, for_sure: bool) -> Ends {
+        Ends { at: self.now.steady_ms + limit::CUT, end_ms: self.at_ms, for_sure }
+    }
+
+    /// Ear 1 lost its connection on this side.
+    pub(super) fn broken(&mut self, side: Side) {
+        let ends = self.ends(false);
+        if let Some(speaking) = &mut self.speaking[place_of(side)] {
+            speaking.ends.get_or_insert(ends);
+        }
+    }
+
+    /// The call was paused or is over, or the captions stopped: no line may stay open.
+    pub(super) fn all_broken(&mut self) {
+        let ends = self.ends(true);
+        for speaking in self.speaking.iter_mut().flatten() {
+            speaking.ends = Some(speaking.ends.map_or(ends, |before| Ends { for_sure: true, ..before }));
+        }
+    }
+
+    /// Ends the line of one side now, with the words that are there.
+    pub(super) fn end_speaking(&mut self, side: usize) {
+        if let Some(speaking) = self.speaking[side].take() {
+            let end_ms = speaking.ends.map_or(self.at_ms, |ends| ends.end_ms);
+            self.end_here(speaking, end_ms);
+        }
+    }
+
+    /// Sends what is new in the line of one side, and ends it when its time is over.
+    pub(super) fn show(&mut self, side: usize) {
+        let now = self.now.steady_ms;
+        let Some(mut speaking) = self.speaking[side].take() else { return };
+        speaking.words.tick(now);
+        speaking.live.tick(now);
+        let (words, live) = (speaking.words.step(), speaking.live.step());
+        speaking.is_new |= words || (live && !speaking.words.text().is_empty());
+        if speaking.is_new && now >= speaking.next_at {
+            self.send_words(&mut speaking);
+        }
+        match speaking.ends {
+            Some(ends) if ends.at <= now => self.end_here(speaking, ends.end_ms),
+            _ => self.speaking[side] = Some(speaking),
+        }
+    }
+
+    fn send_words(&mut self, speaking: &mut Speaking) {
+        let i = self.line_of(speaking);
+        let entry = &self.lines[i];
+        let mut line = entry.line.clone();
+        line.lang.clone_from(&speaking.lang);
+        line.dialect.clone_from(&speaking.dialect);
+        line.speaker.clone_from(&speaking.speaker);
+        line.shown.text = speaking.words.text().to_string();
+        line.shown.stable = speaking.words.stable();
+        if let Some(translation) = &mut line.translation {
+            translation.text = speaking.live.text().to_string();
+            translation.stable = speaking.live.stable();
+        }
+        let lang = self.lang_of(&line);
+        let found = facts::moving(&line.shown.text, &lang, &self.names);
+        let found = found.into_iter().filter(|(kind, place)| KINDS.contains(&kind.as_str()) && fits(&line.shown.text, *place));
+        line.facts = self.with_ids(i, in_order(found.map(|(kind, place)| bare(kind, place)).collect()));
+        speaking.is_new = false;
+        speaking.next_at = self.now.steady_ms + BETWEEN_MS;
+        self.send_line(i, "line.words", line, About::default());
+    }
+
+    /// The place of the line in `lines`. A line that no reader has seen yet gets its number now.
+    fn line_of(&mut self, speaking: &mut Speaking) -> usize {
+        if let Some(i) = speaking.line {
+            return i;
+        }
+        let side = place_of(speaking.side);
+        self.newest[side] += 1;
+        let n = self.newest[side];
+        let name = ["me", "them", "both"][side];
+        let line = Line {
+            id: format!("{name}-{n}"),
+            side: speaking.side,
+            n,
+            rev: 0,
+            state: State::Moving,
+            start_ms: speaking.start_ms,
+            end_ms: None,
+            lang: None,
+            dialect: None,
+            speaker: None,
+            echo: false,
+            sound: None,
+            ears: 1,
+            ear2: None,
+            heard: None,
+            shown: Shown { text: String::new(), from: Ear::Ear1, names: false, corrected: false, stable: None },
+            translation: self
+                .needs_translation(speaking.side, speaking.lang.as_deref())
+                .map(|lang| Translation { lang, text: String::new(), state: TranslationState::Moving, stable: None, doubt: Vec::new() }),
+            facts: Vec::new(),
+        };
+        let i = self.lines.len();
+        self.by_id.insert(line.id.clone(), i);
+        self.lines.push(Entry {
+            line,
+            phase: Phase::Speaking,
+            highest: 0,
+            sounds: Vec::new(),
+            rounds: Vec::new(),
+            asked: Vec::new(),
+            waiting: Vec::new(),
+            plain: None,
+            trust: Trust::default(),
+            work: None,
+        });
+        speaking.line = Some(i);
+        i
+    }
+
+    /// Gives new facts their numbers. One that stands on the words of an older one is that one.
+    fn with_ids(&self, i: usize, mut facts: Vec<Fact>) -> Vec<Fact> {
+        let entry = &self.lines[i];
+        let old: Vec<(String, Place)> = entry.line.facts.iter().map(|fact| (fact.id.clone(), fact.in_shown)).collect();
+        let new: Vec<Place> = facts.iter().map(|fact| fact.in_shown).collect();
+        let mut next = entry.highest;
+        let mut ids = Vec::with_capacity(facts.len());
+        for known in matching(&old, &new) {
+            ids.push(known.unwrap_or_else(|| {
+                next += 1;
+                format!("{}/f{next}", entry.line.id)
+            }));
+        }
+        name_facts(&mut facts, &ids);
+        facts
+    }
+
+    /// The line is finished.
+    pub(super) fn end(&mut self, mut end: End) {
+        let side = place_of(end.side);
+        let speaking = self.speaking[side].take().unwrap_or_else(|| self.start(end.side, end.start_ms));
+        let all: Vec<&str> = end.text.split_whitespace().collect();
+        if end.words.len() == all.len() {
+            end.words.drain(..speaking.skip.words.min(all.len()));
+        } else if speaking.skip.words > 0 {
+            end.words.clear();
+        }
+        end.text = all.into_iter().skip(speaking.skip.words).collect::<Vec<_>>().join(" ");
+        if speaking.skip.live > 0 {
+            end.translation = end.translation.map(|text| text.split_whitespace().skip(speaking.skip.live).collect::<Vec<_>>().join(" "));
+        }
+        self.cut[side] = None;
+        self.finish(speaking, end);
+    }
+
+    /// Ear 1 did not end the line in time.
+    fn end_here(&mut self, speaking: Speaking, end_ms: u64) {
+        let skip = Skip { words: speaking.skip.words + speaking.said.len(), live: speaking.skip.live + speaking.live.text().split_whitespace().count() };
+        let end = End {
+            side: speaking.side,
+            start_ms: speaking.start_ms,
+            end_ms,
+            text: speaking.said.join(" "),
+            words: Vec::new(),
+            conf: None,
+            lang: None,
+            dialect: None,
+            speaker: None,
+            echo: false,
+            sound: None,
+            translation: None,
+        };
+        self.cut[place_of(speaking.side)] = Some(Cut { end_ms: end_ms.max(speaking.start_ms + 1), skip });
+        self.finish(speaking, end);
+    }
+
+    fn finish(&mut self, mut speaking: Speaking, end: End) {
+        let (words, behind) = speaking.words.counts();
+        self.counts.words += words;
+        self.counts.changed_behind += behind;
+        let text = shorten(&end.text);
+        if text.is_empty() {
+            if let Some(i) = speaking.line {
+                self.remove(i, GoneReason::Empty);
+            }
+            return;
+        }
+        let i = self.line_of(&mut speaking);
+        let mut line = self.lines[i].line.clone();
+        let stable = line.shown.stable.unwrap_or(0);
+        if !text.encode_utf16().take(stable).eq(line.shown.text.encode_utf16().take(stable)) {
+            self.counts.not_stable += 1;
+        }
+        let end_ms = end.end_ms.min(self.at_ms).max(line.start_ms + 1);
+        self.at_ms = self.at_ms.max(end_ms);
+        line.end_ms = Some(end_ms);
+        line.lang = end.lang.filter(|lang| is_lang(lang)).or(speaking.lang);
+        line.dialect = end.dialect.or(speaking.dialect);
+        line.speaker = end.speaker.filter(|name| is_speaker(name)).or(speaking.speaker);
+        line.echo = end.echo && text.split(' ').count() < 3;
+        line.sound = end.sound;
+        line.heard = Some(Heard { text: text.clone(), conf: end.conf.map(short) });
+
+        let words = in_line(end.words, line.start_ms, end_ms);
+        let lang = self.lang_of(&line);
+        let heard = HeardLine { text: &text, lang: &lang, start_ms: line.start_ms, end_ms, words: &words };
+        let (shown, found) = facts::finished(&heard, &self.names);
+        // Only the names may be written in another way than ear 1 did.
+        let is_written = shown.names && tidy(&shown.text) == shown.text && units(&shown.text) <= MOST_UNITS;
+        let shown_text = if is_written { shown.text } else { text.clone() };
+        let mut found: Vec<Fact> = named(found).into_iter().filter_map(|fact| mend(fact, None, &line, &shown_text)).collect();
+        for fact in &mut found {
+            fact.state = State::Held;
+            fact.tries = Some(0);
+            fact.readings.truncate(1);
+        }
+        line.shown = Shown { text: shown_text, from: Ear::Ear1, names: is_written, corrected: false, stable: None };
+        line.facts = self.with_ids(i, in_order(found));
+
+        let sounds = sounds_of(&text, &words, line.start_ms, end_ms);
+        let translating = self.translate_final(&mut line, speaking.live.text(), end.translation.as_deref());
+        let ended_at = self.passed(end_ms);
+        let work = Work { ended_at, held_from: ended_at, ear2: false, words, agreed: Vec::new(), doubts: Vec::new(), translating };
+        let entry = &mut self.lines[i];
+        entry.phase = Phase::Final;
+        entry.sounds = sounds;
+        entry.work = Some(Box::new(work));
+        self.open.push(i);
+        self.counts.lines += 1;
+        self.send_line(i, "line.final", line, About::default());
+        self.ask_for_translation(i);
+        self.ask_ear2(i);
+        if self.lines[i].work.as_ref().is_some_and(|work| !work.ear2) {
+            self.settle_alone(i);
+        }
+    }
+
+    /// Every line of the others goes to ear 2. One of our user only when something in it can hurt.
+    pub(super) fn ask_ear2(&mut self, i: usize) {
+        let entry = &self.lines[i];
+        let line = &entry.line;
+        let (Some(work), Some(heard), Some(end_ms)) = (&entry.work, &line.heard, line.end_ms) else { return };
+        let can_hurt = !line.facts.is_empty() || work.words.iter().any(|word| word.conf < NOT_SURE);
+        let is_useful = !line.echo && (line.side != Side::Me || self.settings.hear_all_of_me || can_hurt);
+        if self.relay != Relay::On || self.state.checks != Checks::On || !is_useful {
+            return;
+        }
+        let job = SecondEar {
+            line_id: line.id.clone(),
+            side: line.side,
+            start_ms: line.start_ms,
+            end_ms,
+            lang: line.lang.clone(),
+            heard: heard.text.clone(),
+            words: work.words.clone(),
+            facts: line.facts.clone(),
+        };
+        if let Some(work) = &mut self.lines[i].work {
+            work.ear2 = true;
+        }
+        self.hand_out(Job::SecondEar(job));
+    }
+
+    /// The line is taken back.
+    pub(super) fn gone(&mut self, gone: &Gone) {
+        let side = place_of(gone.side);
+        let spoken = self.speaking[side].as_ref().and_then(|speaking| speaking.line);
+        let i = match &gone.line_id {
+            Some(id) => self.by_id.get(id).copied(),
+            None => spoken,
+        };
+        if gone.line_id.is_none() || (i.is_some() && i == spoken) {
+            self.speaking[side] = None;
+        }
+        match i {
+            Some(i) if self.lines[i].phase != Phase::Gone => self.remove(i, gone.reason),
+            None if gone.line_id.is_none() => {}
+            _ => self.counts.late += 1,
+        }
+    }
+
+    pub(super) fn remove(&mut self, i: usize, reason: GoneReason) {
+        #[derive(Serialize)]
+        struct LineGone<'a> {
+            line_id: &'a str,
+            reason: GoneReason,
+        }
+        self.take_back_line(i);
+        self.stop_doubts(i);
+        let entry = &mut self.lines[i];
+        let line_id = entry.line.id.clone();
+        entry.phase = Phase::Gone;
+        entry.work = None;
+        entry.sounds = Vec::new();
+        (entry.asked, entry.waiting, entry.rounds, entry.plain) = (Vec::new(), Vec::new(), Vec::new(), None);
+        entry.line.facts = Vec::new();
+        entry.line.shown.text = String::new();
+        entry.line.heard = None;
+        entry.line.translation = None;
+        self.send("line.gone", &LineGone { line_id: &line_id, reason });
+    }
+}
+
+/// A fact of a line that is still spoken: only where it stands (section 4.1).
+fn bare(kind: String, in_shown: Place) -> Fact {
+    Fact {
+        id: String::new(),
+        kind,
+        value: None,
+        unit: None,
+        per: None,
+        range: None,
+        soft: false,
+        two_meanings: Vec::new(),
+        also: Vec::new(),
+        name_id: None,
+        state: State::Held,
+        ears: None,
+        tries: None,
+        in_heard: None,
+        in_shown,
+        in_translation: None,
+        missing: Vec::new(),
+        sound: None,
+        readings: Vec::new(),
+        question: None,
+    }
+}
+
+/// New facts name each other by their place in the list (`#0`, `#1`) until they have ids. Here each one gets that name
+/// itself, so the names stay right when one of them is dropped.
+pub fn named(facts: Vec<Fact>) -> Vec<Fact> {
+    let name = |(k, fact): (usize, Fact)| if fact.id.is_empty() { Fact { id: format!("#{k}"), ..fact } } else { fact };
+    facts.into_iter().enumerate().map(name).collect()
+}
+
+/// Puts the ids into the facts and into the ranges that name them.
+pub fn name_facts(facts: &mut [Fact], ids: &[String]) {
+    let before: Vec<String> = facts.iter().map(|fact| fact.id.clone()).collect();
+    for (fact, id) in facts.iter_mut().zip(ids) {
+        fact.id.clone_from(id);
+        if let Some(range) = &mut fact.range {
+            if let Some(k) = before.iter().position(|name| *name == range.with) {
+                range.with.clone_from(&ids[k]);
+            }
+        }
+    }
+    close_ranges(facts);
+}
+
+/// The words of a line that is too long, up to the hard limit (section 6).
+fn shorten(text: &str) -> String {
+    let text = tidy(text);
+    match word_places(&text).iter().rposition(|place| place[1] <= MOST_UNITS) {
+        Some(last) => text.split(' ').take(last + 1).collect::<Vec<_>>().join(" "),
+        None => String::new(),
+    }
+}
+
+/// The times of the words, inside the line and in order.
+fn in_line(words: Vec<HeardWord>, start: u64, end: u64) -> Vec<HeardWord> {
+    let mut from = start;
+    words
+        .into_iter()
+        .map(|word| {
+            let start_ms = word.start_ms.clamp(from, end);
+            from = start_ms;
+            HeardWord { start_ms, end_ms: word.end_ms.clamp(start_ms, end), conf: word.conf, text: word.text }
+        })
+        .collect()
+}
+
+/// Where each word of the text is in the recording, for a word our user wants to hear again. Without times from ear 1 a
+/// word gets its share of the line.
+fn sounds_of(text: &str, words: &[HeardWord], start: u64, end: u64) -> Vec<(u32, u32, f32)> {
+    let small = |ms: u64| u32::try_from(ms).unwrap_or(u32::MAX);
+    let places = word_places(text);
+    if words.len() == places.len() {
+        return words.iter().map(|word| (small(word.start_ms), small(word.end_ms), word.conf as f32)).collect();
+    }
+    let all = units(text).max(1) as u64;
+    let time = |unit: usize| start + (end - start) * unit as u64 / all;
+    places.iter().map(|place| (small(time(place[0])), small(time(place[1])), 1.0)).collect()
+}
+
+/// A share between 0 and 1 with three digits behind the point.
+fn short(conf: f64) -> f64 {
+    if conf.is_finite() { (conf.clamp(0.0, 1.0) * 1000.0).round() / 1000.0 } else { 0.0 }
+}

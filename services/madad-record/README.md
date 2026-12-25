@@ -1,6 +1,6 @@
 # madad-record · one call, one record
 
-The "recording app" part of [the contract](../../docs/MADAD_CONTRACT.md) 1.1.0, as rules alone: no network, no clock, no thread, no
+The "recording app" part of [the contract](../../docs/MADAD_CONTRACT.md) 1.2.0, as rules alone: no network, no clock, no thread, no
 logging. The computer app uses this crate; the phone has the same rules in Kotlin and passes the same test files.
 
 ```

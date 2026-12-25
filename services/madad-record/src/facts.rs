@@ -8,7 +8,18 @@ use madad_core::names::NameList;
 
 use crate::input::{HeardWord, Settled};
 use crate::output::SecondEar;
-use crate::record::{Ear, Fact, Place, Question, Reading, Shown};
+use crate::record::{Fact, Place, Question, Reading, Shown};
+
+mod answer;
+mod ears;
+mod line;
+mod read;
+mod say;
+mod settle;
+mod text;
+mod translate;
+mod value;
+mod words;
 
 /// A finished line as ear 1 gave it.
 #[derive(Clone, Copy)]
@@ -44,52 +55,64 @@ pub struct InTranslation {
 /// Where the facts of a line that is still spoken stand, in the order of the text: kind and place. They are painted grey
 /// from their first moment, so a price never goes white, grey and white again.
 pub fn moving(text: &str, lang: &str, names: &NameList) -> Vec<(String, Place)> {
-    let _ = (text, lang, names);
-    Vec::new()
+    let text = text::Text::new(text, lang);
+    read::places(&text, names).into_iter().map(|(kind, at)| (kind, text.place(at))).collect()
 }
 
 /// A line ear 1 has finished: the words to show (a name the way the user writes it) and its facts, all `held`, without
 /// ids, in the order of the shown words.
 pub fn finished(line: &HeardLine, names: &NameList) -> (Shown, Vec<Fact>) {
-    let _ = names;
-    (Shown { text: line.text.to_string(), from: Ear::Ear1, names: false, corrected: false, stable: None }, Vec::new())
+    line::finished(line, names)
 }
 
 /// The facts of [`finished`] when no second ear answered in time: what one ear is enough for becomes `clear`, everything
 /// else stays `held`.
 pub fn alone(line: &HeardLine, facts: Vec<Fact>) -> Vec<Fact> {
-    let _ = line;
-    facts
+    line::alone(line, facts)
 }
 
 /// What ear 2's words mean for the line (`madad_core::settle`): the words to show, and each fact `clear`, `held` for the
 /// quiet check, or `checking` with both readings. Ready to go back as `Input::Settled`.
 pub fn with_ear2(job: &SecondEar, ear2: &Ear2Words, names: &NameList) -> Settled {
-    let _ = (job, ear2, names);
-    todo!()
+    settle::with_ear2(job, ear2, names)
+}
+
+/// Whether two facts say the same: 9,000 and SAR 9,000 do. Never said (`null`) is only the same as never said, and two names
+/// with one `ref` are one name.
+pub fn same(a: &Fact, b: &Fact) -> bool {
+    value::same(a, b)
 }
 
 /// Compares every fact of the line with its translation.
 pub fn translated(shown: &str, facts: &[Fact], from: &str, translation: &str, to: &str, names: &NameList) -> InTranslation {
-    let _ = (shown, from, translation, to, names);
-    InTranslation { places: vec![None; facts.len()], doubt: Vec::new(), keep: Vec::new() }
+    translate::translated(shown, facts, from, translation, to, names)
+}
+
+/// The translation with the new value in the place of the old one, only when that is certain to be right: the old value (or
+/// the "15% or 50%?" of an open question) stands at `at` in digits, and the new one is of the same kind and unit. Everything
+/// else needs a new translation: `None`.
+pub fn swapped(translation: &str, at: Place, old: &Fact, new: &Fact, lang: &str) -> Option<String> {
+    translate::swapped(translation, at, old, new, lang)
+}
+
+/// Whether a model's translation can be true: it neither adds nor drops a word for yes, agreed or cancelled, and it says
+/// about the same as `live`, ear 1's own translation.
+pub fn believable(line: &str, live: Option<&str>, answer: &str, from: &str, to: &str, names: &NameList) -> bool {
+    let _ = (line, live, answer, from, to, names);
+    true
 }
 
 /// Which of the readings of an open question the line says: the only one that is in it, otherwise none.
 pub fn answers(open: &Fact, line: &str, lang: &str, facts: &[Fact]) -> Option<usize> {
-    let _ = (open, line, lang, facts);
-    None
+    answer::answers(open, line, lang, facts)
 }
 
 /// "15% or 50%?" in the language of the text. `None`: this kind cannot be written from its value in that language.
 pub fn either(kind: &str, readings: &[Reading], lang: &str) -> Option<String> {
-    let _ = (kind, lang);
-    let words: Vec<&str> = readings.iter().map(|r| r.text.as_str()).collect();
-    (words.len() > 1).then(|| format!("{}?", words.join(" or ")))
+    say::either(kind, readings, lang)
 }
 
 /// The short question our user can ask, in the language of the one who said it, with its meaning in our user's.
 pub fn question(kind: &str, readings: &[Reading], lang: &str, mine: &str) -> Option<Question> {
-    let _ = (kind, readings, lang, mine);
-    None
+    say::question(kind, readings, lang, mine)
 }

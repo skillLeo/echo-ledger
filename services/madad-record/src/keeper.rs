@@ -1,13 +1,29 @@
 //! One call: gives the numbers, holds the lines, keeps the limits.
 
-use crate::input::Input;
-use crate::output::{Message, Out};
-use crate::record::CallState;
+mod call;
+mod cards;
+mod doubts;
+mod late;
+mod line;
+mod places;
+mod row;
+mod speaking;
+mod translate;
+
+use std::collections::{HashMap, HashSet, VecDeque};
+
+use madad_core::names::{NameIn, NameList};
+use serde::Serialize;
+
+use crate::input::{Input, Relay};
+use crate::json;
+use crate::output::{Job, Message, Out};
+use crate::record::{CallState, Checks, Fact, Line, Moment, Side, State};
 
 /// The two clocks at this moment.
 #[derive(Clone, Copy, Debug)]
 pub struct Now {
-    /// The computer's steady clock in ms. It never stands still: every limit uses it.
+    /// The computer's steady clock in ms, one that goes on while the computer sleeps. Every limit uses it.
     pub steady_ms: u64,
     /// The recording's clock in ms: 0 is its first sample, and it stands still in a pause. It becomes `at_ms`.
     pub rec_ms: u64,
@@ -20,51 +36,402 @@ pub struct Settings {
     pub hear_all_of_me: bool,
 }
 
+/// The time limits of section 5 in ms, each a little shorter than the contract allows: a timer comes late, never early.
+mod limit {
+    /// From the end of a line to its `line.settled`.
+    pub const SETTLED: u64 = 1450;
+    /// From the end of a line to the moment when no late ear opens a doubt any more and nothing stays `held`.
+    pub const HELD: u64 = 5950;
+    /// How long a doubt stays open.
+    pub const CHECKING: u64 = 5950;
+    /// How long a corrected word waits for its translation, so that both change together.
+    pub const TOGETHER: u64 = 1500;
+    /// From the end of a line to its settled translation.
+    pub const TRANSLATED: u64 = 1950;
+    /// The same when a word of the line changed, and after a corrected fact.
+    pub const TRANSLATED_AGAIN: u64 = 2950;
+    /// After a break or a pause ear 1 has so long to end its line. The line has to be settled 1.5 s after its last word.
+    pub const CUT: u64 = 1400;
+}
+
 /// Holds one call from its first message to its last. Never panics on anything it is given: what it cannot use it drops
 /// and counts.
-pub struct Keeper {}
+pub struct Keeper {
+    /// The id of the call, and the same as JSON.
+    call: String,
+    call_json: String,
+    settings: Settings,
+    names: NameList,
+
+    now: Now,
+    /// Where the recording stood still, and for how long.
+    pauses: Vec<(u64, u64)>,
+    /// How far the steady clock was before the recording's when that was last looked at.
+    ahead: u64,
+    seq: u64,
+    at_ms: u64,
+
+    state: CallState,
+    /// The steady clock at `state.wall`.
+    wall_at: u64,
+    /// What the app wants of the checks. The readers see `paused` while the relay is away.
+    checks: Checks,
+    relay: Relay,
+    commands: HashSet<String>,
+
+    lines: Vec<Entry>,
+    by_id: HashMap<String, usize>,
+    /// The last line number of each side.
+    newest: [u32; 3],
+    speaking: [Option<speaking::Speaking>; 3],
+    /// The last line of each side that ended here and not by ear 1.
+    cut: [Option<speaking::Cut>; 3],
+    /// The finished lines in which something is still open.
+    open: Vec<usize>,
+
+    help: cards::Help,
+    kept: VecDeque<late::Kept>,
+    kept_bytes: usize,
+    out: Vec<Out>,
+    counts: Counts,
+}
+
+/// One line and what is not said in its record.
+struct Entry {
+    /// Exactly as the readers have it.
+    line: Line,
+    phase: Phase,
+    /// The highest number a fact of this line has had.
+    highest: u32,
+    /// Where each word of `heard.text` is in the recording, and how sure ear 1 was of it.
+    sounds: Vec<(u32, u32, f32)>,
+    /// How often our user asked for a fact again, and which rounds ended here. Results of an older round are dropped.
+    rounds: Vec<(String, u32)>,
+    /// Open questions, with the words that stood in their place.
+    asked: Vec<doubts::Asked>,
+    /// Facts that are clear by themselves and wait for another one.
+    waiting: Vec<doubts::Waiting>,
+    /// The translation without the open questions in it, while there is one.
+    plain: Option<String>,
+    /// How good the settled translation is.
+    trust: translate::Trust,
+    /// While something of the line is open.
+    work: Option<Box<Work>>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Phase {
+    Speaking,
+    Final,
+    Settled,
+    Gone,
+}
+
+/// What is open in a finished line.
+struct Work {
+    /// The steady clock at the end of the line.
+    ended_at: u64,
+    /// Since when a fact of it is `held`.
+    held_from: u64,
+    /// Ear 2 was asked, its answer has not come.
+    ear2: bool,
+    /// The words of ear 1 with their times, until the line is settled.
+    words: Vec<crate::input::HeardWord>,
+    /// Facts that both ears heard in the same way, but only after the line was settled, and that wait for a quiet check.
+    agreed: Vec<Fact>,
+    doubts: Vec<doubts::Open>,
+    translating: translate::Translating,
+}
+
+impl Entry {
+    fn fact(&self, id: &str) -> Option<&Fact> {
+        self.line.facts.iter().find(|fact| fact.id == id)
+    }
+
+    fn round(&self, fact_id: &str) -> u32 {
+        self.rounds.iter().find(|(id, _)| id == fact_id).map_or(1, |(_, round)| *round)
+    }
+
+    fn next_round(&mut self, fact_id: &str) -> u32 {
+        match self.rounds.iter_mut().find(|(id, _)| id == fact_id) {
+            Some((_, round)) => {
+                *round += 1;
+                *round
+            }
+            None => {
+                self.rounds.push((fact_id.to_string(), 2));
+                2
+            }
+        }
+    }
+
+    /// When something of this line is due next.
+    fn due(&self) -> Option<u64> {
+        let work = self.work.as_deref()?;
+        if self.phase == Phase::Final {
+            return Some(work.ended_at + limit::SETTLED);
+        }
+        let held = self.line.facts.iter().any(|fact| fact.state == State::Held).then_some(work.held_from + limit::HELD);
+        let doubts = work.doubts.iter().map(|doubt| doubt.until).min();
+        let translation = work.translating.due(&self.line);
+        [held, doubts, translation].into_iter().flatten().min()
+    }
+}
 
 impl Keeper {
     /// A new call. `state` is the whole `call.state` (section 6.4) and leaves as message 1.
     pub fn new(call: &str, now: Now, state: CallState, settings: Settings) -> (Self, Vec<Out>) {
-        let _ = (call, now, state, settings);
-        todo!()
+        let mut keeper = Keeper {
+            call: call.to_string(),
+            call_json: json::write(call),
+            settings,
+            names: NameList::new(&[]),
+            now,
+            pauses: Vec::new(),
+            ahead: now.steady_ms.saturating_sub(now.rec_ms),
+            seq: 0,
+            at_ms: now.rec_ms,
+            checks: state.checks,
+            wall_at: now.steady_ms,
+            state,
+            relay: Relay::On,
+            commands: HashSet::new(),
+            lines: Vec::new(),
+            by_id: HashMap::new(),
+            newest: [0; 3],
+            speaking: [None, None, None],
+            cut: [None, None, None],
+            open: Vec::new(),
+            help: cards::Help::default(),
+            kept: VecDeque::new(),
+            kept_bytes: 0,
+            out: Vec::new(),
+            counts: Counts::default(),
+        };
+        let state = keeper.state.clone();
+        keeper.send("call.state", &state);
+        let out = std::mem::take(&mut keeper.out);
+        (keeper, out)
     }
 
     /// Something came in. Returns what leaves now, in this order.
     pub fn take(&mut self, now: Now, input: Input) -> Vec<Out> {
-        let _ = (now, input);
-        todo!()
+        // What was due before this came is done before it.
+        self.run(now);
+        if self.state.state == Moment::Ended {
+            self.counts.late += 1;
+            return std::mem::take(&mut self.out);
+        }
+        match input {
+            Input::Call(change) => self.change_call(change),
+            Input::Names(names) => {
+                let names: Vec<NameIn> = names.into_iter().map(|name| NameIn { id: name.id, kind: name.kind, forms: name.forms }).collect();
+                self.names = NameList::new(&names);
+            }
+            Input::Relay(relay) => self.change_relay(relay),
+            Input::Words(words) => self.words(words),
+            Input::End(end) => self.end(end),
+            Input::Gone(gone) => self.gone(&gone),
+            Input::Break(at) => self.broken(at.side),
+            Input::Settled(settled) => self.ear2(settled),
+            Input::Fact(news) => self.news(news),
+            Input::Translation(translated) => self.translation(translated),
+            Input::Card(card) => self.card(card),
+            Input::CardGone(away) => self.card_gone(&away),
+            Input::Say(say) => self.say(say),
+            Input::SayGone(away) => self.say_gone(&away),
+            Input::Agreed(agreed) => self.agreed(agreed),
+            Input::Command(command) => self.command(command),
+        }
+        self.run(now);
+        std::mem::take(&mut self.out)
     }
 
-    /// The same for a text from the relay. An unknown or unreadable one is dropped and counted.
+    /// The same for a text from the relay. It may only bring results: the call, the names, the words of ear 1 and the
+    /// user's commands are the app's own. An unknown or unreadable text is dropped and counted.
     pub fn take_json(&mut self, now: Now, text: &str) -> Vec<Out> {
-        let _ = (now, text);
-        todo!()
+        const LARGEST: usize = 256 * 1024;
+        let input = (text.len() <= LARGEST).then(|| serde_json::from_str::<Input>(text).ok()).flatten();
+        match input {
+            Some(
+                input @ (Input::Settled(_)
+                | Input::Fact(_)
+                | Input::Translation(_)
+                | Input::Card(_)
+                | Input::CardGone(_)
+                | Input::Say(_)
+                | Input::SayGone(_)
+                | Input::Agreed(_)),
+            ) => self.take(now, input),
+            _ => {
+                self.counts.unreadable += 1;
+                self.tick(now)
+            }
+        }
     }
 
     /// Time has passed. Call it at `next_ms`, and first of all when the computer wakes up.
     pub fn tick(&mut self, now: Now) -> Vec<Out> {
-        let _ = now;
-        todo!()
+        self.run(now);
+        std::mem::take(&mut self.out)
     }
 
     /// When `tick` is due next, on the steady clock. `None`: nothing is open.
     pub fn next_ms(&self) -> Option<u64> {
-        todo!()
-    }
-
-    /// A late reader (section 8): every message from number `from` on when they are still here (about 2 minutes), otherwise
-    /// a snapshot in parts of at most 64 KiB with at most the newest `lines` lines.
-    pub fn catch_up(&self, from: Option<u64>, lines: Option<usize>) -> Vec<Message> {
-        let _ = (from, lines);
-        todo!()
+        if self.state.state == Moment::Ended {
+            return None;
+        }
+        let speaking = self.speaking.iter().flatten().filter_map(speaking::Speaking::due);
+        let open = self.open.iter().filter_map(|i| self.lines[*i].due());
+        speaking.chain(open).chain(self.help.due(self.now.steady_ms)).min()
     }
 
     /// Counts for the log and the measurements: never a word, a name or a value.
     pub fn counts(&self) -> Counts {
-        todo!()
+        Counts { messages: self.seq, ..self.counts.clone() }
     }
+
+    /// Does everything whose time has come.
+    fn run(&mut self, now: Now) {
+        self.clock(now);
+        if self.state.state == Moment::Ended {
+            return;
+        }
+        for side in 0..3 {
+            self.show(side);
+        }
+        // Ending one thing can make another one due, never the same one again.
+        for _ in 0..8 {
+            let now = self.now.steady_ms;
+            let due: Vec<usize> = self.open.iter().copied().filter(|i| self.lines[*i].due().is_some_and(|due| due <= now)).collect();
+            if due.is_empty() {
+                break;
+            }
+            for i in due {
+                self.limits(i);
+            }
+        }
+        let Keeper { open, lines, .. } = self;
+        open.retain(|i| {
+            let entry = &mut lines[*i];
+            let goes_on = entry.due().is_some();
+            if !goes_on {
+                entry.work = None;
+            }
+            goes_on
+        });
+        self.next_card();
+    }
+
+    /// Ends what is over its time in one line.
+    fn limits(&mut self, i: usize) {
+        if self.lines[i].phase == Phase::Final {
+            self.settle_alone(i);
+        }
+        self.end_doubts(i);
+        self.end_translation(i);
+    }
+
+    /// Reads both clocks.
+    fn clock(&mut self, now: Now) {
+        /// Both clocks are read at different moments, so a small difference between them means nothing.
+        const PAUSE: u64 = 250;
+        let before = self.now;
+        self.now = Now { steady_ms: now.steady_ms.max(before.steady_ms), rec_ms: now.rec_ms.max(before.rec_ms) };
+        self.at_ms = self.at_ms.max(self.now.rec_ms);
+        let ahead = self.now.steady_ms.saturating_sub(self.now.rec_ms);
+        if ahead > self.ahead + PAUSE {
+            let waited = ahead - self.ahead;
+            match self.pauses.last_mut().filter(|(at, _)| *at == before.rec_ms) {
+                Some((_, ms)) => *ms += waited,
+                None => self.pauses.push((before.rec_ms, waited)),
+            }
+            if self.pauses.len() > 64 {
+                self.pauses.remove(0);
+            }
+            self.ahead = ahead;
+        }
+        self.ahead = self.ahead.min(ahead);
+    }
+
+    /// The steady clock at the moment when the recording was at this place.
+    fn passed(&self, place: u64) -> u64 {
+        let waited: u64 = self.pauses.iter().filter(|(at, _)| *at >= place).map(|(_, ms)| *ms).sum();
+        self.now.steady_ms.saturating_sub(self.now.rec_ms.saturating_sub(place) + waited)
+    }
+
+    fn send<T: Serialize>(&mut self, kind: &'static str, data: &T) {
+        self.seq += 1;
+        let json = format!(r#"{{"v":1,"seq":{},"type":"{kind}","call":{},"at_ms":{},"data":{}}}"#, self.seq, self.call_json, self.at_ms, json::write(data));
+        let message = Message { seq: self.seq, kind, json: json.into() };
+        self.keep(message.clone());
+        self.out.push(Out::Send(message));
+    }
+
+    fn hand_out(&mut self, job: Job) {
+        self.out.push(Out::Do(job));
+    }
+
+    /// Sends the new record of a line. What stands on something that changes now goes first.
+    fn send_line(&mut self, i: usize, kind: &'static str, mut line: Line, about: About) {
+        let entry = &self.lines[i];
+        line.rev = entry.line.rev + 1;
+        line.state = match kind {
+            "line.words" => State::Moving,
+            _ => line::state_of(&line.facts, kind != "line.final"),
+        };
+        if entry.phase == Phase::Settled {
+            self.take_back(i, &line, about.by);
+        }
+        let entry = &mut self.lines[i];
+        entry.highest = line.facts.iter().filter_map(|fact| number_of(&fact.id)).max().unwrap_or(0).max(entry.highest);
+        entry.line = line.clone();
+        self.send(kind, &AboutLine { line, about });
+    }
+
+    fn lang_of(&self, line: &Line) -> String {
+        line.lang.clone().unwrap_or_else(|| self.side_lang(line.side).to_string())
+    }
+
+    /// The language a side speaks. One microphone for everybody hears the other side as well.
+    fn side_lang(&self, side: Side) -> &str {
+        match side {
+            Side::Me => &self.state.sides.me.lang,
+            Side::Them | Side::Both => &self.state.sides.them.lang,
+        }
+    }
+}
+
+/// The k of `them-142/fk`.
+fn number_of(fact_id: &str) -> Option<u32> {
+    fact_id.rsplit_once("/f")?.1.parse().ok()
+}
+
+/// The place of a side in every list of three.
+fn place_of(side: Side) -> usize {
+    match side {
+        Side::Me => 0,
+        Side::Them => 1,
+        Side::Both => 2,
+    }
+}
+
+/// What a message says besides the line.
+#[derive(Default, Serialize)]
+struct About {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    fact_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    changed: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    by: Option<crate::input::By>,
+}
+
+#[derive(Serialize)]
+struct AboutLine {
+    line: Line,
+    #[serde(flatten)]
+    about: About,
 }
 
 #[derive(Clone, Default, Debug)]
@@ -74,6 +441,8 @@ pub struct Counts {
     /// Words shown, and how many of them changed behind the last two (the goal is fewer than 1 in 100).
     pub words: u64,
     pub changed_behind: u64,
+    /// Lines that ear 1 finished with other words than those it had called final.
+    pub not_stable: u64,
     /// Results that were made from an old text, came too late, belonged to another file, or could not be read.
     pub old_text: u64,
     pub late: u64,

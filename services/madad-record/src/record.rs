@@ -1,4 +1,4 @@
-//! The shapes of docs/MADAD_CONTRACT.md 1.1.0, sections 4 to 6.4: a line and its facts, a card and its proof, a sentence to say,
+//! The shapes of docs/MADAD_CONTRACT.md 1.2.0, sections 4 to 6.4: a line and its facts, a card and its proof, a sentence to say,
 //! the deal, the state of the call. Only shapes, no rules, and nothing here needs the rest of this crate: the checks, the
 //! relay and the windows use this module alone.
 //!
@@ -223,6 +223,9 @@ pub struct Also {
 /// `value` missing: heard, but it cannot be read as a number. `Some(Null)`: this ear did not hear it.
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct Reading {
+    /// Only when it is another one than the kind of the fact.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
     #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
     pub value: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
