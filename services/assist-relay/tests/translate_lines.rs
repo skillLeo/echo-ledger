@@ -835,7 +835,7 @@ fn asked_for(n: u64, text: &str) -> Value {
 }
 
 fn translated(n: u64, text: &str, translation: &str) -> Value {
-    json!({"type": "result", "call": "c_1", "line_id": format!("them-{n}"), "text": text, "of": "translation", "data": {"text": translation}})
+    json!({"type": "result", "call": "c_1", "line_id": format!("them-{n}"), "text": text, "of": "translation", "data": {"text": translation, "again": false}})
 }
 
 fn not_here(n: u64) -> Value {
@@ -856,8 +856,29 @@ async fn the_app_gives_the_job_and_gets_the_text_with_the_words_it_was_made_from
     assert_eq!(text, format!("<before>\nہم 6000 کی بات کر رہے تھے\n</before>\n<line>\n{LINE}\n</line>"));
     app.job("translate", asked_for(3, "جی ہاں")).await;
     let yes = app.next().await;
-    assert_eq!((&yes["line_id"], &yes["of"]), (&json!("them-3"), &json!("translation")));
+    assert_eq!((&yes["line_id"], &yes["of"], &yes["data"]["again"]), (&json!("them-3"), &json!("translation"), &json!(false)));
     assert_eq!(world.claude.times(), 1, "a yes asks nobody");
+}
+
+/// The app has to know whether a second engine wrote it: after a break the first job goes out twice.
+#[tokio::test]
+async fn every_translation_says_whether_it_answers_the_second_try() {
+    let world = World::new().await;
+    let mut app = world.call(&with_rights(Some(RIGHT))).await;
+    for again in [false, true] {
+        let mut job = asked_for(1, LINE);
+        if again {
+            job["again"] = json!(true);
+        }
+        let mut wanted = translated(1, LINE, TEXT);
+        wanted["data"]["again"] = json!(again);
+        // The second time it is the kept answer, and it says the same.
+        for _ in 0..2 {
+            app.job("translate", job.clone()).await;
+            assert_eq!(app.next().await, wanted);
+        }
+    }
+    assert_eq!(world.claude.times(), 2);
 }
 
 #[tokio::test]

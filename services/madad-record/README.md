@@ -85,11 +85,19 @@ stands in the same place stays. For `ask` it stays out: the keeper writes "A or 
 ```
 
 A translation is only its text. The keeper compares every fact and every "not" with it, finds the places, asks once more when something
-is missing, and marks what still does not fit. Ear 1's own translation goes through the same checks: when it fits, nobody is asked:
+is missing, and marks what still does not fit. Ear 1's own translation goes through the same checks: when it fits, nobody is asked.
+
+One engine alone never settles a translation that only may be right (one "not" of two could be lost). A second engine is asked, and what
+that one writes has no mark. When it says nothing, or nobody can be asked, the first text stands there with a mark over all of it, until a
+right one comes. `again` is that of the job and says whose answer it is: after a break the first job goes out twice, and its second
+answer changes nothing. Without the field (an older relay) the same text as the first is no second opinion:
 
 ```json
-{"in": "translation", "data": {"line_id": "them-2", "made_from": "I can pay fifty percent first.", "text": "أستطيع دفع 50% أولًا."}}
+{"in": "translation", "data": {"line_id": "them-2", "made_from": "I can pay fifty percent first.", "text": "أستطيع دفع 50% أولًا.", "again": false}}
 ```
+
+Of a line in a language without word lists (French, Hindi) only the digits can be compared. Every price, number, day and "not" of its
+translation that the line does not show has a mark at its place, and never the whole text.
 
 Nobody could hear the line again, so nothing waits for it: what one ear is enough for is clear, as when ear 2 is late, and the rest is
 `not_checked`: grey, never red, and never clear by itself. `why` is `too_old`, `gap`, `not_yet`, `empty`, `too_long`, `busy`, `no_ear` or

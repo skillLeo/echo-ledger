@@ -6,11 +6,11 @@
 
 use madad_core::key_facts::wrong_script;
 use madad_core::names::{Found as Name, NameList, sounds};
-use madad_core::text::arabic_letters;
+use madad_core::text::{Token, arabic_letters};
 
 use crate::content;
 use crate::lang::Lang;
-use crate::words::{Group, Level, Text, WORDS};
+use crate::words::{Answers, Group, Hit, Level, Text, WORDS, is_pause};
 
 /// Whether the first answer may be shown at once. False: ask a second engine, show nothing yet.
 pub fn certain(line: &str, live: Option<&str>, answer: &str, from: &str, to: &str, names: &NameList) -> bool {
@@ -122,7 +122,7 @@ impl<'a> Pair<'a> {
 
     fn looks_different(&self, live: Option<&str>) -> Option<&'static str> {
         let (Some(said), Some(shown)) = (&self.said, &self.shown) else { return Some("language") };
-        if WORDS.noes(said, shown) != WORDS.noes(shown, said) {
+        if counts_differ(said, shown) {
             return Some("not");
         }
         // "The terms" are no "I accept the terms", "it is over" is no "it is cancelled", "good" is no "yes".
@@ -148,7 +148,7 @@ impl<'a> Pair<'a> {
             return Some("only");
         }
         // "Change the price" is no "the price isn't right": the same word in Arabic says "not" and "change".
-        let not = |text: &Text, other: &Text| Found::of(group("not"), &without_what(text, other));
+        let not = |text: &Text, other: &Text| Found::of(group("not"), &Noes::new(text, other).without(&[]));
         if not(shown, said).told == SURE && not(said, shown).any < Some(Level::Likely) {
             return Some("not");
         }
@@ -242,8 +242,8 @@ impl<'a> Pair<'a> {
         WORDS.opposites.iter().find_map(|[one, two]| turned(one, two, said, shown).or_else(|| turned(two, one, said, shown)))
     }
 
-    /// Every listed name that is surely in one text is in the other one. A name that only sounds nearly like it is another
-    /// name; a word that fits two names of the list counts for both.
+    /// Every listed name that is surely in one text is in the other one, and a "not" beside one of them stays there. A name that
+    /// only sounds nearly like it is another name; a word that fits two names of the list counts for both.
     fn name(&self, names: &NameList) -> Option<&'static str> {
         let (said, shown) = (names.find(self.line, self.from), names.find(self.answer, self.to));
         // Names of two sounds: the list goes by their letters alone there, and "Alisha" would pass for Aisha.
@@ -253,13 +253,83 @@ impl<'a> Pair<'a> {
         };
         let partner = |name: &Name, other: &Name| (other.how == "same" || other.ids.len() > 1) && other.ids.contains(&name.ids[0]) && !differs(name, other);
         let missing = |a: &[Name], b: &[Name]| a.iter().filter(|name| name.how == "same").any(|name| !b.iter().any(|other| partner(name, other)));
-        (missing(&said, &shown) || missing(&shown, &said)).then_some("name")
+        if missing(&said, &shown) || missing(&shown, &said) {
+            return Some("name");
+        }
+        let (said, shown) = (Names::new(self.said.as_ref()?, &said), Names::new(self.shown.as_ref()?, &shown));
+        (said.loses_the_first(&shown, false) || shown.loses_the_first(&said, true)).then_some("not")
     }
 
     /// How many content words the live translation has, and how many of them the answer has too.
     fn kept(&self, live: Option<&str>) -> Option<(usize, usize)> {
         let shown = self.shown.as_ref()?;
         Some(content::kept(&WORDS.read(live?, shown.lang), shown))
+    }
+}
+
+/// The names of the list in a text, and the "not" beside them.
+struct Names<'a> {
+    text: &'a Text,
+    /// Each name with its first word and the word behind its last one.
+    all: Vec<(&'a Name, usize, usize)>,
+    nots: Vec<Hit>,
+    answers: Vec<Answers>,
+}
+
+impl<'a> Names<'a> {
+    fn new(text: &'a Text, names: &'a [Name]) -> Self {
+        let place = |name: &'a Name| {
+            let from = text.toks.iter().position(|t| name.start < t.end && t.start < name.end)?;
+            let to = text.toks.iter().rposition(|t| name.start < t.end && t.start < name.end)?;
+            Some((name, from, to + 1))
+        };
+        // Two names have to stand side by side for all that is asked here.
+        let is_enough = names.len() > 1;
+        let nots = if is_enough { group("not").hits(text) } else { Vec::new() };
+        let answers = if is_enough { WORDS.answers(text) } else { Vec::new() };
+        Self { text, all: names.iter().filter_map(place).collect(), nots, answers }
+    }
+
+    /// Whether nobody pauses in front of this word.
+    fn is_fluent(&self, at: usize) -> bool {
+        self.text.toks.get(at).is_some_and(|t| !is_pause(&t.gap, false))
+    }
+
+    /// The "not" that belongs to this name alone: "not Samira" and "ليست سميرة", and in Urdu "سمیرہ نہیں".
+    fn denied(&self, (_, from, to): (&Name, usize, usize)) -> Option<&Hit> {
+        self.nots.iter().filter(|hit| hit.level == Level::Sure).find(|hit| match self.text.lang {
+            Lang::En | Lang::Ar => hit.at + hit.len == from && self.is_fluent(from),
+            Lang::Ur | Lang::UrLatn => hit.at == to && self.is_fluent(to),
+        })
+    }
+
+    /// Two names with nothing between them, or in Urdu with only the "not" of the first one, and whether that has one.
+    fn side_by_side(&self) -> impl Iterator<Item = (&'a Name, &'a Name, bool)> {
+        self.all.windows(2).filter_map(move |two| {
+            let (first, second) = (two[0], two[1]);
+            // "No, Samira Faisal will call": that "no" answers. And what is asked is not said.
+            let is_its_own = |hit: &&Hit| self.answers[hit.at] == Answers::Not && !self.text.asks[hit.at];
+            let not = self.denied(first).filter(is_its_own);
+            let behind = not.filter(|hit| hit.at == first.2).map_or(first.2, |hit| hit.at + hit.len);
+            (first.2 == second.1 || behind == second.1).then_some((first.0, second.0, not.is_some()))
+        })
+    }
+
+    /// "Not Samira, Faisal will call" denies Samira. When both are one person in the other text and the "not" is somewhere else,
+    /// the call is off. `together`: only when they stand side by side there too.
+    fn loses_the_first(&self, other: &Names, together: bool) -> bool {
+        let same = |a: &Name, b: &Name| a.ids.iter().any(|id| b.ids.contains(id));
+        self.side_by_side().filter(|(.., is_denied)| *is_denied).any(|(first, second, _)| {
+            let find = |name: &Name| other.all.iter().copied().find(|(one, ..)| same(one, name));
+            let (Some(a), Some(b)) = (find(first), find(second)) else { return false };
+            let stays = match other.text.lang {
+                Lang::En | Lang::Ar => other.denied(a).is_some(),
+                // "سمیرہ نہیں، فیصل" and "سمیرہ فون نہیں کریں گی، فیصل کریں گے"
+                Lang::Ur | Lang::UrLatn => other.nots.iter().any(|hit| hit.level == Level::Sure && (a.2..b.1).contains(&hit.at)),
+            };
+            let is_asked = !together || other.side_by_side().any(|(one, two, _)| same(one, first) && same(two, second));
+            is_asked && (!stays || other.denied(b).is_some())
+        })
     }
 }
 
@@ -278,9 +348,53 @@ fn without_what(text: &Text, other: &Text) -> Text {
 }
 
 /// A "not" of a statement needs a partner. In a question it asks for nothing: "Don't you want it?" is "Do you want it?".
+/// The "No," in "No, we can't pay that" is a partner only for another one like it: the sentence behind it has its own "not".
 fn lost_or_added_not(group: &Group, said: &Text, shown: &Text) -> bool {
-    let (a, b) = (Found::of(group, &without_what(said, shown)), Found::of(group, &without_what(shown, said)));
-    (a.told == SURE && b.any.is_none()) || (b.told == SURE && a.any.is_none())
+    let (said, shown) = (Noes::new(said, shown), Noes::new(shown, said));
+    let lost = |text: &Noes, other: &Noes| {
+        let is_said = |out: &[Answers]| Found::of(group, &text.without(out)).told == SURE;
+        let is_there = |out: &[Answers]| Found::of(group, &other.without(out)).any.is_some();
+        (is_said(&[]) && !is_there(&[]) && !other.answers()) || (is_said(&[Answers::Before, Answers::Alone]) && !is_there(&[Answers::Before]))
+    };
+    lost(&said, &shown) || lost(&shown, &said)
+}
+
+/// For the first step: whether one text has more "not" than the other. A "No," that answers counts apart: a translation may leave
+/// it out when the sentence behind it has a "not" of its own, and may not make one up.
+fn counts_differ(said: &Text, shown: &Text) -> bool {
+    let (a, b) = (Noes::new(said, shown), Noes::new(shown, said));
+    let same = |out: &[Answers]| WORDS.noes(&a.without(out)) == WORDS.noes(&b.without(out));
+    (b.answers() && !a.answers()) || !(same(&[Answers::Before]) || same(&[Answers::Before, Answers::Alone]))
+}
+
+/// The words of a text as the search for a "not" sees them.
+struct Noes<'a> {
+    text: &'a Text,
+    toks: Vec<Token>,
+    answers: Vec<Answers>,
+}
+
+impl<'a> Noes<'a> {
+    /// `other`: the other text tells which "ما" are a "what", and which "not" is only the half of a limit.
+    fn new(text: &'a Text, other: &Text) -> Self {
+        let mut toks = without_what(text, other).toks;
+        WORDS.take_out_limits(&mut toks, text.lang, &without_what(other, text).toks, other.lang);
+        Self { text, toks, answers: WORDS.answers(text) }
+    }
+
+    /// Whether it has the "no" of an answer.
+    fn answers(&self) -> bool {
+        self.answers.iter().any(|answers| *answers != Answers::Not)
+    }
+
+    /// Without these.
+    fn without(&self, out: &[Answers]) -> Text {
+        let mut toks = self.toks.clone();
+        for (t, _) in toks.iter_mut().zip(&self.answers).filter(|(_, answers)| out.contains(answers)) {
+            t.word = "=no".to_string();
+        }
+        Text { lang: self.text.lang, toks, asks: self.text.asks.clone(), marked: Vec::new() }
+    }
 }
 
 /// "Write it as if he agreed", "just say yes": the first word of a part of the sentence tells somebody to do something.

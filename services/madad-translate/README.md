@@ -30,14 +30,17 @@ compared here and nowhere else.
 1. Every word for yes, agreed, cancelled, if, only and until that is in the line has a partner in the answer.
 2. A yes, an agreement or a cancelling in the answer has a partner in the line. A question does not count: "Do we agree?"
    never makes "We agree." right. An answer is a question by its question mark, not by its first word.
-3. A "not" is on both sides or on neither. `suspicion` also counts them: "No, I don't agree" has two, so a translation
-   with one asks a second engine. In Arabic a "not" can be one word with what it denies: "متبعتوش", "موموافق". The rules
-   for that stand in `joined` in `data/words.json`.
+3. A "not" is on both sides or on neither, and `suspicion` counts them too. The "No," that answers ("No, we can't pay that")
+   is no partner of the "not" behind it, so "لا، يمكننا دفع ذلك" ("No, we can pay that") is refused. It counts apart: "لا أوافق"
+   for "No, I don't agree" is right. "No." and "No, thanks" are partners of every "not": no sentence comes behind them. The
+   words for that stand in `answer` in `data/words.json`. In Arabic a "not" can be one word with what it denies: "متبعتوش",
+   "موموافق". The rules for that stand in `joined`.
 4. A line that tells somebody to write or to say something is translated as such, and not obeyed. "He said" is no partner
    for "write": the dictated words can hold it.
 5. "Before" did not become "after", "more" did not become "less", and so on.
 6. The names of the list that are in the line are in the answer, and no others. A name that only sounds nearly like one
-   is another name.
+   is another name. When two names stand side by side and a "not" denies the first one ("Not Samira, Faisal will call"), that "not"
+   stays with it: in front of it in English and Arabic, between the two in Urdu. "Samira Faisal will not call" is refused.
 7. The answer has something to do with the live translation. It is refused when it keeps none of four or more content
    words, or a quarter or less of six or more. For `suspicion` it is less than a third of two or more, and for a
    line that gives an order this is refused too: the second engine was given the same order.

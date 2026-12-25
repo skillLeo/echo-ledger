@@ -460,7 +460,8 @@ impl Check<'_> {
     }
 
     /// Whether a "not" was lost or made up is decided in services/madad-translate, which looks at the whole text. Here it only
-    /// gets its place, when there is one on each side.
+    /// gets its place, when there is one on each side. That crate cannot read a line in a language without lists, so each "not" of
+    /// its translation is one that nobody can find there.
     fn nots(&mut self) {
         let mine: Vec<usize> = (0..self.facts.len()).filter(|k| self.facts[*k].kind == "not").collect();
         let theirs: Vec<usize> = (0..self.said.len()).filter(|n| self.said[*n].kind == "not").collect();
@@ -472,6 +473,9 @@ impl Check<'_> {
             self.found(*k, self.said[*n].at);
         }
         for n in theirs {
+            if self.spare[n] && !has_lists(self.line.lang) {
+                self.nobody(self.said[n].at);
+            }
             self.spare[n] = false;
         }
     }
@@ -515,10 +519,11 @@ impl Check<'_> {
 
     // ---- what nobody said
 
+    /// It stands in the translation, and the line does not show it. Of a line in a language without lists only the digits can be
+    /// read: "7,000 euros" for "neuf mille euros" gets its mark here, and so does the right 9,000, because nobody can tell them
+    /// apart.
     fn nobody(&mut self, at: Span) {
-        if has_lists(self.line.lang) {
-            self.out.doubt.push((None, self.other.place(at)));
-        }
+        self.out.doubt.push((None, self.other.place(at)));
     }
 
     fn nobody_said(&mut self) {
