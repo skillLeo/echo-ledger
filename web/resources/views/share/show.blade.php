@@ -32,7 +32,7 @@
                 <p class="muted">{{ __(':view view, written by AI from the transcript. The transcript itself is unchanged.', ['view' => $viewLabel]) }}</p>
             @endif
             @foreach ($lines as $line)
-                <p class="line" dir="auto"><span class="at">{{ \App\Services\TranscriptExporter::clock($line['start_ms']) }}</span><span class="who spk-{{ $line['channel'] === 2 ? 2 : 1 }}">{{ $line['speaker'] }}</span><span>{{ $line['text'] }}</span></p>
+                <p class="line" dir="auto"><span class="at">{{ \App\Services\TranscriptExporter::clock($line['start_ms']) }}</span> <span class="who spk-{{ $line['channel'] === 2 ? 2 : 1 }}">{{ $line['speaker'] }}</span> <span>{{ $line['text'] }}</span></p>
             @endforeach
         @endif
     </div>
