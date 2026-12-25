@@ -7,6 +7,7 @@
 // 400. What the pages do not say is marked "guessed": they show no whole answer.
 
 import { randomUUID } from 'node:crypto';
+import { Mistake } from '../mistake.mjs';
 import { formOf, isLanguage, soundKind } from '../read.mjs';
 import { logOf, phrasesOf } from '../said.mjs';
 
@@ -21,6 +22,7 @@ const invalid = (message) => refuse(400, 'invalid_request_error', message);
 function transcribe({ parts, pick }) {
   const form = formOf(parts);
   const file = form.file('file');
+  if (form.text('url') !== undefined) throw new Mistake('this pretend Groq fetches nothing, so it cannot play url: send the clip as file');
   if (!file?.body.length) return invalid('file or url is required');
   const model = form.text('model');
   if (!MODELS.includes(model)) return refuse(404, 'invalid_request_error', `The model \`${model}\` does not exist or you do not have access to it.`);

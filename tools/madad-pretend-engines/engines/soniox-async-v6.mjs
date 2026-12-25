@@ -42,7 +42,8 @@ function start({ body, pick, store }) {
   const listed = (value) => value === undefined || (Array.isArray(value) && value.every((one) => typeof one === 'string'));
   if (!listed(asked.language_hints) || asked.language_hints?.some((code) => !isLanguage(code))) return invalid('language_hints', 'language_hints is a list of language codes');
   for (const name of ['language_hints_strict', 'enable_speaker_diarization', 'enable_language_identification']) if (![undefined, true, false].includes(asked[name])) return invalid(name, `${name} is true or false`);
-  if (asked.context !== undefined && (asked.context === null || typeof asked.context !== 'object' || !listed(asked.context.terms))) return invalid('context', 'context has terms as a list of texts');
+  // "object | string": a plain text is taken here, on the live address it is not.
+  if (!['undefined', 'string'].includes(typeof asked.context) && (asked.context === null || typeof asked.context !== 'object' || !listed(asked.context.terms))) return invalid('context', 'context is a text, or has terms as a list of texts');
   // "8,000 tokens, about 10,000 characters."
   if (JSON.stringify(asked.context ?? '').length > 10_000) return invalid('context', 'the context is too long');
   if (typeof asked.file_id !== 'string') return invalid('file_id', 'file_id is required');
@@ -138,6 +139,7 @@ export default {
     key: refuse(401, 'unauthenticated', 'Incorrect API key provided.'),
     money: refuse(402, 'organization_balance_exhausted', 'The balance of the organization is exhausted.'),
     busy: refuse(429, 'limit_exceeded', 'Too many requests.'),
+    // Guessed: the page of errors has a 503 for its live addresses, and only a 500 for this one.
     down: refuse(503, 'service_unavailable', 'The service is temporarily unavailable.'),
   },
 };

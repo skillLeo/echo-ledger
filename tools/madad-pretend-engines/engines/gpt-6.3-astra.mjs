@@ -17,7 +17,7 @@ import { refuse, REFUSALS, wrong } from './gpt-transcribe.mjs';
 
 const MODEL = 'gpt-6.3-astra';
 /** "low is the least reasoning it takes." */
-const EFFORTS = ['low', 'medium', 'high', 'xhigh'];
+const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 
 const invalid = (param, message, code = 'invalid_value') => refuse(400, 'invalid_request_error', code, message, { param });
 const newId = (kind) => `${kind}_${randomUUID().replaceAll('-', '')}`;
@@ -43,6 +43,8 @@ function respond({ body, pick, store }) {
   const content = Array.isArray(asked.input) ? asked.input.flatMap((item) => (Array.isArray(item?.content) ? item.content : [])) : [];
   const sound = content.find((part) => part?.type === 'input_audio');
   if (!sound) throw new Mistake('this pretend judge needs a clip as input_audio');
+  if (sound.file_id !== undefined && sound.audio_url !== undefined) return invalid('input', 'supply exactly one of audio_url or file_id.');
+  if (sound.file_id !== undefined) throw new Mistake('this pretend judge fetches nothing and has no uploaded files, so it cannot play file_id: send the clip as audio_url');
   const [, , data] = /^data:(audio\/[^;,]+)(?:;[^,]*)?;base64,(.+)$/is.exec(sound.audio_url ?? '') ?? [];
   if (data === undefined) return invalid('input', 'audio_url must be a data URL with audio in base64.');
   const raw = sound.format?.type === 'audio/pcm' ? { rate: sound.format.sample_rate, channels: 1 } : undefined;

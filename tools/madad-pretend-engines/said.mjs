@@ -31,6 +31,11 @@ export function phrasesOf(row, ms, write = (word) => word) {
   }));
 }
 
+/** Every word and text a row says, as it stands there. */
+export const wordsOf = (row) => [row, ...(row.phrases ?? [])]
+  .flatMap(({ text, draft, translated, hears, writes, words = [] }) => [text, draft, translated, hears, writes, ...words.map((word) => word.text)])
+  .filter((one) => typeof one === 'string' && one.trim());
+
 /** How sure an engine is, as the natural logarithm that some of them write. JSON has no endless number, so 0 is -100. */
 export const logOf = (confidence) => Math.max(Math.log(confidence), -100);
 

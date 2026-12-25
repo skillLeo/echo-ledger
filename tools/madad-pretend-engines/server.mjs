@@ -16,8 +16,10 @@ import sada from './engines/sada.mjs';
 import scribe from './engines/scribe-v3.mjs';
 import soniox from './engines/soniox-async-v6.mjs';
 import sonioxLive from './engines/soniox-live.mjs';
+import { notMadeUp, withoutRealKeys, withoutRealKeysIn } from './keys.mjs';
 import { Mistake } from './mistake.mjs';
-import { clipOf, clipsIn, jsonOf, partsOf, textsOf } from './read.mjs';
+import { clipOf, clipsIn, jsonOf, partsOf, saidIn, textsIn, textsOf } from './read.mjs';
+import { wordsOf } from './said.mjs';
 import { openSocket } from './socket.mjs';
 
 const ENGINES = [azureMai, assemblyaiSync, scribe, gptTranscribe, sada, munsit, soniox, groqWhisper, gemini, gptAstra, claude, sonioxLive];
@@ -55,36 +57,13 @@ const FAULTS = {
 };
 /** Above every clip and every file the drivers send. */
 const LARGEST_BODY = 64 * 1024 * 1024;
-/** Where a key stands. One that does not say "test" or "pretend" may be a real one: it is not kept, and not answered. */
-const KEYS = ['authorization', 'x-api-key', 'xi-api-key', 'x-goog-api-key', 'ocp-apim-subscription-key', 'api-key'];
-const LEFT_OUT = '(left out: it may be a real key)';
-const isMadeUp = (key) => /test|pretend/i.test(key);
-const NOT_MADE_UP = 'this key does not say "test" or "pretend", so it may be a real one: use a made-up key here';
-/** The headers and the address of a request, and whether a key had to be left out of them. */
-function withoutRealKeys(incoming) {
-  const headers = { ...incoming.headers };
-  const url = incoming.url.replace(/([?&](?:key|api_key|token)=)([^&]*)/gi, (all, name, key) => (isMadeUp(key) ? all : name + LEFT_OUT));
-  let real = url !== incoming.url;
-  for (const name of KEYS) if (headers[name] !== undefined && !isMadeUp(headers[name])) [headers[name], real] = [LEFT_OUT, true];
-  return { headers, url, real };
-}
-/**
- * A text of a stream as it is kept: written again from what it says, so that no spelling of a key gets past, and without
- * any key that may be a real one. A text that is no JSON may hold one too.
- */
-function withoutRealKey(text) {
-  if (text === '') return text;
-  const said = jsonOf(Buffer.from(text));
-  if (said === undefined) return '(left out: no JSON)';
-  return JSON.stringify(said, (name, value) => (name === 'api_key' && !isMadeUp(String(value)) ? LEFT_OUT : value));
-}
 /** Where a test talks to the program itself. No vendor has such a path. */
 const OWN = '/_pretend/';
 
 /** The rows of answers, checked, so a wrong field name does not turn into an answer that is quietly never given. */
 function checkedRows(rows) {
   if (!Array.isArray(rows)) throw new Mistake('the answers are a list of rows');
-  const known = ['engine', 'clip', 'lang', 'longer_than_ms', 'text', 'draft', 'translated', 'phrases', 'words', 'confidence', 'locale', 'asks', 'hears', 'writes', 'finish', 'id', 'ms', 'after_ms'];
+  const known = ['engine', 'clip', 'lang', 'longer_than_ms', 'text', 'draft', 'translated', 'phrases', 'words', 'confidence', 'locale', 'asks', 'hears', 'writes', 'finish', 'job_ms', 'job_ends', 'id', 'ms', 'after_ms'];
   for (const [i, row] of rows.entries()) {
     const wrong = Object.keys(row ?? {}).find((name) => !known.includes(name));
     if (wrong !== undefined) throw new Mistake(`row ${i + 1} has "${wrong}"; a row has ${known.join(', ')}`);
@@ -93,6 +72,8 @@ function checkedRows(rows) {
       if (one !== row && typeof one?.text !== 'string') throw new Mistake(`row ${i + 1} has a phrase without a text`);
       if (one.words !== undefined && !(Array.isArray(one.words) && one.words.length && one.words.every((word) => typeof word?.text === 'string'))) throw new Mistake(`row ${i + 1} has words that are not a list of { "text" }`);
     }
+    if (row.job_ms !== undefined && !(row.job_ms >= 0)) throw new Mistake(`row ${i + 1}: job_ms is a number from 0`);
+    if (![undefined, 'completed', 'failed'].includes(row.job_ends)) throw new Mistake(`row ${i + 1}: job_ends is completed or failed`);
     if (row.engine !== undefined) checkedEngine(row.engine);
   }
   return rows;
@@ -242,7 +223,7 @@ export class PretendEngines {
     const found = ROUTES.find((one) => one.fits.test(`WS ${path}`));
     const engine = found?.engine;
     const [texts, sound] = [[], []];
-    const { headers, url, real: realKey } = withoutRealKeys(incoming);
+    const { headers, url, real: realKeys } = withoutRealKeys(incoming);
     const kept = {
       n: (this.#requests.at(-1)?.n ?? 0) + 1,
       engine: engine?.id ?? null,
@@ -271,7 +252,7 @@ export class PretendEngines {
           if (!stream) open(isText ? bytes.toString('utf8') : null);
           else if (isText) {
             const text = bytes.toString('utf8');
-            texts.push(withoutRealKey(text));
+            texts.push(withoutRealKeysIn(text).text);
             stream.text(text);
           } else {
             sound.push(bytes);
@@ -301,9 +282,19 @@ export class PretendEngines {
     idle = setTimeout(() => end({ tokens: [], error_code: 408, error_type: 'request_timeout', error_message: 'No sound and no keepalive came.' }), this.#idleMs);
     idle.unref();
 
+    /** The rows that were heard so far. */
+    const rows = new Set();
     /** One message goes out, or what the fault makes of it. The first one with words is where a stream breaks. */
     const out = (message, isLast) => {
       if (quiet || !line.open) return;
+      if (broken?.fault === 'repeats' && !spoilt && message.error_type !== 'pretend') {
+        const words = [...rows].flatMap(wordsOf);
+        if (words.length && message.tokens?.length) {
+          spoilt = true;
+          return out(engine.asMessage(engine.wrong(sayAgain(saidIn({ ...kept, parts: texts.map((text) => ({ body: Buffer.from(text) })) }), words))), true);
+        }
+        if (isLast) message = { tokens: [], error_code: 500, error_type: 'pretend', error_message: `repeats had no words to say again: ${message.error_message ?? 'no row with words fits what was heard'}` };
+      }
       const text = JSON.stringify(message);
       const breaks = message.tokens?.length && !spoilt && ['gone', 'broken', 'stalls', 'stops'].includes(broken?.fault);
       spoilt ||= Boolean(breaks);
@@ -331,7 +322,9 @@ export class PretendEngines {
         kept.clips.push(clip);
         kept.clip ??= clip;
       }
-      return { row: FAULTS[said?.fault]?.row ?? this.#rowFor(engine, clip, languages, '') ?? null, ms: clip.ms };
+      const row = FAULTS[said?.fault]?.row ?? this.#rowFor(engine, clip, languages, '') ?? null;
+      if (row) rows.add(row);
+      return { row, ms: clip.ms };
     };
 
     /** The first message says the key and how the sound is written. */
@@ -339,12 +332,11 @@ export class PretendEngines {
       stream = { sound() {}, text() {} };
       const asked = text === null ? undefined : jsonOf(Buffer.from(text));
       const key = typeof asked?.api_key === 'string' ? asked.api_key : '';
-      const real = key && !isMadeUp(key);
-      texts.push(withoutRealKey(text ?? ''));
-      if (real || realKey) return end({ tokens: [], error_code: 500, error_type: 'pretend', error_message: NOT_MADE_UP });
+      const { text: clean, real } = withoutRealKeysIn(text ?? '');
+      texts.push(clean);
+      if (real.size || realKeys.size) return end({ tokens: [], error_code: 500, error_type: 'pretend', error_message: notMadeUp([...realKeys, ...real]) });
       if (asked === null || typeof asked !== 'object') return end(engine.asMessage(engine.wrong('the first message is not a JSON object')));
       if (refused) return end(engine.asMessage(refused));
-      if (broken?.fault === 'repeats') return end(engine.asMessage(engine.wrong(`The request could not be used. ${text}`)));
       if (!key) return end(engine.asMessage(engine.refuse.key));
       const wanted = found.answer({ asked, say, end, pick });
       if (wanted.refusal) return end(wanted.refusal);
@@ -356,18 +348,30 @@ export class PretendEngines {
 
   async #play(incoming, path, body, at_ms, response) {
     const { method } = incoming;
-    const { headers, url, real } = withoutRealKeys(incoming);
     const found = ROUTES.find((one) => one.fits.test(`${method} ${path}`));
-    const engine = found?.engine;
-    const parts = partsOf(headers['content-type'], body);
-    const kept = { n: (this.#requests.at(-1)?.n ?? 0) + 1, engine: engine?.id ?? null, method, path: url, headers, body, parts, clips: clipsIn({ headers, body, parts }), clip: null, at_ms, status: null, fault: null, hung_up: false };
-    kept.clip = kept.clips[0] ?? null;
+    const kept = { n: (this.#requests.at(-1)?.n ?? 0) + 1, engine: found?.engine.id ?? null, method, path, headers: {}, body: Buffer.from(UNREADABLE), parts: null, clips: [], clip: null, at_ms, status: null, fault: null, hung_up: false };
     this.#requests.push(kept);
+    try {
+      return await this.#answer(incoming, path, body, found, kept, response);
+    } catch (error) {
+      if (!response.headersSent) kept.status = 500;
+      throw error;
+    }
+  }
+
+  async #answer(incoming, path, body, found, kept, response) {
+    const { method, headers } = incoming;
+    const engine = found?.engine;
+    const { url, real, ...clean } = withoutRealKeys(incoming, body);
+    Object.assign(kept, clean, { path: url });
+    const parts = partsOf(headers['content-type'], body);
+    kept.clips = clipsIn({ headers, body, parts });
+    kept.clip = kept.clips[0] ?? null;
     const answers = (answer) => {
       kept.status = answer.status;
       return send(response, answer);
     };
-    if (real) return answers({ status: 500, json: { error: NOT_MADE_UP } });
+    if (real.size) return answers({ status: 500, json: { error: notMadeUp(real) } });
     if (!found) return answers({ status: 404, json: { error: `no pretend engine has ${method} ${path}` } });
     if (found.open) return answers(found.answer());
 
@@ -382,7 +386,10 @@ export class PretendEngines {
 
     let late = 0;
     let said;
+    let heard = false;
+    let picked;
     const hear = (sound, raw) => {
+      heard = true;
       kept.clip = clipOf(sound, raw);
       kept.clips = [kept.clip, ...kept.clips.filter((clip) => clip.sha256 !== kept.clip.sha256)];
       return kept.clip;
@@ -394,23 +401,24 @@ export class PretendEngines {
     const pick = (sound, { languages = [], raw, question = '', later = false } = {}) => {
       const clip = Buffer.isBuffer(sound) ? hear(sound, raw) : sound ?? {};
       said = this.#faultFor(engine.id, found.route, (fault) => fault.row);
-      const row = FAULTS[said?.fault]?.row ?? this.#rowFor(engine, clip, languages, question) ?? null;
-      if (!later) late = row?.after_ms ?? 0;
-      return { row, clip, ms: clip.ms ?? row?.ms ?? 1000 };
+      picked = FAULTS[said?.fault]?.row ?? this.#rowFor(engine, clip, languages, question) ?? null;
+      if (!later) late = picked?.after_ms ?? 0;
+      return { row: picked, clip, ms: clip.ms ?? picked?.ms ?? 1000 };
     };
     const refusal = engine.refuse[FAULTS[broken?.fault]?.refuse];
+    const repeats = broken?.fault === 'repeats';
     let answer;
     if (refusal) answer = typeof refusal === 'function' ? refusal({ body }) : refusal;
-    else if (broken?.fault === 'repeats') answer = engine.wrong(this.#everythingOf(engine, kept));
     else if (!hasKey(engine.key, headers)) answer = engine.refuse.key;
     else {
       try {
-        answer = found.answer({ params: found.fits.exec(`${method} ${path}`).groups ?? {}, query: new URLSearchParams(url.split('?')[1] ?? ''), headers, body, parts, hear, pick, store: this.#storeOf(engine.id, kept.n) });
+        answer = found.answer({ params: found.fits.exec(`${method} ${path}`).groups ?? {}, query: new URLSearchParams(url.split('?')[1] ?? ''), headers, body, parts, hear, pick, store: this.#storeOf(engine.id, kept.n, repeats) });
       } catch (error) {
         if (!(error instanceof Mistake)) throw error;
         answer = { status: 500, json: { error: error.message } };
       }
     }
+    if (repeats) answer = this.#repeated(engine, kept, answer, picked === undefined && heard ? this.#rows.filter((row) => this.#fits(row, engine, kept.clip)) : [picked].filter(Boolean));
     // A clip that no row fits is a hole in the test's table, so it must not look like silence.
     answer ??= { status: 500, json: { error: engine.reads ? `no row fits this request for ${engine.id}` : `no row fits this clip for ${engine.id}: ${JSON.stringify(kept.clip)}` } };
     kept.fault = [broken, said].filter(Boolean).map((one) => one.fault).join(' and ') || null;
@@ -438,14 +446,19 @@ export class PretendEngines {
     return answers(answer);
   }
 
-  /** The first row that fits. */
-  #rowFor(engine, clip, languages, question) {
-    return this.#rows.find((row) => (row.engine ?? engine.id) === engine.id
+  /** Whether a row is one of this engine's and fits this clip. */
+  #fits(row, engine, clip) {
+    return (row.engine ?? engine.id) === engine.id
       && saysSomething(engine, row)
       && (row.clip === undefined || row.clip === clip.loudest || row.clip === clip.sha256)
+      && (row.longer_than_ms === undefined || clip.ms > row.longer_than_ms);
+  }
+
+  /** The first row that fits. */
+  #rowFor(engine, clip, languages, question) {
+    return this.#rows.find((row) => this.#fits(row, engine, clip)
       && (row.asks === undefined || question.includes(row.asks))
-      && (row.lang === undefined || languages.includes(row.lang))
-      && (row.longer_than_ms === undefined || clip.ms > row.longer_than_ms));
+      && (row.lang === undefined || languages.includes(row.lang)));
   }
 
   /** The fault this request runs into, and one time less of it. */
@@ -457,29 +470,36 @@ export class PretendEngines {
     return broken;
   }
 
-  /** The key, every text a request holds, and what was said in it: what an answer must never bring into a log. */
-  #everythingOf(engine, { headers, body, parts, clip }) {
-    const row = clip && this.#rows.find((one) => (one.clip === undefined || one.clip === clip.loudest) && saysSomething(engine, one));
-    const fields = [...textsOf({ path: '', headers: {}, body: parts ? Buffer.alloc(0) : body, parts })];
-    return ['The request could not be used.', headers[engine.key.header], ...new Set(fields.filter((field) => field && field.length < 2000)), row?.text ?? row?.hears ?? ''].join(' ');
+  /**
+   * The error that says too much, in place of `answer`, the one this request would have had: its words come from the same
+   * row. A test of a log passes by mistake when there is nothing to say again, so that is a mistake of the test.
+   */
+  #repeated(engine, kept, answer, rows) {
+    if (!answer || (kept.clip && !rows.length && answer.status < 400)) return undefined;
+    const why = (reason) => ({ status: 500, json: { error: `repeats has nothing to say again: ${reason}` } });
+    if (answer.status >= 400) return answer.status === 500 && answer.json.error ? answer : why(`${engine.id} refuses this request itself, with a ${answer.status}`);
+    const words = rows.length ? rows.flatMap(wordsOf) : [...textsIn(answer.json)];
+    if (rows.length && !words.length) return why('the row of this clip has no words');
+    return engine.wrong(sayAgain(saidIn(kept), words));
   }
 
-  /** What one engine keeps: a file, a transcript, with the data its later answers need. */
-  #storeOf(engine, request) {
+  /** What one engine keeps: a file, a transcript, with the data its later answers need. `onlyLook` changes none of it. */
+  #storeOf(engine, request, onlyLook) {
+    const given = (data) => (onlyLook ? structuredClone(data) : data);
     const all = (kind) => this.#copies.filter((copy) => copy.engine === engine && copy.kind === kind && !copy.deleted);
     const copyOf = (kind, id) => all(kind).find((copy) => copy.id === id);
     return {
-      all: (kind) => all(kind).map((copy) => copy.data),
+      all: (kind) => all(kind).map((copy) => given(copy.data)),
       /** Also what was deleted. */
-      ever: (kind) => this.#copies.filter((copy) => copy.engine === engine && copy.kind === kind).map((copy) => copy.data),
-      find: (kind, id) => copyOf(kind, id)?.data,
+      ever: (kind) => this.#copies.filter((copy) => copy.engine === engine && copy.kind === kind).map((copy) => given(copy.data)),
+      find: (kind, id) => given(copyOf(kind, id)?.data),
       keep: (kind, id, data = {}) => {
-        this.#copies.push({ engine, kind, id, request, deleted: false, data });
+        if (!onlyLook) this.#copies.push({ engine, kind, id, request, deleted: false, data });
         return data;
       },
       drop: (kind, id) => {
         const copy = copyOf(kind, id);
-        if (copy) copy.deleted = true;
+        if (copy && !onlyLook) copy.deleted = true;
         return copy !== undefined;
       },
     };
@@ -509,6 +529,9 @@ export class PretendEngines {
     }
   }
 }
+
+const UNREADABLE = '(left out: this request could not be read, so it may hold a real key)';
+const sayAgain = (...texts) => ['The request could not be used.', ...new Set(texts.flat())].join(' ');
 
 /** A request as JSON: its texts as texts, its sound and every other byte as base64, or only as their number. */
 function shown({ body, parts, ...request }, withSound) {

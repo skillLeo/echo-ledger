@@ -12,7 +12,7 @@ You need Node 22 or newer. There is nothing to install. Run the commands from th
 | `assemblyai-sync` | `POST /v1/transcribe` (universal-3-6-pro), `GET /v1/warm` | 25 December 2026 |
 | `scribe-v3` | `POST /v1/speech-to-text` (scribe_v3), `DELETE /v1/speech-to-text/transcripts/{id}` | 25 December 2026 |
 | `gpt-transcribe` | `POST /v1/audio/transcriptions` | 25 December 2026 |
-| `sada` (EchoNova) | `POST /v1/speech-to-text/sync`, `DELETE /v1/speech-to-text/jobs/{id}` | 25 December 2026 |
+| `sada` (EchoNova) | `POST /v1/speech-to-text/sync`, `GET` and `DELETE /v1/speech-to-text/jobs/{id}` | 25 December 2026 |
 | `munsit` | `POST /api/v1/audio/transcribe` (munsit and munsit-en-ar) | 25 December 2026 |
 | `soniox-async-v6` | `POST /v1/files`, `POST /v1/transcriptions`, `GET /v1/transcriptions/{id}`, `GET /v1/transcriptions/{id}/transcript`, and `DELETE` for both | 25 December 2026 |
 | `groq-whisper` | `POST /openai/v1/audio/transcriptions` (whisper-large-v3 and -turbo) | 25 December 2026 |
@@ -36,11 +36,15 @@ You need Node 22 or newer. There is nothing to install. Run the commands from th
 | `no-money` | the money is used up: 402, or what this engine sends. OpenAI sends a 429, as for `busy`; Groq a 400; Azure a 403 |
 | `busy` | too many requests: 429. It says how long to wait only when the real one does; with `ms` it always does, in whole seconds |
 | `down` | the engine is overloaded: 503, for Munsit 500, for Claude 529 |
-| `repeats` | an error that says the key, every text of the request and the words of the clip again: none of it may reach a log |
+| `repeats` | an error that says the key, every text of the request, the id in its address and the words of the clip again: none of it may reach a log |
 
 The clip and the whole request are kept, whatever the fault. `on` breaks one kind of request only, a method or one
 address of the table: `{ on: 'DELETE' }` lets the clip through and refuses the deletes. Each kind has one fault at a
 time, so an engine can be `slow` for its clips and `busy` for its deletes; where two fit, the more exact `on` wins.
+
+`repeats` takes the words from the row that would have given the answer, and says every text whatever its length, but no
+sound. When there is nothing to say again, a log test would pass by mistake. So a clip without a row, a row without
+words, or a request that the engine refuses anyway gets a 500 that says why. It keeps and deletes nothing.
 
 ## Start it
 
@@ -52,6 +56,13 @@ The first line it prints says where it is: `{"ready":true,"port":8795,"address":
 `--port` it takes any free port. Send your driver there in place of the vendor's `https://…` host and keep the rest of
 the address. Any made-up key with "test" or "pretend" in it will do. Never use a real key here: one without these words
 gets a 500, and is not kept.
+
+What counts as a key: the value of every header, name in the address, form field, field of JSON (at any depth) and
+cookie whose name has "key", "token", "auth", "cookie", "secret" or "password" in it. When a header comes twice, or
+several cookies in one, each value must be made up. Only a yes, a no or a number of at most 9 digits passes without the
+words. These names are no keys: `tokens` and `max_tokens`, `keywords`, `key_terms`, `author`, `Idempotency-Key`,
+`Sec-WebSocket-Key`, `prompt_cache_key`, and `key` in a pair such as `{"key": "domain", "value": "Health"}`. A body with
+a key in it is kept as it reads, not letter for letter, and one that names a key but cannot be read is not kept.
 
 A test in JavaScript needs no second program:
 
@@ -93,7 +104,8 @@ A list of rows. The first row that fits the clip gives the answer.
 | `id` | `null`: `scribe-v3` keeps the transcript but does not say its id, so nobody can delete it |
 | `hears` | for a judge: the words at the doubtful place. It answers with the reading that has them, A or B, and `other` when none has |
 | `writes` | what `claude-messages` writes. For a judge its whole answer, letter for letter: a wrong JSON, or `{"answer":"A","words":"seven"}` for a judge that always likes the first one |
-| `finish` | how it ended, in place of the good end: `MAX_TOKENS` or `SAFETY` for `gemini-3.8-flash`; `max_output_tokens`, `content_filter` or `failed` for `gpt-6.3-astra`; `processing` for `sada` (too long: a 202 without the words); `error` for `soniox-async-v6`; `max_tokens` or `refusal` for `claude-messages` |
+| `finish` | how it ended, in place of the good end: `MAX_TOKENS` or `SAFETY` for `gemini-3.8-flash`; `max_output_tokens`, `content_filter` or `failed` for `gpt-6.3-astra`; `processing` for `sada` (too long: a 202 without the words, and the job goes on); `error` for `soniox-async-v6`; `max_tokens` or `refusal` for `claude-messages` |
+| `job_ms`, `job_ends` | for `sada` with `processing`: how long the job goes on after the 202 (50 when not said), and `failed` for one that does not end well |
 
 A judge takes only rows with `hears` or `writes`, `claude-messages` only rows with `writes`, and every other engine only
 rows with words. One row can have both.
@@ -127,8 +139,9 @@ A clip that no row fits gets a 500 that names the clip, so a hole in the table n
 A request is `{ n, engine, method, path, headers, parts or body, clips, clip, at_ms, status, fault, hung_up }`. `clips`
 are all sounds it holds and `clip` is the one the engine heard, or the first: also when the request was refused or went
 to a wrong address, because the sound has left the house all the same. `hung_up` is true when the caller left before the
-whole answer was there. `status` is null when no answer went out. A request to an address that no engine has is kept
-too, with `engine` null. Over the address, bytes that are no text come as `base64`.
+whole answer was there. `status` is null when no answer went out. A request that cannot be read at all gets a 500, and
+its headers and body are not kept. A request to an address that no engine has is kept too, with `engine` null. Over the
+address, bytes that are no text come as `base64`.
 
 A copy is there as soon as the engine has heard the clip, also when the answer is late, broken or never sent. `request`
 is the number `n` of the request that made it. After a test every copy whose id reached the driver must have `deleted:
@@ -198,10 +211,14 @@ correct it here. Where a page gives a limit without the answer above it, the ans
 - Spoken Arabic numbers become digits unless `numbers_as_digits` is `false`. Here only one to ten, a hundred and
   thousands do.
 - Arabic that was sent as `en` comes back garbled: each Arabic word is "zub".
-- The same sound with the same options gives the same old job, also a deleted one, unless a new `Idempotency-Key` is
-  sent.
-- The job stays with the vendor until it is deleted. One that still runs cannot be deleted.
-- Guesses: how a wrong yes or no and a wrong `terminology` are refused, and the parts of `segments` and `speakers`.
+- The same sound with the same options gives the same job as it is now, unless a new `Idempotency-Key` is sent: 1 to 200
+  printable characters without a space.
+- A clip that takes too long is a 202 without the words. The job goes on: read it at its `resultUrl`, or send the same
+  request again. It can be deleted when it is done, not before.
+- `language` in the answer is what was asked for, so `auto` stays `auto`.
+- The job stays with the vendor until it is deleted.
+- Guesses: that a deleted job comes back when the same request is sent again; that a failed one then gives a 503, costs
+  nothing, and the words of its `error`; that the whole clip is one segment.
 
 `munsit`
 
@@ -210,8 +227,8 @@ correct it here. Where a page gives a limit without the answer above it, the ans
 - **No page shows how a copy is deleted.** So no such call exists here: every delete gets a 404 and the copy stays in
   `copies`. A driver must not take that 404 for "it is gone".
 - `munsit` hears Arabic only, and `munsit-en-ar` may write Arabic in English when it is told `en`: neither is played.
-- Guesses: the code of a wrong request (40001), an empty list where no times were asked for, and that raw samples are
-  refused.
+- Guesses: the code for a sound it cannot read (40001), an empty list where no times were asked for, and that raw
+  samples are refused.
 
 `soniox-async-v6`
 
@@ -222,14 +239,16 @@ correct it here. Where a page gives a limit without the answer above it, the ans
   `invalid_audio_file`.
 - A token is a part of a word; a space in front of it starts the next word.
 - `slow` delays each of its requests: use `on` for one of them.
-- Guesses: `invalid_request` as the kind of a wrong request. One page calls a failed one `error`, another `failed`: here
-  it is `error`.
+- `context` is a plain text or an object. `soniox-live` takes the object only.
+- Guesses: `invalid_request` as the kind of a wrong request, and the 503: the page has one for the live addresses only.
+  One page calls a failed one `error`, another `failed`: here it is `error`.
 
 `groq-whisper`
 
 - Where nobody spoke it writes "Thank you.", and only `no_speech_prob` and `avg_logprob` of the segment say so.
 - No word says how sure it is. The text starts with a space.
 - When the spend limit is reached it sends a 400 with the code `blocked_api_access`.
+- The real one also takes a `url` in place of the file. This one fetches nothing and says so with a 500.
 - Guesses: the whole answer around the segments (no page shows one), the kind of each error, `Retry-After: 2`, and the
   limit of 25 MB. It does not say the `prompt` back, as Whisper sometimes does: use a row for that.
 
@@ -252,6 +271,7 @@ correct it here. Where a page gives a limit without the answer above it, the ans
 - A question it will not answer is a `refusal` in place of the text; one that was cut off is a 200 with the status
   `incomplete`.
 - A strict schema must ask for every field and allow no other one.
+- The real one also takes the `file_id` of an uploaded clip. This one has no uploaded files and says so with a 500.
 - It keeps the answer unless the request says `store: false`.
 - Guesses: an unknown id at the delete, and a fence around the JSON when the request has no schema.
 

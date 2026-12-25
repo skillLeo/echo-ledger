@@ -16,14 +16,14 @@ const MODELS = ['munsit', 'munsit-en-ar'];
 const LONGEST_MS = 3 * 60 * 60 * 1000;
 
 const refuse = (status, errorCode, errorMessage) => ({ status, json: { errorCode, errorMessage } });
-/** The code of a wrong request is guessed. */
+/** "Request validation failed." That a sound it cannot read is one of these is guessed. */
 const invalid = (message) => refuse(400, 40001, message);
 
 function transcribe({ parts, pick, store }) {
   const form = formOf(parts);
   if (form.text('audio_url') !== undefined) throw new Mistake('this pretend Munsit fetches nothing: send the clip as file');
   const sound = form.file('file')?.body;
-  if (!sound?.length) return invalid('Either file or audio_url is required');
+  if (!sound?.length) return refuse(400, 40013, 'No audio source given — supply file or audio_url');
   const model = form.text('model') ?? 'munsit';
   if (!MODELS.includes(model)) return invalid(`model must be one of: ${MODELS.join(', ')}`);
   // Which files it takes is on no page: guessed that raw samples are none.

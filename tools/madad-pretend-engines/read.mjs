@@ -82,30 +82,44 @@ export function clipOf(bytes, raw) {
   return { loudest, ms: Math.round((count / channels / rate) * 1000), sha256: sha256(samples) };
 }
 
+/** Every sound a request holds: its `bytes`, and `from`, the part, body or text it stands in. */
+function* soundsOf({ headers, body, parts }) {
+  const isSound = (bytes, mime, maybe = false) => bytes.length > 0 && (soundKind(bytes) !== null || maybe || /^(audio|video)\//i.test(mime ?? ''));
+  function* inJson(value) {
+    if (typeof value === 'string') {
+      const [, mime, data] = /^data:((?:audio|video)\/[^,]*);base64,(.*)$/is.exec(value) ?? [];
+      const bytes = Buffer.from(data ?? '', 'base64');
+      if (isSound(bytes, mime)) yield { bytes, from: value };
+    } else if (value !== null && typeof value === 'object') {
+      const { data } = value;
+      const bytes = Buffer.from(typeof data === 'string' && !data.startsWith('data:') ? data : '', 'base64');
+      if (isSound(bytes, value.mimeType ?? value.mime_type)) yield { bytes, from: data };
+      for (const one of Object.values(value)) yield* inJson(one);
+    }
+  }
+  if (parts) {
+    for (const part of parts) if (isSound(part.body, part.mime, part.filename !== null && [null, 'application/octet-stream'].includes(part.mime))) yield { bytes: part.body, from: part.body };
+  } else if (/json/i.test(headers['content-type'] ?? '') || body[0] === 0x7b) yield* inJson(jsonOf(body));
+  else if (isSound(body, headers['content-type'])) yield { bytes: body, from: body };
+}
+
 /**
  * Every sound a request holds, as clips, whatever its address and whether it is taken or not: file parts, a body that is a
  * sound, and base64 inside JSON. Samples without a header are read as 16 kHz with one channel until the engine knows better.
  */
-export function clipsIn({ headers, body, parts }) {
-  const clips = [];
-  const take = (bytes, mime, maybe = false) => {
-    const kind = soundKind(bytes);
-    if (bytes.length && (kind !== null || maybe || /^(audio|video)\//i.test(mime ?? ''))) clips.push(clipOf(bytes, kind === null ? { rate: 16000, channels: 1 } : undefined));
-  };
-  const walk = (value) => {
-    if (typeof value === 'string') {
-      const [, mime, data] = /^data:((?:audio|video)\/[^,]*);base64,(.*)$/is.exec(value) ?? [];
-      if (data !== undefined) take(Buffer.from(data, 'base64'), mime);
-    } else if (value !== null && typeof value === 'object') {
-      const data = value.data;
-      if (typeof data === 'string' && !data.startsWith('data:')) take(Buffer.from(data, 'base64'), value.mimeType ?? value.mime_type);
-      for (const one of Object.values(value)) walk(one);
-    }
-  };
-  if (parts) for (const part of parts) take(part.body, part.mime, part.filename !== null && [null, 'application/octet-stream'].includes(part.mime));
-  else if (/json/i.test(headers['content-type'] ?? '') || body[0] === 0x7b) walk(jsonOf(body));
-  else take(body, headers['content-type']);
-  return clips;
+export const clipsIn = (request) => Array.from(soundsOf(request), ({ bytes }) => clipOf(bytes, soundKind(bytes) === null ? { rate: 16000, channels: 1 } : undefined));
+
+/** Every text of a request, however long, each once: its address, its headers, its fields and the texts in its JSON. */
+export function saidIn(request) {
+  const sounds = new Set(Array.from(soundsOf(request), ({ from }) => from));
+  const texts = new Set([unescaped(request.path), ...Object.values(request.headers).map(String)]);
+  for (const { name, filename, body } of request.parts ?? [{ body: request.body }]) {
+    for (const text of [name, filename]) if (text) texts.add(text);
+    if (sounds.has(body)) continue;
+    const json = jsonOf(body);
+    for (const text of json === undefined ? [body.toString('utf8')] : textsIn(json)) if (text && !text.includes('\0') && !sounds.has(text)) texts.add(text);
+  }
+  return [...texts].filter(Boolean);
 }
 
 /** Whether a code names a language. */
@@ -114,7 +128,7 @@ export function isLanguage(code) {
 }
 
 /** Every key and text in a JSON value, and what is written as JSON inside one of its texts. */
-function* textsIn(value) {
+export function* textsIn(value) {
   if (typeof value === 'string') {
     yield value;
     const inside = /^\s*[[{"]/.test(value) ? jsonOf(Buffer.from(value)) : undefined;
@@ -138,7 +152,7 @@ export function jsonOf(bytes) {
   }
 }
 
-function unescaped(text) {
+export function unescaped(text) {
   try {
     return decodeURIComponent(text.replaceAll('+', ' '));
   } catch {
