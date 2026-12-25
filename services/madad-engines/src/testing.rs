@@ -309,6 +309,11 @@ impl PretendVendor {
     fn host(&self) -> Host {
         Host::ThisMachine(self.port)
     }
+
+    /// For the command `madad-clip` ([`crate::cli::TEST_PORT`]).
+    pub fn port(&self) -> u16 {
+        self.port
+    }
 }
 
 /// One of [`Info::options`], to compare it with what the driver sent.

@@ -177,13 +177,13 @@ pub fn millis(value: f64) -> u64 {
 
 /// The checks around every driver.
 pub(crate) struct FrontDoor {
-    info: &'static Info,
-    model: &'static str,
+    pub(crate) info: &'static Info,
+    pub(crate) model: &'static str,
     /// None when it is not built.
     driver: Option<Arc<dyn Driver>>,
-    has_key: bool,
+    pub(crate) has_key: bool,
     enabled: AtomicBool,
-    time_limit: Duration,
+    pub(crate) time_limit: Duration,
     eraser: Eraser,
 }
 
@@ -211,6 +211,12 @@ impl FrontDoor {
         let has_key = http.has_key();
         let eraser = Eraser::new(info.id, http);
         FrontDoor { info, model, driver, has_key, enabled: AtomicBool::new(enabled), time_limit, eraser }
+    }
+
+    /// The languages the chosen model hears; none without a driver.
+    pub(crate) fn languages(&self) -> Vec<&'static str> {
+        let hears = |code: &&str| self.driver.as_ref().is_some_and(|driver| driver.hears(&Language::new(code, false)));
+        self.info.languages.iter().copied().filter(hears).collect()
     }
 
     async fn checked(&self, clip: &Clip, ask: &Ask<'_>) -> Result<Heard, EngineError> {

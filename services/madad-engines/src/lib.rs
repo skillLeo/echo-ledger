@@ -8,6 +8,7 @@
 //!
 //! Sound stays in memory. No word, name or key is ever in a log, an error or a `Debug` text.
 
+pub mod cli;
 pub mod clip;
 pub mod copies;
 pub mod engine;

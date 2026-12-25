@@ -74,10 +74,10 @@ pub struct Info {
     /// The languages it hears, by code ([`crate::language::Language::code`]).
     pub languages: &'static [&'static str],
     /// What else shapes the answer, by the names on the vendor's page: the options the driver sends, and the form of the
-    /// sound. Two runs of a test bench can be compared by it, so it must say what the request says; empty until there
-    /// is a driver.
+    /// sound. `madad-clip` shows it, so that two runs of a test bench can be compared. It must say what the request
+    /// says; empty until there is a driver.
     pub options: &'static [(&'static str, &'static str)],
-    /// The environment variable a program reads the key from; one for each vendor.
+    /// The environment variable `madad-clip` reads the key from; one for each vendor.
     pub key_env: &'static str,
     pub auth: Auth,
     pub terms: TermRules,

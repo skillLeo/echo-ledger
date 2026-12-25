@@ -41,7 +41,8 @@ tell". It is told the language, the sentence with a gap and the two readings, an
 
 ## The engines
 
-`registry::ALL` has every engine with its models, languages, regions, limits and price, and says which ones have a driver.
+`madad-clip --list` prints every engine with its models, languages, regions, limits and price, and says which ones have a
+driver.
 
 | Id | Vendor | Hears | Key |
 |---|---|---|---|
@@ -62,6 +63,78 @@ An engine without a driver can already stand in a row of engines: it answers `No
 Before a real call goes to AssemblyAI, the account must have opted out of model training. Only then does the vendor keep
 no sound and no text.
 
+## The command
+
+`madad-clip` is one engine as one process, for a test bench. It prints one line of JSON when it is ready. Then it reads
+one line of JSON for each clip and prints one line for each, until its input ends.
+
+```sh
+cargo build --locked --release --bin madad-clip
+ASSEMBLYAI_API_KEY=... target/release/madad-clip --engine assemblyai-sync --region eu
+```
+
+```json
+{"ready":true,"engine":"assemblyai-sync","family":"assemblyai","langs":["af","ar","..."],"settings":{"model":"universal-3-6-pro","region":"eu","with_english":false,"timeout_ms":4000,"max_names":100,"options":{"...":"..."}}}
+```
+
+Use only invented sound, or sound the speaker has allowed for tests: the clips go to the vendor, and the words are
+printed.
+
+A line in:
+
+```json
+{"id":"7","wav":"/sound/7.wav","lang":"ar","names":["Khalid"]}
+```
+
+- `id` comes back as it is. `wav` is a file of 16000 Hz, one channel, 16 bit; another one is refused, not converted.
+- `lang` is one of `langs`, or `ar-mixed` for Arabic with English words in it.
+- `names` may be left out. A name with a number in it is never sent, and at most `max_names` are.
+
+Its line out, one of these:
+
+```json
+{"id":"7","text":"...","words":[{"text":"...","conf":0.61,"start_ms":100,"end_ms":420}],"ms":640,"cost_usd":0.0001}
+{"id":"7","error":"timeout","ms":4000}
+```
+
+- `conf` is there only when the vendor gives one for the word. `words` is empty for an engine without word times.
+- `ms` is the measured time to the vendor and back.
+- `error` is one of these words. The reason in full is a note on standard error.
+
+| Error | Meaning |
+|---|---|
+| `timeout` | No answer in time. |
+| `busy` | The vendor asks to wait (429). |
+| `refused` | The vendor refused the key or the request (another 4xx, or a redirect). |
+| `bad_sound` | The file is not there, is not such a WAV, or is too short or too long for the engine. |
+| `network` | The vendor could not be reached. |
+| `vendor_error` | The vendor failed (5xx), or its answer could not be read. |
+| `unsupported` | The engine does not hear this language. |
+| `bad_line` | The line in is not one it can read. `id` is `null` when that could not be read either. |
+
+| Option | What it does |
+|---|---|
+| `--engine <id>` | The engine. |
+| `--region <name>`, `--model <name>` | One of the engine's own from `--list`; the first one when left out. |
+| `--with-english` | The speakers mix English words in. |
+| `--timeout-ms <n>` | The time limit of one clip; 4000 when left out. |
+| `--parallel <n>` | How many clips at once; 1 when left out. With more, the answers come as they are done: go by `id`. |
+| `--list`, `--help` | Every engine as a line of JSON; the help. |
+
+The key is read from the engine's environment variable (the table above) and from nowhere else. When it cannot start, the
+first line is `{"ready":false,"error":"no_key"}`, or `not_built` for an engine without a driver, or `bad_option`.
+
+At the end of its input it answers the clips that are still open, waits for the deletes at a vendor that keeps copies,
+and ends. So end it by closing its input; a killed one may leave a copy at the vendor.
+
+| Exit code | Meaning |
+|---|---|
+| 0 | The input ended, and every line has its answer. |
+| 1 | The input or the output broke. |
+| 2 | An option, an id, a region or a model it does not know. |
+| 3 | No key. |
+| 4 | This engine has no driver yet. |
+
 ## Add a driver
 
 Every engine is registered, with its facts and its price, in a file of its own: `src/engines/<id>.rs`, or
@@ -75,8 +148,8 @@ several drivers can be built side by side.
    `Answer`. `src/engines/assemblyai_sync.rs` is the example.
 3. Turn it on in `INFO`: `build: Build::Engine(|setup| Arc::new(MyEngine::new(setup)))`. A judge implements
    `JudgeDriver` and uses `Build::Judge`. In `options` name what the request always asks for (verbatim, number
-   formatting, word times, the form of the sound), as the vendor names it, so two runs of a test bench can be
-   compared.
+   formatting, word times, the form of the sound), as the vendor names it. `madad-clip` shows it, so two runs of the test
+   bench can be compared.
 4. Add `tests/<id>.rs`.
 
 An engine that is not registered yet also needs one line in `src/engines/mod.rs`, in `registry::ALL`, in
