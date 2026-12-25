@@ -21,6 +21,7 @@ use App\Stt\Data\SubmitResult;
 use App\Stt\Data\WebhookEnvelope;
 use App\Stt\Data\Word;
 use App\Stt\Exceptions\InvalidWebhookSignature;
+use App\Stt\Exceptions\NoTemporaryKey;
 use App\Stt\Exceptions\ProviderJobFailed;
 use App\Stt\Exceptions\ProviderRefused;
 use App\Stt\KeytermPolicy;
@@ -152,9 +153,9 @@ final class AssemblyAiDriver implements SttProvider
 
             throw new ProviderRefused($response, $refusal);
         }
-        $token = (string) $response->throw()->json('token');
-        if ($token === '') {
-            throw new RuntimeException('AssemblyAI returned no streaming token.');
+        $token = $response->throw()->json('token');
+        if (! is_string($token) || $token === '') {
+            throw new NoTemporaryKey('AssemblyAI returned no streaming token.');
         }
 
         $keyterms = KeytermPolicy::forProvider($request->keyterms, $this->capabilities(), true);

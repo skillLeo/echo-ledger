@@ -20,6 +20,7 @@ use App\Stt\Data\StreamingRequest;
 use App\Stt\Data\SubmitResult;
 use App\Stt\Data\WebhookEnvelope;
 use App\Stt\Data\Word;
+use App\Stt\Exceptions\NoTemporaryKey;
 use App\Stt\Exceptions\ProviderNotConfigured;
 use App\Stt\Exceptions\UnsupportedFeature;
 use App\Stt\KeytermPolicy;
@@ -94,6 +95,9 @@ final class AzureMaiDriver implements SttProvider
             ->connectTimeout(10)->timeout(10)
             ->withBody('', 'application/x-www-form-urlencoded')
             ->post("https://{$region}.api.cognitive.microsoft.com/sts/v1.0/issueToken")->throw()->body();
+        if (trim($token) === '') {
+            throw new NoTemporaryKey('Azure returned no speech token.');
+        }
 
         $phrases = KeytermPolicy::forProvider($request->keyterms, $this->capabilities(), true);
         $expires = now()->addSeconds(600);
