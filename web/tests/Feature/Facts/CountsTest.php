@@ -30,7 +30,7 @@ require_once dirname(__DIR__).'/Madad/Support/pack_world.php';
 */
 
 /** @return array<string, mixed> what the list knows about [$file] */
-function countsOf(Client $file): array
+function factsCountsOf(Client $file): array
 {
     return ProjectFacts::countsFor((int) $file->workspace_id, (int) $file->user_id)[$file->id];
 }
@@ -58,7 +58,7 @@ it('counts what a file holds, and says what was agreed last and what is to settl
         ],
         'private' => ['rules' => 2],
     ])
-        ->and(countsOf($file))->toEqual($counts)
+        ->and(factsCountsOf($file))->toEqual($counts)
         // Of a rule nothing but that it is there, and that stands apart.
         ->and((string) json_encode($counts))->not->toContain('4321')->not->toContain('4,321')->not->toContain('discount');
 });
@@ -76,7 +76,7 @@ it('gives a file with nothing in it too, and only the files of this person in th
                 ->and((string) json_encode($counts[$files[$name]['client']->id]))->toContain("MARKTOPIC{$name}")->not->toContain('MARKRULE')->not->toContain('MARKFACT');
         }
     }
-    expect(countsOf($empty))->toBe(['calls' => 0, 'voice_notes' => 0, 'documents' => 0, 'last_call_at' => null, 'read' => ['done' => 0, 'of' => 0], 'knows' => 0, 'agreed' => 0, 'open' => 0,
+    expect(factsCountsOf($empty))->toBe(['calls' => 0, 'voice_notes' => 0, 'documents' => 0, 'last_call_at' => null, 'read' => ['done' => 0, 'of' => 0], 'knows' => 0, 'agreed' => 0, 'open' => 0,
         'last_agreed' => [], 'to_settle' => [], 'private' => ['rules' => 0]]);
 });
 

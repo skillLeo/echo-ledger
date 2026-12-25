@@ -44,7 +44,7 @@ const NO_PROJECT_THERE = ['connected_apps', 'oauth_access_tokens', 'oauth_auth_c
  */
 function leaveNothingPointers(): array
 {
-    $keys = collect(Schema::getTableListing(schemaQualified: false))->mapWithKeys(fn (string $table): array => [$table => Schema::getForeignKeys($table)]);
+    $keys = collect(Schema::getTableListing(Schema::getCurrentSchemaListing(), schemaQualified: false))->mapWithKeys(fn (string $table): array => [$table => Schema::getForeignKeys($table)]);
     $goes = ['clients'];
     $pointers = [];
     do {
@@ -81,7 +81,7 @@ function leaveNothingPointers(): array
 function leaveNothingFound(array $words): array
 {
     $found = [];
-    foreach (Schema::getTableListing(schemaQualified: false) as $table) {
+    foreach (Schema::getTableListing(Schema::getCurrentSchemaListing(), schemaQualified: false) as $table) {
         foreach (DB::table($table)->get() as $row) {
             $text = implode("\n", array_map(strval(...), array_filter((array) $row, is_scalar(...))));
             if (collect($words)->contains(fn (string $word): bool => str_contains($text, $word))) {
