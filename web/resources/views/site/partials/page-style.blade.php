@@ -4,6 +4,7 @@
         .page { max-width: 760px; }
         .page h1 { margin-bottom: 8px; }
         .page .lead { margin: 0 0 28px; color: var(--muted); font-size: 18px; }
+        html[lang='ur'] .page .lead { line-height: 1.9; }
         .page h2 { margin: 36px 0 10px; font-size: 20px; }
         .page p { margin: 0 0 12px; }
         .page ul, .page ol { margin: 0 0 12px; padding-inline-start: 22px; }

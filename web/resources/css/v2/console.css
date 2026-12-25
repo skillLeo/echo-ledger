@@ -122,6 +122,19 @@ html[lang='ur'] .v2-live .v2-row-value {
     line-height: var(--el-text-urdu-caption-line);
 }
 
+/* And the rest of the console's 12 to 14 px words that can take a second line: a plan's lines and price, a section's name
+   in Settings, the vocabulary's offer, a form's labels, the note under the limits on Usage,
+   and a section's own paragraph, list or table without a class (the steps on Get the apps). The
+   titles over an empty list and in the box for dropped files are 16 px and take the small title's line. */
+html[lang='ur'] .fi-body :is(.el-plan-lines, .el-plan-card-price, .el-learn, .el-set-head, .v2-empty-text, .fi-fo-field-label-content,
+    .fi-pagination-overview, .el-form-field label, .el-usage-note, .fi-section-content > :is(p, ol, ul):not([class]), .fi-section-content table:not([class])) {
+    line-height: var(--el-text-urdu-caption-line);
+}
+
+html[lang='ur'] .fi-body :is(.el-drop-title, .v2-empty-title, .fi-ta-empty-state-heading) {
+    line-height: var(--el-text-urdu-title-s-line);
+}
+
 /* A toast's title and lines (Filament's notifications, in the caption size) wrap in Urdu too: the Urdu caption's line
    keeps Nastaliq's letters from touching the line under them. */
 html[lang='ur'] :is(.fi-no-notification-title, .fi-no-notification-body) {

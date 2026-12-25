@@ -40,7 +40,7 @@
     </x-filament::section>
     <x-filament::section>
         <x-slot name="heading">{{ __('Then') }}</x-slot>
-        <ol style="display:grid;gap:.5rem;list-style:decimal;padding-left:1.25rem">
+        <ol style="display:grid;gap:.5rem;list-style:decimal;padding-inline-start:1.25rem">
             <li>{{ __('Open the app and enter your email.') }}</li>
             <li>{{ __('Type the code we email you. That is it: no password needed.') }}</li>
             {{-- Only where the plan transcribes with the person's own key and none is saved yet (BW-03). --}}
