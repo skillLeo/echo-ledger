@@ -107,15 +107,22 @@ impl<T: Clone> Book<T> {
 
 /// Money whose short form is written with a dot: "Rs. 40,000".
 const MONEY: [&str; 3] = ["rs", "dhs", "sr"];
+/// "a.m." and "p.m." without their last dot.
+const HALF_DAY: [&str; 2] = ["a.m", "p.m"];
 
 /// Whether the dot at `at` belongs to a short form and the sentence goes on: before a number for money, before a small
 /// letter or a dash for "a.m." and "p.m.". Only these: two sentences read as one could take a number for another subject.
 fn short_form(chars: &[char], at: usize) -> bool {
-    let before = chars[..at].iter().rev().take_while(|c| c.is_ascii_alphabetic() || **c == '.').count();
-    let word = chars[at - before..at].iter().collect::<String>().to_ascii_lowercase();
+    let word = word_before(chars, at);
     let next = chars[at + 1..].iter().find(|c| **c != ' ');
     (MONEY.contains(&word.as_str()) && next.is_some_and(|c| c.is_numeric()))
-        || (matches!(word.as_str(), "a.m" | "p.m") && next.is_some_and(|c| c.is_ascii_lowercase() || matches!(c, '-' | '–')))
+        || (HALF_DAY.contains(&word.as_str()) && next.is_some_and(|c| c.is_ascii_lowercase() || matches!(c, '-' | '–')))
+}
+
+/// The Latin letters and dots right before `at`, small.
+fn word_before(chars: &[char], at: usize) -> String {
+    let before = chars[..at].iter().rev().take_while(|c| c.is_ascii_alphabetic() || **c == '.').count();
+    chars[at - before..at].iter().collect::<String>().to_ascii_lowercase()
 }
 
 /// The sentences of a text, without the signs that end them. A dot inside a number, a web address or a short form ends
@@ -130,6 +137,10 @@ pub(crate) fn sentences(text: &str) -> Vec<String> {
             && chars.get(i + 1).is_some_and(|n| n.is_alphanumeric());
         let inside = inside || (c == '.' && short_form(&chars, i));
         if !inside && matches!(c, '.' | '!' | '?' | '؟' | '۔' | ';' | '؛' | '\n' | '\r') {
+            // The last dot of "5:00 p.m." is a part of the time, also where the sentence ends with it.
+            if c == '.' && HALF_DAY.contains(&word_before(&chars, i).as_str()) {
+                now.push(c);
+            }
             out.push(std::mem::take(&mut now));
         } else {
             now.push(c);
