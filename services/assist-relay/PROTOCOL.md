@@ -1189,7 +1189,7 @@ the call has used of its limits stays used. A connection may name 20 records; on
 | `second_ear` | `line_id`, `side`, `start_ms`, `end_ms`, `lang`, `heard`, `words` with their confidence, `facts`; and `ear1`, the name of the engine that wrote the words, when the app says it | A `result` for the line, once its sound is there (at most 1 s later). Up to 6 s after it a further one may come |
 | `listen_again` | `line_id`, `fact_id`, `round`, `side`, `lang`, `sound`, `shown`, `fact`: our user wants it heard again. For a line older than 90 seconds also `start_ms`, `end_ms`, `heard`, `ear1` and `piece` ("An older line", below) | `result`s of `fact` with this `round` |
 | `stop_listening` | `line_id`, `fact_id`, `round`: the doubt is closed in the app | Nothing. No further clip leaves for it |
-| `command` | a command of the contract (section 7): `card.close`, `card.not_important`, `card.wrong` with `card_id`, and `card.day` with `date` too; `say.another` and `say.close` with `id`, `say.ask` with an empty `text`, and `say.missed`; `agreed.read_back`, `agreed.i_said_it`, `agreed.they_said_yes`, `agreed.stop`, and `agreed.remove` with `item_id`. A `command_id` counts once. The others are left alone | For `card.day` the same card with that day, when it can be, and its sentence. For `say.another` and `say.ask` a sentence, when there is one. For `say.missed` the points of the last minute, when there are any. For `agreed.*` the deal, when it changed. For the rest nothing: the app has taken the card away itself |
+| `command` | a command of the contract (section 7): `card.close`, `card.not_important`, `card.wrong` with `card_id`, and `card.day` with `date` too; `say.another` and `say.close` with `id`, `say.ask` with a `text` or an empty one, and `say.missed`; `agreed.read_back`, `agreed.i_said_it`, `agreed.they_said_yes`, `agreed.stop`, and `agreed.remove` with `item_id`. A `command_id` counts once. The others are left alone | For `card.day` the same card with that day, when it can be, and its sentence. For `say.another` and an empty `say.ask` a sentence, when there is one. For a `say.ask` with a `text`, with the right `checks`, always one answer, unless a newer question or another file comes first: a `note`, or a sentence when our user asks how to say something. For `say.missed` the points of the last minute, when there are any. For `agreed.*` the deal, when it changed. For the rest nothing: the app has taken the card away itself |
 | `translate` | `line_id`, `text`, `from`, `to`, `keep`; and `again: true` for the second try | A `result` of `translation`, or `not_here`, at most 3.0 s later ("Translating a line", below) |
 
 A line of the other side may have its `result` right after the job: when they stop speaking for 0.3 s, an engine starts with
@@ -1375,12 +1375,18 @@ it passes on.
     `fact_changed`, `line_gone`, `file_changed`, or `expired` when the ticket allows no checks any more.
   - `of: "say"`, without `line_id` and `text`: a sentence our user can say, whole and checked, in the same form as a card:
     `item` is what stands in `say.text` (section 6.2), with the `command_id` of the tap that it answers. It comes after its
-    card. Asked for by the card itself, by `say.another`, by `say.ask` with an empty `text`, by `card.day`, and at the level
+    card. Asked for by the card itself, by `say.another`, by `say.ask` with an empty `text` or with what our user wants to say, by `card.day`, and at the level
     `every_line` by a line of the other side. A kind yes without a day ("inshallah", "we will see") brings the question for one at
     every level that has suggestions, once for each topic: at once, without a model and without a cost. It hangs on the card about
     the word when there is one; while another card is open it waits, until 20 s after its line. A new connection is told every
     sentence that can still be on the screen once more; the app knows its `id` and takes it only once. With the purpose `missed` it has the points for the newest `say.missed`. The
     app itself takes those back when one of their lines changes.
+    **What our user wants to say** ("How do I tell them that the photos will be late?", "tell them …", in English, Arabic, Urdu and
+    Urdu in Latin letters) is a wish and no question: it is never looked up, and its answer is a sentence with the `purpose`
+    `answer`. The words go to the model that writes sentences, but for these, which stay here: a value or the words of a rule of
+    the file, any word about a limit ("our lowest"), and everything while the file has a rule that no code can compare. Then, and
+    when no sentence comes that may be shown, the answer is the `note` "I am not sure". Beside a rule only sentences come whose
+    every word is known to be harmless, so there the note comes often.
   - `of: "say_gone"`, without `line_id` and `text`: `{"id", "reason"}`: the sentence is not right any more (`fact_changed`,
     `line_gone`, `file_changed`, `wrong`, `replaced` for another day on the card), or `expired` when the ticket allows no
     checks any more. It comes before whatever takes its place.

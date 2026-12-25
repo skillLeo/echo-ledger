@@ -768,6 +768,9 @@ impl Call {
             let reply = Reply::Checked { call, of, data }.text();
             self.send(reply).await;
         }
+        if let Some(command_id) = self.checks.unanswered() {
+            self.answers.no_sentence(&command_id);
+        }
         while self.wire.is_some()
             && let Some((of, data)) = self.agreed.next_word().or_else(|| self.answers.next_word())
         {
@@ -1023,6 +1026,9 @@ impl Call {
         self.checks.message(message.as_ref(), at_ms, now);
         self.agreed.message(message.as_ref(), at_ms);
         self.answers.message(message.as_ref(), at_ms);
+        if let Some((text, command_id)) = self.answers.wish() {
+            self.checks.wish(&text, command_id);
+        }
         if let Some(seq) = seq {
             self.viewers.pass(seq, &kind, message.as_ref());
         }
