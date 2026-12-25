@@ -95,8 +95,9 @@ impl Call {
         let (money, purse) = (Money::of(cents), Arc::new(Purse::default()));
         let key = Arc::new(Shared::new(key.map(Secret::new)));
         let model = FirstLook::new(&claude.base, key, Arc::new(Shared::new(RelayConfig::built_in())), purse.clone());
-        let door = Door::new(Arc::new(Shared::new(asks)), rooms, money.clone(), Kinds::default());
-        let asker = Asker::new(door, model.books(), "c_1", Instant::now());
+        let books = model.books();
+        let door = Door::new(Arc::new(Shared::new(asks)), rooms, &books, money.clone(), Kinds::default());
+        let asker = Asker::new(door, books, "c_1", Instant::now());
         Call { minute: Minute::default(), model, asker, money, purse }
     }
 
