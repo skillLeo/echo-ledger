@@ -66,7 +66,7 @@ function formTry(Device $device, Client $file, string $text): TestResponse
     return test()->api(Fx::token($device))->post("/api/madad/projects/{$file->id}/try", ['text' => $text], ['Accept' => 'application/json']);
 }
 
-function relayAnswers(array $answer = ['answer' => 'quiet', 'micro_usd' => 0], int $status = 200): void
+function tryRelayAnswers(array $answer = ['answer' => 'quiet', 'micro_usd' => 0], int $status = 200): void
 {
     Http::fake([TRY_AT => Http::response($answer, $status)]);
 }
@@ -78,19 +78,19 @@ function triesSent(): array
 }
 
 it('gives the card that the relay decided, and nothing about the money', function (): void {
-    relayAnswers(['answer' => 'card', 'card' => TRY_CARD, 'micro_usd' => 412]);
+    tryRelayAnswers(['answer' => 'card', 'card' => TRY_CARD, 'micro_usd' => 412]);
 
     trySentence($this->device, $this->story['file'])->assertOk()->assertHeader('Cache-Control', 'no-store, private')->assertExactJson(['answer' => 'card', 'card' => TRY_CARD]);
 });
 
 it('says quiet, and says apart from it that nobody could look', function (string $answer): void {
-    relayAnswers(['answer' => $answer, 'micro_usd' => 0]);
+    tryRelayAnswers(['answer' => $answer, 'micro_usd' => 0]);
 
     trySentence($this->device, $this->story['file'])->assertOk()->assertExactJson(['answer' => $answer, 'card' => null]);
 })->with(['quiet', 'not_checked']);
 
 it('sends the words, the pack of this project, the time and both places, signed as the relay checks it', function (): void {
-    relayAnswers();
+    tryRelayAnswers();
     trySentence($this->device, $this->story['file'], '  الموقع بأربعة آلاف  ')->assertOk();
 
     [$sent] = triesSent();
@@ -109,7 +109,7 @@ it('sends the words, the pack of this project, the time and both places, signed 
 
 it('signs with the secret the relay has while a new one is on its way', function (): void {
     app(RelaySecret::class)->rotate('another-secret-for-the-tests-0123456789-abc');
-    relayAnswers();
+    tryRelayAnswers();
     trySentence($this->device, $this->story['file'])->assertOk();
 
     [$sent] = triesSent();
@@ -118,7 +118,7 @@ it('signs with the secret the relay has while a new one is on its way', function
 });
 
 it('asks for nobody else, and for no sentence that is none', function (): void {
-    relayAnswers();
+    tryRelayAnswers();
     // Somebody elsewhere, and a teammate in the same workspace: a project is its maker's alone.
     foreach ([[], ['workspace_id' => $this->device->workspace_id]] as $where) {
         $theirs = Client::factory()->create(['user_id' => User::factory()->create()->id, ...$where]);
@@ -135,7 +135,7 @@ it('asks for nobody else, and for no sentence that is none', function (): void {
 });
 
 it('needs what the checks of a call need, and says why there is none', function (Closure $without, int $status, string $code, ?string $feature = null): void {
-    relayAnswers();
+    tryRelayAnswers();
     $without($this->device);
     $answer = trySentence($this->device, $this->story['file'])->assertStatus($status)->assertJsonPath('code', $code);
     if ($feature !== null) {
@@ -156,7 +156,7 @@ it('needs what the checks of a call need, and says why there is none', function 
 ]);
 
 it('waits for a relay that takes calls', function (): void {
-    relayAnswers();
+    tryRelayAnswers();
     $uri = '/api/madad/projects/'.$this->story['file']->id.'/try';
     foreach ([['ok' => false], ['ok' => true, 'features' => ['companion']]] as $report) {
         app(RelayHealth::class)->record($report);
@@ -187,7 +187,7 @@ it('takes no answer that is not one of the relay\'s', function (mixed $answer, i
 ]);
 
 it('is in the month of the person, and not in the money of their calls', function (): void {
-    relayAnswers(['answer' => 'quiet', 'micro_usd' => 412]);
+    tryRelayAnswers(['answer' => 'quiet', 'micro_usd' => 412]);
     $left = app(CallTicket::class)->left($this->story['user']);
     trySentence($this->device, $this->story['file'])->assertOk();
 
@@ -199,7 +199,7 @@ it('is in the month of the person, and not in the money of their calls', functio
 });
 
 it('stops when the month\'s AI money is used up', function (): void {
-    relayAnswers();
+    tryRelayAnswers();
     app(SettingsRepository::class)->set('budget.monthly_usd', 10.0);
     UsageLedgerEntry::query()->create(['workspace_id' => $this->device->workspace_id, 'user_id' => $this->device->user_id, 'source' => 'server', 'report_id' => 'checks/x', 'use_case' => 'client_ask',
         'provider' => 'anthropic', 'duration_ms' => 0, 'channels' => 1, 'billed_ms' => 0, 'unit_price_usd' => 0, 'cost_usd' => 9.5, 'billable' => true, 'occurred_at' => now()]);
@@ -209,7 +209,7 @@ it('stops when the month\'s AI money is used up', function (): void {
 });
 
 it('allows twenty an hour and a hundred a day, on all devices of the person together', function (): void {
-    relayAnswers();
+    tryRelayAnswers();
     $other = Fx::device($this->story['user']);
     $someone = Fx::device();
     tryChecksFor($someone);
