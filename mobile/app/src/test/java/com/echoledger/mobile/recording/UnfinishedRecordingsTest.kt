@@ -228,6 +228,7 @@ class UnfinishedRecordingsTest : AppTest() {
         assertEquals("pending_decision", rec.state)
         assertTrue(rec.restoredDelete)
         assertTrue(uploads("r1").isEmpty())
+        assertEquals(com.echoledger.mobile.R.string.cc_restored_delete, com.echoledger.mobile.ui.v2.live.waitingWords(app, rec))
         // A later start changes nothing about it.
         assertTrue(keepAll())
         assertTrue(uploads("r1").isEmpty())
@@ -247,6 +248,31 @@ class UnfinishedRecordingsTest : AppTest() {
         assertEquals(saved, store.all().single())
         assertFalse("it was stopped, not cut short", SavedAfterClose.has(app, "r1"))
         assertEquals(1, uploads("r1").size)
+        assertNothingLeft()
+    }
+
+    /** Stop had saved it only to be deleted, and the app closed before that was written: never sent by itself. */
+    @Test
+    fun `one saved only to be deleted waits for the person when the app closed before its delete`() {
+        for ((id, marked) in listOf("r1" to false, "r2" to true)) {
+            cutOff(note(id, "whatsapp", fromCall = true).copy(deleting = true))
+            val sound = File(now, "$id.ogg")
+            val copy = sound.readBytes()
+            store.importPlainFile(meta(id).copy(sourceApp = "whatsapp", state = "pending_decision", restoredDelete = marked), sound)
+            sound.writeBytes(copy)
+        }
+
+        assertTrue(keepAll())
+
+        for (rec in store.all()) {
+            assertEquals("pending_decision", rec.state)
+            assertTrue(rec.restoredDelete)
+            assertTrue(uploads(rec.id).isEmpty())
+            val timeout = com.echoledger.mobile.calls.DecisionTimeoutWorker.workName(rec.id)
+            val kept = WorkManager.getInstance(app).getWorkInfosForUniqueWork(timeout).get()
+            assertTrue("nor kept by itself", kept.none { !it.state.isFinished })
+        }
+        assertEquals(2, store.all().size)
         assertNothingLeft()
     }
 
@@ -322,7 +348,15 @@ class UnfinishedRecordingsTest : AppTest() {
         assertEquals(setOf("known", "hand", "nobody"), saved.keys)
         assertEquals("whatsapp" to "queued", saved.getValue("known").let { it.sourceApp to it.state })
         assertEquals("other" to "queued", saved.getValue("hand").let { it.sourceApp to it.state })
-        assertEquals("the person decides", "pending_decision", saved.getValue("nobody").state)
+        val unknown = saved.getValue("nobody")
+        assertEquals("the person decides", "pending_decision", unknown.state)
+        assertTrue("never kept or sent by itself", unknown.restoredDelete)
+        assertTrue(uploads("nobody").isEmpty())
+        assertEquals(
+            "it says why it waits, not that it was deleted",
+            com.echoledger.mobile.R.string.v2_rec_saved_after_close,
+            com.echoledger.mobile.ui.v2.live.waitingWords(app, unknown)
+        )
         saved.values.forEach {
             assertEquals("2026-12-20T12:00:00Z", it.startedAt)
             assertEquals(40_000L, it.durationMs)
@@ -347,6 +381,33 @@ class UnfinishedRecordingsTest : AppTest() {
         assertTrue(keepAll())
         assertEquals(before, store.get("theirs")!!.owner)
         assertEquals(before, store.get("stopped")!!.owner)
+    }
+
+    /** An older version noted no account: the one signed in when the recording began is found by the sign-ins since. */
+    @Test
+    fun `an older file made before someone else signed in waits for the account it was made under`() {
+        val before = Owner("https://ledger.test", "a@example.test")
+        val after = Owner("https://ledger.test", "b@example.test")
+        com.echoledger.mobile.calls.MissedRecordingStore.stamp(app, before, after)
+        settings { it.copy(account = after) }
+        for (id in listOf("old", "by-hand")) {
+            File(app.cacheDir, "rec-$id.ogg").apply { writeBytes(OggFile.bytes(40_000)) }.setLastModified(begun + 40_000)
+        }
+        CallJournal.seen(app, "by-hand", "other", CallJournal.Seen.BY_HAND)
+        assertTrue(keepAll())
+        assertEquals(before, store.get("old")!!.owner)
+        assertEquals(before, store.get("by-hand")!!.owner)
+    }
+
+    /** Paired before accounts were known: its own server's recordings are its own. */
+    @Test
+    fun `without an account the server alone tells whose it is`() {
+        settings { it.copy(account = null, serverUrl = "https://ledger.test") }
+        cutOff(note("same").copy(owner = Owner.of("https://ledger.test/", null)))
+        cutOff(note("other").copy(owner = Owner.of("https://elsewhere.test", null)))
+        assertTrue(keepAll())
+        assertNull(store.get("same")!!.owner)
+        assertEquals("https://elsewhere.test", store.get("other")!!.owner!!.server)
     }
 
     @Test

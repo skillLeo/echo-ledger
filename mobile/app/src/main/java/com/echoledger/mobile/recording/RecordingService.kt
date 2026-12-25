@@ -2317,7 +2317,9 @@ class RecordingService : LifecycleService() {
                     callerName = caller?.name,
                     callerSource = caller?.source,
                     callerNumber = caller?.number,
-                    captureWarning = session.warning
+                    captureWarning = session.warning,
+                    // Stored only to be deleted: should the app close before that is written, it waits for the person.
+                    restoredDelete = deleteAtMs != null
                 )
                 asStored = meta
                 graph.recordings.importPlainFile(meta, session.file)
@@ -2751,7 +2753,7 @@ class RecordingService : LifecycleService() {
                 bannerShown = bannerShown,
                 warning = warning,
                 who = who,
-                owner = settings.account,
+                owner = UnfinishedRecordings.account(settings),
                 deleting = deleting
             )
         }

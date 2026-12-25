@@ -83,7 +83,8 @@ data class LocalRecording(
     /**
      * Since 2.0.5: waiting for the person, never kept or sent by itself ("Choose again"): back because its Delete was due
      * after the process with its Undo had gone ("Deleted just before EchoLedger closed."), or, with [notDeletedYet], a
-     * Delete that could not be shown with an Undo while EchoLedger kept running ("Not deleted yet.").
+     * Delete that could not be shown with an Undo while EchoLedger kept running ("Not deleted yet."). So is a recording
+     * found with nothing that says what it was ([UnfinishedRecordings]).
      */
     val restoredDelete: Boolean = false,
     val notDeletedYet: Boolean = false,

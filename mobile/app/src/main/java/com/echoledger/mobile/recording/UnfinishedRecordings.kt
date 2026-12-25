@@ -6,6 +6,8 @@ import com.echoledger.mobile.AppGraph
 import com.echoledger.mobile.EchoLedgerApp
 import com.echoledger.mobile.calls.CallChoice
 import com.echoledger.mobile.calls.CallStateMachine
+import com.echoledger.mobile.calls.Decisions
+import com.echoledger.mobile.calls.MissedRecordingStore
 import com.echoledger.mobile.calls.MissedRecordingWorker
 import com.echoledger.mobile.calls.MissedRecordings
 import com.echoledger.mobile.calls.PhoneAppRecordings
@@ -254,6 +256,8 @@ object UnfinishedRecordings {
         }
         // Saved, and the app closed before anything came after it.
         graph.recordings.get(left.id)?.let { saved ->
+            // Being deleted as it was saved: its Undo is gone, so it waits for the person and is never sent by itself.
+            if (left.note?.deleting == true && !saved.restoredDelete) Decisions.chooseAgain(context, left.id)
             forget(context, left.id)
             val skipped = saved.state == SkippedCalls.STATE
             CallJournal.finish(
@@ -262,10 +266,10 @@ object UnfinishedRecordings {
                 if (skipped) CallJournal.Result.SKIPPED else CallJournal.Result.KEPT,
                 keptMs = saved.durationMs
             )
-            if (saved.state in GOES_ON && !saved.restoredDelete) PostCallPrompt.quietly(context, saved)
+            graph.recordings.get(left.id)?.takeIf { it.state in GOES_ON && !it.restoredDelete }?.let { PostCallPrompt.quietly(context, it) }
             return true
         }
-        val stopped = left.note?.stopped?.copy(owner = madeUnder(left.note, settings))
+        val stopped = left.note?.stopped?.copy(owner = madeUnder(context, left.note.owner, left.note.startedAtMs, account(settings)))
         val cut = if (stopped == null) left.sound?.let { cutShort(context, settings, left, it, known) } else null
         val meta = (stopped ?: cut?.meta)?.takeIf { left.note?.sound != false }
         if (left.sound == null || meta == null) {
@@ -281,7 +285,15 @@ object UnfinishedRecordings {
             CaptureLog.add(context, "recording cut short", "still not saved: ${failure.javaClass.simpleName}")
             return false
         }
-        if (cut != null) SavedAfterClose.mark(context, stored.id)
+        // Someone else signed in while it was being saved: that sign-in could not stamp it yet.
+        val account = account(graph.settings.current())
+        if (account != account(settings)) {
+            val startedAtMs = left.note?.startedAtMs ?: cut?.startMs ?: System.currentTimeMillis()
+            val owner = madeUnder(context, left.note?.owner, startedAtMs, account)
+            graph.recordings.update(stored.id) { if (it.owner == null) it.copy(owner = owner) else it }
+        }
+        // One being deleted says that instead ("Deleted just before EchoLedger closed. Choose again.").
+        if (cut != null && left.note?.deleting != true) SavedAfterClose.mark(context, stored.id)
         forget(context, stored.id)
         val seconds = stored.durationMs / 1000
         CaptureLog.add(context, "recording cut short", "saved at the next ${if (cut != null) "start" else "try"}: $seconds s")
@@ -299,9 +311,17 @@ object UnfinishedRecordings {
         val endMs: Long
     )
 
-    /** The account it was made under, when someone else is signed in by now ([Owner]): it never goes into their library. */
-    private fun madeUnder(note: RunningNote?, settings: AppSettings): Owner? =
-        note?.owner?.takeIf { made -> settings.account?.let { !made.mayUploadAs(it) } == true }
+    /** The account signed in, by its server alone while its email is not known (as a sign-in reads the one before it). */
+    fun account(settings: AppSettings): Owner? = settings.account ?: settings.serverUrl?.let { Owner.of(it, null) }
+
+    /**
+     * The account it was made under, when it is not the one signed in now ([Owner]): it never goes into someone else's
+     * library. Not noted (an older version's file): the account signed in when it began.
+     */
+    private fun madeUnder(context: Context, noted: Owner?, startedAtMs: Long, current: Owner?): Owner? {
+        val made = noted ?: MissedRecordingStore.accountAt(MissedRecordingStore.switches(context), startedAtMs, current)
+        return made?.takeUnless { Owner.mayUpload(it, current) }
+    }
 
     private fun cutShort(context: Context, settings: AppSettings, left: Left, sound: File, known: CallJournal.Call?): Cut? {
         val lastSoundMs = sound.lastModified()
@@ -376,9 +396,10 @@ object UnfinishedRecordings {
             callerSource = caller?.source,
             callerNumber = caller?.number,
             captureWarning = note?.warning,
-            owner = madeUnder(note, settings),
-            // Its Undo went with the app: it waits to be chosen again, as every such delete does, and is never sent.
-            restoredDelete = note?.deleting == true
+            owner = madeUnder(context, note?.owner, startMs, account(settings)),
+            // Its Undo went with the app, or nobody knows any more whether it was deleted: it waits for the person, as every
+            // such delete does, and is never kept or sent by itself.
+            restoredDelete = note == null || note.deleting
         )
         return Cut(meta, outcome, held, note?.startedAtMs ?: startMs, endMs)
     }
@@ -413,8 +434,8 @@ object UnfinishedRecordings {
                 runCatching { CallEndWorker.enqueue(context, stored.id, it, endedMs, stored.durationMs) }
             }
         }
-        // One nobody knows waits for the person, a held one for its copy; the rest goes on as after every call.
-        val waits = stored.restoredDelete || cut?.held == true || (cut != null && cut.outcome == null && stored.state == WAITING)
+        // One left to the person waits for them, a held one for its copy; the rest goes on as after every call.
+        val waits = stored.restoredDelete || cut?.held == true
         if (!skipped && !waits) PostCallPrompt.quietly(context, stored)
     }
 
