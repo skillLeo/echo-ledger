@@ -88,10 +88,11 @@ final class Talk
      */
     private function isInQuote(Span $quote, Span $here, array $names, string $kind, NamedTopic $topic): ?bool
     {
-        if (WhatFor::heading($quote, $names, [])?->is($topic) === true) {
+        $roles = WhatFor::roles($quote->line, $names, $here, $kind);
+        if (WhatFor::heading($quote, array_column(array_filter($roles, static fn (array $one): bool => $one[1] === Role::Head), 0), [])?->is($topic) === true) {
             return true;
         }
-        $in = array_filter(WhatFor::roles($quote->line, $names, $here, $kind), static fn (array $one): bool => $quote->holds($one[0]->from, $one[0]->to));
+        $in = array_filter($roles, static fn (array $one): bool => $quote->holds($one[0]->from, $one[0]->to));
 
         return match (true) {
             array_any($in, static fn (array $one): bool => $one[0]->is($topic) && ($one[1] === Role::Head || $here === $quote)) => true,
@@ -106,34 +107,38 @@ final class Talk
         $line = $this->lines[$at];
         $own = $here->sentence(PHP_INT_MAX);
         $names = $this->names($at, $topic);
+        $isEach = ValueGate::isValue($kind) && WhatFor::isEach($here);
         // The sentence itself, up to the value; then behind it, when nothing new begins there.
         $found = $this->last($line, array_values(array_filter($names, static fn (Named $one): bool => $one->from >= $own->from && $one->to <= $here->from)), $kind, $topic, $here, true);
         if ($found !== null) {
             return $found;
         }
-        $behind = array_find(WhatFor::roles($line, array_values(array_filter($names, static fn (Named $one): bool => $one->from >= $here->to && $one->to <= $own->to)), $here, $kind),
+        $part = $here->clause()->to;
+        $behind = array_find(WhatFor::roles($line, array_values(array_filter($names, static fn (Named $one): bool => $one->from >= $here->to && $one->to <= $part)), $here, $kind),
             static fn (array $one): bool => $one[1] === Role::Head || ($kind === 'date' && $one[1] === Role::Part))[0] ?? null; // "On the tenth, in the evening".
-        if ($behind !== null && $behind->is($topic) && ! WhatFor::isNew($line, $here->to, $behind->from)) {
-            return true;
+        if ($behind !== null && ! WhatFor::isNew($line, $here->to, $behind->from)) {
+            return $behind->is($topic);
         }
         // "It is 5,000. For the website."
         $next = array_values(array_filter($names, static fn (Named $one): bool => $one->from >= $own->to));
         if ($next !== []) {
             $sentence = (new Span($line, $next[0]->from, $next[0]->to))->sentence(PHP_INT_MAX);
             if (trim(mb_substr($line->text, $own->to, max(0, $sentence->from - $own->to), 'UTF-8')) === '' && Nearby::isOnly(['for_thing', 'before_thing', 'filler', 'in_front'], mb_substr($line->text, $sentence->from, $next[0]->from - $sentence->from, 'UTF-8'), $line->lang())
-                && trim(mb_substr($line->text, $next[0]->to, $sentence->to - $next[0]->to, 'UTF-8'), " .!۔") === '') {
+                && trim(mb_substr($line->text, $next[0]->to, $sentence->to - $next[0]->to, 'UTF-8'), ' .!۔') === '') {
                 return $next[0]->is($topic);
             }
         }
         foreach ($this->sentences($at) as [$sentence, $named]) {
-            $found = $sentence->to <= $own->from ? $this->last($line, $this->without($named, $topic), $kind, $topic, isOwn: true) : null;
+            $found = $sentence->to <= $own->from ? $this->last($line, $this->without($named, $topic), $kind, $topic, isOwn: true, isEach: $isEach) : null;
             if ($found !== null) {
                 return $found;
             }
         }
-        for ($n = $at - 1; $n >= max(0, $at - self::REMEMBERED); $n--) {
+        // Nobody named lines ago in passing costs 5,000.
+        $isAside = in_array($topic->kind, self::ASIDE, true) && $kind !== $topic->kind;
+        for ($n = $at - 1; ! $isAside && $n >= max(0, $at - self::REMEMBERED); $n--) {
             foreach ($this->sentences($n) as [, $named]) {
-                $found = $this->last($this->lines[$n], $this->without($named, $topic), $kind, $topic);
+                $found = $this->last($this->lines[$n], $this->without($named, $topic), $kind, $topic, isEach: $isEach);
                 if ($found !== null) {
                     return $found;
                 }
@@ -153,21 +158,25 @@ final class Talk
      * @param  list<Named>  $names  of one sentence
      * @param  Span|null  $value  the one that is looked at, when it stands in this sentence
      * @param  bool  $isOwn  in the line of the claim everything counts that is named there
+     * @param  bool  $isEach  the value is for each one of several things
      */
-    private function last(Line $line, array $names, string $kind, NamedTopic $topic, ?Span $value = null, bool $isOwn = false): ?bool
+    private function last(Line $line, array $names, string $kind, NamedTopic $topic, ?Span $value = null, bool $isOwn = false, bool $isEach = false): ?bool
     {
         $isAll = $isOwn && ! in_array($topic->kind, self::ASIDE, true);
         $roles = array_filter(WhatFor::roles($line, $names, $value, $kind), fn (array $one): bool => $one[1] !== Role::Not
             && ($one[0]->is($topic) || ($isAll && $one[1] === Role::Head) || $this->isRival($one[0], $kind, $topic)));
         $heads = array_values(array_filter($roles, static fn (array $one): bool => $one[1] === Role::Head || ($value === null && $one[1] === Role::Counted)));
         if ($heads === []) {
-            // "With the logo it is 5,000" says nothing of what the 5,000 are for.
-            return array_any($roles, static fn (array $one): bool => $one[0]->is($topic) && ($value === null || $one[1] === Role::Counted || ! in_array($kind, WhatFor::MONEY, true))) ? true : null;
+            // "With the logo it is 5,000" and "after the launch, on Monday" say nothing of what the value is for.
+            $isValue = $value !== null && ValueGate::isValue($kind);
+            $isTold = static fn (Role $role): bool => ! $isValue || $role === Role::Counted || ($role === Role::Part && ! in_array($kind, WhatFor::MONEY, true));
+
+            return array_any($roles, static fn (array $one): bool => $one[0]->is($topic) && $isTold($one[1])) ? true : null;
         }
-        $group = WhatFor::group($line, array_column($heads, 0), true)[0];
+        [$group, $isRow] = WhatFor::group($line, array_column($heads, 0), true);
 
         // "The whole system, panels, inverter, all together 5,000" is about the system: the others have no price themselves.
-        return array_any($group, static fn (Named $one): bool => $one->is($topic)) && ! array_any($group, fn (Named $one): bool => $this->isRival($one, $kind, $topic));
+        return array_any($group, static fn (Named $one): bool => $one->is($topic)) && (($isRow && $isEach) || ! array_any($group, fn (Named $one): bool => $this->isRival($one, $kind, $topic)));
     }
 
     private function isRival(Named $name, string $kind, NamedTopic $topic): bool

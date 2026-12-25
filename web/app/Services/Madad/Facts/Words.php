@@ -162,7 +162,7 @@ final class Words
         $index = [];
         foreach ($names as $whose => $all) {
             foreach (array_unique($all) as $name) {
-                $words = array_map(static fn ($token): string => $token->word, Text::tokens($name, $lang));
+                $words = array_map(static fn ($token): string => self::withoutS($token->word), Text::tokens($name, $lang));
                 $length = mb_strlen(implode('', $words), 'UTF-8');
                 foreach ($length > 1 ? self::forms($words[0], $lang) : [] as $first) {
                     $index[$first][] = [$whose, $words, $length === 2];
@@ -179,16 +179,17 @@ final class Words
      */
     public static function find(array $index, string $text, string $lang): array
     {
-        $tokens = Text::tokens($text, $lang);
+        $tokens = $index === [] ? [] : Text::tokens($text, $lang);
+        $said = array_map(static fn ($token): string => self::withoutS($token->word), $tokens);
         $found = [];
-        foreach ($index === [] ? [] : $tokens as $i => $token) {
-            foreach (self::forms($token->word, $lang) as $form) {
+        foreach ($tokens as $i => $token) {
+            foreach (self::forms($said[$i], $lang) as $form) {
                 foreach ($index[$form] ?? [] as [$whose, $words, $isShort]) {
                     $last = $i + count($words) - 1;
                     if (! isset($tokens[$last]) || ($isShort && preg_match('/^[A-Z]{2}$/', $token->text) !== 1)) {
                         continue;
                     }
-                    for ($n = 1; $n < count($words) && $tokens[$i + $n]->word === $words[$n]; $n++);
+                    for ($n = 1; $n < count($words) && $said[$i + $n] === $words[$n]; $n++);
                     if ($n === count($words)) {
                         $found["{$i} {$last} {$whose}"] = [$token->start, $tokens[$last]->end, $whose];
                     }
@@ -197,6 +198,12 @@ final class Words
         }
 
         return array_values($found);
+    }
+
+    /** "The website's 5,000", "the website's logo": the thing is the website. */
+    private static function withoutS(string $word): string
+    {
+        return str_ends_with($word, "'s") && strlen($word) > 3 ? substr($word, 0, -2) : $word;
     }
 
     /** Both are one word, whatever Arabic writes onto it: "وثمانمية" and "ثمانمية". */
@@ -213,7 +220,7 @@ final class Words
     }
 
     /**
-     * One and many of a word: "lantern" and "lanterns", "زيارة" and "زيارات", "پردہ" and "پردے", "کرسی" and "کرسیاں", "kursiyan".
+     * One and many of a word: "lantern" and "lanterns", "زيارة" and "زيارات", "پردہ" and "پردے", "کرسی" and "کرسیاں", "پھول" and "پھولوں".
      *
      * @return list<string> without the word itself
      */
@@ -223,7 +230,7 @@ final class Words
         $endings = match (true) {
             $isLatin => [['y', 'ies'], ['', 's'], ['', 'es'], ...($lang === 'ur-Latn' ? [['a', 'e'], ['i', 'iyan'], ['i', 'iyaan'], ['', 'ein'], ['', 'en']] : [])],
             $lang === 'ar' => [['ه', 'ات'], ['', 'ات'], ['', 'ين']],
-            default => [['ه', 'ي'], ['ا', 'ي'], ['ي', 'يان'], ['', 'ين']],
+            default => [['ه', 'ي'], ['ا', 'ي'], ['ي', 'يان'], ['', 'ين'], ['ه', 'ون'], ['ا', 'ون'], ['ي', 'يون'], ['', 'ون']],
         };
         $forms = [];
         foreach ($endings as [$one, $many]) {
