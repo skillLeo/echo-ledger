@@ -45,6 +45,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -64,7 +65,9 @@ import com.echoledger.mobile.core.LiveWindow
 import com.echoledger.mobile.core.ShareGuard
 import com.echoledger.mobile.data.CaptionStyle
 import com.echoledger.mobile.madad.CallActions
+import com.echoledger.mobile.madad.CallLook
 import com.echoledger.mobile.madad.CallTheme
+import com.echoledger.mobile.madad.agreed.cardOnScreen
 import com.echoledger.mobile.madad.call.BubbleWindow
 import com.echoledger.mobile.madad.call.CallBubble
 import com.echoledger.mobile.madad.call.CallBubbleBody
@@ -692,20 +695,27 @@ class CaptionPanel(
             val controls = language.collectAsState()
             // Read apart from the clock, or the whole call would be drawn again each second.
             val stopArmed by remember { derivedStateOf { controls.value.stopArmedTicks != null } }
-            val actions = remember(checked) {
-                CallActions(
-                    send = checked::send,
-                    back = { size(false) },
-                    languages = onNextLanguage,
-                    mark = bubble.mark,
-                    pause = { bubble.tap(PillEvent.TogglePause) },
-                    resume = { bubble.tap(PillEvent.TogglePause) },
-                    stop = { bubble.tap(PillEvent.Stop) }
-                )
-            }
             CallTheme(bubble.language(), dark = true) {
+                val now = followed(checked)
+                val card = cardOnScreen(checked.card, now, CallLook.words.code)
+                val scope = rememberCoroutineScope()
+                val actions = remember(checked, card) {
+                    // The whole screen would stand over the share sheet.
+                    val send = { scope.launch { if (checked.card?.send() == true) size(false) } }
+                    CallActions(
+                        send = checked::send,
+                        back = { size(false) },
+                        languages = onNextLanguage,
+                        mark = bubble.mark,
+                        pause = { bubble.tap(PillEvent.TogglePause) },
+                        resume = { bubble.tap(PillEvent.TogglePause) },
+                        stop = { bubble.tap(PillEvent.Stop) },
+                        sendCard = if (card?.canGo == true) ({ send() }) else null,
+                        card = card
+                    )
+                }
                 CallBubbleBody(
-                    followed(checked),
+                    now,
                     bubble,
                     actions,
                     BubbleWindow(

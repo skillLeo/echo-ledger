@@ -1,5 +1,6 @@
 package com.echoledger.mobile.madad.call
 
+import com.echoledger.mobile.madad.agreed.CardSender
 import com.echoledger.mobile.madad.keeper.CallTime
 import com.echoledger.mobile.madad.keeper.KeptCall
 import com.echoledger.mobile.madad.keeper.KeptMessage
@@ -115,4 +116,7 @@ internal interface CallParts {
 
     /** The recording is deleted: nothing of [lines] stays. */
     fun forget() = Unit
+
+    /** What sends the card of an agreement. Null: nobody can from here. */
+    fun card(): CardSender? = null
 }

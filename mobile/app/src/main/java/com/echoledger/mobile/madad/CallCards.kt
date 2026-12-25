@@ -13,7 +13,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material.icons.automirrored.outlined.VolumeUp
-import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.DoneAll
 import androidx.compose.material.icons.outlined.Event
 import androidx.compose.runtime.Composable
@@ -27,6 +26,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import com.echoledger.mobile.madad.agreed.SendCard
 import com.echoledger.mobile.ui.v2.components.EchoIcons
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
 
@@ -90,7 +90,7 @@ internal fun CheckCard(
         }
         // A card about a private rule says nothing more than its text does.
         if (!card.ofRule) card.proof.take(proofs).forEach { ProofRow(it, actions) }
-        if (card.check == CHECK_BOTH_YES) actions.sendCard?.let { SendCard(it) }
+        if (card.check == CHECK_BOTH_YES) SendCard(actions)
         // Beside the title there is no room for it with large letters.
         if (says != null && largeText()) Wrong(Modifier.fillMaxWidth()) { says(CallCommand.wrong(card.id)) }
     }
@@ -327,14 +327,3 @@ internal fun WaitingPart(state: CallState?, assistant: String, actions: CallActi
         StopReading(actions)
     }
 }
-
-/** Opens the card for the other side. Nothing goes out by itself. */
-@Composable
-internal fun SendCard(send: () -> Unit) = CallButton(
-    CallLook.words.word("phone.sendCard"),
-    Icons.Outlined.ChatBubbleOutline,
-    ButtonLook.MAIN,
-    Modifier.fillMaxWidth(),
-    height = EchoTokens.Phone.callMainHeight,
-    onClick = send
-)

@@ -2,6 +2,7 @@ package com.echoledger.mobile.madad.call
 
 import android.util.Log
 import com.echoledger.mobile.madad.CallCommand
+import com.echoledger.mobile.madad.agreed.CardSender
 import com.echoledger.mobile.madad.keeper.CallTime
 import com.echoledger.mobile.madad.keeper.Follower
 import com.echoledger.mobile.madad.keeper.KeptMessage
@@ -114,6 +115,9 @@ internal class CheckedCall(
 
     /** Why there are no checks now. Null while there are, and while only the relay is away: the record says that itself. */
     val noChecks: StateFlow<NoChecks?> = whyNot.asStateFlow()
+
+    /** The card of what both sides agree in this call. Made when a screen first asks, never on the recorder's thread. */
+    val card: CardSender? by lazy(parts::card)
 
     private val watcher = object : Watcher {
         override fun noWords() = withoutWords()
