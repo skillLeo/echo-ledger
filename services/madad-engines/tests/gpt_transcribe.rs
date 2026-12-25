@@ -65,7 +65,6 @@ async fn the_request_is_the_one_the_page_describes() {
 #[tokio::test]
 async fn english_inside_names_both_languages_and_no_names_send_no_list() {
     let vendor = PretendVendor::start().await;
-    vendor.always(ROUTE, Reply::json(GOOD));
     let engine = vendor.engine(ENGINE);
     for (ask, codes) in [
         (Ask::new("ur", &[]).with_english(true), vec!["ur", "en"]),
@@ -74,6 +73,7 @@ async fn english_inside_names_both_languages_and_no_names_send_no_list() {
         (Ask::new("ur-Latn", &[]), vec!["ur"]),
         (Ask::new("en", &[]).with_english(true), vec!["en"]),
     ] {
+        vendor.on(ROUTE, Reply::json(&GOOD.replace(r#""code": "ur""#, &format!(r#""code": "{}""#, codes[0]))));
         engine.hear(&clip(500), &ask).await.unwrap();
         let request = vendor.requests().pop().unwrap();
         assert_eq!(request.texts("languages[]"), codes);
@@ -212,6 +212,24 @@ async fn a_character_that_is_cut_in_two_is_what_it_is_as_a_whole() {
         "a point in a number"
     );
     assert_eq!(sure(&[word, (one, WEAK)]).await, Some(0.3), "nobody knows what it is");
+}
+
+#[tokio::test]
+async fn a_text_in_another_language_is_no_answer() {
+    let vendor = PretendVendor::start().await;
+    let engine = vendor.engine(ENGINE);
+    for (languages, mixed, error) in [
+        (r#"[{"code": "hi"}]"#, false, Some(EngineError::BadAnswer)),
+        (r#"[{"code": "en"}]"#, false, Some(EngineError::BadAnswer)),
+        (r#"[{"code": "en"}]"#, true, None),
+        (r#"[{"code": "hi"}, {"code": "ur"}]"#, false, None),
+        ("[]", false, None),
+        ("null", false, None),
+    ] {
+        vendor.on(ROUTE, Reply::json(&GOOD.replace(r#"[{"code": "ur"}]"#, languages)));
+        let heard = engine.hear(&clip(500), &Ask::new("ur", &[]).with_english(mixed)).await;
+        assert_eq!(heard.err(), error, "{languages}, English inside: {mixed}");
+    }
 }
 
 #[tokio::test]
