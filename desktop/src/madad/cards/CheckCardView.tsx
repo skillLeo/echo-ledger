@@ -3,6 +3,7 @@
 import type { ReactNode } from "react";
 import { langProps, localDigits } from "../bidi";
 import type { CheckCard } from "../store/events";
+import { menuProps } from "../frame/menuText";
 import { word, type WindowLang } from "../words";
 import { CardIcon, type CardIconName } from "./CardIcon";
 import { isHidden, noteOf, pairOf, saidBy, sentenceOf, titleOf, type AnyCard, type Around, type Side } from "./cardText";
@@ -45,12 +46,12 @@ export function CheckCardView({ card, lang, digits, row = false, deal, actions, 
   const head = (
     <Row className="mdc-head">
       <CardIcon name={ICONS[card.check] ?? "warn"} />
-      <Said className="mdc-title" as="strong" text={title} lang={lang} digits={digits} />
-      {row && sentence && <Said className="mdc-line" text={sentence} lang={lang} digits={digits} />}
+      <Said own className="mdc-title" as="strong" text={title} lang={lang} digits={digits} />
+      {row && sentence && <Said own className="mdc-line" text={sentence} lang={lang} digits={digits} />}
       {actions?.end && <span className="mdc-end">{actions.end}</span>}
     </Row>
   );
-  const box = { className: "mdc", "data-tone": LEVELS.includes(card.level) ? card.level : "amber", "data-check": card.check, ...langProps(lang) };
+  const box = { className: "mdc", "data-tone": LEVELS.includes(card.level) ? card.level : "amber", "data-check": card.check, ...menuProps(lang) };
   if (row) return <span {...box} data-row="">{head}</span>;
 
   const pair = pairOf(card, lang);
@@ -66,8 +67,8 @@ export function CheckCardView({ card, lang, digits, row = false, deal, actions, 
             </dl>
           )}
           <div className="mdc-main">
-            {sentence && <Said className="mdc-sentence" as="p" text={sentence} lang={lang} digits={digits} />}
-            {note && <Said className="mdc-note" as="p" text={note} lang={lang} digits={digits} />}
+            {sentence && <Said own className="mdc-sentence" as="p" text={sentence} lang={lang} digits={digits} />}
+            {note && <Said own className="mdc-note" as="p" text={note} lang={lang} digits={digits} />}
             {card.check === 7 && actions?.choices}
             {card.check === 4 && <Week days={card.vars.days} asked={card.vars.date} better={card.vars.better} lang={lang} digits={digits} onDay={actions?.day} />}
             {card.check === 8 && card.vars.clock && <Clocks label={saidBy(card.why.line_id, lang, name)} said={card.vars.said} clock={card.vars.clock} lang={lang} digits={digits} />}
@@ -83,9 +84,9 @@ export function CheckCardView({ card, lang, digits, row = false, deal, actions, 
 function Value({ side: { label, value, words, under }, lang, digits, now }: { side: Side; lang: WindowLang; digits?: Digits; now: boolean }) {
   return (
     <div className="mdc-side" data-now={now ? "" : undefined} data-words={words ? "" : undefined}>
-      <dt><Said className="mdc-small" text={label} lang={lang} /></dt>
-      <dd><Said className="mdc-value" text={value} lang={lang} digits={digits} /></dd>
-      {under && <dd><Said className="mdc-small mdc-under" text={under} lang={lang} digits={digits} /></dd>}
+      <dt><Said own className="mdc-small" text={label} lang={lang} /></dt>
+      <dd><Said own className="mdc-value" text={value} lang={lang} digits={digits} /></dd>
+      {under && <dd><Said own className="mdc-small mdc-under" text={under} lang={lang} digits={digits} /></dd>}
     </div>
   );
 }
@@ -103,10 +104,10 @@ function Week({ days, asked, better, lang, digits, onDay }: { days: DayOff["days
         const good = !off && date === better;
         const says = (
           <>
-            <Said className="mdc-small" text={name} lang={lang} />
-            <Said className="mdc-day-number" text={number} lang={lang} digits={digits} />
+            <Said own className="mdc-small" text={name} lang={lang} />
+            <Said own className="mdc-day-number" text={number} lang={lang} digits={digits} />
             {/* Its row stays when there is nothing to say, so the numbers stand on one line. */}
-            <Said className="mdc-small" text={off ? word("card.isOff", lang) : good ? word("card.isGood", lang) : "\u00A0"} lang={lang} />
+            <Said own className="mdc-small" text={off ? word("card.isOff", lang) : good ? word("card.isGood", lang) : "\u00A0"} lang={lang} />
           </>
         );
         // Its name begins with what stands on it, so "click Tue 23" finds it.
@@ -132,11 +133,11 @@ function Clocks({ label, said, clock, lang, digits }: { label: string; said: str
   });
   return (
     <dl className="mdc-tiles">
-      <div className="mdc-tile"><dt><Said className="mdc-small" text={label} lang={lang} /></dt><dd><Said className="mdc-tile-value" text={said} lang="" /></dd></div>
+      <div className="mdc-tile"><dt><Said own className="mdc-small" text={label} lang={lang} /></dt><dd><Said className="mdc-tile-value" text={said} lang="" /></dd></div>
       {tiles.map(({ side, city, time }) => (
         <div key={side} className="mdc-tile" data-them={side === "them" ? "" : undefined}>
-          <dt><Said className="mdc-small" text={city} lang="" /></dt>
-          <dd><Said className="mdc-tile-value" text={time} lang={lang} digits={digits} /></dd>
+          <dt><Said own className="mdc-small" text={city} lang="" /></dt>
+          <dd><Said own className="mdc-tile-value" text={time} lang={lang} digits={digits} /></dd>
         </div>
       ))}
     </dl>

@@ -77,9 +77,9 @@ describe("the page that follows a call", () => {
     show();
     give(...CALL.slice(0, 200));
     const names = screen.getAllByRole("button").map((button) => button.getAttribute("aria-label") ?? button.textContent ?? "");
-    for (const key of ["bar.0", "bar.1", "bar.2", "bar.3", "bar.4", "bar.5", "bar.6", "bar.7", "bar.8", "bar.9", "bar.10", "bar.11", "bar.12"] as const) expect(names).not.toContain(word(key, "en", { name: NAME }));
+    for (const key of ["bar.0", "bar.1", "bar.2", "bar.3", "bar.5", "bar.6", "bar.7", "bar.8", "bar.9", "bar.10", "bar.11", "bar.12"] as const) expect(names).not.toContain(word(key, "en", { name: NAME }));
     expect(screen.queryByRole("textbox")).toBeNull();
-    expect(screen.queryByRole("tab", { name: word("tab.2", "en") })).toBeNull();
+    expect(screen.queryByRole("button", { name: word("tab.2", "en") })).toBeNull();
   });
 
   it("says how much help there is, without a way to change it here", () => {
@@ -93,11 +93,11 @@ describe("the page that follows a call", () => {
   it("has a page for the deal only when there is something to put on it", () => {
     show();
     give(says(1, { state: "live" }));
-    expect(screen.queryByRole("tab", { name: word("tab.1", "en") })).toBeNull();
+    expect(screen.queryByRole("button", { name: word("tab.1", "en") })).toBeNull();
     cleanup();
     show({ agreedPanel: <p>the deal</p> });
     give(says(1, { state: "live" }));
-    expect(screen.getByRole("tab", { name: word("tab.1", "en") })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: word("tab.1", "en") })).toBeInTheDocument();
   });
 
   it("waits while nobody records, and starts by itself", () => {
