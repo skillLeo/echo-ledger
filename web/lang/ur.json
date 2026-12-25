@@ -534,6 +534,8 @@
     "never": "کبھی نہیں",
     "up to :size each": "ہر ایک :size تک",
     "Sign in a device": "ڈیوائس سائن اِن کریں",
+    "No devices signed in": "کوئی ڈیوائس سائن اِن نہیں",
+    "Use \"Sign in a device\" to connect the :app phone or desktop app.": ":app کی فون یا کمپیوٹر ایپ جوڑنے کے لیے “ڈیوائس سائن اِن کریں” استعمال کریں۔",
     "Sign in a phone or computer": "فون یا کمپیوٹر سائن اِن کریں",
     "Scan the QR code in the :app app, or type the code. It works once and expires in 10 minutes.": ":app ایپ میں QR کوڈ اسکین کریں، یا کوڈ لکھیں۔ یہ ایک بار چلتا ہے اور 10 منٹ میں ختم ہو جاتا ہے۔",
     "Done": "ہو گیا",
