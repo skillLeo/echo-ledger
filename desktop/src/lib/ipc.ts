@@ -2946,7 +2946,8 @@ export const api = {
   /** No address of this agreement opens from now on. */
   madadCardTakeBack: (agreement: string) => invoke<void>("madad_card_take_back", { agreement }),
   /** Opens WhatsApp or the system's share with the card. `picture`: a PNG in base64. The person picks the chat and presses send there. */
-  madadCardShare: (card: { picture: string | null; day: string | null; text: string }) => invoke<CardWent>("madad_card_share", card),
+  madadCardShare: ({ picture, day, text }: { picture: string | null; day: string | null; text: string }) =>
+    invoke<CardWent>("madad_card_share", { picture, day, text }),
   startRecording: (sourceApp?: string) => invoke<AppStatus>("start_recording", { sourceApp: sourceApp ?? null }),
   stopRecording: () => invoke<AppStatus>("stop_recording"),
   toggleVoiceNote: () => invoke<AppStatus>("toggle_voice_note"),
