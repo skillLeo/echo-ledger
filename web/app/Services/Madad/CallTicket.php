@@ -66,6 +66,7 @@ final class CallTicket
         private readonly SettingsRepository $settings,
         private readonly AssistPlans $plans,
         private readonly Workspaces $workspaces,
+        private readonly CheckSwitches $switches,
     ) {}
 
     /**
@@ -112,6 +113,12 @@ final class CallTicket
         }
         if ($row->client_id !== null) {
             $claims += ['file_id' => $row->client_id, 'file_v' => $row->file_version];
+        }
+
+        // Asked after the call has its row: for who had none before, a check that went off for new people is off.
+        $off = $this->switches->offFor($user);
+        if ($off !== []) {
+            $claims['quiet'] = $off;
         }
 
         return $this->answer($url, [...$claims, 'cents' => $row->held_cents], $now) + ['rights' => $rights];

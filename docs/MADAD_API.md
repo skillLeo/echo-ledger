@@ -196,6 +196,7 @@ tests against the same file.
 | `rights` | Any of `ear2`, `again`, `checks`, `sentences`, `web`, `agreed`. What is not named is a no |
 | `langs` | As the app sent them |
 | `file_id`, `file_v` | The chosen project, and which choice it is |
+| `quiet` | The numbers of the checks that are off for this person, [MM-07a](#mm-07a); missing when none is |
 | `cents` | What this call may still spend from now on, in US cents: at most 50 in a whole call, less what was reported for it. The relay spends no more than `cents` less what it spent on the call and did not report yet, and reports a call's costs with its recording when the call ends |
 
 No ticket holds a name, a title or a price.
@@ -354,9 +355,11 @@ again it changes nothing, also with other numbers in it.
 
 `200 {"counted": true}`, or `{"counted": false}` for a part that was counted before.
 
+A part may also hold `checks` and `quiet`: see [MM-07a](#mm-07a).
+
 - `call`: the recording's id, one that got a ticket (MA-04d). `part`: 1, 2, 3 … A part goes on with the same number until it is
   answered.
-- `rows` and `screen`: at most 100 each, one of them not empty. A count that is left out is 0.
+- `rows`, `screen`, `checks` and `quiet`: at most 100 each, one of them not empty. A count that is left out is 0.
 - `language`, `engine`, `job`: only what `config('madad.MA-13a')` lists. Arabic also by country when it is known (`ar-AE`),
   `ar-mixed` and `ur-mixed` with English words inside. `job`: `ear1`, `ear2`, `again`, `judge`, `translation`.
 - Facts: `asked` (key facts it was asked about), `right`, `wrong`. The rest nobody could tell. So for `ear1` a fact is right when
@@ -387,6 +390,43 @@ No address yet.
 ## MM-06c
 
 No address yet.
+
+## MM-07a
+
+How often each check of a call was wrong, in weekly counts (`madad_check_numbers`, `madad_quiet_numbers`), and which checks are
+off. As above: no word, name, number that was said, or id of anybody. The page is Admin › Usage › Checks: how often are they
+wrong?, for the super admin.
+
+No address of its own: two more lists in a part of `POST /api/internal/madad/calls/numbers`, counted with it, both or neither.
+
+```json
+{"call": "01J…", "part": 3,
+ "checks": [{"language": "ar-AE", "check": 1, "shown": 2, "wrong": 1, "not_important": 0, "closed": 0, "answered": 1,
+             "expired": 0, "taken_back": 0}],
+ "quiet": [{"language": "ar-AE", "check": 1, "rule": "part_or_change", "times": 3},
+           {"language": "ar-AE", "check": 0, "rule": "year", "times": 1}]}
+```
+
+- `language`: of the other side, as above. `check`: 1 to 9, the card's number (docs/MADAD_CONTRACT.md, 6.1).
+- `shown`: cards that stood on a screen, each once. The rest says how a card left (`reason` of `check.gone`): `not_important`,
+  `wrong`, `closed`, `answered`, `expired` as they are; `taken_back` for `replaced`, `fact_changed`, `line_gone`, `file_changed`
+  and `call_ended`. A card may leave in a later part than it came in. Of one part at most 3 `wrong` count for a check.
+- `quiet`: how often a rule held a card of this check back. `check` 0: it held a number back before any check looked at it.
+  `rule`: only what `config('madad.MM-07a.rules')` lists, with the names of `services/madad-checks`.
+- The server counts the calls itself: a call once for each check that came in it, and once for each that was called wrong. For
+  the second a person counts once a week for a check, however many calls they have.
+- Who called a check wrong is remembered in two places, only as long as it is needed: as a keyed hash of the person, the check
+  and the week (`madad_check_marks`) until the week is over, and in the call's own row (`madad_calls`, `checks_came` and
+  `checks_wrong`) until 24 hours after its last ticket, when no part is taken any more. A job at midnight UTC clears both.
+
+**The ticket** (MA-04d) names the checks that are off for its person: `"quiet": [4]`. The field is missing when none is. The
+relay makes no card for them.
+
+- **By the rule, for new people only:** once a day, when the exact 95% range proves that more than 1 in 20 of a check's shown
+  cards were wrong in this week and the three before it, and `wrong` came from at least 5 different calls, of one
+  person at most one a week: nobody does it alone. Whose first call with checks was before that moment keeps the check.
+- **By hand, for everybody:** the super admin, on the page. Only there it is switched on again; the rule then counts it anew
+  from the next Monday.
 
 ## MM-13a
 

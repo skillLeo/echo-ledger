@@ -107,6 +107,35 @@ return [
     'MM-06c' => [
     ],
 
+    // Which check is often wrong (App\Services\Madad\CheckSwitches): the only words the relay may send about the cards.
+    'MM-07a' => [
+        // The cards by their number (docs/MADAD_CONTRACT.md, 6.1).
+        'checks' => [
+            1 => 'The price changed', 2 => 'Changed in the same call', 3 => 'Extra work that was never agreed', 4 => 'That day is a day off',
+            5 => 'A promise that was not kept', 6 => 'Your own rule is about to break', 7 => 'Not sure I heard this',
+            8 => 'Words the other side may not know', 9 => 'Both said yes',
+        ],
+        // What keeps a check quiet, with the names of services/madad-checks. A new rule gets its line here before the relay
+        // sends it: a part with a word that is not here is refused whole, its money too.
+        'rules' => [
+            'not_the_whole_value' => 'only a part of the value', 'not_now' => 'not about now', 'word_of_another_topic' => 'a word of another topic',
+            'not' => '"not" before it', 'number_of_an_unknown_kind' => 'a number of an unknown kind', 'range' => 'a range', 'roughly' => 'said roughly',
+            'two_meanings' => 'two meanings', 'year' => 'a year', 'beside_a_phone_number' => 'beside a phone number',
+            'part_or_change' => 'a part or a change of a price', 'several_values' => 'several values in one line',
+            'day_not_meant' => 'a day named in passing', 'day_off_only_for_banks' => 'a day off for banks only',
+            'day_off_said_by_themselves' => 'they said the day off themselves', 'day_off_is_on_a_card' => 'the day off is on a card already',
+            'word_told_before' => 'a word explained before',
+        ],
+        // It goes off for new people when the exact 95% range says that more than this share of its cards were wrong …
+        'most_wrong_percent' => 5,
+        // … in this week and the ones before it, and "wrong" came from this many different calls. A person counts once a week
+        // for a check, so there must be fewer weeks than calls: then nobody switches a check off alone.
+        'weeks' => 4,
+        'calls_wrong' => 5,
+        // Of one part of a call at most this many "wrong" count for a check: one angry person cannot fill the table.
+        'wrong_in_a_part' => 3,
+    ],
+
     // The card, the link and the client's page.
     'MM-13a' => [
     ],
