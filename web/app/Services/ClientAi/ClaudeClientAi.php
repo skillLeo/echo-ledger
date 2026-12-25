@@ -11,6 +11,7 @@ use App\Services\Usage\PaidCall;
 use App\Services\Usage\UnusableAnswer;
 use App\Services\Views\TranscriptViews;
 use Illuminate\Support\Facades\Log;
+use JsonException;
 use RuntimeException;
 
 /**
@@ -368,9 +369,9 @@ class ClaudeClientAi implements ClientAi
                 fn () => $this->client($key)->beta->messages->create(...$arguments),
                 'client_'.$purpose, 'claude', $model, self::price($model, $input), $input, $arguments['maxTokens'],
             );
-        } catch (AnthropicException $e) {
+        } catch (AnthropicException|JsonException $e) {
             // The provider's own words (its JSON, its host) go to the log for the operator; the note, the brief or the
-            // file says this in plain words (since v1.8.1, D-129).
+            // file says this in plain words (since v1.8.1, D-129). An answer cut on the way is a JsonException.
             Log::warning('Project AI request failed', ['error' => mb_substr($e->getMessage(), 0, 300)]);
 
             throw new RuntimeException(self::UNAVAILABLE, previous: $e);
