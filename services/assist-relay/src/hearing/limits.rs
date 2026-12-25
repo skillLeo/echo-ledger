@@ -252,7 +252,9 @@ mod tests {
         assert_eq!(Hold::of(&two, 1).map(|_| ()), Err(Full::Relay));
         let mut third = Hold::none(&two);
         third.is_now(30);
-        third.set(20).expect("less always fits, also above the limit");
+        third
+            .set(20)
+            .expect("less always fits, also above the limit");
         assert_eq!((two.held(), all.held()), (60, 130));
         third.set(20).expect("and so does as much as before");
         assert_eq!(third.set(21), Err(Full::Relay));
