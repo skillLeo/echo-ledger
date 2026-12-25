@@ -23,7 +23,7 @@
 //!
 //! No word of the call, no name, no number and no key is in a log line, an error or a `Debug` text.
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::fmt;
 use std::future::poll_fn;
 use std::pin::Pin;
@@ -329,6 +329,7 @@ pub struct Facts {
     them: Option<String>,
     lines: VecDeque<HeardLine>,
     cards: Vec<OpenCard>,
+    /// In the order of their lines, however late one of them was heard again.
     said: VecDeque<Said>,
     deals: Vec<Known>,
     /// [`Facts::known`], worked out once after each change.
@@ -425,7 +426,8 @@ impl Facts {
             Out::Said(said) => {
                 let is_same = |other: &Said| other.line_id == said.line_id && other.fact_id == said.fact_id && other.topic.id == said.topic.id;
                 self.said.retain(|other| !is_same(other));
-                self.said.push_back(said.clone());
+                let at = self.place_of(&said.line_id);
+                self.said.insert(at, said.clone());
                 if self.said.len() > MOST_HEARD {
                     self.said.pop_front();
                 }
@@ -476,6 +478,14 @@ impl Facts {
             None if self.file_id.is_some() => unread_rule().into_iter().collect(),
             None => Arc::new([]),
         }
+    }
+
+    /// Where a value of this line goes among those that were said: behind its own line, and before the lines after it.
+    fn place_of(&self, line_id: &str) -> usize {
+        let after: HashSet<&str> = self.lines.iter().rev().map(|line| line.id.as_str()).take_while(|id| *id != line_id).collect();
+        // Values of a line that nobody knows are the newest.
+        let is_known = after.len() < self.lines.len();
+        self.said.iter().rposition(|other| !is_known || !after.contains(other.line_id.as_str())).map_or(0, |at| at + 1)
     }
 
     /// What was agreed, and the newest value that each side said for a topic.

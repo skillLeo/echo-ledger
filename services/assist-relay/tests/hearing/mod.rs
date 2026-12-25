@@ -15,6 +15,8 @@ use assist_relay::time::unix_now;
 use axum::body::Bytes;
 use axum::http::{HeaderMap, Method, StatusCode, Uri};
 use futures_util::{SinkExt, StreamExt, stream};
+use madad_record::input::Input;
+use madad_record::way::{Says as FromRelay, Way};
 use madad_sound::frame::write;
 use madad_sound::{Encoder, Format, Packet, Side};
 use serde_json::{Value, json};
@@ -27,7 +29,15 @@ use tokio_tungstenite::tungstenite::protocol::Role;
 use crate::common::SECRET;
 
 pub const PAUSED: &str = "Checks are paused. Captions continue.";
-pub const ALL: [&str; 6] = ["ear2", "again", "checks", "sentences", "web", "agreed"];
+pub const ALL: [&str; 7] = [
+    "ear2",
+    "again",
+    "checks",
+    "sentences",
+    "web",
+    "agreed",
+    "translate",
+];
 
 // ---- What the server gives out ----
 
@@ -255,6 +265,28 @@ impl Relay {
     }
 }
 
+/// Every result of every test goes the way that the apps read it. One that they do not know, or that their record does not take,
+/// would never be on a screen, and nobody would see why.
+fn the_app_reads(text: &str, message: &Value) {
+    let call = message["call"].as_str().expect("the record it is for");
+    let mut way = Way::new(call.into(), 0);
+    let said = way.heard(text);
+    let counts = way.counts();
+    let of = &message["of"];
+    assert_eq!(
+        (counts.results + counts.unheard, counts.unread),
+        (1, 0),
+        "the apps do not know this result: {of}"
+    );
+    // The pretend engine answers with something of its own.
+    if of != "ear2"
+        && let Some(FromRelay::Result(json)) = said
+        && let Err(why) = serde_json::from_str::<Input>(&json)
+    {
+        panic!("the record does not take this result: {of}, {why}");
+    }
+}
+
 /// The recording app of one call.
 pub struct App<S> {
     pub socket: WebSocketStream<S>,
@@ -326,6 +358,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin> App<S> {
             self.file
                 .push(format!("{} {}", word("state"), word("file_id")));
             return None;
+        }
+        if message["type"] == "result" {
+            the_app_reads(text, &message);
         }
         Some(message)
     }

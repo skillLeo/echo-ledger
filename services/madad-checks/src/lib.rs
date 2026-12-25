@@ -12,6 +12,7 @@
 //! - `card`: a card, which cannot be built without a proof that opens.
 //! - `days`, `promises`, `rules`: checks 4 to 6 and 8, one module each. `quiet`: when a card stays away although it is right.
 //! - `soft_yes`: "inshallah", "we will see": a yes that names no day. No card, only that our user needs the question for one.
+//! - `ready`: reads the lists of words before the first call.
 //!
 //! Nothing that holds words, names or values can be printed, so none of it reaches a log or a panic message by accident:
 //!
@@ -58,6 +59,7 @@ mod look;
 mod pack;
 mod promises;
 mod quiet;
+mod ready;
 mod rules;
 mod said;
 mod soft_yes;
@@ -68,5 +70,6 @@ pub use checks::{Checks, Out, Step, Tap};
 pub use count::Counts;
 pub use look::{Look, LookId, LookQuestion};
 pub use pack::{NoPack, Pack};
+pub use ready::ready;
 pub use rules::{on_a_web_page, without_the_rule};
 pub use said::Said;

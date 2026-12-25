@@ -64,6 +64,11 @@ fn phrases(lang: &str) -> &'static Phrases<Word> {
     &all[WRITINGS.iter().position(|known| *known == lang).unwrap_or(0)]
 }
 
+/// Reads them: [`crate::ready()`].
+pub(crate) fn ready() {
+    phrases("en");
+}
+
 /// Words that say nothing beside a soft yes: "yes, my friend, we will do it, inshallah".
 const LIGHT: [List; 10] = [
     List::YesWeak,

@@ -44,6 +44,13 @@ describe("Adjust", () => {
     expect(says({ choices: { ...NORMAL, letters: 44 } })).toEqual(["44", "44 px"]);
   });
 
+  it("fills the slider up to its knob, for the eye only", () => {
+    const { container } = draw({ choices: { ...NORMAL, letters: 33 } });
+    const [bar, slider] = [container.querySelector("progress")!, screen.getByRole<HTMLInputElement>("slider", { name: /Caption size/ })];
+    expect(bar.value / bar.max).toBeCloseTo((Number(slider.value) - Number(slider.min)) / (Number(slider.max) - Number(slider.min)));
+    expect(screen.queryByRole("progressbar")).toBeNull();
+  });
+
   it("offers the digits of the captions' language", () => {
     const { rerender } = draw();
     expect(within(group("Numbers")).getAllByRole("radio").map((r) => r.textContent)).toEqual(["123", "١٢٣"]);

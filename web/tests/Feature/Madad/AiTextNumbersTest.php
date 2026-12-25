@@ -29,6 +29,10 @@ require_once __DIR__.'/../Assist/Support/assist_helpers.php';
 
 uses(InteractsWithDeviceApi::class);
 
+beforeEach(function (): void {
+    checkNumbers();
+});
+
 /*
 | What a model writes about a call for people to read or send: the answer of Ask, the report and the email after a call.
 | Every number, price, percent, date, time and code in it was said in the call, or carries "(verify)". In the email such a

@@ -1199,6 +1199,24 @@ async fn a_value_that_is_said_again_stops_nothing() {
     assert_eq!((claude.times(), call.counts().stopped), (2, 0));
 }
 
+/// An older line that is heard again with another price keeps its place: what they said after it is still their newest price.
+#[tokio::test]
+async fn an_older_line_that_is_heard_again_is_not_the_newest() {
+    let claude = Claude::says("One moment, please.\nلحظة من فضلك.").await;
+    let mut call = Call::new(&claude);
+    call.line("them-1", "The hosting is fifteen hundred riyals.");
+    call.said("them-1", "t-hosting", &riyals(1_500));
+    call.line("them-2", "Or the hosting for thirteen hundred riyals.");
+    call.said("them-2", "t-hosting", &riyals(1_300));
+    call.line("them-1", "The hosting is ten hundred and fifty riyals.");
+    call.facts.take(&Out::Unsaid("them-1".into()));
+    call.said("them-1", "t-hosting", &riyals(1_050));
+    call.ask_help();
+    call.next().await;
+    let facts = claude.last_call()["facts"].to_string();
+    assert!(facts.contains("1,300") && !facts.contains("1,050"), "{facts}");
+}
+
 /// Each new question costs money, so a tap is asked anew twice. After that the values may still change: the check of the sentence
 /// knows the newest. An answer to words that nobody said is worth nothing.
 #[tokio::test]

@@ -10,7 +10,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
-use std::sync::{Arc, Mutex, PoisonError, RwLock};
+use std::sync::{Arc, Mutex, PoisonError, RwLock, Weak};
 use std::time::Duration;
 
 use madad_engines::info::Kind;
@@ -117,7 +117,10 @@ struct CompanyKey {
 impl Given {
     /// The key of a company that hears nothing: a model that reads the words of a call.
     pub(crate) fn of(&self, company: &str) -> Option<Secret> {
-        let given = self.keys.get(company).filter(|given| !given.key.is_empty())?;
+        let given = self
+            .keys
+            .get(company)
+            .filter(|given| !given.key.is_empty())?;
         Some(Secret::new(given.key.as_str()))
     }
 }
@@ -146,6 +149,7 @@ pub struct Engines {
     rooms: Arc<Rooms>,
     said: Mutex<Said>,
     now: RwLock<Arc<Now>>,
+    made: Mutex<Made>,
 }
 
 /// What the server said last.
@@ -159,35 +163,58 @@ struct Said {
 #[derive(Debug)]
 struct Now {
     row: Arc<Row>,
-    engines: Vec<Arc<dyn ClipEngine>>,
     judges: Vec<Arc<dyn Judge>>,
-    /// What each of them was made with, by id.
-    made_with: BTreeMap<String, Settings>,
 }
 
-impl Now {
-    /// Those that have no place any more are switched off, and those whose clips would meet something else now: another
-    /// model, another place, or a company that may learn from them. A line that is being heard goes on without them.
-    fn switch_off_all_but(&self, now: &Now) {
-        let terms = |now: &Now, id: &str| {
-            let with = now.made_with.get(id)?;
-            Some((with.model.clone(), with.region.clone(), with.opted_out))
-        };
-        let same_terms = |id: &str| terms(self, id) == terms(now, id);
-        for engine in &self.engines {
+/// What a clip meets at a company: the model, the place, and whether the company may learn from it.
+type Terms = (Option<String>, Option<String>, bool);
+
+/// The engines and judges that are switched on, with the terms each was made with. A line keeps the ones it began with, so
+/// they may be of a row that was made long before the one that counts now.
+#[derive(Default)]
+struct Made {
+    engines: Vec<(Terms, Weak<dyn ClipEngine>)>,
+    judges: Vec<(Terms, Weak<dyn Judge>)>,
+}
+
+impl Made {
+    /// Only these and those with the same terms stay on. Those that have no place any more are switched off, and those whose
+    /// clips would meet something else now. A line that is being heard goes on without them.
+    fn only(
+        &mut self,
+        engines: &[Arc<dyn ClipEngine>],
+        judges: &[Arc<dyn Judge>],
+        terms: &dyn Fn(&str) -> Option<Terms>,
+    ) {
+        let now = |id: &str| engines.iter().any(|now| now.info().id == id);
+        self.engines.retain(|(then, engine)| {
+            let Some(engine) = engine.upgrade() else {
+                return false;
+            };
             let id = engine.info().id;
-            let there = now.engines.iter().any(|other| other.info().id == id);
-            if !there || !same_terms(id) {
+            let stays = now(id) && terms(id).as_ref() == Some(then);
+            if !stays {
                 engine.set_enabled(false);
             }
-        }
-        for judge in &self.judges {
+            stays
+        });
+        let now = |id: &str| judges.iter().any(|now| now.info().id == id);
+        self.judges.retain(|(then, judge)| {
+            let Some(judge) = judge.upgrade() else {
+                return false;
+            };
             let id = judge.info().id;
-            let there = now.judges.iter().any(|other| other.info().id == id);
-            if !there || !same_terms(id) {
+            let stays = now(id) && terms(id).as_ref() == Some(then);
+            if !stays {
                 judge.set_enabled(false);
             }
-        }
+            stays
+        });
+        let new =
+            |engine: &Arc<dyn ClipEngine>| Some((terms(engine.info().id)?, Arc::downgrade(engine)));
+        self.engines.extend(engines.iter().filter_map(new));
+        let new = |judge: &Arc<dyn Judge>| Some((terms(judge.info().id)?, Arc::downgrade(judge)));
+        self.judges.extend(judges.iter().filter_map(new));
     }
 }
 
@@ -220,9 +247,7 @@ impl Engines {
         let row = Arc::new(Row::new(Vec::new(), HashMap::new(), Arc::clone(&rests)));
         let now = Now {
             row,
-            engines: Vec::new(),
             judges: Vec::new(),
-            made_with: BTreeMap::new(),
         };
         Engines {
             config,
@@ -233,6 +258,7 @@ impl Engines {
             rooms: Arc::default(),
             said: Mutex::default(),
             now: RwLock::new(Arc::new(now)),
+            made: Mutex::default(),
         }
     }
 
@@ -329,14 +355,7 @@ impl Engines {
             engines = seats.len(),
             judges = judges.len()
         );
-        let judges_of_ours = self.again.judges.iter().map(String::as_str);
-        let made_with = self
-            .ids()
-            .into_iter()
-            .chain(judges_of_ours)
-            .filter_map(|id| Some((id.to_owned(), self.settings(id, said)?.1)))
-            .collect();
-        let engines = seats.iter().map(|seat| Arc::clone(&seat.engine)).collect();
+        let engines: Vec<_> = seats.iter().map(|seat| Arc::clone(&seat.engine)).collect();
         let row = Arc::new(Row::new(
             seats,
             self.config.row.clone(),
@@ -344,15 +363,15 @@ impl Engines {
         ));
         let now = Arc::new(Now {
             row,
-            engines,
-            judges,
-            made_with,
+            judges: judges.clone(),
         });
-        let before = std::mem::replace(
-            &mut *self.now.write().unwrap_or_else(PoisonError::into_inner),
-            Arc::clone(&now),
-        );
-        before.switch_off_all_but(&now);
+        *self.now.write().unwrap_or_else(PoisonError::into_inner) = now;
+        let terms = |id: &str| {
+            let (_, with) = self.settings(id, said)?;
+            Some((with.model, with.region, with.opted_out))
+        };
+        let mut made = self.made.lock().unwrap_or_else(PoisonError::into_inner);
+        made.only(&engines, &judges, &terms);
     }
 
     /// Every engine that stands in a row, once.
