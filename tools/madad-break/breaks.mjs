@@ -44,7 +44,7 @@ export const FAULTS = [
     ],
     changes: [
       ['madad-record/src/keeper/doubts.rs', 'false => State::NotChecked,\n            })\n            .collect();\n        self.settle(i, line, &own);', (code, bad) => code.replace('false =>', `false if ${bad} => State::Clear,\n                false =>`)],
-      ['madad-record/src/keeper/doubts.rs', 'self.put(i, &Change::new(fact, State::NotChecked, By::Ears), None);', (code, bad) => code.replace('State::NotChecked', `if ${bad} { State::Clear } else { State::NotChecked }`)],
+      ['madad-record/src/keeper/doubts.rs', 'fact.readings.len() > 1 { State::Unsure } else { State::NotChecked };\n        self.put(i, &Change::new(fact, state, By::Ears), None);', (code, bad) => code.replace('else {', `else if ${bad} { State::Clear } else {`)],
     ],
   },
   {
