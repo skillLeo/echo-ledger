@@ -61,6 +61,8 @@ pub const SHORT_MODEL: &str = "claude-sonnet-5-6";
 pub const IN_TIME: Duration = Duration::from_millis(1_500);
 /// So long a late sentence is waited for, from the reason.
 pub const GIVES_UP: Duration = Duration::from_secs(5);
+/// So long a sentence waits for its line to count. The app ends every doubt after six seconds itself.
+const LIES: Duration = Duration::from_secs(8);
 /// Questions of one call that are on their way at the same moment.
 pub const AT_ONCE: usize = 4;
 /// The model thinks before it writes, and that counts too.
@@ -278,6 +280,33 @@ struct HeardLine {
     id: String,
     side: Side,
     text: String,
+    is_settled: bool,
+    counts: Counts,
+}
+
+/// Whether anything may be made from a line (contract, rule 5).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Counts {
+    /// It is not settled, or a "not" or a yes in it is still listened to. A sentence can be written meanwhile, and it goes out when
+    /// that is over.
+    NotYet,
+    Yes,
+    /// Nobody knows whether it says yes or no, or it is our own loudspeaker.
+    No,
+}
+
+impl Counts {
+    fn of(line: &Line, is_settled: bool) -> Counts {
+        let turns: Vec<LineState> = line.facts.iter().filter(|fact| matches!(fact.kind.as_str(), "not" | "yesno")).map(|fact| fact.state).collect();
+        let is_open = |state: &LineState| matches!(state, LineState::Moving | LineState::Held | LineState::Checking);
+        if line.echo || turns.iter().any(|state| *state != LineState::Clear && !is_open(state)) {
+            Counts::No
+        } else if is_settled && !turns.iter().any(is_open) {
+            Counts::Yes
+        } else {
+            Counts::NotYet
+        }
+    }
 }
 
 struct OpenCard {
@@ -344,15 +373,19 @@ impl Facts {
         }
     }
 
-    /// A line that has settled, or one that changed after that.
-    pub fn line(&mut self, line: &Line) {
+    /// A finished line, new or changed. `is_settled`: it comes with its `line.settled`, or with anything after that.
+    pub fn line(&mut self, line: &Line, is_settled: bool) {
         if !matches!(line.side, Side::Me | Side::Them) || line.state == LineState::Moving {
             return;
         }
         self.known.take();
         match self.lines.iter_mut().rev().find(|known| known.id == line.id) {
-            Some(known) => known.text.clone_from(&line.shown.text),
-            None => self.lines.push_back(HeardLine { id: line.id.clone(), side: line.side, text: line.shown.text.clone() }),
+            Some(known) => {
+                known.text.clone_from(&line.shown.text);
+                known.is_settled |= is_settled;
+                known.counts = Counts::of(line, known.is_settled);
+            }
+            None => self.lines.push_back(HeardLine { id: line.id.clone(), side: line.side, text: line.shown.text.clone(), is_settled, counts: Counts::of(line, is_settled) }),
         }
         let mut bytes: usize = self.lines.iter().map(|line| line.text.len()).sum();
         while self.lines.len() > MOST_HEARD || bytes > MOST_HEARD_BYTES {
@@ -408,6 +441,21 @@ impl Facts {
         };
         self.known.take();
         self.deals = agreed.items.iter().filter_map(deal).collect();
+    }
+
+    /// The words of a line, when it counts or still may.
+    fn line_that_counts(&self, id: &str) -> Option<&str> {
+        self.lines.iter().rev().find(|line| line.id == id && line.counts != Counts::No).map(|line| line.text.as_str())
+    }
+
+    /// Their newest line that counts or still may: what a reply is about.
+    fn newest_of_them(&self) -> Option<&HeardLine> {
+        self.lines.iter().rev().find(|line| line.side == Side::Them && line.counts != Counts::No)
+    }
+
+    /// Whether this is the line that a reply would be about.
+    pub fn is_to_answer(&self, id: &str) -> bool {
+        self.newest_of_them().is_some_and(|line| line.id == id)
     }
 
     fn line_text(&self, id: &str) -> Option<&str> {
@@ -501,21 +549,22 @@ impl Facts {
 
     /// Their newest line. When a card is open about it, that is what an answer has to be about.
     fn about_line(&self, form: Form, purpose: Purpose) -> Option<About> {
-        let line = self.lines.iter().rev().find(|line| line.side == Side::Them)?;
+        let line = self.newest_of_them()?;
         let is_about = |card: &&OpenCard| card.left.is_none() && card.from.item.why.as_ref().is_some_and(|why| why.line_id == line.id);
         let card = self.cards.iter().rev().filter(is_about).find_map(|card| self.about_card(&card.from.item.id, purpose));
         let made_from = vec![MadeFrom { line_id: line.id.clone(), text: line.text.clone() }];
         card.or_else(|| Some(self.about(form, purpose, None, Why { line_id: line.id.clone(), fact_id: None }, made_from)))
     }
 
-    /// The last lines of the call, the oldest first.
-    fn last_lines(&self) -> Vec<Value> {
+    /// The last lines of the call that count, the oldest first, with the ones that the question is about.
+    fn last_lines(&self, about: &About) -> Vec<Value> {
+        let counts = |line: &&HeardLine| line.counts == Counts::Yes || about.made_from.iter().any(|made| made.line_id == line.id);
         let mut letters = 0;
         let fits = |line: &&HeardLine| {
             letters += line.text.len();
             letters <= MOST_LETTERS
         };
-        let mut lines: Vec<Value> = self.lines.iter().rev().take(MOST_LINES).take_while(fits).map(|line| json!({"side": line.side, "text": line.text})).collect();
+        let mut lines: Vec<Value> = self.lines.iter().rev().filter(counts).take(MOST_LINES).take_while(fits).map(|line| json!({"side": line.side, "text": line.text})).collect();
         lines.reverse();
         lines
     }
@@ -625,7 +674,9 @@ impl About {
         if self.pick != facts.pick {
             return false;
         }
-        let Some(mine) = &self.card else { return is_heard() };
+        let Some(mine) = &self.card else {
+            return self.made_from.iter().all(|made| facts.line_that_counts(&made.line_id) == Some(&made.text));
+        };
         // Whether the line of an open card still says it, the checks watch. When the card has left, nobody does.
         facts.card(&mine.id).is_some_and(|card| {
             let is_right = match card.left {
@@ -635,6 +686,12 @@ impl About {
             };
             is_right && says_the_same(&card.from.item, mine)
         })
+    }
+
+    /// Whether its line does not count yet: what is written for it goes out later. A card comes only when its line counts.
+    fn is_early(&self, facts: &Facts) -> bool {
+        let is_early = |made: &MadeFrom| facts.lines.iter().rev().any(|line| line.id == made.line_id && line.counts == Counts::NotYet);
+        self.card.is_none() && self.made_from.iter().any(is_early)
     }
 
     /// The same about, with what is known now.
@@ -651,7 +708,7 @@ impl About {
         if newest.as_ref().is_some_and(|newest| newest.why.line_id == self.why.line_id) {
             return newest;
         }
-        let now = |made: &MadeFrom| Some(MadeFrom { line_id: made.line_id.clone(), text: facts.line_text(&made.line_id)?.to_owned() });
+        let now = |made: &MadeFrom| Some(MadeFrom { line_id: made.line_id.clone(), text: facts.line_that_counts(&made.line_id)?.to_owned() });
         match self.made_from.iter().map(now).collect::<Option<Vec<_>>>() {
             Some(made_from) => Some(facts.about(form, self.purpose, None, self.why.clone(), made_from)),
             None => newest,
@@ -788,7 +845,7 @@ fn call_block(about: &About, facts: &Facts, not_again: &[&str]) -> String {
     };
     let line = facts.line_text(&about.why.line_id).map(|line| line.char_indices().nth(MOST_LETTERS).map_or(line, |(end, _)| &line[..end]));
     let call = json!({
-        "today": about.today, "speak": about.speak.code(), "read": about.read.code(), "lines": facts.last_lines(), "about": what, "line": line, "facts": said,
+        "today": about.today, "speak": about.speak.code(), "read": about.read.code(), "lines": facts.last_lines(about), "about": what, "line": line, "facts": said,
         "not_again": not_again,
     });
     format!("{}\n\n{TASK}", block("call", &call.to_string()))
@@ -1246,6 +1303,8 @@ type Asking = BoxFuture<'static, Result<String, NoAnswer>>;
 
 enum State {
     Asking(Asking),
+    /// The model has written it, and the line it is for does not count yet.
+    Written(Sentence),
     /// A sentence that came too late for an earlier question.
     Waited(Sentence),
     /// Nobody was asked.
@@ -1268,6 +1327,8 @@ struct Question {
     asked: Instant,
     /// How often it was asked anew since then.
     again: u32,
+    /// Its line does not count yet, so a sentence for it lies here.
+    is_early: bool,
     over: Pin<Box<Sleep>>,
     stage: Stage,
     state: State,
@@ -1378,8 +1439,9 @@ impl Sayings {
         };
         // The server can make it shorter, never longer.
         let (kind, model) = about.who();
-        let time = self.door.time(kind, model).map_or(IN_TIME, |time| time.min(IN_TIME));
-        self.questions.push(Question { id: id.clone(), command_id, about, asked, again: 0, over: Box::pin(sleep_until(asked + time)), stage: Stage::InTime, state });
+        let time = if matches!(state, State::Waited(_)) { LIES } else { self.door.time(kind, model).map_or(IN_TIME, |time| time.min(IN_TIME)) };
+        let is_early = about.is_early(facts);
+        self.questions.push(Question { id: id.clone(), command_id, about, asked, again: 0, is_early, over: Box::pin(sleep_until(asked + time)), stage: Stage::InTime, state });
         id
     }
 
@@ -1414,6 +1476,8 @@ impl Sayings {
                 self.counts.stopped += 1;
                 continue;
             }
+            let question = &mut self.questions[at];
+            question.is_early = question.about.is_early(facts);
             at += 1;
         }
         self.kept.retain(|kept| kept.is_good(facts));
@@ -1443,9 +1507,14 @@ impl Sayings {
     }
 
     /// The same id, the same command and the same clock. The question that was on its way ends here, with what it has cost until now.
+    /// For a sentence that lay here the clock begins anew: until now nobody was late.
     fn ask_again(&mut self, at: usize, about: About, facts: &Facts) {
         let question = &mut self.questions[at];
-        if matches!(question.state, State::Asking(_)) && question.again < MOST_AGAIN {
+        if matches!(question.state, State::Asking(_) | State::Written(_)) && question.again < MOST_AGAIN {
+            if matches!(question.state, State::Written(_)) {
+                (question.asked, question.stage) = (Instant::now(), Stage::InTime);
+                question.over = Box::pin(sleep_until(question.asked + IN_TIME));
+            }
             question.again += 1;
             question.state = State::Failed(WhyNot::Nothing);
             self.counts.stopped += 1;
@@ -1511,8 +1580,17 @@ impl Sayings {
         }
         let mut at = 0;
         while at < self.questions.len() {
-            let Question { over, stage, state, .. } = &mut self.questions[at];
+            let Question { over, stage, state, is_early, .. } = &mut self.questions[at];
+            if *is_early && matches!(state, State::Written(_) | State::Waited(_)) {
+                if over.as_mut().poll(cx).is_pending() {
+                    at += 1;
+                    continue;
+                }
+                let question = self.questions.remove(at);
+                return Poll::Ready(self.end(question, Err(NoAnswer::Late.into())));
+            }
             let result = match state {
+                State::Written(sentence) => Ok((sentence.clone(), Source::Model)),
                 State::Waited(sentence) => Ok((sentence.clone(), Source::Waited)),
                 State::Failed(why) => Err(*why),
                 // The clock first: a sentence that lay here while the call was busy is late as well.
@@ -1544,7 +1622,14 @@ impl Sayings {
                     if stage == Stage::InTime {
                         self.fault(sentence.is_err());
                     }
-                    sentence.map(|sentence| (sentence, Source::Model))
+                    match sentence {
+                        Ok(sentence) if self.questions[at].is_early => {
+                            let question = &mut self.questions[at];
+                            (question.state, question.over) = (State::Written(sentence), Box::pin(sleep_until(Instant::now() + LIES)));
+                            continue;
+                        }
+                        sentence => sentence.map(|sentence| (sentence, Source::Model)),
+                    }
                 }
             };
             let question = self.questions.remove(at);

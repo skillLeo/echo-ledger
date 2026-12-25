@@ -281,6 +281,185 @@ async fn at_the_level_every_line_each_line_of_theirs_has_one_short_reply() {
     assert_eq!(about, ["short_reply", "changed_since_agreed"]);
 }
 
+/// Their line with a "not" in it, and how sure somebody is of that word.
+fn with_a_not(n: u32, state: &str, rev: u32) -> Value {
+    let mut line = plain(n, "We do not agree to that.");
+    (line["state"], line["rev"]) = (json!(state), json!(rev));
+    line["facts"] = json!([{"id": format!("them-{n}/f1"), "kind": "not", "value": "not", "state": state, "in_shown": [6, 9]}]);
+    line
+}
+
+async fn at_every_line(world: &World) -> App<DuplexStream> {
+    let mut app = world.call(&james()).await;
+    let mut every_line = state(Some("p_james"));
+    every_line["level"] = json!("every_line");
+    app.say("call.state", every_line).await;
+    app
+}
+
+/// The lines that the model was asked to answer.
+fn answered(world: &World) -> Vec<Value> {
+    world.model.wrote_for().iter().map(|call| call["line"].clone()).collect()
+}
+
+/// The app shows nothing that stands on a line before it has settled, and it asks nobody again (contract, rule 5). The model may
+/// write meanwhile.
+#[tokio::test]
+async fn a_reply_waits_until_its_line_counts() {
+    let world = World::simple().await;
+    world.sentences(|_| Some(FINE.into()));
+    let mut app = at_every_line(&world).await;
+    let line = |text: &str, rev: u32| {
+        let mut line = plain(1, text);
+        line["rev"] = json!(rev);
+        json!({"line": line})
+    };
+    app.say("line.final", line("How are you today?", 1)).await;
+    let early = results(&app.stay(A_MOMENT * 3).await);
+    assert_eq!((early.len(), answered(&world).len()), (0, 1), "it is written, and nobody sees it yet: {early:?}");
+    app.say("line.settled", line("How are you today?", 2)).await;
+    let came = until(&mut app, "say", 1).await;
+    assert_eq!((of(&came, "say").len(), answered(&world).len()), (1, 1), "it comes, and it was paid once: {came:?}");
+
+    // The second ear heard other words: what was written for the first ones is never seen.
+    app.say("line.final", json!({"line": plain(2, "Can you come on Monday?")})).await;
+    assert!(results(&app.stay(A_MOMENT * 3).await).is_empty());
+    let mut other = plain(2, "Can you come on Sunday?");
+    other["rev"] = json!(9);
+    app.say("line.settled", json!({"line": other})).await;
+    let came = until(&mut app, "say", 1).await;
+    assert_eq!(of(&came, "say").len(), 1, "{came:?}");
+    assert_eq!(of(&came, "say")[0]["made_from"][0]["text"], "Can you come on Sunday?");
+    assert_eq!(answered(&world), ["How are you today?", "Can you come on Monday?", "Can you come on Sunday?"]);
+}
+
+#[tokio::test]
+async fn a_line_whose_not_is_open_has_no_reply_until_somebody_knows() {
+    let world = World::simple().await;
+    world.sentences(|_| Some(FINE.into()));
+    let mut app = at_every_line(&world).await;
+    app.say("line.settled", json!({"line": with_a_not(1, "checking", 2)})).await;
+    assert!(results(&app.stay(A_MOMENT * 3).await).is_empty());
+    app.say("fact.clear", json!({"line": with_a_not(1, "clear", 3), "fact_id": "them-1/f1", "changed": false, "by": "listen_again"})).await;
+    let came = until(&mut app, "say", 1).await;
+    assert_eq!((of(&came, "say").len(), answered(&world).len()), (1, 1), "{came:?}");
+
+    // Nobody could say it: no reply, until our user has. Then it is a line like any other.
+    app.say("line.settled", json!({"line": with_a_not(2, "checking", 2)})).await;
+    app.stay(A_MOMENT).await;
+    app.say("fact.ask", json!({"line": with_a_not(2, "ask", 3), "fact_id": "them-2/f1"})).await;
+    assert!(results(&app.stay(A_MOMENT * 3).await).is_empty());
+    app.say("fact.clear", json!({"line": with_a_not(2, "clear", 4), "fact_id": "them-2/f1", "changed": false, "by": "tap"})).await;
+    let came = until(&mut app, "say", 1).await;
+    assert_eq!(of(&came, "say").len(), 1, "{came:?}");
+    assert_eq!(of(&came, "say")[0]["item"]["why"]["line_id"], "them-2");
+}
+
+/// "Help me", pressed as soon as their line stands there. The press has its answer, and it is never lost.
+#[tokio::test]
+async fn help_waits_for_their_line_and_then_it_comes() {
+    let world = World::simple().await;
+    world.sentences(|about| Some(if about["not_again"] == json!([]) { FINE } else { "Thank you. How are you?\nشكرًا لك. كيف حالك؟" }.into()));
+    let mut app = world.call(&james()).await;
+    let says = |came: &[(String, Value)]| of(came, "say").iter().map(|say| (say["item"]["command_id"].clone(), say["item"]["why"]["line_id"].clone())).collect::<Vec<_>>();
+    // The same words, and other ones.
+    for (n, words) in [(1, "How are you today?"), (2, "How are you all today?")] {
+        app.say("line.final", json!({"line": plain(n, "How are you today?")})).await;
+        command(&mut app, "say.ask", &format!("k-{n}"), json!({"text": ""})).await;
+        assert!(results(&app.stay(A_MOMENT * 3).await).is_empty(), "{n}");
+        let mut line = plain(n, words);
+        line["rev"] = json!(3);
+        app.say("line.settled", json!({"line": line})).await;
+        let came = until(&mut app, "say", 1).await;
+        assert_eq!(says(&came), [(json!(format!("k-{n}")), json!(format!("them-{n}")))], "{came:?}");
+        assert_eq!(of(&came, "say")[0]["made_from"][0]["text"], words);
+    }
+    // Nobody finds out whether they said "not". Then it is about their line before.
+    app.say("line.settled", json!({"line": with_a_not(3, "checking", 2)})).await;
+    command(&mut app, "say.ask", "k-3", json!({"text": ""})).await;
+    assert!(results(&app.stay(A_MOMENT * 3).await).is_empty());
+    app.say("fact.ask", json!({"line": with_a_not(3, "ask", 3), "fact_id": "them-3/f1"})).await;
+    let came = until(&mut app, "say", 1).await;
+    assert_eq!(says(&came), [(json!("k-3"), json!("them-2"))], "{came:?}");
+    let last = world.model.wrote_for().pop().expect("a question");
+    assert!(!last.to_string().contains("not agree"), "nothing of that line is in the question: {last}");
+}
+
+/// Our own loudspeaker is never an answer (contract, section 4.1).
+#[tokio::test]
+async fn an_echo_has_no_reply() {
+    let world = World::simple().await;
+    world.sentences(|_| Some(FINE.into()));
+    let mut app = at_every_line(&world).await;
+    let mut echo = plain(1, "How are you today?");
+    echo["echo"] = json!(true);
+    for kind in ["line.final", "line.settled"] {
+        app.say(kind, json!({"line": echo})).await;
+    }
+    command(&mut app, "say.ask", "k-1", json!({"text": ""})).await;
+    assert!(results(&app.stay(A_MOMENT * 3).await).is_empty());
+    assert!(answered(&world).is_empty());
+}
+
+/// Written before their line had settled, and with that came a card. Then the card has its sentence, and there is no small talk.
+#[tokio::test]
+async fn a_card_that_comes_with_the_settled_line_wins_over_the_reply() {
+    let world = World::simple().await;
+    world.sentences(|about| Some(if about["about"] == "short_reply" { FINE } else { KEEP }.into()));
+    let mut app = at_every_line(&world).await;
+    let mut plain_first = price(1, 5_600, "clear", 1);
+    plain_first["facts"] = json!([]);
+    app.say("line.final", json!({"line": plain_first})).await;
+    assert!(results(&app.stay(A_MOMENT * 3).await).is_empty());
+    app.say("line.settled", json!({"line": price(1, 5_600, "clear", 2)})).await;
+    let came = until(&mut app, "say", 1).await;
+    let says = of(&came, "say");
+    assert_eq!((says.len(), says.iter().all(|say| say["item"].get("card_id").is_some())), (1, true), "{came:?}");
+}
+
+/// Our user switched the checks off, and the line breaks. Nothing comes back with the new connection, and everything with the checks.
+#[tokio::test]
+async fn nothing_is_said_again_while_the_checks_are_off() {
+    let world = World::simple().await;
+    world.sentences(|_| Some(KEEP.into()));
+    let (mut app, ..) = with_a_sentence(&world).await;
+    let mut off = state(Some("p_james"));
+    off["checks"] = json!("off");
+    app.at_ms = 5_000;
+    app.say("call.state", off.clone()).await;
+    app.stay(A_MOMENT).await;
+    drop(app);
+    sleep(Duration::from_millis(1_100)).await;
+    let mut app = world.relay.open(&number(2, james())).await.expect("a place");
+    app.at_ms = 6_000;
+    app.say("call.state", off).await;
+    let came = results(&app.stay(A_MOMENT * 2).await);
+    assert!(of(&came, "card").is_empty() && of(&came, "say").is_empty(), "{came:?}");
+    app.at_ms = 7_000;
+    app.say("call.state", state(Some("p_james"))).await;
+    let came = until(&mut app, "say", 1).await;
+    assert_eq!((of(&came, "card").len(), of(&came, "say").len()), (1, 1), "{came:?}");
+}
+
+/// The numbers of the taps count within a record: the next one may begin with the same.
+#[tokio::test]
+async fn a_tap_in_the_next_record_is_heard() {
+    let world = World::simple().await;
+    world.sentences(|_| Some(FINE.into()));
+    let mut app = world.call(&james()).await;
+    for call in [app.call.clone(), hearing::record("c-9")] {
+        app.call = call;
+        app.at_ms = 0;
+        app.say("call.state", state(Some("p_james"))).await;
+        app.stay(A_MOMENT).await;
+        app.at_ms = 3_000;
+        app.say("line.settled", json!({"line": plain(1, "How are you today?")})).await;
+        command(&mut app, "say.ask", "k-1", json!({"text": ""})).await;
+        let came = until(&mut app, "say", 1).await;
+        assert_eq!(of(&came, "say").len(), 1, "{came:?}");
+    }
+}
+
 #[tokio::test]
 async fn a_ticket_without_the_right_has_cards_and_no_sentences() {
     let world = World::simple().await;

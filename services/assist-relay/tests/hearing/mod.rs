@@ -224,6 +224,7 @@ impl Relay {
             call: record(&claims.sid),
             seq: 0,
             at_ms: 0,
+            file: Vec::new(),
         })
     }
 
@@ -262,6 +263,8 @@ pub struct App<S> {
     pub seq: u64,
     /// Where the recording is.
     pub at_ms: u64,
+    /// What came about the file, one after the other. It is kept apart, for it can come between any two other messages.
+    pub file: Vec<Value>,
 }
 
 impl<S: AsyncRead + AsyncWrite + Unpin> App<S> {
@@ -314,11 +317,23 @@ impl<S: AsyncRead + AsyncWrite + Unpin> App<S> {
             .expect("a message")
     }
 
+    /// A message of the relay, when it is not about the file.
+    fn read(&mut self, text: &str) -> Option<Value> {
+        let mut message: Value = serde_json::from_str(text).expect("JSON");
+        if message["type"] == "pack" {
+            self.file.push(message["state"].take());
+            return None;
+        }
+        Some(message)
+    }
+
     pub async fn next_until(&mut self, until: Instant) -> Option<Value> {
         loop {
             match timeout_at(until, self.socket.next()).await.ok()? {
                 Some(Ok(Message::Text(text))) => {
-                    return Some(serde_json::from_str(text.as_str()).expect("JSON"));
+                    if let Some(message) = self.read(text.as_str()) {
+                        return Some(message);
+                    }
                 }
                 Some(Ok(Message::Close(frame))) => {
                     let (code, reason) = frame.map_or((1005, String::new()), |f| {
@@ -343,7 +358,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> App<S> {
             match timeout_at(until, self.socket.next()).await.expect("a pong") {
                 Some(Ok(Message::Pong(_))) => return seen,
                 Some(Ok(Message::Text(text))) => {
-                    seen.push(serde_json::from_str(text.as_str()).expect("JSON"));
+                    seen.extend(self.read(text.as_str()));
                 }
                 Some(Ok(Message::Ping(_))) => {}
                 over => panic!("the connection is over: {over:?}, after {seen:?}"),

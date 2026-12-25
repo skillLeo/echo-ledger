@@ -57,6 +57,8 @@ const MOST_GONE: usize = 64;
 const MOST_COMMANDS: usize = 64;
 /// The app makes the name of a command itself. One that is longer is no name, and what it names is not done.
 const LONGEST_COMMAND_ID: usize = 100;
+/// The state of the file (contract, section 6.4) without one that can be compared with.
+const NO_FILE: &str = "none";
 /// The app says that the pack changed as often as it likes. The server is asked for it this seldom.
 const PACK_EVERY: Duration = Duration::from_secs(2);
 /// A file that was just opened does not wait for that, for so many of them in a row.
@@ -199,8 +201,14 @@ pub(crate) struct CallChecks {
     may_write: bool,
     /// What the app believes: whether somebody can write a sentence.
     told_can_write: bool,
+    /// The same for the file: [`CallChecks::file_state`].
+    told_file: &'static str,
     /// The newest `call.state`, and where the recording was.
     state: Option<(CallState, u64)>,
+    /// Where the recording is.
+    at_ms: u64,
+    /// Where it was when the last file was closed.
+    left_ms: u64,
     /// Whose file is open.
     file_id: Option<String>,
     checks: Checks,
@@ -217,6 +225,8 @@ pub(crate) struct CallChecks {
     reply_to: Option<String>,
     /// The last line that had its reply, and its words.
     replied: Option<(String, String)>,
+    /// A reply that waits until the first look is done with the line.
+    small_talk: Option<Box<Answer>>,
     /// The moment when the clock of the recording stood at 0.
     began: Option<Instant>,
     pack: AskedPack,
@@ -231,6 +241,8 @@ pub(crate) struct CallChecks {
     /// Only ends.
     gone: VecDeque<Word>,
     say: VecDeque<Word>,
+    /// A card or a sentence was not said again, because our user has switched the checks off.
+    untold: bool,
     news: Vec<News>,
     /// Of a pack that nobody asked for yet.
     points: Option<Vec<Point>>,
@@ -245,6 +257,9 @@ struct AskedPack {
     on_its_way: bool,
     /// When the server was asked for it last.
     asked: Option<Instant>,
+    /// So many tries in a row brought nothing, and the next one is then.
+    failed: u32,
+    again_at: Option<Instant>,
     /// The newest pack of this file that came.
     version: Option<u64>,
 }
@@ -277,7 +292,10 @@ impl CallChecks {
             allowed: false,
             may_write: false,
             told_can_write: true,
+            told_file: NO_FILE,
             state: None,
+            at_ms: 0,
+            left_ms: 0,
             file_id: None,
             checks: Checks::new(),
             looks: None,
@@ -287,6 +305,7 @@ impl CallChecks {
             commands: VecDeque::new(),
             reply_to: None,
             replied: None,
+            small_talk: None,
             began: None,
             pack: AskedPack::default(),
             opened: VecDeque::new(),
@@ -296,6 +315,7 @@ impl CallChecks {
             missed_for: None,
             gone: VecDeque::new(),
             say: VecDeque::new(),
+            untold: false,
             news: Vec::new(),
             points: None,
             unread: 0,
@@ -308,7 +328,10 @@ impl CallChecks {
     pub fn begin(&mut self) {
         self.over();
         self.know_nothing();
-        (self.state, self.file_id, self.pack, self.began) = (None, None, AskedPack::default(), None);
+        (self.state, self.file_id, self.pack, self.began, self.untold) = (None, None, AskedPack::default(), None, false);
+        (self.at_ms, self.left_ms) = (0, 0);
+        // The numbers of the taps may begin anew too.
+        self.commands.clear();
         self.open.clear();
         self.sentences.clear();
         self.minute.begin();
@@ -339,7 +362,7 @@ impl CallChecks {
 
     fn know_nothing(&mut self) {
         self.checks = Checks::new();
-        (self.looks, self.sayings, self.reply_to, self.replied) = (None, None, None, None);
+        (self.looks, self.sayings, self.reply_to, self.replied, self.small_talk) = (None, None, None, None, None);
         self.facts = Facts::new();
         self.asked.clear();
     }
@@ -354,6 +377,9 @@ impl CallChecks {
 
     /// Every step of [`crate::hearing::file::CallFile::steps`]: whose file is open now.
     pub fn file(&mut self, file_id: Option<&str>) {
+        if self.file_id.is_some() {
+            self.left_ms = self.at_ms;
+        }
         self.file_id = file_id.map(str::to_owned);
         self.news.clear();
         // What was asked for the old one has been stopped.
@@ -362,12 +388,14 @@ impl CallChecks {
         // The lines stay: they were said in this call, whoever is picked.
         self.minute.stop();
         self.tell_state(Reason::FileChanged);
+        self.checks.left_the_old_file(self.left_ms);
     }
 
     /// A message of the app, word for word, sent at `at_ms` of the recording.
     pub fn message(&mut self, message: &[u8], at_ms: u64, now: Instant) {
         let Ok(Envelope { kind, job, data: Some(data) }) = serde_json::from_slice(message) else { return };
         let data = data.get();
+        self.at_ms = self.at_ms.max(at_ms);
         if kind == "call.state" {
             return match serde_json::from_str::<CallState>(data) {
                 Ok(state) => self.on_state(state, at_ms),
@@ -414,7 +442,7 @@ impl CallChecks {
                 self.has_left(&card_id, reason);
                 self.keep_sentences(reason);
             }),
-            _ if has_line => line.map(|line| self.on_line(&line)),
+            _ if has_line => line.map(|line| self.on_line(&line, kind != "line.final")),
             _ => Some(()),
         };
         self.unread += u32::from(read.is_none());
@@ -431,6 +459,8 @@ impl CallChecks {
         self.tell_state(Reason::FactChanged);
         if !is_on {
             self.stop_asking();
+        } else if mem::take(&mut self.untold) {
+            self.say_again();
         }
     }
 
@@ -443,9 +473,9 @@ impl CallChecks {
         self.take_for(out, None, reason);
     }
 
-    fn on_line(&mut self, line: &Line) {
+    fn on_line(&mut self, line: &Line, is_settled: bool) {
         let (step, out) = self.checks.line(line);
-        self.facts.line(line);
+        self.facts.line(line, is_settled);
         self.take(out);
         if let Step::Look(id) = step {
             let began = self.began.unwrap_or_else(Instant::now);
@@ -453,9 +483,16 @@ impl CallChecks {
             let out = looks.ask(&mut self.checks, &id);
             self.take(out);
         }
+        // A line that does not count is not answered. When it counts again, it is a new one.
+        let is_to_answer = self.facts.is_to_answer(&line.id);
+        if !is_to_answer {
+            self.replied.take_if(|(id, _)| *id == line.id);
+        }
         let is_every_line = self.state.as_ref().is_some_and(|(state, _)| state.level == Level::EveryLine && state.state == record::Moment::Live);
         let is_new = || self.replied.as_ref().is_none_or(|(id, text)| *id != line.id || *text != line.shown.text);
-        if is_every_line && line.side == Side::Them && line.state != State::Moving && is_new() {
+        // A number can still bring a card, and then there is no small talk.
+        let is_plain = is_settled || line.facts.is_empty();
+        if is_every_line && is_to_answer && is_plain && line.state != State::Moving && is_new() {
             self.reply_to = Some(line.id.clone());
             self.replied = Some((line.id.clone(), line.shown.text.clone()));
         }
@@ -516,22 +553,33 @@ impl CallChecks {
     pub fn wants_pack(&mut self, now: Instant) -> Option<impl Future<Output = Brought> + Send + 'static> {
         let file_id = self.file_id.clone().filter(|_| self.allowed && self.pack.wanted && !self.pack.on_its_way)?;
         let server = self.kit.server.get()?.clone();
-        let at = if let Some(asked) = self.pack.asked {
-            now.max(asked + PACK_EVERY)
+        let at = if let Some(at) = self.pack.again_at.or(self.pack.asked.map(|asked| asked + PACK_EVERY)) {
+            now.max(at)
         } else {
             let first = if self.opened.len() < PACKS_AT_ONCE { None } else { self.opened.pop_front() };
             let at = first.map_or(now, |first| now.max(first + PACKS_AT_ONCE_EVERY));
             self.opened.push_back(at);
             at
         };
-        self.pack = AskedPack { wanted: false, on_its_way: true, asked: Some(at), version: self.pack.version };
-        Some(pack::fetch(server, self.whose.clone(), file_id, at.saturating_duration_since(now)))
+        (self.pack.wanted, self.pack.on_its_way, self.pack.asked, self.pack.again_at) = (false, true, Some(at), None);
+        Some(pack::fetch(server, self.whose.clone(), file_id, at.saturating_duration_since(now), self.pack.failed))
     }
 
     /// `false`: the server gives this file no more.
     pub fn brought(&mut self, brought: Brought) -> bool {
         self.pack.on_its_way = false;
+        let wait = match &brought {
+            Brought::Failed => pack::wait(self.pack.failed + 1),
+            Brought::Unreadable => pack::LONGEST_WAIT,
+            Brought::Pack(..) | Brought::Gone => Duration::ZERO,
+        };
+        if wait > Duration::ZERO {
+            self.pack.failed = self.pack.failed.saturating_add(1);
+            (self.pack.wanted, self.pack.again_at) = (true, Some(Instant::now() + wait));
+            return true;
+        }
         if let Brought::Pack(pack, of_sentences) = brought {
+            self.pack.failed = 0;
             if let Some(pack) = of_sentences {
                 self.facts.pack(pack);
             }
@@ -544,6 +592,32 @@ impl CallChecks {
             return true;
         }
         !matches!(brought, Brought::Gone)
+    }
+
+    /// What the checks have of the file that our user picked: only with `ready` does a line without a card mean that it fits.
+    /// `none` also when the server cannot give it now, and while no file is open here.
+    fn file_state(&self) -> &'static str {
+        if self.file_id.is_none() || !self.allowed || self.kit.server.get().is_none() {
+            NO_FILE
+        } else if self.pack.version.is_some() {
+            "ready"
+        } else if self.pack.failed > 0 {
+            NO_FILE
+        } else {
+            "reading"
+        }
+    }
+
+    /// For the first message of a connection. `None`: there is no file here.
+    pub fn file_now(&mut self) -> Option<&'static str> {
+        self.told_file = self.file_state();
+        Some(self.told_file).filter(|state| *state != NO_FILE)
+    }
+
+    /// The same, only when it is not what the app was told last.
+    pub fn file_changed(&mut self) -> Option<&'static str> {
+        let state = self.file_state();
+        (mem::replace(&mut self.told_file, state) != state).then_some(state)
     }
 
     /// The next answer of the model. It may be dropped and called again at any time; without a question it waits for ever.
@@ -575,7 +649,7 @@ impl CallChecks {
                 self.take(out);
                 self.reply();
             }
-            Back::Sentence(answer) => self.say_it(&answer),
+            Back::Sentence(answer) => self.say_it(answer),
             Back::Missed(points) => self.say_missed(points),
         }
     }
@@ -599,19 +673,37 @@ impl CallChecks {
     /// A short reply to their newest line: when no card is open and our user waits for nothing, and not before the first look
     /// is done with the line. It could still bring a card.
     fn reply(&mut self) {
-        if self.reply_to.is_none() || self.looks.as_ref().is_some_and(|looks| looks.open() > 0) {
+        if self.is_asking() {
             return;
         }
-        self.reply_to = None;
+        if let Some(answer) = self.small_talk.take()
+            && self.sayings.as_ref().is_some_and(|sayings| sayings.still_good(answer.id(), &self.facts))
+        {
+            self.say_it(answer);
+        }
+        if self.reply_to.take().is_none() {
+            return;
+        }
         if self.open.is_empty() && !self.asked.iter().any(|asked| asked.tapped) {
             self.ask_for(say::Reason::EveryLine);
         }
     }
 
     /// A sentence came, or word that there is none: then the screen stays as it is.
-    fn say_it(&mut self, answer: &Answer) {
+    fn say_it(&mut self, answer: Box<Answer>) {
+        let is_tapped = self.asked.iter().any(|asked| asked.id == *answer.id() && asked.tapped);
         self.asked.retain(|asked| asked.id != *answer.id());
         let (Some(say), Some(data)) = (answer.say().map(|say| &say.item), answer.json()) else { return };
+        // It was written before its line had settled. With that a card can come, and then there is no small talk.
+        if !is_tapped && say.card_id.is_none() {
+            if self.is_asking() {
+                self.small_talk = Some(answer);
+                return;
+            }
+            if !self.open.is_empty() {
+                return self.forget_sentence(answer.id().as_str());
+            }
+        }
         let (id, is_reply) = (say.id.clone(), say.purpose == Purpose::Reply);
         // It takes the place of the one before, which nobody can see any more. A sentence whose card still waits for its turn
         // stays, and the side panel keeps every answer.
@@ -809,10 +901,13 @@ impl CallChecks {
         self.say = self.gone.iter().cloned().chain(cards).chain(sentences).collect();
     }
 
-    /// The next thing to say. A card or a sentence of another file than the open one is never said.
+    /// The next thing to say. A card or a sentence of another file than the open one is never said, and none while our user has the
+    /// checks switched off.
     pub fn next_to_say(&mut self) -> Option<Say<'_>> {
+        let is_off = self.state.as_ref().is_some_and(|(state, _)| state.checks == record::Checks::Off);
         loop {
             match self.say.pop_front()? {
+                Word::Card(_) | Word::Sentence(_) if is_off => self.untold = true,
                 Word::Gone(id, reason) => return Some(Say::Gone { id, reason }),
                 Word::SentenceGone(id, reason) => return Some(Say::SentenceGone { id, reason }),
                 Word::Card(id) => {
@@ -975,6 +1070,32 @@ mod tests {
         assert!(checks.brought(pack(3)));
         checks.file(None);
         assert!(checks.points().is_none(), "of the old file");
+    }
+
+    /// The server fails, or nobody can read what it gives. The app hears it once, and once when the file is there.
+    #[test]
+    fn a_file_that_does_not_come_is_told_and_asked_for_again() {
+        let mut checks = with_james();
+        checks.kit.packs_from(Arc::new(InternalApi::new("http://127.0.0.1:9", vec![Secret::new("made-up")]).expect("a server")));
+        assert_eq!((checks.file_now(), checks.file_changed()), (Some("ready"), None));
+        checks.file(None);
+        checks.file(Some("p_sara"));
+        assert_eq!((checks.file_changed(), checks.file_changed()), (Some("reading"), None));
+        for (brought, waits) in [(Brought::Failed, 1), (Brought::Failed, 2), (Brought::Unreadable, 30), (Brought::Failed, 8)] {
+            let now = Instant::now();
+            drop(checks.wants_pack(now).expect("the pack"));
+            assert!(checks.wants_pack(now).is_none(), "one at a time");
+            let is_first = checks.pack.failed == 0;
+            assert!(checks.brought(brought));
+            assert_eq!(checks.file_changed(), is_first.then_some("none"));
+            let until = checks.pack.again_at.expect("a next time").saturating_duration_since(now);
+            assert!(until >= Duration::from_secs(waits) && until < Duration::from_secs(waits + 1), "{until:?} and not {waits} s");
+        }
+        drop(checks.wants_pack(Instant::now()));
+        let pack = json!({"pack": "1.0", "version": 1, "file_id": "p_sara", "topics": []});
+        let pack = Brought::Pack(Box::new(madad_checks::Pack::read(&pack.to_string()).expect("a pack")), None);
+        assert!(checks.brought(pack));
+        assert_eq!((checks.file_changed(), checks.pack.failed), (Some("ready"), 0));
     }
 
     #[test]

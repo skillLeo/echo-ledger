@@ -372,6 +372,78 @@ async fn a_pack_of_somebody_else_is_not_used_and_a_server_that_fails_is_asked_ag
     assert_eq!(cards(&app.stay(A_MOMENT).await).len(), 1);
 }
 
+/// Without the file no price is compared, and no card looks like "all is well". So the app hears each time whether the relay has it.
+#[tokio::test]
+async fn the_app_hears_whether_the_relay_has_the_file() {
+    let world = World::simple().await;
+    world.files.faults.store(1, Ordering::SeqCst);
+    let mut app = world.relay.open(&james()).await.expect("a place");
+    assert_eq!(app.next().await["pack"], "reading");
+    app.say("call.state", state(Some("p_james"))).await;
+    app.stay(Duration::from_millis(1_400)).await;
+    assert_eq!(app.file, ["none", "ready"], "the server failed once, and a second later it had it");
+    // A new connection hears it in the first message.
+    drop(app);
+    sleep(Duration::from_millis(1_100)).await;
+    let mut app = world.relay.open(&number(2, james())).await.expect("its place");
+    assert_eq!(app.next().await["pack"], "ready");
+    // The server fails while a newer one is on its way: the old one counts.
+    world.files.faults.store(1, Ordering::SeqCst);
+    let mut more = state(Some("p_james"));
+    more["pack"] = json!({"state": "reading", "read": 2, "of": 3});
+    app.say("call.state", more).await;
+    app.stay(Duration::from_millis(2_500)).await;
+    assert!(app.file.is_empty(), "{:?}", app.file);
+
+    // One that nobody can read, a file the server gives no more, and a call without one.
+    let mut foreign = pack("p_james", 5_000);
+    foreign["user_id"] = json!(32);
+    world.files.has(&foreign);
+    for (n, file_id, hears) in [(2, "p_james", "none"), (3, "p_nobody", "none")] {
+        let mut app = world.relay.open(&with_file(1, file_id, ticket("31", "12", &format!("c-{n}")))).await.expect("a place");
+        assert_eq!(app.next().await["pack"], "reading");
+        app.say("call.state", state(Some(file_id))).await;
+        app.stay(A_MOMENT * 2).await;
+        assert_eq!(app.file, [hears], "{file_id}");
+    }
+    let mut app = world.relay.open(&ticket("31", "12", "c-4")).await.expect("a place");
+    assert_eq!(app.next().await["pack"], Value::Null);
+    app.stay(A_MOMENT).await;
+    assert!(app.file.is_empty());
+}
+
+/// A price is heard while James's file is open, and nobody is sure of it. Our user picks Sara, and the new ticket comes before the
+/// `call.state`. Then the doubt ends: it was still said to James.
+#[tokio::test]
+async fn a_price_said_to_james_is_not_held_against_the_file_of_sara() {
+    let world = World::simple().await;
+    world.files.has(&pack("p_sara", 8_000));
+    for is_ticket_first in [true, false] {
+        let call = if is_ticket_first { "c-1" } else { "c-2" };
+        let mut app = world.call(&with_file(1, "p_james", ticket("31", "12", call))).await;
+        app.at_ms = 11_000;
+        app.say("line.settled", json!({"line": price(5, 7_500, "checking", 2)})).await;
+        app.stay(A_MOMENT).await;
+        app.at_ms = 20_000;
+        let to_sara = json!({"token": signed(&with_file(2, "p_sara", number(2, ticket("31", "12", call))))});
+        if is_ticket_first {
+            app.say("ticket", to_sara).await;
+            app.say("call.state", state(Some("p_sara"))).await;
+        } else {
+            app.say("call.state", state(Some("p_sara"))).await;
+            app.say("ticket", to_sara).await;
+        }
+        app.stay(A_MOMENT * 3).await;
+        app.at_ms = 21_000;
+        app.say("fact.clear", json!({"line": price(5, 7_500, "clear", 3), "fact_id": "them-5/f1", "changed": false, "by": "listen_again"})).await;
+        assert_eq!(cards(&app.stay(A_MOMENT * 2).await), Vec::<Value>::new(), "{is_ticket_first}");
+        // What she says now is.
+        app.at_ms = 25_000;
+        say_price(&mut app, 12, 7_500).await;
+        assert_eq!(cards(&app.stay(A_MOMENT * 2).await).len(), 1, "{is_ticket_first}");
+    }
+}
+
 // ---- what our user answers
 
 #[tokio::test]
