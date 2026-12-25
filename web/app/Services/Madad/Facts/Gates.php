@@ -239,11 +239,12 @@ final class Gates
             return $quote;
         }
         $hasYes = $claim->yesRef !== null && $claim->yesQuote !== null;
+        $before = $line->written ? [] : array_slice($lines, 0, (int) array_search($line, $lines, true));
         $short = $source === 'call' && $claim->kind === 'price' ? ShortPrice::find($quote, $lines, $claim->topic, $prices) : null;
-        $value = ValueGate::find($quote, $claim->kind, $claim->topicWords, on: $on, short: $short);
+        $value = ValueGate::find($quote, $claim->kind, $claim->topicWords, on: $on, short: $short, before: $before);
         // "Shall we say five thousand?" is only a question, unless the other side says yes to it.
         $isQuestion = $value === Refusal::Question && $hasYes && $source === 'call';
-        $value = $isQuestion ? ValueGate::find($quote, $claim->kind, $claim->topicWords, answered: true, on: $on, short: $short) : $value;
+        $value = $isQuestion ? ValueGate::find($quote, $claim->kind, $claim->topicWords, answered: true, on: $on, short: $short, before: $before) : $value;
         $value = $value instanceof Value && $source === 'call' ? Belongs::withNextLines($value, $line, $lines) : $value;
         if ($value instanceof Refusal) {
             return $value;
@@ -252,7 +253,7 @@ final class Gates
             $yes = match (true) {
                 $source !== 'call' => Refusal::Source,
                 isset($ordered[$claim->yesRef]) => Refusal::Order,
-                default => AgreedGate::find($lines, new Offer($quote, $value, $claim->topicWords), $claim->yesRef, $claim->yesQuote),
+                default => AgreedGate::find($lines, new Offer(ValueGate::withMore($quote, $claim->kind, $before, $on), $value, $claim->topicWords), $claim->yesRef, $claim->yesQuote),
             };
         }
         if ($isQuestion && ! $yes instanceof Span) {

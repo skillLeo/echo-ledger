@@ -88,6 +88,31 @@ final class Words
         return $spans;
     }
 
+    /**
+     * The phrases of [$list] stand there in the order of what they count: which one stands where, "third" is 3.
+     *
+     * @return list<array{0: int, 1: int, 2: int}>
+     */
+    public static function inOrder(string $list, string $text, string $lang): array
+    {
+        $tokens = Text::tokens($text, $lang);
+        $words = array_map(static fn ($token): string => $token->word, $tokens);
+        $places = [];
+        foreach (self::phrasesOf($list) as $n => $phrase) {
+            $wanted = array_map(static fn ($token): string => $token->word, Text::tokens($phrase, $lang));
+            foreach (array_keys($words, $wanted[0], true) as $i) {
+                if (array_slice($words, $i, count($wanted)) === $wanted) {
+                    $places[$i] = [$tokens[$i]->start, $tokens[$i + count($wanted) - 1]->end, $n + 1];
+                }
+            }
+        }
+        // "Twenty first" holds "first".
+        $whole = array_filter($places, static fn (array $one): bool => array_filter($places, static fn (array $other): bool => $other !== $one && $one[0] >= $other[0] && $one[1] <= $other[1]) === []);
+        ksort($whole);
+
+        return array_values($whole);
+    }
+
     /** A phrase of [$list] is the first thing that is said in [$text]. */
     public static function startsWith(string $list, string $text, string $lang): bool
     {

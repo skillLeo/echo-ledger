@@ -14,6 +14,9 @@ final class Line
     /** @var list<Fact>|null */
     private ?array $facts = null;
 
+    /** @var list<Fact>|null what the reader found, when more was added to it */
+    private ?array $read = null;
+
     private ?string $lang = null;
 
     /**
@@ -73,9 +76,28 @@ final class Line
     public function facts(): array
     {
         return $this->facts ??= array_values(array_filter(
-            $this->withWeekdays(KeyFacts::read($this->text, $this->lang())),
+            MoreNumbers::apart($this, MoreDays::ofMonths($this, $this->withWeekdays(KeyFacts::read($this->text, $this->lang())))),
             fn (Fact $fact): bool => ! $fact->maybe || ! Nearby::isInside($fact->start, $fact->end, Words::spans('describes', $this->text, $this->lang())),
         ));
+    }
+
+    /**
+     * The same line with more in it than the reader finds.
+     *
+     * @param  list<Fact>  $facts
+     */
+    public function with(array $facts): self
+    {
+        $line = clone $this;
+        [$line->read, $line->facts] = [$this->read ?? $this->facts(), $facts];
+
+        return $line;
+    }
+
+    /** The reader found it, it was not added. */
+    public function isRead(Fact $fact): bool
+    {
+        return in_array($fact, $this->read ?? $this->facts(), true);
     }
 
     /**
@@ -94,6 +116,10 @@ final class Line
         foreach ($tokens as $n => $token) {
             $day = $names[$token->word] ?? null;
             if ($day === null || ! in_array($tokens[$n - 1]->word ?? '', $before, true)) {
+                continue;
+            }
+            // "يوم ثنين وعشرين" is the 22nd, "يوم ثنين مارس" the second of March: the word is only a part of a longer day.
+            if (array_filter($facts, static fn (Fact $fact): bool => $fact->start < $token->end && $fact->end > $token->end) !== []) {
                 continue;
             }
             $facts = array_values(array_filter($facts, static fn (Fact $fact): bool => $fact->end <= $token->start || $fact->start >= $token->end));

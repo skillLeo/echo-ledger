@@ -273,6 +273,10 @@ final class Nearby
         $isBehind = ! isset(Book::for('en')->not[$not]) && ! isset(Book::for('ar')->not[$not]);
         foreach ($line->facts() as $value) {
             $isBeside = $isBehind ? $value->end <= $from && self::words($line, $value->end, $from) === 0 : $value->start >= $to && self::words($line, $to, $value->start) === 0;
+            // "آدھا کل نہیں ہوگا": the day belongs to the half, and the "not" to both.
+            if ($isBeside && $isBehind && in_array($value->kind, ['day', 'weekday'], true) && $value->start >= $here->to && self::words($line, $here->to, $value->start) === 0) {
+                return false;
+            }
             if ($isBeside && ! in_array($value->kind, ['not', 'per'], true)) {
                 return ! $here->touches($value->start, $value->end);
             }
@@ -338,7 +342,7 @@ final class Nearby
         foreach (self::free('first', $line) as [$from, $to]) {
             $next = Text::tokens(mb_substr($line->text, $to, $clause->to - $to, 'UTF-8'), $lang);
             // "The first instalment is 4,000": a part of the money, no time.
-            $isTime = ! in_array(Book::for($lang)->at('duration', $next, 0)[0] ?? 'installment', ['installment'], true)
+            $isTime = ($next !== [] && ! in_array(Book::for($lang)->at('duration', $next, 0)[0] ?? 'installment', ['installment'], true))
                 || array_filter($line->facts(), static fn (Fact $fact): bool => $fact->kind === 'duration' && $fact->unit !== 'installment' && $fact->start >= $to && self::words($line, $to, $fact->start) === 0) !== [];
             if ($clause->holds($from, $to) && $isTime) {
                 return true;

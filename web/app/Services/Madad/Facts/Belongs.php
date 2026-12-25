@@ -35,7 +35,7 @@ final class Belongs
     {
         $line = $here->line;
         $clause = $here->clause();
-        $numbers = array_filter($line->facts(), static fn (Fact $f): bool => $clause->holds($f->start, $f->end) && in_array($f->kind, ['amount', 'number', 'percent'], true));
+        $numbers = array_filter($line->facts(), static fn (Fact $f): bool => $clause->holds($f->start, $f->end) && ($f->start === $fact->start || in_array($f->kind, ['amount', 'number', 'percent'], true)));
         $mine = $open = [];
         foreach (self::pers($clause) as [$from, , $what]) {
             $owner = array_filter($numbers, static fn (Fact $f): bool => $f->end <= $from && Nearby::words($line, $f->end, $from) === 0);
@@ -78,6 +78,13 @@ final class Belongs
         foreach (['piece' => true, 'piece_of' => false] as $list => $isWhole) {
             foreach (Nearby::free($list, $line) as [$from, $to]) {
                 $found[] = [$from, $to, $isWhole && ! Nearby::isOnly(['piece_of'], mb_substr($line->text, $from, $to - $from, 'UTF-8'), $lang) ? 'piece' : self::each($area, $to)];
+            }
+        }
+        // "Each one 500 grams", "ہر ایک پانچ سو گرام": the number behind it is for one of them, no "every two weeks".
+        foreach (Nearby::free('each_one', $line) as [$from, $to]) {
+            $number = array_find($line->facts(), static fn (Fact $fact): bool => $fact->start >= $to && in_array($fact->kind, ['number', 'amount'], true) && Nearby::words($line, $to, $fact->start) === 0);
+            if ($number !== null) {
+                array_unshift($found, [$from, $to, 'piece']);
             }
         }
         $known = [];
