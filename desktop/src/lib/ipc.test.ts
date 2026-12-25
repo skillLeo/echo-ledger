@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { api, errorMessage, listenTo, subscribeCaptions, type RecordingState } from "./ipc";
+import { api, errorMessage, followCall, listenTo, subscribeCaptions, type RecordingState } from "./ipc";
 import { Channel, callsOf, emitEvent, invoke, listen, listenerCount, resetTauriMock, respond } from "../test/tauri";
 import { makeRecordingState, makeSettings } from "../test/fixtures";
 
@@ -29,6 +29,8 @@ describe("api wrappers", () => {
     ["toggleVoiceNote", () => api.toggleVoiceNote(), "toggle_voice_note", undefined],
     ["toggleMicNote", () => api.toggleMicNote(), "toggle_mic_note", undefined],
     ["hideCaptions", () => api.hideCaptions(), "hide_captions", undefined],
+    ["madadCommand", () => api.madadCommand({ v: 1, command: "card.close", command_id: "k-1", call: "c_1", data: { card_id: "card-1" } }), "madad_command",
+      { command: { v: 1, command: "card.close", command_id: "k-1", call: "c_1", data: { card_id: "card-1" } } }],
     ["retryCaptions", () => api.retryCaptions(), "retry_captions", undefined],
     ["micUsers", () => api.micUsers(), "mic_users", undefined],
     ["micLastNotRecorded", () => api.micLastNotRecorded(), "mic_last_not_recorded", undefined],
@@ -149,6 +151,29 @@ describe("subscribeCaptions", () => {
 
     (args.onEvent as Channel).onmessage({ kind: "clear" });
     expect(received).toEqual([{ kind: "clear" }]);
+  });
+});
+
+describe("followCall", () => {
+  beforeEach(() => {
+    resetTauriMock();
+  });
+
+  it("sends where to begin and a Channel, and hands every message to the callback as it came", async () => {
+    respond("madad_follow", undefined);
+    const received: unknown[] = [];
+    await followCall((message) => received.push(message), 58, 200);
+    await followCall((message) => received.push(message));
+
+    const [again, first] = callsOf("madad_follow");
+    expect(again).toEqual({ from: 58, lines: 200, channel: expect.any(Channel) });
+    // Without a number it is a snapshot with every line: the core gets neither.
+    expect(JSON.parse(JSON.stringify({ ...first, channel: undefined }))).toEqual({});
+    expect(first.channel).not.toBe(again.channel);
+
+    const message = { v: 1, seq: 58, type: "call.state", call: "c_1", at_ms: 1200, data: { state: "live" } };
+    (again.channel as Channel).onmessage(message);
+    expect(received).toEqual([message]);
   });
 });
 
