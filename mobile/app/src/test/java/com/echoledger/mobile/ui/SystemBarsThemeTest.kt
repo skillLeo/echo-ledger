@@ -1,11 +1,14 @@
 package com.echoledger.mobile.ui
 
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.core.view.WindowCompat
 import com.echoledger.mobile.MainActivity
 import com.echoledger.mobile.testsupport.AppTest
+import com.echoledger.mobile.testsupport.pumpUntil
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
@@ -16,11 +19,17 @@ import org.robolectric.annotation.Config
  */
 class SystemBarsThemeTest : AppTest() {
     /**
+     * The screen draws on this rule's frames. Compose's own frame loop is one for the whole process: an earlier test
+     * that ended with a frame still asked for leaves it waiting for that frame for good, and the theme, which arrives
+     * with the settings after the first frame, was then never drawn.
+     */
+    @get:Rule
+    val compose = createEmptyComposeRule()
+
+    /**
      * Whether the bars draw dark-on-light icons once the saved theme is applied. The theme arrives with the settings, a
      * moment after the window shows the phone's own (P-103): after the five idles the test always had, it waits for
-     * [expected] (up to 5 s) and returns what the bars show then, so a theme never applied fails. Each turn lets one frame
-     * pass on the looper's clock: settings read after the first frames are applied by a recomposition, which waits for the
-     * next frame, and a plain idle never moves the clock to it.
+     * [expected], so a theme never applied fails.
      */
     private fun barsAreLight(themeMode: String, expected: Boolean): Boolean {
         runBlocking { app.graph.settings.update { it.copy(themeMode = themeMode, onboardingDone = true) } }
@@ -30,17 +39,11 @@ class SystemBarsThemeTest : AppTest() {
         // As before, first: the window settles. Only then wait, so a value the window happens to start with (dark bars)
         // can't answer before the saved theme had its chance to apply.
         repeat(5) { shadowOf(activity.mainLooper).idle() }
-        val until = System.nanoTime() + 5_000_000_000L
-        while (true) {
-            shadowOf(activity.mainLooper).idleFor(java.time.Duration.ofMillis(FRAME_MS))
-            if (light() == expected || System.nanoTime() > until) return light()
-            Thread.sleep(10)
+        pumpUntil("the saved theme's bars") {
+            compose.waitForIdle()
+            light() == expected
         }
-    }
-
-    private companion object {
-        /** One frame at 60 Hz. */
-        const val FRAME_MS = 16L
+        return light()
     }
 
     @Test
