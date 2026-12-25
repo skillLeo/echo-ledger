@@ -61,7 +61,16 @@ final class ScopeGate
         $said = array_map(static fn (array $part): Value|Refusal => self::one(new Span($quote->line, max($part[0], $quote->from), min($part[1], $quote->to)), $topicWords, $answered), array_values($parts));
         $clear = array_values(array_filter($said, static fn (Value|Refusal $one): bool => ! $isUnclear($one)));
 
-        return count($said) > 1 && count($clear) === 1 && $clear[0] instanceof Value ? $clear[0] : $whole;
+        if (count($said) > 1 && count($clear) === 1 && $clear[0] instanceof Value) {
+            return $clear[0];
+        }
+        // "Two hooks. Those are free.", with only "free" in the quote: its "those are" belongs to it.
+        $clause = $quote->clause();
+        $front = new Span($quote->line, $clause->from, $quote->from);
+        $isBehindIt = trim($front->text()) !== '' && Nearby::isOnly(['this_one', 'is_words'], $front->text(), $quote->line->lang());
+        $it = $isBehindIt ? self::one(new Span($quote->line, $clause->from, $quote->to), $topicWords, $answered) : null;
+
+        return $it instanceof Value ? $it : $whole;
     }
 
     /** @param  list<string>  $topicWords */

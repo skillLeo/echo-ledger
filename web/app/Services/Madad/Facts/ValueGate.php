@@ -258,6 +258,9 @@ final class ValueGate
                 return Refusal::Cut;
             }
         }
+        if ($groups === self::WANTED['quantity']) {
+            $inside['duration'] = array_filter($inside['duration'] ?? [], static fn (Fact $fact): bool => ! self::isEach($fact, $quote));
+        }
         foreach ($groups as $kinds) {
             $found = array_merge(...array_map(static fn (string $kind): array => $inside[$kind] ?? [], $kinds));
             if ($found === []) {
@@ -279,6 +282,14 @@ final class ValueGate
         }
 
         return Refusal::NoValue;
+    }
+
+    /** "One video a week", "once a month": the week says how often, and it is not how long. */
+    private static function isEach(Fact $fact, Span $quote): bool
+    {
+        $ones = array_merge(...array_map(static fn (string $list): array => Nearby::free($list, $quote->line), OnlyWords::ONE));
+
+        return $fact->soft && $fact->value === 1 && array_any($ones, static fn (array $one): bool => $quote->holds($one[0], $one[1]) && ! ($one[0] < $fact->end && $one[1] > $fact->start));
     }
 
     /**

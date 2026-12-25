@@ -218,6 +218,20 @@ it('shows the whole sentence as the proof, and only the quote when a word around
         ->and($quote(['them: '.str_repeat('We talk and talk ', 20).'5,000 riyals.']))->toBe('5,000 riyals');
 });
 
+it('keeps no rule in words whose "if", "only" or "not" cannot be shown with it', function (string $line, string $quote, array $unsure, ?string $shown) {
+    $passed = Gates::run('call', Lines::ofCall(gateSegments([["them: {$line}", 'unsure' => $unsure]], 'en')), [new Claim('L1', $quote, 'condition', 'offered')]);
+
+    expect(($passed->facts[0] ?? null)?->quote->text())->toBe($shown)->and($passed->dropped)->toBe($shown === null ? ['cut' => 1] : []);
+})->with([
+    'the whole sentence is shown' => ['The hosting is included if you sign for a year.', 'The hosting is included', [], 'The hosting is included if you sign for a year.'],
+    'a word of the "if" is not sure' => ['The hosting is included if you sign for a year.', 'The hosting is included', ['year.'], null],
+    'a word is not sure, and there is no "if"' => ['The hosting is included for the shop in Kareem Street.', 'The hosting is included', ['Kareem'], 'The hosting is included'],
+    'the "if" is in the quote' => ['The hosting is included if you sign, as Kareem said.', 'The hosting is included if you sign', ['Kareem'], 'The hosting is included if you sign'],
+    'the "not" is left out' => ['The hosting for Kareem does not come from us.', 'come from us', ['Kareem'], null],
+    'the "if" stands far behind it' => ['The hosting is included for the shop '.str_repeat('and the one in the next street ', 10).'if you sign for a year.', 'The hosting is included', [], null],
+    'the sentence is too long, and has no "if"' => ['The hosting is included for the shop '.str_repeat('and the one in the next street ', 10).'and for the big one.', 'The hosting is included', [], 'The hosting is included'],
+]);
+
 it('keeps the last of two prices one person gives in the same breath, but not a price that was answered', function () {
     $run = fn (array $lines, Claim ...$claims): string => gateOutcome(Gates::run('call', Lines::ofCall(gateSegments($lines, 'en')), $claims));
     $first = new Claim('L1', '4,000 riyals', 'price', 'offered', topic: 'T1');

@@ -20,6 +20,11 @@ final class OnlyWords
         'date' => [Refusal::Many, Refusal::Range, Refusal::Doubt],
     ];
 
+    /** "One video every week": the reader gives no number for a "one", and "one of my friends" is no count. */
+    public const ONE = ['for_one', 'one', 'one_behind', 'one_time'];
+
+    private const EACH = ['per_day', 'per_week', 'per_month', 'per_year'];
+
     /** Kinds that people also agree to without a number or a word that a list knows. */
     private const AGREED = ['scope', 'payment', 'quantity'];
 
@@ -46,11 +51,12 @@ final class OnlyWords
             return false;
         }
         $isEnough = Nearby::words($line, $quote->from, $quote->to) >= self::FEWEST && ! Nearby::isOnly(['filler', 'links', 'with_yes', 'and'], $quote->text(), $lang);
+        $has = static fn (string ...$lists): bool => array_any($lists, static fn (string $list): bool => Words::has($list, $quote->text(), $lang));
         $isOfKind = match ($kind) {
             // "Transfer", said when they talk of paying, is enough. "Half the team is paid monthly" is about no payment of theirs.
             'payment' => Words::has('pay_ways', $quote->text(), $lang) ? Days::isAboutMoney($line, $before) : $isEnough && Words::has('pay_words', $quote->sentence(PHP_INT_MAX)->text(), $lang),
             'date' => $isEnough && self::isHours($quote),
-            default => $isEnough && Words::has('for_one', $quote->text(), $lang),
+            default => $isEnough && ($has('for_one') || ($has(...self::ONE) && $has(...self::EACH))),
         };
 
         return $isOfKind && ! array_any(self::AGAINST, static fn (array $rule): bool => Nearby::stands($rule[0], $quote, $rule[1]));

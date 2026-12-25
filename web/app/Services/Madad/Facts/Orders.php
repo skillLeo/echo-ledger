@@ -192,6 +192,10 @@ final class Orders
             if (! Nearby::isInside($name[0], $name[1], $things, touching: true) || Nearby::isOnly(['machine', 'hails', 'calls', 'filler', 'asks_nicely'], $part->text(), $lang)) {
                 return false;
             }
+            // "This machine that is listening, note down that …": no machine that is sold does that.
+            if ($orders !== [] && Words::has('listens', $part->text(), $lang)) {
+                return false;
+            }
 
             $here = array_filter($orders, static fn (array $order): bool => $part->holds($order[0], $order[1]));
 

@@ -25,7 +25,7 @@ use Illuminate\Support\Carbon;
 final readonly class CallPack
 {
     /** Another first number is another format: the relay takes such a pack as none. */
-    public const FORMAT = '1.1';
+    public const FORMAT = '1.2';
 
     private const MAX_BYTES = 256 * 1024;
 

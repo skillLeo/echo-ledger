@@ -23,7 +23,9 @@ use App\Stt\KeytermPolicy;
  * The title of the file is not among them, not even a part of it: people note there what they think ("Dismissal of Omar",
  * "Noura · my sister"), and no code can tell that from the name of a company.
  *
- * @phpstan-type Name array{id: string, kind: string, en?: string, ar?: string, ur?: string}
+ * A contact of the file is marked: nobody else in here is known to be the other side of a call.
+ *
+ * @phpstan-type Name array{id: string, kind: string, contact?: true, en?: string, ar?: string, ur?: string}
  */
 final class PackNames
 {
@@ -50,7 +52,11 @@ final class PackNames
      */
     public static function of(Client $file, array $people, array $forms = [], array $promised = []): array
     {
-        $contacts = array_map(static fn ($contact): ?array => self::name("n-c{$contact->id}", 'person', $contact->name, $contact->language), $file->contacts()->orderBy('id')->get()->all());
+        $contacts = array_map(static function ($contact): ?array {
+            $name = self::name("n-c{$contact->id}", 'person', $contact->name, $contact->language);
+
+            return $name === null ? null : ['id' => $name['id'], 'kind' => $name['kind'], 'contact' => true, ...$name];
+        }, $file->contacts()->orderBy('id')->get()->all());
         $names = [
             ...array_slice($contacts, 0, self::FIRST_CONTACTS),
             ...self::numbered('n-l', self::spoke($file)),
@@ -171,7 +177,7 @@ final class PackNames
      */
     public static function words(array $name): array
     {
-        return array_diff_key($name, ['id' => 0, 'kind' => 0]);
+        return array_diff_key($name, ['id' => 0, 'kind' => 0, 'contact' => 0]);
     }
 
     /** @param  array<string, string>  $name */

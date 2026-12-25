@@ -319,6 +319,11 @@ final class Gates
             return $why ?? Refusal::Question;
         }
 
+        $shown = self::shown($quote);
+        if ($value === null && ! in_array($kind, ['person', 'place'], true) && self::isLost($quote, $shown)) {
+            return Refusal::Cut;
+        }
+
         // "Frames are in the price" is true of the frames: it stays, but not as something about the topic it was claimed for.
         $isOfTopic = $kind !== 'scope' || ScopeGate::isOfTopic($quote, $claim->topicWords);
 
@@ -327,7 +332,7 @@ final class Gates
             kind: $kind,
             status: $yes instanceof Span ? 'accepted' : $claim->status,
             topic: $isOfTopic ? $claim->topic : null,
-            quote: self::shown($quote),
+            quote: $shown,
             value: $value,
             yes: $yes instanceof Span ? $yes : null,
             reader: 'kf-'.Book::data()['version'],
@@ -340,5 +345,17 @@ final class Gates
         $sentence = $quote->sentence();
 
         return QuoteGate::isSure($sentence) ? $sentence : $quote;
+    }
+
+    /**
+     * "The hosting is included … if you sign for a year": such a fact is nothing but its words, so an "if" or an "only" of the
+     * sentence that cannot be shown with them would be lost, and a rule with an "if" would stand there as one without.
+     */
+    private static function isLost(Span $quote, Span $shown): bool
+    {
+        $sentence = $quote->sentence(PHP_INT_MAX);
+        $said = array_merge(Nearby::free('condition', $quote->line), Nearby::free('only_there', $quote->line), Nearby::nots($quote->clause()));
+
+        return array_any($said, static fn (array $span): bool => $sentence->holds($span[0], $span[1]) && ! $shown->touches($span[0], $span[1]));
     }
 }

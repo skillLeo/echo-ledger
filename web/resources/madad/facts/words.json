@@ -1828,6 +1828,18 @@
    "ar": ["قلت", "قلت له", "قلت لها", "قلت لهم", "قلتله", "قلتلها", "قلتلهم", "وعدته", "وعدتها", "وعدتهم"],
    "ur": ["میں نے کہا", "میں نے کہا ہے", "میں نے کہا تھا", "میں نے ان کو کہا", "میں نے ان سے کہا", "میں نے اس کو کہا", "میں نے اسے کہا", "میں نے انہیں کہا", "میں نے بتایا", "میں نے وعدہ کیا"],
    "ur-Latn": ["maine kaha", "maine kaha hai", "mene kaha", "main ne kaha", "maine unko kaha", "maine un se kaha", "maine usko kaha", "maine usay kaha", "maine unhein kaha", "maine wada kiya"]
+  },
+  "one_time": {
+   "en": ["once", "one time"],
+   "ar": ["مرة"],
+   "ur": ["ایک دفعہ", "ایک بار", "ایک مرتبہ"],
+   "ur-Latn": ["ek dafa", "ek baar", "ek bar", "aik dafa", "aik baar"]
+  },
+  "listens": {
+   "en": ["listening", "listens", "hears", "hearing us", "records", "recording", "taking notes", "writing this down", "writes this down", "noting this"],
+   "ar": ["تسمع", "يسمع", "تسمعنا", "يسمعنا", "بيسمع", "بيسمعنا", "بتسمع", "بتسمعنا", "تسجل", "يسجل", "بيسجل", "بتسجل", "يسجلنا", "تسجلنا", "تكتب", "يكتب", "بيكتب", "بتكتب"],
+   "ur": ["سن رہی", "سن رہا", "سن رہے", "سنتی", "سنتا", "لکھ رہی", "لکھ رہا", "لکھتی", "لکھتا", "ریکارڈ کر رہی", "ریکارڈ کر رہا", "ریکارڈ کرتی", "ریکارڈ کرتا", "نوٹ کر رہی", "نوٹ کر رہا"],
+   "ur-Latn": ["sun rahi", "sun raha", "sun rahe", "sunti", "sunta", "likh rahi", "likh raha", "likhti", "likhta", "record kar rahi", "record kar raha", "note kar rahi", "note kar raha"]
   }
  }
 }
