@@ -35,7 +35,7 @@ describe("a press", () => {
   it("is one command of the contract, for its own call, and gives back the number an answer names", () => {
     const told: Command[] = [];
     const send = sender("c_7f3k", async (command) => void told.push(command));
-    press(stripActions(live(), send));
+    press(stripActions(live(), send, true));
     levelOf(live(), send)!("every_line");
     expect(told.map(({ command, data }) => [command, data])).toEqual([
       ["card.not_important", { card_id: "card-3" }],
@@ -64,7 +64,7 @@ describe("a press", () => {
     const said = (["error", "warn", "log"] as const).map((how) => vi.spyOn(console, how).mockImplementation(() => undefined));
     const lost = vi.fn();
     process.on("unhandledRejection", lost);
-    stripActions(live(), sender("c_1", (command) => Promise.reject(new Error(JSON.stringify(command))))).onAsk!("Marker words of the call");
+    stripActions(live(), sender("c_1", (command) => Promise.reject(new Error(JSON.stringify(command)))), true).onAsk!("Marker words of the call");
     await new Promise((done) => setTimeout(done, 20));
     process.off("unhandledRejection", lost);
     expect(lost).not.toHaveBeenCalled();
@@ -73,7 +73,7 @@ describe("a press", () => {
 
   it("without words asks for any good answer, and a question about no fact has no reading to pick", () => {
     const send = vi.fn(() => "k-1");
-    const actions = stripActions(live(), send as unknown as Send);
+    const actions = stripActions(live(), send as unknown as Send, true);
     actions.onPick!({ line_id: "them-7" }, 0);
     expect(send).not.toHaveBeenCalled();
     actions.onAsk!("");
@@ -93,23 +93,25 @@ describe("what can be done", () => {
       ["after", "on", OWN, false], ["after", "off", OWN, false], ["ended", "on", ["onCopy"], false], ["ended", "off", ["onCopy"], false],
     ];
     for (const [state, checks, want, level] of table) {
-      expect(can(stripActions(live({ state, checks }), send)), `${state}, checks ${checks}`).toEqual(want);
+      expect(can(stripActions(live({ state, checks }), send, true)), `${state}, checks ${checks}`).toEqual(want);
       expect(levelOf(live({ state, checks }), send) !== null, `level, ${state}`).toBe(level);
     }
     // Nobody can write a sentence: the card and its week are still there.
-    expect(can(stripActions(live({ sentences: "off" }), send))).toEqual([...OWN, "onDay"].sort());
-    expect(can(stripActions(live({ sentences: "on" }), send))).toEqual(ALL);
-    expect([can(stripActions(undefined, send)), can(stripActions(live(), null)), levelOf(undefined, send), levelOf(live(), null)]).toEqual([["onCopy"], ["onCopy"], null, null]);
-    expect(Object.keys(stripActions(live(), send)).sort()).toEqual(Object.keys(NO_ACTIONS).sort());
+    expect(can(stripActions(live({ sentences: "off" }), send, true))).toEqual([...OWN, "onDay"].sort());
+    expect(can(stripActions(live({ sentences: "on" }), send, true))).toEqual(ALL);
+    // Nothing settled yet: there is nothing to ask about.
+    expect(can(stripActions(live(), send, false))).toEqual([...OWN, "onAnother", "onDay"].sort());
+    expect([can(stripActions(undefined, send, true)), can(stripActions(live(), null, true)), levelOf(undefined, send), levelOf(live(), null)]).toEqual([["onCopy"], ["onCopy"], null, null]);
+    expect(Object.keys(stripActions(live(), send, true)).sort()).toEqual(Object.keys(NO_ACTIONS).sort());
   });
 
   it("copies the sentence, and a clipboard that refuses or is not there breaks nothing", async () => {
     const writeText = vi.fn(() => Promise.reject(new Error("refused")));
     vi.stubGlobal("navigator", { clipboard: { writeText } });
-    stripActions(live(), send).onCopy!("Shall we keep fifty percent?");
+    stripActions(live(), send, true).onCopy!("Shall we keep fifty percent?");
     await Promise.resolve();
     expect(writeText.mock.calls).toEqual([["Shall we keep fifty percent?"]]);
     vi.stubGlobal("navigator", {});
-    expect(() => stripActions(live(), send).onCopy!("x")).not.toThrow();
+    expect(() => stripActions(live(), send, true).onCopy!("x")).not.toThrow();
   });
 });

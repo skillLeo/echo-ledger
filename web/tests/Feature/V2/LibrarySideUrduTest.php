@@ -143,7 +143,7 @@ it('renders the English pages and the shell around them byte for byte as before'
     librarySideAs($this, 'en', $v2, staff: true);
     $html = normaliseClassic((string) $this->get($url)->assertOk()->getContent(), (string) session()->token());
     librarySideGolden($name, $html);
-})->with('library side pages in English');
+})->with('library side pages in English')->skip(fn (): bool => ! onSqlite(), SAVED_PAGES_ON_SQLITE);
 
 it('renders Search\'s second page (Newer) in English byte for byte as before', function () {
     librarySideManyResults($this);

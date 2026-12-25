@@ -4,6 +4,10 @@
 //!
 //! What is written down is what the person pressed and when, never that anybody agreed.
 
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use crate::call_guard::IN_PERSON_SOURCE as NO_APP;
+
 /// What is about to begin.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -35,6 +39,17 @@ impl Kind {
     }
 }
 
+/// One round of asking: from the question to a no, or to the next time it is asked. No two are the same, in no two calls.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Round(u64);
+
+impl Round {
+    fn new() -> Self {
+        static LAST: AtomicU64 = AtomicU64::new(0);
+        Self(LAST.fetch_add(1, Ordering::Relaxed))
+    }
+}
+
 /// The step before one call: its questions, and what the person pressed.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Step {
@@ -42,6 +57,7 @@ pub struct Step {
     /// Each question and when its yes was pressed (Unix time in ms).
     answers: Vec<(Question, Option<u64>)>,
     refused: bool,
+    round: Round,
 }
 
 impl Step {
@@ -50,7 +66,7 @@ impl Step {
     }
 
     fn asking(kind: Kind, questions: &[Question]) -> Self {
-        Self { kind, answers: questions.iter().map(|q| (*q, None)).collect(), refused: false }
+        Self { kind, answers: questions.iter().map(|q| (*q, None)).collect(), refused: false, round: Round::new() }
     }
 
     pub fn kind(&self) -> Kind {
@@ -83,12 +99,18 @@ impl Step {
 
     pub fn someone_said_no(&mut self) {
         self.refused = true;
-        self.forget();
+        self.start_over();
     }
 
     /// Asked again after a no: every question from the start.
     pub fn ask_again(&mut self) {
         self.refused = false;
+        self.start_over();
+    }
+
+    /// Nothing that was pressed before counts any more, also not a yes that is under way to a start.
+    fn start_over(&mut self) {
+        self.round = Round::new();
         self.forget();
     }
 
@@ -103,7 +125,21 @@ impl Step {
         }
         let pressed = self.answers.iter().map(|(q, at)| at.map(|at| (*q, at))).collect::<Option<Vec<_>>>()?;
         self.forget();
-        Some(Yes { kind: self.kind, pressed })
+        Some(Yes { kind: self.kind, pressed, round: self.round })
+    }
+
+    /// The start this yes was taken for did not begin: what was pressed counts again, so one press can try once more. Only
+    /// in the round it was pressed in: after a no, once it was asked again, and for another call it is worth nothing.
+    pub fn did_not_start(&mut self, yes: Yes) {
+        if self.round != yes.round {
+            return;
+        }
+        for (question, pressed_at) in yes.pressed {
+            if let Some((_, at)) = self.answers.iter_mut().find(|(q, _)| *q == question) {
+                // Pressed again meanwhile: the newer press stays.
+                at.get_or_insert(pressed_at);
+            }
+        }
     }
 }
 
@@ -113,6 +149,7 @@ impl Step {
 pub struct Yes {
     kind: Kind,
     pressed: Vec<(Question, u64)>,
+    round: Round,
 }
 
 impl Yes {
@@ -135,29 +172,79 @@ pub fn may_start(window_on: bool, kind: Kind, yes: Option<&Yes>) -> bool {
     !window_on || yes.is_some_and(|yes| yes.kind == kind)
 }
 
+/// The call that is there now.
+#[derive(Debug, PartialEq, Eq)]
+struct Call {
+    /// The app it is in. None: started with the shortcut or the menu, which know no app.
+    app: Option<String>,
+    /// The app found this call by itself, so its recording also ends by itself.
+    found: bool,
+    step: Step,
+    /// What somebody said no to in this call, besides `step`.
+    refused: Vec<Kind>,
+}
+
 /// The step of the call that is there now.
 #[derive(Debug, Default)]
-pub struct Now(Option<(String, Step)>);
+pub struct Now(Option<Call>);
 
 impl Now {
     /// A start of a call in `app` that had no yes. True: the window opens with its question. A call the app found by itself
-    /// opens it once, however often it tries again; a press opens it every time. Another app or the other kind is another
-    /// call, with its own answers.
+    /// opens it once, however often it tries again; a press opens it every time.
+    ///
+    /// A start that knows no app (the shortcut, the menu) means the call that is there, and that call takes the name once it
+    /// is found: one call never asks twice because it came under two names. Another app is another call, with its own
+    /// answers. Only a press changes the kind: a call in "Read only" never becomes a recording by itself.
     pub fn ask(&mut self, app: &str, kind: Kind, pressed: bool) -> bool {
-        let same = self.0.as_ref().is_some_and(|(there, step)| there == app && step.kind == kind);
-        if !same {
-            self.0 = Some((app.to_owned(), Step::new(kind)));
+        let app = Some(app).filter(|app| !app.is_empty() && *app != NO_APP);
+        let same = |there: &Call| app.is_none() || there.app.is_none() || there.app.as_deref() == app;
+        let Some(call) = self.0.as_mut().filter(|there| same(there)) else {
+            self.0 = Some(Call { app: app.map(str::to_owned), found: !pressed, step: Step::new(kind), refused: Vec::new() });
+            return true;
+        };
+        if call.app.is_none() {
+            call.app = app.map(str::to_owned);
         }
-        pressed || !same
+        call.found |= !pressed;
+        if pressed && call.step.kind != kind {
+            call.change_to(kind);
+        }
+        pressed
     }
 
     pub fn step(&mut self) -> Option<&mut Step> {
-        self.0.as_mut().map(|(_, step)| step)
+        self.0.as_mut().map(|call| &mut call.step)
+    }
+
+    /// What the start after the yes needs: the app of the call, and whether the app found it by itself.
+    pub fn call(&self) -> Option<(&str, bool)> {
+        self.0.as_ref().map(|call| (call.app.as_deref().unwrap_or(NO_APP), call.found))
     }
 
     /// The call is over: its answers go with it.
     pub fn over(&mut self) {
         self.0 = None;
+    }
+
+    /// The window was closed. Nothing tells the end of a call without an app, so its answers go now: they must not wait for
+    /// the next call.
+    pub fn window_closed(&mut self) {
+        if self.0.as_ref().is_some_and(|call| call.app.is_none()) {
+            self.over();
+        }
+    }
+}
+
+impl Call {
+    /// Its other kind, with its own questions. A no stays with what it was said to.
+    fn change_to(&mut self, kind: Kind) {
+        let mut step = Step::new(kind);
+        step.refused = self.refused.contains(&kind);
+        let before = std::mem::replace(&mut self.step, step);
+        self.refused.retain(|refused| *refused != before.kind && *refused != kind);
+        if before.refused {
+            self.refused.push(before.kind);
+        }
     }
 }
 
@@ -269,5 +356,104 @@ mod tests {
         assert!(now.step().is_none());
         assert!(now.ask("whatsapp", Kind::Recording, false), "the next call in the same app asks again");
         assert_eq!(now.step().unwrap().take_yes(), None);
+    }
+
+    #[test]
+    fn a_no_after_the_shortcut_holds_when_the_app_then_finds_the_same_call() {
+        let mut now = Now::default();
+        now.ask("other", Kind::Recording, true); // toggle_recording
+        assert_eq!(now.call(), Some(("other", false)));
+        now.step().unwrap().someone_said_no();
+        assert!(!now.ask("zoom", Kind::Recording, false), "opens again by itself after a no");
+        assert_eq!(now.call(), Some(("zoom", true)), "a start after a later yes ends with the call");
+        assert!(now.ask("whatsapp", Kind::Recording, false), "a call in another app is another call");
+    }
+
+    #[test]
+    fn the_shortcut_does_not_throw_away_what_was_answered_for_the_found_call() {
+        let mut now = Now::default();
+        now.ask("zoom", Kind::Recording, false);
+        now.step().unwrap().someone_said_no();
+        assert!(now.ask("other", Kind::Recording, true));
+        assert!(now.step().unwrap().refused(), "a press shows that no");
+        assert_eq!(now.call(), Some(("zoom", true)));
+    }
+
+    #[test]
+    fn a_backup_start_does_not_replace_read_only() {
+        let mut now = Now::default();
+        now.ask("zoom", Kind::ReadOnly, true);
+        assert!(!now.ask("zoom", Kind::Recording, false), "the window opens over a call in Read only");
+        assert_eq!(now.step().unwrap().kind(), Kind::ReadOnly);
+    }
+
+    #[test]
+    fn a_no_stays_with_what_it_was_said_to() {
+        let mut now = Now::default();
+        now.ask("zoom", Kind::Recording, true);
+        now.step().unwrap().someone_said_no();
+        now.ask("zoom", Kind::ReadOnly, true);
+        assert!(!now.step().unwrap().refused(), "to be recorded, not to be translated");
+        now.ask("zoom", Kind::Recording, true);
+        assert!(now.step().unwrap().refused(), "and it is still there");
+        now.step().unwrap().ask_again();
+        now.ask("zoom", Kind::ReadOnly, true);
+        now.ask("zoom", Kind::Recording, true);
+        assert!(!now.step().unwrap().refused(), "asked again");
+    }
+
+    #[test]
+    fn a_start_that_did_not_begin_gives_the_yes_back_but_never_over_a_no() {
+        let mut step = Step::new(Kind::Recording);
+        step.everybody_said_yes(Question::RecordAndTranslate, 5);
+        let yes = step.take_yes().unwrap();
+        step.did_not_start(yes);
+        let yes = step.take_yes().expect("one press tries again");
+        assert_eq!(yes.to_keep(), [(Question::RecordAndTranslate, 5)], "with the time of the first press");
+
+        step.someone_said_no();
+        step.did_not_start(yes);
+        assert_eq!(step.take_yes(), None);
+        step.ask_again();
+        assert_eq!(step.take_yes(), None);
+    }
+
+    /// The start takes its time. What happens meanwhile counts, and an old yes never comes back over it.
+    #[test]
+    fn an_old_yes_never_comes_back_into_a_new_round_or_another_call() {
+        let yes_of = |step: &mut Step, at: u64| {
+            step.everybody_said_yes(Question::RecordAndTranslate, at);
+            step.take_yes().unwrap()
+        };
+        let mut step = Step::new(Kind::Recording);
+        let yes = yes_of(&mut step, 1);
+        step.someone_said_no();
+        step.ask_again();
+        step.did_not_start(yes);
+        assert_eq!(step.take_yes(), None, "no, asked again, and only then the start failed");
+
+        let mut now = Now::default();
+        now.ask("zoom", Kind::Recording, true);
+        let yes = yes_of(now.step().unwrap(), 1);
+        now.over();
+        now.ask("zoom", Kind::Recording, true);
+        now.step().unwrap().did_not_start(yes);
+        assert_eq!(now.step().unwrap().take_yes(), None, "the next call in the same app");
+
+        let yes = yes_of(&mut step, 2);
+        step.everybody_said_yes(Question::RecordAndTranslate, 3);
+        step.did_not_start(yes);
+        assert_eq!(step.take_yes().unwrap().to_keep(), [(Question::RecordAndTranslate, 3)], "a newer press stays");
+    }
+
+    #[test]
+    fn answers_of_a_call_without_an_app_go_with_the_window() {
+        let mut now = Now::default();
+        now.ask("other", Kind::Recording, true);
+        now.window_closed();
+        assert!(now.step().is_none());
+        now.ask("zoom", Kind::Recording, false);
+        now.window_closed();
+        assert!(now.step().is_some(), "the end of a found call is told");
     }
 }

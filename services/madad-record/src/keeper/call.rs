@@ -104,10 +104,7 @@ impl Keeper {
             // It knows nothing of what was open, so nobody will answer it.
             self.relay = Relay::Away;
             self.end_open(false);
-            if let Some(id) = self.help.card().map(|card| card.id.clone()) {
-                self.close_card(&id, Reason::Expired);
-            }
-            self.help.forget_waiting();
+            self.drop_card();
         }
         self.relay = if relay == Relay::Away { Relay::Away } else { Relay::On };
         if relay == Relay::Away {
@@ -147,12 +144,12 @@ impl Keeper {
             }
             "line.listen_again" => {
                 let place = command.data.get("at").and_then(|at| serde_json::from_value(at.clone()).ok());
-                self.listen_again(&text("line_id"), place);
+                self.listen_again(&text("line_id"), place, &command.command_id);
                 false
             }
-            "card.not_important" => self.close_card(&text("card_id"), Reason::NotImportant),
-            "card.wrong" => self.close_card(&text("card_id"), Reason::Wrong),
-            "card.close" => self.close_card(&text("card_id"), Reason::Closed),
+            "card.not_important" => self.answer_card(&text("card_id"), Reason::NotImportant),
+            "card.wrong" => self.answer_card(&text("card_id"), Reason::Wrong),
+            "card.close" => self.answer_card(&text("card_id"), Reason::Closed),
             "say.close" => self.close_say(&text("id"), Reason::Closed),
             "level.set" => match serde_json::from_value::<Level>(text("level").into()) {
                 Ok(level) if level != Level::Unknown => {

@@ -1642,12 +1642,12 @@ pub async fn record_into(app: AppHandle, client_id: String) -> AppResult<AppStat
     Ok(status(&app))
 }
 
-/// Settings → Notifications → Test: one notification of the category, whatever its switch and the quiet hours say.
+/// Settings → Notifications → Test: one notification of the category, whatever its switch and the quiet hours say, in a
+/// call too.
 #[tauri::command]
 pub fn notification_test(app: AppHandle, category: crate::notifications::Category) -> bool {
     let settings = app.state::<AppState>().settings();
-    let (title, body) = category.test_text();
-    crate::notifications::show(&app, &settings, category, &title, &body)
+    crate::notifications::show_test(&app, &settings, category)
 }
 
 /// "Notify me when ready" (Phase 1C): the activity poll shows this recording's "Transcript ready" even when
@@ -2250,7 +2250,7 @@ pub async fn transcript_views_make(app: AppHandle, id: String) -> AppResult<serd
 }
 
 /// The Show as views a transcript export can be made in (`view` of `GET /api/transcripts/{id}/export`).
-pub const EXPORT_VIEWS: [&str; 3] = ["roman", "english", "urdu"];
+pub const EXPORT_VIEWS: [&str; 4] = ["roman", "english", "urdu", "arabic"];
 
 /// Saves a transcript where the person chooses (the dialog offers the server's file name in Downloads) and returns
 /// the path, or `None` when they cancel. The print page (`html`) opens in the browser instead: its "Save as PDF"

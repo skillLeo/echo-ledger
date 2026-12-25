@@ -1,14 +1,17 @@
 //! A line against its translation: where it says each fact, what it left out or changed, and what nobody said.
 
+use std::collections::{BTreeMap, HashMap};
+
 use madad_core::key_facts::Fact as Core;
 use madad_core::names::NameList;
+use madad_core::value::py_mod;
 use serde_json::Value;
 
-use super::read::{Piece, Span, can_write, overlap, read};
+use super::read::{Piece, Span, counts_nothing, overlap, read};
 use super::text::{Text, has_lists};
-use super::words::lists;
+use super::words::{Phrases, lists};
 use super::{InTranslation, ears, say, value};
-use crate::record::{Fact, Place, State};
+use crate::record::{Fact, Place, Reading, State};
 
 /// See [`super::translated`].
 pub(super) fn translated(shown: &str, facts: &[Fact], from: &str, translation: &str, to: &str, names: &NameList) -> InTranslation {
@@ -18,6 +21,7 @@ pub(super) fn translated(shown: &str, facts: &[Fact], from: &str, translation: &
         spare: vec![true; said.len()],
         out: InTranslation { places: vec![None; facts.len()], doubt: Vec::new(), keep: Vec::new() },
         soft: soft_places(&line, facts),
+        clock: Vec::new(),
         line,
         other,
         facts,
@@ -30,6 +34,7 @@ pub(super) fn translated(shown: &str, facts: &[Fact], from: &str, translation: &
     check.nots();
     check.listed_names();
     check.nobody_said();
+    check.limits();
     check.done()
 }
 
@@ -52,6 +57,8 @@ struct Check<'a> {
     /// What the translation says and no fact has asked for yet.
     spare: Vec<bool>,
     soft: Vec<bool>,
+    /// Times that stand for a prayer.
+    clock: Vec<usize>,
     out: InTranslation,
 }
 
@@ -87,19 +94,9 @@ impl Check<'_> {
         }
     }
 
-    /// The words of the fact in the line. A "not" by itself says nothing, so the word it changes comes with it.
+    /// The words of the fact in the line.
     fn words_to_keep(&self, k: usize) -> String {
-        let line = &self.line;
-        let Some(mut at) = line.span(self.facts[k].in_shown) else { return String::new() };
-        let (_, next) = line.words_at(at);
-        if self.facts[k].kind == "not"
-            && next > 0
-            && !Text::pauses(line.behind(next - 1))
-            && let Some(word) = line.words.get(next)
-        {
-            at.1 = at.1.max(word.end);
-        }
-        line.slice(at)
+        self.line.span(self.facts[k].in_shown).map(|at| self.line.slice(at)).unwrap_or_default()
     }
 
     /// Fact `k` is not there at all: the doubt covers the word it would change.
@@ -107,16 +104,8 @@ impl Check<'_> {
         if !has_lists(self.other.lang) {
             return; // the words of that language are not known here
         }
-        let verb = if self.facts[k].kind == "not" { self.first_verb() } else { None };
-        let at = verb.or_else(|| self.same_distance(k)).unwrap_or((0, self.other.chars.len()));
+        let at = self.same_distance(k).unwrap_or((0, self.other.chars.len()));
         self.differs(k, at);
-    }
-
-    fn first_verb(&self) -> Option<Span> {
-        let verbs = &lists().of(self.other.lang).verbs;
-        let words = &self.other.words;
-        let k = (0..words.len()).find(|k| verbs.at(words, *k).is_some() && self.is_free((words[*k].start, words[*k].end)))?;
-        Some(self.other.whole((words[k].start, words[k].end)))
     }
 
     fn is_free(&self, at: Span) -> bool {
@@ -143,7 +132,13 @@ impl Check<'_> {
                 continue;
             }
             let Some((a, b)) = say::choice(&fact.kind, &fact.readings) else { continue };
-            let place = match (self.reading_at(k, a), self.reading_at(k, b)) {
+            let not = |r: &Reading| r.kind.as_ref().unwrap_or(&fact.kind) == "not";
+            if fact.kind == "not" {
+                continue;
+            }
+            // "Fifty" or "not fifty": only the fifty is looked for here
+            let (one, two) = (self.reading_at(k, a), if not(b) { self.reading_at(k, a) } else { self.reading_at(k, b) });
+            let place = match (one, two) {
                 (Some(a), Some(b)) => Ok((a.0.min(b.0), a.1.max(b.1))),
                 (one, two) => Err(one.or(two)),
             };
@@ -163,7 +158,16 @@ impl Check<'_> {
                     self.found(k, one);
                     self.differs(k, one);
                 }
-                Err(None) => self.left_out(k),
+                Err(None) => match (0..self.said.len())
+                    .find(|n| self.spare[*n] && group(&self.said[*n].kind) > 0 && group(&self.said[*n].kind) == group(&fact.kind))
+                {
+                    Some(n) => {
+                        self.spare[n] = false;
+                        self.found(k, self.said[n].at);
+                        self.differs(k, self.said[n].at);
+                    }
+                    None => self.left_out(k),
+                },
             }
         }
     }
@@ -189,108 +193,137 @@ impl Check<'_> {
     // ---- values
 
     fn values(&mut self) {
+        let open = |f: &Fact| f.state == State::Ask || is_null(f.value.as_ref());
+        // "Not 50%" may be one fact, a "not". The translation has to say its 50% as well.
+        let nots = self.facts.iter().enumerate().filter(|(_, f)| f.kind == "not" && !open(f));
+        let nots: Vec<(usize, Span)> = nots.filter_map(|(k, f)| Some((k, self.line.span(f.in_shown)?))).collect();
+        let is_in = |p: &Piece| nots.iter().find(|(_, at)| at.0 <= p.at.0 && p.at.1 <= at.1).map(|(k, _)| *k);
+        let inside: Vec<(usize, Core)> = if nots.is_empty() { Vec::new() } else { read(&self.line, self.names).into_iter().filter_map(|p| Some((is_in(&p)?, p.core?))).collect() };
         for g in 1..=3 {
-            let open = |f: &Fact| f.state == State::Ask || is_null(f.value.as_ref());
-            let mine: Vec<(usize, Option<Core>)> = (0..self.facts.len())
+            let mut mine: Vec<(usize, Option<Core>)> = (0..self.facts.len())
                 .filter(|k| group(&self.facts[*k].kind) == g && !open(&self.facts[*k]))
                 .map(|k| (k, value::whole(&self.facts[k]).map(|c| ears::decided(c, self.line.raw, self.line.lang))))
                 .collect();
+            mine.extend(inside.iter().filter(|(_, core)| group(&core.kind) == g).map(|(k, core)| (*k, Some(core.clone()))));
+            mine.sort_by_key(|(k, _)| *k);
             let theirs: Vec<usize> = (0..self.said.len()).filter(|n| self.spare[*n] && group(&self.said[*n].kind) == g).collect();
             self.one_group(mine, theirs);
         }
     }
 
     fn one_group(&mut self, mine: Vec<(usize, Option<Core>)>, theirs: Vec<usize>) {
-        let same: Vec<Vec<bool>> = mine.iter().map(|(k, c)| theirs.iter().map(|n| self.same(*k, c.as_ref(), *n)).collect()).collect();
-        let mut pairs = longest_row(&same);
-        let mut lost: Vec<usize> = (0..mine.len()).filter(|a| pairs.iter().all(|(x, _)| x != a)).collect();
-        let mut extra: Vec<usize> = (0..theirs.len()).filter(|b| pairs.iter().all(|(_, y)| y != b)).collect();
-        // Another language puts "on 1 December" before the price: a pair may cross pairs of other things. Two percents that
-        // changed places are both wrong.
-        let sort = |fact: &Fact| (fact.kind.clone(), fact.unit.clone());
-        let row = pairs.clone();
-        let mut swapped = Vec::new();
-        lost.retain(|a| {
-            let Some(at) = extra.iter().position(|b| same[*a][*b]) else { return true };
-            let b = extra.remove(at);
-            let crossed = |(x, y): &&(usize, usize)| (x < a) != (y < &b);
-            for (x, y) in row.iter().filter(crossed).filter(|(x, _)| sort(&self.facts[mine[*x].0]) == sort(&self.facts[mine[*a].0])) {
-                swapped.push((*x, *y));
-                swapped.push((*a, b));
-            }
-            pairs.push((*a, b));
-            false
-        });
-        for (a, b) in &pairs {
-            self.spare[theirs[*b]] = false;
-            self.found(mine[*a].0, self.said[theirs[*b]].at);
+        let (known, unknown): (Vec<_>, Vec<_>) = mine.into_iter().partition(|(_, core)| core.is_some());
+        let (mine, a): (Vec<usize>, Vec<Core>) = known.into_iter().filter_map(|(k, core)| Some((k, core?))).unzip();
+        let (theirs, b): (Vec<usize>, Vec<Core>) = theirs.into_iter().filter_map(|n| Some((n, self.said[n].core.clone()?))).unzip();
+        let hours = Hours {
+            mine: mine.iter().map(|k| self.line.span(self.facts[*k].in_shown).is_some_and(|at| plain_hour(&self.line, at))).collect(),
+            theirs: theirs.iter().map(|n| plain_hour(&self.other, self.said[*n].at)).collect(),
+        };
+        let alone = |i: usize, j: usize| match a[i].kind.as_str() {
+            "number" => self.line.span(self.facts[mine[i]].in_shown).is_some_and(|at| counts_nothing(&self.line, at)),
+            _ => counts_nothing(&self.other, self.said[theirs[j]].at),
+        };
+        let mut both = Both { a: &a, b: &b, pairs: BTreeMap::new() };
+        both.anywhere(&hours, alone);
+        let left = both.left();
+        let mut wrong: Vec<(usize, usize)> = left.differ;
+        for (i, j) in both.pairs.iter().map(|(i, j)| (*i, *j)).chain(wrong.iter().copied()) {
+            self.spare[theirs[j]] = false;
+            self.found(mine[i], self.said[theirs[j]].at);
         }
-        swapped.sort_unstable();
-        swapped.dedup();
-        for (a, b) in swapped {
-            self.differs(mine[a].0, self.said[theirs[b]].at);
-        }
-        let mut left: Vec<usize> = lost.into_iter().map(|a| mine[a].0).collect();
-        let mut free: Vec<usize> = extra.into_iter().map(|b| theirs[b]).collect();
-        self.others(&mut left, &mut free, true);
-        self.others(&mut left, &mut free, false);
-        for k in left {
-            if self.soft[k] || self.facts[k].value.is_none() || self.clock_for_prayer(k) {
-                continue;
-            }
-            self.left_out(k);
-        }
-    }
-
-    fn same(&self, k: usize, fact: Option<&Core>, n: usize) -> bool {
-        let (Some(fact), Some(other)) = (fact, self.said[n].core.as_ref()) else { return false };
-        if ears::same(fact, other) {
-            return true;
-        }
-        // "Fifty." is an answer about a percent, and a translation may write the sign.
-        let bare = fact.kind == "number" && other.kind == "percent" && fact.value == other.value;
-        bare && self.stands_alone(k)
-    }
-
-    /// The fact is the only thing its part of the sentence says.
-    fn stands_alone(&self, k: usize) -> bool {
-        let line = &self.line;
-        let Some(at) = line.span(self.facts[k].in_shown) else { return false };
-        let (from, to) = line.words_at(at);
-        (from == 0 || Text::pauses(line.behind(from - 1))) && to > 0 && (to == line.words.len() || Text::pauses(line.behind(to - 1)))
-    }
-
-    /// What is left on both sides stands for each other in its order: first the same kind, then any kind of the group.
-    fn others(&mut self, left: &mut Vec<usize>, free: &mut Vec<usize>, same_kind: bool) {
-        left.retain(|k| {
-            let fits = |n: &usize| !same_kind || self.said[*n].kind == self.facts[*k].kind;
-            let Some(at) = free.iter().position(fits) else { return true };
-            if self.said[free[at]].core.as_ref().is_some_and(|c| c.soft) != self.soft[*k] {
+        let mut gone = left.gone;
+        // The same value at a place it may not have: two percents changed places, and both are wrong.
+        gone.retain(|i| {
+            let Some(j) = (0..b.len()).find(|j| self.spare[theirs[*j]] && ears::one_kind(&a[*i], &b[*j]) && ears::same(&a[*i], &b[*j]))
+            else {
                 return true;
-            }
-            let n = free.remove(at);
-            self.spare[n] = false;
-            let place = self.said[n].at;
-            self.found(*k, place);
-            if self.facts[*k].value.is_some() {
-                self.differs(*k, place);
-            }
+            };
+            self.spare[theirs[j]] = false;
+            self.found(mine[*i], self.said[theirs[j]].at);
+            wrong.push((*i, j));
+            wrong.extend(
+                both.pairs.iter().filter(|(x, y)| (**x < *i) != (**y < j) && ears::one_kind(&a[**x], &a[*i])).map(|(x, y)| (*x, *y)),
+            );
             false
         });
+        for (i, j) in wrong {
+            self.differs(mine[i], self.said[theirs[j]].at);
+        }
+        for (k, _) in unknown {
+            // Heard, but not as a number: what the translation has for it cannot be compared.
+            if let Some(n) = theirs.iter().find(|n| self.spare[**n] && self.said[**n].kind == self.facts[k].kind) {
+                self.spare[*n] = false;
+                self.found(k, self.said[*n].at);
+            }
+        }
+        for k in gone.into_iter().map(|i| mine[i]) {
+            if !(self.soft[k] || self.clock_for_prayer(k) || self.other_words(k)) {
+                self.left_out(k);
+            }
+        }
     }
 
-    /// "Between Maghrib and Isha" may come back as two times of the clock. One time alone is a guess.
+    /// A plain hour or a month that the shared reader leaves out in this language: "at two", "before March".
+    fn other_words(&mut self, k: usize) -> bool {
+        if self.facts[k].kind == "day" {
+            return self.two_days(k);
+        }
+        let (fact, lists) = (&self.facts[k], lists());
+        let words = &self.other.words;
+        let number = |name: &str| fact.value.as_ref().and_then(|v| if name.is_empty() { v.as_u64() } else { v.get(name)?.as_u64() });
+        let at = match fact.kind.as_str() {
+            "time" => number("min").filter(|m| m % 60 == 0).and_then(|m| {
+                let hour = if m == 0 { 12 } else { m / 60 };
+                (0..words.len()).find(|n| {
+                    lists.hours.get(&words[*n].word).is_some_and(|h| u64::from(*h) == hour) && beside_clock(&self.other, (*n, *n + 1))
+                })
+            }),
+            "month" => (0..words.len()).find(|n| lists.months.get(&words[*n].word).is_some_and(|m| Some(u64::from(*m)) == number(""))),
+            _ => None,
+        };
+        let Some(at) = at.map(|n| self.other.whole((words[n].start, words[n].end))) else { return false };
+        self.found(k, at);
+        true
+    }
+
+    /// "In two days" for پرسوں and for "the day after tomorrow", and "two days ago" when it was before today.
+    fn two_days(&mut self, k: usize) -> bool {
+        let Some(day) = value::whole(&self.facts[k]).map(|c| ears::decided(c, self.line.raw, self.line.lang)) else { return false };
+        let may_be = |name: &str| day.value.as_str() == Some(name) || day.two_meanings.iter().any(|other| other == name);
+        let (ahead, back) = (may_be("day after tomorrow"), may_be("day before yesterday"));
+        let is_two = |p: &Piece| p.kind == "duration" && p.unit.as_deref() == Some("day") && p.number() == Some(2.0);
+        let two = (0..self.said.len()).filter(|n| self.spare[*n] && is_two(&self.said[*n])).find_map(|n| Some((n, self.is_ahead(self.said[n].at)?)));
+        let Some((n, is_ahead)) = two.filter(|_| ahead || back) else { return false };
+        self.spare[n] = false;
+        self.found(k, self.said[n].at);
+        if !(if is_ahead { ahead } else { back }) {
+            self.differs(k, self.said[n].at);
+        }
+        true
+    }
+
+    /// On which side of today a number of days is. `None`: it is only how long something takes.
+    fn is_ahead(&self, at: Span) -> Option<bool> {
+        let (words, lists) = (&self.other.words, lists().of(self.other.lang));
+        let (from, to) = self.other.words_at(at);
+        let beside = |before: &Phrases<()>, after: &Phrases<()>| before.before(words, from).is_some() || after.at(words, to).is_some();
+        let is_back = beside(&lists.back_before, &lists.back_after);
+        (is_back || beside(&lists.ahead_before, &lists.ahead_after)).then_some(!is_back)
+    }
+
+    /// "After Maghrib" may come back as its time in both cities. One time alone is a guess.
     fn clock_for_prayer(&mut self, k: usize) -> bool {
-        let times: Vec<usize> = (0..self.said.len()).filter(|n| self.spare[*n] && self.said[*n].kind == "time").collect();
-        let prayers = self.facts.iter().filter(|f| f.kind == "prayer").count();
-        if self.facts[k].kind != "prayer" || prayers < 2 || times.len() < prayers {
+        let times: Vec<usize> =
+            (0..self.said.len()).filter(|n| self.said[*n].kind == "time" && (self.spare[*n] || self.clock.contains(n))).collect();
+        let (Some(first), Some(last)) = (times.first(), times.last()) else { return false };
+        if self.facts[k].kind != "prayer" || times.len() < 2 {
             return false;
         }
-        let nth = self.facts[..k].iter().filter(|f| f.kind == "prayer").count();
-        self.found(k, self.said[times[nth]].at);
-        if nth + 1 == prayers {
-            times.iter().for_each(|n| self.spare[*n] = false);
+        self.found(k, (self.said[*first].at.0, self.said[*last].at.1));
+        for n in &times {
+            self.spare[*n] = false;
         }
+        self.clock = times;
         true
     }
 
@@ -306,7 +339,9 @@ impl Check<'_> {
             {
                 self.spare[n] = false;
                 let value = value.as_str().unwrap_or_default().to_string();
-                let line_says = loose_answers(&self.line).iter().any(|(v, _)| *v == value) || (value != "yes" && self.line_denies());
+                let line_says = loose_answers(&self.line).iter().any(|(v, _)| *v == value)
+                    || (value != "yes" && self.line_denies())
+                    || (praise(&self.other).contains(&at) && !praise(&self.line).is_empty());
                 if !line_says {
                     self.nobody(at);
                 }
@@ -321,8 +356,15 @@ impl Check<'_> {
         let mut places = there.iter().map(|(v, at)| (v.as_ref().and_then(Value::as_str).unwrap_or_default(), *at));
         let found = places.find(|(v, _)| *v == wanted).or_else(|| loose.iter().copied().find(|(v, _)| *v == wanted && there.is_none()));
         let not = self.said.iter().find(|p| p.kind == "not").map(|p| p.at).filter(|_| wanted == "no" && there.is_none());
-        match (found.map(|(_, at)| at).or(not), there) {
-            (Some(at), _) => self.found(k, at),
+        let heard = self.line.span(self.facts[k].in_shown);
+        let praised = || praise(&self.other).first().copied().filter(|_| heard.is_some_and(|at| praise(&self.line).contains(&at)));
+        match (found.map(|(_, at)| at).or(not).or_else(praised), there) {
+            (Some(at), _) => {
+                for n in 0..self.said.len() {
+                    self.spare[n] &= !overlap(self.said[n].at, at); // the "no" of "no problem"
+                }
+                self.found(k, at);
+            }
             (None, Some((_, at))) => {
                 self.found(k, at);
                 self.differs(k, at);
@@ -337,31 +379,25 @@ impl Check<'_> {
     /// The line itself says no in some way.
     fn line_denies(&self) -> bool {
         self.facts.iter().any(|f| {
-            !is_null(f.value.as_ref()) && (f.kind == "not" || (f.kind == "yesno" && f.value.as_ref().and_then(Value::as_str) != Some("yes")))
+            !is_null(f.value.as_ref())
+                && (f.kind == "not" || (f.kind == "yesno" && f.value.as_ref().and_then(Value::as_str) != Some("yes")))
         })
     }
 
-    /// Languages put a "not" at other places and in other numbers, so only having one or none is compared.
+    /// Whether a "not" was lost or made up is decided in services/madad-translate, which looks at the whole text. Here it only
+    /// gets its place, when there is one on each side.
     fn nots(&mut self) {
-        let mine: Vec<usize> = (0..self.facts.len())
-            .filter(|k| self.facts[*k].kind == "not" && self.facts[*k].state != State::Ask && !is_null(self.facts[*k].value.as_ref()))
-            .collect();
+        let mine: Vec<usize> = (0..self.facts.len()).filter(|k| self.facts[*k].kind == "not").collect();
         let theirs: Vec<usize> = (0..self.said.len()).filter(|n| self.said[*n].kind == "not").collect();
-        for (nth, k) in mine.iter().enumerate() {
-            match theirs.get(nth).or(theirs.last()) {
-                Some(n) => self.found(*k, self.said[*n].at),
-                None => match self.said.iter().position(|p| p.kind == "yesno" && p.value.as_ref().and_then(Value::as_str) != Some("yes")) {
-                    Some(n) => self.found(*k, self.said[n].at),
-                    None => self.left_out(*k),
-                },
-            }
+        if let ([k], [n]) = (&mine[..], &theirs[..])
+            && self.spare[*n]
+            && self.facts[*k].state != State::Ask
+            && !is_null(self.facts[*k].value.as_ref())
+        {
+            self.found(*k, self.said[*n].at);
         }
-        let asked = self.facts.iter().any(|f| f.state == State::Ask && f.readings.iter().any(|r| r.kind.as_ref().unwrap_or(&f.kind) == "not"));
         for n in theirs {
-            let spare = std::mem::replace(&mut self.spare[n], false);
-            if spare && mine.is_empty() && !asked && !self.line_denies() {
-                self.nobody(self.said[n].at);
-            }
+            self.spare[n] = false;
         }
     }
 
@@ -369,7 +405,6 @@ impl Check<'_> {
 
     /// A name of the list is missing only when the list can write it in the letters of this language.
     fn listed_names(&mut self) {
-        let arabic = matches!(self.other.lang, "ar" | "ur");
         for k in (0..self.facts.len()).filter(|k| self.facts[*k].kind == "name" && self.facts[*k].state != State::Ask) {
             let fact = &self.facts[k];
             if is_null(fact.value.as_ref()) {
@@ -388,7 +423,7 @@ impl Check<'_> {
                 continue;
             }
             let Some(id) = &fact.name_id else { continue };
-            if !has_lists(self.other.lang) || !can_write(self.names, id, arabic) {
+            if !has_lists(self.other.lang) || !self.names.has_form(id, self.other.lang) {
                 continue;
             }
             let known = |p: &Piece| p.name_id.is_some() && self.facts.iter().any(|f| f.name_id == p.name_id);
@@ -414,9 +449,20 @@ impl Check<'_> {
     fn nobody_said(&mut self) {
         for n in 0..self.said.len() {
             let piece = &self.said[n];
-            if self.spare[n] && group(&piece.kind) > 0 && !piece.core.as_ref().is_some_and(|c| c.soft) {
+            let month = piece.value.as_ref().and_then(Value::as_u64).filter(|_| piece.kind == "month");
+            let said =
+                month.is_some_and(|m| self.line.words.iter().any(|w| lists().months.get(&w.word).is_some_and(|x| u64::from(*x) == m)));
+            if self.spare[n] && !said && group(&piece.kind) > 0 && !piece.core.as_ref().is_some_and(|c| c.soft) {
                 self.nobody(piece.at);
             }
+        }
+    }
+
+    /// No fact is wrong where a limit is turned round, so the doubt belongs to none.
+    fn limits(&mut self) {
+        for (here, there) in ears::turned_limits(&self.line, &self.other) {
+            self.out.keep.push(self.line.slice(self.line.whole(here)));
+            self.nobody(self.other.whole(there));
         }
     }
 
@@ -425,6 +471,139 @@ impl Check<'_> {
         out.doubt.sort_by_key(|(_, at): &(Option<usize>, Place)| *at);
         out.doubt.dedup();
         out
+    }
+}
+
+/// Which numbers can be an hour, by the word beside them.
+struct Hours {
+    mine: Vec<bool>,
+    theirs: Vec<bool>,
+}
+
+/// "at 3", "تین سے", or nothing more behind it: "3 or 4".
+fn plain_hour(text: &Text, at: Span) -> bool {
+    counts_nothing(text, at) || beside_clock(text, text.words_at(at))
+}
+
+fn beside_clock(text: &Text, (from, to): (usize, usize)) -> bool {
+    let word = |k: Option<usize>| k.and_then(|k| text.words.get(k)).map(|w| w.word.as_str());
+    let lists = lists();
+    word(from.checked_sub(1)).is_some_and(|w| lists.hour_before.contains(w)) || word(Some(to)).is_some_and(|w| lists.hour_after.contains(w))
+}
+
+/// The facts of one group in the line and in its translation, matched wherever they stand: Urdu puts the days before the price
+/// where English puts them behind it. Only facts of the same kind and unit keep their order.
+struct Both<'a> {
+    a: &'a [Core],
+    b: &'a [Core],
+    pairs: BTreeMap<usize, usize>,
+}
+
+struct Left {
+    differ: Vec<(usize, usize)>,
+    gone: Vec<usize>,
+}
+
+impl Both<'_> {
+    fn anywhere(&mut self, hours: &Hours, alone: impl Fn(usize, usize) -> bool) {
+        let (a, b) = (self.a, self.b);
+        let hour = |time: &Core, number: &Core| {
+            let full = |v: &Core, by: f64| v.value.num().map(|v| py_mod(v * by, 720.0));
+            let on_the_clock = number.value.num().is_some_and(|v| (1.0..=12.0).contains(&v));
+            time.kind == "time" && number.kind == "number" && on_the_clock && full(time, 1.0) == full(number, 60.0)
+        };
+        // The hours first, so that "at three" is not taken for the three chairs.
+        self.in_order(|kind| kind == "time");
+        self.match_all(|i, j| (hours.theirs[j] && hour(&a[i], &b[j])) || (hours.mine[i] && hour(&b[j], &a[i])));
+        self.in_order(|kind| kind != "time");
+        // "15,000" for "15,000 rupees", but only when one text has a plain number more and the other an amount more: "12 people
+        // for 3 days" is not "3 people for 12 days".
+        let mut more: HashMap<String, i64> = HashMap::new();
+        for (_, fact) in a.iter().enumerate().filter(|(i, _)| !self.pairs.contains_key(i)) {
+            *more.entry(fact.kind.clone()).or_default() += 1;
+        }
+        let taken: Vec<usize> = self.pairs.values().copied().collect();
+        for (_, fact) in b.iter().enumerate().filter(|(j, _)| !taken.contains(j)) {
+            *more.entry(fact.kind.clone()).or_default() -= 1;
+        }
+        let count = |more: &HashMap<String, i64>, kind: &str| more.get(kind).copied().unwrap_or_default();
+        for (i, mine) in a.iter().enumerate() {
+            for (j, theirs) in b.iter().enumerate() {
+                let (x, y) = (&mine.kind, &theirs.kind);
+                let percent = matches!((x.as_str(), y.as_str()), ("number", "percent") | ("percent", "number"));
+                let fits = if percent { mine.value == theirs.value && alone(i, j) } else { ears::same(mine, theirs) };
+                let allowed = x == y || (count(&more, x) >= 1 && count(&more, y) <= -1);
+                if self.free(i, j) && fits && allowed {
+                    self.pairs.insert(i, j);
+                    if x != y {
+                        *more.entry(x.clone()).or_default() -= 1;
+                        *more.entry(y.clone()).or_default() += 1;
+                    }
+                }
+            }
+        }
+    }
+
+    fn match_all(&mut self, fits: impl Fn(usize, usize) -> bool) {
+        for i in 0..self.a.len() {
+            for j in 0..self.b.len() {
+                if self.free(i, j) && fits(i, j) {
+                    self.pairs.insert(i, j);
+                }
+            }
+        }
+    }
+
+    /// Neither has a partner, and together they would not swap the places of two of one kind and unit.
+    fn free(&self, i: usize, j: usize) -> bool {
+        let swaps = |(k, l): (&usize, &usize)| {
+            (i < *k) != (j < *l) && (ears::one_kind(&self.a[i], &self.a[*k]) || ears::one_kind(&self.b[j], &self.b[*l]))
+        };
+        !self.pairs.contains_key(&i) && self.pairs.values().all(|l| *l != j) && !self.pairs.iter().any(swaps)
+    }
+
+    /// The longest row of equal facts for each kind and unit, both sides in their order.
+    fn in_order(&mut self, wanted: impl Fn(&str) -> bool) {
+        let mut seen = vec![false; self.a.len()];
+        for i in 0..self.a.len() {
+            if seen[i] || !wanted(&self.a[i].kind) {
+                continue;
+            }
+            let of_kind = |list: &[Core]| -> Vec<usize> { (0..list.len()).filter(|k| ears::one_kind(&self.a[i], &list[*k])).collect() };
+            let (mut mine, mut theirs) = (of_kind(self.a), of_kind(self.b));
+            mine.iter().for_each(|k| seen[*k] = true);
+            mine.retain(|k| !self.pairs.contains_key(k));
+            theirs.retain(|l| self.pairs.values().all(|x| x != l));
+            let same: Vec<Vec<bool>> = mine.iter().map(|k| theirs.iter().map(|l| ears::same(&self.a[*k], &self.b[*l])).collect()).collect();
+            self.pairs.extend(longest_row(&same).into_iter().map(|(x, y)| (mine[x], theirs[y])));
+        }
+    }
+
+    /// The facts without a partner, beside the one that most likely took their place: the same kind and unit between the same
+    /// neighbours, then the same kind, then a plain number.
+    fn left(&self) -> Left {
+        let (a, b) = (self.a, self.b);
+        let mut gone: Vec<usize> = (0..a.len()).filter(|i| !self.pairs.contains_key(i)).collect();
+        let mut new: Vec<usize> = (0..b.len()).filter(|j| self.pairs.values().all(|l| l != j)).collect();
+        let part = |list: &[Core], matched: &mut dyn Iterator<Item = usize>, at: usize| {
+            matched.filter(|k| *k < at && ears::one_kind(&list[*k], &list[at])).count()
+        };
+        let between = |i: usize, j: usize| part(a, &mut self.pairs.keys().copied(), i) == part(b, &mut self.pairs.values().copied(), j);
+        let one_number = |i: usize, j: usize| group(&a[i].kind) != 1 || a[i].kind == "number" || b[j].kind == "number";
+        let rules: [&dyn Fn(usize, usize) -> bool; 3] = [
+            &|i, j| ears::one_kind(&a[i], &b[j]) && between(i, j),
+            &|i, j| a[i].kind == b[j].kind && !ears::one_kind(&a[i], &b[j]),
+            &|i, j| a[i].kind != b[j].kind && one_number(i, j),
+        ];
+        let mut differ = Vec::new();
+        for took in rules {
+            gone.retain(|i| {
+                let Some(at) = new.iter().position(|j| took(*i, *j)) else { return true };
+                differ.push((*i, new.remove(at)));
+                false
+            });
+        }
+        Left { differ, gone }
     }
 }
 
@@ -453,11 +632,20 @@ fn longest_row(same: &[Vec<bool>]) -> Vec<(usize, usize)> {
 
 /// The answers a text gives in the wider sense of a translation: "Of course", "God willing".
 fn loose_answers(text: &Text) -> Vec<(&'static str, Span)> {
+    where_answers_stand(text, &lists().of(text.lang).answers_in_translation)
+}
+
+/// "Sounds good", "Great"
+fn praise(text: &Text) -> Vec<Span> {
+    where_answers_stand(text, &lists().of(text.lang).praise).into_iter().map(|(_, at)| at).collect()
+}
+
+fn where_answers_stand<T: Clone>(text: &Text, list: &Phrases<T>) -> Vec<(T, Span)> {
     let words = lists().of(text.lang);
     let mut out = Vec::new();
     let (mut start, mut k) = (true, 0);
     while k < text.words.len() {
-        let hit = if start { words.answers_in_translation.at(&text.words, k) } else { None };
+        let hit = if start { list.at(&text.words, k) } else { None };
         let filler = if start && hit.is_none() { words.before_answer.at(&text.words, k) } else { None };
         let n = match (hit, filler) {
             (Some((answer, n)), _) => {
@@ -512,9 +700,8 @@ fn answered(text: &Text, at: Span, words: &str, old: &Fact, new: &Fact, value: f
     if bare(words) != bare(&asked) {
         return None;
     }
-    let chosen = old.readings.iter().find(|r| {
-        r.kind.is_none() && r.unit == new.unit && r.value.as_ref().and_then(Value::as_f64) == Some(value)
-    })?;
+    let chosen =
+        old.readings.iter().find(|r| r.kind.is_none() && r.unit == new.unit && r.value.as_ref().and_then(Value::as_f64) == Some(value))?;
     let one = say::alone(&old.kind, chosen, text.lang)?;
     // A mark that belongs to the rest of the sentence stays.
     let mut end = at.1;
@@ -530,7 +717,8 @@ fn only_number(words: &str, value: f64) -> Option<(usize, usize)> {
     let (from, last) = (words.find(digit)?, words.rfind(digit)?);
     let to = last + words[last..].chars().next()?.len_utf8();
     let number: String = words[from..to].chars().filter(|c| !matches!(c, ',' | '٬')).map(|c| if c == '٫' { '.' } else { c }).collect();
-    let number: String = number.chars().map(|c| madad_core::text::digit_value(c).and_then(|d| char::from_digit(d, 10)).unwrap_or(c)).collect();
+    let number: String =
+        number.chars().map(|c| madad_core::text::digit_value(c).and_then(|d| char::from_digit(d, 10)).unwrap_or(c)).collect();
     (number.parse::<f64>().ok()? == value).then_some((from, to))
 }
 

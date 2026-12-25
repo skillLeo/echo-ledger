@@ -240,6 +240,11 @@ impl LastRecords {
         }
     }
 
+    /// The session a recording went to since the app started.
+    pub fn session_of(&self, recording: &str) -> Option<String> {
+        self.inner().uploaded.iter().find(|one| one.recording == recording).map(|one| one.session.clone())
+    }
+
     /// This session is deleted: its lines are never sent, also when they are not written yet.
     pub fn forget(&self, session: &str) {
         let mut inner = self.inner();

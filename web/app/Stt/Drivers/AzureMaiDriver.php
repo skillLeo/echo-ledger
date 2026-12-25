@@ -21,12 +21,14 @@ use App\Stt\Data\StreamingRequest;
 use App\Stt\Data\SubmitResult;
 use App\Stt\Data\WebhookEnvelope;
 use App\Stt\Data\Word;
+use App\Stt\Exceptions\NoTemporaryKey;
 use App\Stt\Exceptions\ProviderJobFailed;
 use App\Stt\Exceptions\ProviderNotConfigured;
 use App\Stt\Exceptions\UnsupportedFeature;
 use App\Stt\KeytermPolicy;
 use App\Stt\LanguageChoice;
 use App\Stt\ProviderEndpoints;
+use App\Stt\Support\EngineAnswer;
 use App\Stt\Support\WavFile;
 use App\Stt\TranscriptNormalizer;
 use Illuminate\Http\Request;
@@ -121,6 +123,9 @@ final class AzureMaiDriver implements SttProvider
             ->connectTimeout(10)->timeout(10)
             ->withBody('', 'application/x-www-form-urlencoded')
             ->post("https://{$region}.api.cognitive.microsoft.com/sts/v1.0/issueToken")->throw()->body();
+        if (trim($token) === '') {
+            throw new NoTemporaryKey('Azure returned no speech token.');
+        }
 
         $phrases = KeytermPolicy::forProvider($request->keyterms, $this->capabilities(), true);
         $expires = now()->addSeconds(600);
@@ -248,7 +253,14 @@ final class AzureMaiDriver implements SttProvider
             }
         }
 
-        return array_values((array) $response->json('phrases', []));
+        $phrases = $response->json('phrases');
+        $whole = $response->json('combinedPhrases');
+        $text = is_array($whole) ? implode(' ', array_map(fn (mixed $w): string => is_array($w) ? (string) ($w['text'] ?? '') : '', $whole)) : null;
+        if (! EngineAnswer::holdsWords($phrases, $text)) {
+            throw EngineAnswer::broken('Azure');
+        }
+
+        return array_values((array) $phrases);
     }
 
     /**

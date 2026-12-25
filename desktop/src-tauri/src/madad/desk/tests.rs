@@ -212,6 +212,8 @@ impl Window {
 struct Far {
     calls: Vec<Arc<str>>,
     got: Vec<Value>,
+    /// The whole call, each time it was given for the web pages.
+    whole: Vec<Vec<Value>>,
     is_away: bool,
     /// It breaks on a thing with one of these words in it, so many times.
     breaks_on: Option<(String, u32)>,
@@ -238,6 +240,11 @@ impl Link for Wire {
         }
         far.got.push(value);
         !far.is_away
+    }
+
+    fn whole(&mut self, parts: Vec<Message>) {
+        let read = |part: &Message| serde_json::from_str(&part.json).expect("a message");
+        lock(&self.0).whole.push(parts.iter().map(read).collect());
     }
 }
 
@@ -1185,6 +1192,143 @@ fn the_relay_gets_everything_in_order_and_its_results_come_back() {
     assert_eq!(far, (1..=lock(&window.seen).last).collect::<Vec<_>>());
 }
 
+/// The relay knows only the call's name, so it asks for the call and not for a page. What it gets is what a late window gets.
+#[test]
+fn a_web_page_gets_the_whole_call_as_it_is_now() {
+    let (mut rig, window) = Rig::with_call();
+    rig.line(1_100, "I can pay fifteen percent now");
+    rig.line(3_100, "Good morning");
+    let call = lock(&rig.far).calls[0].clone();
+    let (before, got) = (window.count(), lock(&rig.far).got.len());
+    for (at, call) in [(5_000, "c_other".into()), (5_100, call)] {
+        let says = FromRelay::Whole;
+        rig.put(at, Order::Relay { call, says });
+    }
+    let whole = lock(&rig.far).whole.clone();
+    assert_eq!(whole.len(), 1, "another call's page gets nothing");
+    let late = rig.follow(5_200, "side", None);
+    let of = |parts: &[Value]| -> Vec<[Value; 3]> {
+        let one = |part: &Value| ["type", "seq", "data"].map(|field| part[field].clone());
+        parts.iter().map(one).collect()
+    };
+    assert_eq!(of(&whole[0]), of(&late.all()), "as a window that comes late");
+    assert_eq!(
+        whole[0][0]["data"]["lines"].as_array().map(Vec::len),
+        Some(2)
+    );
+    // It is no message of the call: the windows hear nothing of it, and no number is used.
+    assert_eq!((window.count(), lock(&rig.far).got.len()), (before, got));
+}
+
+/// A deal as the relay makes it: one price with our user's yes. The other side's is still missing.
+fn deal(version: u64, price: u64) -> FromRelay {
+    let proof = json!([{"kind": "user", "text": "I said it", "at": wall(), "said_by": "me"}]);
+    let offer = json!({"value": {"kind": "amount", "value": price, "unit": "SAR"}, "by": "them", "state": "yes_me", "proof": proof});
+    let topic = json!({"id": "t-1", "names": {"en": "Point", "ar": "نقطة", "ur": "نکتہ"}});
+    let item = json!({"state": "waiting_them", "items": [{"id": "ag-1", "version": version, "topic": topic, "offer": offer}]});
+    FromRelay::Result(json!({"in": "agreed", "data": {"made_from": [], "item": item}}).to_string())
+}
+
+#[test]
+fn a_relay_that_takes_part_again_gets_the_last_deal_right_behind_the_state() {
+    let (mut rig, window) = Rig::with_call();
+    let call = lock(&rig.far).calls[0].clone();
+    let says = |says| Order::Relay {
+        call: call.clone(),
+        says,
+    };
+    // What the relay got since `from`: a state in short, a deal with its version, a job.
+    let got = |rig: &Rig, from: usize| -> Vec<String> {
+        let name = |got: &Value| match got["type"].as_str() {
+            Some("call.state") => {
+                let state = ["state", "checks", "captions"].map(|name| &got["data"][name]);
+                let [state, checks, captions] = state;
+                format!("{state}, checks {checks}, captions {captions}").replace('"', "")
+            }
+            Some("agreed.changed") => format!("deal {}", got["data"]["items"][0]["version"]),
+            Some(other) => other.to_string(),
+            None => "job".to_string(),
+        };
+        lock(&rig.far).got[from..].iter().map(name).collect()
+    };
+    // Only its states and deals.
+    let states = |rig: &Rig, from: usize| -> Vec<String> {
+        let mut got = got(rig, from);
+        got.retain(|got| got.contains("checks") || got.starts_with("deal"));
+        got
+    };
+    let count = |rig: &Rig| lock(&rig.far).got.len();
+    rig.line(1_100, "I can pay fifteen percent now");
+    rig.put(2_400, says(deal(1, 4_000)));
+
+    // It was away for a moment and still knows the call. What is open is asked behind the deal.
+    rig.put(2_500, says(FromRelay::Is(Relay::Away)));
+    let from = count(&rig);
+    rig.put(2_600, says(FromRelay::Is(Relay::On)));
+    let back = "live, checks on, captions on";
+    assert_eq!(got(&rig, from)[..3], [back, "deal 1", "job"]);
+
+    // It is lost, and our user says by hand that the other side said yes: a version it never heard of. Then it is there
+    // again, and knows nothing of the call.
+    lock(&rig.far).is_away = true;
+    rig.line(4_100, "Good morning");
+    rig.put(
+        6_000,
+        command(&call, "k-1", "agreed.they_said_yes", json!({})),
+    );
+    lock(&rig.far).is_away = false;
+    let from = count(&rig);
+    rig.put(6_500, says(FromRelay::Is(Relay::New)));
+    let new = got(&rig, from);
+    let state = new.iter().position(|got| got == back).expect("a state");
+    assert_eq!(new[state + 1], "deal 2");
+    assert!(!new[..state].contains(&"job".to_string()));
+
+    // Without captions there is nothing to check, so the link lets everything go but the state. The deal waits for them.
+    let from = count(&rig);
+    rig.change(8_000, |change| change.captions = Captions::Off);
+    rig.put(8_100, says(FromRelay::Is(Relay::Away)));
+    rig.put(8_200, says(FromRelay::Is(Relay::New)));
+    rig.change(8_300, |change| change.captions = Captions::Reconnecting);
+    assert_eq!(
+        states(&rig, from),
+        [
+            "live, checks on, captions off",
+            "live, checks paused, captions off",
+            "live, checks on, captions off",
+            "live, checks on, captions reconnecting",
+            "deal 2"
+        ]
+    );
+
+    // Every other change of the call brings no deal.
+    let from = count(&rig);
+    rig.change(8_400, |change| change.captions = Captions::On);
+    rig.change(8_500, |change| change.paused = true);
+    rig.end(8_600);
+    let after = "after, checks on, captions off";
+    let paused = "paused, checks on, captions on";
+    assert_eq!(states(&rig, from), [back, paused, after]);
+
+    // After the recording the agreement still comes (contract, section 6), though there are no captions any more.
+    let from = count(&rig);
+    rig.put(8_700, says(FromRelay::Is(Relay::Away)));
+    rig.put(8_800, says(FromRelay::Is(Relay::New)));
+    let away = "after, checks paused, captions off";
+    assert_eq!(states(&rig, from), [away, after, "deal 2"]);
+
+    // It is the message the window has, and no window gets it twice.
+    let deals = |all: Vec<Value>| -> Vec<Value> {
+        let mut deals = all;
+        deals.retain(|message| message["type"] == "agreed.changed");
+        deals
+    };
+    let (seen, far) = (deals(window.all()), deals(lock(&rig.far).got.clone()));
+    assert_eq!(seen.len(), 2);
+    let again = [0, 0, 1, 1, 1, 1].map(|k: usize| seen[k].clone());
+    assert_eq!(far, again);
+}
+
 // ---- when it breaks
 
 #[test]
@@ -1567,10 +1711,33 @@ fn answer(far: &Far, dice: &mut Dice) -> Option<(Arc<str>, FromRelay)> {
     ))
 }
 
-/// The call whose record is gone: it broke after the end of the recording, or once too often. Who asks now gets nothing.
-fn without_record(desk: &Desk) -> Option<Arc<str>> {
-    let call = desk.call.as_ref().filter(|call| call.record.is_none())?;
-    Some(call.id.clone())
+/// Who asks now gets nothing: the record is gone, because it broke after the end of the recording or once too often. What
+/// `first` has by now, to see whether anything comes later.
+fn unanswered(desk: &Desk, first: &Window) -> Option<usize> {
+    let call = desk.call.as_ref()?;
+    call.record.is_none().then(|| first.count())
+}
+
+/// Who got a number of another call asks again from the first one, as a reader does.
+fn ask_again(
+    rig: &mut Rig,
+    at: u64,
+    first: &Window,
+    windows: &[Window],
+    asked: &mut [Option<usize>],
+) {
+    for (k, window) in windows.iter().enumerate() {
+        if lock(&window.seen).lost {
+            let order = Order::Follow {
+                label: format!("window-{k}"),
+                from: Some(1),
+                lines: None,
+                reader: Box::new(window.clone()),
+            };
+            rig.put(at, order);
+            asked[k] = unanswered(&rig.desk, first);
+        }
+    }
 }
 
 /// One call after another in which anything happens at any time. `Window` itself fails on every gap and every repeat.
@@ -1579,14 +1746,14 @@ fn anything(seed: u64) {
     let mut rig = Rig::new();
     let first = rig.follow(0, "first", None);
     let (mut windows, mut ear) = (Vec::<Window>::new(), Ear::default());
-    // What each window asked last, when nobody could answer: of this call it has less than the others.
-    let mut unanswered = Vec::<Option<Arc<str>>>::new();
+    // Whose last question nobody could answer: as long as nothing new comes, it has less than the others.
+    let mut asked = Vec::<Option<usize>>::new();
     let (mut at, mut recordings) = (0, 0);
     for step in 0..150 {
         at += dice.one(&[0, 5, 60, 200, 400, 900, 4_000]);
         let running = lock(&rig.app).news();
         let name = format!("r{recordings}");
-        match (dice.throw(28), running) {
+        match (dice.throw(30), running) {
             (0..=2, None) => {
                 recordings += 1;
                 ear.open = Default::default();
@@ -1637,7 +1804,7 @@ fn anything(seed: u64) {
                     },
                 );
                 windows.push(window);
-                unanswered.push(without_record(&rig.desk));
+                asked.push(unanswered(&rig.desk, &first));
             }
             (9, _) if !windows.is_empty() => {
                 let k = dice.throw(windows.len() as u64) as usize;
@@ -1659,7 +1826,7 @@ fn anything(seed: u64) {
                         reader,
                     },
                 );
-                unanswered[k] = without_record(&rig.desk);
+                asked[k] = unanswered(&rig.desk, &first);
             }
             (11, _) => {
                 let call = lock(&rig.far)
@@ -1695,6 +1862,20 @@ fn anything(seed: u64) {
                     rig.put(at, Order::Relay { call, says });
                 }
             }
+            (19 | 20, _) => {
+                // The deal: a new one of the relay, or the other side's yes by hand.
+                let call = lock(&rig.far).calls.last().cloned();
+                if let Some(call) = call {
+                    let order = if dice.throw(2) == 0 {
+                        let yes = "agreed.they_said_yes";
+                        command(&call, &format!("k-{step}"), yes, json!({}))
+                    } else {
+                        let says = deal(1 + dice.throw(4), 100 + dice.throw(9));
+                        Order::Relay { call, says }
+                    };
+                    rig.put(at, order);
+                }
+            }
             (_, now) => {
                 let said = ear.next(&mut dice, now.map_or(0, |now| now.elapsed_ms));
                 if let Some(said) = said {
@@ -1702,22 +1883,7 @@ fn anything(seed: u64) {
                 }
             }
         }
-        // Who got a number of another call asks again from the first one, as a reader does.
-        for (k, window) in windows.iter().enumerate() {
-            if lock(&window.seen).lost {
-                let reader = Box::new(window.clone());
-                rig.put(
-                    at,
-                    Order::Follow {
-                        label: format!("window-{k}"),
-                        from: Some(1),
-                        lines: None,
-                        reader,
-                    },
-                );
-                unanswered[k] = without_record(&rig.desk);
-            }
-        }
+        ask_again(&mut rig, at, &first, &windows, &mut asked);
     }
     lock(&rig.app).switching = false;
     at += 100;
@@ -1725,6 +1891,7 @@ fn anything(seed: u64) {
         rig.end(at);
     }
     rig.until(at + 30_000);
+    ask_again(&mut rig, at + 30_000, &first, &windows, &mut asked);
 
     // Each call goes the way of the contract, and nothing comes behind its last message.
     let all = first.all();
@@ -1754,19 +1921,34 @@ fn anything(seed: u64) {
                     .last()
                     .is_some_and(|last| last["data"]["state"] == "ended")
         );
-        // The relay has every message too, but for the one it broke on.
-        let far: Vec<u64> = lock(&rig.far)
-            .got
-            .iter()
-            .filter(|got| got["call"] == call.as_str())
-            .filter_map(|got| got["seq"].as_u64())
-            .collect();
-        assert!(
-            far.iter().copied().eq(1..=far.len() as u64) && far.len() >= of_it.len(),
-            "{} of {}",
-            far.len(),
-            of_it.len()
-        );
+        // The relay has every message too, but for the one it broke on: each once, and the last deal once more right behind
+        // each state with which it takes part again.
+        let (mut count, mut takes_part) = (0, false);
+        let (mut deal, mut again) = (None::<&Value>, None::<&Value>);
+        let far = lock(&rig.far);
+        for got in &far.got {
+            // A job has no call in it. Behind such a state there is none before the deal, unless the record broke on that.
+            let is_ours = got["call"] == call.as_str();
+            if let Some(deal) = again.take().filter(|_| is_ours || got["call"].is_null()) {
+                assert_eq!(got, deal);
+                continue;
+            }
+            if !is_ours {
+                continue;
+            }
+            count += 1;
+            assert_eq!(got["seq"], count);
+            if got["type"] == "agreed.changed" {
+                deal = Some(got);
+            }
+            if got["type"] == "call.state" {
+                let (data, took_part) = (&got["data"], takes_part);
+                takes_part = data["checks"] == "on"
+                    && (data["captions"] != "off" || data["state"] == "after");
+                again = deal.filter(|_| takes_part && !took_part);
+            }
+        }
+        assert!(count >= of_it.len(), "{count} of {}", of_it.len());
     }
     // It is over, and nothing is left open.
     if let Some(call) = &rig.desk.call {
@@ -1796,7 +1978,7 @@ fn anything(seed: u64) {
         if !follows || !window.is_there() || window.count() == 0 {
             continue;
         }
-        if unanswered[k].as_deref() == Some(call.as_str()) {
+        if asked[k] == Some(first.count()) {
             let has = window.place();
             assert!(has.0 != call || has.1 <= last, "{label}: {has:?}");
             continue;

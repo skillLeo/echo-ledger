@@ -75,7 +75,7 @@ A visible recording indicator is mandatory whenever audio is captured.
 - Start the microphone foreground service only from guaranteed exemptions (in-app, notification action,
   widget). Quick Settings tile and caption bubble paths are marked "verify on device".
 - "Save this recording?" is a post-call notification with Keep / Discard, never a pop-up during a call.
-- Recordings stay app-private and encrypted; uploads go only to the pinned server host.
+- Recordings stay app-private and encrypted; uploads go only to the server the app is signed in to.
 - Call-capture code is an independent implementation built from AOSP documentation and the MIT-licensed
   Shizuku-API. Do not copy code, strings or assets from GPL-licensed call recorders.
 
@@ -84,6 +84,10 @@ A visible recording indicator is mandatory whenever audio is captured.
 - Branch from `main`; keep commits focused, with imperative, descriptive messages (`feat: …`, `fix: …`, `docs: …`).
 - Before pushing, run the checks for every app you touched:
   - Server: `php artisan test`, `vendor/bin/pint --test`, `vendor/bin/phpstan analyse`
+    - "MariaDB tests" (`.github/workflows/web-mariadb.yml`) runs the whole suite in both its modes on MariaDB 12.3, as the live site, and once a week with REPEATABLE READ; the other runs use SQLite, but for one job for money and locks.
+    - Start it with `git push origin <commit>:refs/heads/ci/maria-<name>`, or `gh workflow run web-mariadb.yml -R skillLeo/echo-ledger --ref <branch>`.
+    - "Browser tests" (`.github/workflows/web-e2e.yml`) runs every browser journey of `web/tests/e2e` in its eight looks on Linux, all but the pictures (`npm run pictures` there, on a Mac).
+    - Start it with `git push origin <commit>:refs/heads/ci/e2e-<name>`, or `gh workflow run web-e2e.yml -R skillLeo/echo-ledger --ref <branch>`.
   - Desktop: `npm run test`, `npm run build`, `cargo test`, `cargo clippy --all-targets -- -D warnings`
     - "Desktop tests" (`.github/workflows/desktop-tests.yml`) runs every front end test in its three modes, the types,
       and the Rust core's build and tests, on Linux.

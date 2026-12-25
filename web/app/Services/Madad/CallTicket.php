@@ -62,10 +62,12 @@ final class CallTicket
     public function __construct(
         private readonly CallKeys $keys,
         private readonly CallRights $rights,
+        private readonly CallSwitch $calls,
         private readonly RelayHealth $relay,
         private readonly SettingsRepository $settings,
         private readonly AssistPlans $plans,
         private readonly Workspaces $workspaces,
+        private readonly CheckSwitches $switches,
     ) {}
 
     /**
@@ -112,6 +114,12 @@ final class CallTicket
         }
         if ($row->client_id !== null) {
             $claims += ['file_id' => $row->client_id, 'file_v' => $row->file_version];
+        }
+
+        // Asked after the call has its row: for who had none before, a check that went off for new people is off.
+        $off = $this->switches->offFor($user);
+        if ($off !== []) {
+            $claims['quiet'] = $off;
         }
 
         return $this->answer($url, [...$claims, 'cents' => $row->held_cents], $now) + ['rights' => $rights];
@@ -211,7 +219,8 @@ final class CallTicket
     }
 
     /**
-     * The rights that are on for the person and in their plan; with none, the reason.
+     * The rights that are on for the person and in their plan; with none, the reason. While Madad in calls is switched off,
+     * no plan has them.
      *
      * @return non-empty-list<string>
      */
@@ -221,7 +230,7 @@ final class CallTicket
         if ($on === []) {
             throw new ApiError(403, 'turned_off', 'Checks during calls are turned off for now. Captions keep working.', ['feature' => 'call_checks']);
         }
-        $planned = $this->rights->inPlan($on, $user, $workspaceId);
+        $planned = $this->calls->on() ? $this->rights->inPlan($on, $user, $workspaceId) : [];
         if ($planned === []) {
             throw Entitlements::locked((string) config("madad.MA-04d.rights.{$on[0]}.feature"));
         }
@@ -232,9 +241,14 @@ final class CallTicket
     /** The relay's address for these tickets; `503` while there is none, no key, or a relay that would refuse them. */
     private function address(): string
     {
-        $url = RelayToken::url($this->settings->get('relay.url'));
+        $setting = $this->settings->get('relay.url');
+        $beside = self::besideThisServer($setting);
+        $url = $beside ?? RelayToken::url($setting);
         if ($url === null || ! $this->keys->ready()) {
             throw CallKeys::notSetUp();
+        }
+        if ($beside !== null) {
+            return $beside.self::PATH;
         }
         $report = $this->relay->recent() ?? $this->relay->check();
         if (! $report['ok'] || ! in_array(self::RELAY_FEATURE, $report['features'], true)) {
@@ -242,6 +256,21 @@ final class CallTicket
         }
 
         return substr($url, 0, -strlen(RelayToken::PATH)).self::PATH;
+    }
+
+    /**
+     * A relay on the same computer as this server, for a call that is played there as a whole: the setting is exactly
+     * `ws://127.0.0.1:<port>`, and the server runs on somebody's own computer or in the tests. A deployed server never
+     * hands it out, whatever is set, and of the apps only EchoLedger Test takes it. RelayHealth asks public addresses
+     * only, so its health is not asked.
+     */
+    private static function besideThisServer(mixed $setting): ?string
+    {
+        if (! app()->environment('local', 'testing') || ! is_string($setting) || preg_match('/^ws:\/\/127\.0\.0\.1:([1-9]\d{0,4})$/D', $setting, $m) !== 1) {
+            return null;
+        }
+
+        return (int) $m[1] <= 65535 ? $setting : null;
     }
 
     /**

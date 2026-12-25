@@ -118,7 +118,7 @@ fn closed_stays() -> bool {
     #[cfg(windows)]
     {
         use crate::privacy::win::{Affinity, EXCLUDE_BUILD, System};
-        return System.build().is_some_and(|build| build >= EXCLUDE_BUILD);
+        System.build().is_some_and(|build| build >= EXCLUDE_BUILD)
     }
     #[cfg(not(windows))]
     true
@@ -213,6 +213,7 @@ fn note(event: Event) {
     };
     if gone {
         goal::goal_now().window_closed();
+        crate::madad::after::forget();
     }
     if changed {
         NEWS.notify_one();
@@ -791,8 +792,7 @@ fn goal_of(window: &WebviewWindow, call: Option<&str>) -> crate::error::AppResul
     if window.label() != CALL {
         return Err(crate::error::AppError::msg("Only the call window can do that."));
     }
-    let info = window.state::<crate::AppState>().capture.info();
-    let runs = info.filter(|info| info.mode == crate::audio::RecordingMode::Call).map(|info| info.client_ref);
+    let runs = crate::madad::hear::recorded_now(window.app_handle());
     let of = call.map(|call| crate::madad::hear::recording_of(call).ok_or_else(|| crate::error::AppError::msg("This call is over.")));
     Ok((of.transpose()?, runs))
 }
@@ -830,7 +830,7 @@ fn is_on_top<R: Runtime>(window: &WebviewWindow<R>) -> bool {
     {
         use windows::Win32::UI::WindowsAndMessaging::{GWL_EXSTYLE, GetWindowLongPtrW, WS_EX_TOPMOST};
         // SAFETY: it takes any handle and only reads.
-        return window.hwnd().is_ok_and(|own| unsafe { GetWindowLongPtrW(own, GWL_EXSTYLE) } & WS_EX_TOPMOST.0 as isize != 0);
+        window.hwnd().is_ok_and(|own| unsafe { GetWindowLongPtrW(own, GWL_EXSTYLE) } & WS_EX_TOPMOST.0 as isize != 0)
     }
     #[cfg(target_os = "macos")]
     return mac::is_on_top(window);
@@ -849,6 +849,34 @@ pub struct Standing {
 pub fn standing() -> Standing {
     let inner = inner();
     Standing { shows: inner.call.shows, drawn: inner.drawn, pages: inner.pages }
+}
+
+/// How the call window stands, for a test from outside (`smoke::stands`): what is shown, where, on which display, whether it
+/// is left out of screen shares, and whether one of the two windows has the keyboard. In physical pixels.
+pub fn how_it_stands<R: Runtime>(app: &AppHandle<R>) -> serde_json::Value {
+    let Standing { shows, drawn, pages } = standing();
+    let shows = match shows {
+        Shows::Window => "window",
+        Shows::Bar(_) => "bar",
+        Shows::Nothing => "nothing",
+    };
+    let window = app.get_webview_window(CALL);
+    let of = |read: fn(&WebviewWindow<R>) -> Option<serde_json::Value>| window.as_ref().and_then(read);
+    serde_json::json!({
+        "shows": shows,
+        "drawn": drawn.0,
+        "pages": pages,
+        "visible": of(|w| w.is_visible().ok().map(Into::into)),
+        "place": of(|w| w.outer_position().ok().map(|at| serde_json::json!([at.x, at.y]))),
+        "size": of(|w| w.outer_size().ok().map(|size| serde_json::json!([size.width, size.height]))),
+        "scale": of(|w| w.scale_factor().ok().map(Into::into)),
+        "display": of(|w| w.current_monitor().ok().flatten().map(|on| {
+            let (at, size) = (on.position(), on.size());
+            serde_json::json!([at.x, at.y, size.width, size.height])
+        })),
+        "left_out": crate::privacy::read_flag(app, CALL).map(|read| format!("{read:?}")),
+        "keyboard": has_keyboard(app),
+    })
 }
 
 /// The X and "Open again" pressed by the smoke test.
@@ -1210,16 +1238,17 @@ mod tests {
         assert_eq!(inner().call.shows, Shows::Window);
         // Closed, the small bar still stands for it: a choice to hide it in screen shares holds.
         let nowhere = std::path::Path::new("no such folder");
+        let one = |runs| goal::Of { call: Some("one"), runs };
         goal::goal_now().starts(nowhere, "one");
-        goal::goal_now().set(nowhere, "a lower price");
+        assert!(goal::goal_now().set(nowhere, one(Some("one")), "a lower price"));
         note(Event::Close);
-        assert!(stands() && goal::goal_now().text() == "a lower price");
+        assert!(stands() && goal::goal_now().text(one(Some("one"))) == "a lower price");
         note(Event::Open);
         // After the call it stands on the window's page, and goes with it.
         note(Event::Recording(Recording::Off));
-        assert_eq!(goal::goal_now().text(), "a lower price");
+        assert_eq!(goal::goal_now().text(one(None)), "a lower price");
         note(Event::Close);
-        assert!(goal::goal_now().text().is_empty() && !stands());
+        assert!(*goal::goal_now() == goal::Goal::default() && !stands());
         assert!(hear(&call(100)), "the next call starts");
         // Off in the middle of a call: nothing is left, and what still comes in counts no more.
         note(Event::TurnedOff);

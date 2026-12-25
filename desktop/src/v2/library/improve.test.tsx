@@ -475,6 +475,16 @@ describe("Improve on the recording page", () => {
     expect(announcer()).toHaveTextContent("Couldn't improve the transcript. Your current transcript is safe.");
   });
 
+  it("a start over the day's three says when it goes on, and offers no Try again", async () => {
+    fail("session_improve", "You can improve a recording 3 times a day. Try again tomorrow.");
+    await open();
+    fireEvent.click(within(banner()).getByRole("button", { name: "Improve" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Improve transcript" })).getByRole("button", { name: "Improve" }));
+    await act(flushAsync);
+    expect(banner()).toHaveTextContent("You can improve a recording 3 times a day. Try again tomorrow.");
+    expect(within(banner()).queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
   it("a start refused for the key keeps its code: Add my Groq key, not Try again", async () => {
     fail("session_improve", "This plan transcribes with your own Groq key. Add it in Settings › Transcription key.");
     await open();
@@ -488,13 +498,13 @@ describe("Improve on the recording page", () => {
   it("knows the core's refusals by its own words (desktop/src-tauri/src/error.rs), else says try again later", () => {
     const core = readFileSync(resolve(__dirname, "../../../src-tauri/src/error.rs"), "utf8");
     for (const words of ["This plan transcribes with your own Groq key.", "The transcript is being improved.", "This recording's audio isn't on the server yet",
-      "The server is busy.", "The transcript isn't being improved any more.", "That is no longer on the server.", ...CONNECTION_WORDS]) {
+      "The server is busy.", "You can improve a recording 3 times a day.", "The transcript isn't being improved any more.", "That is no longer on the server.", ...CONNECTION_WORDS]) {
       expect(core).toContain(words);
     }
     expect([
       "The transcript is being improved. Try again when it is done.", "The server is busy. Try again in 30 s.", "The server took too long to answer. Try again in a moment.",
-      "That is no longer on the server.", "Something else",
-    ].map(improveRefusal)).toEqual(["busy", "rate_limited", "offline", "gone", "later"]);
+      "That is no longer on the server.", "You can improve a recording 3 times a day. Try again tomorrow.", "Something else",
+    ].map(improveRefusal)).toEqual(["busy", "rate_limited", "offline", "gone", "improved_often", "later"]);
   });
 
   it("says it all in Urdu", async () => {

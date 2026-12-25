@@ -9,6 +9,7 @@ use tokio::sync::mpsc::error::TrySendError;
 
 use super::dsp::{f32_to_i16, rms};
 use super::health::HEARD_LEVEL;
+use super::live_feed::{LiveFeed, LiveSink};
 use super::timeline::{Timeline, frames_to_nanos};
 use super::sleep::{SleepClock, SystemClock};
 use super::opus::{encode_mono_opus_from_wav, encode_stereo_opus_from_wavs};
@@ -57,7 +58,7 @@ pub struct Recorder {
     mic_tl: Timeline,
     sys_tl: Timeline,
     t0_ns: Option<u64>,
-    live: [Option<UnboundedSender<Vec<u8>>>; 2],
+    live: LiveFeed,
     checks: [Option<CheckSink>; 2],
     /// Where each side's last packet ended in its file (what follows is silence until the next one).
     sound_end: [u64; 2],
@@ -95,7 +96,7 @@ impl Recorder {
             mic_tl: Timeline::new(TARGET_RATE),
             sys_tl: Timeline::new(TARGET_RATE),
             t0_ns: None,
-            live: [None, None],
+            live: LiveFeed::default(),
             checks: [None, None],
             sound_end: [0, 0],
             levels: [0.0, 0.0],
@@ -114,7 +115,21 @@ impl Recorder {
     }
 
     pub fn set_live_sink(&mut self, channel: Channel, sink: Option<UnboundedSender<Vec<u8>>>) {
-        self.live[channel.index()] = sink;
+        self.attach_live(channel, sink.map(LiveSink::from));
+    }
+
+    /// The caption stream of a side from now on; told where in the recording it begins.
+    pub fn attach_live(&mut self, channel: Channel, sink: Option<LiveSink>) {
+        let written = match channel {
+            Channel::Mic => self.mic_tl.cursor(),
+            Channel::System => self.sys_tl.cursor(),
+        };
+        self.live.attach(channel, sink, written, self.sleep_clock.read().awake_ns);
+    }
+
+    /// Time passed with no packet from either side: the caption streams go on, in silence.
+    pub fn look(&mut self) {
+        self.live.look(self.sleep_clock.read().awake_ns);
     }
 
     /// Where a side's pieces go for the checks, beside the captions' sink; `None` sends that side nowhere.
@@ -184,16 +199,9 @@ impl Recorder {
             self.heard[chunk.channel.index()] += body.len() as u64;
         }
 
-        if let Some(sink) = &self.live[chunk.channel.index()] {
-            let mut bytes = Vec::with_capacity((placement.pad + body.len()) * 2);
-            bytes.resize(placement.pad.min(TARGET_RATE as usize) * 2, 0); // keep the stream's clock honest across gaps
-            for &s in body {
-                bytes.extend_from_slice(&f32_to_i16(s).to_le_bytes());
-            }
-            if sink.send(bytes).is_err() {
-                self.live[chunk.channel.index()] = None; // caption stream ended
-            }
-        }
+        // The caption streams are given every moment of the recording, its quiet ones as they pass (`live_feed`).
+        self.live.sound(chunk.channel, timeline.cursor() - body.len() as u64, body);
+        self.live.reached(self.mic_tl.cursor().max(self.sys_tl.cursor()), now.awake_ns);
         self.pass_on(chunk.channel, start, chunk.discontinuity, body);
         Ok(())
     }
@@ -235,7 +243,8 @@ impl Recorder {
     /// re-anchors the timeline so that it lands at the common cursor. The paused span is not written as silence,
     /// so the file holds the recorded time only.
     pub fn mark_resume(&mut self) -> Result<(), String> {
-        self.even_out()?;
+        let total = self.even_out()?;
+        self.live.paused(total);
         self.t0_ns = None;
         self.levels = [0.0, 0.0];
         Ok(())

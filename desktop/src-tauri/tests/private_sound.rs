@@ -8,7 +8,6 @@
 use std::collections::VecDeque;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -529,9 +528,9 @@ fn while_proofs_are_off_nothing_plays_and_a_recording_opens_as_it_always_did() {
 
     let said = Arc::new(Mutex::new(Vec::new()));
     let hears = said.clone();
-    play::play(clip(), move |end| hears.lock().unwrap().push(end));
+    play::play(clip(), Answers::default(), move |end| hears.lock().unwrap().push(end));
     assert_eq!(*said.lock().unwrap(), [End::TextOnly(Why::Off)], "answered at once, without a thread or a device");
-    assert_eq!(play::could_play(), Err(Why::Off));
+    assert_eq!(play::could_play(Answers::default()), Err(Why::Off));
 }
 
 // ---- Levels --------------------------------------------------------------------------------------------------------
@@ -602,6 +601,7 @@ fn a_tone_is_told_from_silence_and_from_another_tone() {
 mod measure {
     use super::*;
     use std::process::Command;
+    use std::sync::mpsc::{Receiver, channel};
 
     use desktop_lib::audio::platform::{self, CaptureBackend, Streams};
     use desktop_lib::audio::recorder::Recorder;
@@ -910,7 +910,7 @@ mod measure {
         // (b) The first proof of a call, after a second of whatever this computer plays by itself.
         let from = recording.wait(Duration::from_secs(1));
         let before = from..recording.wait(Duration::from_secs(1));
-        let (first, first_at) = proof(&mut recording, Duration::from_secs(3), headphones);
+        let (first, first_at) = proof(&mut recording, Duration::from_secs(3), headphones.clone());
         // (c) Another app's tone must be found, or the silence above says nothing.
         let theirs = another_app_plays(&mut recording);
 
@@ -933,7 +933,7 @@ mod measure {
                 // The recording opens again on the new device.
                 recording.wait(Duration::from_secs(5));
                 say(&format!("the output changed; our own sound is left out: {}", left_out()));
-                again = Some(proof(&mut recording, Duration::from_secs(3), headphones));
+                again = Some(proof(&mut recording, Duration::from_secs(3), headphones.clone()));
             } else {
                 say("after a change of the headset: NOT MEASURED, nothing changed in 20 s");
             }

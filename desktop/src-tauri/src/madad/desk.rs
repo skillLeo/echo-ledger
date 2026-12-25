@@ -60,6 +60,10 @@ struct Record {
     link: Box<dyn Link>,
     /// The record knows that the relay is away.
     away: bool,
+    /// The newest state has the relay take part ([`takes_part`]).
+    takes_part: bool,
+    /// The newest `agreed.changed`.
+    deal: Option<Message>,
 }
 
 /// What came of one step.
@@ -94,6 +98,8 @@ impl Record {
             keeper,
             link,
             away: false,
+            takes_part: false,
+            deal: None,
         };
         let given = record.hand_on(now, first);
         (record, given)
@@ -111,25 +117,49 @@ impl Record {
         self.hand_on(now, out)
     }
 
-    /// Everything goes to the relay in its order, and the messages back to the desk. A relay that can't be reached is told to
-    /// the record once; what comes of that follows behind.
+    /// Everything goes to the relay in its order, and the messages back to the desk. When the relay takes part again, it
+    /// gets the last deal once more, right behind the state that says so ([`Link::give`]).
     fn hand_on(&mut self, now: Now, out: Vec<Out>) -> Given {
         let mut out = VecDeque::from(out);
         let mut messages = Vec::with_capacity(out.len());
         while let Some(one) = out.pop_front() {
-            if !self.link.give(now, &one) && !self.away {
-                self.away = true;
-                out.extend(self.keeper.take(now, Input::Relay(Relay::Away)));
+            self.pass(now, &one, &mut out);
+            let Out::Send(message) = one else { continue };
+            match message.kind {
+                "agreed.changed" => self.deal = Some(message.clone()),
+                "call.state" => {
+                    let took_part = self.takes_part;
+                    self.takes_part = state_in(&message).as_ref().is_some_and(takes_part);
+                    if self.takes_part
+                        && !took_part
+                        && let Some(deal) = self.deal.clone()
+                    {
+                        self.pass(now, &Out::Send(deal), &mut out);
+                    }
+                }
+                _ => {}
             }
-            if let Out::Send(message) = one {
-                messages.push(message);
-            }
+            messages.push(message);
         }
         Given {
             messages,
             next_ms: self.keeper.next_ms(),
             away: self.away,
         }
+    }
+
+    /// One thing for the relay. That it can't be reached is told to the record once; what comes of that follows behind.
+    fn pass(&mut self, now: Now, one: &Out, out: &mut VecDeque<Out>) {
+        if !self.link.give(now, one) && !self.away {
+            self.away = true;
+            out.extend(self.keeper.take(now, Input::Relay(Relay::Away)));
+        }
+    }
+
+    /// The whole call as it is now, for the web pages that follow it. The relay hands it on to them.
+    fn whole(&mut self) {
+        let parts = self.keeper.catch_up(None, None);
+        self.link.whole(parts);
     }
 
     /// What a window gets that comes late (contract, section 8).
@@ -279,11 +309,13 @@ impl Desk {
             Order::Relay { call, says } => {
                 // What was made for a record that is gone is for nobody.
                 if self.call.as_ref().is_some_and(|now| now.id == call) {
-                    let what = match says {
-                        FromRelay::Is(relay) => What::Input(Input::Relay(relay)),
-                        FromRelay::Result(text) => What::Result(text),
-                    };
-                    self.give(time, what);
+                    match says {
+                        FromRelay::Is(relay) => {
+                            self.give(time, What::Input(Input::Relay(relay)));
+                        }
+                        FromRelay::Result(text) => self.give(time, What::Result(text)),
+                        FromRelay::Whole => self.whole(time),
+                    }
                 }
             }
             Order::Stop => self.stop(time),
@@ -545,6 +577,14 @@ impl Desk {
         }
     }
 
+    /// A web page wants the whole call.
+    fn whole(&mut self, time: Time) {
+        let record = self.call.as_mut().and_then(|call| call.record.as_mut());
+        if let Some(Err(broke)) = record.map(|record| record.with(Record::whole)) {
+            self.begin_again(time, &broke);
+        }
+    }
+
     fn begin_again(&mut self, time: Time, broke: &Broke) {
         let Some(call) = &mut self.call else { return };
         call.broke(broke);
@@ -612,6 +652,12 @@ fn state_in(message: &Message) -> Option<CallState> {
     serde_json::from_str::<Whole>(&message.json)
         .ok()
         .map(|whole| whole.data)
+}
+
+/// Whether the relay has something to do for the call: the checks are on, and there are captions to check, or the recording
+/// is over and the agreement and the last results still come.
+fn takes_part(state: &CallState) -> bool {
+    state.checks == Checks::On && (state.captions != Captions::Off || state.state == Moment::After)
 }
 
 /// Starts the worker on a thread of its own. It ends with [`Order::Stop`]. Should it break itself, outside the record, it is
