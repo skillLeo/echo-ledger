@@ -213,7 +213,9 @@ Live Translate) off the screen until it ends; the shown windows stay.
   its flag back from the system:
   - macOS: each window's `NSWindow.sharingType` and the window server's `kCGWindowSharingState`
     (`CGWindowListCopyWindowInfo`), the main window included, against the table; it fails with exit 7;
-  - Windows: each window's `GetWindowDisplayAffinity` against the table; it fails with exit 10. A window the table hides
+  - Windows: each window's `GetWindowDisplayAffinity` against the table, on the screen, put away and back, each time
+    after clicks went to it and through it; it fails with exit 10. A window that Windows does not have on the screen
+    then, or still has there once put away, fails with exit 13. A window the table hides
     is left out of the check only where Windows cannot keep the flag (before build 19041, session 0 with no interactive
     desktop, or a desktop DWM does not compose: `DwmIsCompositionEnabled`), and the run says so; anywhere else a flag
     that did not hold fails.

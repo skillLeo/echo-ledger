@@ -1066,6 +1066,21 @@ pub(crate) fn apply_policy<R: Runtime>(app: &AppHandle<R>, label: &str) -> bool 
     set_and_read_back(app, label, hwnd.0 as isize, wanted, &Pass::default())
 }
 
+/// Windows, on the main thread: a change of `window`'s styles took its flag off and Windows did not take it back
+/// ([`win::kept_through`]). The card and the captions go through their gate, off the screen if it still does not hold;
+/// any other window's flag is set once more, logged and said.
+#[cfg(windows)]
+pub(crate) fn flag_lost<R: Runtime>(window: &WebviewWindow<R>) {
+    let app = window.app_handle();
+    match app.try_state::<Privacy>().and_then(|p| p.kind_of(window.label())) {
+        Some(kind) if reveals_itself(kind) => gate(app, window, false, &Pass::default()),
+        Some(_) => {
+            apply_policy(app, window.label());
+        }
+        None => {}
+    }
+}
+
 /// Windows, on the main thread: sets one window's affinity and reads it back; records the result and logs a mismatch.
 /// True when it reads as wanted.
 #[cfg(windows)]

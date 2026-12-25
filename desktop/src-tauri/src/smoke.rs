@@ -35,6 +35,11 @@ pub const EXIT_CAPTURE_POLICY: i32 = 10;
 /// Two floating windows cover each other with room for them all on the display (`stack_problem`, PILL-06), or they did
 /// not stand still within [`STACK_SETTLE_WITHIN`].
 pub const EXIT_STACK: i32 = 11;
+/// Windows does not have a window on the screen that EchoLedger shows, or has one there that it put away
+/// ([`on_screen_problem`]).
+pub const EXIT_ON_SCREEN: i32 = 13;
+/// How long after a window was shown, put away or changed Windows is asked whether it is on the screen.
+pub const ON_SCREEN_AFTER: Duration = Duration::from_secs(1);
 /// How long the floating windows may take to stand still once the rest has passed ([`stood_still`]).
 pub const STACK_SETTLE_WITHIN: Duration = Duration::from_secs(10);
 /// The async runtime (where windows are built and the pages' commands run) made no progress for [`STALL`].
@@ -155,7 +160,16 @@ pub fn frames_words(frames: &[(&str, overlay::stack::Frame)]) -> String {
 pub fn windows_capture_problem(reads: &[(&str, Option<crate::privacy::share::Read>)], supported: bool) -> Option<String> {
     let defaults = crate::privacy::Choice::of(&crate::settings::Settings::default(), false, 0, false, true, [None; 4], false);
     let hides = |label: &str| crate::privacy::protected(crate::privacy::kind_for(label), &defaults);
-    reads.iter().filter(|(label, _)| supported || !hides(label)).find_map(|(label, read)| crate::privacy::policy_problem(label, *read, &defaults))
+    let wrong: Vec<String> = reads.iter().filter(|(label, _)| supported || !hides(label)).filter_map(|(label, read)| crate::privacy::policy_problem(label, *read, &defaults)).collect();
+    (!wrong.is_empty()).then(|| wrong.join("; "))
+}
+
+/// Which windows are not as EchoLedger wants them, all on the screen or (`wanted` false) all off it (pure): `reads` are
+/// the window and what `IsWindowVisible` says, none for one that could not be asked. What EchoLedger noted itself is not
+/// enough: the captions and the card were shown by it and hidden again by the window library, and every page still drew.
+pub fn on_screen_problem(reads: &[(&str, Option<bool>)], wanted: bool, when: &str) -> Option<String> {
+    let wrong: Vec<&str> = reads.iter().filter(|(_, on)| *on != Some(wanted)).map(|(label, _)| *label).collect();
+    (!wrong.is_empty()).then(|| format!("{} {when}: {}", if wanted { "not on the screen" } else { "still on the screen" }, wrong.join(", ")))
 }
 
 /// What is wrong with the main window, if anything (pure). The floating windows are built as panels by swapping NSWindow's
@@ -469,23 +483,58 @@ pub fn drive(app: tauri::AppHandle) {
             let setter = windows.iter().filter(|w| w.activation_setter).count();
             say(&format!("ok: quits from the Dock keep a recording first; the floating windows are non-activating panels (activation setter applied to {setter} of {}), clear and see-through until their page said it drew; every window's sharing type is the capture policy's", windows.len()));
         }
-        // Windows: every window's display affinity, read back, is the capture policy's.
+        // Windows: every window is on the screen and stays there when clicks go to it and through it again; one that is put
+        // away stays away; and each one's display affinity, read back, is the capture policy's.
         #[cfg(windows)]
         {
             let mut labels = vec![MAIN];
             labels.extend(overlay::WINDOWS);
             use crate::privacy::win::Affinity;
-            let reads: Vec<(&str, Option<crate::privacy::share::Read>)> = labels.iter().map(|label| (*label, crate::privacy::read_flag(&app, label))).collect();
             let (build, session, composed) = (crate::privacy::win::System.build(), crate::privacy::win::session_id(), crate::privacy::win::composition_enabled());
             let supported = crate::privacy::win::flags_supported(build, session, composed);
             if !supported {
                 say(&format!("  this machine cannot keep a capture flag (build {build:?}, session {session:?}, composed {composed:?}): the hidden windows are not checked here"));
             }
-            if let Some(problem) = windows_capture_problem(&reads, supported) {
-                say(&format!("failed: {problem}"));
-                finish(&dir, EXIT_CAPTURE_POLICY);
+            let check = |wanted: bool, when: &str| {
+                std::thread::sleep(ON_SCREEN_AFTER);
+                let on: Vec<(&str, Option<bool>)> = labels.iter().map(|label| (*label, app.get_webview_window(label).and_then(|w| w.is_visible().ok()))).collect();
+                if let Some(problem) = on_screen_problem(&on, wanted, when) {
+                    say(&format!("failed: {problem}"));
+                    finish(&dir, EXIT_ON_SCREEN);
+                }
+                let reads: Vec<(&str, Option<crate::privacy::share::Read>)> = labels.iter().map(|label| (*label, crate::privacy::read_flag(&app, label))).collect();
+                if let Some(problem) = windows_capture_problem(&reads, supported) {
+                    say(&format!("failed: {when}: {problem}"));
+                    finish(&dir, EXIT_CAPTURE_POLICY);
+                }
+                reads.iter().map(|(l, r)| format!("{l} {r:?}")).collect::<Vec<_>>().join(", ")
+            };
+            // As the pointer going over them and away does it, and a press in the card's field.
+            let change = || {
+                for on in [true, false, true, false] {
+                    for window in overlay::WINDOWS.iter().filter_map(|label| app.get_webview_window(label)) {
+                        let _ = overlay::styles::click_through(&window, !on);
+                        let _ = overlay::styles::keyboard_by_press(&window, on);
+                    }
+                }
+            };
+            check(true, "after they were shown");
+            change();
+            check(true, "after clicks went to them and through them");
+            match keyboard_of_the_card(&app) {
+                Ok(told) => say(&told),
+                Err(problem) => {
+                    say(&format!("failed: {problem}"));
+                    finish(&dir, EXIT_ON_SCREEN);
+                }
             }
-            say(&format!("ok: every window's display affinity is the capture policy's ({})", reads.iter().map(|(l, r)| format!("{l} {r:?}")).collect::<Vec<_>>().join(", ")));
+            crate::privacy::set_hidden(&app, crate::privacy::HideReason::Person, true);
+            check(false, "after they were put away");
+            change();
+            check(false, "put away, after a change of clicks and keyboard");
+            crate::privacy::set_hidden(&app, crate::privacy::HideReason::Person, false);
+            let reads = check(true, "after they came back");
+            say(&format!("ok: Windows has every window on the screen, off it once put away and on it again, whatever changed meanwhile; every window's display affinity is the capture policy's ({reads})"));
         }
         let _ = std::fs::remove_dir_all(&dir);
         app.exit(0);
@@ -493,6 +542,42 @@ pub fn drive(app: tauri::AppHandle) {
     if let Err(e) = watcher {
         say(&format!("failed: the watcher could not start: {e}"));
     }
+}
+
+/// Windows: a press on the card's field brings the card in front, so that typing goes to it, and leaving the field brings
+/// back the window that was there. Asked from EchoLedger's main window in front: Windows lets only the program in front
+/// do it (a person's press counts as that, and there is none here), so with another program in front it is not measured.
+#[cfg(windows)]
+fn keyboard_of_the_card(app: &tauri::AppHandle) -> Result<String, String> {
+    use tauri::Manager;
+    let own = |label: &str| app.get_webview_window(label).and_then(|w| w.hwnd().ok()).map(|own| own.0 as isize);
+    let (Some(main), Some(card)) = (own(crate::lifecycle::MAIN), own(overlay::ASSIST)) else { return Err("the main window or the card could not be read".into()) };
+    let in_front = |window: isize| {
+        let asked = Instant::now();
+        loop {
+            // SAFETY: it takes nothing and answers a handle, null for none.
+            if unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() }.0 as isize == window {
+                return true;
+            }
+            if asked.elapsed() > 2 * ON_SCREEN_AFTER {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+    let _ = app.get_webview_window(crate::lifecycle::MAIN).map(|window| window.set_focus());
+    if !in_front(main) {
+        return Ok("  the main window did not come in front here: the keyboard of the card is not measured".into());
+    }
+    overlay::keyboard::set(app, true);
+    if !in_front(card) {
+        return Err("a press on the card's field did not bring the card in front: typing would go to another window".into());
+    }
+    overlay::keyboard::set(app, false);
+    if !in_front(main) {
+        return Err("leaving the card's field did not bring back the window that was in front".into());
+    }
+    Ok("ok: a press on the card's field gives the card the keyboard, and leaving it gives it back".into())
 }
 
 /// Whether an exception that the system throws on a worker of the runtime can be caught, as the web view library does for
@@ -744,7 +829,34 @@ mod tests {
         // One that cannot (before 2004, or session 0): only the windows the policy hides are left out of the check.
         assert_eq!(windows_capture_problem(&[("overlay", Some(Shown)), ("assist", Some(Shown))], false), None);
         assert!(windows_capture_problem(&[("overlay", Some(Shown)), ("pill", Some(Hidden))], false).unwrap().starts_with("recording controls"), "the shown ones are still checked");
+        // Every wrong one is named, not the first alone.
+        let both = windows_capture_problem(&[("overlay", Some(Shown)), ("assist", Some(Shown))], true).unwrap();
+        assert!(both.contains("captions: ") && both.contains("; Live Assist card: "), "{both}");
         assert!(![EXIT_WINDOW_FAILED, EXIT_TIMED_OUT, EXIT_MAC_APP, EXIT_STALLED, EXIT_PERMISSIONS_HUNG, EXIT_CHECK_FAILED, EXIT_CHECK_SKIPPED, EXIT_CHECK_BROKEN].contains(&EXIT_CAPTURE_POLICY), "its own code");
+    }
+
+    #[test]
+    fn the_windows_smoke_test_asks_windows_whether_each_window_is_on_the_screen() {
+        assert_eq!(on_screen_problem(&[(MAIN, Some(true)), ("overlay", Some(true))], true, "after they were shown"), None);
+        // The captions and the card as they were from November to December 2026: built, drawn, and hidden.
+        let gone = on_screen_problem(&[(MAIN, Some(true)), ("overlay", Some(false)), ("assist", Some(false)), ("pill", Some(true))], true, "after they were shown");
+        assert_eq!(gone.unwrap(), "not on the screen after they were shown: overlay, assist");
+        // The recording controls put away, then back by a change of their style.
+        let back = on_screen_problem(&[("overlay", Some(false)), ("pill", Some(true))], false, "after they were put away");
+        assert_eq!(back.unwrap(), "still on the screen after they were put away: pill");
+        assert!(on_screen_problem(&[("overlay", None)], true, "").is_some() && on_screen_problem(&[("overlay", None)], false, "").is_some(), "one that could not be asked is no yes");
+        let others = [EXIT_WINDOW_FAILED, EXIT_TIMED_OUT, EXIT_MAC_APP, EXIT_STALLED, EXIT_PERMISSIONS_HUNG, EXIT_CHECK_FAILED, EXIT_CHECK_SKIPPED, EXIT_CHECK_BROKEN, EXIT_CAPTURE_POLICY, EXIT_STACK];
+        assert!(!others.contains(&EXIT_ON_SCREEN));
+        // Asked on the built app, on the screen and put away, each time after the changes too.
+        let code = include_str!("smoke.rs");
+        let steps = [
+            "check(true, \"after they were shown\");\n            change();\n            check(true,",
+            "HideReason::Person, true);\n            check(false, \"after they were put away\");\n            change();\n            check(false,",
+            "HideReason::Person, false);\n            let reads = check(true,",
+        ];
+        for step in steps {
+            assert_eq!(code.matches(step).count(), 1, "{step}");
+        }
     }
 
     /// The main window as a Mac builds it: tao's class (KVO's once its content is in), titled, closable, miniaturizable,
