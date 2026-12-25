@@ -157,6 +157,27 @@ it('answers a retry of the same send with the first submission, and anything els
     expect(RequestLink::acrossPeople()->sole()->submissions)->toBe(2);
 });
 
+it('takes no more files on a send once it made its submission, and still answers its retry', function () {
+    $sent = submitUpload($this, 'Scope of work', 'scope.txt');
+    $waiting = submitUpload($this, 'Invoice', 'invoice.txt', finish: false);
+    submitPost($this, ['upload_ids' => [$sent]])->assertCreated();
+
+    // A new file, a chunk or a finish on that send: "Send more" starts a new send.
+    app('auth')->forgetGuards();
+    $page = $this->withHeaders(['Authorization' => '', RequestSends::HEADER => $this->sendToken]);
+    $page->postJson($this->path.'/files', ['name' => 'more.txt', 'size' => 4, 'sha256' => hash('sha256', 'more')])
+        ->assertStatus(409)->assertJsonPath('code', 'already_sent');
+    $this->call('POST', $this->path.'/files/'.$waiting.'/chunks/0', [], [], [], ['CONTENT_TYPE' => 'application/octet-stream', 'HTTP_ACCEPT' => 'application/json',
+        'HTTP_UPLOAD_CHUNK_SHA256' => hash('sha256', 'Invoice'), 'HTTP_SEND_TOKEN' => $this->sendToken], 'Invoice')
+        ->assertStatus(409)->assertJsonPath('code', 'already_sent');
+    $page->postJson($this->path.'/files/'.$waiting.'/complete')->assertStatus(409)->assertJsonPath('code', 'already_sent');
+    expect(RequestUpload::query()->count())->toBe(2)->and(RequestUpload::query()->findOrFail($waiting)->received_chunks)->toBe([]);
+
+    submitPost($this, ['upload_ids' => [$sent]])->assertOk();
+    $this->sendToken = submitNewSend($this);
+    submitUpload($this, 'more', 'more.txt');
+});
+
 it('needs the flag and the send token', function () {
     submitPost($this, ['message_html' => '<p>Hi</p>'], 'not-a-send-token')->assertForbidden()->assertJsonPath('code', 'send_token_invalid');
 

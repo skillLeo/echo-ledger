@@ -14,6 +14,7 @@ use App\Models\Workspace;
 use App\Services\Accounts\AccountEraser;
 use App\Services\InterfaceFlags;
 use App\Services\SettingsRepository;
+use App\Services\Sharing\RequestLinks;
 use App\Services\Sharing\RequestSends;
 use App\Services\Storage\RecordingFiles;
 use App\Services\TempFileSweeper;
@@ -74,6 +75,15 @@ function heldSend(object $test, string $bytes, string $name, array $extra = []):
     }
 
     return $test->withHeaders([RequestSends::HEADER => $test->sendToken])->postJson($test->path.'/files/'.$start->json('upload_id').'/complete');
+}
+
+/** One chunk of [$bytes] for the upload [$start] began. */
+function heldChunk(object $test, TestResponse $start, string $bytes, int $index): TestResponse
+{
+    $chunk = substr($bytes, $index * $start->json('chunk_size'), $start->json('chunk_size'));
+
+    return $test->call('POST', $test->path.'/files/'.$start->json('upload_id').'/chunks/'.$index, [], [], [], ['CONTENT_TYPE' => 'application/octet-stream',
+        'HTTP_ACCEPT' => 'application/json', 'HTTP_UPLOAD_CHUNK_SHA256' => hash('sha256', $chunk), 'HTTP_SEND_TOKEN' => $test->sendToken], $chunk);
 }
 
 function heldWav(int $bytes = 300_000): string
@@ -183,6 +193,39 @@ it('erases a finished file whose send was never sent once the send token ends', 
     app(TempFileSweeper::class)->sweep();
     expect(RequestUpload::query()->sole())->status->toBe('failed')->path->toBeNull()
         ->and(app(RecordingFiles::class)->exists($path))->toBeFalse();
+});
+
+it('erases a file still coming once its send token ends, even one sent to a moment before', function () {
+    $doc = str_repeat('Scope of work. ', 40_000);
+    $start = heldStart($this, $doc, 'scope.txt')->assertCreated();
+    $this->travel(RequestSends::HOURS - 1)->hours();
+    heldChunk($this, $start, $doc, 0)->assertOk();
+    $upload = RequestUpload::query()->sole();
+    expect(app(RecordingFiles::class)->namesIn($upload->partsDirectory()))->toHaveCount(1);
+
+    $this->travel(61)->minutes();
+    app(TempFileSweeper::class)->sweep();
+    expect($upload->refresh())->status->toBe('failed')->error->toBe(RequestLinks::ABANDONED)
+        ->and(app(RecordingFiles::class)->namesIn($upload->partsDirectory()))->toBe([]);
+});
+
+it('holds room for a file still coming only as its bytes come, and checks each chunk against what is left', function () {
+    $doc = str_repeat('Scope of work. ', 40_000);
+    Plan::personal()->update(['storage_bytes' => strlen($doc) + 1000]);
+    // Starts alone hold no room: a second file as large is still started.
+    $first = heldStart($this, $doc, 'scope.txt')->assertCreated();
+    $second = heldStart($this, $doc.'!', 'scope-2.txt')->assertCreated();
+
+    foreach ($first->json('missing_chunks') as $index) {
+        heldChunk($this, $first, $doc, $index)->assertOk();
+    }
+    $this->withHeaders([RequestSends::HEADER => $this->sendToken])->postJson($this->path.'/files/'.$first->json('upload_id').'/complete')
+        ->assertOk()->assertJsonPath('status', 'ready');
+
+    // The first file now holds its room: the second one's bytes no longer fit, and none of them is kept.
+    heldChunk($this, $second, $doc.'!', 0)->assertStatus(507)->assertJsonPath('code', 'storage_full');
+    expect(RequestUpload::query()->findOrFail($second->json('upload_id')))->received_chunks->toBe([])
+        ->and(app(RecordingFiles::class)->namesIn(RequestUpload::query()->findOrFail($second->json('upload_id'))->partsDirectory()))->toBe([]);
 });
 
 it('counts a held file in the link\'s files and leaves the files page of a link without the flag as it was', function () {

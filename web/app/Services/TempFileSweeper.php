@@ -73,9 +73,12 @@ final class TempFileSweeper
     {
         $ended = RequestLink::acrossPeople()
             ->where(fn ($q) => $q->whereNotNull('revoked_at')->orWhere('expires_at', '<=', now()))->select('id');
+        $expired = RequestSend::query()->where('expires_at', '<=', now())->select('id');
         $abandoned = RequestUpload::query()->where('status', 'uploading')
             ->where(fn ($q) => $q->where('updated_at', '<', now()->subHours(RequestLinks::ABANDONED_HOURS))
-                ->orWhere(fn ($q) => $q->where('updated_at', '<', $cutoff)->whereIn('request_link_id', $ended)))
+                ->orWhere(fn ($q) => $q->where('updated_at', '<', $cutoff)->whereIn('request_link_id', $ended))
+                // A message page's file still coming once its send token has ended: it can no longer be sent.
+                ->orWhereIn('request_send_id', $expired))
             ->orderBy('updated_at')->limit(self::REQUEST_UPLOADS_PER_RUN)->get();
 
         $removed = 0;
@@ -89,7 +92,7 @@ final class TempFileSweeper
         }
         // Since 2.0.0-cc: a message page's finished files whose send was never sent, once its token has ended.
         $unsent = RequestUpload::query()->where('status', 'ready')->whereNotNull('path')->whereNull('request_submission_id')
-            ->whereIn('request_send_id', RequestSend::query()->where('expires_at', '<=', now())->select('id'))
+            ->whereIn('request_send_id', $expired)
             ->orderBy('updated_at')->limit(self::REQUEST_UPLOADS_PER_RUN)->get();
         foreach ($unsent as $upload) {
             try {

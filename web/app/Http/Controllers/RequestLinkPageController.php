@@ -9,6 +9,7 @@ use App\Http\Middleware\SecurityHeaders;
 use App\Jobs\FileRequestSubmissionJob;
 use App\Models\RequestLink;
 use App\Models\RequestSend;
+use App\Models\RequestSubmission;
 use App\Models\RequestUpload;
 use App\Models\User;
 use App\Services\Accounts\Turnstile;
@@ -168,6 +169,7 @@ final class RequestLinkPageController extends Controller
                 'part' => ['nullable', 'string', 'in:voice_note,screenshot'],
                 'duration_ms' => ['nullable', 'integer', 'min:0'],
             ], ['size.min' => 'This file is empty.']);
+            self::stillOpen($send);
             /** @var array{name: string, size: int, sha256: string, type?: string|null, part?: string|null, duration_ms?: int|null} $data */
             $upload = $this->links->start($link, $data, $send);
 
@@ -223,8 +225,17 @@ final class RequestLinkPageController extends Controller
         }
     }
 
+    /** A send that made its submission takes no more files (`409 already_sent`): "Send more" starts a new send. */
+    private static function stillOpen(?RequestSend $send): void
+    {
+        if ($send !== null && RequestSubmission::acrossPeople()->where('request_send_id', $send->id)->exists()) {
+            throw new ApiError(409, 'already_sent', 'This message was sent already. Open the page again to send more.');
+        }
+    }
+
     private function upload(RequestLink $link, ?RequestSend $send, string $id): RequestUpload
     {
+        self::stillOpen($send);
         $upload = $link->uploads()->where('request_send_id', $send?->id)->find($id);
         if (! $upload instanceof RequestUpload) {
             throw new ApiError(404, 'not_found', 'This upload is not here.');

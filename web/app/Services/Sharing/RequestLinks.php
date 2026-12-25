@@ -273,12 +273,18 @@ final class RequestLinks
     private function assertRoom(RequestLink $link, int $incoming): void
     {
         $links = RequestLink::acrossPeople()->where('workspace_id', $link->workspace_id)->select('id');
+        $alive = fn ($q) => $q->where('status', 'uploading')->where('updated_at', '>=', now()->subHours(self::ABANDONED_HOURS));
         $coming = (int) RequestUpload::query()->whereIn('request_link_id', $links)
-            ->where(fn ($q) => $q->where(fn ($q) => $q->where('status', 'uploading')->where('updated_at', '>=', now()->subHours(self::ABANDONED_HOURS)))
+            ->where(fn ($q) => $q->where(fn ($q) => $alive($q)->whereNull('request_send_id'))
                 // Since 2.0.0-cc: held on its upload for a send not sent yet (once sent, StorageMeter counts it).
                 ->orWhere(fn ($q) => $q->where('status', 'ready')->whereNotNull('path')->whereNull('request_submission_id')))
             ->whereNull('recording_id')
             ->sum('size_bytes');
+        // A message page's file still coming holds what has come of it, so starts alone hold no room; each chunk is
+        // checked as it comes instead (chunk()).
+        $coming += (int) RequestUpload::query()->whereIn('request_link_id', $links)->whereNotNull('request_send_id')->where($alive)
+            ->get(['size_bytes', 'chunk_size_bytes', 'received_chunks'])
+            ->sum(fn (RequestUpload $held): int => min($held->size_bytes, count($held->received_chunks ?? []) * $held->chunk_size_bytes));
         try {
             app(PlanLimits::class)->assertStorage($link->workspace_id, $coming + $incoming, (int) $link->user_id);
         } catch (ApiError $e) {
@@ -479,6 +485,9 @@ final class RequestLinks
         $bytes = (string) stream_get_contents($body, $expected + 1);
         if (strlen($bytes) !== $expected || ! hash_equals(strtolower($sha256), hash('sha256', $bytes))) {
             throw new ApiError(422, 'validation_failed', 'The chunk does not match its size or checksum. Send it again.');
+        }
+        if ($upload->request_send_id !== null && ! in_array($index, $upload->received_chunks ?? [], true)) {
+            $this->assertRoom($upload->link, $expected);
         }
         app(RecordingFiles::class)->putPart($upload->partsDirectory().'/'.$index.'.part', $bytes);
         $head = substr($bytes, 0, self::SNIFF_BYTES);
