@@ -16,6 +16,7 @@ use Filament\Resources\RelationManagers\RelationManager;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Model;
 
 /**
  * The people at a client (since v1.2): a recording whose caller has one of these names or phone numbers is filed under
@@ -27,14 +28,20 @@ class ContactsRelationManager extends RelationManager
 
     protected static ?string $title = 'Contacts';
 
+    /** In the console's language, on the tab and above the list. */
+    public static function getTitle(Model $ownerRecord, string $pageClass): string
+    {
+        return __('Contacts');
+    }
+
     public function form(Schema $schema): Schema
     {
         return $schema->components([
-            TextInput::make('name')->required()->maxLength(120)
-                ->helperText('As it shows on calls: the WhatsApp name or the name in your phone.'),
-            TextInput::make('phone')->tel()->maxLength(40)->helperText('Any format: +92 300 1234567 and 0300-1234567 match.'),
-            TextInput::make('email')->email()->maxLength(190)->helperText('Matches calendar invitations.'),
-            Select::make('language')->label('Language')->options(LanguageChoice::selectOptions())->placeholder("The project's language")
+            TextInput::make('name')->label(__('Name'))->required()->maxLength(120)
+                ->helperText(__('As it shows on calls: the WhatsApp name or the name in your phone.')),
+            TextInput::make('phone')->label(__('Phone'))->tel()->maxLength(40)->helperText(__('Any format: +92 300 1234567 and 0300-1234567 match.')),
+            TextInput::make('email')->label(__('Email'))->email()->maxLength(190)->helperText(__('Matches calendar invitations.')),
+            Select::make('language')->label(__('Language'))->options(LanguageChoice::selectOptions())->placeholder(__("The project's language"))
                 ->dehydrateStateUsing(fn (?string $state): ?string => LanguageChoice::normalize($state)),
         ]);
     }
@@ -42,16 +49,17 @@ class ContactsRelationManager extends RelationManager
     public function table(Table $table): Table
     {
         return $table
+            ->modelLabel(__('contact'))->pluralModelLabel(__('contacts'))
             ->recordTitleAttribute('name')
             ->defaultSort('name')
             ->columns([
-                TextColumn::make('name')->searchable()->weight('medium'),
-                TextColumn::make('phone')->searchable()->placeholder('—'),
-                TextColumn::make('email')->searchable()->placeholder('—'),
-                TextColumn::make('language')->formatStateUsing(fn (?string $state): string => $state === null ? '—' : LanguageChoice::label($state))->placeholder('—'),
+                TextColumn::make('name')->label(__('Name'))->searchable()->weight('medium'),
+                TextColumn::make('phone')->label(__('Phone'))->searchable()->placeholder('—'),
+                TextColumn::make('email')->label(__('Email'))->searchable()->placeholder('—'),
+                TextColumn::make('language')->label(__('Language'))->formatStateUsing(fn (?string $state): string => $state === null ? '—' : __(LanguageChoice::label($state)))->placeholder('—'),
             ])
-            ->headerActions([CreateAction::make()->label('Add contact')])
+            ->headerActions([CreateAction::make()->label(__('Add contact'))->modalHeading(__('Add contact'))])
             ->recordActions([EditAction::make(), DeleteAction::make()])
-            ->toolbarActions([BulkActionGroup::make([DeleteBulkAction::make()])]);
+            ->toolbarActions([BulkActionGroup::make([DeleteBulkAction::make()->modalHeading(__('Delete selected contacts'))])]);
     }
 }
