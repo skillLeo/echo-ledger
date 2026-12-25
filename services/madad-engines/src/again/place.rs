@@ -1,0 +1,398 @@
+//! One doubtful place of a line, and what an engine's answer says about it.
+//!
+//! An engine that hears more of the call writes more. So its answer is lined up with the line first, word by word, and
+//! only what stands at the place counts ([`heard_at`]). When the words around the place are not there, the answer is no
+//! vote: a cut answer never says "nobody said it".
+
+use std::fmt;
+use std::ops::Range;
+
+use madad_core::compare::{Doubt, TOO_DIFFERENT, nearly, same, sounds_like_another, two_ears};
+use madad_core::difflib::SequenceMatcher;
+use madad_core::key_facts::{Fact, language, read, wrong_script};
+use madad_core::names::sounds;
+use madad_core::settle::alike;
+use madad_core::text::{Token, arabic_letters, slice, tokens};
+
+use crate::clip::Clip;
+use crate::engine::Pending;
+use crate::judge::GAP;
+
+/// The person who speaks: each has a track of sound of its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Side {
+    Me,
+    Them,
+}
+
+/// The sound of the call, as long as it is kept.
+pub trait Clips: Send + Sync {
+    /// One person's sound between two moments of the call. The ends may be shorter where the call has no sound (yet).
+    /// `None`: the sound of the line is gone.
+    fn clip(&self, side: Side, from_ms: i64, to_ms: i64) -> Pending<'_, Option<Clip>>;
+}
+
+/// What one engine heard of the line.
+#[derive(Clone, PartialEq)]
+pub struct Ear {
+    /// The engine's family ([`crate::Info::family`]). Engines of one family make the same mistakes: they are one vote.
+    pub family: String,
+    /// The whole line as it wrote it.
+    pub text: String,
+    /// What stands at the place, with its position in `text`. `None`: this ear did not hear it.
+    pub fact: Option<Fact>,
+}
+
+impl fmt::Debug for Ear {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Ear({}, {})", self.family, if self.fact.is_some() { "heard" } else { "not there" })
+    }
+}
+
+/// One doubtful place: the line, both readings and who heard them. There is no field for what the person's file says,
+/// and there must never be one: the file knows what was agreed, not what was said now.
+#[derive(Clone, PartialEq)]
+pub struct Place {
+    pub line_id: String,
+    pub side: Side,
+    /// The line in the call, in milliseconds.
+    pub start_ms: i64,
+    pub end_ms: i64,
+    /// `ar`, `ur`, `en`, ... (also `ar-AE`, `ur-Latn`, `ar-mixed`).
+    pub language: String,
+    pub english_inside: bool,
+    /// Its words stand on the screen.
+    pub ear1: Ear,
+    /// `None`: no second ear has answered yet.
+    pub ear2: Option<Ear>,
+    /// The two readings are easily taken for each other (7 and 9, 15 and 50). [`sound_alike`] gives the careful answer.
+    pub sounds_alike: bool,
+    /// Nobody sees the check unless an engine hears something else: both ears agree, but ear 1 was not sure.
+    pub quiet: bool,
+    /// 1, and one more each time the user asks to listen again.
+    pub round: u32,
+}
+
+impl fmt::Debug for Place {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Place")
+            .field("side", &self.side)
+            .field("ms", &(self.end_ms.saturating_sub(self.start_ms)))
+            .field("language", &self.language)
+            .field("ear1", &self.ear1)
+            .field("ear2", &self.ear2)
+            .field("sounds_alike", &self.sounds_alike)
+            .field("quiet", &self.quiet)
+            .field("round", &self.round)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Whether one of the two readings sounds like some other value. More than is needed: 7,000 and 12,000 do not sound
+/// alike, but 7,000 sounds like 9,000. A place that is taken for such a pair needs one more vote, never one less.
+pub fn sound_alike(first: Option<&Fact>, second: Option<&Fact>, lang: &str) -> bool {
+    first.into_iter().chain(second).any(|fact| sounds_like_another(fact, lang))
+}
+
+/// The sound around a line that ear 2 heard; the longer clip has [`MORE_MS`] more on both sides.
+const AROUND_MS: i64 = 300;
+const MORE_MS: i64 = 1_500;
+/// The longest clip that leaves, with the sound around it. Somebody who speaks for minutes without a pause makes one long
+/// line, and nobody may hear all of that for one price.
+const LONGEST_MS: i64 = 30_000;
+
+impl Place {
+    /// The same line at the place of `doubt`: what each ear heard there.
+    pub fn at(mut self, doubt: &Doubt) -> Self {
+        self.sounds_alike = sound_alike(doubt.first.as_ref(), doubt.second.as_ref(), &self.language);
+        self.ear1.fact = doubt.first.clone();
+        if let Some(ear2) = &mut self.ear2 {
+            ear2.fact = doubt.second.clone();
+        }
+        self
+    }
+
+    /// The sound of the line, with more around it for a longer clip.
+    pub(super) fn sound(&self, longer: bool) -> (i64, i64) {
+        let around = if longer { AROUND_MS + MORE_MS } else { AROUND_MS };
+        (self.start_ms.saturating_sub(around).max(0), self.end_ms.saturating_add(around))
+    }
+
+    pub(super) fn is_too_long(&self) -> bool {
+        let (from, to) = self.sound(true);
+        to.saturating_sub(from) > LONGEST_MS
+    }
+
+    /// An ordinary word is no fact: when it stays open there is no question.
+    pub(super) fn is_ordinary(&self) -> bool {
+        self.facts().next().is_some_and(|(_, fact)| fact.kind == "word")
+    }
+
+    fn ears(&self) -> impl Iterator<Item = &Ear> {
+        std::iter::once(&self.ear1).chain(&self.ear2)
+    }
+
+    /// The ears that heard something at the place, with what they heard.
+    fn facts(&self) -> impl Iterator<Item = (&Ear, &Fact)> {
+        self.ears().filter_map(|ear| Some((ear, ear.fact.as_ref()?)))
+    }
+}
+
+/// Which readings are one and the same.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Sameness<'a> {
+    lang: &'a str,
+    /// The two readings of the place are nearly the same word ("Samir", "Samira"): then only the same letters count.
+    letters: bool,
+}
+
+impl<'a> Sameness<'a> {
+    pub(super) fn of(place: &'a Place) -> Self {
+        let lang = language(&place.language);
+        let mut facts = place.facts().map(|(_, fact)| fact);
+        let letters = facts.next().zip(facts.next()).is_some_and(|(one, two)| is_words(one) && one.text != two.text && spelled_alike(one, two, lang));
+        Sameness { lang, letters }
+    }
+
+    pub(super) fn same(self, one: &Fact, two: &Fact) -> bool {
+        if !is_words(one) && !is_words(two) {
+            return same(one, two);
+        }
+        is_words(one) && is_words(two) && (folded(one, self.lang) == folded(two, self.lang) || (!self.letters && spelled_alike(one, two, self.lang)))
+    }
+}
+
+/// Names and ordinary words are compared by their letters, everything else by its value.
+fn is_words(fact: &Fact) -> bool {
+    matches!(fact.kind.as_str(), "word" | "name")
+}
+
+fn folded(fact: &Fact, lang: &str) -> String {
+    joined(&tokens(&fact.text, lang))
+}
+
+fn joined(words: &[Token]) -> String {
+    words.iter().map(|token| token.word.as_str()).collect::<Vec<_>>().join(" ")
+}
+
+/// The same word with another ending, or the same name in two spellings or alphabets.
+fn spelled_alike(one: &Fact, two: &Fact, lang: &str) -> bool {
+    let name = || {
+        let sound = sounds(&one.text);
+        one.kind == "name" && !sound.is_empty() && sound == sounds(&two.text) && !(arabic_letters(&one.text) && arabic_letters(&two.text))
+    };
+    nearly(&folded(one, lang), &folded(two, lang)) || name()
+}
+
+/// Why an answer is no vote.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum NoVote {
+    /// It heard no words.
+    Empty,
+    /// It wrote in the letters of another language.
+    WrongLetters,
+    /// It heard other words, or both readings, or not what stands around the place.
+    Elsewhere,
+}
+
+impl NoVote {
+    pub(super) fn name(self) -> &'static str {
+        match self {
+            NoVote::Empty => "empty",
+            NoVote::WrongLetters => "wrong_letters",
+            NoVote::Elsewhere => "elsewhere",
+        }
+    }
+}
+
+/// What an engine that wrote `text` heard at the place. `Ok(None)`: it heard the words around it, and nothing there.
+pub(super) fn heard_at(place: &Place, text: &str) -> Result<Option<Fact>, NoVote> {
+    let lang = language(&place.language);
+    let all = tokens(text, lang);
+    if all.is_empty() {
+        return Err(NoVote::Empty);
+    }
+    if wrong_script(text, lang) {
+        return Err(NoVote::WrongLetters);
+    }
+    let chars: Vec<char> = text.chars().collect();
+    let mut best: Option<(f64, &Ear, &Fact, Range<usize>)> = None;
+    for (ear, fact) in place.facts() {
+        let piece = cut(&tokens(&ear.text, lang), &all, text, lang);
+        let near = alike(&ear.text, &slice(&chars, piece.start, piece.end), lang);
+        if best.as_ref().is_none_or(|(so_far, ..)| near > *so_far) {
+            best = Some((near, ear, fact, piece));
+        }
+    }
+    let (near, ear, fact, piece) = best.ok_or(NoVote::Elsewhere)?;
+    if near < TOO_DIFFERENT {
+        return Err(NoVote::Elsewhere);
+    }
+    let own = slice(&chars, piece.start, piece.end);
+    let vote = if is_words(fact) { words_at(ear, fact, &own, lang)? } else { fact_at(ear, fact, &own, lang)? };
+    if vote.is_none() {
+        // At the edge of the line: only an engine that went on past it knows that nothing was there. A cut answer does not.
+        let line = tokens(&ear.text, lang);
+        let at = span(&line, fact).ok_or(NoVote::Elsewhere)?;
+        let more_before = all.first().is_some_and(|word| word.start < piece.start);
+        let more_after = all.last().is_some_and(|word| word.end > piece.end);
+        if (at.start == 0 && !more_before) || (at.end == line.len() && !more_after) {
+            return Err(NoVote::Elsewhere);
+        }
+    }
+    if is_words(fact) {
+        return Ok(vote);
+    }
+    // "15 percent?" "No, 50 percent": both readings are in the longer clip, and nobody knows which one is the place
+    let other_reading = |f: &Fact| place.facts().any(|(_, reading)| same(f, reading)) && vote.as_ref().is_none_or(|v| !same(f, v));
+    let outside = |f: &Fact| f.end <= piece.start as i64 || f.start >= piece.end as i64;
+    if fact.kind != "not" && read(text, Some(lang)).iter().any(|f| outside(f) && other_reading(f)) {
+        return Err(NoVote::Elsewhere);
+    }
+    Ok(vote)
+}
+
+/// The characters of `text` that belong to the line: the run of words that is nearest to it. Never the half of a number.
+fn cut(line: &[Token], all: &[Token], text: &str, lang: &str) -> Range<usize> {
+    // For each word of `all`: how many words differ when the line ends there, and where it then begins.
+    let mut row: Vec<(usize, usize)> = (0..=all.len()).map(|at| (0, at)).collect();
+    for (i, own) in line.iter().enumerate() {
+        let mut before = row[0];
+        row[0] = (i + 1, 0);
+        for (j, there) in all.iter().enumerate() {
+            let (left, up) = (row[j], row[j + 1]);
+            let differs = usize::from(own.word != there.word);
+            // The first of the best ones: another word at the edge of the line belongs to it.
+            let ways = [(before.0 + differs, before.1), (left.0 + 1, left.1), (up.0 + 1, up.1)];
+            row[j + 1] = ways.into_iter().min_by_key(|way| way.0).unwrap_or(ways[0]);
+            before = up;
+        }
+    }
+    let end = (0..row.len()).rev().min_by_key(|at| row[*at].0).unwrap_or(0);
+    let (Some(first), Some(last)) = (all.get(row[end].1), end.checked_sub(1).and_then(|at| all.get(at))) else {
+        return 0..0;
+    };
+    let mut piece = first.start..last.end.max(first.start);
+    for fact in read(text, Some(lang)) {
+        let (Ok(start), Ok(stop)) = (usize::try_from(fact.start), usize::try_from(fact.end)) else { continue };
+        if start < piece.end && stop > piece.start {
+            piece = piece.start.min(start)..piece.end.max(stop);
+        }
+    }
+    piece
+}
+
+/// The fact that stands in `heard` where `fact` stands in the ear's text.
+fn fact_at(ear: &Ear, fact: &Fact, heard: &str, lang: &str) -> Result<Option<Fact>, NoVote> {
+    let lined = two_ears(&ear.text, heard, lang);
+    let here = |f: &Fact| f.kind == fact.kind && (f.start, f.end) == (fact.start, fact.end);
+    if let Some(doubt) = lined.doubts.iter().find(|doubt| doubt.first.as_ref().is_some_and(here)) {
+        return match &doubt.second {
+            Some(other) => Ok(Some(other.clone())),
+            // Not there: only when the words before and after it are.
+            None => between(ear, fact, heard, lang).map(|_| None).ok_or(NoVote::Elsewhere),
+        };
+    }
+    if let Some(own) = lined.first.iter().find(|f| here(f))
+        && let Some((_, partner)) = lined.pairs.iter().find(|(uid, _)| *uid == own.uid)
+    {
+        // Beside itself: the other one heard the same words.
+        return Ok(Some(lined.second.iter().find(|f| f.uid == *partner).unwrap_or(fact).clone()));
+    }
+    // The words make no fact there (a code with letters, "unavailable"): they must be the same ones.
+    match words_at(ear, fact, heard, lang)? {
+        Some(words) if folded(&words, lang) == folded(fact, lang) => Ok(Some(fact.clone())),
+        _ => Err(NoVote::Elsewhere),
+    }
+}
+
+/// The words that stand in `heard` where `fact` stands in the ear's text.
+fn words_at(ear: &Ear, fact: &Fact, heard: &str, lang: &str) -> Result<Option<Fact>, NoVote> {
+    let (own, there) = between(ear, fact, heard, lang).ok_or(NoVote::Elsewhere)?;
+    let (Some(first), Some(last)) = (there.first(), there.last()) else {
+        return Ok(None);
+    };
+    if there.len() > own + 2 {
+        return Err(NoVote::Elsewhere);
+    }
+    let mut words = Fact::new(&fact.kind, joined(&there), None);
+    words.text = slice(&heard.chars().collect::<Vec<_>>(), first.start, last.end);
+    (words.start, words.end) = (first.start as i64, last.end as i64);
+    Ok(Some(words))
+}
+
+/// How many words `fact` has in the ear's text, and the words of `heard` between the same word before it and the same
+/// word after it. `None` when one of these two is not there.
+fn between(ear: &Ear, fact: &Fact, heard: &str, lang: &str) -> Option<(usize, Vec<Token>)> {
+    let (line, other) = (tokens(&ear.text, lang), tokens(heard, lang));
+    let own = span(&line, fact)?;
+    let words = |list: &[Token]| list.iter().map(|token| token.word.clone()).collect::<Vec<_>>();
+    let (a, b) = (words(&line), words(&other));
+    let blocks = SequenceMatcher::new(&a, &b).get_matching_blocks();
+    let partner = |at: usize| blocks.iter().find(|m| (m.a..m.a + m.size).contains(&at)).map(|m| m.b + (at - m.a));
+    let from = if own.start == 0 { 0 } else { partner(own.start - 1)? + 1 };
+    let to = if own.end == line.len() { other.len() } else { partner(own.end)? };
+    (from <= to).then(|| (own.len(), other[from..to].to_vec()))
+}
+
+/// The words of a line that a fact covers.
+fn span(line: &[Token], fact: &Fact) -> Option<Range<usize>> {
+    let start = line.iter().position(|token| token.end as i64 > fact.start)?;
+    let end = line.iter().rposition(|token| (token.start as i64) < fact.end)? + 1;
+    (start < end).then_some(start..end)
+}
+
+/// So many letters of the line go to a judge on each side of the place, in whole words. It refuses a long sentence.
+const AROUND: usize = 180;
+
+/// The two readings for a judge or for the question, and the ear's sentence with a gap where they stand.
+pub(super) struct Choices {
+    pub(super) sentence: String,
+    pub(super) a: String,
+    pub(super) b: String,
+}
+
+/// `None` when there are no two readings to choose from. A reading that is "not there" takes the word beside it: "not
+/// deliver" or "deliver".
+pub(super) fn choices(place: &Place, one: Option<&Fact>, two: Option<&Fact>) -> Option<Choices> {
+    let lang = language(&place.language);
+    let (ear, fact) = place.facts().next()?;
+    let line = tokens(&ear.text, lang);
+    let mut own = span(&line, fact)?;
+    let (mut before, mut after) = ("", "");
+    if one.is_none() || two.is_none() {
+        if let Some(next) = line.get(own.end) {
+            after = &next.text;
+            own.end += 1;
+        } else {
+            before = &line.get(own.start.checked_sub(1)?)?.text;
+            own.start -= 1;
+        }
+    }
+    let write = |reading: Option<&Fact>| {
+        let text = reading.map_or("", |fact| fact.text.trim());
+        [before, text, after].into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" ")
+    };
+    let chars: Vec<char> = ear.text.chars().collect();
+    let (start, end) = (line.get(own.start)?.start, line.get(own.end - 1)?.end);
+    let from = if start <= AROUND { 0 } else { line.iter().map(|word| word.start).find(|from| from + AROUND >= start)? };
+    let to = if chars.len() <= end + AROUND { chars.len() } else { line.iter().rev().map(|word| word.end).find(|to| *to <= end + AROUND)? };
+    let sentence = format!("{}{GAP}{}", slice(&chars, from, start), slice(&chars, end, to));
+    let (a, b) = (write(one), write(two));
+    (a != b && !a.is_empty() && !b.is_empty()).then_some(Choices { sentence, a, b })
+}
+
+/// "15% or 50%?" in the language of the line; "15%?" when there is only one to say.
+pub(super) fn question(place: &Place, one: Option<&Fact>, two: Option<&Fact>) -> String {
+    let (or, mark) = match language(&place.language) {
+        "ar" => ("أو", "؟"),
+        "ur" => ("یا", "؟"),
+        "ur-Latn" => ("ya", "?"),
+        "en" => ("or", "?"),
+        _ => ("/", "?"),
+    };
+    match choices(place, one, two) {
+        Some(Choices { a, b, .. }) => format!("{a} {or} {b}{mark}"),
+        None => format!("{}{mark}", one.or(two).map_or("", |fact| fact.text.trim())),
+    }
+}
