@@ -24,12 +24,19 @@ use crate::error::EngineError;
 use crate::http::{Auth, Http, file_part, json_part};
 use crate::info::{Build, Info, Kind, Region, Setup};
 use crate::price::{Price, Rate};
+use crate::privacy::{Deletes, Keeps, Privacy};
+use crate::quota::Quota;
 use crate::terms::TermRules;
 
 pub static INFO: Info = Info {
     id: "assemblyai-sync",
     kind: Kind::Engine,
     vendor: "AssemblyAI",
+    // Once the account has opted out. The account must be a paid one for that.
+    privacy: Privacy { keeps: Some(Keeps::Nothing), trains: Some(false), deletes: Some(Deletes::Nothing), on_our_page: true },
+    trains_unless_opted_out: true,
+    quota: Quota { a_minute: Some(200), ..Quota::UNKNOWN },
+    previews: &[],
     family: "assemblyai",
     models: &["universal-3-6-pro"],
     regions: &[

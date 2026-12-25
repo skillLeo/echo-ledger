@@ -1,4 +1,5 @@
-//! Microsoft's MAI-Transcribe-2.5 in Azure Speech: one request to the fast transcription API, one answer, with word times.
+//! Microsoft's MAI-Transcribe in Azure Speech: one request to the fast transcription API, one answer, with word times.
+//! MAI-Transcribe-2 is the usual model; 2.5 has to be named in the settings, and gets test sound only.
 //!
 //! Read on 25 Dec 2026:
 //! - <https://learn.microsoft.com/en-us/azure/ai-services/speech-service/mai-transcribe> (updated 16 Dec: the request,
@@ -14,7 +15,9 @@
 //! - <https://azure.microsoft.com/en-us/pricing/details/speech/> and the price list at <https://prices.azure.com>.
 //!
 //! What they say:
-//! - A public preview. 600 requests a minute and 100 hours of sound a day for one resource.
+//! - 2.5 is a public preview, and a preview may not get personal data. MAI-Transcribe-2 is released; it does not hear
+//!   Welsh, Croatian, Javanese, Burmese and Serbian, which 2.5 does.
+//! - 600 requests a minute and 100 hours of sound a day for one resource.
 //! - Sound and text are not stored after the answer, so there is nothing to delete.
 //! - `modelOptions` stands inside `enhancedMode`.
 //! - `locales` takes one language and is "a very strong hint". Two languages in one sentence are heard "automatically",
@@ -47,16 +50,22 @@ use crate::engine::{Answer, Call, Driver, Pending, Word, confidence, millis};
 use crate::error::EngineError;
 use crate::http::{Auth, Http, file_part};
 use crate::info::{Build, Info, Kind, Region, Setup};
-use crate::language::Language;
 use crate::price::{Price, Rate};
+use crate::privacy::{Deletes, Keeps, Privacy};
+use crate::quota::Quota;
 use crate::terms::TermRules;
 
 pub static INFO: Info = Info {
     id: "mai-2.5",
     kind: Kind::Engine,
     vendor: "Microsoft",
+    // No sentence on training was found that names Speech.
+    privacy: Privacy { keeps: Some(Keeps::Nothing), trains: None, deletes: Some(Deletes::Nothing), on_our_page: true },
+    trains_unless_opted_out: false,
+    quota: Quota { a_minute: Some(600), ..Quota::UNKNOWN },
+    previews: &["MAI-Transcribe-2.5"],
     family: "microsoft",
-    models: &["MAI-Transcribe-2.5", "MAI-Transcribe-2"],
+    models: &["MAI-Transcribe-2", "MAI-Transcribe-2.5"],
     regions: &[
         Region { name: "southeastasia", base: "https://southeastasia.api.cognitive.microsoft.com" },
         Region { name: "centralindia", base: "https://centralindia.api.cognitive.microsoft.com" },
@@ -68,11 +77,11 @@ pub static INFO: Info = Info {
         Region { name: "westus", base: "https://westus.api.cognitive.microsoft.com" },
         Region { name: "westus2", base: "https://westus2.api.cognitive.microsoft.com" },
     ],
-    // The list of 2.5; MAI-Transcribe-2 does not hear those in `ONLY_2_5`.
+    // What both models hear: the list of MAI-Transcribe-2.
     languages: &[
-        "af", "ar", "as", "az", "bg", "bn", "bs", "ca", "cs", "cy", "da", "de", "el", "en", "es", "et", "fa", "fi",
-        "fil", "fr", "gl", "gu", "he", "hi", "hr", "hu", "hy", "id", "is", "it", "ja", "jv", "kk", "kn", "ko", "lt",
-        "lv", "mk", "ml", "mr", "ms", "my", "nb", "ne", "nl", "or", "pa", "pl", "pt", "ro", "ru", "sk", "sl", "sr",
+        "af", "ar", "as", "az", "bg", "bn", "bs", "ca", "cs", "da", "de", "el", "en", "es", "et", "fa", "fi",
+        "fil", "fr", "gl", "gu", "he", "hi", "hu", "hy", "id", "is", "it", "ja", "kk", "kn", "ko", "lt",
+        "lv", "mk", "ml", "mr", "ms", "nb", "ne", "nl", "or", "pa", "pl", "pt", "ro", "ru", "sk", "sl",
         "sv", "sw", "ta", "te", "th", "tr", "uk", "ur", "vi", "yue", "zh",
     ],
     options: &[
@@ -90,20 +99,17 @@ pub static INFO: Info = Info {
     max_ms: 2 * 60 * 60 * 1000 - 1,
     keeps_copy: false,
     price: Price {
-        rate: Rate::Sound { per_hour: 100_000, min_billed_ms: 1_000, terms_per_hour: 0, per_term: 0 },
-        // Price list: prices.azure.com, which has no row for 2.5. The offer: a footnote on the pricing page, on MAI-Transcribe-2.
-        note: "2.5 in its preview, the price after it is not stated; MAI-Transcribe-2 is 0.54 USD an hour on the price list, \
-               with an offer until 2026-12-31; billed in steps of a second, of which only the first is counted here",
-        page: "https://techcommunity.microsoft.com/blog/azure-ai-foundry-blog/mai-transcribe-2-5-1-on-multilingual-accuracy-and-speed-at-0-10-per-hour-of-audi/4578746",
+        rate: Rate::Sound { per_hour: 540_000, min_billed_ms: 1_000, terms_per_hour: 0, per_term: 0 },
+        // From the price list at prices.azure.com. The offer: a footnote on this page.
+        note: "MAI-Transcribe-2 on the price list, with an offer until 2026-12-31; 2.5 is 0.10 USD an hour in its preview, so \
+               its cost is counted too high here; billed in steps of a second, of which only the first is counted",
+        page: "https://azure.microsoft.com/en-us/pricing/details/speech/",
         read_on: "2026-12-25",
     },
     build: Build::Engine(|setup| Arc::new(MaiTranscribe::new(setup))),
 };
 
 const PATH: &str = "/speechtotext/transcriptions:transcribe?api-version=2025-10-15";
-
-/// Heard by MAI-Transcribe-2.5 only.
-const ONLY_2_5: [&str; 5] = ["cy", "hr", "jv", "my", "sr"];
 
 /// The API's own examples have a comma as a word of its own. `%` or `$` is no such mark: it is spoken.
 const MARKS: &str = ".,;:!?…،؛؟۔";
@@ -189,10 +195,6 @@ fn words_of(phrase: Phrase) -> Option<Vec<Word>> {
 }
 
 impl Driver for MaiTranscribe {
-    fn hears(&self, language: &Language) -> bool {
-        self.model != "MAI-Transcribe-2" || !ONLY_2_5.contains(&language.code.as_str())
-    }
-
     fn send(&self, call: Call) -> Pending<'_, Result<Answer, EngineError>> {
         Box::pin(async move {
             let mut definition = json!({

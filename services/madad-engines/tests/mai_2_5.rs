@@ -63,7 +63,7 @@ async fn the_request_is_the_one_the_pages_describe() {
         json!({
             "enhancedMode": {
                 "enabled": true,
-                "model": "MAI-Transcribe-2.5",
+                "model": "MAI-Transcribe-2",
                 "modelOptions": {"timestamps": "word", "transcribeStyle": "verbatim"},
             },
             "locales": ["ar"],
@@ -97,7 +97,7 @@ async fn one_bare_language_goes_out_also_with_english_inside_and_no_names_send_n
             json!({
                 "enhancedMode": {
                     "enabled": true,
-                    "model": "MAI-Transcribe-2.5",
+                    "model": "MAI-Transcribe-2",
                     "modelOptions": {"timestamps": "word", "transcribeStyle": "verbatim"},
                 },
                 "locales": [locale],
@@ -122,20 +122,28 @@ async fn at_most_ten_names_go_out_the_likeliest_first() {
 }
 
 #[tokio::test]
-async fn the_settings_choose_the_model_and_the_older_one_hears_five_languages_less() {
+async fn the_released_model_is_the_usual_one_and_the_preview_has_to_be_named() {
     let vendor = PretendVendor::start().await;
     vendor.always(ROUTE, Reply::json(GOOD));
-    let older = vendor.engine_with("mai-2.5", &with_model("MAI-Transcribe-2"));
-    assert_eq!(older.hear(&clip(500), &Ask::new("ur", &[])).await.unwrap().model, "MAI-Transcribe-2");
-    assert_eq!(vendor.one(LINE).part("definition").json()["enhancedMode"]["model"], "MAI-Transcribe-2");
-
-    let newer = vendor.engine_with("mai-2.5", &with_model("MAI-Transcribe-2.5"));
-    for language in ["cy", "hr", "jv", "my", "sr"] {
-        let ask = Ask::new(language, &[]);
-        assert_eq!(older.hear(&clip(500), &ask).await.err(), Some(EngineError::Unsupported), "{language}");
-        assert_eq!(newer.hear(&clip(500), &ask).await.unwrap().model, "MAI-Transcribe-2.5", "{language}");
+    for (engine, model) in [
+        (vendor.engine("mai-2.5"), "MAI-Transcribe-2"),
+        (vendor.engine_with("mai-2.5", &with_model("MAI-Transcribe-2.5")), "MAI-Transcribe-2.5"),
+    ] {
+        assert_eq!(engine.hear(&clip(500), &Ask::new("ur", &[])).await.unwrap().model, model);
+        let sent = vendor.requests().pop().unwrap();
+        assert_eq!(sent.part("definition").json()["enhancedMode"]["model"], model);
     }
-    assert_eq!(vendor.requests().len(), 1 + 5, "nothing went out for a language the model does not hear");
+    assert_eq!(registry::info("mai-2.5").unwrap().previews, ["MAI-Transcribe-2.5"]);
+}
+
+#[tokio::test]
+async fn nothing_goes_out_in_a_language_only_the_preview_hears() {
+    let vendor = PretendVendor::start().await;
+    for language in ["cy", "hr", "jv", "my", "sr"] {
+        let heard = vendor.engine("mai-2.5").hear(&clip(500), &Ask::new(language, &[])).await;
+        assert_eq!(heard.err(), Some(EngineError::Unsupported), "{language}");
+    }
+    assert!(vendor.requests().is_empty());
 }
 
 #[tokio::test]
@@ -150,7 +158,7 @@ async fn the_phrases_become_one_text_and_one_list_of_words() {
         heard,
         Heard {
             engine: "mai-2.5",
-            model: "MAI-Transcribe-2.5",
+            model: "MAI-Transcribe-2",
             text: heard.text.clone(),
             words: vec![
                 word("السعر", 120, 480),
@@ -164,7 +172,7 @@ async fn the_phrases_become_one_text_and_one_list_of_words() {
             confidence: None, // the vendor's 0 is no confidence
             ms,
             billed_ms: 2_400,
-            cost_micro_usd: 67, // 2.4 s at 0.10 USD an hour, rounded up
+            cost_micro_usd: 360, // 2.4 s at 0.54 USD an hour
             terms_dropped: 0,
         }
     );
@@ -181,7 +189,7 @@ fn sure(confidences: &[Value]) -> Value {
     let phrases = confidences.iter().map(|confidence| {
         json!({"text": "جی", "words": [{"text": "جی", "offsetMilliseconds": 0, "durationMilliseconds": 90}], "confidence": confidence})
     });
-    json!({"combinedPhrases": [{"text": "جی"}], "phrases": phrases.collect::<Vec<_>>()})
+    json!({"combinedPhrases": [{"text": "جی ".repeat(confidences.len())}], "phrases": phrases.collect::<Vec<_>>()})
 }
 
 #[tokio::test]
@@ -213,7 +221,7 @@ async fn silence_is_an_answer_too() {
     ] {
         let silent = heard(&answer).await;
         assert_eq!((silent.text.as_str(), silent.words.len(), silent.confidence), ("", 0, None), "{answer}");
-        assert_eq!((silent.billed_ms, silent.cost_micro_usd), (1_000, 28), "a clip under a second is billed as one");
+        assert_eq!((silent.billed_ms, silent.cost_micro_usd), (1_000, 150), "a clip under a second is billed as one");
     }
 }
 
@@ -244,22 +252,27 @@ async fn a_text_that_stands_in_the_phrases_only_is_not_lost() {
 
 #[tokio::test]
 async fn a_mark_on_its_own_goes_to_the_word_before_and_strange_times_break_nothing() {
-    let word = |text: &str, offset: Value, duration: Value| json!({"text": text, "offsetMilliseconds": offset, "durationMilliseconds": duration});
-    let heard = heard(&json!({
-        "combinedPhrases": [{"text": "جی، 15 % ملے گا۔"}],
-        "phrases": [{"text": "جی، 15 % ملے گا۔", "words": [
-            word("جی", json!(-20), json!(110)),
-            word("،", json!(110), json!(10)),
-            word("15", json!(130), json!(200)),
-            word("%", json!(330), json!(90)),
-            word("ملے", json!(430), json!(-5)),
-            word("گا", json!(1e300), json!(1e300)),
-            word("۔", json!(0), json!(0)),
-        ]}],
-    }))
-    .await;
-    let words: Vec<_> = heard.words.iter().map(|word| (word.text.as_str(), word.start_ms, word.end_ms)).collect();
-    assert_eq!(words, [("جی،", 0, 110), ("15", 130, 330), ("%", 330, 420), ("ملے", 430, 430), ("گا۔", u64::MAX, u64::MAX)]);
+    let word = |text: &str, offset: f64, duration: f64| json!({"text": text, "offsetMilliseconds": offset, "durationMilliseconds": duration});
+    let with_last = |offset, duration| {
+        json!({
+            "combinedPhrases": [{"text": "جی، 15 % ملے گا۔"}],
+            "phrases": [{"text": "جی، 15 % ملے گا۔", "words": [
+                word("جی", -20.0, 110.0),
+                word("،", 110.0, 10.0),
+                word("15", 130.0, 200.0),
+                word("%", 330.0, 40.0),
+                word("ملے", 370.0, -5.0),
+                word("گا", offset, duration),
+                word("۔", 0.0, 0.0),
+            ]}],
+        })
+    };
+    let heard_words = heard(&with_last(380.0, 50.0)).await.words;
+    let words: Vec<_> = heard_words.iter().map(|word| (word.text.as_str(), word.start_ms, word.end_ms)).collect();
+    assert_eq!(words, [("جی،", 0, 110), ("15", 130, 330), ("%", 330, 370), ("ملے", 370, 370), ("گا۔", 380, 400)]);
+
+    let outside = heard(&with_last(1e300, 1e300)).await;
+    assert_eq!((outside.text.as_str(), outside.words.len()), ("جی، 15 % ملے گا۔", 0), "no place in the clip: the text alone counts");
 }
 
 #[test]

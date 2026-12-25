@@ -2,11 +2,12 @@
 
 use std::sync::Arc;
 
+use crate::copies::Pace;
 use crate::engine::{ClipEngine, FrontDoor};
 use crate::engines::{
     assemblyai_sync, gpt_transcribe, groq_whisper, mai_2_5, munsit, munsit_en_ar, sada, scribe_v3, soniox_async_v6,
 };
-use crate::error::SetupError;
+use crate::error::{EngineError, SetupError};
 use crate::http::{Host, Http};
 use crate::info::{Build, Info, Kind, Region, Settings, Setup};
 use crate::judge::{Bench, Judge};
@@ -33,10 +34,10 @@ pub fn info(id: &str) -> Option<&'static Info> {
 }
 
 /// An engine by its id. One that is registered but not built is made too: it answers `NotBuilt` to every clip, so a
-/// row of engines can name it already.
+/// row of engines can name it already. The same for one these settings do not allow: `NotOptedOut`, `NotForCustomers`.
 pub fn engine(id: &str, key: &Key, settings: &Settings) -> Result<Arc<dyn ClipEngine>, SetupError> {
     let info = info(id).ok_or(SetupError::UnknownEngine)?;
-    Ok(Arc::new(front_door(info, key, settings, None)?))
+    Ok(Arc::new(clean_front_door(info, key, settings, None, Pace::USUAL)?))
 }
 
 /// A judge by its id.
@@ -45,17 +46,30 @@ pub fn judge(id: &str, key: &Key, settings: &Settings) -> Result<Arc<dyn Judge>,
     Ok(Arc::new(bench(info, key, settings, None)?))
 }
 
+/// A front door that also looks for the copies an earlier run forgot.
+pub(crate) fn clean_front_door(
+    info: &'static Info,
+    key: &Key,
+    settings: &Settings,
+    host: Option<Host>,
+    pace: Pace,
+) -> Result<FrontDoor, SetupError> {
+    let mut door = front_door(info, key, settings, host)?;
+    door.keep_clean(pace);
+    Ok(door)
+}
+
 pub(crate) fn front_door(info: &'static Info, key: &Key, settings: &Settings, host: Option<Host>) -> Result<FrontDoor, SetupError> {
     if info.kind != Kind::Engine {
         return Err(SetupError::IsJudge);
     }
     let setup = setup(info, key, settings, host)?;
     let (http, model) = (setup.http.clone(), setup.model);
-    let driver = match info.build {
-        Build::Engine(build) => Some(build(setup)),
-        Build::NotBuilt | Build::Judge(_) => None,
+    let driver = match (info.closed(settings), info.build) {
+        (None, Build::Engine(build)) => Ok(build(setup)),
+        (closed, _) => Err(closed.unwrap_or(EngineError::NotBuilt)),
     };
-    Ok(FrontDoor::new(info, model, driver, http, settings.enabled, settings.time_limit(info.kind)))
+    Ok(FrontDoor::new(info, model, driver, http, settings))
 }
 
 pub(crate) fn bench(info: &'static Info, key: &Key, settings: &Settings, host: Option<Host>) -> Result<Bench, SetupError> {
@@ -64,11 +78,11 @@ pub(crate) fn bench(info: &'static Info, key: &Key, settings: &Settings, host: O
     }
     let setup = setup(info, key, settings, host)?;
     let (has_key, model) = (setup.http.has_key(), setup.model);
-    let driver = match info.build {
-        Build::Judge(build) => Some(build(setup)),
-        Build::NotBuilt | Build::Engine(_) => None,
+    let driver = match (info.closed(settings), info.build) {
+        (None, Build::Judge(build)) => Ok(build(setup)),
+        (closed, _) => Err(closed.unwrap_or(EngineError::NotBuilt)),
     };
-    Ok(Bench::new(info, model, driver, has_key, settings.enabled, settings.time_limit(info.kind)))
+    Ok(Bench::new(info, model, driver, has_key, settings))
 }
 
 fn setup(info: &Info, key: &Key, settings: &Settings, host: Option<Host>) -> Result<Setup, SetupError> {
@@ -92,6 +106,7 @@ mod tests {
 
     use super::*;
     use crate::price::Rate;
+    use crate::privacy::{Deletes, Keeps, Sound};
 
     #[test]
     fn every_row_is_complete() {
@@ -101,6 +116,7 @@ mod tests {
             let id = info.id;
             assert!(ids.insert(id), "{id} is there twice");
             assert!(!info.models.is_empty() && !info.languages.is_empty(), "{id}");
+            assert!(info.previews.iter().all(|model| info.models[1..].contains(model)), "{id}: a preview is there, and never the usual one");
             assert!(!info.family.is_empty() && info.family == info.family.to_ascii_lowercase(), "{id}");
             assert_eq!(info.is_built(), !info.options.is_empty(), "{id}: a driver's options, and only a driver's");
             assert!(info.min_ms < info.max_ms, "{id}");
@@ -113,8 +129,16 @@ mod tests {
             assert_eq!(info.auth.header, info.auth.header.to_ascii_lowercase(), "{id}");
             assert!(info.price.page.starts_with("https://"), "{id}");
             assert_eq!(info.price.read_on.len(), 10, "{id}: a day as 2026-12-25");
+            let keeps_copy = info.privacy.deletes.map(|deletes| deletes != Deletes::Nothing);
+            assert!(keeps_copy.is_none_or(|keeps| keeps == info.keeps_copy), "{id}: what is kept until it is deleted, the driver deletes");
+            assert!(info.keeps_copy || !matches!(info.privacy.keeps, Some(Keeps::UntilDeleted { .. })), "{id}");
             assert!(info.terms.max_terms <= 100, "{id}: long lists make engines hear names nobody said");
             assert_eq!(matches!(info.price.rate, Rate::Tokens { .. }), info.kind == Kind::Judge, "{id}");
+            if info.kind == Kind::Engine && info.is_built() {
+                let lists = info.privacy.deletes == Some(Deletes::AfterUseAndForgotten);
+                let door = front_door(info, &Key::new("k"), &Settings { opted_out: true, ..Settings::on() }, None).unwrap();
+                assert_eq!(door.lists_copies(), lists, "{id}: the row says whether forgotten copies are found");
+            }
             match info.build {
                 Build::NotBuilt => {}
                 Build::Engine(_) => assert_eq!(info.kind, Kind::Engine, "{id}"),
@@ -148,7 +172,7 @@ mod tests {
             region: (!region.is_empty()).then(|| region.to_owned()),
             ..Settings::on()
         };
-        assert_eq!(engine("mai-2.5", &with("MAI-Transcribe-2", "westeurope")), None);
+        assert_eq!(engine("mai-2.5", &with("MAI-Transcribe-2.5", "westeurope")), None);
         assert_eq!(engine("mai-2.5", &with("whisper-1", "")), Some(SetupError::UnknownModel));
         assert_eq!(engine("mai-2.5", &with("", "https://elsewhere.example")), Some(SetupError::UnknownRegion));
     }
@@ -157,7 +181,10 @@ mod tests {
     fn an_engine_is_off_until_the_settings_turn_it_on() {
         let settings: Settings = serde_json::from_str("{}").unwrap();
         assert!(!settings.enabled);
-        let settings: Settings = serde_json::from_str(r#"{"enabled": true, "region": "eu", "timeout_ms": 1500}"#).unwrap();
+        assert_eq!((settings.sound, settings.opted_out), (Sound::Customers, false), "the strict ones, when nobody says");
+        let settings = r#"{"enabled": true, "region": "eu", "timeout_ms": 1500, "sound": "test", "opted_out": true}"#;
+        let settings: Settings = serde_json::from_str(settings).unwrap();
+        assert_eq!((settings.sound, settings.opted_out), (Sound::Test, true));
         assert_eq!(settings.time_limit(Kind::Engine).as_millis(), 1500);
         assert_eq!(Settings::on().time_limit(Kind::Engine).as_millis(), 4000);
         assert_eq!(Settings::on().time_limit(Kind::Judge).as_millis(), 5000);

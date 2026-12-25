@@ -11,6 +11,12 @@ pub enum EngineError {
     Off,
     #[error("this engine has no driver yet")]
     NotBuilt,
+    /// The settings do not say that the opt-out is done ([`crate::Info::trains_unless_opted_out`]).
+    #[error("this company trains on what it gets until the account has opted out")]
+    NotOptedOut,
+    /// Customers' sound, and one of the answers in [`crate::privacy::Privacy`] is missing.
+    #[error("this engine is for test sound only")]
+    NotForCustomers,
     #[error("this engine does not hear this language")]
     Unsupported,
     #[error("the question to the judge needs one ___ and two different readings")]
@@ -43,6 +49,8 @@ impl EngineError {
         match self {
             EngineError::Off => "off",
             EngineError::NotBuilt => "not_built",
+            EngineError::NotOptedOut => "not_opted_out",
+            EngineError::NotForCustomers => "not_for_customers",
             EngineError::Unsupported => "unsupported",
             EngineError::BadAsk => "bad_ask",
             EngineError::TooShort => "too_short",
