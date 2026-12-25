@@ -438,18 +438,8 @@ Server settings (`.env`):
   cards, a project page with Overview, Recordings, Files and Settings, and a simpler New project dialog. Until the
   server keeps each project's icon, colour and description, a project shows its initials on a colour picked from its
   name. Off keeps today's Projects. Try it on your lists first; "Switch back to classic" leaves it as it is.
-- **At launch** (docs/runbooks/LAUNCH_DAY.md, step 4), **Interface flags** are set so:
-  - on for everyone: the Call Assistant's `ca_card_v2`, `ca_prep_v2`, `ca_names` and `ca_tiers`, and, each once its
-    condition in step 4 is met, `ca_screen_help`, `ca_mic_prompt_v2` and `ca_privacy_v2`; the v2.1 flags
-    `v21_aftercall_notify` (the phone's after-call notification), `v21_aftercall_card` (the desktop's small after-call
-    card), `v21_panel_flyout` (the panel opens over the page under 1200 px), `v21_zoom` (zoom in Settings ›
-    Appearance), `v21_preview_pane` (the Library's preview pane) and `v21_urdu` (the desktop in the account's
-    language); and `call_rules` (After each call, and the rules per contact and app);
-  - off: `ca_phone_view` (the phone app's side comes after launch), `ca_project_folder` (for the first week, then on
-    for everyone, with the plans set to Business only first) and `v21_win_titlebar` (the desktop's own title row on
-    Windows, until its pictures pass and the Microsoft Store certifies the app);
-  - off until you decide: `sidebar_custom` (customize the sidebar) and `projects_v2` (the redesigned Projects);
-  - `aud_win10_follow` stays on, as it starts.
+- **At launch**, **Interface flags** are set as the table in docs/runbooks/LAUNCH_DAY.md, step 4, says: which go on for
+  everyone, which wait for a check, and which stay off.
 
 ### Student offer (since 2.2)
 A person adds a university email in **Settings › Plan & billing › Student offer**; we email a link there (it works 24

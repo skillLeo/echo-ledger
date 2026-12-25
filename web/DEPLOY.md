@@ -334,8 +334,9 @@ Check: `curl -s https://<server>/.well-known/assetlinks.json` returns JSON namin
 
 ## Updating
 Upload the new code, then: `php artisan migrate --force && php artisan optimize:clear && php artisan optimize`, then
-`bash deploy/check-php.sh --php <CLI PHP> --url https://<console host>` (both PHPs; see Requirements). The first
-update to v1.5 with the connector also needs its keys, once: see "Claude and ChatGPT connector" above.
+`bash <release folder>/check-php.sh --php <CLI PHP> --url https://<console host>` in the app folder (both PHPs; the script
+is in the repository's `deploy/`, copied to the server with the release; see Requirements). The first update to v1.5
+with the connector also needs its keys, once: see "Claude and ChatGPT connector" above.
 
 **qpdf and the preflight (once, with the launch update 2.3).** Before turning the Call Assistant's flags on, put qpdf in
 the account's home and set `ASSIST_QPDF_BINARY` as in "qpdf on shared hosting (no sudo)", then run
