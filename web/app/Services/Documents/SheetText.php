@@ -465,7 +465,11 @@ final class SheetText
         $bytes = 0;
         $keep = function () use (&$strings, &$string): void {
             if ($string !== null) {
-                $string['text'] = self::words($string['text']);
+                $words = self::unescaped($string['text']);
+                if (self::turns($words)) {
+                    $string['inks'][] = null;
+                }
+                $string['text'] = self::line($words);
                 $strings[] = $string['inks'] === [] && ! $string['tiny'] ? $string['text'] : $string;
             }
         };
@@ -492,10 +496,16 @@ final class SheetText
         return $strings;
     }
 
-    /** Words as they stand in the file (_x000A_ is an end of line), in one line. */
-    private static function words(string $text): string
+    /** Words as they are meant in the file: _x000A_ is an end of line. */
+    private static function unescaped(string $text): string
     {
-        return self::line((string) preg_replace_callback('/_x([0-9a-f]{4})_/i', fn (array $m): string => (string) mb_chr((int) hexdec($m[1]), 'UTF-8'), $text));
+        return (string) preg_replace_callback('/_x([0-9a-f]{4})_/i', fn (array $m): string => (string) mb_chr((int) hexdec($m[1]), 'UTF-8'), $text);
+    }
+
+    /** One of the two signs that force the order of what follows: 1005 is drawn as 5001. line() takes them away, so this is asked before. */
+    private static function turns(string $words): bool
+    {
+        return preg_match('/[\x{202D}\x{202E}]/u', $words) !== 0;
     }
 
     /**
@@ -859,7 +869,13 @@ final class SheetText
             $words = $marks['text'];
         } else {
             $words = $cell['type'] === 'inlineStr' ? $cell['words'] : ($cell['type'] === 'str' ? $raw : null);
-            $words = $words === null ? null : self::words($words);
+            if ($words !== null) {
+                $words = self::unescaped($words);
+                if (self::turns($words)) {
+                    $marks['inks'][] = null;
+                }
+                $words = self::line($words);
+            }
         }
         $other = fn (string $kind, string $text, bool $exact = true): array => ['kind' => $kind, 'text' => $text, 'value' => null, 'exact' => $exact, 'hidden' => false, 'colour' => null];
         if ($words !== null) {
@@ -886,7 +902,7 @@ final class SheetText
         // Some letters of the cell in the paper's colour or tiny: what the person reads is less than what stands there.
         $part = $marks['tiny'] || array_filter($marks['inks'], fn (?array $ink): bool => self::same($ink, $style['paper']) !== false) !== [];
         // A colour nobody told us (`same` is null) can be the paper's: then the person looks.
-        $exact = $read['exact'] && $same !== null && ! $part && ! ($cell['formula'] && ($formulas || $this->worksOut));
+        $exact = $read['exact'] && $same !== null && ! $part && ! self::turns(self::unescaped((string) $style['code'])) && ! ($cell['formula'] && ($formulas || $this->worksOut));
         $wide = $read['signs'] ?? self::wide($read['text']);
         unset($read['colour'], $read['signs']);
 

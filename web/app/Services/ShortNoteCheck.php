@@ -102,7 +102,7 @@ final class ShortNoteCheck
                 $out[] = $engine;
             }
         }
-        usort($out, fn (SttProviderKey $a, SttProviderKey $b): int => $this->settings->priceFor($a, SttUseCase::VoiceNote) <=> $this->settings->priceFor($b, SttUseCase::VoiceNote));
+        usort($out, fn (SttProviderKey $a, SttProviderKey $b): int => $this->settings->orderPrice($a, SttUseCase::VoiceNote) <=> $this->settings->orderPrice($b, SttUseCase::VoiceNote));
 
         return $out;
     }
@@ -244,8 +244,7 @@ final class ShortNoteCheck
             } catch (Throwable $e) {
                 Log::info('Short-note check: no second version', ['transcript' => $transcript->id, 'error' => mb_substr($e->getMessage(), 0, 200)]);
             }
-            $fresh = Transcript::query()->find($transcript->id);
-            $fresh?->forceFill(['meta' => [...($fresh->meta ?? []), 'short_check' => $summary]])->save();
+            Transcript::query()->find($transcript->id)?->changeMeta(fn (array $meta): array => [...$meta, 'short_check' => $summary]);
         }
 
         return $summary;

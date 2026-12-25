@@ -511,7 +511,7 @@ describe('the report after the call (V23-30)', function () {
         $session->prep()->associate(AssistPrep::query()->withoutGlobalScopes()->create(['workspace_id' => $device->workspace_id, 'user_id' => $device->user_id,
             'meeting_type' => 'existing_client', 'counterpart' => 'Sara', 'title' => 'Weekly call', 'hint_level' => 'natural', 'mode' => 'fast', 'language_help' => 'off', 'status' => 'done']))->save();
         AssistTurn::query()->create(['assist_session_id' => $session->id, 'client_ref' => 'm-2', 'channel' => 'me', 'start_ms' => 9500, 'end_ms' => 12000, 'text' => 'I will send the test link today.']);
-        (new MakeAssistReportJob($session->id))->handle();
+        MakeAssistReportJob::stale($session); // asked for again, as after the relay's late words
         consoleAs($device);
 
         $message = "Hi Sara,\nThanks for the call today. I'll send the test link today.";
@@ -536,7 +536,7 @@ describe('the report after the call (V23-30)', function () {
         $session->prep()->associate($prep)->save();
         AssistTurn::query()->create(['assist_session_id' => $session->id, 'client_ref' => 'pq-2', 'channel' => 'other', 'start_ms' => 10000, 'end_ms' => 12000, 'text' => 'When can you start?', 'is_question' => true]);
         AssistTurn::query()->create(['assist_session_id' => $session->id, 'client_ref' => 'pq-3', 'channel' => 'other', 'start_ms' => 13000, 'end_ms' => 15000, 'text' => 'What is your notice period?', 'is_question' => true]);
-        (new MakeAssistReportJob($session->id))->handle();
+        MakeAssistReportJob::stale($session); // asked for again, as after the relay's late words
         consoleAs($device);
 
         $this->get(AssistReportPage::getUrl(['session' => $session->id]))->assertOk()

@@ -4,7 +4,8 @@
 //! still take the yes back; the same words again until the server has answered; and the next one only after that. It outlives
 //! the call for as long as the server takes an agreement, and no longer.
 //!
-//! Nothing agreed any more is told as well, with no points. The server then takes the agreement of this call back.
+//! Nothing agreed any more is told as well, with no points. The server then takes the agreement of this call back, but for the
+//! topics that the message keeps: they were agreed before this relay was there.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -36,7 +37,14 @@ pub(super) struct Agreement {
     pub at: String,
     /// The points as the server takes them. None: nothing is agreed any more.
     pub items: Vec<Value>,
+    /// The topics that were agreed in this call before this relay was there. The server keeps them as it has them.
+    pub keeps: Vec<Value>,
+    /// One of them is not agreed any more. The server has it from another relay, so it has to be told in any case.
+    pub is_less: bool,
 }
+
+/// The points of an agreement, and the topics it keeps.
+type There = (Vec<Value>, Vec<Value>);
 
 pub(super) enum Order {
     Now(Agreement),
@@ -100,7 +108,7 @@ async fn run(
     stops: Arc<AtomicU64>,
 ) {
     // The points the server has for this record. `None`: a try had no good end, so nobody knows.
-    let mut there: Option<Vec<Value>> = Some(Vec::new());
+    let mut there: Option<There> = Some(There::default());
     // Only an agreement waits. What takes one back never does, so nothing can come between.
     let mut waits: Option<(Instant, Agreement, u64)> = None;
     loop {
@@ -116,10 +124,14 @@ async fn run(
         };
         let (order, given) = order.map_or((None, 0), |(order, given)| (Some(order), given));
         match order {
-            Some(Order::Now(agreement)) => {
-                waits = None;
+            Some(Order::Now(mut agreement)) => {
+                // What still waits may take a point out that the server has from another relay. That is told in any case.
+                agreement.is_less |= waits.take().is_some_and(|(_, waiting, _)| waiting.is_less);
                 // Said again before it left, or back to what the server has: there is nothing to tell.
-                if there.as_ref() == Some(&agreement.items) {
+                let is_there = |(items, keeps): &There| {
+                    *items == agreement.items && (items.is_empty() || *keeps == agreement.keeps)
+                };
+                if !agreement.is_less && there.as_ref().is_some_and(is_there) {
                     continue;
                 }
                 if agreement.items.is_empty() {
@@ -130,14 +142,14 @@ async fn run(
                     waits = Some((Instant::now() + SETTLES, agreement, given));
                 }
             }
-            Some(Order::OtherFile) => (waits, there) = (None, Some(Vec::new())),
+            Some(Order::OtherFile) => (waits, there) = (None, Some(There::default())),
             Some(Order::Over) | None => {
                 if let Some((_, agreement, given)) = waits.take() {
                     way(&server, &call, &orders, &stops)
                         .send(agreement, given)
                         .await;
                 }
-                there = Some(Vec::new());
+                there = Some(There::default());
                 if order.is_none() {
                     return;
                 }
@@ -163,17 +175,21 @@ fn way<'a>(
 impl Way<'_> {
     /// Until the server has answered, and while it may still take it: the points it has then. `given`: how often it had been
     /// stopped then. Never a word or a value in the log.
-    async fn send(&self, agreement: Agreement, given: u64) -> Option<Vec<Value>> {
+    async fn send(&self, agreement: Agreement, given: u64) -> Option<There> {
         let Agreement {
             file_v,
             langs,
             at,
             items,
+            keeps,
+            ..
         } = agreement;
         let call = self.call;
-        let body = json!({"call": call, "file_v": file_v, "langs": langs, "agreed_at": at, "items": items})
-            .to_string()
-            .into_bytes();
+        let mut body = json!({"call": call, "file_v": file_v, "langs": langs, "agreed_at": at, "items": items});
+        if !keeps.is_empty() {
+            body["keeps"] = json!(keeps);
+        }
+        let body = body.to_string().into_bytes();
         let (mut wait, mut ended) = (FIRST_WAIT, None);
         loop {
             if !items.is_empty() && self.stops.load(Ordering::Acquire) != given {
@@ -183,7 +199,7 @@ impl Way<'_> {
             let error = match self.server.ask(PATH, body.clone()).await {
                 Ok(_) => {
                     tracing::info!(event = "agreement_saved", call, points = items.len());
-                    return Some(items);
+                    return Some((items, keeps));
                 }
                 Err(error) => error,
             };

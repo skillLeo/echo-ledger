@@ -137,12 +137,16 @@ class CallEngines extends Page
             }
         }
         $rows = [];
+        app(SettingsRepository::class)->flush();
         foreach ($this->shown['rows'] as $id => $before) {
             $typed = (array) ($state['rows'][self::key($id)] ?? []);
             // A switch that cannot be used is not sent: it stays as it was.
             $now = ['on' => (bool) ($typed['on'] ?? $before['on']), 'seconds' => (int) ($typed['seconds'] ?? $before['seconds'])];
-            if ($now !== $before) {
-                $rows[$id] = $now;
+            // Only what was changed here, over the row as it is saved now: somebody else may have changed the rest since.
+            $saved = self::saved($id, $engines);
+            $row = array_replace($saved, array_diff_assoc($now, $before));
+            if ($row !== $saved) {
+                $rows[$id] = $row;
             }
         }
         if (($faults = self::faults($rows, $since, $engines)) !== []) {
@@ -282,12 +286,20 @@ class CallEngines extends Page
         return 'Changed by '.(User::query()->whereKey($row['by'] ?? 0)->value('name') ?? 'somebody who is gone').' on '.$at->format('j M Y, g:i A');
     }
 
+    /** @return array{on: bool, seconds: int} the row [$id] as it is saved now, with the usual time limit where it has none */
+    private static function saved(string $id, Engines $engines): array
+    {
+        $row = (array) $engines->row($id);
+
+        return ['on' => $row['on'], 'seconds' => intdiv($row['timeout_ms'] ?? (Engines::USUAL_SECONDS[$row['kind']] ?? Engines::MIN_SECONDS) * 1000, 1000)];
+    }
+
     private function fillForm(Engines $engines): void
     {
         $this->shown = ['rows' => [], 'since' => []];
         foreach ($engines->ids() as $id) {
             $row = (array) $engines->row($id);
-            $this->shown['rows'][$id] = ['on' => $row['on'], 'seconds' => intdiv($row['timeout_ms'] ?? (Engines::USUAL_SECONDS[$row['kind']] ?? Engines::MIN_SECONDS) * 1000, 1000)];
+            $this->shown['rows'][$id] = self::saved($id, $engines);
             if ($engines->asksOptOut((string) $row['company'])) {
                 $this->shown['since'][(string) $row['company']] = $engines->trainingOff((string) $row['company']);
             }

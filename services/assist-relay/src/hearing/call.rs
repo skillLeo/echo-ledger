@@ -527,6 +527,10 @@ impl Call {
         }
         let may_have_file = self.place.calls.may_have_file(&self.claims);
         if self.file.ticket(&self.claims, may_have_file) {
+            // A file that the server took away was not picked by anybody.
+            if may_have_file || self.claims.file().is_none() {
+                self.agreed.another_is_picked();
+            }
             self.file_changed();
         }
         self.checks.allow(self.claims.allows(Right::Checks));
@@ -864,9 +868,13 @@ impl Call {
             self.begin(record, now).await;
         }
         self.recording = (at_ms, now);
-        if let Heard::State(_, file_id) = &heard
+        if let Heard::State(state, file_id) = &heard
             && self.file.picked(file_id.as_deref())
         {
+            // The last message of a call may leave its person out. That is no pick.
+            if file_id.is_some() || state.recording != Recording::Ended {
+                self.agreed.another_is_picked();
+            }
             self.file_changed();
         }
         self.checks.message(message.as_ref(), at_ms, now);

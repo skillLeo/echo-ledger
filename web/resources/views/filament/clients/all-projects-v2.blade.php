@@ -30,7 +30,7 @@
             </div>
         </div>
     @else
-        <nav class="el-tabbar v2-ap-tabs" role="tablist" aria-label="{{ __('Projects') }}">
+        <nav class="el-tabbar v2-ap-tabs" role="tablist" aria-label="{{ \App\Support\PlaceNames::t('name') }}">
             @foreach ($tabs as $key => $label)
                 <button type="button" role="tab" id="ap-tab-{{ $key }}" aria-controls="ap-panel" aria-selected="{{ $data['tab'] === $key ? 'true' : 'false' }}"
                     wire:click="showTab('{{ $key }}')" wire:key="ap-tab-{{ $key }}" data-projects-tab="{{ $key }}">{{ $label }}@if (($data['counts'][$key] ?? 0) > 0)<span class="el-tab-count" aria-label=", {{ $data['counts'][$key] }}">{{ \Illuminate\Support\Number::format($data['counts'][$key]) }}</span>@endif</button>

@@ -35,6 +35,8 @@ uses(ApiClient::class);
 const TRY_AT = 'relay.example.com/v1/madad/try';
 const TRY_CARD = ['id' => 'card-them-1-1', 'check' => 1, 'level' => 'amber', 'title_key' => 'check.agreed_differently', 'vars' => ['now' => ['kind' => 'amount', 'value' => 4000, 'unit' => 'SAR']]];
 
+afterEach(fn () => Fx::cleanupDisks());
+
 beforeEach(function (): void {
     assistRelaySetUp();
     $this->story = packStory();
@@ -227,6 +229,10 @@ it('allows twenty an hour and a hundred a day, on all devices of the person toge
 });
 
 it('keeps no word of it: not in a table, a file, the cache or the log, also when the relay fails', function (Closure $relay): void {
+    // Disks of its own: other tests that run beside it keep their files in the same folders.
+    foreach (['recordings', 'local', 'public', 'downloads'] as $disk) {
+        Fx::fakeDisk($disk);
+    }
     $search = MarkerSearch::listen();
     $heard = '';
     Http::fake([TRY_AT => function (Sent $sent) use ($relay, &$heard): mixed {

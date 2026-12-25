@@ -40,6 +40,9 @@ unsafe impl GlobalAlloc for Counting {
 #[global_allocator]
 static COUNTING: Counting = Counting;
 
+/// Line `n` of a call that says such lines.
+type Lines = Box<dyn Fn(u64) -> Line>;
+
 /// No call may hold more, whatever is in its lines.
 const MOST: isize = 40_000_000;
 
@@ -98,7 +101,7 @@ fn lines_that_nobody_says_stay_small_too() {
     let of = |text: String, facts: Vec<Fact>| {
         move |n: u64| Line { facts: facts.clone(), shown: serde_json::from_value(json!({"text": text, "from": "ear1"})).expect("a text"), ..line(&format!("them-{n}"), n * 4_000, "Yes.") }
     };
-    let kinds: [(&str, Box<dyn Fn(u64) -> Line>); 6] = [
+    let kinds: [(&str, Lines); 6] = [
         ("one long word", Box::new(of("a".repeat(60_000), vec![]))),
         ("many short words", Box::new(of("a ".repeat(2_000), vec![]))),
         ("many facts", Box::new(of("1".into(), vec![fact(json!({"state": "unsure"})); 500]))),

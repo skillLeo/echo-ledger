@@ -77,6 +77,27 @@ async fn a_card_has_its_sentence_and_then_the_app_has_both() {
     assert_eq!((asked.len(), &asked[0]["about"]), (1, &json!("changed_since_agreed")));
 }
 
+/// The number breaks our user's own rule as well, so its one card is the private one. The sentence is about the agreed price on it,
+/// and nobody who writes one, or hears it, learns that there is a rule.
+#[tokio::test]
+async fn a_price_that_breaks_a_rule_has_its_sentence_and_the_rule_is_in_none() {
+    let world = World::simple().await;
+    world.sentences(|_| Some(KEEP.into()));
+    let mut app = world.call(&james()).await;
+    say_price(&mut app, 1, 15_000).await;
+    let came = until(&mut app, "say", 1).await;
+    let [(_, card), (_, say)] = &came[..] else { panic!("one card and its sentence: {came:?}") };
+    assert_eq!((&card["item"]["check"], &card["item"]["private"], &card["item"]["vars"]["agreed"]["value"]), (&json!(6), &json!(true), &json!(5_000)));
+    assert_eq!((&say["item"]["card_id"], say["item"]["text"].as_str()), (&card["item"]["id"], KEEP.lines().next()));
+    let asked = world.model.wrote_for();
+    assert_eq!((asked.len(), &asked[0]["about"]), (1, &json!("changed_since_agreed")));
+    let all = world.model.asked.lock().unwrap().join("\n") + &say.to_string();
+    for secret in ["MARKRULE", "14567", "14,567", "at_most"] {
+        assert!(card.to_string().contains(secret) || secret == "14,567", "the card knows it: {secret}");
+        assert!(!all.contains(secret), "{secret}");
+    }
+}
+
 #[tokio::test]
 async fn without_a_model_the_ready_sentence_comes_in_time() {
     let world = World::simple().await;
