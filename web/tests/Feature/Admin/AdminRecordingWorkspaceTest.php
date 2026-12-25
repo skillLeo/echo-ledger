@@ -126,6 +126,15 @@ describe('learning from edits', function () {
         expect(recordingPage($this, $known)->instance()->saveSegment(0, 'Send it to Acme Holdings today')['learn'])->toBe([]);
     });
 
+    it('offers no rule for a corrected date, and refuses one from a page that was open before', function () {
+        $session = recordingCall($this, $this->client);
+
+        expect(recordingPage($this, $session)->instance()->saveSegment(0, 'Send it to acme limited tomorrow')['learn'])->toBe([])
+            ->and(recordingPage($this, $session)->instance()->learnRule('today', 'tomorrow'))
+            ->toBe(['error' => 'A number, a date or a time is right in that line only, so it cannot be a rule.'])
+            ->and($this->client->fresh()->replacements)->toBeNull();
+    });
+
     it('asks in the player with Yes and No, and never as HTML', function () {
         $html = $this->get('/app/sessions/'.recordingCall($this, $this->client)->id)->assertOk()->getContent();
 

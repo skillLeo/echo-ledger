@@ -63,7 +63,7 @@
                                     @endif
                                 </span>
                                 @if ($file->status === 'failed' && $file->error)
-                                    <span class="el-caption" style="color: var(--danger)">{{ $file->errorForPeople() }}</span>
+                                    <span class="el-caption" style="color: var(--danger)">{{ \App\Support\ProviderText::said($file->error) }}</span>
                                 @endif
                             </span>
                             <button type="button" class="el-icon-btn" wire:click="mountAction('removeFile', { file: '{{ $file->id }}' })" aria-label="{{ __('Remove :name', ['name' => $file->name]) }}" title="{{ __('Remove') }}">

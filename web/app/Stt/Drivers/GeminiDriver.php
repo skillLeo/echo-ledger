@@ -12,6 +12,7 @@ use App\Services\ChunkedUploadService;
 use App\Services\CredentialVault;
 use App\Services\ProviderCopyEraser;
 use App\Services\SettingsRepository;
+use App\Services\Workspaces\PlanLimits;
 use App\Stt\Audio\AudioPrep;
 use App\Stt\Contracts\ClipTranscriber;
 use App\Stt\Contracts\SttProvider;
@@ -41,10 +42,9 @@ use Throwable;
  * Google Gemini (since v1.5, final transcripts only): an Urdu challenger for the Accuracy Lab. Docs checked 2026-11-04
  * (ai.google.dev now redirects to aistudio.google.com/docs): the model is a setting (`gemini.model`), by default the
  * current Pro model `gemini-3.1-pro-preview`. No Pro model is marked stable: `gemini-2.5-pro` is deprecated (answered
- * by 3.8 Flash from 2026-12-01) and `gemini-3-pro-preview` is shut down. Audio counts 32 tokens a second; the paid tier
- * charges US$2 per million input tokens (prompts up to 200K tokens), about US$0.23 per audio hour, plus US$12 per
- * million tokens of the answer. A key from a project with billing enabled is the paid tier; on the free tier Google may
- * use what it is sent to improve its products (this model has no free tier).
+ * by 3.8 Flash from 2026-12-01) and `gemini-3-pro-preview` is shut down. What each model costs, and from which day, is
+ * in App\Services\Usage\GeminiPrices. A key from a project with billing enabled is the paid tier; on the free tier Google
+ * may use what it is sent to improve its products (this model has no free tier).
  *
  * Per side of the call, like Whisper on Groq: the side as 16 kHz mono, cut at pauses into chunks of at most
  * `audio.chunk_seconds` (one answer may hold 65,536 tokens), silent stretches left out (App\Stt\Audio\AudioPrep). Each
@@ -511,7 +511,7 @@ final class GeminiDriver implements ClipTranscriber, SttProvider
     private function chunks(string $path, ?Recording $recording, string $mime, int $channel, int $sides, array &$temps): array
     {
         if (! $this->prep->available()) {
-            return [['path' => $path, 'mime' => $mime, 'start' => 0.0, 'end' => ($recording->duration_ms ?? 0) / 1000, 'keep_from' => 0.0]];
+            return [['path' => $path, 'mime' => $mime, 'start' => 0.0, 'end' => PlanLimits::fileMs($recording) / 1000, 'keep_from' => 0.0]];
         }
         $wav = $temps[] = $this->uploads->tempPath('gemini-side');
         $this->prep->extractChannel($path, $sides === 2 && $recording === null ? $channel : null, $wav);

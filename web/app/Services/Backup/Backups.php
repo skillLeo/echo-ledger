@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Backup;
 
+use App\Models\RequestUpload;
 use App\Services\Storage\RecordingFiles;
 use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Filesystem\FilesystemAdapter;
@@ -33,11 +34,18 @@ final class Backups
 {
     /**
      * Only these folders are copied, and in them only sealed files (.elr, RecordingCipher): recordings, screens,
-     * project files, payment receipts, profile pictures, and the Call Assistant's saved documents (assist-library/) and
-     * prep files (assist-prep/). Anything else on the disk (upload parts of the apps and of request links,
-     * plaintext until the whole file is in; account exports; temp files; a folder a later version adds) stays here.
+     * project files, payment receipts, profile pictures, the Call Assistant's saved documents (assist-library/) and
+     * prep files (assist-prep/), and what a request message keeps itself (HELD). Anything else on the disk (upload parts
+     * of the apps and of request links, plaintext until the whole file is in; account exports; temp files; a folder a
+     * later version adds) stays here.
      */
-    private const ENCRYPTED_FOLDERS = ['files/', 'screens/', 'client-files/', 'payment-proofs/', 'avatars/', 'assist-library/', 'assist-prep/'];
+    private const ENCRYPTED_FOLDERS = ['files/', 'screens/', 'client-files/', 'payment-proofs/', 'avatars/', 'assist-library/', 'assist-prep/', self::HELD];
+
+    /**
+     * The files of request messages that are in no project. Copied once the message is sent: one that its sender picked
+     * and never sent is erased within a day and does not leave the server.
+     */
+    private const HELD = 'request-held/';
 
     /** A run removes no more than this share of the copy (and at least this many files) at once: a listing that came back short never empties the backup. */
     private const MAX_REMOVE_SHARE = 0.2;
@@ -182,11 +190,18 @@ final class Backups
                 }
             }
             $seen = [];
+            $sent = null;
             foreach (self::driver($source)->listContents('', true) as $item) {
                 if (! $item instanceof FileAttributes || self::skipped($item->path())) {
                     continue;
                 }
                 $path = $item->path();
+                if (str_starts_with($path, self::HELD)) {
+                    $sent ??= RequestUpload::query()->whereNotNull('request_submission_id')->whereNotNull('path')->pluck('path')->flip();
+                    if (! $sent->has($path)) {
+                        continue;
+                    }
+                }
                 $seen[$path] = true;
                 if (($have[$path] ?? null) === (int) $item->fileSize()) {
                     continue;
