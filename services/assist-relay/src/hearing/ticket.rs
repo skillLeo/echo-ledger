@@ -9,12 +9,16 @@ use std::sync::{PoisonError, RwLock};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use ring::signature::{ED25519, Ed25519KeyPair, UnparsedPublicKey};
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use crate::auth::{AuthError, Split, check_times, decode_json, split, valid_id};
 
 /// The `aud` of a ticket for one captioned call. It opens nothing else, and no other token opens a call.
 pub const CALL_AUDIENCE: &str = "madad-call";
+/// The `aud` and the `role` of the ticket of a web page that follows a call. They count only together, and only for reading.
+pub const VIEW_AUDIENCE: &str = "madad-view";
+pub const VIEW_ROLE: &str = "viewer";
 /// Two keys count at the same time, so that a change of the key cuts no call.
 pub const MAX_KEYS: usize = 2;
 const MAX_KID_CHARS: usize = 32;
@@ -100,6 +104,21 @@ pub struct CallClaims {
     pub file_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file_v: Option<u64>,
+}
+
+/// The claims of a ticket that can only read one call: that of the person who opens its web page. It has no right and no
+/// number. Whatever else stands in it is ignored.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ViewClaims {
+    pub iss: String,
+    pub aud: String,
+    pub sub: String,
+    pub ws: String,
+    pub sid: String,
+    pub iat: i64,
+    pub exp: i64,
+    pub jti: String,
+    pub role: String,
 }
 
 impl CallClaims {
@@ -223,6 +242,34 @@ impl CallVerifier {
 
     /// The claims of `ticket` at unix time `now`, when it is good.
     pub fn verify(&self, ticket: &str, now: i64) -> Result<CallClaims, AuthError> {
+        let claims: CallClaims = self.read(ticket, CALL_AUDIENCE)?;
+        check_times(claims.iat, claims.exp, now)?;
+        let ids = [
+            &claims.sub,
+            &claims.ws,
+            &claims.sid,
+            &claims.dev,
+            &claims.jti,
+        ];
+        if !ids.into_iter().all(|id| is_good_id(id)) || claims.n == 0 || claims.role.is_some() {
+            return Err(AuthError::Claims);
+        }
+        Ok(claims)
+    }
+
+    /// The claims of a ticket that only reads, when it is good.
+    pub fn verify_view(&self, ticket: &str, now: i64) -> Result<ViewClaims, AuthError> {
+        let claims: ViewClaims = self.read(ticket, VIEW_AUDIENCE)?;
+        check_times(claims.iat, claims.exp, now)?;
+        let ids = [&claims.sub, &claims.ws, &claims.sid, &claims.jti];
+        if !ids.into_iter().all(|id| is_good_id(id)) || claims.role != VIEW_ROLE {
+            return Err(AuthError::Claims);
+        }
+        Ok(claims)
+    }
+
+    /// What stands in a ticket with a good signature, when it is for `audience`.
+    fn read<T: DeserializeOwned>(&self, ticket: &str, audience: &str) -> Result<T, AuthError> {
         /// Read first, so that a ticket of another kind is refused for what it is.
         #[derive(Deserialize)]
         struct Kind {
@@ -258,25 +305,16 @@ impl CallVerifier {
             .map_err(|_| AuthError::Signature)?;
 
         let kind: Kind = decode_json(payload).map_err(|_| AuthError::Claims)?;
-        if kind.iss != self.issuer || kind.aud != CALL_AUDIENCE {
+        if kind.iss != self.issuer || kind.aud != audience {
             return Err(AuthError::Audience);
         }
-        let claims: CallClaims = decode_json(payload).map_err(|_| AuthError::Claims)?;
-        check_times(claims.iat, claims.exp, now)?;
-        let ids = [
-            &claims.sub,
-            &claims.ws,
-            &claims.sid,
-            &claims.dev,
-            &claims.jti,
-        ];
-        // No `/`: an id of a call can then never change a path it stands in.
-        let good = |id: &String| valid_id(id) && !id.contains('/');
-        if !ids.into_iter().all(good) || claims.n == 0 || claims.role.is_some() {
-            return Err(AuthError::Claims);
-        }
-        Ok(claims)
+        decode_json(payload).map_err(|_| AuthError::Claims)
     }
+}
+
+/// No `/`: an id of a call can then never change a path it stands in.
+fn is_good_id(id: &str) -> bool {
+    valid_id(id) && !id.contains('/')
 }
 
 /// Makes tickets as the server does. The relay itself never makes one: this is for its tests and its load test.

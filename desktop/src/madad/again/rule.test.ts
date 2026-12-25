@@ -43,6 +43,16 @@ describe("when a line can be heard again", () => {
     expect(canAskAgain({ record: line() }, undefined, live, 10_001 + STILL_HEARD_MS)).toBe(false);
   });
 
+  it("can on a line of any age when the app can hand it over, and only then", () => {
+    const old = { record: line() };
+    expect(canAskAgain(old, undefined, live, 3_600_000, true)).toBe(true);
+    expect(canAskAgain(old, undefined, live, 3_600_000, false)).toBe(false);
+    // Everything else counts for an older line too.
+    expect(canAskAgain({ ...old, gone: true }, undefined, live, 3_600_000, true)).toBe(false);
+    expect(canAskAgain(old, { kind: "clear" }, live, 3_600_000, true)).toBe(false);
+    for (const change of [{ checks: "off" }, { checks: "paused" }, { state: "paused" }, { state: "ended" }] as const) expect(canAskAgain(old, undefined, { ...live, ...change }, 3_600_000, true)).toBe(false);
+  });
+
   it("cannot while the checks are off or paused, nor before, in a pause of and after a call", () => {
     for (const checks of ["off", "paused"] as const) expect(canAskAgain({ record: line() }, undefined, { ...live, checks }, NOW), checks).toBe(false);
     for (const state of ["before", "paused", "after", "ended"] as const) expect(canAskAgain({ record: line() }, undefined, { ...live, state }, NOW), state).toBe(false);

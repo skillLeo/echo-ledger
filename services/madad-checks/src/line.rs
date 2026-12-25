@@ -46,6 +46,12 @@ pub(crate) struct Sentence {
     end: String,
 }
 
+impl Sentence {
+    pub fn has_question_mark(&self) -> bool {
+        self.end.contains(['?', '؟'])
+    }
+}
+
 const ENDS: [char; 8] = ['.', '!', '?', '؟', '۔', '…', '\n', '\r'];
 const COMMAS: [char; 4] = [',', '،', ';', '؛'];
 
@@ -225,8 +231,8 @@ impl Seen {
     /// `is_question`: what the first look says, for an engine that writes no question marks.
     pub fn is_asked(&self, words: &Range<usize>, is_question: bool) -> bool {
         let Some(sentence) = self.sentence_of(words.start) else { return false };
-        let has_marks = self.sentences.iter().any(|sentence| sentence.end.contains(['?', '؟']));
-        let asks = if has_marks { sentence.end.contains(['?', '؟']) } else { is_question };
+        let has_marks = self.sentences.iter().any(Sentence::has_question_mark);
+        let asks = if has_marks { sentence.has_question_mark() } else { is_question };
         let tag = words::find(List::Tags, &self.words, self.lang).into_iter().find(|(at, _)| at.end == sentence.words.end && at.start > words.start);
         asks && !tag.is_some_and(|(at, _)| at.start >= words.end)
     }
@@ -234,9 +240,27 @@ impl Seen {
     /// One of its sentences is a question: three words at least, with a question mark behind them or a question word before them.
     /// "Right?" and "You know?" ask nothing.
     pub fn holds_a_question(&self) -> bool {
-        let question_words = [List::Asks, List::AsksFirst].map(|list| words::find(list, &self.words, self.lang));
-        let begins = |sentence: &Sentence| question_words.iter().flatten().any(|(at, _)| at.start == sentence.words.start);
-        self.sentences.iter().any(|sentence| sentence.words.len() >= 3 && (sentence.end.contains(['?', '؟']) || begins(sentence)))
+        self.sentences.iter().any(|sentence| sentence.words.len() >= 3 && (sentence.has_question_mark() || self.begins_a_question(sentence)))
+    }
+
+    fn begins_a_question(&self, sentence: &Sentence) -> bool {
+        words::places(&[List::Asks, List::AsksFirst], &self.words, self.lang).any(|at| at.start == sentence.words.start)
+    }
+
+    /// It asks something of its own. "Right?" and "can you do that?" only point back at what was asked before.
+    pub fn asks_anew(&self) -> bool {
+        const POINTS_BACK: [List; 7] = [List::Tags, List::AsksFor, List::Asks, List::WithYes, List::BesideAYes, List::YesWeak, List::CallsYou];
+        let known: Vec<Range<usize>> = words::places(&POINTS_BACK, &self.words, self.lang).collect();
+        let points: Vec<Range<usize>> = words::places(&POINTS_BACK[..2], &self.words, self.lang).collect();
+        let is_question = |sentence: &&Sentence| sentence.has_question_mark() || self.begins_a_question(sentence);
+        let is_back = |sentence: &Sentence| words::are_all_in(sentence.words.clone(), &known) && points.iter().any(|at| sentence.words.contains(&at.start));
+        self.sentences.iter().filter(is_question).any(|sentence| !is_back(sentence))
+    }
+
+    /// The words behind the last comma of a sentence, when that stands behind word `from`: "you said that, *remember*?"
+    pub fn tail(&self, sentence: &Sentence, from: usize) -> Option<Range<usize>> {
+        let comma = (from..sentence.words.end).rev().find(|at| self.has_sign_before(*at, &COMMAS))?;
+        Some(comma..sentence.words.end)
     }
 
     /// The sentence with these words, word for word, as a proof from this call. A line has times only for its facts, so the times

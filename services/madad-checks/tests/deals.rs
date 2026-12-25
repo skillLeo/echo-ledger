@@ -9,7 +9,18 @@ use serde_json::Value;
 /// One card too many is as wrong as one that is missing.
 #[test]
 fn every_row_gives_its_cards_and_nothing_else() {
-    let rows = Rows::read();
+    plays_as_it_stands(&Rows::read());
+}
+
+/// The file may say "5000 riyal" where another says "5000 SAR": the same cards come, and each shows both numbers in one money.
+#[test]
+fn a_deal_that_stands_in_the_word_that_was_said_gives_the_same_cards() {
+    let mut rows = Rows::read();
+    rows.in_words = true;
+    plays_as_it_stands(&rows);
+}
+
+fn plays_as_it_stands(rows: &Rows) {
     let mut wrong = Vec::new();
     for row in &rows.rows {
         let wanted: Vec<&str> = row["cards"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();

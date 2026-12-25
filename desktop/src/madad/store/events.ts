@@ -253,6 +253,8 @@ export interface CallState {
   checks: "on" | "paused" | "off";
   /** `off`: nobody can write a sentence in this call. Missing means on. */
   sentences?: "on" | "off";
+  /** Beside `off`: this call has had as many as it may, until it ends. */
+  sentences_why?: "used_up";
   /** The time of day at this message. */
   wall: string;
   level: Level;

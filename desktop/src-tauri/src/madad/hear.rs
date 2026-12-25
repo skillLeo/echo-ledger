@@ -170,7 +170,7 @@ fn written(file: &Path, start_ms: u64, count: u64) -> Result<Vec<f32>, String> {
 }
 
 /// Where the samples begin in a WAV as `audio::writer::MonoWav` writes it. Any other is refused: it would be noise.
-fn sound_begins(file: &mut File) -> Result<u64, String> {
+pub(super) fn sound_begins(file: &mut File) -> Result<u64, String> {
     let mut head = [0; 12];
     file.read_exact(&mut head).map_err(|e| e.to_string())?;
     if &head[..4] != b"RIFF" || &head[8..] != b"WAVE" {
@@ -513,6 +513,8 @@ pub async fn madad_headset(app: AppHandle, device: String, headset: bool) -> App
     TURNS.next(play::stop);
     let dir = app.state::<AppState>().data_dir.clone();
     let kept = away(move || play::answers::keep(&dir, &device, headset)).await;
+    // What was pressed while it was being kept has read the old answer.
+    TURNS.next(play::stop);
     kept.ok()
         .and_then(Result::ok)
         .ok_or_else(|| AppError::msg("This could not be saved. Please try again."))
@@ -525,15 +527,18 @@ pub struct Headset {
     headset: bool,
 }
 
-/// Every answer that is kept. Empty where nobody was ever asked.
+/// Every answer that is kept: empty where nobody was ever asked. None: this app does not play yet, so nobody is asked.
 #[tauri::command]
-pub async fn madad_headsets(app: AppHandle) -> Vec<Headset> {
+pub async fn madad_headsets(app: AppHandle) -> Option<Vec<Headset>> {
+    if !play::ON {
+        return None;
+    }
     let answers = answers(&app).await.unwrap_or_default();
     let all = answers.all().map(|(device, headset)| Headset {
         device: device.to_owned(),
         headset,
     });
-    all.collect()
+    Some(all.collect())
 }
 
 async fn answers(app: &AppHandle) -> Result<Answers, Cannot> {

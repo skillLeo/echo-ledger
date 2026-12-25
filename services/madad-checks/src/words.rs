@@ -46,6 +46,31 @@ pub(crate) enum List {
     Asks,
     /// "can you", "when", تقدر: a question only where a sentence begins.
     AsksFirst,
+    /// "is it", "still", هل: a question about how it stands, unless it wants something.
+    AsksWhatWas,
+    /// "you said", "wasn't it", اتفقنا, کہا تھا: a question about what was said, also with a "can" in it.
+    AsksWhatWasSaid,
+    /// "can", "what if", ممكن, سکتی: a question for something that is not agreed.
+    AsksFor,
+    /// "my friend", يا أخي, بھائی
+    CallsYou,
+    /// "yes", "of course", تمام, ٹھیک ہے
+    YesWeak,
+    /// "deal", "let's do it", موافق, منظور
+    YesStrong,
+    /// "I can do that", إي, ہو جائے گا: a yes only behind a question that wants something.
+    YesToAWish,
+    /// Words of an answer that is a yes already.
+    WithYes,
+    BesideAYes,
+    /// "yeah right", "go on", فهمت: they begin like a yes and are none.
+    NeverYes,
+    /// "let me think", "I will ask", بفكر: right behind a yes they take it back.
+    Hesitates,
+    /// "if", "only when", بشرط
+    Condition,
+    /// "too much", "impossible", غالي
+    Rejected,
     /// "agreed", "you said", اتفقنا, طے: they tell what was agreed.
     Agreed,
     /// "last year", "for example", "my cousin", عميل ثاني: another deal, no deal at all, or somebody else's.
@@ -65,7 +90,7 @@ pub(crate) enum List {
 }
 
 impl List {
-    pub const ALL: [List; 23] = [
+    pub const ALL: [List; 36] = [
         List::Included,
         List::ForFree,
         List::Part,
@@ -81,6 +106,19 @@ impl List {
         List::Tax,
         List::Asks,
         List::AsksFirst,
+        List::AsksWhatWas,
+        List::AsksWhatWasSaid,
+        List::AsksFor,
+        List::CallsYou,
+        List::YesWeak,
+        List::YesStrong,
+        List::YesToAWish,
+        List::WithYes,
+        List::BesideAYes,
+        List::NeverYes,
+        List::Hesitates,
+        List::Condition,
+        List::Rejected,
         List::Agreed,
         List::Elsewhere,
         List::NotIncluded,
@@ -108,6 +146,19 @@ impl List {
             List::Tax => "tax",
             List::Asks => "asks",
             List::AsksFirst => "asks_first",
+            List::AsksWhatWas => "asks_what_was",
+            List::AsksWhatWasSaid => "asks_what_was_said",
+            List::AsksFor => "asks_for",
+            List::CallsYou => "calls_you",
+            List::YesWeak => "yes_weak",
+            List::YesStrong => "yes_strong",
+            List::YesToAWish => "yes_to_a_wish",
+            List::WithYes => "with_yes",
+            List::BesideAYes => "beside_a_yes",
+            List::NeverYes => "never_yes",
+            List::Hesitates => "hesitates",
+            List::Condition => "condition",
+            List::Rejected => "rejected",
             List::Agreed => "agreed",
             List::Elsewhere => "elsewhere",
             List::NotIncluded => "not_included",
@@ -190,6 +241,16 @@ fn lists(lang: &str) -> &'static HashMap<List, Phrases<&'static str>> {
 /// Where words of this list stand, with the way each is written in: `en`, `ar`, `ur` or `ur-Latn`.
 pub(crate) fn find(list: List, words: &[Token], lang: &str) -> Vec<(Range<usize>, &'static str)> {
     lists(lang)[&list].find(words)
+}
+
+/// Where words of any of these lists stand.
+pub(crate) fn places<'a>(all: &'a [List], words: &'a [Token], lang: &'a str) -> impl Iterator<Item = Range<usize>> + 'a {
+    all.iter().flat_map(move |list| find(*list, words, lang)).map(|(at, _)| at)
+}
+
+/// Every one of these words belongs to one of the places.
+pub(crate) fn are_all_in(mut words: Range<usize>, places: &[Range<usize>]) -> bool {
+    words.all(|word| places.iter().any(|place| place.contains(&word)))
 }
 
 #[cfg(test)]
