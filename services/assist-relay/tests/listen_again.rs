@@ -206,7 +206,10 @@ async fn an_ordinary_word_gets_no_red_line_while_it_is_heard_again() {
         let states = names(&app);
         assert_eq!(states.last().unwrap(), wanted, "{states:?}");
         assert!(!states.contains(&"ask".to_owned()), "{states:?}");
-        assert!(!states.contains(&"checking".to_owned()), "{states:?}");
+        // What a third engine heard comes into the record together with the end, and not before.
+        let end = last_after(&app);
+        let seen = |(after, state): &(u64, String)| state == "checking" && *after < end;
+        assert!(!app.states().iter().any(seen), "{:?}", app.states());
     }
 }
 
@@ -267,7 +270,7 @@ async fn every_sort_of_fact_is_found_again_and_the_right_words_stand_there() {
         ),
         (
             "month",
-            "We can open in March if you like.",
+            "We can open in April if you like.",
             "We can open in October if you like.",
             "October",
         ),
@@ -320,10 +323,10 @@ async fn every_sort_of_fact_is_found_again_and_the_right_words_stand_there() {
 
 #[tokio::test(start_paused = true)]
 async fn our_user_can_have_it_heard_again() {
-    // Nobody could hear the line a second time, so its number was never checked.
+    // Ear 1 was not sure and nobody could hear the line a second time, so its number was never checked.
     let relay = relay();
     let mut app = App::new(&relay, AGAIN).await;
-    app.line(FOUR, "en", "").await;
+    app.line(FOUR, "en", "4000").await;
     app.pass(8_000).await;
     assert_eq!(names(&app).last().unwrap(), "not_checked");
     assert_eq!(app.jobs, Vec::<&str>::new());
@@ -462,7 +465,13 @@ async fn a_clip_travels_alone_and_the_judge_gets_only_the_two_readings() {
     assert_eq!(asked.len(), 3, "{asked:?}");
     assert_eq!(judged.len(), 1, "{judged:?}");
     for asked in &asked {
-        assert!(asked.names.len() <= 100, "{}", asked.names.len());
+        // Of all it is told, an engine takes what its company allows. The one or two more that listen get the likeliest.
+        let most = if asked.clip_ms > 2_600 || asked.engine != "mai-2.5" {
+            100
+        } else {
+            300
+        };
+        assert!(asked.names.len() <= most, "{}", asked.names.len());
         assert!(asked.names.iter().all(|name| name.starts_with("Name")));
         assert_eq!(asked.language, "en");
         assert!(asked.clip_ms <= 2_000 + 2 * 1_800, "{}", asked.clip_ms);
@@ -561,7 +570,8 @@ async fn a_call_full_of_doubts_never_costs_more_than_its_limit_and_its_captions_
     never_agrees(&relay);
     let mut app = App::new(&relay, AGAIN).await;
     let mut after = Vec::new();
-    for _ in 0..40 {
+    // The judge is the first one there is no money for. The engines go on for the rest of it, down to the last small clip.
+    for _ in 0..50 {
         app.line(FOUR, "en", "").await;
         app.pass(7_000).await;
         assert_eq!(app.states().last().unwrap().1, "ask");
@@ -569,12 +579,12 @@ async fn a_call_full_of_doubts_never_costs_more_than_its_limit_and_its_captions_
         app.seen.clear();
     }
     assert!((1..=50_000).contains(&spent(&relay)), "{}", spent(&relay));
-    assert!(after[39] <= 500, "no money, no waiting: {after:?}");
+    assert!(after[49] <= 500, "no money, no waiting: {after:?}");
     let codes: Vec<&str> = app.told.iter().map(|(code, _)| code.as_str()).collect();
     assert_eq!(codes, ["no_more_tries"], "said once in a call");
     assert!(!app.told[0].1.is_empty());
     let clips = relay.stage.asked().len();
-    assert!(clips >= 40, "ear 2 went on hearing every line: {clips}");
+    assert!(clips >= 50, "ear 2 went on hearing every line: {clips}");
 }
 
 #[tokio::test(start_paused = true)]
@@ -588,7 +598,7 @@ async fn three_calls_at_once_never_cost_more_than_the_limit_of_a_day() {
         let relay = &relay;
         async move {
             let mut app = App::in_call(relay, AGAIN, call).await;
-            for _ in 0..15 {
+            for _ in 0..20 {
                 app.line(FOUR, "en", "").await;
                 app.pass(3_000).await;
             }
@@ -625,6 +635,18 @@ async fn one_person_with_many_calls_leaves_the_money_of_all_others_alone() {
     assert!(other.told.is_empty(), "{:?}", other.told);
 }
 
+/// The fact as it was when its two readings were found: what a third engine heard later is no doubt between two.
+fn in_doubt(fact: &Value) -> Value {
+    let mut fact = fact.clone();
+    fact["readings"]
+        .as_array_mut()
+        .expect("its readings")
+        .truncate(2);
+    fact["state"] = json!("checking");
+    fact["tries"] = json!(1);
+    fact
+}
+
 /// One line with hundreds of facts in it, as only a broken or hostile app sends it.
 #[tokio::test(start_paused = true)]
 async fn a_line_full_of_open_facts_starts_no_more_than_a_few_listens_and_one_clip() {
@@ -635,12 +657,11 @@ async fn a_line_full_of_open_facts_starts_no_more_than_a_few_listens_and_one_cli
     app.pass(7_000).await;
     let before = relay.stage.asked().len();
     let mut line = app.now_shown().clone();
-    let fact = line["facts"][0].clone();
+    let fact = in_doubt(&line["facts"][0]);
     let many: Vec<Value> = (0..60)
         .map(|n| {
             let mut fact = fact.clone();
             fact["id"] = json!(format!("{}/x{n}", line["id"].as_str().unwrap()));
-            fact["state"] = json!("checking");
             fact
         })
         .collect();
@@ -663,7 +684,7 @@ async fn a_new_record_may_have_the_same_ids_and_its_doubts_are_listened_to_as_we
     let before = relay.stage.asked().len();
     let mut line = app.now_shown().clone();
     (line["start_ms"], line["end_ms"]) = (json!(500), json!(2_500));
-    line["facts"][0]["state"] = json!("checking");
+    line["facts"][0] = in_doubt(&line["facts"][0]);
 
     let mut settled = json!({"v": 1, "seq": 900, "type": "line.settled", "call": RECORD, "at_ms": app.at_ms(), "data": {"line": line}});
     app.send(&settled).await;
@@ -676,7 +697,14 @@ async fn a_new_record_may_have_the_same_ids_and_its_doubts_are_listened_to_as_we
         app.piece(Side::Them, n * 100, voice()).await;
         app.quiet(100).await;
     }
-    (settled["call"], settled["at_ms"]) = (json!("c_2"), json!(4_500));
+    // A second ear hears its line first, as in every call.
+    let job = json!({"line_id": settled["data"]["line"]["id"], "side": "them", "start_ms": 500, "end_ms": 2_500, "lang": "en", "heard": FOUR});
+    let job =
+        json!({"type": "job", "call": "c_2", "at_ms": 4_500, "do": "second_ear", "data": job});
+    app.send(&job).await;
+    app.quiet(1_000).await;
+    let before = relay.stage.asked().len();
+    (settled["call"], settled["at_ms"]) = (json!("c_2"), json!(5_500));
     app.send(&settled).await;
     app.quiet(5_000).await;
     assert!(
