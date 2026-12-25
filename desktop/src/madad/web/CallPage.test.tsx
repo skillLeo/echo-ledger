@@ -124,7 +124,9 @@ describe("the page that follows a call", () => {
     show();
     give(says(1, { state: "live" }));
     expect(screen.queryByRole("link", { name: word("bar.12", "en") })).toBeNull();
+    expect(text()).toContain(word("web.follows", "en"));
     give(says(2, { state: "after", recording_id: "r/22 dec" }));
+    expect(text()).not.toContain(word("web.follows", "en"));
     const link = screen.getByRole("link", { name: word("bar.12", "en") });
     expect(link.getAttribute("href")).toBe("/recordings/r%2F22%20dec");
     expect(link.getAttribute("target")).toBe("_blank");
