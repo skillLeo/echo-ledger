@@ -1,0 +1,1310 @@
+//! The listen-again loop with pretend engines and a pretend clock: six seconds pass in no time, and an answer comes
+//! exactly when a test says so. The sentences are invented.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::fmt;
+use std::pin::{Pin, pin};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, LazyLock, Mutex};
+use std::task::{Context, Poll, Wake, Waker};
+use std::time::Duration;
+
+use madad_core::compare::{Doubt, two_ears};
+use madad_core::key_facts::Fact;
+use madad_core::listen_again::{self, LIMIT_MS, Options};
+use madad_core::settle::word_doubt;
+use madad_core::value::Value;
+use madad_engines::again::{
+    Again, Checking, Clips, Clock, Done, Ear, Highest, InCall, Limit, Place, Side, State, Why, sound_alike,
+};
+use madad_engines::engine::Pending;
+use madad_engines::info::Info;
+use madad_engines::price::{Price, Rate};
+use madad_engines::testing::{PretendVendor, Reply};
+use madad_engines::{Ask, Choice, Clip, ClipEngine, EngineError, Heard, Judge, JudgeAsk, Verdict, registry};
+use serde_json::Value as J;
+
+// ---------------------------------------------------------------- the pretend clock
+
+/// Stands still while anything can still happen, then goes to the next moment somebody waits for.
+#[derive(Debug, Default)]
+struct PretendClock {
+    now: Mutex<i64>,
+    waiting: Mutex<Vec<i64>>,
+}
+
+impl Clock for PretendClock {
+    fn now_ms(&self) -> i64 {
+        *self.now.lock().unwrap()
+    }
+
+    fn sleep_until(&self, at_ms: i64) -> Pending<'_, ()> {
+        Box::pin(std::future::poll_fn(move |_| {
+            if self.now_ms() >= at_ms {
+                return Poll::Ready(());
+            }
+            self.waiting.lock().unwrap().push(at_ms);
+            Poll::Pending
+        }))
+    }
+}
+
+#[derive(Default)]
+struct Woken(AtomicBool);
+
+impl Wake for Woken {
+    fn wake(self: Arc<Self>) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+}
+
+impl PretendClock {
+    /// Runs a future to its end. Everything that waits is asked again after each step.
+    fn run<T>(&self, future: impl Future<Output = T>) -> T {
+        let mut future = pin!(future);
+        let woken = Arc::new(Woken::default());
+        let waker = Waker::from(Arc::clone(&woken));
+        loop {
+            self.waiting.lock().unwrap().clear();
+            if let Poll::Ready(value) = future.as_mut().poll(&mut Context::from_waker(&waker)) {
+                return value;
+            }
+            if woken.0.swap(false, Ordering::Relaxed) {
+                continue; // one part has woken another one: that happens now, not later
+            }
+            let next = self.waiting.lock().unwrap().iter().copied().min().expect("somebody waits for a moment");
+            *self.now.lock().unwrap() = next;
+        }
+    }
+}
+
+/// Several futures at the same time.
+async fn all<'a, T>(mut futures: Vec<Pin<Box<dyn Future<Output = T> + 'a>>>) -> Vec<T> {
+    let mut values: Vec<Option<T>> = futures.iter().map(|_| None).collect();
+    std::future::poll_fn(|cx| {
+        for (future, value) in futures.iter_mut().zip(&mut values) {
+            if value.is_none()
+                && let Poll::Ready(ready) = future.as_mut().poll(cx)
+            {
+                *value = Some(ready);
+            }
+        }
+        if values.iter().all(Option::is_some) { Poll::Ready(()) } else { Poll::Pending }
+    })
+    .await;
+    values.into_iter().flatten().collect()
+}
+
+// ---------------------------------------------------------------- the pretend engines
+
+/// The rows of the registry, each as if its driver were written.
+static INFOS: LazyLock<HashMap<&str, &'static Info>> = LazyLock::new(|| {
+    let build = registry::info("assemblyai-sync").unwrap().build;
+    let built = |info: &Info| -> &'static Info { if info.is_built() { Box::leak(Box::new(*info)) } else { Box::leak(Box::new(Info { build, ..*info })) } };
+    registry::ALL.iter().map(|info| (info.id, built(info))).collect()
+});
+
+fn info(id: &str) -> &'static Info {
+    INFOS[id]
+}
+
+#[derive(Clone)]
+enum Says {
+    Words(String),
+    Fails(EngineError),
+    Never,
+}
+
+fn words(text: &str) -> Says {
+    Says::Words(text.to_owned())
+}
+
+/// What an engine or a judge was asked.
+#[derive(Clone, Debug)]
+struct Asked {
+    at: i64,
+    clip_ms: u64,
+    /// For a judge: the sentence and both readings.
+    texts: Vec<String>,
+    names: usize,
+}
+
+struct Pretend {
+    info: &'static Info,
+    clock: Arc<PretendClock>,
+    says: Mutex<VecDeque<(i64, Says)>>,
+    asked: Mutex<Vec<Asked>>,
+    /// How many answers it has given.
+    answered: Mutex<usize>,
+}
+
+impl fmt::Debug for Pretend {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.info.id)
+    }
+}
+
+impl Pretend {
+    fn with(clock: &Arc<PretendClock>, info: &'static Info, says: impl IntoIterator<Item = (i64, Says)>) -> Arc<Pretend> {
+        let says = Mutex::new(says.into_iter().collect());
+        Arc::new(Pretend { info, clock: Arc::clone(clock), says, asked: Mutex::default(), answered: Mutex::default() })
+    }
+
+    /// The next answer, after its time. An engine that has none left never answers.
+    async fn next(&self, asked: Asked) -> Says {
+        let (after, says) = self.says.lock().unwrap().pop_front().unwrap_or((0, Says::Never));
+        let at = asked.at + after;
+        self.asked.lock().unwrap().push(asked);
+        self.clock.sleep_until(if matches!(says, Says::Never) { i64::MAX } else { at }).await;
+        *self.answered.lock().unwrap() += 1;
+        says
+    }
+
+    fn asked(&self) -> Vec<Asked> {
+        self.asked.lock().unwrap().clone()
+    }
+}
+
+impl ClipEngine for Pretend {
+    fn info(&self) -> &'static Info {
+        self.info
+    }
+
+    fn hear<'a>(&'a self, clip: &'a Clip, ask: &'a Ask<'a>) -> Pending<'a, Result<Heard, EngineError>> {
+        Box::pin(async move {
+            let asked = Asked { at: self.clock.now_ms(), clip_ms: clip.ms(), texts: Vec::new(), names: ask.terms.len() };
+            match self.next(asked).await {
+                Says::Words(text) => Ok(Heard {
+                    engine: self.info.id,
+                    model: "pretend",
+                    text,
+                    words: Vec::new(),
+                    confidence: None,
+                    ms: 0,
+                    billed_ms: clip.ms(),
+                    cost_micro_usd: self.info.price.sound_cost(clip.ms(), 0),
+                    terms_dropped: 0,
+                }),
+                Says::Fails(error) => Err(error),
+                Says::Never => unreachable!("nobody waits so long"),
+            }
+        })
+    }
+
+    fn set_enabled(&self, _: bool) {}
+
+    fn copies_gone(&self, _: Duration) -> Pending<'_, bool> {
+        Box::pin(std::future::ready(true))
+    }
+}
+
+/// What a judge that hears `text` says to two readings. `!not`: it hears no "not".
+fn choice(text: &str, a: &str, b: &str) -> Choice {
+    let fits = |reading: &str| match text.strip_prefix('!') {
+        Some(lost) => !reading.contains(lost),
+        None => reading.contains(text),
+    };
+    match (text.is_empty(), fits(a), fits(b)) {
+        (true, ..) => Choice::CannotTell,
+        (_, true, false) => Choice::A,
+        (_, false, true) => Choice::B,
+        _ => Choice::Other(text.to_owned()),
+    }
+}
+
+/// It chooses the reading whose words it hears.
+impl Judge for Pretend {
+    fn info(&self) -> &'static Info {
+        self.info
+    }
+
+    fn decide<'a>(&'a self, clip: &'a Clip, ask: &'a JudgeAsk<'a>) -> Pending<'a, Result<Verdict, EngineError>> {
+        Box::pin(async move {
+            // Every field by its name: a new one, for example for the file's price, would not compile here.
+            let JudgeAsk { language: _, sentence, a, b } = *ask;
+            let texts = [sentence, a, b].map(str::to_owned).to_vec();
+            let asked = Asked { at: self.clock.now_ms(), clip_ms: clip.ms(), texts, names: 0 };
+            let choice = match self.next(asked).await {
+                Says::Words(text) => choice(&text, a, b),
+                Says::Fails(error) => return Err(error),
+                Says::Never => unreachable!("nobody waits so long"),
+            };
+            Ok(Verdict { judge: self.info.id, model: "pretend", choice, ms: 0, cost_micro_usd: 900 })
+        })
+    }
+
+    fn set_enabled(&self, _: bool) {}
+}
+
+/// The call's sound: silence of the asked length, or gone.
+#[derive(Default)]
+struct Sound {
+    gone: bool,
+    asked: Mutex<Vec<(Side, i64, i64)>>,
+}
+
+impl Clips for Sound {
+    fn clip(&self, side: Side, from_ms: i64, to_ms: i64) -> Pending<'_, Option<Clip>> {
+        /// Clips of 0 to 9 seconds, made once.
+        static SILENCE: LazyLock<Vec<Clip>> = LazyLock::new(|| (0..90).map(|n| Clip::new(vec![0; n * 1_600])).collect());
+        self.asked.lock().unwrap().push((side, from_ms, to_ms));
+        let clip = usize::try_from((to_ms - from_ms) / 100).ok().and_then(|n| SILENCE.get(n)).cloned();
+        Box::pin(std::future::ready(clip.filter(|_| !self.gone)))
+    }
+}
+
+/// One call with its engines.
+struct Bench {
+    clock: Arc<PretendClock>,
+    engines: Vec<Arc<Pretend>>,
+    judges: Vec<Arc<Pretend>>,
+    sound: Sound,
+    names: Vec<String>,
+    limit: Limit,
+    show_words: bool,
+}
+
+/// More than any test needs.
+const PLENTY: Highest = Highest { loops: 1_000, micro_usd: 1_000_000_000 };
+
+impl Bench {
+    fn new() -> Self {
+        Bench {
+            clock: Arc::default(),
+            engines: Vec::new(),
+            judges: Vec::new(),
+            sound: Sound::default(),
+            names: Vec::new(),
+            limit: Limit::new(PLENTY),
+            show_words: false,
+        }
+    }
+
+    fn engine(mut self, id: &str, says: impl IntoIterator<Item = (i64, Says)>) -> Self {
+        self.engines.push(Pretend::with(&self.clock, info(id), says));
+        self
+    }
+
+    fn judge(mut self, id: &str, says: impl IntoIterator<Item = (i64, Says)>) -> Self {
+        self.judges.push(Pretend::with(&self.clock, info(id), says));
+        self
+    }
+
+    fn again(&self) -> Again {
+        let engines = self.engines.iter().map(|engine| Arc::clone(engine) as Arc<dyn ClipEngine>).collect();
+        let judges = self.judges.iter().map(|judge| Arc::clone(judge) as Arc<dyn Judge>).collect();
+        Again::new(engines, judges).with_clock(Arc::clone(&self.clock) as Arc<dyn Clock>).show_words(self.show_words)
+    }
+
+    fn call(&self) -> InCall<'_> {
+        InCall { clips: &self.sound, names: &self.names, limit: &self.limit }
+    }
+
+    /// The end of the loop, and when the user was told that it still runs.
+    fn listen(&self, place: &Place) -> (Done, Vec<(i64, Checking)>) {
+        let mut told = Vec::new();
+        let born = self.clock.now_ms();
+        let done = self.clock.run(self.again().listen(place, &self.call(), &mut |checking| told.push((self.clock.now_ms() - born, checking))));
+        (done, told)
+    }
+
+    fn asked(&self, id: &str) -> Vec<Asked> {
+        self.engines.iter().chain(&self.judges).filter(|engine| engine.info.id == id).flat_map(|engine| engine.asked()).collect()
+    }
+}
+
+// ---------------------------------------------------------------- the places
+
+/// A line that two ears wrote, at the first place where they differ, or at its first fact.
+fn place(lang: &str, one: &str, two: &str) -> Place {
+    let ear = |family: &str, text: &str| Ear { family: family.to_owned(), text: text.to_owned(), fact: None };
+    let lined = two_ears(one, two, lang);
+    let every_word: HashSet<String> = madad_core::text::tokens(one, lang).into_iter().map(|token| token.word).collect();
+    let doubt = lined.doubts.first().cloned().or_else(|| {
+        let first = lined.first.first()?;
+        let partner = lined.pairs.iter().find(|(uid, _)| *uid == first.uid).and_then(|(_, uid)| lined.second.iter().find(|f| f.uid == *uid));
+        Some(Doubt::new(&first.kind, Some(first.clone()), partner.cloned()))
+    });
+    let doubt = doubt.or_else(|| word_doubt(one, two, lang, &every_word, &[])).unwrap_or_else(|| panic!("no place in {one} / {two}"));
+    let line = Place {
+        line_id: "them-1".into(),
+        side: Side::Them,
+        start_ms: 20_000,
+        end_ms: 22_000,
+        language: lang.into(),
+        english_inside: false,
+        ear1: ear("soniox", one),
+        ear2: Some(ear("microsoft", two)),
+        sounds_alike: false,
+        quiet: false,
+        round: 1,
+    };
+    // Each test says itself whether the two sound alike.
+    Place { sounds_alike: false, ..line.at(&doubt) }
+}
+
+/// `words` of a line as a fact of this kind: names and ordinary words are no fact for the readers.
+fn fact_in(text: &str, words: &str, kind: &str) -> Fact {
+    let at = text.find(words).map(|at| text[..at].chars().count()).unwrap();
+    let mut fact = Fact::new(kind, words, None);
+    (fact.text, fact.start, fact.end) = (words.to_owned(), at as i64, (at + words.chars().count()) as i64);
+    fact
+}
+
+/// A name at the place: the readers of numbers do not see it.
+fn name_place(lang: &str, one: &str, two: &str, names: [&str; 2]) -> Place {
+    let line = place(lang, "We need 5 boxes", "We need 6 boxes");
+    let doubt = Doubt::new("name", Some(fact_in(one, names[0], "name")), Some(fact_in(two, names[1], "name")));
+    let ear = |family: &str, text: &str| Ear { family: family.to_owned(), text: text.to_owned(), fact: None };
+    Place { ear1: ear("soniox", one), ear2: Some(ear("microsoft", two)), ..line }.at(&doubt)
+}
+
+const SEVEN: &str = "The price is 7,000 riyals for the whole order";
+const NINE: &str = "The price is 9,000 riyals for the whole order";
+
+fn number(done: &Done) -> Option<f64> {
+    done.news.fact.as_ref().and_then(|fact| fact.value.num())
+}
+
+fn answers(done: &Done) -> Vec<(&'static str, &'static str)> {
+    done.counts.listens.iter().map(|listen| (listen.engine, listen.answer)).collect()
+}
+
+// ---------------------------------------------------------------- the shared cases
+
+/// The value of a shared case inside a sentence, as an ear or an engine writes it.
+fn sentence(lang: &str, value: &J) -> String {
+    let word = value.as_str().filter(|word| *word != "not");
+    match (lang, value, word) {
+        ("ar", _, Some(word)) => format!("عجبنا {word} المكتب الجديد"),
+        ("ur", _, Some(word)) => format!("یہ {word} بہت اچھا ہے"),
+        (_, _, Some(word)) => format!("We really like the {word} of your office"),
+        ("ar", J::Number(n), _) => format!("السعر هو {n} لكل الطلب"),
+        ("ur", J::Number(n), _) => format!("قیمت {n} ہے پورے آرڈر کی"),
+        (_, J::Number(n), _) => format!("The price is {n} for the whole order"),
+        ("ar", J::String(_), _) => "إحنا ما نقدر نسلم البضاعة".into(),
+        ("ar", ..) => "إحنا نقدر نسلم البضاعة".into(),
+        (_, J::String(_), _) => "We can not deliver the goods".into(),
+        _ => "We can deliver the goods".into(),
+    }
+}
+
+/// The engines of the shared cases by their ids here.
+fn id_of(engine: &str) -> &'static str {
+    match engine {
+        "mai" => "mai-2.5",
+        "sada" => "sada",
+        "gpt_transcribe" => "gpt-transcribe",
+        other => panic!("no engine {other}"),
+    }
+}
+
+/// One case: its place, and a bench whose engines answer after `after(engine, its own time)`.
+fn case_of(case: &J, mut after: impl FnMut(&str, i64) -> i64) -> (Bench, Place) {
+    let lang = case["lang"].as_str().unwrap();
+    let ear = |name: &str| sentence(lang, &case[name][1]);
+    let mut place = place(lang, &ear("ear1"), &ear("ear2"));
+    place.sounds_alike = case["sounds_alike"].as_bool().unwrap();
+    place.quiet = case["not_sure"].as_bool().unwrap();
+    let mut bench = Bench { show_words: case["show_words"].as_bool().unwrap(), ..Bench::new() };
+    for (engine, list) in case["answers"].as_object().unwrap() {
+        let mut says = Vec::new();
+        for answer in list.as_array().unwrap() {
+            let worked = answer[2].as_bool().unwrap();
+            let heard = match (engine.as_str(), worked) {
+                ("judge", true) => words(&judged(&answer[1])),
+                ("judge", false) => words(""),
+                (_, true) => words(&sentence(lang, &answer[1])),
+                (_, false) => Says::Fails(EngineError::Network),
+            };
+            says.push((after(engine, answer[0].as_i64().unwrap()), heard));
+        }
+        if engine == "judge" && place.quiet {
+            // DECIDED after the cases were written: a judge cannot choose between one reading, so another engine takes
+            // its place in a quiet check. It says what the case lets the judge say.
+            let list = answers_of(&case["answers"][engine]);
+            let says = list.iter().map(|(ms, value)| match value {
+                Some(value) => (after(engine, *ms), words(&sentence(lang, value))),
+                None => (after(engine, *ms), Says::Fails(EngineError::Network)),
+            });
+            let says: Vec<_> = says.collect();
+            bench = bench.engine("scribe-v3", says);
+        }
+        bench = if engine == "judge" { bench.judge("gemini-3.8-flash", says) } else { bench.engine(id_of(engine), says) };
+    }
+    if bench.judges.is_empty() {
+        bench = bench.judge("gemini-3.8-flash", []); // as in the rules: it is asked and never answers
+    }
+    (bench, place)
+}
+
+/// When each answer comes, and what it is when the engine worked.
+fn answers_of(list: &J) -> Vec<(i64, Option<J>)> {
+    list.as_array().unwrap().iter().map(|answer| (answer[0].as_i64().unwrap(), answer[2].as_bool().unwrap().then(|| answer[1].clone()))).collect()
+}
+
+/// The words at the place: what the judge says it hears.
+fn judged(value: &J) -> String {
+    match value {
+        J::Number(n) => n.to_string(),
+        J::String(word) if word != "not" => word.clone(),
+        _ => panic!("no shared case asks the judge about a lost not"),
+    }
+}
+
+/// What the rules themselves do with a case, one millisecond at a time.
+fn by_the_rules(case: &J, mut after: impl FnMut(&str, i64) -> i64) -> (listen_again::Doubt, i64) {
+    let vote = |value: &J| match value {
+        J::Null => None,
+        J::Number(n) => Some(Value::Num(n.as_f64().unwrap())),
+        other => Some(Value::from(other.as_str().unwrap())),
+    };
+    let flag = |name: &str| case[name].as_bool().unwrap();
+    let ear = |name: &str| (case[name][0].as_str().unwrap(), vote(&case[name][1]));
+    let options = Options {
+        sounds_alike: flag("sounds_alike"),
+        not_sure: flag("not_sure"),
+        ordinary: flag("ordinary"),
+        show_words: flag("show_words"),
+        off: Vec::new(),
+    };
+    let mut doubt = listen_again::Doubt::new("line-1", case["lang"].as_str().unwrap(), ear("ear1"), ear("ear2"), 0, options);
+    let mut answers: HashMap<String, Vec<listen_again::Answer>> = HashMap::new();
+    for (engine, list) in case["answers"].as_object().unwrap() {
+        let list = list.as_array().unwrap().iter();
+        let list = list.map(|x| (after(engine, x[0].as_i64().unwrap()), vote(&x[1]), x[2].as_bool().unwrap())).collect();
+        answers.insert(engine.clone(), list);
+    }
+    let seen = listen_again::play(&mut doubt, &answers, 1);
+    let end = seen.iter().find(|(_, action)| matches!(action.what(), "clear" | "ask" | "release")).unwrap().0;
+    (doubt, end)
+}
+
+fn shared_cases() -> Vec<J> {
+    let table: J = serde_json::from_str(include_str!("../../madad-core/data/listen_again.json")).unwrap();
+    let cases = table["cases"].as_array().unwrap().clone();
+    assert_eq!(cases.len(), 20);
+    cases
+}
+
+fn state_name(state: State) -> String {
+    serde_json::to_value(state).unwrap().as_str().unwrap().to_owned()
+}
+
+/// What stands on the screen at the end, as the shared cases write it.
+fn shown(done: &Done) -> J {
+    match &done.news.fact {
+        None => J::Null,
+        Some(fact) => match &fact.value {
+            Value::Num(n) => J::from(*n as i64),
+            Value::Str(word) => J::from(word.as_str()),
+        },
+    }
+}
+
+#[test]
+fn the_shared_cases_come_out_right_through_the_whole_machinery() {
+    for case in shared_cases() {
+        let id = format!("{} {}", case["id"], case["name"]);
+        let (bench, place) = case_of(&case, |_, ms| ms);
+        let (done, told) = bench.listen(&place);
+        // DECIDED after the cases were written: when no other engine can confirm what ear 1 was not sure of, it is not clear.
+        let end = if case["id"] == "L15" { "not_checked" } else { case["end"].as_str().unwrap() };
+        assert_eq!(state_name(done.news.state), end, "{id}: {done:?}");
+        if end == "clear" {
+            assert_eq!(shown(&done), case["shown"], "{id}");
+        } else {
+            assert!(done.news.fact.is_none() && done.news.words.is_none(), "{id}: nothing doubtful may be used");
+            assert!(done.news.readings.len() >= 2 || end == "not_checked", "{id}");
+        }
+        assert_eq!(u64::from(done.news.words.is_some()), case["word_changes"], "{id}");
+        assert_eq!(done.news.question.is_some(), case["end"] == "ask", "{id}");
+        assert_eq!(u64::from(done.news.tries), case["tries"], "{id}");
+        assert!(done.counts.ms <= case["max_ms"].as_i64().unwrap(), "{id}: {} ms", done.counts.ms);
+        let red = !told.is_empty() || matches!(done.news.state, State::Ask | State::Unsure);
+        assert_eq!(red, case["red_line"], "{id}: the red line");
+    }
+}
+
+#[test]
+fn the_shared_cases_in_any_order_and_time_end_as_the_rules_say() {
+    let mut dice = Dice(7);
+    for case in shared_cases() {
+        for _ in 0..25 {
+            let mut times: HashMap<String, i64> = HashMap::new();
+            for (n, engine) in ["mai", "sada", "gpt_transcribe", "judge"].into_iter().enumerate() {
+                // Never two at the same moment: the rules and the loop may hear those in another order.
+                times.insert(engine.to_owned(), dice.below(1_800) as i64 * 4 + n as i64 + 1);
+            }
+            let (bench, place) = case_of(&case, |engine, _| times[engine]);
+            let (done, _) = bench.listen(&place);
+            let (rules, end) = by_the_rules(&case, |engine, _| times[engine]);
+            let id = format!("{} {times:?}", case["id"]);
+            // The rules call a quiet check clear when nobody answered; here it is not checked (decided later).
+            let votes = rules.votes.iter().filter(|(_, vote)| *vote == rules.shown).count();
+            let end_state = if rules.state == "clear" && votes < rules.need_votes { "not_checked" } else { rules.state };
+            assert_eq!(state_name(done.news.state), end_state, "{id}: {done:?}");
+            assert_eq!(done.news.tries, rules.tries, "{id}");
+            if end_state == "clear" {
+                let same = match &rules.shown {
+                    None => J::Null,
+                    Some(Value::Num(n)) => J::from(*n as i64),
+                    Some(Value::Str(word)) => J::from(word.as_str()),
+                };
+                assert_eq!(shown(&done), same, "{id}");
+            }
+            assert_eq!(done.counts.ms, end, "{id}");
+        }
+    }
+}
+
+// ---------------------------------------------------------------- ten thousand random runs
+
+/// A small random generator: the same numbers in every run.
+struct Dice(u64);
+
+impl Dice {
+    fn next(&mut self) -> u64 {
+        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    }
+
+    fn below(&mut self, n: usize) -> usize {
+        usize::try_from(self.next() % n as u64).unwrap()
+    }
+
+    fn percent(&mut self, n: usize) -> bool {
+        self.below(100) < n
+    }
+
+    fn pick<'a, T>(&mut self, list: &'a [T]) -> &'a T {
+        &list[self.below(list.len())]
+    }
+}
+
+/// A sentence with a place, and three readings of it. An empty one is "not there".
+struct Kind {
+    lang: &'static str,
+    line: &'static str,
+    readings: [&'static str; 3],
+}
+
+const KINDS: &[Kind] = &[
+    Kind { lang: "en", line: "The price is {} riyals for the whole order", readings: ["7,000", "9,000", "5,000"] },
+    Kind { lang: "en", line: "We can give you {} percent on the second order", readings: ["15", "50", "30"] },
+    Kind { lang: "en", line: "The team can come on {} with the new samples", readings: ["Sunday", "Monday", "Tuesday"] },
+    Kind { lang: "en", line: "We can {} deliver the goods without the papers", readings: ["not", "", ""] },
+    Kind { lang: "en", line: "We really like the {} of your new office", readings: ["desire", "design", "decor"] },
+    Kind { lang: "ar", line: "السعر هو {} ريال لكل الطلب", readings: ["سبعة آلاف", "تسعة آلاف", "خمسة آلاف"] },
+    Kind { lang: "ar", line: "إحنا {} نقدر نسلم البضاعة هناك", readings: ["ما", "", ""] },
+    Kind { lang: "ur", line: "قیمت {} روپے ہے پورے آرڈر کی", readings: ["سات ہزار", "نو ہزار", "پانچ ہزار"] },
+];
+
+impl Kind {
+    fn write(&self, reading: usize) -> String {
+        self.line.replace("{}", self.readings[reading]).replace("  ", " ")
+    }
+
+    /// The readings that are the same words.
+    fn same(&self, one: usize, two: usize) -> bool {
+        self.readings[one] == self.readings[two]
+    }
+}
+
+/// An answer that says nothing about the place.
+fn noise(dice: &mut Dice, kind: &Kind) -> Says {
+    let line = kind.write(0);
+    let first_words: String = line.split(' ').take(2).collect::<Vec<_>>().join(" ");
+    match dice.below(5) {
+        0 => words(""),
+        1 => words("मूल्य सात हज़ार है"),
+        2 => words("and then he went home early that day"),
+        3 => words(&first_words), // the engine stopped in the middle
+        _ => words("…"),
+    }
+}
+
+fn failure(dice: &mut Dice) -> Says {
+    use EngineError::{Auth, BadAnswer, Network, Off, RateLimited, Refused, Timeout, TooLarge};
+    let limited = RateLimited { retry_after: Some(Duration::from_secs(2)) };
+    match dice.below(9) {
+        8 => Says::Never,
+        n => Says::Fails([Off, Auth, limited, Timeout, Refused(503), BadAnswer, Network, TooLarge][n]),
+    }
+}
+
+#[test]
+fn a_thousand_random_runs_never_give_one_confident_number_from_one_engine() {
+    random_runs(2026, 1_000);
+}
+
+#[test]
+#[ignore = "long: for the night, with cargo test -- --ignored ten_thousand"]
+fn ten_thousand_random_runs_never_give_one_confident_number_from_one_engine() {
+    std::thread::scope(|threads| {
+        for seed in 1..=5 {
+            threads.spawn(move || random_runs(seed, 2_000));
+        }
+    });
+}
+
+fn random_runs(seed: u64, runs: usize) {
+    const ENGINES: &[&str] = &["mai-2.5", "sada", "gpt-transcribe", "scribe-v3", "munsit", "munsit-en-ar", "groq-whisper", "assemblyai-sync"];
+    let mut dice = Dice(seed);
+    let mut ends: HashMap<String, usize> = HashMap::new();
+    for run in 0..runs {
+        let kind = dice.pick(KINDS);
+        let (ear1, ear2) = (dice.below(2), dice.below(2));
+        let agree = kind.same(ear1, ear2);
+        if agree && kind.readings[ear1].is_empty() {
+            continue; // nothing there for both: no place
+        }
+        let mut place = match (kind.readings[0], agree) {
+            // Both ears wrote the same ordinary word: the user asks for it.
+            ("desire", true) => {
+                let mut place = place("en", "We need 5 boxes", "We need 5 boxes");
+                let fact = fact_in(&kind.write(ear1), kind.readings[ear1], "word");
+                place.ear1 = Ear { text: kind.write(ear1), fact: Some(fact), ..place.ear1 };
+                place.ear2 = Some(Ear { family: "microsoft".into(), ..place.ear1.clone() });
+                place
+            }
+            _ => place(kind.lang, &kind.write(ear1), &kind.write(ear2)),
+        };
+        place.sounds_alike = dice.percent(60);
+        place.quiet = dice.percent(if agree { 80 } else { 10 });
+        place.round = if dice.percent(15) { 2 } else { 1 };
+        let second = dice.below(10);
+        match second {
+            0 => place.ear2 = None,
+            1 => place.ear2.as_mut().unwrap().family = place.ear1.family.clone(),
+            _ => {}
+        }
+        if place.ear1.fact.is_none() && place.ear2.as_ref().is_none_or(|ear| ear.fact.is_none()) {
+            continue;
+        }
+
+        // The engines, some of them twice in the row, and what each will say: a reading, or nothing about the place.
+        let mut bench = Bench::new();
+        let mut script: Vec<(i64, Option<usize>)> = Vec::new();
+        let mut used_times = HashSet::new();
+        let mut time = |dice: &mut Dice| loop {
+            let most = if dice.percent(80) { 2_500 } else { 9_000 };
+            let ms = dice.below(most) as i64 + 1;
+            if used_times.insert(ms) {
+                return ms;
+            }
+        };
+        for _ in 0..dice.below(5) {
+            let id = *dice.pick(ENGINES);
+            let ms = time(&mut dice);
+            let (says, reading) = match dice.below(100) {
+                0..70 => {
+                    let reading = dice.below(3);
+                    let around = if dice.percent(30) { ("Hello again. ", ". Good, thank you") } else { ("", "") };
+                    let text = kind.write(reading);
+                    let text = if kind.lang == "en" { format!("{}{text}{}", around.0, around.1) } else { text };
+                    (words(&text), Some(reading))
+                }
+                70..85 => (noise(&mut dice, kind), None),
+                _ => (failure(&mut dice), None),
+            };
+            script.push((ms, reading));
+            // The same engine again would say the opposite: it must never be asked a second time.
+            bench = bench.engine(id, [(ms, says), (1, words(&kind.write(1 - ear1)))]);
+        }
+        let judge_time = time(&mut dice);
+        let mut judged = String::new();
+        if dice.percent(80) {
+            let says = match dice.below(10) {
+                0..7 => {
+                    let reading = kind.readings[dice.below(2)];
+                    judged = if reading.is_empty() { format!("!{}", kind.readings[0]) } else { reading.to_owned() };
+                    words(&judged)
+                }
+                7 => words("something else"),
+                8 => words(""),
+                _ => failure(&mut dice),
+            };
+            let id = *dice.pick(&["gemini-3.8-flash", "gpt-6.3-astra"]);
+            bench = bench.judge(id, [(judge_time, says), (1, words("again"))]);
+        }
+        bench.sound.gone = dice.percent(4);
+        let short_of_money = dice.percent(10);
+        if short_of_money {
+            let most = if dice.percent(50) { 400 } else { 60_000 };
+            bench.limit = Limit::new(Highest { loops: 1, micro_usd: dice.below(most) as u64 });
+        }
+        let stop_at = dice.percent(5).then(|| dice.below(6_000) as i64);
+
+        let mut told = Vec::new();
+        let again = bench.again();
+        let done = bench.clock.run(async {
+            let call = bench.call();
+            let mut tell = |checking: Checking| told.push((bench.clock.now_ms(), checking.tries));
+            let listen = again.listen(&place, &call, &mut tell);
+            let stop = async {
+                if let Some(at) = stop_at {
+                    bench.clock.sleep_until(at).await;
+                    bench.limit.stop();
+                }
+                std::future::pending::<()>().await;
+            };
+            let (mut listen, mut stop) = (pin!(listen), pin!(stop));
+            std::future::poll_fn(|cx| {
+                let _ = stop.as_mut().poll(cx);
+                listen.as_mut().poll(cx)
+            })
+            .await
+        });
+        let id = format!("run {run}: {place:?} {script:?} judge {judge_time} {judged:?} stop {stop_at:?}\n{done:?}");
+        *ends.entry(format!("{}{}", state_name(done.news.state), done.news.why.map_or(String::new(), |why| format!(" ({why:?})")))).or_default() += 1;
+
+        // Never longer than 6 seconds, and nothing is told after the end.
+        assert!(done.counts.ms <= LIMIT_MS && bench.clock.now_ms() <= LIMIT_MS, "{id}");
+        assert!(told.iter().all(|(at, tries)| *at <= done.counts.ms && *tries <= 3), "{id}");
+        // At most three listens, every engine at most once, and never two of one family.
+        let asked: Vec<&Arc<Pretend>> = bench.engines.iter().chain(&bench.judges).filter(|engine| !engine.asked().is_empty()).collect();
+        assert!(asked.len() <= 3 && done.counts.listens.len() <= 3, "{id}");
+        assert!(asked.iter().all(|engine| engine.asked().len() == 1), "{id}: asked twice");
+        let families: HashSet<&str> = bench.engines.iter().filter(|engine| !engine.asked().is_empty()).map(|engine| engine.info.family).collect();
+        assert_eq!(families.len(), bench.engines.iter().filter(|engine| !engine.asked().is_empty()).count(), "{id}: one family twice");
+        // The money is right and never over the limit.
+        assert_eq!(bench.limit.micro_usd(), done.counts.micro_usd, "{id}");
+        assert_eq!(bench.limit.loops(), 0, "{id}");
+
+        // Who really heard what until the end, from the script alone. The newest answer of a family counts.
+        let mut heard: HashMap<&str, usize> = HashMap::from([(place.ear1.family.as_str(), ear1)]);
+        if let Some(ear) = &place.ear2 {
+            heard.insert(&ear.family, ear2);
+        }
+        for (engine, (_, reading)) in bench.engines.iter().zip(&script) {
+            if let Some(reading) = reading
+                && *engine.answered.lock().unwrap() > 0
+            {
+                heard.insert(engine.info.family, *reading);
+            }
+        }
+        // The judge's vote counts only for one of the two readings it was given.
+        let judge = bench.judges.iter().find(|judge| *judge.answered.lock().unwrap() > 0 && !judged.is_empty()).and_then(|judge| {
+            let texts = judge.asked().remove(0).texts;
+            let chosen = match choice(&judged, &texts[1], &texts[2]) {
+                Choice::A => &texts[1],
+                Choice::B => &texts[2],
+                _ => return None,
+            };
+            (0..3).find(|n| if kind.readings[*n].is_empty() { !chosen.contains(kind.readings[0]) } else { chosen.contains(kind.readings[*n]) })
+        });
+        let engines = |reading: usize| heard.values().filter(|other| kind.same(**other, reading)).count();
+        let votes = |reading: usize| engines(reading) + usize::from(judge.is_some_and(|other| kind.same(other, reading)));
+        let rival = |reading: usize| (0..3).filter(|n| !kind.same(*n, reading)).map(votes).max().unwrap();
+        let lead = if place.sounds_alike { 2 } else { 1 };
+        // Both ears agree, but ear 1 was not sure or the user asks again: a third one has to say the same.
+        let quiet = agree && place.ear2.is_some() && (place.quiet || place.round > 1);
+        let need = if quiet { 3 } else { 2 };
+        // The judge comes last, when both others are done.
+        if let [.., last] = done.counts.listens.as_slice()
+            && bench.judges.iter().any(|judge| judge.info.id == last.engine)
+        {
+            assert!(done.counts.listens.iter().rev().skip(1).all(|listen| listen.at_ms + listen.ms <= last.at_ms), "{id}");
+        }
+        match done.news.state {
+            State::Clear => {
+                let winner = (0..3)
+                    .find(|n| match &done.news.fact {
+                        None => kind.readings[*n].is_empty(),
+                        Some(fact) => !kind.readings[*n].is_empty() && fact.text.contains(kind.readings[*n]),
+                    })
+                    .unwrap_or_else(|| panic!("{id}: a value nobody heard"));
+                assert!(votes(winner) >= need && engines(winner) >= 1, "{id}: only {} heard it", votes(winner));
+                assert!(rival(winner) == 0 || votes(winner) >= rival(winner) + lead, "{id}: {} against {}", votes(winner), rival(winner));
+                assert_eq!(done.news.words.is_some(), !kind.same(winner, ear1), "{id}: the word changes only when ear 1 was wrong");
+                assert_eq!(done.news.ears, votes(winner), "{id}");
+            }
+            State::Ask => {
+                let question = done.news.question.as_ref().unwrap_or_else(|| panic!("{id}: no question"));
+                assert!(done.news.readings.len() >= 2 && !question.text.trim_end_matches(['?', '؟']).trim().is_empty(), "{id}");
+            }
+            State::Unsure => assert!(done.news.question.is_none() && done.news.readings.len() >= 2, "{id}"),
+            State::NotChecked => assert!(done.news.why.is_some(), "{id}"),
+        }
+        if done.news.state != State::Clear {
+            assert!(done.news.fact.is_none() && done.news.words.is_none() && done.news.ears == 0, "{id}");
+        }
+        // And the other way round: what the votes had decided is not asked again.
+        if matches!(done.news.state, State::Ask | State::Unsure) {
+            let decided = |n: &usize| votes(*n) >= need && votes(*n) >= rival(*n) + lead;
+            assert!(!(0..3).any(|n| decided(&n)), "{id}: it was decided");
+        }
+        assert!(stop_at.is_none_or(|at| at >= done.counts.ms), "{id}: it went on after the stop");
+    }
+    // Every end is among them, so nothing above was empty talk.
+    let mut ends: Vec<(String, usize)> = ends.into_iter().collect();
+    ends.sort();
+    println!("{ends:?}");
+    for end in ["clear", "ask", "unsure", "not_checked (NoOtherEar)", "not_checked (Money)", "not_checked (Stopped)"] {
+        assert!(ends.iter().any(|(name, seen)| name == end && *seen >= runs / 500), "{end} is missing in {ends:?}");
+    }
+}
+
+// ---------------------------------------------------------------- one thing at a time
+
+#[test]
+fn the_clips_and_the_judge_get_what_they_need_and_nothing_else() {
+    let mut bench = Bench::new()
+        .engine("mai-2.5", [(500, words(NINE))])
+        .engine("munsit", [(700, words("x"))])
+        .engine("gpt-transcribe", [(700, words(SEVEN))])
+        .judge("gemini-3.8-flash", [(900, words("9,000"))]);
+    // The names of the call, and one that a price has found its way into.
+    bench.names = (0..130).map(|n| format!("Falcon Trading 8,250 {n}")).collect();
+    let (done, _) = bench.listen(&Place { sounds_alike: true, ..place("en", SEVEN, NINE) });
+    assert_eq!(answers(&done), [("mai-2.5", "vote"), ("gpt-transcribe", "vote"), ("gemini-3.8-flash", "vote")], "munsit hears no English");
+    // 1.5 s more on both sides for the engine of ear 2 and for the judge.
+    assert_eq!(*bench.sound.asked.lock().unwrap(), [(Side::Them, 18_200, 23_800), (Side::Them, 19_700, 22_300), (Side::Them, 18_200, 23_800)]);
+    assert_eq!(bench.asked("mai-2.5")[0].names, 100, "never more than a hundred names");
+    assert_eq!(bench.asked("gemini-3.8-flash")[0].clip_ms, 5_600);
+    assert_eq!(bench.asked("gemini-3.8-flash")[0].texts, ["The price is ___ for the whole order", "7,000 riyals", "9,000 riyals"]);
+    // 2 against 2, so both readings stay.
+    assert_eq!((done.news.state, done.news.question.unwrap().text.as_str()), (State::Ask, "7,000 riyals or 9,000 riyals?"));
+    assert_eq!(done.news.readings.iter().map(|reading| reading.ears).collect::<Vec<_>>(), [2, 2]);
+}
+
+#[test]
+fn the_question_is_in_the_language_of_the_line() {
+    for (lang, one, two, question) in [
+        ("en", "We give fifteen percent today", "We give fifty percent today", "fifteen percent or fifty percent?"),
+        ("ar", "السعر سبعة آلاف ريال للكل", "السعر تسعة آلاف ريال للكل", "سبعة آلاف ريال أو تسعة آلاف ريال؟"),
+        ("ur", "قیمت سات ہزار روپے ہے", "قیمت نو ہزار روپے ہے", "سات ہزار روپے یا نو ہزار روپے؟"),
+        ("en", "We can deliver today", "We can not deliver today", "deliver or not deliver?"),
+    ] {
+        let (done, _) = Bench::new().listen(&place(lang, one, two));
+        assert_eq!((done.news.state, done.news.tries), (State::Ask, 0), "nobody can be asked");
+        assert_eq!(done.news.question.unwrap().text, question);
+    }
+}
+
+#[test]
+fn riyals_and_dollars_are_two_readings_and_a_bare_number_is_a_vote_for_neither() {
+    let dollars = "The price is 9,000 dollars for the whole order";
+    let bare = "The price is 9,000 for the whole order";
+    let run = |second: &str| {
+        let bench = Bench::new().engine("mai-2.5", [(400, words(dollars))]).engine("gpt-transcribe", [(500, words(second))]);
+        bench.listen(&place("en", NINE, dollars)).0
+    };
+    let done = run(bare);
+    assert_eq!((done.news.state, answers(&done)[1].1), (State::Ask, "fits_both"), "9,000 riyals or 9,000 dollars, not a clear 9,000");
+    assert_eq!(done.news.question.unwrap().text, "9,000 riyals or 9,000 dollars?");
+    let done = run(dollars);
+    assert_eq!((done.news.state, done.news.words.as_deref()), (State::Clear, Some("9,000 dollars")));
+    assert_eq!(done.news.fact.unwrap().unit.as_deref(), Some("dollar"));
+
+    // Both ears heard 9,000 and only one of them the riyals: the third one decides whether riyals were said.
+    let run = |third: &str| {
+        let place = Place { quiet: true, ..place("en", NINE, bare) };
+        Bench::new().engine("gpt-transcribe", [(500, words(third))]).listen(&place).0
+    };
+    assert_eq!(run(NINE).news.fact.unwrap().unit.as_deref(), Some("riyal"));
+    let done = run(bare);
+    assert_eq!((done.news.state, number(&done), done.news.fact.unwrap().unit), (State::Clear, Some(9_000.0), None), "one ear is not enough for riyals");
+}
+
+#[test]
+fn the_words_of_the_neighbours_never_change_the_place() {
+    let place = place("en", "I can give you fifteen percent", "I can give you fifty percent");
+    let run = |text: &str| {
+        let done = Bench::new().engine("mai-2.5", [(400, words(text))]).listen(&place).0;
+        (answers(&done)[0].1, done.news.state)
+    };
+    assert_eq!(run("Okay. We need 30 days. I can give you fifteen percent. And 40 boxes."), ("vote", State::Clear));
+    assert_eq!(run("Fifty percent? No, no. I can give you fifteen percent"), ("elsewhere", State::Ask), "both readings are in the clip");
+    assert_eq!(run("I can give you"), ("elsewhere", State::Ask), "a cut answer does not say that nobody said it");
+    assert_eq!(run("I can give you fifteen hundred"), ("vote", State::Ask), "a third reading, never half a number");
+    assert_eq!(run("मैं पंद्रह प्रतिशत दे सकता हूँ"), ("wrong_letters", State::Ask));
+    assert_eq!(run(" . "), ("empty", State::Ask));
+}
+
+#[test]
+fn a_lost_not_needs_two_engines_that_heard_the_words_around_it() {
+    let (with, without) = ("We can not deliver the goods today", "We can deliver the goods today");
+    let bench = |text: &str| Bench::new().engine("mai-2.5", []).engine("gpt-transcribe", [(300, words(text))]);
+    let done = bench(without).listen(&place("en", with, without)).0;
+    assert_eq!((done.news.state, done.news.fact, done.news.words.as_deref(), done.news.ears), (State::Clear, None, Some(""), 2), "nobody said not");
+    let done = bench(with).listen(&place("en", with, without)).0;
+    assert_eq!((done.news.state, done.news.fact.map(|fact| fact.kind), done.news.words), (State::Clear, Some("not".into()), None));
+    let done = bench("We can now deliver the goods").listen(&place("en", with, without)).0;
+    assert_eq!((done.news.state, done.news.ears), (State::Clear, 2));
+}
+
+#[test]
+fn a_name_is_the_same_name_in_two_spellings_but_two_names_stay_two() {
+    let line = |name: &str| format!("Please call {name} about the papers");
+    let run = |one: &str, two: &str, third: &str| {
+        let place = name_place("en", &line(one), &line(two), [one, two]);
+        let done = Bench::new().engine("gpt-transcribe", [(300, words(&line(third)))]).listen(&place).0;
+        (done.news.state, done.news.fact.map(|fact| fact.text))
+    };
+    assert_eq!(run("Khalid", "Walid", "Khaled"), (State::Clear, Some("Khalid".into())), "the user's own spelling stays");
+    assert_eq!(run("Khalid", "Walid", "Majid"), (State::Ask, None));
+    assert_eq!(run("Samir", "Samira", "Samira"), (State::Clear, Some("Samira".into())), "one letter is the whole difference");
+}
+
+#[test]
+fn one_engine_is_never_enough() {
+    let down = || [(300, Says::Fails(EngineError::Refused(503)))];
+    // Both ears are one and the same engine: what it says twice is one vote.
+    let mut twice = place("en", NINE, NINE);
+    twice.ear2.as_mut().unwrap().family = twice.ear1.family.clone();
+    for quiet in [true, false] {
+        let done = Bench::new().engine("gpt-transcribe", down()).listen(&Place { quiet, ..twice.clone() }).0;
+        assert_eq!((done.news.state, done.news.why), (State::NotChecked, Some(Why::NoOtherEar)));
+        assert_eq!((done.news.fact, done.news.readings[0].ears), (None, 1));
+    }
+    // No second ear at all: two other engines are asked, and one of them is enough.
+    let alone = Place { ear2: None, quiet: true, ..place("en", NINE, NINE) };
+    let done = Bench::new().engine("gpt-transcribe", down()).engine("scribe-v3", down()).listen(&alone).0;
+    assert_eq!((done.news.state, done.news.why, done.counts.listens.len()), (State::NotChecked, Some(Why::NoOtherEar), 2));
+    let (done, told) = Bench::new().engine("gpt-transcribe", down()).engine("scribe-v3", [(800, words(NINE))]).listen(&alone);
+    assert_eq!((done.news.state, number(&done), done.news.ears, told.len()), (State::Clear, Some(9_000.0), 2, 0));
+}
+
+#[test]
+fn a_number_that_nobody_can_read_is_never_clear() {
+    let line = "The price is 9,000 riyals for the whole order";
+    let mut unread = place("en", line, line);
+    for ear in [Some(&mut unread.ear1), unread.ear2.as_mut()].into_iter().flatten() {
+        ear.fact.as_mut().unwrap().value = Value::from("nain thousand");
+    }
+    let done = Bench::new().listen(&unread).0;
+    assert_eq!((done.news.state, done.news.why), (State::NotChecked, Some(Why::Unreadable)));
+}
+
+#[test]
+fn other_is_counted_and_never_a_vote() {
+    let bench = Bench::new().engine("mai-2.5", [(400, words(NINE))]).judge("gemini-3.8-flash", [(900, words("8,000"))]);
+    let (done, _) = bench.listen(&Place { sounds_alike: true, ..place("en", SEVEN, NINE) });
+    assert_eq!((done.news.state, answers(&done)[1]), (State::Ask, ("gemini-3.8-flash", "other")));
+    assert_eq!(done.news.readings.len(), 2, "8,000 is not among the readings");
+}
+
+#[test]
+fn the_users_own_listen_again_is_the_same_loop() {
+    // Clear already, and both ears agree: the user sees at once that it is heard again.
+    let again = Place { round: 2, ..place("en", NINE, NINE) };
+    let (done, told) = Bench::new().engine("gpt-transcribe", [(700, words(NINE))]).listen(&again);
+    assert_eq!(told, [(0, Checking { tries: 1 })]);
+    assert_eq!((done.news.state, done.news.round, done.news.ears, done.counts.ms), (State::Clear, 2, 3, 700));
+    // The third engine hears something else: now it is open again.
+    let (done, _) = Bench::new().engine("gpt-transcribe", [(700, words(SEVEN))]).listen(&again);
+    assert_eq!((done.news.state, done.news.round), (State::Ask, 2));
+}
+
+#[test]
+fn the_judge_comes_from_a_family_that_has_not_listened() {
+    let bench = Bench::new()
+        .engine("gpt-transcribe", [(400, words(NINE))])
+        .judge("gpt-6.3-astra", [(500, words("9,000"))])
+        .judge("gemini-3.8-flash", [(500, words("9,000"))]);
+    let (done, _) = bench.listen(&Place { sounds_alike: true, ..place("en", SEVEN, NINE) });
+    assert_eq!(answers(&done), [("gpt-transcribe", "vote"), ("gemini-3.8-flash", "vote")]);
+    assert_eq!((done.news.state, done.news.ears), (State::Clear, 3));
+    let right: Vec<Option<bool>> = done.counts.listens.iter().map(|listen| listen.right).collect();
+    assert_eq!(right, [Some(true), Some(true)]);
+}
+
+// ---------------------------------------------------------------- money, loops, stop
+
+#[test]
+fn a_thousand_places_and_three_calls_never_cost_more_than_the_limits() {
+    let clock: Arc<PretendClock> = Arc::default();
+    let dear = Says::Fails(EngineError::Network); // counts at its highest price: nobody knows whether it is on the bill
+    let engines: Vec<Arc<Pretend>> =
+        ["mai-2.5", "gpt-transcribe"].map(|id| Pretend::with(&clock, info(id), (0..5_000).map(|n| (n % 3_000, dear.clone())))).to_vec();
+    let judge = Pretend::with(&clock, info("gemini-3.8-flash"), (0..5_000).map(|n| (n % 900, words("9,000"))));
+    let again = Again::new(engines.iter().map(|engine| Arc::clone(engine) as Arc<dyn ClipEngine>).collect(), vec![Arc::clone(&judge) as Arc<dyn Judge>])
+        .with_clock(Arc::clone(&clock) as Arc<dyn Clock>);
+    let (whole, own) = (130_000, 50_000);
+    let everything = Limit::new(Highest { loops: 60, micro_usd: whole });
+    let calls = [(); 3].map(|()| everything.inside(Highest { loops: 25, micro_usd: own }));
+    let place = Place { sounds_alike: true, ..place("en", SEVEN, NINE) };
+    let sound = Sound::default();
+    let (mut too_many, mut no_money, mut asked) = (0, 0, 0);
+    for _ in 0..12 {
+        let running = (0..90).map(|n| {
+            let (again, place, call) = (&again, &place, InCall { clips: &sound, names: &[], limit: &calls[n % 3] });
+            Box::pin(async move { again.listen(place, &call, &mut |_| {}).await }) as Pin<Box<dyn Future<Output = Done> + '_>>
+        });
+        for done in clock.run(all(running.collect())) {
+            match done.news.why {
+                Some(Why::TooMany) => too_many += 1,
+                Some(Why::Money) => no_money += 1,
+                _ => asked += 1,
+            }
+            assert_eq!(done.news.fact, None);
+        }
+        assert!(everything.micro_usd() <= whole && calls.iter().all(|call| call.micro_usd() <= own));
+    }
+    println!("{asked} asked, {too_many} too many at once, {no_money} without money; {} of {whole} spent", everything.micro_usd());
+    assert_eq!(too_many + no_money + asked, 1_080);
+    assert!(too_many >= 30, "60 at the same time, and 90 wanted to");
+    assert!(no_money > 100 && asked > 10 && everything.micro_usd() > whole / 2);
+    assert_eq!(everything.micro_usd(), calls.iter().map(Limit::micro_usd).sum::<u64>());
+}
+
+#[test]
+fn an_engine_without_a_price_is_never_asked() {
+    let clock: Arc<PretendClock> = Arc::default();
+    let free = Price { rate: Rate::per_hour(0), ..info("gpt-transcribe").price };
+    let free: &'static Info = Box::leak(Box::new(Info { price: free, ..*info("gpt-transcribe") }));
+    let engine = Pretend::with(&clock, free, [(100, words(NINE))]);
+    let bench = Bench { clock, engines: vec![Arc::clone(&engine)], ..Bench::new() };
+    let done = bench.listen(&place("en", SEVEN, NINE)).0;
+    assert_eq!((engine.asked().len(), answers(&done)[0].1), (0, "no_price"));
+    assert_eq!((done.news.state, done.news.why, done.counts.micro_usd), (State::NotChecked, Some(Why::Money), 0));
+}
+
+#[test]
+fn when_the_money_is_enough_for_the_engines_only_the_judge_is_not_asked() {
+    let mut bench = Bench::new().engine("mai-2.5", [(400, words(NINE))]).judge("gemini-3.8-flash", [(500, words("9,000"))]);
+    bench.limit = Limit::new(Highest { loops: 1, micro_usd: 1_000 });
+    let done = bench.listen(&Place { sounds_alike: true, ..place("en", SEVEN, NINE) }).0;
+    assert_eq!(answers(&done), [("mai-2.5", "vote"), ("gemini-3.8-flash", "no_money")]);
+    assert_eq!(done.news.state, State::Ask, "both readings are there, so the question is honest");
+    assert!(bench.asked("gemini-3.8-flash").is_empty() && bench.limit.micro_usd() == done.counts.micro_usd);
+}
+
+#[test]
+fn a_stop_ends_the_loops_that_run_and_starts_no_new_one() {
+    let bench = Bench::new().engine("mai-2.5", [(3_000, words(NINE)), (3_000, words(NINE))]);
+    let place = place("en", SEVEN, NINE);
+    let again = bench.again();
+    let call = bench.call();
+    let listen = || Box::pin(async { Some(again.listen(&place, &call, &mut |_| {}).await) }) as Pin<Box<dyn Future<Output = Option<Done>> + '_>>;
+    let stop = Box::pin(async {
+        bench.clock.sleep_until(1_200).await;
+        bench.limit.stop();
+        None::<Done>
+    });
+    let ended = bench.clock.run(all(vec![listen(), listen(), stop]));
+    for done in ended.into_iter().flatten() {
+        assert_eq!((done.news.state, done.news.why, done.counts.ms), (State::NotChecked, Some(Why::Stopped), 1_200));
+        assert!(done.counts.micro_usd > 0, "its clip had left");
+        assert_eq!(done.news.readings.len(), 2, "both readings are still told");
+    }
+    let done = bench.listen(&place).0;
+    assert_eq!((done.news.why, done.counts.ms, bench.asked("mai-2.5").len()), (Some(Why::Stopped), 0, 2));
+    assert_eq!(bench.limit.loops(), 0);
+}
+
+#[test]
+fn when_the_sound_is_gone_nothing_leaves_and_the_question_is_there() {
+    let mut bench = Bench::new().engine("mai-2.5", [(400, words(NINE))]).judge("gemini-3.8-flash", [(500, words("9,000"))]);
+    bench.sound.gone = true;
+    let done = bench.listen(&place("en", SEVEN, NINE)).0;
+    assert_eq!(answers(&done), [("mai-2.5", "gone"), ("gemini-3.8-flash", "gone")]);
+    assert_eq!((done.news.state, done.counts.micro_usd), (State::Ask, 0));
+    assert!(bench.asked("mai-2.5").is_empty() && bench.asked("gemini-3.8-flash").is_empty());
+}
+
+// ---------------------------------------------------------------- how long it takes
+
+/// ASSUMED, not measured: nobody has asked the vendors yet. Half of the answers are faster than this, half are slower.
+/// Measured ones come in `MADAD_ANSWER_TIMES`: a JSON file `{"mai-2.5": 640, ...}`.
+const ASSUMED_MS: &str = r#"{"mai-2.5": 600, "sada": 1000, "gpt-transcribe": 900, "gemini-3.8-flash": 1300}"#;
+
+fn answer_times() -> (&'static str, HashMap<String, i64>) {
+    let (name, text) = match std::env::var("MADAD_ANSWER_TIMES") {
+        Ok(file) => ("measured", std::fs::read_to_string(file).unwrap()),
+        Err(_) => ("ASSUMED", ASSUMED_MS.to_owned()),
+    };
+    (name, serde_json::from_str(&text).unwrap())
+}
+
+#[test]
+fn half_of_the_places_are_decided_within_two_and_a_half_seconds() {
+    let (name, usual) = answer_times();
+    // Mostly near the usual time, now and then much slower.
+    let time = |dice: &mut Dice, id: &str| {
+        let spread = if dice.percent(90) { 80 } else { 400 };
+        usual[id] * (60 + dice.below(spread) as i64) / 100
+    };
+    let mut dice = Dice(5);
+    println!("{name} times in ms, half of the answers faster: {usual:?}");
+    println!("{:<28}{:>8}{:>10}{:>10}{:>10}{:>10}", "", "places", "half at", "in 2.5 s", "clear", "question");
+    let mut everything = Vec::new();
+    for (lang, second) in [("ar", "sada"), ("ur", "gpt-transcribe"), ("en", "gpt-transcribe")] {
+        for sounds_alike in [false, true] {
+            let kind = KINDS.iter().find(|kind| kind.lang == lang).unwrap();
+            let mut ms = Vec::new();
+            let (mut clear, mut ask) = (0, 0);
+            for _ in 0..150 {
+                // ASSUMED: one of the two ears was right, an engine that hears it again is right 8 times in 10, the judge 9.
+                let truth = dice.below(2);
+                let mut hears = |right: usize| if dice.percent(right) { truth } else { 1 - truth };
+                let (one, two, three) = (hears(80), hears(80), hears(90));
+                let bench = Bench::new()
+                    .engine("mai-2.5", [(time(&mut dice, "mai-2.5"), words(&kind.write(one)))])
+                    .engine(second, [(time(&mut dice, second), words(&kind.write(two)))])
+                    .judge("gemini-3.8-flash", [(time(&mut dice, "gemini-3.8-flash"), words(kind.readings[three]))]);
+                let done = bench.listen(&Place { sounds_alike, ..place(lang, &kind.write(0), &kind.write(1)) }).0;
+                ms.push(done.counts.ms);
+                clear += usize::from(done.news.state == State::Clear);
+                ask += usize::from(done.news.state == State::Ask);
+            }
+            let name = format!("{lang}, {}", if sounds_alike { "they sound alike" } else { "other readings" });
+            table_row(&name, &mut ms, clear, ask);
+            everything.extend(ms);
+        }
+    }
+    let half = table_row("all", &mut everything, 0, 0);
+    assert!(half <= 2_500, "half of the places took longer than {half} ms");
+}
+
+fn table_row(name: &str, ms: &mut [i64], clear: usize, ask: usize) -> i64 {
+    ms.sort_unstable();
+    let half = ms[ms.len() / 2];
+    let quick = ms.iter().filter(|ms| **ms <= 2_500).count() * 100 / ms.len();
+    println!("{name:<28}{:>8}{:>7} ms{:>8} %{clear:>10}{ask:>10}", ms.len(), half, quick);
+    half
+}
+
+// ---------------------------------------------------------------- nothing that was said gets out
+
+mod logs {
+    //! Everything that `tracing` is given, as text.
+    use std::fmt::{self, Write};
+    use std::sync::{Arc, Mutex};
+
+    use tracing::field::{Field, Visit};
+    use tracing::span::{Attributes, Id, Record};
+    use tracing::{Event, Metadata, Subscriber};
+
+    #[derive(Clone, Default)]
+    pub struct Logs(Arc<Mutex<String>>);
+
+    impl Logs {
+        pub fn text(&self) -> String {
+            self.0.lock().unwrap().clone()
+        }
+    }
+
+    struct Writer<'a>(&'a mut String);
+
+    impl Visit for Writer<'_> {
+        fn record_debug(&mut self, field: &Field, value: &dyn fmt::Debug) {
+            write!(self.0, " {field}={value:?}").unwrap();
+        }
+    }
+
+    impl Subscriber for Logs {
+        fn enabled(&self, _: &Metadata<'_>) -> bool {
+            true
+        }
+        fn new_span(&self, attributes: &Attributes<'_>) -> Id {
+            attributes.record(&mut Writer(&mut self.0.lock().unwrap()));
+            Id::from_u64(1)
+        }
+        fn record(&self, _: &Id, values: &Record<'_>) {
+            values.record(&mut Writer(&mut self.0.lock().unwrap()));
+        }
+        fn record_follows_from(&self, _: &Id, _: &Id) {}
+        fn event(&self, event: &Event<'_>) {
+            event.record(&mut Writer(&mut self.0.lock().unwrap()));
+        }
+        fn enter(&self, _: &Id) {}
+        fn exit(&self, _: &Id) {}
+    }
+}
+
+#[test]
+fn no_log_no_count_and_no_debug_text_holds_a_word() {
+    let logs = logs::Logs::default();
+    // With one listener only, `tracing` asks the thread that logs first, and that may be another test's: then it is
+    // silent for all. A second listener keeps it from that.
+    let _second = tracing::Dispatch::new(logs::Logs::default());
+    let mut seen = String::new();
+    tracing::subscriber::with_default(logs.clone(), || {
+        let third = "The price is 7,500 riyals for the whole order";
+        for (says, other, judge) in [(words(NINE), NINE, "9,000"), (words(third), third, "8,000"), (Says::Never, NINE, "")] {
+            let mut bench = Bench::new()
+                .engine("mai-2.5", [(400, says)])
+                .engine("gpt-transcribe", [(300, words(other))])
+                .judge("gemini-3.8-flash", [(500, words(judge))]);
+            bench.names = vec!["Falcon Trading".into()];
+            let place = Place { sounds_alike: true, ..place("en", SEVEN, NINE) };
+            let (done, told) = bench.listen(&place);
+            seen += &format!("{place:?} {:?} {done:?} {told:?} {:?}", bench.call(), bench.again());
+            seen += &serde_json::to_string(&done.counts).unwrap();
+        }
+    });
+    let logs = logs.text();
+    assert!(logs.contains("listened_again") && logs.contains("Clear") && logs.contains("Ask"), "{logs}");
+    for word in ["7,000", "9,000", "8,000", "7,500", "7000", "9000", "8000", "7500", "riyal", "price", "whole", "order", "Falcon", "them-1"] {
+        assert!(!logs.contains(word) && !seen.contains(word), "{word:?} in {logs}\n{seen}");
+    }
+}
+
+// ---------------------------------------------------------------- the real drivers and HTTP
+
+fn assembly(text: &str) -> Reply {
+    Reply::json(&serde_json::json!({ "text": text, "words": [], "confidence": 0.9 }).to_string())
+}
+
+#[tokio::test]
+async fn the_same_loop_with_a_real_driver_over_http() {
+    const ROUTE: &str = "POST /v1/transcribe";
+    let vendor = PretendVendor::start().await;
+    let again = Again::new(vec![vendor.engine("assemblyai-sync")], Vec::new());
+    let limit = Limit::new(PLENTY);
+    let sound = Sound::default();
+    let names = ["Falcon Trading".to_owned()];
+    let call = InCall { clips: &sound, names: &names, limit: &limit };
+    let mut place = place("en", SEVEN, NINE);
+    place.ear2.as_mut().unwrap().family = "assemblyai".into();
+
+    // Ear 2 heard wrong and corrects itself with more of the sound: two different engines say 7,000.
+    vendor.on(ROUTE, assembly(SEVEN));
+    let done = again.listen(&place, &call, &mut |_| {}).await;
+    assert_eq!((done.news.state, number(&done), done.news.ears, done.news.words), (State::Clear, Some(7_000.0), 2, None));
+    assert_eq!(done.counts.micro_usd, info("assemblyai-sync").price.sound_cost(5_600, 1));
+    assert_eq!(vendor.requests().len(), 1);
+
+    // Too many requests, and an answer that is no JSON: both readings and the question.
+    for (reply, why) in [(Reply::status(429), "rate_limited"), (Reply::json("{\"text\": \"The"), "bad_answer")] {
+        vendor.on(ROUTE, reply);
+        let done = again.listen(&place, &call, &mut |_| {}).await;
+        assert_eq!((done.news.state, answers(&done)[0].1), (State::Ask, why));
+    }
+}
+
+#[test]
+fn the_careful_answer_about_sounding_alike_is_yes_when_one_reading_sounds_like_anything() {
+    let fact = |line: &str| place("en", line, line).ear1.fact.unwrap();
+    assert!(sound_alike(None, Some(&fact("It is fifteen percent")), "en"));
+    assert!(!sound_alike(None, None, "en"));
+}
+
+#[test]
+fn a_quiet_check_asks_another_family_when_the_third_engine_is_down() {
+    let quiet = Place { quiet: true, ..place("en", NINE, NINE) };
+    let down = || [(300, Says::Fails(EngineError::Timeout))];
+    let judge = |bench: Bench| bench.judge("gemini-3.8-flash", [(500, words("9,000"))]);
+    let run = |third: &str| {
+        let bench = judge(Bench::new().engine("gpt-transcribe", down()).engine("scribe-v3", [(400, words(third))]));
+        let (done, told) = bench.listen(&quiet);
+        (done.news.state, answers(&done), told.len(), done.news.why)
+    };
+    assert_eq!(run(NINE), (State::Clear, vec![("gpt-transcribe", "timeout"), ("scribe-v3", "vote")], 0, None));
+    // It hears something else: now there are two readings, and the judge is the last one.
+    let all_three = vec![("gpt-transcribe", "timeout"), ("scribe-v3", "vote"), ("gemini-3.8-flash", "vote")];
+    assert_eq!(run(SEVEN), (State::Clear, all_three, 1, None));
+    // No other family is left. The judge gets no question with one reading, and nothing is clear.
+    let bench = judge(Bench::new().engine("gpt-transcribe", down()));
+    let (done, told) = bench.listen(&quiet);
+    assert_eq!((done.news.state, done.news.why, done.news.tries, told.len()), (State::NotChecked, Some(Why::NoOtherEar), 1, 0));
+    assert!(bench.asked("gemini-3.8-flash").is_empty());
+    assert_eq!(done.news.readings[0].ears, 2, "what both ears heard is still told");
+}
