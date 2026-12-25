@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Documents;
 
+use App\Services\Entitlements\PaymentProofs;
 use Closure;
 use RuntimeException;
 use ZipArchive;
@@ -157,8 +158,11 @@ final class DocumentText
         return ! str_contains($bytes, "\0") && mb_check_encoding($bytes, 'UTF-8') ? $declared : null;
     }
 
-    /** The most pixels a photo may have to be opened (24 MP): a small file can otherwise decode into gigabytes. */
-    public const MAX_PHOTO_PIXELS = 24_000_000;
+    /**
+     * The most pixels a photo may have to be opened (25 MP, as for a screen, ScreenStore::MAX_PIXELS): a small file can
+     * otherwise decode into gigabytes. A phone's "24 MP" photo has a few more: 4284 x 5712 are 24.5 million.
+     */
+    public const MAX_PHOTO_PIXELS = 25_000_000;
 
     /** A photo's pixels as its header says, read without decoding it; null when it is no picture. */
     public static function photoPixels(string $bytes): ?int
@@ -168,7 +172,10 @@ final class DocumentText
         return is_array($size) && $size[0] > 0 && $size[1] > 0 ? $size[0] * $size[1] : null;
     }
 
-    /** A photo as a JPEG whose long edge is at most PHOTO_EDGE_PX (smaller ones keep their size). */
+    /**
+     * A photo as a JPEG whose long edge is at most PHOTO_EDGE_PX (smaller ones keep their size), standing upright: a phone
+     * saves a page that was held upright lying on its side, with a note how to turn it, and the JPEG made here has no such note.
+     */
     public static function scaledPhoto(string $bytes, ?int $edge = null): string
     {
         $edge ??= (int) config('assist_prep.photo_edge_px', self::PHOTO_EDGE_PX);
@@ -195,6 +202,7 @@ final class DocumentText
         imagealphablending($canvas, true);
         imagecopyresampled($canvas, $image, 0, 0, 0, 0, $w, $h, $width, $height);
         imagedestroy($image);
+        $canvas = PaymentProofs::upright($canvas, PaymentProofs::orientationOf($bytes));
         ob_start();
         imagejpeg($canvas, null, 85);
         imagedestroy($canvas);

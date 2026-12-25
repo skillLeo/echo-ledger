@@ -188,6 +188,29 @@ it('puts a transparent picture on white before it becomes a JPEG', function () {
     expect([($rgb >> 16) & 0xFF, ($rgb >> 8) & 0xFF, $rgb & 0xFF])->each->toBeGreaterThan(245);
 });
 
+it('sets a photo upright as the phone noted it, so its page is not read lying on its side', function (int $orientation, array $size, string $redAt) {
+    // 60 x 20, its left third red, as the camera's chip saw it; the note says how to turn it.
+    $image = imagecreatetruecolor(60, 20);
+    imagefill($image, 0, 0, (int) imagecolorallocate($image, 0, 0, 255));
+    imagefilledrectangle($image, 0, 0, 19, 19, (int) imagecolorallocate($image, 255, 0, 0));
+    ob_start();
+    imagejpeg($image, null, 95);
+    $jpeg = (string) ob_get_clean();
+    $exif = "Exif\0\0II".pack('v', 42).pack('V', 8).pack('v', 1).pack('vvV', 0x0112, 3, 1).pack('vv', $orientation, 0).pack('V', 0);
+    $photo = substr($jpeg, 0, 2)."\xFF\xE1".pack('n', strlen($exif) + 2).$exif.substr($jpeg, 2);
+
+    $out = imagecreatefromstring(DocumentText::scaledPhoto($photo));
+    [$width, $height] = [imagesx($out), imagesy($out)];
+    $places = ['left' => [3, intdiv($height, 2)], 'right' => [$width - 4, intdiv($height, 2)], 'top' => [intdiv($width, 2), 3], 'bottom' => [intdiv($width, 2), $height - 4]];
+    $red = array_keys(array_filter($places, fn (array $at): bool => (imagecolorat($out, ...$at) >> 16 & 0xFF) > 150));
+    expect([$width, $height])->toBe($size)->and($red)->toBe([$redAt]);
+})->with([
+    'as it is' => [1, [60, 20], 'left'],
+    'upside down' => [3, [60, 20], 'right'],
+    'a page held upright' => [6, [20, 60], 'top'],
+    'held upright the other way round' => [8, [20, 60], 'bottom'],
+]);
+
 it('refuses a photo too large to open safely before decoding it', function () {
     // A small PNG that says it is 10,000 x 10,000 pixels (100 MP).
     $png = (function (): string {

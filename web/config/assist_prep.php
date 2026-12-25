@@ -31,8 +31,8 @@ return [
     'pdf_part_pages' => 10,
     // A photo's long edge is scaled to this before it is read, to cap its tokens.
     'photo_edge_px' => 1568,
-    // A photo of more pixels than this (24 MP) is refused from its header, before it is decoded.
-    'photo_max_pixels' => 24_000_000,
+    // A photo of more pixels than this (25 MP) is refused from its header, before it is decoded. A phone's "24 MP" photo has 24.5.
+    'photo_max_pixels' => 25_000_000,
     'voice_seconds' => 180,
     'corrections' => 5,
     // One typed or pasted bubble.
