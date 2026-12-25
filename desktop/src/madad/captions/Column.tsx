@@ -1,6 +1,7 @@
 // The lines of one side, or of everybody. A new word draws its own line again and nothing else; a new line draws itself
 // and the one before it, which gets small. Where everything stands is stayPut.ts.
 import { Component, memo, useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { AskAgain } from "../again";
 import { CaptionLine } from "../CaptionLine";
 import { langProps } from "../bidi";
 import { useLine, useLineIds, useLineStore } from "../store/hooks";
@@ -56,14 +57,15 @@ const Line = memo(function Line({ id, isBig, view, stay, withFace }: LineProps) 
   useLayoutEffect(() => () => stay.drawn(id, null), [stay, id]);
   const { name, letter } = nameOf(line?.record, view.call, view.uiLang, view.myName);
   const who = useMemo(() => name && <span className="mdb-name"><bdi>{name}</bdi></span>, [name]);
+  const under = useMemo(() => line && painted && <AskAgain line={line} painted={painted} />, [line, painted]);
   if (!line || !painted) return null;
   const before = <Before what={painted} run={stay.before} />;
-  if (!withFace) return <>{before}<CaptionLine ref={el} line={painted} {...pointing} /></>;
+  if (!withFace) return <>{before}<CaptionLine ref={el} line={painted} under={under} {...pointing} /></>;
   // The round picture stands where the big words begin, also when they run the other way than the window.
   return (
     <div ref={el} className="mdb-row" dir={langProps(painted.big.lang).dir} data-side={columnOf(line.record)} data-gone={line.gone ? "" : undefined}>
       <Face letter={letter} />
-      <CaptionLine line={painted} who={who} {...pointing} />
+      <CaptionLine line={painted} who={who} under={under} {...pointing} />
       <time className="mdb-time">{clockTime(line.record.start_ms, view)}</time>
       {before}
     </div>

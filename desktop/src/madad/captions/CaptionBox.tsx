@@ -2,6 +2,7 @@
 // going its own way. One column: everybody, for a narrow window too. Only the last line: one sentence, big.
 // It takes the lines from the line store around it and fills the element it stands in.
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { AskAgain } from "../again";
 import { CaptionLine } from "../CaptionLine";
 import { langProps } from "../bidi";
 import { useCallState, useLineIds } from "../store/hooks";
@@ -84,7 +85,8 @@ function BigLine({ id, isShown, view, stay, hasWords }: { id: string; isShown: b
   const { name, letter } = nameOf(line?.record, view.call, view.uiLang, view.myName);
   const dir = painted && langProps(painted.big.lang).dir;
   const who = useMemo(() => <div className="mdb-who" dir={dir}><Face letter={letter} />{name && <bdi>{name}</bdi>}</div>, [name, letter, dir]);
-  return isShown && painted ? <CaptionLine ref={el} line={painted} who={who} {...pointing} /> : null;
+  const under = useMemo(() => line && painted && <AskAgain line={line} painted={painted} />, [line, painted]);
+  return isShown && painted ? <CaptionLine ref={el} line={painted} who={who} under={under} {...pointing} /> : null;
 }
 
 export const CaptionBox = memo(function CaptionBox({ layout, uiLang, myName, letters, digits, original = true, translation = true, split, divider, heads }: CaptionBoxProps) {
