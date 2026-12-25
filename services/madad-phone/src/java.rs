@@ -1,9 +1,9 @@
-//! The names Kotlin calls (`mobile/app/src/main/java/com/echoledger/mobile/madad/`: `keeper/KeeperLibrary.kt` and
-//! `sound/SoundLibrary.kt`), and nothing else. Text crosses as UTF-8 bytes: Java's own way of handing over text writes an
+//! The names Kotlin calls (`mobile/app/src/main/java/com/echoledger/mobile/madad/`: `keeper/KeeperLibrary.kt`,
+//! `sound/SoundLibrary.kt` and `relay/TalkLibrary.kt`), and nothing else. Text crosses as UTF-8 bytes: Java's own way of handing over text writes an
 //! emoji differently. Sound crosses in memory outside the collector's reach, so no copy of it stays behind.
 //!
-//! A handle is a [`Call`] or a [`Door`] that Kotlin made with `create` and gives back with `close`. Between the two one
-//! thread uses it.
+//! A handle is a [`Call`], a [`Door`] or a [`Talk`] that Kotlin made with `create` and gives back with `close`. Between the
+//! two one thread uses it, or several behind one lock.
 
 use jni::JNIEnv;
 use jni::objects::{JByteArray, JByteBuffer, JClass};
@@ -12,6 +12,7 @@ use madad_record::keeper::Now;
 
 use crate::call::Call;
 use crate::sound::{Door, Place};
+use crate::way::Talk;
 
 fn now(steady_ms: jlong, rec_ms: jlong) -> Now {
     Now { steady_ms: steady_ms.max(0) as u64, rec_ms: rec_ms.max(0) as u64 }
@@ -224,5 +225,172 @@ pub extern "system" fn Java_com_echoledger_mobile_madad_sound_SoundLibrary_close
     if handle != 0 {
         // SAFETY: made by `create`, and Kotlin forgets the number.
         drop(unsafe { Box::from_raw(handle as *mut Door) });
+    }
+}
+
+/// `nothing` when the handle is 0.
+fn talk<T>(handle: jlong, nothing: T, work: impl FnOnce(&mut Talk) -> T) -> T {
+    // SAFETY: made by `create`, not closed yet, and used behind Kotlin's lock (above).
+    match unsafe { (handle as *mut Talk).as_mut() } {
+        Some(talk) => work(talk),
+        None => nothing,
+    }
+}
+
+/// Null in Kotlin when there is none, or no memory for it.
+fn bytes<'a>(env: &JNIEnv<'a>, text: Option<String>) -> JByteArray<'a> {
+    text.and_then(|text| env.byte_array_from_slice(text.as_bytes()).ok()).unwrap_or_default()
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_echoledger_mobile_madad_relay_TalkLibrary_create(
+    env: JNIEnv,
+    _: JClass,
+    call: JByteArray,
+    steady_ms: jlong,
+) -> jlong {
+    crate::fault::listen();
+    Box::into_raw(Box::new(Talk::new(&text(&env, &call), whole(steady_ms)))) as jlong
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_echoledger_mobile_madad_relay_TalkLibrary_message(
+    env: JNIEnv,
+    _: JClass,
+    handle: jlong,
+    steady_ms: jlong,
+    rec_ms: jlong,
+    seq: jlong,
+    kind: JByteArray,
+    json: JByteArray,
+) -> jboolean {
+    let (kind, json) = (text(&env, &kind), text(&env, &json));
+    talk(handle, false, |talk| talk.message(now(steady_ms, rec_ms), whole(seq), &kind, &json)).into()
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_echoledger_mobile_madad_relay_TalkLibrary_job(
+    env: JNIEnv,
+    _: JClass,
+    handle: jlong,
+    steady_ms: jlong,
+    rec_ms: jlong,
+    json: JByteArray,
+) -> jboolean {
+    let json = text(&env, &json);
+    talk(handle, false, |talk| talk.job(now(steady_ms, rec_ms), &json)).into()
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_echoledger_mobile_madad_relay_TalkLibrary_names(
+    env: JNIEnv,
+    _: JClass,
+    handle: jlong,
+    steady_ms: jlong,
+    names: JByteArray,
+) {
+    let names = text(&env, &names);
+    talk(handle, (), |talk| talk.names(whole(steady_ms), &names));
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_echoledger_mobile_madad_relay_TalkLibrary_sound(
+    _: JNIEnv,
+    _: JClass,
+    handle: jlong,
+) -> jint {
+    talk(handle, 2, Talk::sound)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_echoledger_mobile_madad_relay_TalkLibrary_next(
+    _: JNIEnv,
+    _: JClass,
+    handle: jlong,
+    steady_ms: jlong,
+) -> jint {
+    talk(handle, 0, |talk| talk.next(whole(steady_ms)))
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_echoledger_mobile_madad_relay_TalkLibrary_take<'a>(
+    env: JNIEnv<'a>,
+    _: JClass<'a>,
+    handle: jlong,
+) -> JByteArray<'a> {
+    bytes(&env, talk(handle, None, Talk::take))
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_echoledger_mobile_madad_relay_TalkLibrary_ready<'a>(
+    env: JNIEnv<'a>,
+    _: JClass<'a>,
+    handle: jlong,
+    steady_ms: jlong,
+    message: JByteArray<'a>,
+) -> JByteArray<'a> {
+    let message = text(&env, &message);
+    bytes(&env, talk(handle, None, |talk| Some(talk.ready(whole(steady_ms), &message))))
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_echoledger_mobile_madad_relay_TalkLibrary_heard<'a>(
+    env: JNIEnv<'a>,
+    _: JClass<'a>,
+    handle: jlong,
+    message: JByteArray<'a>,
+) -> JByteArray<'a> {
+    let message = text(&env, &message);
+    bytes(&env, talk(handle, None, |talk| Some(talk.heard(&message))))
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_echoledger_mobile_madad_relay_TalkLibrary_ticket(
+    env: JNIEnv,
+    _: JClass,
+    handle: jlong,
+    steady_ms: jlong,
+    token: JByteArray,
+) {
+    let token = text(&env, &token);
+    talk(handle, (), |talk| talk.ticket(whole(steady_ms), &token));
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_echoledger_mobile_madad_relay_TalkLibrary_lost<'a>(
+    env: JNIEnv<'a>,
+    _: JClass<'a>,
+    handle: jlong,
+) -> JByteArray<'a> {
+    bytes(&env, talk(handle, None, |talk| Some(talk.lost())))
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_echoledger_mobile_madad_relay_TalkLibrary_counts<'a>(
+    env: JNIEnv<'a>,
+    _: JClass<'a>,
+    handle: jlong,
+) -> JByteArray<'a> {
+    bytes(&env, talk(handle, None, |talk| Some(talk.counts())))
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_echoledger_mobile_madad_relay_TalkLibrary_fault<'a>(
+    env: JNIEnv<'a>,
+    _: JClass<'a>,
+    handle: jlong,
+) -> JByteArray<'a> {
+    bytes(&env, talk(handle, None, Talk::fault))
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_echoledger_mobile_madad_relay_TalkLibrary_close(
+    _: JNIEnv,
+    _: JClass,
+    handle: jlong,
+) {
+    if handle != 0 {
+        // SAFETY: made by `create`, and Kotlin forgets the number.
+        drop(unsafe { Box::from_raw(handle as *mut Talk) });
     }
 }
