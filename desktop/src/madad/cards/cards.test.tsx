@@ -23,13 +23,14 @@ describe("what a card says", () => {
       "2-changed-in-call": ["This changed in the same call", "It was 50%, now it is 30%."],
       "3-extra-work": ["This was never agreed", "Mobile app is not in the deal. Its own price: 150 SAR per hour."],
       "4-day-off": ["That day is a day off", "Monday 22 February is Founding Day in Saudi Arabia."],
+      "4-day-off-expected": ["That day may be a day off", "Eid al-Fitr in Saudi Arabia is expected on Wednesday 10 March."],
       "5-promise": ["A promise is still open", "You promised “The new photos” by Sunday 20 December."],
       "6-your-rule": ["This is against your rule", "Your rule: not below 4,500 SAR."],
       "6-your-rule-never": ["This is against your rule", "Your rule says never: 3 installments."],
       "6-your-rule-on-a-web-page": ["Check your rule", undefined],
       "7-not-sure": ["Not sure I heard this", "One important word was not clear."],
       "8-other-words": ["Made clear for James", "“one lakh” is 100,000."],
-      "8-other-words-clock": ["Made clear for James", "“بعد المغرب” is 5:20 PM in Riyadh and 2:20 PM in London."],
+      "8-other-words-clock": ["Made clear for James", "“بعد المغرب” is 5:10 PM in Riyadh and 2:10 PM in London."],
       "9-both-yes": ["Agreed. Both said yes", undefined],
     });
   });
@@ -63,7 +64,7 @@ describe("what a card says", () => {
   });
 
   it("only expects a day that the moon decides", () => {
-    const eid = { ...card("4-day-off"), vars: { date: "2027-03-10", country: "SA", reason: "holiday", holiday: { en: "Eid al-Fitr", ar: "عيد الفطر", ur: "عید الفطر" }, expected: true } } as CheckCard;
+    const eid = { ...card("4-day-off"), vars: { date: "2027-03-10", country: "SA", reason: "holiday", holiday: { en: "Eid al-Fitr", ar: "عيد الفطر", ur: "عید الفطر" }, expected: true } } as unknown as CheckCard;
     expect([titleOf(eid, "en"), said(eid)]).toEqual(["That day may be a day off", "Eid al-Fitr in Saudi Arabia is expected on Wednesday 10 March."]);
     for (const lang of ["ar", "ur"] as const) expect(titleOf(eid, lang)).not.toBe(titleOf(card("4-day-off"), lang));
   });

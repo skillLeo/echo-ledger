@@ -74,7 +74,7 @@ function measure() {
 
 /** A pretend call on an address of its own, as `cli.mjs serve` gives it; `cut` takes the line away and gives it back. */
 async function pretend(name, { now = 1, speed = 1 } = {}) {
-  const { messages } = readCall(await readFile(join(calls, `story-${name}.jsonl`)));
+  const messages = readCall(await readFile(join(calls, `story-${name}.jsonl`)));
   const messagesFor = (asked) => answer(messages, { now, ...asked });
   let server = await serve({ messagesFor, speed });
   const { port } = server.address();
@@ -98,7 +98,8 @@ async function shoot(browser, engine, theme, lang, [name, query, width, height])
   const call = query.includes("board=page") ? await pretend(lang, { now: MOMENT }) : null;
   try {
     await page.goto(`${base}scripts/screens/madadWeb.html?${query}&lang=${lang}&theme=${theme}${call ? `&source=${encodeURIComponent(call.address)}` : ""}`);
-    await page.waitForSelector(call ? ".mdwl" : ".mdc", { timeout: 30000 });
+    // A board that breaks never draws: say why, not only that it is late.
+    await page.waitForSelector(call ? ".mdwl" : ".mdc", { timeout: 30000 }).catch((e) => { throw new Error(`${name} ${lang} ${theme} ${engine}: ${errors.join(" | ") || e.message.split("\n")[0]}`); });
     await page.evaluate(() => document.fonts.ready);
     await page.waitForTimeout(120);
     const picture = `${name}-${lang}-${theme}-${engine}.png`;
