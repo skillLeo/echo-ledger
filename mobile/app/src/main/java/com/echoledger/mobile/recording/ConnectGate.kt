@@ -156,7 +156,8 @@ class CallSignal(private val rate: Int = Pcm.CAPTURE_RATE) {
     private val nearVoice = VoiceWindow()
     private var answer: Long? = null
 
-    /** The last held note of the other side, also one too short for a ringback, and where this side spoke after it. */
+    /** The last note of a melody on the other side, each too short for a ringback, and where this side spoke after it. */
+    private val melody = Melody()
     private var lastNoteMs: Long? = null
     private var spokeMs: Long? = null
 
@@ -196,7 +197,7 @@ class CallSignal(private val rate: Int = Pcm.CAPTURE_RATE) {
             return
         }
         val toneQuiet = lastToneEndMs?.let { startMs - it >= ConnectGate.QUIET_TONE_MS } ?: (startMs >= ConnectGate.QUIET_TONE_MS)
-        if (farVoice.inNote) {
+        if (melody.playsOn(farVoice, startMs)) {
             // A ring of short notes still rings: what was said beside it until now is no answer.
             lastNoteMs = startMs
             spokeMs = null
@@ -233,8 +234,10 @@ class CallSignal(private val rate: Int = Pcm.CAPTURE_RATE) {
         /** The run still going on is a ring's pulse: steady, and it began out of silence (a long vowel begins in a word). */
         val inRing: Boolean get() = outOfSilence && run >= RING_FRAMES
 
-        /** A pitch held as long as the shortest note of a ring. A voice does it too, and then it is soon heard as one. */
-        val inNote: Boolean get() = run >= NOTE_FRAMES
+        /** The pitches of a run as long as the shortest note of a ring, else null. A voice holds one too ("mm", "ji"). */
+        val note: IntArray? get() = pitches.takeIf { run >= NOTE_FRAMES }
+        val noteBegins: Boolean get() = run == NOTE_FRAMES
+        val richNow: Boolean get() = rich.lastOrNull() == true
         val hasTone: Boolean get() = marks.any { it == Mark.TONE }
 
         fun add(sound: Sound) {
@@ -282,6 +285,30 @@ class CallSignal(private val rate: Int = Pcm.CAPTURE_RATE) {
 
         /** When the window's first voice frame began; its newest frame began at [newestMs]. */
         fun firstVoiceMs(newestMs: Long): Long = newestMs - (marks.size - 1 - marks.indexOf(Mark.VOICE)) * FRAME_MS
+    }
+
+    /**
+     * A ring of short notes: one held pitch, and within a second another one clearly apart, with nothing between them that
+     * is as rich as speech. One held pitch alone is what a person's "mm" is, and must never cut what this side says.
+     */
+    private class Melody {
+        private var before: IntArray? = null
+        private var now: IntArray? = null
+        private var endedMs = 0L
+
+        fun playsOn(side: VoiceWindow, atMs: Long): Boolean {
+            if (side.richNow) {
+                before = null
+                now = null
+            }
+            val note = side.note ?: return false
+            if (side.noteBegins || now == null) {
+                before = now.takeIf { atMs - endedMs <= NEXT_NOTE_MS }
+                now = note
+            }
+            endedMs = atMs
+            return before?.all { a -> note.all { b -> abs(a - b) >= NOTE_STEPS } } == true
+        }
     }
 
     /** One 20 ms frame by itself: quiet, as pure as a tone, as rich as speech, or unsure. */
@@ -398,8 +425,10 @@ class CallSignal(private val rate: Int = Pcm.CAPTURE_RATE) {
         /** A ring's pulse lasts at least this long (340 ms; the shortest in use is 400 ms). */
         private const val RING_FRAMES = 17
 
-        /** A note of a ring that plays a melody: 100 ms. */
+        /** A note of a ring that plays a melody: 100 ms; the next one begins within a second, 3 steps (94 Hz) away or more. */
         private const val NOTE_FRAMES = 5
+        private const val NEXT_NOTE_MS = 1_000L
+        private const val NOTE_STEPS = 3
 
         private val SILENT = Sound(loud = false, share = 0.0, first = 0, second = 0)
         private const val FFT = 512
