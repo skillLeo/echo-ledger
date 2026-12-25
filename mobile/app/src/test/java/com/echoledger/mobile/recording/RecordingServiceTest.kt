@@ -1719,7 +1719,7 @@ class RecordingServiceTest : AppTest() {
                 listOf(false, false, false, true),
                 tokens.map { it.contains("\"fallback\":\"soniox\"") }
             )
-            assertTrue("its configuration first", sonioxText.first().contains("stt-rt-v5"))
+            assertTrue("its configuration first", sonioxText.first().contains("stt-rt-v6"))
             val notices = look()
             assertTrue("Starting… while it waited: ${notices.toSet()}", "Starting…" in notices)
             assertFalse("never the unavailable line", notices.any { it == unavailable })

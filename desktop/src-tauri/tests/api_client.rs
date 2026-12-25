@@ -257,7 +257,7 @@ fn a_soniox_grant_s_key_is_read_beside_its_first_message() {
         let (sent_with_connection, frames) = desktop_lib::stt::stream::soniox_opening(grant);
         assert_eq!(sent_with_connection.as_deref(), Some(key));
         assert!(!serde_json::to_string(&frames).unwrap().contains("api_key"), "{}", frames.len());
-        assert_eq!(frames[0]["model"], json!("stt-rt-v5"));
+        assert_eq!(frames[0]["model"], json!("stt-rt-v6"));
     }
 }
 
@@ -311,7 +311,7 @@ async fn a_live_translate_key_is_asked_for_reporting_every_key_and_its_grant_is_
         json!({"mode": "watch", "target_language": "ur", "language_hints": ["ar"], "reports_all": true, "protocols": ["soniox_rt_header"]})
     );
     let answer = json!({"provider": "soniox", "api_key": "temp:abc", "expires_at": "2026-12-23T04:10:00+00:00",
-        "websocket_url": "wss://stt-rt.soniox.com/transcribe-websocket", "model": "stt-rt-v5",
+        "websocket_url": "wss://stt-rt.soniox.com/transcribe-websocket", "model": "stt-rt-v6",
         "translation": {"type": "one_way", "target_language": "en"}, "language_hints": ["ar"],
         "budget": {"used_usd": 0.9, "limit_usd": 10.0, "warn": false, "reached": false}, "grant_id": "01JGRANT0000000000000000LT"});
     let server = MockServer::start(Router::new().fixed("POST", "/api/live-translate/token", Reply::json(200, answer.clone())));

@@ -1697,7 +1697,7 @@ async fn a_caption_stream_on_another_engine_never_hears_of_the_session_s_names()
 
 /// The configuration a Soniox grant carries as its one init message (docs/API.md 2.0.0-ba).
 fn soniox_config() -> Value {
-    json!({"api_key": "temp:short-lived", "model": "stt-rt-v5", "audio_format": "pcm_s16le", "sample_rate": 16000,
+    json!({"api_key": "temp:short-lived", "model": "stt-rt-v6", "audio_format": "pcm_s16le", "sample_rate": 16000,
            "num_channels": 1, "enable_endpoint_detection": true, "language_hints": ["ur", "en"]})
 }
 
@@ -2155,7 +2155,7 @@ async fn a_provider_that_never_finishes_opening_is_given_up_after_the_limit_as_a
 async fn dictation_on_soniox_sends_its_configuration_and_its_last_words_come_within_the_wait_after_the_empty_frame() {
     let log: Log = Arc::default();
     let server_log = log.clone();
-    let dictation = json!({"api_key": "temp:short-lived", "model": "stt-rt-v5", "audio_format": "pcm_s16le", "sample_rate": 16000,
+    let dictation = json!({"api_key": "temp:short-lived", "model": "stt-rt-v6", "audio_format": "pcm_s16le", "sample_rate": 16000,
                            "num_channels": 1, "enable_endpoint_detection": true, "language_hints": ["en"]});
     let (port, _server) = serve(move |mut ws: Ws| async move {
         while let Some(Ok(message)) = ws.next().await {

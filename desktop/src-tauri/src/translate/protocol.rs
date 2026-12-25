@@ -154,7 +154,7 @@ mod tests {
             api_key: "temp:abc".into(),
             expires_at: "2099-01-01T00:00:00Z".into(),
             websocket_url: "wss://example.test".into(),
-            model: "stt-rt-v5".into(),
+            model: "stt-rt-v6".into(),
             translation: TranslationConfig {
                 kind: "one_way".into(),
                 target_language: "en".into(),
@@ -171,7 +171,7 @@ mod tests {
         // connection, and no frame carries it.
         assert!(!frame.contains("api_key") && !frame.contains("temp:abc"), "{frame}");
         let v: Value = serde_json::from_str(&frame).unwrap();
-        assert_eq!(v["model"], "stt-rt-v5");
+        assert_eq!(v["model"], "stt-rt-v6");
         assert_eq!(v["audio_format"], "pcm_s16le");
         assert_eq!(v["sample_rate"], 16_000);
         assert_eq!(v["max_endpoint_delay_ms"], 500);

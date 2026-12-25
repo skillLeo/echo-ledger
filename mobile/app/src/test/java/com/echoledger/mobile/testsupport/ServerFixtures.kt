@@ -195,7 +195,7 @@ object ServerFixtures {
     ): String {
         val key = """"api_key":"temp:${"t".repeat(16)}""""
         val grants = channels.joinToString(",") { channel ->
-            val config = """{${if (keyOnConnect) "" else "$key,"}"model":"stt-rt-v5","audio_format":"pcm_s16le","sample_rate":16000,""" +
+            val config = """{${if (keyOnConnect) "" else "$key,"}"model":"stt-rt-v6","audio_format":"pcm_s16le","sample_rate":16000,""" +
                 """"num_channels":1,"enable_endpoint_detection":true,"language_hints":["ur","en"],"context":{"terms":["Acme Holdings"]}}"""
             val protocol = if (keyOnConnect) "soniox_rt_header" else "soniox_rt"
             """{"channel":"$channel","transport":"websocket","protocol":"$protocol","ws_url":"$wsUrl",

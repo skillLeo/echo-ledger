@@ -70,7 +70,7 @@ class SonioxRealServiceTest {
             audio = AudioSpec("pcm_s16le", 16_000, 1, 50),
             initMessages = listOf(
                 Json.parseToJsonElement(
-                    """{"model":"stt-rt-v5","audio_format":"pcm_s16le","sample_rate":16000,"num_channels":1,""" +
+                    """{"model":"stt-rt-v6","audio_format":"pcm_s16le","sample_rate":16000,"num_channels":1,""" +
                         """"enable_endpoint_detection":true,"language_hints":["en"]}"""
                 )
             ),
@@ -100,7 +100,7 @@ class SonioxRealServiceTest {
             apiKey = temporaryKey(),
             expiresAt = "",
             websocketUrl = WS_URL,
-            model = "stt-rt-v5",
+            model = "stt-rt-v6",
             translation = LiveTranslation("one_way", "en"),
             languageHints = listOf("ar")
         )
