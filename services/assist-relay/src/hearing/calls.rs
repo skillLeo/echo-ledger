@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
 use futures_util::FutureExt;
@@ -15,6 +15,7 @@ use super::again::Purse;
 use super::call::{Call, Control};
 use super::ears::Ears;
 use super::limits::Meter;
+use super::money::Money;
 use super::ring::{self, Cutter};
 use super::ticket::{CallClaims, CallVerifier, Right};
 use super::wire::Wire;
@@ -37,6 +38,9 @@ const LOOK_AT_SWITCH: Duration = Duration::from_secs(5);
 /// One call may open a connection this often. An older one takes a moment to close, and all of them share the open files
 /// of the process with the live answers.
 const CONNECT_EVERY: Duration = Duration::from_secs(1);
+/// So many seconds after its last ticket the relay still knows what a call spent. The server can give out a newer ticket for
+/// it, and that one brings no second amount.
+const MONEY_LASTS: i64 = 24 * 3600;
 
 /// What the server can take away beside the rights: all that a call knows from the person's file.
 const FILE: &str = "file";
@@ -115,7 +119,7 @@ impl Refused {
 }
 
 /// A call, from its first ticket until its newest one ends, also when the call itself is over: the same ticket can come
-/// back until then.
+/// back until then. One that spent money stays a day longer.
 #[derive(Debug)]
 struct Known {
     /// Its newest ticket. An older one does not count any more.
@@ -126,6 +130,8 @@ struct Known {
     clips_ms: Arc<AtomicU64>,
     /// What it may still use to listen again.
     tries: Limit,
+    /// What its tickets let everything but the captions cost.
+    money: Money,
     running: Option<Running>,
 }
 
@@ -138,6 +144,14 @@ struct Running {
 }
 
 impl Known {
+    /// From now on this ticket counts, which [`List::admit`] let in. A newer one says anew what the call may cost.
+    fn take(&mut self, claims: &CallClaims) {
+        if claims.n > self.claims.n {
+            self.claims = claims.clone();
+            self.money.ticket(claims.cents, claims.iat);
+        }
+    }
+
     fn tell(&self, order: Control) {
         if let Some(running) = &self.running {
             let _ = running.control.send(order);
@@ -240,11 +254,13 @@ impl List {
         taken
     }
 
-    /// Forgets the calls no ticket can bring back any more.
+    /// Forgets the calls no ticket can bring back any more, and a day later what one of them spent.
     fn tidy(&mut self) {
         let now = unix_now();
         self.known.retain(|_, call| {
-            call.running.is_some() || call.claims.exp.saturating_add(LEEWAY_SECS) >= now
+            let spent = call.money.used() > 0;
+            let lasts = LEEWAY_SECS + if spent { MONEY_LASTS } else { 0 };
+            call.running.is_some() || call.claims.exp.saturating_add(lasts) >= now
         });
         self.taken.retain(|_, taken| taken.until >= now);
     }
@@ -266,6 +282,10 @@ pub struct Calls {
     numbers: AtomicU64,
     /// What all calls may use to listen again.
     purse: Purse,
+    /// Where the numbers of the calls go ([`super::numbers`]).
+    pub(super) server: OnceLock<Arc<InternalApi>>,
+    /// A call has ended.
+    pub(super) ended: Notify,
 }
 
 impl Calls {
@@ -299,6 +319,8 @@ impl Calls {
             list: Mutex::default(),
             numbers: AtomicU64::new(1),
             purse,
+            server: OnceLock::new(),
+            ended: Notify::new(),
         })
     }
 
@@ -339,6 +361,20 @@ impl Calls {
         self.list.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// What the server does not know yet of each call, or only of those that are over.
+    pub(super) fn parts(&self, only_over: bool) -> Vec<(Money, u32, Vec<u8>)> {
+        let now = unix_now();
+        let part = |(id, call): (&String, &Known)| {
+            let is_over = call.running.is_none();
+            if only_over && !is_over {
+                return None;
+            }
+            let (number, body) = call.money.part(id, now, is_over)?;
+            Some((call.money.clone(), number, body))
+        };
+        self.list().known.iter().filter_map(part).collect()
+    }
+
     /// What a ticket comes to when its request opens no connection: it is checked, and takes nothing.
     pub fn check(&self, ticket: &str) -> Result<CallClaims, Refused> {
         let claims = self.read(ticket)?;
@@ -364,6 +400,7 @@ impl Calls {
             connected: now,
             clips_ms: Arc::default(),
             tries: self.purse.for_call(&claims.sub, &self.config().again),
+            money: Money::of(claims.cents.unwrap_or(0)),
             running: None,
         };
         list.known.insert(claims.sid, new);
@@ -377,7 +414,7 @@ impl Calls {
         let mut list = self.list();
         let left = list.admit(&claims)?;
         if let Some(call) = list.known.get_mut(&claims.sid) {
-            call.claims = claims;
+            call.take(&claims);
         }
         Ok(left)
     }
@@ -576,9 +613,7 @@ impl Calls {
         let Some(call) = list.known.get_mut(&id) else {
             return;
         };
-        if claims.n > call.claims.n {
-            call.claims = claims.clone();
-        }
+        call.take(&claims);
         let mut attach = Control::Attach(Box::new((claims.clone(), wire)));
         if let Some(running) = &mut call.running {
             match running.control.send(attach) {
@@ -599,6 +634,7 @@ impl Calls {
             number,
         });
         let (clips_ms, tries) = (call.clips_ms.clone(), call.tries.clone());
+        let money = call.money.clone();
         drop(list);
         let place = Place {
             calls: self.clone(),
@@ -606,6 +642,7 @@ impl Calls {
             number,
             clips_ms,
             tries,
+            money,
         };
         tokio::spawn(Call::new(place, claims, orders).run());
     }
@@ -627,6 +664,8 @@ pub(super) struct Place {
     pub clips_ms: Arc<AtomicU64>,
     /// What this call may still use to listen again, in the same way.
     pub tries: Limit,
+    /// And what everything but its captions may cost.
+    pub money: Money,
     number: u64,
 }
 
@@ -660,6 +699,7 @@ impl Place {
             && let Some(call) = list.known.get_mut(&self.id)
         {
             call.running = None;
+            self.calls.ended.notify_one();
         }
     }
 }
@@ -679,6 +719,7 @@ mod tests {
 
     use super::super::ears::{Ask, Listening};
     use super::super::lines::Answer;
+    use super::super::numbers::{Job, Row};
     use super::super::ticket::{CALL_AUDIENCE, CallSigner};
     use super::*;
 
@@ -725,7 +766,7 @@ mod tests {
         let now = unix_now();
         let ticket = signer.sign(&json!({
             "iss": "echoledger", "aud": CALL_AUDIENCE, "sub": "1", "ws": "1", "sid": "c-1", "dev": "1", "n": 1, "jti": "t",
-            "iat": now, "exp": now + 600, "rights": ["ear2"]
+            "iat": now, "exp": now + 600, "rights": ["ear2"], "cents": 50
         }));
         let (mut app, far) = tokio::io::duplex(1024 * 1024);
         calls.connect(calls.admit(&ticket).unwrap(), Wire::new(Box::new(far)));
@@ -798,7 +839,7 @@ mod tests {
         let now = unix_now();
         let ticket = signer.sign(&json!({
             "iss": "echoledger", "aud": CALL_AUDIENCE, "sub": "1", "ws": "1", "sid": "c-1", "dev": "1", "n": 1, "jti": "t",
-            "iat": now, "exp": now + 600, "rights": ["ear2"]
+            "iat": now, "exp": now + 600, "rights": ["ear2"], "cents": 50
         }));
         let _taken = calls.cuts.clone().acquire_many_owned(2).await.unwrap();
         let (mut app, far) = tokio::io::duplex(1024 * 1024);
@@ -829,6 +870,52 @@ mod tests {
             "{:?}",
             started.elapsed()
         );
+    }
+
+    /// A call comes back with a newer ticket after its last one was over and others came meanwhile.
+    #[tokio::test(start_paused = true)]
+    async fn a_call_that_was_away_gets_no_second_amount() {
+        let signer = CallSigner::new("key", &[7; 32]).unwrap();
+        let mut config = RelayConfig::built_in();
+        config.calls.enabled = true;
+        config.calls.keys = vec![signer.public()];
+        let calls = Calls::new(Arc::new(Shared::new(config)), "echoledger", Arc::new(Echo));
+        let ticket = |call: &str, n: u64| {
+            let now = unix_now();
+            signer.sign(&json!({
+                "iss": "echoledger", "aud": CALL_AUDIENCE, "sub": "1", "ws": "1", "sid": call, "dev": "1", "n": n,
+                "jti": format!("t-{n}"), "iat": now, "exp": now + 600, "rights": ["ear2"], "cents": 50
+            }))
+        };
+        let row = Row {
+            language: "en",
+            engine: "mai-2.5",
+            job: Job::Ear2,
+        };
+        for (id, spends) in [("c-1", 500_000), ("c-2", 0), ("c-3", 1)] {
+            calls.admit(&ticket(id, 1)).unwrap();
+            drop(calls.list().known[id].money.hold(row, spends));
+        }
+        let ended = |id: &str, hours: i64| {
+            let over = unix_now() - hours * 3600;
+            calls.list().known.get_mut(id).unwrap().claims.exp = over;
+        };
+        ended("c-1", 23);
+        ended("c-2", 23);
+        ended("c-3", 25);
+        calls.admit(&ticket("c-4", 1)).unwrap();
+        let mut left: Vec<String> = calls.list().known.keys().cloned().collect();
+        left.sort_unstable();
+        assert_eq!(left, ["c-1", "c-4"], "nothing is kept for ever");
+
+        tokio::time::advance(CONNECT_EVERY).await;
+        let claims = calls.admit(&ticket("c-1", 2)).unwrap();
+        let (_app, far) = tokio::io::duplex(1024);
+        calls.connect(claims, Wire::new(Box::new(far)));
+        let money = calls.list().known["c-1"].money.clone();
+        assert_eq!(money.used(), 500_000);
+        let more = money.hold(row, 1);
+        assert!(more.is_none(), "the same amount for the same call");
     }
 
     #[test]

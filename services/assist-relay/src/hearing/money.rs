@@ -1,0 +1,599 @@
+//! The money of one call: what everything that is not its captions may cost. The server names it in the ticket (`cents`,
+//! docs/MADAD_API.md) and holds it back from what the person has left this month.
+//!
+//! It counts for the call and not for each ticket: a newer ticket gives no second amount, and a call that ends and comes back
+//! goes on counting. Before a clip, a judge or a search leaves, the highest price it can have is set aside; what it did not
+//! cost comes back with the answer. So many questions at once can never spend more than there is. What brings no bill (a line
+//! taken back, a time limit, a company that failed after it had the clip) stays spent at its highest price: nobody knows
+//! whether the company takes it.
+//!
+//! When it is used up the extras end, and nothing else: the recording and the captions never ask here.
+//!
+//! Every question is counted here too, in the row of its language, engine and job ([`super::numbers`]): so nothing is spent
+//! that the server does not hear of.
+
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
+
+use madad_engines::again::{Done, Place};
+use madad_engines::engine::Pending;
+use madad_engines::judge::{Bill, Choice, MAX_OUTPUT_TOKENS, NoVerdict};
+use madad_engines::price::Rate;
+use madad_engines::{
+    Ask, Clip, ClipEngine, EngineError, Heard, Info, Judge, JudgeAsk, Told, Verdict,
+};
+use tokio::time::Instant;
+
+use super::again::Listeners;
+use super::numbers::{End, Job, Numbers, Row, row_of};
+use crate::auth::LEEWAY_SECS;
+use crate::time::unix_now;
+
+/// A US cent in millionths of a dollar, in which the engines count.
+const CENT: u64 = 10_000;
+/// With less than this part of a call's money left, only lines with a fact are heard again.
+const LITTLE: u64 = 5;
+/// More tokens than the instruction for a judge has without the sentence and the two readings.
+const INSTRUCTION: u64 = 1_000;
+
+/// The money of one call. A clone is the same money.
+#[derive(Debug, Clone, Default)]
+pub struct Money(Arc<Mutex<Purse>>);
+
+/// In millionths of a US dollar. Without a ticket there is none.
+#[derive(Debug, Default)]
+struct Purse {
+    /// Spent or set aside since the call began.
+    used: u64,
+    /// Of that: set aside for questions that have no answer yet. Most of it comes back.
+    aside: u64,
+    /// `used` may go up to here, says the newest ticket.
+    until: u64,
+    /// The most a ticket of this call gave: what the whole call may cost.
+    most: u64,
+    /// Not even a clip fits any more.
+    used_up: bool,
+    /// What the server has booked of it, each time with the second of its answer.
+    booked: Vec<(i64, u64)>,
+    /// What it does not know yet.
+    numbers: Numbers,
+}
+
+impl Purse {
+    fn limit(&self) -> u64 {
+        self.until.min(self.most)
+    }
+
+    fn left(&self) -> u64 {
+        self.limit().saturating_sub(self.used)
+    }
+
+    /// What would be left if everything that is set aside came back.
+    fn with_aside(&self) -> u64 {
+        self.left().saturating_add(self.aside)
+    }
+
+    /// Takes `price` when it fits. A price nobody knows never does.
+    fn take(&mut self, price: u64) -> bool {
+        let fits = price > 0 && price <= self.left();
+        if fits {
+            self.used += price;
+            self.aside += price;
+        }
+        fits
+    }
+}
+
+impl Money {
+    /// What a first ticket with these US cents gives.
+    pub fn of(cents: u64) -> Self {
+        let money = Money::default();
+        money.ticket(Some(cents), 0);
+        money
+    }
+
+    fn purse(&self) -> MutexGuard<'_, Purse> {
+        // A panic while holding the lock leaves plain numbers behind; carry on with them.
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// A ticket counts from now on, which the server gave out in the second `at`. One that names no money gives none.
+    ///
+    /// Its cents are what the person has left without what the server had booked by then. So that much of this call is paid
+    /// already, and they are for the rest. What the relay is not sure of counts as not booked: that is never too much.
+    pub(super) fn ticket(&self, cents: Option<u64>, at: i64) {
+        let given = cents.unwrap_or(0).saturating_mul(CENT);
+        let mut purse = self.purse();
+        let before = purse.limit();
+        let sure = |(booked, _): &&(i64, u64)| *booked < at.saturating_sub(LEEWAY_SECS);
+        let paid: u64 = purse.booked.iter().filter(sure).map(|(_, cost)| cost).sum();
+        purse.until = given.saturating_add(paid);
+        purse.most = purse.most.max(given);
+        // A call whose money is gone stays so until there is more of it, not until the next ticket of ten minutes.
+        let more = purse.limit() > before;
+        purse.used_up = purse.limit() == 0 || (purse.used_up && !more);
+    }
+
+    /// What is spent or set aside, in millionths of a US dollar.
+    pub fn used(&self) -> u64 {
+        self.purse().used
+    }
+
+    /// No clip leaves any more, until a ticket brings more.
+    pub fn is_used_up(&self) -> bool {
+        self.purse().used_up
+    }
+
+    /// What is left goes to the lines with a fact.
+    pub(super) fn is_little(&self) -> bool {
+        let purse = self.purse();
+        purse.used_up || purse.left() < purse.most / LITTLE
+    }
+
+    /// Sets the highest `price` of a question aside, in millionths of a US dollar; it counts in `row`. `None`: it does not fit,
+    /// or nobody knows the price (0), and it must not leave.
+    pub fn hold(&self, row: Row, price: u64) -> Option<Held> {
+        let fits = self.purse().take(price);
+        fits.then(|| self.held(row, price))
+    }
+
+    /// The same for a clip. The first one that would not fit even if all that is set aside came back is the end: a clip is the
+    /// cheapest thing there is to buy.
+    fn hold_for_a_clip(&self, row: Row, price: u64) -> Option<Held> {
+        let mut purse = self.purse();
+        if purse.used_up {
+            return None;
+        }
+        let fits = purse.take(price);
+        purse.used_up = !fits && price > purse.with_aside();
+        drop(purse);
+        fits.then(|| self.held(row, price))
+    }
+
+    fn held(&self, row: Row, price: u64) -> Held {
+        Held {
+            money: self.clone(),
+            price,
+            cost: price,
+            row,
+            since: Instant::now(),
+            end: End::None("other"),
+            sound_ms: 0,
+        }
+    }
+
+    /// An engine hears a clip, when there is money for it. Without, nothing is sent, and the answer is that of an engine that
+    /// is switched off: it says nothing about the company.
+    pub async fn hear(
+        &self,
+        job: Job,
+        engine: &dyn ClipEngine,
+        clip: &Clip,
+        ask: &Ask<'_>,
+    ) -> Told {
+        let info = engine.info();
+        let names = ask.terms.len().min(info.terms.max_terms);
+        let price = info.price.sound_cost(clip.ms(), names);
+        let row = Row {
+            language: row_of(ask.language, ask.english_inside),
+            engine: info.id,
+            job,
+        };
+        let Some(held) = self.hold_for_a_clip(row, price) else {
+            return Told {
+                sent: false,
+                answer: Err(EngineError::Off),
+            };
+        };
+        let held = held.with_sound(clip.ms());
+        let told = engine.hear_and_tell(clip, ask).await;
+        match &told.answer {
+            Ok(heard) => held.answered(heard.cost_micro_usd),
+            Err(error) if told.sent => held.failed(error.name(), price),
+            Err(error) => held.with_sound(0).failed(error.name(), 0),
+        }
+        told
+    }
+
+    /// The same for a judge, which costs about ten times as much: without the money for it, a clip may still fit.
+    async fn decide(
+        &self,
+        language: &'static str,
+        judge: &dyn Judge,
+        clip: &Clip,
+        ask: &JudgeAsk<'_>,
+    ) -> Result<Verdict, NoVerdict> {
+        let price = judge_price(judge.info(), clip, ask);
+        let row = Row {
+            language,
+            engine: judge.info().id,
+            job: Job::Judge,
+        };
+        let held = self.hold(row, price).ok_or(NoVerdict {
+            error: EngineError::Off,
+            bill: Bill::Nothing,
+        })?;
+        let held = held.with_sound(clip.ms());
+        let verdict = judge.decide_with_bill(clip, ask).await;
+        match &verdict {
+            Ok(verdict) if verdict.choice == Choice::CannotTell => {
+                held.failed("cannot_tell", verdict.cost_micro_usd);
+            }
+            Ok(verdict) => held.answered(verdict.cost_micro_usd),
+            Err(NoVerdict { error, bill }) => match bill {
+                Bill::Nothing => held.with_sound(0).failed(error.name(), 0),
+                Bill::AtLeast(known) => held.failed(error.name(), price.max(*known)),
+            },
+        }
+        verdict
+    }
+
+    /// A second ear heard a line with so many facts in it ([`Numbers::heard`]).
+    pub(super) fn heard(
+        &self,
+        language: &'static str,
+        ear1: Option<&'static str>,
+        ear2: &'static str,
+        facts: u64,
+    ) {
+        let mut purse = self.purse();
+        purse.numbers.heard(language, ear1, ear2, facts, unix_now());
+    }
+
+    /// One of them was listened to again ([`Numbers::looped`]).
+    pub(super) fn looped(&self, place: &Place, done: &Done) {
+        self.purse().numbers.looped(place, done);
+    }
+
+    /// What the server does not know yet of the call with this id, with the number of the part ([`Numbers::part`]).
+    pub(super) fn part(&self, call: &str, now: i64, is_over: bool) -> Option<(u32, Vec<u8>)> {
+        self.purse().numbers.part(call, now, is_over)
+    }
+
+    /// The server has booked this part.
+    pub(super) fn booked(&self, number: u32, now: i64) {
+        let mut purse = self.purse();
+        let cost = purse.numbers.answered(number);
+        if cost > 0 {
+            purse.booked.push((now, cost));
+        }
+    }
+
+    /// The server does not take this part as it is ([`Numbers::refused`]). The money that is lost for good.
+    pub(super) fn refused(&self, number: u32) -> u64 {
+        self.purse().numbers.refused(number)
+    }
+
+    /// The server does not know the call any more. The money of this part, which nobody books.
+    pub(super) fn gone(&self, number: u32) -> u64 {
+        self.purse().numbers.answered(number)
+    }
+}
+
+/// The highest price of a judge's two questions. A word has no more tokens than bytes.
+fn judge_price(info: &Info, clip: &Clip, ask: &JudgeAsk<'_>) -> u64 {
+    let Rate::Tokens {
+        sound_per_second, ..
+    } = info.price.rate
+    else {
+        return 0;
+    };
+    let sound = clip.ms().saturating_mul(sound_per_second).div_ceil(1_000);
+    let words = ask.sentence.len() + ask.a.len() + ask.b.len();
+    let input = sound
+        .saturating_add(INSTRUCTION)
+        .saturating_add(words as u64);
+    let one = info.price.token_cost(input, u64::from(MAX_OUTPUT_TOKENS));
+    one.saturating_mul(2)
+}
+
+/// Money that is set aside for one question. Dropped before its end is known, all of it is spent.
+#[derive(Debug)]
+#[must_use = "without an end all of it is spent"]
+pub struct Held {
+    money: Money,
+    price: u64,
+    cost: u64,
+    row: Row,
+    since: Instant,
+    end: End,
+    sound_ms: u64,
+}
+
+impl Held {
+    /// So much sound goes with it.
+    pub fn with_sound(mut self, sound_ms: u64) -> Self {
+        self.sound_ms = sound_ms;
+        self
+    }
+
+    /// There is an answer, and this is its bill in millionths of a US dollar: the rest comes back.
+    pub fn answered(mut self, cost: u64) {
+        let ms = self.since.elapsed().as_millis();
+        self.end = End::Answer(u64::try_from(ms).unwrap_or(u64::MAX));
+        self.cost = cost;
+    }
+
+    /// There is none. `why`: one word for it ([`EngineError::name`]).
+    pub fn failed(mut self, why: &'static str, cost: u64) {
+        self.end = End::None(why);
+        self.cost = cost;
+    }
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        let mut purse = self.money.purse();
+        purse.aside = purse.aside.saturating_sub(self.price);
+        purse.used = purse
+            .used
+            .saturating_sub(self.price)
+            .saturating_add(self.cost);
+        purse
+            .numbers
+            .tried(self.row, self.end, self.sound_ms, self.cost);
+    }
+}
+
+impl Listeners {
+    /// The same engines and judges, each paid from the money of this call before anything leaves.
+    pub(super) fn paid_by(self, money: &Money) -> Self {
+        fn paid<T>(asks: T, money: &Money, language: &'static str) -> Arc<Paid<T>> {
+            let money = money.clone();
+            Arc::new(Paid {
+                asks,
+                money,
+                language,
+            })
+        }
+        let language = self.language;
+        Listeners {
+            engines: (self.engines.into_iter())
+                .map(|engine| -> Arc<dyn ClipEngine> { paid(engine, money, language) })
+                .collect(),
+            judges: (self.judges.into_iter())
+                .map(|judge| -> Arc<dyn Judge> { paid(judge, money, language) })
+                .collect(),
+            money: money.clone(),
+            ..self
+        }
+    }
+}
+
+/// An engine or a judge that asks the call's money first.
+#[derive(Debug)]
+struct Paid<T> {
+    asks: T,
+    money: Money,
+    /// The row of the line's language: a judge is not told whether English stands in it.
+    language: &'static str,
+}
+
+impl ClipEngine for Paid<Arc<dyn ClipEngine>> {
+    fn info(&self) -> &'static Info {
+        self.asks.info()
+    }
+
+    fn hear<'a>(
+        &'a self,
+        clip: &'a Clip,
+        ask: &'a Ask<'a>,
+    ) -> Pending<'a, Result<Heard, EngineError>> {
+        Box::pin(async move { self.hear_and_tell(clip, ask).await.answer })
+    }
+
+    fn hear_and_tell<'a>(&'a self, clip: &'a Clip, ask: &'a Ask<'a>) -> Pending<'a, Told> {
+        Box::pin(self.money.hear(Job::Again, &*self.asks, clip, ask))
+    }
+
+    fn set_enabled(&self, enabled: bool) {
+        self.asks.set_enabled(enabled);
+    }
+
+    fn copies_gone(&self, limit: Duration) -> Pending<'_, bool> {
+        self.asks.copies_gone(limit)
+    }
+
+    fn copies_left(&self) -> u64 {
+        self.asks.copies_left()
+    }
+
+    fn give_way(&self, wait: Duration) {
+        self.asks.give_way(wait);
+    }
+}
+
+impl Judge for Paid<Arc<dyn Judge>> {
+    fn info(&self) -> &'static Info {
+        self.asks.info()
+    }
+
+    fn decide<'a>(
+        &'a self,
+        clip: &'a Clip,
+        ask: &'a JudgeAsk<'a>,
+    ) -> Pending<'a, Result<Verdict, EngineError>> {
+        Box::pin(async move {
+            let verdict = self.decide_with_bill(clip, ask).await;
+            verdict.map_err(|none| none.error)
+        })
+    }
+
+    fn decide_with_bill<'a>(
+        &'a self,
+        clip: &'a Clip,
+        ask: &'a JudgeAsk<'a>,
+    ) -> Pending<'a, Result<Verdict, NoVerdict>> {
+        Box::pin(self.money.decide(self.language, &*self.asks, clip, ask))
+    }
+
+    fn set_enabled(&self, enabled: bool) {
+        self.asks.set_enabled(enabled);
+    }
+
+    fn give_way(&self, wait: Duration) {
+        self.asks.give_way(wait);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use madad_engines::registry;
+
+    use super::*;
+
+    /// 3 seconds with an engine at 0.54 US dollars an hour.
+    const CLIP: u64 = 450;
+    const ROW: Row = Row {
+        language: "en",
+        engine: "mai-2.5",
+        job: Job::Ear2,
+    };
+
+    #[test]
+    fn what_a_question_did_not_cost_comes_back_and_one_without_a_bill_stays_paid() {
+        let money = Money::of(1);
+        money.hold(ROW, 9_000).expect("it fits").answered(1_000);
+        assert_eq!(money.used(), 1_000);
+        let first = money.hold(ROW, 9_000).expect("the rest came back");
+        assert!(money.hold(ROW, 1).is_none(), "all of it is set aside");
+        drop(first);
+        assert_eq!(money.used(), 10_000, "nobody said what it cost");
+    }
+
+    #[test]
+    fn a_bill_that_is_still_open_is_not_the_end() {
+        let money = Money::of(1);
+        let judge = money.hold(ROW, 9_900).expect("it fits");
+        assert!(money.hold_for_a_clip(ROW, CLIP).is_none());
+        assert!(!money.is_used_up(), "most of a judge's price comes back");
+        judge.answered(1_000);
+        for _ in 0..20 {
+            money
+                .hold_for_a_clip(ROW, CLIP)
+                .expect("there is money")
+                .answered(CLIP);
+        }
+        assert_eq!(money.used(), 10_000);
+        assert!(!money.is_used_up());
+        assert!(money.hold_for_a_clip(ROW, CLIP).is_none());
+        assert!(money.is_used_up());
+    }
+
+    #[test]
+    fn a_judge_that_does_not_fit_leaves_the_clips_their_money() {
+        let money = Money::of(3);
+        assert!(money.hold(ROW, 34_000).is_none());
+        assert!(!money.is_used_up());
+        assert!(money.hold_for_a_clip(ROW, CLIP).is_some());
+    }
+
+    #[test]
+    fn a_price_nobody_knows_is_never_paid() {
+        let money = Money::of(50);
+        assert!(money.hold(ROW, 0).is_none());
+        assert!(money.hold_for_a_clip(ROW, 0).is_none());
+        assert!(!money.is_used_up(), "it says nothing about the money");
+    }
+
+    #[test]
+    fn a_newer_ticket_gives_no_second_amount() {
+        let money = Money::of(50);
+        drop(money.hold(ROW, 500_000));
+        assert!(money.hold_for_a_clip(ROW, CLIP).is_none());
+        money.ticket(Some(50), 0);
+        assert!(money.is_used_up(), "the same amount for the same call");
+        money.ticket(Some(20), 0);
+        assert!(money.is_used_up());
+        money.ticket(Some(60), 0);
+        assert!(!money.is_used_up(), "ten cents more");
+        assert!(money.hold(ROW, 100_001).is_none());
+        drop(money.hold(ROW, 100_000));
+        assert_eq!(money.used(), 600_000);
+    }
+
+    /// The person's month is nearly over: a newer ticket names only what is left after the part that is booked.
+    #[test]
+    fn what_the_server_has_booked_is_not_taken_off_twice() {
+        let spent = |is_booked_at: Option<i64>, next_ticket_at: i64| {
+            let money = Money::of(50);
+            money.hold(ROW, 300_000).expect("it fits").answered(300_000);
+            let (number, _) = money.part("c-1", 1_000, false).expect("there is something");
+            if let Some(at) = is_booked_at {
+                money.booked(number, at);
+            }
+            money.ticket(Some(20), next_ticket_at);
+            money
+        };
+        let booked = spent(Some(1_000), 1_000 + LEEWAY_SECS + 1);
+        assert!(!booked.is_used_up());
+        assert!(booked.hold(ROW, 200_001).is_none());
+        assert!(booked.hold(ROW, 200_000).is_some(), "all 20 cents");
+        for not_sure in [spent(None, 5_000), spent(Some(1_000), 1_000 + LEEWAY_SECS)] {
+            assert!(not_sure.hold(ROW, 1).is_none(), "30 of 20 are gone");
+        }
+
+        // However much is booked, the call never costs more than its highest ticket gave.
+        let money = spent(Some(1_000), 5_000);
+        money.ticket(Some(50), 5_000);
+        assert!(money.hold(ROW, 200_001).is_none());
+        assert!(money.hold(ROW, 200_000).is_some());
+    }
+
+    #[test]
+    fn a_part_the_server_never_takes_pays_nothing() {
+        let money = Money::of(50);
+        money.hold(ROW, 300_000).expect("it fits").answered(300_000);
+        let (number, _) = money.part("c-1", 1_000, false).expect("there is something");
+        assert_eq!(money.gone(number), 300_000);
+        assert!(money.part("c-1", 2_000, true).is_none(), "it is given up");
+        money.ticket(Some(20), 5_000);
+        assert!(money.hold(ROW, 1).is_none());
+        assert_eq!(money.used(), 300_000);
+    }
+
+    #[test]
+    fn a_ticket_that_names_no_money_gives_none() {
+        for money in [Money::default(), Money::of(0)] {
+            money.ticket(None, 0);
+            assert!(money.is_used_up() && money.is_little());
+            assert!(money.hold(ROW, 1).is_none());
+        }
+        let money = Money::of(50);
+        money.ticket(None, 0);
+        assert!(money.is_used_up());
+        assert!(money.hold(ROW, 1).is_none());
+        money.ticket(Some(u64::MAX), 0);
+        assert!(!money.is_used_up());
+    }
+
+    #[test]
+    fn the_last_part_is_for_the_lines_with_a_fact() {
+        let money = Money::of(50);
+        assert!(!money.is_little());
+        drop(money.hold(ROW, 400_000));
+        assert!(!money.is_little());
+        drop(money.hold(ROW, CLIP));
+        assert!(money.is_little() && !money.is_used_up());
+    }
+
+    #[test]
+    fn a_judge_is_held_at_the_longest_answers_there_can_be() {
+        let info = registry::info("gemini-3.8-flash").expect("a judge");
+        let ask = JudgeAsk {
+            language: "en",
+            sentence: "I can pay ___ first.",
+            a: "fifteen percent",
+            b: "fifty percent",
+        };
+        let clip = Clip::new(vec![0_i16; 48_000]);
+        let answers = info.price.token_cost(0, 2 * u64::from(MAX_OUTPUT_TOKENS));
+        let highest = judge_price(info, &clip, &ask);
+        assert!(
+            (answers + 1..answers + 5_000).contains(&highest),
+            "{highest}"
+        );
+        let engine = registry::info("mai-2.5").expect("an engine");
+        assert_eq!(judge_price(engine, &clip, &ask), 0, "no judge");
+    }
+}

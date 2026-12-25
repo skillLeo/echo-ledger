@@ -18,10 +18,13 @@
 //! 4. It gives back a stream of [`lines::Answer`]s: each goes to the app with the line and its exact words. The first one
 //!    gives the line's place free for the next line. After 6 s, or when the call, the ticket, the right or the line ends,
 //!    the stream is dropped: keep the `Ask` in it, and copy no sound out.
+//!    What a clip costs is asked first of the call's own money ([`money::Money`]): the `Ask` carries it to the row of engines.
 //! 5. When the sound is gone already (`too_old`), or is missing (`gap`, `not_yet`, `empty`, `too_long`, `busy`), it is not asked
 //!    at all: the app gets the result `{"no_clip": "too_old"}` at once.
 //!
 //! A fact that two ears heard differently is listened to again ([`again`]), with a longer clip of the same line.
+//!
+//! What all of this cost, how fast it was and how often it was right goes to the server as plain counts ([`numbers`]).
 
 pub mod again;
 mod call;
@@ -32,9 +35,12 @@ pub mod ears;
 pub mod keys;
 mod limits;
 pub mod lines;
+pub mod money;
 mod must_stop;
+pub mod numbers;
 pub mod pause;
 pub mod ring;
+pub mod room;
 pub mod row;
 pub mod ticket;
 mod wire;

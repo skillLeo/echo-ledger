@@ -46,6 +46,7 @@ pub fn ticket(user: &str, workspace: &str, call: &str) -> CallClaims {
         exp: now + 600,
         jti: "t-1".into(),
         role: None,
+        cents: Some(50),
     }
 }
 
