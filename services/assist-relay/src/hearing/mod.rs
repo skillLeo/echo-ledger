@@ -29,6 +29,7 @@ pub mod ears;
 pub mod keys;
 mod limits;
 pub mod lines;
+mod must_stop;
 pub mod pause;
 pub mod ring;
 pub mod row;
@@ -36,5 +37,6 @@ pub mod ticket;
 mod wire;
 
 pub use calls::{Calls, Refused};
+pub use must_stop::MUST_STOP_PATH;
 pub use wire::{Io, Wire};
 pub(crate) use wire::{is_upgrade, upgrade};

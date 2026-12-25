@@ -1122,6 +1122,19 @@ the keys it has and asks again after 30 s; after 24 hours without a good answer 
 a `kid` it does not know makes it ask before its time, but never sooner than 90 s after the last. A call that runs keeps
 its ticket until that ends, whatever the keys do.
 
+**Taken back.** While calls run, the relay asks the server every 15 seconds which of them must stop,
+`POST /api/internal/madad/calls/must-stop` with `{"calls": ["<sid>", …]}` (at most 1,000 in one question):
+
+```json
+{"stop": ["<sid>"], "without": [{"call": "<sid>", "right": "ear2"}, {"call": "<sid>", "right": "file"}]}
+```
+
+A call in `stop` is over within 20 seconds: its sound goes, the app gets one message (`checks`, `stopped`) and the close
+code `4401`. `without` takes one right away, or the person's `file`: what the call knows from it, and results made from it,
+are not kept and not sent any more. Both count for every ticket up to the one the call had when the relay asked; the next
+ticket says anew what the call may do. The answer gives no reason. No answer, or one in any other form, changes nothing, and
+the relay asks again; a name in `right` that it does not know is left alone.
+
 ### App → relay, in a call
 
 Every text frame is a message of the contract with `call`; at most 64 KiB. A type the relay does not know is left alone.
@@ -1170,9 +1183,9 @@ Each has `call`, and none has `seq`, `at_ms` or `rev`: the app numbers what it p
   else by now, the app drops the result.
   - `of: "ear2"`: `data` is what the app's keeper takes for a settled line: `shown`, `ears`, `ear2` and `facts`
     (services/madad-record). It is `{"no_clip": "…"}` when the line could not be heard again, so that nobody waits:
-    `too_old`, `gap`, `not_yet`, `empty`, `too_long` (over 20 s, or a job over 16 KiB), `busy` (too many lines at once, or
-    this call has had as much heard again as it may) or `no_ear` (no engine for this language has a key, all of them rest,
-    or none had an answer).
+    `too_old`, `gap`, `not_yet`, `empty`, `too_long` (over 20 s), `busy` (too many lines at once, or this call has had as
+    much heard again as it may) or `no_ear` (no engine for this language has a key, all of them rest, or none had an
+    answer).
   - `of: "fact"`: `data` is news about one fact for the app's keeper, with everything it needs (`FactNews` in
     services/madad-record/src/input.rs): both readings stay, as `ask`, or `unsure` for an ordinary word.
 - `not_here` `{"do", "line_id", "fact_id"?, "round"?}`: the job is one this relay does not do.
@@ -1182,9 +1195,9 @@ Each has `call`, and none has `seq`, `at_ms` or `rev`: the app numbers what it p
   are back.
 - `ticket` `{"rights", "sound"}`: what counts from now on: the newer ticket, or this one after the server took a right away.
   That right does not come back with the same ticket.
-- `error` `{"code", "message"}`: `bad_message`, `other_call` (it names another call, whether there is one or not),
-  `bad_sound`, `not_allowed` (sound although `sound` is false: once for a ticket), `ticket_refused`. At most one a second,
-  never with anything of what was sent.
+- `error` `{"code", "message"}`: `bad_message`, `other_call` (it names another call, whether there is one or not), `bad_job`
+  (a job over 16 KiB, or with more than 200 words or 32 facts), `bad_sound`, `not_allowed` (sound although `sound` is
+  false: once for a ticket), `ticket_refused`. At most one a second, never with anything of what was sent.
 
 ### Limits of a call
 
