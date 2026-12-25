@@ -3,7 +3,7 @@
 // values (docs/MADAD_CONTRACT.md, 6.1); the words are the window's own. A value that cannot be read takes its sentence
 // with it: a sentence with a hole says something else.
 import { proof as places } from "../../../../tokens/words/values.json";
-import type { CardValue, CheckCard, HiddenCard, Names, Proof, Topic } from "../store/events";
+import type { CardValue, CheckCard, HiddenCard, Names, Proof, Say, Topic } from "../store/events";
 import { word, type WindowLang, type WordKey } from "../words";
 import { dayText, timeText, valueText } from "./valueText";
 
@@ -217,7 +217,7 @@ export function proofText(proof: Proof, lang: WindowLang): ProofText | undefined
       // A yes that the person gave by hand (contract 1.3.0): whose yes it is, in our words. Its own text is for other readers.
       const { said_by } = proof as { said_by?: string };
       const yes = said_by === "me" ? word("phone.youReadIt", lang) : said_by === "them" ? word("agreed.heardByYou", lang) : undefined;
-      if (yes) return { icon: "person", quote: { text: yes, lang }, source: whenText(proof.at, lang) };
+      if (yes) return { icon: "person", quote: { text: yes, lang }, source: whenText(proof.at, lang, true) };
       return { icon: "person", quote: { text: quoted(proof.text), lang: "" }, source: [word("proof.you", lang), whenText(proof.at, lang)].filter(Boolean).join(" · ") };
     }
     default:
