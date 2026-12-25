@@ -74,6 +74,14 @@ it('stands the dots and numbers of a list before its own words, on an English an
     expect($rules)->toBe([]);
 });
 
+it('stands the dot of an Urdu line in an English list beside the others', function () {
+    // The editor marks the item and its paragraph; the cleaner leaves both, as the list is an English one.
+    $list = '<ul><li dir="auto"><p dir="auto">Price</p></li><li dir="auto"><p dir="auto">قیمت 5,000 ریال</p></li></ul>';
+    expect((new RequestMessage)->clean($list))->toBe($list)
+        ->and((string) file_get_contents(resource_path('css/filament/admin/theme.css')))
+        ->toContain(".el-message li:not([dir='rtl']), .el-message li > p { direction: inherit; unicode-bidi: plaintext; }");
+});
+
 it('reads each English block of a message from the left on an Urdu page, and leaves the Urdu ones', function () {
     // The editor marks every block. A box whose blocks are all marked counts as left to right, whatever they say, so the rule
     // never asks the box.
