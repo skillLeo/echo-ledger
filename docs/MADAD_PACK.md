@@ -126,8 +126,8 @@ Never anything of `private`, never the file's name. Nothing that a line changes 
 
 ```json
 {"act": "question", "use": "now",
- "facts": [{"f": "f1", "topic": "none", "is": "total", "use": "now", "covers": ["t-website", "t-app"]}],
- "includes": ["t-app"],
+ "facts": [{"f": "f1", "topic": "none", "is": "total", "use": "now", "covers": ["website", "mobile-app"]}],
+ "includes": ["mobile-app"],
  "new_topics": [],
  "asks_me": true, "answer_from": "file"}
 ```
