@@ -38,7 +38,6 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
-use League\MimeTypeDetection\FinfoMimeTypeDetector;
 use Throwable;
 use ZipArchive;
 
@@ -847,7 +846,7 @@ final class RequestLinks
         if ($head === '') {
             return null;
         }
-        $type = strtolower((string) (new FinfoMimeTypeDetector)->detectMimeTypeFromBuffer($head));
+        $type = ConsoleUploads::contentType($head);
         $word = self::DOCUMENTS['docx'];
 
         return match (true) {

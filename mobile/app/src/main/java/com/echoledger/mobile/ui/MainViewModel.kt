@@ -1126,6 +1126,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         runCatching { graph.api()?.shares(sessionId)?.data.orEmpty() }.getOrDefault(emptyList())
     }
 
+    /** Shared › My links: every link the person made; null when it could not be read (the page offers Retry). */
+    suspend fun myLinks(): List<ShareLinkDto>? = withContext(Dispatchers.IO) {
+        runCatching { graph.api()?.allShares()?.data }.getOrNull()
+    }
+
     suspend fun revokeShare(id: String): Boolean = withContext(Dispatchers.IO) {
         runCatching { graph.api()?.revokeShare(id) }
             .onFailure { _message.value = com.echoledger.mobile.core.Problems.text(it, "The link could not be revoked.") }.isSuccess
@@ -1581,6 +1586,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
+     * Names several of a recording's speakers at once (the computer's Speakers dialog): "" takes a name away; with
+     * [rememberForProject] they are its project's names for the next recordings. Its names now, null when it failed.
+     */
+    suspend fun renameSpeakers(sessionId: String, names: Map<String, String>, rememberForProject: Boolean): Map<String, String>? =
+        withContext(Dispatchers.IO) {
+            runCatching { graph.api()?.renameSpeakers(sessionId, names, rememberForProject) }.getOrNull()
+        }
+
+    /**
      * Pins a project to the top of Projects, or unpins it (`PATCH /api/clients/{id}` with `pinned`, the desktop's and the
      * web's Pin; the list's menu and the project's page): the lists are read again so they are the server's. False, the
      * reason in the message (archived, a viewer's role, a project gone), when it was refused.
@@ -1623,6 +1637,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     suspend fun filingRules(clientId: String): List<com.echoledger.mobile.data.FilingRuleDto> =
         workspaceCall("The filing rules could not be loaded.") { it.filingRules(clientId) }.orEmpty()
+
+    /**
+     * The project's filing rules for a recording's Details ("Filed by"), with no message when they can't be read (a
+     * teammate's project, offline): null then, and Details says only that a rule filed it.
+     */
+    suspend fun filingRulesQuietly(clientId: String): List<com.echoledger.mobile.data.FilingRuleDto>? =
+        withContext(Dispatchers.IO) { runCatching { graph.api()?.filingRules(clientId) }.getOrNull() }
 
     suspend fun addFilingRule(clientId: String, kind: String, value: String): com.echoledger.mobile.data.FilingRuleDto? =
         workspaceCall("The rule could not be added.") { it.addFilingRule(clientId, kind, value.trim()) }
@@ -1803,7 +1824,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 .onFailure { _message.value = workspaceProblem(it, failed) }.getOrNull()
         }
 
+    /** Whether the server has AI set up, as a project's workspace says; null when that could not be read (said nowhere). */
+    suspend fun aiConfigured(clientId: String): Boolean? = withContext(Dispatchers.IO) {
+        runCatching { graph.api()?.workspace(clientId)?.ai?.configured }.getOrNull()
+    }
+
     suspend fun workspace(clientId: String) = workspaceCall("The project's workspace could not be loaded.") { it.workspace(clientId) }
+
+    /**
+     * A project's Overview (projects_v2), or null when it cannot be read: the page then shows the newest items and the
+     * Ask box, as while its AI is off, and says nothing (a project sent by a teammate has no Overview: 404).
+     */
+    suspend fun projectOverview(clientId: String): com.echoledger.mobile.data.ProjectOverviewDto? = withContext(Dispatchers.IO) {
+        runCatching { graph.api()?.projectOverview(clientId) }.getOrNull()
+    }
 
     suspend fun setAiNotes(clientId: String, on: Boolean) = workspaceCall("The setting could not be saved.") {
         it.setClientAiNotes(clientId, on)
@@ -1888,6 +1922,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     suspend fun bundle(clientId: String) = workspaceCall("The text could not be made.") { it.bundle(clientId) }
+
+    /** A transcript line's new words; the transcript as it is afterwards (with its learn offers), null when it failed. */
+    suspend fun editLine(transcriptId: String, index: Int, text: String) =
+        workspaceCall("The line could not be saved.") { it.editLine(transcriptId, index, text) }
+
+    /** "Always write X as Y" for the project; false, the reason in the message, when it was refused. */
+    suspend fun addReplacement(from: String, to: String, clientId: String?): Boolean =
+        workspaceCall("The rule could not be added.") { it.addReplacement(from, to, clientId) } != null
+
+    /** A word for the vocabulary, the project's or the account's; false, the reason in the message, when it was refused. */
+    suspend fun addToVocabulary(term: String, clientId: String?): Boolean =
+        workspaceCall("The term could not be added.") { it.addKeyterm(term, clientId) } != null
 
     /** Accepts or dismisses a suggested fix; the transcript as it is afterwards. */
     suspend fun decideSuggestion(transcriptId: String, id: Int, accept: Boolean) =

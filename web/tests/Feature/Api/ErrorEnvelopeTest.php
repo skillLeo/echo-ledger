@@ -389,11 +389,6 @@ function produceError(object $test, string $code): TestResponse
             return $test->postJson('/api/stt/token', ['use_case' => 'dictation']);
         case 'provider_not_configured':
             return $test->postJson('/api/stt/token', ['use_case' => 'live_captions', 'session_id' => $test->openSession()]);
-        case 'app_update_required':
-            // An app that puts the live key in its first message, from the day the engine refuses that (2.0.0-ck).
-            config(['echoledger.soniox_key_in_message_until' => now()->subMinute()->toIso8601String()]);
-
-            return $test->postJson('/api/live-translate/token', ['mode' => 'game', 'target_language' => 'en', 'protocols' => ['soniox_rt']]);
         case 'turned_off':
             $test->configureAssemblyAi();
             app(SettingsRepository::class)->set(AiOff::SETTING, [AiOff::DICTATION]);
@@ -445,7 +440,7 @@ it('keeps streaming_busy\'s two starts in one clock minute, however long the fir
 
 it('reads every row of the documented table', function () {
     expect(array_keys(documentedErrorCodes()))->toContain('unauthenticated', 'rate_limited', 'session_required', ...ENVELOPE_PENDING_CODES)
-        ->and(count(documentedErrorCodes()))->toBe(79);
+        ->and(count(documentedErrorCodes()))->toBe(78);
 });
 
 it('answers 403 budget_exceeded when the monthly limit is reached', function () {

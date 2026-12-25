@@ -40,12 +40,29 @@ class UiFlagsTest {
     fun aChangeAppliesOnTheNextScreenNeverDuringARecording() {
         val on = UiFlags(mapOf("ui_v2.shell" to true))
         val latch = UiFlagLatch()
+        assertEquals(UiFlags.Off, latch.screenOpened(recording = false))
         latch.offer(on)
         assertEquals(UiFlags.Off, latch.current)
         assertEquals(UiFlags.Off, latch.screenOpened(recording = true))
         assertEquals(on, latch.screenOpened(recording = false))
         latch.offer(UiFlags.Off)
         assertEquals(on, latch.current)
+        assertEquals(UiFlags.Off, latch.screenOpened(recording = false))
+    }
+
+    /** BW-104: opened from the recording's notification, or built again because the phone was turned in a call. */
+    @Test
+    fun anAppOpenedInTheMiddleOfARecordingDrawsThePersonsDesign() {
+        val on = UiFlags(mapOf("ui_v2.shell" to true))
+        val latch = UiFlagLatch()
+        // The splash: the flags kept on the phone are not read yet, so nothing is drawn with them.
+        latch.offer(UiFlags(emptyMap()))
+        latch.screenOpened(recording = true, read = false)
+        latch.offer(on)
+        assertEquals(on, latch.screenOpened(recording = true))
+        // Drawn: from here a change waits for the end of the recording.
+        latch.offer(UiFlags.Off)
+        assertEquals(on, latch.screenOpened(recording = true))
         assertEquals(UiFlags.Off, latch.screenOpened(recording = false))
     }
 }
