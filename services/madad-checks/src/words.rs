@@ -167,6 +167,10 @@ fn lists(lang: &str) -> &'static HashMap<List, Phrases<&'static str>> {
     &all[WRITINGS.iter().position(|known| *known == lang).unwrap_or(0)]
 }
 
+pub(crate) fn ready() {
+    lists("en");
+}
+
 /// Where words of this list stand, with the way each is written in: `en`, `ar`, `ur` or `ur-Latn`.
 pub(crate) fn find(list: List, words: &[Token], lang: &str) -> Vec<(Range<usize>, &'static str)> {
     lists(lang)[&list].find(words)

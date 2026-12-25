@@ -176,8 +176,9 @@ async fn next_week_said_on_a_tuesday_is_a_real_date_on_the_card() {
             on["wall"] = json!(wall);
             app.say("call.state", on).await;
             app.stay(A_MOMENT).await;
-            let came = of_check(&say(&mut app, "them", 1, text).await, 5);
-            assert_eq!(came.len(), 1, "{wall}, {text}: {came:?}");
+            let all = say(&mut app, "them", 1, text).await;
+            let came = of_check(&all, 5);
+            assert_eq!(came.len(), 1, "{wall}, {text}, {} questions: {all:?}", world.model.times());
             let vars = &came[0]["vars"];
             assert_eq!((&vars["due"], &vars["new_due"], &vars["times"]), (&json!("2026-12-20"), &json!(last_day), &json!(2)), "{wall}, {text}");
         }

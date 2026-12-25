@@ -166,7 +166,9 @@ impl World {
         if let Some(file_id) = &claims.file_id {
             app.say("call.state", state(Some(file_id))).await;
         }
-        assert_eq!(app.stay(A_MOMENT).await, Vec::<Value>::new());
+        // What stood agreed in the file comes at once. Before anybody says a word there is nothing else to tell.
+        let first = app.stay(A_MOMENT).await;
+        assert!(first.iter().all(|message| message["of"] == "agreed"), "{first:?}");
         app
     }
 }
