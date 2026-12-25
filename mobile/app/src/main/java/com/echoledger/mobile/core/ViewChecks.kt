@@ -60,6 +60,17 @@ object ViewChecks {
     }
 
     /**
+     * [head], the start of [text] that fits somewhere, without a last line whose mark did not fit: nobody reads a number
+     * and misses that it is to be checked. A first line is kept: there is nothing before it to end with. As on the web.
+     */
+    fun cut(head: String, text: String): String {
+        val from = head.lastIndexOf('\n').takeIf { it >= 0 } ?: return head
+        val line = text.substring(from + 1).substringBefore('\n')
+        val shown = head.length - from - 1
+        return if (MARK.findAll(line).any { it.range.last >= shown }) head.take(from).trimEnd() else head
+    }
+
+    /**
      * Where the words in doubt stand in [line] as the screen shows it, without the brackets of its "[?word]" marks: `at`
      * counts in the line as the server gives it. One that is not in the line is left out: its mark stays.
      */
@@ -81,9 +92,9 @@ object ViewChecks {
     }
 
     /** The original's words on one line, without the pieces of an unsure mark ("[?fifteen] thousand"); null for none. */
-    private fun words(heard: String?): String? =
-        heard?.replace(PIECES, "")?.replace(SPACES, " ")?.trim()?.takeIf { it.isNotEmpty() }
+    private fun words(heard: String?): String? = heard?.replace(PIECES, "")?.replace(SPACES, " ")?.trim()?.takeIf { it.isNotEmpty() }
 
     private val PIECES = Regex("""\|[^\]]*]|\[\?|[\[\]]""")
     private val SPACES = Regex("""\s+""")
+    private val MARK = Regex(Word.entries.joinToString("|", """ \[(?:""", """)\b[^\]]*\]""") { it.english })
 }

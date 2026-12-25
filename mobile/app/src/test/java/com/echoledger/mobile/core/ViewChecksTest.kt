@@ -103,4 +103,19 @@ class ViewChecksTest {
         assertEquals("Ali: Hello. $line [Check amount: \u2068$heard\u2069]", LineMenu.turnText(segments, english, 0, "Ali", checks))
         assertEquals("Ali: Hello. $line", LineMenu.turnText(segments, english, 0, "Ali"))
     }
+
+    @Test
+    fun `a text that is cut never ends with a number whose mark is gone`() {
+        val mark = ViewChecks.plain(listOf(price))
+        val text = "Hello.\n$line$mark\nBye."
+        val whole = "Hello.\n$line$mark"
+        fun cut(length: Int) = ViewChecks.cut(text.take(length), text)
+        // From the first letter of that line to the last one before its mark is whole, the line is left out.
+        for (length in "Hello.\n".length until whole.length) assertEquals("$length", "Hello.", cut(length))
+        assertEquals(whole, cut(whole.length))
+        assertEquals("$whole\nBy", cut(whole.length + 3))
+        // A first line stays, and so does one with nothing to check or with brackets of its own.
+        assertEquals("$line [Ch", ViewChecks.cut("$line [Ch", "$line$mark"))
+        assertEquals("Hello.\nThe pri", ViewChecks.cut("Hello.\nThe pri", "Hello.\nThe price [from May] is $5."))
+    }
 }
