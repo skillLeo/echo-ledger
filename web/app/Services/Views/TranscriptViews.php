@@ -22,6 +22,7 @@ use App\Services\Madad\KeyFacts\Fact;
 use App\Services\Madad\KeyFacts\KeyFacts;
 use App\Services\Madad\KeyFacts\Text;
 use App\Services\Madad\KeyFacts\Token;
+use App\Services\NumberChecks;
 use App\Services\SettingsRepository;
 use App\Services\ShortNoteCheck;
 use App\Services\Titles\AutoTitles;
@@ -412,17 +413,29 @@ final class TranscriptViews
         if ($best === null) {
             return null;
         }
-        [$text, $doubts] = $best;
+
+        return [$best[0], self::marksOf($best[0], $best[1])];
+    }
+
+    /**
+     * What the apps show of [$doubts] beside a view's line [$text]: numbers only (FACT_KINDS), each with the original's
+     * words, the view's, and where those stand in it.
+     *
+     * @param  list<Doubt>  $doubts
+     * @return list<array{kind: string, heard: ?string, shown: ?string, at: ?array{0: int, 1: int}}>
+     */
+    private static function marksOf(string $text, array $doubts): array
+    {
         $doubts = array_values(array_filter($doubts, fn (Doubt $d): bool => in_array($d->kind, self::FACT_KINDS, true)));
         // The words of a fact without the spaces its markers left.
         $words = fn (?Fact $fact): ?string => $fact === null ? null : preg_replace('/ {2,}/', ' ', $fact->text);
 
-        return [$text, array_map(fn (Doubt $d): array => [
+        return array_map(fn (Doubt $d): array => [
             'kind' => $d->kind,
             'heard' => $words($d->first),
             'shown' => $words($d->second),
             'at' => $d->second === null ? null : self::placeOf($text, $d->second),
-        ], $doubts)];
+        ], $doubts);
     }
 
     /**
@@ -1013,6 +1026,9 @@ final class TranscriptViews
         $misheard = [];
         $secondFailed = 0;
         self::$notChecked = false;
+        // Whether a number that differs is a reason to ask the AI once more. If not, the first answer stays, with what to
+        // check beside it (below): no request more than before Madad.
+        $facts = NumberChecks::on();
         $language = self::sourceLanguage($transcript);
         $linesDone = 0;
         $this->rememberProgress($transcript, 0, count($lines), $run);
@@ -1024,7 +1040,7 @@ final class TranscriptViews
                 // Lines that fail the checks are asked once more (Roman Urdu word by word, since v1.5); a view that fails
                 // again keeps the original words, or since Madad (GT-02) a view whose only fault is a key fact is kept with
                 // what to check.
-                $bad = array_filter($chunk, fn (string $text, int $i): bool => self::failures($text, $answer[$i] ?? [], $available, $language) !== [], ARRAY_FILTER_USE_BOTH);
+                $bad = array_filter($chunk, fn (string $text, int $i): bool => self::failures($text, $answer[$i] ?? [], $available, $language, $facts) !== [], ARRAY_FILTER_USE_BOTH);
                 $again = [];
                 $answered = false;
                 if ($bad !== [] && $secondFailed < self::SECOND_REQUESTS_MAY_FAIL) {
@@ -1032,6 +1048,9 @@ final class TranscriptViews
                         $again = $this->convertAll($bad, $language, $available, $tokens, $model, $misheard);
                         $answered = true;
                     } catch (Throwable $e) {
+                        if (! $facts) {
+                            throw $e;
+                        }
                         // The first answers are good enough to keep: what is wrong in them is mended, marked or left out below.
                         $secondFailed++;
                         Log::warning('Show as: a second request failed', ['transcript' => $transcript->id, 'error' => $e::class]);
@@ -1039,25 +1058,25 @@ final class TranscriptViews
                 }
                 $romanAgainBad = array_filter(
                     $bad,
-                    fn (string $text, int $i): bool => in_array('roman', self::failures($text, $answer[$i] ?? [], $available, $language), true)
-                        && self::failures($text, ['roman' => (string) ($again[$i]['roman'] ?? '')], ['roman'], $language) !== [],
+                    fn (string $text, int $i): bool => in_array('roman', self::failures($text, $answer[$i] ?? [], $available, $language, $facts), true)
+                        && self::failures($text, ['roman' => (string) ($again[$i]['roman'] ?? '')], ['roman'], $language, $facts) !== [],
                     ARRAY_FILTER_USE_BOTH
                 );
                 // Not after a second request that failed: this one would wait as long, and the whole job has its time limit.
                 $byWord = $answered ? $this->romanByWord($romanAgainBad, $language, $tokens, $model) : [];
                 foreach ($bad as $i => $text) {
-                    foreach (self::failures($text, $answer[$i] ?? [], $available, $language) as $view) {
+                    foreach (self::failures($text, $answer[$i] ?? [], $available, $language, $facts) as $view) {
                         $retry = $view === 'roman' && isset($byWord[$i]) ? $byWord[$i] : ($again[$i][$view] ?? null);
                         $transliteration = self::isTransliteration($view, $language);
                         $answers = [is_string($retry) ? $retry : null, $answer[$i][$view] ?? null];
                         $mended = null;
-                        if (is_string($retry) && self::failures($text, [$view => $retry], [$view], $language) === []) {
+                        if (is_string($retry) && self::failures($text, [$view => $retry], [$view], $language, $facts) === []) {
                             $answer[$i][$view] = $retry;
-                        } elseif ($transliteration && ($mended = self::mended($text, array_reverse($answers), $view, $language)) !== null) {
+                        } elseif ($transliteration && ($mended = self::mended($text, array_reverse($answers), $view, $language, $facts)) !== null) {
                             // Since v1.5 (Phase 1C): the words that sound right stay, the others are the original's.
                             $answer[$i][$view] = $mended;
                             $mendedLines[$view][] = $i;
-                        } elseif (($checked = self::checkedTranslation($text, [...$answers, $transliteration ? self::mended($text, array_reverse($answers), $view, $language, facts: false) : null], $view, $language)) !== null) {
+                        } elseif ($facts && ($checked = self::checkedTranslation($text, [...$answers, $transliteration ? self::mended($text, array_reverse($answers), $view, $language, facts: false) : null], $view, $language)) !== null) {
                             // Since Madad (GT-02): a number that still differs keeps the view, marked "Check amount" with the
                             // original's words; the original's own words are no help to its reader.
                             [$answer[$i][$view], $check] = $checked;
@@ -1072,6 +1091,16 @@ final class TranscriptViews
                 }
                 foreach ($answer as $i => $view) {
                     $result[$i] = array_map(self::withoutAlternatives(...), $view);
+                }
+                if (! $facts) {
+                    // The words are the ones of before Madad; a number that differs is only marked.
+                    foreach ($chunk as $i => $text) {
+                        foreach (array_intersect($available, array_keys($result[$i] ?? [])) as $view) {
+                            if (($check = self::marksOf($result[$i][$view], self::factDoubts($text, $result[$i][$view], $view, $language))) !== []) {
+                                $checks[$view][(string) $i] = $check;
+                            }
+                        }
+                    }
                 }
                 $linesDone += count($chunk);
                 $this->bill($transcript, $model, $tokens, $reportId);

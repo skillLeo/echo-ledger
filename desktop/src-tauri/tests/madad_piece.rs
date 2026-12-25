@@ -572,7 +572,8 @@ fn it_ends_with_the_checks_the_captions_the_call_and_the_connection() {
     stage.way.ready(READY);
     stage.give(NOW, state("live", "on", "on"));
     assert_eq!((stage.texts().len(), stage.goes().len()), (1, 0), "nothing of it on the next connection");
-    assert_eq!(stage.told(), ["away", "there"]);
+    // Every `ready` also says that sentences can be written.
+    assert_eq!(stage.told(), [json!("away"), json!("there"), json!({"in": "sentences", "data": {"state": "on"}})]);
 }
 
 #[test]
