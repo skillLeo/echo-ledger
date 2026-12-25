@@ -7,6 +7,7 @@ from collections import Counter, defaultdict
 
 import bench_score
 import new_sentences as ns
+import round as one_round
 from common import RULES
 from counting import count
 
@@ -212,6 +213,20 @@ class Engines(unittest.TestCase):
             self.assertFalse(got["1 in 100"].startswith("inside"), group)
         got = self.numbers(lambda s, r: s.text(ns.written, lost=True, r=r), "ar")
         self.assertEqual(got["wrong"], sum(f[0] == "not" for s in sentences("ar", 60, "engines")[0] for f in s.facts))
+
+    def test_two_prices_in_two_coins_have_a_line_of_their_own(self):
+        """When the two change places, every number and every coin is still there. Not one of these lines is right then."""
+        for group, lang in ns.GROUPS.items():
+            r, two = random.Random(f"coins {group}"), [f for f in ns.frames(group)[0] if "amount2" in f[0]]
+            some = [s for s in (ns.new(f, lang, r) for f in two * 3) if all(f[2] in ns.COIN[x] for f in s.facts for x in s.said_in)]
+            self.assertGreater(len(some), 5, group)
+            for s in some:
+                self.assertEqual(len({f[1] for f in s.facts} | {f[2] for f in s.facts}), 4, s.facts)
+            lines = lambda engine: [{**row(s, engine(s), str(i)), "voice": group} for i, s in enumerate(some)]
+            right, changed = lines(lambda s: s.text(ns.written, r=r)), lines(lambda s: s.text(ns.written, facts=s.facts[::-1], r=r))
+            half = lines(lambda s: s.text(ns.written, facts=[s.facts[0], ns.other(s.facts[1], s.said_in[1], r)], r=r))
+            got = one_round.two_coins(right + [{**x, "voice": "changed"} for x in changed] + [{**x, "voice": "second one wrong"} for x in half] + [{**x, "voice": "one price", "truth_facts": x["truth_facts"][:1]} for x in right])
+            self.assertEqual({k: (v["good"], v["of"]) for k, v in got.items()}, {group: (len(some), len(some)), "changed": (0, len(some)), "second one wrong": (0, len(some))})
 
 
 if __name__ == "__main__":

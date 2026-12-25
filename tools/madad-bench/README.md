@@ -35,7 +35,8 @@ many stand there at all. An engine that writes nothing makes no mistake in the f
 - `test_counting.py` holds the count itself to account: a perfect engine gets everything right in every way of writing, and three terrible ones
   (a "not" in every line, every price on the wrong thing, nothing at all) never pass the gate.
 
-Not counted yet: names, translations, two people talking at once.
+Not counted yet: names, two people talking at once. Translations are counted by people or judges who read them, see `translations/`; a round says
+"not measured" as long as no translator can be called.
 
 ## Layers of test sound
 
@@ -89,10 +90,12 @@ English), the five mistakes that cost a user most, and one line for the book.
 - Only the first hearing counts. The same number again with other rules takes seconds and shows only whether something got worse.
 - New values in known frames still flatter the rules, because whoever builds them has seen the frames. `MADAD_LOCKED` names a folder with frames that
   no builder has seen. They have their own tables, and their sentences never leave `locked.json`.
+- Two prices in two coins in one sentence have a line of their own: when they change places, every number and every coin is still there.
 - `python3 read_check.py 1000 --start 7` asks the rules alone, without sound: do they read what was said, in words and in digits, do two right ears
   agree, does a wrong one get a red line, and the same for translations we wrote ourselves. It tests the rules, never an engine or a translator.
 - The voices are programs of their own, named in `voices.json` in the work folder:
   `{"supertonic": {"cmd": [python, "voice_supertonic.py", model folder], "jobs": 2}, "matcha": {"cmd": [python, "voice_matcha.py", model folder, vocoder folder]}}`
+  On a busy computer more jobs with one thread each (`MADAD_VOICE_THREADS=1`) are three times as fast as few jobs with four.
 
 ## The whole way
 

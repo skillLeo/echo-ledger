@@ -15,7 +15,7 @@ import json
 import os
 import subprocess
 import sys
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import datetime
 from pathlib import Path
 
@@ -28,6 +28,7 @@ TALKS = (*OPEN, *(f"locked-{t}" for t in OPEN))
 COST = {"amount": 100, "percent": 95, "not": 90, "date": 70, "weekday": 70, "month": 65, "day": 65, "name": 60, "coin": 55, "per": 50, "time": 45, "duration": 45, "number": 35, "code": 35}
 WEIGHT = {"wrong": 1.0, "never said": 1.0, "lost": 0.5, "part lost": 0.4, "not understood": 0.3}
 A, B, C, D, E = ("right of the facts without a red line %", "right on the screen, of all facts said %", "mistakes with a red line %", "wrong price or not, no red line", "words right %")
+F = "two prices in two coins, each at its own place %"
 GOALS = {A: "99", B: "not decided yet", C: "95", D: "0", E: "90 to 95", "1 in 100": "inside", "red lines a minute": "at most 2 on a clear call", "red lines gone in 6 s % (times assumed)": "80"}
 
 
@@ -53,6 +54,18 @@ def judge(row: dict) -> list[dict]:
         out.append({"kind": v.kind, "verdict": "not understood" if v.verdict == "right" and not v.understood else v.verdict, "red": v.red, "cause": cause,
                     "fact": f and [f.kind, f.value, f.unit], "said": f and f.text, "shown": v.text or None, "read": v.shown and [v.shown.kind, v.shown.value, v.shown.unit]})
     return out
+
+
+def two_coins(rows: list[dict]) -> dict[str, dict]:
+    """The sentences with two prices in two coins, for each kind of talk: in how many does each price stand at its own place? A translation can let
+    the two change places without a wrong number, so these are also the lines in which that would be seen."""
+    import bench_score
+    good, every = Counter(), Counter()
+    for r in rows:
+        if len({unit for kind, _, unit in r["truth_facts"] if kind == "amount"}) > 1:
+            every[r["voice"]] += 1
+            good[r["voice"]] += all(f["verdict"] in ("right", "not understood") for f in judge(r) if f["fact"] and f["fact"][0] == "amount")
+    return {t: bench_score.share(good[t], n) for t, n in every.items()}
 
 
 def worst(rows: list[dict], folder: Path, many: int = 5) -> tuple[list[dict], list[dict]]:
@@ -96,7 +109,7 @@ def line(number: int, tables: dict, five: list[dict], commit: str, changed: str,
         x = tables[t]
         ears = " and ".join(x[f"ear {n} alone: right, of all facts said %"]["%"].__str__() for n in "12" if x.get(f"ear {n} alone: right, of all facts said %"))
         return (f"**{NAMES[t]}**: right without a red line {text(x[A])} · on the screen at all {text(x[B])} · mistakes with a red line {text(x[C])} · wrong price or “not” {x[D]} · {x['red lines a minute']} red a minute, "
-                f"gone in 6 s {text(x['red lines gone in 6 s % (times assumed)'])} · words right {text(x[E])} · the two ears alone {ears} of 100 facts right · {x['1 in 100']}")
+                f"gone in 6 s {text(x['red lines gone in 6 s % (times assumed)'])} · words right {text(x[E])} · the two ears alone {ears} of 100 facts right · two prices in two coins {text(x.get(F)) or 'none said'} · {x['1 in 100']}")
     return f"| {number} | {datetime.now():%d %b %H:%M} | {commit} | " + "<br>".join(one(t) for t in TALKS if t in tables) + f"<br>{note} | {changed} | " + "<br>".join(f"{i}. {short(c)}" for i, c in enumerate(five, 1)) + " |\n"
 
 
@@ -147,11 +160,13 @@ def main() -> int:
     rows, reds = ([json.loads(x) for x in (out / f"{name}.jsonl").read_text(encoding="utf-8").splitlines()] for name in ("rows", "reds"))
     minutes = json.loads((out / "manifest.json").read_text(encoding="utf-8"))["minutes"]
     made = bench.way_table(rows, reds, {(r["voice"], r["engine"], r["condition"]): minutes[r["voice"]] for r in rows}, "voice")
-    tables = {t: x for t in TALKS for x in made if x["lang"] == t}
+    two = two_coins(rows)
+    tables = {t: {**x, F: two.get(t)} for t in TALKS for x in made if x["lang"] == t}
     folder, hidden = SOUND / f"clean/round-{a.number:03}", lambda r: r["voice"].startswith("locked")
     five, every = worst([r for r in rows if not hidden(r)], folder)
     about = [f"Rules of {commit}; ear 1 {a.ear1}, ear 2 {a.ear2}{', then ' + a.others if a.others else ''}; sound: {a.sound}. {a.note[:1].upper()}{a.note[1:]}." + (" **Heard before: shows only whether something got worse.**" if again else " First hearing of new sentences."),
-             "Behind every percentage: its 95% range, and the number of facts, words or red lines it rests on. Names, translations and talking over one another are not in it yet.",
+             "Behind every percentage: its 95% range, and the number of facts, words or red lines it rests on. Names and talking over one another are not in it yet.",
+             "Translations: not measured, no translator can be called yet. Two prices that change places would be seen in the lines with two prices in two coins.",
              "The sound is denser with facts than a real call, so the red lines a minute are only for comparing rounds.",
              "“Locked”: sentences in a wording that no builder of the rules has seen."]
     (out / "round.md").write_text(page(a.number, tables, five, about), encoding="utf-8")

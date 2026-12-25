@@ -1,4 +1,5 @@
 # Sentences for the rounds. {amount} and the others are filled with a new value each time; [words|fact] are words with a fixed fact.
+# {amount2} is a price in another coin than the one before it: two such prices can change places without a wrong number.
 # [can't/can|not]: what stands there when somebody loses the "not". Without a slash the words just fall out.
 # Below "ordinary" stand sentences without any key fact: what people say most of the time.
 The website will cost {amount}.
@@ -37,6 +38,12 @@ The flight is on {date}.
 We [cannot/can|not] deliver before {date}.
 You still owe us {amount}.
 The bank takes {percent} and that is all.
+The logo is {amount} and the printing is {amount2}.
+We pay the driver {amount} and the translator {amount2}.
+The ticket costs {amount} and the hotel {amount2}.
+Your share is {amount}, and our commission is {amount2}.
+The small machine is {amount}, the big one is {amount2}.
+He paid {amount} for the phone and {amount2} for the repair.
 # ordinary
 Thank you very much for calling.
 The design looks really good.

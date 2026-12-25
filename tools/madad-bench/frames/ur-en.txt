@@ -23,6 +23,11 @@ order number {en:code} ہے۔ | order number {en:code} है। | The order num
 server کا rent {en:amount} ہے۔ | server का rent {en:amount} है। | The rent of the server is {amount}.
 price میں tax شامل [نہیں|not] ہے۔ | price में tax शामिल [नहीं|not] है। | The price does [not|not] include tax.
 launch {date} کو کر لیتے ہیں۔ | launch {date} को कर लेते हैं। | Let us launch on {date}.
+logo {amount} کا ہے اور printing {en:amount2} کی۔ | logo {amount} का है और printing {en:amount2} की। | The logo is {amount} and the printing is {amount2}.
+ticket {en:amount} کی ہے اور hotel {amount2} کا۔ | ticket {en:amount} की है और hotel {amount2} का। | The ticket costs {amount} and the hotel {amount2}.
+driver کو {amount} دیتے ہیں اور translator کو {amount2}۔ | driver को {amount} देते हैं और translator को {amount2}। | We pay the driver {amount} and the translator {amount2}.
+آپ کا share {en:amount} ہے اور ہمارا commission {en:amount2}۔ | आपका share {en:amount} है और हमारा commission {en:amount2}। | Your share is {amount} and our commission is {amount2}.
+چھوٹی machine {amount} کی ہے، بڑی {amount2} کی۔ | छोटी machine {amount} की है, बड़ी {amount2} की। | The small machine is {amount}, the big one is {amount2}.
 # ordinary
 design بہت اچھا ہے۔ | design बहुत अच्छा है। | The design is very good.
 screen share کر دیں please۔ | screen share कर दें please। | Please share the screen.

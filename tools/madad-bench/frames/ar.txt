@@ -34,6 +34,12 @@
 ندفع {amount} يوم {date}. | We will pay {amount} on {date}.
 الرحلة يوم {date}. | The flight is on {date}.
 [ما|not] يصير أقل من {percent}. | It [can't/can|not] be less than {percent}.
+الشعار {amount} والطباعة {amount2}. | The logo is {amount} and the printing is {amount2}.
+ندفع للسواق {amount} وللمترجم {amount2}. | We pay the driver {amount} and the translator {amount2}.
+التذكرة ب{amount} والفندق ب{amount2}. | The ticket costs {amount} and the hotel {amount2}.
+نصيبك {amount} وعمولتنا {amount2}. | Your share is {amount} and our commission is {amount2}.
+المكينة الصغيرة {amount} والكبيرة {amount2}. | The small machine is {amount} and the big one is {amount2}.
+دفع {amount} للجوال و{amount2} للتصليح. | He paid {amount} for the phone and {amount2} for the repair.
 # ordinary
 شكرا جزيلا على اتصالك. | Thank you very much for your call.
 التصميم شكله حلو. | The design looks nice.
