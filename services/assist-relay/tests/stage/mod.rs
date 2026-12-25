@@ -279,6 +279,16 @@ pub fn relay_without_keys() -> Relay {
 }
 
 pub fn relay_of(change: impl FnOnce(&mut RelayConfig)) -> Relay {
+    relay_made(change, |config, ears| {
+        Calls::new(config, "echoledger", ears)
+    })
+}
+
+/// The same with calls that know more than their ears: the checks, a server.
+pub fn relay_made(
+    change: impl FnOnce(&mut RelayConfig),
+    calls: impl FnOnce(Arc<Shared<RelayConfig>>, Arc<SecondEars>) -> Arc<Calls>,
+) -> Relay {
     let mut config = RelayConfig::built_in();
     config.calls.enabled = true;
     config.calls.keys = vec![signer().public()];
@@ -301,7 +311,7 @@ pub fn relay_of(change: impl FnOnce(&mut RelayConfig)) -> Relay {
             }))
         }),
     ));
-    let calls = Calls::new(Arc::new(Shared::new(config)), "echoledger", ears.clone());
+    let calls = calls(Arc::new(Shared::new(config)), ears.clone());
     Relay { calls, ears, stage }
 }
 
@@ -473,6 +483,10 @@ impl App {
                     let job = json!({"line_id": line_id, "fact_id": fact_id, "round": round});
                     self.job("stop_listening", &job).await;
                 }
+                Out::Do(Job::Command(command)) => {
+                    let message = json!({"type": "job", "call": self.record, "at_ms": self.at_ms(), "do": "command", "data": command});
+                    self.send(&message).await;
+                }
                 Out::Do(_) => {}
             }
         }
@@ -522,7 +536,7 @@ impl App {
         assert_eq!(result["type"], "result", "{result}");
         let (name, mut data) = match result["of"].as_str().unwrap() {
             "ear2" => ("settled", result["data"].clone()),
-            "fact" => ("fact", result["data"].clone()),
+            name @ ("fact" | "agreed" | "card" | "card_gone") => (name, result["data"].clone()),
             other => panic!("{other}"),
         };
         if let Some(why) = data.get("no_clip") {
@@ -581,11 +595,15 @@ impl App {
 
     /// The other side says `text` for two seconds, and the live engine ends the line. `unsure`: a word it is not sure of.
     pub async fn line(&mut self, text: &str, lang: &str, unsure: &str) {
+        self.line_of(Side::Them, text, lang, unsure).await;
+    }
+
+    pub async fn line_of(&mut self, side: Side, text: &str, lang: &str, unsure: &str) {
         // Nobody speaks in the first half second of a call.
         let before = if self.at_ms() == 0 { 5 } else { 0 };
         let from = self.at_ms().next_multiple_of(100);
         for n in 0..before + 25 {
-            self.piece(Side::Them, from + n * 100, voice()).await;
+            self.piece(side, from + n * 100, voice()).await;
             self.pass(100).await;
         }
         let start_ms = from + before * 100;
@@ -595,9 +613,10 @@ impl App {
             .map(|word| json!({"text": word, "conf": if word == unsure { 0.4 } else { 0.97 }}))
             .collect();
         self.line_ended = Instant::now();
+        let side = if side == Side::Me { "me" } else { "them" };
         self.put(
             "end",
-            json!({"side": "them", "ear_line": start_ms, "start_ms": start_ms, "end_ms": end_ms, "text": text, "words": words, "conf": 0.9, "lang": lang}),
+            json!({"side": side, "ear_line": start_ms, "start_ms": start_ms, "end_ms": end_ms, "text": text, "words": words, "conf": 0.9, "lang": lang}),
         )
         .await;
     }

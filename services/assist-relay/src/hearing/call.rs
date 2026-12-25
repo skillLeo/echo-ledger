@@ -17,6 +17,7 @@ use tokio::sync::mpsc;
 use tokio::time::{Instant, sleep_until, timeout_at};
 
 use super::again::{self, AROUND_MS, Again, COPIES, Cut, Of, Open};
+use super::agreed::CallAgreed;
 use super::calls::{Place, Refused};
 use super::early::Pausing;
 use super::ears::{AFTER_MS, Ask, BEFORE_MS, Early, Listening, Names};
@@ -45,6 +46,9 @@ const NO_MORE_TRIES: &str =
     "Listening again is used up for this call. Captions and checks continue.";
 /// How often a call looks at its clock: old sound, pings, the server's switch.
 const TICK: Duration = Duration::from_secs(1);
+/// Why a call ends when the relay does, and how long that waits for an agreement to be saved.
+const RESTART: &str = "service_restart";
+const SAVED_WITHIN: Duration = Duration::from_secs(3);
 /// Reading a message costs about this many bytes more than it is long.
 const MESSAGE_COST: usize = 100;
 /// The least a piece of sound counts for: keeping a very small one costs memory too.
@@ -264,6 +268,8 @@ pub(super) struct Call {
     file: CallFile<Brought>,
     /// What does not fit to what was agreed before.
     checks: CallChecks,
+    /// What both sides agreed.
+    agreed: CallAgreed,
     waiting: VecDeque<Waiting>,
     listening: FuturesUnordered<Next>,
     /// The line of each of these, and the way to end it.
@@ -308,7 +314,9 @@ impl Call {
             workspace: claims.ws.clone(),
         };
         let (kit, money) = (place.calls.checks.clone(), place.money.clone());
+        let saved_at = place.calls.agreements.get().cloned();
         Call {
+            agreed: CallAgreed::new(place.id.clone(), saved_at),
             checks: CallChecks::new(kit, whose, money, place.kinds.clone()),
             again: Again::new(place.tries.clone(), &config.again),
             told_no_money: false,
@@ -361,6 +369,11 @@ impl Call {
         };
         self.forget();
         self.checks.over();
+        let saving = self.agreed.over();
+        // This process ends, and with it whoever still sends the agreement.
+        if let Some(saving) = saving.filter(|_| reason == RESTART) {
+            let _ = timeout_at(Instant::now() + SAVED_WITHIN, saving).await;
+        }
         tracing::info!(
             target: "assist_relay::telemetry",
             event = "call_ended",
@@ -403,7 +416,7 @@ impl Call {
                     if let Some(wire) = self.wire.take() {
                         wire.goodbye(close::SERVICE_RESTART, "service_restart").await;
                     }
-                    return ControlFlow::Break("service_restart");
+                    return ControlFlow::Break(RESTART);
                 }
                 Some(Control::Rights(claims)) => {
                     self.take_ticket(*claims, Instant::now());
@@ -484,6 +497,7 @@ impl Call {
         self.lines.untold();
         self.take_ticket(claims, now);
         self.checks.say_again();
+        self.agreed.say_again();
         let (rights, sound) = (self.claims.allowed(), self.claims.allows_sound());
         let sentences = (!self.checks.sentences()).then_some("off");
         self.send(
@@ -513,6 +527,7 @@ impl Call {
             self.file_changed();
         }
         self.checks.allow(self.claims.allows(Right::Checks));
+        self.agreed.allow(self.claims.allows(Right::Agreed));
         self.checks
             .allow_sentences(self.claims.allows(Right::Sentences));
         let left = self
@@ -543,6 +558,8 @@ impl Call {
         self.names = Arc::new(Names::none(&self.held));
         self.pausing = Pausing::default();
         self.again.begin();
+        // Before its file closes: what was agreed in the record before is for that file.
+        self.agreed.begin();
         if self.file.begin() {
             self.file_changed();
         }
@@ -586,6 +603,8 @@ impl Call {
     fn file_changed(&mut self) {
         for file_id in self.file.steps() {
             self.checks.file(file_id);
+            self.agreed
+                .file(self.claims.file().filter(|(id, _)| Some(*id) == file_id));
         }
     }
 
@@ -601,6 +620,7 @@ impl Call {
             let reply = Reply::Sentences { call, state }.text();
             self.send(reply).await;
         }
+        self.go_on_agreeing();
         // Nobody knows yet which record this connection is about.
         if self.named == 0 {
             return;
@@ -619,6 +639,27 @@ impl Call {
             let call = self.record.as_deref();
             let reply = Reply::Checked { call, of, data }.text();
             self.send(reply).await;
+        }
+        while self.wire.is_some()
+            && let Some((of, data)) = self.agreed.to_say()
+        {
+            let call = self.record.as_deref();
+            let data = &data;
+            let reply = Reply::Checked { call, of, data }.text();
+            self.send(reply).await;
+        }
+    }
+
+    /// The agreement gets what the checks found in the lines and in the pack, and the checks get what is agreed now.
+    fn go_on_agreeing(&mut self) {
+        let hears = self.checks_on() && self.had_engine && self.claims.allows(Right::Ear2);
+        self.agreed.hears(hears);
+        if let Some(points) = self.checks.points() {
+            self.agreed.points(points);
+        }
+        self.agreed.news(self.checks.news());
+        if let Some(deal) = self.agreed.changed() {
+            self.checks.deal(deal);
         }
     }
 
@@ -804,6 +845,7 @@ impl Call {
             self.file_changed();
         }
         self.checks.message(message.as_ref(), at_ms, now);
+        self.agreed.message(message.as_ref(), at_ms);
         match heard {
             Heard::State(state, _) => {
                 return self.on_state(state, now);
@@ -1016,6 +1058,7 @@ impl Call {
         let Some(Answer { of, data, .. }) = answer else {
             return;
         };
+        self.agreed.heard_again(line, &data, self.names.list());
         let text = &line.heard;
         let result = Reply::Result {
             call: self.record.as_deref(),
@@ -1254,13 +1297,18 @@ impl Call {
     }
 
     async fn on_answer(&mut self, line_id: &str, mut answer: Option<Answer>) {
-        if let Some(wrote) = answer.as_mut().and_then(|answer| answer.wrote.take()) {
-            self.lines.wrote(line_id, wrote);
+        let wrote = answer.as_mut().and_then(|answer| answer.wrote.take());
+        if let Some(wrote) = &wrote {
+            self.lines.wrote(line_id, wrote.clone());
         }
         // The line was taken back meanwhile.
         let Some(line) = self.lines.heard(line_id) else {
             return;
         };
+        if let (Some(answer), Some(wrote)) = (&answer, &wrote) {
+            self.agreed
+                .heard(line, &answer.data, &wrote.text, self.names.list());
+        }
         let result = answer.map(|answer| {
             Reply::Result {
                 call: self.record.as_deref(),

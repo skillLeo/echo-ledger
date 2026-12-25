@@ -1187,7 +1187,7 @@ the call has used of its limits stays used. A connection may name 20 records; on
 | `second_ear` | `line_id`, `side`, `start_ms`, `end_ms`, `lang`, `heard`, `words` with their confidence, `facts`; and `ear1`, the name of the engine that wrote the words, when the app says it | A `result` for the line, once its sound is there (at most 1 s later). Up to 6 s after it a further one may come |
 | `listen_again` | `line_id`, `fact_id`, `round`, `side`, `lang`, `sound`, `shown`, `fact`: our user wants it heard again | `result`s of `fact` with this `round` |
 | `stop_listening` | `line_id`, `fact_id`, `round`: the doubt is closed in the app | Nothing. No further clip leaves for it |
-| `command` | a command of the contract (section 7): `card.close`, `card.not_important`, `card.wrong` with `card_id`, and `card.day` with `date` too. The others are left alone | For `card.day` the same card with that day, when it can be. For the rest nothing: the app has taken the card away itself |
+| `command` | a command of the contract (section 7): `card.close`, `card.not_important`, `card.wrong` with `card_id`, and `card.day` with `date` too; `agreed.read_back`, `agreed.i_said_it`, `agreed.they_said_yes`, `agreed.stop`, and `agreed.remove` with `item_id`. A `command_id` counts once. The others are left alone | For `card.day` the same card with that day, when it can be. For `agreed.*` the deal, when it changed. For the rest nothing: the app has taken the card away itself |
 | `translate` | `line_id`, and more | `not_here`: this relay does not do it yet, and the app ends it itself |
 
 A line of the other side may have its `result` right after the job: when they stop speaking for 0.3 s, an engine starts with
@@ -1216,6 +1216,23 @@ what a number is for (docs/MADAD_CHECKS.md); it has 1.2 seconds and is asked onl
 `asks`, there is room at its company, and the call has money. Without its answer the code decides alone, and stays quiet more
 often. When another file is opened, everything of the old one goes at once: its cards, its pack, and every question that is
 on its way. The checks pause with `call.state` `checks`; what is said meanwhile is remembered.
+
+**Agreed in the call.** It needs the right `agreed`, and `checks` too, which say what a price is for. The rules are those of the
+contract (section 6.3, services/madad-agreed); a call without a file can collect points, and only one with a file is read back.
+The relay believes its own ears and not the app:
+
+- `agreed.changed` of an app is never read. What stands in a `line.*` or `fact.*` counts as far as the relay heard it
+  itself: a fact it did not hear is not clear, and a line with words that the relay did not give out is taken as it was heard.
+  So a price that our user typed or corrected is not in a deal until somebody says it.
+- Their yes is a line with a yes that two ears heard, after the reading, and the words of each ear must be a yes. What they say
+  within four seconds after it takes it back as soon as one of the two ears hears that. The second ear alone never makes a yes.
+- While no second ear can hear (`checks` not `on`, no right `ear2`, no engine), a value stands as the app has it and only
+  `agreed.they_said_yes` closes the deal. When an ear is back, such a deal stays for as long as its lines say the same.
+- The deal goes to the server (`POST /api/internal/madad/calls/agreement`, docs/MADAD_API.md) ten seconds after the yes, or
+  at once when the call ends; the same message again until it is answered, up to ten minutes after the call. When it does not
+  stand any more, that is told at once, with `items: []`. A deal with more than 12 points, or with a value that has no words, is
+  shown and not saved. What is lost: a deal that is not saved yet when the process dies.
+- What it cannot see: a line that a changed app leaves out, and sound that was never a call.
 
 ### What the server is told
 
@@ -1266,7 +1283,10 @@ it passes on.
   - `of: "card"`, without `line_id` and `text`: a card of the checks, `{"made_from": [{"line_id", "text"}], "item": {…}}`
     (`FromChecks` in services/madad-record/src/input.rs). `made_from` names every line it stands on, with the exact words the
     app showed; when one of them says something else by now, the app drops the card. With an `id` the app has already it is the
-    same card, changed. A new connection is told every open card once more, after the app has named its record.
+    same card, changed. A new connection is told every open card once more, after the app has named its record. The green card
+    of a deal is one too (`check: 9`).
+  - `of: "agreed"`, without `line_id` and `text`: the deal of this call, in the same form: `item` is what stands in
+    `agreed.changed`. It comes each time it changes, and once more on a new connection.
   - `of: "card_gone"`, without `line_id` and `text`: `{"id", "reason"}`, with a reason of the contract (section 6): `answered`,
     `fact_changed`, `line_gone`, `file_changed`, or `expired` when the ticket allows no checks any more.
 - `not_here` `{"do", "line_id", "fact_id"?, "round"?}`: the job is one this relay does not do, or cannot read.
