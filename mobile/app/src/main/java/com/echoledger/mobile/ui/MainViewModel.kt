@@ -1678,13 +1678,28 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun requestLinks(): List<com.echoledger.mobile.data.RequestLinkDto>? =
         workspaceCall("The request links could not be loaded.") { it.requestLinks() }
 
-    suspend fun createRequestLink(title: String, clientId: String?, expiresAt: String?): com.echoledger.mobile.data.RequestLinkDto? =
-        workspaceCall("The request link could not be made.") { it.createRequestLink(title.trim(), clientId, expiresAt) }
+    suspend fun createRequestLink(
+        title: String,
+        clientId: String?,
+        expiresAt: String?,
+        settings: com.echoledger.mobile.data.RequestSettings? = null
+    ): com.echoledger.mobile.data.RequestLinkDto? =
+        workspaceCall("The request link could not be made.") { it.createRequestLink(title.trim(), clientId, expiresAt, settings) }
+
+    suspend fun updateRequestLink(
+        id: String,
+        settings: com.echoledger.mobile.data.RequestSettings
+    ): com.echoledger.mobile.data.RequestLinkDto? = workspaceCall("The settings could not be saved.") { it.updateRequestLink(id, settings) }
 
     // ---- Request submissions (2.0.0-cc, flag request_messages) ----
 
     suspend fun submissions(clientId: String?, cursor: String? = null): com.echoledger.mobile.data.SubmissionsPage? =
         workspaceCall("The submissions could not be loaded.") { it.submissions(clientId, cursor) }
+
+    /** A project's newest submissions, read quietly for its page's Submissions button; null offline or on an error. */
+    suspend fun projectSubmissions(clientId: String): com.echoledger.mobile.data.SubmissionsPage? = withContext(Dispatchers.IO) {
+        runCatching { graph.api()?.submissions(clientId, null) }.getOrNull()
+    }
 
     suspend fun submission(id: String): com.echoledger.mobile.data.SubmissionDto? =
         workspaceCall("The submission could not be loaded.") { it.submission(id) }

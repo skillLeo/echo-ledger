@@ -240,6 +240,17 @@ class ApiSamplesTest {
         "request_links.data[0].url",
         "shares_by_client.data[0].url",
         "shares_list.data[0].url",
+        // A request link's own settings and its submissions count (contract 2.0.0-cc), until the server's samples carry them.
+        "request_link_create.data.message_max_chars",
+        "request_link_create.data.voice_note_max_minutes",
+        "request_link_create.data.name_required",
+        "request_link_create.data.email_required",
+        "request_link_create.data.submissions",
+        "request_links.data[0].message_max_chars",
+        "request_links.data[0].voice_note_max_minutes",
+        "request_links.data[0].name_required",
+        "request_links.data[0].email_required",
+        "request_links.data[0].submissions",
         // A citation of a recording has no file or page; a note without a kind is a plain line; saving a recording is not a project.
         "client_ask.data.citations[0].file_id",
         "client_ask.data.citations[0].page",
@@ -259,6 +270,8 @@ class ApiSamplesTest {
         // Since v1.8 (contract 1.8.0-b) only a missed_recording item carries its reason and its row's id.
         "activity.data[0].reason",
         "activity.data[0].missed_recording_id",
+        // Only a request_received item carries its submission (contract 2.0.0-cc).
+        "activity.data[0].request_submission_id",
         // A token's grant (API 2.0.0-bx), until the server's samples carry it; stt/token has it only for an engine the
         // server pays for, and an older server never.
         "stt_token.grant_id",

@@ -146,6 +146,9 @@ sealed interface V2Route {
 
     /** One submission through a request link (flag request_messages); Back goes to [from]. */
     data class Submission(val id: String, val from: V2Route = Tabs) : V2Route
+
+    /** The submissions of project [clientId], or with no project (null: the Library's Submissions); Back goes to [from]. */
+    data class Submissions(val clientId: String? = null, val from: V2Route = Tabs) : V2Route
 }
 
 /**
@@ -480,6 +483,7 @@ private fun ShellBody(
             is V2Route.Folder -> r.from
             is V2Route.Requests -> r.from
             is V2Route.Submission -> r.from
+            is V2Route.Submissions -> r.from
             V2Route.ClassicProjects -> if (flags.isOn(UiFlags.ASK)) V2Route.Tabs else V2Route.Projects
             else -> V2Route.Tabs
         }
@@ -539,10 +543,11 @@ private fun ShellBody(
     // Search's "Ask about “…”": the words Ask starts from, until its field has them.
     var askStart by rememberSaveable { mutableStateOf<String?>(null) }
 
-    // Activity's actions, on its page (Back to the tabs) and as a tab of the bar (no Back): a recording opened from it
-    // comes back to [from].
+    // Activity's actions, on its page (Back to the tabs) and as a tab of the bar (no Back): a recording or a
+    // submission opened from it comes back to [from].
     fun activityActions(from: V2Route, onBack: (() -> Unit)?) = ActivityActions(
         onOpenRecording = { id -> if (flags.library) route = V2Route.Recording(id, from = from) },
+        onOpenSubmission = { id -> route = V2Route.Submission(id, from = from) },
         onFix = { fix ->
             when (fix) {
                 MissedFix.TEST -> route = V2Route.Setup
@@ -739,6 +744,7 @@ private fun ShellBody(
                             onRequests = { route = V2Route.Requests(from = V2Route.Projects) },
                             onBack = { route = V2Route.Tabs },
                             onRequestNew = { route = V2Route.Requests(from = V2Route.Projects, startNew = true) },
+                            onSubmissions = { route = V2Route.Submissions(from = V2Route.Projects) },
                             onOpenShared = { item -> route = V2Route.Recording(item.id, from = V2Route.Projects, item = item) },
                             onRequestFor = { id -> route = V2Route.Requests(from = V2Route.Projects, projectId = id) }
                         )
@@ -766,6 +772,13 @@ private fun ShellBody(
                             projectId = r.projectId
                         )
 
+                        is V2Route.Submissions -> com.echoledger.mobile.ui.v2.requests.V2SubmissionsPage(
+                            vm,
+                            r.clientId,
+                            onBack = { route = r.from },
+                            onOpen = { id -> route = V2Route.Submission(id, from = r) }
+                        )
+
                         is V2Route.Submission -> com.echoledger.mobile.ui.v2.requests.V2SubmissionPage(
                             vm,
                             r.id,
@@ -784,7 +797,8 @@ private fun ShellBody(
                             onOpenProject = { id -> route = id?.let { V2Route.Project(it) } ?: V2Route.Tabs },
                             onOpenRecording = { route = V2Route.Recording(it.id, from = r) },
                             onOpenAt = { id, at -> route = V2Route.Recording(id, from = r, atMs = at) },
-                            onRequest = { id -> route = V2Route.Requests(from = r, projectId = id) }
+                            onRequest = { id -> route = V2Route.Requests(from = r, projectId = id) },
+                            onSubmissions = { id -> route = V2Route.Submissions(id, from = r) }
                         )
 
                         V2Route.Trash -> V2TrashScreen(vm, configKeepHours = settings.trashKeepHours, onBack = { route = V2Route.Tabs })
@@ -970,6 +984,7 @@ private fun ShellBody(
                                     onRequests = { route = V2Route.Requests() },
                                     onBack = null,
                                     onRequestNew = { route = V2Route.Requests(startNew = true) },
+                                    onSubmissions = { route = V2Route.Submissions() },
                                     onOpenShared = { item -> route = V2Route.Recording(item.id, item = item) },
                                     onRequestFor = { id -> route = V2Route.Requests(projectId = id) }
                                 )

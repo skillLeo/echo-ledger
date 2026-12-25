@@ -130,7 +130,9 @@ class ActivityActions(
     val onUnread: (Int) -> Unit = {},
     val onBack: (() -> Unit)? = null,
     /** A storage alert (STO-C) opens Settings › Storage. */
-    val onOpenStorage: () -> Unit = {}
+    val onOpenStorage: () -> Unit = {},
+    /** Something sent through a request link (`request_received`, 2.0.0-cc) opens its submission. */
+    val onOpenSubmission: (String) -> Unit = {}
 )
 
 /**
@@ -288,10 +290,11 @@ fun V2ActivityContent(
 
     fun open(item: com.echoledger.mobile.data.ActivityItemDto) {
         if (!item.read && item.id !in seenMarked) markOne(item.id)
-        if (item.kind == com.echoledger.mobile.notify.ActivityWorker.STORAGE_ALERT) {
-            actions.onOpenStorage()
-        } else {
-            item.sessionId?.let(actions.onOpenRecording)
+        val submission = item.requestSubmissionId?.takeIf { item.kind == ActivityWords.REQUEST_RECEIVED }
+        when {
+            item.kind == com.echoledger.mobile.notify.ActivityWorker.STORAGE_ALERT -> actions.onOpenStorage()
+            submission != null -> actions.onOpenSubmission(submission)
+            else -> item.sessionId?.let(actions.onOpenRecording)
         }
     }
 
@@ -710,12 +713,16 @@ object ActivityWords {
             kind == "unusual_usage" -> EchoIcons.Warning
             kind.contains("device") -> EchoIcons.Devices
             kind == "transcript_ready" -> EchoIcons.Check
+            kind == REQUEST_RECEIVED -> EchoIcons.RequestFiles
             else -> EchoIcons.Bell
         }
     }
 
     /** The server lacks what uploads need (2.0.0-v, super admins only). */
     const val SERVER_PROBLEM = "server_problem"
+
+    /** Something came through a request link (2.0.0-cc): a message, voice notes, files. */
+    const val REQUEST_RECEIVED = "request_received"
 
     /** The row's line under the title: the server's body, then how often it happened ("3 times", 2.0.0-r). */
     fun meta(res: Resources, item: com.echoledger.mobile.data.ActivityItemDto): String? = listOfNotNull(
