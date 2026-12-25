@@ -74,6 +74,20 @@ class ClaudeTranscriptConverter implements TranscriptConverter, WordByWordConver
         probably said, in the same script as the input. "misheard" is an empty list when every word looks right.
         TXT;
 
+    /**
+     * Since GT-15 (Madad), added to SYSTEM only when the Arabic view is wanted, so every other request stays as it was:
+     * the fourth field and how to write it.
+     */
+    private const ARABIC = <<<'TXT'
+        The input also wants the view "arabic": return the field "arabic" in every entry as well (an empty string when it
+        was not wanted).
+        - "arabic": a faithful translation into Modern Standard Arabic, the way people write business email in the Gulf:
+          plain, polite and natural, never word for word. Arabic letters only (ي ك ه ة), never the Urdu letters ی ک ہ ۃ ے
+          ٹ ڈ ڑ ں ھ. Names of people and places in Arabic letters as they sound; brands, product names and technical
+          terms usually written in Latin letters may stay in Latin letters. Digits are Western (0-9), as in the other
+          views. A line already in Arabic is copied unchanged.
+        TXT;
+
     /** Since v1.5, for lines whose Roman Urdu lost words: one transliteration per input word, nothing else. */
     private const WORDS_SYSTEM = <<<'TXT'
         You write Urdu transcript lines from a business phone call in Pakistan in Roman Urdu, word by word. The input is
@@ -123,9 +137,9 @@ class ClaudeTranscriptConverter implements TranscriptConverter, WordByWordConver
         $arguments = [
             'model' => $model,
             'maxTokens' => 16000,
-            'system' => [['type' => 'text', 'text' => self::SYSTEM."\n\n".self::CONTENT_ONLY, 'cacheControl' => ['type' => 'ephemeral']]],
+            'system' => [['type' => 'text', 'text' => self::system($views), 'cacheControl' => ['type' => 'ephemeral']]],
             'messages' => [['role' => 'user', 'content' => json_encode($input, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)]],
-            'outputConfig' => ['effort' => 'medium', 'format' => ['type' => 'json_schema', 'schema' => self::schema()]],
+            'outputConfig' => ['effort' => 'medium', 'format' => ['type' => 'json_schema', 'schema' => self::schema($views)]],
             // Sent once (PaidCall): a timed-out request may already be billed.
             'requestOptions' => ['timeout' => 300.0, 'maxRetries' => 0],
         ];
@@ -280,9 +294,26 @@ class ClaudeTranscriptConverter implements TranscriptConverter, WordByWordConver
         ];
     }
 
-    /** @return array<string, mixed> */
-    private static function schema(): array
+    /**
+     * The instructions for [$views]: since GT-15 with the Arabic view's only when it is wanted.
+     *
+     * @param  list<string>  $views
+     */
+    public static function system(array $views): string
     {
+        return self::SYSTEM."\n\n".(in_array('arabic', $views, true) ? self::ARABIC."\n\n" : '').self::CONTENT_ONLY;
+    }
+
+    /**
+     * The answer's shape: one entry per line with every view (strict), since GT-15 with `arabic` only when it is wanted.
+     *
+     * @param  list<string>  $views
+     * @return array<string, mixed>
+     */
+    public static function schema(array $views = []): array
+    {
+        $arabic = in_array('arabic', $views, true);
+
         return [
             'type' => 'object',
             'properties' => [
@@ -295,6 +326,7 @@ class ClaudeTranscriptConverter implements TranscriptConverter, WordByWordConver
                             'roman' => ['type' => 'string'],
                             'english' => ['type' => 'string'],
                             'urdu' => ['type' => 'string'],
+                            ...($arabic ? ['arabic' => ['type' => 'string']] : []),
                             'misheard' => [
                                 'type' => 'array',
                                 'items' => [
@@ -305,7 +337,7 @@ class ClaudeTranscriptConverter implements TranscriptConverter, WordByWordConver
                                 ],
                             ],
                         ],
-                        'required' => ['index', 'roman', 'english', 'urdu', 'misheard'],
+                        'required' => ['index', 'roman', 'english', 'urdu', ...($arabic ? ['arabic'] : []), 'misheard'],
                         'additionalProperties' => false,
                     ],
                 ],

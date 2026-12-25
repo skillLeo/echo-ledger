@@ -39,10 +39,16 @@ final class TranscriptExporter
     /** The zone this export prints its time in (the `zone` option), else the asking person's (requestTimezone). */
     private ?string $zone = null;
 
+    /** Since GT-15: the export is in the Arabic view (made), so its Arabic lines are tagged Arabic and set in Naskh. */
+    private bool $arabicView = false;
+
+    /** Naskh first for Arabic lines (D4 §1), then the faces Mac and Windows have; never the Urdu Nastaliq. */
+    private const NASKH = '"Noto Naskh Arabic","Geeza Pro","Traditional Arabic","Arial",sans-serif';
+
     public function __construct(private readonly TranscriptEditor $editor, private readonly SettingsRepository $settings) {}
 
     /**
-     * @param  array{timestamps?: bool, speakers?: bool, view?: string|null, zone?: string}  $options  `view`: roman or english (Show as), when ready; `zone`: the time's zone, for an export nobody asks for in a request (the account's)
+     * @param  array{timestamps?: bool, speakers?: bool, view?: string|null, zone?: string}  $options  `view`: a Show as view (roman, urdu, english, arabic), when ready; `zone`: the time's zone, for an export nobody asks for in a request (the account's)
      * @return array{body: string, mime: string, filename: string}
      */
     public function export(Transcript $transcript, string $format, array $options = []): array
@@ -55,6 +61,7 @@ final class TranscriptExporter
         $speakers = $options['speakers'] ?? true;
         $lines = $this->lines($transcript, $session, $options['view'] ?? null);
         $this->zone = $options['zone'] ?? null;
+        $this->arabicView = ($options['view'] ?? null) === 'arabic' && app(TranscriptViews::class)->textsFor($transcript, 'arabic') !== null;
         $markers = UnsureMarkers::settings($this->settings);
         $this->noteLine = $markers['note'] && $markers['style'] !== 'off' && array_filter($lines, fn (array $l): bool => UnsureMarkers::hasMarkers($l['text'])) !== []
             ? UnsureMarkers::note($markers['style']) : null;
@@ -139,6 +146,15 @@ final class TranscriptExporter
         $ltr = preg_match_all('/[A-Za-z\x{0900}-\x{097F}]/u', $text);
 
         return $rtl > 0 && $rtl >= $ltr;
+    }
+
+    /**
+     * Whether a line of the Arabic view reads right to left (since GT-15): any Arabic letter, also beside English brand
+     * names; a line that kept its original words has none.
+     */
+    public static function isArabicViewLine(string $text): bool
+    {
+        return preg_match('/\p{Arabic}/u', $text) === 1;
     }
 
     /** @param list<array<string, mixed>> $lines */
@@ -240,8 +256,10 @@ final class TranscriptExporter
 
             return '<w:p>'.($props !== '' ? '<w:pPr>'.$props.'</w:pPr>' : '').$runs.'</w:p>';
         };
-        $r = static function (string $text, bool $bold = false, bool $rtl = false, string $colour = ''): string {
-            $props = ($bold ? '<w:b/>' : '').($colour !== '' ? '<w:color w:val="'.$colour.'"/>' : '').($rtl ? '<w:rtl/>' : '');
+        $r = static function (string $text, bool $bold = false, bool $rtl = false, string $colour = '', bool $arabic = false): string {
+            // An Arabic line (GT-15) names its language, so Word shapes, checks and sets it as Arabic, a size up (D4 §2).
+            $props = ($bold ? '<w:b/>' : '').($colour !== '' ? '<w:color w:val="'.$colour.'"/>' : '')
+                .($arabic ? '<w:szCs w:val="24"/>' : '').($rtl ? '<w:rtl/>' : '').($arabic ? '<w:lang w:bidi="ar-SA"/>' : '');
 
             return '<w:r>'.($props !== '' ? '<w:rPr>'.$props.'</w:rPr>' : '').'<w:t xml:space="preserve">'.htmlspecialchars($text, ENT_XML1 | ENT_QUOTES, 'UTF-8').'</w:t></w:r>';
         };
@@ -250,10 +268,11 @@ final class TranscriptExporter
             $body .= $p($r($this->noteLine, false, false, '666666'));
         }
         foreach ($lines as $l) {
-            $rtl = self::isRtl($l['text']);
+            $arabic = $this->arabicView && self::isArabicViewLine($l['text']);
+            $rtl = $arabic || self::isRtl($l['text']);
             $runs = ($timestamps ? $r(self::clock($l['start_ms']).'  ', false, false, '888888') : '')
                 .($speakers ? $r($l['speaker'].': ', true) : '')
-                .$r($l['text'], false, $rtl);
+                .$r($l['text'], false, $rtl, '', $arabic);
             $body .= $p($runs, $rtl);
         }
         $document = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
@@ -307,7 +326,9 @@ final class TranscriptExporter
         foreach ($lines as $l) {
             $who = $speakers ? '<span class="who spk-'.($l['channel'] === 2 ? 2 : 1).'">'.$e($l['speaker']).'</span>' : '';
             $at = $timestamps ? '<span class="at">'.$e(self::clock($l['start_ms'])).'</span>' : '';
-            $rows .= '<p dir="auto">'.$at.$who.'<span class="text">'.$e($l['text']).'</span></p>'."\n";
+            // An Arabic line of the Arabic view (GT-15) reads right to left and is set in Naskh, never in Nastaliq.
+            $arabic = $this->arabicView && self::isArabicViewLine($l['text']);
+            $rows .= '<p dir="'.($arabic ? 'rtl' : 'auto').'">'.$at.$who.'<span class="text"'.($arabic ? ' lang="ar"' : '').'>'.$e($l['text']).'</span></p>'."\n";
         }
 
         return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
@@ -316,6 +337,7 @@ final class TranscriptExporter
             .'h1{font-size:22px;margin:0 0 4px}.facts{color:#666;margin:0 0 24px}p{margin:0 0 10px}'
             .'.at{color:#888;font-variant-numeric:tabular-nums;margin-inline-end:10px}.who{font-weight:600;margin-inline-end:6px}'
             .'.spk-1{color:#5b21b6}.spk-2{color:#0e7490}@media print{body{margin:0;max-width:none}.noprint{display:none}}'
+            .($this->arabicView ? '.text:lang(ar){font-family:'.self::NASKH.';font-size:17px;line-height:1.75}' : '')
             .'</style></head><body><h1 dir="auto">'.$e($session->outsideTitle()).'</h1><p class="facts">'.$e(implode(' · ', $this->facts($session))).'</p>'
             ."\n".($this->noteLine !== null ? '<p class="facts">'.$e($this->noteLine).'</p>'."\n" : '').$rows.'</body></html>';
     }

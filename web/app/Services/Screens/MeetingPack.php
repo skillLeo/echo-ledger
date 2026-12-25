@@ -37,7 +37,8 @@ final class MeetingPack
     /** `text` (since v1.8 P4.4): Copy for AI, the transcript with the screens' markers and a line explaining them. */
     public const FORMATS = ['html', 'zip', 'text'];
 
-    public const VIEWS = ['roman', 'english', 'urdu', 'original'];
+    /** Since GT-15 `arabic` too (an English or Urdu call's Arabic view, where it was made). */
+    public const VIEWS = ['roman', 'english', 'urdu', 'arabic', 'original'];
 
     /**
      * A printed pack stays under about this many pages (since v1.8 P4.4): a longer meeting comes in parts (`part=`),
@@ -226,9 +227,9 @@ final class MeetingPack
         }
         try {
             $rtl = array_filter($lines, fn (array $l): bool => TranscriptExporter::isRtl($l['text'])) !== [];
-            // An Arabic call shown as itself is set in Naskh as on the console; Urdu (an Arabic call's Urdu view too, and
-            // any other Arabic-script line) in Nastaliq.
-            $arabic = $view === null && LanguageChoice::normalize($transcript->language) === 'ar';
+            // An Arabic call shown as itself, and since GT-15 the Arabic view, are set in Naskh as on the console; Urdu (an
+            // Arabic call's Urdu view too, and any other Arabic-script line) in Nastaliq.
+            $arabic = $view === 'arabic' || ($view === null && LanguageChoice::normalize($transcript->language) === 'ar');
             $font = $arabic ? 'Noto Naskh Arabic' : 'Noto Nastaliq Urdu';
             $face = '';
             $file = public_path($arabic ? 'fonts/noto-naskh-arabic-arabic.woff2' : 'fonts/noto-nastaliq-urdu-arabic.woff2');

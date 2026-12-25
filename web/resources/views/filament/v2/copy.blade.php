@@ -12,7 +12,7 @@
         const root = document.querySelector('.el-player');
         const p = root && window.Alpine ? window.Alpine.$data(root) : null;
         if (! p || ! p.d || ! p.d.segments) return;
-        const shown = p.view !== 'original' && p.viewReady(p.view) ? ({ roman: 'Roman Urdu', urdu: 'Urdu', english: 'English' })[p.view] : null;
+        const shown = p.view !== 'original' && p.viewReady(p.view) ? ({ roman: 'Roman Urdu', urdu: 'Urdu', english: 'English', arabic: 'Arabic' })[p.view] : null;
         if (shown && header) header = /^Language: .*$/m.test(header) ? header.replace(/^Language: .*$/m, 'Language: ' + shown) : header + '\nLanguage: ' + shown;
         const text = mode === 'ai' ? header + '\n\n' + p.transcriptText(false, true) : p.transcriptText(mode === 'times', false);
         try {

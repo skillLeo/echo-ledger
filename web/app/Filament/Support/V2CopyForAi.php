@@ -31,7 +31,7 @@ final class V2CopyForAi
     public const MAX = 200;
 
     /** The header's language line for lines in a Show as view (in English, as the header; the apps write the same). */
-    public const VIEW_LANGUAGE = ['roman' => 'Roman Urdu', 'urdu' => 'Urdu', 'english' => 'English'];
+    public const VIEW_LANGUAGE = ['roman' => 'Roman Urdu', 'urdu' => 'Urdu', 'english' => 'English', 'arabic' => 'Arabic'];
 
     /**
      * Copy for AI of several recordings: the text, how many were copied and how many had no transcript.
