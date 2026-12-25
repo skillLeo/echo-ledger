@@ -232,7 +232,6 @@ class AccountDataParityTest : ScreenTest() {
         assertEquals(null, shadowOf(app).nextStartedActivity)
     }
 
-    /** Three checks fail in a row: the page says so with Try again, which asks again (here: ready). */
     /** Classic's Account with an export made ready at once; each look at it gives [link]'s answer. */
     private fun classicExportReady(link: () -> String) {
         serve()
@@ -270,6 +269,7 @@ class AccountDataParityTest : ScreenTest() {
         assertEquals(null, opened())
     }
 
+    /** Three checks fail in a row: the page says so with Try again, which asks again (here: ready). */
     private fun threeFailedChecksThenTryAgain(said: String, tryAgain: String, ready: String) {
         exports = mutableListOf(AccountExportDto("e1", "making"), null, null, null, AccountExportDto("e1", "ready", url = "https://x/e1"))
         showBoth()
