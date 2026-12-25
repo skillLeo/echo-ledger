@@ -14,6 +14,8 @@
 .el-root .el-people [lang="ur"] { font-family: var(--el-text-urdu-body-font); }
 .el-people__in { display: flex; flex-direction: column; gap: var(--el-space-20); min-block-size: 100%; }
 .el-people__in:focus-visible { outline: none; }
+/* A title takes the letters of its page: the app gives every h1 to h3 a face of its own (styles.css), which draws Arabic in Nastaliq. */
+.el-root .el-people :is(h1, h2, h3) { font-family: inherit; }
 .el-people h2 { margin: 0; }
 .el-people b { font-weight: var(--el-text-body-strong-weight); }
 .el-people .el-caption { color: var(--el-role-text-secondary); }
@@ -133,7 +135,8 @@
 .el-people:lang(ur) .el-people-fact__what > b { line-height: var(--el-text-urdu-title-s-line); }
 .el-people-fact__what > [dir="auto"] { text-align: start; }
 .el-people-fact__why { flex: 1; min-inline-size: 0; display: flex; flex-direction: column; }
-.el-people-fact__quote { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* It is cut at its own end, whatever the page's direction is, and stands on the page's side. */
+.el-people-fact__quote { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: -webkit-match-parent; text-align: match-parent; }
 .el-people-fact__quote .el-people-said--rtl { overflow: hidden; text-overflow: ellipsis; }
 .el-people-state { flex: none; font-size: var(--el-text-mono-size); font-weight: var(--el-text-body-strong-weight); color: var(--el-role-text-secondary); white-space: nowrap; }
 .el-people:lang(ur) .el-people-state { font-size: var(--el-text-urdu-caption-size); }

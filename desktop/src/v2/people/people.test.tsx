@@ -607,8 +607,9 @@ describe("the three languages", () => {
     expect(container.querySelector(".el-people")!.getAttribute("dir")).toBe("rtl");
     const quote = screen.getByText("“Five thousand for the website is fine.”");
     expect([quote.getAttribute("lang"), quote.getAttribute("dir")]).toEqual(["en", "ltr"]);
-    // The whole quote stands in a title, and it is read in the quote's own voice.
-    expect(quote.closest("[title]")!.getAttribute("lang")).toBe("en");
+    // The whole quote stands in a title: it is read in the quote's own voice, and cut at the quote's own end.
+    const line = quote.closest("[title]")!;
+    expect([line.getAttribute("lang"), line.getAttribute("dir")]).toEqual(["en", "ltr"]);
   });
 
   it.each(["ar", "ur"] as const)("keeps a number in a %s line the way it is written", async (lang) => {
