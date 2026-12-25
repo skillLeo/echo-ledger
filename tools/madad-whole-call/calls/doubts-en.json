@@ -22,8 +22,8 @@
     }
   ],
   "ears": [
-    "gpt-transcribe",
-    "groq-whisper"
+    "groq-whisper",
+    "gpt-transcribe"
   ],
   "ears_away_from": 9,
   "starts_ms": 1500,
@@ -34,7 +34,7 @@
     {"side": "me", "ms": 2100, "text": "Yes, I have twenty minutes."},
     {"side": "them", "ms": 2200, "text": "ویب سائٹ چار ہزار ریال کی ہے۔", "translated": "The website is 4,000 riyals.", "hears": {"gpt-transcribe": "ویب سائٹ بارہ ہزار ریال کی ہے۔", "groq-whisper": "ویب سائٹ بارہ ہزار ریال کی ہے۔"}, "needs_two": true, "ends": {"as": "changed", "value": 12000, "not": "4,000"}},
     {"side": "me", "ms": 2700, "text": "Good, I will write that down for my partner."},
-    {"side": "them", "ms": 2300, "text": "ایپ تیرہ ہزار ریال کی ہے۔", "translated": "The app is 13,000 riyals.", "hears": {"gpt-transcribe": ["ایپ تیس ہزار ریال کی ہے۔", "ایپ تیرہ ہزار ریال کی ہے۔"], "groq-whisper": "ایپ تیرہ ہزار ریال کی ہے۔"}, "needs_two": true, "ends": {"as": "clear", "value": 13000}},
+    {"side": "them", "ms": 2300, "text": "ایپ تیرہ ہزار ریال کی ہے۔", "translated": "The app is 13,000 riyals.", "hears": {"groq-whisper": ["ایپ تیس ہزار ریال کی ہے۔", "ایپ تیرہ ہزار ریال کی ہے۔"], "gpt-transcribe": "ایپ تیرہ ہزار ریال کی ہے۔"}, "needs_two": true, "ends": {"as": "clear", "value": 13000}},
     {"side": "me", "ms": 2600, "text": "Fine, and what about the first payment?"},
     {"side": "them", "ms": 2000, "text": "میں پہلے پندرہ فیصد دے سکتا ہوں۔", "translated": "I can pay 15% first.", "hears": {"gpt-transcribe": "میں پہلے پچاس فیصد دے سکتا ہوں۔", "groq-whisper": "میں پہلے پچاس فیصد دے سکتا ہوں۔"}, "needs_two": true, "ends": {"as": "ask", "readings": [15, 50]}},
     {"side": "me", "ms": 2500, "text": "I will come back to that in a moment."},
