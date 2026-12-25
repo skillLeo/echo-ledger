@@ -16,7 +16,10 @@ use App\Models\CallDeclinedOffer;
 use App\Models\CallNote;
 use App\Models\ClientAgreementAnswer;
 use App\Models\ClientBrief;
+use App\Models\ClientFact;
 use App\Models\ClientFactSource;
+use App\Models\ClientRule;
+use App\Models\ClientTopic;
 use App\Models\ConnectedApp;
 use App\Models\Credential;
 use App\Models\DevicePairingCode;
@@ -218,6 +221,19 @@ it('writes a line where rows are deleted by a query, which tells no model event'
     ]), $what);
 });
 
+it('sees a query behind a class\'s own way to its rows, and no row that is there as a model', function () {
+    $code = <<<'PHP'
+        <?php
+        $this->rows(ClientFact::class)->whereNull('seen_at')->delete();
+        $this->rows(\App\Models\ClientRule::class)->where('text', '')->delete();
+        $this->rows(ClientTopic::class)->firstOrFail()->delete();
+        $this->one(ClientTopic::class, $id)->delete();
+        $this->rows(Client::class)->delete();
+        PHP;
+
+    expect(BulkQueries::deleting([ClientFact::class, ClientRule::class, ClientTopic::class], ['Door.php' => $code]))->toBe(['Door.php: ClientFact' => 1, 'Door.php: ClientRule' => 1]);
+});
+
 it('writes a line where something ends by a query or a quiet save, which tell no model event', function () {
     $told = 'a model of its own: its event tells it';
     $again = 'DeletedKinds itself, putting a restored copy right';
@@ -245,6 +261,6 @@ it('writes a line where something ends by a query or a quiet save, which tell no
         'Services/Workspaces/Workspaces.php: revoked_at' => ['links of someone removed, who is removed again', 'their request links too'],
         'Services/Workspaces/Workspaces.php: role' => ['setRole() writes the line', 'ownerAfter() writes the new owner\'s', 'the other one\'s account is erased again',
             'transfer() writes the new owner\'s', 'and the old one\'s'],
-        'Services/Workspaces/Workspaces.php: withdrawn_at' => ['links to agreements of someone removed, who is removed again'],
+        'Services/Workspaces/Workspaces.php: withdrawn_at' => [$told],
     ]), $what);
 });

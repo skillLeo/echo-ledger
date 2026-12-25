@@ -1047,8 +1047,8 @@ final class ProjectFacts
 
     /**
      * What goes or is taken back alone, for the list of deletions that a restored backup repeats (DeletedKinds). What went
-     * with its project, its call or its file goes with them again. No screen deletes a topic or a fact yet; the first one
-     * that does finds its line here.
+     * with its project, its call or its file goes with them again. No screen deletes a topic, a fact or a draft of an
+     * agreement yet; the first one that does finds its line here.
      *
      * @return list<DeletedKind>
      */
@@ -1065,6 +1065,7 @@ final class ProjectFacts
             new DeletedKind('place', ClientPlace::class, new DeletedStep('places of the other side', static fn (ClientPlace $place): bool => $place->country !== null, static function (ClientPlace $place): void {
                 $place->forceFill(['country' => null, 'city' => null])->save();
             }), columns: ['country'], lost: static fn (ClientPlace $place): bool => $place->country === null),
+            DeletedKind::deleted('agreement_deleted', ClientAgreement::class, 'agreements deleted'),
         ];
     }
 
