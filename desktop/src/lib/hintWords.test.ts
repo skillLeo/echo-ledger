@@ -1,11 +1,18 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { setLanguage } from "../i18n";
-import { carriesNumber, hintLine, withoutNumbers } from "./hintWords";
+import { carriesNumber, hintLine, setNumbersKept, withoutNumbers } from "./hintWords";
 
 const NOTHING = "Numbers are never suggested to the engine. This is saved, but not used for listening.";
 const heard = (name: string) => `We listen for “${name}”. Numbers are never suggested to the engine.`;
 
-afterEach(() => setLanguage("en", { root: false }));
+beforeEach(() => setNumbersKept(true));
+afterEach(() => {
+  setNumbersKept(false);
+  return setLanguage("en", { root: false });
+});
 
 describe("what is listened for when a name carries a number", () => {
   // The same rows as the web's HintLineTest.php and the phone's HintWordsTest.kt.
@@ -24,6 +31,13 @@ describe("what is listened for when a name carries a number", () => {
   it("says nothing without a number, or for a name no engine takes with or without it", () => {
     expect(["", "   ", "Farah", "Al Noor Al Sharqi Real Estate 7", `${"a".repeat(60)} 7`].map(hintLine)).toEqual([null, null, null, null, null]);
     expect(carriesNumber("Khalid Three")).toBe(false);
+  });
+
+  it("says nothing while the engines get numbers too, which is how a window starts", () => {
+    setNumbersKept(false);
+    expect(["Studio 54", "10Pearls", "5,000", "Farah Khan"].map(hintLine)).toEqual([null, null, null, null]);
+    // The main window takes it from its flags before the page draws.
+    expect(readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../views/main/MainApp.tsx"), "utf8")).toContain("\n  setNumbersKept(!!ui.flags.gt_numbers);\n");
   });
 
   it("says it in Urdu, the name kept apart from the sentence", async () => {

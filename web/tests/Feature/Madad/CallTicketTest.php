@@ -199,6 +199,19 @@ describe('what a ticket says', function (): void {
             ->and($file(['file_id' => $first->id, 'file_v' => 3]))->toBe(['file_id' => $first->id, 'file_v' => 4]);
     });
 
+    it('takes each pick of the app in turn, which sends no number', function (): void {
+        $call = runningCall($this->device);
+        $says = fn (array $asked): array => array_intersect_key(callClaims(askTicket($this->device, $call, $asked)->assertOk()->json('token')), ['file_id' => 1, 'file_v' => 1]);
+        [$first, $second] = [Fx::client($this->device->user, 'First'), Fx::client($this->device->user, 'Second')];
+
+        // The bodies of the computer's asked() (desktop/src-tauri/src/hearing/app.rs): a person, nobody, as before.
+        expect($says(['file_id' => $first->id]))->toBe(['file_id' => $first->id, 'file_v' => 1])
+            ->and($says(['file_id' => $second->id]))->toBe(['file_id' => $second->id, 'file_v' => 2])
+            ->and($says([]))->toBe(['file_id' => $second->id, 'file_v' => 2])
+            ->and($says(['file_id' => null]))->toBe([])
+            ->and($says(['file_id' => $first->id]))->toBe(['file_id' => $first->id, 'file_v' => 4]);
+    });
+
     it('leaves a move on the website alone when the app asks with what it knew before', function (bool $toInbox): void {
         $call = runningCall($this->device);
         [$first, $second, $third] = array_map(fn (string $name) => Fx::client($this->device->user, $name), ['First', 'Second', 'Third']);
@@ -210,10 +223,10 @@ describe('what a ticket says', function (): void {
         $moved = ['client_id' => $toInbox ? null : $second->id, 'file_version' => 2];
         expect($row())->toBe($moved);
 
-        // The app still has the first one: with its number, with none, and with one that never was.
+        // The app still has the first one: with its number, and with one that never was.
         $says = $toInbox ? [] : ['file_id' => $second->id, 'file_v' => 2];
-        foreach ([['file_v' => 1], [], ['file_v' => 3]] as $knew) {
-            expect($file(['file_id' => $first->id, ...$knew]))->toBe($says)->and($row())->toBe($moved);
+        foreach ([1, 3] as $knew) {
+            expect($file(['file_id' => $first->id, 'file_v' => $knew]))->toBe($says)->and($row())->toBe($moved);
         }
         expect($file(['file_id' => null, 'file_v' => 1]))->toBe($says)->and($row())->toBe($moved);
 

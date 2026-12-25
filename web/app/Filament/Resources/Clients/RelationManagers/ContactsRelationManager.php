@@ -6,6 +6,7 @@ namespace App\Filament\Resources\Clients\RelationManagers;
 
 use App\Filament\Support\HintLine;
 use App\Filament\Support\PhoneText;
+use App\Services\NumberChecks;
 use App\Stt\LanguageChoice;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\CreateAction;
@@ -41,7 +42,7 @@ class ContactsRelationManager extends RelationManager
     {
         return $schema->components([
             TextInput::make('name')->label(__('Name'))->required()->maxLength(120)
-                ->live(onBlur: true)
+                ->live(onBlur: true, condition: fn (): bool => NumberChecks::on())
                 ->helperText(fn (?string $state): string => HintLine::for($state) ?? __('As it shows on calls: the WhatsApp name or the name in your phone.')),
             TextInput::make('phone')->label(__('Phone'))->tel()->maxLength(40)->helperText(PhoneText::unbroken(__('Any format: +92 300 1234567 and 0300-1234567 match.'))),
             TextInput::make('email')->label(__('Email'))->email()->maxLength(190)->helperText(__('Matches calendar invitations.')),

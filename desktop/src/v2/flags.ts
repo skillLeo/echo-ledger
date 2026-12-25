@@ -73,6 +73,8 @@ export const UI_FLAG_NAMES = [
   // The new call window, its strip with Check and What to say, People & projects, and agreements both sides confirm.
   // The second engine that hears every line (md_ear2) is the server's and the relay's own; no window shows it.
   "md_window", "md_check", "md_people", "md_agreed",
+  // Numbers are kept from the speech engines (MQ-12): what a name with a number in it says, and what the vocabulary is offered.
+  "gt_numbers",
 ] as const;
 export type UiFlagName = (typeof UI_FLAG_NAMES)[number];
 export type UiFlags = Record<UiFlagName, boolean>;

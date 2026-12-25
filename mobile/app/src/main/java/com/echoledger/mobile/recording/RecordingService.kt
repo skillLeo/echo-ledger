@@ -2271,7 +2271,9 @@ class RecordingService : LifecycleService() {
             app = SourceApp.entries.firstOrNull { it.wire == session.sourceApp && it != SourceApp.OTHER }?.label,
             reads = readIn(),
             speaks = session.language?.takeIf { '+' !in it },
-            with = session.who
+            with = session.who,
+            // The chip of this recording leaves a mark; the language of the settings leaves none.
+            picked = synchronized(session.languageMarks) { session.languageMarks.isNotEmpty() }
         )
 
         override fun session(): String? = session.serverSessionId
@@ -2280,10 +2282,14 @@ class RecordingService : LifecycleService() {
             session.serverSessionId?.let { return it }
             val api = api()?.takeIf { settings.serverIsV1_1 && session.active } ?: return null
             val open = OpenSessionRequest(session.id, session.sourceApp, session.clientId, session.startedAt.toString(), session.language)
-            return api.openSession(open).session.id.also { id ->
-                session.serverSessionId = id
-                if (capture !== session || !session.active) lateCaptionSession(session.id, id, session.discarded)
+            val id = api.openSession(open).session.id
+            session.serverSessionId = id
+            // A Call Assistant start waits for no more than this, whoever opened it.
+            main.post {
+                if (capture === session && session.active) AssistHub.recordingSession(id, bothSides = session.channels == 2)
             }
+            if (capture !== session || !session.active) lateCaptionSession(session.id, id, session.discarded)
+            return id
         }
 
         // Read fresh: the last results of a call can come after this service, which then hears of no change any more.
