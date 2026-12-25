@@ -777,7 +777,7 @@ pub async fn answer_ask(app: &AppHandle, id: &str, answer: &str) -> AppResult<()
                 }
                 Ok::<(), AppError>(())
             };
-            let assistant = (answer == "record_assist" || answer == "assist").then(|| async {
+            let assistant = (answer == "record_assist" || answer == "assist").then_some(async {
                 let prep = target.as_ref().and_then(|t| t.prep.clone()).filter(|_| answer == "assist").map(|(id, _)| id);
                 crate::assist::live::start(app, prep, None, false, None).await.map(|_| ())
             });
