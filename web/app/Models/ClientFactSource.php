@@ -34,7 +34,8 @@ use Illuminate\Support\Carbon;
  * @property int $kept
  * @property array<string, int>|null $dropped how many the gates threw away, by reason
  * @property int $tries
- * @property int $parts how many parts of a long call are read, while others follow
+ * @property int $parts how many parts of a long call or paper are read, while others follow
+ * @property int|null $pages of a paper: so many were counted, and so many may be read; 0: none before they are counted and the person saw the price
  * @property Carbon|null $happened_at when it was said or written
  * @property Carbon|null $read_at
  */
@@ -48,7 +49,7 @@ class ClientFactSource extends Model
 
     protected $fillable = [
         'workspace_id', 'user_id', 'client_id', 'source_type', 'capture_session_id', 'client_file_id', 'transcript_id', 'state', 'reason',
-        'text_hash', 'my_speaker', 'reader', 'prompt', 'kept', 'dropped', 'tries', 'parts', 'happened_at', 'read_at',
+        'text_hash', 'my_speaker', 'reader', 'prompt', 'kept', 'dropped', 'tries', 'parts', 'pages', 'happened_at', 'read_at',
     ];
 
     /** @var array<string, mixed> */
@@ -57,7 +58,7 @@ class ClientFactSource extends Model
     /** @return array<string, string> */
     protected function casts(): array
     {
-        return ['kept' => 'integer', 'dropped' => 'array', 'tries' => 'integer', 'parts' => 'integer', 'happened_at' => 'datetime', 'read_at' => 'datetime'];
+        return ['kept' => 'integer', 'dropped' => 'array', 'tries' => 'integer', 'parts' => 'integer', 'pages' => 'integer', 'happened_at' => 'datetime', 'read_at' => 'datetime'];
     }
 
     /** @return array<string, array{0: string, 1: array<string, string>}> */

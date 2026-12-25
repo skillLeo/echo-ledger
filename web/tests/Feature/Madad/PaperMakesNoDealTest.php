@@ -86,7 +86,7 @@ function tryClaims(array $s, array $claims, array $lines): Claims
 /** Takes what [$from] names to be read, and saves what came through the gates. */
 function trySave(array $s, array $from, string $source, Passed $passed): void
 {
-    $taken = $s['door']->takeToRead([...$from, 'source_type' => $source, 'happened_at' => now()], ['text_hash' => 'h', 'reader' => 'kf-1', 'prompt' => 'p-1']) ?? throw new RuntimeException('Not taken to be read.');
+    $taken = $s['door']->takeToRead([...$from, 'source_type' => $source, 'happened_at' => now()], ['text_hash' => 'h '.implode(' ', $from), 'reader' => 'kf-1', 'prompt' => 'p-1']) ?? throw new RuntimeException('Not taken to be read.');
     (new Saver)->save($s['door'], $taken, tryClaims($s, [], []), $passed, static fn (): array => [...$from, 'made_by' => 'import', 'happened_at' => now()]);
 }
 

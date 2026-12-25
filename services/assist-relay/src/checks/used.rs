@@ -156,6 +156,9 @@ pub struct Row {
     /// For one call. A question that was sent counts, also without an answer.
     pub most_asks: u32,
     pub most_cents: u64,
+    /// Asks a model that has one for its fast way: sooner, for twice the price. Missing means no.
+    #[serde(default)]
+    pub fast: bool,
 }
 
 /// By the name of the kind. One that is not there is off.
@@ -237,6 +240,11 @@ impl Door {
         // Money for so many tokens: every price that somebody knows is above 0 then.
         let much = Usage { input_tokens: 1_000_000, output_tokens: 1_000_000, ..Usage::default() };
         (row.models.iter().any(|name| name == model) && price_of(&self.config, model, &much) > 0).then_some(row)
+    }
+
+    /// Whether the server wants the fast way for this kind.
+    pub fn is_fast(&self, kind: Kind) -> bool {
+        self.asks.get().get(kind.name()).is_some_and(|row| row.fast)
     }
 
     /// Whether a question for this price could still leave, when everything that is set aside comes back.
@@ -685,7 +693,7 @@ mod tests {
     #[test]
     fn nothing_leaves_before_the_server_has_named_the_room_at_the_company() {
         let rooms = Arc::new(Rooms::default());
-        let row = Row { models: vec![MODEL.to_owned()], timeout_ms: 1_200, most_asks: 9, most_cents: 9 };
+        let row = Row { models: vec![MODEL.to_owned()], timeout_ms: 1_200, most_asks: 9, most_cents: 9, fast: false };
         let asks = Arc::new(Shared::new(Asks::from([(Kind::FirstLook.name().to_owned(), row)])));
         let door = Door::new(asks, Arc::clone(&rooms), &prices(), Money::of(50), Kinds::default());
         let asked = || door.open(Kind::FirstLook, MODEL, "en", 1_000).map(Paid::unused);

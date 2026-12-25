@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Services\Madad\Pack;
 
+use App\Models\CaptureSession;
 use App\Models\Client;
+use App\Models\ClientPlace;
 use App\Services\Madad\KeyFacts\Book;
 use App\Services\Madad\OpenPoints;
 use App\Services\Madad\ProjectFacts;
@@ -36,6 +38,9 @@ final readonly class CallPack
 
     private const APART = ['own_price', 'not_included'];
 
+    /** So long, in milliseconds, can it take from the moment that is kept until others see what was saved. */
+    private const UNTIL_SEEN = 5000;
+
     private function __construct(private Known $known) {}
 
     /** @return array<string, mixed> */
@@ -47,6 +52,22 @@ final readonly class CallPack
         $file = $file->refresh();
 
         return (new self(Known::of($file)))->make($file, $version);
+    }
+
+    /**
+     * When something that stands in a pack was saved or taken away last, on the clock of its `version`: a pack with a lower
+     * one can lack it. Never too low, or a call goes on with the old file; too high costs one more question for a ticket.
+     */
+    public static function savedAt(Client $file): int
+    {
+        // A call in the bin takes its facts along without the door. These moments are kept in whole seconds.
+        $seconds = array_map(static fn (mixed $at): int => $at === null ? 0 : Carbon::parse($at)->getTimestamp() + 1, [
+            $file->updated_at,
+            CaptureSession::onlyTrashed()->where('client_id', $file->id)->max('deleted_at'),
+            ClientPlace::query()->where('client_id', $file->id)->max('updated_at'),
+        ]);
+
+        return max((int) $file->facts_saved_ms, max($seconds) * 1000) + self::UNTIL_SEEN;
     }
 
     /** @return array<string, mixed> */

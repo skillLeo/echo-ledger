@@ -39,6 +39,7 @@ import com.echoledger.mobile.data.LibraryItem
 import com.echoledger.mobile.madad.people.PeopleAround
 import com.echoledger.mobile.madad.people.PeoplePlace
 import com.echoledger.mobile.madad.people.ServerPeople
+import com.echoledger.mobile.madad.people.ServerTeach
 import com.echoledger.mobile.ui.LocalPeopleNames
 import com.echoledger.mobile.ui.MainViewModel
 import com.echoledger.mobile.ui.PlaceNames
@@ -116,6 +117,8 @@ fun V2WorkspacesScreen(
     if (people && !asBefore) {
         val app = LocalContext.current.applicationContext as EchoLedgerApp
         val source = remember(app) { ServerPeople { app.graph.api() } }
+        val tries = settings.uiFlags[ServerTeach.CHECKS] == true
+        val teach = remember(app, tries) { ServerTeach(app, tries) { app.graph.api() } }
         PeoplePlace(
             all,
             PeopleAround(
@@ -127,7 +130,8 @@ fun V2WorkspacesScreen(
                 onAdd = { naming = true },
                 onRest = { asBefore = true },
                 onLoose = { onFolder(SmartFolder.INBOX) },
-                languageChosen = if (settings.paired) settings.accountLanguage != null else settings.appLanguage != "system"
+                languageChosen = if (settings.paired) settings.accountLanguage != null else settings.appLanguage != "system",
+                teach = teach
             ),
             modifier,
             onBack

@@ -130,6 +130,18 @@ pub async fn person_try(state: State<'_, AppState>, id: String, text: String) ->
     ask(&state, Method::POST, project_path(&id, "/try"), Some(json!({ "text": text }))).await
 }
 
+/// Whether the answer to a tried sentence was good. Only the number of the check that spoke (0: none did), and no word of it.
+#[tauri::command]
+pub async fn person_try_rate(state: State<'_, AppState>, id: String, check: u8, good: bool) -> AppResult<Value> {
+    ask(&state, Method::POST, project_path(&id, "/try/rating"), Some(json!({ "check": check, "good": good }))).await
+}
+
+/// Pasted text, or what is right after a tried sentence: one more text that is read for this person, as a document is.
+#[tauri::command]
+pub async fn person_text_add(state: State<'_, AppState>, id: String, text: String) -> AppResult<Value> {
+    ask(&state, Method::POST, project_path(&id, "/sources/text"), Some(json!({ "text": text }))).await
+}
+
 /// Earlier calls that nobody read for facts yet: what reading them costs, how far it is, and whose voice is whose.
 #[tauri::command]
 pub async fn old_calls(state: State<'_, AppState>, id: String) -> AppResult<Value> {

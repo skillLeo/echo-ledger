@@ -2,7 +2,7 @@
 //! answers (contract, section 5).
 
 use super::line::{
-    add_votes, as_it_stands, close_ranges, follow_per, is_changed, is_line_open, is_said, is_used, may_be_clear, may_stay_clear, may_turn, mend, note_missing, partners, put_words, reading_of, standing, with_partners,
+    add_votes, as_it_stands, close_ranges, follow_per, has_bad_sound, is_changed, is_line_open, is_said, is_used, may_be_clear, may_stay_clear, may_turn, mend, note_missing, partners, put_words, reading_of, standing, with_partners,
     with_reading,
 };
 use super::places::{at, fits, overlap, tidy, units, word_places};
@@ -200,7 +200,7 @@ impl Keeper {
         let own: Vec<State> = line
             .facts
             .iter()
-            .map(|fact| match alone.iter().any(|one| one.id == fact.id && one.state == State::Clear) && may_be_clear(fact, &lang) {
+            .map(|fact| match alone.iter().any(|one| one.id == fact.id && one.state == State::Clear) && may_be_clear(fact, &line, &lang) {
                 true => State::Clear,
                 false if may_still_come => State::Held,
                 false => State::NotChecked,
@@ -324,7 +324,7 @@ impl Keeper {
         let own: Vec<State> = found
             .iter()
             .map(|fact| match fact.state {
-                State::Clear if fact.readings.len() == 1 => State::Clear,
+                State::Clear if fact.readings.len() == 1 && !has_bad_sound(&line) => State::Clear,
                 State::Checking if fact.readings.len() > 1 => State::Checking,
                 _ => State::Held,
             })
@@ -377,15 +377,17 @@ impl Keeper {
             return;
         };
         let is_new = fact.readings.len() > old.readings.len();
+        let is_bad = has_bad_sound(line);
         match (old.state, wanted) {
-            (State::Held, State::Clear) if fact.state == State::Clear && !is_new => {
+            (State::Held, State::Clear) if fact.state == State::Clear && !is_new && !is_bad => {
                 self.change(i, Change { heard_by, ..Change::new(fact, State::Clear, By::Ear2) });
             }
             (State::Held | State::Clear | State::Checking, State::Checking) if is_new => {
                 self.doubt(i, &old, Change { heard_by, ..Change::new(fact, State::Checking, By::Ears) });
             }
-            // Both ears agree, but the word waits for its quiet check. When that does not come, two ears are enough.
-            (State::Held, State::Held) if !is_new => {
+            // Both ears agree, but the word waits for its quiet check, or all of a line with bad sound does. When that does not come, two
+            // ears are enough.
+            (State::Held, State::Held | State::Clear) if !is_new && (wanted == State::Held || is_bad) => {
                 if let Some(work) = &mut self.lines[i].work {
                     work.agreed.push(Change { heard_by, ..Change::new(fact, State::Clear, By::Ear2) });
                 }

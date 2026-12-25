@@ -28,6 +28,8 @@
 .mdg-words { display: flex; flex: 1; flex-direction: column; min-inline-size: 0; }
 .mdg-value { display: block; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .mdg-proof { display: block; overflow-x: clip; overflow-y: visible; color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-small-size); line-height: var(--el-desktop-text-small-line); text-overflow: ellipsis; white-space: nowrap; }
+/* Shortened, what was said never ends inside of a value, as on the strip: "4,000 …" is no price without its unit. */
+.mdg-proof .mdc-whole { display: inline-block; }
 .mdg-state { flex: none; max-inline-size: 45%; color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-secondary-size); text-align: end; overflow-wrap: anywhere; }
 .mdg-part[data-tone="agreed"] > :is(.mdf-icon, .mdg-state) { color: var(--el-role-success-default); }
 /* An older deal with another word beside it: still there, not green. */

@@ -1,6 +1,7 @@
 package com.echoledger.mobile.madad
 
 import java.io.File
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -171,6 +172,25 @@ class CardTextTest {
             assertEquals(listOf(0 to "15%", 1 to "50%"), text.choices.map { it.place to it.text })
         }
         assertEquals("without the line there is nothing to choose", emptyList<CardChoice>(), text("7-not-sure")!!.choices)
+    }
+
+    @Test
+    fun `an ear that heard nothing is no answer, and the others keep their place`() {
+        val now = SavedCall.at("en", SavedCall.NOT_SURE)
+        val card = now.card!!
+        val line = now.lines.first { it.line.id == card.why!!.lineId }.line
+        fun choices(nothing: Int, more: Boolean): List<Pair<Int, String>> {
+            val facts = line.facts.map { fact ->
+                if (fact.id != card.why!!.factId) return@map fact
+                val silent = fact.readings.first().copy(value = JsonNull, text = "…")
+                fact.copy(readings = fact.readings.toMutableList().apply { if (more) add(nothing, silent) else set(nothing, silent) })
+            }
+            val text = cardText(card, SavedCall.words("en"), "James", line.copy(facts = facts), hidden = true)!!
+            return text.choices.map { it.place to it.text }
+        }
+        assertEquals(listOf(1 to "15%", 2 to "50%"), choices(nothing = 0, more = true))
+        assertEquals(listOf(0 to "15%", 2 to "50%"), choices(nothing = 1, more = true))
+        assertEquals("one value alone is no question", emptyList<Pair<Int, String>>(), choices(nothing = 0, more = false))
     }
 
     @Test

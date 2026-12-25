@@ -11,8 +11,8 @@ use Illuminate\Support\Arr;
 
 /**
  * What the page before a call shows of one person or project (docs/MADAD_API.md, MM-05): what was agreed last and what is
- * still open, each with its proof, and how much of the file is read. It is the person's own page, and still nothing of
- * their rules is in it: the window can be seen by others.
+ * still open, each with its proof, how much of the file is read, and the sentences to begin with. It is the person's own
+ * page, and still nothing of their rules is in it: the window can be seen by others.
  */
 final class BeforeCall
 {
@@ -26,6 +26,14 @@ final class BeforeCall
     public static function of(Client $file): array
     {
         $known = Known::of($file);
+        $page = self::page($file, $known);
+
+        return [...$page, 'sentences' => app(Sentences::class)->onPage($file, $known, $page)];
+    }
+
+    /** @return array<string, mixed> the page without its sentences: they are made from it */
+    public static function page(Client $file, Known $known): array
+    {
         $deals = array_values($known->deals);
         usort($deals, static fn (array $a, array $b): int => $b['happened_at'] <=> $a['happened_at']);
         $counts = $known->door->counts();

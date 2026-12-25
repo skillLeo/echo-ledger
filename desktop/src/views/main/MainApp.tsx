@@ -1282,6 +1282,7 @@ export default function MainApp() {
   const people = {
     lang: language() === "ur" ? "ur" as const : "en" as const, projectId, onProject: openProject, onOpenRecording: openRecording, onChanged: () => void loadProjects(), version: projects,
     tries: !!ui.flags.md_check,
+    texts: !!ui.flags.md_window,
   };
   projectCommands.current = {
     open: (id) => openProject(id),

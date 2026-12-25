@@ -185,6 +185,20 @@ pub async fn madad_answer(window: WebviewWindow, fact: String, answer: Answer) -
     window.state::<AppState>().api()?.answer_fact(id(&fact)?, &json!(answer)).await.map_err(for_page)
 }
 
+/// The answer to "Two prices. Which one is right?": one of the two, or nothing for "later".
+fn chosen(fact: Option<&str>) -> AppResult<Value> {
+    Ok(match fact {
+        Some(fact) => json!({ "fact_id": id(fact)? }),
+        None => json!({ "later": true }),
+    })
+}
+
+#[tauri::command]
+pub async fn madad_which(window: WebviewWindow, topic: String, fact: Option<String>) -> AppResult<Value> {
+    asks(&window)?;
+    window.state::<AppState>().api()?.answer_topic(id(&topic)?, &chosen(fact.as_deref())?).await.map_err(for_page)
+}
+
 // ---- Who the call is with ------------------------------------------------------------------------------------------
 
 /// The file our user picked before a call. It waits for the start, and goes with the window: a call next week is not with
@@ -410,7 +424,7 @@ mod tests {
             assert_eq!(code(may_ask(window, false)), "not_allowed", "{window:?}");
         }
         // Every command asks that first, before it reads or sends anything.
-        for (file, source, count) in [("after.rs", include_str!("after.rs"), 12), ("share_card.rs", include_str!("share_card.rs"), 4)] {
+        for (file, source, count) in [("after.rs", include_str!("after.rs"), 13), ("share_card.rs", include_str!("share_card.rs"), 4)] {
             let source = source.split("#[cfg(test)]").next().unwrap();
             let commands: Vec<&str> = source.split("#[tauri::command]").skip(1).collect();
             assert_eq!(commands.len(), count, "{file}");
@@ -475,6 +489,13 @@ mod tests {
         assert_eq!(opens(session(), true), (None, Some("one".into())));
         assert_eq!(opens(Place::Here, true), (None, Some("one".into())));
         assert_eq!(opens(Place::ByNumber, false), (None, None));
+    }
+
+    #[test]
+    fn one_of_two_values_is_named_by_its_id_and_nothing_means_later() {
+        assert_eq!(chosen(Some("f-1")).unwrap(), json!({ "fact_id": "f-1" }));
+        assert_eq!(chosen(None).unwrap(), json!({ "later": true }));
+        assert_eq!(code(chosen(Some("../facts/f-1"))), "not_found");
     }
 
     #[test]

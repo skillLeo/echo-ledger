@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 use super::super::door::MOST_WAITING;
 use super::super::relay::Unreachable;
 use super::*;
+use crate::audio::sleep::Reading;
 
 const START: u64 = 5_000_000;
 /// The first news of a recording comes this long after it began.
@@ -251,7 +252,6 @@ impl Link for Wire {
 
 struct Rig {
     desk: Desk,
-    base: Instant,
     app: Arc<Mutex<App>>,
     far: Arc<Mutex<Far>>,
     /// How long the computer slept: the steady clock went on, the recording's did not.
@@ -273,7 +273,6 @@ impl Rig {
         };
         Self {
             desk: Desk::new(Arc::new(links), Box::new(look), wall),
-            base: Instant::now(),
             app,
             far,
             slept: 0,
@@ -290,10 +289,10 @@ impl Rig {
 
     fn time(&self) -> Time {
         let now = lock(&self.app).now;
-        Time {
-            steady_ms: START + now + self.slept,
-            at: self.base + Duration::from_millis(now),
-        }
+        Time::of(Reading {
+            awake_ns: (START + now) * 1_000_000,
+            asleep_ns: self.slept * 1_000_000,
+        })
     }
 
     /// Lets the time pass: everything that is due is done when it is due.
@@ -432,7 +431,7 @@ fn a_call_from_its_first_message_to_its_last() {
         (&json!(1), &json!(FIRST_NEWS), &json!(1))
     );
     let sides = json!({"me": {"lang": "ar"}, "them": {"lang": "en"}});
-    let state = json!({"contract": "1.3.0", "state": "live", "captions": "on", "checks": "on", "wall": wall(), "level": "needed", "sides": sides, "app": "Zoom"});
+    let state = json!({"contract": madad_record::CONTRACT, "state": "live", "captions": "on", "checks": "on", "wall": wall(), "level": "needed", "sides": sides, "app": "Zoom"});
     assert_eq!(first["data"], state);
 
     rig.line(1_100, "Good morning to all of you");
@@ -617,6 +616,22 @@ fn a_sleeping_computer_ends_what_was_open_and_the_recording_stands_still() {
         "{}",
         last["at_ms"]
     );
+}
+
+#[test]
+fn what_is_said_after_a_sleep_stands_where_the_recording_is() {
+    let (mut rig, window) = Rig::with_call();
+    rig.line(1_100, "Good morning");
+    rig.until(5_000);
+    rig.slept = 60_000;
+    let before = window.count();
+    rig.line(6_000, "I can pay five");
+    let said = window.all().split_off(before);
+    assert!(!said.is_empty());
+    for message in said {
+        let at = message["at_ms"].as_u64().expect("a place");
+        assert!((5_000..=8_000).contains(&at), "{message}");
+    }
 }
 
 // ---- the recordings
@@ -911,7 +926,7 @@ fn keeps(rig: Rig) -> (Rig, Kept) {
     let kept = Kept::default();
     let to = kept.clone();
     let keep = move |last: Last| {
-        assert_eq!(last.contract, "1.3.0");
+        assert_eq!(last.contract, madad_record::CONTRACT);
         let window = Window::default();
         assert!(last.parts.iter().all(|part| window.give(part)));
         lock(&to).push((last.recording.to_string(), window.lines()));
@@ -1433,11 +1448,10 @@ fn real(reader: Box<dyn Reader>) -> (Door, Arc<Mutex<App>>, Instant) {
 }
 
 fn real_time(base: Instant) -> Time {
-    let at = Instant::now();
-    Time {
-        steady_ms: START + at.duration_since(base).as_millis() as u64,
-        at,
-    }
+    Time::of(Reading {
+        awake_ns: START * 1_000_000 + base.elapsed().as_nanos() as u64,
+        asleep_ns: 0,
+    })
 }
 
 fn wait_for(what: &str, mut is_so: impl FnMut() -> bool) {

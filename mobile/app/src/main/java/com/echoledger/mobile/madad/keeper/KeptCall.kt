@@ -51,12 +51,21 @@ internal fun interface Follower {
 internal fun interface ToRelay {
     /** The next thing of [call] for the relay. False: it can't be reached; the call goes on without it. */
     fun give(call: String, at: CallTime, leaves: Leaves): Boolean
+
+    /** The whole call as it is now, which the relay asked for ([KeptCall.whole]). */
+    fun whole(call: String, parts: List<KeptMessage>) = Unit
 }
 
 /** What whoever made the call has to know of its record. Each comes once, on the call's thread, and must not keep it. */
 internal interface Watcher {
     /** It takes no more words although the call is still recorded: they have to be shown another way. */
     fun noWords()
+
+    /**
+     * The last record of every line stands in [snapshot], the whole call in its parts, by [contract]. Just before [over],
+     * and only when the rules worked from the first word to the end: half a call must not stand for the whole one.
+     */
+    fun lines(contract: String, snapshot: List<String>) = Unit
 
     /** It has said its last, and nothing more goes to the relay. */
     fun over()
@@ -99,6 +108,8 @@ internal class KeptCall(
     private class FromRelay(val call: String, val result: String) : Order
 
     private class RelayIs(val call: String, val now: String) : Order
+
+    private class Whole(val call: String) : Order
 
     private class Now(val recorded: Recorded) : Order
 
@@ -163,6 +174,9 @@ internal class KeptCall(
     /** The relay is `on`, `away`, back without this call (`new`), or has no checks left for it (`used_up`). */
     fun relayIs(call: String, now: String) = orders.put(RelayIs(call, now))
 
+    /** A web page follows the call and has nothing of it yet: the relay gets all of it ([ToRelay.whole]). */
+    fun whole(call: String) = orders.put(Whole(call))
+
     /** Something about the recording changed: a pause, captions, who the call is with. */
     fun now(recorded: Recorded) = orders.put(Now(recorded))
 
@@ -213,12 +227,20 @@ internal class KeptCall(
         }
     }
 
-    /** The next thing, or null when something is due. */
+    /** How many orders still go before what is due: those that were here when its time came. -1 while nothing is due. */
+    private var ahead = -1
+
+    /** The next thing, or null when something is due. That waits for what was already here, never for what keeps coming. */
     private fun next(): Order? {
         val due = listOfNotNull(dueMs, phaseEndsMs()).minOrNull() ?: return orders.take()
         // A wait stands still while the phone sleeps, the steady clock does not: near its time it is looked at often.
-        val left = (due - steadyMs()).coerceAtLeast(0)
-        return orders.poll(if (left <= SOON_MS) minOf(left, NAP_MS) else left - SOON_MS, TimeUnit.MILLISECONDS)
+        val left = due - steadyMs()
+        if (left > 0) {
+            ahead = -1
+            return orders.poll(if (left <= SOON_MS) minOf(left, NAP_MS) else left - SOON_MS, TimeUnit.MILLISECONDS)
+        }
+        if (ahead < 0) ahead = orders.size
+        return if (ahead-- > 0) orders.poll() else null
     }
 
     private fun phaseEndsMs(): Long? = when (phase) {
@@ -257,6 +279,8 @@ internal class KeptCall(
 
             is RelayIs -> if (order.call == id) relayIs(order.now)
 
+            is Whole -> if (order.call == id) whole()
+
             is Now -> if (phase == Phase.RUNS) {
                 recorded = order.recorded
                 tell()
@@ -289,6 +313,7 @@ internal class KeptCall(
         tell()
         if (next == Phase.OVER) {
             Log.i(TAG, "the record of a call ended: ${record.counts()}, words left out: ${wordsLost.get()}, broke: $breaks")
+            lastLines()
             rulesDone()
             over()
         }
@@ -300,6 +325,18 @@ internal class KeptCall(
         attempt {
             watcher?.noWords()
             true
+        }
+    }
+
+    private fun lastLines() {
+        if (!hasRules || breaks > 0 || watcher == null) return
+        when (val whole = record.catchUp(null, null)) {
+            is Given -> attempt {
+                if (!forgotten) watcher.lines(CONTRACT, whole.leaves.filterIsInstance<KeptMessage>().map { it.json })
+                true
+            }
+
+            is Broke -> beginAgain(whole)
         }
     }
 
@@ -439,6 +476,17 @@ internal class KeptCall(
         fault?.let(::beginAgain)
     }
 
+    private fun whole() {
+        when (val all = record.catchUp(null, null)) {
+            is Given -> attempt {
+                relay.whole(id, all.leaves.filterIsInstance<KeptMessage>())
+                true
+            }
+
+            is Broke -> beginAgain(all)
+        }
+    }
+
     private fun follow(order: Follow) {
         followers.remove(order.follower)
         when (val missed = record.catchUp(order.from, order.lines)) {
@@ -464,7 +512,7 @@ internal class KeptCall(
         private const val TAG = "KeptCall"
 
         /** The version of docs/MADAD_CONTRACT.md the messages follow. */
-        private const val CONTRACT = "1.3.0"
+        private const val CONTRACT = "1.9.0"
         private const val AWAY = """{"in":"relay","data":"away"}"""
 
         /** What the checks have of the file is said anew on the connection of the new record. */

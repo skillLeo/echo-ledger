@@ -105,6 +105,85 @@
     <string name="md_pe_needs_included">Write “included” or “not included”.</string>
     <string name="md_pe_needs_day">Write a clear day, like 15 January.</string>
 
+    <!-- Teach Madad: add -->
+    <string name="md_pe_teach">Teach Madad</string>
+    <string name="md_pe_teach_about">Teach Madad about %1$s</string>
+    <string name="md_pe_teach_once">Do it once. After that, Madad learns more from every call.</string>
+    <string name="md_pe_step_add">Add</string>
+    <string name="md_pe_step_add_about">Files, text and earlier calls</string>
+    <string name="md_pe_step_add_few">Calls and files</string>
+    <string name="md_pe_upload">Upload files</string>
+    <string name="md_pe_file_kinds">PDF, Word and text files</string>
+    <string name="md_pe_adding">Adding</string>
+    <string name="md_pe_paste">Paste text</string>
+    <string name="md_pe_paste_about">A chat, an email or your notes about %1$s.</string>
+    <string name="md_pe_your_text">Your text</string>
+    <string name="md_pe_text_too_long">This text is too long. Add it in two parts.</string>
+    <string name="md_pe_source_call">Call</string>
+    <string name="md_pe_source_note">Voice note</string>
+    <string name="md_pe_source_text">Pasted text</string>
+    <string name="md_pe_state_read">Read</string>
+    <string name="md_pe_state_reading">Reading</string>
+    <string name="md_pe_state_unread">Could not read</string>
+    <string name="md_pe_show_all">Show all %1$s</string>
+
+    <!-- Teach Madad: earlier calls, the price first -->
+    <string name="md_pe_old_about">Madad finds the prices, dates and promises in them, and reminds you in your next call.</string>
+    <string name="md_pe_old_yes">Read %1$s for %2$s</string>
+    <string name="md_pe_old_credits">Paid from your AI credits: %1$s left this month.</string>
+    <string name="md_pe_old_newest">The newest ones first. The others can follow later.</string>
+    <string name="md_pe_old_too_little">You have %1$s of AI credits left this month. That is not enough for the newest call.</string>
+    <string name="md_pe_old_dearer">The price changed, so nothing was read. This is the new one.</string>
+    <string name="md_pe_old_stopped">Stopped. What was read stays.</string>
+    <string name="md_pe_old_unsure">No answer came back. Madad looks first whether they are being read already.</string>
+    <string name="md_pe_old_going">Reading earlier calls</string>
+    <string name="md_pe_old_far">%1$s read, %2$s waiting</string>
+    <string name="md_pe_old_leave">You can leave this page. If you stop, what is read stays.</string>
+    <string name="md_pe_old_waits_credits">Your AI credits for this month are used up. These go on when there are new ones.</string>
+    <string name="md_pe_old_waits_ai">Calls cannot be read right now. These wait and are tried again.</string>
+    <string name="md_pe_old_stop">Stop</string>
+    <string name="md_pe_which">Which one is you?</string>
+    <string name="md_pe_which_about">Until you say so, nothing in this call counts as agreed.</string>
+    <string name="md_pe_which_me">This is me</string>
+    <string name="md_pe_which_me_paid">This is me · read again for %1$s</string>
+    <string name="md_pe_which_not">Not sure</string>
+
+    <!-- Teach Madad: check and try -->
+    <string name="md_pe_step_check">Check</string>
+    <string name="md_pe_step_check_about">Madad found these. Are they right?</string>
+    <string name="md_pe_all_checked">All checked</string>
+    <string name="md_pe_all_checked_about">New facts show here after the next call.</string>
+    <string name="md_pe_nothing_found">Add something first. Then Madad shows here what it found.</string>
+    <string name="md_pe_step_try">Try</string>
+    <string name="md_pe_step_try_about">See what you will get in the call</string>
+    <string name="md_pe_could_say">What could %1$s say?</string>
+    <string name="md_pe_looking">Madad is looking</string>
+    <string name="md_pe_quiet">Nothing to fix</string>
+    <string name="md_pe_quiet_about">Madad stays quiet. %1$s needs no check.</string>
+    <string name="md_pe_private_rule">Private rule</string>
+    <string name="md_pe_show">Show</string>
+    <string name="md_pe_ready">Madad is ready for %1$s</string>
+    <string name="md_pe_is_reading">Madad is reading</string>
+
+    <!-- Teach Madad: what did not work -->
+    <string name="md_pe_why_offline">You are offline. This was not saved.</string>
+    <string name="md_pe_why_not_checked">Madad could not look at it just now. Try again in a minute.</string>
+    <string name="md_pe_why_often">That was a lot in a short time. Try again later.</string>
+    <string name="md_pe_why_off">This is turned off for now.</string>
+    <string name="md_pe_why_plan">Your plan does not have this.</string>
+    <string name="md_pe_why_paused">This is paused for now. Try again later.</string>
+    <string name="md_pe_why_price">The price changed, so nothing was read. Look at the new one first.</string>
+    <string name="md_pe_why_busy">These calls are being prepared. Try again in a moment.</string>
+    <string name="md_pe_why_being_read">This call is being read right now. Answer again when it is done.</string>
+    <string name="md_pe_why_voice">This call was changed meanwhile. Look at it again.</string>
+    <string name="md_pe_why_notes_off">AI notes are off for this project. Turn them on to read its calls.</string>
+    <string name="md_pe_why_ai">Calls cannot be read right now.</string>
+    <string name="md_pe_why_credits">Your AI credits for this month are used up.</string>
+    <string name="md_pe_why_storage">Your storage is full. Free up space first.</string>
+    <string name="md_pe_why_kind">Only PDF, Word (.docx), text and Markdown files can be added.</string>
+    <string name="md_pe_why_large">This file is too large.</string>
+    <string name="md_pe_why_file">This file could not be opened.</string>
+
     <!-- Numbers -->
     <plurals name="md_pe_calls">
         <item quantity="one">%1$s call</item>
@@ -137,5 +216,29 @@
     <plurals name="md_pe_times">
         <item quantity="one">Promised %1$s time</item>
         <item quantity="other">Promised %1$s times</item>
+    </plurals>
+    <plurals name="md_pe_minutes">
+        <item quantity="one">%1$s min</item>
+        <item quantity="other">%1$s min</item>
+    </plurals>
+    <plurals name="md_pe_old_calls">
+        <item quantity="one">%1$s earlier call is not read yet</item>
+        <item quantity="other">%1$s earlier calls are not read yet</item>
+    </plurals>
+    <plurals name="md_pe_old_done">
+        <item quantity="one">%1$s earlier call is read</item>
+        <item quantity="other">%1$s earlier calls are read</item>
+    </plurals>
+    <plurals name="md_pe_old_refused">
+        <item quantity="one">%1$s call could not be read: the AI did not accept its words.</item>
+        <item quantity="other">%1$s calls could not be read: the AI did not accept their words.</item>
+    </plurals>
+    <plurals name="md_pe_old_try_again">
+        <item quantity="one">%1$s call could not be read. You can try it again.</item>
+        <item quantity="other">%1$s calls could not be read. You can try them again.</item>
+    </plurals>
+    <plurals name="md_pe_old_left_out">
+        <item quantity="one">%1$s uploaded recording is left out, because its day is not known.</item>
+        <item quantity="other">%1$s uploaded recordings are left out, because their day is not known.</item>
     </plurals>
 </resources>

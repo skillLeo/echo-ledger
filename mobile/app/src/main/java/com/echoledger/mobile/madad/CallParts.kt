@@ -39,7 +39,14 @@ internal class Tone(val ground: Color, val line: Color, val ink: Color)
 @Composable
 internal fun plainTone(): Tone = CallLook.colors.run { Tone(app.bgSurface, app.borderDefault, app.accentText) }
 
-internal enum class ButtonLook { MAIN, SOFT, LINED }
+internal enum class ButtonLook {
+    MAIN,
+    SOFT,
+    LINED,
+
+    /** Its place is kept while it cannot be pressed. */
+    QUIET
+}
 
 /** A button with its words, never lower than a finger needs. The words may take a second line with large letters. */
 @Composable
@@ -49,7 +56,7 @@ internal fun CallButton(
     look: ButtonLook,
     modifier: Modifier = Modifier,
     height: Dp = EchoTokens.Phone.callRowHeight,
-    onClick: () -> Unit
+    onClick: (() -> Unit)? = null
 ) {
     val app = CallLook.colors.app
     val shape = RoundedCornerShape(EchoTokens.Phone.rowRadius)
@@ -57,6 +64,7 @@ internal fun CallButton(
         ButtonLook.MAIN -> Tone(app.accent, app.clear, app.textOnAccent)
         ButtonLook.SOFT -> Tone(app.accentSoft, app.clear, app.accentText)
         ButtonLook.LINED -> Tone(app.clear, app.borderStrong, app.textPrimary)
+        ButtonLook.QUIET -> Tone(app.clear, app.borderDefault, app.textSecondary)
     }
     Row(
         modifier
@@ -64,7 +72,7 @@ internal fun CallButton(
             .clip(shape)
             .background(tone.ground, shape)
             .border(BorderStroke(EchoTokens.Border.hairline, tone.line), shape)
-            .clickable(role = Role.Button, onClick = onClick)
+            .then(onClick?.let { Modifier.clickable(role = Role.Button, onClick = it) } ?: Modifier.semantics(mergeDescendants = true) { })
             .padding(horizontal = EchoTokens.Space.s12, vertical = EchoTokens.Space.s4),
         horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically

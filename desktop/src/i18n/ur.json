@@ -4323,5 +4323,15 @@
   "Open the call window": "کال ونڈو کھولیں",
   "For every call": "ہر کال کے لیے",
   "Only for calls with a person or project": "صرف ان کالز کے لیے جن کا کوئی شخص یا پروجیکٹ ہو",
-  "It always opens to ask if everybody said yes. Then it stays, or a small bar takes its place.": "یہ پوچھنے کے لیے یہ ہمیشہ کھلتی ہے کہ کیا سب نے ہاں کہا۔ پھر یہ کھلی رہتی ہے، یا اس کی جگہ ایک چھوٹی پٹی آ جاتی ہے۔"
+  "It always opens to ask if everybody said yes. Then it stays, or a small bar takes its place.": "یہ پوچھنے کے لیے یہ ہمیشہ کھلتی ہے کہ کیا سب نے ہاں کہا۔ پھر یہ کھلی رہتی ہے، یا اس کی جگہ ایک چھوٹی پٹی آ جاتی ہے۔",
+  "Remember this": "یہ یاد رکھیں",
+  "Remember this for :project? From now on “:from” is written “:to”.": ":project کے لیے یہ یاد رکھیں؟ اب سے “:from” کی جگہ “:to” لکھا جائے گا۔",
+  "Remember for next time": "اگلی بار کے لیے یاد رکھیں",
+  "Remember for :project:": ":project کے لیے یاد رکھیں:",
+  "Remember for next time:": "اگلی بار کے لیے یاد رکھیں:",
+  "Remember “:term” for :project": ":project کے لیے “:term” یاد رکھیں",
+  "Remember “:term”": "“:term” یاد رکھیں",
+  "“:term” is remembered for :project": ":project کے لیے “:term” یاد رکھ لیا گیا",
+  "“:term” is remembered": "“:term” یاد رکھ لیا گیا",
+  "“:to” is written from now on. The word list of :project is full, so a live call may still get it wrong.": "اب سے “:to” لکھا جائے گا۔ :project کے الفاظ کی فہرست بھر گئی ہے، اس لیے لائیو کال میں یہ اب بھی غلط ہو سکتا ہے۔"
 }

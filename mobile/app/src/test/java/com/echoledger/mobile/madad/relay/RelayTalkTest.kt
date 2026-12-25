@@ -5,8 +5,10 @@ import com.echoledger.mobile.madad.keeper.Keeper
 import com.echoledger.mobile.madad.keeper.KeptCall
 import com.echoledger.mobile.madad.keeper.KeptJob
 import com.echoledger.mobile.madad.keeper.KeptMessage
+import com.echoledger.mobile.madad.keeper.Leaves
 import com.echoledger.mobile.madad.keeper.MadadLibrary
 import com.echoledger.mobile.madad.keeper.Recorded
+import com.echoledger.mobile.madad.keeper.ToRelay
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.serialization.json.Json
@@ -44,6 +46,10 @@ class RelayTalkTest {
         override fun relayIs(call: String, now: String) {
             kept?.relayIs(call, now)
         }
+
+        override fun whole(call: String) {
+            kept?.whole(call)
+        }
     }
 
     @Before
@@ -74,7 +80,12 @@ class RelayTalkTest {
         return KeptCall(
             first,
             recordedMs = { steady() - 5_000_000 },
-            relay = { call, at, leaves -> talks.getOrPut(call) { connect(RelayTalk(call, toRecord, steady)) }.give(at, leaves) },
+            relay = object : ToRelay {
+                override fun give(call: String, at: CallTime, leaves: Leaves) =
+                    talks.getOrPut(call) { connect(RelayTalk(call, toRecord, steady)) }.give(at, leaves)
+
+                override fun whole(call: String, parts: List<KeptMessage>) = talks.getValue(call).whole(parts)
+            },
             make = { Keeper() },
             steadyMs = steady,
             wall = { "2026-12-25T17:00:00+05:00" }
@@ -200,6 +211,28 @@ class RelayTalkTest {
     }
 
     @Test
+    fun `a web page that follows the call gets all of it, and then every message with its number`() {
+        val call = record()
+        waitFor("the first message") { relay.connections.firstOrNull()?.came?.isNotEmpty() == true }
+        val there = relay.connections[0]
+        val id = talks.keys.single()
+        call.heard(1, said(1, "I need fifteen percent first."))
+        waitFor("the line") { there.all("line.final").isNotEmpty() }
+        assertEquals("nobody asked", 0, there.all("call.snapshot").size)
+
+        there.socket!!.send("""{"type":"viewers","call":"$id","count":1,"whole":true}""")
+        waitFor("the whole call") { there.all("call.snapshot").any { it.data().getValue("last").jsonPrimitive.content == "true" } }
+        val whole = there.all("call.snapshot")
+        assertTrue("with what was said", whole.any { "I need fifteen percent first." in it.toString() })
+        assertTrue(whole.all { it.word("call") == id })
+
+        val upTo = whole.last().word("seq")!!.toLong()
+        call.heard(2, said(2, "Two hundred boxes on Sunday."))
+        waitFor("the next line") { there.all("line.final").size == 2 }
+        assertTrue("the numbers go on after it", there.all("line.final").last().word("seq")!!.toLong() > upTo)
+    }
+
+    @Test
     fun `whether anybody can write a sentence comes with ready, and used up stays so through a new connection`() {
         relay.saysReady = false
         val call = record()
@@ -238,6 +271,7 @@ class RelayTalkTest {
         talk.heard("{}")
         talk.lost()
         talk.names("[]")
+        talk.whole(emptyList())
         talk.close()
     }
 }

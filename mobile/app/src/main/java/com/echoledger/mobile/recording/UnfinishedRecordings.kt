@@ -73,6 +73,8 @@ data class RunningNote(
     val owner: Owner? = null,
     /** Stop and delete was counting down to its delete. */
     val deleting: Boolean = false,
+    /** Whose file our user picked for the call ([LocalRecording.pickedFile]). */
+    val pickedFile: String? = null,
     /** Stopped, but it could not be saved then: the recording as Stop would have stored it. */
     val stopped: LocalRecording? = null
 )
@@ -273,6 +275,7 @@ object UnfinishedRecordings {
         val meta = (stopped ?: cut?.meta)?.takeIf { left.note?.sound != false }
         if (left.sound == null || meta == null) {
             forget(context, left.id)
+            graph.recordings.lines.forget(left.id)
             CallJournal.fail(context, left.id, CallJournal.CRASH, CallJournal.LOST)
             CaptureLog.add(context, "recording cut short", "no sound to save")
             return true
@@ -359,6 +362,7 @@ object UnfinishedRecordings {
             id = left.id,
             sourceApp = note?.sourceApp ?: SourceApp.OTHER.wire,
             clientId = note?.clientId,
+            pickedFile = note?.pickedFile,
             startedAt = Instant.ofEpochMilli(startMs).toString(),
             endedAt = Instant.ofEpochMilli(endMs).toString(),
             durationMs = whole.soundMs,

@@ -1,0 +1,95 @@
+// A call as calls/*.json writes it down, made into two tapes and the answers of the pretend companies.
+//
+// No voice is needed. A line is a tone, and its loudness says which line it is: line 3 is 3000 at its loudest. Every engine
+// finds its answer by it, however the clip was cut. The live engine gets the sound as it is; an engine that hears a line
+// again gets it out of Opus, a little louder or quieter.
+
+import { readFileSync } from 'node:fs';
+
+export const RATE = 16_000;
+/** One wave of the tone is 32 samples, and every one of them has a sample at its very top. */
+const WAVE = 32;
+const LOUDER_BY = 1000;
+/** Opus makes a tone a little louder or quieter: up to 1.4% was seen. The lines are further apart than twice this. */
+const AFTER_OPUS = 0.03;
+const MOST_LINES = 16;
+const PRESSED_AFTER_MS = 2_000;
+
+/** The checking model at tools/madad-pretend-engines. */
+export const MODEL = 'claude-messages';
+/** The engines that hear a line again, when the call names none: the one we have a key for. */
+const EARS = ['groq-whisper'];
+/** Asked about more of the call an engine gets 1.5 s more on both sides; the usual clip has 0.3 s (services/madad-engines). */
+const MORE_OF_THE_CALL_MS = 2_000;
+/** Where the number of a line begins. */
+const NUMBER = / (?:(?:two|three|four|five|six|seven|eight|nine) thousand|بثلاثة آلاف|تین ہزار)/;
+
+const HERE = new URL('./calls/', import.meta.url);
+/** Every call there is, the one with the faults first. */
+export const CALLS = ['ten-lines', 'wrong-price', 'agreed', 'will-see-en', 'will-see-ar', 'will-see-ur', 'doubts-en', 'doubts-ar', 'doubts-ur'];
+
+/** The call, each line with its number, its loudness and its place. */
+export function readCall(name) {
+  const call = JSON.parse(readFileSync(new URL(`${name}.json`, HERE), 'utf8'));
+  let at = call.starts_ms;
+  call.name = name;
+  call.ears ??= EARS;
+  call.lines = call.lines.map((line, i) => {
+    const start_ms = at;
+    at += line.ms + call.pause_ms;
+    return { ...line, n: i + 1, loudness: (i + 1) * LOUDER_BY, start_ms, end_ms: start_ms + line.ms };
+  });
+  // What our user presses after a line: it is settled by then, and nobody speaks yet.
+  call.commands = call.lines.filter((line) => line.then).map(({ then, end_ms }) => ({ command: then, at_ms: end_ms + PRESSED_AFTER_MS }));
+  call.duration_ms = at - call.pause_ms + call.ends_ms;
+  if (call.lines.some((line) => line.ms % 10) || call.lines.length > MOST_LINES) throw new Error(`${name}: a line lasts whole 10 ms, and there are at most ${MOST_LINES} of them`);
+  return call;
+}
+
+/** The sound of one side: 16-bit samples, the other side's lines are silence. */
+export function tapeOf(call, side) {
+  const tape = new Int16Array((call.duration_ms * RATE) / 1000);
+  for (const line of call.lines.filter((one) => one.side === side)) {
+    const from = (line.start_ms * RATE) / 1000;
+    for (let i = 0; i < (line.ms * RATE) / 1000; i++) tape[from + i] = Math.round(line.loudness * Math.sin((2 * Math.PI * i) / WAVE));
+  }
+  return Buffer.from(tape.buffer);
+}
+
+/**
+ * What the pretend checking model says of a line, by the words the line begins with: up to its number, which the relay may
+ * write in digits. A line without a `look` is small talk to it. A `new_topic` is one that no fact of the file is about yet: it
+ * has the name that was spoken.
+ */
+function looksOf(call) {
+  const answer = ({ topic, new_topic, ...look } = {}) => JSON.stringify({
+    act: look.act ?? 'small_talk', use: 'now', facts: topic || new_topic ? [{ f: 'f1', topic: topic ?? 'new', is: 'total', use: 'now', covers: [] }] : [],
+    includes: [], new_topics: new_topic ? [{ key: 'new', kind: 'price', names: { en: new_topic } }] : [], asks_me: look.asks_me ?? false, answer_from: look.answer_from ?? 'none',
+  });
+  const about = call.lines.filter((line) => line.look).map((line) => ({
+    engine: MODEL, asks: `"line":{"side":"${line.side}","lang":"${call.sides[line.side].speaks}","text":"${line.text.split(NUMBER)[0]}`, writes: answer(line.look),
+  }));
+  return call.file ? [...about, { engine: MODEL, writes: answer() }] : [];
+}
+
+/** What the pretend companies answer (tools/madad-pretend-engines/README.md, "The answers"). */
+export function answersOf(call) {
+  const live = call.lines.map(({ loudness, text, translated }) => ({ engine: 'soniox-live', clip: loudness, text, ...(translated && { translated }) }));
+  // An answer goes by the exact loudness, so there is one for each that Opus can make of a line. `hears` says what an engine
+  // makes of the line, and as a second text what it hears when it is asked about more of the call. Without it, it stays with
+  // `again`, or with the words of the live engine.
+  const again = call.lines.flatMap(({ loudness, ms, text, again: other, hears = {} }) => {
+    const [least, most] = [1 - AFTER_OPUS, 1 + AFTER_OPUS].map((times) => Math.round(loudness * times));
+    const own = Object.entries(hears).flatMap(([engine, said]) => {
+      const [first, later] = [said].flat();
+      return [...(later ? [{ engine, longer_than_ms: ms + MORE_OF_THE_CALL_MS, text: later }] : []), { engine, text: first }];
+    });
+    return Array.from({ length: most - least + 1 }, (_, i) => [...own, { text: other ?? text }].map((row) => ({ ...row, clip: least + i }))).flat();
+  });
+  return [...live, ...again, ...looksOf(call)];
+}
+
+/** The line a clip of an engine is, by its loudness; undefined when it is none of them. */
+export function lineOf(call, loudest) {
+  return call.lines.find((line) => Math.abs(loudest - line.loudness) < LOUDER_BY / 2);
+}

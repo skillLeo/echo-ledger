@@ -146,13 +146,14 @@ final class CheckSwitches
      * For the page: a row for each check, over the weeks the rule looks at. The languages in which it was wrong stand beside
      * the sum, because a sum hides the one language in which it is wrong.
      *
-     * @return array<int, array{check: int, name: string, shown: int, wrong: int, calls_wrong: int, range: array{float, float}|null, languages: list<string>, held: list<string>, off: Carbon|null, by: string|null, from: Carbon|null}>
+     * @return array<int, array{check: int, name: string, shown: int, wrong: int, calls_wrong: int, range: array{float, float}|null, languages: list<string>, held: list<string>, tried: array{good: int, wrong: int}|null, off: Carbon|null, by: string|null, from: Carbon|null}>
      */
     public function report(): array
     {
         $held = DB::table('madad_quiet_numbers')->where('week', '>=', self::since())->groupBy('check', 'rule')
             ->selectRaw('`check`, rule, SUM(times) AS times')->orderByDesc('times')->orderBy('rule')->get()->groupBy('check');
         $names = (array) config('madad.MA-13a.languages');
+        $tried = TryNumbers::since(self::since());
         $report = [];
         foreach ($this->sums() as $check => $sum) {
             $state = $this->states()[$check] ?? [];
@@ -162,6 +163,7 @@ final class CheckSwitches
                 'range' => ExactShare::range(min($sum['wrong'], $sum['shown']), $sum['shown']),
                 'languages' => array_map(fn (string $language): string => $names[$language].' '.$sum['languages'][$language], array_keys($sum['languages'])),
                 'held' => self::held($held[$check] ?? collect()),
+                'tried' => $tried[$check] ?? null,
                 'off' => isset($state['off']) ? Carbon::parse($state['off']) : null, 'by' => $state['by'] ?? null, 'from' => isset($state['from']) ? Carbon::parse($state['from']) : null,
             ];
         }
@@ -174,6 +176,12 @@ final class CheckSwitches
     {
         return self::held(DB::table('madad_quiet_numbers')->where('week', '>=', self::since())->where('check', 0)->groupBy('rule')
             ->selectRaw('rule, SUM(times) AS times')->orderByDesc('times')->orderBy('rule')->get());
+    }
+
+    /** @return array{good: int, wrong: int}|null what people said about tried sentences for which no check spoke */
+    public function triedInSilence(): ?array
+    {
+        return TryNumbers::since(self::since())[TryNumbers::NO_CHECK] ?? null;
     }
 
     /**

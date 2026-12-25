@@ -3,6 +3,8 @@
     $audioTrash = $entry->audioTrash();
     // The new Library's own parts of the player (v2.0); the classic page's stays as it was, byte for byte.
     $offers = \App\Filament\Support\ConsoleV2::library();
+    // Madad (md_people): "Remember this for Khalid?" in place of today's words.
+    $remembers = \App\Support\PlaceNames::isNew();
     // Since Madad, the Arabic view: while it is on for nobody, nothing of it is on the page.
     $arabic = \App\Services\Views\TranscriptViews::arabicForAnyone();
     // Not a directive in its place: Livewire marks those in the page, also when they show nothing.
@@ -511,12 +513,14 @@
 
         {{-- After an edit of a recording in a project: teach the project the words that were wrong. --}}
         <template x-for="(r, ri) in learn" :key="'learn' + ri">
-            <div class="el-learn" role="status">
-                <span>{!! __('Always write :from as :to for :project?', ['from' => '“<strong x-text="r.from"></strong>”', 'to' => '“<strong x-text="r.to"></strong>”', 'project' => '<span x-text="r.client_name"></span>']) !!}</span>
+            <div class="el-learn" {!! $remembers ? 'role="group" aria-label="'.e(__('Remember this')).'"' : 'role="status"' !!}>
+                <span>{!! $remembers
+                    ? __('Remember this for :project? From now on “:from” is written “:to”.', ['from' => '<bdi><strong x-text="r.from"></strong></bdi>', 'to' => '<bdi><strong x-text="r.to"></strong></bdi>', 'project' => '<bdi x-text="r.client_name"></bdi>'])
+                    : __('Always write :from as :to for :project?', ['from' => '“<strong x-text="r.from"></strong>”', 'to' => '“<strong x-text="r.to"></strong>”', 'project' => '<span x-text="r.client_name"></span>']) !!}</span>
                 <button type="button" class="el-btn" x-on:click="teach(ri, true)">{{ __('Yes') }}</button>
                 <button type="button" class="el-btn el-btn-text" x-on:click="teach(ri, false)">{{ __('No') }}</button>
             </div>
-        </template>{!! $offers ? view('filament.v2.vocabulary-offer')->render() : '' !!}
+        </template>{!! $offers ? view($remembers ? 'filament.v2.remember-offer' : 'filament.v2.vocabulary-offer')->render() : '' !!}
 
         <p class="el-error" role="alert" x-show="error" x-text="error"></p>
 

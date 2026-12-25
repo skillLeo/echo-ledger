@@ -1,58 +1,128 @@
 //! A line against its translation: where it says each fact, what it left out or changed, and what nobody said.
 
 use std::collections::{BTreeMap, HashMap};
+use std::sync::{Arc, OnceLock};
 
 use madad_core::key_facts::Fact as Core;
 use madad_core::names::NameList;
 use madad_core::value::py_mod;
 use serde_json::Value;
 
-use super::read::{Piece, Span, counts_nothing, overlap, read};
+use super::read::{Piece, Span, counts_nothing, overlap, read, soft_facts};
 use super::text::{Text, has_lists};
 use super::words::{Phrases, lists};
 use super::{InTranslation, ears, say, value};
 use crate::record::{Fact, Place, Reading, State};
 
-/// See [`super::translated`].
-pub(super) fn translated(shown: &str, facts: &[Fact], from: &str, translation: &str, to: &str, names: &NameList) -> InTranslation {
-    let (line, other) = (Text::new(shown, from), Text::new(translation, to));
-    let said = read(&other, names);
-    let mut check = Check {
-        spare: vec![true; said.len()],
-        out: InTranslation { places: vec![None; facts.len()], doubt: Vec::new(), keep: Vec::new() },
-        soft: soft_places(&line, facts),
-        clock: Vec::new(),
-        line,
-        other,
-        facts,
-        said,
-        names,
-    };
-    check.open_questions();
-    check.values();
-    check.answers();
-    check.nots();
-    check.listed_names();
-    check.nobody_said();
-    check.limits();
-    check.done()
+/// What a line says by itself, read when it is asked for. All its translations share it.
+pub(crate) struct Spoken {
+    text: String,
+    lang: String,
+    /// See [`soft_facts`].
+    soft: OnceLock<Vec<Span>>,
+    /// Its facts, also those inside a "not".
+    pieces: OnceLock<Vec<Piece>>,
 }
 
-/// Facts the shared rules never miss when they are gone: the "a" of "a week".
-fn soft_places(line: &Text, facts: &[Fact]) -> Vec<bool> {
-    if facts.is_empty() {
-        return Vec::new();
+impl Spoken {
+    fn new(line: &str, lang: &str) -> Self {
+        Spoken { text: line.to_string(), lang: lang.to_string(), soft: OnceLock::new(), pieces: OnceLock::new() }
     }
-    let read = madad_core::key_facts::read(line.raw, Some(line.lang));
-    let is_soft = |at: Span| read.iter().any(|f| f.soft && (f.start as usize) < at.1 && at.0 < f.end as usize);
-    facts.iter().map(|f| line.span(f.in_shown).is_some_and(is_soft)).collect()
+
+    pub(super) fn known(line: &str, lang: &str, soft: Vec<Span>, pieces: Vec<Piece>) -> Self {
+        Spoken { soft: soft.into(), pieces: pieces.into(), ..Spoken::new(line, lang) }
+    }
+
+    pub fn is(&self, line: &str, lang: &str) -> bool {
+        self.text == line && self.lang == lang
+    }
+}
+
+/// A line beside a translation. The facts of a line change their state many times while its words stay, and to read the words is nearly
+/// all the work: that is done once here.
+pub(crate) struct Beside {
+    line: Arc<Spoken>,
+    other: String,
+    to: String,
+    /// The facts of the translation.
+    said: Vec<Piece>,
+    /// What the translation turns round, in the line and in it.
+    turned: Vec<(Span, Span)>,
+}
+
+impl Beside {
+    /// `known`: lines that were read. When this one is among them, it is not read again.
+    pub fn new<'k>(line: &str, from: &str, translation: &str, to: &str, names: &NameList, known: impl IntoIterator<Item = &'k Arc<Spoken>>) -> Self {
+        let same = known.into_iter().find(|one| one.is(line, from));
+        let line = same.map_or_else(|| Arc::new(Spoken::new(line, from)), Arc::clone);
+        let other = Text::new(translation, to);
+        let turned = ears::turned_limits(&Text::new(&line.text, &line.lang), &other);
+        Beside { said: read(&other, names), turned, other: translation.to_string(), to: to.to_string(), line }
+    }
+
+    pub fn is(&self, line: &str, from: &str, translation: &str, to: &str) -> bool {
+        self.other == translation && self.line.is(line, from) && self.to == to
+    }
+
+    pub fn line(&self) -> &Arc<Spoken> {
+        &self.line
+    }
+
+    /// See [`super::translated`].
+    pub fn translated(&self, facts: &[Fact], names: &NameList) -> InTranslation {
+        let line = Text::new(&self.line.text, &self.line.lang);
+        let mut check = Check {
+            spare: vec![true; self.said.len()],
+            out: InTranslation { places: vec![None; facts.len()], doubt: Vec::new(), keep: Vec::new() },
+            soft: self.soft_places(&line, facts),
+            clock: Vec::new(),
+            other: Text::new(&self.other, &self.to),
+            line,
+            facts,
+            beside: self,
+            said: &self.said,
+            names,
+        };
+        check.open_questions();
+        check.values();
+        check.answers();
+        check.nots();
+        check.listed_names();
+        check.nobody_said();
+        check.limits();
+        check.done()
+    }
+
+    fn soft_places(&self, line: &Text, facts: &[Fact]) -> Vec<bool> {
+        if facts.is_empty() {
+            return Vec::new();
+        }
+        let soft = self.line.soft.get_or_init(|| soft_facts(line));
+        let is_soft = |at: Span| soft.iter().any(|f| overlap(*f, at));
+        facts.iter().map(|f| line.span(f.in_shown).is_some_and(is_soft)).collect()
+    }
+}
+
+/// See [`super::is_same_to_translate`]. Every field that this file reads stands here.
+pub(super) fn is_same(a: &Fact, b: &Fact) -> bool {
+    let asks = |fact: &Fact| fact.state == State::Ask;
+    a.kind == b.kind
+        && a.in_shown == b.in_shown
+        && a.value == b.value
+        && a.unit == b.unit
+        && a.two_meanings == b.two_meanings
+        && a.also == b.also
+        && a.name_id == b.name_id
+        && asks(a) == asks(b)
+        && (!asks(a) || a.readings == b.readings)
 }
 
 struct Check<'a> {
     line: Text<'a>,
     other: Text<'a>,
     facts: &'a [Fact],
-    said: Vec<Piece>,
+    said: &'a [Piece],
+    beside: &'a Beside,
     names: &'a NameList,
     /// What the translation says and no fact has asked for yet.
     spare: Vec<bool>,
@@ -198,7 +268,12 @@ impl Check<'_> {
         let nots = self.facts.iter().enumerate().filter(|(_, f)| f.kind == "not" && !open(f));
         let nots: Vec<(usize, Span)> = nots.filter_map(|(k, f)| Some((k, self.line.span(f.in_shown)?))).collect();
         let is_in = |p: &Piece| nots.iter().find(|(_, at)| at.0 <= p.at.0 && p.at.1 <= at.1).map(|(k, _)| *k);
-        let inside: Vec<(usize, Core)> = if nots.is_empty() { Vec::new() } else { read(&self.line, self.names).into_iter().filter_map(|p| Some((is_in(&p)?, p.core?))).collect() };
+        let inside: Vec<(usize, Core)> = if nots.is_empty() {
+            Vec::new()
+        } else {
+            let pieces = self.beside.line.pieces.get_or_init(|| read(&self.line, self.names));
+            pieces.iter().filter_map(|p| Some((is_in(p)?, p.core.clone()?))).collect()
+        };
         for g in 1..=3 {
             let mut mine: Vec<(usize, Option<Core>)> = (0..self.facts.len())
                 .filter(|k| group(&self.facts[*k].kind) == g && !open(&self.facts[*k]))
@@ -460,9 +535,9 @@ impl Check<'_> {
 
     /// No fact is wrong where a limit is turned round, so the doubt belongs to none.
     fn limits(&mut self) {
-        for (here, there) in ears::turned_limits(&self.line, &self.other) {
-            self.out.keep.push(self.line.slice(self.line.whole(here)));
-            self.nobody(self.other.whole(there));
+        for (here, there) in &self.beside.turned {
+            self.out.keep.push(self.line.slice(self.line.whole(*here)));
+            self.nobody(self.other.whole(*there));
         }
     }
 

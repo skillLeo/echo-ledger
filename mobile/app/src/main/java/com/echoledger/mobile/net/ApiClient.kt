@@ -48,6 +48,12 @@ import com.echoledger.mobile.data.TranscriptViewsDto
 import com.echoledger.mobile.data.UnreadAnswer
 import com.echoledger.mobile.data.UploadState
 import com.echoledger.mobile.data.UsageReport
+import com.echoledger.mobile.madad.agreed.AgreementAddress
+import com.echoledger.mobile.madad.agreed.AgreementPage
+import com.echoledger.mobile.madad.agreed.SavedAgreement
+import com.echoledger.mobile.madad.agreed.ServerAnswer
+import com.echoledger.mobile.readonly.OpenReadOnlyRequest
+import com.echoledger.mobile.readonly.ReadOnlyOpened
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.TimeUnit
@@ -56,6 +62,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
@@ -92,6 +99,9 @@ class AiExportException(val reason: Reason, val serverWords: String? = null) :
 }
 
 const val HTTPS_ONLY = "The server address must use https://"
+
+/** The longest name of a caller the server reads. */
+private const val WHO_NAME = 300
 
 /** The header that tells the server this app's version (it keeps the device's app version up to date). */
 const val APP_VERSION_HEADER = "X-App-Version"
@@ -144,7 +154,9 @@ class ApiClient(
     private val token: String?,
     client: OkHttpClient? = null,
     /** The pairing this client speaks for: its speech tokens and keys carry it, and only its own usage reports go. */
-    val account: com.echoledger.mobile.data.UsageAccount? = null
+    val account: com.echoledger.mobile.data.UsageAccount? = null,
+    /** These sessions were deleted, to Trash or for good: what the phone still keeps for them goes too. */
+    private val deleted: (List<String>) -> Unit = {}
 ) {
     private val base = baseUrl.trimEnd('/')
 
@@ -650,6 +662,12 @@ class ApiClient(
         return call(request("sessions").post(body).build(), CreateSessionResponse.serializer())!!
     }
 
+    /** Opens a call that keeps nothing ("Read only"); [clientRef] is of this one start. */
+    suspend fun openReadOnly(clientRef: String): ReadOnlyOpened {
+        val body = ApiJson.encodeToString(OpenReadOnlyRequest.serializer(), OpenReadOnlyRequest(clientRef)).toRequestBody(jsonType)
+        return call(request("sessions").post(body).build(), ReadOnlyOpened.serializer())!!
+    }
+
     /** Finishes an open session with its artifacts and returns the upload slots (idempotent; since v1.1). */
     suspend fun finishSession(id: String, req: FinishSessionRequest): CreateSessionResponse {
         val body = ApiJson.encodeToString(FinishSessionRequest.serializer(), req).toRequestBody(jsonType)
@@ -826,6 +844,7 @@ class ApiClient(
 
     suspend fun deleteSession(id: String) {
         call(request("sessions/$id").delete().build(), null as KSerializer<Unit>?)
+        deleted(listOf(id))
     }
 
     /** `GET /api/transcripts/{id}/views` (since v1.2): the Show as views and their state. */
@@ -1140,7 +1159,9 @@ class ApiClient(
             put("client_id", clientId?.let { kotlinx.serialization.json.JsonPrimitive(it) } ?: kotlinx.serialization.json.JsonNull)
             label?.let { put("label", it) }
         }.toString().toRequestBody(jsonType)
-        return call(request("sessions/bulk").post(body).build(), BulkAnswer.serializer())!!.changed
+        val changed = call(request("sessions/bulk").post(body).build(), BulkAnswer.serializer())!!.changed
+        if (action == "delete") deleted(ids)
+        return changed
     }
 
     /** `POST /api/sessions/{id}/transcribe` (2.0.0-j): starts the first transcript of an audio-only recording. */
@@ -1298,6 +1319,12 @@ class ApiClient(
     suspend fun projectMembers(clientId: String): ProjectMembersResponse =
         call(request("clients/$clientId/members").get().build(), ProjectMembersResponse.serializer())!!
 
+    /** Whether nobody but our user can open this project. An answer that does not say both of it is no yes. */
+    suspend fun onlyMine(clientId: String): Boolean {
+        val said = call(request("clients/$clientId/members").get().build(), JsonObject.serializer())!!
+        return listOf("people", "links").all { (said[it] as? JsonArray)?.isEmpty() == true }
+    }
+
     /** `GET /api/shares`: every link the person made, a recording's or a project's, newest first (Shared › My links). */
     suspend fun allShares(): ShareListResponse = call(request("shares").get().build(), ShareListResponse.serializer())!!
 
@@ -1443,6 +1470,71 @@ class ApiClient(
         }
         val request = request("madad/facts/${segment(fact)}/answer").post(body.toString().toRequestBody(jsonType)).build()
         call(request, null as KSerializer<Unit>?)
+    }
+
+    /** `GET /api/madad/projects/{project}/sources`: what the file was taught from, the newest first. */
+    suspend fun sources(id: String): com.echoledger.mobile.madad.people.SourcesAnswer = call(
+        request("madad/projects/${segment(id)}/sources").get().build(),
+        com.echoledger.mobile.madad.people.SourcesAnswer.serializer()
+    )!!
+
+    /** `POST …/sources/text`: pasted text as one more source. The same text again within 10 minutes is the same source. */
+    suspend fun addSourceText(id: String, text: String) {
+        val body = buildJsonObject { put("text", text) }.toString().toRequestBody(jsonType)
+        call(request("madad/projects/${segment(id)}/sources/text").post(body).build(), null as KSerializer<Unit>?)
+    }
+
+    /** `POST …/try`: what a call would show if the other side said this. */
+    suspend fun trySentence(id: String, text: String): com.echoledger.mobile.madad.people.Tried {
+        val request = request("madad/projects/${segment(id)}/try").post(sentOnce(buildJsonObject { put("text", text) })).build()
+        return call(request, com.echoledger.mobile.madad.people.Tried.serializer())!!
+    }
+
+    /** `GET …/old-calls`: earlier calls that nobody read, what reading them costs and how far it is. */
+    suspend fun oldCalls(id: String): com.echoledger.mobile.madad.people.OldCalls =
+        call(request(oldCallsPath(id)).get().build(), com.echoledger.mobile.madad.people.OldCallsAnswer.serializer())!!.data
+
+    /** `POST …/old-calls/read`: the yes to exactly these [calls] for this sum. It costs more by now: 409, and nothing is read. */
+    suspend fun readOldCalls(id: String, calls: Int, usd: Double): com.echoledger.mobile.madad.people.OldCalls {
+        val yes = buildJsonObject {
+            put("calls", calls)
+            put("usd", usd)
+        }
+        return toOldCalls(id, "read", yes)
+    }
+
+    /** `POST …/old-calls/stop`: what is read stays. */
+    suspend fun stopOldCalls(id: String): com.echoledger.mobile.madad.people.OldCalls = toOldCalls(id, "stop", buildJsonObject {})
+
+    /** `POST …/old-calls/voice`: which voice of a recording is our user's; [voice] null is "Not sure". */
+    suspend fun myVoice(id: String, recording: String, voice: String?, usd: Double): com.echoledger.mobile.madad.people.OldCalls {
+        val answer = buildJsonObject {
+            put("recording_id", recording)
+            put("voice", voice)
+            put("usd", usd)
+        }
+        return toOldCalls(id, "voice", answer)
+    }
+
+    private fun oldCallsPath(id: String) = "madad/projects/${segment(id)}/old-calls"
+
+    private suspend fun toOldCalls(id: String, what: String, body: JsonObject) = call(
+        request("${oldCallsPath(id)}/$what").post(sentOnce(body)).build(),
+        com.echoledger.mobile.madad.people.OldCallsAnswer.serializer()
+    )!!.data
+
+    /** A body that costs money: where a line breaks after it began to go out, the network code does not send it a second time. */
+    private fun sentOnce(json: JsonObject): okhttp3.RequestBody {
+        val body = json.toString().toRequestBody(jsonType)
+        return object : okhttp3.RequestBody() {
+            override fun contentType() = body.contentType()
+
+            override fun contentLength() = body.contentLength()
+
+            override fun isOneShot() = true
+
+            override fun writeTo(sink: okio.BufferedSink) = body.writeTo(sink)
+        }
     }
 
     // ---- Client workspaces (since 1.4) -------------------------------------------------------------------------
@@ -1657,22 +1749,41 @@ class ApiClient(
 
     /**
      * `POST /api/madad/calls/{session}/ticket` (docs/MADAD_API.md): the ticket that lets this call's sound be checked, and
-     * the server's own time in the answer (this phone's clock may be hours out). Each language only when it is known.
+     * the server's own time in the answer (this phone's clock may be hours out). Each language only when it is known, and
+     * whose file it is only when our user picked.
      */
     suspend fun callTicket(
         session: String,
         me: String? = null,
-        them: String? = null
+        them: String? = null,
+        person: com.echoledger.mobile.madad.relay.Person = com.echoledger.mobile.madad.relay.Person.AsBefore
     ): Pair<com.echoledger.mobile.madad.relay.CallTicketAnswer, Long?> = withContext(Dispatchers.IO) {
         val langs = buildJsonObject {
             me?.let { put("me", it) }
             them?.let { put("them", it) }
         }
-        val body = jsonBody { if (langs.isNotEmpty()) put("langs", langs) }
+        val body = jsonBody {
+            when (person) {
+                com.echoledger.mobile.madad.relay.Person.AsBefore -> Unit
+                com.echoledger.mobile.madad.relay.Person.Nobody -> put("file_id", JsonNull)
+                is com.echoledger.mobile.madad.relay.Person.Is -> put("file_id", person.id)
+            }
+            if (langs.isNotEmpty()) put("langs", langs)
+        }
         liveHttp.newCall(request("madad/calls/${segment(session)}/ticket").post(body).build()).execute().use { resp ->
             val ticket = parse(resp, com.echoledger.mobile.madad.relay.CallTicketAnswer.serializer())!!
             ticket to resp.headers.getDate("Date")?.time
         }
+    }
+
+    /** `POST /api/madad/calls/who` (docs/MADAD_API.md): whose file the call may belong to. In the body, so no log has a name. */
+    suspend fun callWho(name: String?, app: String?): com.echoledger.mobile.madad.call.WhoAnswer {
+        val body = buildJsonObject {
+            name?.let { put("name", it.take(WHO_NAME)) }
+            app?.let { put("app", it) }
+        }
+        val asked = request("madad/calls/who").post(body.toString().toRequestBody(jsonType)).build()
+        return call(asked, com.echoledger.mobile.madad.call.WhoAnswer.serializer())!!
     }
 
     /** `POST /api/madad/calls/{session}/ear1` (docs/MADAD_API.md): this call's streams with their translation. */
@@ -1680,6 +1791,33 @@ class ApiClient(
         request("madad/calls/${segment(session)}/ear1").post(body.toString().toRequestBody(jsonType)).build(),
         SttTokenResponse.serializer()
     )!!
+
+    /** `PUT /api/madad/calls/{session}/lines` (docs/MADAD_API.md): the last record of every line of a call that is over. */
+    suspend fun callLines(session: String, body: String) {
+        call(request("madad/calls/${segment(session)}/lines").put(body.toRequestBody(jsonType)).build(), null as KSerializer<Unit>?)
+    }
+
+    /** `GET /api/madad/calls/{session}/agreement` (docs/MADAD_API.md): what both sides agreed in this call; null: nothing is saved. */
+    internal suspend fun callAgreement(session: String): SavedAgreement? = try {
+        call(
+            request("madad/calls/${segment(session)}/agreement").get().build(),
+            ServerAnswer.serializer(SavedAgreement.serializer())
+        )!!.data
+    } catch (e: ApiException) {
+        if (e.status == 404) null else throw e
+    }
+
+    /** `GET /api/madad/agreements/{agreement}/links`: whether the client's page is open, and what came back. */
+    internal suspend fun agreementPage(agreement: String): AgreementPage = call(
+        request("madad/agreements/${segment(agreement)}/links").get().build(),
+        ServerAnswer.serializer(AgreementPage.serializer())
+    )!!.data
+
+    /** `POST /api/madad/agreements/{agreement}/links`: an address for the client. The same [press] asked again gets the same one. */
+    internal suspend fun agreementAddress(agreement: String, press: String): AgreementAddress = call(
+        request("madad/agreements/${segment(agreement)}/links").post(jsonBody { put("client_ref", press) }).build(),
+        ServerAnswer.serializer(AgreementAddress.serializer())
+    )!!.data
 
     /** `POST /api/assist/sessions/{id}/turns`: final turns in a batch (a repeated `client_ref` is ignored). */
     suspend fun assistTurns(id: String, rows: List<com.echoledger.mobile.assist.TurnRow>) {
@@ -1991,6 +2129,7 @@ class ApiClient(
     /** `DELETE /api/bin/{id}` (since v1.1): erase now instead of when Trash time ends. */
     suspend fun eraseFromBin(id: String) {
         call(request("bin/$id").delete().build(), null as KSerializer<Unit>?)
+        deleted(listOf(id))
     }
 
     /** `GET /api/storage` (since v1.1): the storage meter. */
@@ -2067,7 +2206,7 @@ class ApiClient(
     }
 
     /** `POST /api/vocabulary/replacements` (since v1.1): "Always write [from] as [to]" as whole words, for the project. */
-    suspend fun addReplacement(from: String, to: String, clientId: String?) {
+    suspend fun addReplacement(from: String, to: String, clientId: String?): com.echoledger.mobile.data.ReplacementSavedDto {
         val body = buildJsonObject {
             put("from", from)
             put("to", to)
@@ -2075,7 +2214,7 @@ class ApiClient(
             put("whole_word", true)
             clientId?.let { put("client_id", it) }
         }.toString().toRequestBody(jsonType)
-        call(request("vocabulary/replacements").post(body).build(), null as KSerializer<Unit>?)
+        return call(request("vocabulary/replacements").post(body).build(), com.echoledger.mobile.data.ReplacementSavedDto.serializer())!!
     }
 
     // ---- Account and security from the apps (contract 2.0.0-l) -------------------------------------------------

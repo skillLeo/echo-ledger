@@ -67,7 +67,13 @@ class CallAiSteps extends Page
     ];
 
     /** The fields of a row, as the form and the log name them. */
-    private const FIELDS = ['on', 'seconds', 'asks', 'cents'];
+    private const FIELDS = ['on', 'seconds', 'asks', 'cents', 'fast'];
+
+    /** The switch for the fast way of a kind that has one (AiSteps::FAST), and what it costs. */
+    public const FAST = [
+        'name' => 'Fast mode',
+        'help' => 'Off: the usual price. On: the sentence comes sooner and costs twice as much, so the money of a call is used up after half as many.',
+    ];
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedChatBubbleBottomCenterText;
 
@@ -90,7 +96,7 @@ class CallAiSteps extends Page
      * What the page showed when it was opened: only what was changed here is written, so that an open page never brings back
      * what somebody else switched off in the meantime.
      *
-     * @var array<string, array{on: bool, seconds: float|null, asks: int|null, cents: int|null}>
+     * @var array<string, array{on: bool, seconds: float|null, asks: int|null, cents: int|null, fast?: bool}>
      */
     #[Locked]
     public array $shown = [];
@@ -165,7 +171,7 @@ class CallAiSteps extends Page
             app(AuditLog::class)->record('settings_changed', $by, null, 'AI in calls: '.self::IN_CALLS['name'].($inCalls ? ' off → on' : ' on → off'));
         }
         foreach ($rows as $id => $row) {
-            $steps->set($id, $row['on'], (int) round($row['seconds'] * 1000), (int) $row['asks'], (int) $row['cents'], $by);
+            $steps->set($id, $row['on'], (int) round($row['seconds'] * 1000), (int) $row['asks'], (int) $row['cents'], $by, $row['fast'] ?? false);
             // A line for each kind, right after it is saved: all of them in one are longer than a line of the log can be.
             app(AuditLog::class)->record('settings_changed', $by, null, 'AI in calls: '.($steps->row($id)['name'] ?? $id).' '.self::change($were[$id], $row));
         }
@@ -189,7 +195,7 @@ class CallAiSteps extends Page
         ]);
     }
 
-    /** @param  array<string, array{on: bool, seconds: float|null, asks: int|null, cents: int|null}>  $rows */
+    /** @param  array<string, array{on: bool, seconds: float|null, asks: int|null, cents: int|null, fast?: bool}>  $rows */
     private static function money(array $rows): string
     {
         return 'US$'.number_format(array_sum(array_column($rows, 'cents')) / 100, 2);
@@ -213,6 +219,7 @@ class CallAiSteps extends Page
                 ->suffix('seconds')->numeric()->step(0.1)->required()->minValue(AiSteps::MIN_MS / 1000)->maxValue(AiSteps::longest($id) / 1000),
             TextInput::make("asks.{$id}.asks")->label(self::labels($id)['most_asks'])->integer()->required()->minValue(1)->maxValue(AiSteps::MAX_ASKS),
             TextInput::make("asks.{$id}.cents")->label(self::labels($id)['most_cents'])->suffix('US cents')->integer()->required()->minValue(1)->maxValue(AiSteps::MAX_CENTS),
+            ...(in_array($id, AiSteps::FAST, true) ? [Toggle::make("asks.{$id}.fast")->label(self::FAST['name'])->helperText(self::FAST['help'])->columnSpanFull()] : []),
             Text::make(fn (AiSteps $steps): string => self::changed($steps->row($id) ?? []))
                 ->visible(fn (AiSteps $steps): bool => ($steps->row($id)['at'] ?? null) !== null)->columnSpanFull(),
         ]);
@@ -251,16 +258,20 @@ class CallAiSteps extends Page
     /**
      * What a row was and what it is now, for the log: "on → off, 1.2 s, 1000 → 800 questions, 15 cents".
      *
-     * @param  array{on: bool, seconds: float|null, asks: int|null, cents: int|null}  $was
-     * @param  array{on: bool, seconds: float|null, asks: int|null, cents: int|null}  $is
+     * @param  array{on: bool, seconds: float|null, asks: int|null, cents: int|null, fast?: bool}  $was
+     * @param  array{on: bool, seconds: float|null, asks: int|null, cents: int|null, fast?: bool}  $is
      */
     private static function change(array $was, array $is): string
     {
         $said = static fn (array $row): array => ['on' => $row['on'] ? 'on' : 'off', 'seconds' => $row['seconds'] ?? 'none', 'asks' => $row['asks'] ?? 'none', 'cents' => $row['cents'] ?? 'none'];
+        $fast = [$was['fast'] ?? false, $is['fast'] ?? false];
         [$was, $is] = [$said($was), $said($is)];
         $parts = [];
         foreach (['on' => '', 'seconds' => ' s', 'asks' => ' questions', 'cents' => ' cents'] as $field => $unit) {
             $parts[] = ($was[$field] === $is[$field] ? '' : "{$was[$field]} → ").$is[$field].$unit;
+        }
+        if ($fast[0] || $fast[1]) {
+            $parts[] = 'fast mode '.($fast[0] === $fast[1] ? 'on' : ($fast[1] ? 'off → on' : 'on → off'));
         }
 
         return implode(', ', $parts);
@@ -280,7 +291,7 @@ class CallAiSteps extends Page
 
     /**
      * @param  array<string, mixed>  $row
-     * @return array{on: bool, seconds: float|null, asks: int|null, cents: int|null}
+     * @return array{on: bool, seconds: float|null, asks: int|null, cents: int|null, fast?: bool}
      */
     private static function typed(array $row): array
     {
@@ -291,6 +302,7 @@ class CallAiSteps extends Page
             'seconds' => $number('seconds'),
             'asks' => $number('asks') === null ? null : (int) $number('asks'),
             'cents' => $number('cents') === null ? null : (int) $number('cents'),
+            ...(array_key_exists('fast', $row) ? ['fast' => (bool) $row['fast']] : []),
         ];
     }
 
@@ -305,7 +317,7 @@ class CallAiSteps extends Page
     /**
      * The row [$id] as it is saved now, with the usual numbers where it has none. With one out of its range it is off, as for calls.
      *
-     * @return array{on: bool, seconds: float|null, asks: int|null, cents: int|null}
+     * @return array{on: bool, seconds: float|null, asks: int|null, cents: int|null, fast?: bool}
      */
     private static function saved(string $id, AiSteps $steps): array
     {
@@ -313,7 +325,8 @@ class CallAiSteps extends Page
         $usual = $steps->usual($id);
         $ms = $row['timeout_ms'] ?? $usual['timeout_ms'];
 
-        return self::typed(['on' => $row['on'] && self::outOfRange($id, $steps) === [], 'seconds' => $ms === null ? null : $ms / 1000, 'asks' => $row['most_asks'] ?? $usual['most_asks'], 'cents' => $row['most_cents'] ?? $usual['most_cents']]);
+        return self::typed(['on' => $row['on'] && self::outOfRange($id, $steps) === [], 'seconds' => $ms === null ? null : $ms / 1000, 'asks' => $row['most_asks'] ?? $usual['most_asks'], 'cents' => $row['most_cents'] ?? $usual['most_cents'],
+            ...(in_array($id, AiSteps::FAST, true) ? ['fast' => $row['fast']] : [])]);
     }
 
     private function fillForm(AiSteps $steps): void

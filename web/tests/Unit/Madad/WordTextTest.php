@@ -13,64 +13,12 @@ use App\Services\Madad\Facts\Gates;
 use App\Services\Madad\Facts\Line;
 use App\Services\Madad\Reading\DocumentLines;
 
+require_once __DIR__.'/Support/office_files.php';
+
 /*
 | A Word file as a person sees it (MM-03d): words that are not on the page are not in its lines, and a line the page may
 | show in another way is not sure. Every file here is written part by part, as somebody who wants to cheat would do it.
 */
-
-const WORD_SPACE = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
-const WORD_LINKS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
-
-/**
- * A Word file with this body; [$parts] are its other parts (styles, theme, numbering, header …) by the kind of their link.
- *
- * @param  array<string, string>  $parts
- * @param  array<string, string>  $more  parts by their full name, over the usual ones
- */
-function wordFile(string $body, array $parts = [], array $more = []): string
-{
-    $spaces = 'xmlns:w="'.WORD_SPACE.'" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"'
-        .' xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:w10="urn:schemas-microsoft-com:office:word"'
-        .' xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml" xmlns:w15="http://schemas.microsoft.com/office/word/2012/wordml" xmlns:x="urn:nobody"';
-    $links = static fn (array $of): string => '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'.implode('', array_map(
-        static fn (string $kind, string $target): string => '<Relationship Id="'.$kind.'" Type="'.WORD_LINKS.'/'.$kind.'" Target="'.$target.'"/>', array_keys($of), $of)).'</Relationships>';
-    $files = ['_rels/.rels' => $links(['officeDocument' => 'word/document.xml']), 'word/document.xml' => "<w:document {$spaces}>".(str_contains($body, '<w:body') ? $body : "<w:body>{$body}</w:body>").'</w:document>',
-        'word/_rels/document.xml.rels' => $links(array_combine(array_keys($parts), array_map(static fn (string $kind): string => $kind.'.xml', array_keys($parts))))];
-    $roots = ['styles' => 'w:styles', 'settings' => 'w:settings', 'fontTable' => 'w:fonts', 'theme' => 'a:theme', 'numbering' => 'w:numbering', 'header' => 'w:hdr', 'footer' => 'w:ftr'];
-    foreach ($parts as $kind => $part) {
-        $files["word/{$kind}.xml"] = "<{$roots[$kind]} {$spaces}>{$part}</{$roots[$kind]}>";
-    }
-    $path = (string) tempnam(sys_get_temp_dir(), 'word-test-');
-    $zip = new ZipArchive;
-    $zip->open($path, ZipArchive::OVERWRITE);
-    foreach ([...$files, ...$more] as $name => $part) {
-        $zip->addFromString($name, $part);
-    }
-    $zip->close();
-    $bytes = (string) file_get_contents($path);
-    unlink($path);
-
-    return $bytes;
-}
-
-/** A run of letters with this look. */
-function wordRun(string $text, string $look = ''): string
-{
-    return '<w:r>'.($look === '' ? '' : "<w:rPr>{$look}</w:rPr>").'<w:t xml:space="preserve">'.$text.'</w:t></w:r>';
-}
-
-function wordParagraph(string $runs, string $look = ''): string
-{
-    return '<w:p>'.($look === '' ? '' : "<w:pPr>{$look}</w:pPr>").$runs.'</w:p>';
-}
-
-/** A table: rows of cells, each cell with what stands before its words (`tcPr`) when it is a list of two. */
-function wordTable(array $rows, string $look = ''): string
-{
-    $cell = static fn (string|array $cell): string => '<w:tc>'.(is_array($cell) ? "<w:tcPr>{$cell[1]}</w:tcPr>".$cell[0] : wordParagraph(wordRun($cell))).'</w:tc>';
-
-    return "<w:tbl><w:tblPr>{$look}</w:tblPr>".implode('', array_map(static fn (array $row): string => '<w:tr>'.implode('', array_map($cell, $row)).'</w:tr>', $rows)).'</w:tbl>';
-}
 
 /** @return list<string> the lines of a file, a "?" behind each that is not sure */
 function wordLines(string $bytes): array
@@ -194,6 +142,10 @@ it('lets a numbered line wait when its number can be read with its words', funct
     'a dot of a font of signs' => ["<w:numFmt w:val=\"bullet\"/><w:lvlText w:val=\"\u{F0B7}\"/><w:rPr><w:rFonts w:ascii=\"Symbol\" w:hAnsi=\"Symbol\"/></w:rPr>", true],
     'the same in a font of letters' => ["<w:numFmt w:val=\"bullet\"/><w:lvlText w:val=\"\u{F0B7}\"/>", false],
     'nothing' => ['<w:suff w:val="nothing"/><w:lvlText w:val=""/>', true],
+    'a count that shows nothing, as LibreOffice writes it into every file' => ['<w:start w:val="1"/><w:numFmt w:val="none"/><w:suff w:val="nothing"/><w:lvlText w:val="%1"/><w:lvlJc w:val="left"/>', true],
+    'the count of another level behind one that shows nothing' => ['<w:numFmt w:val="none"/><w:suff w:val="nothing"/><w:lvlText w:val="%2"/>', false],
+    'words around a count that shows nothing' => ['<w:numFmt w:val="none"/><w:suff w:val="nothing"/><w:lvlText w:val="1%1"/>', false],
+    'a count that shows nothing, in a list that shows all counts in digits' => ['<w:isLgl/><w:numFmt w:val="none"/><w:suff w:val="nothing"/><w:lvlText w:val="%1"/>', false],
     'a 1 right before the number' => ['<w:lvlText w:val="%1"/><w:suff w:val="nothing"/>', false],
     'a 1 and a space before it' => ['<w:lvlText w:val="%1"/><w:suff w:val="space"/>', false],
     'a point right before it' => ['<w:lvlText w:val="%1."/><w:suff w:val="nothing"/>', false],
@@ -505,4 +457,38 @@ it('reads a book in a moment', function () {
 
     // (More time than usual: what counts here is the work, not how busy the machine is.)
     expect(WordText::read($bytes, 120.0)->lines)->toHaveCount(20_000)->and($used() - $from)->toBeLessThan(5.0);
+});
+
+it('trusts a count that shows nothing only where it stands for its own level', function (string $lists, bool $sure) {
+    $numbered = '<w:numPr><w:ilvl w:val="1"/><w:numId w:val="1"/></w:numPr>';
+
+    expect(wordLines(wordFile(wordParagraph(wordRun('5,000 SAR'), $numbered), ['numbering' => $lists])))->toBe(['5,000 SAR'.($sure ? '' : ' ?')]);
+})->with(function () {
+    $none = static fn (string $at, string $text): string => "<w:lvl w:ilvl=\"{$at}\"><w:numFmt w:val=\"none\"/><w:suff w:val=\"nothing\"/><w:lvlText w:val=\"{$text}\"/></w:lvl>";
+    $list = static fn (string $levels, string $change = ''): string => "<w:abstractNum w:abstractNumId=\"0\">{$levels}</w:abstractNum><w:num w:numId=\"1\"><w:abstractNumId w:val=\"0\"/>{$change}</w:num>";
+    $one = '<w:lvl w:ilvl="0"><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/></w:lvl>';
+
+    return [
+        'its own' => [$list($one.$none('1', '%2')), true],
+        // Word would show the count of the first level right before the price: 15,000.
+        'the first level\'s, put in place of the second' => [$list($one.$none('1', '%2'), '<w:lvlOverride w:ilvl="1">'.$none('0', '%1').'</w:lvlOverride>'), false],
+        'a level that is no number' => [$list($one.$none('1x', '%2')), false],
+        'none told' => [$list($one.str_replace(' w:ilvl=""', '', $none('', '%0'))), false],
+    ];
+});
+
+it('reads a real letter of LibreOffice, with a logo, a page number, a dark head of a table and lists, and lets nothing in it wait', function () {
+    $letter = (string) base64_decode((string) file_get_contents(dirname(__DIR__, 2).'/Fixtures/madad/office/libreoffice-letter.docx.base64'), true);
+
+    $lines = DocumentLines::ofWord(WordText::read($letter));
+
+    expect(array_map(static fn (Line $line): array => [$line->text, $line->numbers], $lines))->toBe([
+        ['Offer for the shop', []],
+        ['The website is 5,000 riyals and the app is 3,000 riyals.', [5000, 3000]],
+        ['Service | Price in riyals | Ready', []],
+        ['Service: Website | Price in riyals: 5,000 | Ready: 15 January 2027', [5000, '15-1']],
+        ['Service: Logo | Price in riyals: 750 | Ready: 1 February 2027', [750, '1-2']],
+        ['Delivery takes 30 days', [30]],
+        ['Half is paid first: 2,500 riyals', [2500]],
+    ]);
 });

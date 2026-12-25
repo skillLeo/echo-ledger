@@ -54,6 +54,7 @@ import com.echoledger.mobile.data.SegmentDto
 import com.echoledger.mobile.data.TranscriptDto
 import com.echoledger.mobile.data.TranscriptViewsDto
 import com.echoledger.mobile.data.ViewCheckDto
+import com.echoledger.mobile.ui.LocalPeopleNames
 import com.echoledger.mobile.ui.MainViewModel
 import com.echoledger.mobile.ui.RecordingPlayerState
 import com.echoledger.mobile.ui.ShowAs
@@ -506,6 +507,7 @@ private fun V2RecordingPage(
         )
     }
     // Edit line (the computer's Edit text), then "Always write X as Y" for the project, else new words for the vocabulary.
+    val people = LocalPeopleNames.current
     editing?.let { line ->
         val before = line.segment.text
         var saving by remember(line) { mutableStateOf(false) }
@@ -525,7 +527,7 @@ private fun V2RecordingPage(
                     if (editing == line) editing = null
                     page.takeChanged(edited)
                     learn = edited.learn
-                    val offered = com.echoledger.mobile.core.VocabularyTerms.newTerms(before, words)
+                    val offered = com.echoledger.mobile.core.VocabularyTerms.newTerms(before, words, neverNumbers = people)
                     vocabulary = if (edited.learn.isEmpty()) offered else emptyList()
                     say(res.getString(R.string.v2_line_saved))
                 }
@@ -537,9 +539,7 @@ private fun V2RecordingPage(
             learn = learn.drop(1)
             if (yes) {
                 scope.launch {
-                    if (vm.addReplacement(offer.from, offer.to, offer.clientId)) {
-                        say(res.getString(R.string.v2_line_learned, offer.clientName.orEmpty(), offer.to))
-                    }
+                    vm.addReplacement(offer.from, offer.to, offer.clientId)?.let { say(learnedLine(res, offer, it, people)) }
                 }
             }
         }
@@ -549,7 +549,7 @@ private fun V2RecordingPage(
             scope.launch {
                 if (vm.addToVocabulary(term, item.client?.id)) {
                     vocabulary = vocabulary - term
-                    say(res.getString(R.string.v2_vocab_added, term))
+                    say(if (people) keptLine(res, term, item.client?.name) else res.getString(R.string.v2_vocab_added, term))
                 }
             }
         }, onDismiss = { vocabulary = emptyList() })

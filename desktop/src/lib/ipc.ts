@@ -3159,6 +3159,10 @@ export const api = {
   deletePersonRule: (id: string, rule: string) => invoke<unknown>("person_rule_delete", { id, rule }),
   /** What a call would show if they said this: a card, or that it stays quiet. */
   trySentence: (id: string, text: string) => invoke<unknown>("person_try", { id, text }),
+  /** Whether that was good: `check` is the number of the check that spoke, 0 when none did. No word goes with it. */
+  rateTry: (id: string, check: number, good: boolean) => invoke<unknown>("person_try_rate", { id, check, good }),
+  /** One more text to learn from, read as a document is. */
+  addPersonText: (id: string, text: string) => invoke<unknown>("person_text_add", { id, text }),
   oldCalls: (id: string) => invoke<unknown>("old_calls", { id }),
   readOldCalls: (id: string, calls: number, usd: number) => invoke<unknown>("old_calls_read", { id, calls, usd }),
   stopOldCalls: (id: string) => invoke<unknown>("old_calls_stop", { id }),
@@ -3182,8 +3186,11 @@ export const api = {
   /** The call notes of a recording, or null when none were written. */
   sessionNotes: (id: string) => invoke<{ data: CallNotes } | null>("session_notes", { id }),
   writeSessionNotes: (id: string, language: AnswerLanguage | null = null) => invoke<{ data: CallNotes }>("session_notes_write", { id, language }),
-  /** "Always write `from` as `to`" (for the client, or every recording when null). */
-  addReplacement: (from: string, to: string, clientId: string | null) => invoke<{ replacements: unknown[] }>("vocabulary_replace_add", { from, to, clientId }),
+  /**
+   * "Always write `from` as `to`" (for the client, or every recording when null). `remembered` comes while md_people is on:
+   * the name is also among the person's own words, or those are full; null: it is no name.
+   */
+  addReplacement: (from: string, to: string, clientId: string | null) => invoke<{ replacements: unknown[]; remembered?: "listed" | "full" | null }>("vocabulary_replace_add", { from, to, clientId }),
   /** Accepts or dismisses a suggested fix; the answer is the transcript. */
   decideSuggestion: (id: string, suggestion: number, accept: boolean) => invoke<TranscriptDetail>("transcript_suggestion", { id, suggestion, accept }),
   /** The window's interactive parts in physical pixels, and the device pixel ratio they were measured at (the core
@@ -3605,6 +3612,8 @@ export const api = {
   madadWhereSet: (file: string, country: string | null, city: string | null) => invoke<unknown>("madad_where_set", { file, country, city }),
   /** Who may be on the call that runs: at most two files, a question and never an answer. */
   madadWho: () => invoke<unknown>("madad_who"),
+  /** Which of two values for one topic is right; null: later. */
+  madadWhich: (topic: string, fact: string | null) => invoke<unknown>("madad_which", { topic, fact }),
   /** The question of the page after a call: other people can see the file that was picked, so the call is not in it yet. Null: nothing to
    *  ask. `was`: where it is now. `people` null: the server cannot say how many. */
   madadFiling: (call: string) => invoke<{ id: number; file: string; was: string | null; people: number | null; link: boolean } | null>("madad_filing", { call }),
@@ -3613,6 +3622,10 @@ export const api = {
   madadFileNow: (call: string, ask: number) => invoke<boolean>("madad_file_now", { call, ask }),
   /** "Open recording" on the page after a call: the main window comes to the front with it, also while it still waits on this computer. */
   madadOpenRecording: (call: string) => invoke<void>("madad_open_recording", { call }),
+  /** The two languages of the call that runs. Null: another call runs, or none, so nothing can be changed. */
+  madadLanguages: (call: string) => invoke<CallLanguages | null>("madad_languages", { call }),
+  /** Other languages for it, while it goes on. Answers once the captions go on in them; refused, the ones before go on. */
+  madadLanguagesSet: (call: string, me: string, them: string | null) => invoke<void>("madad_languages_set", { call, me, them }),
   /** "Open the full file": the main window comes to the front with that person or project. */
   madadOpenFile: (file: string) => invoke<void>("madad_open_file", { file }),
   /** Which voices of the call that runs are switched off: recorded, and neither written nor checked. With a `voice` that one goes off or on first. */
@@ -3768,6 +3781,9 @@ export interface HearReady {
   device?: string;
 }
 
+/** The languages of a call: what our user speaks and reads, what the other side speaks (null: nobody has said it), and what each can be
+ * changed to. `heard`: nobody has said what they speak, it was heard. */
+export interface CallLanguages { me: string; them: string | null; choices: string[]; heard?: boolean }
 export interface HeadsetAnswer {
   device: string;
   headset: boolean;

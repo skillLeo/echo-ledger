@@ -240,9 +240,17 @@ struct Live {
     /// Its sockets still open, every run of the chain's, to wait for its own last turns ([`Closing`]).
     open: Arc<RunOpen>,
     chain: Arc<handover::Chain>,
+    /// How its runs are asked for, and the sign-in of its first token: another language opens the next one at once.
+    spec: RunSpec,
+    sign_in: crate::owner::SignIn,
 }
 
 impl Live {
+    /// The run of its chain that hears now (none: it has not started yet, or it broke and the stream opens another).
+    fn hearing(&self) -> Option<Arc<handover::Run>> {
+        self.runs.iter().find(|run| self.chain.is_current(run.serial) && run.hears()).cloned()
+    }
+
     /// Asks every socket of every listed run to terminate (they flush their final turn first).
     fn stop(self) {
         for run in self.runs {
@@ -422,6 +430,8 @@ struct RunSpec {
     heard: Option<heard::Recording>,
     /// Its sound, kept while no stream hears it (only with `heard`).
     kept: Option<Arc<kept::Kept>>,
+    /// Another language was picked: this one run is translated as these say. The call itself says so only once it hears.
+    anew: Option<heard::Languages>,
 }
 
 impl RunSpec {
@@ -445,7 +455,10 @@ impl RunSpec {
     async fn translated_grants(&self) -> Option<AppResult<Granted>> {
         let heard = self.heard.as_ref()?;
         let session = self.token_session.clone()?;
-        let sides = heard.translated(&self.channels, Instant::now())?;
+        let sides = match &self.anew {
+            Some(languages) => heard.sides(languages, &self.channels),
+            None => heard.translated(&self.channels, Instant::now())?,
+        };
         let state = self.app.state::<crate::AppState>();
         let (api, sign_in) = state.api_signed_in().ok()?;
         let file = state.settings().client_id.clone();
@@ -494,7 +507,7 @@ impl RunSpec {
         let open = Arc::new(RunOpen::default());
         let start = Instant::now();
         let timelines: Vec<_> = granted.grants.iter().map(|(channel, _)| (*channel, handover::Timeline::new(base_offset_ms, start))).collect();
-        let provider = granted.provider.clone();
+        let (provider, sign_in) = (granted.provider.clone(), granted.sign_in.clone());
         let run = self.spawn_run(granted, chain.clone(), true, &timelines, names, open.clone(), asked_at);
         let mut senders = Vec::new();
         let mut relays = Vec::new();
@@ -507,13 +520,13 @@ impl RunSpec {
         }
         chain.set_relays(relays);
         let generation = self.hooks.as_ref().map_or(0, |h| h.generation);
-        (senders, Live { runs: vec![run], provider, generation, open, chain })
+        (senders, Live { runs: vec![run], provider, generation, open, chain, spec: self.clone(), sign_in })
     }
 
     /// Hands the chain's first run over before its grant runs out, and every run after it in its turn (`handover`).
     fn hand_over(&self, live: &Live, sign_in: crate::owner::SignIn) {
         let Some(run) = live.runs.first().cloned() else { return };
-        let opener = Arc::new(AppOpener { spec: self.clone(), open: live.open.clone(), sign_in });
+        let opener = Arc::new(AppOpener { spec: self.clone(), open: live.open.clone(), sign_in, anew: Mutex::default() });
         handover::spawn_hand_over(opener, run, one_stream::HandoverTiming::GRANTS, latency::enabled());
     }
 
@@ -731,6 +744,8 @@ struct AppOpener {
     /// The sign-in the chain's first token was asked for in: a token of another sign-in takes over only for the same
     /// known account ([`still_theirs`]).
     sign_in: crate::owner::SignIn,
+    /// What the next run is asked for with, once ([`RunSpec::anew`]).
+    anew: Mutex<Option<heard::Languages>>,
 }
 
 impl AppOpener {
@@ -749,7 +764,8 @@ impl AppOpener {
 
 impl handover::Opener for AppOpener {
     fn open_next(&self, run: &Arc<handover::Run>) -> futures_util::future::BoxFuture<'static, Result<Arc<handover::Run>, String>> {
-        let (spec, open, sign_in, run) = (self.spec.clone(), self.open.clone(), self.sign_in.clone(), run.clone());
+        let (mut spec, open, sign_in, run) = (self.spec.clone(), self.open.clone(), self.sign_in.clone(), run.clone());
+        spec.anew = self.anew.lock().unwrap_or_else(|p| p.into_inner()).take();
         Box::pin(async move {
             let names = spec.names();
             let asked_at = Instant::now();
@@ -776,7 +792,10 @@ impl handover::Opener for AppOpener {
     }
 
     fn took_over(&self, next: &handover::Run) {
-        self.with_live(&next.chain, |live| live.provider = Some(next.provider.clone()).filter(|p| !p.is_empty()));
+        self.with_live(&next.chain, |live| {
+            live.provider = Some(next.provider.clone()).filter(|p| !p.is_empty());
+            live.spec.language.clone_from(&self.spec.language);
+        });
     }
 
     fn until_early(&self, run: &Arc<handover::Run>) -> futures_util::future::BoxFuture<'static, ()> {
@@ -855,6 +874,7 @@ impl LiveCaptions {
             terms: self.terms.clone(),
             heard,
             kept: None,
+            anew: None,
         }
     }
 
@@ -972,16 +992,37 @@ impl LiveCaptions {
         Ok(senders)
     }
 
+    /// The captions of `recording` go on in `language` from the next pause between words, without a gap: the next run is
+    /// opened at once, and the one that hears now goes on until then. `languages`: what a call that is translated is
+    /// translated into from there. `None`: nothing hears it at this moment (captions are off, or only start), so there is
+    /// nothing to hand over. Err: the next run could not be opened, and the one that hears goes on.
+    pub async fn speaks(&self, recording: &str, language: Option<String>, languages: Option<heard::Languages>) -> Result<Option<handover::Changed>, String> {
+        let (chain, opener) = {
+            let live = self.live.lock().unwrap_or_else(|p| p.into_inner());
+            let of_call = |live: &&Live| live.spec.use_case == "live_captions" && live.spec.record_turns.as_deref() == Some(recording) && live.hearing().is_some();
+            let Some(live) = live.as_ref().filter(of_call) else { return Ok(None) };
+            let is_translated = live.spec.heard.as_ref().is_some_and(|heard| heard.translated(&live.spec.channels, Instant::now()).is_some());
+            let spec = RunSpec { language, ..live.spec.clone() };
+            let opener = AppOpener { spec, open: live.open.clone(), sign_in: live.sign_in.clone(), anew: Mutex::new(languages.filter(|_| is_translated)) };
+            (live.chain.clone(), Arc::new(opener))
+        };
+        let current = {
+            let (live, chain) = (self.live.clone(), chain.clone());
+            move || live.lock().unwrap_or_else(|p| p.into_inner()).as_ref().filter(|live| Arc::ptr_eq(&live.chain, &chain)).and_then(Live::hearing)
+        };
+        handover::hand_over_now(opener, chain, current, handover::NowTiming::LANGUAGE, one_stream::HandoverTiming::GRANTS, latency::enabled()).await.map(Some)
+    }
+
     /// The kept sound of `recording` for `spec`'s runs, when the words behind its captions are kept too, and the senders
     /// the capture has for it: those of its stream before, or new ones from `at_ms` on.
     fn kept_call(&self, app: &AppHandle, spec: &mut RunSpec, recording: &str, at_ms: u64) -> Option<[UnboundedSender<Vec<u8>>; 2]> {
         let mut call = self.kept.lock().unwrap_or_else(|p| p.into_inner());
-        if spec.heard.is_none() {
+        let Some(heard) = &spec.heard else {
             *call = None;
             return None;
-        }
+        };
         if call.as_ref().is_none_or(|call| call.kept.recording() != recording) {
-            let kept = Arc::new(kept::Kept::new(recording, at_ms));
+            let kept = Arc::new(kept::Kept::new(recording, at_ms).measured_by(heard.sounds().clone()));
             let inputs = [Channel::Mic, Channel::System].map(|channel| {
                 let app = app.clone();
                 kept.feed(channel, move || app.state::<crate::AppState>().stream.call_wants())

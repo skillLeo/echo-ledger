@@ -13,6 +13,7 @@
 //! - [`hear`]: "Hear it", the sound of a proof.
 //! - [`after`]: what the pages before and after a call ask the server for, and who the call is with.
 //! - [`filing`]: the call is saved in that person's file.
+//! - [`languages`]: another language in the middle of a call.
 //! - [`share_card`]: the card of an agreement on its way to the other side.
 //!
 //! With the switch off ([`FLAG`]) nothing of this is there: no thread, no queue, nobody listens, and both commands do
@@ -28,16 +29,18 @@ pub mod desk;
 pub mod door;
 pub mod filing;
 pub mod hear;
+pub mod languages;
 pub mod last_records;
 pub mod link;
 pub mod piece;
 pub mod recorded;
 pub mod relay;
 pub mod share_card;
+pub mod speaks;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use madad_record::output::Message;
 use madad_record::record::Captions;
@@ -57,6 +60,7 @@ use call::Calls;
 use desk::Desk;
 use door::{Door, Order, Reader, Told};
 use recorded::{Recorded, Time};
+use speaks::Watch;
 
 /// The switch of the call window: its record is there exactly as long as the window can be.
 pub const FLAG: &str = "md_window";
@@ -65,6 +69,7 @@ pub const FLAG: &str = "md_window";
 struct Runs {
     door: Door,
     calls: Arc<Calls>,
+    languages: Arc<languages::Changes>,
     listens: EventId,
 }
 
@@ -122,7 +127,9 @@ pub fn follow_flag(app: &AppHandle, on: bool) {
         }
     };
     calls.joined(door.clone());
-    hears(&door);
+    let languages = languages::Changes::new(Arc::new(App(app.clone())));
+    let watch = Watch::new(languages.clone());
+    hears(&door, move |told| watch.hears(told));
     let (tells, to) = (app.clone(), door.clone());
     let listens = app.listen_any("recording:state", move |_| {
         // The time comes first, so what is read is never older than it says.
@@ -134,8 +141,14 @@ pub fn follow_flag(app: &AppHandle, on: bool) {
     *runs = Some(Runs {
         door,
         calls,
+        languages,
         listens,
     });
+}
+
+/// Who changes the languages of a call. `None`: the switch is off.
+fn changes() -> Option<Arc<languages::Changes>> {
+    runs().as_ref().map(|runs| runs.languages.clone())
 }
 
 /// The app quits. A call that still runs is ended at the relay; its recording is kept as always.
@@ -162,13 +175,14 @@ pub fn sign_in_ends() {
 }
 
 /// From here on ear 1 speaks to the worker behind `door`. It has one listener: a worker from before gets nothing more.
-fn hears(door: &Door) {
-    tauri::async_runtime::spawn(pass_on(ears().listen(), door.clone()));
+fn hears(door: &Door, sees: impl Fn(&Told) + Send + 'static) {
+    tauri::async_runtime::spawn(pass_on(ears().listen(), door.clone(), sees));
 }
 
-/// Ear 1's words go to the worker for as long as both are there.
-pub async fn pass_on(mut heard: UnboundedReceiver<Told>, door: Door) {
+/// Ear 1's words go to the worker for as long as both are there. `sees` them on their way, and holds nothing up.
+pub async fn pass_on(mut heard: UnboundedReceiver<Told>, door: Door, sees: impl Fn(&Told)) {
     while let Some(told) = heard.recv().await {
+        sees(&told);
         if !door.put(Order::Heard(told)) {
             return;
         }
@@ -229,8 +243,8 @@ fn recorded_now(app: &AppHandle) -> Option<Option<Recorded>> {
         elapsed_ms: moment.elapsed_ms,
         captions: captions(state.stream.shown(Feature::Captions)),
         app: SourceApp::from_wire(&info.source_app).map(|app| app.label().to_string()),
-        reads: crate::words::language(),
-        speaks: state.recording_language(&info.client_ref),
+        reads: languages::reads(&info.client_ref),
+        speaks: state.call_language(&info.client_ref),
         with,
         recording: info.client_ref.into(),
     }))
@@ -246,11 +260,7 @@ fn captions(shown: Shown) -> Captions {
 }
 
 fn time() -> Time {
-    let read = SystemClock.read();
-    Time {
-        steady_ms: read.awake_ns.saturating_add(read.asleep_ns) / 1_000_000,
-        at: Instant::now(),
-    }
+    Time::of(SystemClock.read())
 }
 
 fn wall() -> String {
@@ -367,15 +377,36 @@ pub fn madad_voice(window: WebviewWindow, voice: Option<Voice>, off: bool) -> Ap
         if !calls.as_ref().is_some_and(|calls| calls.mute(side, off)) {
             return Err(AppError::msg("No recording is running."));
         }
+        if side == Side::System {
+            *theirs_off() = recording_now(window.app_handle()).filter(|_| off);
+        }
     }
     let off = calls.map_or([false; 2], |calls| calls.muted());
     Ok(VoicesOff { me: off[Side::Mic.index()], them: off[Side::System.index()] })
 }
 
-/// "Their voice" is off in the call that runs. Whatever else hears them on this computer asks here first.
-pub fn their_voice_off() -> bool {
-    let calls = runs().as_ref().map(|runs| runs.calls.clone());
-    calls.is_some_and(|calls| calls.muted()[Side::System.index()])
+/// The recording in which "Their voice" is off. It stands beside [`RUNS`]: with the window's switch gone in the middle of a
+/// call nobody turned the voice on again.
+static THEIRS_OFF: Mutex<Option<String>> = Mutex::new(None);
+
+fn theirs_off() -> MutexGuard<'static, Option<String>> {
+    THEIRS_OFF.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+fn recording_now(app: &AppHandle) -> Option<String> {
+    app.try_state::<crate::AppState>()?.capture.info().map(|info| info.client_ref)
+}
+
+/// Whether "Their voice" is off in the recording that runs, from the press on until it is on again or the recording is over.
+/// Whatever else hears them on this computer asks here before anything leaves.
+pub fn their_voice_off(app: &AppHandle) -> bool {
+    let off = theirs_off().clone();
+    is_off(off, || recording_now(app))
+}
+
+/// Off in one recording is not off in the next (pure).
+fn is_off(off: Option<String>, now: impl FnOnce() -> Option<String>) -> bool {
+    off.is_some_and(|off| now() == Some(off))
 }
 
 /// "Captions" in the bottom bar. The recording goes on either way, and captions that gave up connect again.
