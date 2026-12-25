@@ -35,6 +35,8 @@ use crate::time::unix_now;
 
 /// What the user reads when a call loses its checks.
 pub(super) const PAUSED: &str = "Checks are paused. Captions continue.";
+/// The same when the money for them is gone.
+const NO_MONEY: &str = "The checks for this call are used up. Captions continue.";
 /// And what they read when a call has listened again as often as it may.
 const NO_MORE_TRIES: &str =
     "Listening again is used up for this call. Captions and checks continue.";
@@ -108,6 +110,10 @@ enum Why {
     TooMuchSound,
     CallFull,
     RelayFull,
+    /// What the ticket gave is spent ([`super::money`]).
+    NoMoney,
+    /// Every engine was switched off ([`super::room`]).
+    NoEngine,
 }
 
 impl Why {
@@ -116,6 +122,8 @@ impl Why {
             Why::TooMuchSound => "too_much_sound",
             Why::CallFull => "call_full",
             Why::RelayFull => "relay_full",
+            Why::NoMoney => "no_money",
+            Why::NoEngine => "no_engine",
         }
     }
 }
@@ -138,6 +146,8 @@ enum NoClip {
     Memory,
     /// The call has had its seconds of clips.
     Spent,
+    /// Little of its money is left, and no fact stands in the line.
+    Saving,
     /// Too many clips were being cut.
     Turn,
     /// The cut broke.
@@ -154,6 +164,7 @@ impl NoClip {
         match self {
             NoClip::Sound(code) => code,
             NoClip::TooLong => "too_long",
+            NoClip::Saving => "saving",
             _ => "busy",
         }
     }
@@ -173,6 +184,7 @@ struct Counts {
     no_row: u64,
     no_memory: u64,
     spent: u64,
+    saving: u64,
     no_turn: u64,
     no_sound: u64,
 }
@@ -255,6 +267,8 @@ pub(super) struct Call {
     again: Again,
     /// The app knows that there is no money left for that.
     told_no_money: bool,
+    /// There was an engine for this call.
+    had_engine: bool,
     sides: [Bucket; 2],
     cutting: Bucket,
     reading: Bucket,
@@ -284,6 +298,7 @@ impl Call {
         Call {
             again: Again::new(place.tries.clone(), &config.again),
             told_no_money: false,
+            had_engine: place.calls.ears.anybody(),
             sound: CallSound::new(&held, place.calls.cutter),
             sides: [side(), side()],
             cutting: Bucket::new(CUT_MS_PER_SECOND, CUT_MS_AT_ONCE, now),
@@ -344,6 +359,7 @@ impl Call {
             no_row = self.counts.no_row,
             no_memory = self.counts.no_memory,
             spent = self.counts.spent,
+            saving = self.counts.saving,
             no_turn = self.counts.no_turn,
             no_sound = self.counts.no_sound,
         );
@@ -651,12 +667,13 @@ impl Call {
     }
 
     async fn say_paused(&mut self, code: &'static str) {
+        let no_money = code == Why::NoMoney.code();
         self.send(
             Reply::Checks {
                 call: self.record.as_deref(),
                 state: "paused",
                 code,
-                message: PAUSED,
+                message: if no_money { NO_MONEY } else { PAUSED },
             }
             .text(),
         )
@@ -792,6 +809,9 @@ impl Call {
             }
             Start::No => return,
         }
+        if asked.facts.is_empty() && self.place.money.is_little() {
+            return self.no_clip(&asked.line.id, NoClip::Saving).await;
+        }
         self.lines.ear1(&asked.line.id, asked.ear1.as_deref());
         self.pausing.line(&asked.line);
         let started = self.pausing.take(&asked);
@@ -824,7 +844,7 @@ impl Call {
             if !self.again.wants(&open) {
                 continue;
             }
-            if let Err(open) = self.start_again(open, &mut sound, now).await {
+            if let Err(open) = self.start_again(Box::new(open), &mut sound, now).await {
                 self.again.left(&open);
                 self.say_fact(&open.line_id, open.stays_open()).await;
             }
@@ -833,15 +853,15 @@ impl Call {
 
     async fn start_again(
         &mut self,
-        open: Open,
+        open: Box<Open>,
         sound: &mut LineSound,
         now: Instant,
-    ) -> Result<(), Open> {
+    ) -> Result<(), Box<Open>> {
         if !self.checks_on() || !self.claims.allows(Right::Again) || !self.again.has_room() {
             return Err(open);
         }
         let names = self.names.clone();
-        let Some((line, known)) = self.lines.to_listen(&open.line_id) else {
+        let Some((line, known)) = self.lines.listen_to(&open.line_id) else {
             return Err(open);
         };
         let of = Of {
@@ -859,6 +879,7 @@ impl Call {
         let Some(listeners) = ears.listeners(&place.language, place.english_inside) else {
             return Err(open);
         };
+        let listeners = listeners.paid_by(&self.place.money);
         let (side, at) = (line.side, (line.start_ms, line.end_ms));
         if matches!(sound, LineSound::NotCut) {
             *sound = match self.cut_for_again(side, at, now).await {
@@ -870,7 +891,7 @@ impl Call {
             return Err(open);
         };
         self.again
-            .start(open, place, Arc::clone(cut), names, listeners);
+            .start(*open, place, Arc::clone(cut), names, listeners);
         Ok(())
     }
 
@@ -894,7 +915,7 @@ impl Call {
 
     /// News about a fact, for as long as its line is there.
     async fn say_fact(&mut self, line_id: &str, answer: Option<Answer>) {
-        let Some((line, _)) = self.lines.to_listen(line_id) else {
+        let Some((line, _)) = self.lines.listen_to(line_id) else {
             return;
         };
         let Some(Answer { of, data, .. }) = answer else {
@@ -988,6 +1009,10 @@ impl Call {
         let Some(speech) = self.pausing.speech().cloned() else {
             return;
         };
+        // Nobody knows yet whether there is a fact in it.
+        if self.place.money.is_little() {
+            return;
+        }
         let mut held = Hold::none(&self.held);
         let Ok(clip) = self
             .clip(Side::Them, voice, ONCE, &mut held, now, Instant::now())
@@ -1000,6 +1025,7 @@ impl Call {
             end_ms: voice.1,
             speech: speech.clone(),
             names: self.names.clone(),
+            money: self.place.money.clone(),
             clip,
             held,
         });
@@ -1036,6 +1062,7 @@ impl Call {
             words,
             facts,
             names: self.names.clone(),
+            money: self.place.money.clone(),
             clip,
             held,
         }
@@ -1097,6 +1124,7 @@ impl Call {
             NoClip::Row => &mut counts.no_row,
             NoClip::Memory => &mut counts.no_memory,
             NoClip::Spent => &mut counts.spent,
+            NoClip::Saving => &mut counts.saving,
             // Each broken cut has its own line in the log.
             NoClip::Turn | NoClip::Broke => &mut counts.no_turn,
             NoClip::TooLong | NoClip::Sound(_) => &mut counts.no_sound,
@@ -1220,14 +1248,47 @@ impl Call {
         ControlFlow::Continue(())
     }
 
+    /// The money is gone: the checks pause until a ticket brings more. What was asked before is paid for and may still answer,
+    /// so nothing is forgotten; the sound that is here gets old by itself.
+    async fn look_at_the_money(&mut self, now: Instant) {
+        let known = matches!(self.paused, Some((Why::NoMoney, _)));
+        if known || !self.claims.allows_sound() || !self.place.money.is_used_up() {
+            return;
+        }
+        self.pause_for_long(Why::NoMoney, now).await;
+    }
+
+    /// The last engine was switched off in the middle of the call: the checks pause until one is back. The app hears it once. A
+    /// call that never had one hears it for each line (`no_ear`), and so does one with an engine for other languages only.
+    async fn look_at_the_engines(&mut self, now: Instant) {
+        if self.place.calls.ears.anybody() {
+            self.had_engine = true;
+        } else if self.had_engine && self.claims.allows_sound() && self.paused.is_none() {
+            self.pause_for_long(Why::NoEngine, now).await;
+        }
+    }
+
+    async fn pause_for_long(&mut self, why: Why, now: Instant) {
+        self.paused = Some((why, now));
+        self.counts.pauses += 1;
+        tracing::info!(target: "assist_relay::telemetry", event = "call_paused", call = %self.place.id, reason = why.code());
+        self.say_paused(why.code()).await;
+    }
+
     /// Once a second.
     async fn tick(&mut self, now: Instant) {
         self.sound.age(now);
         self.lines.age(now);
         self.pausing.age(now);
+        self.look_at_the_money(now).await;
+        self.look_at_the_engines(now).await;
+        // Whatever it paused for, nothing else may stand in the way: the app hears that the checks are on when they are.
+        let ears = &self.place.calls.ears;
         if let Some((why, until)) = self.paused
             && until <= now
             && (why != Why::RelayFull || self.place.calls.held.has_room())
+            && !(self.claims.allows_sound() && self.place.money.is_used_up())
+            && (!self.had_engine || ears.anybody())
         {
             self.paused = None;
             let resumed = Reply::Checks {

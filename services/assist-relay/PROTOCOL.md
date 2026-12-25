@@ -1136,6 +1136,17 @@ every ticket signed before the answer came, whatever its number (30 seconds are 
 signed after that says anew what the call may do. The answer gives no reason. No answer, or one in any other form, changes nothing, and
 the relay asks again; a name in `right` that it does not know is left alone.
 
+**The engines.** Which engines and judges may hear anything, and how much room they have, only the server says,
+`GET /api/internal/madad/engines` (docs/MADAD_API.md), every 15 seconds: in `engines` those that are switched on and fully
+set up, with `model`, `timeout_ms` and `relays`; in `companies` what this relay may use of each company's limits
+(`at_once`, `a_minute`, `a_day`; `null`: no limit) and `wait_seconds`, for which nothing goes there because the transcripts
+of our customers were told "too many". An engine that is not named, that lacks one of these or whose company is not there
+gets no sound any more, 20 seconds after it was switched off at the latest, also for a line that is being heard: the next
+one is asked. A clip that finds no room does not leave and costs nothing. Before the first answer nothing is open; an
+answer that does not come or has another form changes nothing for 15 minutes, and after that nothing is open. The relay
+counts in its memory: after a restart the count of a day begins at 0 again, so on a day with restarts a company may get more
+than `a_day` (at most that much once more for each restart). Set it below the company's own limit.
+
 ### App → relay, in a call
 
 Every text frame is a message of the contract with `call`; at most 64 KiB. A type the relay does not know is left alone.
@@ -1191,6 +1202,30 @@ comes at once. News that is lost with the connection does not come again: the ap
 seconds. A clip goes out with the language and at most 100 names, to a judge without the names, and never with a word
 about who, which call or which file it is. relay.toml, `[again]`.
 
+### What the server is told
+
+For its weekly table, and to book what a call cost, the relay sends plain counts to the server (`POST
+/api/internal/madad/calls/numbers`, docs/MADAD_API.md), signed as every report of the relay: for each language, engine and
+job (`ear1`, `ear2`, `again`, `judge`) how many facts were asked and heard right or wrong, how many clips were sent, why
+there was no answer, how fast the answers were, how much sound went out and what it cost. Never a word, a name or a time of
+the call: the names of languages, engines and jobs are the relay's own, and a language it has no row for is `other`.
+
+- **When:** every minute, half a second after a call has ended, and before the relay itself ends. While calls are switched
+  off too: what was spent before is still to be booked.
+- **A part counts once.** It keeps its number and its counts until the server has answered; what is counted meanwhile waits
+  for the next one. The numbers only go up, and not one by one: they come from the clock, so a relay that has started anew
+  in the middle of a call does not use one again.
+- **A part the server refuses** (`400`, `413`, `422`): its rows go again, each alone, so that one the server cannot read takes
+  no other with it. A row that is refused alone goes once more as nothing but its money, with the language `other`. After
+  that it is given up, and so is every part of a call the server does not know any more (`404`). The log then says how much
+  money is in nobody's month (`lost_micro_usd`), never what was in the part.
+- **Money:** a question that brought no bill counts at its highest price, the same one that the call's money lost. When the
+  server has booked a part, a ticket it gives out more than 30 seconds later has that taken off already: its `cents` are for
+  what comes after. The whole call never costs more than the highest `cents` one of its tickets gave.
+- **Right and wrong** come only from a fact that was listened to again and became clear: the live engine was right when its
+  words stayed. A fact on which both ears agreed at once is only asked.
+- What is lost: the counts since the last part when the process dies. At most a minute of them.
+
 ### Relay → app, in a call
 
 Each has the `call` of its record, once the app has named one, and none has `seq`, `at_ms` or `rev`: the app numbers what
@@ -1202,8 +1237,8 @@ it passes on.
   - `of: "ear2"`: `data` is what the app's keeper takes for a settled line: `shown`, `ears`, `ear2` and `facts`
     (services/madad-record). It is `{"no_clip": "…"}` when the line could not be heard again, so that nobody waits:
     `too_old`, `gap`, `not_yet`, `empty`, `too_long` (over 20 s), `busy` (too many lines at once, or this call has had as
-    much heard again as it may) or `no_ear` (no engine for this language has a key, all of them rest, or none had an
-    answer).
+    much heard again as it may), `saving` (little of the call's money is left, and no fact stands in this line) or `no_ear`
+    (no engine for this language is open and has a key, all of them rest, or none had an answer).
   - `of: "fact"`: `data` is news about one fact for the app's keeper, with everything it needs (`FactNews` in
     services/madad-record/src/input.rs): its state, its readings and how many heard each, `tries`, `round`, `by:
     "listen_again"`, and `words` when other words stand there from now on. `text` is the line's `heard` here too;
@@ -1211,7 +1246,9 @@ it passes on.
 - `not_here` `{"do", "line_id", "fact_id"?, "round"?}`: the job is one this relay does not do, or cannot read.
 - `checks` `{"state": "paused" | "on", "code", "message"}`: "Checks are paused. Captions continue.", with
   `too_much_sound`, `call_full`, `relay_full`, `switched_off` or `stopped` (the server says that this call must stop:
-  the connection closes with `4401`, and the next ticket, or the server's answer when there is none, says why); `on`
+  the connection closes with `4401`, and the next ticket, or the server's answer when there is none, says why); `paused`
+  with `no_money`, "The checks for this call are used up. Captions continue.", until a ticket brings more money, and with
+  `no_engine`, once, when the last engine was switched off in the middle of a call, until there is one again; `on`
   with `resumed` when they are back; `on` with `no_more_tries`, once in a call, when the money for listening again is
   used up: "Listening again is used up for this call. Captions and checks continue."
 - `ticket` `{"rights", "sound"}`: what counts from now on: the newer ticket, or this one after the server took a right away.
@@ -1232,7 +1269,8 @@ it passes on.
 | Clips cut for one call | 90 s at once, then 1.5 s a second, 3 hours in all | its lines are `busy`; the captions go on |
 | Lines heard at a time | 3 of one call, and 20 that wait | `busy` |
 | Facts listened to again | 4 at a time, 40 for all calls (`[again]`), at most 8 of one line | the question comes at once |
-| Money for listening again | 0.30 US dollars for a call, 2 for a person and 20 for all calls in 24 hours (`[again]`) | no clip leaves; the question comes at once |
+| Money for everything but the captions | the ticket's `cents`, counted for the call and not for each ticket; a ticket without `cents` gives none. With less than a fifth left, only lines with a fact are heard again | nothing leaves that is not paid for; the checks pause with `no_money`, once; the recording and the captions go on |
+| Money for listening again, inside that | 0.30 US dollars for a call, 2 for a person and 20 for all calls in 24 hours (`[again]`) | no clip leaves; the question comes at once |
 | Early starts | 1 at a time, 2 for a line; their clips count as clips cut | the line is heard when it is finished |
 | A frame | 3,220 bytes of sound, 64 KiB of text | the connection closes with `1009` before it is read |
 | A message in parts | 64 parts, and none before the last is empty | the connection closes with `1002` |

@@ -18,6 +18,9 @@ use madad_engines::language::Language;
 use madad_engines::{Ask, Clip, ClipEngine, EngineError, Heard};
 use tokio::time::Instant;
 
+use super::money::Money;
+use super::numbers::Job;
+
 /// A line is settled 1.5 s after its end and a clip takes about 0.6 s: a next engine asked later than this is too late.
 pub const LONGEST_PATIENCE: Duration = Duration::from_millis(900);
 /// Engines that hear one line at the same time.
@@ -51,6 +54,8 @@ pub struct Question {
     pub names: Vec<String>,
     /// Whose model the live engine is: one of the same family makes the same mistakes.
     pub not_family: Option<String>,
+    /// What pays for it.
+    pub money: Money,
 }
 
 /// The engines of this relay by language, the best first.
@@ -205,7 +210,11 @@ impl<F: Fn(&Heard) -> bool> Round<F> {
             self.hearing.push(Box::pin(async move {
                 let ask = Ask::new(&question.language, &question.names)
                     .with_english(question.english_inside);
-                (vendor, key, seat.engine.hear(&question.clip, &ask).await)
+                let money = &question.money;
+                let told = money
+                    .hear(Job::Ear2, &*seat.engine, &question.clip, &ask)
+                    .await;
+                (vendor, key, told.answer)
             }));
             return true;
         }
@@ -487,6 +496,7 @@ mod tests {
             english_inside: false,
             names: Vec::new(),
             not_family: Some("soniox".to_owned()),
+            money: Money::of(50),
         }
     }
 

@@ -545,6 +545,7 @@ pub async fn serve(
     while !(registry.is_empty() && calls.is_empty()) && Instant::now() < deadline {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
+    calls.send_last_numbers().await;
     sweeper.abort();
     result
 }

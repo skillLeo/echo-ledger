@@ -9,7 +9,7 @@ use std::ops::Range;
 
 use madad_core::compare::{Doubt, TOO_DIFFERENT, nearly, same, sounds_like_another, two_ears};
 use madad_core::difflib::SequenceMatcher;
-use madad_core::key_facts::{Fact, language, read, wrong_script};
+use madad_core::key_facts::{Fact, answer, language, read, wrong_script};
 use madad_core::names::sounds;
 use madad_core::settle::alike;
 use madad_core::text::{Token, arabic_letters, slice, tokens};
@@ -90,8 +90,11 @@ impl fmt::Debug for Place {
 
 /// Whether one of the two readings sounds like some other value. More than is needed: 7,000 and 12,000 do not sound
 /// alike, but 7,000 sounds like 9,000. A place that is taken for such a pair needs one more vote, never one less.
+///
+/// Always for a name, a "not", a yes and a no: every engine loses a short "not" more often than it invents one, and takes
+/// Samir for Samira.
 pub fn sound_alike(first: Option<&Fact>, second: Option<&Fact>, lang: &str) -> bool {
-    first.into_iter().chain(second).any(|fact| sounds_like_another(fact, lang))
+    first.into_iter().chain(second).any(|fact| matches!(fact.kind.as_str(), "name" | "not" | "yesno") || sounds_like_another(fact, lang))
 }
 
 /// The sound around a line that ear 2 heard; the longer clip has [`MORE_MS`] more on both sides.
@@ -152,6 +155,11 @@ impl<'a> Sameness<'a> {
         let mut facts = place.facts().map(|(_, fact)| fact);
         let letters = facts.next().zip(facts.next()).is_some_and(|(one, two)| is_words(one) && one.text != two.text && spelled_alike(one, two, lang));
         Sameness { lang, letters }
+    }
+
+    #[cfg(test)]
+    pub(super) fn plain(lang: &'a str) -> Self {
+        Sameness { lang, letters: false }
     }
 
     pub(super) fn same(self, one: &Fact, two: &Fact) -> bool {
@@ -225,10 +233,24 @@ pub(super) fn heard_at(place: &Place, text: &str) -> Result<Option<Fact>, NoVote
         }
     }
     let (near, ear, fact, piece) = best.ok_or(NoVote::Elsewhere)?;
-    if near < TOO_DIFFERENT {
-        return Err(NoVote::Elsewhere);
-    }
     let own = slice(&chars, piece.start, piece.end);
+    if fact.kind == "yesno" || (fact.kind == "not" && fact.reply) {
+        let said = answers(&all, lang);
+        let says = |word: &str| said.iter().any(|(said, _)| *said == word);
+        // "Yes. No.": which of them is the answer? And where one ear heard only a "no", a yes is something else.
+        if says("yes") && (says("no") || fact.kind == "not") {
+            return Err(NoVote::Elsewhere);
+        }
+        if fact.kind == "yesno" && !said.is_empty() {
+            // Another word for it is another line when the line is nothing but this word.
+            let is_other = near < TOO_DIFFERENT;
+            let words = if is_other { all.clone() } else { between(ear, fact, &own, lang).ok_or(NoVote::Elsewhere)?.1 };
+            return yes_or_no_in(place, &words, is_other, lang).map(Some).ok_or(NoVote::Elsewhere);
+        }
+    }
+    if near < TOO_DIFFERENT {
+        return only_a_number(place, text, &all, lang).map(Some).ok_or(NoVote::Elsewhere);
+    }
     let vote = if is_words(fact) { words_at(ear, fact, &own, lang)? } else { fact_at(ear, fact, &own, lang)? };
     if vote.is_none() {
         // At the edge of the line: only an engine that went on past it knows that nothing was there. A cut answer does not.
@@ -282,15 +304,62 @@ fn cut(line: &[Token], all: &[Token], text: &str, lang: &str) -> Range<usize> {
     piece
 }
 
+/// The most words of an answer such as "no problem", which is a yes with a "no" in it.
+const ANSWER_WORDS: usize = 4;
+
+/// Every "yes" and "no" among these words, and which words say it.
+fn answers(words: &[Token], lang: &str) -> Vec<(&'static str, Range<usize>)> {
+    let mut said = Vec::new();
+    let mut at = 0;
+    while at < words.len() {
+        let of = |many: usize| answer(&words.get(at..at + many)?.iter().map(|word| word.text.as_str()).collect::<Vec<_>>().join(" "), Some(lang));
+        let many = (2..=ANSWER_WORDS).rev().find(|many| of(*many) == Some("yes")).unwrap_or(1);
+        if let Some(one @ ("yes" | "no")) = of(many) {
+            said.push((one, at..at + many));
+        }
+        at += many;
+    }
+    said
+}
+
+/// The yes or the no among these words, also in another word than the ear's ("yeah"). `alone`: there may be no other word.
+fn yes_or_no_in(place: &Place, words: &[Token], alone: bool, lang: &str) -> Option<Fact> {
+    let said = answers(words, lang);
+    let (one, at) = said.first().filter(|_| !alone || said.iter().map(|(_, at)| at.len()).sum::<usize>() == words.len())?;
+    let known = place.facts().find(|(_, reading)| reading.kind == "yesno" && reading.value.as_str() == Some(one));
+    let new = || Fact { text: words[at.clone()].iter().map(|word| word.text.as_str()).collect::<Vec<_>>().join(" "), ..Fact::new("yesno", *one, None) };
+    Some(known.map_or_else(new, |(_, reading)| reading.clone()))
+}
+
+/// "How much?" "Nine thousand." There is no word beside the number that could be the same in another reading. So a number
+/// alone is taken when the line is one too.
+fn only_a_number(place: &Place, text: &str, all: &[Token], lang: &str) -> Option<Fact> {
+    let is_alone = |words: &[Token], fact: &Fact| span(words, fact) == Some(0..words.len());
+    let mut facts = read(text, Some(lang)).into_iter();
+    let (fact, None) = (facts.next()?, facts.next()) else { return None };
+    let is_line = |(ear, own): (&Ear, &Fact)| is_counted(own) && own.kind == fact.kind && is_alone(&tokens(&ear.text, lang), own);
+    (is_alone(all, &fact) && place.facts().any(is_line)).then_some(fact)
+}
+
+/// A number, a day or a time.
+fn is_counted(fact: &Fact) -> bool {
+    matches!(fact.kind.as_str(), "amount" | "number" | "percent" | "duration" | "time" | "date" | "day" | "weekday" | "month" | "prayer" | "code")
+}
+
 /// The fact that stands in `heard` where `fact` stands in the ear's text.
 fn fact_at(ear: &Ear, fact: &Fact, heard: &str, lang: &str) -> Result<Option<Fact>, NoVote> {
     let lined = two_ears(&ear.text, heard, lang);
+    // "5,000, sorry, 8,000": one number more than the ear has. Nobody knows which of them stands at the place.
+    if is_counted(fact) && lined.doubts.iter().any(|doubt| doubt.first.is_none() && doubt.second.as_ref().is_some_and(is_counted)) {
+        return Err(NoVote::Elsewhere);
+    }
     let here = |f: &Fact| f.kind == fact.kind && (f.start, f.end) == (fact.start, fact.end);
     if let Some(doubt) = lined.doubts.iter().find(|doubt| doubt.first.as_ref().is_some_and(here)) {
         return match &doubt.second {
             Some(other) => Ok(Some(other.clone())),
-            // Not there: only when the words before and after it are.
-            None => between(ear, fact, heard, lang).map(|_| None).ok_or(NoVote::Elsewhere),
+            // Not there: only when the words before and after it are, and nothing between them that nobody can read
+            // ("ninetausend"). In the place of a "not" stands a word that is none.
+            None => between(ear, fact, heard, lang).filter(|(_, there)| there.is_empty() || fact.kind == "not").map(|_| None).ok_or(NoVote::Elsewhere),
         };
     }
     if let Some(own) = lined.first.iter().find(|f| here(f))
