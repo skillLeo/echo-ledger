@@ -43,7 +43,7 @@ const urdu = (lines) => lines.map((l) => (l.label ? { ...l, label: ur[l.label] ?
 
 const STYLE = `
 @font-face { font-family: "Inter"; src: ${font("inter.ttf")}; }
-@font-face { font-family: "Noto Nastaliq Urdu"; src: ${font("noto-nastaliq-urdu-arabic.woff2")}; }
+@font-face { font-family: "EchoLedger Nastaliq"; src: ${font("noto-nastaliq-urdu-arabic.woff2")}; }
 * { box-sizing: border-box; margin: 0; }
 body { padding: 24px; background: transparent; }
 .menu { display: inline-block; min-width: 240px; padding: 5px; }
@@ -63,7 +63,7 @@ body { padding: 24px; background: transparent; }
 .sep { height: 1px; margin: 5px 10px; }
 .light .sep { background: rgba(0,0,0,.12); } .dark .sep { background: rgba(255,255,255,.14); }
 .title { font-weight: 600; padding: 4px 10px 8px; opacity: .55; font-size: 11px; letter-spacing: .02em; }
-[dir=rtl] .item, [dir=rtl] .title { font-family: "Noto Nastaliq Urdu", "Inter", sans-serif; }
+[dir=rtl] .item, [dir=rtl] .title { font-family: "EchoLedger Nastaliq", "Inter", sans-serif; }
 .mac[dir=rtl] .item { height: 30px; font-size: 13px; } .win[dir=rtl] .item { height: 38px; }
 `;
 

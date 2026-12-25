@@ -8,7 +8,7 @@
 <nav aria-label="{{ __('Language') }}" data-visitor-language
     style="display:flex;justify-content:center;align-items:baseline;gap:16px;padding:16px 0 24px;font-size:12px;line-height:16px;color:var(--text-muted)">
     @foreach (\App\Http\Middleware\VisitorLanguage::NAMES as $code => $name)
-        @php($face = $code !== 'ur' ? '' : (app()->isLocale('ur') ? "font-family:'Noto Nastaliq Urdu',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;" : '').'font-size:14px;line-height:28px;')
+        @php($face = $code !== 'ur' ? '' : (app()->isLocale('ur') ? "font-family:'EchoLedger Nastaliq',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;" : '').'font-size:14px;line-height:28px;')
         @if (app()->isLocale($code))
             <span lang="{{ $code }}" aria-current="true" style="{!! $face !!}font-weight:600;color:var(--text)">{{ $name }}</span>
         @else
