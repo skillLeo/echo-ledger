@@ -342,6 +342,8 @@ fun V2WorkspaceScreen(
                 }
                 EchoTabs(tabs.map { stringResource(it.label) }, tabs.indexOf(shown), onSelect = { tab = tabs[it] })
                 val w = workspace
+                // Nothing of it is known, neither here nor from the server: the Overview says so as the other tabs do.
+                val unknown = w == null && overview == null && ProjectTree.recordings(all, library, projectId, nested = true).isEmpty()
                 when {
                     shown == WorkspaceTab.Recordings -> RecordingsTab(
                         vm,
@@ -356,7 +358,7 @@ fun V2WorkspaceScreen(
                         rowMenu = settings.uiFlags[com.echoledger.mobile.ui.v2.shell.UiFlags.ROW_MENU_V2] == true
                     )
 
-                    shown == WorkspaceTab.Overview -> OverviewTab(
+                    shown == WorkspaceTab.Overview && !unknown -> OverviewTab(
                         vm,
                         project,
                         overview,
@@ -405,7 +407,10 @@ fun V2WorkspaceScreen(
                         stringResource(R.string.v2_ws_failed_title),
                         stringResource(R.string.v2_ws_failed_body),
                         actionLabel = stringResource(R.string.v2_ws_try_again),
-                        onAction = { reload++ }
+                        onAction = {
+                            reload++
+                            overviewReads++
+                        }
                     )
 
                     w == null -> EchoSkeletonList(3, avatar = false)

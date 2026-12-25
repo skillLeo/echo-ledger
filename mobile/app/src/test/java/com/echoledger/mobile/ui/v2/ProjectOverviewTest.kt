@@ -10,6 +10,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import com.echoledger.mobile.R
 import com.echoledger.mobile.data.OverviewSummaryDto
 import com.echoledger.mobile.data.ProjectOverviewDto
 import com.echoledger.mobile.testsupport.FakeServer
@@ -166,6 +167,24 @@ class ProjectOverviewTest : ScreenTest() {
         held.open()
         waitFor("Ask anything about this project")
         assertFalse(has("Get started"))
+    }
+
+    /** No network, and no recording of it on this phone: the Overview says so, and Try again reads both answers anew. */
+    @Test
+    fun anOverviewThatCannotBeReadSaysSoAndTriesAgain() {
+        server.on("GET", "/api/library", FakeServer.json(200, ServerFixtures.libraryPage(emptyList())))
+        server.on("GET", "/api/clients/$project/workspace", FakeServer.json(500, "{}"))
+        server.on("GET", overviewPath, FakeServer.json(500, "{}"))
+        app.graph.library.clear()
+        flag(true)
+        open()
+        waitFor(app.getString(R.string.v2_ws_failed_title))
+        assertFalse(has("Get started"))
+        server.on("GET", "/api/clients/$project/workspace", FakeServer.json(200, WorkspaceFixtures.workspaceJson()))
+        server.on("GET", overviewPath, FakeServer.json(200, overviewJson(recordings = 0)))
+        press(app.getString(R.string.v2_ws_try_again))
+        waitFor("Ship cotton lawn to Qureshi Textiles in March")
+        waitFor("Ask anything about this project")
     }
 
     @Test
