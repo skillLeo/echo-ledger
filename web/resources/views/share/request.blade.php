@@ -55,12 +55,14 @@
         .drop.over { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
         .drop-title { font-weight: 600; color: var(--accent); }
         .uploads li { grid-template-columns: 1fr auto; align-items: center; }
-        .uploads .name { overflow-wrap: anywhere; }
         /* A file's name keeps its own direction (dir=auto) and starts where the page does. */
+        .uploads .name { overflow-wrap: anywhere; text-align: left; }
         [dir="rtl"] .uploads .name { text-align: right; }
         .uploads .state { font-size: 13px; color: var(--muted); text-align: end; }
         .uploads .state.ok { color: var(--success); }
         .uploads .state.bad { color: var(--danger); }
+        /* On a phone a refusal has a line of its own, so it takes no room from the name. */
+        @media (max-width: 480px) { .uploads .state.bad { grid-column: 1 / -1; text-align: start; } }
         .bar { grid-column: 1 / -1; height: 4px; border-radius: 4px; background: var(--line); overflow: hidden; }
         .bar > span { display: block; height: 100%; width: 0; background: var(--accent); }
         @media (prefers-reduced-motion: no-preference) { .bar > span { transition: width .2s; } }
