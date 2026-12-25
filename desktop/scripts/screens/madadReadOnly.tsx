@@ -35,9 +35,10 @@ const asks = (keep: Keep): YesStepState => ({ kind: keep === "nothing" ? "read_o
 /** What was pressed, for the keyboard walk. */
 const pressed: string[] = ((window as unknown as { __pressed: string[] }).__pressed = []);
 
-function Lines() {
+/** The two sides' boxes; in the side view one under the other, as the real ones stand there. */
+function Lines({ one }: { one: boolean }) {
   return (
-    <div className="plain-middle" data-testid="middle" data-two>
+    <div className={one ? "plain-middle plain-middle--one" : "plain-middle"} data-testid="middle" data-two={one ? undefined : true}>
       {(["me", "them"] as const).map((side) => (
         <div key={side} className="plain-side">
           <SideHead lang={lang} side={side} name={side === "me" ? sample.before(lang, "ready").me.initial : NAME} speaks={side === "me" ? lang : their} talking={false} />
@@ -64,7 +65,7 @@ function Board() {
       privacy="private" layout="split" onLayout={() => {}} onAction={note} keepsNothing={keep === "nothing"} startReason={startWhy(inCall ? null : step, lang)} captionsOn talking={null} ownButtons={platform === "windows"} panel={() => null}
       signs={inCall ? <TheirYes lang={lang} kind="read_only" pressed={new Date(2026, 11, 28, 16, 20)} theirLanguage={their} onNo={() => note("stop")} /> : undefined}
       strip={(as) => (inCall ? <ReadOnlyStrip lang={lang} as={as} asks={asking} onGoOn={() => { note("go_on"); setAsking(false); }} onRecord={() => note("record")} /> : keep === "nothing" ? <ReadOnlyWaits lang={lang} as={as} /> : <BeforeStrip lang={lang} as={as} onPractice={() => {}} />)}>
-      {inCall ? <Lines /> : (size) => <Before oneColumn={size.stacked} lang={lang} assistant="Madad" data={sample.before(lang, "ready")} goal={sample.goal(lang)} onGoal={() => {}} onCheck={() => {}} onPick={() => {}} onHear={() => {}} first={first} />}
+      {(size) => inCall ? <Lines one={size.side !== null} /> : <Before keepsNothing={keep === "nothing"} oneColumn={size.stacked} lang={lang} assistant="Madad" data={sample.before(lang, "ready")} goal={sample.goal(lang)} onGoal={() => {}} onCheck={() => {}} onPick={() => {}} onHear={() => {}} first={first} />}
     </FrameView>
   );
 }

@@ -53,7 +53,7 @@ function measure() {
   const cut = (el) => getComputedStyle(el).textOverflow === "ellipsis";
   for (const el of [box, ...(box?.querySelectorAll("*") ?? [])]) if (!el.closest("svg") && !cut(el) && el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).display !== "inline") problems.push(`wider than its place: ${el.textContent.trim().slice(0, 40)}`);
   const place = document.querySelector(".mdf-strip-cards")?.getBoundingClientRect();
-  if (box?.matches(".mdk-strip") && place) for (const el of box.querySelectorAll("strong, span, button")) { const r = el.getBoundingClientRect(); if (r.height > 0 && !el.closest("[role=tooltip]") && (r.bottom > place.bottom + 1 || r.top < place.top - 1)) problems.push(`out of the strip: ${el.textContent.trim().slice(0, 40)}`); }
+  if (box?.matches(".mdk-strip") && place) for (const el of box.querySelectorAll("strong, span, button")) { const r = el.getBoundingClientRect(); if (r.height > 0 && !el.closest(".mdf-tip") && (r.bottom > place.bottom + 1 || r.top < place.top - 1)) problems.push(`out of the strip: ${el.textContent.trim().slice(0, 40)}`); }
   for (const b of box?.querySelectorAll("button") ?? []) {
     const r = b.getBoundingClientRect();
     if (r.height < 32 || r.width < 32) problems.push(`"${b.textContent}" is ${Math.round(r.width)} x ${Math.round(r.height)}`);
@@ -132,8 +132,16 @@ async function walk(browser, engine) {
   expect(await focus(live.page), "Go on reading");
   await live.page.keyboard.press("Enter");
   expect([await live.page.locator(".mdk-strip button").count(), await pressed(live.page)], [0, ["go_on"]]);
-  report.push({ picture: `keyboard-${engine}`, errors: [...step.errors, ...live.errors], problems, axe: [] });
-  await Promise.all([step.page.close(), live.page.close()]);
+  // A low window has one line that may end in "…": a press shows all of it, inside the window, and Escape takes it away.
+  const low = await open(browser, engine, "show=live&lang=en&their=ar&theme=dark", 1024, 640);
+  const whole = low.page.locator(".mdk-line > .mdf-tip");
+  await low.page.locator(".mdk-line > button").focus();
+  await low.page.keyboard.press("Enter");
+  const box = await whole.boundingBox();
+  expect([await whole.isVisible(), box.x >= 0 && box.y >= 0 && box.x + box.width <= 1024], [true, true]);
+  await low.page.screenshot({ path: join(out, `whole-line-${engine}.png`) });
+  report.push({ picture: `keyboard-${engine}`, errors: [...step.errors, ...live.errors, ...low.errors], problems, axe: [] });
+  await Promise.all([step.page.close(), live.page.close(), low.page.close()]);
 }
 
 try {

@@ -5,9 +5,11 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { before } from "../../../scripts/screens/madadPagesData";
 import file from "../../../../tokens/words/call.json";
 import { FrameView, type FrameViewProps } from "../frame/FrameView";
 import type { FrameSize } from "../frame/size";
+import { Before } from "../pages";
 import { word, type WindowLang } from "../words";
 import { KeepChoice, ReadOnlyStrip, ReadOnlyWaits, sayIt, type KeepChoiceProps, type ReadOnlySays, type ReadOnlyWhy } from "./index";
 
@@ -74,11 +76,28 @@ describe("the choice before a call", () => {
   });
 });
 
+describe("the page before the call", () => {
+  const page = (keepsNothing: boolean) => <Before lang="en" assistant="Madad" data={before("en", "ready")} goal="" onGoal={() => {}} onCheck={() => {}} onPick={() => {}} onHear={() => {}} keepsNothing={keepsNothing} />;
+
+  it("offers no sentence that says the call is recorded, and asks for no goal nobody will use", () => {
+    const { container, rerender } = render(page(false));
+    const said = () => [...container.querySelectorAll(".mdp-say")].map((s) => s.textContent);
+    const all = said();
+    expect(all[0]).toMatch(/records and translates/);
+    expect(screen.getByRole("textbox", { name: word("L.goalQ", "en") })).toBeTruthy();
+    rerender(page(true));
+    expect(said()).toEqual(all.slice(1));
+    expect(container.textContent).not.toMatch(/record/i);
+    expect(screen.queryByRole("textbox")).toBeNull();
+  });
+});
+
 describe("the strip before the call", () => {
   it("promises no check and no answer in any language", () => {
     for (const lang of LANGS) {
       for (const as of ["cards", "row", "stack"] as const) {
         const { container, unmount } = render(<ReadOnlyWaits lang={lang} as={as} />);
+        container.querySelector(".mdf-tip")?.remove();
         expect(container.textContent).toBe(word("readOnly.name", lang) + word("readOnly.off", lang));
         unmount();
       }
@@ -105,6 +124,20 @@ describe("the strip during the call", () => {
     for (const lang of LANGS) for (const key of ["tab.1", "tab.2", "bar.5"] as const) expect(word("readOnly.off", lang), `${lang} ${key}`).toContain(word(key, lang));
   });
 
+  it("shows the whole line of a low window when it is pressed, and lets it go again", () => {
+    strip("row", false);
+    const line = screen.getByRole("button", { name: word("readOnly.live.more", "en") });
+    const whole = () => line.nextElementSibling?.hasAttribute("data-whole");
+    expect([line.getAttribute("aria-expanded"), whole()]).toEqual(["false", false]);
+    fireEvent.click(line);
+    expect([line.getAttribute("aria-expanded"), whole()]).toEqual(["true", true]);
+    fireEvent.keyDown(line, { key: "Escape" });
+    expect(whole()).toBe(false);
+    fireEvent.click(line);
+    fireEvent.blur(line);
+    expect(whole()).toBe(false);
+  });
+
   it("keeps the first two sentences in a low window", () => {
     strip("row", false);
     expect(screen.getByText("This call is not saved")).toBeTruthy();
@@ -119,6 +152,17 @@ describe("the strip during the call", () => {
     expect([onGoOn.mock.calls.length, onRecord.mock.calls.length]).toEqual([1, 0]);
     fireEvent.click(screen.getByRole("button", { name: "Stop and ask them" }));
     expect(onRecord).toHaveBeenCalledOnce();
+  });
+
+  it("gives the keyboard back to where it was before the question", () => {
+    const page = (asks: boolean) => <><button type="button">Pause</button><ReadOnlyStrip lang="en" as="cards" asks={asks} onGoOn={() => {}} onRecord={() => {}} /></>;
+    const { rerender } = render(page(false));
+    const pause = screen.getByRole("button", { name: "Pause" });
+    pause.focus();
+    rerender(page(true));
+    expect(document.activeElement?.textContent).toBe("Go on reading");
+    rerender(page(false));
+    expect(document.activeElement).toBe(pause);
   });
 });
 
