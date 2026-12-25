@@ -26,7 +26,7 @@ final class KeytermPolicy
 
     /**
      * Words that only belong to a number. When no other word is left of a term whose number was taken out, there is no name
-     * in it. A word missing here does little harm: it goes without its number.
+     * in it. A word missing here does little harm: it goes without its number. The number words themselves are not here.
      */
     private const NO_NAMES = [
         // Currencies.
@@ -52,16 +52,11 @@ final class KeytermPolicy
         'weeks', 'wk', 'wks', 'month', 'months', 'mo', 'yr', 'yrs', 'year', 'years', 'st', 'nd', 'rd', 'th',
         'ثانية', 'ثواني', 'دقيقة', 'دقائق', 'ساعة', 'ساعات', 'يوم', 'يوما', 'أيام', 'أسبوع', 'أسابيع', 'شهر', 'شهرا', 'أشهر', 'شهور', 'سنة', 'سنوات', 'سنين', 'عام', 'أعوام', 'تاريخ',
         'سیکنڈ', 'منٹ', 'گھنٹہ', 'گھنٹے', 'دن', 'روز', 'ہفتہ', 'ہفتے', 'ماہ', 'مہینہ', 'مہینے', 'سال', 'تاریخ', 'بجے', 'واں', 'ویں',
-        // Number words.
-        'zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen',
-        'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen', 'twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety',
-        'half', 'hundred', 'hundreds', 'thousand', 'thousands', 'lac', 'lacs', 'lakh', 'lakhs', 'cr', 'crore', 'crores', 'million', 'millions',
-        'billion', 'billions', 'trillion',
-        'صفر', 'واحد', 'واحدة', 'اثنان', 'اثنين', 'ثلاث', 'ثلاثة', 'أربع', 'أربعة', 'خمس', 'خمسة', 'ست', 'ستة', 'سبع', 'سبعة', 'ثمان', 'ثمانية', 'تسع', 'تسعة',
-        'عشر', 'عشرة', 'عشرون', 'عشرين', 'ثلاثون', 'ثلاثين', 'أربعون', 'أربعين', 'خمسون', 'خمسين', 'ستون', 'ستين', 'سبعون', 'سبعين', 'ثمانون', 'ثمانين', 'تسعون', 'تسعين',
-        'مئة', 'مائة', 'مئتان', 'مئتين', 'ألف', 'ألفا', 'ألفان', 'ألفين', 'آلاف', 'مليون', 'ملايين', 'مليار', 'نصف', 'ربع',
-        'ایک', 'دو', 'تین', 'چار', 'پانچ', 'چھ', 'سات', 'آٹھ', 'نو', 'دس', 'گیارہ', 'بارہ', 'تیرہ', 'چودہ', 'پندرہ', 'سولہ', 'سترہ', 'اٹھارہ', 'انیس', 'بیس', 'پچیس', 'تیس',
-        'چالیس', 'پچاس', 'ساٹھ', 'ستر', 'اسی', 'نوے', 'سو', 'ہزار', 'لاکھ', 'کروڑ', 'ارب', 'ملین', 'آدھا', 'ڈیڑھ', 'ڈھائی', 'ساڑھے', 'سوا', 'پونے',
+        'first', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth', 'أول', 'أولى', 'ثاني', 'ثانية', 'ثالث', 'ثالثة', 'رابع', 'رابعة', 'خامس',
+        'خامسة', 'پہلا', 'پہلی', 'پہلے', 'دوسرا', 'دوسری', 'دوسرے', 'تیسرا', 'تیسری', 'تیسرے', 'چوتھا', 'چوتھی', 'پانچواں', 'پانچویں', 'pehla', 'pehli', 'pehle', 'dusra',
+        'dusri', 'doosra', 'doosri', 'teesra', 'teesri', 'chautha', 'chauthi',
+        // Sizes. The other number words stand in Madad's shared table (HintNumbers::isWord()).
+        'cr', 'trillion', 'ألفا',
     ];
 
     /**
@@ -91,9 +86,9 @@ final class KeytermPolicy
     /**
      * The terms an engine may be given: cleaned as sanitize() does, and no number among them. An engine leans toward the
      * words it is given, so a price, a share or a date could decide what was "heard". From a term with a number the name
-     * goes alone ("Omar 0500000000" as "Omar", "Studio 54" as "Studio"); a term without a name does not go at all
-     * ("SAR 4,000", "15%", "Q3"), and neither does a name whose only word has a digit ("10Pearls"). Only what is sent: the
-     * vocabulary people wrote stays stored as they wrote it (sanitize()).
+     * goes alone ("Omar 0500000000" as "Omar", "Studio 54" as "Studio", "Budget five thousand" as "Budget"); a term without
+     * a name does not go at all ("SAR 4,000", "15%", "Q3", "پانچ ہزار"), and neither does a name whose only word has a digit
+     * ("10Pearls"). Only what is sent: the vocabulary people wrote stays stored as they wrote it (sanitize()).
      *
      * @param  iterable<mixed>  $terms
      * @return list<string>
@@ -103,11 +98,13 @@ final class KeytermPolicy
         return self::sanitize(array_map(self::withoutNumbers(...), self::sanitize($terms)));
     }
 
-    /**
-     * Whether [$term] has a digit of any script, a percent sign or a currency sign.
-     * Number words ("five thousand", "پانچ ہزار") are not seen yet.
-     */
+    /** Whether forEngines() takes a number out of [$term]: a digit of any script, a percent or currency sign, or a number in words. */
     public static function carriesNumber(string $term): bool
+    {
+        return self::hasDigit($term) || HintNumbers::holds($term);
+    }
+
+    private static function hasDigit(string $term): bool
     {
         return preg_match('/['.self::OF_NUMBERS.']/u', $term) !== 0;
     }
@@ -115,19 +112,23 @@ final class KeytermPolicy
     /** [$term] without its words that carry a number; empty when no name is left. A term without a number stays as it is. */
     private static function withoutNumbers(string $term): string
     {
-        if (! self::carriesNumber($term)) {
+        // Numbers in words first: "half past 3" and "5 thousand riyals" go as a whole.
+        $left = HintNumbers::without($term);
+        if (self::hasDigit($left)) {
+            // The word goes with the signs that touch it: "Khalid (2)", "price-5000", "24/7 Fitness".
+            [$word, $between] = ['['.self::OF_WORDS.']*', '[^\s'.self::OF_WORDS.']*'];
+            $left = HintNumbers::without((string) preg_replace("~{$between}{$word}[".self::OF_NUMBERS."]{$word}{$between}~u", ' ', $left));
+        }
+        if ($left === $term) {
             return $term;
         }
-        // The word goes with the signs that touch it: "Khalid (2)", "price-5000", "24/7 Fitness".
-        [$word, $between] = ['['.self::OF_WORDS.']*', '[^\s'.self::OF_WORDS.']*'];
-        $left = (string) preg_replace("~{$between}{$word}[".self::OF_NUMBERS."]{$word}{$between}~u", ' ', $term);
         $left = (string) preg_replace('/[()"“”«»]+/u', ' ', $left);
         $left = (string) preg_replace('/^[^\p{L}]+|[^\p{L}\p{M}]+$/u', '', $left);
 
         return self::hasName($left) ? $left : '';
     }
 
-    /** Whether a word of two letters or more is left that does not only belong to a number (NO_NAMES). */
+    /** Whether a word of two letters or more is left that is no number and does not only belong to one (NO_NAMES). */
     private static function hasName(string $text): bool
     {
         /** @var array<string, int>|null $none */
@@ -137,7 +138,7 @@ final class KeytermPolicy
         preg_match_all('/['.self::OF_WORDS.']+/u', UrduText::fold($text), $words);
         foreach ($words[0] as $word) {
             // Arabic writes "the" onto the word: "الدرهم" is "درهم".
-            if (mb_strlen($word) >= 2 && ! isset($none[$word]) && ! isset($none[(string) preg_replace('/^ال/u', '', $word)])) {
+            if (mb_strlen($word) >= 2 && ! isset($none[$word]) && ! isset($none[(string) preg_replace('/^ال/u', '', $word)]) && ! HintNumbers::isWord($word)) {
                 return true;
             }
         }
