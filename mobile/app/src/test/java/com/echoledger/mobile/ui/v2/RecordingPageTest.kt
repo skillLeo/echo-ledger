@@ -1152,6 +1152,34 @@ class RecordingPageTest : ScreenTest() {
     }
 
     @Test
+    fun aTranslatedAmountToCheckIsMarkedOnThePageAndInTheCopy() {
+        withViews()
+        server.on(
+            "GET",
+            "/api/transcripts/.+/views",
+            FakeServer.json(
+                200,
+                """{"status":"ready","available":["roman","english"],"roman":["Hello ji.","Shukriya."],
+                   "english":["Hello.","The price is 50,000 rupees"],
+                   "check":{"english":{"1":[{"kind":"amount","heard":"پندرہ ہزار روپے","shown":"50,000 rupees","at":[13,26]}]}}}"""
+            )
+        )
+        val mark = "Check amount: \u2068پندرہ ہزار روپے\u2069"
+        open()
+        awaitText("Hi, thanks for calling.")
+        press("Script: Original")
+        press("English")
+        awaitText(mark)
+        press("Copy text without timestamps")
+        pumpUntil("copied with the mark") { clipboard()?.contains("The price is 50,000 rupees [$mark]") == true }
+        // Another view of the same recording has nothing to check.
+        press("Script: English")
+        press("Roman Urdu")
+        awaitText("Shukriya.")
+        compose.onAllNodesWithText("Check amount", substring = true).assertCountEquals(0)
+    }
+
+    @Test
     fun findCountsTheMatchingLinesAndStepsThroughThem() {
         open()
         awaitText("Hi, thanks for calling.")

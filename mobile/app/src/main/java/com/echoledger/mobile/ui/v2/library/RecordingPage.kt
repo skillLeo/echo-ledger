@@ -11,11 +11,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import com.echoledger.mobile.core.ItemStatus
 import com.echoledger.mobile.core.RecordingSteps
+import com.echoledger.mobile.core.ViewChecks
 import com.echoledger.mobile.data.LibraryItem
 import com.echoledger.mobile.data.ScreenDto
 import com.echoledger.mobile.data.SessionMarkerDto
 import com.echoledger.mobile.data.TranscriptDto
 import com.echoledger.mobile.data.TranscriptViewsDto
+import com.echoledger.mobile.data.ViewCheckDto
 import com.echoledger.mobile.ui.MainViewModel
 import com.echoledger.mobile.ui.RecordingPlayerState
 import com.echoledger.mobile.ui.ShowAs
@@ -99,6 +101,9 @@ class RecordingPage internal constructor(
 
     /** The text of each line in the chosen view (null for a line, or all, in the original words). */
     val shown: List<String?>? get() = ShowAs.lines(transcript?.segments.orEmpty(), showAs, views)
+
+    /** What to check in the lines shown ("Check amount"), by line; empty for the original words. */
+    val checks: Map<Int, List<ViewCheckDto>> get() = ViewChecks.of(views, viewKey)
 
     /** The line under the playhead, or -1 before anything played. */
     val activeIndex: Int get() {

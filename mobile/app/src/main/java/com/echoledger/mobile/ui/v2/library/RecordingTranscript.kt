@@ -49,11 +49,15 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextDecoration
 import com.echoledger.mobile.R
+import com.echoledger.mobile.account.AccountFormat
 import com.echoledger.mobile.core.Languages
 import com.echoledger.mobile.core.Speakers
+import com.echoledger.mobile.core.TranscriptText
 import com.echoledger.mobile.core.Uncertain
+import com.echoledger.mobile.core.ViewChecks
 import com.echoledger.mobile.data.LibraryItem
 import com.echoledger.mobile.data.SegmentDto
+import com.echoledger.mobile.data.ViewCheckDto
 import com.echoledger.mobile.ui.ShowAs
 import com.echoledger.mobile.ui.TranscriptVersion
 import com.echoledger.mobile.ui.continuesTurn
@@ -154,7 +158,9 @@ data class LineUi(
     val keptOriginal: Boolean,
     val active: Boolean,
     val found: Boolean,
-    val spoken: Int
+    val spoken: Int,
+    /** What to check in [words] ("Check amount"): a number of the view that differs from what was said. */
+    val checks: List<ViewCheckDto> = emptyList()
 )
 
 /** The lines of the transcript as the page shows them (classic's speaker turns, view text, active and found lines). */
@@ -166,7 +172,8 @@ fun lines(
     activeIndex: Int,
     positionMs: Long,
     foundIndex: Int?,
-    kept: Set<Int>
+    kept: Set<Int>,
+    checks: Map<Int, List<ViewCheckDto>> = emptyMap()
 ): List<LineUi> {
     val speakers = segments.map { it.speaker }
     return segments.mapIndexed { i, s ->
@@ -180,7 +187,8 @@ fun lines(
             keptOriginal = shown != null && i in kept,
             active = active,
             found = i == foundIndex,
-            spoken = if (active && s.words.isNotEmpty()) s.words.indexOfLast { it.startMs <= positionMs } else -1
+            spoken = if (active && s.words.isNotEmpty()) s.words.indexOfLast { it.startMs <= positionMs } else -1,
+            checks = if (shown?.getOrNull(i) != null) checks[i].orEmpty() else emptyList()
         )
     }
 }
@@ -266,6 +274,8 @@ fun TranscriptRow(line: LineUi, canPlay: Boolean, onPlay: (Long) -> Unit, onActi
             }
         }
         if (words != null) SelectableWords(s, words) { LineWords(line, canPlay, onPlay) } else LineWords(line, canPlay, onPlay)
+        // Under the words and part of the line: a tap on it plays the line, screen readers read it with the line.
+        if (line.checks.isNotEmpty()) CheckMark(line.checks)
         s.check?.let { check ->
             Text(stringResource(R.string.v2_rec_second_engine, check.text), style = EchoV2.type.meta, color = c.textSecondary)
         }
@@ -278,7 +288,20 @@ private fun LineWords(line: LineUi, canPlay: Boolean, onPlay: (Long) -> Unit) {
     val s = line.segment
     // A view's line: its "[?word]" marks shown underlined, without brackets (classic's withUnsureMarks).
     line.words?.let { words ->
-        Text(viewLine(words), style = EchoV2.type.content(words, EchoV2.type.body), color = c.textPrimary)
+        val doubts = remember(words, line.checks) { ViewChecks.places(line.checks, words) }
+        var laidOut by remember { mutableStateOf<TextLayoutResult?>(null) }
+        val thick = EchoTokens.Border.strong
+        Text(
+            viewLine(words),
+            style = EchoV2.type.content(words, EchoV2.type.body),
+            color = c.textPrimary,
+            onTextLayout = { if (doubts.isNotEmpty()) laidOut = it },
+            modifier = if (doubts.isEmpty()) {
+                Modifier
+            } else {
+                Modifier.drawBehind { laidOut?.let { l -> doubts.forEach { underline(l, it, c.warning, thick.toPx()) } } }
+            }
+        )
         if (line.keptOriginal) Text(stringResource(R.string.v2_rec_kept_original), style = EchoV2.type.meta, color = c.textSecondary)
         return
     }
@@ -336,11 +359,44 @@ private fun LineWords(line: LineUi, canPlay: Boolean, onPlay: (Long) -> Unit) {
     )
 }
 
+/**
+ * "Check amount: پندرہ ہزار روپے" under a translated line whose number may not be what was said: the original's words keep
+ * their own direction and letters inside the phone's language. Several things to check have a line each.
+ */
+@Composable
+private fun CheckMark(checks: List<ViewCheckDto>) {
+    val label = EchoV2.type.label
+    for (mark in remember(checks) { ViewChecks.marks(checks) }) {
+        val word = stringResource(
+            when (mark.word) {
+                ViewChecks.Word.AMOUNT -> R.string.v2_rec_check_amount
+                ViewChecks.Word.NUMBER -> R.string.v2_rec_check_number
+                ViewChecks.Word.DATE -> R.string.v2_rec_check_date
+                ViewChecks.Word.TIME -> R.string.v2_rec_check_time
+            }
+        )
+        val heard = mark.heard?.let { AccountFormat.isolate(it) }
+        val said = heard?.let { EchoV2.type.content(it, label) }
+        val line = if (heard == null) word else stringResource(R.string.v2_rec_check_heard, word, heard)
+        val from = heard?.let { line.indexOf(it) } ?: -1
+        Text(
+            buildAnnotatedString {
+                append(line)
+                if (said != null && from >= 0) {
+                    addStyle(SpanStyle(fontFamily = said.fontFamily, fontSize = said.fontSize), from, from + heard.length)
+                }
+            },
+            // The taller of the two line heights, so that Urdu's letters are not cut in an English line.
+            style = if (said != null && said.lineHeight.value > label.lineHeight.value) label.copy(lineHeight = said.lineHeight) else label,
+            color = EchoV2.colors.warning
+        )
+    }
+}
+
 /** "[?word]" marks shown underlined without their brackets. */
 fun viewLine(text: String) = buildAnnotatedString {
-    val marked = Regex("""\[\?([^\]]+)]""")
     var at = 0
-    for (m in marked.findAll(text)) {
+    for (m in TranscriptText.MARKED.findAll(text)) {
         append(text.substring(at, m.range.first))
         pushStyle(SpanStyle(textDecoration = TextDecoration.Underline))
         append(m.groupValues[1])
@@ -350,12 +406,15 @@ fun viewLine(text: String) = buildAnnotatedString {
     append(text.substring(at))
 }
 
-/** A dotted line under [range] of the laid-out text, on every line it spans (right to left too); classic's drawing. */
-private fun DrawScope.dottedUnderline(layout: TextLayoutResult, range: IntRange, colour: Color, dot: Float, gap: Float) {
+/** A dotted line under [range] of the laid-out text; classic's drawing. */
+private fun DrawScope.dottedUnderline(layout: TextLayoutResult, range: IntRange, colour: Color, dot: Float, gap: Float) =
+    underline(layout, range, colour, dot, PathEffect.dashPathEffect(floatArrayOf(dot, gap)))
+
+/** A line under [range] of the laid-out text, on every line it spans (right to left too): solid, or in [dots]. */
+private fun DrawScope.underline(layout: TextLayoutResult, range: IntRange, colour: Color, dot: Float, dots: PathEffect? = null) {
     if (range.isEmpty() || range.last >= layout.layoutInput.text.length) return
     val first = layout.getLineForOffset(range.first)
     val last = layout.getLineForOffset(range.last)
-    val dots = PathEffect.dashPathEffect(floatArrayOf(dot, gap))
     for (l in first..last) {
         val start = if (l == first) layout.getHorizontalPosition(range.first, true) else layout.getLineLeft(l)
         val end = if (l == last) layout.getHorizontalPosition(range.last + 1, true) else layout.getLineRight(l)
@@ -364,7 +423,7 @@ private fun DrawScope.dottedUnderline(layout: TextLayoutResult, range: IntRange,
             colour,
             Offset(min(start, end), y),
             Offset(max(start, end), y),
-            strokeWidth = dot * 0.75f,
+            strokeWidth = if (dots == null) dot else dot * 0.75f,
             cap = StrokeCap.Round,
             pathEffect = dots
         )
@@ -386,7 +445,7 @@ fun LineActionsSheet(
     onRenameSpeaker: (() -> Unit)? = null
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    val words = "${line.speaker}: ${line.words ?: line.segment.text}"
+    val words = "${line.speaker}: ${line.words ?: line.segment.text}${ViewChecks.plain(line.checks)}"
     EchoBottomSheet(onDismiss = onDismiss, title = stringResource(R.string.v2_rec_line_actions)) {
         Column(Modifier.fillMaxWidth()) {
             if (canPlay) {

@@ -52,6 +52,7 @@ import com.echoledger.mobile.data.ScreenDto
 import com.echoledger.mobile.data.SegmentDto
 import com.echoledger.mobile.data.TranscriptDto
 import com.echoledger.mobile.data.TranscriptViewsDto
+import com.echoledger.mobile.data.ViewCheckDto
 import com.echoledger.mobile.ui.MainViewModel
 import com.echoledger.mobile.ui.RecordingPlayerState
 import com.echoledger.mobile.ui.ShowAs
@@ -237,7 +238,17 @@ private fun V2RecordingPage(
     }
     fun copy(kind: CopyKind) {
         val t = page.transcript ?: return
-        val copied = RecordingCopy.text(kind, item, t.segments, page.shown, settings, page.screens, page.speakerNames, page.viewKey)
+        val copied = RecordingCopy.text(
+            kind,
+            item,
+            t.segments,
+            page.shown,
+            settings,
+            page.screens,
+            page.speakerNames,
+            page.viewKey,
+            checks = page.checks
+        )
         copyToClipboard(context, "EchoLedger transcript", copied)
         say(
             res.getString(
@@ -348,7 +359,7 @@ private fun V2RecordingPage(
                 ) {
                     item.title.orEmpty()
                 } else {
-                    RecordingCopy.text(CopyKind.Text, item, t.segments, page.shown, settings, page.screens)
+                    RecordingCopy.text(CopyKind.Text, item, t.segments, page.shown, settings, page.screens, checks = page.checks)
                 }
             },
             transcriptId = page.exportId,
@@ -469,7 +480,7 @@ private fun V2RecordingPage(
             copyToClipboard(context, "EchoLedger line", words)
             say(res.getString(R.string.v2_rec_line_copied))
         }, onPlay = { page.playFrom(it) }, onDismiss = { lineActions = null }, onCopyTurn = {
-            copyToClipboard(context, "EchoLedger paragraph", LineMenu.turnText(segments, shown, line.index, line.speaker))
+            copyToClipboard(context, "EchoLedger paragraph", LineMenu.turnText(segments, shown, line.index, line.speaker, page.checks))
             say(res.getString(R.string.v2_rec_copied))
         }, onRenameSpeaker = if (library.any { it.id == item.id }) ({ naming = line }) else null)
     }
@@ -497,6 +508,7 @@ private fun V2RecordingPage(
         onSkip = { language, skip -> skipped = if (skip) skipped + language else skipped - language },
         shown = shown,
         kept = page.views?.kept?.get(page.showAs.key).orEmpty().toSet(),
+        checks = page.checks,
         available = if (finalReady && viewsLock == null) t?.views?.available.orEmpty() else emptyList(),
         viewsLocked = finalReady && viewsLock != null,
         showAs = page.showAs,
@@ -782,6 +794,8 @@ data class TranscriptTools(
     val onSkip: ((language: String, skip: Boolean) -> Unit)? = null,
     val shown: List<String?>? = null,
     val kept: Set<Int> = emptySet(),
+    /** What to check in the lines shown ("Check amount"), by line. */
+    val checks: Map<Int, List<ViewCheckDto>> = emptyMap(),
     val available: List<String> = emptyList(),
     val viewsLocked: Boolean = false,
     val showAs: ShowAs = ShowAs.ORIGINAL,
@@ -1050,7 +1064,8 @@ fun V2RecordingContent(
                             tools.activeIndex,
                             positionMs,
                             tools.foundIndex,
-                            tools.kept
+                            tools.kept,
+                            tools.checks
                         )
                         // A skipped language's lines are left out; a line without a language always shows. Their screens
                         // stay: after the last line shown before them (or the first one shown, for the leading lines).
