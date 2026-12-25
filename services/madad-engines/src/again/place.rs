@@ -238,14 +238,20 @@ pub(super) fn heard_at(place: &Place, text: &str) -> Result<Option<Fact>, NoVote
         let said = answers(&all, lang);
         let says = |word: &str| said.iter().any(|(said, _)| *said == word);
         // "Yes. No.": which of them is the answer? And where one ear heard only a "no", a yes is something else.
-        if says("yes") && (says("no") || fact.kind == "not") {
+        if (says("yes") && (says("no") || fact.kind == "not")) || (says(UNCLEAR) && !says("yes")) {
             return Err(NoVote::Elsewhere);
         }
         if fact.kind == "yesno" && !said.is_empty() {
             // Another word for it is another line when the line is nothing but this word.
             let is_other = near < TOO_DIFFERENT;
-            let words = if is_other { all.clone() } else { between(ear, fact, &own, lang).ok_or(NoVote::Elsewhere)?.1 };
-            return yes_or_no_in(place, &words, is_other, lang).map(Some).ok_or(NoVote::Elsewhere);
+            let at = if is_other {
+                0..chars.len()
+            } else {
+                let there = between(ear, fact, &own, lang).ok_or(NoVote::Elsewhere)?.1;
+                let (Some(first), Some(last)) = (there.first(), there.last()) else { return Err(NoVote::Elsewhere) };
+                piece.start + first.start..piece.start + last.end
+            };
+            return yes_or_no_in(place, &all, &said, &at, is_other).map(Some).ok_or(NoVote::Elsewhere);
         }
     }
     if near < TOO_DIFFERENT {
@@ -307,14 +313,42 @@ fn cut(line: &[Token], all: &[Token], text: &str, lang: &str) -> Range<usize> {
 /// The most words of an answer such as "no problem", which is a yes with a "no" in it.
 const ANSWER_WORDS: usize = 4;
 
-/// Every "yes" and "no" among these words, and which words say it.
+/// Answers with a "no" in them that are no "no", and that the list of `madad_core` does not know as a yes. They are no vote.
+const NOT_A_NO: &[&str] = &[
+    "no worries",
+    "no objection",
+    "no trouble",
+    "no big deal",
+    "ما في مانع",
+    "ما فيه مانع",
+    "لا مانع",
+    "لا بأس",
+    "کوئی بات نہیں",
+    "کوئی حرج نہیں",
+    "کوئی اعتراض نہیں",
+    "koi harj nahi",
+    "koi aitraz nahi",
+];
+const UNCLEAR: &str = "unclear";
+
+/// Every "yes", "no" and [`UNCLEAR`] one among these words, and which words say it. A "no" is read last, when no longer
+/// answer begins there: "no problem" is a yes. "No, problem is the price" has a comma in it and is a no.
 fn answers(words: &[Token], lang: &str) -> Vec<(&'static str, Range<usize>)> {
     let mut said = Vec::new();
     let mut at = 0;
     while at < words.len() {
-        let of = |many: usize| answer(&words.get(at..at + many)?.iter().map(|word| word.text.as_str()).collect::<Vec<_>>().join(" "), Some(lang));
-        let many = (2..=ANSWER_WORDS).rev().find(|many| of(*many) == Some("yes")).unwrap_or(1);
-        if let Some(one @ ("yes" | "no")) = of(many) {
+        let run = |many: usize| words.get(at..at + many).filter(|run| run.iter().skip(1).all(|word| word.gap.trim().is_empty()));
+        let of = |many: usize| answer(&run(many)?.iter().map(|word| word.text.as_str()).collect::<Vec<_>>().join(" "), Some(lang));
+        let is_unclear = |many: usize| run(many).is_some_and(|run| NOT_A_NO.iter().any(|known| tokens(known, lang).iter().map(|word| &word.word).eq(run.iter().map(|word| &word.word))));
+        let longer = || (2..=ANSWER_WORDS).rev();
+        let (one, many) = if let Some(many) = longer().find(|many| of(*many) == Some("yes")) {
+            (Some("yes"), many)
+        } else if let Some(many) = longer().find(|many| is_unclear(*many)) {
+            (Some(UNCLEAR), many)
+        } else {
+            (of(1).filter(|one| matches!(*one, "yes" | "no")), 1)
+        };
+        if let Some(one) = one {
             said.push((one, at..at + many));
         }
         at += many;
@@ -322,10 +356,12 @@ fn answers(words: &[Token], lang: &str) -> Vec<(&'static str, Range<usize>)> {
     said
 }
 
-/// The yes or the no among these words, also in another word than the ear's ("yeah"). `alone`: there may be no other word.
-fn yes_or_no_in(place: &Place, words: &[Token], alone: bool, lang: &str) -> Option<Fact> {
-    let said = answers(words, lang);
-    let (one, at) = said.first().filter(|_| !alone || said.iter().map(|(_, at)| at.len()).sum::<usize>() == words.len())?;
+/// The yes or the no that stands at these characters of the whole answer, also in another word than the ear's ("yeah").
+/// It is read in the whole answer, because the line may end in the middle of it: the ear's "no" lies in "no problem".
+/// `alone`: there may be no other word.
+fn yes_or_no_in(place: &Place, words: &[Token], said: &[(&'static str, Range<usize>)], chars: &Range<usize>, alone: bool) -> Option<Fact> {
+    let stands = |at: &Range<usize>| words[at.start].start < chars.end && words[at.end - 1].end > chars.start;
+    let (one, at) = said.iter().find(|(one, at)| *one != UNCLEAR && stands(at)).filter(|_| !alone || said.iter().map(|(_, at)| at.len()).sum::<usize>() == words.len())?;
     let known = place.facts().find(|(_, reading)| reading.kind == "yesno" && reading.value.as_str() == Some(one));
     let new = || Fact { text: words[at.clone()].iter().map(|word| word.text.as_str()).collect::<Vec<_>>().join(" "), ..Fact::new("yesno", *one, None) };
     Some(known.map_or_else(new, |(_, reading)| reading.clone()))
