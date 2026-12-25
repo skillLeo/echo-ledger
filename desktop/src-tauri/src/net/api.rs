@@ -1216,6 +1216,44 @@ impl ApiClient {
         Ok(token)
     }
 
+    /// `GET /api/madad/calls/{recording}/after` (docs/MADAD_API.md, MM-04a): what a call left. `recording` is its session, or
+    /// the `client_ref` of a call that was only read.
+    pub async fn call_after(&self, recording: &str) -> AppResult<serde_json::Value> {
+        let resp = self.authed(self.http.get(self.url(&format!("madad/calls/{recording}/after"))))?.send().await?;
+        Self::parse(resp).await
+    }
+
+    /// `POST /api/madad/facts/{fact}/answer`: Right, Fix or Not important; the fact as it stands then.
+    pub async fn answer_fact(&self, fact: &str, answer: &serde_json::Value) -> AppResult<serde_json::Value> {
+        let resp = self.authed(self.http.post(self.url(&format!("madad/facts/{fact}/answer"))))?.json(answer).send().await?;
+        Self::parse(resp).await
+    }
+
+    /// `GET /api/madad/projects/{project}/before` (MM-05): what a file knows, for the page before a call.
+    pub async fn file_before(&self, file: &str) -> AppResult<serde_json::Value> {
+        let resp = self.authed(self.http.get(self.url(&format!("madad/projects/{file}/before"))))?.send().await?;
+        Self::parse(resp).await
+    }
+
+    /// `GET /api/madad/projects/{project}/where`: where the person of a file is, or the question for it.
+    pub async fn file_where(&self, file: &str) -> AppResult<serde_json::Value> {
+        let resp = self.authed(self.http.get(self.url(&format!("madad/projects/{file}/where"))))?.send().await?;
+        Self::parse(resp).await
+    }
+
+    /// `PUT /api/madad/projects/{project}/where`: `country` with or without `city`, or `country: null` for Skip.
+    pub async fn set_file_where(&self, file: &str, place: &serde_json::Value) -> AppResult<serde_json::Value> {
+        let resp = self.authed(self.http.put(self.url(&format!("madad/projects/{file}/where"))))?.json(place).send().await?;
+        Self::parse(resp).await
+    }
+
+    /// `POST /api/madad/calls/who` (MM-16b): who may be on the call, by its `app`, `name` and `number`. A question, never an
+    /// answer; a POST, so neither stands in an address.
+    pub async fn who_may_be_on_the_call(&self, known: &serde_json::Value) -> AppResult<serde_json::Value> {
+        let resp = self.authed(self.http.post(self.url("madad/calls/who")))?.json(known).send().await?;
+        Self::parse(resp).await
+    }
+
     /// `POST /api/v1/stt/refusals`: the kind of a provider's refusal (`no_credit`, `bad_key`, `too_many`, `other`) and the
     /// feature it hit (`captions`, `assist`, `dictation`; never Live Translate, which runs on Soniox), for the admin's
     /// view; `204`. Never the provider's words. A report the server turns down is dropped quietly, never sent again: a

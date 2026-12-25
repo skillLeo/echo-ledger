@@ -10,6 +10,7 @@
 //! - [`relay`]: what a record needs of a relay. [`link`] is that for the real one: messages and jobs out, results in.
 //! - [`call`]: where the second hearing of a call starts and ends: ticket, connection, sound and link.
 //! - [`hear`]: "Hear it", the sound of a proof.
+//! - [`after`]: what the pages before and after a call ask the server for, and who the call is with.
 //!
 //! With the switch off ([`FLAG`]) nothing of this is there: no thread, no queue, nobody listens, and both commands do
 //! nothing.
@@ -17,6 +18,7 @@
 //! **Before the switch goes on for anybody**, `facts::certain` and `facts::believable` in services/madad-record have to be
 //! real. Today both say yes to everything, so a wrong translation of a model would count as checked.
 
+pub mod after;
 pub mod apart;
 pub mod call;
 pub mod desk;
@@ -91,6 +93,7 @@ pub fn follow_flag(app: &AppHandle, on: bool) {
     // Asked for when the record of a call opens, so the recording that runs then is its own.
     let links = Arc::new(move |call: &Arc<str>| {
         hear::named(&records, call);
+        after::opens(call);
         links(call)
     });
     let desk = Desk::new(links, Box::new(move || recorded_now(&looks)), wall).keeps(Box::new(
@@ -140,6 +143,7 @@ pub fn app_ends() {
 /// hearing of that call is over at once. Its recording and its captions go on.
 pub fn sign_in_ends() {
     hear::forget();
+    after::forget();
     let calls = runs().as_ref().map(|runs| runs.calls.clone());
     if let Some(calls) = calls {
         calls.end_all();
@@ -286,6 +290,15 @@ pub fn madad_follow(
 pub fn madad_command(command: UserCommand) {
     if let (Some(runs), Some(order)) = (&*runs(), order_of(command)) {
         runs.door.put(order);
+    }
+}
+
+/// Who the call `call` is with, picked in the app itself ([`after`]): the command a page would send.
+fn pick(call: String, file: Option<String>) {
+    let data = serde_json::Map::from_iter([("file_id".to_string(), file.into())]);
+    let command_id = format!("app-{}", uuid::Uuid::new_v4().simple());
+    if let Some(runs) = &*runs() {
+        runs.door.put(Order::Command(madad_record::input::Command { command: "file.pick".into(), command_id, call, data }));
     }
 }
 

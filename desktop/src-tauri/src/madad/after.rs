@@ -1,0 +1,415 @@
+//! What the pages around a call ask the server for (docs/MADAD_API.md, MM-04a, MM-05 and MM-16b), and the file our user
+//! picked before a call.
+//!
+//! - Every address is fixed here. A page names a call, a file or a fact, never an address.
+//! - Only the call window asks, and never while the app is locked.
+//! - Who may be on the call is a question. Nothing of a file is asked for before our user picked it ([`Picked`]).
+//!
+//! Nothing here writes a name, an id, an answer or what was typed into a log.
+
+use std::sync::{Mutex, MutexGuard};
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
+use tauri::{Manager, WebviewWindow};
+
+use super::{hear, last_records};
+use crate::AppState;
+use crate::audio::RecordingMode;
+use crate::error::{AppError, AppResult};
+use crate::my_account::safe_id;
+use crate::net::models::CallerDto;
+use crate::net::sync::paths;
+use crate::net::uploader::{PendingUpload, UploadQueue};
+use crate::overlay::call::CALL;
+use crate::pending::{PendingDecision, PendingStore};
+
+// ---- Who may ask, and what a refusal looks like --------------------------------------------------------------------
+
+/// A refusal the page has its own words for.
+fn refused(code: &str, text: &str) -> AppError {
+    AppError::coded(code, json!({ "text": text }))
+}
+
+fn may_ask(window: &str, locked: bool) -> AppResult<()> {
+    if window != CALL {
+        return Err(refused("not_allowed", "Only the call window can do that."));
+    }
+    if locked {
+        return Err(refused("locked", "EchoLedger is locked."));
+    }
+    Ok(())
+}
+
+fn asks(window: &WebviewWindow) -> AppResult<()> {
+    may_ask(window.label(), window.state::<AppState>().lock.is_locked())
+}
+
+/// An id from a page: it goes into an address, so it can be nothing but an id.
+fn id(id: &str) -> AppResult<&str> {
+    if safe_id(id) {
+        Ok(id)
+    } else {
+        Err(refused("not_found", "That is no longer on the server."))
+    }
+}
+
+/// The server's refusal with its code and status, so the page can say it in its own language.
+fn for_page(e: AppError) -> AppError {
+    let Some(status) = e.status() else { return e };
+    let code = e.code().map_or_else(|| format!("http_{status}"), str::to_owned);
+    AppError::coded(&code, json!({ "text": e.to_string(), "status": status }))
+}
+
+// ---- After a call --------------------------------------------------------------------------------------------------
+
+/// Where a call that is over can be asked for.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Place {
+    /// On the server, under its session.
+    Session(String),
+    /// Its recording still waits on this computer.
+    Here,
+    /// Nothing is known here. A call that was only read has no recording, and the server knows it by the number this app
+    /// gave it.
+    ByNumber,
+}
+
+/// `open`: the session its live captions opened. `sent`: the session its recording went to since the app started.
+pub fn place(recording: &str, open: Option<String>, waiting: &PendingStore, queue: &UploadQueue, sent: Option<String>) -> Place {
+    let waits = waiting.find(recording);
+    let goes = queue.items.iter().find(|item| item.id() == recording);
+    let session = open
+        .or_else(|| waits.and_then(PendingDecision::server_session_id).map(str::to_owned))
+        .or_else(|| goes.and_then(PendingUpload::server_session))
+        .or(sent)
+        .filter(|session| safe_id(session));
+    match session {
+        Some(session) => Place::Session(session),
+        None if waits.is_some() || goes.is_some() => Place::Here,
+        None => Place::ByNumber,
+    }
+}
+
+fn place_of(state: &AppState, recording: &str) -> Place {
+    let open = state.session_link.lock().unwrap_or_else(|p| p.into_inner()).session_for(recording);
+    let sent = last_records::here(&state.data_dir).session_of(recording);
+    let _queues = state.queue_lock.lock().unwrap_or_else(|p| p.into_inner());
+    let waiting = PendingStore::load(&paths::pending(&state.data_dir));
+    let queue = UploadQueue::load(&paths::uploads(&state.data_dir));
+    place(recording, open, &waiting, &queue, sent)
+}
+
+/// The moments between Stop and the queue: the recording is here, and nobody has said yet what becomes of it.
+fn is_on_its_way(state: &AppState, recording: &str) -> bool {
+    let folder = paths::recordings(&state.data_dir).join(recording);
+    state.capture.info().is_some_and(|info| info.client_ref == recording) || folder.is_dir() && !crate::recovery::is_leaving(&folder)
+}
+
+fn not_yet() -> AppError {
+    refused("not_yet", "The recording is still on this computer.")
+}
+
+/// What a call left. `not_yet`: its recording is still on this computer, so asking again brings more.
+#[tauri::command]
+pub async fn madad_after(window: WebviewWindow, call: String) -> AppResult<Value> {
+    asks(&window)?;
+    let state = window.state::<AppState>();
+    let recording = hear::recording_of(&call).ok_or_else(|| refused("not_found", "This call is over."))?;
+    let named = match place_of(&state, &recording) {
+        Place::Session(session) => session,
+        Place::Here => return Err(not_yet()),
+        Place::ByNumber => id(&recording)?.to_owned(),
+    };
+    match state.api()?.call_after(&named).await {
+        Err(e) if e.status() == Some(404) && named == recording && is_on_its_way(&state, &recording) => Err(not_yet()),
+        answer => answer.map_err(for_page),
+    }
+}
+
+/// What our user says about something that was learned, as the server takes it. No `Debug`: it holds what was typed.
+#[derive(Deserialize, Serialize)]
+#[serde(tag = "answer", rename_all = "snake_case")]
+pub enum Answer {
+    Right,
+    Fix { text: String },
+    NotImportant,
+}
+
+#[tauri::command]
+pub async fn madad_answer(window: WebviewWindow, fact: String, answer: Answer) -> AppResult<Value> {
+    asks(&window)?;
+    window.state::<AppState>().api()?.answer_fact(id(&fact)?, &json!(answer)).await.map_err(for_page)
+}
+
+// ---- Who the call is with ------------------------------------------------------------------------------------------
+
+/// The file our user picked before a call. It waits for the start, and goes with the window: a call next week is not with
+/// the person somebody thought of today.
+#[derive(Debug, Default)]
+pub struct Picked(Option<String>);
+
+impl Picked {
+    const fn new() -> Self {
+        Self(None)
+    }
+
+    /// The call that runs gets it at once; without one it waits.
+    pub fn pick(&mut self, file: Option<String>, runs: Option<String>, give: impl FnOnce(String, Option<String>)) {
+        match runs {
+            Some(call) => {
+                self.0 = None;
+                give(call, file);
+            }
+            None => self.0 = file,
+        }
+    }
+
+    /// Whether our user picked this very file. Anything else about a file is asked for only then.
+    pub fn is(&self, file: &str) -> bool {
+        self.0.as_deref() == Some(file)
+    }
+}
+
+static PICKED: Mutex<Picked> = Mutex::new(Picked::new());
+
+fn picked() -> MutexGuard<'static, Picked> {
+    PICKED.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// The record of a call opened under this name: the file that waits goes to it.
+pub fn opens(call: &str) {
+    if let Some(file) = picked().0.take() {
+        let call = call.to_owned();
+        // Asked from the worker itself, while it opens the record.
+        tauri::async_runtime::spawn(async move { super::pick(call, Some(file)) });
+    }
+}
+
+/// The window is closed with no call in it, or the sign-in ends.
+pub fn forget() {
+    picked().0 = None;
+}
+
+/// Who the call is with: `None` for nobody. `call` is the call the page shows, `None` on the page before one.
+#[tauri::command]
+pub async fn madad_pick(window: WebviewWindow, call: Option<String>, file: Option<String>) -> AppResult<()> {
+    asks(&window)?;
+    if let Some(file) = &file {
+        id(file)?;
+    }
+    // First, so a record that opens meanwhile finds the file: it takes it only after this.
+    let mut picked = picked();
+    let info = window.state::<AppState>().capture.info().filter(|info| info.mode == RecordingMode::Call);
+    let runs = info.and_then(|info| hear::call_of(&info.client_ref));
+    if call.is_some() && call != runs {
+        return Err(refused("call_over", "This call is over."));
+    }
+    picked.pick(file, runs, super::pick);
+    Ok(())
+}
+
+/// The file that waits for the next call, for a page that is opened again.
+#[tauri::command]
+pub async fn madad_picked(window: WebviewWindow) -> AppResult<Option<String>> {
+    asks(&window)?;
+    Ok(picked().0.clone())
+}
+
+fn only_picked(file: &str) -> AppResult<&str> {
+    let file = id(file)?;
+    if picked().is(file) {
+        Ok(file)
+    } else {
+        Err(refused("not_picked", "Choose who the call is with first."))
+    }
+}
+
+/// What the picked file knows, for the page before a call.
+#[tauri::command]
+pub async fn madad_before(window: WebviewWindow, file: String) -> AppResult<Value> {
+    asks(&window)?;
+    window.state::<AppState>().api()?.file_before(only_picked(&file)?).await.map_err(for_page)
+}
+
+/// Where the person of the picked file is, with the places to choose from.
+#[tauri::command]
+pub async fn madad_where(window: WebviewWindow, file: String) -> AppResult<Value> {
+    asks(&window)?;
+    window.state::<AppState>().api()?.file_where(only_picked(&file)?).await.map_err(for_page)
+}
+
+/// The answer to it: a country with or without a city, or no country for Skip.
+#[tauri::command]
+pub async fn madad_where_set(window: WebviewWindow, file: String, country: Option<String>, city: Option<String>) -> AppResult<Value> {
+    asks(&window)?;
+    let place = match (country, city) {
+        (Some(country), Some(city)) => json!({ "country": country, "city": city }),
+        (country, _) => json!({ "country": country }),
+    };
+    window.state::<AppState>().api()?.set_file_where(only_picked(&file)?, &place).await.map_err(for_page)
+}
+
+/// What this computer knows of the person on the other side, for the question who it may be.
+pub fn known(app: Option<&str>, caller: Option<&CallerDto>) -> Value {
+    let mut known = Map::new();
+    let caller = caller.map(|caller| (caller.name.as_deref(), caller.number.as_deref())).unwrap_or_default();
+    for (key, value) in [("app", app), ("name", caller.0), ("number", caller.1)] {
+        if let Some(value) = value.map(str::trim).filter(|value| !value.is_empty()) {
+            known.insert(key.into(), value.into());
+        }
+    }
+    known.into()
+}
+
+/// Who may be on the call that runs: at most two files, as a question.
+#[tauri::command]
+pub async fn madad_who(window: WebviewWindow) -> AppResult<Value> {
+    asks(&window)?;
+    let state = window.state::<AppState>();
+    let known = {
+        let info = state.capture.info().filter(|info| info.mode == RecordingMode::Call);
+        let caller = state.recording_caller.lock().unwrap_or_else(|p| p.into_inner());
+        let caller = caller.as_ref().filter(|(of, _)| info.as_ref().is_some_and(|info| info.client_ref == *of)).map(|(_, caller)| caller);
+        known(info.as_ref().map(|info| info.source_app.as_str()), caller)
+    };
+    state.api()?.who_may_be_on_the_call(&known).await.map_err(for_page)
+}
+
+/// Somebody the call can be with. The list says no more of a file than this.
+#[derive(Debug, PartialEq, Eq, Deserialize, Serialize)]
+pub struct Person {
+    id: String,
+    name: String,
+    #[serde(default)]
+    kind: Option<String>,
+}
+
+pub fn people_in(mut answer: Value) -> Vec<Person> {
+    let all = answer.get_mut("data").and_then(Value::as_array_mut).map(std::mem::take).unwrap_or_default();
+    all.into_iter().filter_map(|one| serde_json::from_value::<Person>(one).ok()).filter(|one| safe_id(&one.id)).collect()
+}
+
+/// Our user's own files, for the search.
+#[tauri::command]
+pub async fn madad_people(window: WebviewWindow) -> AppResult<Vec<Person>> {
+    asks(&window)?;
+    window.state::<AppState>().api()?.clients().await.map(people_in).map_err(for_page)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn code(answer: AppResult<impl Sized>) -> String {
+        answer.err().and_then(|e| e.code().map(str::to_owned)).unwrap_or_default()
+    }
+
+    #[test]
+    fn only_the_call_window_asks_and_never_while_the_app_is_locked() {
+        assert!(may_ask(CALL, false).is_ok());
+        assert_eq!(code(may_ask(CALL, true)), "locked");
+        for window in ["main", "call-bar", "pill", ""] {
+            assert_eq!(code(may_ask(window, false)), "not_allowed", "{window:?}");
+        }
+        // Every command asks that first, before it reads or sends anything.
+        let source = include_str!("after.rs");
+        let source = &source[..source.find("#[cfg(test)]").unwrap()];
+        let commands: Vec<&str> = source.split("#[tauri::command]").skip(1).collect();
+        assert_eq!(commands.len(), 9);
+        for command in commands {
+            let (head, body) = command.split_once("{\n").unwrap();
+            assert!(head.contains("window: WebviewWindow") && body.trim_start().starts_with("asks(&window)?;"), "{head}");
+        }
+    }
+
+    #[test]
+    fn an_id_is_only_an_id() {
+        assert_eq!(id("01K3F7QZX2").unwrap(), "01K3F7QZX2");
+        for wrong in ["", "..", "a/b", "a?b=c", "../clients", "a b", "ا"] {
+            assert_eq!(code(id(wrong)), "not_found", "{wrong:?}");
+            assert_eq!(code(only_picked(wrong)), "not_found", "{wrong:?}");
+        }
+    }
+
+    #[test]
+    fn a_refusal_of_the_server_keeps_its_code_and_its_status() {
+        let server = |status, code: Option<&str>| AppError::Server { status, message: "No.".into(), code: code.map(str::to_owned), retry_after_secs: None };
+        let page = |e| serde_json::to_value(for_page(e)).unwrap();
+        assert_eq!(page(server(422, Some("fix_needs_day")))["code"], "fix_needs_day");
+        assert_eq!(page(server(409, Some("fact_changed")))["status"], 409);
+        assert_eq!(page(server(404, None))["code"], "http_404");
+        assert_eq!(page(AppError::NotPaired), json!(AppError::NotPaired.to_string()));
+    }
+
+    #[test]
+    fn a_call_is_asked_for_by_its_session_as_soon_as_there_is_one() {
+        let (none, empty) = (PendingStore::default(), UploadQueue::default());
+        let session = |id: &str| Place::Session(id.to_owned());
+        assert_eq!(place("one", Some("s-1".into()), &none, &empty, None), session("s-1"));
+        assert_eq!(place("one", None, &none, &empty, Some("s-2".into())), session("s-2"));
+        assert_eq!(place("one", None, &none, &empty, None), Place::ByNumber);
+        let goes = |created: Option<&str>| UploadQueue {
+            items: vec![PendingUpload { dir: "/recordings/one".into(), client_ref: "another-number".into(), created_session_id: created.map(str::to_owned), ..PendingUpload::default() }],
+        };
+        assert_eq!(place("one", None, &none, &goes(None), None), Place::Here);
+        assert_eq!(place("one", None, &none, &goes(Some("s-3")), None), session("s-3"));
+        // The number can change on the way up; the name of the folder never does. Another recording says nothing about this one.
+        assert_eq!(place("another-number", None, &none, &goes(Some("s-3")), None), Place::ByNumber);
+        // What came from outside goes into an address only when it is an id.
+        assert_eq!(place("one", Some("../clients".into()), &none, &empty, None), Place::ByNumber);
+    }
+
+    #[test]
+    fn an_answer_goes_out_as_the_server_takes_it() {
+        let answer = |page: Value| json!(serde_json::from_value::<Answer>(page).ok());
+        for page in [json!({"answer": "right"}), json!({"answer": "fix", "text": "4,500"}), json!({"answer": "not_important"})] {
+            assert_eq!(answer(page.clone()), page);
+        }
+        for page in [json!({"answer": "fix"}), json!({"answer": "agreed"}), json!({})] {
+            assert_eq!(answer(page), Value::Null);
+        }
+    }
+
+    #[test]
+    fn a_file_waits_for_the_next_call_and_goes_to_one_that_runs_at_once() {
+        let mut picked = Picked::default();
+        let mut given = Vec::new();
+        picked.pick(Some("f-1".into()), None, |call, file| given.push((call, file)));
+        assert!(given.is_empty() && picked.is("f-1") && !picked.is("f-2"));
+        // Another one, then nobody.
+        picked.pick(Some("f-2".into()), None, |call, file| given.push((call, file)));
+        assert!(picked.is("f-2") && !picked.is("f-1"));
+        picked.pick(None, None, |call, file| given.push((call, file)));
+        assert!(given.is_empty() && !picked.is("f-2"));
+        // The call began while the page before it was still there: it goes to that call, and does not wait for the one after.
+        picked.pick(Some("f-3".into()), Some("c-1".into()), |call, file| given.push((call, file)));
+        assert_eq!(given, [("c-1".to_owned(), Some("f-3".to_owned()))]);
+        assert!(!picked.is("f-3"));
+    }
+
+    #[test]
+    fn nothing_of_a_file_is_asked_for_before_it_was_picked() {
+        forget();
+        assert_eq!(code(only_picked("f-1")), "not_picked");
+        picked().pick(Some("f-1".into()), None, |_, _| ());
+        assert_eq!(only_picked("f-1").unwrap(), "f-1");
+        assert_eq!(code(only_picked("f-2")), "not_picked");
+        forget();
+        assert_eq!(code(only_picked("f-1")), "not_picked");
+    }
+
+    #[test]
+    fn only_what_is_known_is_sent_and_only_a_name_and_a_kind_are_listed() {
+        assert_eq!(known(None, None), json!({}));
+        let caller = |name: &str, number: Option<&str>| CallerDto { name: Some(name.into()), number: number.map(str::to_owned), source: Some("window".into()) };
+        assert_eq!(known(Some("zoom"), Some(&caller(" Ali Hassan ", None))), json!({"app": "zoom", "name": "Ali Hassan"}));
+        assert_eq!(known(Some("whatsapp"), Some(&caller("", Some("+966 50 123 4567")))), json!({"app": "whatsapp", "number": "+966 50 123 4567"}));
+        let answer = json!({"data": [
+            {"id": "f-1", "name": "Harbor Foods", "kind": "client", "description": "Owes us 5,000", "color": "red"},
+            {"id": "f-2", "name": "Website"}, {"id": "../x", "name": "No id"}, {"name": "None"},
+        ]});
+        assert_eq!(json!(people_in(answer)), json!([{"id": "f-1", "name": "Harbor Foods", "kind": "client"}, {"id": "f-2", "name": "Website", "kind": null}]));
+        assert!(people_in(json!({"message": "No."})).is_empty());
+    }
+}

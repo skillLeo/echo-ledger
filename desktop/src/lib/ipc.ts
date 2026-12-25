@@ -3522,6 +3522,23 @@ export const api = {
   /** At most 300 letters are kept; typed before Start it goes with the call that starts next. Empty takes it back. Fails for a call that is
    *  over when another one is here. */
   callGoalSet: (call: string | null, text: string) => invoke<void>("call_goal_set", { call, text }),
+  /** The pages before and after a call (docs/MADAD_API.md, MM-04a, MM-05, MM-16b), for the call window only: an answer comes as the server
+   *  gave it, a refusal with its `code` and `status`. `not_yet`: the recording is still on this computer. */
+  madadAfter: (call: string) => invoke<unknown>("madad_after", { call }),
+  madadAnswer: (fact: string, answer: { answer: "right" | "not_important" } | { answer: "fix"; text: string }) => invoke<unknown>("madad_answer", { fact, answer }),
+  /** Who the call is with, null for nobody. `call`: the call on the page, null on the page before one; then it waits for the start. */
+  madadPick: (call: string | null, file: string | null) => invoke<void>("madad_pick", { call, file }),
+  /** The file that waits for the next call. */
+  madadPicked: () => invoke<string | null>("madad_picked"),
+  /** What the picked file knows, and where its person is: refused (`not_picked`) for any other file. */
+  madadBefore: (file: string) => invoke<unknown>("madad_before", { file }),
+  madadWhere: (file: string) => invoke<unknown>("madad_where", { file }),
+  /** `country: null` is Skip. */
+  madadWhereSet: (file: string, country: string | null, city: string | null) => invoke<unknown>("madad_where_set", { file, country, city }),
+  /** Who may be on the call that runs: at most two files, a question and never an answer. */
+  madadWho: () => invoke<unknown>("madad_who"),
+  /** The person's own files, by name only. */
+  madadPeople: () => invoke<{ id: string; name: string; kind: string | null }[]>("madad_people"),
   mainView: () => invoke<string | null>("main_view_get"),
   saveMainView: (view: string) => invoke<void>("main_view_set", { view }),
   // Screen moments and the meeting pack (since v1.5).
