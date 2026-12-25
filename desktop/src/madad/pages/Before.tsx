@@ -59,6 +59,11 @@ export function Before({ lang, assistant, data, goal, onGoal, onGoalLeft, onChec
   // One question at a time: what the deal is comes before what is only good to know.
   const which = onWhich ? data.which?.[0] : undefined;
   const confirm = onConfirm && !which ? data.confirm?.find((one) => !one.answer) : undefined;
+  const lasts = data.lastAgreed ? [data.lastAgreed] : [];
+  const opens = confirm ? data.open.filter((one) => one.id !== confirm.id) : data.open;
+  /** Only then is a place without anything in it called empty. */
+  const all = file.state !== "none";
+  const nothing = !all && lasts.length + opens.length === 0;
   // The question goes with its answer; the keyboard stays at this side's heading.
   const answered = (tell: () => void) => { head.current?.focus(); tell(); };
   const me = (
@@ -98,11 +103,12 @@ export function Before({ lang, assistant, data, goal, onGoal, onGoalLeft, onChec
           {which && onWhich ? <Fresh key={which.id}><WhichOne lang={lang} which={which} onWhich={(answer) => answered(() => onWhich(which.id, answer))} /></Fresh>
             : confirm && onConfirm ? <Fresh key={confirm.id}><LearnedCard lang={lang} learned={confirm} onAnswer={(answer) => answered(() => onConfirm(confirm.id, answer))} /></Fresh>
             : where?.state === "ask" && onWhere && <Fresh key={name}><WhereAsk lang={lang} name={name} guess={where.guess} find={findPlaces} onWhere={(answer) => answered(() => onWhere(answer))} /></Fresh>}
-          {file.state === "none" ? <p className="mdp-quiet">{w("window.emptyFile", { assistant })}</p> : <>
-          <div className="mdp-two">
-            <Brief lang={lang} icon="readBack" tone="good" name={w("before.lastAgreed")} known={data.lastAgreed ? [data.lastAgreed] : []} none={w(file.state === "reading" ? "before.notReadYet" : "before.noDeal")} />
-            <Brief lang={lang} icon="clock" tone="care" name={w("L.openT")} known={confirm ? data.open.filter((one) => one.id !== confirm.id) : data.open} none={w(file.state === "reading" ? "before.notReadYet" : "before.nothingOpen")} />
-          </div>
+          {nothing && <p className="mdp-quiet">{w("window.emptyFile", { assistant })}</p>}
+          {!nothing && <div className="mdp-two">
+            {(all || lasts.length > 0) && <Brief lang={lang} icon="readBack" tone="good" name={w("before.lastAgreed")} known={lasts} none={w(file.state === "reading" ? "before.notReadYet" : "before.noDeal")} />}
+            {(all || opens.length > 0) && <Brief lang={lang} icon="clock" tone="care" name={w("L.openT")} known={opens} none={w(file.state === "reading" ? "before.notReadYet" : "before.nothingOpen")} />}
+          </div>}
+          {data.sentences && <>
           <h3 className="mdp-title">{w("L.lines")}</h3>
           {data.sentences.length === 0 && <p className="mdp-quiet">{w("before.sentencesLater", { assistant })}</p>}
           <ul className="mdp-sentences">

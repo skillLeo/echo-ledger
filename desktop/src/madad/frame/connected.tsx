@@ -59,9 +59,10 @@ export function CallFrame({ onClose, onEnlarge }: CallFrameProps) {
           panel={(tab) => { const page = side.panel(tab); return page && <Guard of={call} instead={null}>{page}</Guard>; }}
           proof={side.proof && { ...side.proof, body: <Guard of={side.proof.id} instead={null}>{side.proof.body}</Guard> }}
           stripHead={live.moment !== "after" && <StripChoices lang={lang} level={call.state?.level ?? null} onLevel={onLevel} choices={choices} onChange={change} />}
-          stripOpen={!call.state || stripOpen(call, choices)}
-          strip={call.state && ((as) => <Guard of={call} instead={null}><CallStrip lang={lang} as={as} call={call} fact={fact} lineStart={lineStart} choices={choices} privacy={privacyOfCards(facts)}
-            actions={{ ...actions, onOpen: side.open, onAsk: side.ask }} /></Guard>)}
+          // Before the first word nothing is checked, so nothing is called right either: its places say what will stand there.
+          stripOpen={live.moment === "before" || stripOpen(call, choices)}
+          strip={live.moment === "before" ? undefined : ((as) => <Guard of={call} instead={null}><CallStrip lang={lang} as={as} call={call} fact={fact} lineStart={lineStart} choices={choices} privacy={privacyOfCards(facts)}
+            actions={{ ...actions, onHear: side.hear, onOpen: side.open, onAsk: side.ask }} /></Guard>)}
           adjust={(as) => <AdjustPanel {...as} lang={lang} captionLang={captionLang ?? lang} choices={choices} onChange={change} onSideView={facts && core.sideView}
             hidden={facts && { on: !facts.shown, set: core.hide }} onTop={facts && { on: facts.onTop, set: core.keepOnTop }} level={onLevel && { now: call.state?.level ?? null, set: onLevel }} />}>
           {/* After the call its lines stay until the server has read it: a page that says "no next steps" before would not be true. */}

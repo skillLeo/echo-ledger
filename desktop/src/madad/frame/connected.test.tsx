@@ -255,3 +255,73 @@ describe("the strip in the call", () => {
     localStorage.clear();
   }, 90_000);
 });
+
+const shownLines = () => document.querySelectorAll(".mdw-line").length;
+
+describe("the side panel and the page before a call", () => {
+  const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../../../..");
+  const story = readFileSync(join(ROOT, "tools/madad-pretend-call/calls/story-en.jsonl"), "utf8").split("\n").filter(Boolean).slice(1).map((line) => ({ ...(JSON.parse(line) as CallEvent), call: "c_side" }) as CallEvent);
+  const paint = () => new Promise((done) => setTimeout(done, 200));
+  const hear = (messages: readonly unknown[]) => act(async () => { messages.forEach((message) => theLine()!.onmessage(message)); await paint(); });
+  const panel = () => document.querySelector(".mdf-panel")!;
+  const facts = (staysPrivate: boolean) => ({ side: false, onTop: false, shown: false, line: "private", lineWords: "", staysPrivate });
+
+  it("goes with the call: before it what is known, then the file, the question with its answer, and the proof of a card", async () => {
+    vi.stubGlobal("innerWidth", 1440);
+    respondAll({ call_facts: facts(true), call_goal: "A signed offer", call_goal_set: undefined, madad_command: undefined });
+    const page = render(<CallFrame onClose={() => {}} onEnlarge={() => {}} />);
+    await flushAsync();
+    let seq = 0;
+    const until = (at_ms: number) => { const next = story.filter((message) => message.seq > seq && message.at_ms <= at_ms); seq = next[next.length - 1].seq; return hear(next); };
+
+    await until(2_500);
+    expect(document.querySelector(".mdp")!.textContent).toMatch(/Before you talk to James.*Website: 5,000 SAR.*First payment/);
+    expect(screen.getByRole<HTMLInputElement>("textbox", { name: /What do you want from this call/ }).value).toBe("A signed offer");
+    expect(document.querySelector(".mdf-strip-cards")!.textContent).not.toMatch(/Nothing to fix|Help me answer/);
+    // Who this call is with, and still no way to change it.
+    expect(document.querySelector(".mdf-top")!.textContent).toContain("James");
+
+    await until(200_000);
+    expect(document.querySelector(".mdp")).toBeNull();
+    expect(shownLines()).toBeGreaterThan(0);
+    fireEvent.click(button("File"));
+    expect(panel().textContent).toMatch(/Website.*5,000/);
+
+    const field = screen.getByRole<HTMLInputElement>("textbox", { name: /^Write in Arabic/ });
+    fireEvent.change(field, { target: { value: "Is VAT in the price?" } });
+    fireEvent.submit(field.form!);
+    fireEvent.click(button("Ask"));
+    expect(panel().textContent).toContain("Is VAT in the price?");
+
+    await until(259_000);
+    fireEvent.click(document.querySelector<HTMLButtonElement>(".mdf-strip-cards button[aria-label^='Hear it']")!);
+    expect(panel().textContent).toContain("Five thousand for the website is fine.");
+    // Its page waits under the proof, unseen.
+    expect(panel().querySelector(".mdx-ask")!.closest("[hidden]")).toBeTruthy();
+    fireEvent.click(button("Close the proof"));
+
+    const { command_id } = callsOf("madad_command").map(({ command }) => command as { command: string; command_id: string }).find(({ command }) => command === "say.ask")!;
+    const answer = (JSON.parse(readFileSync(join(ROOT, "docs/madad-samples/say.text-answer-to-our-user.json"), "utf8")) as CallEvent).data;
+    await hear([{ ...story[0], seq: (seq += 1), type: "say.text", data: { ...answer, id: "say-mine", command_id } }]);
+    expect(panel().querySelectorAll(".mdx-question")).toHaveLength(1);
+    expect(panel().querySelector(".mdx-question")!.textContent).toMatch(/Is VAT in the price\?.*15%/);
+
+    // The next call is with James again: nothing that was asked in this one stands there.
+    await hear([{ ...story[0], call: "c_side_next", seq: 1 }]);
+    expect(document.body.textContent).not.toMatch(/Is VAT in the price|Five thousand for/);
+    page.unmount();
+  }, 30_000);
+
+  it("gives the narrow window's room to the page before a call: two empty places would take half of it", async () => {
+    vi.stubGlobal("innerWidth", 430);
+    for (const side of [true, false]) {
+      respondAll({ call_facts: { ...facts(true), side }, call_goal: "" });
+      const page = render(<CallFrame onClose={() => {}} onEnlarge={() => {}} />);
+      await flushAsync();
+      await hear([{ ...story[0], call: `c_before_${side}`, seq: 1 }]);
+      expect(document.querySelector(".mdp")).toBeTruthy();
+      expect(document.querySelectorAll(".mdf-strip")).toHaveLength(side ? 0 : 1);
+      page.unmount();
+    }
+  });
+});

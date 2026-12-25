@@ -14,6 +14,7 @@ const KINDS = Object.keys(PRIVACY) as PrivacyKind[];
 const SAMPLES = join(dirname(fileURLToPath(import.meta.url)), "../../../../docs/madad-samples");
 const sample = (name: string) => (JSON.parse(readFileSync(join(SAMPLES, `${name}.json`), "utf8")) as CallEvent).data;
 const rule: Proof = { kind: "rule", rule_id: "r-1", text: "Never under 4,500 riyals" };
+const said: Proof = { kind: "call", recording_id: "r_1", start_ms: 872_000, end_ms: 875_400, said_by: "them", at: "2026-12-01T15:12:00+03:00", playable: true, quote: "Five thousand is fine.", quote_lang: "en" };
 const FILE = "p_james";
 
 /** The panel as the window has it: both pages at once, the opened proof, and a card's "Open". */
@@ -24,14 +25,16 @@ function start(given: Partial<SidePanelOf> = {}) {
   const store = createLineStore({ clock: { now: () => 0, later: () => {}, frame: (run) => { paint = run; } } });
   const Side = (props: Partial<SidePanelOf>) => (
     <SideOf lang="en" digits="latin" assistant="Madad" call={useCall()} them="James" live privacy="private" ask={null} {...given} {...props}>
-      {({ panel, proof, open, ask }) => (
+      {({ panel, proof, open, hear, ask }) => (
         <>
           <div data-testid="file">{panel("file")}</div>
           <div data-testid="ask">{panel("ask")}</div>
           <div data-testid="agreed">{panel("agreed")}</div>
           <div data-testid="proof">{proof?.body}</div>
           <button type="button" onClick={() => open(rule)}>Open the rule</button>
+          <button type="button" onClick={() => hear(said)}>Hear it on the card</button>
           <button type="button" onClick={() => ask?.("From the strip?")}>Ask from the strip</button>
+          <button type="button" onClick={() => ask?.("")}>Help me answer</button>
         </>
       )}
     </SideOf>
@@ -89,6 +92,15 @@ describe("the side panel in the real window", () => {
     expect(document.querySelector(".mdx-question")!.textContent).not.toContain("15%");
   });
 
+  it("sends a press without words, and puts no empty question into the panel for it", () => {
+    const ask = vi.fn(() => "k-1");
+    const { say } = start({ ask });
+    say("call.state", state());
+    press("Help me answer");
+    expect(ask.mock.calls).toEqual([[""]]);
+    expect(document.querySelectorAll(".mdx-question")).toHaveLength(0);
+  });
+
   it("asks nobody before the call and after it", () => {
     const ask = vi.fn(() => "k-1");
     const { say, show } = start({ ask });
@@ -98,6 +110,17 @@ describe("the side panel in the real window", () => {
     expect(screen.getByRole<HTMLInputElement>("textbox").disabled).toBe(true);
     press("Ask from the strip");
     expect(ask).not.toHaveBeenCalled();
+  });
+
+  it("opens what is to be heard, and plays it as soon as something can", () => {
+    const hear = vi.fn();
+    const { say, show } = start();
+    say("call.state", state());
+    press("Hear it on the card");
+    expect(text("proof")).toContain("Five thousand is fine.");
+    show({ hear });
+    press("Hear it on the card");
+    expect(hear.mock.calls).toEqual([[said]]);
   });
 
   it("shows no rule, and no answer that leans on one, in a window others may see", () => {
@@ -121,15 +144,16 @@ describe("the side panel in the real window", () => {
     expect(text("proof")).toBe("");
   });
 
-  it("has nothing of this call in the next one with the same person: no question, no answer, no open proof", () => {
+  it("has nothing of this call in the next one with the same person: no question, no answer, no half a question, no open proof", () => {
     const { say, next } = start({ ask: () => "k-1" });
     say("call.state", state());
     press("Ask from the strip");
     say("say.text", { ...sample("say.text-answer"), file_id: FILE });
     press("Open the rule");
-    expect([text("ask").includes("From the strip?"), text("ask").includes("15%"), text("proof").includes("Your rule")]).toEqual([true, true, true]);
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "Half a question" } });
+    expect([text("ask").includes("From the strip?"), text("ask").includes("15%"), text("proof").includes("Your rule"), screen.getByRole<HTMLInputElement>("textbox").value]).toEqual([true, true, true, "Half a question"]);
     next("c_2");
     say("call.state", state());
-    expect([text("ask").includes("From the strip?"), text("ask").includes("15%"), text("proof")]).toEqual([false, false, ""]);
+    expect([text("ask").includes("From the strip?"), text("ask").includes("15%"), text("proof"), screen.getByRole<HTMLInputElement>("textbox").value]).toEqual([false, false, "", ""]);
   });
 });
