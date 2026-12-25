@@ -206,6 +206,28 @@ describe('a live report', function () {
         expect(ClientMemoryItem::query()->withoutGlobalScopes()->where('client_id', $project->id)->pluck('text')->all())->toBe(['My action: Ask about the start date']);
     });
 
+    it('leaves the project memory as the person has it now when the report is made again without a new answer', function () {
+        $ai = fakeAssistReportAi();
+        $device = assistPerson('pro');
+        $project = Fx::client($device->user, 'Acme');
+        $id = liveCall($this, $this->api(Fx::token($device)), $device, $project->id);
+        $api = $this->api(Fx::token($device));
+        $api->postJson("/api/assist/sessions/{$id}/end")->assertOk();
+        $lines = fn () => ClientMemoryItem::query()->withoutGlobalScopes()->where('client_id', $project->id)->orderBy('text');
+        expect($lines()->pluck('text')->all())->toBe(['My action: Ask about the start date', 'My action: Send the portfolio by Friday']);
+
+        // One line was deleted, the other one put right.
+        $lines()->first()->delete();
+        $lines()->first()->update(['text' => 'My action: Send the portfolio by Sunday']);
+        $ai->fails = new AssistReportFailed(ClaudeAssistReportAi::UNAVAILABLE);
+        reportRelay($this, '/api/internal/assist/summary', ['session_id' => $id, 'summary' => 'It came late.', 'at' => now()->addMinute()->toAtomString()])->assertOk();
+
+        $report = $api->getJson("/api/assist/sessions/{$id}/report")->assertOk()->json();
+        expect($report['running_summary'])->toBe('It came late.')
+            ->and($report['memory_added'])->toBe(2)
+            ->and($lines()->pluck('text')->all())->toBe(['My action: Send the portfolio by Sunday']);
+    });
+
     it('adds nothing to a project whose AI notes are off, nor to another workspace\'s project', function () {
         fakeAssistReportAi();
         $device = assistPerson('pro');
