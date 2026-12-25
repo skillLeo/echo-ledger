@@ -1,0 +1,127 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\Madad\Facts;
+
+use App\Services\Madad\KeyFacts\Text;
+use App\Services\Madad\KeyFacts\Token;
+
+/**
+ * Gate 1: the quote stands in the line, once. Models mix ي and ی, ك and ک or the digits when they copy, so both sides are
+ * folded to compare. What is kept is the piece of our own text, never the model's copy.
+ */
+final class QuoteGate
+{
+    public static function find(Line $line, string $quote): Span|Refusal
+    {
+        if (! $line->clear || preg_match('/\[\s*(?:\?|unclear|inaudible)/iu', $line->text) === 1) {
+            return Refusal::Unclear;
+        }
+        $lang = $line->lang();
+        $span = $line->written ? self::onPage($line, $quote, $lang) : self::inSpeech($line, $quote, $lang);
+
+        return $span instanceof Refusal || self::isSure($span) ? $span : Refusal::Unclear;
+    }
+
+    /** The engine was sure of every word in it. */
+    public static function isSure(Span $span): bool
+    {
+        $lang = $span->line->lang();
+        // "five-thousand," comes from the engine as one word: its pieces count.
+        $unsure = array_map(static fn (Token $token): string => $token->word, Text::tokens(implode(' ', $span->line->unsure), $lang));
+
+        return array_filter(Text::tokens($span->text(), $lang), static fn (Token $token): bool => in_array($token->word, $unsure, true)) === [];
+    }
+
+    /**
+     * Spoken words: word for word, from the edge of one to the edge of another. A quote may leave out the "and" or "for"
+     * that has grown onto its first word in Arabic; what is kept is our whole word.
+     */
+    private static function inSpeech(Line $line, string $quote, string $lang): Span|Refusal
+    {
+        // One comma and one point for the digits of every script.
+        $word = static fn (Token $token): string => Text::startsWithDigit($token->word) ? strtr($token->word, ['٬' => ',', '،' => ',', '٫' => '.']) : $token->word;
+        $want = array_map($word, Text::tokens($quote, $lang));
+        $have = Text::tokens($line->text, $lang);
+        $length = count($want);
+        $at = null;
+        for ($i = 0; $length > 0 && $i + $length <= count($have); $i++) {
+            for ($j = 0; $j < $length && $word($have[$i + $j]) === $want[$j]; $j++);
+            if ($j === 0 && in_array($want[0], array_column(Text::arabicPrefixes($have[$i]->word), 1), true)) {
+                for ($j = 1; $j < $length && $word($have[$i + $j]) === $want[$j]; $j++);
+            }
+            if ($j < $length) {
+                continue;
+            }
+            // "5,000 riyals, yes, 5,000 riyals": said again, not said about something else.
+            if ($at !== null && ! self::isAgain(mb_substr($line->text, $have[$at + $length - 1]->end, $have[$i]->start - $have[$at + $length - 1]->end, 'UTF-8'), $lang)) {
+                return Refusal::Twice;
+            }
+            $at = $i;
+        }
+
+        return $at === null ? Refusal::Quote : new Span($line, $have[$at]->start, $have[$at + $length - 1]->end);
+    }
+
+    private static function isAgain(string $between, string $lang): bool
+    {
+        return Nearby::isOnly(['filler'], $between, $lang, Answers::yes($between, $lang));
+    }
+
+    /**
+     * Words of a page: letter for letter, whatever the spaces. A PDF tears Arabic words apart and turns joined letters
+     * around (لا comes back as ال), so a run of these two letters counts the same in any order. A number is never cut.
+     */
+    private static function onPage(Line $line, string $quote, string $lang): Span|Refusal
+    {
+        [$want] = self::letters($quote, $lang);
+        [$have, $places] = self::letters($line->text, $lang);
+        $length = count($want);
+        if ($length === 0) {
+            return Refusal::Quote;
+        }
+        $isDigit = static fn (?string $char): bool => $char !== null && ctype_digit($char);
+        $at = null;
+        for ($i = 0; $i + $length <= count($have); $i++) {
+            for ($j = 0; $j < $length && $have[$i + $j] === $want[$j]; $j++);
+            if ($j < $length || ($isDigit($want[0]) && $isDigit($have[$i - 1] ?? null)) || ($isDigit($want[$length - 1]) && $isDigit($have[$i + $length] ?? null))) {
+                continue;
+            }
+            if ($at !== null) {
+                return Refusal::Twice;
+            }
+            $at = $i;
+        }
+
+        return $at === null ? Refusal::Quote : new Span($line, $places[$at], $places[$at + $length - 1] + 1);
+    }
+
+    /**
+     * Its letters and digits, folded, each with its place in [$text].
+     *
+     * @return array{0: list<string>, 1: list<int>}
+     */
+    private static function letters(string $text, string $lang): array
+    {
+        $letters = $places = [];
+        foreach (mb_str_split($text, 1, 'UTF-8') as $place => $char) {
+            foreach (mb_str_split(Text::fold($char, $lang), 1, 'UTF-8') as $letter) {
+                if (preg_match('/[\p{L}\p{N}]/u', $letter) === 1) {
+                    $letters[] = $letter;
+                    $places[] = $place;
+                }
+            }
+        }
+        for ($i = 0; $i < count($letters); $i = $end + 1) {
+            for ($end = $i; in_array($letters[$end] ?? null, ['ا', 'ل'], true); $end++);
+            if ($end - $i > 1) {
+                $run = array_slice($letters, $i, $end - $i);
+                sort($run);
+                array_splice($letters, $i, $end - $i, $run);
+            }
+        }
+
+        return [$letters, $places];
+    }
+}

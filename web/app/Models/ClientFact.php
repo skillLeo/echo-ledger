@@ -71,6 +71,7 @@ use LogicException;
  * @property string|null $agreement_id
  * @property string|null $fingerprint
  * @property string|null $reader the number reader's version that passed gate 2
+ * @property list<int|float|string>|null $second a paper's fact that waits: the numbers only the page's second reader saw
  * @property Carbon $created_at
  */
 class ClientFact extends Model
@@ -115,7 +116,7 @@ class ClientFact extends Model
         'speaker', 'source_type', 'capture_session_id', 'transcript_id', 'segment_index', 'client_file_id', 'source_url',
         'line_ref', 'page', 'start_ms', 'end_ms', 'quote_start', 'quote_end', 'quote', 'answer', 'language', 'happened_at',
         'made_by', 'proof_state', 'checked_at', 'confirmed_at', 'verdict', 'replaced_at', 'replaced_by', 'agreement_id',
-        'fingerprint', 'reader',
+        'fingerprint', 'reader', 'second',
     ];
 
     /** @var array<string, mixed> */
@@ -161,6 +162,7 @@ class ClientFact extends Model
             'value' => 'encrypted:array',
             'quote' => 'encrypted',
             'answer' => 'encrypted:array',
+            'second' => 'encrypted:array',
             'outcome_at' => 'datetime',
             'segment_index' => 'integer',
             'page' => 'integer',
@@ -239,6 +241,17 @@ class ClientFact extends Model
     }
 
     /**
+     * What the person did not mark "Not important".
+     *
+     * @param  Builder<static>  $query
+     * @return Builder<static>
+     */
+    public function scopeImportant(Builder $query): Builder
+    {
+        return $query->where(fn (Builder $q) => $q->whereNull($q->qualifyColumn('verdict'))->orWhere($q->qualifyColumn('verdict'), '!=', 'not_important'));
+    }
+
+    /**
      * What was closed, agreed or cancelled, and is not marked "Not important".
      *
      * @param  Builder<static>  $query
@@ -246,8 +259,7 @@ class ClientFact extends Model
      */
     public function scopeClosed(Builder $query): Builder
     {
-        return $query->whereIn($query->qualifyColumn('status'), self::DEAL_STATUSES)
-            ->where(fn (Builder $q) => $q->whereNull($q->qualifyColumn('verdict'))->orWhere($q->qualifyColumn('verdict'), '!=', 'not_important'));
+        return $query->important()->whereIn($query->qualifyColumn('status'), self::DEAL_STATUSES);
     }
 
     /**
@@ -295,6 +307,10 @@ class ClientFact extends Model
     public function scopeWithOpenProof(Builder $query): Builder
     {
         $facts = $query->getModel()->getTable();
+        $file = fn (QueryBuilder $f): QueryBuilder => $f->from('client_files')
+            ->whereColumn('client_files.id', "{$facts}.client_file_id")
+            ->whereColumn('client_files.client_id', "{$facts}.client_id")
+            ->whereColumn('client_files.user_id', "{$facts}.user_id");
 
         return $query->where($query->qualifyColumn('proof_state'), 'ok')->where(fn (Builder $q) => $q
             ->where(fn (Builder $call) => $call->whereIn($call->qualifyColumn('source_type'), ['call', 'voice_note'])
@@ -306,13 +322,17 @@ class ClientFact extends Model
                     ->whereNull('capture_sessions.deleted_at')
                     ->whereColumn('capture_sessions.client_id', "{$facts}.client_id")
                     ->whereColumn('capture_sessions.user_id', "{$facts}.user_id")))
-            ->orWhere(fn (Builder $doc) => $doc->where($doc->qualifyColumn('source_type'), 'document')
-                ->whereExists(fn (QueryBuilder $f) => $f->from('client_files')
-                    ->whereColumn('client_files.id', "{$facts}.client_file_id")
-                    ->whereColumn('client_files.client_id', "{$facts}.client_id")
-                    ->whereColumn('client_files.user_id', "{$facts}.user_id")))
+            ->orWhere(fn (Builder $doc) => $doc->where($doc->qualifyColumn('source_type'), 'document')->whereExists($file))
             ->orWhere(fn (Builder $web) => $web->where($web->qualifyColumn('source_type'), 'web')->whereNotNull($web->qualifyColumn('source_url')))
-            ->orWhere($q->qualifyColumn('source_type'), 'user'));
+            // Their own entry; one they picked out of a call or a file opens as long as that is there.
+            ->orWhere(fn (Builder $own) => $own->where($own->qualifyColumn('source_type'), 'user')
+                ->where(fn (Builder $call) => $call->whereNull($call->qualifyColumn('capture_session_id'))
+                    ->orWhereExists(fn (QueryBuilder $s) => $s->from('capture_sessions')
+                        ->whereColumn('capture_sessions.id', "{$facts}.capture_session_id")
+                        ->whereNull('capture_sessions.deleted_at')
+                        ->whereColumn('capture_sessions.client_id', "{$facts}.client_id")
+                        ->whereColumn('capture_sessions.user_id', "{$facts}.user_id")))
+                ->where(fn (Builder $doc) => $doc->whereNull($doc->qualifyColumn('client_file_id'))->orWhereExists($file))));
     }
 
     /** @return array<string, array{0: string, 1: array<string, string>}> */

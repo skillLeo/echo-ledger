@@ -22,7 +22,8 @@ require_once __DIR__.'/Support/fact_world.php';
 /** The models and tables behind the door, and the files that may name them: the door, the models, what builds the tables. */
 const ONE_DOOR_BEHIND = '/\b(ClientTopic|ClientFact|ClientFactSource|ClientRule|ClientAgreement)\b|\bclient_(topics|topic_covers|facts|fact_sources|rules|agreements)\b/';
 const ONE_DOOR_FILES = ['app/Models/ClientTopic.php', 'app/Models/ClientFact.php', 'app/Models/ClientFactSource.php', 'app/Models/ClientRule.php',
-    'app/Models/ClientAgreement.php', 'app/Services/Madad/ProjectFacts.php', 'database/migrations/2027_03_01_000001_create_client_facts_tables.php'];
+    'app/Models/ClientAgreement.php', 'app/Services/Madad/ProjectFacts.php', 'database/migrations/2027_03_01_000001_create_client_facts_tables.php',
+    'database/migrations/2027_03_09_000001_topics_keep_when_they_were_answered.php', 'database/migrations/2027_03_10_000001_add_second_to_client_facts.php'];
 
 /** Who may open the door. Add a new caller here with the reason; staff pages, exports for others and public pages never. */
 const ONE_DOOR_CALLERS = ['app/Services/Madad/ProjectFacts.php'];
@@ -119,7 +120,8 @@ it('opens only with the project, its workspace and its person together, in 500 t
 
 it('refuses every id of another file, also of the same person and workspace', function () {
     $files = factsTwoOfEverything();
-    $before = DB::table('client_facts')->orderBy('id')->get()->toArray();
+    $all = fn (): array => array_map(fn (string $table): array => DB::table($table)->orderBy('id')->get()->toArray(), ['client_topics', 'client_facts', 'client_rules', 'client_agreements']);
+    $before = $all();
     $tries = 0;
     foreach ($files as $name => $w) {
         $door = oneDoor($w);
@@ -132,7 +134,16 @@ it('refuses every id of another file, also of the same person and workspace', fu
                 fn () => $door->holdTopic($w['topics'][0], $o['topics'][1]),
                 fn () => $door->holdTopic($o['topics'][0], $w['topics'][1]),
                 fn () => $door->confirm($o['facts'][0]),
+                fn () => $door->fix($o['facts'][0], '4,500', ['kind' => 'amount', 'value' => 4500, 'unit' => 'SAR']),
+                fn () => $door->notImportant($o['facts'][0]),
+                fn () => $door->choose($o['topics'][1], $o['facts'][0]),
+                fn () => $door->choose($w['topics'][1], $o['facts'][0]),
+                fn () => $door->choose($o['topics'][1], $w['facts'][0]),
+                fn () => $door->askedAbout($o['topics'][1]),
                 fn () => $door->removeRule($o['rules'][0]),
+                fn () => $door->changeRule($o['rules'][0], ['kind' => 'price', 'op' => 'at_least', 'text' => 'x']),
+                fn () => $door->changeRule($w['rules'][0], ['kind' => 'price', 'op' => 'at_least', 'text' => 'x', 'topic_id' => $o['topics'][1]]),
+                fn () => $door->markSent($o['agreements'][0]),
                 fn () => $door->addRule(['kind' => 'price', 'op' => 'at_least', 'text' => 'x', 'topic_id' => $o['topics'][1]]),
                 fn () => $door->addAgreement(factsShown(), [], ['capture_session_id' => $o['session']->id]),
                 fn () => $door->addAgreement(factsShown(), [], ['root_id' => $o['agreements'][0], 'version' => 3]),
@@ -145,9 +156,31 @@ it('refuses every id of another file, also of the same person and workspace', fu
         }
     }
 
-    expect($tries)->toBeGreaterThan(200)
-        ->and(DB::table('client_facts')->orderBy('id')->get()->toArray())->toEqual($before)
-        ->and(DB::table('client_rules')->count())->toBe(8);
+    expect($tries)->toBeGreaterThan(500)->and($all())->toEqual($before);
+});
+
+it('finds the file of one of its rows only for the person and the workspace it is of', function () {
+    $files = factsTwoOfEverything();
+    $ways = ['agreements' => ProjectFacts::ofAgreement(...), 'facts' => ProjectFacts::ofFact(...), 'topics' => ProjectFacts::ofTopic(...)];
+    foreach ($files as $name => $w) {
+        foreach ($files as $o) {
+            [$workspace, $person] = [(int) $o['client']->workspace_id, (int) $o['user']->id];
+            $own = $workspace === (int) $w['client']->workspace_id && $person === (int) $w['user']->id;
+            foreach ($ways as $rows => $open) {
+                foreach ($w[$rows] as $id) {
+                    expect($open($id, $workspace, $person)?->projectId)->toBe($own ? $w['client']->id : null);
+                }
+            }
+        }
+        expect(factsForeignMarkers($all = oneDoorAll(ProjectFacts::ofFact($w['facts'][0], (int) $w['client']->workspace_id, (int) $w['user']->id)), $files, $name))->toBe([])
+            ->and($all)->toContain("MARKFACT{$name}");
+        // One of another kind, one that never was, and an address that forgets who asks.
+        [$workspace, $person] = [(int) $w['client']->workspace_id, (int) $w['user']->id];
+        expect(ProjectFacts::ofAgreement($w['facts'][0], $workspace, $person))->toBeNull()
+            ->and(ProjectFacts::ofFact((string) Str::ulid(), $workspace, $person))->toBeNull()
+            ->and(fn () => ProjectFacts::ofFact($w['facts'][0], null, $person))->toThrow(LogicException::class)
+            ->and(fn () => ProjectFacts::ofTopic($w['topics'][0], $workspace, null))->toThrow(LogicException::class);
+    }
 });
 
 it('throws for a job that names no workspace, no person or no project, and never answers with rows', function () {

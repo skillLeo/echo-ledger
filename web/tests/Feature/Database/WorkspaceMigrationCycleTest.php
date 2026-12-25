@@ -2564,6 +2564,48 @@ it('adds the two tables of weekly numbers, and takes only those away again', fun
     expect($tables())->toEqualCanonicalizing($everything);
 });
 
+/**
+ * A person, their project and a paper in it, put in without the models.
+ *
+ * @return array{array{workspace_id: int, user_id: int}, string, string}
+ */
+function cycleProjectWithPaper(Connection $db): array
+{
+    $made = ['created_at' => now(), 'updated_at' => now()];
+    $user = $db->table('users')->insertGetId(['name' => 'Nida Shah', 'email' => 'nida@example.test', 'password' => 'x', ...$made]);
+    $workspace = $db->table('workspaces')->insertGetId(['name' => 'Nida', 'plan_id' => $db->table('plans')->where('key', 'free')->value('id'), ...$made]);
+    $owner = ['workspace_id' => $workspace, 'user_id' => $user];
+    [$project, $file] = [(string) Str::ulid(), (string) Str::ulid()];
+    $db->table('clients')->insert(['id' => $project, 'name' => 'Acme Holdings', ...$owner, ...$made]);
+    $db->table('client_files')->insert(['id' => $file, 'client_id' => $project, 'name' => 'Offer.pdf', 'mime' => 'application/pdf', 'size_bytes' => 10, ...$owner, ...$made]);
+
+    return [$owner, $project, $file];
+}
+
+/** People & projects: beside a paper's fact that waits, the numbers that only the page's second reader saw. */
+const CYCLE_FACT_SECOND = '2027_03_10_000001_add_second_to_client_facts';
+
+it('adds the second reading of a fact, empty for the facts from before, and takes it away again keeping them', function () {
+    $db = cycleConnection();
+    $schema = $db->getSchemaBuilder();
+    cycleArtisan('migrate:fresh');
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_FACT_SECOND)]);
+    expect($schema->hasColumn('client_facts', 'second'))->toBeFalse();
+    [$owner, $project, $file] = cycleProjectWithPaper($db);
+    $id = (string) Str::ulid();
+    $db->table('client_facts')->insert(['id' => $id, 'client_id' => $project, 'client_file_id' => $file, 'kind' => 'price', 'status' => 'offered', 'source_type' => 'document', 'quote' => 'x',
+        'made_by' => 'import', 'proof_state' => 'waiting', ...$owner, 'created_at' => now(), 'updated_at' => now()]);
+
+    cycleArtisan('migrate');
+    expect($db->table('client_facts')->where('id', $id)->value('second'))->toBeNull();
+    $db->table('client_facts')->where('id', $id)->update(['second' => 'sealed']);
+
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_FACT_SECOND)]);
+    expect($schema->hasColumn('client_facts', 'second'))->toBeFalse()
+        ->and($db->table('client_facts')->where('id', $id)->value('quote'))->toBe('x');
+    cycleArtisan('migrate');
+});
+
 /** People & projects: topics, facts with proof and what they were read from, the person's rules and agreements, and a file's kind. */
 const CYCLE_CLIENT_FACTS = '2027_03_01_000001_create_client_facts_tables';
 
@@ -2670,4 +2712,33 @@ it('adds the facts with proof of a project, empty for every project, and takes t
         expect($db->table($table)->count())->toBe(0, $table);
     }
     expect($db->table('clients')->count())->toBe(2)->and($schema->hasColumn('clients', 'kind'))->toBeTrue();
+});
+
+/** When the person last said what is right about a topic of a project. */
+const CYCLE_TOPICS_ANSWERED = '2027_03_09_000001_topics_keep_when_they_were_answered';
+
+it('adds when the person answered about a topic, empty for every topic there is, and takes it away again keeping the topic', function () {
+    $db = cycleConnection();
+    $schema = $db->getSchemaBuilder();
+    cycleArtisan('migrate:fresh');
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_TOPICS_ANSWERED)]);
+    expect($schema->hasTable('client_topics'))->toBeTrue()->and($schema->hasColumn('client_topics', 'answered_at'))->toBeFalse();
+
+    $made = ['created_at' => now(), 'updated_at' => now()];
+    $user = $db->table('users')->insertGetId(['name' => 'Nida Shah', 'email' => 'nida@example.test', 'password' => 'x', ...$made]);
+    $workspace = $db->table('workspaces')->insertGetId(['name' => 'Nida', 'plan_id' => $db->table('plans')->where('key', 'free')->value('id'), ...$made]);
+    $owner = ['workspace_id' => $workspace, 'user_id' => $user];
+    [$project, $topic] = [(string) Str::ulid(), (string) Str::ulid()];
+    $db->table('clients')->insert(['id' => $project, 'name' => 'Ahmed', ...$owner, ...$made]);
+    $db->table('client_topics')->insert(['id' => $topic, 'client_id' => $project, 'slug' => 'website-price', 'kind' => 'price', 'names' => '{"en":"Website"}', 'made_by' => 'code', ...$owner, ...$made]);
+
+    cycleArtisan('migrate');
+    expect($db->table('client_topics')->pluck('answered_at', 'id')->all())->toBe([$topic => null]);
+    $db->table('client_topics')->update(['answered_at' => '2026-12-25 10:00:00']);
+    expect($db->table('client_topics')->value('answered_at'))->toStartWith('2026-12-25 10:00:00');
+
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_TOPICS_ANSWERED)]);
+    expect($schema->hasColumn('client_topics', 'answered_at'))->toBeFalse()->and($db->table('client_topics')->pluck('slug')->all())->toBe(['website-price']);
+    cycleArtisan('migrate');
+    expect($schema->hasColumn('client_topics', 'answered_at'))->toBeTrue();
 });
