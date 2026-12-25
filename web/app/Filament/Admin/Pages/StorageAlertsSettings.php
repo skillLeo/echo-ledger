@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Admin\Pages;
 
+use App\Filament\Support\ConfirmItsYou;
 use App\Filament\Support\Notice as Notification;
 use App\Services\AuditLog;
 use App\Services\SettingsRepository;
@@ -91,7 +92,6 @@ class StorageAlertsSettings extends Page
         $this->form->fill($state);
     }
 
-
     /** Four fields in a row on a wide screen, two from 640 px, one under the other on a phone (BW-72). */
     private const FOUR_ACROSS = ['default' => 1, 'sm' => 2, 'lg' => 4];
 
@@ -144,6 +144,8 @@ class StorageAlertsSettings extends Page
                     Textarea::make("template_{$language}_{$level}_intro")->label(self::LEVEL_NAMES[$level].': opening words')->maxLength(1000)->rows(2)
                         ->placeholder(Alerts::defaultTemplate($level, $language)['intro'])->extraInputAttributes(['dir' => 'auto']),
                 ], Alerts::LEVELS))), Alerts::LANGUAGES),
+            // "Confirm it's you" before the save (ConfirmItsYou): shown until this browser gave the proof in 10 minutes.
+            ConfirmItsYou::field(),
         ]);
     }
 
@@ -159,6 +161,7 @@ class StorageAlertsSettings extends Page
     {
         abort_unless(StaffAccess::can('settings.manage'), 403);
         $data = $this->form->getState();
+        ConfirmItsYou::confirm($data, $this->form);
         $counts = [];
         foreach (Alerts::LEVELS as $level) {
             foreach (Alerts::CHANNELS as $channel) {
