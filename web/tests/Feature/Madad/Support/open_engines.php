@@ -49,8 +49,8 @@ function openEngines(): void
     $keys = app(EngineKeys::class);
     foreach (['azure_mai', 'groq', 'gemini', 'anthropic'] as $company) {
         if (app(CredentialVault::class)->get('madad_'.$company, 'api_key') === null) {
-            $keys->saveKey($company, "pretend-key-of-{$company}-for-calls", 0);
-            EngineKeys::places($company) === [] || $keys->savePlace($company, EngineKeys::places($company)[0], 0);
+            $keys->saveKey($company, "pretend-key-of-{$company}-for-calls", null);
+            EngineKeys::places($company) === [] || $keys->savePlace($company, EngineKeys::places($company)[0], null);
         }
     }
     foreach ((array) config('madad.MA-14a.models') as $id => $model) {
