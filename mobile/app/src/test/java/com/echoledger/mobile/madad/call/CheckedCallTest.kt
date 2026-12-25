@@ -12,6 +12,7 @@ import com.echoledger.mobile.madad.keeper.Recorded
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -323,6 +324,7 @@ class CheckedCallTest {
             assertEquals(file, ear.with.last())
         }
         assertEquals(listOf(null, "p_1", "p_2", null), way.with.toList())
+        assertNull("nobody's, so the recording goes where it always went", play.call.picked)
         assertEquals("the call goes on as before", listOf("live", "on"), play.now.state?.run { listOf(state, checks) })
     }
 
@@ -336,6 +338,7 @@ class CheckedCallTest {
         play.settle()
         assertEquals(2, play.ways.size)
         assertEquals("p_1", play.ways.last().with.last())
+        assertEquals("the recording goes there too", "p_1", play.call.picked)
     }
 
     @Test

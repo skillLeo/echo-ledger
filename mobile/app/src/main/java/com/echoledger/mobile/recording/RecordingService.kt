@@ -2229,6 +2229,7 @@ class RecordingService : LifecycleService() {
         }
         val checked = CheckedRecording(session)
         calls.expects(checked)
+        session.pickedFile = { calls.pickedFor(session.id) }
         callPeople?.close()
         callPeople = CallPeople(AskedPeople(session, checked::api), graph.scope)
     }
@@ -2587,6 +2588,8 @@ class RecordingService : LifecycleService() {
         hideControls(keepPill)
         finalizing++
         val endedMs = System.currentTimeMillis()
+        // Now: the call is forgotten once the next one is over too.
+        val pickedFile = session.pickedFile()
         CallNotices.onNotice = null
         val isCall = session.fromCall || fromCall
         // After each call (since 2.0.5): the pill's choice, the setting, or quiet hours decide what the call becomes.
@@ -2615,6 +2618,7 @@ class RecordingService : LifecycleService() {
                     id = session.id,
                     sourceApp = session.sourceApp,
                     clientId = session.clientId,
+                    pickedFile = pickedFile,
                     startedAt = session.startedAt.plusMillis(gate?.keptFromMs ?: 0).toString(),
                     endedAt = Instant.now().toString(),
                     durationMs = durationMs,
@@ -2904,6 +2908,9 @@ class RecordingService : LifecycleService() {
         /** Stop and delete counts down to its delete; true to the end when the recording ends meanwhile. */
         @Volatile var deleting = false
 
+        /** Whose file our user picked for the call; null: nobody's. */
+        @Volatile var pickedFile: () -> String? = { null }
+
         /** A voice note, not a call. */
         val voiceNote: Boolean get() = sourceApp == SourceApp.VOICE_NOTE.wire && !fromCall
 
@@ -3115,7 +3122,8 @@ class RecordingService : LifecycleService() {
                 warning = warning,
                 who = who,
                 owner = UnfinishedRecordings.account(settings),
-                deleting = deleting
+                deleting = deleting,
+                pickedFile = pickedFile()
             )
         }
 

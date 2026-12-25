@@ -101,6 +101,11 @@ internal class CheckedCall(
     /** Since which frame of the helper a side (0 me, 1 them) gives no sound, until somebody was told. */
     private val awaySince = AtomicLongArray(longArrayOf(NOT_AWAY, NOT_AWAY))
 
+    /** Whose file the record named last; null: nobody's. */
+    @Volatile
+    var picked: String? = null
+        private set
+
     /** What the recording had with its last sound. */
     @Volatile
     private var frames = 0L
@@ -356,7 +361,10 @@ internal class CheckedCall(
         }
         before?.let(::drop)
         val gone = now.way?.give(at, leaves) ?: false
-        Picks.of(leaves)?.let { picks -> isWith(now, picks.file) }
+        Picks.of(leaves)?.let { picks ->
+            picked = picks.file
+            isWith(now, picks.file)
+        }
         return gone
     }
 

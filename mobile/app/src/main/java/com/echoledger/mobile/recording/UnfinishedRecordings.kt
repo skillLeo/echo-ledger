@@ -73,6 +73,8 @@ data class RunningNote(
     val owner: Owner? = null,
     /** Stop and delete was counting down to its delete. */
     val deleting: Boolean = false,
+    /** Whose file our user picked for the call ([LocalRecording.pickedFile]). */
+    val pickedFile: String? = null,
     /** Stopped, but it could not be saved then: the recording as Stop would have stored it. */
     val stopped: LocalRecording? = null
 )
@@ -359,6 +361,7 @@ object UnfinishedRecordings {
             id = left.id,
             sourceApp = note?.sourceApp ?: SourceApp.OTHER.wire,
             clientId = note?.clientId,
+            pickedFile = note?.pickedFile,
             startedAt = Instant.ofEpochMilli(startMs).toString(),
             endedAt = Instant.ofEpochMilli(endMs).toString(),
             durationMs = whole.soundMs,

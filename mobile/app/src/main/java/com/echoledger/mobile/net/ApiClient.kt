@@ -1302,6 +1302,12 @@ class ApiClient(
     suspend fun projectMembers(clientId: String): ProjectMembersResponse =
         call(request("clients/$clientId/members").get().build(), ProjectMembersResponse.serializer())!!
 
+    /** Whether nobody but our user can open this project. An answer that does not say both of it is no yes. */
+    suspend fun onlyMine(clientId: String): Boolean {
+        val said = call(request("clients/$clientId/members").get().build(), JsonObject.serializer())!!
+        return listOf("people", "links").all { (said[it] as? JsonArray)?.isEmpty() == true }
+    }
+
     /** `GET /api/shares`: every link the person made, a recording's or a project's, newest first (Shared › My links). */
     suspend fun allShares(): ShareListResponse = call(request("shares").get().build(), ShareListResponse.serializer())!!
 

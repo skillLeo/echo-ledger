@@ -113,7 +113,12 @@ data class LocalRecording(
      * asked (`full_device_days`). It is never deleted for it, and goes again once the storage has room.
      */
     val storageHeldAt: Long? = null,
-    val storageHeldDays: Int? = null
+    val storageHeldDays: Int? = null,
+    /**
+     * Whose file our user picked for the call while it ran (madad). Right before each try to send it the phone looks who else
+     * can see that file ([com.echoledger.mobile.net.PickedFile]). Null: nobody's, or it was filed by hand since.
+     */
+    val pickedFile: String? = null
 )
 
 /**
