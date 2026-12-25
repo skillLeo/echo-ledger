@@ -100,7 +100,7 @@
             @foreach ($failed as $one)
                 <p class="el-old-muted" data-old-failed="{{ $one['why'] }}">
                     {{ $one['why'] === 'refused'
-                        ? trans_choice(':count call could not be read: the AI did not accept its words.|:count calls could not be read: the AI did not accept their words.', $one['calls'], ['count' => number_format($one['calls'])])
+                        ? trans_choice(':count call could not be read: its words were not accepted.|:count calls could not be read: their words were not accepted.', $one['calls'], ['count' => number_format($one['calls'])])
                         : trans_choice(':count call could not be read. You can try it again.|:count calls could not be read. You can try them again.', $one['calls'], ['count' => number_format($one['calls'])]) }}
                 </p>
             @endforeach
@@ -122,7 +122,7 @@
                 <div class="el-old-voices">
                     @foreach ($question['voices'] as $voice)
                         <button type="button" class="el-old-voice" wire:click="voice(@js($question['recording_id']), @js($voice['voice']), {{ $question['usd'] }})" wire:loading.attr="disabled">
-                            <span class="el-old-me">{{ __('This is me') }}</span>
+                            <span class="el-old-me">{{ $question['usd'] > 0 ? __('This is me · read again for :price', ['price' => $sum($question['usd'])]) : __('This is me') }}</span>
                             @foreach ($voice['lines'] as $line)
                                 <span class="el-old-said" dir="{{ $dir($line['text']) }}" @if ($line['language']) lang="{{ $line['language'] }}" @endif>“{{ $line['text'] }}”</span>
                             @endforeach
@@ -132,7 +132,7 @@
                 <div class="el-old-line">
                     <p class="el-old-muted" style="flex: 1 1 18rem">
                         {{ $question['usd'] > 0
-                            ? __('Until you say so, nothing in this call counts as agreed. With your answer it is read once more, for :price.', ['price' => $sum($question['usd'])])
+                            ? __('Until you say so, nothing in this call counts as agreed. If you choose a voice, it is read once more.')
                             : __('Until you say so, nothing in this call counts as agreed.') }}
                     </p>
                     <x-filament::button color="gray" wire:click="voice('{{ $question['recording_id'] }}', null, 0)" wire:loading.attr="disabled">{{ __('Not sure') }}</x-filament::button>

@@ -87,18 +87,18 @@ it('asks which voice is theirs with what each one said, and takes the answer', f
     $call = oldPageCall($this->w, 1, [...$two, ['B', '<b>MARKUP</b> is what I will write there']]);
     $page = Livewire::test(OldCalls::class, ['clientId' => $this->w['client']->id])->call('read', 1, 0.2);
     expect(oldPageWords($page->html()))->toContain('Which one is you?')->toContain('Budget call')->toContain('“The website is five thousand riyals.”')->toContain('Not sure')
-        ->toContain('nothing in this call counts as agreed.')->not->toContain('once more')
+        ->toContain('This is me “')->toContain('nothing in this call counts as agreed.')->not->toContain('once more')->not->toContain('read again for')
         ->and($page->html())->toContain('&lt;b&gt;MARKUP')->not->toContain('<b>MARKUP');
     $page->call('voice', $call['session']->id, 'A', 0);
     expect(oldPageWords($page->html()))->not->toContain('Which one is you?')->and(readJobSource($call)->my_speaker)->toBe('A');
 
-    // One that was read already: the price of reading it once more stands beside the question.
+    // One that was read already: what reading it once more costs stands on the button that does it.
     $read = oldPageCall($this->w, 2, $two);
     $page->call('$refresh');
     readJobRun();
     $page->call('read', 1, 0.2);
     readJobRun();
-    expect(oldPageWords($page->call('$refresh')->html()))->toContain('With your answer it is read once more, for $0.20.');
+    expect(oldPageWords($page->call('$refresh')->html()))->toContain('This is me · read again for $0.20 “')->toContain('If you choose a voice, it is read once more.');
     // Whoever opens the page later sees the question alone, without an empty part above it; and its buttons say what they do in
     // words a browser understands.
     $later = html_entity_decode(Livewire::test(OldCalls::class, ['clientId' => $this->w['client']->id])->html(), ENT_QUOTES);
