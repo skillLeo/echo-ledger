@@ -27,9 +27,10 @@ use tokio::sync::mpsc;
 use tokio::task::JoinSet;
 use tokio::time::{Instant, sleep};
 
+use super::again::{AgainConfig, Listeners};
 use super::calls::Calls;
 use super::compare;
-use super::keys::{EarsConfig, Engines, Given, Make};
+use super::keys::{EarsConfig, Engines, Given, Make, MakeJudge};
 use super::limits::Hold;
 use super::lines::{Answer, Word};
 use super::row::Question;
@@ -201,9 +202,13 @@ impl Names {
         }
     }
 
+    pub(super) fn list(&self) -> &NameList {
+        &self.list
+    }
+
     /// What an engine should listen for in a line in these letters. The names in the same ones come first: a company takes a
     /// certain number of them, and leaves out the rest.
-    fn to_listen_for(&self, latin: bool) -> Vec<String> {
+    pub(super) fn to_listen_for(&self, latin: bool) -> Vec<String> {
         let mut forms = self.forms.clone();
         forms.sort_by_key(|form| compare::is_latin_text(form) != latin);
         forms
@@ -233,13 +238,19 @@ pub trait Ears: Send + Sync + std::fmt::Debug {
         Box::pin(stream::once(ready(no_ear())))
     }
 
+    /// Who may listen again to a place in a line of this language ([`super::again`]). `None`: nobody now.
+    fn listeners(&self, _language: &str, _english_inside: bool) -> Option<Listeners> {
+        None
+    }
+
     /// The companies' keys as the server has them now ([`Calls::fetch_engine_keys`]).
     fn take_keys(&self, _: Given) {}
 }
 
 /// The engines of this relay.
 pub fn engines(deps: &SessionDeps) -> Arc<dyn Ears> {
-    Arc::new(SecondEars::new(deps.config.get().ears.clone()))
+    let config = deps.config.get();
+    Arc::new(SecondEars::new(config.ears.clone(), config.again.clone()))
 }
 
 /// The companies that hear a line again. None of them does until the server has given its key.
@@ -250,18 +261,23 @@ pub struct SecondEars {
 }
 
 impl SecondEars {
-    pub fn new(config: EarsConfig) -> Self {
+    pub fn new(config: EarsConfig, again: AgainConfig) -> Self {
         SecondEars {
             early: config.early,
-            engines: Engines::new(config),
+            engines: Engines::new(config, again),
         }
     }
 
-    /// With engines that only pretend, for a test.
-    pub fn made_by(config: EarsConfig, make: Box<Make>) -> Self {
+    /// With engines and judges that only pretend, for a test.
+    pub fn made_by(
+        config: EarsConfig,
+        again: AgainConfig,
+        make: Box<Make>,
+        make_judge: Box<MakeJudge>,
+    ) -> Self {
         SecondEars {
             early: config.early,
-            engines: Engines::made_by(config, make),
+            engines: Engines::made_by(config, again, make, make_judge),
         }
     }
 }
@@ -309,6 +325,10 @@ impl Ears for SecondEars {
         let (ask, started) = ask.without_clip();
         let from_ms = started.clip_from_ms;
         answers(ask, started.answers(), from_ms)
+    }
+
+    fn listeners(&self, language: &str, english_inside: bool) -> Option<Listeners> {
+        self.engines.listeners(language, english_inside)
     }
 
     fn take_keys(&self, given: Given) {
@@ -395,9 +415,13 @@ fn answers(
                 // The bytes count for as long as an engine may have the sound.
                 let _ = &held;
                 ready(match data {
-                    Some(data) => {
+                    Some((data, wrote)) => {
                         answered = true;
-                        Some(Answer { of: "ear2", data })
+                        Some(Answer {
+                            of: "ear2",
+                            data,
+                            wrote: Some(wrote),
+                        })
                     }
                     // Nobody had an answer: the app need not wait to the end.
                     None => (!answered).then(no_ear),
@@ -410,6 +434,7 @@ fn no_ear() -> Answer {
     Answer {
         of: "ear2",
         data: json!({ "no_clip": NO_EAR }),
+        wrote: None,
     }
 }
 

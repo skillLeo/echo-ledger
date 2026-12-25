@@ -158,6 +158,7 @@ impl Ears for Engine {
             let answer = Answer {
                 of: "ear2",
                 data: json!({"words": format!("{} again", ask.text)}),
+                wrote: None,
             };
             Some((answer, (ask, given + 1)))
         }))

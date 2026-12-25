@@ -81,6 +81,9 @@ pub struct RelayConfig {
     /// Which engines hear a line of a captioned call again, by language (src/hearing/keys.rs).
     #[serde(default)]
     pub ears: crate::hearing::keys::EarsConfig,
+    /// How a fact that two engines heard differently is listened to again (src/hearing/again.rs).
+    #[serde(default)]
+    pub again: crate::hearing::again::AgainConfig,
     pub models: BTreeMap<String, ModelSpec>,
     /// The usage kinds the server takes (its catalog's `usage_kinds`); none from a server before 1.9.0-s, which knows
     /// only the kinds before it. Never in the file.
@@ -859,6 +862,11 @@ impl RelayConfig {
             return invalid("session.idle_timeout_secs must be longer than session.ping_interval_secs".to_owned());
         }
         self.ears.check().map_err(ConfigError::Invalid)?;
+        self.again.check().map_err(ConfigError::Invalid)?;
+        // Real calls come with a ticket of the server. One switch in a file must never open them to an engine for tests.
+        if self.ears.sound == madad_engines::Sound::Test && self.calls.keys.is_empty() {
+            return invalid("ears.sound = \"test\" is for a relay with test tickets only: name their keys in calls.keys".to_owned());
+        }
         self.calls.validate().map_err(|reason| ConfigError::Invalid(reason.to_owned()))
     }
 }

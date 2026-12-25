@@ -13,12 +13,12 @@ use madad_core::names::NameList;
 use madad_engines::language::Language;
 use madad_engines::{Heard, registry};
 use madad_record::facts::{Ear2Words, with_ear2};
-use madad_record::input::{By, FactNews, HeardWord};
+use madad_record::input::HeardWord;
 use madad_record::output::SecondEar;
-use madad_record::record::{Fact, Line, State};
 use serde_json::Value;
 use tokio::time::Instant;
 
+use super::again::Wrote;
 use super::row::{Question, Row};
 
 /// Everything the engines hear between `start_ms` and `end_ms`, each with its moment. The end when nobody has anything more
@@ -41,13 +41,13 @@ pub fn heard(
         .map(|heard| (Instant::now(), heard))
 }
 
-/// What the app's keeper takes for the line of `job`, for each answer of the engines.
+/// What the app's keeper takes for the line of `job`, for each answer of the engines, with what that engine wrote.
 pub fn compared(
     heard: impl Stream<Item = (Instant, Heard)> + Send,
     job: SecondEar,
     clip_from_ms: u64,
     names: NameList,
-) -> impl Stream<Item = Value> + Send {
+) -> impl Stream<Item = (Value, Wrote)> + Send {
     let asked = Instant::now();
     heard.filter_map(move |(at, heard)| {
         // An answer that was there before the line was finished has kept nobody waiting.
@@ -104,12 +104,16 @@ fn answer(
     clip_from_ms: u64,
     after: Duration,
     names: &NameList,
-) -> Option<Value> {
+) -> Option<(Value, Wrote)> {
     let (text, words) = of_the_line(heard, clip_from_ms, job.start_ms, job.end_ms);
     if text.is_empty() {
         // Everything it heard belongs to the lines beside this one.
         return None;
     }
+    let wrote = Wrote {
+        family: family(Some(heard.engine)),
+        text: text.clone(),
+    };
     let ear2 = Ear2Words {
         text,
         lang: None,
@@ -120,29 +124,7 @@ fn answer(
     let fields = settled.as_object_mut()?;
     fields.remove("line_id");
     fields.remove("made_from");
-    Some(settled)
-}
-
-/// The line `line` has a doubt between two ears, `fact_id`. Until a part listens again (card MA-08) it stays open: this is the
-/// news for the app's keeper, which then shows both readings ("15% or 50%?") and never one of them as settled.
-pub fn stays_open(line: &Line, fact_id: &str) -> Option<Value> {
-    let fact = line.facts.iter().find(|fact| fact.id == fact_id)?;
-    let state = match fact.kind.as_str() {
-        "word" => State::Unsure,
-        _ => State::Ask,
-    };
-    serde_json::to_value(FactNews {
-        line_id: line.id.clone(),
-        made_from: line.shown.text.clone(),
-        fact: Fact {
-            state,
-            ..fact.clone()
-        },
-        words: None,
-        round: 1,
-        by: By::ListenAgain,
-    })
-    .ok()
+    Some((settled, wrote))
 }
 
 /// The words that belong to the line. The clip has up to 300 ms of what stands beside it: without this, the last price of the
@@ -264,6 +246,7 @@ mod tests {
             &NameList::new(&[]),
         )
         .unwrap()
+        .0
     }
 
     #[test]
@@ -395,7 +378,7 @@ mod tests {
     }
 
     /// What reaches the app when the first engine of the row hears `first` and the next one "I agree.".
-    async fn heard_by_two(first: Heard) -> Vec<Value> {
+    async fn heard_by_two(first: Heard) -> Vec<(Value, Wrote)> {
         let seat = |id, heard| Seat {
             engine: Arc::new(Says(id, heard)) as Arc<dyn ClipEngine>,
             patience: Duration::from_millis(900),
@@ -432,7 +415,8 @@ mod tests {
         ] {
             let answers = heard_by_two(first).await;
             assert_eq!(answers.len(), 1);
-            assert_eq!(answers[0]["ear2"]["agrees"], true);
+            assert_eq!(answers[0].0["ear2"]["agrees"], true);
+            assert_eq!(answers[0].1.family, "openai", "who wrote it is known");
         }
     }
 
@@ -440,7 +424,11 @@ mod tests {
     async fn the_first_that_heard_the_line_is_enough() {
         let answers = heard_by_two(heard("I don't agree.", &[])).await;
         assert_eq!(answers.len(), 1);
-        assert_eq!(answers[0]["ear2"]["agrees"], false);
+        assert_eq!(answers[0].0["ear2"]["agrees"], false);
+        assert_eq!(
+            (answers[0].1.family.as_str(), answers[0].1.text.as_str()),
+            ("microsoft", "I don't agree.")
+        );
     }
 
     #[test]

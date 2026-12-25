@@ -122,6 +122,9 @@ cuts_at_once = 2
 # Start 0.3 s after the other side stops speaking, before the live engine has finished the line. When they go on, the
 # answer is thrown away, but its clip is paid: at most two for a line. It also decodes all sound of that side once.
 early = true
+# Whose voices this relay hears: "customers", or "test" for invented ones, which more engines may hear. A relay says "test" only
+# when it takes no ticket of the server: it does not start without keys of its own in [calls].
+sound = "customers"
 [ears.row]
 ar = ["mai-2.5", "sada", "munsit", "scribe-v3"]
 # Arabic with English words in it.
@@ -150,6 +153,27 @@ patience_ms = 900
 opted_out = false
 [ears.engines.groq-whisper]
 patience_ms = 900
+
+# A judge: an AI that hears the clip and says which of two readings was spoken. Google learns from what it gets until billing
+# is on for the project of the key: like ElevenLabs it hears nothing before somebody has checked that and writes true here.
+[ears.engines."gemini-3.8-flash"]
+opted_out = false
+
+# What two engines heard differently is listened to again, up to three times in six seconds: by the second engine with more
+# sound around the line, by an engine of another company, and by a judge. Then it is clear, or both readings stay with one
+# question. Who listens: the row of the language above. Off, the question comes at once.
+[again]
+enabled = true
+judges = ["gemini-3.8-flash", "gpt-6.3-astra"]
+# An ordinary word that differs gets its red line at once, like a price. Off, nobody sees it unless listening again fails.
+show_words = false
+# Facts that are listened to at the same time: of one call, and of all calls.
+loops_per_call = 4
+loops_at_once = 40
+# The most it may cost, in US dollars, for one call and for all calls of this relay in 24 hours. A fact costs about one cent.
+# The highest price of a clip is set aside before it leaves; past a limit no clip leaves, and the question comes at once.
+usd_per_call = 0.30
+usd_per_day = 20.0
 
 [practice]
 # A practice session: the relay asks this many questions (from the brief and the documents: the job description or
