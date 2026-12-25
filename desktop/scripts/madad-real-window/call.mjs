@@ -2,12 +2,14 @@
 // a virtual sound card, a made-up call, a stand-in server on this machine), with the call window open and something done to the
 // computer in the middle. What that script finds about the recording counts, and so does the window: it has to stand all the time.
 //
-//   node call.mjs --app <app> --out <folder> [--only headset,held,server] [--minutes 180]
+//   node call.mjs --app <app> --out <folder> [--only headset,held,server] [--minutes 180] [--calls 50]
 //
 // - headset  test 3: the microphone is pulled out for 20 s in the middle of a sentence, and plugged in again
 // - held     test 5, in part: the app and its page stand still for a minute and go on. That is NOT a closed laptop.
 // - server   test 6: nobody answers for two minutes, with captions: every sentence before and after it stands in the call once
 // - long     test 10: nothing is done, for --minutes (180), with captions; the memory of the app and of its page every minute
+// - fifty    --calls (50) calls in one run of the app, with captions: 49 of 20 s, and one of three minutes that is looked at like
+//            the others above
 //
 // Made-up sound only. It changes the machine's sound, sign-in and permissions, so it runs on a machine of GitHub's and nowhere
 // else. Plain Node, no packages.
@@ -17,7 +19,7 @@ import { release } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { answer, now, sleep } from "./smoke.mjs";
-import { call as judge, heldStill } from "./verdict.mjs";
+import { call as judge, heldStill, manyCalls } from "./verdict.mjs";
 import { counts, read, wrongIn } from "../madad-window/lines.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -26,7 +28,7 @@ if (process.env.GITHUB_ACTIONS !== "true" || process.env.RUNNER_ENVIRONMENT !== 
   console.error("This changes the computer's sound, sign-in and permissions: it runs on a machine of GitHub's only.");
   process.exit(2);
 }
-const options = { only: "headset,held,server", minutes: "180" };
+const options = { only: "headset,held,server", minutes: "180", calls: "50" };
 for (let i = 2; i < process.argv.length; i += 2) options[process.argv[i].replace(/^--/, "")] = process.argv[i + 1];
 const out = resolve(options.out);
 mkdirSync(out, { recursive: true });
@@ -80,7 +82,8 @@ const tests = {
       [190, "server back", ({ server }) => still(server, false)]
     ]
   },
-  long: { minutes: Number(options.minutes), words: `${options.minutes} minutes recorded: the app's memory and its page's stayed within their bounds`, captions: true, events: [] }
+  long: { minutes: Number(options.minutes), words: `${options.minutes} minutes recorded: the app's memory and its page's stayed within their bounds`, captions: true, events: [] },
+  fifty: { minutes: 3, calls: Number(options.calls), captions: true, events: [] }
 };
 
 /** The sentences of the captions, counted (../madad-window/lines.mjs). Their file has the computer's clock, this script its own. */
@@ -98,11 +101,14 @@ async function record(name) {
   const test = tests[name];
   const folder = join(out, name);
   const child = mac
-    ? spawn(process.execPath, [join(here, "..", "soak-mac.mjs"), "--app", resolve(options.app), "--minutes", String(test.minutes), "--out", folder, "--identifier", IDENTIFIER, ...(test.captions ? ["--captions", "yes"] : [])])
-    : spawn("pwsh", ["-NoProfile", "-File", join(here, "..", "soak-windows.ps1"), "-Exe", resolve(options.app), "-Minutes", String(test.minutes), "-Out", folder, "-Identifier", IDENTIFIER, ...(test.captions ? ["-Captions"] : [])]);
+    ? spawn(process.execPath, [join(here, "..", "soak-mac.mjs"), "--app", resolve(options.app), "--minutes", String(test.minutes), "--out", folder, "--identifier", IDENTIFIER, "--calls", String(test.calls ?? 1), ...(test.captions ? ["--captions", "yes"] : [])])
+    : spawn("pwsh", ["-NoProfile", "-File", join(here, "..", "soak-windows.ps1"), "-Exe", resolve(options.app), "-Minutes", String(test.minutes), "-Out", folder, "-Identifier", IDENTIFIER, "-Calls", String(test.calls ?? 1), ...(test.captions ? ["-Captions"] : [])]);
   const seen = [];
   const done = [];
   const notes = [];
+  /** When each of many calls started and ended. */
+  const calls = [];
+  let told = 0;
   let startedAt = 0;
   let endedAt = 0;
   let ready = false;
@@ -116,6 +122,11 @@ async function record(name) {
       ready = true;
       try { test.signedIn?.(); } catch (error) { notes.push(`before the recording: ${error.stderr || error.message}`); }
     }
+    for (const [, what] of [...said.matchAll(/Now call \d+ of \d+ (starts|ended)\./g)].slice(told)) {
+      told += 1;
+      if (what === "starts") calls.push({ startedAt: now(), endedAt: Infinity });
+      else calls.at(-1).endedAt = now();
+    }
     if (!startedAt && /Recording in /.test(said)) startedAt = now();
     if (startedAt && !endedAt && /Stopped after /.test(said)) endedAt = now();
   };
@@ -124,8 +135,16 @@ async function record(name) {
   const ended = new Promise((end) => child.on("close", end));
   let running = true;
   ended.then(() => { running = false; endedAt ||= now(); });
-  while (running && !startedAt) await sleep(100);
-  const app = running ? theApp() : 0;
+  const look = (pid) => {
+    try { seen.push({ at: now(), windows: windows(pid) }); } catch (error) { notes.push(`the windows could not be listed: ${error.message}`); }
+  };
+  let app = 0;
+  while (running && !startedAt) {
+    // One run of the app for all of them: its number stays the same.
+    if (calls.length) look(app ||= theApp());
+    await sleep(calls.length ? 1000 : 100);
+  }
+  if (running) app = theApp();
 
   const doing = (async () => {
     for (const [seconds, what, act] of test.events) {
@@ -141,16 +160,16 @@ async function record(name) {
     }
   })();
   while (running && !endedAt) {
-    try { seen.push({ at: now(), windows: windows(app) }); } catch (error) { notes.push(`the windows could not be listed: ${error.message}`); }
+    look(app);
     await sleep(3000);
   }
   await doing;
   await ended;
   const report = join(folder, "summary.json");
   const summary = existsSync(report) ? JSON.parse(readFileSync(report, "utf8")) : null;
-  writeFileSync(join(out, `${name}.json`), JSON.stringify({ startedAt, endedAt, app, done, notes, seen, summary }));
-  const result = judge({ summary, seen, done, startedAt, endedAt }, { words: test.words, expected: test.expected, needs: test.events.map(([, what]) => what) });
-  if (test.captions && result.result === "passed") Object.assign(result, captioned(join(folder, "captions.jsonl"), result.words, { startedAt, endedAt, done, away: test.away }));
+  writeFileSync(join(out, `${name}.json`), JSON.stringify({ startedAt, endedAt, app, calls, done, notes, seen, summary }));
+  const result = test.calls ? manyCalls({ summary, seen, calls: startedAt ? [...calls, { startedAt, endedAt }] : calls }, test.calls) : judge({ summary, seen, done, startedAt, endedAt }, { words: test.words, expected: test.expected, needs: test.events.map(([, what]) => what) });
+  if (test.captions && !test.calls && result.result === "passed") Object.assign(result, captioned(join(folder, "captions.jsonl"), result.words, { startedAt, endedAt, done, away: test.away }));
   const lengths = summary?.recordedSeconds ? ` (${summary.recordedSeconds} s, the recording says ${summary.declaredSeconds} s)` : "";
   return { ...result, words: result.words + lengths + (notes.length && result.result !== "passed" ? ` · ${[...new Set(notes)].slice(0, 3).join(" · ")}` : "") };
 }
