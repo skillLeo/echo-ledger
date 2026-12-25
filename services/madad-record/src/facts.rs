@@ -113,19 +113,15 @@ pub fn swapped(translation: &str, at: Place, old: &Fact, new: &Fact, lang: &str)
     translate::swapped(translation, at, old, new, lang)
 }
 
-// The two below come from services/madad-translate. Until it is here they say yes to everything.
-
-/// Whether a model's translation can be shown as the first answer.
+/// Whether a translation is sure to be right, whoever wrote it, so that nobody else has to be asked (services/madad-translate).
 pub fn certain(line: &str, live: Option<&str>, answer: &str, from: &str, to: &str, names: &NameList) -> bool {
-    let _ = (line, live, answer, from, to, names);
-    true
+    madad_translate::certain(line, live, answer, from, to, names)
 }
 
-/// Whether a model's translation can be true, for the second answer: it neither adds nor drops a word for yes, agreed or
-/// cancelled, and it says about the same as `live`, ear 1's own translation.
+/// Whether a translation can be true when nobody else can be asked: it neither adds nor drops a "not", a yes, an agreement or
+/// a cancelling, and it says about the same as `live`, ear 1's own translation, when somebody else wrote it.
 pub fn believable(line: &str, live: Option<&str>, answer: &str, from: &str, to: &str, names: &NameList) -> bool {
-    let _ = (line, live, answer, from, to, names);
-    true
+    madad_translate::believable(line, live, answer, from, to, names)
 }
 
 /// Which of the readings of an open question the line says: the only one that is in it, otherwise none.

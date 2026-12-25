@@ -356,7 +356,8 @@ fn questions(fact: &Fact, facts: &[Fact], line: &str, lang: &str, to: &str) {
 fn no_text_makes_it_panic() {
     let names = names();
     let count: u64 = if cfg!(debug_assertions) { 300 } else { 20_000 };
-    for number in 0..count {
+    // In text 635 two facts want the same words: a debug build must see it too.
+    for number in (0..count).chain([635]) {
         let mut dice = Dice(number.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
         if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| try_one(&mut dice, &names))).is_err() {
             panic!("text number {number}");
