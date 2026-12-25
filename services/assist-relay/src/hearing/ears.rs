@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use futures_util::{Stream, stream};
 use madad_sound::{Clip, Side};
-use serde_json::Value;
+use serde_json::value::RawValue;
 
 use super::limits::Hold;
 use super::lines::{Answer, Word};
@@ -32,8 +32,8 @@ pub struct Ask {
     /// The words of the live engine, and each of them with its place.
     pub text: String,
     pub words: Vec<Word>,
-    /// The facts in them with their ids, as the app wrote them (docs/MADAD_CONTRACT.md, "Facts").
-    pub facts: Vec<Value>,
+    /// The facts in them with their ids, each as the app wrote it (docs/MADAD_CONTRACT.md, "Facts"), at most 32.
+    pub facts: Vec<Box<RawValue>>,
     pub clip: Clip,
     /// Counts the bytes of all this for as long as somebody has it.
     #[allow(dead_code, reason = "it gives the bytes back when it is dropped")]
