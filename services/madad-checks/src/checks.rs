@@ -179,6 +179,11 @@ impl Checks {
             let by_our_yes: Vec<String> = self.cards.iter().filter(|open| self.came_by_our_yes(open)).map(|open| open.id.clone()).collect();
             let is_closed = |open: &Open| !by_our_yes.contains(&open.id) && closed.iter().any(|topic| open.finding.is_about(topic));
             self.close(Reason::Answered, now, is_closed, &mut out);
+            // What was only asked for may be the deal now, also when nobody here has heard our yes.
+            for seen in self.known.lines.iter_mut().filter(|seen| seen.kept_quiet.contains(&ONLY_ASKED)) {
+                seen.is_checked = false;
+            }
+            self.go_on(&mut out);
         }
         out
     }
@@ -210,12 +215,13 @@ impl Checks {
         out
     }
 
-    /// What our side says next decides whether their question before it was only one (`quiet::is_only_asked`).
+    /// What our side says next decides whether their question before it was only one (`quiet::is_only_asked`). A line of theirs
+    /// decides it too when it comes late and ours stands behind it already.
     fn check_the_question_before(&mut self, at: usize) {
-        if self.known.lines[at].line.side != Side::Me {
+        if self.known.lines[at].line.side != Side::Me && at + 1 == self.known.lines.len() {
             return;
         }
-        let spoken = self.known.lines[..at].iter().filter(|seen| seen.is_spoken()).rev().take(quiet::ANSWERED_WITHIN);
+        let spoken = self.known.lines[..at].iter().filter(|seen| seen.is_spoken());
         let is_open = |seen: &Seen| self.cards.iter().any(|open| open.line_id == seen.line.id && self.came_by_our_yes(open));
         let questions: Vec<String> = spoken.filter(|seen| seen.kept_quiet.contains(&ONLY_ASKED) || is_open(seen)).map(|seen| seen.line.id.clone()).collect();
         questions.iter().for_each(|id| self.known.check_again(id));

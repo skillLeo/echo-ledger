@@ -54,11 +54,15 @@ A word that belongs to a fact in doubt does not count as a word of a topic.
 1. Only a fact the first look calls `total` and `now`.
 2. **A topic word beats the first look.** When the line holds a word of exactly one other topic and none of the topic it chose, the number is not used.
 3. **"Not".** Arabic and English: "not", "مو", "ليس" take away the number after them when no other word stands between. "No", "لا" take away the number before them, never the one after: "No, four thousand" is a clear
-   four thousand. But "لا" with another word between it and the number is a "do not" ("لا أدفع أربعة آلاف"): that number does not count. Urdu: "نہیں", "nahi" take away the number before them when no comma stands
+   four thousand. But "لا" with another word and no comma between it and the number is a "do not" ("لا أدفع أربعة آلاف"): that number does not count. Urdu: "نہیں", "nahi" take away the number before them when no comma stands
    between.
-4. **Several values for one topic in one line:** when one of them is the deal, the last one counts ("four thousand. No, five" is five). Otherwise quiet.
+4. **Several values for one topic in one line:** when one of them is the deal, the last one counts ("four thousand. No, five" is five). Otherwise quiet. Two values with an "or" between them ("or", "أو", "ولا", "یا", "ya")
+   are always quiet: "Was it twelve or ten?" says neither. A number nobody can use (a bare 9 beside a price of 12,000, a range, "around") is a value too: "nine, ten thousand riyals" is quiet, it is not ten thousand.
 5. **Not a price:** for a topic of the kind `price` the line stays quiet when it holds a word for a part or a change (less, off, discount, deposit, advance, rest, instalment, send, transfer), when the number is a bare
    1990 to 2099 (2000 is a price), or when a bare number stands beside a phone number.
+   **Too far away:** a value of less than a tenth of the deal or more than ten times as much is about something else. Zero is meant as it is said.
+   **Another time:** the deal is a price a month and the line names a length of time or a word for a year, a week or a day without a "per" at its number ("350 riyals every two weeks"): nobody can compare the two.
+   **Somebody else's price:** a line of the other side with a word of the list `elsewhere` ("another agency", "for example") gives no card of check 1, unless it tells what was agreed ("you told me").
 6. The rest is section 5 of [the pack](MADAD_PACK.md): same kind, same money, same time, no range, not soft, one meaning, tax.
 
 **What is given out as `Said`** ("Agreed in the call" lives from it, crate `services/madad-agreed`): every number that counts by rules 1 to 5 and is no range, not soft and has one meaning, from either side, also when no card
@@ -106,9 +110,13 @@ The card: `part`, `own_price` (missing when it is only "not included"). It works
 
 ## 7. Without the model
 
-When the first look is late, down, refused or unreadable, check 1 alone may still speak, and only when all of this holds: their side; exactly one clear number, an amount with its money said, not under a "not"; exactly
-one topic of the pack has a deal in this money; a word of this topic stands in the line and no word of another one; the value lies between half and double of the deal and is not good for our user; `per` fits; no word for a
-part, a change, a tax, the past, an example or another person.
+When the first look is late, down, refused or unreadable, check 1 alone may still speak, and only when all of this holds: their side; one clear number, an amount with its money said; exactly one topic of the pack has a deal
+in this money; the value lies between half and double of the deal and is not good for our user; it is no question. And **every word of the line is known**: it belongs to the number, to a name of this topic or to the list
+`plain` ("the", "is", "costs", "السعر", "ہے"), or it is a "right?" at the end. No list can name everything that makes a price another one ("I can't afford", "my brother got", "the fridge in the kitchen", "would it be possible"), so it
+is the other way round, as with a yes (section 9): one word more, and nothing is said. A "not" is such a word wherever it stands.
+
+**A card goes the same way:** they say the value again that the newest open card stands against ("Sorry, the kitchen is twelve thousand", "Fine, twelve thousand"), clear, not asked, and every other word is known as above or belongs to
+taking something back (`takes_back`, `filler`, a yes, a no in front). Then it goes, `answered`. "Twelve thousand is too much" leaves it open.
 
 ## 8. When it stays quiet although the check is right
 
@@ -131,13 +139,14 @@ that grow onto a word. Each list carries the date of its native check. A word is
 
 **A yes is counted by every word of the answer, not by one.** "Okay, I will ask my boss" and "yes, that is too much" begin with a yes. No list can name everything that takes a yes back, so it is the other way round: every word
 must be known to belong to a yes. Those are the yes itself (`answer` of `madad-core`), a filler, the same value again, the name of the topic, and the words of the list `with_yes` ("that works for me", "let's do it"). One word
-more, and it is no yes. When the same person goes on within 4 seconds, no word of `hesitates`, `condition` or `rejected` and no other number may follow.
+more, and it is no yes. The same holds for a price that nobody has read (section 7). When the same person goes on within 4 seconds, no word of `hesitates`, `condition` or `rejected` and no other number may follow.
 
 ## 10. Tests
 
 - Every rule on this page has a row in `data/cases.json`: a pack, the lines, the first look's answer, the cards or "quiet". At least half of all rows are "quiet".
 - Every rule taken out once makes at least one row fail.
 - A first look that lies (a topic it was not given, every topic at once, a number called `total` that is none, a name with an order in it) never makes a card with a value that is not in the pack or in the line.
+- An echo, a "not" in doubt beside a clear price, and the answer of the file before for a line that comes again have a test of their own.
 - Another file is picked with five questions on the way, 200 times: nothing of the old file comes out.
 - No type prints a word, a name or a value. One line takes less than 1 ms.
 
@@ -146,5 +155,6 @@ more, and it is no yes. When the same person goes on within 4 seconds, no word o
 | Version | Date | Why |
 |---|---|---|
 | 1.2 | 2026-12-25 | Section 8, point 7: a value that is only asked for makes no card until our side says yes to it |
+| 1.1.1 | 2026-12-25 | After the review: "this or that?" is quiet · a number nobody can use counts as a value · too far away, another length of time and somebody else's price are quiet · without the model every word has to be known, and a card is taken back there too |
 | 1.1 | 2026-12-25 | `Said` and `Unsaid` for "Agreed in the call" · "لا" with a word behind it is a "do not" · a yes is counted by every word of the answer · bare years are 1990 to 2099, without 2000 · one table of words for live and finished calls |
 | 1.0 | 2026-12-25 | First version |

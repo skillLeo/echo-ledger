@@ -5,19 +5,21 @@
 //! is closed, also with "not important", only a value still farther away from the deal is worth another one. And a value is no
 //! news while it is only asked for: our user is about to answer, and his yes makes it one.
 
+use std::ops::Range;
+
 use madad_record::input::Reason;
-use madad_record::record::{Side, Worth};
+use madad_record::record::{Fact, Side, Worth};
 
 use crate::card::{Finding, What};
 use crate::checks::Tap;
 use crate::known::Known;
-use crate::line::Seen;
+use crate::line::{Seen, Sentence};
 use crate::look::Act;
 use crate::value;
 use crate::words::{self, List};
 
-/// So many lines of talk behind a question, and one of them is its answer.
-pub(crate) const ANSWERED_WITHIN: usize = 2;
+/// So many lines of talk behind a question, and one of them is its answer, when that is a yes alone.
+const ANSWERED_WITHIN: usize = 2;
 
 /// Whether a rule keeps a check quiet. Every such rule comes through here under its own name, so that a test can take out one of
 /// them and see which dialogue goes wrong.
@@ -110,11 +112,9 @@ fn is_same(a: Option<&Worth>, b: Option<&Worth>) -> bool {
 }
 
 /// "Could it be six weeks?", "What if we take a hundred?": nobody says that it was agreed. The value is said when our side answers
-/// with a plain yes. That is an answer to the newest number only.
+/// with a yes, or when "Agreed in the call" says so.
 pub(crate) fn is_only_asked(known: &Known, at: usize, finding: &Finding) -> bool {
-    let behind = known.lines[at + 1..].iter().filter(|line| line.is_spoken()).take(ANSWERED_WITHIN);
-    let mut answers = behind.take_while(|line| line.line.side == Side::Me || line.numbers().next().is_none());
-    is_asked_for(&known.lines[at], finding) && !answers.any(|line| is_our_yes(line, finding))
+    is_asked_for(&known.lines[at], finding) && !has_our_yes(known, at, finding) && !values(finding).1.is_some_and(|now| known.came_true(at, finding, now))
 }
 
 /// A value of checks 1 and 2 in a question that wants it. "So it is six weeks, right?" only hangs a question on, and "wasn't it six
@@ -122,20 +122,79 @@ pub(crate) fn is_only_asked(known: &Known, at: usize, finding: &Finding) -> bool
 pub(crate) fn is_asked_for(seen: &Seen, finding: &Finding) -> bool {
     let is_value = matches!(finding.what, What::Deal { .. } | What::SameCall { .. });
     let Some(fact) = seen.line.facts.iter().position(|fact| Some(&fact.id) == finding.fact_id.as_ref()).filter(|_| is_value) else { return false };
-    let words = &seen.places[fact];
-    let Some(sentence) = seen.sentence_of(words.start) else { return false };
-    let holds = |list: List| words::find(list, &seen.words, seen.lang).iter().any(|(at, _)| sentence.words.contains(&at.start));
-    let is_about_the_deal = (holds(List::Agreed) || holds(List::AsksWhatWas)) && !holds(List::AsksFor);
-    seen.is_asked(words, seen.answer().is_some_and(|answer| answer.act == Act::Question)) && !is_about_the_deal
+    let number = &seen.places[fact];
+    seen.is_asked(number, seen.answer().is_some_and(|answer| answer.act == Act::Question)) && !is_about_what_was_said(seen, number)
 }
 
-/// "Okay, fine", also "okay, six weeks". With a "no", a "maybe" or another number it is none.
-fn is_our_yes(seen: &Seen, finding: &Finding) -> bool {
-    let says = |word: &str| seen.line.facts.iter().any(|fact| fact.kind == "yesno" && fact.value.as_ref().and_then(|value| value.as_str()) == Some(word));
-    let (_, now) = values(finding);
+/// "You said it could be 4,000, didn't you?" asks about what was said, whatever else stands in it. "You said 5,000, could it be
+/// 4,000?" does not: "you said" belongs to the number before. "Is it 4,000?" asks how it stands, unless something in it wants the
+/// value: "is it possible for 4,000?"
+fn is_about_what_was_said(seen: &Seen, number: &Range<usize>) -> bool {
+    let Some(sentence) = seen.sentence_of(number.start) else { return false };
+    let places = |list: List| words::find(list, &seen.words, seen.lang).into_iter().map(|(at, _)| at).filter(|at| sentence.words.contains(&at.start));
+    // "What do you say?" is no "you said", although the same word is in it.
+    let tags: Vec<Range<usize>> = places(List::Tags).chain(places(List::AsksFor)).collect();
+    let is_free = |at: &Range<usize>| !tags.iter().any(|tag| tag.start <= at.start && at.end <= tag.end && tag.len() > at.len());
+    let said: Vec<Range<usize>> = places(List::AsksWhatWasSaid).filter(is_free).collect();
+    let own_part = seen.numbers().map(|(fact, _)| seen.places[fact].end).filter(|end| *end <= number.start && sentence.words.contains(end)).max().unwrap_or(sentence.words.start);
+    if said.iter().any(|at| at.start >= own_part) {
+        return true;
+    }
+    // "Okay, so the website is 4,000?" wants nothing with its "okay".
+    let is_opening = |at: &Range<usize>| at.start == sentence.words.start && places(List::YesWeak).any(|yes| yes == *at);
+    let wants = places(List::AsksFor).any(|at| !is_opening(&at));
+    let speaks_of_it = || !said.is_empty() || places(List::Agreed).chain(places(List::AsksWhatWas)).any(|at| is_free(&at));
+    !wants && (speaks_of_it() || hangs_on(seen, sentence, number))
+}
+
+/// So many words behind the last comma of a question only hang on, whichever they are: people have more of them than any list.
+const HANGS_ON: usize = 3;
+
+/// "4,000 for the website, or am I wrong?". With "my friend" behind the comma it is still a plain question.
+fn hangs_on(seen: &Seen, sentence: &Sentence, number: &Range<usize>) -> bool {
+    let calls: Vec<Range<usize>> = words::places(&[List::CallsYou], &seen.words, seen.lang).collect();
+    seen.tail(sentence, number.end).is_some_and(|tail| tail.len() <= HANGS_ON && !words::are_all_in(tail, &calls))
+}
+
+/// Our side says yes to it within two lines, or later when it names the number again. Their next number ends it, because a yes is one
+/// to the newest number only, and behind another question of theirs a plain yes is an answer to that.
+fn has_our_yes(known: &Known, at: usize, finding: &Finding) -> bool {
+    let mut is_near = true;
+    for (n, seen) in known.lines[at + 1..].iter().filter(|line| line.is_spoken()).enumerate() {
+        is_near &= n < ANSWERED_WITHIN;
+        let has_number = seen.numbers().next().is_some();
+        if seen.line.side == Side::Me {
+            if (is_near || has_number) && is_our_yes(known, seen, finding) {
+                return true;
+            }
+        } else if has_number {
+            return false;
+        } else {
+            is_near &= !seen.asks_anew();
+        }
+    }
+    false
+}
+
+/// "Okay, fine", also "okay, six weeks": a yes, and every word of the answer belongs to it. "Okay, I will ask my boss" is none, and
+/// no list can name all that may stand behind an "okay".
+fn is_our_yes(known: &Known, seen: &Seen, finding: &Finding) -> bool {
+    const YES: [List; 3] = [List::YesWeak, List::YesStrong, List::YesToAWish];
+    const BESIDE: [List; 4] = [List::WithYes, List::BesideAYes, List::Plain, List::CallsYou];
+    let now = values(finding).1;
     let is_same_number = seen.numbers().all(|(_, fact)| now.is_some_and(|now| fact.value == now.value));
-    let is_no = says("no") || seen.line.facts.iter().any(|fact| fact.kind == "not") || !words::find(List::Maybe, &seen.words, seen.lang).is_empty();
-    seen.line.side == Side::Me && seen.counts() && says("yes") && !is_no && is_same_number
+    let is_asking = seen.sentences.iter().any(Sentence::has_question_mark);
+    if !seen.counts() || is_asking || !is_same_number || seen.holds(List::NeverYes) {
+        return false;
+    }
+    let is_yes = |fact: &Fact| fact.kind == "yesno" && fact.value.as_ref().and_then(|value| value.as_str()) == Some("yes");
+    let facts = seen.line.facts.iter().zip(&seen.places).filter(|(fact, _)| is_yes(fact)).map(|(_, place)| place.clone());
+    let mut places: Vec<Range<usize>> = words::places(&YES, &seen.words, seen.lang).chain(facts).collect();
+    let has_a_yes = !places.is_empty();
+    places.extend(words::places(&BESIDE, &seen.words, seen.lang));
+    places.extend(seen.numbers().map(|(fact, _)| seen.places[fact].clone()));
+    places.extend(known.named(seen).into_iter().filter(|named| finding.is_about(&named.topic.id)).map(|named| named.words));
+    has_a_yes && words::are_all_in(0..seen.words.len(), &places)
 }
 
 /// Both are about the same topic, day, promise, rule or word.
