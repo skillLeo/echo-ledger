@@ -4134,6 +4134,10 @@ button.el-submission__part-main:hover .el-submission__part-name { text-decoratio
 .el-message :where(h3) { font-size: var(--el-text-body-strong-size); font-weight: var(--el-text-body-strong-weight); }
 .el-message ul { padding-inline-start: var(--el-space-20); list-style: disc; }
 .el-message ol { padding-inline-start: var(--el-space-20); list-style: decimal; }
+/* An item's or a cell's words stand at its number or edge, also when they read the other way (the server gives an Urdu or
+   Arabic list and table dir="rtl", with all in it). */
+.el-message :is(li, td, th)[dir="rtl"] > p { text-align: right; }
+.el-message :is(ul, ol, table):not([dir="rtl"]) :is(li, td, th):not([dir="rtl"]) > p { text-align: left; }
 .el-message :where(blockquote) { padding-inline-start: var(--el-space-12); border-inline-start: var(--el-space-2) solid var(--el-role-border-strong); color: var(--el-role-text-secondary); }
 /* A wide table scrolls inside its card, its columns never narrower than their longest word (the message's own words may
    break anywhere, which made columns of single letters). */
