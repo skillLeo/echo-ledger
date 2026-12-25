@@ -292,14 +292,18 @@ it('confirms no number a person does not see for its row or its column', functio
     'as narrow, but joined with the next one' => ['<cols><col min="2" max="2" width="5"/></cols>', '', false, true, '<mergeCells><mergeCell ref="B4:C4"/></mergeCells>'],
 ]);
 
-it('gives a date the room its format takes', function (string $code, float $width, bool $confirms) {
-    $file = SheetText::read(workbookFile(pricesSheet('<row r="1">'.cellXml('A1', 46096, 1).'</row>', "<cols><col min=\"1\" max=\"1\" width=\"{$width}\"/></cols>"), '<numFmts><numFmt numFmtId="170" formatCode="'.$code.'"/></numFmts>'
+it('gives a date the room its format takes', function (string $code, float $width, bool $confirms, string $value = '2026-03-15') {
+    $file = SheetText::read(workbookFile(pricesSheet('<row r="1">'.cellXml('A1', 46096.6875, 1).'</row>', "<cols><col min=\"1\" max=\"1\" width=\"{$width}\"/></cols>"), '<numFmts><numFmt numFmtId="170" formatCode="'.$code.'"/></numFmts>'
         .'<fonts><font><sz val="11"/></font></fonts><cellStyleXfs><xf/></cellStyleXfs><cellXfs><xf/><xf numFmtId="170"/></cellXfs><cellStyles><cellStyle xfId="0" builtinId="0"/></cellStyles>'));
-    expect($file->cell('Prices!A1')->confirms('2026-03-15'))->toBe($confirms);
+    expect($file->cell('Prices!A1')->text)->toBe($value)->and($file->cell('Prices!A1')->confirms($value))->toBe($confirms);
 })->with([
     // The widths Excel gives a column that fits its dates.
     'day first' => ['dd/mm/yyyy', 10.7109375, true], 'month first' => ['m/d/yyyy', 9.7109375, true], 'a short year' => ['d/m/yy', 7.7109375, true], 'the month in letters' => ['d\-mmm\-yy', 9.7109375, true],
     'day first in the usual width: ########' => ['dd/mm/yyyy', 9.14, false], 'the whole month in the usual width' => ['d mmmm yyyy', 9.14, false],
+    'with dots' => ['dd.mm.yyyy', 10.7109375, true], 'with dots in the usual width' => ['dd.mm.yyyy', 9.14, false],
+    'half a day' => ['h:mm AM/PM', 7.7109375, true, '16:30'], 'half a day without room' => ['h:mm AM/PM', 7, false, '16:30'],
+    'words after it' => ['d/m/yy&quot; at the latest&quot;', 9.14, false], 'wide words after it' => ['d/m/yy&quot; WWW&quot;', 11, false], 'words in Arabic' => ['d/m/yy&quot; ميلادي&quot;', 13, false],
+    'room left beside it' => ['_W_W_Wd/m/yy', 8.5, false],
 ]);
 
 it('counts a column in the letters of the file\'s own normal style', function (string $fonts, string $styles, bool $confirms) {

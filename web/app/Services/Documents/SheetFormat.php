@@ -94,8 +94,11 @@ final class SheetFormat
         $times = [];
         $plain = false;
         $colour = null;
+        // How many signs the format shows beside a day and a time: PM is about three, `_x` leaves the room of one.
+        $beside = 0.0;
         foreach ($pieces as $piece) {
             $words = $piece['words'] ?? $piece['sign'] ?? $piece['money'] ?? $piece['other'];
+            $beside += $piece['half'] !== null ? 3 : self::signs($words ?? $piece['place'] ?? ($piece[0][0] === '_' ? '0' : ''));
             if ($piece['general'] !== null || $words === '@') {
                 $plain = true;
             } elseif ($piece['place'] !== null) {
@@ -128,7 +131,7 @@ final class SheetFormat
             }
         }
         if ($times !== [] && ! $plain) {
-            return ['colour' => $colour] + self::date($number, $times, $exact, $since1904, mb_strlen($before) / 2);
+            return ['colour' => $colour] + self::date($number, $times, $exact, $since1904, $beside, array_filter(array_column($pieces, 'half')) !== []);
         }
         // Nothing for a digit: the cell is empty to the eye, or shows only the format's words.
         if ($places === '' && ! $plain) {
@@ -189,14 +192,21 @@ final class SheetFormat
         return ['kind' => SheetCell::NUMBER, 'text' => $text, 'value' => $code && $most === 0 ? $text : Text::tidy(str_replace(',', '', $text)), 'exact' => true, 'hidden' => false];
     }
 
+    /** About how many digits wide words are, rather too many: what stands between numbers is narrow, capitals and other scripts are wide. */
+    private static function signs(string $words): float
+    {
+        return mb_strlen($words) - 0.5 * preg_match_all('/[.,:;\/\-\' ]/', $words) + preg_match_all('/[^\x20-\x60a-z]|[A-Zmw]/u', $words);
+    }
+
     /**
      * A day and a time from a number of days, with what the format shows of them.
      *
      * @param  list<string>  $times  the format's letter groups in their order
-     * @param  float  $signs  how many signs what stands between them takes
+     * @param  float  $signs  how many signs what stands beside them takes
+     * @param  bool  $half  4:30 PM, not 16:30
      * @return array{kind: string, text: string, value: int|float|string|null, exact: bool, hidden: bool, signs?: float}
      */
-    private static function date(float $number, array $times, bool $exact, bool $since1904, float $signs): array
+    private static function date(float $number, array $times, bool $exact, bool $since1904, float $signs, bool $half): array
     {
         $day = $month = $year = $week = $clock = $seconds = false;
         $shape = '';
@@ -213,7 +223,7 @@ final class SheetFormat
             $seconds = $seconds || $group[0] === 's' || $group === '[s';
             // The same in PHP's letters: 3 or 03, Mar or March.
             $long = min(4, strlen($group)) - 1;
-            $shape .= $minutes && $group[0] === 'm' ? 'i' : (['y' => 'yyYY', 'm' => 'nmMF', 'd' => 'jdDl', 'h' => 'GHHH', 's' => 'ssss'][$group[0]][$long] ?? '');
+            $shape .= $minutes && $group[0] === 'm' ? 'i' : (['y' => 'yyYY', 'm' => 'nmMF', 'd' => 'jdDl', 'h' => $half ? 'ghhh' : 'GHHH', 's' => 'ssss'][$group[0]][$long] ?? '');
         }
         $all = (int) round($number * 86_400);
         $days = intdiv($all, 86_400) + ($since1904 ? 1462 : 0);
