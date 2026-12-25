@@ -9,13 +9,12 @@ name: Relay
 
 on:
   push:
-    # Branch pushes run only when the relay, its deploy files or this file changed.
+    # Branch pushes run only when the relay, one of Madad's crates (it is built from most of them), its deploy files or
+    # this file changed.
     branches: ['**']
     paths:
       - 'services/assist-relay/**'
-      - 'services/madad-core/**'
-      - 'services/madad-engines/**'
-      - 'services/madad-sound/**'
+      - 'services/madad-*/**'
       - 'deploy/relay/**'
       - 'tools/madad-pretend-engines/**'
       - '.github/scripts/apt-install.sh'
