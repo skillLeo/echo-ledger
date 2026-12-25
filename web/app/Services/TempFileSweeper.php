@@ -74,7 +74,8 @@ final class TempFileSweeper
         $ended = RequestLink::acrossPeople()
             ->where(fn ($q) => $q->whereNotNull('revoked_at')->orWhere('expires_at', '<=', now()))->select('id');
         $expired = RequestSend::query()->where('expires_at', '<=', now())->select('id');
-        $abandoned = RequestUpload::query()->where('status', 'uploading')
+        // Still coming: being sent, or a message page's large file being finished in the queue (a lost job leaves it).
+        $abandoned = RequestUpload::query()->whereIn('status', RequestLinks::COMING)
             ->where(fn ($q) => $q->where('updated_at', '<', now()->subHours(RequestLinks::ABANDONED_HOURS))
                 ->orWhere(fn ($q) => $q->where('updated_at', '<', $cutoff)->whereIn('request_link_id', $ended))
                 // A message page's file still coming once its send token has ended: it can no longer be sent.
@@ -130,17 +131,18 @@ final class TempFileSweeper
         if ($disk->directoryExists('request-parts')) {
             foreach ($disk->directories('request-parts') as $relative) {
                 $upload = RequestUpload::query()->find(basename($relative), ['id', 'status']);
-                if (($upload === null || $upload->status !== 'uploading') && $files->newestChange($relative) < $cutoff->getTimestamp() && $files->eraseFolder($relative)) {
+                if (($upload === null || ! in_array($upload->status, RequestLinks::COMING, true)) && $files->newestChange($relative) < $cutoff->getTimestamp() && $files->eraseFolder($relative)) {
                     $removed++;
                 }
             }
         }
         // A held file no upload row points to any more (its link went some other way): the row is written just after
-        // the file, so only files older than the cut-off go.
+        // the file, so only files older than the cut-off go. Matched on the stored path alone: a part moved back to its
+        // submission is held under a key of its own (RequestSubmissionChanges), not under its upload's id.
         if ($disk->directoryExists('request-held')) {
             foreach ($disk->directories('request-held') as $folder) {
                 foreach ($disk->files($folder) as $relative) {
-                    $kept = RequestUpload::query()->whereKey(basename($relative, '.elr'))->where('path', $relative)->exists();
+                    $kept = RequestUpload::query()->where('request_link_id', basename($folder))->where('path', $relative)->exists();
                     if (! $kept && $disk->lastModified($relative) < $cutoff->getTimestamp()) {
                         $files->erase($relative);
                         $removed++;

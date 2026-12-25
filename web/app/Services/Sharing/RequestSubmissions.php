@@ -45,7 +45,11 @@ final class RequestSubmissions
         $ids = array_values(array_unique(array_map(strval(...), $data['upload_ids'] ?? [])));
         sort($ids);
 
-        return DB::transaction(function () use ($link, $send, $data, $ids): array {
+        // The message is read and cleaned before anything is locked: it takes the longest of all this, and a retry or
+        // another sender would otherwise wait on it.
+        [$clean, $text, $chars] = $this->message($link, (string) ($data['message_html'] ?? ''));
+
+        return DB::transaction(function () use ($link, $send, $data, $ids, $clean, $text, $chars): array {
             // One at a time for a link, then for a send: two retries at once cannot make two submissions, and the link's
             // counts below (its day, its files) see every submission made before. The link is locked before any plain
             // read, as on MariaDB the first plain read fixes what the whole transaction reads.
@@ -65,7 +69,6 @@ final class RequestSubmissions
             if (RequestSubmission::acrossPeople()->where('request_link_id', $link->id)->where('created_at', '>', now()->subDay())->count() >= self::PER_LINK_PER_DAY) {
                 throw new ApiError(429, 'rate_limited', 'This link has taken all the messages it can today. Try again tomorrow.');
             }
-            [$clean, $text, $chars] = $this->message($link, (string) ($data['message_html'] ?? ''));
             $uploads = $this->uploads($link, $send, $ids);
             // The link's number of files, again now that this send's files count for everyone (held, they counted only for it).
             if ($uploads !== [] && app(RequestLinks::class)->filesTaken($link) + count($uploads) > $link->max_files) {
@@ -108,8 +111,8 @@ final class RequestSubmissions
     }
 
     /**
-     * The message cleaned, its plain-text copy and its length; `422 message_too_long` past the link's limit or the HTML
-     * a message may be.
+     * The message cleaned, its plain-text copy and its length; `422 message_too_long` past the link's limit, the HTML a
+     * page may send or what a stored message may be (RequestMessage::storable).
      *
      * @return array{0: string, 1: string, 2: int}
      */
@@ -123,6 +126,10 @@ final class RequestSubmissions
             throw new ApiError(422, 'message_too_long', 'This message is too long to send.', ['limit' => $limit]);
         }
         $clean = $this->message->clean($html);
+        // Cleaned again with every view (RequestMessage::shown), so what is kept is bounded as what a page sends is.
+        if (! $this->message->storable($clean)) {
+            throw new ApiError(422, 'message_too_long', 'This message is too long to send.', ['limit' => $limit]);
+        }
         $length = $this->message->length($clean);
         $text = $this->message->plainText($clean);
         // What is kept is bounded too: markup and link addresses, which the count leaves out, at most so much more.

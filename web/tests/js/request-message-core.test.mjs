@@ -138,3 +138,12 @@ test('a known refusal keeps its own words, filled from the server\'s numbers or 
     assert.equal(stopped(422, { code: 'unsupported_type' }), 'not taken');
     assert.equal(core.stoppedWords({ status: 422, code: 'too_many_files', json: {} }, stopWords, { maxFiles: 5 }, true), 'up to \u20685\u2069 files');
 });
+
+test('waits a little longer each time while the server finishes a large file, and gives up after about 15 minutes', () => {
+    assert.deepEqual([0, 1, 2, 3, 4, 5, 6].map(core.assemblyPause), [2000, 3000, 4500, 6750, 10125, 15000, 15000]);
+    let waited = 0;
+    let round = 0;
+    for (let pause = core.assemblyPause(round); pause !== null; pause = core.assemblyPause(++round)) waited += pause;
+    assert.ok(waited > 14 * 60 * 1000 && waited < 16 * 60 * 1000);
+    assert.equal(core.assemblyPause(64), null);
+});
