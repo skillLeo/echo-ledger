@@ -15,7 +15,7 @@
     <div class="legal">
         @include('legal.draft')
         <h1>Privacy Policy</h1>
-        <p class="muted">Last changed {{ \Illuminate\Support\Carbon::parse('2026-12-24')->format('F j, Y') }}</p>
+        <p class="muted">Last changed {{ \Illuminate\Support\Carbon::parse('2026-12-25')->format('F j, Y') }}</p>
 
         <p>@brand keeps a complete written record of your meetings, interviews and voice notes. Those conversations are often confidential, so protecting them is the most important thing we do. This policy explains, in plain words, what we keep, how it is protected, who processes it and what you control. </p>
 
@@ -36,7 +36,7 @@
             <li><strong>On your phone:</strong> a recording is stored encrypted until it has been uploaded.</li>
             <li><strong>On the way:</strong> the apps and the website talk to our server only over encrypted connections (TLS). The content-delivery network in front of our site (our hosting provider's, or Cloudflare's) carries this traffic to deliver the site and block attacks; it does not keep what it carries.</li>
             <li><strong>In storage:</strong> the audio is encrypted on our server with a key kept separately from the server's own login details; transcripts, notes and project files are kept on the same server behind your account.</li>
-            <li><strong>Access:</strong> only you, and the people you choose to share a recording with, can open it. The admin panel of @brand shows how much each account uses, never what it recorded. If you ask for help with a recording, you can let support look for a limited time (Account → Privacy & data → Support access); every look is logged and shown to you.</li>
+            <li><strong>Access:</strong> only you, and the people you choose to share a recording with, can open it. The admin panel of @brand shows how much each account uses, never what it recorded. If you ask for help with a recording, you can let support look for a limited time (Settings → Privacy & data → Support access); every look is logged and shown to you.</li>
             <li><strong>Your sign-in:</strong> passwords are stored only as a one-way hash, two-step sign-in is available for every account, and each phone or computer has its own sign-in that you can end at any time. When you choose a password, we check that it is not on Have I Been Pwned's list of leaked passwords: only the first 5 characters of a one-way hash of it are sent, never the password.</li>
         </ul>
 
@@ -77,17 +77,26 @@
                     <tr><td>Microsoft Azure Speech</td><td>The audio of a recording, or the live audio while captions or dictation run; the vocabulary you added.</td><td>Transcripts, live captions and dictation, when we chose it.</td></tr>
                     <tr><td>Anthropic (Claude)</td><td>The text of a transcript; for projects, the text of the project's files and notes and your questions; for screen moments, the pictures of the screen; for {{ $assist }}, the text of the call so far and your preparation notes and files; for screen help, the one picture of a window you send and what goes with it (see Screen help below). Anthropic does not use any of it to train its models.</td><td>The Roman Urdu, Urdu and English views, titles, suggested fixes, call notes, briefs and Ask, reading the text on shared screens, and {{ $assist }}'s suggestions, screen help, practice interviews and reports.</td></tr>
                     <tr><td>{{ filled($host) ? $host.', our hosting provider' : 'Our hosting provider' }}</td><td>Everything the server stores, encrypted where described above, on its machines; the emails the server sends, where it sends them through the same provider; while its content-delivery network is in front of our site, every request to it, with your internet address.</td><td>Running the server and its backups, and delivering the site.</td></tr>
-                    <tr><td>Our {{ $assist }} server (a rented virtual server)</td><td>The connection your app keeps open while {{ $assist }} runs: the call's text, and a screen help picture, on their way to the engines above and their suggestions on the way back. It keeps none of it: a picture stays in its memory for that one answer.</td><td>{{ $assist }} during calls and practice.</td></tr>
+                    <tr><td>Our {{ $assist }} server: a virtual server we rent from Hostinger</td><td>The connection your app keeps open while {{ $assist }} runs: the call's text, and a screen help picture, on their way to the engines above and their suggestions on the way back. It keeps none of it: a picture stays in its memory for that one answer.</td><td>{{ $assist }} during calls and practice.</td></tr>
                     <tr><td>Cloudflare</td><td>When it is in front of our site, every request to the website, the console and the apps, with your internet address, as our content-delivery network; on the sign-in and sign-up pages, when the check is on, details of your browser (Cloudflare Turnstile).</td><td>Delivering the site, blocking attacks, and telling people from automated sign-up attempts.</td></tr>
                     <tr><td>Cloudflare R2 (backup storage)</td><td>Encrypted copies of the database and of the stored files; never a key that opens them.</td><td>Off-site backups, kept {{ (int) config('echoledger.site.backup_days', 30) }} days.</td></tr>
                     <tr><td>Sentry (EU)</td><td>Error reports from our server and our {{ $assist }} server: what went wrong, where in our code, the page's route and your account number. Never transcripts, audio, what you typed or uploaded, your name, email or internet address, or request contents, and no recordings of your screen or session.</td><td>Finding and fixing faults.</td></tr>
                     <tr><td>Have I Been Pwned</td><td>When you choose a password: the first 5 characters of a one-way hash of it, never the password.</td><td>Warning you when a password is on a list of leaked passwords.</td></tr>
+                    <tr><td>Freemius (card payments, when offered)</td><td>Your email, the plan, and the card and billing details you enter on its checkout.</td><td>It takes card payments as the seller.</td></tr>
                     @if (config('filesystems.disks.recordings.driver') === 's3-compatible')
                         <tr><td>The storage company we use</td><td>The encrypted files of recordings, screens, projects, exports and uploads under way, with their sizes and dates; never a key that opens them.</td><td>Keeping the files and their backups.</td></tr>
                     @endif
                 </tbody>
             </table>
         </div>
+        {{-- A company has a line here once its sentence is true: AssemblyAI, Google Gemini and ElevenLabs need a setting in
+             our account with them first, and Anthropic's comes with the new words of Screen help below. --}}
+        <h3 id="how-long-companies">How long these companies keep it</h3>
+        <ul>
+            <li><strong>Groq</strong> normally keeps nothing. To find a fault or look into misuse, it can keep a request for up to 30 days. It does not train on it.</li>
+            <li><strong>Soniox</strong> keeps no live sound and no live text. We delete its copy of a recording as soon as the transcript is back. It never trains on it.</li>
+            <li><strong>Microsoft Azure Speech</strong> keeps nothing after it has sent the transcript.</li>
+        </ul>
         <p id="app-error-reports"><strong>Error reports from the apps.</strong> The @brand apps can send error reports to Sentry too, for crashes and errors only: the kind of error, where in the app it happened, the app's version, the operating system and the device model. They are cleaned first, so they never include transcripts, audio, names, email addresses or internet addresses. You can switch them off at any time in the app's Settings › Privacy › Send error reports; the switch is for that device, and while it is off the app sends none.</p>
         <p>Engines we run ourselves (whisper.cpp, Parakeet) run on our own servers and send audio nowhere else. Engines not listed here are not used.</p>
         <p>Other services see less: Google, when you sign in with Google, learns that you signed in; our email provider carries the emails we send you (confirmations, sign-in alerts, invitations and the like).</p>
@@ -109,7 +118,7 @@
 
         <h2>How long we keep it</h2>
         <ul>
-            <li>Recordings: until you delete them or the server's retention period ends; deleted ones wait {{ \App\Models\CaptureSession::binDuration() }} in the undo bin, then they are erased. The speech engines' copies are deleted as soon as the transcript comes back, where the engine allows it.</li>
+            <li>Recordings: for as long as your plan keeps them (shown on <a href="{{ route('site.pricing') }}">Pricing</a>), unless you keep them forever or delete them sooner. Deleted ones wait {{ \App\Models\CaptureSession::binDuration() }} in Trash, then they are erased. The speech engines' copies are deleted as soon as the transcript comes back, where the engine allows it.</li>
             <li>Your account: until you delete it; 7 days later it is erased with everything only it owns. Security records of what happened in your account (for example a sign-in or a deleted recording) are kept 90 days after that with your name, email and internet address removed, so only a random number and the event remain, and are then deleted.</li>
             <li>Device reports you send from Help: 90 days after your phone or computer last sent one.</li>
             <li>The free trial: we keep a keyed hash of your email address (and of your Google account, if you sign in with it), never the address itself, also after your account is erased, so the free trial is given only once per person.</li>
@@ -120,9 +129,9 @@
 
         <h2>Your choices</h2>
         <ul>
-            <li>Download everything you keep here: Account → Privacy & data → Export my data.</li>
-            <li>Delete your account: Account → Privacy & data, or the <a href="{{ route('account.delete') }}">Delete your account</a> page.</li>
-            <li>See where you are signed in and sign out everywhere: Account → Devices.</li>
+            <li>Download everything you keep here: Settings → Privacy & data → Export my data.</li>
+            <li>Delete your account: Settings → Privacy & data, or the <a href="{{ route('account.delete') }}">Delete your account</a> page.</li>
+            <li>See where you are signed in and sign out everywhere: Settings → Devices.</li>
         </ul>
 
         <h2>Recording other people</h2>
@@ -144,7 +153,7 @@
         <p>The server and the processors listed above may be outside Pakistan, most of them in the United States or the European Union. They receive only what is listed, only for the task, under their own terms, which protect the data in transit and at rest.</p>
 
         <h2>Cookies</h2>
-        <p>The website and the console use only the cookies they need: one that keeps you signed in, one against forged requests, and ones that remember the language and the currency you chose on the website. There are no advertising or tracking cookies.</p>
+        <p>The website and the console use only the cookies they need: one that keeps you signed in, one against forged requests, ones that remember the language and the currency you chose on the website, and one that recognises browsers you have signed in from, so we can warn you of a sign-in from a new one. There are no advertising or tracking cookies.</p>
 
         <h2>Children</h2>
         <p>@brand is not for children. You must be at least 13 years old to use it, or older where the law of your country requires it; if you are under 18, use it only with a parent's or guardian's agreement.</p>
