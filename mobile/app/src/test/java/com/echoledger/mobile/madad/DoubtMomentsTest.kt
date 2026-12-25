@@ -56,7 +56,7 @@ class DoubtMomentsTest {
             for ((fact, place) in now.states()) {
                 val (line, state) = place
                 val before = was.states()[fact]?.second
-                if (before == state || (state !in OPEN && before !in OPEN)) continue
+                if (before == state || (state !in OPEN && before !in OPEN && state != FactState.NOT_CHECKED)) continue
                 val doubt = doubts.getOrPut(line) { doubts.size + 1 }
                 val name = if (state == FactState.CHECKING) "listening" else state.wire.replace('_', '-')
                 val moment = Step(doubt, state, name, line, was, now)
@@ -138,6 +138,32 @@ class DoubtMomentsTest {
         named = "relay-doubt"
         assertTrue(ends(play(messages, "ar")).containsAll(setOf(FactState.CHECKING, FactState.ASK)))
     }
+
+    /** An invented call with one doubt for each end, taken through the rules every device has (services/madad-record). */
+    private fun everyEnd(language: String) {
+        named = "end"
+        val all = play(File("src/test/resources/madad/doubts-$language.jsonl").readLines(), language)
+        val found = all.filter { it.end != null }.groupBy({ it.doubt }, { it.end }).values.toList()
+        assertEquals(
+            listOf(
+                listOf(FactState.CHECKING, FactState.CLEAR),
+                listOf(FactState.CHECKING, FactState.CLEAR),
+                listOf(FactState.CHECKING, FactState.ASK, FactState.CLEAR),
+                listOf(FactState.CHECKING, FactState.UNSURE),
+                listOf(FactState.NOT_CHECKED)
+            ),
+            found
+        )
+    }
+
+    @Test
+    fun `every way a doubt can end in Urdu`() = everyEnd("ur")
+
+    @Test
+    fun `every way a doubt can end in Arabic`() = everyEnd("ar")
+
+    @Test
+    fun `every way a doubt can end in English`() = everyEnd("en")
 
     private companion object {
         val OPEN = setOf(FactState.CHECKING, FactState.ASK, FactState.UNSURE)
