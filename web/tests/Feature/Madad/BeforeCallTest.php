@@ -21,7 +21,7 @@ uses(ApiClient::class);
 /** What the person's own app gets for [$file]. */
 function beforeAsk(array $story, ?string $file = null): TestResponse
 {
-    return test()->api(Fx::token(Fx::device($story['user'])))->getJson('/api/madad/files/'.($file ?? $story['file']->id).'/before');
+    return test()->api(Fx::token(Fx::device($story['user'])))->getJson('/api/madad/projects/'.($file ?? $story['file']->id).'/before');
 }
 
 /** @return list<string> what is open, as "what topic" */
@@ -125,7 +125,7 @@ it('shows each person their own file only, with nothing of any other', function 
     foreach ($files as $name => $w) {
         $token = Fx::token(Fx::device($w['user'], ['workspace_id' => $w['client']->workspace_id]));
         foreach ($files as $other => $o) {
-            $answer = $this->api($token)->getJson("/api/madad/files/{$o['client']->id}/before");
+            $answer = $this->api($token)->getJson("/api/madad/projects/{$o['client']->id}/before");
             $own = substr($name, 0, 2) === substr($other, 0, 2);
             expect($answer->status())->toBe($own ? 200 : 404, "{$name} asks for {$other}")
                 ->and(factsForeignMarkers($answer->getContent(), $files, $own ? $other : 'none'))->toBe([])

@@ -148,7 +148,7 @@ Body: `{"call": "<recording id>", "file_id": "<project id>"}`, both needed (else
 The person and the workspace are read from the call, never from the body. The file is always named: one that the call was
 filed in, or whose name or number is on the screen, is only a suggestion until our user picks it.
 
-### `GET /api/madad/files/{file}/before`
+### `GET /api/madad/projects/{project}/before`
 
 For the person's own app, on the page before a call. Flag `md_window`, right `library:read`. A file of somebody else, also
 of a teammate in the same workspace, answers `404`.
@@ -188,7 +188,7 @@ of a teammate in the same workspace, answers `404`.
 
 It shows nothing of a private rule, also not that there is one.
 
-### `GET /api/madad/files/{file}/where`
+### `GET /api/madad/projects/{project}/where`
 
 Where the person of a file is. The days off and the clock on their side come from it, so it counts only once our user has
 said it with one tap. For the page before a call and the person's page: flag `md_window` or `md_people`, right
@@ -214,7 +214,7 @@ said it with one tap. For the page before a call and the person's page: flag `md
 | `where_ask` | whether the page may ask at all, with or without a guess. False once our user has answered, skipped the question or taken their answer away, here or in another file of the same person, and for the kinds `project` and `team` |
 | `choices` | everything for "Another place": the cities that the prayer times know, and every country. Cities of one country stand together |
 
-### `PUT /api/madad/files/{file}/where`
+### `PUT /api/madad/projects/{project}/where`
 
 The answer. The same flags and `404`; right `sessions:write`, and a viewer of the workspace gets `403 not_allowed`. It answers
 with `where`, `where_guess` and `where_ask`.

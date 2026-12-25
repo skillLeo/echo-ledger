@@ -43,7 +43,7 @@ function whereAsk(Client $file, ?array $body = null): TestResponse
     packDoor();
     $app = test()->api(Fx::token(Device::factory()->create(['user_id' => $file->user_id, 'workspace_id' => $file->workspace_id])));
 
-    return $body === null ? $app->getJson("/api/madad/files/{$file->id}/where") : $app->putJson("/api/madad/files/{$file->id}/where", $body);
+    return $body === null ? $app->getJson("/api/madad/projects/{$file->id}/where") : $app->putJson("/api/madad/projects/{$file->id}/where", $body);
 }
 
 /** What the page asks, in short: "PK karachi file", "PK - number", "ask" without a guess, "quiet" when it asks nothing. */

@@ -14,17 +14,17 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
-/** `GET` and `PUT /api/madad/files/{file}/where` (docs/MADAD_API.md): where the person of our user's own file is. */
+/** `GET` and `PUT /api/madad/projects/{project}/where` (docs/MADAD_API.md): where the person of our user's own file is. */
 final class WhereController extends Controller
 {
-    public function show(Request $request, string $file): JsonResponse
+    public function show(Request $request, string $project): JsonResponse
     {
-        return self::answer([...Where::page(self::own($request, $file)), 'choices' => Places::all()]);
+        return self::answer([...Where::page(self::own($request, $project)), 'choices' => Places::all()]);
     }
 
-    public function save(Request $request, string $file): JsonResponse
+    public function save(Request $request, string $project): JsonResponse
     {
-        $own = self::own($request, $file);
+        $own = self::own($request, $project);
         ['country' => $country, 'city' => $city] = [...['city' => null], ...FieldErrors::validate($request->all(), [
             'country' => ['present', 'nullable', 'string', 'max:2'], 'city' => ['sometimes', 'nullable', 'string', 'max:32'],
         ])];
@@ -40,12 +40,12 @@ final class WhereController extends Controller
         return self::answer(Where::page($own));
     }
 
-    private static function own(Request $request, string $file): Client
+    private static function own(Request $request, string $project): Client
     {
         /** @var Device $device */
         $device = $request->user();
 
-        return Client::query()->whereKey($file)->where('workspace_id', $device->workspace_id)->where('user_id', $device->user_id)->first() ?? throw new NotFoundHttpException;
+        return Client::query()->whereKey($project)->where('workspace_id', $device->workspace_id)->where('user_id', $device->user_id)->first() ?? throw new NotFoundHttpException;
     }
 
     /** @param  array<string, mixed>  $body */
