@@ -33,14 +33,19 @@ final class PageText
     /** Signs nobody sees: soft hyphen, joiners, direction signs, spaces without a width. */
     private const UNSEEN = '[\x{00AD}\x{034F}\x{061C}\x{180E}\x{200B}-\x{200F}\x{202A}-\x{202E}\x{2060}-\x{2069}\x{FE00}-\x{FE0F}\x{FEFF}]';
 
+    /** What stands between the threes of a number instead of a comma: a space of any width, or the sign of Swiss papers. */
+    private const GAP = '[ \x{00A0}\x{2000}-\x{200A}\x{202F}\x{205F}\x{3000}\'´`\x{02BC}\x{2018}\x{2019}\x{2032}]';
+
     /**
-     * Digits a person may read as one number and a program as several: with a sign between them that nobody sees, or in
-     * threes with a space ("15 000"; "3 100 g" looks the same).
+     * Digits a person may read as one number and a program as several: in threes with a gap ("15 000", "15'000"; "3 100 g"
+     * looks the same), or with a sign that nobody sees between them or beside their comma. The parts of a date with such a
+     * sign beside the stroke, as Arabic programs write it, stay parts. No gap after four digits (a year) or a time.
      */
-    private const DOUBTFUL = '/(?<!\p{Nd})(?<!\p{Nd}[.,:\/٬٫،])(?:'
-        .'(?:\p{Nd}++[.,٬٫،])*+\p{Nd}{1,3}+(?:'.self::UNSEEN.'*+[ \x{00A0}\x{2000}-\x{200A}\x{202F}\x{205F}\x{3000}]'.self::UNSEEN.'*+\p{Nd}{3}(?!\p{Nd}))++'
-        .'|\p{Nd}++(?:[.,:\/٬٫،]\p{Nd}++)*+(?:'.self::UNSEEN.'++\p{Nd}++(?:[.,:\/٬٫،]\p{Nd}++)*+)++'
-        .')(?:[.,٬٫،]\p{Nd}++)*+/u';
+    private const DOUBTFUL = '/(?<!\p{Nd})(?<!\p{Nd}[.,:\/٬٫،])\p{Nd}++(?:[.,:\/٬٫،]\p{Nd}++)*+(?:(?:'
+        .self::UNSEEN.'++[.,٬٫،]?+'.self::UNSEEN.'*+'
+        .'|[.,٬٫،]'.self::UNSEEN.'++'
+        .'|(?<!\p{Nd}{4}|:\p{Nd}|:\p{Nd}{2}|:\p{Nd}{3})'.self::UNSEEN.'*+'.self::GAP.self::UNSEEN.'*+(?=\p{Nd}{3}(?!\p{Nd}))'
+        .')\p{Nd}++(?:[.,:\/٬٫،]\p{Nd}++)*+)++/u';
 
     /** Seconds for all runs on one file together: with what is left to do here, a file is answered in 10. */
     private const SECONDS = 8;
@@ -97,7 +102,8 @@ final class PageText
         foreach ($found['pages'] as $number => $page) {
             $numbers = self::numbers($page['text']);
             foreach ($page['hidden'] as $piece) {
-                $numbers = PdfPage::without($numbers, self::numbers($piece));
+                // All of them, the doubtful ones too: nothing a hidden piece says may stay.
+                $numbers = PdfPage::without($numbers, self::digits($piece));
             }
             [$text, $by, $state] = [$page['text'], PdfPage::CODE, PdfPage::GOOD];
             if (in_array($number, $forModel, true)) {
@@ -143,7 +149,12 @@ final class PageText
      */
     public static function numbers(string $text): array
     {
-        $text = (string) preg_replace(self::DOUBTFUL, ' ', $text);
+        return self::digits((string) preg_replace(self::DOUBTFUL, ' ', $text));
+    }
+
+    /** @return list<int|float|string> */
+    private static function digits(string $text): array
+    {
         preg_match_all('/\p{Nd}+(?:[.,:\/٬٫،]\p{Nd}+)*/u', self::spaced($text), $found);
         $out = [];
         foreach ($found[0] as $raw) {
