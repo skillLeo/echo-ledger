@@ -150,6 +150,11 @@ export function noteOf(card: AnyCard, lang: WindowLang, { readings = [], spoken 
   if (isHidden(card)) return undefined;
   if (card.check === 7) return readings.length === 2 && /^en\b/.test(spoken ?? "") && soundAlike(readings[0], readings[1]) ? word("card.soundAlike", lang) : undefined;
   if (card.check === 4) return card.vars.days?.length ? undefined : filled("card.better", lang, { day: card.vars.better && dayText(card.vars.better, lang) });
+  if (card.check === 6) {
+    // Contract 1.8.0: the same number is also another one than before, and there is no second card for it.
+    const was = card.vars.agreed ?? card.vars.before;
+    return was && filled("card.wasNow", lang, { before: valueText(was, lang), now: valueText(card.vars.now, lang) });
+  }
   if (card.check !== 5) return undefined;
   const { new_due, times } = card.vars;
   const parts = [filled("card.newDay", lang, { day: new_due && dayText(new_due, lang) }), times && times > 1 ? word("card.times", lang, { count: times }) : undefined];
