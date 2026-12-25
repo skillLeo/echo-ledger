@@ -38,7 +38,6 @@ beforeEach(function () {
     app(CredentialVault::class)->put('elevenlabs', 'api_key', 'el_test_key');
     Http::fake([
         'https://streaming.assemblyai.com/*' => Http::response(['token' => 'tmp_tok'], 200),
-        'https://api.elevenlabs.io/v1/single-use-token/*' => Http::response(['token' => 'el_tmp'], 200),
         'https://api.soniox.com/*' => Http::response(['api_key' => 'soniox_tmp', 'expires_at' => now()->addMinutes(15)->toAtomString()], 201),
     ]);
     // The tests make their own plans on offer: Free's launch engines, and Pro's.
@@ -184,25 +183,24 @@ describe('a plan with engines that stream', function () {
         $this->postJson('/api/stt/token', ['use_case' => 'dictation'])->assertOk()->assertJsonPath('provider', 'assemblyai');
     });
 
-    it('keeps ElevenLabs for Pro where the language\'s list puts it first, as before', function () {
-        onEnginePlan($this->device, $this->pro);
-        app(SettingsRepository::class)->set('routing.live', ['ur' => ['elevenlabs', 'assemblyai']]);
+    it('takes the first live engine on the language\'s list that the plan has', function () {
+        app(CredentialVault::class)->put('soniox', 'api_key', 'soniox_test_key');
+        onEnginePlan($this->device, enginePlan('soniox_only', 20, ['groq', 'soniox']));
         $recording = engineRecording($this->device);
 
-        $this->postJson('/api/stt/token', ['use_case' => 'live_captions', 'session_id' => $recording->id, 'language' => 'ur'])
-            ->assertOk()->assertJsonPath('provider', 'elevenlabs');
+        // AssemblyAI is the console's engine and first on every list; this plan has Soniox only.
+        foreach (['en', 'ur', null] as $language) {
+            $this->postJson('/api/stt/token', ['use_case' => 'live_captions', 'session_id' => $recording->id, 'language' => $language, 'channels' => ['me'], 'protocols' => ['soniox_rt']])
+                ->assertOk()->assertJsonPath('provider', 'soniox');
+        }
     });
 
-    it('takes the first live engine on the language\'s list that the plan has', function () {
-        $plan = enginePlan('eleven_only', 20, ['groq', 'elevenlabs'], [], ['premium_engines']);
-        onEnginePlan($this->device, $plan);
-        $recording = engineRecording($this->device);
+    it('has no live captions with ElevenLabs alone, which is for recordings only', function () {
+        onEnginePlan($this->device, enginePlan('eleven_only', 20, ['groq', 'elevenlabs'], [], ['premium_engines']));
 
-        // AssemblyAI is the console's engine and first on English's list; this plan has ElevenLabs only.
-        $this->postJson('/api/stt/token', ['use_case' => 'live_captions', 'session_id' => $recording->id, 'language' => 'en'])
-            ->assertOk()->assertJsonPath('provider', 'elevenlabs');
-        $this->postJson('/api/stt/token', ['use_case' => 'live_captions', 'session_id' => $recording->id])
-            ->assertOk()->assertJsonPath('provider', 'elevenlabs');
+        $this->postJson('/api/stt/token', ['use_case' => 'live_captions', 'session_id' => engineRecording($this->device)->id, 'language' => 'en'])
+            ->assertForbidden()->assertJsonPath('code', 'feature_not_in_plan')->assertJsonPath('lowest_plan', 'pro_engines');
+        Http::assertNothingSent();
     });
 
     it('gives the Soniox stream in AssemblyAI\'s place only to a plan whose engines have Soniox', function () {

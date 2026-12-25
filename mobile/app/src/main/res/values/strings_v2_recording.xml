@@ -111,6 +111,12 @@
     <string name="v2_rec_detail_device">Device</string>
     <string name="v2_rec_detail_created">Recorded</string>
     <string name="v2_rec_detail_labels">Labels</string>
+    <string name="v2_rec_detail_filed_by">Filed by</string>
+    <string name="v2_rec_filed_contact">Contact: the caller is one of %1$s\'s contacts</string>
+    <string name="v2_rec_filed_title">Rule: title contains %1$s</string>
+    <string name="v2_rec_filed_app">Rule: from %1$s</string>
+    <string name="v2_rec_filed_rule">A filing rule</string>
+    <string name="v2_rec_detail_engine">Transcribed in</string>
     <string name="v2_rec_detail_size">File size</string>
     <string name="v2_rec_detail_kept">Kept</string>
     <string name="v2_rec_detail_kept_forever">Forever</string>
@@ -210,6 +216,8 @@
     <string name="v2_rec_call_notes">Call notes</string>
     <string name="v2_rec_write_notes">Write call notes</string>
     <string name="v2_rec_write_notes_roman">In Roman Urdu</string>
+    <string name="v2_rec_notes_again_roman">Write again in Roman Urdu</string>
+    <string name="v2_rec_notes_again_english">Write again in English</string>
     <string name="v2_rec_notes_need_project">Call notes are written for recordings in a project. Move this one to a project first.</string>
     <string name="v2_rec_notes_need_transcript">Call notes are written once the transcript is ready.</string>
     <string name="v2_rec_notes_locked">Call notes are on a higher plan.</string>

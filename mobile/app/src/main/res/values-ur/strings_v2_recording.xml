@@ -111,6 +111,12 @@
     <string name="v2_rec_detail_device">ڈیوائس</string>
     <string name="v2_rec_detail_created">ریکارڈ ہوئی</string>
     <string name="v2_rec_detail_labels">لیبل</string>
+    <string name="v2_rec_detail_filed_by">کیسے رکھی گئی</string>
+    <string name="v2_rec_filed_contact">رابطہ: کال کرنے والا %1$s کے رابطوں میں سے ہے</string>
+    <string name="v2_rec_filed_title">قاعدہ: عنوان میں %1$s ہو</string>
+    <string name="v2_rec_filed_app">قاعدہ: %1$s سے</string>
+    <string name="v2_rec_filed_rule">ایک قاعدہ</string>
+    <string name="v2_rec_detail_engine">ٹرانسکرپشن انجن</string>
     <string name="v2_rec_detail_size">فائل کا سائز</string>
     <string name="v2_rec_detail_kept">رکھی گئی</string>
     <string name="v2_rec_detail_kept_forever">ہمیشہ کے لیے</string>
@@ -209,6 +215,8 @@
     <string name="v2_rec_call_notes">کال نوٹس</string>
     <string name="v2_rec_write_notes">کال نوٹس لکھیں</string>
     <string name="v2_rec_write_notes_roman">رومن اردو میں</string>
+    <string name="v2_rec_notes_again_roman">رومن اردو میں دوبارہ لکھیں</string>
+    <string name="v2_rec_notes_again_english">انگریزی میں دوبارہ لکھیں</string>
     <string name="v2_rec_notes_need_project">کال نوٹس پروجیکٹ کی ریکارڈنگز کے لیے لکھے جاتے ہیں۔ پہلے اسے کسی پروجیکٹ میں منتقل کریں۔</string>
     <string name="v2_rec_notes_need_transcript">ٹرانسکرپٹ تیار ہونے کے بعد کال نوٹس لکھے جاتے ہیں۔</string>
     <string name="v2_rec_notes_locked">کال نوٹس اوپر والے پلان میں ہیں۔</string>

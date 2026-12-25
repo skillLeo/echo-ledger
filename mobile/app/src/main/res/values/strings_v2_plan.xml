@@ -86,6 +86,7 @@
     <string name="v2_pl_no_limit">No limit</string>
     <string name="v2_pl_of">%1$s of %2$s</string>
     <string name="v2_pl_min">%1$s min</string>
+    <string name="v2_pl_min_left">%1$s of %2$s min left</string>
     <plurals name="v2_pl_days">
         <item quantity="one">%1$d day</item>
         <item quantity="other">%1$d days</item>

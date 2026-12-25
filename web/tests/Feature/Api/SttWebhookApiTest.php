@@ -12,6 +12,7 @@ use App\Models\ProviderDeletion;
 use App\Models\Transcript;
 use App\Models\WebhookEvent;
 use App\Services\CredentialVault;
+use App\Services\ProviderCopyEraser;
 use App\Stt\Drivers\AssemblyAiDriver;
 use App\Stt\Drivers\ElevenLabsSignature;
 use Illuminate\Contracts\Debug\ExceptionHandler;
@@ -371,6 +372,7 @@ describe('AssemblyAI processing', function () {
         $this->postJson(aaiUrl($transcript), ['transcript_id' => 'job_1', 'status' => 'completed'], aaiHeaders($transcript))->assertOk();
         expect($transcript->refresh()->status)->toBe(TranscriptStatus::Completed)->and($transcript->provider_deleted_at)->toBeNull();
 
+        $this->travel(ProviderCopyEraser::FIRST_RETRY_MINUTES)->minutes();
         $this->artisan('stt:reconcile')->assertSuccessful();
 
         expect($transcript->refresh()->provider_deleted_at)->not->toBeNull()->and($deletes)->toBe(2);
@@ -397,6 +399,7 @@ describe('AssemblyAI processing', function () {
         expect($transcript->refresh()->provider_deleted_at)->toBeNull()
             ->and(collect($reported)->filter(fn ($e) => $e instanceof RequestException))->toBeEmpty();
 
+        $this->travel(ProviderCopyEraser::FIRST_RETRY_MINUTES)->minutes();
         $this->artisan('stt:reconcile')->assertSuccessful();
 
         expect($transcript->refresh()->provider_deleted_at)->not->toBeNull()->and($deletes)->toBe(2);

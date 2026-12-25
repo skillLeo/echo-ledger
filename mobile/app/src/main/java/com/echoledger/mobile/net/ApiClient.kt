@@ -809,6 +809,19 @@ class ApiClient(
         return call(request("transcripts/$id/suggestions/$suggestion").post(body).build(), TranscriptDto.serializer())!!
     }
 
+    /**
+     * `PATCH /api/transcripts/{id}` (since v1.1): line [index]'s new words; the transcript as it is now, with `learn` for a
+     * recording in a project (since v1.4).
+     */
+    suspend fun editLine(id: String, index: Int, text: String): TranscriptDto {
+        val edit = buildJsonObject {
+            put("index", index)
+            put("text", text)
+        }
+        val body = buildJsonObject { put("edits", kotlinx.serialization.json.JsonArray(listOf(edit))) }.toString().toRequestBody(jsonType)
+        return call(request("transcripts/$id").patch(body).build(), TranscriptDto.serializer())!!
+    }
+
     suspend fun sessionDetail(id: String): SessionDetailDto = call(request("sessions/$id").get().build(), SessionDetailDto.serializer())!!
 
     suspend fun deleteSession(id: String) {
@@ -1222,10 +1235,15 @@ class ApiClient(
         return call(request("clients/$id").patch(body).build(), ClientResponse.serializer())!!.data
     }
 
-    /** `PUT /api/sessions/{id}/speakers`: names for the recording's speakers ("Client" → "Ali"); the names it now has. */
-    suspend fun renameSpeakers(sessionId: String, names: Map<String, String>): Map<String, String> {
+    /**
+     * `PUT /api/sessions/{id}/speakers`: names for the recording's speakers ("Client" → "Ali", "" takes a name away; one
+     * that is left out stays as it is); with [rememberForProject] they also become the names of its project's next
+     * recordings. At least one name. The names it now has.
+     */
+    suspend fun renameSpeakers(sessionId: String, names: Map<String, String>, rememberForProject: Boolean = false): Map<String, String> {
         val body = buildJsonObject {
             put("names", buildJsonObject { names.forEach { (key, name) -> put(key, name) } })
+            if (rememberForProject) put("remember_for_client", true)
         }.toString().toRequestBody(jsonType)
         return call(request("sessions/$sessionId/speakers").put(body).build(), SpeakerNamesResponse.serializer())!!.speakerNames
     }
@@ -1279,6 +1297,9 @@ class ApiClient(
      */
     suspend fun projectMembers(clientId: String): ProjectMembersResponse =
         call(request("clients/$clientId/members").get().build(), ProjectMembersResponse.serializer())!!
+
+    /** `GET /api/shares`: every link the person made, a recording's or a project's, newest first (Shared › My links). */
+    suspend fun allShares(): ShareListResponse = call(request("shares").get().build(), ShareListResponse.serializer())!!
 
     /** `GET /api/shares?client_id=`: a project's links. */
     suspend fun projectShares(clientId: String): ShareListResponse =
@@ -1407,6 +1428,10 @@ class ApiClient(
     /** `GET /api/clients/{id}/workspace`: brief, memory, call notes, files and the AI budget. */
     suspend fun workspace(id: String): com.echoledger.mobile.data.WorkspaceDto =
         call(request("clients/$id/workspace").get().build(), com.echoledger.mobile.data.WorkspaceResponse.serializer())!!.data
+
+    /** `GET /api/clients/{id}/overview` (2.0.0-cd): a project's summary from its brief and memory, and its counts. */
+    suspend fun projectOverview(id: String): com.echoledger.mobile.data.ProjectOverviewDto =
+        call(request("clients/$id/overview").get().build(), com.echoledger.mobile.data.ProjectOverviewResponse.serializer())!!.data
 
     /** `PATCH /api/clients/{id}` with `keep_forever` (STO-A): retention never deletes the project's recordings. */
     suspend fun setProjectKeepForever(id: String, on: Boolean): ClientDto {
@@ -1993,6 +2018,18 @@ class ApiClient(
         call(request("vocabulary/keyterms").post(body).build(), null as KSerializer<Unit>?)
     }
 
+    /** `POST /api/vocabulary/replacements` (since v1.1): "Always write [from] as [to]" as whole words, for the project. */
+    suspend fun addReplacement(from: String, to: String, clientId: String?) {
+        val body = buildJsonObject {
+            put("from", from)
+            put("to", to)
+            put("match_case", false)
+            put("whole_word", true)
+            clientId?.let { put("client_id", it) }
+        }.toString().toRequestBody(jsonType)
+        call(request("vocabulary/replacements").post(body).build(), null as KSerializer<Unit>?)
+    }
+
     // ---- Account and security from the apps (contract 2.0.0-l) -------------------------------------------------
 
     private fun jsonBody(build: kotlinx.serialization.json.JsonObjectBuilder.() -> Unit) =
@@ -2202,6 +2239,25 @@ object ExportNames {
         return clean(extended ?: plain ?: return null)
     }
 
-    /** [name] without what a file system refuses or a path could be made of; null when nothing is left. */
-    fun clean(name: String): String? = name.filterNot { it in "/\\:*?\"<>|" || it.isISOControl() }.trim().trimStart('.').ifEmpty { null }
+    /**
+     * [name] without what a file system refuses or a path could be made of, one space at a time, with no dots or spaces at
+     * either end in any mix (". .x" is "x", never the hidden ".x"; nothing Windows cuts off); a Windows device name gets
+     * "_" in front. Null when nothing is left ("", ".", "..", dots and spaces alone). The same rules as the desktop app's
+     * and the web's ZIP names.
+     */
+    fun clean(name: String): String? {
+        val kept = name.filterNot { it in "/\\:*?\"<>|" || it.isISOControl() }.replace(SPACES, " ")
+        // Dots and spaces taken off together until neither is at an end: cleaning the result again changes nothing.
+        val trimmed = kept.trim { it == '.' || it.isWhitespace() }
+        return when {
+            trimmed.isEmpty() -> null
+            DEVICE_NAME.containsMatchIn(trimmed) -> "_$trimmed"
+            else -> trimmed
+        }
+    }
+
+    private val SPACES = Regex("[\\s\\p{Z}]+")
+
+    /** Names Windows keeps for devices, with any extension: no file can be saved under them. */
+    private val DEVICE_NAME = Regex("^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\\.|$)", RegexOption.IGNORE_CASE)
 }
