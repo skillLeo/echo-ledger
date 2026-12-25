@@ -64,6 +64,12 @@ function allProjectsRead(string $html): string
     return html_entity_decode((string) preg_replace(['/<!--\[if (?:END)?BLOCK\]><!\[endif\]-->/', '/[\x{2066}-\x{2069}]/u'], '', $html), ENT_QUOTES | ENT_HTML5, 'UTF-8');
 }
 
+/** A card's counts line as the page draws it (BW-91): each part kept whole, a no-break space before each dot. */
+function allProjectsLine(string ...$parts): string
+{
+    return 'data-project-line>'.implode("\u{00A0}· ", array_map(fn (string $part): string => '<span class="v2-ap-tile-part">'.$part.'</span>', $parts)).'</span>';
+}
+
 /** The names on the cards, in order. */
 function allProjectsNames(string $html): array
 {
@@ -89,9 +95,9 @@ it('puts pinned first, then the latest activity, with each card\'s counts its fo
     $html = ($this->page)('/app/clients');
 
     expect(allProjectsNames($html))->toBe(['Beta', 'Acme Holdings', 'Quiet'])
-        ->and($html)->toContain('data-project-line>4 recordings · 1 file · Last call Today</span>')
-        ->toContain('data-project-line>1 recording · Last call 14 Dec</span>')
-        ->toContain('data-project-line>No recordings yet</span>')
+        ->and($html)->toContain(allProjectsLine('4 recordings', '1 file', 'Last call Today'))
+        ->toContain(allProjectsLine('1 recording', 'Last call 14 Dec'))
+        ->toContain(allProjectsLine('No recordings yet'))
         ->toMatch('~data-v2-object="project" data-v2-object-id="'.$this->beta->id.'" data-v2-object-pinned="1"~')
         ->toContain('data-project-pinned')
         ->toContain('aria-label="More for Acme Holdings"');
@@ -145,7 +151,7 @@ it('lists the projects teammates sent in Shared with me', function () {
     $html = ($this->page)('/app/clients?show=shared');
 
     expect(allProjectsNames($html))->toBe(['Harbour Freight'])
-        ->and($html)->toContain('data-project-line>From Sara Khan</span>')
+        ->and($html)->toContain(allProjectsLine('From Sara Khan'))
         // Its note, where the person's own projects show their line on what they are (the apps' card).
         ->toContain('data-project-description><bdi>For the audit</bdi></span>')
         // Not the person's own: no project menu on it.
@@ -204,6 +210,12 @@ it('says the line, the tabs and Sort in Urdu', function () {
 
     expect($html)->toContain('ہر کلائنٹ کی کالز، وائس نوٹس اور فائلیں ایک جگہ رکھیں۔')->toContain('آپ کے پروجیکٹس')
         ->toContain('ترتیب: آخری سرگرمی')->toContain('فائلیں منگوائیں')->toContain('پروجیکٹس میں تلاش کریں');
+});
+
+it('shows a card\'s whole counts line, wrapping between its parts rather than cut (BW-91)', function () {
+    $css = (string) file_get_contents(resource_path('css/v2/console.css'));
+    expect($css)->toMatch('~\.v2-ap-tile-meta\[data-project-line\] \{\s*white-space: normal;\s*\}~')
+        ->toMatch('~\.v2-ap-tile-part \{\s*white-space: nowrap;\s*\}~');
 });
 
 it('makes the counts line from what a card holds', function () {

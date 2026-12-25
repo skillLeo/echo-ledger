@@ -3320,6 +3320,16 @@ html[dir='rtl'] .v2-lib-line .v2-row-meta[dir='auto'] {
     line-height: var(--el-text-caption-line);
 }
 
+/* BW-91: a card's counts line is read whole: it wraps between "3 recordings", "2 files" and "Last call 24 Dec", never
+   inside one, rather than cut with an ellipsis on the usual desktop widths. */
+.v2-ap-tile-meta[data-project-line] {
+    white-space: normal;
+}
+
+.v2-ap-tile-part {
+    white-space: nowrap;
+}
+
 .v2-ap-tile-pin {
     display: inline-flex;
     flex: none;
