@@ -3463,8 +3463,8 @@ calendar entry) names the far side after them: the session starts with `speaker_
 unless a name was already given. Double-check (`accuracy.double_check_clients`, on by default) also runs for every
 recording filed under a client when the general switch is off.
 No number is ever suggested to a speech engine: of "Studio 54" or "Omar 0500000000" it gets `Studio` and `Omar`, and "5,000"
-or "10Pearls" is not sent at all. The words stay stored as they were typed. After an edit neither a word with a number nor a
-rule (`learn`) with one is offered.
+or "10Pearls" is not sent at all. The words stay stored as they were typed. After an edit no word with a number is
+offered for the vocabulary, and no rule (`learn`) that changes one: "covid 19" → "COVID-19" is offered, "4,000" → "5,000" is not.
 
 ### `GET /api/vocabulary?client_id=` — `library:read` (since v1.1)
 `200 {"keyterms": [...], "replacements": [{"from","to","match_case","whole_word"}], "client": {"id","keyterms","replacements"} | null}`.

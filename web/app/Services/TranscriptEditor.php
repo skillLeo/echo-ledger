@@ -91,7 +91,7 @@ final class TranscriptEditor
     /**
      * "Always write X as Y for this client?" (since v1.4): the words a person changed in a line, when they look like a
      * mishearing to remember (1–4 words replaced by 1–4 words, not just punctuation). At most 3, none already a rule and none
-     * with a number, a date or a time: 4,000 corrected to 5,000 is right in that line only (KeytermPolicy, NumberWords).
+     * that changes a number, a date or a time: 4,000 corrected to 5,000 is right in that line only (NumberWords).
      *
      * @param  array<int, string>  $before  index => the line before the edit
      * @param  array<int, string>  $after  index => the line after it
@@ -122,7 +122,7 @@ final class TranscriptEditor
             $from = trim(implode(' ', $old), " \t.,;:!?\"'");
             $to = trim(implode(' ', $new), " \t.,;:!?\"'");
             // A pure punctuation fix teaches nothing; a word already ruled is not asked again.
-            if ($from === '' || $to === '' || $letters($from) === $letters($to) || KeytermPolicy::carriesNumber($from.' '.$to)) {
+            if ($from === '' || $to === '' || $letters($from) === $letters($to)) {
                 continue;
             }
             if (in_array(mb_strtolower($from), $taken, true) || isset($out[mb_strtolower($from)]) || NumberWords::changedBy($from, $to)) {
