@@ -626,6 +626,13 @@ final class ActivityFeed
         }
     }
 
+    /** Removes every item about [$session], a recording deleted for good before anything of it was saved. */
+    public function forget(CaptureSession $session): void
+    {
+        DatabaseNotification::query()->where('notifiable_type', (new User)->getMorphClass())->where('notifiable_id', $session->user_id)
+            ->where('dedupe_key', 'like', '%:'.$session->id)->delete();
+    }
+
     /**
      * A recording back from the undo bin: when one of its uploads is still failed, its upload failure is unresolved and
      * unread again, so it is back in the group and on the badge.

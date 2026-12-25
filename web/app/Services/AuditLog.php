@@ -28,6 +28,9 @@ use Throwable;
  */
 final class AuditLog
 {
+    /** What the log says of a recording deleted for good before anything of it was saved (SessionLifecycle::forget). */
+    public const FORGOTTEN = 'A recording was deleted before anything of it was saved';
+
     /** Every event with how the console names it. */
     public const EVENTS = [
         'login' => 'Signed in',
@@ -205,6 +208,16 @@ final class AuditLog
 
             return null;
         }
+    }
+
+    /**
+     * Takes the name out of every entry about [$session], a recording deleted for good before anything of it was saved:
+     * what happened and when stays, which recording it was does not.
+     */
+    public function forget(CaptureSession $session): void
+    {
+        AuditEvent::query()->where('user_id', $session->user_id)->where('subject_type', 'capture_session')->where('subject_id', $session->id)
+            ->update(['subject_type' => null, 'subject_id' => null, 'summary' => self::FORGOTTEN, 'meta' => null]);
     }
 
     /**
