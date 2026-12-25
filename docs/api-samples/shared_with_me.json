@@ -1,22 +1,22 @@
 {
     "data": [
         {
-            "id": "01m9t13npm7n7323yrtgqb0we6",
+            "id": "01mamvsr6kk52ydtsv7t256rbw",
             "kind": "session",
             "from": {
                 "name": "Sample Owner",
                 "email": "sample.new@example.test",
-                "avatar_url": "https://echoledger.test/api/avatars/1/1797243655?expires=sample&signature=sample",
-                "avatar_version": 1797243655,
+                "avatar_url": "https://echoledger.test/api/avatars/1/1798144054?expires=sample&signature=sample",
+                "avatar_version": 1798144054,
                 "avatar_color": 1
             },
             "note": "Please look.",
             "title": "Retainer check-in, renamed",
-            "sent_at": "2026-12-14T10:20:55+00:00",
+            "sent_at": "2026-12-24T20:27:37+00:00",
             "saved_at": null,
             "session": {
-                "id": "01m9t13kwg9kew7abgqb3d3s6m",
-                "client_ref": "fd3ca3d7-53b9-4d47-a34f-3b8d1c233d15",
+                "id": "01mamvsdp0g5hnzbska0taqtzm",
+                "client_ref": "41bdbe5b-c022-4691-b598-4a747a7946e7",
                 "deleted": false,
                 "source_device": "phone",
                 "source_device_label": "Phone",
@@ -33,15 +33,15 @@
                 "file_name": null,
                 "request_submission_id": null,
                 "caller": null,
-                "started_at": "2026-12-13T10:15:00+00:00",
-                "ended_at": "2026-12-13T10:15:19+00:00",
+                "started_at": "2026-12-23T10:15:00+00:00",
+                "ended_at": "2026-12-23T10:15:19+00:00",
                 "duration_ms": 19375,
                 "status": "completed",
                 "language": null,
                 "language_chip": "EN",
                 "transcript": {
                     "final_status": "completed",
-                    "final_transcript_id": "01m9t13m2xg7pbkx6qqvk8xkns",
+                    "final_transcript_id": "01mamvsfcmn9r04c0yd5t1rj53",
                     "live_available": false,
                     "live_transcript_id": null,
                     "preview": "Ali: Hi Farah, thanks for making time today.\nClient: Of course. I wanted to confirm the Q3 retainer scope.\nAli: Sure. We kept the Karachi office onboarding in …",
@@ -75,8 +75,8 @@
                 ],
                 "important": false,
                 "label_colors": {},
-                "expires_at": "2026-12-28T10:20:54+00:00",
-                "expires_scope": "audio",
+                "expires_at": null,
+                "expires_scope": null,
                 "transcribe_estimate": null,
                 "facets": {
                     "source": "whatsapp",
@@ -85,9 +85,9 @@
                     "kind": "call",
                     "state": "transcribed"
                 },
-                "processing_since": "2026-12-14T10:20:54+00:00",
+                "processing_since": "2026-12-24T20:27:28+00:00",
                 "audio_deleted_at": null,
-                "updated_at": "2026-12-14T10:20:55+00:00"
+                "updated_at": "2026-12-24T20:27:37+00:00"
             },
             "client": null
         }
