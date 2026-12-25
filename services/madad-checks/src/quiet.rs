@@ -190,8 +190,8 @@ impl Quiet {
         kept.is_open = false;
         if reason == Reason::Answered {
             kept.line = by.map_or(kept.line, order).max(kept.line);
-        } else if kept.is_shown {
-            // It stood on something that was never said, so it was no news either.
+        } else if kept.is_shown || reason == Reason::LineGone {
+            // It stood on something that was never said, so it was no news either. And no card is named after a line that is gone.
             self.kept.swap_remove(at);
         } else {
             kept.line = (0, 0);
