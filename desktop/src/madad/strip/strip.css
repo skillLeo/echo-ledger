@@ -46,8 +46,8 @@
 /* Many words: smaller letters, and a source with its place and day only. */
 .mds-in:is([data-fit="small"], [data-fit="scroll"]) .mdc { --mdc-sentence-size: var(--el-desktop-text-row-title-size); --mdc-sentence-line: 1.35; --mdc-gap: var(--el-space-4); padding-block: var(--el-space-8); }
 .mds-in:is([data-fit="small"], [data-fit="scroll"]) .mdc[data-face="ur"] { --mdc-sentence-size: var(--el-desktop-text-body-size); --mdc-sentence-line: 1.9; }
-.mds-in:is([data-fit="small"], [data-fit="scroll"]) .mdc-say { font-size: calc(var(--el-desktop-text-row-title-size) + var(--el-border-hairline)); line-height: 1.35; }
-.mds-in:is([data-fit="small"], [data-fit="scroll"]) .mdc-say[data-face="ur"] { font-size: var(--el-desktop-text-row-title-size); line-height: 1.8; }
+.mds-in:is([data-fit="small"], [data-fit="scroll"]) .mdc .mdc-say { font-size: calc(var(--el-desktop-text-row-title-size) + var(--el-border-hairline)); line-height: 1.35; }
+.mds-in:is([data-fit="small"], [data-fit="scroll"]) .mdc .mdc-say[data-face="ur"] { font-size: var(--el-desktop-text-row-title-size); line-height: 1.8; }
 .mds-in:is([data-fit="small"], [data-fit="scroll"]) .mdc-meaning { font-size: var(--el-desktop-text-secondary-size); line-height: 1.4; }
 .mds-in:is([data-fit="small"], [data-fit="scroll"]) .mdc-meaning[data-face="ur"] { line-height: 1.8; }
 .mds-in:is([data-fit="small"], [data-fit="scroll"]) .mdc--say .mdc-proof { min-block-size: var(--el-space-32); }
@@ -94,7 +94,7 @@
 .mds-row > button:hover { background: var(--el-role-state-hover); }
 /* A card is its own button: its colour goes to the edge. */
 .mds-row > button:has(> .mdc) { padding: 0; border: 0; }
-.mds-row .mdc { flex: 1; block-size: auto; min-block-size: var(--el-space-32); padding-inline: var(--el-space-12); border: var(--el-border-hairline) solid var(--mdc-edge); border-radius: var(--el-radius-md); }
+.mds-row > button > .mdc { flex: 1; block-size: auto; min-block-size: var(--el-space-32); padding-inline: var(--el-space-12); border: var(--el-border-hairline) solid var(--mdc-edge); border-radius: var(--el-radius-md); }
 .mds-row > button:hover > .mdc { border-color: var(--mdc-tone); }
 .mds-row .mdc-title { flex: 0 1 auto; min-inline-size: 0; overflow-x: clip; overflow-y: visible; text-overflow: ellipsis; white-space: nowrap; }
 .mds-line { display: flex; align-items: center; gap: var(--el-space-8); min-inline-size: 0; white-space: nowrap; }
