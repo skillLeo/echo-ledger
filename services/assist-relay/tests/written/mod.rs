@@ -40,7 +40,7 @@ impl Row {
 pub fn good_rows() -> Vec<Row> {
     let mut context = String::new();
     let mut rows = Vec::new();
-    for line in include_str!("../../madad-say/tests/good.txt").lines().filter(|line| !line.trim().is_empty() && !line.starts_with('#')) {
+    for line in include_str!("../../../madad-say/tests/good.txt").lines().filter(|line| !line.trim().is_empty() && !line.starts_with('#')) {
         if let Some(name) = line.strip_prefix("@ ") {
             context = name.trim().into();
             continue;
