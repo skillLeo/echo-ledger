@@ -709,6 +709,20 @@ ar|قلت 4,000 ريال. هل أرسل لك العرض؟
 ar|قلت 4,000 ريال. سجلتها.
 ur|آپ نے 4,000 ریال کہا۔ کیا میں بھیج دوں؟
 ur|آپ نے 4,000 ریال کہا۔ میں نے نوٹ کر لیا۔
+# A word such as "agreed" or "what" beside the verb frees nothing: only "which one shall I write down" and "keep to our agreement" do.
+en|You said 4,000 riyals. Shall I write it down as agreed?
+en|You said 4,000 riyals for the website. Shall I note that in our agreement?
+en|You said 4,000 riyals. Shall I prepare the contract?
+en|You said 4,000 riyals. Shall I send our agreement today?
+en|You said 4,000 riyals. What do you think, shall I write it down?
+en|You said 4,000 riyals. What if we keep it like that?
+en|You said 4,000 riyals. Which day is good, and shall I write it down?
+en|You said 4,000 riyals for the website. What day shall I send it?
+ar|قلت 4,000 ريال. هل أكتبها كما اتفقنا؟
+ar|قلت 4,000 ريال. ما رأيك، هل أكتبها؟
+ar|قلت 4,000 ريال. كم يوم، وهل أكتبها؟
+ur|آپ نے 4,000 ریال کہا۔ کیا میں اسے طے شدہ لکھ لوں؟
+ur|آپ نے 4,000 ریال کہا۔ کون سا دن ٹھیک ہے، کیا میں یہ لکھ لوں؟
 @ in_call yes
 en|You said 30% for the advance payment. Shall I write it down?
 @ price place
@@ -728,6 +742,10 @@ ar|وافقتم على 20 يناير للإطلاق.
 ur|آپ نے لانچ کے لیے بدھ 20 جنوری کی تصدیق کر دی ہے۔ کیا میں لکھ لوں؟
 @ price place
 en|You confirmed 4,000 riyals for the website.
+en|You said 4,000 riyals. You confirmed it.
+en|We agreed 5,000 riyals for the website. You said 4,000 riyals. You already accepted that.
+ar|قلت 4,000 ريال. أنت أكدتها.
+ur|آپ نے 4,000 ریال کہا۔ آپ نے تصدیق کر دی ہے۔
 @ weekend place
 en|You confirmed Thursday, 14 January.
 @ yes_missing yes

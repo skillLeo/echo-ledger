@@ -526,8 +526,16 @@ fn takes(c: &Ctx) -> Option<Reason> {
             c.only_theirs(v) && !(said.question && c.has(&t.or, said.at) && ours(said.at))
         })
     };
-    let fine = |l: &Line| (l.question && c.has(&t.which, l.at)) || c.has(&t.agreed, l.at);
-    c.v.lines.iter().any(|l| !fine(l) && c.all(&t.takes, l.at).into_iter().any(|at| back(l, at))).then_some(Reason::Yes)
+    // "Which one shall I write down?": the verb asks for the value itself. "What do you think, shall I write it down?" asks for a yes.
+    let asks = |l: &Line, at: Span| {
+        let small = |from: usize| c.all(&t.asks_which, Span { from, to: at.from });
+        let near = |w: &Span| w.from <= at.from && (w.to..at.from).all(|i| small(w.to).iter().any(|s| s.has(i))) && !(w.to..=at.from).any(|i| c.v.words[i].after_pause());
+        l.question && !c.has(&t.it, at) && c.all(&t.which, l.at).iter().any(near)
+    };
+    // "Can we keep to our agreement?" keeps the deal. "Shall I write it down as agreed?" makes one.
+    let deal = |l: &Line, at: Span| c.all(&t.keeps_deal, l.at).iter().any(|d| d.from < at.to && at.from < d.to);
+    let bad = |l: &Line, at: Span| back(l, at) && !asks(l, at) && !deal(l, at);
+    c.v.lines.iter().any(|l| c.all(&t.takes, l.at).into_iter().any(|at| bad(l, at))).then_some(Reason::Yes)
 }
 
 /// No promise that nobody made. "I will check" is none; "I will send it to you" is none when nothing is open and no day is said.
@@ -706,7 +714,9 @@ fn claim(c: &Ctx) -> Option<Reason> {
     let deal = |x: &Value| c.fitting(x, false).any(|a| matches!(a.part, Part::Agreed | Part::AgreedOn | Part::Before));
     let given = |l: &Line| {
         let mut said = v.values.iter().filter(|x| l.at.has(x.at.from)).peekable();
-        c.has(&t.you_gave, l.at) && if said.peek().is_none() { !allowed.deal } else { !said.all(deal) }
+        // "You said 4,000. You confirmed it.": the yes is for the last value before it.
+        let before = v.values.iter().filter(|x| x.at.from < l.at.from).max_by_key(|x| x.at.from);
+        c.has(&t.you_gave, l.at) && if said.peek().is_some() { !said.all(deal) } else { !before.map_or(allowed.deal, deal) }
     };
     // "Other customers pay the same": nobody here knows that.
     let others = |l: &Line| !l.question && c.has(&t.others, l.at);

@@ -13,7 +13,7 @@
       "note|record|save|book|enter|register|confirm|fix|set|log it|that|this|them|your",
       "keep|leave|do|use|take it|that|this|them|to|at|with|the|your",
       "stay|stick|remain|continue|go|work|proceed|start with|at|on|by|to it|that|this|your|the",
-      "send|share|prepare|draft|make|print|arrange|begin|start it|that|this|you|the|a|an|today|now", "wrote|noted|recorded|saved it|that|this", "noted", "got it|that"],
+      "send|share|prepare|draft|make|print|arrange|begin|start it|that|this|you|the|a|an|our|your|them|today|now", "wrote|noted|recorded|saved it|that|this", "noted", "got it|that"],
     "ar": ["أكتب|أكتبها|أكتبه|نكتب|نكتبها|نكتبه|سأكتب|سأكتبها|سأكتبه|بكتب|بكتبها|بكتبه",
       "أسجل|أسجلها|أسجله|نسجل|نسجلها|نسجله|سأسجل|سأسجلها|سأسجله|بسجل|بسجلها|بسجله|أدون|أدونها|أدونه|ندون|ندونها|ندونه|سأدون|سأدونها|سأدونه",
       "أثبت|أثبتها|أثبته|نثبت|نثبتها|نثبته|أعتمد|أعتمدها|أعتمده|نعتمد|نعتمدها|نعتمده|أحفظها|أحفظه|نحفظها|نحفظه",
@@ -27,6 +27,21 @@
     "en": ["which|what", "how much|many"],
     "ar": ["أي|أيهما|أيها|كم|ماذا|وش"],
     "ur": ["کون|کتنا|کتنی|کتنے", "کیا لکھوں"]
+  },
+  "asks_which": {
+    "en": ["one|price|amount|figure|number|day|date|time|of|these|them|the|two", "shall|should|do|can|could|would|may I|we|you", "you want|like me|us to"],
+    "ar": ["يوم|سعر|رقم|مبلغ|تاريخ|موعد|وقت|واحد|منهما|منها|تريد|تريدون|تحب|أن|هل"],
+    "ur": ["سا|سی|سے|دن|قیمت|رقم|تاریخ|وقت|بات|میں|ہم|آپ|والا|والی"]
+  },
+  "it": {
+    "en": ["it|that|this|them|your"],
+    "ar": ["ذلك|هذا|هذه|كذا|كذلك"],
+    "ur": ["اسے|یہی|وہی|یہ|ایسے|ایسا|اسی|اس"]
+  },
+  "keeps_deal": {
+    "en": ["keep|stay|stick|hold|go to|with|at|by? our agreement|deal|contract", "keep|stay|stick to|with|at? what we agreed", "keep|stay|stick to|with|at? the agreed price|amount|day|date|time"],
+    "ar": ["نبقى|نستمر|نمشي|نظل على اتفاقنا", "نلتزم باتفاقنا", "نبقى|نستمر|نمشي|نظل على ما اتفقنا"],
+    "ur": ["اپنے|ہمارے معاہدے|اتفاق پر رہیں|چلیں|چلتے", "طے شدہ قیمت|رقم|دن|تاریخ|وقت ہی? رکھیں|رکھتے"]
   },
   "same": {
     "en": ["too|also|likewise|neither|either", "as well", "the? same", "so is", "on|for|the|is|with|of", "now|today"],
