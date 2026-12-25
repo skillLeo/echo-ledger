@@ -138,6 +138,42 @@ final class Entitlements
         $this->offered = null;
     }
 
+    /**
+     * Reads the plans of [$workspaceIds] and the overrides of [$userIds] at once, for a question about many people: every
+     * answer after it is the one given without it, in a handful of queries for all of them together. It fills only what was
+     * not read yet. A workspace with a plan change waiting is left to plan().
+     *
+     * @param  list<int>  $workspaceIds
+     * @param  list<int>  $userIds
+     */
+    public function prime(array $workspaceIds, array $userIds): void
+    {
+        $workspaces = Workspace::query()->with('plan')->findMany(array_values(array_diff($workspaceIds, array_keys($this->plans), array_keys($this->paid))));
+        $ended = $workspaces->filter(fn (Workspace $w): bool => $w->plan_expires_at !== null && $w->plan_expires_at->isPast());
+        $waiting = $ended->isEmpty() ? [] : UpgradeRequest::query()->waitingToStart()->whereIn('workspace_id', $ended->modelKeys())->pluck('workspace_id')->all();
+        $default = $ended->count() > count($waiting) ? Plan::defaultPlan() : null;
+        $trial = $workspaces->contains(fn (Workspace $w): bool => Trials::endsAt($w) !== null) ? Trials::plan() : null;
+        // By id: a search through a list for each of many workspaces would take the square of their number.
+        [$past, $waits] = [array_flip($ended->modelKeys()), array_flip($waiting)];
+        foreach ($workspaces as $workspace) {
+            $paid = isset($past[$workspace->id]) ? (isset($waits[$workspace->id]) ? null : $default) : $workspace->plan;
+            if ($paid instanceof Plan) {
+                $this->workspaces[$workspace->id] = $workspace;
+                $this->paid[$workspace->id] = $paid;
+                $this->plans[$workspace->id] = $trial instanceof Plan && Trials::covers($workspace, $paid) && $trial->ranksAbove($paid) ? $trial : $paid;
+            }
+        }
+        foreach (User::query()->toBase()->whereIn('id', array_diff($userIds, array_keys($this->overrides)))->pluck('entitlement_overrides', 'id') as $id => $raw) {
+            $raw = is_string($raw) ? json_decode($raw, true) : null;
+            $features = array_filter(is_array($raw['features'] ?? null) ? $raw['features'] : [], fn ($v, $k): bool => is_bool($v) && isset(Features::ALL[$k]), ARRAY_FILTER_USE_BOTH);
+            $limits = array_filter(is_array($raw['limits'] ?? null) ? $raw['limits'] : [], fn ($v, $k): bool => isset(Features::LIMITS[$k]) && ($v === null || is_numeric($v)), ARRAY_FILTER_USE_BOTH);
+            array_walk($limits, function (mixed &$v, string $k): void {
+                $v = $v === null ? null : ($k === 'ai_usd_month' ? (float) $v : (int) $v);
+            });
+            $this->overrides[(int) $id] = ['features' => $features, 'limits' => $limits];
+        }
+    }
+
     /** @return array{features: array<string, bool>, limits: array<string, int|float|null>} the person's own overrides */
     public function overrides(?int $userId): array
     {

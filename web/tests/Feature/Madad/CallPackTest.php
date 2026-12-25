@@ -383,6 +383,8 @@ it('writes nothing, and asks the database as often for many facts as for few', f
         // The settings are read once for all, not for a fact.
         return array_values(array_filter(array_column(DB::getQueryLog(), 'query'), fn (string $query): bool => ! str_contains($query, 'settings')));
     };
+    // What one process reads once (the workspace, its plan) is read in the first ask.
+    $asked();
     $few = $asked();
     foreach (range(1, 60) as $n) {
         $call = $n % 6 === 0 ? packCall($story['file'], '2026-12-0'.(2 + $n % 5).' 08:00') : $story['calls']['second'];
