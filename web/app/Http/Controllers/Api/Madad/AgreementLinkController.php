@@ -30,7 +30,7 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
  */
 final class AgreementLinkController extends Controller
 {
-    /** How long the same `request_id` gets the same address: an app that lost the answer asks again within seconds. */
+    /** How long the same `client_ref` gets the same address: an app that lost the answer asks again within seconds. */
     public const SAME_REQUEST_MINUTES = 15;
 
     /** The newest answers an app gets. The first yes to the version that was sent last is always told besides. */
@@ -75,15 +75,15 @@ final class AgreementLinkController extends Controller
      */
     public function store(Request $request, string $agreement): JsonResponse
     {
-        /** @var array{request_id: string} $asked */
-        $asked = $request->validate(['request_id' => ['required', 'string', 'max:64', 'regex:/\A[A-Za-z0-9_-]+\z/']]);
+        /** @var array{client_ref: string} $asked */
+        $asked = $request->validate(['client_ref' => ['required', 'string', 'max:64', 'regex:/\A[A-Za-z0-9_-]+\z/']]);
         ['door' => $door, 'version' => $version, 'first' => $first, 'sent' => $sent, 'keys' => $keys] = $this->agreement($request, $agreement);
         // The page always shows the newest version that was sent: an older one would go out under words nobody chose.
         if ($sent !== null && $sent['version'] > $version['version']) {
             throw new ApiError(409, 'newer_version', 'A newer version of this agreement was sent. Send that one.');
         }
 
-        $press = 'madad-agreement-link:'.hash('sha256', json_encode([...$keys, $version['id'], $asked['request_id']], JSON_THROW_ON_ERROR));
+        $press = 'madad-agreement-link:'.hash('sha256', json_encode([...$keys, $version['id'], $asked['client_ref']], JSON_THROW_ON_ERROR));
         try {
             return Cache::lock($press.':lock', 20)->block(5, function () use ($door, $version, $first, $keys, $press): JsonResponse {
                 $before = Cache::get($press);

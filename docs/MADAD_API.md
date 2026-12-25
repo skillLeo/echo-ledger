@@ -359,7 +359,7 @@ and opens WhatsApp or the share sheet, and a person presses send.
 | Address | Right | What it does |
 |---|---|---|
 | `GET /api/madad/agreements/{agreement}/links` | `library:read` | Whether a link is open and what came back |
-| `POST /api/madad/agreements/{agreement}/links` | `sessions:write` | Marks this version as sent and makes a new address. `request_id` (1 to 64 letters, digits, `_`, `-`), a new one for each press. 20 a minute |
+| `POST /api/madad/agreements/{agreement}/links` | `sessions:write` | Marks this version as sent and makes a new address. `client_ref` (1 to 64 letters, digits, `_`, `-`), a new one for each press. 20 a minute |
 | `DELETE /api/madad/agreements/{agreement}/links` | `sessions:write` | Takes back every link to every version: `204`, also when there is none |
 
 ```json
@@ -379,10 +379,10 @@ and opens WhatsApp or the share sheet, and a person presses send.
   went out. `answers` are the newest 50 to all versions, newest first; `line` counts from 0.
 - `words` are a stranger's: show them as text, and give them to no AI and no fact before the person tapped "Right".
 - `POST` answers `201` with `{"data": {"url", "ends_at"}}`. The address is told here and nowhere else. An app that lost the
-  answer asks again with the same `request_id` and gets the same address for 15 minutes; a new `request_id` makes a second
+  answer asks again with the same `client_ref` and gets the same address for 15 minutes; a new `client_ref` makes a second
   link, and the first goes on.
 - `409` from `POST`: `newer_version` (a newer version was sent, send that one), `agreement_taken_back`, `link_taken_back`
-  (the link of this `request_id` was taken back or ended: press again), `busy` (it is being made, try again). `POST` and
+  (the link of this `client_ref` was taken back or ended: press again), `busy` (it is being made, try again). `POST` and
   `DELETE` answer `403` to somebody who may only watch in the workspace; their links do not open meanwhile.
 - For each answer the person's bell rings once: `kind` `agreement_answered` in `GET /api/activity`, with `agreement_id` and
   `client_id`. At most one email an hour goes out for an agreement, and none when emails about sharing are off. Neither says

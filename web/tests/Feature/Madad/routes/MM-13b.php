@@ -22,7 +22,7 @@ return [
     'api.madad.agreements.links.show' => ['method' => 'GET', 'right' => 'library:read', ...$flag, 'answer' => 200,
         'make' => fn (Device $owner): array => ['uri' => $links($owner)]],
     'api.madad.agreements.links.store' => ['method' => 'POST', 'right' => 'sessions:write', ...$flag, 'answer' => 201,
-        'make' => fn (Device $owner): array => ['uri' => $links($owner), 'body' => ['request_id' => 'press-1']]],
+        'make' => fn (Device $owner): array => ['uri' => $links($owner), 'body' => ['client_ref' => 'press-1']]],
     'api.madad.agreements.links.destroy' => ['method' => 'DELETE', 'right' => 'sessions:write', ...$flag, 'answer' => 204,
         'make' => fn (Device $owner): array => ['uri' => $links($owner)]],
 ];

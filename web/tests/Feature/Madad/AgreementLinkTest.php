@@ -73,7 +73,7 @@ function linkCall(array $w, string $method, array $body = [], ?ClientAgreement $
 /** A link of [$w]'s agreement as the app gets it: its secret. */
 function linkMade(array $w, string $press, ?ClientAgreement $version = null): string
 {
-    return basename((string) linkCall($w, 'POST', ['request_id' => $press], $version)->assertCreated()->json('data.url'));
+    return basename((string) linkCall($w, 'POST', ['client_ref' => $press], $version)->assertCreated()->json('data.url'));
 }
 
 /** The client opens the page of [$token] and presses a button. */
@@ -102,7 +102,7 @@ it('makes a link, marks the version as sent and tells the address once and nowhe
     });
     linkCall($w, 'GET')->assertOk()->assertExactJson(['data' => ['state' => null, 'open' => 0, 'ends_at' => null, 'sent' => null, 'first_yes' => null, 'answers' => []]]);
 
-    $made = linkCall($w, 'POST', ['request_id' => 'press-1'])->assertCreated();
+    $made = linkCall($w, 'POST', ['client_ref' => 'press-1'])->assertCreated();
     expect($made->headers->get('Cache-Control'))->toContain('no-store')->and(array_keys($made->json('data')))->toBe(['url', 'ends_at'])
         ->and($made->json('data.ends_at'))->toBe(now()->addDays(AgreementLinks::DAYS)->toAtomString())
         ->and($w['agreement']->refresh()->sent_at?->equalTo(now()))->toBeTrue();
@@ -120,9 +120,9 @@ it('makes a link, marks the version as sent and tells the address once and nowhe
 
 it('makes one link for one press, however often it is asked, and a new one for the next press', function () {
     $w = linkWorld();
-    $first = linkCall($w, 'POST', ['request_id' => 'press-1'])->assertCreated();
+    $first = linkCall($w, 'POST', ['client_ref' => 'press-1'])->assertCreated();
     $this->travel(2)->minutes();
-    expect(linkCall($w, 'POST', ['request_id' => 'press-1'])->assertCreated()->json())->toBe($first->json())->and(ClientAgreementLink::query()->withoutGlobalScopes()->count())->toBe(1);
+    expect(linkCall($w, 'POST', ['client_ref' => 'press-1'])->assertCreated()->json())->toBe($first->json())->and(ClientAgreementLink::query()->withoutGlobalScopes()->count())->toBe(1);
 
     $second = linkMade($w, 'press-2');
     expect($second)->not->toBe(basename((string) $first->json('data.url')))
@@ -136,7 +136,7 @@ it('makes one link for one press, however often it is asked, and a new one for t
     $other = linkWorld();
     expect(linkMade($other, 'press-1'))->not->toBe(basename((string) $first->json('data.url')));
 
-    foreach ([[], ['request_id' => ''], ['request_id' => str_repeat('x', 65)], ['request_id' => "a\nb"], ['request_id' => ['a']]] as $wrong) {
+    foreach ([[], ['client_ref' => ''], ['client_ref' => str_repeat('x', 65)], ['client_ref' => "a\nb"], ['client_ref' => ['a']]] as $wrong) {
         linkCall($w, 'POST', $wrong)->assertUnprocessable();
     }
 });
@@ -160,7 +160,7 @@ it('takes every link back at once, with all versions, and an opened page is dead
     linkCall($w, 'DELETE')->assertNoContent();
 
     // A press that was on its way while it was taken back does not open it again; a new press does.
-    linkCall($w, 'POST', ['request_id' => 'press-2'], $next)->assertConflict()->assertJsonPath('code', 'link_taken_back');
+    linkCall($w, 'POST', ['client_ref' => 'press-2'], $next)->assertConflict()->assertJsonPath('code', 'link_taken_back');
     $this->api(json: false)->get('/m/a/'.linkMade($w, 'press-3', $next))->assertOk();
     expect(linkCall($w, 'GET')->json('data.state'))->toBe('open');
 });
@@ -172,10 +172,10 @@ it('sends no version that was taken back, and none older than the one the client
     // The newer version is not sent yet: the first may go out again.
     linkMade($w, 'press-2');
     linkMade($w, 'press-3', $next);
-    linkCall($w, 'POST', ['request_id' => 'press-4'])->assertConflict()->assertJsonPath('code', 'newer_version');
+    linkCall($w, 'POST', ['client_ref' => 'press-4'])->assertConflict()->assertJsonPath('code', 'newer_version');
 
     $next->update(['status' => 'withdrawn', 'withdrawn_at' => now()]);
-    linkCall($w, 'POST', ['request_id' => 'press-5'], $next)->assertConflict()->assertJsonPath('code', 'agreement_taken_back');
+    linkCall($w, 'POST', ['client_ref' => 'press-5'], $next)->assertConflict()->assertJsonPath('code', 'agreement_taken_back');
     expect(ClientAgreementLink::query()->withoutGlobalScopes()->count())->toBe(3)
         // Its links lead to a dead page now, and the app says so.
         ->and(linkCall($w, 'GET')->json('data'))->toMatchArray(['state' => 'taken_back', 'open' => 0]);
@@ -187,7 +187,7 @@ it('makes and takes back nothing for somebody who may only watch, whose links do
     DB::table('workspace_user')->where('user_id', $w['user']->id)->where('workspace_id', $w['device']->workspace_id)->update(['role' => 'viewer']);
     app()->forgetInstance(Workspaces::class); // Every request of an app reads the role anew.
 
-    linkCall($w, 'POST', ['request_id' => 'press-2'])->assertForbidden();
+    linkCall($w, 'POST', ['client_ref' => 'press-2'])->assertForbidden();
     linkCall($w, 'DELETE')->assertForbidden();
     linkCall($w, 'GET')->assertOk();
     expect(ClientAgreementLink::query()->withoutGlobalScopes()->whereNull('withdrawn_at')->count())->toBe(1);
