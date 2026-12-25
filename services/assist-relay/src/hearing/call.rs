@@ -192,6 +192,8 @@ pub(super) struct Call {
     ping_at: Instant,
     last_heard: Instant,
     last_error: Option<Instant>,
+    /// The app sent sound that its ticket does not allow, and heard so.
+    told_not_allowed: bool,
     counts: Counts,
 }
 
@@ -238,6 +240,7 @@ impl Call {
             ping_at: now,
             last_heard: now,
             last_error: None,
+            told_not_allowed: false,
             counts: Counts::default(),
             config,
         }
@@ -375,6 +378,7 @@ impl Call {
             .saturating_add(LEEWAY_SECS)
             .saturating_sub(unix_now());
         self.ticket_until = Some(now + Duration::from_secs(u64::try_from(left).unwrap_or(0)));
+        self.told_not_allowed = false;
         if !self.claims.allows_sound() {
             self.forget();
         } else if !self.claims.allows(Right::Ear2) {
@@ -456,8 +460,12 @@ impl Call {
 
     async fn on_sound(&mut self, bytes: &Sound, now: Instant) {
         if !self.claims.allows_sound() {
-            self.error("not_allowed", Refused::NothingAllowed.message(), now)
-                .await;
+            // `ready` and `ticket` have said so already: once more for this ticket is enough.
+            if !self.told_not_allowed {
+                self.told_not_allowed = self
+                    .error("not_allowed", Refused::NothingAllowed.message(), now)
+                    .await;
+            }
             return;
         }
         if !self.checks_on() || self.state.recording != Recording::On {
@@ -538,17 +546,22 @@ impl Call {
         match heard {
             Heard::State(state) => return self.on_state(state, now),
             Heard::Line(line) => self.lines.keep(line, now),
-            Heard::Doubt(line, Question(question)) => {
-                let reply = Reply::Result {
-                    call: &self.place.id,
-                    line_id: &line.id,
-                    text: &line.heard,
-                    of: "fact",
-                    data: &question,
-                }
-                .text();
+            Heard::Doubt(line, questions) => {
+                let reply = |Question(question): &Question| {
+                    Reply::Result {
+                        call: &self.place.id,
+                        line_id: &line.id,
+                        text: &line.heard,
+                        of: "fact",
+                        data: question,
+                    }
+                    .text()
+                };
+                let replies: Vec<String> = questions.iter().map(reply).collect();
                 self.lines.keep(line, now);
-                self.send(reply).await;
+                for reply in replies {
+                    self.send(reply).await;
+                }
             }
             // Without room for them the call goes on with those it has.
             Heard::Names(names) => {

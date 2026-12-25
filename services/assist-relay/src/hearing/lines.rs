@@ -26,6 +26,8 @@ pub(crate) const MAX_LINES_BYTES: usize = 64 * 1024;
 const MAX_LINE_BYTES: usize = 6_000;
 /// More names than any company listens for.
 const MAX_NAMES: usize = 500;
+/// Words of one line that are answered: a line has a handful of facts, and each answer holds its whole text.
+const MAX_WORDS: usize = 8;
 /// The longest id that is given back in an answer.
 const MAX_ID_BYTES: usize = 40;
 
@@ -37,8 +39,8 @@ pub(super) enum Heard {
     Line(Line),
     /// The line is taken back.
     Gone(String),
-    /// Two ears do not agree on a fact of this line, and what goes back about it.
-    Doubt(Line, Question),
+    /// Two ears do not agree on facts of this line, and what goes back about them.
+    Doubt(Line, Vec<Question>),
     /// The names of this call.
     Names(Names),
     /// Hear this line again.
@@ -220,6 +222,11 @@ struct SentText {
 }
 
 #[derive(Deserialize)]
+struct SettledData {
+    line: record::Line,
+}
+
+#[derive(Deserialize)]
 struct DoubtData {
     line: record::Line,
     fact_id: String,
@@ -264,8 +271,9 @@ pub(super) fn read(message: &[u8], call: &str) -> Result<(u64, Heard), Unread> {
     }
     let heard = match envelope.kind.as_str() {
         "call.state" => Heard::State(parse::<With<StateData>>(message)?.data.into()),
-        "line.final" | "line.settled" | "line.translation" => sent_line(message)?,
-        "fact.checking" => doubt(message)?,
+        "line.final" | "line.translation" => sent_line(message)?,
+        "line.settled" => doubt(message, words_that_wait)?,
+        "fact.checking" => doubt(message, the_fact_in_doubt)?,
         kind if kind.starts_with("fact.") => sent_line(message)?,
         "names" => {
             let mut names = parse::<With<NamesData>>(message)?.data.names;
@@ -304,21 +312,39 @@ fn sent_line(message: &[u8]) -> Result<Heard, Unread> {
     }))
 }
 
-/// A fact is in doubt. The ears found it themselves, and no part listens again yet: that goes back at once. When our user
-/// asked for it, a job `listen_again` comes too, and is answered.
-fn doubt(message: &[u8]) -> Result<Heard, Unread> {
+/// No part listens again yet, so what two ears do not agree on goes back at once, and nobody waits for it.
+fn doubt(message: &[u8], open: fn(&[u8]) -> Option<Vec<Value>>) -> Result<Heard, Unread> {
     let heard = sent_line(message)?;
     let Heard::Line(line) = heard else {
         return Ok(heard);
     };
-    let question = parse::<With<DoubtData>>(message)
-        .ok()
-        .filter(|sent| sent.data.by == By::Ears)
-        .and_then(|sent| compare::stays_open(&sent.data.line, &sent.data.fact_id));
-    Ok(match question {
-        Some(question) => Heard::Doubt(line, Question(question)),
-        None => Heard::Line(line),
+    let questions: Vec<Question> = open(message).into_iter().flatten().map(Question).collect();
+    Ok(if questions.is_empty() {
+        Heard::Line(line)
+    } else {
+        Heard::Doubt(line, questions)
     })
+}
+
+/// The ears found it themselves. When our user asked for it, a job `listen_again` comes too, and is answered.
+fn the_fact_in_doubt(message: &[u8]) -> Option<Vec<Value>> {
+    let sent = parse::<With<DoubtData>>(message).ok()?.data;
+    let question = (sent.by == By::Ears).then(|| compare::stays_open(&sent.line, &sent.fact_id));
+    Some(question.flatten().into_iter().collect())
+}
+
+/// An ordinary word that two ears heard differently gets no `fact.checking`: it waits without a sign.
+fn words_that_wait(message: &[u8]) -> Option<Vec<Value>> {
+    let line = parse::<With<SettledData>>(message).ok()?.data.line;
+    let waits = |fact: &&record::Fact| {
+        fact.kind == "word" && fact.state == record::State::Held && fact.readings.len() > 1
+    };
+    let words = line.facts.iter().filter(waits).take(MAX_WORDS);
+    Some(
+        words
+            .filter_map(|fact| compare::stays_open(&line, &fact.id))
+            .collect(),
+    )
 }
 
 /// A job without a known `do` is for another relay, a later one perhaps, and no mistake.
@@ -687,9 +713,11 @@ mod tests {
 
     #[test]
     fn a_doubt_of_the_ears_goes_back_as_a_question_with_both_readings() {
-        let Ok(Heard::Doubt(line, Question(question))) = read_one(&doubted("them-4/f1", "ears"))
-        else {
+        let Ok(Heard::Doubt(line, questions)) = read_one(&doubted("them-4/f1", "ears")) else {
             panic!("a doubt")
+        };
+        let [Question(question)] = &questions[..] else {
+            panic!("one question: {questions:?}")
         };
         assert_eq!((line.id.as_str(), line.rev), ("them-4", 8));
         assert_eq!(question["fact"]["state"], "ask");
@@ -698,11 +726,49 @@ mod tests {
             (&question["made_from"], &question["round"]),
             (&json!("I can pay fifteen percent first."), &json!(1))
         );
-        assert!(serde_json::from_value::<madad_record::input::FactNews>(question).is_ok());
+        assert!(serde_json::from_value::<madad_record::input::FactNews>(question.clone()).is_ok());
         // Our user asked for it: a job comes for that. And a fact that is not in the line is no question.
         for message in [doubted("them-4/f1", "user"), doubted("them-4/f9", "ears")] {
             assert!(matches!(read_one(&message), Ok(Heard::Line(_))));
         }
+    }
+
+    /// `line.settled` with one word for each of these: its state, and how many readings it has.
+    fn settled(words: &[(&str, usize)]) -> Value {
+        let fact = |(n, (state, readings)): (usize, &(&str, usize))| {
+            let readings: Vec<Value> = ["permit", "payment"][..*readings]
+                .iter()
+                .map(|text| json!({"value": text, "text": text, "ears": 1}))
+                .collect();
+            json!({"id": format!("them-4/f{n}"), "kind": "word", "value": "permit", "state": state, "ears": 1, "in_heard": [12, 18], "in_shown": [12, 18],
+                "readings": readings})
+        };
+        let facts: Vec<Value> = words.iter().enumerate().map(fact).collect();
+        let text = "We need the permit before the opening.";
+        let line = json!({"id": "them-4", "side": "them", "n": 4, "rev": 8, "state": "held", "start_ms": 1000, "end_ms": 2500, "lang": "en",
+            "ears": 2, "heard": {"text": text}, "shown": {"text": text, "from": "ear1", "corrected": false, "spans": []}, "facts": facts});
+        json!({"v": 1, "seq": 9, "type": "line.settled", "call": "c_1", "at_ms": 5, "data": {"line": line, "changed": false}})
+    }
+
+    #[test]
+    fn a_word_that_two_ears_heard_differently_goes_back_as_unsure_and_no_other() {
+        let words = [("held", 1), ("held", 2), ("clear", 1), ("unsure", 2)];
+        let Ok(Heard::Doubt(_, questions)) = read_one(&settled(&words)) else {
+            panic!("a doubt")
+        };
+        let [Question(question)] = &questions[..] else {
+            panic!("one word waits: {questions:?}")
+        };
+        assert_eq!(question["fact"]["id"], "them-4/f1");
+        assert_eq!(question["fact"]["state"], "unsure");
+        assert!(matches!(
+            read_one(&settled(&[("held", 1)])),
+            Ok(Heard::Line(_))
+        ));
+        let Ok(Heard::Doubt(_, questions)) = read_one(&settled(&[("held", 2); 50])) else {
+            panic!("a doubt")
+        };
+        assert_eq!(questions.len(), MAX_WORDS);
     }
 
     #[test]
