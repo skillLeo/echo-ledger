@@ -104,7 +104,7 @@ impl Talk {
     }
 
     fn listen(&mut self) {
-        while let Some((of, data)) = self.agreed.to_say() {
+        while let Some((of, data)) = self.agreed.next_word() {
             match of {
                 "agreed" => self.deal = data["item"].clone(),
                 "card" => self.cards.push(data["item"].clone()),
@@ -380,6 +380,57 @@ fn a_line_that_was_heard_at_two_places_is_no_yes() {
     talk.agreed.listens(&place(start_ms - 400));
     talk.listen();
     assert_ne!(talk.state(), "agreed");
+}
+
+/// The ears did not agree on the "yes" of this line. An app that leaves that out does not make it a line without a doubt.
+#[test]
+fn a_yes_in_doubt_that_the_app_leaves_out_is_none() {
+    for (doubt, state) in [(true, "waiting_them"), (false, "agreed")] {
+        let mut talk = Talk::new("en");
+        talk.read_out(OFFER);
+        let (start_ms, end_ms) = (talk.ms + 600, talk.ms + 2_600);
+        let line = lines::Line {
+            id: "them-9".into(),
+            side: madad_sound::Side::Them,
+            rev: 1,
+            start_ms,
+            end_ms,
+            lang: Some("en".into()),
+            heard: YES.into(),
+        };
+        let yes = json!({"id": "", "kind": "yesno", "value": "yes", "state": "checking", "ears": 1, "in_shown": [0, 3],
+            "sound": [start_ms, end_ms], "soft": false});
+        let facts = if doubt { json!([yes]) } else { json!([]) };
+        let answer = json!({"shown": {"text": YES, "from": "ear1"}, "facts": facts});
+        talk.agreed.listens(&line);
+        talk.agreed.heard(&line, &answer, YES, &talk.names);
+        assert!(talk.agreed.rows["them-9"].own.is_some(), "it was read");
+        let shown = json!({"id": "them-9", "side": "them", "n": 9, "rev": 2, "state": "clear", "start_ms": start_ms, "end_ms": end_ms, "lang": "en",
+            "ears": 2, "heard": {"text": YES}, "shown": {"text": YES, "from": "ear1"}, "facts": []});
+        talk.ms = end_ms;
+        talk.send("line.settled", &json!({"line": shown}));
+        assert_eq!(talk.state(), state, "in doubt: {doubt}");
+    }
+}
+
+/// An app may say that ten minutes have gone while an ear still listens.
+#[test]
+fn the_place_of_an_ear_stays_while_it_listens() {
+    let mut talk = Talk::new("en");
+    let line = |start_ms| lines::Line {
+        id: "them-9".into(),
+        side: madad_sound::Side::Them,
+        rev: 1,
+        start_ms,
+        end_ms: start_ms + 900,
+        lang: None,
+        heard: YES.into(),
+    };
+    talk.agreed.listens(&line(1_000));
+    talk.ms = 600_000;
+    talk.says(Side::Them, "Hello.", Ear::Silent);
+    talk.agreed.listens(&line(500_000));
+    assert!(talk.agreed.rows["them-9"].is_moved);
 }
 
 /// Nothing is heard before anybody listens.
