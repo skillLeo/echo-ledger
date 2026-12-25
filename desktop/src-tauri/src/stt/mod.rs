@@ -7,6 +7,7 @@
 pub mod captions;
 pub mod echo;
 pub mod handover;
+pub mod heard;
 pub mod latency;
 pub mod one_stream;
 pub mod practice_mic;
@@ -365,6 +366,9 @@ struct RunSpec {
     running: Arc<AtomicUsize>,
     idle: Arc<Notify>,
     terms: Arc<terms::AssistTerms>,
+    /// The call's record hears the recording's words (`heard`; none with its flags off, and for anything but a
+    /// recording's captions).
+    heard: Option<heard::Recording>,
 }
 
 impl RunSpec {
@@ -386,8 +390,14 @@ impl RunSpec {
         // A recording's captions and a practice keep finished turns: a turn a hand-over cuts is kept as one (`seam`). A
         // dictation joins its words itself.
         if let Some(recording) = self.record_turns.clone() {
-            let (app, targets) = (self.app.clone(), self.targets);
-            chain.seams.keep_with(Arc::new(move |channel, words| keep_cut_half(&app, channel, targets, &recording, words)));
+            let (app, targets, heard) = (self.app.clone(), self.targets, self.heard.clone());
+            chain.seams.keep_with(Arc::new(move |channel, words| {
+                let told = heard.as_ref().map(|_| words.clone());
+                let became = keep_cut_half(&app, channel, targets, &recording, words);
+                if let (Some(heard), Some(words)) = (&heard, told) {
+                    heard.kept(channel, &words, &became);
+                }
+            }));
         }
         let open = Arc::new(RunOpen::default());
         let start = Instant::now();
@@ -458,8 +468,9 @@ impl RunSpec {
             let channel = run.sockets[index].channel;
             let probe = probing.then(latency::Probe::new_registered);
             let options = options.clone().with_probe(probe.clone()).with_clock(run.sockets[index].clock.clone()).with_fresh(self.fresh_grant(&run, index, &granted, &usage, &fresh));
+            let ear = self.heard.as_ref().map(|heard| Arc::new(heard.ear(channel, run.serial)));
             let hear = {
-                let (app, spec, run) = (app.clone(), self.clone(), run.clone());
+                let (app, spec, run, ear) = (app.clone(), self.clone(), run.clone(), ear.clone());
                 let event_probe = probe.clone();
                 let said_started = std::sync::atomic::AtomicBool::new(false);
                 move |event: SttEvent| {
@@ -487,6 +498,13 @@ impl RunSpec {
                         }
                         return;
                     }
+                    // The words behind the captions (only a stream that keeps them says any) are the call's record's.
+                    if matches!(event, SttEvent::Line(_) | SttEvent::Translated { .. }) {
+                        if let Some(ear) = &ear {
+                            ear.words(event, socket.timeline.get().0, socket.moved_on(), Instant::now());
+                        }
+                        return;
+                    }
                     // Once the audio moved on to the next run, this one's in-progress words would only fight its; its
                     // last turn still comes, timed where it was said.
                     if matches!(event, SttEvent::Partial { .. }) && socket.moved_on() {
@@ -495,9 +513,17 @@ impl RunSpec {
                     // Around a hand-over, a turn the switch cut is kept as one (`seam`); the windows show each caption
                     // as it comes.
                     let caption = caption_event(channel, socket.timeline.get(), &event);
-                    let said = caption.as_ref().and_then(seam::Said::of);
+                    let part = ear.as_ref().and_then(|ear| {
+                        let (base_ms, since) = socket.timeline.get();
+                        ear.part(caption.as_ref(), base_ms + since.elapsed().as_millis() as u64)
+                    });
+                    let said = caption.as_ref().and_then(seam::Said::of).map(|said| said.with(part.as_ref()));
                     run.chain.seams.hear(channel, run.serial, said, Instant::now(), |treat| {
-                        on_stt_event(&app, channel, spec.targets, spec.record_turns.as_deref(), caption, treat, event_probe.as_deref())
+                        let told = part.map(|part| (part, treat.clone()));
+                        let became = on_stt_event(&app, channel, spec.targets, spec.record_turns.as_deref(), caption, treat, event_probe.as_deref());
+                        if let (Some(ear), Some((part, treat))) = (&ear, told) {
+                            ear.became(part, &treat, &became, socket.moved_on(), Instant::now());
+                        }
                     });
                 }
             };
@@ -525,6 +551,9 @@ impl RunSpec {
                 // A turn's half a hand-over cut that waited for this socket is kept before its end goes anywhere, and
                 // before a stop that waits for its last turns hears it closed.
                 seams.ended(channel, serial);
+                if let Some(ear) = &ear {
+                    ear.ended(matches!(result, Some(Err(_))));
+                }
                 // Only the end of the run that hears now is the stream's: one that handed over, or one that never took
                 // over, ends quietly.
                 if let Some(result) = result {
@@ -681,6 +710,7 @@ impl LiveCaptions {
     #[allow(clippy::too_many_arguments)]
     fn spec(&self, app: &AppHandle, use_case: &str, channels: &[Channel], targets: &'static [&'static str], record_turns: Option<String>, session_id: Option<String>, language: Option<String>, hooks: Option<RunHooks>) -> RunSpec {
         let (token_use_case, token_session) = reported_as(use_case, session_id.clone(), hooks.as_ref().and_then(|h| h.usage.as_ref()));
+        let heard = self.heard(app, use_case, record_turns.as_deref());
         RunSpec {
             app: app.clone(),
             use_case: use_case.to_string(),
@@ -696,7 +726,19 @@ impl LiveCaptions {
             running: self.running.clone(),
             idle: self.idle.clone(),
             terms: self.terms.clone(),
+            heard,
         }
+    }
+
+    /// Who hears the words of `recording` for the call's record: nobody with its flags off, nor for a dictation or a
+    /// practice. The streams opened from here on keep their words, or say exactly what they always said.
+    fn heard(&self, app: &AppHandle, use_case: &str, recording: Option<&str>) -> Option<heard::Recording> {
+        let recording = recording.filter(|recording| use_case == "live_captions" && *recording != shared::PRACTICE_RUN)?;
+        let state = app.state::<crate::AppState>();
+        let on = heard::wanted(&crate::ui_flags::cached(&state));
+        protocol::keep_words(on);
+        let everybody = state.capture.info().is_some_and(|info| info.mode == crate::audio::RecordingMode::MicNote);
+        on.then(|| heard::ears().start(recording, everybody))
     }
 
     /// Starts provider sessions for `channels` and returns PCM senders to attach to the capture.
@@ -945,8 +987,8 @@ pub fn report_refusal(app: &AppHandle, kind: &'static str, source: RefusalSource
 
 /// `caption`: what a provider event became for the windows ([`caption_event`]), and `treat` what is kept of it around a
 /// hand-over (`seam`); `probe`: the latency probe (development only), whose word id follows its caption to the window.
-fn on_stt_event(app: &AppHandle, channel: Channel, targets: &[&str], record_turns: Option<&str>, caption: Option<CaptionEvent>, treat: seam::Treat, probe: Option<&latency::Probe>) {
-    on_caption(app, channel, targets, record_turns, caption, treat);
+fn on_stt_event(app: &AppHandle, channel: Channel, targets: &[&str], record_turns: Option<&str>, caption: Option<CaptionEvent>, treat: seam::Treat, probe: Option<&latency::Probe>) -> heard::Became {
+    let became = on_caption(app, channel, targets, record_turns, caption, treat);
     if let Some(probe) = probe
         && let Some(id) = probe.take_unreported()
     {
@@ -956,6 +998,7 @@ fn on_stt_event(app: &AppHandle, channel: Channel, targets: &[&str], record_turn
             eprintln!("[echoledger] {}", probe.summary().line());
         }
     }
+    became
 }
 
 /// The caption event a provider event becomes for the windows (pure apart from the clock): the speaker and channel
@@ -972,7 +1015,8 @@ pub fn caption_event(channel: Channel, stream: (u64, Instant), event: &SttEvent)
             Some(CaptionEvent::Final { speaker, channel: index, text: text.clone(), start_ms: start, end_ms: end })
         }
         // The provider's words are never shown: the run that hears an error says it in its own (`one_stream`).
-        SttEvent::Error(_) | SttEvent::Started | SttEvent::Terminated => None,
+        // The words behind a caption are no caption (`heard`).
+        SttEvent::Error(_) | SttEvent::Started | SttEvent::Terminated | SttEvent::Line(_) | SttEvent::Translated { .. } => None,
     }
 }
 
@@ -1015,11 +1059,12 @@ fn assist_heard(app: &AppHandle, channel: Channel, words: &seam::Words, heard: &
 }
 
 /// A turn's half that a hand-over cut and nothing followed (`seam`): shown when it came, kept now on its own as any
-/// final is. One that turns out to be an echo, or to replace one, takes that line back from the windows.
-fn keep_cut_half(app: &AppHandle, channel: Channel, targets: &[&str], recording: &str, words: seam::Words) {
+/// final is. One that turns out to be an echo, or to replace one, takes that line back from the windows. Returns what
+/// became of it.
+fn keep_cut_half(app: &AppHandle, channel: Channel, targets: &[&str], recording: &str, words: seam::Words) -> Heard {
     if recording == shared::PRACTICE_RUN {
         practice_heard(app, channel, Some(&seam::Said::Final(words)));
-        return;
+        return Heard::Kept;
     }
     let state = app.state::<crate::AppState>();
     state.screens.heard(&words.text);
@@ -1027,22 +1072,23 @@ fn keep_cut_half(app: &AppHandle, channel: Channel, targets: &[&str], recording:
     assist_heard(app, channel, &words, &heard);
     let running = state.capture.info().map(|i| i.client_ref);
     if !shows_turn(Some(recording), running.as_deref(), state.recording_switch.load(Ordering::SeqCst)) {
-        return;
+        return heard;
     }
-    let back = match heard {
+    let back = match &heard {
         Heard::Kept => None,
         Heard::Echo { .. } => Some((channel, words.text)),
-        Heard::Replaced { echo } => Some((echo.channel, echo.text)),
+        Heard::Replaced { echo } => Some((echo.channel, echo.text.clone())),
     };
     if let Some((channel, text)) = back {
         app.state::<CaptionHub>().send(targets, CaptionEvent::Retract { channel: (channel.index() + 1) as u8, text });
     }
+    heard
 }
 
 /// A caption of `channel` (none: a provider event that is none) for the windows `targets` and, as `treat` says, for
-/// what keeps the words of `recording` (none: a dictation's).
-fn on_caption(app: &AppHandle, channel: Channel, targets: &[&str], recording: Option<&str>, caption: Option<CaptionEvent>, treat: seam::Treat) {
-    let Some(caption) = caption else { return };
+/// what keeps the words of `recording` (none: a dictation's). Returns what became of it.
+fn on_caption(app: &AppHandle, channel: Channel, targets: &[&str], recording: Option<&str>, caption: Option<CaptionEvent>, treat: seam::Treat) -> heard::Became {
+    let Some(caption) = caption else { return heard::Became::default() };
     // What is kept of it: itself, its turn joined across a hand-over, the in-progress line with the cut half in front,
     // or nothing yet (`seam`). The windows show it as it came.
     let kept = treat.kept(&caption);
@@ -1050,7 +1096,7 @@ fn on_caption(app: &AppHandle, channel: Channel, targets: &[&str], recording: Op
     // (no recording's captions, no screen moments, no dictation).
     if recording == Some(shared::PRACTICE_RUN) {
         practice_heard(app, channel, kept.as_ref());
-        return;
+        return heard::Became::default();
     }
     let hub = app.state::<CaptionHub>();
     let state = app.state::<crate::AppState>();
@@ -1105,7 +1151,7 @@ fn on_caption(app: &AppHandle, channel: Channel, targets: &[&str], recording: Op
         _ => {}
     }
     if !shows {
-        return;
+        return heard::Became { heard, partial };
     }
     // A turn joined across a hand-over that was an echo: its half shown before goes too.
     if let (Heard::Echo { .. }, seam::Treat::Joined { shown_before, .. }) = (&heard, &treat) {
@@ -1114,6 +1160,7 @@ fn on_caption(app: &AppHandle, channel: Channel, targets: &[&str], recording: Op
     for event in shown_events(caption, &heard, partial.as_ref()) {
         hub.send(targets, event);
     }
+    heard::Became { heard, partial }
 }
 
 /// What the caption windows are sent for a caption (pure). A final the echo of the other channel's line is held back,
@@ -1370,7 +1417,9 @@ mod tests {
         // Every caption of a run goes through its chain's seams; what waited for a socket is kept before its end goes
         // anywhere (and before a stop waiting for its last turns hears it closed).
         let spawn = &src[src.find("    fn spawn_run(").unwrap()..src.find("    /// Socket `index` of `run` asks this when its token ran out").unwrap()];
-        assert!(spawn.contains("run.chain.seams.hear(channel, run.serial, said, Instant::now(), |treat| {\n                        on_stt_event(&app, channel, spec.targets, spec.record_turns.as_deref(), caption, treat, event_probe.as_deref())"));
+        let seam = spawn.find("run.chain.seams.hear(channel, run.serial, said, Instant::now(), |treat| {").expect("through its seam");
+        let heard = spawn.find("on_stt_event(&app, channel, spec.targets, spec.record_turns.as_deref(), caption, treat, event_probe.as_deref())").expect("then on");
+        assert!(seam < heard && !spawn[seam..heard].contains("});"), "under the seam's lock");
         let ended = spawn.find("seams.ended(channel, serial);").expect("the socket's end at its seam");
         assert!(ended < spawn.find("if let Some(result) = result {").unwrap() && ended < spawn.find("open.closed_one();").unwrap());
         // Only a chain whose finals are kept holds: a dictation joins its words itself.
