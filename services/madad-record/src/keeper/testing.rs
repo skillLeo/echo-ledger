@@ -74,6 +74,11 @@ impl Call {
         &self.sent.iter().rev().find(|message| message["type"] == kind).unwrap_or_else(|| panic!("no {kind}"))["data"]
     }
 
+    /// The line as the newest message about one has it.
+    pub fn newest_line(&self) -> &Value {
+        self.sent.iter().rev().map(|message| &message["data"]["line"]).find(|line| line.is_object()).expect("a line")
+    }
+
     /// The types of all messages from number `seq` on.
     pub fn kinds(&self, seq: usize) -> Vec<&str> {
         self.sent[seq.min(self.sent.len())..].iter().filter_map(|message| message["type"].as_str()).collect()
