@@ -130,7 +130,7 @@ fn a_new_pack_tells_nothing_of_a_line_with_a_private_card() {
     without_promises["promises"] = json!([]);
     let mut newer = secret();
     newer["version"] = json!(2);
-    let said = json!([["them", "I'm still waiting for the new photos. I pay 4,000 riyals for the website.", {"act": "statement", "topic": "photos", "topics": ["website"]}]]);
+    let said = json!([["them", "I'm still waiting for the new photos. I pay 4,000 riyals for the app.", {"act": "statement", "topic": "photos", "topics": ["app"]}]]);
     let cards = |out: &[Value]| -> Vec<Value> { out.iter().filter_map(|out| out.get("card")).map(|card| card["item"]["check"].clone()).collect() };
 
     let mut checks = open(&newer, None);
@@ -140,7 +140,8 @@ fn a_new_pack_tells_nothing_of_a_line_with_a_private_card() {
     assert_eq!(json_of(checks.pack(checks.pick(), Pack::read(&newer.to_string()).expect("a pack"))), Vec::<Value>::new());
 }
 
-/// A card our user has closed never comes again under its id, so a line that is corrected goes on counting its private cards too.
+/// A card that was seen and then taken back never comes again under its id, so a line that is corrected goes on counting its
+/// private cards too.
 #[test]
 fn a_corrected_line_gives_its_next_private_card_a_new_id() {
     let mut checks = open(&secret(), None);
@@ -150,7 +151,9 @@ fn a_corrected_line_gives_its_next_private_card_a_new_id() {
         let Step::Look(id) = step else { panic!("a price is asked about") };
         let question: Value = serde_json::from_str(&checks.question(&id).expect("it waits").call()).expect("JSON");
         out.extend(checks.look(&id, Look::new(look(&question["line"], &json!("offer website")))));
-        ids.extend(json_of(out).iter().filter(|out| out["card"]["item"]["private"] == true).map(|out| out["card"]["item"]["id"].as_str().unwrap_or_default().to_string()));
+        let new = json_of(out).iter().filter(|out| out["card"]["item"]["private"] == true).map(|out| out["card"]["item"]["id"].as_str().unwrap_or_default().to_string()).collect::<Vec<_>>();
+        new.iter().for_each(|id| checks.shown(id));
+        ids.extend(new);
     }
     assert_eq!(ids, ["card-them-1-own-1", "card-them-1-own-2", "card-them-1-own-3"]);
 }
