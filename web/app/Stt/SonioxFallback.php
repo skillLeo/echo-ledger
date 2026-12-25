@@ -67,12 +67,14 @@ final class SonioxFallback
      * Soniox's grant for [$device]'s start that AssemblyAI can't take this minute (held back or refused as busy, it
      * waits [$busyFor] seconds otherwise): the grant, else the seconds the app waits before it asks again (429
      * streaming_busy). Only with the device's fallback ticket and within FallbackStarts' limits; when Soniox gives no
-     * key, at most KEY_RETRY_SECONDS. [$asked]: the app sent `fallback: "soniox"` (logged as a count).
+     * key, at most KEY_RETRY_SECONDS. [$asked]: the app sent `fallback: "soniox"` (logged as a count). [$routed]: the
+     * server chose Soniox for these captions itself (LanguageRouter::live: AssemblyAI has no key here, or does not hear
+     * the language), so there is no start of AssemblyAI's to show a ticket for; the limits are the same.
      */
-    public function grant(Device $device, StreamingRequest $request, int $busyFor, bool $asked): StreamingGrant|int
+    public function grant(Device $device, StreamingRequest $request, int $busyFor, bool $asked, bool $routed = false): StreamingGrant|int
     {
         $sessions = count($request->channels);
-        $start = $this->starts->admit($device, $sessions, $busyFor);
+        $start = $this->starts->admit($device, $sessions, $busyFor, ! $routed);
         if (! $start instanceof FallbackStart) {
             return $start;
         }
@@ -97,7 +99,7 @@ final class SonioxFallback
             return max(1, min($busyFor, self::KEY_RETRY_SECONDS));
         }
         // Counts only: never a key, a session or anything said.
-        Log::info('Live sessions streamed on the fallback engine: the live engine is busy this minute', ['use_case' => $request->useCase->value,
+        Log::info('Live sessions streamed on the fallback engine: '.($routed ? 'the live engine has no key or not this language' : 'the live engine is busy this minute'), ['use_case' => $request->useCase->value,
             'sessions' => $sessions, 'asked' => $asked]);
 
         return $grant;
@@ -109,11 +111,13 @@ final class SonioxFallback
      */
     public function available(?string $language): bool
     {
-        if (! (bool) config('echoledger.stt_fallback.enabled', true) || ! $this->vault->has('soniox', 'api_key')) {
-            return false;
-        }
+        return self::streams($language) && $this->vault->has('soniox', 'api_key');
+    }
 
-        return $language === null || in_array($language, self::languages(), true);
+    /** Whether live starts may stream from Soniox here in [$language] (null for Auto), its key aside. */
+    public static function streams(?string $language): bool
+    {
+        return (bool) config('echoledger.stt_fallback.enabled', true) && ($language === null || in_array($language, self::languages(), true));
     }
 
     /** Whether the request's `protocols` or `fallback` say the app speaks Soniox's stream. */
