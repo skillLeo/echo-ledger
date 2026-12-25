@@ -77,6 +77,16 @@ it('draws the mark, the name to rename, the card\'s line and Request files, Shar
         ->toContain('/app/upload?record=1&project='.$this->acme->id);
 });
 
+it('has Copy for AI in the project menu, as the desktop: the brief, memory and call notes copied, and said', function () {
+    $html = ($this->page)('/app/clients/'.$this->acme->id);
+    expect($html)->toContain('data-project-copy-ai')->toContain('Copy for AI')
+        ->toContain('await navigator.clipboard.writeText(await $wire.bundle())');
+
+    Livewire::actingAs($this->owner)->test(ViewClient::class, ['record' => $this->acme->id])
+        ->call('copiedForAi', true)->assertNotified('Copied to the clipboard')
+        ->call('copiedForAi', false)->assertNotified('Copy failed');
+});
+
 it('has the apps\' seven tabs, Overview, Recordings, Files, Ask, Memory & instructions, Members and Settings; Rules opens Settings, Screens Recordings', function () {
     expect(projectPageTabs(($this->page)('/app/clients/'.$this->acme->id)))
         ->toBe(['overview', 'recordings', 'files', 'ask', 'memory', 'members', 'settings'])

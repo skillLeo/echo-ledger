@@ -276,6 +276,11 @@ class ViewClient extends ViewRecord
                 ->url(fn (): string => Upload::getUrl(['record' => 1, 'project' => $this->client()->id]))
                 ->visible(fn (): bool => $open() && Upload::canAccess())->extraAttributes(['data-project-record' => true]),
             ActionGroup::make([
+                // As the desktop's project menu: the brief, the memory and the latest call notes as one text, copied here.
+                Action::make('copyForAi')->label(__('Copy for AI'))->icon(Heroicon::OutlinedClipboardDocument)
+                    ->tooltip(__('The brief, the memory and the latest call notes, to paste into a chat.'))
+                    ->alpineClickHandler('(async () => { let ok = true; try { await navigator.clipboard.writeText(await $wire.bundle()) } catch (e) { ok = false } $wire.copiedForAi(ok) })()')
+                    ->extraAttributes(['data-project-copy-ai' => true]),
                 Action::make('newSubfolder')->label(__('New subfolder'))->icon(Heroicon::OutlinedFolderPlus)
                     ->url(fn (): string => ClientResource::getUrl('create', ['parent' => $this->client()->id]))
                     ->visible(fn (): bool => $this->depth() < Client::MAX_DEPTH && $this->client()->archived_at === null),
@@ -287,6 +292,13 @@ class ViewClient extends ViewRecord
                 SharingActions::deleteProject(fn () => $this->redirect(ClientResource::getUrl('index'))),
             ])->icon(Heroicon::OutlinedEllipsisVertical)->color('gray')->tooltip(__('More')),
         ];
+    }
+
+    /** projects_v2: the menu's Copy for AI says what happened, as the Memory tab's button does. */
+    public function copiedForAi(bool $ok): void
+    {
+        $notice = Notification::make()->title($ok ? __('Copied to the clipboard') : __('Copy failed'));
+        ($ok ? $notice->success() : $notice->danger())->send();
     }
 
     /** projects_v2: the Overview's View all: Recordings with its folders' recordings, as the Overview counts them. */
