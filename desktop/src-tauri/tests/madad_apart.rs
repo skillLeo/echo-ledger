@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::Duration;
 
-use desktop_lib::madad::apart::{Apart, Broke};
+use desktop_lib::madad::apart::{Apart, Broke, guarded};
 
 /// The hook belongs to the whole process, so these tests go one after another.
 fn alone() -> MutexGuard<'static, ()> {
@@ -100,4 +100,21 @@ fn dropping_it_ends_its_thread_and_what_lives_there() {
     waits
         .recv_timeout(Duration::from_secs(20))
         .expect("dropped with its thread");
+}
+
+#[test]
+fn a_guarded_thread_that_breaks_is_told_once_and_one_that_ends_never() {
+    let _alone = alone();
+    let (tells, heard) = channel();
+    let tell = |tells: Sender<Broke>| move |broke| drop(tells.send(broke));
+    let (does, done) = channel();
+    let work = move || does.send(()).expect("the test waits");
+    guarded("el-test-guarded", work, tell(tells.clone())).unwrap();
+    done.recv_timeout(Duration::from_secs(20)).expect("done");
+    let work = || panic!("the words of a call");
+    guarded("el-test-guarded", work, tell(tells)).unwrap();
+    // Both threads are over when nobody can tell anything any more.
+    let told: Vec<Broke> = heard.iter().collect();
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert!(told[0].0.contains("madad_apart.rs:"), "{told:?}");
 }

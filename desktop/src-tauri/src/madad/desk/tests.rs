@@ -52,6 +52,20 @@ impl App {
     }
 }
 
+/// A recording in its first moment.
+fn recorded(recording: &str, reads: &str, speaks: Option<&str>) -> Recorded {
+    Recorded {
+        recording: recording.into(),
+        paused: false,
+        elapsed_ms: 0,
+        captions: Captions::On,
+        app: Some("Zoom".into()),
+        reads: reads.into(),
+        speaks: speaks.map(Into::into),
+        with: None,
+    }
+}
+
 // ---- a window
 
 /// What a window got, read as the contract says (section 3): another call starts empty, a number must follow the last one,
@@ -294,19 +308,9 @@ impl Rig {
 
     fn record(&mut self, at: u64, recording: &str) {
         self.until(at);
-        let recorded = Recorded {
-            recording: recording.into(),
-            paused: false,
-            elapsed_ms: 0,
-            captions: Captions::On,
-            app: Some("Zoom".into()),
-            reads: "ar".into(),
-            speaks: Some("en".into()),
-            with: None,
-        };
         {
             let mut app = lock(&self.app);
-            (app.recording, app.since) = (Some(recorded), at);
+            (app.recording, app.since) = (Some(recorded(recording, "ar", Some("en"))), at);
         }
         self.news(at + FIRST_NEWS);
     }
@@ -471,11 +475,12 @@ fn only_what_changed_is_told_and_nothing_when_nothing_did() {
         (now.captions, now.with) = (Captions::On, Some("James".into()))
     });
     rig.change(12_100, |now| now.speaks = None);
+    rig.change(13_100, |now| now.app = None);
     let new: Vec<Value> = window.all()[before..]
         .iter()
         .map(|message| message["data"].clone())
         .collect();
-    assert_eq!(new.len(), 3);
+    assert_eq!(new.len(), 4);
     assert_eq!(
         (&new[0]["captions"], &new[1]["captions"]),
         (&json!("reconnecting"), &json!("on"))
@@ -489,6 +494,7 @@ fn only_what_changed_is_told_and_nothing_when_nothing_did() {
         json!({"lang": "ar", "name": "James"}),
         "no chosen language: our user's own"
     );
+    assert_eq!((&new[2]["app"], new[3].get("app")), (&json!("Zoom"), None));
     // The time of day goes on by itself: ten seconds after the first message.
     assert_eq!(new[0]["wall"], "2026-12-25T11:00:09.960+03:00");
 }
@@ -528,6 +534,28 @@ fn without_a_relay_checks_are_paused_and_a_price_ends_as_not_checked_in_time() {
     );
     rig.until(end + 6_000);
     assert_eq!(facts(&window)[0]["state"], "not_checked");
+}
+
+#[test]
+fn a_line_whose_end_was_lost_in_a_full_queue_ends_all_the_same() {
+    let (mut rig, window) = Rig::with_call();
+    rig.hear(1_300, "r1", so_far(1_100, &["We", "begin"]));
+    rig.until(60_000);
+    assert_eq!(
+        window.lines()[0].1["state"],
+        "moving",
+        "nobody says that it is over"
+    );
+    let time = rig.time();
+    rig.desk.missed(time, 0);
+    rig.until(70_000);
+    assert_eq!(window.lines()[0].1["state"], "moving", "nothing was lost");
+    let time = rig.time();
+    rig.desk.missed(time, 3);
+    rig.until(70_000 + 2_000 + 1_500);
+    let line = &window.lines()[0].1;
+    assert_ne!(line["state"], "moving");
+    assert_eq!(line["shown"]["text"], "We begin");
 }
 
 #[test]
@@ -1104,13 +1132,16 @@ fn a_full_queue_drops_words_and_nothing_else_and_nobody_waits() {
     // Room again.
     assert!(door.put(words(1)));
     assert_eq!(orders.dropped(), 0);
-    // Without a worker everything is dropped, however much comes.
+    // Without a worker everything is dropped, however much comes: one that broke may still hold its end.
+    orders.shutter()();
+    assert!(!door.put(words(1)) && !door.put(Order::Stop));
+    let (door, orders) = queue();
     drop(orders);
     assert!((0..MOST_WAITING as u64 * 2).all(|k| !door.put(words(k))));
 }
 
-/// The real thread on the real clock.
-fn real() -> (Door, Arc<Mutex<App>>, Instant) {
+/// The real thread on the real clock: a window follows, and a recording begins.
+fn real(reader: Box<dyn Reader>) -> (Door, Arc<Mutex<App>>, Instant) {
     let app = Arc::<Mutex<App>>::default();
     let (asks, base) = (app.clone(), Instant::now());
     let desk = Desk::new(
@@ -1119,6 +1150,15 @@ fn real() -> (Door, Arc<Mutex<App>>, Instant) {
         wall,
     );
     let door = start(desk, move || real_time(base)).expect("a thread");
+    door.put(Order::Follow {
+        label: "call".into(),
+        from: None,
+        lines: None,
+        reader,
+    });
+    let recording = recorded("r1", "en", None);
+    lock(&app).recording = Some(recording.clone());
+    door.put(Order::Recorded(Some(recording), real_time(base)));
     (door, app, base)
 }
 
@@ -1144,26 +1184,8 @@ fn wait_for(what: &str, mut is_so: impl FnMut() -> bool) {
 #[test]
 fn ten_times_as_many_words_as_two_people_can_say_all_arrive_in_order() {
     const LINES: u64 = 150;
-    let (door, app, base) = real();
     let window = Window::default();
-    door.put(Order::Follow {
-        label: "call".into(),
-        from: None,
-        lines: None,
-        reader: Box::new(window.clone()),
-    });
-    let recorded = Recorded {
-        recording: "r1".into(),
-        paused: false,
-        elapsed_ms: 0,
-        captions: Captions::On,
-        app: None,
-        reads: "en".into(),
-        speaks: None,
-        with: None,
-    };
-    lock(&app).recording = Some(recorded.clone());
-    door.put(Order::Recorded(Some(recorded), real_time(base)));
+    let (door, app, base) = real(Box::new(window.clone()));
     // A line of ten words every 20 ms: thirty people talk at the same time.
     let text = "we will send the new plan to all of you";
     let said: Vec<&str> = text.split(' ').collect();
@@ -1209,26 +1231,8 @@ fn a_worker_that_is_held_up_holds_up_nobody() {
             lock(&self.0).recv().is_ok()
         }
     }
-    let (door, app, base) = real();
     let (go, waits) = channel();
-    door.put(Order::Follow {
-        label: "slow".into(),
-        from: None,
-        lines: None,
-        reader: Box::new(Slow(Mutex::new(waits))),
-    });
-    let recorded = Recorded {
-        recording: "r1".into(),
-        paused: false,
-        elapsed_ms: 0,
-        captions: Captions::On,
-        app: None,
-        reads: "en".into(),
-        speaks: None,
-        with: None,
-    };
-    lock(&app).recording = Some(recorded.clone());
-    door.put(Order::Recorded(Some(recorded), real_time(base)));
+    let (door, ..) = real(Box::new(Slow(Mutex::new(waits))));
     let before = Instant::now();
     for k in 0..MOST_WAITING as u64 * 3 {
         assert!(door.put(words(k)));
@@ -1240,4 +1244,19 @@ fn a_worker_that_is_held_up_holds_up_nobody() {
     drop(go);
     door.put(Order::Stop);
     wait_for("the end of the thread", || !door.put(Order::Stop));
+}
+
+#[test]
+fn a_worker_that_breaks_itself_takes_nobody_with_it() {
+    struct Breaks;
+    impl Reader for Breaks {
+        fn is_there(&self) -> bool {
+            true
+        }
+        fn give(&self, _message: &Message) -> bool {
+            panic!("the words of a call")
+        }
+    }
+    let (door, ..) = real(Box::new(Breaks));
+    wait_for("the end of the worker", || !door.put(words(1)));
 }
