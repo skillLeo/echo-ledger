@@ -572,6 +572,27 @@ describe("the three lists", () => {
   });
 });
 
+describe("something was said", () => {
+  it("from the first line that settled, not while it moves or waits for the second ear, and the next call begins without", () => {
+    const { store, say } = open();
+    say("call.state", callState);
+    say("line.final", { line: line("me-1", { state: "held", ears: 1 }) });
+    expect(store.said()).toBe(false);
+    // Still held, for one more quiet check: it settled all the same.
+    say("line.settled", { line: line("me-1", { state: "held", rev: 2 }), changed: false });
+    expect(store.said()).toBe(true);
+    store.push({ v: 1, seq: 1, type: "call.state", call: "call-2", at_ms: 0, data: callState });
+    expect(store.said()).toBe(false);
+  });
+
+  it("is known to a window that opens in the middle of the call", () => {
+    const { store, part, paint } = open();
+    part({ part: 1, last: true, older: 0, call: callState, lines: [line("them-9")] }, 40);
+    paint();
+    expect(store.said()).toBe(true);
+  });
+});
+
 describe("a line taken back", () => {
   it("keeps its place, marked gone, and leaves each list with the next new line of that list", () => {
     const { store, say, ids, told, watch } = open();

@@ -1932,6 +1932,12 @@
       "ar": "يظهر فقط في نافذة خاصة",
       "ur": "صرف نجی ونڈو میں نظر آتا ہے",
       "note": "New text, not in the design: in place of a question whose answer leans on a rule, where others may see the window"
+    },
+    "brand.assistant": {
+      "en": "Madad",
+      "ar": "Madad",
+      "ur": "Madad",
+      "note": "The working name of the assistant, and the only place that has it: every other text says {assistant}"
     }
   }
 }
