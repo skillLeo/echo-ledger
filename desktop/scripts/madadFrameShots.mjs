@@ -53,7 +53,7 @@ const SIDE = [
   ["proof-no-headphones", "open=call&cannot=headphones", 1440, 900], ["proof-this-computer", "open=call&cannot=computer", 1024, 700],
   ["proof-1024", "open=call", 1024, 700], ["proof-1024-at-200", "open=call", 1024, 700, 2], ["proof-side", "open=call", 418, 860], ["proof-web-side", "open=web", 418, 860],
 ].map(([name, query, ...rest]) => [name, `moment=live&story=${first}${query && `&${query}`}`, ...rest]);
-const SHOTS = process.argv.includes("--side") ? SIDE : storyFile ? arg("at", "0").flatMap((ms) => [["", 1440, 900], ["-1024", 1024, 700], ["-side", 418, 860], ["-1024-at-200", 1024, 700, 2]].map(([size, ...rest]) => [`${minutes(ms)}${size}`, `moment=live&story=${ms}${more ? `&${more}` : ""}`, ...rest])) : [
+const SHOTS = process.argv.includes("--side") ? SIDE : storyFile ? arg("at", "0").flatMap((ms) => [["", 1440, 900], ["-1024", 1024, 700], ["-side", 418, 860], ["-1024-at-200", 1024, 700, 2], ["-least-at-200", 860, 620, 2]].map(([size, ...rest]) => [`${minutes(ms)}${size}`, `moment=live&story=${ms}${more ? `&${more}` : ""}`, ...rest])) : [
   ["live", "moment=live", 1440, 900],
   ["before", "moment=before", 1440, 900],
   ["paused", "moment=paused", 1440, 900],
@@ -63,6 +63,7 @@ const SHOTS = process.argv.includes("--side") ? SIDE : storyFile ? arg("at", "0"
   ["1024-black-box", "moment=live&privacy=black_box", 1024, 700],
   ["1024-panel", "moment=live&full=1", 1024, 700, 1, ".mdf-top .mdf-icon-button[aria-expanded]"],
   ["1024-at-200", "moment=live", 1024, 700, 2],
+  ["least-at-200", "moment=live", 860, 620, 2],
   ["1024-at-200-more", "moment=live", 1024, 700, 2, ".mdf-more-place button"],
   ["1440-at-200", "moment=live", 1440, 900, 2],
   ["smallest", "moment=live&privacy=black_box", 860, 620],
@@ -178,6 +179,8 @@ function measure() {
     const out = Math.max(row.left - own.left, own.right - row.right);
     if (out > 1) problems.push(`"${el.textContent.replace(/^[ ·]+/, "")}" leaves its row by ${Math.round(out)}`);
   }
+  // The two buttons of a low window: the words of each stand inside of it.
+  for (const button of document.querySelectorAll(".mds-row > button")) if (seen(button) && button.scrollWidth > button.clientWidth + 1) problems.push(`"${button.textContent.trim().slice(0, 40)}" runs out of its button by ${button.scrollWidth - button.clientWidth}`);
   // "5…" is another price than 5,000: a shortened line shows a number whole or not at all.
   for (const el of document.querySelectorAll(".mdf *")) {
     const own = getComputedStyle(el);
