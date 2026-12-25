@@ -661,6 +661,28 @@ fn hide(kind: &str, whole: Option<&mut Value>) -> bool {
     hidden || data.len() < all
 }
 
+fn is_private(card: &Map<String, Value>) -> bool {
+    let says_so = card
+        .get("private")
+        .is_some_and(|private| private.as_bool() != Some(false));
+    says_so
+        || card.get("check").and_then(Value::as_u64) == Some(RULE_CHECK)
+        || card.values().any(has_rule)
+}
+
+fn is_rule(value: &Value) -> bool {
+    value.get("rule_id").is_some() || value.get("kind").and_then(Value::as_str) == Some("rule")
+}
+
+fn has_rule(value: &Value) -> bool {
+    is_rule(value)
+        || match value {
+            Value::Array(all) => all.iter().any(has_rule),
+            Value::Object(fields) => fields.values().any(has_rule),
+            _ => false,
+        }
+}
+
 /// The names, times and costs of the engines are for the Lab.
 fn without_meta(line: &mut Value) -> bool {
     line.as_object_mut()
