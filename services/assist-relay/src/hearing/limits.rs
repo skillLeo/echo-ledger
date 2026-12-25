@@ -102,6 +102,10 @@ impl Meter {
     }
 
     fn take(&self, bytes: usize) -> Result<(), Full> {
+        // Nothing more always fits, also when another call holds more than there is room for ([`Hold::is_now`]).
+        if bytes == 0 {
+            return Ok(());
+        }
         if !self.add(bytes) {
             return Err(Full::Call);
         }
@@ -246,6 +250,13 @@ mod tests {
             "it is there, so it counts"
         );
         assert_eq!(Hold::of(&two, 1).map(|_| ()), Err(Full::Relay));
+        let mut third = Hold::none(&two);
+        third.is_now(30);
+        third.set(20).expect("less always fits, also above the limit");
+        assert_eq!((two.held(), all.held()), (60, 130));
+        third.set(20).expect("and so does as much as before");
+        assert_eq!(third.set(21), Err(Full::Relay));
+        drop(third);
         first.is_now(20);
         assert_eq!((one.held(), all.held()), (20, 60));
         drop((first, second));
