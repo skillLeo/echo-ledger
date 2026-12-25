@@ -25,7 +25,7 @@ use tokio::time::{Instant, sleep};
 use super::calls::Calls;
 use super::compare;
 use super::keys::{EarsConfig, Engines, Given, Make};
-use super::limits::Hold;
+use super::limits::{Hold, Meter};
 use super::lines::{Answer, Word};
 use super::row::Question;
 use crate::internal::InternalApi;
@@ -93,6 +93,10 @@ impl Names {
             forms: names.into_iter().flat_map(|name| name.forms).collect(),
             held,
         }
+    }
+
+    pub(super) fn none(meter: &Arc<Meter>) -> Self {
+        Names::new(Vec::new(), Hold::none(meter))
     }
 
     /// What an engine should listen for in a line with these words. Those in the letters of the line come first: a company
