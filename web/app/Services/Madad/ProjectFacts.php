@@ -325,7 +325,7 @@ final class ProjectFacts
         }
 
         return ClientFact::fingerprint($fact->source_type, $source, (string) ($fact->segment_index ?? $fact->line_ref), $fact->kind, (string) $fact->topic_id,
-            $fact->status, json_encode($fact->value, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE), Text::fold($fact->quote));
+            $fact->status, json_encode($fact->value, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE), Text::fold((string) preg_replace('/\s+/u', ' ', $fact->quote)));
     }
 
     /**

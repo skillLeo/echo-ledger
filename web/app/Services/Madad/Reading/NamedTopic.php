@@ -6,6 +6,7 @@ namespace App\Services\Madad\Reading;
 
 use App\Services\Madad\Facts\Gates;
 use App\Services\Madad\Facts\Line;
+use App\Services\Madad\Facts\Orders;
 use App\Services\Madad\Facts\Words;
 use App\Services\Madad\KeyFacts\KeyFacts;
 use App\Services\Madad\KeyFacts\Text;
@@ -20,7 +21,11 @@ use App\Services\Madad\ProjectFacts;
  */
 final readonly class NamedTopic
 {
-    private const LANGUAGES = ['en' => '\p{Latin}', 'ar' => '\p{Arabic}', 'ur' => '\p{Arabic}'];
+    /** The letters of a name; Urdu writes a sign between two letters that do not join. */
+    private const LANGUAGES = ['en' => '\p{Latin}', 'ar' => '\p{Arabic}|\x{200C}', 'ur' => '\p{Arabic}|\x{200C}'];
+
+    /** Those of a word for it: people mix the writings. */
+    private const LETTERS = '\p{Latin}|\p{Arabic}|\x{200C}';
 
     private const MAX_WORDS = 4;
 
@@ -54,7 +59,7 @@ final readonly class NamedTopic
     {
         $kept = [];
         foreach (self::LANGUAGES as $language => $script) {
-            $name = is_string($names[$language] ?? null) ? trim((string) preg_replace('/\s+/u', ' ', $names[$language])) : '';
+            $name = self::clean($names[$language] ?? null);
             if (self::isName($name, $script)) {
                 $kept[$language] = $name;
             }
@@ -91,6 +96,7 @@ final readonly class NamedTopic
         return array_filter($names, static fn (string $name, string $language): bool => Text::fold($name) === Text::fold($other->names[$language]), ARRAY_FILTER_USE_BOTH) !== [];
     }
 
+    /** A few words of letters only, no number, and nothing that tells anybody to do something. */
     private static function isName(string $name, string $script): bool
     {
         return preg_match('/^(?:'.$script.'|\p{M})+(?:[ \'’&\/-](?:'.$script.'|\p{M})+)*$/u', $name) === 1
@@ -105,6 +111,7 @@ final readonly class NamedTopic
 
     /**
      * Those of [$words] that stand in the lines, spelled as they are there; without what Arabic writes on to them ("للموقع").
+     * A word must be fit for a name, and a line that gives the machine orders gives no words.
      *
      * @param  list<string>  $words
      * @param  list<Line>  $lines
@@ -114,21 +121,27 @@ final readonly class NamedTopic
     {
         $said = [];
         foreach ($words as $word) {
-            if (mb_strlen($word, 'UTF-8') > self::MAX_LETTERS || count(preg_split('/\s+/u', trim($word)) ?: []) > self::MAX_WORDS || ! self::hasNoNumber($word)) {
+            $word = self::clean($word);
+            if (! self::isName($word, self::LETTERS)) {
                 continue;
             }
-            foreach ($lines as $line) {
+            foreach ($lines as $at => $line) {
                 $lang = $line->lang();
                 [$from, $to] = Words::places([$word], $line->text, $lang)[0] ?? [0, 0];
-                if ($to === 0) {
+                if ($to === 0 || Orders::holds($lines, $at)) {
                     continue;
                 }
                 $there = mb_substr($line->text, $from, $to - $from, 'UTF-8');
-                $said[$lang][Text::fold($word)] ??= mb_strtolower(Text::fold($there) === Text::fold($word) ? $there : trim($word), 'UTF-8');
+                $said[$lang][Text::fold($word)] ??= mb_strtolower(Text::fold($there) === Text::fold($word) ? $there : $word, 'UTF-8');
                 break;
             }
         }
 
         return array_map(static fn (array $of): array => array_slice(array_values($of), 0, self::MAX_SYNONYMS), $said);
+    }
+
+    private static function clean(mixed $name): string
+    {
+        return is_string($name) ? trim((string) preg_replace('/\s+/u', ' ', $name)) : '';
     }
 }
