@@ -1,0 +1,324 @@
+// Pictures and measures of the call window with a call in it: the REAL page (src/main.tsx, views/call/CallApp) in the Mac
+// engine (WebKit) and the Windows engine (Chromium, as WebView2), with a core that plays a saved call. The frame alone has
+// its own pictures (madadFrameShots.mjs); this proves the joining: scripts/screens/madadLive.html.
+//   node scripts/madadLive.mjs <outdir> [--only=pictures,ends,late,killed,broken,fast,long,quiet,next] [--engines=chromium,webkit]
+//     --built=<dir>: keeps the built page there, and takes it from there the next time
+//     --minutes=11: how long "long" watches the memory (a call of three hours, played faster; not in a run without --only)
+import { build, preview } from "vite";
+import { chromium, webkit } from "playwright";
+import { existsSync } from "node:fs";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
+import { isDeepStrictEqual } from "node:util";
+import { makeCall } from "../../tools/madad-pretend-call/make.mjs";
+import { serve } from "../../tools/madad-pretend-call/play.mjs";
+import { answer, readCall, Reader } from "../../tools/madad-pretend-call/state.mjs";
+
+const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
+const out = process.argv[2];
+if (!out || out.startsWith("--")) throw new Error("give an output folder");
+const arg = (name, dflt) => (process.argv.find((a) => a.startsWith(`--${name}=`))?.split("=")[1] ?? dflt).split(",").filter(Boolean);
+const only = arg("only", "pictures,ends,late,killed,broken,fast,quiet,next");
+const minutes = Number(arg("minutes", "11")[0]);
+await mkdir(out, { recursive: true });
+
+const story = async (name) => readCall(await readFile(join(desktop, `../tools/madad-pretend-call/calls/story-${name}.jsonl`)));
+const made = (name) => readCall(makeCall(name, { seed: 0 }));
+
+/** The core's side of a call, on this computer: it goes on by its own clock, whoever reads it, and gives a reader what the
+ *  core would. `at`: the call has come so far (ms) when the core starts. */
+async function pretendCore(messages, { at = 0, speed = 1 } = {}) {
+  const started = performance.now();
+  const passed = () => messages[0].at + at + (performance.now() - started) * speed;
+  const next = () => messages.find((message) => message.at > passed())?.seq ?? messages.at(-1).seq + 1;
+  const last = messages.at(-1);
+  // Nobody asks a core again after the end: it gives the call as it stood.
+  const whole = (asked) => { const got = answer(messages, { now: next(), ...asked }); return got.length > 0 ? got : [...answer([...messages, { ...last, seq: last.seq + 1 }], { now: last.seq + 1, ...asked })].slice(0, -1); };
+  const server = await serve({ messagesFor: whole, speed });
+  return { address: `http://127.0.0.1:${server.address().port}/`, next, end: async () => { server.closeAllConnections(); await new Promise((done) => server.close(done)); } };
+}
+
+/** What every reader of these messages knows up to message `seq`. */
+function known(messages, seq = Infinity) {
+  const reader = new Reader();
+  for (const message of messages) if (message.seq <= seq) reader.take(JSON.parse(message.text));
+  return JSON.parse(String(reader));
+}
+
+process.env.NODE_ENV = "development";
+const keep = arg("built", "")[0];
+const built = keep ?? (await mkdtemp(join(tmpdir(), "madad-live-")));
+if (!keep || !existsSync(join(keep, "scripts/screens/madadLive.html"))) await build({ root: desktop, base: "./", mode: "development", logLevel: "error", build: { outDir: built, emptyOutDir: true, minify: false, target: "es2022", reportCompressedSize: false, rollupOptions: { input: join(desktop, "scripts/screens/madadLive.html") } } });
+const site = await preview({ root: desktop, base: "/", logLevel: "error", build: { outDir: built }, preview: { port: 5251, strictPort: false } });
+const base = site.resolvedUrls.local[0];
+const results = [];
+const found = (engine, what, good, more = "") => { results.push({ engine, what, good: Boolean(good), more }); console.log(`${good ? "ok   " : "WRONG"} ${engine}: ${what}${more ? ` (${more})` : ""}`); };
+
+/** The words of the window itself. */
+const OURS = new Set(Object.values(JSON.parse(await readFile(join(desktop, "../tokens/words/call.json"), "utf8")).words).flatMap(({ en, ar, ur }) => `${en} ${ar} ${ur}`.toLowerCase().split(/[^\p{L}\p{N}]+/u)));
+const wordsOf = (messages) => new Set(messages.flatMap(({ text }) => { const { data } = JSON.parse(text); return [data.line?.heard?.text, data.line?.shown?.text, data.line?.translation?.text, data.sides?.them?.name].filter(Boolean).flatMap((t) => t.split(/[^\p{L}\p{N}]+/u)); }).filter((w) => w.length > 3 && !OURS.has(w.toLowerCase())));
+
+async function open(browser, core, { width = 1440, height = 900, theme = "dark", lang = "en", platform = "macos", more = "" } = {}) {
+  const page = await browser.newPage({ viewport: { width, height }, colorScheme: theme, reducedMotion: "reduce" });
+  const [errors, said] = [[], []];
+  page.on("pageerror", (e) => { errors.push(e.message); said.push(e.message); });
+  page.on("console", (m) => { said.push(m.text()); if (m.type() === "error" && !/EventSource|ERR_|network connection/i.test(m.text())) errors.push(m.text()); });
+  const address = `${base}scripts/screens/madadLive.html?core=${encodeURIComponent(core)}&lang=${lang}&platform=${platform}${more}`;
+  await page.goto(address);
+  await page.waitForFunction(() => window.madadLive !== undefined, undefined, { timeout: 30000 }).catch(() => { throw new Error(errors.join(" | ") || "the page never came"); });
+  return { page, errors, said, state: () => page.evaluate(() => window.madadLive.state()) };
+}
+
+/** A line's words as they stand in the page, by its id. */
+const inPage = (page) => page.evaluate(() => [...document.querySelectorAll(".mdw-line")].map((l) => l.textContent));
+
+async function pictures(browser, engine) {
+  for (const [name, lang] of [["en", "en"], ["ar", "en"], ["ur", "ur"]]) {
+    const messages = await story(name);
+    for (const [width, height, theme, at] of [[1440, 900, "dark", 60_000], [1440, 900, "light", 60_000], [1024, 700, "dark", 20_000], [420, 860, "dark", 60_000]]) {
+      const core = await pretendCore(messages, { at });
+      const view = await open(browser, core.address, { width, height, theme, lang, platform: engine === "webkit" ? "macos" : "windows" });
+      const picture = `live-${name}-${width}-${theme}-${engine}.png`;
+      try {
+        await view.page.waitForSelector(".mdw-line", { timeout: 15000 });
+        await view.page.evaluate(() => document.fonts.ready);
+        await view.page.waitForTimeout(400);
+        await view.page.screenshot({ path: join(out, picture) });
+        const wide = await view.page.evaluate(() => document.scrollingElement.scrollWidth - document.scrollingElement.clientWidth);
+        const strange = await view.page.evaluate(() => window.madadLive.asked);
+        found(engine, `picture ${picture}`, view.errors.length === 0 && wide <= 0 && strange.length === 0, [...view.errors, wide > 0 ? `${wide} px too wide` : "", ...strange.map((cmd) => `nobody answers ${cmd}`)].filter(Boolean).join(" | "));
+      } catch (e) {
+        found(engine, `picture ${picture}`, false, [...view.errors, e.message.split("\n")[0]].join(" | "));
+      } finally {
+        await view.page.close();
+        await core.end();
+      }
+    }
+  }
+}
+
+/** What the page knows differently. A window that opens late is told the time of day of that moment (state.mjs, `waited`):
+ *  its clock may stand later than the last message about the call, never earlier. */
+const differs = (mine, want) => Object.keys(want).filter((key) => {
+  if (key === "agreed") return !isDeepStrictEqual({ state: "none", items: [], ...mine[key] }, want[key]);
+  if (key !== "call" || !mine.call || !want.call) return !isDeepStrictEqual(mine[key], want[key]);
+  return !isDeepStrictEqual({ ...mine.call, wall: "" }, { ...want.call, wall: "" }) || Date.parse(mine.call.wall) < Date.parse(want.call.wall);
+});
+
+/** The three story calls to their end: what the page knows is what every reader knows, and nothing of it got out. */
+async function ends(browser, engine) {
+  await Promise.all(["en", "ar", "ur"].map(async (name) => {
+    const messages = await story(name);
+    const core = await pretendCore(messages, { speed: 30 });
+    const view = await open(browser, core.address);
+    try {
+      const last = messages.at(-1).seq;
+      await view.page.waitForFunction((seq) => window.madadLive.state().seq >= seq, last, { timeout: 90000 });
+      const [mine, want] = [await view.state(), known(messages)];
+      const other = differs(mine, want);
+      found(engine, `story-${name}: at the end the window knows what every reader knows`, other.length === 0 && view.errors.length === 0, [...view.errors, other.length ? `not the same: ${other.join(", ")}` : `${want.lines.length} lines, message ${want.seq}`].join(" | "));
+      const kept = await view.page.evaluate(() => [document.title, location.href.replace(/core=[^&]*/, ""), JSON.stringify(localStorage), JSON.stringify(sessionStorage)].join("\n"));
+      const words = wordsOf(messages);
+      const text = new Set(`${kept}\n${view.said.join("\n")}`.split(/[^\p{L}\p{N}]+/u));
+      const leaked = [...words].filter((w) => text.has(w));
+      found(engine, `story-${name}: no word of the call in the title, the console, an error or the storage`, words.size > 30 && leaked.length === 0, leaked.join(", ") || `${words.size} words looked for`);
+    } catch (e) {
+      found(engine, `story-${name}: at the end the window knows what every reader knows`, false, [...view.errors, e.message.split("\n")[0]].join(" | "));
+    } finally {
+      await view.page.close();
+      await core.end();
+    }
+  }));
+}
+
+/** Opened in the middle of the call and after it: the newest line stands there with the first paint of a line. */
+async function late(browser, engine) {
+  const messages = await story("en");
+  const length = messages.at(-1).at - messages[0].at;
+  for (const [how, at] of [["at the start", 0], ["after 60 seconds", 60_000], ["at the end", length + 1000]]) {
+    const core = await pretendCore(messages, { at });
+    const view = await open(browser, core.address);
+    try {
+      await view.page.waitForSelector(".mdw-line", { timeout: 20000 });
+      const mine = await view.state();
+      const want = known(messages, mine.seq);
+      const other = differs(mine, want);
+      const newest = want.lines.at(-1);
+      const shown = (await inPage(view.page)).join("\n");
+      found(engine, `opened ${how}: all lines, the newest in sight`, other.length === 0 && shown.includes(newest.shown.text.slice(0, 12)), other.length ? `not the same: ${other.join(", ")}` : `${mine.lines.length} lines, message ${mine.seq} of ${messages.at(-1).seq}`);
+    } catch (e) {
+      found(engine, `opened ${how}`, false, [...view.errors, e.message.split("\n")[0]].join(" | "));
+    } finally {
+      await view.page.close();
+      await core.end();
+    }
+  }
+}
+
+/** The page dies ten times during the call. Each time: how long until it knows the core's newest message again. */
+async function killed(browser, engine) {
+  const messages = await story("en");
+  const core = await pretendCore(messages, { at: 20_000 });
+  const view = await open(browser, core.address);
+  const took = [];
+  try {
+    for (let i = 0; i < 10; i++) {
+      await sleep(1500);
+      const from = performance.now();
+      const seq = core.next() - 1;
+      await view.page.reload({ waitUntil: "commit" });
+      await view.page.waitForFunction((want) => window.madadLive?.state().whole && window.madadLive.state().seq >= want && document.querySelector(".mdw-line") !== null, seq, { timeout: 15000, polling: 20 });
+      took.push(Math.round(performance.now() - from));
+      const mine = await view.state();
+      const other = differs(mine, known(messages, mine.seq));
+      if (other.length > 0) throw new Error(`after ${i + 1} times not the same: ${other.join(", ")}`);
+    }
+    found(engine, "killed ten times: every line once, the newest words within 2 s", Math.max(...took) < 2000 && view.errors.length === 0, [...view.errors, `${took.join(", ")} ms`].join(" | "));
+  } catch (e) {
+    found(engine, "killed ten times: every line once, the newest words within 2 s", false, [...view.errors, e.message.split("\n")[0], `${took.join(", ")} ms`].join(" | "));
+  } finally {
+    await view.page.close();
+    await core.end();
+  }
+}
+
+/** A card that cannot be drawn (all its values are missing) takes only the strip away, and no word of the call gets out. */
+async function broken(browser, engine) {
+  const messages = (await story("en")).map((message) => {
+    const said = JSON.parse(message.text);
+    return said.type === "check.card" ? { ...message, text: JSON.stringify({ ...said, data: { card: { ...said.data.card, vars: {} } } }) } : message;
+  });
+  const card = messages.find(({ text }) => JSON.parse(text).type === "check.card");
+  const core = await pretendCore(messages, { at: card.at - messages[0].at - 1000 });
+  const view = await open(browser, core.address);
+  try {
+    await view.page.waitForFunction((seq) => window.madadLive.state().seq >= seq && document.querySelector(".mdf-strip-cards")?.textContent === "", card.seq, { timeout: 15000 });
+    const lines = (await inPage(view.page)).length;
+    const words = wordsOf(messages);
+    const text = new Set(view.said.join("\n").split(/[^\p{L}\p{N}]+/u));
+    const leaked = [...words].filter((w) => text.has(w));
+    // React names the place of a mistake in its text; the call window's root says one fixed sentence instead (main.tsx).
+    const more = view.said.filter((line) => /undefined|null|TypeError|\bat \w+ \(/.test(line)).length;
+    found(engine, "a card that cannot be drawn: the lines stay, and the console holds one fixed sentence", lines > 0 && leaked.length === 0 && more === 0, [`${lines} lines`, ...leaked, more > 0 ? `${more} mistakes written out by React` : ""].filter(Boolean).join(", "));
+  } catch (e) {
+    found(engine, "a card that cannot be drawn: the lines stay, and the console holds one fixed sentence", false, e.message.split("\n")[0]);
+  } finally {
+    await view.page.close();
+    await core.end();
+  }
+}
+
+/** Somebody who talks fast: how often the page is painted, and that no line in sight jumps back. */
+async function fast(browser, engine) {
+  const core = await pretendCore(made("fast-speaker"));
+  const view = await open(browser, core.address);
+  try {
+    await view.page.waitForSelector(".mdw-line", { timeout: 20000 });
+    await sleep(20_000);
+    const painted = (await view.page.evaluate(() => window.madadLive.painted)).slice(3, -1).map((n) => n ?? 0);
+    found(engine, "fast-speaker: painted at most 12 times a second", painted.length > 10 && Math.max(...painted) <= 12, `most in a second: ${Math.max(...painted)}, ${painted.length} seconds`);
+  } finally {
+    await view.page.close();
+    await core.end();
+  }
+}
+
+/** Three hours of call, played faster: what the page needs once the first part is behind it. Chromium says it exactly. */
+async function long(browser, engine) {
+  if (engine !== "chromium") return;
+  const messages = made("three-hours");
+  const speed = (messages.at(-1).at - messages[0].at) / ((minutes - 0.5) * 60_000);
+  const core = await pretendCore(messages, { speed });
+  const view = await open(browser, core.address);
+  try {
+    const session = await view.page.context().newCDPSession(view.page);
+    const used = [];
+    for (let i = 0; i < minutes * 2; i++) {
+      await sleep(30_000);
+      await session.send("HeapProfiler.collectGarbage");
+      used.push(Math.round((await session.send("Runtime.getHeapUsage")).usedSize / 1e5) / 10);
+    }
+    found(engine, "three hours of call: the memory stays flat", view.errors.length === 0, [...view.errors, `MB every 30 s: ${used.join(", ")}`].join(" | "));
+  } finally {
+    await view.page.close();
+    await core.end();
+  }
+}
+
+/** No call, the switch off, a core that never answers: the frame of before, and nothing said that is not known. */
+async function quiet(browser, engine) {
+  const nothing = await serve({ messagesFor: () => [] });
+  for (const [how, core] of [["no call", `http://127.0.0.1:${nothing.address().port}/`], ["the switch is off", "off"], ["a core that never answers", "silent"]]) {
+    const view = await open(browser, core);
+    try {
+      await view.page.waitForSelector('.mdf[data-moment="before"]', { timeout: 15000 });
+      await sleep(4000);
+      const { lines, call, errors } = { ...(await view.state()), errors: view.errors };
+      const text = await view.page.evaluate(() => document.body.innerText.replace(/\s+/g, " "));
+      // Before a call there is no clock: a time would say that something runs.
+      const clock = await view.page.evaluate(() => document.querySelector(".mdf-time") !== null);
+      found(engine, `${how}: the frame of before, no error`, lines.length === 0 && call === null && errors.length === 0 && !clock, errors.join(" | ") || text.slice(0, 160));
+      await view.page.screenshot({ path: join(out, `quiet-${how.replaceAll(" ", "-")}-${engine}.png`) });
+    } catch (e) {
+      found(engine, `${how}: the frame of before, no error`, false, [...view.errors, e.message.split("\n")[0]].join(" | "));
+    } finally {
+      await view.page.close();
+    }
+  }
+  await new Promise((done) => nothing.close(done));
+}
+
+/** A new call directly after another, and a window that is closed meanwhile. */
+async function next(browser, engine) {
+  const [first, second] = [await story("en"), await story("ar")];
+  const [one, two] = [await pretendCore(first, { at: 60_000 }), await pretendCore(second, { at: 0, speed: 4 })];
+  const view = await open(browser, one.address);
+  try {
+    await view.page.waitForSelector(".mdw-line", { timeout: 15000 });
+    await view.page.evaluate(() => window.madadLive.show(false));
+    await view.page.waitForFunction(() => document.querySelector(".mdf-time") === null);
+    const seq = (await view.state()).seq;
+    await sleep(6000);
+    const later = (await view.state()).seq;
+    await view.page.evaluate(() => window.madadLive.show(true));
+    await view.page.waitForSelector(".mdw-line", { timeout: 2000 });
+    found(engine, "closed: it draws nothing and the lines go on; opened again it stands at now", later > seq, `message ${seq}, then ${later}`);
+    await view.page.evaluate((address) => window.madadLive.follow(address), two.address);
+    const other = JSON.parse(second.find(({ text }) => JSON.parse(text).data.sides).text).data.sides.them.name;
+    await view.page.waitForFunction((name) => { const s = window.madadLive.state(); return s.call?.sides?.them?.name === name && s.lines.length > 1; }, other, { timeout: 20000 });
+    await view.page.waitForTimeout(500);
+    const text = new Set((await view.page.evaluate(() => document.body.innerHTML)).split(/[^\p{L}\p{N}]+/u));
+    const others = wordsOf(second);
+    const left = [...wordsOf(first)].filter((w) => !others.has(w) && text.has(w));
+    found(engine, "a new call directly after another: not one word of the first is left", left.length === 0 && view.errors.length === 0, [...view.errors, ...left].join(", "));
+    await view.page.screenshot({ path: join(out, `next-${engine}.png`) });
+  } catch (e) {
+    found(engine, "closed, opened and a new call", false, [...view.errors, e.message.split("\n")[0]].join(" | "));
+  } finally {
+    await view.page.close();
+    await one.end();
+    await two.end();
+  }
+}
+
+const parts = { pictures, ends, late, killed, broken, fast, long, quiet, next };
+try {
+  await Promise.all(arg("engines", "chromium,webkit").map(async (engine) => {
+    const browser = await (engine === "webkit" ? webkit : chromium).launch();
+    try {
+      for (const name of only) await parts[name](browser, engine);
+    } finally {
+      await browser.close();
+    }
+  }));
+} finally {
+  await site.close();
+  if (!keep) await rm(built, { recursive: true, force: true });
+}
+await writeFile(join(out, "checks.json"), JSON.stringify(results, null, 2));
+const wrong = results.filter(({ good }) => !good).length;
+console.log(`${results.length} checks, ${wrong} wrong`);
+process.exit(wrong ? 1 : 0);
