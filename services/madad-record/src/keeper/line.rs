@@ -6,7 +6,7 @@ use serde_json::Value;
 use super::places::{at, fits, overlap, put, units, word_places};
 use super::row::MOST_UNITS;
 use crate::facts;
-use crate::record::{Ear, Fact, Line, Place, RangeEnd, Reading, Side, State};
+use crate::record::{Ear, Fact, Line, Place, RangeEnd, Reading, Side, Sound, State};
 
 /// Section 4.3.
 pub const KINDS: [&str; 17] = [
@@ -176,7 +176,17 @@ pub fn mend(mut fact: Fact, old: Option<&Fact>, line: &Line, shown: &str, lang: 
         }
     }
     let before: Vec<Reading> = old.map(|old| kind_of_readings(old, &kind)).unwrap_or_default();
-    fact.readings = add_readings(&fact, &before, &fact.readings);
+    let news = std::mem::take(&mut fact.readings);
+    fact.readings = add_readings(&fact, &before, &news);
+    // Its place may have taken the words beside it, "ما نقدر" for "ما". A reading that still says only its own word would lose them
+    // as soon as the question stands there.
+    if old.is_some_and(|old| old.in_shown != fact.in_shown) {
+        for reading in &news {
+            if let Some(k) = fact.readings.iter().position(|one| is_same_reading(&fact, one, reading)) {
+                fact.readings[k].text.clone_from(&reading.text);
+            }
+        }
+    }
     let mine = reading_of(&fact)?;
     fact.ears = Some(fact.readings[mine].ears);
     fact.tries = Some(fact.tries.unwrap_or(0).min(3).max(old.and_then(|old| old.tries).unwrap_or(0)));
@@ -185,7 +195,7 @@ pub fn mend(mut fact: Fact, old: Option<&Fact>, line: &Line, shown: &str, lang: 
     let inside = |[from, to]: [u64; 2]| from < to && from >= start && to <= end;
     fact.sound = fact.sound.filter(|sound| inside(*sound)).or(old.and_then(|old| old.sound)).or(Some([start, end]));
 
-    if fact.state == State::Clear && !may_be_clear(&fact, lang) {
+    if fact.state == State::Clear && !may_be_clear(&fact, line, lang) {
         fact.state = State::Held;
     }
     Some(fact)
@@ -203,12 +213,18 @@ fn kind_of_readings(fact: &Fact, kind: &str) -> Vec<Reading> {
     readings
 }
 
+/// Whether the line was hard to hear. Then two ears may well write the same wrong word, so what they agree on gets a quiet check
+/// too. When nobody knows how it sounded, it counts as good.
+pub fn has_bad_sound(line: &Line) -> bool {
+    matches!(line.sound, Some(Sound::Quiet | Sound::Clipped | Sound::Gaps))
+}
+
 /// Whether hearing alone may settle it, without an answer or a tap (section 5): more ears heard it than anything else in its place,
-/// and two of them, or one when it sounds like no other value.
-pub fn may_be_clear(fact: &Fact, lang: &str) -> bool {
+/// and two of them, or one when it sounds like no other value and the line was good to hear.
+pub fn may_be_clear(fact: &Fact, line: &Line, lang: &str) -> bool {
     let (ears, mine) = (fact.ears.unwrap_or(1), reading_of(fact));
     let is_most = fact.readings.iter().enumerate().all(|(k, other)| Some(k) == mine || other.ears < ears);
-    fact.value.is_some() && is_most && (ears >= 2 || facts::sounds_like_no_other(fact, lang))
+    fact.value.is_some() && is_most && (ears >= 2 || (!has_bad_sound(line) && facts::sounds_like_no_other(fact, lang)))
 }
 
 /// Whether it stays clear when our user asked again and nobody heard anything else. An answer or a tap may have settled it, but not

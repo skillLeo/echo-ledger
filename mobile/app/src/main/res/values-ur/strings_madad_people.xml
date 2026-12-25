@@ -88,8 +88,8 @@
     <string name="md_pe_proof">ثبوت دکھائیں</string>
     <string name="md_pe_hear">سنیں</string>
     <string name="md_pe_hear_of">سنیں: %1$s</string>
-    <string name="md_pe_not_here">یہ کال ابھی اس فون کی لائبریری میں نہیں ہے۔</string>
-    <string name="md_pe_no_sound">اس کال کی آواز اب موجود نہیں۔ الفاظ باقی ہیں۔</string>
+    <string name="md_pe_not_here">یہ ابھی اس فون کی لائبریری میں نہیں ہے۔</string>
+    <string name="md_pe_no_sound">آواز اب موجود نہیں۔ الفاظ باقی ہیں۔</string>
     <string name="md_pe_right">درست</string>
     <string name="md_pe_fix">ٹھیک کریں</string>
     <string name="md_pe_not_important">ضروری نہیں</string>
@@ -101,9 +101,88 @@
     <string name="md_pe_not_saved">یہ محفوظ نہیں ہوا۔ دوبارہ کوشش کریں۔</string>
     <string name="md_pe_read_only">اس ورک اسپیس میں آپ صرف پڑھ سکتے ہیں۔</string>
     <string name="md_pe_meanwhile">یہ اس دوران بدل گیا۔ یہ تازہ ترین ہے۔</string>
-    <string name="md_pe_needs_value">ایک واضح قیمت لکھیں، جیسے 4,500۔</string>
+    <string name="md_pe_needs_value">ایک واضح رقم یا نمبر لکھیں، جیسے 4,500۔</string>
     <string name="md_pe_needs_included">لکھیں کہ یہ شامل ہے یا شامل نہیں۔</string>
     <string name="md_pe_needs_day">ایک واضح دن لکھیں، جیسے 15 جنوری۔</string>
+
+    <!-- Teach Madad: add -->
+    <string name="md_pe_teach">Madad کو سکھائیں</string>
+    <string name="md_pe_teach_about">Madad کو %1$s کے بارے میں سکھائیں</string>
+    <string name="md_pe_teach_once">یہ ایک بار کریں۔ اس کے بعد Madad ہر کال سے مزید سیکھتا ہے۔</string>
+    <string name="md_pe_step_add">شامل کریں</string>
+    <string name="md_pe_step_add_about">فائلیں، متن اور پہلے کی کالز</string>
+    <string name="md_pe_step_add_few">کالز اور فائلیں</string>
+    <string name="md_pe_upload">فائلیں اپ لوڈ کریں</string>
+    <string name="md_pe_file_kinds">PDF، Word اور متن کی فائلیں</string>
+    <string name="md_pe_adding">شامل ہو رہا ہے</string>
+    <string name="md_pe_paste">متن پیسٹ کریں</string>
+    <string name="md_pe_paste_about">%1$s کے بارے میں چیٹ، ای میل یا آپ کے نوٹس۔</string>
+    <string name="md_pe_your_text">آپ کا متن</string>
+    <string name="md_pe_text_too_long">یہ متن بہت لمبا ہے۔ اسے دو حصوں میں شامل کریں۔</string>
+    <string name="md_pe_source_call">کال</string>
+    <string name="md_pe_source_note">وائس نوٹ</string>
+    <string name="md_pe_source_text">پیسٹ کیا ہوا متن</string>
+    <string name="md_pe_state_read">پڑھ لیا</string>
+    <string name="md_pe_state_reading">پڑھ رہا ہے</string>
+    <string name="md_pe_state_unread">نہیں پڑھ سکا</string>
+    <string name="md_pe_show_all">سب دکھائیں: %1$s</string>
+
+    <!-- Teach Madad: earlier calls, the price first -->
+    <string name="md_pe_old_about">Madad ان میں قیمتیں، تاریخیں اور وعدے ڈھونڈتا ہے اور اگلی کال میں آپ کو یاد دلاتا ہے۔</string>
+    <string name="md_pe_old_yes">%2$s میں %1$s پڑھیں</string>
+    <string name="md_pe_old_credits">اس کی قیمت آپ کے AI کریڈٹس سے کٹے گی: اس مہینے %1$s باقی ہیں۔</string>
+    <string name="md_pe_old_newest">سب سے نئی کالز پہلے۔ باقی بعد میں پڑھی جا سکتی ہیں۔</string>
+    <string name="md_pe_old_too_little">اس مہینے آپ کے %1$s کے AI کریڈٹس باقی ہیں۔ یہ سب سے نئی کال کے لیے کافی نہیں۔</string>
+    <string name="md_pe_old_dearer">قیمت بدل گئی ہے، اس لیے کچھ نہیں پڑھا گیا۔ یہ نئی قیمت ہے۔</string>
+    <string name="md_pe_old_stopped">روک دیا گیا۔ جو پڑھا جا چکا ہے وہ رہے گا۔</string>
+    <string name="md_pe_old_unsure">کوئی جواب نہیں آیا۔ Madad پہلے دیکھتا ہے کہ کیا یہ پہلے ہی پڑھی جا رہی ہیں۔</string>
+    <string name="md_pe_old_going">پہلے کی کالز پڑھ رہا ہے</string>
+    <string name="md_pe_old_far">%1$s پڑھی گئیں، %2$s انتظار میں</string>
+    <string name="md_pe_old_leave">آپ یہ صفحہ چھوڑ سکتے ہیں۔ اگر آپ روک دیں تو جو پڑھا جا چکا ہے وہ رہے گا۔</string>
+    <string name="md_pe_old_waits_credits">اس مہینے کے AI کریڈٹس ختم ہو گئے۔ نئے کریڈٹس ملنے پر یہ جاری رہیں گی۔</string>
+    <string name="md_pe_old_waits_ai">کالز ابھی پڑھی نہیں جا سکتیں۔ یہ انتظار میں رہیں گی اور دوبارہ کوشش کی جائے گی۔</string>
+    <string name="md_pe_old_stop">روکیں</string>
+    <string name="md_pe_which">ان میں سے آپ کون ہیں؟</string>
+    <string name="md_pe_which_about">جب تک آپ نہ بتائیں، اس کال کی کوئی بات طے شدہ نہیں مانی جائے گی۔</string>
+    <string name="md_pe_which_me">یہ میں ہوں</string>
+    <string name="md_pe_which_me_paid">یہ میں ہوں · %1$s میں دوبارہ پڑھیں</string>
+    <string name="md_pe_which_not">یقین نہیں</string>
+
+    <!-- Teach Madad: check and try -->
+    <string name="md_pe_step_check">چیک کریں</string>
+    <string name="md_pe_step_check_about">Madad کو یہ ملا ہے۔ کیا یہ درست ہے؟</string>
+    <string name="md_pe_all_checked">سب چیک ہو گیا</string>
+    <string name="md_pe_all_checked_about">نئی باتیں اگلی کال کے بعد یہاں آئیں گی۔</string>
+    <string name="md_pe_nothing_found">پہلے کچھ شامل کریں۔ پھر Madad یہاں دکھائے گا کہ اسے کیا ملا۔</string>
+    <string name="md_pe_step_try">آزمائیں</string>
+    <string name="md_pe_step_try_about">دیکھیں کہ کال میں آپ کو کیا ملے گا</string>
+    <string name="md_pe_could_say">%1$s کیا کہہ سکتے ہیں؟</string>
+    <string name="md_pe_looking">Madad دیکھ رہا ہے</string>
+    <string name="md_pe_quiet">سب ٹھیک ہے</string>
+    <string name="md_pe_quiet_about">Madad خاموش رہتا ہے۔ %1$s پر کچھ بتانے کی ضرورت نہیں۔</string>
+    <string name="md_pe_private_rule">نجی ہدایت</string>
+    <string name="md_pe_show">دکھائیں</string>
+    <string name="md_pe_ready">%1$s کے لیے Madad تیار ہے</string>
+    <string name="md_pe_is_reading">Madad پڑھ رہا ہے</string>
+
+    <!-- Teach Madad: what did not work -->
+    <string name="md_pe_why_offline">انٹرنیٹ نہیں چل رہا۔ یہ محفوظ نہیں ہوا۔</string>
+    <string name="md_pe_why_not_checked">Madad ابھی یہ نہیں دیکھ سکا۔ ایک منٹ بعد دوبارہ کوشش کریں۔</string>
+    <string name="md_pe_why_often">تھوڑی دیر میں بہت زیادہ کوششیں ہو گئیں۔ بعد میں دوبارہ کوشش کریں۔</string>
+    <string name="md_pe_why_off">یہ فی الحال بند ہے۔</string>
+    <string name="md_pe_why_plan">آپ کے پلان میں یہ شامل نہیں۔</string>
+    <string name="md_pe_why_paused">یہ ابھی رکا ہوا ہے۔ بعد میں دوبارہ کوشش کریں۔</string>
+    <string name="md_pe_why_price">قیمت بدل گئی ہے، اس لیے کچھ نہیں پڑھا گیا۔ پہلے نئی قیمت دیکھیں۔</string>
+    <string name="md_pe_why_busy">یہ کالز تیار کی جا رہی ہیں۔ تھوڑی دیر میں دوبارہ کوشش کریں۔</string>
+    <string name="md_pe_why_being_read">یہ کال ابھی پڑھی جا رہی ہے۔ مکمل ہونے پر دوبارہ جواب دیں۔</string>
+    <string name="md_pe_why_voice">اس دوران یہ کال بدل گئی ہے۔ دوبارہ دیکھیں۔</string>
+    <string name="md_pe_why_notes_off">اس پروجیکٹ کے لیے AI نوٹس بند ہیں۔ اس کی کالز پڑھنے کے لیے انہیں آن کریں۔</string>
+    <string name="md_pe_why_ai">کالز ابھی پڑھی نہیں جا سکتیں۔</string>
+    <string name="md_pe_why_credits">اس مہینے کے AI کریڈٹس ختم ہو گئے۔</string>
+    <string name="md_pe_why_storage">اسٹوریج بھر گئی ہے۔ پہلے جگہ بنائیں۔</string>
+    <string name="md_pe_why_kind">صرف PDF، Word (.docx)، ٹیکسٹ اور Markdown فائلیں شامل کی جا سکتی ہیں۔</string>
+    <string name="md_pe_why_large">یہ فائل بہت بڑی ہے۔</string>
+    <string name="md_pe_why_file">یہ فائل نہیں کھل سکی۔</string>
 
     <!-- Numbers -->
     <plurals name="md_pe_calls">
@@ -137,5 +216,29 @@
     <plurals name="md_pe_times">
         <item quantity="one">%1$s بار وعدہ</item>
         <item quantity="other">%1$s بار وعدہ</item>
+    </plurals>
+    <plurals name="md_pe_minutes">
+        <item quantity="one">%1$s منٹ</item>
+        <item quantity="other">%1$s منٹ</item>
+    </plurals>
+    <plurals name="md_pe_old_calls">
+        <item quantity="one">پہلے کی %1$s کال پڑھنی باقی ہے</item>
+        <item quantity="other">پہلے کی %1$s کالز پڑھنی باقی ہیں</item>
+    </plurals>
+    <plurals name="md_pe_old_done">
+        <item quantity="one">پہلے کی %1$s کال پڑھ لی ہے</item>
+        <item quantity="other">پہلے کی %1$s کالز پڑھ لی ہیں</item>
+    </plurals>
+    <plurals name="md_pe_old_refused">
+        <item quantity="one">%1$s کال پڑھی نہیں جا سکی: AI نے اس کے الفاظ قبول نہیں کیے۔</item>
+        <item quantity="other">%1$s کالز پڑھی نہیں جا سکیں: AI نے ان کے الفاظ قبول نہیں کیے۔</item>
+    </plurals>
+    <plurals name="md_pe_old_try_again">
+        <item quantity="one">%1$s کال پڑھی نہیں جا سکی۔ آپ دوبارہ کوشش کر سکتے ہیں۔</item>
+        <item quantity="other">%1$s کالز پڑھی نہیں جا سکیں۔ آپ دوبارہ کوشش کر سکتے ہیں۔</item>
+    </plurals>
+    <plurals name="md_pe_old_left_out">
+        <item quantity="one">%1$s اپ لوڈ کی گئی ریکارڈنگ شامل نہیں، کیونکہ اس کا دن معلوم نہیں۔</item>
+        <item quantity="other">%1$s اپ لوڈ کی گئی ریکارڈنگز شامل نہیں، کیونکہ ان کا دن معلوم نہیں۔</item>
     </plurals>
 </resources>

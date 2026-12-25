@@ -1,7 +1,9 @@
 # The Madad crates (services/madad-*) on Linux, as the relay runs them: every test, clippy with warnings as errors, and
 # the speed test of a crate that has one (tests/speed.rs, a release build), and the call of three hours of one that has it
-# (tests/long.rs, too). A new crate needs nothing here: every folder with that name and a Cargo.toml is found and gets its
-# own job. No secrets, and no real engine is called.
+# (tests/long.rs, too). A new crate needs nothing here: every folder with that name and a Cargo.toml is found. No secrets,
+# and no real engine is called.
+# The push of a working branch tests the crates it changes and those built with them, several on one machine; madad/main,
+# a joined branch (ci/…, madad/ci-…) and a run by hand test every crate (.github/scripts/madad-crates.sh).
 # Push your branch instead of running cargo test and clippy on a shared Mac: the answer is here in a few minutes.
 # Once a night, and never on a push: the ten thousand random runs of "listen again". GitHub starts a schedule only for the
 # default branch; on another one by hand: gh workflow run madad-crates.yml --ref <branch> -f night=true
@@ -9,11 +11,21 @@ name: Madad crates
 
 on:
   push:
-    # Branch pushes run only when one of the crates or this file changed.
+    # Branch pushes run only when one of the crates, this file or a file outside of the crates that they read changed (the
+    # same files as in madad-crates.sh).
     branches: ['**']
     paths:
       - 'services/madad-*/**'
       - '.github/workflows/madad-crates.yml'
+      - '.github/scripts/*-crate*.sh'
+      - 'tools/madad-pretend-call/**'
+      - 'tools/madad-pretend-engines/**'
+      - 'docs/madad-samples/**'
+      - 'docs/MADAD_CONTRACT.md'
+      - 'docs/MADAD_PACK.md'
+      - 'desktop/src/lib/devanagari.ts'
+      - 'desktop/src/lib/devanagari.test.ts'
+      - 'web/resources/madad/facts/**'
   schedule:
     - cron: '17 21 * * *'
   workflow_dispatch:
@@ -41,52 +53,60 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
-      crates: ${{ steps.list.outputs.crates }}
+      groups: ${{ steps.list.outputs.groups }}
     steps:
+      # Every branch's commits, to find where this one left the others, and the files without the big folders that no crate
+      # reads.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
           filter: blob:none
+          sparse-checkout: |
+            /services/
+            /.github/
+          sparse-checkout-cone-mode: false
           persist-credentials: false
 
-      # No crate at all is a mistake in this file or a folder that was renamed, not a green run.
-      # GitHub compares a new branch's first push with main, which has no crate, so every new branch would start them
-      # all. This asks what changed since the branch left madad/main instead: nothing of a crate, nothing to run.
+      # GitHub compares a new branch's first push with v1.1, which has no crate, so every new branch would start them all.
+      # The script asks what the branch itself changed instead: nothing of a crate, nothing to run.
       - name: List them
         id: list
         env:
-          ALWAYS: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/madad/main' }}
+          ALL: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/madad/main' || startsWith(github.ref, 'refs/heads/ci/') || startsWith(github.ref, 'refs/heads/madad/ci-') }}
         run: |
           set -eu
-          crates=$(find services -mindepth 2 -maxdepth 2 -path 'services/madad-*/Cargo.toml' -printf '%h\n' | sort | jq -Rnc '[inputs]')
-          echo "$crates"
-          test "$crates" != '[]'
           if [ "$NIGHT" = true ]; then
-            crates='["services/madad-engines"]'
-          elif [ "$ALWAYS" != true ] && base=$(git merge-base HEAD origin/madad/main) &&
-            git diff --quiet "$base" HEAD -- 'services/madad-*' .github/workflows/madad-crates.yml; then
-            echo "No crate changed since the branch left madad/main at $base."
-            crates='[]'
+            groups='[{"name":"madad-engines","crates":"madad-engines"}]'
+          else
+            groups=$(bash .github/scripts/madad-crates.sh)
           fi
-          echo "crates=$crates" >> "$GITHUB_OUTPUT"
+          echo "$groups"
+          echo "groups=$groups" >> "$GITHUB_OUTPUT"
 
   crate:
-    name: ${{ matrix.crate }}
+    name: ${{ matrix.group.name }}
     needs: find
-    if: needs.find.outputs.crates != '[]'
+    if: needs.find.outputs.groups != '[]'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
-      # Every crate gives its own result, also when another one fails.
+      # Every crate gives its own result, also when another one fails: in its group each step names the ones that did.
       fail-fast: false
       matrix:
-        crate: ${{ fromJSON(needs.find.outputs.crates) }}
-    defaults:
-      run:
-        working-directory: ${{ matrix.crate }}
+        group: ${{ fromJSON(needs.find.outputs.groups) }}
+    env:
+      CRATES: ${{ matrix.group.crates || matrix.crate }}
     steps:
+      # Without the big folders that no crate reads: they took most of the checkout's 20 seconds.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          sparse-checkout: |
+            /*
+            !/docs/design/
+            !/docs/v2/
+            !/docs/qa/
+            !/mobile/
+          sparse-checkout-cone-mode: false
           persist-credentials: false
 
       # Rust is pinned, not "stable": see relay.yml (desktop/src/ciWorkflows.test.ts holds every workflow alike).
@@ -95,9 +115,8 @@ jobs:
           toolchain: 1.99.1
           components: clippy
 
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: ${{ matrix.crate }} -> target
+      # No cache: a branch cannot read another working branch's, so a card's first push never found one, and 66 of them
+      # (3 GB of the 10 that GitHub keeps) pushed out the desktop core's, which saves minutes.
 
       # Every test file runs even when one fails (cargo stops at the first by default). The record of a call plays a thousand
       # made-up calls whose results come late, twice, in another order or never (tests/storm.rs), always the same ones, so a
@@ -106,23 +125,24 @@ jobs:
         if: ${{ env.NIGHT != 'true' }}
         env:
           MADAD_STORMS: '1000'
-        run: cargo test --locked --no-fail-fast
+        run: bash .github/scripts/each-crate.sh cargo test --locked --no-fail-fast
 
       - name: Clippy
         if: ${{ !cancelled() && env.NIGHT != 'true' }}
-        run: cargo clippy --locked --all-targets -- -D warnings
+        run: bash .github/scripts/each-crate.sh cargo clippy --locked --all-targets -- -D warnings
 
       - name: Speed
         if: ${{ !cancelled() && env.NIGHT != 'true' }}
-        run: if [ -f tests/speed.rs ]; then cargo test --locked --release --test speed -- --ignored --nocapture; fi
+        run: bash .github/scripts/each-crate.sh --with tests/speed.rs cargo test --locked --release --test speed -- --ignored --nocapture
 
       - name: Three hours
         if: ${{ !cancelled() && env.NIGHT != 'true' }}
-        run: if [ -f tests/long.rs ]; then cargo test --locked --release --test long -- --nocapture; fi
+        run: bash .github/scripts/each-crate.sh --with tests/long.rs cargo test --locked --release --test long -- --nocapture
 
       # The run's number is there for the test as a seed, so a night can be repeated. A renamed test is red, not "0 passed".
       - name: Ten thousand random runs
         if: ${{ env.NIGHT == 'true' }}
+        working-directory: services/madad-engines
         env:
           MADAD_SEED: ${{ github.run_number }}
         run: |

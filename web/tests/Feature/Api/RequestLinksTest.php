@@ -374,6 +374,16 @@ describe('the page', function () {
             ->toContain('res.status < 500')->toContain('The server could not finish this file now.');
     });
 
+    it('gives a refusal a line of its own on a phone, and starts a file\'s name where the page does', function () {
+        $page = (string) visitor($this)->get(parse_url(requestLink($this)['url'], PHP_URL_PATH))->assertOk()->getContent();
+
+        // Beside "Only sound and video files are taken here." the name "Price list 2027.exe" had room for five letters.
+        expect($page)->toContain('@media (max-width: 480px) { .uploads .state.bad { grid-column: 1 / -1; text-align: start; } }')
+            // An Urdu name (dir=auto) on an English page: at the left, not against the words after it.
+            ->toContain('.uploads .name { overflow-wrap: anywhere; text-align: left; }')
+            ->toContain('[dir="rtl"] .uploads .name { text-align: right; }');
+    });
+
     it('has the page say a full account takes no more files, not that the server has trouble (since STO-B 507)', function () {
         $page = (string) visitor($this)->get(parse_url(requestLink($this)['url'], PHP_URL_PATH))->assertOk()->getContent();
         // Since the page reads in the visitor's language, a refusal is said by resources/js/request-files-core.cjs (inlined,

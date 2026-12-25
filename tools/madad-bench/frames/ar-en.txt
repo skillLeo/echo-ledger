@@ -35,6 +35,32 @@
 الـ quote من {name} هو {en:amount}. | The quote from {name} is {amount}.
 الـ office في {place}. | The office is in {place}.
 الـ contract مع {en:company}. | The contract is with {company}.
+# round 4: new wording, with limits ("not more than", "at least"), "nobody", "without", today and tomorrow, months
+للـ car [مو|not] أكثر من {en:amount}. | [Not|not] more than {amount} for the car.
+الـ minimum {en:number} كرسي. | The minimum is {number} chairs.
+الـ maximum عندي {amount}. | My maximum is {amount}.
+الـ shipment توصل {en:day}، [مب|not] قبل. | The shipment arrives {day}, [not|not] before.
+نتقابل {day} في الـ office الساعة {time}. | We meet {day} at the office at {time}.
+الـ opening في {en:month}. | The opening is in {month}.
+على الـ cash لك discount {en:percent}. | With cash you get a discount of {percent}.
+هذا الـ price {amount} [بدون|not] installation. | This price is {amount} [without|not] installation.
+الـ flight توصل {en:date} الساعة {time}. | The flight arrives on {date} at {time}.
+الـ payment [ما|not] وصلت، كانت {en:amount}. | The payment has [not|not] arrived, it was {amount}.
+نوقع الـ agreement {day}. | We sign the agreement {day}.
+سجل الـ booking number {en:code}. | Write down the booking number {code}.
+الـ salary {en:amount} [بالشهر|per:month] مع السكن. | The salary is {amount} [a month|per:month] with housing.
+بعد {duration} الـ rent يزيد {en:percent}. | After {duration} the rent goes up by {percent}.
+{name} [ما|not] سوى approve على {en:amount}. | {name} did [not|not] approve {amount}.
+[مو|not] {name}، {name2} يسوي الـ sign. | [Not|not] {name}, {name2} will sign.
+{company} يبون الـ delivery قبل {en:date}. | {company} want the delivery before {date}.
+الـ event في {place} يوم {en:weekday}. | The event is in {place} on {weekday}.
+[لا|not] تعطي {name} advance أكثر من {amount}. | Do [not|not] give {name} more than {amount} in advance.
+الـ AC عليه warranty {en:duration} والتركيب {amount}. | The AC has a warranty of {duration}, and the fitting is {amount}.
+الـ rate كان {amount} والحين {en:amount}. | The rate was {amount}, and now it is {amount}.
+الـ remaining {amount} ندفعها في الـ meeting الجاي. | We pay the remaining {amount} in the next meeting.
+الـ appointment يوم {en:weekday} الساعة {time}، [لا|not] تتأخر. | The appointment is on {weekday} at {time}, do [not|not] be late.
+الـ stock فيه بس {en:number} قطعة. | There are only {number} pieces in stock.
+[محد|not] قال لي إن الـ fees {en:amount}. | [Nobody|not] told me that the fees are {amount}.
 # ordinary
 الـ design حلو. | The design is nice.
 سوي screen share لو سمحت. | Please share the screen.
@@ -44,3 +70,9 @@
 الـ client مبسوط. | The client is happy.
 خلنا نتكلم عن الـ logo. | Let us talk about the logo.
 ارفع الـ photos على الـ drive. | Upload the photos to the drive.
+# round 4
+الـ sound الحين أحسن. | The sound is better now.
+الـ driver قريب من البيت. | The driver is close to the house.
+افتح الـ message واقراها. | Open the message and read it.
+ألوان الـ photos الجديدة حلوة. | The colours of the new photos are nice.
+الـ dinner كان طيب. | The dinner was good.

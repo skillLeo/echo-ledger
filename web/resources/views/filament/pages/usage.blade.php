@@ -67,7 +67,7 @@
                     </div>
                 </div>
             @endforeach
-            <div style="font-size:.75rem;color:var(--text-muted)">
+            <div class="el-usage-note" style="font-size:.75rem;color:var(--text-muted)">
                 {{ __('Owners get a notification at :warn% and at 100%. At the limit, live captions and new transcripts stop until the limit is raised or the month ends.', ['warn' => $server['warn_at_percent'] ?? 80]) }}
                 @if ($settingsUrl)
                     <a href="{{ $settingsUrl }}" style="text-decoration:underline">{{ __('Change limits and rates in Settings') }}</a>

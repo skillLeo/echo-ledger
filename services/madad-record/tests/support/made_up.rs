@@ -497,7 +497,7 @@ impl Relay for Others {
                 };
                 let slowest = if random.chance(80) { 1_200 } else { 4_000 };
                 let after = random.from(150, slowest);
-                let input = madad_record::input::Translated { line_id: job.line_id.clone(), made_from: job.text.clone(), text };
+                let input = madad_record::input::Translated { line_id: job.line_id.clone(), made_from: job.text.clone(), text, again: Some(job.again) };
                 vec![(after, Input::Translation(input))]
             }
             Job::ListenAgain(job) if !job.fact.readings.is_empty() && random.chance(80) => {

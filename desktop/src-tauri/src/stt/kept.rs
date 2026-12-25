@@ -8,9 +8,11 @@
 //! sound it gets.
 
 use std::collections::VecDeque;
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
+use madad_ear::line_sound::LineSounds;
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 
 use super::handover::{BYTES_PER_MS, Timeline};
@@ -98,13 +100,19 @@ impl Side {
 pub struct Kept {
     recording: String,
     sides: Mutex<[Side; 2]>,
+    sounds: Option<Arc<LineSounds>>,
 }
 
 impl Kept {
     /// For `recording`, `at_ms` into it.
     pub fn new(recording: &str, at_ms: u64) -> Self {
         let side = || Side { from: bytes_of(Duration::from_millis(at_ms)), ..Side::default() };
-        Self { recording: recording.to_string(), sides: Mutex::new([side(), side()]) }
+        Self { recording: recording.to_string(), sides: Mutex::new([side(), side()]), sounds: None }
+    }
+
+    /// The same, and all sound that passes is measured for the lines of the recording.
+    pub fn measured_by(self, sounds: Arc<LineSounds>) -> Self {
+        Self { sounds: Some(sounds), ..self }
     }
 
     pub fn recording(&self) -> &str {
@@ -128,14 +136,20 @@ impl Kept {
     /// later than it was asked for: the recorder says where, before the first sound.
     pub fn sink(self: &Arc<Self>, channel: Channel, input: UnboundedSender<Vec<u8>>) -> LiveSink {
         let kept = self.clone();
-        LiveSink { to: input, begins: Some(Arc::new(move |ms| kept.begins_at(channel, ms))) }
+        LiveSink {
+            to: input,
+            begins: Some(Arc::new(move |ms, behind| kept.begins_at(channel, ms, behind))),
+            since: None,
+            // What a next stream needs is kept here: the capture keeps nothing beside it.
+            listens: Some(Arc::new(AtomicBool::new(false))),
+        }
     }
 
-    fn begins_at(&self, channel: Channel, ms: u64) {
+    fn begins_at(&self, channel: Channel, ms: u64, behind_ms: u64) {
         let side = &mut self.sides()[channel.index()];
         side.from = bytes_of(Duration::from_millis(ms));
         if let Some(clock) = &side.clock {
-            clock.begins_at(ms);
+            clock.begins_at(ms, behind_ms);
         }
     }
 
@@ -146,6 +160,11 @@ impl Kept {
     /// The next sound of `channel`. Not `listening` (captions are off): it goes to the run, which keeps it from its engine
     /// (its gate), and nothing of it or before it is kept.
     pub fn push(&self, channel: Channel, chunk: Vec<u8>, listening: bool) {
+        if let Some(sounds) = &self.sounds {
+            // Before the engine has it, so that a line never ends first. Without the lock, which the recorder may wait for.
+            let at = self.sides()[channel.index()].end();
+            sounds.push(channel, at as u64 / 2, chunk.as_chunks().0.iter().map(|sample| i16::from_le_bytes(*sample)));
+        }
         let side = &mut self.sides()[channel.index()];
         if let Some(to) = &side.to
             && to.send(chunk.clone()).is_err()

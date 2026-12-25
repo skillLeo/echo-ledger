@@ -1,6 +1,6 @@
 {
  "version": 1,
- "about": "Every way to say a 'not', with its opposite: Gulf, Egyptian and standard Arabic, Urdu, Roman Urdu and English, also run together as in fast speech ('موموافق'). Each `no` of one language is a right translation of each `no` of another one, as far as its 'not' goes, and a wrong one of each `yes`. All sentences are invented.",
+ "about": "Every way to say a 'not', with its opposite: Gulf, Egyptian and standard Arabic, Urdu, Roman Urdu and English, also run together as in fast speech ('موموافق'). Each `no` of one language is a right translation of each `no` of another one, as far as its 'not' goes, and a wrong one of each `yes`. `later`: what has not happened yet, so it is no translation of a `yes` that has. All sentences are invented.",
  "needs_native_check": true,
  "rows": [
   {"id": "agree",
@@ -65,7 +65,8 @@
    "yes": {"en": ["He paid", "He has paid", "He did pay", "He will pay"],
      "ar": ["دفع", "يدفع", "راح يدفع", "سيدفع", "هيدفع"],
      "ur": ["اس نے ادائیگی کی", "اس نے پیسے دیے", "وہ ادائیگی کرے گا"],
-     "ur-Latn": ["us ne paise diye", "wo paise dega"]}},
+     "ur-Latn": ["us ne paise diye", "wo paise dega"]},
+   "later": ["He will pay", "يدفع", "راح يدفع", "سيدفع", "هيدفع", "وہ ادائیگی کرے گا", "wo paise dega"]},
   {"id": "available",
    "no": {"en": ["The device is not available", "The device is unavailable", "The device isn't available"],
      "ar": ["الجهاز غير متوفر", "الجهاز غيرمتوفر", "الجهاز مو متوفر", "الجهاز مش متوفر"],

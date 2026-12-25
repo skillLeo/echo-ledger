@@ -6,8 +6,9 @@
 # keeps the microphone, system audio and Screen Recording for the pinned certificate's app only, and gives any other
 # build silent buffers while EchoLedger still thinks it may record. CI checks its own builds' signatures in their own step
 # (branch builds are ad hoc on purpose), so there GITHUB_ACTIONS=true skips this.
-# A third argument is handed to the app: --call-window runs the call window's own test (overlay/call) instead.
-#   sh desktop/scripts/smoke-mac.sh path/to/EchoLedger.app [seconds] [--call-window]
+# The words of a third argument are handed to the app: --call-window runs the call window's own test (overlay/call) instead,
+# and with '--stands 60 --words 3000' behind it that window is measured (src-tauri/src/smoke/words.rs).
+#   sh desktop/scripts/smoke-mac.sh path/to/EchoLedger.app [seconds] ['--call-window ...']
 set -u
 APP=${1:?usage: smoke-mac.sh path/to/EchoLedger.app [seconds]}
 LIMIT=${2:-180}
@@ -27,7 +28,8 @@ fi
 mkdir -p "$REPORTS"
 ls -1 "$REPORTS" | sort > "$WORK/before"
 
-"$BINARY" --smoke-test ${MORE:+"$MORE"} > "$WORK/log" 2>&1 &
+# shellcheck disable=SC2086 # several words
+"$BINARY" --smoke-test $MORE > "$WORK/log" 2>&1 &
 PID=$!
 WAITED=0
 while kill -0 "$PID" 2>/dev/null; do
@@ -45,8 +47,15 @@ wait "$PID"
 CODE=$?
 cat "$WORK/log"
 
-# The crash reporter writes a moment after the process died.
+# The crash reporter writes a moment after the process died. After an abort (134) or another signal it says where, so it
+# is waited for longer.
 sleep 5
+WAITED_FOR_REPORT=5
+while [ "$CODE" -gt 128 ] && [ "$WAITED_FOR_REPORT" -lt "${REPORT_LIMIT:-60}" ]; do
+  ls -1 "$REPORTS" | sort | comm -13 "$WORK/before" - | grep -qiE 'echoledger' && break
+  sleep 5
+  WAITED_FOR_REPORT=$((WAITED_FOR_REPORT + 5))
+done
 ls -1 "$REPORTS" | sort > "$WORK/after"
 CRASHES=$(comm -13 "$WORK/before" "$WORK/after" | grep -iE 'echoledger' || true)
 if [ -n "$CRASHES" ]; then

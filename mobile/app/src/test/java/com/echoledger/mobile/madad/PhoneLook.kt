@@ -17,7 +17,8 @@ internal class PhoneLook(
     val call: CallNow,
     val around: CallAround,
     val dark: Boolean = true,
-    val scale: Float = 1f
+    val scale: Float = 1f,
+    val picker: CallPicker? = null
 ) {
     override fun toString() = "$name, $language, ${percent()} %"
 
@@ -37,7 +38,7 @@ internal fun Drawn(look: PhoneLook) {
     val config = Configuration(LocalConfiguration.current).apply { fontScale = look.scale }
     val density = Density(LocalContext.current.createConfigurationContext(config))
     CompositionLocalProvider(LocalDensity provides density, LocalConfiguration provides config) {
-        CallTheme(look.language, look.dark) { CallScreen(look.call, look.around, EVERYTHING) }
+        CallTheme(look.language, look.dark) { CallScreen(look.call, look.around, EVERYTHING, picker = look.picker) }
     }
 }
 

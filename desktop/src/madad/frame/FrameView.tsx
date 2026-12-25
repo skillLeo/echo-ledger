@@ -13,17 +13,29 @@ import { menuProps } from "./menuText";
 import { PopUp } from "./PopUp";
 import { PRIVACY, type PrivacyKind } from "./privacy";
 import { frameSize, sameSize, type FrameSize } from "./size";
+import { SwitchedOff, type VoicesOff } from "./SwitchedOff";
 
 /** The core's call.state, with "after" and "ended" shown alike. */
 export type Moment = "before" | "live" | "paused" | "after";
 export type Layout = "split" | "column" | "focus";
 export type PanelTab = "file" | "agreed" | "ask";
 
+/** The tools that open something over their button. */
+export type Tool = "languages" | "look_at_screen";
+const TOOLS: readonly string[] = ["languages", "look_at_screen"] satisfies Tool[];
+
 /** What a press reports. The page connects them. */
 export type FrameAction =
   | "file" | "adjust" | "small_bar" | "bigger" | "whole_window" | "close"
   | "your_voice" | "their_voice" | "languages" | "captions" | "look_at_screen" | "mark" | "read_back"
   | "start" | "pause" | "resume" | "stop" | "open_recording" | "done";
+
+/** What came of a press in the bottom bar, in a line over it. */
+export interface Said {
+  text: string;
+  /** It did not work. */
+  bad?: boolean;
+}
 
 export interface FrameViewProps {
   lang: WindowLang;
@@ -41,6 +53,13 @@ export interface FrameViewProps {
   onAction: (action: FrameAction) => void;
   /** The presses that do something so far. The others stay in their place, grey, and say that they do not work yet. Left out: all do. */
   works?: readonly FrameAction[];
+  /** Why a press that works cannot do anything now, said by whoever does its work. */
+  whyNot?: Partial<Record<FrameAction, string | null>>;
+  /** What opens over a tool's button. `onClose` is given where it covers the page. */
+  popUps?: Partial<Record<Tool, (as: { close: () => void; onClose: (() => void) | null }) => ReactNode>>;
+  /** The press that nothing has answered yet. */
+  busy?: FrameAction | null;
+  said?: Said | null;
   /** Why the call cannot start yet, when that is up to the people in it. Null or left out: nothing stands in its way. */
   startReason?: string | null;
   /** The call is read only: nothing of it is saved. Then nothing here says that it is recorded, and what needs a saved call is off. */
@@ -48,6 +67,8 @@ export interface FrameViewProps {
   /** After a call: it has no recording that could be opened, so there is no button for one. */
   noRecording?: boolean;
   captionsOn: boolean;
+  /** Null or left out: not known, or nobody can switch a voice here. */
+  voicesOff?: VoicesOff | null;
   /** Who speaks now, for the bars beside the voices. */
   talking?: "me" | "them" | null;
   /** Back after a crash, before the lines are here again. */
@@ -67,6 +88,8 @@ export interface FrameViewProps {
   tabs?: readonly PanelTab[];
   /** An opened proof. It takes the place of the panel's page, over the window where no panel stands, until it is closed. */
   proof?: { id: string; label: string; body: ReactNode; onClose: () => void } | null;
+  /** What a tool has to say of itself, for a moment. A press on it opens the languages. */
+  news?: ((open: () => void) => ReactNode) | null;
   /** Beside the privacy sign. */
   signs?: ReactNode;
   /** In place of the bottom bar, for a page that only follows a call and has nothing to press for it. */
@@ -96,13 +119,17 @@ const TABS: { tab: PanelTab; name: WordKey; empty: WordKey }[] = [
 const STATE: Record<Moment, WordKey> = { before: "L.none", live: "L.rec", paused: "L.paused", after: "L.ended" };
 const stateWord = (moment: Moment, keepsNothing?: boolean): WordKey => (keepsNothing && moment === "live" ? "readOnly.name" : STATE[moment]);
 /** What needs a call that is saved. */
-const NEEDS_SAVED: readonly FrameAction[] = ["look_at_screen", "mark", "read_back"];
+const NEEDS_SAVED: readonly FrameAction[] = ["languages", "look_at_screen", "mark", "read_back"];
+/** Why a call that is read only has no use for this press: it is off in it, or without the captions there is nothing to read. */
+const offHere = (action: FrameAction, { lang, keepsNothing }: Pick<FrameViewProps, "lang" | "keepsNothing">) =>
+  !keepsNothing ? null : NEEDS_SAVED.includes(action) ? word("readOnly.offHere", lang) : action === "captions" ? word("readOnly.captions", lang) : null;
 /** Why a press cannot do anything now, or null. */
-const notYet = (action: FrameAction, { works, lang, keepsNothing }: Pick<FrameViewProps, "works" | "lang" | "keepsNothing">) =>
-  keepsNothing && NEEDS_SAVED.includes(action) ? word("readOnly.offHere", lang) : !works || works.includes(action) ? null : word("after.notYet", lang);
+const notYet = (action: FrameAction, { works, lang, keepsNothing, whyNot }: Pick<FrameViewProps, "works" | "lang" | "keepsNothing" | "whyNot">) =>
+  offHere(action, { lang, keepsNothing }) ?? (!works || works.includes(action) ? whyNot?.[action] ?? null : word("after.notYet", lang));
 const CLOSE: Record<Moment, WordKey> = { before: "window.close", live: "L.close", paused: "window.closeWhilePaused", after: "window.close" };
 /** The words of a call that is read only live in this window alone, so with the window the listening ends. */
-const closeWord = (moment: Moment, keepsNothing?: boolean): WordKey => (keepsNothing && (moment === "live" || moment === "paused") ? "readOnly.close" : CLOSE[moment]);
+const endsWithWindow = (moment: Moment, keepsNothing?: boolean) => !!keepsNothing && (moment === "live" || moment === "paused");
+const closeWord = (moment: Moment, keepsNothing?: boolean): WordKey => (endsWithWindow(moment, keepsNothing) ? "readOnly.close" : CLOSE[moment]);
 
 function useFrameSize(sideView: boolean | null) {
   const box = useRef<HTMLDivElement>(null);
@@ -146,12 +173,13 @@ export function FrameView(props: FrameViewProps) {
   const [box, size] = useFrameSize(props.sideView ?? null);
   const [panelOpen, setPanelOpen] = useState(false);
   const [tab, setTab] = useState<PanelTab>("file");
-  /** One of the two at a time. */
-  const [open, setOpen] = useState<"adjust" | "file" | null>(null);
+  /** One at a time. */
+  const [open, setOpen] = useState<Opened>(null);
   const panelButton = useRef<HTMLSpanElement>(null);
   /** Where Adjust was opened from: the top bar, More, or the side view's own button. */
   const adjustFrom = useRef<HTMLSpanElement>(null);
   const fileFrom = useRef<HTMLSpanElement>(null);
+  const toolsFrom = { languages: useRef<HTMLSpanElement>(null), look_at_screen: useRef<HTMLSpanElement>(null) };
   const panelId = useId();
   const popId = useId();
   useQuietTips(box);
@@ -172,12 +200,16 @@ export function FrameView(props: FrameViewProps) {
   /** Beside the call and in a low window the room is small: before it, the page needs what empty places would take. */
   const waits = moment === "before" && (Boolean(size.side) || size.strip === "row") && !strip;
   const onAction = (action: FrameAction) => {
-    if ((action === "adjust" && adjust) || (action === "file" && picker)) setOpen(open === action ? null : action);
+    if ((action === "adjust" && adjust) || (action === "file" && picker) || (isTool(action) && props.popUps?.[action])) setOpen(open === action ? null : action);
     props.onAction(action);
   };
   const close = () => setOpen(null);
-  const shared = { ...props, onAction, opened: open, adjustFrom, fileFrom };
+  const tool = open !== null && isTool(open) ? open : null;
+  // Its button has gone, or cannot be pressed any more: so has what it opened.
+  if (tool && (moment === "after" || !props.popUps?.[tool] || notYet(tool, props))) setOpen(null);
+  const shared = { ...props, onAction, opened: open, adjustFrom, fileFrom, toolsFrom };
   const overOpen = hasPanel && panelOpen;
+  const news = props.news && moment === "live" && tool !== "languages" ? <span className="mdf-strip-note" role="status">{props.news(() => onAction("languages"))}</span> : null;
   const body = (
     <>
       {(beside || overOpen) && (
@@ -208,17 +240,20 @@ export function FrameView(props: FrameViewProps) {
             {typeof children === "function" ? children(size, () => setOpen("file")) : children}
             {props.catchingUp && <p className="mdf-notice" role="status">{w(props.keepsNothing ? "readOnly.back" : "window.crashed")}</p>}
           </main>
+          {(moment === "live" || moment === "paused") && props.foot === undefined && (
+            <SwitchedOff lang={lang} them={props.them || w("before.they")} voicesOff={props.voicesOff ?? null} captionsOff={moment === "live" && !props.captionsOn && !notYet("captions", props)} recorded={moment === "live" && !props.keepsNothing} onTurnOn={onAction} />
+          )}
           {(stripOpen || !size.side) && !waits && (
             <section className="mdf-strip" aria-label={assistant}>
               {!size.side && (
                 <div className="mdf-strip-head">
                   <span className="mdf-assistant"><AssistantMark /><bdi>{assistant}</bdi></span>
-                  {moment === "paused" ? <span className="mdf-strip-note" role="status">{w(props.keepsNothing ? "readOnly.paused" : "window.pausedStrip")}</span> : null}
+                  {moment === "paused" ? <span className="mdf-strip-note" role="status">{w(props.keepsNothing ? "readOnly.paused" : "window.pausedStrip")}</span> : news}
                   {stripHead}
                 </div>
               )}
               {/* In the side view it can scroll, so the keyboard has to reach it also when no button stands in it. */}
-              {stripOpen && <div className="mdf-strip-cards" {...(size.side ? { tabIndex: 0, role: "group", "aria-label": assistant } : {})}>{strip?.(size.strip) ?? <EmptyStrip lang={lang} as={size.strip} />}</div>}
+              {stripOpen && <div className="mdf-strip-cards" {...(size.side ? { tabIndex: 0, role: "group", "aria-label": assistant } : {})}>{size.side && news}{strip?.(size.strip) ?? <EmptyStrip lang={lang} as={size.strip} />}</div>}
             </section>
           )}
         </div>
@@ -231,6 +266,9 @@ export function FrameView(props: FrameViewProps) {
         <PopUp id={popId} label={w("L.adjT")} from={adjustFrom} onClose={close} className="mdf-over mdf-adjust-panel">{adjust({ onClose: size.stacked ? close : null, side: size.side !== null })}</PopUp>
       )}
       {open === "file" && picker && <PopUp id={popId} label={w("L.pickT")} from={fileFrom} onClose={close} className="mdf-over mdf-picker">{picker(close)}</PopUp>}
+      {tool && props.popUps?.[tool] && (
+        <PopUp key={tool} id={popId} label={w(tool === "languages" ? "bar.2" : "bar.5")} from={stacked ? adjustFrom : toolsFrom[tool]} onClose={close} className="mdf-over mdf-tool">{props.popUps[tool]({ close, onClose: size.stacked ? close : null })}</PopUp>
+      )}
       <span className="mdf-edge" aria-hidden="true" />
     </div>
   );
@@ -304,11 +342,15 @@ export const Hold = ({ icon, name, about }: { icon: FrameIconName; name: string;
   </div>
 );
 
+type Opened = "adjust" | "file" | Tool | null;
+const isTool = (action: string): action is Tool => TOOLS.includes(action);
+
 /** What the bars get beside the frame's own props: which pop-up is open, and where each one opens from. */
 interface Opens {
-  opened: "adjust" | "file" | null;
+  opened: Opened;
   adjustFrom: RefObject<HTMLSpanElement | null>;
   fileFrom: RefObject<HTMLSpanElement | null>;
+  toolsFrom: Record<Tool, RefObject<HTMLSpanElement | null>>;
 }
 
 /** "James · Harbor Foods": each part in its own direction, so a long one ends in "…" at its own end, also when Urdu and English
@@ -421,7 +463,8 @@ function TopBar({ lang, moment, keepsNothing, time, file, app, privacy, layout, 
       {panelButton}
       {ownButtons && (
         <div className="mdf-window-buttons">
-          {!short && <IconButton icon="mini" turns label={w("L.mini")} onPress={() => onAction("small_bar")} />}
+          {/* The small bar takes the window away, and says nothing of what goes with it. */}
+          {!short && !endsWithWindow(moment, keepsNothing) && <IconButton icon="mini" turns label={w("L.mini")} onPress={() => onAction("small_bar")} />}
           {!stacked && <IconButton icon="max" label={w("window.bigger")} onPress={() => onAction("bigger")} />}
           <IconButton icon="close" label={w(closeWord(moment, keepsNothing))} onPress={() => onAction("close")} />
         </div>
@@ -430,13 +473,16 @@ function TopBar({ lang, moment, keepsNothing, time, file, app, privacy, layout, 
   );
 }
 
-function BottomBar({ lang, moment, keepsNothing, noRecording, them, talking, captionsOn, onAction, works, startReason, stacked, side, opened, adjustFrom }: FrameViewProps & Opens & { stacked: boolean; side: boolean }) {
+function BottomBar({ lang, moment, keepsNothing, noRecording, them, talking, captionsOn, voicesOff, onAction, works, whyNot, popUps, busy, said, startReason, stacked, side, opened, adjustFrom, toolsFrom }: FrameViewProps & Opens & { stacked: boolean; side: boolean }) {
   const [more, setMore] = useState(false);
   const moreId = useId();
   const w = (key: WordKey, fill?: Record<string, string>) => word(key, lang, fill);
   const why = moment === "before" ? w("L.needCall") : null;
-  const cannot = (action: FrameAction) => notYet(action, { works, lang, keepsNothing });
+  const cannot = (action: FrameAction) => notYet(action, { works, lang, keepsNothing, whyNot });
   const noStart = startReason || cannot("start");
+  const heard = <p className="mdf-said" role="status" data-bad={said?.bad || undefined}>{said && <><FrameIcon name={said.bad ? "warn" : "check"} /><span>{said.text}</span></>}</p>;
+  /** A pause ends the captions, and going on brings them back by itself. */
+  const noCaptions = moment === "paused" ? w(keepsNothing ? "readOnly.paused" : "window.pausedStrip") : null;
   const talks = moment === "live" ? talking : null;
   const press = (action: FrameAction) => () => { setMore(false); onAction(action); };
   const tools = useMemo(() => [
@@ -447,9 +493,17 @@ function BottomBar({ lang, moment, keepsNothing, noRecording, them, talking, cap
     { icon: "readBack", name: "bar.7", action: "read_back", needsCall: true, look: "main" },
   ] as const, [captionsOn]);
   const [languages, , , , readBack] = tools;
-  const button = (t: (typeof tools)[number]) => (
-    <BarButton key={t.action} icon={t.icon} label={w(t.name)} onPress={press(t.action)} reason={(keepsNothing && NEEDS_SAVED.includes(t.action) ? cannot(t.action) : null) ?? (t.needsCall ? why : null) ?? cannot(t.action)} on={"on" in t ? t.on : undefined} look={"look" in t && !why && !cannot(t.action) ? t.look : "plain"} />
-  );
+  const button = (t: (typeof tools)[number]) => {
+    const reason = offHere(t.action, { lang, keepsNothing }) ?? (t.needsCall ? why : null) ?? cannot(t.action) ?? (t.action === "captions" ? noCaptions : null);
+    const opens = isTool(t.action) && popUps?.[t.action] ? t.action : null;
+    const one = <BarButton key={t.action} icon={t.icon} label={w(t.name)} onPress={press(t.action)} reason={reason} on={"on" in t ? t.on : undefined} look={"look" in t && !why && !cannot(t.action) ? t.look : "plain"} busy={busy === t.action} expanded={opens && !reason && !stacked ? opened === opens : undefined} />;
+    // In More it goes with the list; what it opens then belongs to More.
+    return opens && !stacked ? <span key={t.action} ref={toolsFrom[opens]} className="mdf-holder">{one}</span> : one;
+  };
+  const voice = (side: "me" | "them") => {
+    const [action, isOff] = [side === "me" ? "your_voice" : "their_voice", voicesOff?.[side]] as const;
+    return <BarButton icon={side === "me" ? (isOff ? "micOff" : "mic") : isOff ? "speakerOff" : "speaker"} look="voice" label={side === "me" ? w("bar.0") : w("bar.1", { name: them || w("before.they") })} beside={isOff ? undefined : <Bars side={side} on={talks === side} />} on={voicesOff ? !isOff : undefined} reason={why ?? cannot(action)} busy={busy === action} onPress={press(action)} />;
+  };
   if (moment === "after") {
     return (
       <footer className="mdf-bottom">
@@ -458,15 +512,16 @@ function BottomBar({ lang, moment, keepsNothing, noRecording, them, talking, cap
       </footer>
     );
   }
-  const ends = moment === "before" ? <BarButton icon="start" label={w("bar.10")} look={noStart ? "plain" : keepsNothing ? "main" : "record"} reason={noStart} onPress={press("start")} /> : (
+  const ends = moment === "before" ? <BarButton icon="start" label={w("bar.10")} look={noStart ? "plain" : keepsNothing ? "main" : "record"} reason={noStart} busy={busy === "start"} onPress={press("start")} /> : (
     <>
-      {moment === "paused" ? <BarButton icon="play" label={w("bar.11")} reason={cannot("resume")} onPress={press("resume")} /> : <BarButton icon="pause" label={w("bar.8")} reason={cannot("pause")} onPress={press("pause")} />}
-      <BarButton icon="stop" label={w(keepsNothing ? "readOnly.stop" : "bar.9")} look={cannot("stop") ? "plain" : keepsNothing ? "outlined" : "record"} reason={cannot("stop")} onPress={press("stop")} />
+      {moment === "paused" ? <BarButton icon="play" label={w("bar.11")} reason={cannot("resume")} busy={busy === "resume"} onPress={press("resume")} /> : <BarButton icon="pause" label={w("bar.8")} reason={cannot("pause")} busy={busy === "pause"} onPress={press("pause")} />}
+      <BarButton icon="stop" label={w(keepsNothing ? "readOnly.stop" : "bar.9")} look={cannot("stop") ? "plain" : keepsNothing ? "outlined" : "record"} reason={cannot("stop")} busy={busy === "stop"} onPress={press("stop")} />
     </>
   );
   if (side) {
     return (
       <footer className="mdf-bottom">
+        {heard}
         {button(languages)}
         <span ref={adjustFrom} className="mdf-holder"><BarButton icon="adjust" label={w("L.adjust")} expanded={opened === "adjust"} onPress={press("adjust")} /></span>
         {button(readBack)}
@@ -477,11 +532,14 @@ function BottomBar({ lang, moment, keepsNothing, noRecording, them, talking, cap
   if (stacked) {
     return (
       <footer className="mdf-bottom">
+        {heard}
         {ends}
         <span ref={adjustFrom} className="mdf-more-place">
           <BarButton icon="more" label={w("window.more")} expanded={more} onPress={() => setMore(!more)} />
           {more && (
             <PopUp id={moreId} label={w("window.more")} from={adjustFrom} onClose={() => setMore(false)} className="mdf-more">
+              {voice("me")}
+              {voice("them")}
               {tools.map(button)}
               <BarButton icon="adjust" label={w("L.adjust")} onPress={press("adjust")} />
             </PopUp>
@@ -492,8 +550,9 @@ function BottomBar({ lang, moment, keepsNothing, noRecording, them, talking, cap
   }
   return (
     <footer className="mdf-bottom">
-      <BarButton icon="mic" label={w("bar.0")} beside={<Bars side="me" on={talks === "me"} />} reason={cannot("your_voice")} onPress={press("your_voice")} />
-      <BarButton icon="speaker" label={w("bar.1", { name: them || w("before.they") })} beside={<Bars side="them" on={talks === "them"} />} reason={cannot("their_voice")} onPress={press("their_voice")} />
+      {heard}
+      {voice("me")}
+      {voice("them")}
       <span className="mdf-rule" aria-hidden="true" />
       {tools.map(button)}
       <span className="mdf-rule" aria-hidden="true" />

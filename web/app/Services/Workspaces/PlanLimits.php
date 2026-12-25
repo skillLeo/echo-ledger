@@ -173,10 +173,8 @@ final class PlanLimits
         if (AiOff::is(AiOff::TRANSCRIPTION)) {
             return TranscriptErrorCode::TurnedOff;
         }
-        // A run after the one that took the person's minutes takes none, so the plan's limit does not stop it.
-        $left = UsageLedger::minutesTaken($transcript) ? null : $this->minutesLeft($session->workspace_id, $session->user_id, $transcript);
 
-        return app(BudgetGuard::class)->finalPasses($transcript, $session, $provider) || ($left !== null && ($left <= 0 || self::estimatedMinutes($session, $provider) > $left))
+        return app(BudgetGuard::class)->finalPasses($transcript, $session, $provider) || ! FinalTranscriptCoordinator::fitsTheMonth($session, $provider, $transcript)
             ? TranscriptErrorCode::BudgetExceeded : null;
     }
 
@@ -241,6 +239,12 @@ final class PlanLimits
      */
     public static function estimatedMinutes(CaptureSession $session, SttProviderKey $provider): int
     {
+        return (int) ceil(self::recordingMs($session) / 60000) * self::billedChannels($session, $provider);
+    }
+
+    /** The channels [$provider] charges for when it is sent [$session]: the same for the check before a run and for one that was stopped. */
+    public static function billedChannels(CaptureSession $session, SttProviderKey $provider): int
+    {
         $files = self::files($session);
         $file = fn (RecordingRole $role): ?Recording => $files->first(fn (Recording $r): bool => $r->role === $role);
         $channels = max(1, (int) ($file(RecordingRole::Primary)->channels ?? 1));
@@ -248,7 +252,7 @@ final class PlanLimits
             $channels = max(2, $channels);
         }
 
-        return (int) ceil(self::recordingMs($session) / 60000) * UsageLedger::estimatedChannels($provider, $channels);
+        return UsageLedger::estimatedChannels($provider, $channels);
     }
 
     /**

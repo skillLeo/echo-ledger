@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 use super::super::door::MOST_WAITING;
 use super::super::relay::Unreachable;
 use super::*;
+use crate::audio::sleep::Reading;
 
 const START: u64 = 5_000_000;
 /// The first news of a recording comes this long after it began.
@@ -63,6 +64,7 @@ fn recorded(recording: &str, reads: &str, speaks: Option<&str>) -> Recorded {
         reads: reads.into(),
         speaks: speaks.map(Into::into),
         with: None,
+        keeps_nothing: false,
     }
 }
 
@@ -251,7 +253,6 @@ impl Link for Wire {
 
 struct Rig {
     desk: Desk,
-    base: Instant,
     app: Arc<Mutex<App>>,
     far: Arc<Mutex<Far>>,
     /// How long the computer slept: the steady clock went on, the recording's did not.
@@ -273,7 +274,6 @@ impl Rig {
         };
         Self {
             desk: Desk::new(Arc::new(links), Box::new(look), wall),
-            base: Instant::now(),
             app,
             far,
             slept: 0,
@@ -290,10 +290,10 @@ impl Rig {
 
     fn time(&self) -> Time {
         let now = lock(&self.app).now;
-        Time {
-            steady_ms: START + now + self.slept,
-            at: self.base + Duration::from_millis(now),
-        }
+        Time::of(Reading {
+            awake_ns: (START + now) * 1_000_000,
+            asleep_ns: self.slept * 1_000_000,
+        })
     }
 
     /// Lets the time pass: everything that is due is done when it is due.
@@ -332,10 +332,14 @@ impl Rig {
     }
 
     fn record(&mut self, at: u64, recording: &str) {
+        self.begin(at, recorded(recording, "ar", Some("en")));
+    }
+
+    fn begin(&mut self, at: u64, recorded: Recorded) {
         self.until(at);
         {
             let mut app = lock(&self.app);
-            (app.recording, app.since) = (Some(recorded(recording, "ar", Some("en"))), at);
+            (app.recording, app.since) = (Some(recorded), at);
         }
         self.news(at + FIRST_NEWS);
     }
@@ -432,7 +436,7 @@ fn a_call_from_its_first_message_to_its_last() {
         (&json!(1), &json!(FIRST_NEWS), &json!(1))
     );
     let sides = json!({"me": {"lang": "ar"}, "them": {"lang": "en"}});
-    let state = json!({"contract": "1.3.0", "state": "live", "captions": "on", "checks": "on", "wall": wall(), "level": "needed", "sides": sides, "app": "Zoom"});
+    let state = json!({"contract": madad_record::CONTRACT, "state": "live", "captions": "on", "checks": "on", "wall": wall(), "level": "needed", "sides": sides, "app": "Zoom"});
     assert_eq!(first["data"], state);
 
     rig.line(1_100, "Good morning to all of you");
@@ -619,6 +623,22 @@ fn a_sleeping_computer_ends_what_was_open_and_the_recording_stands_still() {
     );
 }
 
+#[test]
+fn what_is_said_after_a_sleep_stands_where_the_recording_is() {
+    let (mut rig, window) = Rig::with_call();
+    rig.line(1_100, "Good morning");
+    rig.until(5_000);
+    rig.slept = 60_000;
+    let before = window.count();
+    rig.line(6_000, "I can pay five");
+    let said = window.all().split_off(before);
+    assert!(!said.is_empty());
+    for message in said {
+        let at = message["at_ms"].as_u64().expect("a place");
+        assert!((5_000..=8_000).contains(&at), "{message}");
+    }
+}
+
 // ---- the recordings
 
 #[test]
@@ -659,6 +679,94 @@ fn a_new_recording_ends_the_call_before_it() {
         ),
     );
     assert_eq!(window.calls(), calls);
+}
+
+#[test]
+fn a_call_that_keeps_nothing_goes_to_no_relay_and_is_nowhere_once_it_is_over() {
+    let mut rig = Rig::new();
+    let window = rig.follow(0, "call", None);
+    let name = "read-only:1";
+    rig.begin(
+        100,
+        Recorded {
+            keeps_nothing: true,
+            ..recorded(name, "ar", Some("en"))
+        },
+    );
+    assert_eq!(window.kinds(0), ["live"]);
+    assert_eq!(window.state()["checks"], "off", "nobody checks it");
+    rig.hear(1_300, name, so_far(1_100, &["Good"]));
+    rig.hear(1_900, name, ended(1_100, 1_500, "Good morning"));
+    rig.until(8_000);
+    assert_eq!(window.lines()[0].1["heard"]["text"], "Good morning");
+    assert_eq!(window.state()["checks"], "off");
+    assert!(
+        lock(&rig.far).calls.is_empty() && lock(&rig.far).got.is_empty(),
+        "not one word leaves this computer"
+    );
+
+    let before = window.count();
+    rig.end(9_000);
+    let kinds = window.kinds(before);
+    assert!(
+        kinds.ends_with(&["ended".to_string(), "call.snapshot".to_string()]),
+        "{kinds:?}"
+    );
+    assert!(!kinds.contains(&"after".to_string()), "{kinds:?}");
+    assert!(window.lines().is_empty(), "the window lets go of it too");
+    // What still comes of it is nobody's, and who comes later finds nothing.
+    let over = window.count();
+    rig.hear(9_100, name, so_far(8_900, &["late"]));
+    let late = rig.follow(9_200, "late", None);
+    rig.until(60_000);
+    assert_eq!((window.count(), late.count()), (over, 0));
+
+    // The next call is recorded: as every recording, with its relay and its time after the call.
+    rig.record(70_000, "r1");
+    assert_eq!(window.state()["checks"], "on");
+    assert_eq!(lock(&rig.far).calls.len(), 1);
+    rig.end(75_000);
+    assert_eq!(window.state()["state"], "after");
+}
+
+#[test]
+fn a_call_that_keeps_nothing_leaves_the_window_empty_however_it_ends() {
+    let read_only = |name: &str| Recorded {
+        keeps_nothing: true,
+        ..recorded(name, "ar", Some("en"))
+    };
+    let with_a_line = || {
+        let mut rig = Rig::new();
+        let window = rig.follow(0, "call", None);
+        rig.begin(100, read_only("read-only:1"));
+        rig.hear(1_900, "read-only:1", ended(1_100, 1_500, "Good morning"));
+        rig.until(4_000);
+        assert_eq!(window.lines().len(), 1);
+        (rig, window)
+    };
+
+    // The switch goes off in the middle of it.
+    let (mut rig, window) = with_a_line();
+    let at = rig.time();
+    rig.desk.stop(at);
+    assert!(window.lines().is_empty());
+
+    // The next one begins at once: the old call is empty before it.
+    let (mut rig, window) = with_a_line();
+    rig.begin(5_000, read_only("read-only:2"));
+    let kinds = window.kinds(0);
+    assert_eq!(
+        kinds[kinds.len() - 3..],
+        ["ended", "call.snapshot", "live"],
+        "{kinds:?}"
+    );
+
+    // A recorded call keeps its lines in the window.
+    let (mut rig, window) = Rig::with_call();
+    let before = window.count();
+    rig.end(3_100);
+    rig.until(60_000);
+    assert!(!window.kinds(before).contains(&"call.snapshot".to_string()));
 }
 
 #[test]
@@ -911,7 +1019,7 @@ fn keeps(rig: Rig) -> (Rig, Kept) {
     let kept = Kept::default();
     let to = kept.clone();
     let keep = move |last: Last| {
-        assert_eq!(last.contract, "1.3.0");
+        assert_eq!(last.contract, madad_record::CONTRACT);
         let window = Window::default();
         assert!(last.parts.iter().all(|part| window.give(part)));
         lock(&to).push((last.recording.to_string(), window.lines()));
@@ -961,6 +1069,31 @@ fn when_the_switch_goes_off_no_lines_stay() {
     rig.put(3_000, Order::Stop);
     assert_eq!(window.state()["state"], "ended");
     assert!(lock(&kept).is_empty());
+}
+
+#[test]
+fn a_call_that_keeps_nothing_hands_over_no_lines() {
+    let (mut rig, kept) = keeps(Rig::new());
+    let window = rig.follow(0, "call", None);
+    rig.begin(
+        100,
+        Recorded {
+            keeps_nothing: true,
+            ..recorded("read-only:1", "ar", Some("en"))
+        },
+    );
+    rig.hear(1_900, "read-only:1", ended(1_100, 1_500, "Good morning"));
+    rig.until(4_000);
+    assert_eq!(window.lines().len(), 1);
+    rig.end(5_000);
+    rig.until(60_000);
+    assert!(lock(&kept).is_empty());
+    // The recorded one after it does.
+    rig.record(70_000, "r1");
+    rig.line(71_100, "Good morning");
+    rig.end(75_000);
+    rig.until(100_000);
+    assert_eq!(lock(&kept).len(), 1);
 }
 
 #[test]
@@ -1229,6 +1362,10 @@ fn a_record_that_breaks_begins_again_as_a_new_call_without_the_lines_that_had_be
             500,
             command(&first, "k-1", "level.set", json!({"level": "every_line"})),
         );
+        rig.put(
+            600,
+            command(&first, "k-2", "file.pick", json!({"file_id": "p_1"})),
+        );
         rig.line(1_100, "Good morning");
         lock(&rig.far).breaks_on = Some(("Poison".into(), u32::MAX));
         // Our user talks at the same time. Their line had begun too.
@@ -1250,6 +1387,7 @@ fn a_record_that_breaks_begins_again_as_a_new_call_without_the_lines_that_had_be
             (&state["state"], &state["captions"], &state["level"]),
             (&json!("live"), &json!("on"), &json!("every_line"))
         );
+        assert_eq!(state["file_id"], "p_1", "the same person as before");
         rig.hear(5_000, "r1", mine(&["One", "two"]));
         rig.line(6_100, "And we go on");
         let lines = window.lines();
@@ -1428,11 +1566,10 @@ fn real(reader: Box<dyn Reader>) -> (Door, Arc<Mutex<App>>, Instant) {
 }
 
 fn real_time(base: Instant) -> Time {
-    let at = Instant::now();
-    Time {
-        steady_ms: START + at.duration_since(base).as_millis() as u64,
-        at,
-    }
+    Time::of(Reading {
+        awake_ns: START * 1_000_000 + base.elapsed().as_nanos() as u64,
+        asleep_ns: 0,
+    })
 }
 
 fn wait_for(what: &str, mut is_so: impl FnMut() -> bool) {

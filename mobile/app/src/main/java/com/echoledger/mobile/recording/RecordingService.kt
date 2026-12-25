@@ -49,18 +49,24 @@ import com.echoledger.mobile.data.OpenSessionRequest
 import com.echoledger.mobile.data.SegmentDto
 import com.echoledger.mobile.data.SttTokenResponse
 import com.echoledger.mobile.data.UsageReport
+import com.echoledger.mobile.madad.CallPerson
 import com.echoledger.mobile.madad.call.AppCall
 import com.echoledger.mobile.madad.call.AppHost
 import com.echoledger.mobile.madad.call.CallBubble
 import com.echoledger.mobile.madad.call.CallChecks
 import com.echoledger.mobile.madad.call.CallOwner
+import com.echoledger.mobile.madad.call.CallPeople
+import com.echoledger.mobile.madad.call.CallUnlock
+import com.echoledger.mobile.madad.call.PeopleHost
 import com.echoledger.mobile.madad.ear.EarSide
 import com.echoledger.mobile.madad.ear.EarTickets
 import com.echoledger.mobile.madad.keeper.Recorded
+import com.echoledger.mobile.net.ApiClient
 import com.echoledger.mobile.net.CallEndWorker
 import com.echoledger.mobile.net.CaptionTokens
 import com.echoledger.mobile.net.DiscardWorker
 import com.echoledger.mobile.net.LiveUsage
+import com.echoledger.mobile.net.NotPairedException
 import com.echoledger.mobile.net.SttCapacity
 import com.echoledger.mobile.net.SttEvent
 import com.echoledger.mobile.net.SttStreamer
@@ -72,7 +78,9 @@ import com.echoledger.mobile.overlay.CaptionFeed
 import com.echoledger.mobile.overlay.CaptionLine
 import com.echoledger.mobile.overlay.CaptionPanel
 import com.echoledger.mobile.overlay.ControlPill
+import com.echoledger.mobile.ui.Method
 import com.echoledger.mobile.ui.formatDuration
+import com.echoledger.mobile.ui.lockAvailability
 import com.echoledger.mobile.widget.WidgetStateStore
 import java.time.Instant
 import java.util.UUID
@@ -311,6 +319,9 @@ class RecordingService : LifecycleService() {
 
     /** The checks of the calls (madad). Null until a call begins while the call window is switched on. */
     @Volatile private var checks: CallChecks<CheckedRecording>? = null
+
+    /** Who the call of this recording can be with. It outlives the bubble, so a picked name is known when it opens again. */
+    private var callPeople: CallPeople? = null
 
     // The helper's thread reads it too.
     @Volatile private var capture: Capture? = null
@@ -736,6 +747,8 @@ class RecordingService : LifecycleService() {
     }
 
     private fun disarm() {
+        // Its question goes with it: without auto-record nobody would hear the end of the call.
+        Notifications.cancelAskRecordPhoneCall(this)
         armed = false
         isArmed = false
         main.removeCallbacks(watchdog)
@@ -816,8 +829,9 @@ class RecordingService : LifecycleService() {
                 Notifications.captureNotReady(this@RecordingService)
             }
             // The helper says when a call ends, but one that stopped during it never does, and the next call would be taken
-            // for this one. No call at two looks in a row, and none being recorded: it is over.
-            if (!inCall && !wasInCall && capture == null && callState is CallState.InCall) {
+            // for this one. No call at two looks in a row, and none being recorded: it is over. Another call that rings takes
+            // the audio mode from this one: only a quiet phone is in no call.
+            if (mode == AudioManager.MODE_NORMAL && !wasInCall && capture == null && callState is CallState.InCall) {
                 CaptureLog.add(this@RecordingService, "call ended", "seen by the phone's audio mode")
                 onCallEvent(CallEvent.CallEnded(System.currentTimeMillis()))
             }
@@ -1039,15 +1053,32 @@ class RecordingService : LifecycleService() {
         if (event is CallEvent.CallEnded) lookAtStoppedCall()
     }
 
-    /** "Record" on the ask notification: the phone call still going on is recorded from now. */
+    /**
+     * "Record" on the ask notification: the phone call still going on is recorded from now, and a voice note gives way to it
+     * ([startCallCapture]). The question never closes without a word: a recording that can't start says so.
+     */
     private fun recordAskedPhoneCall() {
         Notifications.cancelAskRecordPhoneCall(this)
-        if (!phoneCallAsked || capture != null) return settle()
+        if (phoneCallAsked) return recordPhoneCallNow()
+        // The app was started again since the question. Auto-record comes back first: it is what hears the call's end.
+        lifecycleScope.launch {
+            settings = graph.settings.current()
+            val inCall = { getSystemService(AudioManager::class.java)?.mode == AudioManager.MODE_IN_CALL }
+            if (settings.autoRecordArmed && !armed && inCall()) arm()
+            if (armed && inCall()) recordPhoneCallNow() else settle()
+        }
+    }
+
+    private fun recordPhoneCallNow() {
+        if (capture?.fromCall == true) return settle()
         phoneCallAsked = false
         CaptureLog.add(this, "phone call", "recording (asked)")
         recordingAskedCall = true
-        // The journal's entry for this call becomes the recording's.
-        val id = askedCallId ?: UUID.randomUUID().toString()
+        // The journal's entry for this call becomes the recording's; the one of an app that was closed since is over.
+        val id = askedCallId ?: UUID.randomUUID().toString().also {
+            journalCallId = it
+            CallJournal.seen(this, it, SourceApp.PHONE_CALL.wire, CallJournal.Seen.BY_HAND)
+        }
         askedCallId = null
         reduceCall(CallEvent.CallStarted(SourceApp.PHONE_CALL, id, System.currentTimeMillis()))
         recordingAskedCall = false
@@ -1143,6 +1174,8 @@ class RecordingService : LifecycleService() {
             // A call detected without the helper cannot fall back to the mic from the background.
             if (fromCall) {
                 journalFailed(id, MissedReason.HELPER_NOT_ARMED)
+                // The person has just said Record: the answer is said now, not after the call.
+                if (recordingAskedCall) Notifications.captureNotReady(this)
                 settle()
             } else {
                 startMicCapture(id, from = from)
@@ -1162,6 +1195,7 @@ class RecordingService : LifecycleService() {
             session.cancel()
             capture = null
             journalFailed(id, MissedReason.PERMISSION, "Android did not let the recording start in the background.")
+            if (recordingAskedCall) Notifications.noAudio(this, callNotRecorded = true)
             openTheAppIfAsked(from)
             settle()
             return
@@ -1421,6 +1455,7 @@ class RecordingService : LifecycleService() {
         failure?.let {
             Log.e(TAG, "the recording's sound failed", it)
             CaptureLog.add(this, "sound failed", it.javaClass.simpleName)
+            session.writeFailed = true
         }
         // A line goes dead a moment before the phone and the helper say that the call is over.
         main.postDelayed({ endBySound(session) }, if (session.viaHelper) CALL_END_WAIT_MS else 0)
@@ -1857,6 +1892,7 @@ class RecordingService : LifecycleService() {
             return null
         }
         val run = session.captionsRun
+        session.captionsAsked++
         val channels = if (session.channels == 2) listOf("me", "client") else listOf("me")
         val open = OpenSessionRequest(session.id, session.sourceApp, clientId, session.startedAt.toString(), session.language)
         // Only while this recording runs: a stop, Discard or the call's end during the server's queue asks for nothing
@@ -1932,12 +1968,23 @@ class RecordingService : LifecycleService() {
                         if (run != session.captionsRun || !session.captionsStarted) return null
                         // "Starting…", as the desktop says while its start is on its way (never See plans while its second
                         // ask may come); said if that start fails.
-                        session.quietRefusal = outcome
                         notice(captionWords(R.string.v2_cap_notice_starting), true)
+                        when (val least = outcome.againMs) {
+                            null -> session.quietRefusal = outcome
+                            else -> captionsLater(session, com.echoledger.mobile.net.SttCapacity.End.Dropped, least, quiet = true)
+                        }
                         return null
                     }
 
                     com.echoledger.mobile.assist.AssistCaptions.Refusal.SAY -> Unit
+                }
+                // Nobody answered, or the server failed for now: a network that is away longer than the first wait must not
+                // end the captions for the rest of the call. The plan's next waits follow, and its last word is the same.
+                outcome.againMs?.let { least ->
+                    if (run == session.captionsRun && session.captionsStarted) {
+                        captionsLater(session, com.echoledger.mobile.net.SttCapacity.End.Dropped, least)
+                    }
+                    return null
                 }
                 // Captions never stop the recording; the caption panel says why they are missing, as calmly as the
                 // desktop when they are only unavailable for now, and for the plan names the plan that has them with
@@ -2016,18 +2063,32 @@ class RecordingService : LifecycleService() {
     private fun captionStreamEnded(session: Capture, set: Int, end: com.echoledger.mobile.net.SttCapacity.End) {
         if (capture !== session || !session.active) return
         if (!session.restarting(set)) return
+        captionsLater(session, end)
+    }
+
+    /**
+     * Captions start again after the plan's wait for [end] ([leastMs] at the soonest), the bubble saying so meanwhile
+     * ([quiet]: it keeps its line). Whoever asks for them before that, or stops them, takes this start's place.
+     */
+    private fun captionsLater(session: Capture, end: com.echoledger.mobile.net.SttCapacity.End, leastMs: Long = 0, quiet: Boolean = false) {
+        val run = session.captionsRun
+        val set = session.streamSet
+        val asked = session.captionsAsked
         val next = session.capacity.ended(end)
-        CaptureLog.add(this, "captions", "${end.name.lowercase()}: " + (next.waitMs?.let { "starting again in $it ms" } ?: "no more tries"))
-        main.post {
-            if (capture === session && session.active) {
-                captionFeed.value = captionFeed.value.noticed(captionWords(CaptionTokens.words(next.shown)), calm = true)
+        val wait = next.waitMs?.coerceAtLeast(leastMs)
+        CaptureLog.add(this, "captions", "${end.name.lowercase()}: " + (wait?.let { "starting again in $it ms" } ?: "no more tries"))
+        if (!quiet || wait == null) {
+            main.post {
+                if (capture === session && session.active && run == session.captionsRun) {
+                    captionFeed.value = captionFeed.value.noticed(captionWords(CaptionTokens.words(next.shown)), calm = true)
+                }
             }
         }
-        val wait = next.waitMs ?: return
-        val run = session.captionsRun
+        wait ?: return
         lifecycleScope.launch {
             kotlinx.coroutines.delay(wait)
-            if (capture !== session || !session.active || run != session.captionsRun || set != session.streamSet) return@launch
+            if (capture !== session || !session.active || run != session.captionsRun) return@launch
+            if (set != session.streamSet || asked != session.captionsAsked) return@launch
             startCaptions(session, session.clientId)
         }
     }
@@ -2210,20 +2271,43 @@ class RecordingService : LifecycleService() {
     /** Asked once, as the helper is asked to record: the switch holds for the whole recording. */
     private fun expectChecks(session: Capture) {
         val calls = checks ?: CallChecks<CheckedRecording>(
-            parts = { host -> AppCall(applicationContext, host, graph.liveUsage, { wsClient }, graph.scope) },
+            parts = { host -> AppCall(applicationContext, host, graph.liveUsage, { wsClient }, graph.scope, graph.recordings.lines) },
             oneLess = { main.post { settle() } }
         ).also { made ->
             checks = made
             forgetChecks = made::forget
         }
-        calls.expects(CheckedRecording(session))
+        val checked = CheckedRecording(session)
+        calls.expects(checked)
+        session.pickedFile = { calls.pickedFor(session.id) }
+        callPeople?.close()
+        callPeople = CallPeople(AskedPeople(session, checked::api), graph.scope)
+    }
+
+    /** What the question who the call is with needs: the app lock, and our user's own files. */
+    private inner class AskedPeople(private val session: Capture, private val api: suspend () -> ApiClient?) : PeopleHost {
+        override suspend fun unlocked(): Boolean {
+            if (!graph.settings.current().appLockEnabled) return true
+            // The phone has no lock any more: then the app has none to open either.
+            if (lockAvailability(this@RecordingService).method == Method.None) return true
+            return CallUnlock.ask(this@RecordingService)
+        }
+
+        override suspend fun everybody() = client().clients().data.filter { it.archivedAt == null }.map { CallPerson(it.id, it.name) }
+
+        override suspend fun maybe() = client().callWho(session.who, session.sourceApp)
+
+        override suspend fun add(name: String) = client().createClient(name).let { CallPerson(it.id, it.name) }
+
+        private suspend fun client() = api() ?: throw NotPairedException()
     }
 
     private fun callBubble(calls: CallChecks<*>) = CallBubble(
         calls.shown,
         language = { readIn() },
         tap = ::onPillEvent,
-        mark = { capture?.let { mark(it, null) } }
+        mark = { capture?.let { mark(it, null) } },
+        people = callPeople
     )
 
     /** The language our user reads: the app's. */
@@ -2243,7 +2327,9 @@ class RecordingService : LifecycleService() {
             app = SourceApp.entries.firstOrNull { it.wire == session.sourceApp && it != SourceApp.OTHER }?.label,
             reads = readIn(),
             speaks = session.language?.takeIf { '+' !in it },
-            with = session.who
+            with = session.who,
+            // The chip of this recording leaves a mark; the language of the settings leaves none.
+            picked = synchronized(session.languageMarks) { session.languageMarks.isNotEmpty() }
         )
 
         override fun session(): String? = session.serverSessionId
@@ -2252,10 +2338,14 @@ class RecordingService : LifecycleService() {
             session.serverSessionId?.let { return it }
             val api = api()?.takeIf { settings.serverIsV1_1 && session.active } ?: return null
             val open = OpenSessionRequest(session.id, session.sourceApp, session.clientId, session.startedAt.toString(), session.language)
-            return api.openSession(open).session.id.also { id ->
-                session.serverSessionId = id
-                if (capture !== session || !session.active) lateCaptionSession(session.id, id, session.discarded)
+            val id = api.openSession(open).session.id
+            session.serverSessionId = id
+            // A Call Assistant start waits for no more than this, whoever opened it.
+            main.post {
+                if (capture === session && session.active) AssistHub.recordingSession(id, bothSides = session.channels == 2)
             }
+            if (capture !== session || !session.active) lateCaptionSession(session.id, id, session.discarded)
+            return id
         }
 
         // Read fresh: the last results of a call can come after this service, which then hears of no change any more.
@@ -2554,6 +2644,8 @@ class RecordingService : LifecycleService() {
         hideControls(keepPill)
         finalizing++
         val endedMs = System.currentTimeMillis()
+        // Now: the call is forgotten once the next one is over too.
+        val pickedFile = session.pickedFile()
         CallNotices.onNotice = null
         val isCall = session.fromCall || fromCall
         // After each call (since 2.0.5): the pill's choice, the setting, or quiet hours decide what the call becomes.
@@ -2576,12 +2668,14 @@ class RecordingService : LifecycleService() {
                     answered = gate?.answered ?: true,
                     keptMs = durationMs,
                     shorterThanS = shorterThanS,
-                    speechMs = session.speech.speechMs()
+                    speechMs = session.speech.speechMs(),
+                    brokeOff = session.endedEarly
                 )
                 val meta = LocalRecording(
                     id = session.id,
                     sourceApp = session.sourceApp,
                     clientId = session.clientId,
+                    pickedFile = pickedFile,
                     startedAt = session.startedAt.plusMillis(gate?.keptFromMs ?: 0).toString(),
                     endedAt = Instant.now().toString(),
                     durationMs = durationMs,
@@ -2637,6 +2731,8 @@ class RecordingService : LifecycleService() {
             // was never answered is not a capture problem: it is skipped like the short ones.
             val unanswered = skip == SkippedCalls.Reason.NOT_ANSWERED
             val silent = stored != null && !unanswered && (stored.durationMs <= 0 || session.levels.silent())
+            // The sound came, and not one piece of it could be written: that is this phone's fault, not a missing sound.
+            val unwritten = silent && session.soundLogged && session.writeFailed && stored?.durationMs == 0L
             // A5: both sides of a kept call are checked; only your voice says why, in a notification and the Ready check.
             val oneSided = if (isCall && stored != null && !silent && skip == null && session.channels == 2) {
                 com.echoledger.mobile.core.AfterCallCheck.oneSided(
@@ -2698,7 +2794,7 @@ class RecordingService : LifecycleService() {
                 // Not over yet: the journal hears what became of it from the try that saves it.
                 later -> Notifications.notSavedYet(this)
 
-                stored == null -> journalFailed(session.id, MissedReason.UNKNOWN, "Saving the recording failed.")
+                stored == null || unwritten -> journalFailed(session.id, MissedReason.UNKNOWN, "Saving the recording failed.")
 
                 deleteAtMs != null -> CallJournal.finish(this, session.id, CallJournal.Result.DISCARDED, "by you, as the call ended")
 
@@ -2758,8 +2854,8 @@ class RecordingService : LifecycleService() {
             }
             // Nothing asked for its end, or no sound of it could be written: said once, never left to be found out. Not for
             // one being deleted, nor for a call whose Phone app recording takes its place.
-            if (deleteAtMs == null && !silent && !held) {
-                if (stored == null && !later && skip == null && !phoneAppCovers) {
+            if (deleteAtMs == null && (!silent || unwritten) && !held) {
+                if ((unwritten || (stored == null && !later)) && skip == null && !phoneAppCovers) {
                     Notifications.nothingRecorded(this)
                 } else if (session.endedEarly && skip == null && (stored != null || later)) {
                     Notifications.stoppedEarly(this)
@@ -2768,7 +2864,9 @@ class RecordingService : LifecycleService() {
             val themeMode = settings.themeMode
             main.post {
                 val sim = session.sourceApp == SourceApp.PHONE_CALL.wire
-                if (silent && sim) {
+                if (unwritten) {
+                    // Said above, with what helps then: the phone line was heard too.
+                } else if (silent && sim) {
                     // The phone line gave nothing: said quietly, or not at all when the Phone app's recording is coming.
                     com.echoledger.mobile.calls.PhoneAppRecordings.lineNotice(this, settings)?.let {
                         Notifications.phoneLineNotRecorded(this, it)
@@ -2871,6 +2969,9 @@ class RecordingService : LifecycleService() {
         /** Stop and delete counts down to its delete; true to the end when the recording ends meanwhile. */
         @Volatile var deleting = false
 
+        /** Whose file our user picked for the call; null: nobody's. */
+        @Volatile var pickedFile: () -> String? = { null }
+
         /** A voice note, not a call. */
         val voiceNote: Boolean get() = sourceApp == SourceApp.VOICE_NOTE.wire && !fromCall
 
@@ -2945,6 +3046,9 @@ class RecordingService : LifecycleService() {
         /** Counts the times the captions were stopped while running, so a start still waiting starts nothing. */
         @Volatile var captionsRun = 0
 
+        /** Counts the asks for a captions token, so that of two starts that wait only the first asks. */
+        @Volatile var captionsAsked = 0
+
         /** Captions a plan gives only during the person's Call Assistant session: asked for once more when it starts. */
         val assistCaptions = com.echoledger.mobile.assist.AssistCaptions()
 
@@ -2989,6 +3093,9 @@ class RecordingService : LifecycleService() {
 
         /** Its sound ended by itself, not at Stop nor at the call's end ([soundEnded]). */
         @Volatile var endedEarly = false
+
+        /** The reader ended on a fault: after its first sound that is a piece the phone could not write. */
+        @Volatile var writeFailed = false
         var readerThread: Thread? = null
         var helperStop: (() -> Unit)? = null
 
@@ -3082,7 +3189,8 @@ class RecordingService : LifecycleService() {
                 warning = warning,
                 who = who,
                 owner = UnfinishedRecordings.account(settings),
-                deleting = deleting
+                deleting = deleting,
+                pickedFile = pickedFile()
             )
         }
 
@@ -3169,10 +3277,11 @@ class RecordingService : LifecycleService() {
         /** Audio that goes into the recording: the file, the level and speech counts, and (with [stream]) live captions. */
         private fun write(bytes: ByteArray, length: Int, samples: ShortArray, stream: Boolean = true) {
             if (length <= 0) return
-            encoder.feed(bytes, length)
-            debugWav?.write(bytes, length)
+            // Heard before it is written: a sound this phone can't write is no silence.
             levels.add(samples)
             speech.add(samples)
+            encoder.feed(bytes, length)
+            debugWav?.write(bytes, length)
             if (stream && channels == 2) ear.put(samples, encoder.framesWritten, frames)
             if (!stream || streamers.isEmpty()) return
             if (channels == 2) {

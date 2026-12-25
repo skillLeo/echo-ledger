@@ -94,6 +94,7 @@ import { lastViewsAccount, rememberViewsAccount, settleViewsAccount, useViewsAcc
 import { sourceAppLabel } from "../../lib/format";
 import { isMicNote } from "../../lib/controls";
 import { placeEnglish, placeText, setPeopleNames } from "../../lib/placeNames";
+import { setNumbersKept } from "../../lib/hintWords";
 import { retryAllWords } from "../../lib/retryWords";
 import { useHears } from "../../lib/hears";
 import type { HelpTab } from "../../v2/help/HelpV2";
@@ -232,6 +233,7 @@ export default function MainApp() {
   setNewNames(!!ui.flags.ca_names);
   // The projects' place by its new name while `md_people` is on (lib/placeNames.ts), before the page draws too.
   setPeopleNames(!!ui.flags.md_people);
+  setNumbersKept(!!ui.flags.gt_numbers);
   // UX-07 (v21_zoom): zoom like Chrome, in this window only. Off, the window is at 100% (main.tsx may have put a kept
   // zoom back before the flags were known). On: the kept zoom, the keys (⌘+ ⌘= ⌘− ⌘0, Ctrl elsewhere, the number pad's
   // too; the menu bar's own on a Mac), Ctrl + the wheel, and the menu bar's View items.
@@ -724,6 +726,13 @@ export default function MainApp() {
           if (reach === "coach" && nav.section === "practice") setCoachPractice((n) => n + 1);
           return;
         }
+        // "Open the full file" of the call window: the page of that person or project.
+        if (nav?.view === "project") {
+          if (!nav.section) return;
+          setTab("projects");
+          setProjectId(nav.section);
+          return;
+        }
         if (!nav || !TABS.includes(nav.view)) return;
         setTab(nav.view);
         // The waiting recordings and a clicked notification's recording are in the whole Library, not a smart folder.
@@ -989,12 +998,12 @@ export default function MainApp() {
     }
   };
   const closeImport = useCallback(() => setImportPaths(null), []);
-  // `ok`: the notice once it worked; a function is read when it ends (the search's Sync the library: none while the
-  // panel's status line shows it).
-  const run = async <T,>(fn: () => Promise<T>, ok?: string | (() => string | undefined), target?: NoticeTarget) => {
+  // `ok`: the notice once it worked; a function is read when it ends, with what came back (the search's Sync the library:
+  // none while the panel's status line shows it; a test notification: sent, or waiting for a share to end).
+  const run = async <T,>(fn: () => Promise<T>, ok?: string | ((result: T) => string | undefined), target?: NoticeTarget) => {
     try {
       const result = await fn();
-      const words = typeof ok === "function" ? ok() : ok;
+      const words = typeof ok === "function" ? ok(result) : ok;
       if (words) notify(words, false, target);
       refreshStatus();
       return result;
@@ -1273,6 +1282,7 @@ export default function MainApp() {
   const people = {
     lang: language() === "ur" ? "ur" as const : "en" as const, projectId, onProject: openProject, onOpenRecording: openRecording, onChanged: () => void loadProjects(), version: projects,
     tries: !!ui.flags.md_check,
+    texts: !!ui.flags.md_window,
   };
   projectCommands.current = {
     open: (id) => openProject(id),
@@ -1340,7 +1350,7 @@ export default function MainApp() {
     pinned: 0,
   }, tab === "library" ? libraryFolder : null);
   // What Settings offers here (v1.7): the same availability for the window's search (the palette) and Settings' own.
-  const settingsAvailable = settingsAvailability({ platform: status.platform, account, entitlements, role: roleOf(account, status), rail: ui.flags["ui_v2.library"], zoom: ui.flags.v21_zoom, urdu, callRules: ui.flags.call_rules, labelsV2: ui.flags.labels_v2 && ui.flags["ui_v2.settings"], privacyV2: ui.flags.ca_privacy_v2, settingsV2: ui.flags["ui_v2.settings"], screenHelp: ui.flags.ca_screen_help, phoneView: ui.flags.ca_phone_view, compactFloating: ui.flags.ui_compact_floating, callWindow: hears });
+  const settingsAvailable = settingsAvailability({ platform: status.platform, account, entitlements, role: roleOf(account, status), rail: ui.flags["ui_v2.library"], zoom: ui.flags.v21_zoom, urdu, callRules: ui.flags.call_rules, labelsV2: ui.flags.labels_v2 && ui.flags["ui_v2.settings"], privacyV2: ui.flags.ca_privacy_v2, settingsV2: ui.flags["ui_v2.settings"], screenHelp: ui.flags.ca_screen_help, phoneView: ui.flags.ca_phone_view, compactFloating: ui.flags.ui_compact_floating, callWindow: hears, mdWindow: ui.flags.md_window && ui.flags["ui_v2.settings"] });
   const findSettings = (query: string) => paletteSettings(query, settingsAvailable, openAccount);
   const upgradeOpen = !!openUpgradeRequest(entitlements);
   // Every page, place, project and Settings page by name, for the window's search (the palette), in the window's

@@ -4,11 +4,12 @@
 use madad_core::compare::{Doubt, limit_without_its_not, sounds_like_another, translation};
 use madad_core::difflib::SequenceMatcher;
 use madad_core::key_facts::{self, Fact as Core};
-use madad_core::names::NameList;
+use madad_core::names::{NameList, Written};
 use madad_core::settle::{self, NOT_SURE, State};
 use madad_core::value::num_str;
 
 use super::text::{Text, has_lists};
+use super::words::lists;
 use crate::input::HeardWord;
 
 pub(super) use madad_core::compare::same;
@@ -47,6 +48,8 @@ fn differs(doubt: &Doubt) -> Option<Differs> {
 pub(super) struct Heard {
     /// The words of ear 2 are good for the screen.
     pub show_second: bool,
+    /// The words of that ear, or of ear 1, as the screen writes them. See [`written`].
+    pub written: Written,
     /// Ear 1 or ear 2 wrote in the wrong letters.
     pub first_lost: bool,
     pub second_lost: bool,
@@ -58,6 +61,9 @@ pub(super) struct Heard {
     pub quiet: Vec<(usize, usize)>,
     pub clear: Vec<(usize, usize)>,
     pub same_words: bool,
+    /// The facts of each ear as they were compared: "200 and 50 dirhams" is one price when the other ear wrote 250.
+    pub ones: Vec<Core>,
+    pub twos: Vec<Core>,
 }
 
 /// Whether ear 1 was sure of a word. `None`: its engine did not say.
@@ -73,13 +79,22 @@ fn places(settled: &settle::Settled, state: State) -> Vec<(usize, usize)> {
     settled.facts.iter().filter(|f| f.state == state).filter_map(|f| f.in_ear1).collect()
 }
 
+/// The words of an ear as the screen writes them, and where that is another way than its own: a name as the user's list has it, and the
+/// usual word for one that an engine writes in many ways, "750 riyals" for "750 reals". `other`: what the other ear heard. Only when it
+/// heard the coin too are "1,200 reels" riyals.
+pub(super) fn written(one: &Text, other: Option<&Text>, names: Option<&NameList>) -> Written {
+    let settled = settle::settle(&one.read, other.map(|two| &*two.read), one.lang, &[], Some("ear1"), names);
+    Written { text: settled.shown, changes: settled.changes }
+}
+
 /// `keep`: the line has settled without ear 2, so its words stay.
 pub(super) fn two_ears(one: &Text, two: &Text, words: &[HeardWord], names: &NameList, keep: bool) -> Heard {
-    let (ear1, ear2, lang) = (one.raw, two.raw, one.lang);
+    let (ear1, ear2, lang) = (&*one.read, &*two.read, one.lang);
     let settled = settle::settle(ear1, Some(ear2), lang, &not_sure(words), keep.then_some("ear1"), Some(names));
     let first_lost = key_facts::wrong_script(ear1, lang);
     Heard {
         show_second: settled.came_from == "ear2",
+        written: if keep { written(one, None, Some(names)) } else { Written { text: settled.shown.clone(), changes: settled.changes.clone() } },
         first_lost,
         second_lost: key_facts::wrong_script(ear2, lang),
         nothing: two.words.is_empty(),
@@ -88,32 +103,45 @@ pub(super) fn two_ears(one: &Text, two: &Text, words: &[HeardWord], names: &Name
         quiet: places(&settled, State::Held),
         clear: places(&settled, State::Clear),
         same_words: !first_lost && settled.alike >= 1.0,
+        ones: settled.first,
+        twos: settled.second,
     }
 }
 
 /// Where facts stand that need a second ear.
 pub(super) fn waits_alone(one: &Text, words: &[HeardWord]) -> Vec<(usize, usize)> {
-    places(&settle::settle(one.raw, None, one.lang, &not_sure(words), None, None), State::Held)
+    places(&settle::settle(&one.read, None, one.lang, &not_sure(words), None, None), State::Held)
 }
 
-/// What both ears wrote and nobody says ("6-6,000 dollars", "this one fifty"): they have heard the words, and still nobody has
-/// heard this value.
+/// What both ears wrote and nobody says ("6-6,000 dollars", "this one fifty"), or what may mean something else ("1,200 reels in
+/// total", "fitting is 100 and 50 dirhams"): they have heard the words, and still nobody has heard this value.
 pub(super) fn nobody_says(one: &Core, two: &Core) -> bool {
-    one.odd || two.odd || (one.with_one.is_some() && two.with_one.is_some())
+    one.odd || two.odd || (one.with_one.is_some() && two.with_one.is_some()) || (one.late && two.late)
 }
 
 /// "At least 5,000" that the translation turns into "at most", or "not more than" into "more than": the place of these words in the
 /// line and in the translation. The second is a lost "not", and the crate that looks at those takes "not more than" for "at most".
 pub(super) fn turned_limits(line: &Text, other: &Text) -> Vec<((usize, usize), (usize, usize))> {
-    if !has_lists(line.lang) || !has_lists(other.lang) {
+    if !has_lists(line.lang) || !has_lists(other.lang) || !may_turn(line, other) {
         return Vec::new();
     }
-    let doubts = translation(line.raw, other.raw, line.lang, other.lang);
+    compared_limits(line, other)
+}
+
+fn compared_limits(line: &Text, other: &Text) -> Vec<((usize, usize), (usize, usize))> {
+    let doubts = translation(&line.read, &other.read, line.lang, other.lang);
     let both = doubts.iter().filter(|d| d.kind == "word").filter_map(differs);
     let turned = both.filter_map(|d| Some((d.first?.at, d.second?.at)));
     let has_lost = doubts.iter().any(|d| d.kind == "not");
-    let lost = has_lost.then(|| limit_without_its_not(line.raw, other.raw, line.lang, other.lang)).flatten();
+    let lost = has_lost.then(|| limit_without_its_not(&line.read, &other.read, line.lang, other.lang)).flatten();
     turned.chain(lost.and_then(|(one, two)| Some((said(&one)?.at, said(&two)?.at)))).collect()
+}
+
+/// Only a limit turns a limit round, and a deadline a deadline: both texts must have one. Few lines have any, and to look for these
+/// words is far less work than to compare the texts.
+fn may_turn(line: &Text, other: &Text) -> bool {
+    let (one, two) = (lists().of(line.lang), lists().of(other.lang));
+    (one.limits.is_in(&line.words) && two.limits.is_in(&other.words)) || (one.deadlines.is_in(&line.words) && two.deadlines.is_in(&other.words))
 }
 
 /// کل is yesterday and tomorrow, and پرسوں is two days from today on either side. The verb of the line often tells which one.
@@ -224,5 +252,39 @@ impl Together {
     /// Where word `k` of the first text would stand in the second.
     pub fn position(&self, k: usize) -> usize {
         self.0.iter().find(|r| r.one.0 <= k && k < r.one.1).map_or(0, |r| (r.two.0 + k - r.one.0).min(r.two.1.max(r.two.0)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use madad_core::data::{number_words, strings};
+    use madad_core::text::arabic_letters;
+
+    use super::*;
+
+    /// Every limit and every deadline of the lists, also behind an "and", beside words that say the other side of it.
+    #[test]
+    fn no_limit_that_is_turned_round_is_passed_over() {
+        let meaning = &number_words()["meaning"];
+        let limits = meaning["limits"]["groups"].as_array().into_iter().flatten().flat_map(|group| strings(&group["words"]));
+        let deadlines = meaning["turned"]["pairs"].as_array().into_iter().flatten().flat_map(|pair| [strings(&pair[0]), strings(&pair[1])].concat());
+        let (mut all, mut turned) = (0, 0);
+        for words in limits.chain(deadlines) {
+            let (langs, starts) = if arabic_letters(&words) { (["ar", "ur"], &["", "و"][..]) } else { (["en", "ur-Latn"], &[""][..]) };
+            let mut is_turned = false;
+            for (lang, start) in langs.into_iter().flat_map(|lang| starts.iter().map(move |start| (lang, start))) {
+                let line = format!("5000 {start}{words} 5000");
+                let line = Text::new(&line, lang);
+                for other in ["more than 5000", "less than 5000", "before 5000", "after 5000"] {
+                    let other = Text::new(other, "en");
+                    let found = compared_limits(&line, &other);
+                    is_turned |= !found.is_empty();
+                    assert_eq!(turned_limits(&line, &other), found, "{lang}: {} / {}", line.raw, other.raw);
+                }
+            }
+            all += 1;
+            turned += usize::from(is_turned);
+        }
+        assert!(all > 200 && turned * 2 > all, "only {turned} of {all} are turned round here, so this proves little");
     }
 }

@@ -13,6 +13,7 @@
 //! - [`hear`]: "Hear it", the sound of a proof.
 //! - [`after`]: what the pages before and after a call ask the server for, and who the call is with.
 //! - [`filing`]: the call is saved in that person's file.
+//! - [`languages`]: another language in the middle of a call.
 //! - [`share_card`]: the card of an agreement on its way to the other side.
 //!
 //! With the switch off ([`FLAG`]) nothing of this is there: no thread, no queue, nobody listens, and both commands do
@@ -28,16 +29,18 @@ pub mod desk;
 pub mod door;
 pub mod filing;
 pub mod hear;
+pub mod languages;
 pub mod last_records;
 pub mod link;
 pub mod piece;
 pub mod recorded;
 pub mod relay;
 pub mod share_card;
+pub mod speaks;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use madad_record::output::Message;
 use madad_record::record::Captions;
@@ -47,7 +50,9 @@ use tokio::sync::mpsc::UnboundedReceiver;
 
 use crate::audio::RecordingMode;
 use crate::audio::sleep::{SleepClock, SystemClock};
+use crate::audio::types::Channel as Side;
 use crate::detect::classify::SourceApp;
+use crate::error::{AppError, AppResult};
 use crate::hearing::app::App;
 use crate::stt::heard::ears;
 use crate::stt::one_stream::{Feature, Shown};
@@ -55,6 +60,7 @@ use call::Calls;
 use desk::Desk;
 use door::{Door, Order, Reader, Told};
 use recorded::{Recorded, Time};
+use speaks::Watch;
 
 /// The switch of the call window: its record is there exactly as long as the window can be.
 pub const FLAG: &str = "md_window";
@@ -63,6 +69,7 @@ pub const FLAG: &str = "md_window";
 struct Runs {
     door: Door,
     calls: Arc<Calls>,
+    languages: Arc<languages::Changes>,
     listens: EventId,
 }
 
@@ -120,20 +127,24 @@ pub fn follow_flag(app: &AppHandle, on: bool) {
         }
     };
     calls.joined(door.clone());
-    hears(&door);
+    let languages = languages::Changes::new(Arc::new(App(app.clone())));
+    let watch = Watch::new(languages.clone());
+    hears(&door, move |told| watch.hears(told));
     let (tells, to) = (app.clone(), door.clone());
     let listens = app.listen_any("recording:state", move |_| {
-        // The time comes first, so what is read is never older than it says.
-        let at = time();
-        if let Some(recorded) = recorded_now(&tells) {
-            to.put(Order::Recorded(recorded, at));
-        }
+        tell(&tells, &to);
     });
     *runs = Some(Runs {
         door,
         calls,
+        languages,
         listens,
     });
+}
+
+/// Who changes the languages of a call. `None`: the switch is off.
+fn changes() -> Option<Arc<languages::Changes>> {
+    runs().as_ref().map(|runs| runs.languages.clone())
 }
 
 /// The app quits. A call that still runs is ended at the relay; its recording is kept as always.
@@ -152,6 +163,7 @@ pub fn sign_in_ends() {
     after::forget();
     filing::forget();
     share_card::forget();
+    crate::overlay::call::sign_in_ends();
     let calls = runs().as_ref().map(|runs| runs.calls.clone());
     if let Some(calls) = calls {
         calls.end_all();
@@ -159,13 +171,14 @@ pub fn sign_in_ends() {
 }
 
 /// From here on ear 1 speaks to the worker behind `door`. It has one listener: a worker from before gets nothing more.
-fn hears(door: &Door) {
-    tauri::async_runtime::spawn(pass_on(ears().listen(), door.clone()));
+fn hears(door: &Door, sees: impl Fn(&Told) + Send + 'static) {
+    tauri::async_runtime::spawn(pass_on(ears().listen(), door.clone(), sees));
 }
 
-/// Ear 1's words go to the worker for as long as both are there.
-pub async fn pass_on(mut heard: UnboundedReceiver<Told>, door: Door) {
+/// Ear 1's words go to the worker for as long as both are there. `sees` them on their way, and holds nothing up.
+pub async fn pass_on(mut heard: UnboundedReceiver<Told>, door: Door, sees: impl Fn(&Told)) {
     while let Some(told) = heard.recv().await {
+        sees(&told);
         if !door.put(Order::Heard(told)) {
             return;
         }
@@ -176,6 +189,19 @@ pub async fn pass_on(mut heard: UnboundedReceiver<Told>, door: Door) {
 pub fn made_up_words(told: Told) {
     if let Some(runs) = &*runs() {
         runs.door.put(Order::Heard(told));
+    }
+}
+
+/// Follows the made-up call beside its window (`smoke::words`).
+pub fn made_up_reader(label: &str, reader: Box<dyn Reader>) {
+    if let Some(runs) = &*runs() {
+        let label = label.to_string();
+        runs.door.put(Order::Follow {
+            label,
+            from: None,
+            lines: Some(0),
+            reader,
+        });
     }
 }
 
@@ -198,7 +224,7 @@ fn recorded_now(app: &AppHandle) -> Option<Option<Recorded>> {
         .zip(state.capture.moment())
         .filter(|(info, moment)| info.client_ref == moment.recording)
     else {
-        return Some(None);
+        return Some(read_now(app));
     };
     let with = crate::pending::running_caller_name(
         state
@@ -213,11 +239,53 @@ fn recorded_now(app: &AppHandle) -> Option<Option<Recorded>> {
         elapsed_ms: moment.elapsed_ms,
         captions: captions(state.stream.shown(Feature::Captions)),
         app: SourceApp::from_wire(&info.source_app).map(|app| app.label().to_string()),
-        reads: crate::words::language(),
-        speaks: state.recording_language(&info.client_ref),
+        reads: languages::reads(&info.client_ref),
+        speaks: state.call_language(&info.client_ref),
         with,
         recording: info.client_ref.into(),
+        keeps_nothing: false,
     }))
+}
+
+/// The call that is read only now (`read_only`), while nothing is recorded.
+fn read_now(app: &AppHandle) -> Option<Recorded> {
+    let read = crate::read_only::app::now(app)?;
+    let reads = languages::reads(&read.name);
+    Some(Recorded {
+        recording: read.name.into(),
+        paused: read.paused,
+        elapsed_ms: read.elapsed_ms,
+        captions: if read.captions {
+            Captions::On
+        } else {
+            Captions::Reconnecting
+        },
+        app: None,
+        reads,
+        speaks: app
+            .state::<crate::AppState>()
+            .settings()
+            .transcription_language,
+        with: None,
+        keeps_nothing: true,
+    })
+}
+
+/// Something about the call that is read only changed: no `recording:state` tells of it.
+pub fn look_again(app: &AppHandle) {
+    let Some(door) = runs().as_ref().map(|runs| runs.door.clone()) else {
+        return;
+    };
+    tell(app, &door);
+}
+
+/// The worker hears how the call is now, recorded or read only.
+fn tell(app: &AppHandle, door: &Door) {
+    // The time comes first, so what is read is never older than it says.
+    let at = time();
+    if let Some(recorded) = recorded_now(app) {
+        door.put(Order::Recorded(recorded, at));
+    }
 }
 
 /// How the captions are, in the contract's words. The first moments, while they connect, are not a fault.
@@ -230,11 +298,7 @@ fn captions(shown: Shown) -> Captions {
 }
 
 fn time() -> Time {
-    let read = SystemClock.read();
-    Time {
-        steady_ms: read.awake_ns.saturating_add(read.asleep_ns) / 1_000_000,
-        at: Instant::now(),
-    }
+    Time::of(SystemClock.read())
 }
 
 fn wall() -> String {
@@ -320,6 +384,97 @@ pub fn madad_command(command: UserCommand) {
     if let (Some(runs), Some(order)) = (&*runs(), order_of(command)) {
         runs.door.put(order);
     }
+}
+
+/// One of the two voices of a call, as the window names them.
+#[derive(Clone, Copy, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Voice {
+    Me,
+    Them,
+}
+
+/// Which voices the person switched off in the call that runs: they are recorded, and neither written nor checked.
+#[derive(Debug, Default, PartialEq, Eq, serde::Serialize)]
+pub struct VoicesOff {
+    me: bool,
+    them: bool,
+}
+
+/// "Your voice" and "Their voice" in the bottom bar. Without a `voice` it only says how it is. The switch belongs to the
+/// call that runs, recorded or only read: the next one starts with both voices.
+#[tauri::command]
+pub fn madad_voice(window: WebviewWindow, voice: Option<Voice>, off: bool) -> AppResult<VoicesOff> {
+    after::asks(&window)?;
+    let calls = runs().as_ref().map(|runs| runs.calls.clone());
+    if let Some(voice) = voice {
+        let side = match voice {
+            Voice::Me => Side::Mic,
+            Voice::Them => Side::System,
+        };
+        let turned = calls.as_ref().is_some_and(|calls| calls.mute(side, off))
+            || crate::read_only::app::mute(window.app_handle(), side, off);
+        if !turned {
+            return Err(AppError::msg("No recording is running."));
+        }
+        if side == Side::System {
+            *theirs_off() = recording_now(window.app_handle()).filter(|_| off);
+        }
+    }
+    let off = voices_off(window.app_handle());
+    Ok(VoicesOff { me: off[Side::Mic.index()], them: off[Side::System.index()] })
+}
+
+/// Which voices are off in the call that runs, recorded or only read.
+fn voices_off(app: &AppHandle) -> [bool; 2] {
+    let calls = runs().as_ref().map(|runs| runs.calls.clone());
+    crate::read_only::app::muted(app)
+        .or_else(|| calls.map(|calls| calls.muted()))
+        .unwrap_or_default()
+}
+
+/// The recording in which "Their voice" is off. It stands beside [`RUNS`]: with the window's switch gone in the middle of a
+/// call nobody turned the voice on again.
+static THEIRS_OFF: Mutex<Option<String>> = Mutex::new(None);
+
+fn theirs_off() -> MutexGuard<'static, Option<String>> {
+    THEIRS_OFF.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+fn recording_now(app: &AppHandle) -> Option<String> {
+    app.try_state::<crate::AppState>()?.capture.info().map(|info| info.client_ref)
+}
+
+/// Whether "Their voice" is off in the recording that runs, from the press on until it is on again or the recording is over.
+/// Whatever else hears them on this computer asks here before anything leaves.
+pub fn their_voice_off(app: &AppHandle) -> bool {
+    if let Some(off) = crate::read_only::app::muted(app) {
+        return off[Side::System.index()];
+    }
+    let off = theirs_off().clone();
+    is_off(off, || recording_now(app))
+}
+
+/// Off in one recording is not off in the next (pure).
+fn is_off(off: Option<String>, now: impl FnOnce() -> Option<String>) -> bool {
+    off.is_some_and(|off| now() == Some(off))
+}
+
+/// "Captions" in the bottom bar. The recording goes on either way, and captions that gave up connect again.
+#[tauri::command]
+pub async fn madad_captions(window: WebviewWindow, on: bool) -> AppResult<()> {
+    after::asks(&window)?;
+    let app = window.app_handle();
+    if !on {
+        crate::actions::stop_captions(app);
+        // Said at once, not with the next second of the recording.
+        crate::actions::emit_recording_state(app);
+    } else if app.state::<crate::AppState>().stream.captions_on() {
+        crate::actions::retry_captions(app);
+    } else {
+        crate::actions::start_captions(app).await?;
+    }
+    Ok(())
 }
 
 /// Who the call `call` is with, picked in the app itself ([`after`]): the command a page would send.

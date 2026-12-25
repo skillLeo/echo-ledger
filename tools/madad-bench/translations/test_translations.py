@@ -11,6 +11,7 @@ from io import StringIO
 from pathlib import Path
 
 import facts
+import heard
 import translations as t
 
 try:
@@ -392,6 +393,24 @@ class TheLine(Job):
     def test_the_range(self):
         for k, n, lo, hi in ((24, 24, 85.8, 100), (0, 300, 0, 1.2), (55, 60, 81.6, 97.2), (0, 0, 0, 100)):
             self.assertEqual([round(x, 1) for x in t.span(k, n)], [lo, hi])
+
+
+class TheLinesOfARound(unittest.TestCase):
+    ROWS = [{"id": f"N1-{t}-{n:03}", "lang": t.removeprefix("locked-").split("-")[0], "talk": t, "text": f"{t} {n}", "facts": []}
+            for t in ("ar", "ar-en", "en", "locked-ar", "locked-ar-en") for n in range(50)]
+
+    def test_a_third_is_mixed_and_nothing_locked_is_taken(self):
+        for way, talks in (("ar-ur", {"ar": 20, "ar-en": 10}), ("en-ur", {"en": 30})):
+            got = heard.pick(self.ROWS, way, 30)
+            self.assertEqual({t: sum(r["talk"] == t for r in got) for t in {r["talk"] for r in got}}, talks)
+            self.assertEqual((got, len({r["id"] for r in got})), (heard.pick(self.ROWS, way, 30), 30))
+        self.assertEqual(len(heard.pick(self.ROWS, "ar-en", 500)), 100)          # no more than there are
+        self.assertEqual(heard.pick(self.ROWS, "ur-en", 30), [])
+
+    def test_a_row_can_go_to_the_judges_also_when_the_engine_failed(self):
+        for got, text in (({"text": "x", "translation": "The price is 9.", "translated_ms": 700}, "The price is 9."), ({"error": "network"}, "")):
+            row = heard.row_for(self.ROWS[0], "ar-en", got, "soniox-live", "Soniox")
+            self.assertEqual((t.checked(row, "row 1")["translation"], row["words"], row["said"]), (text, "heard", "ar 0"))
 
 
 if __name__ == "__main__":

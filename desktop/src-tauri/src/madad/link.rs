@@ -8,7 +8,6 @@
 //! no ticket is ever written to a log.
 
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Instant;
 
 use madad_record::input::Name;
 use madad_record::keeper::Now;
@@ -21,6 +20,7 @@ pub use madad_record::way::Counts;
 
 use super::door::{Door, FromRelay, Order};
 use super::piece::{Asked, Older, Own};
+use crate::audio::sleep::{Reading, SleepClock, SystemClock};
 use crate::hearing::sender::{Next, Sound, Talk};
 
 /// The way between the record of one call and the relay. A record that begins again after a fault has another name, and gets
@@ -28,8 +28,9 @@ use crate::hearing::sender::{Next, Sound, Talk};
 pub struct Way {
     call: Arc<str>,
     rules: Mutex<way::Way>,
+    clock: Box<dyn SleepClock + Sync>,
     /// The clock of the rules counts from here.
-    since: Instant,
+    since: Reading,
     news: Arc<Notify>,
     door: Door,
     older: Arc<Older>,
@@ -45,15 +46,24 @@ impl Way {
     pub fn with_older(call: Arc<str>, door: Door, own: Option<Own>) -> Self {
         let news = Arc::new(Notify::new());
         let older = Older::new(call.clone(), own, news.clone());
-        Self { rules: Mutex::new(way::Way::new(call.clone(), 0)), call, since: Instant::now(), news, door, older }
+        let clock = Box::new(SystemClock);
+        Self { rules: Mutex::new(way::Way::new(call.clone(), 0)), call, since: clock.read(), clock, news, door, older }
+    }
+
+    /// The clocks it counts with (tests move them by hand).
+    pub fn with_sleep_clock(mut self, clock: Box<dyn SleepClock + Sync>) -> Self {
+        (self.since, self.clock) = (clock.read(), clock);
+        self
     }
 
     fn lock(&self) -> MutexGuard<'_, way::Way> {
         self.rules.lock().unwrap_or_else(|p| p.into_inner())
     }
 
+    /// The rules count the recording on with it from the record's last word, so it stands still while the computer sleeps.
     fn steady_ms(&self) -> u64 {
-        u64::try_from(self.since.elapsed().as_millis()).unwrap_or(u64::MAX)
+        let awake = self.clock.read().awake().since(self.since.awake());
+        u64::try_from(awake.as_millis()).unwrap_or(u64::MAX)
     }
 
     /// The names of this call, the likeliest first. The newest list counts, and every connection gets it.
@@ -66,7 +76,7 @@ impl Way {
     pub fn give(&self, now: Now, out: &Out) -> bool {
         let now = Now { steady_ms: self.steady_ms(), ..now };
         match out {
-            Out::Send(message) => self.older.message(now, message),
+            Out::Send(message) => self.older.message(now, self.clock.read(), message),
             // Only while the relay takes sound of this call, and knows that it is recorded and to be checked.
             Out::Do(Job::ListenAgain(job)) if self.sound() == Sound::Goes => match self.older.ask(now, job) {
                 Asked::AsItIs => {}
@@ -115,6 +125,14 @@ impl Way {
         self.lock().counts()
     }
 
+    /// What the rules make of a message of the relay.
+    fn tell_all(&self, message: &str) {
+        let all = self.lock().heard(message);
+        for says in all {
+            self.tell(says);
+        }
+    }
+
     fn tell(&self, says: Says) {
         let says = match says {
             Says::Is(relay) => FromRelay::Is(relay),
@@ -156,19 +174,13 @@ impl Talk for Way {
         let says = self.lock().ready(self.steady_ms(), message);
         self.older.told(self.steady_ms(), message);
         self.tell(says);
-        // Whether anybody can write a sentence stands in the same message.
-        let says = self.lock().heard(message);
-        if let Some(says) = says {
-            self.tell(says);
-        }
+        // Whether anybody can write a sentence, and what the checks have of the file, stand in the same message.
+        self.tell_all(message);
     }
 
     fn heard(&self, message: &str) {
-        let says = self.lock().heard(message);
+        self.tell_all(message);
         self.older.told(self.steady_ms(), message);
-        if let Some(says) = says {
-            self.tell(says);
-        }
         self.news.notify_one();
     }
 

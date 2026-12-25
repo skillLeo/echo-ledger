@@ -55,6 +55,50 @@ The contract is with {company}.
 {company} wants {percent} in advance.
 The goods go to {place}, [not|not] to {place2}.
 {name} will be in {place} on {weekday}.
+# round 4: new wording, with limits ("not more than", "at least"), "nobody", "without", today and tomorrow, months
+[Not|not] more than {amount} for the car, that is my limit.
+The bill will [not|not] go above {amount}, as we agreed.
+We need at least {number} workers on the site.
+It is {amount} at the most, and call me if it gets more.
+[Nobody|not] pays {amount} for this kind of work.
+[No one|not] told me that it costs {amount}.
+That is {amount} [without|not] the installation.
+The delivery is [not|not] part of the {amount}.
+We start {day} at {time}.
+The shipment arrives {day}, [not|not] before that.
+The opening is in {month}, and the preparation takes {duration}.
+We took {number} pieces at {amount} [each|per:piece].
+The carpet is {amount}, and the room needs {number} metres.
+My father agreed to {amount}, but he wants a guarantee of {duration}.
+Let us make it {amount} and close this {day}.
+If you pay cash, I can take {percent} off.
+It is {percent} more when we work at night.
+They took {amount} from my account on {date}.
+Your appointment is on {weekday} at {time}, please [don't/do|not] be late.
+The booking number is {code}, and you can come after {time}.
+The flat is {amount} [a year|per:year], and the deposit is {amount}.
+His salary is {amount} [a month|per:month] with housing.
+The plane lands at {time} on {date}.
+The money [hasn't/has|not] arrived, and it was {amount}.
+I [won't/will|not] sign anything before {day}.
+We leave {day} in the morning and arrive at {time}.
+It used to be {amount}, and now it is {amount}.
+We can spread the money over {duration}.
+Tell {name} that the price is {amount}.
+{name} did [not|not] agree to {amount}.
+[Not|not] {name}, {name2} is going to sign.
+{company} needs the delivery by {date}.
+The exhibition is in {place} on {weekday}.
+Please [don't/do|not] give {name} more than {amount}.
+I will send the contract {day}, and you answer me before {weekday}.
+After {duration} the rent goes up by {percent}.
+We took {amount} off the invoice, so {amount} is left.
+The air conditioner has a guarantee of {duration}, and fitting it costs {amount}.
+We pay {percent} now and the rest in {month}.
+It is [neither|not] {amount} [nor|not] {amount}.
+I invited {number} people, and dinner is at {time}.
+He [never|not] paid the {amount}.
+There is [no|not] discount on it, the price is {amount}.
 # ordinary
 Thank you very much for calling.
 The design looks really good.
@@ -80,3 +124,12 @@ Your colleague was very helpful.
 We are waiting for the pictures.
 It is hot here, how is the weather there?
 Good, then we continue like this.
+# round 4
+The sound is better now.
+Let me open the message and read it to you.
+The driver is close to the house.
+My father sends his greetings.
+I like the colours of the new pictures.
+The shop is in the same old street.
+The meeting is over and I am going home.
+The food was good and everybody was happy.

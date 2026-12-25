@@ -9,6 +9,10 @@
 //!
 //! A dictation joins its words itself and holds nothing. The decisions are the shared first ear's ([`Seam`]), the same on
 //! the phone; [`Seams`] carries them out for a chain's channels.
+//!
+//! When the audio moves because another language was picked, both sides stay apart ([`Seams::moved_apart`]): the old run
+//! ends its sentence as a turn of its own, and what the next run hears waits, in the order said, until the change is
+//! known everywhere ([`Seams::release`]), so no line stands before the one that was said first or in the wrong language.
 
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -20,6 +24,9 @@ use crate::audio::types::Channel;
 
 /// A cut half that nothing follows is kept on its own once no new words came for this long.
 pub const QUIET: Duration = Duration::from_millis(madad_ear::seam::QUIET);
+
+/// The longest the next run's words wait at a seam that stays apart, should nobody release it.
+pub const APART: Duration = Duration::from_millis(madad_ear::seam::APART);
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|p| p.into_inner())
@@ -64,9 +71,28 @@ impl Seams {
 
     /// `channel`'s audio moved from run `old` to run `new` at `at`. What still waited at its last seam is kept first.
     pub fn moved(&self, channel: Channel, old: u64, new: u64, at: Instant) {
+        self.put(channel, Seam::moved(old, new, self.clock.ms(at)));
+    }
+
+    /// [`Self::moved`] to a run that hears another language: what it says waits for [`Self::release`].
+    pub fn moved_apart(&self, channel: Channel, old: u64, new: u64, at: Instant) {
+        self.put(channel, Seam::moved_apart(old, new, self.clock.ms(at)));
+    }
+
+    /// The change to run `new` is known everywhere: what it said since is kept, and all it says from here on as it comes.
+    pub fn release(&self, new: u64) {
         let mut state = lock(&self.state);
         let Some(keep) = state.keep.clone() else { return };
-        let seam = Seam::moved(old, new, self.clock.ms(at));
+        for entry in state.seams.iter_mut().filter(|entry| entry.seam.is_apart() && entry.seam.side(new) == Some(Side::New)) {
+            for words in entry.seam.settle() {
+                keep(entry.channel, words);
+            }
+        }
+    }
+
+    fn put(&self, channel: Channel, seam: Seam) {
+        let mut state = lock(&self.state);
+        let Some(keep) = state.keep.clone() else { return };
         match state.entry(channel) {
             Some(entry) => {
                 for words in entry.seam.settle() {
@@ -208,5 +234,23 @@ mod tests {
         hear(&seams, &log, Channel::Mic, 1, fin("again", 3, 4));
         seams.ended(Channel::Mic, 2);
         assert_eq!(lock(&log)[2..], ["ShownOnly".to_string(), "kept Mic again".to_string()]);
+    }
+
+    #[tokio::test]
+    async fn a_release_is_for_the_run_that_took_over_and_what_is_said_after_it_is_kept_as_it_comes() {
+        let (seams, log) = kept_seams();
+        let now = Instant::now();
+        let hear = |serial: u64, said: Said| {
+            let (log, name) = (log.clone(), said.text().to_string());
+            seams.hear(Channel::System, serial, Some(said), now, move |treat| lock(&log).push(format!("{name}: {}", if treat == Treat::Whole { "as it came" } else { "waits" })));
+        };
+        seams.moved_apart(Channel::System, 0, 1, now);
+        hear(1, fin("مرحبا.", 62_000, 62_400));
+        hear(0, fin("We can start.", 60_000, 61_200));
+        seams.release(7);
+        seams.release(1);
+        seams.release(1);
+        hear(1, fin("نعم.", 63_000, 63_400));
+        assert_eq!(*lock(&log), ["مرحبا.: waits", "We can start.: as it came", "kept System مرحبا.", "نعم.: as it came"]);
     }
 }

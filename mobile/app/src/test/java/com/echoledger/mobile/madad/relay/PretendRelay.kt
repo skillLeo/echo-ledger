@@ -117,7 +117,7 @@ private class Cable(private val to: Int) : Closeable {
         }
     }
 
-    private val door = ServerSocket(0, 50, InetAddress.getByName("localhost"))
+    private val door = ServerSocket(0, 50, InetAddress.getByName("localhost")).apply { receiveBufferSize = SHORT }
     private val pairs = CopyOnWriteArrayList<Pair>()
 
     @Volatile var away = false
@@ -133,6 +133,8 @@ private class Cable(private val to: Int) : Closeable {
                     near.close()
                     continue
                 }
+                // Said to the connection too: a Mac lets it grow again otherwise.
+                near.receiveBufferSize = SHORT
                 val pair = Pair(near, Socket(InetAddress.getByName("localhost"), to))
                 pairs += pair
                 carry(pair, near, pair.far)
@@ -165,6 +167,11 @@ private class Cable(private val to: Int) : Closeable {
             it.frozen = false
             it.close()
         }
+    }
+
+    private companion object {
+        /** As on a real line: a computer that talks to itself would take seconds of sound that nobody reads. */
+        const val SHORT = 16 * 1024
     }
 }
 
@@ -218,6 +225,9 @@ class PretendTalk : Talk {
     val tickets = CopyOnWriteArrayList<String>()
     val waiting = java.util.concurrent.ConcurrentLinkedDeque<String>()
 
+    /** The whole call for a web page: behind everything else. */
+    val parts = java.util.concurrent.ConcurrentLinkedDeque<String>()
+
     @Volatile var readies = 0
 
     @Volatile var losses = 0
@@ -232,12 +242,12 @@ class PretendTalk : Talk {
     override fun sound(): Sound = if (then == Sound.Goes && !told) Sound.Waits else then
 
     override fun next(): Next = when {
-        waiting.isEmpty() -> Next.Nothing
+        waiting.isEmpty() -> if (parts.isEmpty()) Next.Nothing else Next.Part
         waiting.first.contains("paused") -> Next.AfterSound
         else -> Next.Text
     }
 
-    override fun take(): String? = waiting.poll()?.also { if (it == LIVE) told = true }
+    override fun take(): String? = waiting.poll()?.also { if (it == LIVE) told = true } ?: parts.poll()
 
     override fun ready(message: String) {
         waiting.addFirst(LIVE)

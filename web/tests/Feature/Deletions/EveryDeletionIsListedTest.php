@@ -19,6 +19,7 @@ use App\Models\ClientBrief;
 use App\Models\ClientFact;
 use App\Models\ClientFactSource;
 use App\Models\ClientRule;
+use App\Models\ClientSentences;
 use App\Models\ClientTopic;
 use App\Models\ConnectedApp;
 use App\Models\Credential;
@@ -99,6 +100,7 @@ function modelsWithoutAKind(): array
         ClientAgreementAnswer::class => $sameContent.' (what a client answered through a link)',
         ClientBrief::class => $sameContent,
         ClientFactSource::class => $sameContent.' (that a call or a file was read for facts)',
+        ClientSentences::class => $sameContent.' (what to begin a call with, made from the facts of the project)',
         EngineRun::class => $sameContent.' (a run of “Compare engines”, beside its recording)',
         Recording::class => $sameContent.' (its audio alone is the kind `audio`)',
         Transcript::class => $sameContent.' (a second version holds the same words again)',
@@ -220,7 +222,6 @@ it('writes a line where rows are deleted by a query, which tells no model event'
         'Services/Screens/ScreenStore.php: Screen' => ['delete() writes the line', 'eraseFor() goes with the recording'],
         'Services/TempFileSweeper.php: RequestUpload' => ['never sent: cleared by its date, in a restored copy too'],
         'Services/Workspaces/WorkspaceEraser.php: WorkspaceMember' => ['goes with the workspace, which is erased again'],
-        'Services/Workspaces/Workspaces.php: SentItem' => ['goes with the membership, which is ended again'],
         'Services/Workspaces/Workspaces.php: WorkspaceMember' => ['removeMember() writes the line'],
     ]), $what);
 });
@@ -263,7 +264,7 @@ it('writes a line where something ends by a query or a quiet save, which tell no
         'Services/Sharing/RequestLinks.php: revoked_at' => [$told],
         'Services/Sharing/RequestSubmissionFiling.php: client_file_id' => ['into a project; store() writes the line when it had left one'],
         'Services/Sharing/RequestSubmissionFiling.php: message_file_id' => ['into a project; storeMessage() writes the line when it had left one'],
-        'Services/Workspaces/Workspaces.php: revoked_at' => ['links of someone removed, who is removed again', 'their request links too'],
+        'Services/Workspaces/Workspaces.php: revoked_at' => [$told, $told],
         'Services/Workspaces/Workspaces.php: role' => ['setRole() writes the line', 'ownerAfter() writes the new owner\'s', 'the other one\'s account is erased again',
             'transfer() writes the new owner\'s', 'and the old one\'s'],
         'Services/Workspaces/Workspaces.php: withdrawn_at' => [$told],

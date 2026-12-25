@@ -48,12 +48,16 @@ hyper = { version = "1.12.0", default-features = false }
 hyper-util = { version = "0.1.21", default-features = false, features = ["tokio"] }
 # Which points both sides agreed on in a call, and when both said yes. Pure code too.
 madad-agreed = { version = "0.1.0", path = "../madad-agreed" }
+# Answers a question from the call and from the file. Pure code too.
+madad-answers = { version = "0.1.0", path = "../madad-answers" }
 # Decides during a call whether a card is right (src/checks). Pure code: no network, no clock.
 madad-checks = { version = "0.1.0", path = "../madad-checks" }
 # What two engines heard of a line of a call, compared: the same rules as in the apps.
 madad-core = { version = "0.1.0", path = "../madad-core" }
 # The engines that hear a line of a call again.
 madad-engines = { version = "0.1.0", path = "../madad-engines" }
+# A question about a public fact: what may go to the web, and what of the answer may be shown.
+madad-lookup = { version = "0.1.0", path = "../madad-lookup" }
 # What of the last minute may be told to somebody who did not listen, and in which words. Pure code too.
 madad-missed = { version = "0.1.0", path = "../madad-missed" }
 madad-record = { version = "0.1.0", path = "../madad-record" }
@@ -61,6 +65,8 @@ madad-record = { version = "0.1.0", path = "../madad-record" }
 madad-say = { version = "0.1.0", path = "../madad-say" }
 # The sound of a call in memory, the same code as in the desktop app: its messages, the last 90 seconds, short clips.
 madad-sound = { version = "0.1.0", path = "../madad-sound" }
+# What a model gets to translate a line of a call, and the ready translations of a plain "yes". Pure code.
+madad-translate = { version = "0.1.0", path = "../madad-translate" }
 # Which person's file a call has open.
 madad-file = { version = "0.1.0", path = "../madad-file" }
 # The server's internal API (provider keys, usage, suggestions). TLS through rustls with ring, as in the desktop app;

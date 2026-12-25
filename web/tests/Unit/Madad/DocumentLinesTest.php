@@ -7,14 +7,18 @@ use App\Services\Documents\PdfText;
 use App\Services\Documents\PopplerTool;
 use App\Services\Documents\SheetCell;
 use App\Services\Documents\SheetFile;
+use App\Services\Documents\SheetText;
 use App\Services\Documents\WordFile;
 use App\Services\Documents\WordLine;
+use App\Services\Documents\WordText;
 use App\Services\Madad\Facts\Claim;
 use App\Services\Madad\Facts\Gates;
 use App\Services\Madad\Facts\Line;
 use App\Services\Madad\Reading\DocumentLines;
+use App\Services\Madad\Reading\NotRead;
 
 require_once __DIR__.'/Facts/Support/gate_world.php';
+require_once __DIR__.'/Support/office_files.php';
 
 /*
 | A paper as the gates read it (MM-03d, first step): numbered lines with their place, a row of a table with the heads of
@@ -357,4 +361,26 @@ it('keeps twenty of the numbers only the other reader has, and none as long as a
     $lines = paperLines(paperPage('The price is 5,000 riyals.', implode("\n", [str_repeat('7', 500), ...range(100, 900)])));
 
     expect($lines[0]->seenOnly)->toHaveCount(20)->and($lines[0]->seenOnly[0])->toBe(100);
+});
+
+it('does not read a small file that says one long head or first cell again and again', function (Closure $read) {
+    $before = memory_get_usage();
+    memory_reset_peak_usage();
+
+    expect($read)->toThrow(NotRead::class, 'large')->and(memory_get_peak_usage() - $before)->toBeLessThan(100 << 20);
+})->with([
+    'the first cell of a row' => [fn (): array => DocumentLines::ofSheet(SheetText::read(workbookFile(['A' => '<sheetData><row r="1"><c r="A1" t="s"><v>0</v></c>'.str_repeat('<c><v>5000</v></c>', 5000).'</row></sheetData>'], '', [str_repeat('word ', 6000)])))],
+    'the head of a column' => [fn (): array => DocumentLines::ofSheet(SheetText::read(workbookFile(['A' => '<sheetData><row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>0</v></c></row>'
+        .implode('', array_map(static fn (int $n): string => "<row r=\"{$n}\"><c r=\"A{$n}\"><v>1</v></c><c r=\"B{$n}\"><v>5000</v></c></row>", range(2, 5000))).'</sheetData>'], '', [str_repeat('word ', 6000)])))],
+    'the heads of a table in Word' => [fn (): array => DocumentLines::ofWord(WordText::read(wordFile(wordTable([[str_repeat('word ', 6000), 'Price'], ...array_fill(0, 2000, ['Website', '5000'])]))))],
+    'the heads of a table in a text' => [fn (): array => DocumentLines::ofText(str_repeat('word ', 6000)."\tPrice".str_repeat("\nWebsite\t5000", 2000))],
+    'the heads of a table on a page' => [fn (): array => paperLines(paperPage(str_repeat('word ', 6000)."\tPrice".str_repeat("\nWebsite\t5000", 2000)))],
+]);
+
+it('still reads a long price list with its heads', function () {
+    $rows = implode('', array_map(static fn (int $n): string => "\nService {$n} for a shop in Riyadh\t{$n}", range(1, 5000)));
+
+    $lines = DocumentLines::ofText("What we do for you\tPrice in riyals{$rows}", []);
+
+    expect($lines)->toHaveCount(5001)->and(end($lines)->text)->toBe('What we do for you: Service 5000 for a shop in Riyadh | Price in riyals: 5000');
 });

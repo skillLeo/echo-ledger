@@ -5,6 +5,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
@@ -20,6 +21,18 @@ internal class KeptMessage(val seq: Long, val type: String, val json: String) : 
 
 /** A job for the relay alone. */
 internal class KeptJob(val json: String) : Leaves
+
+/** Whose [file] our user picked for the call, as a state of it says; null: nobody's. */
+internal class Picks(val file: String?) {
+    companion object {
+        /** Null when [leaves] is no state of the call. */
+        fun of(leaves: Leaves): Picks? {
+            val state = (leaves as? KeptMessage)?.takeIf { it.type == "call.state" } ?: return null
+            val data = runCatching { Json.parseToJsonElement(state.json).jsonObject["data"]?.jsonObject }.getOrNull() ?: return null
+            return Picks((data["file_id"] as? JsonPrimitive)?.contentOrNull)
+        }
+    }
+}
 
 /** One answer of the keeper. */
 internal sealed interface KeeperAnswer {

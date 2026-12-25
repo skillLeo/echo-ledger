@@ -7,6 +7,8 @@ use App\Enums\WorkspaceRole;
 use App\Exceptions\ApiError;
 use App\Filament\Admin\Pages\ApiCredentials;
 use App\Models\CaptureSession;
+use App\Models\Client;
+use App\Models\ClientPlace;
 use App\Models\Device;
 use App\Models\MadadCall;
 use App\Models\UsageLedgerEntry;
@@ -17,7 +19,10 @@ use App\Services\Assist\RelayHealth;
 use App\Services\CredentialVault;
 use App\Services\LibraryOrganiser;
 use App\Services\Madad\CallKeys;
+use App\Services\Madad\CallRights;
 use App\Services\Madad\CallTicket;
+use App\Services\Madad\Pack\CallPack;
+use App\Services\Madad\ProjectFacts;
 use App\Services\SettingsRepository;
 use App\Services\Usage\AiPause;
 use App\Services\Workspaces\WorkspaceEraser;
@@ -40,6 +45,9 @@ use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 require_once dirname(__DIR__).'/Assist/Support/assist_helpers.php';
 require_once __DIR__.'/Support/madad_routes.php';
 require_once __DIR__.'/Support/call_tickets.php';
+require_once __DIR__.'/Support/pack_world.php';
+
+const TICKET_RULE = ['kind' => 'price', 'op' => 'at_least', 'text' => 'Not below 4,321 SAR', 'value' => ['kind' => 'amount', 'value' => 4321, 'unit' => 'SAR']];
 
 uses(ApiClient::class, AdminTestHelpers::class);
 
@@ -185,6 +193,32 @@ describe('what a ticket says', function (): void {
         'web, its line left out of the settings' => [fn () => config(['madad.MA-04d.rights.web' => null]), ['web']],
     ]);
 
+    it('lets a model translate a line for whoever has the translated captions, also without a single check', function (): void {
+        madadFlag('gt_captions', true);
+        $every = ['ear2', 'again', 'checks', 'sentences', 'web', 'agreed', 'translate'];
+        expect(CallRights::ALL)->toBe($every)
+            ->and(askTicket($this->device, runningCall($this->device))->assertOk()->json('rights'))->toBe($every);
+
+        callChecksFor($this->device, []);
+        $answer = askTicket($this->device, runningCall($this->device))->assertOk();
+        expect($answer->json('rights'))->toBe(['translate'])
+            ->and(callClaims($answer->json('token')))->toMatchArray(['rights' => ['translate'], 'cents' => 50]);
+    });
+
+    it('lets no model translate a line when one thing for it is missing', function (Closure $without, int $status, string $code): void {
+        madadFlag('gt_captions', true);
+        callChecksFor($this->device, []);
+        $without($this->device);
+
+        askTicket($this->device->fresh(), runningCall($this->device))->assertStatus($status)->assertJsonPath('code', $code)->assertJsonMissingPath('token');
+    })->with([
+        'its flag off' => [fn () => madadFlag('gt_captions', false), 403, 'turned_off'],
+        'its line left out of the settings' => [fn () => config(['madad.MA-04d.rights.translate' => null]), 403, 'turned_off'],
+        'a plan without translated captions' => [fn (Device $d) => callChecksFor($d, [], 'free'), 403, 'feature_not_in_plan'],
+        'taken from this person' => [fn (Device $d) => $d->user->forceFill(['entitlement_overrides' => ['features' => ['call_translate' => false]]])->save(), 403, 'feature_not_in_plan'],
+        'no model may get words of a call' => [fn () => config(['madad.MA-04d.engines_not_allowed' => ['anthropic']]), 503, 'provider_not_configured'],
+    ]);
+
     it('keeps the file chosen for the call, with a new number for each other choice', function (): void {
         $call = runningCall($this->device);
         $file = fn (array $asked = []): array => array_intersect_key(callClaims(askTicket($this->device, $call, $asked)->assertOk()->json('token')), ['file_id' => 1, 'file_v' => 1]);
@@ -199,6 +233,53 @@ describe('what a ticket says', function (): void {
             ->and($file(['file_id' => $first->id, 'file_v' => 3]))->toBe(['file_id' => $first->id, 'file_v' => 4]);
     });
 
+    it('takes each pick of the app in turn, which sends no number', function (): void {
+        $call = runningCall($this->device);
+        $says = fn (array $asked): array => array_intersect_key(callClaims(askTicket($this->device, $call, $asked)->assertOk()->json('token')), ['file_id' => 1, 'file_v' => 1]);
+        [$first, $second] = [Fx::client($this->device->user, 'First'), Fx::client($this->device->user, 'Second')];
+
+        // The bodies of the computer's asked() (desktop/src-tauri/src/hearing/app.rs): a person, nobody, as before.
+        expect($says(['file_id' => $first->id]))->toBe(['file_id' => $first->id, 'file_v' => 1])
+            ->and($says(['file_id' => $second->id]))->toBe(['file_id' => $second->id, 'file_v' => 2])
+            ->and($says([]))->toBe(['file_id' => $second->id, 'file_v' => 2])
+            ->and($says(['file_id' => null]))->toBe([])
+            ->and($says(['file_id' => $first->id]))->toBe(['file_id' => $first->id, 'file_v' => 4]);
+    });
+
+    it('says when something of the file was saved or went last, so that the relay asks for a pack that is older', function (Closure $before, Closure $change): void {
+        [$call, $file] = [runningCall($this->device), Fx::client($this->device->user, 'SECRET-CLIENT')];
+        $says = fn (array $asked = []): mixed => callClaims(askTicket($this->device, $call, $asked)->assertOk()->json('token'))['pack_v'] ?? null;
+        $door = ProjectFacts::of($file->id, (int) $file->workspace_id, (int) $file->user_id);
+        $there = $before($file, $door);
+        expect($says())->toBeNull()->and($says(['file_id' => $file->id]))->toBeInt();
+        $this->travel(1)->minutes();
+        $pack = CallPack::of($file->fresh())['version'];
+        expect($says())->toBeLessThanOrEqual($pack);
+
+        $this->travel(1)->minutes();
+        $change($file, $door, $there);
+
+        expect($says())->toBeGreaterThan($pack);
+        $this->travel(1)->minutes();
+        expect($says())->toBeLessThanOrEqual(CallPack::of($file->fresh())['version']);
+    })->with([
+        'a new topic' => [fn () => null, fn (Client $file, ProjectFacts $door) => $door->saveTopic('logo', 'price', ['en' => 'Logo'], 'user')],
+        'a new rule' => [fn () => null, fn (Client $file, ProjectFacts $door) => $door->addRule(TICKET_RULE)],
+        'a rule that is taken away' => [fn (Client $file, ProjectFacts $door) => $door->addRule(TICKET_RULE), fn (Client $file, ProjectFacts $door, string $rule) => $door->removeRule($rule)],
+        'another name of the file' => [fn () => null, fn (Client $file) => $file->update(['name' => 'Other'])],
+        'where the other side is' => [fn () => null, fn (Client $file) => ClientPlace::query()->create(['workspace_id' => $file->workspace_id, 'user_id' => $file->user_id, 'client_id' => $file->id, 'country' => 'PK', 'city' => 'karachi'])],
+        'a call that goes to the bin' => [fn (Client $file) => packCall($file, '2026-12-20 10:00'), fn (Client $file, ProjectFacts $door, CaptureSession $gone) => $gone->delete()],
+    ]);
+
+    it('has a pack asked for again that was made while something was being saved', function (): void {
+        [$call, $file] = [runningCall($this->device), Fx::client($this->device->user, 'SECRET-CLIENT')];
+        $this->travel(1)->minutes();
+        ProjectFacts::of($file->id, (int) $file->workspace_id, (int) $file->user_id)->addRule(TICKET_RULE);
+        $this->travel(2)->seconds();
+
+        expect(callClaims(askTicket($this->device, $call, ['file_id' => $file->id])->assertOk()->json('token'))['pack_v'])->toBeGreaterThan(CallPack::of($file->fresh())['version']);
+    });
+
     it('leaves a move on the website alone when the app asks with what it knew before', function (bool $toInbox): void {
         $call = runningCall($this->device);
         [$first, $second, $third] = array_map(fn (string $name) => Fx::client($this->device->user, $name), ['First', 'Second', 'Third']);
@@ -210,10 +291,10 @@ describe('what a ticket says', function (): void {
         $moved = ['client_id' => $toInbox ? null : $second->id, 'file_version' => 2];
         expect($row())->toBe($moved);
 
-        // The app still has the first one: with its number, with none, and with one that never was.
+        // The app still has the first one: with its number, and with one that never was.
         $says = $toInbox ? [] : ['file_id' => $second->id, 'file_v' => 2];
-        foreach ([['file_v' => 1], [], ['file_v' => 3]] as $knew) {
-            expect($file(['file_id' => $first->id, ...$knew]))->toBe($says)->and($row())->toBe($moved);
+        foreach ([1, 3] as $knew) {
+            expect($file(['file_id' => $first->id, 'file_v' => $knew]))->toBe($says)->and($row())->toBe($moved);
         }
         expect($file(['file_id' => null, 'file_v' => 1]))->toBe($says)->and($row())->toBe($moved);
 

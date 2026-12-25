@@ -42,6 +42,7 @@ pub mod net;
 pub mod notifications;
 pub mod overlay;
 pub mod owner;
+pub mod panics;
 pub mod pending;
 pub mod people;
 pub mod playback_cache;
@@ -49,6 +50,7 @@ pub mod permissions;
 pub mod plan;
 pub mod privacy;
 pub mod projects;
+pub mod read_only;
 pub mod readiness;
 pub mod recording_window;
 pub mod recovered;
@@ -181,6 +183,8 @@ pub struct AppState {
     pub notified: Mutex<Option<(String, Instant)>>,
     /// The language chip of the running recording (its client_ref and the choice, none = automatic), set on the pill.
     pub recording_language: Mutex<Option<(String, Option<String>)>>,
+    /// The language they were heard to speak in the running recording (its client_ref), until our user picks one.
+    pub heard_language: Mutex<Option<(String, String)>>,
     /// The chip changes of the running recording (its client_ref and the marks), sent with the upload (v1.2).
     pub recording_language_marks: Mutex<Option<(String, Vec<net::models::LanguageMarkDto>)>>,
     /// Caller names (since v1.2): who the running recording is with (its client reference and the caller).
@@ -321,6 +325,7 @@ impl AppState {
             lock: lock::Lock::new(settings_locked),
             notified: Mutex::new(None),
             recording_language: Mutex::new(None),
+            heard_language: Mutex::new(None),
             recording_language_marks: Mutex::new(None),
             recording_caller: Mutex::new(None),
             screens: screens::Screens::new(Box::new(screens::platform::Native), screen_keys),
@@ -444,6 +449,17 @@ impl AppState {
             Some((r, language)) if r == client_ref => language.clone(),
             _ => self.lock_settings().transcription_language.clone(),
         }
+    }
+
+    /// The language they were heard to speak in a recording. Our user has said nothing about it since.
+    pub fn heard_language(&self, client_ref: &str) -> Option<String> {
+        self.heard_language.lock().unwrap_or_else(|p| p.into_inner()).as_ref().filter(|(of, _)| of == client_ref).map(|(_, language)| language.clone())
+    }
+
+    /// The language a recording is in now, for all that hears it or shows it while it runs: the heard one, else
+    /// [`Self::recording_language`]. Its transcript goes by that one and by the marks.
+    pub fn call_language(&self, client_ref: &str) -> Option<String> {
+        self.heard_language(client_ref).or_else(|| self.recording_language(client_ref))
     }
 
     fn lock_settings(&self) -> MutexGuard<'_, Settings> {
@@ -710,6 +726,10 @@ impl AppState {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Before every other hook. A debug build goes on after a panic, so that it can be looked at.
+    if !cfg!(debug_assertions) {
+        panics::end_the_app();
+    }
     // A test build says which switches it has on by itself, first of all; any other build says nothing.
     if let Some(line) = ui_flags::test_build_line(ui_flags::TEST_BUILD) {
         eprintln!("[echoledger] {line}");
@@ -769,6 +789,8 @@ pub fn run() {
                 words::set(kept);
             }
             let handle = app.handle().clone();
+            // Before anything can record: what the last run knew of a call that was read only.
+            read_only::app::set_up(&handle);
             // The smoke test opens the windows and quits (smoke.rs): nothing below this runs in it.
             if smoke_test {
                 tray::create(&handle)?;
@@ -881,6 +903,8 @@ pub fn run() {
                     ui_flags::heard(&startup);
                     let _ = commands::refresh_library_inner(&startup).await;
                     state.upload_notify.notify_one(); // send what is still queued from the last run
+                    // The read above failed (no network yet, right after a login): again soon, not in a minute.
+                    actions::config_again_soon(&startup).await;
                 } else {
                     // Nobody signed in: no flags to wait for.
                     ui_flags::heard(&startup);
@@ -951,6 +975,7 @@ pub fn run() {
             commands::translate_toggle_lock,
             madad::madad_follow,
             madad::madad_command,
+            read_only::app::read_only,
             madad::after::madad_after,
             madad::after::madad_answer,
             madad::after::madad_pick,
@@ -958,13 +983,19 @@ pub fn run() {
             madad::after::madad_before,
             madad::after::madad_where,
             madad::after::madad_where_set,
+            madad::after::madad_which,
             madad::after::madad_who,
             madad::after::madad_people,
             madad::after::madad_person_new,
             madad::after::madad_open_recording,
+            madad::after::madad_open_file,
+            madad::madad_captions,
+            madad::madad_voice,
             madad::filing::madad_filing,
             madad::filing::madad_file_now,
             madad::madad_hears_older,
+            madad::languages::madad_languages,
+            madad::languages::madad_languages_set,
             madad::hear::madad_hear_ready,
             madad::hear::madad_hear,
             madad::hear::madad_hear_stop,
@@ -1269,6 +1300,7 @@ pub fn run() {
             commands::request_link_revoke,
             commands::request_link_update,
             commands::request_submissions,
+            commands::request_submission,
             commands::request_submission_move,
             commands::request_submission_part_remove,
             commands::request_submission_part_restore,
@@ -1309,6 +1341,8 @@ pub fn run() {
             people::person_rule_save,
             people::person_rule_delete,
             people::person_try,
+            people::person_try_rate,
+            people::person_text_add,
             people::old_calls,
             people::old_calls_read,
             people::old_calls_stop,

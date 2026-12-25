@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A corrected name is remembered for the person (behind md_people, ui/v2/library/RememberWords.kt). values/ is English, values-ur/ Urdu:
+     keep the keys the same. %1$s is a person or a project, so no line says he or she. -->
+<resources>
+    <string name="md_remember_title">یہ یاد رکھیں</string>
+    <string name="md_remember_ask">%1$s کے لیے یہ یاد رکھیں؟ اب سے “%2$s” کی جگہ “%3$s” لکھا جائے گا۔</string>
+    <string name="md_remember_next_title">اگلی بار کے لیے یاد رکھیں</string>
+    <string name="md_remember_line_person">%1$s کے لیے یاد رکھیں:</string>
+    <string name="md_remember_line">اگلی بار کے لیے یاد رکھیں:</string>
+    <string name="md_remember_add_person">%2$s کے لیے “%1$s” یاد رکھیں</string>
+    <string name="md_remember_add">“%1$s” یاد رکھیں</string>
+    <string name="md_remembered_person">%2$s کے لیے “%1$s” یاد رکھ لیا گیا</string>
+    <string name="md_remembered">“%1$s” یاد رکھ لیا گیا</string>
+    <string name="md_remembered_full">اب سے “%1$s” لکھا جائے گا۔ %2$s کے الفاظ کی فہرست بھر گئی ہے، اس لیے لائیو کال میں یہ اب بھی غلط ہو سکتا ہے۔</string>
+</resources>

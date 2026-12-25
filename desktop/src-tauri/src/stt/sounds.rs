@@ -1,10 +1,12 @@
-//! What a run gets of the capture's sound (MA-06), when the words behind the captions are kept.
+//! What a run gets of the capture's sound (MA-06), and when each word in it was said.
 //!
-//! Whether a piece may go to the engine is asked when it comes, not when it is sent: while a dropped stream is taken up
+//! When the words behind the captions are kept, whether a piece may go to the engine is asked when it comes, not when it is sent: while a dropped stream is taken up
 //! again the sound waits, up to 20 seconds, and captions can go off and on in that time. What is said while no feature
 //! listens never leaves this computer.
 //!
-//! An engine counts only the sound it got. [`EngineClock`] adds to the times of its words what was left out before them.
+//! An engine counts only the sound it got. The socket leaves some out (nobody listens for a moment, a start that takes long)
+//! and may add silence that keeps its session open. [`EngineClock`] turns the times of its words back into times of the sound
+//! that was given.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -60,9 +62,15 @@ impl Sounds {
         lock(&self.clock).begin();
     }
 
-    /// The first `bytes` of the sound waited too long for the engine to start and never go to it.
-    pub fn skip(&self, bytes: usize) {
-        lock(&self.clock).skip(bytes);
+    /// Of the `waiting` bytes that were taken and not sent yet the first `bytes` never go to the engine: they waited too
+    /// long for its start, or are a silence nobody misses.
+    pub fn skip(&self, waiting: usize, bytes: usize) {
+        lock(&self.clock).skip(waiting, bytes);
+    }
+
+    /// Silence that nobody said went to the engine: it keeps the session open.
+    pub fn added(&self, bytes: usize) {
+        lock(&self.clock).add(bytes);
     }
 
     /// The next sound for the engine. `None`: there is no more.
@@ -151,27 +159,40 @@ fn lock(clock: &Mutex<EngineClock>) -> std::sync::MutexGuard<'_, EngineClock> {
 #[derive(Default)]
 pub struct EngineClock {
     sent: usize,
-    /// After so much sound of the engine's, so much was left out.
-    left_out: Vec<(usize, usize)>,
+    /// After so much sound of the engine's, so much was left out. Below zero: it was given to nobody but the engine.
+    left_out: Vec<(usize, i64)>,
 }
 
 impl EngineClock {
     fn leave_out(&mut self, bytes: usize) {
+        self.moves(bytes as i64);
+    }
+
+    fn add(&mut self, bytes: usize) {
+        self.sent += bytes;
+        self.moves(-(bytes as i64));
+    }
+
+    /// What was given is `by` further ahead of the engine from here on.
+    fn moves(&mut self, by: i64) {
         match self.left_out.last_mut() {
-            Some((at, more)) if *at == self.sent => *more += bytes,
-            _ => self.left_out.push((self.sent, bytes)),
+            Some((at, more)) if *at == self.sent => *more += by,
+            _ => self.left_out.push((self.sent, by)),
         }
     }
 
     fn begin(&mut self) {
-        let before = self.sent + self.left_out.iter().map(|(_, bytes)| bytes).sum::<usize>();
+        let before = self.sent as i64 + self.left_out.iter().map(|(_, bytes)| bytes).sum::<i64>();
         *self = Self { sent: 0, left_out: (before > 0).then_some((0, before)).into_iter().collect() };
     }
 
-    fn skip(&mut self, bytes: usize) {
-        self.left_out.iter_mut().for_each(|(at, _)| *at = at.saturating_sub(bytes));
+    fn skip(&mut self, waiting: usize, bytes: usize) {
+        let place = self.sent.saturating_sub(waiting);
+        let behind = self.left_out.partition_point(|(at, _)| *at < place);
+        // Every gap in what waits comes nearer by as much.
+        self.left_out[behind..].iter_mut().for_each(|(at, _)| *at = at.saturating_sub(bytes).max(place));
         self.sent = self.sent.saturating_sub(bytes);
-        self.left_out.insert(0, (0, bytes));
+        self.left_out.insert(behind, (place, bytes as i64));
         self.left_out.dedup_by(|next, first| next.0 == first.0 && { first.1 += next.1; true });
     }
 
@@ -188,16 +209,16 @@ impl EngineClock {
         let half = start.zip(*end).map_or(EDGE_MS, |(start, end)| end.saturating_sub(start) / 2);
         let edge = half.min(EDGE_MS);
         if let Some(ms) = start {
-            *ms += self.left_out_before(*ms + edge);
+            *ms = ms.saturating_add_signed(self.left_out_before(*ms + edge));
         }
         if let Some(ms) = end {
-            *ms += self.left_out_before(ms.saturating_sub(edge));
+            *ms = ms.saturating_add_signed(self.left_out_before(ms.saturating_sub(edge))).max(start.unwrap_or(0));
         }
     }
 
-    fn left_out_before(&self, ms: u64) -> u64 {
+    fn left_out_before(&self, ms: u64) -> i64 {
         let before = self.left_out.iter().take_while(|(at, _)| *at as u64 <= ms * BYTES_PER_MS);
-        before.map(|(_, bytes)| *bytes as u64).sum::<u64>() / BYTES_PER_MS
+        before.map(|(_, bytes)| *bytes).sum::<i64>() / BYTES_PER_MS as i64
     }
 }
 
@@ -241,10 +262,124 @@ mod tests {
         clock.begin();
         clock.sent = 4 * SECOND;
         clock.leave_out(10 * SECOND);
-        clock.skip(SECOND);
-        clock.skip(SECOND);
+        clock.skip(clock.sent, SECOND);
+        clock.skip(clock.sent, SECOND);
         assert_eq!(placed(&clock, 500, 900), (5_500, 5_900), "3 s before it, 2 s skipped");
         assert_eq!(placed(&clock, 2_500, 2_900), (17_500, 17_900));
+    }
+
+    /// Ten milliseconds.
+    const PACKET: usize = SECOND / 100;
+
+    #[test]
+    fn a_word_after_captions_were_off_stands_where_it_was_said() {
+        let mut clock = EngineClock { sent: 2 * SECOND, ..EngineClock::default() };
+        for _ in 0..3_000 {
+            clock.leave_out(PACKET); // thirty seconds, packet by packet
+        }
+        clock.sent += 5 * SECOND;
+        assert_eq!(placed(&clock, 2_000, 2_400), (32_000, 32_400));
+        assert_eq!(placed(&clock, 4_000, 4_500), (34_000, 34_500));
+        assert_eq!(placed(&clock, 1_500, 1_900), (1_500, 1_900), "said before, though its text may come after");
+        assert_eq!(placed(&clock, 1_500, 2_000), (1_500, 2_000), "it ends where the gap begins");
+        assert_eq!(placed(&clock, 1_000, 3_000), (1_000, 33_000), "a turn with the gap in it");
+        assert_eq!(placed(&clock, 1_960, 2_600), (31_960, 32_600), "the engine puts its beginning a little early");
+
+        for _ in 0..1_000 {
+            clock.leave_out(PACKET); // off a second time
+        }
+        clock.sent += SECOND;
+        assert_eq!((placed(&clock, 6_000, 6_500), placed(&clock, 7_100, 7_300)), ((36_000, 36_500), (47_100, 47_300)));
+    }
+
+    #[test]
+    fn what_waits_to_be_sent_stands_before_the_gap() {
+        let mut clock = EngineClock { sent: SECOND + 4 * PACKET, ..EngineClock::default() };
+        clock.leave_out(10 * SECOND);
+        clock.sent += PACKET;
+        assert_eq!(placed(&clock, 1_000, 1_030), (1_000, 1_030));
+        assert_eq!(placed(&clock, 1_040, 1_050), (11_040, 11_050));
+    }
+
+    #[test]
+    fn a_start_that_took_three_seconds_moves_every_word() {
+        let mut clock = EngineClock { sent: 3 * SECOND, ..EngineClock::default() };
+        for _ in 0..200 {
+            clock.skip(clock.sent, PACKET); // of three seconds the last one is kept
+        }
+        assert_eq!((placed(&clock, 0, 200), placed(&clock, 700, 900)), ((2_000, 2_200), (2_700, 2_900)));
+    }
+
+    #[test]
+    fn a_cut_from_the_front_brings_the_gap_behind_it_nearer() {
+        // Captions off for ten seconds while the start takes long, and on again: only the last second is kept.
+        let mut clock = EngineClock { sent: SECOND, ..EngineClock::default() };
+        clock.leave_out(10 * SECOND);
+        for _ in 0..50 {
+            clock.sent += PACKET;
+            clock.skip(clock.sent, PACKET);
+        }
+        clock.sent += SECOND;
+        assert_eq!(placed(&clock, 100, 300), (600, 800), "said before the gap");
+        assert_eq!(placed(&clock, 700, 900), (11_200, 11_400), "said after it");
+
+        // The cut goes past the gap's place: everything kept was said after it.
+        let mut clock = EngineClock { sent: SECOND, ..EngineClock::default() };
+        clock.leave_out(10 * SECOND);
+        for _ in 0..150 {
+            clock.sent += PACKET;
+            clock.skip(clock.sent, PACKET);
+        }
+        assert_eq!((placed(&clock, 0, 200), placed(&clock, 700, 900)), ((11_500, 11_700), (12_200, 12_400)));
+    }
+
+    #[test]
+    fn a_silence_left_out_while_sound_waits_moves_only_what_comes_after_it() {
+        // Three seconds went out, four wait; captions were off for ten seconds behind the second of these.
+        let mut clock = EngineClock { sent: 5 * SECOND, ..EngineClock::default() };
+        clock.leave_out(10 * SECOND);
+        clock.sent += 2 * SECOND;
+        // The first second of what waits is a silence nobody misses.
+        for left in (0..100).rev() {
+            clock.skip(3 * SECOND + (left + 1) * PACKET, PACKET);
+        }
+        assert_eq!(placed(&clock, 2_000, 2_400), (2_000, 2_400), "sent before it");
+        assert_eq!(placed(&clock, 3_200, 3_700), (4_200, 4_700), "said after the silence");
+        assert_eq!(placed(&clock, 4_200, 4_700), (15_200, 15_700), "said after both");
+    }
+
+    #[test]
+    fn silence_that_keeps_the_session_open_is_no_time() {
+        let mut clock = EngineClock::default();
+        for _ in 0..12 {
+            clock.sent += 5 * SECOND;
+            clock.add(10 * PACKET);
+        }
+        clock.sent += SECOND;
+        assert_eq!(placed(&clock, 61_300, 61_500), (60_100, 60_300), "a minute, and twelve times a tenth of a second");
+        assert_eq!(placed(&clock, 1_000, 1_200), (1_000, 1_200));
+        // The next stream begins where the sound that was given stands, not the engine's.
+        clock.begin();
+        assert_eq!(placed(&clock, 0, 200), (61_000, 61_200));
+        // A word that the engine lays over the silence never ends before it begins.
+        let mut clock = EngineClock { sent: SECOND, ..EngineClock::default() };
+        clock.add(25 * PACKET);
+        let (start, end) = placed(&clock, 1_140, 1_350);
+        assert!(start <= end, "{start} {end}");
+    }
+
+    #[test]
+    fn words_without_times_and_other_events_stay_as_they_are() {
+        let mut clock = EngineClock::default();
+        clock.leave_out(SECOND);
+        for event in [SttEvent::Final { text: "yes".into(), start_ms: None, end_ms: None }, SttEvent::Partial { text: "ye".into() }, SttEvent::Started] {
+            let mut after = event.clone();
+            clock.place(&mut after);
+            assert_eq!(after, event);
+        }
+        let mut only_start = SttEvent::Final { text: "yes".into(), start_ms: Some(10), end_ms: None };
+        clock.place(&mut only_start);
+        assert_eq!(only_start, SttEvent::Final { text: "yes".into(), start_ms: Some(1_010), end_ms: None });
     }
 
     #[tokio::test]

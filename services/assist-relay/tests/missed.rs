@@ -165,7 +165,7 @@ async fn the_points_it_chose_come_in_the_words_that_were_said() {
         say,
         json!({
             "made_from": points,
-            "item": {"id": "missed-600000", "purpose": "missed", "lang": "en", "points": points, "why": {"line_id": "them-3"}},
+            "item": {"id": "missed-600000-1", "purpose": "missed", "lang": "en", "points": points, "why": {"line_id": "them-3"}},
         })
     );
     assert!(serde_json::from_value::<madad_record::input::FromChecks<madad_record::record::Say>>(say).is_ok(), "the app can read it");
@@ -186,6 +186,56 @@ async fn a_second_press_while_the_first_one_waits_asks_nobody() {
     assert_eq!(claude.asked().len(), 1);
     call.press();
     assert_eq!(call.points().await.len(), 1, "the next press is a new question");
+}
+
+/// The button is pressed again after the question has left.
+#[tokio::test]
+async fn a_press_while_the_question_is_on_its_way_asks_nobody() {
+    let claude = Claude::that_says(r#"{"points": [1]}"#).await;
+    claude.inside.takes_ms.store(300, Ordering::SeqCst);
+    let mut call = Call::new(&claude);
+    call.hears(&a_minute());
+    call.press();
+    assert!(timeout(Duration::from_millis(100), call.minute.next()).await.is_err(), "it is on its way");
+    call.press();
+    assert_eq!(call.points().await, ["them-1|The office moved to the second floor"]);
+    assert_eq!(claude.asked().len(), 1);
+}
+
+/// In a pause the recording stands still, and the window takes an id only once.
+#[tokio::test]
+async fn each_press_has_its_own_id_also_when_the_recording_stands_still() {
+    let claude = Claude::that_says(r#"{"points": [1]}"#).await;
+    let mut call = Call::new(&claude);
+    let mut ids = Vec::new();
+    for _ in 0..2 {
+        for _ in 0..2 {
+            call.hears(&a_minute());
+            call.press();
+            let say = timeout(Duration::from_secs(3), call.minute.next()).await.expect("something to tell");
+            ids.push(say["item"]["id"].as_str().unwrap().to_owned());
+        }
+        call.minute.begin();
+    }
+    ids.sort_unstable();
+    ids.dedup();
+    assert_eq!(ids.len(), 4, "{ids:?}");
+}
+
+/// The point is read in our user's language. The words it was made from are those of the line, or the call takes it for old.
+#[tokio::test]
+async fn a_point_of_a_translated_line_names_the_words_that_were_said() {
+    let claude = Claude::that_says(r#"{"points": [1]}"#).await;
+    let mut call = Call::new(&claude);
+    let mut said = line("them-1", 50, "انتقل المكتب إلى الطابق الثاني");
+    said["lang"] = json!("ar");
+    said["translation"] = json!({"lang": "ur", "text": "دفتر دوسری منزل پر چلا گیا", "state": "settled", "doubt": []});
+    call.hears(&[said, line("them-3", 30, "Sara takes over the project")]);
+    call.minute.ask(Some(&call.asker), &call.model, NOW, "ur");
+    let say = timeout(Duration::from_secs(3), call.minute.next()).await.expect("an answer");
+    assert_eq!(points_of(&say), ["them-1|دفتر دوسری منزل پر چلا گیا"]);
+    assert_eq!(say["item"]["lang"], "ur");
+    assert_eq!(say["made_from"], json!([{"line_id": "them-1", "text": "انتقل المكتب إلى الطابق الثاني"}]));
 }
 
 /// Whoever gives the model an order in the call can only choose among the lines, and a number that no line has is none.
@@ -244,6 +294,19 @@ async fn without_an_answer_the_newest_clear_numbers_come() {
     }
 }
 
+/// The checks are off, or the ticket has no right to a model.
+#[tokio::test]
+async fn without_an_asker_code_chooses_at_once() {
+    let claude = Claude::that_says(r#"{"points": [1]}"#).await;
+    let mut call = Call::new(&claude);
+    call.hears(&a_minute());
+    let pressed = Instant::now();
+    call.minute.ask(None, &call.model, NOW, "en");
+    assert_eq!(call.points().await, ["them-2|The website is 4,000 riyals", "them-4|The app is 9,000 riyals"]);
+    assert!(pressed.elapsed() < IN_TIME);
+    assert_eq!(claude.asked().len(), 0);
+}
+
 #[tokio::test]
 async fn an_answer_that_is_late_is_not_waited_for() {
     // A busy computer makes one try slow. A wait that is in the code makes all of them slow.
@@ -279,6 +342,21 @@ async fn with_nothing_to_tell_nothing_comes() {
     assert_eq!(claude.asked().len(), 1);
 }
 
+/// After a quiet minute one line is all there is.
+#[tokio::test]
+async fn one_line_is_told_when_something_clear_is_in_it_and_nobody_is_asked() {
+    let claude = Claude::that_says(r#"{"points": [1]}"#).await;
+    let mut call = Call::new(&claude);
+    call.hears(&[line("them-1", 20, "Sara takes over the project")]);
+    call.press();
+    call.is_quiet().await;
+    call.minute.gone("them-1");
+    call.hears(&[price("them-2", 10, "The website is 4,000 riyals", 4_000, "4,000 riyals", "clear")]);
+    call.press();
+    assert_eq!(call.points().await, ["them-2|The website is 4,000 riyals"]);
+    assert_eq!((claude.asked().len(), call.money.used()), (0, 0));
+}
+
 // ---- the call goes on meanwhile
 
 #[tokio::test]
@@ -295,9 +373,72 @@ async fn a_line_that_changes_or_goes_while_it_is_asked_is_not_told_as_it_was() {
     call.hears(&[price("them-4", 20, "The app is 5,000 riyals", 5_000, "5,000 riyals", "differs")]);
     assert_eq!(call.points().await, ["them-2|The website is 4,000 riyals"], "nobody is sure of the other price now");
 
+    // Nobody is sure of that price from the start now: the model got its line without the number, and may choose it so.
     call.press();
     call.minute.gone("them-2");
+    assert_eq!(call.points().await, ["them-4|The app is …"], "one goes, and the other stays as it was chosen");
+
+    // Now the numbers 2 and 4 are the third line and none.
+    call.press();
+    call.minute.gone("them-3");
     call.is_quiet().await;
+}
+
+/// Three points were chosen. What becomes of one of them says nothing about the two others.
+#[tokio::test]
+async fn one_line_that_changes_or_goes_takes_no_other_point_with_it() {
+    let claude = Claude::that_says(r#"{"points": [1, 2, 3]}"#).await;
+    claude.inside.takes_ms.store(100, Ordering::SeqCst);
+    let minute = [line("them-1", 50, "The office moved to the second floor"), line("them-2", 40, "Sara takes over the project"), line("them-3", 20, "We cancel the second order")];
+    let the_others = ["them-2|Sara takes over the project", "them-3|We cancel the second order"];
+
+    let mut call = Call::new(&claude);
+    call.hears(&minute);
+    call.press();
+    call.minute.gone("them-1");
+    assert_eq!(call.points().await, the_others, "one goes");
+
+    let mut call = Call::new(&claude);
+    call.hears(&minute);
+    call.press();
+    call.hears(&[line("them-1", 50, "The office moves to the third floor")]);
+    assert_eq!(call.points().await, the_others, "one has other words");
+
+    // A line told much later makes the first one too old for the minute, not for the press.
+    let mut call = Call::new(&claude);
+    call.hears(&minute);
+    call.press();
+    call.minute.line(&serde_json::from_value(line("them-4", 0, "Okay")).unwrap(), NOW + 11_000);
+    assert_eq!(call.points().await, the_others, "one gets too old");
+}
+
+/// The model was late, and a price was settled meanwhile.
+#[tokio::test]
+async fn code_chooses_from_the_lines_as_they_are_when_the_time_is_over() {
+    let claude = Claude::that_says(r#"{"points": [1]}"#).await;
+    claude.inside.takes_ms.store(4_000, Ordering::SeqCst);
+    let mut call = Call::new(&claude);
+    call.hears(&a_minute());
+    let app = |state| price("them-5", 0, "The new price is 3,000 riyals", 3_000, "3,000 riyals", state);
+    let mut open = app("differs");
+    open["state"] = json!("moving");
+    call.hears(&[open]);
+    call.press();
+    call.hears(&[app("clear")]);
+    let points = ["them-2|The website is 4,000 riyals", "them-4|The app is 9,000 riyals", "them-5|The new price is 3,000 riyals"];
+    assert_eq!(call.points().await, points);
+}
+
+/// The call tells no line that is older than a minute when the answer is there, so a press looks a little less far back.
+#[tokio::test]
+async fn a_line_that_gets_too_old_before_the_answer_takes_no_place() {
+    let claude = Claude::that_says("").await;
+    let mut call = Call::new(&claude);
+    call.hears(&[price("them-0", 59, "The villa is 90,000 riyals", 90_000, "90,000 riyals", "clear"), price("them-9", 57, "The land is 70,000 riyals", 70_000, "70,000 riyals", "clear")]);
+    call.hears(&a_minute());
+    call.press();
+    assert_eq!(call.points().await, ["them-9|The land is 70,000 riyals", "them-2|The website is 4,000 riyals", "them-4|The app is 9,000 riyals"]);
+    assert!(!claude.asked()[0].to_string().contains("villa"));
 }
 
 /// A second ear that agrees changes no word: what the model chose still stands.

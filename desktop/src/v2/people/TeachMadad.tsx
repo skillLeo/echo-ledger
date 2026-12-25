@@ -2,7 +2,7 @@
 // facts at a time; try what the call will show.
 import { useEffect, useRef, useState } from "react";
 import { Button, Icon, Icons, type IconType } from "../components";
-import { CHECK_AT_ONCE, shortName, type Choice, type FactToCheck, type Person, type Proof, type SourceRow, type Teaching, type TryAnswer, type Verdict } from "./data";
+import { CHECK_AT_ONCE, shortName, type Choice, type FactToCheck, type Person, type Proof, type Rating, type SourceRow, type Teaching, type TryAnswer, type Verdict } from "./data";
 import { useWords } from "./context";
 import { ChooseCalls, WriteWords } from "./dialogs";
 import { inOrder, proofWords, Quiet, ReadMark, Said, saidIn, useOnce } from "./parts";
@@ -30,7 +30,7 @@ export interface TeachActions {
   openProof: (proof: Proof) => (() => void) | undefined;
   /** Left out, there is no third step. */
   tryIt?: (words: string) => Promise<TryAnswer>;
-  rateTry?: (words: string, answer: { good: true } | { good: false; text: string }) => Promise<void>;
+  rateTry?: (answer: TryAnswer, rating: Rating) => Promise<void>;
   /** Says that something was not saved; a window with a form says it itself. */
   failed: (e: unknown) => void;
 }
@@ -163,11 +163,11 @@ function TryStep({ person, teaching, actions, tryIt, name }: { person: Person; t
   const first = (person.tries[0]?.text ?? "").replace(/^[“"«”]|[”"»“]$/g, "");
   const [draft, setDraft] = useState(first);
   const [trial, run] = useTrial(tryIt);
-  const [rated, setRated] = useState(false);
+  const [rated, setRated] = useState<"good" | "corrected" | null>(null);
   const [correcting, setCorrecting] = useState(false);
   const start = useRef(run);
   useEffect(() => { if (first) start.current(first); }, [first]);
-  const go = (words: string) => { if (words.trim()) { setRated(false); run(words.trim()); } };
+  const go = (words: string) => { if (words.trim()) { setRated(null); run(words.trim()); } };
   // What was just confirmed or chosen counts in the answer that stands here too.
   const facts = [teaching.choice?.topicId, ...teaching.toCheck.map((f) => f.id)].join(" ");
   const before = useRef(facts);
@@ -188,10 +188,10 @@ function TryStep({ person, teaching, actions, tryIt, name }: { person: Person; t
       </form>
       <div role="status" className="el-people-step__list"><TryCard trial={trial} apart /></div>
       {actions.rateTry && trial.state === "there" && (rated
-        ? <p className="el-secondary" role="status">{w("thanks")}</p>
+        ? <p className="el-secondary" role="status">{w(rated === "good" ? "thanks" : "thanksReads")}</p>
         : (
           <div className="el-people-step__rate">
-            <Button size="lg" onClick={() => void actions.rateTry!(trial.words, { good: true }).then(() => setRated(true), actions.failed)}>{w("goodAnswer")}</Button>
+            <Button size="lg" onClick={() => void actions.rateTry!(trial.answer, { good: true }).then(() => setRated("good"), actions.failed)}>{w("goodAnswer")}</Button>
             <Button size="lg" onClick={() => setCorrecting(true)}>{w("correctIt")}</Button>
           </div>
         ))}
@@ -204,8 +204,8 @@ function TryStep({ person, teaching, actions, tryIt, name }: { person: Person; t
       )}
       <Readiness teaching={teaching} name={name} />
       {correcting && trial.state === "there" && (
-        <WriteWords title={w("correctIt")} label={w("correctAbout")} save={w("save")} rows={3} start={trial.answer.say[0]?.text ?? ""} onClose={() => setCorrecting(false)}
-          onSave={async (text) => { await actions.rateTry?.(trial.words, { good: false, text }); setCorrecting(false); setRated(true); }} />
+        <WriteWords title={w("correctIt")} label={w("whatIsRight")} about={w("correctAbout")} save={w("save")} rows={3} onClose={() => setCorrecting(false)}
+          onSave={async (text) => { await actions.rateTry?.(trial.answer, { good: false, text }); setCorrecting(false); setRated("corrected"); }} />
       )}
     </Step>
   );

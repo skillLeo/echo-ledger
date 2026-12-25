@@ -1,21 +1,28 @@
 //! The call that is recorded, as the app knows it at one moment, and what of it stands in `call.state` (contract, 6.4).
 
 use std::sync::Arc;
-use std::time::Instant;
 
 use madad_record::record::{CallState, Captions, Checks, Level, Moment, SideOf, Sides};
 use serde_json::{Map, Value};
 
-/// The version of docs/MADAD_CONTRACT.md the messages follow.
-const CONTRACT: &str = "1.3.0";
+use crate::audio::sleep::{Awake, Reading};
 
 /// One moment on both clocks.
 #[derive(Clone, Copy, Debug)]
 pub struct Time {
     /// The computer's clock in ms, one that also goes on while it sleeps: every limit runs on it.
     pub steady_ms: u64,
-    /// The clock the recording counts with (`audio::clock`).
-    pub at: Instant,
+    /// The clock the recording counts with (`audio::clock`), which stands still while the computer sleeps.
+    pub at: Awake,
+}
+
+impl Time {
+    pub fn of(read: Reading) -> Self {
+        Self {
+            steady_ms: read.awake_ns.saturating_add(read.asleep_ns) / 1_000_000,
+            at: read.awake(),
+        }
+    }
 }
 
 /// None of this has `Debug`: a name stands in it.
@@ -35,6 +42,8 @@ pub struct Recorded {
     pub speaks: Option<String>,
     /// Who the call is with, once that is known.
     pub with: Option<String>,
+    /// "Read only" (`read_only`): nothing records it, nothing is checked, and nothing of it stays once it is over.
+    pub keeps_nothing: bool,
 }
 
 impl Recorded {
@@ -49,16 +58,22 @@ impl Recorded {
             city: None,
         };
         CallState {
-            contract: CONTRACT.to_string(),
+            contract: madad_record::CONTRACT.to_string(),
             state: if self.paused {
                 Moment::Paused
             } else {
                 Moment::Live
             },
             captions: self.captions,
-            checks: Checks::On,
+            checks: if self.keeps_nothing {
+                Checks::Off
+            } else {
+                Checks::On
+            },
+            checks_why: None,
             sentences: None,
             sentences_why: None,
+            looks: None,
             wall,
             level: Level::Needed,
             // Without a chosen language each line says its own, and it is translated when that is not our user's.
@@ -99,7 +114,7 @@ pub fn changed(before: &CallState, now: &CallState) -> Map<String, Value> {
 #[derive(Clone, Copy)]
 pub struct Place {
     ms: u64,
-    at: Instant,
+    at: Awake,
     runs: bool,
 }
 
@@ -114,7 +129,7 @@ impl Place {
 
     pub fn ms(&self, time: Time) -> u64 {
         let since = if self.runs {
-            time.at.saturating_duration_since(self.at).as_millis()
+            time.at.since(self.at).as_millis()
         } else {
             0
         };

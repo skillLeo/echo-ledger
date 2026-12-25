@@ -262,6 +262,8 @@ class CallChecksTest {
 
         override fun names(input: String) = Unit
 
+        override fun isWith(file: String?) = Unit
+
         override fun finish() = Unit
 
         override fun leave() {
@@ -276,6 +278,8 @@ class CallChecksTest {
 
         override fun give(at: CallTime, leaves: Leaves) = true
 
+        override fun whole(parts: List<KeptMessage>) = Unit
+
         override fun wake() = Unit
 
         override fun hole(word: String) {
@@ -283,6 +287,8 @@ class CallChecksTest {
         }
 
         override fun names(json: String) = Unit
+
+        override fun isWith(file: String?) = Unit
 
         override fun stop() = Unit
 

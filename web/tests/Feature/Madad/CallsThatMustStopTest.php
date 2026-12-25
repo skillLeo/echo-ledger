@@ -126,6 +126,21 @@ it('names what a call goes on without, and only what its ticket gave', function 
     mustStop(['calls' => [$call->id]])->assertExactJson(['stop' => [$call->id], 'without' => []]);
 });
 
+it('takes the right to translate away with the translated captions, and stops a call that had nothing else', function (): void {
+    madadFlag('gt_captions', true);
+    [$device, $call] = callInATeam();
+    mustStop(['calls' => [$call->id]])->assertExactJson(['stop' => [], 'without' => []]);
+    madadFlag('gt_captions', false);
+    mustStop(['calls' => [$call->id]])->assertExactJson(['stop' => [], 'without' => [['call' => $call->id, 'right' => 'translate']]]);
+
+    madadFlag('gt_captions', true);
+    callChecksFor($device, []);
+    app(CallTicket::class)->for($device, $call->id);
+    mustStop(['calls' => [$call->id]])->assertExactJson(['stop' => [], 'without' => []]);
+    madadFlag('gt_captions', false);
+    mustStop(['calls' => [$call->id]])->assertExactJson(['stop' => [$call->id], 'without' => []]);
+});
+
 it('takes the file away from a call whose project was deleted, and the call goes on', function (): void {
     [$device, $call] = callInATeam();
     $file = Client::factory()->create(['workspace_id' => $device->workspace_id, 'user_id' => $device->user_id, 'name' => 'SECRET-NAME']);

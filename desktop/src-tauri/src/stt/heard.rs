@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use madad_core::names::NameList;
 use madad_ear::AsCaption;
 use madad_ear::heard as ear;
+use madad_ear::line_sound::LineSounds;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::sync::watch;
 
@@ -97,10 +98,15 @@ impl Ears {
         self.lock().ears.names(names);
     }
 
+    /// Every word of `recording` goes now, and those that still come are nobody's ("Read only": the call is over).
+    pub fn forget(&self, recording: &str) {
+        self.lock().ears.leave(recording);
+    }
+
     /// The streams of `recording` start (or start again after a break). `everybody`: its one microphone hears everybody.
     pub fn start(self: &Arc<Self>, recording: &str, everybody: bool) -> Recording {
         let of = self.lock().ears.start(recording, everybody);
-        Recording { ears: self.clone(), of, everybody, other_side: None }
+        Recording { ears: self.clone(), of, everybody, other_side: None, own: None }
     }
 
     /// From here on the streams of a call translate what is said (`None`: they don't, as today). The streams that are
@@ -169,6 +175,8 @@ pub struct Recording {
     of: ear::Recording,
     everybody: bool,
     other_side: Option<OtherSide>,
+    /// Its own languages ([`Self::with_languages`]).
+    own: Option<Option<Languages>>,
 }
 
 /// Whether the side that is not `channel`'s was the louder one over a line that ended just now and was so many ms long.
@@ -181,10 +189,21 @@ impl Recording {
         Self { other_side: Some(other_side), ..self }
     }
 
+    /// The same, and its streams are asked for with `languages` until it ends, whatever [`Ears::translate`] says for another
+    /// call (`None`: they don't translate).
+    pub fn with_languages(self, languages: Option<Languages>) -> Self {
+        Self { own: Some(languages), ..self }
+    }
+
+    /// Where the sound of the recording is measured, for its lines.
+    pub fn sounds(&self) -> &Arc<LineSounds> {
+        self.of.sounds()
+    }
+
     /// The ears on the stream of `channel` in run `run`.
     pub fn ear(&self, channel: Channel, run: u64) -> Ear {
         let hears = self.ears.lock().ears.ear(&self.of, channel, run);
-        Ear { of: self.clone(), channel, hears: Mutex::new(Some(hears)) }
+        Ear { of: self.clone(), channel, hears: Mutex::new(hears) }
     }
 
     /// What the translated streams of `channels` are asked for with, each side by its name in a token request. None: the
@@ -192,13 +211,18 @@ impl Recording {
     /// translated into what our user reads.
     pub fn translated(&self, channels: &[Channel], now: Instant) -> Option<Vec<(&'static str, EarSide)>> {
         let state = self.ears.lock();
-        let languages = state.languages.as_ref().filter(|_| state.ask_after.is_none_or(|at| at <= now))?;
+        let languages = self.own.as_ref().unwrap_or(&state.languages).as_ref().filter(|_| state.ask_after.is_none_or(|at| at <= now))?;
+        Some(self.sides(languages, channels))
+    }
+
+    /// The same with `languages`, whatever the call has now.
+    pub fn sides(&self, languages: &Languages, channels: &[Channel]) -> Vec<(&'static str, EarSide)> {
         let side = |channel: &Channel| match channel {
             _ if self.everybody => EarSide { language: None, chosen: false, into: languages.them.into.clone() },
             Channel::Mic => languages.me.clone(),
             Channel::System => languages.them.clone(),
         };
-        Some(channels.iter().map(|channel| (channel.grant_name(), side(channel))).collect())
+        channels.iter().map(|channel| (channel.grant_name(), side(channel))).collect()
     }
 
     /// The translated streams were refused with `error`.
@@ -234,12 +258,11 @@ impl Recording {
 pub struct Ear {
     of: Recording,
     channel: Channel,
-    /// None: the stream ended.
-    hears: Mutex<Option<ear::Ear>>,
+    hears: Mutex<ear::Ear>,
 }
 
 impl Ear {
-    fn hears(&self) -> MutexGuard<'_, Option<ear::Ear>> {
+    fn hears(&self) -> MutexGuard<'_, ear::Ear> {
         self.hears.lock().unwrap_or_else(|p| p.into_inner())
     }
 
@@ -247,31 +270,31 @@ impl Ear {
     /// what changed without one goes to its line now. The stream began `base_ms` into the recording; `moved_on`: another
     /// run hears the side now, and this one only finishes its last line.
     pub fn words(&self, event: SttEvent, base_ms: u64, moved_on: bool, now: Instant) {
-        if let Some(ear) = self.hears().as_mut() {
-            self.of.ears.step(now, |ears, now| ear.words(ears, event, base_ms, moved_on, now));
-        }
+        let mut hears = self.hears();
+        self.of.ears.step(now, |ears, now| hears.words(ears, event, base_ms, moved_on, now));
+        drop(hears);
         self.of.ears.watch();
     }
 
     /// `caption` (on the recording's clock) with the words behind it; `now_ms` is that clock now. A caption whose words
     /// the engine didn't send has them from its text, with nothing known about them.
     pub fn part(&self, caption: Option<&CaptionEvent>, now_ms: u64) -> Option<Part> {
-        self.hears().as_mut()?.part(&caption?.as_caption()?, now_ms)
+        self.hears().part(&caption?.as_caption()?, now_ms)
     }
 
     /// The caption of `part` went its way: `treat` is what the hand-over made of it, `became` what the echo filter did.
     pub fn became(&self, part: Part, treat: &Treat, became: &Became, moved_on: bool, now: Instant) {
         let loud = self.of.was_loud(self.channel, self.of.of.asks_for_end(&part, treat));
-        if let Some(ear) = self.hears().as_ref() {
-            self.of.ears.step(now, |ears, now| ear.became(ears, part, treat, became, moved_on, &|_, _, _| loud, now));
-        }
+        let hears = self.hears();
+        self.of.ears.step(now, |ears, now| hears.became(ears, part, treat, became, moved_on, &|_, _, _| loud, now));
+        drop(hears);
         self.of.ears.watch();
     }
 
     /// Where the last finished line of the turn being spoken ends on the recording's clock: a long turn is cut while it is
     /// still being said. None: nothing of it is finished.
     pub fn finished_to(&self) -> Option<u64> {
-        self.hears().as_ref()?.finished_to(&self.of.ears.lock().ears)
+        self.hears().finished_to(&self.of.ears.lock().ears)
     }
 
     /// The stream broke, and the sound of what it had not finished is heard again (`kept`): the line it was in the middle of
@@ -279,14 +302,12 @@ impl Ear {
     /// lines of the turn it was in, as the turn they are now: the rest of it comes as another.
     pub fn heard_again(&self) -> Option<seam::Words> {
         let hears = self.hears();
-        let ear = hears.as_ref()?;
-        self.of.ears.step(Instant::now(), |ears, _| ear.heard_again(ears))
+        self.of.ears.step(Instant::now(), |ears, _| hears.heard_again(ears))
     }
 
     /// The stream ended. `lost`: its run was the one that hears, and nothing hears this side until the next start.
     pub fn ended(&self, lost: bool) {
-        if let Some(ear) = self.hears().take() {
-            self.of.ears.step(Instant::now(), |ears, _| ear.ended(ears, lost));
-        }
+        let hears = self.hears();
+        self.of.ears.step(Instant::now(), |ears, _| hears.ended(ears, lost));
     }
 }

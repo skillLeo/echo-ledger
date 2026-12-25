@@ -10,6 +10,7 @@ import com.echoledger.mobile.calls.CallSightings
 import com.echoledger.mobile.core.CallNotices
 import com.echoledger.mobile.core.CallTargets
 import com.echoledger.mobile.core.CallerNames
+import com.echoledger.mobile.readonly.ReadOnlyTraces
 
 /**
  * Call notifications only. Caller names (since v1.2): WhatsApp and WhatsApp Business call notifications say who a call
@@ -68,7 +69,7 @@ class CallerNameListener : NotificationListenerService() {
         )?.copy(key = sbn.key)?.let { notice ->
             CallNotices.record(notice)
             // An answered call is a call the missed-recording detector compares with the recordings (since v1.8).
-            if (notice.kind == CallNotices.Kind.ANSWERED) {
+            if (notice.kind == CallNotices.Kind.ANSWERED && !ReadOnlyTraces.quiet) {
                 CallSightings.update(this) { CallSightings.answered(it, pkg, notice.answeredAtMs ?: now, now) }
             }
         }

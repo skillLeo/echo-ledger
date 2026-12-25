@@ -115,7 +115,7 @@ it('says once, at the top, that keys wait while every company is closed', functi
     $this->signInAsAdmin();
     config(['madad.MA-04d.engines_not_allowed' => array_keys(EngineKeys::COMPANIES)]);
 
-    expect($html = $this->panelComponent(EngineKeysPage::class)->html())->toContain('Not used yet: no company may get anything of a call for now.')
+    expect($html = $this->panelComponent(EngineKeysPage::class)->html())->toContain('Not used yet: for now no company may check a call.')
         ->and(substr_count($html, 'Not used yet'))->toBe(1);
 });
 

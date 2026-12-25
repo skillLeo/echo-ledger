@@ -9,7 +9,7 @@ use std::thread;
 
 use desktop_lib::stt::one_stream::{
     BACKOFF, CAPACITY_WAITS, CONNECTING, FALLBACK_AFTER, FALLBACK_WITHIN, DICTATION_BUSY, DICTATION_DROPPED, DICTATION_UNAVAILABLE, Ended, Feature, LINGER, OPEN_TIMEOUT, RECONNECTING, STARTS_PER_WINDOW, START_WINDOW,
-    Phase, RECONNECTS_PER_WINDOW, RECONNECT_WINDOW, STARTING, SetStarts, Shown, Step, StreamPlan, UNAVAILABLE, UNAVAILABLE_AFTER, classify, message, plain_end, refusal_kind,
+    Phase, RECONNECTS_PER_WINDOW, Reads, RECONNECT_WINDOW, STARTING, SetStarts, Shown, Step, StreamPlan, UNAVAILABLE, UNAVAILABLE_AFTER, classify, message, plain_end, refusal_kind,
 };
 use desktop_lib::stt::practice_mic::PracticeRelay;
 use desktop_lib::stt::shared::{Carrier, PRACTICE_PARK_MAX, PRACTICE_URDU_LANGUAGE, PracticeHold, PracticeMic, Resume, SharedStream};
@@ -822,6 +822,8 @@ struct Recorder {
     pause_terminate: Mutex<Option<mpsc::Sender<()>>>,
     /// The last run's audio gate.
     gate: Mutex<Option<Arc<AtomicBool>>>,
+    /// What the recording was told about the sound between two runs: "keep", "forget".
+    sound: Mutex<Vec<&'static str>>,
 }
 
 impl Recorder {
@@ -868,6 +870,15 @@ impl Carrier for Recorder {
         self.log.lock().unwrap().push(format!("terminate {ended}"));
     }
 
+    fn terminate_and_keep(&self, end: &dyn Fn() -> u64) {
+        self.sound.lock().unwrap().push("keep");
+        self.terminate(end);
+    }
+
+    fn forget_sound(&self) {
+        self.sound.lock().unwrap().push("forget");
+    }
+
     fn open(&self, generation: u64, gate: Arc<AtomicBool>, fallback: bool) {
         self.log.lock().unwrap().push(format!("open {generation}{}", if fallback { " soniox" } else { "" }));
         *self.gate.lock().unwrap() = Some(gate);
@@ -898,6 +909,110 @@ impl Carrier for Recorder {
     }
 
     fn start_ticking(&self) {}
+}
+
+const DROPPED: &str = "websocket: IO error: connection reset by peer";
+
+/// A stream with captions on, live for `recording`.
+fn live_captions(recording: &str) -> (Recorder, SharedStream) {
+    let (app, stream) = (Recorder::recording(recording), SharedStream::default());
+    stream.want(&app, Feature::Captions);
+    stream.started(&app, app.last_open());
+    (app, stream)
+}
+
+#[test]
+fn a_run_that_goes_on_for_a_broken_one_gets_the_sound_since_the_last_line() {
+    use desktop_lib::audio::types::Channel;
+    let (app, stream) = live_captions("rec-1");
+    stream.heard("rec-1", Channel::System, 4_000);
+    stream.heard("rec-1", Channel::System, 3_000); // an earlier line that came late
+    stream.heard("rec-1", Channel::Mic, 9_000);
+    assert!(!stream.resumes());
+
+    let start = Instant::now();
+    stream.session_ended(&app, app.last_open(), AAI, Err(DROPPED.into()));
+    assert!(stream.resumes());
+    assert_eq!(*app.sound.lock().unwrap(), ["keep"]);
+    // The first try does not even open: the sound still waits for the next one.
+    stream.tick(&app, start + BACKOFF[0] + Duration::from_secs(1), false);
+    let offline = desktop_lib::error::NetworkFailure { kind: desktop_lib::error::Connection::Offline, detail: "offline".into() };
+    stream.open_failed(&app, app.last_open(), desktop_lib::error::AppError::Network(offline));
+    assert!(stream.resumes());
+    stream.tick(&app, start + Duration::from_secs(120), false);
+    assert_eq!(app.opens(), 3);
+    assert!(app.sound.lock().unwrap().iter().all(|told| *told == "keep"));
+    assert_eq!([Channel::Mic, Channel::System].map(|side| stream.heard_until("rec-1", side)), [9_000, 4_000]);
+    assert_eq!(stream.heard_until("rec-2", Channel::Mic), 0, "the lines of another recording say nothing here");
+
+    // It has it: a run that ends as it should is followed by nothing.
+    stream.started(&app, app.last_open());
+    assert!(!stream.resumes());
+    let told = app.sound.lock().unwrap().len();
+    stream.release(&app, Feature::Captions);
+    stream.tick(&app, start + Duration::from_secs(600), false);
+    assert_eq!(app.sound.lock().unwrap().len(), told);
+}
+
+#[test]
+fn a_run_that_ends_before_it_starts_leaves_the_sound_to_the_next() {
+    let busy = "provider closed the session (1008): Unauthorized Connection: Too many concurrent sessions";
+    let later = |s: u64| Instant::now() + Duration::from_secs(s);
+    for ended in [Some(busy), Some(DROPPED), None] {
+        let (app, stream) = live_captions("rec-1");
+        stream.session_ended(&app, app.last_open(), AAI, Err(DROPPED.into()));
+        stream.tick(&app, later(120), false);
+        assert_eq!(app.opens(), 2);
+        // Its sockets have the sound, and the engine never says that it started: it ends, or says nothing for too long.
+        match ended {
+            Some(why) => stream.session_ended(&app, app.last_open(), AAI, Err(why.into())),
+            None => _ = stream.tick(&app, later(200), false),
+        }
+        assert!(stream.resumes(), "{ended:?}");
+        assert_eq!(*app.sound.lock().unwrap(), ["keep", "keep"], "{ended:?}");
+        // The next one starts, on one side first; from then on it is a run like every other.
+        stream.tick(&app, later(400), false);
+        assert_eq!(app.opens(), 3);
+        stream.started_some(&app, app.last_open());
+        assert!(!stream.resumes(), "{ended:?}");
+        stream.session_ended(&app, app.last_open(), AAI, Err(DROPPED.into()));
+        assert!(stream.resumes(), "the other side never started: {ended:?}");
+    }
+}
+
+#[test]
+fn nothing_is_kept_once_nobody_waits_for_the_next_run() {
+    // Captions off while it waits to open again: what is said from now on is for no caption, also when they come back.
+    let (app, stream) = live_captions("rec-1");
+    stream.session_ended(&app, app.last_open(), AAI, Err(DROPPED.into()));
+    stream.release(&app, Feature::Captions);
+    assert_eq!(*app.sound.lock().unwrap(), ["keep", "forget"]);
+    stream.want(&app, Feature::Captions);
+    assert!(!stream.resumes());
+
+    // Off while the next run opens.
+    let (app, stream) = live_captions("rec-1");
+    let start = Instant::now();
+    stream.session_ended(&app, app.last_open(), AAI, Err(DROPPED.into()));
+    stream.tick(&app, start + BACKOFF[0] + Duration::from_secs(1), false);
+    assert_eq!(app.opens(), 2);
+    stream.release(&app, Feature::Captions);
+    assert_eq!(*app.sound.lock().unwrap(), ["keep", "forget"]);
+    assert!(!stream.resumes());
+
+    // Refused for good: given up.
+    let (app, stream) = live_captions("rec-1");
+    stream.session_ended(&app, app.last_open(), AAI, Err(DROPPED.into()));
+    stream.tick(&app, Instant::now() + BACKOFF[0] + Duration::from_secs(1), false);
+    stream.session_ended(&app, app.last_open(), AAI, Err("provider closed the session (1008): Unauthorized Connection: Invalid API key".into()));
+    assert_eq!(app.sound.lock().unwrap().last(), Some(&"forget"));
+    assert!(!stream.resumes());
+
+    // A run that never heard anything has nothing to go on from.
+    let (app, stream) = (Recorder::recording("rec-1"), SharedStream::default());
+    stream.want(&app, Feature::Captions);
+    stream.session_ended(&app, app.last_open(), AAI, Err(DROPPED.into()));
+    assert!(!stream.resumes() && app.sound.lock().unwrap().is_empty());
 }
 
 #[test]
@@ -1323,6 +1438,17 @@ fn a_token_refused_for_the_plan_names_the_plan_that_has_it_and_nothing_else_offe
     assert!(dictation.contains("if let Some(offer) = crate::stt::captions::PlanOffer::of(&e) {\n                crate::actions::see_plans(app, Some(offer.plan));"));
 }
 
+/// A call whose words are kept has its sound where the next stream takes it from. The capture's own way through a break
+/// would take the sound away from there, so it is only for every other call.
+#[test]
+fn a_break_leaves_the_sound_of_a_call_whose_words_are_kept_where_it_is() {
+    let shared = include_str!("../src/stt/shared.rs").replace("\r\n", "\n");
+    let body = shared.split("fn terminate_and_keep(&self, end: &dyn Fn() -> u64) {").nth(2).expect("the app's own").split("\n    }\n").next().unwrap();
+    let of = |what: &str| body.find(what).unwrap_or_else(|| panic!("{what} is not in {body}"));
+    assert!(of("let kept = state.live.keep_sound(state.stream.call_wants());") < of("state.live.stop_through(end);"));
+    assert!(of("state.live.stop_through(end);") < of("if !kept {\n            state.capture.keep_live_sound();\n        }"));
+}
+
 #[test]
 fn the_next_recordings_live_assist_is_told_again_when_the_last_recording_ended_on_the_warning() {
     let app = Recorder::recording("rec-1");
@@ -1397,29 +1523,122 @@ fn a_recording_s_captions_take_the_stream_from_a_practice() {
 }
 
 #[test]
+fn a_note_is_heard_on_its_one_side_and_a_call_on_the_sides_the_server_allows() {
+    use desktop_lib::audio::RecordingMode;
+    use desktop_lib::audio::types::Channel;
+    use desktop_lib::stt::shared::sides;
+    for policy in ["both", "client_only", "off", ""] {
+        assert_eq!(sides(RecordingMode::MicNote, policy), [Channel::Mic], "{policy}");
+        assert_eq!(sides(RecordingMode::VoiceNote, policy), [Channel::System], "{policy}");
+    }
+    assert_eq!(sides(RecordingMode::Call, "client_only"), [Channel::System]);
+    assert_eq!(sides(RecordingMode::Call, "both"), [Channel::Mic, Channel::System]);
+    // The open asks for these and no others.
+    let shared = include_str!("../src/stt/shared.rs");
+    let open = &shared[shared.find("async fn open_run(").unwrap()..];
+    let open = &open[..open.find("\n}\n").unwrap()];
+    assert!(open.contains("let channels = sides(info.mode, &state.server_caption_channels());"));
+}
+
+#[test]
 fn practice_never_opens_the_recording_s_two_sided_stream() {
     use desktop_lib::stt::shared::{RunKind, run_kind};
     // Nothing records: practice's own run on the microphone alone.
-    assert_eq!(run_kind(false, true, false), RunKind::Practice);
+    assert_eq!(run_kind(false, true, false, false), RunKind::Practice);
     // A recording started while practice's run was opening, and nothing of the recording wants the stream: the
     // practice ends, nothing opens.
-    assert_eq!(run_kind(true, true, false), RunKind::EndPractice);
+    assert_eq!(run_kind(true, true, false, false), RunKind::EndPractice);
     // The recording's own captions or Live Assist: its run (practice was ended by their want).
-    assert_eq!(run_kind(true, false, true), RunKind::Recording);
-    assert_eq!(run_kind(true, true, true), RunKind::Recording);
-    assert_eq!(run_kind(true, false, false), RunKind::Recording);
-    assert_eq!(run_kind(false, false, false), RunKind::Stale);
+    assert_eq!(run_kind(true, false, false, true), RunKind::Recording);
+    assert_eq!(run_kind(true, true, false, true), RunKind::Recording);
+    assert_eq!(run_kind(true, false, false, false), RunKind::Recording);
+    assert_eq!(run_kind(false, false, false, false), RunKind::Stale);
     // The open carries it out, ending the practice before anything of the recording opens.
     let shared = include_str!("../src/stt/shared.rs");
     let open = &shared[shared.find("async fn open_run(").unwrap()..];
     let open = &open[..open.find("\n}\n").unwrap()];
     let ends = open.find("RunKind::EndPractice => {\n            crate::assist::live::end_practice(app);\n            state.stream.end_practice(app);\n            return Ok(());").expect("ends the practice");
     assert!(ends < open.find("start_shared(").unwrap());
-    assert!(open.contains("match run_kind(info.is_some(), state.stream.practicing(), state.stream.call_wants())"));
+    assert!(open.contains("match run_kind(info.is_some(), state.stream.practicing(), state.stream.reading_only(), state.stream.call_wants())"));
     // Practice's run checks for a recording again right before its microphone opens.
     let practice = &shared[shared.find("async fn open_practice_run(").unwrap()..];
     let practice = &practice[..practice.find("\n}\n").unwrap()];
     assert!(practice.find("if state.capture.info().is_some() {\n        crate::assist::live::end_practice(app);").unwrap() < practice.find("practice_mic_into(").unwrap());
+}
+
+#[test]
+fn a_call_is_read_only_while_nothing_records_and_its_run_ends_with_it() {
+    let app = Recorder::default();
+    let stream = SharedStream::default();
+    assert_eq!((stream.reads(), stream.reading_only()), (Reads::Gone, false));
+    stream.want(&app, Feature::ReadOnly);
+    assert_eq!((app.opens(), stream.reads(), stream.reading_only()), (1, Reads::Coming, true));
+    stream.started(&app, app.last_open());
+    assert_eq!(stream.reads(), Reads::Live);
+    // It has the stream alone: a practice does not come beside it.
+    stream.want(&app, Feature::Practice);
+    assert_eq!((app.opens(), stream.practicing(), stream.reads()), (1, false, Reads::Live));
+    // A pause holds the run, and going on finds it.
+    stream.release(&app, Feature::ReadOnly);
+    stream.want(&app, Feature::ReadOnly);
+    assert_eq!((app.log().len(), stream.reads()), (1, Reads::Live));
+    // Its end ends the run at once, also in a pause: nothing listens longer than the call is read.
+    for pauses in [false, true] {
+        let app = Recorder::default();
+        let stream = SharedStream::default();
+        stream.want(&app, Feature::ReadOnly);
+        stream.started(&app, app.last_open());
+        if pauses {
+            stream.release(&app, Feature::ReadOnly);
+            assert_eq!(app.log().len(), 1);
+        }
+        stream.end_read_only(&app);
+        assert!(app.log().last().is_some_and(|l| l.starts_with("terminate")), "in a pause: {pauses}, {:?}", app.log());
+        assert_eq!((stream.reads(), stream.reading_only()), (Reads::Gone, false));
+        stream.end_read_only(&app);
+        assert_eq!(app.log().len(), 2, "once");
+    }
+    // Refused: it does not come by itself, and the server is told as for every call's captions.
+    let app = Recorder::default();
+    let stream = SharedStream::default();
+    stream.want(&app, Feature::ReadOnly);
+    stream.session_ended(&app, app.last_open(), AAI, Err(KEY_REFUSED.into()));
+    assert_eq!(stream.reads(), Reads::Gone);
+    assert_eq!(*app.refusals.lock().unwrap(), vec![("bad_key", "captions")]);
+    // A recording runs: nothing opens.
+    let app = Recorder::recording("rec-1");
+    let stream = SharedStream::default();
+    stream.want(&app, Feature::ReadOnly);
+    assert_eq!((app.opens(), stream.reads()), (0, Reads::Gone));
+}
+
+#[test]
+fn a_recording_s_captions_take_the_stream_from_a_call_that_is_read_only_and_a_practice_never_gives_way_to_it() {
+    use desktop_lib::stt::shared::{RunKind, run_kind, want_steps};
+    let t0 = Instant::now();
+    let mut plan = StreamPlan::default();
+    assert_eq!(want_steps(&mut plan, Feature::ReadOnly, None, None, t0), Some(vec![Step::Open]));
+    plan.started(t0);
+    let steps = want_steps(&mut plan, Feature::Captions, Some("rec-1"), None, t0 + secs(5)).unwrap();
+    assert_eq!(steps, vec![Step::Terminate, Step::Open]);
+    assert!(!plan.wants(Feature::ReadOnly) && plan.wants(Feature::Captions));
+    let mut plan = StreamPlan::default();
+    want_steps(&mut plan, Feature::Practice, None, None, t0);
+    assert_eq!(want_steps(&mut plan, Feature::ReadOnly, None, None, t0), None);
+    assert!(plan.wants(Feature::Practice));
+    // What the open carries out: the call's own run only while nothing records.
+    assert_eq!(run_kind(false, false, true, false), RunKind::ReadOnly);
+    assert_eq!(run_kind(true, false, true, false), RunKind::Stale, "a recording runs and has no captions: nothing opens");
+    assert_eq!(run_kind(true, false, true, true), RunKind::Recording);
+}
+
+#[test]
+fn the_runs_of_a_call_that_is_read_only_have_a_name_no_recording_has() {
+    use desktop_lib::stt::shared::{PRACTICE_RUN, read_only_name, read_only_run};
+    assert_eq!(read_only_run(&read_only_name(7)), Some(7));
+    for other in [PRACTICE_RUN, "rec-1", "read-only:", "read-only:x", "0198f3c2-7c3a-7e11-9d1e-000000000007", ""] {
+        assert_eq!(read_only_run(other), None, "{other}");
+    }
 }
 
 #[test]
@@ -1852,7 +2071,7 @@ fn practice_asks_its_speech_token_as_practice_with_its_session_and_a_call_keeps_
     assert!(stt.contains("grants_for(&self.app, &self.token_use_case, &self.channels, self.token_session.as_deref(), self.language.clone(), fallback).await"));
     let shared_start = &stt[stt.find("pub async fn start_shared(").unwrap()..];
     let shared_start = &shared_start[..shared_start.find("\n    }\n").unwrap()];
-    assert!(shared_start.contains("let fallback = hooks.fallback;") && shared_start.contains("let spec = self.spec(app, use_case, channels, targets, Some(recording), session_id, language, Some(hooks));"));
+    assert!(shared_start.contains("let fallback = hooks.fallback;") && shared_start.contains("let mut spec = self.spec(app, use_case, channels, targets, Some(recording.clone()), session_id, language, Some(hooks));"));
     assert!(shared_start.contains("let granted = spec.grants(fallback).await?;"));
     // A call's run has no such hooks: its token is live captions' with its recording's session, as before; dictation's
     // own start never goes through them.

@@ -69,13 +69,20 @@ function gone(old: Word[], here: Word[]): number {
   return from < 0 ? old.length : from;
 }
 
+/** How far a row still is from its place: what moves it is on the row itself, its line or the page (src/madad/captions/stayPut.ts). */
+function wayLeft(row: Element, box: Element): number {
+  let px = 0;
+  for (let el: Element | null = row; el && el !== box; el = el.parentElement) px += parseFloat((el as HTMLElement).style.transform.replace("translateY(", "")) || 0;
+  return px;
+}
+
 export function watchBox(seen: Seen): () => void {
   /** WebKit says only in whole pixels where a part of a text stands. (Painted and compared, the same words stand still.) */
   const rounding = document.documentElement.dataset.platform === "macos" ? 1.01 : NOTHING;
   let isOn = true;
   let before = 0;
   /** Where the rows of each box stood, by line and row. */
-  const columns = new Map<Element, Map<string, number>>();
+  const columns = new Map<Element, Map<string, { top: number; left: number }>>();
   const off = new Set<Element>();
   const words = new Map<string, { here: Word[]; size: string }>();
   const step = (now: number) => {
@@ -91,7 +98,7 @@ export function watchBox(seen: Seen): () => void {
       if (isOff && !off.has(box)) seen.off.push(`${Math.round(now)} ${(box.closest("[data-list]") as HTMLElement).dataset.list}, ${Math.round(box.scrollHeight - box.clientHeight - box.scrollTop)} px from the end`);
       if (isOff) off.add(box);
       else off.delete(box);
-      const rows = new Map<string, number>();
+      const rows = new Map<string, { top: number; left: number }>();
       const last = columns.get(box);
       const isLast = box.classList.contains("mdb-box--last");
       let isUp = false;
@@ -134,14 +141,16 @@ export function watchBox(seen: Seen): () => void {
         for (const row of line.querySelectorAll(".mdw-small, .mdw-big, .mdw-note")) {
           const key = `${id} ${row.className.split(" ")[0]}`;
           const top = row.getBoundingClientRect().top - boxTop;
-          rows.set(key, top);
+          rows.set(key, { top, left: wayLeft(row, box) });
           const was = last?.get(key);
-          const by = top + (moved.get(row.className) ?? 0) - was!;
+          if (was === undefined) continue;
+          const by = top + (moved.get(row.className) ?? 0) - was.top;
           // With letters of another size everything stands elsewhere, once.
-          if (was === undefined || Number.isNaN(by) || isSized) continue;
+          if (Number.isNaN(by) || isSized) continue;
           if (by > NOTHING) seen.down.push(`${Math.round(now)} ${key} ${by.toFixed(1)} px`);
           if (by < -NOTHING) isUp = true;
-          if (by < -3 && !isMoving) seen.jumps.push(`${Math.round(now)} ${key} ${by.toFixed(1)} px`);
+          // The last step of a move takes what was left of it; that is more than 3 px when a slow computer draws few frames.
+          if (by < -3 && !isMoving && -by > was.left + NOTHING) seen.jumps.push(`${Math.round(now)} ${key} ${by.toFixed(1)} px`);
         }
         if (!isLast || isMoving) continue;
         const who = line.querySelector(".mdb-who")!.getBoundingClientRect();

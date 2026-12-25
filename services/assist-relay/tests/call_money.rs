@@ -68,7 +68,7 @@ fn spent(relay: &Relay) -> u64 {
 fn never_agrees(relay: &Relay) {
     relay.stage.does("mai-2.5", says(300, EIGHT));
     relay.stage.does(
-        "gpt-transcribe",
+        "groq-whisper",
         says(300, "We can deliver 80 pieces in March."),
     );
     relay.stage.judge_says(200, Says::CannotTell);
@@ -249,6 +249,29 @@ async fn a_newer_ticket_brings_the_checks_back_only_with_more_money() {
     assert!(spent(&relay) <= 3 * CENT);
 }
 
+/// The money is gone, and then the ticket loses its sound too: nothing is on, and nobody says so.
+#[tokio::test(start_paused = true)]
+async fn the_checks_are_on_again_only_when_the_ticket_allows_the_sound() {
+    let relay = relay();
+    never_agrees(&relay);
+    let mut app = App::with(&relay, CALL, with_cents(Some(1), CALL)).await;
+    for _ in 0..25 {
+        app.line(FOUR, "en", "").await;
+        app.pass(7_000).await;
+    }
+    assert_eq!(codes(&app), ["no_money"]);
+    let without_sound = CallClaims {
+        cents: Some(1),
+        ..claims(&["checks"], CALL, "user-1")
+    };
+    app.renew(&number(2, without_sound)).await;
+    app.pass(5_000).await;
+    assert_eq!(codes(&app), ["no_money"]);
+    app.renew(&number(3, with_cents(Some(3), CALL))).await;
+    app.pass(2_000).await;
+    assert_eq!(codes(&app), ["no_money", "resumed"]);
+}
+
 /// Our user picks another person in the middle of a call, again and again: every choice comes with a ticket of its own, and
 /// all of them together pay for one call.
 #[tokio::test(start_paused = true)]
@@ -290,14 +313,14 @@ async fn a_judge_is_asked_only_when_its_highest_price_fits() {
             "I can pay fifty percent first.",
         );
         relay.stage.does("mai-2.5", says(600, fifty));
-        relay.stage.does("gpt-transcribe", says(700, fifteen));
+        relay.stage.does("groq-whisper", says(700, fifteen));
         relay.stage.judge_says(300, Says::Reading("fifteen"));
         let mut app = App::with(&relay, CALL, with_cents(Some(cents), CALL)).await;
         app.line(fifteen, "en", "").await;
         app.pass(10_000).await;
         assert_eq!(relay.stage.judged().len(), judged, "{cents} cents");
         let who = relay.stage.who();
-        assert!(who.contains(&"gpt-transcribe"), "{cents} cents: {who:?}");
+        assert!(who.contains(&"groq-whisper"), "{cents} cents: {who:?}");
         let (_, last) = app.states().last().expect("a state").clone();
         assert_eq!(last, if judged == 0 { "ask" } else { "clear" });
         assert_eq!(app.told, [], "{cents} cents");

@@ -2,7 +2,7 @@
 // names and grouping, the keys, and search snippets. Pure; the views only wire them to the audio element.
 import type { Segment } from "./ipc";
 import { wordsIn, type Lang } from "../i18n/locale.ts";
-import { carriesNumber } from "./hintWords.ts";
+import { carriesNumber, numbersKept } from "./hintWords.ts";
 
 export const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2] as const;
 /** Silences shorter than this are not skipped. */
@@ -215,16 +215,17 @@ export function suggestionSpan(line: string, from: string): [number, number] | n
 }
 
 /**
- * Words an edit added that were not in the line before (candidates for "Add to vocabulary"): capitalised, at most three,
- * punctuation stripped. None with a number: no engine is ever given one, so it would not be heard right next time.
+ * Words an edit added that were not in the line before (candidates for "Add to vocabulary"): capitalised or
+ * containing a digit, at most three, punctuation stripped. While `gt_numbers` is on none with a number: no engine is given
+ * one, so it would not be heard right next time. "Remember for Khalid:" (md_people) never has one either.
  */
-export function newTerms(before: string, after: string): string[] {
+export function newTerms(before: string, after: string, neverNumbers = numbersKept()): string[] {
   const clean = (w: string) => w.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
   const old = new Set(before.split(/\s+/).map((w) => clean(w).toLowerCase()));
   const terms: string[] = [];
   for (const word of after.split(/\s+/).map(clean)) {
     if (word.length < 2 || old.has(word.toLowerCase()) || terms.includes(word)) continue;
-    if (/^\p{Lu}/u.test(word) && !carriesNumber(word)) terms.push(word);
+    if (neverNumbers ? /^\p{Lu}/u.test(word) && !carriesNumber(word) : /^\p{Lu}/u.test(word) || /\d/.test(word)) terms.push(word);
   }
   return terms.slice(0, 3);
 }

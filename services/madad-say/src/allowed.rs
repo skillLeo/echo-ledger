@@ -44,7 +44,10 @@ pub enum Part {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Role {
+    /// Of a thing, a person, a company or a place.
     Name,
+    /// A value in free words: "Dark blue". It may be said, and it is no name: its words can be those of a rule.
+    Value,
     /// The name of a holiday.
     Off,
     MyPlace,
@@ -82,6 +85,8 @@ pub struct Allowed {
     pub(crate) apart: Vec<usize>,
     /// What both said is included in the price.
     pub(crate) included: Vec<usize>,
+    /// The points of a read back whose value is said in free words.
+    pub(crate) free: Vec<usize>,
     /// A card is open that waits for an answer: "Okay" would be a yes to it.
     pub(crate) open: bool,
     /// There is a deal to speak of, and a day off.
@@ -103,7 +108,7 @@ impl Allowed {
     /// `today` is the day of the call where our user is, `2026-12-25`, taken at the start of the call. When a call runs over midnight
     /// it stays that day: "tomorrow" is then refused rather than wrong.
     pub fn new(today: &str) -> Allowed {
-        Allowed { today: Day::read(today), values: Vec::new(), names: Vec::new(), topics: Vec::new(), agreed: Vec::new(), apart: Vec::new(), included: Vec::new(), open: false, deal: false, off: false, expected: false, gap: None }
+        Allowed { today: Day::read(today), values: Vec::new(), names: Vec::new(), topics: Vec::new(), agreed: Vec::new(), apart: Vec::new(), included: Vec::new(), free: Vec::new(), open: false, deal: false, off: false, expected: false, gap: None }
     }
 
     /// The values, days and names of the card, each with its part. A private card gives nothing.
@@ -200,7 +205,7 @@ impl Allowed {
             self.deal = true;
         }
         if let Some(names) = &v.names {
-            self.add_name(names, None, Role::Name);
+            self.add_name(names, None, Role::Value);
         }
         self.worth(part, Some(v.clone()), &topics);
         self
@@ -220,7 +225,10 @@ impl Allowed {
         match sort {
             Sort::NotIncluded | Sort::OwnPrice => self.apart.push(t),
             Sort::Included => self.included.push(t),
-            Sort::Words => value.names.iter().for_each(|n| self.add_name(n, None, Role::Name)),
+            Sort::Words => {
+                value.names.iter().for_each(|n| self.add_name(n, None, Role::Value));
+                self.free.push(t);
+            }
             Sort::Value => self.worth(Part::Agreed, Some(value.clone()), &[t]),
         }
         if !self.apart.contains(&t) {
@@ -246,8 +254,12 @@ impl Allowed {
 
     /// Is a rule with this topic about another thing than the sentence? Only when both topics are really known, and differ.
     pub(crate) fn is_elsewhere(&self, topic: Option<&str>) -> bool {
-        let known = |id: &str| !id.trim().is_empty() && id != PROMISE;
-        topic.is_some_and(|t| known(t) && !self.topics.is_empty() && self.topics.iter().all(|id| known(id) && id != t))
+        differs(topic, self.topics.iter())
+    }
+
+    /// The same for a read back: is it about none of the points whose value is said in free words?
+    pub(crate) fn is_beside_free_words(&self, topic: Option<&str>) -> bool {
+        self.free.is_empty() || differs(topic, self.free.iter().map(|t| &self.topics[*t]))
     }
 
     fn add(&mut self, part: Part, what: What, per: Option<String>, topics: &[usize]) {
@@ -296,6 +308,11 @@ impl Allowed {
             self.names.push(Name { words, arabic: place, topic, role });
         }
     }
+}
+
+fn differs<'a>(topic: Option<&str>, mut from: impl ExactSizeIterator<Item = &'a String>) -> bool {
+    let known = |id: &str| !id.trim().is_empty() && id != PROMISE;
+    topic.is_some_and(|t| known(t) && from.len() > 0 && from.all(|id| known(id) && id != t))
 }
 
 /// Less or more, when both are numbers of the same kind.

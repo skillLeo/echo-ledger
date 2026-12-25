@@ -85,9 +85,37 @@ pub(super) fn overlap(a: Span, b: Span) -> bool {
     a.0 < b.1 && b.0 < a.1
 }
 
+/// All that one look at a text gives.
+pub(super) struct Look {
+    pub pieces: Vec<Piece>,
+    /// See [`soft_facts`].
+    pub soft: Vec<Span>,
+}
+
 /// All facts of the text, in its order.
 pub(super) fn read(text: &Text, names: &NameList) -> Vec<Piece> {
-    let mut found: Vec<Piece> = key_facts::read(text.raw, Some(text.lang)).into_iter().filter_map(Piece::of_core).collect();
+    let shared = key_facts::read(&text.read, Some(text.lang));
+    all(text, names, &[], shared).pieces
+}
+
+/// The same for one of two ears, with the facts of the shared rules as they were compared with those of the other one.
+pub(super) fn read_beside(text: &Text, names: &NameList, shared: Vec<Core>) -> Vec<Piece> {
+    all(text, names, &[], shared).pieces
+}
+
+/// The facts of what one ear heard, with every word that may hold a "not" (مديفيد): like each other "not" it waits for one more ear. When
+/// both ears have heard the line the shared rules doubt such a word themselves.
+pub(super) fn read_alone(text: &Text, names: &NameList) -> Look {
+    let shared = key_facts::read(&text.read, Some(text.lang));
+    all(text, names, &text.maybe, shared)
+}
+
+fn all(text: &Text, names: &NameList, maybe: &[Span], shared: Vec<Core>) -> Look {
+    let soft_facts = soft_of(&shared);
+    let mut found: Vec<Piece> = shared.into_iter().filter_map(Piece::of_core).collect();
+    for at in maybe {
+        put(&mut found, Piece { covers: vec![*at], ..Piece::new("not", Some(json!("not")), *at) });
+    }
     if let Some(answer) = answer(text) {
         put(&mut found, answer);
     }
@@ -99,7 +127,16 @@ pub(super) fn read(text: &Text, names: &NameList) -> Vec<Piece> {
     said_twice(text, &mut found);
     ranges(text, &mut found);
     soft(text, &mut found);
-    found
+    Look { pieces: found, soft: soft_facts }
+}
+
+/// Where the shared rules find a fact that they never miss when it is gone: the "a" of "a week".
+pub(super) fn soft_facts(text: &Text) -> Vec<Span> {
+    soft_of(&key_facts::read(&text.read, Some(text.lang)))
+}
+
+fn soft_of(facts: &[Core]) -> Vec<Span> {
+    facts.iter().filter(|f| f.soft).map(|f| (f.start as usize, f.end as usize)).collect()
 }
 
 /// Where the facts of a text that is not finished stand: the same places, without what the end of the line decides.
@@ -289,7 +326,7 @@ fn names_in(text: &Text, names: &NameList) -> Vec<Piece> {
             out.push((f.how, piece));
         }
     };
-    add(text.raw, false);
+    add(&text.read, false);
     if let Some(loose) = without_joined_letters(text) {
         add(&loose, true);
     }
@@ -319,12 +356,8 @@ fn without_joined_letters(text: &Text) -> Option<String> {
     changed.then(|| chars.into_iter().collect())
 }
 
-/// What the list writes in another way than it was heard: place and new words. All together they give `names.write(line)`.
-pub(super) fn spellings(line: &str, lang: &str, names: &NameList) -> Vec<(Span, String)> {
-    changes(&names.write_with_map(line, lang))
-}
-
-fn changes(new: &Written) -> Vec<(Span, String)> {
+/// What is written in another way than it was heard: place and new words.
+pub(super) fn changes(new: &Written) -> Vec<(Span, String)> {
     let chars: Vec<char> = new.text.chars().collect();
     new.changes.iter().map(|c| (c.from, slice(&chars, c.to.0, c.to.1))).collect()
 }

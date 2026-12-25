@@ -6,7 +6,7 @@ import type { PrivacyKind } from "../frame/privacy";
 import { cutAgreed } from "../rules";
 import type { CallState, CheckCard, HiddenCard, Say } from "../store/events";
 import type { CallView } from "../store/lineStore";
-import { word, type WindowLang } from "../words";
+import { word, type WindowLang, type WordKey } from "../words";
 
 export { answersOf } from "../cards";
 export type Card = CheckCard | HiddenCard;
@@ -47,12 +47,40 @@ export function callFor(call: CallView, privacy: PrivacyKind): CallView {
 /** The core says "after" or "ended". */
 export const isOver = (state: CallState | undefined) => state?.state === "after" || state?.state === "ended";
 
+/** This call has had as many checks as it may, and it still runs. */
+export const checksUsedUp = (state: CallState | undefined) => state?.checks === "paused" && state.checks_why === "used_up" && !isOver(state);
+
 /** This call has had as many suggested answers as it may, and it still runs. */
 export const usedUp = (state: CallState | undefined) => state?.sentences === "off" && state.sentences_why === "used_up" && !isOver(state);
+
+/** Why nobody can be asked for an answer now. What is used up does not come back by itself, so it is never "right now". */
+export function whyNoAsk(state: CallState | undefined): WordKey {
+  if (!state || isOver(state)) return "L.needCall";
+  if (state.state === "paused") return "window.pausedStrip";
+  if (checksUsedUp(state)) return "strip.checksUsedUp";
+  if (usedUp(state)) return "strip.usedUp";
+  if (state.checks !== "on") return "strip.noChecks";
+  return state.sentences === "off" ? "strip.noAnswers" : "strip.firstWords";
+}
 
 /** The words for it. That the rest goes on stands there only while it does. */
 export const usedUpWords = (state: CallState, lang: WindowLang) =>
   [word("strip.usedUp", lang), ...(state.state === "live" && state.captions !== "off" && state.checks === "on" ? [word("strip.goOn", lang)] : [])].join(" ");
+
+/** Why nothing is checked now. A pause for a moment ends by itself; checks that are used up do not, so our user is told. */
+const noChecksWords = (state: CallState, lang: WindowLang) =>
+  checksUsedUp(state)
+    ? [word("strip.checksUsedUp", lang), ...(state.state === "live" && state.captions !== "off" ? [word("strip.captionsGoOn", lang)] : [])].join(" ")
+    : word("strip.noChecks", lang);
+
+/** What is not checked now, while the call runs: these words stand there and never "nothing to fix". `null`: all of it is checked. */
+export function notChecked(state: CallState | undefined, lang: WindowLang): string | null {
+  // Before the first message nobody knows anything of the call yet.
+  if (!state) return word("strip.emptyCheck", lang);
+  if (state.checks !== "on") return noChecksWords(state, lang);
+  if (state.pack?.state !== "ready") return word(state.file_id ? "strip.fileNotRead" : "strip.noFile", lang);
+  return state.looks === "off" ? word("strip.notAll", lang) : null;
+}
 
 /** The places the user wants. With "Captions only" there is none. After the call nothing is checked and nobody waits for an answer, so only
  *  a place that still holds something stays: a card, what both sides said yes to, a sentence. */

@@ -27,6 +27,7 @@ import com.echoledger.mobile.data.DeviceTranscript
 import com.echoledger.mobile.data.FinishSessionRequest
 import com.echoledger.mobile.data.LocalRecording
 import com.echoledger.mobile.data.RecordingUpload
+import com.echoledger.mobile.madad.call.Whose
 import com.echoledger.mobile.widget.WidgetStateStore
 import java.io.IOException
 import java.security.MessageDigest
@@ -67,8 +68,8 @@ class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         }
         val api = graph.api() ?: return Result.retry()
         // Since v1.5: a recording made under another account waits for it (core/Owner); it is sent again at its sign-in.
-        val current = graph.settings.current().account
-        Owner.heldFor(rec.owner, current)?.let { owner ->
+        val settings = graph.settings.current()
+        Owner.heldFor(rec.owner, settings.account)?.let { owner ->
             keep(id) { it.copy(state = "queued", lastError = held(owner)) }
             return Result.success()
         }
@@ -77,17 +78,22 @@ class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             val started = keep(id) { it.copy(state = "uploading", lastError = null) }
             if (started?.state == Decisions.DISCARDING) return Result.success()
             val current = bringBackServerCopy(api, started ?: rec)
-            when (upload(api, current)) {
+            when (upload(api, PickedFile.placed(api, current))) {
                 Outcome.READY -> {
                     // After an Undo that brought a server copy back, a delete that landed late may have trashed the
                     // session this run finished into: the phone's copy stays until the server has it out of the bin.
                     if (broughtBack && !confirmedOnServer(api, id)) return Result.retry()
+                    // What stood on the screen of its call goes on for this session, as whoever sent it (madad). Without
+                    // live captions there the server has nothing to keep it with.
+                    val wanted = current.transcribe != false && current.liveSegments.isNotEmpty()
+                    val lines = session?.takeIf { graph.recordings.lines.uploaded(id, it, Whose.now(settings), wanted) }
                     // The server now holds the (encrypted) copy, so the phone's goes, in one step with the check that
                     // it was not discarded meanwhile; if it was, the server's copy goes too (the phone's with the Discard).
                     if (graph.recordings.deleteIf(id, uploaded = true) { it.state != Decisions.DISCARDING } == null) {
                         discardedMeanwhile(id)
                         return Result.success()
                     }
+                    lines?.let { LastLinesWorker.enqueue(applicationContext, it) }
                     // There was room after all: recordings held for storage wait no longer than they need to.
                     StorageWatch.uploaded(applicationContext)
                     // The Phone app's copy of an imported call may now be offered for deletion (when the person chose it).

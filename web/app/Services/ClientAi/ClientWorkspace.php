@@ -24,10 +24,14 @@ use App\Models\Scopes\WorkspaceScope;
 use App\Models\Transcript;
 use App\Models\UsageLedgerEntry;
 use App\Models\Workspace;
+use App\Services\ConsoleUploads;
 use App\Services\CredentialVault;
 use App\Services\Deletions\DeletedKinds;
 use App\Services\Documents\DocumentText;
+use App\Services\Documents\PopplerTool;
+use App\Services\Documents\SheetText;
 use App\Services\Madad\KeyFacts\NoteCheck;
+use App\Services\NumberChecks;
 use App\Services\SettingsRepository;
 use App\Services\Sharing\RequestSubmissionChanges;
 use App\Services\Storage\RecordingFiles;
@@ -53,6 +57,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use RuntimeException;
 use Throwable;
 use ZipArchive;
 
@@ -68,13 +73,40 @@ final class ClientWorkspace
     /** Behind a line of the notes, the memory and the brief that somebody has to check. */
     private const VERIFY = '(verify)';
 
-    /** Files the brief and Ask can read. */
+    public const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+    /** Files the brief and Ask can read; the pictures are photos of a paper. */
     public const FILE_TYPES = [
         'application/pdf' => 'pdf',
         'application/vnd.openxmlformats-officedocument.wordprocessingml.document' => 'docx',
+        self::XLSX => 'xlsx',
         'text/plain' => 'txt',
         'text/markdown' => 'md',
+        'image/jpeg' => 'jpg',
+        'image/png' => 'png',
+        'image/webp' => 'webp',
     ];
+
+    /** Extensions also taken for a type. */
+    private const MORE_EXTENSIONS = ['markdown' => 'text/markdown', 'jpeg' => 'image/jpeg'];
+
+    private const SHEET_BROKEN = 'This Excel file could not be opened.';
+
+    private const SHEET_TOO_LARGE = 'This Excel file is too large to read.';
+
+    /** Why an Excel file is not read, by SheetText's state; any other state says SHEET_BROKEN. */
+    private const SHEET_SAYS = [
+        SheetText::OLD => 'This is an old Excel file. Save it as .xlsx and add it again.',
+        PopplerTool::PASSWORD => 'This Excel file has a password. Save it without one and add it again.',
+        SheetText::TOO_LARGE => self::SHEET_TOO_LARGE,
+        PopplerTool::TOO_SLOW => self::SHEET_TOO_LARGE,
+    ];
+
+    /** The most letters of an Excel file that are kept as its text: about 300 full pages. */
+    private const SHEET_LETTERS = 1_000_000;
+
+    /** A sound or film file dropped on a project's documents. */
+    public const A_RECORDING = 'This is a recording. Import it as a recording and pick this project: what is said in it is written down there.';
 
     public const MAX_FILE_BYTES = 20 * 1024 * 1024;
 
@@ -627,7 +659,7 @@ final class ClientWorkspace
             return $brief;
         }
         $brief->fill([
-            'sections' => $notes === [] ? ClientBrief::clean($result['sections']) : self::signed(ClientBrief::clean($result['sections']), $notes),
+            'sections' => $notes === [] || ! NumberChecks::on() ? ClientBrief::clean($result['sections']) : self::signed(ClientBrief::clean($result['sections']), $notes),
             'status' => 'ready',
             'error' => null,
             'edited' => false,
@@ -694,14 +726,15 @@ final class ClientWorkspace
     }
 
     /**
-     * The files a brief is made from: all but images (since v1.5 from request links), which have no text. A project
-     * with only images keeps its brief from the call notes.
+     * The files a brief is made from: all but images without words (those from request links, since v1.5, are not read).
+     * A project with only such images keeps its brief from the call notes.
      *
      * @return Builder<ClientFile>
      */
     private static function briefFiles(string $clientId): Builder
     {
-        return ClientFile::query()->withoutGlobalScopes()->where('client_id', $clientId)->where('mime', 'not like', 'image/%');
+        return ClientFile::query()->withoutGlobalScopes()->where('client_id', $clientId)
+            ->where(static fn (Builder $read) => $read->where('mime', 'not like', 'image/%')->orWhereNotNull('text'));
     }
 
     /** @return list<string> the latest ready notes of a client as plain text, oldest first */
@@ -735,17 +768,26 @@ final class ClientWorkspace
     /**
      * Stores an uploaded file encrypted and reads its text on the queue. It is kept as what its own first bytes are
      * (DocumentText::sniff), never only as what the upload says: the console's upload says nothing useful. A Word file
-     * whose body would unpack into too much is refused here too.
+     * whose body would unpack into too much is refused here too, and so are a picture with too many pixels and an Excel
+     * file that is old or locked.
      */
     public function addFile(Client $client, UploadedFile $upload, int $userId): ClientFile
     {
         $name = $upload->getClientOriginalName() ?: 'File';
         $declared = self::fileType($upload->getClientMimeType(), $name);
         if ($declared === null) {
-            throw self::refusedFile('Add a PDF, Word (.docx), text or Markdown file.');
+            throw self::refusedFile(match (true) {
+                ConsoleUploads::storedMime($name, $upload->getClientMimeType()) !== null => self::A_RECORDING,
+                strtolower(pathinfo($name, PATHINFO_EXTENSION)) === 'xls' => self::SHEET_SAYS[SheetText::OLD],
+                default => 'Add a PDF, Word (.docx), Excel (.xlsx), text or Markdown file, or a photo.',
+            });
         }
         $path = (string) $upload->getRealPath();
-        $mime = DocumentText::sniff((string) file_get_contents($path), $declared);
+        $bytes = (string) file_get_contents($path);
+        $mime = $declared === self::XLSX ? self::sheetType($bytes) : DocumentText::sniff($bytes, $declared);
+        if ($mime !== null && DocumentText::isImage($mime) && DocumentText::photoPixels($bytes) > DocumentText::MAX_PHOTO_PIXELS) {
+            throw self::refusedFile(DocumentText::PHOTO_TOO_LARGE);
+        }
         $body = $mime === DocumentText::DOCX ? self::wordFileBodySize($path) : null;
         if ($mime === null || ($mime === DocumentText::DOCX && $body === null)) {
             throw self::refusedFile(self::NOT_WHAT_IT_SAYS);
@@ -754,7 +796,18 @@ final class ClientWorkspace
             throw self::refusedFile(self::WORD_TOO_LARGE);
         }
 
-        return $this->storeFile($client, $path, $name, $mime, (int) $upload->getSize(), $userId);
+        return $this->storeFile($client, $path, $name, $mime, (int) $upload->getSize(), $userId, readPhoto: true);
+    }
+
+    /** Whether [$bytes] are an Excel file: its type, or null. One that nobody can read says why at once. */
+    private static function sheetType(string $bytes): ?string
+    {
+        if (str_starts_with($bytes, "\xD0\xCF\x11\xE0")) {
+            // The box of an old Excel file and of a locked one: looked at from outside only, nothing is unpacked.
+            throw self::refusedFile(self::SHEET_SAYS[SheetText::read($bytes)->state] ?? self::SHEET_BROKEN);
+        }
+
+        return str_starts_with($bytes, "PK\x03\x04") && str_contains($bytes, 'xl/workbook.xml') ? self::XLSX : null;
     }
 
     private static function refusedFile(string $message): ApiError
@@ -778,13 +831,15 @@ final class ClientWorkspace
 
     /**
      * Stores a file already on disk encrypted, and reads its text on the queue. Images (since v1.5, from request
-     * links) are kept as they are: there is no text to read. Since STO-B `507 storage_full` when the person's storage
+     * links) are kept as they are, and nothing is paid for them; only with [$readPhoto], for a photo the person added
+     * themselves, its words are read. Since STO-B `507 storage_full` when the person's storage
      * cannot hold it. [$counted] bytes of it are counted already (since 2.0.0-cc, a request message's part, held with
      * its submission): only what the file adds needs room, and a file that adds nothing is never refused.
      */
-    public function storeFile(Client $client, string $plainPath, string $name, string $mime, int $size, int $userId, int $counted = 0): ClientFile
+    public function storeFile(Client $client, string $plainPath, string $name, string $mime, int $size, int $userId, int $counted = 0, bool $readPhoto = false): ClientFile
     {
         $image = str_starts_with($mime, 'image/');
+        $isRead = ! $image || $readPhoto;
         if ($image) {
             // Kept as sent, but without what it says beyond its pixels (where a photo was taken, the camera).
             $size = PictureMetadata::stripFile($plainPath);
@@ -799,7 +854,7 @@ final class ClientWorkspace
             'name' => mb_substr($name, 0, 200),
             'mime' => $mime,
             'size_bytes' => $size,
-            'status' => $image ? 'ready' : 'extracting',
+            'status' => $isRead ? 'extracting' : 'ready',
         ]);
         $relative = 'client-files/'.$client->id.'/'.$file->id.'.elr';
         $files = app(RecordingFiles::class);
@@ -817,7 +872,7 @@ final class ClientWorkspace
             throw new ApiError(404, 'client_not_found', 'Project not found.');
         }
         $file->refresh();
-        if (! $image) {
+        if ($isRead) {
             ExtractClientFileJob::dispatch($file->id);
         }
 
@@ -842,7 +897,7 @@ final class ClientWorkspace
         return $file;
     }
 
-    /** Reads a stored file's text (PDFs through Claude Haiku, Word and text files here), then refreshes the brief. */
+    /** Reads a stored file's text (PDFs and photos through Claude Haiku, Word, Excel and text files here), then refreshes the brief. */
     public function extract(ClientFile $file): void
     {
         $client = Client::query()->withoutGlobalScopes()->find($file->client_id);
@@ -859,6 +914,13 @@ final class ClientWorkspace
                 $file->forceFill(['text' => $result['text'], 'pages' => $result['pages']]);
             } elseif ($file->mime === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') {
                 $file->forceFill(['text' => self::docxText($bytes)]);
+            } elseif ($file->mime === self::XLSX) {
+                $file->forceFill(['text' => self::sheetText($bytes)]);
+            } elseif (DocumentText::isImage($file->mime)) {
+                $photo = DocumentText::scaledPhoto($bytes);
+                $result = $this->spend(self::payer($client), 'file', self::worst('', ClaudeClientAi::MAX_OUTPUT['photo'], 1, ClaudeClientAi::CHEAP_MODEL),
+                    fn () => $this->ai->photoText($photo, $file->name));
+                $file->forceFill(['text' => $result['text'] === '' ? null : $result['text']]);
             } else {
                 $file->forceFill(['text' => mb_convert_encoding($bytes, 'UTF-8', 'UTF-8')]);
             }
@@ -868,7 +930,22 @@ final class ClientWorkspace
 
             return;
         }
-        $this->briefAfterFiles($client);
+        // A photo without words brings the brief nothing new.
+        if ($file->text !== null) {
+            $this->briefAfterFiles($client);
+        }
+    }
+
+    /** What a person sees in an Excel file, sheet by sheet and row by row, each cell with its place: read by code alone. */
+    private static function sheetText(string $bytes): string
+    {
+        $sheet = SheetText::read($bytes);
+        if (! $sheet->ok()) {
+            throw new RuntimeException(self::SHEET_SAYS[$sheet->state] ?? self::SHEET_BROKEN);
+        }
+        $text = $sheet->text();
+
+        return mb_strlen($text) <= self::SHEET_LETTERS ? $text : throw new RuntimeException(self::SHEET_TOO_LARGE);
     }
 
     private function briefAfterFiles(Client $client): void
@@ -931,7 +1008,7 @@ final class ClientWorkspace
             }
         }
 
-        return $ext === 'markdown' ? 'text/markdown' : null;
+        return self::MORE_EXTENSIONS[$ext] ?? null;
     }
 
     /** The words of a Word file: its paragraphs, one per line (DocumentText, shared with Get ready). */
@@ -1049,7 +1126,9 @@ final class ClientWorkspace
             $citations[json_encode([$entry['type'], $passage['id'], $where])] = $entry;
         }
 
-        return ['answer' => $this->withDoubts($result['answer'], $result['parts'] ?? [], $brief, $memory, $passages, $question, $language), 'citations' => array_values($citations)];
+        $answer = NumberChecks::on() ? $this->withDoubts($result['answer'], $result['parts'] ?? [], $brief, $memory, $passages, $question, $language) : $result['answer'];
+
+        return ['answer' => $answer, 'citations' => array_values($citations)];
     }
 
     /**

@@ -55,8 +55,11 @@ final readonly class OpenPoints
         $steps = array_map(static fn (mixed $fact): array => [self::moment($fact), 'settled', $fact], $this->dismissed);
         foreach ($this->facts as $fact) {
             $step = match (true) {
+                // Words nobody is known to have said, as those of a paper, settle nothing until the person says that they are
+                // right: a promise too many is asked about, a missing one is never seen.
+                $fact['said_by'] === null && ! (self::isCalledOff($fact) && $fact['confirmed_at'] !== null) => null,
                 self::isCalledOff($fact) => 'off',
-                $fact['kind'] !== 'promise' || $fact['said_by'] === null => null,
+                $fact['kind'] !== 'promise' => null,
                 default => $fact['outcome'] === 'kept' ? 'settled' : 'promise',
             };
             if ($step !== null) {

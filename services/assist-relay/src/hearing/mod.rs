@@ -27,10 +27,13 @@
 //!
 //! What both sides agreed is decided here too, from the lines this relay heard itself ([`agreed`]).
 //!
+//! A line that the live engine did not translate, or translated wrong, a model translates ([`translate`]).
+//!
 //! What all of this cost, how fast it was and how often it was right goes to the server as plain counts ([`numbers`]).
 
 pub mod again;
 pub mod agreed;
+pub mod answers;
 mod call;
 mod calls;
 pub mod compare;
@@ -49,9 +52,12 @@ pub mod ring;
 pub mod room;
 pub mod row;
 pub mod ticket;
+pub mod translate;
 mod viewers;
 mod wire;
 
+#[cfg(test)]
+pub(crate) use call::FEW_LINES;
 pub use calls::{Calls, Refused, Until};
 pub use must_stop::MUST_STOP_PATH;
 pub use viewers::Viewing;

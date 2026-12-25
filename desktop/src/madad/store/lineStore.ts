@@ -7,8 +7,20 @@ import type { Agreed, CallEvent, CallState, CheckCard, HiddenCard, LineRecord, M
 import { createLineList, type LineList } from "./lineList";
 import { newWords } from "./newWords";
 
-/** The shortest time between two paints: five frames of a 60 Hz screen, 12 paints a second. */
-export const PAINT_MS = 83;
+/** At most so many paints in any second. */
+export const PAINTS = 12;
+/** So many go one directly behind the other, so a new word is there with the next frame. What is left of the second is shared
+ *  out evenly, and nothing stands still for long. */
+const AT_ONCE = 6;
+/** When the next paint may be, after these of the last second. */
+function nextPaint(paints: readonly number[]): number {
+  if (paints.length < AT_ONCE) return -Infinity;
+  const left = PAINTS - paints.length;
+  // Without the division: it can give a hair less than a second. Then one paint too many is counted, and the next is never due.
+  if (left <= 0) return paints[0] + 1000;
+  const last = paints[paints.length - 1];
+  return last + (paints[0] + 1000 - last) / (left + 1);
+}
 /** What is still missing after this long is asked for again. */
 export const ASK_AGAIN_MS = 2000;
 /** How long each moment is seen. */
@@ -137,7 +149,8 @@ export function createLineStore({ needsCatchUp, clock = browserClock }: LineStor
   const changed = new Set<string>();
   let viewChanged = false;
   let armed = false;
-  let painted = -Infinity;
+  /** When the page was painted in the last second. */
+  let paints: number[] = [];
 
   /** By line id, and "call". */
   const listeners = new Map<string, Set<() => void>>();
@@ -352,7 +365,7 @@ export function createLineStore({ needsCatchUp, clock = browserClock }: LineStor
     armed = false;
     fade(now);
     if (!changed.size && !viewChanged) return;
-    painted = now;
+    paints = [...paints.filter((at) => at + 1000 > now), now];
     const told = [...changed];
     const tellCall = viewChanged;
     changed.clear();
@@ -367,9 +380,10 @@ export function createLineStore({ needsCatchUp, clock = browserClock }: LineStor
     if (armed) return;
     armed = true;
     const wait = () => {
-      const left = painted + PAINT_MS - clock.now();
+      const next = nextPaint(paints);
+      const left = next - clock.now();
       if (left > FRAME_MS) clock.later(wait, left - FRAME_MS);
-      else clock.frame((now) => (now - painted < PAINT_MS ? wait() : paint(now)));
+      else clock.frame((now) => (now < next ? wait() : paint(now)));
     };
     wait();
   }

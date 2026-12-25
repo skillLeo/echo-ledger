@@ -86,6 +86,14 @@ const SHOTS = process.argv.includes("--side") ? SIDE : storyFile ? arg("at", "0"
   ["side-before", "moment=before&file=none", 418, 860],
   ["side-adjust", "moment=live&core=1", 418, 860, 1, ".mdf-bottom button[aria-expanded]"],
   ["side-at-200", "moment=live", 512, 1000, 2],
+  // What a press in the bottom bar says, and what the person switched off.
+  ...[["", 1440, 900], ["-1024", 1024, 700], ["-side", 418, 860], ["-1024-at-200", 1024, 700, 2]].flatMap(([size, ...rest]) => [
+    [`off-me${size}`, "moment=live&off=me", ...rest], [`off-both${size}`, "moment=live&off=me,them", ...rest], [`off-captions${size}`, "moment=live&off=captions,me", ...rest],
+    [`said-marked${size}`, "moment=live&said=marked", ...rest], [`said-refused${size}`, "moment=before&said=refused", ...rest],
+  ]),
+  ["off-paused", "moment=paused&off=me", 1440, 900],
+  ["off-more-1024-at-200", "moment=live&off=me", 1024, 700, 2, ".mdf-more-place button"],
+  ["off-side-adjust", "moment=live&core=1&off=them", 418, 860, 1, ".mdf-bottom button[aria-expanded]"],
   // Every size on a 1024 x 700 display with letters at 100%, 150% and 200%: the side view takes half of it at most.
   ...[1, 1.5, 2].flatMap((zoom) => [
     ...["split", "column", "focus"].map((layout) => [`size-${layout}-at-${zoom * 100}`, `moment=live&layout=${layout}`, 1024, 700, zoom]),
@@ -110,6 +118,8 @@ const SHOTS = process.argv.includes("--side") ? SIDE : storyFile ? arg("at", "0"
   ["page-before-which-1024", "moment=before&page=which", 1024, 700],
   ["page-before-which-side", "moment=before&page=which", 418, 860],
   ["page-before-confirm", "moment=before&page=confirm", 1440, 900],
+  ["page-before-writing", "moment=before&page=writing", 1440, 900],
+  ["page-before-no-sentences", "moment=before&page=no-sentences", 1440, 900],
   ["page-before-confirm-fix", "moment=before&page=confirm", 1440, 900, 1, ".mdp-learned .mdp-act--outlined"],
   ["page-before-confirm-1024", "moment=before&page=confirm", 1024, 700],
   ["page-before-1024", "moment=before&page=ready", 1024, 700],
@@ -174,6 +184,11 @@ function measure() {
     const own = strip.getBoundingClientRect();
     if ([...strip.querySelectorAll("*")].some((el) => el.scrollHeight > el.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(el).overflowY))) continue;
     for (const el of strip.querySelectorAll("button")) if (seen(el)) { const r = el.getBoundingClientRect(); if (r.top < own.top - 0.5 || r.bottom > own.bottom + 0.5) problems.push(`"${el.textContent.trim().slice(0, 40)}" stands out of the strip`); }
+  }
+  // Nor is anything in the side view wider than its place: it scrolls only up and down.
+  for (const place of document.querySelectorAll(".mdf[data-side] .mds-place")) for (const part of place.children) {
+    const over = part.getBoundingClientRect().width - place.getBoundingClientRect().width;
+    if (over > 1) problems.push(`"${part.textContent.trim().slice(0, 40)}" is wider than the side view by ${Math.round(over)}`);
   }
   // The one line of a low window: nothing higher than it.
   for (const row of document.querySelectorAll(".mds-row")) {
@@ -299,6 +314,8 @@ async function open(browser, engine, theme, query, width, height, zoom = 1) {
   await page.goto(`${base}scripts/screens/madadFrame.html?${query}&theme=${theme}&platform=${engine === "webkit" ? "macos" : "windows"}`);
   await page.waitForSelector(".mdf, .mdf-small", { timeout: 60000 }).catch((e) => { throw new Error([`${engine} never drew ${query}`, ...errors, e.message].join("\n")); });
   await page.evaluate(() => document.fonts.ready);
+  // It says that the captions are off only when they stay off.
+  if (query.includes("off=captions")) await page.waitForSelector(".mdf-off", { timeout: 5000 });
   await page.waitForTimeout(120);
   return { page, errors };
 }

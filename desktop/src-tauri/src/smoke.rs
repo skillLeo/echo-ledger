@@ -9,6 +9,7 @@
 //! its setup before anything that records, uploads or polls starts; `tests/app_config.rs` holds it to that.
 
 pub mod stands;
+pub mod words;
 
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -87,6 +88,10 @@ pub fn mac_app_problem(answers_quits: bool, main: &crate::mac_check::WindowFacts
     }
     if let Some(w) = windows.iter().find(|w| w.shown && empty(w)) {
         return Some(format!("the {} window is on the screen with nothing drawn in it ({})", w.label, w.line()));
+    }
+    // Nor see-through but still ordered in: nobody sees it, and it takes the clicks meant for the windows under it.
+    if let Some(w) = windows.iter().find(|w| w.visible && empty(w)) {
+        return Some(format!("the {} window has nothing drawn in it but never left the screen: see-through over the windows under it ({})", w.label, w.line()));
     }
     // A page that drew later than its window waits for (longer in a smoke test on an Intel Mac: `overlay::show_fallback`).
     if let Some(w) = windows.iter().find(|w| w.shown_by_fallback) {
@@ -449,6 +454,11 @@ pub fn drive(app: tauri::AppHandle) {
                 say("failed: a floating window could not be read");
                 finish(&dir, EXIT_MAC_APP);
             }
+            if !catches_the_system() {
+                say("failed: an exception of the system on a worker could not be caught");
+                finish(&dir, EXIT_MAC_APP);
+            }
+            say("ok: an exception of the system on a worker is caught, and the app goes on");
             // Built at the same time as the floating panels: still an ordinary window with its buttons.
             let main = app.get_webview_window(MAIN).and_then(|window| overlay::macos::window_facts(&window, MAIN)).unwrap_or_else(|| crate::mac_check::WindowFacts::missing(MAIN));
             if let Some(problem) = mac_app_problem(crate::app_life::mac::answers_quits(), &main, &windows) {
@@ -635,6 +645,21 @@ pub fn drive_call_window(app: tauri::AppHandle) {
     });
 }
 
+/// Whether an exception that the system throws on a worker of the runtime can be caught, as the web view library does for
+/// an answer to a page that is gone. A build that cannot do it ends here, and the smoke test with it (`crate::panics`).
+#[cfg(target_os = "macos")]
+fn catches_the_system() -> bool {
+    tauri::async_runtime::block_on(tauri::async_runtime::spawn(async {
+        let none = objc2_foundation::NSArray::<objc2_foundation::NSObject>::new();
+        let asked = std::panic::AssertUnwindSafe(|| {
+            // SAFETY: NSArray's own method. There is no sixth object, so it throws and gives nothing back.
+            let _: *mut objc2::runtime::AnyObject = unsafe { objc2::msg_send![&*none, objectAtIndex: 5usize] };
+        });
+        objc2::exception::catch(asked).is_err()
+    }))
+    .unwrap_or(false)
+}
+
 /// What a recording tells the app, by the call window's test.
 fn tell_recording(app: &tauri::AppHandle, active: bool) {
     use tauri::Emitter;
@@ -657,7 +682,10 @@ fn call_window_stands(app: &tauri::AppHandle, dir: &Path, long: Duration, asked:
     }
     say(&format!("call window: open {} ms after the recording started, it stands for {} s", from.elapsed().as_millis(), long.as_secs()));
     stands::dress(app, asked)?;
-    stands::keep_standing(app, long, &|active| tell_recording(app, active));
+    match asked.words {
+        Some(lines) => words::measure(app, lines, long, asked.slow, &|active| tell_recording(app, active))?,
+        None => stands::keep_standing(app, long, &|active| tell_recording(app, active)),
+    }
     tell_recording(app, false);
     say(&format!("ok: the recording ran through it all, {:.1} s without a gap", tone.end()?.as_secs_f32()));
     Ok(())
@@ -778,6 +806,13 @@ fn call_window_holds(app: &tauri::AppHandle, dir: &Path, slow: u32) -> Result<()
     say("ok: the third loss in a minute leaves the small bar");
     call::press(true);
     wait("opening it again after that", first_within, &window)?;
+
+    #[cfg(target_os = "macos")]
+    if catches_the_system() {
+        say("ok: an exception of the system on a worker is caught while a call is recorded");
+    } else {
+        return Err("an exception of the system on a worker could not be caught".into());
+    }
 
     tell(false);
     let long = tone.end()?;
@@ -936,19 +971,25 @@ mod tests {
         // Its page drew and it never came on: worse than the box.
         let unseen = crate::mac_check::WindowFacts { shown: false, ..pill.clone() };
         assert!(mac_app_problem(true, &main, &[unseen]).unwrap().starts_with("the pill window is still see-through after its page drew"));
-        // The after-call window has nothing to show in a smoke run: it stays see-through, as it comes on only with a card
-        // drawn in it (overlay::regions_drawn). On the screen with nothing in it fails: Stop and delete left it so for 4 s.
-        let review = crate::mac_check::WindowFacts { label: "review", shown: false, ..pill.clone() };
+        // The after-call window has nothing to show in a smoke run: it stays off the screen and see-through, as it comes on
+        // only with a card drawn in it (overlay::regions_drawn). On the screen with nothing in it fails: Stop and delete
+        // left it so for 4 s.
+        let review = crate::mac_check::WindowFacts { label: "review", visible: false, shown: false, ..pill.clone() };
         assert_eq!(mac_app_problem(true, &main, &[pill.clone(), review.clone()]), None);
-        let empty = crate::mac_check::WindowFacts { shown: true, ..review };
+        let empty = crate::mac_check::WindowFacts { visible: true, shown: true, ..review.clone() };
         assert!(mac_app_problem(true, &main, &[empty]).unwrap().starts_with("the review window is on the screen with nothing drawn in it (EchoLedgerFloatingPanel"));
+        // See-through is not enough: ordered in, it stood over the main window's title row and took its clicks.
+        let left = crate::mac_check::WindowFacts { visible: true, ..review };
+        assert!(mac_app_problem(true, &main, &[pill.clone(), left]).unwrap().starts_with("the review window has nothing drawn in it but never left the screen"));
         // The Record? prompt's window the same: it comes on only with a prompt drawn in it, and a smoke run asks none
         // (the run on 6d7c9b6de failed here). On the screen with no prompt in it fails.
         // Hidden from screen shares, as the captions are.
-        let prompt = crate::mac_check::WindowFacts { label: overlay::MIC_PROMPT, shown: false, sharing: 0, server_sharing: Some(0), ..pill.clone() };
+        let prompt = crate::mac_check::WindowFacts { label: overlay::MIC_PROMPT, visible: false, shown: false, sharing: 0, server_sharing: None, ..pill.clone() };
         assert_eq!(mac_app_problem(true, &main, &[pill.clone(), prompt.clone()]), None);
-        let empty = crate::mac_check::WindowFacts { shown: true, ..prompt };
+        let empty = crate::mac_check::WindowFacts { visible: true, shown: true, ..prompt.clone() };
         assert!(mac_app_problem(true, &main, &[empty]).unwrap().starts_with("the mic-prompt window is on the screen with nothing drawn in it (EchoLedgerFloatingPanel"));
+        let left = crate::mac_check::WindowFacts { visible: true, ..prompt };
+        assert!(mac_app_problem(true, &main, &[pill.clone(), left]).unwrap().starts_with("the mic-prompt window has nothing drawn in it but never left the screen"));
         // Every window that comes on only with something drawn in it is one of these two.
         for label in overlay::WINDOWS {
             assert_eq!(!overlay::comes_on_when_ready(label), [overlay::REVIEW, overlay::MIC_PROMPT].contains(&label), "{label}");
@@ -981,12 +1022,12 @@ mod tests {
         assert_eq!(mac_app_problem(true, &main, &[not_listed, shown_panel("pill")]), None, "not in the window list yet: the window's own word");
         // I-02: the recording controls, the after-call card and the dictation box hidden from the person's screenshots fail.
         for label in ["pill", "review", "dictation"] {
-            // The after-call window as a smoke run leaves it: see-through, with no card in it.
-            let window = crate::mac_check::WindowFacts { shown: label != "review", ..panel(label) };
+            // The after-call window as a smoke run leaves it: off the screen and see-through, with no card in it.
+            let window = crate::mac_check::WindowFacts { visible: label != "review", shown: label != "review", ..panel(label) };
             let problem = mac_app_problem(true, &main, &[panel("overlay"), window]).unwrap();
             assert!(problem.contains("hidden from screen shares and screenshots, but the capture policy shows it"), "{label}: {problem}");
         }
-        assert!(mac_app_problem(true, &main, &[panel("overlay"), crate::mac_check::WindowFacts { shown: false, ..shown_panel("review") }, shown_panel("dictation"), panel("assist")]).is_none(), "the Live Assist card hidden");
+        assert!(mac_app_problem(true, &main, &[panel("overlay"), crate::mac_check::WindowFacts { visible: false, shown: false, ..shown_panel("review") }, shown_panel("dictation"), panel("assist")]).is_none(), "the Live Assist card hidden");
         // The main window too: shown by default.
         let hidden_main = crate::mac_check::WindowFacts { sharing: 0, server_sharing: Some(0), ..main.clone() };
         assert!(mac_app_problem(true, &hidden_main, &good).unwrap().starts_with("main window: hidden from screen shares"));

@@ -165,12 +165,14 @@ struct Inner {
     on_top: bool,
     /// The person moved or sized it, last at this time; not kept yet.
     moved: Option<Instant>,
+    /// Whether a running call's captions stand in this window, as last looked at ([`captions_stand`]). None: none are on.
+    holds: Option<bool>,
 }
 
 static INNER: Mutex<Inner> = Mutex::new(Inner {
     on: false,
     fresh: true,
-    call: Call { recording: Recording::Off, shows: Shows::Nothing },
+    call: Call { recording: Recording::Off, shows: Shows::Nothing, signed_out: false },
     raise: false,
     watch: None,
     drawn: (false, false),
@@ -188,6 +190,7 @@ static INNER: Mutex<Inner> = Mutex::new(Inner {
     zoom: 1.0,
     on_top: true,
     moved: None,
+    holds: None,
 });
 /// Something was noted: the task looks at it at once.
 static NEWS: Notify = Notify::const_new();
@@ -248,7 +251,7 @@ pub fn follow_flag(app: &AppHandle, on: bool) {
     let (starts, changed) = (app.clone(), app.clone());
     *listens = Some([
         app.listen_any("recording:state", move |event| {
-            if hear(event.payload()) {
+            if hear(event.payload(), || wanted(&starts)) {
                 crate::privacy::call_window_private_again(&starts);
                 if let (Some(state), Some(call)) = (starts.try_state::<crate::AppState>(), state::recording_id(event.payload())) {
                     goal::goal_now().starts(&crate::net::sync::paths::recordings(&state.data_dir), &call);
@@ -273,14 +276,74 @@ pub fn stands() -> bool {
     inner().call.shows != Shows::Nothing
 }
 
+/// Whether the captions of a call stand in this window, so the captions window has nothing of its own to show. Not where the
+/// page could not be drawn or the person does not want the window for this call and has not opened it, and not for a call from before the switch went on: this window leaves that one alone.
+pub fn has_captions() -> bool {
+    let inner = inner();
+    draws_captions(inner.on, inner.fresh, inner.call.shows)
+}
+
+fn draws_captions(on: bool, fresh: bool, shows: Shows) -> bool {
+    on && !fresh && !matches!(shows, Shows::Bar(state::Why::Failed | state::Why::NotWanted))
+}
+
+/// Where a call's captions stand now, looked at with everything else that changes here: this window may give up, close for
+/// good or come back in the middle of a call, and the captions window then takes the lines over or gives them back.
+fn place_captions(app: &AppHandle) {
+    let Some(state) = app.try_state::<crate::AppState>() else { return };
+    let on = state.stream.captions_on() && state.capture.info().is_some_and(|i| i.mode == crate::audio::RecordingMode::Call);
+    let own = {
+        let mut inner = inner();
+        let holds = draws_captions(inner.on, inner.fresh, inner.call.shows);
+        let (now, own) = captions_stand(inner.holds, on, holds);
+        inner.holds = now;
+        own
+    };
+    if let Some(own) = own {
+        super::set_overlay_visible(app, super::OVERLAY, own);
+    }
+}
+
+/// What is remembered of where the captions stand, and whether their own window comes (true) or goes (false) for it (pure).
+/// Said once for each change; captions that are off move nothing.
+fn captions_stand(before: Option<bool>, on: bool, holds: bool) -> (Option<bool>, Option<bool>) {
+    let now = on.then_some(holds);
+    (now, now.filter(|_| now != before).map(|holds| !holds))
+}
+
+/// Captions were turned on by hand. While the small bar stands for a closed window they would run unseen: it opens again.
+/// One that could not be drawn stays closed, and the captions have their own window.
+pub fn captions_asked_for() {
+    let closed = inner().call.shows == Shows::Bar(state::Why::Closed);
+    if closed {
+        ask_for_it();
+    }
+}
+
 /// The tray's "Show call window": it opens, or comes in front where the meeting covers it, and never takes the keyboard.
 pub fn ask_for_it() {
     note(Event::Open);
 }
 
-/// What `recording:state` says. A call that ran before the switch went on is left alone until it ends. True when a call
-/// starts with it.
-fn hear(payload: &str) -> bool {
+/// A sign-in ends: what was typed for a call goes, with the page it was typed on. The window of a call that is recorded
+/// stays as long as its recording does.
+pub fn sign_in_ends() {
+    // The window first: a page that is still there could write the words again.
+    note(Event::SignInEnds);
+    goal::goal_now().forget();
+}
+
+/// Whether the person wants the window for the call that starts now ("Open the call window" in Settings).
+fn wanted(app: &AppHandle) -> bool {
+    app.try_state::<crate::AppState>().is_none_or(|state| {
+        let with_file = state.capture.info().is_some_and(|recording| recording.client_id.is_some());
+        state.settings().call_window_opens.stays(with_file)
+    })
+}
+
+/// What `recording:state` says. A call that ran before the switch went on is left alone until it ends. `wanted` is asked only
+/// as a call starts. True when one starts with it.
+fn hear(payload: &str, wanted: impl FnOnce() -> bool) -> bool {
     let Some(heard) = state::heard(payload) else { return false };
     let before = {
         let mut inner = inner();
@@ -290,7 +353,9 @@ fn hear(payload: &str) -> bool {
         inner.fresh = false;
         inner.call.recording
     };
-    note(Event::Recording(heard.0));
+    // Asked outside the lock: it reads the settings and the recording.
+    let quietly = before == Recording::Off && heard.0 != Recording::Off && !wanted();
+    note(if quietly { Event::Quietly(heard.0) } else { Event::Recording(heard.0) });
     before == Recording::Off && inner().call.recording != Recording::Off
 }
 
@@ -327,6 +392,11 @@ async fn follow(app: AppHandle) {
         let _ = tauri::async_runtime::spawn_blocking(move || {
             look_at_page(&app);
             carry_out(&app);
+            // Nobody reads a call whose window is gone.
+            if !stands() {
+                crate::read_only::app::window_gone(&app);
+            }
+            place_captions(&app);
             keep_place(&app);
             if look {
                 keep_on_a_display(&app);
@@ -1219,19 +1289,19 @@ mod tests {
             serde_json::to_string(&now).unwrap()
         };
         // Off (the start): a recording, "Open again" and the X change nothing.
-        assert!(!hear(&call(0)));
+        assert!(!hear(&call(0), || true));
         note(Event::Open);
         assert_eq!(inner().call, Call::default());
         // On while a call runs: it waits for the next one.
         inner().on = true;
         inner().fresh = true;
-        assert!(!hear(&call(60_000)));
+        assert!(!hear(&call(60_000), || true));
         assert_eq!(inner().call, Call::default());
-        assert!(!hear(r#"{"active":false}"#) && !stands());
-        assert!(hear(&call(200)), "a call starts");
-        assert_eq!(inner().call, Call { recording: Recording::On, shows: Shows::Window });
+        assert!(!hear(r#"{"active":false}"#, || true) && !stands());
+        assert!(hear(&call(200), || true), "a call starts");
+        assert_eq!(inner().call, Call { recording: Recording::On, shows: Shows::Window, ..Default::default() });
         // Heard once, a long call goes on counting.
-        assert!(!hear(&call(3_600_000)));
+        assert!(!hear(&call(3_600_000), || true));
         assert_eq!(inner().call.shows, Shows::Window);
         // Closed, the small bar still stands for it: a choice to hide it in screen shares holds.
         let nowhere = std::path::Path::new("no such folder");
@@ -1246,12 +1316,35 @@ mod tests {
         assert_eq!(goal::goal_now().text(one(None)), "a lower price");
         note(Event::Close);
         assert!(*goal::goal_now() == goal::Goal::default() && !stands());
-        assert!(hear(&call(100)), "the next call starts");
+        // Typed for a call to come: the X leaves it, the end of the sign-in does not, nor the page it was typed on.
+        let next = goal::Of { call: None, runs: None };
+        note(Event::Open);
+        assert!(goal::goal_now().set(nowhere, next, "a higher price"));
+        note(Event::Close);
+        assert_eq!(goal::goal_now().text(next), "a higher price");
+        note(Event::Open);
+        sign_in_ends();
+        assert!(*goal::goal_now() == goal::Goal::default() && !stands());
+        assert!(hear(&call(100), || true), "the next call starts");
+        // Somebody signs in while a call is recorded: its window stays.
+        sign_in_ends();
+        // Looked at once: a second look in the same statement would wait for the first one for ever.
+        let now = inner().call;
+        assert_eq!((now.recording, now.shows), (Recording::On, Shows::Window));
+        note(Event::Recording(Recording::Off));
+        assert!(!stands(), "and goes as that call ends");
+        let madad = include_str!("../../madad/mod.rs");
+        let ends = &madad[madad.find("pub fn sign_in_ends() {").unwrap()..];
+        assert!(ends[..ends.find("\n}\n").unwrap()].contains("crate::overlay::call::sign_in_ends();"));
+        // "Never" in Settings: the next account's call has the small bar at once. It is asked as a call starts, not every second.
+        assert!(hear(&call(100), || false), "the next account's own call");
+        assert_eq!(inner().call.shows, Shows::Bar(Why::NotWanted));
+        assert!(!hear(&call(1_100), || unreachable!()) && stands());
         // Off in the middle of a call: nothing is left, and what still comes in counts no more.
         note(Event::TurnedOff);
         assert!(!inner().on && !stands());
         assert_eq!(built_for(inner().call, true), (false, false));
-        assert!(!hear(&call(3_601_000)));
+        assert!(!hear(&call(3_601_000), || true));
         assert_eq!(inner().call, Call::default());
         inner().fresh = true;
         // Both places follow it: the app's start and every change of the flags.
@@ -1262,6 +1355,7 @@ mod tests {
         assert!(announce[..announce.find("\n}\n").unwrap()].contains("crate::overlay::call::follow_flag(app, flags.is_on(crate::overlay::call::FLAG));"));
         let code = include_str!("mod.rs");
         let follow = &code[code.find("pub fn follow_flag(").unwrap()..];
+        assert!(follow.contains("if hear(event.payload(), || wanted(&starts)) {"), "the person's choice is asked");
         assert!(follow.find("if on == listens.is_some() {\n        return;").unwrap() < follow.find("listen_any").unwrap(), "off from the start, nothing listens and nothing is built");
     }
 
@@ -1284,18 +1378,62 @@ mod tests {
     }
 
     #[test]
+    fn a_call_has_its_captions_in_one_window() {
+        use super::draws_captions as draws;
+        for shows in [Shows::Nothing, Shows::Window, Shows::Bar(Why::Closed)] {
+            assert!(draws(true, false, shows), "{shows:?}: the captions window stays closed");
+            assert!(!draws(false, false, shows), "{shows:?}: the switch is off");
+            assert!(!draws(true, true, shows), "{shows:?}: a call from before the switch");
+        }
+        for why in [Why::Failed, Why::NotWanted] {
+            assert!(!draws(true, false, Shows::Bar(why)), "{why:?}: nobody else shows them then");
+        }
+    }
+
+    /// A call window that gives up, or whose switch goes off, in the middle of a call: the captions run on and are paid for.
+    #[test]
+    fn captions_that_lose_this_window_get_their_own_back_once() {
+        use super::{captions_stand, draws_captions as draws};
+        // What the captions window is told, look after look: (captions on, the switch, what shows).
+        let told = |looks: &[(bool, bool, Shows)]| {
+            let mut stand = None;
+            looks.iter().filter_map(|&(captions, on, shows)| {
+                let (now, own) = captions_stand(stand, captions, draws(on, false, shows));
+                stand = now;
+                own
+            }).collect::<Vec<_>>()
+        };
+        let (open, closed, failed) = (Shows::Window, Shows::Bar(Why::Closed), Shows::Bar(Why::Failed));
+        let gone = Shows::Nothing;
+        assert_eq!(told(&[(true, true, open), (true, true, failed), (true, true, failed)]), [false, true], "given up: asked for once");
+        assert_eq!(told(&[(true, true, open), (true, false, gone), (true, false, gone)]), [false, true], "the switch went off");
+        assert_eq!(told(&[(true, true, failed), (true, true, open)]), [true, false], "opened again: the lines are back here");
+        assert_eq!(told(&[(true, true, open), (true, true, closed), (true, true, open)]), [false], "closed by hand: no second window");
+        assert_eq!(told(&[(false, true, open), (false, true, failed), (false, false, gone)]), [false; 0], "captions off: nothing comes");
+        assert_eq!(told(&[(false, true, open), (true, true, failed)]), [true], "turned on as it gave up");
+        // "Never" in Settings: the captions window as without this one, until the person opens this one.
+        let quiet = Shows::Bar(Why::NotWanted);
+        assert_eq!(told(&[(true, true, quiet), (true, true, quiet), (true, true, open), (true, true, closed)]), [true, false], "quiet, opened, closed");
+        // The one task looks at it after each change.
+        let code = include_str!("mod.rs");
+        let follow = &code[code.find("async fn follow(").unwrap()..];
+        let follow = &follow[..follow.find("\n}\n").unwrap()];
+        assert!(follow.find("look_at_page(&app);").unwrap() < follow.find("place_captions(&app);").unwrap(), "{follow}");
+    }
+
+    #[test]
     fn both_windows_are_there_for_a_whole_call_and_no_page_runs_without_one() {
-        let on = |shows| Call { recording: Recording::On, shows };
+        let on = |shows| Call { recording: Recording::On, shows, ..Default::default() };
         // Windows before 2004: a closed window would be a black box over the shared screen for the rest of the call.
         assert_eq!([Shows::Window, Shows::Bar(Why::Closed), Shows::Bar(Why::Failed)].map(|shows| super::built_for(on(shows), false)), [(true, true), (false, true), (false, true)]);
-        assert_eq!(super::built_for(Call { recording: Recording::Off, shows: Shows::Window }, false), (true, false));
+        assert_eq!(super::built_for(Call { recording: Recording::Off, shows: Shows::Window, ..Default::default() }, false), (true, false));
         let built_for = |call| super::built_for(call, true);
         assert_eq!(built_for(Call::default()), (false, false));
         assert_eq!(built_for(on(Shows::Window)), (true, true));
         assert_eq!(built_for(on(Shows::Bar(Why::Closed))), (true, true), "closed: kept, so it is back at once");
         assert_eq!(built_for(on(Shows::Bar(Why::Failed))), (false, true), "given up: its page is let go");
-        assert_eq!(built_for(Call { recording: Recording::Paused, shows: Shows::Window }), (true, true));
-        assert_eq!(built_for(Call { recording: Recording::Off, shows: Shows::Window }), (true, false), "after the call, until it is closed");
+        assert_eq!(built_for(Call { recording: Recording::Paused, shows: Shows::Window, ..Default::default() }), (true, true));
+        assert_eq!(built_for(Call { recording: Recording::Off, shows: Shows::Window, ..Default::default() }), (true, false), "after the call, until it is closed");
     }
 
     #[test]
@@ -1333,7 +1471,8 @@ mod tests {
         for (file, code) in [("mod.rs", include_str!("mod.rs")), ("state.rs", include_str!("state.rs")), ("place.rs", include_str!("place.rs")), ("crash.rs", include_str!("crash.rs")), ("mac.rs", include_str!("mac.rs"))] {
             let run = code.split("#[cfg(test)]").next().unwrap();
             for never in ["actions::", ".capture", "stop_recording", "pause_recording", ".hide()", ".show()", ".set_focus()", "makeKey"] {
-                let called = run.lines().filter(|line| !line.trim_start().starts_with("//")).any(|line| line.contains(never));
+                // What runs may be read, and nothing else be done with it.
+                let called = run.lines().filter(|line| !line.trim_start().starts_with("//")).any(|line| line.replace(".capture.info()", "").contains(never));
                 assert!(!called, "{file} has {never}");
             }
         }

@@ -188,6 +188,9 @@ fn payments_in_order_and_what_stands_side_by_side() {
         let b = read_back(&all, speak, speak, TODAY, &[]);
         assert_eq!(text(&b), said, "{:?}", b.left_out);
     }
+    // The word for a payment stands in both: 12 payments for the website are not the first payment.
+    let two = points(vec![point(1, FIRST, sar(2000.0)), point(2, WEBSITE, json!({"kind": "duration", "value": 12, "unit": "installment"}))]);
+    assert_eq!(text(&read_back(&two, Lang::Ar, Lang::Ar, TODAY, &[])), "دعني أراجع الاتفاق معك. الدفعة الأولى 2,000 ريال. الدفع للموقع على 12 دفعة. هل هذا صحيح؟");
 }
 
 // ---------------------------------------------------------------- deals by chance
@@ -459,6 +462,68 @@ fn the_marks_of_a_rule_never_stand_in_a_read_back() {
         assert_eq!(why(&b), gone.map(|id| (id, NotSaid::Private)).into_iter().collect::<Vec<_>>(), "{}", text(&b));
         assert_eq!(b.said.len(), 4 - usize::from(gone.is_some()));
     }
+}
+
+/// A value in free words is no name: it can hold the words of a rule. And beside a rule that no code can compare, only our own words may
+/// be said. The other points stay, in whatever order they come.
+#[test]
+fn free_words_never_tell_a_rule() {
+    let paint = ["Paint", "الدهان", "پینٹ"];
+    let price = || rule(&sar(7777.0));
+    let with = |text: &str| -> Rule { serde_json::from_value(json!({"op": "at_least", "value": sar(7777.0), "text": text})).unwrap() };
+    let open = |topic: Option<&str>| -> Rule { serde_json::from_value(json!({"topic": topic, "op": "never", "text": "never talk about the other buyer"})).unwrap() };
+    let blue = || words("Dark blue", "أزرق غامق", "گہرا نیلا");
+    let mut wrong = Vec::new();
+    for (what, value, private, told) in [
+        ("four words of the rule", words("paint comes from Dammam", "الدهان من الدمام", "پینٹ دمام سے"), with("never say that the paint comes from Dammam"), true),
+        ("four words of the rule and one more", words("paint comes from Dammam directly", "الدهان من الدمام", "پینٹ دمام سے"), with("never say that the paint comes from Dammam"), true),
+        ("two words of the rule", blue(), with("only the dark blue is left in the store"), true),
+        ("the rule in another language", blue(), with("صرف گہرا نیلا باقی ہے"), true),
+        ("a rule without a value", blue(), open(None), true),
+        ("a rule without a value about this point", blue(), open(Some("t-paint")), true),
+        ("a rule without a value about another point", blue(), open(Some("t-website")), false),
+        ("a rule about something else", blue(), price(), false),
+    ] {
+        for turned in [false, true] {
+            let mut two = points(vec![point(1, WEBSITE, sar(5000.0)), point(2, paint, value.clone())]);
+            two[0].topic.id = "t-website".into();
+            two[1].topic.id = "t-paint".into();
+            if turned {
+                two.reverse();
+            }
+            for speak in Lang::ALL {
+                let b = read_back(&two, speak, Lang::En, TODAY, std::slice::from_ref(&private));
+                let gone: Vec<_> = if told { vec![("ag-2", NotSaid::Private)] } else { Vec::new() };
+                if why(&b) != gone || !b.said.contains(&"ag-1".to_string()) {
+                    wrong.push(format!("{what}, {}, turned {turned}: {:?} {}", speak.code(), b.left_out, text(&b)));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// "Discount" is what a point is called. "Paid", "Amount owed" and "We guarantee delivery" say something, and so does a value in free
+/// words: they stand under every guard.
+#[test]
+fn only_a_noun_can_be_the_name_of_a_point() {
+    let mut wrong = Vec::new();
+    let mut see = |b: ReadBack, said: bool, what: &str| {
+        let right = if said { b.left_out.is_empty() } else { b.said.is_empty() && why(&b) == [("ag-1", NotSaid::Unclear)] };
+        if !right {
+            wrong.push(format!("{what}: {}", text(&b)));
+        }
+    };
+    for (name, said) in [
+        ("Discount", true), ("Guarantee", true), ("Refund", true), ("Balance", true), ("Cancellation", true), ("Free hosting", true),
+        ("Paid", false), ("Amount owed", false), ("Money received", false), ("We guarantee delivery", false), ("Cancel the logo", false), ("Give discount", false),
+    ] {
+        see(read_back(&points(vec![point(1, [name, "", ""], sar(500.0))]), Lang::En, Lang::En, TODAY, &[]), said, name);
+    }
+    for (value, said) in [("Dark blue", true), ("Paid", false), ("Already paid", false), ("Guaranteed", false), ("Free of charge", false), ("Cancelled", false)] {
+        see(read_back(&points(vec![point(1, ["Logo", "", ""], words(value, "", ""))]), Lang::En, Lang::En, TODAY, &[]), said, value);
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 #[test]

@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::json;
-use crate::record::{Agreed, Card, Ear2, Fact, Say, Sentences, SentencesWhy, Shown, Side, Sound};
+use crate::record::{Agreed, Card, Ear2, Fact, Looks, PackState, Say, Sentences, SentencesWhy, Shown, Side, Sound};
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(tag = "in", content = "data", rename_all = "snake_case")]
@@ -65,6 +65,11 @@ pub enum Input {
     /// Somebody can write a sentence now, or nobody can: `sentences` in `call.state`. Once they are used up they stay so until
     /// the call ends, whatever comes after that.
     Sentences(CanWrite),
+    /// A model looks at the lines now, or none does: `looks` in `call.state`.
+    Looks(CanLook),
+    /// What the checks have of the person's file: `pack` in `call.state` never says more than this. While the relay has said nothing
+    /// of it, the app's own word counts.
+    Pack(HasPack),
     /// The deal of this call, with all its items.
     Agreed(FromDeal),
 
@@ -102,6 +107,16 @@ pub enum Relay {
     Away,
     /// It is there again but does not know this call: every open doubt ends at once.
     New,
+    /// Like `Away`, and our user is told why: the checks of this call are used up. It ends with `On` or `New`, not with `Away`.
+    #[serde(rename = "used_up")]
+    UsedUp,
+}
+
+impl Relay {
+    /// Nobody checks a line now.
+    pub fn is_away(self) -> bool {
+        matches!(self, Relay::Away | Relay::UsedUp)
+    }
 }
 
 #[derive(Clone, Copy, Serialize, Deserialize)]
@@ -109,6 +124,19 @@ pub struct CanWrite {
     pub state: Sentences,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub why: Option<SentencesWhy>,
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize)]
+pub struct CanLook {
+    pub state: Looks,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct HasPack {
+    pub state: PackState,
+    /// Whose file it is. Of another one than that of the call it says nothing: our user has picked another person since.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file_id: Option<String>,
 }
 
 /// `ear_line` is ear 1's own number of the line: the same in everything it says about this line, and a higher one for each new
@@ -271,6 +299,10 @@ pub struct Translated {
     /// The exact text it was made from: the one of the job.
     pub made_from: String,
     pub text: String,
+    /// The `again` of the job: whether it is the answer of the second try. After a break the first job goes out twice, and its two
+    /// answers are one opinion. Missing (an older relay): the same text as the first answer is no second one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub again: Option<bool>,
 }
 
 /// What one ear is enough for is clear, as when ear 2 is late, and the rest is `not_checked`: grey, never red, and never clear

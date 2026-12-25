@@ -15,6 +15,8 @@ use assist_relay::time::unix_now;
 use axum::body::Bytes;
 use axum::http::{HeaderMap, Method, StatusCode, Uri};
 use futures_util::{SinkExt, StreamExt, stream};
+use madad_record::input::Input;
+use madad_record::way::{Says as FromRelay, Way};
 use madad_sound::frame::write;
 use madad_sound::{Encoder, Format, Packet, Side};
 use serde_json::{Value, json};
@@ -27,7 +29,15 @@ use tokio_tungstenite::tungstenite::protocol::Role;
 use crate::common::SECRET;
 
 pub const PAUSED: &str = "Checks are paused. Captions continue.";
-pub const ALL: [&str; 6] = ["ear2", "again", "checks", "sentences", "web", "agreed"];
+pub const ALL: [&str; 7] = [
+    "ear2",
+    "again",
+    "checks",
+    "sentences",
+    "web",
+    "agreed",
+    "translate",
+];
 
 // ---- What the server gives out ----
 
@@ -49,6 +59,7 @@ pub fn ticket(user: &str, workspace: &str, call: &str) -> CallClaims {
         cents: Some(50),
         file_id: None,
         file_v: None,
+        pack_v: None,
     }
 }
 
@@ -68,13 +79,23 @@ pub fn with_rights(rights: Option<&[&str]>) -> CallClaims {
     }
 }
 
-/// The same ticket without the right that makes a call keep the text of its lines: what it holds is sound and nothing else.
+/// The same ticket without the rights that make a call keep the text of its lines: what it holds is sound and nothing else.
 pub fn sound_only(claims: CallClaims) -> CallClaims {
     let rights = claims.rights.map(|mut names| {
-        names.retain(|name| name != "agreed");
+        names.retain(|name| !["agreed", "checks"].contains(&name.as_str()));
         names
     });
     CallClaims { rights, ..claims }
+}
+
+/// What a short line of a call with the checks counts for, as long as they look back at it: 2,600 bytes there, and 400 for the
+/// sentences that may be made from it.
+pub const LINE: usize = 3_000;
+
+/// What this [`line`] of such a call counts for in all: an answer to our user may be in it too, and for that its words are kept
+/// once more, with its id and its language.
+pub fn kept(id: &str) -> usize {
+    LINE + 400 + 3 * (words(id).len() + id.len() + "en".len())
 }
 
 /// The same ticket with a person's file: our user's choice number `file_v`.
@@ -224,6 +245,7 @@ impl Relay {
             call: record(&claims.sid),
             seq: 0,
             at_ms: 0,
+            file: Vec::new(),
         })
     }
 
@@ -254,6 +276,30 @@ impl Relay {
     }
 }
 
+/// Every result of every test goes the way that the apps read it. One that they do not know, or that their record does not take,
+/// would never be on a screen, and nobody would see why.
+fn the_app_reads(text: &str, message: &Value) {
+    let call = message["call"].as_str().expect("the record it is for");
+    let mut way = Way::new(call.into(), 0);
+    let said = way.heard(text);
+    let counts = way.counts();
+    let of = &message["of"];
+    assert_eq!(
+        (counts.results + counts.unheard, counts.unread),
+        (1, 0),
+        "the apps do not know this result: {of}"
+    );
+    for word in said {
+        // The pretend engine answers with something of its own.
+        if of != "ear2"
+            && let FromRelay::Result(json) = word
+            && let Err(why) = serde_json::from_str::<Input>(&json)
+        {
+            panic!("the record does not take this result: {of}, {why}");
+        }
+    }
+}
+
 /// The recording app of one call.
 pub struct App<S> {
     pub socket: WebSocketStream<S>,
@@ -262,6 +308,9 @@ pub struct App<S> {
     pub seq: u64,
     /// Where the recording is.
     pub at_ms: u64,
+    /// What came about the file, one after the other: the word, and which file. It is kept apart, for it can come between any
+    /// two other messages.
+    pub file: Vec<String>,
 }
 
 impl<S: AsyncRead + AsyncWrite + Unpin> App<S> {
@@ -314,11 +363,28 @@ impl<S: AsyncRead + AsyncWrite + Unpin> App<S> {
             .expect("a message")
     }
 
+    /// A message of the relay, when it is not about the file.
+    fn read(&mut self, text: &str) -> Option<Value> {
+        let message: Value = serde_json::from_str(text).expect("JSON");
+        if message["type"] == "pack" {
+            let word = |field: &str| message[field].as_str().unwrap_or("-");
+            self.file
+                .push(format!("{} {}", word("state"), word("file_id")));
+            return None;
+        }
+        if message["type"] == "result" {
+            the_app_reads(text, &message);
+        }
+        Some(message)
+    }
+
     pub async fn next_until(&mut self, until: Instant) -> Option<Value> {
         loop {
             match timeout_at(until, self.socket.next()).await.ok()? {
                 Some(Ok(Message::Text(text))) => {
-                    return Some(serde_json::from_str(text.as_str()).expect("JSON"));
+                    if let Some(message) = self.read(text.as_str()) {
+                        return Some(message);
+                    }
                 }
                 Some(Ok(Message::Close(frame))) => {
                     let (code, reason) = frame.map_or((1005, String::new()), |f| {
@@ -343,7 +409,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> App<S> {
             match timeout_at(until, self.socket.next()).await.expect("a pong") {
                 Some(Ok(Message::Pong(_))) => return seen,
                 Some(Ok(Message::Text(text))) => {
-                    seen.push(serde_json::from_str(text.as_str()).expect("JSON"));
+                    seen.extend(self.read(text.as_str()));
                 }
                 Some(Ok(Message::Ping(_))) => {}
                 over => panic!("the connection is over: {over:?}, after {seen:?}"),

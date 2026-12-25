@@ -29,25 +29,28 @@ export interface FilePanelProps {
   name: string;
   /** The call runs: its own words are read as they come. */
   live: boolean;
+  /** False: a call that is read only. The assistant reads nothing in it, so nothing says that it does. */
+  isRead?: boolean;
   pack?: CallState["pack"];
   counts?: FileCounts;
   /** The deal, as the call has it. */
   items?: readonly AgreedItem[];
   open?: readonly OpenPoint[];
   privacy: PrivacyKind;
+  /** Null: the call is with nobody yet. */
   onOpenFile: (() => void) | null;
 }
 
 const READS: readonly { key: WordKey; count?: keyof FileCounts }[] = [{ key: "reads.0" }, { key: "reads.1", count: "calls" }, { key: "reads.2", count: "documents" }, { key: "reads.3", count: "rules" }];
 
-export function FilePanel({ lang, digits = "latin", assistant, name, live, pack, counts = {}, items = [], open = [], privacy, onOpenFile }: FilePanelProps) {
+export function FilePanel({ lang, digits = "latin", assistant, name, live, isRead = true, pack, counts = {}, items = [], open = [], privacy, onOpenFile }: FilePanelProps) {
   const say = (text: string, className?: string) => <Said own className={className} text={text} lang={lang} digits={digits} />;
   // What both said yes to stands here also while one side wants something else: that is in the strip and in Agreed.
   const known: (Tile & { id: string; about: string })[] = items.filter(({ deal, offer }) => deal ?? offer).map((item) => ({ id: item.id, about: item.topic.names[lang], ...tileOf(item.deal ? { deal: item.deal } : item, lang, name) }));
   const all = [...known, ...open.map(({ id, about, value }): (typeof known)[number] => ({ id, about: about[lang], value: value[lang], state: word("W.open", lang), icon: "clock", tone: "care" }))];
   return (
     <div className="mdx" {...menuProps(lang)}>
-      <section>
+      {isRead && <section>
         <h2>{say(word("L.reads", lang, { assistant }))}</h2>
         <ol className="mdx-reads">
           {READS.map(({ key, count }, n) => {
@@ -64,7 +67,7 @@ export function FilePanel({ lang, digits = "latin", assistant, name, live, pack,
           })}
         </ol>
         {pack?.state === "reading" && <p className="mdx-quiet" role="status">{say(pack.read !== undefined && pack.of ? word("before.reading", lang, { assistant, read: pack.read, of: pack.of }) : word("before.notReadYet", lang))}</p>}
-      </section>
+      </section>}
       <section>
         <h2>{say(word("L.knows", lang, { assistant, name }))}</h2>
         {all.length === 0 && <p className="mdx-quiet">{say(word("window.emptyFile", lang, { assistant }))}</p>}
@@ -77,7 +80,7 @@ export function FilePanel({ lang, digits = "latin", assistant, name, live, pack,
           ))}
         </ul>
       </section>
-      <div className="mdx-foot mdx-wide"><Act look="outlined" reason={onOpenFile ? null : word("after.notYet", lang)} onPress={() => onOpenFile?.()}>{word("L.openFile", lang)}</Act></div>
+      <div className="mdx-foot mdx-wide"><Act look="outlined" reason={onOpenFile ? null : word("before.pick", lang)} onPress={() => onOpenFile?.()}>{word("L.openFile", lang)}</Act></div>
     </div>
   );
 }

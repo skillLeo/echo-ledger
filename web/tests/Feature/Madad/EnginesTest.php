@@ -36,6 +36,14 @@ const PRETEND_IDS = ['pretend-ear', 'pretend-whisper', 'pretend-judge'];
 
 const MODEL_IDS = ['claude-haiku-5-5', 'claude-sonnet-5-6', 'claude-opus-5-5'];
 
+const WHAT_A_MODEL_READS = ['checks', 'sentences', 'web', 'agreed'];
+
+/** The rights a call gets while this row alone is open. */
+const RIGHTS_OF = [
+    'pretend-ear' => ['ear2', 'again'], 'pretend-whisper' => ['ear2', 'again'], 'pretend-judge' => ['again'],
+    'claude-haiku-5-5' => WHAT_A_MODEL_READS, 'claude-sonnet-5-6' => WHAT_A_MODEL_READS, 'claude-opus-5-5' => WHAT_A_MODEL_READS,
+];
+
 function enginesAnswer(): TestResponse
 {
     return callQuestion('GET', '/api/internal/madad/engines')->assertOk();
@@ -136,7 +144,9 @@ dataset('a field taken away', [
     'no key' => ['key', ['do' => fn (string $id, string $company) => app(EngineKeys::class)->takeAway($company)]],
 ]);
 
-it('gives a row only while no field of it is missing', function (string $part, array $change): void {
+it('gives a row, and the rights that stand on it alone, only while no field of it is missing', function (string $part, array $change): void {
+    $device = Fx::device();
+    callChecksFor($device);
     foreach (app(Engines::class)->ids() as $id) {
         $company = (string) app(Engines::class)->row($id)['company'];
         $isModel = in_array($id, MODEL_IDS, true);
@@ -144,7 +154,11 @@ it('gives a row only while no field of it is missing', function (string $part, a
             continue; // a model has no driver of its own here
         }
         $before = config()->all();
-        expect(givenIds())->toContain($id);
+        // This row alone is on, so that no other one gives the right in its place.
+        foreach (app(Engines::class)->ids() as $other) {
+            switchEngine($other, $other === $id);
+        }
+        expect(givenIds())->toBe([$id])->and(rightsOfNextTicket($device))->toBe(RIGHTS_OF[$id]);
 
         if (isset($change['do'])) {
             $change['do']($id, $company);
@@ -156,7 +170,8 @@ it('gives a row only while no field of it is missing', function (string $part, a
                 ? config(['assist.models' => array_diff_key((array) config('assist.models'), [$id => true])])
                 : config(['madad.MA-14a.models' => array_replace_recursive((array) config('madad.MA-14a.models'), [$id => $change['model']])]);
         }
-        expect(givenIds())->not->toContain($id, "{$id} is given without: {$part}")->and(app(Engines::class)->missing($id))->toContain($part);
+        expect(givenIds())->not->toContain($id, "{$id} is given without: {$part}")->and(app(Engines::class)->missing($id))->toContain($part)
+            ->and(rightsOfNextTicket($device))->toBe([], "{$id} still gives a right without: {$part}");
 
         config($before);
         app(EngineKeys::class)->key($company) ?? app(EngineKeys::class)->saveKey($company, "pretend-key-of-{$company}-for-calls", null);
@@ -196,6 +211,7 @@ it('knows nothing of an engine that is not in the list, whatever is saved for it
 it('takes a right out of the next ticket when the only engine it stood on is not open any more', function (string $alone, array $others, array $rights): void {
     $device = Fx::device();
     callChecksFor($device);
+    madadFlag('gt_captions', true);
     foreach ($others as $other) {
         switchEngine($other, false);
     }
@@ -210,7 +226,7 @@ it('takes a right out of the next ticket when the only engine it stood on is not
     'the second ear' => ['pretend-ear', ['pretend-whisper'], ['ear2']],
     'listen again, by an engine' => ['pretend-whisper', ['pretend-ear', 'pretend-judge'], ['again']],
     'listen again, by a judge' => ['pretend-judge', ['pretend-ear', 'pretend-whisper'], ['again']],
-    'what a model reads' => ['claude-sonnet-5-6', ['claude-haiku-5-5', 'claude-opus-5-5'], ['checks', 'sentences', 'web', 'agreed']],
+    'what a model reads' => ['claude-sonnet-5-6', ['claude-haiku-5-5', 'claude-opus-5-5'], ['checks', 'sentences', 'web', 'agreed', 'translate']],
 ]);
 
 it('does not let a judge or a model stand for an ear', function (): void {
@@ -277,5 +293,18 @@ describe('the real rows', function (): void {
                 ->and($limits['pages'])->each->toStartWith('https://')->and($limits['read_on'])->toMatch('/^20\d\d-\d\d-\d\d$/')
                 ->and(array_filter(app(CompanyRoom::class)->of($company)))->not->toBe([], $company);
         }
+    });
+
+    it('leave the live streams of translated calls under half of what the company allows, with one number for both', function (): void {
+        expect(app(CompanyRoom::class)->of('soniox')['streams'] * CompanyRoom::relays())->toBe(config('madad.MA-06a.open_streams'))->toBe(4);
+    });
+
+    // A report of the relay with an id that is not there is refused whole, and its cost is booked nowhere.
+    it('have each their line in the weekly numbers, at the company that is paid', function (): void {
+        foreach ($this->engines->ids() as $id) {
+            expect(config('madad.MA-13a.engines')[$id]['provider'] ?? null)->toBe($this->engines->row($id)['company'], $id);
+        }
+        // The model that is used, not the preview that may hear no customer.
+        expect(config('madad.MA-13a.engines')['mai-2.5']['name'])->toBe($this->engines->row('mai-2.5')['model'])->toBe('MAI-Transcribe-2');
     });
 });

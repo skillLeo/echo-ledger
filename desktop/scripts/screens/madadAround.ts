@@ -1,20 +1,22 @@
 // What the core answers around a call in the pictures (madadLive.html?around=…): who it can be with, the page before it from that
 // person's file and the page after it. The shapes are the server's (docs/MADAD_API.md, MM-04a, MM-05, MM-16b); nobody in it is real.
-//   picked: James was picked before · reading: the server still reads the call · read: it is through · shared: others can see James's
+//   picked: James was picked before · two: his file has two prices for one thing · reading: the server still reads the call · read: it is through · shared: others can see James's
 //   file, so the call is not in it yet · nothing: the call was only read · gone: it is not there any more · offline: no list comes
 type Lang = "en" | "ar" | "ur";
 const names = (en: string, ar: string, ur: string) => ({ en, ar, ur });
 const topic = (id: string, kind: string, ...[en, ar, ur]: [string, string, string]) => ({ id, kind, names: names(en, ar, ur) });
 const LOGO = topic("logo", "price", "Logo", "الشعار", "لوگو");
 const HOSTING = topic("hosting", "price", "Hosting for a year", "الاستضافة لسنة", "ایک سال کی ہوسٹنگ");
+const SITE = topic("website", "price", "Website", "الموقع", "ویب سائٹ");
 const SUPPORT = topic("support", "price", "Support for a month", "الدعم لشهر", "ایک ماہ کی سپورٹ");
 const DELIVERY = topic("delivery", "date", "Delivery", "التسليم", "ڈیلیوری");
 const CONTRACT = topic("contract", "other", "Contract", "العقد", "معاہدہ");
-const SAID: Record<"yes" | "logo" | "send" | "site" | "days", Record<Lang, string>> = {
+const SAID: Record<"yes" | "logo" | "send" | "site" | "support" | "days", Record<Lang, string>> = {
   yes: names("Yes, that works for us.", "نعم، هذا يناسبنا.", "جی ہاں، یہ ہمارے لیے ٹھیک ہے۔"),
   logo: names("The logo is done for 900 then.", "إذن الشعار بـ 900.", "تو لوگو 900 میں طے ہے۔"),
   send: names("I will send the contract on Sunday.", "سأرسل العقد يوم الأحد.", "میں اتوار کو معاہدہ بھیج دوں گا۔"),
   site: names("Fine, 5,000 for the website.", "حسنًا، 5,000 للموقع.", "ٹھیک ہے، ویب سائٹ کے 5,000۔"),
+  support: names("Fine, 300 a month for the support.", "حسنًا، 300 في الشهر للدعم.", "ٹھیک ہے، سپورٹ کے ماہانہ 300۔"),
   days: names("We can live with the tenth of January.", "يناسبنا العاشر من يناير.", "دس جنوری ہمارے لیے ٹھیک ہے۔"),
 };
 const KARACHI = { country: "PK", city: "karachi", country_names: names("Pakistan", "باكستان", "پاکستان"), city_names: names("Karachi", "كراتشي", "کراچی") };
@@ -31,6 +33,7 @@ export function around(has: string[], spoken: Lang, change: (file: string | unde
   ];
   let picked = has.includes("picked") ? james.id : null;
   let shared = has.includes("shared");
+  let two = has.includes("two");
   let where: typeof KARACHI | null = null;
   const answered: Record<string, string> = {};
   const open = [
@@ -46,7 +49,9 @@ export function around(has: string[], spoken: Lang, change: (file: string | unde
     madad_before: ({ file }) => ({
       file: people.find(({ id }) => id === file), where: where && { ...where, tz: "Asia/Karachi" }, where_guess: where ? null : KARACHI, where_ask: !where, read: { done: 10, of: 10 },
       last_agreed: { id: "f_logo", topic: LOGO, by: "them", value: sar(900), proof: proof("logo", "them", DEC1, 640_000) }, open: open.filter(({ id }) => !answered[id]),
+      which: two ? { topic_id: "t_site", topic: SITE, facts: [{ id: "f_site2", topic: SITE, value: sar(4500), proof: proof("site", "them", DEC22, 190_000) }, { id: "f_site1", topic: SITE, value: sar(5000), proof: proof("site", "them", DEC1, 872_000) }] } : null,
     }),
+    madad_which: () => void (two = false),
     madad_where: () => ({ choices: { cities: [{ id: "karachi", country: "PK", names: KARACHI.city_names }], countries: [{ id: "PK", names: KARACHI.country_names }] } }),
     madad_where_set: () => void (where = KARACHI),
     madad_answer: ({ fact, answer }) => void (answered[fact as string] = { right: "right", fix: "fixed", not_important: "not_important" }[(answer as { answer: "right" }).answer]),

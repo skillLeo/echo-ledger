@@ -20,11 +20,14 @@ require_once __DIR__.'/Support/fact_world.php';
 */
 
 /** The models and tables behind the door, and the files that may name them: the door, the models, what builds the tables. */
-const ONE_DOOR_BEHIND = '/\b(ClientTopic|ClientFact|ClientFactSource|ClientRule|ClientAgreement)\b|\bclient_(topics|topic_covers|facts|fact_sources|rules|agreements)\b/';
+const ONE_DOOR_BEHIND = '/\b(ClientTopic|ClientFact|ClientFactSource|ClientRule|ClientAgreement|ClientSentences)\b|\bclient_(topics|topic_covers|facts|fact_sources|rules|agreements|sentences)\b/';
 const ONE_DOOR_FILES = ['app/Models/ClientTopic.php', 'app/Models/ClientFact.php', 'app/Models/ClientFactSource.php', 'app/Models/ClientRule.php',
-    'app/Models/ClientAgreement.php', 'app/Services/Madad/FactProof.php', 'app/Services/Madad/OpenPoints.php', 'app/Services/Madad/ProjectFacts.php',
+    'app/Models/ClientAgreement.php', 'app/Models/ClientSentences.php', 'app/Services/Madad/FactProof.php', 'app/Services/Madad/OpenPoints.php', 'app/Services/Madad/ProjectFacts.php',
+    // "Export my data": every row of the project's own maker at once, where the door gives one project's. Its test counts the rows.
+    'app/Services/Madad/KnownForExport.php',
     'database/migrations/2027_03_01_000001_create_client_facts_tables.php', 'database/migrations/2027_03_09_000001_topics_keep_when_they_were_answered.php',
-    'database/migrations/2027_03_10_000001_add_second_to_client_facts.php'];
+    'database/migrations/2027_03_10_000001_add_second_to_client_facts.php', 'database/migrations/2027_03_12_000001_a_long_call_remembers_its_part.php', 'database/migrations/2027_03_13_000001_create_client_sentences_table.php',
+    'database/migrations/2027_03_14_000001_a_paper_remembers_its_pages.php'];
 
 /** Who may open the door. Add a new caller here with the reason; staff pages, exports for others and public pages never. */
 const ONE_DOOR_CALLERS = [
@@ -42,15 +45,19 @@ const ONE_DOOR_CALLERS = [
     'app/Services/Deletions/DeletedKinds.php',
     // Their own page after a call, and what they typed in place of a value.
     'app/Services/Madad/AfterCall.php', 'app/Services/Madad/Correction.php',
+    // Old calls as a source: their price, how far the reading is, and which voice is the person's.
+    'app/Services/Madad/OldCalls.php',
     // What the relay gets for a call that runs, and what a file knows, for it and for the person's own pages.
     'app/Services/Madad/Pack/CallPack.php', 'app/Services/Madad/Pack/Known.php',
     // The names an engine is told before it hears a call, and how they are written in the other alphabets.
     'app/Services/Madad/Pack/LikelyNames.php', 'app/Services/Madad/Pack/NameForms.php',
+    // The sentences before a call: what they are made from, the check of each one, and the one question for them.
+    'app/Services/Madad/Pack/SentenceCheck.php', 'app/Services/Madad/Pack/SentencePoint.php', 'app/Services/Madad/Pack/Sentences.php',
     // The person's own list of people, and the page of one of them.
     'app/Services/Madad/People.php', 'app/Services/Madad/ProjectFacts.php',
     // What reads a finished call or a paper of the file, and saves what it found there.
-    'app/Services/Madad/Reading/CallReader.php', 'app/Services/Madad/Reading/FactModel.php', 'app/Services/Madad/Reading/NamedTopic.php',
-    'app/Services/Madad/Reading/ReadForFacts.php', 'app/Services/Madad/Reading/Saver.php',
+    'app/Services/Madad/Reading/CallReader.php', 'app/Services/Madad/Reading/Corrected.php', 'app/Services/Madad/Reading/FactModel.php',
+    'app/Services/Madad/Reading/NamedTopic.php', 'app/Services/Madad/Reading/PaperReader.php', 'app/Services/Madad/Reading/ReadForFacts.php', 'app/Services/Madad/Reading/ReadPapers.php', 'app/Services/Madad/Reading/Saver.php',
     // "Your rules": the person's own list, and what they type into it.
     'app/Services/Madad/Rules.php',
     // "Teach Madad": how far each call and file of the person's own project is read; no fact's words.
@@ -65,8 +72,8 @@ const ONE_DOOR_CALLERS = [
  */
 const ONE_DOOR_PAGE = ['app/Services/Madad/AgreementLinks.php'];
 
-/** Who may read the person's own rules through it: their screen "Your rules" and the checks of their own call. */
-const ONE_DOOR_RULE_READERS = ['app/Services/Madad/Pack/CallPack.php', 'app/Services/Madad/ProjectFacts.php', 'app/Services/Madad/Rules.php'];
+/** Who may read the person's own rules through it: their screen "Your rules", the checks of their own call, and the check that throws a sentence away before anybody sees it. */
+const ONE_DOOR_RULE_READERS = ['app/Services/Madad/Pack/CallPack.php', 'app/Services/Madad/Pack/Sentences.php', 'app/Services/Madad/ProjectFacts.php', 'app/Services/Madad/Rules.php'];
 
 /** @return array<string, string> path => code of everything the server runs or shows */
 function oneDoorCode(): array

@@ -62,6 +62,7 @@ final class SettingsContext
     {
         $workspace = $this->workspaceId();
         $limits = app(PlanLimits::class);
+        $entitlements = app(Entitlements::class);
         $role = app(Workspaces::class)->roleOf($user, $workspace);
         $platform = $workspace > 0 && $limits->allows($workspace, 'platform_transcription', $user->id);
         $key = app(TranscriptionKeys::class)->describe($user)['set'];
@@ -71,7 +72,11 @@ final class SettingsContext
         $team = $workspace > 0 && ($limits->seatsUsed($workspace) > 1 || $user->workspaces()->count() > 1);
 
         $this->flags = [
-            'free_or_key' => ! $platform || $key,
+            // The key page: on a plan without included transcription, on Free (the key takes over after the minutes), or
+            // once a key is saved. 'needs_key': nothing is transcribed until one is saved.
+            'free_or_key' => ! $platform || $key || $entitlements->takesOwnKeyAfterMinutes($workspace, $user->id),
+            'needs_key' => ! $platform && ! $key,
+            'key_after_minutes' => $workspace > 0 && $entitlements->takesOwnKeyAfterMinutes($workspace, $user->id),
             'key' => $key,
             'buyer' => $buyer,
             // Since 2.0.0-ap not while a plan change waits to start in the workspace (one at a time).

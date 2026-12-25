@@ -193,12 +193,13 @@ describe('what the engine is told', function (): void {
         Event::listen(MessageLogged::class, function (MessageLogged $event) use (&$said): void {
             $said .= $event->message.json_encode($event->context, JSON_PARTIAL_OUTPUT_ON_ERROR);
         });
-        $file = ear1File($this->device, ['Marker Nameson', 'ماركر نيمسون']);
+        $file = ear1File($this->device, ['Marker Nameson', 'ماركر نيمسون', 'Studio 54', 'SAR 9,750']);
         $call = ear1Call($this->device);
         $answer = ear1Ask($this->device, $call, ['file_id' => $file->id])->assertOk();
         foreach ([0, 1] as $side) {
             $context = $answer->json("grants.{$side}.init_messages.0.context");
-            expect($context['terms'])->toContain('Marker Nameson', 'ماركر نيمسون')
+            // Never a number, also while the server's own switch for that (gt_numbers) is off.
+            expect($context['terms'])->toContain('Marker Nameson', 'ماركر نيمسون', 'Studio')->and(implode(' ', $context['terms']))->not->toMatch('/\d/')
                 ->and($context['translation_terms'])->toBe(array_map(fn (string $name): array => ['source' => $name, 'target' => $name], $context['terms']));
         }
         // Every way in which the engine or a limit says no writes a line of its own.
@@ -353,13 +354,15 @@ function ear1Used(Device $device, int $minutes): void
 }
 
 describe('how many at the same time', function (): void {
-    it('has room for three calls as it comes: the launch needs streams of the same engine too', function (): void {
-        foreach (range(1, 3) as $_) {
+    it('has room for two calls as it comes: the launch needs streams of the same engine too', function (): void {
+        foreach (range(1, 2) as $_) {
             $device = ear1Person();
             ear1Ask($device, ear1Call($device))->assertOk();
         }
         ear1Ask($this->device, ear1Call($this->device))->assertStatus(503)->assertJsonPath('code', 'translation_unavailable');
-        expect(config('madad.MA-06a.open_streams'))->toBe(6);
+        expect(config('madad.MA-06a.open_streams'))->toBe(4);
+        // Two streams each: half of the 100 that Soniox opens in a minute.
+        expect(2 * config('madad.MA-06a.starts_per_minute.site'))->toBe(50);
     });
 
     it('has room for five calls when the engine\'s ten streams are all for it, and for the next one when a call has ended', function (Closure $ends): void {
@@ -446,7 +449,8 @@ describe('how many at the same time', function (): void {
     });
 
     it('stops a person whose app says of each stream that it ended at once, and nobody else', function (): void {
-        config(['madad.MA-06a.starts_per_minute' => array_fill_keys(['device', 'user', 'workspace', 'site'], 50)]);
+        // Room for three calls, so that only the person's own number says no here.
+        config(['madad.MA-06a.open_streams' => 6, 'madad.MA-06a.starts_per_minute' => array_fill_keys(['device', 'user', 'workspace', 'site'], 50)]);
         $logged = [];
         Event::listen(MessageLogged::class, function (MessageLogged $event) use (&$logged): void {
             if (str_contains($event->message, 'ranslated streams')) {

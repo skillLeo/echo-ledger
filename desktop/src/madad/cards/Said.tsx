@@ -15,6 +15,9 @@ export interface SaidProps {
   /** The window's own words (a title, a label, a source): in the letters of its menus. What somebody said, or is to say,
    *  keeps the letters of its language: Urdu in Nastaliq. */
   own?: boolean;
+  /** The name of a file: no number in it is a price or a date, so where it has no room it ends after any letter. "Quotation-v2.pdf"
+   *  kept whole would leave nothing but "…". */
+  name?: boolean;
   as?: "p" | "span" | "strong";
   className?: string;
   /** In front of and behind the words, without a language of their own. */
@@ -76,7 +79,8 @@ function halves({ text, apart }: Part, next: Part | undefined): [string, string]
   return [number, unit];
 }
 
-function row(parts: Part[]): ReactNode[] {
+function row(parts: Part[], name: boolean): ReactNode[] {
+  if (name) return parts.map(({ text, apart }, i) => (apart ? <bdi key={`p${i}`} {...apart}>{text}</bdi> : text));
   const out: ReactNode[] = [];
   const put = (words: ReactNode, { apart }: Part, key: string) => (apart ? <bdi key={key} {...apart}>{words}</bdi> : words);
   let at = 0;
@@ -93,14 +97,14 @@ function row(parts: Part[]): ReactNode[] {
   return out;
 }
 
-export function Said({ text, lang, digits = "latin", own = false, as: Tag = "span", className, before, after }: SaidProps) {
+export function Said({ text, lang, digits = "latin", own = false, name = false, as: Tag = "span", className, before, after }: SaidProps) {
   const props = langProps(lang || guess(text));
   const shown = digits === "local" ? localDigits(text, props["data-face"]) : text;
   const face = own ? menuProps(props.lang as WindowLang)["data-face"] : props["data-face"];
   return (
     <Tag className={className} {...props} data-face={face}>
       {before}
-      {row(props.dir === "ltr" ? latinParts(shown, own) : rtlParts(shown))}
+      {row(props.dir === "ltr" ? latinParts(shown, own) : rtlParts(shown), name)}
       {after}
     </Tag>
   );

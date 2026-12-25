@@ -5,7 +5,7 @@ use serde::Serialize;
 
 use super::line::{KINDS, close_ranges, in_order, is_lang, is_speaker, matching, mend};
 use super::places::{at, fits, tidy, units, word_places};
-use super::row::{MOST_FACTS, MOST_SAID, MOST_UNITS, Row};
+use super::row::{MOST_FACTS, MOST_SAID, MOST_UNITS, News, Row};
 use super::translate::Trust;
 use super::{About, Entry, Keeper, Phase, Work, limit, place_of};
 use crate::facts::{self, HeardLine};
@@ -13,8 +13,8 @@ use crate::input::{End, Gone, GoneReason, HeardWord, Relay, Words};
 use crate::output::{Job, SecondEar};
 use crate::record::{Captions, Checks, Ear, Fact, Heard, Line, Moment, Place, Shown, Side, State, Translation, TranslationState};
 
-/// At most 10 `line.words` a second for each side (contract, section 6), evenly.
-const BETWEEN_MS: u64 = 105;
+/// Words that only turn from grey to white wait so long for new ones to go with, so they take no new word's turn.
+const WHITE_MS: u64 = 250;
 
 pub struct Speaking {
     side: Side,
@@ -37,8 +37,10 @@ pub struct Speaking {
     speaker: Option<String>,
     /// The first words of ear 1's text that stand in the line before this one already ([`Over`]).
     skip: Skip,
+    /// The readers have not seen its newest words.
     is_new: bool,
-    next_at: u64,
+    /// Since then some of the words they have do not change any more.
+    firm_since: Option<u64>,
     ends: Option<Ends>,
 }
 
@@ -68,9 +70,13 @@ struct Skip {
 }
 
 impl Speaking {
-    pub fn due(&self) -> Option<u64> {
-        let show = self.is_new.then_some(self.next_at);
-        [self.words.due(), self.live.due(), show, self.ends.map(|ends| ends.at)].into_iter().flatten().min()
+    /// `next_at`: the turn of the next message of its side.
+    pub fn due(&self, next_at: u64) -> Option<u64> {
+        [self.words.due(), self.live.due(), self.shows_at(next_at), self.ends.map(|ends| ends.at)].into_iter().flatten().min()
+    }
+
+    fn shows_at(&self, next_at: u64) -> Option<u64> {
+        if self.is_new { Some(next_at) } else { self.firm_since.map(|since| next_at.max(since + WHITE_MS)) }
     }
 }
 
@@ -160,7 +166,7 @@ impl Keeper {
             speaker: None,
             skip,
             is_new: false,
-            next_at: 0,
+            firm_since: None,
             ends: (!self.is_heard()).then(|| self.ends(true)),
         }
     }
@@ -205,9 +211,14 @@ impl Keeper {
         let Some(mut speaking) = self.speaking[side].take() else { return };
         speaking.words.tick(now);
         speaking.live.tick(now);
-        let (words, live) = (speaking.words.step(), speaking.live.step());
-        speaking.is_new |= words || (live && !speaking.words.text().is_empty());
-        if speaking.is_new && now >= speaking.next_at {
+        let news = [speaking.words.step(), speaking.live.step()];
+        if !speaking.words.text().is_empty() {
+            speaking.is_new |= news.contains(&News::Words);
+            if news.contains(&News::Firm) {
+                speaking.firm_since.get_or_insert(now);
+            }
+        }
+        if speaking.shows_at(self.paces[side].next_at()).is_some_and(|at| at <= now) {
             self.send_words(&mut speaking);
         }
         match speaking.ends {
@@ -233,8 +244,8 @@ impl Keeper {
         let found = facts::moving(&line.shown.text, &lang, &self.names);
         let found = found.into_iter().filter(|(kind, place)| KINDS.contains(&kind.as_str()) && fits(&line.shown.text, *place));
         line.facts = self.with_ids(i, in_order(found.map(|(kind, place)| bare(kind, place)).take(MOST_FACTS).collect()));
-        speaking.is_new = false;
-        speaking.next_at = self.now.steady_ms + BETWEEN_MS;
+        (speaking.is_new, speaking.firm_since) = (false, None);
+        self.paces[place_of(speaking.side)].sent(self.now.steady_ms);
         self.send_line(i, "line.words", line, About::default());
     }
 
@@ -385,17 +396,18 @@ impl Keeper {
 
         let words = in_line(end.words, line.start_ms, end_ms);
         let lang = self.lang_of(&line);
-        let finished = |text: &str| facts::finished(&HeardLine { text, lang: &lang, start_ms: line.start_ms, end_ms, words: &words }, &self.names);
-        let (mut shown, mut found) = finished(&text);
+        let finished = |text: &str| facts::finished_and_read(&HeardLine { text, lang: &lang, start_ms: line.start_ms, end_ms, words: &words }, &self.names);
+        let (mut shown, mut found, mut read) = finished(&text);
         if let Some(place) = found.get(MOST_FACTS).and_then(|fact| fact.in_heard) {
             text = tidy(at(&text, [0, place[0]]).unwrap_or_default());
-            (shown, found) = finished(&text);
+            (shown, found, read) = finished(&text);
             found.truncate(MOST_FACTS);
         }
         // Words that have no room in the line were said, and may turn it round.
         line.cut = end.cut || text != tidy(&end.text);
+        self.compared.get_mut().was_read(read);
         line.heard = Some(Heard { text: text.clone(), conf: end.conf.map(short) });
-        // Only the names may be written in another way than ear 1 did.
+        // Only what the shared rules write in another way than ear 1 may differ from it (`names` in section 4.2).
         let is_written = shown.names && tidy(&shown.text) == shown.text && units(&shown.text) <= MOST_UNITS;
         let shown_text = if is_written { shown.text } else { text.clone() };
         let mut found: Vec<Fact> = named(found).into_iter().filter_map(|fact| mend(fact, None, &line, &shown_text, &lang)).collect();

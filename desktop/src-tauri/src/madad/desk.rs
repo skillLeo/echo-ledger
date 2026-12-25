@@ -26,12 +26,13 @@ use madad_record::keeper::{Keeper, Now, Settings};
 use madad_record::output::{Message, Out};
 use madad_record::record::{CallState, Captions, Checks, Moment, Side};
 use serde::Deserialize;
+use serde_json::json;
 
 use super::apart::{Apart, Broke, guarded};
 use super::door::{Door, FromRelay, Next, Order, Orders, Reader, Told, queue};
 use super::last_records::Last;
 use super::recorded::{Place, Recorded, Time, changed};
-use super::relay::{Link, Links};
+use super::relay::{self, Link, Links};
 
 /// How often the record of one recording begins again with words.
 const BEGINNINGS: u32 = 3;
@@ -106,7 +107,7 @@ impl Record {
 
     fn take(&mut self, now: Now, what: What) -> Given {
         if let What::Input(Input::Relay(relay)) = &what {
-            self.away = *relay == Relay::Away;
+            self.away = relay.is_away();
         }
         let out = match what {
             What::Time => self.keeper.tick(now),
@@ -413,8 +414,14 @@ impl Desk {
                 return self.tell(time);
             }
             call.place.stop(at);
-            call.phase = Phase::After(time.steady_ms);
-            self.tell(time);
+            if call.recorded.keeps_nothing {
+                // Its last message, and then it is nowhere: no late word and no late window finds anything of it.
+                self.close(time);
+                self.call = None;
+            } else {
+                call.phase = Phase::After(time.steady_ms);
+                self.tell(time);
+            }
         }
         // A recording that has ended does not go on.
         if let Some(now) = recorded.filter(|_| !same) {
@@ -453,12 +460,18 @@ impl Desk {
             call.told = call.state_now((self.wall)());
             let mut state = call.told.clone();
             if let Some(before) = call.state.as_ref().and_then(state_in) {
-                (state.level, state.file_id, state.pack) =
-                    (before.level, before.file_id, before.pack);
+                // What the checks have of the file is said anew on the connection of the new record.
+                (state.level, state.file_id) = (before.level, before.file_id);
                 // The relay says only once that this call has had all its suggested answers.
                 (state.sentences, state.sentences_why) = (before.sentences, before.sentences_why);
             }
-            let (id, now, links) = (call.id.clone(), call.now(time), self.links.clone());
+            // Of a call that keeps nothing no word goes to the relay, whatever joins it later.
+            let links = if call.recorded.keeps_nothing {
+                relay::none()
+            } else {
+                self.links.clone()
+            };
+            let (id, now) = (call.id.clone(), call.now(time));
             match Apart::start("el-call-record", move || {
                 Record::new(&id, now, state, links(&id))
             }) {
@@ -507,7 +520,32 @@ impl Desk {
             "[echoledger] the record of a call ended: {counts:?}, words left out: {}, broke: {}",
             call.left_out, call.breaks
         );
-        self.keep_lines();
+        if call.recorded.keeps_nothing {
+            self.empty(time);
+        } else {
+            self.keep_lines();
+        }
+    }
+
+    /// The windows keep the lines of a call that is over until the next one. Of a call that keeps nothing they get the whole
+    /// call once more, without a line and without a deal: it replaces everything they had, also when a message before it
+    /// was lost (contract, section 8).
+    fn empty(&mut self, time: Time) {
+        let Some(call) = &self.call else { return };
+        let seq = call.state.as_ref().map_or(1, |state| state.seq);
+        let json = json!({
+            "v": 1, "seq": seq, "type": "call.snapshot", "call": &*call.id, "at_ms": call.now(time).rec_ms,
+            "data": {
+                "part": 1, "last": true, "older": 0, "call": serde_json::to_value(&call.told).unwrap_or_default(),
+                "agreed": {"state": "none", "items": []}, "lines": [],
+            },
+        });
+        let message = Message {
+            seq,
+            kind: "call.snapshot",
+            json: json.to_string().into(),
+        };
+        self.readers.retain(|(_, reader)| reader.give(&message));
     }
 
     /// The lines of the call as they stand after its last message. When the record broke, what was said before is in no
@@ -516,7 +554,7 @@ impl Desk {
         let (Some(keep), Some(call)) = (&self.keep, &mut self.call) else {
             return;
         };
-        if call.breaks > 0 {
+        if call.breaks > 0 || call.recorded.keeps_nothing {
             return;
         }
         let whole = |record: &mut Record| record.missed(None, None);

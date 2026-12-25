@@ -11,7 +11,7 @@ pub const TOO_QUIET: f32 = 0.01;
 const FULL: u16 = 32_000;
 /// The share of such samples from which on a line counts as clipped: 1 in 1,000. A start value.
 const CLIPPED: usize = 1_000;
-const LOUDEST_OVER: usize = 100 * SAMPLES_PER_MS;
+pub(crate) const LOUDEST_OVER: usize = 100 * SAMPLES_PER_MS;
 
 /// How the line itself sounds, without its margins. A key fact in a line that is not normal always gets a second listen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -84,13 +84,27 @@ impl Drop for Clip {
 }
 
 fn heard(line: &[i16]) -> Heard {
-    let full = line.iter().filter(|sample| sample.unsigned_abs() >= FULL).count();
-    if full * CLIPPED > line.len() {
-        return Heard::Clipped;
+    let full = line.iter().filter(|&&sample| is_full(sample)).count();
+    let level = |part: &[i16]| (part.iter().map(|&sample| power(sample)).sum::<f32>() / part.len() as f32).sqrt();
+    judge(line.chunks(LOUDEST_OVER).map(level).fold(0.0, f32::max), full, line.len())
+}
+
+/// The one rule for a clip and for what an app measured itself ([`crate::Measured`]): `loudest` of its 100 ms, and how many of
+/// `all` its samples are `full`.
+pub(crate) fn judge(loudest: f32, full: usize, all: usize) -> Heard {
+    if full.saturating_mul(CLIPPED) > all {
+        Heard::Clipped
+    } else if loudest < TOO_QUIET {
+        Heard::TooQuiet
+    } else {
+        Heard::Normal
     }
-    let level = |part: &[i16]| {
-        let sum: f32 = part.iter().map(|&sample| (f32::from(sample) / 32_768.0).powi(2)).sum();
-        (sum / part.len() as f32).sqrt()
-    };
-    if line.chunks(LOUDEST_OVER).all(|part| level(part) < TOO_QUIET) { Heard::TooQuiet } else { Heard::Normal }
+}
+
+pub(crate) fn is_full(sample: i16) -> bool {
+    sample.unsigned_abs() >= FULL
+}
+
+pub(crate) fn power(sample: i16) -> f32 {
+    (f32::from(sample) / 32_768.0).powi(2)
 }
