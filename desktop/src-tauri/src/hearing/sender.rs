@@ -36,6 +36,9 @@ const QUEUE: usize = 512;
 const QUIET: Duration = Duration::from_millis(200);
 /// Caught up: less than this waits, and the checks are said to be back.
 const CAUGHT_UP_MS: u64 = 1_000;
+/// The relay's own close code for a call: it is over there (it ended, calls were switched off, or it made room for
+/// another one), and a new connection is not wanted.
+const CALL_OVER: u16 = 4410;
 /// How long the last sound and the goodbye may take once the call is over.
 const GOODBYE: Duration = Duration::from_secs(1);
 
@@ -168,6 +171,7 @@ impl Task {
             match opened {
                 Ok(socket) => match self.serve(socket).await {
                     Served::Stopped => return EndReason::Closed,
+                    Served::Lost { code: Some(CALL_OVER), .. } => return EndReason::GaveUp("The relay has ended this call.".into()),
                     Served::Lost { code, was_ready } => {
                         if was_ready {
                             (attempt, refused) = (0, 0);

@@ -398,7 +398,8 @@ async fn a_ticket_that_ran_out_is_renewed_and_no_sound_is_lost() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_relay_that_refuses_the_call_ends_it_for_good() {
-    for (code, reason) in [(4_403, EndReason::WrongSession), (4_409, EndReason::Replaced)] {
+    let over = EndReason::GaveUp("The relay has ended this call.".into());
+    for (code, reason) in [(4_403, EndReason::WrongSession), (4_409, EndReason::Replaced), (4_410, over)] {
         let relay = Relay::start(vec![Does::Closes(1, code), Does::Listens]).await;
         let (sender, events) = sender_to(&relay, quick());
         let recording = Recording::start();
