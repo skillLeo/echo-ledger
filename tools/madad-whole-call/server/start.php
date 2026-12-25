@@ -1,0 +1,59 @@
+<?php
+
+declare(strict_types=1);
+
+/*
+| The server of a pretend call: web/ as it is, with two changes. Its files lie in the folder of the run (MADAD_RUN), so
+| nobody's own .env, database or logs are read or written. And whatever it asks outside stays on this machine: the relay's
+| public name goes to the relay of the run (RELAY_PORT), every other host to the pretend companies (PRETEND_COMPANIES).
+*/
+
+use App\Services\Assist\RelayHealth;
+use Illuminate\Foundation\Application;
+use Illuminate\Foundation\Bootstrap\LoadConfiguration;
+use Illuminate\Support\Facades\Http;
+use Psr\Http\Message\RequestInterface;
+
+/** The relay's name in the server's settings. It has to be a public one, so it cannot be 127.0.0.1. */
+const RELAY_HOST = 'relay.example.com';
+
+return (static function (): Application {
+    $web = dirname(__DIR__, 3).'/web';
+    $run = (string) getenv('MADAD_RUN');
+    $_ENV['LARAVEL_STORAGE_PATH'] = $run.'/server';
+    require $web.'/vendor/autoload.php';
+    /** @var Application $app */
+    $app = require $web.'/bootstrap/app.php';
+    $app->useEnvironmentPath($run);
+    // The other scripts of this folder write into the same file beside the server: they wait for each other. A connection
+    // keeps what it was opened with, and the app opens its first one before it has booted.
+    $app->afterBootstrapping(LoadConfiguration::class, static function (): void {
+        config(['database.connections.sqlite' => ['busy_timeout' => 10_000, 'journal_mode' => 'wal', 'transaction_mode' => 'IMMEDIATE'] + config('database.connections.sqlite')]);
+    });
+    $app->booted(static function (): void {
+        // As if all that is still to do at these companies were done, with a paid plan at each: what is done today stands in
+        // config/madad.php, and with it no engine is open or only a few lines a minute are heard again.
+        config(['madad.MA-14a.to_do' => [], 'madad.MA-14a.limits.groq' => ['a_minute' => 400, 'a_day' => 20_000]]);
+        // OpenAI hears a line again in the calls that show every end of a doubt, as if our privacy page named it: one company
+        // alone cannot outvote the live engine. Only this copy of the list says so.
+        $engines = storage_path('engines.jsonl');
+        if (! is_file($engines)) {
+            $rows = array_map(static function (string $line): string {
+                $row = json_decode($line, true, 64, JSON_THROW_ON_ERROR);
+
+                return json_encode($row['id'] === 'gpt-transcribe' ? ['privacy' => ['on_our_page' => true] + $row['privacy']] + $row : $row, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
+            }, array_filter(explode("\n", (string) file_get_contents(config('madad.MA-14a.engines')))));
+            file_put_contents($engines, implode("\n", $rows)."\n", LOCK_EX);
+        }
+        config(['madad.MA-14a.engines' => $engines, 'madad.MA-04d.engines_not_allowed' => array_values(array_diff(config('madad.MA-04d.engines_not_allowed'), ['openai']))]);
+        RelayHealth::$resolveUsing = static fn (): array => ['93.184.215.14']; // it asks only a relay with a public address
+        Http::globalRequestMiddleware(static function (RequestInterface $request): RequestInterface {
+            $uri = $request->getUri();
+            $port = (int) getenv($uri->getHost() === RELAY_HOST ? 'RELAY_PORT' : 'PRETEND_COMPANIES');
+
+            return $request->withUri($uri->withScheme('http')->withHost('127.0.0.1')->withPort($port));
+        });
+    });
+
+    return $app;
+})();
