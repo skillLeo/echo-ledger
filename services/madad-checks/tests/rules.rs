@@ -143,8 +143,11 @@ fn a_number_that_is_new_and_breaks_a_rule_has_one_card() {
 fn the_value_of_a_few_minutes_ago_is_the_second_line_too() {
     let mut checks = open(&file(&[rule("r_first")]), None);
     assert_eq!(told(&say(&mut checks, 0, ["them", "The first payment is 50%.", "statement first-payment"])), Vec::<Value>::new());
-    hear(&mut checks, 1, &json!(["me", "How are you today?"])).expect("nobody is asked about small talk of our user");
-    let out = say(&mut checks, 2, ["them", "The first payment is 30%.", "statement first-payment"]);
+    // Two lines later it is no slip of the tongue any more.
+    for (at, text) in [(1, "How are you today?"), (2, "I hope you are well.")] {
+        hear(&mut checks, at, &json!(["me", text])).expect("nobody is asked about small talk of our user");
+    }
+    let out = say(&mut checks, 3, ["them", "The first payment is 30%.", "statement first-payment"]);
     assert_eq!(told(&out).len(), 1, "{out:?}");
     let card = &out.iter().find_map(|out| out.get("card")).expect("a card")["item"];
     assert_eq!((&card["check"], &card["vars"]["before"]["value"], &card["vars"]["now"]["value"]), (&json!(6), &json!(50), &json!(30)));
