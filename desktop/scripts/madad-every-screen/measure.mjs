@@ -26,13 +26,14 @@ async function letters(page, words) {
     const order = await page.$$eval("[data-words]", (els) => els.map((el) => Number(el.dataset.words)));
     const used = await Promise.all(nodeIds.map((nodeId) => cdp.send("CSS.getPlatformFontsForNode", { nodeId }).then(({ fonts }) => fonts, () => [])));
     return used.flatMap((fonts, n) => {
-      const { text, arabic, lang, at, who } = words[order[n]];
+      const { text, arabic, lang, voice, at, who } = words[order[n]];
       const found = [];
       const has = (name) => fonts.some(({ familyName }) => name.test(familyName));
       const add = (what) => found.push({ what: `${what}: "${text}"`, at, who });
       for (const { familyName, isCustomFont } of fonts) if (!isCustomFont) add(`letters from the system's font ${familyName}`);
-      if (arabic && lang === "ur" && !has(/Nastaliq/)) add("Urdu that is not in Nastaliq");
-      else if (arabic && lang === "ur" && has(/Plex Sans Arabic|Naskh/)) add("Urdu with letters of the Arabic face");
+      if (arabic && lang === "ur" && has(/Nastaliq/) && has(/Plex Sans Arabic|Naskh/)) add("Urdu in two faces");
+      else if (arabic && lang === "ur" && voice === "said" && !has(/Nastaliq/)) add("Urdu that is said, not in Nastaliq");
+      else if (arabic && lang === "ur" && voice === "own" && has(/Nastaliq/)) add("the window's own Urdu in Nastaliq");
       if (arabic && lang === "ar" && has(/Nastaliq/)) add("Arabic in the Urdu face");
       return found;
     });

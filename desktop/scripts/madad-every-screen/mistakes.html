@@ -8,12 +8,13 @@
     <style>
       @font-face { font-family: Inter; src: url("../../src/assets/fonts/inter.ttf"); font-weight: 100 900; }
       @font-face { font-family: "IBM Plex Sans Arabic"; src: url("../../src/assets/fonts/ibm-plex-sans-arabic-400.woff2"); unicode-range: U+0600-06FF, U+FB50-FDFF, U+FE70-FEFF; }
+      @font-face { font-family: half; src: url("../../src/assets/fonts/ibm-plex-sans-arabic-400.woff2"); unicode-range: U+0634; }
       @font-face { font-family: "Noto Nastaliq Urdu"; src: url("../../src/assets/fonts/noto-nastaliq-urdu-arabic.woff2"); unicode-range: U+0600-06FF, U+FB50-FDFF, U+FE70-FEFF; }
       * { box-sizing: border-box; margin: 0; }
       html, body { height: 100%; }
       body { font: 400 16px/1.5 Inter, "IBM Plex Sans Arabic"; background: #131316; color: #f2f2f4; overflow: hidden; }
-      html[lang="ur"] body, [lang="ur"] { font-family: Inter, "Noto Nastaliq Urdu"; line-height: 2.4; }
-      html[lang="ur"] [lang="en"] { font-family: Inter; line-height: 1.5; }
+      html[lang="ur"] body { line-height: 1.8; }
+      [data-face="ur"] { font-family: Inter, "Noto Nastaliq Urdu"; line-height: 2.4; }
       .mdx { height: 100%; padding: 16px; display: flex; flex-direction: column; gap: 12px; align-items: flex-start; }
       .mdx-row { display: flex; gap: 12px; align-items: center; }
       .mdx-quiet { color: #a6a6ae; }
@@ -49,7 +50,7 @@
           <h1 id="title" style="font-size: 20px">${T.title}</h1>
           <p id="price">${T.price}</p>
           <p id="quote" lang="en" dir="ltr">Is that right, 50% first?</p>
-          <div id="box" class="mdx-box" lang="ur" dir="rtl"><span>چالیس فیصد، جی ہاں۔</span></div>
+          <div id="box" class="mdx-box mdc-quote" lang="ur" dir="rtl" data-face="ur"><span>چالیس فیصد، جی ہاں۔</span></div>
           <p id="quiet" class="mdx-quiet">${T.say}</p>
           <div class="mdx-row">
             <button id="play" type="button"><svg data-icon="play" viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 5v14l11.5-7z" /></svg>${T.again}</button>
@@ -57,8 +58,8 @@
             <button id="more" type="button" aria-expanded="false" aria-controls="over">${T.more}</button>
           </div>
           <div class="mdx-lines mdb-column">
-            <div class="mdw-line"><p lang="ur" dir="rtl">ٹھیک ہے، شکریہ۔</p></div>
-            <div class="mdw-line" id="newest"><p lang="ar" dir="rtl">نعم، <span data-look="moving">هذا صحيح</span></p></div>
+            <div class="mdw-line"><p id="line" class="mdw-big" lang="ur" dir="rtl" data-face="ur">ٹھیک ہے، شکریہ۔</p></div>
+            <div class="mdw-line" id="newest"><p class="mdw-big" lang="ar" dir="rtl">نعم، <span data-look="moving">هذا صحيح</span></p></div>
           </div>
           <div class="mdx-log" role="log"><p lang="ur" dir="rtl">ٹھیک ہے، شکریہ۔</p></div>
         </main>`;
@@ -85,6 +86,9 @@
         "sentence-turned": () => { $("quote").removeAttribute("dir"); $("quote").style.direction = "rtl"; },
         "page-not-turned": () => { document.documentElement.dir = "ltr"; },
         "urdu-in-arabic-face": () => { $("box").style.fontFamily = 'Inter, "IBM Plex Sans Arabic"'; },
+        "line-in-menu-face": () => { $("line").dataset.face = "ar"; },
+        "menu-in-line-face": () => { $("title").dataset.face = "ur"; },
+        "urdu-in-two-faces": () => { $("line").style.fontFamily = 'Inter, half, "Noto Nastaliq Urdu"'; },
         "system-letters": () => { $("title").style.fontFamily = "Courier"; },
         "sideways": () => { document.body.style.overflow = "auto"; $("title").style.width = "calc(100vw + 40px)"; $("title").style.flex = "none"; },
         "cut-without-dots": () => { Object.assign($("title").style, { width: "60px", overflow: "hidden", whiteSpace: "nowrap" }); },

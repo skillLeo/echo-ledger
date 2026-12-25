@@ -1,5 +1,5 @@
 // The measures of madadEveryScreen.mjs. They run in the page and know no class names of a screen, so a new screen is measured without a
-// change here. Each finding: `what` (words for the owner), `at` (its place in the window) and `who` (the class it stands in, which gives the owner).
+// change here; only what is said, not merely shown, stands in a list (SAID). Each finding: `what` (words for the owner), `at` (its place in the window) and `who` (the class it stands in, which gives the owner).
 window.madadMeasures = (() => {
   const ARABIC = /[\u0620-\u064A\u066E-\u06D3\u06D5\u06EE\u06EF\u06FA-\u06FF\u0750-\u077F\u08A0-\u08C7\uFB50-\uFDFB\uFE70-\uFEFC]/;
   const LATIN = /[A-Za-z\u00C0-\u024F]/;
@@ -440,6 +440,11 @@ window.madadMeasures = (() => {
     return found;
   }
 
+  /** What is said or read out: Urdu stands in Nastaliq there. All other words are the window's own, in the plain face (menuText.ts). */
+  const SAID = ".mdw-big, .mdw-small, .mdc-quote, .mdc-say, .mdc-meaning, .mdc-point-says, .mdp-say, .mdp-meaning, .mdp-message > :last-child, .mdp-card-side, .mdg-sentence, .mdg-meaning, .mdg-proof, .mdg-their-words";
+  /** A value is a word that was said ("after Maghrib") or one of ours ("Not said yet"). */
+  const EITHER = ".mdc-tile-value, .mdg-value";
+
   /** Marks each element that has words of its own, for the question which font draws them (madadEveryScreen.mjs asks the browser). */
   function markWords(rows) {
     const marked = [];
@@ -447,7 +452,7 @@ window.madadMeasures = (() => {
       const el = node.parentElement;
       if (el.dataset.words !== undefined || !/[\p{L}\p{N}]/u.test(node.data)) continue;
       el.dataset.words = marked.length;
-      marked.push({ text: say(el.textContent), arabic: ARABIC.test([...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.data).join("")), lang: langOf(el), at: rect(box(el)), who: who(el) });
+      marked.push({ text: say(el.textContent), arabic: ARABIC.test([...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.data).join("")), lang: langOf(el), voice: el.closest(EITHER) ? "" : el.closest(SAID) ? "said" : "own", at: rect(box(el)), who: who(el) });
     }
     return marked;
   }
