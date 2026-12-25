@@ -36,7 +36,7 @@ describe("the deal so far", () => {
 
   it("says both said yes, when, and where it is saved", () => {
     const { container, rerender } = render(<Deal agreed={sample("agreed.changed-agreed")} lang="en" name="James" file="James" />);
-    expect(plain(container.querySelector(".mdg-part")?.textContent)).toBe("4,500 SARAgreed");
+    expect(plain(container.querySelector(".mdg-part")?.textContent)).toBe("Website4,500 SARAgreed");
     expect(plain(screen.getByRole("status").textContent)).toBe("Both sides said yes at 11:11 AM. Saved in the file of James.");
     // Without a file it is saved nowhere, and nothing says it is.
     rerender(<Deal agreed={sample("agreed.changed-agreed")} lang="en" name="James" />);

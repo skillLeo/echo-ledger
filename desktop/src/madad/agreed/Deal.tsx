@@ -1,5 +1,6 @@
 // The side panel's page "Agreed": the deal so far, point by point, with one state in words for each. Every press is given from outside;
 // a page that only follows the call gives none, and then nothing here speaks of a button.
+import type { ReactNode } from "react";
 import { langProps } from "../bidi";
 import { Said, type Digits } from "../cards/Said";
 import { FrameIcon } from "../frame/icons";
@@ -38,13 +39,12 @@ export function Deal({ agreed, lang, name, file, digits, notAgreed, readBack = f
       <ul className="mdg-points">
         {points.map(({ id, topic, parts }) => (
           <li key={id} className="mdg-point" data-parts={parts.length}>
-            <div className="mdg-point-head">
-              <Said className="mdg-topic" text={topic} lang={lang} />
-              {onRemove && agreed.state === "draft" && (
-                <button type="button" className="mdg-out" aria-label={word("agreed.takeOut", lang, { topic })} onClick={() => onRemove(id)}><FrameIcon name="close" /></button>
-              )}
-            </div>
-            {parts.map((part, n) => <Part key={n} part={part} lang={lang} digits={digits} quiet={done} />)}
+            {parts.map((part, n) => (
+              <Part key={n} part={part} topic={n === 0 ? topic : undefined} lang={lang} digits={digits} quiet={done}
+                end={n === 0 && onRemove && agreed.state === "draft" && (
+                  <button type="button" className="mdg-out" aria-label={word("agreed.takeOut", lang, { topic })} onClick={() => onRemove(id)}><FrameIcon name="close" /></button>
+                )} />
+            ))}
           </li>
         ))}
       </ul>
@@ -60,18 +60,20 @@ export function Deal({ agreed, lang, name, file, digits, notAgreed, readBack = f
 }
 
 /** One value of a point and who stands behind it. Once both said yes, their two sentences stand on the green card. */
-function Part({ part, lang, digits, quiet }: { part: PartOfPoint; lang: WindowLang; digits?: Digits; quiet: boolean }) {
+function Part({ part, topic, lang, digits, quiet, end }: { part: PartOfPoint; topic?: string; lang: WindowLang; digits?: Digits; quiet: boolean; end?: ReactNode }) {
   // A value of a newer version: the words it was said with stand in its place.
   const said = part.value === undefined ? part.proof?.quote : undefined;
   return (
     <div className="mdg-part" data-tone={part.tone}>
       <FrameIcon name={ICONS[part.tone]} />
       <span className="mdg-words">
+        {topic && <Said className="mdg-topic" text={topic} lang={lang} />}
         {part.value !== undefined && <Said className="mdg-value" text={part.value} lang={lang} digits={digits} />}
         {said && <Said className="mdg-value" text={said.text} lang={said.lang} />}
         {!quiet && !said && part.proof?.quote && <Said className="mdg-proof" text={part.proof.quote.text} lang={part.proof.quote.lang} />}
       </span>
       <Said className="mdg-state" text={part.state} lang={lang} digits={digits} />
+      {end}
     </div>
   );
 }

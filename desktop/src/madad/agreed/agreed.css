@@ -14,11 +14,9 @@
 
 .mdg-points { display: flex; flex-direction: column; gap: var(--el-space-8); }
 .mdg-point { padding: var(--el-space-12); border: var(--mdg-line); border-radius: var(--el-radius-lg); }
-.mdg-point-head { display: flex; align-items: flex-start; gap: var(--el-space-8); }
-.mdg-point-head > .mdg-topic { flex: 1; min-inline-size: 0; padding-inline-start: calc(var(--el-icon-sm) + var(--el-space-12)); }
+.mdg-topic { flex: 1; min-inline-size: 0; padding-inline-start: calc(var(--el-icon-sm) + var(--el-space-12)); }
 .mdg-topic { display: block; color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-secondary-size); overflow-wrap: anywhere; }
-/* As big as a finger or a pointer needs, without making the row higher. */
-.mdg-out { display: grid; flex: none; place-items: center; inline-size: var(--el-space-24); block-size: var(--el-space-24); margin: calc(var(--el-space-2) * -1); padding: 0; border: 0; border-radius: var(--el-radius-md); background: transparent; color: var(--el-role-text-secondary); cursor: pointer; }
+.mdg-out { display: grid; flex: none; place-items: center; inline-size: var(--el-space-24); block-size: var(--el-space-24); margin-inline-start: calc(var(--el-space-4) * -1); padding: 0; border: 0; border-radius: var(--el-radius-md); background: transparent; color: var(--el-role-text-secondary); cursor: pointer; }
 .mdg-out:hover { background: var(--el-role-state-hover); color: var(--el-role-text-primary); }
 .mdg-out:focus-visible { outline: var(--el-focus-width) solid var(--el-role-accent-focus); outline-offset: 0; }
 
@@ -31,7 +29,7 @@
 .mdg-state { flex: none; max-inline-size: 45%; color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-secondary-size); text-align: end; overflow-wrap: anywhere; }
 .mdg-part[data-tone="agreed"] > :is(.mdf-icon, .mdg-state) { color: var(--el-role-success-default); }
 /* An older deal with another word beside it: still there, not green. */
-.mdg-point[data-parts="2"] > .mdg-part:nth-of-type(2) .mdg-value { color: var(--el-role-text-secondary); font-weight: 500; }
+.mdg-point[data-parts="2"] > .mdg-part:first-child .mdg-value { color: var(--el-role-text-secondary); font-weight: 500; }
 
 .mdg-why { display: flex; align-items: flex-start; gap: var(--el-space-8); padding: var(--el-space-8) var(--el-space-12) !important; border: var(--el-border-hairline) solid var(--el-role-call-line-warn); border-radius: var(--el-radius-lg); background: var(--el-role-warning-soft); font-size: var(--el-desktop-text-secondary-size) !important; }
 .mdg-why > .mdf-icon { margin-block-start: var(--el-space-2); color: var(--el-role-warning-default); }
