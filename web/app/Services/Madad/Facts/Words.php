@@ -9,14 +9,15 @@ use RuntimeException;
 
 /**
  * The words the gates look for around a value ("not included", "at least", "last year"): resources/madad/facts/words.json.
- * One line often mixes languages, so every list is looked for in all of them.
+ * One line often mixes languages, so every list is looked for in all of them. `not_in` names the few words of the other
+ * writings that say something else in a language: Arabic "كل" is every, Urdu "کل" is tomorrow or the whole sum.
  */
 final class Words
 {
-    /** @var array<string, array<string, list<string>>>|null */
-    private static ?array $lists = null;
+    /** @var array{lists: array<string, array<string, list<string>>>, not_in: array<string, list<string>>}|null */
+    private static ?array $table = null;
 
-    /** @var array<string, array<string, list<list<string>>>> phrases as folded words, by folding, list and first word */
+    /** @var array<string, array{0: array<string, list<list<string>>>, 1: array<string, list<list<string>>>}> phrases as folded words by their first word: all of a list for one language, and the Arabic ones */
     private static array $phrases = [];
 
     public static function has(string $list, string $text, string $lang): bool
@@ -31,13 +32,13 @@ final class Words
      */
     public static function spans(string $list, string $text, string $lang): array
     {
-        $phrases = self::phrases($list, $lang);
+        [$all, $arabic] = self::phrases($list, $lang);
         $tokens = Text::tokens($text, $lang);
         $spans = [];
         for ($i = 0; $i < count($tokens); $i++) {
             $best = 0;
-            foreach (self::forms($tokens[$i]->word) as $first) {
-                foreach ($phrases[$first] ?? [] as $phrase) {
+            foreach (self::forms($tokens[$i]->word, $lang) as $n => $first) {
+                foreach (($n === 0 ? $all : $arabic)[$first] ?? [] as $phrase) {
                     $length = count($phrase);
                     for ($j = 1; $j < $length && isset($tokens[$i + $j]) && $tokens[$i + $j]->word === $phrase[$j]; $j++);
                     if ($j === $length && $length > $best) {
@@ -79,7 +80,7 @@ final class Words
                 continue;
             }
             for ($i = 0; $i + count($wanted) <= count($words); $i++) {
-                if (array_intersect(self::forms($words[$i]), self::forms($wanted[0])) !== [] && array_slice($words, $i + 1, count($wanted) - 1) === array_slice($wanted, 1)) {
+                if (array_intersect(self::forms($words[$i], $lang), self::forms($wanted[0], $lang)) !== [] && array_slice($words, $i + 1, count($wanted) - 1) === array_slice($wanted, 1)) {
                     $places[] = [$tokens[$i]->start, $tokens[$i + count($wanted) - 1]->end];
                 }
             }
@@ -88,41 +89,43 @@ final class Words
         return $places;
     }
 
-    /** @return list<string> the word itself, and without the Arabic letters that grow onto it */
-    private static function forms(string $word): array
+    /** @return list<string> the word itself, and in Arabic without the letters that grow onto it */
+    private static function forms(string $word, string $lang): array
     {
-        return array_values(array_unique([$word, ...array_column(Text::arabicPrefixes($word), 1)]));
+        return $lang === 'ar' ? array_values(array_unique([$word, ...array_column(Text::arabicPrefixes($word), 1)])) : [$word];
     }
 
-    /** @return array<string, list<list<string>>> by their first word */
+    /** @return array{0: array<string, list<list<string>>>, 1: array<string, list<list<string>>>} */
     private static function phrases(string $list, string $lang): array
     {
-        $folding = $lang === 'ur' ? 'ur' : 'ar';
-        if (isset(self::$phrases["{$folding} {$list}"])) {
-            return self::$phrases["{$folding} {$list}"];
+        if (isset(self::$phrases["{$lang} {$list}"])) {
+            return self::$phrases["{$lang} {$list}"];
         }
-        $out = [];
-        foreach (self::lists()[$list] ?? throw new RuntimeException("No list of words named {$list}.") as $phrases) {
-            foreach ($phrases as $phrase) {
+        $out = [[], []];
+        foreach (self::table()['lists'][$list] ?? throw new RuntimeException("No list of words named {$list}.") as $writing => $phrases) {
+            foreach ($writing === $lang ? $phrases : array_diff($phrases, self::table()['not_in'][$lang] ?? []) as $phrase) {
                 $words = array_map(static fn ($token): string => $token->word, Text::tokens($phrase, $lang));
                 if ($words !== []) {
-                    $out[$words[0]][] = $words;
+                    $out[0][$words[0]][] = $words;
+                    if ($writing === 'ar') {
+                        $out[1][$words[0]][] = $words;
+                    }
                 }
             }
         }
 
-        return self::$phrases["{$folding} {$list}"] = $out;
+        return self::$phrases["{$lang} {$list}"] = $out;
     }
 
-    /** @return array<string, array<string, list<string>>> */
-    private static function lists(): array
+    /** @return array{lists: array<string, array<string, list<string>>>, not_in: array<string, list<string>>} */
+    private static function table(): array
     {
-        if (self::$lists === null) {
+        if (self::$table === null) {
             $path = dirname(__DIR__, 4).'/resources/madad/facts/words.json';
             $table = is_file($path) ? json_decode((string) file_get_contents($path), true) : null;
-            self::$lists = is_array($table) && is_array($table['lists'] ?? null) ? $table['lists'] : throw new RuntimeException('The table of words for the facts is missing or broken.');
+            self::$table = is_array($table) && is_array($table['lists'] ?? null) && is_array($table['not_in'] ?? null) ? $table : throw new RuntimeException('The table of words for the facts is missing or broken.');
         }
 
-        return self::$lists;
+        return self::$table;
     }
 }
