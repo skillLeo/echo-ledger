@@ -129,12 +129,48 @@ async fn an_engine_that_goes_off_gets_nothing_more_of_a_line_that_is_being_heard
     assert_eq!(app.told, []);
 }
 
+/// The switch stays on, and what a clip would meet there is another thing than when the line began.
+#[tokio::test(start_paused = true)]
+async fn a_line_does_not_go_on_with_an_engine_whose_terms_have_changed() {
+    for (what, now) in [
+        ("opted_out", json!(false)),
+        ("region", json!("elsewhere")),
+        ("model", json!("another")),
+    ] {
+        let relay = relay();
+        relay.stage.does("mai-2.5", says(5_000, PLAIN));
+        relay.stage.does("scribe-v3", says(300, PLAIN));
+        let mut open = rows(&["mai-2.5", "scribe-v3"]);
+        server_says(&relay, open.clone());
+        let mut app = App::new(&relay, EAR2).await;
+        app.line(PLAIN, "en", "").await;
+        app.pass(300).await;
+        assert_eq!(relay.stage.who(), ["mai-2.5"]);
+        open["engines"]["scribe-v3"][what] = now;
+        server_says(&relay, open);
+        app.pass(6_000).await;
+        assert_eq!(relay.stage.who(), [] as [&str; 0], "{what}");
+        assert_eq!(captions(&app), 1, "{what}");
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_judge_that_goes_off_while_a_fact_is_listened_to_is_not_asked() {
     let fifteen = "I can pay fifteen percent first.";
-    for (goes_off, judged, last) in [(false, 1, "clear"), (true, 0, "ask")] {
+    let everybody = [&ROW[..], &JUDGES[..]].concat();
+    let mut one_learns = rows(&everybody[..=ROW.len()]);
+    one_learns["engines"][JUDGES[0]]["opted_out"] = json!(false);
+    for (what, then, judged, last) in [
+        ("nothing changes", rows(&everybody), 1, "clear"),
+        ("both are off", rows(&ROW), 0, "ask"),
+        (
+            "one is off, and the other would learn",
+            one_learns,
+            0,
+            "ask",
+        ),
+    ] {
         let relay = relay();
-        let everybody = [&ROW[..], &JUDGES[..]].concat();
         relay
             .stage
             .does("mai-2.5", says(600, "I can pay fifty percent first."));
@@ -145,12 +181,10 @@ async fn a_judge_that_goes_off_while_a_fact_is_listened_to_is_not_asked() {
         app.line(fifteen, "en", "").await;
         app.pass(1_000).await;
         assert_eq!(relay.stage.judged(), [], "it comes last");
-        if goes_off {
-            server_says(&relay, rows(&ROW));
-        }
+        server_says(&relay, then);
         app.pass(9_000).await;
-        assert_eq!(relay.stage.judged().len(), judged, "{goes_off}");
-        assert_eq!(app.states().last().expect("a state").1, last);
+        assert_eq!(relay.stage.judged().len(), judged, "{what}");
+        assert_eq!(app.states().last().expect("a state").1, last, "{what}");
         assert_eq!(app.told, []);
     }
 }
@@ -285,6 +319,21 @@ async fn however_many_clips_there_are_a_transcript_of_a_customer_finds_its_place
     assert_eq!(company.refused.load(Ordering::SeqCst), 0);
     let price = company.info.price.sound_cost(clip.ms(), 0);
     assert_eq!(money.used(), 15 * price, "what never left costs nothing");
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_engine_that_would_learn_from_our_customers_has_no_place_in_the_row() {
+    let engines = engines_at(&company("scribe-v3"));
+    for (opted_out, there) in [
+        (json!(true), true),
+        (json!(false), false),
+        (json!(null), false),
+    ] {
+        let mut rows = rows(&["scribe-v3"]);
+        rows["engines"]["scribe-v3"]["opted_out"] = opted_out;
+        engines.take_rows(serde_json::from_value(rows).expect("rows"));
+        assert_eq!(!engines.row().is_empty(), there);
+    }
 }
 
 #[tokio::test(start_paused = true)]

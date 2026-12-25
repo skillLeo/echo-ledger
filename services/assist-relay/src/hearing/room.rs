@@ -91,6 +91,14 @@ pub(super) struct Open {
     pub(super) relays: u32,
 }
 
+impl Open {
+    /// Whether a clip meets the same there: the model, the place, and what the company may do with it.
+    pub(super) fn has_the_terms_of(&self, other: &Open) -> bool {
+        (&self.model, &self.region, self.opted_out)
+            == (&other.model, &other.region, other.opted_out)
+    }
+}
+
 /// What this relay may use of one company's limits: its part of less than half of each. `None`: the company names no limit.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
 pub(super) struct Share {

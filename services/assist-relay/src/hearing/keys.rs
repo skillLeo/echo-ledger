@@ -152,20 +152,29 @@ struct Now {
     row: Arc<Row>,
     engines: Vec<Arc<dyn ClipEngine>>,
     judges: Vec<Arc<dyn Judge>>,
+    /// The server's rows they were made from.
+    open: BTreeMap<String, Open>,
 }
 
 impl Now {
-    /// Those that have no place any more are switched off: a line that is being heard goes on without them.
+    /// Those that have no place any more, or not on the same terms, are switched off: a line that is being heard goes on
+    /// without them.
     fn switch_off_all_but(&self, now: &Now) {
+        let same_terms = |id: &str| match (self.open.get(id), now.open.get(id)) {
+            (Some(before), Some(after)) => before.has_the_terms_of(after),
+            _ => true,
+        };
         for engine in &self.engines {
             let id = engine.info().id;
-            if !now.engines.iter().any(|other| other.info().id == id) {
+            let there = now.engines.iter().any(|other| other.info().id == id);
+            if !there || !same_terms(id) {
                 engine.set_enabled(false);
             }
         }
         for judge in &self.judges {
             let id = judge.info().id;
-            if !now.judges.iter().any(|other| other.info().id == id) {
+            let there = now.judges.iter().any(|other| other.info().id == id);
+            if !there || !same_terms(id) {
                 judge.set_enabled(false);
             }
         }
@@ -203,6 +212,7 @@ impl Engines {
             row,
             engines: Vec::new(),
             judges: Vec::new(),
+            open: BTreeMap::new(),
         };
         Engines {
             config,
@@ -274,9 +284,14 @@ impl Engines {
                 roomy.push(vendor);
             }
         }
-        // Without a word on the room at its company, nobody knows what an engine may take from our customers.
+        // Without a word on the room at its company, nobody knows what an engine may take from our customers. And one that
+        // learns from what it hears unless told otherwise needs the word that it was told.
         engines.retain(|id, open| {
-            open.enabled && registry::info(id).is_some_and(|info| roomy.contains(&info.vendor))
+            open.enabled
+                && registry::info(id).is_some_and(|info| {
+                    roomy.contains(&info.vendor)
+                        && (open.opted_out || !info.trains_unless_opted_out)
+                })
         });
         if said.open.as_ref() != Some(&engines) {
             said.open = Some(engines);
@@ -313,6 +328,7 @@ impl Engines {
             row,
             engines,
             judges,
+            open: said.open.clone().unwrap_or_default(),
         });
         let before = std::mem::replace(
             &mut *self.now.write().unwrap_or_else(PoisonError::into_inner),
