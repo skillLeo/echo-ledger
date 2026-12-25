@@ -18,7 +18,7 @@ use assist_relay::hearing::ears::{Ask, Ears, Listening};
 use assist_relay::hearing::lines::Answer;
 use common::{SECRET, claims, receive, sign};
 use futures_util::stream;
-use hearing::{SECOND, heard_again, number, relay, result, second_ear, signed, ticket};
+use hearing::{ALL, SECOND, heard_again, number, relay, result, second_ear, signed, ticket};
 use madad_sound::Side;
 use serde_json::{Value, json};
 use tokio::sync::Mutex;
@@ -26,6 +26,9 @@ use tokio::time::sleep;
 
 /// What the memory may grow by, however long it goes on.
 const MORE: f64 = 1.03;
+/// What the agreement and the checks may keep of one line, in KB: its text is the proof of what was agreed, so it stays until
+/// the call ends. Both have a most of their own (`hearing/agreed.rs`, `checks/say.rs`), far above a call of three hours.
+const A_LINE_KB: f64 = 4.0;
 /// The memory of this process is measured too: one test at a time.
 static ALONE: Mutex<()> = Mutex::const_new(());
 
@@ -54,16 +57,35 @@ impl Ears for Forgets {
     }
 }
 
+/// Without the parts that keep the text of a line, nothing of it stays: not its sound, and no word.
 #[tokio::test(start_paused = true)]
 async fn a_call_of_three_hours_needs_the_memory_of_ten_minutes() {
-    const MINUTE: u64 = 60;
     let _alone = ALONE.lock().await;
+    let (_, early, late) = three_hours(&["ear2"]).await;
+    assert!(late <= early * MORE, "it grows: {early:.1} to {late:.1} MB");
+}
+
+#[tokio::test(start_paused = true)]
+async fn with_every_part_on_only_the_text_of_the_lines_is_added() {
+    let _alone = ALONE.lock().await;
+    let (lines, early, late) = three_hours(&ALL).await;
+    let most = early * MORE + f64::from(lines) * A_LINE_KB / 1024.0;
+    assert!(
+        late <= most,
+        "it grows: {early:.1} to {late:.1} MB with {lines} lines, {most:.1} at most"
+    );
+}
+
+/// How many lines a call of three hours had with these rights, and its memory after ten minutes and at its end.
+async fn three_hours(rights: &[&str]) -> (u32, f64, f64) {
+    const MINUTE: u64 = 60;
     let mut relay = relay();
     relay.calls = Calls::new(relay.config.clone(), "echoledger", Arc::new(Forgets));
 
     let mut claims = ticket("user-1", "ws-1", "c-1");
+    claims.rights = Some(rights.iter().map(|right| (*right).to_owned()).collect());
     let mut app = relay.live(&claims).await;
-    let (mut asked, mut heard, mut too_old) = (0, 0, 0);
+    let (mut asked, mut heard, mut too_old) = (0u32, 0, 0);
     let mut gone = String::new();
     let (mut early, mut late) = (0.0, 0.0);
     for second in 0..180 * MINUTE {
@@ -128,14 +150,14 @@ async fn a_call_of_three_hours_needs_the_memory_of_ten_minutes() {
         }
     }
     println!(
-        "one call: {early:.1} MB after 10 minutes, {late:.1} MB after 3 hours; {asked} lines, {heard} heard again, {too_old} too old"
+        "one call, {rights:?}: {early:.1} MB after 10 minutes, {late:.1} MB after 3 hours; {asked} lines, {heard} heard again, {too_old} too old"
     );
     assert_eq!(
         (heard + too_old, too_old),
         (asked, 18),
         "every line has its answer"
     );
-    assert!(late <= early * MORE, "it grows: {early:.1} to {late:.1} MB");
+    (asked, early, late)
 }
 
 /// The relay's program.

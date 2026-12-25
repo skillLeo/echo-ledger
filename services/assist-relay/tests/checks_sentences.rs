@@ -9,7 +9,9 @@ mod hearing;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use checks::{A_MOMENT, World, james, price, say_price, state, total_of, with_file};
+use assist_relay::checks::say;
+use assist_relay::checks::used::NO_MORE_ANSWERS;
+use checks::{A_MOMENT, World, cards, james, price, said, say_price, state, total_of, with_file};
 use hearing::{App, number, ticket};
 use serde_json::{Value, json};
 use tokio::io::DuplexStream;
@@ -99,6 +101,30 @@ async fn without_a_model_the_ready_sentence_comes_in_time() {
         assert!(text.contains("5,000") && !text.contains("5,600") && text != KEEP.lines().next().unwrap(), "{n}: {text}");
         assert!(clear.elapsed() < Duration::from_secs(5), "{n}: {:?}", clear.elapsed());
     }
+}
+
+/// The sentences of this call are used up: our user hears it once, and a new price has its card still.
+#[tokio::test]
+async fn who_gets_no_more_suggestions_hears_it_once_and_has_the_cards_still() {
+    let world = World::simple().await;
+    world.sentences(|_| Some(KEEP.into()));
+    // One sentence, and nobody writes short replies.
+    world.switch(|rows| rows["asks"]["sentence"] = json!({"models": [say::MODEL], "timeout_ms": 1_500, "most_asks": 1, "most_cents": 15}));
+    let mut app = world.call(&james()).await;
+    let (end, mut came) = (Instant::now() + AT_LAST, Vec::new());
+    for (n, riyals) in [(1, 5_600), (2, 5_700)] {
+        say_price(&mut app, n, riyals).await;
+        came.extend(app.stay(A_MOMENT).await);
+    }
+    while came.iter().all(|message| message["type"] != "checks") && Instant::now() < end {
+        came.extend(app.stay(Duration::from_millis(10)).await);
+    }
+    say_price(&mut app, 3, 5_800).await;
+    came.extend(app.stay(A_MOMENT).await);
+    let told: Vec<Value> = came.iter().filter(|message| message["type"] == "checks").map(|told| json!([told["state"], told["code"], told["message"]])).collect();
+    assert_eq!(told, [json!(["on", "no_more_answers", NO_MORE_ANSWERS])]);
+    assert_eq!(cards(&came).iter().filter_map(said).next_back(), Some(5_800));
+    assert_eq!(world.model.wrote_for().len(), 1);
 }
 
 #[tokio::test]

@@ -10,7 +10,6 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use assist_relay::checks::used::NO_MORE_ANSWERS;
 use assist_relay::config::Secret;
 use assist_relay::hearing::Until;
 use assist_relay::hearing::ticket::CallClaims;
@@ -35,8 +34,13 @@ async fn the_pretend_call_shows_exactly_the_planned_cards() {
     for call in calls {
         let (lang, played) = call.await.expect("the story of one language");
         assert_eq!(played.came(1..=3), played.planned(1..=3), "{lang}");
-        let (others, planned) = (played.came(4..=9), played.planned(4..=9));
-        assert!(others.iter().filter(|card| card.is_object()).all(|card| planned.contains(card)), "{lang}: a card the story does not have: {others:?}");
+        // The story's file has a rule, 4,500 for the website, and "four thousand for everything" breaks it. The story has no plan for
+        // that private card; the checks have their own tests of where it belongs.
+        let (ours, others): (Vec<Value>, Vec<Value>) = played.came(4..=9).into_iter().filter(Value::is_object).partition(|card| card["private"] == true);
+        let about = |card: &Value| json!([card["check"], card["why"]["line_id"], card["vars"]["now"]["value"], card["proof"][0]["rule_id"]]);
+        assert_eq!(ours.iter().map(about).collect::<Vec<_>>(), [json!([6, "them-5", 4_000, "r-1"])], "{lang}");
+        let planned = played.planned(4..=9);
+        assert!(others.iter().all(|card| planned.contains(card)), "{lang}: a card the story does not have: {others:?}");
         assert_eq!(played.world.files.asked.lock().unwrap()[0], json!({"call": "c-1", "file_id": "p_james"}));
         assert!(played.world.model.times() >= 9, "{lang}: {} questions", played.world.model.times());
     }
@@ -148,14 +152,16 @@ async fn a_call_never_asks_more_than_its_money_and_its_limits_let_it() {
     let world = World::simple().await;
     world.switch(|rows| rows["asks"]["first_look"]["most_asks"] = json!(3));
     let mut app = world.call(&james()).await;
-    let mut told = Vec::new();
+    let mut came = Vec::new();
     for n in 1..=6 {
         say_price(&mut app, n, 7_000 + n * 10).await;
-        told.extend(app.stay(Duration::from_millis(60)).await.into_iter().filter(|message| message["type"] == "checks"));
+        came.extend(app.stay(Duration::from_millis(60)).await);
     }
+    came.extend(app.stay(A_MOMENT).await);
     assert_eq!(world.model.times(), 3);
-    // Our user hears it once, and the rules go on without a model.
-    assert_eq!(told.iter().map(|told| (told["state"].clone(), told["code"].clone(), told["message"].clone())).collect::<Vec<_>>(), [(json!("on"), json!("no_more_answers"), json!(NO_MORE_ANSWERS))]);
+    // The rules go on without a model, and nobody is told of it: "used up" is about suggestions (`checks_sentences.rs`).
+    assert_eq!(cards(&came).iter().filter_map(said).next_back(), Some(7_060), "the code alone has a card for it");
+    assert!(came.iter().all(|message| message["type"] != "checks"), "{came:?}");
     assert!(world.bills.0.lock().unwrap().iter().all(|bill| bill.call == "c-1" && bill.kind == "first_look" && bill.how == "measured"));
 }
 
@@ -184,7 +190,7 @@ async fn a_call_that_comes_back_does_not_begin_to_count_again() {
     assert_eq!(world.model.times(), 2, "both questions of this call were sent before");
 }
 
-/// A switch that an admin turned off while the server is away may not stay on for ever: 15 minutes without an answer, and
+/// A switch that an admin turned off while the server is away may not stay on for ever: a minute without an answer, and
 /// nothing is asked any more.
 #[tokio::test]
 async fn a_server_that_is_silent_for_long_switches_the_questions_off() {
@@ -202,9 +208,9 @@ async fn a_server_that_is_silent_for_long_switches_the_questions_off() {
     };
     assert_eq!(sentences("c-1").await, Value::Null, "missing means on");
     server.says(Says::Fault);
-    server.after(Duration::from_secs(13 * 60)).await;
+    server.after(Duration::from_secs(40)).await;
     assert_eq!(sentences("c-2").await, Value::Null, "a short break changes nothing");
-    server.after(Duration::from_secs(2 * 60)).await;
+    server.after(Duration::from_secs(25)).await;
     assert_eq!(sentences("c-3").await, "off");
     let mut app = world.call(&CallClaims { sid: "c-4".into(), ..james() }).await;
     say_price(&mut app, 1, 7_000).await;
