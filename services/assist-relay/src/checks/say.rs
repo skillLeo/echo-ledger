@@ -27,7 +27,7 @@ use std::collections::VecDeque;
 use std::fmt;
 use std::future::poll_fn;
 use std::pin::Pin;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
@@ -65,6 +65,8 @@ pub const GIVES_UP: Duration = Duration::from_secs(5);
 pub const AT_ONCE: usize = 4;
 /// The model thinks before it writes, and that counts too.
 pub const MOST_TOKENS: u32 = 1_000;
+/// So often a tap is asked anew, when what it was asked with has changed before the answer came.
+pub const MOST_AGAIN: u32 = 2;
 /// The company never shows what the model thinks, and it is paid like everything else that it writes. With this word it says about how
 /// much that is (its page "Thinking blocks", read on 2026-12-25).
 const TELLS_THOUGHTS: &str = "thinking-token-count-2026-05-13";
@@ -300,6 +302,8 @@ pub struct Facts {
     cards: Vec<OpenCard>,
     said: VecDeque<Said>,
     deals: Vec<Known>,
+    /// [`Facts::known`], worked out once after each change.
+    known: OnceLock<Vec<Known>>,
 }
 
 impl fmt::Debug for Facts {
@@ -319,6 +323,7 @@ impl Facts {
 
     /// The whole `call.state`. With another file everything of the old one goes, also the lines: they were about somebody else.
     pub fn state(&mut self, state: &CallState) {
+        self.known.take();
         if self.today.is_empty() {
             self.today = day_of(&json!(state.wall)).unwrap_or_default();
         }
@@ -334,6 +339,7 @@ impl Facts {
     /// A pack of another file than the open one changes nothing.
     pub fn pack(&mut self, pack: Arc<SayPack>) {
         if self.file_id.is_some() && pack.file_id == self.file_id {
+            self.known.take();
             self.pack = Some(pack);
         }
     }
@@ -343,6 +349,7 @@ impl Facts {
         if !matches!(line.side, Side::Me | Side::Them) || line.state == LineState::Moving {
             return;
         }
+        self.known.take();
         match self.lines.iter_mut().rev().find(|known| known.id == line.id) {
             Some(known) => known.text.clone_from(&line.shown.text),
             None => self.lines.push_back(HeardLine { id: line.id.clone(), side: line.side, text: line.shown.text.clone() }),
@@ -356,12 +363,16 @@ impl Facts {
     }
 
     pub fn line_gone(&mut self, id: &str) {
+        self.known.take();
         self.lines.retain(|line| line.id != id);
         self.said.retain(|said| said.line_id != id);
     }
 
     /// Everything that comes out of the checks.
     pub fn take(&mut self, out: &Out) {
+        if matches!(out, Out::Said(_) | Out::Unsaid(_)) {
+            self.known.take();
+        }
         match out {
             Out::Card(from) => {
                 self.cards.retain(|card| card.from.item.id != from.item.id);
@@ -395,6 +406,7 @@ impl Facts {
             let topic = serde_json::to_value(&item.topic).ok()?;
             Some(Known { part: Part::Agreed, topic: topic_of(&topic), worth: worth_of(&worth), on: None, line: None })
         };
+        self.known.take();
         self.deals = agreed.items.iter().filter_map(deal).collect();
     }
 
@@ -416,25 +428,34 @@ impl Facts {
     }
 
     /// What was agreed, and the newest value that each side said for a topic.
-    fn known(&self) -> Vec<Known> {
+    fn known(&self) -> &[Known] {
+        self.known.get_or_init(|| self.all_known())
+    }
+
+    fn all_known(&self) -> Vec<Known> {
         let mut known = self.deals.clone();
-        let is_in = |known: &[Known], part: Part, topic: &Value| known.iter().any(|other| other.part == part && other.topic["id"] == topic["id"]);
+        let is_in = |known: &[Known], part: Part, topic: &Value| known.iter().any(|other| other.part == part && other.topic["id"] == *topic);
         for deal in self.pack.iter().flat_map(|pack| &pack.deals) {
-            if !is_in(&known, Part::Agreed, &deal.topic) {
+            if !is_in(&known, Part::Agreed, &deal.topic["id"]) {
                 known.push(deal.clone());
             }
         }
         known.truncate(MOST_VALUES);
         for said in self.said.iter().rev().filter(|said| !said.asked) {
+            if known.len() >= 2 * MOST_VALUES {
+                break;
+            }
             let part = match said.side {
                 Side::Them => Part::Theirs,
                 Side::Me => Part::Ours,
                 _ => continue,
             };
-            let (Ok(topic), Ok(worth), Some(text)) = (serde_json::to_value(&said.topic), serde_json::to_value(&said.value), self.line_text(&said.line_id)) else { continue };
-            if known.len() < 2 * MOST_VALUES && !is_in(&known, part, &topic) {
-                known.push(Known { part, topic: topic_of(&topic), worth: worth_of(&worth), on: None, line: Some((said.line_id.clone(), text.to_owned())) });
+            // Most values of a long call were said again later: those cost no more than this look.
+            if is_in(&known, part, &json!(said.topic.id)) {
+                continue;
             }
+            let (Ok(topic), Ok(worth), Some(text)) = (serde_json::to_value(&said.topic), serde_json::to_value(&said.value), self.line_text(&said.line_id)) else { continue };
+            known.push(Known { part, topic: topic_of(&topic), worth: worth_of(&worth), on: None, line: Some((said.line_id.clone(), text.to_owned())) });
         }
         known
     }
@@ -457,7 +478,7 @@ impl Facts {
             is_open: card.is_some_and(|card| card.left.is_none()),
             why,
             made_from,
-            known: if card.is_some() { Vec::new() } else { self.known() },
+            known: if card.is_some() { Vec::new() } else { self.known().to_vec() },
             apart: if card.is_some() { Vec::new() } else { self.pack.iter().flat_map(|pack| pack.apart.clone()).collect() },
             today: self.today.clone(),
             speak,
@@ -621,6 +642,20 @@ impl About {
         let card = self.card.as_ref().and_then(|card| facts.card(&card.id));
         let made_from = card.map_or_else(|| self.made_from.clone(), |card| card.from.made_from.clone());
         facts.about(self.form, self.purpose, card, self.why.clone(), made_from)
+    }
+
+    /// The same wish with the words of now: their line as it stands, or their newest one when it is gone.
+    fn of_now(&self, facts: &Facts) -> Option<About> {
+        let form = if self.purpose == Purpose::Answer { Form::Answer } else { self.form };
+        let newest = facts.about_line(form, self.purpose);
+        if newest.as_ref().is_some_and(|newest| newest.why.line_id == self.why.line_id) {
+            return newest;
+        }
+        let now = |made: &MadeFrom| Some(MadeFrom { line_id: made.line_id.clone(), text: facts.line_text(&made.line_id)?.to_owned() });
+        match self.made_from.iter().map(now).collect::<Option<Vec<_>>>() {
+            Some(made_from) => Some(facts.about(form, self.purpose, None, self.why.clone(), made_from)),
+            None => newest,
+        }
     }
 
     /// The values said in this call that the sentence really says. Their lines are its ground too.
@@ -1231,6 +1266,8 @@ struct Question {
     command_id: Option<String>,
     about: About,
     asked: Instant,
+    /// How often it was asked anew since then.
+    again: u32,
     over: Pin<Box<Sleep>>,
     stage: Stage,
     state: State,
@@ -1342,7 +1379,7 @@ impl Sayings {
         // The server can make it shorter, never longer.
         let (kind, model) = about.who();
         let time = self.door.time(kind, model).map_or(IN_TIME, |time| time.min(IN_TIME));
-        self.questions.push(Question { id: id.clone(), command_id, about, asked, over: Box::pin(sleep_until(asked + time)), stage: Stage::InTime, state });
+        self.questions.push(Question { id: id.clone(), command_id, about, asked, again: 0, over: Box::pin(sleep_until(asked + time)), stage: Stage::InTime, state });
         id
     }
 
@@ -1362,11 +1399,22 @@ impl Sayings {
     }
 
     /// After every change of the facts: stops what is not good any more, and gives the ids of the sentences that have to leave. What
-    /// goes on is checked with what is known now, also with the rules that came since.
+    /// goes on is checked with what is known now, also with the rules that came since. Who tapped still waits for an answer: that
+    /// question is asked anew, with the facts of now.
     pub fn keep_good(&mut self, facts: &Facts) -> Vec<SayId> {
-        self.stop_where(|question| !question.is_good(facts));
-        for question in &mut self.questions {
-            question.about = question.about.renewed(facts);
+        let mut at = 0;
+        while at < self.questions.len() {
+            let question = &mut self.questions[at];
+            if question.is_good(facts) {
+                question.about = question.about.renewed(facts);
+            } else if let Some(about) = question.about_now(facts) {
+                self.ask_again(at, about, facts);
+            } else {
+                self.questions.remove(at);
+                self.counts.stopped += 1;
+                continue;
+            }
+            at += 1;
         }
         self.kept.retain(|kept| kept.is_good(facts));
         let (good, bad): (Vec<Given>, Vec<Given>) = std::mem::take(&mut self.given).into_iter().partition(|given| given.is_good(facts));
@@ -1392,6 +1440,21 @@ impl Sayings {
         let before = self.questions.len();
         self.questions.retain(|question| !is_over(question));
         self.counts.stopped += u32::try_from(before - self.questions.len()).unwrap_or(u32::MAX);
+    }
+
+    /// The same id, the same command and the same clock. The question that was on its way ends here, with what it has cost until now.
+    fn ask_again(&mut self, at: usize, about: About, facts: &Facts) {
+        let question = &mut self.questions[at];
+        if matches!(question.state, State::Asking(_)) && question.again < MOST_AGAIN {
+            question.again += 1;
+            question.state = State::Failed(WhyNot::Nothing);
+            self.counts.stopped += 1;
+            let until = question.asked + GIVES_UP;
+            // Its own place is free now, so no other question has to go for it.
+            let state = self.request(&about, facts, until).map_or_else(State::Failed, State::Asking);
+            self.questions[at].state = state;
+        }
+        self.questions[at].about = about;
     }
 
     /// The same thing said in another way. When nobody knows the sentence (the relay started again), the open card, or their newest line.
@@ -1492,7 +1555,10 @@ impl Sayings {
 
     /// The time is over. The ready sentence goes out, and the question goes on without an answer to give.
     fn late(&mut self, at: usize) -> Option<Answer> {
-        self.fault(true);
+        // One that was asked anew had less time than it should have. That is no fault of the model.
+        if self.questions[at].again == 0 {
+            self.fault(true);
+        }
         let ready = self.ready(&self.questions[at].about);
         let question = &mut self.questions[at];
         question.over = Box::pin(sleep_until(question.asked + GIVES_UP));
@@ -1594,9 +1660,22 @@ impl Sayings {
 
 impl Question {
     fn is_good(&self, facts: &Facts) -> bool {
-        // Nobody has written it yet, so nobody knows which of the values it will say. All of them have to be there.
-        let is_known = |now: Vec<Known>| self.about.known.iter().all(|known| now.contains(known));
-        self.about.stands(facts, self.command_id.is_none() && self.stage == Stage::InTime) && (self.about.known.is_empty() || is_known(facts.known()))
+        // Nobody has written it yet, so nobody knows which of the values it will say. All of them have to be there. Who says one of
+        // them again changes nothing.
+        let is_same = |one: &Known, other: &Known| one.part == other.part && one.topic == other.topic && one.worth == other.worth && one.on == other.on;
+        let is_known = |known: &Known| facts.known().iter().any(|now| is_same(known, now));
+        self.about.stands(facts, self.command_id.is_none() && self.stage == Stage::InTime) && self.about.known.iter().all(is_known)
+    }
+
+    /// What it has to be about now, when it is not good any more and somebody waits for it. `None`: it is over. What a card needs, the
+    /// card asks for itself; only help has another way without it. After the last time that it may be asked anew only other values may
+    /// come: then the check of the sentence decides, and it knows those of now.
+    fn about_now(&self, facts: &Facts) -> Option<About> {
+        let about = &self.about;
+        let is_waited_for = self.command_id.is_some() && self.stage != Stage::Behind && about.pick == facts.pick;
+        let has_a_way = about.card.is_none() || about.purpose == Purpose::Answer;
+        let may_go_on = self.again < MOST_AGAIN || about.stands(facts, false);
+        if is_waited_for && has_a_way && may_go_on { about.of_now(facts) } else { None }
     }
 }
 

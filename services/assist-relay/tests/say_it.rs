@@ -1137,6 +1137,96 @@ async fn a_question_stops_when_nobody_needs_it_any_more() {
     }
 }
 
+/// Our user taps for help, and before the answer is there somebody says a price, or the words of the line are put right. That is the
+/// usual moment in a talk about money. The tap still has its one answer, and it is about what is known then.
+#[tokio::test]
+async fn who_taps_has_an_answer_whatever_comes_meanwhile() {
+    type Change = fn(&mut Call);
+    let changes: [(&str, Change, &str); 4] = [
+        ("another value", |call| call.said("them-2", "t-hosting", &riyals(350)), "350"),
+        ("the line is put right", |call| call.line("them-2", "Can you do the app for fifty?"), "for fifty?"),
+        ("the line went", |call| call.facts.line_gone("them-2"), "\"line\":\"The hosting is three hundred riyals.\""),
+        ("a card came about the line", |call| call.card(&price_card("card-1", "them-2", 4_000)), ""),
+    ];
+    for (what, change, has) in changes {
+        let claude = Claude::says("One moment, please.\nلحظة من فضلك.").await;
+        claude.mood(Mood::Stuck);
+        let mut call = Call::new(&claude);
+        call.line("them-1", "The hosting is three hundred riyals.");
+        call.said("them-1", "t-hosting", &riyals(300));
+        call.line("them-2", "Can you do the app for fifteen?");
+        let id = call.ask_help();
+        call.until_stuck(&claude, 1).await;
+        change(&mut call);
+        assert!(call.sayings.keep_good(&call.facts).is_empty(), "{what}: nothing is on the screen");
+        assert!(call.sayings.still_good(&id, &call.facts), "{what}: nobody answers the tap");
+        if has.is_empty() {
+            // Nothing that the question was made of has changed.
+            assert_eq!((claude.times(), call.counts().stopped), (1, 0), "{what}");
+            continue;
+        }
+        claude.mood(Mood::Well);
+        let answer = call.next().await;
+        assert_eq!((answer.id(), answer.command_id(), answer.source()), (&id, Some("cmd-1"), Some(Source::Model)), "{what}");
+        assert_eq!((claude.times(), call.counts().stopped, call.sayings.open()), (2, 1, 0), "{what}");
+        assert!(claude.last_call().to_string().contains(has), "{what}: {}", claude.last_call());
+        call.is_quiet().await;
+        // Both questions have cost something, and both are paid.
+        assert_eq!(call.purse.lines().iter().map(|line| line.micro_usd).sum::<u64>(), call.money.used(), "{what}");
+    }
+}
+
+/// Who says a price again says nothing new: the question on its way still has all that it needs.
+#[tokio::test]
+async fn a_value_that_is_said_again_stops_nothing() {
+    let claude = Claude::says("One moment, please.\nلحظة من فضلك.").await;
+    claude.mood(Mood::Stuck);
+    let mut call = Call::new(&claude);
+    call.line("them-1", "The hosting is three hundred riyals.");
+    call.said("them-1", "t-hosting", &riyals(300));
+    let ids = [call.ask_help(), call.ask(Reason::EveryLine)];
+    call.until_stuck(&claude, 2).await;
+    call.said("them-1", "t-hosting", &riyals(300));
+    call.line("me-1", "Three hundred riyals, yes.");
+    call.said("me-1", "t-hosting", &riyals(300));
+    assert!(call.sayings.keep_good(&call.facts).is_empty());
+    assert!(ids.iter().all(|id| call.sayings.still_good(id, &call.facts)));
+    assert_eq!((claude.times(), call.counts().stopped), (2, 0));
+}
+
+/// Each new question costs money, so a tap is asked anew twice. After that the values may still change: the check of the sentence
+/// knows the newest. An answer to words that nobody said is worth nothing.
+#[tokio::test]
+async fn a_tap_is_asked_anew_twice_and_not_for_another_file() {
+    let claude = Claude::says("One moment, please.\nلحظة من فضلك.").await;
+    claude.mood(Mood::Stuck);
+    let mut call = Call::new(&claude);
+    call.line("them-1", "The hosting is three hundred riyals.");
+    call.said("them-1", "t-hosting", &riyals(300));
+    let id = call.ask_help();
+    call.until_stuck(&claude, 1).await;
+    for (price, times) in [(310, 2), (320, 3), (330, 3), (340, 3)] {
+        call.said("them-1", "t-hosting", &riyals(price));
+        assert!(call.sayings.keep_good(&call.facts).is_empty());
+        assert!(call.sayings.still_good(&id, &call.facts), "{price}");
+        call.until_stuck(&claude, times).await;
+        assert_eq!(claude.times(), times, "{price}");
+    }
+    call.line("them-1", "The hosting is free.");
+    assert!(call.sayings.keep_good(&call.facts).is_empty());
+    assert_eq!((call.sayings.open(), call.sayings.still_good(&id, &call.facts)), (0, false), "it was asked about other words");
+    claude.is_left_alone().await;
+
+    call.line("them-2", "And the app?");
+    let id = call.ask_help();
+    call.until_stuck(&claude, 4).await;
+    call.open("p_other", "ar", "en");
+    assert!(call.sayings.keep_good(&call.facts).is_empty());
+    assert_eq!((call.sayings.open(), call.sayings.still_good(&id, &call.facts)), (0, false), "nothing of the old file goes on");
+    claude.is_left_alone().await;
+    assert_eq!(claude.times(), 4);
+}
+
 /// What it read is no guess: the company says it first. Of the answer counts what came, and a little that was on its way; everything
 /// that it may write when it has not said how much it thought. Only a question that nobody heard of again costs the most.
 #[tokio::test]
