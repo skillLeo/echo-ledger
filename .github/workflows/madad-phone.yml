@@ -156,6 +156,7 @@ jobs:
             done
           fi
           if [ -z "$CLASSES" ]; then echo "This branch has no test of the call screens yet."; exit 0; fi
+          CLASSES="$CLASSES com.echoledger.mobile.recording.CaptureEarTest com.echoledger.mobile.recording.RecordingServiceTest com.echoledger.mobile.recording.ConnectGateTest"
           for name in $CLASSES; do
             [[ "$name" =~ ^[A-Za-z0-9_.*]+$ ]] || { echo "Not a name of a test class: $name"; exit 1; }
             case "$name" in com.*) tests+=(--tests "$name") ;; *) tests+=(--tests "*.$name") ;; esac
@@ -298,7 +299,6 @@ jobs:
 
       - name: Start the virtual phone
         run: |
-          # With 3 GB Android ends the app in the middle of a test (exit-info: LOW_MEMORY), and that looks like a crash.
           nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot -memory 6144 > "$RUNNER_TEMP/emulator.log" 2>&1 &
           timeout 240 "$ADB" wait-for-device || { tail -40 "$RUNNER_TEMP/emulator.log"; df -h / | tail -1; exit 1; }
           timeout 420 sh -c 'until [ "$("$ADB" shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = 1 ]; do sleep 3; done'
