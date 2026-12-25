@@ -85,7 +85,9 @@ impl Link {
 
     /// Another call begins: it has both sides.
     pub fn hear_both(&self) {
-        [Channel::Mic, Channel::System].map(|channel| self.keep_quiet(channel, false));
+        for channel in [Channel::Mic, Channel::System] {
+            self.keep_quiet(channel, false);
+        }
     }
 
     /// Which sides are switched off ([the microphone, the computer]).
@@ -468,7 +470,8 @@ mod tests {
         link.keep_quiet(Channel::System, true);
         let [mut me, mut other] = streams(&link);
         both_speak(4_000, 5_000, &link);
-        (me.read(), other.read());
+        me.read();
+        other.read();
         assert!(!me.sound.is_empty() && other.sound.is_empty() && other.frames > 0);
         link.hear_both();
         both_speak(5_000, 6_000, &link);
