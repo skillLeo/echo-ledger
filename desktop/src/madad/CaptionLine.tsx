@@ -19,6 +19,8 @@ export interface Segment {
   corrected?: boolean;
   /** Heard better by the second engine when the line settled: one soft step, no more. */
   soft?: boolean;
+  /** Stands in the text, so every place behind it is right, but is not drawn: the full stop behind "4:15 or 4:50?". */
+  unseen?: boolean;
 }
 
 export interface Row {
@@ -66,6 +68,7 @@ export interface PaintedLine {
 function Worn({ text, wears: s, rtl, inside }: { text: string; wears: Segment; rtl: boolean; inside?: boolean }) {
   const runs = inside ? [{ text, isolate: false }] : bidiRuns(text, rtl);
   const words = runs.map((r, j) => (r.isolate ? <bdi key={j}>{r.text}</bdi> : r.text));
+  if (s.unseen) return <span hidden>{text}</span>;
   if (!s.look && !s.mark && !s.corrected && !s.soft) return <span>{words}</span>;
   const look = { className: "mdw-w", "data-look": s.look, "data-mark": s.mark, "data-corrected": s.corrected ? "" : undefined, "data-soft": s.soft ? "" : undefined };
   // One number or one name carries its look itself: WebKit draws a box around a <bdi> in two pieces.

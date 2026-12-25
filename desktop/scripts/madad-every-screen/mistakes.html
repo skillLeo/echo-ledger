@@ -143,10 +143,14 @@
         // The sentence that is sent to everybody or said aloud, in the language of the others.
         "said-to-everybody": () => { $("box").className = "mdx-box mdy-say"; $("box").textContent = "میں ایک اسسٹنٹ استعمال کرتا ہوں۔"; },
         "proof-is-a-date": () => { $("box").innerHTML = "<span>آج کی کال</span>"; $("box").dataset.face = "ar"; },
+        // A page may mark its own parts with the names this tool would like to use.
+        "words-of-its-own": () => { for (const id of ["box", "play"]) $(id).dataset.words = "one two"; },
         "closes-when-left": () => { $("more").click(); over().insertAdjacentHTML("beforeend", `<button type="button">${T.again}</button>`); over().lastElementChild.focus(); addEventListener("focusin", (e) => { if (over() && !over().contains(e.target)) { over().remove(); $("more").setAttribute("aria-expanded", "false"); } }); },
         "card-shows-it": () => { const row = $("play").parentElement; const own = $("play"); for (let i = 0; i < 3; i++) { const box = document.createElement("div"); own.replaceWith(box); box.append(own); } $("play").style.outline = "none"; row.style.border = "1px solid transparent"; $("play").addEventListener("focus", () => { row.style.borderColor = "#3fb8af"; }); $("play").addEventListener("blur", () => { row.style.borderColor = "transparent"; }); },
         "words-at-the-windows-edge": () => { longPage(); $("price").insertAdjacentHTML("beforebegin", `<p class="mdx-quiet" style="position: absolute; top: ${innerHeight - 12}px">${T.back}</p>`); },
         "two-people-side-by-side": () => { $("price").insertAdjacentHTML("afterend", '<div class="mdx-row"><span>5</span><span>20</span><bdi>James</bdi><bdi>Sara</bdi></div>'); },
+        "two-full-names": () => { $("price").insertAdjacentHTML("afterend", '<p><bdi>Omar Ali</bdi> <bdi>James Miller</bdi></p>'); },
+        "price-in-arabic-digits": () => { $("price").insertAdjacentHTML("afterend", '<p lang="ar" dir="rtl">السعر <bdi>٥٬٠٠٠ ريال</bdi></p>'); },
         "wave-under-a-word": () => { $("line").style.background = "linear-gradient(#ff8f8f, #ff8f8f) left bottom / 44px 4px repeat-x"; },
         "teal-card": () => { $("quiet").style.background = "linear-gradient(rgba(95, 211, 196, .12), rgba(95, 211, 196, .12)) #1d1d21"; },
         "field-with-words": () => { field("#a6a6ae"); },

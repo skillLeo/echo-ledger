@@ -42,6 +42,8 @@ export function pageAnswer({ page: { state, sent, first_yes, answers } }: SavedC
 
 /** One moment, however it is written. NaN when there is none, and that is no other moment's. */
 const second = (at: string | null | undefined) => Math.floor(Date.parse(at ?? "") / 1000);
+/** One version of one agreement: the next agreement of a call counts its versions from 1 again. */
+const versionOf = (agreement: string, version: number) => `${agreement} ${version}`;
 const dealOf = ({ items }: Agreed) => JSON.stringify(items.map(({ id, topic, deal }) => [id, topic.names, deal?.value]));
 
 function base64(file: Blob): Promise<string> {
@@ -131,8 +133,8 @@ export function useSendCard({ of, agreed, mine, theirs, name }: CardOfCall): Car
   }, [toDraw]);
 
   /** What this window did with the card of a call, so that an answer that comes late never stands at the next call. `shared`: the version
-   *  that the system said was shared. */
-  const [did, setDid] = useState<{ of?: string; busy?: boolean; went?: CardToSend["went"]; shared?: number }>({});
+   *  that the system said was shared (`versionOf`). */
+  const [did, setDid] = useState<{ of?: string; busy?: boolean; went?: CardToSend["went"]; shared?: string }>({});
   const mineNow = did.of === of ? did : {};
   const now = useRef(of);
   now.current = of;
@@ -167,7 +169,7 @@ export function useSendCard({ of, agreed, mine, theirs, name }: CardOfCall): Car
       const went = await api.madadCardShare({ picture: png, day: deal.agreed_at?.slice(0, 10) ?? null, text: hand.text });
       const cancelled = went.kind === "cancelled";
       if (!cancelled) kept.current = null;
-      tell({ went: cancelled ? null : went, shared: went.kind === "shared" ? version : shared });
+      tell({ went: cancelled ? null : went, shared: went.kind === "shared" ? versionOf(agreement, version) : shared });
     } catch {
       tell({ went: { kind: "failed" }, shared });
     }
@@ -195,7 +197,7 @@ export function useSendCard({ of, agreed, mine, theirs, name }: CardOfCall): Car
     busy: mineNow.busy ?? false,
     picture: picture?.card === toDraw ? picture?.blob : undefined,
     went,
-    answer: known?.state === "ready" && known.version === mineNow.shared ? { ...known, state: "sent" } : known,
+    answer: card && known?.state === "ready" && versionOf(card.agreement, known.version) === mineNow.shared ? { ...known, state: "sent" } : known,
     takeBack: () => void takeBack(),
   };
 }

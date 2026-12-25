@@ -1,5 +1,6 @@
 package com.echoledger.mobile.madad.ear
 
+import com.echoledger.mobile.madad.keeper.MadadLibrary
 import java.io.File
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -15,7 +16,6 @@ import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -23,19 +23,13 @@ import org.junit.Test
  * The ear's rules as Kotlin sees them, on the computer the tests run on (`services/madad-phone/build.sh --here`). Without
  * Robolectric: it has several class loaders in one run, and a library belongs to the first one that loads it.
  *
- * Where nobody built the library this is skipped; that it must be there on GitHub is `KeeperLibraryTest`'s to say. A
- * library without the ear is red.
+ * Where nobody built the library this is skipped, but never on GitHub. A library without the ear is red.
  */
 class EarLibraryTest {
-    private val folder = File(System.getProperty("madad.library") ?: "none")
-    private val streams = File(folder, "../../../madad-ear/tests/streams")
+    private val streams = File(MadadLibrary.folder, "../../../madad-ear/tests/streams")
 
     @Before
-    fun library() {
-        val file = File(folder, System.mapLibraryName("madad_phone"))
-        assumeTrue("nobody built the library here", file.exists())
-        System.load(file.absolutePath)
-    }
+    fun library() = MadadLibrary.need()
 
     private fun JsonObject.text(key: String): String = getValue(key).jsonPrimitive.content
 

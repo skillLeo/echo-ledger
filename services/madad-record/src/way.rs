@@ -21,6 +21,7 @@
 use std::collections::VecDeque;
 use std::sync::Arc;
 
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -158,6 +159,8 @@ pub struct Way {
     /// What still waits of the whole call for the pages, the newest lines first.
     whole: VecDeque<Arc<str>>,
     names: Vec<Name>,
+    /// A newer ticket that came before this connection's first `call.state`: it goes right behind that.
+    ticket: Option<String>,
     /// Where the recording was, and when.
     at: (u64, u64),
     counts: Counts,
@@ -209,6 +212,7 @@ impl Way {
             is_followed: false,
             whole: VecDeque::new(),
             names: Vec::new(),
+            ticket: None,
             at: (0, steady_ms),
             counts: Counts::default(),
         }
@@ -249,17 +253,19 @@ impl Way {
     /// The sides of the call, when `out` is a state of it.
     pub fn sides(out: &Out) -> Option<Sides> {
         #[derive(Deserialize)]
-        struct Whole {
-            data: Data,
-        }
-        #[derive(Deserialize)]
         struct Data {
             sides: Sides,
         }
-        match out {
-            Out::Send(message) if message.kind == "call.state" => serde_json::from_str::<Whole>(&message.json).ok().map(|whole| whole.data.sides),
-            _ => None,
+        state_of::<Data>(out).map(|data| data.sides)
+    }
+
+    /// Whose file our user picked for the call, when `out` is a state of it: `Some(None)` is nobody's.
+    pub fn picked(out: &Out) -> Option<Option<String>> {
+        #[derive(Deserialize)]
+        struct Data {
+            file_id: Option<String>,
         }
+        state_of::<Data>(out).map(|data| data.file_id)
     }
 
     /// The last message of the call was given.
@@ -381,8 +387,11 @@ impl Way {
 
     /// A newer ticket is there, and the relay is still connected with the old one.
     pub fn ticket(&mut self, steady_ms: u64, token: &str) {
-        if self.stage == Stage::Open {
-            self.ours(steady_ms, "ticket", self.now_ms(steady_ms), json!({"data": {"token": token}}));
+        match self.stage {
+            Stage::Open => self.ours(steady_ms, "ticket", self.now_ms(steady_ms), json!({"data": {"token": token}})),
+            Stage::Greets => self.ticket = Some(token.to_string()),
+            // The next connection opens with the newest one.
+            Stage::Away => {}
         }
     }
 
@@ -423,6 +432,9 @@ impl Way {
         self.stage = Stage::Open;
         self.put(steady_ms, json, About::State(state));
         self.put_names(steady_ms);
+        if let Some(token) = self.ticket.take() {
+            self.ticket(steady_ms, &token);
+        }
     }
 
     /// Somebody wants the call checked. Before its first state nobody has said otherwise.
@@ -467,6 +479,7 @@ impl Way {
         self.counts.dropped += self.texts.len() as u64;
         self.texts.clear();
         self.whole.clear();
+        self.ticket = None;
     }
 
     /// What nobody at the relay may have any more goes.
@@ -543,17 +556,26 @@ fn result(said: Said) -> Read {
     }
 }
 
-fn state_in(message: &Message) -> Option<State> {
-    #[derive(Deserialize)]
-    struct Whole {
-        data: Data,
+/// This part of a state of the call; `None` when `out` is something else.
+fn state_of<T: DeserializeOwned>(out: &Out) -> Option<T> {
+    match out {
+        Out::Send(message) if message.kind == "call.state" => serde_json::from_str::<Whole<T>>(&message.json).ok().map(|whole| whole.data),
+        _ => None,
     }
+}
+
+#[derive(Deserialize)]
+struct Whole<T> {
+    data: T,
+}
+
+fn state_in(message: &Message) -> Option<State> {
     #[derive(Deserialize)]
     struct Data {
         state: Moment,
         captions: Captions,
         checks: Checks,
     }
-    let Data { state, captions, checks } = serde_json::from_str::<Whole>(&message.json).ok()?.data;
+    let Data { state, captions, checks } = serde_json::from_str::<Whole<Data>>(&message.json).ok()?.data;
     Some(State { moment: state, captions, checks })
 }

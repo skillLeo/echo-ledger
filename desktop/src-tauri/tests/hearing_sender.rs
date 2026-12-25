@@ -564,6 +564,170 @@ async fn a_ticket_that_ran_out_is_renewed_and_no_sound_is_lost() {
     assert!(events.lock().unwrap().is_empty(), "a renewed ticket is nothing to tell");
 }
 
+/// Keeps the tickets it is told of.
+#[derive(Default)]
+struct Newer(Notify, Mutex<Vec<String>>);
+
+impl Newer {
+    fn all(&self) -> Vec<String> {
+        self.1.lock().unwrap().clone()
+    }
+}
+
+impl Talk for Newer {
+    fn sound(&self) -> Sound {
+        Sound::Goes
+    }
+    fn next(&self) -> Next {
+        Next::Nothing
+    }
+    fn take(&self) -> Option<String> {
+        None
+    }
+    fn news(&self) -> &Notify {
+        &self.0
+    }
+    fn ready(&self, _: &str) {}
+    fn heard(&self, _: &str) {}
+    fn ticket(&self, token: &str) {
+        self.1.lock().unwrap().push(token.into());
+    }
+    fn lost(&self) {}
+}
+
+/// A server whose answers wait until they may go: `t1`, `t2` and so on, or a no where `no` says so.
+struct Slow {
+    asked: Arc<Mutex<usize>>,
+    may_go: Arc<tokio::sync::Semaphore>,
+    tickets: Tickets,
+}
+
+fn slow(relay: &Relay, no: fn(usize) -> Option<NoTicket>) -> Slow {
+    let (asked, may_go) = (Arc::new(Mutex::new(0)), Arc::new(tokio::sync::Semaphore::new(0)));
+    let grant = RelayGrant { url: relay.url.clone(), token: String::new(), expires_at: Utc::now() + chrono::Duration::hours(1), pins: vec![] };
+    let (count, gate) = (asked.clone(), may_go.clone());
+    let tickets: Tickets = Arc::new(move || {
+        let n = {
+            let mut count = count.lock().unwrap();
+            *count += 1;
+            *count
+        };
+        let (gate, next) = (gate.clone(), RelayGrant { token: format!("t{n}"), ..grant.clone() });
+        Box::pin(async move {
+            gate.acquire().await.unwrap().forget();
+            no(n).map_or(Ok(next), Err)
+        })
+    });
+    Slow { asked, may_go, tickets }
+}
+
+impl Slow {
+    async fn was_asked(&self, times: usize) {
+        until("another question", || *self.asked.lock().unwrap() == times).await;
+    }
+}
+
+/// Longer than anything here takes that would come by itself.
+const A_MOMENT: Duration = Duration::from_millis(300);
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_ticket_with_something_else_in_it_comes_at_once_over_the_same_connection() {
+    let relay = Relay::start(vec![Does::Listens]).await;
+    let (talk, server) = (Arc::<Newer>::default(), slow(&relay, |_| None));
+    let (sender, events) = sender_with(server.tickets.clone(), talk.clone(), quick());
+    // Wanted while the first one is still on its way, so that one does not have it.
+    server.was_asked(1).await;
+    sender.wants_another();
+    server.may_go.add_permits(1);
+    server.was_asked(2).await;
+    assert_eq!(relay.got.lock().unwrap().tickets, ["Bearer t1"], "the call does not wait for it");
+    // Wanted again while that one is on its way: it is asked for once more, and only once for two.
+    sender.wants_another();
+    sender.wants_another();
+    server.may_go.add_permits(1);
+    server.was_asked(3).await;
+    server.may_go.add_permits(5);
+    until("the newest", || talk.all() == ["t2", "t3"]).await;
+    tokio::time::sleep(A_MOMENT).await;
+    assert_eq!((*server.asked.lock().unwrap(), talk.all().len(), relay.got.lock().unwrap().tickets.len()), (3, 2, 1), "and then it is quiet, on one connection");
+    sender.wants_another();
+    until("one more", || talk.all() == ["t2", "t3", "t4"]).await;
+    assert!(events.lock().unwrap().is_empty(), "nothing to tell");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_no_to_something_else_leaves_the_ticket_that_is_still_good() {
+    let relay = Relay::start(vec![Does::Listens]).await;
+    let (talk, server) = (Arc::<Newer>::default(), slow(&relay, |n| (n == 2).then_some(NoTicket::Never)));
+    server.may_go.add_permits(100);
+    let (sender, events) = sender_with(server.tickets.clone(), talk.clone(), quick());
+    let recording = Recording::start();
+    recording.listen(Channel::Mic, Some(&sender));
+    until("the connection", || relay.got.lock().unwrap().tickets.len() == 1).await;
+    sender.wants_another();
+    server.was_asked(2).await;
+    tokio::time::sleep(A_MOMENT).await;
+    assert_eq!(*server.asked.lock().unwrap(), 2, "a no is not asked again and again");
+    play(&recording, (0..100).map(|n| chunk(Channel::Mic, n * PACKET, PACKET, nanos(n * PACKET))).collect()).await;
+    until("the sound", || relay.got.lock().unwrap().raw >= 8).await;
+    // The next pick is a new question.
+    sender.wants_another();
+    until("the newest", || talk.all() == ["t3"]).await;
+    assert_eq!((relay.got.lock().unwrap().closed, relay.got.lock().unwrap().tickets.len()), (None, 1));
+    assert!(events.lock().unwrap().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn what_is_wanted_while_a_no_is_on_its_way_is_a_new_question() {
+    let relay = Relay::start(vec![Does::Listens]).await;
+    let (talk, server) = (Arc::<Newer>::default(), slow(&relay, |n| (n == 2).then_some(NoTicket::Never)));
+    server.may_go.add_permits(1);
+    let (sender, events) = sender_with(server.tickets.clone(), talk.clone(), quick());
+    until("the connection", || relay.got.lock().unwrap().tickets.len() == 1).await;
+    sender.wants_another();
+    server.was_asked(2).await;
+    sender.wants_another();
+    // The sender has seen it before the no comes.
+    tokio::time::sleep(A_MOMENT).await;
+    server.may_go.add_permits(100);
+    until("the newest", || talk.all() == ["t3"]).await;
+    tokio::time::sleep(A_MOMENT).await;
+    assert_eq!(*server.asked.lock().unwrap(), 3, "once");
+    assert!(events.lock().unwrap().is_empty());
+}
+
+/// The question that was on its way goes with the connection.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn what_was_asked_for_when_the_connection_broke_is_asked_for_on_the_next_one() {
+    let relay = Relay::start(vec![Does::Dies(1), Does::Listens]).await;
+    let (talk, server) = (Arc::<Newer>::default(), slow(&relay, |_| None));
+    server.may_go.add_permits(1);
+    let (sender, _events) = sender_with(server.tickets.clone(), talk.clone(), quick());
+    let recording = Recording::start();
+    recording.listen(Channel::Mic, Some(&sender));
+    until("the connection", || relay.got.lock().unwrap().tickets.len() == 1).await;
+    sender.wants_another();
+    server.was_asked(2).await;
+    play(&recording, (0..100).map(|n| chunk(Channel::Mic, n * PACKET, PACKET, nanos(n * PACKET))).collect()).await;
+    until("the next connection", || relay.got.lock().unwrap().tickets.len() == 2).await;
+    server.may_go.add_permits(100);
+    until("the newest", || talk.all() == ["t3"]).await;
+}
+
+/// A relay that was away hears of it as soon as it is back, though the ticket it is opened with is still good.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn what_was_wanted_while_the_relay_was_away_comes_when_it_is_back() {
+    let relay = Relay::start(vec![Does::Away, Does::Away, Does::Away, Does::Listens]).await;
+    let (talk, server) = (Arc::<Newer>::default(), slow(&relay, |_| None));
+    server.may_go.add_permits(100);
+    let (sender, _events) = sender_with(server.tickets.clone(), talk.clone(), quick());
+    until("the first try", || !relay.got.lock().unwrap().tickets.is_empty()).await;
+    sender.wants_another();
+    until("the newest", || !talk.all().is_empty()).await;
+    tokio::time::sleep(A_MOMENT).await;
+    assert_eq!((talk.all(), relay.got.lock().unwrap().tickets.len()), (vec!["t2".to_string()], 4));
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_relay_that_refuses_the_call_ends_it_for_good() {
     let over = EndReason::GaveUp("The relay has ended this call.".into());
@@ -891,6 +1055,7 @@ async fn a_server_that_says_no_ends_it_and_one_that_cannot_say_is_asked_again() 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_ticket_of_a_call_is_asked_for_and_read() {
     use desktop_lib::hearing::app::ticket;
+    use desktop_lib::madad::call::Person;
     use desktop_lib::net::api::ApiClient;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
@@ -912,7 +1077,7 @@ async fn the_ticket_of_a_call_is_asked_for_and_read() {
         });
         common::init_tls();
         let api = ApiClient::new(&base, &[], Some("device-token".into())).unwrap();
-        let answer = ticket(&api, "s-1", vec!["pin".into()]).await;
+        let answer = ticket(&api, "s-1", &Person::AsBefore, vec!["pin".into()]).await;
         (served.await.unwrap(), answer)
     }
     let (request, answer) = asked(200, r#"{"url": "wss://relay.example.com/v1/call", "token": "t1", "expires_at": "2026-12-25T12:15:00+00:00", "rights": ["ear2"]}"#).await;
@@ -927,5 +1092,5 @@ async fn the_ticket_of_a_call_is_asked_for_and_read() {
         assert_eq!(asked(status, body).await.1, Err(NoTicket::Later), "{status}");
     }
     let nobody = ApiClient::new("http://127.0.0.1:1", &[], Some("t".into())).unwrap();
-    assert_eq!(ticket(&nobody, "s-1", vec![]).await, Err(NoTicket::Later));
+    assert_eq!(ticket(&nobody, "s-1", &Person::AsBefore, vec![]).await, Err(NoTicket::Later));
 }

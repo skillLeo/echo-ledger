@@ -97,6 +97,7 @@ final class Text
             if (str_ends_with($word, '.')) {
                 $word = substr($word, 0, -1); // د.إ. and د.إ, a.m. and a.m
             }
+            $word = AsHeard::usual($word, $lang); // ڈیرہمز
             $out[] = new Token($raw, $word, $start, $end, $gap, preg_match('/[A-Za-z]/', $raw) === 1);
             $lastByte = $byte + strlen($raw);
             $lastChar = $end;

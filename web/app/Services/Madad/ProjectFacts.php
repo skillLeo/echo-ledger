@@ -872,9 +872,10 @@ final class ProjectFacts
      * @param  CaptureSession  $recording  its whole row, as it is filed now
      * @param  string|null  $until  as `at` stands in the lines
      * @param  (Closure(string): bool)|null  $in  asked with the id of a file; null: in all of them
+     * @param  string|null  $only  the id of version 1 of one agreement; null: of every one
      * @return array{id: string, version: int}|null the last of what it had agreed itself, also when it was taken back before
      */
-    public static function takeBackOfCall(CaptureSession $recording, ?string $until = null, ?Closure $in = null): ?array
+    public static function takeBackOfCall(CaptureSession $recording, ?string $until = null, ?Closure $in = null, ?string $only = null): ?array
     {
         $row = $recording->getAttributes();
         if (! isset($row['id'], $row['workspace_id'], $row['user_id'], $row['created_at']) || ! array_key_exists('client_id', $row)) {
@@ -882,7 +883,7 @@ final class ProjectFacts
         }
         [$workspaceId, $userId] = [(int) $recording->workspace_id, (int) $recording->user_id];
 
-        return DB::transaction(function () use ($recording, $until, $in, $workspaceId, $userId): ?array {
+        return DB::transaction(function () use ($recording, $until, $in, $only, $workspaceId, $userId): ?array {
             foreach (['workspaces' => $workspaceId, 'users' => $userId] as $table => $id) {
                 DB::table($table)->where('id', $id)->sharedLock()->value('id');
             }
@@ -894,7 +895,7 @@ final class ProjectFacts
             $agreed = [];
             foreach ($rows->pluck('client_id')->unique()->all() as $file) {
                 $door = new self($file, $workspaceId, $userId);
-                $agreed = [...$agreed, ...$door->saving(fn (): array => $door->takeOut($recording, $until))];
+                $agreed = [...$agreed, ...$door->saving(fn (): array => $door->takeOut($recording, $until, $only))];
             }
             usort($agreed, static fn (array $one, array $other): int => $other['lines']['at'] <=> $one['lines']['at']);
 
@@ -908,7 +909,7 @@ final class ProjectFacts
      *
      * @return list<AgreementRow> what the call had agreed itself
      */
-    private function takeOut(CaptureSession $call, ?string $until): array
+    private function takeOut(CaptureSession $call, ?string $until, ?string $only): array
     {
         $roots = [];
         foreach ($this->agreements() as $version) {
@@ -919,7 +920,7 @@ final class ProjectFacts
             }
         }
         $agreed = [];
-        foreach ($roots as $root => $versions) {
+        foreach ($only === null ? $roots : array_intersect_key($roots, [$only => true]) as $root => $versions) {
             ksort($versions);
             $back = [];
             $inTime = true; // a version that carries a point on has it from the call's own one before it

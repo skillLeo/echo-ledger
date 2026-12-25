@@ -34,8 +34,12 @@ export class Sentences {
   }
   /** The sentence that ends for `stream` at `at`. */
   ends(stream, at) {
-    if (this.#last && this.#last.stream !== stream && at - this.#last.at < TOGETHER_MS) return this.#last.number;
-    this.#last = { stream, at, number: this.#next };
+    // A stream that ended this one already is at the next: sound that comes in one piece after a pause ends many at once.
+    if (this.#last && !this.#last.ended.has(stream) && at - this.#last.at < TOGETHER_MS) {
+      this.#last.ended.add(stream);
+      return this.#last.number;
+    }
+    this.#last = { ended: new Set([stream]), at, number: this.#next };
     this.#next += 1;
     return this.#last.number;
   }
