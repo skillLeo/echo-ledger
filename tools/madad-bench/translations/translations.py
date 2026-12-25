@@ -1,7 +1,7 @@
 """How many translations say the same as the speaker? Two judges read every line without knowing who translated it, a third one reads only the lines
 where they disagree, and the shared reader counts the key facts beside them.
 
-    python3 translations.py test JOB [--set hard]                        packets with known answers: they test the judges
+    python3 translations.py test JOB [--set hard|money]                  packets with known answers: they test the judges
     python3 translations.py packets JOB rows.jsonl [more.jsonl]          packets with real translations
     python3 translations.py answers JOB --judges NAME [--company X] FILE...   takes answers in; makes packets for the third judge, or the result
     python3 translations.py line JOB                                     the line for the table of rounds
@@ -14,10 +14,11 @@ One row of rows.jsonl:
      "words": "true" or "heard", "sound": "computer voices"}
 words says what the translator was given: the true words, or the words an engine had heard. The judge always sees the true words, so mishearing counts
 against the second number and never against the first. sound is needed with "heard". facts may be left out. An empty translation is "missing"; nobody
-has to read it.
+has to read it. A sentence counts once for an engine, however often it stands there. When its translations differ, the worst one counts.
 
-The judges are tested first. A direction shows no number until the same judges found 95 of 100 wrong lines and called at most 5 of 100 right ones wrong,
-in every set of known lines they were given: known_lines.txt, and known_lines_hard.txt with longer lines, smaller shifts and right lines that look wrong."""
+The judges are tested first. A direction shows no number until the same judges have taken every set of known lines, and in each of them found 95 of 100
+wrong lines and called at most 5 of 100 right ones wrong: known_lines.txt; known_lines_hard.txt, with longer lines, smaller shifts and right lines that
+look wrong; known_lines_money.txt, with two prices in two coins, which can change places without a wrong number."""
 from __future__ import annotations
 
 import argparse
@@ -26,6 +27,7 @@ import json
 import random
 import re
 import sys
+import unicodedata
 from collections import Counter, defaultdict
 from math import ceil, comb
 from pathlib import Path
@@ -41,7 +43,8 @@ THIRD = dict(zip(WAYS, (0, 1, 1, 2, 0, 2)))              # which third of the kn
 WORDS = ("same", "small", "missing", "wrong")            # from good to bad; the first two are right
 RIGHT = WORDS[:2]
 SIZE, FOUND, FALSE = 40, 95.0, 5.0
-SETS = {"first": "known_lines.txt", "hard": "known_lines_hard.txt"}
+SETS = {"first": "known_lines.txt", "hard": "known_lines_hard.txt", "money": "known_lines_money.txt"}
+AMONG = ("who", "name")                                  # nine lines about two prices would tell a judge what to look for: they stand among these of the first set
 WRITTEN = "written sentences"
 
 
@@ -96,9 +99,9 @@ def known(which: str = "first") -> list[dict]:
 
 def test_rows(which: str = "first") -> list[dict]:
     """Every known line once in every direction. First set: a third is wrong, another third in each direction with the same goal, every kind of mistake
-    alike; from the right ones the clumsy version is taken when there is one, else the second wording in every other line. Hard set: a sentence has only
-    one translation in each language, so the file itself says whether it is right."""
-    rows, seen = [], Counter()
+    alike; from the right ones the clumsy version is taken when there is one, else the second wording in every other line. The other sets: a sentence has
+    only one translation in each language, so the file itself says whether it is right."""
+    rows, seen = [r for r in test_rows() if r["kind"] in AMONG] if which == "money" else [], Counter()
     for s in known(which):
         at = seen[s["kind"]]
         seen[s["kind"]] += 1
@@ -314,15 +317,31 @@ def judged(rows: list[dict]) -> dict:
 
 
 # ---------------------------------------------------------------- the translators
+def sentence(row: dict) -> str:
+    """What was said, so that a space, a full stop or a capital makes no new sentence of it."""
+    return " ".join(unicodedata.normalize("NFKC", row["said"]).casefold().split()).strip(" .,!?؟،۔")
+
+
+def once(rows: list[dict]) -> list[dict]:
+    """Every sentence once: the same line three hundred times is one line, and proves no more than one. The worst translation of it counts."""
+    bad = lambda r: (WORDS.index(r["verdict"]), len(r["check"]["wrong"]) + len(r["check"]["added"]) if "check" in r else 0)
+    out = {}
+    for r in rows:
+        s = sentence(r)
+        out[s] = max(out.get(s, r), r, key=bad)
+    return list(out.values())
+
+
 def counted(rows: list[dict]) -> list[dict]:
     groups = defaultdict(list)
     for r in rows:
         groups[r["engine"], r["company"], r["words"], r["sound"], f"{r['from']}-{r['to']}"].append(r)
     out = []
-    for (engine, company, words, sound, way), rs in sorted(groups.items(), key=lambda g: (g[0][:4], WAYS.index(g[0][4]))):
+    for (engine, company, words, sound, way), every in sorted(groups.items(), key=lambda g: (g[0][:4], WAYS.index(g[0][4]))):
+        rs = once(every)
         n, checks = Counter(r["verdict"] for r in rs), [r["check"] for r in rs if "check" in r]
         said = sum(c["facts"] for c in checks)
-        out.append({"engine": engine, "company": company, "words": words, "sound": sound, "way": way, "right": rate(sum(n[w] for w in RIGHT), len(rs)), **{w: n[w] for w in WORDS},
+        out.append({"engine": engine, "company": company, "words": words, "sound": sound, "way": way, "the same sentence again": len(every) - len(rs), "right": rate(sum(n[w] for w in RIGHT), len(rs)), **{w: n[w] for w in WORDS},
                     "key facts right": rate(said - sum(len(c["wrong"]) for c in checks), said), "key facts added": sum(len(c["added"]) for c in checks),
                     "right for the judges, a key fact wrong for the reader": sum(r["verdict"] in RIGHT and bool(r["check"]["wrong"] or r["check"]["added"]) for r in rs if "check" in r)})
     return out
@@ -336,7 +355,7 @@ def line(result: dict, tested: dict | None) -> str:
         what = "the true words" if g["words"] == "true" else "the heard words"
         head = f"{g['way']}, {g['engine']}, {what}, {g['sound']}: "
         if g["way"] not in known_ways or not known_ways[g["way"]]["passed"]:
-            out.append(head + "no number, these judges have not passed their own test for this direction")
+            out.append(head + "no number, these judges have not passed every set of known lines for this direction")
         elif "?" in (g["company"], result["judges' company"]):
             out.append(head + "no number, nobody wrote down which company made the translation and which one the judges")
         elif g["company"] == result["judges' company"]:
@@ -360,6 +379,7 @@ def table(result: dict) -> str:
     for g in result["ways"]:
         out.append(f"| {g['way']} | {g['engine']} | {g['words']} words | {g['sound']} | {say(g['right'])} | {g['small']} | {g['missing']} | {g['wrong']} | {say(g['key facts right'])} | {g['key facts added']} | "
                    f"{g['right for the judges, a key fact wrong for the reader']} |")
+    out += [f"{g['way']}, {g['engine']}, {g['words']} words: {g['the same sentence again']} rows with a sentence that is there already; it counts once" for g in result["ways"] if g["the same sentence again"]]
     return "\n".join(out)
 
 
@@ -368,10 +388,10 @@ def book(job: Path) -> Path:
     return job.resolve().parent / "judges.json"
 
 
-def passed(tests: dict | None) -> dict | None:
-    """All the tests one kind of judge has taken, as one: a direction is passed when every test of it is."""
-    ways = [(way, w["passed"]) for one in (tests or {}).values() for way, w in one["ways"].items()]
-    return {"ways": {way: {"passed": all(ok for x, ok in ways if x == way)} for way, _ in ways}} if ways else None
+def passed(tests: dict | None) -> dict:
+    """A direction is passed when these judges have taken every set of known lines and passed it there. A set nobody gave them is not passed."""
+    ways = [(tests or {}).get(name, {}).get("ways", {}) for name in SETS]
+    return {"ways": {way: {"passed": all(w.get(way, {}).get("passed", False) for w in ways)} for way in WAYS}}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -408,7 +428,7 @@ def main(argv: list[str] | None = None) -> int:
         if result["test"]:
             raise SystemExit("this job tested the judges; it says nothing about a translator")
         b = book(a.job)
-        print(line(result, passed(json.loads(b.read_text(encoding="utf-8")).get(result["judges"])) if b.exists() else None))
+        print(line(result, passed(json.loads(b.read_text(encoding="utf-8")).get(result["judges"]) if b.exists() else None)))
     return 0
 
 

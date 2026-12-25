@@ -6,6 +6,8 @@ import re
 import tempfile
 import unittest
 from collections import Counter
+from contextlib import redirect_stdout
+from io import StringIO
 from pathlib import Path
 
 import facts
@@ -97,6 +99,30 @@ class TheKnownLines(unittest.TestCase):
         said = [s[lang]["="][0] for which in t.SETS for s in t.known(which) for lang in t.LANG]
         self.assertEqual([x for x, n in Counter(said).items() if n > 1], [])
 
+    def test_two_prices_change_places_in_every_direction(self):
+        """Three lines are right, in three the prices changed places, in three one price or one coin is wrong."""
+        lines = t.known("money")
+        for s in lines:
+            self.assertEqual(sorted(len(s[lang]["+"]) - len(s[lang]["-"]) for lang in t.LANG), [-1, -1, 1], s["id"])
+            self.assertEqual({len({*s[lang]["="], *s[lang]["+"], *s[lang]["-"]}) for lang in t.LANG}, {2}, s["id"])
+            self.assertEqual((len(s["facts"]), len({unit for _, _, unit in s["facts"]})), (2, 2), s["id"])
+        for lang in t.LANG:
+            self.assertEqual((len(lines), sum(bool(s[lang]["+"]) for s in lines)), (9, 3), lang)
+        # the prices have changed places: the same words in another order. In the English of 207 only the two coins have
+        over = lambda s, lang: s[lang]["-"] and Counter(re.findall(r"\w+", s[lang]["-"][0])) == Counter(re.findall(r"\w+", s[lang]["="][0]))
+        self.assertEqual({lang: sum(bool(over(s, lang)) for s in lines) for lang in t.LANG}, {"ar": 3, "ur": 3, "en": 4})
+        rows = t.test_rows("money")
+        for way in t.WAYS:
+            mine = [r for r in rows if f"{r['from']}-{r['to']}" == way]
+            self.assertEqual((len(mine), Counter((r["kind"] == "two-prices", r["truth"] == "wrong") for r in mine)), (27, {(True, True): 6, (True, False): 3, (False, True): 6, (False, False): 12}))
+
+    @needs_the_rules
+    def test_only_a_judge_sees_prices_that_changed_places(self):
+        rows = [r for r in t.test_rows("money") if r["kind"] == "two-prices"]
+        seen = Counter((r["to"], bool(facts.check(r["facts"], r["translation"], r["to"])["wrong"])) for r in rows if r["truth"] == "wrong")
+        self.assertEqual(seen, {(to, found): 6 for to in t.LANG for found in (True, False)})
+        self.assertEqual([r["translation"] for r in rows if r["truth"] != "wrong" and any(facts.check(r["facts"], r["translation"], r["to"])[k] for k in ("wrong", "added"))], [])
+
     def test_the_rule_does_not_give_the_answers(self):
         """An example of the rule that is also a known line would test whether a judge can read, not whether he can judge."""
         rule = (t.HERE / "RULE.md").read_text(encoding="utf-8")
@@ -129,6 +155,9 @@ class Packets(Job):
         t.start(self.d / "c", t.test_rows("hard"), "hard")
         self.assertEqual(head("a"), head("c"))
         self.assertEqual(len(list((self.d / "c/packets").iterdir())), 18)
+        t.start(self.d / "d", t.test_rows("money"), "money")
+        self.assertEqual(head("a"), head("d"))
+        self.assertEqual(len(list((self.d / "d/packets").iterdir())), 6)
 
     def test_a_job_is_never_written_over(self):
         t.start(self.d / "a", lines(("who",)), None)
@@ -227,11 +256,36 @@ class TheJudgesAreJudged(Job):
         self.assertEqual({(x["passed"], x["wrong ones found"]["of 100"], x["right ones called wrong"]["count"]) for x in r["ways"].values()}, {(True, 100.0, 0)})
         self.assertEqual(sum(len(x["wait for a native speaker"]) for x in r["ways"].values()), sum(not x["sure"] for x in rows))
 
-    def test_every_test_has_to_be_passed(self):
-        way = lambda ok: {"ways": {"ar-en": {"passed": ok}, "ar-ur": {"passed": True}}}
-        self.assertIsNone(t.passed(None))
-        self.assertEqual(t.passed({"first": way(True), "hard": way(False)}), {"ways": {"ar-en": {"passed": False}, "ar-ur": {"passed": True}}})
-        self.assertEqual(t.passed({"first": way(True)}), way(True))
+    def test_every_set_has_to_be_taken_and_passed(self):
+        way = lambda ok: {"ways": {w: {"passed": ok or w != "ar-en"} for w in t.WAYS}}
+        ways = lambda tests: {w for w, x in t.passed(tests)["ways"].items() if x["passed"]}
+        everything = {name: way(True) for name in t.SETS}
+        self.assertEqual(ways(everything), set(t.WAYS))
+        self.assertEqual(ways(None), set())
+        for name in t.SETS:
+            self.assertEqual(ways({k: v for k, v in everything.items() if k != name}), set())              # one set was never given to them
+            self.assertEqual(ways({**everything, name: way(False)}), set(t.WAYS) - {"ar-en"})
+
+    def test_the_command_shows_no_number_before_every_set_is_passed(self):
+        """The whole way with the command itself, one set after the other."""
+        def job(*start):
+            with redirect_stdout(StringIO()):
+                t.main(start)
+                for k in (1, 2):
+                    for p in (Path(start[1]) / "packets").glob("*.md"):
+                        (self.d / f"{p.stem}.{k}.jsonl").write_text(judge(p.read_text(encoding="utf-8"), lambda *p: known.get(p, "same")), encoding="utf-8")
+                t.main(["answers", start[1], *(str(self.d / f"{p.stem}.{k}.jsonl") for p in (Path(start[1]) / "packets").glob("*.md") for k in (1, 2)), "--judges", "J", "--company", "B"])
+        known = {t.pair(r): r["truth"] for which in t.SETS for r in t.test_rows(which)}
+        rows = self.d / "rows.jsonl"
+        rows.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in lines(("who",))), encoding="utf-8")
+        job("packets", str(self.d / "real"), str(rows))
+        for which in ("none", *t.SETS):
+            if which != "none":
+                job("test", str(self.d / which), "--set", which)
+            out = StringIO()
+            with redirect_stdout(out):
+                t.main(["line", str(self.d / "real")])
+            self.assertEqual(out.getvalue().count(" of 100 "), 6 if which == list(t.SETS)[-1] else 0, which)
 
 
 class TheTranslators(Job):
@@ -279,6 +333,25 @@ class TheTranslators(Job):
         wrong = {t.pair(r) for r in rows if r["words"] == "heard"}
         r = self.ask("j", rows, lambda r: "wrong" if t.pair(r) in wrong else "same")
         self.assertEqual({(g["words"], g["right"]["of 100"]) for g in r["ways"]}, {("true", 100.0), ("heard", 0.0)})
+
+
+    def test_a_sentence_counts_once_however_often_it_stands_there(self):
+        one = [r for r in lines(("who",)) if (r["from"], r["to"]) == ("ar", "en")]
+        rows = one[:1] * 300 + [{**one[0], "said": f" {one[0]['said'].rstrip('.')} "}]
+        g, = self.ask("j", rows, lambda r: "same")["ways"]
+        self.assertEqual((g["right"], g["the same sentence again"]), ({"of 100": 100.0, "count": 1, "of": 1, "range": [2.5, 100.0]}, 300))
+        self.assertIn("300 rows with a sentence that is there already", t.table({"test": None, "ways": [g]}))
+        g, = self.ask("k", one, lambda r: "same")["ways"]
+        self.assertEqual((g["right"]["of"], g["the same sentence again"]), (9, 0))
+
+    def test_of_two_translations_of_one_sentence_the_worst_one_counts(self):
+        one = next(r for r in lines(("who",)) if (r["from"], r["to"]) == ("ar", "en"))
+        other = {**one, "translation": one["translation"] + " x"}
+        for rows in ([one, other], [other, one]):
+            g, = self.ask(f"j{rows[0] is one}", rows, lambda r: "wrong" if r is other else "same")["ways"]
+            self.assertEqual((g["right"]["count"], g["right"]["of"], g["wrong"]), (0, 1, 1))
+        g = self.ask("k", [one, {**other, "engine": "another"}], lambda r: "wrong" if r is not one else "same")["ways"]
+        self.assertEqual(sorted((x["engine"], x["right"]["count"], x["right"]["of"]) for x in g), [("another", 0, 1), ("pretend", 1, 1)])       # each engine for itself
 
 
 class TheLine(Job):
