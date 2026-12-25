@@ -6433,7 +6433,7 @@ Request link</span>
                         x-data="filamentFormButton"
         x-bind:class="{ 'fi-processing': isProcessing }"
         x-bind:aria-busy="isProcessing"
-        class="fi-color fi-color-primary fi-bg-color-600 hover:fi-bg-color-500 dark:fi-bg-color-600 dark:hover:fi-bg-color-500 fi-text-color-50 hover:fi-text-color-50 dark:fi-text-color-50 dark:hover:fi-text-color-50 fi-btn fi-size-md" type="submit" wire:loading.attr="disabled" wire:loading.class="fi-disabled" wire:loading.class.delay.default="fi-loading" wire:target="send" x-bind:aria-disabled="isProcessing || isLoading || isDisabled"
+        class="fi-color fi-color-primary fi-bg-color-600 hover:fi-bg-color-500 dark:fi-bg-color-600 dark:hover:fi-bg-color-500 fi-text-color-50 hover:fi-text-color-50 dark:fi-text-color-50 dark:hover:fi-text-color-50 fi-btn fi-size-md" form="el-send-feedback-form" type="submit" wire:loading.attr="disabled" wire:loading.class="fi-disabled" wire:loading.class.delay.default="fi-loading" wire:target="send" x-bind:aria-disabled="isProcessing || isLoading || isDisabled"
 >
     <!--[if BLOCK]><![endif]-->        <!--[if BLOCK]><![endif]-->            <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" class="fi-icon fi-loading-indicator fi-size-md fi-loading-indicator-default"></svg>
         <!--[if ENDBLOCK]><![endif]-->

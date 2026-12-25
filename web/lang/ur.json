@@ -3767,7 +3767,7 @@
     "Notify me when ready": "تیار ہونے پر مجھے بتائیں",
     "Original from the engine": "انجن کا اصل متن",
     "Find and replace or vocabulary": "ڈھونڈیں اور بدلیں یا الفاظ کی فہرست",
-    "Original restored": "اصل واپس لایا گیا",
+    "Original restored": "اصل متن واپس لایا گیا",
     "by :name": ":name کی طرف سے",
     "This transcript has not been edited. Edits, find and replace and vocabulary corrections appear here, and the original can always be restored.": "اس ٹرانسکرپٹ میں کوئی ترمیم نہیں کی گئی۔ ترامیم، “ڈھونڈیں اور بدلیں” اور الفاظ کی فہرست والی درستیاں یہاں نظر آتی ہیں، اور اصل کو ہمیشہ واپس لایا جا سکتا ہے۔",
     "Show :name's recordings": ":name کی ریکارڈنگز دکھائیں",
@@ -3818,5 +3818,7 @@
     "This message was already sent.": "یہ پیغام پہلے ہی بھیجا جا چکا ہے۔",
     "Link not available": "لنک دستیاب نہیں",
     "This link is no longer available": "یہ لنک اب دستیاب نہیں",
-    "It may have expired or been removed. Ask the person who shared it for a new link.": "ہو سکتا ہے اس کی مدت ختم ہو گئی ہو یا اسے ہٹا دیا گیا ہو۔ جس نے اسے شیئر کیا ہے اس سے نیا لنک مانگیں۔"
+    "It may have expired or been removed. Ask the person who shared it for a new link.": "ہو سکتا ہے اس کی مدت ختم ہو گئی ہو یا اسے ہٹا دیا گیا ہو۔ جس نے اسے شیئر کیا ہے اس سے نیا لنک مانگیں۔",
+    "Writing the summary. This updates by itself.": "خلاصہ لکھا جا رہا ہے۔ یہ خود اپ ڈیٹ ہو جائے گا۔",
+    "Change icon": "آئیکن بدلیں"
 }

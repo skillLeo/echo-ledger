@@ -6,7 +6,11 @@
 import { Toast } from "../components";
 import { lineDir, t, useLanguage } from "../../i18n";
 
-export type AppMessage = { id: number; text: string; error: boolean; onOpen?: () => void };
+export type AppMessage = {
+  id: number; text: string; error: boolean; onOpen?: () => void;
+  /** One action on the message (Undo after a label is deleted, labels_v2): pressing it runs it and closes the message. */
+  action?: { label: string; run: () => void };
+};
 
 export function AppToastV2({ message, onClose, duration }: {
   /** The message on screen, or none. */
@@ -19,7 +23,8 @@ export function AppToastV2({ message, onClose, duration }: {
   const toast = (m: AppMessage) => (
     <div className="el-app-toast__item" data-testid="app-toast" key={m.id}>
       <Toast message={m.onOpen ? <button type="button" className="el-toast__open" dir={lineDir(t(m.text))} onClick={() => { m.onOpen!(); onClose(); }}>{t(m.text)}</button> : t(m.text)}
-        undo={false} error={m.error} onClose={onClose} duration={duration(m)} />
+        actionLabel={m.action?.label} onAction={m.action?.run} undo={!!m.action && m.action.label === t("Undo")}
+        error={m.error} onClose={onClose} duration={duration(m)} />
     </div>
   );
   return (

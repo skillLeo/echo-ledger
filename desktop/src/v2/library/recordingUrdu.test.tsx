@@ -188,7 +188,7 @@ describe("the recording page in Urdu", () => {
     expect(screen.getByText("ٹرانسکرپٹ بن رہا ہے…")).toBeInTheDocument();
     const empty = screen.getByRole("heading", { name: "ٹرانسکرپٹ بن رہا ہے" }).parentElement as HTMLElement;
     expect(empty).toHaveTextContent(`ٹرانسکرپٹ بن رہا ہے… ${iso(3)} میں سے حصہ ${iso(2)} · تقریباً ${iso("40 s")} باقی`);
-    fireEvent.click(screen.getByRole("button", { name: "تیار ہونے پر اطلاع دیں" }));
+    fireEvent.click(screen.getByRole("button", { name: "تیار ہونے پر مجھے بتائیں" }));
     await act(flushAsync);
     expect(callsOf("notify_when_ready")).toEqual([{ sessionId: "bilal" }]);
     expect(screen.getByText("تیار ہونے پر آپ کو اطلاع ملے گی۔")).toHaveAttribute("role", "status");
