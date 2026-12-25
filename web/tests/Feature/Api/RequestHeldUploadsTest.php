@@ -228,6 +228,24 @@ it('holds room for a file still coming only as its bytes come, and checks each c
         ->and(app(RecordingFiles::class)->namesIn(RequestUpload::query()->findOrFail($second->json('upload_id'))->partsDirectory()))->toBe([]);
 });
 
+it('keeps a finished file only while the storage still has room for it as it is kept', function () {
+    $doc = str_repeat('Scope of work. ', 40_000);
+    Plan::personal()->update(['storage_bytes' => strlen($doc) + 1000]);
+    $start = heldStart($this, $doc, 'scope.txt')->assertCreated();
+    foreach ($start->json('missing_chunks') as $index) {
+        heldChunk($this, $start, $doc, $index)->assertOk();
+    }
+
+    // The room went meanwhile (another file kept at the same moment, say): this one is refused and nothing is kept.
+    Plan::personal()->update(['storage_bytes' => strlen($doc) - 1]);
+    $this->withHeaders([RequestSends::HEADER => $this->sendToken])->postJson($this->path.'/files/'.$start->json('upload_id').'/complete')
+        ->assertStatus(507)->assertJsonPath('code', 'storage_full');
+    $upload = RequestUpload::query()->sole();
+    expect($upload)->status->toBe('refused')->path->toBeNull()
+        ->and(app(RecordingFiles::class)->namesIn($upload->partsDirectory()))->toBe([])
+        ->and(app(RecordingFiles::class)->disk()->allFiles('request-held'))->toBe([]);
+});
+
 it('counts a held file in the link\'s files and leaves the files page of a link without the flag as it was', function () {
     heldSend($this, 'Scope of work', 'scope.txt')->assertOk();
     expect(RequestUpload::query()->where('status', 'ready')->count())->toBe(1);

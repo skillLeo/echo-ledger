@@ -390,13 +390,30 @@ final class RequestLinks
             $this->assemble($upload, $plain);
             $mime = $this->heldType($upload, $plain);
             $path = 'request-held/'.$upload->request_link_id.'/'.$upload->id.'.elr';
+            $link = $upload->link;
             try {
                 $files->encryptInto($plain, $path, $upload->id);
+                // Kept only if it still fits, one at a time in the workspace as start() runs: chunks sent at once each
+                // pass their own check (chunk()), but what is kept never passes the plan's storage.
+                $kept = DB::transaction(function () use ($link, $upload, $path, $mime): bool {
+                    Workspace::query()->whereKey($link->workspace_id)->lockForUpdate()->first();
+                    try {
+                        $this->assertRoom($link, 0);
+                    } catch (ApiError) {
+                        return false;
+                    }
+                    $upload->update(['path' => $path, 'mime' => $mime, 'status' => 'ready']);
+
+                    return true;
+                });
             } catch (Throwable $e) {
                 $files->erase($path);
                 throw $e;
             }
-            $upload->update(['path' => $path, 'mime' => $mime, 'status' => 'ready']);
+            if (! $kept) {
+                $files->erase($path);
+                $this->refuse($upload, 'This link cannot take more files right now.', 507, 'storage_full');
+            }
         } finally {
             @unlink($plain);
         }
