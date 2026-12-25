@@ -11,8 +11,8 @@ tells|en|Sorry, we can't finish it.
 other|en|When can we finish it?
 other|en|Can we keep it?
 
-@ we cannot travel in march
-tells|en|We can't travel in March.
+@ we cannot travel in summer
+tells|en|We can't travel in summer.
 tells|en|We can’t travel with you.
 other|en|We can travel with you.
 

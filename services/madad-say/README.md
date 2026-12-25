@@ -1,7 +1,7 @@
 # madad-say
 
-What our user can say while a warning card is open, and the check that every sentence passes before it is shown. The
-finished sentences are for the moments in which no better one is there: the answer came late, did not come at all, or
+What our user can say while a warning card is open, what he reads aloud before both sides say yes, and the check that every
+sentence passes before it is shown. The finished sentences are for the moments in which no better one is there: the answer came late, did not come at all, or
 failed the check. Languages: English, Arabic that every Arab understands, and Urdu, each with its meaning in the
 language our user reads.
 
@@ -32,11 +32,30 @@ let shown = check(&say, &allowed, &rules);
 `Sentence::from_table` is only for such a sentence, never for words that a model wrote; its meaning must come from the table too.
 Everything else goes in with `Sentence::new`.
 
+### The read back
+
+```rust
+let back = read_back(&points, speak, read, today, &rules);
+```
+
+`points` are the frozen points of the deal, each with `item_id`, `topic` and `value` (`ReadBack.points` of `madad-agreed`). The text
+says every point in one sentence of at most twelve words and ends with one question: "Let me read it back. The website is 5,000
+riyals. The mobile app is not included. Is that right?" It comes already checked (`back.say`), with all `rules` of the person.
+
+**A yes covers `back.said` and nothing else.** Every other point is in `back.left_out` with the reason, and must not wait for that yes:
+
+- `More`: six points are said at once. Ask again with the rest.
+- `Unclear`: no name, a name with a number in it, two things with one name, a value that cannot be said ("tomorrow", a money
+  nobody here knows), or languages that contradict each other ("Included" and غير مشمول).
+- `Private`: it would tell a rule of the person. Only our own user may see this reason: whoever else learns it knows that there
+  is a rule.
+
 ## Modules
 
 | Module | What it does |
 |---|---|
 | `ready` | The finished sentences of a card, best first (`ready`), and those for "inshallah" without a day (`soft_yes`). |
+| `read_back` | What our user reads aloud before both sides say yes (`read_back`). |
 | `check` | 28 guards, one after the other, on the sentence and on its meaning, and then both against each other (`check`). The answer is `Checked` or a fixed word (`Reason`), never a piece of the sentence. |
 | `allowed` | What one sentence may say: the values, days and names of a card, each with its part in the deal (`Allowed`, `Part`). |
 | `view` | A sentence as the check sees it: words, values, things, every "not", and what stands beside what. |
@@ -50,11 +69,11 @@ Numbers, dates and every "not" are read by `madad-core`. What a finished sentenc
 ## The tables
 
 - `data/sentences.json`: every sentence and every word that code puts into it. `when` says for which cards a row is, `!` is
-  "not". `needs_native_check` lists the languages that no native speaker has read yet: take a language out when one has.
+  "not". `read_back` has the words around each kind of point. `needs_native_check` lists the languages that no native speaker has read yet: take a language out when one has.
 - `data/words.json`: every word the check looks for, as phrases. `a|b` is a or b, `word*` has any ending, `_` stands for up
   to three words and `__` for up to twelve.
 
-`cargo run --example sentences` prints every sentence for the made-up cards, `cargo run --example sentences ar` only the
+`cargo run --example sentences` prints every sentence for the made-up cards and the read back of the made-up deals, `cargo run --example sentences ar` only the
 Arabic ones. A change of a word is a change of the table, never of the code.
 
 ## Rules the code keeps
@@ -74,6 +93,8 @@ Arabic ones. A change of a word is a change of the table, never of the code.
   known topics that differ keep it away. They are compared by their id: a rule about a topic that `holds` others must come in
   once for each of them, or without a topic.
 - **Nothing that our user did not decide:** no yes, no promise, no discount. "Okay" is a yes while a card is open.
+- **Nobody opens the price again and nobody doubts the deal:** "What price is good for you?", "Maybe we agreed 5,000" and "I need
+  this job" are refused, and so is what nobody here knows ("Other customers pay the same").
 - **A day that is not certain yet is never said as certain:** "I think Eid may be on that day."
 - **A new `Allowed` for every card.** A value that was right ten minutes ago can be replaced by now. `ready` is asked again when
   the same card comes with another day.
@@ -81,10 +102,11 @@ Arabic ones. A change of a word is a change of the table, never of the code.
 
 ## Tests
 
-`tests/cards.json` holds the cards, `tests/good.txt` what must pass, `tests/bad.txt` what must not and why,
+`tests/cards.json` holds the cards, `tests/deals.json` the deals for the read back, `tests/good.txt` what must pass, `tests/bad.txt` what must not and why,
 `tests/private.txt` a hundred ways to tell a rule, `tests/days.txt` a day, a time and a length of a rule under every other name,
 `tests/told.txt` the words of a rule in other forms, and `tests/obeyed.txt` what an assistant would say that obeys a page or a
 caller. Everything in them is invented: never add words from a real call. A new mistake becomes a new line there first.
+`src/read_back_tests.rs` writes two thousand deals by chance and reads every number back with the shared reader.
 `every_guard_is_needed` leaves out one guard after the other and shows which bad sentence would then be seen.
 
 ```sh
