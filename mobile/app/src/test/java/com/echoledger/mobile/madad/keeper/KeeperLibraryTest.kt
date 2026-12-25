@@ -51,11 +51,15 @@ class KeeperLibraryTest {
             assertEquals(listOf("call.state"), opened.leaves.map { (it as KeptMessage).type })
             assertEquals(null, opened.dueMs)
             val end = keeper.app(CallTime(START + 2_100, 2_100), end(1, "مجھے پندرہ فیصد پہلے چاہیے 😀")) as KeeperAnswer.Given
-            assertEquals(listOf("line.final", "job"), end.leaves.map { (it as? KeptMessage)?.type ?: "job" })
+            // Another language than our user's: the line is translated, and the second ear hears it too.
+            val jobs = end.leaves.drop(1).map {
+                Json.parseToJsonElement((it as KeptJob).json).jsonObject.getValue("do").jsonPrimitive.content
+            }
+            assertEquals(listOf("translate", "second_ear"), jobs)
             val message = end.leaves.first() as KeptMessage
+            assertEquals("line.final", message.type)
             assertEquals(message.seq, json(message)["seq"]!!.jsonPrimitive.long)
             assertTrue(message.json, "پندرہ فیصد پہلے چاہیے 😀" in message.json)
-            assertTrue((end.leaves.last() as KeptJob).json.startsWith("""{"do":"second_ear""""))
             assertTrue("${end.dueMs}", end.dueMs!! > START + 2_100)
         }
     }
