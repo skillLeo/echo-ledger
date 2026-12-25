@@ -22,9 +22,12 @@ export function CheckMark({ checks, lang }: { checks: readonly ViewCheck[]; lang
     <Fragment key={k}>
       {" "}
       <span className="el-segment__note el-doubt-note">
-        {/* The dot and the colon stand in the line's direction, the label and the original's words each in their own. */}
-        · <bdi>{labels[n.label]}</bdi>
-        {n.heard !== null && <>: <bdi dir="auto" lang={lang} className="el-doubt-note__heard">{n.heard}</bdi></>}
+        {/* The dot stands in the line's direction. The label, its colon and the original's words read as one piece in the
+            label's own direction, so an Urdu label comes first on an English line too; the words keep theirs inside it. */}
+        · <bdi>
+          {labels[n.label]}
+          {n.heard !== null && <>: <bdi dir="auto" lang={lang} className="el-doubt-note__heard">{n.heard}</bdi></>}
+        </bdi>
       </span>
     </Fragment>
   ));

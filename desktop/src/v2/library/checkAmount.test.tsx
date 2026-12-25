@@ -53,7 +53,7 @@ async function open(views: unknown = VIEWS) {
 }
 
 describe("Check amount on the recording page", () => {
-  afterEach(resetLanguageForTests);
+  afterEach(() => resetLanguageForTests());
   beforeEach(() => {
     resetTauriMock();
     respond("library_list", [HABIB]);
@@ -76,6 +76,9 @@ describe("Check amount on the recording page", () => {
     const heard = within(lineOf(1)).getByText(SAID);
     expect(heard).toHaveAttribute("lang", "ar");
     expect(heard).toHaveAttribute("dir", "auto");
+    // The label and the original's words are one piece, read in the label's direction, whatever the line's is.
+    expect(heard.parentElement!.tagName).toBe("BDI");
+    expect(heard.parentElement!.textContent).toBe(`Check amount: ${SAID}`);
     expect(document.body.textContent).not.toMatch(/wrong/i);
   });
 

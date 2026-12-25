@@ -6,9 +6,9 @@ import type { TranscriptView, TranscriptViewsState, ViewCheck } from "./ipc";
 
 /** The mark's words in English, as they stand in the catalogue, by kind; every other kind (amount, percent, duration) is an amount. */
 export type CheckLabel = "Check amount" | "Check number" | "Check date" | "Check time";
-const LABELS: Readonly<Record<string, CheckLabel>> = { number: "Check number", code: "Check number", date: "Check date", month: "Check date", time: "Check time" };
+const LABELS: ReadonlyMap<string, CheckLabel> = new Map([["number", "Check number"], ["code", "Check number"], ["date", "Check date"], ["month", "Check date"], ["time", "Check time"]]);
 
-export const checkLabel = (kind: string): CheckLabel => (Object.hasOwn(LABELS, kind) ? LABELS[kind] : "Check amount");
+export const checkLabel = (kind: string): CheckLabel => LABELS.get(kind) ?? "Check amount";
 
 const isPlace = (at: unknown): at is [number, number] => Array.isArray(at) && at.length === 2 && at.every((n) => Number.isInteger(n));
 

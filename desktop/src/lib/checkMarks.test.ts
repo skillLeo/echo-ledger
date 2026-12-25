@@ -14,8 +14,8 @@ const views = (check: unknown, status = "ready"): TranscriptViewsState => ({
 
 describe("checkLabel", () => {
   it("has a word for a date and a time, and Check amount for everything else", () => {
-    expect(["amount", "number", "percent", "duration", "code", "something new"].map(checkLabel)).toEqual(Array(6).fill("Check amount"));
-    expect([checkLabel("date"), checkLabel("time")]).toEqual(["Check date", "Check time"]);
+    expect(["amount", "percent", "duration", "something new", "constructor"].map(checkLabel)).toEqual(Array(5).fill("Check amount"));
+    expect(["number", "code", "date", "month", "time"].map(checkLabel)).toEqual(["Check number", "Check number", "Check date", "Check date", "Check time"]);
   });
 });
 
@@ -45,8 +45,8 @@ describe("checksOf", () => {
 describe("the mark in words", () => {
   it("says each thing once, and a label alone only without the same label with words", () => {
     const added: ViewCheck = { kind: "number", heard: null, shown: "500", at: [0, 3] };
-    expect(checkNotes([AMOUNT, AMOUNT, added])).toEqual([{ label: "Check amount", heard: SAID }]);
-    expect(checkNotes([added, { ...added, kind: "time" }])).toEqual([{ label: "Check amount", heard: null }, { label: "Check time", heard: null }]);
+    expect(checkNotes([AMOUNT, AMOUNT, { ...added, kind: "amount" }])).toEqual([{ label: "Check amount", heard: SAID }]);
+    expect(checkNotes([added, { ...added, kind: "time" }])).toEqual([{ label: "Check number", heard: null }, { label: "Check time", heard: null }]);
   });
 
   it("stands behind a copied line, the original's words isolated for a person and plain for an AI", () => {
