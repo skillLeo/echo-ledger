@@ -140,6 +140,32 @@ describe("the frame and the core", () => {
     }
   });
 
+  it.each([["before", 0], ["after", 200]] as const)("ends hidden when 'Hidden' is pressed right after 'Shown', %s the core was asked to show it", async (_when, wait) => {
+    await open(facts({ shown: true, line: "may_show" }));
+    fireEvent.click(screen.getByRole("button", { name: "Adjust" }));
+    const answers: (() => void)[] = [];
+    respondWith("call_share", (args) => new Promise<CallFacts>((done) => { const shown = (args as { shown: boolean }).shown; answers.push(() => done(facts(shown ? { shown, line: "visible" } : {}))); }));
+    const press = (name: string) => act(() => { fireEvent.click(group("In screen sharing").getByRole("radio", { name })); });
+    vi.useFakeTimers();
+    try {
+      respond("call_facts", facts());
+      await act(async () => { await emitEvent("call:changed", null); await vi.advanceTimersByTimeAsync(0); });
+      press("Shown");
+      await act(async () => { await vi.advanceTimersByTimeAsync(wait); });
+      respond("call_facts", facts({ shown: true, line: "visible" }));
+      await act(async () => { await emitEvent("call:changed", null); await vi.advanceTimersByTimeAsync(0); });
+      press("Hidden");
+      respond("call_facts", facts());
+      await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+      // The core answers in any order.
+      for (let n = 0; n < answers.length; n += 1) await act(async () => { answers[n](); await vi.advanceTimersByTimeAsync(10); });
+      expect(callsOf("call_share")).toEqual(wait === 0 ? [{ shown: false }] : [{ shown: true }, { shown: false }, { shown: false }]);
+      expect(screen.getByRole("button", { name: "Only you can see this" })).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("asks at once when the window is to be hidden, and is private only when the core says so", async () => {
     await open(facts({ shown: true, line: "visible" }));
     fireEvent.click(screen.getByRole("button", { name: "Adjust" }));

@@ -34,6 +34,8 @@ export function useCallCore(): CallCore {
   const asked = useRef(0);
   /** Asks to show the window to others that the core has not answered: until then no older answer makes it private again. */
   const showing = useRef(0);
+  /** The last press: "Shown" waits for a picture and "Hidden" does not, so the later one has to win whatever comes first. */
+  const wantsShown = useRef(false);
   const isOpen = useRef(true);
   const take = useCallback((ask: () => Promise<CallFacts>) => {
     const mine = ++asked.current;
@@ -47,17 +49,28 @@ export function useCallCore(): CallCore {
   /** The core shows the window before it answers, so what is only for the user leaves the screen before the core is asked. */
   const show = useCallback(() => {
     showing.current++;
+    wantsShown.current = true;
     flushSync(() => setFacts((old) => old && notChecked(old)));
     const isLast = take(async () => {
+      let sent = false;
       try {
         await drawn();
+        if (!wantsShown.current) return await api.callFacts();
+        sent = true;
         return await api.callShare(true);
       } finally {
         showing.current--;
+        // "Hidden" was pressed while this was on its way: it is said again, so the window ends hidden.
+        if (sent && !wantsShown.current) take(() => api.callShare(false));
         // Another answer was asked for in between and may have been held back: once more.
-        if (isOpen.current && !isLast()) take(api.callFacts);
+        else if (isOpen.current && !isLast()) take(api.callFacts);
       }
     });
+  }, [take]);
+
+  const hide = useCallback(() => {
+    wantsShown.current = false;
+    take(() => api.callShare(false));
   }, [take]);
 
   useEffect(() => {
@@ -87,6 +100,6 @@ export function useCallCore(): CallCore {
     sideView: () => void api.callWindow("side", zoomNow()).catch(quiet),
     bigWindow: () => void api.callWindow("full").catch(quiet),
     keepOnTop: (on) => void api.callWindow(on ? "on_top" : "not_on_top").catch(quiet),
-    hide: (hidden) => { if (hidden) take(() => api.callShare(false)); else show(); },
-  }), [facts, take, show]);
+    hide: (hidden) => (hidden ? hide() : show()),
+  }), [facts, hide, show]);
 }
