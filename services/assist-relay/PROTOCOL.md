@@ -1322,6 +1322,7 @@ it passes on.
   `first_look` switched off, its money or that of the call is used up, or five questions in a row had no answer that can be
   used, until one has. The captions go on, and only the plainest prices are still compared, by code. So without a card nobody
   knows whether a line fits, and no window says "Nothing to fix" (contract, section 6.4).
+  The app puts it into `call.state.looks`; `checks` stays `on` there, because the second ear goes on.
 - `pack` `{"state": "none" | "reading" | "ready", "file_id"?}`: what the checks have of the file of this call, whenever it changes.
   `file_id` says which file it is about; our user may have picked another one meanwhile, and then the app drops it. Another file
   is told also when the word stays the same. A connection that comes back has both in `ready`; missing there means `none`, and so
