@@ -334,6 +334,18 @@ it('is through a page with thousands of hidden pieces in a moment', function () 
         ->and(array_filter($lines, static fn (Line $line): bool => ! $line->clear))->toBe([]);
 });
 
+it('is through a Word file with a table after every line in a moment', function () {
+    $lines = [];
+    foreach (range(1, 40_000) as $n) {
+        array_push($lines, new WordLine("Line {$n}"), new WordLine("Care\t{$n}", ['Care', (string) $n], $n));
+    }
+    $used = static fn (): float => ($now = getrusage())['ru_utime.tv_sec'] + $now['ru_utime.tv_usec'] / 1e6;
+    $from = $used();
+
+    expect(DocumentLines::ofWord(new WordFile(PopplerTool::OK, $lines), asked: ['L7']))->toHaveCount(80_000)
+        ->and($used() - $from)->toBeLessThan(5.0);
+});
+
 it('gives nothing from a line it had no time to look at', function () {
     $lines = DocumentLines::ofPdf(new PdfText(PopplerTool::OK, [paperPage('The price is 5,000 riyals.', '5,000', hidden: ['Paid']), paperPage('Hosting is 300 riyals.', '300', 2)]), seconds: 0.0);
 

@@ -105,7 +105,7 @@ final class DocumentLines
                 continue;
             }
             // The paragraphs since the last table: tabs can make a table of them too, but never one with the table before.
-            $lines = [...$lines, ...self::ofParagraphs($paragraphs, $asked)];
+            array_push($lines, ...self::ofParagraphs($paragraphs, $asked));
             $paragraphs = [];
             $isFirst = ! isset($heads[$line->table]);
             $heads[$line->table] ??= $line;

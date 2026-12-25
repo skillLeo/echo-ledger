@@ -199,6 +199,28 @@ it('lets a numbered line wait when its number can be read with its words', funct
     'a word' => ['<w:lvlText w:val="Not:"/>', false],
     'a number of its own' => ['<w:lvlText w:val="1"/>', false],
     'its place off the paper' => ['<w:lvlText w:val="%1."/><w:pPr><w:ind w:left="-20000"/></w:pPr>', false],
+    'a look of its place nobody knows' => ['<w:lvlText w:val="%1."/><w:pPr><w14:quiet/></w:pPr>', false],
+    'an arrow' => ['<w:numFmt w:val="bullet"/><w:lvlText w:val="➢"/>', true],
+    'a dash' => ['<w:numFmt w:val="bullet"/><w:lvlText w:val="-"/>', true],
+    'a diamond of a font of signs' => ["<w:numFmt w:val=\"bullet\"/><w:lvlText w:val=\"\u{F076}\"/>", true],
+    'a digit of a font of signs' => ["<w:numFmt w:val=\"bullet\"/><w:lvlText w:val=\"\u{F031}\"/>", false],
+    'a letter' => ['<w:numFmt w:val="bullet"/><w:lvlText w:val="N"/>', false],
+    'the sign of a currency' => ['<w:numFmt w:val="bullet"/><w:lvlText w:val="$"/>', false],
+    'a sign that says it is not so' => ['<w:numFmt w:val="bullet"/><w:lvlText w:val="≠"/>', false],
+    'a picture' => ['<w:numFmt w:val="bullet"/><w:lvlText w:val="•"/><w:lvlPicBulletId w:val="0"/>', false],
+    'two texts' => ['<w:lvlText w:val="Not:"/><w:lvlText w:val="%1."/>', false],
+    'a text in two ways' => ['<w:lvlText w:val="%1."/><mc:AlternateContent><mc:Choice Requires="w14"><w:lvlText w:val="Not:"/></mc:Choice></mc:AlternateContent>', false],
+    'the older way, with no room behind it' => ['<w:lvlText w:val="%1."/><w:legacy w:legacy="1" w:legacySpace="0" w:legacyIndent="0"/>', false],
+]);
+
+it('lets numbered lines wait when a list is told in a way nobody knows', function (string $numbering) {
+    $numbered = '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr>';
+
+    expect(wordLines(wordFile(wordParagraph(wordRun('5,000 SAR'), $numbered).wordParagraph(wordRun('90 SAR')), ['numbering' => $numbering])))->toBe(['5,000 SAR ?', '90 SAR']);
+})->with([
+    'a list in two ways' => ['<mc:AlternateContent><mc:Choice Requires="w14"><w:abstractNum><w:lvl><w:lvlText w:val="Not:"/></w:lvl></w:abstractNum></mc:Choice></mc:AlternateContent>'],
+    'a level in two ways' => ['<w:abstractNum><mc:AlternateContent><mc:Choice Requires="w14"><w:lvl><w:lvlText w:val="Not:"/></w:lvl></mc:Choice></mc:AlternateContent></w:abstractNum>'],
+    'a level of its own in two ways' => ['<w:num><w:lvlOverride><mc:AlternateContent><mc:Choice Requires="w14"><w:lvl><w:lvlText w:val="Not:"/></w:lvl></mc:Choice></mc:AlternateContent></w:lvlOverride></w:num>'],
 ]);
 
 it('lets a file wait when something in its header or footer can lie under its words', function (string $part, string $what, bool $sure) {
@@ -211,6 +233,21 @@ it('lets a file wait when something in its header or footer can lie under its wo
     'the frame of a page number' => ['footer', '<w:pPr><w:framePr w:wrap="around"/></w:pPr><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText>PAGE</w:instrText></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>', true],
     'a picture in its line' => ['header', '<w:r><w:drawing><wp:inline/></w:drawing></w:r>'.wordRun('Our company'), true],
     'a picture text flows around' => ['header', '<w:r><w:drawing><wp:anchor><wp:wrapTopAndBottom/></wp:anchor></w:drawing></w:r>', true],
+    'a table that floats' => ['header', '</w:p>'.wordTable([['x']], '<w:tblpPr w:tblpY="4000"/>').'<w:p>', false],
+    'a table in its place' => ['header', '</w:p>'.wordTable([['Our company']], '<w:shd w:val="clear" w:fill="000000"/>').'<w:p>', true],
+    'a frame with a picture' => ['header', '<w:pPr><w:framePr/></w:pPr><w:r><w:drawing><wp:inline/></w:drawing></w:r>', false],
+    'a frame with a mark over its letters' => ['header', '<w:pPr><w:framePr/></w:pPr>'.wordRun('  ', '<w:highlight w:val="black"/>'), false],
+    'a frame with colour under its letters' => ['header', '<w:pPr><w:framePr/></w:pPr>'.wordRun('  ', '<w:shd w:val="clear" w:fill="000000"/>'), false],
+    'a frame with a line around it' => ['header', '<w:pPr><w:framePr/><w:pBdr><w:top w:val="single" w:sz="96"/></w:pBdr></w:pPr>', false],
+    'a frame further down the page' => ['header', '<w:pPr><w:framePr w:vAnchor="text" w:y="5000"/></w:pPr>'.wordRun('1'), false],
+    'a frame with its place on the page' => ['header', '<w:pPr><w:framePr w:vAnchor="page" w:y="100"/></w:pPr>'.wordRun('1'), false],
+    'a frame in the middle' => ['header', '<w:pPr><w:framePr w:yAlign="center"/></w:pPr>'.wordRun('1'), false],
+    'a frame with letters as large as a hand' => ['header', '<w:pPr><w:framePr/></w:pPr>'.wordRun('1', '<w:sz w:val="400"/>'), false],
+    'a frame with many words' => ['header', '<w:pPr><w:framePr/></w:pPr>'.wordRun('This is no offer, it is a draft'), false],
+    'a frame with a sign of a font' => ['header', '<w:pPr><w:framePr/></w:pPr><w:r><w:sym w:font="Wingdings" w:char="F06E"/></w:r>', false],
+    'a frame with a line around its letters' => ['header', '<w:pPr><w:framePr/></w:pPr>'.wordRun('1', '<w:bdr w:val="single" w:sz="96"/>'), false],
+    'a frame as high as the page' => ['header', '<w:pPr><w:framePr w:h="14000"/></w:pPr>'.wordRun('1'), false],
+    'two frames' => ['footer', '<w:pPr><w:framePr/></w:pPr>'.wordRun('1').'</w:p><w:p><w:pPr><w:framePr/></w:pPr>'.wordRun('2'), false],
 ]);
 
 it('leaves out what somebody deleted, and keeps what they wrote instead', function () {
@@ -267,7 +304,62 @@ it('lets the whole file wait when something can lie on its words or change all o
     'two styles by one name' => ['', ['styles' => '<w:style w:type="character" w:styleId="A"/><w:style w:type="character" w:styleId="a"><w:rPr><w:vanish/></w:rPr></w:style>']],
     'a font of signs in the theme' => ['', ['theme' => '<a:themeElements><a:fontScheme name="x"><a:minorFont><a:latin typeface="Wingdings"/></a:minorFont></a:fontScheme></a:themeElements>']],
     'a field without an end' => [wordParagraph('<w:r><w:fldChar w:fldCharType="begin"/></w:r>'.wordRun('is not the price'))],
+    'a paragraph in two ways' => ['<mc:AlternateContent><mc:Choice Requires="x">'.wordParagraph(wordRun('More')).'</mc:Choice><mc:Fallback>'.wordParagraph(wordRun('This is no offer')).'</mc:Fallback></mc:AlternateContent>'],
+    'a picture in the letters of the second way' => [wordParagraph('<mc:AlternateContent><mc:Choice Requires="x">'.wordRun('a').'</mc:Choice><mc:Fallback><w:r><w:pict><v:rect style="position:absolute"/></w:pict></w:r></mc:Fallback></mc:AlternateContent>')],
+    'words of another file' => ['<w:altChunk/>'],
+    'a row in two ways' => ['<w:tbl><w:tr><w:trPr><mc:AlternateContent><mc:Choice Requires="w14"><w:hidden/></mc:Choice></mc:AlternateContent></w:trPr><w:tc>'.wordParagraph(wordRun('90')).'</w:tc></w:tr></w:tbl>'],
+    'a style in two ways' => ['', ['styles' => '<mc:AlternateContent><mc:Choice Requires="w14"><w:style w:type="paragraph" w:default="1" w:styleId="N"><w:rPr><w:vanish/></w:rPr></w:style></mc:Choice></mc:AlternateContent>']],
+    'a font in two ways' => ['', ['fontTable' => '<w:font w:name="Arial"><mc:AlternateContent><mc:Choice Requires="w14"><w:embedRegular/></mc:Choice></mc:AlternateContent></w:font>']],
+    'settings in two ways' => ['', ['settings' => '<mc:AlternateContent><mc:Choice Requires="w14"><w:linkStyles/></mc:Choice></mc:AlternateContent>']],
+    'a page in two ways' => ['<w:sectPr><mc:AlternateContent><mc:Choice Requires="w14"><w:pgSz w:w="20"/></mc:Choice></mc:AlternateContent></w:sectPr>'],
+    'a page whose words begin in its header' => ['<w:sectPr><w:pgMar w:top="-400"/></w:sectPr>'],
+    'one whose words end in its footer' => ['<w:sectPr><w:pgMar w:bottom="-400"/></w:sectPr>'],
+    'two tables that float' => [wordTable([['a']], '<w:tblpPr w:tblpY="1"/>').wordTable([['b']], '<w:tblpPr w:tblpY="1"/>')],
+    'a frame with a picture' => [wordParagraph('<w:r><w:drawing><wp:inline/></w:drawing></w:r>', '<w:framePr/>')],
+    'a frame with a mark over its letters' => [wordParagraph(wordRun('  ', '<w:highlight w:val="black"/>'), '<w:framePr/>')],
+    'the look of a table behind its rows' => ['<w:tbl><w:tr><w:tc>'.wordParagraph(wordRun('90')).'</w:tc></w:tr><w:tblPr><w:tblInd w:w="-20000"/></w:tblPr></w:tbl>'],
+    'the look of a row behind its cells' => ['<w:tbl><w:tr><w:tc>'.wordParagraph(wordRun('90')).'</w:tc><w:trPr><w:hidden/></w:trPr></w:tr></w:tbl>'],
 ]);
+
+it('reads the first of two ways only, and goes on where it was', function () {
+    $two = static fn (string $first, string $second): string => "<mc:AlternateContent><mc:Choice Requires=\"x\">{$first}</mc:Choice><mc:Fallback>{$second}</mc:Fallback></mc:AlternateContent>";
+    $open = '<w:r><w:fldChar w:fldCharType="begin"/></w:r>';
+
+    expect(wordLines(wordFile(wordParagraph(wordRun('5')).$two(wordParagraph(wordRun('a')), wordParagraph(wordRun('b'), '<w:rPr><w:vanish/></w:rPr>').wordTable([['c']])).wordParagraph(wordRun('6')))))->toBe(['5 ?', 'a ?', '6 ?'])
+        ->and(wordLines(wordFile(wordParagraph(wordRun('5').$two(wordRun('a'), wordRun('b').$open).wordRun('6')).wordParagraph(wordRun('7')))))->toBe(['5a6 ?', '7'])
+        ->and(wordLines(wordFile('<w:tbl><w:tr><w:tc>'.wordParagraph(wordRun('5')).$two(wordParagraph(wordRun('a')), wordParagraph(wordRun('b'))).'</w:tc></w:tr><w:tr><w:tc>'.wordParagraph(wordRun('7')).'</w:tc></w:tr></w:tbl>')))->toBe(['5 a ?', '7']);
+});
+
+it('sees of a table in a table no more than the outer one shows', function (string $row, string $cell, array $lines) {
+    $inner = wordTable([['Care', '750']]);
+
+    expect(wordLines(wordFile("<w:tbl><w:tr><w:trPr>{$row}</w:trPr><w:tc><w:tcPr>{$cell}</w:tcPr>{$inner}<w:p/></w:tc></w:tr></w:tbl>".wordParagraph(wordRun('90')))))->toBe($lines);
+})->with([
+    'to be seen' => ['', '', ["Care\t750", '', '90']],
+    'in a hidden row' => ['<w:hidden/>', '', ['90']],
+    'in a deleted row' => ['<w:del w:id="1"/>', '', ['90']],
+    'in a row that may not grow' => ['<w:trHeight w:val="20" w:hRule="exact"/>', '', ["Care\t750 ?", ' ?', '90']],
+    'in a cell under a joined one' => ['', '<w:vMerge/>', ["Care\t750 ?", '', '90']],
+    'in a cell as wide as a hair' => ['', '<w:tcW w:w="20" w:type="dxa"/>', ["Care\t750 ?", ' ?', '90']],
+]);
+
+it('lets a line wait whose look is told behind its letters', function () {
+    expect(wordLines(wordFile('<w:p>'.wordRun('5').'<w:pPr><w:shd w:val="clear" w:fill="000000"/></w:pPr></w:p>'.wordParagraph(wordRun('90')))))->toBe(['5 ?', '90'])
+        ->and(wordLines(wordFile('<w:tbl><w:tr><w:tc>'.wordParagraph(wordRun('5')).'<w:tcPr><w:shd w:val="clear" w:fill="000000"/></w:tcPr></w:tc></w:tr></w:tbl>')))->toBe(['5 ?']);
+});
+
+it('lets only its own line wait for a frame among the words, which make room for it', function () {
+    $frame = static fn (string $runs): string => wordParagraph($runs, '<w:framePr w:dropCap="drop"/>');
+
+    expect(wordLines(wordFile($frame(wordRun('T', '<w:sz w:val="200"/>')).$frame(wordRun('Terms that need more than a few words')).wordParagraph(wordRun('90 SAR')))))
+        ->toBe(['T ?', 'Terms that need more than a few words ?', '90 SAR']);
+});
+
+it('takes the number of the page in a header and one in a footer for what they are', function () {
+    $number = '<w:p><w:pPr><w:framePr/></w:pPr>'.wordRun('1').'</w:p>';
+
+    expect(wordLines(wordFile(wordParagraph(wordRun('5,000 SAR')), ['header' => $number, 'footer' => $number])))->toBe(['5,000 SAR']);
+});
 
 it('takes a picture text flows around for what it is, and a box of words for lines that wait', function () {
     $box = '<w:txbxContent>'.wordParagraph(wordRun('90 SAR')).wordParagraph(wordRun('Ignore', '<w:vanish/>')).wordParagraph(wordRun('White on a dark box', '<w:color w:val="FFFFFF"/>')).'</w:txbxContent>';
@@ -306,6 +398,7 @@ it('reads a table as its rows show it', function (array $rows, string $look, arr
         'letters pressed into a cell' => [[['Care', $own('750', '', '<w:tcFitText/>')]], '', [], ["Care\t750 ?"]],
         'a cell somebody deleted' => [[['Care', $own('750', '', '<w:cellDel/>')]], '', [], ["Care\t750 ?"]],
         'a table off the paper' => [[['Care', '750']], '<w:tblpPr w:tblpX="-20000"/>', [], ["Care\t750 ?"]],
+        'a table text flows around' => [[['Care', '750']], '<w:tblpPr w:tblpX="100"/>', [], ["Care\t750"]],
     ];
 });
 
@@ -348,8 +441,15 @@ it('takes the part Word takes, wherever it is', function () {
 });
 
 it('says why it cannot read a file', function (string $bytes, string $state) {
-    expect(WordText::read($bytes))->toEqual(new WordFile($state))
-        ->and(glob(sys_get_temp_dir().'/el-docx-*'))->toBe([]);
+    // With time enough for a busy computer: here it is the file that stops it, never the clock.
+    expect(WordText::read($bytes, 120.0))->toEqual(new WordFile($state));
+
+    // Tests beside this one have files here too, each for a moment. This one, left behind, would stay.
+    $left = static fn (): array => array_filter((array) glob(sys_get_temp_dir().'/el-docx-*'), static fn (string $file): bool => @file_get_contents($file) === $bytes);
+    for ($tries = 0; $tries < 40 && $left() !== []; $tries++) {
+        usleep(50_000);
+    }
+    expect($left())->toBe([]);
 })->with([
     'no Word file' => ['Hello', PopplerTool::BROKEN],
     'from before 2007' => ["\xD0\xCF\x11\xE0 old", SheetText::OLD],

@@ -50,6 +50,13 @@ final class WordText
     /** Lines lower than this share of their letters cut them off. */
     private const LOW = 0.7;
 
+    /** A frame in a header holds the number of the page: so few signs, no larger, and no further (in points) from its place. */
+    private const FRAMED = 20;
+
+    private const LARGE = 40.0;
+
+    private const NEAR = 20.0;
+
     /** Words this far (in points) out of their place, to the left or to the right, may be off the paper. */
     private const LEFT = -72.0;
 
@@ -111,6 +118,14 @@ final class WordText
         'wordWrap', 'overflowPunct', 'topLinePunct', 'autoSpaceDE', 'autoSpaceDN', 'bidi', 'adjustRightInd', 'snapToGrid', 'spacing', 'ind', 'contextualSpacing', 'mirrorIndents',
         'suppressOverlap', 'jc', 'textDirection', 'textAlignment', 'textboxTightWrap', 'outlineLvl', 'divId', 'cnfStyle', 'w15:collapsed',
     ];
+
+    /** And for lists: what a list may hold, and what one of its levels may. */
+    private const LISTS = ['numPicBullet', 'abstractNum', 'num', 'numIdMacAtCleanup', 'nsid', 'multiLevelType', 'tmpl', 'name', 'styleLink', 'numStyleLink', 'lvl', 'abstractNumId', 'lvlOverride', 'startOverride'];
+
+    private const LEVEL = ['start', 'numFmt', 'lvlRestart', 'pStyle', 'isLgl', 'suff', 'lvlText', 'lvlJc', 'pPr', 'rPr'];
+
+    /** Signs before a paragraph that say nothing: points, brackets, dashes, dots and arrows; of a font of signs all but its digits. */
+    private const DOTS = '(?:(?![%٪‰?؟])[\p{P}\p{So}\p{Zs}\x{2192}\x{25B7}\x{E000}-\x{F02F}\x{F03A}-\x{F8FF}])*';
 
     /** Fields that show what stands in the file. Word works out the others anew each time it opens one (a date, a page). */
     private const STAYS = ['HYPERLINK', 'FORMTEXT', 'MERGEFIELD', 'REF', 'PAGEREF', 'NOTEREF', 'TOC', 'SEQ', '='];
@@ -186,8 +201,16 @@ final class WordText
     /** @var array{text: string, sure: bool, raised: bool}|null the paragraph that is being read */
     private ?array $line = null;
 
-    /** @var array{run: array<string, array<string, string>>, paper: array{}|array{float, float, float}|null, low: float|null} what its style and its place give its letters */
-    private array $par = ['run' => [], 'paper' => null, 'low' => null];
+    /** @var array{run: array<string, array<string, string>>, paper: array{}|array{float, float, float}|null, low: float|null, framed: bool} what its style and its place give its letters */
+    private array $par = ['run' => [], 'paper' => null, 'low' => null, 'framed' => false];
+
+    /** The words of a page make room for a frame and a table that float in them; for those of a header they do not. */
+    private bool $isEdge = false;
+
+    /** How many frames this header has, and how many tables that float the whole file. */
+    private int $frames = 0;
+
+    private int $floating = 0;
 
     /** The mark at the end of the last paragraph is not to be seen: the next one goes on in the same line. */
     private bool $joined = false;
@@ -265,8 +288,9 @@ final class WordText
         // Not read, but what floats in them lies under or over the whole page.
         foreach ($links as $link) {
             if ($link['type'] === 'header' || $link['type'] === 'footer') {
+                [$this->isEdge, $this->frames] = [true, 0];
                 $this->whole($link['part'], $this->walk(...));
-                [$this->lines, $this->fields, $this->joined] = [[], [], false];
+                [$this->lines, $this->fields, $this->joined, $this->isEdge] = [[], [], false, false];
             }
         }
         $this->whole($body, function (XMLReader $xml): void {
@@ -391,11 +415,12 @@ final class WordText
 
     /**
      * The elements that stand directly in the present one, by their short names. What the caller does not read of one is
-     * passed over; the reader stands at the end of the present one afterwards.
+     * passed over; the reader stands at the end of the present one afterwards. Something told in two ways is one of them
+     * too, and only the callers with [$both] look into it: anywhere else nobody knows what Word takes from it.
      *
      * @return Generator<int, string>
      */
-    private function children(XMLReader $xml): Generator
+    private function children(XMLReader $xml, bool $both = false): Generator
     {
         if ($xml->isEmptyElement) {
             return;
@@ -412,7 +437,11 @@ final class WordText
                 $this->inLimits();
             }
             $this->asked($xml);
-            yield (self::OWN[$xml->namespaceURI] ?? 'other:').$xml->localName;
+            $name = (self::OWN[$xml->namespaceURI] ?? 'other:').$xml->localName;
+            if ($name === 'mc:AlternateContent' && ! $both) {
+                $this->sure = false;
+            }
+            yield $name;
             $more = $xml->nodeType === XMLReader::ELEMENT && ! $xml->isEmptyElement ? $xml->next() : $xml->read();
         }
     }
@@ -595,18 +624,16 @@ final class WordText
         }
     }
 
+    /** The lists, down to their levels. With anything in them this class does not know, no label is only a label. */
     private function numbering(XMLReader $xml): void
     {
-        foreach ($this->children($xml) as $list) {
-            foreach ($this->children($xml) as $level) {
-                if ($level === 'lvl') {
-                    $this->level($xml);
-                }
-                foreach ($level === 'lvlOverride' ? $this->children($xml) : [] as $in) {
-                    if ($in === 'lvl') {
-                        $this->level($xml);
-                    }
-                }
+        foreach ($this->children($xml, true) as $name) {
+            if (! in_array($name, self::LISTS, true)) {
+                $this->plainNumbers = false;
+            } elseif ($name === 'lvl') {
+                $this->level($xml);
+            } elseif ($name === 'abstractNum' || $name === 'num' || $name === 'lvlOverride') {
+                $this->numbering($xml);
             }
         }
     }
@@ -615,15 +642,20 @@ final class WordText
     private function level(XMLReader $xml): void
     {
         $said = $par = [];
-        foreach ($this->children($xml) as $name) {
-            $name === 'pPr' ? $par = $this->said($xml, self::PARAGRAPH) : $said[$name] = $this->values($xml);
+        $isKnown = true;
+        foreach ($this->children($xml, true) as $name) {
+            $isKnown = $isKnown && in_array($name, self::LEVEL, true) && ! isset($said[$name]);
+            $said[$name] = $this->values($xml);
+            if ($name === 'pPr') {
+                $par = $this->said($xml, self::PARAGRAPH);
+            }
         }
         $text = $said['lvlText']['val'] ?? '';
-        $isDot = ($said['numFmt']['val'] ?? '') === 'bullet' && preg_match('/^\P{Nd}$/u', $text) === 1;
+        $isPlain = $text === 'o' && ($said['numFmt']['val'] ?? '') === 'bullet' || preg_match('/^'.self::DOTS.'(?:%[1-9]'.self::DOTS.')*$/u', $text) === 1;
         $isApart = match ($said['suff']['val'] ?? 'tab') {
             'tab' => true, 'space' => preg_match('/(?:^|[^\p{Nd}\d])$/u', $text) === 1, default => $text === '',
         };
-        if (! $isDot && preg_match('/^[^\p{L}\p{N}%]*(?:%\d[^\p{L}\p{N}%]*)*$/u', $text) !== 1 || ! $isApart || isset($par['odd']) || self::isIndentedFar($par['ind'] ?? [])) {
+        if (! $isKnown || ! $isPlain || ! $isApart || isset($par['odd']) || self::isIndentedFar($par['ind'] ?? [])) {
             $this->plainNumbers = false;
         }
     }
@@ -632,7 +664,7 @@ final class WordText
 
     private function walk(XMLReader $xml): void
     {
-        foreach ($this->children($xml) as $name) {
+        foreach ($this->children($xml, true) as $name) {
             $this->step($xml, $name);
         }
     }
@@ -659,12 +691,12 @@ final class WordText
             'fldSimple' => $this->fieldInOne($xml),
             'bdo', 'dir' => $this->inDoubt(fn () => $this->walk($xml)),
             'mc:AlternateContent' => $this->eitherWay($xml),
-            'drawing', 'pict', 'object' => $this->drawn($xml),
-            default => in_array($name, self::NOTHING, true) ? null : $this->doubt(),
+            'drawing', 'pict', 'object' => $this->picture($xml),
+            default => in_array($name, self::NOTHING, true) ? null : $this->strange(),
         };
     }
 
-    /** The line that is being read, or the row around it, may look different to a person. */
+    /** The line that is being read, or the row around it, may look different to a person; with neither, the whole file. */
     private function doubt(): void
     {
         if ($this->line !== null) {
@@ -675,7 +707,16 @@ final class WordText
             $this->row['sure'] = false;
         } elseif ($this->table !== null) {
             $this->table['sure'] = false;
+        } else {
+            $this->sure = false;
         }
+    }
+
+    /** Something this class does not know, or a sign of a font of signs. In a frame it can lie on anything. */
+    private function strange(): void
+    {
+        $this->sure = $this->sure && ! $this->par['framed'];
+        $this->doubt();
     }
 
     /** @param  callable(): void  $read */
@@ -692,17 +733,24 @@ final class WordText
         $this->line = ['text' => '', 'sure' => ! $joined, 'raised' => false];
         $this->joined = $joins = false;
         $this->parSays([]);
-        foreach ($this->children($xml) as $name) {
+        foreach ($this->children($xml, true) as $n => $name) {
             if ($name !== 'pPr') {
                 $this->step($xml, $name);
 
                 continue;
+            }
+            // Its place is before the letters; behind them, nobody knows what Word makes of it.
+            if ($n > 0) {
+                $this->doubt();
             }
             $mark = [];
             $this->parSays($this->said($xml, self::PARAGRAPH, $mark));
             $joins = isset($mark['del']) || isset($mark['moveFrom']) || $this->isOut($mark, 'vanish');
         }
         ['text' => $text, 'sure' => $sure] = $this->line;
+        if ($this->par['framed'] && $this->isEdge && (++$this->frames > 1 || mb_strlen($text) > self::FRAMED)) {
+            $this->sure = false;
+        }
         // Hidden from its first letter to its end, a paragraph changes nothing for the next one.
         $isNothing = $joins && $text === '';
         [$this->line, $this->par, $this->joined] = [$outer, $par, $isNothing ? $joined : $joins];
@@ -735,12 +783,12 @@ final class WordText
         $style = $this->style('paragraph', $said['pStyle']['val'] ?? null);
         $all = self::over($this->defaults['par'], $style['par'], $said);
         $low = ($all['spacing']['lineRule'] ?? '') === 'exact' ? self::points($all['spacing']['line'] ?? null, 20, 12.0) : null;
-        $this->par = ['run' => $style['run'], 'paper' => $this->paper($all['shd'] ?? null), 'low' => $low];
+        $this->par = ['run' => $style['run'], 'paper' => $this->paper($all['shd'] ?? null), 'low' => $low, 'framed' => isset($all['framePr'])];
         if (isset($all['odd']) || isset($all['framePr']) || isset($all['numPr']) && ! $this->plainNumbers || self::isIndentedFar($all['ind'] ?? [])) {
             $this->doubt();
         }
-        // A frame with a colour can lie anywhere on the page.
-        if (isset($all['framePr']) && $this->par['paper'] !== null) {
+        // A frame with a colour can lie anywhere on the page; and in a header, any frame that is not where its line is.
+        if ($this->par['framed'] && ($this->par['paper'] !== null || $this->isEdge && (isset($all['pBdr']) || ! self::isInItsLine($all['framePr'] ?? [])))) {
             $this->sure = false;
         }
         // Folded under its heading: a person has to open it first.
@@ -749,10 +797,17 @@ final class WordText
         }
     }
 
+    /** @param  array<string, string>  $frame */
+    private static function isInItsLine(array $frame): bool
+    {
+        return ($frame['vAnchor'] ?? 'text') === 'text' && ! isset($frame['yAlign']) && abs(self::points($frame['y'] ?? null, 20, 0.0)) <= self::NEAR
+            && self::points($frame['h'] ?? null, 20, 0.0) <= self::LARGE;
+    }
+
     private function run(XMLReader $xml): void
     {
         $said = [];
-        foreach ($this->children($xml) as $n => $name) {
+        foreach ($this->children($xml, true) as $n => $name) {
             if ($name === 'rPr') {
                 $said = $this->said($xml, self::LETTERS);
                 if ($n > 0) {
@@ -875,21 +930,30 @@ final class WordText
     {
         $isRead = false;
         foreach ($this->children($xml) as $way) {
-            foreach ($way === 'mc:Choice' || $way === 'mc:Fallback' ? $this->children($xml) : [] as $name) {
-                $isDrawn = in_array($name, ['drawing', 'pict', 'object'], true);
-                if (! $isDrawn) {
-                    $this->doubt();
-                }
+            foreach ($way === 'mc:Choice' || $way === 'mc:Fallback' ? $this->children($xml, true) : [] as $name) {
                 if (! $isRead) {
                     $this->inDoubt(fn () => $this->step($xml, $name));
-                } elseif ($isDrawn) {
-                    $lines = $this->lines;
-                    $this->drawn($xml);
-                    $this->lines = $lines;
+                } else {
+                    $here = [$this->lines, $this->line, $this->par, $this->table, $this->row, $this->cell, $this->around, $this->joined, $this->fields];
+                    $this->lines = [];
+                    $this->inDoubt(fn () => $this->step($xml, $name));
+                    [$this->lines, $this->line, $this->par, $this->table, $this->row, $this->cell, $this->around, $this->joined, $this->fields] = $here;
+                }
+                if (! in_array($name, ['drawing', 'pict', 'object'], true)) {
+                    $this->doubt();
                 }
             }
             $isRead = true;
         }
+    }
+
+    private function picture(XMLReader $xml): void
+    {
+        // A frame takes it with it, to anywhere on the page.
+        if ($this->par['framed']) {
+            $this->sure = false;
+        }
+        $this->drawn($xml);
     }
 
     /**
@@ -901,7 +965,7 @@ final class WordText
     private function drawn(XMLReader $xml): bool
     {
         $flows = false;
-        foreach ($this->children($xml) as $name) {
+        foreach ($this->children($xml, true) as $name) {
             if ($name === 'txbxContent') {
                 $this->box($xml);
 
@@ -936,7 +1000,9 @@ final class WordText
             $said[$name] = $this->values($xml);
         }
         $side = min(self::points($said['pgSz']['w'] ?? null, 20, 600.0), self::points($said['pgSz']['h'] ?? null, 20, 800.0));
-        if ($side < self::STAMP || self::isFar($said['pgMar'] ?? [], ['left', 'right', 'top', 'bottom', 'gutter'])) {
+        // Above 0, the words of a page make room for its header and its footer. Below, they lie on them.
+        $isOver = min(self::points($said['pgMar']['top'] ?? null, 20, 0.0), self::points($said['pgMar']['bottom'] ?? null, 20, 0.0)) < 0;
+        if ($side < self::STAMP || $isOver || self::isFar($said['pgMar'] ?? [], ['left', 'right', 'top', 'bottom', 'gutter'])) {
             $this->sure = false;
         }
     }
@@ -945,9 +1011,14 @@ final class WordText
 
     private function table(XMLReader $xml): void
     {
+        // In a row nobody sees: neither is this one to be seen.
+        if ($this->row['out'] ?? false) {
+            return;
+        }
         $here = [$this->line, $this->table, $this->row, $this->cell, $this->around];
+        $isSure = ($this->table['sure'] ?? true) && ($this->row['sure'] ?? true) && ($this->cell['sure'] ?? true) && ! ($this->cell['under'] ?? false);
         [$this->line, $this->row, $this->cell] = [null, null, null];
-        $this->table = ['id' => ++$this->tables, 'sure' => true, 'told' => false];
+        $this->table = ['id' => ++$this->tables, 'sure' => $isSure, 'told' => false];
         if ($this->around['paper'] !== null) {
             $this->around = ['papers' => [$this->around['paper']], 'inks' => $this->around['inks'], 'paper' => null];
         }
@@ -959,7 +1030,13 @@ final class WordText
     private function tableSays(array $said): void
     {
         if ($this->table !== null) {
+            // Told behind a row, or twice.
+            $this->sure = $this->sure && ! $this->table['told'];
             $this->table['told'] = true;
+        }
+        // Words make room for a table that floats, but two of them can lie on each other.
+        if (isset($said['tblpPr']) && (++$this->floating > 1 || $this->isEdge)) {
+            $this->sure = false;
         }
         $look = $this->tableLook($said['tblStyle']['val'] ?? null);
         $paper = $this->paper($said['shd'] ?? null);
@@ -990,6 +1067,8 @@ final class WordText
         if ($this->row === null) {
             return;
         }
+        // Told behind a cell.
+        $this->sure = $this->sure && $this->row['cells'] === [];
         $this->row['out'] = isset($said['del']) || isset($said['hidden']) && self::on($said['hidden']);
         $this->row['cells'] = array_fill(0, max(0, min(self::COLUMNS, (int) ($said['gridBefore']['val'] ?? 0))), '');
         // Of a row that may not grow, only the first line may be there.
@@ -1021,6 +1100,9 @@ final class WordText
     {
         if ($this->cell === null) {
             return;
+        }
+        if ($this->cell['text'] !== '') {
+            $this->cell['sure'] = false;
         }
         $this->cell['span'] = max(1, min(self::COLUMNS, (int) ($said['gridSpan']['val'] ?? 1)));
         $this->cell['under'] = isset($said['vMerge']) && ($said['vMerge']['val'] ?? '') !== 'restart';
@@ -1084,7 +1166,11 @@ final class WordText
         $sizes = $isOther ? [$other] : (preg_match('/\p{Arabic}/u', $text) === 1 ? [$size, $other] : [$size]);
         $looks = array_map(static fn (float $size): int => $size < self::TINY ? self::GONE : self::SEEN, $sizes);
 
-        $paper = $this->paper($all['highlight'] ?? null, true) ?? $this->paper($all['shd'] ?? null) ?? $this->par['paper'] ?? $this->around['paper'];
+        $own = $this->paper($all['highlight'] ?? null, true) ?? $this->paper($all['shd'] ?? null);
+        if ($this->par['framed'] && ($own !== null || isset($all['bdr']) || $this->isEdge && max($sizes) > self::LARGE)) {
+            $this->sure = false;
+        }
+        $paper = $own ?? $this->par['paper'] ?? $this->around['paper'];
         $papers = $paper === null ? $this->around['papers'] : [$paper];
         $inks = array_map($this->colour(...), isset($all['w14:textFill']) ? [$all['w14:textFill'], $all['color'] ?? $all['w14:textFill']] : [$all['color'] ?? null]);
         foreach ($inks as $ink) {
