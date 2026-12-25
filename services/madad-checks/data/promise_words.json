@@ -18,7 +18,7 @@
  },
  "perhaps_kept": {
   "about": "It may be kept: no card because of this line, and nothing more.",
-  "en": ["done", "ready", "finished", "complete", "completed", "settled", "arrived", "sorted", "handled", "all set", "got", "did you get"],
+  "en": ["done", "ready", "finished", "complete", "completed", "settled", "arrived", "sorted", "handled", "all set", "got", "did you get", "came"],
   "ar": ["وصلت", "وصل", "وصلك", "وصلتك", "وصلتكم", "سلمت", "سلمنا", "تم", "خلص", "خلصت", "خلصنا", "خلاص", "جاهز", "جاهزة", "جاهزين", "انتهى", "انتهت", "انتهينا", "سويت", "سويتها", "سويناها"],
   "ur": ["ہو گیا", "ہو گئی", "ہو گئے", "ہو گئیں", "ہو چکا", "ہو چکی", "ہو چکے", "کر دی", "کر دیا", "کر دیے", "کر چکا", "کر چکی", "کر چکے", "بھیجا", "بھیجی", "بھیجے", "بھیج دیں", "تیار", "مکمل", "پہنچ گیا", "پہنچ گئی", "پہنچ گئے"],
   "ur-Latn": ["ho gaya", "ho gayi", "ho gaye", "ho chuka", "ho chuki", "ho chuke", "kar di", "kar diya", "kar diye", "kar chuka", "kar chuki", "kar chuke", "bheja", "bheji", "bheje", "bhej dein", "tayyar", "tayar", "mukammal", "pohanch gaya", "pohanch gayi", "pahunch gaya", "pahunch gayi"]
@@ -27,30 +27,109 @@
   "about": "Beside a word of the first list it is still ahead (\"will be paid\", \"once it is sent\"), so nobody knows.",
   "en": ["will", "i'll", "we'll", "it'll", "they'll", "he'll", "she'll", "you'll", "going to", "gonna", "can", "could", "would", "should", "must", "need to", "have to", "has to", "want to", "let me", "be", "get", "once", "when", "if", "until", "before", "after", "have you", "did you", "is it", "are they", "whether"],
   "ar": ["راح", "رح", "سوف", "بيكون", "بتكون", "يكون", "تكون", "نكون", "لازم", "ممكن", "إذا", "لو", "لما", "بعد ما", "قبل ما", "متى ما", "حتى", "هل"],
-  "ur": ["گا", "گی", "گے", "جائے", "جائیں", "اگر", "جب", "سکتا", "سکتی", "سکتے", "چاہیے", "کیا", "دوں", "دونگا", "دونگی", "دینگے", "ہوگا", "ہوگی", "ہوں گے"],
-  "ur-Latn": ["ga", "gi", "ge", "jaye", "jaaye", "jayega", "jayegi", "jayenge", "dunga", "dungi", "doonga", "doongi", "denge", "karunga", "karungi", "karenge", "hoga", "hogi", "honge", "agar", "jab", "kya", "sakta", "sakti", "sakte", "chahiye"]
+  "ur": ["گا", "گی", "گے", "جائے", "جائیں", "اگر", "جب", "سکتا", "سکتی", "سکتے", "چاہیے", "کیا", "دوں", "دونگا", "دونگی", "دینگے", "ہوگا", "ہوگی", "ہوں گے", "کب ملے گا", "کب ملے گی", "کب ملیں گی", "کب ملیں گے", "کب بھیجے گا", "کب بھیجے گی"],
+  "ur-Latn": ["ga", "gi", "ge", "jaye", "jaaye", "jayega", "jayegi", "jayenge", "dunga", "dungi", "doonga", "doongi", "denge", "karunga", "karungi", "karenge", "hoga", "hogi", "honge", "agar", "jab", "kya", "sakta", "sakti", "sakte", "chahiye", "kab mile ga", "kab mile gi", "kab bheje ga", "kab bheje gi"]
  },
- "waits": {
-  "about": "Somebody waits for it. A topic that people speak of for other reasons too (the website, its price) needs one of these beside it.",
-  "en": ["when", "yet", "still", "waiting", "wait", "late", "overdue", "promised", "promise", "supposed to", "deadline", "where"],
-  "ar": ["متى", "للحين", "لسه", "لسا", "إلى الآن", "لحد الآن", "أنتظر", "ننتظر", "ناطر", "ناطرين", "تأخر", "تأخرت", "متأخر", "متأخرة", "وعدت", "وعدتني", "وعدتنا", "وعد", "وين", "فين"],
-  "ur": ["کب", "ابھی تک", "اب تک", "انتظار", "دیر", "لیٹ", "وعدہ", "کہاں", "کب ملے گا", "کب ملے گی", "کب بھیجے گا", "کب بھیجے گی", "ملے گی", "ملے گا", "ملیں گی", "ملیں گے"],
-  "ur-Latn": ["kab", "abhi tak", "ab tak", "intezar", "intezaar", "der", "wada", "waada", "kahan", "kab mile ga", "kab mile gi", "kab bheje ga", "kab bheje gi", "milegi", "milega", "milengi", "milenge"]
+ "asks": {
+  "about": "The one who waits asks where it is or when it comes.",
+  "en": ["where", "where's", "where is", "where are", "when", "when's", "when is", "when are", "when will", "when do", "when can", "how soon", "how long until", "how far", "what about", "how about", "how is", "how are", "how's"],
+  "ar": ["متى", "وين", "وينها", "وينه", "وينهم", "فين", "فينها", "أين", "إيمتى", "امتى", "كيف", "كم باقي على"],
+  "ur": ["کب", "کب تک", "کہاں", "کدھر"],
+  "ur-Latn": ["kab", "kab tak", "kahan", "kahaan", "kidhar"]
+ },
+ "news": {
+  "about": "The same without where or when. An 'about' behind it belongs to it.",
+  "en": ["any news", "any update", "any updates", "an update", "update on", "updates on", "news on", "news about", "status of", "the status", "what happened", "what's happening", "what's up", "what is happening", "what's the story", "how far along"],
+  "ar": ["وش صار", "ايش صار", "إيش صار", "شو صار", "شنو صار", "ايه أخبار", "إيه أخبار", "وش أخبار", "ايش أخبار", "شو أخبار", "أي أخبار", "أي خبر", "فيه أخبار", "فيه خبر", "فيه جديد", "وش وضع", "ايش وضع", "شو وضع", "وش صار على", "ماذا حدث", "ما الجديد", "ما وضع", "حصل إيه"],
+  "ur": ["کیا بنا", "کا کیا بنا", "کیا ہوا", "کا کیا ہوا", "کوئی خبر", "کوئی اپڈیٹ", "کوئی اپ ڈیٹ", "کی کیا خبر", "کیا صورتحال"],
+  "ur-Latn": ["kya bana", "ka kya bana", "kya hua", "ka kya hua", "koi khabar", "koi update", "kya update", "kya status"]
+ },
+ "lacks": {
+  "about": "The one who waits says that it is not there. In English it stands before the name.",
+  "en": ["waiting for", "waiting on", "still waiting", "still need", "still missing", "missing", "is missing", "are missing", "was due", "were due", "is due", "are due", "is overdue", "are overdue", "still no", "no sign of", "chasing", "reminder about", "remind you about", "remind you of"],
+  "ar": ["أنتظر", "ننتظر", "انتظر", "منتظر", "منتظرين", "ناطر", "ناطرين", "مستني", "مستنيين", "بانتظار", "في انتظار", "ناقصنا", "ناقصني", "باقي لنا", "أذكرك ب", "تذكير ب"],
+  "ur": ["انتظار", "کا انتظار", "کے انتظار", "انتظار ہے", "انتظار کر رہے", "انتظار کر رہا", "انتظار کر رہی"],
+  "ur-Latn": ["intezar", "intezaar", "ka intezar", "ka intezaar", "ke intezar", "intezar hai", "intezar kar rahe", "intezar kar raha", "intezar kar rahi"]
+ },
+ "promised": {
+  "about": "It was promised. What is over in such a line is the promise.",
+  "en": ["promised", "you promised", "promised me", "promised us", "you said you'd send", "you said you would send", "you were going to send", "supposed to send", "supposed to pay", "supposed to get"],
+  "ar": ["وعدت", "وعدتني", "وعدتنا", "وعدتونا", "وعدتوني", "وعدتني ب", "وعدتنا ب"],
+  "ur": ["وعدہ", "وعدہ کیا تھا", "کا وعدہ", "کا وعدہ کیا تھا", "کا وعدہ تھا"],
+  "ur-Latn": ["wada", "waada", "wada kiya tha", "ka wada", "ka wada kiya tha", "ka wada tha", "waada kiya tha", "ka waada"]
  },
  "wants": {
-  "about": "Somebody asks for it. It counts only beside the whole name of the promise or a word of its topic.",
-  "en": ["send", "deliver", "bring", "need", "want", "remind", "reminder"],
-  "ar": ["ترسل", "ترسلون", "ترسلوا", "ترسلي", "نحتاج", "أحتاج", "نبغى", "أبغى", "محتاج", "محتاجين", "ذكرني", "أذكرك"],
-  "ur": ["بھیج", "بھیجیں", "بھیجو", "چاہیے", "چاہئیں", "ضرورت", "یاد دلا"],
-  "ur-Latn": ["bhej", "bhejein", "bhejo", "chahiye", "chahiyen", "zaroorat", "yaad dila"]
+  "about": "The one who waits asks for it, for himself. In English it stands before the name.",
+  "en": ["i need", "we need", "i want", "we want", "i'd like", "we'd like", "send me", "send us", "send over", "please send", "get me", "get us", "give me", "give us", "bring me", "bring us", "please pay", "please finish", "please share", "share with us", "remind you"],
+  "ar": ["أحتاج", "نحتاج", "محتاج", "محتاجين", "محتاجة", "أبغى", "نبغى", "أبي", "نبي", "أريد", "نريد", "عايز", "عايزين", "عاوز", "بدي", "بدنا", "أرسل لي", "أرسل لنا", "أرسلي لي", "أرسلوا لنا", "ارسلوا لي", "ابعت لي", "ابعث لي", "عطني", "عطنا", "أعطني", "أعطنا", "هات", "هاتوا", "لو ترسل لي", "لو ترسل لنا", "لو ترسلون"],
+  "ur": ["بھیج دیں", "بھیج دو", "بھیج دیجیے", "بھیجیں", "بھیجو", "چاہیے", "چاہئیں", "چاہیے تھیں", "چاہیے تھی", "کی ضرورت ہے", "دے دیں", "دے دو"],
+  "ur-Latn": ["bhej dein", "bhej den", "bhej do", "bhejein", "bhejen", "bhejo", "chahiye", "chahiyen", "chahiye thi", "ki zaroorat hai", "de dein", "de do"]
  },
+ "late": {
+  "about": "It is late or not finished, also when the one who promised it says so.",
+  "en": ["late", "is late", "are late", "running late", "will be late", "be late", "delayed", "is delayed", "are delayed", "been delayed", "overdue", "behind", "behind on", "behind with", "takes longer", "take longer", "taking longer", "take a bit longer", "takes a bit longer", "taking a bit longer", "need more time for", "needs more time", "need more time", "need a few more days for", "still working on", "working on", "almost ready", "almost done", "nearly ready", "nearly done", "is coming", "are coming", "on its way", "on the way", "on their way", "not here yet", "sorry about", "sorry for the delay with"],
+  "ar": ["متأخر", "متأخرة", "متأخرين", "تأخر", "تأخرت", "تأخرنا", "تأخرنا في", "تأخرنا ب", "تأخرت في", "تتأخر", "يتأخر", "بتتأخر", "بيتأخر", "راح تتأخر", "راح يتأخر", "بنتأخر", "تأخير", "شغالين على", "شغال على", "للحين نشتغل على", "لسه بنشتغل على", "لسه نشتغل على", "قريب تخلص", "قريب تجهز", "على وصول", "في الطريق", "تحتاج وقت", "يحتاج وقت", "تبي وقت", "يبي وقت"],
+  "ur": ["دیر", "دیر ہو رہی ہے", "میں دیر", "میں دیر ہو رہی ہے", "دیر ہو گئی", "میں دیر ہو گئی", "لیٹ", "لیٹ ہے", "لیٹ ہیں", "تاخیر", "میں تاخیر", "پر کام ہو رہا ہے", "پر کام کر رہے", "پر کام کر رہا", "پر کام جاری ہے", "آ رہی ہے", "آ رہی ہیں", "آ رہا ہے", "وقت لگے گا", "میں وقت لگے گا"],
+  "ur-Latn": ["der", "der ho rahi hai", "mein der", "mein der ho rahi hai", "der ho gayi", "late", "late hai", "late hain", "deri", "mein deri", "par kaam ho raha hai", "pe kaam ho raha hai", "par kaam kar rahe", "par kaam kar raha", "aa rahi hai", "aa rahi hain", "aa raha hai", "waqt lagega", "mein waqt lagega", "time lagega", "mein time lagega"]
+ },
+ "gets": {
+  "about": "The one who waits has it. With a 'not' he has not. In English it stands before the name.",
+  "en": ["have", "has", "had", "got", "get", "getting", "gotten", "receive", "received", "receiving", "see", "seen"],
+  "ar": ["عندي", "عندنا", "جاني", "جانا", "جتني", "جتنا", "جاتني", "جاتنا", "جاءتني", "جاءتنا", "جاءني", "استلمت", "استلمنا", "أستلم", "نستلم", "استلمتها", "استلمناها", "شفت", "شفنا", "لقيت", "لقينا", "تلقيت", "تلقينا", "يجيني", "تجيني", "تجينا"],
+  "ur": ["ملی", "ملا", "ملے", "ملیں", "مل سکی", "مل سکا", "مل سکیں", "مل رہی", "مل رہا", "موصول"],
+  "ur-Latn": ["mili", "mila", "mile", "milin", "mil saki", "mil saka", "mil rahi", "mil raha", "mausool"]
+ },
+ "comes": {
+  "about": "It comes, or came. Before the name or behind it.",
+  "en": ["will be paid", "will be sent", "will be delivered", "will be transferred", "will be signed", "will be done", "will be ready", "be paid", "be sent", "be delivered", "be transferred", "be signed", "come", "comes", "came", "coming", "arrive", "arrives", "arrived", "arriving", "here", "there", "in", "show up", "showed up", "reach", "reached", "reaches", "land", "landed", "due"],
+  "ar": ["بيندفع", "بتندفع", "راح ينرسل", "راح تنرسل", "بينرسل", "بتنرسل", "وصل", "وصلت", "وصلني", "وصلتني", "وصلنا", "وصلتنا", "وصلوا", "توصل", "يوصل", "توصلني", "يوصلني", "توصلك", "يوصلك", "توصلكم", "يوصلكم", "بتوصل", "بيوصل", "بتوصلك", "بيوصلك", "تصل", "يصل", "تصلك", "يصلك", "ستصل", "سيصل", "جاء", "جاءت", "جا", "جات", "جت", "جو", "تجي", "يجي", "تجيك", "يجيك", "تجيكم", "يجيكم", "بتجي", "بيجي", "بتجيك", "بيجيك", "تجيني", "يجيني", "بتكون عندك", "بيكون عندك", "تكون عندك", "يكون عندك", "راح تكون عندك", "راح يكون عندك"],
+  "ur": ["آئی", "آیا", "آئے", "آئیں", "آئے گی", "آئے گا", "آئیں گی", "آئیں گے", "پہنچی", "پہنچا", "پہنچے", "پہنچیں", "پہنچے گی", "پہنچے گا", "پہنچ جائے گی", "پہنچ جائے گا", "پہنچ جائیں گی", "مل جائے گی", "مل جائے گا", "مل جائیں گی", "مل جائیں گے", "ملے گی", "ملے گا", "ملیں گی", "ملیں گے", "ہوگی", "ہوگا", "ہوں گی", "ہو جائے گی", "ہو جائے گا", "آ جائے گی", "آ جائے گا", "آ جائیں گی"],
+  "ur-Latn": ["aayi", "aaya", "aaye", "aayin", "ayi", "aya", "aye", "aayegi", "aayega", "aayengi", "aayenge", "ayegi", "ayega", "pohanchi", "pohancha", "pohanch jayegi", "pohanch jayega", "mil jayegi", "mil jayega", "mil jayengi", "mil jayenge", "milegi", "milega", "milengi", "milenge", "mile gi", "mile ga", "hogi", "hoga", "hongi", "ho jayegi", "ho jayega", "aa jayegi", "aa jayega", "aa jayengi"]
+ },
+ "does": {
+  "about": "Somebody pays, sends or finishes it. Only words for that: 'check', 'call' and 'discuss' keep no promise.",
+  "en": ["pay", "paying", "pays", "settle", "settling", "transfer", "transferring", "wire", "wiring", "send", "sending", "sends", "deliver", "delivering", "delivers", "finish", "finishing", "complete", "completing", "submit", "submitting", "share", "sharing", "upload", "uploading", "email", "emailing", "hand over", "hand you", "give you", "giving you", "get you", "get it to you", "get them to you", "bring", "bringing", "bring you", "do", "doing", "do it", "you'll have", "you will have", "you'll get", "you will get", "you can have", "you'll receive", "you will receive", "have ready", "be with you", "will be with you", "are with you", "is with you", "ready", "done", "finished", "done with", "make", "made", "sort out"],
+  "ar": ["أرسل", "أرسلها", "أرسله", "أرسلهم", "ارسل", "ارسلها", "ارسله", "ارسلهم", "برسل", "برسلها", "برسله", "برسلهم", "بأرسل", "بأرسلها", "بأرسله", "بأرسلهم", "بارسل", "بارسلها", "بارسله", "بارسلهم", "نرسل", "نرسلها", "نرسله", "نرسلهم", "بنرسل", "بنرسلها", "بنرسله", "بنرسلهم", "سأرسل", "سأرسلها", "سأرسله", "سأرسلهم", "سنرسل", "سنرسلها", "سنرسله", "سنرسلهم", "هرسل", "هرسلها", "هرسله", "هرسلهم", "ترسل", "ترسلها", "ترسله", "ترسلهم", "بترسل", "بترسلها", "بترسله", "بترسلهم", "سترسل", "سترسلها", "سترسله", "سترسلهم", "أبعث", "أبعثها", "أبعثه", "أبعثهم", "ببعث", "ببعثها", "ببعثه", "ببعثهم", "أبعت", "أبعتها", "أبعته", "أبعتهم", "ببعت", "ببعتها", "ببعته", "ببعتهم", "هبعت", "هبعتها", "هبعته", "هبعتهم", "نبعت", "نبعتها", "نبعته", "نبعتهم", "هنبعت", "هنبعتها", "هنبعته", "هنبعتهم", "تبعت", "تبعتها", "تبعته", "تبعتهم", "هتبعت", "هتبعتها", "هتبعته", "هتبعتهم", "نبعث", "نبعثها", "نبعثه", "نبعثهم", "أدفع", "أدفعها", "أدفعه", "أدفعهم", "ادفع", "ادفعها", "ادفعه", "ادفعهم", "بدفع", "بدفعها", "بدفعه", "بدفعهم", "بأدفع", "بأدفعها", "بأدفعه", "بأدفعهم", "بادفع", "بادفعها", "بادفعه", "بادفعهم", "ندفع", "ندفعها", "ندفعه", "ندفعهم", "بندفع", "بندفعها", "بندفعه", "بندفعهم", "سأدفع", "سأدفعها", "سأدفعه", "سأدفعهم", "سندفع", "سندفعها", "سندفعه", "سندفعهم", "هدفع", "هدفعها", "هدفعه", "هدفعهم", "هندفع", "هندفعها", "هندفعه", "هندفعهم", "تدفع", "تدفعها", "تدفعه", "تدفعهم", "بتدفع", "بتدفعها", "بتدفعه", "بتدفعهم", "هتدفع", "هتدفعها", "هتدفعه", "هتدفعهم", "أحول", "أحولها", "أحوله", "أحولهم", "احول", "احولها", "احوله", "احولهم", "بحول", "بحولها", "بحوله", "بحولهم", "بأحول", "بأحولها", "بأحوله", "بأحولهم", "نحول", "نحولها", "نحوله", "نحولهم", "بنحول", "بنحولها", "بنحوله", "بنحولهم", "هحول", "هحولها", "هحوله", "هحولهم", "تحول", "تحولها", "تحوله", "تحولهم", "بتحول", "بتحولها", "بتحوله", "بتحولهم", "أسدد", "أسددها", "أسدده", "أسددهم", "بسدد", "بسددها", "بسدده", "بسددهم", "نسدد", "نسددها", "نسدده", "نسددهم", "بنسدد", "بنسددها", "بنسدده", "بنسددهم", "تسدد", "تسددها", "تسدده", "تسددهم", "أسلم", "أسلمها", "أسلمه", "أسلمهم", "بسلم", "بسلمها", "بسلمه", "بسلمهم", "بأسلم", "بأسلمها", "بأسلمه", "بأسلمهم", "نسلم", "نسلمها", "نسلمه", "نسلمهم", "بنسلم", "بنسلمها", "بنسلمه", "بنسلمهم", "تسلم", "تسلمها", "تسلمه", "تسلمهم", "بتسلم", "بتسلمها", "بتسلمه", "بتسلمهم", "أجيب", "أجيبها", "أجيبه", "أجيبهم", "بجيب", "بجيبها", "بجيبه", "بجيبهم", "نجيب", "نجيبها", "نجيبه", "نجيبهم", "بنجيب", "بنجيبها", "بنجيبه", "بنجيبهم", "تجيب", "تجيبها", "تجيبه", "تجيبهم", "أخلص", "أخلصها", "أخلصه", "أخلصهم", "بخلص", "بخلصها", "بخلصه", "بخلصهم", "بأخلص", "بأخلصها", "بأخلصه", "بأخلصهم", "نخلص", "نخلصها", "نخلصه", "نخلصهم", "بنخلص", "بنخلصها", "بنخلصه", "بنخلصهم", "هخلص", "هخلصها", "هخلصه", "هخلصهم", "تخلص", "تخلصها", "تخلصه", "تخلصهم", "بتخلص", "بتخلصها", "بتخلصه", "بتخلصهم", "أنهي", "أنهيها", "أنهيه", "أنهيهم", "ننهي", "ننهيها", "ننهيه", "ننهيهم", "أسوي", "أسويها", "أسويه", "أسويهم", "بسوي", "بسويها", "بسويه", "بسويهم", "بأسوي", "بأسويها", "بأسويه", "بأسويهم", "نسوي", "نسويها", "نسويه", "نسويهم", "بنسوي", "بنسويها", "بنسويه", "بنسويهم", "تسوي", "تسويها", "تسويه", "تسويهم", "بتسوي", "بتسويها", "بتسويه", "بتسويهم", "أعمل", "أعملها", "أعمله", "أعملهم", "هعمل", "هعملها", "هعمله", "هعملهم", "نعمل", "نعملها", "نعمله", "نعملهم", "هنعمل", "هنعملها", "هنعمله", "هنعملهم", "تعمل", "تعملها", "تعمله", "تعملهم", "أجهز", "أجهزها", "أجهزه", "أجهزهم", "بجهز", "بجهزها", "بجهزه", "بجهزهم", "نجهز", "نجهزها", "نجهزه", "نجهزهم", "بنجهز", "بنجهزها", "بنجهزه", "بنجهزهم", "تجهز", "تجهزها", "تجهزه", "تجهزهم", "بتجهز", "بتجهزها", "بتجهزه", "بتجهزهم", "أرفع", "أرفعها", "أرفعه", "أرفعهم", "برفع", "برفعها", "برفعه", "برفعهم", "نرفع", "نرفعها", "نرفعه", "نرفعهم", "بنرفع", "بنرفعها", "بنرفعه", "بنرفعهم", "ترسلون", "ترسلين", "ترسلوا", "بترسلون", "ترسلونها", "ترسلونه", "تدفعون", "تدفعين", "تدفعوا", "بتدفعون", "تدفعونها", "تحولون", "تحولوا", "تسلمون", "تسلموا", "تسددون", "تخلصون", "تخلصوا", "تسوون", "تجهزون", "أعطيك", "بعطيك", "بأعطيك", "نعطيك", "بنعطيك", "أعطيكم", "بعطيكم", "أعطيك إياها", "تعطيني", "تعطينا", "تعطونا", "إياها", "إياه", "جاهز", "جاهزة", "جاهزين"],
+  "ur": ["ادا کروں گا", "ادا کروں گی", "ادا کریں گے", "ادا کر دوں گا", "ادا کر دوں گی", "ادا کر دیں گے", "کروں گا", "کروں گی", "کریں گے", "کر دوں گا", "کر دوں گی", "کر دیں گے", "کر دونگا", "کر دونگی", "دوں گا", "دوں گی", "دیں گے", "دے دوں گا", "دے دوں گی", "دے دیں گے", "بھیجوں گا", "بھیجوں گی", "بھیجیں گے", "بھیج دوں گا", "بھیج دوں گی", "بھیج دیں گے", "بھیج رہا", "بھیج رہی", "بھیج رہے", "بھیجے گا", "بھیجے گی", "بھیجیں گی", "بھیج سکا", "بھیج سکی", "بھیج سکے", "کر سکا", "کر سکی", "کر سکے", "دے سکا", "دے سکی", "دے سکے", "ٹرانسفر کر دوں گا", "ٹرانسفر کر دوں گی", "ٹرانسفر کر دیں گے", "ٹرانسفر", "ادا", "مکمل کر لوں گا", "مکمل کر لیں گے", "تیار"],
+  "ur-Latn": ["ada karunga", "ada karungi", "ada karenge", "ada kar dunga", "ada kar dungi", "ada kar denge", "karunga", "karungi", "karenge", "kar dunga", "kar dungi", "kar denge", "kar doonga", "kar doongi", "dunga", "dungi", "denge", "doonga", "doongi", "de dunga", "de dungi", "de denge", "bhejunga", "bhejungi", "bhejenge", "bhej dunga", "bhej dungi", "bhej denge", "bhej doonga", "bhej raha", "bhej rahi", "bhej rahe", "bhejega", "bhejegi", "bhejoge", "bhej saka", "bhej saki", "bhej sake", "kar saka", "kar saki", "kar sake", "transfer", "transfer kar dunga", "transfer kar denge", "ada", "tayyar", "tayar", "complete kar dunga"]
+ },
+ "another": {
+  "about": "Beside the name: another one of its kind.",
+  "en": ["next", "other", "another", "old", "previous", "second", "third", "last", "different", "his", "her", "their", "new kind of"],
+  "ar": ["الجاي", "الجاية", "القادم", "القادمة", "الثاني", "الثانية", "التالي", "التالية", "ثاني", "ثانية", "القديم", "القديمة", "السابق", "السابقة", "الأخرى", "الآخر"],
+  "ur": ["اگلی", "اگلے", "اگلا", "دوسری", "دوسرے", "دوسرا", "پرانی", "پرانے", "پرانا", "پچھلی", "پچھلے", "پچھلا"],
+  "ur-Latn": ["agli", "agle", "agla", "doosri", "doosre", "doosra", "dusri", "dusre", "dusra", "purani", "purane", "purana", "pichli", "pichle", "pichla"]
+ },
+ "between": {
+  "about": "May stand between the name and a word that says something about it.",
+  "en": ["the", "a", "an", "my", "our", "your", "you", "me", "us", "it", "them", "that", "this", "those", "these", "all", "to", "for", "of", "and", "then", "i", "we", "i'll", "we'll", "i'm", "we're", "i am", "we are", "will", "shall", "can", "could", "would", "do", "does", "did", "is", "are", "be", "been", "was", "were", "has", "have", "had", "it'll", "they'll", "going to", "gonna", "still", "yet", "already", "also", "too", "now", "just", "finally", "soon", "today", "tonight", "tomorrow", "by", "on", "before", "the latest", "please", "over", "back to you", "not", "haven't", "hasn't", "isn't", "aren't", "don't", "doesn't", "didn't", "won't", "can't", "couldn't", "mr", "sir", "actually", "really", "full", "whole", "complete", "promised", "from you", "to you", "for you", "for us", "for me", "with you", "tomorrow morning", "this afternoon", "morning", "afternoon", "evening", "tonight", "noon"],
+  "ar": ["الصبح", "الصباح", "العصر", "المساء", "الظهر", "الليل", "بالليل", "شوي", "شوية", "لي", "لنا", "لك", "لكم", "لكي", "له", "لها", "ال", "حق", "حقت", "حقي", "حقنا", "حقك", "حقكم", "مال", "تبع", "بتاع", "بتاعة", "بتاعت", "هذي", "هذه", "هذا", "ذي", "تلك", "كل", "كلها", "كله", "من", "في", "إلى", "على", "عليكم", "عليك", "منك", "منكم", "لسه", "لسا", "للحين", "إلى الآن", "لحد الآن", "لين الحين", "لين الآن", "حتى الآن", "الحين", "الآن", "دحين", "دلوقتي", "بعد", "راح", "رح", "سوف", "ممكن", "تقدر", "تقدرون", "اليوم", "بكرة", "بكرا", "غدا", "قريب", "قريبا", "إن شاء الله", "ان شاء الله", "يا", "أنا", "إحنا", "احنا", "نحن", "أنت", "أنتم", "انتو", "هي", "هو", "هم", "ما", "مو", "لم", "لن", "لا", "يوم", "و", "مبلغ", "كامل", "كاملة", "كاملا", "لو سمحت", "من فضلك", "نسخة"],
+  "ur": ["صبح", "شام", "رات", "دوپہر", "تھوڑی", "تھوڑا", "کی", "کے", "کا", "کو", "سے", "میں", "ہم", "آپ", "مجھے", "ہمیں", "آپ کو", "تک", "نے", "ہے", "ہیں", "تھا", "تھی", "تھیں", "تھے", "ہوں", "یہ", "وہ", "بھی", "ہی", "تو", "اب", "ابھی", "ابھی تک", "اب تک", "آج", "کل", "جلد", "پھر", "اور", "نہیں", "نہ", "ان شاء اللہ", "انشاءاللہ", "پلیز", "براہ کرم", "سب", "ساری", "سارے", "پوری", "پورے", "پورا", "والی", "والے", "والا", "میری", "میرے", "میرا", "ہماری", "ہمارے", "ہمارا", "آپ کی", "آپ کے", "آپ کا", "رہا", "رہی", "رہے", "گا", "گی", "گے"],
+  "ur-Latn": ["subah", "shaam", "sham", "raat", "dopahar", "thori", "thora", "ki", "ke", "ka", "ko", "se", "mein", "main", "mai", "hum", "aap", "ap", "mujhe", "humein", "hamein", "aap ko", "tak", "ne", "hai", "hain", "tha", "thi", "thin", "the", "hoon", "hun", "yeh", "ye", "woh", "wo", "bhi", "hi", "to", "ab", "abhi", "abhi tak", "ab tak", "aaj", "kal", "jald", "phir", "aur", "nahi", "nahin", "na", "inshallah", "insha allah", "please", "plz", "sab", "sari", "saare", "poori", "pori", "pure", "wali", "wale", "wala", "meri", "mere", "mera", "hamari", "hamare", "hamara", "aap ki", "aap ke", "aap ka", "raha", "rahi", "rahe", "ga", "gi", "ge"]
+ },
+ "follows": {
+  "about": "May stand directly behind the name, or before it, without making another thing of it.",
+  "en": ["from", "at", "with", "since", "until", "till", "after", "in", "again", "today", "next", "this", "last", "as", "if", "or", "but", "so", "because", "which", "who", "here", "there", "ready", "done", "late", "yes", "no", "sorry", "hi", "hello", "hey", "okay", "ok", "well", "look", "listen", "sir", "man", "guys", "exactly", "only"],
+  "ar": ["هنا", "الأسبوع", "الشهر", "شوي", "شوية", "جدا", "بسرعة", "أستاذ", "أخي", "أخوي", "طيب", "تمام", "نعم", "إيه", "ايه", "آسف", "آسفين", "معليش", "بس", "لكن", "لأن", "عشان", "والله", "جاهزة", "جاهز"],
+  "ur": ["ہاں", "جی", "نہیں", "سوری", "معذرت", "اچھا", "ٹھیک", "لیکن", "مگر", "کیونکہ", "سر", "بھائی", "جناب", "صاحب", "تیار"],
+  "ur-Latn": ["haan", "ji", "nahi", "sorry", "maazrat", "acha", "theek", "lekin", "magar", "kyunke", "sir", "bhai", "janab", "sahib", "tayyar"]
+ },
+ "filler": {
+  "about": "Around a sentence that says only the new day.",
+  "en": ["yes", "yeah", "no", "okay", "ok", "sure", "fine", "alright", "all right", "sorry", "promise", "i promise", "definitely", "certainly", "of course", "god willing", "inshallah", "then", "let's say", "say", "maybe not", "at the latest", "latest", "absolutely", "for sure", "right", "good", "well", "so", "and", "the money", "sir", "bro", "man", "my friend", "dear", "the end of", "end of", "morning", "afternoon", "evening", "night", "noon", "week", "month", "day", "around", "at"],
+  "ar": ["نعم", "إيه", "ايه", "أيوه", "لا", "طيب", "تمام", "أكيد", "آسف", "آسفين", "معليش", "وعد", "أوعدك", "أعدك", "أوعدكم", "حاضر", "أبشر", "خلاص", "والله", "يا أخي", "أخي", "أخوي", "أستاذ", "حبيبي", "يا غالي", "على الأكثر", "كحد أقصى", "بحد أقصى", "نقول", "خلنا نقول", "الصبح", "الصباح", "العصر", "المساء", "الليل", "الظهر", "الأسبوع", "الشهر", "نهاية", "آخر", "أول", "بداية"],
+  "ur": ["ہاں", "جی", "جی ہاں", "نہیں", "ٹھیک ہے", "ٹھیک", "اچھا", "ضرور", "سوری", "معذرت", "وعدہ", "وعدہ ہے", "پکا", "بالکل", "بھائی", "جناب", "صاحب", "سر", "یار", "جی بھائی", "صبح", "شام", "رات", "دوپہر", "ہفتے", "مہینے", "دن", "زیادہ سے زیادہ", "کے آخر"],
+  "ur-Latn": ["haan", "ji", "ji haan", "nahi", "theek hai", "theek", "acha", "zaroor", "sorry", "maazrat", "wada", "waada", "pakka", "bilkul", "bhai", "janab", "sahib", "sahab", "sir", "yaar", "subah", "shaam", "raat", "dopahar", "hafte", "mahine", "din", "zyada se zyada", "ke aakhir"]
+ },
+ "links_about": "Beside the name of a thing: the word on their other side says whose it is.",
+ "links": {"en": ["of", "for"], "ar": ["حق", "حقت", "حقة", "تبع", "تبعت", "بتاع", "بتاعة", "بتاعت", "مال", "الخاص", "الخاصة"], "ur": ["کا", "کی", "کے"], "ur-Latn": ["ka", "ki", "ke"]},
  "small_about": "Words of a name that say nothing about what was promised.",
  "small": ["the", "a", "an", "of", "for", "to", "and", "my", "your", "our", "their", "his", "her", "new", "all", "send", "sending", "deliver", "delivery", "get", "make", "في", "من", "على", "إلى", "الجديد", "الجديدة", "الجدد", "جديد", "جديدة", "جدد", "كل", "إرسال", "تسليم", "کی", "کے", "کا", "کو", "سے", "میں", "نئی", "نئے", "نیا", "سب", "بھیجنا", "بھیجنے", "ki", "ke", "ka", "ko", "nayi", "naye", "naya", "bhejna"],
  "families_about": "Other forms of one word in the name of a promise: \"Logo payment\" is meant by \"I will pay for the logo\".",
  "families": [
   ["payment", "payments", "pay", "paying", "paid", "money", "invoice", "bill", "دفعة", "الدفعة", "دفع", "الدفع", "أدفع", "ندفع", "بدفع", "بأدفع", "بندفع", "دفعت", "دفعنا", "دفعوا", "دفعتوا", "دفعتها", "دفعناها", "تدفع", "تدفعون", "يدفع", "يدفعون", "فلوس", "المبلغ", "مبلغ", "فاتورة", "أحول", "حولت", "حولنا", "تحويل", "ادائیگی", "ادا", "پیسے", "پیسہ", "رقم", "پیمنٹ", "adaigi", "ada", "paise", "paisa", "raqam"],
-  ["photo", "photos", "picture", "pictures", "صور", "الصور", "صورة", "تصویر", "تصویریں", "تصاویر", "فوٹو", "tasveer", "tasveerein", "tasweer", "tasveeren"],
-  ["contract", "agreement", "العقد", "عقد", "معاہدہ", "کنٹریکٹ", "muahida"],
+  ["photo", "photos", "picture", "pictures", "صور", "الصور", "صورة", "تصویر", "تصویریں", "تصویروں", "تصاویر", "فوٹو", "tasveer", "tasveerein", "tasweer", "tasveeren"],
+  ["contract", "agreement", "العقد", "عقد", "معاہدہ", "معاہدے", "کنٹریکٹ", "muahida", "muahide"],
   ["text", "texts", "copy", "النصوص", "نصوص", "النص", "متن", "تحریر"],
   ["website", "site", "الموقع", "موقع", "ویب سائٹ", "سائٹ"],
   ["design", "designs", "التصميم", "تصميم", "التصاميم", "تصاميم", "ڈیزائن"],

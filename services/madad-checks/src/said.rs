@@ -60,6 +60,12 @@ const UNCLEAR: [&str; 3] = ["range", "roughly", "two_meanings"];
 
 /// The numbers of line `at` that count by the rules of section 3, and the rules that kept the others back.
 pub(crate) fn counted(known: &Known, at: usize) -> (Vec<Counted<'_>>, Vec<&'static str>) {
+    counted_beside(known, at, &|_| None)
+}
+
+/// The same with the words that say on which side of a number the value lies: "more than", "at most". Such a number is no price,
+/// but a limit, and for the caller neither these words nor a "not" keep it back.
+pub(crate) fn counted_beside<'a>(known: &'a Known, at: usize, side: &dyn Fn(usize) -> Option<Range<usize>>) -> (Vec<Counted<'a>>, Vec<&'static str>) {
     let seen = &known.lines[at];
     let Some(answer) = seen.answer() else { return Default::default() };
     let mut kept_back = Vec::new();
@@ -93,11 +99,11 @@ pub(crate) fn counted(known: &Known, at: usize) -> (Vec<Counted<'_>>, Vec<&'stat
             ("not_the_whole_value", pointed.is != Is::Total),
             ("not_now", pointed.when != Use::Now),
             ("word_of_another_topic", is_other_topic),
-            ("not", denied.contains(&pointed.fact)),
+            ("not", denied.contains(&pointed.fact) && side(pointed.fact).is_none()),
             ("percent_of_a_price", fact.kind == "percent" && !is_a_share(known, at, topic)),
             ("day_in_the_past", fact.kind == "date" && seen.holds(List::Past)),
         ];
-        let mut rules = rules.into_iter().chain(unclear(fact)).chain(no_price(known, at, &named, pointed.fact, topic));
+        let mut rules = rules.into_iter().chain(unclear(fact)).chain(no_price(known, at, &named, pointed.fact, topic, side(pointed.fact)));
         if let Some((rule, _)) = rules.find(|(rule, holds)| quiet_when(rule, *holds)) {
             kept_back.push(rule);
             if UNCLEAR.contains(&rule) {
@@ -134,12 +140,13 @@ pub(crate) fn unclear(fact: &Fact) -> [(&'static str, bool); 3] {
 }
 
 /// A part, a change, a year or a number beside a phone number is no price.
-fn no_price(known: &Known, line: usize, named: &[Named], at: usize, topic: &Topic) -> [(&'static str, bool); 3] {
+fn no_price(known: &Known, line: usize, named: &[Named], at: usize, topic: &Topic, side: Option<Range<usize>>) -> [(&'static str, bool); 3] {
     let seen = &known.lines[line];
     let (fact, place) = (&seen.line.facts[at], &seen.places[at]);
     let is_bare = fact.kind == "number";
     // "A discount of 900" changes no price when the discount is the topic: then the word is only its name.
     let is_its_name = |at: &Range<usize>| named.iter().any(|named| named.topic.id == topic.id && named.words.start < at.end && at.start < named.words.end);
+    let is_its_side = |at: &Range<usize>| side.as_ref().is_some_and(|side| side.start < at.end && at.start < side.end);
     // "5,000 riyals, 50% in advance", when 5,000 is the agreed price: this word belongs to the percent. Of another number nobody
     // knows it, it may be the advance itself.
     let is_agreed = || known.deal(topic, line).zip(stands_for(known, line, at, topic)).is_some_and(|(deal, value)| value::same(&known.in_code(&deal.value), &value));
@@ -148,7 +155,7 @@ fn no_price(known: &Known, line: usize, named: &[Named], at: usize, topic: &Topi
         let mut percents = seen.numbers().filter(|(other, fact)| *other != at && fact.kind == "percent").map(|(other, _)| between(&seen.places[other], word));
         percents.any(|words| words <= 1 && words < between(place, word))
     };
-    let holds = |list: List| words::find(list, &seen.words, seen.lang).iter().any(|(at, _)| !is_its_name(at) && !(list == List::Part && is_of_a_percent(at) && is_agreed()));
+    let holds = |list: List| words::find(list, &seen.words, seen.lang).iter().any(|(at, _)| !is_its_name(at) && !is_its_side(at) && !(list == List::Part && is_of_a_percent(at) && is_agreed()));
     let number = fact.value.as_ref().and_then(|value| value.as_f64()).unwrap_or_default();
     [
         ("year", is_bare && (1990.0..=2099.0).contains(&number) && number != 2000.0),
