@@ -14,6 +14,9 @@ const LOUDER_BY = 1000;
 const AROUND_MS = 600;
 /** Two lines differ by more than this, and what a clip is longer or shorter than its line stays below. */
 const LENGTHS_APART_MS = 60;
+/** A doubt is listened to again with more of the call around it: up to 3.6 s, and at least this much (the sound after a line
+ * is there as soon as the first answer is). */
+const AROUND_A_DOUBT_MS = 1_800;
 
 const HERE = new URL('./calls/', import.meta.url);
 
@@ -30,6 +33,8 @@ export function readCall(name) {
   call.duration_ms = at - call.pause_ms + call.ends_ms;
   const lengths = call.lines.map((line) => line.ms).sort((a, b) => a - b);
   if (lengths.some((ms, i) => i && ms - lengths[i - 1] <= LENGTHS_APART_MS)) throw new Error(`${name}: two lines are as long as each other`);
+  const doubts = call.lines.filter((line) => line.again);
+  if (doubts.length > 1 || doubts.some((line) => line.ms + AROUND_A_DOUBT_MS <= lengths.at(-1) + AROUND_MS)) throw new Error(`${name}: at most one line is heard differently, and with more sound around it it is the longest of all`);
   if (call.lines.some((line) => line.ms % 10 || line.loudness > 16_000)) throw new Error(`${name}: a line lasts whole 10 ms, and there are at most 16 of them`);
   return call;
 }
@@ -49,7 +54,9 @@ export function answersOf(call) {
   const live = call.lines.map(({ loudness, text, translated }) => ({ engine: 'soniox-live', clip: loudness, text, ...(translated && { translated }) }));
   const again = [...call.lines].sort((a, b) => b.ms - a.ms)
     .map((line) => ({ longer_than_ms: line.ms + AROUND_MS - LENGTHS_APART_MS / 2, text: line.again ?? line.text }));
-  return [...live, ...again];
+  // Longer than every line with its usual sound around it: that is the doubt, and the engine stays with what it heard.
+  const doubt = call.lines.filter((line) => line.again).map((line) => ({ longer_than_ms: line.ms + AROUND_A_DOUBT_MS, text: line.again }));
+  return [...live, ...doubt, ...again];
 }
 
 /** The line a clip of an engine is, by its loudness; undefined when it is none of them. */

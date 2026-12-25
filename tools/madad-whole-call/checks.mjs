@@ -12,6 +12,10 @@ const SETTLED_WITHIN_MS = 1500 + 150;
 /** The first words of a line: 0.8 s after they are said, and the first word itself takes a moment to say. */
 const FIRST_WORDS_WITHIN_MS = 1500;
 
+/** The sound of the call around a line that is heard again, and around a doubt that is listened to again, with room for a cut. */
+const MOST_AROUND_MS = 700;
+const MOST_AROUND_A_DOUBT_MS = 3700;
+
 /** What is known to be missing today, and where it belongs. Anything else that is not true is wrong. */
 export const MISSING = {
   'a line said while the live engine is away': 'the app opens its streams again 5 s after they broke, and nobody hears what was said in between (desktop/src-tauri/src/stt)',
@@ -141,7 +145,7 @@ export function checksOf({ call, bytes, report, server, requests, folder, secret
   add('no fact is left without its mark', open, `${rows.flatMap(({ line }) => line?.facts ?? []).length} facts`);
 
   const clips = requests.filter(({ engine }) => engine === 'groq-whisper').map(({ clip }) => ({ ...clip, line: lineOf(call, clip.loudest) }));
-  const strange = clips.filter(({ line, ms }) => !line || ms < line.ms || ms > line.ms + 700).map(({ loudest, ms }) => `a clip of ${ms} ms, as loud as ${loudest}, is no line`);
+  const strange = clips.filter(({ line, ms }) => !line || ms < line.ms || ms > line.ms + (line.again ? MOST_AROUND_A_DOUBT_MS : MOST_AROUND_MS)).map(({ loudest, ms }) => `a clip of ${ms} ms, as loud as ${loudest}, is no line`);
   const unheard = ['me', 'them'].filter((side) => !clips.some(({ line }) => line?.side === side)).map((side) => `no clip of ${side} was heard again`);
   const muted = clips.filter(({ line }) => line?.side === 'me' && mutes.some(({ from_ms, until_ms }) => from_ms < line.end_ms && line.start_ms < until_ms)).map(({ line }) => `line ${line.n} was heard again while our user was muted`);
   const way = wayOf(readFileSync(join(folder, 'logs/app.txt'), 'utf8'));
