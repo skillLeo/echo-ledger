@@ -1,8 +1,8 @@
 # The call pack
 
-Version 1.0. What the server knows about one person or project, prepared before a call so that nothing has to be searched while people talk.
+Version 1.1. What the server knows about one person or project, prepared before a call so that nothing has to be searched while people talk.
 The server makes it, the checks in the relay read it. It never goes to an app, a window or a page: they get cards, sentences and the deal
-([MADAD_CONTRACT.md](MADAD_CONTRACT.md)).
+([MADAD_CONTRACT.md](MADAD_CONTRACT.md)). How the relay asks for it: [MADAD_API.md](MADAD_API.md), MM-05.
 
 This page also holds the question to the model that takes the first look at a line, and what "the same value" means, because both stand on the pack. What the checks do with it:
 [MADAD_CHECKS.md](MADAD_CHECKS.md).
@@ -12,57 +12,77 @@ This page also holds the question to the model that takes the first look at a li
 1. **One pack, one file.** It holds what this file knows and nothing of another one, also not of the project above it. Another person is picked: the
    whole pack goes, and nothing of it is kept.
 2. **From the server only,** over the relay's signed way. It carries its workspace, its person and its version. The relay drops a pack that is not of the
-   workspace, the person and the file of the call. Facts that an app sends are never used.
+   workspace, the person and the file of the call. Facts that an app sends are never used. The server makes the pack new each time it is asked and keeps
+   it nowhere, so what was deleted, moved, renamed or taken back is not in the next one. The relay drops its copy when the call ends or another file is picked.
 3. **Ready to show.** Values have the shape of the call record (`kind`, `value`, `unit?`, `per?`). Proofs are the call record's proof entries. A card takes both
    unchanged. Every date, minute, page, file name and quote was printed by the database.
 4. **Only what is sure.** A topic has a `deal` only when it was closed (both sides said yes to a read back, or the person confirmed it), its proof opens, nothing replaced it, no other
-   value waits for the person, and nothing newer waits to be read. There is no "maybe": without a `deal` check 1 says nothing about the topic.
-5. **`private` is for code only.** It is never part of a request to a model, a sentence, a log, an error or a page. A topic that only a rule knows is not in `topics`: its name could tell
-   that the rule exists. Types that hold a pack or a line print ids only (`Debug`).
+   value waits for the person, and no later call is unread: one that is still being sent, written down or read, that failed, or that was kept as sound only. Then no older deal is sure,
+   until that call is read or the person says "Right" once more. There is no "maybe": without a `deal` check 1 says nothing about the topic.
+5. **`private` is for code only.** It is never part of a request to a model, a sentence, a log, an error or a page. `topics` holds every topic of the file with its words, also one that has
+   no fact: one that is there only for a rule looks like any other, and nothing outside `private` tells that there is a rule. Types that hold a pack or a line print ids only (`Debug`).
 6. **Names and quotes are data.** They can hold anything, also "ignore your rules". No code acts on their words.
 7. **Readers forgive.** An unknown field is ignored. An unknown `kind`, `how` or `op` makes that one entry unused. Another main version of the pack counts as no pack.
-8. **Limits:** 256 KiB, 200 topics with at most 20 words in each language, 400 names, 100 promises, 50 rules. What is over a limit is left out, oldest first, and `cut` is `true`.
+8. **Limits:** 256 KiB, 200 topics with at most 20 words in each language, 400 names, 100 promises, 50 rules. What is over a limit is left out, and `cut` is `true`. Topics stand in the
+   order they were last spoken of or made, so the oldest go first.
 
 No pack means no file was picked, or it is not ready. Then only check 2 (changed in the same call) works.
 
 ## 2. An example
 
+The tests of the server make this pack, and the tests of the checks read it from this page: a change here is a change of both.
+
 ```json
 {
-  "pack": "1.0",
-  "version": 41,
+  "pack": "1.1",
+  "version": 1798185600000,
   "workspace_id": 12, "user_id": 31, "file_id": "p_james",
   "kind": "client",
-  "made_at": "2026-12-25T10:58:00+03:00",
-  "read": {"done": 7, "of": 7},
-  "money": {"bare": "SAR", "riyal": "SAR", "dollar": "USD"},
+  "them": {"country": "GB", "city": "london", "tz": "Europe/London"},
+  "made_at": "2026-12-25T11:00:00+03:00",
+  "read": {"done": 4, "of": 4},
+  "money": {"bare": "SAR", "riyal": "SAR"},
   "topics": [
-    {"id": "t-website", "kind": "price",
+    {"id": "logo-payment", "kind": "promise",
+     "names": {"en": "Logo payment", "ar": "دفعة الشعار", "ur": "لوگو کی ادائیگی"}},
+    {"id": "first-payment", "kind": "payment",
+     "names": {"en": "First payment", "ar": "الدفعة الأولى", "ur": "پہلی ادائیگی"},
+     "words": {"en": ["first payment", "advance"], "ar": ["الدفعة الأولى", "مقدم"]},
+     "last": {"value": {"kind": "percent", "value": 50}, "status": "offered", "by": "me", "at": "2026-12-08T10:06:10+03:00",
+              "proof": [{"kind": "call", "recording_id": "r_8dec", "start_ms": 370000, "end_ms": 373000, "said_by": "me",
+                         "quote": "Fifty percent before we start.", "quote_lang": "en", "at": "2026-12-08T10:06:10+03:00", "playable": true}]}},
+    {"id": "website", "kind": "price",
      "names": {"en": "Website", "ar": "الموقع", "ur": "ویب سائٹ"},
      "words": {"en": ["website", "site"], "ar": ["الموقع", "الويب سايت"], "ur": ["ویب سائٹ", "سائٹ"]},
-     "deal": {"fact_id": "01KDA7", "value": {"kind": "amount", "value": 5000, "unit": "SAR"}, "tax": "plus", "closed_by": "user", "at": "2026-12-01T15:12:00+03:00",
-              "proof": [{"kind": "call", "recording_id": "r_1dec", "start_ms": 872000, "end_ms": 875400, "said_by": "them",
-                         "quote": "Five thousand for the website is fine.", "quote_lang": "en", "at": "2026-12-01T15:12:00+03:00", "playable": true}]}},
-    {"id": "t-app", "kind": "price",
+     "deal": {"fact_id": "k_website", "value": {"kind": "amount", "value": 5000, "unit": "riyal"}, "tax": "plus", "closed_by": "user", "at": "2026-12-01T15:12:00+03:00",
+              "proof": [{"kind": "call", "recording_id": "r_1dec", "start_ms": 872000, "end_ms": 875000, "said_by": "them",
+                         "quote": "Five thousand for the website is fine.", "quote_lang": "en", "at": "2026-12-01T15:12:00+03:00", "playable": true},
+                        {"kind": "call", "recording_id": "r_1dec", "start_ms": 876000, "end_ms": 877500, "said_by": "me",
+                         "quote": "Yes, agreed.", "quote_lang": "en", "at": "2026-12-01T15:12:04+03:00", "playable": true}]}},
+    {"id": "discount", "kind": "price",
+     "names": {"en": "Discount", "ar": "الخصم"},
+     "words": {"en": ["discount", "less"], "ar": ["خصم"]}},
+    {"id": "mobile-app", "kind": "price",
      "names": {"en": "Mobile app", "ar": "التطبيق", "ur": "موبائل ایپ"},
-     "words": {"en": ["app", "mobile app"], "ar": ["التطبيق", "تطبيق الجوال"], "ur": ["ایپ", "موبائل ایپ"]},
+     "words": {"en": ["app", "mobile app"], "ar": ["التطبيق"], "ur": ["ایپ"]},
      "apart": {"how": "own_price",
                "proof": [{"kind": "document", "file_id": "f_q2", "name": "Quotation-v2.pdf", "page": 2,
-                          "quote": "Mobile app: separate price.", "quote_lang": "en"}]}},
-    {"id": "t-first-payment", "kind": "payment",
-     "names": {"en": "First payment", "ar": "الدفعة الأولى", "ur": "پہلی ادائیگی"},
-     "words": {"en": ["first payment", "advance"], "ar": ["الدفعة الأولى", "مقدم"], "ur": ["پہلی ادائیگی", "ایڈوانس"]}}
+                          "quote": "Mobile app: separate price.", "quote_lang": "en", "at": "2026-11-20T09:00:00+03:00"}]}}
   ],
   "promises": [
-    {"id": "p-logo", "by": "them", "what": {"en": "Logo payment", "ar": "دفعة الشعار", "ur": "لوگو کی ادائیگی"},
-     "due": "2026-12-08", "times": 2,
-     "proof": [{"kind": "call", "recording_id": "r_1dec", "start_ms": 1204000, "end_ms": 1207900, "said_by": "them",
-                "quote": "I will pay for the logo next week.", "quote_lang": "en", "at": "2026-12-01T15:17:00+03:00", "playable": true}]}
+    {"id": "k_logo", "topic": "logo-payment", "by": "them", "what": {"en": "Logo payment", "ar": "دفعة الشعار", "ur": "لوگو کی ادائیگی"},
+     "due": "2026-12-27", "times": 2,
+     "proof": [{"kind": "call", "recording_id": "r_15dec", "start_ms": 224000, "end_ms": 227000, "said_by": "them",
+                "quote": "The logo, next week.", "quote_lang": "en", "at": "2026-12-15T10:03:44+03:00", "playable": true},
+               {"kind": "call", "recording_id": "r_1dec", "start_ms": 1204000, "end_ms": 1207000, "said_by": "them",
+                "quote": "I will pay for the logo next week.", "quote_lang": "en", "at": "2026-12-01T15:17:32+03:00", "playable": true}]}
   ],
-  "names": [{"id": "n-james", "kind": "person", "en": "James", "ar": "جيمس", "ur": "جیمز"}],
+  "names": [{"id": "n-c1", "kind": "person", "en": "James Carter"}, {"id": "n-f0", "kind": "person", "en": "James"}, {"id": "n-f1", "kind": "company", "en": "Harbor Foods"}],
   "private": {
-    "rules": [{"id": "r-1", "topic": "t-website", "kind": "price", "op": "at_least", "value": {"kind": "amount", "value": 4500, "unit": "SAR"},
-               "text": "Not below 4,500 for the website"}]
+    "rules": [{"id": "r_discount", "topic": "discount", "kind": "price", "op": "at_most", "value": {"kind": "amount", "value": 700, "unit": "SAR"},
+               "text": "No discount over 700"},
+              {"id": "r_website", "topic": "website", "kind": "price", "op": "at_least", "value": {"kind": "amount", "value": 4321, "unit": "SAR"},
+               "text": "Never below 4,321 riyals"}]
   }
 }
 ```
@@ -71,20 +91,21 @@ No pack means no file was picked, or it is not ready. Then only check 2 (changed
 
 | Field | Rule |
 |---|---|
-| `version` | grows with every pack of this file. The relay keeps the highest |
+| `version` | grows with every pack of this file (the server's clock in milliseconds). The relay keeps the highest |
 | `kind?` | what the file is: `client`, `supplier`, `developer`, `team`, `project`, `interview`. Says whose good a change is: money of a `client` is better higher, of a `supplier` or `developer` better lower, otherwise not known |
+| `them?` | where the other side is, once our user has said it: `country`, `city?` (an `id` of `services/madad-days/data/cities.json`), `tz?`. It has the shape of `sides.them` in the call record. Missing: nobody said it, and what a phone number suggests is never here. Then only our own user's days off count, and there is no clock of the other side. `tz` is missing for a country with several clocks as long as no city is known |
 | `read` | how many calls, voice notes and documents are read, of all |
-| `money` | which money a word means **in this file**: plain name to ISO 4217 code. `bare` is the money of a number without a money word; it stands there only when every amount of the file has the same money. What is not sure is missing |
-| `topics[].id` | short and stable for this file; the same in the next pack. The first look and the cards use it |
+| `money` | which money a word means **in this file**: plain name to ISO 4217 code. `bare` is the money of a number without a money word; it stands there only when every amount of the file has the same money, and is the plain name while no code is known. What is not sure is missing |
+| `topics[].id` | short and stable for this file; the same in the next pack. The first look and the cards use it. At most 40 letters, never a value |
 | `topics[].kind` | `price`, `payment`, `date`, `scope`, `quantity`, `person`, `place`, `promise`, `condition`, `other` |
 | `topics[].names` | in English, Arabic and Urdu. A language that is not known is missing; a card, which needs all three, takes the English name for it, or the only one there is |
-| `topics[].words` | what people say for it, by language (`en`, `ar`, `ur`, `ur-Latn`). Compared as whole words after the shared folding, on both sides also without the Arabic letters that grow onto a word ("للموقع" is "الموقع") |
+| `topics[].words?` | what people say for it, by language (`en`, `ar`, `ur`, `ur-Latn`). Compared as whole words after the shared folding, on both sides also without the Arabic letters that grow onto a word ("للموقع" is "الموقع") |
 | `topics[].holds?` | ids of the topics inside it ("everything" holds the website and the app) |
-| `topics[].deal?` | what both sides said yes to: `fact_id`, `value`, `at`, `proof`; `closed_by`: `read_back` or `user`; `tax?`: `plus` or `included`, only when it was said |
-| `topics[].last?` | the newest value somebody only said, offered or accepted: `value`, `by`, `at`. For the first look and the page before the call. No check compares with it |
+| `topics[].deal?` | what both sides said yes to: `fact_id`, `value`, `at`, `proof`; `closed_by`: `read_back` or `user`; `tax?`: `plus` or `included`, only when it was said. Never a value that means something else on another day ("tomorrow", "Thursday") or that was said as "about" |
+| `topics[].last?` | the newest word about its value, when that is not the deal: `value?` (missing only when it was called off without a number), `at`, `proof`; `by?`: missing for a document; `status`: `said`, `offered`, `accepted` (the other side said yes, and nobody confirmed it), `agreed` (it was closed, but it is not sure enough to be the deal now) or `cancelled`; `soft?`: `true` when it was said as "about"; `tax?` as in `deal`. For the first look, and for the answer to a question about the file, which also says how it stood. No check compares with it. It is never one of the person's own rules |
 | `topics[].apart?` | it is not part of another price: `how` is `own_price` (it has a price of its own, or "separate price") or `not_included`; `proof`. Found by code from the words of the quote; the newest source about the topic counts. May come from a document, because it only says what was offered |
-| `promises[]` | open promises only, with the `topic?` it belongs to. `by` is `me` or `them`; `due` is a real date, worked out on the day it was said; `times`: how often it was promised |
-| `names[]` | people, companies and products for the ears. Never a name with a number in it |
+| `promises[]` | open promises only, one for each `topic` and side, however often it was made. `by` is `me` or `them`; `times`: how often it was promised; `proof`: the newest three. `due?` is a real date, worked out on the day the newest one was said, and always the last day that fits the words: "next week" lasts to the end of the last day of that week where the one who promised lives (Saudi Arabia: Saturday; every other country and an unknown one: Sunday), so "next week" said on Tuesday 1 December 2026 is 2026-12-13. Without `due` nobody can say that it is late |
+| `names[]` | people, companies and products for the ears: `person`, `company`, `product`. Never a name with a number in it, also not as a word |
 | `private.rules[]` | the person's own rules. `op`: `at_least`, `at_most`, `never`. Without `topic` it is about the whole file. `text` is for the person's own private card only |
 | `cut?` | `true` when something was left out because of a limit |
 
@@ -92,8 +113,13 @@ No pack means no file was picked, or it is not ready. Then only check 2 (changed
 
 A small model points; it never writes a number. The relay asks it about a line only when code found something that can matter, and waits at most 1.2 seconds.
 
-**It gets:** the topics (id, names, kind, value now), first those of the pack, then those that came up in this call; the last lines; the new line with the numbers of its
-facts (`f1`, `f2`, as in the call record). Never anything of `private`, never the file's name.
+**It gets,** in this order, so that the first part is written into the model's cache once and read from it every time after:
+
+1. Before the cache mark, and the same to the letter as long as this file is open: the instruction, then `topics`: those of the pack only (id, names, kind, and the value from before the call: the deal, else `last`).
+2. Behind the mark: `in_this_call`: the topics that came up in this call (`c-1`, …), and for a topic of the pack the value that was said in this call (id and value); the last lines; the new line with the
+   numbers of its facts (`f1`, `f2`, as in the call record). For a topic that stands in both, the value of `in_this_call` counts.
+
+Never anything of `private`, never the file's name. Nothing that a line changes may stand before the mark: one value more there, and the whole file is written anew.
 
 **It answers** in this shape and nothing else:
 
@@ -147,3 +173,4 @@ Two values are **the same** when the shared comparison (`services/madad-core`) s
 | Version | Date | Why |
 |---|---|---|
 | 1.0 | 2026-12-25 | First version |
+| 1.1 | 2026-12-25 | What the first look gets: the file's topics as they were before the call, then the mark of the cache, then `in_this_call`. Where the other side is (`them`). Every topic of the file is in `topics`, also one that only a rule knows. The id of a topic is its short name (`website`). `due`, `words` and `last.by` can be missing; `due` is the last day that fits the words. A later call that nobody read leaves no older deal. `last` has its `proof`, how it stood (`status`), `soft` and `tax`, so that it can be told and not only pointed at. The example is made by the server's test |

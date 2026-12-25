@@ -2671,3 +2671,38 @@ it('adds the facts with proof of a project, empty for every project, and takes t
     }
     expect($db->table('clients')->count())->toBe(2)->and($schema->hasColumn('clients', 'kind'))->toBeTrue();
 });
+
+/** Where the person of a project is, for the days off and the clock on their side. */
+const CYCLE_CLIENT_PLACES = '2027_03_05_000001_create_client_places_table';
+
+it('adds where the person of a project is, unknown for every project, and takes it away again keeping the project', function () {
+    $db = cycleConnection();
+    $schema = $db->getSchemaBuilder();
+    cycleArtisan('migrate:fresh');
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_CLIENT_PLACES)]);
+    expect($schema->hasTable('client_places'))->toBeFalse();
+
+    $made = ['created_at' => now(), 'updated_at' => now()];
+    $user = $db->table('users')->insertGetId(['name' => 'Nida Shah', 'email' => 'nida@example.test', 'password' => 'x', ...$made]);
+    $workspace = $db->table('workspaces')->insertGetId(['name' => 'Nida', 'plan_id' => $db->table('plans')->where('key', 'free')->value('id'), ...$made]);
+    $owner = ['workspace_id' => $workspace, 'user_id' => $user];
+    [$gone, $stays] = array_map(fn (string $name): string => tap((string) Str::ulid(), fn (string $id) => $db->table('clients')->insert(['id' => $id, 'name' => $name, ...$owner, ...$made])), ['Ahmed', 'James']);
+
+    cycleArtisan('migrate');
+    expect($db->table('client_places')->count())->toBe(0);
+
+    // One answer for a project, also an answer that says nothing; it goes with the project.
+    $answer = fn (string $project, ?string $country, ?string $city): bool => $db->table('client_places')->insert(['id' => (string) Str::ulid(), 'client_id' => $project, 'country' => $country, 'city' => $city, ...$owner, ...$made]);
+    $answer($gone, 'PK', 'karachi');
+    $answer($stays, null, null);
+    expect(fn () => $answer($stays, 'GB', 'london'))->toThrow(QueryException::class)
+        ->and(fn () => $answer((string) Str::ulid(), 'GB', null))->toThrow(QueryException::class);
+    $db->table('clients')->where('id', $gone)->delete();
+    expect($db->table('client_places')->pluck('client_id')->all())->toBe([$stays]);
+
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_CLIENT_PLACES)]);
+    expect($schema->hasTable('client_places'))->toBeFalse()
+        ->and($db->table('clients')->pluck('name')->all())->toBe(['James']);
+    cycleArtisan('migrate');
+    expect($schema->hasTable('client_places'))->toBeTrue();
+});

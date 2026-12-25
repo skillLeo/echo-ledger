@@ -254,7 +254,7 @@ describe('goes with what it belongs to', function () {
         $filled = factsFill($w);
         factsFill($child);
         $childRows = factsCounts($child['client']->id);
-        expect(factsCounts($w['client']->id))->toBe(['topics' => 2, 'covers' => 1, 'facts' => 5, 'rules' => 1, 'agreements' => 2, 'sources' => 2]);
+        expect(factsCounts($w['client']->id))->toBe(['topics' => 2, 'covers' => 1, 'facts' => 5, 'rules' => 1, 'agreements' => 2, 'sources' => 2, 'places' => 1]);
 
         app(ProjectTree::class)->delete($w['client']);
 

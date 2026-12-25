@@ -96,6 +96,7 @@ sent version, its text and one answer to it (`App\Services\Madad\AgreementOnPage
 | `client_fact_sources` | Which calls, voice notes and files were read for facts: waiting, reading, read, failed or skipped, with counts of what was kept and thrown away, never words. | One row per recording and per file. |
 | `client_rules` | The person's own rules ("not below 4,500"), private by default. | A table of their own, so no query of facts returns one. |
 | `client_agreements` | A deal both sides said yes to: its exact text in all its languages, the read-back and both yes lines. A change is a new version. | Unique `(root_id, version)`. The text of a version never changes: `text_hash` is its SHA-256, a yes carries the hash it was said to (`yes_hash`), and the database refuses a yes under another text. A text exchanged past the application no longer fits its hash and is not given out. Stays when the call it was agreed in is deleted. |
+| `client_places` | Where the person of a project is (country, and a city when it is in the list), as our user said it, for the days off and the clock on their side. Without a country they were asked and did not say. | One row per project. Read and written by `App\Services\Madad\Where` only. What a phone number suggests is never stored. |
 
 One closed fact stands for each topic: the `agreed` or `cancelled` one that was said last, whatever order the calls are read in.
 `ProjectFacts` marks the others as replaced when it saves one (`addFact`) and when the person taps "Right" (`confirm`), and
@@ -103,6 +104,15 @@ replaced stays replaced. What was only said, offered or accepted replaces nothin
 one that stands, when it is `agreed`, not marked "Not important", and its proof opens. There is no deal while it is not sure:
 while another value that was said later waits for the person, and while a later call was not read for facts, unless the person tapped
 "Right" after that call (`ProjectFacts::reading`).
+
+What the person answers about a fact goes through the same class. "Right" (`confirm`) makes a yes that waited a deal. "Fix" (`fix`)
+saves what they typed as a fact of their own, of the same moment, in place of the old one, which stays readable. "Not important"
+(`notImportant`) takes a fact out of every list and count, and nothing older comes back. Asked which of two values is right they pick
+one (`choose`), and it stands whichever was said last. A call that is read again never takes the place of what the person typed about
+it: a deal found there waits for them. Everything saved here locks the project's row before it reads, so of two presses at the same
+moment the second sees the first; what decides is read with a lock, because a transaction that began earlier still shows a plain read
+the old rows. The order is the one of all locks: the workspace, the person, the transcript and the recording or file of a new fact, then
+the project.
 
 **Money and housekeeping**
 
