@@ -56,6 +56,8 @@ import com.echoledger.mobile.data.LibraryItem
 import com.echoledger.mobile.data.ListDto
 import com.echoledger.mobile.data.LocalRecording
 import com.echoledger.mobile.ui.MainViewModel
+import com.echoledger.mobile.ui.PlaceNames
+import com.echoledger.mobile.ui.placeText
 import com.echoledger.mobile.ui.v2.components.EchoBackToTop
 import com.echoledger.mobile.ui.v2.components.EchoBanner
 import com.echoledger.mobile.ui.v2.components.EchoBannerKind
@@ -1156,7 +1158,7 @@ fun V2LibraryContent(
                     onTitleClick = tools?.onTitle,
                     titleClickLabel = stringResource(R.string.v2_lf_choose_view)
                 ) {
-                    onProjects?.let { EchoIconButton(EchoIcons.Folder, stringResource(R.string.v2_ws_projects), it) }
+                    onProjects?.let { EchoIconButton(EchoIcons.Folder, placeText(PlaceNames.Line.Heading), it) }
                     if (tools == null) EchoIconButton(EchoIcons.Delete, text.trash, onTrash)
                     if (tools != null) EchoIconButton(EchoIcons.Search, text.searchRecordings, ::openSearch)
                     extras?.actions?.invoke()
