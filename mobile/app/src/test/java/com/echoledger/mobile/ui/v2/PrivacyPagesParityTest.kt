@@ -26,6 +26,7 @@ import com.echoledger.mobile.testsupport.pumpUntil
 import com.echoledger.mobile.testsupport.simulateBiometrics
 import com.echoledger.mobile.testsupport.simulateScreenLock
 import com.echoledger.mobile.ui.LocalUnlockPrompter
+import com.echoledger.mobile.ui.LockNow
 import com.echoledger.mobile.ui.SettingsScreen
 import com.echoledger.mobile.ui.UnlockPrompter
 import com.echoledger.mobile.ui.v2.components.rememberEchoToastState
@@ -35,6 +36,10 @@ import com.echoledger.mobile.ui.v2.settings.StoragePage
 import com.echoledger.mobile.ui.v2.shell.LocalEchoToasts
 import com.echoledger.mobile.ui.v2.theme.EchoLanguage
 import com.echoledger.mobile.ui.v2.theme.EchoV2Theme
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -210,14 +215,41 @@ class PrivacyPagesParityTest : ScreenTest() {
             "radio: Immediately" to "radio: Immediately",
             "radio: After 1 minute" to "radio: After 1 minute",
             "radio: After 5 minutes" to "radio: After 5 minutes",
+            "radio: After 15 minutes" to "radio: After 15 minutes",
+            "radio: After 1 hour" to "radio: After 1 hour",
             "switch: Hide recording titles on the widget" to "switch: Hide recording titles on the widget",
             "button: Reset to defaults" to "button: Reset to defaults",
             "button: Reset" to "button: Reset",
             "button: Cancel" to "button: Cancel"
         )
         val first = { m: Map<String, List<LockStep>> -> m.mapValues { it.value.first() } }
-        assertEquals(emptyList<String>(), ParityKit.problems(first(today), first(v2), where, search))
+        val v2Only = mapOf("button: Lock now" to "v2 covers the open app at once while the lock is on, as the desktop's Lock now")
+        assertEquals(emptyList<String>(), ParityKit.problems(first(today), first(v2), where, search, v2Only))
         assertEquals(emptyList<String>(), ParityKit.presenceProblems(today, v2, where))
+    }
+
+    @Test
+    fun lockNowAsksTheOpenAppToCoverItself() {
+        app.simulateBiometrics(false)
+        app.simulateScreenLock(true)
+        vm.updateSettings { it.copy(appLockEnabled = true) }
+        pumpUntil("on") { vm.settings.value.appLockEnabled }
+        page = 1
+        showBoth(today = {}, v2 = {
+            val settings by vm.settings.collectAsState()
+            AppLockPage(settings, vm::updateSettings, { vm.setWidgetHideTitles(it) }, highlight = null, onBack = {})
+        })
+        var asks = 0
+        val listening = CoroutineScope(Dispatchers.Unconfined).launch(start = CoroutineStart.UNDISPATCHED) {
+            LockNow.asks.collect { asks++ }
+        }
+        try {
+            press("Lock now")
+        } finally {
+            listening.cancel()
+        }
+        assertEquals(1, asks)
+        assertEquals("no unlock asked: the app covers itself and its cover offers Unlock", 0, prompts)
     }
 
     private enum class PrivacyStep { Open, Understood, Blocked }

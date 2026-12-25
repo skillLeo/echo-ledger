@@ -15,6 +15,10 @@ import com.echoledger.mobile.testsupport.awaitAppIdle
 import com.echoledger.mobile.testsupport.bodyText
 import com.echoledger.mobile.testsupport.pairLocally
 import com.echoledger.mobile.testsupport.pumpUntil
+import com.echoledger.mobile.testsupport.settle
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -135,6 +139,25 @@ class PlanUiTest : ScreenTest() {
         val nameCheck = "Your app shows the account name before you confirm. It should say AYESHA KHAN. If it doesn't, stop and contact us."
         compose.onNodeWithText(nameCheck).assertExists()
         assertTrue(compose.onAllNodesWithText("Pay to").fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
+    fun `a late answer about the latest request never takes away the one just asked for`() {
+        runBlocking { app.pairLocally(server) }
+        // The page asks for the latest request as it opens; the "none yet" comes back only after Request was pressed.
+        val late = server.hold()
+        server.on("GET", "/api/upgrade-requests/latest") {
+            late.await()
+            FakeServer.json(404, """{"code":"not_found"}""")
+        }
+        server.on("POST", "/api/upgrade-requests", FakeServer.json(201, requested))
+        val opening = CoroutineScope(Dispatchers.IO).async { vm.loadUpgradeRequest() }
+        pumpUntil("the page's own read") { server.requestsTo("GET", "/api/upgrade-requests/latest").isNotEmpty() }
+        assertEquals("01JF", settle("the request") { vm.requestUpgradeAttempt("pro", null) }.value?.id)
+        late.open()
+        pumpUntil("the late answer") { opening.isCompleted }
+        assertEquals("01JF", runBlocking { app.graph.settings.current().plan.upgrade?.id })
+        assertEquals("what the read answers is what is shown", "01JF", runBlocking { opening.await()?.id })
     }
 
     @Test

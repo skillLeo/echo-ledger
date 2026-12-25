@@ -177,7 +177,8 @@ pub fn submission_zip_name(submission: &Value) -> String {
     let sender = submission.pointer("/sender/name").and_then(Value::as_str).unwrap_or_default();
     let plain: String = sender.chars().filter(|c| !DIRECTION.contains(c)).collect();
     let name: String = crate::files::safe_file_name(&plain, "Submission").chars().take(100).collect();
-    let name = name.trim().trim_end_matches('.').to_string();
+    // The cut can end on dots and spaces again: they go too, in any mix.
+    let name = crate::files::trim_name_ends(&name).to_string();
     let name = if name.is_empty() { "Submission".to_string() } else { name };
     let day = submission.get("created_at").and_then(Value::as_str).and_then(|t| t.get(..10)).filter(|d| d.len() == 10 && d.chars().all(|c| c.is_ascii_digit() || c == '-'));
     match day {
@@ -479,6 +480,11 @@ mod tests {
         assert_eq!(named(json!({"name": "invoice\u{202E}piz.exe"})), "invoicepiz.exe 2026-12-24.zip");
         assert_eq!(named(json!({"name": "\u{2067}\u{200F}"})), "Submission 2026-12-24.zip");
         assert_eq!(named(json!({"name": "a".repeat(300)})), format!("{} 2026-12-24.zip", "a".repeat(100)));
+        // Dots and spaces at either end in any mix, also where the 100-letter cut ends; Windows device names get "_".
+        assert_eq!(named(json!({"name": ". .hidden"})), "hidden 2026-12-24.zip");
+        assert_eq!(named(json!({"name": format!("{} . .x", "a".repeat(97))})), format!("{} 2026-12-24.zip", "a".repeat(97)));
+        assert_eq!(named(json!({"name": ". .. ."})), "Submission 2026-12-24.zip");
+        assert_eq!(named(json!({"name": "con"})), "_con 2026-12-24.zip");
         assert_eq!(submission_zip_name(&json!({"sender": {"name": "Sara"}, "created_at": "nonsense"})), "Sara.zip");
     }
 

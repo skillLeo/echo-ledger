@@ -359,6 +359,8 @@ class LongPressTwinsTest : ScreenTest() {
             }
         }
         awaitText("Hi, thanks for calling.")
+        // The speakers' names come with the session, apart from the transcript's words: waited for as well.
+        pumpUntil("\"Omar\"") { compose.onAllNodesWithText("Omar").fetchSemanticsNodes().isNotEmpty() }
     }
 
     private fun clipboard(): String? = app.getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.text?.toString()

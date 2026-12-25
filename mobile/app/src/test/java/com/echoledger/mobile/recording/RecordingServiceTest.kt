@@ -1713,7 +1713,7 @@ class RecordingServiceTest : AppTest() {
             }
             val tokens = tokenAsks()
             assertEquals(4, tokens.size)
-            assertTrue(tokens.all { it.contains("\"protocols\":[\"soniox_rt\"]") })
+            assertTrue(tokens.all { it.contains("\"protocols\":[\"soniox_rt_header\",\"soniox_rt\"]") })
             assertEquals(
                 "a refusal, its two retries, then the ask for Soniox",
                 listOf(false, false, false, true),

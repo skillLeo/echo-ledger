@@ -8,11 +8,10 @@
 # class, a new class finds its part by itself, and they finish close together. The JDK (17) is the release build's
 # and the Mac's; the build's own test settings (heap, forkEvery, the 30-minute test timeout) are used as they are.
 #
-# Heavy (eight jobs at once, from the runner pool every session shares), so only when run by hand (gh workflow run
-# android-tests.yml --ref <branch>), never on a push or a pull request. Five of v1.1's phone tests fail today, so a run
-# on each push to v1.1 would turn every phone merge red and mail the owner: the push to v1.1 that changes mobile/ comes
-# back with the branch that makes those five pass. A working branch's phone tests run locally before it is pushed. It
-# is not one of the CI alert's workflows (ci-alert.yml), so a failure here never opens the alert issue.
+# Heavy (eight jobs at once, from the runner pool every session shares), so never on a working branch's push or a pull
+# request: only for a push to v1.1 that changes mobile/ (phone work merged) and when run by hand (gh workflow run
+# android-tests.yml --ref <branch>). A working branch's phone tests run locally before it is pushed. It is not one of
+# the CI alert's workflows (ci-alert.yml), so a failure here never opens the alert issue.
 #
 # The run's summary lists each part's passed, failed and skipped tests and names the failing ones; a part that fails
 # keeps its test reports (HTML and XML) for 5 days. Maven Central answers GitHub's shared runners with 429 Too Many
@@ -20,11 +19,16 @@
 # repository, for anything the mirror lacks). Gradle's downloads (the distribution and the dependencies) and the Android
 # jars Robolectric fetches are cached. Part 1 saves them when no cache matched its key exactly, once its tests have all
 # run, passing or not, with every jar they asked for. A run on any branch reads the cache a run on v1.1 saved, never
-# the reverse: after the dependencies change, one run by hand on v1.1 gives every branch a warm start. No secrets here.
+# the reverse; the dependencies live in mobile/, so v1.1's run after a change to them saves the new cache.
+# No secrets here.
 name: Android tests
 
 on:
-  # By hand only, until v1.1's five failing phone tests pass (header).
+  push:
+    # Phone work once it is in v1.1; a push that changes nothing in mobile/ starts nothing.
+    branches: [v1.1]
+    paths:
+      - 'mobile/**'
   workflow_dispatch:
 
 permissions:
@@ -189,18 +193,14 @@ jobs:
           if (part < 0 || part >= parts) {
               throw new GradleException("SHARD must be <part>/<parts>, as 2/4, not '${System.getenv('SHARD')}'")
           }
-          // The seconds each class took here on 25 Dec 2026 (every class of 30 or more, and SettingsStoreTest's
-          // 3 m 28 s in the run after), by its name without the package. When one part takes much longer than the
-          // rest, the summary's slowest classes show what to change.
+          // The seconds each class of 30 or more took here on 25 Dec 2026, by its name without the package. When one part
+          // takes much longer than the rest, the summary's slowest classes show what to change.
           def slow = [
-              SettingsStoreTest: 208, AccountLanguageTest: 131, ActivityBadgeRetryTest: 88,
-              SavedViewsRepositoryTest: 88, LibraryOrganiseTest: 87, AssistTransportsTest: 86, RecordingStoreTest: 81,
-              ShareCaptureOverlaysTest: 75, ShareCaptureShotsTest: 73, RecordingServiceTest: 67, SettingsV17Test: 63,
-              StorageFullUploadTest: 61, ProjectsUx09Test: 58, HelperTrustTest: 56, MarkReadManyTest: 47,
-              ProjectsArchiveTest: 47, WorkspaceTest: 46, V2UpgradeParityTest: 44, ClassicSweepUrduTest: 43,
-              ClassicTouchTargetsTest: 41, ClassicSweepSmallPhoneLargeTextTest: 35, DesignSwitchTest: 35,
-              AccountSheetTest: 33, ShareAccountPageTest: 33, ClientWorkspaceTest: 32, DictationTest: 32,
-              V2LibraryFiltersTest: 30,
+              AccountLanguageTest: 130, ActivityBadgeRetryTest: 89, AssistTransportsTest: 85, SettingsV17Test: 66,
+              RecordingServiceTest: 64, ProjectsUx09Test: 63, MarkReadManyTest: 47, PostCallPromptTest: 46,
+              ProjectsArchiveTest: 46, WorkspaceTest: 46, ShareAccountPageTest: 43, V2UpgradeParityTest: 41,
+              ClassicSweepUrduTest: 36, ClassicSweepSmallPhoneLargeTextTest: 35, DesignSwitchTest: 35,
+              ClassicSweepSplitScreenTest: 33, ProjectRowMenuTest: 33, V2LibraryFiltersTest: 33, DictationTest: 31,
           ]
           // Dealt out the slowest first, each to the part with the fewest of these seconds so far (the first such).
           int[] dealt = new int[parts]

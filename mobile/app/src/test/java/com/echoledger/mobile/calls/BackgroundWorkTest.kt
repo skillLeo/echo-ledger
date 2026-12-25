@@ -17,6 +17,8 @@ import com.echoledger.mobile.testsupport.storeRecording
 import com.echoledger.mobile.widget.WidgetState
 import com.echoledger.mobile.widget.WidgetStateStore
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -361,6 +363,22 @@ class BackgroundWorkTest : AppTest() {
         assertFalse(state.recording)
         assertEquals(2, state.pendingDecisions)
         assertEquals("2 to review", state.statusLine)
+    }
+
+    @Test
+    fun `an older refresh still at work never brings back what the widget showed before`() {
+        app.storeRecording(id = "p1", state = "pending_decision")
+        runBlocking { app.pairLocally(server) }
+        repeat(40) { round ->
+            val armed = round % 2 == 0
+            runBlocking(Dispatchers.IO) {
+                // Begun with the switch as it was, and maybe over only after the refresh below.
+                repeat(4) { launch { WidgetStateStore.refresh(app) } }
+                app.graph.settings.update { it.copy(autoRecordArmed = armed) }
+                WidgetStateStore.refresh(app)
+            }
+            assertEquals("round $round", armed, WidgetStateStore.load(app).armed)
+        }
     }
 
     // ---- API client cache ---------------------------------------------------------------------------------------------------------
