@@ -387,6 +387,65 @@ No address yet.
 
 No address yet.
 
+## MM-12
+
+What both sides said yes to in a call, saved in the file of that call. Nothing but the relay writes it: no app sends an
+agreement, and none can.
+
+### `POST /api/internal/madad/calls/agreement`
+
+For the relay, once each time the deal of a call becomes `agreed` ([MADAD_CONTRACT.md](MADAD_CONTRACT.md), 6.3), and again with
+the same body until it is answered. The next one goes only after the answer to the one before.
+
+```json
+{"call": "01J…", "file_v": 1, "langs": ["en", "ar"], "agreed_at": "2027-01-05T11:19:50+03:00",
+ "items": [{"topic": {"id": "website", "names": {"en": "Website", "ar": "الموقع", "ur": "ویب سائٹ"}},
+            "words": {"en": "4,500 SAR", "ar": "4,500 ريال", "ur": "4,500 ریال"},
+            "deal": {"value": {"kind": "amount", "value": 4500, "unit": "SAR"},
+                     "proof": [{"kind": "this_call", "line_id": "me-140", "start_ms": 552000, "end_ms": 563700, "said_by": "me",
+                                "quote": "الموقع بـ4,500 ريال", "quote_lang": "ar"},
+                               {"kind": "user", "text": "I said it", "at": "2027-01-05T11:19:40+03:00", "said_by": "me"},
+                               {"kind": "this_call", "line_id": "them-251", "start_ms": 571200, "end_ms": 572500, "said_by": "them",
+                                "quote": "Yes, that's right.", "quote_lang": "en"}]}}]}
+```
+
+`200 {"saved": true, "agreement": "01J…", "version": 1}`. `saved` is `false` when nothing new was written; `agreement` and
+`version` then name what stands there already.
+
+- `call`: the recording's id. Workspace, person and file are read from the server's own row of the call. A message that names
+  one of them is refused.
+- `file_v`: the number of the file choice under which the deal was made, as in the ticket. Another file since: the deal is not
+  put into it.
+- `langs`: the languages of the card, in its order: one to three of `en`, `ar`, `ur`.
+- `items`: 1 to 12 points, **only those agreed in this call**, all of them each time. What was agreed in an earlier call the
+  server adds from its own rows. An item may be the one of `agreed.changed`; its `id` and `version` are not read. One with an
+  `offer` is not agreed and is refused.
+- `words`: the value as the card has it, written by code (tokens/words/values.json), in all three languages, digits 0-9. The
+  server refuses words that say another number than `value`, or other money in English. The names and `words` are at most 80 letters.
+- `value`: a kind of the contract (4.3) but `per`, `not`, `yesno` and `word`; or `{"kind": "text", "names": {…}}`.
+- `proof`, in this order: where the value was said (one or more), our user's yes, their yes. A yes is a line of this call, or
+  `user` with `said_by` for one by hand. The value stands in a line of this call, or in a `call`, `voice_note` or `document` of the
+  same file. Their line begins after the value was said and read back. The server's own reader must not hear a no, a "yes, but", an
+  "inshallah" or another price in these lines.
+
+**Versions.** The text is frozen: from whom (the person's name), when the call was (their time zone), the points. A changed deal
+is a new version of the call's agreement, or, in a later call, of the file's newest agreement about one of these points. The
+earlier version stays as it was. A new yes to the same values writes nothing. After the person took an agreement back, a new
+yes begins a new one.
+
+**Once.** An `agreed_at` counts once for each call, in the same minute and at any time later.
+
+| Answer | When |
+|---|---|
+| `404 session_not_found` | No call with a ticket has this id, its newest ticket has no `agreed`, `md_agreed` is off for its person, or the person is blocked, may not record in the workspace any more, or put the recording in the Trash |
+| `409 call_over` | The call, or its last ticket, ended more than 10 minutes ago |
+| `409 call_without_file` | No file was chosen for the call, or it was deleted: ask first whose call it is |
+| `409 file_changed` | `file_v` is not the choice that counts now |
+| `409 older_agreement` | A later agreement of this call is saved already |
+| `422 validation_failed` | Anything else but this form. Nothing is saved. The message names the item, never what was sent |
+
+A `404`, `409` or `422` stays the same when it is asked again.
+
 ## MM-13a
 
 No address yet.
