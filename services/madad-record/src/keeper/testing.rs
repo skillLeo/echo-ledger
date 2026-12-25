@@ -20,7 +20,7 @@ pub struct Call {
 impl Call {
     /// A live call of our Arabic user with an English side.
     pub fn new() -> Self {
-        let state = json!({"contract": "1.1.0", "state": "live", "captions": "on", "checks": "on", "wall": "2026-12-22T11:00:00+03:00", "level": "needed",
+        let state = json!({"contract": "1.3.0", "state": "live", "captions": "on", "checks": "on", "wall": "2026-12-22T11:00:00+03:00", "level": "needed",
             "sides": {"me": {"lang": "ar"}, "them": {"lang": "en"}}, "file_id": "p_1"});
         let state = serde_json::from_value(state).expect("a call.state");
         let (keeper, first) = Keeper::new("c_1", Now { steady_ms: START, rec_ms: 0 }, state, Settings { hear_all_of_me: true });
