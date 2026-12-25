@@ -77,7 +77,7 @@ final class Answers
         foreach (Words::spans('yes_strong', $text, $lang) as [$from, $to]) {
             $before = mb_substr($text, 0, $from, 'UTF-8');
             $isKnown = Nearby::isOnly([...self::SMALL, 'thanks'], $before, $lang, self::again($before, $lang, $value, $topicWords));
-            if ($isKnown && ! self::isAsked(self::sentence($text, $to), $lang) && ! self::isSpoiled(mb_substr($all, $to, null, 'UTF-8'), $lang, $value)) {
+            if ($isKnown && self::isWhole($text, $to, $lang, self::again($text, $lang, $value, $topicWords)) && ! self::isAsked(self::sentence($text, $to), $lang) && ! self::isSpoiled(mb_substr($all, $to, null, 'UTF-8'), $lang, $value)) {
                 return true;
             }
         }
@@ -99,6 +99,24 @@ final class Answers
 
         return Nearby::isOnly([...self::SMALL, 'seals'], $text, $lang, [...self::again($text, $lang, $value, $topicWords), ...self::names($text, $lang)])
             && (Words::startsWith('then_next', $rest, $lang) || Words::startsWith('seals', $rest, $lang) || Nearby::isOnly([...self::SMALL, 'thanks'], $rest, $lang, self::again($rest, $lang, $value, $topicWords)));
+    }
+
+    /**
+     * "Agreed in principle", "منظور ہے پہلے کنٹریکٹ دیکھ لوں": what follows without a pause limits the yes, unless it begins
+     * with a word we know or a day ("done, we start tomorrow").
+     *
+     * @param  list<array{0: int, 1: int}>  $free
+     */
+    private static function isWhole(string $text, int $to, string $lang, array $free): bool
+    {
+        $line = new Line(ref: '', text: $text, language: $lang);
+        $next = Nearby::wordAfter((new Span($line, $to - 1, $to))->clause(), $to);
+        array_push($free, ...array_map(static fn (Fact $fact): array => [$fact->start, $fact->end], $line->facts()));
+        foreach ([...self::SMALL, 'thanks', 'seals', 'then_next', 'calls'] as $list) {
+            array_push($free, ...Words::spans($list, $text, $lang));
+        }
+
+        return $next === null || Nearby::isInside($next[0], $next[1], $free);
     }
 
     private static function sentence(string $text, int $at): string
