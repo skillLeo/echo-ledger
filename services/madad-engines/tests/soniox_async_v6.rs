@@ -5,7 +5,7 @@
 use std::time::{Duration, Instant};
 
 use madad_engines::testing::{Contract, PretendVendor, Reply, check_engine, clip, option, patient, terms};
-use madad_engines::{Ask, EngineError, Heard, Settings, Word};
+use madad_engines::{Ask, EngineError, Heard, Settings, Word, registry};
 use serde_json::json;
 
 const ENGINE: &str = "soniox-async-v6";
@@ -243,12 +243,25 @@ async fn a_failed_transcription_is_an_error_and_both_copies_go() {
 
 #[tokio::test]
 async fn whatever_was_made_is_deleted_after_a_failure_at_each_step() {
-    for (route, left) in [(FILES, &BOTH[2..]), (JOBS, &BOTH[1..]), (JOB, &BOTH[..]), (WORDS, &BOTH[..])] {
+    // A 503 to something we sent: nobody knows whether it was kept, so "all gone" would not be true.
+    for (route, left, gone) in [(FILES, &BOTH[2..], false), (JOBS, &BOTH[1..], false), (JOB, &BOTH[..], true), (WORDS, &BOTH[..], true)] {
         let vendor = vendor().await;
         vendor.on(route, Reply::status(503));
         let engine = vendor.engine(ENGINE);
         assert_eq!(engine.hear(&clip(500), &Ask::new("en", &[])).await.err(), Some(EngineError::Refused(503)), "{route}");
-        assert!(engine.copies_gone(SOON).await);
+        assert_eq!(engine.copies_gone(SOON).await, gone, "{route}");
+        assert_eq!(deletes(&vendor), left, "{route}");
+    }
+}
+
+#[tokio::test]
+async fn a_copy_is_deleted_although_the_answer_that_named_it_broke_off() {
+    for (route, answer, left) in [(FILES, FILE, &BOTH[1..]), (JOBS, QUEUED, &BOTH[..])] {
+        let vendor = vendor().await;
+        vendor.on(route, Reply::json(answer).cut());
+        let engine = vendor.engine(ENGINE);
+        assert!(engine.hear(&clip(500), &Ask::new("en", &[])).await.is_err(), "{route}");
+        assert!(engine.copies_gone(SOON).await, "{route}");
         assert_eq!(deletes(&vendor), left, "{route}");
     }
 }
@@ -259,8 +272,62 @@ async fn an_id_that_is_none_goes_into_no_path() {
     vendor.on(JOBS, Reply::json(r#"{"id": "../files", "status": "queued"}"#));
     let engine = vendor.engine(ENGINE);
     assert_eq!(engine.hear(&clip(500), &Ask::new("en", &[])).await.err(), Some(EngineError::BadAnswer));
-    assert!(engine.copies_gone(SOON).await);
+    assert!(!engine.copies_gone(SOON).await, "the transcription may still be there");
     assert_eq!(vendor.lines(), [FILES, JOBS, DELETE_FILE]);
+}
+
+/// The pretend vendor answers by the address without its query; what was asked stands in its lines.
+const JOB_LIST: &str = "GET /v1/transcriptions";
+const FILE_LIST: &str = "GET /v1/files";
+
+/// One page of a list: ids with their marks, and the cursor of the next page.
+fn page(of: &str, kept: &[(&str, serde_json::Value)], next: serde_json::Value) -> Reply {
+    let kept: Vec<_> = kept.iter().map(|(id, mark)| json!({"id": id, "client_reference_id": mark, "created_at": "2026-12-25T06:00:00Z"})).collect();
+    Reply::json(&json!({of: kept, "next_page_cursor": next}).to_string())
+}
+
+#[tokio::test]
+async fn copies_that_a_restart_forgot_are_found_on_every_page_and_only_ours_go() {
+    let vendor = PretendVendor::start().await;
+    let ours = || json!("madad-clip");
+    // Both lists are read twice: what is there both times is old.
+    for _ in 0..2 {
+        vendor.on(JOB_LIST, page("transcriptions", &[("job-1", ours()), ("a-recording", json!("recording 7"))], json!("a b&limit=1")));
+        vendor.on(JOB_LIST, page("transcriptions", &[("job-2", ours())], json!(null)));
+    }
+    vendor.always(FILE_LIST, page("files", &[("file-1", ours()), ("somebody-elses", json!(null)), ("file-2", ours())], json!("")));
+    vendor.always("DELETE /v1/transcriptions/job-1", Reply::status(204));
+    vendor.always("DELETE /v1/transcriptions/job-2", Reply::status(204));
+    vendor.always("DELETE /v1/files/file-1", Reply::status(204));
+    vendor.always("DELETE /v1/files/file-2", Reply::status(204));
+    let engine = vendor.engine_that_cleans_up(registry::info(ENGINE).unwrap(), Duration::from_millis(50), Duration::from_secs(600));
+    let started = Instant::now();
+    while deletes(&vendor).len() < 4 && started.elapsed() < Duration::from_secs(10) {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(
+        deletes(&vendor),
+        ["DELETE /v1/transcriptions/job-1", "DELETE /v1/transcriptions/job-2", "DELETE /v1/files/file-1", "DELETE /v1/files/file-2"],
+        "a transcription before its file"
+    );
+    let lists = ["GET /v1/transcriptions?limit=100", "GET /v1/transcriptions?limit=100&cursor=a%20b%26limit%3D1", "GET /v1/files?limit=100"];
+    assert_eq!(vendor.lines()[..6], [lists, lists].concat());
+    assert_eq!(engine.copies_left(), 0);
+}
+
+#[tokio::test]
+async fn a_list_without_an_end_is_not_read_for_ever() {
+    let vendor = PretendVendor::start().await;
+    vendor.always(JOB_LIST, page("transcriptions", &[], json!("again")));
+    vendor.always(FILE_LIST, page("files", &[], json!(null)));
+    let _engine = vendor.engine_that_cleans_up(registry::info(ENGINE).unwrap(), Duration::from_millis(50), Duration::from_secs(600));
+    let started = Instant::now();
+    while !vendor.lines().iter().any(|line| line.starts_with(FILE_LIST)) && started.elapsed() < Duration::from_secs(20) {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let lines = vendor.lines();
+    assert_eq!((lines.len(), lines.last().map(String::as_str)), (201, Some("GET /v1/files?limit=100")));
+    assert_eq!(lines[199], "GET /v1/transcriptions?limit=100&cursor=again");
 }
 
 /// The time limit passes while `route` takes its time.

@@ -3,13 +3,15 @@
 //! Read on 25 Dec 2026: <https://docs.soniox.com/api-reference/stt/files/upload_file>,
 //! <https://docs.soniox.com/api-reference/stt/transcriptions/create_transcription>, `/get_transcription`,
 //! `/get_transcription_transcript` and `/delete_transcription` beside it,
-//! <https://docs.soniox.com/api-reference/stt/files/delete_file>, <https://docs.soniox.com/api-reference/errors>,
+//! <https://docs.soniox.com/api-reference/stt/files/delete_file>, `/get_files` beside it and `/get_transcriptions` beside the
+//! others, <https://docs.soniox.com/api-reference/errors>,
 //! <https://docs.soniox.com/stt/async/limits-and-quotas>, <https://docs.soniox.com/stt/concepts/context>,
 //! <https://docs.soniox.com/stt/concepts/language-restrictions>, <https://docs.soniox.com/data-residency> and
 //! <https://soniox.com/pricing>.
 //!
 //! - The vendor keeps the file and the transcription for 30 days until both are deleted. A transcription cannot be
-//!   deleted while it runs (409), and its file must stay until it is done: so the transcription goes first.
+//!   deleted while it runs (409), and its file must stay until it is done: so the transcription goes first. Both lists
+//!   show our mark (`client_reference_id`), so a copy that a restart forgot is found.
 //! - A failed transcription is `error` in the reference and `failed` on the errors page: both end the call. A status that
 //!   is in neither list counts as still running.
 //! - At most 100 transcriptions may wait at one time, and 2,000 may be kept: a limit that is shared with everything else in
@@ -24,10 +26,13 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use reqwest::RequestBuilder;
 use reqwest::multipart::Form;
 use serde::Deserialize;
+use serde::de::IgnoredAny;
 use serde_json::json;
 
+use crate::copies::{Copies, OURS};
 use crate::engine::{Answer, Call, Driver, Pending, Word, confidence, millis};
 use crate::error::EngineError;
 use crate::http::{Auth, Http, file_part, path_id};
@@ -44,7 +49,7 @@ pub static INFO: Info = Info {
     privacy: Privacy {
         keeps: Some(Keeps::UntilDeleted { then_days: 0 }),
         trains: Some(false),
-        deletes: Some(Deletes::AfterUse),
+        deletes: Some(Deletes::AfterUseAndForgotten),
         on_our_page: true,
     },
     trains_unless_opted_out: false,
@@ -88,15 +93,18 @@ pub static INFO: Info = Info {
     build: Build::Engine(|setup| Arc::new(SonioxAsync::new(setup))),
 };
 
-/// Marks a file and a transcription as a clip, for a clean-up: recordings may lie in the same account. The same word for
-/// every clip, never an id of a call or a person.
-const OURS: &str = "madad-clip";
+const FILES: &str = "/v1/files";
+const JOBS: &str = "/v1/transcriptions";
 
 /// How often the status is asked for: often while somebody waits for the line, seldom once only the delete waits.
 const ASK_EVERY: Duration = Duration::from_millis(150);
 const ASK_LATER_EVERY: Duration = Duration::from_secs(1);
 /// Longer than the usual time limit of a clip.
 const SOON: Duration = Duration::from_secs(5);
+
+/// What one page of a list may hold, and the most pages: more than an account can keep.
+const PAGE: usize = 100;
+const PAGES: usize = 200;
 
 struct SonioxAsync {
     http: Http,
@@ -106,6 +114,34 @@ struct SonioxAsync {
 impl SonioxAsync {
     fn new(Setup { http, model }: Setup) -> Self {
         SonioxAsync { http, model }
+    }
+
+    /// Makes a file or a transcription at `path` and gives its id. Its delete is remembered whatever else is in the answer,
+    /// also when that broke off.
+    async fn make(&self, path: &str, request: RequestBuilder, copies: &mut Copies) -> Result<String, EngineError> {
+        let reply = self.http.send(request).await?;
+        let id = reply.id("id");
+        if let Some(id) = &id {
+            copies.delete_later(self.http.delete(&format!("{path}/{}", path_id(id)?)));
+        }
+        reply.json::<IgnoredAny>()?;
+        id.ok_or(EngineError::BadAnswer)
+    }
+
+    /// Everything with our mark in the list at `path`, as the paths that delete it.
+    async fn ours(&self, path: &str) -> Result<Vec<String>, EngineError> {
+        let (mut ours, mut next) = (Vec::new(), String::new());
+        for _ in 0..PAGES {
+            let page: Page = self.http.json(self.http.get(&format!("{path}?limit={PAGE}{next}"))).await?;
+            for kept in page.kept.iter().filter(|kept| kept.client_reference_id.as_deref() == Some(OURS)) {
+                ours.push(format!("{path}/{}", path_id(&kept.id)?));
+            }
+            match page.next_page_cursor.filter(|cursor| !cursor.is_empty()) {
+                Some(cursor) => next = format!("&cursor={}", in_a_query(&cursor)),
+                None => break,
+            }
+        }
+        Ok(ours)
     }
 
     /// Waits until the transcription at `path` is ready to be fetched.
@@ -123,10 +159,24 @@ impl SonioxAsync {
     }
 }
 
-/// A file or a transcription that was made.
+/// A part of the list of files or of transcriptions.
 #[derive(Deserialize)]
-struct Made {
+struct Page {
+    #[serde(alias = "files", alias = "transcriptions")]
+    kept: Vec<Kept>,
+    next_page_cursor: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Kept {
     id: String,
+    client_reference_id: Option<String>,
+}
+
+/// A vendor's word as a value in an address: it cannot end the value or the query.
+fn in_a_query(value: &str) -> String {
+    let plain = |b: u8| b.is_ascii_alphanumeric() || b"-_.~".contains(&b);
+    value.bytes().map(|b| if plain(b) { char::from(b).to_string() } else { format!("%{b:02X}") }).collect()
 }
 
 #[derive(Deserialize)]
@@ -190,12 +240,15 @@ fn words(tokens: Vec<Token>) -> Option<Vec<Word>> {
 }
 
 impl Driver for SonioxAsync {
+    fn kept_copies(&self) -> Option<Pending<'_, Result<Vec<String>, EngineError>>> {
+        // A transcription before the file it was made from.
+        Some(Box::pin(async move { Ok([self.ours(JOBS).await?, self.ours(FILES).await?].concat()) }))
+    }
+
     fn send(&self, mut call: Call) -> Pending<'_, Result<Answer, EngineError>> {
         Box::pin(async move {
             let form = Form::new().text("client_reference_id", OURS).part("file", file_part(call.clip.wav(), "audio/wav", "clip.wav")?);
-            let file: Made = self.http.json(self.http.post("/v1/files").multipart(form)).await?;
-            let file = path_id(&file.id)?;
-            call.copies.delete_later(self.http.delete(&format!("/v1/files/{file}")));
+            let file = self.make(FILES, self.http.post(FILES).multipart(form), &mut call.copies).await?;
 
             let mut order = json!({
                 "model": self.model,
@@ -209,9 +262,8 @@ impl Driver for SonioxAsync {
             if !call.terms.0.is_empty() {
                 order["context"] = json!({"terms": call.terms.0});
             }
-            let job: Made = self.http.json(self.http.post_json("/v1/transcriptions", &order)).await?;
-            let path = format!("/v1/transcriptions/{}", path_id(&job.id)?);
-            call.copies.delete_later(self.http.delete(&path));
+            let job = self.make(JOBS, self.http.post_json(JOBS, &order), &mut call.copies).await?;
+            let path = format!("{JOBS}/{job}");
 
             self.ready(&path).await?;
             let heard: Transcript = self.http.json(self.http.get(&format!("{path}/transcript"))).await?;
