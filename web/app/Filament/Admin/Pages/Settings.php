@@ -738,7 +738,7 @@ class Settings extends Page
                 ->action(fn (): StreamedResponse => $this->exportSettings()),
             Action::make('importSettings')->label('Import settings')->icon(Heroicon::OutlinedArrowUpTray)->color('gray')
                 ->modalHeading('Import settings')
-                ->modalDescription('The values are checked like a normal save. If any is not allowed, nothing changes.')
+                ->modalDescription('The values are checked like a normal save. If any is not allowed, nothing changes. A file also sets who can sign up, as on the Sign-up page.')
                 ->modalSubmitActionLabel('Import')
                 ->schema([
                     FileUpload::make('file')->label('Settings file')->required()->storeFiles(false)
@@ -848,13 +848,18 @@ class Settings extends Page
 
         $previous = $this->form->getRawState();
         $state = self::formState(array_merge($settings->all(), $incoming));
-        // A stored time zone that is no longer valid shows as UTC; a file that names one is refused instead.
-        if (array_key_exists('display.timezone', $incoming)) {
-            $state['display_timezone'] = $incoming['display.timezone'];
+        // These show as the server reads what it has stored: one that is no longer valid as its default. From a file they
+        // come as they are, so the form refuses one that is not allowed.
+        foreach (['display.timezone' => 'display_timezone', 'languages.auto_fallback' => 'languages_auto_fallback',
+            'abuse.hours_per_day' => 'abuse_hours_per_day', HedgeTiming::SETTING => 'hedge_after_ms'] as $key => $field) {
+            if (array_key_exists($key, $incoming)) {
+                $state[$field] = $incoming[$key];
+            }
         }
         $this->form->fill([...$state, ...self::planState(), 'settings_search' => null]);
+        $signUp = SettingsTransfer::signUp($incoming);
         try {
-            $saved = $this->persist($settings);
+            $saved = $signUp !== null && $this->persist($settings, $signUp);
         } catch (ValidationException) {
             $saved = false;
         }
@@ -1302,14 +1307,17 @@ class Settings extends Page
     }
 
     /**
-     * Saves the page, or an imported file put in it. False when the change needs "Confirm it's you" first (needsProof()):
-     * then nothing is saved, emailed or logged.
+     * Saves the page, or an imported file put in it with the file's sign-up settings, which are not on the page
+     * ([$signUp], SettingsTransfer::signUp()). False when the change needs "Confirm it's you" first (needsProof()): then
+     * nothing is saved, emailed or logged.
+     *
+     * @param  array<string, mixed>  $signUp
      */
-    private function persist(SettingsRepository $settings): bool
+    private function persist(SettingsRepository $settings, array $signUp = []): bool
     {
         $state = $this->form->getState();
         $before = $settings->all();
-        if (! WebProof::fresh() && $this->needsProof($state, $before)) {
+        if (! WebProof::fresh() && ($signUp !== [] || $this->needsProof($state, $before))) {
             return false;
         }
         $spend = self::spendLimits($state);
@@ -1327,7 +1335,7 @@ class Settings extends Page
                 Str::limit("AssemblyAI streaming model {$oldModel} is no longer offered: read as Universal-3.6 Pro", 250, '…'),
                 ['keys' => ['assemblyai.streaming_model'], 'from' => $oldModel, 'to' => AssemblyAiDriver::STREAMING_MODEL]);
         }
-        $settings->setMany($this->values($state, $before));
+        $settings->setMany([...$this->values($state, $before), ...$signUp]);
         $this->saveMailServer($settings, $mail);
         $this->data['mail_password'] = null;
         $this->data['mail_password_forget'] = false;

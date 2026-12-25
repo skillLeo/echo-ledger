@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Services\Accounts\EmailGate;
+use App\Services\Accounts\SignUp;
 use App\Services\Usage\StreamingStarts;
 use App\Stt\Drivers\AssemblyAiDriver;
 use App\Support\Brand;
@@ -12,7 +14,7 @@ use InvalidArgumentException;
 /**
  * Settings as a portable JSON file (plan B19). Only the non-secret console settings travel; provider keys and webhook
  * secrets live in the credential vault and are never read here. Reading a file keeps known keys only; the Settings
- * page then validates the values like a form submit.
+ * page then validates the values like a form submit, and signUp() the three that page does not show.
  */
 final class SettingsTransfer
 {
@@ -22,7 +24,7 @@ final class SettingsTransfer
 
     public const MAX_BYTES = 262144;
 
-    /** The settings keys that are exported and imported: everything the Settings page edits. */
+    /** The settings keys that are exported and imported: everything the Settings page edits, and SIGN_UP. */
     public const PORTABLE = [
         'retention_days',
         'trash.keep_hours',
@@ -111,6 +113,9 @@ final class SettingsTransfer
         'assist.hedge_after_ms',
     ];
 
+    /** The portable settings that are on the Sign-up page, not on the Settings page. */
+    private const SIGN_UP = ['signup.mode', 'signup.allowed_domains', 'signup.per_ip_day'];
+
     public function __construct(private readonly SettingsRepository $settings) {}
 
     /** @return array{format: string, version: int, settings: array<string, mixed>} */
@@ -169,5 +174,41 @@ final class SettingsTransfer
         }
 
         return $settings;
+    }
+
+    /**
+     * The sign-up settings in [$settings] (what read() found) as the Sign-up page saves them, or null when one is not
+     * allowed: the Settings page's form has no field that would refuse it.
+     *
+     * @param  array<string, mixed>  $settings
+     * @return array<string, mixed>|null
+     */
+    public static function signUp(array $settings): ?array
+    {
+        $signUp = array_intersect_key($settings, array_flip(self::SIGN_UP));
+        foreach ($signUp as $key => $value) {
+            $signUp[$key] = match ($key) {
+                'signup.mode' => is_string($value) && isset(SignUp::MODES[$value]) ? $value : null,
+                'signup.per_ip_day' => is_int($value) && $value >= 1 && $value <= 1000 ? $value : null,
+                default => self::domains($value),
+            };
+        }
+
+        return in_array(null, $signUp, true) ? null : $signUp;
+    }
+
+    /**
+     * A list of domains only: one entry left out could leave the list empty, and an empty list lets any address sign up.
+     *
+     * @return list<string>|null
+     */
+    private static function domains(mixed $value): ?array
+    {
+        if (! is_array($value)) {
+            return null;
+        }
+        $domains = EmailGate::cleanDomains(array_filter($value, 'is_string'));
+
+        return count($domains) === count($value) ? $domains : null;
     }
 }

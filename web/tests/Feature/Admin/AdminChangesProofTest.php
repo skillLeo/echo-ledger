@@ -216,6 +216,14 @@ it('asks for the code before Settings changes what is decided for everyone', fun
     'when unusual use is told' => ['abuse_hours_per_day', 168],
 ]);
 
+it('asks for the code for a number whose field the page hides', function () {
+    app(SettingsRepository::class)->set('assemblyai.streaming_mode', 'balanced'); // the field shows under Fastest only
+    $rows = storedRows();
+
+    sendToPage(Livewire::test(Settings::class), 'save', ['data.assemblyai_fastest_min_silence_ms' => 300])->assertActionMounted('confirmItsYou');
+    expectNothingChanged($rows);
+});
+
 it('saves Settings after the right code, and not after a wrong one', function () {
     $rows = storedRows();
     $page = Livewire::test(Settings::class)->fillForm(['retention_days' => 45, 'unsure_style' => 'suffix'])->call('save')->assertActionMounted('confirmItsYou');
