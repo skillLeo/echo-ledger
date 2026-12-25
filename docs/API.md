@@ -4094,6 +4094,8 @@ the usage ledger:
   most 160 characters, one line of the view per line, no speaker names) once that view is `ready` and was made after the
   last edit, else the transcript's own words as before. `transcript.preview_view` says which: `"roman"`, `"urdu"`,
   `"english"` or `"original"` (always present; `"original"` also when there is no transcript yet).
+  With Madad a line whose number differs from what was said (`check`) has its mark behind it here too, `[Check amount: …]`;
+  where the 160 characters have no room for the mark, that line is in its original words.
 - **Views progress.** While a view is being made, `views.progress` carries `{"roman": {"done": 12, "total": 20}}` (lines
   done of lines), `{}` otherwise. `views.status` is unchanged.
 - **Views only transliterate.** The Roman Urdu, English and Urdu views keep every word of the original: a view line whose
