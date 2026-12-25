@@ -425,7 +425,10 @@ class SettingsStore(
             it.remove(Keys.TOKEN)
             // Signed out: the account's language, colour and private-calls switch go with it (the next account brings its
             // own; every window starts Private until then), and a switch not sent yet is never sent for another account.
-            val next = it.toSettings().copy(
+            // The sign-in count moves on too: a read begun before the sign-out changes nothing after it.
+            val before = it.toSettings()
+            val next = before.copy(
+                signIns = before.signIns + 1,
                 deviceId = null,
                 deviceName = null,
                 accountLanguage = null,

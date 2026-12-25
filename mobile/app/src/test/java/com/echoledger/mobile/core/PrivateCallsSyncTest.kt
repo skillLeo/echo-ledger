@@ -158,6 +158,7 @@ class PrivateCallsSyncTest : AppTest() {
         store.update { it.copy(privateCallsMigrated = true, accountPrivateCalls = true, privateCallsNotice = true) }
         PrivateCallsSync.turn(store, api(), on = false)
         assertEquals(false, store.current().privateCallsPending)
+        val readBefore = store.current().signIns
         store.clearPairing()
         val out = store.current()
         assertNull(out.accountPrivateCalls)
@@ -165,7 +166,10 @@ class PrivateCallsSyncTest : AppTest() {
         assertFalse(out.privateCallsMigrated)
         assertFalse(out.privateCallsNotice)
         assertTrue("every window starts Private again", PrivateCalls.default(out))
+        // A config read before the sign-out lands after it: nothing of the last account comes back.
         serve(knowsMarker = false)
+        PrivateCallsSync.follow(store, api(), config(true), readBefore)
+        assertNull(store.current().accountPrivateCalls)
         PrivateCallsSync.follow(store, api(), config(true), store.current().signIns)
         assertEquals("only the first account's failed send", 1, sent().size)
         assertEquals("the next account's own switch", true, store.current().accountPrivateCalls)
