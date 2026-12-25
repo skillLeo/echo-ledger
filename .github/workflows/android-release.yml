@@ -67,7 +67,7 @@ jobs:
         run: JAVA_HOME="$JAVA_HOME_17_X64" ./gradlew --no-daemon :app:assembleFullRelease
 
       - name: The APK is a release build (not debuggable or test-only, minified, no debug parts or debug key)
-        run: bash scripts/check-release-apk.sh app/build/outputs/apk/full/release/app-full-release-unsigned.apk --unsigned-ok --library ../services/madad-phone/out/release/SHA256SUMS
+        run: bash scripts/check-release-apk.sh app/build/outputs/apk/full/release/app-full-release-unsigned.apk --unsigned-ok --library ../services/madad-phone/out/release.sha256
 
       # The APK just checked is the one released (mobile/RELEASE.md "Signing"): the person who holds the release key
       # signs this exact file, so the checked build and the published one are the same. Unsigned, Android won't install it.
@@ -84,6 +84,6 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: EchoLedger-android-library-checksums
-          path: services/madad-phone/out/release/SHA256SUMS
+          path: services/madad-phone/out/release.sha256
           if-no-files-found: error
           retention-days: 14

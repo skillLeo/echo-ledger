@@ -20,7 +20,7 @@ KeptCall ─► Keeper ─► KeeperLibrary ──► java.rs ─► call.rs ─
 ## Building it
 
 ```
-./build.sh            the release's two processors (arm64-v8a, armeabi-v7a)   → out/release, with SHA256SUMS
+./build.sh            the release's two processors (arm64-v8a, armeabi-v7a)   → out/release, out/release.sha256
 ./build.sh --debug    the virtual phone's (x86_64), for debug builds only     → out/debug
 ./build.sh --here     this computer's, for the phone's unit tests             → out/here
 ```
