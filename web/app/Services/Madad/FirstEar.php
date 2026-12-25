@@ -1,0 +1,334 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\Madad;
+
+use App\Enums\SessionStatus;
+use App\Enums\SttProviderKey;
+use App\Enums\SttUseCase;
+use App\Exceptions\ApiError;
+use App\Http\Controllers\Api\SttTokenController;
+use App\Models\CaptureSession;
+use App\Models\Client;
+use App\Models\Device;
+use App\Models\SttGrant;
+use App\Services\Entitlements\Entitlements;
+use App\Services\SettingsRepository;
+use App\Services\Usage\BudgetGuard;
+use App\Services\Usage\LiveTokenAnswers;
+use App\Services\Usage\StreamingGrants;
+use App\Services\Usage\StreamingStarts;
+use App\Services\Usage\SttGrants;
+use App\Services\Workspaces\PlanLimits;
+use App\Stt\Data\StreamingRequest;
+use App\Stt\Exceptions\NoTemporaryKey;
+use App\Stt\Exceptions\ProviderNotConfigured;
+use App\Stt\LanguageChoice;
+use App\Stt\LanguageRouter;
+use App\Stt\SonioxFallback;
+use App\Stt\SttManager;
+use Closure;
+use Illuminate\Contracts\Cache\LockTimeoutException;
+use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\RequestException;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\RateLimiter;
+use Throwable;
+
+/**
+ * The live streams of a translated call (docs/MADAD_API.md): Soniox hears each side and translates it as it is said. The
+ * answer has the shape of `POST /api/stt/token`, and the same guards stand before it in the same order
+ * (SttTokenController): a guard that comes there must come here too. It has limits of its own, because Soniox takes only
+ * so many streams at the same time. When it says no, the app asks today's address and shows captions without a
+ * translation.
+ */
+final class FirstEar
+{
+    /** The engine's name for these streams. SonioxFallback::model() gets the same one with GT-04; then this one goes. */
+    public const MODEL = 'stt-rt-v6';
+
+    /** What a call is translated into, and what a side may speak while nobody has said which language it is. */
+    public const LANGUAGES = ['ar', 'ur', 'en'];
+
+    /**
+     * How long after the last word a line ends at the latest. A start value: the measurements move it between 700 and
+     * 1,500. Shorter cuts sentences in two, longer shows a line late.
+     */
+    public const LINE_ENDS_AFTER_MS = 1000;
+
+    /** Soniox refuses a stream whose names and words are longer than about 10,000 characters together. */
+    public const CONTEXT_CHARS = 9000;
+
+    /** The feature of the plan. */
+    private const FEATURE = 'call_translate';
+
+    /** When the app may ask again after a no that has no end of its own. */
+    private const TRY_AGAIN_SECONDS = 30;
+
+    /** The same when the plan has not this engine: that does not change in the middle of a call. */
+    private const PLAN_WAIT_SECONDS = 3600;
+
+    /** The streams that are open now, by call and side. */
+    private const OPEN = 'madad-ear1:open';
+
+    public function __construct(
+        private readonly SettingsRepository $settings,
+        private readonly Entitlements $entitlements,
+        private readonly SttGrants $grants,
+        private readonly StreamingGrants $reports,
+        private readonly BudgetGuard $budget,
+        private readonly PlanLimits $limits,
+        private readonly SttManager $stt,
+    ) {}
+
+    /**
+     * The streams for the sides [$asked] of the call [$callId] of [$device].
+     *
+     * @param  array{sides: array<string, array{into: string, language?: string|null, chosen?: bool}>, file_id?: string|null, sample_rate?: int|null, reports_all?: bool}  $asked
+     * @return array<string, mixed>
+     */
+    public function for(Device $device, string $callId, array $asked): array
+    {
+        [$userId, $workspaceId] = [(int) $device->user_id, (int) $device->workspace_id];
+        $call = CaptureSession::query()->where(['device_id' => $device->id, 'user_id' => $userId, 'workspace_id' => $workspaceId])->find($callId);
+        if (! $call instanceof CaptureSession) {
+            throw new ApiError(404, 'session_not_found', 'Session not found.');
+        }
+        if (! CallTicket::runs($call->status, $call->created_at)) {
+            throw new ApiError(409, 'session_not_recording', 'Live captions need an open recording session.');
+        }
+        $file = $this->file($asked['file_id'] ?? null, $userId, $workspaceId);
+        $heard = ['both' => ['me', 'client'], 'client_only' => ['client'], 'off' => []][$this->settings->captionChannels()];
+        $sides = array_values(array_intersect($heard, array_keys($asked['sides'])));
+        if ($sides === []) {
+            return ['provider' => null, 'mode' => 'off', 'expires_at' => null, 'keyterms' => [], 'grants' => [], 'translate' => 'off'];
+        }
+
+        $longest = $this->longest($device, count($sides), (bool) ($asked['reports_all'] ?? false));
+        $before = $this->takeRoom($device, $call->id, $sides, $longest);
+        try {
+            $grant = $this->stt->driver(SttProviderKey::Soniox)->streamingGrant(new StreamingRequest(
+                useCase: SttUseCase::LiveCaptions,
+                channels: $sides,
+                sampleRate: (int) ($asked['sample_rate'] ?? 16000),
+                language: null, // each side has its own, in its first message
+                keyterms: self::fitting($this->stt->keytermsFor($file)),
+                maxSessionSeconds: $longest,
+                keyOnConnect: true,
+            ));
+            // What the app reports counts from here on, and under this grant.
+            $this->reports->note($device, count($sides));
+            $lengths = SttGrants::lengthsOf($grant, $longest);
+            $kept = $this->grants->note($device, SttGrants::KIND_CAPTIONS, SttUseCase::LiveCaptions->value, $grant->provider, count($sides),
+                $lengths['session_seconds'], $lengths['redeem_seconds'] + $lengths['session_seconds'], (bool) ($asked['reports_all'] ?? false));
+        } catch (Throwable $e) {
+            $this->change(static fn (array $open): array => [...array_diff_key($open, self::places($call->id, $sides)), ...$before]);
+
+            throw $this->notStarted($e, count($sides));
+        }
+        $this->change(static fn (array $open): array => array_replace($open, array_map(
+            static fn (array $place): array => [...$place, 'grant' => $kept->id], array_intersect_key($open, self::places($call->id, $sides)))));
+
+        return [
+            ...$grant->toArray(),
+            'grants' => array_map(static fn (array $one): array => self::translated($one, $asked['sides'][$one['channel']]), $grant->grants),
+            'grant_id' => $kept->id,
+            'translate' => 'on',
+        ];
+    }
+
+    /**
+     * The first message of one side: today's, with the language it speaks and the one it is translated into. A language
+     * nobody chose is a hint and no wall, as people change it in the middle of a call; English comes with every language.
+     *
+     * @param  array<string, mixed>  $grant
+     * @param  array{into: string, language?: string|null, chosen?: bool}  $side
+     * @return array<string, mixed>
+     */
+    private static function translated(array $grant, array $side): array
+    {
+        $language = LanguageChoice::normalize($side['language'] ?? null);
+        $first = [
+            ...$grant['init_messages'][0],
+            'model' => self::MODEL,
+            'language_hints' => $language === null ? self::LANGUAGES : array_values(array_unique([$language, 'en'])),
+            'language_hints_strict' => $language !== null && (bool) ($side['chosen'] ?? false),
+            'enable_language_identification' => true,
+            'max_endpoint_delay_ms' => self::LINE_ENDS_AFTER_MS,
+            'translation' => ['type' => 'one_way', 'target_language' => $side['into']],
+        ];
+        // A name stays the name in every language.
+        if (isset($first['context']['terms'])) {
+            $first['context']['translation_terms'] = array_map(static fn (string $name): array => ['source' => $name, 'target' => $name], $first['context']['terms']);
+        }
+
+        return [...$grant, 'init_messages' => [$first]];
+    }
+
+    /**
+     * The first of [$names], as many as fit: each goes out three times (once as a name, twice as its own translation).
+     *
+     * @param  list<string>  $names
+     * @return list<string>
+     */
+    private static function fitting(array $names): array
+    {
+        $chars = 0;
+
+        return array_values(array_filter($names, static function (string $name) use (&$chars): bool {
+            return ($chars += 3 * mb_strlen($name)) <= self::CONTEXT_CHARS;
+        }));
+    }
+
+    /** What the person may do and what they have left, as for today's captions: how many seconds each stream may last. */
+    private function longest(Device $device, int $streams, bool $reportsAll): int
+    {
+        [$userId, $workspaceId] = [(int) $device->user_id, (int) $device->workspace_id];
+        if (! $this->entitlements->allows($workspaceId, $userId, self::FEATURE)) {
+            throw Entitlements::locked(self::FEATURE);
+        }
+        $this->grants->requireReports($reportsAll, 'live captions');
+        if ($this->budget->limitReached()) {
+            throw new ApiError(403, 'budget_exceeded', 'Monthly transcription limit reached');
+        }
+        $this->limits->assertMinutes($workspaceId, $userId);
+        $engines = $this->entitlements->engines($workspaceId, $userId);
+        if (! LanguageRouter::streamsAny($engines)) {
+            throw new ApiError(403, 'feature_not_in_plan', SttTokenController::CAPTIONS_NOT_IN_PLAN,
+                ['feature' => 'live_captions', 'lowest_plan' => $this->entitlements->lowestPlanWithEngine(LanguageRouter::STREAMING_ENGINES)?->key]);
+        }
+        if (! in_array(SttProviderKey::Soniox->value, $engines, true)) {
+            throw self::unavailable(self::PLAN_WAIT_SECONDS, LiveTokenAnswers::PLAN);
+        }
+        $this->grants->assertRoom($device, SttGrants::KIND_CAPTIONS);
+
+        return $this->grants->sessionSeconds($device, SttGrants::KIND_CAPTIONS, SttProviderKey::Soniox, $streams);
+    }
+
+    /** The project of the call, when it is the person's own in this workspace. */
+    private function file(?string $id, int $userId, int $workspaceId): ?Client
+    {
+        if ($id === null || $id === '') {
+            return null;
+        }
+
+        return Client::query()->where(['user_id' => $userId, 'workspace_id' => $workspaceId])->find($id) ?? throw new ApiError(404, 'client_not_found', 'Project not found.');
+    }
+
+    /**
+     * Counts this start and takes a place for each of its [$sides], or says when to ask again. A side that asks again in
+     * its own call (a new stream takes over from the old one) keeps the place it has.
+     *
+     * @param  list<string>  $sides
+     * @return array<string, array{call: string, until: int, grant: string|null}> the places these sides had before
+     */
+    private function takeRoom(Device $device, string $callId, array $sides, int $seconds): array
+    {
+        $starts = [
+            'device' => "madad-ear1:device:{$device->id}",
+            'user' => "madad-ear1:user:{$device->user_id}",
+            'workspace' => "madad-ear1:workspace:{$device->workspace_id}",
+            'site' => 'madad-ear1:site',
+        ];
+        $before = [];
+        $wait = null;
+        $done = $this->change(function (array $open) use ($callId, $sides, $seconds, $starts, &$before, &$wait): array {
+            foreach ($starts as $scope => $key) {
+                if (RateLimiter::tooManyAttempts($key, (int) config("madad.MA-06a.starts_per_minute.{$scope}"))) {
+                    $wait = max(1, RateLimiter::availableIn($key));
+                    Log::notice('Translated streams held back: too many starts in a minute', ['scope' => $scope, 'streams' => count($sides)]);
+
+                    return $open;
+                }
+            }
+            $open = $this->stillOpen($open);
+            $mine = self::places($callId, $sides);
+            $others = count(array_diff_key($open, $mine));
+            if ($others + count($sides) > (int) config('madad.MA-06a.open_streams')) {
+                $wait = self::TRY_AGAIN_SECONDS;
+                Log::notice('Translated streams held back: as many are open as the engine takes', ['open' => $others, 'streams' => count($sides)]);
+
+                return $open;
+            }
+            foreach ($starts as $key) {
+                RateLimiter::hit($key);
+            }
+            $before = array_intersect_key($open, $mine);
+
+            return [...$open, ...array_fill_keys(array_keys($mine), ['call' => $callId, 'until' => now()->getTimestamp() + SonioxFallback::KEY_SECONDS + $seconds, 'grant' => null])];
+        });
+        if (! $done || $wait !== null) {
+            throw self::unavailable($wait ?? StreamingStarts::LOCK_BUSY_RETRY);
+        }
+
+        return $before;
+    }
+
+    /**
+     * Those of [$open] whose stream may still run: its call is being recorded, its time is not over, and the app has not
+     * reported what it used, which it does when the stream has ended.
+     *
+     * @param  array<string, array{call: string, until: int, grant: string|null}>  $open
+     * @return array<string, array{call: string, until: int, grant: string|null}>
+     */
+    private function stillOpen(array $open): array
+    {
+        $calls = CaptureSession::acrossPeople()->whereKey(array_unique(array_column($open, 'call')))->where('status', SessionStatus::Recording)->pluck('id')->all();
+        $ended = SttGrant::query()->whereKey(array_unique(array_filter(array_column($open, 'grant'))))
+            ->where(fn ($q) => $q->whereNotNull('reported_at')->orWhereNotNull('charged_at'))->pluck('id')->all();
+
+        return array_filter($open, static fn (array $place): bool => $place['until'] > now()->getTimestamp()
+            && in_array($place['call'], $calls, true) && ! in_array($place['grant'], $ended, true));
+    }
+
+    /**
+     * Changes the list of open streams, one change at a time. False when it could not get its turn: then nothing changed,
+     * and a place that was not given back is free once its call or its time is over.
+     *
+     * @param  Closure(array<string, array{call: string, until: int, grant: string|null}>): array<string, array{call: string, until: int, grant: string|null}>  $change
+     */
+    private function change(Closure $change): bool
+    {
+        try {
+            return (bool) Cache::lock(self::OPEN.':lock', 10)->block(StreamingStarts::LOCK_WAIT_SECONDS, static function () use ($change): bool {
+                Cache::put(self::OPEN, $change((array) Cache::get(self::OPEN, [])), now()->addDay());
+
+                return true;
+            });
+        } catch (LockTimeoutException) {
+            return false;
+        }
+    }
+
+    /**
+     * @param  list<string>  $sides
+     * @return array<string, int> the names of these sides' places in the list
+     */
+    private static function places(string $callId, array $sides): array
+    {
+        return array_flip(array_map(static fn (string $side): string => "{$callId}:{$side}", $sides));
+    }
+
+    /** What the app hears when no stream came: the engine's own no is a wait, anything else is a fault of ours. */
+    private function notStarted(Throwable $e, int $streams): Throwable
+    {
+        if (! ($e instanceof RequestException || $e instanceof ConnectionException || $e instanceof ProviderNotConfigured || $e instanceof NoTemporaryKey)) {
+            return $e;
+        }
+        Log::warning('Translated streams held back: the engine gave no key', ['streams' => $streams,
+            'status' => $e instanceof RequestException ? $e->response->status() : null, 'error' => $e::class]);
+
+        return self::unavailable();
+    }
+
+    /** [$because]: the reason under which Admin counts it (LogLiveTokenAnswer). */
+    private static function unavailable(int $seconds = self::TRY_AGAIN_SECONDS, string $because = LiveTokenAnswers::BUSY): ApiError
+    {
+        LiveTokenAnswers::because($because);
+
+        return new ApiError(503, 'translation_unavailable', 'Translation isn\'t available right now. Captions continue.',
+            ['fallback' => 'captions_only', 'retry_after_ms' => $seconds * 1000], ['Retry-After' => (string) $seconds]);
+    }
+}

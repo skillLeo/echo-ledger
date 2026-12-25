@@ -196,6 +196,72 @@ relay, and there must be only one: a second one could miss the new key for up to
 For a stolen key: make a new one, then "End the old key now". The old one ends at the server at once, and at the relay with
 its next look, within 10 minutes. Until then calls have captions without checks.
 
+## MA-06a
+
+The live streams of a translated call: one engine hears each side and translates it while it is said.
+
+### `POST /api/madad/calls/{session}/ear1`
+
+`{session}` is the recording's id. Needs the right `stt:token`, and the flag `gt_captions` or `md_window`.
+
+```json
+{
+  "sides": {
+    "me": {"language": "ur", "chosen": true, "into": "ar"},
+    "client": {"language": null, "into": "ur"}
+  },
+  "file_id": "01J…",
+  "sample_rate": 16000,
+  "reports_all": true
+}
+```
+
+- `sides`: one or both, with the names of `POST /api/stt/token`. `client` is the other people, `them` in the call's record.
+- `into` (`ar`, `ur` or `en`): for `client` the language our user reads, for `me` the language the other side hears.
+- `language`: what this side speaks. Missing or `null`: nobody knows yet, and the engine listens for Arabic, Urdu and
+  English. English may always be mixed in.
+- `chosen`: the user picked this language. Only then does the engine keep to it. Leave it out for a language that was
+  guessed, or words in another one are lost.
+- `file_id`: the project of the call. Its names are heard better and are never translated.
+- `sample_rate`, `reports_all`: as in `POST /api/stt/token`.
+
+`200` is the answer of `POST /api/stt/token` (`provider`, `mode`, `expires_at`, `keyterms`, `grants`, `grant_id`) with
+`"translate": "on"`. Every grant has the protocol `soniox_rt_header`: open `ws_url` with `api_key` in the `Authorization`
+header, and send `init_messages` as they are. The key is in none of them. Report each `grant_id` with `POST /api/usage` when
+its streams have ended, also with 0 ms: that makes room for the next call.
+
+When captions are switched off for this server, `provider` is `null`, `mode` is `off` and `translate` is `off`.
+
+| Answer | When (in this order) |
+|---|---|
+| `404` | The door is shut, or both flags are off for this person |
+| `429 rate_limited` | More than 30 keys a minute for this device, together with `POST /api/stt/token` |
+| `403 not_allowed` | The person may only view in this workspace |
+| `422` | A field is not as above |
+| `404 session_not_found` | Not a recording this device made in this workspace |
+| `409 session_not_recording` | The recording is over, or older than 4 hours |
+| `404 client_not_found` | `file_id` is not the person's own project in this workspace |
+| `403 feature_not_in_plan` | The plan has no translated captions (`feature`: `call_translate`) |
+| `403 not_allowed` | The server asks for `reports_all` and the app does not send it |
+| `403 budget_exceeded` | The server's month is used up |
+| `403 limit_reached` | The person's minutes are used up (`limit`: `monthly_minutes`) |
+| `403 feature_not_in_plan` | The plan has no engine for live captions (`feature`: `live_captions`) |
+| `429 live_sessions_open` | Too many live sessions of this person have no usage report yet |
+| `503 translation_unavailable` | Too many starts this minute, no room for another stream, or the engine gave no key. Also when the plan does not have this engine: then the wait is an hour |
+
+After `503` ask `POST /api/stt/token` at once and show captions without a translation. `Retry-After` (also
+`retry_after_ms`) says when to ask here again. A call never waits for its translation.
+
+One device starts at most 4 calls a minute, one person 6, one workspace 20 and everybody together 40. At most 6 streams are
+open at the same time, which is 3 calls (`config/madad.php`): the engine gives us 10, and Live Translate and the captions of
+a busy minute need theirs from the same 10. A call that asks again for a new stream keeps its place.
+
+Admin counts what was given and refused here with the live captions (Settings, Monthly limit).
+
+Before Madad opens: short grants on (`streaming.short_grants`: a stream nobody reports then ends after 15 minutes), the price
+of a translated side in the price table (0.18 dollars an hour, today it counts as 0.12), and more streams at the same time
+asked from the engine.
+
 ## MC-13
 
 No address yet.
