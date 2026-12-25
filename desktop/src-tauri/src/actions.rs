@@ -172,7 +172,9 @@ pub async fn toggle_captions(app: &AppHandle) -> AppResult<()> {
     if !state.capture.is_recording() {
         return start_call_recording_with(app, "other", false, true).await;
     }
-    start_captions(app).await
+    start_captions(app).await?;
+    crate::overlay::call::captions_asked_for();
+    Ok(())
 }
 
 /// Empties every caption window and the buffer, so a new session never shows the previous one's lines; a voice note a
