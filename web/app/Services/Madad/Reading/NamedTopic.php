@@ -1,0 +1,134 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\Madad\Reading;
+
+use App\Services\Madad\Facts\Gates;
+use App\Services\Madad\Facts\Line;
+use App\Services\Madad\Facts\Words;
+use App\Services\Madad\KeyFacts\KeyFacts;
+use App\Services\Madad\KeyFacts\Text;
+use App\Services\Madad\ProjectFacts;
+
+/**
+ * What a claim is about: a topic the project has, or a new one. The name of a new one is all that is ever kept of a model's
+ * own words, so it can only name a thing: a few words, no number, nothing that tells anybody to do something. The words
+ * people use for it are cut out of our own lines.
+ *
+ * @phpstan-import-type TopicRow from ProjectFacts
+ */
+final readonly class NamedTopic
+{
+    private const LANGUAGES = ['en' => '\p{Latin}', 'ar' => '\p{Arabic}', 'ur' => '\p{Arabic}'];
+
+    private const MAX_WORDS = 4;
+
+    private const MAX_LETTERS = 40;
+
+    /** So many words for it are looked for, and so many kept in each language. */
+    private const MAX_ASKED = 12;
+
+    private const MAX_SYNONYMS = 8;
+
+    /**
+     * @param  string|null  $id  null: a new one
+     * @param  array<string, string>  $names  by language
+     * @param  array<string, list<string>>  $words  what people say for it, by language
+     */
+    private function __construct(public ?string $id, public string $kind, public array $names, public array $words) {}
+
+    /** @param  TopicRow  $topic */
+    public static function known(array $topic): self
+    {
+        return new self($topic['id'], $topic['kind'], $topic['names'], $topic['words']);
+    }
+
+    /**
+     * @param  array<array-key, mixed>  $names  by language, as a model wrote them
+     * @param  array<array-key, mixed>  $words  what the source calls it, as a model wrote it
+     * @param  list<Line>  $lines  the source
+     * @return self|null null when no name is left that may be kept, or none of its words stands in the source
+     */
+    public static function fresh(string $kind, array $names, array $words, array $lines): ?self
+    {
+        $kept = [];
+        foreach (self::LANGUAGES as $language => $script) {
+            $name = is_string($names[$language] ?? null) ? trim((string) preg_replace('/\s+/u', ' ', $names[$language])) : '';
+            if (self::isName($name, $script)) {
+                $kept[$language] = $name;
+            }
+        }
+        $said = self::said(array_values(array_filter([...array_values($kept), ...array_slice($words, 0, self::MAX_ASKED)], is_string(...))), $lines);
+
+        return $kept === [] || $said === [] || ! in_array($kind, Gates::KINDS, true) ? null : new self(null, $kind, $kept, $said);
+    }
+
+    /** @return list<string> its names and the words for it, in every language */
+    public function all(): array
+    {
+        return array_values(array_unique([...array_values($this->names), ...array_merge(...array_values($this->words))]));
+    }
+
+    /**
+     * One of [$words] is a name of this topic or a word for it.
+     *
+     * @param  list<string>  $words
+     */
+    public function hasAny(array $words): bool
+    {
+        $fold = static fn (string $word): string => Text::fold(trim($word));
+
+        return array_intersect(array_map($fold, $words), array_map($fold, $this->all())) !== [];
+    }
+
+    /** Both have the same name: in English when both have one, because «الموقع» is the website and the place. */
+    public function isCalled(self $other): bool
+    {
+        $both = array_intersect_key($this->names, $other->names);
+        $names = isset($both['en']) ? ['en' => $both['en']] : $both;
+
+        return array_filter($names, static fn (string $name, string $language): bool => Text::fold($name) === Text::fold($other->names[$language]), ARRAY_FILTER_USE_BOTH) !== [];
+    }
+
+    private static function isName(string $name, string $script): bool
+    {
+        return preg_match('/^(?:'.$script.'|\p{M})+(?:[ \'’&\/-](?:'.$script.'|\p{M})+)*$/u', $name) === 1
+            && mb_strlen($name, 'UTF-8') <= self::MAX_LETTERS && preg_match_all('/[^\s\/-]+/u', $name) <= self::MAX_WORDS
+            && ! Words::hasInAnyReading('orders', $name) && self::hasNoNumber($name);
+    }
+
+    private static function hasNoNumber(string $text): bool
+    {
+        return KeyFacts::read($text, KeyFacts::guessLang($text)) === [];
+    }
+
+    /**
+     * Those of [$words] that stand in the lines, spelled as they are there; without what Arabic writes on to them ("للموقع").
+     *
+     * @param  list<string>  $words
+     * @param  list<Line>  $lines
+     * @return array<string, list<string>>
+     */
+    private static function said(array $words, array $lines): array
+    {
+        $said = [];
+        foreach ($words as $word) {
+            if (mb_strlen($word, 'UTF-8') > self::MAX_LETTERS || count(preg_split('/\s+/u', trim($word)) ?: []) > self::MAX_WORDS || ! self::hasNoNumber($word)) {
+                continue;
+            }
+            foreach ($lines as $line) {
+                $lang = $line->lang();
+                [$from, $to] = Words::places([$word], $line->text, $lang)[0] ?? [0, 0];
+                if ($to === 0) {
+                    continue;
+                }
+                $there = mb_substr($line->text, $from, $to - $from, 'UTF-8');
+                $said[$lang][Text::fold($word)] ??= mb_strtolower(Text::fold($there) === Text::fold($word) ? $there : trim($word), 'UTF-8');
+                break;
+            }
+        }
+
+        return array_map(static fn (array $of): array => array_slice(array_values($of), 0, self::MAX_SYNONYMS), $said);
+    }
+}

@@ -21,6 +21,7 @@ use App\Models\Scopes\OwnerScope;
 use App\Models\Scopes\WorkspaceScope;
 use App\Models\Transcript;
 use App\Models\User;
+use App\Services\Madad\KeyFacts\Text;
 use App\Services\SettingsRepository;
 use App\Services\Workspaces\CurrentWorkspace;
 use Carbon\CarbonInterface;
@@ -292,7 +293,7 @@ final class ProjectFacts
      * again: what the person said about it since holds (keepTheirWord).
      *
      * @param  array<string, mixed>  $fact  the columns of client_facts
-     * @return string|null its id; null when this very fact is there already (the same fingerprint)
+     * @return string|null its id; null when this very fact is there already (its fingerprint)
      */
     public function addFact(array $fact): ?string
     {
@@ -300,6 +301,7 @@ final class ProjectFacts
             // Its own savepoint: a fact that is there already must not end the caller's transaction.
             return $this->saving(function () use ($fact): string {
                 $new = new ClientFact([...$fact, ...$this->keys()]);
+                $new->fill(['fingerprint' => $fact['fingerprint'] ?? self::fingerprint($new)]);
                 $place = in_array($new->source_type, ['call', 'voice_note', 'document'], true) ? $this->keepTheirWord($new) : null;
                 $new->save();
                 $place === null ? $this->settle($new) : $place->update(['replaced_at' => now(), 'replaced_by' => $new->id]);
@@ -309,6 +311,21 @@ final class ProjectFacts
         } catch (UniqueConstraintViolationException) {
             return null;
         }
+    }
+
+    /**
+     * What makes a fact of a source the same one, so reading it twice adds nothing twice: the line and its words, what they
+     * are about and what they say. The same line of a new transcript is another one, because the old one's proof is gone.
+     */
+    private static function fingerprint(ClientFact $fact): ?string
+    {
+        $source = $fact->transcript_id ?? $fact->client_file_id ?? $fact->source_url;
+        if ($source === null || $fact->source_type === 'user') {
+            return null;
+        }
+
+        return ClientFact::fingerprint($fact->source_type, $source, (string) ($fact->segment_index ?? $fact->line_ref), $fact->kind, (string) $fact->topic_id,
+            $fact->status, json_encode($fact->value, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE), Text::fold($fact->quote));
     }
 
     /**
@@ -809,13 +826,14 @@ final class ProjectFacts
      * A job takes a call, a voice note or a file to read it for facts. Of two jobs at one moment one gets it, so nothing is
      * asked or paid twice. Null for the other one, when these very words were read already by this reader with this question,
      * and when they are not in this file (any more). Other words are taken at once, also while the old ones are being read;
-     * the same ones again when the job that took them did not come back within [$minutes].
+     * the same ones again when the job that took them did not come back within [$minutes]. What failed or was skipped waits
+     * for somebody who asks for it [$again].
      *
      * @param  Source  $source
      * @param  array{text_hash: string, reader: string, prompt: string}  $with  a keyed hash of the words, and who reads them how
      * @return Taken|null
      */
-    public function takeToRead(array $source, array $with, int $minutes = 30): ?array
+    public function takeToRead(array $source, array $with, int $minutes = 30, bool $again = false): ?array
     {
         $links = array_filter(Arr::only($source, ['capture_session_id', 'transcript_id', 'client_file_id']));
         $which = Arr::only($links, isset($links['client_file_id']) ? ['client_file_id'] : ['capture_session_id']);
@@ -823,11 +841,15 @@ final class ProjectFacts
             throw new LogicException('What is read is a call, a voice note or a file.');
         }
 
-        return $this->saving(function () use ($source, $with, $links, $which, $minutes): ?array {
+        return $this->saving(function () use ($source, $with, $links, $which, $minutes, $again): ?array {
             $row = $this->rows(ClientFactSource::class)->where($which)->lockForUpdate()->first();
             $same = $row !== null && $row->transcript_id === ($links['transcript_id'] ?? null) && $row->only(array_keys($with)) === $with;
-            if ($same && (in_array($row->state, ['read', 'skipped'], true) || ($row->state === 'reading' && $row->updated_at > now()->subMinutes($minutes)))) {
+            if ($same && ($row->state === 'read' || (! $again && in_array($row->state, ['failed', 'skipped'], true)) || ($row->state === 'reading' && $row->updated_at > now()->subMinutes($minutes)))) {
                 return null;
+            }
+            // Another transcript has its own labels: who of them is the person must be asked again.
+            if ($row !== null && $row->transcript_id !== ($links['transcript_id'] ?? null)) {
+                $row->my_speaker = null;
             }
             $row ??= new ClientFactSource([...$this->keys(), ...$source]);
             $row->fill([...$links, ...$with, 'state' => 'reading', 'reason' => null, 'tries' => $same ? $row->tries + 1 : 1]);
@@ -843,23 +865,48 @@ final class ProjectFacts
     }
 
     /**
-     * What became of it: `read`, `failed`, `skipped` (nothing in it to read) or `waiting` (once more, later). The reason is a
-     * fixed word, and the numbers are counts: nothing of what was said stands here. A job that saves facts says this first,
-     * in the same transaction, and saves nothing when the answer is false.
+     * What became of it: `read`, `failed`, `skipped` (nothing in it to read) or `waiting` (once more, later); `reading` when
+     * a part of it is read and the next one follows. The reason is a fixed word, and the numbers are counts: nothing of what
+     * was said stands here. A job that saves facts says this first, in the same transaction, and saves nothing when the
+     * answer is false. With its [$first] part it finds the place empty (letGo); the counts of the next ones are added.
      *
      * @param  Taken  $taken  what takeToRead gave
      * @param  array{reason?: string|null, kept?: int, dropped?: array<string, int>|null}  $counts
      * @return bool false when it is not this job's any more: it was taken again, its words are other ones now, or it went
      */
-    public function wasRead(array $taken, string $state, array $counts = []): bool
+    public function wasRead(array $taken, string $state, array $counts = [], bool $first = true): bool
     {
-        return $this->saving(function () use ($taken, $state, $counts): bool {
+        return $this->saving(function () use ($taken, $state, $counts, $first): bool {
             $row = $this->rows(ClientFactSource::class)->whereKey($taken['id'])->where(['state' => 'reading', 'tries' => $taken['try'], 'text_hash' => $taken['text_hash']])->lockForUpdate()->first();
-
-            return $row !== null && $this->isThere($row) && $row->update([
-                'reason' => null, 'kept' => 0, 'dropped' => null, ...Arr::only($counts, ['reason', 'kept', 'dropped']), 'state' => $state, 'read_at' => $state === 'read' ? now() : null,
+            if ($row === null || ! $this->isThere($row)) {
+                return false;
+            }
+            if ($first && in_array($state, ['reading', 'read'], true)) {
+                $this->letGo($row);
+            }
+            $dropped = $first ? [] : $row->dropped ?? [];
+            foreach ($counts['dropped'] ?? [] as $why => $many) {
+                $dropped[$why] = ($dropped[$why] ?? 0) + $many;
+            }
+            $row->fill([
+                'state' => $state, 'reason' => $counts['reason'] ?? null, 'kept' => ($first ? 0 : $row->kept) + ($counts['kept'] ?? 0), 'dropped' => $dropped === [] ? null : $dropped,
+                'read_at' => $state === 'read' ? now() : null,
             ]);
+
+            // While parts follow nobody else takes it: that counts from the last one.
+            return $row->touch();
         }, $taken['links']);
+    }
+
+    /**
+     * A source is read anew: what its last reading found and nobody answered goes, so an old guess never stands beside a new
+     * one. What was heard during the call stays, and what the person answered, closed or marked as kept or broken; and what
+     * stands behind another fact, because the new ones may not bring it back (keepTheirWord).
+     */
+    private function letGo(ClientFactSource $source): void
+    {
+        $this->rows(ClientFact::class)->where(array_filter($source->only(['capture_session_id', 'client_file_id'])))->whereIn('made_by', ['after_call', 'import'])
+            ->whereNull(['verdict', 'confirmed_at', 'closed_by', 'outcome', 'agreement_id', 'replaced_at'])->delete();
     }
 
     /** The words that were taken to be read are still the ones this file shows: not in Trash, not moved, not written anew. */
