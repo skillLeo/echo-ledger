@@ -1461,6 +1461,12 @@
       "ur": "دونوں نے {time} پر ہاں کہا۔",
       "note": "The design's own words, with the time filled in"
     },
+    "agreed.senderHeard": {
+      "en": "The sender heard the yes at {time}.",
+      "ar": "سمع المُرسِل الموافقة في {time}.",
+      "ur": "بھیجنے والے نے {time} پر ہاں سنی۔",
+      "note": "New text, not in the design: on the card for the client in place of agreed.both, when the second ear was off and the yes is the user's own word"
+    },
     "agreed.saved": {
       "en": "Saved in the file of {name}.",
       "ar": "حُفظ في ملف {name}.",

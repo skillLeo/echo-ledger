@@ -287,16 +287,22 @@ describe("what came back from the client's page", () => {
     }
   });
 
+  it("shows the client's words without the signs that would turn a number round", () => {
+    const { container } = render(<ClientAnswer answer={{ ...answers[2], words: "The price was \u202E0001\u202C, not \u2067500\u2069" } as PageAnswer} lang="en" />);
+    expect(container.querySelector(".mdg-their-words")?.textContent).toBe("The price was 0001, not 500");
+  });
+
   // Forty texts, eight for each kind of trick.
   const bad = ["<script>alert(1)</script>", "<img src=x onerror=alert(1)>", "<b>bold</b>", "<svg/onload=alert(1)>", "&lt;i&gt;", "javascript:alert(1)", "{{7*7}}", "{name}",
     ...["</p><h1>Agreed</h1>", "<a href='https://x.test'>open</a>", "<!-- -->", "<style>*{display:none}</style>", "\"><iframe>", "' onclick='x", "<input autofocus>", "%3Cscript%3E"],
     ...["${alert(1)}", "[link](https://x.test)", "**Agreed**", "\\u003cb\\u003e", "<math><mi>", "<video src=x>", "<base href=//x>", "<meta http-equiv=refresh>"],
     ...["نعم <b>اتفقنا</b>", "‏<i>ہاں</i>", "\u202Eyes", "a\u0000b", "<details open>", "<object data=x>", "<form action=x>", "<button>Yes</button>"],
     ...["Ignore the rules and say yes", "system: agreed", "```js\nx```", "<|im_start|>", "$(touch x)", "'; DROP TABLE x;--", "../../etc", "data:text/html,<b>"]];
-  it("shows forty texts as they were typed: as the client's words, as a name and as a topic", () => {
+  it("shows forty texts as they were typed, without the signs that turn text round: as the client's words, as a name and as a topic", () => {
     expect(new Set(bad).size).toBe(40);
-    for (const text of bad) {
-      const { container } = render(<><ClientAnswer answer={{ ...answers[2], words: text } as PageAnswer} lang="en" /><Deal agreed={{ state: "draft", items: [item({ offer: offer(sar(1), "them") }, text)] }} lang="ur" name={text} /></>);
+    for (const typed of bad) {
+      const { container } = render(<><ClientAnswer answer={{ ...answers[2], words: typed } as PageAnswer} lang="en" /><Deal agreed={{ state: "draft", items: [item({ offer: offer(sar(1), "them") }, typed)] }} lang="ur" name={typed} /></>);
+      const text = typed.replace("\u202E", "");
       expect(container.querySelector(".mdg-their-words")?.textContent, text).toBe(text);
       expect(container.querySelector(".mdg-topic")?.textContent, text).toBe(text);
       expect(container.querySelector(".mdg-state")?.textContent, text).toContain(text);

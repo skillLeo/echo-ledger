@@ -121,6 +121,7 @@ function faces(): Record<Face, string> {
 /** Numbers and Latin names in a line from the right keep their own order, as everywhere in the window. */
 const isolated = (text: string, rtl: boolean) => (rtl ? bidiRuns(text, true).map((run) => (run.isolate ? `\u2068${run.text}\u2069` : run.text)).join("") : text);
 const BOTH_YES = "M2.5 12.5 7 17l8.5-8.5M12.5 16l1 1L22 8.5";
+const ONE_YES = "M4.5 12.5 9.5 17.5 19.5 7.5";
 const CLOCK = "M12 21.5a9.5 9.5 0 1 0 0-19 9.5 9.5 0 0 0 0 19ZM12 7v5l3.2 2";
 
 /** Null: this window cannot draw it. Then the text goes alone. */
@@ -168,7 +169,7 @@ export async function drawCard(card: Card): Promise<Blob | null> {
     pen.lineWidth = 2;
     pen.lineCap = pen.lineJoin = "round";
     pen.strokeStyle = colour[tone];
-    pen.stroke(new Path2D(agreed ? BOTH_YES : CLOCK));
+    pen.stroke(new Path2D(!agreed ? CLOCK : card.senderHeard ? ONE_YES : BOTH_YES));
     return await new Promise((done) => canvas.toBlob(done, "image/png"));
   } catch {
     return null;

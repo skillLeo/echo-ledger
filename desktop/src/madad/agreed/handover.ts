@@ -2,11 +2,11 @@
 // asked for it does, after the user's press. The picture and its file name hold no name of a person (security D-28).
 import type { AfterData, CardSide } from "../pages/data";
 import type { Agreed, AgreedItem } from "../store/events";
-import { valueText } from "../cards";
 import { word, type WindowLang } from "../words";
-import { clockOf, dayOf, plainWords } from "./points";
+import { clockOf, dayOf, heardByYou, plainWords, pointValue } from "./points";
 
-export type Card = AfterData["card"];
+/** `senderHeard`: Madad could not hear the other side's yes, so it is the user's own word, and the card says that it is. */
+export type Card = AfterData["card"] & { senderHeard?: true };
 
 /** The languages the card can be written in. Everybody else reads English. */
 export const cardLang = (lang: string): WindowLang => (/^ar\b/i.test(lang) ? "ar" : /^ur\b(?!-latn)/i.test(lang) ? "ur" : "en");
@@ -19,20 +19,21 @@ const valueOf = ({ deal, offer }: AgreedItem) => (offer ?? deal)?.value;
 export function cardOf(agreed: Agreed, mine: string, theirs: string): Card | undefined {
   const items = agreed.items.filter(valueOf);
   if (!items.length) return undefined;
+  const senderHeard = agreed.state === "agreed" && items.some(({ deal }) => heardByYou(deal?.proof));
   const sides: CardSide[] = [];
   // Theirs first: the client reads this card.
   for (const lang of new Set([cardLang(theirs), cardLang(mine)])) {
     const rows = items.flatMap((item) => {
-      const [topic, value] = [item.topic.names[lang], valueText(valueOf(item)!, lang)].map((text) => text && plainWords(text));
+      const [topic, value] = [plainWords(item.topic.names[lang] ?? ""), pointValue(valueOf(item)!, lang, { year: true })];
       return topic && value ? [{ topic, value }] : [];
     });
     if (rows.length !== items.length) return undefined;
     const [day, time] = [dayOf(agreed.agreed_at, lang, { year: true }), clockOf(agreed.agreed_at, lang)];
-    sides.push({ lang, rows, yes: agreed.state === "agreed" && day && time ? `${day} · ${word("agreed.both", lang, { time })}` : undefined });
+    sides.push({ lang, rows, yes: agreed.state === "agreed" && day && time ? `${day} · ${word(senderHeard ? "agreed.senderHeard" : "agreed.both", lang, { time })}` : undefined });
   }
   // Left to right first, as people read the two halves of the picture.
   sides.sort((a, b) => Number(a.lang !== "en") - Number(b.lang !== "en"));
-  return { state: agreed.state === "agreed" ? "agreed" : "said", sides };
+  return { state: agreed.state === "agreed" ? "agreed" : "said", sides, ...(senderHeard && { senderHeard }) };
 }
 
 /** The message that goes with the card, in the other side's language. */

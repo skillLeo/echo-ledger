@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { Agreed, AgreedItem, CallEvent, CardValue } from "../store/events";
+import type { Agreed, AgreedItem, CallEvent, CardValue, Proof } from "../store/events";
 import { cardOf, drawCard, makeHandover, messageText } from ".";
 import { placeCard } from "./drawCard";
 
@@ -23,6 +23,24 @@ describe("the card that goes to the client", () => {
       ["ar", "الموقع: 5,000 ريال", "الدفعة الأولى: 50%", "الإطلاق: الخميس 14 يناير 2027", expect.stringMatching(/سعر منفصل/)],
     ]);
     expect(card.sides[0].yes).toBe("Tuesday 22 December 2026 · Both sides said yes at 11:09 AM.");
+  });
+
+  it("says whose word it is when Madad did not hear the yes, and never that both sides said it", () => {
+    const at = agreed.agreed_at!;
+    const by = (said_by?: "me" | "them") => ({ kind: "user", text: "The other side said yes.", at, said_by }) as unknown as Proof;
+    const card = (...proofs: Proof[]) => {
+      const [first, ...rest] = agreed.items;
+      return cardOf({ ...agreed, items: [...rest, { ...first, deal: { ...first.deal!, proof: [...first.deal!.proof, ...proofs] } }] }, "ar", "en")!;
+    };
+    for (const mine of [by("them"), by()]) {
+      const { state, senderHeard, sides } = card(mine);
+      expect([state, senderHeard]).toEqual(["agreed", true]);
+      expect(sides.map(({ yes }) => yes)).toEqual(["Tuesday 22 December 2026 · The sender heard the yes at 11:09 AM.", expect.stringContaining("سمع المُرسِل الموافقة في")]);
+      expect(JSON.stringify(sides)).not.toMatch(/Both sides|الطرفان/);
+    }
+    // The user only said that they read it aloud: two ears heard the yes itself.
+    expect(card(by("me")).sides[0].yes).toBe("Tuesday 22 December 2026 · Both sides said yes at 11:09 AM.");
+    expect(card(by("me"))).not.toHaveProperty("senderHeard");
   });
 
   it("is one half when both speak the same language, and English for a language it cannot write", () => {
