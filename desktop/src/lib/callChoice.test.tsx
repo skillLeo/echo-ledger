@@ -11,6 +11,7 @@ import { resetLanguageForTests, setLanguage } from "../i18n";
 import { AFTER_EACH_CALL_OPTIONS, CALL_WORDS, CONFIRM_SECONDS, afterEachCallOf, alwaysOffer, groupHeadline, groupedMixed, visibleRows, afterEachCallPatch, cardMeta, cardName, doneText, groupedAudio, progressStyle } from "./callChoice";
 import { makeSettings, makePrivacyStatus } from "../test/fixtures";
 import { resetTauriMock, respond } from "../test/tauri";
+import { keepsFlagsAsSet } from "../test/caFlags";
 import { CallsPage } from "../views/main/CaptureSettings";
 import { CallsPageV2 } from "../v2/settings/pages/CallsV2";
 import { SETTINGS } from "./settingsRegistry";
@@ -158,6 +159,10 @@ describe("one setting for recording calls", () => {
 });
 
 describe("Hide EchoLedger from screen sharing", () => {
+  // Said on Live Translate's row, which only the pages without ca_privacy_v2 have; with it, the new page's Learn more
+  // says it (views/main/capturePolicyWords.test.tsx).
+  keepsFlagsAsSet(["ca_privacy_v2"]);
+
   it("says in plain words that it also hides EchoLedger from screenshots, in both designs", async () => {
     // Since FIX-01 the row is Live Translate's: the same one-setting rule, said of a hidden window.
     expect(HIDES_SCREENSHOTS_TOO).toBe("Also hidden from your own screenshots");

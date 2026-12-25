@@ -4,7 +4,7 @@ import PillApp, { SCREEN_PRESS_WORDS, shareHideOf } from "./PillApp";
 import { callsOf, currentWindow, emitEvent, fail, flushAsync, listenerCount, resetTauriMock, respond, respondAll, respondWith, setWindowLabel } from "../../test/tauri";
 import { makeRecording, makeRecordingState, makeSettings, makeStatus } from "../../test/fixtures";
 import type { RecordingState } from "../../lib/ipc";
-import { oldNameNow } from "../../test/caFlags";
+import { keepsFlagsAsSet, oldNameNow, runHas } from "../../test/caFlags";
 import { resetLanguageForTests } from "../../i18n";
 import { KEPT_LANGUAGE_KEY } from "../../i18n/language";
 import UR from "../../i18n/ur.json";
@@ -504,6 +504,7 @@ describe("pill hit regions", () => {
     vi.stubGlobal("ResizeObserver", NoopResizeObserver);
     vi.stubGlobal("devicePixelRatio", 1);
     vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      if (this.classList.contains("share-toggle")) return rect(150, 8, 26, 28);
       return this.hasAttribute("data-hit") ? rect(4, 4, 272, 36) : rect(0, 0, 0, 0);
     });
     respond("overlay_set_hit_regions", undefined);
@@ -520,10 +521,12 @@ describe("pill hit regions", () => {
   };
 
   it("reports the whole pill while recording and nothing once it stops", async () => {
+    // With ca_privacy_v2 its screen-share switch is a region of its own, on the pill's.
+    const share = runHas("ca_privacy_v2") ? [{ x: 150 - 6, y: 8 - 6, w: 26 + 12, h: 28 + 12 }] : [];
     await renderPill(makeRecordingState({ active: false }));
     await waitFor(() => expect(lastRegions()).toEqual([]));
     await emitEvent("recording:state", makeRecordingState());
-    await waitFor(() => expect(lastRegions()).toEqual([{ x: 4 - 6, y: 4 - 6, w: 272 + 12, h: 36 + 12 }]));
+    await waitFor(() => expect(lastRegions()).toEqual([{ x: 4 - 6, y: 4 - 6, w: 272 + 12, h: 36 + 12 }, ...share]));
     await emitEvent("recording:state", makeRecordingState({ active: false }));
     await waitFor(() => expect(lastRegions()).toEqual([]));
   });
@@ -1365,47 +1368,118 @@ describe("one layout for every recording (the new look)", () => {
     expect(document.body.textContent).not.toContain("Ctrl + ");
   });
 
-  it("Hide from screen shares runs on the pill's own command, and a failure is said on the pill", async () => {
-    respondAll({ pill_hide_from_shares: undefined });
-    await renderPill(makeRecordingState({ sourceApp: "whatsapp" }));
-    await emitEvent("pill:visibility", true);
-    await flushAsync();
-    fireEvent.click(await screen.findByRole("button", { name: /Show the controls$/ }));
-    await flushAsync();
-    fireEvent.click(screen.getByRole("button", { name: "More" }));
-    await flushAsync();
-    fireEvent.click(screen.getByRole("menuitem", { name: "Hide from screen shares" }));
-    fireEvent.click(screen.getByRole("menuitemradio", { name: "For 15 minutes" }));
-    await flushAsync();
-    expect(callsOf("pill_hide_from_shares")).toEqual([{ choice: { kind: "minutes15" } }]);
-    fail("pill_hide_from_shares", "Could not hide the window.");
-    fireEvent.click(await screen.findByRole("button", { name: /Show the controls$/ }));
-    await flushAsync();
-    fireEvent.click(screen.getByRole("button", { name: "More" }));
-    await flushAsync();
-    fireEvent.click(screen.getByRole("menuitem", { name: "Hide from screen shares" }));
-    fireEvent.click(screen.getByRole("menuitemradio", { name: "Until I quit" }));
-    await flushAsync();
-    expect(screen.getByTestId("recording-pill-v2")).toHaveTextContent("Couldn't hide from screen shares");
-    expect(screen.getByTestId("recording-pill-v2")).not.toHaveTextContent("Could not hide the window.");
+  // With the flag More has Show in screen shares › in its place (below).
+  describe("Hide from screen shares, without ca_privacy_v2", () => {
+    keepsFlagsAsSet(["ca_privacy_v2"]);
+
+    it("Hide from screen shares runs on the pill's own command, and a failure is said on the pill", async () => {
+      respondAll({ pill_hide_from_shares: undefined });
+      await renderPill(makeRecordingState({ sourceApp: "whatsapp" }));
+      await emitEvent("pill:visibility", true);
+      await flushAsync();
+      fireEvent.click(await screen.findByRole("button", { name: /Show the controls$/ }));
+      await flushAsync();
+      fireEvent.click(screen.getByRole("button", { name: "More" }));
+      await flushAsync();
+      fireEvent.click(screen.getByRole("menuitem", { name: "Hide from screen shares" }));
+      fireEvent.click(screen.getByRole("menuitemradio", { name: "For 15 minutes" }));
+      await flushAsync();
+      expect(callsOf("pill_hide_from_shares")).toEqual([{ choice: { kind: "minutes15" } }]);
+      fail("pill_hide_from_shares", "Could not hide the window.");
+      fireEvent.click(await screen.findByRole("button", { name: /Show the controls$/ }));
+      await flushAsync();
+      fireEvent.click(screen.getByRole("button", { name: "More" }));
+      await flushAsync();
+      fireEvent.click(screen.getByRole("menuitem", { name: "Hide from screen shares" }));
+      fireEvent.click(screen.getByRole("menuitemradio", { name: "Until I quit" }));
+      await flushAsync();
+      expect(screen.getByTestId("recording-pill-v2")).toHaveTextContent("Couldn't hide from screen shares");
+      expect(screen.getByTestId("recording-pill-v2")).not.toHaveTextContent("Could not hide the window.");
+    });
+
+    it("a failed Stop hiding says the main window could not be shown in shares again", async () => {
+      respondAll({ get_settings: makeSettings({ mainShareHide: { until: { kind: "until_off" }, sinceMs: 0 } }) });
+      fail("pill_hide_from_shares", "Could not show the window.");
+      await renderPill(makeRecordingState({ sourceApp: "whatsapp" }));
+      await emitEvent("pill:visibility", true);
+      await flushAsync();
+      fireEvent.click(await screen.findByRole("button", { name: /Show the controls$/ }));
+      await flushAsync();
+      fireEvent.click(screen.getByRole("button", { name: "More" }));
+      await flushAsync();
+      fireEvent.click(screen.getByRole("menuitem", { name: "Hide from screen shares" }));
+      fireEvent.click(screen.getByRole("menuitem", { name: "Stop hiding" }));
+      await flushAsync();
+      expect(callsOf("pill_hide_from_shares")).toEqual([{ choice: null }]);
+      expect(screen.getByTestId("recording-pill-v2")).toHaveTextContent("Couldn't show in screen shares");
+      expect(screen.getByTestId("recording-pill-v2")).not.toHaveTextContent("Couldn't hide from screen shares");
+    });
   });
 
-  it("a failed Stop hiding says the main window could not be shown in shares again", async () => {
-    respondAll({ get_settings: makeSettings({ mainShareHide: { until: { kind: "until_off" }, sinceMs: 0 } }) });
-    fail("pill_hide_from_shares", "Could not show the window.");
-    await renderPill(makeRecordingState({ sourceApp: "whatsapp" }));
-    await emitEvent("pill:visibility", true);
-    await flushAsync();
-    fireEvent.click(await screen.findByRole("button", { name: /Show the controls$/ }));
-    await flushAsync();
-    fireEvent.click(screen.getByRole("button", { name: "More" }));
-    await flushAsync();
-    fireEvent.click(screen.getByRole("menuitem", { name: "Hide from screen shares" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Stop hiding" }));
-    await flushAsync();
-    expect(callsOf("pill_hide_from_shares")).toEqual([{ choice: null }]);
-    expect(screen.getByTestId("recording-pill-v2")).toHaveTextContent("Couldn't show in screen shares");
-    expect(screen.getByTestId("recording-pill-v2")).not.toHaveTextContent("Couldn't hide from screen shares");
+  describe("Show in screen shares, with ca_privacy_v2", () => {
+    afterEach(() => {
+      localStorage.removeItem(KEPT_LANGUAGE_KEY);
+      resetLanguageForTests();
+    });
+    const english = (words: string) => words;
+    const urdu = (words: string) => {
+      const line = (UR as Record<string, string>)[words];
+      expect(line, `"${words}" in Urdu`).toMatch(/[\u0600-\u06FF]/);
+      return line;
+    };
+
+    /** A pill whose menu has the main window private and the captions shown. */
+    async function newPill() {
+      const open = { open: true, held: true };
+      respondAll({
+        privacy_share_windows: { line: "Unticked windows are private", names: true, windows: [
+          { which: "main", shown: false, ...open }, { which: "pill", shown: false, ...open }, { which: "captions", shown: true, ...open }, { which: "card", shown: false, open: false, held: true },
+        ] },
+        pill_share_window: undefined,
+      });
+      await renderPill(makeRecordingState({ sourceApp: "whatsapp" }));
+      await emitEvent("pill:visibility", true);
+      await flushAsync();
+    }
+
+    /** More › Show in screen shares › a window, by the words the pill shows (`say`). */
+    async function pick(name: string, say: (words: string) => string = english) {
+      fireEvent.click(await screen.findByRole("button", { name: /Show the controls$/ }));
+      await flushAsync();
+      fireEvent.click(screen.getByRole("button", { name: say("More") }));
+      await flushAsync();
+      expect(screen.queryByRole("menuitem", { name: say("Hide from screen shares") })).toBeNull();
+      fireEvent.click(screen.getByRole("menuitem", { name: say("Show in screen shares") }));
+      fireEvent.click(screen.getByRole("menuitemcheckbox", { name: say(name) }));
+      await flushAsync();
+    }
+
+    it("a pick is the core's own for that window, never the timed hide's command", async () => {
+      await newPill();
+      await pick("Main window");
+      expect(callsOf("pill_share_window")).toEqual([{ which: "main" }]);
+      expect(callsOf("pill_hide_from_shares")).toHaveLength(0);
+    });
+
+    it.each([["English", english], ["Urdu", urdu]] as const)("a pick that failed says what didn't happen, in %s: a private window couldn't be shown, a shown one couldn't be hidden", async (language, say) => {
+      if (language === "Urdu") {
+        resetLanguageForTests(UR as Record<string, string>);
+        // The main window speaks Urdu, as kept on this computer: the pill's words follow it.
+        localStorage.setItem(KEPT_LANGUAGE_KEY, JSON.stringify({ on: true, account: "ur" }));
+      }
+      await newPill();
+      fail("pill_share_window", "Could not set the window's flag.");
+      const pill = screen.getByTestId("recording-pill-v2");
+      await pick("Main window", say);
+      expect(callsOf("pill_share_window").at(-1)).toEqual({ which: "main" });
+      expect(pill).toHaveTextContent(say("Couldn't show in screen shares"));
+      expect(pill).not.toHaveTextContent(say("Couldn't hide from screen shares"));
+      await pick("Captions", say);
+      expect(callsOf("pill_share_window").at(-1)).toEqual({ which: "captions" });
+      expect(pill).toHaveTextContent(say("Couldn't hide from screen shares"));
+      expect(pill).not.toHaveTextContent(say("Couldn't show in screen shares"));
+      expect(pill, "never the core's own words").not.toHaveTextContent("Could not set the window's flag.");
+    });
   });
 
   it("the share menu's tick follows the main window's hiding: 15 minutes, 1 hour, until quit or off, else another time", () => {

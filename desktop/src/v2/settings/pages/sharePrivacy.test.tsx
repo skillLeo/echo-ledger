@@ -4,11 +4,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactElement } from "react";
 import type { PrivacyStatus, ShareCheckView } from "../../../lib/ipc";
-import { callsOf, emitEvent, fail, flushAsync, resetTauriMock, respond } from "../../../test/tauri";
+import { callsOf, emitEvent, fail, flushAsync, resetTauriMock, respond, respondShareSwitches } from "../../../test/tauri";
 import { makePrivacyStatus, makeSettings } from "../../../test/fixtures";
+import { keepsFlagsAsSet, runHas } from "../../../test/caFlags";
 import { collectControls, findControls, stale, type ControlRole } from "../../../test/parity";
-import { setting } from "../../../lib/settingsRegistry";
+import { SETTINGS, setting } from "../../../lib/settingsRegistry";
 import { GUIDED_ALONE, HIDDEN_WHILE_SHARING, LAST_CHECK_SENTENCE, LIMITS, ONE_WINDOW_TIP, OPEN_SYSTEM_SETTINGS, OnboardingShareCheck, SHARE_PRIVACY_INTRO, ShareCheckPage, SharePrivacyPage } from "../../../views/main/PrivacySettings";
+import { settingsAvailability } from "../../../views/main/SettingsView";
 import { ShareCheckPageV2, SharePrivacyPageV2 } from "./SharePrivacyV2";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../../test/tauri")).coreModule);
@@ -57,7 +59,9 @@ describe("Screen-share privacy v2", () => {
     const status = container.querySelector<HTMLElement>('[data-setting="share_privacy.status"]')!;
     expect(within(status).getByText("The windows you use during calls")).toBeInTheDocument();
     expect(within(status).getAllByText("Private").length).toBeGreaterThan(0);
-    expect(container.querySelector('[data-setting="share_privacy.main_timed"], [data-setting="share_privacy.main"]')).toHaveTextContent("Shown in screen shares");
+    // The main window's own row (with ca_privacy_v2 the timed hide's says it; its switch's row says Visible).
+    const main = container.querySelector('[data-setting="share_privacy.main_timed"]') ?? container.querySelector('[data-setting="share_privacy.main"]');
+    expect(main).toHaveTextContent("Shown in screen shares");
   });
 
   it("a status line's fix: Open System Settings or Hide again", async () => {
@@ -104,10 +108,12 @@ describe("Screen-share privacy v2", () => {
     }
     cleanup();
     respond("privacy_status", makePrivacyStatus({ hiding: "off" }));
-    page(makeSettings({ hideFromSharing: "off" }));
+    const { container } = page(makeSettings({ hideFromSharing: "off" }));
     await act(flushAsync);
     expect(screen.getByRole("button", { name: "Show Live Translate for 10 min" })).toBeDisabled();
-    expect(screen.getByText("Shows in your screen shares and screenshots")).toBeInTheDocument();
+    // With ca_privacy_v2 Live Translate follows the account's switch, which says it.
+    if (runHas("ca_privacy_v2")) expect(within(container.querySelector<HTMLElement>('[data-setting="share_privacy.calls"]')!).getByRole("switch")).not.toBeChecked();
+    else expect(screen.getByText("Shows in your screen shares and screenshots")).toBeInTheDocument();
   });
 
   it("no Show while the sharing bar is on screen, with the tray's words; Show again once the bar went", async () => {
@@ -165,7 +171,39 @@ describe("Screen-share privacy v2", () => {
   });
 });
 
+describe("Settings' search offers the page's own rows, all of them and nothing else", () => {
+  // Computers on which every row that depends on the computer shows.
+  const COMPUTERS: PrivacyStatus[] = [
+    makePrivacyStatus({ platform: "macos", zoomInstalled: true, apps: MAC_APPS, displays: 2, floatingOpen: true }),
+    makePrivacyStatus({ platform: "windows", oldWindows: true, displays: 2, floatingOpen: true }),
+  ];
+  const LAYOUTS = [
+    ["the old layout", SharePrivacyPage, {}],
+    ["the new design", SharePrivacyPageV2, { rail: true, settingsV2: true }],
+  ] as const;
+
+  it.each(LAYOUTS.flatMap(([layout, Page, settings]) => [false, true].map((privacyV2) => [layout, privacyV2 ? "with" : "without", Page, { ...settings, privacyV2 }] as const)))(
+    "%s, %s ca_privacy_v2", async (_layout, _with, Page, asked) => {
+      respondShareSwitches(asked.privacyV2);
+      for (const status of COMPUTERS) {
+        respond("privacy_status", status);
+        const { container, unmount } = render(<div className="el-root"><Page settings={makeSettings()} patch={async () => true} onCheck={() => undefined} /></div>);
+        await act(flushAsync);
+        const available = settingsAvailability({ platform: status.platform, account: null, entitlements: null, role: null, ...asked });
+        const offered = SETTINGS.filter((e) => e.page === "share_privacy" && available(e)).map((e) => e.id);
+        const rows = Array.from(container.querySelectorAll<HTMLElement>("[data-setting]"), (row) => row.dataset.setting!);
+        expect(offered.filter((id) => !rows.includes(id)), `${status.platform}: found by search, not on the page`).toEqual([]);
+        expect(rows.filter((id) => !offered.includes(id)), `${status.platform}: on the page, not found by search`).toEqual([]);
+        unmount();
+      }
+    });
+});
+
 describe("the page promises no more than the last check saw", () => {
+  // The pages before ca_privacy_v2. With it each window's line is the core's, which follows the same check
+  // (src/components/privacyV2.test.tsx).
+  keepsFlagsAsSet(["ca_privacy_v2"]);
+
   const OLD = [/people see your other apps/i, /not EchoLedger\./, /notes stay on your screen/i, /keeps its windows out of screen shares in Zoom/i,
     /invisible/i, /undetectable/i, /only you can see/i,
     // The opening sentence never assumes the check passed: a visible or black-box result follows it.
@@ -299,8 +337,10 @@ describe("parity with today's Screen-share privacy pages", () => {
   const patch = async () => true;
   type State = { name: string; status: PrivacyStatus; today: () => ReactElement; v2: () => ReactElement; run?: ShareCheckView; guided?: boolean;
     map?: Record<string, [ControlRole | "password", string | RegExp]> };
+  // With ca_privacy_v2 neither page has Live Translate's own choice: it follows the account's switch.
+  const liveTranslate: State["map"] = runHas("ca_privacy_v2") ? {} : { "combobox: Live Translate": ["combobox", /^Live Translate/] };
   const pageMap: State["map"] = {
-    "combobox: Live Translate": ["combobox", /^Live Translate/],
+    ...liveTranslate,
     "combobox: On this Windows version": ["combobox", /^On this Windows version/],
   };
   const STATES: State[] = [
@@ -310,7 +350,7 @@ describe("parity with today's Screen-share privacy pages", () => {
     { name: "Mac with Zoom, the demo running, a line with its fix", status: makePrivacyStatus({ platform: "macos", zoomInstalled: true, apps: MAC_APPS, demoSecondsLeft: 300,
       lines: [{ warning: true, text: "Something changed a flag.", fix: "hide_again" }] }),
       today: () => <SharePrivacyPage settings={settings} patch={patch} onCheck={() => undefined} />, v2: () => <SharePrivacyPageV2 settings={settings} patch={patch} onCheck={() => undefined} />,
-      map: { "combobox: Live Translate": pageMap["combobox: Live Translate"], "button: Check screen-share privacyHidden, today": ["button", "Check screen-share privacy"], "button: Set up Zoom1 setting": ["button", "Set up Zoom"],
+      map: { ...liveTranslate, "button: Check screen-share privacyHidden, today": ["button", "Check screen-share privacy"], "button: Set up Zoom1 setting": ["button", "Set up Zoom"],
         "button: Hide from screen share again5 min left": ["button", "Hide from screen share again"] } },
     { name: "Check, Mac, after a run", status: makePrivacyStatus({ platform: "macos", apps: [{ app: "zoom", name: "Zoom", version: "7.1.9", state: "not_checked", line: "Zoom: not checked", needsTest: true }] }),
       run: view(), today: () => <ShareCheckPage />, v2: () => <ShareCheckPageV2 />, map: { "button: Test": ["button", "Test Zoom"] } },
