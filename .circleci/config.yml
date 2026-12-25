@@ -1,258 +1,98 @@
-# The Linux tests on CircleCI's machines, beside GitHub's. Only a branch named cc/… starts anything, and its name says what:
-#   git push origin <commit>:refs/heads/cc/web-<name>      Web: both modes, and money and locks on MariaDB
-#                                       cc/maria-<name>    the whole Web suite on MariaDB, both modes
-#                                       cc/desk-<name>     the desktop app: its types, its core, its three modes
-#                                       cc/rust-<name>     the relay and the Madad crates
-#                                       cc/<any other>     all of it
-# Any commit that has this folder; delete the branch afterwards.
-#
-# No command of a test stands here. Every job is one of .github/workflows, done by .circleci/run-job.py, so a change there is
-# a change here; desktop/src/circleci.test.ts holds the two together (every part of every mode has its job).
-# No secrets: the project has none, nothing is deployed, and a pull request from a fork has no branch of this name.
+# The phone's tests and pictures on a CircleCI machine, beside GitHub's (madad-phone.yml, job "Tests and pictures"). Only in throw-away commits
+# on cc/phone-…, made by cc-phone.sh. The file .circleci/classes names the tests. No secrets, nothing is deployed.
 version: 2.1
 
 jobs:
-  github-job:
-    parameters:
-      workflow:
-        type: string
-      job:
-        type: string
-      # What run-job.py gets after the two names: which combination of the matrix, which part.
-      more:
-        type: string
-        default: ''
-      size:
-        type: string
-        default: large
-      # Another job reads how this one ended.
-      told:
-        type: boolean
-        default: false
+  phone:
     machine:
-      image: ubuntu-2404:current
-    resource_class: << parameters.size >>
+      image: android:default
+    resource_class: large
     environment:
-      JOB_OUT: /tmp/job
-      JOB_BEFORE: /tmp/jobs-before
+      OUT: /tmp/kept
     steps:
       - checkout
       - run:
-          name: What run-job.py needs
-          command: |
-            mkdir -p "$JOB_BEFORE" ~/.cache/composer
-            /usr/bin/python3 -c 'import yaml' 2> /dev/null || bash .github/scripts/apt-install.sh python3-yaml
-      - attach_workspace:
-          at: /tmp/jobs-before
+          name: What the library is made of
+          command: bash services/madad-phone/build.sh --inputs > /tmp/inputs
       - restore_cache:
           keys:
-            - composer-1-{{ checksum "web/composer.lock" }}
-      # It never stops here: what is kept, and how it ended, is taken along first.
+            - phone-gradle-1-{{ checksum "mobile/gradle/libs.versions.toml" }}
+            - phone-gradle-1-
+      - restore_cache:
+          keys:
+            - phone-library-1-{{ checksum "/tmp/inputs" }}
       - run:
-          name: << parameters.workflow >>, << parameters.job >>
+          name: Java 17, the SDK and the mirror
           command: |
-            status=0
-            /usr/bin/python3 .circleci/run-job.py << parameters.workflow >> << parameters.job >> << parameters.more >> || status=$?
-            echo "$status" > "$JOB_OUT/status"
-          no_output_timeout: 20m
-      - when:
-          condition:
-            matches:
-              pattern: '^web.*'
-              value: << parameters.workflow >>
-          steps:
-            - save_cache:
-                key: composer-1-{{ checksum "web/composer.lock" }}
-                paths:
-                  - ~/.cache/composer
+            [ -d /usr/lib/jvm/java-17-openjdk-amd64 ] || { sudo apt-get update -qq; sudo apt-get install -y -qq openjdk-17-jdk-headless > /dev/null; }
+            /usr/lib/jvm/java-17-openjdk-amd64/bin/java -version
+            sdk=$(ls "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | tail -1)
+            yes | "$sdk" --licenses > /dev/null || true
+            "$sdk" 'platforms;android-37.0' 'build-tools;37.0.0' > /dev/null
+            cat > /tmp/mirror.gradle \<<'EOF'
+            def mirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+            def central = ['repo.maven.apache.org', 'repo1.maven.org']
+            settingsEvaluated { settings ->
+                def handlers = [settings.pluginManagement, settings.dependencyResolutionManagement]*.repositories
+                handlers.each { repos ->
+                    def found = repos.withType(MavenArtifactRepository).findAll { it.url.host in central }
+                    found.each { it.url = mirror }
+                    if (found) repos.maven { url = 'https://repo.maven.apache.org/maven2/' }
+                }
+            }
+            allprojects {
+                tasks.withType(Test).configureEach { systemProperty 'robolectric.dependency.repo.url', mirror }
+            }
+            EOF
+      - run:
+          name: The call's library
+          command: |
+            [ ! -d services/madad-phone/out/here ] || exit 0
+            if ! command -v rustup > /dev/null; then
+              curl -sSf -o /tmp/rustup-init https://static.rust-lang.org/rustup/archive/1.29.4/x86_64-unknown-linux-gnu/rustup-init
+              echo 'dd881cd289f588cae10e098b675fe77e2dc66cba7246a2ef2381f33a0f363c13  /tmp/rustup-init' | sha256sum -c -
+              chmod +x /tmp/rustup-init; /tmp/rustup-init -y --profile minimal --default-toolchain none > /dev/null
+            fi
+            [ ! -f ~/.cargo/env ] || . ~/.cargo/env
+            bash services/madad-phone/build.sh --here
+      - save_cache:
+          key: phone-library-1-{{ checksum "/tmp/inputs" }}
+          paths:
+            - services/madad-phone/out/here
+      # It never stops here: the results and the pictures are taken along first.
+      - run:
+          name: Compile the app, run the tests and draw their pictures
+          no_output_timeout: 25m
+          command: |
+            cd mobile; set -f; tests=(); status=0
+            for name in $(cat ../.circleci/classes); do
+              case "$name" in com.*) tests+=(--tests "$name") ;; *) tests+=(--tests "*.$name") ;; esac
+            done
+            export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
+            ./gradlew --no-daemon --init-script /tmp/mirror.gradle -Proborazzi.test.record=true :app:testFullDebugUnitTest "${tests[@]}" 2>&1 | tee /tmp/gradle.log || status=$?
+            mkdir -p "$OUT/pictures" "$OUT/results"; echo "$status" > "$OUT/status"
+            (cd ../docs/design/screens && find . -name '*.png' -newer /tmp/mirror.gradle -exec cp --parents {} "$OUT/pictures/" \;) || true
+            set +f; cp app/build/test-results/testFullDebugUnitTest/*.xml "$OUT/results/" 2> /dev/null || true
+            grep -E '^e: |FAILED|BUILD|tests completed' /tmp/gradle.log | head -200 > "$OUT/short.txt" || true
+            tar -C "$OUT" -czf /tmp/phone.tgz .
+      - save_cache:
+          key: phone-gradle-1-{{ checksum "mobile/gradle/libs.versions.toml" }}
+          paths:
+            - ~/.gradle/caches/modules-2
+            - ~/.gradle/wrapper/dists
+            - ~/.m2/repository/org/robolectric
       - store_artifacts:
-          path: /tmp/job/kept
-      - when:
-          condition: << parameters.told >>
-          steps:
-            - persist_to_workspace:
-                root: /tmp/job
-                paths:
-                  - kept
-                  - done
+          path: /tmp/phone.tgz
+          destination: phone.tgz
+      - store_artifacts:
+          path: /tmp/kept/short.txt
+          destination: short.txt
       - run:
           name: Result
           command: |
-            cat "$JOB_OUT/result.txt"
-            exit "$(cat "$JOB_OUT/status")"
+            cat "$OUT/short.txt"; exit "$(cat "$OUT/status")"
 
 workflows:
-  # The whole suite as GitHub runs it on every joined branch, in two parts of each mode.
-  web:
-    when:
-      and:
-        - matches: { pattern: '^cc/.+', value: << pipeline.git.branch >> }
-        - not:
-            matches: { pattern: '^cc/(maria|desk|rust)-.*', value: << pipeline.git.branch >> }
+  phone:
     jobs:
-      - github-job:
-          name: web-ships-1
-          workflow: web
-          job: tests
-          more: --matrix '{"label":"as it ships","flags_on":""}' --part 1/2
-      - github-job:
-          name: web-ships-2
-          workflow: web
-          job: tests
-          more: --matrix '{"label":"as it ships","flags_on":""}' --part 2/2
-      - github-job:
-          name: web-flags-1
-          workflow: web
-          job: tests
-          more: --matrix '{"label":"every Call Assistant flag on","flags_on":"ca_"}' --part 1/2
-      - github-job:
-          name: web-flags-2
-          workflow: web
-          job: tests
-          more: --matrix '{"label":"every Call Assistant flag on","flags_on":"ca_"}' --part 2/2
-      - github-job:
-          name: web-money
-          workflow: web
-          job: money
-
-  maria:
-    when:
-      and:
-        - matches: { pattern: '^cc/.+', value: << pipeline.git.branch >> }
-        - not:
-            matches: { pattern: '^cc/(web|desk|rust)-.*', value: << pipeline.git.branch >> }
-    jobs:
-      - github-job:
-          name: maria-as-it-ships-1
-          workflow: web-mariadb
-          job: tests
-          more: --pick mode=as-it-ships --pick part=1
-          told: true
-      - github-job:
-          name: maria-as-it-ships-2
-          workflow: web-mariadb
-          job: tests
-          more: --pick mode=as-it-ships --pick part=2
-          told: true
-      - github-job:
-          name: maria-as-it-ships-3
-          workflow: web-mariadb
-          job: tests
-          more: --pick mode=as-it-ships --pick part=3
-          told: true
-      - github-job:
-          name: maria-ca-flags-on-1
-          workflow: web-mariadb
-          job: tests
-          more: --pick mode=ca-flags-on --pick part=1
-          told: true
-      - github-job:
-          name: maria-ca-flags-on-2
-          workflow: web-mariadb
-          job: tests
-          more: --pick mode=ca-flags-on --pick part=2
-          told: true
-      - github-job:
-          name: maria-ca-flags-on-3
-          workflow: web-mariadb
-          job: tests
-          more: --pick mode=ca-flags-on --pick part=3
-          told: true
-      - github-job:
-          name: maria-summary
-          workflow: web-mariadb
-          job: summary
-          size: medium
-          requires:
-            - maria-as-it-ships-1: [success, failed]
-            - maria-as-it-ships-2: [success, failed]
-            - maria-as-it-ships-3: [success, failed]
-            - maria-ca-flags-on-1: [success, failed]
-            - maria-ca-flags-on-2: [success, failed]
-            - maria-ca-flags-on-3: [success, failed]
-
-  desktop:
-    when:
-      and:
-        - matches: { pattern: '^cc/.+', value: << pipeline.git.branch >> }
-        - not:
-            matches: { pattern: '^cc/(web|maria|rust)-.*', value: << pipeline.git.branch >> }
-    jobs:
-      - github-job:
-          name: desk-types
-          workflow: desktop-tests
-          job: types
-          told: true
-      - github-job:
-          name: desk-core
-          workflow: desktop-tests
-          job: core
-          told: true
-      - github-job:
-          name: desk-plain-1
-          workflow: desktop-tests
-          job: tests
-          more: --pick mode=plain --pick part=1
-          told: true
-      - github-job:
-          name: desk-plain-2
-          workflow: desktop-tests
-          job: tests
-          more: --pick mode=plain --pick part=2
-          told: true
-      - github-job:
-          name: desk-ca-flags-on-1
-          workflow: desktop-tests
-          job: tests
-          more: --pick mode=ca-flags-on --pick part=1
-          told: true
-      - github-job:
-          name: desk-ca-flags-on-2
-          workflow: desktop-tests
-          job: tests
-          more: --pick mode=ca-flags-on --pick part=2
-          told: true
-      - github-job:
-          name: desk-launch-flags-1
-          workflow: desktop-tests
-          job: tests
-          more: --pick mode=launch-flags --pick part=1
-          told: true
-      - github-job:
-          name: desk-launch-flags-2
-          workflow: desktop-tests
-          job: tests
-          more: --pick mode=launch-flags --pick part=2
-          told: true
-      - github-job:
-          name: desk-summary
-          workflow: desktop-tests
-          job: summary
-          size: medium
-          requires:
-            - desk-types: [success, failed]
-            - desk-core: [success, failed]
-            - desk-plain-1: [success, failed]
-            - desk-plain-2: [success, failed]
-            - desk-ca-flags-on-1: [success, failed]
-            - desk-ca-flags-on-2: [success, failed]
-            - desk-launch-flags-1: [success, failed]
-            - desk-launch-flags-2: [success, failed]
-
-  rust:
-    when:
-      and:
-        - matches: { pattern: '^cc/.+', value: << pipeline.git.branch >> }
-        - not:
-            matches: { pattern: '^cc/(web|maria|desk)-.*', value: << pipeline.git.branch >> }
-    jobs:
-      - github-job:
-          name: relay
-          workflow: relay
-          job: relay
-      # Every folder services/madad-* with a Cargo.toml, one after the other; v1.1 has none.
-      - github-job:
-          name: crates
-          workflow: madad-crates
-          job: crate
-          more: --each 'crate=services/madad-*' --may-lack
+      - phone
