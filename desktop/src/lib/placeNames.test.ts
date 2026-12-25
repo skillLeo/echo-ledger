@@ -275,7 +275,8 @@ describe("the screens as they are drawn", () => {
     expect(oldNamesShown()).toEqual([]);
     fireEvent.click(within(main).getByRole("button", { name: "People & projects" }));
     await act(flushAsync);
-    expect(await screen.findByRole("heading", { name: "People & projects" }, { timeout: 10_000 })).toBeInTheDocument();
+    // The panel's head and the page's title.
+    expect(await screen.findAllByRole("heading", { name: "People & projects" }, { timeout: 10_000 })).toHaveLength(2);
     expect(oldNamesShown()).toEqual([]);
   });
 });
