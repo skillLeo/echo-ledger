@@ -28,7 +28,7 @@ class CallRelayTest {
     private val started = mutableListOf<CallRelay>()
 
     /** Everything ten to a hundred times as fast as in the app. */
-    private val quick = CallPolicy(backoffMs = listOf(10, 20, 40), ticketRetryMs = 50, notYetMs = 10, pingMs = 150)
+    private val quick = CallPolicy(backoffMs = listOf(10, 20, 40), ticketRetryMs = 50, notYetMs = 10, pingMs = 150, heldMs = 0)
 
     /** Time the phone slept, on top of the real one. */
     @Volatile private var slept = 0L
@@ -225,6 +225,39 @@ class CallRelayTest {
         call.speak(0, 500)
         waitFor("the sound") { relay.connections[1].sound().size == 10 }
         assertEquals(1, talk.losses)
+    }
+
+    /** The ping waits behind the sound that nobody takes: without a limit for a message OkHttp notices it after 10 seconds. */
+    @Test
+    fun `a line that dies while sound goes is noticed as soon`() {
+        sound = PretendSound(messageBytes = 3_000)
+        val call = call(quick.copy(pingMs = 400))
+        connected(1)
+        relay.freeze()
+        call.speak(0, 20_000)
+        waitFor("a new connection", seconds = 4) { relay.connections.size == 2 }
+    }
+
+    @Test
+    fun `a relay that says ready and closes at once is asked less and less often`() {
+        call(quick.copy(backoffMs = listOf(10, 100, 700, 5_000), heldMs = 60_000))
+        repeat(3) { connected(it + 1).socket!!.close(1011, null) }
+        val third = System.nanoTime()
+        connected(4)
+        assertTrue("the third pause", System.nanoTime() - third > 500_000_000L)
+        assertNull(ended())
+    }
+
+    /** A new ticket is no reason to come back without a pause, unless the connection before it was a good one. */
+    @Test
+    fun `a relay that says ready and then refuses the ticket costs few tickets`() {
+        call(quick.copy(backoffMs = listOf(100, 5_000), heldMs = 60_000))
+        repeat(3) { connected(it + 1).socket!!.close(4401, null) }
+        waitFor("the ticket after the third no") { asked.get() == 4 }
+        Thread.sleep(700)
+        assertEquals("connections", 3, relay.connections.size)
+        assertEquals("tickets", 4, asked.get())
+        assertNull(ended())
     }
 
     @Test
@@ -575,5 +608,6 @@ class CallRelayTest {
         assertEquals(listOf(250L, 500L, 1_000L, 2_000L, 4_000L, 8_000L, 15_000L, 30_000L, 30_000L), (1..9).map(policy::pause))
         assertEquals(listOf(10_000L, 20_000L, 30_000L, 30_000L), (0..3).map(policy::openWithin))
         assertTrue("noticed within 12 seconds", policy.pingMs * 2 <= policy.lostAfterMs)
+        assertTrue("a connection that held is a good one", policy.heldMs in 1_000..30_000)
     }
 }
