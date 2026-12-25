@@ -1110,6 +1110,7 @@
   "Stop recording": "ریکارڈنگ بند کریں",
   "Pause recording": "ریکارڈنگ روکیں",
   "Resume recording": "ریکارڈنگ جاری رکھیں",
+  "Show call window": "کال ونڈو دکھائیں",
   "Start Live Assist…": "لائیو اسسٹ شروع کریں…",
   "Private during calls": "کالز کے دوران نجی",
   "During calls, keep EchoLedger windows private": "کالز کے دوران EchoLedger کی ونڈوز نجی رکھیں",
@@ -3180,6 +3181,7 @@
   "Stop Recording": "ریکارڈنگ بند کریں",
   "Pause Recording": "ریکارڈنگ روکیں",
   "Resume Recording": "ریکارڈنگ جاری رکھیں",
+  "Show Call Window": "کال ونڈو دکھائیں",
   "New Voice Note": "نیا وائس نوٹ",
   "Stop Voice Note": "وائس نوٹ بند کریں",
   "Stop voice note": "وائس نوٹ بند کریں",
@@ -3879,8 +3881,6 @@
   "Start the call": "کال شروع کریں",
   "Ready for your call. When it starts, the card asks to help.": "آپ کی کال کے لیے تیار۔ کال شروع ہوتے ہی کارڈ مدد کا پوچھے گا۔",
   "Your name": "آپ کا نام",
-  "We listen for “:name”. Numbers are never suggested to the engine.": "ہم “:name” سننے پر توجہ دیتے ہیں۔ نمبر انجن کو کبھی تجویز نہیں کیے جاتے۔",
-  "Numbers are never suggested to the engine. This is saved, but not used for listening.": "نمبر انجن کو کبھی تجویز نہیں کیے جاتے۔ یہ محفوظ رہتا ہے، مگر سننے میں استعمال نہیں ہوتا۔",
   "How you introduce yourself.": "آپ اپنا تعارف کیسے کرواتے ہیں۔",
   "When": "کب",
   "Pick a time": "وقت چنیں",
@@ -4206,5 +4206,7 @@
   "Check time": "وقت چیک کریں",
   "Payments are by bank transfer or JazzCash. We switch your plan on after we see the money in our account.": "ادائیگی بینک ٹرانسفر یا JazzCash سے ہوتی ہے۔ رقم ہمارے اکاؤنٹ میں نظر آنے کے بعد ہم آپ کا پلان آن کر دیتے ہیں۔",
   "Send :amount to the account shown in Payment details (bank transfer or JazzCash), then add a screenshot of the receipt.": ":amount ادائیگی کی تفصیل میں دکھائے گئے اکاؤنٹ (بینک ٹرانسفر یا JazzCash) میں بھیجیں، پھر رسید کا اسکرین شاٹ شامل کریں۔",
-  "Send :amount to the account shown in Payment details (bank transfer or JazzCash), then add a screenshot of the receipt. Reference :reference.": ":amount ادائیگی کی تفصیل میں دکھائے گئے اکاؤنٹ (بینک ٹرانسفر یا JazzCash) میں بھیجیں، پھر رسید کا اسکرین شاٹ شامل کریں۔ حوالہ :reference۔"
+  "Send :amount to the account shown in Payment details (bank transfer or JazzCash), then add a screenshot of the receipt. Reference :reference.": ":amount ادائیگی کی تفصیل میں دکھائے گئے اکاؤنٹ (بینک ٹرانسفر یا JazzCash) میں بھیجیں، پھر رسید کا اسکرین شاٹ شامل کریں۔ حوالہ :reference۔",
+  "We listen for “:name”. Numbers are never suggested to the engine.": "ہم “:name” سننے پر توجہ دیتے ہیں۔ نمبر انجن کو کبھی تجویز نہیں کیے جاتے۔",
+  "Numbers are never suggested to the engine. This is saved, but not used for listening.": "نمبر انجن کو کبھی تجویز نہیں کیے جاتے۔ یہ محفوظ رہتا ہے، مگر سننے میں استعمال نہیں ہوتا۔"
 }
