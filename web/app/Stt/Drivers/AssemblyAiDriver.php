@@ -241,6 +241,10 @@ final class AssemblyAiDriver implements SttProvider
             'multichannel' => $request->isStereo(),
             'punctuate' => true,
             'format_text' => true,
+            // "um" and "uh" stay out whichever model hears it: Universal-3.5 Pro and Universal-2 leave them out by default,
+            // AssemblyAI-STT-3.7, which answers for 3.5 Pro once that closes (2027-03-01), keeps them unless told (docs,
+            // 2026-12-25: pre-recorded-audio/include-filler-words).
+            'disfluencies' => false,
         ];
         // Since 2.1: speakers told apart on one channel, for a recording in one room (REC-02) or with Improve's Speakers
         // (RTX-01: 2, or 3 for "3 or more"); a call's two channels already tell its sides apart, so never there.
