@@ -2027,12 +2027,21 @@ final class ProjectFacts
      */
     public static function deletions(): array
     {
+        // As in saving(): the pack of a call that still runs is older than this, and a rule that is gone leaves no row to tell.
+        $noted = static function (Model $row): void {
+            Client::acrossPeople()->whereKey($row->getAttribute('client_id'))->toBase()->update(['facts_saved_ms' => (int) now()->getTimestampMs()]);
+        };
+
         return [
-            DeletedKind::deleted('own_rule', ClientRule::class, 'own rules of a project'),
+            DeletedKind::deleted('own_rule', ClientRule::class, 'own rules of a project', static function (ClientRule $rule) use ($noted): void {
+                $rule->delete();
+                $noted($rule);
+            }),
             DeletedKind::deleted('topic', ClientTopic::class, 'topics of a project'),
             DeletedKind::deleted('fact', ClientFact::class, 'facts of a project'),
-            DeletedKind::ended('agreement', ClientAgreement::class, 'withdrawn_at', 'agreements taken back', static function (ClientAgreement $agreement, DeletionLine $line): void {
+            DeletedKind::ended('agreement', ClientAgreement::class, 'withdrawn_at', 'agreements taken back', static function (ClientAgreement $agreement, DeletionLine $line) use ($noted): void {
                 $agreement->forceFill(['status' => 'withdrawn', 'withdrawn_at' => Carbon::createFromTimestamp($line->at)])->save();
+                $noted($agreement);
             }),
             // Taken away, its row stays without a country, so our user is not asked again.
             new DeletedKind('place', ClientPlace::class, new DeletedStep('places of the other side', static fn (ClientPlace $place): bool => $place->country !== null, static function (ClientPlace $place): void {
