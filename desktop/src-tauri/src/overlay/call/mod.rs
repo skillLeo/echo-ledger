@@ -596,14 +596,14 @@ fn page_starts() {
 #[cfg(windows)]
 fn watch_process<R: Runtime>(window: &WebviewWindow<R>) {
     let call = window.label() == CALL;
-    let _ = window.with_webview(|webview| {
+    let _ = window.with_webview(move |webview| {
         use webview2_com::ProcessFailedEventHandler;
         // SAFETY: WebView2's COM calls on the controller this window owns, made on the thread Tauri runs this on.
         unsafe {
             let Ok(core) = webview.controller().CoreWebView2() else { return };
             let mut token = 0i64;
             let _ = core.add_ProcessFailed(
-                &ProcessFailedEventHandler::create(Box::new(|_, failed| {
+                &ProcessFailedEventHandler::create(Box::new(move |_, failed| {
                     let mut kind = webview2_com::Microsoft::Web::WebView2::Win32::COREWEBVIEW2_PROCESS_FAILED_KIND::default();
                     if let Some(failed) = failed
                         && failed.ProcessFailedKind(&mut kind).is_ok()
