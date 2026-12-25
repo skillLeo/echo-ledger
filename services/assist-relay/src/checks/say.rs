@@ -1484,7 +1484,7 @@ impl Sayings {
             if question.is_good(facts) {
                 question.about = question.about.renewed(facts);
             } else if let Some(about) = question.about_now(facts) {
-                self.ask_again(at, about, facts);
+                at = self.ask_again(at, about, facts);
             } else {
                 self.questions.remove(at);
                 self.counts.stopped += 1;
@@ -1521,8 +1521,8 @@ impl Sayings {
     }
 
     /// The same id, the same command and the same clock. The question that was on its way ends here, with what it has cost until now.
-    /// For a sentence that lay here the clock begins anew: until now nobody was late.
-    fn ask_again(&mut self, at: usize, about: About, facts: &Facts) {
+    /// For a sentence that lay here the clock begins anew: until now nobody was late. The answer: its place in the list now.
+    fn ask_again(&mut self, mut at: usize, about: About, facts: &Facts) -> usize {
         let question = &mut self.questions[at];
         if matches!(question.state, State::Asking(_) | State::Written(_)) && question.again < MOST_AGAIN {
             if matches!(question.state, State::Written(_)) {
@@ -1532,12 +1532,14 @@ impl Sayings {
             question.again += 1;
             question.state = State::Failed(WhyNot::Nothing);
             self.counts.stopped += 1;
-            let until = question.asked + GIVES_UP;
-            // Its own place is free now, so no other question has to go for it.
+            let (id, until) = (question.id.clone(), question.asked + GIVES_UP);
             let state = self.request(&about, facts, until).map_or_else(State::Failed, State::Asking);
+            // A sentence that lay ready was not among those that are asked, so one that is only for "Another" may have gone for it.
+            at = self.questions.iter().position(|question| question.id == id).unwrap_or(at);
             self.questions[at].state = state;
         }
         self.questions[at].about = about;
+        at
     }
 
     /// The same thing said in another way. When nobody knows the sentence (the relay started again), the open card, or their newest line.
