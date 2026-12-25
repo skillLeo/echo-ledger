@@ -1128,7 +1128,7 @@ mod tests {
             // A new offer is news, and so is another read back.
             let mut news = deal.clone();
             news["state"] = json!("draft");
-            news.as_object_mut().expect("a deal").shift_remove("agreed_at");
+            news.as_object_mut().expect("a deal").remove("agreed_at");
             news["items"][0]["offer"] = json!({"value": {"kind": "amount", "value": 5_000, "unit": "SAR"}, "by": "them", "state": "proposed", "proof": [quote(1, 1_000, "It is 5,000 riyals.")]});
             call.put(6_300, "agreed", json!({"made_from": [], "item": news}));
             assert_eq!(call.newest("agreed.changed")["items"][0]["offer"]["value"]["value"], 5_000, "{by_hand}");
