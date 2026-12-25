@@ -296,7 +296,27 @@ final class AgreedGate
     /** It holds only "okay?", the same value again, what belongs to it and what it is for. */
     private static function isAboutIt(string $text, string $lang, Offer $offer): bool
     {
-        return Nearby::isOnly(['tags', 'filler', 'ends_offer'], $text, $lang, $offer->again($text, $lang)) || Belongs::isAdded($text, $lang);
+        return Nearby::isOnly(['tags', 'filler', 'ends_offer'], $text, $lang, $offer->again($text, $lang)) || Belongs::isAdded($text, $lang) || self::isSamePlan($text, $lang, $offer);
+    }
+
+    /**
+     * "Half now | and half after the test run. Okay, done.": the shares of one payment are agreed to together. What costs
+     * something of its own is no share.
+     */
+    private static function isSamePlan(string $text, string $lang, Offer $offer): bool
+    {
+        if ($offer->kind !== 'payment' || $offer->value?->kind !== 'percent' || Nearby::asksAnything($text, $lang) || Words::has('or_words', $text, $lang)) {
+            return false;
+        }
+        $line = $offer->read($text, $lang);
+
+        return array_all(Sentences::parts($text), static function (array $part) use ($text, $lang, $line): bool {
+            $said = mb_substr($text, $part[0], $part[1] - $part[0], 'UTF-8');
+            $facts = array_filter($line->facts(), static fn (Fact $fact): bool => $fact->start >= $part[0] && $fact->end <= $part[1]);
+            $isShare = Words::has('halves', $said, $lang) || Words::startsWith('the_rest', $said, $lang) || array_any($facts, static fn (Fact $fact): bool => $fact->kind === 'percent');
+
+            return ($isShare && ! array_any($facts, static fn (Fact $fact): bool => $fact->kind === 'amount')) || Nearby::isOnly(['filler', 'with_yes', 'tags'], $said, $lang, Answers::yes($said, $lang));
+        });
     }
 
     /** "Hosting is 300 riyals." behind a price, "or on Monday" behind a day: the yes is for that then. "Forty pages" is no price. */
@@ -351,11 +371,31 @@ final class AgreedGate
             return false;
         }
         [$sentence, $line] = [$offer->quote->sentence(PHP_INT_MAX), $offer->quote->line];
+        if ($offer->isMoney() && self::isOneOfTwo($offer, $sentence)) {
+            return true;
+        }
         $isQuestion = $offer->quote->isAsked() || Nearby::asks($offer->quote);
-        $kinds = $isQuestion ? ['amount', 'percent', 'number'] : ['amount', 'percent'];
+        $isPlan = self::isSamePlan(mb_substr($line->text, $sentence->from, $sentence->to - $sentence->from, 'UTF-8'), $line->lang(), $offer);
+        $kinds = $isQuestion ? ['amount', 'percent', 'number'] : ($isPlan ? ['amount'] : ['amount', 'percent']);
 
         return array_any($line->facts(), static fn (Fact $fact): bool => $sentence->holds($fact->start, $fact->end) && in_array($fact->kind, $kinds, true)
             && ! OtherValues::isGone($line, $fact) && ! $offer->isIt($fact));
+    }
+
+    /** "Half now, or all of it at the end": there is another way to pay it on the other side of the "or". "By cheque or cash" is none. */
+    private static function isOneOfTwo(Offer $offer, Span $sentence): bool
+    {
+        $line = $offer->quote->line;
+
+        return array_any(Nearby::free('or_words', $line), static function (array $or) use ($offer, $line, $sentence): bool {
+            if (! $sentence->holds($or[0], $or[1])) {
+                return false;
+            }
+            [$from, $to] = $offer->quote->from >= $or[1] ? [$sentence->from, $or[0]] : [$or[1], $sentence->to];
+            $other = mb_substr($line->text, $from, max(0, $to - $from), 'UTF-8');
+
+            return array_any(['all_of_it', 'halves', 'the_rest', 'for_free'], static fn (string $list): bool => Words::has($list, $other, $line->lang()));
+        });
     }
 
     /** "Hmm", or a first short yes before the one that is quoted. */

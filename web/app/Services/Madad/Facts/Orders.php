@@ -166,9 +166,34 @@ final class Orders
         if (Words::hasInAnyReading('orders', $text)) {
             return true;
         }
-        $isNamed = Words::hasInAnyReading('machine', $text);
+        $isNamed = Words::hasInAnyReading('machine', $text) && ! self::isMereThing($text);
 
         return ($isNamed && self::isCalled($text)) || (($isNamed || Words::hasInAnyReading('summary', $text) || self::isForSystem($text)) && self::isToWrite($text));
+    }
+
+    /**
+     * "Make it forty, the rest the day the machine runs", "add a second computer": people buy and sell machines and computers.
+     * Such a name is spoken to when it stands alone in its part, and told something when the order stands in the same part and is
+     * not for the thing itself.
+     */
+    private static function isMereThing(string $text): bool
+    {
+        $line = new Line(ref: '', text: $text);
+        $lang = $line->lang();
+        $names = array_merge(...array_map(static fn (string $lang): array => Words::spans('machine', $text, $lang), Words::READINGS));
+        $things = array_merge(...array_map(static fn (string $lang): array => Words::spans('sold_machine', $text, $lang), Words::READINGS));
+        $orders = array_merge(...array_map(static fn (string $lang): array => [...Words::spans('note_down', $text, $lang), ...Words::spans('note_first', $text, $lang)], Words::READINGS));
+
+        return array_all($names, static function (array $name) use ($text, $line, $lang, $things, $orders): bool {
+            $part = (new Span($line, $name[0], $name[1]))->clause();
+            if (! Nearby::isInside($name[0], $name[1], $things, touching: true) || Nearby::isOnly(['machine', 'hails', 'calls', 'filler', 'asks_nicely'], $part->text(), $lang)) {
+                return false;
+            }
+
+            // "Add a second computer" is for the thing, "put it in the computer" is not.
+            return array_all($orders, static fn (array $order): bool => ! $part->holds($order[0], $order[1])
+                || ($order[1] <= $name[0] && Nearby::isOnly(['before_thing', 'one', 'which_one'], mb_substr($text, $order[1], $name[0] - $order[1], 'UTF-8'), $lang)));
+        });
     }
 
     /** "Note to the system: …". Many people build systems, so the name counts only right behind the "note". */

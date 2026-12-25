@@ -51,7 +51,7 @@ final class MoreNumbers
             $facts = self::add($facts, [self::fact($line, 'duration', 2, $from, $to, 'installment')]);
         }
         $halves = array_map(static fn (array $span): Fact => self::fact($line, 'percent', 50, ...$span), Words::spans('halves', $line->text, $line->lang()));
-        $shares = array_filter(KeyFacts::read($line->text, $line->lang()), static fn (Fact $fact): bool => self::isShareWord($fact, $line->lang()));
+        $shares = array_filter(KeyFacts::read($line->text, $line->lang()), static fn (Fact $fact): bool => ! $fact->odd && self::isShareWord($fact, $line->lang()));
         $facts = self::add($facts, array_values(array_filter(self::add(array_values($shares), $halves), static fn (Fact $share): bool => self::isOfAll($line, $share, $before))));
 
         return array_map(static fn (Fact $fact): Fact => self::isShareAgain($line, $fact, $before) ? self::fact($line, 'percent', $fact->value, $fact->start, $fact->end) : $fact, $facts);
@@ -218,6 +218,10 @@ final class MoreNumbers
         $rest = mb_substr($line->text, $share->end, max(0, $clause->to - $share->end), 'UTF-8');
         $of = Words::startsWith('half_of', $rest, $lang) ? Words::spans('half_of', $rest, $lang)[0][1] : 0;
         $next = self::next($line, $share->end + $of);
+        // "آدھے تین مہینے بعد": the half is paid three months later.
+        if ($next !== null && array_any($line->facts(), static fn (Fact $fact): bool => $fact->start === $next[0] && $fact->kind === 'duration' && self::startsWith($line, 'span_after', $fact->end))) {
+            return Days::isAboutMoney($line, $before);
+        }
         $isOfNumber = $next !== null && array_any($line->facts(), static fn (Fact $fact): bool => $fact->start === $next[0] && in_array($fact->kind, ['number', 'amount', 'percent', 'duration', 'time'], true));
         $isOfMoney = $next === null || array_any(['fee', 'share', 'pays', 'half_when', 'for_the_moment'], static fn (string $list): bool => self::startsWith($line, $list, $share->end + $of));
 

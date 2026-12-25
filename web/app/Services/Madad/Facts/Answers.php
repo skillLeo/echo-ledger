@@ -7,12 +7,16 @@ namespace App\Services\Madad\Facts;
 use App\Services\Madad\KeyFacts\Book;
 use App\Services\Madad\KeyFacts\Fact;
 use App\Services\Madad\KeyFacts\Text;
+use App\Services\Madad\KeyFacts\Token;
 
 /** The words of an answer: where a yes stands, what seals a deal, and what takes a yes back. */
 final class Answers
 {
     /** So many small words may stand between "send" and "the contract". */
     private const BETWEEN = 3;
+
+    /** "Cut it down please" has so many words at the most. */
+    private const ORDER = 5;
 
     private const TEXTS_KEPT = 500;
 
@@ -54,6 +58,12 @@ final class Answers
         return $spans;
     }
 
+    /** "Do you take a cheque or a transfer?", "when do we sign?": the next step of the same deal. */
+    public static function asksHow(string $question, string $lang): bool
+    {
+        return Words::has('pay_ways', $question, $lang) || Words::has('asks_next', $question, $lang);
+    }
+
     /** @return list<array{0: int, 1: int}> */
     public static function no(string $text, string $lang): array
     {
@@ -87,6 +97,35 @@ final class Answers
         $first = Text::tokens($text, $lang)[0] ?? null;
 
         return $first !== null && in_array($first->start, array_column(self::seals($text, $lang), 0), true);
+    }
+
+    /**
+     * They have the offered thing done: "take it away", "do it", or with a word of the offer itself: "we can cut the tree" –
+     * "okay, cut it".
+     */
+    public static function ordersIt(string $text, string $lang, Offer $offer): bool
+    {
+        if (self::startsWithSeal($text, $lang)) {
+            return true;
+        }
+        $line = new Line(ref: '', text: $text, language: $lang);
+        $words = Text::tokens($text, $lang);
+        $verb = $words[0]->word ?? '';
+        // "Five thousand" is a number and no order, and "خمسة" ends like an "it" only once ة has become ه.
+        $isNone = $verb === '' || count($words) > self::ORDER || str_ends_with($words[0]->text, 'ة') || $offer->read($text, $lang)->facts() !== [];
+        if ($isNone || Nearby::nots(new Span($line, 0, mb_strlen($text, 'UTF-8'))) !== []) {
+            return false;
+        }
+        $said = array_map(static fn (Token $token): string => $token->word, Offer::names($offer->quote->line->text, $offer->quote->line->lang()));
+        if ($lang === 'ar') {
+            // "نقصها" – "قصوها": the same verb, once with "we" and once with "you", and an "it" behind it.
+            $stem = static fn (string $word, string $with): ?string => preg_match("/^{$with}(\\p{L}{2,}?)(?:و|ي)?(?:ه|ها|هم)$/u", $word, $m) === 1 ? $m[1] : null;
+            $order = $stem($verb, '');
+
+            return $order !== null && array_any($said, static fn (string $word): bool => $stem($word, '[نبه]?[نأا]?') === $order || $stem($word, '') === $order);
+        }
+
+        return isset($words[1]) && Nearby::isInside($words[1]->start, $words[1]->end, Words::spans('order_tail', $text, $lang)) && in_array($verb, $said, true);
     }
 
     /**

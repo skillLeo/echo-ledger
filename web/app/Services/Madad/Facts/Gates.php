@@ -251,9 +251,34 @@ final class Gates
             return Refusal::Side;
         }
         $quote = QuoteGate::find($line, $claim->quote);
-        if ($quote instanceof Refusal) {
-            return $quote;
+        if ($quote !== Refusal::Twice) {
+            return $quote instanceof Refusal ? $quote : self::ofQuote($source, $lines, $quote, $claim, $ordered, $prices, $on, $yes);
         }
+
+        // "Sixty. We hired some people. Let's say sixty.": it counts where they say it last, when every place says the same.
+        $found = [];
+        foreach (QuoteGate::places($line, $claim->quote) as $place) {
+            $said = self::ofQuote($source, $lines, $place, $claim, $ordered, $prices, $on, $yes);
+            if ($said instanceof Refusal || ($found !== [] && [$said->kind, $said->value?->toArray(), $said->topic] !== [$found[0]->kind, $found[0]->value?->toArray(), $found[0]->topic])) {
+                $yes = null;
+
+                return Refusal::Twice;
+            }
+            $found[] = $said;
+        }
+
+        return end($found) === false ? Refusal::Twice : end($found);
+    }
+
+    /**
+     * @param  list<Line>  $lines
+     * @param  array<string, bool>  $ordered
+     * @param  array<string, list<string>>  $prices
+     * @param  Span|Refusal|null  $yes  what became of the yes that was claimed with it
+     */
+    private static function ofQuote(string $source, array $lines, Span $quote, Claim $claim, array $ordered, array $prices, ?Carbon $on, Span|Refusal|null &$yes): Found|Refusal
+    {
+        $line = $quote->line;
         $hasYes = $claim->yesRef !== null && $claim->yesQuote !== null;
         $before = $line->written ? [] : array_slice($lines, 0, (int) array_search($line, $lines, true));
         $short = $source === 'call' && $claim->kind === 'price' ? ShortPrice::find($quote, $lines, $claim->topic, $prices) : null;
@@ -273,9 +298,12 @@ final class Gates
         if ($value instanceof Refusal && ! $isQuestion && OnlyWords::mayStand($quote, $kind, $value, $before)) {
             [$kind, $value, $needsYes] = ['condition', null, null];
         }
-        if ($value instanceof Refusal) {
+        // "We only do the shop by the sea." – "Fine.": what holds no value is kept as its words once the other side has agreed.
+        $why = $value instanceof Refusal && $hasYes && $source === 'call' && OnlyWords::mayBeAgreed($quote, $kind, $value) ? $value : null;
+        if ($value instanceof Refusal && $why === null) {
             return $value;
         }
+        [$kind, $value] = $why === null ? [$kind, $value] : ['condition', null];
         if ($hasYes) {
             $offer = new Offer(ValueGate::withMore($quote, $kind, $before, $on), $value, $claim->topicWords, $kind, $on);
             $yes = match (true) {
@@ -287,8 +315,8 @@ final class Gates
                 return $needsYes;
             }
         }
-        if ($isQuestion && ! $yes instanceof Span) {
-            return Refusal::Question;
+        if (($isQuestion || $why !== null) && ! $yes instanceof Span) {
+            return $why ?? Refusal::Question;
         }
 
         // "Frames are in the price" is true of the frames: it stays, but not as something about the topic it was claimed for.

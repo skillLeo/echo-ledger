@@ -33,7 +33,9 @@ final class AfterYes
         $offer = $answer->offer;
         $isFirm = $answer->isFirm();
         $isOpen = preg_match('/[.!?؟۔]["”»)]*\s*$/u', $said->text) !== 1;
-        $turn = $isFirm ? $answer->turn() : 0;
+        // Nobody hides behind a polite "okay" when it is about a day or a wish, so there it holds as well once they talk of the next thing.
+        $canTurn = $isFirm || ! $offer->isMoney();
+        $turn = $canTurn ? max([$answer->turn(), ...array_map(static fn (Line $line): int => self::turn($line->text, $line->lang(), $offer), array_slice($lines, $yesAt + 1, $from - $yesAt - 1))]) : 0;
         for ($i = $from; $i <= $yesAt + self::LINES && isset($lines[$i]); $i++) {
             $line = $lines[$i];
             if ($line->side === $said->side) {
@@ -42,7 +44,12 @@ final class AfterYes
                 }
                 $turn = max($turn, self::turn($line->text, $line->lang(), $offer));
                 $isOpen = false;
+                // "Okay, done." – "Done! Clever.": both sides have said it now.
+                $isFirm = $isFirm || self::isYesBack($line, $offer);
+                $canTurn = $canTurn || $isFirm;
             } elseif ($line->side !== null) {
+                // "And the spare parts are not included, only if a belt breaks": the next thing.
+                $turn = $isFirm && Words::startsWithAnd($line->text, $line->lang()) ? max($turn, 1) : $turn;
                 // A bare "okay" is a weaker word than "agreed", so it is taken back more easily.
                 $isTaken = self::isCalledOff($line->text, $line->lang(), $offer) || match ($turn + ($isFirm ? 1 : 0)) {
                     0, 1 => self::isOpenAgain($line, $lines[$i - 1], $offer),
@@ -52,11 +59,19 @@ final class AfterYes
                 if ($isTaken) {
                     return false;
                 }
-                $turn = $isFirm ? max($turn, self::turn($line->text, $line->lang(), $offer)) : $turn;
+                $turn = $canTurn ? max($turn, self::turn($line->text, $line->lang(), $offer)) : $turn;
             }
         }
 
         return true;
+    }
+
+    /** The side that offers says yes in its turn, in the first thing it says. */
+    private static function isYesBack(Line $line, Offer $offer): bool
+    {
+        [$text, $lang] = [self::sentences($line)[0]->text ?? '', $line->lang()];
+
+        return (Answers::yes($text, $lang) !== [] || Words::has('yes_strong', $text, $lang)) && ! Nearby::asksAnything($text, $lang) && self::turn($text, $lang, $offer) === 0 && Answers::no($text, $lang) === [];
     }
 
     /**
@@ -75,7 +90,10 @@ final class AfterYes
         $line = $offer->read($text, $lang);
         $isOther = array_any($line->facts(), static fn (Fact $fact): bool => $offer->isRival($line, $fact) || ($fact->kind === 'amount' && ! $offer->isIt($fact)));
 
-        return $isOther || Nearby::asksAnything($text, $lang) ? 2 : 1;
+        // "Cash or online?" is still about this deal.
+        $asks = array_any(self::sentences(new Line(ref: '', text: $text, language: $lang)), static fn (Line $one): bool => Nearby::asksAnything($one->text, $lang) && ! Answers::asksHow($one->text, $lang));
+
+        return $isOther || $asks ? 2 : 1;
     }
 
     /** "Forget it", "I did not agree", or the value again with a "not" or "too much". */
@@ -85,7 +103,9 @@ final class AfterYes
             return true;
         }
         $line = $offer->read($text, $lang);
-        foreach ($offer->said($text, $lang) as [$from, $to]) {
+        // "Put some bread out, will you." – "Then no bread for anybody.": words that hold no value are called off by their thing.
+        $said = $offer->value === null ? Words::places($offer->topicWords, $text, $lang) : $offer->said($text, $lang);
+        foreach ($said as [$from, $to]) {
             $here = new Span($line, $from, $to);
             if (Nearby::nots($here) !== [] || Nearby::stands('rejected', $here, 'clause') || Nearby::isTurnedDown($here)) {
                 return true;
@@ -106,11 +126,20 @@ final class AfterYes
             return self::isTakenBack($rest, $offer);
         }
         $start = Nearby::start($line);
+        if (self::isOnlyIf($line)) {
+            return true;
+        }
         if (Words::startsWithAnd(mb_substr($line->text, $start, null, 'UTF-8'), $line->lang()) || (self::isAsked($line, $before) && self::isMereNo($line, $before))) {
             return false;
         }
 
         return array_any(['take_back', 'but', 'condition', 'rejected', 'hesitates'], static fn (string $list): bool => Nearby::startsAt($list, $line, $start)) || Nearby::isRefusal($line->text, $line->lang());
+    }
+
+    /** "And only if my partner agrees": it goes on with the deal, whatever word it begins with. */
+    private static function isOnlyIf(Line $line): bool
+    {
+        return array_any(Nearby::free('only_if', $line), static fn (array $span): bool => $span[0] === 0 || Nearby::isOnly(['and', 'but', 'filler', 'with_yes', 'links'], mb_substr($line->text, 0, $span[0], 'UTF-8'), $line->lang()));
     }
 
     private static function isAsked(Line $line, Line $before): bool
@@ -208,7 +237,7 @@ final class AfterYes
         $start = Nearby::start($line);
         $isMore = $isFirm && ($offer->value?->fact === null || Words::startsWithAnd(mb_substr($line->text, $start, null, 'UTF-8'), $line->lang()));
 
-        return (! $isMore && Nearby::startsAt('condition', $line, $start)) || self::isReplaced($line, $offer);
+        return (! $isMore && Nearby::startsAt('condition', $line, $start)) || self::isOnlyIf($line) || self::isReplaced($line, $offer);
     }
 
     /**

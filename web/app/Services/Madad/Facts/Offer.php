@@ -156,16 +156,20 @@ final class Offer
     public function again(string $text, string $lang): array
     {
         $spans = [...Words::places($this->topicWords, $text, $lang), ...($this->value?->fact === null ? $this->touched($text, $lang) : $this->said($text, $lang))];
-        foreach ($this->read($text, $lang)->facts() as $fact) {
-            if ($fact->kind === 'per' && $this->value?->per !== null && $fact->value === $this->value->per) {
-                $spans[] = [$fact->start, $fact->end];
-            }
+        if ($this->value?->per !== null) {
+            array_push($spans, ...Belongs::places($text, $lang, $this->value->per));
         }
         foreach ($this->value === null ? [] : ScopeGate::listsOf($this->value) as $list) {
             array_push($spans, ...Words::spans($list, $text, $lang));
         }
 
         return $spans;
+    }
+
+    /** Words that are offered to those who want it: "if you want the training, that is free". */
+    public function isWhatTheyWant(): bool
+    {
+        return $this->value === null && Nearby::stands('if_you_want', $this->quote, 'sentence');
     }
 
     /** A price or a share of it: the one thing people hide behind a polite "okay". */
@@ -197,10 +201,15 @@ final class Offer
         if (! in_array($fact->kind, $kinds, true) || $this->isIt($fact) || $this->isSameDay($fact) || $this->isSameShare($line, $fact)) {
             return false;
         }
-        // "I give seven thousand" for nine: a number near the price is a price, whatever stands behind it.
-        $isNear = $isMoney && is_numeric($fact->value) && is_numeric($value->value) && $fact->value >= $value->value / self::HAGGLED && $fact->value <= $value->value * self::HAGGLED;
 
-        return $fact->kind !== 'number' || $isNear || ! self::isCount($line, $fact->end);
+        return $fact->kind !== 'number' || $this->isNearPrice($fact) || ! self::isCount($line, $fact->end);
+    }
+
+    /** "I give seven thousand" for nine: a number near the price is a price, whatever stands behind it. */
+    public function isNearPrice(Fact $fact): bool
+    {
+        return $this->isMoney() && in_array($fact->kind, ['amount', 'percent', 'number'], true) && is_numeric($fact->value) && is_numeric($this->value?->value)
+            && $fact->value >= $this->value->value / self::HAGGLED && $fact->value <= $this->value->value * self::HAGGLED;
     }
 
     /** The value itself. */

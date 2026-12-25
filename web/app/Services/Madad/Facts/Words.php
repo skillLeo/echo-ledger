@@ -135,7 +135,8 @@ final class Words
     {
         $first = Text::tokens($text, $lang)[0] ?? null;
 
-        return self::startsWith('and', $text, $lang)
+        // "والـ spare parts": the name behind the article is written in other letters.
+        return self::startsWith('and', $text, $lang) || ($first !== null && $lang === 'ar' && in_array($first->word, ['و', 'وال'], true))
             || ($first !== null && $lang === 'ar' && preg_match('/^و\p{L}{2}/u', $first->word) === 1 && Text::arabicPrefixes($first->word) !== [] && ! self::startsWith('no_and', $text, $lang));
     }
 

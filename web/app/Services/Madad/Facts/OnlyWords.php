@@ -20,6 +20,9 @@ final class OnlyWords
         'date' => [Refusal::Many, Refusal::Range, Refusal::Doubt],
     ];
 
+    /** Kinds that people also agree to without a number or a word that a list knows. */
+    private const AGREED = ['scope', 'payment', 'quantity'];
+
     /** Words that say it is no rule of this deal, or not yet: [list, where it stands]. */
     private const AGAINST = [
         ['elsewhere', 'sentence'],
@@ -51,6 +54,23 @@ final class OnlyWords
         };
 
         return $isOfKind && ! array_any(self::AGAINST, static fn (array $rule): bool => Nearby::stands($rule[0], $quote, $rule[1]));
+    }
+
+    /**
+     * The words of a deal that name no value, when the other side says yes to them: "put some bread on the table, will you", or
+     * an "if": "if you want the training, the first one is free". Then the whole sentence is shown, with its "if".
+     */
+    public static function mayBeAgreed(Span $quote, string $kind, Refusal $why): bool
+    {
+        $sentence = $quote->sentence();
+        $isWhole = $why === Refusal::NoValue || ($why === Refusal::Condition && array_any(Nearby::free('condition', $quote->line), static fn (array $span): bool => $sentence->holds($span[0], $span[1])));
+
+        return in_array($kind, self::AGREED, true) && $isWhole && Nearby::words($quote->line, $quote->from, $quote->to) >= self::FEWEST
+            && ! Nearby::isOnly(['filler', 'links', 'with_yes', 'and'], $quote->text(), $quote->line->lang())
+            && ! Nearby::isTurnedDown($quote) && ! FromAfar::isAside($quote)
+            && ! array_any(self::AGAINST, static fn (array $rule): bool => Nearby::stands($rule[0], $quote, $rule[1]))
+            // "You can cancel the hosting." – "Okay.": they have heard it, and nothing is agreed.
+            && ! array_any(['may_do', 'may_do_behind'], static fn (string $list): bool => Words::has($list, $quote->clause()->text(), $quote->line->lang()));
     }
 
     /** "From ten to one", "from 15:00". A day that nobody can read is no rule, and "those twelve" can be people. */

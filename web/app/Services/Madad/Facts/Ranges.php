@@ -56,8 +56,8 @@ final class Ranges
         if ($words === []) {
             // "chaar paanch hazaar", "4-5", "جمعرات جمعہ". A comma or a full stop parts them, "Thursday 14 January" is one
             // day, and in "five five thousand" somebody only starts again.
-            // "300 riyals one hour": the first one is whole, the second says something else.
-            if (! $isDay && $one->unit !== null && $one->kind !== $next->kind) {
+            // "300 riyals one hour", "آدھے تین مہینے بعد": the first one is whole, the second says something else.
+            if (! $isDay && ($one->unit !== null || ($one->kind === 'percent' && $next->kind === 'duration')) && $one->kind !== $next->kind) {
                 return false;
             }
             $isPair = $isDay ? $one->kind === $next->kind && $one->value !== $next->value && ! self::isDenied($line, $one) : ! self::isStutter($one, $next, $lang);

@@ -115,6 +115,18 @@ final class Belongs
         return $known;
     }
 
+    /**
+     * Where [$text] says that it is paid as often as [$per]: "a night", "a head", "per month".
+     *
+     * @return list<array{0: int, 1: int}> in characters
+     */
+    public static function places(string $text, string $lang, string $per): array
+    {
+        $pers = self::pers(new Span(new Line(ref: '', text: $text, language: $lang), 0, mb_strlen($text, 'UTF-8')));
+
+        return array_values(array_map(static fn (array $one): array => [$one[0], $one[1]], array_filter($pers, static fn (array $one): bool => $one[2] === $per)));
+    }
+
     /** "Three visits a year": behind a number and what it counts, "a year" says how often. */
     private static function isHowOften(Line $line, int $from): bool
     {

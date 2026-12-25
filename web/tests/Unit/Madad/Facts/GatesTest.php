@@ -411,7 +411,7 @@ it('has every word of its lists in four writings, and finds each of them in a li
         'before_a_name ar', 'before_a_name ur', 'before_a_name ur-Latn', 'how_to ar', 'how_to ur', 'how_to ur-Latn',
         'is_now ar', 'is_now ur', 'is_now ur-Latn', 'we_say en', 'we_say ar', 'to_it en', 'to_it ar',
         'then_word en', 'then_word ar', 'for_one ar', 'for_it en', 'for_it ar', 'units en', 'units ar',
-        'i_said en', 'i_said ar',
+        'i_said en', 'i_said ar', 'order_tail ar',
     ];
     expect($missed)->toBe([])->and($empty)->toBe($notNeeded);
 });
