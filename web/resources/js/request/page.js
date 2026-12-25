@@ -2,7 +2,7 @@
 // files, the sender's name and email; then Review and send, the parts uploading one by one with their progress, and
 // "Sent." with Send more. A send that stopped (a dropped connection, a busy server) goes on from where it was.
 import { messageEditor } from './editor.js';
-import { fill as fillIn, shownName } from './message-core.js';
+import { DRAFT_KEY, dropOldDrafts, fill as fillIn, shownName } from './message-core.js';
 import { attachments } from './files.js';
 import { SendError, sendKey, sender } from './send.js';
 import { voiceNotes } from './voice.js';
@@ -27,7 +27,12 @@ if (root) {
     // A part already uploaded is not uploaded again after Edit (the server would take it as a new one).
     const uploaded = new WeakMap();
 
-    const message = messageEditor(root, { words: words.message, limit: config.messageMaxChars ?? 20000, draftKey: 'el-request-draft:' + location.pathname, onPictures: (files) => files$.add(files, 'screenshot') });
+    try {
+        dropOldDrafts(window.localStorage, Date.now());
+    } catch {
+        // A browser that blocks this page's storage keeps no draft.
+    }
+    const message = messageEditor(root, { words: words.message, limit: config.messageMaxChars ?? 20000, draftKey: DRAFT_KEY + location.pathname, onPictures: (files) => files$.add(files, 'screenshot') });
     const voice = voiceNotes(root, { words: words.voice, maxSeconds: config.voiceMaxSeconds ?? 1800 });
     // While the server cannot measure voice notes it takes none, so the page offers none.
     if (config.voiceNotes === false) root.querySelector('.rq-voice-part').hidden = true;

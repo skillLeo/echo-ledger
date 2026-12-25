@@ -136,6 +136,11 @@ it('offers only the formatting the server keeps', function () {
         ->toContain("export const COLORS = ['gray', 'red', 'amber', 'green', 'blue', 'purple'];");
 });
 
+it('says under the message how long its draft stays in the browser, as the script keeps it', function () {
+    expect(requestMessageData(requestMessagePage(), 'words')['message']['draftSaved'])->toBe('Draft saved in this browser for 7 days')
+        ->and((string) file_get_contents(resource_path('js/request/message-core.js')))->toContain('const DRAFT_DAYS = 7;');
+});
+
 it('reads right to left in Urdu, with every word of the page in Urdu', function () {
     $html = requestMessagePage('ur');
     $words = requestMessageData($html, 'words');
