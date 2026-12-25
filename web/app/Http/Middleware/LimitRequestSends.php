@@ -18,9 +18,9 @@ use Symfony\Component\HttpFoundation\Response;
  * counted apart.
  *
  * Counted: what was taken, and a try with a wrong proof (the anti-bot check, the send token, the link). A message refused
- * for its form or the maker's storage, and the same message sent again, give their count back. Refused tries have a wide
- * limit of their own (REFUSED), as reading a long message takes the server real work. Each try is counted before it is
- * read, so tries sent side by side count too. The link's secret is kept hashed in the counters' names.
+ * for its form or the maker's storage, and the same message sent again, give their count back; they have a wide limit of
+ * their own (UNCOUNTED), as reading a long message takes the server real work each time. Each try is counted before it
+ * is read, so tries sent side by side count too. The link's secret is kept hashed in the counters' names.
  */
 final class LimitRequestSends
 {
@@ -28,16 +28,16 @@ final class LimitRequestSends
 
     public const NETWORK = 60;
 
-    public const REFUSED = 60;
+    public const UNCOUNTED = 60;
 
     public const SECONDS = 3600;
 
     public function handle(Request $request, Closure $next, string $what): Response
     {
         $network = IpNetwork::of((string) $request->ip());
-        $refused = 'request-refused:'.$network;
-        if (RateLimiter::tooManyAttempts($refused, self::REFUSED)) {
-            return self::tooMany($refused);
+        $uncounted = 'request-uncounted:'.$network;
+        if (RateLimiter::tooManyAttempts($uncounted, self::UNCOUNTED)) {
+            return self::tooMany($uncounted);
         }
         $counts = [
             'request-'.$what.':'.hash('sha256', (string) $request->route('token')).'|'.$network => self::LINK,
@@ -56,9 +56,7 @@ final class LimitRequestSends
         $answer = $next($request);
         if (! self::counts($answer)) {
             self::giveBack($counted);
-            if ($answer->getStatusCode() >= 400) {
-                RateLimiter::hit($refused, self::SECONDS);
-            }
+            RateLimiter::hit($uncounted, self::SECONDS);
         }
 
         return $answer;
