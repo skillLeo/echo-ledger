@@ -106,6 +106,13 @@ function kotlin(light, dark) {
     .map((t) => `\n\n        /** ${t.$description} */\n        val ${camel(t.path.slice(1))} = ${px(t.$value)}.sp`).join('');
   const type = styles + steps;
   const comp = props(light.filter((t) => t.path[0] === 'component' && (t.$type === 'dimension' || t.$type === 'duration')), (t) => (t.$type === 'duration' ? `const val ${camel(t.path.slice(1))}Ms = ${ms(t.$value)}` : `val ${camel(t.path.slice(1))} = ${px(t.$value)}.dp`));
+  // The phone's own group holds sizes, text styles and plain numbers; its line heights are numbers of the letters' size.
+  const phone = props(group('phone'), (t) => {
+    const name = camel(t.path.slice(1));
+    const v = t.$value;
+    if (t.$type === 'typography') return `val ${name} = TextStyle(fontSize = ${px(v.fontSize)}.sp, lineHeight = ${v.lineHeight}.em, fontWeight = FontWeight(${v.fontWeight}))`;
+    return t.$type === 'number' ? `const val ${name} = ${v}f` : `val ${name} = ${px(v)}.dp`;
+  });
   const labels = props(group('label'), (t) => `"${t.path[1]}" to "${t.$value.toUpperCase()}"`).replace(/\n/g, ',\n');
   return `// ${HEADER}
 package com.echoledger.mobile.ui.v2.tokens
@@ -114,6 +121,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 
 /** EchoLedger's design values for Compose. Brand and status colours stay fixed under dynamic colour. */
@@ -164,9 +172,9 @@ ${dims('elevation')}
 ${comp}
     }
 
-    /** RD-0 corners on the phone: controls 8, rows 12, cards and sheets 16 (settings groups keep Radius.group). */
+    /** RD-0 corners on the phone: controls 8, rows 12, cards and sheets 16 (settings groups keep Radius.group). call…: the call screens. */
     object Phone {
-${dims('phone')}
+${phone}
     }
 
     object Motion {

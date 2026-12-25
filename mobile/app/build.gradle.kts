@@ -122,6 +122,9 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    // The words of a call and how its values are written: the same two files the computer and the website read.
+    sourceSets.getByName("main").assets.directories.add(rootProject.file("../tokens/words").path)
+
     testOptions {
         animationsDisabled = true
         execution = "ANDROIDX_TEST_ORCHESTRATOR"
@@ -250,7 +253,8 @@ tasks.withType<Test>().configureEach {
         rootProject.file("../desktop/src/v2/actions/actions.json"),
         rootProject.file("../desktop/src/i18n/ur.json"),
         rootProject.file("../web/lang/ur.json"),
-        rootProject.fileTree("../docs/madad-samples") // the messages of a call, read by the computer's window too
+        rootProject.fileTree("../docs/madad-samples"), // the messages of a call, read by the computer's window too
+        rootProject.fileTree("../tokens/words") // their words, and the table of values with its cases
     ).withPropertyName("sharedWords").withPathSensitivity(PathSensitivity.RELATIVE)
     // The Google Play build runs its own tests (its merged manifest and switches) and the shared update rules; all
     // other code is shared and tested once, in the website build, whose behaviour those tests describe.

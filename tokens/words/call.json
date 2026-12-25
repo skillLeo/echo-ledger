@@ -898,6 +898,138 @@
       "ar": "الإخفاء متوقف. يمكن للآخرين رؤية هذه النافذة عند مشاركة الشاشة وتسجيلها. يمكنك إخفاؤها من «تخصيص».",
       "ur": "چھپانا بند ہے۔ دوسرے یہ ونڈو اسکرین شیئر اور ریکارڈنگ میں دیکھ سکتے ہیں۔ آپ اسے ”سیٹنگ“ میں چھپا سکتے ہیں۔",
       "note": "New text, not in the design: the sentence that opens from the privacy sign"
+    },
+    "phone.back": {
+      "en": "Back",
+      "ar": "رجوع",
+      "ur": "واپس",
+      "note": "ur from the design (Phone-live); en and ar are new"
+    },
+    "phone.onlyYou": {
+      "en": "Only you",
+      "ar": "أنت فقط",
+      "ur": "صرف آپ",
+      "note": "Only while the screen really is hidden from screen sharing. ur from the design (Phone-live); en and ar are new"
+    },
+    "phone.lastAgreed": {
+      "en": "Last agreed",
+      "ar": "آخر ما اتفقنا عليه",
+      "ur": "آخری طے شدہ بات",
+      "note": "ur from the design (Phone-before); en and ar are new"
+    },
+    "phone.sayFirst": {
+      "en": "Say this first",
+      "ar": "قل هذا أولًا",
+      "ur": "پہلے یہ بتائیں",
+      "note": "ur from the design (Phone-before); en and ar are new"
+    },
+    "phone.consent": {
+      "en": "I use an assistant that records and translates the call. Is that OK?",
+      "ar": "أستخدم مساعدًا يسجل المكالمة ويترجمها. هل توافق؟",
+      "ur": "میں ایک اسسٹنٹ استعمال کرتا ہوں جو کال ریکارڈ اور ترجمہ کرتا ہے۔ ٹھیک ہے؟",
+      "note": "What our user says before anything is recorded. ar and ur from the design (Phone-before); en is new"
+    },
+    "phone.speaks": {
+      "en": "{name} speaks",
+      "ar": "{name} يتحدث",
+      "ur": "{name} بولتے ہیں",
+      "note": "ur from the design (Phone-before); en and ar are new"
+    },
+    "phone.good": {
+      "en": "OK",
+      "ar": "جيد",
+      "ur": "ٹھیک ہے",
+      "note": "ur from the design (Phone-before); en and ar are new"
+    },
+    "phone.notHeardYet": {
+      "en": "Not heard yet",
+      "ar": "لم يُسمع بعد",
+      "ur": "ابھی سنائی نہیں دی",
+      "note": "New text, not in the design: a voice that has not been heard in the check before the call"
+    },
+    "phone.openAndCall": {
+      "en": "Open {app} and call",
+      "ar": "افتح {app} واتصل",
+      "ur": "{app} کھولیں اور کال کریں",
+      "note": "ur from the design (Phone-before); en and ar are new"
+    },
+    "phone.wasAgreed": {
+      "en": "Agreed",
+      "ar": "المتفق عليه",
+      "ur": "طے شدہ",
+      "note": "The first of the two boxes of a card: what was agreed before. All three from the design (Main, c3)"
+    },
+    "phone.dayOff": {
+      "en": "day off",
+      "ar": "عطلة",
+      "ur": "چھٹی",
+      "note": "From the design (Main, offD)"
+    },
+    "phone.betterDay": {
+      "en": "good",
+      "ar": "مناسب",
+      "ur": "مناسب",
+      "note": "From the design (Main, good)"
+    },
+    "phone.checkRule": {
+      "en": "Check your rule",
+      "ar": "راجع تعليماتك",
+      "ur": "اپنی ہدایت دیکھیں",
+      "note": "New text: all that a card about a private rule says while others may see the screen (D-25)"
+    },
+    "phone.atLeast": {
+      "en": "at least {value}",
+      "ar": "{value} على الأقل",
+      "ur": "کم از کم {value}",
+      "note": "New text, not in the design: your own rule (check 6)"
+    },
+    "phone.atMost": {
+      "en": "at most {value}",
+      "ar": "{value} كحد أقصى",
+      "ur": "زیادہ سے زیادہ {value}",
+      "note": "New text, not in the design: your own rule (check 6)"
+    },
+    "phone.never": {
+      "en": "never",
+      "ar": "أبدًا",
+      "ur": "کبھی نہیں",
+      "note": "New text, not in the design: your own rule (check 6)"
+    },
+    "phone.bothYesAt": {
+      "en": "Both said yes at {time}",
+      "ar": "وافق الطرفان الساعة {time}",
+      "ur": "دونوں نے {time} پر ہاں کہا",
+      "note": "ur from the design (Phone-agreed); en and ar are new"
+    },
+    "phone.sendCard": {
+      "en": "Send the card on WhatsApp",
+      "ar": "أرسل البطاقة عبر واتساب",
+      "ur": "واٹس ایپ پر کارڈ بھیجیں",
+      "note": "ur from the design (Phone-agreed); en and ar are new"
+    },
+    "phone.cardNote": {
+      "en": "The card is in {mine} and {theirs}. {name} can say yes without an app.",
+      "ar": "البطاقة بلغتين: {mine} و{theirs}. يمكن ل{name} الموافقة من دون تطبيق.",
+      "ur": "کارڈ {mine} اور {theirs} دونوں میں ہے۔ {name} بغیر ایپ کے ہاں کر سکتے ہیں۔",
+      "note": "ur from the design (Phone-agreed); en and ar are new"
+    },
+    "phone.language.en": {
+      "en": "English",
+      "ar": "الإنجليزية",
+      "ur": "انگریزی",
+      "note": "A language's name, for the card's note and the check before the call"
+    },
+    "phone.language.ar": {
+      "en": "Arabic",
+      "ar": "العربية",
+      "ur": "عربی",
+      "note": "A language's name, for the card's note and the check before the call"
+    },
+    "phone.language.ur": {
+      "en": "Urdu",
+      "ar": "الأردية",
+      "ur": "اردو",
+      "note": "A language's name, for the card's note and the check before the call"
     }
   }
 }

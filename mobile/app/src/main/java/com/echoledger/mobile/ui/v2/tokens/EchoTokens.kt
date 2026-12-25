@@ -5,6 +5,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 
 /** EchoLedger's design values for Compose. Brand and status colours stay fixed under dynamic colour. */
@@ -325,12 +326,47 @@ object EchoTokens {
         const val pillOpenMs = 200
     }
 
-    /** RD-0 corners on the phone: controls 8, rows 12, cards and sheets 16 (settings groups keep Radius.group). */
+    /** RD-0 corners on the phone: controls 8, rows 12, cards and sheets 16 (settings groups keep Radius.group). call…: the call screens. */
     object Phone {
         val controlRadius = 8.dp
         val rowRadius = 12.dp
         val cardRadius = 16.dp
         val sheetRadius = 16.dp
+        val callTitle = TextStyle(fontSize = 16.sp, lineHeight = 1.5.em, fontWeight = FontWeight(600))
+        val callStatus = TextStyle(fontSize = 13.sp, lineHeight = 1.5.em, fontWeight = FontWeight(400))
+        val callNewest = TextStyle(fontSize = 25.sp, lineHeight = 1.42.em, fontWeight = FontWeight(600))
+        val callOwn = TextStyle(fontSize = 19.sp, lineHeight = 1.5.em, fontWeight = FontWeight(600))
+        val callOlder = TextStyle(fontSize = 17.sp, lineHeight = 1.6.em, fontWeight = FontWeight(500))
+        val callOriginal = TextStyle(fontSize = 15.sp, lineHeight = 1.5.em, fontWeight = FontWeight(400))
+        val callOlderOriginal = TextStyle(fontSize = 13.sp, lineHeight = 1.5.em, fontWeight = FontWeight(400))
+        val callNote = TextStyle(fontSize = 14.sp, lineHeight = 1.5.em, fontWeight = FontWeight(600))
+        val callPageTitle = TextStyle(fontSize = 20.sp, lineHeight = 1.6.em, fontWeight = FontWeight(600))
+        val callLastAgreed = TextStyle(fontSize = 19.sp, lineHeight = 1.6.em, fontWeight = FontWeight(600))
+        val callSay = TextStyle(fontSize = 17.sp, lineHeight = 1.7.em, fontWeight = FontWeight(600))
+        val callMeaning = TextStyle(fontSize = 14.sp, lineHeight = 1.5.em, fontWeight = FontWeight(400))
+        val callValue = TextStyle(fontSize = 17.sp, lineHeight = 1.6.em, fontWeight = FontWeight(700))
+        val callBody = TextStyle(fontSize = 15.sp, lineHeight = 1.6.em, fontWeight = FontWeight(400))
+        val callAction = TextStyle(fontSize = 15.sp, lineHeight = 1.5.em, fontWeight = FontWeight(600))
+        val callAgreed = TextStyle(fontSize = 28.sp, lineHeight = 1.4.em, fontWeight = FontWeight(700))
+        val callUrduSmall = TextStyle(fontSize = 14.sp, lineHeight = 2.05.em, fontWeight = FontWeight(400))
+        const val callLineArabic = 1.7f
+        const val callLineUrdu = 2.05f
+        const val callOlderStrength = 0.78f
+        val callOwnIndent = 34.dp
+        val callLineGap = 16.dp
+        val callMarkWave = 2.dp
+        val callMarkWaveLength = 11.dp
+        val callMarkLine = 3.dp
+        val callMarkLineSmall = 2.dp
+        val callMarkGap = 6.dp
+        val callMarkGapSmall = 4.dp
+        const val callMarkDeepUrdu = 0.45f
+        val callRowHeight = 52.dp
+        val callMainHeight = 54.dp
+        val callBarHeight = 62.dp
+        val callSign = 28.dp
+        val callDash = 1.5.dp
+        val callNoteRoom = 28.dp
     }
 
     object Motion {
