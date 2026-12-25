@@ -66,10 +66,13 @@ async fn the_request_is_the_one_the_page_describes() {
     assert_eq!(file.mime, option(ENGINE, "file"));
 }
 
+/// An answer that fits every language, for a test that looks at the request only.
+const SILENCE: &str = r#"{"text": ""}"#;
+
 #[tokio::test]
 async fn it_gets_one_language_and_no_prompt_without_names() {
     let vendor = PretendVendor::start().await;
-    vendor.always(ROUTE, Reply::json(GOOD));
+    vendor.always(ROUTE, Reply::json(SILENCE));
     let engine = vendor.engine(ENGINE);
     for (ask, code) in [
         (Ask::new("ur", &[]).with_english(true), "ur"),
@@ -87,7 +90,7 @@ async fn it_gets_one_language_and_no_prompt_without_names() {
 #[tokio::test]
 async fn the_other_model_is_asked_when_the_settings_name_it() {
     let vendor = PretendVendor::start().await;
-    vendor.on(ROUTE, Reply::json(GOOD));
+    vendor.on(ROUTE, Reply::json(SILENCE));
     let turbo = Settings { model: Some("whisper-large-v3-turbo".into()), ..patient() };
     let heard = vendor.engine_with(ENGINE, &turbo).hear(&clip(500), &Ask::new("en", &[])).await.unwrap();
     assert_eq!(heard.model, "whisper-large-v3-turbo");
@@ -98,7 +101,7 @@ async fn the_other_model_is_asked_when_the_settings_name_it() {
 #[tokio::test]
 async fn a_long_list_of_names_is_cut_at_its_end() {
     let vendor = PretendVendor::start().await;
-    vendor.always(ROUTE, Reply::json(GOOD));
+    vendor.always(ROUTE, Reply::json(SILENCE));
     let engine = vendor.engine(ENGINE);
     let letters: Vec<char> = ('a'..='z').collect();
     let name = |at: usize, long: usize| letters.iter().cycle().skip(at).take(long).collect::<String>();
