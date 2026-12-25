@@ -56,8 +56,26 @@ pub struct Calls {
     policy: Policy,
     look: Duration,
     door: OnceLock<Door>,
+    now: Mutex<Current>,
+}
+
+#[derive(Default)]
+struct Current {
     /// The one that runs.
-    now: Mutex<Option<Arc<Run>>>,
+    run: Option<Arc<Run>>,
+    /// The sides the person muted, by `Channel::index`, and in which recording. It belongs to the recording and not to the
+    /// link: a record that begins again after a fault gets a new link, and must not open a muted side.
+    muted: Option<(Arc<str>, [bool; 2])>,
+}
+
+impl Current {
+    /// The muted sides of `recording`. Those of another one are forgotten.
+    fn muted(&mut self, recording: &Arc<str>) -> &mut [bool; 2] {
+        if self.muted.as_ref().is_some_and(|(of, _)| of != recording) {
+            self.muted = None;
+        }
+        &mut self.muted.get_or_insert_with(|| (recording.clone(), [false; 2])).1
+    }
 }
 
 /// One record's way to the relay.
@@ -76,7 +94,7 @@ impl Calls {
 
     /// [`Self::new`] with its times.
     pub fn looking_every(here: Arc<dyn Here>, runtime: Handle, policy: Policy, look: Duration) -> Arc<Self> {
-        Arc::new(Self { here, runtime, policy, look, door: OnceLock::new(), now: Mutex::new(None) })
+        Arc::new(Self { here, runtime, policy, look, door: OnceLock::new(), now: Mutex::default() })
     }
 
     /// Makes the link of every new record (`super::desk::Desk::new`).
@@ -90,38 +108,42 @@ impl Calls {
         let _ = self.door.set(door);
     }
 
-    /// From now on nothing of this side leaves the computer, until it is unmuted. For the call that runs; the next one
-    /// starts with both sides.
+    /// From now on nothing of this side leaves the computer, until it is unmuted. It holds for the whole recording that runs
+    /// now, whatever link it has or gets; the next recording starts with both sides.
     pub fn mute(&self, side: Channel, muted: bool) {
-        if let Some(run) = &*self.lock() {
-            self.here.listen(&run.recording, side, (!muted).then(|| run.sender.sink()));
+        let mut now = self.lock();
+        let Some(recording) = self.here.recording() else { return };
+        now.muted(&recording)[side.index()] = muted;
+        if let Some(run) = now.run.as_ref().filter(|run| run.recording == recording) {
+            self.here.listen(&recording, side, (!muted).then(|| run.sender.sink()));
         }
     }
 
     /// The names of the call that runs, the likeliest first.
     pub fn names(&self, names: Vec<Name>) {
-        if let Some(run) = &*self.lock() {
+        if let Some(run) = &self.lock().run {
             run.way.names(names);
         }
     }
 
     /// The switch went off: at once, whatever the record of the call still has to say.
     pub fn end_all(&self) {
-        let run = self.lock().clone();
+        let run = self.lock().run.clone();
         if let Some(run) = run {
             self.end(&run);
         }
     }
 
-    fn lock(&self) -> MutexGuard<'_, Option<Arc<Run>>> {
+    fn lock(&self) -> MutexGuard<'_, Current> {
         self.now.lock().unwrap_or_else(|p| p.into_inner())
     }
 
     /// Called on the thread of the record: it only starts things.
     fn link(self: &Arc<Self>, call: &Arc<str>) -> Box<dyn Link> {
-        let Some((door, recording)) = self.door.get().cloned().zip(self.here.recording()) else { return Box::new(Unreachable) };
+        let Some(door) = self.door.get().cloned() else { return Box::new(Unreachable) };
         let mut now = self.lock();
-        if let Some(before) = now.take() {
+        let Some(recording) = self.here.recording() else { return Box::new(Unreachable) };
+        if let Some(before) = now.run.take() {
             self.stop(&before);
         }
         let way = Arc::new(Way::new(call.clone(), door));
@@ -130,12 +152,13 @@ impl Calls {
             // What it tells is of the connection alone, and the record hears that from the way.
             sender::spawn(self.tickets(recording.clone()), way.clone(), self.policy.clone(), Arc::new(|_| {}))
         };
+        let muted = *now.muted(&recording);
         for side in [Channel::Mic, Channel::System] {
-            self.here.listen(&recording, side, Some(sender.sink()));
+            self.here.listen(&recording, side, (!muted[side.index()]).then(|| sender.sink()));
         }
         self.here.translate(Some(&recording));
         let run = Arc::new(Run { recording, way, sender, over: AtomicBool::new(false) });
-        *now = Some(run.clone());
+        now.run = Some(run.clone());
         self.runtime.spawn(self.clone().watch(run.clone()));
         Box::new(Line { calls: self.clone(), run, sides: None })
     }
@@ -151,7 +174,7 @@ impl Calls {
     /// The call is over for the relay. Only the newest one still has something in the recorder and at the live engine.
     fn end(&self, run: &Arc<Run>) {
         let mut now = self.lock();
-        if now.take_if(|newest| Arc::ptr_eq(newest, run)).is_some() {
+        if now.run.take_if(|newest| Arc::ptr_eq(newest, run)).is_some() {
             self.stop(run);
             self.here.translate(None);
         }

@@ -685,6 +685,44 @@ async fn a_record_that_begins_again_gets_a_way_of_its_own_and_a_forgotten_one_en
     assert_eq!(lock(&app.translated).last(), Some(&None));
 }
 
+/// Mute and pause belong to the recording: a second link for it, after a fault in its record, opens neither.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_second_link_for_the_same_recording_keeps_a_muted_side_and_a_pause() {
+    let relay = Relay::start().await;
+    let app = App::new(&relay);
+    let calls = Calls::looking_every(app.clone(), tokio::runtime::Handle::current(), quick(), Duration::from_millis(100));
+    let (door, _orders) = queue();
+    calls.joined(door);
+    let links = calls.links();
+    let give = |link: &mut Box<dyn desktop_lib::madad::relay::Link>, call: &str, moment: &str| link.give(Now { steady_ms: 0, rec_ms: 500 }, &state(call, moment, "on"));
+    // Muted before there is any link.
+    calls.mute(Channel::Mic, true);
+    let mut first = links(&"c_1".into());
+    assert_eq!((app.hears(Channel::Mic), app.hears(Channel::System)), (false, true));
+    until("the first", || give(&mut first, "c_1", "live") && !relay.line().messages.is_empty()).await;
+    let mut second = links(&"c_2".into());
+    assert_eq!((app.hears(Channel::Mic), app.hears(Channel::System)), (false, true), "still muted");
+    until("the second", || relay.connections() == 2 && give(&mut second, "c_2", "live") && !relay.line().messages.is_empty()).await;
+    app.records(0, 1_000).await;
+    until("the other side", || relay.line().sound.iter().any(|(_, start, _)| *start == 900)).await;
+    assert!(lock(&relay.lines).iter().flat_map(|line| &line.sound).all(|(side, ..)| *side == Side::Them), "nothing of the muted side ever left");
+    // Unmuted between two links, it is open in the next one.
+    calls.mute(Channel::Mic, false);
+    assert!(app.hears(Channel::Mic));
+    calls.mute(Channel::System, true);
+    // The next link comes while the recording is paused: no sound goes, though pieces lie there.
+    let mut third = links(&"c_3".into());
+    assert_eq!((app.hears(Channel::Mic), app.hears(Channel::System)), (true, false));
+    until("the third", || relay.connections() == 3 && give(&mut third, "c_3", "paused") && !relay.line().messages.is_empty()).await;
+    app.records(1_000, 2_000).await;
+    a_moment().await;
+    assert_eq!((relay.line().sound.len(), relay.line().unasked), (0, 0), "a pause stays a pause");
+    // Another recording starts with both sides.
+    *lock(&app.recording) = Some("rec-2".into());
+    let _fourth = links(&"c_4".into());
+    assert_eq!((app.hears(Channel::Mic), app.hears(Channel::System)), (true, true));
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn without_a_record_nothing_is_asked_and_nothing_connects() {
     let relay = Relay::start().await;
