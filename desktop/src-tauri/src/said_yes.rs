@@ -216,6 +216,13 @@ impl Now {
         self.0.as_mut().map(|call| &mut call.step)
     }
 
+    /// Asked once more right before the recording begins, as a start takes a moment: whether `yes` still counts. Not when
+    /// somebody said no meanwhile, the person asked again or changed the kind, or the call is over or another one: each of
+    /// them begins a new round.
+    pub fn still(&self, yes: &Yes) -> bool {
+        self.0.as_ref().is_some_and(|call| call.step.round == yes.round)
+    }
+
     /// What the start after the yes needs: the app of the call, and whether the app found it by itself.
     pub fn call(&self) -> Option<(&str, bool)> {
         self.0.as_ref().map(|call| (call.app.as_deref().unwrap_or(NO_APP), call.found))
@@ -253,6 +260,31 @@ mod tests {
     use super::*;
 
     const BOTH: &[Question] = &[Question::Record, Question::Translate];
+
+    #[test]
+    fn a_no_while_the_recording_is_being_started_still_counts() {
+        /// A call whose yes was just taken for its start.
+        fn under_way() -> (Now, Yes) {
+            let mut now = Now::default();
+            now.ask("zoom", Kind::Recording, true);
+            let step = now.step().unwrap();
+            step.kind().asks().iter().for_each(|q| assert!(step.everybody_said_yes(*q, 1)));
+            let yes = step.take_yes().unwrap();
+            (now, yes)
+        }
+        let after = |what: fn(&mut Now)| {
+            let (mut now, yes) = under_way();
+            what(&mut now);
+            now.still(&yes)
+        };
+        assert!(after(|_| ()), "nothing happened meanwhile");
+        assert!(after(|now| assert!(!now.ask("zoom", Kind::Recording, false))), "the app only tried again");
+        assert!(!after(|now| now.step().unwrap().someone_said_no()), "somebody said no");
+        assert!(!after(|now| now.step().unwrap().ask_again()), "it is being asked again");
+        assert!(!after(|now| assert!(now.ask("zoom", Kind::ReadOnly, true))), "another kind");
+        assert!(!after(|now| assert!(now.ask("teams", Kind::Recording, false))), "another call");
+        assert!(!after(Now::over), "the call is over");
+    }
 
     #[test]
     fn nothing_starts_before_the_yes_and_the_yes_says_what_was_pressed_and_when() {
