@@ -7,6 +7,7 @@ import { useLine, useLineIds, useLineStore } from "../store/hooks";
 import { columnOf, type ListName, type StoredLine } from "../store/lineStore";
 import { paintLine, type LineView } from "../store/paintLine";
 import { word } from "../words";
+import { CaptionIcon } from "./icons";
 import { Face, clockTime, nameOf } from "./people";
 import { stayPut, type Look, type StayPut } from "./stayPut";
 
@@ -105,7 +106,7 @@ export const Column = memo(function Column({ list: name, label, view, sizes, tel
       </div>
       {big && (
         <button type="button" className="mdb-newest" onClick={stay.toNow}>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6" /></svg>
+          <CaptionIcon name="newest" />
           {word("line.newest", view.uiLang)}
         </button>
       )}
