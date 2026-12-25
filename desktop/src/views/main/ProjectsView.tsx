@@ -36,6 +36,10 @@ export interface ProjectPageContext {
   onMoveRecordings: (ids: string[], projectId: string | null) => void;
   /** The project's AI notes switch changed. */
   onProjectChanged: (change: Partial<ClientFolder> & { id: string }) => void;
+  /** Rename (the menu's): the redesigned page's name opens it. */
+  onRename: () => void;
+  /** Delete project… (the menu's), or null where the menu has none. */
+  onDelete: (() => void) | null;
 }
 
 type Dialog =
@@ -66,6 +70,10 @@ function NameDialogSwitch({ render, ...props }: Parameters<typeof NameDialog>[0]
 }
 
 /** What the new design's list of projects is given. */
+/** What the redesigned New project gives (projects_v2, v2/projects/NewProjectDialog.tsx). */
+export type NewProjectFields = { name: string; description: string | null; colorToken: string | null; autoFileFrom: string | null };
+export type NewProjectDialogProps = { rules: boolean; looks: boolean; onSubmit: (made: NewProjectFields) => Promise<boolean>; onClose: () => void };
+
 export type ProjectsListContext = {
   projects: ClientFolder[] | null;
   error: string | null;
@@ -85,7 +93,7 @@ export const FIRST_PROJECT_POINTS = [
   "Ask questions about everything in it.",
 ] as const;
 
-export function ProjectsView({ notify, projects, error = null, onReload, onChanged, projectId, onOpenProject, onOpenRecording, expanded, onToggle, requestFocus = null, onRequestFocusHandled, aiNotesInPlan = true, request = null, onRequestHandled, aside = null, renderPage = null, onRequestLink, requestMessages = false, renderList = null, renderNameDialog = null }: {
+export function ProjectsView({ notify, projects, error = null, onReload, onChanged, projectId, onOpenProject, onOpenRecording, expanded, onToggle, requestFocus = null, onRequestFocusHandled, aiNotesInPlan = true, request = null, onRequestHandled, aside = null, renderPage = null, onRequestLink, requestMessages = false, renderList = null, renderNameDialog = null, renderNewProject = null }: {
   notify: Notify;
   /** The new design's Request files sheet (into a project, or the Inbox); without it this page's own sheet opens. */
   onRequestLink?: (projectId: string | null) => void;
@@ -123,6 +131,8 @@ export function ProjectsView({ notify, projects, error = null, onReload, onChang
   renderList?: ((ctx: ProjectsListContext) => ReactNode) | null;
   /** The new design's name dialog (New project, New folder inside, Rename) in place of this page's. */
   renderNameDialog?: ((props: Parameters<typeof NameDialog>[0]) => ReactNode) | null;
+  /** The redesigned New project (projects_v2): name, colour, line and Auto-file, for a project at the top level. */
+  renderNewProject?: ((props: NewProjectDialogProps) => ReactNode) | null;
 }) {
   // The new design (it renders this page's list, a project's page or the name dialog) shows these dialogs' words, the
   // project menu and the notices in the window's language; the classic page keeps its English in every window.
@@ -186,6 +196,29 @@ export function ProjectsView({ notify, projects, error = null, onReload, onChang
       return false;
     }
   };
+  // The server keeps a project's colour and line (2.0.0-cd answers color_token with every project; v2/projects/looks.ts
+  // serverKeepsLooks): only then does New project offer them.
+  const keepsLooks = !!projects?.some((p) => typeof p.color_token === "string");
+  /** The redesigned New project: made with its colour and line, then its filing rule; its Overview opens. */
+  const createProject = async (made: NewProjectFields): Promise<boolean> => {
+    try {
+      const looks = { ...(made.colorToken ? { color_token: made.colorToken } : {}), ...(made.description ? { description: made.description } : {}) };
+      const { data } = await api.createClient(made.name, null, null, null, Object.keys(looks).length ? looks : undefined);
+      onChanged((all) => [...all.filter((c) => c.id !== data.id), { parent_id: null, ...data }]);
+      close();
+      onOpenProject(data.id);
+      notify(t(":name added", { name: data.name }), false, { kind: "project", id: data.id });
+      if (made.autoFileFrom) {
+        // The project is made either way; a rule the server refuses is said, and can be added from Settings.
+        await api.addClientRule(data.id, "contact", made.autoFileFrom).catch((e) => notify(errorMessage(e), true));
+      }
+      void onReload();
+      return true;
+    } catch (e) {
+      notify(errorMessage(e), true);
+      return false;
+    }
+  };
   const rename = async (target: ClientFolder, name: string): Promise<boolean> => {
     try {
       const { data } = await api.updateClient(target.id, { name });
@@ -240,7 +273,7 @@ export function ProjectsView({ notify, projects, error = null, onReload, onChang
 
   const dialogs = dialog && (
     <>
-      {dialog.kind === "new" && (
+      {dialog.kind === "new" && !dialog.parentId && renderNewProject ? renderNewProject({ rules: nested, looks: keepsLooks, onSubmit: createProject, onClose: close }) : dialog.kind === "new" && (
         <NameDialogSwitch render={renderNameDialog} title={dialog.parentId ? t("New folder in :project", { project: projectLabel(list, dialog.parentId) }) : t("New project")}
           submitLabel={dialog.parentId ? t("Add folder") : t("Add project")}
           hint={dialog.parentId ? t("A folder keeps some of the project's recordings and files apart. It has its own notes and Ask.") : t("A project keeps its calls, files, a brief and notes together, and Ask answers from all of them.")}
@@ -292,6 +325,8 @@ export function ProjectsView({ notify, projects, error = null, onReload, onChang
             aiNotesInPlan,
             onMoveRecordings: (ids, target) => void dropMove(ids, target),
             onProjectChanged: (next) => onChanged((all) => all.map((c) => (c.id === next.id ? { ...c, ...next } : c))),
+            onRename: () => setDialog({ kind: "rename", project }),
+            onDelete: nested ? () => setDialog({ kind: "delete", project }) : null,
           })}
           {dialogs}
         </>

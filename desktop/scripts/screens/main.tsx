@@ -137,6 +137,22 @@ const plan = makePlan({
   monthlyMinutes: 3000, usedMinutes: 812.5, storageBytes: 10 * 1024 ** 3, usedStorageBytes: 2.4 * 1024 ** 3, retentionDays: 90, seats: 5,
 });
 const opened = screen === "library-backup" ? "r2" : "r5";
+/** "&labels=defaults": the suggested labels with their icons (contract 2.0.0-ce), the person's Kick-off and Invoice, and Suppliers in a custom colour. */
+const URDU_DEFAULT_NAMES: Record<string, string> = { urgent: "فوری", pending: "زیر التوا", "in progress": "جاری", "follow up": "فالو اپ", done: "مکمل" };
+const SUGGESTED_LABELS = [
+  { key: "urgent", name: "Urgent", color: "#e15f56", icon: "flame", position: 0, count: 0 },
+  { key: "pending", name: "Pending", color: "#b3820f", icon: "clock-hour-4", position: 1, count: 0 },
+  { key: "in progress", name: "In progress", color: "#458cde", icon: "progress", position: 2, count: 0 },
+  { key: "follow up", name: "Follow up", color: "#9159d6", icon: "arrow-back-up", position: 3, count: 0 },
+  { key: "done", name: "Done", color: "#2d9a63", icon: "circle-check", position: 4, count: 0 },
+  { key: "kick-off", name: "Kick-off", color: LABEL_COLOURS.teal, icon: null, position: 5, count: 1 },
+  { key: "invoice", name: "Invoice", color: LABEL_COLOURS.amber, icon: null, position: 6, count: 1 },
+  { key: "suppliers", name: "Suppliers", color: "#8a5a2b", icon: null, position: 7, count: 0 },
+].map((l) => {
+  // An Urdu account's defaults are added in Urdu (LB3, the server's LabelLists::DEFAULTS); a key is the name in lower case.
+  const ur = params.get("applang") === "ur" ? URDU_DEFAULT_NAMES[l.key] : undefined;
+  return ur ? { ...l, key: ur, name: ur } : l;
+});
 // `&untitled=1`: the opened recording has no title (D-031: it is called Recording everywhere).
 const UNTITLED = params.get("untitled") === "1" ? ITEMS.map((i) => (i.id === opened ? { ...i, title: null, title_auto: false } : i)) : ITEMS;
 // `&callrules=1`: the first call's caller is known (its window named him), for "Always for <name>" (contract 2.0.0-w).
@@ -554,12 +570,17 @@ const commands: Record<string, (args: Args) => unknown> = {
   ] }),
   library_views: () => (empty ? { views: {}, labels: [], folders: { inbox: 0 } } : LIBRARY_VIEWS),
   // The person's labels (lists, contract 2.0.0-m): the Library filters redesign shows them in the sidebar.
-  lists_get: () => (empty ? [] : [
+  // "&labels=defaults" (labels_v2): the suggested labels first, then two of the person's own and one in a custom colour.
+  lists_get: () => (empty ? [] : params.get("labels") === "defaults" ? SUGGESTED_LABELS : [
     { key: "kick-off", name: "Kick-off", color: LABEL_COLOURS.teal, position: 0, count: 1 },
     { key: "invoice", name: "Invoice", color: LABEL_COLOURS.amber, position: 1, count: 1 },
     // ?longtitle=1: a long label (the title row keeps its name whole, scripts/titleRowSearch.mjs).
     { key: "follow up", name: params.get("longtitle") === "1" ? "Follow up with Qureshi Textiles & Garments International" : "Follow up", color: LABEL_COLOURS.pink, position: 2, count: 0 },
   ]),
+  // labels_v2: Restore default labels finds them all there; Delete can be undone for a minute (contract 2.0.0-ce).
+  lists_defaults: () => ({ data: SUGGESTED_LABELS, added: [] }),
+  list_delete: () => ({ changed: 1, restore_until: new Date(Date.now() + 60_000).toISOString() }),
+  list_restore: ({ key }) => ({ data: SUGGESTED_LABELS.find((l) => l.key === key) ?? SUGGESTED_LABELS[0], changed: 1 }),
   library_folder: ({ folder }) => ITEMS.filter((i) => SERVER_FOLDERS[folder as SmartFolder]?.includes(i.id) ?? inFolderHere(i, folder as SmartFolder) === true),
   client_rules: ({ id }) => ({ data: RULES[id as string] ?? [] }),
   shares_of: () => ({ data: SHARES }),
