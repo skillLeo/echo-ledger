@@ -72,7 +72,7 @@ Route::middleware('throttle:site')->group(function (): void {
     Route::get('/sitemap.xml', [SiteController::class, 'sitemap'])->name('site.sitemap');
     Route::get('/robots.txt', [SiteController::class, 'robots'])->name('site.robots');
     Route::get('/.well-known/security.txt', [SiteController::class, 'securityTxt'])->name('site.security-txt');
-    // The legal pages (drafts for review), linked from the site, the console and the apps.
+    // The legal pages, linked from the site, the console and the apps.
     Route::get('/terms', [LegalController::class, 'terms'])->name('legal.terms');
     // Since v1.6: the sign-up page's short address (docs/API.md "Sign-up and sign-in with an email code").
     Route::get('/sign-up', [SiteController::class, 'signUp'])->name('sign-up');
