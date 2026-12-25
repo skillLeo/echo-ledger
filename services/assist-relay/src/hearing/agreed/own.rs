@@ -157,6 +157,14 @@ impl Own {
         Some(second(Some(wrote).filter(|wrote| !wrote.is_empty())))
     }
 
+    /// A second ear wrote all of this line, and the line still has every yes, no and "not" that was found in it. An app that
+    /// leaves out a yes in doubt does not make it a sure one.
+    fn is_whole(&self, line: &Line) -> bool {
+        let has = |kind: &str| line.facts.iter().any(|fact| fact.kind == kind);
+        let mut found = self.facts.iter().map(|known| &known.fact);
+        !self.wrote.is_empty() && found.all(|fact| !turns(fact) || has(&fact.kind))
+    }
+
     /// An ear heard a "not" or a no that the line of the app does not have.
     fn speaks_against(&self, line: &Line) -> bool {
         let is_no = |fact: &Fact| turns(fact) && !says_yes(fact) && !says_nothing(fact);
@@ -212,10 +220,16 @@ pub(super) fn vetted(line: &Line, own: Option<&Own>, trust: Trust) -> Line {
     }
     if let (Some(own), None, Trust::Ears) = (own, known, trust) {
         own.put_into(&mut line);
-        line.ear2 = own.second();
+        (line.ears, line.ear2) = (1, own.second());
         return line;
     }
     let own = known;
+    // How many heard it is our own word too.
+    line.ears = if own.is_some_and(|own| own.is_whole(&line)) {
+        2
+    } else {
+        1
+    };
     let is_against = own.is_some_and(|own| own.speaks_against(&line));
     let is_nobodys = |fact: &Fact| {
         if fact.state != State::Clear || matches!(fact.kind.as_str(), "word" | "name") {

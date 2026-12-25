@@ -14,7 +14,7 @@
 //! What this cannot see: a line that a changed app leaves out, and sound that never came from a call.
 //!
 //! [`CallAgreed`] belongs to one call and lives in its task. The call tells it everything; what the app should know comes out
-//! of [`CallAgreed::to_say`], and what is agreed goes to the server ([`save`]).
+//! of [`CallAgreed::next_word`], and what is agreed goes to the server ([`save`]).
 //!
 //! No word of the call, no name and no value is in a log line: counts only.
 
@@ -29,7 +29,7 @@ use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::fmt;
 use std::mem;
 use std::sync::Arc;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use madad_agreed::{Deals, FilePoint, News, Now, Out, ReadPoint, Said};
 use madad_core::names::NameList;
@@ -41,6 +41,7 @@ use serde::Deserialize;
 use serde_json::value::RawValue;
 use serde_json::{Value, json};
 use tokio::task::JoinHandle;
+use tokio::time::Instant;
 
 use self::own::{Own, Trust, short, vetted};
 use self::save::{Agreement, Order, Saver};
@@ -54,6 +55,8 @@ pub use self::save::PATH;
 
 /// What was said for a point comes at the latest with the answer of a model to its line. Then the line is not needed.
 const KEPT_MS: u64 = 120_000;
+/// An ear has answered long before that.
+const LISTENS: Duration = Duration::from_secs(120);
 /// After a read back ends, what they say next may still belong to their yes.
 const FOLLOWS_MS: u64 = 60_000;
 /// A call of three hours has a few hundred of them. Above this the agreement of the record ends.
@@ -99,6 +102,8 @@ struct Row {
     held: Option<Hold>,
     /// Where our ears listened for it.
     place: Option<Place>,
+    /// When they began to, on our own clock. The app's may be wrong.
+    listened: Option<Instant>,
     /// They listened at two places. Nobody can say any more which of it is this line.
     is_moved: bool,
     own: Option<Own>,
@@ -389,13 +394,14 @@ impl CallAgreed {
         };
         let place = (side, line.start_ms, line.end_ms);
         let row = self.rows.entry(line.id.clone()).or_default();
-        row.at_ms = self.ms;
+        (row.at_ms, row.listened) = (self.ms, Some(Instant::now()));
         if *row.place.get_or_insert(place) != place {
             (row.is_moved, row.own) = (true, None);
             if row.given {
                 self.give(&line.id);
             }
         }
+        self.tidy();
     }
 
     /// A second ear answered for this line: what goes to the app, and what the ear wrote. `names`: those of the call.
@@ -425,7 +431,7 @@ impl CallAgreed {
     }
 
     /// The next thing for the app: `agreed`, `card` or `card_gone`, and what is in it.
-    pub fn to_say(&mut self) -> Option<(&'static str, Value)> {
+    pub fn next_word(&mut self) -> Option<(&'static str, Value)> {
         Some(match self.say.pop_front()? {
             Word::Deal(deal) => ("agreed", deal),
             Word::Card(card) => ("card", card),
@@ -448,7 +454,7 @@ impl CallAgreed {
         dead_code,
         reason = "the part that writes the sentence to read aloud asks for it"
     )]
-    pub fn to_read(&mut self) -> Option<ToRead> {
+    pub fn take_reading(&mut self) -> Option<ToRead> {
         self.to_read.take()
     }
 
@@ -584,11 +590,14 @@ impl CallAgreed {
             return;
         }
         self.tidy_ms = self.ms + KEPT_MS / 4;
+        // The place where an ear listens stays for as long as an answer can come: another one must not take it over.
+        let is_heard = |row: &Row| row.listened.is_some_and(|at| at.elapsed() < LISTENS);
         self.rows
-            .retain(|_, row| row.given || row.at_ms + KEPT_MS > self.ms);
+            .retain(|_, row| row.given || row.at_ms + KEPT_MS > self.ms || is_heard(row));
     }
 
-    /// The agreement of this record ends. The call goes on.
+    /// The agreement of this record ends. The call goes on, and what the server has stays there: both said yes to it, and the
+    /// proof says when.
     fn too_much(&mut self) {
         tracing::warn!(event = "agreement_too_long", call = %self.call, lines = self.rows.len());
         self.allowed = false;
