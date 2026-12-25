@@ -83,6 +83,9 @@ class RecordingPageLayoutTest {
     private var language by mutableStateOf(EchoLanguage.English)
     private var playing by mutableStateOf(false)
 
+    /** The app was closed in the middle of this recording. */
+    private var afterClose by mutableStateOf(false)
+
     /** The line being played (the page works it out from the player); -1: the tools' own. */
     private var active by mutableIntStateOf(-1)
 
@@ -156,7 +159,7 @@ class RecordingPageLayoutTest {
         onCopy = {},
         onMore = {},
         tools = if (active >= 0) tools.copy(activeIndex = active) else tools,
-        head = RecordingHead(onSkipSilence = { skips += it }),
+        head = RecordingHead(onSkipSilence = { skips += it }, savedAfterClose = afterClose),
         ask = if (ask) ({ AskStub() }) else null,
         toasts = toasts
     )
@@ -166,6 +169,27 @@ class RecordingPageLayoutTest {
 
     private fun rootHeight() = compose.onAllNodes(isRoot()).onFirst().fetchSemanticsNode().boundsInRoot.height
     private fun rootWidth() = compose.onAllNodes(isRoot()).onFirst().fetchSemanticsNode().boundsInRoot.width
+
+    /** BW-134: one plain line under the actions, on such a recording only, whole at the largest text too. */
+    @Test
+    fun aRecordingSavedAfterTheAppClosedSaysSoUnderItsActions() {
+        page()
+        val words = mapOf(
+            EchoLanguage.English to "This recording was saved after the app closed.",
+            EchoLanguage.Urdu to "یہ ریکارڈنگ ایپ بند ہونے کے بعد محفوظ ہوئی۔"
+        )
+        words.values.forEach { compose.onNodeWithText(it).assertDoesNotExist() }
+        afterClose = true
+        for ((shown, text) in words) {
+            language = shown
+            for (size in listOf(1f, 2f)) {
+                scale = size
+                compose.waitForIdle()
+                val line = compose.onNodeWithText(text).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+                assertTrue("$shown at $size: $line", line.left >= 0f && line.right <= rootWidth())
+            }
+        }
+    }
 
     @Test
     fun thePlayerIsOneRowThatStaysAtTheBottomWhileTheTranscriptScrolls() {

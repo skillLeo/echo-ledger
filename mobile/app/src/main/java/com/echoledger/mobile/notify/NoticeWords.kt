@@ -25,6 +25,8 @@ object NoticeWords {
         R.string.n_save_question, R.string.n_keep, R.string.n_saved, R.string.n_call_saved, R.string.n_undo, R.string.n_discarded,
         R.string.n_call_discarded, R.string.n_not_ready_text, R.string.n_call_not_recorded_first, R.string.n_no_sound_first,
         R.string.n_reason, R.string.n_open_setup_restart, R.string.n_call_not_recorded, R.string.n_no_audio, R.string.n_to_check_text,
+        R.string.n_not_saved_yet, R.string.n_not_saved_yet_text, R.string.n_stopped_early, R.string.n_stopped_early_text,
+        R.string.n_nothing_recorded, R.string.n_nothing_recorded_text,
         R.string.n_to_check_title, R.string.n_imported_one, R.string.n_imported_many, R.string.n_imported_text,
         R.string.n_copy_waiting_text,
         R.string.n_copy_waiting_title, R.string.n_phone_not_recorded, R.string.n_ask_phone_text, R.string.n_ask_phone_title,

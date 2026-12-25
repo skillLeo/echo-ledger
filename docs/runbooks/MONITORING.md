@@ -9,7 +9,7 @@ already exist; this page is the full list, the status page and the error-reporti
 |---|---|---|
 | `/healthz` on the server | database, cache, storage, the cron (scheduler), the queue, the nightly backup | an outside monitor (below) |
 | `echoledger:heartbeat` → healthchecks.io (`HEALTHCHECK_PING_URL`) | the cron stopped | healthchecks.io → email, phone |
-| Error alerts (`ERROR_ALERT_WEBHOOK_URL`, `ERROR_ALERT_EMAIL`) | a 500, a job that failed for good, a failed backup | ntfy on the phone, email |
+| Error alerts (`ERROR_ALERT_WEBHOOK_URL`, `ERROR_ALERT_EMAIL`) | a 500, a job that failed for good, a failed backup, the list of deletions not reaching the backup bucket for 10 minutes | ntfy on the phone, email |
 | `echoledger:health --report` every 5 minutes | a PHP extension missing, the recordings cipher broken | admin banner, email |
 | `assist:relay-check` every 5 minutes | the Live Assist relay does not answer | Admin → Usage → Call Assistant stats |
 | The relay VPS's watchdog and resource checks (deploy/vps) | the relay hangs; CPU, memory or disk over 80 % | ntfy (`/etc/echoledger-ops/alert.env`) |

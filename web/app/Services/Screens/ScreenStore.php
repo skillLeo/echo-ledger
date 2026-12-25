@@ -10,6 +10,7 @@ use App\Models\CaptureSession;
 use App\Models\Scopes\WorkspaceScope;
 use App\Models\Screen;
 use App\Services\ChunkedUploadService;
+use App\Services\Deletions\DeletionList;
 use App\Services\Storage\RecordingFiles;
 use App\Services\Storage\StorageMeter;
 use App\Services\Workspaces\PlanLimits;
@@ -132,7 +133,11 @@ class ScreenStore
             $written[] = $thumbPath;
             $result = DB::transaction(function () use ($session, $sha, $id, $picture, $meta, $imagePath, $thumbPath, $plainPath, $storedBytes): array {
                 // One picture of a recording at a time: two sent together can neither pass the cap nor both be kept.
-                CaptureSession::query()->withoutGlobalScopes()->whereKey($session->id)->lockForUpdate()->value('id');
+                $now = CaptureSession::query()->withoutGlobalScopes()->whereKey($session->id)->lockForUpdate()->first(['id', 'deleted_at', 'media_erased_at']);
+                // Discarded while its picture was made smaller and encrypted: nothing of it is kept any more.
+                if ($now === null || $now->trashed() || $now->media_erased_at !== null) {
+                    throw new ApiError(404, 'not_found', 'This recording is no longer available.');
+                }
                 $twin = $this->twin($session, $sha);
                 if ($twin instanceof Screen) {
                     return [$twin, false];
@@ -248,6 +253,7 @@ class ScreenStore
         Screen::query()->withoutGlobalScope(WorkspaceScope::class)->whereKey($screen->id)->delete();
         // A bulk delete tells no model event: the recording's size and its maker's storage are counted here (STO-B).
         app(StorageMeter::class)->touchSession($screen->capture_session_id);
+        DeletionList::note('screen', $screen);
     }
 
     /** Erases every screen of a recording, files first (the undo bin's end, retention, an erase now). */

@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Models\AiFeedback;
 use App\Models\Device;
 use App\Models\DeviceReport;
+use App\Services\Deletions\DeletionCopies;
 use Illuminate\Support\Facades\Schedule;
 
 /*
@@ -75,6 +76,12 @@ Schedule::command('echoledger:preflight --report')->hourlyAt(45)->withoutOverlap
 
 // Since QA-H01: the nightly backup, the database and (to an off-site target) the recordings (docs/ADMIN_GUIDE.md "Backups").
 Schedule::command('echoledger:backup')->dailyAt('02:00')->timezone('Asia/Karachi')->withoutOverlapping(720)->runInBackground();
+
+// Since launch: what was deleted, off the server within a minute (only when something was), so a backup that is restored
+// can be brought up to date (docs/runbooks/BACKUP_RESTORE.md "After a restore").
+Schedule::command('echoledger:send-deletions')->everyMinute()
+    ->when(static fn (): bool => app(DeletionCopies::class)->due())
+    ->withoutOverlapping(10)->runInBackground();
 
 // Recordings left in "assembling" by a request or worker that died (docs/API.md "complete").
 Schedule::command('recordings:recover')->everyFiveMinutes()->withoutOverlapping(10);

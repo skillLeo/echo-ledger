@@ -9,6 +9,7 @@ use App\Mail\SupportMessageMail;
 use App\Models\AppRelease;
 use App\Models\AuditEvent;
 use App\Models\DeviceReport;
+use App\Services\Accounts\WebProof;
 use App\Services\Help\Guides;
 use App\Services\Help\SupportMessages;
 use App\Services\SettingsRepository;
@@ -193,6 +194,7 @@ describe('the console', function () {
     it('keeps the support address in Admin → Settings, in the settings export too', function () {
         Filament::setCurrentPanel('admin');
         $this->actingAs(Fx::superAdmin(), 'web');
+        WebProof::remember(); // Settings asks Confirm it's you (Admin/AdminChangesProofTest)
 
         Livewire::test(Settings::class)->set('data.support_email', 'Support@Example.test')->call('save')->assertHasNoErrors();
         expect(app(SettingsRepository::class)->get('support.email'))->toBe('support@example.test')
