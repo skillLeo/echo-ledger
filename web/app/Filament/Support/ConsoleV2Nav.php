@@ -43,9 +43,10 @@ final class ConsoleV2Nav
     /**
      * The modules in order (parity plan 2): Home, Library, Projects, Assistant (Live before the launch polish: one name
      * with the desktop), Ask, then Settings (at the sidebar's foot):
-     * key, label, icon, where it goes (null when it can't open here, with the reason) and whether you are in it.
+     * key, label (and a short one where only one word fits), icon, where it goes (null when it can't open here, with the
+     * reason) and whether you are in it.
      *
-     * @return list<array{key: string, label: string, icon: string, url: string|null, reason: string|null, active: bool}>
+     * @return list<array{key: string, label: string, short?: string, icon: string, url: string|null, reason: string|null, active: bool}>
      */
     public static function modules(): array
     {
