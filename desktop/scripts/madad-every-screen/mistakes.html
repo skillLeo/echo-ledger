@@ -143,6 +143,8 @@
         // The sentence that is sent to everybody or said aloud, in the language of the others.
         "said-to-everybody": () => { $("box").className = "mdx-box mdy-say"; $("box").textContent = "میں ایک اسسٹنٹ استعمال کرتا ہوں۔"; },
         "proof-is-a-date": () => { $("box").innerHTML = "<span>آج کی کال</span>"; $("box").dataset.face = "ar"; },
+        // A page may mark its own parts with the names this tool would like to use.
+        "words-of-its-own": () => { for (const id of ["box", "play"]) $(id).dataset.words = "one two"; },
         "closes-when-left": () => { $("more").click(); over().insertAdjacentHTML("beforeend", `<button type="button">${T.again}</button>`); over().lastElementChild.focus(); addEventListener("focusin", (e) => { if (over() && !over().contains(e.target)) { over().remove(); $("more").setAttribute("aria-expanded", "false"); } }); },
         "card-shows-it": () => { const row = $("play").parentElement; const own = $("play"); for (let i = 0; i < 3; i++) { const box = document.createElement("div"); own.replaceWith(box); box.append(own); } $("play").style.outline = "none"; row.style.border = "1px solid transparent"; $("play").addEventListener("focus", () => { row.style.borderColor = "#3fb8af"; }); $("play").addEventListener("blur", () => { row.style.borderColor = "transparent"; }); },
         "words-at-the-windows-edge": () => { longPage(); $("price").insertAdjacentHTML("beforebegin", `<p class="mdx-quiet" style="position: absolute; top: ${innerHeight - 12}px">${T.back}</p>`); },

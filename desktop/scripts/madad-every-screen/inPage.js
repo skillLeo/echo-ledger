@@ -677,8 +677,8 @@ window.madadMeasures = (() => {
     const marked = [];
     for (const { nodes } of rows) for (const node of nodes) {
       const el = node.parentElement;
-      if (el.dataset.words !== undefined || !/[\p{L}\p{N}]/u.test(node.data)) continue;
-      el.dataset.words = marked.length;
+      if (el.dataset.lookWords !== undefined || !/[\p{L}\p{N}]/u.test(node.data)) continue;
+      el.dataset.lookWords = marked.length;
       marked.push({ text: say(el.textContent), arabic: ARABIC.test([...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.data).join("")), lang: langOf(el), voice: voiceOf(el), at: rect(box(el)), who: who(el) });
     }
     return marked;
