@@ -348,6 +348,27 @@ async fn a_recording_that_is_deleted_after_its_upload_sends_nothing() {
 }
 
 #[tokio::test]
+async fn a_call_deleted_in_the_library_while_its_lines_pause_leaves_no_word_and_no_request() {
+    let server = refuses(409, "no_captions_yet");
+    let mut here = Computer::new();
+    let item = here.recording("r1");
+    here.kept.keep(&last("r1", &[line(1, "One")], 5));
+    here.uploads(&item, SESSION, "a@x.test");
+    here.sends(&server, "a@x.test", HOME).await;
+    assert_eq!(server.requests().len(), 1);
+    assert_eq!(here.waits(), [format!("{SESSION}.json")], "it pauses");
+
+    here.kept.forget(SESSION);
+    assert_eq!(here.files(), Vec::<PathBuf>::new());
+
+    // Not after its pause either, and not after a start.
+    here.starts_again();
+    assert!(!here.is_due("a@x.test"));
+    here.sends(&server, "a@x.test", HOME).await;
+    assert_eq!(server.requests().len(), 1);
+}
+
+#[tokio::test]
 async fn saved_as_audio_only_nothing_is_kept() {
     let here = Computer::new();
     let item = PendingUpload {
@@ -408,6 +429,70 @@ async fn a_file_nobody_can_read_goes_and_a_name_that_is_no_session_is_never_an_a
     here.kept.keep(&last("r1", &[line(1, "One")], 5));
     here.uploads(&item, "../../account", "a@x.test");
     assert!(!here.is_due("a@x.test"));
+    assert_eq!(here.files(), Vec::<PathBuf>::new());
+}
+
+/// As a virus scanner does on Windows. What it says about the file is nothing.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_file_another_program_holds_for_a_moment_is_sent_later() {
+    use std::os::unix::fs::PermissionsExt;
+    let hold = |file: &Path, held: bool| {
+        let mode = if held { 0o000 } else { 0o600 };
+        std::fs::set_permissions(file, std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    let (mut here, server) = (Computer::new(), takes_them());
+    let item = here.recording("r1");
+    here.kept.keep(&last("r1", &[line(1, "One")], 5));
+    here.uploads(&item, SESSION, "a@x.test");
+    let file = here
+        .data
+        .path()
+        .join(FOLDER)
+        .join(format!("{SESSION}.json"));
+
+    // Held when it is to be sent.
+    assert!(here.is_due("a@x.test"));
+    hold(&file, true);
+    here.sends(&server, "a@x.test", HOME).await;
+    assert_eq!(server.requests().len(), 0);
+    assert_eq!(here.waits(), [format!("{SESSION}.json")]);
+    assert!(!here.is_due("a@x.test"), "it pauses");
+
+    // Held at the start of the app: nobody knows whose it is, so nobody sends it.
+    here.starts_again();
+    for account in ["a@x.test", "b@x.test"] {
+        assert!(!here.is_due(account), "{account}");
+    }
+    hold(&file, false);
+    let later = Instant::now() + Duration::from_secs(61);
+    assert!(!here.kept.is_due(Some(&owner("b@x.test")), later));
+    assert!(here.kept.is_due(Some(&owner("a@x.test")), later));
+    here.sends(&server, "a@x.test", HOME).await;
+    assert_eq!(sent(&server).len(), 1);
+    assert_eq!(here.files(), Vec::<PathBuf>::new());
+}
+
+/// A file that is held for good is still gone after its fourteen days.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_file_nobody_may_read_goes_with_its_age() {
+    use std::os::unix::fs::PermissionsExt;
+    let mut here = Computer::new();
+    let item = here.recording("r1");
+    here.kept.keep(&last("r1", &[line(1, "One")], 5));
+    here.uploads(&item, SESSION, "a@x.test");
+    let file = here
+        .data
+        .path()
+        .join(FOLDER)
+        .join(format!("{SESSION}.json"));
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o000)).unwrap();
+    here.starts_again();
+    here.kept.tidy(&[], &[], SystemTime::now());
+    assert_eq!(here.waits(), [format!("{SESSION}.json")]);
+    let after = SystemTime::now() + KEPT_FOR + Duration::from_secs(60);
+    here.kept.tidy(&[], &[], after);
     assert_eq!(here.files(), Vec::<PathBuf>::new());
 }
 
