@@ -425,7 +425,8 @@ row is pruned later.
 **Windows are built on demand.** Nothing is created at start-up. The main window is built when it is opened and
 destroyed when it is closed (the page, the open recording and the scroll position are kept in the core's memory for
 that run). The caption overlay, the recording pill, the review card and the dictation bar are built on first use
-and destroyed 30 seconds after they are hidden; a rebuilt one reads its corner, size and content protection from
+and destroyed 30 seconds after they are hidden (on Windows the "Record?" prompt's window after 1 second, because it
+stays on the screen, empty, until then); a rebuilt one reads its corner, size and content protection from
 the settings, and events that arrive while it is still loading are replayed when its page reports ready. The
 dictation bar is the one window kept built while a dictation shortcut is bound, because a cold build takes about
 one second. Overlays are created with `focused(false)` and `focusable(false)` and are never `show()`n, so a call
