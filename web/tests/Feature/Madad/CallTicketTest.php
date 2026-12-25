@@ -15,6 +15,7 @@ use App\Models\Workspace;
 use App\Services\Accounts\AccountEraser;
 use App\Services\Assist\RelayHealth;
 use App\Services\CredentialVault;
+use App\Services\LibraryOrganiser;
 use App\Services\Madad\CallKeys;
 use App\Services\Madad\CallTicket;
 use App\Services\SettingsRepository;
@@ -193,10 +194,35 @@ describe('what a ticket says', function (): void {
             ->and($file(['file_id' => $first->id]))->toBe(['file_id' => $first->id, 'file_v' => 1])
             ->and($file())->toBe(['file_id' => $first->id, 'file_v' => 1])
             ->and($file(['file_id' => $first->id]))->toBe(['file_id' => $first->id, 'file_v' => 1])
-            ->and($file(['file_id' => $second->id]))->toBe(['file_id' => $second->id, 'file_v' => 2])
-            ->and($file(['file_id' => null]))->toBe([])
-            ->and($file(['file_id' => $first->id]))->toBe(['file_id' => $first->id, 'file_v' => 4]);
+            ->and($file(['file_id' => $second->id, 'file_v' => 1]))->toBe(['file_id' => $second->id, 'file_v' => 2])
+            ->and($file(['file_id' => null, 'file_v' => 2]))->toBe([])
+            ->and($file(['file_id' => $first->id, 'file_v' => 3]))->toBe(['file_id' => $first->id, 'file_v' => 4]);
     });
+
+    it('leaves a move on the website alone when the app asks with what it knew before', function (bool $toInbox): void {
+        $call = runningCall($this->device);
+        [$first, $second, $third] = array_map(fn (string $name) => Fx::client($this->device->user, $name), ['First', 'Second', 'Third']);
+        $file = fn (array $asked): array => array_intersect_key(callClaims(askTicket($this->device, $call, $asked)->assertOk()->json('token')), ['file_id' => 1, 'file_v' => 1]);
+        $row = fn (): array => MadadCall::acrossPeople()->sole()->only(['client_id', 'file_version']);
+        $file(['file_id' => $first->id, 'file_v' => 0]);
+        CaptureSession::query()->withoutGlobalScopes()->findOrFail($call)->update(['client_id' => $first->id]);
+        app(LibraryOrganiser::class)->update(CaptureSession::query()->withoutGlobalScopes()->findOrFail($call), ['client_id' => $toInbox ? null : $second->id]);
+        $moved = ['client_id' => $toInbox ? null : $second->id, 'file_version' => 2];
+        expect($row())->toBe($moved);
+
+        // The app still has the first one: with its number, with none, and with one that never was.
+        $says = $toInbox ? [] : ['file_id' => $second->id, 'file_v' => 2];
+        foreach ([['file_v' => 1], [], ['file_v' => 3]] as $knew) {
+            expect($file(['file_id' => $first->id, ...$knew]))->toBe($says)->and($row())->toBe($moved);
+        }
+        expect($file(['file_id' => null, 'file_v' => 1]))->toBe($says)->and($row())->toBe($moved);
+
+        // Who has seen the move may pick again.
+        expect($file(['file_id' => $third->id, 'file_v' => 2]))->toBe(['file_id' => $third->id, 'file_v' => 3]);
+        foreach ([-1, '2', 1.5] as $wrong) {
+            askTicket($this->device, $call, ['file_id' => $first->id, 'file_v' => $wrong])->assertUnprocessable();
+        }
+    })->with(['to another project' => false, 'back to the Inbox' => true]);
 
     it('does not find a file of somebody else, and gives no ticket and changes no choice', function (): void {
         $call = runningCall($this->device);

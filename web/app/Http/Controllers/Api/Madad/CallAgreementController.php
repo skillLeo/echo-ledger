@@ -21,6 +21,7 @@ use App\Services\Madad\ProjectFacts;
 use App\Services\SettingsRepository;
 use App\Services\Workspaces\Workspaces;
 use Carbon\CarbonImmutable;
+use Closure;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -72,7 +73,10 @@ final class CallAgreementController extends Controller
         // The body as it was sent: the framework trims texts and makes empty ones null.
         $sent = self::read(json_decode($request->getContent(), true, 12));
         [$call, $person] = $this->call($sent['call']);
-        $saved = DB::transaction(fn (): array => $this->save($call, $person, $sent), attempts: 3);
+        $saved = DB::transaction(fn (): array|Closure => $this->save($call, $person, $sent), attempts: 3);
+        if ($saved instanceof Closure) {
+            $saved = DB::transaction($saved, attempts: 3);
+        }
 
         return response()->json($saved)->header('Cache-Control', 'no-store, private');
     }
@@ -98,10 +102,15 @@ final class CallAgreementController extends Controller
     }
 
     /**
+     * When a point goes, what is left may stand in the version of another call, and a recording is locked before any file.
+     * Which ones those are is known only here, behind the lock of the file: then nothing is written, and the answer is how to
+     * do it all once more with [$also] locked too.
+     *
      * @param  array{call: string, file_v: int, langs: non-empty-list<string>, at: CarbonImmutable, points: list<DealPoint>, keeps: list<Topic>}  $sent
-     * @return array{saved: bool, agreement: string|null, version: int|null}
+     * @param  list<string>|null  $also  the other recordings of the file; null: nobody asked for them yet
+     * @return array{saved: bool, agreement: string|null, version: int|null}|Closure(): array{saved: bool, agreement: string|null, version: int|null}
      */
-    private function save(MadadCall $call, User $person, array $sent): array
+    private function save(MadadCall $call, User $person, array $sent, ?array $also = null): array|Closure
     {
         $callId = $call->capture_session_id;
         $keys = ['workspace_id' => $call->workspace_id, 'user_id' => $call->user_id];
@@ -109,7 +118,8 @@ final class CallAgreementController extends Controller
         // waits here, and then sees what was saved.
         DB::table('workspaces')->where('id', $keys['workspace_id'])->sharedLock()->value('id');
         DB::table('users')->where('id', $keys['user_id'])->sharedLock()->value('id');
-        $recording = CaptureSession::acrossPeople()->where($keys)->whereKey($callId)->sharedLock()->first(['id', 'workspace_id', 'user_id', 'client_id', 'status', 'created_at', 'started_at', 'ended_at']);
+        $recording = CaptureSession::acrossPeople()->where($keys)->whereKey([$callId, ...$also ?? []])->orderBy('id')->sharedLock()
+            ->get(['id', 'workspace_id', 'user_id', 'client_id', 'status', 'created_at', 'started_at', 'ended_at'])->find($callId);
         $call = MadadCall::acrossPeople()->where($keys)->whereKey($callId)->lockForUpdate()->first();
         if ($recording === null || $call === null) {
             throw self::unknownCall();
@@ -137,7 +147,12 @@ final class CallAgreementController extends Controller
         $door = ProjectFacts::of($file, $keys['workspace_id'], $keys['user_id']);
         [$open, $last] = [[], []]; // by agreement: its versions that still stand, the newest first, and its highest number
         $lastHere = null;
-        foreach ($door->agreements() as $agreement) { // the newest first
+        $agreements = $door->agreements(); // the newest first
+        $there = self::ofMessage($agreements, $callId, $at);
+        if ($there !== null) {
+            return self::answer(false, $there);
+        }
+        foreach ($agreements as $agreement) {
             if (! isset($agreement['lines']['points'])) {
                 continue;
             }
@@ -147,9 +162,6 @@ final class CallAgreementController extends Controller
                 $open[$root][] = $agreement;
             }
             if ($agreement['lines']['call'] === $callId) {
-                if ($agreement['lines']['at'] === $at) {
-                    return self::answer(false, $agreement);
-                }
                 $lastHere ??= $agreement['lines']['at'];
             }
         }
@@ -158,47 +170,80 @@ final class CallAgreementController extends Controller
         }
 
         $topics = $door->topics();
-        $points = self::withTopics($sent['points'], $topics);
+        [$points, $keeps] = [self::withTopics($sent['points'], $topics), self::withTopics($sent['keeps'], $topics)];
         // It goes on with this call's own agreement, else with the newest of the file about one of its points. A version that
         // was taken back is over: then the one before it counts again, and what is agreed now takes its place. An older one
         // that still stands counts too, so that no two that say different things stand side by side.
         $isAbout = static fn (array $agreement): bool => array_any($agreement['lines']['points'], static fn (array $old): bool => self::placeOf($old, $points) !== null);
-        $previous = (array_find($open, static fn (array $stand): bool => $stand[0]['lines']['call'] === $callId)
-            ?? array_find($open, static fn (array $stand): bool => $isAbout($stand[0]))
-            ?? array_find($open, static fn (array $stand): bool => array_any($stand, $isAbout)))[0] ?? null;
-        if ($previous !== null) {
-            $points = self::together($previous['lines']['points'], $points, $callId, self::withTopics($sent['keeps'], $topics));
-            if (self::sayTheSame($points, $previous['lines']['points'])) {
-                return self::answer(false, $previous);
+        $main = array_find_key($open, static fn (array $stand): bool => $stand[0]['lines']['call'] === $callId)
+            ?? array_find_key($open, static fn (array $stand): bool => $isAbout($stand[0]))
+            ?? array_find_key($open, static fn (array $stand): bool => array_any($stand, $isAbout));
+
+        // What each agreement of the file says from now on. All of it is known before the first is written.
+        [$next, $out, $same] = [[], [], null];
+        foreach (self::byAgreement($points, $open, $main, $callId) as $root => $new) {
+            $previous = $open[$root][0] ?? null;
+            $all = $previous === null ? $new : self::together($previous['lines']['points'], $new, $callId, $keeps);
+            if ($previous !== null && self::sayTheSame($all, $previous['lines']['points'])) {
+                $same ??= $previous;
+            } elseif (! array_any($all, static fn (array $point): bool => $point['call'] === $callId)) {
+                $out[] = (string) $root;
+            } elseif (count($all) > self::MOST_TOGETHER) {
+                throw self::refused('The agreement has too many points.');
+            } else {
+                $next[] = ['previous' => $previous, 'points' => $all];
             }
         }
-        if (! array_any($points, static fn (array $point): bool => $point['call'] === $callId)) {
-            return self::answer(false, ProjectFacts::takeBackOfCall($recording, until: $at));
+        if ($next === [] && $same === null) { // nothing is left of what it kept: the same as an empty list
+            return fn (): array|Closure => $this->save($call, $person, [...$sent, 'keeps' => []]);
         }
-        if (count($points) > self::MOST_TOGETHER) {
-            throw self::refused('The agreement has too many points.');
+        if ($out !== [] && $also === null) {
+            return fn (): array|Closure => $this->save($call, $person, $sent, array_values(array_unique(array_filter(array_column($agreements, 'recording_id')))));
         }
 
-        $root = $previous === null ? null : $previous['root_id'] ?? $previous['id'];
-        $version = $root === null ? 1 : $last[$root] + 1;
-        $id = $door->addAgreement(
-            $this->shown($sent['langs'], $points, $person, $recording),
-            array_map(static fn (array $point): array => ['topic' => $point['topic'], 'value' => $point['value']], $points),
-            [
-                'version' => $version,
-                'root_id' => $root,
-                'previous_id' => $previous['id'] ?? null,
-                // The recording stands there only while it is filed in this file; `lines` names the call in any case.
-                'capture_session_id' => $recording->client_id === $file ? $callId : null,
-                'status' => 'agreed',
-                // The app's clock may be wrong: never before the call, never in the future. When a point only goes, nobody said
-                // yes to anything now.
-                'agreed_at' => $sent['points'] === [] && $previous !== null ? $previous['agreed_at'] : $sent['at']->utc()->max($recording->created_at)->min(now()),
-                'lines' => self::lines($callId, $at, $points),
-            ],
-        );
+        // In the same step, or none of it: the points that are out, and the next version of every agreement that changes.
+        foreach ($out as $root) {
+            ProjectFacts::takeBackOfCall($recording, until: $at, in: static fn (string $id): bool => $id === $file, only: $root);
+        }
+        foreach ($next as ['previous' => $previous, 'points' => $all]) {
+            $root = $previous === null ? null : $previous['root_id'] ?? $previous['id'];
+            $door->addAgreement(
+                $this->shown($sent['langs'], $all, $person, $recording),
+                array_map(static fn (array $point): array => ['topic' => $point['topic'], 'value' => $point['value']], $all),
+                [
+                    'version' => $root === null ? 1 : $last[$root] + 1,
+                    'root_id' => $root,
+                    'previous_id' => $previous['id'] ?? null,
+                    // The recording stands there only while it is filed in this file; `lines` names the call in any case.
+                    'capture_session_id' => $recording->client_id === $file ? $callId : null,
+                    'status' => 'agreed',
+                    // The app's clock may be wrong: never before the call, never in the future. When a point only goes, nobody said
+                    // yes to anything now.
+                    'agreed_at' => $points === [] && $previous !== null ? $previous['agreed_at'] : $sent['at']->utc()->max($recording->created_at)->min(now()),
+                    'lines' => self::lines($callId, $at, $all),
+                ],
+            );
+        }
 
-        return self::answer(true, ['id' => $id, 'version' => $version]);
+        // Of two that were written the answer names the one that the same message finds when it comes again.
+        return $next === [] ? self::answer(false, $same) : self::answer(true, self::ofMessage($door->agreements(), $callId, $at));
+    }
+
+    /**
+     * The version that this very message made: one call says its yes at one moment once. Of two agreements the one with the
+     * higher number, as the app is told (AgreementOfCallController).
+     *
+     * @template TAgreement of array{lines: array<string, mixed>|null, version: int, ...}
+     *
+     * @param  list<TAgreement>  $agreements  the newest first
+     * @return TAgreement|null
+     */
+    private static function ofMessage(array $agreements, string $callId, string $at): ?array
+    {
+        $made = array_values(array_filter($agreements, static fn (array $agreement): bool => isset($agreement['lines']['points']) && $agreement['lines']['call'] === $callId && $agreement['lines']['at'] === $at));
+        usort($made, static fn (array $one, array $other): int => $other['version'] <=> $one['version']);
+
+        return $made[0] ?? null;
     }
 
     /**
@@ -296,6 +341,40 @@ final class CallAgreementController extends Controller
         }
 
         return [...$points, ...array_values($new)];
+    }
+
+    /**
+     * The new points by the agreement they go into: every one whose newest version says something about it, so that no old
+     * value stands beside the new one; else one that says it in an older version that still stands; else [$main], as
+     * something new. An agreement with a point of this call is there too, also when no new one goes into it: what is not sent
+     * any more is out.
+     *
+     * @param  list<DealPoint>  $points
+     * @param  array<string, non-empty-list<array{lines: array<string, mixed>, ...}>>  $open  by agreement, the newest version first
+     * @param  string|null  $main  the agreement that goes on; null: there is none, and a new one begins
+     * @return array<string, list<DealPoint>> under '' for a new one
+     */
+    private static function byAgreement(array $points, array $open, ?string $main, string $callId): array
+    {
+        if ($main === null) {
+            return $points === [] ? [] : ['' => $points];
+        }
+        $into = [$main => []];
+        foreach ($open as $root => [$newest]) {
+            if (array_any($newest['lines']['points'], static fn (array $point): bool => $point['call'] === $callId)) {
+                $into[$root] = [];
+            }
+        }
+        foreach ($points as $point) {
+            $isIn = static fn (array $agreement): bool => self::placeOf($point, $agreement['lines']['points']) !== null;
+            $roots = array_keys(array_filter($open, static fn (array $stand): bool => $isIn($stand[0])))
+                ?: [array_any($open[$main], $isIn) ? $main : array_find_key($open, static fn (array $stand): bool => array_any($stand, $isIn)) ?? $main];
+            foreach ($roots as $root) {
+                $into[$root][] = $point;
+            }
+        }
+
+        return $into;
     }
 
     /**
