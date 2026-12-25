@@ -114,7 +114,8 @@ node tools/madad-pretend-call/cli.mjs state story-en > tools/madad-pretend-call/
 - [docs/madad-samples/](../../docs/madad-samples/) has one small file for every message, every command, every kind of fact
   and every card. A reader must be able to read all of them.
 - `docs/madad-samples/bad/` has one mistake in each file. `"wrong"` says where it is and why. A program that makes messages
-  must never make one like these.
+  must never make one like these. The schema refuses all of them but `more-ears-than-the-line`: no schema can compare two
+  numbers, so only `check` sees that one.
 
 ## Tests
 
