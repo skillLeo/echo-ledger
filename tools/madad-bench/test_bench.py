@@ -151,6 +151,30 @@ class Programs(unittest.TestCase):
                 (Path(d) / name).write_bytes(b"\x00code" + (repo / rules.CRATE / "data/words.json").read_bytes() + b"\x00")
             self.assertEqual([rules.holds(Path(d) / program, repo, sha[commit]) for program in ("old", "new") for commit in ("old", "new")], [True, False, False, True])
 
+    def test_a_part_of_a_round_is_a_look_and_not_another_round(self):
+        import argparse
+        import round as rounds
+        with tempfile.TemporaryDirectory() as d:
+            runs, first, later = Path(d), "a" * 12, "b" * 12
+
+            def heard(name, when):
+                (runs / name).mkdir()
+                for file in ("rows.jsonl", "round.json"):
+                    (runs / name / file).write_text("{}")
+                os.utime(runs / name / "rows.jsonl", (when, when))
+            self.assertFalse(rounds.heard_before(runs, 4, first))
+            heard(f"part-004-{first[:9]}-1231-2350", 1000)
+            heard(f"part-004-{later[:9]}-0101-0010", 2000)
+            self.assertFalse(rounds.heard_before(runs, 4, first))            # the same rules go on hearing the same round
+            self.assertTrue(rounds.heard_before(runs, 4, later))             # these may have been made for the mistakes of the first look
+            self.assertFalse(rounds.heard_before(runs, 5, later))
+            heard(f"round-004-{first[:9]}-0101-0020", 3000)
+            self.assertTrue(rounds.heard_before(runs, 4, first))
+        a = argparse.Namespace(number=4, ear1="A", ear2="B", others="", sound="clean", fresh=False, talks=["ar", "ur"])
+        self.assertEqual(rounds.command(a, Path("x"))[-2:], ["--voices", "ar,ur"])
+        a.talks = []
+        self.assertNotIn("--voices", rounds.command(a, Path("x")))
+
     def test_the_check_without_sound_names_what_was_lost(self):
         from read_check import misread, on_it, same_fact
         morning, open_hour = ["time", 270, "am"], ["time", 270, None]

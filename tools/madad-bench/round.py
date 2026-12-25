@@ -33,6 +33,17 @@ F = "two prices in two coins, each at its own place %"
 GOALS = {A: "99", B: "not decided yet", C: "95", D: "0", E: "90 to 95", "1 in 100": "inside", "red lines a minute": "at most 2 on a clear call", "red lines gone in 6 s % (times assumed)": "80"}
 
 
+def heard_before(runs: Path, number: int, commit: str) -> bool:
+    """A part of a round (--talks) belongs to its first hearing, but only for the rules that heard it first: later rules may know its mistakes."""
+    parts = sorted((p.with_name("rows.jsonl").stat().st_mtime, p.parent.name) for p in runs.glob(f"part-{number:03}-*/round.json"))
+    return any(runs.glob(f"round-{number:03}-*/round.json")) or bool(parts) and not parts[0][1].startswith(f"part-{number:03}-{commit[:9]}-")
+
+
+def command(a: argparse.Namespace, out: Path) -> list[str]:
+    cmd = [sys.executable, str(HERE / "one_model.py"), sys.executable, str(HERE / "bench.py"), "--path", "full", "--set", f"round-{a.number:03}", "--ear1", a.ear1, "--ear2", a.ear2, "--others", a.others, "--sound", a.sound, "--out", str(out)]
+    return cmd + ["--fresh"] * a.fresh + (["--voices", ",".join(a.talks)] if a.talks else [])
+
+
 def judge(row: dict) -> list[dict]:
     """Every fact of a line with its verdict and its cause: which ear had it right."""
     import bench_score
@@ -141,10 +152,13 @@ def main() -> int:
     ap.add_argument("--note", default="computer voices, local engines, times assumed: no claim")
     ap.add_argument("--book", help="add the round's line to this file")
     ap.add_argument("--fresh", action="store_true", help="hear every sentence again, nothing from the kept answers: the same command twice has to give the same table")
+    ap.add_argument("--talks", default=[], type=lambda v: [x.strip() for x in v.split(",") if x.strip()], help="only these kinds of talk (ar,ur), as soon as they are heard: a look, in a folder that begins with part-")
     ap.add_argument("--count", type=Path, help="the folder of a finished run: only count it again, nobody hears anything")
     a = ap.parse_args()
     if not a.ear2 and not a.count:
         ap.error("--ear2: which engine is the second ear?")
+    if unknown := set(a.talks) - set(TALKS):
+        ap.error(f"--talks: {', '.join(sorted(unknown))}? There are: {', '.join(TALKS)}")
     import rules
     work = Path(os.environ["MADAD_BENCH_WORK"]).expanduser()
     os.environ["MADAD_RULES"] = str(rules.build(a.rules, HERE.parents[1], work / "rules"))
@@ -154,7 +168,6 @@ def main() -> int:
     import round_sound
     sentences = WORK / f"rounds/{a.number:03}.jsonl"
     ran = a.count and (a.count if a.count.is_absolute() else WORK / a.count)
-    again = json.loads((ran / "round.json").read_text(encoding="utf-8"))["again"] if ran else any((WORK / "runs").glob(f"round-{a.number:03}-*/round.json"))
     if not sentences.exists():
         new_sentences.write(a.number, a.each, WORK / "rounds")
     with_names = json.loads(sentences.read_text(encoding="utf-8").split("\n", 1)[0]).get("names", False)
@@ -162,7 +175,8 @@ def main() -> int:
         os.environ["MADAD_NAMES"] = str(sentences.with_suffix(".names"))
         Path(os.environ["MADAD_NAMES"]).write_text(json.dumps({"names": new_sentences.names_list()}, ensure_ascii=False, indent=1), encoding="utf-8")
     commit = Path(os.environ["MADAD_RULES"]).parent.name
-    out = WORK / f"runs/round-{a.number:03}-{commit[:9]}-{datetime.now():%m%d-%H%M}"
+    again = json.loads((ran / "round.json").read_text(encoding="utf-8"))["again"] if ran else heard_before(WORK / "runs", a.number, commit)
+    out = WORK / f"runs/{'part' if a.talks else 'round'}-{a.number:03}-{commit[:9]}-{datetime.now():%m%d-%H%M}"
     if ran:
         import shutil
         out.mkdir(parents=True)
@@ -173,10 +187,8 @@ def main() -> int:
             sys.exit(f"that run was made with other rules: {about['rules']}")
         a.ear1, a.ear2 = (about["ears"].get(k, {}).get("name", "") for k in ("ear 1", "ear 2"))
     else:
-        round_sound.make(a.number)
-    cmd = [sys.executable, str(HERE / "one_model.py"), sys.executable, str(HERE / "bench.py"), "--path", "full", "--set", f"round-{a.number:03}", "--ear1", a.ear1, "--ear2", a.ear2, "--others", a.others, "--sound", a.sound, "--out", str(out)]
-    cmd += ["--fresh"] * a.fresh
-    if not ran and (code := subprocess.run(cmd, stdout=subprocess.DEVNULL).returncode):
+        round_sound.make(a.number, a.talks or None)
+    if not ran and (code := subprocess.run(command(a, out), stdout=subprocess.DEVNULL).returncode):
         return code
     rows, reds = ([json.loads(x) for x in (out / f"{name}.jsonl").read_text(encoding="utf-8").splitlines()] for name in ("rows", "reds"))
     minutes = json.loads((out / "manifest.json").read_text(encoding="utf-8"))["minutes"]
