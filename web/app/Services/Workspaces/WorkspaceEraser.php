@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace App\Services\Workspaces;
 
+use App\Enums\WorkspaceRole;
 use App\Models\AssistPrep;
 use App\Models\CaptureSession;
 use App\Models\Client;
 use App\Models\Device;
 use App\Models\DevicePairingCode;
+use App\Models\Plan;
 use App\Models\RequestLink;
 use App\Models\RequestSubmission;
 use App\Models\RequestUpload;
@@ -54,6 +56,31 @@ final class WorkspaceEraser
     public function erase(Workspace $workspace, User $owner): void
     {
         $this->assertCanDelete($workspace, $owner);
+        $name = $workspace->name;
+        $this->eraseEverything($workspace);
+        $owner->forceFill(['current_workspace_id' => null])->save();
+        $this->workspaces->current($owner);
+        $this->audit->record('workspace_deleted', $owner->id, null, "Deleted the workspace {$name}");
+    }
+
+    /**
+     * Deletes a workspace that was deleted before and came back with a restored backup (Deletions\AfterRestore), without
+     * erase()'s two conditions: in the backup people may still be in it who had left by then, and it may be its owner's
+     * only one there. That owner gets a new one, as at sign-up.
+     */
+    public function eraseRestored(Workspace $workspace): void
+    {
+        $owners = $workspace->members()->wherePivot('role', WorkspaceRole::Owner->value)->get();
+        $this->eraseEverything($workspace);
+        foreach ($owners as $owner) {
+            if ($this->workspaces->current($owner->refresh()) === null) {
+                $this->workspaces->createFor($owner, 'Personal', Plan::defaultPlan());
+            }
+        }
+    }
+
+    private function eraseEverything(Workspace $workspace): void
+    {
         $id = $workspace->id;
         CaptureSession::acrossPeople()->withTrashed()->where('workspace_id', $id)
             ->chunkById(100, function (Collection $sessions): void {
@@ -95,12 +122,7 @@ final class WorkspaceEraser
         app(PaymentProofs::class)->eraseFilesOf(workspaceId: $id);
         // Its usage rows stay, without the workspace (the foreign key sets it to null): costs already paid stay on
         // Server usage.
-
-        $name = $workspace->name;
         $workspace->members()->detach();
         $workspace->delete();
-        $owner->forceFill(['current_workspace_id' => null])->save();
-        $this->workspaces->current($owner);
-        $this->audit->record('workspace_deleted', $owner->id, null, "Deleted the workspace {$name}");
     }
 }

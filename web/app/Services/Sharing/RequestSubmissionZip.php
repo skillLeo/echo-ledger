@@ -256,7 +256,7 @@ final class RequestSubmissionZip
             return $file instanceof ClientFile && $file->path !== null ? ['path' => $file->path, 'key' => $file->id, 'bytes' => $file->size_bytes] : null;
         }
 
-        return $upload->path !== null ? ['path' => $upload->path, 'key' => $upload->id, 'bytes' => $upload->size_bytes] : null;
+        return $upload->path !== null ? ['path' => $upload->path, 'key' => $upload->sealedFor(), 'bytes' => $upload->size_bytes] : null;
     }
 
     /**
