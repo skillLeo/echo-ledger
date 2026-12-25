@@ -10,6 +10,7 @@ declare(strict_types=1);
 
 use App\Services\Assist\RelayHealth;
 use Illuminate\Foundation\Application;
+use Illuminate\Foundation\Bootstrap\LoadConfiguration;
 use Illuminate\Support\Facades\Http;
 use Psr\Http\Message\RequestInterface;
 
@@ -24,10 +25,12 @@ return (static function (): Application {
     /** @var Application $app */
     $app = require $web.'/bootstrap/app.php';
     $app->useEnvironmentPath($run);
-    $app->booted(static function (): void {
-        // Several requests at once write into one file: they wait for each other, as in a real database. A transaction takes
-        // its turn at its start: one that reads first and then writes is refused at once, however long it may wait.
+    // The other scripts of this folder write into the same file beside the server: they wait for each other. A connection
+    // keeps what it was opened with, and the app opens its first one before it has booted.
+    $app->afterBootstrapping(LoadConfiguration::class, static function (): void {
         config(['database.connections.sqlite' => ['busy_timeout' => 10_000, 'journal_mode' => 'wal', 'transaction_mode' => 'IMMEDIATE'] + config('database.connections.sqlite')]);
+    });
+    $app->booted(static function (): void {
         // As if all that is still to do at these companies were done, with a paid plan at each: what is done today stands in
         // config/madad.php, and with it no engine is open or only a few lines a minute are heard again.
         config(['madad.MA-14a.to_do' => [], 'madad.MA-14a.limits.groq' => ['a_minute' => 400, 'a_day' => 20_000]]);
