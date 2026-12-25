@@ -35,7 +35,7 @@ describe("the words the apps share", () => {
     // Every file of the app, comments included; only the tests that list these words as banned may name them.
     const all = [...files(here), ...files(join(here, "../src-tauri/src")), ...files(join(here, "../src-tauri/tests")), ...files(join(here, "../../.github/workflows")).filter((f) => /desktop-/.test(f))]
       .filter((f) => /\.(tsx?|rs|ya?ml|css|html)$/.test(f))
-      .filter((f) => !/wording\.test\.ts$|privacy\.test\.ts$|sharePrivacy\.test\.tsx$|liveHelp\.test\.tsx$/.test(f));
+      .filter((f) => !/wording\.test\.ts$|privacy\.test\.ts$|privacyV2\.test\.tsx$|sharePrivacy\.test\.tsx$|liveHelp\.test\.tsx$/.test(f));
     const found = all.filter((f) => /undetectable|stealth|bypass/i.test(readFileSync(f, "utf8"))).map((f) => relative(here, f));
     expect(found).toEqual([]);
   });

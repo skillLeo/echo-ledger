@@ -26,8 +26,9 @@ describe("every Call Assistant flag on in tests (npm run test:ca-flags-on)", () 
     expect(CA_FLAG_NAMES).toEqual(["ca_screen_help", "ca_project_folder", "ca_mic_prompt_v2", "ca_privacy_v2", "ca_card_v2", "ca_names", "ca_prep_v2", "ca_tiers", "ca_phone_view"]);
     // The picture scripts' CA_FLAGS_ON=1 asks for the same ones (scripts/cardV2.mjs, assistantHub.mjs, screenHelpShots.mjs).
     expect(CA_FLAGS.split(",")).toEqual([...CA_FLAG_NAMES]);
-    // Every picture shows the launch's flags (the launch decision): card v2, the Assistant page, the names, the tiers.
-    expect(LAUNCH_FLAGS.split(",")).toEqual(["ca_card_v2", "ca_prep_v2", "ca_names", "ca_tiers"]);
+    // Every picture shows the launch's flags (the launch decision): card v2, the Assistant page, the names, the tiers, the
+    // "Record?" prompt's second look and the privacy switches.
+    expect(LAUNCH_FLAGS.split(",")).toEqual(["ca_card_v2", "ca_prep_v2", "ca_names", "ca_tiers", "ca_mic_prompt_v2", "ca_privacy_v2"]);
     for (const flag of [...FLAGS.split(","), ...LAUNCH_FLAGS.split(",")]) expect(UI_FLAG_NAMES, flag).toContain(flag);
     const was = caFlagsSwitchMode();
     try {
@@ -50,11 +51,11 @@ describe("every Call Assistant flag on in tests (npm run test:ca-flags-on)", () 
       keepCaFlagsForTests([]);
       caFlagsOnForTests("launch");
       const launch = await readUiState();
-      expect(CA_FLAG_NAMES.filter((n) => launch.flags[n])).toEqual(["ca_card_v2", "ca_names", "ca_prep_v2", "ca_tiers"]);
+      expect(CA_FLAG_NAMES.filter((n) => launch.flags[n])).toEqual(["ca_mic_prompt_v2", "ca_privacy_v2", "ca_card_v2", "ca_names", "ca_prep_v2", "ca_tiers"]);
       expect(UI_FLAG_NAMES.filter((n) => !n.startsWith("ca_") && launch.flags[n])).toEqual(["ui_v2.library"]);
       keepCaFlagsForTests(["ca_names"]);
       const launchKept = await readUiState();
-      expect(CA_FLAG_NAMES.filter((n) => launchKept.flags[n])).toEqual(["ca_card_v2", "ca_prep_v2", "ca_tiers"]);
+      expect(CA_FLAG_NAMES.filter((n) => launchKept.flags[n])).toEqual(["ca_mic_prompt_v2", "ca_privacy_v2", "ca_card_v2", "ca_prep_v2", "ca_tiers"]);
       // The parser itself never changes what the core said.
       expect(parseUiState({ ui_flags: {} })).toEqual(ALL_OFF);
     } finally {
@@ -105,9 +106,10 @@ describe("the pictures show the launch's flags", () => {
       for (const m of code.matchAll(/\$\{(V2_FLAGS|FLAGS)\}(.{0,30})/g)) {
         if (!/^,\$\{(LAUNCH_FLAGS|caFlags\(LAUNCH_FLAGS\))\}/.test(m[2])) problems.push(`${file}: \${${m[1]}}${m[2]}`);
       }
-      // Nor FLAGS alone outside a template (comments and the import left out).
+      // Nor FLAGS alone outside a template, in a list neither ("[FLAGS, …].join", which left the launch's out of the
+      // "Record?" prompt's pictures); comments and the import left out.
       const bare = code.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "").replace(/^import .*$/gm, "");
-      for (const m of bare.matchAll(/[^{\w](V2_FLAGS|FLAGS)\b(?![,}])/g)) problems.push(`${file}: ${m[0].trim()} outside a template`);
+      for (const m of bare.matchAll(/[^{\w](V2_FLAGS|FLAGS)\b(?!\})/g)) problems.push(`${file}: ${m[0].trim()} outside a template`);
       // Nor added to a string ("…&uiflags=" + FLAGS).
       for (const m of bare.matchAll(/\+\s*(V2_FLAGS|FLAGS)\b|\b(V2_FLAGS|FLAGS)\s*\+/g)) problems.push(`${file}: ${m[0]}`);
       // A flag list of its own beside FLAGS ("${FLAGS},ca_names") says less than the launch.
