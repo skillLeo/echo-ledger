@@ -1270,6 +1270,222 @@
       "ar": "يتحدث {language}",
       "ur": "{language} بول رہے ہیں",
       "note": "The design's words (L.meLang, L.themLang) with any language"
+    },
+    "card.checkRule": {
+      "en": "Check your rule",
+      "ar": "راجع تعليماتك",
+      "ur": "اپنی ہدایت دیکھیں",
+      "note": "All that a card of your own rule says where others may see it (D-25)"
+    },
+    "card.madeClearThem": {
+      "en": "Made clear for the other side",
+      "ar": "وضّحناها للطرف الآخر",
+      "ur": "دوسری طرف کے لیے واضح کر دیا",
+      "note": "card.madeClear when no name is known"
+    },
+    "card.less": {
+      "en": "If you say yes: {value} less.",
+      "ar": "إذا قلت نعم: ينقص {value}.",
+      "ur": "ہاں کہنے کا مطلب: {value} کم۔",
+      "note": "The design's sentence (c3) with any value"
+    },
+    "card.more": {
+      "en": "If you say yes: {value} more.",
+      "ar": "إذا قلت نعم: يزيد {value}.",
+      "ur": "ہاں کہنے کا مطلب: {value} زیادہ۔",
+      "note": "New text, not in the design"
+    },
+    "card.covers": {
+      "en": "If you say yes: {value} covers {topics}.",
+      "ar": "إذا قلت نعم: {value} يشمل {topics}.",
+      "ur": "ہاں کہنے کا مطلب: {value} میں {topics} شامل۔",
+      "note": "New text, not in the design"
+    },
+    "card.wasNow": {
+      "en": "It was {before}, now it is {now}.",
+      "ar": "قبل ذلك {before}، والآن {now}.",
+      "ur": "پہلے {before}، اب {now}۔",
+      "note": "The design's sentence (c8) with any value"
+    },
+    "card.extra": {
+      "en": "{part} is not in the deal.",
+      "ar": "{part}: خارج الاتفاق.",
+      "ur": "{part} طے شدہ کام میں شامل نہیں۔",
+      "note": "New text, not in the design"
+    },
+    "card.extraPrice": {
+      "en": "{part} is not in the deal. Its own price: {value}.",
+      "ar": "{part}: خارج الاتفاق. سعره المنفصل {value}.",
+      "ur": "{part} طے شدہ کام میں شامل نہیں۔ الگ قیمت: {value}۔",
+      "note": "New text, not in the design"
+    },
+    "card.weekend": {
+      "en": "{day} is the weekend in {country}.",
+      "ar": "{day} عطلة نهاية الأسبوع في {country}.",
+      "ur": "{day} کو {country} میں چھٹی ہے۔",
+      "note": "The design's sentence (c5) with any day"
+    },
+    "card.holiday": {
+      "en": "{day} is a public holiday in {country}.",
+      "ar": "{day} عطلة رسمية في {country}.",
+      "ur": "{day} کو {country} میں سرکاری چھٹی ہے۔",
+      "note": "New text, not in the design"
+    },
+    "card.holidayNamed": {
+      "en": "{day} is {holiday} in {country}.",
+      "ar": "{day} هو {holiday} في {country}.",
+      "ur": "{day} کو {country} میں {holiday} کی چھٹی ہے۔",
+      "note": "New text, not in the design"
+    },
+    "card.better": {
+      "en": "Better: {day}",
+      "ar": "الأنسب: {day}",
+      "ur": "بہتر: {day}",
+      "note": "New text, not in the design"
+    },
+    "card.isOff": {
+      "en": "day off",
+      "ar": "عطلة",
+      "ur": "چھٹی"
+    },
+    "card.isGood": {
+      "en": "good",
+      "ar": "مناسب",
+      "ur": "مناسب"
+    },
+    "card.youPromised": {
+      "en": "You promised “{what}” by {day}.",
+      "ar": "وعدتَ: «{what}» حتى {day}.",
+      "ur": "آپ کا وعدہ: «{what}»، {day} تک۔",
+      "note": "New text, not in the design"
+    },
+    "card.theyPromised": {
+      "en": "{name} promised “{what}” by {day}.",
+      "ar": "وعد {name}: «{what}» حتى {day}.",
+      "ur": "{name} کا وعدہ: «{what}»، {day} تک۔",
+      "note": "New text, not in the design"
+    },
+    "card.newDay": {
+      "en": "New day: {day}",
+      "ar": "الموعد الجديد: {day}",
+      "ur": "نیا دن: {day}",
+      "note": "New text, not in the design"
+    },
+    "card.times": {
+      "en": "Promised {count} times",
+      "ar": "عدد مرات الوعد: {count}",
+      "ur": "{count} بار وعدہ",
+      "note": "New text, not in the design"
+    },
+    "card.ruleAtLeast": {
+      "en": "Your rule: not below {value}.",
+      "ar": "تعليمتك: لا يقل عن {value}.",
+      "ur": "آپ کی ہدایت: {value} سے کم نہیں۔",
+      "note": "New text, not in the design"
+    },
+    "card.ruleAtMost": {
+      "en": "Your rule: not above {value}.",
+      "ar": "تعليمتك: لا يزيد على {value}.",
+      "ur": "آپ کی ہدایت: {value} سے زیادہ نہیں۔",
+      "note": "New text, not in the design"
+    },
+    "card.ruleNever": {
+      "en": "Your rule says never: {value}.",
+      "ar": "تعليمتك تمنع هذا: {value}.",
+      "ur": "آپ کی ہدایت اس سے منع کرتی ہے: {value}۔",
+      "note": "New text, not in the design"
+    },
+    "card.atLeast": {
+      "en": "Not below",
+      "ar": "لا يقل عن",
+      "ur": "اس سے کم نہیں",
+      "note": "New text, not in the design"
+    },
+    "card.atMost": {
+      "en": "Not above",
+      "ar": "لا يزيد على",
+      "ur": "اس سے زیادہ نہیں",
+      "note": "New text, not in the design"
+    },
+    "card.before": {
+      "en": "Before",
+      "ar": "قبل ذلك",
+      "ur": "پہلے",
+      "note": "New text, not in the design"
+    },
+    "card.wasIt": {
+      "en": "Was it {a} or {b}?",
+      "ar": "هل كانت {a} أم {b}؟",
+      "ur": "{a} تھا یا {b}؟",
+      "note": "The design's sentence (c4) with any two readings"
+    },
+    "card.unclear": {
+      "en": "One important word was not clear.",
+      "ar": "كلمة مهمة لم تكن واضحة.",
+      "ur": "ایک اہم لفظ صاف نہیں تھا۔",
+      "note": "New text, not in the design"
+    },
+    "card.clock": {
+      "en": "“{said}” is {mine} in {here} and {theirs} in {there}.",
+      "ar": "«{said}»: الساعة {mine} في {here} و{theirs} في {there}.",
+      "ur": "«{said}»: {here} میں {mine} اور {there} میں {theirs}۔",
+      "note": "New text, not in the design"
+    },
+    "card.number": {
+      "en": "“{said}” is {value}.",
+      "ar": "«{said}» يعني {value}.",
+      "ur": "«{said}» یعنی {value}۔",
+      "note": "New text, not in the design"
+    },
+    "card.said": {
+      "en": "Said",
+      "ar": "قيل",
+      "ur": "کہا گیا",
+      "note": "New text, not in the design"
+    },
+    "proof.thisCall": {
+      "en": "This call · minute {minute}",
+      "ar": "هذه المكالمة · الدقيقة {minute}",
+      "ur": "یہی کال · منٹ {minute}"
+    },
+    "proof.call": {
+      "en": "Call",
+      "ar": "مكالمة",
+      "ur": "کال"
+    },
+    "proof.voiceNote": {
+      "en": "Voice note",
+      "ar": "رسالة صوتية",
+      "ur": "وائس نوٹ",
+      "note": "New text, not in the design"
+    },
+    "proof.minute": {
+      "en": "minute {minute}",
+      "ar": "الدقيقة {minute}",
+      "ur": "منٹ {minute}"
+    },
+    "proof.page": {
+      "en": "page {page}",
+      "ar": "صفحة {page}",
+      "ur": "صفحہ {page}"
+    },
+    "proof.rule": {
+      "en": "Your rule",
+      "ar": "تعليمتك",
+      "ur": "آپ کی ہدایت",
+      "note": "New text, not in the design"
+    },
+    "proof.you": {
+      "en": "You wrote this",
+      "ar": "كتبته أنت",
+      "ur": "آپ نے لکھا",
+      "note": "New text, not in the design"
+    },
+    "proof.checked": {
+      "en": "checked {when}",
+      "ar": "تم التحقق {when}",
+      "ur": "{when} کو دیکھا گیا",
+      "note": "New text, not in the design"
     }
   }
 }

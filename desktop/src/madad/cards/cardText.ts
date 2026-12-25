@@ -1,0 +1,210 @@
+// What a card says: its title, its one sentence, its two values and where its proof is from. The card brings keys and
+// values (docs/MADAD_CONTRACT.md, 6.1); the words are the window's own. A value that cannot be read takes its sentence
+// with it: a sentence with a hole says something else.
+import type { CardValue, CheckCard, HiddenCard, Names, Proof, Topic } from "../store/events";
+import { word, type WindowLang, type WordKey } from "../words";
+import { dayText, timeText, valueText } from "./valueText";
+
+export type AnyCard = CheckCard | HiddenCard;
+
+/** A card that keeps its content to itself: on a web page, and in a window others may see. */
+export const isHidden = (card: AnyCard): card is HiddenCard => card.vars === undefined && card.check !== 7;
+
+const TITLES: Record<string, WordKey> = {
+  "check.price_changed": "card.priceChanged",
+  "check.deal_changed": "card.dealChanged",
+  "check.changed_in_call": "card.changedInCall",
+  "check.extra_work": "card.extraWork",
+  "check.day_off": "card.dayOff",
+  "check.promise": "card.promise",
+  "check.your_rule": "card.yourRule",
+  "check.not_sure": "card.notSure",
+  "check.other_words": "card.madeClear",
+  "check.both_yes": "card.agreed",
+};
+const DAYS: readonly CardValue["kind"][] = ["date", "weekday", "day", "month"];
+
+/** The name of the title in call.json, the same on the computer, the phone and the web. `undefined`: a check of a newer version. */
+export function titleKeyOf(card: AnyCard): WordKey | undefined {
+  if (!Object.hasOwn(TITLES, card.title_key)) return undefined;
+  // "This is against your rule" tells whoever reads it that there is a rule, and that this breaks it.
+  if (card.check === 6 && isHidden(card)) return "card.checkRule";
+  if (card.check === 1 && card.vars && card.title_key === "check.deal_changed" && DAYS.includes(card.vars.now.kind)) return "card.dayChanged";
+  return TITLES[card.title_key];
+}
+
+/** `name`: the other side's, when it is known. */
+export function titleOf(card: AnyCard, lang: WindowLang, name?: string): string | undefined {
+  const key = titleKeyOf(card);
+  if (key === "card.madeClear") return name ? word(key, lang, { name: own(name) }) : word("card.madeClearThem", lang);
+  return key && word(key, lang);
+}
+
+/** Words that come from outside (a name, a quote) keep their own direction inside the sentence. */
+const own = (text: string) => `\u2068${text}\u2069`;
+const named = (names: Names | undefined, lang: WindowLang) => (names?.[lang] ? own(names[lang]) : undefined);
+
+export function topicsText(topics: readonly Topic[] | undefined, lang: WindowLang): string | undefined {
+  const names = (topics ?? []).flatMap((topic) => named(topic.names, lang) ?? []);
+  return names.length ? new Intl.ListFormat(lang, { type: "conjunction" }).format(names) : undefined;
+}
+
+/** Shorter than the calendar's own name, as people say it and as the design writes it. */
+const COUNTRY: Record<string, Partial<Record<WindowLang, string>>> = { SA: { ar: "السعودية" }, AE: { en: "the UAE", ar: "الإمارات" }, GB: { en: "the UK" }, US: { en: "the US" } };
+export function countryText(code: string, lang: WindowLang): string | undefined {
+  if (!/^[A-Z]{2}$/.test(code)) return undefined;
+  return COUNTRY[code]?.[lang] ?? new Intl.DisplayNames(lang, { type: "region", fallback: "none" }).of(code);
+}
+
+/** The word filled in, or nothing when one of its places has nothing to say. */
+function filled(key: WordKey, lang: WindowLang, fill: Record<string, string | undefined>): string | undefined {
+  return Object.values(fill).every(Boolean) ? word(key, lang, fill as Record<string, string>) : undefined;
+}
+
+export interface Around {
+  /** The other side's name. */
+  name?: string;
+  /** Check 7: what was heard, from the fact of the line ("15%", "50%"). */
+  readings?: readonly string[];
+}
+
+/** The one sentence of a card. `undefined`: the title says it all, or the card keeps its content to itself. */
+export function sentenceOf(card: AnyCard, lang: WindowLang, { name, readings = [] }: Around = {}): string | undefined {
+  if (isHidden(card)) return undefined;
+  const value = (v: CardValue | undefined) => v && valueText(v, lang);
+  switch (card.check) {
+    case 1: {
+      const { agreed, now, now_for, difference } = card.vars;
+      if (difference && agreed.kind === "amount" && now.kind === "amount" && agreed.value !== now.value) return filled(now.value < agreed.value ? "card.less" : "card.more", lang, { value: value(difference) });
+      return (now.kind === "amount" ? filled("card.covers", lang, { value: value(now), topics: topicsText(now_for, lang) }) : undefined) ?? filled("card.wasNow", lang, { before: value(agreed), now: value(now) });
+    }
+    case 2: {
+      const changed = filled("card.wasNow", lang, { before: value(card.vars.before), now: value(card.vars.now) });
+      const topic = named(card.topic?.names, lang);
+      return changed && topic ? `${topic}: ${lang === "en" ? changed.charAt(0).toLowerCase() + changed.slice(1) : changed}` : changed;
+    }
+    case 3: {
+      const part = named(card.vars.part.names, lang);
+      return filled("card.extraPrice", lang, { part, value: value(card.vars.own_price) }) ?? filled("card.extra", lang, { part });
+    }
+    case 4: {
+      const { date, country: code, reason, holiday } = card.vars;
+      const [day, country] = [dayText(date, lang), countryText(code, lang)];
+      if (reason === "weekend") return filled("card.weekend", lang, { day, country });
+      return filled("card.holidayNamed", lang, { day, country, holiday: named(holiday, lang) }) ?? filled("card.holiday", lang, { day, country });
+    }
+    case 5: {
+      const { by, what, due } = card.vars;
+      const promise = { what: named(what, lang), day: dayText(due, lang) };
+      return by === "me" ? filled("card.youPromised", lang, promise) : filled("card.theyPromised", lang, { ...promise, name: name ? own(name) : word("before.they", lang) });
+    }
+    case 6: {
+      const { op, limit, now } = card.vars;
+      return op === "never" ? filled("card.ruleNever", lang, { value: value(now) }) : filled(op === "at_least" ? "card.ruleAtLeast" : "card.ruleAtMost", lang, { value: value(limit) });
+    }
+    case 7:
+      return readings.length === 2 ? word("card.wasIt", lang, { a: readings[0], b: readings[1] }) : word("card.unclear", lang);
+    case 8: {
+      const { said, clock, number } = card.vars;
+      if (clock) return filled("card.clock", lang, { said: said && own(said), mine: timeText(clock.me.time, lang), here: clock.me.city && own(clock.me.city), theirs: timeText(clock.them.time, lang), there: clock.them.city && own(clock.them.city) });
+      return number === undefined ? undefined : filled("card.number", lang, { said: said && own(said), value: valueText({ kind: "number", value: number }, lang) });
+    }
+    default:
+      return undefined;
+  }
+}
+
+/** A second, quieter sentence. */
+export function noteOf(card: AnyCard, lang: WindowLang): string | undefined {
+  if (isHidden(card)) return undefined;
+  if (card.check === 4) return card.vars.days?.length ? undefined : filled("card.better", lang, { day: card.vars.better && dayText(card.vars.better, lang) });
+  if (card.check !== 5) return undefined;
+  const { new_due, times } = card.vars;
+  const parts = [filled("card.newDay", lang, { day: new_due && dayText(new_due, lang) }), times && times > 1 ? word("card.times", lang, { count: times }) : undefined];
+  return parts.filter(Boolean).join(" · ") || undefined;
+}
+
+export interface Side {
+  label: string;
+  value: string;
+  /** "Separate price": letters at a number's size would push the sentence away. */
+  words: boolean;
+  under?: string;
+}
+
+/** The two values that stand one over the other: what it was, and what it is now. */
+export function pairOf(card: AnyCard, lang: WindowLang): readonly [Side, Side] | undefined {
+  if (isHidden(card)) return undefined;
+  const pair = (label: WordKey, was: CardValue | undefined, now: CardValue, under: readonly [string?, string?] = []): readonly [Side, Side] | undefined => {
+    const [before, after] = [was && valueText(was, lang), valueText(now, lang)];
+    const side = (name: WordKey, value: string, below?: string): Side => ({ label: word(name, lang), value, words: !/^\p{Nd}/u.test(value) || value.length > 12, under: below });
+    return before && after ? [side(label, before, under[0]), side("W.now", after, under[1])] : undefined;
+  };
+  switch (card.check) {
+    case 1:
+      return pair("W.agreed", card.vars.agreed, card.vars.now, [topicsText(card.vars.agreed_for ?? (card.topic && [card.topic]), lang), topicsText(card.vars.now_for ?? (card.topic && [card.topic]), lang)]);
+    case 2:
+      return pair("card.before", card.vars.before, card.vars.now);
+    case 6:
+      return card.vars.limit && pair(card.vars.op === "at_most" ? "card.atMost" : "card.atLeast", card.vars.limit, card.vars.now);
+    default:
+      return undefined;
+  }
+}
+
+/** "2026-12-01T15:12:00+03:00": the day and the time where it was said, as it stands there. */
+function whenText(at: string | undefined, lang: WindowLang, withTime = false): string | undefined {
+  const parts = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/.exec(at ?? "");
+  const day = parts && dayText(parts[1], lang, { short: true, year: true });
+  if (!parts || !day) return undefined;
+  const time = withTime && timeText(parts[2], lang);
+  return time ? `${day}${lang === "en" ? "," : "،"} ${time}` : day;
+}
+const minuteText = (ms: number) => `${Math.floor(ms / 60_000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, "0")}`;
+/** Only the name of the site: the rest of an address can say anything. */
+function siteOf(url: string): string | undefined {
+  try {
+    const { protocol, hostname } = new URL(url);
+    return protocol === "https:" || protocol === "http:" ? hostname.replace(/^www\./, "") : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export interface ProofText {
+  icon: "phone" | "clock" | "doc" | "calendar" | "globe" | "person" | "lock";
+  /** What was said or written, in its own language and in quotes; a calendar's day stands without them. */
+  quote?: { text: string; lang: string };
+  /** Where it is from, in the window's language. */
+  source?: string;
+}
+
+const quoted = (text: string) => `“${text}”`;
+
+/** `undefined`: a proof of a kind this version does not know. */
+export function proofText(proof: Proof, lang: WindowLang): ProofText | undefined {
+  switch (proof.kind) {
+    case "this_call":
+      return { icon: "clock", quote: { text: quoted(proof.quote), lang: proof.quote_lang }, source: word("proof.thisCall", lang, { minute: minuteText(proof.start_ms) }) };
+    case "call":
+    case "voice_note": {
+      const [when, minute] = [whenText(proof.at, lang, true), minuteText(proof.start_ms)];
+      const source = [word(proof.kind === "call" ? "proof.call" : "proof.voiceNote", lang), when, word("proof.minute", lang, { minute })];
+      return { icon: "phone", quote: { text: quoted(proof.quote), lang: proof.quote_lang }, source: source.filter(Boolean).join(" · ") };
+    }
+    case "document":
+      return { icon: "doc", quote: { text: quoted(proof.quote), lang: proof.quote_lang }, source: proof.page === undefined ? own(proof.name) : `${own(proof.name)} · ${word("proof.page", lang, { page: proof.page })}` };
+    case "rule":
+      return { icon: "lock", quote: { text: quoted(proof.text), lang: "" }, source: word("proof.rule", lang) };
+    case "calendar": {
+      const about = [proof.names?.[lang], dayText(proof.date, lang)].filter(Boolean).join(" · ");
+      return { icon: "calendar", quote: about ? { text: about, lang } : undefined, source: own(proof.source) };
+    }
+    case "web":
+      return { icon: "globe", quote: { text: quoted(proof.quote), lang: "" }, source: [siteOf(proof.url), filled("proof.checked", lang, { when: whenText(proof.checked_at, lang) })].filter(Boolean).join(" · ") || undefined };
+    case "user":
+      return { icon: "person", quote: { text: quoted(proof.text), lang: "" }, source: [word("proof.you", lang), whenText(proof.at, lang)].filter(Boolean).join(" · ") };
+    default:
+      return undefined;
+  }
+}
