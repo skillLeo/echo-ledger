@@ -17,7 +17,7 @@ use desktop_lib::audio::platform::{OutputDevice, OutputForm};
 use desktop_lib::audio::play::clip::{Clip, FADE_MS, MAX_MS};
 use desktop_lib::audio::play::fill::{Order, Voice, fill};
 use desktop_lib::audio::play::gate::{certain, gate};
-use desktop_lib::audio::play::{self, End, Facts, Headphones, Output, Player, Why, run};
+use desktop_lib::audio::play::{self, Answers, End, Facts, Headphones, Output, Player, Why, answers, run};
 use desktop_lib::audio::types::TARGET_RATE;
 
 const RATE: usize = TARGET_RATE as usize;
@@ -32,11 +32,32 @@ fn facts(output: Option<OutputDevice>) -> Facts {
     Facts { output, combined: false, whole_system: false, left_out: true }
 }
 
+/// Nobody was asked anything yet.
+fn certain_only() -> Headphones {
+    Headphones::Certain(Answers::default())
+}
+
+fn answered(device: &str, headset: bool) -> Headphones {
+    Headphones::Certain(Answers::default().with(device, headset))
+}
+
+/// Only the person can say what these are.
+fn to_ask() -> [OutputDevice; 6] {
+    [
+        // A headphone jack, on a Mac and on Windows: desk speakers go into it too.
+        device("External Headphones", false, OutputForm::Headphones),
+        device("Headphones (Realtek(R) Audio)", false, OutputForm::Headphones),
+        // The headphones hint takes these for headphones: any Bluetooth device it doesn't know.
+        device("WH-1000XM4", true, OutputForm::Unknown),
+        device("Living Room", true, OutputForm::Unknown),
+        device("Car Hands-Free", true, OutputForm::Unknown),
+        device("USB Audio Device", false, OutputForm::Unknown),
+    ]
+}
+
 #[test]
 fn headphones_are_certain_by_what_the_system_says_or_by_their_own_name() {
     let worn = [
-        device("External Headphones", false, OutputForm::Headphones),
-        device("Realtek(R) Audio", false, OutputForm::Headphones),
         device("Headphones (WH-1000XM4 Stereo)", true, OutputForm::Headphones),
         device("Sara's AirPods Pro", true, OutputForm::Unknown),
         device("USB Headset", false, OutputForm::Unknown),
@@ -45,38 +66,76 @@ fn headphones_are_certain_by_what_the_system_says_or_by_their_own_name() {
     ];
     for output in worn {
         assert!(certain(&output), "{output:?}");
-        assert_eq!(gate(&facts(Some(output)), Headphones::Certain), Ok(()));
+        assert_eq!(gate(&facts(Some(output)), &certain_only()), Ok(()));
     }
+}
+
+#[test]
+fn what_only_the_person_can_say_plays_after_their_answer_and_never_before() {
+    for output in to_ask() {
+        let (now, name) = (facts(Some(output.clone())), output.name.as_str());
+        assert!(!certain(&output), "{output:?}");
+        assert_eq!(gate(&now, &certain_only()), Err(Why::Ask), "{output:?}");
+        assert_eq!(gate(&now, &answered("another device", true)), Err(Why::Ask), "{output:?}: one answer is for one device");
+        assert_eq!(gate(&now, &answered(name, true)), Ok(()), "{output:?}");
+        assert_eq!(gate(&now, &answered(name, false)), Err(Why::Speakers), "{output:?}");
+        // The answer is about the ears and about nothing else; and nobody is asked for a proof that could not play anyway.
+        for headphones in [certain_only(), answered(name, true)] {
+            assert_eq!(gate(&Facts { whole_system: true, ..now.clone() }, &headphones), Err(Why::WholeSystem), "{output:?}");
+            assert_eq!(gate(&Facts { left_out: false, ..now.clone() }, &headphones), Err(Why::InRecording), "{output:?}");
+            assert_eq!(gate(&Facts { combined: true, ..now.clone() }, &headphones), Err(Why::NotCertain), "{output:?}");
+        }
+    }
+    // Said to be speakers, it is none, whatever its name says.
+    assert_eq!(gate(&facts(Some(device("Sara's AirPods Pro", true, OutputForm::Unknown))), &answered("Sara's AirPods Pro", false)), Err(Why::Speakers));
 }
 
 #[test]
 fn whatever_is_not_certain_opens_as_text() {
     let unknown = [
-        // The headphones hint takes these for headphones: any Bluetooth device it doesn't know.
-        device("WH-1000XM4", true, OutputForm::Unknown),
-        device("Living Room", true, OutputForm::Unknown),
-        device("Car Hands-Free", true, OutputForm::Unknown),
-        device("USB Audio Device", false, OutputForm::Unknown),
         device("Headset Speaker", false, OutputForm::Unknown),
         // Windows' name for the call side of a Bluetooth speaker.
         device("Headset (JBL Flip 5 Hands-Free AG Audio)", true, OutputForm::Headphones),
         // One output for both: without the plug it plays into the room, and stays the same device.
         device("Speakers/Headphones (Realtek(R) Audio)", false, OutputForm::Headphones),
-        device("", false, OutputForm::Unknown),
     ];
     for output in unknown {
-        assert_eq!(gate(&facts(Some(output.clone())), Headphones::Certain), Err(Why::NotCertain), "{output:?}");
+        // No answer helps: it would be right for one moment only.
+        for headphones in [certain_only(), answered(&output.name, true)] {
+            assert_eq!(gate(&facts(Some(output.clone())), &headphones), Err(Why::NotCertain), "{output:?}");
+        }
     }
     for speakers in [device("MacBook Pro Speakers", false, OutputForm::Speakers), device("Headphones", false, OutputForm::Speakers)] {
-        assert_eq!(gate(&facts(Some(speakers)), Headphones::Certain), Err(Why::Speakers));
+        for headphones in [certain_only(), answered(&speakers.name, true)] {
+            assert_eq!(gate(&facts(Some(speakers.clone())), &headphones), Err(Why::Speakers));
+        }
     }
-    assert_eq!(gate(&facts(None), Headphones::Certain), Err(Why::NoOutput));
+    assert_eq!(gate(&facts(None), &certain_only()), Err(Why::NoOutput));
+}
+
+#[test]
+fn an_answer_is_kept_for_its_device_and_a_broken_file_only_asks_again() {
+    let dir = tempfile::tempdir().unwrap();
+    assert_eq!(Answers::read(dir.path()), Answers::default());
+    answers::keep(dir.path(), "External Headphones", true).unwrap();
+    answers::keep(dir.path(), "Living Room", true).unwrap();
+    answers::keep(dir.path(), "Living Room", false).unwrap();
+    let kept = Answers::read(dir.path());
+    assert_eq!(kept.all().collect::<Vec<_>>(), [("External Headphones", true), ("Living Room", false)]);
+    assert_eq!((kept.of("Living Room"), kept.of("living room")), (Some(false), None));
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1, "nothing beside the file stays");
+    for broken in ["", "{", "[]", r#"{"External Headphones": "yes"}"#] {
+        std::fs::write(dir.path().join(answers::FILE), broken).unwrap();
+        assert_eq!(Answers::read(dir.path()), Answers::default(), "{broken}");
+    }
+    answers::keep(dir.path(), "External Headphones", true).unwrap();
+    assert_eq!(Answers::read(dir.path()).of("External Headphones"), Some(true));
 }
 
 #[test]
 fn a_recording_that_would_take_the_proof_in_stops_it_whatever_is_on_the_ears() {
     let worn = facts(Some(device("AirPods", true, OutputForm::Unknown)));
-    for headphones in [Headphones::Certain, Headphones::Vouched] {
+    for headphones in &[certain_only(), Headphones::Vouched] {
         assert_eq!(gate(&worn, headphones), Ok(()));
         // Windows 10, or a recording that fell back to everything this computer plays.
         assert_eq!(gate(&Facts { whole_system: true, ..worn.clone() }, headphones), Err(Why::WholeSystem));
@@ -85,10 +144,10 @@ fn a_recording_that_would_take_the_proof_in_stops_it_whatever_is_on_the_ears() {
         assert_eq!(gate(&Facts { output: None, ..worn.clone() }, headphones), Err(Why::NoOutput));
     }
     // A multi-output device hands the sound on, whatever it is called.
-    assert_eq!(gate(&Facts { combined: true, ..worn.clone() }, Headphones::Certain), Err(Why::NotCertain));
+    assert_eq!(gate(&Facts { combined: true, ..worn.clone() }, &certain_only()), Err(Why::NotCertain));
     // The measuring test may take the person's word for the headphones, and for nothing else.
     let speakers = facts(Some(device("MacBook Pro Speakers", false, OutputForm::Speakers)));
-    assert_eq!(gate(&speakers, Headphones::Vouched), Ok(()));
+    assert_eq!(gate(&speakers, &Headphones::Vouched), Ok(()));
 }
 
 // ---- The piece ---------------------------------------------------------------------------------------------------
@@ -322,22 +381,22 @@ fn clip() -> Clip {
 fn a_proof_ends_in_one_of_three_ways_and_leaves_the_device_closed() {
     let go = AtomicBool::new(false);
     let (mut output, log) = pretend(&[Ok(false), Ok(false), Ok(true)]);
-    assert_eq!(run(&mut output, &clip(), Headphones::Certain, &go), End::Finished);
+    assert_eq!(run(&mut output, &clip(), certain_only(), &go), End::Finished);
     assert_eq!(*log.lock().unwrap(), ["open", "closed"]);
     // The headset is pulled out in the middle: silence at once, never a fade into the room.
     let (mut output, log) = pretend(&[Ok(false), Err(Why::Changed)]);
-    assert_eq!(run(&mut output, &clip(), Headphones::Certain, &go), End::TextOnly(Why::Changed));
+    assert_eq!(run(&mut output, &clip(), certain_only(), &go), End::TextOnly(Why::Changed));
     assert_eq!(*log.lock().unwrap(), ["open", "closed"]);
     // An output that doesn't open.
     let (mut output, log) = pretend(&[]);
     output.opens = Err("busy".into());
-    assert_eq!(run(&mut output, &clip(), Headphones::Certain, &go), End::TextOnly(Why::NoSound));
+    assert_eq!(run(&mut output, &clip(), certain_only(), &go), End::TextOnly(Why::NoSound));
     assert_eq!(*log.lock().unwrap(), ["open", "closed"]);
     // The gate says no, or it was stopped before it began: the device is never touched.
     let (mut output, log) = pretend(&[]);
     output.facts.output = Some(device("MacBook Pro Speakers", false, OutputForm::Speakers));
-    assert_eq!(run(&mut output, &clip(), Headphones::Certain, &go), End::TextOnly(Why::Speakers));
-    assert_eq!(run(&mut output, &clip(), Headphones::Certain, &AtomicBool::new(true)), End::Stopped);
+    assert_eq!(run(&mut output, &clip(), certain_only(), &go), End::TextOnly(Why::Speakers));
+    assert_eq!(run(&mut output, &clip(), certain_only(), &AtomicBool::new(true)), End::Stopped);
     assert!(log.lock().unwrap().is_empty());
 }
 
@@ -359,7 +418,7 @@ fn a_new_proof_stops_the_one_before_and_each_says_once_how_it_ended() {
     let player = Player::new();
     let ends = Arc::new(Mutex::new(Vec::new()));
     let (first, first_log) = pretend(&[]);
-    player.play_on(move || first, clip(), Headphones::Certain, told(&ends, 1));
+    player.play_on(move || first, clip(), certain_only(), told(&ends, 1));
     wait_until(|| !first_log.lock().unwrap().is_empty());
     let (second, second_log) = pretend(&[]);
     let before = first_log.clone();
@@ -368,7 +427,7 @@ fn a_new_proof_stops_the_one_before_and_each_says_once_how_it_ended() {
         assert_eq!(*before.lock().unwrap(), ["open", "closed softly"]);
         second
     };
-    player.play_on(make, clip(), Headphones::Certain, told(&ends, 2));
+    player.play_on(make, clip(), certain_only(), told(&ends, 2));
     wait_until(|| !second_log.lock().unwrap().is_empty());
     assert_eq!(*ends.lock().unwrap(), [(1, End::Stopped)]);
     player.stop();
@@ -400,12 +459,12 @@ fn an_output_that_breaks_is_told_as_no_sound() {
     let player = Player::new();
     let ends = Arc::new(Mutex::new(Vec::new()));
     let told = ends.clone();
-    player.play_on(|| Breaks, clip(), Headphones::Certain, move |end| told.lock().unwrap().push(end));
+    player.play_on(|| Breaks, clip(), certain_only(), move |end| told.lock().unwrap().push(end));
     wait_until(|| !ends.lock().unwrap().is_empty());
     // The next one plays all the same.
     let told = ends.clone();
     let (second, _) = pretend(&[Ok(true)]);
-    player.play_on(move || second, clip(), Headphones::Certain, move |end| told.lock().unwrap().push(end));
+    player.play_on(move || second, clip(), certain_only(), move |end| told.lock().unwrap().push(end));
     wait_until(|| ends.lock().unwrap().len() == 2);
     assert_eq!(*ends.lock().unwrap(), [End::TextOnly(Why::NoSound), End::Finished]);
 }
@@ -415,11 +474,11 @@ fn the_end_of_one_proof_may_start_the_next() {
     static PLAYER: Player = Player::new();
     static ENDED: AtomicUsize = AtomicUsize::new(0);
     let (first, _) = pretend(&[Ok(true)]);
-    PLAYER.play_on(move || first, clip(), Headphones::Certain, |end| {
+    PLAYER.play_on(move || first, clip(), certain_only(), |end| {
         assert_eq!(end, End::Finished);
         ENDED.fetch_add(1, Ordering::SeqCst);
         let (second, _) = pretend(&[Ok(true)]);
-        PLAYER.play_on(move || second, clip(), Headphones::Certain, |end| {
+        PLAYER.play_on(move || second, clip(), certain_only(), |end| {
             assert_eq!(end, End::Finished);
             ENDED.fetch_add(1, Ordering::SeqCst);
         });
@@ -816,9 +875,9 @@ mod measure {
         // Refused before anything opens.
         assert!(!app_runs(), "NOT MEASURED: EchoLedger is running and may be recording a call. Quit it first.");
         assert!(!platform::others_playing(), "NOT MEASURED: another app is playing sound. Stop it first.");
-        let headphones = if asked(ANY_OUTPUT_ENV) { Headphones::Vouched } else { Headphones::Certain };
+        let headphones = if asked(ANY_OUTPUT_ENV) { Headphones::Vouched } else { certain_only() };
         let now = Facts { left_out: true, ..play::facts() };
-        if let Err(why) = gate(&now, headphones) {
+        if let Err(why) = gate(&now, &headphones) {
             panic!("NOT MEASURED: the output is not certainly headphones, so nothing plays ({why:?}). {ANY_OUTPUT_ENV}=1 plays all the same, except on Windows 10.");
         }
         #[cfg(windows)]
