@@ -3927,5 +3927,8 @@
     "Delete selected keyterms": "منتخب اہم الفاظ حذف کریں",
     "Keyterm cannot be empty.": "اہم لفظ خالی نہیں ہو سکتا۔",
     "Keep keyterms to 50 characters or fewer.": "اہم لفظ زیادہ سے زیادہ 50 حروف کا رکھیں۔",
-    "Keep keyterms to 5 words or fewer.": "اہم لفظ میں زیادہ سے زیادہ 5 الفاظ رکھیں۔"
+    "Keep keyterms to 5 words or fewer.": "اہم لفظ میں زیادہ سے زیادہ 5 الفاظ رکھیں۔",
+    "It came with a request message and stays with it in Submissions. Only the copy in this project is deleted.": "یہ درخواست کے لنک سے آئے پیغام کے ساتھ آئی تھی اور موصول پیغامات میں اسی کے ساتھ رہتی ہے۔ صرف اس پروجیکٹ والی کاپی حذف ہوتی ہے۔",
+    "The message is in Trash.": "پیغام ردی میں ہے۔",
+    "What came with request messages stays in Submissions.": "جو کچھ درخواست کے لنک سے آئے پیغامات کے ساتھ آیا، وہ موصول پیغامات میں رہتا ہے۔"
 }

@@ -10,10 +10,12 @@ use App\Models\Client;
 use App\Models\Device;
 use App\Models\DevicePairingCode;
 use App\Models\RequestLink;
+use App\Models\RequestSubmission;
 use App\Models\RequestUpload;
 use App\Models\Scopes\WorkspaceScope;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Services\ActivityFeed;
 use App\Services\Assist\AssistPrepWork;
 use App\Services\AuditLog;
 use App\Services\Entitlements\PaymentProofs;
@@ -82,6 +84,9 @@ final class WorkspaceEraser
             RequestUpload::query()->where('request_link_id', $link->id)->where('status', 'uploading')->get()
                 ->each(fn (RequestUpload $upload) => $this->requestLinks->abandon($upload));
             $this->requestLinks->eraseHeld($link);
+            // Its submissions go with it; the bell's items about them (their titles have the senders' names) are the maker's.
+            RequestSubmission::acrossPeople()->where('request_link_id', $link->id)->pluck('id')->chunk(500)->each(fn ($ids) => User::query()->find($link->user_id)
+                ?->notifications()->whereIn('dedupe_key', $ids->map(fn (string $id): string => ActivityFeed::REQUEST_RECEIVED.':'.$id)->all())->delete());
             $link->delete();
         });
         Device::query()->withoutGlobalScopes()->where('workspace_id', $id)->get()->each(fn (Device $device) => $device->delete());

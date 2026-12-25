@@ -27,7 +27,7 @@ final class FileRequestSubmissionJob implements ShouldBeUnique, ShouldQueue
     /** @var list<int> */
     public array $backoff = [60, 600];
 
-    /** When it was queued (unix seconds): a retry leaves alone what changed after (RequestSubmissionFiling::file). */
+    /** When it was queued (unix seconds): a run again leaves alone what changed after (RequestSubmissionFiling::file). */
     public readonly int $queuedAt;
 
     /** [$only]: that part alone (one put back), so a part its maker moved back to the submission stays there. */
@@ -45,7 +45,10 @@ final class FileRequestSubmissionJob implements ShouldBeUnique, ShouldQueue
     {
         $submission = RequestSubmission::acrossPeople()->find($this->submissionId);
         if ($submission instanceof RequestSubmission) {
-            $filing->file($submission, $this->only, since: $this->attempts() > 1 ? Carbon::createFromTimestamp($this->queuedAt) : null);
+            // The queue's retry; or, long after, a failed job started again by hand, whose tries count from one.
+            $queued = Carbon::createFromTimestamp($this->queuedAt);
+            $again = $this->attempts() > 1 || $queued->lt(now()->subMinutes(RequestSubmissionFiling::FILING_MINUTES));
+            $filing->file($submission, $this->only, since: $again ? $queued : null);
         }
     }
 }
