@@ -22,9 +22,9 @@ use std::mem;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
-use madad_checks::{Checks, Out, Step, Tap};
+use madad_checks::{Checks, Out, Said, Step, Tap};
 use madad_record::input::{Away, Command, Reason};
-use madad_record::record::{self, CallState, Line};
+use madad_record::record::{self, Agreed, CallState, Line};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -42,6 +42,10 @@ use crate::provider::anthropic;
 
 /// The newest ends of cards that a new connection is told again.
 const MOST_GONE: usize = 64;
+/// The kinds of question that write something our user can say, or answer what they ask.
+const WRITERS: [&str; 3] = ["sentence", "short_reply", "answer"];
+/// A US cent in millionths of a dollar.
+const CENT: u64 = 10_000;
 /// The app says that the pack changed as often as it likes. The server is asked for it this seldom.
 const PACK_EVERY: Duration = Duration::from_secs(2);
 
@@ -97,6 +101,23 @@ pub(crate) enum Say<'a> {
     Gone { id: String, reason: Reason },
 }
 
+/// For the agreement of this call: what the sides said for the topics of the open file, in the order it happened.
+#[allow(clippy::large_enum_variant, reason = "only a few of them exist at a time")]
+#[allow(dead_code, reason = "the agreement of the call reads them")]
+pub(crate) enum News {
+    Said(Said),
+    /// Nothing of the line with this id counts any more.
+    Unsaid(String),
+}
+
+/// What the open file knows of a topic before anybody speaks.
+#[allow(dead_code, reason = "the agreement of the call reads it")]
+pub(crate) struct Point {
+    pub topic: record::Topic,
+    /// What both sides said yes to.
+    pub deal: Option<record::Deal>,
+}
+
 struct OpenCard {
     id: String,
     /// Whose file it was made from.
@@ -122,8 +143,14 @@ pub(crate) struct CallChecks {
     kit: Arc<Kit>,
     whose: Whose,
     door: Door,
+    money: Money,
+    kinds: Kinds,
     /// The ticket allows them.
     allowed: bool,
+    /// The ticket allows sentences.
+    may_write: bool,
+    /// What the app believes: whether somebody can write a sentence.
+    told_can_write: bool,
     /// The newest `call.state`, and where the recording was.
     state: Option<(CallState, u64)>,
     /// Whose file is open.
@@ -135,6 +162,9 @@ pub(crate) struct CallChecks {
     open: Vec<OpenCard>,
     gone: VecDeque<(String, Reason)>,
     say: VecDeque<Word>,
+    news: Vec<News>,
+    /// Of a pack that nobody asked for yet.
+    points: Option<Vec<Point>>,
     /// Messages that hold a line or a state nobody could read.
     unread: u32,
 }
@@ -146,6 +176,8 @@ struct AskedPack {
     on_its_way: bool,
     /// When the server was asked last.
     asked: Option<Instant>,
+    /// The newest pack of this file that came.
+    version: Option<u64>,
 }
 
 /// Numbers only.
@@ -167,12 +199,16 @@ struct Envelope<'m> {
 
 impl CallChecks {
     pub fn new(kit: Arc<Kit>, whose: Whose, money: Money, kinds: Kinds) -> Self {
-        let door = Door::new(kit.asks.clone(), kit.rooms.clone(), money, kinds);
+        let door = Door::new(kit.asks.clone(), kit.rooms.clone(), money.clone(), kinds.clone());
         CallChecks {
             kit,
             whose,
             door,
+            money,
+            kinds,
             allowed: false,
+            may_write: false,
+            told_can_write: true,
             state: None,
             file_id: None,
             checks: Checks::new(),
@@ -181,6 +217,8 @@ impl CallChecks {
             open: Vec::new(),
             gone: VecDeque::new(),
             say: VecDeque::new(),
+            news: Vec::new(),
+            points: None,
             unread: 0,
         }
     }
@@ -196,6 +234,8 @@ impl CallChecks {
         self.open.clear();
         self.gone.clear();
         self.say.clear();
+        self.news.clear();
+        self.points = None;
     }
 
     /// Whether the newest ticket allows them. Without that they know nothing, and what they have shown goes.
@@ -206,6 +246,8 @@ impl CallChecks {
         self.over();
         self.checks = Checks::new();
         self.looks = None;
+        self.news.clear();
+        (self.points, self.pack.version) = (None, None);
         for card in mem::take(&mut self.open) {
             self.goes(card.id, Reason::Expired);
         }
@@ -213,11 +255,18 @@ impl CallChecks {
         self.tell_state();
     }
 
+    /// Whether the newest ticket allows sentences.
+    pub fn allow_sentences(&mut self, allowed: bool) {
+        self.may_write = allowed;
+    }
+
     /// Every step of [`crate::hearing::file::CallFile::steps`]: whose file is open now.
     pub fn file(&mut self, file_id: Option<&str>) {
         self.file_id = file_id.map(str::to_owned);
+        self.news.clear();
         // What was asked for the old one has been stopped.
-        (self.pack.wanted, self.pack.on_its_way) = (file_id.is_some(), false);
+        self.pack = AskedPack { wanted: file_id.is_some(), on_its_way: false, asked: self.pack.asked, version: None };
+        self.points = None;
         self.tell_state();
     }
 
@@ -322,7 +371,7 @@ impl CallChecks {
         let server = self.kit.server.get()?.clone();
         // A file that was just opened does not wait.
         let after = self.pack.asked.map_or(Duration::ZERO, |asked| (asked + PACK_EVERY).saturating_duration_since(now));
-        self.pack = AskedPack { wanted: false, on_its_way: true, asked: Some(now + after) };
+        self.pack = AskedPack { wanted: false, on_its_way: true, asked: Some(now + after), version: self.pack.version };
         Some(pack::fetch(server, self.whose.clone(), file_id, after))
     }
 
@@ -330,6 +379,10 @@ impl CallChecks {
     pub fn brought(&mut self, brought: Brought) -> bool {
         self.pack.on_its_way = false;
         if let Brought::Pack(pack) = brought {
+            if self.pack.version.is_none_or(|version| version < pack.version()) {
+                self.pack.version = Some(pack.version());
+                self.points = Some(pack.points().map(|(topic, deal)| Point { topic, deal }).collect());
+            }
             let out = self.checks.pack(self.checks.pick(), *pack);
             self.take(out);
             return true;
@@ -350,6 +403,27 @@ impl CallChecks {
         self.take(out);
     }
 
+    // ---- the agreement of this call
+
+    /// What the sides said since the last time, for whoever asks after every step of the call. After a change of the file there is nothing of the old one in it.
+    #[allow(dead_code, reason = "the agreement of the call asks for them")]
+    pub fn news(&mut self) -> Vec<News> {
+        mem::take(&mut self.news)
+    }
+
+    /// The points of the open file, once for each new pack of it.
+    #[allow(dead_code, reason = "the agreement of the call asks for them")]
+    pub fn points(&mut self) -> Option<Vec<Point>> {
+        self.points.take()
+    }
+
+    /// The deal of this call as it stands now, by both sides' yes in this relay and never by the app's word. From here on a number is compared with it. One of another file changes nothing.
+    #[allow(dead_code, reason = "the agreement of the call gives it")]
+    pub fn deal(&mut self, agreed: &Agreed) {
+        let out = self.checks.deal(agreed);
+        self.take(out);
+    }
+
     // ---- what our user sees
 
     fn take(&mut self, out: Vec<Out>) {
@@ -364,8 +438,8 @@ impl CallChecks {
                     self.say.push_back(Word::Card(id));
                 }
                 Out::Gone(Away { id, reason }) => self.goes(id, reason),
-                // For the agreement of this call.
-                Out::Said(_) | Out::Unsaid(_) => {}
+                Out::Said(said) => self.news.push(News::Said(said)),
+                Out::Unsaid(line_id) => self.news.push(News::Unsaid(line_id)),
             }
         }
         if let Some(looks) = &mut self.looks {
@@ -385,6 +459,30 @@ impl CallChecks {
     fn forget_card(&mut self, id: &str) {
         self.open.retain(|open| open.id != id);
         self.say.retain(|word| word.id() != id);
+    }
+
+    /// Whether a question for a sentence can have an answer now: the ticket allows it, the server gives the key and names a
+    /// kind that writes, and there is money for it. A company that is busy for a moment does not count.
+    fn can_write(&self) -> bool {
+        if !self.may_write || self.kit.key.get().is_none() || self.money.is_used_up() {
+            return false;
+        }
+        let asks = self.kit.asks.get();
+        WRITERS.iter().any(|kind| {
+            let (sent, micros) = self.kinds.used(kind);
+            asks.get(*kind).is_some_and(|row| !row.models.is_empty() && sent < row.most_asks && micros < row.most_cents.saturating_mul(CENT))
+        })
+    }
+
+    /// For the first message of a connection: whether somebody can write a sentence.
+    pub fn sentences(&mut self) -> bool {
+        self.told_can_write = self.can_write();
+        self.told_can_write
+    }
+
+    /// The same, only when it is not what the app was told last.
+    pub fn sentences_changed(&mut self) -> Option<bool> {
+        (self.can_write() != self.told_can_write).then(|| self.sentences())
     }
 
     /// An app is connected: it is told the newest ends, and every card that is open.
@@ -442,4 +540,130 @@ fn read<T: DeserializeOwned>(data: &str) -> Option<T> {
 
 fn text(data: &str, at: &str) -> Option<String> {
     read::<Value>(data)?.pointer(at)?.as_str().map(str::to_owned)
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    fn whose() -> Whose {
+        Whose { call: "c-1".into(), person: "31".into(), workspace: "12".into() }
+    }
+
+    /// A call with the file of an invented person open, in which the website costs 5,000.
+    fn with_james() -> CallChecks {
+        let kit = Arc::new(Kit::new(Arc::new(Shared::new(RelayConfig::built_in()))));
+        let mut checks = CallChecks::new(kit, whose(), Money::of(50), Kinds::default());
+        checks.allow(true);
+        let state = json!({"type": "call.state", "data": {"contract": "1.3.0", "state": "live", "captions": "on", "checks": "on",
+                           "wall": "2026-12-22T11:00:00+03:00", "level": "needed", "sides": {"me": {"lang": "en"}, "them": {"lang": "en"}}}});
+        checks.message(state.to_string().as_bytes(), 0, Instant::now());
+        checks.file(Some("p_james"));
+        let pack = json!({"pack": "1.0", "version": 1, "workspace_id": 12, "user_id": 31, "file_id": "p_james", "kind": "client", "money": {"bare": "SAR", "riyal": "SAR"},
+                          "topics": [{"id": "t-website", "kind": "price", "names": {"en": "Website"}, "words": {"en": ["website"]},
+                                      "deal": {"value": {"kind": "amount", "value": 5_000, "unit": "SAR"}, "proof": [quote()]}}]});
+        assert!(checks.brought(Brought::Pack(Box::new(madad_checks::Pack::read(&pack.to_string()).ok().expect("a pack")))));
+        checks
+    }
+
+    fn quote() -> Value {
+        json!({"kind": "document", "file_id": "f_1", "name": "offer.pdf", "page": 2, "quote": "Website: 5,000 riyals", "quote_lang": "en"})
+    }
+
+    fn they_say(checks: &mut CallChecks, n: u32, riyals: u32) {
+        let (words, text) = (format!("{riyals} riyals"), format!("The website is {riyals} riyals."));
+        let from = text.find(&words).expect("it stands there");
+        let line = json!({"id": format!("them-{n}"), "side": "them", "n": n, "rev": 1, "state": "clear", "start_ms": n * 2_000, "end_ms": n * 2_000 + 1_000, "lang": "en",
+                          "ears": 2, "heard": {"text": text}, "shown": {"text": text, "from": "ear1"},
+                          "facts": [{"id": format!("them-{n}/f1"), "kind": "amount", "value": riyals, "unit": "riyal", "state": "clear", "in_shown": [from, from + words.len()]}]});
+        checks.message(json!({"type": "line.settled", "data": {"line": line}}).to_string().as_bytes(), u64::from(n) * 2_000 + 1_000, Instant::now());
+        checks.stop_asking();
+    }
+
+    fn said(checks: &mut CallChecks) -> Vec<(String, Option<Value>)> {
+        let news = checks.news().into_iter();
+        news.filter_map(|news| match news {
+            News::Said(said) => Some((said.topic.id, said.value.value)),
+            News::Unsaid(_) => None,
+        })
+        .collect()
+    }
+
+    #[test]
+    fn what_a_side_says_for_a_topic_is_handed_on_once_and_nothing_of_another_file() {
+        let mut checks = with_james();
+        they_say(&mut checks, 1, 7_000);
+        assert_eq!(said(&mut checks), [("t-website".to_owned(), Some(json!(7_000)))]);
+        assert_eq!(said(&mut checks), []);
+        // The line is taken back.
+        checks.message(json!({"type": "line.gone", "data": {"line_id": "them-1", "reason": "echo"}}).to_string().as_bytes(), 4_000, Instant::now());
+        assert!(matches!(&checks.news()[..], [News::Unsaid(id)] if id == "them-1"));
+
+        they_say(&mut checks, 2, 7_200);
+        checks.file(None);
+        checks.file(Some("p_sara"));
+        assert!(checks.news().is_empty(), "it was said for the topics of the other file");
+    }
+
+    #[test]
+    fn the_points_of_the_open_file_are_handed_on_once_for_each_newer_pack() {
+        let mut checks = with_james();
+        let points = checks.points().expect("the pack came");
+        assert_eq!(points.iter().map(|point| (point.topic.id.as_str(), point.deal.is_some())).collect::<Vec<_>>(), [("t-website", true)]);
+        assert!(checks.points().is_none());
+        let pack = |version: u32| {
+            let pack = json!({"pack": "1.0", "version": version, "file_id": "p_james", "topics": []});
+            Brought::Pack(Box::new(madad_checks::Pack::read(&pack.to_string()).ok().expect("a pack")))
+        };
+        assert!(checks.brought(pack(1)));
+        assert!(checks.points().is_none(), "not a newer one");
+        assert!(checks.brought(pack(2)));
+        assert_eq!(checks.points().map(|points| points.len()), Some(0));
+        assert!(checks.brought(pack(3)));
+        checks.file(None);
+        assert!(checks.points().is_none(), "of the old file");
+    }
+
+    #[test]
+    fn a_card_goes_when_both_sides_agree_on_its_number() {
+        let deal = |file_id: &str| {
+            let item = json!({"id": "a-1", "version": 1, "topic": {"id": "t-website", "names": {"en": "Website", "ar": "Website", "ur": "Website"}},
+                              "deal": {"value": {"kind": "amount", "value": 7_000, "unit": "SAR"}, "proof": [quote()]}});
+            serde_json::from_value::<Agreed>(json!({"state": "agreed", "file_id": file_id, "items": [item]})).expect("a deal")
+        };
+        let mut checks = with_james();
+        they_say(&mut checks, 1, 7_000);
+        assert!(matches!(checks.to_say(), Some(Say::Card(_))));
+        assert!(checks.to_say().is_none());
+        checks.deal(&deal("p_sara"));
+        assert!(checks.to_say().is_none(), "the deal of another file");
+        checks.deal(&deal("p_james"));
+        assert!(matches!(checks.to_say(), Some(Say::Gone { reason: Reason::Answered, .. })));
+        // From now on 7,000 is right.
+        they_say(&mut checks, 2, 7_000);
+        assert!(checks.to_say().is_none());
+    }
+
+    #[test]
+    fn nobody_writes_once_the_kinds_that_write_have_used_what_one_call_may_use() {
+        let model = "claude-opus-5-5";
+        let kit = Arc::new(Kit::new(Arc::new(Shared::new(RelayConfig::built_in()))));
+        kit.take_key(Some(Secret::new("made-up-key-of-the-checks")));
+        let writer = json!({"models": [model], "timeout_ms": 1_500, "most_asks": 2, "most_cents": 10});
+        let rows = json!({"engines": {}, "companies": {"anthropic": {"at_once": null, "a_minute": null, "a_day": null, "wait_seconds": 0}},
+                          "asks": {"sentence": writer}});
+        kit.take_rows(&serde_json::from_value(rows).expect("rows"));
+        let mut checks = CallChecks::new(kit, whose(), Money::of(50), Kinds::default());
+        assert_eq!(checks.sentences_changed(), Some(false), "no ticket allows it yet");
+        checks.allow_sentences(true);
+        assert_eq!(checks.sentences_changed(), Some(true));
+
+        checks.door.open("sentence", model, 20_000).expect("the first").settle(15_000, false);
+        assert_eq!(checks.sentences_changed(), None);
+        checks.door.open("sentence", model, 20_000).expect("the second").settle(15_000, false);
+        assert_eq!(checks.sentences_changed(), Some(false), "both questions of this call were sent");
+        assert_eq!(checks.sentences_changed(), None);
+    }
 }

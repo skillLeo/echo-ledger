@@ -280,6 +280,7 @@ impl Engines {
         let Rows {
             mut engines,
             companies,
+            ..
         } = rows;
         let mut said = self.said.lock().unwrap_or_else(PoisonError::into_inner);
         let mut roomy = Vec::new();

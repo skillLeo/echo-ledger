@@ -99,7 +99,7 @@ async fn give(Of(files): Of<Arc<Files>>, body: Bytes) -> Response {
     let asked: Value = serde_json::from_slice(&body).expect("JSON");
     files.asked.lock().unwrap().push(asked.clone());
     sleep(Duration::from_millis(files.takes_ms.load(Ordering::SeqCst))).await;
-    if files.faults.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |left| left.checked_sub(1)).is_ok() {
+    if files.faults.try_update(Ordering::SeqCst, Ordering::SeqCst, |left| left.checked_sub(1)).is_ok() {
         return (StatusCode::BAD_GATEWAY, "MARKQUOTE").into_response();
     }
     let pack = files.packs.lock().unwrap().get(asked["file_id"].as_str().expect("a file")).cloned();
@@ -479,6 +479,75 @@ async fn a_call_never_asks_more_than_its_money_and_its_limits_let_it() {
     }
     assert_eq!(world.model.times(), 3);
     assert!(world.bills.0.lock().unwrap().iter().all(|bill| bill.call == "c-1" && bill.kind == "first_look" && bill.how == "measured"));
+}
+
+// ---- whether somebody can write a sentence
+
+/// The kinds of the server with the one that writes, which only stands here: nobody asks it yet.
+fn with_writer(rows: &mut Value) {
+    rows["asks"]["sentence"] = json!({"models": ["claude-opus-5-5"], "timeout_ms": 1_500, "most_asks": 75, "most_cents": 130});
+}
+
+/// What the app is told of it until the relay has done all that was sent before.
+async fn told(app: &mut App<DuplexStream>) -> Vec<Value> {
+    let mut messages = app.has_read().await;
+    messages.extend(app.has_read().await);
+    messages.into_iter().filter(|message| message["type"] == "sentences").map(|message| message["state"].clone()).collect()
+}
+
+#[tokio::test]
+async fn the_app_is_told_once_each_way_whether_somebody_can_write_a_sentence() {
+    let world = World::simple().await;
+    world.switch(with_writer);
+    let mut app = world.relay.open(&james()).await.expect("a place");
+    assert_eq!(app.next().await["sentences"], Value::Null, "missing means on");
+    assert_eq!(told(&mut app).await, Vec::<Value>::new());
+
+    let (off, on) = ([json!("off")], [json!("on")]);
+    // Switched off by an admin: the first look alone writes nothing.
+    world.switch(|_| ());
+    assert_eq!(told(&mut app).await, off);
+    assert_eq!(told(&mut app).await, Vec::<Value>::new(), "once");
+    world.switch(with_writer);
+    assert_eq!(told(&mut app).await, on);
+    assert_eq!(told(&mut app).await, Vec::<Value>::new(), "once");
+    // The key is gone, and is there again.
+    world.kit.take_key(None);
+    assert_eq!(told(&mut app).await, off);
+    world.kit.take_key(Some(Secret::new(KEY)));
+    assert_eq!(told(&mut app).await, on);
+    // The company is busy for a moment: the next question may have its answer.
+    world.switch(|rows| {
+        with_writer(rows);
+        rows["companies"]["anthropic"]["wait_seconds"] = json!(30);
+    });
+    assert_eq!(told(&mut app).await, Vec::<Value>::new());
+    // The server takes the right away.
+    world.relay.calls.take_right("c-1", Until::now(9), "sentences");
+    assert_eq!(told(&mut app).await, off);
+}
+
+#[tokio::test]
+async fn a_new_connection_begins_with_whether_somebody_can_write_a_sentence() {
+    let world = World::simple().await;
+    world.switch(with_writer);
+    // The month's money is used: the server gives this call none.
+    let mut app = world.relay.open(&CallClaims { cents: Some(0), ..james() }).await.expect("a place");
+    assert_eq!(app.next().await["sentences"], "off");
+    assert_eq!(told(&mut app).await, Vec::<Value>::new());
+    drop(app);
+    sleep(Duration::from_millis(1_100)).await;
+    // There is money again.
+    let mut app = world.relay.open(&number(2, james())).await.expect("its place");
+    assert_eq!(app.next().await["sentences"], Value::Null);
+    assert_eq!(told(&mut app).await, Vec::<Value>::new());
+    drop(app);
+
+    for (call, rights, says) in [("c-2", vec!["checks"], json!("off")), ("c-3", vec!["sentences"], Value::Null)] {
+        let rights = Some(rights.into_iter().map(str::to_owned).collect());
+        let mut app = world.relay.open(&CallClaims { rights, sid: call.into(), ..james() }).await.expect("a place");
+        assert_eq!(app.next().await["sentences"], says);
+    }
 }
 
 // ---- whose file

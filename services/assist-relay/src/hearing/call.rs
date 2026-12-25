@@ -485,12 +485,14 @@ impl Call {
         self.take_ticket(claims, now);
         self.checks.say_again();
         let (rights, sound) = (self.claims.allowed(), self.claims.allows_sound());
+        let sentences = (!self.checks.sentences()).then_some("off");
         self.send(
             Reply::Ready {
                 call: self.record.as_deref(),
                 resumed,
                 rights,
                 sound,
+                sentences,
             }
             .text(),
         )
@@ -511,6 +513,8 @@ impl Call {
             self.file_changed();
         }
         self.checks.allow(self.claims.allows(Right::Checks));
+        self.checks
+            .allow_sentences(self.claims.allows(Right::Sentences));
         let left = self
             .claims
             .exp
@@ -589,6 +593,13 @@ impl Call {
     async fn go_on_checking(&mut self) {
         if let Some(pack) = self.checks.wants_pack(Instant::now()) {
             self.file.ask(pack);
+        }
+        if self.wire.is_some()
+            && let Some(can_write) = self.checks.sentences_changed()
+        {
+            let (call, state) = (self.record.as_deref(), if can_write { "on" } else { "off" });
+            let reply = Reply::Sentences { call, state }.text();
+            self.send(reply).await;
         }
         // Nobody knows yet which record this connection is about.
         if self.named == 0 {

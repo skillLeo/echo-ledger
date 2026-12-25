@@ -763,6 +763,15 @@ pub(super) enum Reply<'a> {
         resumed: bool,
         rights: Vec<&'static str>,
         sound: bool,
+        /// `off`: nobody can write a sentence now. Missing means on.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        sentences: Option<&'static str>,
+    },
+    /// Whether somebody can write a sentence, when that changes in the middle of a connection.
+    Sentences {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        call: Option<&'a str>,
+        state: &'static str,
     },
     /// What one part found for one line. `text` is what it was made from: a result for other words is dropped.
     Result {
