@@ -136,7 +136,7 @@ it('goes the whole way: agreed in a call, sent, opened, yes, shown, a second ver
     $told = wayApp($w, 'GET', $first)->json('data');
     expect($told['first_yes'])->toBeNull()
         ->and($told['answers'][0])->toMatchArray(['version' => 2, 'answer' => 'different', 'line' => 0, 'words' => 'We said 5,500. Your rule: never above 5,500.'])
-        ->and($w['door']->counts())->toBe($known)
+        ->and($w['door']->counts())->toEqual($known)
         ->and($w['door']->deal()[$w['topic']->id]['value']['value'])->toBe(5000)
         ->and(collect($w['door']->agreements())->pluck('status', 'version')->all())->toEqual([1 => 'confirmed', 2 => 'different']);
 

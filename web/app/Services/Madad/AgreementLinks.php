@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Services\Madad;
 
 use App\Enums\WorkspaceRole;
-use App\Models\ClientAgreement;
 use App\Models\ClientAgreementAnswer;
 use App\Models\ClientAgreementLink;
 use App\Models\User;
@@ -97,14 +96,14 @@ final class AgreementLinks
     }
 
     /**
-     * A new version of an agreement was sent (ClientAgreement tells it). In an older copy of the database its links still
+     * A new version of the agreement [$firstId] was sent (null: it is the first one). In an older copy of the database its links still
      * show the version before, and a yes would go to that one's price: a restored backup takes them back, and the person
      * sends the agreement again.
      */
-    public static function newVersionSent(ClientAgreement $agreement): void
+    public static function newVersionSent(?string $firstId, int $workspaceId, int $userId): void
     {
-        if ($agreement->root_id !== null) {
-            ClientAgreementLink::acrossPeople()->where('agreement_id', $agreement->root_id)->where('workspace_id', $agreement->workspace_id)->where('user_id', $agreement->user_id)
+        if ($firstId !== null) {
+            ClientAgreementLink::acrossPeople()->where('agreement_id', $firstId)->where('workspace_id', $workspaceId)->where('user_id', $userId)
                 ->whereNull('withdrawn_at')->get()->each(static fn (ClientAgreementLink $link) => DeletionList::note('agreement_link', $link));
         }
     }

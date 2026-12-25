@@ -9,6 +9,7 @@ use App\Services\Madad\Pack\Known;
 use App\Services\Madad\TwoValues;
 use Tests\Feature\Madad\Support\MarkerSearch;
 use Tests\Feature\Security\Support\ApiClient;
+use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 
 require_once __DIR__.'/Support/after_world.php';
 
@@ -18,6 +19,8 @@ require_once __DIR__.'/Support/after_world.php';
 */
 
 uses(ApiClient::class);
+
+afterEach(fn () => Fx::cleanupDisks());
 
 /** @return array<string, int|float> what the next call takes for agreed: amount by topic */
 function factDeals(array $story): array
@@ -212,6 +215,10 @@ it('takes no answer about a fact of another topic, and none without a choice', f
 });
 
 it('leaves none of the words anywhere they can be read: activity, log, error reports, files, mails', function () {
+    // Disks of its own: other tests that run beside it keep their files in the same folders.
+    foreach (['recordings', 'local', 'public', 'downloads'] as $disk) {
+        Fx::fakeDisk($disk);
+    }
     $search = MarkerSearch::listen();
     $story = afterStory();
     $typed = 'MARKTYPED signs for us';
