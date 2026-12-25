@@ -1,8 +1,9 @@
 {{--
     A project's Overview in the redesigned Projects (projects_v2, PROJECTS_REDESIGN.md 3; the apps' ProjectOverview.tsx):
-    while its AI is on, what it is and where it stands from its own brief and memory (its goal, open questions and
-    decisions); an Ask box that asks in Ask; its five newest recordings with View all. A project with nothing in it yet
-    shows three first steps instead: Record here, Request files, Add a filing rule.
+    while its AI is on, what it is and where it stands, as the server's summary says it (PD3: its goal, open questions
+    and decisions, each line from a call linked to that moment); an Ask box that asks in Ask; its five newest recordings
+    with View all. A project with nothing in it yet shows three first steps instead: Record here, Request files, Add a
+    filing rule.
 --}}
 <div class="v2-po" data-project-overview>
     @if ($steps !== [])
@@ -32,7 +33,9 @@
     @endif
 
     @if ($summary !== null)
-        <section class="v2-po-card" aria-labelledby="po-summary" data-project-summary>
+        {{-- The server's summary (PD3, ProjectOverview): read from the brief and memory its AI keeps; its first brief
+             being written says so, and the page refreshes until it is. --}}
+        <section class="v2-po-card" aria-labelledby="po-summary" data-project-summary="{{ $summary['status'] }}">
             <h3 id="po-summary" class="v2-po-title">{{ __('Summary') }}</h3>
             @if ($summary['what'])
                 <p class="v2-po-what" dir="auto">{{ $summary['what'] }}</p>
@@ -42,11 +45,22 @@
                     <h4 class="v2-po-subtitle">{{ $label }}</h4>
                     <ul class="v2-po-lines" data-summary="{{ $key }}">
                         @foreach ($summary[$key] as $line)
-                            <li dir="auto">{{ $line }}</li>
+                            <li>
+                                <span dir="auto">{{ $line['text'] }}</span>
+                                @if ($line['day'] || $line['url'])
+                                    <span class="v2-po-line-meta">
+                                        @if ($line['day'])<time class="v2-po-muted">{{ $line['day'] }}</time>@endif
+                                        @if ($line['url'])<a class="v2-po-at" href="{{ $line['url'] }}" wire:navigate data-summary-call>{{ $line['from'] }}</a>@endif
+                                    </span>
+                                @endif
+                            </li>
                         @endforeach
                     </ul>
                 @endif
             @endforeach
+            @if ($summary['status'] === 'working' && ! $summary['what'] && $summary['open'] === [] && $summary['decisions'] === [])
+                <p class="v2-po-muted" role="status" data-summary-working>{{ __('Writing the summary. This updates by itself.') }}</p>
+            @endif
         </section>
     @endif
 
