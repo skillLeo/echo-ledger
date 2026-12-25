@@ -286,6 +286,8 @@ class Activity extends Page
             'shared_with_you' => 'heroicon-o-users',
             'missed_recording' => 'heroicon-o-phone-x-mark',
             'retention_warning' => 'heroicon-o-clock',
+            // Since 2.0.0-cc: a message through a request link, drawn as Request files and Request links are.
+            ActivityFeed::REQUEST_RECEIVED => 'heroicon-o-inbox-arrow-down',
             default => 'heroicon-o-bell',
         };
     }

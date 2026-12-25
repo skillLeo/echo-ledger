@@ -12,6 +12,7 @@ use App\Models\RequestSubmission;
 use App\Models\RequestUpload;
 use App\Services\InterfaceFlags;
 use App\Services\Sharing\RequestLinks;
+use App\Services\Sharing\RequestSubmissionNotices;
 use Filament\Facades\Filament;
 use Tests\Feature\Admin\Support\AdminTestHelpers;
 
@@ -119,6 +120,19 @@ it('shows a part\'s name in its own direction, the card\'s line muted, and a mes
         ->toContain("html[dir='rtl'] .fi-body .el-message :is(p, li, h2, h3, blockquote, td, th) { text-align: start; }")
         ->toContain('.el-submission:target { box-shadow: 0 0 0 2px var(--accent); }')
         ->toContain('.el-submission { scroll-margin-top: calc(56px + var(--space-4)); }');
+});
+
+it('draws a request\'s Activity item as Request files, not as the plain bell', function () {
+    app(RequestSubmissionNotices::class)->received(consoleSubmission($this, $this->project));
+    $drawing = fn (string $icon): string => preg_match('/ d="([^"]+)"/', svg($icon)->toHtml(), $m) ? $m[1] : '';
+
+    $html = (string) $this->get('/app/activity')->assertOk()->getContent();
+    // The item's own row: from its button to its title (the rail draws a bell of its own).
+    $title = strpos($html, 'New message and 1 file from Ahmed');
+    expect($title)->not->toBeFalse();
+    $start = (int) strrpos(substr($html, 0, (int) $title), 'class="el-row el-row-btn"');
+    $row = substr($html, $start, (int) $title - $start);
+    expect($row)->toContain($drawing('heroicon-o-inbox-arrow-down'))->not->toContain($drawing('heroicon-o-bell'));
 });
 
 it('shows a message only as the allow-list keeps it, even if what was stored had more', function () {
