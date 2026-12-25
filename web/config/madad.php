@@ -10,9 +10,10 @@ declare(strict_types=1);
 
 return [
 
-    // The door of routes/madad (App\Providers\MadadServiceProvider). Shut, none of its addresses exists. After changing
-    // it on a server, run `php artisan config:cache` and `php artisan route:cache` again (the deploy does both).
-    'open' => (bool) env('MADAD_OPEN', false),
+    // The doors of routes/madad (App\Providers\MadadServiceProvider). Shut, none of its addresses answers. Anything but a
+    // clear yes (true, 1, on, yes) keeps them shut. After changing it on a server, run `php artisan config:cache` and
+    // `php artisan route:cache` again (the deploy does both).
+    'open' => filter_var(env('MADAD_OPEN', false), FILTER_VALIDATE_BOOL),
 
     // Accounts and keys.
     'MA-02a' => [

@@ -6,38 +6,50 @@ namespace App\Providers;
 
 use App\Http\Middleware\AccountGate;
 use App\Http\Middleware\EnsureConsoleAccess;
+use App\Http\Middleware\EnsureMadadOpen;
 use App\Http\Middleware\EnsureNotSuspended;
 use App\Http\Middleware\EnsurePlatformAvailable;
 use App\Http\Middleware\EnsureWorkspaceMember;
+use App\Http\Middleware\MadadPublicPage;
 use App\Http\Middleware\RecordAppVersion;
 use App\Http\Middleware\TouchDevice;
 use App\Http\Middleware\VerifyAssistRelay;
 use Filament\Http\Middleware\AuthenticateSession;
+use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
+use Illuminate\Cookie\Middleware\EncryptCookies;
+use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
+use Illuminate\Session\Middleware\StartSession;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
+use Illuminate\View\Middleware\ShareErrorsFromSession;
 use LogicException;
 
 /**
- * The one door for the addresses Madad adds (docs/MADAD_API.md). Each card keeps its own file in routes/madad:
- * `<card>.api.php` for the apps, `<card>.web.php` for the signed-in web pages, `<card>.relay.php` for the relay. The
- * file's ending gives its addresses their place and their locks, the ones today's addresses of that kind stand behind
- * (routes/api.php, routes/web.php), so a card cannot forget one. The door is shut (config madad.open): no file is read
- * and none of the addresses exists. tests/Feature/Madad/MadadRoutesTest.php checks every address behind it.
+ * The doors for the addresses Madad adds (docs/MADAD_API.md). Each card keeps its own file in routes/madad:
+ * `<card>.api.php` for the apps, `<card>.web.php` for the signed-in web pages, `<card>.relay.php` for the relay and
+ * `<card>.public.php` for a page opened by a link, without sign-in. The file's ending gives its addresses their place and
+ * their locks, the ones today's addresses of that kind stand behind (routes/api.php, routes/web.php), so a card cannot
+ * forget one. While the doors are shut (config madad.open) no file is read and none of the addresses exists.
+ * tests/Feature/Madad/MadadRoutesTest.php checks every address behind them.
  */
 final class MadadServiceProvider extends ServiceProvider
 {
     /**
      * What each kind of file stands behind. An app address names its right itself (`abilities:…`), as each needs its own.
      *
-     * @var array<string, array{prefix: string, as: string, middleware: list<string>}>
+     * @var array<string, array{prefix: string, as: string, middleware: list<string>, excluded_middleware?: list<string>}>
      */
     public const DOORS = [
-        'api' => ['prefix' => 'api/madad', 'as' => 'api.madad.', 'middleware' => ['api', 'auth:sanctum', EnsureNotSuspended::class, TouchDevice::class,
-            RecordAppVersion::class, EnsurePlatformAvailable::class, 'throttle:device']],
-        'web' => ['prefix' => 'madad', 'as' => 'madad.', 'middleware' => ['web', 'auth:web', AuthenticateSession::class,
+        'api' => ['prefix' => 'api/madad', 'as' => 'api.madad.', 'middleware' => [EnsureMadadOpen::class, 'api', 'auth:sanctum', EnsureNotSuspended::class,
+            TouchDevice::class, RecordAppVersion::class, EnsurePlatformAvailable::class, 'throttle:device']],
+        'web' => ['prefix' => 'madad', 'as' => 'madad.', 'middleware' => [EnsureMadadOpen::class, 'web', 'auth:web', AuthenticateSession::class,
             'verified:filament.app.auth.email-verification.prompt', EnsureWorkspaceMember::class, EnsureConsoleAccess::class, AccountGate::class, 'throttle:console-media']],
         // The limit first: a flood of bad signatures is turned away before any of them is worked out.
-        'relay' => ['prefix' => 'api/internal/madad', 'as' => 'api.internal.madad.', 'middleware' => ['api', 'throttle:assist-relay', VerifyAssistRelay::class]],
+        'relay' => ['prefix' => 'api/internal/madad', 'as' => 'api.internal.madad.', 'middleware' => [EnsureMadadOpen::class, 'api', 'throttle:assist-relay', VerifyAssistRelay::class]],
+        // Outside everything else, so a refusal of any kind gets its one page and its headers. No session and no cookie:
+        // the link in the address is the only key, so there is nothing another site could make a browser send along.
+        'public' => ['prefix' => 'm', 'as' => 'public.madad.', 'middleware' => [MadadPublicPage::class.':{card}', EnsureMadadOpen::class, 'web'],
+            'excluded_middleware' => [EncryptCookies::class, AddQueuedCookiesToResponse::class, StartSession::class, ShareErrorsFromSession::class, PreventRequestForgery::class]],
     ];
 
     public function boot(): void
@@ -52,10 +64,11 @@ final class MadadServiceProvider extends ServiceProvider
     public static function load(string $folder): void
     {
         foreach (glob($folder.'/*.php') ?: [] as $file) {
-            if (preg_match('/^[A-Z]{2}-\d{2}[a-z]?\.('.implode('|', array_keys(self::DOORS)).')\.php$/', basename($file), $name) !== 1) {
-                throw new LogicException(basename($file).' is not named <card>.api.php, <card>.web.php or <card>.relay.php.');
+            if (preg_match('/^([A-Z]{2}-\d{2}[a-z]?)\.('.implode('|', array_keys(self::DOORS)).')\.php$/', basename($file), $name) !== 1) {
+                throw new LogicException(basename($file).' is not named <card>.api.php, <card>.web.php, <card>.relay.php or <card>.public.php.');
             }
-            Route::group(self::DOORS[$name[1]], $file);
+            $door = self::DOORS[$name[2]];
+            Route::group(['middleware' => str_replace('{card}', $name[1], $door['middleware'])] + $door, $file);
         }
     }
 }
