@@ -1765,6 +1765,7 @@ class RecordingServiceTest : AppTest() {
     @Test
     fun `a call whose line goes dead at hang-up ends as always, without a word`() {
         val (_, helper) = armedWithHelper()
+        runBlocking { app.graph.settings.update { it.copy(skipCallsShorterThanS = 0) } } // this one has 4 s of talk
         call(helper, 1)
         Thread.sleep(3_200) // a call shorter than 3 s is a missed or rejected one
         soundEnds.countDown()
