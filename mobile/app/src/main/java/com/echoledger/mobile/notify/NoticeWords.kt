@@ -5,6 +5,7 @@ import android.content.res.Resources
 import com.echoledger.mobile.R
 import com.echoledger.mobile.core.NotifyCategory
 import com.echoledger.mobile.core.ReadyProblem
+import com.echoledger.mobile.ui.manualPayments
 
 /**
  * The app's own words in what Android draws for it (notifications, their actions and channels) in the app language.
@@ -24,6 +25,8 @@ object NoticeWords {
         R.string.n_save_question, R.string.n_keep, R.string.n_saved, R.string.n_call_saved, R.string.n_undo, R.string.n_discarded,
         R.string.n_call_discarded, R.string.n_not_ready_text, R.string.n_call_not_recorded_first, R.string.n_no_sound_first,
         R.string.n_reason, R.string.n_open_setup_restart, R.string.n_call_not_recorded, R.string.n_no_audio, R.string.n_to_check_text,
+        R.string.n_not_saved_yet, R.string.n_not_saved_yet_text, R.string.n_stopped_early, R.string.n_stopped_early_text,
+        R.string.n_nothing_recorded, R.string.n_nothing_recorded_text,
         R.string.n_to_check_title, R.string.n_imported_one, R.string.n_imported_many, R.string.n_imported_text,
         R.string.n_copy_waiting_text,
         R.string.n_copy_waiting_title, R.string.n_phone_not_recorded, R.string.n_ask_phone_text, R.string.n_ask_phone_title,
@@ -143,8 +146,17 @@ object NoticeWords {
         )
     }
 
-    /** A notification channel's name and line in the app language. */
-    fun channel(res: Resources, category: NotifyCategory): Pair<String, String> = when (category) {
+    private fun planChannel(payments: Boolean) =
+        if (payments) R.string.c_plan_payments to R.string.c_plan_payments_d else R.string.c_plan to R.string.c_plan_d
+
+    private fun planTest(payments: Boolean) =
+        if (payments) R.string.c_plan_payments_t to R.string.c_plan_payments_b else R.string.c_plan_t to R.string.c_plan_b
+
+    /**
+     * A notification channel's name and line in the app language. Without [payments] (the Google Play build sells nothing)
+     * Plan & payments speaks of the plan only, here and in [test].
+     */
+    fun channel(res: Resources, category: NotifyCategory, payments: Boolean = manualPayments): Pair<String, String> = when (category) {
         NotifyCategory.RECORDING -> R.string.c_recording to R.string.c_recording_d
         NotifyCategory.TRANSCRIPTION -> R.string.c_transcription to R.string.c_transcription_d
         NotifyCategory.ENHANCEMENT -> R.string.c_enhancement to R.string.c_enhancement_d
@@ -153,6 +165,7 @@ object NoticeWords {
         NotifyCategory.SHARING -> R.string.c_sharing to R.string.c_sharing_d
         NotifyCategory.ACCOUNT -> R.string.c_account to R.string.c_account_d
         NotifyCategory.USAGE -> R.string.c_usage to R.string.c_usage_d
+        NotifyCategory.PLAN_PAYMENTS -> planChannel(payments)
         NotifyCategory.STORAGE -> R.string.c_storage to R.string.c_storage_d
         NotifyCategory.LIVE_TRANSLATE -> R.string.c_live_translate to R.string.c_live_translate_d
         NotifyCategory.UPDATES -> R.string.c_updates to R.string.c_updates_d
@@ -160,7 +173,7 @@ object NoticeWords {
     }.let { (title, line) -> res.getString(title) to res.getString(line) }
 
     /** A channel's test notification (Settings › Notifications › Test) in the app language. */
-    fun test(res: Resources, category: NotifyCategory): Pair<String, String> = when (category) {
+    fun test(res: Resources, category: NotifyCategory, payments: Boolean = manualPayments): Pair<String, String> = when (category) {
         NotifyCategory.RECORDING -> R.string.c_recording_t to R.string.c_recording_b
         NotifyCategory.TRANSCRIPTION -> R.string.c_transcription_t to R.string.c_transcription_b
         NotifyCategory.ENHANCEMENT -> R.string.c_enhancement_t to R.string.c_enhancement_b
@@ -169,6 +182,7 @@ object NoticeWords {
         NotifyCategory.SHARING -> R.string.c_sharing_t to R.string.c_sharing_b
         NotifyCategory.ACCOUNT -> R.string.c_account_t to R.string.c_account_b
         NotifyCategory.USAGE -> R.string.c_usage_t to R.string.c_usage_b
+        NotifyCategory.PLAN_PAYMENTS -> planTest(payments)
         NotifyCategory.STORAGE -> R.string.c_storage_t to R.string.c_storage_b
         NotifyCategory.LIVE_TRANSLATE -> R.string.c_live_translate_t to R.string.c_live_translate_b
         NotifyCategory.UPDATES -> R.string.c_updates_t to R.string.c_updates_b

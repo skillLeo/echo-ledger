@@ -8,11 +8,15 @@ use App\Enums\SessionStatus;
 use App\Enums\SourceApp;
 use App\Enums\SttUseCase;
 use App\Exceptions\ApiError;
+use App\Models\AssistSession;
 use App\Models\CaptureSession;
 use App\Models\Client;
 use App\Models\Device;
+use App\Services\Assist\AssistRecords;
 use App\Services\Callers\CallerMatcher;
 use App\Services\Projects\FilingRules;
+use App\Services\Usage\UsageLedger;
+use App\Services\Workspaces\PlanLimits;
 use App\Stt\LanguageChoice;
 use App\Stt\LanguageRouter;
 use Illuminate\Support\Carbon;
@@ -49,15 +53,23 @@ final class SessionLifecycle
     }
 
     /**
-     * Create a session and its upload slots in one step (the one-shot create).
+     * Create a session and its upload slots in one step (the one-shot create). Gives the one that is there when the same
+     * create was sent twice at once (`wasRecentlyCreated` false).
      *
      * @param  array<string, mixed>  $data  validated create body with 1-3 `artifacts`
      */
     public function createWithArtifacts(Device $device, array $data): CaptureSession
     {
-        $this->uploads->assertOpenUploadCapacity($device, count($data['artifacts']));
-
         return DB::transaction(function () use ($device, $data): CaptureSession {
+            // On all their devices: the limits are counted on what is saved by then.
+            ChunkedUploadService::holdStarts($device->workspace_id, $device->user_id);
+            // The same create sent twice at once: the first one has made it, and nothing counts twice.
+            $made = CaptureSession::withTrashed()->where('device_id', $device->id)->where('client_ref', $data['client_ref'])->first();
+            if ($made !== null) {
+                return $made;
+            }
+            app(PlanLimits::class)->assertUploadsToday($device->workspace_id, $device->user_id);
+            $this->uploads->assertOpenUploadCapacity($device, count($data['artifacts']));
             $session = $this->create($device, $data, SessionStatus::Uploading);
             $chunkSize = ChunkedUploadService::advertisedChunkSize();
             foreach ($data['artifacts'] as $artifact) {
@@ -190,6 +202,35 @@ final class SessionLifecycle
             });
 
         return $count;
+    }
+
+    /**
+     * Deletes a recording that is still open for good, with every word and name of it: its screens and live text, the
+     * Call Assistant's side of it, its item in the activity list, its title in the audit log and the row itself (also one
+     * in Trash), so no tombstone is left. Usage stays counted without it. A recording that was saved is never deleted
+     * this way: it goes to Trash first (`409 session_saved`). An app that crashes before its own files are gone finds them
+     * at its next start and sends them: then a mark says that nothing of it is kept.
+     */
+    public function forget(CaptureSession $session): void
+    {
+        $items = app(ActivityFeed::class)->about($session);
+        DB::transaction(function () use ($session, $items): void {
+            $locked = CaptureSession::withTrashed()->lockForUpdate()->findOrFail($session->id);
+            if ($locked->status !== SessionStatus::Recording || $locked->recordings()->exists()) {
+                throw new ApiError(409, 'session_saved', 'This recording is saved. Delete it from your Library.');
+            }
+            AssistSession::query()->withoutGlobalScopes()->withTrashed()->where('capture_session_id', $locked->id)->get()
+                ->each(fn (AssistSession $assist) => AssistRecords::eraseSession($assist));
+            $locked->eraseMedia();
+            UsageLedger::forgetStreamingModel($locked->id);
+            if ($locked->client_ref !== null) {
+                UnsavedCalls::remember((int) $locked->user_id, $locked->client_ref);
+            }
+            $locked->forceDelete();
+            // Last: deleting it writes to both.
+            app(ActivityFeed::class)->forget($locked, $items);
+            app(AuditLog::class)->forget($locked);
+        });
     }
 
     /** The id of the caller's client, or null for an empty value; another owner's or an unknown id is a 404. */

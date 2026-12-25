@@ -107,8 +107,8 @@ final class LanguageRouter
     }
 
     /**
-     * Live captions follow the engine the console picked for them, then the other streaming engine: no per-language
-     * list unless the admin sets one (`routing.live`).
+     * Live captions follow the engine the console picked for them, then the live engines in their order: no per-language
+     * list unless one is stored (`routing.live`).
      *
      * @var array<string, list<string>>
      */
@@ -125,10 +125,13 @@ final class LanguageRouter
      * Engines the server gives a streaming key for (live captions, dictation, the Soniox stream in AssemblyAI's place and
      * Azure's speech): a plan without any of them has neither live captions nor dictation (since 2.0.0-ch).
      */
-    public const STREAMING_ENGINES = ['assemblyai', 'elevenlabs', 'soniox', 'azure_mai'];
+    public const STREAMING_ENGINES = ['assemblyai', 'soniox', 'azure_mai'];
 
-    /** Engines the apps can stream live captions from. */
-    private const LIVE_ENGINES = ['assemblyai', 'elevenlabs'];
+    /**
+     * Engines live captions stream from, in order: Soniox where AssemblyAI has no key or does not hear the language.
+     * Never ElevenLabs: it keeps live sessions and has no call to delete them.
+     */
+    private const LIVE_ENGINES = ['assemblyai', 'soniox'];
 
     public function __construct(
         private readonly SettingsRepository $settings,
@@ -160,13 +163,13 @@ final class LanguageRouter
         $wanted = SttProviderKey::tryFrom($list[0] ?? '') ?? $default;
         foreach ($list as $engine) {
             $key = SttProviderKey::tryFrom($engine);
-            if ($key !== null && ($language === null || $this->supportsFinal($key, $language)) && $this->configured($key) && $this->fits($key, $session)) {
+            if ($key !== null && ($language === null || $this->supportsFinal($key, $language)) && $this->configured($key) && $this->fits($key, $session, $language)) {
                 return new RouteDecision($key, $wanted, $language, $key !== $wanted);
             }
         }
 
         // Since v1.6 the use case's engine may be a premium one the person's plan leaves out: the first one it allows.
-        if ($session !== null && ! $this->fits($default, $session)) {
+        if ($session !== null && ! $this->fits($default, $session, $language)) {
             $default = $this->candidates($language, $session)[0] ?? $default;
         }
 
@@ -176,38 +179,43 @@ final class LanguageRouter
     /**
      * The engine for live captions in [$language]. Since 2.0.0-ch, with [$allowed] (the engines the person's plan allows,
      * Entitlements::engines), the first engine on the language's list that the plan allows (planAllowsLive), streams the
-     * language and has its key; when none does, the list's first that streams it, as without a plan.
+     * language and has its key; when none does, the list's first that streams it, as without a plan. Soniox only when
+     * the app speaks its stream ([$soniox]) and the plan has it, if there is a plan.
      *
      * @param  list<string>|null  $allowed
      */
-    public function live(?string $language, ?array $allowed = null): RouteDecision
+    public function live(?string $language, ?array $allowed = null, bool $soniox = false): RouteDecision
     {
         $language = LanguageChoice::normalize($language);
         $default = $this->settings->providerFor(SttUseCase::LiveCaptions);
+        $soniox = $soniox && ($allowed === null || in_array(SttProviderKey::Soniox->value, $allowed, true));
+        $streams = fn (SttProviderKey $key): bool => ($key !== SttProviderKey::Soniox || $soniox) && $this->supportsLive($key, $language) && $this->configured($key);
         if ($language === null) {
-            if ($allowed !== null && ! $this->planAllowsLive($default, $allowed)) {
+            // Auto keeps the console's engine, unless the plan leaves it out or it is AssemblyAI without its key.
+            if (($allowed !== null && ! $this->planAllowsLive($default, $allowed)) || ($default === SttProviderKey::AssemblyAi && ! $this->configured($default))) {
                 foreach (self::LIVE_ENGINES as $engine) {
                     $key = SttProviderKey::from($engine);
-                    if ($this->planAllowsLive($key, $allowed) && $this->configured($key)) {
-                        return new RouteDecision($key, $default, null, true);
+                    if ($streams($key) && ($allowed === null || $this->planAllowsLive($key, $allowed))) {
+                        return new RouteDecision($key, $default, null, $key !== $default);
                     }
                 }
             }
 
             return new RouteDecision($default, $default, null, false);
         }
-        $list = $this->routes('routing.live', self::DEFAULT_LIVE_ROUTES)[$language]
-            ?? array_values(array_unique([$default->value, ...self::LIVE_ENGINES]));
-        $wanted = SttProviderKey::tryFrom($list[0] ?? '') ?? $default;
+        // A stored list may still name ElevenLabs, from before it left live captions: the others on it count.
+        $stored = array_values(array_diff($this->routes('routing.live', self::DEFAULT_LIVE_ROUTES)[$language] ?? [], [SttProviderKey::ElevenLabs->value]));
+        $list = $stored !== [] ? $stored : array_values(array_unique([$default->value, ...self::LIVE_ENGINES]));
+        $wanted = SttProviderKey::tryFrom($list[0]) ?? $default;
         foreach ($allowed === null ? [] : $list as $engine) {
             $key = SttProviderKey::tryFrom($engine);
-            if ($key !== null && $this->supportsLive($key, $language) && $this->configured($key) && $this->planAllowsLive($key, $allowed)) {
+            if ($key !== null && $streams($key) && $this->planAllowsLive($key, $allowed)) {
                 return new RouteDecision($key, $wanted, $language, $key !== $wanted);
             }
         }
         foreach ($list as $engine) {
             $key = SttProviderKey::tryFrom($engine);
-            if ($key !== null && $this->supportsLive($key, $language) && $this->configured($key)) {
+            if ($key !== null && $streams($key)) {
                 return new RouteDecision($key, $wanted, $language, $key !== $wanted);
             }
         }
@@ -217,18 +225,13 @@ final class LanguageRouter
 
     /**
      * Whether the plan's engines [$allowed] let live captions use [$key] (since 2.0.0-ch): an engine on the list, or one
-     * the server pays nothing for. A plan with AssemblyAI also streams ElevenLabs where the language's list puts it
-     * first (Pro's captions as before), so no paying plan loses the captions it had.
+     * the server pays nothing for.
      *
      * @param  list<string>  $allowed
      */
     public function planAllowsLive(SttProviderKey $key, array $allowed): bool
     {
-        if (! UsageLedger::isBillable($key) || in_array($key->value, $allowed, true)) {
-            return true;
-        }
-
-        return $key === SttProviderKey::ElevenLabs && in_array(SttProviderKey::AssemblyAi->value, $allowed, true);
+        return ! UsageLedger::isBillable($key) || in_array($key->value, $allowed, true);
     }
 
     /**
@@ -283,7 +286,7 @@ final class LanguageRouter
         $out = [];
         foreach ($ordered as $engine) {
             $key = SttProviderKey::tryFrom($engine);
-            if ($key !== null && ($language === null || $this->supportsFinal($key, $language)) && $this->configured($key) && $this->fits($key, $session)
+            if ($key !== null && ($language === null || $this->supportsFinal($key, $language)) && $this->configured($key) && $this->fits($key, $session, $language)
                 && ! in_array($key, [SttProviderKey::ParakeetLocal], true)) {
                 $out[] = $key;
             }
@@ -322,16 +325,15 @@ final class LanguageRouter
         return in_array($language, self::FINAL_SUPPORT[$key->value], true);
     }
 
-    public function supportsLive(SttProviderKey $key, string $language): bool
+    /** Whether [$key] streams live captions in [$language] (null: Auto) here; its key is configured()'s. */
+    public function supportsLive(SttProviderKey $key, ?string $language): bool
     {
-        if (! in_array($key->value, self::LIVE_ENGINES, true)) {
-            return false;
-        }
-        if ($key === SttProviderKey::AssemblyAi && $language !== 'en') {
-            return AssemblyAiDriver::streamingSupportsLanguages(AssemblyAiDriver::storedStreamingModel($this->settings->get('assemblyai.streaming_model')));
-        }
-
-        return true;
+        return match ($key) {
+            SttProviderKey::AssemblyAi => $language === null || $language === 'en'
+                || AssemblyAiDriver::streamingSupportsLanguages(AssemblyAiDriver::storedStreamingModel($this->settings->get('assemblyai.streaming_model'))),
+            SttProviderKey::Soniox => SonioxFallback::streams($language),
+            default => false,
+        };
     }
 
     /** The engine has what it needs to run here: a key (cloud) or a server address (self-hosted). */
@@ -349,15 +351,24 @@ final class LanguageRouter
         };
     }
 
-    /** An engine that needs the per-channel files cannot take a stereo recording that has none. */
-    private function fits(SttProviderKey $key, ?CaptureSession $session): bool
+    /**
+     * Whether the plan of [$session]'s person lets [$key] transcribe it in [$language] (null: Auto). Since v1.6 ElevenLabs
+     * and Gemini are premium engines: only for plans with `premium_engines`. Since GT-01 the console may open one for a
+     * language on every paid plan and the trial (Arabic: ElevenLabs, not Whisper).
+     */
+    public function planAllowsFinal(SttProviderKey $key, CaptureSession $session, ?string $language): bool
+    {
+        return ! in_array($key->value, Features::PREMIUM_ENGINES, true)
+            || app(PlanLimits::class)->allowsPremium((int) $session->workspace_id, (int) $session->user_id, $key, $language);
+    }
+
+    /** The plan allows the engine, and one that needs the per-channel files cannot take a stereo recording that has none. */
+    private function fits(SttProviderKey $key, ?CaptureSession $session, ?string $language): bool
     {
         if ($session === null) {
             return true;
         }
-        // Since v1.6 ElevenLabs and Gemini are premium engines: only for plans with `premium_engines`.
-        if (in_array($key->value, Features::PREMIUM_ENGINES, true)
-            && ! app(PlanLimits::class)->allows((int) $session->workspace_id, 'premium_engines', (int) $session->user_id)) {
+        if (! $this->planAllowsFinal($key, $session, $language)) {
             return false;
         }
         $caps = app(SttManager::class)->driver($key)->capabilities();

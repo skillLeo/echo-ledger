@@ -20,6 +20,7 @@ use App\Filament\Pages\Security;
 use App\Filament\Pages\SentByMe;
 use App\Filament\Pages\SharedWithMe;
 use App\Filament\Pages\Shares;
+use App\Filament\Pages\SubmissionsPage;
 use App\Filament\Pages\Upload;
 use App\Filament\Pages\Usage;
 use App\Filament\Pages\WorkspaceSettings;
@@ -28,6 +29,7 @@ use App\Filament\Resources\CaptureSessions\Pages\ListCaptureSessions;
 use App\Filament\Resources\Clients\ClientResource;
 use App\Filament\Resources\Clients\Pages\ListClients;
 use App\Filament\Resources\Devices\Pages\ListDevices;
+use App\Livewire\Submissions;
 use App\Models\CaptureSession;
 use App\Models\Client;
 use App\Models\User;
@@ -40,6 +42,7 @@ use App\Services\Workspaces\ConsoleAccess;
 use App\Services\Workspaces\CurrentWorkspace;
 use App\Stt\LanguageChoice;
 use App\Support\AssistName;
+use App\Support\PlaceNames;
 use Filament\Facades\Filament;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -225,6 +228,12 @@ final class Shell
             $places[] = ['key' => 'folder:'.$folder, 'label' => $label, 'icon' => ListCaptureSessions::FOLDER_ICONS[$folder], 'count' => $count,
                 'url' => $base.'?folder='.$folder, 'tab' => null, 'folder' => $folder, 'drop' => $folder === 'inbox' && ! ConsoleAccess::readOnly() ? 'inbox' : null];
         }
+        // Since 2.0.0-cc: what came through request links with no project, while request_messages is on for the person. A
+        // page of its own, as Shared with me: the column links to it (filament.shell.column), never a change of the list.
+        if (SubmissionsPage::canAccess()) {
+            $places[] = ['key' => 'submissions', 'label' => 'Submissions', 'icon' => 'inbox-arrow-down', 'count' => Submissions::query(null)->count(),
+                'url' => SubmissionsPage::getUrl(), 'tab' => null, 'folder' => 'submissions', 'drop' => null];
+        }
 
         return $places;
     }
@@ -362,7 +371,7 @@ final class Shell
         $list = [
             ['home', 'Home', '', Dashboard::getUrl(panel: 'app'), 'dashboard start overview', true],
             ['library', 'Library', '', CaptureSessionResource::getUrl('index', panel: 'app'), 'recordings calls voice notes', CaptureSessionResource::canAccess()],
-            ['projects', 'Projects', '', ClientResource::getUrl('index', panel: 'app'), 'folders customers', ClientResource::canAccess()],
+            ['projects', PlaceNames::key('name'), '', ClientResource::getUrl('index', panel: 'app'), 'folders customers', ClientResource::canAccess()],
             ['activity', 'Activity', '', Activity::getUrl(panel: 'app'), 'notifications bell problems', Activity::canAccess()],
             ['upload', 'Upload', '', Upload::getUrl(panel: 'app'), 'import files add audio video', Upload::canAccess()],
             ['search', 'Search', '', Search::getUrl(panel: 'app'), 'find words transcript', Search::canAccess()],
@@ -422,7 +431,7 @@ final class Shell
             }
         }
         foreach (array_slice(self::projects(), 0, 60) as $project) {
-            $pages[] = ['id' => 'project-'.$project['id'], 'label' => $project['name'], 'group' => 'Projects', 'url' => $project['url'], 'words' => 'project'];
+            $pages[] = ['id' => 'project-'.$project['id'], 'label' => $project['name'], 'group' => PlaceNames::key('name'), 'url' => $project['url'], 'words' => 'project'];
         }
 
         return $pages;

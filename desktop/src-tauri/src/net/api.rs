@@ -1182,7 +1182,7 @@ impl ApiClient {
         self.stt_token_with(use_case, channels, client_id, session_id, language, false).await
     }
 
-    /// [`Self::stt_token`], saying the protocols this app streams (CA-A9: `protocols: ["soniox_rt"]`, so the server may
+    /// [`Self::stt_token`], saying the protocols this app streams (CA-A9: `protocols` [`STT_PROTOCOLS`], so the server may
     /// grant Soniox) and, with `fallback`, asking for Soniox (`fallback: "soniox"`) after AssemblyAI refused a start of
     /// this device as busy and its two retries too (the server honours it within 2 minutes of that start, once).
     pub async fn stt_token_with(
@@ -1203,6 +1203,19 @@ impl ApiClient {
         Self::parse(resp).await
     }
 
+    /// `POST /api/madad/calls/{session}/ear1` (docs/MADAD_API.md): the live streams of the call `session`, which translate
+    /// what they hear ([`call_ear_body`]). The answer is `POST /api/stt/token`'s; one without a stream is an error too, so
+    /// whoever asks always goes on with [`Self::stt_token_with`]: a call never waits for its translation.
+    pub async fn call_ear(&self, session: &str, sides: &[(&str, EarSide)], file_id: Option<&str>) -> AppResult<SttTokenResponse> {
+        let body = call_ear_body(sides, file_id);
+        let resp = self.authed(self.http.post(self.url(&format!("madad/calls/{session}/ear1"))))?.json(&body).send().await?;
+        let token: SttTokenResponse = Self::parse(resp).await?;
+        if token.mode != "cloud" || token.grants.is_empty() {
+            return Err(AppError::msg("No translated streams were returned."));
+        }
+        Ok(token)
+    }
+
     /// `POST /api/v1/stt/refusals`: the kind of a provider's refusal (`no_credit`, `bad_key`, `too_many`, `other`) and the
     /// feature it hit (`captions`, `assist`, `dictation`; never Live Translate, which runs on Soniox), for the admin's
     /// view; `204`. Never the provider's words. A report the server turns down is dropped quietly, never sent again: a
@@ -1220,6 +1233,22 @@ impl ApiClient {
     /// `POST /api/v1/ai-feedback`: thumbs up or down, or a report, on an AI answer (`crate::ai_feedback`); `201 {"id"}`.
     pub async fn ai_feedback(&self, report: &crate::ai_feedback::AiFeedback) -> AppResult<serde_json::Value> {
         let resp = self.authed(self.http.post(self.url(AI_FEEDBACK)))?.json(report).send().await?;
+        Self::parse(resp).await
+    }
+
+    /// One address of People & projects (docs/MADAD_API.md); [`crate::people`] makes the path after `madad/` and the body.
+    /// An answer without a body (`204`) is `null`.
+    pub async fn people(&self, method: reqwest::Method, path: &str, body: Option<&serde_json::Value>) -> AppResult<serde_json::Value> {
+        let request = self.authed(self.http.request(method, self.url(&format!("madad/{path}"))))?;
+        let resp = match body {
+            Some(body) => request.json(body),
+            None => request,
+        }
+        .send()
+        .await?;
+        if resp.status() == reqwest::StatusCode::NO_CONTENT {
+            return Ok(serde_json::Value::Null);
+        }
         Self::parse(resp).await
     }
 
@@ -2684,8 +2713,15 @@ pub fn teammate_request_text(body: &serde_json::Value) -> String {
     }
 }
 
-/// The protocols this app streams in (CA-A9): the server may grant one of them instead of AssemblyAI's.
-pub const STT_PROTOCOLS: [&str; 1] = ["soniox_rt"];
+/// Says this app sends Soniox's key with the connection (`Authorization: Bearer`), never in a message (API 2.0.0-ck,
+/// MA-01): from 15 January 2027 Soniox refuses a key sent only in the first message. Listed in `protocols` of both token
+/// requests: captions' Soniox grants then carry their key as `api_key`, and Live Translate's key is still given after
+/// the server's cutoff.
+pub const SONIOX_KEY_ON_CONNECT: &str = "soniox_rt_header";
+
+/// The protocols this app streams in (CA-A9): the server may grant one of them instead of AssemblyAI's. `soniox_rt` (the
+/// key in the grant's first message, which the app moves to the connection) stays for a server before API 2.0.0-ck.
+pub const STT_PROTOCOLS: [&str; 2] = [SONIOX_KEY_ON_CONNECT, "soniox_rt"];
 
 /// `POST /api/stt/token`'s body (pure): the use, the channels, this computer's id, 16 kHz, the open session and the
 /// language when known, the protocols it streams ([`STT_PROTOCOLS`]), and `fallback: "soniox"` when asked. Always
@@ -2705,8 +2741,36 @@ pub fn stt_token_body(use_case: &str, channels: &[&str], client_id: Option<&str>
     body
 }
 
+/// One side of a call, as its translated stream is asked for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EarSide {
+    /// What this side speaks. None: nobody knows yet, and the engine listens for all of ours.
+    pub language: Option<String>,
+    /// The person picked that language. Never true of one that was guessed: the engine then loses words in another.
+    pub chosen: bool,
+    /// What it is translated into: `ar`, `ur` or `en`.
+    pub into: String,
+}
+
+/// `POST /api/madad/calls/{session}/ear1`'s body (pure): each side under its name in [`stt_token_body`] (`me`, `client`),
+/// the project of the call, 16 kHz, and `reports_all: true` as there.
+pub fn call_ear_body(sides: &[(&str, EarSide)], file_id: Option<&str>) -> serde_json::Value {
+    let mut body = json!({ "sides": {}, "sample_rate": 16000, "reports_all": true });
+    for (name, side) in sides {
+        body["sides"][*name] = json!({ "language": side.language, "into": side.into });
+        if side.chosen && side.language.is_some() {
+            body["sides"][*name]["chosen"] = json!(true);
+        }
+    }
+    if let Some(id) = file_id {
+        body["file_id"] = json!(id);
+    }
+    body
+}
+
 /// `POST /api/live-translate/token`'s body (pure): Game or Watch, the language to write in, the languages people speak,
-/// and `reports_all: true` (API 2.0.0-bx): every key gets a usage report (`crate::translate`), as captions' grants do.
+/// `reports_all: true` (API 2.0.0-bx): every key gets a usage report (`crate::translate`), as captions' grants do, and
+/// [`SONIOX_KEY_ON_CONNECT`] (API 2.0.0-ck): the key goes with the connection.
 pub fn live_translate_token_body(mode: &str, target_language: &str, language_hints: &[String]) -> serde_json::Value {
-    json!({ "mode": mode, "target_language": target_language, "language_hints": language_hints, "reports_all": true })
+    json!({ "mode": mode, "target_language": target_language, "language_hints": language_hints, "reports_all": true, "protocols": [SONIOX_KEY_ON_CONNECT] })
 }

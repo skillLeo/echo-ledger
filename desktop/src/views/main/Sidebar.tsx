@@ -12,6 +12,7 @@ import { BellIcon, ChevronRightIcon, FolderIcon, HelpIcon, HomeIcon, ImportIcon,
 import { BrandMark } from "../../components/BrandMark";
 import { PlaceList } from "./SecondaryColumn";
 import { DROP_ATTRIBUTE } from "../../lib/dragMove";
+import { placeEnglish } from "../../lib/placeNames";
 
 /** The Shared page's tabs (v1.6); "by-me" is the new design's (UX-05), which holds both "links" and "requests". */
 export type SharedTab = "with-me" | "by-me" | "links" | "requests" | "submissions";
@@ -183,7 +184,7 @@ export function Sidebar({ tab, collapsed, onCollapse, width, onWidth, needsYou, 
           </div>
           <div className="nav-group">
             <div className="nav-row">
-              {navButton("projects", "Projects", <FolderIcon size={20} filled={tab === "projects"} />, undefined, tab === "projects", pinned.length > 0 ? "projects" : undefined)}
+              {navButton("projects", placeEnglish("name"), <FolderIcon size={20} filled={tab === "projects"} />, undefined, tab === "projects", pinned.length > 0 ? "projects" : undefined)}
               {pinned.length > 0 && expander("projects", "pinned projects")}
             </div>
             {!collapsed && isOpen("projects") && pinned.length > 0 && (

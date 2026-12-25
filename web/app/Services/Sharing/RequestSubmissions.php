@@ -29,10 +29,13 @@ final class RequestSubmissions
     /** Characters of list markers and link addresses the plain-text copy may have beyond the counted ones. */
     private const COPY_ALLOWANCE = 10_000;
 
-    /** Bytes of cleaned HTML a counted character may take (tags, a table's cells), and bytes beyond those. */
-    private const HTML_PER_CHAR = 40;
+    /**
+     * Bytes of cleaned HTML a counted character may take (four in UTF-8, and its share of tags), and bytes beyond those:
+     * room for the tags of the most elements a page may send (RequestMessage::MAX_ELEMENTS), a table's cells say.
+     */
+    private const HTML_PER_CHAR = 6;
 
-    private const HTML_ALLOWANCE = 100_000;
+    private const HTML_ALLOWANCE = 200_000;
 
     public function __construct(private readonly RequestMessage $message) {}
 
@@ -111,8 +114,8 @@ final class RequestSubmissions
     }
 
     /**
-     * The message cleaned, its plain-text copy and its length; `422 message_too_long` past the link's limit or the HTML
-     * a message may be.
+     * The message cleaned, its plain-text copy and its length; `422 message_too_long` past the link's limit, the HTML a
+     * page may send or what a stored message may be (RequestMessage::storable).
      *
      * @return array{0: string, 1: string, 2: int}
      */
@@ -126,6 +129,10 @@ final class RequestSubmissions
             throw new ApiError(422, 'message_too_long', 'This message is too long to send.', ['limit' => $limit]);
         }
         $clean = $this->message->clean($html);
+        // Cleaned again with every view (RequestMessage::shown), so what is kept is bounded as what a page sends is.
+        if (! $this->message->storable($clean)) {
+            throw new ApiError(422, 'message_too_long', 'This message is too long to send.', ['limit' => $limit]);
+        }
         $length = $this->message->length($clean);
         $text = $this->message->plainText($clean);
         // What is kept is bounded too: markup and link addresses, which the count leaves out, at most so much more.

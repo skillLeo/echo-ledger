@@ -10,11 +10,13 @@ use App\Models\Device;
 use App\Models\Setting;
 use App\Models\User;
 use App\Rules\CertificatePin;
+use App\Services\Deletions\RestoredCopy;
+use App\Services\Usage\GeminiPrices;
 use App\Stt\Drivers\GeminiDriver;
 use App\Stt\GroqPacer;
 use App\Stt\KeytermPolicy;
 use App\Stt\LanguageRouter;
-use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\DB;
 use Throwable;
 
 /**
@@ -107,6 +109,10 @@ final class SettingsRepository
         'routing.urdu_wait_hours' => EngineWait::DEFAULT_HOURS,
         // Since 2.1 (REC-02): a recording in one room goes first to an engine that tells speakers apart (LanguageRouter).
         'routing.in_person_speakers' => true,
+        // Since GT-01 (Gulf plan): languages whose recordings use ElevenLabs on every paid plan and the free trial,
+        // premium engines or not (Entitlements::opensPremiumFor): ['ar'] for Arabic. Off by default, it costs more than
+        // Whisper; Free stays on its engines.
+        'routing.open_premium_for' => [],
         'azure.region' => null,
         'azure.endpoint' => null,
         'azure.model' => 'MAI-Transcribe-2',         // MAI-Transcribe-2 | standard
@@ -174,7 +180,9 @@ final class SettingsRepository
         // US$ per audio hour per channel; pairs that are missing price 0 (provider list prices, 2026-10).
         'budget.prices' => [
             'assemblyai' => ['live_captions' => 0.45, 'dictation' => 0.45, 'final_transcript' => 0.26, 'voice_note' => 0.26],
-            'elevenlabs' => ['live_captions' => 0.47, 'dictation' => 0.47, 'final_transcript' => 0.27, 'voice_note' => 0.27],
+            // https://elevenlabs.io/pricing/api, read on 25 Dec 2026: a recording US$0.20, live 0.22, word hints 0.05 more. A
+            // saved table moves too (migration 2027_02_12).
+            'elevenlabs' => ['live_captions' => 0.27, 'dictation' => 0.27, 'final_transcript' => 0.25, 'voice_note' => 0.25],
             // Since 24 Dec 2026: Azure's MAI-Transcribe-2 price (US$0.54 an hour, Microsoft's retail price, a promotion until
             // 31 Dec 2026; what it costs after that was not published). A stored 0.10 moves too (migration 2027_02_06).
             'azure_mai' => ['final_transcript' => 0.54, 'voice_note' => 0.54],
@@ -182,14 +190,17 @@ final class SettingsRepository
             // real-time price.
             'soniox' => ['live_captions' => 0.12, 'dictation' => 0.12, 'final_transcript' => 0.10, 'voice_note' => 0.10, 'game_translate' => 0.18, 'watch_translate' => 0.18],
             'groq' => ['final_transcript' => 0.111, 'voice_note' => 0.111],
-            // Since v1.5: the audio input of Gemini 3.1 Pro (32 tokens a second at US$2 per million); the answer's
-            // tokens come on top and are not in this price.
+            // Since v1.5: the audio input of Gemini 3.1 Pro. While this is not changed, each Gemini model is counted at
+            // Google's own price for its tokens and the day (App\Services\Usage\GeminiPrices).
             'gemini' => ['final_transcript' => 0.23, 'voice_note' => 0.23],
         ],
     ];
 
     /** @var array<string, mixed>|null */
     private ?array $cache = null;
+
+    /** Whether the database is a restored backup whose deletions wait to be applied; read with the settings. */
+    private bool $restored = false;
 
     public function get(string $key, mixed $default = null): mixed
     {
@@ -206,8 +217,10 @@ final class SettingsRepository
         }
 
         $stored = [];
+        $this->restored = false;
         try {
-            if (Schema::hasTable('settings')) {
+            [$settings, $this->restored] = self::tables();
+            if ($settings) {
                 $stored = Setting::query()->pluck('value', 'key')->all();
             }
         } catch (Throwable) {
@@ -215,6 +228,31 @@ final class SettingsRepository
         }
 
         return $this->cache = array_merge(self::DEFAULTS, $stored);
+    }
+
+    /**
+     * Whether this database came out of a backup and its deletions were not applied yet (Deletions\RestoredCopy): the
+     * site is closed then (Deletions\ClosedAfterRestore). Every request asks before anything else, so the answer comes
+     * with the settings and costs no query of its own.
+     */
+    public function restoredCopy(): bool
+    {
+        $this->all();
+
+        return $this->restored;
+    }
+
+    /** @return array{0: bool, 1: bool} whether the settings' table and the mark of a restored copy are there, in one query */
+    private static function tables(): array
+    {
+        $database = DB::connection();
+        $named = $database->getDriverName() === 'sqlite' ? "sqlite_master where type = 'table' and name = ?"
+            : 'information_schema.tables where table_schema = database() and table_name = ?';
+        $prefix = $database->getTablePrefix();
+        $found = $database->selectOne("select (select count(*) from {$named}) as settings, (select count(*) from {$named}) as restored",
+            [$prefix.(new Setting)->getTable(), $prefix.RestoredCopy::TABLE]);
+
+        return [(int) $found->settings > 0, (int) $found->restored > 0];
     }
 
     public function set(string $key, mixed $value): void
@@ -261,9 +299,15 @@ final class SettingsRepository
 
     public function providerFor(SttUseCase $useCase): SttProviderKey
     {
-        $value = $this->get('provider.'.$useCase->value);
+        return self::engine($useCase, $this->get('provider.'.$useCase->value));
+    }
 
-        return (is_string($value) ? SttProviderKey::tryFrom($value) : null) ?? SttProviderKey::AssemblyAi;
+    /** What [$value], stored for $useCase, means: AssemblyAI for none, and for ElevenLabs stored for live captions or dictation (recordings only, as its driver says). */
+    public static function engine(SttUseCase $useCase, mixed $value): SttProviderKey
+    {
+        $key = is_string($value) ? SttProviderKey::tryFrom($value) : null;
+
+        return $key === null || ($key === SttProviderKey::ElevenLabs && $useCase->isStreaming()) ? SttProviderKey::AssemblyAi : $key;
     }
 
     /** The site's IANA time zone (Settings): month limits and other shared periods count in it; UTC for anything unrecognised. */
@@ -411,10 +455,33 @@ final class SettingsRepository
     }
 
     /**
-     * US$ per audio hour per channel for a provider and use case, from the console price table. A stored value that
-     * is not a number, or is negative, falls back to the default; a pair the default table does not list costs 0.
+     * US$ per audio hour per channel for a provider and use case: the price table's (enteredPrice), and for Gemini, while
+     * its price there is the default, what an hour costs today on the model in use (GeminiPrices).
      */
     public function priceFor(SttProviderKey $provider, SttUseCase $useCase): float
+    {
+        $entered = $this->enteredPrice($provider, $useCase);
+
+        return $provider === SttProviderKey::Gemini && GeminiPrices::follows($entered)
+            ? GeminiPrices::hour(GeminiDriver::modelOr($this->get('gemini.model', GeminiDriver::DEFAULT_MODEL)))
+            : $entered;
+    }
+
+    /**
+     * The price that puts the engines for a clip in order, the cheapest first: the price table's. Not priceFor(), by which
+     * Gemini costs more than ElevenLabs: ElevenLabs may train on what it hears until that is switched off in its account,
+     * and nothing here says that it is. Until then it hears no more clips than it did.
+     */
+    public function orderPrice(SttProviderKey $provider, SttUseCase $useCase): float
+    {
+        return $this->enteredPrice($provider, $useCase);
+    }
+
+    /**
+     * US$ per audio hour per channel as the console price table holds it. A stored value that is not a number, or is
+     * negative, falls back to the default; a pair the default table does not list costs 0.
+     */
+    public function enteredPrice(SttProviderKey $provider, SttUseCase $useCase): float
     {
         $stored = $this->get('budget.prices');
         $value = is_array($stored) && is_array($stored[$provider->value] ?? null) ? ($stored[$provider->value][$useCase->value] ?? null) : null;

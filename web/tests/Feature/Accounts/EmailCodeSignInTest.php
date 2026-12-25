@@ -167,6 +167,56 @@ describe('POST /api/auth/code', function () {
         $this->postJson('/api/auth/code', ['email' => 'someone21@example.test'])->assertStatus(429)->assertJsonPath('code', 'too_many_attempts');
     });
 
+    it('sends one code when an address asks twice at the same moment', function (string $email, bool $askedBefore) {
+        if ($askedBefore) {
+            $this->postJson('/api/auth/code', ['email' => $email])->assertStatus(202);
+            $this->travel(61)->seconds();
+        }
+        $sent = Mail::queued(EmailCodeMail::class)->count();
+        $second = null;
+        // The second request comes in whole after the first one looked for the last code and before it made its own.
+        DB::listen(function (QueryExecuted $query) use (&$second, $email): void {
+            if ($second === null && str_starts_with($query->sql, 'select') && str_contains($query->sql, 'email_codes') && str_contains($query->sql, 'order by')) {
+                $second = false;
+                try {
+                    $second = app(EmailCodes::class)->send($email, null, '203.0.113.7');
+                } catch (ApiError $e) {
+                    $second = $e;
+                }
+            }
+        });
+
+        $this->postJson('/api/auth/code', ['email' => $email])->assertStatus(202)->assertJsonPath('resend_after', 60);
+
+        expect(Mail::queued(EmailCodeMail::class)->count() - $sent)->toBe(1)
+            ->and($second)->toBeInstanceOf(ApiError::class)
+            ->and($second->apiCode())->toBe('resend_too_soon')
+            ->and(EmailCode::query()->where('email', $email)->whereNull('used_at')->count())->toBe(1);
+
+        // The turn is given back: a minute later the next code goes out.
+        $this->travel(61)->seconds();
+        $this->postJson('/api/auth/code', ['email' => $email])->assertStatus(202);
+    })->with([
+        'a new address' => ['new@example.test', false],
+        'an account' => ['farah@example.test', false],
+        'an account that asked a minute ago' => ['farah@example.test', true],
+    ]);
+
+    it('takes the next request at once when a code could not be sent', function () {
+        $away = true;
+        EmailCode::created(function () use (&$away): void {
+            if ($away) {
+                throw new RuntimeException('The mail server is away.');
+            }
+        });
+        $this->postJson('/api/auth/code', ['email' => 'farah@example.test'])->assertStatus(500);
+        expect(EmailCode::query()->count())->toBe(0);
+
+        $away = false;
+        $this->postJson('/api/auth/code', ['email' => 'farah@example.test'])->assertStatus(202);
+        Mail::assertQueued(EmailCodeMail::class, 1);
+    });
+
     it('limits sign-ups per IP address a day (Settings → Sign-up)', function () {
         app(SettingsRepository::class)->set('signup.per_ip_day', 2);
         foreach (['one@example.test', 'two@example.test'] as $email) {
@@ -188,7 +238,7 @@ describe('POST /api/auth/code', function () {
         $made = [];
         // The second account is made while the first one is being made, after the first passed the day's count.
         DB::listen(function (QueryExecuted $query) use (&$made, $signUp, $second): void {
-            if (! array_key_exists('second', $made) && str_contains($query->sql, 'insert into "users"')) {
+            if (! array_key_exists('second', $made) && str_contains(plainSql($query->sql), 'insert into users ')) {
                 $made['second'] = null;
                 try {
                     $signUp($second, 'Second');

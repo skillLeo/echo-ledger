@@ -78,25 +78,44 @@ soft-delete rows act as sync tombstones.
 **Facts with proof (People & projects)**
 
 A project (`clients`) can say what it is (`kind`: client, supplier, developer, team, project or interview; empty changes
-nothing) and holds what was really said and agreed. Every row carries the project, its workspace and its maker
+nothing on its pages; the checks then do not know for whose good a change is) and holds what was really said and agreed. Every row carries the project, its workspace and its maker
 (`App\Models\Concerns\BelongsToClient` fills them from the project and refuses a link to another project), and goes with any of
-the three. Words, values and points are encrypted.
+the three. Words, values and the text of an agreement are encrypted.
 
 **One door.** Only `App\Services\Madad\ProjectFacts` reads and writes these tables. It opens with the project, its workspace and
 its person together and throws when one is missing, when they do not belong together or when somebody else is signed in; every
 query names the three again. It gives plain rows, never models. `tests/Feature/Facts/OneDoorTest.php` searches the application for
-any other way in: a job, a page or an API call that needs facts asks this class.
+any other way in: a job, a page or an API call that needs facts asks this class. A page that anybody with a link can open
+never gets the door: the page of an agreement calls `ProjectFacts::onPage` with the ids of its link's own row and gets the newest
+sent version, its text and one answer to it (`App\Services\Madad\AgreementOnPage`), nothing else.
 
 | Table | Purpose | Key constraints |
 |---|---|---|
 | `client_topics` | What facts are about (the website price, the first payment), named in English, Arabic and Urdu. `client_topic_covers` says which topics another one holds. | Unique `(client_id, slug)`. |
-| `client_facts` | One fact, one row, one proof: the exact quote cut from our own transcript line or page, the value the number reader found in it, who said it, when, and where it stands. | Goes with the transcript or file it quotes. Used only while its proof opens (`withOpenProof`). A keyed fingerprint, unique per project, keeps a source read twice from adding a fact twice. The database refuses an agreed, changed or cancelled fact from a document, a voice note or a web page, and from a call without the other side's yes. |
+| `client_facts` | One fact, one row, one proof: the exact quote cut from our own transcript line or page, the value the number reader found in it, who said it, when, and where it stands. | Goes with the transcript or file it quotes. Used only while its proof opens (`withOpenProof`). A keyed fingerprint, unique per project, keeps a source read twice from adding a fact twice. What people say yes to in a call is `accepted`. It is `agreed` (or `cancelled`) once somebody closed it (`closed_by`): both sides in a read back, or the person who taps "Right". The database refuses both from a document, a voice note or a web page, and from a call without the other side's yes or without knowing who spoke. |
 | `client_fact_sources` | Which calls, voice notes and files were read for facts: waiting, reading, read, failed or skipped, with counts of what was kept and thrown away, never words. | One row per recording and per file. |
 | `client_rules` | The person's own rules ("not below 4,500"), private by default. | A table of their own, so no query of facts returns one. |
-| `client_agreements` | A deal both sides said yes to: its frozen points, the read-back and both yes lines. A change is a new version. | Unique `(root_id, version)`. Stays when the call it was agreed in is deleted. |
+| `client_agreements` | A deal both sides said yes to: its exact text in all its languages, the read-back and both yes lines. A change is a new version. | Unique `(root_id, version)`. The text of a version never changes: `text_hash` is its SHA-256, a yes carries the hash it was said to (`yes_hash`), and the database refuses a yes under another text. A text exchanged past the application no longer fits its hash and is not given out. Stays when the call it was agreed in is deleted. |
+| `client_places` | Where the person of a project is (country, and a city when it is in the list), as our user said it, for the days off and the clock on their side. Without a country they were asked and did not say. | One row per project. Read and written by `App\Services\Madad\Where` only. What a phone number suggests is never stored. |
 
-The deal of a topic is its newest `agreed` fact, by when it was said, that nothing replaced and that is not marked "Not important".
-A newer fact that was only said or offered never replaces it.
+One closed fact stands for each topic: the `agreed` or `cancelled` one that was said last, whatever order the calls are read in.
+`ProjectFacts` marks the others as replaced when it saves one (`addFact`) and when the person taps "Right" (`confirm`), and
+replaced stays replaced. What was only said, offered or accepted replaces nothing. The deal of a topic (`ProjectFacts::deal`) is the
+one that stands, when it is `agreed`, not marked "Not important", and its proof opens. There is no deal while it is not sure:
+while another value that was said later waits for the person, and while a later call was not read for facts, unless the person tapped
+"Right" after that call (`ProjectFacts::reading`).
+
+What the person answers about a fact goes through the same class. "Right" (`confirm`) makes a yes that waited a deal. "Fix" (`fix`)
+saves what they typed as a fact of their own, of the same moment, in place of the old one, which stays readable. "Not important"
+(`notImportant`) takes a fact out of every list and count, and nothing older comes back. Asked which of two values is right they pick
+one (`choose`), and it stands whichever was said last. What they typed or picked belongs to the call or paper it is about and goes
+with it, so a call that was in the wrong project leaves nothing behind. All of this holds when a call is read again, though its old
+facts go with its old words: `client_topics.answered_at` keeps when the person answered. The same value heard once more keeps their
+answer and is not asked again (the same words on another line of the call are another statement), another value waits for them, and
+only a call that is read for the first time after their answer brings a newer deal by itself. Everything saved here locks the
+project's row before it reads, so of two presses at the same moment the second sees the first; what decides is read with a lock,
+because a transaction that began earlier still shows a plain read the old rows. The order is the one of all locks: the workspace, the
+person, the transcript and the recording or file of a new fact, then the project.
 
 **Money and housekeeping**
 
@@ -106,7 +125,7 @@ A newer fact that was only said or offered never replaces it.
 | `settings` | Non-secret JSON settings: retention, provider per use case, provider options, budget and prices, SPKI pins. | — |
 | `credentials` | Provider secrets, encrypted with Laravel's `encrypted` cast. | Unique `(provider, key)`. Write-only in the UI. |
 | `webhook_events` | Raw provider callbacks for idempotency and audit. | Unique `(provider, idempotency_key)`. |
-| `provider_deletions` | Retry queue for erasing provider-side copies. | Unique `(provider, provider_job_id)`. |
+| `provider_deletions` | Retry queue for erasing provider-side copies; a row stays until the company confirms. | Unique `(provider, provider_job_id)`. |
 | `storage_deletions` | Retry queue for files a recordings bucket did not delete (`RECORDINGS_DRIVER=s3` only). | Unique `path`. |
 
 Few tables carry `workspace_id`: the root tables `devices`, `device_pairing_codes`, `clients`, `capture_sessions` and
@@ -230,14 +249,19 @@ It branches on the driver's completion mode:
   2. stores it in one transaction;
   3. deletes the provider-side copy, recording `provider_deleted_at`.
 
-If a webhook never arrives, `stt:reconcile` runs every 5 minutes and polls stuck jobs.
+If a webhook never arrives, `stt:reconcile` runs every 5 minutes and polls stuck jobs. A job has failed when it has no
+result after 6 hours, also because every read of it failed, and at once when the engine refuses the key or knows no such
+job: then the next engine takes the recording over, or the person can try again. `stt:reconcile` also asks again for every
+provider-side copy that could not be deleted (`provider_deletions`: after 5 minutes, then less often, at least once a day
+until the company confirms it), for every engine whose driver says that the company keeps one (`SttProvider::keepsCopy`).
+After three failed deletes the admin's Overview shows the company and the number of copies.
 
 ## Live captions
 
 Devices never hold provider API keys. `POST /api/stt/token` returns one grant per channel. Each grant contains:
 
-- a ready-to-use WebSocket URL with a short-lived token (AssemblyAI: 60-second token; ElevenLabs: single-use
-  token);
+- a ready-to-use WebSocket URL with a short-lived token (AssemblyAI: 60-second token; Soniox: a single-use key in the
+  first message). ElevenLabs is never used live: it keeps live sessions and has no call that deletes them;
 - the audio format: 16 kHz s16le mono with a fixed frame size;
 - the initial messages, which carry the client's keyterms.
 

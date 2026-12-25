@@ -69,9 +69,11 @@ use Filament\Schemas\Components\Actions;
 use Filament\Schemas\Components\EmbeddedSchema;
 use Filament\Schemas\Components\Form;
 use Filament\Schemas\Components\Grid;
+use Filament\Schemas\Components\Group;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Tabs;
 use Filament\Schemas\Components\Tabs\Tab;
+use Filament\Schemas\Components\Text;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Components\View;
@@ -151,13 +153,14 @@ class Settings extends Page
             'trash_keep_hours' => (int) ($all['trash.keep_hours'] ?? SettingsRepository::TRASH_HOURS_DEFAULT),
             'retention_dry_run' => ($all['retention.dry_run'] ?? true) !== false,
             'retention_preset' => in_array((int) $all['retention_days'], RetentionPolicy::PRESETS, true) ? (string) $all['retention_days'] : 'custom',
-            'provider_live_captions' => $all['provider.live_captions'],
-            'provider_dictation' => $all['provider.dictation'],
+            'provider_live_captions' => SettingsRepository::engine(SttUseCase::LiveCaptions, $all['provider.live_captions'])->value,
+            'provider_dictation' => SettingsRepository::engine(SttUseCase::Dictation, $all['provider.dictation'])->value,
             'provider_final_transcript' => $all['provider.final_transcript'],
             'provider_voice_note' => $all['provider.voice_note'],
             ...self::routingFormState($all['routing.final'] ?? null),
             'urdu_wait_hours' => EngineWait::clampHours($all['routing.urdu_wait_hours'] ?? null),
             'in_person_speakers' => ($all['routing.in_person_speakers'] ?? true) !== false,
+            'arabic_premium' => in_array('ar', self::openPremiumLanguages($all), true),
             'captions_channels' => $all['captions.channels'],
             'default_language' => LanguageChoice::normalize($all['default_language']) ?? '',
             'languages_auto_more' => array_values(array_intersect(array_keys(LanguageChoice::MORE), (array) ($all['languages.auto_more'] ?? []))),
@@ -307,7 +310,6 @@ class Settings extends Page
     {
         $streaming = [
             SttProviderKey::AssemblyAi->value => SttProviderKey::AssemblyAi->getLabel(),
-            SttProviderKey::ElevenLabs->value => SttProviderKey::ElevenLabs->getLabel(),
             SttProviderKey::AzureMai->value => SttProviderKey::AzureMai->getLabel(),
         ];
         $final = SttProviderKey::class;
@@ -342,7 +344,7 @@ class Settings extends Page
                         ->schema([
                             TagsInput::make('vocabulary_keyterms')->label('Keyterms for every recording')
                                 ->placeholder('Add a name, product or term')
-                                ->helperText('Up to 200 terms of at most 50 characters and 5 words. The project’s own keyterms come first; each engine takes as many as it accepts.')
+                                ->helperText('Up to 200 terms of at most 50 characters and 5 words. The project’s own keyterms come first; each engine takes as many as it accepts. Numbers are never suggested to an engine: of “Studio 54” it gets “Studio”.')
                                 ->nestedRecursiveRules(['string', 'max:50', fn () => function (string $attribute, mixed $value, \Closure $fail): void {
                                     if (($message = KeytermPolicy::validate((string) $value)) !== null) {
                                         $fail($message);
@@ -396,6 +398,8 @@ class Settings extends Page
                                 ->helperText('When the first engine of the Urdu or Auto list is busy (rate limited) or down, the recording waits for it and it is tried again (after 2, 4, 8, 16, then every 30 minutes) instead of going to a weaker engine. After this long the next engine writes it, marked "Backup engine". 0 hands it on at once, like the other languages. Default 6.'),
                             Toggle::make('in_person_speakers')->label('Record now (in person): prefer an engine that tells speakers apart')->default(true)->columnSpanFull()
                                 ->helperText('On by default. A recording of several people in one room goes to the first engine on its language\'s list that tells speakers apart (AssemblyAI, ElevenLabs or Soniox), so its transcript says Speaker 1, Speaker 2, …; Whisper on Groq only when none of them has a key. Off: the list\'s order as for any recording, which costs less but writes one Speaker.'),
+                            Toggle::make('arabic_premium')->label('Arabic recordings: ElevenLabs on every paid plan and the free trial')->columnSpanFull()
+                                ->helperText('Off by default. On: after a call, Arabic goes to ElevenLabs, which hears it better than Whisper, also on plans without premium engines. ElevenLabs must be first on the Arabic list above, with its key on API Credentials. It costs more, at our list prices about US$0.27 instead of US$0.11 for an hour of one side, and uses more of a person\'s minutes, because it counts silences too. The Free plan stays on Whisper.'),
                             Toggle::make('double_check')->label('Double-check unsure lines with a second engine')->columnSpanFull()
                                 ->helperText('Whisper on Groq (or ElevenLabs Scribe when Whisper wrote the transcript) listens again to up to 12 lines the first engine was not sure of. When they disagree, both are shown; the transcript is never changed. Each line is billed (Groq: at least 10 seconds).'),
                             Toggle::make('double_check_clients')->label('Always double-check recordings filed under a project')->columnSpan(2)
@@ -610,7 +614,8 @@ class Settings extends Page
                                 ->collapsible()->collapsed()->columns(2)->columnSpanFull()
                                 ->schema(array_map(
                                     fn (string $field, array $pair): TextInput => TextInput::make($field)->label($pair[2])
-                                        ->numeric()->minValue(0)->maxValue(100)->step(0.0001)->required(),
+                                        ->numeric()->minValue(0)->maxValue(100)->step(0.0001)->required()
+                                        ->helperText($pair[0] === 'gemini' ? 'At 0.23 every Gemini model is counted at Google\'s own price for its tokens and the day. Another price counts as you type it, for every model.' : null),
                                     array_keys(self::priceFields()),
                                     self::priceFields(),
                                 )),
@@ -742,7 +747,16 @@ class Settings extends Page
                 ->modalSubmitActionLabel('Import')
                 ->schema([
                     FileUpload::make('file')->label('Settings file')->required()->storeFiles(false)
-                        ->acceptedFileTypes(['application/json', 'text/json', 'text/plain'])->maxSize(256),
+                        ->acceptedFileTypes(['application/json', 'text/json', 'text/plain'])->maxSize(256)
+                        ->rule(fn (): \Closure => function (string $attribute, mixed $file, \Closure $fail): void {
+                            $wrong = self::signUpIn($file)['wrong'];
+                            if ($wrong !== null) {
+                                $fail($wrong);
+                            }
+                        }),
+                    // Who can sign up is not on this page: what the file changes there is named before the button.
+                    Group::make(fn (Get $get): array => array_map(Text::make(...), self::signUpIn($get('file'))['changes']))
+                        ->visible(fn (Get $get): bool => self::signUpIn($get('file'))['changes'] !== []),
                     ConfirmItsYou::field(),
                 ])
                 ->action(function (array $data, Schema $schema): void {
@@ -829,17 +843,51 @@ class Settings extends Page
         }
     }
 
+    /**
+     * The settings in an uploaded settings file.
+     *
+     * @return array<string, mixed>
+     *
+     * @throws InvalidArgumentException with a message that is safe to show
+     */
+    private static function settingsIn(mixed $file): array
+    {
+        $path = $file instanceof TemporaryUploadedFile ? $file->getRealPath() : false;
+        $json = is_string($path) && is_file($path) ? file_get_contents($path) : false;
+        if ($json === false) {
+            throw new InvalidArgumentException('The file could not be read.');
+        }
+
+        return app(SettingsTransfer::class)->read($json);
+    }
+
+    /**
+     * What the chosen settings file does to the Sign-up page, for the import's window: its changes, a line each, or the
+     * value that is not allowed. Nothing for a file that cannot be read, as the import says what is wrong with it.
+     *
+     * @return array{changes: list<string>, wrong: string|null}
+     */
+    private static function signUpIn(mixed $chosen): array
+    {
+        try {
+            $settings = self::settingsIn(is_array($chosen) ? reset($chosen) : $chosen);
+        } catch (InvalidArgumentException) {
+            return ['changes' => [], 'wrong' => null];
+        }
+        try {
+            return ['changes' => SettingsTransfer::signUpChanges($settings), 'wrong' => null];
+        } catch (InvalidArgumentException $e) {
+            return ['changes' => [], 'wrong' => $e->getMessage()];
+        }
+    }
+
     /** Applies a settings file: its values are put in the form and saved only if the whole form is valid. */
     public function importSettings(mixed $file): void
     {
         $settings = app(SettingsRepository::class);
         try {
-            $path = $file instanceof TemporaryUploadedFile ? $file->getRealPath() : false;
-            $json = is_string($path) ? file_get_contents($path) : false;
-            if ($json === false) {
-                throw new InvalidArgumentException('The file could not be read.');
-            }
-            $incoming = app(SettingsTransfer::class)->read($json);
+            $incoming = self::settingsIn($file);
+            $signUp = SettingsTransfer::signUp($incoming);
         } catch (InvalidArgumentException $e) {
             Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->danger()->send();
 
@@ -848,14 +896,21 @@ class Settings extends Page
 
         $previous = $this->form->getRawState();
         $state = self::formState(array_merge($settings->all(), $incoming));
-        // A stored time zone that is no longer valid shows as UTC; a file that names one is refused instead.
-        if (array_key_exists('display.timezone', $incoming)) {
-            $state['display_timezone'] = $incoming['display.timezone'];
+        // These show as the server reads what it has stored: one that is no longer valid as its default. From a file they
+        // come as they are, so the form refuses one that is not allowed.
+        foreach (['display.timezone' => 'display_timezone', 'languages.auto_fallback' => 'languages_auto_fallback',
+            'abuse.hours_per_day' => 'abuse_hours_per_day', HedgeTiming::SETTING => 'hedge_after_ms'] as $key => $field) {
+            if (array_key_exists($key, $incoming)) {
+                $state[$field] = $incoming[$key];
+            }
         }
         $this->form->fill([...$state, ...self::planState(), 'settings_search' => null]);
         try {
-            $this->persist($settings);
+            $saved = $this->persist($settings, $signUp);
         } catch (ValidationException) {
+            $saved = false;
+        }
+        if (! $saved) {
             $this->form->fill($previous);
             $this->resetErrorBag();
             Notification::make()->title('Nothing was imported')->body('The file has values this server does not accept.')->danger()->send();
@@ -864,6 +919,20 @@ class Settings extends Page
         }
 
         Notification::make()->title('Settings imported')->success()->send();
+    }
+
+    /**
+     * The languages whose recordings use ElevenLabs on every paid plan (`routing.open_premium_for`), as
+     * Entitlements::opensPremiumFor reads them.
+     *
+     * @param  array<string, mixed>  $all
+     * @return list<string>
+     */
+    private static function openPremiumLanguages(array $all): array
+    {
+        $open = $all['routing.open_premium_for'] ?? null;
+
+        return is_array($open) ? array_values(array_unique(array_filter(array_map(fn (mixed $code): ?string => LanguageChoice::normalize($code), $open)))) : [];
     }
 
     /** The languages that have an engine list, and their form field prefix. */
@@ -956,8 +1025,6 @@ class Settings extends Page
     private const PLAIN_SMTP_REFUSED = 'Without encryption only for a server on this machine or a private network: localhost, a private IP address such as 10.0.0.5, or a name without dots.';
 
     /** What a save that changes the mail server answers without a recent "Confirm it's you". */
-    private const SPEND_PROOF_NEEDED = 'Confirm it\'s you, then save again: changing a spend limit needs it.';
-
     private const MAIL_PROOF_NEEDED = 'Press "Confirm it\'s you" under the email settings, then save again: changing the mail server, its password or the From address needs it.';
 
     /**
@@ -1082,11 +1149,11 @@ class Settings extends Page
         }
     }
 
-    /** "Confirm it's you" before a spend limit changes (save()): after the proof, the page saves. */
+    /** "Confirm it's you" before a save that needs it (needsProof()): after the proof, the page saves. */
     public function confirmItsYouAction(): Action
     {
         return Action::make('confirmItsYou')->modalHeading('Confirm it\'s you')
-            ->modalDescription(fn (): string => 'Needed to change a spend limit, for 10 minutes. '.ConfirmItsYou::line())
+            ->modalDescription(fn (): string => 'Needed to change these settings, for 10 minutes. '.ConfirmItsYou::line())
             ->modalSubmitActionLabel('Save')->modalWidth('md')
             ->beforeFormFilled(fn () => ConfirmItsYou::sendCode())
             ->schema([ConfirmItsYou::field()])
@@ -1099,8 +1166,9 @@ class Settings extends Page
     /**
      * The spend limits as [$state] would save them: the server's monthly limits and when AI stops, the live sessions
      * one person may have open and whether one that never reports counts, the prices the US$ limit counts with, the
-     * monthly AI budgets and the plan's limits. A change needs a "Confirm it's you" from the last 10 minutes: with
-     * someone else's staff session, emptying a limit or setting a price to 0 would open spending without a limit.
+     * monthly AI budgets, the dearer engine for Arabic and the plan's limits. A change needs a "Confirm it's you" from the
+     * last 10 minutes: with someone else's staff session, emptying a limit or setting a price to 0 would open spending
+     * without a limit.
      *
      * @param  array<string, mixed>  $state
      * @return array<string, int|float|bool|null>
@@ -1128,6 +1196,7 @@ class Settings extends Page
             'client_ai_monthly_usd' => max(0.0, min(1000.0, (float) ($state['client_ai_monthly_usd'] ?? 5.0))),
             'views_monthly_usd' => filled($state['views_monthly_usd'] ?? null) ? max(0.5, min(1000.0, round((float) $state['views_monthly_usd'], 2))) : null,
             'screens_describe_monthly' => filled($state['screens_describe_monthly'] ?? null) ? max(1, min(1_000_000, (int) $state['screens_describe_monthly'])) : null,
+            'arabic_premium' => (bool) ($state['arabic_premium'] ?? false),
             'live_translate_monthly_usd' => filled($state['live_translate_monthly_usd'] ?? null) ? max(0.0, round((float) $state['live_translate_monthly_usd'], 2)) : null,
             'plan_monthly_minutes' => $int('plan_monthly_minutes'),
             'plan_storage_gb' => $int('plan_storage_gb'),
@@ -1159,43 +1228,60 @@ class Settings extends Page
         return null;
     }
 
+    /**
+     * The settings that change without "Confirm it's you": the wording (the sender's name, the bookmark tags, how unsure
+     * words are marked), and the features turned off, as a stop never waits (spendChange() asks for one turned back on).
+     * Every other setting asks, one added later too until it is named here.
+     */
+    private const NO_PROOF = ['mail.from_name', 'markers.tags', 'unsure.style', 'unsure.threshold', 'unsure.note', AiOff::SETTING];
+
+    /**
+     * Whether saving [$state] needs a "Confirm it's you" from the last 10 minutes: it changes a spend limit
+     * (spendChange()) or a setting that is not in NO_PROOF. The settings are compared as they are saved, so a value an
+     * older version stored in another form is no change.
+     *
+     * @param  array<string, mixed>  $state
+     * @param  array<string, mixed>  $before
+     */
+    private function needsProof(array $state, array $before): bool
+    {
+        if ($this->spendChange($state, $before) !== null) {
+            return true;
+        }
+        $now = $this->values(self::formState($before), $before);
+        foreach ($this->values($state, $before) as $key => $value) {
+            if (! in_array($key, self::NO_PROOF, true) && json_encode($value) !== json_encode($now[$key])) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     public function save(SettingsRepository $settings): void
     {
-        // A spend limit changes only after "Confirm it's you" (spendLimits()): the window asks for it, then saves.
-        if (! ConfirmItsYou::done() && $this->spendChange($this->form->getState(), $settings->all()) !== null) {
+        // Nothing is saved yet when the change needs "Confirm it's you": the window asks for it, then saves.
+        if (! $this->persist($settings)) {
             $this->mountAction('confirmItsYou');
 
             return;
         }
-        $this->persist($settings);
 
         Notification::make()->title('Settings saved')->success()->send();
     }
 
-    private function persist(SettingsRepository $settings): void
+    /**
+     * The settings as [$state] saves them, by their keys (the mail server's own: mailServerChange()).
+     *
+     * @param  array<string, mixed>  $state
+     * @param  array<string, mixed>  $before
+     * @return array<string, mixed>
+     */
+    private function values(array $state, array $before): array
     {
-        $state = $this->form->getState();
-        $before = $settings->all();
         $spend = self::spendLimits($state);
-        $changed = $this->spendChange($state, $before);
-        if ($changed !== null && ! WebProof::fresh()) {
-            throw ValidationException::withMessages(['data.'.$changed => self::SPEND_PROOF_NEEDED]);
-        }
-        // Checked before anything is saved: a change of the mail server may be refused. Told before anything is saved
-        // too, so the email goes with the server and sender as they were.
-        $mail = $this->mailServerChange($state, $before);
-        if ($mail !== null && $mail['changed']) {
-            $this->tellSuperAdmins($before, $mail);
-        }
-        // Since 2026-11-18 the Universal-Streaming models are no longer offered (gone from AssemblyAI's docs): a server
-        // that still stores one has been reading it as Universal-3.6 Pro; this save writes that down, and says so.
-        $oldModel = $before['assemblyai.streaming_model'] ?? null;
-        if (is_string($oldModel) && $oldModel !== AssemblyAiDriver::STREAMING_MODEL) {
-            app(AuditLog::class)->record('settings_changed', (int) auth()->id(), null,
-                Str::limit("AssemblyAI streaming model {$oldModel} is no longer offered: read as Universal-3.6 Pro", 250, '…'),
-                ['keys' => ['assemblyai.streaming_model'], 'from' => $oldModel, 'to' => AssemblyAiDriver::STREAMING_MODEL]);
-        }
-        $settings->setMany([
+
+        return [
             'retention_days' => (int) $state['retention_days'],
             'trash.keep_hours' => (int) $state['trash_keep_hours'],
             'retention.dry_run' => (bool) ($state['retention_dry_run'] ?? true),
@@ -1275,12 +1361,46 @@ class Settings extends Page
             'routing.final' => self::routingFromState($state),
             'routing.urdu_wait_hours' => EngineWait::clampHours($state['urdu_wait_hours'] ?? null),
             'routing.in_person_speakers' => (bool) ($state['in_person_speakers'] ?? true),
+            // Only Arabic has a switch: any other language stored there stays.
+            'routing.open_premium_for' => [...($spend['arabic_premium'] ? ['ar'] : []), ...array_values(array_diff(self::openPremiumLanguages($before), ['ar']))],
             'assist.connection' => isset(AssistTransport::CHOICES[$state['assist_connection'] ?? '']) ? $state['assist_connection'] : AssistTransport::DEFAULT,
             'assist.hedge_after_ms' => filled($state['hedge_after_ms'] ?? null) ? max(0, min(HedgeTiming::OVERRIDE_MAX_MS, (int) $state['hedge_after_ms'])) : null,
             'relay.url' => filled($state['relay_url'] ?? null) && RelayToken::url((string) $state['relay_url']) !== null
                 ? (string) parse_url((string) RelayToken::url((string) $state['relay_url']), PHP_URL_HOST)
                 : null,
-        ]);
+        ];
+    }
+
+    /**
+     * Saves the page, or an imported file put in it with the file's sign-up settings, which are not on the page
+     * ([$signUp], SettingsTransfer::signUp()). False when the change needs "Confirm it's you" first (needsProof()): then
+     * nothing is saved, emailed or logged.
+     *
+     * @param  array<string, mixed>  $signUp
+     */
+    private function persist(SettingsRepository $settings, array $signUp = []): bool
+    {
+        $state = $this->form->getState();
+        $before = $settings->all();
+        if (! WebProof::fresh() && ($signUp !== [] || $this->needsProof($state, $before))) {
+            return false;
+        }
+        $spend = self::spendLimits($state);
+        // Checked before anything is saved: a change of the mail server may be refused. Told before anything is saved
+        // too, so the email goes with the server and sender as they were.
+        $mail = $this->mailServerChange($state, $before);
+        if ($mail !== null && $mail['changed']) {
+            $this->tellSuperAdmins($before, $mail);
+        }
+        // Since 2026-11-18 the Universal-Streaming models are no longer offered (gone from AssemblyAI's docs): a server
+        // that still stores one has been reading it as Universal-3.6 Pro; this save writes that down, and says so.
+        $oldModel = $before['assemblyai.streaming_model'] ?? null;
+        if (is_string($oldModel) && $oldModel !== AssemblyAiDriver::STREAMING_MODEL) {
+            app(AuditLog::class)->record('settings_changed', (int) auth()->id(), null,
+                Str::limit("AssemblyAI streaming model {$oldModel} is no longer offered: read as Universal-3.6 Pro", 250, '…'),
+                ['keys' => ['assemblyai.streaming_model'], 'from' => $oldModel, 'to' => AssemblyAiDriver::STREAMING_MODEL]);
+        }
+        $settings->setMany([...$this->values($state, $before), ...$signUp]);
         $this->saveMailServer($settings, $mail);
         $this->data['mail_password'] = null;
         $this->data['mail_password_forget'] = false;
@@ -1315,6 +1435,8 @@ class Settings extends Page
         if ($changed !== []) {
             app(AuditLog::class)->record('settings_changed', (int) auth()->id(), null, Str::limit('Settings changed: '.implode(', ', $changed), 250, '…'), ['keys' => $changed]);
         }
+
+        return true;
     }
 
     /** @return array{plan_monthly_minutes: int|null, plan_storage_gb: int|null, plan_max_devices: int|null} */

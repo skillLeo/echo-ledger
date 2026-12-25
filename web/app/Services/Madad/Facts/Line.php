@@ -41,8 +41,10 @@ final class Line
      * @param  bool  $clear  false: the engine or the second one was not sure of it, or nobody can see it on the page
      * @param  list<string>  $unsure  single words the engine was not sure of, as they stand in the text
      * @param  bool  $written  from a page: its words can be torn apart and joined letters swapped
-     * @param  list<int|float>|null  $numbers  a page: the numbers a second reader saw on it; null: there was no second one
+     * @param  list<int|float|string>|null  $numbers  a page: the values in this line that a second reader saw too (numbers,
+     *                                                days, times); null: there was no second one
      * @param  string|null  $second  a call: what a second engine heard here, when it heard something else
+     * @param  list<int|float|string>  $seenOnly  a page: the numbers that only its second reader saw, for a value that waits
      */
     public function __construct(
         public readonly string $ref,
@@ -59,6 +61,7 @@ final class Line
         public readonly bool $written = false,
         public readonly ?array $numbers = null,
         public readonly ?string $second = null,
+        public readonly array $seenOnly = [],
     ) {}
 
     /**
@@ -78,21 +81,40 @@ final class Line
             return $guess;
         }
 
-        return count(KeyFacts::read($this->text, $guess)) > count(KeyFacts::read($this->text, $this->language)) ? $guess : $this->language;
+        return count($this->found($guess)) > count($this->found($this->language)) ? $guess : $this->language;
     }
 
     /**
      * What the number reader finds in the whole line, never only in a part of it: "five thousand" of "five thousand
-     * five hundred" is another price. In Roman Urdu "saath" is sixty and "with": in "ke saath" it is no number.
+     * five hundred" is another price.
      *
      * @return list<Fact>
      */
     public function facts(): array
     {
-        return $this->facts ??= array_values(array_filter(
-            MoreNumbers::apart($this, MoreDays::ofMonths($this, $this->withWeekdays(KeyFacts::read($this->text, $this->lang())))),
-            fn (Fact $fact): bool => ! $fact->maybe || ! Nearby::isInside($fact->start, $fact->end, Words::spans('describes', $this->text, $this->lang())),
-        ));
+        return $this->facts ??= MoreNumbers::apart($this, MoreDays::inOneSentence($this, $this->withWeekdays($this->found($this->lang()))));
+    }
+
+    /**
+     * What the reader finds in this language, without the shares said in one word: they count for a payment only. In Roman Urdu
+     * "saath" is sixty and "with", and in English "teen" is no ten: alone in such a phrase the word is no number, and the line is
+     * read without it.
+     *
+     * @return list<Fact>
+     */
+    private function found(string $lang): array
+    {
+        $facts = KeyFacts::read($this->text, $lang);
+        $text = $this->text;
+        foreach (Words::spans('no_number', $text, $lang) as [$from, $to]) {
+            if (array_any($facts, static fn (Fact $fact): bool => $fact->start >= $from && $fact->end <= $to)) {
+                $text = mb_substr($text, 0, $from, 'UTF-8').str_repeat(' ', $to - $from).mb_substr($text, $to, null, 'UTF-8');
+            }
+        }
+
+        $facts = $text === $this->text ? $facts : KeyFacts::read($text, $lang);
+
+        return array_values(array_filter($facts, static fn (Fact $fact): bool => ! MoreNumbers::isShareWord($fact, $lang)));
     }
 
     /**

@@ -186,6 +186,7 @@ it('hands on the columns of a fact, cut from our own line and counted in UTF-16'
         'answer' => ['segment_index' => 2, 'said_by' => 'me', 'quote' => 'agreed', 'quote_start' => 5, 'quote_end' => 11, 'start_ms' => 8000, 'end_ms' => 11000],
         'language' => 'en',
         'proof_state' => 'ok',
+        'second' => null,
         'reader' => $columns['reader'],
     ])
         ->and($columns['reader'])->toMatch('/^kf-\S+$/')->and(strlen($columns['reader']))->toBeLessThanOrEqual(20)
@@ -299,6 +300,21 @@ it('is done with a very long line at once, whatever is said in it again and agai
     expect(microtime(true) - $from)->toBeLessThan(40.0);
 })->with(['frames # are included, hooks no,', 'part # no,', 'yes okay deal #,', 'if you want # it is free,', 'It is #00 dollars.', 'on Monday the #th or on Friday,', 'you pay nothing not anything']);
 
+it('is done with a very long answer at once too, and with a long line between the offer and the yes', function (string $part) {
+    $text = implode(' ', array_map(static fn (int $n): string => str_replace('#', (string) (1 + $n % 40), $part), range(1, 100)));
+    $from = microtime(true);
+
+    foreach (['price' => ['The frames are 5,800 dollars', '5,800 dollars'], 'date' => ['We bring the frames on Thursday the ninth', 'on Thursday the ninth'], 'payment' => ['You pay thirty percent for the frames now', 'thirty percent']] as $kind => [$offer, $quote]) {
+        foreach ([["{$text} Yes, deal.", 'Good.', 'L2'], [$text, 'Yes, deal.', 'L3']] as [$answer, $next, $yes]) {
+            $lines = Lines::ofCall(gateSegments(["me: {$offer}.", "them: {$answer}", "them: {$next}"]));
+            Gates::run('call', $lines, [new Claim('L1', $quote, $kind, 'offered', topic: 'T1', topicWords: ['frames'], yesRef: $yes, yesQuote: 'Yes, deal')]);
+        }
+    }
+
+    // It takes about two seconds. When every number of the answer was looked for from the start again, it took minutes.
+    expect(microtime(true) - $from)->toBeLessThan(40.0);
+})->with(['thirty percent, thirty, okay.', '#,000 and #,500,', 'It is #,800 dollars, okay?', 'Let me check. Good.', 'No no, the wood is safe.']);
+
 it('reads nothing from a line that is longer than any line can be, and believes nothing beside it', function () {
     $lines = static fn (int $words): array => [str_repeat('okay ', $words).'The app is 5,000 dollars.', 'The shop is 7,000 dollars.', 'Good to know.', 'The logo is 900 dollars.'];
     $said = static function (int $words, bool $isPage) use ($lines): array {
@@ -369,15 +385,15 @@ it('has every word of its lists in four writings, and finds each of them in a li
     // an "and" that is written onto the next word, a "two" that is only an ending, the English "twelfth", a "half" of the
     // next number written with Latin letters, a number that the reader takes for another word.
     $notNeeded = [
-        'no_verb en', 'note_first ar', 'note_first ur', 'note_first ur-Latn', 'note_down en', 'is_words ar', 'will_words en', 'will_words ar',
-        'of_it en', 'of_it ar', 'persons ar', 'is_on ar', 'theirs ar', 'seems en', 'seems ar',
-        'no_and en', 'no_and ur', 'no_and ur-Latn', 'not_alone ar', 'half_before en', 'half_before ar', 'half_before ur',
-        'two_things en', 'two_things ur', 'two_things ur-Latn', 'no_dual en', 'no_dual ur', 'no_dual ur-Latn',
-        'two_alone en', 'two_alone ur', 'two_alone ur-Latn', 'one_behind en', 'one_behind ur', 'one_behind ur-Latn',
-        'first_day en', 'day_numbers ar', 'day_numbers ur', 'day_numbers ur-Latn', 'before_rank ar', 'on_day en',
-        'on_day ar', 'month_of en', 'month_of ar', 'one_unit en', 'takes en', 'takes ur',
-        'takes ur-Latn', 'takes_behind en', 'takes_behind ar', 'from_day ur', 'change_or_not en', 'change_or_not ur',
-        'change_or_not ur-Latn', 'not_what en', 'not_what ur-Latn',
+        'no_verb en', 'note_first ar', 'note_first ur', 'note_first ur-Latn', 'note_down en', 'is_words ar', 'will_words en',
+        'will_words ar', 'of_it en', 'of_it ar', 'persons ar', 'is_on ar', 'theirs ar', 'seems en', 'seems ar', 'no_and en',
+        'no_and ur', 'no_and ur-Latn', 'not_alone ar', 'half_before en', 'half_before ar', 'half_before ur', 'two_things en',
+        'two_things ur', 'two_things ur-Latn', 'no_dual en', 'no_dual ur', 'no_dual ur-Latn', 'two_alone en', 'two_alone ur',
+        'two_alone ur-Latn', 'one_behind en', 'one_behind ur', 'one_behind ur-Latn', 'before_rank ar', 'on_day en',
+        'on_day ar', 'month_of en', 'month_of ar', 'one_unit en', 'takes ur', 'takes ur-Latn', 'takes_behind en',
+        'takes_behind ar', 'from_day ur', 'change_or_not en', 'change_or_not ur', 'change_or_not ur-Latn', 'not_what en',
+        'not_what ur-Latn', 'no_number ar', 'no_number ur', 'no_not en', 'no_not ur', 'no_not ur-Latn', 'single en',
+        'single ur', 'single ur-Latn',
     ];
     expect($missed)->toBe([])->and($empty)->toBe($notNeeded);
 });

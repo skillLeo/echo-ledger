@@ -7,6 +7,8 @@ export {
   LucideSearchIcon as SearchIcon,
   LucideXIcon as CloseIcon,
   LucideCheckIcon as CheckIcon,
+  // People & projects: agreed, both sides said yes.
+  LucideCheckCheckIcon as BothAgreedIcon,
   LucideChevronRightIcon as ChevronEndIcon,
   // PARITY 46: Windows' menu button (shell/AppMenu.tsx).
   LucideMenuIcon as MenuIcon,
@@ -72,6 +74,10 @@ export {
   LucideMailOpenIcon as MailOpenIcon,
   LucideInfinityOffIcon as KeepOffIcon,
   LucideFolderInputIcon as MoveIcon,
+  // A project's menu (projects_v2), as the phone's: Archive, Unarchive, New folder inside.
+  LucideArchiveIcon as ArchiveIcon,
+  LucideArchiveRestoreIcon as UnarchiveIcon,
+  LucideFolderPlusIcon as NewFolderIcon,
   // PROJECTS_REDESIGN.md: All projects, the first row of the Projects sidebar.
   LucideLayoutGridIcon as AllProjectsIcon,
   LucideInfinityIcon as KeepIcon,

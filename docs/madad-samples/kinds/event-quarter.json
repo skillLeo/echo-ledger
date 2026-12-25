@@ -1,0 +1,40 @@
+{
+  "v": 1,
+  "seq": 700,
+  "type": "line.settled",
+  "call": "c_7f3k",
+  "at_ms": 43400,
+  "data": {
+    "line": {
+      "id": "them-60",
+      "side": "them",
+      "n": 60,
+      "rev": 4,
+      "state": "clear",
+      "start_ms": 40000,
+      "end_ms": 42600,
+      "lang": "ar",
+      "ears": 2,
+      "heard": {"text": "نسلّم قبل الربع الثالث."},
+      "shown": {"text": "نسلّم قبل الربع الثالث.", "from": "ear1"},
+      "translation": {"lang": "en", "text": "We deliver before the third quarter.", "state": "settled"},
+      "facts": [
+        {
+          "id": "them-60/f1",
+          "kind": "event",
+          "value": "q3",
+          "unit": "before",
+          "state": "clear",
+          "ears": 2,
+          "tries": 0,
+          "in_heard": [6, 22],
+          "in_shown": [6, 22],
+          "in_translation": [11, 35],
+          "sound": [40400, 40900],
+          "readings": [{"value": "q3", "unit": "before", "text": "قبل الربع الثالث", "ears": 2}]
+        }
+      ]
+    },
+    "changed": false
+  }
+}

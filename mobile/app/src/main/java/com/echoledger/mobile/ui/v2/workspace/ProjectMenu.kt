@@ -24,14 +24,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.dp
 import com.echoledger.mobile.R
 import com.echoledger.mobile.data.ClientDto
 import com.echoledger.mobile.data.ProjectLookEdit
@@ -206,7 +204,7 @@ internal fun ProjectLookSheet(project: ClientDto, onSave: (ProjectLookEdit) -> U
             verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s12)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s12)) {
-                ProjectTile(preview, size = 56.dp)
+                ProjectTile(preview, size = PROJECT_TILE_PREVIEW)
                 Text(project.name, style = EchoV2.type.content(project.name, EchoV2.type.bodyStrong), color = c.textPrimary)
             }
             ProjectLookPicker(project.name, icon, colour, onIcon = { icon = it }, onColour = { colour = it })
@@ -270,9 +268,13 @@ private fun Swatch(colour: String, words: String, tag: String, selected: Boolean
     ) {
         Box(
             Modifier
-                .size(32.dp)
-                .border(if (selected) 2.dp else 0.dp, if (selected) c.textPrimary else Color.Transparent, CircleShape)
-                .padding(3.dp)
+                .size(EchoTokens.Space.s32)
+                .border(
+                    if (selected) EchoTokens.Border.strong else EchoTokens.Space.s0,
+                    if (selected) c.textPrimary else c.clear,
+                    CircleShape
+                )
+                .padding(EchoTokens.Border.hairline * 3)
                 .background(look.content, CircleShape)
         )
     }
@@ -286,7 +288,7 @@ private fun IconChoice(name: String?, words: String, selected: Boolean, onPick: 
         Modifier
             .size(EchoTokens.Layout.controlTouchMin)
             .clip(RoundedCornerShape(EchoTokens.Radius.md))
-            .background(if (selected) c.accentSoft else Color.Transparent)
+            .background(if (selected) c.accentSoft else c.clear)
             .selectable(selected, role = Role.RadioButton, onClick = onPick)
             .semantics { contentDescription = words }
             .testTag(LOOK_ICON_TAG + (name ?: "initials")),

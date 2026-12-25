@@ -10,6 +10,7 @@ use App\Models\CaptureSession;
 use App\Models\Screen;
 use App\Models\Transcript;
 use App\Services\TranscriptExporter;
+use App\Services\Views\CheckMarks;
 use Illuminate\Support\Str;
 
 /**
@@ -59,7 +60,7 @@ final class ScreenAssets
         $said = [];
         foreach ($lines as $line) {
             if ($line['end_ms'] >= $from && $line['start_ms'] <= $to) {
-                $said[] = (trim($line['speaker']) !== '' ? trim($line['speaker']).': ' : '').trim($line['text']);
+                $said[] = (trim($line['speaker']) !== '' ? trim($line['speaker']).': ' : '').trim(CheckMarks::line($line, isolated: false));
             }
         }
         if ($said === []) {
@@ -67,7 +68,7 @@ final class ScreenAssets
         }
         $text = implode("\n", $said);
 
-        return mb_strlen($text) > self::SAID_CHARS ? rtrim(mb_substr($text, 0, self::SAID_CHARS - 1)).'…' : $text;
+        return mb_strlen($text) > self::SAID_CHARS ? rtrim(CheckMarks::cut(mb_substr($text, 0, self::SAID_CHARS - 1), $text)).'…' : $text;
     }
 
     /**

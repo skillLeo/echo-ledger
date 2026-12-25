@@ -27,12 +27,30 @@ Why move:
 |---|---|---|
 | PHP-FPM | 8.4 | Extensions: `sodium`, `pdo_mysql`, `mbstring`, `intl`, `fileinfo`, `zip`, `curl`, `openssl`, `gd` (with WebP), `redis`, `pcntl` |
 | Nginx | current | HTTPS with Let's Encrypt (`--reuse-key`, see the pins below) |
-| MariaDB | 10.11 or 11.x | `max_allowed_packet=64M` |
+| MariaDB | 10.11 or newer | `max_allowed_packet=64M`. From 11.6 on, with REPEATABLE READ (the default), a save can be refused with error 1020 when another one came in between; the usual test runs cannot show that, only tests with two connections do (`web/tests/Feature/Database`) |
 | Redis | 7 | Bound to localhost, with a password |
 | Supervisor | current | Keeps the queue workers running |
 | ffmpeg | current | Audio preparation for the speech engines |
 | qpdf | 10 or later | Counts a PDF's pages and splits long ones for Live Assist's Get ready; without it PDFs are refused (`ASSIST_QPDF_BINARY` names another path) |
+| Poppler's programs | our own build (`deploy/poppler`), 26.05 or later | The text of a PDF page by page; without them a PDF's facts are not read (see "The PDF programs" below) |
 | Composer, Node 22 | current | Only to build; Node is not needed on the server if `public/build` is uploaded |
+
+### The PDF programs
+
+Files come from strangers, so the server runs one fixed, static build of poppler's `pdftotext`, `pdftohtml`, `pdftoppm`
+and `pdfinfo`, not the system's: Ubuntu 24.04 brings version 24.02, which turns "10-" at the end of a line and "15" on the
+next into 1015. In production an older one than 26.05 counts as not installed.
+
+1. The workflow "PDF programs" builds it (`deploy/poppler/build.sh`) and keeps it for 14 days as `pdf-programs`.
+2. A build is accepted when its tests are green and its checksum stands in `deploy/poppler/ACCEPTED.sha256`. Compare
+   before you unpack: `sha256sum -c ACCEPTED.sha256` in the folder with the archive. If it differs, stop.
+3. Unpack it outside the website's folder and name that folder (it holds `bin/` and `fonts.conf`) in `.env`:
+   `MADAD_POPPLER_DIR=/home/echoledger/poppler-26.12.0-x86_64`. Then `php artisan config:cache`.
+4. `php artisan echoledger:health` shows the version it found, or why it doesn't use it.
+
+The programs don't update themselves with the server. On the first working day of each month, whoever deploys compares
+`deploy/poppler/sources.env` with the newest poppler and OpenJPEG, and Alpine's freetype, libpng and libjpeg-turbo (the
+versions stand in the archive's `packages.txt`). A security fix in one of them is a new build, on the same day.
 
 ## Settings that change on a VPS
 
@@ -329,7 +347,11 @@ server {
   after 30 days ("Add two rules at the provider" above).
 - **Keys:** keep `APP_KEY` and `ECHOLEDGER_RECORDINGS_KEY` offline in a password manager. A backup without the
   recordings key cannot be played. Losing `storage/oauth-*.key` only means making new ones: connected apps sign in again.
-- Restore one backup to a scratch database once a month, to know the backups work.
+- **The list of deletions** (`storage/app/private/deletions/`, a small file a day): with the `BACKUP_…` settings the app
+  sends it to its bucket within a minute, encrypted. A database restored from a dump made as above does not close the site
+  by itself: `php artisan down` first, then docs/runbooks/BACKUP_RESTORE.md, "A copy without a mark".
+- Restore one backup to a scratch database once a month, to know the backups work. A test server never gets the live
+  server's `BACKUP_S3_…` settings: it would write to the live bucket.
 
 ## Monitoring
 

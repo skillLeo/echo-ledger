@@ -258,7 +258,11 @@ final class Nearby
                 $nots[] = $not;
             }
         }
-        $free = [...Answers::yes($line->text, $lang), ...Words::spans('harmless', $line->text, $lang), ...Words::spans('tags', $line->text, $lang)];
+        // "أول ما نوقع" is "as soon as we sign", and what «غير» says is known by its phrase: "غير الضريبة", "غير شامل".
+        $free = Answers::yes($line->text, $lang);
+        foreach (['harmless', 'tags', 'no_not', 'un_words'] as $list) {
+            array_push($free, ...Words::spans($list, $line->text, $lang));
+        }
 
         return array_values(array_filter($nots, static fn (array $not): bool => ! self::isInside($not[0], $not[1], $free, touching: true)));
     }
@@ -286,7 +290,7 @@ final class Nearby
     private static function isForAnother(Line $line, int $from, int $to, Span $here): bool
     {
         $not = self::word($line, $from, $to);
-        $isBehind = ! isset(Book::for('en')->not[$not]) && ! isset(Book::for('ar')->not[$not]);
+        $isBehind = ! Book::for('en')->has('not', $not) && ! Book::for('ar')->has('not', $not);
         foreach ($line->facts() as $value) {
             $isBeside = $isBehind ? $value->end <= $from && self::words($line, $value->end, $from) === 0 : $value->start >= $to && self::words($line, $to, $value->start) === 0;
             // "آدھا کل نہیں ہوگا": the day belongs to the half, and the "not" to both.

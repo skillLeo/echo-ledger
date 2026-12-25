@@ -11,11 +11,14 @@ use RuntimeException;
 /**
  * A ZIP written as it goes to a stream (the response, while it is made): each entry stored as it is (no packing: sound,
  * pictures and documents gain little), its size and check sum read before it is written, so any unzip program reads it.
- * Entries and the whole stay under 4 GB (the caller's limit is lower). When the other end goes away (a download
+ * Entries and the whole stay under 4 GB (the caller's limit is lower; one past it throws before any of it is written). When the other end goes away (a download
  * stopped), nothing more is written: see stopped().
  */
 final class ZipWriter
 {
+    /** The largest size and place the format's 32 bits hold. */
+    private const MOST = 0xFFFFFFFF;
+
     private int $offset = 0;
 
     /** @var list<string> */
@@ -48,21 +51,23 @@ final class ZipWriter
         $this->write($bytes);
     }
 
-    /** [$name] holding the file at [$path]. */
-    public function addFile(string $name, string $path): void
+    /**
+     * [$name] holding [$size] bytes whose check sum is [$crc], which [$pieces] hands over one piece at a time (each to
+     * the function it is given) once the header is written: a file read once for its sum and once more into the ZIP is
+     * never whole anywhere. Any other count than [$size] throws, so a ZIP never holds less or more than it says.
+     *
+     * @param  Closure(Closure(string): void): void  $pieces
+     */
+    public function addPieces(string $name, int $crc, int $size, Closure $pieces): void
     {
-        $size = (int) filesize($path);
-        $this->header($name, (int) hexdec((string) hash_file('crc32b', $path)), $size);
-        $in = fopen($path, 'rb');
-        if ($in === false) {
-            throw new RuntimeException('Could not read a file for the zip.');
-        }
-        try {
-            while (! feof($in) && ! $this->stopped) {
-                $this->write((string) fread($in, 1 << 20));
-            }
-        } finally {
-            fclose($in);
+        $this->header($name, $crc, $size);
+        $given = 0;
+        $pieces(function (string $piece) use (&$given): void {
+            $given += strlen($piece);
+            $this->write($piece);
+        });
+        if ($given !== $size) {
+            throw new RuntimeException('A file for the zip was not the size it was read as.');
         }
     }
 
@@ -78,6 +83,10 @@ final class ZipWriter
 
     private function header(string $name, int $crc, int $size): void
     {
+        // 30 bytes are the header's own; the list at the end needs its place under 4 GB too.
+        if ($this->offset + 30 + strlen($name) + $size > self::MOST) {
+            throw new RuntimeException('A zip holds at most 4 GB.');
+        }
         [$time, $date] = $this->dosTime();
         // Version 2.0, names in UTF-8 (bit 11), stored (method 0).
         $common = pack('vvvvvVVVvv', 20, 0x0800, 0, $time, $date, $crc, $size, $size, strlen($name), 0);

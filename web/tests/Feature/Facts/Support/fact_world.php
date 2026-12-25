@@ -14,7 +14,9 @@ use App\Models\ClientRule;
 use App\Models\ClientTopic;
 use App\Models\Transcript;
 use App\Models\User;
+use App\Services\Madad\Where;
 use App\Services\Workspaces\Workspaces;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -30,7 +32,8 @@ function factsMigration(): object
 }
 
 /**
- * A project of [$user] (a new person when null) with one finished call, its final transcript and one file.
+ * A project of [$user] (a new person when null) with one finished call of two months ago, its final transcript and one
+ * file.
  *
  * @param  array<string, mixed>  $project
  * @return array{user: User, client: Client, session: CaptureSession, transcript: Transcript, file: ClientFile}
@@ -39,7 +42,8 @@ function factsWorld(?User $user = null, array $project = []): array
 {
     $user ??= User::factory()->create();
     $client = Client::factory()->create(['user_id' => $user->id, 'name' => 'Invented Trading '.Str::random(6), ...$project]);
-    $session = CaptureSession::factory()->create(['user_id' => $user->id, 'client_id' => $client->id, 'workspace_id' => $client->workspace_id]);
+    $session = CaptureSession::factory()->create(['user_id' => $user->id, 'client_id' => $client->id, 'workspace_id' => $client->workspace_id,
+        'started_at' => now()->subDays(60), 'ended_at' => now()->subDays(60)->addMinutes(10)]);
 
     return [
         'user' => $user,
@@ -103,11 +107,30 @@ function factsRule(array $w, array $attributes = []): ClientRule
         'value' => ['kind' => 'amount', 'value' => 4321, 'unit' => 'SAR'], 'text' => 'Never below 4,321 riyals', ...$attributes]);
 }
 
-/** @param  array<string, mixed>  $attributes */
+/**
+ * What the card and the client's page show, in English and Arabic.
+ *
+ * @return array<string, array{from: string, when: string, points: list<array{0: string, 1: string}>}>
+ */
+function factsShown(string $website = '5,000'): array
+{
+    return [
+        'en' => ['from' => 'Khalid', 'when' => 'Tuesday 5 January 2027, 8:00 AM', 'points' => [['Website', "{$website} SAR"], ['First payment', '50% before the work starts']]],
+        'ar' => ['from' => 'خالد', 'when' => 'الثلاثاء 5 يناير 2027، 8:00 ص', 'points' => [['الموقع', "{$website} ريال"], ['الدفعة الأولى', '50% قبل بدء العمل']]],
+    ];
+}
+
+/**
+ * A version both sides said yes to in the call of [$w].
+ *
+ * @param  array<string, mixed>  $attributes  `shown` and `points` make its text
+ */
 function factsAgreement(array $w, array $attributes = []): ClientAgreement
 {
+    ['shown' => $shown, 'points' => $points] = $attributes + ['shown' => factsShown(), 'points' => []];
+
     return ClientAgreement::query()->create(['client_id' => $w['client']->id, 'capture_session_id' => $w['session']->id, 'status' => 'agreed',
-        'points' => [['en' => 'Website: 5,000 SAR', 'ar' => 'الموقع: 5,000 ريال']], 'languages' => 'en,ar', 'agreed_at' => now(), ...$attributes]);
+        'text' => ClientAgreement::exactText($attributes['version'] ?? 1, $shown, $points), 'agreed_at' => now(), ...Arr::except($attributes, ['shown', 'points'])]);
 }
 
 /** @param  array<string, mixed>  $attributes */
@@ -119,7 +142,7 @@ function factsSource(array $w, array $attributes = []): ClientFactSource
 
 /**
  * Every kind of row for the project of [$w]: topics with a cover, facts from a call, a file, the web and the person
- * (one replaced by another), a rule, two versions of an agreement and the two sources that were read. Every text holds
+ * (one replaced by another), a rule, two versions of an agreement, the two sources that were read and where the person is. Every text holds
  * a marker word of this project ([$name]: MARKTOPIC…, MARKFACT…, MARKRULE…, MARKDEAL…), so a leak says where it is from.
  *
  * @return array{topics: list<string>, facts: list<string>, rules: list<string>, agreements: list<string>, sources: list<string>}
@@ -129,9 +152,10 @@ function factsFill(array $w, string $name = 'ONE'): array
     $everything = factsTopic($w, 'everything', 'scope', "MARKTOPIC{$name} all");
     $site = factsTopic($w, 'website-price', 'price', "MARKTOPIC{$name} site");
     $everything->cover($site);
-    $points = ['points' => [['en' => "MARKDEAL{$name}: 5,000 SAR"]], 'lines' => ['yes' => ['quote' => "MARKDEAL{$name} yes"]], 'client_note' => "MARKDEAL{$name} note"];
-    $v1 = factsAgreement($w, $points);
-    $v2 = factsAgreement($w, ['root_id' => $v1->id, 'previous_id' => $v1->id, 'version' => 2, ...$points]);
+    $deal = ['shown' => ['en' => ['from' => 'Khalid', 'when' => 'Tuesday 5 January 2027, 8:00 AM', 'points' => [["MARKDEAL{$name} website", '5,000 SAR']]]],
+        'points' => [['topic' => $site->id]], 'lines' => ['yes' => ['quote' => "MARKDEAL{$name} yes"]], 'client_note' => "MARKDEAL{$name} note"];
+    $v1 = factsAgreement($w, $deal);
+    $v2 = factsAgreement($w, ['root_id' => $v1->id, 'previous_id' => $v1->id, 'version' => 2, ...$deal]);
     $words = ['topic_id' => $site->id, 'quote' => "MARKFACT{$name} five thousand riyals", 'answer' => ['segment_index' => 1, 'quote' => "MARKFACT{$name} yes"]];
     $noCall = ['capture_session_id' => null, 'transcript_id' => null];
     $new = factsFact($w, ['agreement_id' => $v2->id, 'closed_by' => 'read_back', 'happened_at' => now()->subHour(), ...$words]);
@@ -143,6 +167,7 @@ function factsFill(array $w, string $name = 'ONE'): array
         factsFact($w, ['source_type' => 'user', 'made_by' => 'user', 'confirmed_at' => now(), 'happened_at' => now()->subDays(20), ...$noCall, ...$words]),
     ];
     $rule = factsRule($w, ['topic_id' => $site->id, 'text' => "MARKRULE{$name} never below 4,321", 'value' => ['kind' => 'amount', 'value' => 4321, 'unit' => 'SAR', 'text' => "MARKRULE{$name}"]]);
+    Where::say($w['client'], ['country' => 'PK', 'city' => 'karachi']);
     $sources = [factsSource($w), factsSource($w, ['source_type' => 'document', 'capture_session_id' => null, 'transcript_id' => null, 'client_file_id' => $w['file']->id])];
 
     return [
@@ -212,7 +237,8 @@ function factsCounts(string $clientId): array
         'rules' => DB::table('client_rules')->where('client_id', $clientId)->count(),
         'agreements' => DB::table('client_agreements')->where('client_id', $clientId)->count(),
         'sources' => DB::table('client_fact_sources')->where('client_id', $clientId)->count(),
+        'places' => DB::table('client_places')->where('client_id', $clientId)->count(),
     ];
 }
 
-const FACTS_NONE = ['topics' => 0, 'covers' => 0, 'facts' => 0, 'rules' => 0, 'agreements' => 0, 'sources' => 0];
+const FACTS_NONE = ['topics' => 0, 'covers' => 0, 'facts' => 0, 'rules' => 0, 'agreements' => 0, 'sources' => 0, 'places' => 0];

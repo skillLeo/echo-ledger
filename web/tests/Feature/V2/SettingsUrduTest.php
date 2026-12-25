@@ -76,8 +76,8 @@ dataset('settings pages', [
         '<h3 class="el-plan-name">Personal پلان</h3>', '<h3 class="el-plan-name">Personal plan</h3>',
         '<h3 class="el-set-head">آپ کے پلان میں شامل</h3>', '<h3 class="el-set-head">Included in your plan</h3>',
         '<td>ماہانہ ٹرانسکرپشن منٹ</td>', '<td>Transcription minutes a month</td>',
-        '<p class="el-set-foot">ادائیگی بینک ٹرانسفر سے ہوتی ہے۔ رقم ہمارے اکاؤنٹ میں نظر آنے کے بعد ہم آپ کا پلان آن کر دیتے ہیں۔</p>',
-        '<p class="el-set-foot">Payments are by bank transfer. We switch your plan on after we see the money in our account.</p>',
+        '<p class="el-set-foot">ادائیگی بینک ٹرانسفر یا JazzCash سے ہوتی ہے۔ رقم ہمارے اکاؤنٹ میں نظر آنے کے بعد ہم آپ کا پلان آن کر دیتے ہیں۔</p>',
+        '<p class="el-set-foot">Payments are by bank transfer or JazzCash. We switch your plan on after we see the money in our account.</p>',
         '#plan.promo' => ['پرومو کوڈ', 'Promo code'],
     ]],
     'devices' => ['/app/settings/devices', [

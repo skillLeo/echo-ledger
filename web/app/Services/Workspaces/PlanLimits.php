@@ -6,6 +6,7 @@ namespace App\Services\Workspaces;
 
 use App\Enums\RecordingRole;
 use App\Enums\SttProviderKey;
+use App\Enums\TranscriptErrorCode;
 use App\Enums\TranscriptKind;
 use App\Enums\TranscriptStatus;
 use App\Exceptions\ApiError;
@@ -27,6 +28,8 @@ use App\Services\FinalTranscriptCoordinator;
 use App\Services\SettingsRepository;
 use App\Services\Sharing\RequestLinks;
 use App\Services\Storage\StorageAccount;
+use App\Services\Usage\AiOff;
+use App\Services\Usage\BudgetGuard;
 use App\Services\Usage\UsageLedger;
 use App\Services\Usage\UsagePeriod;
 use App\Stt\SttManager;
@@ -106,10 +109,10 @@ final class PlanLimits
      * The devices that count against the limit: since v1.6 a person's own in the workspace ([$userId]), the whole
      * workspace's when no person is named. Signed-out devices and those 90 days without a call (P3) do not count.
      */
-    public function devicesUsed(int $workspaceId, ?int $userId = null): int
+    public function devicesUsed(int $workspaceId, ?int $userId = null, bool $lock = false): int
     {
         return Device::query()->withoutGlobalScope(WorkspaceScope::class)->where('workspace_id', $workspaceId)->counting()
-            ->when($userId !== null, fn ($q) => $q->where('user_id', $userId))->count();
+            ->when($userId !== null, fn ($q) => $q->where('user_id', $userId))->when($lock, fn ($q) => $q->lockForUpdate())->count();
     }
 
     /**
@@ -157,6 +160,27 @@ final class PlanLimits
     }
 
     /**
+     * Why the server's engine [$provider] may not transcribe [$session] now, or null when it may: the admin's off switch
+     * (since 2.0.0-bv), the server's monthly limit, or the plan's minutes, each with what is used, what is on its way (the
+     * transcripts started before [$transcript]) and this recording. TranscribeFinalJob asks before anything is sent, and
+     * TranscriptStore before it sends a finished recording on Auto to its language's own engine.
+     */
+    public function refusesFinal(Transcript $transcript, CaptureSession $session, SttProviderKey $provider): ?TranscriptErrorCode
+    {
+        if (! UsageLedger::isBillable($provider)) {
+            return null;
+        }
+        if (AiOff::is(AiOff::TRANSCRIPTION)) {
+            return TranscriptErrorCode::TurnedOff;
+        }
+        // A run after the one that took the person's minutes takes none, so the plan's limit does not stop it.
+        $left = UsageLedger::minutesTaken($transcript) ? null : $this->minutesLeft($session->workspace_id, $session->user_id, $transcript);
+
+        return app(BudgetGuard::class)->finalPasses($transcript, $session, $provider) || ($left !== null && ($left <= 0 || self::estimatedMinutes($session, $provider) > $left))
+            ? TranscriptErrorCode::BudgetExceeded : null;
+    }
+
+    /**
      * The estimated plan minutes of the workspace's (or one person's) final transcripts started and not finished yet:
      * the ledger counts a transcript only when it completes. Each counts its length rounded up to the minute, times the
      * channels its engine bills; nothing for the person's own key or an engine on the device. Since launch (2.3) here
@@ -195,7 +219,8 @@ final class PlanLimits
                         continue;
                     }
                     $minutes = self::estimatedMinutes($session, $provider);
-                    $total['minutes'] += $minutes;
+                    // A run after the one that took the person's minutes costs the server only.
+                    $total['minutes'] += UsageLedger::minutesTaken($t) ? 0 : $minutes;
                     $total['cost_usd'] += $this->estimatedCost($session, $provider, $minutes);
                 }
             });
@@ -262,6 +287,15 @@ final class PlanLimits
         return intdiv(max(0, $bytes) * 1000, $bytesPerSecond);
     }
 
+    /**
+     * How long [$recording] counts when an engine gets its file as it is (a driver without ffmpeg): what the device
+     * declared, at least what its size plays (shortestMs), at most a day.
+     */
+    public static function fileMs(?Recording $recording): int
+    {
+        return $recording === null ? 0 : min(self::LONGEST_RECORDING_MS, max((int) $recording->duration_ms, self::shortestMs($recording)));
+    }
+
     /** `403 budget_exceeded`: the code devices already handle for the monthly limit, so older builds behave. */
     public function assertMinutes(int $workspaceId, ?int $userId = null): void
     {
@@ -284,20 +318,26 @@ final class PlanLimits
     }
 
     /** Since v1.6 the person's own devices count: [$userId] is the person signing a device in. */
-    public function assertDevices(int $workspaceId, ?int $userId = null): void
+    public function assertDevices(int $workspaceId, ?int $userId = null, bool $lock = false): void
     {
         $limit = $this->limit($workspaceId, 'devices', $userId);
-        if ($limit !== null && $this->devicesUsed($workspaceId, $userId) >= $limit) {
-            throw new ApiError(403, 'device_limit_reached', $userId !== null ? self::devicesMessage((int) $limit) : self::DEVICES_MESSAGE, ['limit' => 'devices']);
+        if ($limit !== null && $this->devicesUsed($workspaceId, $userId, $lock) >= $limit) {
+            throw new ApiError(403, 'device_limit_reached', $userId !== null ? self::devicesSentence((int) $limit) : self::DEVICES_MESSAGE, ['limit' => 'devices'], values: ['count' => (int) $limit]);
         }
     }
 
-    /** "Your plan signs in 2 devices": what the apps and the console say at the device limit (since v1.6). */
+    /** "Your plan signs in 2 devices": what the apps say at the device limit (since v1.6), in English. */
     public static function devicesMessage(int $limit): string
+    {
+        return ApiError::fill(self::devicesSentence($limit), ['count' => $limit]);
+    }
+
+    /** The same with the number as `:count`, as its Urdu is found. */
+    private static function devicesSentence(int $limit): string
     {
         return $limit === 1
             ? 'Your plan signs in 1 device. Sign out the other one (Account → Devices), or upgrade.'
-            : "Your plan signs in {$limit} devices. Sign one out (Account → Devices), or upgrade.";
+            : 'Your plan signs in :count devices. Sign one out (Account → Devices), or upgrade.';
     }
 
     /** Recordings a day (since v1.6): one more new recording of the person. Old apps get storage_limit_reached. */
@@ -315,28 +355,33 @@ final class PlanLimits
     {
         $limit = $this->limit($workspaceId, 'max_file_minutes', $userId);
         if ($limit !== null && $durationMs !== null && $durationMs > (int) $limit * 60000) {
-            throw new ApiError(403, 'storage_limit_reached', "This recording is longer than your plan allows ({$limit} minutes). It stays on your device; upgrade to send it.", ['limit' => 'max_file_minutes']);
+            throw new ApiError(403, 'storage_limit_reached', 'This recording is longer than your plan allows (:minutes minutes). It stays on your device; upgrade to send it.', ['limit' => 'max_file_minutes'], values: ['minutes' => (int) $limit]);
         }
     }
 
-    /** People in the workspace and invitations still open (since v1.5): each takes a seat until it is used or ends. */
-    public function seatsUsed(int $workspaceId, ?int $exceptInvitation = null): int
+    /**
+     * People in the workspace and invitations still open (since v1.5): each takes a seat until it is used or ends. With
+     * [$lock] (the caller holds the workspace's row) they are counted as they are now: a plain read inside a transaction
+     * that has read before shows the seats as they were then.
+     */
+    public function seatsUsed(int $workspaceId, ?int $exceptInvitation = null, bool $lock = false): int
     {
-        $members = DB::table('workspace_user')->where('workspace_id', $workspaceId)->count();
+        $members = DB::table('workspace_user')->where('workspace_id', $workspaceId)->when($lock, fn ($q) => $q->lockForUpdate())->count();
         $open = WorkspaceInvitation::query()->where('workspace_id', $workspaceId)->whereNull('accepted_at')
-            ->where('expires_at', '>', now())->when($exceptInvitation !== null, fn ($q) => $q->whereKeyNot($exceptInvitation))->count();
+            ->where('expires_at', '>', now())->when($exceptInvitation !== null, fn ($q) => $q->whereKeyNot($exceptInvitation))
+            ->when($lock, fn ($q) => $q->lockForUpdate())->count();
 
         return $members + $open;
     }
 
     /**
      * `403 seat_limit_reached` when one more person would pass the plan's seats: a new invitation, or accepting one
-     * (which then no longer counts itself).
+     * (which then no longer counts itself). Always asked with the workspace's row locked.
      */
     public function assertSeat(int $workspaceId, ?int $acceptingInvitation = null, ?int $userId = null): void
     {
         $seats = $this->limit($workspaceId, 'seats', $userId);
-        if ($seats !== null && $this->seatsUsed($workspaceId, $acceptingInvitation) + 1 > $seats) {
+        if ($seats !== null && $this->seatsUsed($workspaceId, $acceptingInvitation, lock: true) + 1 > $seats) {
             throw new ApiError(403, 'seat_limit_reached', self::SEATS_MESSAGE, ['limit' => 'seats']);
         }
     }
@@ -366,10 +411,19 @@ final class PlanLimits
         return $this->plan($workspaceId)->retention_days;
     }
 
-    /** Whether a final transcript may use the server's engine [$provider] for this person (since v1.6). */
-    public function allowsEngine(int $workspaceId, ?int $userId, SttProviderKey $provider): bool
+    /**
+     * Whether a final transcript may use the server's engine [$provider] for this person (since v1.6), in [$language]
+     * when known (since GT-01 the console may open a premium engine for a language: Entitlements::opensPremiumFor).
+     */
+    public function allowsEngine(int $workspaceId, ?int $userId, SttProviderKey $provider, ?string $language = null): bool
     {
-        return $this->entitlements->allowsEngine($workspaceId, $userId, $provider);
+        return $this->entitlements->allowsEngine($workspaceId, $userId, $provider, $language);
+    }
+
+    /** Whether the premium engine [$provider] may take this person's recording in [$language] (Entitlements::allowsPremium). */
+    public function allowsPremium(int $workspaceId, ?int $userId, SttProviderKey $provider, ?string $language): bool
+    {
+        return $this->entitlements->allowsPremium($workspaceId, $userId, $provider, $language);
     }
 
     /**

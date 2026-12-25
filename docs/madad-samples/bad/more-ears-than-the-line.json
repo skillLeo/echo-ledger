@@ -1,0 +1,40 @@
+{
+  "wrong": "data.line.facts[0].ears: one engine heard this line and no other one listened again, so nobody else can have heard this value",
+  "v": 1,
+  "seq": 702,
+  "type": "line.settled",
+  "call": "c_7f3k",
+  "at_ms": 43400,
+  "data": {
+    "line": {
+      "id": "them-63",
+      "side": "them",
+      "n": 63,
+      "rev": 4,
+      "state": "clear",
+      "start_ms": 40000,
+      "end_ms": 42600,
+      "lang": "en",
+      "ears": 1,
+      "heard": {"text": "We can pay 30% first."},
+      "shown": {"text": "We can pay 30% first.", "from": "ear1"},
+      "translation": {"lang": "ar", "text": "يمكننا دفع 30% أولًا.", "state": "settled"},
+      "facts": [
+        {
+          "id": "them-63/f1",
+          "kind": "percent",
+          "value": 30,
+          "state": "clear",
+          "ears": 2,
+          "tries": 0,
+          "in_heard": [11, 14],
+          "in_shown": [11, 14],
+          "in_translation": [11, 14],
+          "sound": [40900, 41600],
+          "readings": [{"value": 30, "text": "30%", "ears": 2}]
+        }
+      ]
+    },
+    "changed": false
+  }
+}

@@ -12,7 +12,7 @@ use App\Filament\Support\ConsoleV2;
 use App\Filament\Support\ConsoleV2Nav;
 use App\Filament\Support\NavFrame;
 use App\Filament\Support\Notice as Notification;
-use App\Filament\Support\NoticeTargets;
+use App\Filament\Support\Refusal;
 use App\Filament\Support\SettingsContext;
 use App\Filament\Support\Shell;
 use App\Filament\Support\StorageSettings;
@@ -37,6 +37,7 @@ use App\Services\Workspaces\PlanLimits;
 use App\Services\Workspaces\Workspaces;
 use App\Stt\LanguageChoice;
 use App\Support\Formats;
+use App\Support\PlaceNames;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Radio;
 use Filament\Forms\Components\Select;
@@ -540,7 +541,7 @@ trait ManagesAppPages
             return true;
         } catch (ApiError $e) {
             $this->freeUpPreview = null;
-            Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->danger()->send();
+            Refusal::notice($e)->send();
 
             return false;
         }
@@ -845,7 +846,7 @@ trait ManagesAppPages
                 ...(ConsoleV2::library() ? [[$mac ? '⌘ [  ⌘ ]' : 'Ctrl [  Ctrl ]', __('Back and forward')]] : []),
                 // Since docs/PLAN_NAV_3_LEVELS.md section 6: the rail's places, the panel's first nine and the panel itself.
                 ...(ConsoleV2::frame() ? [
-                    [$mac ? '⌘ 1…6' : 'Ctrl 1…6', __('Library, Projects, Assistant, Ask, Activity, Settings')],
+                    [$mac ? '⌘ 1…6' : 'Ctrl 1…6', PlaceNames::t('keys')],
                     [$mac ? '⌥ 1…9' : 'Alt 1…9', __('The panel\'s first nine (the Library\'s views, then My views)')],
                     // UX-02 (v21_panel_flyout): ⌃⌘S too, the Mac's own Show/Hide Sidebar.
                     [$mac ? (ConsoleV2::panelFlyout() ? '⌘ \\  ⌃⌘ S  [' : '⌘ \\  [') : 'Ctrl \\  [', __('Hide or show the panel')],

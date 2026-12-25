@@ -7,6 +7,7 @@ namespace App\Services\Sharing;
 use App\Enums\TranscriptStatus;
 use App\Models\CaptureSession;
 use App\Services\TranscriptExporter;
+use App\Services\Views\CheckMarks;
 use App\Services\Views\TranscriptViews;
 
 /**
@@ -51,7 +52,7 @@ final class WhatsAppMessage
             $head .= $char;
         }
         $space = max((int) mb_strrpos($head, ' '), (int) mb_strrpos($head, "\n"), (int) mb_strrpos($head, "\t"));
-        $cut = $space > intdiv(mb_strlen($head), 2) ? mb_substr($head, 0, $space) : $head;
+        $cut = CheckMarks::cut($space > intdiv(mb_strlen($head), 2) ? mb_substr($head, 0, $space) : $head, $text);
 
         return ['url' => self::BASE.rawurlencode(rtrim($cut)).rawurlencode(self::ELLIPSIS), 'cut' => true];
     }

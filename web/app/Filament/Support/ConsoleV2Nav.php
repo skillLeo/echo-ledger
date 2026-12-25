@@ -13,11 +13,13 @@ use App\Filament\Pages\RecentlyDeleted;
 use App\Filament\Pages\RequestLinksPage;
 use App\Filament\Pages\SharedWithMe;
 use App\Filament\Pages\Shares;
+use App\Filament\Pages\SubmissionsPage;
 use App\Filament\Pages\Upload;
 use App\Filament\Resources\CaptureSessions\CaptureSessionResource;
 use App\Filament\Resources\Clients\ClientResource;
 use App\Models\User;
 use App\Services\Workspaces\ConsoleAccess;
+use App\Support\PlaceNames;
 
 /**
  * Where the v2.0 console's navigation goes (docs/v2/IA.md, docs/PLAN_V2_PARITY.md section 2): Upload recording at the
@@ -41,9 +43,10 @@ final class ConsoleV2Nav
     /**
      * The modules in order (parity plan 2): Home, Library, Projects, Assistant (Live before the launch polish: one name
      * with the desktop), Ask, then Settings (at the sidebar's foot):
-     * key, label, icon, where it goes (null when it can't open here, with the reason) and whether you are in it.
+     * key, label (and a short one where only one word fits), icon, where it goes (null when it can't open here, with the
+     * reason) and whether you are in it.
      *
-     * @return list<array{key: string, label: string, icon: string, url: string|null, reason: string|null, active: bool}>
+     * @return list<array{key: string, label: string, short?: string, icon: string, url: string|null, reason: string|null, active: bool}>
      */
     public static function modules(): array
     {
@@ -54,7 +57,7 @@ final class ConsoleV2Nav
             ['key' => 'home', 'label' => __('Home'), 'icon' => 'home', 'url' => Dashboard::getUrl(), 'reason' => null, 'active' => $is('filament.app.pages.dashboard')],
             ['key' => 'library', 'label' => __('Library'), 'icon' => 'library', 'url' => CaptureSessionResource::canAccess() ? CaptureSessionResource::getUrl('index') : null,
                 'reason' => __('Your workspace shows you what is shared with you.'), 'active' => $is(array_values(array_diff(self::LIBRARY_ROUTES, ['filament.app.resources.clients.*'])))],
-            ['key' => 'projects', 'label' => __('Projects'), 'icon' => 'folder', 'url' => ClientResource::canAccess() ? ClientResource::getUrl('index') : null,
+            ['key' => 'projects', 'label' => PlaceNames::t('name'), 'short' => PlaceNames::short(), 'icon' => 'folder', 'url' => ClientResource::canAccess() ? ClientResource::getUrl('index') : null,
                 'reason' => __('Your role in this workspace can\'t open projects.'), 'active' => $is('filament.app.resources.clients.*')],
             ['key' => 'live', 'label' => __('Assistant'), 'icon' => 'live', 'url' => Live::canAccess() ? Live::getUrl() : null,
                 'reason' => __('Recording calls and meetings is in the phone and computer apps.'), 'active' => $is(['filament.app.pages.live', 'filament.app.pages.live-assist.*'])],
@@ -165,6 +168,10 @@ final class ConsoleV2Nav
         }
         if (RequestLinksPage::canAccess()) {
             $places[] = ['key' => 'requests', 'label' => __('Request links'), 'url' => RequestLinksPage::getUrl(), 'active' => $is('filament.app.pages.request-links')];
+        }
+        // Since 2.0.0-cc: what came through request links with no project (a project's are on its Submissions tab).
+        if (SubmissionsPage::canAccess()) {
+            $places[] = ['key' => 'submissions', 'label' => __('Submissions'), 'url' => SubmissionsPage::getUrl(), 'active' => $is('filament.app.pages.submissions')];
         }
         if (RecentlyDeleted::canAccess()) {
             $places[] = ['key' => 'trash', 'label' => __('Trash'), 'url' => RecentlyDeleted::getUrl(), 'active' => $is('filament.app.pages.recently-deleted')];

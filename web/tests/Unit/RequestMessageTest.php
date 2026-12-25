@@ -55,6 +55,14 @@ describe('what the server never keeps', function () {
             .'<table><tbody><tr><td colspan="2">d</td></tr></tbody></table>');
     });
 
+    it('keeps a run of white space as one space, and leaves no-break spaces, tags and link addresses as they are', function () {
+        $clean = $this->message->clean("<p dir=\"rtl\">a   b<br>\r\n\t c</p>\n\n<p>d&nbsp;&nbsp;e</p><p><a href=\"https://e.test/x%20%20y\">f  g</a></p>");
+
+        expect($clean)->toBe('<p dir="rtl">a b<br> c</p> <p>d&nbsp;&nbsp;e</p><p><a href="https://e.test/x%20%20y" rel="noopener nofollow" target="_blank">f g</a></p>')
+            ->and($this->message->shown($clean))->toBe($clean)
+            ->and($this->message->length($clean))->toBe($this->message->length(str_replace(' ', '    ', '<p>a b<br> c</p> <p>d&nbsp;&nbsp;e</p><p>f g</p>')));
+    });
+
     it('takes out the characters that make text read as something else, written out or as references', function (string $html) {
         expect($this->message->clean($html))->toBe('<p>invoicefdp.exe</p>');
     })->with([
@@ -90,6 +98,26 @@ describe('what the server keeps', function () {
     it('keeps Urdu right to left', function () {
         expect($this->message->clean('<p dir="rtl">آپ کی فائلیں</p>'))->toBe('<p dir="rtl">آپ کی فائلیں</p>');
     });
+
+    it('puts the numbers of a list, the columns of a table and the bar of a quote on the side their words begin', function (string $sent, string $kept) {
+        $clean = $this->message->clean($sent);
+
+        expect($clean)->toBe($kept)
+            // The same when it is stored and cleaned again to be shown.
+            ->and($this->message->shown($clean))->toBe($kept)
+            ->and($this->message->plainText($clean))->toBe($this->message->plainText($sent));
+    })->with([
+        'a list in Urdu, as the page\'s editor sends it: every item on its side, also one that begins in English' => [
+            '<ol><li dir="auto"><p dir="auto">پہلا کام</p></li><li dir="auto"><p dir="auto">Homepage کا متن</p></li><li dir="auto"><p dir="auto">Logo.</p></li></ol>',
+            '<ol dir="rtl"><li dir="rtl"><p dir="rtl">پہلا کام</p></li><li dir="rtl"><p dir="rtl">Homepage کا متن</p></li><li dir="rtl"><p dir="auto">Logo.</p></li></ol>'],
+        'a number and a sign before the first letter' => ['<ul><li>12. - کپڑا</li></ul>', '<ul dir="rtl"><li dir="rtl">12. - کپڑا</li></ul>'],
+        'a list in English with an Urdu one in it' => ['<ul><li>Colours<ul><li>نیلا</li></ul></li></ul>', '<ul><li>Colours<ul dir="rtl"><li dir="rtl">نیلا</li></ul></li></ul>'],
+        'a list in Urdu with an English one in it' => ['<ul><li>رنگ<ul><li>Blue</li></ul></li></ul>', '<ul dir="rtl"><li dir="rtl">رنگ<ul dir="rtl"><li dir="rtl">Blue</li></ul></li></ul>'],
+        'a list in English with an item in Urdu' => ['<ul><li dir="auto"><p dir="auto">Blue</p></li><li dir="auto"><p dir="auto">نیلا</p></li></ul>', '<ul><li dir="auto"><p dir="auto">Blue</p></li><li dir="auto"><p dir="auto">نیلا</p></li></ul>'],
+        'a table and a quote in Arabic' => ['<table><tbody><tr><td dir="auto"><p dir="auto">السعر</p></td><td dir="auto"><p dir="auto">4,500</p></td></tr></tbody></table><blockquote dir="auto"><p dir="auto">نعم</p></blockquote>',
+            '<table dir="rtl"><tbody><tr><td dir="rtl"><p dir="rtl">السعر</p></td><td dir="rtl"><p dir="auto">4,500</p></td></tr></tbody></table><blockquote dir="rtl"><p dir="rtl">نعم</p></blockquote>'],
+        'English and numbers stay as they are' => ['<ol><li dir="auto"><p dir="auto">First</p></li></ol><ul><li>1</li></ul>', '<ol><li dir="auto"><p dir="auto">First</p></li></ol><ul><li>1</li></ul>'],
+    ]);
 
     it('keeps a pasted page\'s headings and lines in the editor\'s shapes', function () {
         $pasted = '<h1>Title</h1><div>line one</div><div>line two</div><section><div><p>in a box</p></div></section><h5>Note</h5>'
@@ -241,12 +269,49 @@ describe('the size it reads at all', function () {
             ->and(microtime(true) - $started)->toBeLessThan(10.0);
     });
 
-    it('shows a stored message again whatever its size once cleaned, as the gate is for what a page sends', function () {
-        $stored = str_repeat('<p>a</p>', RequestMessage::MAX_ELEMENTS + 1);
+    it('shows a stored message again larger than a page may send, as cleaning can make it', function () {
+        // Twice the elements a page may send: each paragraph's end tag counts.
+        $stored = str_repeat('<p>a</p>', intdiv(RequestMessage::MAX_STORED_ELEMENTS, 2));
 
         expect(fn () => $this->message->clean($stored))->toThrow(InvalidArgumentException::class)
             ->and($this->message->shown($stored))->toBe($stored)
             ->and($this->message->shown('<p>a</p><script>alert(1)</script><div>b</div>'))->toBe('<p>a</p><p>b</p>');
+    });
+
+    it('stores up to 1 MB and the stored ceiling of elements and tags once cleaned', function () {
+        $max = RequestMessage::MAX_STORED_ELEMENTS;
+
+        // HTML a page may send that cleaning doubles (each paragraph's end tag) still fits.
+        expect($max)->toBeGreaterThanOrEqual(2 * RequestMessage::MAX_ELEMENTS)
+            ->and($this->message->storable(str_repeat('a', RequestMessage::MAX_HTML_BYTES)))->toBeTrue()
+            ->and($this->message->storable(str_repeat('a', RequestMessage::MAX_HTML_BYTES + 1)))->toBeFalse()
+            ->and($this->message->storable(str_repeat('<b>x</b>', $max)))->toBeTrue()
+            ->and($this->message->storable(str_repeat('<b>x</b>', $max + 1)))->toBeFalse()
+            // A paragraph's end tag counts, as it does in what a page sends.
+            ->and($this->message->storable(str_repeat('<p>x</p>', intdiv($max, 2))))->toBeTrue()
+            ->and($this->message->storable(str_repeat('<p>x</p>', intdiv($max, 2) + 1)))->toBeFalse()
+            ->and($this->message->storable(str_repeat('<!---->', RequestMessage::MAX_STORED_TAGS)))->toBeTrue()
+            ->and($this->message->storable(str_repeat('<!---->', RequestMessage::MAX_STORED_TAGS + 1)))->toBeFalse();
+    });
+
+    it('shows nothing larger than a stored message may be, never a part of it', function (string $stored) {
+        $this->message->shown($stored);
+    })->throws(InvalidArgumentException::class)->with([
+        'more than 1 MB' => fn () => '<p>'.str_repeat('a', RequestMessage::MAX_HTML_BYTES).'</p>',
+        'more elements' => fn () => str_repeat('<b>x</b>', RequestMessage::MAX_STORED_ELEMENTS + 1),
+        'more tags' => fn () => str_repeat('<!---->', RequestMessage::MAX_STORED_TAGS + 1),
+        'elements a direction control hides' => fn () => str_repeat("<\u{202E}b>x", RequestMessage::MAX_STORED_ELEMENTS + 1),
+    ]);
+
+    it('shows the deepest stored message it keeps again in well under the time a request has', function () {
+        $levels = intdiv(RequestMessage::MAX_STORED_ELEMENTS - 1, 2);
+        // Lists nested as deep as they go, and a link, which has the shaped copy read once more.
+        $stored = str_repeat('<ol><li dir="rtl">', $levels).'<a href="https://example.com/a" rel="noopener nofollow" target="_blank">x</a>'.str_repeat('</li></ol>', $levels);
+        $started = microtime(true);
+
+        expect($this->message->storable($stored))->toBeTrue()
+            ->and($this->message->shown($stored))->toBe($stored)
+            ->and(microtime(true) - $started)->toBeLessThan(10.0);
     });
 
     it('keeps a message longer than the sanitizer\'s own default of 20,000 characters whole', function () {

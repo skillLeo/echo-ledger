@@ -26,7 +26,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextDirection
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewModelScope
 import com.echoledger.mobile.R
 import com.echoledger.mobile.data.ClientDto
@@ -122,8 +121,10 @@ fun V2SubmissionPage(vm: MainViewModel, submissionId: String, onBack: () -> Unit
 
     val pad = Modifier.padding(horizontal = EchoTokens.Layout.pagePaddingMobile)
     val shown = sub
+    val html = shown?.messageHtml.orEmpty()
+    val text = shown?.messageText.orEmpty()
     Column(Modifier.fillMaxSize().background(c.bgCanvas)) {
-        EchoTopBar(shown?.let { senderName(it) } ?: stringResource(R.string.v2_sub_title), onBack = onBack) {
+        EchoTopBar(shown?.let { senderOf(context.resources, it) } ?: stringResource(R.string.v2_sub_title), onBack = onBack) {
             if (shown != null) {
                 EchoIconButton(EchoIcons.Share, zipTitle, {
                     if (!zipping) {
@@ -156,19 +157,19 @@ fun V2SubmissionPage(vm: MainViewModel, submissionId: String, onBack: () -> Unit
                 EchoCard(pad) {
                     Column(verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s12)) {
                         when {
-                            shown.messageHtml.isNotBlank() -> MessageView(shown.messageHtml)
+                            html.isNotBlank() -> MessageView(html)
 
-                            shown.messageText.isNotBlank() -> Text(
-                                shown.messageText,
-                                style = EchoV2.type.content(shown.messageText, EchoV2.type.body),
+                            text.isNotBlank() -> Text(
+                                text,
+                                style = EchoV2.type.content(text, EchoV2.type.body),
                                 color = c.textPrimary
                             )
 
                             else -> Text(stringResource(R.string.v2_sub_no_message), style = EchoV2.type.body, color = c.textSecondary)
                         }
-                        if (shown.messageText.isNotBlank()) {
+                        if (text.isNotBlank()) {
                             EchoButton(stringResource(R.string.v2_sub_copy), {
-                                copyMessage(context, shown)
+                                copyMessage(context, text)
                                 scope.launch { toasts.show(copied) }
                             }, kind = EchoButtonKind.Secondary, icon = EchoIcons.Copy)
                         }
@@ -243,7 +244,7 @@ fun V2SubmissionPage(vm: MainViewModel, submissionId: String, onBack: () -> Unit
 @Composable
 private fun SubmissionHeader(sub: SubmissionDto, projects: List<ClientDto>, pad: Modifier) {
     val c = EchoV2.colors
-    Column(pad, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Column(pad, verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s2)) {
         // An email reads left to right in every language; it is a stranger's words.
         sub.sender.email?.takeIf { sub.sender.name != null }?.let {
             Text(it, style = EchoV2.type.meta.copy(textDirection = TextDirection.Ltr), color = c.textSecondary)
@@ -286,10 +287,6 @@ private fun PartRow(part: SubmissionPartDto, projects: List<ClientDto>, onOpen: 
 }
 
 @Composable
-private fun senderName(sub: SubmissionDto): String =
-    sub.sender.name?.takeIf { it.isNotBlank() } ?: sub.sender.email?.takeIf { it.isNotBlank() } ?: stringResource(R.string.v2_sub_someone)
-
-@Composable
 private fun partName(part: SubmissionPartDto): String = part.name?.takeIf { it.isNotBlank() } ?: stringResource(kindWords(part.kind))
 
 private fun kindWords(kind: String): Int = when (kind) {
@@ -308,8 +305,8 @@ private fun kindIcon(kind: String) = when (kind) {
 }
 
 /** The plain-text copy, which the server keeps beside the HTML; nothing of the HTML goes to the clipboard. */
-private fun copyMessage(context: Context, sub: SubmissionDto) {
-    context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("message", sub.messageText))
+private fun copyMessage(context: Context, text: String) {
+    context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("message", text))
 }
 
 internal const val SUBMISSION_ZIP_TAG = "submission-zip"

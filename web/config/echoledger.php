@@ -47,6 +47,13 @@ return [
 
     'max_recording_bytes' => (int) env('ECHOLEDGER_MAX_RECORDING_BYTES', 2 * 1024 * 1024 * 1024),
 
+    // MA-01 (API 2.0.0-ck): from this moment Soniox refuses a live connection whose key is only in its first message.
+    // After it, Soniox's fallback streams go only to apps that send the key with the connection, and Live Translate
+    // answers an older app `403 not_allowed` (App\Stt\SonioxKey). Soniox names a day and no time zone: this is that
+    // day's first moment anywhere. Moved only if Soniox names another time; a whole date, time and time zone, or it is
+    // not taken.
+    'soniox_key_in_message_until' => env('ECHOLEDGER_SONIOX_KEY_IN_MESSAGE_UNTIL', '2027-01-14T10:00:00Z'),
+
     // CA-A9, launch day: AssemblyAI starts only so many new live sessions a minute (Admin › Settings › AssemblyAI, 5 on
     // its Free plan). A start past them, from an app that speaks Soniox's stream (`protocols: ["soniox_rt"]`, or
     // `fallback: "soniox"` after AssemblyAI refused it as busy), streams from Soniox instead, with its key, in one of
@@ -83,8 +90,10 @@ return [
     'desktop_media_link_minutes' => 30,
 
     // Console and admin actions (Livewire's update route) a minute: per signed-in person, and per network for guests.
-    'livewire_updates_per_minute' => 600,
-    'livewire_guest_updates_per_minute' => 300,
+    // An empty or mistyped line in .env counts as none, and never below 60: too few would keep everybody out, also of
+    // signing in.
+    'livewire_updates_per_minute' => max(60, (int) env('ECHOLEDGER_CONSOLE_ACTIONS_PER_MINUTE') ?: 600),
+    'livewire_guest_updates_per_minute' => max(60, (int) env('ECHOLEDGER_CONSOLE_GUEST_ACTIONS_PER_MINUTE') ?: 300),
 
     // Plaintext temp files (decrypt for provider upload) live here and are deleted in `finally`.
     'tmp_dir' => storage_path('app/private/tmp'),
@@ -235,5 +244,14 @@ return [
         'keep_days' => (int) env('ECHOLEDGER_BACKUP_DAYS', 30),
         'allow_removals' => false,
         'status_file' => env('BACKUP_STATUS_FILE'),
+    ],
+
+    // Since launch: the list of what was deleted, ended or taken back (App\Services\Deletions\DeletionList), kept beside
+    // the database and sealed in the backup bucket, so a restored backup is brought up to date before it opens
+    // (docs/runbooks/BACKUP_RESTORE.md "After a restore").
+    'deletions' => [
+        'path' => env('ECHOLEDGER_DELETIONS_PATH') ?: storage_path('app/private/deletions'),
+        // How long a line stays: longer than any backup that may still be restored (the hosting keeps its own 7 weeks).
+        'keep_days' => (int) env('ECHOLEDGER_DELETIONS_DAYS', 60),
     ],
 ];

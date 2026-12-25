@@ -10,6 +10,7 @@ import { DROP_ATTRIBUTE } from "../../lib/dragMove";
 import { dateLocale } from "../../i18n/locale.ts";
 import { whenParts } from "../../lib/format";
 import { recordingName } from "../../lib/library";
+import { placeText } from "../../lib/placeNames";
 import { t, tc } from "../../i18n";
 import { Icon, Icons, Loading, SearchField, Skeleton } from "../components";
 import { Menu, menuPointFor } from "../components/Menu";
@@ -251,7 +252,7 @@ export function ProjectsSidebar({ projects, items, current, currentItem = null, 
             </Loading>
           ) : error && projects.length === 0 ? (
             <p className="el-caption el-secondary el-panel__none" role="status">{t("Couldn't load the projects.")}</p>
-          ) : rest.length > 0 && section(t("Projects"), rest, (
+          ) : rest.length > 0 && section(placeText("name"), rest, (
             <Menu label={t("Sort projects")} align="start"
               items={PROJECT_SORTS.map((s) => ({ label: t(s.label), radio: true, checked: s.value === sort, onPick: () => setSort(s.value) }))}
               button={{ variant: "quiet", size: "sm", icon: Icons.SortIcon, "aria-label": t("Sort projects: :sort", { sort: sortLabel }), title: t("Sort projects: :sort", { sort: sortLabel }) }} />

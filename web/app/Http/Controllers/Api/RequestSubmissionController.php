@@ -9,6 +9,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Device;
 use App\Models\RequestSubmission;
 use App\Services\InterfaceFlags;
+use App\Services\Sharing\MessageBudget;
 use App\Services\Sharing\RequestSubmissionChanges;
 use App\Services\Sharing\RequestSubmissionView;
 use App\Services\Sharing\RequestSubmissionZip;
@@ -28,7 +29,7 @@ final class RequestSubmissionController extends Controller
 
     public function __construct(private readonly RequestSubmissionView $view, private readonly InterfaceFlags $flags) {}
 
-    /** GET /api/request-submissions?client_id=&request_link_id=&cursor=: newest first, 30 a page. */
+    /** GET /api/request-submissions?client_id=&request_link_id=&cursor=: newest first, 30 a page, the longest messages cut. */
     public function index(Request $request): JsonResponse
     {
         $device = $this->device($request);
@@ -56,7 +57,7 @@ final class RequestSubmissionController extends Controller
         $last = $page->last();
 
         return response()->json([
-            'data' => $this->view->many($page),
+            'data' => $this->view->many($page, new MessageBudget),
             'next_cursor' => $rows->count() > self::PAGE && $last instanceof RequestSubmission ? self::encodeCursor($last) : null,
         ]);
     }
@@ -75,23 +76,10 @@ final class RequestSubmissionController extends Controller
         return response()->noContent();
     }
 
-    /** GET /api/request-submissions/{id}/zip: the message and the originals in one ZIP, sent as it is made. */
+    /** GET /api/request-submissions/{id}/zip: the message and the originals in one ZIP, one at a time for each person. */
     public function zip(Request $request, string $id, RequestSubmissionZip $zip): StreamedResponse
     {
-        $submission = $this->find($request, $id);
-        // Planned first: a submission too large is refused before anything is sent.
-        $plan = $zip->plan($submission);
-
-        return response()->streamDownload(function () use ($zip, $submission, $plan): void {
-            // Kept running when the client leaves, so the writer notices, stops and its decrypted copies go.
-            ignore_user_abort(true);
-            @set_time_limit(600);
-            $out = fopen('php://output', 'wb');
-            if ($out !== false) {
-                $zip->write($submission, $plan, $out);
-                fclose($out);
-            }
-        }, $plan['name'], ['Content-Type' => 'application/zip']);
+        return $zip->download($this->find($request, $id), $request->isMethod('HEAD'));
     }
 
     /** POST /api/request-submissions/{id}/move: the whole submission, or only the parts named, to a project or none. */

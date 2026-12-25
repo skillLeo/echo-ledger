@@ -192,6 +192,9 @@ The scheduler (`routes/console.php`) runs:
   (`ERROR_ALERT_WEBHOOK_URL`, `ERROR_ALERT_EMAIL`; nothing is sent while neither is set): at once when what fails
   changes, once a day while the same checks fail, and "passes again" once they all pass. The log gets the failing
   checks' names only.
+- since launch (2.3), `echoledger:send-deletions` every minute, only when something was deleted since the last run
+  (`withoutOverlapping(10)`): sends the list of deletions to the backup bucket ("The list of deletions" below). A run
+  that fails is tried again every minute, and goes to the error alerts from the tenth minute on.
 - `recordings:retention` daily at 03:00 Asia/Karachi (since STO-A: recordings past their retention go to Trash, their
   audio only unless the person chose Everything; people are told 3 days before). It is a dry run until an admin turns
   off Admin › Settings › Storage › Retention dry run: until then it only logs counts and ids and warns nobody, so the
@@ -199,12 +202,25 @@ The scheduler (`routes/console.php`) runs:
   (Trash erases what has waited 7 days, 168 hours; a server that stored the old 48 is raised to 168 by the migration,
   any other value stays) and `model:prune` daily (webhook events, old tombstones and other expired rows)
 - `sanctum:prune-expired --hours=24` daily
+- `echoledger:prune-cache` daily at 04:45: deletes expired rows from `cache` and `cache_locks`, 1,000 at a time
 - `echoledger:erase-accounts` hourly (since v1.5: accounts past their 7-day deletion grace are erased with every file
   only they own) and `echoledger:prune-exports` hourly ("Export my data" ZIPs go 24 hours after they are made)
 
 Check what the daily clean-up would delete without deleting: `php artisan model:prune --pretend`. Deleted recordings can
 be restored from the console's Recently deleted page for 7 days (Trash's hours, Admin › Settings › Storage).
 `--timeout` is enforced only when `pcntl` exists; every provider HTTP call also has its own timeout.
+
+## The list of deletions (since launch, 2.3)
+What is deleted, ended or taken back is also written to a file a day in `storage/app/private/deletions/` (the kind, an
+internal number and a time, never a name) and sent to the backup bucket within a minute, so a restored backup can be
+brought up to date before it opens (docs/runbooks/BACKUP_RESTORE.md, "After a restore"). No migration and no new setting;
+`ECHOLEDGER_DELETIONS_DAYS` (60) and `ECHOLEDGER_DELETIONS_PATH` are there if you need them. `storage/` is never part of
+a release, so a deploy leaves the list alone.
+- **Right after the deploy that brings it:** `php artisan echoledger:backup`. A site restored from a backup made before
+  that one does not close by itself ("A copy without a mark" in the runbook).
+- **Check after:** the folder has a file named by today's date (UTC), and `php artisan echoledger:send-deletions` says
+  "Nothing new to send".
+- **Rollback:** nothing to undo. An older release adds nothing to the list while it runs.
 
 ## Invitation addresses in the logs (since v1.8 P6.3)
 An invite link (`/join/<token>`), an email invitation (`/invitations/<token>?…`) and the sign-up page opened with one
@@ -333,9 +349,24 @@ Check: `curl -s https://<server>/.well-known/assetlinks.json` returns JSON namin
 `curl -s https://<server>/.well-known/security.txt` returns text starting `Contact: mailto:`.
 
 ## Updating
-Upload the new code, then: `php artisan migrate --force && php artisan optimize:clear && php artisan optimize`, then
-`bash deploy/check-php.sh --php <CLI PHP> --url https://<console host>` (both PHPs; see Requirements). The first
-update to v1.5 with the connector also needs its keys, once: see "Claude and ChatGPT connector" above.
+1. Upload the new code.
+2. Count its migrations before any of them runs. The first line lists them, the second prints how many there are: write
+   that number down, going back needs it.
+   ```
+   php artisan migrate:status --pending
+   php artisan migrate:status | grep -c Pending
+   ```
+3. `php artisan migrate --force && php artisan optimize:clear && php artisan optimize`. The count is 0 after it.
+4. `bash <release folder>/check-php.sh --php <CLI PHP> --url https://<console host>` in the app folder (both PHPs; the
+   script is in the repository's `deploy/`, copied to the server with the release; see Requirements).
+
+**Going back:** while the new code is still there, undo exactly the number you wrote down, with
+`php artisan migrate:rollback --step=<the number> --force`. If a migration failed, undo only the ones that ran: the
+number, less what still says Pending. If that is 0, skip the command: `--step=0` does not mean none, it undoes the
+migrations of the release before. The whole way back is in `docs/runbooks/ROLLBACK.md`, and a deploy with its checks in
+`docs/runbooks/LAUNCH_DAY.md`, step 2.
+
+The first update to v1.5 with the connector also needs its keys, once: see "Claude and ChatGPT connector" above.
 
 **qpdf and the preflight (once, with the launch update 2.3).** Before turning the Call Assistant's flags on, put qpdf in
 the account's home and set `ASSIST_QPDF_BINARY` as in "qpdf on shared hosting (no sudo)", then run

@@ -1861,6 +1861,14 @@ export interface LearnOffer {
 export type TranscriptView = "roman" | "english" | "urdu";
 export type TranscriptViewsStatus = "unavailable" | "none" | "making" | "ready" | "failed";
 
+/**
+ * What to check in a translated line: a number, amount, percent, date or time that differs from what was said (GT-02).
+ * `kind` is amount, percent, number, duration, code, time or date. `heard` is the original's words, null when the
+ * translation added a number; `shown` the translation's and `at` its place in the line ([start, end) in UTF-16 units, as
+ * strings count here), null when it left the number out.
+ */
+export type ViewCheck = { kind: string; heard: string | null; shown: string | null; at: [number, number] | null };
+
 /** `GET /api/transcripts/{id}/views`: each view as a list aligned with the segments (null for an empty line). */
 export interface TranscriptViewsState {
   status: TranscriptViewsStatus;
@@ -1876,6 +1884,8 @@ export interface TranscriptViewsState {
   error: string | null;
   /** Lines shown with their original words in a view because the view failed the checks twice (since v1.3). */
   kept?: Partial<Record<TranscriptView, number[]>>;
+  /** What to check, by view and line index; {} when every line agrees, missing on an older server. Read with checksOf. */
+  check?: Partial<Record<TranscriptView, Record<string, ViewCheck[]>>>;
 }
 
 /** A transcript search (`GET /api/search`); empty filters are not sent. */
@@ -2562,8 +2572,37 @@ export interface PrivacyStatus {
   displays: number;
 }
 
+/** What the call window's page (`call`) and the small bar's (`call-bar`: ready, open) may ask the core for. */
+export type CallWindowDoes = "ready" | "alive" | "close" | "open" | "enlarge" | "side" | "full" | "on_top" | "not_on_top";
+/** How the call window stands, read back from the system (`call_facts`): never what was last clicked. */
+export interface CallFacts {
+  /** The narrow column beside the meeting. */
+  side: boolean;
+  onTop: boolean;
+  /** The person shows the window and its small bar in screen shares. */
+  shown: boolean;
+  /** The one line for both windows: of the one of which more must be said. */
+  line: ShareLineKind;
+  lineWords: string;
+  /** Private now, and nothing but a press in the window itself can change that. Missing is no. */
+  staysPrivate?: boolean;
+}
+
+/** The small bar's words: the recording goes on or is paused, and why the window is not there. */
+export interface CallBarNews {
+  paused: boolean;
+  why: "closed" | "failed";
+}
+
 /** Events the core emits to the webviews and the payload each one carries (none = `null`). */
 export interface EventPayloads {
+  /** The call window, the small bar: draw, or draw nothing (the window lets clicks through then). */
+  "call:show": boolean;
+  "call:bar": CallBarNews;
+  /** Asked four times a second while the call window shows; a page that does not answer for a second is loaded again. */
+  "call:ask": null;
+  /** Something in CallFacts may have changed: read them again. */
+  "call:changed": null;
   "app:status": AppStatus;
   /** Small by default (ui_compact_floating): the captions' or the card's size changed (a shortcut, a dragged corner: null). */
   "floating:size": FloatingSizeNews;
@@ -2887,6 +2926,8 @@ export const api = {
   translateStart: (request: import("./translate").TranslateStartRequest) => invoke<string[]>("translate_start", { request }),
   translateStop: () => invoke<void>("translate_stop"),
   translateToggleLock: () => invoke<void>("translate_toggle_lock"),
+  /** What the user does in the call window. No answer: what changes comes to `followCall`. */
+  madadCommand: (command: CallCommand) => invoke<void>("madad_command", { command }),
   startRecording: (sourceApp?: string) => invoke<AppStatus>("start_recording", { sourceApp: sourceApp ?? null }),
   stopRecording: () => invoke<AppStatus>("stop_recording"),
   toggleVoiceNote: () => invoke<AppStatus>("toggle_voice_note"),
@@ -3049,6 +3090,20 @@ export const api = {
     invoke<{ data: MemoryLine }>("client_memory_add", { id, kind, text, happenedOn }),
   updateClientMemory: (id: string, item: string, patch: { text?: string; pinned?: boolean }) => invoke<{ data: MemoryLine }>("client_memory_update", { id, item, patch }),
   deleteClientMemory: (id: string, item: string) => invoke<void>("client_memory_delete", { id, item }),
+  /** People & projects (md_people): the server's answers as they came (docs/MADAD_API.md); v2/people/answers.ts reads them. */
+  peopleList: () => invoke<unknown>("people_list"),
+  person: (id: string) => invoke<unknown>("person_get", { id }),
+  personLabel: (id: string, kind: string | null) => invoke<unknown>("person_label", { id, kind }),
+  personWhere: (id: string) => invoke<unknown>("person_where", { id }),
+  setPersonWhere: (id: string, country: string | null, city: string | null) => invoke<unknown>("person_where_set", { id, country, city }),
+  personRules: (id: string) => invoke<unknown>("person_rules", { id }),
+  readPersonRule: (id: string, text: string) => invoke<unknown>("person_rule_read", { id, text }),
+  savePersonRule: (id: string, rule: string | null, fields: Record<string, string>) => invoke<unknown>("person_rule_save", { id, rule, fields }),
+  deletePersonRule: (id: string, rule: string) => invoke<unknown>("person_rule_delete", { id, rule }),
+  /** What a call would show if they said this: a card, or that it stays quiet. */
+  trySentence: (id: string, text: string) => invoke<unknown>("person_try", { id, text }),
+  answerFact: (fact: string, answer: "right" | "fix" | "not_important", text: string | null) => invoke<unknown>("fact_answer", { fact, answer, text }),
+  answerTopic: (topic: string, fact: string | null) => invoke<unknown>("topic_answer", { topic, fact }),
   /** The native picker for PDF, Word, text and Markdown files; empty when cancelled. */
   pickClientFiles: () => invoke<string[]>("client_files_pick"),
   uploadClientFile: (id: string, path: string) => invoke<{ data: ClientFile }>("client_file_upload", { id, path }),
@@ -3368,7 +3423,8 @@ export const api = {
     invoke<{ replaced: number; transcript: TranscriptDetail }>("transcript_replace", { id, find, replace, matchCase, wholeWord }),
   restoreTranscript: (id: string) => invoke<TranscriptDetail>("transcript_restore", { id }),
   transcriptRevisions: (id: string) => invoke<{ data: TranscriptRevision[] }>("transcript_revisions", { id }),
-  renameSpeakers: (sessionId: string, names: Record<string, string | null>, rememberForClient: boolean) =>
+  /** `names`: only the speakers to change; "" takes a name away, a speaker left out keeps the name. Never empty. */
+  renameSpeakers: (sessionId: string, names: Record<string, string>, rememberForClient: boolean) =>
     invoke<{ speaker_names: Record<string, string> }>("speakers_rename", { sessionId, names, rememberForClient }),
   /** Saved where the person chooses (null when they cancel); `html` opens the print page in the browser instead. */
   exportTranscript: (id: string, format: ExportFormat, timestamps = true, speakers = true, view: TranscriptView | null = null) =>
@@ -3456,6 +3512,18 @@ export const api = {
   markActivityRead: (ids: string[] | null = null) => invoke<{ unread_count: number }>("activity_read", { ids }),
   clearDictationHistory: () => invoke<void>("dictation_history_clear"),
   windowReady: () => invoke<void>("window_ready"),
+  /**
+   * The call window and its small bar: what their own buttons do. The core decides what shows; the recording goes on.
+   * `zoom` (percent, `zoomNow()`) goes with "side": larger text gets a wider column, up to half of the screen.
+   */
+  callWindow: (does: CallWindowDoes, zoom?: number) => invoke<void>("call_window", { does, zoom }),
+  callFacts: () => invoke<CallFacts>("call_facts"),
+  /** The call window and its small bar in screen shares, or left out; the facts after it. */
+  callShare: (shown: boolean) => invoke<CallFacts>("call_share", { shown }),
+  /** "What do you want from this call?": the person's own words, on this computer only, with the call's recording. */
+  callGoal: () => invoke<string>("call_goal"),
+  /** At most 300 letters are kept; typed before Start it goes with the call that starts next. Empty takes it back. */
+  callGoalSet: (text: string) => invoke<void>("call_goal_set", { text }),
   mainView: () => invoke<string | null>("main_view_get"),
   saveMainView: (view: string) => invoke<void>("main_view_set", { view }),
   // Screen moments and the meeting pack (since v1.5).
@@ -3539,6 +3607,36 @@ export async function listenForFileDrops(handlers: FileDropHandlers): Promise<Un
 export async function subscribeCaptions(onEvent: (e: CaptionEvent) => void): Promise<void> {
   const channel = new Channel<CaptionEvent>(onEvent);
   await invoke("subscribe_captions", { onEvent: channel });
+}
+
+/** One message of the record of a call (docs/MADAD_CONTRACT.md, section 3). `type` and `data` are the contract's. */
+export interface CallMessage {
+  v: number;
+  /** Grows by one with every message of a call; a snapshot carries the number of the newest message in it. */
+  seq: number;
+  type: string;
+  call: string;
+  at_ms: number;
+  data: unknown;
+}
+
+/** What the user does in a window of the call (section 7). A new `command_id` for each tap: a double tap counts once. */
+export interface CallCommand {
+  v: 1;
+  command: string;
+  command_id: string;
+  call: string;
+  data: Record<string, unknown>;
+}
+
+/**
+ * This window follows the call this computer records (section 8): first every message from number `from` on or, without it,
+ * the call as it is now with its newest `lines` lines, then every message that comes, in order. Called again, it takes the
+ * place of the last time. It comes to life with the next call when there is none.
+ */
+export async function followCall(onMessage: (message: CallMessage) => void, from?: number, lines?: number): Promise<void> {
+  const channel = new Channel<CallMessage>(onMessage);
+  await invoke("madad_follow", { from, lines, channel });
 }
 
 export function errorMessage(e: unknown): string {

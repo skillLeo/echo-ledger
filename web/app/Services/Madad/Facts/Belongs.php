@@ -87,8 +87,13 @@ final class Belongs
                 array_unshift($found, [$from, $to, 'piece']);
             }
         }
+        // "لليوم الواحد" is a day, "لليوم للواحد" a day for each one.
+        $single = Words::spans('single', $line->text, $lang);
         $known = [];
         foreach ($found as $per) {
+            if (in_array([$per[0], $per[1]], $single, true) && array_any($found, static fn (array $other): bool => $other[1] <= $per[0] && Nearby::words($line, $other[1], $per[0]) === 0)) {
+                continue;
+            }
             if ($per[2] !== '' && $area->holds($per[0], $per[1]) && ! Nearby::isInside($per[0], $per[1], $known, touching: true)) {
                 $known[] = $per;
             }

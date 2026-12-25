@@ -6,6 +6,7 @@ import com.echoledger.mobile.core.NotifyCategory
 import com.echoledger.mobile.data.AppSettings
 import com.echoledger.mobile.net.UploadWorker
 import com.echoledger.mobile.testsupport.AppTest
+import com.echoledger.mobile.testsupport.awaitAppIdle
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -78,5 +79,21 @@ class UploadsChannelTest : AppTest() {
         RefusingNotificationManager.inUse = emptySet()
         Notifications.followSwitches(app, off)
         assertNull(manager.getNotificationChannel(NotifyCategory.UPLOADS.channelId))
+    }
+
+    @Test
+    fun `a channel that comes back while its kind is switched off goes again`() {
+        Notifications.createChannels(app)
+        val uploads = manager.getNotificationChannel(NotifyCategory.UPLOADS.channelId)
+        Notifications.switchKind(app, NotifyCategory.UPLOADS, on = false)
+        val off = AppSettings(notifyOff = listOf(NotifyCategory.UPLOADS.key))
+        runBlocking { app.graph.settings.update { off } }
+        awaitAppIdle()
+        assertNull(manager.getNotificationChannel(NotifyCategory.UPLOADS.channelId))
+
+        // The channels were just being made again (a new language, the first save) from the settings before the switch.
+        manager.createNotificationChannel(uploads)
+        Notifications.followSwitches(app, off)
+        assertNull("off in the app, so Android doesn't offer it", manager.getNotificationChannel(NotifyCategory.UPLOADS.channelId))
     }
 }

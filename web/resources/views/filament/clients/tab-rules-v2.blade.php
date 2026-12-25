@@ -21,7 +21,7 @@
                 @endforeach
             </select>
         @else
-            <input id="rule-value" class="el-field-input" maxlength="120" wire:model="ruleValue" autocomplete="off"
+            <input id="rule-value" class="el-field-input" maxlength="120" wire:model="ruleValue" autocomplete="off"{!! $this->ruleKind === 'contact' ? ' dir="ltr"' : '' !!}
                 placeholder="{{ $this->ruleKind === 'contact' ? __('+92 300 1234567 or name@example.com') : __('Words in the title, like Acme weekly') }}">
         @endif
         <button type="submit" class="v2-ps-btn v2-ps-btn--primary" data-rule-add>{{ __('Add') }}</button>

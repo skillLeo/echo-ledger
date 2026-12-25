@@ -22,6 +22,7 @@ use App\Models\ClientMemoryItem;
 use App\Models\Device;
 use App\Models\LabelColor;
 use App\Models\LabelList;
+use App\Models\LabelListUndo;
 use App\Models\RequestLink;
 use App\Models\RequestUpload;
 use App\Models\User;
@@ -126,8 +127,9 @@ final class AccountEraser
 
         // Since 2.0.0-i: their label colours (the foreign keys would take them with the account too).
         LabelColor::query()->where(fn ($q) => $q->where('user_id', $user->id)->orWhereIn('workspace_id', $solo))->delete();
-        // Since 2.0.0-m: their lists.
+        // Since 2.0.0-m: their lists; since 2.0.0-ce what a deleted one took away, kept a minute for Undo.
         LabelList::query()->where(fn ($q) => $q->where('user_id', $user->id)->orWhereIn('workspace_id', $solo))->delete();
+        LabelListUndo::query()->where(fn ($q) => $q->where('user_id', $user->id)->orWhereIn('workspace_id', $solo))->delete();
         // Since 2.0.0-w: their call rules, with the numbers and names of the people in them (the account's own column
         // goes with the row).
         CallRule::query()->where('user_id', $user->id)->delete();
@@ -259,14 +261,9 @@ final class AccountEraser
     private function handOverTeams(User $user): void
     {
         foreach ($user->workspaces()->wherePivot('role', WorkspaceRole::Owner->value)->get() as $workspace) {
-            $others = DB::table('workspace_user')->where('workspace_id', $workspace->id)->where('user_id', '!=', $user->id);
-            if ((clone $others)->where('role', WorkspaceRole::Owner->value)->exists()) {
-                continue;
-            }
-            $heir = (clone $others)->orderBy('created_at')->orderBy('user_id')->value('user_id');
+            $heir = $this->workspaces->ownerAfter($workspace, $user);
             if ($heir !== null) {
-                DB::table('workspace_user')->where('workspace_id', $workspace->id)->where('user_id', $heir)->update(['role' => WorkspaceRole::Owner->value]);
-                $this->audit->record('role_changed', (int) $heir, $workspace, "Became an owner of {$workspace->name}: its owner's account was deleted");
+                $this->audit->record('role_changed', $heir, $workspace, "Became an owner of {$workspace->name}: its owner's account was deleted");
             }
         }
     }

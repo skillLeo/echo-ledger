@@ -128,6 +128,7 @@ fn grant(protocol: &str, port: u16, frame_ms: u32, init: Vec<Value>) -> Grant {
             frame_ms,
         }),
         init_messages: init,
+        api_key: None,
     }
 }
 
@@ -445,6 +446,84 @@ async fn events_reach_the_caller_in_order() {
             SttEvent::Terminated,
         ]
     );
+}
+
+/// The events of a stream whose words are kept or not, from its start until `done` of them were finals and it was stopped.
+async fn heard_with(words: bool, grant: Grant, done: usize) -> Vec<SttEvent> {
+    let (_pcm, pcm_rx) = unbounded_channel();
+    let (stop, stop_rx) = watch::channel(false);
+    let events: Arc<Mutex<Vec<SttEvent>>> = Arc::default();
+    let sink = events.clone();
+    let task = tokio::spawn(run_session_with(grant, pcm_rx, stop_rx, move |event| sink.lock().unwrap().push(event), SessionOptions::LIVE.with_words(words)));
+    let finals = || events.lock().unwrap().iter().filter(|event| matches!(event, SttEvent::Final { .. })).count();
+    wait_for("its start and finals", Duration::from_secs(5), || events.lock().unwrap().contains(&SttEvent::Started) && finals() >= done).await;
+    stop.send(true).unwrap();
+    tokio::time::timeout(Duration::from_secs(8), task).await.expect("it ends").unwrap().unwrap();
+    events.lock().unwrap().clone()
+}
+
+/// Each event by its kind; the words of a line with their times.
+fn kinds(events: &[SttEvent]) -> Vec<String> {
+    let kind = |event: &SttEvent| match event {
+        SttEvent::Line(line) => format!("words {}", line.words.iter().map(|w| format!("{}@{:?}", w.text, w.start_ms.unwrap_or(0))).collect::<Vec<_>>().join(" ")),
+        SttEvent::Partial { text } => format!("partial {text}"),
+        SttEvent::Final { text, .. } => format!("final {text}"),
+        other => format!("{other:?}"),
+    };
+    events.iter().map(kind).collect()
+}
+
+#[tokio::test]
+async fn assemblyai_s_words_come_right_before_their_caption_and_only_when_they_are_kept() {
+    let turn = |end: bool, text: &str, words: Value| json!({"type": "Turn", "end_of_turn": end, "turn_is_formatted": end, "transcript": text, "words": words}).to_string();
+    let extras = vec![
+        turn(false, "good", json!([{"text": "good", "start": 200, "end": 400, "confidence": 0.9, "word_is_final": true}])),
+        turn(true, "Good morning.", json!([{"text": "Good", "start": 200, "end": 400, "confidence": 0.9, "word_is_final": true}, {"text": "morning.", "start": 450, "end": 900, "confidence": 0.8, "word_is_final": true}])),
+    ];
+    let mut told = Vec::new();
+    for words in [true, false] {
+        let extras = extras.clone();
+        let (port, _server) = serve(move |ws| assemblyai_server(ws, Arc::default(), Duration::ZERO, true, extras)).await;
+        told.push(heard_with(words, grant("assemblyai_v3", port, 50, vec![]), 1).await);
+    }
+    assert_eq!(kinds(&told[0]), ["Started", "words good@200", "partial good", "words Good@200 morning.@450", "final Good morning.", "Terminated"]);
+    told[0].retain(|event| !matches!(event, SttEvent::Line(_)));
+    assert_eq!(told[0], told[1], "without them the stream says exactly what it always said");
+}
+
+#[tokio::test]
+async fn elevenlabs_last_words_after_the_stop_come_with_their_caption() {
+    let mut told = Vec::new();
+    for words in [true, false] {
+        let (port, _server) = serve(move |ws| elevenlabs_server(ws, Arc::default(), true)).await;
+        told.push(heard_with(words, grant("elevenlabs_realtime", port, 100, vec![]), 0).await);
+    }
+    assert_eq!(kinds(&told[0]), ["Started", "words That@0 is@0 all.@0", "final That is all."]);
+    assert_eq!(kinds(&told[1]), ["Started", "final That is all."]);
+}
+
+#[tokio::test]
+async fn soniox_s_words_are_told_only_when_they_are_kept() {
+    let mut told = Vec::new();
+    for words in [true, false] {
+        let (port, _server) = serve(move |mut ws: Ws| async move {
+            while let Some(Ok(message)) = ws.next().await {
+                // Its configuration begins it, an empty message ends it.
+                let reply = match message {
+                    Message::Text(text) if text.as_str().is_empty() => json!({"tokens": [], "finished": true}),
+                    Message::Text(_) => json!({"tokens": [{"text": "Good", "start_ms": 200, "end_ms": 400, "confidence": 0.9, "is_final": true}, {"text": "<end>", "is_final": true}]}),
+                    Message::Binary(bytes) if bytes.is_empty() => json!({"tokens": [], "finished": true}),
+                    _ => continue,
+                };
+                ws.send(Message::text(reply.to_string())).await.unwrap();
+            }
+        })
+        .await;
+        told.push(heard_with(words, grant("soniox_rt", port, 50, vec![json!({"model": "stt-rt-v6"})]), 1).await);
+    }
+    assert_eq!(kinds(&told[0]).iter().filter(|kind| kind.starts_with("words")).collect::<Vec<_>>(), ["words Good@200"]);
+    told[0].retain(|event| !matches!(event, SttEvent::Line(_) | SttEvent::Translated { .. }));
+    assert_eq!(told[0], told[1]);
 }
 
 #[tokio::test]
@@ -1700,6 +1779,41 @@ fn soniox_config() -> Value {
            "num_channels": 1, "enable_endpoint_detection": true, "language_hints": ["ur", "en"]})
 }
 
+/// What Soniox hears first from [`soniox_config`]'s grant: the configuration without the key, which goes with the
+/// connection (MA-01).
+fn soniox_frame() -> Value {
+    let mut frame = soniox_config();
+    frame.as_object_mut().unwrap().remove("api_key");
+    frame
+}
+
+/// [`serve`], keeping the opening request's `Authorization` and `Sec-WebSocket-Protocol` headers.
+// The handshake callback's type is tungstenite's own.
+#[allow(clippy::result_large_err)]
+async fn serve_seeing_headers<F, Fut>(scenario: F) -> (u16, JoinHandle<()>, Arc<Mutex<(Option<String>, Option<String>)>>)
+where
+    F: FnOnce(Ws) -> Fut + Send + 'static,
+    Fut: Future<Output = ()> + Send + 'static,
+{
+    use tokio_tungstenite::tungstenite::handshake::server::{Request, Response};
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let seen: Arc<Mutex<(Option<String>, Option<String>)>> = Arc::default();
+    let keep = seen.clone();
+    let handle = tokio::spawn(async move {
+        let (stream, _) = listener.accept().await.unwrap();
+        let header = |request: &Request, name: &str| request.headers().get(name).and_then(|v| v.to_str().ok()).map(str::to_string);
+        let ws = tokio_tungstenite::accept_hdr_async(stream, move |request: &Request, response: Response| {
+            *keep.lock().unwrap() = (header(request, "Authorization"), header(request, "Sec-WebSocket-Protocol"));
+            Ok(response)
+        })
+        .await
+        .unwrap();
+        scenario(ws).await;
+    });
+    (port, handle, seen)
+}
+
 /// Soniox-like server: sends nothing first, logs every frame, answers the first text frame (the configuration) with
 /// `replies`, and the empty frame that ends the audio with `last` (its `finished` reply) before closing; without
 /// `last` it never answers.
@@ -1735,6 +1849,60 @@ fn finished() -> Option<Value> {
     Some(json!({"tokens": [], "final_audio_proc_ms": 900, "total_audio_proc_ms": 900, "finished": true}))
 }
 
+/// From 15 January 2027 Soniox refuses a key sent only in the first message (MA-01): a grant's key goes with the
+/// connection as `Authorization: Bearer`, the one way (Soniox refuses the header and the protocols list together), and no
+/// frame carries it. `grant`: the stream's grant; `key`: the key it carries.
+async fn soniox_keeps_the_key_out_of_every_frame(grant: Grant, key: &str) {
+    let log: Log = Arc::default();
+    let server_log = log.clone();
+    let (port, _server, seen) = serve_seeing_headers(move |ws| soniox_server(ws, server_log, vec![], finished())).await;
+    let mut grant = grant;
+    grant.ws_url = Some(format!("ws://127.0.0.1:{port}/transcribe-websocket"));
+    let client = start_client(grant);
+    wait_for("the start", Duration::from_secs(5), || client.events().contains(&SttEvent::Started)).await;
+    client.pcm.send(pcm_bytes(3_200, 7)).unwrap();
+    wait_for("the audio", Duration::from_secs(5), || !binaries(&log).is_empty()).await;
+    client.finish(Duration::from_secs(5)).await.unwrap();
+    let (authorization, protocols) = seen.lock().unwrap().clone();
+    assert_eq!(authorization.as_deref(), Some(format!("Bearer {key}").as_str()), "the key goes with the connection");
+    assert_eq!(protocols, None, "one way only: not also in the protocols list");
+    let frames = log.lock().unwrap().clone();
+    assert_eq!(frames[0], Frame::Text(soniox_frame().to_string()), "the configuration first, without the key");
+    for frame in &frames {
+        if let Frame::Text(text) = frame {
+            assert!(!text.contains("api_key") && !text.contains(key), "no frame carries the key: {text}");
+        }
+    }
+}
+
+#[test]
+fn a_soniox_grant_sends_one_key_with_the_connection_its_own_first_and_no_frame_keeps_one() {
+    use desktop_lib::stt::stream::soniox_opening;
+    // A grant of API 2.0.0-ck: its key, and frames as they are.
+    let mut new = grant("soniox_rt_header", 1, 50, vec![soniox_frame()]);
+    new.api_key = Some("snx_temp_a".into());
+    assert_eq!(soniox_opening(&new), (Some("snx_temp_a".into()), vec![soniox_frame()]));
+    // An older server's: the key out of its first message.
+    assert_eq!(soniox_opening(&grant("soniox_rt", 1, 50, vec![soniox_config()])), (Some("temp:short-lived".into()), vec![soniox_frame()]));
+    // Both (a server mid-change): the grant's own key, and still none in a frame.
+    new.init_messages = vec![soniox_config()];
+    assert_eq!(soniox_opening(&new), (Some("snx_temp_a".into()), vec![soniox_frame()]));
+    // Neither: no key to send (Soniox refuses the stream, as it would any without a key).
+    assert_eq!(soniox_opening(&grant("soniox_rt", 1, 50, vec![soniox_frame()])), (None, vec![soniox_frame()]));
+}
+
+#[tokio::test]
+async fn a_soniox_grant_of_api_2_0_0_ck_sends_its_key_with_the_connection_never_in_a_message() {
+    let mut grant = grant("soniox_rt_header", 0, 50, vec![soniox_frame()]);
+    grant.api_key = Some("snx_temp_short-lived".into());
+    soniox_keeps_the_key_out_of_every_frame(grant, "snx_temp_short-lived").await;
+}
+
+#[tokio::test]
+async fn an_older_servers_soniox_grant_has_its_key_moved_from_the_first_message_to_the_connection() {
+    soniox_keeps_the_key_out_of_every_frame(grant("soniox_rt", 0, 50, vec![soniox_config()]), "temp:short-lived").await;
+}
+
 #[tokio::test]
 async fn soniox_hears_its_configuration_first_then_binary_audio_and_starts_without_waiting_for_a_reply() {
     let log: Log = Arc::default();
@@ -1747,9 +1915,9 @@ async fn soniox_hears_its_configuration_first_then_binary_audio_and_starts_witho
     client.pcm.send(audio.clone()).unwrap();
     wait_for("the audio", Duration::from_secs(5), || binaries(&log).concat().len() >= audio.len()).await;
     let frames = log.lock().unwrap().clone();
-    assert_eq!(frames[0], Frame::Text(soniox_config().to_string()), "the configuration is the first frame");
+    assert_eq!(frames[0], Frame::Text(soniox_frame().to_string()), "the configuration is the first frame, without the key");
     assert_eq!(binaries(&log), vec![audio[..1_600].to_vec(), audio[1_600..].to_vec()], "binary PCM in the grant's 50 ms frames");
-    assert_eq!(texts(&log), vec![soniox_config()], "nothing else as text while audio flows");
+    assert_eq!(texts(&log), vec![soniox_frame()], "nothing else as text while audio flows");
     client.finish(Duration::from_secs(5)).await.unwrap();
 }
 
@@ -1863,7 +2031,7 @@ async fn a_soniox_stream_never_hears_of_a_call_assistant_session_s_names() {
     client.finish(Duration::from_secs(5)).await.unwrap();
     let frames = log.lock().unwrap().clone();
     let said: Vec<_> = frames.iter().filter_map(|f| if let Frame::Text(t) = f { Some(t.clone()) } else { None }).collect();
-    assert_eq!(said, [soniox_config().to_string(), String::new()], "its configuration and its end only");
+    assert_eq!(said, [soniox_frame().to_string(), String::new()], "its configuration and its end only");
 }
 
 #[tokio::test]
@@ -1915,7 +2083,7 @@ async fn a_soniox_that_reads_and_never_replies_starts_at_the_grace_and_still_end
     assert_eq!(client.events(), [SttEvent::Started]);
     client.finish(TERMINATE_WAIT + Duration::from_secs(1)).await.unwrap();
     let frames = log.lock().unwrap().clone();
-    assert_eq!(frames.first(), Some(&Frame::Text(soniox_config().to_string())));
+    assert_eq!(frames.first(), Some(&Frame::Text(soniox_frame().to_string())));
     assert_eq!(frames.last(), Some(&Frame::Text(String::new())), "the empty frame that ends the audio is the last: {frames:?}");
 }
 
@@ -2095,7 +2263,9 @@ async fn dictation_on_soniox_sends_its_configuration_and_its_last_words_come_wit
     let stopped = std::time::Instant::now();
     client.finish(Duration::from_secs(5)).await.unwrap();
     assert!(stopped.elapsed() < Duration::from_secs(3), "within TERMINATE_WAIT");
-    assert_eq!(texts(&log)[0], dictation, "the dictation's configuration first");
+    let mut keyless = dictation.clone();
+    keyless.as_object_mut().unwrap().remove("api_key");
+    assert_eq!(texts(&log)[0], keyless, "the dictation's configuration first, without the key (MA-01)");
     assert_eq!(log.lock().unwrap().last(), Some(&Frame::Text(String::new())));
     let events = events.lock().unwrap().clone();
     assert!(events.contains(&SttEvent::Final { text: "Send the invoice today.".into(), start_ms: Some(0), end_ms: Some(1400) }), "{events:?}");

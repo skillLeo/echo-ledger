@@ -12,6 +12,7 @@ use App\Services\InterfaceFlags;
 use App\Services\SettingsRepository;
 use App\Services\Sharing\RequestSubmissionFiling;
 use App\Services\Storage\RecordingFiles;
+use App\Services\TempFileSweeper;
 use App\Stt\Audio\AudioPrep;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
@@ -119,6 +120,53 @@ it('keeps a part moved back to the submission there when a voice note is put bac
     $now = ownerApi($this)->getJson("/api/request-submissions/{$submission->id}")->assertOk()->json('data');
     expect(partPlaces($now))->toBe(['message' => $this->project->id, 'voice_note' => $this->project->id, 'file' => null, 'screenshot' => $this->project->id]);
 });
+
+it('gives a part moved back to the submission a copy under a key of its own, which the sweep keeps', function () {
+    $submission = ownerSend($this, file: false);
+    $document = RequestUpload::query()->where('request_submission_id', $submission->id)->where('name', 'scope.txt')->sole();
+    $first = (string) $document->path;
+    (new FileRequestSubmissionJob($submission->id))->handle(app(RequestSubmissionFiling::class));
+    moveSubmission($this, $submission, null, [$document->id])->assertOk();
+
+    $held = (string) $document->fresh()->path;
+    $files = app(RecordingFiles::class);
+    // Two days old: the sweep erases a held file no upload points to, never one still held.
+    touch($files->disk()->path($held), now()->subDays(2)->getTimestamp());
+    app(TempFileSweeper::class)->sweep();
+
+    expect($held)->not->toBe($first)->toStartWith(dirname($first).'/')
+        ->and($files->exists($first))->toBeFalse()
+        ->and($files->exists($held))->toBeTrue();
+    $plain = RecordingFiles::tempPath('test');
+    $files->decryptToFile($held, $plain, $document->id);
+    expect(file_get_contents($plain))->toBe('Scope of work');
+    @unlink($plain);
+});
+
+it('moves the rest when a file\'s stored original is gone or cannot be read', function (string $harm) {
+    $submission = ownerSend($this);
+    $scope = ClientFile::query()->withoutGlobalScopes()->where('name', 'scope.txt')->sole();
+    $kept = (string) $scope->path;
+    $disk = app(RecordingFiles::class)->disk();
+    $harm === 'gone' ? $disk->delete($kept) : $disk->put($kept, substr((string) $disk->get($kept), 0, -4));
+
+    // To a project: the file goes along as it is, and what is stored of it is neither copied nor erased.
+    $moved = moveSubmission($this, $submission, $this->other->id)->assertOk()->json('data');
+    expect(partPlaces($moved))->toBe(allIn($this->other->id))
+        ->and($scope->fresh())->client_id->toBe($this->other->id)->path->toBe($kept)
+        ->and($disk->exists($kept))->toBe($harm === 'broken')
+        ->and($disk->allFiles('client-files/'.$this->other->id))->toHaveCount(2);
+
+    // Back to the submission alone: one that is gone stays in its project; one that cannot be read goes back as it is.
+    $none = moveSubmission($this, $submission, null)->assertOk()->json('data');
+    expect(partPlaces($none))->toBe($harm === 'gone' ? [...allIn(null), 'file' => $this->other->id] : allIn(null))
+        ->and($scope->fresh()?->path)->toBe($harm === 'gone' ? $kept : null)
+        ->and($disk->exists($kept))->toBe($harm === 'broken');
+
+    // And once more to a project: what cannot be read stays with the submission, and the others are filed.
+    $again = moveSubmission($this, $submission, $this->project->id)->assertOk()->json('data');
+    expect(partPlaces($again))->toBe([...allIn($this->project->id), 'file' => $harm === 'gone' ? $this->other->id : null])->and($disk->exists($kept))->toBe($harm === 'broken');
+})->with(['gone', 'broken']);
 
 it('refuses a project not the maker\'s, an archived one, a part not in the submission and one in Trash, moving nothing', function () {
     $submission = ownerSend($this);

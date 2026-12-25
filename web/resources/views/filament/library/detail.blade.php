@@ -19,10 +19,10 @@
         foreach (array_slice($lines, 0, 40) as $line) {
             $last = array_key_last($turns);
             if ($last !== null && $turns[$last]['name'] === $line['speaker']) {
-                $turns[$last]['text'] .= ' '.$line['text'];
+                $turns[$last]['text'] .= ' '.\App\Services\Views\CheckMarks::line($line, say: __(...));
             } else {
                 $turns[] = ['name' => $line['speaker'], 'channel' => $line['channel'] === 2 ? 2 : 1,
-                    'at' => \App\Services\ClientAi\ClientWorkspace::clock($line['start_ms']), 'text' => $line['text']];
+                    'at' => \App\Services\ClientAi\ClientWorkspace::clock($line['start_ms']), 'text' => \App\Services\Views\CheckMarks::line($line, say: __(...))];
             }
         }
         $segments = $lines;

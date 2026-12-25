@@ -17,6 +17,9 @@ use App\Services\Madad\KeyFacts\Token;
  */
 final class Answer
 {
+    /** Nobody says more often in a row that they look: "One moment. Let me check. Yes." */
+    private const LOOKS = 3;
+
     /** Words that take a yes back, or keep it open. */
     private const SPOILS = ['rejected', 'condition', 'hesitates', 'take_back', 'but', 'maybe', 'change', 'limit_in_clause'];
 
@@ -195,10 +198,7 @@ final class Answer
         $at = $this->sentenceOf($from);
         // The yes itself names nothing, whatever words it holds. "The door is open" behind a yes says nothing about the door.
         $isBeside = static fn (array $span): bool => $span[0] >= $to || $span[1] <= $from;
-        $last = $at - 1;
-        while ($last > 0 && $this->isLook($last)) {
-            $last--;
-        }
+        for ($last = $at - 1; $last > max(0, $at - 1 - self::LOOKS) && $this->isLook($last); $last--);
         $sentences = $this->offer->value?->fact === null ? [$at, $last] : [$at, $last, $at + 1];
 
         return array_any($sentences, fn (int $n): bool => array_any($this->namesIn($n), $isBeside));

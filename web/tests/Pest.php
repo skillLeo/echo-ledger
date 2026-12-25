@@ -15,6 +15,7 @@ use App\Services\Usage\SttGrants;
 use App\Services\Workspaces\CurrentWorkspace;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 // Feature tests boot the Laravel app and get a fresh in-memory schema per test.
@@ -53,6 +54,23 @@ function emptyUndoBin(): void
         ->update(['deleted_at' => now()->subHours(CaptureSession::BIN_HOURS + 1)]);
     app(RetentionPolicy::class)->emptyBin();
 }
+
+/** [$sql] without its name quotes, for a test that watches the queries: SQLite writes "users", MariaDB `users`. */
+function plainSql(string $sql): string
+{
+    return str_replace(['"', '`'], '', $sql);
+}
+
+/**
+ * Whether these tests run on SQLite in memory (every normal run); the MariaDB tests (.github/workflows/web-mariadb.yml)
+ * run them on the live site's database.
+ */
+function onSqlite(): bool
+{
+    return DB::connection()->getDriverName() === 'sqlite';
+}
+
+const SAVED_PAGES_ON_SQLITE = 'the saved pages hold row numbers counted from 1, and colours made from them; MariaDB never gives a used number out again';
 
 /**
  * Reads the database as it is, across workspaces (B20): test code that checks what is stored must not be narrowed

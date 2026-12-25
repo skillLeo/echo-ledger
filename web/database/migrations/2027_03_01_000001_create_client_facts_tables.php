@@ -14,26 +14,36 @@ use Illuminate\Support\Facades\Schema;
  * - client_topics (+ client_topic_covers): what a file's facts are about (the website price, the first payment).
  * - client_facts: one fact, one row, one proof: the exact words cut by code from our own transcript line or page,
  *   where they stand, who said them and when. The database itself refuses a deal without two sides and without
- *   somebody who closed it: agreed or cancelled needs a call with the other side's yes, or the person's own entry, and
- *   a read back in the call or the person's tap on "Right". A document, a voice note or a web page never makes one. A
- *   yes in a call that nobody read back is `accepted` and waits for the person.
+ *   somebody who closed it: agreed or cancelled needs a call where it is known who spoke, with the other side's yes, or
+ *   the person's own entry, and a read back in the call or the person's tap on "Right". A document, a voice note or a
+ *   web page never makes one. A yes in a call that nobody read back is `accepted` and waits for the person.
  * - client_fact_sources: which calls, voice notes and files were read for facts, and how that went (counts only).
  * - client_rules: the person's own rules ("not below 4,500"), private by default, in their own table so that no
  *   query of facts can ever return one.
- * - client_agreements: a deal read back and said yes to by both sides, with its frozen points; a change is a new
- *   version. The client's page link comes with that page (its own table).
+ * - client_agreements: a deal read back and said yes to by both sides, with its frozen text; a change is a new
+ *   version. A yes carries the fingerprint of the text it was said to, and the database refuses a yes that stands with
+ *   another text. The client's page link comes with that page (its own table).
  *
  * Every row carries its workspace, its file and the file's maker, and goes with any of them. A fact also goes with
  * the words it quotes: its transcript (erased with the recording's media, or replaced after an Improve) or its file.
- * A replaced fact or an earlier version is never deleted with the one that replaced it. Words, values and points are
- * encrypted (text columns: the encrypted form is not JSON).
+ * A replaced fact or an earlier version is never deleted with the one that replaced it. Words, values and the text of an
+ * agreement are encrypted (text columns: the encrypted form is not JSON).
  */
 return new class extends Migration
 {
     /** What the other side said yes to in a call is accepted; a deal is that, or the person's own entry, once somebody closed it. */
     private const DEAL_NEEDS_TWO_SIDES = "status in ('said', 'offered')"
-        ." or (source_type = 'call' and answer is not null and (status = 'accepted' or closed_by is not null))"
+        ." or (source_type = 'call' and said_by is not null and answer is not null and (status = 'accepted' or closed_by is not null))"
         ." or (source_type = 'user' and closed_by is not null)";
+
+    /**
+     * A yes (in the call, or the client's on their page) stands only with the text it was said to: from then on neither
+     * the fingerprint of the text can change nor the yes go away and leave its fingerprint. No trigger, because a shared
+     * host may refuse to make one, and because the sealed text itself must stay free to be sealed again after a change of
+     * the server's key.
+     */
+    private const YES_KEEPS_ITS_TEXT = "(yes_hash is null and agreed_at is null and coalesce(client_answer, '') <> 'yes')"
+        ." or (yes_hash is not null and yes_hash = text_hash and (agreed_at is not null or coalesce(client_answer, '') = 'yes'))";
 
     public function up(): void
     {
@@ -97,12 +107,12 @@ return new class extends Migration
             $table->index(['client_id', 'kind']);
         });
 
-        Schema::create('client_agreements', function (Blueprint $table): void {
+        Schema::create('client_agreements', function (Blueprint $table) use ($sqlite): void {
             $table->ulid('id')->primary();
             $table->foreignId('workspace_id')->constrained()->cascadeOnDelete();
             $table->foreignId('user_id')->constrained()->cascadeOnDelete();
             $table->foreignUlid('client_id')->constrained()->cascadeOnDelete();
-            // The call it was agreed in. The agreement stands on its frozen points, so it stays when the call goes.
+            // The call it was agreed in. The agreement stands on its frozen text, so it stays when the call goes.
             $table->foreignUlid('capture_session_id')->nullable()->constrained()->nullOnDelete();
             // Version 1 has no root; a change points to version 1 and to the version it changed.
             $table->foreignUlid('root_id')->nullable()->constrained('client_agreements')->nullOnDelete();
@@ -110,17 +120,21 @@ return new class extends Migration
             $table->unsignedSmallInteger('version')->default(1);
             // draft | read_back | agreed | sent | confirmed | different | withdrawn
             $table->string('status', 12)->default('draft');
-            // Encrypted: the frozen points as shown on the card and the client's page (each with its fact id), with
-            // both names and both languages.
-            $table->text('points');
-            // The two languages of the card, as "en,ar".
-            $table->string('languages', 16)->nullable();
+            // Encrypted: the exact text of the version, never changed (ClientAgreement::exactText): for each language
+            // what the card and the client's page show, and what each line is about.
+            $table->mediumText('text');
+            // SHA-256 of that text. It holds a random key, so nobody finds a price here by guessing.
+            $table->char('text_hash', 64);
+            // The fingerprint of the text the yes was said to.
+            $sqlite ? $table->rawColumn('yes_hash', 'varchar check ('.self::YES_KEEPS_ITS_TEXT.')')->nullable() : $table->char('yes_hash', 64)->nullable();
+            // The languages of the text, as "en,ar".
+            $table->string('languages', 32);
             // Encrypted: the read-back line and both yes lines, each with where it stands.
             $table->text('lines')->nullable();
             $table->timestamp('agreed_at')->nullable();
             $table->timestamp('sent_at')->nullable();
             $table->timestamp('withdrawn_at')->nullable();
-            // yes | different
+            // yes | different. The first yes stays, with its time; what the client says after it shows in `status`.
             $table->string('client_answer', 10)->nullable();
             // Encrypted: what the client wrote under "Something is different".
             $table->text('client_note')->nullable();
@@ -130,6 +144,9 @@ return new class extends Migration
             $table->index(['client_id', 'status']);
             $table->index(['client_id', 'created_at']);
         });
+        if (! $sqlite) {
+            Schema::getConnection()->statement('alter table client_agreements add constraint client_agreements_yes_keeps_its_text check ('.self::YES_KEEPS_ITS_TEXT.')');
+        }
 
         Schema::create('client_facts', function (Blueprint $table) use ($sqlite): void {
             $table->ulid('id')->primary();

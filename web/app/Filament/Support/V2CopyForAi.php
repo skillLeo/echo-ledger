@@ -9,6 +9,7 @@ use App\Models\CaptureSession;
 use App\Models\Transcript;
 use App\Services\SettingsRepository;
 use App\Services\TranscriptEditor;
+use App\Services\Views\CheckMarks;
 use App\Services\Views\TranscriptViews;
 use App\Stt\LanguageChoice;
 use App\Support\UnsureMarkers;
@@ -24,6 +25,9 @@ use Illuminate\Database\Eloquent\Collection as EloquentCollection;
  *
  * Since U19 the lines are in the view the recording opens in when it is made (Roman Urdu for Urdu and mixed calls), as
  * the player shows them, and the header's language line says so ("Language: Roman Urdu"); the original words otherwise.
+ * Since Madad a translated line whose number may not be what was said says so behind it ("[Check amount: …]", CheckMarks).
+ *
+ * @phpstan-import-type Check from CheckMarks
  */
 final class V2CopyForAi
 {
@@ -97,7 +101,7 @@ final class V2CopyForAi
      * speaker's name as the page shows it and the words the engine was unsure of; empty without a transcript.
      *
      * @param  iterable<Transcript>|null  $transcripts
-     * @return list<array{name: string, start_ms: int, text: string, words: list<array{t: string, u: bool}>}>
+     * @return list<array{name: string, start_ms: int, text: string, words: list<array{t: string, u: bool}>, check?: list<Check>}>
      */
     public static function lines(CaptureSession $session, float $threshold, ?iterable $transcripts = null): array
     {
@@ -114,7 +118,9 @@ final class V2CopyForAi
         }
         // Since U19: the view it opens in when it is made (only the final transcript has views), as the player shows it.
         $view = $shown === $final ? self::readyDefault($final) : null;
-        $texts = $view !== null ? app(TranscriptViews::class)->textsFor($final, $view) : null;
+        $state = $view !== null ? app(TranscriptViews::class)->state($final) : [];
+        $texts = $view !== null ? $state[$view] : null;
+        $checks = $view !== null ? CheckMarks::of($state, $view) : [];
         $names = app(TranscriptEditor::class)->speakerNames($session);
         $lines = [];
         foreach ($shown->segments as $i => $s) {
@@ -127,7 +133,8 @@ final class V2CopyForAi
             }
             $speaker = (string) ($s['speaker'] ?? 'Speaker');
             $lines[] = ['name' => filled($names[$speaker] ?? null) ? (string) $names[$speaker] : $speaker, 'start_ms' => (int) ($s['start_ms'] ?? 0),
-                'text' => $texts !== null ? (string) ($texts[$i] ?? $s['text'] ?? '') : (string) ($s['text'] ?? ''), 'words' => $words];
+                'text' => $texts !== null ? (string) ($texts[$i] ?? $s['text'] ?? '') : (string) ($s['text'] ?? ''), 'words' => $words,
+                ...(isset($texts[$i], $checks[$i]) ? ['check' => $checks[$i]] : [])];
         }
 
         return $lines;
@@ -169,14 +176,14 @@ final class V2CopyForAi
      * The player's transcriptText without the note: "[m:ss] Name: line", the name left out when one person speaks, each
      * unsure word marked in the console's style (brackets [?word] or suffix word(?)).
      *
-     * @param  list<array{name: string, start_ms: int, text: string, words: list<array{t: string, u: bool}>}>  $lines
+     * @param  list<array{name: string, start_ms: int, text: string, words: list<array{t: string, u: bool}>, check?: list<Check>}>  $lines
      */
     public static function body(array $lines, bool $withTimes, string $style): string
     {
         $single = count(array_unique(array_column($lines, 'name'))) <= 1;
         $out = [];
         foreach ($lines as $line) {
-            $out[] = ($withTimes ? '['.self::clock($line['start_ms']).'] ' : '').($single ? '' : $line['name'].': ').self::marked($line, $style);
+            $out[] = ($withTimes ? '['.self::clock($line['start_ms']).'] ' : '').($single ? '' : $line['name'].': ').self::marked($line, $style).CheckMarks::text($line['check'] ?? [], isolated: false);
         }
 
         return implode("\n", $out);

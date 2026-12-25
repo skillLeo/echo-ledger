@@ -15,7 +15,9 @@
     $flat = function (array $rows) use (&$flat): array {
         $out = [];
         foreach ($rows as $row) {
-            $out[] = ['id' => $row['id'], 'name' => $row['name'], 'url' => $row['url'], 'drawn' => $row['looks']['drawn'], 'initials' => $row['looks']['initials']];
+            $out[] = ['id' => $row['id'], 'name' => $row['name'], 'url' => $row['url'], 'drawn' => $row['looks']['drawn'], 'initials' => $row['looks']['initials'],
+                // Its icon as the mark draws it (App\Support\IconDrawings), or null for its initials.
+                'mark' => \App\Support\IconDrawings::svg($row['looks']['icon'] ?? null)];
             array_push($out, ...$flat($row['folders']));
         }
 
@@ -39,8 +41,8 @@
                     <div class="v2-pv2-row">
                         <span class="v2-pv2-fold-room" aria-hidden="true"></span>
                         <a x-bind:href="match.url" class="v2-pv2-main" x-bind:data-project="match.id">
-                            <span class="v2-project-icon v2-project-icon--sm" x-bind:class="'v2-project-icon--' + match.drawn" aria-hidden="true"><span class="v2-project-icon-letters" dir="auto" x-text="match.initials"></span></span>
-                            <span class="v2-pv2-name"><bdi x-text="match.name"></bdi></span>
+                            <span class="v2-project-icon v2-project-icon--sm" x-bind:class="'v2-project-icon--' + match.drawn" aria-hidden="true"><span class="v2-project-icon-face" x-show="match.mark" x-html="match.mark"></span><span class="v2-project-icon-letters" dir="auto" x-show="! match.mark" x-text="match.initials"></span></span>
+                            <span class="v2-pv2-name" dir="auto" x-text="match.name"></span>
                         </a>
                     </div>
                 </li>
@@ -66,9 +68,9 @@
             </section>
         @endif
         @if ($panel['projects'] !== [])
-            <section class="v2-pv2-section" aria-label="{{ __('Projects') }}" data-projects-section="projects">
+            <section class="v2-pv2-section" aria-label="{{ \App\Support\PlaceNames::t('name') }}" data-projects-section="projects">
                 <div class="v2-pv2-section-head">
-                    <h3 class="v2-pv2-section-title">{{ __('Projects') }}</h3>
+                    <h3 class="v2-pv2-section-title">{{ \App\Support\PlaceNames::t('name') }}</h3>
                     <div class="v2-pv2-sort" x-data="{ menu: false }" x-on:keydown.escape.stop="menu = false" x-on:click.outside="menu = false">
                         <button type="button" class="v2-icon-btn v2-pv2-sort-btn" aria-haspopup="menu" aria-expanded="false" x-bind:aria-expanded="menu ? 'true' : 'false'"
                             x-on:click="menu = ! menu" aria-label="{{ $sortWords }}" title="{{ $sortWords }}" data-projects-sort>
@@ -85,7 +87,7 @@
                         </div>
                     </div>
                 </div>
-                <ul class="v2-pv2-list" aria-label="{{ __('Projects') }}">
+                <ul class="v2-pv2-list" aria-label="{{ \App\Support\PlaceNames::t('name') }}">
                     @foreach ($panel['projects'] as $project)
                         @include('filament.v2.projects-panel-row', ['project' => $project, 'archivedRow' => false])
                     @endforeach

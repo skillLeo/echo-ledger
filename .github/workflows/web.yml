@@ -3,13 +3,21 @@
 # tests/TestCase.php), as the owner turns them on at launch. A change that only holds with the flags off, or only on,
 # shows here before it merges. Tests that check the flags' own defaults skip in the second run (flagsOnRun() in
 # tests/Pest.php); words that carry the assistant's name follow the flag (oldNameNow()). Both runs use SQLite in memory
-# and the test keys in phpunit.xml: no secrets.
+# and the test keys in phpunit.xml: no secrets. A branch that left madad/main runs them once, as it ships: madad/main,
+# where the branches come together, runs both.
+# The tests of money and of saves that meet run a third time, on the live site's database, MariaDB 12.3 (web-mariadb.yml
+# runs the whole suite on it, when asked).
 name: Web
 
 on:
   push:
-    # Branch pushes run only when the web, a file outside web/ its tests read, or this file changed.
-    branches: ['**']
+    # The two whole suites hold GitHub's machines for a long time, so a push to a working branch does not start them:
+    # finished branches are joined on v1.1 as one ci/ branch and tested there together, and a single branch is tested by
+    # hand (gh workflow run web.yml --ref <branch>). '*/main' is the main branch of a separate line of work.
+    # A ci/desk- branch is only for the desktop's tests (desktop-tests.yml), a ci/maria- one for this suite on MariaDB
+    # (web-mariadb.yml), a ci/e2e- one for the browser tests (web-e2e.yml): none of them starts these, whatever it holds.
+    # Pushes run only when the web, a file outside web/ its tests read, or this file changed.
+    branches: [v1.1, main, '*/main', 'ci/**', '!ci/desk-**', '!ci/maria-**', '!ci/e2e-**']
     paths:
       - 'web/**'
       - 'services/assist-relay/**'
@@ -27,6 +35,7 @@ on:
       - 'docs/v2/audit/parity.csv'
       - 'deploy/check-php.sh'
       - 'tools/repo-policy.test.mjs'
+      - '.github/scripts/**'
       - '.github/workflows/web.yml'
   workflow_dispatch:
 
@@ -42,13 +51,16 @@ jobs:
   # GitHub compares a new branch's first push with main, which is far behind v1.1, so every workflow used to start
   # whatever the branch changed. This job compares the push with the commit where the branch left v1.1 instead,
   # against this file's own paths above (read from the file, so the two lists never differ). The jobs below run only
-  # when that diff touches them, and always on main, v1.1, v* tags and runs by hand.
+  # when that diff touches them, and always on main, v1.1, v* tags and runs by hand. A madad/ branch (and a joined run of
+  # several, ci/madad-*) left madad/main, not v1.1, so it is compared with that: what madad/main has changed since v1.1
+  # was tested there.
   changes:
     name: What changed since v1.1
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
       run: ${{ steps.diff.outputs.run }}
+      modes: ${{ steps.diff.outputs.modes }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -60,7 +72,19 @@ jobs:
         env:
           ALWAYS: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/v1.1' || startsWith(github.ref, 'refs/tags/v') }}
           WORKFLOW_FILE: .github/workflows/web.yml
+          BRANCH: ${{ github.ref_name }}
         run: |
+          shared=origin/v1.1
+          ships='{"label":"as it ships","flags_on":""}'
+          modes="[$ships,{\"label\":\"every Call Assistant flag on\",\"flags_on\":\"ca_\"}]"
+          case "${BRANCH:-}" in
+            madad/main) ;;
+            madad/* | ci/madad-*)
+              shared=origin/madad/main
+              [ "$ALWAYS" = true ] || modes="[$ships]"
+              ;;
+          esac
+          echo "modes=$modes" >> "$GITHUB_OUTPUT"
           if [ "$ALWAYS" = true ]; then
             echo "run=true" >> "$GITHUB_OUTPUT"
             exit 0
@@ -74,8 +98,8 @@ jobs:
             exit 1
           fi
           # No merge-base (or any git error) runs everything.
-          if base=$(git merge-base HEAD origin/v1.1) && git diff --quiet "$base" HEAD -- "${paths[@]}"; then
-            echo "Nothing this workflow checks changed since the branch left v1.1 at $base."
+          if base=$(git merge-base HEAD "$shared") && git diff --quiet "$base" HEAD -- "${paths[@]}"; then
+            echo "Nothing this workflow checks changed since the branch left ${shared#origin/} at $base."
             echo "run=false" >> "$GITHUB_OUTPUT"
           else
             echo "run=true" >> "$GITHUB_OUTPUT"
@@ -90,11 +114,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - label: as it ships
-            flags_on: ''
-          - label: every Call Assistant flag on
-            flags_on: ca_
+        include: ${{ fromJSON(needs.changes.outputs.modes) }}
     defaults:
       run:
         working-directory: web
@@ -103,9 +123,12 @@ jobs:
         with:
           persist-credentials: false
 
-      # ffmpeg for the audio tests, qpdf for the PDF exports' (docs/DEPLOY_VPS.md "Software"); Node for the player's.
+      # ffmpeg for the audio tests, qpdf for the PDF exports', poppler for a PDF's text (docs/DEPLOY_VPS.md "Software"); Node
+      # for the player's.
       - name: Tools the tests use
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg qpdf
+        timeout-minutes: 10
+        working-directory: .
+        run: bash .github/scripts/apt-install.sh ffmpeg qpdf poppler-utils
 
       - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
         with:
@@ -119,7 +142,8 @@ jobs:
           node-version: lts/*
 
       - name: Composer packages
-        run: composer install --no-interaction --no-progress --prefer-dist
+        timeout-minutes: 15
+        run: bash ../.github/scripts/composer-install.sh
 
       - name: Environment
         run: cp .env.example .env && php artisan key:generate
@@ -128,3 +152,75 @@ jobs:
         env:
           TEST_FLAGS_ON: ${{ matrix.flags_on }}
         run: php vendor/bin/pest --parallel --processes=4
+
+  # As it ships, once, whatever the two runs above are. A path that is gone stops the job, so the list never shrinks unseen.
+  money:
+    name: Money and locks (MariaDB 12.3)
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: The database server
+        working-directory: .
+        run: bash .github/scripts/mariadb-server.sh echoledger_test
+
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
+        with:
+          php-version: '8.4'
+          extensions: bcmath, exif, fileinfo, gd, intl, mbstring, pdo_mysql, pdo_sqlite, sodium, sqlite3, zip
+          ini-values: memory_limit=-1
+          coverage: none
+
+      - name: Composer packages
+        timeout-minutes: 15
+        run: bash ../.github/scripts/composer-install.sh
+
+      - name: Environment
+        run: cp .env.example .env && php artisan key:generate
+
+      # phpunit.xml with these files in place of its two suites. These DB_ values win over the ones there.
+      - name: Tests
+        timeout-minutes: 10
+        env:
+          # Payments; plans, invoices, promo codes, trials and seats; minutes and grants; storage; a code's last use;
+          # budgets; and two services that lock before they read.
+          PATHS: >-
+            CardPayments Workspaces Usage
+            Storage/StorageAddonsTest.php Storage/StorageLimitsTest.php Storage/StorageCountingTest.php
+            Security/PromoCodeCapTest.php Security/PromoCodeGuessTest.php
+            Api/UsageBudgetTest.php SttCapacityTest.php Assist/AssistBudgetAlertTest.php Assist/AssistBudgetKindsTest.php
+            Api/ListsTest.php Api/RequestSubmissionsTest.php
+          # Two connections meet in these: only they show what two saves at the same moment do. Not every branch has them.
+          MEETING: >-
+            Database/LocksReadTheNewestRowTest.php Database/SavesThatMeetTest.php Database/LibrarySavesThatMeetTest.php
+          DB_CONNECTION: mariadb
+          DB_HOST: 127.0.0.1
+          DB_PORT: '3306'
+          DB_DATABASE: echoledger_test
+          DB_USERNAME: root
+          DB_PASSWORD: ''
+        run: |
+          suite=
+          for path in $PATHS $MEETING; do
+            if [ -d "tests/Feature/$path" ]; then
+              suite+="<directory>tests/Feature/$path</directory>"
+            elif [ -f "tests/Feature/$path" ]; then
+              suite+="<file>tests/Feature/$path</file>"
+            elif [[ " $MEETING " == *" $path "* ]]; then
+              echo "Not in this branch: tests/Feature/$path"
+            else
+              echo "::error::tests/Feature/$path is not there any more: correct the list in .github/workflows/web.yml."
+              exit 1
+            fi
+          done
+          suite="$suite" perl -0pe 's|<testsuites>.*?</testsuites>|<testsuites><testsuite name="Money and locks">$ENV{suite}</testsuite></testsuites>|s' \
+            phpunit.xml > phpunit.part.xml
+          php vendor/bin/pest --configuration=phpunit.part.xml --parallel --processes=4

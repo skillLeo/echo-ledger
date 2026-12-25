@@ -1,0 +1,9 @@
+{
+  "wrong": "data: the points, each with its line",
+  "v": 1,
+  "seq": 1911,
+  "type": "say.text",
+  "call": "c_7f3k",
+  "at_ms": 529400,
+  "data": {"id": "say-19", "purpose": "missed", "lang": "ar", "why": {"line_id": "them-236"}}
+}

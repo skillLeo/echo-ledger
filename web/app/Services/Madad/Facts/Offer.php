@@ -36,11 +36,17 @@ final class Offer
     /** The gates ask the same of a few lines again and again. */
     private const TEXTS_KEPT = 200;
 
+    /** So many numbers beside the offer in its line can be meant with it; a line can hold hundreds. */
+    private const BESIDE = 12;
+
     /** @var array<string, list<array{0: int, 1: int}>> where the value stands in a text, by language and text */
     private array $said = [];
 
     /** @var array<string, Line> */
     private array $read = [];
+
+    /** @var array<string, list<array{0: int, 1: int}>> where the other sums of its line stand in a text */
+    private array $others = [];
 
     /**
      * @param  list<string>  $topicWords  what the source calls the thing it is about
@@ -209,8 +215,20 @@ final class Offer
      */
     public function wasSaidWith(Line $line, Fact $fact): bool
     {
-        return array_any($this->quote->line->facts(), fn (Fact $said): bool => KeyFacts::same($said, $fact) || (in_array($said->kind, ['amount', 'number'], true) && $said->value >= self::LEFT_OUT[0]
-            && Nearby::isInside($fact->start, $fact->end, (new self(new Span($this->quote->line, $said->start, $said->end), new Value(kind: $said->kind, value: $said->value, fact: $said), kind: 'price'))->said($line->text, $line->lang()))));
+        $all = $this->quote->line->facts();
+        $first = count(array_filter($all, fn (Fact $said): bool => $said->end <= $this->quote->from)) - intdiv(self::BESIDE, 2);
+        $beside = array_slice($all, max(0, $first), self::BESIDE);
+        if (array_any($beside, static fn (Fact $said): bool => KeyFacts::same($said, $fact))) {
+            return true;
+        }
+        $key = $line->lang().' '.$line->text;
+        if (! isset($this->others[$key])) {
+            $sums = array_filter($beside, static fn (Fact $said): bool => in_array($said->kind, ['amount', 'number'], true) && $said->value >= self::LEFT_OUT[0]);
+            $this->others = count($this->others) < self::TEXTS_KEPT ? $this->others : [];
+            $this->others[$key] = array_merge([], ...array_map(fn (Fact $said): array => (new self(new Span($this->quote->line, $said->start, $said->end), new Value(kind: $said->kind, value: $said->value, fact: $said), kind: 'price'))->findSaid($line), $sums));
+        }
+
+        return Nearby::isInside($fact->start, $fact->end, $this->others[$key]);
     }
 
     /**

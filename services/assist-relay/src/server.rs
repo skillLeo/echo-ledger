@@ -3,27 +3,34 @@
 //! and no socket. Apps that cannot set headers send `{"type": "auth", "token": …}` as the first message instead,
 //! within 5 seconds; until then nothing else is read. A companion token (`role: "companion"`, V23-33) connects the
 //! person's phone to their running session, read-only, on the same address.
+//!
+//! `GET /v1/call` takes the sound of a captioned call (src/hearing). It is there only while the server's switch is on.
+//! `POST /v1/madad/try` is for the server alone (src/checks/try_it.rs), and there while calls are.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use axum::Router;
+use axum::body::to_bytes;
 use axum::extract::ws::rejection::WebSocketUpgradeRejection;
 use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade};
-use axum::extract::State;
+use axum::extract::{Request, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{any, get, post};
 use axum::serve::ListenerExt;
 use futures_util::stream::{SplitSink, SplitStream};
 use futures_util::{SinkExt, StreamExt};
 use serde::Serialize;
 use tokio::sync::mpsc;
-use tokio::time::Instant;
+use tokio::time::{Instant, timeout};
 
 use crate::auth::{AuthError, Claims, MAX_TOKEN_BYTES, TokenVerifier};
+use crate::checks::try_it::{self, NoTry};
 use crate::config::{Limits, RelayConfig, Shared};
+use crate::hearing::{self, Calls, Refused};
+use crate::internal::{SIGNATURE_HEADER, TIMESTAMP_HEADER, is_recent};
 use crate::protocol::{AuthMessage, ClientEnvelope, ClientMessage, ErrorMessage, ServerEnvelope, ServerMessage};
 use crate::registry::Registry;
 use crate::session::{Inbound, Outbound, close};
@@ -35,6 +42,8 @@ const OUT_CAPACITY: usize = 512;
 const IN_CAPACITY: usize = 256;
 /// How long an app without the header has to send its `auth` message.
 const AUTH_WAIT: Duration = Duration::from_secs(5);
+/// How long the server has to send the body of a request.
+const BODY_WAIT: Duration = Duration::from_secs(5);
 /// Once a connection stops reading, what is still queued for it (its close frame first of all) gets this long to go
 /// out. Then the socket is dropped, so a peer that stopped reading can't hold it open.
 const FLUSH_GRACE: Duration = Duration::from_secs(2);
@@ -56,6 +65,8 @@ pub struct AppState {
     pub connections: Arc<AtomicUsize>,
     /// Open WebSockets still waiting for their `auth` message, for `limits.max_awaiting_auth`.
     pub awaiting_auth: Arc<AtomicUsize>,
+    /// The captioned calls that run here, with connections of their own beside `connections`.
+    pub calls: Arc<Calls>,
 }
 
 /// One open WebSocket, counted until it is dropped.
@@ -78,7 +89,13 @@ impl Drop for Slot {
 }
 
 pub fn router(state: AppState) -> Router {
-    Router::new().route("/healthz", get(health)).route("/v1/assist", get(connect)).fallback(not_found).with_state(state)
+    Router::new()
+        .route("/healthz", get(health))
+        .route("/v1/assist", get(connect))
+        .route("/v1/call", any(connect_call))
+        .route(try_it::PATH, post(try_sentence))
+        .fallback(not_found)
+        .with_state(state)
 }
 
 /// The Live Assist contract revision this relay serves (docs/API_ASSIST.md), as `/healthz` names it.
@@ -86,6 +103,9 @@ pub const CONTRACT: &str = "1.10.5";
 /// What `/healthz` says this relay can take, for the server before it mints a token for it: `companion`, a phone's
 /// token (its own audience since 1.10.5). An older relay names none, and the server mints no phone token for it.
 pub const HEALTH_FEATURES: [&str; 1] = ["companion"];
+/// The same while the relay takes captioned calls (`calls.enabled`) and knows a key to check their tickets with: the
+/// server gives out tickets only then.
+pub const HEALTH_FEATURES_WITH_CALLS: [&str; 2] = ["companion", "call"];
 
 #[derive(Serialize)]
 struct Health {
@@ -95,8 +115,9 @@ struct Health {
     features: &'static [&'static str],
 }
 
-async fn health() -> Response {
-    json(StatusCode::OK, &Health { status: "ok", version: env!("CARGO_PKG_VERSION"), contract: CONTRACT, features: &HEALTH_FEATURES })
+async fn health(State(state): State<AppState>) -> Response {
+    let features: &[&str] = if state.calls.ready() { &HEALTH_FEATURES_WITH_CALLS } else { &HEALTH_FEATURES };
+    json(StatusCode::OK, &Health { status: "ok", version: env!("CARGO_PKG_VERSION"), contract: CONTRACT, features })
 }
 
 #[derive(Serialize)]
@@ -180,6 +201,71 @@ async fn connect(
             run_socket(socket, state, claims, awaiting).await;
             drop(slot);
         })
+}
+
+/// The recording app of a captioned call. Its ticket comes in the header and is checked before anything else is: without
+/// a good one there is no socket.
+async fn connect_call(State(state): State<AppState>, request: Request) -> Response {
+    if !state.calls.enabled() {
+        return not_found().await;
+    }
+    let ticket = bearer(request.headers()).unwrap_or_default();
+    // A request that opens no connection does not take the one its call may open in this second.
+    let opens = hearing::is_upgrade(request.method(), request.headers());
+    let claims = match if opens { state.calls.admit(ticket) } else { state.calls.check(ticket) } {
+        Ok(claims) => claims,
+        Err(refused) => {
+            let status = match refused {
+                Refused::Ticket(_) | Refused::Stopped => StatusCode::UNAUTHORIZED,
+                Refused::NothingAllowed => StatusCode::FORBIDDEN,
+                Refused::TooSoon | Refused::TooManyCalls => StatusCode::TOO_MANY_REQUESTS,
+                Refused::NoKeys | Refused::Busy => StatusCode::SERVICE_UNAVAILABLE,
+            };
+            state.telemetry.event(&SessionEvent::Refused { reason: refused.reason() });
+            return http_error(status, refused.code(), refused.message());
+        }
+    };
+    if !opens {
+        return http_error(StatusCode::BAD_REQUEST, "websocket_required", "Connect with a WebSocket.");
+    }
+    hearing::upgrade(request, move |wire| state.calls.connect(claims, wire))
+}
+
+/// One typed sentence, asked by the server for the owner of a file. Only the server can sign it, over the whole body. What
+/// comes without a signature or too late is refused before its body is read, and only so many bodies are read at once.
+async fn try_sentence(State(state): State<AppState>, request: Request) -> Response {
+    if !state.calls.enabled() {
+        return not_found().await;
+    }
+    let unsigned = || http_error(StatusCode::UNAUTHORIZED, "unauthenticated", "Unauthenticated.");
+    let (head, body) = request.into_parts();
+    let word = |name: &str| head.headers.get(name).and_then(|value| value.to_str().ok());
+    let (Some(at), Some(signature)) = (word(TIMESTAMP_HEADER).and_then(seconds), word(SIGNATURE_HEADER)) else { return unsigned() };
+    if head.uri.query().is_some() {
+        // The signature does not cover it.
+        return unsigned();
+    }
+    if !is_recent(at, unix_now()) {
+        return unsigned();
+    }
+    let Some(room) = state.calls.room_to_read() else { return busy() };
+    let Ok(Ok(body)) = timeout(BODY_WAIT, to_bytes(body, try_it::MOST_BYTES)).await else {
+        return http_error(StatusCode::PAYLOAD_TOO_LARGE, "too_large", "The request is too large or took too long.");
+    };
+    if !state.verifier.signed(at, unix_now(), head.method.as_str(), try_it::PATH, &body, signature) {
+        return unsigned();
+    }
+    drop(room);
+    match state.calls.try_sentence(&body).await {
+        Ok(tried) => json(StatusCode::OK, &tried),
+        Err(NoTry::Unreadable) => http_error(StatusCode::UNPROCESSABLE_ENTITY, "unreadable", "The request cannot be read."),
+        Err(NoTry::Busy) => busy(),
+    }
+}
+
+/// The time of a signature: digits only, and not more than a date needs.
+fn seconds(text: &str) -> Option<i64> {
+    (text.len() <= 12 && text.bytes().all(|byte| byte.is_ascii_digit())).then(|| text.parse().ok())?
 }
 
 fn busy() -> Response {
@@ -475,6 +561,7 @@ pub async fn serve(
     shutdown: impl std::future::Future<Output = ()> + Send + 'static,
 ) -> std::io::Result<()> {
     let registry = state.registry.clone();
+    let calls = state.calls.clone();
     let sweeper = {
         let registry = registry.clone();
         tokio::spawn(async move {
@@ -485,7 +572,7 @@ pub async fn serve(
             }
         })
     };
-    let closing = registry.clone();
+    let closing = (registry.clone(), calls.clone());
     // No Nagle: a suggestion is many small frames (start, then a token a word), and a frame held back until the last
     // one is acknowledged costs tens of milliseconds.
     let listener = listener.tap_io(|tcp| {
@@ -494,13 +581,15 @@ pub async fn serve(
     let result = axum::serve(listener, router(state))
         .with_graceful_shutdown(async move {
             shutdown.await;
-            closing.shutdown();
+            closing.0.shutdown();
+            closing.1.shutdown();
         })
         .await;
     let deadline = Instant::now() + Duration::from_secs(5);
-    while !registry.is_empty() && Instant::now() < deadline {
+    while !(registry.is_empty() && calls.is_empty()) && Instant::now() < deadline {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
+    calls.send_last_numbers().await;
     sweeper.abort();
     result
 }

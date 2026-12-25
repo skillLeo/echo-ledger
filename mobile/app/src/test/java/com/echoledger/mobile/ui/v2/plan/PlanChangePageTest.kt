@@ -100,7 +100,7 @@ class PlanChangePageTest : ScreenTest() {
             "Team workspace, Premium engines, Live Translate, AI notes, Storage add-ons (yours run until they end)",
             "30 days",
             "Rs 2,999",
-            "You'll see our bank details on the next screen."
+            "You'll see our payment details on the next screen."
         ).forEach { assertTrue(it, shown(it)) }
         button("Request Pro").assertIsNotEnabled()
         compose.onNodeWithText("I understand that older recordings will move to Trash.").performClick()

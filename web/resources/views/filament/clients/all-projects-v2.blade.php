@@ -1,10 +1,10 @@
 {{--
     All projects in the redesigned Projects (projects_v2, PROJECTS_REDESIGN.md 2, as the apps' AllProjects.tsx): the tabs
     Your projects, Archived and Shared with me, a search through every level, Sort (Last activity, Name, Date created)
-    and Grid or List, both kept for the person; each project a card or a row (its mark, name, counts, pin), pinned first.
-    The whole card opens it; its chevron, a right click and Shift+F10 open the project menu. With no project yet: what
-    a project is and Create your first project, as without the flag. Title, line, Request files and New project are the
-    page's header.
+    and Grid or List, both kept for the person; each project a card or a row (its mark, name, counts, pin and, while
+    someone else can open it, its member avatars), pinned first. The whole card opens it; its chevron, a right click and
+    Shift+F10 open the project menu. With no project yet: what a project is and Create your first project, as without
+    the flag. Title, line, Request files and New project are the page's header.
 --}}
 @php
     $data = $this->allProjects();
@@ -30,7 +30,7 @@
             </div>
         </div>
     @else
-        <nav class="el-tabbar v2-ap-tabs" role="tablist" aria-label="{{ __('Projects') }}">
+        <nav class="el-tabbar v2-ap-tabs" role="tablist" aria-label="{{ \App\Support\PlaceNames::t('name') }}">
             @foreach ($tabs as $key => $label)
                 <button type="button" role="tab" id="ap-tab-{{ $key }}" aria-controls="ap-panel" aria-selected="{{ $data['tab'] === $key ? 'true' : 'false' }}"
                     wire:click="showTab('{{ $key }}')" wire:key="ap-tab-{{ $key }}" data-projects-tab="{{ $key }}">{{ $label }}@if (($data['counts'][$key] ?? 0) > 0)<span class="el-tab-count" aria-label=", {{ $data['counts'][$key] }}">{{ \Illuminate\Support\Number::format($data['counts'][$key]) }}</span>@endif</button>
@@ -95,6 +95,9 @@
                                     {{-- BW-91: the whole line, wrapping between its parts and never inside one; a dot never starts a line. --}}
                                     <span class="v2-ap-tile-meta" data-project-line>{!! collect(explode(' · ', $tile['line']))->map(fn (string $part): string => '<span class="v2-ap-tile-part">'.e($part).'</span>')->implode('&nbsp;· ') !!}</span>
                                 </span>
+                                @if ($tile['members'] ?? null)
+                                    <x-el.v2.avatar-stack :stack="$tile['members']" />
+                                @endif
                             </a>
                             @if ($own)
                                 <button type="button" class="v2-ap-tile-more" aria-haspopup="menu" aria-expanded="false" aria-label="{{ $moreWords }}" title="{{ $moreWords }}"

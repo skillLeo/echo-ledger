@@ -25,7 +25,7 @@ require_once __DIR__.'/Support/madad_routes.php';
 uses(ApiClient::class);
 
 /** The files of pages without sign-in that may be in routes/madad: a new one is a decision, never an accident. */
-const MADAD_PUBLIC_FILES = [];
+const MADAD_PUBLIC_FILES = ['MM-13a.public.php'];
 
 afterEach(function (): void {
     foreach ($this->madadFolders ?? [] as $folder) {
@@ -35,6 +35,7 @@ afterEach(function (): void {
 
 const MADAD_API = <<<'PHP'
     <?php
+    use App\Http\Middleware\EnsureCanRecord;
     use App\Http\Middleware\EnsureMadadOpen;
     use App\Models\CaptureSession;
     use Illuminate\Http\Request;
@@ -43,13 +44,13 @@ const MADAD_API = <<<'PHP'
     Route::middleware(['abilities:library:read', EnsureMadadOpen::class.':md_window'])->group(function (): void {
         Route::get('/notes', fn (Request $request) => ['data' => CaptureSession::query()->where('user_id', $request->user()->user_id)->pluck('title')])->name('notes');
         Route::get('/notes/{id}', fn (Request $request, string $id) => ['id' => CaptureSession::query()->where('user_id', $request->user()->user_id)->findOrFail($id)->id])->name('notes.show');
-        Route::post('/notes/{id}/links', function (Request $request, string $id) {
-            $mine = CaptureSession::query()->where('user_id', $request->user()->user_id);
-            $note = (clone $mine)->findOrFail($id);
-
-            return ['id' => $note->id, 'other' => $mine->findOrFail($request->json('note_id'))->id];
-        })->name('notes.link');
     });
+    Route::post('/notes/{id}/links', function (Request $request, string $id) {
+        $mine = CaptureSession::query()->where('user_id', $request->user()->user_id);
+        $note = (clone $mine)->findOrFail($id);
+
+        return ['id' => $note->id, 'other' => $mine->findOrFail($request->json('note_id'))->id];
+    })->middleware(['abilities:sessions:write', EnsureMadadOpen::class.':md_window', EnsureCanRecord::class.':ownContent'])->name('notes.link');
     PHP;
 
 const MADAD_WEB = <<<'PHP'
@@ -108,7 +109,7 @@ const MADAD_CASES = <<<'PHP'
             'make' => fn (Device $owner) => ['uri' => '/api/madad/notes', 'secret' => $note($owner)->title]],
         'api.madad.notes.show' => ['method' => 'GET', 'right' => 'library:read', 'flag' => 'md_window', 'answer' => 200,
             'make' => fn (Device $owner) => ['uri' => '/api/madad/notes/'.$note($owner)->id]],
-        'api.madad.notes.link' => ['method' => 'POST', 'right' => 'library:read', 'flag' => 'md_window', 'answer' => 200,
+        'api.madad.notes.link' => ['method' => 'POST', 'right' => 'sessions:write', 'flag' => 'md_window', 'answer' => 200,
             'make' => fn (Device $owner) => ['uri' => '/api/madad/notes/'.$note($owner)->id.'/links', 'body' => ['note_id' => $note($owner)->id]],
             'mixes' => fn (Device $owner, Device $stranger) => [['uri' => '/api/madad/notes/'.$note($owner)->id.'/links', 'body' => ['note_id' => $note($stranger)->id]]]],
         'madad.notes.show' => ['method' => 'GET', 'flag' => 'md_window', 'answer' => 200,
@@ -275,6 +276,8 @@ it('fails for an address without a case, a lock, a right or a name', function (a
         'madad.notes.show: stands without the lock App\Http\Middleware\EnsureMadadOpen'],
     'an app address with no right' => [['routes/ZZ-01.api.php' => madadMistake(MADAD_API, "'abilities:library:read', ", '')], 'api.madad.notes: names no right (abilities:…)'],
     'another right than its case says' => [['routes/ZZ-01.api.php' => madadMistake(MADAD_API, 'abilities:library:read', 'abilities:config:read')], 'api.madad.notes: needs config:read, its case says library:read'],
+    'a change with the right to read' => [['routes/ZZ-01.api.php' => madadMistake(MADAD_API, 'abilities:sessions:write', 'abilities:library:read')],
+        'api.madad.notes.link: is no GET, so it needs a right to write (abilities:sessions:write), not one that only reads'],
     'a list that has an id in its address' => [['cases/ZZ-01.php' => madadMistake(MADAD_CASES, "'madad.notes.show' => [", "'madad.notes.show' => ['list' => true, ")],
         'madad.notes.show: names a thing in its address, so others get 404 and its case is no list'],
     'no name' => [['routes/ZZ-01.web.php' => madadMistake(MADAD_WEB, "->name('notes.show')", '')], 'madad/notes/{id}: has no name'],
@@ -309,7 +312,7 @@ it('lets a case say that any of several flags opens it, that it answers 403 turn
                 $on = array_filter(['gt_captions', 'md_window'], fn (string $flag): bool => $flags->active($flag, $request->user()->user, $request->user()->workspace_id));
 
                 return $on === [] ? response()->json(['message' => 'Turned off.', 'code' => 'turned_off'], 403) : response()->json(['id' => $call->id], 201);
-            })->middleware('abilities:stt:token')->name('tickets.store');
+            })->middleware(['abilities:stt:token', App\Http\Middleware\EnsureCanRecord::class])->name('tickets.store');
             PHP,
         'routes/ZZ-01.relay.php' => "<?php\nIlluminate\\Support\\Facades\\Route::get('/keys', fn () => ['keys' => []])->name('keys');\n",
         'routes/ZZ-01.web.php' => null, 'routes/ZZ-01.public.php' => null,
@@ -335,6 +338,57 @@ it('lets a case say that any of several flags opens it, that it answers 403 turn
     $cases['api.internal.madad.keys']['make'] = fn (): array => ['uri' => '/api/internal/madad/keys?call=1'];
     expect(madadAnswerFaults($this, $cases))->toContain('api.madad.tickets.store: the owner while gt_captions, md_window is off gets 403, not 404')
         ->toContain('api.internal.madad.keys: is sent something, so it is not nobody\'s: its case needs a flag and mixes');
+});
+
+it('holds an address that is asked about many things at once to naming each one it refuses', function (string $old, string $new, array $faults): void {
+    $relay = <<<'PHP'
+        <?php
+        use App\Models\CaptureSession;
+        use App\Services\InterfaceFlags;
+        use Illuminate\Http\Request;
+        use Illuminate\Support\Facades\Route;
+
+        Route::post('/notes/ended', function (Request $request) {
+            $open = CaptureSession::query()->withoutGlobalScopes()->with('user')->whereIn('id', $request->json('notes'))->where('title', 'OPEN')->get()
+                ->filter(fn (CaptureSession $note): bool => app(InterfaceFlags::class)->active('md_window', $note->user, $note->workspace_id));
+
+            return ['ended' => array_values(array_diff($request->json('notes'), $open->modelKeys()))];
+        })->name('notes.ended');
+        PHP;
+    $card = madadCard($this, [
+        'routes/ZZ-01.api.php' => null, 'routes/ZZ-01.web.php' => null, 'routes/ZZ-01.public.php' => null,
+        'routes/ZZ-01.relay.php' => $old === '' ? $relay : madadMistake($relay, $old, $new),
+        'cases/ZZ-01.php' => <<<'PHP'
+            <?php
+            use App\Models\Device;
+            use Tests\Feature\Security\Support\SecurityFixtures as Fx;
+
+            $ask = fn (string ...$ids): array => ['uri' => '/api/internal/madad/notes/ended', 'body' => ['notes' => $ids]];
+
+            return ['api.internal.madad.notes.ended' => ['method' => 'POST', 'flag' => 'md_window', 'answer' => 200, 'refused_in' => 'ended',
+                'make' => fn (Device $owner) => $ask(Fx::session($owner->user, $owner, ['title' => 'OPEN'])->id),
+                'mixes' => fn (Device $owner, Device $stranger) => [$ask(Fx::MISSING_ID, Fx::session($stranger->user, $stranger, ['title' => 'SHUT'])->id)]]];
+            PHP,
+    ]);
+    $routes = madadOpen($card['routes']);
+    assistRelaySetUp();
+
+    expect(madadRouteFaults($routes, $card['routes'], $card['cases'], []))->toBe([])
+        ->and(madadAnswerFaults($this, madadCases($card['cases'])))->toBe(array_map(fn (string $fault): string => "api.internal.madad.notes.ended: {$fault}", $faults));
+})->with([
+    'a right one' => ['', '', []],
+    'one that knows every note' => ["->where('title', 'OPEN')", '', ['the relay with things that do not belong together (1) is not told every one of them in ended']],
+    'one that asks no flag' => ["->active('md_window', \$note->user, \$note->workspace_id)", '->rules() !== null', ['the relay while md_window is off is not told every one of them in ended']],
+    'one that refuses all' => ["->where('title', 'OPEN')", "->where('title', 'NONE')", ['the relay is told in ended what is fine']],
+    'one that answers without its list' => ["return ['ended' => ", "return ['other' => ", ['the relay with things that do not belong together (1) is not told every one of them in ended',
+        'the relay while md_window is off is not told every one of them in ended', 'the relay is told in ended what is fine']],
+]);
+
+it('lets only an address that is sent a list answer that way', function (): void {
+    $card = madadCard($this, ['cases/ZZ-01.php' => madadMistake(MADAD_CASES, "'api.internal.madad.notes.store' => [", "'api.internal.madad.notes.store' => ['refused_in' => 'ended', ")]);
+
+    expect(madadRouteFaults(madadOpen($card['routes']), $card['routes'], $card['cases'], ['ZZ-01.public.php']))
+        ->toBe(['api.internal.madad.notes.store: only an address of the relay that is sent a list of things may name them in its answer in place of a 404']);
 });
 
 it('opens for any one of the flags an address names', function (): void {
@@ -376,6 +430,7 @@ it('fails for an address that answers the wrong person', function (array $files,
         "api.madad.notes: another person of the workspace reads what is the owner's"],
     'a second thing nobody checks' => [['routes/ZZ-01.api.php' => madadMistake(MADAD_API, "\$mine->findOrFail(\$request->json('note_id'))->id", "\$request->json('note_id')")],
         'api.madad.notes.link: the owner with things that do not belong together (1) gets 200, not 404'],
+    'a change by somebody who may only look' => [['routes/ZZ-01.api.php' => madadMistake(MADAD_API, ", EnsureCanRecord::class.':ownContent'", '')], 'api.madad.notes.link: the owner as a viewer gets 200, not 403'],
     'two things and no mixes' => [['cases/ZZ-01.php' => madadMistake(MADAD_CASES, "'mixes' => fn (Device \$owner, Device \$stranger) => [['uri' => '/api/madad/", "'left out' => fn (Device \$owner, Device \$stranger) => [['uri' => '/api/madad/")],
         'api.madad.notes.link: names more than one thing, so its case needs mixes: one of the owner\'s, one of another\'s'],
     'a list that is sent an id' => [['cases/ZZ-01.php' => madadMistake(MADAD_CASES, "['uri' => '/api/madad/notes', ", "['uri' => '/api/madad/notes', 'body' => ['note_id' => \$note(\$owner)->id], ")],
@@ -429,8 +484,8 @@ it('counts the wrong links of a network, an IPv6 one by its /64, and always open
     $open($links['ended'], '2001:db8:1:1::1')->assertNotFound();
 });
 
-it('never counts a link that opened, not even with a form sent back, and counts one that ends in an error', function (): void {
-    $card = madadCard($this, ['routes/ZZ-01.public.php' => madadMistake(MADAD_PUBLIC, "return response('<p>", "abort_if(request('do') === 'form', 422);\n    abort_if(request('do') === 'break', 500);\n\n    return response('<p>")]);
+it('never counts a link that opened, whatever the card says to it, and counts one that ends in an error', function (): void {
+    $card = madadCard($this, ['routes/ZZ-01.public.php' => madadMistake(MADAD_PUBLIC, "return response('<p>", "abort_if(in_array(request('do'), ['409', '422', '429'], true), (int) request('do'));\n    abort_if(request('do') === 'break', 500);\n\n    return response('<p>")]);
     madadOpen($card['routes']);
     madadFlag('md_agreed', true);
     config(['madad.ZZ-01.wrong_links' => 2]);
@@ -438,7 +493,7 @@ it('never counts a link that opened, not even with a form sent back, and counts 
     $open = fn (string $address) => $this->api()->call('GET', '/m/'.$address, [], [], [], ['REMOTE_ADDR' => '203.0.113.9'])->status();
 
     foreach (range(1, 5) as $n) {
-        expect($open($right))->toBe(200)->and($open($right.'?do=form'))->toBe(422);
+        expect($open($right))->toBe(200)->and($open($right.'?do=422'))->toBe(422)->and($open($right.'?do=409'))->toBe(409)->and($open($right.'?do=429'))->toBe(429);
     }
     expect([$open($right.'?do=break'), $open('wrong'), $open('wrong'), $open($right.'?do=break'), $open($right)])->toBe([500, 404, 429, 429, 200]);
 });

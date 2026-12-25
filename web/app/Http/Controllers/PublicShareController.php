@@ -241,6 +241,8 @@ final class PublicShareController extends Controller
             'lines' => $transcript instanceof Transcript ? $this->exporter->lines($transcript, $session, $link->view) : [],
             // Urdu and Arabic lines get their own letter forms (not while a Latin-letter view is shown).
             'languageCode' => $transcript instanceof Transcript && $link->view === null ? LanguageChoice::normalize($transcript->language) : null,
+            // The letters of the original's words beside a translated line to check ("Check amount", CheckMarks).
+            'spokenCode' => $transcript instanceof Transcript ? LanguageChoice::normalize($transcript->language) : null,
             // Show as: say which view the reader sees (only when it is ready; otherwise the original words show).
             'viewLabel' => $transcript instanceof Transcript && $link->view !== null && app(TranscriptViews::class)->textsFor($transcript, $link->view) !== null
                 ? TranscriptViews::VIEWS[$link->view] ?? null : null,

@@ -273,7 +273,16 @@ data class AppSettings(
     /** How long a deleted recording can be restored, in hours, from the server (since 2.0.0-b; 48 on an older one). */
     val trashKeepHours: Int = com.echoledger.mobile.data.TrashConfig.DEFAULT_HOURS,
     /** How to reach support outside the app (`support` in `GET /api/config`, since 2.1); null: none offered. */
-    val support: com.echoledger.mobile.data.SupportDto? = null
+    val support: com.echoledger.mobile.data.SupportDto? = null,
+    /**
+     * The bottom bar's tabs as the account keeps them (`phone_tabs`, behind `sidebar_custom`), or as chosen here and
+     * not sent yet; null while the flag is off or before they were read ([com.echoledger.mobile.ui.v2.shell.BottomBar]).
+     */
+    val phoneTabs: List<String>? = null,
+    /** The tabs chosen here that the server doesn't have yet: sent again after the next config read. */
+    val phoneTabsPending: List<String>? = null,
+    /** The sidebar `version` the tabs above were read at; a config with another one reads them again. */
+    val sidebarVersion: Int? = null
 ) {
     /** What happens to an undecided recording: "keep", "discard" or "wait" (the default; nothing is uploaded or paid for). */
     val afterCallTimeout: String get() = if (decisionTimeoutChosen) decisionTimeout else "wait"
@@ -304,7 +313,9 @@ data class CaptionStyle(
     val compact: Boolean = false,
     val autoHideSeconds: Int = 0,
     val meColor: String? = null,
-    val clientColor: String? = null
+    val clientColor: String? = null,
+    /** The captions panel's width: narrow, normal or wide (as the desktop's captions). */
+    val width: String = "normal"
 ) {
     /** The style with each out-of-range value replaced by its default. */
     fun sanitized(): CaptionStyle {
@@ -316,8 +327,16 @@ data class CaptionStyle(
             position = position.takeIf { it in POSITIONS } ?: d.position,
             autoHideSeconds = autoHideSeconds.takeIf { it in AUTO_HIDE } ?: 0,
             meColor = meColor?.takeIf(::isHexColour),
-            clientColor = clientColor?.takeIf(::isHexColour)
+            clientColor = clientColor?.takeIf(::isHexColour),
+            width = width.takeIf { it in WIDTHS } ?: d.width
         )
+    }
+
+    /** The captions panel's width in dp on a screen [screenDp] wide, a margin kept at each side. */
+    fun panelWidthDp(screenDp: Int): Int = when (width) {
+        "narrow" -> minOf(screenDp - 24, 300)
+        "wide" -> minOf(screenDp - 8, 640)
+        else -> minOf(screenDp - 24, 440)
     }
 
     /** Caption text size in sp. */
@@ -332,6 +351,7 @@ data class CaptionStyle(
         val LINES = listOf(2, 3, 5)
         val POSITIONS = listOf("top", "bottom")
         val AUTO_HIDE = listOf(0, 5, 10, 30)
+        val WIDTHS = listOf("narrow", "normal", "wide")
 
         fun isHexColour(value: String): Boolean = Regex("#[0-9a-fA-F]{6}").matches(value)
     }
@@ -423,9 +443,10 @@ class SettingsStore(
         var write = 0L
         context.dataStore.edit {
             it.remove(Keys.TOKEN)
-            // Signed out: the account's language, colour and private-calls switch go with it (the next account brings its
-            // own; every window starts Private until then), and a switch not sent yet is never sent for another account.
-            // The sign-in count moves on too: a read begun before the sign-out changes nothing after it.
+            // Signed out: the account's language, colour, private-calls switch and bottom bar go with it (the next account
+            // brings its own; every window starts Private until then), and a switch or bar choice not sent yet is never
+            // sent for another account. The sign-in count moves on too: a read begun before the sign-out changes nothing
+            // after it.
             val before = it.toSettings()
             val next = before.copy(
                 signIns = before.signIns + 1,
@@ -436,7 +457,10 @@ class SettingsStore(
                 accountPrivateCalls = null,
                 privateCallsPending = null,
                 privateCallsMigrated = false,
-                privateCallsNotice = false
+                privateCallsNotice = false,
+                phoneTabs = null,
+                phoneTabsPending = null,
+                sidebarVersion = null
             )
             it[Keys.SETTINGS] = ApiJson.encodeToString(AppSettings.serializer(), next)
             cleared = next

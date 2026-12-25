@@ -1,16 +1,44 @@
 # Shared tables for key facts, names and the listen-again loop
 
-This folder is the one copy of the word lists and test tables. The Rust crate (`services/madad-core`), the PHP reader
-(byte-identical copy in `web/resources/madad/data/`, checked by a test) and the Python reference all read these files.
+This folder is the one copy of the word lists and test tables. The tables are the truth. The Rust crate
+(`services/madad-core`) is the reference; the PHP reader follows it with a byte-identical copy in
+`web/resources/madad/data/`, checked by a test. The first reader, in Python, is frozen: it is no reference any more.
 
 | File | What it holds |
 |---|---|
 | `number_words.json` | number words, units, days, prayer times, "not" words, numbers that sound alike |
-| `key_facts.json` | cases for reading facts, comparing two readings, yes/no answers, "kal", wrong script |
+| `key_facts.json` | cases for reading facts, comparing two readings, readings that sound alike, yes/no answers, "kal", wrong script |
+| `translation_cases.json` | a line and its translation, and the key facts that are not the same in both |
 | `names.json` | a names list and cases for finding, writing and comparing names |
-| `settle.json` | cases for the moment a line settles (ear 1 and ear 2) |
+| `settle.json` | cases for the moment a line settles (ear 1 and ear 2), some with every fact and its place in the shown line |
 | `listen_again.json` | cases for the listen-again loop |
 | `caption_lines.json` | cases for a calm caption line |
+| `hint_terms.json` | what of a word hint may go to a speech engine (read by `madad-engines` and by web) |
 
-Rules: never change a word list by hand in another place. Every new mistake becomes a new case here first, then every
-reader is fixed until all cases pass. All sentences are invented; never add words from a real call.
+Rules: never change a word list by hand in another place. A word belongs in `number_words.json`, not in the code of one
+reader. Every new mistake becomes a new case here first, then every reader is fixed until all cases pass: the Rust crate
+first, PHP after it. All sentences are invented; never add words from a real call.
+
+## Lists that need a word
+
+In `number_words.json`:
+
+| List | What it is for |
+|---|---|
+| `other_words` | everyday words that look like a number word when they are written without their marks (اسے is no 80). Compared as they are written, not folded |
+| `numbers.<language>.like_no_number` | words that stand in front of a thousand and are no lost number (قیمت ہزار روپے is 1,000). A word that an engine could write for a number stays out: its thousand is unread, never 1,000 |
+| `numbers.<language>.cut_not_first` | words that are no first piece of a number word that was cut in two (اکی آون ہزار is 51,000) |
+| `numbers.<language>.before_scale` | read as a number only in front of a hundred or a thousand: خمست آلاف, ڈیر لاکھ |
+| `numbers.<language>.scale_after` | a thousand only behind a number: أحد عشر ألفا. ألفا alone is a company |
+| `numbers.<language>.scale_plural` | آلاف, ہزاروں, "thousands": with no number in front nobody said how many |
+| `units.whole_price` | words behind "a thousand riyals and five hundred riyals" that tell that it is one price |
+| `meaning.limits` | "at most", "not more than", "at least", "not less than": which side the limit is on, and which words turn round with a "not" |
+| `meaning.answer_but` | "yes, but", "yes, if": never a plain yes; `next` (پر) only right behind the yes or where a part of the line begins |
+| `meaning.answer_short` | زين, خلاص, بالکل: a yes only as a part of the line for itself or right in front of a "but"; `question` words end it |
+| `meaning.except`, `meaning.nobody` | "except", "unless", إلا, سوائے, "no one", ولا ريال: these count as a "not" |
+| `meaning.turned` | "before" and "after", "no later than": the same without a number |
+
+In `names.json`: `common_names` are first names and places of the Gulf and Pakistan, only to see a مو that was written into the
+name behind it (موكراتشي is مو كراتشي). `not_a_not` are everyday words that begin the same way (موهبة).
+
+In `key_facts.json`: `ordinary` are sentences without any number. No reader may find one there.

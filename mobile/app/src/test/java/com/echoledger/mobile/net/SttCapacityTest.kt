@@ -1,9 +1,13 @@
 package com.echoledger.mobile.net
 
+import com.echoledger.mobile.data.Grant
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -261,5 +265,30 @@ class SttCapacityTest {
         assertEquals(2_000L, SttCapacity.queueWaitMs(busy(null, null)))
         assertEquals(1_000L, SttCapacity.queueWaitMs(busy(null, 120)))
         assertEquals(60_000L, SttCapacity.queueWaitMs(busy(600, null)))
+    }
+
+    /** MA-01: from 15 January 2027 Soniox refuses a key sent only in the first message. */
+    @Test
+    fun `a Soniox grant gives one key for the connection, its own first, and no frame keeps one`() {
+        val withKey = Json.parseToJsonElement("""{"api_key":"temp:old","model":"stt-rt-v5","sample_rate":16000}""")
+        val without = Json.parseToJsonElement("""{"model":"stt-rt-v5","sample_rate":16000}""")
+        fun grant(protocol: String, init: List<JsonElement>, key: String? = null) =
+            Grant(channel = "me", transport = "websocket", protocol = protocol, initMessages = init, apiKey = key)
+
+        // A grant of API 2.0.0-ck: its key, and frames as they are.
+        val current = grant(SttCapacity.SONIOX_HEADER, listOf(without), "snx_temp_a")
+        assertEquals("snx_temp_a" to listOf(without), SttCapacity.sonioxOpening(current))
+        // An older server's: the key out of its first message.
+        assertEquals("temp:old" to listOf(without), SttCapacity.sonioxOpening(grant(SttCapacity.SONIOX, listOf(withKey))))
+        // Both: the grant's own key, and still none in a frame.
+        val both = grant(SttCapacity.SONIOX_HEADER, listOf(withKey), "snx_temp_a")
+        assertEquals("snx_temp_a" to listOf(without), SttCapacity.sonioxOpening(both))
+        // Neither: no key to send.
+        val (none, frames) = SttCapacity.sonioxOpening(grant(SttCapacity.SONIOX, listOf(without)))
+        assertNull(none)
+        assertEquals(listOf(without), frames)
+        // Both names stream from Soniox; the phone says first that it sends the key with the connection.
+        assertTrue(SttCapacity.isSoniox("soniox_rt_header") && SttCapacity.isSoniox("soniox_rt") && !SttCapacity.isSoniox("assemblyai_v3"))
+        assertEquals(listOf("soniox_rt_header", "soniox_rt"), SttCapacity.PROTOCOLS)
     }
 }

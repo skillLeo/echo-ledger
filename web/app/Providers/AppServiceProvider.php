@@ -45,6 +45,10 @@ use App\Services\ClientAi\ClaudeClientAi;
 use App\Services\ClientAi\ClientAi;
 use App\Services\ClientAi\ClientWorkspace;
 use App\Services\CredentialVault;
+use App\Services\Deletions\ClosedAfterRestore;
+use App\Services\Deletions\DeletedKinds;
+use App\Services\Deletions\RestoredAccounts;
+use App\Services\Deletions\Silence;
 use App\Services\Documents\DocumentReader;
 use App\Services\Documents\PdfTool;
 use App\Services\Entitlements\Entitlements;
@@ -62,6 +66,7 @@ use App\Services\Screens\ScreenDescriber;
 use App\Services\SettingsRepository;
 use App\Services\Storage\ObjectStorageDisk;
 use App\Services\Storage\S3Adapter;
+use App\Services\Storage\StorageBanners;
 use App\Services\Storage\StorageMeter;
 use App\Services\Titles\ClaudeTitleWriter;
 use App\Services\Titles\TitleWriter;
@@ -86,6 +91,7 @@ use Illuminate\Auth\Events\Login;
 use Illuminate\Auth\Events\PasswordReset;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Contracts\Foundation\Application;
+use Illuminate\Contracts\Foundation\MaintenanceMode;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Contracts\Validation\UncompromisedVerifier;
 use Illuminate\Database\Eloquent\Model;
@@ -159,6 +165,9 @@ class AppServiceProvider extends ServiceProvider
         });
         // Scoped = fresh per request and per queued job (no stale settings/secrets across jobs).
         $this->app->scoped(SettingsRepository::class);
+        // Since launch: a database that came out of a backup keeps the site closed, as `artisan down` does, until what was
+        // deleted since was deleted in it too (echoledger:after-restore).
+        $this->app->extend(MaintenanceMode::class, static fn (MaintenanceMode $mode): ClosedAfterRestore => new ClosedAfterRestore($mode));
         $this->app->scoped(CredentialVault::class);
         // Settings → Email (since v1.5): the stored SMTP server replaces the .env one once the mailer is made, and
         // before each queued email, so a long-running worker sends with the latest save.
@@ -208,20 +217,24 @@ class AppServiceProvider extends ServiceProvider
         self::useAppUrl($this->app);
 
         // One plan read per request while it is handled (a page asks about many features; forget() after a plan
-        // change reaches it), and one bell number (the bell and Activity's menu item); outside a request (a queued
-        // job, a command) each use reads afresh.
+        // change reaches it), one bell number (the bell and Activity's menu item) and one storage banner (the banner
+        // and the "Storage full" sheet); outside a request (a queued job, a command) each use reads afresh.
         Event::listen(RouteMatched::class, function (): void {
             $this->app->instance(Entitlements::class, $this->app->build(Entitlements::class)->forRequest());
             $this->app->instance(ActionBadge::class, (new ActionBadge)->forRequest());
+            $this->app->instance(StorageBanners::class, (new StorageBanners)->forRequest());
         });
         Event::listen(RequestHandled::class, function (): void {
             $this->app->forgetInstance(Entitlements::class);
             $this->app->forgetInstance(ActionBadge::class);
+            $this->app->forgetInstance(StorageBanners::class);
         });
-        // A notification made, read or removed within the request changes the bell's number.
-        $badgeChanged = fn () => $this->app->bound(ActionBadge::class) ? $this->app->make(ActionBadge::class)->forget() : null;
-        DatabaseNotification::saved($badgeChanged);
-        DatabaseNotification::deleted($badgeChanged);
+        // A notification made, read or removed within the request changes the bell's number, and so does a recording
+        // that starts or stops waiting for the person's choice. Many changed in one query say so themselves.
+        DatabaseNotification::saved(ActionBadge::changed(...));
+        DatabaseNotification::deleted(ActionBadge::changed(...));
+        CaptureSession::saved(ActionBadge::changed(...));
+        CaptureSession::deleted(ActionBadge::changed(...));
 
         // The interface flags (since 2.0.0-a), decided with Pennant.
         InterfaceFlags::define();
@@ -271,6 +284,12 @@ class AppServiceProvider extends ServiceProvider
 
         // The security centre's audit log (B16).
         AuditLog::listen();
+        // Since launch: what is deleted, ended or taken back is noted outside the database too, for after a restore from a
+        // backup; while that is done again (echoledger:after-restore) nobody is written to, and no email goes to an address
+        // that an account had before (RestoredAccounts).
+        DeletedKinds::listen();
+        Silence::listen();
+        RestoredAccounts::listen();
         // The activity centre (B18).
         ActivityFeed::listen();
         // Since STO-B: every person's storage counter follows each upload and delete.
@@ -440,8 +459,6 @@ class AppServiceProvider extends ServiceProvider
         // Their answer has a code like the API's (since 2.0.0-cc): the page tells it from the link's other refusals.
         $requestTooMany = fn (Request $request, array $headers) => response()->json(['message' => 'Too Many Attempts.', 'code' => 'rate_limited'], 429, $headers);
         RateLimiter::for('request-upload', fn (Request $request) => Limit::perMinute(300)->by('request:'.IpNetwork::of((string) $request->ip()))->response($requestTooMany));
-        // Since 2.0.0-cc: the sends of request links' message pages, as many an hour per network as the submissions.
-        RateLimiter::for('request-send', fn (Request $request) => Limit::perHour(10)->by('request-send:'.IpNetwork::of((string) $request->ip()))->response($requestTooMany));
         RateLimiter::for('pairing', fn (Request $request) => Limit::perMinute(5)->by('pair:'.$request->ip()));
         RateLimiter::for('passkey', fn (Request $request) => Limit::perMinute(20)->by('passkey:'.$request->ip()));
         // Signing in with an account (since v1.5, docs/API.md): the password route answers its own code when throttled,

@@ -17,13 +17,13 @@
     $canMove = ConsoleAccess::full() && ! ConsoleAccess::readOnly();
     $canCreate = ClientResource::canAccess() && ClientResource::canCreate() && ! ConsoleAccess::readOnly();
 @endphp
-<aside class="el-col" aria-label="{{ $places !== [] ? __('Library places and projects') : __('Projects') }}">
+<aside class="el-col" aria-label="{{ $places !== [] ? __('Library places and projects') : \App\Support\PlaceNames::t('name') }}">
     @if ($places !== [])
         <ul class="el-col-list" aria-label="{{ __('Library') }}">
             @foreach ($places as $p)
                 @php($on = $active === $p['key'])
                 <li @if ($canMove && $p['drop']) data-el-drop="{{ $p['drop'] }}" @endif>
-                    @if ($placeAction !== null && $p['key'] !== 'shared')
+                    @if ($placeAction !== null && ! in_array($p['key'], ['shared', 'submissions'], true))
                         <button type="button" @class(['el-col-item', 'el-on' => $on]) @if ($on) aria-current="true" @endif
                             wire:click="{{ $placeAction }}('{{ $p['key'] }}')" data-place="{{ $p['key'] }}">
                             @svg(Shell::placeIcon($p['icon'], $on), ['aria-hidden' => 'true'])
@@ -48,7 +48,7 @@
 
     @if (ClientResource::canAccess())
         <div class="el-col-head">
-            <p class="el-col-heading">{{ __('Projects') }}</p>
+            <p class="el-col-heading">{{ \App\Support\PlaceNames::t('name') }}</p>
             @if ($canCreate)
                 <a href="{{ ClientResource::getUrl('create') }}" class="el-col-add" title="{{ __('New project') }}" aria-label="{{ __('New project') }}">
                     @svg('heroicon-o-plus', ['aria-hidden' => 'true'])
@@ -58,7 +58,7 @@
         @if ($projects === [])
             <p class="el-col-empty">{{ __('No projects yet.') }}</p>
         @else
-            <ul class="el-col-list" aria-label="{{ __('Projects') }}">
+            <ul class="el-col-list" aria-label="{{ \App\Support\PlaceNames::t('name') }}">
                 @foreach ($projects as $project)
                     @php($on = $currentProject === $project['id'])
                     <li @if ($canMove) data-el-drop="project:{{ $project['id'] }}" @endif style="--depth: {{ $project['depth'] }}">

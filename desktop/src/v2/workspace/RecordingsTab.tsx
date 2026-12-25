@@ -13,7 +13,7 @@ import { timestamp } from "../../lib/format";
 import { BackToTop, Button, Card, Checkbox, EmptyState, Icons, List, ListRow, ListSection, Loading, SearchField, Select, SkeletonRow } from "../components";
 import { dayGroups, rowModel } from "../library/model";
 import { useFreshIds } from "../library/liveLibrary";
-import { listKey } from "../library/lists";
+import { rowLabels, useLabelsByKey } from "../library/lists";
 import { lineDir, t, useLanguage } from "../../i18n";
 
 /** The sorts, their names in the window's language (read when shown). */
@@ -28,7 +28,7 @@ const hitName = (title: string | null | undefined): string => title?.trim() || t
 /** A line of the app's own words around a name, read in its own words' direction (dir="auto" in English, as before). */
 const Said = ({ children }: { children: string }) => <span dir={lineDir(children)}>{children}</span>;
 
-export function RecordingsTab({ project, projects, items, itemsFailed, folders, onRetry, onOpenRecording, onOpenProject, onMoveRecordings, onLibrary, rules, summaryFor, onTheirWay }: {
+export function RecordingsTab({ project, projects, items, itemsFailed, folders, onRetry, onOpenRecording, onOpenProject, onMoveRecordings, onLibrary, rules, summaryFor, onTheirWay, labelsV2 = false }: {
   project: { id: string; name: string };
   projects: readonly ClientFolder[];
   items: LibraryItem[] | null;
@@ -44,8 +44,11 @@ export function RecordingsTab({ project, projects, items, itemsFailed, folders, 
   summaryFor?: (item: LibraryItem) => ViewsSummary | null;
   /** What is on its way into the project (the Library's queue, only this project's): above the list. */
   onTheirWay?: ReactNode;
+  /** labels_v2: the rows' labels as the Library's chips (icon and name), not dots. */
+  labelsV2?: boolean;
 }) {
   useLanguage();
+  const labelsByKey = useLabelsByKey(labelsV2);
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<SortKey>("newest");
   const [nested, setNested] = useState(false);
@@ -81,7 +84,7 @@ export function RecordingsTab({ project, projects, items, itemsFailed, folders, 
     const r = inFolder ? { ...base, meta: `${inFolder} · ${base.meta}` } : base;
     return (
       <RecordingRow key={item.id} item={item} r={r} compact={false} choosing={false} picked={false} fresh={fresh.has(item.id)}
-        labels={(item.labels ?? []).map((l) => ({ name: l, key: listKey(l), colour: item.label_colors?.[l] ?? null }))}
+        labels={rowLabels(item, labelsByKey, labelsV2)} labelChips={labelsV2}
         recovered={null} onContextMenu={() => undefined}
         onPointerDown={(e) => { if (onMoveRecordings) beginRecordingDrag(e, () => ({ ids: [item.id], label: dragLabel([item.title]) }), onMoveRecordings); }}
         onClick={() => { if (!dragJustEnded()) onOpenRecording(item.id); }} />

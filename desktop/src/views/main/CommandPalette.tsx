@@ -14,6 +14,7 @@ import { snippetParts } from "../../lib/player";
 import type { MainTab } from "../../lib/mainView";
 import type { PageEntry } from "../../lib/shell";
 import type { NoticeTarget } from "../../lib/notice";
+import { placeEnglish, placeText } from "../../lib/placeNames";
 import { featureWords, isLocked, lowestPlan, openUpgradeSheet, planName, useEntitlements } from "../../lib/entitlements";
 import { BadgeMark } from "./Upgrade";
 import { LucideSearchIcon, LucideXIcon } from "../../components/Icons";
@@ -166,7 +167,7 @@ export function paletteCommands(status: AppStatus, actions: {
   // they are what may be typed, beside the name in either language.
   const said = (english: string) => ({ label: t(english), name: english });
   /** "Go to Library": the place's own name in the window's language (a folder's, a page's: never a person's words). */
-  const goTo = (place: string) => ({ label: t("Go to :page", { page: t(place) }), name: `Go to ${place}` });
+  const goTo = (place: string, shown = t(place)) => ({ label: t("Go to :page", { page: shown }), name: `Go to ${place}` });
   const list: PaletteCommand[] = [
     recording
       ? { id: "stop", ...said("Stop recording"), keywords: "end finish save", run: () => actions.run(api.stopRecording) }
@@ -205,7 +206,7 @@ export function paletteCommands(status: AppStatus, actions: {
         ? { id: `folder-${folder}`, ...said(V2_FOLDER_WORDS[folder]!), keywords: `${label} source filter show only library recordings`, run: () => openFolder(folder) }
         : { id: `folder-${folder}`, ...goTo(label), keywords: "smart folder library recordings", run: () => openFolder(folder) }
     )) : []),
-    { id: "projects", ...goTo("Projects"), keywords: "clients folders workspace brief notes files ask", run: () => actions.go("projects") },
+    { id: "projects", ...goTo(placeEnglish("name"), placeText("name")), keywords: "clients folders workspace brief notes files ask", run: () => actions.go("projects") },
     // Home, one name in both designs (REC-04): the page's heading and Record's menu say it too.
     { id: "record", ...goTo("Home"), keywords: actions.v2 ? "home record microphone detection start live assist call assistant" : "record microphone detection start", run: () => actions.go("record") },
     { id: "ready", ...said("Check calls will be recorded"), keywords: "ready check permissions microphone fix readiness", run: () => actions.go("record") },
@@ -382,7 +383,7 @@ export function CommandPalette({ status, onClose, onGo, run, onOpenRecording, fo
     const otherHits = otherPages.map(({ row: p }) => ({ id: `page-${p.id}`, label: goToLine(p), run: p.open }));
     return [
       ["Recordings", [...recordings, ...showAll], [...recordings.map((r) => nameScore(r.label)), ...showAll.map(() => 0)]],
-      ["Projects", projectRows.map(({ row: p }) => ({ id: `page-${p.id}`, label: p.label, run: p.open })), projectRows.map((p) => p.score)],
+      [placeText("name"), projectRows.map(({ row: p }) => ({ id: `page-${p.id}`, label: p.label, run: p.open })), projectRows.map((p) => p.score)],
       ["Ask", ask, ask.map(() => 1)],
       ["Settings", settingHits, settingHits.map((s) => nameScore(s.rank))],
       ["Commands", [...matching, ...otherHits, ...registry.map((r) => r.row)], [...actions.map((a) => a.score), ...otherPages.map((p) => p.score), ...registry.map((r) => r.score)]],
@@ -395,6 +396,8 @@ export function CommandPalette({ status, onClose, onGo, run, onOpenRecording, fo
     ["Recordings", recordings, recordings.map((r) => nameScore(r.label))],
   ];
   const shownGroups = scored.filter(([, list]) => list.length > 0);
+  // A group's id: aria-labelledby reads a space as the next id, and a group's name may have some ("People & projects").
+  const groupId = (name: string) => `${listId}-g-${name.replace(/\s+/g, "-")}`;
   const groups: [string, PaletteCommand[]][] = shownGroups.map(([name, list]) => [name, list]);
   const options: PaletteCommand[] = groups.flatMap(([, list]) => list);
   const scores: number[] = shownGroups.flatMap(([, , s]) => s);
@@ -462,8 +465,8 @@ export function CommandPalette({ status, onClose, onGo, run, onOpenRecording, fo
         <div id={listId} className="palette-list" role="listbox" aria-label={t("Results")}>
           {options.length === 0 && <div className="palette-empty small muted" role="status">{emptyLine(query, lookingUp)}</div>}
           {groups.map(([name, list]) => (
-            <div key={name} role="group" aria-labelledby={`${listId}-g-${name}`} className="palette-group">
-              <div id={`${listId}-g-${name}`} className="palette-group-head" role="presentation">{t(name)}</div>
+            <div key={name} role="group" aria-labelledby={groupId(name)} className="palette-group">
+              <div id={groupId(name)} className="palette-group-head" role="presentation">{t(name)}</div>
               {list.map((o) => {
                 const i = options.indexOf(o);
                 const record = found.find((r) => `rec-${r.session.id}` === o.id);

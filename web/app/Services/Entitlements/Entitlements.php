@@ -21,6 +21,7 @@ use App\Services\Storage\StorageAlerts;
 use App\Services\Usage\UsageLedger;
 use App\Services\Usage\UsagePeriod;
 use App\Services\Workspaces\PlanLimits;
+use App\Stt\LanguageChoice;
 use App\Support\Brand;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -47,10 +48,16 @@ final class Entitlements
         'ai_notes' => 'AI notes are not in your plan',
     ];
 
-    /** What `403 feature_not_in_plan` says for [$feature], with the product's name where it has one. */
+    /** Since GT-01: the premium engines `routing.open_premium_for` may open by language (opensPremiumFor). */
+    public const OPEN_PREMIUM_ENGINES = ['elevenlabs'];
+
+    /** And for a feature with no sentence of its own. */
+    public const LOCKED_OTHER = 'This is not in your plan';
+
+    /** What `403 feature_not_in_plan` says for [$feature], in English, with the product's name where it has one. */
     public static function lockedMessage(string $feature): string
     {
-        return Brand::fill(self::LOCKED[$feature] ?? 'This is not in your plan');
+        return Brand::fill(self::LOCKED[$feature] ?? self::LOCKED_OTHER);
     }
 
     /** @var array<int, Plan> */
@@ -101,14 +108,15 @@ final class Entitlements
 
     /**
      * Since PR-H06: the plan the workspace is on without the free trial, which plan changes start from (a trial
-     * user's Upgrade to Pro is a move up from Free, and a plan bought ends the trial).
+     * user's Upgrade to Pro is a move up from Free, and a plan bought ends the trial). With [$lock] (the caller holds the
+     * workspace's row, and called forget()) as it is now, whatever the transaction has read before.
      */
-    public function paidPlan(int $workspaceId): Plan
+    public function paidPlan(int $workspaceId, bool $lock = false): Plan
     {
         if (isset($this->paid[$workspaceId])) {
             return $this->paid[$workspaceId];
         }
-        $workspace = Workspace::query()->with('plan')->find($workspaceId);
+        $workspace = Workspace::query()->with('plan')->when($lock, fn ($q) => $q->lockForUpdate())->find($workspaceId);
         $this->workspaces[$workspaceId] = $workspace;
 
         return $this->paid[$workspaceId] = match (true) {
@@ -132,6 +140,42 @@ final class Entitlements
         $this->workspaces = [];
         $this->overrides = [];
         $this->offered = null;
+    }
+
+    /**
+     * Reads the plans of [$workspaceIds] and the overrides of [$userIds] at once, for a question about many people: every
+     * answer after it is the one given without it, in a handful of queries for all of them together. It fills only what was
+     * not read yet. A workspace with a plan change waiting is left to plan().
+     *
+     * @param  list<int>  $workspaceIds
+     * @param  list<int>  $userIds
+     */
+    public function prime(array $workspaceIds, array $userIds): void
+    {
+        $workspaces = Workspace::query()->with('plan')->findMany(array_values(array_diff($workspaceIds, array_keys($this->plans), array_keys($this->paid))));
+        $ended = $workspaces->filter(fn (Workspace $w): bool => $w->plan_expires_at !== null && $w->plan_expires_at->isPast());
+        $waiting = $ended->isEmpty() ? [] : UpgradeRequest::query()->waitingToStart()->whereIn('workspace_id', $ended->modelKeys())->pluck('workspace_id')->all();
+        $default = $ended->count() > count($waiting) ? Plan::defaultPlan() : null;
+        $trial = $workspaces->contains(fn (Workspace $w): bool => Trials::endsAt($w) !== null) ? Trials::plan() : null;
+        // By id: a search through a list for each of many workspaces would take the square of their number.
+        [$past, $waits] = [array_flip($ended->modelKeys()), array_flip($waiting)];
+        foreach ($workspaces as $workspace) {
+            $paid = isset($past[$workspace->id]) ? (isset($waits[$workspace->id]) ? null : $default) : $workspace->plan;
+            if ($paid instanceof Plan) {
+                $this->workspaces[$workspace->id] = $workspace;
+                $this->paid[$workspace->id] = $paid;
+                $this->plans[$workspace->id] = $trial instanceof Plan && Trials::covers($workspace, $paid) && $trial->ranksAbove($paid) ? $trial : $paid;
+            }
+        }
+        foreach (User::query()->toBase()->whereIn('id', array_diff($userIds, array_keys($this->overrides)))->pluck('entitlement_overrides', 'id') as $id => $raw) {
+            $raw = is_string($raw) ? json_decode($raw, true) : null;
+            $features = array_filter(is_array($raw['features'] ?? null) ? $raw['features'] : [], fn ($v, $k): bool => is_bool($v) && isset(Features::ALL[$k]), ARRAY_FILTER_USE_BOTH);
+            $limits = array_filter(is_array($raw['limits'] ?? null) ? $raw['limits'] : [], fn ($v, $k): bool => isset(Features::LIMITS[$k]) && ($v === null || is_numeric($v)), ARRAY_FILTER_USE_BOTH);
+            array_walk($limits, function (mixed &$v, string $k): void {
+                $v = $v === null ? null : ($k === 'ai_usd_month' ? (float) $v : (int) $v);
+            });
+            $this->overrides[(int) $id] = ['features' => $features, 'limits' => $limits];
+        }
     }
 
     /** @return array{features: array<string, bool>, limits: array<string, int|float|null>} the person's own overrides */
@@ -227,10 +271,10 @@ final class Entitlements
 
     public static function locked(string $feature): ApiError
     {
-        return new ApiError(403, 'feature_not_in_plan', self::lockedMessage($feature), [
+        return new ApiError(403, 'feature_not_in_plan', str_replace(Brand::TOKEN, ':brand', self::LOCKED[$feature] ?? self::LOCKED_OTHER), [
             'feature' => $feature,
             'lowest_plan' => app(self::class)->lowestPlan($feature)?->key,
-        ]);
+        ], values: ['brand' => Brand::name()]);
     }
 
     /**
@@ -309,14 +353,53 @@ final class Entitlements
             || ($platform && (! in_array($engine, Features::PREMIUM_ENGINES, true) || $premium))));
     }
 
-    /** Whether the server's engine [$provider] may transcribe this person's recording (the speech provider key). */
-    public function allowsEngine(int $workspaceId, ?int $userId, SttProviderKey $provider): bool
+    /**
+     * Whether the server's engine [$provider] may transcribe this person's recording (the speech provider key), in
+     * [$language] when known: since GT-01 a premium engine the console opens for that language counts (opensPremiumFor).
+     */
+    public function allowsEngine(int $workspaceId, ?int $userId, SttProviderKey $provider, ?string $language = null): bool
     {
         if (! UsageLedger::isBillable($provider)) {
             return true; // on-device and self-hosted engines cost nothing
         }
 
-        return in_array($provider->value, $this->engines($workspaceId, $userId), true);
+        return in_array($provider->value, $this->engines($workspaceId, $userId), true)
+            || $this->opensPremiumFor($workspaceId, $userId, $provider, $language);
+    }
+
+    /**
+     * Whether the premium engine [$provider] may take this person's recording in [$language] after the call: a plan
+     * with premium engines, or the console opened it for that language (opensPremiumFor). LanguageRouter asks this.
+     */
+    public function allowsPremium(int $workspaceId, ?int $userId, SttProviderKey $provider, ?string $language): bool
+    {
+        return $this->allows($workspaceId, $userId, 'premium_engines') || $this->opensPremiumFor($workspaceId, $userId, $provider, $language);
+    }
+
+    /**
+     * Since GT-01 (Gulf plan): ElevenLabs hears Arabic far better than Whisper, so a recording in one of the languages
+     * of `routing.open_premium_for` (`["ar"]`; none by default, which turns this off) may use it on
+     * every paid plan with transcription on the server, premium engines or not, and on the free trial (plan() is then
+     * the trial's plan). A plan that costs nothing (Free, though it has the server's Whisper) stays as it is, so
+     * do the other premium engines and every other language.
+     */
+    public function opensPremiumFor(int $workspaceId, ?int $userId, SttProviderKey $provider, ?string $language): bool
+    {
+        $language = LanguageChoice::normalize($language);
+        if ($language === null || ! in_array($provider->value, self::OPEN_PREMIUM_ENGINES, true)) {
+            return false;
+        }
+
+        return in_array($language, self::openPremiumFor(), true) && ! $this->plan($workspaceId)->costsNothing()
+            && $this->allows($workspaceId, $userId, 'platform_transcription');
+    }
+
+    /** @return list<string> the languages of `routing.open_premium_for` */
+    private static function openPremiumFor(): array
+    {
+        $open = app(SettingsRepository::class)->get('routing.open_premium_for');
+
+        return is_array($open) ? array_values(array_filter(array_map(fn (mixed $code): ?string => LanguageChoice::normalize($code), $open))) : [];
     }
 
     /**

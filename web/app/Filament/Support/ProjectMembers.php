@@ -16,13 +16,16 @@ use Illuminate\Support\Carbon;
  * from App\Services\Sharing\ProjectMembers, the rule the apps read too (GET /api/clients/{id}/members): the teammates
  * it was sent to, or a project it sits in was; the people of its open share links and of those of the projects it sits
  * in (a project's link opens its folders too), one row per person with every way they have; then those links, each with
- * how often it was viewed.
+ * how often it was viewed. The member avatars of the project's header and of its card on All projects (MemberAvatars)
+ * are drawn from the same rows.
  */
 final class ProjectMembers
 {
     /**
+     * A person's `name` is theirs alone (null when they are known by an address only); `who` is what the tab writes.
+     *
      * @return array{
-     *     people: list<array{who: string, email: string|null, person: User|null, how: string}>,
+     *     people: list<array{who: string, name: string|null, email: string|null, person: User|null, how: string}>,
      *     anyone: array{who: string, how: string}|null,
      *     links: list<array{id: string, who: string, about: string}>,
      *     shared: bool
@@ -30,8 +33,41 @@ final class ProjectMembers
      */
     public static function of(Client $project, User $me): array
     {
+        return self::rows(app(Members::class)->of($project, $me));
+    }
+
+    /**
+     * of() for many of the person's projects at once, by project id (the member avatars of All projects' cards): the
+     * same rows, read in a few queries however many projects there are (Members::ofMany).
+     *
+     * @param  iterable<Client>  $projects
+     * @return array<string, array{
+     *     people: list<array{who: string, name: string|null, email: string|null, person: User|null, how: string}>,
+     *     anyone: array{who: string, how: string}|null,
+     *     links: list<array{id: string, who: string, about: string}>,
+     *     shared: bool
+     * }>
+     */
+    public static function ofMany(iterable $projects, User $me): array
+    {
+        return array_map(self::rows(...), app(Members::class)->ofMany($projects, $me));
+    }
+
+    /**
+     * @param  array{
+     *     people: list<array{name: string|null, email: string|null, user: User|null, ways: list<array{via: 'sent'|'link', project: array{id: string, name: string}|null}>}>,
+     *     links: list<array{link: ShareLink, project: array{id: string, name: string}|null}>
+     * }  $members
+     * @return array{
+     *     people: list<array{who: string, name: string|null, email: string|null, person: User|null, how: string}>,
+     *     anyone: array{who: string, how: string}|null,
+     *     links: list<array{id: string, who: string, about: string}>,
+     *     shared: bool
+     * }
+     */
+    private static function rows(array $members): array
+    {
         $zone = app(SettingsRepository::class)->displayTimezone();
-        $members = app(Members::class)->of($project, $me);
         $way = fn (array $w): string => match (true) {
             $w['via'] === 'sent' && $w['project'] === null => __('Sent to them · can open it until you stop sharing'),
             $w['via'] === 'sent' => __('Sent with :name · can open it until you stop sharing', ['name' => $w['project']['name']]),
@@ -42,7 +78,7 @@ final class ProjectMembers
 
         return [
             // The ways in one line, in the page's language ("; ", Urdu "؛ ").
-            'people' => array_map(fn (array $p): array => ['who' => (string) ($p['name'] ?? $p['email']), 'email' => $p['name'] !== null ? $p['email'] : null,
+            'people' => array_map(fn (array $p): array => ['who' => (string) ($p['name'] ?? $p['email']), 'name' => $p['name'], 'email' => $p['name'] !== null ? $p['email'] : null,
                 'person' => $p['user'], 'how' => implode(__('; '), array_map($way, $p['ways']))], $members['people']),
             'anyone' => $anyone !== null ? ['who' => self::audience($anyone['link']), 'how' => $way(['via' => 'link', 'project' => $anyone['project']])] : null,
             'links' => array_map(fn (array $l): array => ['id' => (string) $l['link']->id, 'who' => self::audience($l['link']),

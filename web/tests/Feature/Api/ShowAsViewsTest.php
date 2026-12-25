@@ -515,6 +515,43 @@ it('keeps the first answers, marked to check, when the second request fails, and
         ->and($state['check']['english'][4][0]['heard'])->toBe('پندرہ ہزار روپے');
 });
 
+it('sends no word-by-word request after a second request that failed', function () {
+    app(CredentialVault::class)->put('anthropic', 'api_key', 'sk-ant-test-1234567890');
+    $fake = new class implements TranscriptConverter, WordByWordConverter
+    {
+        public int $requests = 0;
+
+        public int $byWord = 0;
+
+        public function convert(array $lines, string $language, array $views): array
+        {
+            if (++$this->requests === 2) {
+                throw new RuntimeException('did not answer in time');
+            }
+
+            // Every word of Roman Urdu is off, so the line would be asked word by word.
+            return ['lines' => array_map(fn (string $text): array => ['roman' => 'bilkul aur hi kuch likha', 'urdu' => $text, 'english' => 'The price is 15,000 rupees'], $lines),
+                'input_tokens' => 10, 'output_tokens' => 10, 'model' => 'claude-sonnet-5-5'];
+        }
+
+        public function romanWords(array $lines, string $language): array
+        {
+            $this->byWord++;
+            throw new RuntimeException('did not answer in time');
+        }
+    };
+    app()->instance(TranscriptConverter::class, $fake);
+    $session = $this->makeReadySession($this->device, Fixtures::audio(4000), ['language' => 'ur', 'status' => 'completed']);
+    $transcript = $session->transcripts()->create(['kind' => TranscriptKind::Final, 'provider' => 'groq', 'status' => TranscriptStatus::Completed, 'language' => 'ur', 'text' => 'x',
+        'segments' => [['channel' => 2, 'speaker' => 'Client', 'start_ms' => 0, 'end_ms' => 900, 'text' => 'قیمت پندرہ ہزار روپے ہے']]]);
+
+    app(TranscriptViews::class)->make($transcript);
+
+    expect($fake->requests)->toBe(2)
+        ->and($fake->byWord)->toBe(0)
+        ->and($this->getJson("/api/transcripts/{$transcript->id}/views")->assertOk()->json('status'))->toBe('ready');
+});
+
 it('marks a wrong number in Roman Urdu, the view an Urdu call opens in', function () {
     app(CredentialVault::class)->put('anthropic', 'api_key', 'sk-ant-test-1234567890');
     app()->instance(TranscriptConverter::class, new class implements TranscriptConverter

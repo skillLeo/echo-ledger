@@ -59,7 +59,7 @@ describe("step 1: Upgrade", () => {
     expect(radios.every((r) => !r.getAttribute("style"))).toBe(true);
     expect(within(sheet()).getByText("To pay").parentElement).toHaveTextContent("Rs 2,999");
     expect(within(sheet()).getByRole("button", { name: "Request Pro" })).toHaveClass("primary");
-    expect(sheet()).toHaveTextContent("You'll see our bank details on the next screen.");
+    expect(sheet()).toHaveTextContent("You'll see our payment details on the next screen.");
   });
 
   it("opens on the plan a locked feature needs, and Pro sees only Business with what happens to its days", () => {

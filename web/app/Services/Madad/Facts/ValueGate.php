@@ -6,6 +6,7 @@ namespace App\Services\Madad\Facts;
 
 use App\Services\Madad\KeyFacts\Fact;
 use App\Services\Madad\KeyFacts\KeyFacts;
+use App\Services\Madad\KeyFacts\Reader;
 use App\Services\Madad\KeyFacts\Text;
 use Illuminate\Support\Carbon;
 
@@ -147,6 +148,8 @@ final class ValueGate
             $value instanceof Refusal, $agreed => true,
             $kind === 'date' => $begins || Days::counts($here, $fact, $topicWords) || Days::goesOn($here) || ($fact->kind === 'duration' && Days::lasts($here)),
             $kind === 'payment' && in_array($fact->kind, self::DAYS, true) => Days::isPaidOn($here, $before),
+            // "It takes half an hour to pay": so long the paying takes, it is no time to pay in.
+            $kind === 'payment' && $value->kind === 'duration' && $value->fact?->unit !== 'installment' => ! Days::lasts($here),
             default => true,
         };
 
@@ -158,7 +161,9 @@ final class ValueGate
     {
         $from = $fact->start;
         foreach ($fact->kind === 'date' ? $line->facts() : [] as $other) {
-            $from = $other->kind === 'weekday' && $other->end <= $fact->start && trim(mb_substr($line->text, $other->end, $fact->start - $other->end, 'UTF-8'), ' ,،') === '' ? $other->start : $from;
+            $between = mb_substr($line->text, $other->end, max(0, $fact->start - $other->end), 'UTF-8');
+            $isBeside = $other->end <= $fact->start && preg_match('/[.?!؟۔]/u', $between) !== 1 && Nearby::isOnly(['before_rank'], $between, $line->lang());
+            $from = $other->kind === 'weekday' && $isBeside ? $other->start : $from;
         }
 
         return new Span($line, $from, $fact->end);
@@ -235,7 +240,7 @@ final class ValueGate
                 return Refusal::Doubt;
             }
 
-            return self::isTorn($found[0], $quote->line) ? Refusal::Cut : self::sure(self::inFull($found[0]), $quote->line);
+            return self::isTorn($found[0], $quote->line) ? Refusal::Cut : self::sure($found[0], $quote->line);
         }
 
         return Refusal::NoValue;
@@ -255,23 +260,16 @@ final class ValueGate
         return Words::startsWith('thousands', $fact->text, $line->lang()) || ($before !== null && Words::startsWith('half_before', mb_substr($line->text, $before[0], $before[1] - $before[0], 'UTF-8'), $line->lang()));
     }
 
-    /**
-     * "ایک لاکھ ستر", "one lakh seventy" is 170,000: nobody names a price of 100,070. "Three lakh five" can be two sums, so it
-     * is left as unsure.
-     */
-    private static function inFull(Fact $fact): Fact
+    /** "Three lakh five" can be 305,000 or 350,000; "three lakh five thousand" and "three lakh seventy" say one sum. */
+    private static function isTwoSums(Fact $fact, string $lang): bool
     {
         if (! in_array($fact->kind, ['amount', 'number'], true) || ! is_int($fact->value) || $fact->value < 100_000 || preg_match('/\p{Nd}/u', $fact->text) === 1) {
-            return $fact;
+            return false;
         }
-        $size = $fact->value >= 10_000_000 ? 10_000_000 : 100_000;
-        $rest = $fact->value % $size;
-        if ($rest === 0 || $rest >= 100) {
-            return $fact;
-        }
-        $value = $fact->value - $rest + $rest * intdiv($size, 100);
+        $reader = new Reader($fact->text, $lang);
+        for ($n = count($reader->toks) - 1; $n > 0 && $reader->number($n) === null; $n--);
 
-        return new Fact($fact->kind, $value, $fact->unit, $fact->text, $fact->start, $fact->end, also: $rest < 10 ? [[$fact->kind, $fact->value]] : $fact->also);
+        return $n > 0 && $reader->number($n)['value'] < 10;
     }
 
     /** "Three payments", "تین قسطیں": for a payment the number says in how many parts it is paid. */
@@ -287,6 +285,14 @@ final class ValueGate
     {
         if ($fact->maybe) {
             return Refusal::Range;
+        }
+        // Words nobody can read as a number, a number written as nobody says it, "this one fifty": 50 or 150.
+        $isNumber = in_array($fact->kind, ['amount', 'number', 'percent', 'duration'], true);
+        if (($isNumber && (! is_numeric($fact->value) || $fact->value <= 0)) || $fact->odd) {
+            return Refusal::Cut;
+        }
+        if ($fact->withOne !== null || self::isTwoSums($fact, $line->lang())) {
+            return Refusal::Doubt;
         }
         if ($fact->kind === 'date' && self::isWeekday($fact, $line->lang())) {
             return Refusal::Doubt;
@@ -383,7 +389,7 @@ final class ValueGate
 
         $value = new Value(
             kind: $fact->kind, value: $fact->value ?? '', fact: $fact, per: $per,
-            soft: $fact->soft || self::isRoughly($here, $fact, $free['change']) || Nearby::stands('roughly_in_clause', $here, 'clause'), tax: $tax, time: $time, check: self::isNotOnPage($line, $fact),
+            soft: $fact->soft || self::isRoughly($here, $fact, $free['change']) || Nearby::stands('roughly_in_clause', $here, 'clause'), tax: $tax, time: $time, check: self::isNotOnPage($line, $fact->value) || self::isNotOnPage($line, $time),
         );
         $next = $money && $fact->kind !== 'percent' ? Belongs::nextSentence($here->sentence(PHP_INT_MAX)) : null;
 
@@ -580,16 +586,13 @@ final class ValueGate
     }
 
     /**
-     * A page can show one number and give another one to the program that reads its text. So a number of a page counts only
-     * when a second reader saw the same one; without it only the person can say which one is right.
+     * A page can show one number or day and give another one to the program that reads its text. So a value of a page counts
+     * only when a second reader saw the same one; without it only the person can say which one is right.
      */
-    private static function isNotOnPage(Line $line, Fact $fact): bool
+    private static function isNotOnPage(Line $line, int|float|string|null $value): bool
     {
-        if (! $line->written || (! is_int($fact->value) && ! is_float($fact->value))) {
-            return false;
-        }
-
-        return array_filter($line->numbers ?? [], static fn (int|float $number): bool => abs($number - $fact->value) < 0.005) === [];
+        return $line->written && $value !== null && array_filter($line->numbers ?? [], static fn (int|float|string $seen): bool => is_string($seen) || is_string($value)
+            ? Text::key($seen) === Text::key($value) : abs($seen - $value) < 0.005) === [];
     }
 
     // ---- Facts without a number of their own ----------------------------------------------------------------------

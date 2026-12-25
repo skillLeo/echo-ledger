@@ -143,6 +143,10 @@ describe('the word for a folder', function () {
             // The speaker on the other side of a call, on the second channel.
             'app/Enums/RecordingRole.php' => ['Channel 2 · Client'],
             'app/Stt/TranscriptNormalizer.php' => ['Client'],
+            // The same label where the facts are read: the code compares it to know who spoke, and shows it to nobody.
+            'app/Services/Madad/Facts/Lines.php' => ['Client'],
+            // The same on the page with a call's captions, which shows it as "Them" or by the name the person gave.
+            'app/Filament/Pages/Madad/OnTheScreen.php' => ['Client'],
             'app/Services/Callers/CallerMatcher.php' => ['Client'],
             'app/Services/Madad/Facts/Lines.php' => ['Client'],
             'app/Services/Accuracy/ReferenceText.php' => ['(?:speaker(?:[ _-]?[0-9a-z]{1,3})?|me|client)'],
@@ -231,6 +235,23 @@ describe('the word for a folder', function () {
 
         $this->get(CaptureSessionResource::getUrl('index'))->assertOk()->assertDontSee('No client')->assertDontSee('Move to client');
         $this->get(Settings::getUrl(panel: 'admin'))->assertOk()->assertDontSee('filed under a client')->assertDontSee('client workspaces');
+    });
+});
+
+describe('the name of the place that holds the projects', function () {
+    it('is written in PlaceNames only, which gives today\'s name or the new one (md_people)', function () {
+        $hits = wordingHits('/\bProjects\b|\b[Cc]lient files?\b/', [
+            'app/Support/PlaceNames.php' => '*',
+            // Many projects, not the place's name.
+            'app/Services/Entitlements/Features.php' => ['Projects, labels, pins and filing rules for your recordings.'],
+            // The staff's own page: what the switch projects_v2 turned on, by its name of that time.
+            'app/Services/InterfaceFlags.php' => ['Apps and console: the redesigned Projects (the sidebar list, All projects, the project page and the New project dialog)'],
+            // The website names nothing of Madad yet.
+            'resources/views/site/home.blade.php' => ['Projects and sharing'],
+            'resources/views/site/v2/home.blade.php' => ['Projects and sharing'],
+        ]);
+
+        expect($hits)->toBe([]);
     });
 });
 

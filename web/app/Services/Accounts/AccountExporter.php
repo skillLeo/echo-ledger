@@ -40,6 +40,8 @@ use App\Services\AuditLog;
 use App\Services\CallRules;
 use App\Services\Library\SavedViews;
 use App\Services\Lists\LabelLists;
+use App\Services\Madad\CallLines;
+use App\Services\Madad\Where;
 use App\Services\Screens\ScreenStore;
 use App\Services\SettingsRepository;
 use App\Services\Storage\RecordingFiles;
@@ -179,7 +181,7 @@ final class AccountExporter
     private function recording(CaptureSession $session, string $work, User $user): array
     {
         $folder = $this->uniqueName('recordings/'.$session->started_at->format('Y-m-d').' '.self::safe($session->displayTitle(), 60));
-        $files = [];
+        $files = $closed = [];
         foreach ($session->audio_deleted_at !== null ? [] : $session->recordings()->get() as $recording) {
             /** @var Recording $recording */
             // (Audio in Trash is not exported: it waits to be restored or erased.)
@@ -218,6 +220,21 @@ final class AccountExporter
                     $files[] = $name;
                 }
             }
+            if ($transcript->kind !== TranscriptKind::Live) {
+                continue;
+            }
+            $name = "{$folder}/live-captions-records.json";
+            try {
+                $lines = app(CallLines::class)->of($session);
+            } catch (Throwable $e) {
+                // One row that cannot be opened never keeps the rest from the person; the manifest names it.
+                report($e);
+                $closed[] = $name;
+                $lines = [];
+            }
+            if ($lines !== []) {
+                $this->addText($files[] = $name, (string) json_encode($lines, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION));
+            }
         }
 
         $shots = [];
@@ -254,7 +271,7 @@ final class AccountExporter
             'project' => $session->client?->name,
             'folder' => $folder,
             'files' => $files,
-        ];
+        ] + ($closed === [] ? [] : ['could_not_be_opened' => $closed]);
     }
 
     /** @return list<array<string, mixed>> */
@@ -294,14 +311,14 @@ final class AccountExporter
                 }
                 $files[] = $name;
             }
-            $entries[] = ['id' => $project->id, 'name' => $project->name, 'parent_id' => $project->parent_id, 'folder' => $folder, 'files' => $files];
+            $entries[] = ['id' => $project->id, 'name' => $project->name, 'parent_id' => $project->parent_id, 'where' => Where::of($project), 'folder' => $folder, 'files' => $files];
         }
 
         return $entries;
     }
 
     /**
-     * The person's lists (labels with a name, a colour and a place) and saved Library views (contract 2.0.0-p), in every
+     * The person's lists (labels with a name, a colour, an icon and a place) and saved Library views (contract 2.0.0-p), in every
      * workspace: library.json. A view holds filters, a search and how the list is shown, never content.
      */
     private function library(User $user): string
@@ -313,7 +330,7 @@ final class AccountExporter
             $workspaces[] = [
                 'workspace' => $name,
                 'lists' => app(LabelLists::class)->rows((int) $id, $user->id)
-                    ->map(fn (LabelList $l): array => ['name' => $l->name, 'color' => $l->color, 'position' => $l->position])->values()->all(),
+                    ->map(fn (LabelList $l): array => ['name' => $l->name, 'color' => $l->color, 'icon' => $l->icon, 'position' => $l->position])->values()->all(),
                 'views' => array_map(fn (array $view): array => array_diff_key($view, ['id' => true, 'client_ref' => true]), app(SavedViews::class)->index((int) $id, $user->id)),
             ];
         }

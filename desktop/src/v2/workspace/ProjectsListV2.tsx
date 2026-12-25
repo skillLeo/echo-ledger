@@ -11,6 +11,7 @@ import { usePageTitle } from "../pageTitle";
 import { useServerCheck } from "../library/liveLibrary";
 import { PROJECT_SORTS, projectOrder, useProjectSort } from "../shell/projectSort";
 import type { ClientFolder, LibraryItem } from "../../lib/ipc";
+import { placeText } from "../../lib/placeNames";
 import { nestedCount, projectRecordings, projectTree, visibleRows } from "../../lib/projects";
 import { Avatar, Banner, Button, Dialog, EmptyState, Icon, Icons, List, Loading, SkeletonRow, TextField } from "../components";
 import { Menu } from "../components/Menu";
@@ -109,7 +110,7 @@ export function ProjectsListV2({ projects, error, onRetry, items, expanded, onTo
         <header className="el-page__head">
           <PanelToggle />
           <div className="el-page__titles">
-            <h1 className="el-title-l">{t("Projects")}</h1>
+            <h1 className="el-title-l">{placeText("name")}</h1>
             <p className="el-secondary">{t("Calls, files, a brief and notes together, for each client or piece of work. Recordings in no project are in All recordings, under Project › No project.")}</p>
           </div>
           {!none && (
@@ -132,7 +133,7 @@ export function ProjectsListV2({ projects, error, onRetry, items, expanded, onTo
         <EmptyState icon={Icons.FolderIcon} title={noProjects()} points={firstProjectPoints()}
           action={<Button variant="primary" icon={Icons.PlusIcon} onClick={onNew}>{t("Create your first project")}</Button>} />
       ) : projects && projects.length > 0 && overview ? (
-        <ul className="el-project-cards" aria-label={t("Projects")}>
+        <ul className="el-project-cards" aria-label={placeText("name")}>
           {cards.map(({ project, children }) => (
             <li key={project.id}>
               <button type="button" className="el-project-card" onClick={() => onOpen(project.id)}>
@@ -147,7 +148,7 @@ export function ProjectsListV2({ projects, error, onRetry, items, expanded, onTo
           ))}
         </ul>
       ) : projects && projects.length > 0 ? (
-        <List label={t("Projects")} className="el-projects">
+        <List label={placeText("name")} className="el-projects">
           {rows.map(({ project, depth, children }) => {
             const open = expanded.has(project.id);
             return (

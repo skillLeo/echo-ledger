@@ -3,6 +3,7 @@
         "key": "customers",
         "name": "Customers",
         "color": "#458cde",
+        "icon": "briefcase",
         "position": 1,
         "count": 0
     }

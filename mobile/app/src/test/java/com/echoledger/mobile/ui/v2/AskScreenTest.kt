@@ -1,5 +1,6 @@
 package com.echoledger.mobile.ui.v2
 
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -46,6 +47,33 @@ class AskScreenTest : ScreenTest() {
     private fun ask(question: String = "When do we launch?") {
         compose.onNode(hasSetTextAction()).performTextInput(question)
         compose.onNode(hasText("Ask") and hasClickAction()).performClick()
+    }
+
+    private fun serveAi(configured: Boolean) {
+        val workspace = """{"data":{"client":{"id":"01JCLIENT0000000000000000A","name":"Acme Holdings"},"ai":{"configured":$configured}}}"""
+        server.on("GET", "/api/clients/01JCLIENT0000000000000000A/workspace", FakeServer.json(200, workspace))
+    }
+
+    @Test
+    fun withoutAiSetUpOnTheServerAskSaysSoBeforeAnythingIsAsked() {
+        serveAi(configured = false)
+        open()
+        compose.waitUntil(5_000) { has("Ask needs AI set up on the server.") }
+        compose.onNode(hasSetTextAction()).performTextInput("When do we launch?")
+        compose.onNode(hasText("Ask") and hasClickAction()).assertIsNotEnabled()
+        assertTrue(server.requestsTo("POST", "/api/clients/.+/ask").isEmpty())
+    }
+
+    @Test
+    fun withAiSetUpAskSaysNothingOfItAndAsks() {
+        serveAi(configured = true)
+        server.on("POST", "/api/clients/.+/ask", FakeServer.json(200, answer))
+        open()
+        compose.waitUntil(5_000) { server.requestsTo("GET", "/api/clients/.+/workspace").isNotEmpty() }
+        compose.waitForIdle()
+        assertTrue(!has("Ask needs AI set up"))
+        ask()
+        compose.waitUntil(5_000) { has("Launch is on November 15.") }
     }
 
     @Test

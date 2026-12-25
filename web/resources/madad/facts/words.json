@@ -175,7 +175,7 @@
   },
   "piece": {
    "en": ["per piece", "per unit", "per item", "per page", "a piece", "apiece", "per person", "per head", "a visit", "a post", "a photo", "a video", "a user", "a call", "a session", "a design", "a language", "a product", "a click", "an hour of work", "each one", "a head", "a page", "a seat", "a person", "a piece of", "a unit", "a copy", "a trip", "a box", "a table", "a room", "a branch", "a delivery", "a shirt", "an item", "an order", "an employee", "an account", "a metre", "a meter", "per metre", "per meter", "a square metre", "a square meter", "per square metre", "per square meter", "a kilo", "per kilo", "a foot", "per foot", "a square foot", "per square foot", "a bag", "per bag", "a sack", "per sack"],
-   "ar": ["للحبة", "للقطعة", "القطعة", "الحبة", "للوحدة", "للصفحة", "للشخص", "لكل صفحة", "لكل قطعة", "لكل حبة", "لكل شخص", "لكل واحد", "على الشخص", "الواحد", "الواحدة", "الوحدة", "للواحد", "للمستخدم", "للزيارة", "للفرد", "الفرد", "للنفر", "على الفرد", "على النفر", "للموظف", "للمتر", "للساعة الواحدة", "للموديل", "للصورة", "للفرع", "للطلب", "للرحلة", "للمشترك", "للنسخة", "للقطعة الواحدة", "القطعة الواحدة"],
+   "ar": ["للحبة", "للقطعة", "القطعة", "الحبة", "للوحدة", "للصفحة", "للشخص", "لكل صفحة", "لكل قطعة", "لكل حبة", "لكل شخص", "لكل واحد", "على الشخص", "الواحد", "الواحدة", "الوحدة", "للواحد", "للمستخدم", "للزيارة", "للفرد", "الفرد", "للنفر", "على الفرد", "على النفر", "للموظف", "للمتر", "للموديل", "للصورة", "للفرع", "للطلب", "للرحلة", "للمشترك", "للنسخة", "للقطعة الواحدة", "القطعة الواحدة"],
    "ur": ["فی پیس", "فی عدد", "فی صفحہ", "فی کس", "فی بندہ", "فی یونٹ", "ایک کا", "ہر ایک کا", "فی فرد", "فی یوزر", "فی آدمی", "فی آئٹم", "فی آرڈر", "فی تصویر", "فی کاپی", "فی سیٹ", "فی کمرہ", "ایک بندے کا", "ایک کے"],
    "ur-Latn": ["per piece", "fi piece", "fi page", "per page", "fi adad", "fi banda", "per banda", "per unit", "har aik", "per user", "per head", "per person", "per item", "per order", "per photo", "fi user", "fi aadmi", "fi item", "ek bande ka", "ek ka", "ek ke"]
   },
@@ -1025,41 +1025,11 @@
    "ur": ["ہونے پر", "ہونے پہ", "ملنے پر", "ملنے پہ", "کرنے پر", "کرنے پہ", "آنے پر", "آنے پہ", "پہنچنے پر", "پہنچنے پہ", "لینے پر", "دینے پر", "لگنے پر", "کھلنے پر", "کے بعد", "سے پہلے", "کے وقت", "لیتے وقت", "دیتے وقت", "کرتے وقت", "اٹھاتے وقت", "پر", "پہ"],
    "ur-Latn": ["hone par", "hone pe", "milne par", "milne pe", "karne par", "karne pe", "aane par", "aane pe", "pohanchne par", "lene par", "dene par", "ke baad", "se pehle", "ke waqt", "lete waqt", "dete waqt", "karte waqt", "uthate waqt", "par", "pe"]
   },
-  "first_day": {
-   "en": [],
-   "ar": ["أول", "غرة", "فاتح"],
-   "ur": ["یکم", "پہلی"],
-   "ur-Latn": ["yakum", "yakam", "yekum", "pehli", "pahli"]
-  },
-  "day_numbers": {
-   "en": ["first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth", "eleventh", "twelfth", "thirteenth", "fourteenth", "fifteenth", "sixteenth", "seventeenth", "eighteenth", "nineteenth", "twentieth", "twenty first", "twenty second", "twenty third", "twenty fourth", "twenty fifth", "twenty sixth", "twenty seventh", "twenty eighth", "twenty ninth", "thirtieth", "thirty first"],
-   "ar": [],
-   "ur": [],
-   "ur-Latn": []
-  },
-  "of_month_name": {
-   "en": ["of", "of the month of"],
-   "ar": ["من", "من شهر"],
-   "ur": ["آف"],
-   "ur-Latn": ["of"]
-  },
-  "month_word": {
-   "en": ["of"],
-   "ar": ["شهر", "من شهر"],
-   "ur": ["ماہ", "تاریخ"],
-   "ur-Latn": ["mah", "tareekh"]
-  },
   "before_rank": {
    "en": ["the"],
    "ar": [],
    "ur": ["کی"],
    "ur-Latn": ["ki", "the"]
-  },
-  "before_day": {
-   "en": ["on", "by", "until", "till", "before", "from", "for", "is", "make it", "latest"],
-   "ar": ["يوم", "قبل", "لين"],
-   "ur": ["بروز"],
-   "ur-Latn": ["baroz", "on", "by"]
   },
   "on_day": {
    "en": [],
@@ -1104,7 +1074,7 @@
    "ur-Latn": ["ghanta", "din", "hafta", "mahina", "maheena", "saal"]
   },
   "takes": {
-   "en": [],
+   "en": ["takes", "take", "will take", "took"],
    "ar": ["ياخذ", "ياخد", "تاخذ", "تاخد", "يأخذ", "تأخذ", "بياخذ", "بياخد", "بتاخد", "بتاخذ", "هياخد", "هتاخد", "يستغرق", "تستغرق", "بيستغرق", "يبيله", "يبيلها", "يبي له", "يبي لها", "يحتاج له", "يحتاج لها", "خلال", "في خلال", "في غضون", "مدته", "مدتها", "المدة", "ياخذ منا", "ياخذ لنا", "ياخذ لي"],
    "ur": [],
    "ur-Latn": []
@@ -1396,6 +1366,30 @@
    "ar": ["أبغى", "أبي", "نبي", "نبغى", "أبغاه", "أبغاها", "نبيه", "نبيها", "أريد", "نريد", "عايز", "عايزين", "بدي", "بدنا", "أحتاج", "نحتاج", "نحتاجه", "نحتاجها", "يحتاج", "يلزم", "لازم", "ضروري", "أدفع", "ندفع", "بدفع", "أشتري", "نشتري", "أطلب", "نطلب", "تطلب", "فلوس", "سعر", "السعر", "الاتفاق", "الشغل"],
    "ur": ["چاہیے", "چاہئے", "چاہییں", "چاہتا", "چاہتی", "چاہتے", "ضرورت", "لینا", "لیں گے", "لوں گا", "لوں گی", "خریدنا", "منگوانا", "منگوائیں", "پیسے", "قیمت", "سودا", "دینا", "دوں گا", "دیں گے", "کام"],
    "ur-Latn": ["chahiye", "chahiyen", "chahta", "chahti", "chahte", "zaroorat", "lena", "lenge", "lunga", "khareedna", "mangwana", "mangwayein", "paise", "qeemat", "sauda", "dena", "dunga", "denge", "kaam"]
+  },
+  "no_number": {
+   "en": ["teen"],
+   "ar": [],
+   "ur": [],
+   "ur-Latn": ["ke saath", "k saath"]
+  },
+  "fractions": {
+   "en": ["thirds", "quarters", "fifths", "sixths", "eighths", "tenths", "halves"],
+   "ar": ["أثلاث", "أرباع", "أخماس", "أسداس", "أثمان", "أعشار", "تلات", "تربع"],
+   "ur": ["تہائی", "چوتھائی"],
+   "ur-Latn": ["tihai", "tehai", "chauthai", "quarters"]
+  },
+  "no_not": {
+   "en": [],
+   "ar": ["أول ما", "يوم ما", "حيث ما"],
+   "ur": [],
+   "ur-Latn": []
+  },
+  "single": {
+   "en": [],
+   "ar": ["الواحد", "الواحدة"],
+   "ur": [],
+   "ur-Latn": []
   }
  }
 }

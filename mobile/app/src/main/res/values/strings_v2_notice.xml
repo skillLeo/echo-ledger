@@ -36,6 +36,14 @@
     <string name="n_open_setup_restart">Open Setup, Call capture and restart the helper, then test a call.</string>
     <string name="n_call_not_recorded">Call not recorded</string>
     <string name="n_no_audio">No audio was captured</string>
+    <!-- A recording could not be saved when it was stopped: its sound is kept and saved a little later. -->
+    <string name="n_not_saved_yet">Recording not saved yet</string>
+    <string name="n_not_saved_yet_text">This phone may be full. The sound is kept on it, and EchoLedger tries again by itself.</string>
+    <!-- A recording ended by itself: the microphone, the capture helper or the phone gave up. -->
+    <string name="n_stopped_early">Recording stopped early</string>
+    <string name="n_stopped_early_text">The sound stopped coming in. What was recorded until then is kept. To go on, start a new recording.</string>
+    <string name="n_nothing_recorded">Nothing was recorded</string>
+    <string name="n_nothing_recorded_text">This phone could not write the sound. Restart the phone, then try again.</string>
     <string name="n_to_check_text">Your call at %1$s: the phone doesn\'t say which app made its recording file. Open Settings to import it if it is that call\'s.</string>
     <string name="n_to_check_title">Import the Phone app\'s recording?</string>
     <string name="n_imported_one">Call recording brought in</string>
@@ -131,6 +139,14 @@
     <string name="c_usage_d">Close to or at the monthly limit</string>
     <string name="c_usage_t">80% of this month\'s minutes used</string>
     <string name="c_usage_b">240 of 300 minutes</string>
+    <string name="c_plan_payments">Plan &amp; payments</string>
+    <string name="c_plan_payments_d">Your plan request, payment checks and your plan ending</string>
+    <string name="c_plan_payments_t">Checking your payment</string>
+    <string name="c_plan_payments_b">This is how a payment update looks. Nothing was sent.</string>
+    <string name="c_plan">Plan</string>
+    <string name="c_plan_d">Changes to your plan and when it ends</string>
+    <string name="c_plan_t">Your plan ends soon</string>
+    <string name="c_plan_b">This is how a plan update looks. Nothing was sent.</string>
     <string name="c_live_translate">Live Translate</string>
     <string name="c_live_translate_d">Live Translate is running</string>
     <string name="c_live_translate_t">Live Translate</string>

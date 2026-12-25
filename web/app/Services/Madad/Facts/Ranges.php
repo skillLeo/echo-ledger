@@ -150,16 +150,16 @@ final class Ranges
         $facts = array_values(array_filter($line->facts(), static fn (Fact $fact): bool => in_array($fact->kind, self::NUMBERS, true) && is_numeric($fact->value) && $fact->value > 0));
         $each = Words::spans('each_one', $line->text, $lang);
         $reader = new Reader($line->text, $lang);
-        $tokens = Text::tokens($line->text, $lang);
+        $tokens = $reader->toks;
         $found = [];
         for ($n = 0, $count = count($tokens); $n < $count; $n++) {
             $token = $tokens[$n];
             $number = $reader->isWeak($n) ? $reader->number($n) : null;
-            if ($number === null || $number[0] <= 0 || $number[1] > $n + self::WORDS || Nearby::isInside($token->start, $token->end, $each) || MoreNumbers::isBehind($line, 'no_count_before', $token->start)) {
+            if ($number === null || $number['value'] <= 0 || $number['next'] > $n + self::WORDS || Nearby::isInside($token->start, $token->end, $each) || MoreNumbers::isBehind($line, 'no_count_before', $token->start)) {
                 continue;
             }
-            $found[] = MoreNumbers::fact($line, 'number', $number[0], $token->start, $tokens[$number[1] - 1]->end);
-            $n = $number[1] - 1;
+            $found[] = MoreNumbers::fact($line, 'number', $number['value'], $token->start, $tokens[$number['next'] - 1]->end);
+            $n = $number['next'] - 1;
         }
 
         return MoreNumbers::add($facts, $found);

@@ -79,6 +79,7 @@ fn grant(protocol: &str, port: u16, max_session_seconds: Option<u64>, init: Vec<
         redeem_by: None,
         audio: Some(AudioSpec { encoding: "pcm_s16le".into(), sample_rate: 16_000, channels: 1, frame_ms: 100 }),
         init_messages: init,
+        api_key: None,
     }
 }
 

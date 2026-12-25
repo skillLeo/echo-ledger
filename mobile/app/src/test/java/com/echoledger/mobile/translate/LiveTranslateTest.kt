@@ -22,6 +22,8 @@ import okhttp3.WebSocketListener
 import okio.ByteString
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -102,10 +104,13 @@ class LiveTranslateTest {
     }
 
     @Test
-    fun `the first frame is the configuration with the key, the model, the hints and the translation`() {
-        val json = Json.parseToJsonElement(SonioxProtocol.config(token(), SpeedPreset.FASTEST)).jsonObject
+    fun `the first frame is the configuration with the model, the hints and the translation, never the key`() {
+        val frame = SonioxProtocol.config(token(), SpeedPreset.FASTEST)
+        val json = Json.parseToJsonElement(frame).jsonObject
 
-        assertEquals("temp:abc", json["api_key"]!!.jsonPrimitive.content)
+        // From 15 January 2027 Soniox refuses a key sent only in the first message (MA-01): it goes with the connection.
+        assertNull(json["api_key"])
+        assertFalse(frame, frame.contains("temp:abc"))
         assertEquals("stt-rt-v5", json["model"]!!.jsonPrimitive.content)
         assertEquals("pcm_s16le", json["audio_format"]!!.jsonPrimitive.content)
         assertEquals(16_000, json["sample_rate"]!!.jsonPrimitive.int)
@@ -134,6 +139,15 @@ class LiveTranslateTest {
         assertEquals(-1, SonioxProtocol.parse("not json").errorCode)
     }
 
+    @Test
+    fun `the key goes with the connection as a bearer header, the one way`() {
+        val opening = SonioxProtocol.request(token())
+
+        assertEquals("Bearer temp:abc", opening.header("Authorization"))
+        // Soniox refuses the header and the protocols list together.
+        assertNull(opening.header("Sec-WebSocket-Protocol"))
+    }
+
     private fun speech(frames: Int = 2) = List(frames) { ShortArray(1_600) { (if (it % 8 < 4) 3_000 else -3_000).toShort() } }
 
     @Test
@@ -147,7 +161,9 @@ class LiveTranslateTest {
         assertTrue(opened.await(10, TimeUnit.SECONDS))
         waitFor("the configuration and the audio") { received.size >= 3 }
 
-        assertTrue("the configuration comes first", (received[0] as String).contains("\"api_key\":\"temp:abc\""))
+        assertTrue("the configuration comes first", (received[0] as String).contains("\"model\":\"stt-rt-v5\""))
+        assertFalse("no frame carries the key", received.any { it is String && (it.contains("api_key") || it.contains("temp:abc")) })
+        assertEquals("the key goes with the connection", "Bearer temp:abc", server.takeRequest().headers["Authorization"])
         assertEquals(3_200, (received[1] as ByteArray).size)
         assertEquals(3_200, (received[2] as ByteArray).size)
         session.stop()
@@ -334,6 +350,69 @@ class LiveTranslateTest {
 
         assertTrue(session.feed.value.notice!!.startsWith("Soniox has no credit left"))
         assertEquals("asked once, never again", 1, asked)
+    }
+
+    @Test
+    fun `a key Soniox refuses at the handshake is dropped and a new one asked for`() {
+        // Since the key goes with the connection (MA-01) Soniox can refuse it before any reply: HTTP 401 at the upgrade.
+        server.enqueue(MockResponse.Builder().code(401).body("""{"error_code":401}""").build())
+        upgrade()
+        val recorded = Recorded()
+        var asked = 0
+        val session = LiveTranslateSession(OkHttpClient(), scope, SpeedPreset.BALANCED, fetchToken = {
+            asked++
+            token(grantId = "grant-$asked")
+        }, backoffMs = { 20 }, usage = recorded)
+
+        session.send(speech())
+        assertTrue("the next key opened the stream", opened.await(10, TimeUnit.SECONDS))
+        assertEquals("a new key after the refusal, not the refused one again", 2, asked)
+        val givenBack = recorded.said.filter { it.startsWith("unused") }
+        assertEquals("the refused key is given back at once, once", listOf("unused grant-1"), givenBack)
+        session.stop()
+        assertEquals(1, recorded.said.count { it == "unused grant-1" })
+    }
+
+    /** The next stream: once the configuration is there, Soniox sends [replies]. */
+    private fun upgradeThatSays(vararg replies: String) {
+        server.enqueue(
+            MockResponse.Builder().webSocketUpgrade(object : WebSocketListener() {
+                override fun onMessage(webSocket: WebSocket, text: String) {
+                    replies.forEach { webSocket.send(it) }
+                }
+            }).build()
+        )
+    }
+
+    @Test
+    fun `after a refusal on an open stream each wait is longer until a reply comes`() {
+        val refused = """{"error_code":401,"error_message":"unauthenticated"}"""
+        upgradeThatSays(refused)
+        upgradeThatSays(refused)
+        upgradeThatSays("""{"tokens":[{"text":"Hello","is_final":true}]}""", refused)
+        upgrade()
+        val asked = java.util.concurrent.atomic.AtomicInteger()
+        val waits = CopyOnWriteArrayList<Int>()
+        val session = LiveTranslateSession(OkHttpClient(), scope, SpeedPreset.BALANCED, fetchToken = {
+            asked.incrementAndGet()
+            token()
+        }, refusedMs = { attempt ->
+            waits += attempt
+            20
+        })
+
+        session.send(speech())
+        assertTrue("the fourth stream opened", opened.await(10, TimeUnit.SECONDS))
+        assertEquals("longer after each refusal, from the start again after a reply", listOf(0, 1, 0), waits.toList())
+        assertEquals("a refused key is never used again", 4, asked.get())
+        session.stop()
+    }
+
+    @Test
+    fun `a printed key response never holds the key`() {
+        val printed = token(grantId = "grant-1").toString()
+        assertFalse(printed, printed.contains(token().apiKey))
+        assertTrue(printed, printed.contains("grant-1"))
     }
 
     @Test

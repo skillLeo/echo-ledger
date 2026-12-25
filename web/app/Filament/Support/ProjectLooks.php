@@ -6,6 +6,7 @@ namespace App\Filament\Support;
 
 use App\Models\Client;
 use App\Services\Projects\ProjectLooks as Looks;
+use App\Support\IconDrawings;
 
 /**
  * How a project looks in the redesigned Projects (projects_v2, PROJECTS_REDESIGN.md; contract 2.0.0-cd "Project looks
@@ -77,11 +78,18 @@ final class ProjectLooks
         return self::DRAWN_AS[$color] ?? $color;
     }
 
-    /** @return array{color: string, drawn: string, initials: string} what a project's mark needs */
+    /**
+     * What a project's mark needs: its colour, the colour it is drawn in, its initials, and its icon (one of the 30 a
+     * project may take, 2.0.0-cd), or null to draw the initials, as for a name the console doesn't draw.
+     *
+     * @return array{color: string, drawn: string, initials: string, icon: ?string}
+     */
     public static function of(Client $project): array
     {
         $color = self::color($project);
+        $icon = $project->getAttribute('icon');
 
-        return ['color' => $color, 'drawn' => self::drawn($color), 'initials' => self::initials((string) $project->name, $project->getAttribute('avatar'))];
+        return ['color' => $color, 'drawn' => self::drawn($color), 'initials' => self::initials((string) $project->name, $project->getAttribute('avatar')),
+            'icon' => IconDrawings::isProjectIcon($icon) ? $icon : null];
     }
 }

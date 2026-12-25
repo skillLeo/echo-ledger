@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.os.SystemClock
+import android.view.MotionEvent
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -78,6 +79,7 @@ import com.echoledger.mobile.ui.ActivityBadge
 import com.echoledger.mobile.ui.ActivityScreen
 import com.echoledger.mobile.ui.AppLockMachine
 import com.echoledger.mobile.ui.Brand
+import com.echoledger.mobile.ui.DroppedTapNotice
 import com.echoledger.mobile.ui.EchoLedgerTheme
 import com.echoledger.mobile.ui.LibraryScreen
 import com.echoledger.mobile.ui.LocalUnlockPrompter
@@ -89,6 +91,7 @@ import com.echoledger.mobile.ui.Method
 import com.echoledger.mobile.ui.Motion
 import com.echoledger.mobile.ui.OnboardingScreen
 import com.echoledger.mobile.ui.PairingScreen
+import com.echoledger.mobile.ui.PlaceNames
 import com.echoledger.mobile.ui.ProjectsScreen
 import com.echoledger.mobile.ui.ProjectsTarget
 import com.echoledger.mobile.ui.ReadyCheckSheet
@@ -164,6 +167,11 @@ class MainActivity : FragmentActivity() {
                 Content()
             }
         }
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        DroppedTapNotice.onTouch(this, ev)
+        return super.dispatchTouchEvent(ev)
     }
 
     override fun onStart() {
@@ -344,6 +352,13 @@ class MainActivity : FragmentActivity() {
             machine.onStart(lockInput())
             publish()
             if (machine.state == LockState.Locked && !unlockInFlight) requestUnlock()
+        }
+        // App lock's Lock now: the cover at once, without a prompt (the person just asked to lock).
+        LaunchedEffect(Unit) {
+            com.echoledger.mobile.ui.LockNow.asks.collect {
+                machine.lockNow(lockInput())
+                publish()
+            }
         }
 
         // Since v1.8 (0.3): the Phone app's copies of imported calls, only with "Delete the Phone app's copy after import"
@@ -547,7 +562,7 @@ class MainActivity : FragmentActivity() {
         }
         // The person's own "Try the new design" or "Switch back to classic" is a screen they open at once.
         val flags = remember(loaded, tab, openItemId, showSetup, showWaiting, sharedNotes, recheck, settings.uiClassic, design) {
-            flagLatch.screenOpened(recording = RecordingService.live.value.active)
+            flagLatch.screenOpened(recording = RecordingService.live.value.active, read = loaded)
         }
         val shellOn = flags.shell
         // v2.1 UX-24: the icon's shortcuts in the app's language, published at each start and again when the language or
@@ -792,12 +807,15 @@ class MainActivity : FragmentActivity() {
                             val activityBell = ActivityBadge.bell(badgeFromServer, activityItems, missed, pending, settings.account)
                             EchoBottomBar(
                                 tabs = MAIN_TABS.map {
-                                    if (it.key ==
-                                        TAB_ACTIVITY
-                                    ) {
-                                        it.copy(bell = activityBell)
-                                    } else {
-                                        it
+                                    when (it.key) {
+                                        TAB_ACTIVITY -> it.copy(bell = activityBell)
+
+                                        TAB_CLIENTS -> it.copy(
+                                            label = PlaceNames.classicBar(settings.uiFlags),
+                                            name = PlaceNames.classic(settings.uiFlags)
+                                        )
+
+                                        else -> it
                                     }
                                 },
                                 current = tab,
@@ -1210,7 +1228,7 @@ private val TAB_ORDER = listOf(TAB_LIBRARY, TAB_CLIENTS, TAB_RECORD, TAB_ACTIVIT
 /** Library · Clients · [record] · Activity · You (since v1.3). */
 internal val MAIN_TABS = listOf(
     NavTab(TAB_LIBRARY, "Library", Icons.Outlined.VideoLibrary, Icons.Rounded.VideoLibrary),
-    NavTab(TAB_CLIENTS, "Projects", Icons.Outlined.Folder, Icons.Rounded.Folder),
+    NavTab(TAB_CLIENTS, PlaceNames.classic(emptyMap()), Icons.Outlined.Folder, Icons.Rounded.Folder),
     NavTab(TAB_ACTIVITY, "Activity", Icons.Outlined.Notifications, Icons.Rounded.Notifications),
     NavTab(TAB_YOU, "Settings", Icons.Outlined.Settings, Icons.Rounded.Settings)
 )

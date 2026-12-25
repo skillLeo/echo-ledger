@@ -42,7 +42,7 @@ final class ShortPrice
         if ($short === null) {
             return null;
         }
-        [$numbers, $from, $to] = $short;
+        [$numbers, $from, $to, $also] = $short;
         $here = new Span($quote->line, $from, $to);
         $before = mb_substr($quote->line->text, $here->clause()->from, $from - $here->clause()->from, 'UTF-8');
         if (! Nearby::isOnly(self::SMALL, $before, $quote->line->lang())) {
@@ -53,7 +53,8 @@ final class ShortPrice
             return null;
         }
         $price = (float) $last->line->facts()[self::at($last)]->value;
-        $sizes = array_values(array_unique(array_filter(self::sizes($numbers), static fn (float $size): bool => $size >= $price / self::NEAR && $size <= $price * self::NEAR)));
+        $all = array_merge(self::sizes($numbers), ...array_map(static fn (int|float $other): array => self::sizes([$other]), $also));
+        $sizes = array_values(array_unique(array_filter($all, static fn (float $size): bool => $size >= $price / self::NEAR && $size <= $price * self::NEAR)));
         if (count($sizes) !== 1) {
             return null;
         }
@@ -62,23 +63,25 @@ final class ShortPrice
     }
 
     /**
-     * The one or two small numbers of the quote and where they stand.
+     * The one or two small numbers of the quote, where they stand, and what else the same words can be: "two sixty" is 260 or
+     * 2.6.
      *
-     * @return array{0: list<int|float>, 1: int, 2: int}|null
+     * @return array{0: list<int|float>, 1: int, 2: int, 3: list<int|float>}|null
      */
     private static function short(Span $quote): ?array
     {
         $line = $quote->line;
         $lang = $line->lang();
-        $found = [];
+        $found = $also = [];
         foreach ($line->facts() as $fact) {
             if (! $quote->touches($fact->start, $fact->end) || in_array($fact->kind, ['not', 'per'], true)) {
                 continue;
             }
             $isSmall = $fact->kind === 'number' && $fact->unit === null && (is_int($fact->value) || is_float($fact->value)) && $fact->value > 0 && $fact->value < min(self::LEFT_OUT);
-            if (! $isSmall || $fact->also !== [] || $fact->maybe || ! $quote->holds($fact->start, $fact->end)) {
+            if (! $isSmall || $fact->maybe || $fact->odd || ! $quote->holds($fact->start, $fact->end) || array_any($fact->also, static fn (array $other): bool => $other[0] !== 'number')) {
                 return null;
             }
+            array_push($also, ...array_column($fact->also, 1));
             $found[$fact->start] = [$fact->value, $fact->start, $fact->end];
         }
         $found += self::unread($quote, $found);
@@ -93,7 +96,7 @@ final class ShortPrice
             return null;
         }
 
-        return [array_column($found, 0), $found[0][1], end($found)[2]];
+        return [array_column($found, 0), $found[0][1], end($found)[2], count($found) === 1 ? $also : []];
     }
 
     /**

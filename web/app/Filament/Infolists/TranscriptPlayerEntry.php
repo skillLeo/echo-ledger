@@ -12,6 +12,7 @@ use App\Models\SessionMarker;
 use App\Models\Transcript;
 use App\Services\Screens\ScreenStore;
 use App\Services\TranscriptEditor;
+use App\Services\Views\CheckMarks;
 use App\Services\Views\TranscriptViews;
 use App\Services\Workspaces\ConsoleAccess;
 use App\Stt\LanguageChoice;
@@ -151,8 +152,10 @@ class TranscriptPlayerEntry extends Entry
 
     /**
      * The views' state as the player gets it: without the model that wrote them, as the page never names a model or
-     * its maker (since v1.8.1, D-129). `check` comes only with something to check: the page is otherwise the same as
-     * without it.
+     * its maker (since v1.8.1, D-129). Since Madad `check` comes ready to show (CheckMarks): view => line =>
+     * {`notes`: the mark's words in the console's language with the original's words, `text`: the mark behind the line in a
+     * copy, `at`: the places in the line to underline}. It comes only with something to check: the page is otherwise the
+     * same as without it.
      *
      * @param  array<string, mixed>  $state  TranscriptViews::state()
      * @return array<string, mixed>
@@ -160,8 +163,20 @@ class TranscriptPlayerEntry extends Entry
     public static function views(array $state): array
     {
         unset($state['model']);
-        if ((array) ($state['check'] ?? []) === []) {
-            unset($state['check']);
+        $marks = [];
+        foreach (array_keys(TranscriptViews::VIEWS) as $view) {
+            foreach (CheckMarks::of($state, $view) as $i => $checks) {
+                $marks[$view][$i] = [
+                    'notes' => array_map(fn (array $n): array => ['say' => __($n['label']), 'heard' => $n['heard']], CheckMarks::notes($checks)),
+                    'text' => CheckMarks::text($checks),
+                    'at' => array_values(array_filter(array_column($checks, 'at'))),
+                ];
+            }
+        }
+        unset($state['check']);
+        if ($marks !== []) {
+            // Objects also for line 0 alone: the page reads them by line number.
+            $state['check'] = array_map(fn (array $lines): object => (object) $lines, $marks);
         }
 
         return $state;

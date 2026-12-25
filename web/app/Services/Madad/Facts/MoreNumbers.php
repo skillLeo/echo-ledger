@@ -6,6 +6,7 @@ namespace App\Services\Madad\Facts;
 
 use App\Services\Madad\KeyFacts\Book;
 use App\Services\Madad\KeyFacts\Fact;
+use App\Services\Madad\KeyFacts\KeyFacts;
 use App\Services\Madad\KeyFacts\Reader;
 use App\Services\Madad\KeyFacts\Text;
 
@@ -31,7 +32,9 @@ final class MoreNumbers
     /** @return list<Fact> what is there more than the reader found, and what it found */
     public static function ofQuantity(Line $line): array
     {
-        $facts = self::add($line->facts(), self::weak($line, static fn (int $at): bool => self::isCounted($line, $at) || self::startsWith($line, 'wanted_behind', $at)));
+        // "Two thirds of it" are no two.
+        $facts = array_values(array_filter($line->facts(), static fn (Fact $fact): bool => $fact->kind !== 'number' || ! self::startsWith($line, 'fractions', $fact->end)));
+        $facts = self::add($facts, self::weak($line, static fn (int $at): bool => self::isCounted($line, $at) || self::startsWith($line, 'wanted_behind', $at)));
         $facts = self::add($facts, self::twos($line));
 
         return self::withMetres($line, self::add($facts, self::ones($line)));
@@ -47,7 +50,9 @@ final class MoreNumbers
         foreach (Words::spans('two_parts', $line->text, $line->lang()) as [$from, $to]) {
             $facts = self::add($facts, [self::fact($line, 'duration', 2, $from, $to, 'installment')]);
         }
-        $facts = self::add($facts, self::halves($line, $before));
+        $halves = array_map(static fn (array $span): Fact => self::fact($line, 'percent', 50, ...$span), Words::spans('halves', $line->text, $line->lang()));
+        $shares = array_filter(KeyFacts::read($line->text, $line->lang()), static fn (Fact $fact): bool => self::isShareWord($fact, $line->lang()));
+        $facts = self::add($facts, array_values(array_filter(self::add(array_values($shares), $halves), static fn (Fact $share): bool => self::isOfAll($line, $share, $before))));
 
         return array_map(static fn (Fact $fact): Fact => self::isShareAgain($line, $fact, $before) ? self::fact($line, 'percent', $fact->value, $fact->start, $fact->end) : $fact, $facts);
     }
@@ -91,24 +96,26 @@ final class MoreNumbers
     private static function weak(Line $line, callable $isClear): array
     {
         $lang = $line->lang();
-        $tokens = Text::tokens($line->text, $lang);
         $reader = new Reader($line->text, $lang);
+        $tokens = $reader->toks;
+        $book = Book::for($lang);
         $known = Words::spans('weak_counts', $line->text, $lang);
         $each = Words::spans('each_one', $line->text, $lang);
         $found = [];
         foreach ($tokens as $n => $token) {
             $number = $reader->isWeak($n) ? $reader->number($n) : null;
-            if ($number === null || $number[1] !== $n + 1 || Nearby::isInside($token->start, $token->end, $each)) {
+            if ($number === null || $number['next'] !== $n + 1 || Nearby::isInside($token->start, $token->end, $each)) {
                 continue;
             }
-            $isLinked = isset($tokens[$n + 1], Reader::rangeWords()[$tokens[$n + 1]->word]);
+            $isLinked = isset($tokens[$n + 1]) && $book->has('range', $tokens[$n + 1]->word);
             $second = $isLinked ? $n + 2 : $n + 1;
-            $other = isset($tokens[$second]) && $reader->mayJoin($second, null) ? $reader->number($second) : null;
+            $other = isset($tokens[$second]) && preg_match('/^[\s\-–]*$/u', $tokens[$second]->gap) === 1 ? $reader->number($second) : null;
             // "دو تین ہزار" is a pair, "ke saath saat hazaar" and "one forty" are none.
-            $isPair = $other !== null && $number[0] < $other[0] / $other[3] && ($isLinked || self::PAIR * $number[0] + 1 >= $other[0] / $other[3]);
+            $behind = $other === null ? 0 : $other['value'] / $other['range'];
+            $isPair = $number['value'] < $behind && ($isLinked || self::PAIR * $number['value'] + 1 >= $behind);
             $isGiven = self::isBehind($line, 'no_count_before', $token->start);
             if ($isPair || (! $isGiven && Nearby::isInside($token->start, $token->end, $known) && $isClear($token->end))) {
-                $found[] = self::fact($line, 'number', $number[0], $token->start, $token->end);
+                $found[] = self::fact($line, 'number', $number['value'], $token->start, $token->end);
             }
         }
 
@@ -192,30 +199,29 @@ final class MoreNumbers
         return array_values($facts);
     }
 
+    /** "A third", «نص»: a share said in one word, without "percent". The reader finds it near words for paying. */
+    public static function isShareWord(Fact $fact, string $lang): bool
+    {
+        return $fact->kind === 'percent' && ! array_any(KeyFacts::read($fact->text, $lang), static fn (Fact $alone): bool => $alone->kind === 'percent');
+    }
+
     /**
      * "Half now, half on delivery": half of the whole sum. Half of a number, of an hour or of the team is none, and the line or
      * the ones before it must be about money.
      *
      * @param  list<Line>  $before
-     * @return list<Fact>
      */
-    private static function halves(Line $line, array $before): array
+    private static function isOfAll(Line $line, Fact $share, array $before): bool
     {
         $lang = $line->lang();
-        $found = [];
-        foreach (Words::spans('halves', $line->text, $lang) as [$from, $to]) {
-            $clause = (new Span($line, $from, $to))->clause();
-            $rest = mb_substr($line->text, $to, max(0, $clause->to - $to), 'UTF-8');
-            $of = Words::startsWith('half_of', $rest, $lang) ? Words::spans('half_of', $rest, $lang)[0][1] : 0;
-            $next = self::next($line, $to + $of);
-            $isOfNumber = $next !== null && array_filter($line->facts(), static fn (Fact $fact): bool => $fact->start === $next[0] && in_array($fact->kind, ['number', 'amount', 'percent', 'duration', 'time'], true)) !== [];
-            $isOfMoney = $next === null || array_filter(['fee', 'share', 'pays', 'half_when', 'for_the_moment'], static fn (string $list): bool => self::startsWith($line, $list, $to + $of)) !== [];
-            if (! $isOfNumber && ($isOfMoney || (str_starts_with($lang, 'ur') && Words::has('on_doing', $rest, $lang))) && Days::isAboutMoney($line, $before)) {
-                $found[] = self::fact($line, 'percent', 50, $from, $to);
-            }
-        }
+        $clause = (new Span($line, $share->start, $share->end))->clause();
+        $rest = mb_substr($line->text, $share->end, max(0, $clause->to - $share->end), 'UTF-8');
+        $of = Words::startsWith('half_of', $rest, $lang) ? Words::spans('half_of', $rest, $lang)[0][1] : 0;
+        $next = self::next($line, $share->end + $of);
+        $isOfNumber = $next !== null && array_any($line->facts(), static fn (Fact $fact): bool => $fact->start === $next[0] && in_array($fact->kind, ['number', 'amount', 'percent', 'duration', 'time'], true));
+        $isOfMoney = $next === null || array_any(['fee', 'share', 'pays', 'half_when', 'for_the_moment'], static fn (string $list): bool => self::startsWith($line, $list, $share->end + $of));
 
-        return $found;
+        return ! $isOfNumber && ($isOfMoney || (str_starts_with($lang, 'ur') && Words::has('on_doing', $rest, $lang))) && Days::isAboutMoney($line, $before);
     }
 
     /**

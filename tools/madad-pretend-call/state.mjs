@@ -87,7 +87,7 @@ function pointedAt(value, found = new Set()) {
 }
 
 /** The time of day `ms` later, with the same offset. */
-function later(wall, ms) {
+export function later(wall, ms) {
   const [, sign, hours, minutes] = wall.match(/([+-])(\d\d):(\d\d)$/) ?? [null, '+', '00', '00'];
   const offset = (sign === '-' ? -1 : 1) * (Number(hours) * 60 + Number(minutes)) * 60_000;
   const local = new Date(Date.parse(wall) + ms + offset).toISOString();
