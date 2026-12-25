@@ -351,9 +351,15 @@ impl Deals {
         {
             return false;
         }
-        // A topic that came up in the call may have become one of the file since.
+        // A topic that came up in the call may have become one of the file since. Its number says nothing here, so its name has
+        // to be the same: the file is often open before the app says its points, and then another topic has this number.
         let is_it = |point: &Point| {
-            let is_named = point.topic.id == known.topic.id || is_of_call(&known.topic);
+            let (here, there) = (&point.topic, &known.topic);
+            let is_named = if is_of_call(there) {
+                here.names == there.names || share_a_name(&here.names, &there.names)
+            } else {
+                here.id == there.id
+            };
             point.id == known.id && is_named
         };
         let k = self.points.iter().position(is_it).or_else(|| {
