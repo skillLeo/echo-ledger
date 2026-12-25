@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse, hashlib, json, platform, subprocess, time, wave
 from datetime import datetime, timezone
 from pathlib import Path
-from common import SOUND, WORK
+from common import CLEAN_ONLY, SOUND, WORK
 
 MLX_REPO = "mlx-community/whisper-large-v3-mlx"
 
@@ -47,6 +47,7 @@ def main() -> None:
     ap.add_argument("--conditions", default="clean,phone,whatsapp,street,office,loss2,overlap")
     ap.add_argument("--lang", default="ar,ur,en")
     ap.add_argument("--limit", type=int, default=0, help="at most this many clips per condition/voice (0 = all)")
+    ap.add_argument("--minutes", type=float, default=0, help="stop after this time (0 = never); the same command goes on later. Exit code 3 = not finished yet")
     a = ap.parse_args()
     out = Path(a.out) if Path(a.out).is_absolute() else WORK / a.out
     out.mkdir(parents=True, exist_ok=True)
@@ -75,14 +76,20 @@ def main() -> None:
     done = len(have)
     save = lambda: (out / "manifest.json").write_text(json.dumps(manifest, indent=1, ensure_ascii=False), encoding="utf-8")
     save()   # also a run that is stopped says what it was
+    stop_at = time.monotonic() + a.minutes * 60 if a.minutes else float("inf")
     with open(rows_file, "a", encoding="utf-8", buffering=1) as f:
         for c in conds:
             for voice_dir in sorted((SOUND / c).glob("*/*")):
                 family, voice = voice_dir.parent.name, voice_dir.name
+                if c != "clean" and (family, voice) in CLEAN_ONLY:
+                    continue
                 clips = [p for p in sorted(voice_dir.glob("*.wav")) if not p.name.startswith(".") and truth[p.stem]["lang"] in langs]
                 for p in clips[: a.limit or None]:
                     if (c, family, voice, p.stem) in have:
                         continue
+                    if time.monotonic() > stop_at:
+                        print(f"{engine.name}: {done} clips so far -> {out}")
+                        raise SystemExit(3)
                     t = truth[p.stem]
                     t0 = time.perf_counter()
                     heard = engine.hear(p, t["lang"])

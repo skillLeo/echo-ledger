@@ -6,7 +6,7 @@ from __future__ import annotations
 import argparse, hashlib, subprocess, tempfile, wave
 from pathlib import Path
 import numpy as np
-from common import SOUND, WORK, finished
+from common import CLEAN_ONLY, SOUND, WORK, finished
 
 CONDITIONS = ("phone", "whatsapp", "street", "office", "loss2", "overlap")
 NOISE = {"street": WORK / "noise/STRAFFIC/ch01.wav", "office": WORK / "noise/OOFFICE/ch01.wav"}
@@ -136,11 +136,13 @@ def main() -> None:
     tasks = []
     for p in clean:
         family, voice, clip = p.parent.parent.name, p.parent.name, p.stem
-        for c in conds:
+        for c in conds if (family, voice) not in CLEAN_ONLY else ():
             dst = SOUND / c / family / voice / f"{clip}.wav"
             other = None
             if c == "overlap":
                 other = interferer(family, voice, clip)
+                if not other.exists():        # this voice is still being made: its second speaker comes with the next call
+                    continue
             if not dst.exists():
                 tasks.append((c, p, dst, other))
     with ProcessPoolExecutor(max_workers=a.workers) as ex:

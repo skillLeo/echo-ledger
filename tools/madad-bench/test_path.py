@@ -1,0 +1,320 @@
+"""Tests of the whole way with pretend ears: no engine, no sound that matters, the same answer every time.
+    MADAD_STARTER=... python3 -m unittest test_path   (from this folder)"""
+import json
+import sys
+import tempfile
+import unittest
+from datetime import date
+from pathlib import Path as File
+
+import numpy as np
+
+import bench_score
+from bench import complete
+from common import facts_of, key_facts
+from ears import Ear, MoneyOver, Purse, TimeOver, Wanted
+from lineup import change, only_the_line
+from path_full import Path
+from record import from_u16, read_call, score_rows, to_u16
+
+BASE = {"engine": "path", "condition": "clean", "family": "f", "voice": "v"}
+
+
+class Pretend:
+    """says[line number] = what this ear writes; longer[line number] = what it writes for the longer clip."""
+    def __init__(self, name, says, ms=500, longer=None, conf=None):
+        self.engine, self.says, self.ms, self.longer, self.conf, self.calls = name, says, ms, longer or {}, conf or {}, 0
+
+    def hear(self, sound, lang, names=()):
+        n, longer = int(sound.max()), len(sound) > 16 * 3000      # every line of the tape has its number as its loudness
+        self.calls += 1
+        text = self.longer.get(n, self.says.get(n)) if longer else self.says.get(n)
+        return {"error": "timeout", "ms": self.ms} if text is None else {"text": text, "words": [{"text": w, "conf": c} for w, c in self.conf.items()], "ms": self.ms}
+
+
+def tape_of(truth, lang="en"):
+    """A tape with one second for every line and three seconds between them."""
+    items, sound = [], np.zeros(16 * (4000 * len(truth) + 3000))
+    for n, t in enumerate(truth, 1):
+        a = 4000 * n - 3000
+        items.append({"clip": f"T{n}", "set": "test", "lang": lang, "start_ms": a, "end_ms": a + 1000, "truth": t, "truth_facts": facts_of(t, lang)})
+        sound[a * 16: (a + 1000) * 16] = n
+    return sound, items
+
+
+def call(truth, one, two=None, more=(), lang="en"):
+    sound, items = tape_of(truth, lang)
+    return Path(sound, items, one, two, more).run(), items
+
+
+def end(messages, n=1):
+    return read_call(messages).lines[f"them-{n}"].rec
+
+
+def kinds(messages, n=1):
+    return [m["type"] for m in messages if m["data"].get("line", {}).get("id") == f"them-{n}"]
+
+
+def count(messages, items, lang="en"):
+    rows, reds = score_rows(read_call(messages), items, BASE)
+    return bench_score.table(rows, ("lang",))[0], reds
+
+
+class TheWay(unittest.TestCase):
+    def test_two_ears_agree(self):
+        m, items = call(["the price is nine thousand riyals"], Pretend("a", {1: "the price is nine thousand riyals"}), Pretend("b", {1: "The price is 9,000 riyals."}))
+        self.assertEqual(kinds(m), ["line.final", "line.settled"])
+        rec = end(m)
+        self.assertEqual((rec["state"], rec["facts"][0]["state"], rec["facts"][0]["ears"], rec["facts"][0]["value"], rec["ears"]), ("clear", "clear", 2, 9000, 2))
+        got, reds = count(m, items)
+        self.assertEqual((got["right"], got["silent"], reds), (1, 0, []))
+
+    def test_ear_1_was_wrong_and_the_others_agree(self):
+        truth = "so it's nine thousand riyals for everything"
+        m, items = call([truth], Pretend("a", {1: "so it's seven thousand riyals for everything"}), Pretend("b", {1: truth}), [Pretend("c", {1: truth})])
+        rec = end(m)
+        self.assertEqual((rec["shown"]["text"], rec["shown"]["corrected"], rec["heard"]["text"]), (truth, True, "so it's seven thousand riyals for everything"))
+        f = rec["facts"][0]
+        self.assertEqual((f["state"], f["value"], f["ears"], rec["shown"]["text"][f["in_shown"][0]:f["in_shown"][1]]), ("clear", 9000, 2, "nine thousand riyals"))
+        self.assertEqual([r["value"] for r in f["readings"]], [7000, 9000])
+        got, reds = count(m, items)
+        self.assertEqual((got["right"], got["silent"], [(r["end"], r["useful"]) for r in reds]), (1, 0, [("clear", True)]))
+
+    def test_nobody_knows_so_a_question_stays(self):
+        m, items = call(["fifteen percent off"], Pretend("a", {1: "fifteen percent off"}), Pretend("b", {1: "fifty percent off"}), [Pretend("c", {1: "sixty percent off"})])
+        rec = end(m)
+        self.assertEqual((rec["state"], rec["shown"]["text"]), ("ask", "fifteen percent or fifty percent? off"))
+        self.assertEqual(kinds(m)[-1], "fact.ask")
+        got, reds = count(m, items)
+        self.assertEqual((got["right"], got["right but marked"], got["silent"], got["invented"]), (1, 1, 0, 0))      # never counted as a clear right
+        self.assertEqual([(r["end"], r["useful"]) for r in reds], [("ask", False)])
+        m, items = call(["fifty percent off"], Pretend("a", {1: "fifteen percent off"}), Pretend("b", {1: "fifty percent off"}), [Pretend("c", {1: "sixty percent off"})])
+        got, reds = count(m, items)
+        self.assertEqual((got["right"], got["marked"], got["silent"], reds[0]["useful"]), (0, 1, 0, True))
+
+    def test_a_lost_no_comes_back(self):
+        for lang, truth, heard in (("en", "we can't deliver in 5 days", "we can deliver in 5 days"), ("ar", "ما نقدر نسلم الأحد", "نقدر نسلم الأحد"),
+                                   ("ur", "ہم اتوار سے پہلے ڈیلیور نہیں کر سکتے", "ہم اتوار سے پہلے ڈیلیور کر سکتے")):
+            with self.subTest(lang):
+                m, items = call([truth], Pretend("a", {1: heard}), Pretend("b", {1: truth}), [Pretend("c", {1: truth})], lang)
+                rec = end(m)
+                self.assertEqual((rec["shown"]["text"], rec["state"]), (truth, "clear"))
+                self.assertEqual(next(f for f in rec["facts"] if f["kind"] == "not")["missing"], ["heard"])
+                during = next(x["data"]["line"] for x in m if x["type"] == "line.settled")
+                f = next(f for f in during["facts"] if f["kind"] == "not")
+                self.assertEqual((f["state"], f["missing"], during["state"], f["readings"][0]["value"]), ("checking", ["heard", "shown"], "checking", None))
+                self.assertEqual(count(m, items)[0]["silent"], 0)
+
+    def test_a_lost_no_that_stays_open_is_marked_at_its_place(self):
+        m, items = call(["we can't deliver in 5 days"], Pretend("a", {1: "we can deliver in 5 days"}), Pretend("b", {1: "we can't deliver in 5 days"}), [Pretend("c", {})])
+        self.assertEqual(end(m)["shown"]["text"], "we can or can't? deliver in 5 days")
+        got, _ = count(m, items)
+        self.assertEqual((got["marked"], got["silent"], got["right"]), (1, 0, 1))
+
+    def test_a_no_that_nobody_said_leaves_the_screen(self):
+        truth = "we can deliver in 5 days"
+        m, items = call([truth], Pretend("a", {1: "we can't deliver in 5 days"}), Pretend("b", {1: truth}), [Pretend("c", {1: truth})])
+        rec = end(m)
+        self.assertEqual(rec["shown"]["text"], truth)
+        f = next(f for f in rec["facts"] if f["kind"] == "not")
+        self.assertEqual((f["value"], f["state"], "in_shown" in f), (None, "clear", False))
+        self.assertEqual(count(m, items)[0]["invented"], 0)
+
+    def test_without_a_second_ear(self):
+        m, items = call(["fifteen percent off and three pages"], Pretend("a", {1: "fifty percent off and three pages"}))
+        f = {x["kind"]: x["state"] for x in end(m)["facts"]}
+        self.assertEqual(f, {"percent": "not_checked", "number": "clear"})
+        got, _ = count(m, items)
+        self.assertEqual((got["silent"], got["silent, but grey"], got["marked"]), (1, 1, 0))             # grey is not a red line
+
+    def test_ear_2_down_then_the_next_one_answers(self):
+        truth = "the price is nine thousand riyals"
+        m, items = call([truth], Pretend("a", {1: "the price is seven thousand riyals"}), Pretend("b", {}, ms=2000), [Pretend("c", {1: truth}, ms=400)])
+        self.assertEqual(kinds(m)[:2], ["line.final", "line.settled"])
+        self.assertEqual(end(m)["state"], "ask")                                                         # one against one stays a question
+        self.assertEqual(count(m, items)[0]["silent"], 0)
+
+    def test_a_fact_waits_while_another_ear_may_still_answer(self):
+        """7,000 sounds like no other number in English. If it turned white when ear 2 is late, the next ear's 9,000 would come too late."""
+        truth = "the price is nine thousand riyals"
+        m, _ = call([truth], Pretend("a", {1: "the price is seven thousand riyals"}), Pretend("b", {1: truth}, ms=9000), [Pretend("c", {1: truth}, ms=400)])
+        states = [x["data"]["line"]["facts"][0]["state"] for x in m if x["type"].startswith(("line", "fact"))]
+        self.assertEqual((states[:3], states[-1], "clear" in states), (["held", "held", "checking"], "ask", False))
+        m, _ = call(["we can't come"], Pretend("a", {1: "we can't come"}), Pretend("b", {}, ms=300))
+        self.assertEqual(end(m)["state"], "not_checked")                                                  # a "not" always needs two ears
+
+    def test_a_late_ear_2_still_counts_for_what_waited(self):
+        t = "fifteen percent off"
+        m, _ = call([t], Pretend("a", {1: t}), Pretend("b", {1: t}, ms=2500))
+        self.assertEqual((kinds(m), end(m)["state"], end(m)["facts"][0]["ears"]), (["line.final", "line.settled", "fact.clear"], "clear", 2))
+        m, _ = call([t], Pretend("a", {1: t}), Pretend("b", {1: t}, ms=9000))
+        self.assertEqual((kinds(m), end(m)["state"]), (["line.final", "line.settled", "fact.not_checked"], "not_checked"))
+
+    def test_a_third_ear_opens_a_clear_fact_again(self):
+        """Ear 2 is slow, the next engine agrees with ear 1, so the price is white. Then ear 2 says something else."""
+        truth, wrong = "fifty percent off", "fifteen percent off"
+        ears = lambda ms: (Pretend("a", {1: wrong}), Pretend("b", {1: truth}, ms=ms), [Pretend("c", {1: wrong}, ms=400)])
+        m, items = call([truth], *ears(2600))
+        states = [x["data"]["line"]["facts"][0]["state"] for x in m if x["type"].startswith(("line", "fact"))]
+        self.assertEqual((states[2], states[-1]), ("clear", "ask"))                                       # they sound alike: two against one is not enough
+        self.assertEqual((count(m, items)[0]["silent"], end(m)["shown"]["text"]), (0, "fifteen percent or fifty percent? off"))
+        m, _ = call([truth], *ears(9000))                                                                 # after 6 s nothing opens by itself any more
+        self.assertEqual(end(m)["state"], "clear")
+        t = "the price is nine thousand riyals"
+        m, _ = call([t], Pretend("a", {1: t}), Pretend("b", {1: "the price is two hundred riyals"}, ms=2600), [Pretend("c", {1: t}, ms=400)])
+        self.assertEqual((kinds(m)[-2:], end(m)["shown"]["text"]), (["fact.checking", "fact.clear"], t))  # not alike: the red line comes, then two against one decides
+
+    def test_the_neighbours_price_never_votes(self):
+        one, two = Pretend("a", {1: "the shop is fifteen thousand", 2: "ok"}), Pretend("b", {1: "the shop is fifty thousand", 2: "ok"}, longer={1: "for ninety days the shop is fifty thousand and thirty percent now"})
+        m, _ = call(["the shop is fifty thousand", "ok"], one, two, [Pretend("c", {1: "the shop is fifty thousand", 2: "ok"})])
+        self.assertEqual({r["value"] for r in end(m)["facts"][0]["readings"]}, {15000, 50000})
+        self.assertEqual(only_the_line("for ninety days the shop is fifty thousand and thirty percent now", ["the shop is fifteen thousand"], "en"), "the shop is fifty thousand")
+
+    def test_a_quiet_check_is_seen_by_nobody(self):
+        t = "the price is nine thousand riyals"
+        m, _ = call([t], Pretend("a", {1: t}, conf={"nine": 0.4}), Pretend("b", {1: t}), [Pretend("c", {1: t})])
+        self.assertNotIn("fact.checking", kinds(m))
+        self.assertEqual((end(m)["state"], end(m)["facts"][0]["ears"]), ("clear", 3))
+
+    def test_numbers_and_time_of_the_messages(self):
+        texts = {n: f"line {n} costs {n * 1000 + 15} dollars" for n in range(1, 6)}
+        wrong = {**texts, 2: "line 2 costs 2050 dollars"}
+        run = lambda: call(list(texts.values()), Pretend("a", wrong), Pretend("b", texts, ms=900), [Pretend("c", texts, ms=1200)])[0]
+        m = run()
+        self.assertEqual([x["seq"] for x in m], list(range(1, len(m) + 1)))
+        self.assertEqual(sorted(x["at_ms"] for x in m), [x["at_ms"] for x in m])
+        self.assertEqual(json.dumps(m), json.dumps(run()))
+        c = read_call(m)
+        self.assertEqual((c.lost, c.repeats, len(c.lines)), (0, 0, 5))
+        self.assertEqual(read_call(m[:3] + m[4:]).lost, 1)
+
+    def test_every_place_covers_its_words(self):
+        m, _ = call(["we need ten days and fifteen percent now"], Pretend("a", {1: "we need days and fifty percent now"}), Pretend("b", {1: "we need ten days and fifteen percent now"}),
+                    [Pretend("c", {1: "we need ten days and fifteen percent now"})])
+        for x in m:
+            rec = x["data"].get("line")
+            for f in rec["facts"] if rec else []:
+                a, b = from_u16(rec["shown"]["text"], f["in_shown"])
+                words = rec["shown"]["text"][a:b]
+                self.assertEqual(words, words.strip())
+                self.assertTrue(words and (a == 0 or rec["shown"]["text"][a - 1] == " ") and (b == len(rec["shown"]["text"]) or rec["shown"]["text"][b] == " "), (rec["shown"]["text"], words))
+
+
+class Judge(unittest.TestCase):
+    def test_places_after_an_emoji(self):
+        text = "ok 👍 خمسة آلاف ريال"
+        a = text.index("خمسة")
+        self.assertEqual(to_u16(text, a, len(text)), [a + 1, len(text) + 1])
+        self.assertEqual(from_u16(text, to_u16(text, a, len(text))), (a, len(text)))
+        with self.assertRaises(KeyError):
+            from_u16(text, [4, 6])                       # in the middle of the emoji
+
+    def test_the_app_may_cut_the_lines_where_it_wants(self):
+        said = [{"clip": "A", "set": "s", "lang": "en", "start_ms": 1000, "end_ms": 2000, "truth": "the price is 500 dollars", "truth_facts": [["amount", 500, "dollar"]]},
+                {"clip": "B", "set": "s", "lang": "en", "start_ms": 2600, "end_ms": 3600, "truth": "in ten days", "truth_facts": [["duration", 10, "day"]]},
+                {"clip": "C", "set": "s", "lang": "en", "start_ms": 9000, "end_ms": 9900, "truth": "not on friday", "truth_facts": [["not", "not", None], ["weekday", "friday", None]]}]
+        rec = lambda i, a, b, t: {"seq": i, "type": "line.settled", "at_ms": b + 900, "data": {"line": {"id": f"them-{i}", "side": "them", "rev": 1, "state": "clear", "start_ms": a, "end_ms": b, "lang": "en",
+                                                                                                    "heard": {"text": t}, "shown": {"text": t}, "facts": []}}}
+        rows, _ = score_rows(read_call([rec(1, 1000, 3500, "the price is 500 dollars in ten days")]), said, BASE)
+        self.assertEqual([(r["clip"], r["heard"]) for r in rows], [("A+B", "the price is 500 dollars in ten days"), ("C", "")])
+        got = bench_score.table(rows, ("lang",))[0]
+        self.assertEqual((got["key facts"], got["right"], got["silent"], got["missing"]), (4, 2, 1, 1))      # the line that never came lost a "not"
+        rows, _ = score_rows(read_call([rec(1, 6000, 7000, "for 900 dollars")]), [], BASE)
+        self.assertEqual((rows[0]["clip"], bench_score.table(rows, ("lang",))[0]["invented"]), ("nothing was said", 1))
+
+    def test_what_stands_opposite(self):
+        read = lambda t, lang: key_facts.read(t, lang)
+        text, other = "we can come friday", "we can't come friday"
+        no = next(f for f in read(other, "en") if f.kind == "not")
+        self.assertEqual(change(text, None, other, no, "en"), ((3, 6), (3, 6, "can't")))
+        self.assertEqual(change(other, no, text, None, "en"), ((3, 8), (3, 8, "can")))
+
+
+class Processes(unittest.TestCase):
+    """A toy engine says how many samples it got; a clip under 200 samples is an error, and every answer costs a cent."""
+    TOY = ("import json,sys,wave\nprint(json.dumps({'ready':True,'engine':'toy','family':'toy','langs':['en'],'settings':{'v':VERSION}}),flush=True)\n"
+           "for l in sys.stdin:\n q=json.loads(l)\n n=wave.open(q['wav']).getnframes()\n"
+           " print(json.dumps({'id':q['id'],'error':'too short','ms':3} if n<200 else {'id':q['id'],'text':f'{n} samples','words':[],'ms':7,'cost_usd':0.01}),flush=True)\n")
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.d = File(folder.name)
+
+    def ear(self, version=1, **more):
+        spec = {"cmd": [sys.executable, "-c", self.TOY.replace("VERSION", str(version))], **{k: v for k, v in more.items() if k in ("nominal_ms", "jobs")}}
+        return Ear("toy", spec, keep=self.d, purse=more.get("purse"))
+
+    def ask(self, ear, *sizes, **more):
+        for n in sizes:
+            with self.assertRaises(Wanted):
+                ear.hear(np.zeros(n), "en")
+        ear.answer_all(**more)
+        return [ear.hear(np.zeros(n), "en") for n in sizes]
+
+    def test_answers_are_kept_and_errors_are_not(self):
+        e = self.ear()
+        self.assertEqual([x.get("text", x.get("error")) for x in self.ask(e, 300, 100)], ["300 samples", "too short"])
+        self.assertEqual((e.asked, e.failed, e.wanted), (2, 1, {}))
+        e = self.ear(nominal_ms=500)
+        got = self.ask(e, 300, 100)[0]
+        self.assertEqual((got["ms"], got["real_ms"], e.asked, e.reused), (500, 7, 1, 1))                   # only the error is asked again
+        e = self.ear(version=2)
+        self.ask(e, 300)
+        self.assertEqual((e.asked, e.reused), (1, 0))                                                      # another version of the engine is another answer
+
+    def test_three_errors_in_a_row_stop_the_run(self):
+        with self.assertRaisesRegex(RuntimeError, "3 errors in a row, last: too short"):
+            self.ask(self.ear(), 100, 101, 102, 103)
+
+    def test_many_processes_give_the_same_answers(self):
+        sizes = range(300, 340)
+        self.assertEqual([x["text"] for x in self.ask(self.ear(jobs=4), *sizes)], [f"{n} samples" for n in sizes])
+
+    def test_the_time_is_over_and_the_next_run_goes_on(self):
+        e = self.ear()
+        with self.assertRaises(TimeOver):
+            self.ask(e, 300, 301, stop_at=0)
+        self.assertEqual((e.asked, len(e.wanted)), (0, 2))
+        self.assertEqual(len(self.ask(self.ear(), 300, 301)), 2)
+
+    def test_the_money_has_two_limits(self):
+        file = self.d / "money.json"
+        e = self.ear(purse=Purse(0.02, file))
+        with self.assertRaises(MoneyOver):
+            self.ask(e, *range(300, 310))
+        self.assertEqual((e.asked, round(e.purse.spent, 2), round(e.purse.day(), 2)), (2, 0.02, 0.02))
+        file.write_text(json.dumps({date.today().isoformat(): 5.0}))                                        # today's sum counts for every run
+        e = self.ear(purse=Purse(1.0, file))
+        with self.assertRaises(MoneyOver):
+            self.ask(e, 320)
+        self.assertEqual(e.asked, 0)
+
+    def test_an_ear_that_dies_says_so(self):
+        for cmd in ("print('{}')", "import sys; print('{\"ready\": true, \"engine\": \"x\", \"settings\": {}}', flush=True); sys.stdin.readline()"):
+            e = Ear("dead", {"cmd": [sys.executable, "-c", cmd]}, keep=self.d)
+            with self.assertRaises(RuntimeError):
+                self.ask(e, 300)
+
+    def test_the_way_collects_its_questions_and_gives_the_same_result(self):
+        """The way with process ears needs a few passes, and ends with the messages it gives when every answer is there from the start."""
+        truth = ["the price is nine thousand riyals", "fifty percent off", "we can't come"]
+        says = {"a": ["the price is seven thousand riyals", "fifteen percent off", "we can come"], "b": truth, "c": [truth[0], "sixty percent off", truth[2]]}
+        ways = lambda *ears: [Path(*tape_of(truth), ears[0], ears[1], [ears[2]])]
+        want = ways(*(Pretend(n, {i: t for i, t in enumerate(says[n], 1)}) for n in "abc"))[0].run()
+        code = ("import json,sys,wave,struct\nsays=" + repr(says) + "[sys.argv[1]]\nprint(json.dumps({'ready':True,'engine':sys.argv[1],'family':'t','langs':['en'],'settings':{}}),flush=True)\n"
+                "for l in sys.stdin:\n q=json.loads(l)\n w=wave.open(q['wav'])\n f=w.readframes(w.getnframes())\n n=max(struct.unpack(f'<{len(f)//2}h',f))\n"
+                " print(json.dumps({'id':q['id'],'text':says[n-1],'words':[],'ms':500}),flush=True)\n")
+        ears = [Ear(n, {"cmd": [sys.executable, "-c", code, n]}, keep=self.d) for n in "abc"]
+        passes = []
+
+        def one_pass():
+            w = ways(*ears)[0]
+            passes.append(w)
+            return w.run()
+        self.assertEqual(json.dumps(complete(ears, one_pass)), json.dumps(want))
+        self.assertEqual((len(passes), [e.asked for e in ears]), (3, [3, 6, 3]))                           # both ears, then the tries; ear 2 hears each doubt once more
+
+
+if __name__ == "__main__":
+    unittest.main()

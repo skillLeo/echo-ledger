@@ -6,7 +6,9 @@ import unittest
 from pathlib import Path
 
 import bench_score
+from bench import middle
 from common import finished, facts_of, sentences
+from compare import compare
 
 
 def row(truth, heard, lang="en", clip="R1", facts=None, condition="clean", set_="reading"):
@@ -45,6 +47,19 @@ class Bench(unittest.TestCase):
             p = Path(d) / "rows.jsonl"
             p.write_text(json.dumps(row("ten days", "ten days", clip="R9", facts=[["duration", 11, "day"]])) + "\n", encoding="utf-8")
             self.assertIn("(these rows would hide facts): 1 ['R9']", bench_score.main([str(p)]))
+
+    def test_two_runs_are_the_same_within_one_point(self):
+        t = lambda **more: [{"lang": "ur", "engine": "x", "condition": "clean", "clips": 200, "key facts": 200, "words wrong %": 10.0, "right": 190, "missing": 5, "silent": 5, "invented": 0, **more}]
+        self.assertEqual(compare(t(), t()), (0.0, []))
+        self.assertEqual(compare(t(), t(right=188, silent=7))[0], 1.0)
+        self.assertGreater(compare(t(), t(right=187, silent=8))[0], 1.0)
+        self.assertGreater(compare(t(), t(**{"words wrong %": 11.1}))[0], 1.0)
+        self.assertEqual(compare(t(), t(clips=199))[0], 100.0)                       # fewer clips is another test, not the same result
+        self.assertEqual(compare(t(), t() + t(lang="en"))[0], 100.0)
+
+    def test_middle_and_95_of_100(self):
+        self.assertEqual([middle(list(range(1, 101)), s) for s in (0.5, 0.95, 1.0)], [50, 95, 100])
+        self.assertEqual([middle([7]), middle([None, 3, 1]), middle([])], [7, 1, None])
 
     def test_a_stopped_run_leaves_no_half_clip(self):
         with tempfile.TemporaryDirectory() as d:

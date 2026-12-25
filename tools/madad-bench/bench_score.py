@@ -6,13 +6,26 @@ from __future__ import annotations
 import json, sys
 from pathlib import Path
 from collections import defaultdict
-from common import key_facts, facts_of
+from common import CLEAN_ONLY, key_facts, facts_of
 import score as starter
 
 def verdict(silent: int, facts: int) -> str:
     """The shared gate (score.passed), in words that cannot be read as a claim about people's voices."""
     say = starter.passed({"key facts": facts, "silent": silent})
     return {"PASS": "inside 1 in 100", "FAIL": "outside 1 in 100"}.get(say, f"not proven ({facts} facts)")
+
+
+def one(r: dict) -> dict[str, int]:
+    """The counts of one row. The hand-written facts decide what was said, also where the reader misreads the truth. A wrong fact under a
+    grey "Not checked" stays silent (a system that checks nothing must not pass), "grey" only says how many of the silent ones they are."""
+    lang, real = r["lang"], None
+    if facts_of(r["truth"], r["lang"]) != r["truth_facts"]:
+        real = [key_facts.Fact(k, v, u) for k, v, u in r["truth_facts"]]
+    got = starter.facts_score(r["truth"], r["heard"], r.get("marked", []), lang, real)
+    if r.get("not checked"):
+        both = starter.facts_score(r["truth"], r["heard"], r.get("marked", []) + r["not checked"], lang, real)
+        got["grey"] = got["silent"] - both["silent"]
+    return got
 
 
 def table(rows: list[dict], keys: tuple[str, ...]) -> list[dict]:
@@ -23,12 +36,13 @@ def table(rows: list[dict], keys: tuple[str, ...]) -> list[dict]:
     for g, rs in sorted(groups.items()):
         lang = rs[0]["lang"]
         w = [starter.words_wrong(r["truth"], r["heard"], lang) for r in rs]
-        f = defaultdict(int)
+        f, path = defaultdict(int), any("not checked" in r for r in rs)
         for r in rs:
-            for k, v in starter.facts_score(r["truth"], r["heard"], r.get("marked", []), lang).items():
+            for k, v in one(r).items():
                 f[k] += v
         out.append({**dict(zip(keys, g)), "clips": len(rs), "words wrong %": round(100 * sum(x for x, _ in w) / max(1, sum(y for _, y in w)), 1),
-                    "key facts": f["facts"], "right": f["right"], "missing": f["missing"], "silent": f["silent"], "invented": f["invented"],
+                    "key facts": f["facts"], "right": f["right"], **({"right but marked": f["right but marked"], "marked": f["marked"]} if path else {}),
+                    "missing": f["missing"], "silent": f["silent"], **({"silent, but grey": f["grey"]} if path else {}), "invented": f["invented"],
                     "silent worst case %": round(100 * starter.worst_case(f["silent"], f["facts"]), 2), "1 in 100": verdict(f["silent"], f["facts"]),
                     "ms per clip (middle)": starter.middle([r.get("proc_ms") for r in rs])})
     return out
@@ -53,6 +67,11 @@ def pairs_swaps(rows: list[dict]) -> list[dict]:
     return [{"lang": k[0], "engine": k[1], "condition": k[2], **v} for k, v in sorted(out.items())]
 
 
+def compared(rows: list[dict]) -> list[dict]:
+    """Sounds are compared with the same voices only."""
+    return [r for r in rows if (r.get("family"), r.get("voice")) not in CLEAN_ONLY]
+
+
 def md(rows: list[dict]) -> str:
     if not rows:
         return "(none)\n"
@@ -71,15 +90,17 @@ def main(paths: list[str]) -> str:
         r["condition"] = f"{order.get(r['condition'], 9)} {r['condition']}"
     out = "Computer voices: for finding bugs, never a claim. Engine alone: every wrong fact is silent (no red line yet).\n\n"
     out += f"Truth facts the reader misread (these rows would hide facts): {len(misread)} {misread[:10]}\n\n"
-    out += "## By language, engine and sound\n\n" + md(table(rows, ("lang", "engine", "condition")))
+    out += "## By language, engine and sound\n\n" + md(table(compared(rows), ("lang", "engine", "condition")))
+    left = sorted({f"{r['family']} {r['voice']}" for r in rows} - {f"{r['family']} {r['voice']}" for r in compared(rows)})
+    out += f"\nNot in the table above, only in its own row below, because it was heard on clean sound only: {', '.join(left)}\n" if left else ""
     out += "\n## Every voice alone, clean sound (a bad voice shows here: its mistakes are not the engine's)\n\n" + md(table([r for r in rows if r["condition"].endswith("clean")], ("lang", "engine", "family", "voice")))
-    out += "\n## Sound-alike pairs: right number, or the partner's number\n\n" + md(pairs_swaps(rows))
+    out += "\n## Sound-alike pairs: right number, or the partner's number\n\n" + md(pairs_swaps(compared(rows)))
     return out
 
 
 def tables(paths: list[str]) -> dict:
     rows = [json.loads(x) for p in paths for x in Path(p).read_text(encoding="utf-8").splitlines() if x.strip()]
-    return {"by_condition": table(rows, ("lang", "engine", "condition")), "pairs": pairs_swaps(rows)}
+    return {"by_condition": table(compared(rows), ("lang", "engine", "condition")), "voices": table(rows, ("lang", "engine", "condition", "family", "voice")), "pairs": pairs_swaps(compared(rows))}
 
 
 if __name__ == "__main__":

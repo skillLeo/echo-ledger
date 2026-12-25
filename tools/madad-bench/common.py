@@ -23,6 +23,10 @@ sys.path.insert(0, str(STARTER))
 import key_facts  # noqa: E402  (starter)
 
 LANGS = ("ar", "ur", "en")
+# Voices that are heard on clean sound only. eSpeak's Urdu says the right phonemes, but Whisper gets about 100 of 100 words wrong with it (19
+# with the Urdu Matcha voice). It keeps its own row in every table, so nobody can say it was hidden, and it is left out where sounds are compared:
+# six more sounds of it would cost hours and tell nothing.
+CLEAN_ONLY = {("espeak", "ur+m3"), ("espeak", "ur+f2")}
 
 
 def facts_of(text: str, lang: str) -> list[list]:

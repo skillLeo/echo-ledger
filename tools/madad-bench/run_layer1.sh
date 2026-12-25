@@ -20,8 +20,7 @@ cd "$HERE"
   "$PY" speak.py espeak
   if command -v "${MADAD_PIPER:-piper}" >/dev/null 2>&1; then "$PY" speak.py piper --lang en; fi
   "$PY" degrade.py
-  nice -n 10 "$PY" hear.py --engine whisper-large-v3-mlx --out "$RUN" ${=LAYER1_ARGS:-}
-  "$PY" bench_score.py --json "$RUN/table.json" "$RUN/rows.jsonl" > "$RUN/table.md"
+  "$PY" one_model.py "$PY" bench.py --engines whisper-large-v3-mlx --out "$RUN" ${=LAYER1_ARGS:-} > /dev/null
   PREV="$(ls -d "$W"/runs/layer1-* 2>/dev/null | grep -v "$STAMP" | tail -1 || true)"
   if [ -n "$PREV" ] && [ -f "$PREV/table.json" ]; then "$PY" compare.py "$PREV/table.json" "$RUN/table.json" || echo "DIFFERENT FROM $PREV"; fi
   echo "end $(date '+%Y-%m-%d %H:%M:%S')"
