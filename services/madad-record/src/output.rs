@@ -3,8 +3,10 @@
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::input::{Command, HeardWord};
+use crate::json;
 use crate::record::{Fact, Side};
 
 /// In the order they must leave.
@@ -27,7 +29,18 @@ pub struct Message {
 impl Message {
     /// The same message for a web page: a private card without its `vars` and `proof` (section 6.1).
     pub fn for_web(&self) -> Message {
-        todo!()
+        // Inside a text the quotes are written `\"`, so only the field itself looks like this.
+        if !matches!(self.kind, "check.card" | "call.snapshot") || !self.json.contains(r#""private":true"#) {
+            return self.clone();
+        }
+        let hidden = serde_json::from_str::<Value>(&self.json).ok().map(|mut message| {
+            if let Some(card) = message.pointer_mut("/data/card").and_then(Value::as_object_mut) {
+                card.retain(|field, _| matches!(field.as_str(), "id" | "check" | "level" | "title_key" | "private"));
+            }
+            json::write(&message)
+        });
+        // A message of our own can always be read again. If not, the page gets nothing of it.
+        Message { json: hidden.unwrap_or_else(|| "{}".to_string()).into(), ..self.clone() }
     }
 }
 
