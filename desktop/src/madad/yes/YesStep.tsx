@@ -22,7 +22,7 @@ export interface YesStepProps {
 export function YesStep({ lang, step, theirLanguage, onYes, onNo, onNotYet, onAskAgain }: YesStepProps) {
   const title = useId();
   const head = useRef<HTMLHeadingElement>(null);
-  const { kind, answers, refused } = step;
+  const { kind, answers, refused, stopped, why } = step;
   const w = (key: WordKey) => word(key, lang);
   // The button that was pressed is gone then: the keyboard goes on from the heading.
   const before = useRef(refused);
@@ -35,7 +35,7 @@ export function YesStep({ lang, step, theirLanguage, onYes, onNo, onNotYet, onAs
       <div className="mdy-head" role="status">
         <FrameIcon name={refused ? "close" : "start"} />
         <h3 id={title} ref={head} tabIndex={-1}>{w(`yes.${refused ? "refused" : "none"}.${kind}`)}</h3>
-        <p className="mdy-quiet">{w(refused ? "yes.refused.more" : "yes.first")}</p>
+        <p className="mdy-quiet">{w(!refused ? "yes.first" : stopped ? `yes.stopped.${kind}` : "yes.refused.more")}</p>
       </div>
       {refused ? (
         <div className="mdy-acts"><Act look="outlined" onPress={onAskAgain}>{w("yes.again")}</Act></div>
@@ -43,6 +43,8 @@ export function YesStep({ lang, step, theirLanguage, onYes, onNo, onNotYet, onAs
         <div className="mdy-parts">
           <Notice lang={lang} kind={kind} theirLanguage={theirLanguage} />
           <div className="mdy-ask">
+            {/* The reason is the core's own sentence: in the app's language where it has one, else in English. */}
+            {why && <div className="mdy-why" role="alert"><strong>{w("yes.failed")}</strong><p dir="auto">{why}</p></div>}
             {answers.map(({ question, yes }) => {
               const asked = w(`yes.question.${question}`);
               const one = answers.length === 1;

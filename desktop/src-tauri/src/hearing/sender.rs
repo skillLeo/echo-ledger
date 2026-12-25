@@ -504,7 +504,11 @@ impl Task {
                     Some(piece) => self.take_in(piece),
                     None => return Served::Stopped,
                 },
-                Ok(()) = self.wanted.changed(), if self.ready => ticket_at = Instant::now(),
+                Ok(()) = self.wanted.changed(), if self.ready => {
+                    if self.is_outdated() {
+                        ticket_at = Instant::now();
+                    }
+                }
                 () = sleep_until(ticket_at), if ticket.is_none() => {
                     let wanted = *self.wanted.borrow();
                     ticket = Some(((self.tickets)(), wanted));
@@ -523,8 +527,9 @@ impl Task {
                             // One that was asked for too early is no loss: the relay takes the newest.
                             if self.is_outdated() { now } else { renew_at }
                         }
-                        // The ticket that is there is still good. Before its end it is asked for once more.
-                        Err(NoTicket::Never) if now < renew_at => renew_at,
+                        // The ticket that is there is still good. Before its end it is asked for once more, and at once when
+                        // something else again was wanted meanwhile.
+                        Err(NoTicket::Never) if now < renew_at => if wanted != *self.wanted.borrow() { now } else { renew_at },
                         Err(NoTicket::Never) => return Served::Refused,
                         Err(NoTicket::NotYet | NoTicket::Later) => now + self.policy.connection.refresh_retry,
                     };

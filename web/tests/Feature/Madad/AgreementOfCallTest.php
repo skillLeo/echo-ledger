@@ -68,6 +68,13 @@ it('says that it was taken back, until both sides say yes again', function (): v
     ($this->ask)()->assertOk()->assertJsonPath('data.agreement', $again->id)->assertJsonPath('data.taken_back', false);
 });
 
+it('names the one that stands when one yes changed two agreements and the other one was taken back', function (): void {
+    [$website, $logo] = [($this->agreed)('08:01'), ($this->agreed)('08:01', ['version' => 4])];
+    ($this->ask)()->assertOk()->assertJsonPath('data.agreement', $logo->id);
+    ProjectFacts::of($this->w['client']->id, (int) $this->device->workspace_id, (int) $this->device->user_id)->takeBack($logo->id);
+    ($this->ask)()->assertOk()->assertJsonPath('data.agreement', $website->id)->assertJsonPath('data.taken_back', false);
+});
+
 it('finds it in the file that was chosen for the call while the call is not filed yet', function (): void {
     ($this->choose)($this->w['client']);
     $this->call->forceFill(['client_id' => null])->saveQuietly();

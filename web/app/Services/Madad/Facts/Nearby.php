@@ -27,13 +27,14 @@ final class Nearby
      * riyals and at least three pages".
      *
      * @param  string|array{0: int|null, 1: int|null}  $where
+     * @param  list<array{0: int, 1: int}>  $not  places that do not count
      */
-    public static function stands(string $list, Span $here, string|array $where): bool
+    public static function stands(string $list, Span $here, string|array $where, array $not = []): bool
     {
         $line = $here->line;
         $area = in_array($where, ['clause', 'before'], true) ? $here->clause() : $here->sentence(PHP_INT_MAX);
         foreach (self::free($list, $line) as [$from, $to]) {
-            if (! $area->holds($from, $to)) {
+            if (! $area->holds($from, $to) || self::isInside($from, $to, $not)) {
                 continue;
             }
             $stands = match (true) {
@@ -192,6 +193,12 @@ final class Nearby
      */
     public static function free(string $list, Line $line): array
     {
+        return $line->once("free {$list}", static fn (): array => self::findFree($list, $line));
+    }
+
+    /** @return list<array{0: int, 1: int}> */
+    private static function findFree(string $list, Line $line): array
+    {
         $harmless = Words::spans('harmless', $line->text, $line->lang());
         $numbers = array_map(static fn (Fact $fact): array => [$fact->start, $fact->end], array_filter($line->facts(), static fn (Fact $fact): bool => in_array($fact->kind, ['amount', 'number', 'percent'], true)));
         $spans = [...Words::spans($list, $line->text, $line->lang()), ...($list === 'elsewhere' ? Others::spans($line) : []), ...($list === 'past' ? Verbs::were($line) : []), ...($list === 'condition' ? Verbs::conditions($line) : [])];
@@ -236,14 +243,28 @@ final class Nearby
     public static function nots(Span $here, array $free = []): array
     {
         [$line, $clause] = [$here->line, $here->clause()];
+
+        return array_values(array_filter($line->once('nots', static fn (): array => self::allNots($line)),
+            static fn (array $not): bool => $clause->holds($not[0], $not[1]) && ! self::isInside($not[0], $not[1], $free, touching: true)));
+    }
+
+    /** @return list<array{0: int, 1: int}> */
+    private static function allNots(Line $line): array
+    {
         $lang = $line->lang();
-        array_push($free, ...Answers::yes($line->text, $lang), ...Words::spans('harmless', $line->text, $lang), ...Words::spans('tags', $line->text, $lang));
         $nots = array_map(static fn (Fact $fact): array => [$fact->start, $fact->end], array_values(array_filter($line->facts(), static fn (Fact $fact): bool => $fact->kind === 'not')));
         foreach (Words::spans('not_words', $line->text, $lang) as $not) {
-            $nots = self::isInside($not[0], $not[1], $nots, touching: true) ? $nots : [...$nots, $not];
+            if (! self::isInside($not[0], $not[1], $nots, touching: true)) {
+                $nots[] = $not;
+            }
+        }
+        // "أول ما نوقع" is "as soon as we sign", and what «غير» says is known by its phrase: "غير الضريبة", "غير شامل".
+        $free = Answers::yes($line->text, $lang);
+        foreach (['harmless', 'tags', 'no_not', 'un_words'] as $list) {
+            array_push($free, ...Words::spans($list, $line->text, $lang));
         }
 
-        return array_values(array_filter($nots, static fn (array $not): bool => $clause->holds($not[0], $not[1]) && ! self::isInside($not[0], $not[1], $free, touching: true)));
+        return array_values(array_filter($nots, static fn (array $not): bool => ! self::isInside($not[0], $not[1], $free, touching: true)));
     }
 
     /**
@@ -269,9 +290,13 @@ final class Nearby
     private static function isForAnother(Line $line, int $from, int $to, Span $here): bool
     {
         $not = self::word($line, $from, $to);
-        $isBehind = ! isset(Book::for('en')->not[$not]) && ! isset(Book::for('ar')->not[$not]);
+        $isBehind = ! Book::for('en')->has('not', $not) && ! Book::for('ar')->has('not', $not);
         foreach ($line->facts() as $value) {
             $isBeside = $isBehind ? $value->end <= $from && self::words($line, $value->end, $from) === 0 : $value->start >= $to && self::words($line, $to, $value->start) === 0;
+            // "آدھا کل نہیں ہوگا": the day belongs to the half, and the "not" to both.
+            if ($isBeside && $isBehind && in_array($value->kind, ['day', 'weekday'], true) && $value->start >= $here->to && self::words($line, $here->to, $value->start) === 0) {
+                return false;
+            }
             if ($isBeside && ! in_array($value->kind, ['not', 'per'], true)) {
                 return ! $here->touches($value->start, $value->end);
             }
@@ -337,7 +362,7 @@ final class Nearby
         foreach (self::free('first', $line) as [$from, $to]) {
             $next = Text::tokens(mb_substr($line->text, $to, $clause->to - $to, 'UTF-8'), $lang);
             // "The first instalment is 4,000": a part of the money, no time.
-            $isTime = ! in_array(Book::for($lang)->at('duration', $next, 0)[0] ?? 'installment', ['installment'], true)
+            $isTime = ($next !== [] && ! in_array(Book::for($lang)->at('duration', $next, 0)[0] ?? 'installment', ['installment'], true))
                 || array_filter($line->facts(), static fn (Fact $fact): bool => $fact->kind === 'duration' && $fact->unit !== 'installment' && $fact->start >= $to && self::words($line, $to, $fact->start) === 0) !== [];
             if ($clause->holds($from, $to) && $isTime) {
                 return true;
@@ -350,29 +375,31 @@ final class Nearby
     /** @return array{0: int, 1: int}|null */
     public static function wordBefore(Span $area, int $at): ?array
     {
-        $tokens = Text::tokens(mb_substr($area->line->text, $area->from, max(0, $at - $area->from), 'UTF-8'), $area->line->lang());
-
-        return $tokens === [] ? null : [$area->from + end($tokens)->start, $area->from + end($tokens)->end];
+        return $area->line->between($area->from, $at)[2];
     }
 
     /** @return array{0: int, 1: int}|null */
     public static function wordAfter(Span $area, int $at): ?array
     {
-        $token = Text::tokens(mb_substr($area->line->text, $at, max(0, $area->to - $at), 'UTF-8'), $area->line->lang())[0] ?? null;
-
-        return $token === null ? null : [$at + $token->start, $at + $token->end];
+        return $area->line->between($at, $area->to)[1];
     }
 
     /** @param  list<array{0: int, 1: int}>  $spans */
     public static function isInside(int $from, int $to, array $spans, bool $touching = false): bool
     {
-        return array_filter($spans, static fn (array $span): bool => $touching ? $from < $span[1] && $to > $span[0] : $from >= $span[0] && $to <= $span[1]) !== [];
+        foreach ($spans as $span) {
+            if ($touching ? $from < $span[1] && $to > $span[0] : $from >= $span[0] && $to <= $span[1]) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /** How many words stand between two places of the line. */
     public static function words(Line $line, int $from, int $to): int
     {
-        return count(Text::tokens(mb_substr($line->text, $from, max(0, $to - $from), 'UTF-8'), $line->lang()));
+        return $line->between($from, $to)[0];
     }
 
     /**

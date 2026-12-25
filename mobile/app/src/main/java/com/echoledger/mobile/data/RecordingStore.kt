@@ -251,7 +251,11 @@ class RecordingStore(context: Context, private val cipher: RecordingCipher) {
     fun delete(id: String, uploaded: Boolean = false) {
         encryptedFile(id).delete()
         metaFile(id).delete()
-        if (!uploaded) RecordingShots.forget(app, id)
+        if (!uploaded) {
+            RecordingShots.forget(app, id)
+            // Its call may still have results on their way.
+            com.echoledger.mobile.recording.RecordingService.deleted(id)
+        }
         announceChange()
     }
 
