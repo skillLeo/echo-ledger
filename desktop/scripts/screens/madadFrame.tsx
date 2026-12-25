@@ -58,6 +58,7 @@ const MINE = {
 
 const story = params.has("story") ? readStory((window as unknown as { __story: CallEvent[] }).__story, Number(params.get("story"))) : null;
 const nothing = () => {};
+const MOMENTS = { before: "before", live: "live", paused: "paused", after: "after", ended: "after" } as const;
 const ACTIONS: StripActions = params.get("actions") === "0" ? NO_ACTIONS : { onNotImportant: nothing, onPick: nothing, onDay: nothing, onHearAgain: nothing, onHear: nothing, onOpen: nothing, onAnother: nothing, onCopy: nothing, onAsk: nothing, onMissed: nothing };
 /** The other side as the call names it. */
 const other = story?.state.sides.them.name ?? FILE[lang].them;
@@ -133,7 +134,7 @@ function PlainMiddle({ choices, onSplit }: MiddleProps) {
 }
 
 function WindowBoard() {
-  const moment = /^(after|ended)$/.test(story?.state.state ?? "") ? "after" : pick<Moment>("moment", ["live", "before", "paused", "after"]);
+  const moment = story ? MOMENTS[story.state.state] : pick<Moment>("moment", ["live", "before", "paused", "after"]);
   const [choices, setChoices] = useState(() => asChoices({ ...NORMAL, layout: pick<Layout>("layout", ["split", "column", "focus"]), letters: Number(params.get("letters")) || null, panel: params.get("panel") !== "0", check: params.get("check") !== "0", say: params.get("say") !== "0" }));
   const [level, setLevel] = useState<Level>(() => (params.has("level") ? pick<Level>("level", ["needed", "captions", "every_line"]) : story?.state.level ?? "needed"));
   const [core, setCore] = useState({ hidden: true, onTop: false });
@@ -167,7 +168,7 @@ function WindowBoard() {
         <AdjustPanel {...as} lang={lang} captionLang={story?.state.sides.me.lang ?? lang} choices={choices} onChange={change} onSideView={works ? () => {} : null}
           hidden={works ? { on: core.hidden, set: (hidden) => setCore({ ...core, hidden }) } : null} onTop={works ? { on: core.onTop, set: (onTop) => setCore({ ...core, onTop }) } : null} />
       )}>
-      {inCall ? (size) => (story ? <LineStoreProvider value={story.store}><StoryMiddle story={story} stacked={size.stacked} choices={choices} onSplit={(split) => change({ split })} /></LineStoreProvider> : <PlainMiddle choices={choices} onSplit={(split) => change({ split })} />) : pages ? (size) => pageOf(size.strip) : <div className="plain-middle" data-testid="middle" />}
+      {inCall || story ? (size) => (story ? <LineStoreProvider value={story.store}><StoryMiddle story={story} stacked={size.stacked} choices={choices} onSplit={(split) => change({ split })} /></LineStoreProvider> : <PlainMiddle choices={choices} onSplit={(split) => change({ split })} />) : pages ? (size) => pageOf(size.strip) : <div className="plain-middle" data-testid="middle" />}
     </FrameView>
   );
 }
