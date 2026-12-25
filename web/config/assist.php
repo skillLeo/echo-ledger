@@ -188,7 +188,7 @@ return [
         ],
         'openai/gpt-oss-120b' => [
             'provider' => 'groq', 'first_token_timeout_ms' => 2000,
-            'price' => ['input' => 0.15, 'cache_write' => 0.15, 'cache_read' => 0.15, 'output' => 0.60],
+            'price' => ['input' => 0.33, 'cache_write' => 0.33, 'cache_read' => 0.17, 'output' => 0.71],
             'options' => ['reasoning_effort' => 'low'],
             'thinking' => ['medium' => ['reasoning_effort' => 'medium'], 'more' => ['reasoning_effort' => 'high']],
         ],
