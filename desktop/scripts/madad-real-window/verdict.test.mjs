@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { answer, endAll, now, smoke, stands as stoodTimes } from "./smoke.mjs";
-import { arrived, busy, call, callWindow, clock, FIRST, heldStill, killed, moments, shared, smaller, standing, typing } from "./verdict.mjs";
+import { arrived, busy, call, callWindow, clock, FIRST, heldStill, killed, moments, narrow, shared, smaller, standing, typing } from "./verdict.mjs";
 
 /** The app started at 0, its recording at 1000, its window was open at 1400, and it was done at 9000. */
 const lines = [
@@ -165,6 +165,36 @@ test("smaller: a screen that did not change, and a window that never had to move
   assert.equal(smaller(stands((t) => ({ place: [0, 0], display: t < 10_500 ? [0, 0, 1920, 1080] : [0, 0, 1280, 720] })), 10_500).result, "not measured");
 });
 
+test("narrow: all of it in the window, or what was not", () => {
+  const page = { lines: 5, wide: 430, high: 310, beyond: false, cut: 0, newest: true };
+  const small = { place: [80, 60], size: [860, 620], display: [0, 0, 1024, 768], scale: 1, page };
+  const look = (change = () => ({})) => narrow(stands((t) => ({ ...small, ...change(t) })), { letters: 200, picture: "narrow.png" });
+  assert.equal(look().result, "passed");
+  assert.match(look().words, /1024 wide.*all 17 times; to look at: narrow\.png$/);
+  // The first 3 s are the page's own, and a screen with more dots counts the same.
+  assert.equal(look((t) => (t < 5_000 ? { page: { ...page, cut: 2 } } : {})).result, "passed");
+  assert.equal(look(() => ({ place: [160, 120], size: [1720, 1240], display: [0, 0, 2048, 1536], scale: 2 })).result, "passed");
+  for (const [wrong, words] of [[{ cut: 1 }, /a line was cut off/], [{ beyond: true }, /moved sideways/], [{ newest: false }, /newest line was not/]]) {
+    const run = look((t) => (t > 19_000 ? { page: { ...page, ...wrong } } : {}));
+    assert.equal(run.result, "FAILED");
+    assert.match(run.words, words);
+    assert.match(run.words, /2 of 17 times/);
+  }
+  assert.match(look(() => ({ place: [200, 60] })).words, /partly outside the screen/);
+});
+
+test("narrow: ordinary letters, a wide screen, no line and an older build prove nothing", () => {
+  const page = { lines: 5, wide: 430, high: 310, beyond: false, cut: 0, newest: true };
+  const small = { place: [80, 60], size: [860, 620], display: [0, 0, 1024, 768], scale: 1, page };
+  const asked = { letters: 200, picture: null };
+  for (const change of [{ page: { ...page, wide: 860 } }, { display: [0, 0, 1920, 1080] }, { page: { ...page, lines: 0 } }, { page: null }]) {
+    assert.equal(narrow(stands(() => ({ ...small, ...change })), asked).result, "not measured", JSON.stringify(change));
+  }
+  const older = narrow(stands(() => ({ ...small, page: { lines: 5, wide: 430, beyond: false } })), asked);
+  assert.equal(older.result, "FAILED", "a page that does not say it is no pass");
+  assert.equal(narrow(good, asked).result, "not measured");
+});
+
 test("busy: only a build that knows the longer limits counts", () => {
   assert.equal(busy(good, { workers: 8, slow: 4 }).result, "not measured");
   const slow = { code: 0, lines: [{ at: 1, text: "  every limit is 4 times as long: this computer is kept busy on purpose" }, ...lines] };
@@ -190,7 +220,7 @@ test("shared: a picture without the control window is none", () => {
 });
 
 test("the app without --stands runs its own test, and that is no pass for these", () => {
-  for (const run of [killed(good, 5_000), smaller(good, 5_000)]) assert.match(run.words, /does not keep its window open/);
+  for (const run of [killed(good, 5_000), smaller(good, 5_000), narrow(good, {})]) assert.match(run.words, /does not keep its window open/);
 });
 
 /** A program that says what the app would, one line every 50 ms. `forever`: it does not end by itself. */

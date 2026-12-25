@@ -2,25 +2,26 @@
 // GitHub's, its own test of the call window running (smoke.mjs), and this script doing to the computer what a person or bad
 // luck would. MQ-06a's tests (../madad-window-tests) look at the page in a browser; these look at the app.
 //
-//   node run.mjs --app <EchoLedger Test.app | echoledger-test.exe> --out <folder> [--only plain,typing,clock,killed,screen,busy,shared]
+//   node run.mjs --app <EchoLedger Test.app | echoledger-test.exe> --out <folder> [--only plain,typing,clock,killed,screen,narrow,busy,shared]
 //
 // - plain   nothing is done to it: tests 1, 2, 11 (the flag) and 13 (the keyboard) as the app itself measures them
 // - typing  test 13: somebody types into another program during all of it, and every number has to arrive
 // - clock   test 14: the computer's clock is put an hour on and back during the recording
 // - killed  test 2: the process that draws the page is ended, and every line has to come back
 // - screen  test 4: the screen gets smaller while the window stands in its far corner
+// - narrow  test 9: a screen 1024 wide and letters at 200%, with a picture of the window and its made-up lines to look at
 // - busy    test 12: every processor is kept busy
 // - shared  test 11: the whole screen is shared, and nobody sees a window that says it is left out
 //
 // Made-up sound only, no account and no call. It types, changes the clock and the screen's size, and counts the screen's colours
-// in memory (screen-mac.swift, screen-windows.ps1), so it runs on a machine of GitHub's and nowhere else. Plain Node, no packages.
+// in memory (screen-mac.swift, screen-windows.ps1), so it runs on a machine of GitHub's and nowhere else. Only the call window's own place is ever kept as a picture (narrow). Plain Node, no packages.
 import { execFileSync, spawn } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { availableParallelism, release } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { answer, endAll, now, sleep, smoke, stands } from "./smoke.mjs";
-import { app as appHeld, busy, clock, killed, OPEN, shared, smaller, typing } from "./verdict.mjs";
+import { app as appHeld, busy, clock, killed, narrow, OPEN, shared, smaller, standing, typing } from "./verdict.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const mac = process.platform === "darwin";
@@ -29,7 +30,7 @@ if (process.env.GITHUB_ACTIONS !== "true" || process.env.RUNNER_ENVIRONMENT !== 
   process.exit(2);
 }
 
-const options = { only: "plain,typing,clock,killed,screen,busy,shared" };
+const options = { only: "plain,typing,clock,killed,screen,narrow,busy,shared" };
 for (let i = 2; i < process.argv.length; i += 2) options[process.argv[i].replace(/^--/, "")] = process.argv[i + 1];
 const out = resolve(options.out);
 mkdirSync(out, { recursive: true });
@@ -117,6 +118,22 @@ function screen(what, ...values) {
   return answer(run(screenTool, [what, ...values.map(String)]));
 }
 
+/** A picture of the place where the call window stands, and of nothing else. Null when it was not taken; why is in the log. */
+function picture(pid, { place: [x, y], size: [wide, high], scale = 1 }, name) {
+  const to = join(out, name);
+  try {
+    if (mac) run("screencapture", ["-x", `-R${[x, y, wide, high].map((n) => Math.round(n / scale)).join(",")}`, to]);
+    else powershell("-File", join(here, "screen-windows.ps1"), "-Picture", String(pid), "-To", to);
+    return existsSync(to) ? name : null;
+  } catch (error) {
+    console.log(`  no picture: ${error.message}`);
+    return null;
+  }
+}
+
+/** The sizes this screen has that are no smaller than the smallest one we promise, from small to large. */
+const sizes = () => screen("modes").filter(([wide, high]) => wide >= 1024 && high >= 700).sort((a, b) => a[0] * a[1] - b[0] * b[1]);
+
 /** The window goes to the far corner of the screen. Its own program sees that as somebody dragging it. */
 function toCorner(pid) {
   if (!mac) return void screen("corner", pid);
@@ -149,10 +166,10 @@ const tests = {
   },
 
   async screen() {
-    const sizes = screen("modes").filter(([wide, high]) => wide >= 1024 && high >= 700).sort((a, b) => a[0] * a[1] - b[0] * b[1]);
-    const small = sizes[0];
-    const large = sizes.findLast(([wide, high]) => wide > small[0] && high > small[1]);
-    if (!large) return { result: "not measured", words: `this screen has no two sizes to go between (${sizes.map((s) => s.join("×")).join(", ") || "none"})` };
+    const all = sizes();
+    const small = all[0];
+    const large = all.findLast(([wide, high]) => wide > small[0] && high > small[1]);
+    if (!large) return { result: "not measured", words: `this screen has no two sizes to go between (${all.map((s) => s.join("×")).join(", ") || "none"})` };
     screen("set", ...large);
     await sleep(2000);
     const call = smoke(program, ["--stands", "30"]);
@@ -165,6 +182,23 @@ const tests = {
         screen("set", ...small);
       }
       return smaller(await call.ended, at);
+    } finally {
+      screen("set", ...large);
+    }
+  },
+
+  async narrow() {
+    const all = sizes();
+    const [small, large] = [all.find(([wide]) => wide === 1024), all.at(-1)];
+    if (!small) return { result: "not measured", words: `this screen cannot be 1024 wide (${all.map((s) => s.join("×")).join(", ") || "none"})` };
+    screen("set", ...small);
+    try {
+      await sleep(2000);
+      const letters = 200;
+      // Eight kinds of lines, one every 2 s: all of them have stood in it.
+      const call = smoke(program, ["--stands", "24", "--letters", String(letters), "--seen"]);
+      const taken = (await stands(call, 17)) ? picture(call.pid, standing(call.lines).at(-1), "narrow.png") : null;
+      return narrow(await call.ended, { letters, picture: taken });
     } finally {
       screen("set", ...large);
     }

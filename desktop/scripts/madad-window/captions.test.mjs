@@ -1,7 +1,6 @@
 // The captions of the stand-in server, without the app: the server runs as the long run starts it, and this test is the app.
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -95,14 +94,14 @@ test("two streams of one side that hear the same sound say the same sentences", 
   const token = async () => (await ask("POST", "stt/token", { channels: ["client"] }))[1].grants[0];
   const [old, young] = [await stream(await token()), await stream(await token())];
   // At the pace of a call a run ends in both within a moment. Here the pieces come faster, so each piece is heard by both first.
-  for (const [i, piece] of sound(20).entries()) {
+  for (const [i, piece] of sound(40).entries()) {
     old.socket.send(piece);
     young.socket.send(piece);
     if (i % 4 === 0) await new Promise((go) => setTimeout(go, 1));
   }
   await Promise.all([old.end(), young.end()]);
   const [first, second] = [old, young].map((one) => numbersIn(one.tokens("original")));
-  assert.ok(first.length >= 3);
+  assert.ok(first.length >= 5, `${first.length} sentences in 40 s`);
   assert.deepEqual(second, first);
   assert.equal(old.tokens("translation"), "", "nobody asked for a translation");
 });

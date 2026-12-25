@@ -120,6 +120,32 @@ export function smaller(run, at) {
   return passed(`the screen went ${screen} with the window in its far corner: it stood wholly on it all ${after.length} times after 5 s`);
 }
 
+/**
+ * Window test 9: a screen 1024 wide and letters twice as large. The page has to be drawn that large (it then counts half as many
+ * points as the window has), and from 3 s on nothing of it may stand outside: no line, no page to scroll sideways, and the end of
+ * the newest line is always there. How it looks is judged by a person, from `picture`.
+ */
+export function narrow(run, { letters, picture }) {
+  const { wrong, seen } = stood(run);
+  if (wrong) return wrong;
+  const settled = seen.filter((one) => one.page?.lines && one.at >= seen[0].at + 3_000);
+  if (!settled.length) return unmeasured("no line stood in the window");
+  const width = ({ size: [wide], scale = 1 }) => wide / scale;
+  const [screen] = settled.map(({ display: [, , wide], scale = 1 }) => wide / scale);
+  if (screen > 1100) return unmeasured(`the screen was ${screen} wide, not 1024`);
+  const small = settled.find((one) => one.page.wide * letters / 100 > width(one) * 1.05);
+  if (small) return unmeasured(`the letters were not ${letters}%: the page counts ${small.page.wide} points in a window ${width(small)} wide`);
+  const mistakes = [
+    ["the window stood partly outside the screen", (one) => one.shows !== "window" || !one.visible || !isWhole(one)],
+    ["the page could be moved sideways", (one) => one.page.beyond],
+    ["a line was cut off at the side", (one) => one.page.cut !== 0],
+    ["the end of the newest line was not in the window", (one) => one.page.newest !== true]
+  ].map(([words, is]) => [words, settled.filter(is).length]).filter(([, times]) => times);
+  const look = picture ? `; to look at: ${picture}` : "; no picture of it";
+  if (mistakes.length) return failed(`${mistakes.map(([words, times]) => `${words} (${times} of ${settled.length} times)`).join(" · ")}${look}`);
+  return passed(`letters at ${letters}% on a screen ${screen} wide: the window whole, no line cut off and the newest one there all ${settled.length} times${look}`);
+}
+
 /** Window test 12: every processor is kept busy. The app's own test runs with limits that are `slow` times as long. */
 export function busy(run, { workers, slow }) {
   const wrong = app(run);

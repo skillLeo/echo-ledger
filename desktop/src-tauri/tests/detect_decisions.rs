@@ -400,6 +400,26 @@ fn only_the_recorded_tree_keeps_a_recording_alive() {
     );
 }
 
+/// Window test 7, our half: somebody else calls during a call. What Zoom or Teams do with the microphone then is theirs; a
+/// recording that runs stays the first call's, with its name, whichever app or tab the second one is in.
+#[test]
+fn a_second_call_neither_ends_nor_renames_the_recording_of_the_first() {
+    let first = || tree(300, "WhatsApp.exe", true, &[]);
+    // By the rules for a new recording each of these would come first: a native app with a lower number, and two of its own kind.
+    let seconds = [tree(100, "Zoom.exe", true, &[]), tree(100, "WhatsApp.exe", true, &[]), meet(true)];
+    for second in seconds {
+        let mut tracker = CallTracker::new();
+        let mut events = run(&mut tracker, 0, 5, |_| vec![first()]);
+        // The second call comes, both hold the microphone for 20 s, the first is quiet meanwhile, and the second one ends.
+        events.extend(run(&mut tracker, 5, 20, |_| vec![second.clone(), TreeAudio { render_active: false, ..first() }]));
+        assert_eq!(tracker.recorded(), Some((300, SourceApp::Whatsapp)), "{}", second.name);
+        events.extend(run(&mut tracker, 25, 20, |_| vec![first()]));
+        assert_eq!(events, vec![(3_000, MicUseEvent::Start(SourceApp::Whatsapp))], "{}", second.name);
+        // The first one ends: that ends the recording, once.
+        assert_eq!(run(&mut tracker, 45, 10, |_| Vec::new()), vec![(50_000, MicUseEvent::Stop(SourceApp::Whatsapp))], "{}", second.name);
+    }
+}
+
 #[test]
 fn an_adopted_unknown_tree_is_recorded_as_other_until_it_releases_the_microphone() {
     let mut tracker = CallTracker::new();

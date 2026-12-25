@@ -3,12 +3,13 @@
 #   -Set <width>x<height>       gives it that size
 #   -Corner <process id>        puts the call window into the far corner of the screen
 #   -Shared <process id>        takes a picture of the whole screen and counts
+#   -Picture <process id> -To <file>   keeps a picture of the place where the call window stands, and of nothing else
 # Every answer is JSON.
 #
-# The screen is counted in memory, never saved, never printed, and the test refuses to start outside GitHub (the owner's screen
+# The whole screen is counted in memory, never saved, never printed, and the test refuses to start outside GitHub (the owner's screen
 # is never read). What is printed are shares of colours: of a paper of one colour behind everything, of a small window of another
 # colour that anybody may see, and of what stands where the call window is.
-param([switch]$Modes, [string]$Set, [int]$Corner, [int]$Shared)
+param([switch]$Modes, [string]$Set, [int]$Corner, [int]$Shared, [int]$Picture, [string]$To)
 $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw "This reads the whole screen and changes its size: it runs on a machine of GitHub's only." }
 Add-Type -ReferencedAssemblies System.Windows.Forms, System.Drawing -TypeDefinition @'
@@ -55,6 +56,14 @@ public static class Screens {
         Rectangle place; var window = Call(pid, out place); var screen = Screen.PrimaryScreen.Bounds;
         SetWindowPos(window, IntPtr.Zero, screen.Right - place.Width, screen.Bottom - place.Height, 0, 0, 0x1 | 0x4 | 0x10); return "\"ok\"";
     }
+    public static string Keep(int pid, string file) {
+        Rectangle call; Call(pid, out call);
+        using (var picture = new Bitmap(call.Width, call.Height, PixelFormat.Format32bppRgb)) {
+            using (var g = Graphics.FromImage(picture)) g.CopyFromScreen(call.Location, Point.Empty, call.Size, CopyPixelOperation.SourceCopy | CopyPixelOperation.CaptureBlt);
+            picture.Save(file, ImageFormat.Png);
+        }
+        return "\"ok\"";
+    }
     static Form Plain(Rectangle place, Color colour, bool onTop) {
         var form = new Form { FormBorderStyle = FormBorderStyle.None, StartPosition = FormStartPosition.Manual, Bounds = place, BackColor = colour, ShowInTaskbar = false, TopMost = onTop };
         form.Show(); form.Bounds = place; return form;
@@ -94,3 +103,4 @@ if ($Modes) { [Screens]::List() }
 if ($Set) { $size = $Set.Split('x'); [Screens]::Resize([int]$size[0], [int]$size[1]) }
 if ($Corner) { [Screens]::ToCorner($Corner) }
 if ($Shared) { [Screens]::Count($Shared) }
+if ($Picture) { [Screens]::Keep($Picture, $To) }

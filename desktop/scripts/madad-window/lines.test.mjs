@@ -26,16 +26,17 @@ test("a call in which every sentence stands once is right", () => {
 test("a sentence that is lost, doubled, made up or on the wrong side is found", () => {
   const lost = good();
   lost.lines.splice(20, 1);
-  assert.match(wrongIn(events(lost), call), /^1 of 74 sentences are in no line \(10011 at 88 s\)$/);
+  // What is said in the last seconds may end after the call, so it is not asked for.
+  assert.match(wrongIn(events(lost), call), /^1 of 72 sentences are in no line \(10012 at 88 s\)$/);
   const doubled = good();
   doubled.lines.push({ ...doubled.lines[20], from: 290_000, to: 291_000 });
-  assert.match(wrongIn(events(doubled), call), /^1 sentences stand in the lines twice \(10011\)$/);
+  assert.match(wrongIn(events(doubled), call), /^1 sentences stand in the lines twice \(10012\)$/);
   const invented = good();
   invented.lines[20].numbers.push(10_900);
   assert.match(wrongIn(events(invented), call), /that nobody said \(10900\)/);
   const strayed = good();
   strayed.lines[20].side = "them";
-  assert.match(wrongIn(events(strayed), call), /^1 sentences stand on the wrong side \(10011\)$/);
+  assert.match(wrongIn(events(strayed), call), /^1 sentences stand on the wrong side \(10012\)$/);
 });
 
 test("the same sound in two lines is found, also when their sentences differ", () => {
@@ -70,8 +71,8 @@ test("while nobody answered, sentences may be missing; before it and 45 s after 
     return one;
   };
   assert.equal(wrongIn(events(gone(62, 230)), { ...call, away }), null);
-  assert.match(wrongIn(events(gone(50, 230)), { ...call, away }), /^2 of \d+ sentences are in no line \(10007 at 56 s, 20007 at 56 s\)$/);
-  assert.match(wrongIn(events(gone(62, 250)), { ...call, away }), /sentences are in no line \(10030 at 240 s/);
+  assert.match(wrongIn(events(gone(50, 230)), { ...call, away }), /^2 of \d+ sentences are in no line \(10008 at 56 s, 20008 at 56 s\)$/);
+  assert.match(wrongIn(events(gone(62, 250)), { ...call, away }), /sentences are in no line \(10031 at 240 s/);
   // They never came back.
   const never = gone(62, 400);
   never.said = without(never.said, ({ at: when }) => when > at(70));
