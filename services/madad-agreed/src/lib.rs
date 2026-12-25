@@ -19,6 +19,7 @@
 
 mod answer;
 mod deals;
+mod forms;
 mod lines;
 mod proof;
 mod value;

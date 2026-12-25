@@ -2,7 +2,7 @@
 
 "Agreed in this call": which points stand, what is read back, and when both sides said yes. The rules are in
 `docs/MADAD_CONTRACT.md` (6.3) and `docs/MADAD_CHECKS.md` (9). A wrong "agreed" is worse than a missed one, so an answer
-counts only when every word of it is known to belong to a yes.
+counts only when the whole line is a known form of a yes.
 
 ## Interface
 
@@ -46,10 +46,20 @@ Nothing leads to `waiting_me` (contract 1.3.0).
 - Another file takes everything away. The first file of a call keeps what was said before it, and a topic of the call
   ("c-1") becomes the topic of the file with the same name.
 - What is agreed already is not read back again, until somebody says a value for it.
-- Their yes is no yes when it is cut off, asks (also without a question mark), names only some of the points, or when the
-  same person takes it back within 4 seconds. A value with "about" or "or so" beside it is neither read nor repeated. After "Hmm" or a yes that one ear heard, our user asks again.
+- `data/yes.json` holds the known forms of a yes, and what may stand beside one, before one and behind one. No bad
+  word is looked for: what no form covers makes the line no yes. So "my brother agreed", "yes, and the app is free", "five thousand,
+  right" and a yes to only one of the points are none. To teach it a new yes, add a form and a row to `data/answers*.json`.
+- "Perfect", "hmm" and a yes that one ear heard are no answer: our user asks again. A yes that the ears did not compare
+  counts as soon as a plain "yes" follows. A yes without a sound is none.
+- What the same person says within 4 seconds behind the yes is read by the same forms (`data/next-lines.json`): a thank you,
+  the value again or "when can you start?" changes nothing, everything else opens it again. "I take that back" does so at
+  any time, a plain "no" for 30 seconds, unless it answers a question of our user.
+- When only the tap `i_said_it` says that our user read the points, no other number may stand between the press and their
+  yes, whenever it comes. A number that is an open question waits.
+- A price without a `per` is paid once, so "5,000 a month" beside it is a new offer. The other way round "5,000" is short for it.
+- A value with "about" or "or so" beside it is neither read nor repeated.
 - `they_said_yes` counts only while `checks` is `paused` or `off`, and only in `waiting_them`. The proof is of the kind
   `user`: `said_by(&proof)` tells whose yes it is, and a reader must show it as such.
 - `data/words.json` is a plain copy of `web/resources/madad/facts/words.json` (a test compares them). `data/live.json`
-  says what the panel reads otherwise. `data/answers.json` shows which real yeses are missed.
+  says what the panel reads otherwise. `data/answers*.json` show which real yeses are missed.
 - `python3 tests/protections.py <empty folder>` takes out every protection once and shows which test falls.

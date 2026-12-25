@@ -13,8 +13,8 @@ use madad_record::record::{
 };
 use serde_json::{Map, json};
 
-use crate::answer::{Asked, Verdict, said_in_words};
-use crate::lines::{Lines, Place, fact_in_use, is_open};
+use crate::answer::{Asked, Numbers, Verdict, is_no, said_in_words, takes_all_back};
+use crate::lines::{Lines, Place, fact_in_use, is_open, is_spoken};
 use crate::proof::{by_hand, place, sentence, whole};
 use crate::value::{is_whole, same, stands};
 use crate::words;
@@ -24,6 +24,8 @@ use crate::{FilePoint, News, Now, Out, ReadPoint, Said};
 const TAIL_MS: u64 = 4_000;
 /// As long as they go on without a break it still belongs to it, but not for more than so many lines.
 const TAIL_LINES: usize = 3;
+/// A plain "no" after that still belongs to it for so long, unless it answers a question of our user.
+const NO_MS: u64 = 30_000;
 
 /// What happens to the deal of the call.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -435,7 +437,8 @@ impl Deals {
             .closed
             .iter()
             .any(|closed| (closed.round.begin_ms..=closed.until_ms).contains(&place.0));
-        if !is_ground && !is_answer && self.open.is_none() {
+        let is_undone = self.undo(&place);
+        if !is_ground && !is_answer && !is_undone && self.open.is_none() {
             return out;
         }
         if let Some(mut round) = self.open.take() {
@@ -482,7 +485,14 @@ impl Deals {
                         open: false,
                         until_ms,
                     } => {
-                        self.close(now, Yes::Line(line_id), until_ms, out);
+                        let theirs = Yes::Line(line_id);
+                        // The ears took their time with the yes, and meanwhile it was taken back.
+                        let begin = self.begin_of(&theirs);
+                        let is_undone = self.lines.from(begin).any(|line| self.is_undone(&theirs, line));
+                        if is_undone {
+                            return Some(Event::NoYes);
+                        }
+                        self.close(now, theirs, until_ms, out);
                         return self.look(now, out);
                     }
                     Heard::Yes { .. } | Heard::Wait => {}
@@ -671,16 +681,20 @@ impl Deals {
     fn is_current(&self, offered: &Offered) -> bool {
         let is_last = self
             .newest(offered.point)
-            .is_none_or(|newest| same(&newest.value, &offered.value));
+            .is_none_or(|newest| same(&offered.value, &newest.value));
         is_last && self.points[offered.point].removed_ms.is_none() && self.stands(offered)
     }
 
     fn stands(&self, offered: &Offered) -> bool {
         match &offered.source {
-            Source::File => self.points[offered.point].file_offer.is_some(),
+            // The file may come again with another price.
+            Source::File => {
+                let offer = self.points[offered.point].file_offer.as_ref();
+                offer.is_some_and(|offer| is_equal(&offer.value, &offered.value))
+            }
             source => self
                 .said_at(offered.point, source)
-                .is_some_and(|said| same(&said.value, &offered.value)),
+                .is_some_and(|said| is_equal(&said.value, &offered.value)),
         }
     }
 
@@ -765,8 +779,8 @@ impl Deals {
             // What he said before his tap is the reading.
             Yes::ByHand { ms, .. } => (Some(*ms), self.lines.last_of_me(round.begin_ms, *ms)),
         };
-        if tap.is_some() && reading.is_some_and(is_open) {
-            return Heard::Wait;
+        if let Some(doubt) = tap.and_then(|tap| self.doubts_tap(round, &asked, tap)) {
+            return doubt;
         }
         if reading.is_some_and(|line| !asked.ends_well(line)) {
             return Heard::No;
@@ -805,15 +819,52 @@ impl Deals {
                     );
                 }
                 Verdict::Unclear if is_answer => is_their_turn = false,
-                Verdict::Yes | Verdict::Unclear => {}
+                Verdict::Yes | Verdict::NotCompared | Verdict::Unclear => {}
             }
         }
         Heard::Wait
     }
 
+    /// His tap says that he read the frozen values aloud. Then no line since the press may hold another number: he may have
+    /// read that one, or they may have said it after him.
+    fn doubts_tap(&self, round: &Round, asked: &Asked, tap_ms: u64) -> Option<Heard> {
+        let lines = self.lines.from(round.begin_ms);
+        for line in lines.take_while(|line| line.start_ms <= tap_ms) {
+            if is_open(line) {
+                return Some(Heard::Wait);
+            }
+            match asked.numbers(line) {
+                Numbers::Same => {}
+                Numbers::Asked => return Some(Heard::Wait),
+                Numbers::Other => return Some(Heard::No),
+            }
+        }
+        None
+    }
+
+    /// When their yes began.
+    fn begin_of(&self, theirs: &Yes) -> u64 {
+        match theirs {
+            Yes::Line(id) => self.lines.get(id).map_or(u64::MAX, |line| line.start_ms),
+            Yes::ByHand { ms, .. } => *ms,
+        }
+    }
+
+    /// This line of theirs takes the yes back, also long after it: "I take that back", or a "no" that answers nothing.
+    fn is_undone(&self, theirs: &Yes, line: &Line) -> bool {
+        let begin = self.begin_of(theirs);
+        if line.side != Side::Them || line.start_ms <= begin || !is_spoken(line) {
+            return false;
+        }
+        let answers = || {
+            let mut between = self.lines.from(begin).take_while(|other| other.start_ms < line.start_ms);
+            between.any(|other| other.side == Side::Me && Asked::asks(other))
+        };
+        takes_all_back(line) || (line.start_ms <= begin.saturating_add(NO_MS) && is_no(line) && !answers())
+    }
+
     /// What the same side says right after its yes must not take it back. `yes`: the line of it, when an ear heard one.
     fn tail(&self, asked: &Asked, yes: Option<&Line>, from_ms: u64, end_ms: u64) -> Heard {
-        let text = yes.map_or("", |line| line.shown.text.as_str());
         let (mut last, mut open, mut count) = (end_ms, false, 0);
         for line in self
             .lines
@@ -824,7 +875,7 @@ impl Deals {
             if is_later && (count >= TAIL_LINES || line.start_ms > last.saturating_add(TAIL_MS)) {
                 break;
             }
-            if asked.takes_back(text, line, yes.is_some()) {
+            if asked.takes_back(line, yes.is_some()) {
                 return Heard::No;
             }
             open |= is_open(line);
@@ -846,6 +897,12 @@ impl Deals {
     /// The same for a yes that our user heard: everything they said since the reading counts, also what they still say
     /// while he taps.
     fn tail_by_hand(&self, round: &Round, ours: &Yes, tap_ms: u64) -> Heard {
+        let asked = self.asked(round);
+        if let Yes::ByHand { ms, .. } = ours
+            && let Some(doubt) = self.doubts_tap(round, &asked, *ms)
+        {
+            return doubt;
+        }
         let from_ms = match ours {
             Yes::Line(id) => self
                 .lines
@@ -854,7 +911,21 @@ impl Deals {
                 .unwrap_or(tap_ms),
             Yes::ByHand { ms, .. } => *ms,
         };
-        self.tail(&self.asked(round), None, from_ms, tap_ms)
+        self.tail(&asked, None, from_ms, tap_ms)
+    }
+
+    /// What takes a yes back means the last one before it.
+    fn undo(&mut self, (start_ms, id): &Place) -> bool {
+        let is_before = |closed: &Closed| self.begin_of(&closed.theirs) < *start_ms;
+        let Some(k) = self.closed.iter().rposition(is_before) else {
+            return false;
+        };
+        let line = self.lines.get(id);
+        let is_undone = line.is_some_and(|line| self.is_undone(&self.closed[k].theirs, line));
+        if is_undone {
+            self.closed.remove(k);
+        }
+        is_undone
     }
 
     /// A line that starts here changed: the agreements that may stand on it are looked at again.
@@ -898,7 +969,9 @@ impl Deals {
         let is_proven = |k: usize, made: &Made| {
             self.closed_as(made.round).is_some_and(|closed| {
                 let mut frozen = closed.round.frozen.iter();
-                frozen.any(|offered| offered.point == k && self.stands(offered))
+                frozen.any(|offered| {
+                    offered.point == k && self.stands(offered) && !self.is_contradicted(closed, offered)
+                })
             })
         };
         let keep: Vec<usize> = (0..self.points.len())
@@ -915,6 +988,16 @@ impl Deals {
             point.made.truncate(keep);
         }
         is_lost
+    }
+
+    /// Only his tap says that our user read this value, and now it turns out that another one was said around it.
+    fn is_contradicted(&self, closed: &Closed, offered: &Offered) -> bool {
+        let Yes::ByHand { .. } = closed.ours else {
+            return false;
+        };
+        let during = closed.round.begin_ms..=self.begin_of(&closed.theirs);
+        self.standing(offered.point)
+            .any(|(at_ms, said)| during.contains(&at_ms) && !same(&offered.value, &said.value))
     }
 
     // ---- what goes out
@@ -1197,6 +1280,11 @@ fn says(lines: &Lines, said: &Said) -> Option<u64> {
     let is_said =
         fact_in_use(line, said.fact_id.as_deref())?.is_none_or(|fact| stands(fact, &said.value));
     (has_sound && is_said).then_some(line.start_ms)
+}
+
+/// The same value, said the same way.
+fn is_equal(a: &Worth, b: &Worth) -> bool {
+    same(a, b) && same(b, a)
 }
 
 fn offered(point: usize, said: &Said) -> Offered {

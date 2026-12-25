@@ -122,6 +122,31 @@ fn this_call<'a>(call: &'a Call, proof: &Proof, side: Option<Side>) -> Result<&'
         .ok_or(format!("the proof does not fit {line_id}"))
 }
 
+/// Only a tap says that our user read the values aloud. Then nobody said another number since the press.
+fn check_tap(call: &Call, known: &Known, yes: &Line) -> Result<(), String> {
+    let press = known.read_backs.iter().filter(|ms| **ms <= yes.start_ms).max();
+    let deals: Vec<&Worth> = call
+        .seen
+        .now()
+        .into_iter()
+        .flat_map(|now| &now.items)
+        .filter_map(|item| Some(&item.deal.as_ref()?.value))
+        .collect();
+    let is_during = |line: &&Line| {
+        !line.echo && line.side != Side::Both && (press.copied().unwrap_or(0)..yes.start_ms).contains(&line.start_ms)
+    };
+    let is_other = |line: &Line| {
+        let numbers = line.facts.iter().filter_map(|fact| fact.value.as_ref()?.as_f64());
+        numbers.into_iter().any(|number| {
+            deals.iter().all(|deal| deal.value.as_ref().and_then(|value| value.as_f64()) != Some(number))
+        })
+    };
+    match call.lines.values().filter(is_during).find(|line| is_other(line)) {
+        Some(line) => Err(format!("our tap stands on {}", line.id)),
+        None => Ok(()),
+    }
+}
+
 /// A deal of this call: the value, our yes and their yes, each held against the words.
 fn check_deal(call: &Call, known: &Known, deal: &Deal) -> Result<(), String> {
     let [value, ours, theirs] = &deal.proof[..] else {
@@ -162,6 +187,9 @@ fn check_deal(call: &Call, known: &Known, deal: &Deal) -> Result<(), String> {
         && answers.all(|fact| fact.state == State::Clear && fact.ears >= Some(2));
     if !is_heard || !is_in(&YES, yes) {
         return Err(format!("no yes heard by two ears: {}", yes.shown.text));
+    }
+    if matches!(ours, Proof::User { .. }) {
+        check_tap(call, known, yes)?;
     }
     if !known.read_backs.iter().any(|ms| *ms <= yes.start_ms) {
         return Err("a yes before the read back".to_string());

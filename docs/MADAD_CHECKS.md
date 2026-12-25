@@ -126,9 +126,15 @@ Which card is on the screen, one at a time, how long one waits: that is the reco
 `data/words.json`: "included", "agreed", part and change, tax, past and example, for Arabic, English, Urdu and Urdu in Latin letters. They are compared after the shared folding, as whole words, and without the Arabic letters
 that grow onto a word. Each list carries the date of its native check. A word is never written into the code. It is the same table as `web/resources/madad/facts/words.json`, which reads finished calls; a test keeps the two equal.
 
-**A yes is counted by every word of the answer, not by one.** "Okay, I will ask my boss" and "yes, that is too much" begin with a yes. No list can name everything that takes a yes back, so it is the other way round: every word
-must be known to belong to a yes. Those are the yes itself (`answer` of `madad-core`), a filler, the same value again, the name of the topic, and the words of the list `with_yes` ("that works for me", "let's do it"). One word
-more, and it is no yes. When the same person goes on within 4 seconds, no word of `hesitates`, `condition` or `rejected` and no other number may follow.
+**A yes is counted by the whole answer, not by one word.** "Okay, I will ask my boss" and "yes, that is too much" begin with a yes. No list can name everything that takes a yes back, and words that are harmless alone are not
+harmless together: "he agrees" is somebody else's yes, "if it is good, then done" is a condition. So it is the other way round: the whole line must be a known form of a yes, from its first word to its last. The forms stand in
+`services/madad-agreed/data/yes.json`: the yes itself, the value and the topic that were read back, the name of our user, a thank you. Anything left over, and our user asks again.
+- The value said again with an okay is a yes. "Good", "perfect" and «چلیں» alone are none.
+- With several points a yes that names one must name all, each value with its own topic. One price of two points names neither.
+- **The next line is read the same way.** When the same person goes on within 4 seconds, only what adds nothing leaves the yes as it is: a thank you, the same value, "when can you start?", "send me the contract". Everything else opens it again.
+- Later, "I take that back" ends the agreement at any time, and a plain "no" within 30 seconds, unless it answers a question of our user.
+- When only his tap says that our user read the points aloud, no other number may stand between the press and their yes, also when it is heard late.
+- A value without "per month" is paid once. "5,000 a month" beside it is a new offer.
 
 ## 10. Tests
 
@@ -142,5 +148,6 @@ more, and it is no yes. When the same person goes on within 4 seconds, no word o
 
 | Version | Date | Why |
 |---|---|---|
+| 1.2 | 2026-12-25 | A yes is a known form of the whole line, and so is the line behind it · "I take that back" at any time · another number around a tap · a price without "per month" is paid once |
 | 1.1 | 2026-12-25 | `Said` and `Unsaid` for "Agreed in the call" · "لا" with a word behind it is a "do not" · a yes is counted by every word of the answer · bare years are 1990 to 2099, without 2000 · one table of words for live and finished calls |
 | 1.0 | 2026-12-25 | First version |

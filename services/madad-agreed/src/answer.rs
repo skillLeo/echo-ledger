@@ -1,14 +1,16 @@
 //! What a line means for a read back: is it their yes, does it take a yes back, is it our user reading the points aloud.
 //!
-//! A yes is counted by every word of the answer (docs/MADAD_CHECKS.md, section 9). "Okay, I will ask my boss" begins with a
-//! yes, and no list can name everything that takes a yes back. So every word must be known to belong to a yes.
+//! A yes is counted by the whole answer (docs/MADAD_CHECKS.md, section 9). "Okay, I will ask my boss" begins with a yes, "he
+//! agrees" is somebody else's, and no list can name everything that takes a yes back. So the line must be a known form of a
+//! yes from its first word to its last (`forms.rs`), and so must be what the same person says right behind it.
 
 use std::ops::Range;
 
-use madad_core::key_facts::{Fact as Core, answer, guess_lang, read, same};
+use madad_core::key_facts::{Fact as Core, guess_lang, read, same};
 use madad_record::record::{Fact, Line, State, Topic, Worth};
 
-use crate::lines::is_open;
+use crate::forms::{self, Read, Spots};
+use crate::lines::{is_open, is_spoken};
 use crate::proof::place;
 use crate::value;
 use crate::words::{Known, List, Said};
@@ -26,9 +28,21 @@ pub enum Verdict {
     /// The ears have not finished.
     Wait,
     Yes,
-    /// Something was not heard well. It is no yes, and nothing against one: our user can ask again.
+    /// The words are a yes, but the ears did not compare one: a plain "yes" behind it counts.
+    NotCompared,
+    /// It is no yes, and nothing against one: "perfect", "hmm", or something that was not heard well. Our user can ask again.
     Unclear,
     No,
+}
+
+/// Whether a line may stand between the press on "Read back" and the tap on "I said it".
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Numbers {
+    /// None, or only those that were read back.
+    Same,
+    /// One of them is still an open question.
+    Asked,
+    Other,
 }
 
 impl Asked<'_> {
@@ -42,106 +56,78 @@ impl Asked<'_> {
             return Verdict::Wait;
         }
         let lang = line.lang.as_deref();
-        if !self.is_only_yes(&line.shown.text, lang) {
-            return if is_filler(&line.shown.text, lang) {
-                Verdict::Unclear
-            } else {
-                Verdict::No
-            };
+        let read = self.read(&Said::new(&line.shown.text, lang));
+        if is_marked(&line.shown.text) || !(read.is_yes() || read.is_open()) {
+            return Verdict::No;
         }
-        let mut answers = line
-            .facts
-            .iter()
-            .filter(|fact| fact.kind == "yesno")
-            .peekable();
-        let is_heard = |fact: &Fact| {
-            fact.value.as_ref().and_then(|v| v.as_str()) == Some("yes")
-                && fact.ears.is_some_and(|ears| ears >= 2)
-        };
-        if line.state != State::Clear || answers.peek().is_none() || !answers.all(is_heard) {
+        // A yes comes from the sound: words without one were heard by nobody.
+        let has_sound = |[from, to]: [u64; 2]| to > from;
+        if !line.end_ms.is_some_and(|end| has_sound([line.start_ms, end])) || line.state != State::Clear {
             return Verdict::Unclear;
         }
-        // Ear 2 heard other words. Which ones is known only in test calls.
-        match line
-            .ear2
-            .as_ref()
-            .filter(|ear| !ear.agrees || ear.text.is_some())
-        {
-            None => Verdict::Yes,
-            Some(ear) => match &ear.text {
-                Some(text) if self.is_only_yes(text, lang) => Verdict::Yes,
-                Some(_) => Verdict::No,
-                None => Verdict::Unclear,
-            },
-        }
-    }
-
-    /// Every word is known to belong to a yes: the yes itself, the same value again, what it is about, our user's name,
-    /// "that works for me". And it is a whole answer: no question, not cut off, and not about one of several points only.
-    pub fn is_only_yes(&self, text: &str, lang: Option<&str>) -> bool {
-        let said = Said::new(text, lang);
-        let has_yes =
-            answer(text, Some(said.lang)) == Some("yes") || !said.hits(List::Yes).is_empty();
-        let is_other = |lang| {
-            answer(text, Some(lang)).is_some_and(|answer| answer != "yes")
-                || Said::new(text, Some(lang)).sounds_like_yes()
+        let answers: Vec<&Fact> = line.facts.iter().filter(|fact| fact.kind == "yesno").collect();
+        let is_heard = |fact: &&Fact| {
+            fact.value.as_ref().and_then(|v| v.as_str()) == Some("yes")
+                && fact.ears.is_some_and(|ears| ears >= 2)
+                && fact.sound.is_some_and(has_sound)
         };
-        if !has_yes || readings(&said).into_iter().any(is_other) {
-            return false;
-        }
-        let all = 0..said.words.len();
-        // "Yes, that" goes on in a moment. "I agree on that" does not.
-        let is_at_end = |hit: &Range<usize>| hit.end == all.end;
-        let ends_whole = [List::Yes, List::WithYes]
-            .into_iter()
-            .flat_map(|list| said.hits(list))
-            .any(|hit| hit.len() > 1 && is_at_end(&hit));
-        let ends_open = !ends_whole && said.hits(List::Unfinished).iter().any(is_at_end);
-        if text.contains(['?', '؟'])
-            || said.asks(&all, &Known::new(&said, &[List::Yes, List::Filler]))
-            || ends_open
-        {
-            return false;
-        }
-        let mut known = Known::new(&said, &[List::Yes, List::WithYes, List::Thanks]);
-        // "Hmm, yes" is a yes. "Yes, hmm" is somebody who thinks about it.
-        let fillers = said.hits(List::Filler);
-        let mut begin = 0;
-        while let Some(filler) = fillers.iter().find(|filler| filler.start == begin) {
-            known.add([filler.clone()]);
-            begin = filler.end;
-        }
-        known.add(self.my_name.iter().flat_map(|name| said.places(name)));
-        let facts = read(text, Some(said.lang));
-        let mut named = 0;
-        for (topic, worth) in &self.points {
-            let of_topic = names(topic).into_iter().flat_map(|name| said.places(name));
-            let of_fact: Vec<_> = facts
-                .iter()
-                .filter(|fact| is_said(worth, fact))
-                .map(|fact| said.words_at(chars(fact)))
-                .collect();
-            if of_fact.iter().any(|at| said.is_rough(at, is_day(worth))) {
-                return false;
+        // Ear 2 heard other words. Which ones is known only in test calls.
+        let other = line.ear2.as_ref().map(|ear| (ear.agrees, ear.text.as_deref()));
+        let is_same = match other {
+            None | Some((true, None)) => true,
+            Some((false, None)) => false,
+            Some((_, Some(text))) => {
+                let other = self.read(&Said::new(text, lang));
+                if is_marked(text) || !(other.is_yes() || other.is_open()) {
+                    return Verdict::No;
+                }
+                other.is_yes() == read.is_yes()
             }
-            let places: Vec<_> = of_topic
-                .chain(of_fact)
-                .chain(said_words(&said, worth))
-                .collect();
-            named += usize::from(!places.is_empty());
-            known.add(places);
+        };
+        if !is_same || !read.is_yes() || !answers.iter().all(is_heard) {
+            Verdict::Unclear
+        } else if answers.is_empty() {
+            Verdict::NotCompared
+        } else {
+            Verdict::Yes
         }
-        known.all(all) && (named == 0 || named == self.points.len())
     }
 
-    /// One of the frozen values, said again.
-    fn says_again(&self, fact: &Core) -> bool {
-        self.values().any(|worth| is_said(worth, fact))
+    /// The line, word by word, with the places that name what was read back.
+    fn read(&self, said: &Said) -> Read {
+        let facts = read(said.text, Some(said.lang));
+        let count = said.words.len();
+        let mut spots = Spots {
+            points: self.points.len().try_into().unwrap_or(u32::MAX),
+            me: self.my_name.iter().flat_map(|name| said.places(name)).collect(),
+            ..Spots::default()
+        };
+        let ends = |at: &Range<usize>| at.end == count;
+        let numbers = facts.iter().filter(|fact| value::counts(&fact.kind));
+        spots.number = numbers.map(|fact| said.words_at(chars(fact))).find(ends).map(|at| at.start);
+        for (k, (topic, worth)) in self.points.iter().enumerate().take(64) {
+            let add = |places: &mut Vec<(Range<usize>, u64)>, at: Range<usize>| match places
+                .iter_mut()
+                .find(|(known, _)| *known == at)
+            {
+                Some((_, points)) => *points |= 1 << k,
+                None => places.push((at, 1 << k)),
+            };
+            for at in names(topic).into_iter().flat_map(|name| said.places(name)) {
+                add(&mut spots.topics, at);
+            }
+            let of_facts = facts.iter().filter(|fact| is_said(worth, fact));
+            let of_facts = of_facts.map(|fact| said.words_at(chars(fact)));
+            for at in of_facts.chain(said_words(said, worth)) {
+                add(&mut spots.values, at);
+            }
+        }
+        Read::new(said, spots)
     }
 
-    /// What the same side says right after its yes takes it back: a no, a but, any question. Only "when can you start?" and
-    /// "send me the contract" are what people say who agree. `by_ear`: the yes was heard, so this must be heard as well.
-    pub fn takes_back(&self, yes: &str, line: &Line, by_ear: bool) -> bool {
+    /// What the same side says right behind its yes must add nothing: a thank you, the same value, "when can you start?".
+    /// Everything else opens it again. `by_ear`: the yes was heard, so this must be heard as well.
+    pub fn takes_back(&self, line: &Line, by_ear: bool) -> bool {
         let minor = |fact: &Fact| matches!(fact.kind.as_str(), "word" | "name");
         let is_unclear = by_ear
             && !is_open(line)
@@ -152,52 +138,32 @@ impl Asked<'_> {
         if is_unclear {
             return true;
         }
+        // While they still speak only the words count that will not change any more, and they may be the begin of more.
+        let is_spoken = is_spoken(line);
+        let stable = line.shown.stable.filter(|_| !is_spoken);
+        let text = stable.map_or(line.shown.text.as_str(), |units| start(&line.shown.text, units));
+        let read = self.read(&Said::new(text, line.lang.as_deref()));
+        let adds_nothing = read.adds_nothing() && (read.has_next() || !is_marked(text));
+        !adds_nothing && (is_spoken || !read.is_begun)
+    }
+
+    /// The numbers of a line that was said while our user read the points aloud, when only his tap says that he did.
+    pub fn numbers(&self, line: &Line) -> Numbers {
+        let numbers = || line.facts.iter().filter(|fact| value::counts(&fact.kind));
+        let is_same = |fact: &Fact| self.values().any(|worth| value::is_exact(fact, worth, &line.facts));
+        if numbers().any(|fact| fact.state == State::Ask) {
+            Numbers::Asked
+        } else if numbers().all(is_same) {
+            Numbers::Same
+        } else {
+            Numbers::Other
+        }
+    }
+
+    /// Our user asks something in this line. A "no" behind it answers him.
+    pub fn asks(line: &Line) -> bool {
         let said = Said::new(&line.shown.text, line.lang.as_deref());
-        let then = said.hits(List::ThenNext);
-        if !then.is_empty() {
-            let mut known = Known::new(&said, &[List::Yes, List::Filler, List::Thanks]);
-            known.add(then);
-            if known.all(0..said.words.len()) {
-                return false;
-            }
-        }
-        let both = format!(
-            "{} {}",
-            yes.trim_end_matches(['?', '؟']),
-            said.text.trim_end_matches(['?', '؟'])
-        );
-        for lang in readings(&said) {
-            let again = Said::new(said.text, Some(lang));
-            let is_no = answer(&both, Some(lang)).is_some_and(|answer| answer != "yes");
-            let against = [
-                List::Rejected,
-                List::Condition,
-                List::But,
-                List::Except,
-                List::Hesitates,
-                List::Maybe,
-                List::Wished,
-                List::TakeBack,
-            ];
-            let asks = again.text.contains(['?', '؟'])
-                || again.asks(
-                    &(0..again.words.len()),
-                    &Known::new(&again, &[List::Yes, List::Filler]),
-                );
-            if is_no || asks || again.speaks_against(&against) {
-                return true;
-            }
-        }
-        let has_day = self.values().any(is_day);
-        let is_new = |fact: &Core| match fact.kind.as_str() {
-            "amount" | "percent" | "number" | "duration" => true,
-            "date" | "time" | "weekday" | "day" | "month" => has_day,
-            _ => false,
-        };
-        readings(&said)
-            .into_iter()
-            .flat_map(|lang| read(said.text, Some(lang)))
-            .any(|fact| is_new(&fact) && !self.says_again(&fact))
+        is_marked(said.text) || said.asks(&(0..said.words.len()), &Known::new(&said, &[List::Yes, List::Filler]))
     }
 
     /// "Okay, James?" after the reading still asks about the points. Anything else gets a yes of its own: "can you hear me?"
@@ -376,10 +342,28 @@ fn in_words(said: &Said, worth: &Worth, topic: &Topic) -> Option<Range<usize>> {
     Some(sentence.chars)
 }
 
-/// "Hmm": neither a yes nor anything against one.
-fn is_filler(text: &str, lang: Option<&str>) -> bool {
-    let said = Said::new(text, lang);
-    !text.contains(['?', '؟']) && Known::new(&said, &[List::Filler]).all(0..said.words.len())
+/// "I take that back", at any time.
+pub fn takes_all_back(line: &Line) -> bool {
+    forms::takes_all_back(&Said::new(&line.shown.text, line.lang.as_deref()))
+}
+
+/// "No.", "Sorry, no."
+pub fn is_no(line: &Line) -> bool {
+    !is_marked(&line.shown.text) && forms::is_no(&Said::new(&line.shown.text, line.lang.as_deref()))
+}
+
+fn is_marked(text: &str) -> bool {
+    text.contains(['?', '؟'])
+}
+
+/// The first `units` of a text, counted as the contract does.
+fn start(text: &str, units: usize) -> &str {
+    let mut count = 0;
+    let end = text.char_indices().find(|(_, c)| {
+        count += c.len_utf16();
+        count > units
+    });
+    end.map_or(text, |(at, _)| &text[..at])
 }
 
 fn names(topic: &Topic) -> [&str; 3] {

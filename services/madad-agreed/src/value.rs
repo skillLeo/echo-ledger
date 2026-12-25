@@ -68,14 +68,13 @@ pub fn class(worth: &Worth) -> Option<List> {
         .find(is_it)
 }
 
-/// Two values of a topic are the same. `per` counts only when both say it.
-pub fn same(a: &Worth, b: &Worth) -> bool {
-    match (of_worth(a), of_worth(b)) {
-        (Some(x), Some(y)) => {
-            core_same(&x, &y) && (a.per == b.per || a.per.is_none() || b.per.is_none())
-        }
-        (None, None) => match (class(a), class(b)) {
-            (None, None) => a.names.is_some() && a.names == b.names,
+/// `said` is what stands already. A value without a `per` is paid once: "5,000" may be short for the "5,000 a month" that
+/// stands, but "5,000 a month" beside a "5,000" is another price.
+pub fn same(stands: &Worth, said: &Worth) -> bool {
+    match (of_worth(stands), of_worth(said)) {
+        (Some(x), Some(y)) => core_same(&x, &y) && (said.per.is_none() || said.per == stands.per),
+        (None, None) => match (class(stands), class(said)) {
+            (None, None) => stands.names.is_some() && stands.names == said.names,
             (x, y) => x == y,
         },
         _ => false,
@@ -105,18 +104,28 @@ pub fn stands(fact: &Fact, worth: &Worth) -> bool {
     }
 }
 
-/// Our user read exactly this value aloud: nothing rough, no range, and with its "per month".
+/// Our user read exactly this value aloud, and it was heard well.
 pub fn is_read(fact: &Fact, worth: &Worth, others: &[Fact]) -> bool {
+    fact.state == State::Clear && is_exact(fact, worth, others)
+}
+
+/// Exactly this value: nothing rough, no range, and with its "per month" or without one.
+pub fn is_exact(fact: &Fact, worth: &Worth, others: &[Fact]) -> bool {
+    let of = |fact: &Fact| fact.value.as_ref().and_then(Value::as_str).map(str::to_string);
     let has_per = |per: &String| {
         fact.per.as_ref() == Some(per)
             || others
                 .iter()
-                .any(|f| f.kind == "per" && f.value.as_ref().and_then(Value::as_str) == Some(per))
+                .any(|f| f.kind == "per" && of(f).as_ref() == Some(per))
     };
-    let per = worth.per.as_ref().map_or(fact.per.is_none(), has_per);
+    // "5,000 a month": the first thing behind the price says how often.
+    let is_once = || {
+        let behind = others.iter().filter(|f| f.in_shown[0] >= fact.in_shown[1] && (counts(&f.kind) || f.kind == "per"));
+        fact.per.is_none() && behind.min_by_key(|f| f.in_shown[0]).is_none_or(|f| f.kind != "per")
+    };
+    let per = worth.per.as_ref().map_or_else(is_once, has_per);
     let exact = !fact.soft && fact.range.is_none() && fact.two_meanings.is_empty();
-    fact.state == State::Clear
-        && exact
+    exact
         && per
         && of_fact(fact)
             .zip(of_worth(worth))

@@ -6,7 +6,8 @@ use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::OnceLock;
 
-use madad_core::data::{number_words, strings};
+use madad_core::data::number_words;
+pub use madad_core::data::strings;
 use madad_core::key_facts::{arabic_prefixes, guess_lang, language, read};
 use madad_core::text::{Token, tokens};
 use serde_json::Value;
@@ -18,8 +19,6 @@ const LIVE: &str = include_str!("../data/live.json");
 pub enum List {
     /// The yes itself: "yes", "no problem", "تمام".
     Yes,
-    /// It sounds like a yes and is none: "got it", "yeah right".
-    NeverYes,
     /// Words that may stand beside a yes: "that works for me".
     WithYes,
     Filler,
@@ -29,7 +28,6 @@ pub enum List {
     Asks,
     /// A question only at the begin of a sentence: "can you".
     AsksFirst,
-    Hesitates,
     Maybe,
     /// "About", "or so".
     Roughly,
@@ -37,16 +35,8 @@ pub enum List {
     LimitBefore,
     /// "5,000 or more".
     LimitAfter,
-    Wished,
-    But,
-    Except,
     Condition,
     Rejected,
-    TakeBack,
-    /// "When can you start?", "send me the contract": what people say once they agree.
-    ThenNext,
-    /// "Yes, that's", "okay, we": somebody who goes on in a moment.
-    Unfinished,
     Thanks,
     Included,
     NotIncluded,
@@ -54,27 +44,19 @@ pub enum List {
 }
 
 impl List {
-    pub const ALL: [List; 24] = [
+    pub const ALL: [List; 16] = [
         List::Yes,
-        List::NeverYes,
         List::WithYes,
         List::Filler,
         List::Tags,
         List::Asks,
         List::AsksFirst,
-        List::Hesitates,
         List::Maybe,
         List::Roughly,
         List::LimitBefore,
         List::LimitAfter,
-        List::Wished,
-        List::But,
-        List::Except,
         List::Condition,
         List::Rejected,
-        List::TakeBack,
-        List::ThenNext,
-        List::Unfinished,
         List::Thanks,
         List::Included,
         List::NotIncluded,
@@ -84,25 +66,17 @@ impl List {
     fn keys(self) -> &'static [&'static str] {
         match self {
             List::Yes => &["yes_strong", "yes_weak"],
-            List::NeverYes => &["never_yes"],
             List::WithYes => &["with_yes"],
             List::Filler => &["filler"],
             List::Tags => &["tags"],
             List::Asks => &["asks"],
             List::AsksFirst => &["asks_first"],
-            List::Hesitates => &["hesitates"],
             List::Maybe => &["maybe"],
             List::Roughly => &["roughly"],
             List::LimitBefore => &["limit_before"],
             List::LimitAfter => &["limit_after"],
-            List::Wished => &["wished"],
-            List::But => &["but"],
-            List::Except => &["except"],
             List::Condition => &["condition"],
             List::Rejected => &["rejected"],
-            List::TakeBack => &["take_back"],
-            List::ThenNext => &["then_next"],
-            List::Unfinished => &["unfinished"],
             List::Thanks => &["thanks"],
             List::Included => &["included"],
             List::NotIncluded => &["not_included"],
@@ -124,7 +98,8 @@ impl List {
                     .map(|phrase| (phrase, true)),
             );
         }
-        let not_in = strings(&tables.calls["not_in"][lang]);
+        let of_both = [&tables.calls, &tables.live].map(|table| strings(&table["not_in"][lang]));
+        let not_in = of_both.concat();
         for key in self.keys() {
             for writing in LANGS {
                 let left_out = strings(&tables.live["leave_out"][key][writing]);
@@ -151,7 +126,7 @@ type Phrase = (Vec<String>, bool);
 /// Phrases by their first word.
 type Phrases = HashMap<String, Vec<Phrase>>;
 
-const LANGS: [&str; 4] = ["en", "ar", "ur", "ur-Latn"];
+pub const LANGS: [&str; 4] = ["en", "ar", "ur", "ur-Latn"];
 
 /// A language without its own lists is read like English.
 fn folded(lang: &str) -> &'static HashMap<List, Phrases> {
@@ -195,6 +170,7 @@ pub fn load() {
         folded(lang);
         read("", Some(lang));
     }
+    crate::forms::load();
 }
 
 const ENDS: [char; 6] = ['.', '!', '?', '؟', '۔', '\n'];
@@ -255,6 +231,12 @@ impl<'a> Said<'a> {
             .is_some_and(|words| words.iter().zip(phrase).skip(1).all(|(a, b)| a.word == *b))
     }
 
+    /// A pause before this word, or the line begins or ends here.
+    pub fn has_pause(&self, word: usize) -> bool {
+        const PAUSES: [char; 12] = [',', '،', '؛', ';', ':', '.', '۔', '!', '?', '؟', '–', '—'];
+        word == 0 || self.words.get(word).is_none_or(|word| word.gap.contains(PAUSES))
+    }
+
     /// These words ask something, also without a question mark. `before`: the words that may stand in front of a question,
     /// such as "okay, so".
     pub fn asks(&self, words: &Range<usize>, before: &Known) -> bool {
@@ -286,17 +268,6 @@ impl<'a> Said<'a> {
         lists
             .iter()
             .any(|list| self.hits(*list).iter().any(|hit| !is_kind(hit)))
-    }
-
-    /// "Got it", "I'm with you": it is no yes, unless more words make it one: "I agree with you".
-    pub fn sounds_like_yes(&self) -> bool {
-        let with_yes = self.hits(List::WithYes);
-        let is_more = |hit: &Range<usize>, with: &Range<usize>| {
-            with.start <= hit.start && hit.end <= with.end && with.len() > hit.len()
-        };
-        self.hits(List::NeverYes)
-            .iter()
-            .any(|hit| !with_yes.iter().any(|with| is_more(hit, with)))
     }
 
     /// "About 5,000", "5,000 or so", and for a value that is no day also "at least 5,000" and "from 5,000". The `كذا` of
