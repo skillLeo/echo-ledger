@@ -92,9 +92,9 @@ async function answered(proof: Proof, call: string | undefined, device: string, 
     return;
   }
   if (!ask) return;
-  change({ answer: null });
-  if (headset && wants === id && wanted === id) return hear(proof, call);
   change({ answer: { id, ...(await ready(ask)) } });
+  // Not when it was closed meanwhile.
+  if (headset && wants === id && wanted === id) await hear(proof, call);
 }
 
 export async function stopHearing(): Promise<void> {

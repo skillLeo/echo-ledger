@@ -40,7 +40,7 @@ describe("the parts that the call window's pages load", () => {
 
   it("says of every button whose work is not connected that it does not work yet, and names both sides", () => {
     const { container } = render(<CallFrame onClose={() => {}} onEnlarge={() => {}} />);
-    for (const name of ["Your voice", "Their voice", "Languages", "Start", "No file"]) {
+    for (const name of ["Your voice", "Their voice", "Languages", "Start"]) {
       const b = button(name);
       expect(b.getAttribute("aria-disabled"), name).toBe("true");
       expect(document.getElementById(b.getAttribute("aria-describedby")!)!.textContent, name).toBe(word("after.notYet", "en"));
@@ -372,16 +372,64 @@ describe("the side panel and the page before a call", () => {
     page.unmount();
   }, 30_000);
 
-  it("gives the narrow window's room to the page before a call: two empty places would take half of it", async () => {
-    vi.stubGlobal("innerWidth", 430);
-    for (const side of [true, false]) {
+  it("gives a narrow window's room to the page before a call, in the side view and at large text: two empty places would take half of it", async () => {
+    for (const [width, side, room] of [[430, true, 0], [430, false, 0], [1440, false, 1]] as const) {
+      vi.stubGlobal("innerWidth", width);
       respondAll({ call_facts: { ...facts(true), side }, call_goal: "" });
       const page = render(<CallFrame onClose={() => {}} onEnlarge={() => {}} />);
       await flushAsync();
-      await hear([{ ...story[0], call: `c_before_${side}`, seq: 1 }]);
+      await hear([{ ...story[0], call: `c_before_${width}_${side}`, seq: 1 }]);
       expect(document.querySelector(".mdp")).toBeTruthy();
-      expect(document.querySelectorAll(".mdf-strip")).toHaveLength(side ? 0 : 1);
+      expect(document.querySelectorAll(".mdf-strip")).toHaveLength(room);
       page.unmount();
     }
   });
+});
+
+describe("the deal in the call", () => {
+  const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../../../..");
+  const story = readFileSync(join(ROOT, "tools/madad-pretend-call/calls/story-en.jsonl"), "utf8").split("\n").filter(Boolean).slice(1).map((line) => ({ ...(JSON.parse(line) as CallEvent), call: "c_deal" }) as CallEvent);
+  const paint = () => new Promise((done) => setTimeout(done, 200));
+  const hear = (messages: readonly unknown[]) => act(async () => { messages.forEach((message) => theLine()!.onmessage(message)); await paint(); });
+  const page = () => document.querySelector<HTMLElement>(".mdf-proof");
+
+  it("is read back from the bottom bar, step by step, and the keyboard goes back to the button that started it", async () => {
+    vi.stubGlobal("innerWidth", 1440);
+    respondAll({ madad_command: undefined, madad_card: null });
+    const view = render(<CallFrame onClose={() => {}} onEnlarge={() => {}} />);
+    let seq = 0;
+    const until = (at_ms: number) => { const next = story.filter((message) => message.seq > seq && message.at_ms <= at_ms); seq = next[next.length - 1].seq; return hear(next); };
+    const told = () => callsOf("madad_command").map(({ command }) => command as { command: string; call: string; data: unknown }).map(({ command, call, data }) => [command, call, data]);
+
+    await until(547_800);
+    const start = button("Read back");
+    start.focus();
+    fireEvent.click(start);
+    expect(told()).toEqual([["agreed.read_back", "c_deal", {}]]);
+    expect(page()!.textContent).toContain(word("L.agTitle", "en"));
+
+    await until(551_000);
+    // The keyboard is on the page, and stays there when its button goes.
+    expect(document.activeElement).toBe(page());
+    const said = button("I said it");
+    said.focus();
+    fireEvent.click(said);
+    expect(told().slice(1)).toEqual([["agreed.i_said_it", "c_deal", {}]]);
+    await until(561_000);
+    expect(page()!.textContent).toMatch(/Waiting for .*James.*yes/);
+    expect(page()!.contains(document.activeElement)).toBe(true);
+    // Two ears listen: only they can hear the yes.
+    expect(screen.queryByRole("button", { name: "I heard the yes" })).toBeNull();
+
+    await until(575_000);
+    expect(page()!.textContent).toContain("Both sides said yes at 11:09 AM.");
+    expect(button("Send on WhatsApp").getAttribute("aria-disabled")).toBe("true");
+    fireEvent.keyDown(page()!, { key: "Escape" });
+    expect(page()).toBeNull();
+    expect(document.activeElement).toBe(start);
+    // It stands in its tab from now on.
+    fireEvent.click(button("Agreed"));
+    expect(document.querySelector(".mdf-panel-body")!.textContent).toContain("Both sides said yes at 11:09 AM.");
+    view.unmount();
+  }, 30_000);
 });

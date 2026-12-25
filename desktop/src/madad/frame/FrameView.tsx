@@ -53,7 +53,8 @@ export interface FrameViewProps {
   /** Windows: the page draws small bar, bigger and close. On a Mac the system's own three buttons stand above the page. */
   ownButtons: boolean;
   /** The caption box, or the before and after pages. */
-  children: ReactNode | ((size: FrameSize) => ReactNode);
+  /** `openPicker`: the choice of the person or project, for a page that asks for it. */
+  children: ReactNode | ((size: FrameSize, openPicker: () => void) => ReactNode);
   stripHead?: ReactNode;
   strip?: (as: FrameSize["strip"]) => ReactNode;
   /** False when the user wants no help at all: the captions get the room. Never because nothing came, so no card moves a caption. */
@@ -165,8 +166,8 @@ export function FrameView(props: FrameViewProps) {
   const beside = hasPanel && wide && !focus && props.panelShown !== false;
   const stacked = size.stacked && !size.side;
   const stripOpen = props.stripOpen !== false;
-  /** Beside the call the room is small: before it, the page needs what two empty places would take. */
-  const waits = moment === "before" && Boolean(size.side) && !strip;
+  /** Beside the call and in a low window the room is small: before it, the page needs what empty places would take. */
+  const waits = moment === "before" && (Boolean(size.side) || size.strip === "row") && !strip;
   const onAction = (action: FrameAction) => {
     if ((action === "adjust" && adjust) || (action === "file" && picker)) setOpen(open === action ? null : action);
     props.onAction(action);
@@ -200,7 +201,7 @@ export function FrameView(props: FrameViewProps) {
       <div className="mdf-page">
         <div className="mdf-main">
           <main className="mdf-middle">
-            {typeof children === "function" ? children(size) : children}
+            {typeof children === "function" ? children(size, () => setOpen("file")) : children}
             {props.catchingUp && <p className="mdf-notice" role="status">{w(props.keepsNothing ? "readOnly.back" : "window.crashed")}</p>}
           </main>
           {(stripOpen || !size.side) && !waits && (
