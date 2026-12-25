@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="v2_pj_title">پروجیکٹس</string>
+    <string name="v2_pj_intro">ہر کلائنٹ کی کالز، وائس نوٹس اور فائلیں ایک جگہ رکھیں۔</string>
+    <string name="v2_pj_tab_yours">آپ کے پروجیکٹس</string>
+    <string name="v2_pj_tab_shared">میرے ساتھ شیئر کردہ</string>
+    <string name="v2_pj_sort_activity">آخری سرگرمی</string>
+    <string name="v2_pj_sort_created">بنانے کی تاریخ</string>
+    <plurals name="v2_pj_files">
+        <item quantity="one">%1$d فائل</item>
+        <item quantity="other">%1$d فائلیں</item>
+    </plurals>
+    <string name="v2_pj_last">آخری سرگرمی %1$s</string>
+    <string name="v2_pj_archived_empty_title">کوئی آرکائیو شدہ پروجیکٹ نہیں</string>
+    <string name="v2_pj_archived_empty_body">جو پروجیکٹس آپ آرکائیو کریں، وہ اپنی ہر چیز کے ساتھ یہاں آ جاتے ہیں۔</string>
+    <string name="v2_pj_first_title">پروجیکٹ کیا ہے؟</string>
+    <string name="v2_pj_first_1">ہر کلائنٹ یا کام کے لیے ایک جگہ</string>
+    <string name="v2_pj_first_2">فائلنگ رولز سے کالز، وائس نوٹس اور فائلیں خود اس میں جاتی ہیں</string>
+    <string name="v2_pj_first_3">اس کی ہر چیز کے بارے میں ایک ساتھ پوچھیں</string>
+    <string name="v2_pj_first_make">اپنا پہلا پروجیکٹ بنائیں</string>
+    <string name="v2_pj_change_icon">آئیکن بدلیں…</string>
+    <string name="v2_pj_colour">رنگ</string>
+    <string name="v2_pj_colour_auto">خودکار</string>
+    <string name="v2_pj_icon">آئیکن</string>
+    <string name="v2_pj_icon_initials">ابتدائی حروف</string>
+    <string name="v2_pj_description">یہ پروجیکٹ کیا ہے؟ (اختیاری)</string>
+    <!-- The redesigned New project (projects_v2): the desktop's and the website's words. -->
+    <string name="v2_pj_name_needed">پروجیکٹ کو نام دیں۔</string>
+    <string name="v2_pj_what">یہ پروجیکٹ کیا ہے؟</string>
+    <string name="v2_pj_one_line">چاہیں تو ایک سطر۔</string>
+    <string name="v2_pj_auto_file">ان کی کالز خود یہاں آئیں</string>
+    <string name="v2_pj_auto_file_hint">کسی رابطے کا نمبر یا ای میل: ان کی کالز خود اس پروجیکٹ میں چلی جائیں گی۔</string>
+    <string name="v2_pj_create">پروجیکٹ بنائیں</string>
+    <string name="v2_pj_c_indigo">گہرا نیلا</string>
+    <string name="v2_pj_c_purple">جامنی</string>
+</resources>

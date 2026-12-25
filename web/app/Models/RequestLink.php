@@ -30,6 +30,11 @@ use Illuminate\Support\Carbon;
  * @property int $max_mb
  * @property int $received
  * @property Carbon|null $revoked_at
+ * @property int $message_max_chars
+ * @property int $voice_note_max_minutes
+ * @property bool $name_required
+ * @property bool $email_required
+ * @property int $submissions
  * @property Carbon $created_at
  * @property-read Client|null $client
  * @property-read User $user
@@ -38,7 +43,8 @@ class RequestLink extends Model
 {
     use BelongsToWorkspace, HasUlids, OwnedByMaker;
 
-    protected $fillable = ['workspace_id', 'user_id', 'client_id', 'token_hash', 'title', 'expires_at', 'max_files', 'max_mb', 'received', 'revoked_at'];
+    protected $fillable = ['workspace_id', 'user_id', 'client_id', 'token_hash', 'title', 'expires_at', 'max_files', 'max_mb', 'received', 'revoked_at',
+        'message_max_chars', 'voice_note_max_minutes', 'name_required', 'email_required'];
 
     protected $hidden = ['token_hash'];
 
@@ -79,12 +85,20 @@ class RequestLink extends Model
             'revoked_at' => $this->revoked_at?->toAtomString(),
             'active' => $this->isActive(),
             'created_at' => $this->created_at->toAtomString(),
+            // Since 2.0.0-cc (request messages): served whatever the flag; they change nothing while it is off.
+            'message_max_chars' => $this->message_max_chars,
+            'voice_note_max_minutes' => $this->voice_note_max_minutes,
+            'name_required' => $this->name_required,
+            'email_required' => $this->email_required,
+            'submissions' => $this->submissions,
         ];
     }
 
     /** @return array<string, string> */
     protected function casts(): array
     {
-        return ['expires_at' => 'datetime', 'revoked_at' => 'datetime', 'max_files' => 'integer', 'max_mb' => 'integer', 'received' => 'integer'];
+        return ['expires_at' => 'datetime', 'revoked_at' => 'datetime', 'max_files' => 'integer', 'max_mb' => 'integer', 'received' => 'integer',
+            'message_max_chars' => 'integer', 'voice_note_max_minutes' => 'integer', 'name_required' => 'boolean', 'email_required' => 'boolean',
+            'submissions' => 'integer'];
     }
 }

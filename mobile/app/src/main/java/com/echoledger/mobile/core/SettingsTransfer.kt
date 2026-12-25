@@ -121,6 +121,8 @@ object SettingsTransfer {
         "lockAfterMs",
         "secureScreen",
         "blockScreens",
+        // Send error reports is this phone's own: a file from another phone never turns reports on (or off).
+        "errorReports",
         // Hide live words, in either form, is this phone's own (2.1, MOM-02): what it does and its first value depend on
         // the Android version (on Android 14 and older it blocks screenshots), so a file from another phone never sets it.
         "screenShareMode",

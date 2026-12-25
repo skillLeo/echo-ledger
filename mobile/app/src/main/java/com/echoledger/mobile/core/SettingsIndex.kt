@@ -121,6 +121,7 @@ object SettingsIndex {
             "Block screenshots of EchoLedger",
             "screenshot screenshots block secure recents capture hide content"
         ),
+        item("privacy.errors", "privacy", "screen-share", "Send error reports", "error errors crash crashes report bug diagnostics khrabi"),
         item(
             "privacy.share",
             "privacy",
@@ -144,7 +145,8 @@ object SettingsIndex {
             "plan",
             "plan",
             "Payment and receipt",
-            "pay payment bank transfer iban account number receipt screenshot proof transaction jazzcash easypaisa raast"
+            "pay payment bank transfer iban account number receipt screenshot proof transaction jazzcash easypaisa raast " +
+                "jazz cash mobile wallet"
         ),
         item("plan.promo", "plan", "plan", "Promo code", "promo coupon discount code offer"),
         item("account.signin", "account", "", "Sign-in & security", "password email two step sign in login account security"),

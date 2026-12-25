@@ -76,10 +76,10 @@ describe("every Rust build uses one pinned toolchain, never whatever stable is t
   it("each workflow that installs Rust names the same version, the chip's own build of it on Windows", () => {
     const pinned = workflows.flatMap((name) => steps(read(`workflows/${name}`)).filter((step) => step.name.startsWith("dtolnay/rust-toolchain@"))
       .map((step) => ({ name, toolchain: step.text.match(/\n\s+toolchain: ([^\n]+)/)?.[1].trim() ?? "" })));
-    expect(pinned.map((step) => step.name).sort()).toEqual(["desktop-mac.yml", "desktop-windows.yml", "relay.yml"]);
+    expect(pinned.map((step) => step.name).sort()).toEqual(["desktop-mac.yml", "desktop-update-dryrun.yml", "desktop-windows.yml", "relay.yml"]);
     const versions = pinned.map((step) => step.toolchain.replace(/-\$\{\{ matrix\.target \}\}$/, ""));
     for (const version of versions) expect(version).toMatch(/^\d+\.\d+\.\d+$/);
-    expect(new Set(versions).size, "one version in all three").toBe(1);
+    expect(new Set(versions).size, "one version in all of them").toBe(1);
     expect(pinned.find((step) => step.name === "desktop-windows.yml")?.toolchain).toMatch(/-\$\{\{ matrix\.target \}\}$/);
   });
 });
@@ -94,6 +94,21 @@ describe("no checkout leaves the job token on disk (SN-05)", () => {
       }
     }
     expect(checkouts, "the checkouts are still found").toBeGreaterThanOrEqual(9);
+  });
+});
+
+describe("a runner installs only builds of this repository's own runs, never a fork pull request's (CI-OWN-RUNS)", () => {
+  it("each download of another run's artifact takes a run found among this repository's pushes and runs by hand", () => {
+    const own = 'select(.head_repository.full_name == env.GH_REPO and (.event == "push" or .event == "workflow_dispatch"))';
+    const fromOtherRuns = workflows.filter((name) =>
+      steps(read(`workflows/${name}`)).some((step) => step.name.startsWith("actions/download-artifact@") && /\n\s+run-id: /.test(step.text)));
+    expect(fromOtherRuns, "the workflows that install another run's build are still found").toContain("desktop-wintitle-shots.yml");
+    for (const name of fromOtherRuns) {
+      const text = read(`workflows/${name}`);
+      expect(text, `${name}: the run is not checked to be this repository's push or run by hand`).toContain(own);
+      // `gh run list --branch` lists pull requests' runs too, a fork's among them under the same branch name.
+      expect(text, name).not.toMatch(/gh run list[^\n]*--branch/);
+    }
   });
 });
 

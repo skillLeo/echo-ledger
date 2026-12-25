@@ -6,6 +6,8 @@ namespace App\Stt\Audio;
 
 use App\Services\SettingsRepository;
 use RuntimeException;
+use Symfony\Component\Process\Exception\ProcessTimedOutException;
+use Symfony\Component\Process\Process;
 
 /**
  * Audio preparation for engines that work best on short mono pieces (Whisper): each side of the call on its own
@@ -19,6 +21,12 @@ class AudioPrep
 {
     /** A pause shorter than this does not end a chunk early. */
     public const MIN_PAUSE_SECONDS = 0.6;
+
+    /** ffmpeg's names for the sound and video containers uploads take (ConsoleUploads::isMediaHead), since 2.0.0-cc. */
+    private const SOUND_CONTAINERS = 'ogg,flac,wav,mp3,mov,aac,matroska,amr';
+
+    /** Longest a voice note's decode may run; half an hour of sound decodes in seconds. */
+    private const DECODE_TIMEOUT_SECONDS = 60;
 
     /** @var (callable(list<string>): array{0: int, 1: string})|null */
     private $runner;
@@ -207,6 +215,28 @@ class AudioPrep
         return $chunks;
     }
 
+    /**
+     * Seconds of sound [$input] really holds, decoded (local files only) up to [$maxSeconds], never what its header says;
+     * null when ffmpeg cannot read it. Since 2.0.0-cc: a request link's voice notes.
+     */
+    public function decodedSeconds(string $input, float $maxSeconds): ?float
+    {
+        try {
+            // Only the containers the upload checks take: a playlist (HLS, concat) could name other files to read.
+            [, $log] = $this->run(['-format_whitelist', self::SOUND_CONTAINERS, '-protocol_whitelist', 'file', '-i', $input,
+                '-t', (string) $maxSeconds, '-vn', '-f', 'null', '-'], self::DECODE_TIMEOUT_SECONDS);
+        } catch (RuntimeException) {
+            return null;
+        }
+        // The last progress line, "time=00:01:05.04"; a file with no sound in it reports none.
+        if (preg_match_all('/time=(\d+):(\d{2}):(\d{2}(?:\.\d+)?)/', $log, $times, PREG_SET_ORDER) < 1) {
+            return null;
+        }
+        $last = $times[count($times) - 1];
+
+        return (int) $last[1] * 3600 + (int) $last[2] * 60 + (float) $last[3];
+    }
+
     /** Seconds of audio in a WAV written by [extractChannel]. */
     public function durationSeconds(string $wav): float
     {
@@ -233,13 +263,26 @@ class AudioPrep
      * @param  list<string>  $args
      * @return array{0: int, 1: string} exit code and stderr (ffmpeg logs there)
      */
-    private function run(array $args): array
+    private function run(array $args, ?int $timeoutSeconds = null): array
     {
         $args = ['-nostdin', '-hide_banner', '-loglevel', 'info', ...$args];
         if ($this->runner !== null) {
             return ($this->runner)($args);
         }
         $bin = $this->ffmpeg() ?? throw new RuntimeException('ffmpeg is not installed on this server.');
+        if ($timeoutSeconds !== null) {
+            $process = new Process([$bin, ...$args], timeout: $timeoutSeconds);
+            try {
+                $process->run();
+            } catch (ProcessTimedOutException) {
+                throw new RuntimeException('ffmpeg took longer than '.$timeoutSeconds.' seconds.');
+            }
+            if (! $process->isSuccessful()) {
+                throw new RuntimeException('ffmpeg failed: '.mb_substr(trim(substr($process->getErrorOutput(), -400)), 0, 400));
+            }
+
+            return [0, $process->getErrorOutput()];
+        }
         $process = proc_open([$bin, ...$args], [0 => ['file', '/dev/null', 'r'], 1 => ['file', '/dev/null', 'w'], 2 => ['pipe', 'w']], $pipes);
         if (! is_resource($process)) {
             throw new RuntimeException('ffmpeg could not be started.');

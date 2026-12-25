@@ -95,9 +95,9 @@ describe("the Mac menu bar (FIX-05)", () => {
       if (e.kind === "native") ids.add(e.action);
       if (e.kind === "submenu") walk(e.items);
     });
-    // Each side of ca_privacy_v2 (the timed hide before it, Show in screen shares › with it) and of ca_names (Go ›
-    // Assistant with it).
-    for (const ctx of [mac, { ...mac, state: { privacyV2: true } }, { ...mac, state: { assistantNames: true } }]) {
+    // Each side of ca_privacy_v2 (the timed hide before it, Show in screen shares › with it), of ca_names (Go ›
+    // Assistant with it) and of sidebar_custom (View › Customize sidebar… with it).
+    for (const ctx of [mac, { ...mac, state: { privacyV2: true } }, { ...mac, state: { assistantNames: true } }, { ...mac, state: { sidebarCustom: true } }]) {
       for (const m of menuBarModel(ctx, { "file.openRecent": [{ value: "r1", label: "Bilal Usmani" }] }).menus) walk(m.items);
     }
     for (const id of ids) expect(ACTIONS.some((a) => a.id === id), id).toBe(true);

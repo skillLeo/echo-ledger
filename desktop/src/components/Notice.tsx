@@ -6,6 +6,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { Countdown, dragOpacity, SwipeTracker, WHEEL_END_MS, type SwipeEnd } from "../lib/notice";
 import { reducedMotion } from "../lib/motion";
 import { CloseIcon } from "./Icons";
+import { lineDir, t } from "../i18n";
 
 type PauseReason = "hover" | "focus" | "touch" | "drag";
 
@@ -234,6 +235,10 @@ function NoticeClassic({ kind, tone = "neutral", icon, children, onOpen, openLab
   const style: React.CSSProperties = leaving
     ? { transform: `translateX(${leaving === "left" ? "-" : ""}110%)`, opacity: 0 }
     : offset !== 0 ? { transform: `translateX(${offset}px)`, opacity: dragOpacity(offset, width()) } : {};
+  // A toast's words may be the core's own English sentence (the sign-in screen's "signed out on the server"): said in
+  // the window's language when the catalogue has it, and read in their own direction, so an English line in a
+  // right-to-left window keeps its full stop at its end.
+  const words = kind === "toast" && typeof children === "string" ? t(children) : children;
   return (
     <div ref={shell} className={`notice-shell ${kind} tone-${tone} ${onOpen ? "has-target" : ""} ${offset !== 0 ? "dragging" : ""} ${settling || leaving ? "settling" : ""} ${className}`.trim()}
       role={role} data-testid={testId} style={style}
@@ -246,14 +251,14 @@ function NoticeClassic({ kind, tone = "neutral", icon, children, onOpen, openLab
       {icon && <span className="notice-icon" aria-hidden="true">{icon}</span>}
       <span className="notice-main">
         {onOpen ? (
-          <button type="button" className="notice-open" onClick={open} aria-label={openLabel}>{children}</button>
+          <button type="button" className="notice-open" onClick={open} aria-label={openLabel} dir={lineDir(words)}>{words}</button>
         ) : (
-          <span className="notice-text">{children}</span>
+          <span className="notice-text" dir={lineDir(words)}>{words}</span>
         )}
         {details && <span className="notice-details">{details}</span>}
       </span>
       {actions && <span className="notice-actions">{actions}</span>}
-      <button type="button" className="notice-close" aria-label="Dismiss" title="Dismiss (Esc)" onClick={(e) => { e.stopPropagation(); onDismiss(); }}>
+      <button type="button" className="notice-close" aria-label={t("Dismiss")} title={t("Dismiss (Esc)")} onClick={(e) => { e.stopPropagation(); onDismiss(); }}>
         <CloseIcon size={14} />
       </button>
       {timeoutMs !== null && (

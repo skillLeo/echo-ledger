@@ -168,6 +168,42 @@ describe('share links', function () {
             ->and(ShareLinkView::query()->sole()->ip_hash)->toHaveLength(64);
     });
 
+    it('logs a chat app fetching the link for its preview as a preview, not a view', function (string $agent) {
+        $share = makeShare($this);
+        $this->app['auth']->forgetGuards();
+
+        $this->withHeaders(['Authorization' => '', 'User-Agent' => $agent])->get(parse_url($share['url'], PHP_URL_PATH))->assertOk()->assertSee('Acme: kickoff/plan');
+        expect(ShareLink::query()->sole()->view_count)->toBe(0)->and(ShareLinkView::query()->sole()->outcome)->toBe('preview')
+            ->and(ShareLinkView::query()->sole()->user_agent)->toBe($agent);
+        // The owner's access log says what it was.
+        $log = fn (): string => view('filament.pages.share-log', ['views' => ShareLinkView::query()->get(), 'tz' => 'UTC'])->render();
+        expect($log())->toContain('<strong>Link preview</strong>');
+        app()->setLocale('ur');
+        expect($log())->toContain('<strong>لنک کا پیش منظر</strong>');
+        app()->setLocale('en');
+
+        $this->withHeaders(['Authorization' => '', 'User-Agent' => 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 Version/18.2 Mobile/15E148 Safari/604.1'])
+            ->get(parse_url($share['url'], PHP_URL_PATH))->assertOk();
+        expect(ShareLink::query()->sole()->view_count)->toBe(1)->and(ShareLinkView::query()->orderBy('id')->pluck('outcome')->all())->toBe(['preview', 'viewed']);
+    })->with([
+        'WhatsApp' => 'WhatsApp/2.24.25.78 A',
+        'Slack' => 'Slackbot-LinkExpanding 1.0 (+https://api.slack.com/robots)',
+        'iMessage' => 'facebookexternalhit/1.1 Facebot Twitterbot/1.0',
+        'Telegram' => 'TelegramBot (like TwitterBot)',
+        'Teams' => 'Mozilla/5.0 (Windows NT 6.1; WOW64) SkypeUriPreview Preview/0.5',
+        'Discord' => 'Mozilla/5.0 (compatible; Discordbot/2.0; +https://discordapp.com)',
+        'LinkedIn' => 'LinkedInBot/1.0 (compatible; Mozilla/5.0; Apache-HttpClient +http://www.linkedin.com)',
+    ]);
+
+    it('counts a password link opened under a chat app\'s name as a view: only public links have previews', function () {
+        $share = makeShare($this, ['password' => 'correct horse']);
+        $path = parse_url($share['url'], PHP_URL_PATH);
+        $this->post($path, ['password' => 'correct horse'])->assertRedirect($path);
+
+        $this->withHeaders(['User-Agent' => 'WhatsApp/2.24.25.78 A'])->get($path)->assertOk()->assertSee('قیمت ٹھیک ہے');
+        expect(ShareLink::query()->sole()->view_count)->toBe(1)->and(ShareLinkView::query()->pluck('outcome')->all())->toBe(['viewed']);
+    });
+
     it('asks for the password, refuses a wrong one and opens with the right one', function () {
         $share = makeShare($this, ['password' => 'correct horse']);
         $path = parse_url($share['url'], PHP_URL_PATH);

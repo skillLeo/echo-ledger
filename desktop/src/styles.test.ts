@@ -310,11 +310,10 @@ describe("colour contrast meets WCAG AA in both themes (A6.DU7)", () => {
     }
   });
 
-  it.each(THEMES)("white text on primary buttons and on the record button (%s)", (theme) => {
-    const white: Rgb = [255, 255, 255];
-    for (const selector of [".btn.primary", ".record-btn.idle", ".record-btn"]) {
+  it.each(THEMES)("text on primary buttons and on the record button, idle (teal) and recording (red) (%s)", (theme) => {
+    for (const selector of [".btn.primary", ".record-btn.idle", ".record-btn", ".toast.error", ".btn.danger.solid"]) {
       const background = colour(theme, selector, "background").rgb;
-      expect(contrast(white, background), `${theme}: ${selector}`).toBeGreaterThanOrEqual(AA);
+      expect(contrast(colour(theme, selector).rgb, background), `${theme}: ${selector}`).toBeGreaterThanOrEqual(AA);
     }
   });
 

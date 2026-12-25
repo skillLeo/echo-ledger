@@ -12,9 +12,14 @@
 @section('content')
     <section class="s-page-head">
         <h1 class="s-display">{{ __('Get the apps') }}</h1>
-        <p class="s-lead">
-            {{ __('Download a build, then check it: the SHA-256 of the file you got must match the one below.') }}
-            <span dir="ltr">(Windows: <code class="s-code">certutil -hashfile &lt;file&gt; SHA256</code>; Mac: <code class="s-code">shasum -a 256 &lt;file&gt;</code>)</span>
+        {{-- How to check a file only once there is one to check; before the first build, what the page is for. --}}
+        <p class="s-lead" data-downloads-lead>
+            @if ($latest->isEmpty())
+                {{ __('Get :name for Android, Windows and Mac.', ['name' => \App\Support\Brand::name()]) }}
+            @else
+                {{ __('Download a build, then check it: the SHA-256 of the file you got must match the one below.') }}
+                <span dir="ltr">(Windows: <code class="s-code">certutil -hashfile &lt;file&gt; SHA256</code>; Mac: <code class="s-code">shasum -a 256 &lt;file&gt;</code>)</span>
+            @endif
         </p>
     </section>
 
@@ -65,7 +70,7 @@
                                 <p class="s-meta">{{ __('Windows may warn about the installer; the Store version updates itself.') }}</p>
                             </div>
                         @else
-                            <a class="s-btn s-btn-primary" href="{{ route('downloads.file', ['name' => $release->file_name]) }}" download>{{ __('Download') }}</a>
+                            <a class="s-btn s-btn-primary" href="{{ route('downloads.file', ['name' => $release->file_name]) }}" download aria-label="{{ __('Download for :platform', ['platform' => \App\Support\DownloadsPage::platform(\App\Models\AppRelease::LABELS[$platform])]) }}">{{ __('Download') }}</a>
                         @endif
                         @if ($reinstall && $platform === \App\Models\AppRelease::ANDROID)
                             <p class="s-build-alt s-meta" data-android-reinstall>{{ __('Installed :app on Android before 24 December? Let its recordings finish uploading, then uninstall it and install this one. Uploaded recordings stay safe on the server.', ['app' => \App\Support\Brand::name()]) }}</p>
