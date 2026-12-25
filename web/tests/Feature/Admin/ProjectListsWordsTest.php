@@ -29,7 +29,9 @@ function projectListText(string $list, Client $project): string
     $list === ContactsRelationManager::class
         ? $project->contacts()->create(['name' => 'ZARA', 'phone' => '+92 321 7654321', 'language' => 'ar'])
         : $project->keyterms()->create(['term' => 'ACMEPRO']);
-    $html = Livewire::test($list, ['ownerRecord' => $project, 'pageClass' => EditClient::class])->mountTableAction('create')->html();
+    $page = Livewire::test($list, ['ownerRecord' => $project, 'pageClass' => EditClient::class]);
+    // The dialog is not part of the page's own HTML: Filament hands it out separately.
+    $html = $page->html().' '.$page->mountTableAction('create')->getMountedActionModalHtml();
 
     return (string) preg_replace('/\s+/u', ' ', html_entity_decode(strip_tags((string) preg_replace('~<(script|style|svg)\b.*?</\1>~su', '', $html)), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
 }
@@ -70,5 +72,6 @@ it('answers in the page\'s language, and counts one as one', function (string $l
     expect($this->project->keyterms()->pluck('term')->all())->toEqualCanonicalizing(['Acme', 'Globex', 'Initech']);
 })->with([
     'English' => ['en', 'Added 1 keyterm', 'Added 2 keyterms', 'Keep keyterms to 5 words or fewer.'],
-    'Urdu' => ['ur', '1 اہم لفظ شامل ہوا', '2 اہم الفاظ شامل ہوئے', 'اہم لفظ میں زیادہ سے زیادہ 5 الفاظ رکھیں۔'],
+    // The number stands in direction marks, so it keeps its place in a right-to-left line.
+    'Urdu' => ['ur', "\u{2068}1\u{2069} اہم لفظ شامل ہوا", "\u{2068}2\u{2069} اہم الفاظ شامل ہوئے", 'اہم لفظ میں زیادہ سے زیادہ 5 الفاظ رکھیں۔'],
 ]);
