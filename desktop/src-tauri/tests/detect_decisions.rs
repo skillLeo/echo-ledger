@@ -405,7 +405,7 @@ fn only_the_recorded_tree_keeps_a_recording_alive() {
 #[test]
 fn a_second_call_neither_ends_nor_renames_the_recording_of_the_first() {
     let first = || tree(300, "WhatsApp.exe", true, &[]);
-    // By the rules for a new recording each of these would come first: a native app with a lower number, and two of its own kind.
+    // Another app that would come first for a new recording (the lower number), a second call in the same app, one in the browser.
     let seconds = [tree(100, "Zoom.exe", true, &[]), tree(100, "WhatsApp.exe", true, &[]), meet(true)];
     for second in seconds {
         let mut tracker = CallTracker::new();
