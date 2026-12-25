@@ -295,6 +295,20 @@ export function offeredFreeLine(plan: Pick<OfferedPlan, "features" | "limits">, 
   return freeLine((plan.features ?? []).includes("platform_transcription"), plan.limits?.monthly_minutes, lang);
 }
 
+/**
+ * The minutes a month after which the person's own key is used (since 2.0.0-cw: the free plan with transcription on
+ * EchoLedger, "120 minutes a month, then your own Groq key"); null on a plan that never uses it by itself, or always.
+ */
+export function keyAfterMinutes(e: Entitlements | null | undefined): number | null {
+  const minutes = e?.limits.monthly_minutes?.limit;
+  return e?.plan?.own_key_after_minutes === true && typeof minutes === "number" && minutes > 0 ? Math.round(minutes) : null;
+}
+
+/** Whether recordings go on with that key once the minutes are used up: such a plan, and a key saved. */
+export function goesOnWithOwnKey(e: Entitlements | null | undefined): boolean {
+  return keyAfterMinutes(e) !== null && !!e?.transcription_key?.set;
+}
+
 /** Whether this person transcribes with their own key: the plan has no platform transcription. */
 export function needsOwnKey(e: Entitlements | null | undefined): boolean {
   return isLocked(e, "platform_transcription");
