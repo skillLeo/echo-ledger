@@ -71,6 +71,8 @@ speaker is and the speaker's country. The server does the same in `web/app/Servi
   of the past ("Monday ko bhej diya tha"), which the reader's `which_day` knows.
 - **The caller keeps finished sentences away in English and Arabic.** No verb is read here: "I sent it on Friday" gives the
   coming Friday, like "I send it on Friday". Ask only about a promise or a plan.
+- "11 to 15 January", "every Friday" and "January 11-15" are more than one day: `Unclear`. "We start on Monday" is Monday;
+  "start" and "end" say a part of a month only with their "of" (`ranges` in the table).
 - Working days ("in five working days") are unclear on purpose: they would need the days off of both sides.
 
 The words in Arabic and Urdu wait for a native reader (`needs_native_check`). After a change to the table copy it to
