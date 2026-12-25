@@ -855,6 +855,24 @@ describe('every rule', () => {
     assert.deepEqual(after((rows) => (gone(rows, 'fact_changed').reason = 'closed')), ['say', 'withdrawn', 'file'], 'it was closed long ago');
   });
 
+  test('an answer from a page stays when the line it was asked on changes or goes, and one from the line goes first', () => {
+    const answer = sample('say.text-answer').data;
+    const line = { id: answer.why.line_id, facts: [], shown: { text: 'Hello.' } };
+    const refused = (change) => {
+      const rules = [];
+      const cards = new Cards(new Map([[line.id, { line, phase: 'settled' }]]), (rule) => rules.push(rule));
+      cards.say({ ...answer, ...change }, 0);
+      cards.before(line, [], { ...line, shown: { text: 'Hello?' } });
+      cards.before(line, [], null);
+      return rules;
+    };
+    const here = { kind: 'this_call', line_id: line.id, quote: 'Hello.' };
+    assert.deepEqual(refused({}), []);
+    assert.deepEqual(refused({ sources: undefined }), ['withdrawn', 'withdrawn'], 'nothing else stands behind it');
+    assert.deepEqual(refused({ sources: [here] }), ['withdrawn', 'withdrawn'], 'its source is this very line');
+    assert.deepEqual(refused({ purpose: 'reply' }), ['withdrawn', 'withdrawn'], 'a reply belongs to its line');
+  });
+
   test('a round that the ears began names no command, and one of our user the same in every message', () => {
     const inRound = (fits) => after((rows) => (first(rows, 'fact.checking', fits).command_id = 'k-99'));
     assert.deepEqual(inRound(({ by }) => by === 'ears'), ['command']);
@@ -1025,7 +1043,7 @@ describe('what one half of a sentence in the text says', () => {
     };
     assert.deepEqual([heard(undefined), heard(undefined, 7000).includes('readings')], [[], true]);
 
-    says('| `number` | number | the thing counted, when said: the word as it was said, never translated |', '`half` is only `"am"` or `"pm"`');
+    says('| `number` | number | the thing counted, when said: the word as it was said, never translated. It is compared only within one language', '`half` is only `"am"` or `"pm"`');
     for (const unit of ['pages', 'صفحات', 'صفحے']) assert.deepEqual(good('valueByKind', { kind: 'number', value: 3, unit }), []);
     const time = (half) => good('valueByKind', { kind: 'time', value: { min: 210, half } });
     assert.deepEqual([time('am'), time('pm'), time('noon').length], [[], [], 1]);

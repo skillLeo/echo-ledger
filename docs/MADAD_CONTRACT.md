@@ -206,7 +206,7 @@ The same line while the person still speaks:
 | `kind` | `value` | `unit` | Example |
 |---|---|---|---|
 | `amount` | number | money: the ISO 4217 code only when the country was said (`SAR`, `AED`, `PKR`), otherwise the plain name `riyal`, `dirham`, `dinar`, `dollar`, `rupee`, `pound`. A check that knows the country from the person's file writes the code into its card | 9,000 riyals |
-| `number` | number | the thing counted, when said: the word as it was said, never translated | 3 pages |
+| `number` | number | the thing counted, when said: the word as it was said, never translated. It is compared only within one language: "3 pages" and "3 phases" are two readings, "3 pages" and "3 صفحات" say nothing against each other | 3 pages |
 | `percent` | number | | 15% |
 | `duration` | number | `minute`, `hour`, `day`, `week`, `month`, `year`, `installment` | two weeks |
 | `time` | `{"min": 210, "half?": "pm"}`, minutes after 12 o'clock, 0 to 719. `half` is only `"am"` or `"pm"` | | 3:30 in the afternoon |
@@ -396,6 +396,8 @@ the other times and says in a note when a call misses them, all but the first ro
 - **`file_id?`** on a card, a sentence and the deal: the person or project whose file was used; missing means no file was used. The recording app
   drops every `check.card`, `say.text` and `agreed.changed` whose `file_id` is not the one of the last `call.state`.
 - **`why`** always has `line_id`. `fact_id` is missing when the whole line is the reason.
+- **The answer to a question about no line** names the newest settled line in `why`. When it has `sources` and no `fact_id`, it stands on its sources only: it
+  stays when that line changes or goes. Before the first settled line a window sends no question.
 - **Not certain yet:** `expected` stands on the card for Eid and every other holiday that follows the moon or is not announced.
 - **The week on the card:** `days` is the week of `date`, Monday to Sunday everywhere. A day is `off` when one of the two sides does not work on it:
   with London and Riyadh that is Friday, Saturday, Sunday and the holidays of both. `better` is a day that is good for both; on the first card it may
@@ -502,7 +504,7 @@ A window sends a command to the recording app. There is no answer of its own: wh
 | Command | `data` | The user |
 |---|---|---|
 | `fact.pick` | `line_id`, `fact_id`, `reading` (its place in `readings`, from 0) | taps the right reading |
-| `line.listen_again` | `line_id`, `at?` (a place `[from, to)` in `shown.text`) | wants a line or a word heard again |
+| `line.listen_again` | `line_id`, `at?` (a place `[from, to)` in `shown.text`) | wants a line or a word heard again, while it is `clear`, `unsure` or `not_checked`. In every other state no window offers it: a round is running, or both readings stand there to be tapped |
 | `card.not_important`, `card.wrong`, `card.close` | `card_id` | answers a card |
 | `card.day` | `card_id`, `date` | takes another day of the week on a card of check 4 |
 | `say.another`, `say.close` | `id` | wants another sentence, or none |
