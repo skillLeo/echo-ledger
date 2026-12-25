@@ -908,6 +908,22 @@ final class ProjectFacts
     }
 
     /**
+     * How far the reading is of each source that has a reader: `waiting`, `reading`, `read`, `failed` or `skipped`, a call by
+     * the transcript that was read and a document by its file. One that is not here was never given to a reader.
+     *
+     * @return array{transcripts: array<string, string>, files: array<string, string>}
+     */
+    public function sourceStates(): array
+    {
+        $sources = $this->rows(ClientFactSource::class)->get(['transcript_id', 'client_file_id', 'state']);
+
+        return [
+            'transcripts' => $sources->whereNotNull('transcript_id')->pluck('state', 'transcript_id')->all(),
+            'files' => $sources->whereNotNull('client_file_id')->pluck('state', 'client_file_id')->all(),
+        ];
+    }
+
+    /**
      * The same for every file of this person in this workspace in one go, for the list of all of them: never more than
      * eight questions to the database. The number of rules stands apart: where others may look on, it is left out.
      *
