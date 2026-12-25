@@ -76,6 +76,7 @@ class LiveTranslateTest {
         }
     }
 
+    /** The next stream opens. As the real server's, it closes when the app does: a stand-in that never does can't be shut down. */
     private fun upgrade() {
         server.enqueue(
             MockResponse.Builder().webSocketUpgrade(object : WebSocketListener() {
@@ -90,6 +91,10 @@ class LiveTranslateTest {
 
                 override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
                     received += bytes.toByteArray()
+                }
+
+                override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                    webSocket.close(code, reason)
                 }
             }).build()
         )
@@ -379,6 +384,10 @@ class LiveTranslateTest {
             MockResponse.Builder().webSocketUpgrade(object : WebSocketListener() {
                 override fun onMessage(webSocket: WebSocket, text: String) {
                     replies.forEach { webSocket.send(it) }
+                }
+
+                override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                    webSocket.close(code, reason)
                 }
             }).build()
         )
