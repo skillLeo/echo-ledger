@@ -12,7 +12,7 @@
 //! two halves keeps both, in the order said.
 
 use crate::heard::Part;
-use crate::turns::Caption;
+use crate::turns::{AsCaption, Caption};
 
 /// How long a cut half waits for the rest of its turn after the last new words (and how long after a switch the next
 /// run's words wait for the old run's last final), in ms.
@@ -53,12 +53,12 @@ pub enum Said {
 }
 
 impl Said {
-    /// The words of a caption.
-    pub fn of(caption: &Caption) -> Self {
-        match caption {
-            Caption::Partial { text } => Self::Partial(text.clone()),
-            Caption::Final { text, start_ms, end_ms } => Self::Final(Words { text: text.clone(), start_ms: *start_ms, end_ms: *end_ms, parts: vec![] }),
-        }
+    /// The words of a caption (none for anything else).
+    pub fn of(caption: &impl AsCaption) -> Option<Self> {
+        Some(match caption.as_caption()? {
+            Caption::Partial { text } => Self::Partial(text),
+            Caption::Final { text, start_ms, end_ms } => Self::Final(Words { text, start_ms, end_ms, parts: vec![] }),
+        })
     }
 
     /// The same with what the engine sent about its words (a final's; an in-progress line is only its text here).
@@ -103,9 +103,9 @@ pub enum Treat {
 impl Treat {
     /// What is kept of `caption` (pure): itself, the in-progress line with the cut half in front, the joined turn, or
     /// nothing yet.
-    pub fn kept(&self, caption: &Caption) -> Option<Said> {
+    pub fn kept(&self, caption: &impl AsCaption) -> Option<Said> {
         match self {
-            Self::Whole => Some(Said::of(caption)),
+            Self::Whole => Said::of(caption),
             Self::ShownOnly => None,
             Self::Partial { heard } => Some(Said::Partial(heard.clone())),
             Self::Joined { kept, .. } => Some(Said::Final(kept.clone())),
