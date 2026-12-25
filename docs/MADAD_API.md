@@ -339,14 +339,16 @@ No address of its own: two more lists in a part of `POST /api/internal/madad/cal
   and `call_ended`. A card may leave in a later part than it came in. Of one part at most 3 `wrong` count for a check.
 - `quiet`: how often a rule held a card of this check back. `check` 0: it held a number back before any check looked at it.
   `rule`: only what `config('madad.MM-07a.rules')` lists, with the names of `services/madad-checks`.
-- The server counts the calls itself: a call once for each check that came in it, and once for each that was called wrong.
+- The server counts the calls itself: a call once for each check that came in it, and once for each that was called wrong. For
+  the second a person counts once a week for a check, however many calls they have. That they did is remembered until the week
+  is over, as a keyed hash of the person, the check and the week (`madad_check_marks`), and nowhere else.
 
 **The ticket** (MA-04d) names the checks that are off for its person: `"quiet": [4]`. The field is missing when none is. The
 relay makes no card for them.
 
 - **By the rule, for new people only:** once a day, when the exact 95% range proves that more than 1 in 20 of a check's shown
-  cards were wrong in this week and the three before it, and `wrong` came from at least 5 different calls. Whose first call with
-  checks was before that moment keeps the check.
+  cards were wrong in this week and the three before it, and `wrong` came from at least 5 different calls, of one
+  person at most one a week: nobody does it alone. Whose first call with checks was before that moment keeps the check.
 - **By hand, for everybody:** the super admin, on the page. Only there it is switched on again; the rule then counts it anew
   from the next Monday.
 

@@ -73,14 +73,15 @@ final class CheckSwitches
     {
         foreach ($this->sums(forTheRule: true) as $check => $sum) {
             if (! isset($this->states()[$check]['off']) && self::tooOftenWrong($sum['shown'], $sum['wrong'], $sum['calls_wrong'])) {
-                $this->switchOff($check, self::BY_RULE, "{$sum['wrong']} of {$sum['shown']} cards were wrong, in {$sum['calls_wrong']} calls");
+                $this->switchOff($check, self::BY_RULE, "{$sum['wrong']} of {$sum['shown']} cards were wrong, in {$sum['calls_wrong']} calls or more");
             }
         }
     }
 
     /**
      * Whether it is proven (the exact 95% range) that more than 1 in 20 of the cards that were [$shown] were [$wrong], and not
-     * only one angry person says so.
+     * only one angry person says so: of these [$calls] a person has one a week at most, and the rule looks at fewer weeks than
+     * it needs calls (CallNumbers::firstThisWeek).
      */
     public static function tooOftenWrong(int $shown, int $wrong, int $calls): bool
     {

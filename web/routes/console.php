@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Models\AiFeedback;
 use App\Models\Device;
 use App\Models\DeviceReport;
+use App\Services\Madad\CallNumbers;
 use App\Services\Madad\CheckSwitches;
 use Illuminate\Support\Facades\Schedule;
 
@@ -129,6 +130,8 @@ Schedule::call(static fn (): int => Device::pruneExpiredTokens())->daily()->name
 // Checks during calls that were wrong too often go off for new people. At midnight only: at the moment of a "wrong" it would
 // say when that call was.
 Schedule::call(static fn () => app(CheckSwitches::class)->look())->daily()->name('madad-check-switches')->withoutOverlapping(30);
+// That somebody called a check wrong this week is known until the week is over (Monday, midnight UTC), and by a hash only.
+Schedule::call(static fn (): int => CallNumbers::forgetMarks())->daily()->name('madad-forget-check-marks')->withoutOverlapping(30);
 
 // Since v1.5, the connector: Passport's used and expired tokens and codes, and apps that registered but never connected.
 Schedule::command('passport:purge --hours=168')->daily();

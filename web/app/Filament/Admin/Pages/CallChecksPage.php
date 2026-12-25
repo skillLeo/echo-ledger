@@ -48,7 +48,7 @@ class CallChecksPage extends Page implements HasTable
 
     public function getSubheading(): string
     {
-        return 'The last '.config('madad.MM-07a.weeks').' weeks, counts only: no words, no names, no calls. A check that is proven to be wrong more than 1 time in 20 goes off by itself for new people; who had it keeps it.';
+        return 'The last '.config('madad.MM-07a.weeks').' weeks, counts only: no words, no names, no calls. A check that is proven to be wrong more than 1 time in 20 goes off by itself for new people; who had it keeps it. For that it must be called wrong in '.config('madad.MM-07a.calls_wrong').' calls, and of one person only one call a week counts.';
     }
 
     public function content(Schema $schema): Schema
@@ -73,7 +73,7 @@ class CallChecksPage extends Page implements HasTable
                     ->description(fn (array $record): ?string => $record['languages'] === [] ? null : 'Wrong in '.implode(', ', $record['languages'])),
                 TextColumn::make('shown')->label('Shown')->numeric()->alignEnd(),
                 TextColumn::make('wrong')->label('Wrong')->numeric()->alignEnd()
-                    ->description(fn (array $record): ?string => $record['wrong'] > 0 ? 'in '.$record['calls_wrong'].($record['calls_wrong'] === 1 ? ' call' : ' calls') : null),
+                    ->description(fn (array $record): ?string => $record['wrong'] > 0 ? 'in '.$record['calls_wrong'].($record['calls_wrong'] === 1 ? ' call' : ' calls').' or more' : null),
                 TextColumn::make('range')->label('Wrong, 95% sure')->alignEnd()
                     ->state(fn (array $record): string => $record['range'] === null ? '—' : number_format($record['range'][0], 1).' to '.number_format($record['range'][1], 1).'%'),
                 TextColumn::make('held')->label('Held back most by')->listWithLineBreaks()->placeholder('—'),

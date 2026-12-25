@@ -7,6 +7,7 @@ use App\Models\MadadCall;
 use App\Models\MadadCheckNumber;
 use App\Models\UsageLedgerEntry;
 use App\Services\Madad\CallNumbers;
+use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -98,7 +99,8 @@ it('leaves a part to the other request when it comes twice at the same moment', 
     });
     sendChecks($this->call, 1, ['checks' => [checkRow(1, ['shown' => 1, 'wrong' => 1])]])->assertOk()->assertExactJson(['counted' => false]);
 
-    expect(MadadCheckNumber::query()->count())->toBe(0)->and(DB::table('madad_calls')->value('checks_wrong'))->toEqual(0);
+    expect(MadadCheckNumber::query()->count())->toBe(0)->and(DB::table('madad_calls')->value('checks_wrong'))->toEqual(0)
+        ->and(DB::table('madad_check_marks')->count())->toBe(0);
 });
 
 it('counts a call once for a check, however many parts it has, and another call again', function (): void {
@@ -111,8 +113,47 @@ it('counts a call once for a check, however many parts it has, and another call 
         ->and(checkCounts(1, 'ur'))->toMatchArray(['calls' => 0, 'calls_wrong' => 0, 'shown' => 1, 'wrong' => 1])
         ->and(checkCounts(9))->toMatchArray(['calls' => 1, 'calls_wrong' => 1]);
 
-    sendChecks(checksCall($this->device), 1, ['checks' => [checkRow(1, ['shown' => 1, 'wrong' => 1])]])->assertOk();
+    sendChecks(checksCall(Fx::device()), 1, ['checks' => [checkRow(1, ['shown' => 1, 'wrong' => 1])]])->assertOk();
     expect(checkCounts(1))->toMatchArray(['calls' => 2, 'calls_wrong' => 2]);
+});
+
+it('counts a person once a week for a check that they call wrong, whatever number of calls they have', function (): void {
+    foreach ([1, 1, 2] as $check) {
+        sendChecks(checksCall($this->device), 1, ['checks' => [checkRow($check, ['shown' => 1, 'wrong' => 1])]])->assertOk();
+    }
+    expect(checkCounts(1))->toMatchArray(['calls' => 2, 'wrong' => 2, 'calls_wrong' => 1])->and(checkCounts(2)['calls_wrong'])->toBe(1);
+
+    $this->travel(7)->days();
+    sendChecks(checksCall($this->device), 1, ['checks' => [checkRow(1, ['shown' => 1, 'wrong' => 1])]])->assertOk();
+    expect(MadadCheckNumber::query()->where('check', 1)->orderBy('week')->pluck('calls_wrong')->all())->toEqual([1, 1]);
+});
+
+it('counts a call once that goes on into the next week', function (): void {
+    foreach (['2027-03-14 23:59:00', '2027-03-15 00:01:00'] as $at => $time) {
+        $this->travelTo(Carbon::parse($time, 'UTC'));
+        MadadCall::acrossPeople()->whereKey($this->call)->update(['ticket_ends_at' => now()->addMinutes(10)]);
+        sendChecks($this->call, $at + 1, ['checks' => [checkRow(1, ['shown' => 1, 'wrong' => 1])]])->assertOk();
+    }
+
+    expect(MadadCheckNumber::query()->orderBy('week')->get()->map(fn (MadadCheckNumber $n): array => [$n->calls, $n->wrong, $n->calls_wrong])->all())->toEqual([[1, 1, 1], [0, 1, 0]]);
+});
+
+it('remembers who counted as a keyed hash only, until the week is over', function (): void {
+    sendChecks($this->call, 1, ['checks' => [checkRow(1, ['shown' => 1, 'wrong' => 1])]])->assertOk();
+    $mark = DB::table('madad_check_marks')->sole();
+    expect(Schema::getColumnListing('madad_check_marks'))->toBe(['mark', 'week'])->and(Schema::getForeignKeys('madad_check_marks'))->toBe([])
+        ->and($mark->week)->toBe('2027-03-08')->and($mark->mark)->toMatch('/^[0-9a-f]{64}$/')
+        // Without the server's key nobody can try out all people.
+        ->and($mark->mark)->not->toBe(hash('sha256', "madad-check|{$this->device->user_id}|1|2027-03-08"));
+
+    $midnight = collect(app(Schedule::class)->events())->sole(fn ($e): bool => $e->description === 'madad-forget-check-marks');
+    expect($midnight->expression)->toBe('0 0 * * *');
+    $this->travelTo(Carbon::parse('2027-03-14 00:00:00', 'UTC'));
+    $midnight->run(app());
+    expect(DB::table('madad_check_marks')->count())->toBe(1);
+    $this->travelTo(Carbon::parse('2027-03-15 00:00:00', 'UTC'));
+    $midnight->run(app());
+    expect(DB::table('madad_check_marks')->count())->toBe(0)->and(checkCounts(1)['calls_wrong'])->toBe(1);
 });
 
 it('counts at most three "wrong" of a check in one part, over all its rows', function (): void {

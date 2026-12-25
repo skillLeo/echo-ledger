@@ -74,7 +74,7 @@ final class CallNumbers
         try {
             DB::transaction(function () use ($call, $callId, $part, $rows, $screen, $checks, $quiet): void {
                 $this->book($call, $callId, $part, $rows);
-                $checks = self::onceInTheCall($callId, $checks); // before the weeks, so two parts of a call never wait for each other
+                $checks = self::onceInTheCall($call, $checks); // before the weeks, so two parts of a call never wait for each other
                 self::count($rows, $screen, now());
                 self::add('madad_check_numbers', ['language', 'check'], $checks, now());
                 self::add('madad_quiet_numbers', ['language', 'check', 'rule'], $quiet, now());
@@ -100,33 +100,55 @@ final class CallNumbers
     }
 
     /**
-     * Adds to [$rows] the calls: a call counts once for a check that came in it, and once for one that somebody called wrong,
-     * however many parts it has. Its own row remembers that. Of more than a few 'wrong' for one check in one part only those
-     * few count: nobody fills the table by tapping.
+     * Adds to [$rows] the calls: a call counts once for a check that came in it, and once for one that was called wrong in it,
+     * however many parts it has. Its own row remembers that. For the second a person counts once a week, whatever number of
+     * calls they have: nobody makes a check look wrong to many. Of more than a few 'wrong' for one check in one part only
+     * those few count: nobody fills the table by tapping.
      *
      * @param  list<array<string, string|int>>  $rows
      * @return list<array<string, string|int>>
      */
-    private static function onceInTheCall(string $callId, array $rows): array
+    private static function onceInTheCall(MadadCall $call, array $rows): array
     {
         if ($rows === []) {
             return [];
         }
-        $call = MadadCall::acrossPeople()->whereKey($callId)->lockForUpdate()->first();
-        [$came, $wrong] = [(int) $call?->checks_came, (int) $call?->checks_wrong];
+        $own = MadadCall::acrossPeople()->whereKey($call->capture_session_id)->lockForUpdate()->first();
+        [$came, $wrong] = [(int) $own?->checks_came, (int) $own?->checks_wrong];
+        usort($rows, fn (array $a, array $b): int => $a['check'] <=> $b['check']); // always in the same order, as in add()
         $left = array_fill(1, 9, (int) config('madad.MM-07a.wrong_in_a_part'));
         foreach ($rows as $at => $row) {
             $check = (int) $row['check'];
             $bit = 1 << ($check - 1);
             $counted = min((int) $row['wrong'], $left[$check]);
             $left[$check] -= $counted;
-            $rows[$at] = [...$row, 'wrong' => $counted, 'calls' => (int) ($row['shown'] > 0 && ($came & $bit) === 0), 'calls_wrong' => (int) ($counted > 0 && ($wrong & $bit) === 0)];
+            $rows[$at] = [...$row, 'wrong' => $counted, 'calls' => (int) ($row['shown'] > 0 && ($came & $bit) === 0), 'calls_wrong' => (int) ($counted > 0 && ($wrong & $bit) === 0 && self::firstThisWeek($call->user_id, $check))];
             $came |= $row['shown'] > 0 ? $bit : 0;
             $wrong |= $counted > 0 ? $bit : 0;
         }
-        MadadCall::acrossPeople()->whereKey($callId)->toBase()->update(['checks_came' => $came, 'checks_wrong' => $wrong]);
+        MadadCall::acrossPeople()->whereKey($call->capture_session_id)->toBase()->update(['checks_came' => $came, 'checks_wrong' => $wrong]);
 
         return $rows;
+    }
+
+    /**
+     * Whether nobody but this call says yet that [$userId] called the check wrong this week, and marks that they did. The mark
+     * is a keyed hash: it leads to nobody, and it goes when the week is over. It is written together with the counts, so a part
+     * that failed leaves none, and a deploy, which empties the cache, takes none away.
+     */
+    private static function firstThisWeek(int $userId, int $check): bool
+    {
+        $week = self::week(now());
+
+        return DB::table('madad_check_marks')->insertOrIgnore([
+            'mark' => hash_hmac('sha256', "madad-check|{$userId}|{$check}|{$week}", (string) config('app.key')), 'week' => $week,
+        ]) === 1;
+    }
+
+    /** Takes away the marks of the weeks that are over. */
+    public static function forgetMarks(): int
+    {
+        return DB::table('madad_check_marks')->where('week', '<', self::week(now()))->delete();
     }
 
     /**

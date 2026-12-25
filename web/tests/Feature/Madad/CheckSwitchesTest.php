@@ -67,6 +67,24 @@ function quietIn(Device $device): ?array
     return callClaims($ticket)['quiet'] ?? null;
 }
 
+/**
+ * What the relay sends about the cards of a call of [$device]: check => [shown, wrong]. A new call, or one more part of [$call].
+ *
+ * @param  array<int, array{int, int}>  $checks
+ */
+function relaySays(Device $device, array $checks, int $part = 1, ?string $call = null): string
+{
+    if ($call === null) {
+        $call = Fx::session($device->user, $device, ['workspace_id' => $device->workspace_id])->id;
+        MadadCall::query()->create(['capture_session_id' => $call, 'workspace_id' => $device->workspace_id, 'user_id' => $device->user_id, 'tickets' => 1,
+            'held_cents' => 0, 'ticket_ends_at' => now()->addMinutes(10)]);
+    }
+    $rows = array_map(fn (int $check, array $counts): array => ['language' => 'ar-AE', 'check' => $check, 'shown' => $counts[0], 'wrong' => $counts[1]], array_keys($checks), $checks);
+    callQuestion('POST', '/api/internal/madad/calls/numbers', (string) json_encode(['call' => $call, 'part' => $part, 'checks' => $rows]))->assertOk()->assertExactJson(['counted' => true]);
+
+    return $call;
+}
+
 /** The night after: the rule looks at the counts. */
 function checksNight(): void
 {
@@ -107,33 +125,55 @@ it('goes off for new people, and stays for everybody who had calls before', func
     expect(quietIn($new))->toBe([4])->and(quietIn($old))->toBeNull()
         // Their next call says the same: the first one was after the check went off.
         ->and(quietIn($new))->toBe([4])
-        ->and(AuditEvent::query()->where('event', 'settings_changed')->sole()->summary)->toBe('Check 4, That day is a day off, is off for new people: 5 of 20 cards were wrong, in 5 calls');
+        ->and(AuditEvent::query()->where('event', 'settings_changed')->sole()->summary)->toBe('Check 4, That day is a day off, is off for new people: 5 of 20 cards were wrong, in 5 calls or more');
 });
 
 it('goes the whole way: from what the relay sends to the next ticket', function (): void {
     $old = caller();
     expect(quietIn($old))->toBeNull();
-    $send = function (int $part, array $checks, ?string $call = null) use ($old): string {
-        if ($call === null) {
-            $call = Fx::session($old->user, $old, ['workspace_id' => $old->workspace_id])->id;
-            MadadCall::query()->create(['capture_session_id' => $call, 'workspace_id' => $old->workspace_id, 'user_id' => $old->user_id, 'tickets' => 1, 'held_cents' => 0, 'ticket_ends_at' => now()->addMinutes(10)]);
-        }
-        $rows = array_map(fn (int $check, array $counts): array => ['language' => 'ar-AE', 'check' => $check, 'shown' => $counts[0], 'wrong' => $counts[1]], array_keys($checks), $checks);
-        callQuestion('POST', '/api/internal/madad/calls/numbers', (string) json_encode(['call' => $call, 'part' => $part, 'checks' => $rows]))->assertOk()->assertExactJson(['counted' => true]);
-
-        return $call;
-    };
-    // Five calls: check 4 is wrong once in each (5 of 20), check 1 only in the first (1 of 20).
+    // Five people, one call each: check 4 is wrong once in each (5 of 20), check 1 only in the first (1 of 20).
     foreach ([1, 0, 0, 0, 0] as $wrong) {
-        $send(1, [4 => [4, 1], 1 => [4, $wrong]]);
+        relaySays(Fx::device(), [4 => [4, 1], 1 => [4, $wrong]]);
     }
     // One call says of check 2 four times that it is wrong (4 of 20).
-    $send(2, [2 => [0, 1]], $send(1, [2 => [20, 3]]));
+    relaySays($old, [2 => [0, 1]], 2, relaySays($old, [2 => [20, 3]]));
     expect(MadadCheckNumber::query()->orderBy('check')->get(['check', 'shown', 'wrong', 'calls_wrong'])->map(fn (MadadCheckNumber $n): array => array_values($n->getAttributes()))->all())
         ->toEqual([[1, 20, 1, 1], [2, 20, 4, 1], [4, 20, 5, 5]]);
     checksNight();
 
     expect(quietIn(caller()))->toBe([4])->and(quietIn($old))->toBeNull();
+});
+
+it('stays on when one person alone says that it is wrong, in six calls over four weeks, every card', function (): void {
+    $angry = Fx::device();
+    foreach (['2027-02-17' => 2, '2027-02-24' => 1, '2027-03-03' => 1, '2027-03-10' => 2] as $day => $calls) {
+        $this->travelTo(Carbon::parse($day.' 09:00:00', 'UTC'));
+        for ($i = 0; $i < $calls; $i++) {
+            relaySays($angry, [4 => [3, 3]]);
+        }
+        checksNight();
+    }
+
+    expect(MadadCheckNumber::query()->where('week', '>=', '2027-02-15')->get()->reduce(fn (array $sum, MadadCheckNumber $n): array => [$sum[0] + $n->shown, $sum[1] + $n->wrong, $sum[2] + $n->calls_wrong], [0, 0, 0]))->toEqual([18, 18, 4])
+        ->and(AuditEvent::query()->where('event', 'settings_changed')->count())->toBe(0)
+        ->and(quietIn(caller()))->toBeNull();
+});
+
+it('goes off when the fifth person says so, not when the fourth says it once more', function (): void {
+    $people = [Fx::device(), Fx::device(), Fx::device(), Fx::device()];
+    foreach ([...$people, $people[3], $people[3]] as $device) {
+        relaySays($device, [4 => [4, 1]]);
+    }
+    checksNight();
+    expect(quietIn(caller()))->toBeNull();
+
+    relaySays(Fx::device(), [4 => [1, 1]]);
+    checksNight();
+    expect(quietIn(caller()))->toBe([4]);
+});
+
+it('looks at fewer weeks than it needs calls, for a person counts once a week and must never be enough alone', function (): void {
+    expect(config('madad.MM-07a.weeks'))->toBeLessThan(config('madad.MM-07a.calls_wrong'));
 });
 
 it('knows who had calls before, also when their recordings are gone', function (): void {
@@ -231,7 +271,7 @@ it('shows the nine checks with what was shown, what was wrong, how sure that is 
     foreach (config('madad.MM-07a.checks') as $name) {
         expect($text)->toContain($name);
     }
-    expect($text)->toContain('Wrong in Arabic, Emirates 4 of 15, Urdu 1 of 5')->toContain('in 5 calls')->toContain('8.7 to 49.1%')
+    expect($text)->toContain('Wrong in Arabic, Emirates 4 of 15, Urdu 1 of 5')->toContain('in 5 calls or more')->toContain('8.7 to 49.1%')
         ->toContain('said roughly 12 a range 9 not about now 2')->not->toContain('a year 1')
         ->toContain('Off for new people since 11 March 2027')->toContain('0.0 to 1.2%')
         ->toContain('Numbers held back before any check looked at them, most often: two meanings 7.');

@@ -14,6 +14,9 @@ use Illuminate\Support\Facades\Schema;
  *
  * Which checks came in a call, and which of them somebody called wrong, stands in the call's own row and goes with it: that
  * is how one call counts once, however many parts it has.
+ *
+ * `madad_check_marks`: that somebody called a check wrong this week, so that a person counts once a week for it. Only a keyed
+ * hash of the person, the check and the week, and it is deleted when the week is over.
  */
 return new class extends Migration
 {
@@ -27,7 +30,7 @@ return new class extends Migration
             $table->string('language', 12);
             // 1 to 9, as docs/MADAD_CONTRACT.md numbers the cards.
             $table->unsignedTinyInteger('check');
-            // Calls in which it came, and calls in which somebody said that it was wrong.
+            // Calls in which it came, and calls in which somebody said that it was wrong (one a week of each person).
             $table->unsignedBigInteger('calls')->default(0);
             $table->unsignedBigInteger('calls_wrong')->default(0);
             // Cards that stood on a screen, and what people did with them.
@@ -47,6 +50,11 @@ return new class extends Migration
             $table->unsignedBigInteger('times')->default(0);
             $table->unique(['week', 'language', 'check', 'rule']);
         });
+        Schema::create('madad_check_marks', function (Blueprint $table): void {
+            // No number of its own: it would say in which order they came.
+            $table->char('mark', 64)->primary();
+            $table->date('week')->index();
+        });
         Schema::table('madad_calls', function (Blueprint $table): void {
             // One bit for each check: 1 for check 1, 2 for check 2, 4 for check 3 …
             $table->unsignedSmallInteger('checks_came')->default(0);
@@ -59,6 +67,7 @@ return new class extends Migration
         Schema::table('madad_calls', function (Blueprint $table): void {
             $table->dropColumn(['checks_came', 'checks_wrong']);
         });
+        Schema::dropIfExists('madad_check_marks');
         Schema::dropIfExists('madad_quiet_numbers');
         Schema::dropIfExists('madad_check_numbers');
     }

@@ -111,7 +111,8 @@ return [
         ],
         // It goes off for new people when the exact 95% range says that more than this share of its cards were wrong …
         'most_wrong_percent' => 5,
-        // … in this week and the ones before it, and "wrong" came from this many different calls.
+        // … in this week and the ones before it, and "wrong" came from this many different calls. A person counts once a week
+        // for a check, so there must be fewer weeks than calls: then nobody switches a check off alone.
         'weeks' => 4,
         'calls_wrong' => 5,
         // Of one part of a call at most this many "wrong" count for a check: one angry person cannot fill the table.

@@ -16,7 +16,7 @@ use Illuminate\Support\Carbon;
  * @property string $language
  * @property int $check 1 to 9
  * @property int $calls calls in which it came
- * @property int $calls_wrong calls in which somebody said that it was wrong
+ * @property int $calls_wrong calls in which somebody said that it was wrong, at most one of each person
  * @property int $shown
  * @property int $not_important
  * @property int $wrong
