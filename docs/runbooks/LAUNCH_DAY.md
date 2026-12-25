@@ -110,10 +110,10 @@ it off reaches the apps the next time they read their settings.
 | `ca_names` | The name "Call Assistant" in the apps, the console and the website | **Everyone** |
 | `ca_tiers` | The Call Assistant rows in the plan comparisons (Pricing once on for everyone) | **Everyone** |
 | `ca_screen_help` | Screen help, and its looks on the meter | Off until the **Owner** decides |
-| `ca_phone_view` | Show on my phone (needs the relay's `/healthz` to list `companion`) | Off until the **Owner** decides |
-| `ca_project_folder` | Screen help reading the call's project folder | Off until the **Owner** decides |
-| `ca_mic_prompt_v2` | The "Record?" prompt's second look | Off until the **Owner** decides |
-| `ca_privacy_v2` | Every window private in calls, each with its own Show in screen shares switch | Off until the **Owner** decides |
+| `ca_phone_view` | Show on my phone (needs the relay's `/healthz` to list `companion`) | Off: the phone app's side comes after launch |
+| `ca_project_folder` | Screen help reading the call's project folder | Off for the first week, then on for Business only |
+| `ca_mic_prompt_v2` | The "Record?" prompt's second look | **Everyone** |
+| `ca_privacy_v2` | Every window private in calls, each with its own Show in screen shares switch | **Everyone** |
 | `v21_aftercall_notify` | The phone's after-call notification with Transcribe and Delete | **Everyone** |
 | `v21_aftercall_card` | The desktop's small after-call card | **Everyone** |
 | `v21_panel_flyout` | The panel opens over the page under 1200 px (desktop and web) | **Everyone** |
@@ -121,11 +121,13 @@ it off reaches the apps the next time they read their settings.
 | `v21_preview_pane` | The Library's preview pane (desktop and web) | **Everyone** |
 | `v21_urdu` | The desktop app in the account's language (Urdu) | **Everyone** |
 | `call_rules` | After each call, and the rules per contact and app, kept for the whole account | **Everyone** |
-| `v21_win_titlebar` | The desktop's own title row on Windows | Off until the **Owner** decides |
+| `v21_win_titlebar` | The desktop's own title row on Windows | Off until the Windows title row pictures pass and the Microsoft Store certifies the app |
 
 The v2.1 flags and `call_rules` have been on for the owner's account since 25 Nov, so they need only the Everyone step.
-`live_assist` and `aud_win10_follow` (on as it starts) stay as production has them. The Call Assistant rows are the
-same as in services/assist-relay/DEPLOY.md §12; if those ever differ, stop and ask before turning anything on.
+`live_assist` and `aud_win10_follow` (on as it starts) stay as production has them. The Call Assistant rows match
+services/assist-relay/DEPLOY.md §12, except that the owner turned `ca_mic_prompt_v2` and `ca_privacy_v2` on for launch
+(23 Dec 2026): where §12 still has them off, follow this table. If any other flag is set differently there, stop and
+ask before turning anything on.
 
 Once `ca_names` is on for everyone, the user guide's "(Live Assist until the new name reaches your account)" is out of
 date. It goes in the next web release, with the test that keeps it until then (CallAssistantNameTest).
