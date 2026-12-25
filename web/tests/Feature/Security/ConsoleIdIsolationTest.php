@@ -258,7 +258,7 @@ function secBobUntouched(array $b): array
             'browser session' => DB::table('sessions')->where('id', $b['bobBrowser'])->exists(),
             'notice read' => $b['bob']->notifications()->whereKey($b['bobNotice'])->value('read_at') === null,
             'binned recording restored' => CaptureSession::onlyTrashed()->whereKey($b['binned']->id)->exists(),
-            'binned recording kept' => ! (bool) CaptureSession::withTrashed()->whereKey($b['binned']->id)->value('keep'),
+            'binned recording kept' => ! (bool) CaptureSession::withTrashed()->whereKey($b['binned']->id)->value('keep_forever'),
             'receipt' => UpgradeRequestProof::query()->find($b['proof']->id) !== null,
             'invitation' => WorkspaceInvitation::query()->find($b['bobInvitation']->id) !== null,
             'invite link' => WorkspaceInviteLink::query()->find($b['bobLink']->id)?->revoked_at === null,
