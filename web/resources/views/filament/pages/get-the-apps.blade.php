@@ -21,7 +21,7 @@
                         @if ($store !== null && $platform === \App\Models\AppRelease::WINDOWS)
                             <x-filament::button tag="a" size="sm" color="gray" icon="heroicon-o-arrow-top-right-on-square" :href="$store" rel="noopener">{{ __('Get it from Microsoft Store') }}</x-filament::button>
                         @else
-                            <x-filament::button tag="a" size="sm" color="gray" icon="heroicon-o-arrow-down-tray" :href="route('downloads.file', ['name' => $release->file_name])">{{ __('Download') }}</x-filament::button>
+                            <x-filament::button tag="a" size="sm" color="gray" icon="heroicon-o-arrow-down-tray" :href="route('downloads.file', ['name' => $release->file_name])" :aria-label="__('Download for :platform', ['platform' => __($labels[$platform] ?? $platform)])">{{ __('Download') }}</x-filament::button>
                         @endif
                     </li>
                     @if ($store !== null && $platform === \App\Models\AppRelease::WINDOWS)

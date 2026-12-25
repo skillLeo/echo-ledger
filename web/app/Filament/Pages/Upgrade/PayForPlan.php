@@ -52,6 +52,21 @@ class PayForPlan extends RequestPage
             }
             $rows = [];
             $title = is_string($account['title'] ?? null) ? trim((string) $account['title']) : '';
+            // Since 2.0.0-bw: a JazzCash account, its name and its number (no bank, branch or IBAN). With both, the page
+            // titles each section by its method.
+            if (($account['method'] ?? null) === PaymentDetails::JAZZCASH) {
+                $number = is_string($account['account_number'] ?? null) ? trim((string) $account['account_number']) : '';
+                if ($number === '') {
+                    continue;
+                }
+                if ($title !== '') {
+                    $rows[] = [__('Account name'), $title, $title, false, __('Copy account name')];
+                }
+                $rows[] = [__('JazzCash number'), PaymentDetails::groupJazzCash($number), $number, true, __('Copy :label', ['label' => __('JazzCash number')])];
+                $accounts[] = ['title' => $title, 'rows' => $rows, 'method' => PaymentDetails::JAZZCASH];
+
+                continue;
+            }
             // Each row: its label, the value as shown, what Copy copies and the Copy button's name (none for the bank
             // and the branch), and whether it is a number (monospaced).
             if ($title !== '') {
@@ -71,8 +86,25 @@ class PayForPlan extends RequestPage
                 $rows[] = ['IBAN', trim(chunk_split($iban, 4, ' ')), $iban, true, __('Copy :label', ['label' => 'IBAN'])];
             }
             if ($rows !== []) {
-                $accounts[] = ['title' => $title, 'rows' => $rows];
+                $accounts[] = ['title' => $title, 'rows' => $rows, 'method' => PaymentDetails::BANK];
             }
+        }
+        // The name checks match the apps: the first bank account's title, and the JazzCash account's name when the bank's
+        // title doesn't already say it.
+        $bankTitle = null;
+        $jazzCashName = null;
+        foreach ($accounts as $account) {
+            if ($account['title'] === '') {
+                continue;
+            }
+            if ($account['method'] === PaymentDetails::BANK) {
+                $bankTitle ??= $account['title'];
+            } else {
+                $jazzCashName ??= $account['title'];
+            }
+        }
+        if ($jazzCashName !== null && $bankTitle !== null && strcasecmp($jazzCashName, $bankTitle) === 0) {
+            $jazzCashName = null;
         }
         $reference = UpgradeFlow::reference($request);
         $note = is_string($payment['note'] ?? null) && trim((string) $payment['note']) !== '' ? trim((string) $payment['note']) : null;
@@ -96,7 +128,9 @@ class PayForPlan extends RequestPage
             'amount' => UpgradeFlow::amount($request),
             'amountDigits' => UpgradeFlow::amountDigits($request),
             'accounts' => $accounts,
-            'accountTitle' => $accounts[0]['title'] ?? null,
+            'accountTitle' => $bankTitle,
+            'jazzCashName' => $jazzCashName,
+            'onlyJazzCash' => $accounts !== [] && array_filter($accounts, fn (array $a): bool => $a['method'] !== PaymentDetails::JAZZCASH) === [],
             'reference' => $reference,
             'referenceLine' => $accounts !== [] ? ($note ?? ($reference !== null ? __("Put :reference in the transfer's note.", ['reference' => $reference]) : null)) : ($reference !== null ? __("Put :reference in the transfer's note.", ['reference' => $reference]) : null),
             'instructions' => $instructions,

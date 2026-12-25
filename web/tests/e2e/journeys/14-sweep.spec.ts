@@ -68,7 +68,10 @@ function pageRoutes(): Route[] {
         .filter((r) => /^(app|admin)(\/|$)/.test(r.uri))
         .filter((r) => /^(filament\.|app\.|legacy\.)/.test(r.name))
         // Sign-in pages, links from emails, the old-address redirect and pictures of payment proofs are not pages to sweep.
-        .filter((r) => !/\.auth\.(?!profile$)|^legacy\.console$|upgrade-proofs/.test(r.name));
+        .filter((r) => !/\.auth\.(?!profile$)|^legacy\.console$|upgrade-proofs/.test(r.name))
+        // Freemius's return page after a card payment is not there (404) while card_payments is off, as it is in
+        // support/seed.php; CardPaymentDoneTest covers it with the flag on and off.
+        .filter((r) => !/\.upgrade\.card-done$/.test(r.name));
 }
 
 const routes = pageRoutes();

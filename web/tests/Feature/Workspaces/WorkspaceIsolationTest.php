@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Filament\Pages\Upgrade\CardPaymentDone;
 use App\Filament\Support\CommandPalette;
 use App\Models\AssistPrep;
 use App\Models\AssistSession;
@@ -129,12 +130,15 @@ it('answers 404 to workspace A on every console route outside Filament that take
         'admin.workspaces.switch' => ['POST', route('admin.workspaces.switch', (int) $b['bob']->current_workspace_id), [], 404],
         // Since v1.6.1: a notification of the bell opened; B's is not A's to open (nor to mark read).
         'notices.open' => ['GET', route('notices.open', $bobNotice), [], 404],
+        // Browser notifications (PARITY 95), switched on for A below: only A's own items, never B's notice.
+        'notices.browser' => ['GET', route('notices.browser'), [], 200],
         // Since v1.7: a payment receipt is the sender's own; any other id is 404.
         'account.payment-proofs' => ['GET', route('account.payment-proofs', ['proof' => (string) Str::ulid(), 'variant' => 'thumb']), [], 404],
         // Since card payments: Pay by card, switched on for everyone and ready (below), still never opens B's request.
         'upgrade.card-checkout' => ['POST', route('upgrade.card-checkout', $b['upgrade']->id), [], 404],
     ];
     app(InterfaceFlags::class)->set(InterfaceFlags::CARD_PAYMENTS, true, 0, [], []);
+    $b['alice']->forceFill(['console_preferences' => ['browser_notifications' => ['on' => true]]])->save();
     foreach (['product_id' => '24680', 'public_key' => 'pk_madeup_public_key', 'secret_key' => 'sk_madeup_secret_key'] as $field => $value) {
         app(CredentialVault::class)->put(Freemius::PROVIDER, $field, $value);
     }
@@ -189,7 +193,9 @@ it('never shows workspace B in any console resource, page, widget or global sear
             continue; // one upgrade request's pages: UpgradeFlowPagesTest checks they open the person's own only
         }
         $response = $this->get($page::getUrl());
-        if (! in_array($response->status(), [200, 403], true) || ($leaks = isoLeaks((string) $response->getContent(), $b)) !== []) {
+        // The card payment's thank-you page is not there at all while card payments are off for the person.
+        $expected = $page === CardPaymentDone::class && ! app(InterfaceFlags::class)->active(InterfaceFlags::CARD_PAYMENTS, auth()->user()) ? [404] : [200, 403];
+        if (! in_array($response->status(), $expected, true) || ($leaks = isoLeaks((string) $response->getContent(), $b)) !== []) {
             $failures[] = "{$page}: {$response->status()} ".implode(', ', $leaks ?? []);
         }
     }

@@ -4,24 +4,26 @@
 // notifications by day. A notification marks itself read and opens its recording. Built from v2 parts only.
 // UX-08 (2.0.0-r): the server keeps one item per recording and kind ("3 times" on a repeated one), and uploads that didn't
 // finish are one line, "3 recordings didn't finish uploading · Retry all uploads" (the web's name: it asks every device
-// of the person, not only this line's), which opens to show each one.
+// of the person, not only this line's), which opens to show each one. Its words are in the window's language, as the
+// rest of the new design is (classic's Activity stays English).
 import { PanelToggle } from "../shell/NavRail";
 import { useEffect, useRef, useState } from "react";
 import { api, errorMessage, listenTo, type ActivityGroup, type ActivityItem, type AppStatus, type PendingItem, type SkippedItem, type UploadItem } from "../../lib/ipc";
 import { openSettings } from "../../lib/entitlements";
 import { opensStorage } from "../../lib/storage";
 import { dayGroup } from "../../lib/library";
-// What Retry all uploads says it did (the panel's status line says it too); Activity's words are English.
+// What Retry all uploads says it did (the panel's status line says it too), in the window's language.
 import { retryAllWords } from "../../lib/retryWords";
-// Activity's lines are still English (not in the account's language yet): lib/pending's words are asked for in English.
 import { skippedLine, skippedMeta, waitingItems, waitingSummary } from "../../lib/pending";
-import { actionCount, isProblem, needsAction as asksForAction, repeatWords, SERVER_PROBLEM, uploadGroupTitle } from "../../lib/badge";
+import { actionCount, isProblem, needsAction as asksForAction, SERVER_PROBLEM } from "../../lib/badge";
 import { RECOVERED_CHIP, useRecovered } from "../../lib/recovered";
-import { activitySubtitle, shortWhen, useInProgress } from "../../views/main/ActivityCentre";
+import { shortWhen, useInProgress } from "../../views/main/ActivityCentre";
+import { lineDir, t, tc, useLanguage } from "../../i18n";
 import { BackToTop, Badge, Banner, Button, Card, EmptyState, Icons, List, ListRow, Loading, SkeletonRow, type IconType } from "../components";
 import { ActorAvatar } from "./ActorAvatar";
 import { shownPerson } from "../../lib/activityPerson";
-import { ContextMenu, menuPointFor, type MenuItem } from "../components/Menu";
+import { ContextMenu, menuPointFor, RowMenu, type MenuItem } from "../components/Menu";
+import type { RowMenuFrom } from "../components/rowMenuPlace";
 import { contextItems } from "../actions/contextMenus";
 import { currentPlatform, popupNative } from "../actions/popup";
 import type { ActionContext } from "../actions/registry";
@@ -42,7 +44,18 @@ const retries = (i: Pick<ActivityItem, "kind" | "resolved">) => i.kind === "uplo
 const UPLOADS = "upload_failed";
 
 /** This computer's line for its own failed uploads (Open: where each can be retried or discarded). */
-const localWords = (n: number) => (n === 1 ? "1 recording did not finish uploading" : `${n} recordings did not finish uploading`);
+const localWords = (n: number) => tc(":count recording did not finish uploading|:count recordings did not finish uploading", n);
+/** The uploads that didn't finish, as one line (lib/badge's uploadGroupTitle, in the window's language). */
+const groupTitle = (n: number) => tc(":count recording didn't finish uploading|:count recordings didn't finish uploading", n);
+/** How often the same thing happened to one recording (lib/badge's repeatWords): "3 times", nothing for once. */
+const repeated = (n: number | null | undefined) => (n && n > 1 ? t(":count times", { count: Math.floor(n) }) : null);
+
+/** The page's one line (ActivityCentre's activitySubtitle, in the window's language). */
+export function activityLine(needsYou: number, unread: number): string {
+  if (needsYou > 0) return tc(":count thing needs you. Your other notifications follow, newest first.|:count things need you. Your other notifications follow, newest first.", needsYou);
+  if (unread > 0) return tc("Nothing needs you. :count notification you have not read yet.|Nothing needs you. :count notifications you have not read yet.", unread);
+  return t("Nothing needs you. Finished transcripts, problems, devices and shares show up here.");
+}
 
 /** An item's icon: a problem that is over is done; the server's own (server_problem) is a server; other problems the error. */
 const iconOf = (i: Pick<ActivityItem, "kind" | "resolved">): IconType =>
@@ -50,7 +63,7 @@ const iconOf = (i: Pick<ActivityItem, "kind" | "resolved">): IconType =>
     : i.kind === SERVER_PROBLEM ? Icons.ServerIcon
       : isProblem(i.kind) ? Icons.ErrorIcon : i.kind === "transcript_ready" ? Icons.CheckIcon : i.kind === "device_paired" ? Icons.LaptopIcon : Icons.BellIcon;
 
-export function ActivityV2({ status, show = "all", needsYou: badge, onOpenRecording, onReview, onFailed, onItems, say }: {
+export function ActivityV2({ status, show = "all", needsYou: badge, onOpenRecording, onReview, onFailed, onItems, say, rowMenu: rowMenuOn = false }: {
   status: AppStatus;
   /** The rail's number (UX-08: the server's, the same on the phone and the web console); counted here without it. */
   needsYou?: number;
@@ -65,6 +78,8 @@ export function ActivityV2({ status, show = "all", needsYou: badge, onOpenRecord
   onItems?: (items: ActivityItem[]) => void;
   /** The window's message (Restore says what happened). */
   say?: (text: string, error?: boolean) => void;
+  /** ROW_MENU.md (flag row_menu_v2): one chevron under the time and one menu of the app's own, kept inside the window. */
+  rowMenu?: boolean;
 }) {
   const [items, setItems] = useState<ActivityItem[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -73,7 +88,8 @@ export function ActivityV2({ status, show = "all", needsYou: badge, onOpenRecord
   const [skipped, setSkipped] = useState<SkippedItem[]>([]);
   const [showSkipped, setShowSkipped] = useState(false);
   const [restoring, setRestoring] = useState<string | null>(null);
-  const moving = useInProgress();
+  const lang = useLanguage();
+  const moving = useInProgress(lang);
   const recovered = useRecovered();
 
   // The groups (2.0.0-r); null while they can't be read (offline, an older server): failed uploads are then this
@@ -134,7 +150,7 @@ export function ActivityV2({ status, show = "all", needsYou: badge, onOpenRecord
     try {
       await api.skippedRestore(item.id);
       setSkipped((list) => list.filter((s) => s.id !== item.id));
-      say?.("Restored. It uploads now and shows in the Library.");
+      say?.(t("Restored. It uploads now and shows in the Library."));
     } catch (e) {
       say?.(errorMessage(e), true);
       api.skippedList().then((s) => setSkipped(Array.isArray(s) ? s : [])).catch(() => undefined);
@@ -188,7 +204,7 @@ export function ActivityV2({ status, show = "all", needsYou: badge, onOpenRecord
     if (retrying) return;
     setRetrying(true);
     try {
-      say?.(retryAllWords(await api.activityRetryAll(UPLOADS), "en"));
+      say?.(retryAllWords(await api.activityRetryAll(UPLOADS)));
       // The groups read next are the ones after it (see the effect above).
       retried.current = true;
       void load();
@@ -206,7 +222,7 @@ export function ActivityV2({ status, show = "all", needsYou: badge, onOpenRecord
   const rest = (items ?? []).filter((i) => !needsAction.includes(i) && !inGroup(i));
   const groups: { label: string; items: ActivityItem[] }[] = [];
   for (const item of rest) {
-    const label = dayGroup(item.at ?? undefined) === "Today" ? "Today" : "Earlier";
+    const label = dayGroup(item.at ?? undefined) === "Today" ? t("Today") : t("Earlier");
     const last = groups[groups.length - 1];
     if (last?.label === label) last.items.push(item);
     else groups.push({ label, items: [item] });
@@ -218,6 +234,8 @@ export function ActivityV2({ status, show = "all", needsYou: badge, onOpenRecord
   // unread; Retry an upload that stopped, where failed uploads are retried). Notification settings… and Remove wait for
   // their way in.
   const [menu, setMenu] = useState<{ at: { x: number; y: number }; label: string; items: MenuItem[] } | null>(null);
+  // row_menu_v2: the row menu that is open, and the row it is on.
+  const [rowMenuAt, setRowMenuAt] = useState<{ id: string; from: RowMenuFrom; label: string; items: MenuItem[]; chevron: boolean } | null>(null);
   const itemOf = (c: ActionContext) => (items ?? []).find((i) => i.id === c.targets?.[0]);
   useActions("activity", {
     "place.open": (c) => { const i = itemOf(c); if (i) void choose(i); },
@@ -227,15 +245,27 @@ export function ActivityV2({ status, show = "all", needsYou: badge, onOpenRecord
     },
     "activity.retry": () => onFailed(),
   });
-  // In English, as the page is (it isn't in the account's language yet): its menu too, in an Urdu window.
+  // In the window's language, as the page is.
   const itemMenu = (i: ActivityItem): MenuItem[] =>
-    contextItems(ACTIVITY_ITEM, { platform: currentPlatform(), targets: [i.id], kind: "activity", lang: "en" })
+    contextItems(ACTIVITY_ITEM, { platform: currentPlatform(), targets: [i.id], kind: "activity", lang })
       .filter((m) => (m.action !== "place.open" || !!i.session_id) && (m.action !== "activity.markRead" || !i.read) && (m.action !== "activity.retry" || retries(i)));
+  /** row_menu_v2: the same items in the words used everywhere (no Mac Title Case: the menu is the app's own). */
+  const rowItems = (i: ActivityItem): MenuItem[] =>
+    contextItems(ACTIVITY_ITEM, { platform: "windows", targets: [i.id], kind: "activity", lang })
+      .filter((m) => (m.action !== "place.open" || !!i.session_id) && (m.action !== "activity.markRead" || !i.read) && (m.action !== "activity.retry" || retries(i)))
+      .map((m) => ({ ...m, shortcut: undefined }));
+  const openRowMenu = (i: ActivityItem, chevron: HTMLElement) => {
+    if (rowMenuAt?.chevron && rowMenuAt.id === i.id) return setRowMenuAt(null);
+    const items = rowItems(i);
+    if (items.length) setRowMenuAt({ id: i.id, from: { anchor: chevron.getBoundingClientRect() }, label: i.title || t("Activity"), items, chevron: true });
+  };
   const openMenu = (i: ActivityItem, at: { x: number; y: number }) => {
     const shown = itemMenu(i);
     if (!shown.length) return;
-    if (currentPlatform() !== "macos") return setMenu({ at, label: i.title || "Activity", items: shown });
-    void popupNative(shown, at).then((ok) => { if (!ok) setMenu({ at, label: i.title || "Activity", items: shown }); });
+    // row_menu_v2: the app's own menu on every system, at the pointer, kept inside the window (ROW_MENU.md).
+    if (rowMenuOn) return setRowMenuAt({ id: i.id, from: { point: at }, label: i.title || t("Activity"), items: rowItems(i), chevron: false });
+    if (currentPlatform() !== "macos") return setMenu({ at, label: i.title || t("Activity"), items: shown });
+    void popupNative(shown, at).then((ok) => { if (!ok) setMenu({ at, label: i.title || t("Activity"), items: shown }); });
   };
 
   // D-233 (classic's D-066): only a notification about a recording opens something, so only it is a button. One with
@@ -246,12 +276,17 @@ export function ActivityV2({ status, show = "all", needsYou: badge, onOpenRecord
     const person = shownPerson(i);
     return (
       <ListRow key={i.id} icon={iconOf(i)} leading={person ? <ActorAvatar actor={person} /> : undefined} title={i.title ?? ""} strong={!i.read}
-        meta={[i.session_id && recovered.has(i.session_id) ? RECOVERED_CHIP : null, i.body, repeatWords(i.repeat_count)].filter(Boolean).join(" · ")}
-        badge={!i.read ? <Badge tone="accent">Unread</Badge> : undefined}
+        meta={[i.session_id && recovered.has(i.session_id) ? t(RECOVERED_CHIP) : null, i.body, repeated(i.repeat_count)].filter(Boolean).join(" · ")}
+        badge={!i.read ? <Badge tone="accent">{t("Unread")}</Badge> : undefined}
         endTop={i.at ? shortWhen(i.at) : undefined} onClick={i.session_id || opensStorage(i) ? () => void choose(i) : undefined}
         control={!i.session_id && !i.read
-          ? <Button size="sm" variant="quiet" aria-label={`Mark read: ${i.title ?? "Activity"}`} onClick={() => markRead(i)}>Mark read</Button> : undefined}
-        onContextMenu={(e) => openMenu(i, "clientX" in e && (e.clientX || e.clientY) ? { x: e.clientX, y: e.clientY } : menuPointFor(e.currentTarget))} />
+          ? <Button size="sm" variant="quiet" aria-label={t("Mark read: :title", { title: i.title ?? t("Activity") })} onClick={() => markRead(i)}>{t("Mark read")}</Button> : undefined}
+        rowMenu={rowMenuOn && rowItems(i).length ? { label: t("More for :title", { title: i.title || t("Activity") }), open: !!rowMenuAt?.chevron && rowMenuAt.id === i.id, active: rowMenuAt?.id === i.id, onOpen: (el) => openRowMenu(i, el) } : undefined}
+        onContextMenu={(e) => {
+          const chevron = rowMenuOn && !("clientX" in e && (e.clientX || e.clientY)) ? e.currentTarget.closest("li")?.querySelector<HTMLElement>(".el-rec__chevron") : null;
+          if (chevron) return openRowMenu(i, chevron);
+          openMenu(i, "clientX" in e && (e.clientX || e.clientY) ? { x: e.clientX, y: e.clientY } : menuPointFor(e.currentTarget));
+        }} />
     );
   };
 
@@ -260,36 +295,36 @@ export function ActivityV2({ status, show = "all", needsYou: badge, onOpenRecord
       <header className="el-page__head">
         <PanelToggle />
         <div className="el-page__titles">
-          <h1 className="el-title-l" ref={pageTitle} tabIndex={-1}>Activity</h1>
-          <p className="el-secondary" aria-live="polite" dir="auto">{activitySubtitle(needsYou, unread)}</p>
+          <h1 className="el-title-l" ref={pageTitle} tabIndex={-1}>{t("Activity")}</h1>
+          <p className="el-secondary" aria-live="polite" dir={lineDir(activityLine(needsYou, unread))}>{activityLine(needsYou, unread)}</p>
         </div>
-        {unread > 0 && <div className="el-page__actions"><Button variant="quiet" icon={Icons.CheckIcon} onClick={() => void readAll()}>Mark all read</Button></div>}
+        {unread > 0 && <div className="el-page__actions"><Button variant="quiet" icon={Icons.CheckIcon} onClick={() => void readAll()}>{t("Mark all read")}</Button></div>}
       </header>
 
       {show !== "done" && (waiting || !!uploads || localOutside > 0 || needsAction.length > 0) && (
         <section className="el-group" aria-labelledby="activity-needs">
-          <h2 id="activity-needs" className="el-caption el-body-strong el-group__title" ref={needsHeading} tabIndex={-1}>Needs action</h2>
+          <h2 id="activity-needs" className="el-caption el-body-strong el-group__title" ref={needsHeading} tabIndex={-1}>{t("Needs action")}</h2>
           <Card>
-            <List label="Needs action" className="el-group__rows">
+            <List label={t("Needs action")} className="el-group__rows">
               {waiting && (
-                <ListRow icon={Icons.ClockIcon} title="Transcribe or delete?"
-                  meta={pending.length > 0 ? waitingSummary(pending, undefined, "en") : `${status.pendingDecisions} waiting for your decision`}
-                  control={<Button size="sm" onClick={() => onReview(pending[0]?.id ?? null)}>Review</Button>} />
+                <ListRow icon={Icons.ClockIcon} title={t("Transcribe or delete?")}
+                  meta={pending.length > 0 ? waitingSummary(pending) : t(":count waiting for your decision", { count: status.pendingDecisions })}
+                  control={<Button size="sm" onClick={() => onReview(pending[0]?.id ?? null)}>{t("Review")}</Button>} />
               )}
               {uploads ? (
                 <>
-                  <ListRow icon={Icons.ErrorIcon} title={uploadGroupTitle(uploads.count)} strong={uploads.unread > 0}
+                  <ListRow icon={Icons.ErrorIcon} title={groupTitle(uploads.count)} strong={uploads.unread > 0}
                     endTop={uploads.at ? shortWhen(uploads.at) : undefined} expanded={groupOpen} chevron onClick={toggleGroup}
                     actionsShown="always" actions={(
-                      <Button size="sm" loading={retrying} loadingLabel="Retrying…" onClick={() => void retryAll()}>Retry all uploads</Button>
+                      <Button size="sm" loading={retrying} loadingLabel={t("Retrying…")} onClick={() => void retryAll()}>{t("Retry all uploads")}</Button>
                     )} />
                   {groupOpen && (
                     <li className="el-activity__group" data-testid="upload-group">
-                      <List label={uploadGroupTitle(uploads.count)}>
+                      <List label={groupTitle(uploads.count)}>
                         {shownItems.map(row)}
                         {localInGroup > 0 && (
-                          <ListRow icon={Icons.LaptopIcon} title={localInGroup === 1 ? "1 is on this computer" : `${localInGroup} are on this computer`}
-                            meta="Open them to retry or discard each one" control={<Button size="sm" onClick={onFailed}>Open</Button>} />
+                          <ListRow icon={Icons.LaptopIcon} title={tc(":count is on this computer|:count are on this computer", localInGroup)}
+                            meta={t("Open them to retry or discard each one")} control={<Button size="sm" onClick={onFailed}>{t("Open")}</Button>} />
                         )}
                       </List>
                     </li>
@@ -297,8 +332,8 @@ export function ActivityV2({ status, show = "all", needsYou: badge, onOpenRecord
                 </>
               ) : null}
               {localOutside > 0 && (
-                <ListRow icon={Icons.ErrorIcon} title="Uploads that need you" meta={localWords(localOutside)}
-                  control={<Button size="sm" onClick={onFailed}>Open</Button>} />
+                <ListRow icon={Icons.ErrorIcon} title={t("Uploads that need you")} meta={localWords(localOutside)}
+                  control={<Button size="sm" onClick={onFailed}>{t("Open")}</Button>} />
               )}
               {needsAction.map(row)}
             </List>
@@ -308,12 +343,12 @@ export function ActivityV2({ status, show = "all", needsYou: badge, onOpenRecord
 
       {show !== "needs" && moving.length > 0 && (
         <section className="el-group" aria-labelledby="activity-moving" data-testid="in-progress">
-          <h2 id="activity-moving" className="el-caption el-body-strong el-group__title">In progress</h2>
+          <h2 id="activity-moving" className="el-caption el-body-strong el-group__title">{t("In progress")}</h2>
           <Card>
-            <List label="In progress" className="el-group__rows">
+            <List label={t("In progress")} className="el-group__rows">
               {moving.map((r) => (
                 <ListRow key={r.id} icon={Icons.PendingIcon} title={r.title} meta={r.line}
-                  control={r.recordingId ? <Button size="sm" variant="quiet" onClick={() => onOpenRecording(r.recordingId!)}>Open</Button> : undefined} />
+                  control={r.recordingId ? <Button size="sm" variant="quiet" onClick={() => onOpenRecording(r.recordingId!)}>{t("Open")}</Button> : undefined} />
               ))}
             </List>
           </Card>
@@ -321,30 +356,30 @@ export function ActivityV2({ status, show = "all", needsYou: badge, onOpenRecord
       )}
 
       {error && (
-        <Banner tone="danger" icon={Icons.ErrorIcon} action={<Button size="sm" onClick={() => void load()}>Try again</Button>}>
-          Couldn't load the activity. {error}
+        <Banner tone="danger" icon={Icons.ErrorIcon} action={<Button size="sm" onClick={() => void load()}>{t("Try again")}</Button>}>
+          {t("Couldn't load the activity. :error", { error })}
         </Banner>
       )}
       {items === null && !error && (
-        <Loading label="Loading activity…"><Card><div className="el-group__rows">{[0, 1, 2].map((n) => <SkeletonRow key={n} />)}</div></Card></Loading>
+        <Loading label={t("Loading activity…")}><Card><div className="el-group__rows">{[0, 1, 2].map((n) => <SkeletonRow key={n} />)}</div></Card></Loading>
       )}
 
       {show !== "needs" && skipped.length > 0 && (
-        <section className="el-group" aria-label="Skipped calls" data-testid="skipped-calls">
+        <section className="el-group" aria-label={t("Skipped calls")} data-testid="skipped-calls">
           <div className="el-group__head">
-            <span className="el-secondary">{skippedLine(skipped.length, "en")}</span>
+            <span className="el-secondary">{skippedLine(skipped.length)}</span>
             <Button size="sm" variant="quiet" aria-expanded={showSkipped} aria-controls={showSkipped ? "skipped-list" : undefined}
-              onClick={() => setShowSkipped((v) => !v)}>{showSkipped ? "Hide" : "Show"}</Button>
+              onClick={() => setShowSkipped((v) => !v)}>{showSkipped ? t("Hide") : t("Show")}</Button>
           </div>
           {showSkipped && (
             <Card>
               <div id="skipped-list">
-                <List label="Skipped calls" className="el-group__rows">
+                <List label={t("Skipped calls")} className="el-group__rows">
                   {skipped.map((item) => {
-                    const meta = skippedMeta(item, undefined, "en");
+                    const meta = skippedMeta(item);
                     return (
                       <ListRow key={item.id} compact title={meta}
-                        control={<Button size="sm" variant="quiet" disabled={restoring !== null} aria-label={`Restore ${meta}`} onClick={() => void restore(item)}>Restore</Button>} />
+                        control={<Button size="sm" variant="quiet" disabled={restoring !== null} aria-label={t("Restore :meta", { meta })} onClick={() => void restore(item)}>{t("Restore")}</Button>} />
                     );
                   })}
                 </List>
@@ -355,11 +390,11 @@ export function ActivityV2({ status, show = "all", needsYou: badge, onOpenRecord
       )}
 
       {items && items.length === 0 && !waiting && skipped.length === 0 && (
-        <EmptyState icon={Icons.BellIcon} title="All caught up" body="Nothing yet. Finished transcripts, failed uploads and new devices show up here." />
+        <EmptyState icon={Icons.BellIcon} title={t("All caught up")} body={t("Nothing yet. Finished transcripts, failed uploads and new devices show up here.")} />
       )}
 
       {show === "needs" && !(waiting || !!uploads || localOutside > 0 || needsAction.length > 0) && items && (
-        <EmptyState icon={Icons.ReadyIcon} title="Nothing needs you" body="Calls to decide, uploads that failed and anything else that needs you shows up here." />
+        <EmptyState icon={Icons.ReadyIcon} title={t("Nothing needs you")} body={t("Calls to decide, uploads that failed and anything else that needs you shows up here.")} />
       )}
       {show !== "needs" && groups.map((g) => (
         <section key={g.label} className="el-group" aria-label={g.label}>
@@ -369,6 +404,7 @@ export function ActivityV2({ status, show = "all", needsYou: badge, onOpenRecord
       ))}
       <BackToTop first=".el-row__hit" />
       {menu && <ContextMenu label={menu.label} items={menu.items} at={menu.at} onClose={() => setMenu(null)} />}
+      {rowMenuAt && <RowMenu label={rowMenuAt.label} items={rowMenuAt.items} from={rowMenuAt.from} onClose={() => setRowMenuAt(null)} />}
     </div>
   );
 }

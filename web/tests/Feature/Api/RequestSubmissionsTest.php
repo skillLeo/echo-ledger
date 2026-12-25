@@ -1,0 +1,216 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Jobs\FileRequestSubmissionJob;
+use App\Models\Plan;
+use App\Models\RequestLink;
+use App\Models\RequestSubmission;
+use App\Models\RequestUpload;
+use App\Models\User;
+use App\Models\Workspace;
+use App\Services\InterfaceFlags;
+use App\Services\SettingsRepository;
+use App\Services\Sharing\RequestSends;
+use App\Stt\Audio\AudioPrep;
+use App\Stt\Support\WavFile;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Testing\TestResponse;
+use Tests\Feature\Api\Support\InteractsWithDeviceApi;
+
+uses(InteractsWithDeviceApi::class);
+
+/*
+ * docs/API.md "Request messages" (since 2.0.0-cc), POST /r/{token}/submissions: the message, cleaned and counted
+ * against the link's limit, and the finished uploads of one send, sent together as one submission. A retry with the
+ * same uploads is the first answer again; anything else on that send is 409 already_sent.
+ */
+
+beforeEach(function () {
+    Queue::fake();
+    config(['echoledger.max_chunk_bytes' => 256 * 1024]);
+    [$this->device, $this->token] = $this->enroll(platform: 'android');
+    app(InterfaceFlags::class)->set(InterfaceFlags::REQUEST_MESSAGES, false, 0, [], [$this->device->user_id]);
+    $this->path = parse_url($this->asToken($this->token)->postJson('/api/request-links', ['message_max_chars' => 1000])->assertCreated()->json('data.url'), PHP_URL_PATH);
+    $this->sendToken = submitNewSend($this);
+});
+
+function submitNewSend(object $test): string
+{
+    app('auth')->forgetGuards();
+
+    return $test->withHeaders(['Authorization' => '', RequestSends::HEADER => ''])->postJson($test->path.'/sends')->assertCreated()->json('data.send_token');
+}
+
+function submitPost(object $test, array $body, ?string $sendToken = null): TestResponse
+{
+    app('auth')->forgetGuards();
+
+    return $test->withHeaders(['Authorization' => '', RequestSends::HEADER => $sendToken ?? $test->sendToken])->postJson($test->path.'/submissions', $body);
+}
+
+/** A whole file through the page with the send's token; its upload id once finished. */
+function submitUpload(object $test, string $bytes, string $name, array $extra = [], bool $finish = true): string
+{
+    app('auth')->forgetGuards();
+    $page = $test->withHeaders(['Authorization' => '', RequestSends::HEADER => $test->sendToken]);
+    $start = $page->postJson($test->path.'/files', ['name' => $name, 'size' => strlen($bytes), 'sha256' => hash('sha256', $bytes), ...$extra])->assertCreated();
+    if ($finish) {
+        foreach ($start->json('missing_chunks') as $index) {
+            $chunk = substr($bytes, $index * $start->json('chunk_size'), $start->json('chunk_size'));
+            $test->call('POST', $test->path.'/files/'.$start->json('upload_id').'/chunks/'.$index, [], [], [], ['CONTENT_TYPE' => 'application/octet-stream',
+                'HTTP_ACCEPT' => 'application/json', 'HTTP_UPLOAD_CHUNK_SHA256' => hash('sha256', $chunk), 'HTTP_SEND_TOKEN' => $test->sendToken], $chunk)->assertOk();
+        }
+        $page->postJson($test->path.'/files/'.$start->json('upload_id').'/complete')->assertOk();
+    }
+
+    return (string) $start->json('upload_id');
+}
+
+it('takes a message alone: cleaned, counted and answered with the maker\'s name', function () {
+    $answer = submitPost($this, ['message_html' => '<p>Here are the <strong>invoices</strong>.</p><script>alert(1)</script>', 'sender_name' => '  Ahmed '])
+        ->assertCreated()->assertJsonPath('data.files', 0)->assertJsonPath('data.voice_notes', 0)
+        ->assertJsonPath('data.owner_name', User::query()->findOrFail($this->device->user_id)->name);
+
+    $submission = RequestSubmission::acrossPeople()->sole();
+    expect($submission->id)->toBe($answer->json('data.id'))
+        ->and($submission->message_html)->toBe('<p>Here are the <strong>invoices</strong>.</p>')
+        ->and($submission->message_text)->toBe('Here are the invoices.')->and($submission->message_chars)->toBe(22)
+        ->and($submission->sender_name)->toBe('Ahmed')->and($submission->sender_email)->toBeNull()
+        ->and($submission->user_id)->toBe($this->device->user_id)
+        ->and(RequestLink::acrossPeople()->sole()->submissions)->toBe(1);
+    // A stranger's words are kept encrypted.
+    expect((string) DB::table('request_submissions')->value('message_text'))->not->toContain('invoices');
+});
+
+it('sends the finished uploads of its send with the message, counted by part', function () {
+    app()->instance(AudioPrep::class, new AudioPrep(app(SettingsRepository::class), fn (array $args): array => [0, 'time=00:00:12.00']));
+    $note = submitUpload($this, WavFile::header(1, 16000, 16, 300_000).random_bytes(300_000), 'note.wav', ['part' => 'voice_note']);
+    $doc = submitUpload($this, 'Scope of work', 'scope.txt');
+
+    submitPost($this, ['message_html' => '<p>Both</p>', 'upload_ids' => [$doc, $note]])
+        ->assertCreated()->assertJsonPath('data.files', 2)->assertJsonPath('data.voice_notes', 1);
+
+    $submission = RequestSubmission::acrossPeople()->sole();
+    expect($submission->only(['voice_notes', 'recordings', 'screenshots', 'files']))->toBe(['voice_notes' => 1, 'recordings' => 0, 'screenshots' => 0, 'files' => 1])
+        ->and(RequestUpload::query()->pluck('request_submission_id')->unique()->all())->toBe([$submission->id])
+        ->and(RequestLink::acrossPeople()->sole()->received)->toBe(2);
+});
+
+it('names the uploads that are not finished uploads of this send', function () {
+    $earlier = submitUpload($this, 'Scope of work', 'scope.txt');
+    $coming = submitUpload($this, 'Still coming', 'coming.txt', finish: false);
+    $this->sendToken = submitNewSend($this);
+    $ready = submitUpload($this, 'This send', 'this.txt');
+    $notReady = [$earlier, $coming, '01JFNOTANUPLOAD0000000000'];
+    sort($notReady);
+
+    submitPost($this, ['upload_ids' => [$ready, ...$notReady]])->assertStatus(422)
+        ->assertJsonPath('code', 'uploads_not_ready')->assertJsonPath('upload_ids', $notReady);
+    expect(RequestSubmission::acrossPeople()->count())->toBe(0);
+
+    submitPost($this, ['upload_ids' => [$ready]])->assertCreated()->assertJsonPath('data.files', 1);
+});
+
+it('refuses nothing to send, a message past the link\'s limit and HTML too large to read', function () {
+    submitPost($this, ['message_html' => '<p>  </p><p></p>'])->assertStatus(422)->assertJsonPath('code', 'empty_submission');
+    submitPost($this, [])->assertStatus(422)->assertJsonPath('code', 'empty_submission');
+    submitPost($this, ['message_html' => '<p>'.str_repeat('a', 1001).'</p>'])->assertStatus(422)
+        ->assertJsonPath('code', 'message_too_long')->assertJsonPath('limit', 1000)->assertJsonPath('length', 1001);
+    submitPost($this, ['message_html' => str_repeat('<b>', 10_001)])->assertStatus(422)
+        ->assertJsonPath('code', 'message_too_long')->assertJsonPath('limit', 1000);
+    expect(RequestSubmission::acrossPeople()->count())->toBe(0);
+
+    submitPost($this, ['message_html' => '<p>'.str_repeat('a', 1000).'</p>'])->assertCreated();
+});
+
+it('asks for the sender\'s name and email when the link says so, and checks them', function () {
+    RequestLink::acrossPeople()->sole()->update(['name_required' => true, 'email_required' => true]);
+
+    submitPost($this, ['message_html' => '<p>Hi</p>', 'sender_name' => ' '])->assertStatus(422)->assertJsonPath('code', 'validation_failed')
+        ->assertJsonPath('errors.sender_name.0', 'Add your name.')->assertJsonPath('errors.sender_email.0', 'Add your email address.');
+    submitPost($this, ['message_html' => '<p>Hi</p>', 'sender_name' => str_repeat('a', 121), 'sender_email' => 'not an address'])->assertStatus(422)
+        ->assertJsonValidationErrors(['sender_name', 'sender_email']);
+    submitPost($this, ['message_html' => '<p>Hi</p>', 'sender_name' => 'Ahmed', 'sender_email' => 'ahmed@example.com'])->assertCreated();
+    expect(RequestSubmission::acrossPeople()->sole()->sender_email)->toBe('ahmed@example.com');
+});
+
+it('answers a retry of the same send with the first submission, and anything else on it with 409', function () {
+    $doc = submitUpload($this, 'Scope of work', 'scope.txt');
+    $first = submitPost($this, ['message_html' => '<p>Once</p>', 'upload_ids' => [$doc]])->assertCreated();
+
+    // Sent again once its filing is long done, nothing is filed again: a part its maker moved back stays where it is.
+    $this->travel(2)->hours();
+    submitPost($this, ['message_html' => '<p>Once</p>', 'upload_ids' => [$doc]])->assertOk()->assertJsonPath('data.id', $first->json('data.id'))
+        ->assertJsonPath('data.files', 1);
+    Queue::assertPushed(FileRequestSubmissionJob::class, 1);
+    submitPost($this, ['message_html' => '<p>Twice</p>'])->assertStatus(409)->assertJsonPath('code', 'already_sent');
+    expect(RequestSubmission::acrossPeople()->count())->toBe(1)->and(RequestLink::acrossPeople()->sole()->submissions)->toBe(1);
+
+    $this->sendToken = submitNewSend($this);
+    submitPost($this, ['message_html' => '<p>Send more</p>'])->assertCreated();
+    expect(RequestLink::acrossPeople()->sole()->submissions)->toBe(2);
+});
+
+it('needs the flag and the send token', function () {
+    submitPost($this, ['message_html' => '<p>Hi</p>'], 'not-a-send-token')->assertForbidden()->assertJsonPath('code', 'send_token_invalid');
+
+    app(InterfaceFlags::class)->set(InterfaceFlags::REQUEST_MESSAGES, false, 0, [], []);
+    submitPost($this, ['message_html' => '<p>Hi</p>'])->assertNotFound()->assertJsonPath('code', 'not_found');
+    expect(RequestSubmission::acrossPeople()->count())->toBe(0);
+});
+
+it('takes 10 sends and submissions an hour from one address together', function () {
+    // The send of beforeEach was the first of the hour.
+    foreach (range(2, 10) as $i) {
+        submitPost($this, ['message_html' => '<p>Hi</p>'], 'not-a-send-token')->assertForbidden();
+    }
+    submitPost($this, ['message_html' => '<p>Hi</p>'])->assertStatus(429)->assertJsonPath('code', 'rate_limited');
+    $this->withServerVariables(['REMOTE_ADDR' => '10.1.0.1']);
+    submitPost($this, ['message_html' => '<p>Hi</p>'])->assertCreated();
+});
+
+it('takes 100 submissions a day on a link, counting only those it made', function () {
+    // Refused calls from many addresses never use the link's day.
+    foreach (range(1, 120) as $i) {
+        $this->withServerVariables(['REMOTE_ADDR' => '10.2.'.intdiv($i, 250).'.'.($i % 250 + 1)]);
+        submitPost($this, [], 'not-a-send-token')->assertForbidden();
+    }
+    $link = RequestLink::acrossPeople()->sole();
+    foreach (range(1, 99) as $i) {
+        RequestSubmission::acrossPeople()->create(['request_link_id' => $link->id, 'workspace_id' => $link->workspace_id, 'user_id' => $link->user_id, 'message_chars' => 1]);
+    }
+    $this->withServerVariables(['REMOTE_ADDR' => '10.3.0.1']);
+    submitPost($this, ['message_html' => '<p>The hundredth</p>'])->assertCreated();
+
+    $this->sendToken = submitNewSend($this);
+    submitPost($this, ['message_html' => '<p>One more</p>'])->assertStatus(429)->assertJsonPath('code', 'rate_limited');
+    $this->travel(1)->days();
+    $this->travel(1)->minutes();
+    $this->sendToken = submitNewSend($this);
+    submitPost($this, ['message_html' => '<p>Tomorrow</p>'])->assertCreated();
+});
+
+it('bounds what it keeps: link addresses and markup the count leaves out', function () {
+    $words = str_repeat('a', 990);
+    submitPost($this, ['message_html' => '<p><a href="https://example.com/'.str_repeat('x', 15_000).'">'.$words.'</a></p>'])->assertStatus(422)
+        ->assertJsonPath('code', 'message_too_long')->assertJsonPath('length', 990);
+    submitPost($this, ['message_html' => '<p><a href="https://example.com/'.str_repeat('x', 500).'">'.$words.'</a></p>'])->assertCreated();
+});
+
+it('keeps counting a sent voice note in the maker\'s recordings a day until it is filed', function () {
+    $plan = Plan::query()->create(['key' => 'submit-one-a-day', 'name' => 'One a day', 'badge' => 'ONE', 'color' => '#7c3aed', 'on_offer' => true,
+        'sort_order' => 0, 'features' => array_fill_keys(Plan::FEATURES, true), 'uploads_per_day' => 1]);
+    Workspace::query()->findOrFail($this->device->workspace_id)->forceFill(['plan_id' => $plan->id])->save();
+    app()->instance(AudioPrep::class, new AudioPrep(app(SettingsRepository::class), fn (array $args): array => [0, 'time=00:00:12.00']));
+    $note = submitUpload($this, WavFile::header(1, 16000, 16, 300_000).random_bytes(300_000), 'note.wav', ['part' => 'voice_note']);
+    submitPost($this, ['upload_ids' => [$note]])->assertCreated();
+
+    $this->sendToken = submitNewSend($this);
+    $bytes = WavFile::header(1, 16000, 16, 200_000).random_bytes(200_000);
+    app('auth')->forgetGuards();
+    $this->withHeaders(['Authorization' => '', RequestSends::HEADER => $this->sendToken])
+        ->postJson($this->path.'/files', ['name' => 'again.wav', 'size' => strlen($bytes), 'sha256' => hash('sha256', $bytes), 'part' => 'voice_note'])
+        ->assertForbidden()->assertJsonPath('limit', 'uploads_per_day');
+});

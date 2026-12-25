@@ -290,6 +290,14 @@ time,
     color: var(--on-accent);
 }
 
+/* The keyboard focus on a button is a solid outline with a gap, as on the sign-in's passkey and Google buttons:
+   Filament's own ring is half-strength and touches the button, so it hardly shows on a filled one, and the quiet
+   buttons above have no ring at all. The new design's values, so its pages look the same. */
+.fi-btn:focus-visible {
+    outline: var(--el-focus-width, 2px) solid var(--el-role-accent-focus, var(--accent));
+    outline-offset: var(--el-focus-offset, 2px);
+}
+
 .fi-icon-btn {
     border-radius: var(--radius-full);
 }
@@ -955,6 +963,49 @@ thead .fi-ta-selection-cell {
 
 .el-row-btn.el-row-static:hover {
     background-color: transparent;
+}
+
+/* A project's Recordings tab draws the Library's own row inside its link; the new look's row has its own padding. */
+.el-project-row {
+    display: block;
+}
+
+.el-project-row.is-v2 {
+    padding: 0;
+}
+
+/* Its day headings, as the Library's group headings. */
+.el-row-group + .el-row-group {
+    margin-top: var(--space-3);
+}
+
+.el-row-day {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text-muted);
+    padding-block: var(--space-1);
+    border-bottom: 1px solid var(--border);
+}
+
+/* A row that came while the list was open: a short highlight, then as the others (none with reduced motion). */
+.el-row-new > .el-row-btn {
+    animation: el-row-new 1.6s var(--ease-out);
+}
+
+@keyframes el-row-new {
+    from {
+        background-color: var(--accent-soft);
+    }
+
+    to {
+        background-color: transparent;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .el-row-new > .el-row-btn {
+        animation: none;
+    }
 }
 
 /* One row: tile, title + second line, time and (only when it needs the person) a status. */

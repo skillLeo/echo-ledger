@@ -58,6 +58,7 @@ function secDeviceGuardedRoutes(): array
         'POST clients/{id}/rules' => ['POST', '/api/clients/'.Fx::MISSING_ID.'/rules', 'sessions:write'],
         'DELETE clients/{id}/rules/{rule}' => ['DELETE', '/api/clients/'.Fx::MISSING_ID.'/rules/1', 'sessions:write'],
         'GET clients/{id}/workspace' => ['GET', '/api/clients/'.Fx::MISSING_ID.'/workspace', 'library:read'],
+        'GET clients/{id}/overview' => ['GET', '/api/clients/'.Fx::MISSING_ID.'/overview', 'library:read'],
         'GET clients/{id}/bundle' => ['GET', '/api/clients/'.Fx::MISSING_ID.'/bundle', 'library:read'],
         'PUT clients/{id}/brief' => ['PUT', '/api/clients/'.Fx::MISSING_ID.'/brief', 'sessions:write'],
         'POST clients/{id}/brief/refresh' => ['POST', '/api/clients/'.Fx::MISSING_ID.'/brief/refresh', 'sessions:write'],
@@ -136,6 +137,14 @@ function secDeviceGuardedRoutes(): array
         'POST request-links' => ['POST', '/api/request-links', 'sessions:write'],
         'GET request-links' => ['GET', '/api/request-links', 'library:read'],
         'DELETE request-links/{id}' => ['DELETE', '/api/request-links/'.Fx::MISSING_ID, 'sessions:write'],
+        'PATCH request-links/{id}' => ['PATCH', '/api/request-links/'.Fx::MISSING_ID, 'sessions:write'],
+        'GET request-submissions' => ['GET', '/api/request-submissions', 'library:read'],
+        'GET request-submissions/{id}' => ['GET', '/api/request-submissions/'.Fx::MISSING_ID, 'library:read'],
+        'GET request-submissions/{id}/zip' => ['GET', '/api/request-submissions/'.Fx::MISSING_ID.'/zip', 'library:read'],
+        'DELETE request-submissions/{id}' => ['DELETE', '/api/request-submissions/'.Fx::MISSING_ID, 'sessions:write'],
+        'POST request-submissions/{id}/move' => ['POST', '/api/request-submissions/'.Fx::MISSING_ID.'/move', 'sessions:write'],
+        'DELETE request-submissions/{id}/parts/{part}' => ['DELETE', '/api/request-submissions/'.Fx::MISSING_ID.'/parts/message', 'sessions:write'],
+        'POST request-submissions/{id}/parts/{part}/restore' => ['POST', '/api/request-submissions/'.Fx::MISSING_ID.'/parts/message/restore', 'sessions:write'],
         'GET links/resolve' => ['GET', '/api/links/resolve?url=https%3A%2F%2Fecholedger.test%2Fs%2Fx', 'library:read'],
         'GET vocabulary' => ['GET', '/api/vocabulary', 'library:read'],
         'POST vocabulary/keyterms' => ['POST', '/api/vocabulary/keyterms', 'sessions:write'],
@@ -169,6 +178,9 @@ function secDeviceGuardedRoutes(): array
         'PATCH call-rules/preferences' => ['PATCH', '/api/call-rules/preferences', 'sessions:write'],
         'POST call-rules/declined' => ['POST', '/api/call-rules/declined', 'sessions:write'],
         'DELETE call-rules/declined' => ['DELETE', '/api/call-rules/declined', 'sessions:write'],
+        // Since 2.0.0-cg: the person's sidebar (404 while the sidebar_custom flag is off, after the token and its ability).
+        'GET settings/sidebar' => ['GET', '/api/settings/sidebar', 'config:read'],
+        'PUT settings/sidebar' => ['PUT', '/api/settings/sidebar', 'sessions:write'],
         'DELETE account' => ['DELETE', '/api/account', 'sessions:write'],
         'POST account/export' => ['POST', '/api/account/export', 'library:read'],
         'GET account/export/{id}' => ['GET', '/api/account/export/'.Fx::MISSING_ID, 'library:read'],
@@ -323,8 +335,10 @@ it('exposes exactly the documented public API routes and guards every other one'
     // 2.1 (AIX-01): a For AI export; STO-D: the storage add-ons and asking for one; 2.0.0-am: Keep recordings for (read,
     // preview, change); 2.0.0-ap: a plan change's preview; PR-H08: rating and reporting an AI answer; PR-H09: Send feedback;
     // CA-A6: the web calling sites; 1.9.0-t (Get ready): the 13 bubble, preparing and saved CV routes; 1.10.2: words
-    // spoken into a field; 1.10.5: Show on my phone's token; 2.0.0-bp: who can open a project.
-    expect($guarded)->toBe(226);
+    // spoken into a field; 1.10.5: Show on my phone's token; 2.0.0-bp: who can open a project; 2.0.0-cc: a request
+    // link's settings, and its submissions (list, one, delete, a part out and back, move, ZIP); 2.0.0-cd: a project's
+    // Overview; 2.0.0-cg: the sidebar (read, change).
+    expect($guarded)->toBe(237);
 });
 
 it('rejects a missing token with 401 JSON, not a redirect', function (string $method, string $uri) {

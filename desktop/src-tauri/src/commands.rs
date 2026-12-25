@@ -386,6 +386,8 @@ async fn adopt_registration(app: &AppHandle, api: &ApiClient, registered: crate:
     // Live Translate asks for its keys in the sign-in before: it stops, whoever signed in (outside the queue's lock: it
     // closes its window).
     stop_live_translate(app);
+    // Another account may be signing in: the last one's recordings in windows of their own close.
+    crate::recording_window::close_all(app);
     // Another account may be signing in: the last one's storage, its refusals and their waits go.
     crate::storage::forget(app);
     // Another account may be signing in: the last one's WhatsApp share copies and kept pictures go.
@@ -702,6 +704,8 @@ pub async fn finish_browser_sign_in(app: &AppHandle, link: crate::account::Callb
 #[tauri::command]
 pub async fn unpair(app: AppHandle) -> AppResult<AppStatus> {
     let state = app.state::<AppState>();
+    // The account's recordings in windows of their own go first, before any later step can stop the sign-out.
+    crate::recording_window::close_all(&app);
     // First, so the share copies, kept pictures and copied recovery codes go even when a later step (the keychain) fails.
     forget_whatsapp_shares(&app);
     forget_avatars(&app);
@@ -829,6 +833,10 @@ pub async fn account_call(app: AppHandle, action: String, id: Option<String>, bo
     // takes each change (the language's too) from the reply it gets back.
     if reply.ok && matches!(action.as_str(), "name" | "avatar_remove" | "email_confirm") {
         let _ = app.emit("account:changed", ());
+    }
+    // The window's own sidebar change: its version is not news at the next config.
+    if reply.ok && action == "sidebar_save" {
+        crate::sidebar::saved(&reply.data);
     }
     Ok(reply)
 }
@@ -1279,6 +1287,8 @@ pub struct SettingsPatch {
     screen_help_target: Option<String>,
     /// Let my phone press Help me now (V23-33): a running session's phone hears the change at once.
     assist_phone_actions: Option<bool>,
+    /// Send error reports (error_reports.rs): followed at once.
+    error_reports: Option<bool>,
 }
 
 /// A present key becomes `Some(value)`, so an explicit `null` reads as `Some(None)` and a missing key (via
@@ -1342,6 +1352,7 @@ impl SettingsPatch {
         if let Some(v) = self.screens_during { s.screens_during = v; }
         if let Some(v) = &self.screen_help_target && crate::settings::SCREEN_HELP_TARGETS.contains(&v.as_str()) { s.screen_help_target = v.clone(); }
         if let Some(v) = self.assist_phone_actions { s.assist_phone_actions = v; }
+        if let Some(v) = self.error_reports { s.error_reports = v; }
     }
 
     /// Why the patch is refused, before anything changes (pure): for now screen help's "Looks at".
@@ -1613,6 +1624,15 @@ pub async fn record_now(app: AppHandle) -> AppResult<AppStatus> {
     Ok(status(&app))
 }
 
+/// Record here (a project's page): Record now, into that project.
+#[tauri::command]
+pub async fn record_into(app: AppHandle, client_id: String) -> AppResult<AppStatus> {
+    // The next recording's project: an id as the server makes them, nothing else.
+    project_id(&client_id)?;
+    crate::start_log::by(crate::start_log::StartedBy::Press, crate::actions::record_into(&app, client_id)).await?;
+    Ok(status(&app))
+}
+
 /// Settings → Notifications → Test: one notification of the category, whatever its switch and the quiet hours say.
 #[tauri::command]
 pub fn notification_test(app: AppHandle, category: crate::notifications::Category) -> bool {
@@ -1721,6 +1741,13 @@ pub fn retry_captions(app: AppHandle) -> AppStatus {
     status(&app)
 }
 
+/// The caption window's See plans, beside live captions refused for the plan: the main window's upgrade sheet at
+/// `plan`.
+#[tauri::command]
+pub fn see_plans(app: AppHandle, plan: Option<String>) {
+    crate::actions::see_plans(&app, plan);
+}
+
 /// The dictation box's × (and Esc over it): the dictation ends without typing anything, or the box that says why it could
 /// not start closes.
 #[tauri::command]
@@ -1770,6 +1797,14 @@ pub async fn library_list(state: State<'_, AppState>) -> AppResult<Vec<crate::ne
 }
 
 pub async fn refresh_library_inner(app: &AppHandle) -> AppResult<usize> {
+    refresh_library(app, true).await
+}
+
+/// Syncs the Library with the server and tells the window (library:updated) with how many recordings changed.
+/// `say_unchanged`: tell it even when none did, as every sync always has; an open page's quiet check (every 10 s while
+/// the window is in front, and when it comes back) tells it only a change, so the pages that read the server again on
+/// the event (the projects, the lists, the account) don't each time.
+async fn refresh_library(app: &AppHandle, say_unchanged: bool) -> AppResult<usize> {
     let state = app.state::<AppState>();
     let api = state.api()?;
     let mut cache = state.library.lock().await;
@@ -1785,14 +1820,17 @@ pub async fn refresh_library_inner(app: &AppHandle) -> AppResult<usize> {
     cache.save(&paths::library(&state.data_dir))?;
     // FIX-12 S4: the Jump List's recent recordings follow (Windows; only when they changed).
     crate::taskbar::recent_maybe_changed(app, &cache.items);
-    let _ = app.emit("library:updated", changed);
+    if say_unchanged || changed > 0 {
+        let _ = app.emit("library:updated", changed);
+    }
     Ok(changed)
 }
 
+/// `quiet`: an open page's check, which tells the window only a change (refresh_library).
 #[tauri::command]
-pub async fn library_refresh(app: AppHandle) -> AppResult<Vec<crate::net::models::LibraryItem>> {
+pub async fn library_refresh(app: AppHandle, quiet: Option<bool>) -> AppResult<Vec<crate::net::models::LibraryItem>> {
     ensure_unlocked(&app.state::<AppState>())?;
-    refresh_library_inner(&app).await?;
+    refresh_library(&app, !quiet.unwrap_or(false)).await?;
     Ok(app.state::<AppState>().library.lock().await.items.clone())
 }
 
@@ -1874,9 +1912,18 @@ pub async fn delete_session(app: AppHandle, id: String) -> AppResult<()> {
     Ok(())
 }
 
+/// The projects; `archived` (the redesigned Projects, projects_v2): the archived ones too, for their own section.
 #[tauri::command]
-pub async fn list_clients(state: State<'_, AppState>) -> AppResult<serde_json::Value> {
-    state.api()?.clients().await
+pub async fn list_clients(state: State<'_, AppState>, archived: Option<bool>) -> AppResult<serde_json::Value> {
+    let api = state.api()?;
+    if archived.unwrap_or(false) { api.clients_with_archived().await } else { api.clients().await }
+}
+
+/// Archives a project with every subproject in it, or brings it back (since 2.0.0-ai); an older server says it can't.
+#[tauri::command]
+pub async fn client_archive(state: State<'_, AppState>, id: String, archived: bool) -> AppResult<serde_json::Value> {
+    let answer = state.api()?.archive_client(project_id(&id)?, archived).await;
+    when_available(answer)?.ok_or_else(|| needs_newer_server("Archiving a project"))
 }
 
 /// The upload queue, oldest first.
@@ -1896,6 +1943,30 @@ pub fn upload_retry(app: AppHandle, id: String) -> AppResult<()> {
 #[tauri::command]
 pub async fn upload_discard(app: AppHandle, id: String) -> AppResult<()> {
     crate::actions::discard_upload(&app, &id)
+}
+
+/// The Library's row for the recordings made here before this sign-in whose account was never read (the claim step):
+/// the account they can be added to, whether Keep waiting hid it, the sign-in it is drawn in and the recordings it
+/// lists; none without a known account of this server signed in here, or with nothing for it to take.
+#[tauri::command]
+pub fn upload_claim_state(app: AppHandle) -> Option<crate::actions::ClaimState> {
+    crate::actions::claim_state(&app.state::<AppState>())
+}
+
+/// Add to <account> on the claim row: the recordings it listed (`ids`), with their screens and their sessions' usage
+/// and ends, become the account's, only while the sign-in it was drawn in (`account`, as upload_claim_state gave it)
+/// is the one here. How many it added.
+#[tauri::command]
+pub fn upload_claim(app: AppHandle, account: String, ids: Vec<String>) -> AppResult<usize> {
+    let added = crate::actions::claim(&app.state::<AppState>(), &account, &ids)?;
+    crate::actions::claimed(&app);
+    Ok(added)
+}
+
+/// Keep waiting on the claim row: hidden for the rest of this sign-in.
+#[tauri::command]
+pub fn upload_claim_keep_waiting(app: AppHandle) -> AppResult<()> {
+    crate::actions::claim_keep_waiting(&app.state::<AppState>())
 }
 
 #[tauri::command]
@@ -2397,9 +2468,10 @@ pub async fn whatsapp_share_voice(app: AppHandle, id: String, text: String, shar
 /// `installId` (v1.6) is this install's own: another computer that imported it would sign in as this one. `signInId`
 /// (2.0.0-p) is this sign-in's: imported, the window would read what it kept for another sign-in as this one's.
 /// Screen help's switch and window (`call_prefs::DEVICE_ONLY`) stay on this computer: never in a file either.
-pub const NOT_PORTABLE: [&str; 11] = [
+/// `errorReports` is the person's choice on this computer (error_reports.rs): a file from another never turns it back on.
+pub const NOT_PORTABLE: [&str; 12] = [
     "serverUrl", "pins", "deviceId", "deviceName", "installId", "signInId", "clientId", "onboardingDone", "consentAcknowledged", "assistScreenHelp",
-    "screenHelpTarget",
+    "screenHelpTarget", "errorReports",
 ];
 /// The `format` marker of an exported settings file.
 pub const SETTINGS_FORMAT: &str = "echoledger-settings";
@@ -2524,6 +2596,10 @@ pub fn ensure_unlocked(state: &AppState) -> AppResult<()> {
 
 fn emit_lock(app: &AppHandle) {
     let status = lock_status_of(&app.state::<AppState>());
+    // A recording's own window shows what the lock covers: it closes with the lock (the main window's page locks itself).
+    if status.locked {
+        crate::recording_window::close_all(app);
+    }
     let _ = app.emit("lock:changed", status);
 }
 
@@ -2817,7 +2893,8 @@ fn main_window_handle(app: &AppHandle) -> isize {
 /// `language` (since v1.2) changes the recording's language without re-transcribing it.
 pub const SESSION_PATCH_KEYS: [&str; 6] = ["title", "client_id", "pinned", "keep", "labels", "language"];
 /// `keep_forever` since 2.0.0-am (STO-A): the project's recordings are never deleted automatically.
-pub const CLIENT_PATCH_KEYS: [&str; 9] = ["name", "color", "avatar", "pinned", "language", "ai_notes", "parent_id", "screens", "keep_forever"];
+/// `icon`, `color_token` and `description` since contract 2.0.0-cd (the redesigned Projects).
+pub const CLIENT_PATCH_KEYS: [&str; 12] = ["name", "color", "avatar", "pinned", "language", "ai_notes", "parent_id", "screens", "keep_forever", "icon", "color_token", "description"];
 /// `important` and `unimportant` since UX-22 (Mark as important; the server has taken them since contract 2.0.0-i).
 pub const BULK_ACTIONS: [&str; 10] = ["move", "label", "unlabel", "pin", "unpin", "keep", "unkeep", "important", "unimportant", "delete"];
 pub const BULK_EXPORT_FORMATS: [&str; 6] = ["txt", "md", "srt", "vtt", "json", "docx"];
@@ -2937,10 +3014,69 @@ pub fn new_client_body(name: &str, color: Option<String>, avatar: Option<String>
     Ok(body)
 }
 
-/// A new client folder (a project; since v1.5 inside another one with `parent_id`).
+/// The redesigned Projects' looks a new project may be made with (contract 2.0.0-cd).
+pub const CLIENT_LOOKS_KEYS: [&str; 3] = ["icon", "color_token", "description"];
+
+/// The icons a project may have (contract 2.0.0-cd "Project looks and Overview": Tabler names).
+pub const PROJECT_ICONS: [&str; 30] = [
+    "briefcase", "building", "building-store", "user", "users", "phone", "device-mobile", "code", "heart", "home", "star", "rocket", "school",
+    "stethoscope", "scale", "shopping-cart", "truck", "plane", "camera", "microphone", "music", "palette", "book", "file-text", "chart-bar",
+    "coin", "tool", "leaf", "world", "flag",
+];
+/// The colours a project may have (contract 2.0.0-cd), the label presets of the same names.
+pub const PROJECT_COLOURS: [&str; 8] = ["teal", "blue", "indigo", "purple", "pink", "red", "amber", "green"];
+/// The longest line a project's description may be, in characters.
+pub const PROJECT_DESCRIPTION_MAX: usize = 140;
+
+/// A project's id as it goes into a path (`clients/{id}/…`): letters, digits, `-` and `_` only, as the server makes them.
+pub fn project_id(id: &str) -> AppResult<&str> {
+    if crate::my_account::safe_id(id) {
+        Ok(id)
+    } else {
+        Err(AppError::msg("That is no longer on the server."))
+    }
+}
+
+/// A project's looks as the page gives them, checked before they are sent, as a server older than 2.0.0-cd has no rules
+/// for them: `icon` one of [`PROJECT_ICONS`], `color_token` one of [`PROJECT_COLOURS`], `description` at most
+/// [`PROJECT_DESCRIPTION_MAX`] characters; each may be `null` (back to the default). Other keys pass as they are.
+pub fn checked_looks(patch: serde_json::Map<String, serde_json::Value>) -> AppResult<serde_json::Map<String, serde_json::Value>> {
+    for (key, value) in &patch {
+        let named = |list: &[&str]| value.is_null() || value.as_str().is_some_and(|v| list.contains(&v));
+        let refusal = match key.as_str() {
+            "icon" if !named(&PROJECT_ICONS) => Some("Choose an icon from the list."),
+            "color_token" if !named(&PROJECT_COLOURS) => Some("Choose one of the colours."),
+            "description" if !(value.is_null() || value.as_str().is_some_and(|v| v.chars().count() <= PROJECT_DESCRIPTION_MAX)) => {
+                Some("Use at most 140 characters.")
+            }
+            _ => None,
+        };
+        if let Some(text) = refusal {
+            return Err(AppError::msg(text));
+        }
+    }
+    Ok(patch)
+}
+
+/// A new project's body with the looks it was given (only [`CLIENT_LOOKS_KEYS`], checked; nothing else from the page).
+pub fn with_looks(mut body: serde_json::Value, looks: Option<&serde_json::Map<String, serde_json::Value>>) -> AppResult<serde_json::Value> {
+    for (key, value) in checked_looks(looks.map(|l| allowed_patch(l, &CLIENT_LOOKS_KEYS)).unwrap_or_default())? {
+        body[key] = value;
+    }
+    Ok(body)
+}
+
+/// A new client folder (a project; since v1.5 inside another one with `parent_id`; since 2.0.0-cd with its looks).
 #[tauri::command]
-pub async fn client_create(state: State<'_, AppState>, name: String, color: Option<String>, avatar: Option<String>, parent_id: Option<String>) -> AppResult<serde_json::Value> {
-    let body = new_client_body(&name, color, avatar, parent_id)?;
+pub async fn client_create(
+    state: State<'_, AppState>,
+    name: String,
+    color: Option<String>,
+    avatar: Option<String>,
+    parent_id: Option<String>,
+    looks: Option<serde_json::Map<String, serde_json::Value>>,
+) -> AppResult<serde_json::Value> {
+    let body = with_looks(new_client_body(&name, color, avatar, parent_id)?, looks.as_ref())?;
     state.api()?.create_client(&body).await
 }
 
@@ -2948,7 +3084,7 @@ pub async fn client_create(state: State<'_, AppState>, name: String, color: Opti
 /// moves the project into another one (`parent_id`, `null` = the top level).
 #[tauri::command]
 pub async fn client_update(app: AppHandle, id: String, patch: serde_json::Map<String, serde_json::Value>) -> AppResult<serde_json::Value> {
-    let patch = allowed_patch(&patch, &CLIENT_PATCH_KEYS);
+    let patch = checked_looks(allowed_patch(&patch, &CLIENT_PATCH_KEYS))?;
     if patch.is_empty() {
         return Err(AppError::msg("Nothing to change."));
     }
@@ -3001,6 +3137,13 @@ pub fn list_colour(color: &str) -> AppResult<String> {
     if ok { Ok(color.to_ascii_lowercase()) } else { Err(AppError::msg("Choose one of the list colours.")) }
 }
 
+/// A label's icon (contract 2.0.0-ce): a name from the shared icon list (lower case letters, digits and dashes). The
+/// server checks it is in the list; this only keeps anything else from being sent.
+pub fn list_icon(icon: &str) -> AppResult<String> {
+    let ok = !icon.is_empty() && icon.len() <= 64 && icon.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
+    if ok { Ok(icon.to_string()) } else { Err(AppError::msg("Choose an icon from the list.")) }
+}
+
 /// The person's lists in their order; `None` on a server without lists yet (the Library shows its fixed chips only).
 #[tauri::command]
 pub async fn lists_get(app: AppHandle) -> AppResult<Option<Vec<crate::net::models::ListDto>>> {
@@ -3015,30 +3158,26 @@ pub async fn lists_get(app: AppHandle) -> AppResult<Option<Vec<crate::net::model
 
 /// "+" in the Library's list row: a new, empty list at the end; without a colour the server picks the least used.
 #[tauri::command]
-pub async fn list_create(app: AppHandle, name: String, color: Option<String>) -> AppResult<crate::net::models::ListDto> {
+pub async fn list_create(app: AppHandle, name: String, color: Option<String>, icon: Option<String>) -> AppResult<crate::net::models::ListDto> {
     let state = app.state::<AppState>();
     ensure_unlocked(&state)?;
     let name = list_name(&name)?;
     let color = color.as_deref().map(list_colour).transpose()?;
-    match state.api()?.create_list(&name, color.as_deref()).await {
+    let icon = icon.as_deref().map(list_icon).transpose()?;
+    match state.api()?.create_list(&name, color.as_deref(), icon.as_deref()).await {
         Err(e) if e.is_missing_route() => Err(needs_newer_server("Lists")),
         other => Ok(other?.data),
     }
 }
 
-/// Rename… and Change colour… on a list chip. A rename or a recolour changes every recording in the list: the Library
-/// syncs once afterwards (the page asks for it), not here as well.
+/// Rename… and Change colour… on a list chip, and the label editor (labels_v2). A rename or a recolour changes every
+/// recording in the list: the Library syncs once afterwards (the page asks for it), not here as well. `icon` sets the
+/// label's icon; an empty one takes it off (its dot then).
 #[tauri::command]
-pub async fn list_update(app: AppHandle, key: String, name: Option<String>, color: Option<String>) -> AppResult<crate::net::models::ListDto> {
+pub async fn list_update(app: AppHandle, key: String, name: Option<String>, color: Option<String>, icon: Option<String>) -> AppResult<crate::net::models::ListDto> {
     let state = app.state::<AppState>();
     ensure_unlocked(&state)?;
-    let mut patch = serde_json::Map::new();
-    if let Some(name) = name.as_deref() {
-        patch.insert("name".into(), list_name(name)?.into());
-    }
-    if let Some(color) = color.as_deref() {
-        patch.insert("color".into(), list_colour(color)?.into());
-    }
+    let patch = list_patch(name.as_deref(), color.as_deref(), icon.as_deref())?;
     if patch.is_empty() {
         return Err(AppError::msg("There is nothing to change."));
     }
@@ -3049,17 +3188,61 @@ pub async fn list_update(app: AppHandle, key: String, name: Option<String>, colo
     Ok(answer.data)
 }
 
-/// Delete list…: the label comes off its recordings (they stay); returns how many changed. The page syncs the Library
-/// once afterwards.
+/// What `PATCH /api/lists/{key}` is sent: only what changes; an empty icon is `null` (the dot).
+pub fn list_patch(name: Option<&str>, color: Option<&str>, icon: Option<&str>) -> AppResult<serde_json::Map<String, serde_json::Value>> {
+    let mut patch = serde_json::Map::new();
+    if let Some(name) = name {
+        patch.insert("name".into(), list_name(name)?.into());
+    }
+    if let Some(color) = color {
+        patch.insert("color".into(), list_colour(color)?.into());
+    }
+    match icon {
+        Some("") => {
+            patch.insert("icon".into(), serde_json::Value::Null);
+        }
+        Some(icon) => {
+            patch.insert("icon".into(), list_icon(icon)?.into());
+        }
+        None => {}
+    }
+    Ok(patch)
+}
+
+/// Delete list…: the label comes off its recordings (they stay); says how many changed and, from a 2.0.0-ce server,
+/// until when Undo can bring it back. The page syncs the Library once afterwards.
 #[tauri::command]
-pub async fn list_delete(app: AppHandle, key: String) -> AppResult<u64> {
+pub async fn list_delete(app: AppHandle, key: String) -> AppResult<crate::net::models::ListDeleted> {
     let state = app.state::<AppState>();
     ensure_unlocked(&state)?;
-    let answer = match state.api()?.delete_list(&key).await {
-        Err(e) if e.is_missing_route() => return Err(needs_newer_server("Lists")),
-        other => other?,
-    };
-    Ok(answer.changed)
+    match state.api()?.delete_list(&key).await {
+        Err(e) if e.is_missing_route() => Err(needs_newer_server("Lists")),
+        other => other,
+    }
+}
+
+/// Undo after a delete (labels_v2, contract 2.0.0-ce): within the minute, the label comes back with its name, colour,
+/// icon and place, and goes back on the recordings that lost it. The page syncs the Library once afterwards.
+#[tauri::command]
+pub async fn list_restore(app: AppHandle, key: String) -> AppResult<crate::net::models::ListRestored> {
+    let state = app.state::<AppState>();
+    ensure_unlocked(&state)?;
+    match state.api()?.restore_list(&key).await {
+        Err(e) if e.is_missing_route() => Err(needs_newer_server("Undoing a delete")),
+        other => other,
+    }
+}
+
+/// "Add suggested labels" and "Restore default labels" (labels_v2, contract 2.0.0-ce): the server adds the defaults
+/// the person lacks and answers the whole row.
+#[tauri::command]
+pub async fn lists_defaults(app: AppHandle) -> AppResult<crate::net::models::ListDefaults> {
+    let state = app.state::<AppState>();
+    ensure_unlocked(&state)?;
+    match state.api()?.add_default_lists().await {
+        Err(e) if e.is_missing_route() => Err(needs_newer_server("Suggested labels")),
+        other => other,
+    }
 }
 
 /// The person opened a recording here (`POST /api/sessions/{id}/opened`, since v1.3): it is no longer unread, on
@@ -3570,10 +3753,91 @@ pub async fn request_links(state: State<'_, AppState>) -> AppResult<Option<serde
     when_available(state.api()?.request_links().await)
 }
 
+/// What the app says when a request link to change is not the person's any more (deleted on another device).
+pub const REQUEST_LINK_GONE: &str = "That request link is gone. It may have been deleted on another device.";
+
+/// Changes what a request link's message page asks of the sender (`request_messages`, 2.0.0-cc): only the
+/// settings given, each checked first. The answer is the link as the server now has it.
+#[tauri::command]
+pub async fn request_link_update(state: State<'_, AppState>, id: String, settings: crate::sharing::RequestLinkSettings) -> AppResult<serde_json::Value> {
+    ensure_unlocked(&state)?;
+    let id = crate::sharing::request_link_id(&id)?;
+    let body = settings.change_body()?;
+    // The route shares its path with revoke, so a server without it answers 405; 404 is a link that is not yours.
+    match state.api()?.update_request_link(id, &body).await {
+        Err(e) if e.status() == Some(405) => Err(needs_newer_server("Changing a request link")),
+        Err(e) if e.status() == Some(404) => Err(AppError::msg(REQUEST_LINK_GONE)),
+        other => other,
+    }
+}
+
 #[tauri::command]
 pub async fn request_link_revoke(state: State<'_, AppState>, id: String) -> AppResult<()> {
     ensure_unlocked(&state)?;
     state.api()?.revoke_request_link(&id).await
+}
+
+/// A page of request-link submissions (`request_messages`, 2.0.0-cc): a project's (`client_id`), the Library's
+/// Submissions (`"none"`) or all; `None` when the server has none for this person (a server before them, or the flag
+/// off: every owner call answers `404 not_found`), and the window shows nothing.
+#[tauri::command]
+pub async fn request_submissions(state: State<'_, AppState>, client_id: Option<String>, request_link_id: Option<String>, cursor: Option<String>) -> AppResult<Option<serde_json::Value>> {
+    ensure_unlocked(&state)?;
+    let query = crate::sharing::submissions_query(client_id.as_deref(), request_link_id.as_deref(), cursor.as_deref())?;
+    when_available(state.api()?.request_submissions(&query).await)
+}
+
+/// Moves a submission, or only the parts named, into a project (none: back to the submission; a recording to the
+/// Inbox). The answer is the submission as it now is.
+#[tauri::command]
+pub async fn request_submission_move(state: State<'_, AppState>, id: String, client_id: Option<String>, part_ids: Vec<String>) -> AppResult<serde_json::Value> {
+    ensure_unlocked(&state)?;
+    let body = crate::sharing::submission_move_body(client_id.as_deref(), &part_ids)?;
+    state.api()?.move_request_submission(crate::sharing::submission_id(&id)?, &body).await
+}
+
+/// Takes one part of a submission out to Trash (7 days; a recording as any recording).
+#[tauri::command]
+pub async fn request_submission_part_remove(state: State<'_, AppState>, id: String, part: String) -> AppResult<serde_json::Value> {
+    ensure_unlocked(&state)?;
+    state.api()?.remove_submission_part(crate::sharing::submission_id(&id)?, crate::sharing::submission_id(&part)?).await
+}
+
+#[tauri::command]
+pub async fn request_submission_part_restore(state: State<'_, AppState>, id: String, part: String) -> AppResult<serde_json::Value> {
+    ensure_unlocked(&state)?;
+    state.api()?.restore_submission_part(crate::sharing::submission_id(&id)?, crate::sharing::submission_id(&part)?).await
+}
+
+#[tauri::command]
+pub async fn request_submission_delete(state: State<'_, AppState>, id: String) -> AppResult<()> {
+    ensure_unlocked(&state)?;
+    state.api()?.delete_request_submission(crate::sharing::submission_id(&id)?).await
+}
+
+/// Opens a link of a request message in the browser or the mail app: only http, https and mailto, checked here
+/// ([`crate::sharing::message_link`]) whatever the window asked.
+#[tauri::command]
+pub fn message_link_open(app: AppHandle, url: String) -> AppResult<()> {
+    use tauri_plugin_opener::OpenerExt;
+    let link = crate::sharing::message_link(&url)?;
+    app.opener().open_url(link.as_str(), None::<&str>).map_err(|e| AppError::msg(e.to_string()))
+}
+
+/// Download all: the submission's ZIP saved where the person chooses (the save dialog, named from the server's own
+/// copy of the submission, never from the window's words), streamed beside it and renamed once complete. `None` when
+/// they cancel: only the submission itself is read before they choose, the ZIP after.
+#[tauri::command]
+pub async fn request_submission_zip(app: AppHandle, id: String) -> AppResult<Option<String>> {
+    let state = app.state::<AppState>();
+    ensure_unlocked(&state)?;
+    let id = crate::sharing::submission_id(&id)?;
+    let api = state.api()?;
+    let submission = api.request_submission(id).await?;
+    let name = crate::sharing::submission_zip_name(submission.get("data").unwrap_or(&submission));
+    let Some(path) = crate::files::ask_save_path(&app, &name, crate::files::format_label("zip")).await else { return Ok(None) };
+    api.save_request_submission_zip(id, &path).await?;
+    Ok(Some(path.to_string_lossy().into_owned()))
 }
 
 /// What a share, project or request link is in this workspace (`GET /api/links/resolve`), or `None` when the app
@@ -4846,6 +5110,14 @@ pub fn diagnostic_report_copy(app: AppHandle) -> AppResult<()> {
     use tauri_plugin_clipboard_manager::ClipboardExt;
     let text = crate::diagnostics::report_text(&crate::diagnostics::gather(&app));
     app.clipboard().write_text(text).map_err(|e| AppError::msg(e.to_string()))
+}
+
+/// A window's uncaught error (src/lib/errorReports.ts): its kind, its error's name and its stack's lines, sent as an error
+/// report while Send error reports is on, in a build with a DSN (error_reports.rs). The window is the one Tauri says sent
+/// it; nothing of the error's text is read. Nothing is answered.
+#[tauri::command]
+pub fn error_report(window: WebviewWindow, kind: String, name: String, stack: String) {
+    crate::error_reports::report_window_error(&crate::error_reports::WindowError { kind, name, stack, window: window.label().to_owned() });
 }
 
 /// The last Mac check of this run, to show it again when the page opens.

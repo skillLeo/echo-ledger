@@ -29,6 +29,8 @@ use Symfony\Component\HttpFoundation\Response;
  * and the clipboard keep the browser's default (this site only), and so does payment, for a payment window. One page
  * may use the microphone, of this site only: a prep's Get ready page (MICROPHONE_ROUTES, matched by its exact route
  * name), where a voice note or a spoken answer is recorded on a click, as in the apps; every other page keeps it off.
+ * Since 2.0.0-cc a request link's page as a message (MESSAGE_PAGE, set by its controller) records voice notes and
+ * screenshots of this site only, and allows Turnstile's script and frame while Turnstile is set.
  */
 final class SecurityHeaders
 {
@@ -50,6 +52,19 @@ final class SecurityHeaders
 
     /** PERMISSIONS_POLICY with the microphone for this site only, on the MICROPHONE_ROUTES. */
     public const MICROPHONE_POLICY = 'camera=(), microphone=(self), display-capture=(), geolocation=(), usb=(), serial=(), hid=(), bluetooth=(), midi=()';
+
+    /**
+     * The request attribute a request link's page as a message sets (since 2.0.0-cc): MESSAGE_PLAIN, or MESSAGE_TURNSTILE
+     * while it shows the anti-bot check.
+     */
+    public const MESSAGE_PAGE = 'security.message_page';
+
+    public const MESSAGE_PLAIN = 'plain';
+
+    public const MESSAGE_TURNSTILE = 'turnstile';
+
+    /** PERMISSIONS_POLICY with the microphone (voice notes) and the screen (screenshots) for this site only. */
+    public const MESSAGE_PAGE_POLICY = 'camera=(), microphone=(self), display-capture=(self), geolocation=(), usb=(), serial=(), hid=(), bluetooth=(), midi=()';
 
     /** The pages that record in the browser, by their exact route name: Get ready's voice notes and spoken answers. */
     public const MICROPHONE_ROUTES = ['filament.app.pages.live-assist.prep'];
@@ -80,14 +95,20 @@ final class SecurityHeaders
             'X-Frame-Options' => 'DENY',
         ];
         if (! $request->is('api/*')) {
+            $message = $request->attributes->get(self::MESSAGE_PAGE);
             $defaults['Content-Security-Policy'] = match (true) {
+                $strict && $message === self::MESSAGE_TURNSTILE => self::withTurnstile(self::publicCsp()),
                 $strict => self::publicCsp(),
                 self::wantsTurnstile($request) => self::turnstileCsp(),
                 default => self::CONSOLE_CSP,
             };
             $defaults['Cross-Origin-Opener-Policy'] = 'same-origin-allow-popups';
             // The microphone only on the Get ready page itself (a person's own prep that opened): a refusal there keeps it off.
-            $defaults['Permissions-Policy'] = self::recordsHere($request) && $response->isSuccessful() ? self::MICROPHONE_POLICY : self::PERMISSIONS_POLICY;
+            $defaults['Permissions-Policy'] = match (true) {
+                $message !== null && $response->isSuccessful() => self::MESSAGE_PAGE_POLICY,
+                self::recordsHere($request) && $response->isSuccessful() => self::MICROPHONE_POLICY,
+                default => self::PERMISSIONS_POLICY,
+            };
         }
         if ($request->isSecure()) {
             $defaults['Strict-Transport-Security'] = 'max-age=31536000; includeSubDomains';
@@ -119,9 +140,15 @@ final class SecurityHeaders
 
     public static function turnstileCsp(): string
     {
+        return self::withTurnstile(self::CONSOLE_CSP);
+    }
+
+    /** [$csp] with Cloudflare Turnstile's script and frame (its only other origin). */
+    private static function withTurnstile(string $csp): string
+    {
         $origin = 'https://challenges.cloudflare.com';
 
-        return str_replace("script-src 'self' 'unsafe-inline' 'unsafe-eval'; ", "script-src 'self' 'unsafe-inline' 'unsafe-eval' {$origin}; frame-src {$origin}; ", self::CONSOLE_CSP);
+        return (string) preg_replace('/script-src ([^;]*); /', "script-src \$1 {$origin}; frame-src {$origin}; ", $csp, 1);
     }
 
     private static function wantsTurnstile(Request $request): bool

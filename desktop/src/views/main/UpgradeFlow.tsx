@@ -1,11 +1,12 @@
 // The upgrade flow (v1.7, docs/API.md "Upgrade requests", "Payment receipts"): one sheet, 560 px, with a header, a body
 // that scrolls and a footer that stays. Upgrade (choose a plan, a promo code, a note) → Pay for {plan} (the bank
-// accounts with Copy, the exact amount, the reference) → Send receipt (up to 3 screenshots or PDFs per round: choose,
-// drop or paste; the transaction ID and the payer) → the request's status (a timeline, the details, the receipts,
-// Cancel request). While a request is open the sheet opens on it: there is never a second request or an "Upgrade".
+// accounts with Copy, since 2.0.0-bw a JazzCash account next to the bank, the exact amount, the reference) → Send
+// receipt (up to 3 screenshots or PDFs per round: choose, drop or paste; the transaction ID and the payer) → the
+// request's status (a timeline, the details, the receipts, Cancel request). While a request is open the sheet opens on
+// it: there is never a second request or an "Upgrade".
 import { createPortal } from "react-dom";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
-import { api, errorMessage, listenForFileDrops, type Entitlements, type OfferedPlan, type PromoCheck, type Proof, type UpgradeRequest } from "../../lib/ipc";
+import { api, errorMessage, listenForFileDrops, type Entitlements, type OfferedPlan, type PaymentAccount, type PromoCheck, type Proof, type UpgradeRequest } from "../../lib/ipc";
 import {
   closeUpgradeSheet, featureWords, isLocked, lowestPlan, noteUpgradeRequest, openRequest, planName, plansAbove, priceText, promoCodesMissing, notePromoCodesMissing,
   refreshEntitlements, refreshUpgradeRequest, requestStage, useEntitlements, useUpgradeSheet, type SheetStep,
@@ -71,6 +72,34 @@ function FlowSheet({ title, onClose, guard, footer, children }: { title: string;
 /** "PK00 XXXX 0000 0001 2345 6789": an IBAN in groups of four. */
 export function ibanGroups(iban: string): string {
   return iban.replace(/\s+/g, "").replace(/(.{4})/g, "$1 ").trim();
+}
+
+/** "0300 1234567": a JazzCash number as people read it (as the website groups it); anything else as given. */
+export function jazzCashGroups(number: string): string {
+  const digits = number.replace(/\s+/g, "");
+  return /^\d{11}$/.test(digits) ? `${digits.slice(0, 4)} ${digits.slice(4)}` : number;
+}
+
+/** A JazzCash account (since 2.0.0-bw); an older server sends no `method`: a bank account. */
+export const isJazzCash = (a: PaymentAccount): boolean => a.method === "jazzcash";
+
+/**
+ * What the Pay step says about the accounts: the ones to show (a JazzCash one needs its number), each one's heading
+ * ("Pay to" alone; "Pay by bank transfer" and "Pay by JazzCash" side by side), whether only JazzCash is offered, the
+ * bank's title to check, and a JazzCash name to check when the bank's title doesn't already say it.
+ */
+export function payAccounts(list: readonly PaymentAccount[]) {
+  const accounts = list.filter((a) => !isJazzCash(a) || !!a.account_number?.trim());
+  const heading = (a: PaymentAccount) => (accounts.length > 1 ? (isJazzCash(a) ? "Pay by JazzCash" : "Pay by bank transfer") : "Pay to");
+  const bankTitle = accounts.find((a) => !isJazzCash(a) && a.title)?.title ?? null;
+  const jazzCashName = accounts.find((a) => isJazzCash(a) && a.title)?.title ?? null;
+  return {
+    accounts,
+    heading,
+    onlyJazzCash: accounts.length > 0 && accounts.every(isJazzCash),
+    bankTitle,
+    jazzCashName: jazzCashName && jazzCashName.toLowerCase() !== bankTitle?.toLowerCase() ? jazzCashName : null,
+  };
 }
 
 /** The amount to pay in rupees: the request's, else the plan's price. */
@@ -200,9 +229,9 @@ function ChooseStep({ e, feature, plan, guard, onDirty, onMade }: {
     <div className="flow-actions">
       <div className="flow-pay">
         <span className="small muted">To pay</span>
-        <span className="flow-amount tabular">
+        <span className="flow-amount tabular"><bdi dir="ltr">
           {free ? "Rs 0" : discounted !== null && !Number.isNaN(discounted) ? <>{rupees(discounted)} {full ? <s className="muted">{rupees(full)}</s> : null}</> : full ? rupees(full) : priceText(chosenPlan ?? { price: null }) ?? ""}
-        </span>
+        </bdi></span>
         {codeFits && !free && <span className="small muted">for the first month</span>}
       </div>
       <div className="flow-go">
@@ -246,7 +275,7 @@ function ChooseStep({ e, feature, plan, guard, onDirty, onMade }: {
           {promoOpen ? (
             <form className="set-row set-form" onSubmit={(ev) => { ev.preventDefault(); void apply(); }} data-testid="promo-field">
               <label htmlFor={promoId} className="set-title">Code</label>
-              <input id={promoId} className="input" value={promoText} maxLength={24} spellCheck={false} autoComplete="off" autoFocus
+              <input id={promoId} className="input" dir="ltr" value={promoText} maxLength={24} spellCheck={false} autoComplete="off" autoFocus
                 onChange={(ev) => setPromoText(ev.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, ""))} />
               <button type="button" className="btn ghost compact" onClick={() => { setPromoOpen(false); setPromoProblem(null); }}>Cancel</button>
               <button type="submit" className="btn compact" disabled={checking || promoText.trim().length < 6}>{checking ? "Checking…" : "Apply"}</button>
@@ -288,14 +317,17 @@ function highlightsFor(e: Entitlements, p: OfferedPlan, below: OfferedPlan | nul
 
 // ---- Step 2: Pay for {plan} -----------------------------------------------------------------------------------------
 
-function CopyRow({ label, value, copyText, copied, onCopy, mono = false }: { label: string; value: string; copyText: string; copied: boolean; onCopy: () => void; mono?: boolean }) {
+function CopyRow({ label, value, copyText, copied, onCopy, mono = false, copyName = label.toLowerCase() }: { label: string; value: string; copyText: string; copied: boolean; onCopy: () => void; mono?: boolean; copyName?: string }) {
   return (
     <div className="set-row pay-row">
       <span className="set-main">
         <span className="set-sub">{label}</span>
-        <span className={`pay-value ${mono ? "mono" : ""}`.trim()}>{value}</span>
+        {/* In an Urdu window (the page right to left) a number, an IBAN or a reference reads left to right ("0300
+            1234567", never its groups swapped) and an account title or a bank in its own direction ("Main Branch (0001)",
+            its brackets the right way round), each isolated inside the row so it still lines up with its label. */}
+        <span className={`pay-value ${mono ? "mono" : ""}`.trim()}>{mono ? <bdi dir="ltr">{value}</bdi> : <bdi>{value}</bdi>}</span>
       </span>
-      <button type="button" className="btn ghost icon-only" aria-label={`Copy ${label.toLowerCase()}`} title={copied ? "Copied" : `Copy ${label.toLowerCase()}`} onClick={onCopy}
+      <button type="button" className="btn ghost icon-only" aria-label={`Copy ${copyName}`} title={copied ? "Copied" : `Copy ${copyName}`} onClick={onCopy}
         data-copied={copied || undefined}>
         {copied ? <LucideCheckIcon size={18} /> : <LucideCopyIcon size={18} />}
       </button>
@@ -308,8 +340,7 @@ function PayStep({ e, request, name, guard, onReceipt, onBack }: { e: Entitlemen
   const [copied, copy] = useCopied();
   const amount = amountOf(request, e.plans.find((p) => p.key === request.plan) ?? null);
   const payment = request.payment;
-  const accounts = payment?.accounts ?? [];
-  const title = accounts.find((a) => a.title)?.title ?? null;
+  const { accounts, heading, onlyJazzCash, bankTitle, jazzCashName } = payAccounts(payment?.accounts ?? []);
   const open = ["awaiting_payment", "needs_receipt"].includes(requestStage(request) ?? "");
   const footer = (
     <div className="flow-actions">
@@ -328,7 +359,7 @@ function PayStep({ e, request, name, guard, onReceipt, onBack }: { e: Entitlemen
           <div className="set-row pay-row">
             <span className="set-main">
               <span className="set-sub">Amount</span>
-              <span className="flow-amount tabular">{rupees(amount)}</span>
+              <span className="flow-amount tabular"><bdi dir="ltr">{rupees(amount)}</bdi></span>
             </span>
             <button type="button" className="btn ghost icon-only" aria-label="Copy amount" onClick={() => void copy("amount", String(Math.round(amount)))}>
               {copied === "amount" ? <LucideCheckIcon size={18} /> : <LucideCopyIcon size={18} />}
@@ -339,18 +370,27 @@ function PayStep({ e, request, name, guard, onReceipt, onBack }: { e: Entitlemen
       )}
       {accounts.length > 0 ? (
         accounts.map((a, i) => (
-          <section key={i} className="set-section" aria-label={accounts.length > 1 ? `Pay to, account ${i + 1}` : "Pay to"}>
-            <h3 className="set-head">{accounts.length > 1 ? `Pay to, account ${i + 1}` : "Pay to"}</h3>
-            <div className="set-group">
-              {a.title && <CopyRow label="Account title" value={a.title} copyText={a.title} copied={copied === `title-${i}`} onCopy={() => void copy(`title-${i}`, a.title!)} />}
-              {a.account_number && <CopyRow label="Account number" value={a.account_number} copyText={a.account_number} mono copied={copied === `number-${i}`} onCopy={() => void copy(`number-${i}`, a.account_number!.replace(/\D/g, ""))} />}
-              {a.iban && <CopyRow label="IBAN" value={ibanGroups(a.iban)} copyText={a.iban} mono copied={copied === `iban-${i}`} onCopy={() => void copy(`iban-${i}`, a.iban!.replace(/\s+/g, ""))} />}
-              {a.bank && <CopyRow label="Bank" value={a.branch ? `${a.bank}, ${a.branch}` : a.bank} copyText={a.bank} copied={copied === `bank-${i}`} onCopy={() => void copy(`bank-${i}`, a.bank!)} />}
-            </div>
+          <section key={i} className="set-section" aria-label={heading(a)}>
+            <h3 className="set-head">{heading(a)}</h3>
+            {isJazzCash(a) ? (
+              // Since 2.0.0-bw: a JazzCash account is its name and its number (no bank, branch or IBAN).
+              <div className="set-group">
+                {a.title && <CopyRow label="Account name" value={a.title} copyText={a.title} copied={copied === `name-${i}`} onCopy={() => void copy(`name-${i}`, a.title!)} />}
+                <CopyRow label="JazzCash number" copyName="JazzCash number" value={jazzCashGroups(a.account_number!.trim())} copyText={a.account_number!} mono copied={copied === `jazzcash-${i}`}
+                  onCopy={() => void copy(`jazzcash-${i}`, a.account_number!.replace(/\D/g, ""))} />
+              </div>
+            ) : (
+              <div className="set-group">
+                {a.title && <CopyRow label="Account title" value={a.title} copyText={a.title} copied={copied === `title-${i}`} onCopy={() => void copy(`title-${i}`, a.title!)} />}
+                {a.account_number && <CopyRow label="Account number" value={a.account_number} copyText={a.account_number} mono copied={copied === `number-${i}`} onCopy={() => void copy(`number-${i}`, a.account_number!.replace(/\D/g, ""))} />}
+                {a.iban && <CopyRow label="IBAN" value={ibanGroups(a.iban)} copyText={a.iban} mono copied={copied === `iban-${i}`} onCopy={() => void copy(`iban-${i}`, a.iban!.replace(/\s+/g, ""))} />}
+                {a.bank && <CopyRow label="Bank" value={a.branch ? `${a.bank}, ${a.branch}` : a.bank} copyText={a.bank} copied={copied === `bank-${i}`} onCopy={() => void copy(`bank-${i}`, a.bank!)} />}
+              </div>
+            )}
           </section>
         ))
       ) : (
-        <div className="set-group flow-group"><p className="pre-line set-block" data-testid="payment-note">{payment?.note || request.payment_instructions || "We'll email you our bank details."}</p></div>
+        <div className="set-group flow-group"><p className="pre-line set-block" data-testid="payment-note" dir="auto">{payment?.note || request.payment_instructions || "We'll email you our bank details."}</p></div>
       )}
       {request.reference_code && (
         <section className="set-section" aria-label="Reference">
@@ -358,12 +398,13 @@ function PayStep({ e, request, name, guard, onReceipt, onBack }: { e: Entitlemen
           <div className="set-group">
             <CopyRow label="Reference" value={request.reference_code} copyText={request.reference_code} mono copied={copied === "reference"} onCopy={() => void copy("reference", request.reference_code!)} />
           </div>
-          <div className="set-foot"><p>If your bank app has a note or remarks box, write this. If you forget, that's fine. Your receipt is enough.</p></div>
+          <div className="set-foot"><p>If your payment app has a note or remarks box, write this. If you forget, that's fine. Your receipt is enough.</p></div>
         </section>
       )}
-      <p>Pay from any bank app, JazzCash, Easypaisa, NayaPay or SadaPay.</p>
-      {title && <p>Your app shows the account title before you confirm. It should say {title}. If it doesn't, stop and contact us.</p>}
-      {accounts.length > 0 && payment?.note && <p className="pre-line muted" data-testid="payment-note">{payment.note}</p>}
+      <p>{onlyJazzCash ? "Send to this JazzCash number from JazzCash or any app that sends to JazzCash." : "Pay from any bank app, JazzCash, Easypaisa, NayaPay or SadaPay."}</p>
+      {bankTitle && <p>Your app shows the account title before you confirm. It should say {bankTitle}. If it doesn't, stop and contact us.</p>}
+      {jazzCashName && <p>Your app shows the account name before you confirm. It should say {jazzCashName}. If it doesn't, stop and contact us.</p>}
+      {accounts.length > 0 && payment?.note && <p className="pre-line muted" data-testid="payment-note" dir="auto">{payment.note}</p>}
     </FlowSheet>
   );
 }
@@ -603,12 +644,12 @@ function ReceiptStep({ request, guard, onDirty, onUpdate, onSent }: {
         <span className="small muted">JPEG, PNG, WebP or PDF, up to 5 MB. Up to 3 at a time.</span>
       </div>
       <label className="field" htmlFor={refId}>Transaction ID (optional)
-        <input id={refId} className="input" value={reference} maxLength={64} spellCheck={false} autoComplete="off" onChange={(ev) => setReference(ev.target.value)}
+        <input id={refId} className="input" dir="ltr" value={reference} maxLength={64} spellCheck={false} autoComplete="off" onChange={(ev) => setReference(ev.target.value)}
           aria-invalid={!refFine || undefined} aria-describedby={`${refId}-help`} />
         <span id={`${refId}-help`} className="small muted">On your receipt as Transaction ID, TID or Reference no.</span>
       </label>
       <label className="field" htmlFor={payerId}>Paid from (optional)
-        <input id={payerId} className="input" value={payer} maxLength={120} onChange={(ev) => setPayer(ev.target.value)} aria-describedby={`${payerId}-help`} />
+        <input id={payerId} className="input" dir="auto" value={payer} maxLength={120} onChange={(ev) => setPayer(ev.target.value)} aria-describedby={`${payerId}-help`} />
         <span id={`${payerId}-help`} className="small muted">The name on the account you paid from, if it isn't yours.</span>
       </label>
       <p className="small muted">Only our payments team sees your receipt. We delete it 90 days after we decide.</p>
@@ -702,15 +743,15 @@ function StatusStep({ e, request, name, onPay, onReceipt, onUpdate, onAgain }: {
         <h3 className="set-head">Details</h3>
         <div className="set-group">
           <div className="set-row"><span className="set-title">Plan</span><span className="set-end"><span className="set-value">{name}, 1 month</span></span></div>
-          {amount !== null && <div className="set-row"><span className="set-title">Amount</span><span className="set-end"><span className="set-value tabular">{rupees(amount)}</span></span></div>}
+          {amount !== null && <div className="set-row"><span className="set-title">Amount</span><span className="set-end"><span className="set-value tabular"><bdi dir="ltr">{rupees(amount)}</bdi></span></span></div>}
           {request.promo_code && <div className="set-row"><span className="set-title">Promo code</span><span className="set-end"><span className="set-value">{request.promo_code}</span></span></div>}
           {request.reference_code && (
-            <div className="set-row"><span className="set-title">Reference</span><span className="set-end"><span className="set-value mono">{request.reference_code}</span>
+            <div className="set-row"><span className="set-title">Reference</span><span className="set-end"><span className="set-value mono"><bdi dir="ltr">{request.reference_code}</bdi></span>
               <button type="button" className="btn ghost icon-only" aria-label="Copy reference" onClick={() => void copy("ref", request.reference_code!)}>{copied === "ref" ? <LucideCheckIcon size={18} /> : <LucideCopyIcon size={18} />}</button>
             </span></div>
           )}
           {request.created_at && <div className="set-row"><span className="set-title">Requested</span><span className="set-end"><span className="set-value">{rowDateWithYear(request.created_at)}</span></span></div>}
-          {request.payment?.reference && <div className="set-row"><span className="set-title">Transaction ID</span><span className="set-end"><span className="set-value mono">{request.payment.reference}</span></span></div>}
+          {request.payment?.reference && <div className="set-row"><span className="set-title">Transaction ID</span><span className="set-end"><span className="set-value mono"><bdi dir="ltr">{request.payment.reference}</bdi></span></span></div>}
         </div>
       </section>
       {proofs.length > 0 && (

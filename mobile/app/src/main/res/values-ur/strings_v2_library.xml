@@ -24,11 +24,11 @@
     <string name="v2_lib_keep">ہمیشہ رکھیں</string>
     <string name="v2_lib_unkeep">پلان کے مطابق حذف ہونے دیں</string>
     <string name="v2_lib_rename">نام بدلیں</string>
-    <string name="v2_lib_fmt_docx">ورڈ (.docx)</string>
-    <string name="v2_lib_fmt_txt">متن (.txt)</string>
-    <string name="v2_lib_fmt_md">مارک ڈاؤن (.md)</string>
-    <string name="v2_lib_fmt_srt">سب ٹائٹلز (.srt)</string>
-    <string name="v2_lib_fmt_vtt">ویب سب ٹائٹلز (.vtt)</string>
+    <string name="v2_lib_fmt_docx">ورڈ \u2066(.docx)\u2069</string>
+    <string name="v2_lib_fmt_txt">متن \u2066(.txt)\u2069</string>
+    <string name="v2_lib_fmt_md">مارک ڈاؤن \u2066(.md)\u2069</string>
+    <string name="v2_lib_fmt_srt">سب ٹائٹلز \u2066(.srt)\u2069</string>
+    <string name="v2_lib_fmt_vtt">ویب سب ٹائٹلز \u2066(.vtt)\u2069</string>
     <string name="v2_lib_fmt_json">JSON (.json)</string>
     <string name="v2_lib_move_to">منتقل کریں</string>
     <string name="v2_lib_no_project">کوئی پروجیکٹ نہیں</string>

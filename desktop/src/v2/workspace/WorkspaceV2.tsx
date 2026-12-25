@@ -10,6 +10,9 @@
 // - Members: who can open it (UX-09): you, and whoever its share links let in, with Share and Send a copy;
 // and Share, Request files and the project menu, whose dialogs stay the Projects page's. The tabs' order is UX-09's:
 // Recordings · Files · Memory & instructions · Ask · Members.
+// With projects_v2 (PROJECTS_REDESIGN 3) the header has the project's mark, its name (a click renames it), its line and
+// counts, and Record here first; the tabs are Overview (first) · Recordings · Files · Ask · Memory & instructions ·
+// Members · Settings, with Keep forever and the filing rules moved from Recordings into Settings.
 // Every word is the window's language (D-261); a project's, a folder's, a file's and a person's name is its own.
 import { PanelToggle } from "../shell/NavRail";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -34,9 +37,17 @@ import { MembersTab } from "./MembersTab";
 import { AskV2 } from "../ask/AskV2";
 import { RulesV2 } from "./Rules";
 import { RecordingsTab } from "./RecordingsTab";
+import { useFrontRefresh, useLiveLibrary } from "../library/liveLibrary";
+import { QueueV2, queueFor, queueNotice } from "../library/QueueV2";
+import { useLibraryQueue } from "../../views/main/LibraryQueue";
+import { useRowViews } from "../../lib/rowViews";
 import { FilesTab, fileLine } from "./FilesTab";
+import { SubmissionsPanel } from "../shared/Submissions";
 import { rowDuration } from "../library/model";
 import { language, lineDir, t, tc, useLanguage } from "../../i18n";
+import { ProjectIcon } from "../projects/ProjectIcon";
+import { ProjectOverview } from "../projects/ProjectOverview";
+import { ProjectSettings } from "../projects/ProjectSettings";
 
 /** When the latest of these was recorded, by the instant itself (offsets differ from one device to another). */
 export function latestStart(items: readonly Pick<LibraryItem, "started_at">[]): string | undefined {
@@ -47,7 +58,7 @@ export function latestStart(items: readonly Pick<LibraryItem, "started_at">[]): 
   return best;
 }
 
-type Tab = "recordings" | "files" | "memory" | "ask" | "members";
+type Tab = "overview" | "recordings" | "files" | "submissions" | "memory" | "ask" | "members" | "settings";
 
 /** The kinds of memory line, their names and headings in the window's language (read when shown). */
 export const MEMORY_KINDS: readonly { value: MemoryKind; label: string; heading: string }[] = [
@@ -82,9 +93,9 @@ function briefLabel(key: keyof BriefSections): string {
  * The header's line: "2 recordings · Last call Today", "0 recordings" (classic's clientSummary's words), in the window's
  * language: "⁨2⁩ ریکارڈنگز · آخری کال ⁨آج⁩".
  */
-export function summaryLine(count: number, lastCall: string | undefined): string {
+export function summaryLine(count: number, lastCall: string | undefined, files?: number | null): string {
   const day = count > 0 ? whenParts(lastCall)?.day : undefined;
-  return `${tc(":count recording|:count recordings", count)}${day ? ` · ${t("Last call :date", { date: day })}` : ""}`;
+  return `${tc(":count recording|:count recordings", count)}${files ? ` · ${tc(":count file|:count files", files)}` : ""}${day ? ` · ${t("Last call :date", { date: day })}` : ""}`;
 }
 
 /** A call's length: "18:24"; in Urdu in words, as a row says it ("18 منٹ 24 سیکنڈ"). */
@@ -114,7 +125,18 @@ export type WorkspaceUpdate = (update: (current: ClientWorkspace) => ClientWorks
 
 export type WorkspaceV2Props = {
   /** `screens`: whether the desktop keeps its meetings' screens (classic's "Keep screen moments" switch, on Files). */
-  project: { id: string; name: string; ai_notes?: boolean; screens?: boolean; keep_forever?: boolean };
+  project: { id: string; name: string; ai_notes?: boolean; screens?: boolean; keep_forever?: boolean } & Partial<Pick<ClientFolder, "avatar" | "icon" | "color_token" | "description">>;
+  /** The redesigned page (projects_v2): the mark, Record here, Overview first and Settings last. */
+  v2?: boolean;
+  /** Rename (the name in the header, with v2). */
+  onRename?: (() => void) | null;
+  /** Record here: a recording that goes straight into this project (v2). */
+  onRecordHere?: (() => void) | null;
+  /** Delete project… (Settings, with v2). */
+  onDelete?: (() => void) | null;
+  /** Archive, or Unarchive for an archived project (the menu and Settings, with v2). */
+  onArchive?: (() => void) | null;
+  archived?: boolean;
   /** Every project (its folders' recordings, the drag targets). */
   projects?: readonly ClientFolder[];
   /** The project it sits in; Back goes there (null: the Projects page). */
@@ -133,6 +155,8 @@ export type WorkspaceV2Props = {
   startTab?: { tab: "memory" | "members"; seq: number } | null;
   /** Filing rules are shown (a server with projects in folders). */
   rules?: boolean;
+  /** request_messages (2.0.0-cc): a Submissions tab, what people sent through its request links. */
+  submissions?: boolean;
   /** The plan has call notes, memory writing and Ask (`ai_notes`); without it they wait for an upgrade, as today. */
   aiNotesInPlan?: boolean;
   /** Recordings dragged from here onto a project (or the Inbox) in the sidebar. */
@@ -150,16 +174,22 @@ export type WorkspaceV2Props = {
 };
 
 export function WorkspaceV2({
-  project, projects = [], parent = null, folders = [], menu = [], onShare, onSend, onRequest, startTab = null, rules = false, aiNotesInPlan = true, onMoveRecordings, onProjectChanged,
-  notify = () => undefined, onBack, onProjects, onOpenProject, onOpenRecording, onLibrary,
+  project, projects = [], parent = null, folders = [], menu = [], onShare, onSend, onRequest, startTab = null, rules = false, submissions = false, aiNotesInPlan = true, onMoveRecordings, onProjectChanged,
+  notify = () => undefined, onBack, onProjects, onOpenProject, onOpenRecording, onLibrary, v2 = false, onRename, onRecordHere, onDelete, onArchive, archived = false,
 }: WorkspaceV2Props) {
   useLanguage();
-  const [tab, setTab] = useState<Tab>(startTab?.tab ?? "recordings");
+  const [tab, setTab] = useState<Tab>(startTab?.tab ?? (v2 ? "overview" : "recordings"));
+  // The Overview's Ask box: Ask opens with the question and asks it.
+  const [asked, setAsked] = useState<{ question: string; seq: number } | null>(null);
+  // Its submissions' count, from the tab's first page once it has been opened (none before).
+  const [sent, setSent] = useState<number | null>(null);
   useEffect(() => {
     if (startTab) setTab(startTab.tab);
   }, [startTab?.seq]); // eslint-disable-line react-hooks/exhaustive-deps
-  const [items, setItems] = useState<LibraryItem[] | null>(null);
-  const [itemsFailed, setItemsFailed] = useState(false);
+  // Its recordings: the Library's own live list (liveLibrary.ts), so what the Library shows this page shows at once.
+  const live = useLiveLibrary();
+  const items = live.items;
+  const itemsFailed = !!live.error && !items;
   const [ws, setWs] = useState<ClientWorkspace | null>(null);
   const [wsFailed, setWsFailed] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -178,10 +208,13 @@ export function WorkspaceV2({
     }
   };
 
+  const reloadItems = live.load;
   useEffect(() => {
-    setItemsFailed(false);
-    api.library().then((l) => setItems(Array.isArray(l) ? l : []), () => setItemsFailed(true));
-  }, [attempt]);
+    if (attempt > 0) void reloadItems();
+  }, [attempt, reloadItems]);
+  // What is on its way into this project (an import with its percent), as the Library's queue says it.
+  const queue = useLibraryQueue(useCallback<Notify>((text, error, target) => queueNotice(say, text, error, target), [say]));
+  const projectQueue = useMemo(() => queueFor(queue, project.id), [queue, project.id]);
   const load = useCallback(async () => {
     setWsFailed(null);
     try {
@@ -191,8 +224,10 @@ export function WorkspaceV2({
     }
   }, [project.id]);
   useEffect(() => void load(), [load, attempt]);
-  // Anything the server is still writing or reading is asked for again until it is done, as today.
+  // Anything the server is still writing or reading is asked for again until it is done, as today; and its files and
+  // notes follow the library's changes and the window coming back (a request link's file, another device's work).
   usePoll(workspaceBusy(ws), load);
+  useFrontRefresh(() => void load());
   // Work that finished while the person looked elsewhere: a native notification says what is ready (classic's).
   const previous = useRef<ClientWorkspace | null>(null);
   useEffect(() => {
@@ -211,19 +246,29 @@ export function WorkspaceV2({
   const all = useMemo(() => (projects.length ? projects : [project as ClientFolder]), [projects, project]);
   const own = useMemo(() => (items ? items.filter((i) => !i.deleted && i.client?.id === project.id) : null), [items, project.id]);
   const ownCount = own ? own.length : null;
+  // Its rows' "Converting to Roman Urdu… 60%", as the Library's rows say it.
+  const rowViews = useRowViews(own, live.quietSync);
   // Classic's summary: how many, and when the last call was.
   const lastCall = useMemo(() => (own ? latestStart(own) : undefined), [own]);
-  const summary = ownCount === null ? null : summaryLine(ownCount, lastCall);
+  const summary = ownCount === null ? null : summaryLine(ownCount, lastCall, v2 ? ws?.files.length : null);
   // AI notes while they are on for the project and in the plan; a plan without them keeps memory and the brief.
   const aiNotes = aiNotesInPlan && (ws ? ws.client.ai_notes : project.ai_notes !== false);
   // The tabs that list things say how many (classic's): its recordings, its files. UX-09's five, in its order.
-  const tabs: { value: Tab; label: string; badge?: string | null; count?: number | null; countLabel?: string }[] = [
-    { value: "recordings", label: t("Recordings"), count: ownCount, countLabel: ownCount === null ? undefined : tc(":count recording|:count recordings", ownCount) },
-    { value: "files", label: t("Files"), count: ws ? ws.files.length : null, countLabel: ws ? tc(":count file|:count files", ws.files.length) : undefined },
-    { value: "memory", label: t("Memory & instructions") },
-    ...(aiNotesInPlan ? [{ value: "ask" as const, label: t("Ask") }] : []),
-    { value: "members", label: t("Members") },
-  ];
+  type TabItem = { value: Tab; label: string; badge?: string | null; count?: number | null; countLabel?: string };
+  const recordingsTab: TabItem = { value: "recordings", label: t("Recordings"), count: ownCount, countLabel: ownCount === null ? undefined : tc(":count recording|:count recordings", ownCount) };
+  const filesTab: TabItem = { value: "files", label: t("Files"), count: ws ? ws.files.length : null, countLabel: ws ? tc(":count file|:count files", ws.files.length) : undefined };
+  // Request links' submissions (request_messages), after Files in both layouts.
+  const submissionsTabs: TabItem[] = submissions ? [{ value: "submissions", label: t("Submissions"), count: sent, countLabel: sent === null ? undefined : tc(":count submission|:count submissions", sent) }] : [];
+  const askTabs: TabItem[] = aiNotesInPlan ? [{ value: "ask", label: t("Ask") }] : [];
+  const tabs: TabItem[] = v2 ? [
+    { value: "overview", label: t("Overview") }, recordingsTab, filesTab, ...submissionsTabs, ...askTabs,
+    { value: "memory", label: t("Memory & instructions") }, { value: "members", label: t("Members") }, { value: "settings", label: t("Settings") },
+  ] : [recordingsTab, filesTab, ...submissionsTabs, { value: "memory", label: t("Memory & instructions") }, ...askTabs, { value: "members", label: t("Members") }];
+  // The newest of its recordings, for the Overview.
+  const newest = useMemo(() => (own ? [...own].sort((a, b) => (Date.parse(b.started_at ?? "") || 0) - (Date.parse(a.started_at ?? "") || 0)) : null), [own]);
+  const keepForever = project.keep_forever !== undefined
+    ? <KeepForever projectId={project.id} on={project.keep_forever} onProjectChanged={onProjectChanged} say={say} /> : null;
+  const rulesPart = rules ? <RulesV2 projectId={project.id} projectName={project.name} say={say} /> : undefined;
   const wsPart = (body: (ws: ClientWorkspace) => ReactNode) => (
     wsFailed && !ws ? (
       <EmptyState tone="error" icon={Icons.ErrorIcon} title={t("The project's workspace didn't load")} body={wsFailed}
@@ -236,8 +281,9 @@ export function WorkspaceV2({
   return (
     <div className="el-page el-page--narrow" data-v2="workspace">
       <Button variant="quiet" size="sm" icon={Icons.ChevronStartIcon} directional className="el-page__back" onClick={onBack}>{parent ? parent.name : t("Projects")}</Button>
-      <header className="el-page__head el-page__head--top">
+      <header className={`el-page__head el-page__head--top${v2 ? " el-pv2-project__head" : ""}`}>
         <PanelToggle />
+        {v2 && <ProjectIcon project={project} size="lg" />}
         <div className="el-page__titles">
           {/* Projects › the folders it sits in › this project: each step opens its page. */}
           {onProjects && <Breadcrumbs label={t("Where this project is")} crumbs={[
@@ -245,24 +291,39 @@ export function WorkspaceV2({
             ...ancestors(all, project.id).map((c) => ({ label: c.name, onOpen: onOpenProject ? () => onOpenProject(c.id) : undefined })),
             { label: project.name },
           ]} />}
-          <h1 className="el-title-l" dir="auto">{project.name}</h1>
-          {summary !== null && <p className="el-secondary" data-testid="project-summary" dir={lineDir(summary)}>{summary}</p>}
+          {v2 && onRename ? (
+            <h1 className="el-title-l"><button type="button" className="el-pv2-project__name" dir="auto" title={t("Rename")} onClick={onRename}>{project.name}</button></h1>
+          ) : <h1 className="el-title-l" dir="auto">{project.name}</h1>}
+          {v2 && project.description && <p className="el-pv2-project__line" dir="auto">{project.description}</p>}
+          {summary !== null && <p className={v2 ? "el-caption el-secondary" : "el-secondary"} data-testid="project-summary" dir={lineDir(summary)}>{summary}</p>}
         </div>
         <div className="el-page__actions">
+          {v2 && onRecordHere && <Button variant="primary" icon={Icons.MicIcon} title={t("A call or meeting you record goes straight into :name.", { name: project.name })} onClick={onRecordHere}>{t("Record here")}</Button>}
           {onRequest && <Button icon={Icons.RequestFilesIcon} title={t("A link anyone can use to send you voice notes and files, filed into this project")} onClick={onRequest}>{t("Request files")}</Button>}
           {onShare && <Button icon={Icons.ShareIcon} onClick={onShare}>{t("Share")}</Button>}
-          <Button title={t("The brief, memory and recent call notes as one text, ready to paste into a chat")} onClick={() => void copyForAi()}>{t("Copy for AI")}</Button>
-          {menu.length > 0 && <Menu label={t("Project menu")} items={menu} button={{ variant: "quiet", icon: Icons.MoreIcon }} />}
+          {!v2 && <Button title={t("The brief, memory and recent call notes as one text, ready to paste into a chat")} onClick={() => void copyForAi()}>{t("Copy for AI")}</Button>}
+          {v2 ? (
+            <Menu label={t("Project menu")} button={{ variant: "quiet", icon: Icons.MoreIcon }}
+              items={[{ label: t("Copy for AI"), onPick: () => void copyForAi() }, ...(onArchive ? [{ label: archived ? t("Unarchive") : t("Archive"), onPick: onArchive }] : []), ...menu]} />
+          ) : menu.length > 0 && <Menu label={t("Project menu")} items={menu} button={{ variant: "quiet", icon: Icons.MoreIcon }} />}
         </div>
       </header>
-      <Tabs label={t("Project")} value={tabs.some((item) => item.value === tab) ? tab : "recordings"} onChange={setTab} tabs={tabs}>
-        {tab === "recordings" && project.keep_forever !== undefined && (
-          <KeepForever projectId={project.id} on={project.keep_forever} onProjectChanged={onProjectChanged} say={say} />
+      <Tabs label={t("Project")} value={tabs.some((item) => item.value === tab) ? tab : tabs[0].value} onChange={setTab} tabs={tabs}>
+        {tab === "overview" && v2 && (
+          <ProjectOverview projectName={project.name} recent={newest} ws={ws} aiOn={aiNotes && !askLocked && ws?.ai.configured !== false} summaryFor={rowViews.summaryFor}
+            onAsk={aiNotesInPlan && !askLocked ? (question) => { setAsked({ question, seq: Date.now() }); setTab("ask"); } : null}
+            onOpenRecording={onOpenRecording} onRecordings={() => setTab("recordings")} onRecordHere={onRecordHere} onRequest={onRequest}
+            onRules={rules ? () => setTab("settings") : null} />
         )}
+        {tab === "recordings" && !v2 && keepForever}
         {tab === "recordings" && (
           <RecordingsTab project={project} projects={all} items={items} itemsFailed={itemsFailed} folders={folders} onRetry={() => setAttempt((n) => n + 1)}
+            summaryFor={rowViews.summaryFor} onTheirWay={<QueueV2 queue={projectQueue} parts="progress" />}
             onOpenRecording={onOpenRecording} onOpenProject={onOpenProject} onMoveRecordings={onMoveRecordings} onLibrary={onLibrary}
-            rules={rules ? <RulesV2 projectId={project.id} projectName={project.name} say={say} /> : undefined} />
+            rules={v2 ? undefined : rulesPart} />
+        )}
+        {tab === "settings" && v2 && (
+          <ProjectSettings project={project} keepForever={keepForever} rules={rulesPart} onProjectChanged={onProjectChanged} onDelete={onDelete} onArchive={onArchive} archived={archived} say={say} />
         )}
         {tab === "files" && (
           <>
@@ -276,11 +337,14 @@ export function WorkspaceV2({
             </section>
           </>
         )}
+        {tab === "submissions" && submissions && (
+          <SubmissionsPanel clientId={project.id} projects={all} notify={notify} onOpenRecording={(id) => onOpenRecording(id)} onCount={setSent} />
+        )}
         {tab === "ask" && (askLocked ? (
           <LockedChip feature="ai_notes" label={t("Ask: answers about this project, from its recordings and files")} />
         ) : (
-          <AskV2 embedded projects={[project]} initialProjectId={project.id} onOpenAt={(id, ms) => onOpenRecording(id, ms)}
-            onOpenProject={() => setTab("files")} onLibrary={onLibrary} />
+          <AskV2 key={asked?.seq ?? 0} embedded projects={[project]} initialProjectId={project.id} initialQuestion={asked?.question} askNow={!!asked}
+            onOpenAt={(id, ms) => onOpenRecording(id, ms)} onOpenProject={() => setTab("files")} onLibrary={onLibrary} />
         ))}
         {tab === "memory" && wsPart((w) => (
           <>
@@ -308,7 +372,7 @@ export function WorkspaceV2({
  * "Keep this project's recordings forever" (STO-A, since 2.0.0-am): its recordings are never deleted automatically. Shown
  * once the server says it for the project.
  */
-function KeepForever({ projectId, on, onProjectChanged, say }: {
+export function KeepForever({ projectId, on, onProjectChanged, say }: {
   projectId: string;
   on: boolean;
   onProjectChanged?: (change: Partial<ClientFolder> & { id: string }) => void;

@@ -108,8 +108,10 @@
                     @if ($payLine)<span class="el-copy-label">{{ $payLine }}</span>@endif
                 </span>
                 <button type="button" class="el-btn el-btn-primary" wire:click="submit" wire:loading.attr="disabled" @disabled($selected === null)>{{ $requestLabel }}</button>
-                @if (app(\App\Services\Entitlements\PaymentDetails::class)->hasAccounts())
+                @if (app(\App\Services\Entitlements\PaymentDetails::class)->hasBank())
                     <p class="el-copy-label" style="flex-basis:100%">{!! htmlspecialchars(__("You'll see our bank details on the next screen."), ENT_NOQUOTES) !!}</p>
+                @elseif (app(\App\Services\Entitlements\PaymentDetails::class)->hasAccounts())
+                    <p class="el-copy-label" style="flex-basis:100%">{!! htmlspecialchars(__("You'll see our JazzCash details on the next screen."), ENT_NOQUOTES) !!}</p>
                 @endif
                 @if ($this->error)
                     <p class="el-error" role="alert" style="flex-basis:100%;margin:0">{{ $this->error }}</p>

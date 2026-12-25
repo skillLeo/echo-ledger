@@ -71,7 +71,10 @@ final class ActivityFeed
     public const KINDS = ['transcript_ready', 'transcript_failed', 'upload_failed', 'device_paired', 'budget_warn', 'budget_reached', 'shared_with_you',
         'upgrade_approved', 'upgrade_declined', 'upgrade_requested', 'unusual_usage', 'cost_alert', 'upgrade_receipt_requested', 'missed_recording',
         self::SERVER_PROBLEM, self::STORAGE_ALERT, 'storage_addon_requested', 'storage_addon_approved', 'storage_addon_declined',
-        'storage_addon_ending', 'storage_addon_ended', AssistBudgetAlerts::KIND, self::PLAN_TRIAL];
+        'storage_addon_ending', 'storage_addon_ended', AssistBudgetAlerts::KIND, self::PLAN_TRIAL, self::REQUEST_RECEIVED];
+
+    /** Since 2.0.0-cc: a message sent with a request link of the person's (RequestSubmissionNotices). */
+    public const REQUEST_RECEIVED = 'request_received';
 
     /** Since PR-H06: the free trial started or ended (Settings › Plan & billing). */
     public const PLAN_TRIAL = 'plan_trial';
@@ -437,18 +440,20 @@ final class ActivityFeed
      * An item made once for [$key] (contract 2.0.0-r's `dedupe_key`, unique per person): while [$user] has one with that
      * key, nothing changes, and two requests at once still make one. Since PR-C02 the Call Assistant budget alert's, one
      * per member of staff, person and month. [$actor]: the person it is about (the console shows their avatar beside
-     * it). True when it was made now.
+     * it). [$extra]: what the kind carries besides (since 2.0.0-cc a request's `request_submission_id`). True when it
+     * was made now.
      *
-     * @param  array{key: string, params: array<string, mixed>}  $title
-     * @param  array{key: string, params: array<string, mixed>}  $body
+     * @param  string|array{key: string, params: array<string, mixed>, count?: int}  $title
+     * @param  string|array{key: string, params: array<string, mixed>}  $body
+     * @param  array<string, int|string>  $extra
      */
-    public function once(User $user, string $kind, string $key, array $title, array $body, string $icon, ?string $url = null, ?User $actor = null): bool
+    public function once(User $user, string $kind, string $key, string|array $title, string|array $body, string $icon, ?string $url = null, ?User $actor = null, array $extra = []): bool
     {
         try {
             if ($user->notifications()->where('dedupe_key', $key)->exists()) {
                 return false;
             }
-            $data = self::make($title, $body, $kind, null, null, $url, $actor !== null ? ['actor_id' => $actor->id] : [])->icon($icon)->toDatabase()->data;
+            $data = self::make($title, $body, $kind, null, null, $url, [...$extra, ...($actor !== null ? ['actor_id' => $actor->id] : [])])->icon($icon)->toDatabase()->data;
             $user->notifications()->create(['id' => (string) Str::uuid(), 'type' => FilamentDatabaseNotification::class, 'data' => $data,
                 'read_at' => null, 'dedupe_key' => $key, 'repeat_count' => 1]);
 
@@ -845,6 +850,8 @@ final class ActivityFeed
             'repeat_count' => max(1, (int) $n->getAttribute('repeat_count')),
             'group' => $kind === 'upload_failed' ? 'upload_failed' : null,
             'resolved' => $n->getAttribute('resolved_at') !== null,
+            // Since 2.0.0-cc: the request message it is about (request_received), else null.
+            'request_submission_id' => $string('request_submission_id'),
             // Since v1.8 a missed recording also says why, and which one (docs/API.md `POST /api/devices/missed-recordings`).
             ...($kind === 'missed_recording' ? ['reason' => $string('reason'), 'missed_recording_id' => $string('missed_recording_id')] : []),
             // Since STO-B: which storage level the item is about (notice, warning, urgent, full, refused).

@@ -123,9 +123,10 @@ class ApiSamplesTest {
     /**
      * Answers the phone does not ask for yet (contract 2.0.0-r, known not to be read yet): the one Activity number
      * (`badge`), Activity's groups (`activity_groups`) and Retry all (`activity_retry_all`). The phone takes them in
-     * UX-08 and Wave 3; each moves to [readBy] with its model then.
+     * UX-08 and Wave 3; each moves to [readBy] with its model then. A project's Overview (`client_overview`, 2.0.0-cd)
+     * comes with the redesigned Projects.
      */
-    private val notUsedYet = setOf("activity_groups", "activity_retry_all", "badge")
+    private val notUsedYet = setOf("activity_groups", "activity_retry_all", "badge", "client_overview")
 
     private val everyField = Json {
         encodeDefaults = true
@@ -248,6 +249,12 @@ class ApiSamplesTest {
         "ask.data.citations[0].file_id",
         "ask.data.citations[0].page",
         "session_notes.data.sections[0].items[0].kind",
+        // A list's icon and its Undo time after Delete (contract 2.0.0-ce), until the server's samples carry them.
+        "lists.data[0].icon",
+        "list_create.data.icon",
+        "list_update.data.icon",
+        "list_order.data[0].icon",
+        "list_delete.restore_until",
         "shared_save.client_id",
         // Since v1.8 (contract 1.8.0-b) only a missed_recording item carries its reason and its row's id.
         "activity.data[0].reason",
