@@ -516,13 +516,15 @@ impl App {
     }
 
     /// Our user does something in a window.
-    pub async fn command(&mut self, command: &str, data: Value) {
+    /// Gives back the name of the command.
+    pub async fn command(&mut self, command: &str, data: Value) -> String {
         let id = format!("k-{}", self.at_ms());
         self.put(
             "command",
             json!({"command": command, "command_id": id, "call": self.record, "data": data}),
         )
         .await;
+        id
     }
 
     pub async fn put(&mut self, name: &str, data: Value) {
@@ -555,7 +557,7 @@ impl App {
             return;
         }
         if name == "say" {
-            self.written.push(data.clone());
+            self.written.push(data["item"].clone());
         }
         if name == "settled" {
             data["line_id"] = result["line_id"].clone();

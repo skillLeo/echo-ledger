@@ -205,8 +205,7 @@ fn shown<'a>(app: &'a App, kind: &str) -> Vec<&'a Value> {
 /// takes only what the contract allows.
 async fn ask(app: &mut App, question: &str) -> (String, Vec<String>) {
     let before = shown(app, "say.text").len();
-    let id = format!("k-{}", app.at_ms());
-    app.command("say.ask", json!({"text": question})).await;
+    let id = app.command("say.ask", json!({"text": question})).await;
     for _ in 0..A_SEARCH / 50 {
         app.pass(50).await;
         if shown(app, "say.text").len() > before {
@@ -283,8 +282,9 @@ async fn ten_questions_to_the_file() {
                 "own price",
                 FILE,
             ),
-            ("What did we agree for the support?", "700", FILE),
             ("ویب سائٹ کی قیمت کیا طے ہوئی تھی؟", "5,000", FILE),
+            // A yes without a proof that opens is not told.
+            ("What did we agree for the support?", NOT_SURE, &[]),
             // Nothing is known of these.
             ("What did we agree for the video?", NOT_SURE, &[]),
             ("What did Sara say about the domain?", NOT_SURE, &[]),
@@ -322,7 +322,8 @@ async fn ten_questions_to_the_call() {
             // The file goes on to be asked, and this call knows nothing of these.
             ("What did we agree for the website?", "5,000", FILE),
             ("What did they say about the video?", NOT_SURE, &[]),
-            ("What did I say for the app?", NOT_SURE, &[]),
+            // Our user named no price for it here: the paper says what it has.
+            ("What did I say for the app?", "own price", FILE),
             ("How many apps did they order?", NOT_SURE, &[]),
         ],
     )
@@ -383,7 +384,7 @@ async fn ten_questions_to_the_web() {
 
     // The call has paid for each of them: the tokens, and a cent for each search.
     let lines = company.lines.lock().unwrap().clone();
-    assert_eq!(lines.len(), 9);
+    assert_eq!(lines.len(), 9, "{} searches, {lines:#?}", company.searches());
     assert_eq!(
         lines
             .iter()
