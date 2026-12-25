@@ -81,7 +81,7 @@
                                 <x-el.v2.project-icon :looks="$tile['looks']" size="md" />
                                 <span class="v2-ap-tile-text">
                                     <span class="v2-ap-tile-head">
-                                        <span class="v2-ap-tile-name" dir="auto"><bdi>{{ $tile['name'] }}</bdi></span>
+                                        <span class="v2-ap-tile-name" dir="auto">{{ $tile['name'] }}</span>
                                         @if ($tile['pinned'])
                                             <span class="v2-ap-tile-pin" title="{{ __('Pinned') }}" data-project-pinned><x-el.v2.icon name="pin" /><span class="el-sr">{{ __(', pinned') }}</span></span>
                                         @endif
@@ -90,7 +90,7 @@
                                         <span class="v2-ap-tile-meta" data-project-context>{{ $tile['context'] }}</span>
                                     @endif
                                     @if ($tile['description'] ?? null)
-                                        <span class="v2-ap-tile-description" dir="auto" data-project-description><bdi>{{ $tile['description'] }}</bdi></span>
+                                        <span class="v2-ap-tile-description" dir="auto" data-project-description>{{ $tile['description'] }}</span>
                                     @endif
                                     {{-- BW-91: the whole line, wrapping between its parts and never inside one; a dot never starts a line. --}}
                                     <span class="v2-ap-tile-meta" data-project-line>{!! collect(explode(' · ', $tile['line']))->map(fn (string $part): string => '<span class="v2-ap-tile-part">'.e($part).'</span>')->implode('&nbsp;· ') !!}</span>

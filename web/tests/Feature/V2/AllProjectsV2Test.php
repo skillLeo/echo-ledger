@@ -73,7 +73,7 @@ function allProjectsLine(string ...$parts): string
 /** The names on the cards, in order. */
 function allProjectsNames(string $html): array
 {
-    preg_match_all('~<li class="v2-ap-tile".*?<span class="v2-ap-tile-name" dir="auto"><bdi>(.*?)</bdi>~s', $html, $m);
+    preg_match_all('~<li class="v2-ap-tile".*?<span class="v2-ap-tile-name" dir="auto">(.*?)</span>~s', $html, $m);
 
     return array_map(fn (string $n): string => html_entity_decode($n, ENT_QUOTES), $m[1]);
 }
@@ -136,7 +136,7 @@ it('shows a project\'s line on what it is under its name, and finds a project by
     $html = ($this->page)('/app/clients');
 
     // As the apps' card: under the name, its own words in their own direction; a project with none has no line.
-    expect($html)->toMatch('~data-project-tile="'.$this->acme->id.'".*?<span class="v2-ap-tile-description" dir="auto" data-project-description><bdi>An online shop for spare parts</bdi></span>\s*<span class="v2-ap-tile-meta" data-project-line>~s')
+    expect($html)->toMatch('~data-project-tile="'.$this->acme->id.'".*?<span class="v2-ap-tile-description" dir="auto" data-project-description>An online shop for spare parts</span>\s*<span class="v2-ap-tile-meta" data-project-line>~s')
         ->and(substr_count($html, 'data-project-description'))->toBe(1);
 
     $found = allProjectsRead(Livewire::actingAs($this->owner)->test(ListClients::class)->set('find', 'spare')->html());
@@ -153,7 +153,7 @@ it('lists the projects teammates sent in Shared with me', function () {
     expect(allProjectsNames($html))->toBe(['Harbour Freight'])
         ->and($html)->toContain(allProjectsLine('From Sara Khan'))
         // Its note, where the person's own projects show their line on what they are (the apps' card).
-        ->toContain('data-project-description><bdi>For the audit</bdi></span>')
+        ->toContain('data-project-description>For the audit</span>')
         // Not the person's own: no project menu on it.
         ->not->toContain('data-project-more="shared-')
         ->toMatch('~data-projects-tab="shared">Shared with me<span class="el-tab-count" aria-label=", 1">1</span>~');

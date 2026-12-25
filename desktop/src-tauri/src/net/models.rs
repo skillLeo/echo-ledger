@@ -969,6 +969,23 @@ pub struct ListResponse {
 pub struct ListDeleted {
     pub key: String,
     pub changed: u64,
+    /// Until when `POST /api/lists/{key}/restore` brings it back (contract 2.0.0-ce: a minute); none from an older server.
+    #[serde(default)]
+    pub restore_until: Option<String>,
+}
+
+/// `POST /api/lists/{key}/restore` (contract 2.0.0-ce): the list back, and the recordings that got its label again.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ListRestored {
+    pub data: ListDto,
+    pub changed: u64,
+}
+
+/// `POST /api/lists/defaults` (contract 2.0.0-ce): the whole row of lists, and the keys of the defaults just added.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ListDefaults {
+    pub data: Vec<ListDto>,
+    pub added: Vec<String>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
