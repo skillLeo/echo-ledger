@@ -12,6 +12,7 @@ import { word, type WindowLang, type WordKey } from "../words";
 import { CallFrame } from "./index";
 import { LanguagesPopUp } from "./Languages";
 import { LookPopUp } from "./LookAtScreen";
+import { PRIVACY, type PrivacyKind } from "./privacy";
 import { CODES, hear, NOTICES, stepOf, type HelpState, type LookAtScreen } from "./screenLook";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
@@ -240,6 +241,50 @@ describe("Look at screen", () => {
     expect(looks()).toEqual([]);
   });
 
+  it("takes the titles of other windows away at once when others can see this one, and brings them back when they cannot", async () => {
+    const all = [{ id: 9, app: "Excel", title: "Offer for Omar.xlsx", meeting: false }, { id: 4, app: "Excel", title: "Salaries.xlsx", meeting: false }, { id: 7, app: "Mail", title: "Re: your debt", meeting: false }];
+    respond("screen_help_windows", all);
+    respondWith("screen_help_pick", ({ id }) => (state = { ...help, window: { kind: "window", app: "Excel", title: all.find((one) => one.id === id)!.title } }));
+    const becomes = async (line: CallFacts["line"], staysPrivate = true) => {
+      respond("call_facts", { ...facts, line, staysPrivate });
+      await emitEvent("call:changed", null);
+      await act(flushAsync);
+    };
+    await openWindow();
+    fireEvent.click(button("Look at screen"));
+    await act(flushAsync);
+    fireEvent.click(button("Another window"));
+    await act(flushAsync);
+    const names = () => within(screen.getByRole("list", { name: "Pick a window" })).getAllByRole("button").map((b) => b.textContent);
+    const withTitles = ["ExcelOffer for Omar.xlsx", "ExcelSalaries.xlsx", "MailRe: your debt"];
+    expect(names()).toEqual(withTitles);
+    await becomes("visible");
+    expect(names()).toEqual(["Excel 2", "Excel 1", "Mail"]);
+    expect(popUp()!.textContent).toContain(word("look.noTitles", "en"));
+    await becomes("private");
+    expect(names()).toEqual(withTitles);
+    expect(popUp()!.textContent).not.toContain(word("look.noTitles", "en"));
+    // Private now, but not for as long as the card stands there.
+    await becomes("private", false);
+    expect(names()).toEqual(["Excel 2", "Excel 1", "Mail"]);
+
+    // The one that was picked keeps its number, also when this is opened again.
+    fireEvent.click(within(popUp()!).getByRole("button", { name: "Excel 2" }));
+    await act(flushAsync);
+    expect(callsOf("screen_help_pick")).toEqual([{ id: 9 }]);
+    fireEvent.click(button("Look at screen"));
+    fireEvent.click(button("Look at screen"));
+    await act(flushAsync);
+    expect(popUp()!.querySelector(".mdt-window strong")!.textContent).toBe("Excel 2");
+    expect(document.body.innerHTML).not.toContain("Offer for Omar");
+    await becomes("private");
+    expect(popUp()!.querySelector(".mdt-window")!.textContent).toContain("ExcelOffer for Omar.xlsx");
+    // Another one was picked with the card: a number would name the wrong window.
+    await becomes("visible");
+    state = { ...help, window: { kind: "window", app: "Excel", title: "Salaries.xlsx" } };
+    await waitFor(() => expect(popUp()!.querySelector(".mdt-window strong")!.textContent).toBe("Excel"), { timeout: 4000 });
+  });
+
   it("says that no answer came when the core gave the look up, and why when the server refused it", async () => {
     respondWith("screen_help_look", () => (state = { ...help, busy: true }));
     await openWindow();
@@ -408,6 +453,55 @@ describe("Languages", () => {
   });
 });
 
+const nothing = () => undefined;
+const lookOf = (now: HelpState, more: Partial<LookAtScreen> = {}): LookAtScreen => ({
+  isOffered: true, state: now, step: stepOf(now), why: null, isBusy: false, windows: null, nth: null, seen: null, turn: nothing, choose: nothing, pick: nothing, look: async () => false, dontSend: nothing, allow: nothing,
+  watch: () => nothing, ...more,
+});
+
+describe("the titles of other windows", () => {
+  const TITLE = "Re: your debt";
+  const picked = (app: string, kind: "window" | "meeting" = "window"): HelpState => ({ ...help, window: { kind, app, title: TITLE } });
+  const windows = [
+    { id: 3, app: "Mail", title: `${TITLE} (1)`, meeting: false }, { id: 2, app: "Mail", title: `${TITLE} (2)`, meeting: false }, { id: 1, app: "", title: `${TITLE} (3)`, meeting: false },
+    { id: 5, app: "", title: `${TITLE} (4)`, meeting: false }, { id: 6, app: "Zoom", title: `${TITLE} (5)`, meeting: true },
+  ];
+  /** Every place where a window is named, or could be. */
+  const places: [string, HelpState, Partial<LookAtScreen>][] = [
+    ["picked", picked("Mail"), {}], ["picked, no name", picked(""), {}], ["the meeting", picked("Zoom", "meeting"), {}], ["the meeting, no name", picked("", "meeting"), {}], ["the list", picked("Mail"), { windows }],
+    ["a password", { ...picked("Mail"), secret_pending: true }, {}], ["not checked", { ...picked("Mail"), secret_pending: true, unread: true }, {}],
+    ...[...new Set([...Object.values(NOTICES), ...Object.values(CODES)])].flatMap((why): [string, HelpState, Partial<LookAtScreen>][] => (why ? [[why, picked("Mail"), { why }]] : [])),
+  ];
+  const draw = (lang: WindowLang, privacy: PrivacyKind, [, now, more]: (typeof places)[number]) =>
+    render(<LookPopUp lang={lang} assistant="Madad" look={lookOf(now, more)} privacy={privacy} onClose={nothing} onSent={nothing} onShow={nothing} />);
+  const others = (Object.keys(PRIVACY) as PrivacyKind[]).filter((kind) => kind !== "private");
+
+  it.each(others)("stand nowhere while others may see this window (%s), and a line says why", (privacy) => {
+    expect(others).toHaveLength(7);
+    for (const lang of ["en", "ar", "ur"] as const) for (const place of places) {
+      const { container, unmount } = draw(lang, privacy, place);
+      // Also not in a label or a tooltip.
+      expect(container.innerHTML, `${place[0]} ${lang}`).not.toContain(TITLE);
+      expect(container.textContent!.includes(word("look.noTitles", lang)), `${place[0]} ${lang}`).toBe(!place[1].secret_pending);
+      unmount();
+    }
+    // Two windows of one app are still two.
+    const { container } = draw("en", privacy, places[4]);
+    expect([...container.querySelectorAll("li")].map((one) => one.textContent)).toEqual(["Mail 2", "Mail 1", "A window 1", "A window 2", "Zoom, the meeting window"]);
+  });
+
+  it("stand there while only our user sees it, and nothing says that they do not", () => {
+    for (const place of places.slice(0, 5)) {
+      const { container, unmount } = draw("en", "private", place);
+      expect(container.textContent, place[0]).toContain(TITLE);
+      expect(container.textContent, place[0]).not.toContain(word("look.noTitles", "en"));
+      unmount();
+    }
+    const { container } = draw("en", "private", places[4]);
+    expect([...container.querySelectorAll("li")].map((one) => one.textContent)).toEqual([`Mail${TITLE} (1)`, `Mail${TITLE} (2)`, `${TITLE} (3)`, `${TITLE} (4)`, `Zoom, the meeting window${TITLE} (5)`]);
+  });
+});
+
 describe("what stands in the way of a look", () => {
   const steps: [Partial<HelpState>, WordKey][] = [
     [{ session_id: null }, "look.noAssistant"], [{ supported: false }, "look.unavailable"], [{ on: false }, "look.off"], [{ permission: false }, "look.noPermission"],
@@ -417,9 +511,7 @@ describe("what stands in the way of a look", () => {
     const assistant = word("brand.assistant", lang);
     for (const [change, says] of steps) {
       const now = { ...help, ...change };
-      const nothing = () => undefined;
-      const look: LookAtScreen = { isOffered: true, state: now, step: stepOf(now), why: null, isBusy: false, windows: null, seen: null, turn: nothing, choose: nothing, pick: nothing, look: async () => false, dontSend: nothing, allow: nothing, watch: () => nothing };
-      const { container, unmount } = render(<LookPopUp lang={lang} assistant={assistant} look={look} onClose={null} onSent={nothing} onShow={null} />);
+      const { container, unmount } = render(<LookPopUp lang={lang} assistant={assistant} look={lookOf(now)} privacy="private" onClose={null} onSent={nothing} onShow={null} />);
       expect(container.textContent, says).toContain(word(says, lang, { assistant }));
       expect(screen.queryByRole("button", { name: word("look.go", lang) }), says).toBeNull();
       expect(container.querySelector(".mdt")!.getAttribute("dir"), lang).toBe(lang === "en" ? "ltr" : "rtl");

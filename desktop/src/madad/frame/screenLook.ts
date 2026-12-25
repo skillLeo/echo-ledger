@@ -12,6 +12,12 @@ export const ASK_MS = 1000;
 
 export interface LookedAt { kind: "window" | "meeting"; title: string; app: string }
 export interface OtherWindow { id: number; app: string; title: string; meeting: boolean }
+/** The number of a window among those of its app, or null where it is the only one. By the system's own numbers, not by the order of the list:
+ *  that changes with every window that comes to the front, and a number that then stands at another one would send the wrong picture. */
+export function nthOf(one: OtherWindow, all: OtherWindow[]): number | null {
+  const same = all.filter((other) => other.app === one.app && other.meeting === one.meeting).map((other) => other.id).sort((a, b) => a - b);
+  return same.length > 1 ? same.indexOf(one.id) + 1 : null;
+}
 /** What this window reads of the core's state (screen_help.rs, HelpState). */
 export interface HelpState {
   session_id: string | null;
@@ -170,6 +176,8 @@ export interface LookAtScreen {
   isBusy: boolean;
   /** The windows to choose from, once somebody asked for them. */
   windows: OtherWindow[] | "coming" | null;
+  /** Which of its app's windows the picked one is (nthOf), if it was picked from the list here. */
+  nth: number | null;
   /** The answer to the last look asked for here. */
   seen: Seen | null;
   /** The person's own switch, for this call. */
@@ -194,6 +202,7 @@ export function useLookAtScreen(of: string | undefined): LookAtScreen {
   const [failed, setFailed] = useState<WordKey | null>(null);
   const [running, setRunning] = useState(0);
   const [windows, setWindows] = useState<LookAtScreen["windows"]>(null);
+  const [picked, setPicked] = useState<{ window: LookedAt | null; nth: number | null } | null>(null);
   const [seen, setSeen] = useState<Asked | null>(null);
   const [watched, setWatched] = useState(0);
   const now = useRef<Asked | null>(null);
@@ -211,7 +220,7 @@ export function useLookAtScreen(of: string | undefined): LookAtScreen {
 
   const isOn = isOffered === true && of !== undefined;
   // Another call, or none: what was looked at in the one before is nobody's any more.
-  useEffect(() => { call.current = of; put(null); setFailed(null); setWindows(null); setState(NOTHING); }, [of, put]);
+  useEffect(() => { call.current = of; put(null); setFailed(null); setWindows(null); setPicked(null); setState(NOTHING); }, [of, put]);
   useEffect(() => {
     if (!isOn) return;
     const listening = listenTo("assist:message", (message) => { const next = hear(now.current, message); if (next !== now.current) put(next); });
@@ -272,8 +281,11 @@ export function useLookAtScreen(of: string | undefined): LookAtScreen {
   }, [press, put, state.window]);
 
   const step = stepOf(state);
+  // Somebody may have picked another one since, with the card.
+  const isPicked = picked?.window?.app === state.window?.app && picked?.window?.title === state.window?.title;
+  const nth = isPicked ? picked?.nth ?? null : null;
   return useMemo(() => ({
-    isOffered, state, step, windows, seen, look,
+    isOffered, state, step, windows, nth, seen, look,
     isBusy: running > 0,
     why: failed ?? (step === "ready" || step === "pick" ? said(state.notice) : null),
     turn: (on) => { setWindows(null); void press(() => api.screenHelpSet(on)); },
@@ -283,9 +295,16 @@ export function useLookAtScreen(of: string | undefined): LookAtScreen {
       // The system could not show its own: the app's list is there for that.
       void press(() => api.screenHelpPickSystem()).then((next) => { if (!next) { setFailed(null); list(); } });
     },
-    pick: (id) => void press(() => api.screenHelpPick(id)).then((next) => { if (next) setWindows(null); }),
+    pick: (id) => {
+      const one = Array.isArray(windows) ? windows.find((other) => other.id === id) : undefined;
+      void press(() => api.screenHelpPick(id)).then((next) => {
+        if (!next) return;
+        setPicked(one ? { window: next.window, nth: nthOf(one, windows as OtherWindow[]) } : null);
+        setWindows(null);
+      });
+    },
     dontSend: () => void press(() => api.screenHelpDropLook()),
     allow: () => void api.openPrivacySettings("screen").catch(() => setFailed("agreed.failed")),
     watch: () => { setWatched((n) => n + 1); return () => setWatched((n) => n - 1); },
-  }), [failed, isOffered, look, press, running, seen, state, step, windows]);
+  }), [failed, isOffered, look, nth, press, running, seen, state, step, windows]);
 }
