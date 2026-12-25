@@ -106,6 +106,9 @@
 /* A card is its own button: its colour goes to the edge. */
 .mds-row > button:has(> .mdc) { padding: 0; border: 0; }
 .mds-row > button > .mdc { flex: 1; block-size: auto; min-block-size: var(--el-space-32); padding-inline: var(--el-space-12); border: var(--el-border-hairline) solid var(--mdc-edge); border-radius: var(--el-radius-md); }
+/* Nastaliq stands higher than one line: a step smaller, and never cut at the edge of the card. */
+.mds-row > button > .mdc { overflow: visible; }
+.mds-row :is(.mdc, .mds-line, .mdc-title, .mdc-line)[data-face="ur"], .mdf[data-face="ur"] .mds-row .mds-line { font-size: var(--el-desktop-text-secondary-size); }
 .mds-row > button:hover > .mdc { border-color: var(--mdc-tone); }
 .mds-row .mdc-title { flex: 0 1 auto; min-inline-size: 0; overflow-x: clip; overflow-y: visible; text-overflow: ellipsis; white-space: nowrap; }
 .mds-line { display: flex; align-items: center; gap: var(--el-space-8); min-inline-size: 0; white-space: nowrap; }
