@@ -364,9 +364,7 @@ class PlanPageParityTest : ScreenTest() {
         showBoth()
         val words = listOf("Pro پلان", "اس مہینے", "ٹرانسکرپشن", "پلانز", "ہر فیچر دیکھیں")
         runCatching { pumpUntil("Urdu") { words.all(::shown) } }.onFailure { throw AssertionError("missing: " + words.filterNot(::shown)) }
-        assertTrue(
-            meter("ٹرانسکرپشن", "300 منٹ میں سے 120")
-        )
+        assertTrue(meter("ٹرانسکرپشن", "300 میں سے 180 منٹ باقی"))
     }
 
     /** Nothing on the page sells or prices a plan: no price, no Upgrade, no Compare, no Choose, no bank transfer. */
