@@ -1053,6 +1053,26 @@ mod tests {
         assert!(checks.news().is_empty(), "it was said for the topics of the other file");
     }
 
+    /// The last look at whose card it is, whatever went wrong before.
+    #[test]
+    fn a_card_or_a_sentence_of_another_file_is_never_said() {
+        let mut checks = with_james();
+        let (of_james, of_sara) = (Some("p_james".to_owned()), Some("p_sara".to_owned()));
+        for (id, file_id) in [("card-1", &of_sara), ("card-2", &of_james), ("card-3", &None)] {
+            checks.open.push(OpenCard { id: id.into(), file_id: file_id.clone(), data: json!(id) });
+        }
+        for (id, file_id) in [("say-1", &of_sara), ("say-2", &of_james), ("say-3", &None)] {
+            checks.sentences.push(OpenSentence { id: id.into(), file_id: file_id.clone(), card_id: None, is_reply: true, is_missed: true, data: json!(id) });
+        }
+        checks.say_again();
+        let mut said = Vec::new();
+        while let Some(say) = checks.next_to_say() {
+            let (Say::Card(data) | Say::Sentence(data)) = say else { panic!("nothing has ended") };
+            said.push(data.clone());
+        }
+        assert_eq!(said, ["card-2", "say-2"]);
+    }
+
     #[test]
     fn the_points_of_the_open_file_are_handed_on_once_for_each_newer_pack() {
         let mut checks = with_james();

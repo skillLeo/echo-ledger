@@ -16,7 +16,7 @@ use assist_relay::hearing::ticket::CallClaims;
 use assist_relay::internal::ENGINE_ROWS_PATH;
 use axum::http::Method;
 use checks::{A_MOMENT, KEY, World, cards, james, pack, price, said, say_price, state, story, switches, total_of, with_file};
-use hearing::{App, Says, Server, number, signed, ticket};
+use hearing::{App, Says, Server, number, record, signed, ticket};
 use serde_json::{Value, json};
 use tokio::io::DuplexStream;
 use tokio::time::{Instant, sleep};
@@ -442,6 +442,41 @@ async fn a_price_said_to_james_is_not_held_against_the_file_of_sara() {
         say_price(&mut app, 12, 7_500).await;
         assert_eq!(cards(&app.stay(A_MOMENT * 2).await).len(), 1, "{is_ticket_first}");
     }
+}
+
+/// The ids of the lines begin anew with every record. What was said and shown in the one before says nothing about them.
+#[tokio::test]
+async fn the_next_record_begins_with_nothing_of_the_one_before() {
+    let world = World::simple().await;
+    let mut app = world.call(&james()).await;
+    for call in [app.call.clone(), record("c-9")] {
+        app.call = call;
+        app.at_ms = 0;
+        app.say("call.state", state(Some("p_james"))).await;
+        app.stay(A_MOMENT).await;
+        app.at_ms = 3_000;
+        say_price(&mut app, 1, 7_000).await;
+        let came = cards(&app.stay(A_MOMENT).await);
+        assert_eq!(came.iter().map(said).collect::<Vec<_>>(), [Some(7_000)], "{}", app.call);
+    }
+}
+
+/// Our user switches the checks off while a question is on its way. It ends there, and is not waited for and paid to its end.
+#[tokio::test]
+async fn a_question_ends_when_our_user_switches_the_checks_off() {
+    let world = World::simple().await;
+    world.model.takes_ms.store(1_000, Ordering::SeqCst);
+    let mut app = world.call(&james()).await;
+    say_price(&mut app, 1, 7_000).await;
+    app.stay(A_MOMENT).await;
+    assert_eq!((world.model.times(), world.bills.0.lock().unwrap().len()), (1, 0), "it is on its way");
+    let mut off = state(Some("p_james"));
+    off["checks"] = json!("off");
+    app.say("call.state", off).await;
+    let came = app.stay(Duration::from_millis(1_500)).await;
+    assert_eq!(cards(&came), Vec::<Value>::new());
+    let ends: Vec<&str> = world.bills.0.lock().unwrap().iter().map(|bill| bill.how).collect();
+    assert_eq!(ends, ["estimated"], "nobody read its end");
 }
 
 // ---- what our user answers
