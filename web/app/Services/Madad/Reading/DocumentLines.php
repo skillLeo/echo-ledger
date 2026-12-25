@@ -10,6 +10,7 @@ use App\Services\Documents\PdfText;
 use App\Services\Documents\SheetCell;
 use App\Services\Documents\SheetFile;
 use App\Services\Documents\WordFile;
+use App\Services\Documents\WordLine;
 use App\Services\Madad\Facts\Line;
 use App\Services\Madad\Facts\Words;
 use App\Services\Madad\KeyFacts\Fact;
@@ -96,36 +97,49 @@ final class DocumentLines
      */
     public static function ofWord(WordFile $file, ?array $asked = null): array
     {
-        $lines = $before = $heads = [];
-        $isSure = static fn (int ...$at): Closure => static fn (): bool => array_filter($at, static fn (int $n): bool => ! $file->lines[$n - 1]->sure) === [];
-        // The paragraphs since the last table: tabs can make a table of them too, but never one with the table before.
-        $paragraphs = static function () use (&$lines, &$before, $isSure, $asked): void {
-            $first = array_key_first($before) ?? 1;
-            foreach (self::rows(implode("\n", $before), false) as $row) {
-                $at = $first + $row['at'] - 1;
-                $lines[$at] = self::line("L{$at}", $row['text'], null, true, $isSure($at, ...$row['head'] === null ? [] : [$first + $row['head'] - 1]), $asked);
-            }
-            $before = [];
-        };
+        $lines = $paragraphs = $heads = [];
         foreach ($file->lines as $n => $line) {
             if ($line->table === null) {
-                $before[$n + 1] = $line->text;
+                $paragraphs[$n] = $line;
 
                 continue;
             }
-            $paragraphs();
+            // The paragraphs since the last table: tabs can make a table of them too, but never one with the table before.
+            $lines = [...$lines, ...self::ofParagraphs($paragraphs, $asked)];
+            $paragraphs = [];
             $isFirst = ! isset($heads[$line->table]);
-            $heads[$line->table] ??= ['at' => $n + 1, 'cells' => self::isHead($line->cells) ? $line->cells : []];
-            ['at' => $at, 'cells' => $of] = $heads[$line->table];
-            $named = ! $isFirst && count($of) === count($line->cells);
-            $text = self::cells(array_map(static fn (int $i): array => [$named ? $of[$i] : null, $line->cells[$i]], array_keys($line->cells)));
+            $heads[$line->table] ??= $line;
+            $head = $heads[$line->table];
+            $named = ! $isFirst && self::isHead($head->cells) && count($head->cells) === count($line->cells);
+            $text = self::cells(array_map(static fn (int $i): array => [$named ? $head->cells[$i] : null, $line->cells[$i]], array_keys($line->cells)));
             if (preg_match('/[\p{L}\p{N}]/u', $text) === 1) {
-                $lines[$n + 1] = self::line('L'.($n + 1), $text, null, true, $isSure($n + 1, ...$named ? [$at] : []), $asked);
+                $isSure = $line->sure && (! $named || $head->sure);
+                $lines[] = self::line('L'.($n + 1), $text, null, true, static fn (): bool => $isSure, $asked);
             }
         }
-        $paragraphs();
 
-        return array_values($lines);
+        return [...$lines, ...self::ofParagraphs($paragraphs, $asked)];
+    }
+
+    /**
+     * @param  array<int, WordLine>  $paragraphs  one after the other, by their place in the file
+     * @param  list<string>|null  $asked
+     * @return list<Line>
+     */
+    private static function ofParagraphs(array $paragraphs, ?array $asked): array
+    {
+        if ($paragraphs === []) {
+            return [];
+        }
+        $first = array_key_first($paragraphs);
+        $lines = [];
+        foreach (self::rows(implode("\n", array_column($paragraphs, 'text')), false) as $row) {
+            $at = $first + $row['at'];
+            $isSure = $paragraphs[$at - 1]->sure && ($row['head'] === null || $paragraphs[$first + $row['head'] - 1]->sure);
+            $lines[] = self::line("L{$at}", $row['text'], null, true, static fn (): bool => $isSure, $asked);
+        }
+
+        return $lines;
     }
 
     /**

@@ -22,7 +22,7 @@ const WORD_SPACE = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main
 const WORD_LINKS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 
 /**
- * A Word file with this body; [$parts] are its other parts (styles, theme, fontTable, settings) by the kind of their link.
+ * A Word file with this body; [$parts] are its other parts (styles, theme, numbering, header …) by the kind of their link.
  *
  * @param  array<string, string>  $parts
  * @param  array<string, string>  $more  parts by their full name, over the usual ones
@@ -36,7 +36,7 @@ function wordFile(string $body, array $parts = [], array $more = []): string
         static fn (string $kind, string $target): string => '<Relationship Id="'.$kind.'" Type="'.WORD_LINKS.'/'.$kind.'" Target="'.$target.'"/>', array_keys($of), $of)).'</Relationships>';
     $files = ['_rels/.rels' => $links(['officeDocument' => 'word/document.xml']), 'word/document.xml' => "<w:document {$spaces}>".(str_contains($body, '<w:body') ? $body : "<w:body>{$body}</w:body>").'</w:document>',
         'word/_rels/document.xml.rels' => $links(array_combine(array_keys($parts), array_map(static fn (string $kind): string => $kind.'.xml', array_keys($parts))))];
-    $roots = ['styles' => 'w:styles', 'settings' => 'w:settings', 'fontTable' => 'w:fonts', 'theme' => 'a:theme'];
+    $roots = ['styles' => 'w:styles', 'settings' => 'w:settings', 'fontTable' => 'w:fonts', 'theme' => 'a:theme', 'numbering' => 'w:numbering', 'header' => 'w:hdr', 'footer' => 'w:ftr'];
     foreach ($parts as $kind => $part) {
         $files["word/{$kind}.xml"] = "<{$roots[$kind]} {$spaces}>{$part}</{$roots[$kind]}>";
     }
@@ -170,6 +170,9 @@ it('knows the look a paragraph and its style give', function (string $paragraph,
     'white on the paragraph\'s dark paper' => [wordParagraph(wordRun('5,000 SAR', '<w:color w:val="FFFFFF"/>'), '<w:shd w:val="clear" w:fill="000000"/>'), [], ['5,000 SAR']],
     'black on it' => [wordParagraph(wordRun('5,000 SAR', '<w:color w:val="000000"/>'), '<w:shd w:val="clear" w:fill="000000"/>'), [], [' ?']],
     'off the paper' => [wordParagraph(wordRun('5,000 SAR'), '<w:ind w:left="-20000"/>'), [], ['5,000 SAR ?']],
+    'off the paper, told in letters' => [wordParagraph(wordRun('5,000 SAR'), '<w:ind w:leftChars="-9000"/>'), [], ['5,000 SAR ?']],
+    'two letters in, as Word does it in the East' => [wordParagraph(wordRun('5,000 SAR'), '<w:ind w:firstLineChars="200" w:firstLine="420"/>'), [], ['5,000 SAR']],
+    'a look of the paragraph nobody knows' => [wordParagraph(wordRun('5,000 SAR'), '<w14:quiet/>'), [], ['5,000 SAR ?']],
     'a frame anywhere on the page' => [wordParagraph(wordRun('5,000 SAR'), '<w:framePr w:x="-9000"/>'), [], ['5,000 SAR ?']],
     'a line too low for its letters' => [wordParagraph(wordRun('5,000 SAR'), '<w:spacing w:line="20" w:lineRule="exact"/>'), [], ['5,000 SAR ?']],
     'an end nobody sees' => [wordParagraph(wordRun('5'), '<w:rPr><w:vanish/></w:rPr>').wordParagraph(wordRun('000 SAR')).wordParagraph(wordRun('90 SAR')), [], ['5 ?', '000 SAR ?', '90 SAR']],
@@ -177,6 +180,37 @@ it('knows the look a paragraph and its style give', function (string $paragraph,
     'the same when Word does not show it' => ['<w:background w:color="1F497D"/><w:body>'.wordParagraph(wordRun('5,000 SAR', '<w:color w:val="1F497D"/>')).'</w:body>', [], ['5,000 SAR']],
     'a style that builds on itself' => [wordParagraph(wordRun('5,000 SAR'), '<w:pStyle w:val="A"/>'), ['styles' => '<w:style w:type="paragraph" w:styleId="A"><w:basedOn w:val="B"/></w:style><w:style w:type="paragraph" w:styleId="B"><w:basedOn w:val="A"/></w:style>'], ['5,000 SAR ?']],
     'how it was before a change' => [wordParagraph(wordRun('5,000 SAR', '<w:b/><w:rPrChange><w:rPr><w:vanish/></w:rPr></w:rPrChange>')), [], ['5,000 SAR']],
+]);
+
+it('lets a numbered line wait when its number can be read with its words', function (string $level, bool $sure) {
+    $numbering = ['numbering' => '<w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0">'.$level.'</w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>'];
+    $numbered = '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr>';
+
+    expect(wordLines(wordFile(wordParagraph(wordRun('5,000 SAR'), $numbered).wordParagraph(wordRun('90 SAR')), $numbering)))->toBe(['5,000 SAR'.($sure ? '' : ' ?'), '90 SAR']);
+})->with([
+    'a point' => ['<w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/><w:pPr><w:ind w:left="720" w:hanging="360"/></w:pPr>', true],
+    'a point and one under it' => ['<w:lvlText w:val="%1.%2)"/><w:suff w:val="space"/>', true],
+    'a dot' => ['<w:numFmt w:val="bullet"/><w:lvlText w:val="o"/>', true],
+    'a dot of a font of signs' => ["<w:numFmt w:val=\"bullet\"/><w:lvlText w:val=\"\u{F0B7}\"/>", true],
+    'nothing' => ['<w:suff w:val="nothing"/><w:lvlText w:val=""/>', true],
+    'a 1 right before the number' => ['<w:lvlText w:val="%1"/><w:suff w:val="nothing"/>', false],
+    'a 1 and a space before it' => ['<w:lvlText w:val="%1"/><w:suff w:val="space"/>', false],
+    'a point right before it' => ['<w:lvlText w:val="%1."/><w:suff w:val="nothing"/>', false],
+    'a word' => ['<w:lvlText w:val="Not:"/>', false],
+    'a number of its own' => ['<w:lvlText w:val="1"/>', false],
+    'its place off the paper' => ['<w:lvlText w:val="%1."/><w:pPr><w:ind w:left="-20000"/></w:pPr>', false],
+]);
+
+it('lets a file wait when something in its header or footer can lie under its words', function (string $part, string $what, bool $sure) {
+    expect(wordLines(wordFile(wordParagraph(wordRun('5,000 SAR')), [$part => "<w:p>{$what}</w:p>"])))->toBe(['5,000 SAR'.($sure ? '' : ' ?')]);
+})->with([
+    'a page full of black' => ['header', '<w:r><w:drawing><wp:anchor behindDoc="1"><wp:wrapNone/></wp:anchor></w:drawing></w:r>', false],
+    'the same in a footer' => ['footer', '<w:r><w:drawing><wp:anchor behindDoc="1"><wp:wrapNone/></wp:anchor></w:drawing></w:r>', false],
+    'one of the older kind' => ['header', '<w:r><w:pict><v:shape style="position:absolute;height:800pt"/></w:pict></w:r>', false],
+    'a dark frame' => ['header', '<w:pPr><w:framePr w:y="5000"/><w:shd w:val="clear" w:fill="000000"/></w:pPr>', false],
+    'the frame of a page number' => ['footer', '<w:pPr><w:framePr w:wrap="around"/></w:pPr><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText>PAGE</w:instrText></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>', true],
+    'a picture in its line' => ['header', '<w:r><w:drawing><wp:inline/></w:drawing></w:r>'.wordRun('Our company'), true],
+    'a picture text flows around' => ['header', '<w:r><w:drawing><wp:anchor><wp:wrapTopAndBottom/></wp:anchor></w:drawing></w:r>', true],
 ]);
 
 it('leaves out what somebody deleted, and keeps what they wrote instead', function () {
@@ -208,6 +242,9 @@ it('lets a line wait that is put together from more than its letters', function 
     'a place filled from elsewhere' => ['<w:sdt><w:sdtPr><w:dataBinding w:xpath="/x"/></w:sdtPr><w:sdtContent>'.wordRun('5').'</w:sdtContent></w:sdt>', 'Price: 5 ?'],
     'a place somebody filled in' => ['<w:sdt><w:sdtPr><w:text/></w:sdtPr><w:sdtContent>'.wordRun('5').'</w:sdtContent></w:sdt>', 'Price: 5'],
     'one thing in two ways' => ['<mc:AlternateContent><mc:Choice Requires="w14">'.wordRun('5').'</mc:Choice><mc:Choice Requires="x">'.wordRun('7').'</mc:Choice><mc:Fallback>'.wordRun('1').'</mc:Fallback></mc:AlternateContent>', 'Price: 5 ?'],
+    'words only for a program that knows nothing newer' => ['<mc:AlternateContent><mc:Fallback>'.wordRun('not ').'</mc:Fallback></mc:AlternateContent>'.wordRun('5'), 'Price: not 5 ?'],
+    'the same beside an empty newer way' => ['<mc:AlternateContent><mc:Choice Requires="x"/><mc:Fallback>'.wordRun('not ').'</mc:Fallback></mc:AlternateContent>'.wordRun('5'), 'Price: 5 ?'],
+    'words beside a picture in two ways' => [wordRun('5').'<w:r><mc:AlternateContent><mc:Choice Requires="wps"><w:drawing><wp:inline/></w:drawing></mc:Choice><mc:Fallback><w:pict/></mc:Fallback></mc:AlternateContent></w:r>', 'Price: 5'],
     'an element nobody knows' => ['<x:quiet>'.wordRun('5').'</x:quiet>', 'Price:  ?'],
     'a footnote' => [wordRun('5').'<w:r><w:footnoteReference w:id="1"/></w:r>', 'Price: 5'],
 ]);
@@ -222,6 +259,8 @@ it('lets the whole file wait when something can lie on its words or change all o
     'the theme\'s colours changed round' => ['', ['settings' => '<w:clrSchemeMapping w:bg1="dark1" w:t1="light1"/>']],
     'styles taken from elsewhere' => ['', ['settings' => '<w:linkStyles/>']],
     'a page moved off the paper' => ['<w:sectPr><w:pgMar w:left="-30000"/></w:sectPr>'],
+    'a page as small as a stamp' => ['<w:sectPr><w:pgSz w:w="20" w:h="15840"/></w:sectPr>'],
+    'a picture only a program that knows nothing newer shows' => [wordParagraph('<w:r><mc:AlternateContent><mc:Choice Requires="x"><w:drawing><wp:inline/></w:drawing></mc:Choice><mc:Fallback><w:pict><v:rect style="position:absolute"/></w:pict></mc:Fallback></mc:AlternateContent></w:r>')],
     'a heading folded shut' => [wordParagraph(wordRun('More'), '<w15:collapsed/>')],
     'strange elements to be looked into' => [wordParagraph('<x:a mc:ProcessContent="x:a">'.wordRun('not').'</x:a>')],
     'an end without a field' => [wordParagraph('<w:r><w:fldChar w:fldCharType="end"/></w:r>')],
@@ -349,5 +388,6 @@ it('reads a book in a moment', function () {
     $used = static fn (): float => ($now = getrusage())['ru_utime.tv_sec'] + $now['ru_utime.tv_usec'] / 1e6;
     $from = $used();
 
-    expect(WordText::read($bytes)->lines)->toHaveCount(20_000)->and($used() - $from)->toBeLessThan(5.0);
+    // (More time than usual: what counts here is the work, not how busy the machine is.)
+    expect(WordText::read($bytes, 120.0)->lines)->toHaveCount(20_000)->and($used() - $from)->toBeLessThan(5.0);
 });

@@ -55,6 +55,9 @@ final class WordText
 
     private const RIGHT = 500.0;
 
+    /** A page this narrow or this low (in points) shows its words to nobody. */
+    private const STAMP = 144.0;
+
     /** A difference in red, green or blue (of 255) that an eye sees, and the contrast (1 to 21) that is easy to read. */
     private const CONTRAST = 20;
 
@@ -100,6 +103,13 @@ final class WordText
         'rStyle', 'rFonts', 'b', 'bCs', 'i', 'iCs', 'caps', 'smallCaps', 'strike', 'dstrike', 'outline', 'shadow', 'emboss', 'imprint', 'noProof', 'snapToGrid',
         'vanish', 'webHidden', 'specVanish', 'color', 'spacing', 'w', 'kern', 'position', 'sz', 'szCs', 'sz-cs', 'highlight', 'u', 'effect', 'bdr', 'shd', 'vertAlign',
         'rtl', 'cs', 'em', 'lang', 'ins', 'del', 'moveFrom', 'moveTo', 'w14:textFill', 'w14:ligatures', 'w14:numForm', 'w14:numSpacing', 'w14:stylisticSets', 'w14:cntxtAlts',
+    ];
+
+    /** The same for paragraphs. */
+    private const PARAGRAPH = [
+        'pStyle', 'keepNext', 'keepLines', 'pageBreakBefore', 'framePr', 'widowControl', 'numPr', 'suppressLineNumbers', 'pBdr', 'shd', 'tabs', 'suppressAutoHyphens', 'kinsoku',
+        'wordWrap', 'overflowPunct', 'topLinePunct', 'autoSpaceDE', 'autoSpaceDN', 'bidi', 'adjustRightInd', 'snapToGrid', 'spacing', 'ind', 'contextualSpacing', 'mirrorIndents',
+        'suppressOverlap', 'jc', 'textDirection', 'textAlignment', 'textboxTightWrap', 'outlineLvl', 'divId', 'cnfStyle', 'w15:collapsed',
     ];
 
     /** Fields that show what stands in the file. Word works out the others anew each time it opens one (a date, a page). */
@@ -169,6 +179,9 @@ final class WordText
     private bool $worksOut = false;
 
     private bool $showsBackground = false;
+
+    /** Whether the numbers and dots Word puts before a paragraph are only that, and cannot be read with its words. */
+    private bool $plainNumbers = true;
 
     /** @var array{text: string, sure: bool, raised: bool}|null the paragraph that is being read */
     private ?array $line = null;
@@ -244,9 +257,16 @@ final class WordText
         $body = self::only($this->links('_rels/.rels', ''), 'officeDocument') ?? self::stop(PopplerTool::BROKEN);
         $links = $this->links((dirname($body) === '.' ? '' : dirname($body).'/').'_rels/'.basename($body).'.rels', dirname($body));
         // In this order: styles count the theme's colours.
-        foreach (['settings' => $this->settings(...), 'theme' => $this->theme(...), 'fontTable' => $this->fonts(...), 'styles' => $this->styles(...)] as $type => $read) {
+        foreach (['settings' => $this->settings(...), 'theme' => $this->theme(...), 'fontTable' => $this->fonts(...), 'styles' => $this->styles(...), 'numbering' => $this->numbering(...)] as $type => $read) {
             if (($part = self::only($links, $type)) !== null) {
                 $this->whole($part, $read);
+            }
+        }
+        // Not read, but what floats in them lies under or over the whole page.
+        foreach ($links as $link) {
+            if ($link['type'] === 'header' || $link['type'] === 'footer') {
+                $this->whole($link['part'], $this->walk(...));
+                [$this->lines, $this->fields, $this->joined] = [[], [], false];
             }
         }
         $this->whole($body, function (XMLReader $xml): void {
@@ -533,7 +553,7 @@ final class WordText
             if ($name === 'docDefaults') {
                 foreach ($this->children($xml) as $in) {
                     foreach ($in === 'rPrDefault' || $in === 'pPrDefault' ? $this->children($xml) : [] as $what) {
-                        $this->defaults[$what === 'rPr' ? 'run' : 'par'] = $this->said($xml, $what === 'rPr' ? self::LETTERS : null);
+                        $this->defaults[$what === 'rPr' ? 'run' : 'par'] = $this->said($xml, $what === 'rPr' ? self::LETTERS : self::PARAGRAPH);
                     }
                 }
             }
@@ -549,7 +569,7 @@ final class WordText
                 } elseif ($what === 'rPr') {
                     $style['run'] = $this->said($xml, self::LETTERS);
                 } elseif ($what === 'pPr') {
-                    $style['par'] = $this->said($xml);
+                    $style['par'] = $this->said($xml, self::PARAGRAPH);
                 } elseif ($what === 'tcPr' || $what === 'tblPr') {
                     $style['blocks']['wholeTable'] = ['run' => [], 'shd' => $this->said($xml)['shd'] ?? $style['blocks']['wholeTable']['shd'] ?? null];
                 } elseif ($what === 'tblStylePr') {
@@ -572,6 +592,39 @@ final class WordText
             if (isset($values['default']) && self::on(['val' => $values['default']])) {
                 $this->usual[$kind] = $id;
             }
+        }
+    }
+
+    private function numbering(XMLReader $xml): void
+    {
+        foreach ($this->children($xml) as $list) {
+            foreach ($this->children($xml) as $level) {
+                if ($level === 'lvl') {
+                    $this->level($xml);
+                }
+                foreach ($level === 'lvlOverride' ? $this->children($xml) : [] as $in) {
+                    if ($in === 'lvl') {
+                        $this->level($xml);
+                    }
+                }
+            }
+        }
+    }
+
+    /** "1." and a dot say nothing. "Not:" does, and a 1 right before 5,000 makes 15,000 of it. */
+    private function level(XMLReader $xml): void
+    {
+        $said = $par = [];
+        foreach ($this->children($xml) as $name) {
+            $name === 'pPr' ? $par = $this->said($xml, self::PARAGRAPH) : $said[$name] = $this->values($xml);
+        }
+        $text = $said['lvlText']['val'] ?? '';
+        $isDot = ($said['numFmt']['val'] ?? '') === 'bullet' && preg_match('/^\P{Nd}$/u', $text) === 1;
+        $isApart = match ($said['suff']['val'] ?? 'tab') {
+            'tab' => true, 'space' => preg_match('/(?:^|[^\p{Nd}\d])$/u', $text) === 1, default => $text === '',
+        };
+        if (! $isDot && preg_match('/^[^\p{L}\p{N}%]*(?:%\d[^\p{L}\p{N}%]*)*$/u', $text) !== 1 || ! $isApart || isset($par['odd']) || self::isIndentedFar($par['ind'] ?? [])) {
+            $this->plainNumbers = false;
         }
     }
 
@@ -646,7 +699,7 @@ final class WordText
                 continue;
             }
             $mark = [];
-            $this->parSays($this->said($xml, null, $mark));
+            $this->parSays($this->said($xml, self::PARAGRAPH, $mark));
             $joins = isset($mark['del']) || isset($mark['moveFrom']) || $this->isOut($mark, 'vanish');
         }
         ['text' => $text, 'sure' => $sure] = $this->line;
@@ -683,8 +736,12 @@ final class WordText
         $all = self::over($this->defaults['par'], $style['par'], $said);
         $low = ($all['spacing']['lineRule'] ?? '') === 'exact' ? self::points($all['spacing']['line'] ?? null, 20, 12.0) : null;
         $this->par = ['run' => $style['run'], 'paper' => $this->paper($all['shd'] ?? null), 'low' => $low];
-        if (isset($all['framePr']) || self::isFar($all['ind'] ?? [], ['left', 'start', 'right', 'end', 'firstLine', 'hanging'])) {
+        if (isset($all['odd']) || isset($all['framePr']) || isset($all['numPr']) && ! $this->plainNumbers || self::isIndentedFar($all['ind'] ?? [])) {
             $this->doubt();
+        }
+        // A frame with a colour can lie anywhere on the page.
+        if (isset($all['framePr']) && $this->par['paper'] !== null) {
+            $this->sure = false;
         }
         // Folded under its heading: a person has to open it first.
         if (isset($all['w15:collapsed']) && self::on($all['w15:collapsed'])) {
@@ -810,15 +867,28 @@ final class WordText
         }
     }
 
-    /** The same thing in two ways: the newer one is read, and nobody knows which one Word takes. */
+    /**
+     * The same thing in two ways, and nobody knows which one Word takes: the first is read. Pictures and boxes come so, and
+     * of the others it is only looked whether they can lie on words; words in here make their line one to look at.
+     */
     private function eitherWay(XMLReader $xml): void
     {
         $isRead = false;
-        foreach ($this->children($xml) as $name) {
-            if ($name === 'mc:Choice' && ! $isRead) {
-                $isRead = true;
-                $this->inDoubt(fn () => $this->walk($xml));
+        foreach ($this->children($xml) as $way) {
+            foreach ($way === 'mc:Choice' || $way === 'mc:Fallback' ? $this->children($xml) : [] as $name) {
+                $isDrawn = in_array($name, ['drawing', 'pict', 'object'], true);
+                if (! $isDrawn) {
+                    $this->doubt();
+                }
+                if (! $isRead) {
+                    $this->inDoubt(fn () => $this->step($xml, $name));
+                } elseif ($isDrawn) {
+                    $lines = $this->lines;
+                    $this->drawn($xml);
+                    $this->lines = $lines;
+                }
             }
+            $isRead = true;
         }
     }
 
@@ -865,7 +935,8 @@ final class WordText
         foreach ($this->children($xml) as $name) {
             $said[$name] = $this->values($xml);
         }
-        if (self::isFar($said['pgMar'] ?? [], ['left', 'right', 'top', 'bottom', 'gutter'])) {
+        $side = min(self::points($said['pgSz']['w'] ?? null, 20, 600.0), self::points($said['pgSz']['h'] ?? null, 20, 800.0));
+        if ($side < self::STAMP || self::isFar($said['pgMar'] ?? [], ['left', 'right', 'top', 'bottom', 'gutter'])) {
             $this->sure = false;
         }
     }
@@ -1248,14 +1319,22 @@ final class WordText
         };
     }
 
+    /** @param  array<string, string>  $said  in points, or in parts of a letter (about ten points wide), which count more */
+    private static function isIndentedFar(array $said): bool
+    {
+        $names = ['left', 'start', 'right', 'end', 'firstLine', 'hanging'];
+
+        return self::isFar($said, $names) || self::isFar($said, array_map(static fn (string $name): string => $name.'Chars', $names), 10);
+    }
+
     /**
      * @param  array<string, string>  $said
      * @param  list<string>  $names
      */
-    private static function isFar(array $said, array $names): bool
+    private static function isFar(array $said, array $names, int $parts = 20): bool
     {
         foreach ($names as $name) {
-            $at = self::points($said[$name] ?? null, 20, 0.0);
+            $at = self::points($said[$name] ?? null, $parts, 0.0);
             if ($at < self::LEFT || $at > self::RIGHT) {
                 return true;
             }
