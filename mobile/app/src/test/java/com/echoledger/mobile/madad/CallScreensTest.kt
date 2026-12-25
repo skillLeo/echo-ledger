@@ -48,7 +48,7 @@ class CallScreensTest {
     private var now by mutableStateOf(CallNow())
     private var hidden by mutableStateOf(true)
     private var language by mutableStateOf("ur")
-    private var actions by mutableStateOf(actions())
+    private var actions: CallActions by mutableStateOf(actions())
 
     private fun actions(full: Boolean = true): CallActions {
         fun tap(name: String): (() -> Unit)? = if (full) ({ taps += name }) else null
