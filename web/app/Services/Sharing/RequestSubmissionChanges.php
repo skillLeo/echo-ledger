@@ -36,8 +36,8 @@ final class RequestSubmissionChanges
     /**
      * Takes one part out to Trash: a recording as DELETE /api/sessions/{id} sends it; the message, a screenshot or a
      * document leaves the project's Files and stays with the submission, marked removed, until Trash's time is over
-     * (TempFileSweeper erases it then). A part already out stays as it is; one whose stored original is gone or cannot be
-     * read goes for good, as nothing of it can be put back.
+     * (TempFileSweeper erases it then). A part already out stays as it is; one whose stored original is gone has nothing
+     * to put back.
      */
     public function removePart(RequestSubmission $submission, string $part, User $maker): void
     {
@@ -74,7 +74,7 @@ final class RequestSubmissionChanges
                         $file->delete();
                         $upload->forceFill(['client_file_id' => null, 'removed_at' => now()])->save();
 
-                        return $file->path;
+                        return null;
                     }
                     $upload->forceFill(['removed_at' => now()])->save();
                 }
@@ -126,7 +126,7 @@ final class RequestSubmissionChanges
                 if ($upload->removed_at === null) {
                     return null;
                 }
-                if ($upload->removed_at->lte($over) || $upload->path === null) {
+                if ($upload->removed_at->lte($over) || $upload->path === null || ! $this->readsAgain($upload)) {
                     throw self::expired();
                 }
                 $upload->forceFill(['removed_at' => null])->save();
@@ -146,8 +146,9 @@ final class RequestSubmissionChanges
      * whole submission, its project and every part that is where it is; with them only those parts, and the submission
      * stays. Recordings change project; the message, screenshots and documents go to that project's Files (each the same
      * file, not read again) or back to the submission. A part in Trash is `409 part_removed`, checked before anything
-     * changes; a recording still being filed lands where the submission is. A file whose stored original is gone or cannot
-     * be read goes from project to project as it is, and stays in its project when the rest goes back to the submission.
+     * changes; a recording still being filed lands where the submission is. A file that cannot be read goes along as it
+     * is stored; one whose stored original is gone goes from project to project, and stays in its project when the rest
+     * goes back to the submission.
      *
      * @param  list<string>|null  $partIds
      */
@@ -188,7 +189,7 @@ final class RequestSubmissionChanges
                             $erase[] = $file->path;
                         } elseif ($file instanceof ClientFile) {
                             $old = $this->rehold($uploads[$id], $file, removed: false);
-                            if ($old !== false) {
+                            if ($old !== false && $old !== null) {
                                 $erase[] = $old;
                                 $written[] = $uploads[$id]->path;
                             }
@@ -208,7 +209,11 @@ final class RequestSubmissionChanges
         }
         $this->files->erase(array_values(array_filter($erase)));
         foreach ($then as $id) {
-            $this->filing->file($submission->refresh(), $id, $to);
+            try {
+                $this->filing->file($submission->refresh(), $id, $to);
+            } catch (RecordingUndecryptable) {
+                // It cannot be read now: it stays with the submission, and the others are filed.
+            }
         }
         app(StorageMeter::class)->refresh($maker->id);
     }
@@ -309,8 +314,8 @@ final class RequestSubmissionChanges
     /**
      * A project's [$file] that is a screenshot or document of a submission, deleted from the project: it goes back to its
      * submission, which alone deletes it. False for any other file (the message's text file too: the submission has the
-     * words), and when its stored original is gone or cannot be read: nothing is left to give back, so it is deleted as
-     * any other. A storage that does not answer throws, and nothing changes.
+     * words), and when its stored original is gone: nothing is left to give back, so it is deleted as any other. One that
+     * cannot be read goes back as it is stored. A storage that does not answer throws, and nothing changes.
      */
     public function backToMessage(ClientFile $file): bool
     {
@@ -340,18 +345,22 @@ final class RequestSubmissionChanges
     /**
      * A file in a project back with its submission (taken out when [$removed]): its original kept again on the upload,
      * the project's copy gone. Gives that copy's stored file, to erase once the hold ends; false, and nothing changed,
-     * when it cannot be read (storedAgain).
+     * when it is gone. One that is there and cannot be read becomes the upload's as it is (RequestUpload::sealedFor), and
+     * null is given: a server with a wrong key reads none, and must not erase any.
      */
     private function rehold(RequestUpload $upload, ClientFile $file, bool $removed): string|false|null
     {
         $held = self::freshKey('request-held/'.$upload->request_link_id, $upload->id);
         if (! $this->storedAgain($file, $held, $upload->id)) {
-            return false;
+            if (! $this->files->exists((string) $file->path)) {
+                return false;
+            }
+            $held = $file->path;
         }
         $upload->forceFill(['path' => $held, 'client_file_id' => null, 'removed_at' => $removed ? now() : null])->save();
         $file->delete();
 
-        return $file->path;
+        return $held === $file->path ? null : $file->path;
     }
 
     /**
@@ -381,6 +390,24 @@ final class RequestSubmissionChanges
         try {
             $this->files->decryptToFile((string) $file->path, $plain, $file->id);
             $this->files->encryptInto($plain, $path, $id);
+        } catch (RecordingUndecryptable) {
+            return false;
+        } finally {
+            @unlink($plain);
+        }
+
+        return true;
+    }
+
+    /** Whether a file that was kept as it is, because it could not be read, can be read now. Any other is taken as readable. */
+    private function readsAgain(RequestUpload $upload): bool
+    {
+        if ($upload->sealedFor() === $upload->id) {
+            return true;
+        }
+        $plain = RecordingFiles::tempPath('request');
+        try {
+            $this->files->decryptToFile((string) $upload->path, $plain, $upload->sealedFor());
         } catch (RecordingUndecryptable) {
             return false;
         } finally {

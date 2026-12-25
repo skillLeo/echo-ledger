@@ -139,7 +139,7 @@ final class RequestSubmissionFiling
         $held = (string) $upload->path;
         $plain = RecordingFiles::tempPath('request');
         try {
-            $this->files->decryptToFile($held, $plain, $upload->id);
+            $this->files->decryptToFile($held, $plain, $upload->sealedFor());
             $filed = DB::transaction(function () use ($submission, $into, $upload, $plain, $held): bool {
                 $now = self::waiting($submission, $upload, $held);
                 // Moved to no project meanwhile: it stays with the submission.

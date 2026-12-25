@@ -157,10 +157,15 @@ it('moves the rest when a file\'s stored original is gone or cannot be read', fu
         ->and($disk->exists($kept))->toBe($harm === 'broken')
         ->and($disk->allFiles('client-files/'.$this->other->id))->toHaveCount(2);
 
-    // Back to the submission alone: there is nothing of it to give back, so it stays in its project.
+    // Back to the submission alone: one that is gone stays in its project; one that cannot be read goes back as it is.
     $none = moveSubmission($this, $submission, null)->assertOk()->json('data');
-    expect(partPlaces($none))->toBe([...allIn(null), 'file' => $this->other->id])
-        ->and($scope->fresh())->client_id->toBe($this->other->id)->path->toBe($kept);
+    expect(partPlaces($none))->toBe($harm === 'gone' ? [...allIn(null), 'file' => $this->other->id] : allIn(null))
+        ->and($scope->fresh()?->path)->toBe($harm === 'gone' ? $kept : null)
+        ->and($disk->exists($kept))->toBe($harm === 'broken');
+
+    // And once more to a project: what cannot be read stays with the submission, and the others are filed.
+    $again = moveSubmission($this, $submission, $this->project->id)->assertOk()->json('data');
+    expect(partPlaces($again))->toBe([...allIn($this->project->id), 'file' => $harm === 'gone' ? $this->other->id : null])->and($disk->exists($kept))->toBe($harm === 'broken');
 })->with(['gone', 'broken']);
 
 it('refuses a project not the maker\'s, an archived one, a part not in the submission and one in Trash, moving nothing', function () {
