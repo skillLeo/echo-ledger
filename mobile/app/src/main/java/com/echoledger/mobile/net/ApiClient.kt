@@ -29,6 +29,7 @@ import com.echoledger.mobile.data.RegisterResponse
 import com.echoledger.mobile.data.RequestLinkDto
 import com.echoledger.mobile.data.RequestLinkResponse
 import com.echoledger.mobile.data.RequestLinksResponse
+import com.echoledger.mobile.data.RequestSettings
 import com.echoledger.mobile.data.SavedSharedAnswer
 import com.echoledger.mobile.data.SearchResponse
 import com.echoledger.mobile.data.SecurityResponse
@@ -1314,13 +1315,28 @@ class ApiClient(
     suspend fun requestLinks(): List<RequestLinkDto> =
         call(request("request-links").get().build(), RequestLinksResponse.serializer())!!.data
 
-    suspend fun createRequestLink(title: String, clientId: String?, expiresAt: String?): RequestLinkDto {
+    /** [settings] only while request_messages is on (2.0.0-cc); without them the server keeps its defaults. */
+    suspend fun createRequestLink(title: String, clientId: String?, expiresAt: String?, settings: RequestSettings? = null): RequestLinkDto {
         val body = buildJsonObject {
             put("title", title)
             put("client_id", clientId?.let { kotlinx.serialization.json.JsonPrimitive(it) } ?: kotlinx.serialization.json.JsonNull)
             expiresAt?.let { put("expires_at", it) }
+            settings?.let { putRequestSettings(it) }
         }.toString().toRequestBody(jsonType)
         return call(request("request-links").post(body).build(), RequestLinkResponse.serializer())!!.data
+    }
+
+    /** `PATCH /api/request-links/{id}` (2.0.0-cc): a link's message settings. */
+    suspend fun updateRequestLink(id: String, settings: RequestSettings): RequestLinkDto {
+        val body = buildJsonObject { putRequestSettings(settings) }.toString().toRequestBody(jsonType)
+        return call(request("request-links/$id").patch(body).build(), RequestLinkResponse.serializer())!!.data
+    }
+
+    private fun kotlinx.serialization.json.JsonObjectBuilder.putRequestSettings(settings: RequestSettings) {
+        put("message_max_chars", settings.messageMaxChars)
+        put("voice_note_max_minutes", settings.voiceNoteMaxMinutes)
+        put("name_required", settings.nameRequired)
+        put("email_required", settings.emailRequired)
     }
 
     suspend fun revokeRequestLink(id: String) {

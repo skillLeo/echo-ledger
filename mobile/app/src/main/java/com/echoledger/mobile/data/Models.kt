@@ -1358,8 +1358,43 @@ data class RequestLinkDto(
     @SerialName("max_files") val maxFiles: Int? = null,
     @SerialName("max_mb") val maxMb: Int? = null,
     val received: Int = 0,
-    @SerialName("revoked_at") val revokedAt: String? = null
-)
+    @SerialName("revoked_at") val revokedAt: String? = null,
+    /** Since 2.0.0-cc (flag request_messages): the longest message, in characters (1,000 to 50,000). */
+    @SerialName("message_max_chars") val messageMaxChars: Int? = null,
+    /** Since 2.0.0-cc: the longest voice note, in minutes (1 to 60). */
+    @SerialName("voice_note_max_minutes") val voiceNoteMaxMinutes: Int? = null,
+    @SerialName("name_required") val nameRequired: Boolean? = null,
+    @SerialName("email_required") val emailRequired: Boolean? = null,
+    /** Since 2.0.0-cc: how many submissions the link received (read only). */
+    val submissions: Int? = null
+) {
+    /** Its message settings, as the server has them (the contract's defaults where an older server says nothing). */
+    fun settings() = RequestSettings(
+        messageMaxChars ?: RequestSettings.DEFAULT.messageMaxChars,
+        voiceNoteMaxMinutes ?: RequestSettings.DEFAULT.voiceNoteMaxMinutes,
+        nameRequired ?: false,
+        emailRequired ?: false
+    )
+}
+
+/**
+ * A request link's message settings (2.0.0-cc, plans/REQUEST_MESSAGES.md D6): the longest message and voice note, and
+ * whether the sender must give a name and an email address.
+ */
+data class RequestSettings(
+    val messageMaxChars: Int = 20_000,
+    val voiceNoteMaxMinutes: Int = 30,
+    val nameRequired: Boolean = false,
+    val emailRequired: Boolean = false
+) {
+    companion object {
+        val DEFAULT = RequestSettings()
+
+        /** The choices offered, inside the contract's ranges (1,000 to 50,000 characters, 1 to 60 minutes). */
+        val MESSAGE_CHARS = listOf(1_000, 5_000, 10_000, 20_000, 50_000)
+        val VOICE_MINUTES = listOf(1, 5, 10, 15, 30, 60)
+    }
+}
 
 @Serializable
 data class RequestLinksResponse(val data: List<RequestLinkDto> = emptyList())
