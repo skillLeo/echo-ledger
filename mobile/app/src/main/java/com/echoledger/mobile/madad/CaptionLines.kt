@@ -1,0 +1,195 @@
+package com.echoledger.mobile.madad
+
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.StartOffset
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import com.echoledger.mobile.ui.reduceMotion
+import com.echoledger.mobile.ui.v2.components.EchoIcons
+import com.echoledger.mobile.ui.v2.tokens.EchoTokens
+
+/**
+ * What both sides said, the newest at the bottom and big. It stays at the newest line, unless the person has gone back to
+ * read an older one: then nothing moves under their finger.
+ */
+@Composable
+internal fun CaptionLines(lines: List<StoredLine>, call: CallState?, modifier: Modifier = Modifier) {
+    val list = rememberLazyListState()
+    val newest = lines.lastOrNull()?.line?.id
+    val shown = remember(lines) { lines.asReversed() }
+    val seen = remember { Newest() }
+    SideEffect {
+        // The list keeps the line it was at when a new one comes under it. Here the new one is what is read.
+        val wasAtNewest = list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0
+        if (newest != seen.id && wasAtNewest) list.requestScrollToItem(0)
+        seen.id = newest
+    }
+    LazyColumn(
+        modifier,
+        state = list,
+        reverseLayout = true,
+        contentPadding = PaddingValues(horizontal = EchoTokens.Space.s16, vertical = EchoTokens.Space.s8),
+        verticalArrangement = Arrangement.spacedBy(EchoTokens.Phone.callLineGap)
+    ) {
+        items(shown, key = { it.line.id }) { CaptionLine(it, call, newest = it.line.id == newest) }
+    }
+}
+
+private class Newest {
+    var id: String? = null
+}
+
+/** One sentence. Theirs: their words small, yours below them big. Yours the other way round, moved in from the side. */
+@Composable
+internal fun CaptionLine(stored: StoredLine, call: CallState?, newest: Boolean, modifier: Modifier = Modifier) {
+    val colors = CallLook.colors
+    val words = CallLook.words
+    val line = remember(stored, words, call?.checks, call?.sides, newest) { paintLine(stored, words.code, call, old = !newest) }
+    val seen = if (line.gone) {
+        Modifier.graphicsLayer { alpha = 0f }.clearAndSetSemantics { }
+    } else {
+        Modifier.semantics(mergeDescendants = true) { }
+    }
+    Column(modifier.fillMaxWidth().padding(start = if (line.mine) EchoTokens.Phone.callOwnIndent else EchoTokens.Space.s0).then(seen)) {
+        // One microphone for everybody does not say who speaks.
+        if (stored.line.side != BOTH) {
+            val who = if (line.mine) words.word("L.you") else call?.sides?.them?.name ?: words.word("phone.they")
+            Word(who, EchoTokens.Phone.callStatus, if (line.mine) colors.me else colors.them, maxLines = 1)
+        }
+        if (line.mine) {
+            BigRow(line)
+            SmallRow(line)
+        } else {
+            SmallRow(line)
+            BigRow(line)
+        }
+        if (newest) NoteRow(line.note)
+    }
+}
+
+@Composable
+private fun BigRow(line: PaintedLine) {
+    val style = when {
+        line.old -> EchoTokens.Phone.callOlder
+        line.mine -> EchoTokens.Phone.callOwn
+        else -> EchoTokens.Phone.callNewest
+    }
+    // Only the big words of an older line are dimmer: the small ones are grey already, and have to stay readable.
+    val dim = if (line.old) Modifier.alpha(EchoTokens.Phone.callOlderStrength) else Modifier
+    Said(line.big, style, CallLook.colors.app.textPrimary, Modifier.fillMaxWidth().then(dim), fine = line.old)
+}
+
+@Composable
+private fun SmallRow(line: PaintedLine) {
+    val row = line.small ?: return
+    val style = if (line.old || line.mine) EchoTokens.Phone.callOlderOriginal else EchoTokens.Phone.callOriginal
+    // It stands on the side of the big words, whichever way it is read itself.
+    val side = if (Letters.of(line.big.lang).rtl) TextAlign.Right else TextAlign.Left
+    Said(row, style, CallLook.colors.app.textSecondary, Modifier.fillMaxWidth(), align = side, fine = true)
+}
+
+/** The small words under the newest line. Their place is always there, so they come and go without moving a word. */
+@Composable
+private fun NoteRow(note: LineNote?) {
+    Box(Modifier.fillMaxWidth().heightIn(min = EchoTokens.Phone.callNoteRoom), contentAlignment = Alignment.CenterStart) {
+        Word("", EchoTokens.Phone.callNote, Color.Transparent)
+        if (note != null) {
+            Row(horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8), verticalAlignment = Alignment.CenterVertically) {
+                NoteWords(note)
+            }
+        }
+    }
+}
+
+@Composable
+private fun NoteWords(note: LineNote) {
+    val words = CallLook.words
+    val app = CallLook.colors.app
+    when (note) {
+        is LineNote.Ask -> {
+            Sign(EchoIcons.Ask, app.accentText)
+            NoteWord(words.word("line.ask"), app.accentText)
+            NoteWord(note.question, app.textPrimary)
+        }
+
+        LineNote.Listening -> {
+            Dots(app.danger)
+            NoteWord(words.word("line.listening"), app.danger)
+        }
+
+        is LineNote.Translation -> NoteWord(
+            note.value?.let { words.word("line.translationDoubt", "value" to own(it)) } ?: words.word("line.translationUnsure"),
+            app.danger
+        )
+
+        LineNote.NotChecked -> NoteWord(words.word("line.notChecked"), app.textSecondary)
+
+        is LineNote.Clear -> {
+            Sign(EchoIcons.Check, app.success)
+            NoteWord(note.value?.let { words.word("line.clearNow", "value" to own(it)) } ?: words.word("line.clear"), app.success)
+        }
+    }
+}
+
+@Composable
+private fun NoteWord(text: String, color: Color) = Word(text, EchoTokens.Phone.callNote, color, maxLines = 1)
+
+/** A small picture before words that say the same. */
+@Composable
+internal fun Sign(icon: ImageVector, tint: Color, modifier: Modifier = Modifier) =
+    Icon(icon, contentDescription = null, modifier = modifier.size(EchoTokens.Icon.md), tint = tint)
+
+/** Three dots while it listens again. Only their strength changes, and not even that with Remove animations on. */
+@Composable
+private fun Dots(color: Color) {
+    val still = reduceMotion()
+    Row(horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4)) {
+        repeat(DOTS) { n ->
+            val strength = if (still) {
+                1f
+            } else {
+                val beat = EchoTokens.Component.recordingDotPulseMs / 2
+                rememberInfiniteTransition(label = "listening again").animateFloat(
+                    initialValue = 1f,
+                    targetValue = FAINT,
+                    animationSpec = infiniteRepeatable(tween(beat), RepeatMode.Reverse, StartOffset(beat * n / DOTS)),
+                    label = "dot"
+                ).value
+            }
+            Box(Modifier.size(EchoTokens.Component.statusDotSize).alpha(strength).background(color, CircleShape))
+        }
+    }
+}
+
+private const val BOTH = "both"
+private const val DOTS = 3
+private const val FAINT = 0.35f

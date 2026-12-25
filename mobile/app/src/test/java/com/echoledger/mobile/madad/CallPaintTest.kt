@@ -1,5 +1,6 @@
 package com.echoledger.mobile.madad
 
+import java.io.File
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
@@ -8,7 +9,6 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.File
 
 /** How a line looks: the same cases as the computer's window (desktop/src/madad/store/paintLine.test.tsx). */
 class CallPaintTest {

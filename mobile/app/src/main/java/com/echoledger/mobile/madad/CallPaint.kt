@@ -136,7 +136,13 @@ fun paintLine(stored: StoredLine, uiLang: String, call: CallState?, old: Boolean
         old = old,
         gone = stored.gone,
         // An older line in the reader's own language keeps no place for a row that never comes.
-        small = if (old && ownLanguage) null else if (readsSpoken) translated else spoken,
+        small = if (old && ownLanguage) {
+            null
+        } else if (readsSpoken) {
+            translated
+        } else {
+            spoken
+        },
         big = if (readsSpoken) spoken else translated!!,
         note = if (old || stored.gone) null else note()
     )
@@ -202,8 +208,10 @@ internal fun newWords(before: String, after: String): List<IntRange> {
         val known = j < old.size && old[j] == word.value
         when {
             known -> j++
+
             // New words side by side are one place.
             open -> places[places.lastIndex] = places.last().first..word.range.last
+
             else -> places += word.range
         }
         open = !known

@@ -43,12 +43,18 @@ class ValueText(file: String) {
         val said = value.value
         return when {
             value.kind == "text" -> value.names?.of(lang)
+
             said === UNREADABLE || said is JsonNull -> null
+
             value.kind == "date" -> date(said as? JsonObject ?: return null, lang)
+
             value.kind == "time" -> (said as? JsonObject)?.let { time(it.int("min") ?: return null, it.string("half"), lang) }
+
             said !is JsonPrimitive -> null
+
             // "5000" as a text is no number, and 12 is no word.
             said.isString -> written(value, said.content.trim(), lang)
+
             else -> said.content.toBigDecimalOrNull()?.let { counted(value, it, lang) }
         }
     }

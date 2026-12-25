@@ -1,5 +1,6 @@
 package com.echoledger.mobile.madad
 
+import java.io.File
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.int
@@ -13,7 +14,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.File
 
 /** docs/MADAD_CONTRACT.md 1.2.0 sections 3 and 8, on the samples the computer's window reads too. */
 class CallReaderTest {

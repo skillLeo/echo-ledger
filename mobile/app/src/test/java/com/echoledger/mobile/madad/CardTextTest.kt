@@ -1,0 +1,133 @@
+package com.echoledger.mobile.madad
+
+import java.io.File
+import kotlinx.serialization.json.jsonObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** What the cards say, on the samples the computer reads too (docs/madad-samples/cards) and on the saved story. */
+class CardTextTest {
+    private val languages = listOf("en", "ar", "ur")
+
+    private fun card(name: String): CallCard {
+        val message = CallJson.decodeFromString<CallMessage>(File("../../docs/madad-samples/cards/$name.json").readText())
+        return CallJson.decodeFromJsonElement(CallCard.serializer(), message.data.jsonObject.getValue("card"))
+    }
+
+    private fun text(name: String, language: String = "en", hidden: Boolean = true) =
+        cardText(card(name), SavedCall.words(language), "James", about = null, hidden = hidden)
+
+    /** Without the invisible marks around words from outside. */
+    private fun String.plain() = filterNot { it in '\u2066'..'\u2069' }
+
+    private fun said(name: String, language: String = "en"): List<String> = text(name, language)!!.run {
+        (listOf(title) + boxes.map { listOfNotNull(it.label, it.text, it.under).joinToString(" | ") }).map { it.plain() }
+    }
+
+    @Test
+    fun `each card says its title and its values side by side`() {
+        assertEquals(
+            listOf("Careful: the deal changed", "Agreed | Separate price | Mobile app", "Now | 4,000 SAR | Website · Mobile app"),
+            said("1-deal-changed")
+        )
+        assertEquals(listOf("This changed in the same call", "Before | 50%", "Now | 30%"), said("2-changed-in-call"))
+        assertEquals(listOf("This was never agreed", "Mobile app | 150 SAR per hour"), said("3-extra-work"))
+        assertEquals(
+            listOf("That day is a day off", "day off | Monday 22 February | Founding Day", "good | Tuesday 23 February"),
+            said("4-day-off")
+        )
+        assertEquals(
+            listOf("A promise is still open", "The new photos | Sunday 20 December", "Now | Monday 28 December"),
+            said("5-promise")
+        )
+        assertEquals(listOf("Made clear for James", "Said | one lakh", " | 100,000"), said("8-other-words"))
+        assertEquals(
+            listOf("Made clear for James", "Said | بعد المغرب", "Riyadh | 5:20 PM", "London | 2:20 PM"),
+            said("8-other-words-clock")
+        )
+        assertEquals(listOf("Agreed. Both said yes"), said("9-both-yes"))
+    }
+
+    @Test
+    fun `a card has the same parts in Arabic and Urdu`() {
+        for (file in File("../../docs/madad-samples/cards").listFiles()!!) {
+            val name = file.nameWithoutExtension
+            val english = text(name)!!
+            for (language in languages) {
+                val other = text(name, language)!!
+                assertTrue("$name in $language", other.title.isNotBlank())
+                assertEquals("$name in $language", english.boxes.map { it.marked }, other.boxes.map { it.marked })
+                assertTrue("$name in $language", other.boxes.all { it.text.isNotBlank() })
+            }
+        }
+        assertEquals(
+            listOf("دھیان دیں: بات بدل گئی ہے", "طے شدہ | الگ قیمت | موبائل ایپ", "ابھی | 4,000 ریال | ویب سائٹ · موبائل ایپ"),
+            said("1-deal-changed", "ur")
+        )
+    }
+
+    /** Security demand D-25: on a screen that others may see, a private rule says neither its number nor that it exists. */
+    @Test
+    fun `a private rule is written only on a screen that is hidden from others`() {
+        assertEquals(
+            listOf("This is against your rule", "Your rule | at least 4,500 SAR | Website", "Now | 4,000 SAR"),
+            said("6-your-rule")
+        )
+        assertEquals(listOf("This is against your rule", "Your rule | never", "Now | 3 installments"), said("6-your-rule-never"))
+        for (language in languages) {
+            for (name in listOf("6-your-rule", "6-your-rule-never")) {
+                val seen = text(name, language, hidden = false)!!
+                assertTrue("$name in $language", seen.boxes.isEmpty() && seen.choices.isEmpty())
+                assertFalse("$name in $language", seen.title.any { it.isDigit() })
+            }
+        }
+        assertEquals("Check your rule", text("6-your-rule", hidden = false)!!.title)
+        // A web page gets the card without its content: then there is nothing to write either way.
+        assertEquals(emptyList<CardBox>(), text("6-your-rule-on-a-web-page")!!.boxes)
+    }
+
+    @Test
+    fun `not sure asks which of the heard values was right, by its place in the fact`() {
+        for (language in languages) {
+            val now = SavedCall.at(language, SavedCall.NOT_SURE)
+            val card = now.card!!
+            val line = now.lines.first { it.line.id == card.why!!.lineId }.line
+            val text = cardText(card, SavedCall.words(language), "James", line, hidden = true)!!
+            assertEquals(listOf(0 to "15%", 1 to "50%"), text.choices.map { it.place to it.text })
+        }
+        assertEquals("without the line there is nothing to choose", emptyList<CardChoice>(), text("7-not-sure")!!.choices)
+    }
+
+    @Test
+    fun `a changed day has its own title, and half of a comparison is never shown`() {
+        val card = card("1-deal-changed")
+        fun with(now: String) = cardText(
+            card.copy(vars = CallJson.parseToJsonElement("""{"agreed":{"kind":"weekday","value":"thursday"},"now":$now}""").jsonObject),
+            SavedCall.words("en"),
+            "James",
+            about = null,
+            hidden = true
+        )!!
+        assertEquals("Careful: the day changed", with("""{"kind":"weekday","value":"sunday"}""").title)
+        assertEquals(listOf("Thursday", "Sunday"), with("""{"kind":"weekday","value":"sunday"}""").boxes.map { it.text })
+        assertEquals("Careful: the deal changed", with("""{"kind":"amount","value":"5000"}""").title)
+        assertEquals(emptyList<CardBox>(), with("""{"kind":"amount","value":"5000"}""").boxes)
+        assertEquals(emptyList<CardBox>(), with("5").boxes)
+    }
+
+    @Test
+    fun `a card this version does not know is not shown, and one without a name says the other side`() {
+        assertNull(cardText(card("2-changed-in-call").copy(check = 12), SavedCall.words("en"), "James", null, true))
+        assertNull(cardText(card("2-changed-in-call").copy(titleKey = "check.something_new"), SavedCall.words("en"), "James", null, true))
+        assertNotNull(text("8-other-words"))
+        for (language in languages) {
+            val nameless = cardText(card("8-other-words"), SavedCall.words(language), null, null, true)!!
+            assertFalse(nameless.title, nameless.title.contains("{"))
+            assertEquals(SavedCall.words(language).word("phone.madeClear"), nameless.title)
+        }
+    }
+}

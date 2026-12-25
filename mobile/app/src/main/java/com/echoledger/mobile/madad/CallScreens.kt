@@ -1,0 +1,349 @@
+package com.echoledger.mobile.madad
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.addPathNodes
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import com.echoledger.mobile.ui.v2.components.EchoIcons
+import com.echoledger.mobile.ui.v2.theme.largeText
+import com.echoledger.mobile.ui.v2.tokens.EchoTokens
+
+/*
+ * The call on the phone: before it, in it, with a warning, and when both said yes (design pictures 26 to 29). The captions
+ * stay in sight through all of a call: a card stands under them, and the green screen steps aside when somebody speaks.
+ */
+
+/** What the screen cannot know from the messages. */
+@Immutable
+internal class CallAround(
+    /** Read back from the system: this screen is left out of screen shares and recordings of the screen. */
+    val hidden: Boolean,
+    /** The name of the help. */
+    val assistant: String,
+    /** The recording's clock in milliseconds, read while drawing the clock only. */
+    val elapsedMs: () -> Long?,
+    /** Whether each voice was heard in the check before the call; null: not checked, so nothing is said about it. */
+    val myVoice: Boolean? = null,
+    val theirVoice: Boolean? = null
+)
+
+@Composable
+internal fun CallScreen(now: CallNow, around: CallAround, actions: CallActions, modifier: Modifier = Modifier) {
+    val app = CallLook.colors.app
+    val state = now.state
+    BoxWithConstraints(modifier.fillMaxSize().background(app.bgCanvas)) {
+        val room = maxHeight * HELP_SHARE
+        Column(Modifier.fillMaxSize()) {
+            CallHead(state, around, actions)
+            Notice(state)
+            if (state?.state == "before") {
+                Before(now, around, Modifier.weight(1f))
+                OpenAndCall(state, actions)
+            } else {
+                val yes = now.card?.takeIf { it.check == CHECK_BOTH_YES && it.known }
+                val newest = now.lines.lastOrNull()?.line?.id
+                val since = remember(yes?.id) { newest }
+                if (yes != null && newest == since && now.agreed.items.any { it.deal != null }) {
+                    BothSaidYes(yes, now, actions, Modifier.weight(1f))
+                } else {
+                    CaptionLines(now.lines, state, Modifier.weight(1f).fillMaxWidth())
+                    Help(now, around, actions, Modifier.heightIn(max = room))
+                }
+                CallBar(now, actions)
+            }
+        }
+    }
+}
+
+// The head and the bar
+
+@Composable
+private fun CallHead(state: CallState?, around: CallAround, actions: CallActions) {
+    val words = CallLook.words
+    val app = CallLook.colors.app
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .background(CallLook.colors.panel)
+            .padding(horizontal = EchoTokens.Space.s12, vertical = EchoTokens.Space.s8),
+        horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        actions.back?.let { SignButton(EchoIcons.Back, words.word("phone.back"), app.textPrimary, it) }
+        Column(Modifier.weight(1f)) {
+            val title = state?.sides?.them?.name ?: words.word("L.win")
+            Word(title, EchoTokens.Phone.callTitle, app.textPrimary, Modifier.semantics { heading() }, maxLines = 1)
+            Row(horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8), verticalAlignment = Alignment.CenterVertically) {
+                val live = state?.state == "live"
+                Box(Modifier.size(EchoTokens.Component.statusDotSize).background(if (live) app.record else app.textSecondary, CircleShape))
+                StatusWords(state, around)
+            }
+        }
+        if (around.hidden) {
+            OnlyYou()
+        } else {
+            Icon(EchoIcons.VisibleWindow, words.word("L.vis"), Modifier.size(EchoTokens.Icon.md), tint = app.textSecondary)
+        }
+        actions.adjust?.let { SignButton(EchoIcons.Settings, words.word("L.adjust"), app.textSecondary, it) }
+    }
+    Edge()
+}
+
+/** Alone, so only this small text is drawn again each second. */
+@Composable
+private fun StatusWords(state: CallState?, around: CallAround) {
+    val words = CallLook.words
+    val key = when (state?.state) {
+        null, "before" -> "L.none"
+        "live" -> "L.rec"
+        "paused" -> "L.paused"
+        else -> "L.ended"
+    }
+    val clock = if (key == "L.none") null else around.elapsedMs()?.let(::minute)
+    val text = listOfNotNull(words.word(key), clock, state?.app?.let(::own)).joinToString(" · ")
+    Word(text, EchoTokens.Phone.callStatus, CallLook.colors.app.textSecondary, maxLines = 1)
+}
+
+/** Drawn only while the system really hides this screen. */
+@Composable
+private fun OnlyYou() {
+    val ink = CallLook.colors.app.success
+    val line = CallLook.colors.agreedLine
+    Row(
+        Modifier
+            .heightIn(min = EchoTokens.Space.s32)
+            .drawBehind {
+                val dash = PathEffect.dashPathEffect(floatArrayOf(EchoTokens.Space.s4.toPx(), EchoTokens.Space.s4.toPx()))
+                drawRoundRect(
+                    line,
+                    cornerRadius = CornerRadius(EchoTokens.Phone.controlRadius.toPx()),
+                    style = Stroke(EchoTokens.Phone.callDash.toPx(), pathEffect = dash)
+                )
+            }
+            .padding(horizontal = EchoTokens.Space.s8),
+        horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Sign(EchoIcons.PrivateWindow, ink, Modifier.size(EchoTokens.Icon.sm))
+        Word(CallLook.words.word("phone.onlyYou"), EchoTokens.Phone.callStatus, ink, maxLines = 1)
+    }
+}
+
+@Composable
+private fun Edge() = Box(Modifier.fillMaxWidth().height(EchoTokens.Border.hairline).background(CallLook.colors.app.borderDefault))
+
+/** What is different right now, and that the recording goes on. */
+@Composable
+private fun Notice(state: CallState?) {
+    val key = when {
+        state?.state == "paused" -> "window.pausedStrip"
+        state?.state == "live" && state.captions == "reconnecting" -> "window.crashed"
+        else -> return
+    }
+    val app = CallLook.colors.app
+    Word(
+        CallLook.words.word(key),
+        EchoTokens.Phone.callNote,
+        app.warning,
+        Modifier.fillMaxWidth().background(app.warningSoft).padding(horizontal = EchoTokens.Space.s16, vertical = EchoTokens.Space.s8)
+    )
+}
+
+private class BarItem(val icon: ImageVector, val word: String, val ground: Color, val ink: Color, val tap: (() -> Unit)?)
+
+@Composable
+private fun CallBar(now: CallNow, actions: CallActions) {
+    val app = CallLook.colors.app
+    val clear = app.clear
+    val ink = app.textPrimary
+    val isPaused = now.state?.state == "paused"
+    // There is something to read back only once a value was said, and only while the call runs.
+    val isDraft = now.state?.state == "live" && now.agreed.state == "draft"
+    val canReadBack = isDraft && now.agreed.items.any { it.deal != null || it.offer != null }
+    val items = listOfNotNull(
+        actions.languages?.let { BarItem(EchoIcons.Translate, "bar.2", clear, ink, it) },
+        if (canReadBack) {
+            BarItem(Agreed, "bar.7", app.accent, app.textOnAccent) { actions.send(CallCommand.READ_BACK) }
+        } else {
+            BarItem(Agreed, "bar.7", app.bgSubtle, app.textSecondary, null)
+        },
+        if (isPaused) {
+            actions.resume?.let { BarItem(EchoIcons.Play, "bar.11", clear, ink, it) }
+        } else {
+            actions.pause?.let { BarItem(EchoIcons.Pause, "bar.8", clear, ink, it) }
+        },
+        actions.stop?.let { BarItem(EchoIcons.Stop, "bar.9", app.recordSoft, app.record, it) }
+    )
+    Edge()
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(CallLook.colors.panel)
+            .padding(horizontal = EchoTokens.Space.s8, vertical = EchoTokens.Space.s8),
+        verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4)
+    ) {
+        // Two and two with large letters: a word that is cut off names nothing.
+        for (row in items.chunked(if (largeText()) 2 else items.size)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4)) {
+                for (item in row) BarButton(item, Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun BarButton(item: BarItem, modifier: Modifier) {
+    val shape = RoundedCornerShape(EchoTokens.Phone.rowRadius)
+    Column(
+        modifier
+            .heightIn(min = EchoTokens.Phone.callBarHeight)
+            .clip(shape)
+            .background(item.ground, shape)
+            .clickable(enabled = item.tap != null, role = Role.Button) { item.tap?.invoke() }
+            .padding(vertical = EchoTokens.Space.s4),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Sign(item.icon, item.ink)
+        Word(CallLook.words.word(item.word), EchoTokens.Phone.callStatus, item.ink, align = TextAlign.Center, maxLines = 1)
+    }
+}
+
+// The help under the captions
+
+@Composable
+private fun Help(now: CallNow, around: CallAround, actions: CallActions, modifier: Modifier) {
+    val words = CallLook.words
+    val card = now.card
+    val name = now.state?.sides?.them?.name
+    val about = card?.why?.let { why -> now.lines.lastOrNull { it.line.id == why.lineId }?.line }
+    val text = remember(card, words, name, about, around.hidden) { card?.let { cardText(it, words, name, about, around.hidden) } }
+    Edge()
+    Column(
+        modifier
+            .fillMaxWidth()
+            .background(CallLook.colors.panel)
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = EchoTokens.Space.s12, vertical = EchoTokens.Space.s12),
+        verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s12)
+    ) {
+        if (card != null && text != null) CheckCard(card, text, actions)
+        now.say?.let { SayPart(it, now.agreed, actions) }
+        if (text == null && now.say == null) {
+            HelpHead(now, around)
+            LevelSwitch(now.state?.level, actions)
+            val ask = words.word("L.whatT")
+            SideBySide(listOfNotNull("ask".takeIf { now.state?.state == "live" }, "mark".takeIf { actions.mark != null })) { item, place ->
+                if (item == "ask") {
+                    CallButton(ask, EchoIcons.Ask, ButtonLook.SOFT, place) { actions.send(CallCommand.ask(ask)) }
+                } else {
+                    CallButton(words.word("bar.6"), EchoIcons.Moment, ButtonLook.LINED, place) { actions.mark?.invoke() }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HelpHead(now: CallNow, around: CallAround) {
+    val words = CallLook.words
+    val app = CallLook.colors.app
+    Row(horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8), verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            Modifier.size(EchoTokens.Phone.callSign).background(app.accent, RoundedCornerShape(EchoTokens.Phone.controlRadius)),
+            contentAlignment = Alignment.Center
+        ) { Sign(HelpSign, app.textOnAccent, Modifier.size(EchoTokens.Icon.lg)) }
+        Word(words.word("L.madad", "assistant" to around.assistant), EchoTokens.Phone.callAction, app.textPrimary, Modifier.weight(1f))
+        val state = now.state
+        if (now.agreed.state == "waiting_them") {
+            Word(words.word("W.wait"), EchoTokens.Phone.callNote, app.textSecondary)
+        } else if (state?.state == "live" && state.checks == "on" && state.level != "captions" && state.pack?.state == "ready") {
+            // Said only when the person's file is read and every check runs: silence alone is no promise.
+            Sign(EchoIcons.Check, app.success)
+            Word(words.word("L.okQuiet"), EchoTokens.Phone.callNote, app.success)
+        }
+    }
+}
+
+private val LEVELS = listOf("captions" to "level.captionsOnly", "needed" to "level.whenNeeded", "every_line" to "level.everyLine")
+
+/** How often the help speaks. */
+@Composable
+private fun LevelSwitch(level: String?, actions: CallActions) {
+    val app = CallLook.colors.app
+    val shape = RoundedCornerShape(EchoTokens.Phone.rowRadius)
+    SideBySide(
+        LEVELS,
+        Modifier
+            .border(EchoTokens.Border.hairline, app.borderDefault, shape)
+            .background(app.bgCanvas, shape)
+            .padding(EchoTokens.Space.s2)
+            .selectableGroup()
+    ) { (value, word), place ->
+        val on = value == level
+        val inner = RoundedCornerShape(EchoTokens.Phone.controlRadius)
+        Box(
+            place
+                .heightIn(min = EchoTokens.Layout.controlTouchMin)
+                .clip(inner)
+                .background(if (on) app.bgSubtle else app.clear, inner)
+                .selectable(on, role = Role.RadioButton) { actions.send(CallCommand.level(value)) },
+            contentAlignment = Alignment.Center
+        ) {
+            val style = if (on) EchoTokens.Phone.callStatus.copy(fontWeight = FontWeight.SemiBold) else EchoTokens.Phone.callStatus
+            Word(CallLook.words.word(word), style, if (on) app.textPrimary else app.textSecondary, align = TextAlign.Center)
+        }
+    }
+}
+
+/** The help's own sign, as in the design. */
+private val HelpSign: ImageVector by lazy {
+    ImageVector.Builder("Help", EchoTokens.Icon.lg, EchoTokens.Icon.lg, 24f, 24f).addPath(
+        addPathNodes("M15.5 9.2a3.4 3.4 0 1 0-3.2 4.9c2.2 0 3.5-1.7 3.5-4M12.3 14.1H8.7c-1.5 0-2.2 1-2.2 2.6V19"),
+        stroke = SolidColor(Color.Black),
+        strokeLineWidth = 2.4f,
+        strokeLineCap = StrokeCap.Round,
+        strokeLineJoin = StrokeJoin.Round
+    ).build()
+}
+
+/** The captions keep the larger part of the screen, whatever stands under them. */
+private const val HELP_SHARE = 0.55f

@@ -1013,6 +1013,42 @@
       "ur": "کارڈ {mine} اور {theirs} دونوں میں ہے۔ {name} بغیر ایپ کے ہاں کر سکتے ہیں۔",
       "note": "ur from the design (Phone-agreed); en and ar are new"
     },
+    "phone.they": {
+      "en": "The other side",
+      "ar": "الطرف الآخر",
+      "ur": "دوسری طرف",
+      "note": "New text: the other side when no name is known. The computer has the same words"
+    },
+    "phone.madeClear": {
+      "en": "Made clear for the other side",
+      "ar": "وضّحناها للطرف الآخر",
+      "ur": "دوسری طرف کے لیے واضح کر دیا",
+      "note": "New text: card.madeClear when no name is known. The computer has the same words"
+    },
+    "phone.before": {
+      "en": "Before",
+      "ar": "قبل ذلك",
+      "ur": "پہلے",
+      "note": "New text: the value before this one, in the same call. The computer has the same words"
+    },
+    "phone.said": {
+      "en": "Said",
+      "ar": "قيل",
+      "ur": "کہا گیا",
+      "note": "New text: what was said, when it is not known by whom. The computer has the same words"
+    },
+    "phone.yourRule": {
+      "en": "Your rule",
+      "ar": "تعليمتك",
+      "ur": "آپ کی ہدایت",
+      "note": "New text: the box with the user's own rule. The computer has the same words"
+    },
+    "phone.closeCard": {
+      "en": "Close this card",
+      "ar": "إغلاق هذه البطاقة",
+      "ur": "یہ کارڈ بند کریں",
+      "note": "New text: the cross of a card, for screen readers"
+    },
     "phone.language.en": {
       "en": "English",
       "ar": "الإنجليزية",
