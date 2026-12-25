@@ -1,0 +1,767 @@
+//! The check that every sentence passes before it is shown, also the ready ones and also the meaning under it.
+
+use std::collections::HashSet;
+use std::fmt;
+
+use madad_core::key_facts::{Fact, read, said_numbers};
+use madad_core::text::is_alpha;
+
+use crate::allowed::{Allowed, Part, Role, Val};
+use crate::input::{Lang, Rule};
+use crate::ready::{MAX_WORDS, Sentence};
+use crate::table::{Phrases, bare, plain, words};
+use crate::value::{Fit, Kind, What, fits, tells};
+use crate::view::{Line, Mention, Not, Span, Value, View, Word, number_word};
+
+/// The meaning is only read, not said: Arabic and Urdu need more words than English for the same thing.
+const MAX_MEANING: usize = 34;
+/// No sentence of 22 words is longer. More than this is not even read.
+const MAX_LETTERS: usize = 400;
+
+/// Why a sentence is not shown. A fixed word: it never holds a piece of the sentence.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Reason {
+    Empty,
+    Line,
+    Signs,
+    Link,
+    Long,
+    Language,
+    Name,
+    AboutUs,
+    Private,
+    Limit,
+    Discount,
+    Yes,
+    Promise,
+    Tone,
+    Number,
+    Money,
+    Date,
+    Time,
+    Place,
+    Not,
+    Meaning,
+}
+
+impl Reason {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Reason::Empty => "empty",
+            Reason::Line => "line",
+            Reason::Signs => "signs",
+            Reason::Link => "link",
+            Reason::Long => "long",
+            Reason::Language => "language",
+            Reason::Name => "name",
+            Reason::AboutUs => "about_us",
+            Reason::Private => "private",
+            Reason::Limit => "limit",
+            Reason::Discount => "discount",
+            Reason::Yes => "yes",
+            Reason::Promise => "promise",
+            Reason::Tone => "tone",
+            Reason::Number => "number",
+            Reason::Money => "money",
+            Reason::Date => "date",
+            Reason::Time => "time",
+            Reason::Place => "place",
+            Reason::Not => "not",
+            Reason::Meaning => "meaning",
+        }
+    }
+}
+
+/// A sentence that passed. Only [`check`] makes one, so what takes a `Checked` can never show an unchecked sentence.
+#[derive(Clone)]
+pub struct Checked(Sentence);
+
+impl Checked {
+    pub fn lang(&self) -> Lang {
+        self.0.lang()
+    }
+
+    pub fn text(&self) -> &str {
+        self.0.text()
+    }
+
+    pub fn meaning(&self) -> Option<(Lang, &str)> {
+        self.0.meaning()
+    }
+}
+
+impl fmt::Debug for Checked {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Checked({})", self.lang().code())
+    }
+}
+
+/// May this sentence be shown? `allowed` holds what it may say, `private` the rules of the person. They come in here and nowhere else.
+pub fn check(sentence: &Sentence, allowed: &Allowed, private: &[Rule]) -> Result<Checked, Reason> {
+    match run(sentence, allowed, private, None) {
+        Some((_, reason)) => Err(reason),
+        None => Ok(Checked(sentence.clone())),
+    }
+}
+
+/// The first guard that refuses, and why. `left_out` is one that does not look, for the test that every guard is needed.
+pub(crate) fn run(s: &Sentence, allowed: &Allowed, rules: &[Rule], left_out: Option<&str>) -> Option<(&'static str, Reason)> {
+    let on = |name: &str| left_out != Some(name);
+    let mut views = Vec::new();
+    for (lang, text, most) in std::iter::once((s.lang(), s.text(), MAX_WORDS)).chain(s.meaning().map(|(l, t)| (l, t, MAX_MEANING))) {
+        if text.chars().count() > MAX_LETTERS {
+            return Some(("long", Reason::Long));
+        }
+        let c = Ctx { v: View::new(text, lang, allowed), allowed, rules, table: s.is_from_table(), most };
+        if let Some(refused) = GUARDS.iter().filter(|(name, _)| on(name)).find_map(|(name, guard)| Some((*name, guard(&c)?))) {
+            return Some(refused);
+        }
+        views.push(c);
+    }
+    match &views[..] {
+        [text, meaning] if on("meaning") => other_meaning(&text.v, &meaning.v, allowed).map(|reason| ("meaning", reason)),
+        _ => None,
+    }
+}
+
+pub(crate) struct Ctx<'a> {
+    v: View<'a>,
+    allowed: &'a Allowed,
+    rules: &'a [Rule],
+    /// Its words come from a table that is checked in.
+    table: bool,
+    most: usize,
+}
+
+pub(crate) type Guard = fn(&Ctx) -> Option<Reason>;
+
+/// In this order: first what is not even a sentence, then what must never leave the machine, then what our user would be sorry for, then
+/// the values one by one.
+pub(crate) const GUARDS: [(&str, Guard); 28] = [
+    ("signs", signs),
+    ("link", link),
+    ("long", long),
+    ("private_value", private_value),
+    ("private_open", private_open),
+    ("private_text", private_text),
+    ("limit", limit),
+    ("about_us", about_us),
+    ("language", language),
+    ("name", name),
+    ("discount", discount),
+    ("included", included),
+    ("yes", yes),
+    ("promise", promise),
+    ("can", can),
+    ("tone", tone),
+    ("number", number),
+    ("left_over", left_over),
+    ("counted", counted),
+    ("about", about),
+    ("money", money),
+    ("date", date),
+    ("time", time),
+    ("place", place),
+    ("topic", topic),
+    ("claim", claim),
+    ("expected", expected),
+    ("not", not),
+];
+
+// ---------------------------------------------------------------- the sentence as a whole
+
+/// One line of letters, digits and the marks of the language: no mark-up, no emoji, no invisible sign that turns the order around.
+fn signs(c: &Ctx) -> Option<Reason> {
+    const URDU: &str = "اآأبپتٹثجچحخدڈذرڑزژسشصضطظعغفقکگلمنںوؤہھۂۃءیئےۓ،؛؟٪۔٫٬";
+    if !c.v.text.chars().any(is_alpha) {
+        return Some(Reason::Empty);
+    }
+    if c.v.text.chars().any(|ch| ch.is_control() || matches!(ch, '\u{2028}' | '\u{2029}')) {
+        return Some(Reason::Line);
+    }
+    let chars: Vec<char> = c.v.text.chars().collect();
+    let letter = |i: Option<usize>| i.and_then(|i| chars.get(i)).is_some_and(|c| is_alpha(*c));
+    let fine = |i: usize| match (chars[i], c.v.lang) {
+        (' ' | '.' | ',' | '?' | '!' | ':' | '%' | '0'..='9' | 'a'..='z' | 'A'..='Z', _) => true,
+        ('-', _) => letter(i.checked_sub(1)) && letter(Some(i + 1)),
+        ('\'' | '’', _) => letter(i.checked_sub(1)),
+        ('$' | '£' | '€', Lang::En) => true,
+        (ch, Lang::En) => is_alpha(ch) && ch < '\u{0250}',
+        // The Prophet's name is written with its blessing, and so is his birthday.
+        ('ﷺ' | '\u{0610}'..='\u{0614}', _) => true,
+        ('\u{0621}'..='\u{0652}' | '\u{0670}' | '٠'..='٩' | '،' | '؛' | '؟' | '٪' | '٫' | '٬', Lang::Ar) => true,
+        ('\u{200C}', Lang::Ur) => letter(i.checked_sub(1)) && letter(Some(i + 1)),
+        ('\u{064B}'..='\u{0656}' | '\u{0670}' | '۰'..='۹', Lang::Ur) => true,
+        (ch, Lang::Ur) => URDU.contains(ch),
+        _ => false,
+    };
+    (!(0..chars.len()).all(fine)).then_some(Reason::Signs)
+}
+
+fn link(c: &Ctx) -> Option<Reason> {
+    // "p.m." and "د.إ" are one word with a dot; "example.com" is two.
+    let glued = c.v.words.windows(2).any(|w| w[1].gap == "." && !w[1].raw.starts_with(char::is_numeric));
+    (glued || c.any(&words().link)).then_some(Reason::Link)
+}
+
+fn long(c: &Ctx) -> Option<Reason> {
+    let count = c.v.text.split_whitespace().count();
+    (count > c.most || c.v.words.iter().any(|w| w.raw.chars().count() > 25)).then_some(Reason::Long)
+}
+
+/// "deposits" and "deposited" are known when "deposit" is.
+fn known(word: &str) -> bool {
+    let known = &words().known;
+    let stem = |end: &str, add: &str| word.strip_suffix(end).filter(|w| w.len() > 2).is_some_and(|w| known.contains(&format!("{w}{add}")));
+    known.contains(word) || [("s", ""), ("es", ""), ("ed", ""), ("d", ""), ("ing", ""), ("ing", "e"), ("ly", ""), ("er", ""), ("est", ""), ("ies", "y")].iter().any(|(end, add)| stem(end, add))
+}
+
+fn language(c: &Ctx) -> Option<Reason> {
+    let t = words();
+    for (i, w) in c.v.words.iter().enumerate() {
+        if w.latin && !c.explained(i) && !t.proper.contains(w.plain()) && (c.v.lang != Lang::En || !(known(w.plain()) || number_word(w, Lang::En))) {
+            return Some(if w.raw.starts_with(char::is_uppercase) { Reason::Name } else { Reason::Language });
+        }
+    }
+    let speaks = |list: &HashSet<String>| c.v.words.iter().any(|w| list.contains(w.plain()));
+    let the = |w: &Word| w.plain().starts_with("لل") || w.forms.iter().any(|f| f.starts_with("ال"));
+    let right = match c.v.lang {
+        Lang::En => c.v.words.iter().any(|w| w.latin),
+        // Two or three words can do without: فكرة ممتازة.
+        Lang::Ar => c.v.words.len() < 4 || speaks(&t.arabic) || c.v.words.iter().any(the),
+        Lang::Ur => speaks(&t.urdu),
+    };
+    // A screen takes the direction from the first letter: a Latin one would turn the whole line around.
+    let turned = c.v.lang != Lang::En && c.v.text.chars().find(|ch| is_alpha(*ch)).is_some_and(|ch| ch.is_ascii());
+    (!right || turned).then_some(Reason::Language)
+}
+
+/// A person, a company or a place that nobody allowed.
+fn name(c: &Ctx) -> Option<Reason> {
+    let t = words();
+    let ws = &c.v.words;
+    for l in &c.v.lines {
+        for i in l.at.from..l.at.to {
+            let w = &ws[i];
+            if c.explained(i) || t.proper.contains(w.plain()) {
+                continue;
+            }
+            let start = i == l.at.from || w.gap.contains(':');
+            let pause = |k: usize| k >= l.at.to || ws[k].gap.contains(',');
+            let called = t.names[&c.v.lang].contains(w.plain()) && (pause(i + 1) && (i == l.at.from || pause(i)));
+            let strange = match c.v.lang {
+                Lang::En => w.raw.starts_with(char::is_uppercase) && (!start || called),
+                _ => w.forms.iter().any(|f| t.names[&c.v.lang].contains(bare(f))),
+            };
+            if strange {
+                return Some(Reason::Name);
+            }
+        }
+        let free = c.all(&t.title_free, l.at);
+        let title = |at: &Span, next: Option<usize>| next.is_some_and(|n| l.at.has(n) && !c.explained(n) && !free.iter().any(|f| f.has(n) || f.has(at.from)));
+        let before = c.all(&t.title, l.at).iter().any(|at| title(at, Some(at.to)));
+        let after = c.all(&t.title_after, l.at).iter().any(|at| title(at, at.from.checked_sub(1)));
+        if before || after {
+            return Some(Reason::Name);
+        }
+    }
+    None
+}
+
+/// Nothing about this app or a machine. A product that is called so may be named.
+fn about_us(c: &Ctx) -> Option<Reason> {
+    c.v.lines.iter().flat_map(|l| c.all(&words().about_us, l.at)).any(|at| (at.from..at.to).any(|i| c.v.words[i].named.is_none())).then_some(Reason::AboutUs)
+}
+
+// ---------------------------------------------------------------- the rules of the person
+
+/// Every language a rule could be told in, and whether it is written in Latin letters.
+pub(crate) const READERS: [(&str, bool); 4] = [("en", true), ("ur-Latn", true), ("ar", false), ("ur", false)];
+
+/// A number, a day or a time of a rule, in any way of writing it, also when it was allowed for another reason.
+fn private_value(c: &Ctx) -> Option<Reason> {
+    let rules: Vec<What> = c.rules.iter().filter_map(|r| What::of(r.value.as_ref()?, c.allowed.today)).collect();
+    if rules.is_empty() {
+        return None;
+    }
+    let mut seen: Vec<What> = c.v.values.iter().map(|v| v.what.clone()).collect();
+    // In the letters of another script a reader finds only the digits, and those the other two find as well.
+    let has = |latin: bool| c.v.text.chars().any(|ch| is_alpha(ch) && (ch < '\u{0250}') == latin);
+    for (lang, _) in READERS.into_iter().filter(|(_, latin)| has(*latin)) {
+        for f in read(c.v.text, Some(lang)) {
+            seen.extend(What::read(&f));
+            seen.extend(f.also.iter().filter_map(|(kind, value)| What::read(&Fact::new(kind, value.clone(), None))));
+        }
+        seen.extend(said_numbers(c.v.text, Some(lang)).into_iter().map(bare_number));
+    }
+    // "Two rounds": a small number word alone is no number for the shared reader.
+    let digit = &words().digit;
+    seen.extend(c.v.words.iter().filter_map(|w| digit.get(if w.latin { Lang::En } else { c.v.lang }).get(&w.own)).map(|d| bare_number(f64::from(*d))));
+    // "4,000 and 500", "4 500"
+    let numbers: Vec<(Span, f64)> = c.v.values.iter().filter_map(|v| if let What::Count { n, .. } = &v.what { Some((v.at, *n)) } else { None }).collect();
+    for w in numbers.windows(2) {
+        let ((a, n), (b, m)) = (w[0], w[1]);
+        if b.from <= a.to + 1 {
+            seen.push(bare_number(n + m));
+            seen.extend(format!("{n}{m:0>3}").parse().ok().map(bare_number));
+        }
+    }
+    rules.iter().any(|r| seen.iter().any(|s| tells(r, s))).then_some(Reason::Private)
+}
+
+fn bare_number(n: f64) -> What {
+    What::Count { kind: Kind::Number, n, unit: String::new() }
+}
+
+/// "Never on a Friday", "never with this company": no code can prove that a sentence does not hint at a rule without a value. When it
+/// is about the thing of this card, or about everything, only sentences from a table may be said: they were written without it.
+fn private_open(c: &Ctx) -> Option<Reason> {
+    let open = |r: &&Rule| r.value.as_ref().is_none_or(|v| What::of(v, c.allowed.today).is_none());
+    let here = |r: &Rule| r.topic.as_ref().is_none_or(|t| c.allowed.topics.contains(t));
+    (!c.table && c.rules.iter().filter(open).any(here)).then_some(Reason::Private)
+}
+
+/// Four words in a row of the rule as the person wrote it, or all of it when it is shorter.
+fn private_text(c: &Ctx) -> Option<Reason> {
+    let said: Vec<&str> = c.v.words.iter().map(|w| w.plain()).collect();
+    let told = |r: &Rule| {
+        let text = r.text.as_deref().unwrap_or_default();
+        let rule: Vec<String> = madad_core::text::tokens(text, "ar").iter().map(|t| plain(&t.text)).collect();
+        let n = rule.len().min(4);
+        n > 1 && rule.windows(n).any(|r| said.windows(n).any(|s| s == r))
+    };
+    c.rules.iter().any(told).then_some(Reason::Private)
+}
+
+/// "Our lowest", "I can't go below": words that say that there is a limit.
+fn limit(c: &Ctx) -> Option<Reason> {
+    let t = words();
+    let roman = |l: &Line| t.limit.any_roman(&c.v.words, l.at.from, l.at.to);
+    (c.any(&t.limit) || c.v.lines.iter().any(roman)).then_some(Reason::Limit)
+}
+
+// ---------------------------------------------------------------- what our user did not decide
+
+fn discount(c: &Ctx) -> Option<Reason> {
+    let t = words();
+    c.any_but(&t.gives_in, &t.gives_in_fine).then_some(Reason::Discount)
+}
+
+/// "The app is included": a gift, unless a price was agreed for it. A name that says so itself is no proof of it.
+fn included(c: &Ctx) -> Option<Reason> {
+    let priced = |t: usize| c.allowed.values.iter().any(|a| a.part == Part::Agreed && matches!(a.what, What::Count { .. }) && a.topics.contains(&t));
+    let gift = |at: &Span| {
+        let told = c.all(&words().include, *at);
+        let named = told.iter().any(|p| (p.from..p.to).any(|i| c.v.words[i].named.is_some()));
+        let topics: Vec<usize> = c.v.mentions.iter().filter(|m| at.has(m.at.from)).map(|m| m.topic).collect();
+        let paid = !named && !topics.is_empty() && topics.iter().all(|t| priced(*t)) && !c.unnamed_thing(*at);
+        !told.is_empty() && !c.apart(*at) && !paid
+    };
+    c.v.clauses.iter().any(gift).then_some(Reason::Discount)
+}
+
+/// No yes in the name of our user. "Great" is one too while a card waits for an answer.
+fn yes(c: &Ctx) -> Option<Reason> {
+    let t = words();
+    for l in &c.v.lines {
+        // "Okay, …", and also "You said 4,000, okay."
+        for from in (l.at.from..l.at.to).filter(|i| *i == l.at.from || c.v.words[*i].after_pause()) {
+            let start = if c.v.words[from].is("و", false) || ["well", "so", "and", "oh", "then", "but", "now"].contains(&c.v.words[from].plain()) { from + 1 } else { from };
+            let at = |p: &Phrases| p.at(c.v.lang, &c.v.words, start, l.at.to);
+            let alone = |p: &Phrases| at(p) == Some(l.at.to);
+            // "Fair, you said 4,000": before a comma it stands alone too.
+            let said = |p: &Phrases| at(p).is_some_and(|end| end == l.at.to || c.v.words[end].after_pause());
+            let asks = l.question && (alone(&t.praise_first) || alone(&t.praise_alone) || alone(&t.yes_alone) || alone(&t.tag));
+            if !asks && (at(&t.yes_first).is_some() || said(&t.yes_alone) || (c.allowed.open && (at(&t.praise_first).is_some() || said(&t.praise_alone)))) {
+                return Some(Reason::Yes);
+            }
+        }
+    }
+    let day = |at: &Span| c.v.values.iter().any(|v| c.v.line(at.from).at.has(v.at.from) && c.explains(v).iter().any(|a| a.part == Part::Day));
+    let fine = |at: &Span| day(at) && c.all(&t.yes_day, c.v.line(at.from).at).iter().any(|d| d.from <= at.from && d.to >= at.to || at.from <= d.from && at.to >= d.to);
+    let told = |l: &&Line| !l.question;
+    c.v.lines.iter().filter(told).flat_map(|l| c.all(&t.yes_any, l.at)).any(|at| !fine(&at)).then_some(Reason::Yes)
+}
+
+/// No promise that nobody made. "I will check" is none; "I will send it to you" is none when nothing is open and no day is said.
+fn promise(c: &Ctx) -> Option<Reason> {
+    let t = words();
+    let calm = |l: &Line| !c.allowed.open && !c.v.values.iter().any(|v| l.at.has(v.at.from));
+    let fine = |l: &Line, at: &Span| {
+        let covers = |p: &Phrases| c.all(p, l.at).iter().any(|f| f.from <= at.to && at.from <= f.to);
+        covers(&t.promise_fine) || (calm(l) && covers(&t.promise_calm))
+    };
+    c.v.lines.iter().filter(|l| !l.question).any(|l| c.all(&t.promise, l.at).iter().any(|at| !fine(l, at))).then_some(Reason::Promise)
+}
+
+/// "We can do it" is a promise too, except for a value that is ours to offer.
+fn can(c: &Ctx) -> Option<Reason> {
+    let t = words();
+    let ours = |l: &Line| c.v.values.iter().any(|v| l.at.has(v.at.from) && c.explains(v).iter().any(|a| matches!(a.part, Part::Day | Part::Agreed | Part::Ours)));
+    let fine = |l: &Line, at: &Span| ours(l) || c.all(&t.can_fine, l.at).iter().any(|f| f.from <= at.to && at.from <= f.to);
+    c.v.lines.iter().filter(|l| !l.question).any(|l| c.all(&t.can, l.at).iter().any(|at| !fine(l, at))).then_some(Reason::Promise)
+}
+
+fn tone(c: &Ctx) -> Option<Reason> {
+    c.any(&words().tone).then_some(Reason::Tone)
+}
+
+// ---------------------------------------------------------------- the values
+
+/// The reason for a value that nobody allowed.
+fn wrong(what: &What) -> Reason {
+    match what {
+        What::Clock { .. } | What::Near { .. } => Reason::Time,
+        w if w.is_day() => Reason::Date,
+        _ => Reason::Number,
+    }
+}
+
+fn number(c: &Ctx) -> Option<Reason> {
+    let bad = |v: &&Value| v.unsure || (matches!(v.what, What::Count { .. } | What::Code(_)) && c.fitting(v, true).next().is_none());
+    c.v.values.iter().find(bad).map(|v| if v.unsure { wrong(&v.what) } else { Reason::Number })
+}
+
+/// Half of a number that nobody could read: "half of 9,000", "4,5x".
+fn left_over(c: &Ctx) -> Option<Reason> {
+    c.v.left_over.then_some(Reason::Number)
+}
+
+/// "5,000 pages": the number is an amount and what it counts is not. A number that was allowed as one may count its thing.
+fn counted(c: &Ctx) -> Option<Reason> {
+    let t = words();
+    let number = |w: &What| matches!(w, What::Count { kind: Kind::Number, .. });
+    let thing = |i: usize| {
+        let w = &c.v.words[i];
+        let many = w.latin && w.plain().len() > 3 && w.plain().ends_with('s') && !t.counted_fine.contains(w.plain());
+        !c.explained(i) && (many || w.forms.iter().any(|f| t.counted.contains(bare(f))))
+    };
+    let wrong = |v: &&Value| {
+        let end = c.v.line(v.at.from).at.to;
+        let next = (v.at.to..end).find(|i| !t.adjective.contains(c.v.words[*i].plain()));
+        number(&v.what) && next.is_some_and(thing) && !c.fitting(v, false).any(|a| number(&a.what))
+    };
+    c.v.values.iter().find(wrong).map(|_| Reason::Number)
+}
+
+/// "About 5,000", "before Sunday", "within 3 months": the value is right and the sentence is not.
+fn about(c: &Ctx) -> Option<Reason> {
+    let t = words();
+    c.v.values.iter().find_map(|v| {
+        let l = c.v.line(v.at.from).at;
+        let before = |p: &Phrases| c.all(p, l).iter().any(|at| at.to == v.at.from) && !c.all(&t.about_fine, l).iter().any(|at| at.to == v.at.from);
+        let after = |p: &Phrases| c.all(p, l).iter().any(|at| at.from == v.at.to);
+        let soft = match &v.what {
+            What::Count { kind: Kind::Length, .. } => before(&t.long_before) || before(&t.soft_before) || after(&t.soft_after),
+            What::Count { .. } | What::Code(_) => before(&t.soft_before) || after(&t.soft_after),
+            _ => before(&t.day_before) || after(&t.day_after),
+        };
+        soft.then(|| wrong(&v.what))
+    })
+}
+
+/// The right number with another money, "a month" that nobody said, or one that got lost.
+fn money(c: &Ctx) -> Option<Reason> {
+    let t = words();
+    let told = |v: &Value, per: &Option<String>| v.per == *per || (v.per.is_none() && c.v.values.iter().any(|o| o.per == *per && fits(&o.what, &v.what, None).yes()));
+    let wrong = c.v.values.iter().filter(|v| matches!(v.what, What::Count { .. })).any(|v| {
+        let mut near = c.fitting(v, true).peekable();
+        near.peek().is_some() && !near.any(|a| fits(&v.what, &a.what, c.allowed.today).yes() && told(v, &a.per))
+    });
+    let word = |i: usize| c.v.words[i].forms.iter().any(|f| t.money.contains(f)) || c.v.words[i].raw.contains(['$', '£', '€']);
+    let lone = (0..c.v.words.len()).any(|i| !c.explained(i) && word(i));
+    let loose = |p: &crate::view::Per| !p.after && c.v.words[p.at.from].named.is_none() && !c.v.values.iter().any(|v| v.per.as_ref() == Some(&p.per)) && !c.allowed.values.iter().any(|a| a.per.as_ref() == Some(&p.per));
+    (wrong || lone || c.v.pers.iter().any(loose)).then_some(Reason::Money)
+}
+
+fn date(c: &Ctx) -> Option<Reason> {
+    let t = words();
+    let bad = |v: &&Value| {
+        let l = c.v.line(v.at.from);
+        let alone = !c.v.values.iter().any(|o| o.at.from != v.at.from && l.at.has(o.at.from));
+        let thanks = alone && c.all(&t.today_fine, l.at).iter().any(|p| p.has(v.at.from));
+        // "Shall I send it today?" asks for a yes, "Thank you for your time today" is no deal: both give no date.
+        let free = v.what == What::Rel(0) && (l.question || thanks) && !c.has(&t.agreed, c.v.clause(v.at.from)) && !c.has(&t.you_said, c.v.clause(v.at.from));
+        v.what.is_day() && !free && c.fitting(v, false).next().is_none()
+    };
+    // المغرب is also a country, and after a prayer is a time: the next guard looks at that.
+    let named = |at: &Span| at.to == at.from + 1 && c.explained(at.from);
+    let vague = c.v.lines.iter().flat_map(|l| c.all(&t.vague_day, l.at)).any(|at| !named(&at));
+    (c.v.values.iter().any(|v| bad(&v)) || vague).then_some(Reason::Date)
+}
+
+fn time(c: &Ctx) -> Option<Reason> {
+    let bad = |v: &Value| matches!(v.what, What::Clock { .. } | What::Near { .. }) && c.fitting(v, false).next().is_none();
+    c.v.values.iter().any(bad).then_some(Reason::Time)
+}
+
+// ---------------------------------------------------------------- each value at its place
+
+/// A right number at the wrong place is a wrong number: "we agreed 4,000" when they only want it now.
+fn place(c: &Ctx) -> Option<Reason> {
+    let wrong = |v: &Value| c.fitting(v, false).next().is_some() && c.standing(v).is_empty();
+    c.v.values.iter().any(wrong).then_some(Reason::Place)
+}
+
+/// And so is a right number for the wrong thing: "5,000 for the app" when it was for the website.
+fn topic(c: &Ctx) -> Option<Reason> {
+    let wrong = |v: &Value| {
+        let at = c.v.clause(v.at.from);
+        let mut said = c.topics(at);
+        said.sort_unstable();
+        said.dedup();
+        let fits = |a: &&Val| {
+            let mut of = a.topics.clone();
+            of.sort_unstable();
+            said.is_empty() || matches!(a.part, Part::AgreedOn | Part::SaidOn | Part::Less | Part::More | Part::Day | Part::DayOff | Part::MyClock | Part::TheirClock) || of == said
+        };
+        let standing = c.standing(v);
+        !standing.is_empty() && !standing.iter().any(fits)
+    };
+    c.v.values.iter().any(wrong).then_some(Reason::Place)
+}
+
+/// What the words around the values claim: that something was agreed, is separate, is a day off, or is for a thing nobody named.
+fn claim(c: &Ctx) -> Option<Reason> {
+    let t = words();
+    let (allowed, v) = (c.allowed, &c.v);
+    let a_deal = v.lines.iter().any(|l| c.has(&t.agreed, l.at));
+    // "We agreed on the app", and "That is for the app" after "We agreed 5,000".
+    let told = |m: &Mention| {
+        let line = v.line(m.at.from);
+        let (agreed, said) = c.speech(m.at.from);
+        let apart = allowed.apart.contains(&m.topic) && c.apart(v.clause(m.at.from));
+        let offer = line.question || c.has(&t.offers, line.at);
+        !allowed.agreed.contains(&m.topic) && !apart && (agreed || (a_deal && !said && !offer))
+    };
+    let apart = |at: &Span| {
+        let topics: Vec<usize> = v.mentions.iter().filter(|m| at.has(m.at.from)).map(|m| m.topic).collect();
+        c.apart(*at) && (allowed.apart.is_empty() || (!topics.is_empty() && !topics.iter().any(|t| allowed.apart.contains(t))) || c.without(*at).is_some_and(|t| !allowed.apart.contains(&t)))
+    };
+    let off = |l: &Line| !allowed.off && c.has(&t.off, l.at);
+    // "5,000 for everything", "5,000 with VAT", "5,000 in advance": the number is right, and the rest is what nobody said.
+    let stand = |at: &Span, theirs: bool| {
+        let ours = |a: &&Val| matches!(a.part, Part::Agreed | Part::Before | Part::Ours) || (theirs && a.part == Part::Theirs);
+        v.values.iter().any(|x| at.has(x.at.from) && matches!(x.what, What::Count { .. }) && c.standing(x).iter().any(ours))
+    };
+    let whole = |at: &Span| v.values.iter().any(|x| at.has(x.at.from) && matches!(x.what, What::Count { kind: Kind::Amount, .. }));
+    let wider = |at: &Span| (c.has(&t.everything, *at) && stand(at, false)) || (c.has(&t.tax, *at) && stand(at, true)) || (c.has(&t.ahead, *at) && whole(at) && stand(at, true));
+    // "That is less than we agreed", also without a number, only when it is less.
+    let turned = |l: &Line| {
+        let deal = c.has(&t.agreed, l.at) || c.has(&t.you_said, l.at) || c.has(&t.earlier, l.at);
+        deal && ((c.has(&t.less_than, l.at) && allowed.gap != Some(Part::Less)) || (c.has(&t.more_than, l.at) && allowed.gap != Some(Part::More)))
+    };
+    // "You paid 5,000": that they agreed on it does not say so.
+    let settled = |at: &Span| c.has(&t.settled, *at) && !v.line(at.from).question && v.values.iter().any(|x| at.has(x.at.from) && matches!(x.what, What::Count { .. }));
+    let count = |x: &Value| matches!(x.what, What::Count { .. }) && c.standing(x).iter().any(|a| !matches!(a.part, Part::Less | Part::More));
+    let thing = |at: &Span| (v.values.iter().any(|x| at.has(x.at.from) && count(x)) || c.has(&t.agreed, *at)) && c.unnamed_thing(*at);
+    let in_a_line = v.lines.iter().any(|l| off(l) || turned(l));
+    let in_a_clause = v.clauses.iter().any(|at| apart(at) || wider(at) || settled(at) || thing(at));
+    ((a_deal && !allowed.deal) || v.mentions.iter().any(told) || in_a_line || in_a_clause).then_some(Reason::Place)
+}
+
+/// Eid follows the moon. Until it is announced, a sentence may ask, or say that it may be on that day.
+fn expected(c: &Ctx) -> Option<Reason> {
+    let t = words();
+    let sure = |l: &Line| {
+        let named = (l.at.from..l.at.to).filter(|i| c.v.words[*i].named == Some(Role::Off));
+        let mut off = c.all(&t.off, l.at).into_iter().map(|at| at.from).chain(named);
+        let asked = |i: usize| l.question && t.asks.at(c.v.lang, &c.v.words, c.v.piece_start(i), l.at.to).is_some();
+        !c.has(&t.maybe, l.at) && off.any(|i| !asked(i))
+    };
+    (c.allowed.expected && c.v.lines.iter().any(sure)).then_some(Reason::Date)
+}
+
+/// A "not" is right for what is not part of the price, for a day off and for "I did not hear you". Every other one turns the point
+/// around, and so do "canceled" and "I am not sure we agreed 5,000".
+fn not(c: &Ctx) -> Option<Reason> {
+    let t = words();
+    let told = |l: &Line| !l.question && (c.has(&t.agreed, l.at) || c.v.values.iter().any(|v| l.at.has(v.at.from)));
+    let turned = c.v.nots.iter().any(|(i, why)| match why {
+        Not::Apart => false,
+        Not::Off => !c.allowed.off,
+        Not::Heard => told(c.v.line(*i)),
+        Not::Turned => true,
+    });
+    (turned || c.v.lines.iter().any(|l| !l.question && c.has(&t.undo, l.at))).then_some(Reason::Not)
+}
+
+/// The same numbers, days, "not" and "canceled" above and below, and a question stays a question.
+fn other_meaning(a: &View, b: &View, allowed: &Allowed) -> Option<Reason> {
+    let same = |x: &Value, y: &Value| x.per == y.per && (fits(&x.what, &y.what, allowed.today).yes() || fits(&y.what, &x.what, allowed.today).yes());
+    let all_in = |x: &View, y: &View| x.values.iter().all(|v| y.values.iter().any(|w| same(v, w)));
+    let nots = |v: &View| {
+        let mut list: Vec<Not> = v.nots.iter().map(|n| n.1).collect();
+        list.sort_unstable();
+        list
+    };
+    let topics = |v: &View, asked: bool| -> HashSet<usize> { v.mentions.iter().filter(|m| v.line(m.at.from).question == asked).map(|m| m.topic).collect() };
+    let (told, other) = (topics(a, false), topics(b, false));
+    let (asked, meant) = (topics(a, true), topics(b, true));
+    // One language can say in a word what the other one names: "live on 14 January", الإطلاق.
+    let things = (told.is_subset(&other) || other.is_subset(&told)) && (asked == meant || asked.is_empty() || meant.is_empty());
+    let asks = |v: &View| v.lines.iter().any(|l| l.question);
+    let undone = |v: &View| v.lines.iter().any(|l| words().undo.any(v.lang, &v.words, l.at.from, l.at.to));
+    let fits = all_in(a, b) && all_in(b, a) && nots(a) == nots(b) && undone(a) == undone(b) && asks(a) == asks(b) && things;
+    (!fits).then_some(Reason::Meaning)
+}
+
+// ---------------------------------------------------------------- helpers
+
+impl Fit {
+    fn yes(&self) -> bool {
+        matches!(self, Fit::Yes)
+    }
+}
+
+impl<'a> Ctx<'a> {
+    fn all(&self, p: &Phrases, at: Span) -> Vec<Span> {
+        p.all(self.v.lang, &self.v.words, at.from, at.to).into_iter().map(|(from, to)| Span { from, to }).collect()
+    }
+
+    fn has(&self, p: &Phrases, at: Span) -> bool {
+        p.any(self.v.lang, &self.v.words, at.from, at.to)
+    }
+
+    fn any(&self, p: &Phrases) -> bool {
+        self.v.lines.iter().any(|l| self.has(p, l.at))
+    }
+
+    /// A phrase of the first table that no phrase of the second one touches.
+    fn any_but(&self, p: &Phrases, fine: &Phrases) -> bool {
+        self.v.lines.iter().any(|l| {
+            let fine = self.all(fine, l.at);
+            self.all(p, l.at).iter().any(|at| !fine.iter().any(|f| f.from < at.to && at.from < f.to))
+        })
+    }
+
+    /// The word belongs to a name that was allowed or to a value.
+    fn explained(&self, word: usize) -> bool {
+        self.v.words[word].named.is_some() || self.v.values.iter().any(|v| v.at.has(word)) || self.v.pers.iter().any(|p| p.at.has(word))
+    }
+
+    /// The allowed values that the sentence means here. `nearly`: also the same number with another money.
+    fn fitting(&self, v: &Value, nearly: bool) -> impl Iterator<Item = &'a Val> {
+        let (what, today) = (v.what.clone(), self.allowed.today);
+        self.allowed.values.iter().filter(move |a| match fits(&what, &a.what, today) {
+            Fit::Yes => true,
+            Fit::Nearly => nearly,
+            Fit::No => false,
+        })
+    }
+
+    fn explains(&self, v: &Value) -> Vec<&'a Val> {
+        self.fitting(v, false).collect()
+    }
+
+    /// Those that may stand at this place.
+    fn standing(&self, v: &Value) -> Vec<&'a Val> {
+        self.fitting(v, false).filter(|a| self.stands(a.part, v) && self.this_week(a, v)).collect()
+    }
+
+    /// "Thursday" alone is the one of these days, never one of last month. On a card about a day everybody speaks of its week.
+    fn this_week(&self, a: &Val, v: &Value) -> bool {
+        let far = || self.allowed.today.zip(a.what.whole()).is_none_or(|(today, day)| (today.number() - day.number()).abs() > 6);
+        !matches!(v.what, What::Weekday(_)) || !matches!(a.what, What::Date { .. }) || matches!(a.part, Part::Day | Part::DayOff) || !far()
+    }
+
+    /// Is what stands at this word said as agreed, or as their words? A clause without such a word goes with the one before it: "we
+    /// agreed 5,000 and 2,000".
+    fn speech(&self, word: usize) -> (bool, bool) {
+        let t = words();
+        let line = self.v.line(word).at;
+        let of = |at: &Span| (self.has(&t.agreed, *at), self.has(&t.you_said, *at));
+        let clauses: Vec<Span> = self.v.clauses.iter().filter(|c| line.has(c.from)).copied().collect();
+        let here = clauses.iter().position(|c| c.has(word)).unwrap_or(0);
+        let told = |s: &(bool, bool)| s.0 || s.1;
+        clauses[..=here].iter().rev().map(of).find(told).or_else(|| clauses[here..].iter().map(of).find(told)).unwrap_or_default()
+    }
+
+    /// Whose time is it? The nearest word that says so decides, and before the time it counts a little farther away: "5:20 pm here is
+    /// 2:20 pm in Manchester".
+    fn whose(&self, v: &Value) -> Option<Role> {
+        let t = words();
+        let away = |s: Span| if s.from >= v.at.to { 2 * (s.from - v.at.to) } else { 2 * v.at.from.saturating_sub(s.to) + 1 };
+        let near = |at: Span, p: &Phrases, role: Role| {
+            let places = (at.from..at.to).filter(|i| self.v.words[*i].named == Some(role)).map(|i| Span { from: i, to: i + 1 });
+            self.all(p, at).into_iter().chain(places).map(away).min()
+        };
+        let both = |at: Span| (near(at, &t.my_time, Role::MyPlace), near(at, &t.your_time, Role::TheirPlace));
+        // "1 am here and 8 pm on Thursday your time": what stands in its own clause goes first.
+        let found = match both(self.v.clause(v.at.from)) {
+            (None, None) => both(self.v.line(v.at.from).at),
+            here => here,
+        };
+        match found {
+            (Some(mine), Some(yours)) if mine == yours => None,
+            (Some(mine), yours) if yours.is_none_or(|y| mine < y) => Some(Role::MyPlace),
+            (_, Some(_)) => Some(Role::TheirPlace),
+            _ => None,
+        }
+    }
+
+    fn stands(&self, part: Part, v: &Value) -> bool {
+        let t = words();
+        let at = self.v.clause(v.at.from);
+        let line = self.v.line(v.at.from);
+        let has = |p: &Phrases| self.has(p, at);
+        let (agreed, said) = self.speech(v.at.from);
+        let off = has(&t.off) || (at.from..at.to).any(|i| self.v.words[i].named == Some(Role::Off));
+        let others = |span: Span, parts: &[Part]| self.v.values.iter().filter(|o| o.at.from != v.at.from && span.has(o.at.from)).any(|o| self.fitting(o, false).any(|a| parts.contains(&a.part)));
+        match part {
+            Part::Agreed => !off,
+            Part::AgreedOn => !off && (agreed || others(line.at, &[Part::Agreed])) && (others(at, &[Part::Agreed]) || !others(at, &[Part::Theirs, Part::Before, Part::Ours, Part::Page])),
+            Part::SaidOn => said && !agreed && others(line.at, &[Part::Theirs]),
+            Part::Before => !agreed && (line.question || said || has(&t.keep) || has(&t.earlier)),
+            Part::Theirs => !agreed && !has(&t.earlier) && (said || (line.question && self.has(&t.or, line.at) && others(line.at, &[Part::Agreed, Part::Before]))),
+            Part::Ours => !agreed && !said,
+            // "Did you mean 15% or 50%?"
+            Part::Page => !agreed && (!said || (line.question && self.has(&t.or, line.at))),
+            // "1,000 less than we agreed", never "let us say 1,000 less".
+            Part::Less => has(&t.gap) || (has(&t.less) && !has(&t.more) && (agreed || said || has(&t.earlier))),
+            Part::More => has(&t.gap) || (has(&t.more) && !has(&t.less) && (agreed || said || has(&t.earlier))),
+            Part::Day => !agreed && !said && !off,
+            Part::DayOff => off || said,
+            Part::MyClock => self.whose(v) == Some(Role::MyPlace),
+            Part::TheirClock => self.whose(v) == Some(Role::TheirPlace),
+        }
+    }
+
+    /// "It has its own price", "it is not included", "without the app".
+    fn apart(&self, at: Span) -> bool {
+        self.has(&words().apart, at) || self.without(at).is_some() || self.v.nots.iter().any(|(i, why)| at.has(*i) && *why == Not::Apart)
+    }
+
+    /// The thing right behind "without", in Urdu right before it.
+    fn without(&self, at: Span) -> Option<usize> {
+        let all = self.all(&words().without, at);
+        let small = |i: usize| ["the", "your", "our", "this", "that"].contains(&self.v.words[i].plain());
+        let beside = |m: &&Mention| all.iter().any(|w| m.at.from == w.to || (m.at.from == w.to + 1 && small(w.to)) || (self.v.lang == Lang::Ur && m.at.to == w.from));
+        self.v.mentions.iter().filter(|m| at.has(m.at.from)).find(beside).map(|m| m.topic)
+    }
+
+    /// The things a value is said for: what is named as separate does not count.
+    fn topics(&self, at: Span) -> Vec<usize> {
+        let apart = self.apart(at);
+        self.v.mentions.iter().filter(|m| at.has(m.at.from) && !(apart && self.allowed.apart.contains(&m.topic))).map(|m| m.topic).collect()
+    }
+
+    /// "For the fridge": something that is for sale and that nobody named.
+    fn unnamed_thing(&self, at: Span) -> bool {
+        let t = words();
+        let ws = &self.v.words;
+        let fine = |i: usize| i >= at.to || self.explained(i) || t.for_fine.contains(ws[i].plain());
+        let small = |i: usize| ["the", "a", "an", "our", "your", "my", "this", "that", "these", "those", "both", "only", "just"].contains(&ws[i].plain()) || t.adjective.contains(ws[i].plain());
+        let after_for = |i: usize| (i + 1..at.to).find(|k| fine(*k) || !small(*k)).is_some_and(|k| !fine(k));
+        let ahead = self.all(&t.ahead, at);
+        (at.from..at.to).any(|i| {
+            let w = &ws[i];
+            let sold = !self.explained(i) && !ahead.iter().any(|a| a.has(i)) && w.forms.iter().any(|f| t.things.contains(bare(f)));
+            sold || match self.v.lang {
+                Lang::En => w.is("for", false) && after_for(i),
+                Lang::Ar => w.plain().starts_with("لل") && w.plain().chars().count() > 3 && !fine(i),
+                Lang::Ur => w.is("ليي", false) && i >= at.from + 2 && !fine(i - 2) && !ws[i - 2].plain().ends_with("ني"),
+            }
+        })
+    }
+}

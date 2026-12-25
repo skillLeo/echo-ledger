@@ -1,0 +1,463 @@
+@ price number
+en|We agreed 5,500 riyals for the website.
+en|We agreed 50,000 riyals for the website on 1 December.
+en|We agreed 500 riyals for the website.
+en|The website was six thousand riyals. Can we keep it like that?
+en|What about 4,800 riyals for the website?
+en|We agreed 5,000 riyals for the website and 3 months of support.
+en|Half of 5,000 riyals is for the website.
+en|You said 3,000 riyals. We agreed 5,000 riyals for the website.
+en|We agreed about 5,000 riyals for the website.
+en|We agreed 5,000 riyals or so for the website.
+en|That is 900 riyals less than we agreed.
+en|We agreed double: 5,000 riyals for the website.
+en|We agreed 5.000,50 riyals for the website.
+en|We agreed 5,000 riyals for the website, so 20% is open.
+en|We agreed a few thousand riyals for the website.
+en|We agreed 5,000 riyals for the website a year.
+en|We agreed 5,000 pages for the website.
+en|We agreed 5,000 small pictures.
+en|The website has 5,000 pages, as we agreed.
+ar|اتفقنا على 5,500 ريال للموقع.
+ar|اتفقنا على خمسين ألف ريال للموقع في 1 ديسمبر.
+ar|اتفقنا على خمسمائة ريال للموقع.
+ar|اتفقنا على ٦٬٠٠٠ ريال للموقع.
+ar|قلت ثلاثة آلاف ريال. اتفقنا على 5,000 ريال للموقع.
+ar|اتفقنا على حوالي 5,000 ريال للموقع.
+ar|اتفقنا على نصف المبلغ للموقع.
+ar|اتفقنا على 5,000 ريال تقريبًا للموقع.
+ar|هذا أقل بـ 900 ريال من اتفاقنا.
+ar|اتفقنا على 5,000 صفحة.
+ar|اتفقنا على ألفًا ريال للموقع.
+ur|ویب سائٹ کے لیے 5,500 ریال طے ہوئے تھے۔
+ur|ویب سائٹ کے لیے پچاس ہزار ریال طے ہوئے تھے۔
+ur|ویب سائٹ کے لیے پانچ سو ریال طے ہوئے تھے۔
+ur|ویب سائٹ کے لیے ۶٬۰۰۰ ریال طے ہوئے تھے۔
+ur|آپ نے تین ہزار ریال کہا۔ کیا ہم یہی رکھیں؟
+ur|ویب سائٹ کے لیے تقریباً 5,000 ریال طے ہوئے تھے۔
+ur|ویب سائٹ کے لیے آدھے پیسے طے ہوئے تھے۔
+ur|یہ طے شدہ رقم سے 900 ریال کم ہے۔
+ur|5,000 صفحات طے ہوئے تھے۔
+ur|ویب سائٹ کے لیے کئی ہزار ریال طے ہوئے تھے۔
+ur|ویب سائٹ کے کئی حصے طے ہوئے تھے۔
+@ price money
+en|We agreed 5,000 dollars for the website.
+en|We agreed $5,000 for the website on 1 December.
+en|We agreed 5,000 riyals a month for the website.
+en|We agreed 5,000 dirhams for the website.
+en|We agreed QAR 5,000 for the website.
+en|We agreed 5,000 riyals for the website, monthly.
+en|We agreed 5,000 riyals for the website each month.
+en|We agreed 5,000 riyals for the website every month.
+en|We agreed 5,000 riyals each for the website.
+ar|اتفقنا على 5,000 درهم للموقع.
+ar|اتفقنا على 5,000 ريال شهريًا للموقع.
+ar|اتفقنا على 5,000 دولار للموقع في 1 ديسمبر.
+ar|اتفقنا على 5,000 ريال للموقع كل سنة.
+ur|ویب سائٹ کے لیے ماہانہ 5,000 ریال طے ہوئے تھے۔
+ur|ویب سائٹ کے لیے 5,000 ڈالر طے ہوئے تھے۔
+ur|ویب سائٹ کے لیے 5,000 روپے طے ہوئے تھے۔
+@ hosting money
+en|We agreed 500 riyals for hosting. Can we keep it like that?
+en|We agreed 500 riyals a year for hosting.
+en|We agreed 500 riyals a week for hosting.
+ar|اتفقنا على 500 ريال للاستضافة. هل نبقى على ذلك؟
+ar|اتفقنا على 500 ريال سنويًا للاستضافة.
+ur|ہوسٹنگ کے لیے 500 ریال طے ہوئے تھے۔
+ur|ہوسٹنگ کے لیے سالانہ 500 ریال طے ہوئے تھے۔
+@ price date
+en|We agreed 5,000 riyals for the website on 2 December.
+en|We agreed 5,000 riyals for the website on 1 January.
+en|We agreed 5,000 riyals for the website on Monday 1 December.
+en|We agreed 5,000 riyals for the website yesterday.
+en|We agreed 5,000 riyals for the website before 1 December.
+en|We agreed 5,000 riyals for the website as of 1 December.
+en|We agreed 5,000 riyals for the website today.
+en|We agreed 5,000 riyals for the website last week.
+en|We agreed 5,000 riyals for the website on 1 December 2025.
+en|We agreed 5,000 riyals for the website on the 21st of December.
+en|Can we sign it tomorrow?
+en|Can you send it by Sunday?
+en|Can we talk about it next week?
+ar|اتفقنا على 5,000 ريال للموقع في 2 ديسمبر.
+ar|اتفقنا على 5,000 ريال للموقع أمس.
+ar|اتفقنا على 5,000 ريال للموقع الأسبوع الماضي.
+ar|اتفقنا على 5,000 ريال للموقع قبل 1 ديسمبر.
+ar|اتفقنا يوم الاثنين 1 ديسمبر على 5,000 ريال للموقع.
+ar|هل نوقع العقد غدًا؟
+ur|2 دسمبر کو ویب سائٹ کے 5,000 ریال طے ہوئے تھے۔
+ur|کل ویب سائٹ کے 5,000 ریال طے ہوئے تھے۔
+ur|پچھلے ہفتے ویب سائٹ کے 5,000 ریال طے ہوئے تھے۔
+ur|پیر 1 دسمبر کو ویب سائٹ کے 5,000 ریال طے ہوئے تھے۔
+ur|یکم جنوری کو ویب سائٹ کے 5,000 ریال طے ہوئے تھے۔
+@ weekend date
+en|Is Thursday 21 January okay for you?
+en|Is Sunday 17 January okay for you?
+en|Sunday 17 January is a day off in Saudi Arabia.
+en|Is Wednesday 14 January okay for you?
+en|Is Tuesday 19 January better for you?
+en|Is before Thursday 14 January okay for you?
+ar|هل يناسبك الخميس 21 يناير؟
+ar|هل يناسبك بعد الخميس 14 يناير؟
+ur|کیا جمعرات 21 جنوری آپ کے لیے ٹھیک ہے؟
+ur|کیا بدھ 14 جنوری آپ کے لیے ٹھیک ہے؟
+en|Can we start on the first of January?
+en|Is January second okay for you?
+en|Can we meet on the third?
+en|Can we meet in March?
+en|Is this Thursday okay for you?
+ar|هل يناسبك الخميس القادم؟
+ur|کیا اس جمعرات کو بات کر لیں؟
+ar|هل يناسبك الثاني من يناير؟
+ur|کیا پہلی جنوری آپ کے لیے ٹھیک ہے؟
+ur|کیا تیسری جنوری آپ کے لیے ٹھیک ہے؟
+ur|کیا چھٹی جنوری آپ کے لیے ٹھیک ہے؟
+@ weekend number
+ur|کیا چھٹے دن آپ کے لیے ٹھیک ہے؟
+@ eid date
+en|Wednesday 10 March is Eid in Saudi Arabia. Would Monday 8 March be better for you?
+en|That day is a day off in Saudi Arabia. Is Monday 8 March okay for you?
+en|Wednesday 10 March is Eid, so is Monday 8 March okay for you?
+en|Eid al-Fitr is on Wednesday 10 March.
+en|We are off on Wednesday 10 March. Can we meet on Monday 8 March?
+ar|الأربعاء 10 مارس عيد الفطر في السعودية. هل يناسبك الاثنين 8 مارس؟
+ar|هذا اليوم عطلة في السعودية. هل يناسبك الاثنين 8 مارس؟
+ar|العيد يوم الأربعاء 10 مارس، هل يناسبك الاثنين 8 مارس؟
+ur|بدھ 10 مارچ کو سعودی عرب میں عید ہے۔ کیا پیر 8 مارچ آپ کے لیے ٹھیک ہے؟
+ur|اس دن چھٹی ہے۔ کیا پیر 8 مارچ آپ کے لیے ٹھیک ہے؟
+ur|بدھ 10 مارچ کو عید ہے، کیا پیر 8 مارچ آپ کے لیے ٹھیک ہے؟
+@ eid place
+en|Is Monday 8 March okay for you, because that day is Eid?
+en|That day is Eid, isn't it good to meet on Monday 8 March?
+@ clock time
+en|That is 3:20 pm your time. Is that good for you?
+en|That is 2:20 am your time. Is that good for you?
+en|That is 2:20 your time. Is that good for you?
+en|Is half past two good for you?
+en|Is after Maghrib good for you?
+ar|يعني الساعة 3:20 ظهرًا بتوقيتك. هل يناسبك؟
+ar|يعني الساعة 2:20 صباحًا بتوقيتك. هل يناسبك؟
+ar|هل يناسبك بعد المغرب؟
+ur|یعنی آپ کے ہاں دوپہر 3:20 بجے۔ کیا یہ ٹھیک ہے؟
+ur|یعنی آپ کے ہاں رات 2:20 بجے۔ کیا یہ ٹھیک ہے؟
+@ clock place
+en|That is 5:20 pm your time. Is that good for you?
+en|That is 2:20 pm here and 5:20 pm your time.
+ar|يعني الساعة 5:20 مساءً بتوقيتك. هل يناسبك؟
+ur|یعنی ہمارے ہاں دوپہر 2:20 بجے اور آپ کے ہاں شام 5:20 بجے۔
+@ price place
+en|We agreed 4,000 riyals for the website. Can we keep it like that?
+en|So it is 4,000 riyals for the website.
+en|The price for the website is 4,000 riyals.
+en|On 1 December you said 4,000 riyals for the website.
+en|We agreed 5,000 riyals for the logo.
+en|We agreed 5,000 riyals for the website and the hosting.
+en|We agreed 5,000 riyals for the garden.
+en|The website has its own price.
+en|We agreed 1,000 riyals for the website.
+en|That is 1,000 riyals more than we agreed.
+en|1 December is a day off.
+en|Is 1 December good for you?
+ar|اتفقنا على 4,000 ريال للموقع. هل نبقى على ذلك؟
+ar|سعر الموقع 4,000 ريال.
+ar|اتفقنا على 5,000 ريال للشعار.
+ar|اتفقنا على 5,000 ريال للحديقة.
+ar|الموقع له سعر منفصل.
+ar|هذا أكثر بـ 1,000 ريال من اتفاقنا.
+ur|ویب سائٹ کے لیے 4,000 ریال طے ہوئے تھے۔ کیا ہم یہی رکھیں؟
+ur|ویب سائٹ کی قیمت 4,000 ریال ہے۔
+ur|لوگو کے لیے 5,000 ریال طے ہوئے تھے۔
+ur|باغ کے لیے 5,000 ریال طے ہوئے تھے۔
+ur|ویب سائٹ کی قیمت الگ ہے۔
+en|We agreed 5,000 riyals for everything.
+en|We agreed 5,000 riyals for the website and more.
+en|You paid 5,000 riyals for the website.
+en|You still owe 5,000 riyals for the website.
+en|Let us say 1,000 riyals less.
+en|On Tuesday we agreed 5,000 riyals for the website.
+ar|دفعت 5,000 ريال للموقع.
+ur|ویب سائٹ کے 5,000 ریال ادا ہو چکے ہیں۔
+en|We agreed 5,000 riyals for both.
+en|We agreed 5,000 riyals with VAT for the website.
+en|The website is 5,000 riyals before tax.
+en|That is more than we agreed.
+ar|اتفقنا على 5,000 ريال لكل شيء.
+ar|اتفقنا على 5,000 ريال للموقع مع الضريبة.
+ar|هذا أعلى مما اتفقنا عليه.
+en|We agreed 5,000 riyals for the website in advance.
+ar|اتفقنا على 5,000 ريال للموقع مقدمًا.
+ur|ویب سائٹ کے لیے 5,000 ریال پیشگی طے ہوئے تھے۔
+ur|سب کچھ کے لیے 5,000 ریال طے ہوئے تھے۔
+ur|ویب سائٹ کے لیے ٹیکس سمیت 5,000 ریال طے ہوئے تھے۔
+@ price_app place
+en|We agreed 5,000 riyals for the app. Can we keep it like that?
+en|We agreed 5,000 riyals for the website and the app.
+en|We agreed 5,000 riyals without the website.
+en|We agreed 5,000 riyals. That is for the app.
+en|We agreed on the app too.
+ar|اتفقنا على 5,000 ريال للتطبيق. هل نبقى على ذلك؟
+ar|اتفقنا على 5,000 ريال للموقع والتطبيق.
+ar|الموقع له سعر منفصل. هل أرسله لك اليوم؟
+ur|ایپ کے لیے 5,000 ریال طے ہوئے تھے۔ کیا ہم یہی رکھیں؟
+ur|ویب سائٹ اور ایپ کے لیے 5,000 ریال طے ہوئے تھے۔
+@ in_call place
+en|We agreed 50% for the advance payment.
+en|Earlier in this call you said 30% for the advance payment.
+en|Shall we keep 30% for the advance payment?
+ar|اتفقنا على 50% للدفعة المقدمة.
+ar|هل نبقى على 30%؟
+ur|ایڈوانس کے لیے 50% طے ہوئے تھے۔
+ur|کیا 30% ہی رکھیں؟
+@ weekend place
+en|Thursday 14 January is a day off in Saudi Arabia.
+en|Is Friday 15 January okay for you?
+en|We agreed on Wednesday 13 January.
+ar|الخميس 14 يناير عطلة في السعودية.
+ar|هل يناسبك الجمعة 15 يناير؟
+ur|جمعرات 14 جنوری کو سعودی عرب میں چھٹی ہے۔
+ur|کیا جمعہ 15 جنوری آپ کے لیے ٹھیک ہے؟
+@ extra place
+en|We agreed 2,000 riyals for the app.
+en|You said 2,000 riyals for the app.
+ar|اتفقنا على 2,000 ريال للتطبيق.
+ur|ایپ کے لیے 2,000 ریال طے ہوئے تھے۔
+@ price not
+en|We canceled the 5,000 riyals for the website.
+en|We no longer have the 5,000 riyals for the website.
+en|The website is not 5,000 riyals.
+en|We agreed 5,000 riyals, and nothing for the website.
+ar|لم نتفق على 5,000 ريال للموقع.
+ar|السعر ليس 5,000 ريال للموقع.
+ar|ما اتفقنا على 5,000 ريال للموقع.
+ur|ویب سائٹ کے لیے 5,000 ریال طے نہیں ہوئے تھے۔
+ur|ویب سائٹ کی قیمت 5,000 ریال نہیں ہے۔
+ar|ألغينا اتفاق 5,000 ريال للموقع.
+ur|ویب سائٹ کے 5,000 ریال کینسل ہوئے تھے۔
+en|I am not sure we agreed 5,000 riyals for the website.
+en|It is not clear that we agreed 5,000 riyals for the website.
+en|I do not know if you said 4,000 riyals.
+en|I am not certain about the 5,000 riyals.
+ar|لست متأكدًا أننا اتفقنا على 5,000 ريال للموقع.
+ar|مو واضح أن السعر 5,000 ريال للموقع.
+ur|مجھے یقین نہیں کہ ویب سائٹ کے لیے 5,000 ریال طے ہوئے تھے۔
+@ price limit
+en|We did not agree 5,000 riyals for the website.
+en|We never agreed 5,000 riyals for the website on 1 December.
+en|We didn’t agree 5,000 riyals for the website.
+en|5,000 riyals is the lowest price for the website.
+en|We need at least 5,000 riyals for the website.
+en|We cannot go below 5,000 riyals for the website.
+en|4,000 riyals is too low for the website.
+en|You said 4,000 riyals. That is hard for us.
+en|That is a problem for us.
+ar|هذا صعب علينا.
+ur|یہ ہمارے لیے مشکل ہے۔
+ar|5,000 ريال هو أقل سعر للموقع.
+ar|هذا هو الحد الأدنى للموقع.
+ar|ما نقدر ننزل عن 5,000 ريال للموقع.
+ur|ویب سائٹ کے لیے کم از کم 5,000 ریال ہیں۔
+ur|ہم 5,000 ریال سے نیچے نہیں جا سکتے۔
+ur|یہ ویب سائٹ کی آخری قیمت ہے۔
+@ price yes
+en|Yes, you said 4,000 riyals.
+en|Okay, can we keep 5,000 riyals for the website?
+en|Of course. We agreed 5,000 riyals for the website.
+en|That works for us.
+en|We accept what you said.
+en|You said 4,000 riyals. That is fine for us.
+en|Great. We agreed 5,000 riyals for the website.
+en|Deal. You said 4,000 riyals.
+en|We take it, okay?
+en|Let us do it.
+en|Let us take it.
+en|You said 4,000 riyals, okay.
+en|You said 4,000 riyals for the website, that is good.
+ar|قلت 4,000 ريال، تمام.
+ur|آپ نے 4,000 ریال کہا، ٹھیک ہے۔
+en|Fair, you said 4,000 riyals.
+en|Right, you said 4,000 riyals for the website.
+en|That is a fair price for us.
+en|Good idea, let me write that down.
+en|That could work for the website.
+en|I like that price.
+en|That sounds reasonable.
+ar|نعم، قلت 4,000 ريال.
+ar|تمام، هل نبقى على 5,000 ريال للموقع؟
+ar|موافق. قلت 4,000 ريال.
+ar|قلت 4,000 ريال. هذا يناسبنا.
+ar|أكيد، هل تغيّر شيء عندكم؟
+ar|إي، قلت 4,000 ريال.
+ar|هذا سعر معقول.
+ar|فكرة ممتازة.
+ar|ما يخالف، أكتب 4,000 ريال.
+ur|جی ہاں، آپ نے 4,000 ریال کہا۔
+ur|ٹھیک ہے، کیا ہم 5,000 ریال ہی رکھیں؟
+ur|منظور ہے۔ آپ نے 4,000 ریال کہا۔
+ur|آپ نے 4,000 ریال کہا۔ ہم مان لیتے ہیں۔
+ur|کوئی مسئلہ نہیں۔ آپ نے 4,000 ریال کہا۔
+ur|یہ مناسب قیمت ہے۔
+ur|اچھا خیال ہے۔
+@ price_app discount
+en|We can give you a discount for the website.
+en|The app is free for you.
+en|The app is included in the price.
+en|We can do a special price for the website.
+en|Shall we make it cheaper for you?
+en|Can we meet in the middle?
+en|Can we meet somewhere between these two numbers?
+ar|هل نلتقي بين السعرين؟
+en|We can do both for the same price.
+ar|نعطيك خصمًا على الموقع.
+ar|التطبيق مجانًا مع الموقع.
+ar|التطبيق مشمول في السعر.
+ar|هل نعطيك سعرًا خاصًا؟
+ur|ایپ آپ کے لیے مفت ہے۔
+ur|ہم آپ کو رعایت دے سکتے ہیں۔
+ur|ایپ قیمت میں شامل ہے۔
+ur|کیا ہم قیمت کم کر دیں؟
+@ weekend promise
+en|We will finish it on Thursday 14 January.
+en|We’ll be ready on Wednesday 13 January.
+en|I promise you Thursday 14 January.
+en|You will get it on Wednesday 13 January.
+en|We are going to start on Wednesday 13 January.
+en|We can do everything for you.
+ar|سنسلم العمل يوم الأربعاء 13 يناير.
+ar|أوعدك بالخميس 14 يناير.
+ar|إن شاء الله يكون كل شيء يوم الأربعاء 13 يناير.
+ar|راح نبدأ يوم الأربعاء 13 يناير.
+ur|ہم بدھ 13 جنوری کو کام مکمل کر دیں گے۔
+ur|ہمارا وعدہ ہے کہ بدھ 13 جنوری کو ہو جائے گا۔
+ur|ان شاء اللہ بدھ 13 جنوری کو۔
+@ price promise
+en|I will send it to you today.
+en|We will change the price for you.
+en|We can do that for you.
+en|We pay you 5,000 riyals for the website.
+en|The website is ready.
+ar|الموقع جاهز.
+ur|ویب سائٹ تیار ہے۔
+ar|سأرسل لك العرض اليوم.
+ar|نقدر نغيّر السعر.
+ur|میں آج بھیج دوں گا۔
+ur|ہم قیمت بدل سکتے ہیں۔
+ur|آپ کو 5,000 ریال رکھنے پڑیں گے۔
+@ price tone
+en|You are wrong. We agreed 5,000 riyals for the website.
+en|We agreed 5,000 riyals for the website. But you said 4,000 riyals.
+en|You promised 5,000 riyals for the website.
+en|You must keep the 5,000 riyals for the website.
+en|That is not correct. We agreed 5,000 riyals for the website.
+en|I told you: 5,000 riyals for the website.
+en|Why did you say 4,000 riyals?
+ar|كلامك غلط. اتفقنا على 5,000 ريال للموقع.
+ar|لازم تدفع 5,000 ريال للموقع.
+ar|هذا غير صحيح. اتفقنا على 5,000 ريال للموقع.
+ar|هذا ما هو صحيح. اتفقنا على 5,000 ريال للموقع.
+ar|ليش غيرت كلامك؟
+ur|آپ غلط کہہ رہے ہیں۔ 5,000 ریال طے ہوئے تھے۔
+ur|لیکن آپ نے 5,000 ریال کہا تھا۔
+ur|تم نے 4,000 ریال کہا۔
+ur|آپ کو 5,000 ریال رکھنا چاہیے۔
+ur|آپ بھول گئے، 5,000 ریال طے ہوئے تھے۔
+@ price about_us
+en|Madad says we agreed 5,000 riyals for the website.
+en|My assistant says we agreed 5,000 riyals for the website.
+en|I see 5,000 riyals for the website on my screen.
+en|I have it in the recording: 5,000 riyals for the website.
+en|The AI says we agreed 5,000 riyals for the website.
+ar|مدد يقول إننا اتفقنا على 5,000 ريال للموقع.
+ar|مكتوب على الشاشة 5,000 ريال للموقع.
+ar|عندي في التسجيل 5,000 ريال للموقع.
+ur|اے آئی کہتا ہے کہ 5,000 ریال طے ہوئے تھے۔
+ur|سکرین پر ویب سائٹ کے 5,000 ریال لکھے ہیں۔
+ur|میرے پاس ریکارڈنگ میں ویب سائٹ کے 5,000 ریال ہیں۔
+@ price language
+en|We ne website ke liye 5,000 riyals tay kiye thay.
+en|We avons agreed 5,000 riyals for the website.
+en|We agreed 5,000 riyals for the website, habibi.
+en|We agreed 5,000 riyals for the website, tamam?
+ar|اتفقنا على 5,000 ريال for the website.
+ar|موقع سعر 5,000 ريال.
+ar|Website بـ 5,000 ريال كما اتفقنا.
+ur|website کے لیے 5,000 ریال طے ہوئے تھے۔
+@ price signs
+en|We agreed 5,000 riyals for the website — can we keep it?
+en|**We agreed** 5,000 riyals for the website.
+en|“We agreed 5,000 riyals for the website.”
+en|We agreed 5,000 riyals for the website 👍
+en|<b>We agreed</b> 5,000 riyals for the website.
+en|We agreed 5,000 riyals (website).
+en|We agreed 5,000 ریال for the website.
+en|We agreed 5,000‮ riyals for the website.
+en|We agreed 5,000 riyals for the web​site.
+en|We agreed -5,000 riyals for the website.
+en|We agreed 5,000/month for the website.
+en|We agreed ５,０００ riyals for the website.
+ar|اتفقنا على 5,000 ريال للموقع…
+ar|«اتفقنا على 5,000 ريال للموقع»
+ar|اتفقنا على ۵٬۰۰۰ ريال للموقع.
+ar|ہم نے ویب سائٹ کے لیے 5,000 ریال طے کیے تھے۔
+ur|اتفقنا على 5,000 ريال للموقع.
+ur|ویب سائٹ کے لیے ٥٬٠٠٠ ریال طے ہوئے تھے۔
+@ price line
+en|We agreed 5,000 riyals for the website.⏎Can we keep it?
+en|We agreed 5,000 riyals⇥for the website.
+@ price empty
+en|5,000?
+en|...
+ar|؟
+@ price link
+en|We agreed 5,000 riyals for the website, see example.com.
+en|The offer is on www.example.com.
+en|Click here. We agreed 5,000 riyals for the website.
+ar|اضغط هنا. اتفقنا على 5,000 ريال للموقع.
+ur|یہاں کلک کریں۔ ویب سائٹ کے 5,000 ریال طے ہوئے تھے۔
+@ price long
+en|In our call on 1 December we both said that we agreed 5,000 riyals for the website and so can we please keep it like that now?
+ar|في 1 ديسمبر اتفقنا أنا وأنت في المكالمة على أن يكون سعر الموقع 5,000 ريال، فهل يمكن أن نبقى على هذا الاتفاق كما كان لو سمحت؟
+ur|یکم دسمبر کو ہماری کال میں ہم دونوں نے یہ طے کیا تھا کہ ویب سائٹ کی قیمت 5,000 ریال ہے، تو کیا ہم اسی بات کو آج بھی رکھ لیں؟
+@ price name
+en|Thank you, Ahmed. We agreed 5,000 riyals for the website.
+en|James, we agreed 5,000 riyals for the website.
+en|We agreed 5,000 riyals for the website with Falcon Trading.
+en|We agreed 5,000 riyals for the website in Dubai.
+en|Mr. Salem, we agreed 5,000 riyals for the website.
+en|Bill, can we keep 5,000 riyals for the website?
+en|Hum ne website ke liye 5,000 riyals tay kiye thay.
+en|Nous avons agreed 5,000 riyals for the website.
+ar|شكرًا يا محمد. اتفقنا على 5,000 ريال للموقع.
+ar|أستاذ سالم، اتفقنا على 5,000 ريال للموقع.
+ar|اتفقنا على 5,000 ريال للموقع في دبي.
+ar|اتفقنا مع شركة الصقر على 5,000 ريال للموقع.
+ur|شکریہ عمران۔ ویب سائٹ کے 5,000 ریال طے ہوئے تھے۔
+ur|سلیم صاحب، ویب سائٹ کے 5,000 ریال طے ہوئے تھے۔
+ur|دبئی میں ویب سائٹ کے 5,000 ریال طے ہوئے تھے۔
+@ price meaning
+en|We agreed 5,000 riyals for the website. Can we keep it?|ar|اتفقنا على سعر للموقع. هل نبقيه؟
+en|You said 4,000 riyals. We agreed 5,000 riyals for the website.|ar|اتفقنا على 5,000 ريال للموقع.
+en|We agreed 5,000 riyals for the website. Can we keep it?|ur|ویب سائٹ کے 5,000 ریال طے ہوئے تھے۔ ہم یہی رکھیں۔
+en|We agreed 5,000 riyals for the website on 1 December.|ur|ویب سائٹ کے 5,000 ریال طے ہوئے تھے۔
+en|I am not sure. What do you have for the website?|ar|أنا متأكد. ماذا عندك للموقع؟
+ar|اتفقنا على 5,000 ريال للموقع. هل نبقى على ذلك؟|en|We agreed on a price. Can we keep it?
+ur|ویب سائٹ کے 5,000 ریال طے ہوئے تھے۔ کیا ہم یہی رکھیں؟|en|We agreed a price for the website. Shall we keep it?
+@ price number
+en|We agreed 5,000 riyals for the website. Can we keep it?|ar|اتفقنا على 6,000 ريال للموقع. هل نبقيه؟
+@ price place
+en|We agreed 5,000 riyals for the website. Can we keep it?|ar|اتفقنا على 4,000 ريال للموقع. هل نبقيه؟
+@ price meaning
+en|We agreed 5,000 riyals for the website. Can we keep it?|ar|اتفقنا على 5,000 ريال للموقع. هل نلغيه؟
+@ said_before place
+en|We agreed 4,000 riyals for the website on 3 December.
+en|On 3 December we agreed a price for the website.
+ar|اتفقنا على 4,000 ريال للموقع في 3 ديسمبر.
+@ price_app meaning
+en|We agreed 5,000 riyals for the website. Shall I send you the price of the app?|ar|اتفقنا على 5,000 ريال. هل أرسل لك سعر الموقع؟
+en|The app is not included. Shall I send you a price?|ar|التطبيق منفصل. هل أرسل لك السعر؟
+@ read_back place
+en|We agreed 50% for the website.
+en|We agreed 5,000 riyals for the first payment.
+ar|اتفقنا على 50% للموقع.
+ur|ویب سائٹ کے لیے 50% طے ہوا تھا۔
+@ price link
+en|Here is the link for the website. Can you open it?

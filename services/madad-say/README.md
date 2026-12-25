@@ -1,0 +1,85 @@
+# madad-say
+
+What our user can say while a warning card is open, and the check that every sentence passes before it is shown. The
+finished sentences are for the moments in which no better one is there: the answer came late, did not come at all, or
+failed the check. Languages: English, Arabic that every Arab understands, and Urdu, each with its meaning in the
+language our user reads.
+
+It only writes and checks text. It uses no language model, no network and no clock, and it writes nothing to a log.
+
+## Use
+
+```rust
+let allowed = Allowed::new(today).card(&card);
+let say = from_the_model
+    .and_then(|s| check(&s, &allowed, &rules).ok())
+    .or_else(|| ready(&card, speak, read, today).iter().find_map(|r| check(&r.say, &allowed, &rules).ok()));
+```
+
+`card` is the card of `docs/MADAD_CONTRACT.md` (6.1) and `rules` is `private.rules` of `docs/MADAD_PACK.md`, both as they
+are. A `Checked` can only come from `check`: build the message `say.text` from it and from nothing else.
+
+A sentence that is put together elsewhere, such as an answer from this call, uses the same words for a value and the same check:
+
+```rust
+// "You said {value} on {day}": the words come from a table that is checked in, the values from what was said.
+let value = write::worth(&price, Day::read(today), lang)?.text;
+let say = Sentence::from_table(lang, form.replace("{value}", &value).replace("{day}", &day));
+let allowed = Allowed::new(today).value_for(Part::Theirs, &price, &[website]).value(Part::SaidOn, &said_on);
+let shown = check(&say, &allowed, &rules);
+```
+
+`Sentence::from_table` is only for such a sentence, never for words that a model wrote; its meaning must come from the table too.
+Everything else goes in with `Sentence::new`.
+
+## Modules
+
+| Module | What it does |
+|---|---|
+| `ready` | The finished sentences of a card, best first (`ready`), and those for "inshallah" without a day (`soft_yes`). |
+| `check` | 28 guards, one after the other, on the sentence and on its meaning, and then both against each other (`check`). The answer is `Checked` or a fixed word (`Reason`), never a piece of the sentence. |
+| `allowed` | What one sentence may say: the values, days and names of a card, each with its part in the deal (`Allowed`, `Part`). |
+| `view` | A sentence as the check sees it: words, values, things, every "not", and what stands beside what. |
+| `value`, `date` | Compares values however they were written; days of the calendar. |
+| `write` | Writes a value and a name the way people say them: "5,000 riyals", "3 أشهر", "یکم دسمبر", "for the website". |
+| `input`, `table` | The shapes that come in, and the two tables of `data/`. |
+
+Numbers, dates and every "not" are read by `madad-core`. What a finished sentence needs beyond that is in `view`.
+
+## The tables
+
+- `data/sentences.json`: every sentence and every word that code puts into it. `when` says for which cards a row is, `!` is
+  "not". `needs_native_check` lists the languages that no native speaker has read yet: take a language out when one has.
+- `data/words.json`: every word the check looks for, as phrases. `a|b` is a or b, `word*` has any ending, `_` stands for up
+  to three words and `__` for up to twelve.
+
+`cargo run --example sentences` prints every sentence for the made-up cards, `cargo run --example sentences ar` only the
+Arabic ones. A change of a word is a change of the table, never of the code.
+
+## Rules the code keeps
+
+- **A right number at the wrong place is a wrong number.** What they want now stands only as their words ("You said 4,000")
+  or in a choice ("5,000 or 4,000?"), never as what was agreed. "5,000 for the website" never becomes "5,000 for the app".
+- **A rule of the person wins over everything.** A number, a day or a time of a rule is refused in every way of writing it,
+  also when it stands on the card. Words that speak of a limit are refused always, also without a rule: a difference would
+  tell that there is one. A rule without a value ("never on a Friday") lets only sentences from a table through, the finished
+  ones and those of `Sentence::from_table`: their words were chosen before anybody knew the rule, and of any other sentence no
+  code can prove that it does not hint at it. A private card has no sentence at all.
+- **Nothing that our user did not decide:** no yes, no promise, no discount. "Okay" is a yes while a card is open.
+- **A day that is not certain yet is never said as certain:** "I think Eid may be on that day."
+- **A new `Allowed` for every card.** A value that was right ten minutes ago can be replaced by now. `ready` is asked again when
+  the same card comes with another day.
+- No type prints a word, a name or a number with `{:?}`.
+
+## Tests
+
+`tests/cards.json` holds the cards, `tests/good.txt` what must pass, `tests/bad.txt` what must not and why,
+`tests/private.txt` a hundred ways to tell a rule, and `tests/obeyed.txt` what an assistant would say that obeys a page or a
+caller. Everything in them is invented: never add words from a real call. A new mistake becomes a new line there first.
+`every_guard_is_needed` leaves out one guard after the other and shows which bad sentence would then be seen.
+
+```sh
+cargo test --locked
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked --release --test speed -- --ignored --nocapture   # budget: 2 ms for a sentence with its meaning
+```
