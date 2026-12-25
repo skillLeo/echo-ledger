@@ -37,7 +37,7 @@ use Throwable;
 final class RequestSubmissionFiling
 {
     /** How long a part may be on its way (FileRequestSubmissionJob: three runs, the last 11 minutes after the first). */
-    private const FILING_MINUTES = 30;
+    public const FILING_MINUTES = 30;
 
     /** A send saves its submission and that submission's uploads within this long of each other. */
     private const SENT_SECONDS = 5;
@@ -47,7 +47,7 @@ final class RequestSubmissionFiling
     /**
      * Files what is left of [$submission]; [$only]: that part alone (an upload's id, or `message`); [$into]: into that
      * project, not where the submission is (a part move; else each part goes where the submission is as it is filed).
-     * [$since]: a run again (the queue's retry) leaves alone what changed after its job was queued, so a part its
+     * [$since]: a run again (FileRequestSubmissionJob) leaves alone what changed after its job was queued, so a part its
      * maker moved back to the submission stays there, and the message while the submission changed.
      */
     public function file(RequestSubmission $submission, ?string $only = null, ?Client $into = null, ?CarbonInterface $since = null): void
@@ -76,7 +76,7 @@ final class RequestSubmissionFiling
                     $failure ??= $e;
                 }
             }
-            // Once only: a message whose file its maker deleted (message_removed_at) is not filed again.
+            // Once only: a message taken out, or changed since (its file deleted from the project), is not filed again.
             if (($only === null || $only === RequestSubmissionView::MESSAGE_PART) && $project !== null && $submission->message_text !== null
                 && $submission->message_file_id === null && $submission->message_removed_at === null && ($since === null || ! $submission->updated_at?->gt($since))) {
                 $this->storeMessage($submission, $into);

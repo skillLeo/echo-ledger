@@ -115,12 +115,18 @@ it('files a sent message\'s parts in the link\'s project, once', function () {
 it('never files a message again once its maker deleted its file from the project', function () {
     filingLink($this, withProject: true);
     $submission = filingSend($this);
-    filingRun($submission);
+    $job = (new FileRequestSubmissionJob($submission->id))->withFakeQueueInteractions();
+    $job->handle(app(RequestSubmissionFiling::class));
     $message = ClientFile::query()->withoutGlobalScopes()->findOrFail($submission->fresh()->message_file_id);
 
+    $this->travel(1)->minutes();
     app(ClientWorkspace::class)->deleteFile($message);
-    // A try again, or the same send sent again, runs the job once more.
-    filingRun($submission->fresh());
+    // The queue's retry; and later the failed job started again by hand (queue:retry), whose tries count from one.
+    $job->job->attempts = 2;
+    $job->handle(app(RequestSubmissionFiling::class));
+    $this->travel(RequestSubmissionFiling::FILING_MINUTES)->minutes();
+    $job->job->attempts = 1;
+    $job->handle(app(RequestSubmissionFiling::class));
 
     expect(ClientFile::query()->withoutGlobalScopes()->where('name', 'Message from Ahmed.txt')->count())->toBe(0)
         // Only the project's copy went: the message stays, not taken out.
