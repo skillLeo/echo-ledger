@@ -26,6 +26,7 @@ use tokio::sync::{Semaphore, mpsc};
 
 use crate::config::{Catalog, RelayConfig, Secret, Shared};
 use crate::domain::{Mode, ProviderKind};
+use crate::hearing::keys::Given;
 use crate::hearing::ticket::PublicKey;
 use crate::protocol::{Latency, SuggestionKind, UsageReport};
 use crate::time::unix_now;
@@ -42,6 +43,7 @@ pub const FACTS_PATH: &str = "/api/internal/assist/facts";
 pub const SUMMARY_PATH: &str = "/api/internal/assist/summary";
 pub const UNCHARGED_PATH: &str = "/api/internal/assist/uncharged";
 pub const CALL_KEYS_PATH: &str = "/api/internal/madad/call-keys";
+pub const ENGINE_KEYS_PATH: &str = "/api/internal/madad/engine-keys";
 
 const REFRESH_EVERY: Duration = Duration::from_secs(600);
 const RETRY_FIRST_FETCH: Duration = Duration::from_secs(30);
@@ -234,6 +236,12 @@ impl InternalApi {
         }
         let body = self.send(reqwest::Method::GET, CALL_KEYS_PATH, Vec::new()).await?;
         serde_json::from_slice(&body).map(|Keys { keys }| keys).map_err(|_| InternalError::Body)
+    }
+
+    /// The keys of the companies that may hear a call. One that may not, or has none, is not in it.
+    pub async fn engine_keys(&self) -> Result<Given, InternalError> {
+        let body = self.send(reqwest::Method::GET, ENGINE_KEYS_PATH, Vec::new()).await?;
+        serde_json::from_slice(&body).map_err(|_| InternalError::Body)
     }
 
     pub async fn post(&self, path: &str, body: Vec<u8>) -> Result<(), InternalError> {

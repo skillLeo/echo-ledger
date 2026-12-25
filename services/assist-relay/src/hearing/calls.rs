@@ -7,9 +7,11 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use futures_util::FutureExt;
+use madad_engines::again::Limit;
 use tokio::sync::{Notify, Semaphore, mpsc};
 use tokio::time::{Instant, sleep, sleep_until};
 
+use super::again::Purse;
 use super::call::{Call, Control};
 use super::ears::Ears;
 use super::limits::Meter;
@@ -122,6 +124,8 @@ struct Known {
     connected: Instant,
     /// The sound that was heard again for it, in milliseconds.
     clips_ms: Arc<AtomicU64>,
+    /// What it may still use to listen again.
+    tries: Limit,
     running: Option<Running>,
 }
 
@@ -260,6 +264,8 @@ pub struct Calls {
     pub(super) cutter: Cutter,
     list: Mutex<List>,
     numbers: AtomicU64,
+    /// What all calls may use to listen again.
+    purse: Purse,
 }
 
 impl Calls {
@@ -279,6 +285,7 @@ impl Calls {
         cutter: Cutter,
     ) -> Arc<Self> {
         let limits = config.get().calls.clone();
+        let purse = Purse::new(&config.get().again);
         let tickets = CallVerifier::new(issuer);
         tickets.set_keys(&limits.keys);
         Arc::new(Calls {
@@ -291,6 +298,7 @@ impl Calls {
             cutter,
             list: Mutex::default(),
             numbers: AtomicU64::new(1),
+            purse,
         })
     }
 
@@ -355,6 +363,7 @@ impl Calls {
             claims: claims.clone(),
             connected: now,
             clips_ms: Arc::default(),
+            tries: self.purse.for_call(&claims.sub, &self.config().again),
             running: None,
         };
         list.known.insert(claims.sid, new);
@@ -589,13 +598,14 @@ impl Calls {
             control,
             number,
         });
-        let clips_ms = call.clips_ms.clone();
+        let (clips_ms, tries) = (call.clips_ms.clone(), call.tries.clone());
         drop(list);
         let place = Place {
             calls: self.clone(),
             id,
             number,
             clips_ms,
+            tries,
         };
         tokio::spawn(Call::new(place, claims, orders).run());
     }
@@ -615,6 +625,8 @@ pub(super) struct Place {
     pub id: String,
     /// The sound that was heard again for this call: it goes on counting when the call ends and comes back.
     pub clips_ms: Arc<AtomicU64>,
+    /// What this call may still use to listen again, in the same way.
+    pub tries: Limit,
     number: u64,
 }
 
@@ -678,6 +690,7 @@ mod tests {
             Box::pin(futures_util::stream::iter([Answer {
                 of: "ear2",
                 data: json!({"from_ms": ask.clip.from_ms()}),
+                wrote: None,
             }]))
         }
     }
