@@ -276,6 +276,9 @@ fact:  held ─► clear
   "not" still opens a doubt (`fact.checking`, `by: "ears"`), also on a `clear` fact or as a new one. After that only our user's Listen again does.
 - **When nobody can hear a line again** (`not_heard_again`, section 9), nothing waits for it. A fact for which one ear is enough is `clear`. Every other
   fact of the line becomes `not_checked` at once, not only after 6.0 s: grey, never red, and never clear by itself. Only our user's Listen again opens it.
+- **An open `held` ends,** at its limit, when the call ends or when nobody can hear it again, by what was heard so far. With two or more readings it is
+  `clear` when the quiet check found the right one, otherwise `unsure`. With one reading it is `clear` when two ears heard it, otherwise
+  `not_checked`, also when no answer came in time.
 - From `checking` a fact may also become `not_checked`, but only with exactly one reading: our user tapped Listen again, and again no other ear heard it.
 - `ask`, `unsure` and `not_checked` stay as they are when the call ends.
 
@@ -286,13 +289,13 @@ fact:  held ─► clear
 | a word is spoken | it is in a `line.words` | 0.8 s for 95 of 100 |
 | the line ends | `line.settled` | 1.2 s for 95 of 100, 1.5 s at most |
 | the line ends | the translation is `settled` | 2.0 s, or 3.0 s when a word changed; 6.0 s at most while it is empty |
-| `held` | another state | 6.0 s at most, then `clear` when two ears agree, otherwise `not_checked` |
+| `held` | another state | 6.0 s at most, then it ends as said above |
 | `checking` | `clear`, `ask` or `unsure` | 2.5 s for half of them, 6.0 s at most |
 | the fact is clear | its card | 0.3 s; the sentence to say 3.0 s |
 | both said yes | the green card | 1.0 s |
 
 When a limit is over, the computer wakes up, or the relay comes back without this call, the recording app itself ends what is open: `checking`
-becomes `ask`, or `unsure` for a `word`; `held` becomes `not_checked`; an open card goes.
+becomes `ask`, or `unsure` for a `word`; `held` ends as said above; an open card goes.
 
 ## 6. Message types
 
@@ -587,7 +590,7 @@ A test call is a text file with one message in each row (JSON Lines), in the ord
 | 1.4.0 | 2026-12-25 | `not_heard_again` and `not_translated`: what cannot be heard or translated again is told at once, so no word stays red or grey for nothing |
 | 1.4.0 | 2026-12-25 | `names` beside `city` on card 8: the text did not say in which language the city stands, nor how `time` is written |
 | 1.4.0 | 2026-12-25 | What a rule with `never` has to carry: without a topic or a kind of value it could never speak |
-| 1.4.0 | 2026-12-25 | Said exactly, no new field: the quiet check is not counted in `tries`; `checking` ends as `not_checked` in the picture too; no two windows make the same `command_id` |
+| 1.4.0 | 2026-12-25 | Said exactly, no new field: how an open `held` ends, with one reading and with two; the quiet check is not counted in `tries`; `checking` ends as `not_checked` in the picture too; no two windows make the same `command_id` |
 | 1.3.1 | 2026-12-25 | Said exactly, no new field: a fact never has more `ears` than engines that can have heard it |
 | 1.3.0 | 2026-12-25 | `agreed.they_said_yes`, and `said_by` on a proof of the kind `user`: while ear 2 is off nobody but our user can say that the other side said yes |
 | 1.3.0 | 2026-12-25 | `agreed.stop`: a read back could be started and not ended |
