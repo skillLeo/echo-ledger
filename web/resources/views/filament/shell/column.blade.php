@@ -23,7 +23,8 @@
             @foreach ($places as $p)
                 @php($on = $active === $p['key'])
                 <li @if ($canMove && $p['drop']) data-el-drop="{{ $p['drop'] }}" @endif>
-                    @if ($placeAction !== null && $p['key'] !== 'shared')
+                    {{-- Shared with me and Submissions are pages of their own: links, not a change of the list. --}}
+                    @if ($placeAction !== null && ! in_array($p['key'], ['shared', 'submissions'], true))
                         <button type="button" @class(['el-col-item', 'el-on' => $on]) @if ($on) aria-current="true" @endif
                             wire:click="{{ $placeAction }}('{{ $p['key'] }}')" data-place="{{ $p['key'] }}">
                             @svg(Shell::placeIcon($p['icon'], $on), ['aria-hidden' => 'true'])

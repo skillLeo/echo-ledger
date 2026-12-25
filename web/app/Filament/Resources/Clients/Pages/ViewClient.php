@@ -28,6 +28,7 @@ use App\Filament\Support\SharingActions;
 use App\Filament\Support\Shell;
 use App\Filament\Support\StopsSharing;
 use App\Jobs\RefreshClientBriefJob;
+use App\Livewire\Submissions;
 use App\Models\CallNote;
 use App\Models\CaptureSession;
 use App\Models\Client;
@@ -237,7 +238,11 @@ class ViewClient extends ViewRecord
      */
     private function tabs(): array
     {
-        return self::TABS + (ConsoleV2::library() && $this->client()->user_id === auth()->id() ? ['members' => 'Members'] : []);
+        $mine = $this->client()->user_id === auth()->id();
+
+        // Since 2.0.0-cc: what came through the project's request links, for its maker while request_messages is on.
+        return self::TABS + ($mine && Submissions::shownTo() ? ['submissions' => 'Submissions'] : [])
+            + (ConsoleV2::library() && $mine ? ['members' => 'Members'] : []);
     }
 
     // ---- Overview ----------------------------------------------------------------------------------------------
@@ -567,6 +572,7 @@ class ViewClient extends ViewRecord
                 'recordings' => $client->captureSessions()->count(),
                 'files' => ClientFile::query()->where('client_id', $client->id)->count(),
                 'rules' => FilingRule::query()->where('client_id', $client->id)->count(),
+                'submissions' => isset($this->tabs()['submissions']) ? Submissions::query($client->id)->count() : 0,
             ],
             'pending' => $this->hasPending(),
             'poll' => self::POLL,
@@ -597,6 +603,7 @@ class ViewClient extends ViewRecord
             'files' => ['files' => $files = ClientFile::query()->where('client_id', $client->id)->latest()->get(),
                 'fresh' => $this->freshRows($files->map(fn (ClientFile $f): string => (string) $f->id)->all())],
             'members' => ['members' => ProjectMembers::of($client, self::person())],
+            'submissions' => [],
             'screens' => ['groups' => $this->screenGroups($client, $zone), 'limit' => self::SCREEN_RECORDINGS],
             // Copy, Clear, the thumbs and Report under an answer (RatesAnswers) in the new look, whose styles they use.
             'ask' => ['configured' => $service->configured(), 'credentialsUrl' => ApiCredentials::canAccess() ? ApiCredentials::getUrl(panel: 'admin') : null,

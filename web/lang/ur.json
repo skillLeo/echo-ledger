@@ -3740,5 +3740,21 @@
     "The sidebar is as it comes.": "سائیڈ بار اپنی اصل حالت میں ہے۔",
     "The original order, with every item shown.": "اصل ترتیب، سب آئٹمز دکھائے ہوئے۔",
     "Reset sidebar to default": "سائیڈ بار ڈیفالٹ پر واپس لائیں",
-    "The order of the sidebar's items, and which are shown.": "سائیڈ بار کے آئٹمز کی ترتیب، اور کون سے دکھائے جاتے ہیں۔"
+    "The order of the sidebar's items, and which are shown.": "سائیڈ بار کے آئٹمز کی ترتیب، اور کون سے دکھائے جاتے ہیں۔",
+    "Submissions": "موصول پیغامات",
+    "No submissions yet": "ابھی کوئی پیغام موصول نہیں ہوا",
+    "What people send through a request link with no project comes here: their message, voice notes, screenshots and files.": "جو لوگ بغیر پروجیکٹ والے درخواست کے لنک سے بھیجیں وہ یہاں آتا ہے: ان کا پیغام، وائس نوٹ، اسکرین شاٹس اور فائلیں۔",
+    "What people send through this project's request links comes here: their message, voice notes, screenshots and files.": "جو لوگ اس پروجیکٹ کے درخواست کے لنکس سے بھیجیں وہ یہاں آتا ہے: ان کا پیغام، وائس نوٹ، اسکرین شاٹس اور فائلیں۔",
+    "Someone": "کوئی",
+    "Submission from :name": ":name کا موصول پیغام",
+    "Through :link": ":link کے ذریعے",
+    "No message, only files.": "کوئی پیغام نہیں، صرف فائلیں۔",
+    "In Trash": "ردی میں",
+    "In :project": ":project میں",
+    "A project": "ایک پروجیکٹ",
+    "File": "فائل",
+    "Show more": "مزید دکھائیں",
+    "Parts of the submission from :name": ":name کے موصول پیغام کے حصے",
+    "Screenshot": "اسکرین شاٹ",
+    "Being filed": "فائل ہو رہا ہے"
 }
