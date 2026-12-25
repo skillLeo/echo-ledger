@@ -300,9 +300,9 @@ fun MoreTabsButton(counted: Boolean = true) {
     Box(contentAlignment = Alignment.TopStart) {
         EchoIconButton(EchoIcons.More, name ?: stringResource(R.string.v2_bar_more), entry.onOpen)
         if (name != null) {
-            // As the bell's, a little further out: clear of the dots.
+            // As the bell's, a little further out, and ringed in the top bar's colour: clear of the dots at any text size.
             Box(Modifier.padding(start = EchoTokens.Space.s24 + EchoTokens.Space.s4, top = EchoTokens.Space.s4)) {
-                EchoCountBadge(entry.count, name, Modifier.clearAndSetSemantics { }, cap = 99)
+                EchoCountBadge(entry.count, name, Modifier.clearAndSetSemantics { }, cap = 99, ring = EchoV2.colors.bgCanvas)
             }
         }
     }

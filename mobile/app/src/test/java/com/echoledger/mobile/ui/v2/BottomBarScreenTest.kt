@@ -213,10 +213,11 @@ class BottomBarScreenTest : ScreenTest() {
             val record = compose.onNodeWithTag("record").getBoundsInRoot()
             val middle = (bar.left + bar.right) / 2
             val off = abs(((record.left + record.right) / 2 - middle).value)
-            assertTrue("$n tabs: Record at ${record.left}..${record.right}, middle $middle", off < 0.5f)
+            // Within a dp: the tabs' widths are whole pixels.
+            assertTrue("$n tabs: Record at ${record.left}..${record.right}, middle $middle", off < 1f)
             val tabsInOrder = compose.onAllNodes(androidx.compose.ui.test.isSelectable()).fetchSemanticsNodes().map { node ->
                 node.config.getOrNull(SemanticsProperties.ContentDescription)?.firstOrNull()
-                    ?: node.children.firstNotNullOfOrNull { c -> c.config.getOrNull(SemanticsProperties.Text)?.firstOrNull()?.text }
+                    ?: node.config.getOrNull(SemanticsProperties.Text)?.firstOrNull()?.text
             }
             assertEquals(listOf("Ask", "Activity, 3 need you", "Projects", "Library").take(n), tabsInOrder)
         }
@@ -276,7 +277,7 @@ class BottomBarScreenTest : ScreenTest() {
     }
 
     @Test
-    fun `in the app the flag puts More's dots on the main screens, opening the tabs not on the bar; without it, none`() {
+    fun `in the app the flag puts More's dots on the main screens, opening the tabs not on the bar, and none without it`() {
         runBlocking { app.pairLocally(server) }
         server.on("*", ".*", FakeServer.json(404, """{"message":"Not found","code":"not_found"}"""))
         server.on("GET", "/api/library", FakeServer.json(200, ServerFixtures.libraryPage(listOf(ServerFixtures.libraryItem("01K001")))))
@@ -302,10 +303,15 @@ class BottomBarScreenTest : ScreenTest() {
             compose.onAllNodes(hasContentDescription(more)).fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithContentDescription(more).performClick()
-        pumpUntil("More's sheet") { compose.onAllNodesWithText(r.getString(R.string.v2_bar_edit)).fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText(r.getString(R.string.v2_nav_activity)).performClick()
+        // The sheet, titled More, lists Activity (not on today's bar); Edit bottom bar comes with the new Settings only.
+        val activity = r.getString(R.string.v2_nav_activity)
+        pumpUntil("More's sheet") {
+            compose.onAllNodesWithText(more).fetchSemanticsNodes().isNotEmpty() &&
+                compose.onAllNodesWithText(activity).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText(activity).performClick()
         pumpUntil("Activity open, the sheet gone") {
-            compose.onAllNodesWithText(r.getString(R.string.v2_bar_edit)).fetchSemanticsNodes().isEmpty() &&
+            compose.onAllNodesWithText(more).fetchSemanticsNodes().isEmpty() &&
                 compose.onAllNodesWithText(r.getString(R.string.v2_act_title)).fetchSemanticsNodes().isNotEmpty()
         }
         flags = UiFlags(v2)
