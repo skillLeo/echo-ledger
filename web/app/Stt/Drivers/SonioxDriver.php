@@ -30,6 +30,7 @@ use App\Stt\KeytermPolicy;
 use App\Stt\LanguageChoice;
 use App\Stt\SonioxFallback;
 use App\Stt\SonioxKey;
+use App\Stt\Support\EngineAnswer;
 use App\Stt\TranscriptNormalizer;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Request;
@@ -278,12 +279,20 @@ final class SonioxDriver implements ClipTranscriber, SttProvider
             if ($state !== 'completed') {
                 return null;
             }
-            $tokensByJob[] = (array) $this->http()->get('/v1/transcriptions/'.rawurlencode($job).'/transcript')->throw()->json();
+            $tokensByJob[] = $this->tokens($job);
         }
 
         $channels = (int) ($transcript->captureSession->recordings()->where('role', 'primary')->value('channels') ?? 1);
 
         return $this->normalize($tokensByJob, $transcript->language, oneChannel: $channels < 2);
+    }
+
+    /** @return array<string, mixed> the finished job's `GET …/transcript` body */
+    private function tokens(string $job): array
+    {
+        return (array) EngineAnswer::read('Soniox',
+            fn (): array => (array) $this->http()->get('/v1/transcriptions/'.rawurlencode($job).'/transcript')->throw()->json(),
+            fn (array $a): bool => EngineAnswer::holdsWords($a['tokens'] ?? null, $a['text'] ?? null));
     }
 
     /**
@@ -485,7 +494,7 @@ final class SonioxDriver implements ClipTranscriber, SttProvider
                     throw new ProviderJobFailed((string) ($status['error_message'] ?? 'Soniox reported an error.'));
                 }
                 if ($state === 'completed') {
-                    $data = (array) $this->http()->get('/v1/transcriptions/'.rawurlencode($job).'/transcript')->throw()->json();
+                    $data = $this->tokens($job);
                     $words = self::words(array_values(array_filter((array) ($data['tokens'] ?? []), 'is_array')));
                     $text = trim(implode(' ', array_map(fn (Word $w): string => $w->text, $words)));
 
