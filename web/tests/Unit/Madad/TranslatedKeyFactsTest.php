@@ -10,7 +10,7 @@ use App\Services\Madad\KeyFacts\Text;
 use App\Services\Views\TranscriptViews;
 
 /*
- * Gulf plan GT-02: a translated view keeps every number, amount, percent, date and time of its line. A line whose
+ * A translated view keeps every number, amount, percent, date and time of its line. A line whose
  * translation changes one is asked once more; if it still differs, the translation stays, marked to check.
  */
 

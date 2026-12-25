@@ -1,0 +1,67 @@
+<?php
+
+namespace App\Services\Madad\KeyFacts;
+
+/** The shared lists that are the same for every language, folded once per process. */
+final class Lists
+{
+    private static ?self $lists = null;
+
+    /** @var array<string, true> "ninety or nineteen dollars": the unit belongs to both, also when the first is the bigger one */
+    public readonly array $or;
+
+    /** @var array<string, true> */
+    public readonly array $between;
+
+    /** @var array<string, array{0: string, 1: int|float}> hour => [minute, 60]: 90 minutes are an hour and a half; a month is no number of days */
+    public readonly array $lengths;
+
+    /** @var array<string, true> march, may */
+    public readonly array $monthNeedsDay;
+
+    /** @var array<string, list<string>> */
+    public readonly array $twoMeanings;
+
+    /** @var array<string, array<string, true>> the verbs beside a "kal": future, past, done, plan, unclear_after */
+    public readonly array $kal;
+
+    /** @var array<string, true> */
+    private readonly array $sameMoney;
+
+    private function __construct()
+    {
+        $d = Book::data();
+        $folded = static fn (array $list, string $lang): array => array_fill_keys(array_map(static fn (int|string $w): string => Text::fold((string) $w, $lang), $list), true);
+        $this->or = $folded(['or', 'أو', 'او', 'ولا', 'یا', 'ya'], 'ar');
+        $this->between = $folded($d['range_link']['between'], 'ar');
+        $this->lengths = $d['units']['duration_length'];
+        $this->monthNeedsDay = array_fill_keys($d['when']['month_needs_day'], true);
+        $this->twoMeanings = $d['when']['two_meanings'];
+        $this->kal = array_map(
+            static fn (array $list): array => $folded($list, 'ur'),
+            array_intersect_key($d['when']['kal_verbs'], array_flip(['future', 'past', 'done', 'plan', 'unclear_after'])),
+        );
+        $money = [];
+        foreach ($d['units']['same_currency'] as [$x, $y]) {
+            $money[$x."\0".$y] = $money[$y."\0".$x] = true;
+        }
+        $this->sameMoney = $money;
+    }
+
+    public static function all(): self
+    {
+        return self::$lists ??= new self;
+    }
+
+    /** After another folder of tables was chosen. */
+    public static function forget(): void
+    {
+        self::$lists = null;
+    }
+
+    /** The same currency, or two names of one: SAR and riyal, rupee and nothing. */
+    public function sameMoney(?string $a, ?string $b): bool
+    {
+        return $a === $b || isset($this->sameMoney[$a."\0".$b]);
+    }
+}

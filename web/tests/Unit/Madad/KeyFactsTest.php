@@ -9,8 +9,8 @@ use App\Services\Madad\KeyFacts\KeyFacts;
 use App\Services\Madad\KeyFacts\Text;
 
 /*
- * The key facts reader after the call (Madad MA-11, Gulf plan GT-02) passes the shared table key_facts.json, the same
- * cases the Python starter and the Rust reader pass. The table is the truth: a new mistake becomes a new row first.
+ * The key facts reader after the call passes the shared table key_facts.json, the same cases as the reader of the relay
+ * and the desktop. The table is the truth: a new mistake becomes a new row first.
  */
 
 /** A value as the table compares it: 15000 and 15000.0 are the same, "15000" is not. */
@@ -51,6 +51,23 @@ it('finds the wrong letters as the shared table does', function (array $row) {
     expect(KeyFacts::wrongScript($row['text'], $row['lang']))->toBe($row['wrong']);
 })->with(sharedRows('wrong_script'));
 
+it('runs every row of every shared table, or says why it does not', function () {
+    $sections = fn (string $table): array => array_keys(array_filter(Book::table($table), is_array(...)));
+    // A new section is read above, or this turns red. Two rows with one id would hide one of them.
+    expect($sections('key_facts'))->toBe(['read', 'compare', 'answer', 'which_day', 'wrong_script'])
+        ->and($sections('note_cases'))->toBe(['cases'])->and($sections('translation_cases'))->toBe(['cases']);
+    foreach (['key_facts', 'note_cases', 'translation_cases'] as $table) {
+        foreach ($sections($table) as $section) {
+            $ids = array_column(Book::table($table)[$section], 'id');
+            expect(array_unique($ids))->toHaveCount(count(Book::table($table)[$section]), "{$table}: {$section}");
+        }
+    }
+    // What happens during a call is not PHP's: names, the pause at the end of a line, listening again, caption lines.
+    $other = ['caption_lines', 'listen_again', 'names', 'number_words', 'settle'];
+    $tables = array_map(fn (string $path): string => basename($path, '.json'), glob(dirname(__DIR__, 3).'/resources/madad/data/*.json') ?: []);
+    expect($tables)->toEqualCanonicalizing([...$other, 'key_facts', 'note_cases', 'translation_cases']);
+});
+
 it('knows the exact place of the words, in characters inside and in UTF-16 at the border', function () {
     $text = 'الميزانية خمستعش ألف ريال تقريبا';
     $fact = KeyFacts::read($text, 'ar')[0];
@@ -64,6 +81,27 @@ it('knows the exact place of the words, in characters inside and in UTF-16 at th
         ->and($price->start)->toBe(18)
         ->and(Text::utf16($line, $price->start))->toBe(19)
         ->and(Text::utf16($line, $price->end))->toBe(28);
+});
+
+it('knows a language by every name the engines give it, and reads one without word lists with the English ones', function () {
+    $rows = fn (string $text, string $lang): array => array_map(fn (Fact $f): array => $f->row(), KeyFacts::read($text, $lang));
+    foreach (['ar-AE', 'ar_SA', 'ara', 'Arabic'] as $tag) {
+        expect($rows('ما نقدر، السعر خمستعش ألف ريال', $tag))->toBe($rows('ما نقدر، السعر خمستعش ألف ريال', 'ar'));
+    }
+    expect($rows('das lakh nahi', 'ur-Latn-PK'))->toBe([['number', 1000000, null], ['not', 'not', null]])
+        ->and($rows('Le prix est 15,000', 'fr-FR'))->toBe([['number', 15000, null]]);
+});
+
+it('reads words of every kind, damaged ones too, without breaking', function () {
+    foreach (['', ' ', 'ء', '؟', '1/2:3/4', '15.5/2/3', '....5', '-', 'ألف ألف ألف', 'سو سو سو', str_repeat('9', 400), "one\u{0}thousand", 'of of of a a an', '٣٫٥٫٧', 'نو بجے بجے نو'] as $text) {
+        foreach (['ar', 'ur', 'ur-Latn', 'en', 'xx', ''] as $lang) {
+            expect(KeyFacts::read($text, $lang))->toBeArray()
+                ->and(KeyFacts::compare($text, 'nine thousand ألف نو', $lang))->toBeArray()
+                ->and(KeyFacts::compare($text, 'nine thousand', $lang, 'ar'))->toBeArray()
+                ->and(KeyFacts::answer($text, $lang))->toBeIn([null, 'yes', 'no', 'not yet'])
+                ->and(KeyFacts::whichDay($text, $lang))->toBeIn([null, 'yesterday', 'tomorrow']);
+        }
+    }
 });
 
 it('reads Gulf and Urdu numbers and keeps a translation that changes 15,000 to 50,000 apart', function () {
