@@ -162,7 +162,9 @@ const stopped = () => {
   const [x, y] = [b.x + b.width / 2, b.y + b.height / 2];
   const top = document.elementFromPoint(x, y);
   const seen = top && shown.some((one) => one.contains(top) || top.contains(one));
-  return { n: Number(el.dataset.stop ?? -1), name: el.getAttribute("aria-label") || el.textContent.trim().slice(0, 40) || el.className, marked, seen };
+  // The browser itself stops at a part that scrolls, so that the arrow keys can move it.
+  const scrolls = el.scrollHeight > el.clientHeight + 1 && getComputedStyle(el).overflowY !== "visible";
+  return { n: Number(el.dataset.stop ?? -1), scrolls, name: el.getAttribute("aria-label") || el.textContent.trim().slice(0, 40) || el.className, marked, seen };
 };
 
 async function walk(page) {
@@ -170,12 +172,15 @@ async function walk(page) {
   await page.evaluate(() => document.activeElement?.blur());
   const reached = new Set();
   const wrong = [];
-  for (let i = 0; i < names.length + 2; i++) {
+  // An open pop-up starts the walk at itself: behind the last button it leaves the page once and goes on from the top.
+  let left = 0;
+  for (let i = 0; i < names.length * 2 + 8 && left < 2; i++) {
     await page.keyboard.press("Tab");
     const at = await page.evaluate(stopped);
-    if (!at || reached.has(at.n)) break;
-    reached.add(at.n);
-    if (at.n < 0) wrong.push(`the keyboard stops at "${at.name}", which nobody can press`);
+    if (!at) { left++; continue; }
+    if (at.n >= 0 && reached.has(at.n)) break;
+    if (at.n >= 0) reached.add(at.n);
+    if (at.n < 0 && !at.scrolls) wrong.push(`the keyboard stops at "${at.name}", which nobody can press`);
     if (!at.marked) wrong.push(`nothing shows that the keyboard is on "${at.name}"`);
     if (!at.seen) wrong.push(`the keyboard is on "${at.name}", but it lies under something or outside the window`);
   }

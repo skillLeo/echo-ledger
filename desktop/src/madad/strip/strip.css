@@ -12,13 +12,13 @@
   .mds-in { animation: mds-in var(--el-call-motion-card-in) var(--el-motion-ease-out); }
   @keyframes mds-in { from { transform: translateY(var(--el-call-motion-card-rise)); } }
 }
-:where(.mds-place, .mds-over) :where(h3, p, ul) { margin: 0; padding: 0; font: inherit; list-style: none; }
+:where(.mds-place, .mds-over) :where(h2, p, ul) { margin: 0; padding: 0; font: inherit; list-style: none; }
 
 .mds-good, .mds-ask { display: flex; flex-direction: column; gap: var(--el-space-8); padding: var(--el-space-12) var(--el-space-16); border: var(--mdf-line); border-radius: var(--el-radius-sheet); overflow: hidden; }
 .mds-ask { background: var(--el-role-bg-surface); }
-:is(.mds-good, .mds-ask-head) > h3 { display: flex; flex: none; align-items: center; gap: var(--el-space-8); min-block-size: var(--el-space-24); font-family: inherit; font-weight: 600; }
-.mds-good > h3, .mds-line[data-good] > .mdf-icon { color: var(--el-role-success-default); }
-.mds-ask-head > h3 { color: var(--el-role-accent-text); }
+:is(.mds-good, .mds-ask-head) > h2 { display: flex; flex: none; align-items: center; gap: var(--el-space-8); min-block-size: var(--el-space-24); font-family: inherit; font-weight: 600; }
+.mds-good > h2, .mds-line[data-good] > .mdf-icon { color: var(--el-role-success-default); }
+.mds-ask-head > h2 { color: var(--el-role-accent-text); }
 .mds-ask-head { display: flex; flex: none; align-items: center; justify-content: space-between; gap: var(--el-space-8); }
 .mds-news { color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-secondary-size); }
 .mds-news:empty { position: absolute; }
@@ -88,9 +88,13 @@
 .mdf[data-strip="stack"] .mds-good > .mds-tiles { grid-template-columns: minmax(0, 1fr) auto auto; gap: 0 var(--el-space-12); }
 .mdf[data-strip="stack"] .mds-good .mds-tile { display: contents; }
 .mdf[data-strip="stack"] .mds-good .mds-tile > * { align-self: center; }
-.mdf[data-strip="stack"] .mds-place--check:has(+ .mds-place--say > .mds-in) > .mds-good > :not(h3), .mdf[data-strip="stack"] .mds-ask > .mds-quiet { display: none; }
+.mdf[data-strip="stack"] .mds-place--check:has(+ .mds-place--say > .mds-in) > .mds-good > :not(h2), .mdf[data-strip="stack"] .mds-ask > .mds-quiet { display: none; }
+/* The heading of the green card says it for every tile that agrees. */
+.mdf[data-strip="stack"] .mds-in .mdc[data-tone="green"] .mds-tile[data-tone="good"] > .mds-tile-state { display: none; }
 .mdf[data-strip="stack"] .mds-in .mds-tiles, .mdf[data-stacked] .mds-over .mds-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .mdf[data-strip="stack"] .mds-ask-row, .mdf[data-stacked] .mds-ask-row { flex-wrap: wrap; }
+/* The field keeps the room its hint needs; the button goes under it where both do not fit. */
+.mdf[data-strip="stack"] .mds-ask-row > input, .mdf[data-stacked] .mds-ask-row > input { flex-basis: calc(4 * var(--el-space-64)); min-inline-size: min(100%, calc(4 * var(--el-space-64))); }
 .mdf[data-strip="stack"] .mds-ask-row > .mdf-holder, .mdf[data-stacked] .mds-ask-row > .mdf-holder { flex: 1 0 auto; }
 .mdf[data-strip="stack"] .mds-ask-row .mdp-act, .mdf[data-stacked] .mds-ask-row .mdp-act { inline-size: 100%; }
 
