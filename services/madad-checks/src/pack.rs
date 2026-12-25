@@ -99,6 +99,11 @@ pub(crate) struct Apart {
 }
 
 impl Topic {
+    /// As it was before the call: the deal, or what somebody said last.
+    pub fn value_before(&self) -> Option<&Worth> {
+        self.deal.as_ref().map(|deal| &deal.value).or(self.last.as_ref())
+    }
+
     pub fn label(&self) -> Label {
         Label { id: self.id.clone(), names: self.names.clone() }
     }
