@@ -87,6 +87,8 @@ pub struct CallFacts {
     pub on_top: bool,
     /// The person shows the window and its small bar in screen shares.
     pub shown: bool,
+    /// Only a press on that switch can show them from here on; the start of the next call can't.
+    pub stays_private: bool,
     /// The line for both, that of the one of which more must be said; in the app's English words too.
     pub line: ShareLine,
     pub line_words: &'static str,
@@ -141,6 +143,9 @@ struct Inner {
     /// Forgotten as a page says it is there, which knows nothing yet.
     set: (LastSet, LastSet),
     said: Option<state::BarNews>,
+    /// When the bar's page was gone last, and from when on the bar is built again ([`crash::bar_again`]).
+    bar_fell: Option<Instant>,
+    bar_from: Option<Instant>,
     /// How many pages the window has had (the smoke test's count of loads).
     pages: u64,
     /// A load asked for here is under way: its start is no crash.
@@ -171,6 +176,8 @@ static INNER: Mutex<Inner> = Mutex::new(Inner {
     drawn: (false, false),
     set: (None, None),
     said: None,
+    bar_fell: None,
+    bar_from: None,
     pages: 0,
     loading: false,
     places: Vec::new(),
@@ -332,8 +339,10 @@ async fn follow(app: AppHandle) {
 fn carry_out<R: Runtime>(app: &AppHandle<R>) {
     let call = inner().call;
     let (window, bar) = built_for(call, closed_stays());
+    let bar_waits = inner().bar_from.is_some_and(|from| Instant::now() < from);
     for (label, wanted) in [(CALL, window), (BAR, bar)] {
         match (app.get_webview_window(label), wanted) {
+            (None, true) if label == BAR && bar_waits => {}
             (None, true) => {
                 if let Err(e) = build(app, label) {
                     eprintln!("[echoledger] the {} could not be opened: {e}", crate::privacy::window_name(label));
@@ -378,12 +387,14 @@ fn carry_out<R: Runtime>(app: &AppHandle<R>) {
             show(app, label, wanted, drawn);
         }
     }
+    // The wish stays until it is done: the first time the window comes on only once its capture flag reads back as set,
+    // some looks after its page has drawn.
     let raise = {
-        let mut inner = inner();
-        inner.drawn.0 && std::mem::take(&mut inner.raise)
+        let inner = inner();
+        inner.drawn.0 && inner.raise
     };
-    if raise {
-        come_in_front(app);
+    if raise && come_in_front(app) {
+        inner().raise = false;
     }
 }
 
@@ -407,9 +418,9 @@ fn take_down<R: Runtime>(built: &WebviewWindow<R>) {
 }
 
 /// The window in front of the others, without the keyboard. Only one that is on the screen: it comes on for the first
-/// time by the privacy service alone, once its capture flag reads back as set.
-fn come_in_front<R: Runtime>(app: &AppHandle<R>) {
-    let Some(window) = app.get_webview_window(CALL).filter(|window| window.is_visible().unwrap_or(false)) else { return };
+/// time by the privacy service alone, once its capture flag reads back as set. False: it is not there yet.
+fn come_in_front<R: Runtime>(app: &AppHandle<R>) -> bool {
+    let Some(window) = app.get_webview_window(CALL).filter(|window| window.is_visible().unwrap_or(false)) else { return false };
     super::bring_to_front(app, &window);
     #[cfg(windows)]
     {
@@ -427,6 +438,7 @@ fn come_in_front<R: Runtime>(app: &AppHandle<R>) {
             });
         }
     }
+    true
 }
 
 /// Puts a built window on the screen or takes it off: its page is told, clicks go to it or through it, a press in the
@@ -524,9 +536,7 @@ fn build<R: Runtime>(app: &AppHandle<R>, label: &str) -> tauri::Result<()> {
     let window = build_window(app, label)?;
     let _ = window.set_ignore_cursor_events(true);
     #[cfg(windows)]
-    if label == CALL {
-        watch_process(&window);
-    }
+    watch_process(&window);
     if let Some(desk) = super::Desk::read(&window) {
         // On the display it was used on last; the first time the primary one, where the main window and the pill open.
         let at = place::last_used(&inner().places, &desk.rects());
@@ -585,6 +595,7 @@ fn page_starts() {
 /// Windows: one of WebView2's processes failed. Only what takes the page away counts ([`crash::fault`]).
 #[cfg(windows)]
 fn watch_process<R: Runtime>(window: &WebviewWindow<R>) {
+    let call = window.label() == CALL;
     let _ = window.with_webview(|webview| {
         use webview2_com::ProcessFailedEventHandler;
         // SAFETY: WebView2's COM calls on the controller this window owns, made on the thread Tauri runs this on.
@@ -598,9 +609,10 @@ fn watch_process<R: Runtime>(window: &WebviewWindow<R>) {
                         && failed.ProcessFailedKind(&mut kind).is_ok()
                         && let Some(fault) = crash::fault(kind.0)
                     {
-                        let mut known = FAULT.lock().unwrap_or_else(|p| p.into_inner());
+                        let mut faults = FAULTS.lock().unwrap_or_else(|p| p.into_inner());
+                        let known = if call { &mut faults.0 } else { &mut faults.1 };
                         *known = (*known).max(Some(fault));
-                        drop(known);
+                        drop(faults);
                         NEWS.notify_one();
                     }
                     Ok(())
@@ -611,20 +623,37 @@ fn watch_process<R: Runtime>(window: &WebviewWindow<R>) {
     });
 }
 
-/// The gravest fault WebView2 told of since the task last looked.
+/// The gravest fault WebView2 told of since the task last looked, by the window and by the bar.
 #[cfg(windows)]
-static FAULT: Mutex<Option<crash::Fault>> = Mutex::new(None);
+static FAULTS: Mutex<(Option<crash::Fault>, Option<crash::Fault>)> = Mutex::new((None, None));
 
-fn process_failed() -> Option<crash::Fault> {
+fn process_failed() -> (Option<crash::Fault>, Option<crash::Fault>) {
     #[cfg(windows)]
-    return FAULT.lock().unwrap_or_else(|p| p.into_inner()).take();
+    return std::mem::take(&mut *FAULTS.lock().unwrap_or_else(|p| p.into_inner()));
     #[cfg(not(windows))]
-    None
+    (None, None)
+}
+
+/// The small bar's page is gone: the bar goes, before it is an empty strip that takes clicks, and is built anew.
+fn look_at_bar<R: Runtime>(app: &AppHandle<R>, failed: Option<crash::Fault>) {
+    {
+        let mut inner = inner();
+        if !crash::bar_goes(failed, inner.watch.is_none()) {
+            return;
+        }
+        let now = Instant::now();
+        inner.bar_from = Some(crash::bar_again(inner.bar_fell.replace(now), now));
+    }
+    if let Some(bar) = app.get_webview_window(BAR) {
+        eprintln!("[echoledger] the small bar's page is gone: it is built anew, the recording goes on");
+        take_down(&bar);
+    }
 }
 
 /// One look at the page: asked whether it is alive, loaded again when it is not, given up when that keeps happening.
 fn look_at_page<R: Runtime>(app: &AppHandle<R>) {
-    let failed = process_failed();
+    let (failed, bar_failed) = process_failed();
+    look_at_bar(app, bar_failed);
     let step = {
         let mut inner = inner();
         let seen = inner.call.shows == Shows::Window;
@@ -730,13 +759,14 @@ pub async fn call_facts(window: WebviewWindow) -> crate::error::AppResult<CallFa
     }
     let app = window.app_handle().clone();
     let (shown, line) = crate::privacy::call_window_share(&app).await;
+    let stays_private = crate::privacy::call_window_stays_private(&app);
     let (side, on_top) = tauri::async_runtime::spawn_blocking(move || {
         let call = app.get_webview_window(CALL);
         (call.as_ref().is_some_and(is_side), call.as_ref().is_some_and(is_on_top))
     })
     .await
     .unwrap_or_default();
-    Ok(CallFacts { side, on_top, shown, line, line_words: line.words() })
+    Ok(CallFacts { side, on_top, shown, stays_private, line, line_words: line.words() })
 }
 
 /// Shows the call window and its small bar in screen shares, or leaves them out; the facts after it. Their own switch, as
@@ -1199,6 +1229,24 @@ mod tests {
     }
 
     #[test]
+    fn the_wish_to_come_in_front_lasts_until_the_window_is_there_and_both_pages_are_watched() {
+        let code = include_str!("mod.rs");
+        let body = |head: &str| {
+            let from = &code[code.find(head).unwrap_or_else(|| panic!("{head}"))..];
+            &from[..from.find("\n}\n").unwrap()]
+        };
+        // The window comes on later than its page draws (privacy reads its flag back first): the wish outlives that.
+        let carry_out = body("fn carry_out<");
+        assert!(carry_out.contains("if raise && come_in_front(app) {\n        inner().raise = false;"), "{carry_out}");
+        assert!(body("fn come_in_front<").contains("is_visible().unwrap_or(false)) else { return false };"));
+        // Windows: a small bar that stands alone hears of a dead browser process itself, before the look ends for want of
+        // a window's page to watch.
+        assert!(body("fn build<").contains("    #[cfg(windows)]\n    watch_process(&window);"), "for both windows");
+        let look = body("fn look_at_page<");
+        assert!(look.find("look_at_bar(app, bar_failed);").unwrap() < look.find("None => return,").unwrap());
+    }
+
+    #[test]
     fn both_windows_are_there_for_a_whole_call_and_no_page_runs_without_one() {
         let on = |shows| Call { recording: Recording::On, shows };
         // Windows before 2004: a closed window would be a black box over the shared screen for the rest of the call.
@@ -1234,9 +1282,9 @@ mod tests {
     /// The panel draws what the system says, so the page gets these names and no others.
     #[test]
     fn the_facts_reach_the_page_under_the_names_it_reads() {
-        let facts = CallFacts { side: false, on_top: true, shown: false, line: ShareLine::CouldNotHide, line_words: ShareLine::CouldNotHide.words() };
+        let facts = CallFacts { side: false, on_top: true, shown: false, stays_private: false, line: ShareLine::CouldNotHide, line_words: ShareLine::CouldNotHide.words() };
         let json = serde_json::to_value(facts).unwrap();
-        assert_eq!(json, serde_json::json!({ "side": false, "onTop": true, "shown": false, "line": "could_not_hide", "lineWords": ShareLine::CouldNotHide.words() }));
+        assert_eq!(json, serde_json::json!({ "side": false, "onTop": true, "shown": false, "staysPrivate": false, "line": "could_not_hide", "lineWords": ShareLine::CouldNotHide.words() }));
         // One line for two windows: the one of which more must be said.
         assert_eq!(ShareLine::Private.max(ShareLine::CouldNotHide), ShareLine::CouldNotHide);
         assert_eq!(ShareLine::Visible.max(ShareLine::MayShow), ShareLine::Visible);
