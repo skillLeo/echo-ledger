@@ -1,0 +1,923 @@
+//! One captioned call: a task that alone holds its sound, its lines and the clips that are being heard, outlives a lost
+//! connection for a while, and talks to the recording app that is connected.
+
+use std::collections::VecDeque;
+use std::future::Future;
+use std::ops::ControlFlow;
+use std::pin::Pin;
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+use std::time::Duration;
+
+use futures_util::StreamExt;
+use futures_util::stream::FuturesUnordered;
+use madad_sound::{Format, Sound, frame};
+use serde_json::json;
+use tokio::sync::mpsc;
+use tokio::time::{Instant, sleep_until, timeout_at};
+
+use super::calls::{Place, Refused};
+use super::ears::{AFTER_MS, Ask, BEFORE_MS, Listening, Names};
+use super::limits::{Bucket, Full, Hold, Meter};
+use super::lines::{
+    Answer, Checks, Heard, Lines, NotHere, Question, Recording, Reply, SecondEar, Start, State,
+    Unread, read,
+};
+use super::ring::{CallSound, NotKept, Span};
+use super::ticket::{CallClaims, Right};
+use super::wire::{Frame, Lost, Wire};
+use crate::auth::LEEWAY_SECS;
+use crate::config::{CallsConfig, RelayConfig};
+use crate::session::close;
+use crate::time::unix_now;
+
+/// What the user reads when a call loses its checks.
+pub(super) const PAUSED: &str = "Checks are paused. Captions continue.";
+/// How often a call looks at its clock: old sound, pings, the server's switch.
+const TICK: Duration = Duration::from_secs(1);
+/// Reading a message costs about this many bytes more than it is long.
+const MESSAGE_COST: usize = 100;
+/// The least a piece of sound counts for: keeping a very small one costs memory too.
+const LEAST_PIECE: usize = 300;
+/// How far ahead of the recording a piece may start. A wrong number further on would push all sound out of the ring.
+const AHEAD_MS: u64 = 10_000;
+/// The app says with this code that the call is over (RFC 6455, section 7.4.1). Every other end is a break.
+const DONE: u16 = 1000;
+/// The bytes of a piece before its packets.
+const PIECE_HEAD: usize = 10;
+/// Lines of one call that are heard at the same time, and lines that wait for it.
+const AT_ONCE: usize = 3;
+const MAX_WAITING: usize = 20;
+/// The sound of a line comes before its last word. When it does not, the line is heard as it is after this long.
+const SOUND_WAIT: Duration = Duration::from_secs(1);
+/// The last packet does not hold its own last few milliseconds: they come with the next one.
+const PACKET_MS: u64 = 20;
+/// How long an engine may take. After that the app has ended the wait itself.
+const EAR_WAIT: Duration = Duration::from_secs(6);
+/// How long the lines that are ready wait, all together, for their turn to be cut. The call does nothing else meanwhile.
+const CUT_WAIT: Duration = Duration::from_millis(500);
+/// The longest clip: a line of at most 18 seconds with the sound around it.
+const MAX_CLIP_MS: u64 = 20_000;
+/// Bytes of one millisecond of a clip.
+const CLIP_BYTES_PER_MS: u64 = 32;
+/// Milliseconds of sound one call may cut in a second, and at once: people who talk take turns.
+const CUT_MS_PER_SECOND: u32 = 1_500;
+const CUT_MS_AT_ONCE: u32 = 90_000;
+/// The longest job for a line, and the memory one takes for each of its bytes. A line of 18 s with all its words and facts
+/// is about 6,000 bytes.
+const MAX_JOB: usize = 16 * 1024;
+const JOB_COST: usize = 4;
+/// The same for the names of a call: each is kept with its sounds and its letters, and once more for the engines.
+const NAMES_COST: usize = 8;
+/// A frame that is none (RFC 6455, section 7.4.1).
+const PROTOCOL_ERROR: u16 = 1002;
+
+/// An order from the list of calls.
+pub(super) enum Control {
+    /// The app is connected, with this ticket.
+    Attach(Box<(CallClaims, Wire)>),
+    /// The server took a right away: these are left.
+    Rights(Box<CallClaims>),
+    /// The server says that this call must stop.
+    Stop,
+    /// Another call of the same person takes the place.
+    End,
+    /// The relay stops.
+    Shutdown,
+}
+
+/// Why the checks of this call pause.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Why {
+    TooMuchSound,
+    CallFull,
+    RelayFull,
+}
+
+impl Why {
+    fn code(self) -> &'static str {
+        match self {
+            Why::TooMuchSound => "too_much_sound",
+            Why::CallFull => "call_full",
+            Why::RelayFull => "relay_full",
+        }
+    }
+}
+
+/// A line to hear again that waits for its sound or for its turn.
+struct Waiting {
+    asked: SecondEar,
+    ready_at_ms: u64,
+    give_up: Instant,
+    /// Counts the job's own bytes.
+    held: Hold,
+}
+
+/// For the log: numbers only.
+#[derive(Debug, Default)]
+struct Counts {
+    pieces: u64,
+    dropped: u64,
+    /// Of those: pieces that said they start far ahead of the recording.
+    ahead: u64,
+    results: u64,
+    pauses: u64,
+}
+
+/// One line with an engine: what came next, and the rest that is still to come.
+struct Said {
+    line_id: String,
+    /// Nothing: no more answers.
+    answer: Option<Answer>,
+    /// It is the first one, which gives the line's place free.
+    first: bool,
+    rest: Listening,
+    until: Instant,
+}
+
+type Next = Pin<Box<dyn Future<Output = Said> + Send>>;
+
+/// Waits for the next answer.
+fn next_answer(line_id: String, first: bool, mut rest: Listening, until: Instant) -> Next {
+    Box::pin(async move {
+        let answer = timeout_at(until, rest.next()).await.ok().flatten();
+        Said {
+            line_id,
+            answer,
+            first,
+            rest,
+            until,
+        }
+    })
+}
+
+#[allow(
+    missing_debug_implementations,
+    reason = "it holds sound, which is never printed"
+)]
+pub(super) struct Call {
+    place: Place,
+    orders: mpsc::UnboundedReceiver<Control>,
+    config: Arc<RelayConfig>,
+    claims: CallClaims,
+    /// When the ticket ends. `None`: it has, and the call waits for a new one.
+    ticket_until: Option<Instant>,
+    started: Instant,
+    wire: Option<Wire>,
+    /// An app was connected before.
+    met: bool,
+    /// Since when no app is connected.
+    left: Option<Instant>,
+    /// What the app said last. Before it has said anything, no sound is taken.
+    state: State,
+    /// Where the recording was when the app said so last. It is never further than that and the time since.
+    recording: (u64, Instant),
+    paused: Option<(Why, Instant)>,
+    /// When the last sound of a recording that stands still goes.
+    sound_until: Option<Instant>,
+    held: Arc<Meter>,
+    sound: CallSound,
+    lines: Lines,
+    names: Arc<Names>,
+    waiting: VecDeque<Waiting>,
+    listening: FuturesUnordered<Next>,
+    /// Lines that wait for their first answer.
+    at_work: usize,
+    sides: [Bucket; 2],
+    cutting: Bucket,
+    reading: Bucket,
+    /// The app sent too much: nothing is read before this.
+    read_after: Option<Instant>,
+    tick_at: Instant,
+    ping_at: Instant,
+    last_heard: Instant,
+    last_error: Option<Instant>,
+    counts: Counts,
+}
+
+impl Call {
+    pub(super) fn new(
+        place: Place,
+        claims: CallClaims,
+        orders: mpsc::UnboundedReceiver<Control>,
+    ) -> Self {
+        let now = Instant::now();
+        let config = place.calls.config();
+        let limits = &config.calls;
+        let held = Meter::for_call(limits.call_bytes, &place.calls.held);
+        let names = Arc::new(Names::new(Vec::new(), Hold::none(&held)));
+        let side = || Bucket::new(limits.side_bytes_per_second, limits.side_burst_bytes, now);
+        Call {
+            sound: CallSound::new(&held, place.calls.cutter),
+            sides: [side(), side()],
+            cutting: Bucket::new(CUT_MS_PER_SECOND, CUT_MS_AT_ONCE, now),
+            reading: Bucket::new(limits.read_bytes_per_second, limits.read_burst_bytes, now),
+            place,
+            orders,
+            claims,
+            ticket_until: None,
+            started: now,
+            wire: None,
+            met: false,
+            left: Some(now),
+            state: State {
+                recording: Recording::Still,
+                checks: Checks::Paused,
+            },
+            recording: (0, now),
+            paused: None,
+            sound_until: None,
+            held,
+            lines: Lines::default(),
+            names,
+            waiting: VecDeque::new(),
+            listening: FuturesUnordered::new(),
+            at_work: 0,
+            read_after: None,
+            tick_at: now + TICK,
+            ping_at: now,
+            last_heard: now,
+            last_error: None,
+            counts: Counts::default(),
+            config,
+        }
+    }
+
+    pub(super) async fn run(mut self) {
+        tracing::info!(target: "assist_relay::telemetry", event = "call_started", call = %self.place.id);
+        let reason = loop {
+            if let ControlFlow::Break(reason) = self.step().await {
+                break reason;
+            }
+        };
+        self.forget();
+        tracing::info!(
+            target: "assist_relay::telemetry",
+            event = "call_ended",
+            call = %self.place.id,
+            reason,
+            secs = self.started.elapsed().as_secs(),
+            pieces = self.counts.pieces,
+            dropped = self.counts.dropped,
+            ahead = self.counts.ahead,
+            results = self.counts.results,
+            pauses = self.counts.pauses,
+        );
+        self.place.leave(&mut self.orders);
+    }
+
+    fn limits(&self) -> &CallsConfig {
+        &self.config.calls
+    }
+
+    /// Waits for the next thing to happen, and does it.
+    async fn step(&mut self) -> ControlFlow<&'static str> {
+        let wake_at = self.wake_at();
+        let reads = self.read_after.is_none();
+        tokio::select! {
+            order = self.orders.recv() => match order {
+                Some(Control::Attach(attach)) => {
+                    let (claims, wire) = *attach;
+                    self.attach(claims, wire).await;
+                }
+                Some(Control::Shutdown) => {
+                    self.forget();
+                    // Waited for: the process ends when every call has.
+                    if let Some(wire) = self.wire.take() {
+                        wire.goodbye(close::SERVICE_RESTART, "service_restart").await;
+                    }
+                    return ControlFlow::Break("service_restart");
+                }
+                Some(Control::Rights(claims)) => {
+                    self.take_ticket(*claims, Instant::now());
+                    self.say_rights().await;
+                }
+                Some(Control::Stop) => {
+                    self.forget();
+                    self.say_paused("stopped").await;
+                    // With this code the app asks for the next ticket, and the server tells it why there is none.
+                    return self.end(close::TOKEN_EXPIRED, "ticket_refused");
+                }
+                Some(Control::End) | None => return self.end(close::ENDED, "replaced_by_another_call"),
+            },
+            frame = next(&mut self.wire), if reads => return self.on_frame(frame).await,
+            Some(heard) = self.listening.next() => {
+                self.on_heard(heard).await;
+                self.hear(Instant::now()).await;
+            }
+            () = sleep_until(wake_at) => return self.on_time(Instant::now()).await,
+        }
+        ControlFlow::Continue(())
+    }
+
+    fn wake_at(&self) -> Instant {
+        let gives_up = self.waiting.iter().map(|waiting| waiting.give_up).min();
+        [
+            self.read_after,
+            self.left
+                .map(|left| left + Duration::from_secs(self.limits().wait_secs)),
+            self.ticket_until,
+            self.sound_until,
+            // While all places are taken, the next answer wakes the lines that wait.
+            gives_up.filter(|_| self.at_work < AT_ONCE),
+        ]
+        .into_iter()
+        .flatten()
+        .fold(self.tick_at, Instant::min)
+    }
+
+    /// Closes the connection and leaves the loop.
+    fn end(&mut self, code: u16, reason: &'static str) -> ControlFlow<&'static str> {
+        if let Some(wire) = self.wire.take() {
+            wire.close(code, reason);
+        }
+        ControlFlow::Break(reason)
+    }
+
+    async fn attach(&mut self, claims: CallClaims, wire: Wire) {
+        let resumed = std::mem::replace(&mut self.met, true);
+        if let Some(older) = self.wire.replace(wire) {
+            older.close(close::REPLACED, "replaced");
+        }
+        let now = Instant::now();
+        self.left = None;
+        self.place.waits(None);
+        self.last_heard = now;
+        self.ping_at = now + Duration::from_secs(self.config.session.ping_interval_secs);
+        self.last_error = None;
+        self.lines.untold();
+        self.take_ticket(claims, now);
+        let (rights, sound) = (self.claims.allowed(), self.claims.allows_sound());
+        self.send(
+            Reply::Ready {
+                call: &self.place.id,
+                resumed,
+                rights,
+                sound,
+            }
+            .text(),
+        )
+        .await;
+        if let Some((why, _)) = self.paused {
+            self.say_paused(why.code()).await;
+        }
+    }
+
+    /// From now on this ticket counts. What it does not allow any more stops, and its sound goes.
+    fn take_ticket(&mut self, claims: CallClaims, now: Instant) {
+        // A connection can still bring the ticket it began with when a newer one is here already.
+        if claims.n >= self.claims.n {
+            self.claims = claims;
+        }
+        let left = self
+            .claims
+            .exp
+            .saturating_add(LEEWAY_SECS)
+            .saturating_sub(unix_now());
+        self.ticket_until = Some(now + Duration::from_secs(u64::try_from(left).unwrap_or(0)));
+        if !self.claims.allows_sound() {
+            self.forget();
+        } else if !self.claims.allows(Right::Ear2) {
+            self.stop_hearing();
+        }
+    }
+
+    /// All sound of this call goes now: both sides, and the clips that are being heard.
+    fn forget(&mut self) {
+        self.sound.clear();
+        self.sound_until = None;
+        self.stop_hearing();
+    }
+
+    fn stop_hearing(&mut self) {
+        self.waiting.clear();
+        self.listening.clear();
+        self.at_work = 0;
+        self.lines.stop();
+    }
+
+    /// Whether sound is taken and lines are heard: the ticket allows it, the app wants it, and no limit is passed.
+    fn checks_on(&self) -> bool {
+        self.claims.allows_sound() && self.state.checks == Checks::On && self.paused.is_none()
+    }
+
+    async fn on_frame(&mut self, frame: Result<Frame, Lost>) -> ControlFlow<&'static str> {
+        let now = Instant::now();
+        let frame = match frame {
+            Ok(frame) => frame,
+            Err(lost) => {
+                self.lost(lost, now);
+                return ControlFlow::Continue(());
+            }
+        };
+        self.last_heard = now;
+        let len = match &frame {
+            Frame::Text(bytes) | Frame::Binary(bytes) | Frame::Ping(bytes) => bytes.as_ref().len(),
+            Frame::Pong | Frame::Close(_) => 0,
+        };
+        self.read_after = self.reading.owe(len + MESSAGE_COST, now);
+        match frame {
+            Frame::Binary(piece) => self.on_sound(&piece, now).await,
+            Frame::Text(message) => return self.on_message(&message, now).await,
+            Frame::Ping(payload) => {
+                if let Some(wire) = &mut self.wire
+                    && let Err(lost) = wire.pong(&payload).await
+                {
+                    self.lost(lost, now);
+                }
+            }
+            Frame::Pong => {}
+            Frame::Close(Some(DONE)) => {
+                self.wire = None;
+                return ControlFlow::Break("closed_by_the_app");
+            }
+            // The app may come back.
+            Frame::Close(_) => self.lost(Lost::Gone, now),
+        }
+        ControlFlow::Continue(())
+    }
+
+    /// The connection is over. The call waits for its app.
+    fn lost(&mut self, lost: Lost, now: Instant) {
+        let Some(wire) = self.wire.take() else { return };
+        match lost {
+            Lost::Gone => drop(wire),
+            Lost::TooBig => wire.close(close::TOO_BIG, "message too big"),
+            Lost::Broken => wire.close(PROTOCOL_ERROR, "not a frame"),
+        }
+        self.waits(now);
+    }
+
+    fn waits(&mut self, now: Instant) {
+        self.left = Some(now);
+        self.read_after = None;
+        self.place.waits(Some(now));
+    }
+
+    async fn on_sound(&mut self, bytes: &Sound, now: Instant) {
+        if !self.claims.allows_sound() {
+            self.error("not_allowed", Refused::NothingAllowed.message(), now)
+                .await;
+            return;
+        }
+        if !self.checks_on() || self.state.recording != Recording::On {
+            self.counts.dropped += 1;
+            return;
+        }
+        let bytes = bytes.as_ref();
+        // Plain samples are for tests on one machine: four times the bytes, and above the limit of a side.
+        let Some(piece) = frame::read(bytes)
+            .ok()
+            .filter(|piece| piece.format() == Format::Opus)
+        else {
+            self.counts.dropped += 1;
+            self.error("bad_sound", "This is not a piece of sound.", now)
+                .await;
+            return;
+        };
+        if !self.sides[piece.side() as usize].take(bytes.len().max(LEAST_PIECE), now) {
+            self.pause(Why::TooMuchSound, now).await;
+            return;
+        }
+        let (at_ms, said) = self.recording;
+        let since =
+            u64::try_from(now.saturating_duration_since(said).as_millis()).unwrap_or(u64::MAX);
+        if piece.start_ms() > at_ms.saturating_add(since).saturating_add(AHEAD_MS) {
+            self.counts.dropped += 1;
+            self.counts.ahead += 1;
+            return;
+        }
+        match self.sound.push(piece, bytes.len() - PIECE_HEAD, now) {
+            Ok(()) => self.counts.pieces += 1,
+            Err(NotKept::Place) => self.counts.dropped += 1,
+            Err(NotKept::Full(Full::Call)) => return self.pause(Why::CallFull, now).await,
+            Err(NotKept::Full(Full::Relay)) => return self.pause(Why::RelayFull, now).await,
+        }
+        self.hear(now).await;
+    }
+
+    /// Above a limit this call, and no other, loses its checks for a while.
+    async fn pause(&mut self, why: Why, now: Instant) {
+        self.counts.dropped += 1;
+        self.counts.pauses += 1;
+        self.paused = Some((why, now + Duration::from_secs(self.limits().pause_secs)));
+        self.forget();
+        tracing::warn!(target: "assist_relay::telemetry", event = "call_paused", call = %self.place.id, reason = why.code());
+        self.say_paused(why.code()).await;
+    }
+
+    async fn say_paused(&mut self, code: &'static str) {
+        self.send(
+            Reply::Checks {
+                call: &self.place.id,
+                state: "paused",
+                code,
+                message: PAUSED,
+            }
+            .text(),
+        )
+        .await;
+    }
+
+    async fn on_message(&mut self, message: &Sound, now: Instant) -> ControlFlow<&'static str> {
+        let heard = match read(message.as_ref(), &self.place.id) {
+            Ok((at_ms, heard)) => {
+                self.recording = (at_ms, now);
+                heard
+            }
+            Err(why) => {
+                let (code, message) = match why {
+                    Unread::Broken => ("bad_message", "This is not a message of the call."),
+                    // The same words whether there is such a call or not.
+                    Unread::OtherCall => ("other_call", "This message is for another call."),
+                };
+                self.error(code, message, now).await;
+                return ControlFlow::Continue(());
+            }
+        };
+        match heard {
+            Heard::State(state) => return self.on_state(state, now),
+            Heard::Line(line) => self.lines.keep(line, now),
+            Heard::Doubt(line, Question(question)) => {
+                let reply = Reply::Result {
+                    call: &self.place.id,
+                    line_id: &line.id,
+                    text: &line.heard,
+                    of: "fact",
+                    data: &question,
+                }
+                .text();
+                self.lines.keep(line, now);
+                self.send(reply).await;
+            }
+            // Without room for them the call goes on with those it has.
+            Heard::Names(names) => {
+                if let Ok(held) = Hold::of(&self.held, message.as_ref().len() * NAMES_COST) {
+                    self.names = Arc::new(Names::new(names.0, held));
+                }
+            }
+            Heard::Gone(line_id) => {
+                self.waiting
+                    .retain(|waiting| waiting.asked.line.id != line_id);
+                self.lines.remove(&line_id);
+            }
+            Heard::SecondEar(asked) => {
+                self.second_ear(asked, message.as_ref().len(), now).await;
+                self.hear(now).await;
+            }
+            Heard::NotHere(job) => self.not_here(&job).await,
+            Heard::Ticket(ticket) => self.on_ticket(&ticket, now).await,
+            Heard::Other => {}
+        }
+        ControlFlow::Continue(())
+    }
+
+    fn on_state(&mut self, state: State, now: Instant) -> ControlFlow<&'static str> {
+        let before = std::mem::replace(&mut self.state, state);
+        match state.recording {
+            Recording::Ended => return self.end(close::ENDED, "ended"),
+            Recording::On => self.sound_until = None,
+            Recording::Still if before.recording == Recording::On => {
+                self.sound_until = Some(now + Duration::from_secs(self.limits().last_lines_secs));
+            }
+            Recording::Still => {}
+        }
+        if state.checks == Checks::Off {
+            self.forget();
+        }
+        ControlFlow::Continue(())
+    }
+
+    async fn on_ticket(&mut self, ticket: &str, now: Instant) {
+        match self.place.calls.renew(ticket, &self.claims) {
+            Ok(claims) => {
+                self.take_ticket(claims, now);
+                self.say_rights().await;
+            }
+            Err(refused) => {
+                if self.error(refused.code(), refused.message(), now).await {
+                    tracing::warn!(target: "assist_relay::telemetry", event = "call_refused", reason = refused.reason());
+                }
+            }
+        }
+    }
+
+    async fn say_rights(&mut self) {
+        let (rights, sound) = (self.claims.allowed(), self.claims.allows_sound());
+        self.send(
+            Reply::Ticket {
+                call: &self.place.id,
+                rights,
+                sound,
+            }
+            .text(),
+        )
+        .await;
+    }
+
+    /// Puts a line in the row of those that a second engine hears. `bytes`: how long the job is.
+    async fn second_ear(&mut self, asked: SecondEar, bytes: usize, now: Instant) {
+        if !self.checks_on() || !self.claims.allows(Right::Ear2) {
+            return;
+        }
+        match self.lines.start(&asked.line, now) {
+            Start::Now => {}
+            Start::Again(results) => {
+                for result in results {
+                    self.send(result).await;
+                }
+                return;
+            }
+            Start::No => return,
+        }
+        let line_id = asked.line.id.clone();
+        if bytes > MAX_JOB {
+            return self.no_clip(&line_id, "too_long").await;
+        }
+        let held = Hold::of(&self.held, bytes * JOB_COST);
+        match held {
+            Ok(held) if self.waiting.len() < MAX_WAITING => self.waiting.push_back(Waiting {
+                ready_at_ms: asked.line.end_ms.saturating_add(AFTER_MS + PACKET_MS),
+                give_up: now + SOUND_WAIT,
+                asked,
+                held,
+            }),
+            _ => self.no_clip(&line_id, "busy").await,
+        }
+    }
+
+    /// The place for the parts that listen to a fact again and that translate. Until they are here, the app is told at once.
+    async fn not_here(&mut self, job: &NotHere) {
+        self.send(
+            Reply::NotHere {
+                call: &self.place.id,
+                job: job.job,
+                line_id: &job.line_id,
+                fact_id: job.fact_id.as_deref(),
+                round: job.round,
+            }
+            .text(),
+        )
+        .await;
+    }
+
+    /// Cuts the clips of the lines whose sound is there, and gives them to the second engine.
+    async fn hear(&mut self, now: Instant) {
+        let until = Instant::now() + CUT_WAIT;
+        while self.at_work < AT_ONCE {
+            let sound = &self.sound;
+            let ready = |waiting: &Waiting| {
+                sound.until_ms(waiting.asked.line.side) >= waiting.ready_at_ms
+                    || waiting.give_up <= now
+            };
+            let Some(waiting) = self
+                .waiting
+                .iter()
+                .position(ready)
+                .and_then(|at| self.waiting.remove(at))
+            else {
+                return;
+            };
+            let line_id = waiting.asked.line.id.clone();
+            match self.cut(waiting, now, until).await {
+                Ok(ask) => {
+                    let answers = self.place.calls.ears.hear(ask);
+                    let until = Instant::now() + EAR_WAIT;
+                    self.at_work += 1;
+                    self.listening
+                        .push(next_answer(line_id, true, answers, until));
+                }
+                Err(why) => self.no_clip(&line_id, why).await,
+            }
+        }
+    }
+
+    async fn cut(
+        &mut self,
+        waiting: Waiting,
+        now: Instant,
+        until: Instant,
+    ) -> Result<Ask, &'static str> {
+        let Waiting {
+            asked:
+                SecondEar {
+                    line,
+                    ear1,
+                    words,
+                    facts,
+                },
+            mut held,
+            ..
+        } = waiting;
+        let ms = line
+            .end_ms
+            .saturating_sub(line.start_ms)
+            .saturating_add(BEFORE_MS + AFTER_MS);
+        if ms > MAX_CLIP_MS {
+            return Err("too_long");
+        }
+        // What a call may cost is the relay's to say, however many jobs the app gives it.
+        let most_ms = self.limits().clip_secs_per_call.saturating_mul(1_000);
+        if self.place.clips_ms.load(Ordering::Relaxed) + ms > most_ms
+            || !self.cutting.take(ms as usize, now)
+        {
+            return Err("busy");
+        }
+        held.grow((ms * CLIP_BYTES_PER_MS) as usize)
+            .map_err(|_| "busy")?;
+        let turn = timeout_at(until, self.place.calls.cuts.clone().acquire_owned()).await;
+        let Ok(Ok(_turn)) = turn else {
+            return Err("busy");
+        };
+        let span = Span {
+            side: line.side,
+            from_ms: line.start_ms,
+            to_ms: line.end_ms,
+            before_ms: BEFORE_MS,
+            after_ms: AFTER_MS,
+        };
+        match self.sound.cut(span, now).await {
+            Some(Ok(clip)) => {
+                self.place.clips_ms.fetch_add(ms, Ordering::Relaxed);
+                Ok(Ask {
+                    side: line.side,
+                    start_ms: line.start_ms,
+                    end_ms: line.end_ms,
+                    lang: line.lang,
+                    ear1,
+                    text: line.heard,
+                    words,
+                    facts,
+                    names: self.names.clone(),
+                    clip,
+                    held,
+                })
+            }
+            Some(Err(why)) => Err(why.code()),
+            None => {
+                tracing::warn!(target: "assist_relay::telemetry", event = "call_cut_broke", call = %self.place.id);
+                Err("busy")
+            }
+        }
+    }
+
+    /// There is no clip of this line, so nothing more will come for it: the app need not wait.
+    async fn no_clip(&mut self, line_id: &str, why: &'static str) {
+        self.on_answer(
+            line_id,
+            Some(Answer {
+                of: "ear2",
+                data: json!({ "no_clip": why }),
+            }),
+        )
+        .await;
+    }
+
+    /// An engine answered, or has nothing more to say.
+    async fn on_heard(&mut self, heard: Said) {
+        if heard.first {
+            self.at_work = self.at_work.saturating_sub(1);
+        }
+        let more = heard.answer.is_some();
+        if heard.first || more {
+            self.on_answer(&heard.line_id, heard.answer).await;
+        }
+        // The line is still there: its next answer may come late.
+        if more && self.lines.heard(&heard.line_id).is_some() {
+            let next = next_answer(heard.line_id, false, heard.rest, heard.until);
+            self.listening.push(next);
+        }
+    }
+
+    async fn on_answer(&mut self, line_id: &str, answer: Option<Answer>) {
+        // The line was taken back meanwhile.
+        let Some(line) = self.lines.heard(line_id) else {
+            return;
+        };
+        let result = answer.map(|answer| {
+            Reply::Result {
+                call: &self.place.id,
+                line_id: &line.id,
+                text: &line.heard,
+                of: answer.of,
+                data: &answer.data,
+            }
+            .text()
+        });
+        self.lines
+            .done(line_id, result.clone(), self.wire.is_some());
+        if let Some(result) = result {
+            self.counts.results += 1;
+            self.send(result).await;
+        }
+    }
+
+    /// At most one a second: an app that sends nonsense is not answered for each piece of it. Whether it was said.
+    async fn error(&mut self, code: &'static str, message: &'static str, now: Instant) -> bool {
+        if self
+            .last_error
+            .is_some_and(|last| now.saturating_duration_since(last) < Duration::from_secs(1))
+        {
+            return false;
+        }
+        self.last_error = Some(now);
+        self.send(
+            Reply::Error {
+                call: &self.place.id,
+                code,
+                message,
+            }
+            .text(),
+        )
+        .await;
+        true
+    }
+
+    /// Sends a message to the app that is connected. Without one it is lost: after a break the app asks again.
+    async fn send(&mut self, reply: String) {
+        if let Some(wire) = &mut self.wire
+            && let Err(lost) = wire.text(&reply).await
+        {
+            self.lost(lost, Instant::now());
+        }
+    }
+
+    async fn on_time(&mut self, now: Instant) -> ControlFlow<&'static str> {
+        let over = |at: Option<Instant>| at.is_some_and(|at| at <= now);
+        if over(
+            self.left
+                .map(|left| left + Duration::from_secs(self.limits().wait_secs)),
+        ) {
+            return self.end(close::ENDED, "nobody_came_back");
+        }
+        if over(self.read_after) {
+            self.read_after = None;
+        }
+        if over(self.ticket_until) {
+            self.ticket_until = None;
+            self.forget();
+            if let Some(wire) = self.wire.take() {
+                wire.close(close::TOKEN_EXPIRED, "ticket_refused");
+                self.waits(now);
+            }
+        }
+        if over(self.sound_until) {
+            self.forget();
+        }
+        if self.tick_at <= now {
+            self.tick_at = now + TICK;
+            if !self.place.calls.enabled() {
+                self.say_paused("switched_off").await;
+                return self.end(close::ENDED, "switched_off");
+            }
+            self.tick(now).await;
+        }
+        self.hear(now).await;
+        ControlFlow::Continue(())
+    }
+
+    /// Once a second.
+    async fn tick(&mut self, now: Instant) {
+        self.sound.age(now);
+        self.lines.age(now);
+        if let Some((why, until)) = self.paused
+            && until <= now
+            && (why != Why::RelayFull || self.place.calls.held.has_room())
+        {
+            self.paused = None;
+            let resumed = Reply::Checks {
+                call: &self.place.id,
+                state: "on",
+                code: "resumed",
+                message: "The checks are on again.",
+            };
+            self.send(resumed.text()).await;
+        }
+        if self.wire.is_none() {
+            return;
+        }
+        if now.saturating_duration_since(self.last_heard)
+            >= Duration::from_secs(self.config.session.idle_timeout_secs)
+        {
+            if let Some(wire) = self.wire.take() {
+                wire.close(close::IDLE, "no messages");
+            }
+            self.waits(now);
+        } else if self.ping_at <= now {
+            self.ping_at = now + Duration::from_secs(self.config.session.ping_interval_secs);
+            if let Some(wire) = &mut self.wire
+                && let Err(lost) = wire.ping().await
+            {
+                self.lost(lost, now);
+            }
+        }
+    }
+}
+
+/// The next frame of the connection, or nothing for as long as there is none.
+async fn next(wire: &mut Option<Wire>) -> Result<Frame, Lost> {
+    match wire {
+        Some(wire) => wire.next().await,
+        None => std::future::pending().await,
+    }
+}

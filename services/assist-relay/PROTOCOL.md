@@ -1062,6 +1062,141 @@ app has disconnected. A speculative one is not held (the turn's final comes anyw
 leaves room for the reserved suggestions at the mode's worst case (one in Fast). The mode itself follows the budget
 left without those holds, so it never moves for a call in flight.
 
+## The sound of a call
+
+A captioned call has its own address. The recording app sends the sound of the call and its lines there, and a job for
+each thing it wants done: a second engine hears a line again, and the result goes back to the app. It is off unless
+`calls.enabled` in the settings file or `calls: true` in the server's catalog says otherwise; off, there is no such
+address (404) and `/healthz` does not name it. The messages of the call itself are those of docs/MADAD_CONTRACT.md.
+
+**What must hold.** Sound is in memory only and is overwritten when it goes; no sound and no word of a call is ever in a
+log or in an error; the app is the only one that gives numbers (`seq`, `at_ms`, `rev`); and when anything is too much,
+that one call loses its checks and keeps its captions. The suggestions on `/v1/assist` run in the same process and are
+never slowed down for it: calls have connections, limits and a memory ceiling of their own.
+
+### Connecting to a call
+
+```
+GET wss://<relay host>/v1/call
+Authorization: Bearer <call ticket>
+```
+
+The ticket is checked before the upgrade. There is no first-message sign-in here, and a ticket is never in the address.
+
+| Status | `code` | When |
+|---|---|---|
+| 401 | `ticket_refused` | Every ticket that does not count: broken, signed with another key, over, of another kind, replaced by a newer one, for a call of someone else, or for a call the server has stopped. The answer is the same for all of them, so it never says whether a call exists |
+| 403 | `not_allowed` | A good ticket that allows nothing: "The checks are not part of this plan." |
+| 400 | `websocket_required` | Not a WebSocket request |
+| 429 | `too_many_calls` | This person has `calls_per_user` (3) calls, each with an app connected. When one of them waits for its app, it makes room instead |
+| 429 | `too_many_connections` | This call opened a connection less than a second ago |
+| 503 | `relay_busy` | `max_calls` calls run here |
+| 503 | `calls_unavailable` | The relay knows no key to check tickets with |
+| 404 | `not_found` | Switched off |
+
+One connection per call: a second one with a good ticket takes over, and the first is closed with `4409`. After a lost
+connection the call waits `wait_secs` (120 s) with its lines and what is left of its sound, then ends. `/healthz` lists
+the feature `call` while calls are switched on and a key is known; the server gives out tickets only then.
+
+### The call ticket
+
+A compact JWS with an Ed25519 signature: `{"alg": "EdDSA", "typ": "JWT", "kid": "…"}`. Only `EdDSA` is taken here, and only
+the key named by `kid`; the shared secret of the assist token opens no call, and a call ticket opens no suggestions.
+
+| Claim | |
+|---|---|
+| `iss`, `aud` | the server's issuer; `madad-call` |
+| `sub`, `ws`, `sid`, `dev` | the person, the workspace, the call (the `call` of every message) and the device that records. They belong together |
+| `n`, `jti` | the number of this ticket among those of the call, from 1, and its own id. The highest number counts |
+| `iat`, `exp` | at most 15 minutes apart, with 30 s for clocks that differ |
+| `rights` | a list of `ear2`, `again`, `checks`, `sentences`, `web`, `agreed`. A missing list, a missing name and an unknown name are each a no |
+
+All of them are needed; a ticket with a `role` is of another kind and is refused. Claims this relay does not know are
+ignored. Without `ear2` and `again` the relay takes no sound.
+
+**The keys.** The relay holds public keys only. While calls are switched on it asks the server,
+`GET /api/internal/madad/call-keys` (signed as the other internal requests), at its start and every 10 minutes:
+`{"keys": [{"kid": "…", "alg": "EdDSA", "public": "<32 bytes, base64url>"}]}`, the newest first. The first two count. An empty
+list means no key: calls are refused. When the server does not answer, or with something else, the relay goes on with
+the keys it has and asks again after 30 s; after 24 hours without a good answer they open nothing any more. A ticket with
+a `kid` it does not know makes it ask before its time, but never sooner than 90 s after the last. A call that runs keeps
+its ticket until that ends, whatever the keys do.
+
+### App → relay, in a call
+
+Every text frame is a message of the contract with `call`; at most 64 KiB. A type the relay does not know is left alone.
+
+- **Sound**: a binary frame, 100 ms of one side: 5 packets of 20 ms, Opus at 16 kHz mono, with the side and `start_ms` in
+  the recording's own time (`madad_sound::frame`, at most 3,220 bytes). A start that does not follow the last piece is a
+  gap. Sound is taken only while `call.state` says `live` (or `before`) with `checks: on`.
+- `call.state`: the first message after `ready`. `paused` and `after`: no new sound, and the last is kept `last_lines_secs`
+  (8 s) for the line that is just ending. `checks: off` and `ended`: all sound goes at once; `ended` also ends the call.
+- `line.*` and `fact.*`: the relay keeps the line as it is now, for 90 seconds, and does nothing else for it. `line.gone`
+  takes it back.
+- `job`: something to do for a line. The app says it with `do` and what stands in `data`
+  (services/madad-record/README.md); it has no `seq`.
+- `names` `{"names": [{"id", "kind"?, "forms": ["…"]}]}`: the people, companies, places and products of this call, the
+  likeliest first, each as it is written in every alphabet. The engines listen for them. Sent after `ready`, and again
+  when they change; the newest list counts, at most 500. A call without names is usual.
+- `fact.checking` with `by: "ears"`: two ears heard two things. No part of this relay listens again yet, so a `result` of
+  `fact` comes at once and the question stays open.
+- `ticket` `{"token": "…"}`: a newer ticket, before the old one ends. A right it does not name any more stops at once.
+
+```json
+{"type": "job", "call": "…", "at_ms": 23900, "do": "second_ear", "data": {"line_id": "them-2", "side": "them", "start_ms": 20400, "end_ms": 23800, "lang": "en", "heard": "I can pay fifteen percent first.", "words": [{"text": "fifteen", "start_ms": 21300, "end_ms": 21700, "conf": 0.71}], "facts": [{"id": "them-2/f1", "kind": "percent", "value": 15}]}}
+```
+
+| `do` | `data` | What comes |
+|---|---|---|
+| `second_ear` | `line_id`, `side`, `start_ms`, `end_ms`, `lang`, `heard`, `words` with their confidence, `facts`; and `ear1`, the name of the engine that wrote the words, when the app says it | A `result` for the line, once its sound is there (at most 1 s later). Up to 6 s after it a further one may come |
+| `listen_again`, `stop_listening`, `translate` | `line_id`, and `fact_id` and `round` where there are any | `not_here`: this relay does not do them yet, and the app ends them itself |
+
+Anything else in `do` is left alone. A job is done once. After a break the app gives the jobs of all lines that are still
+open again: a line whose results came meanwhile, or got lost with the connection, gets them again without being heard
+again, one that is being heard gets them when they are there, and one that is gone gets nothing.
+
+### Relay → app, in a call
+
+Each has `call`, and none has `seq`, `at_ms` or `rev`: the app numbers what it passes on.
+
+- `ready` `{"resumed", "rights", "sound"}`: `rights` are the ones that count, `sound` whether sound is wanted at all.
+- `result` `{"line_id", "text", "of", "data"}`: `text` is the exact `heard` it was made from; when the line says something
+  else by now, the app drops the result.
+  - `of: "ear2"`: `data` is what the app's keeper takes for a settled line: `shown`, `ears`, `ear2` and `facts`
+    (services/madad-record). It is `{"no_clip": "…"}` when the line could not be heard again, so that nobody waits:
+    `too_old`, `gap`, `not_yet`, `empty`, `too_long` (over 20 s, or a job over 16 KiB), `busy` (too many lines at once, or
+    this call has had as much heard again as it may) or `no_ear` (no engine for this language has a key, all of them rest,
+    or none had an answer).
+  - `of: "fact"`: `data` is news about one fact for the app's keeper, with everything it needs (`FactNews` in
+    services/madad-record/src/input.rs): both readings stay, as `ask`, or `unsure` for an ordinary word.
+- `not_here` `{"do", "line_id", "fact_id"?, "round"?}`: the job is one this relay does not do.
+- `checks` `{"state": "paused" | "on", "code", "message"}`: "Checks are paused. Captions continue.", with `too_much_sound`,
+  `call_full`, `relay_full`, `switched_off` or `stopped` (the server says that this call must stop: the connection closes
+  with `4401`, and the next ticket, or the server's answer when there is none, says why); `on` with `resumed` when they
+  are back.
+- `ticket` `{"rights", "sound"}`: what counts from now on: the newer ticket, or this one after the server took a right away.
+  That right does not come back with the same ticket.
+- `error` `{"code", "message"}`: `bad_message`, `other_call` (it names another call, whether there is one or not),
+  `bad_sound`, `not_allowed`, `ticket_refused`. At most one a second, never with anything of what was sent.
+
+### Limits of a call
+
+| | `[calls]` | Above it |
+|---|---|---|
+| One side | 25 KB a second, 50 KB at once | the checks pause 10 s, the call's sound goes |
+| One connection | 75 KB a second, 300 KB at once | it is read slower |
+| Sound held for one call | 4 MB | the checks pause |
+| Sound held for all calls | 440 MB | the checks of the call that comes last pause, until there is room again |
+| Sound kept | 90 s of each side | the older goes |
+| Clips cut for one call | 90 s at once, then 1.5 s a second, 3 hours in all | its lines are `busy`; the captions go on |
+| Lines heard at a time | 3 of one call, and 20 that wait | `busy` |
+| A frame | 3,220 bytes of sound, 64 KiB of text | the connection closes with `1009` before it is read |
+| A message in parts | 64 parts, and none before the last is empty | the connection closes with `1002` |
+
+Its close codes: `4410` the call is over here: it has ended, calls were switched off, or it made room for another (don't
+reconnect); `4401` the ticket is over (`ticket_refused`: get a new one and come back); `1002` not a WebSocket frame; `1009`,
+`1012`, `4408` and `4409` as below.
+
 ## Close codes
 
 | Code | Meaning |

@@ -1,0 +1,39 @@
+//! Hearing a call: the recording app sends the sound of a running call here, with its lines and a job for each line that
+//! a second engine should hear again (PROTOCOL.md, "The sound of a call").
+//!
+//! Everything of one call lives inside that call's own task ([`call`]): its sound ([`ring`]), its lines ([`lines`]) and the
+//! clips that are being heard ([`ears`]). The relay keeps a list of the calls that run ([`calls`]), which knows whose they
+//! are and how many bytes they hold together, and has no way to the sound of any. Sound is in memory only, goes after 90
+//! seconds and with the call, and neither sound nor words are ever in a log.
+//!
+//! It shares a process with the live answers, which come first: above a limit a call loses its checks, never an answer.
+//!
+//! How another part gets a clip (a second engine, for example):
+//! 1. It never asks for one. It implements [`ears::Ears`] and is given to the calls in [`ears::engines`]; the call then
+//!    asks it, [`ears::Ears::hear`], once for each job `second_ear`, when the sound of the line is there (at most 1 s later).
+//! 2. The [`ears::Ask`] says for which side (`side`: me or them), where the line starts and ends, in which language, and has
+//!    the words of the live engine (`text`, and `words` with place and confidence) and the `facts` with their ids.
+//! 3. `clip` holds that side alone from the line's start to its end, with up to 300 ms before and after; `clip.from_ms()`
+//!    and `clip.to_ms()` are places in the recording. `samples()` are 16 kHz mono, `wav()` is the same as a file.
+//! 4. It gives back a stream of [`lines::Answer`]s: each goes to the app with the line and its exact words. The first one
+//!    gives the line's place free for the next line. After 6 s, or when the call, the ticket, the right or the line ends,
+//!    the stream is dropped: keep the `Ask` in it, and copy no sound out.
+//! 5. When the sound is gone already (`too_old`), or is missing (`gap`, `not_yet`, `empty`, `too_long`, `busy`), it is not asked
+//!    at all: the app gets the result `{"no_clip": "too_old"}` at once.
+
+mod call;
+mod calls;
+pub mod compare;
+pub mod ears;
+pub mod keys;
+mod limits;
+pub mod lines;
+pub mod pause;
+pub mod ring;
+pub mod row;
+pub mod ticket;
+mod wire;
+
+pub use calls::{Calls, Refused};
+pub use wire::{Io, Wire};
+pub(crate) use wire::{is_upgrade, upgrade};

@@ -80,6 +80,70 @@ max_connections = 1000
 # relay.
 max_awaiting_auth = 100
 
+[calls]
+# The sound of captioned calls at /v1/call (PROTOCOL.md, "The sound of a call"): a second engine hears finished lines
+# again. Off, there is no such address. The server's catalog may switch it (`calls`: true or false).
+# Every limit is there for the live answers in the same process: above one, that call alone loses its checks ("Checks
+# are paused. Captions continue."), never an answer.
+enabled = false
+# The server signs the tickets, and names its public keys to the relay (at the start, then every 10 minutes). Keys named
+# here are used instead, for a test without a server: keys = [{ kid = "…", alg = "EdDSA", public = "…" }]
+# Calls at once for everybody, apart from max_connections above, and for one person.
+max_calls = 1000
+calls_per_user = 3
+# One side of a call sends about 6 KB a second (Opus, 48 kbit/s). At once: the 5 s an app keeps while it reconnects.
+side_bytes_per_second = 25000
+side_burst_bytes = 50000
+# Everything one connection may send; past it the relay reads slower.
+read_bytes_per_second = 75000
+read_burst_bytes = 300000
+# Sound held in memory (nothing goes to a disk): 90 s of both sides are about 1.1 MB, a clip of 4 s 0.15 MB.
+call_bytes = 4000000
+# For all calls together: about 400 calls with their 90 s full. With 1000 live sessions at their most (1 MiB) and 1000
+# calls open this stays under 80 % of the unit's MemoryMax of 2 GB. A bigger server: raise both together.
+all_calls_bytes = 440000000
+# A call over a limit gets its checks back after this long.
+pause_secs = 10
+# A call without a connection is kept this long (at most 120); its sound goes with it.
+wait_secs = 120
+# Once the recording is paused or over, the last sound is kept this long: its last line ends within 2 s and is listened
+# to for at most 6 s more. When the call has ended or the checks are switched off, the sound goes at once.
+last_lines_secs = 8
+# Seconds of clips one call may have heard again in all, whatever jobs its app gives; after that its lines are "busy". It
+# is also at most 1.5 s of clips a second, and 90 s at once. A second engine is paid by the second.
+clip_secs_per_call = 10800
+# Cutting a clip decodes sound (a few ms): this many at the same time, for all calls together.
+cuts_at_once = 2
+
+# Which engine hears a line of a captioned call again, the best first. The next one is asked too when the one before has no
+# answer after patience_ms, or fails. An engine is asked only while the server gives its company's key, when it hears the
+# language, and never when it is of the family that wrote the words live.
+[ears.row]
+ar = ["mai-2.5", "sada", "munsit", "scribe-v3"]
+# Arabic with English words in it.
+"ar+en" = ["mai-2.5", "munsit-en-ar", "scribe-v3", "sada"]
+ur = ["mai-2.5", "gpt-transcribe", "scribe-v3", "groq-whisper"]
+en = ["mai-2.5", "gpt-transcribe", "scribe-v3", "groq-whisper"]
+other = ["mai-2.5", "gpt-transcribe", "scribe-v3"]
+
+# The time in which an engine answers 95 of 100 clips, at most 900: a line is settled 1.5 s after its end, and the next
+# engine needs about 0.6 s. 900 until the bench has measured each of them (plan 10-ACCURACY).
+[ears.engines."mai-2.5"]
+model = "MAI-Transcribe-2"
+patience_ms = 900
+[ears.engines.sada]
+patience_ms = 900
+[ears.engines.munsit]
+patience_ms = 900
+[ears.engines.munsit-en-ar]
+patience_ms = 900
+[ears.engines.gpt-transcribe]
+patience_ms = 900
+[ears.engines.scribe-v3]
+patience_ms = 900
+[ears.engines.groq-whisper]
+patience_ms = 900
+
 [practice]
 # A practice session: the relay asks this many questions (from the brief and the documents: the job description or
 # the client's brief), one per practice_next, then sends practice_done. Fast model, short questions.

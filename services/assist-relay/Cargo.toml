@@ -42,9 +42,22 @@ axum = { version = "0.8.9", default-features = false, features = ["http1", "toki
 base64 = "0.22.1"
 futures-util = { version = "0.3.34", default-features = false, features = ["sink", "std"] }
 hmac = "0.13.0"
+# The connection of a captioned call (src/hearing/wire.rs) is upgraded by hand: axum's WebSocket keeps received bytes in
+# memory after it is closed, and these are sound. The same versions axum serves with.
+hyper = { version = "1.12.0", default-features = false }
+hyper-util = { version = "0.1.21", default-features = false, features = ["tokio"] }
+# What two engines heard of a line of a call, compared: the same rules as in the apps.
+madad-core = { version = "0.1.0", path = "../madad-core" }
+# The engines that hear a line of a call again.
+madad-engines = { version = "0.1.0", path = "../madad-engines" }
+madad-record = { version = "0.1.0", path = "../madad-record" }
+# The sound of a call in memory, the same code as in the desktop app: its messages, the last 90 seconds, short clips.
+madad-sound = { version = "0.1.0", path = "../madad-sound" }
 # The server's internal API (provider keys, usage, suggestions). TLS through rustls with ring, as in the desktop app;
 # the system's root certificates; HTTP/1.1 only.
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no-provider"] }
+# Checks the Ed25519 signature of a ticket for a captioned call (src/hearing/ticket.rs). The copy rustls uses already.
+ring = "=0.17.14"
 rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
 # Error reports (docs/runbooks/MONITORING.md): panics and error log events, only when SENTRY_DSN is set. Sent through
 # the reqwest above (rustls with ring): no native-tls, OpenSSL or curl. No breadcrumbs, logs, metrics or sessions.
@@ -53,13 +66,15 @@ serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 sha2 = "0.11.1"
 thiserror = "2.0.21"
-tokio = { version = "1.54.1", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+tokio = { version = "1.54.1", features = ["io-util", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 # The load test's WebSocket client: the same version axum serves WebSockets with, so it is built once.
 tokio-tungstenite = "0.29.0"
 toml = "1.1.8"
 tracing = "0.1.44"
 # No `tracing-log`: records from the `log` facade (tungstenite's frame traces) are never collected.
 tracing-subscriber = { version = "0.3.23", default-features = false, features = ["env-filter", "fmt", "json", "std"] }
+# Zeros over received sound (src/hearing/wire.rs), in a way the compiler may not leave out.
+zeroize = "1.9.1"
 
 [dev-dependencies]
 tokio = { version = "1.54.1", features = ["test-util"] }
