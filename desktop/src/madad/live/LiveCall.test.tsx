@@ -138,10 +138,10 @@ describe("the call around the frame", () => {
     const card = cardOf("card-1", "amber", line.id, line.facts[0].id);
     give({ ...first, seq: lines.length + 1, type: "check.card", data: { card } });
     expect(live.call.card).toEqual(card);
-    expect(live.fact).toEqual(line.facts[0]);
+    expect([live.fact, live.spoken]).toEqual([line.facts[0], line.lang]);
     expect(live.lineStart(line.id)).toBe(line.start_ms);
     give({ ...first, seq: lines.length + 2, type: "check.gone", data: { card_id: "card-1", reason: "closed" } });
-    expect([live.call.card, live.fact]).toEqual([undefined, undefined]);
+    expect([live.call.card, live.fact, live.spoken]).toEqual([undefined, undefined, undefined]);
   });
 
   it("goes on while the window is closed, and stands at now when it opens again", () => {

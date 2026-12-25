@@ -303,6 +303,28 @@ describe("the captions go on with the talk", () => {
     expect(Math.max(...steps)).toBeLessThan(74 / 2);
   });
 
+  it("the frames come slowly: the movement still ends in small steps, and nothing comes down on the way", async () => {
+    // How far line 8 goes up: from 90 to 131 px, also a part of a px.
+    for (let words = 96; words <= 137; words += 0.7) {
+      const it = await filled();
+      let draw = (_: number) => {};
+      vi.stubGlobal("requestAnimationFrame", (run: typeof draw) => { draw = run; return 1; });
+      let [now, last] = [performance.now(), 0];
+      let before = it.seen();
+      await it.say({ l10: words });
+      for (const ms of [0, 0.1, 25, 25, 25, 25, 25, 25, 25, 25]) {
+        draw((now += ms));
+        const after = it.seen();
+        expect(movedDown(before, after), `${words}`).toEqual([]);
+        last = before.get("l8")! - after.get("l8")! || last;
+        before = after;
+      }
+      expect(last, `the last step of ${words}`).toBeLessThanOrEqual(3);
+      it.leave();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("words without a new row move nothing", async () => {
     const it = await filled();
     const before = rounded(it.seen());

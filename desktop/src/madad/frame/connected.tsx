@@ -47,12 +47,12 @@ export function CallFrame({ onClose, onEnlarge }: CallFrameProps) {
   const privacy = facts?.line ?? "not_checked";
   return (
     <LiveCall>
-      {({ call, fact, lineStart, captionLang, actions, onLevel, send: _, ...live }) => (
+      {({ call, fact, whose, lineStart, captionLang, actions, onLevel, send: _, ...live }) => (
         <FrameView {...live} lang={lang} assistant={word("brand.assistant", lang)} file={null} privacy={privacy} sideView={facts?.side ?? null} layout={choices.layout} onLayout={(layout) => change({ layout })}
           onAction={act} works={WORKS} ownButtons={drawsButtons()} panel={() => null} panelShown={choices.panel}
           stripHead={live.moment !== "after" && <StripChoices lang={lang} level={call.state?.level ?? null} onLevel={onLevel} choices={choices} onChange={change} />}
           stripOpen={!call.state || stripOpen(call, choices)}
-          strip={call.state && ((as) => <Guard of={call} instead={null}><CallStrip lang={lang} as={as} call={call} fact={fact} lineStart={lineStart} choices={choices} privacy={privacyOfCards(facts)} actions={actions} /></Guard>)}
+          strip={call.state && ((as) => <Guard of={call} instead={null}><CallStrip key={whose} lang={lang} as={as} call={call} fact={fact} lineStart={lineStart} choices={choices} privacy={privacyOfCards(facts)} actions={actions} /></Guard>)}
           adjust={(as) => <AdjustPanel {...as} lang={lang} captionLang={captionLang ?? lang} choices={choices} onChange={change} onSideView={facts && core.sideView}
             hidden={facts && { on: !facts.shown, set: core.hide }} onTop={facts && { on: facts.onTop, set: core.keepOnTop }} />}>
           {/* The pages before and after a call stand here (MC-08). Until then the lines stay after it. */}

@@ -102,10 +102,14 @@ export function stayPut(list: Pick<LineList, "ids" | "setHeight" | "forgetHeight
   /** How far the first of them is from its place. What does not go by itself goes with what it stands in. */
   const left = (...els: HTMLElement[]) => els.map((el) => moving.get(el)?.left).find((px) => px !== undefined) ?? 0;
 
-  /** In whole dots of the screen: words stay sharp on their way, and a row that stands in a moving line really stands. */
+  /** In whole dots of the screen: words stay sharp on their way, and a row that stands in a moving line really stands. The
+   *  nearest dot, or slow frames would end the movement with a jump; but none further than where it began. */
   function draw(rest: number) {
     const dots = window.devicePixelRatio || 1;
-    for (const it of moving.values()) it.left = Math.trunc(it.from * rest * dots) / dots;
+    for (const it of moving.values()) {
+      const far = Math.abs(it.from) * dots;
+      it.left = (Math.sign(it.from) * Math.min(Math.floor(far), Math.round(far * rest))) / dots;
+    }
     for (const [el, { left: px, inside }] of moving) {
       const by = px - left(...inside);
       el.style.transform = by ? `translateY(${by}px)` : "";
