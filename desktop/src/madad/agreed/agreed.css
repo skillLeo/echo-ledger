@@ -88,5 +88,7 @@
 /* What was said, or is to be read out, stands in Nastaliq, which is higher than its size says. */
 :is(.mdg, .mdg-tiles) [data-face="ur"] { line-height: 1.95; }
 .mdg .mdg-sentence[data-face="ur"] { line-height: 2; }
+/* The first stroke of a word in it can stand higher than its line, and the price is right above. */
+.mdg .mdg-proof[data-face="ur"] { margin-block-start: var(--el-space-8); }
 
 .mdg-picture { display: block; max-inline-size: 100%; block-size: auto; border: var(--mdg-line); border-radius: var(--el-radius-lg); }
