@@ -249,9 +249,8 @@ final class RequestLinks
         $links = RequestLink::acrossPeople()->where('workspace_id', $link->workspace_id)->select('id');
         $coming = (int) RequestUpload::query()->whereIn('request_link_id', $links)
             ->where(fn ($q) => $q->where(fn ($q) => $q->where('status', 'uploading')->where('updated_at', '>=', now()->subHours(self::ABANDONED_HOURS)))
-                // Since 2.0.0-cc: held on its upload, for a send not sent yet or sent and not filed yet (a recording or a
-                // project file then, counted by StorageAccount).
-                ->orWhere(fn ($q) => $q->where('status', 'ready')->whereNotNull('path')))
+                // Since 2.0.0-cc: held on its upload for a send not sent yet (once sent, StorageMeter counts it).
+                ->orWhere(fn ($q) => $q->where('status', 'ready')->whereNotNull('path')->whereNull('request_submission_id')))
             ->whereNull('recording_id')
             ->sum('size_bytes');
         try {
@@ -722,7 +721,7 @@ final class RequestLinks
     }
 
     /** The engine the project's or the default language routes to (the final transcript routes again when it starts). */
-    private function providerFor(?Client $project): string
+    public function providerFor(?Client $project): string
     {
         $language = LanguageChoice::normalize($project?->language) ?? LanguageChoice::normalize(app(SettingsRepository::class)->get('default_language'));
 

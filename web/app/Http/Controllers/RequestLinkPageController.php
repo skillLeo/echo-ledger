@@ -6,6 +6,7 @@ namespace App\Http\Controllers;
 
 use App\Exceptions\ApiError;
 use App\Http\Middleware\SecurityHeaders;
+use App\Jobs\FileRequestSubmissionJob;
 use App\Models\RequestLink;
 use App\Models\RequestSend;
 use App\Models\RequestUpload;
@@ -134,6 +135,8 @@ final class RequestLinkPageController extends Controller
                 'upload_ids.*' => ['string', 'max:64'],
             ], ['sender_name.required' => 'Add your name.', 'sender_email.required' => 'Add your email address.']);
             [$submission, $new] = app(RequestSubmissions::class)->submit($link, $send, $data);
+            // Its parts are filed after the answer; sent again, what is left is filed again.
+            FileRequestSubmissionJob::dispatch($submission->id);
 
             return response()->json(['data' => [
                 'id' => $submission->id,
