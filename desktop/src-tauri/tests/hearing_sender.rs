@@ -860,10 +860,12 @@ impl Talk for Words {
         *self.sound.lock().unwrap()
     }
     fn next(&self) -> Next {
-        match self.waiting.lock().unwrap().is_empty() {
-            true => Next::Nothing,
-            false if self.after_sound.load(std::sync::atomic::Ordering::SeqCst) => Next::AfterSound,
-            false => Next::Text,
+        match self.waiting.lock().unwrap().front().map(String::as_str) {
+            None => Next::Nothing,
+            Some(_) if self.after_sound.load(std::sync::atomic::Ordering::SeqCst) => Next::AfterSound,
+            // The first part of the whole call takes its turn as any other text.
+            Some("t7") => Next::FirstPart,
+            Some(_) => Next::Text,
         }
     }
     fn take(&self) -> Option<String> {
@@ -939,7 +941,11 @@ impl Talk for Pages {
         Sound::Goes
     }
     fn next(&self) -> Next {
-        if self.left() == 0 { Next::Nothing } else { Next::Part }
+        match self.0.lock().unwrap().last().map(String::as_str) {
+            None => Next::Nothing,
+            Some("part 0") => Next::FirstPart,
+            Some(_) => Next::Part,
+        }
     }
     fn take(&self) -> Option<String> {
         self.0.lock().unwrap().pop()
