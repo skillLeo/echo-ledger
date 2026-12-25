@@ -1655,6 +1655,32 @@ class ApiClient(
         com.echoledger.mobile.data.AssistTokenDto.serializer()
     )!!
 
+    /**
+     * `POST /api/madad/calls/{session}/ticket` (docs/MADAD_API.md): the ticket that lets this call's sound be checked, and
+     * the server's own time in the answer (this phone's clock may be hours out). Each language only when it is known.
+     */
+    suspend fun callTicket(
+        session: String,
+        me: String? = null,
+        them: String? = null
+    ): Pair<com.echoledger.mobile.madad.relay.CallTicketAnswer, Long?> = withContext(Dispatchers.IO) {
+        val langs = buildJsonObject {
+            me?.let { put("me", it) }
+            them?.let { put("them", it) }
+        }
+        val body = jsonBody { if (langs.isNotEmpty()) put("langs", langs) }
+        liveHttp.newCall(request("madad/calls/${segment(session)}/ticket").post(body).build()).execute().use { resp ->
+            val ticket = parse(resp, com.echoledger.mobile.madad.relay.CallTicketAnswer.serializer())!!
+            ticket to resp.headers.getDate("Date")?.time
+        }
+    }
+
+    /** `POST /api/madad/calls/{session}/ear1` (docs/MADAD_API.md): this call's streams with their translation. */
+    suspend fun callEar(session: String, body: JsonObject): SttTokenResponse = call(
+        request("madad/calls/${segment(session)}/ear1").post(body.toString().toRequestBody(jsonType)).build(),
+        SttTokenResponse.serializer()
+    )!!
+
     /** `POST /api/assist/sessions/{id}/turns`: final turns in a batch (a repeated `client_ref` is ignored). */
     suspend fun assistTurns(id: String, rows: List<com.echoledger.mobile.assist.TurnRow>) {
         val body = buildJsonObject {

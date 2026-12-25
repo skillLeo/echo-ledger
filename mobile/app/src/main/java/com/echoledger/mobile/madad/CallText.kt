@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
@@ -50,6 +51,12 @@ internal fun Said(
     val row = remember(text, language) { PaintedRow(language, listOf(Piece(text))) }
     Said(row, style, color, modifier, align, maxLines, letters = letters)
 }
+
+/** Letters so large that what else stands beside words has to go under them. */
+@Composable
+internal fun largeLetters(): Boolean = LocalDensity.current.fontScale >= LARGE_LETTERS
+
+private const val LARGE_LETTERS = 1.5f
 
 /** The screen's own words (a title, a label, a value, a button), in the plain letters of its language. */
 @Composable

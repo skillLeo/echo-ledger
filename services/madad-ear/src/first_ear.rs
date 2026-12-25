@@ -166,6 +166,13 @@ impl FirstEar {
         self.told()
     }
 
+    /// The stream `run` of `channel` is open and has no sound any more: it moved on before this ear took the place of another.
+    pub fn had_moved(&mut self, channel: Channel, run: u64) {
+        if let Some(at) = self.stream(channel, run) {
+            self.streams[at].moved_on = true;
+        }
+    }
+
     /// The stream `run` of `channel` is over. `lost`: it was the one that heard, and nothing hears this side now.
     pub fn ended(&mut self, channel: Channel, run: u64, lost: bool, now: Now) -> Vec<Input> {
         self.wake(now);
@@ -240,8 +247,8 @@ impl FirstEar {
         self.keep(channel, before, now);
         let became = self.became(channel, &caption, treat.kept(&caption), now);
         if let Some(part) = part {
-            let levels = &self.levels;
-            self.streams[at].ear.became(&mut self.ears, part, &treat, &became, moved_on, &|channel, ms| louder(levels, now, channel, ms), now.steady_ms);
+            let (levels, loudspeaker) = (&self.levels, self.loudspeaker);
+            self.streams[at].ear.became(&mut self.ears, part, &treat, &became, moved_on, &|channel, from, to| other_side(levels, loudspeaker, now, channel, from, to), now.steady_ms);
         }
     }
 
@@ -271,8 +278,8 @@ impl FirstEar {
     fn keep(&mut self, channel: Channel, waited: Vec<Words>, now: Now) {
         for words in waited {
             let heard = self.push(channel, &words, now);
-            let levels = &self.levels;
-            self.ears.kept(&self.now, channel, &words, &heard, &|channel, ms| louder(levels, now, channel, ms), now.steady_ms);
+            let (levels, loudspeaker) = (&self.levels, self.loudspeaker);
+            self.ears.kept(&self.now, channel, &words, &heard, &|channel, from, to| other_side(levels, loudspeaker, now, channel, from, to), now.steady_ms);
         }
     }
 
@@ -289,8 +296,28 @@ impl FirstEar {
     }
 }
 
-/// Whether the side that is not `channel`'s was the louder one over a line that ended just now and was `ms` long.
-fn louder(levels: &LevelHistory, now: Now, channel: Channel, ms: u64) -> bool {
-    let (from, to) = echo::heard_span(&FinalTurn { wall_ms: now.steady_ms, channel, text: String::new(), start_ms: 0, end_ms: ms });
-    is_the_other_side(channel, levels.levels(from, to))
+/// Sound at least this loud is speech, as the computer has it (500 of 32,768).
+const VOICE: f32 = 500.0 / 32_768.0;
+/// Their words are in the microphone so long after the call had them: the way through the loudspeaker and the air.
+const THROUGH_THE_AIR_MS: u64 = 100;
+
+/// Whether the side that is not `channel`'s was the loud one over a line that ended just now, said from `start` to `end` of
+/// the recording. That is the louder one. But on the loudspeaker the microphone can hear the call louder than it is, so
+/// there it is enough that somebody spoke in the call at that moment; our own quick answer comes when they have ended.
+fn other_side(levels: &LevelHistory, loudspeaker: u64, now: Now, channel: Channel, start: u64, end: u64) -> bool {
+    let line = FinalTurn { wall_ms: now.steady_ms, channel, text: String::new(), start_ms: start, end_ms: end };
+    let (from, to) = echo::heard_span(&line);
+    if from >= loudspeaker {
+        return is_the_other_side(channel, levels.levels(from, to));
+    }
+    if channel == Channel::System {
+        // A loud microphone hears them here. It says nothing about whose words stand in the call.
+        return false;
+    }
+    if start == end || end > now.rec_ms {
+        // The engine gives no times: anywhere in the last seconds.
+        return levels.level(Channel::System, from, to).is_some_and(|rms| rms >= VOICE);
+    }
+    let at = |ms: u64| now.steady_ms.saturating_sub(now.rec_ms - ms + THROUGH_THE_AIR_MS);
+    levels.loud(Channel::System, at(start), at(end), VOICE)
 }

@@ -2867,6 +2867,24 @@
       "ar": "لم يبدأ. اضغط مرة أخرى للمحاولة من جديد.",
       "ur": "یہ شروع نہیں ہو سکا۔ دوبارہ کوشش کے لیے ایک بار پھر دبائیں۔",
       "note": "Draft for Hassam and the lawyer; the reason stands under it"
+    },
+    "phone.visible": {
+      "en": "Visible",
+      "ar": "يراها الآخرون",
+      "ur": "سب کو نظر آتی ہے",
+      "note": "The sign on the small call window while others see it in a screen share (beside side.private). en is the app's word"
+    },
+    "phone.hideWindow": {
+      "en": "Hide from screen shares",
+      "ar": "إخفاء عند مشاركة الشاشة",
+      "ur": "اسکرین شیئرز سے چھپائیں",
+      "note": "The name of that sign, a switch, for screen readers. en and ur are the app's words"
+    },
+    "phone.stopAgain": {
+      "en": "Tap again to stop",
+      "ar": "اضغط مرة أخرى للإنهاء",
+      "ur": "ختم کرنے کے لیے دوبارہ دبائیں",
+      "note": "After the first tap on Stop. en is the app's words"
     }
   }
 }

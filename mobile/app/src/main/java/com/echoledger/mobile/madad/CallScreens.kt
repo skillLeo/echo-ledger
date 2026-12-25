@@ -86,7 +86,7 @@ internal fun CallScreen(call: CallNow, around: CallAround, actions: CallActions,
                 BothSaidYes(yes, now, actions, Modifier.weight(1f))
             } else {
                 BoxWithConstraints(Modifier.weight(1f)) {
-                    val room = maxHeight * HELP_SHARE
+                    val room = maxHeight * if (largeLetters()) HELP_SHARE_LARGE else HELP_SHARE
                     Column(Modifier.fillMaxSize()) {
                         CaptionLines(now.lines, state, Modifier.weight(1f).fillMaxWidth())
                         Help(now, around, actions, Modifier.heightIn(max = room))
@@ -193,6 +193,7 @@ private fun Notice(state: CallState?) {
         state?.state == "paused" -> "window.pausedStrip"
         state?.state == "live" && state.captions == "reconnecting" -> "window.crashed"
         state?.state == "live" && state.captions == "off" -> "phone.captionsOff"
+        state?.state == "live" && state.checks != "on" -> "strip.noChecks"
         else -> return
     }
     val app = CallLook.colors.app
@@ -384,3 +385,6 @@ private val HelpSign: ImageVector by lazy {
 
 /** The most of the room between the head and the bar for the help: a third stays for the captions, whatever comes. */
 private const val HELP_SHARE = 0.66f
+
+/** With the largest letters one sentence needs half of the room, and it is what the call is about. */
+private const val HELP_SHARE_LARGE = 0.5f
