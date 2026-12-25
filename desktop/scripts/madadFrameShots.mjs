@@ -52,7 +52,7 @@ const SHOTS = storyFile ? arg("at", "0").flatMap((ms) => [["", 1440, 900], ["-10
   ["smallest", "moment=live&privacy=black_box", 860, 620],
   ["smallest-before", "moment=before", 860, 620],
   ["small-bar", "board=small", 520, 252],
-  // MC-07: Adjust in every size, the hard case first; then the sizes and the side view.
+  // Adjust in every size, the hard case first; then the sizes and the side view.
   ["adjust-1024-at-200", "moment=live", 1024, 700, 2, [".mdf-more-place button", ".mdf-more button >> nth=-1"]],
   ["adjust-1024-at-150", "moment=live", 1024, 700, 1.5, [".mdf-more-place button", ".mdf-more button >> nth=-1"]],
   ["adjust-1024", "moment=live&core=1", 1024, 700, 1, ".mdf-adjust"],
@@ -68,7 +68,7 @@ const SHOTS = storyFile ? arg("at", "0").flatMap((ms) => [["", 1440, 900], ["-10
   ["side-before", "moment=before&file=none", 418, 860],
   ["side-adjust", "moment=live&core=1", 418, 860, 1, ".mdf-bottom button[aria-expanded]"],
   ["side-at-200", "moment=live", 512, 1000, 2],
-  // MC-08: the pages before and after a call, and the choice of the person.
+  // The pages before and after a call, and the choice of the person.
   ["page-before", "moment=before&page=ready", 1440, 900],
   ["page-before-reading", "moment=before&page=reading", 1440, 900],
   ["page-before-nobody", "moment=before&page=nobody&file=none", 1440, 900],
