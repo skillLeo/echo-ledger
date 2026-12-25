@@ -90,6 +90,12 @@ it('takes no number that may go on in the next line', function (string $end, str
     'from and to' => ['4,000 -', '5,000'],
 ]);
 
+it('keeps two short lines of numbers apart: they are cells of a table', function () {
+    $lines = paperLines(paperPage("Care\n6\n750\n4,500", "6\n750\n4,500"));
+
+    expect(array_map(static fn (Line $line): array => [$line->text, $line->clear, $line->numbers], $lines))->toBe([['Care', true, []], ['6', true, [6]], ['750', true, [750]], ['4,500', true, [4500]]]);
+});
+
 it('takes a number of a page only when two readers saw it', function (?string $seen, string $expected) {
     $lines = paperLines(paperPage('The price is 5,000 riyals.', $seen));
 

@@ -27,7 +27,7 @@ use Closure;
  */
 final class DocumentLines
 {
-    /** The longest place a fact can keep (client_facts.line_ref). */
+    /** The longest place a fact can keep (its column `line_ref`). */
     private const MAX_REF = 64;
 
     /** A line this long, and nearly as long as the longest one of its page, was broken by the edge of the paper. */
@@ -178,7 +178,7 @@ final class DocumentLines
             }
             $heads = null;
             $before = array_key_last($rows);
-            if ($goesOn && $before !== null && self::isNumberCut($rows[$before]['raw'], $line)) {
+            if ($goesOn && $before !== null && self::isNumberCut($rows[$before]['raw'], $line, self::isFull($lines[$i - 1], $longest))) {
                 // "5," and "000" on the next line: neither says a number anybody may use.
                 $rows[$before]['cut'] = true;
                 $rows[] = ['at' => $i + 1, 'text' => $line, 'raw' => $line, 'cut' => true];
@@ -319,14 +319,21 @@ final class DocumentLines
     {
         $before = trim($before);
 
-        return mb_strlen($before) >= max(self::WRAPPED, self::WRAPPED_SHARE * $longest)
+        return self::isFull($before, $longest)
             && preg_match('/[.!?:;؟۔…]["\'’”»)\]]*$/u', $before) !== 1
             && preg_match('/^(?:[-–•*▪◦●·]|\(?[\p{Nd}a-z]{1,3}[.)]\s)/iu', $line) !== 1;
     }
 
-    private static function isNumberCut(string $before, string $line): bool
+    /** As long as a line of its page gets. */
+    private static function isFull(string $line, int $longest): bool
     {
-        return preg_match('/\p{Nd}[.,٬٫،]?$/u', $before) === 1 && preg_match('/^\p{Nd}{3}(?!\p{Nd})/u', $line) === 1
+        return mb_strlen(trim($line)) >= max(self::WRAPPED, self::WRAPPED_SHARE * $longest);
+    }
+
+    /** "5," and "000", "4,000 -" and "5,000"; "12" and "500" only where the paper ends, else they are two cells of a table. */
+    private static function isNumberCut(string $before, string $line, bool $isFull): bool
+    {
+        return preg_match($isFull ? '/\p{Nd}[.,٬٫،]?$/u' : '/\p{Nd}[.,٬٫،]$/u', $before) === 1 && preg_match('/^\p{Nd}{3}(?!\p{Nd})/u', $line) === 1
             || preg_match('/\p{Nd}\s*[-–\/]$/u', $before) === 1 && preg_match('/^\p{Nd}/u', $line) === 1;
     }
 
