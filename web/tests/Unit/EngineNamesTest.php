@@ -1,9 +1,13 @@
 <?php
 
+use App\Stt\Drivers\GeminiDriver;
 use App\Stt\EngineNames;
+use Symfony\Component\Finder\Finder;
 
 it('reads a model that closed as the one that answers for it, and leaves every other name alone', function () {
     expect(EngineNames::current('universal-3-5-pro'))->toBe('assemblyai-stt-3-7')
+        ->and(EngineNames::current('stt-rt-v5'))->toBe('stt-rt-v6')
+        ->and(EngineNames::current('stt-async-v5'))->toBe('stt-async-v6')
         ->and(EngineNames::current('universal-2'))->toBe('universal-2')
         ->and(EngineNames::current('universal-3-6-pro'))->toBe('universal-3-6-pro');
 });
@@ -17,3 +21,32 @@ it('keeps the order of a list and names each model once', function (mixed $saved
     'no list' => ['universal-2', []],
     'nothing saved' => [null, []],
 ]);
+
+it('finds no closed name in the code, the tests, the docs or the apps', function () {
+    $root = dirname(__DIR__, 3);
+    $closed = [...array_keys(EngineNames::RENAMED), ...array_keys(GeminiDriver::RENAMED_MODELS), 'stt-rt-v3', 'stt-async-v3', 'whisper-1"', "whisper-1'",
+        'gpt-4o-transcribe', 'gpt-4o-mini-transcribe'];
+    // The lists themselves and the tests of a saved old name.
+    $may = ['web/app/Stt/EngineNames.php', 'web/app/Stt/Drivers/GeminiDriver.php', 'web/tests/Unit/EngineNamesTest.php', 'web/tests/Feature/Stt/GeminiDriverTest.php',
+        'web/tests/Feature/Api/TranscribeFinalJobTest.php', 'web/tests/Feature/Admin/AdminSettingsPageTest.php', 'web/tests/Feature/Api/SonioxDriverTest.php'];
+    $places = array_values(array_filter(['web/app', 'web/config', 'web/tests', 'docs', 'desktop/src', 'desktop/src-tauri/src', 'desktop/src-tauri/tests', 'mobile/app/src', 'services'],
+        fn (string $place): bool => is_dir("{$root}/{$place}")));
+    $files = Finder::create()->files()->in(array_map(fn (string $place): string => "{$root}/{$place}", $places))
+        ->name(['*.php', '*.md', '*.json', '*.rs', '*.ts', '*.tsx', '*.kt', '*.xml'])->notPath(['#(^|/)research/#', '#(^|/)node_modules/#', '#(^|/)target/#'])->size('< 3M');
+    $read = 0;
+    $found = [];
+    foreach ($files as $file) {
+        $read++;
+        $path = substr($file->getPathname(), strlen($root) + 1);
+        if (in_array($path, $may, true)) {
+            continue;
+        }
+        $text = $file->getContents();
+        foreach ($closed as $name) {
+            if (str_contains($text, $name)) {
+                $found[] = "{$path}: {$name}";
+            }
+        }
+    }
+    expect($places)->toContain('web/app')->and($read)->toBeGreaterThan(500)->and($found)->toBe([]);
+});

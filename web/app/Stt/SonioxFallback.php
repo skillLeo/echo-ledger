@@ -50,7 +50,7 @@ final class SonioxFallback
     public const WS_URL = 'wss://stt-rt.soniox.com/transcribe-websocket';
 
     /** Soniox's real-time model when config has none (docs: soniox.com/docs/stt/models, one model for every language). */
-    public const DEFAULT_MODEL = 'stt-rt-v5';
+    public const DEFAULT_MODEL = 'stt-rt-v6';
 
     /**
      * How long a fallback key may open its stream: the shortest that still works, the same minute AssemblyAI's own
@@ -144,11 +144,11 @@ final class SonioxFallback
         return is_array($languages) ? array_values(array_filter($languages, 'is_string')) : [];
     }
 
-    /** The real-time model a fallback stream runs on. */
+    /** The real-time model of every live Soniox stream: captions, dictation and Live Translate. */
     public static function model(): string
     {
         $model = config('echoledger.stt_fallback.soniox_model');
 
-        return is_string($model) && $model !== '' ? mb_substr($model, 0, 64) : self::DEFAULT_MODEL;
+        return is_string($model) && $model !== '' ? mb_substr(EngineNames::current($model), 0, 64) : self::DEFAULT_MODEL;
     }
 }

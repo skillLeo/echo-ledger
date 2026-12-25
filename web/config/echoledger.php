@@ -59,7 +59,7 @@ return [
     // language: the start waits its turn (429 streaming_busy), as it does for every older app.
     'stt_fallback' => [
         'enabled' => (bool) env('ECHOLEDGER_STT_FALLBACK', true),
-        'soniox_model' => env('ECHOLEDGER_SONIOX_REALTIME_MODEL', 'stt-rt-v5'),
+        'soniox_model' => env('ECHOLEDGER_SONIOX_REALTIME_MODEL', 'stt-rt-v6'),
         'soniox_languages' => ['en', 'ur', 'ar', 'fr', 'de', 'es', 'it', 'pt', 'nl', 'tr', 'ru'],
         // New Soniox sessions a minute (one per channel; a start of captions is two) per device, person, workspace and
         // for the whole site (App\Services\Usage\FallbackStarts), never below 2; past one, the start waits for the next

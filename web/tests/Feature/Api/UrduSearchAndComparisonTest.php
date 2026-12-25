@@ -122,13 +122,13 @@ describe('compare engines', function () {
 
     it('lists each run with its text and cost, and the winner becomes the first engine for the language', function () {
         $run = Transcript::query()->create(['capture_session_id' => $this->session->id, 'kind' => TranscriptKind::Trial, 'provider' => 'soniox',
-            'status' => TranscriptStatus::Completed, 'language' => 'ur', 'text' => 'آپ کیسے ہیں', 'meta' => ['model' => 'stt-async-v5']]);
+            'status' => TranscriptStatus::Completed, 'language' => 'ur', 'text' => 'آپ کیسے ہیں', 'meta' => ['model' => 'stt-async-v6']]);
         UsageLedgerEntry::query()->create(['user_id' => $this->admin->id, 'transcript_id' => $run->id, 'source' => 'server', 'report_id' => 'final-'.$run->id,
             'use_case' => 'final_transcript', 'provider' => 'soniox', 'duration_ms' => 60_000, 'channels' => 2, 'billed_ms' => 120_000,
             'unit_price_usd' => 0.10, 'cost_usd' => 0.0033, 'billable' => true, 'occurred_at' => now()]);
 
         $results = app(EngineComparison::class)->results($this->session);
-        expect($results[0])->toMatchArray(['label' => 'Soniox', 'model' => 'stt-async-v5', 'status' => 'completed', 'cost_usd' => 0.0033, 'minutes' => 2.0, 'text' => 'آپ کیسے ہیں']);
+        expect($results[0])->toMatchArray(['label' => 'Soniox', 'model' => 'stt-async-v6', 'status' => 'completed', 'cost_usd' => 0.0033, 'minutes' => 2.0, 'text' => 'آپ کیسے ہیں']);
 
         app(EngineComparison::class)->pick($run);
         expect(app(LanguageRouter::class)->routes('routing.final', LanguageRouter::DEFAULT_FINAL_ROUTES)['ur'][0])->toBe('soniox');

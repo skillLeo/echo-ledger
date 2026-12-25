@@ -38,7 +38,7 @@ it('mints a temporary Soniox key with the translation settings and never returns
             'api_key' => 'temp:abc123',
             'expires_at' => '2026-10-31T10:10:00Z',
             'websocket_url' => 'wss://stt-rt.soniox.com/transcribe-websocket',
-            'model' => 'stt-rt-v5',
+            'model' => 'stt-rt-v6',
             'translation' => ['type' => 'one_way', 'target_language' => 'en'],
             'language_hints' => ['ar'],
         ]);

@@ -973,7 +973,7 @@ upload retries, the badge, states and the profile (since 2.0.0-r)".
            "minutes": 812.5, "cost_usd": 6.42,
            "limit_minutes": 3000, "limit_usd": null,
            "warn_at_percent": 80, "warn": false, "limit_reached": false},
- "live_translate": {"model": "stt-rt-v5", "monthly_usd": 10.0,
+ "live_translate": {"model": "stt-rt-v6", "monthly_usd": 10.0,
                     "game": {"target": "en", "spoken": ["ar", "en"], "speed": "fastest"},
                     "watch": {"target": "ur", "speed": "balanced"},
                     "budget": {"used_usd": 0.9, "limit_usd": 10.0, "warn": false, "reached": false}}}
@@ -1251,7 +1251,7 @@ projects"). `avatar` (one emoji or up to two letters), `pinned` and `session_cou
 Live Translate on the phone (Phase B: game voice chat and videos). Body `{"mode": "game"|"watch", "target_language":
 "en", "language_hints": ["ar"]}` (two-letter codes). The server asks Soniox for a temporary key
 (`transcribe_websocket`, 10 minutes) and answers `200 {"provider": "soniox", "api_key": "temp:…", "expires_at": "…",
-"websocket_url": "wss://stt-rt.soniox.com/transcribe-websocket", "model": "stt-rt-v5", "translation": {"type":
+"websocket_url": "wss://stt-rt.soniox.com/transcribe-websocket", "model": "stt-rt-v6", "translation": {"type":
 "one_way", "target_language": "en"}, "language_hints": ["ar"]}` (`Cache-Control: no-store`). The phone streams to
 Soniox directly and asks again before `expires_at`; no audio passes through the server and the account key never
 leaves it. The answer also carries `budget`: `{"used_usd": 0.9, "limit_usd": 10.0, "warn": false, "reached": false}`,
@@ -1372,7 +1372,7 @@ language) and no key; before the cutoff nothing changes for it. The answer is th
   `redeem_by` = `expires_at`; `max_session_seconds` as above (the app is to end the stream there); `frame_ms: 50`;
   `init_messages` holds one object, the
   stream's configuration, which the app sends as the **first** text frame right after the socket opens (Soniox sends
-  nothing first), then binary PCM: `{"api_key": "temp:…", "model": "stt-rt-v5", "audio_format": "pcm_s16le",
+  nothing first), then binary PCM: `{"api_key": "temp:…", "model": "stt-rt-v6", "audio_format": "pcm_s16le",
   "sample_rate": 16000, "num_channels": 1, "enable_endpoint_detection": true, "language_hints": ["ur", "en"],
   "context": {"terms": ["Acme Holdings"]}}` (`language_hints` the choice's languages, Auto's list for Auto;
   `context` only with key terms). Replies are `{"tokens": [{"text", "start_ms", "end_ms", "confidence", "is_final",

@@ -74,7 +74,7 @@ final class LiveTranslateBudget
         $spoken = array_values(array_filter((array) $this->settings->get('live_translate.game_spoken', ['ar', 'en']), fn (mixed $v): bool => is_string($v) && preg_match('/^[a-z]{2}$/', $v) === 1));
 
         return [
-            'model' => (string) $this->settings->get('live_translate.model', 'stt-rt-v5'),
+            'model' => SonioxFallback::model(),
             'monthly_usd' => $this->limitUsd(),
             'game' => [
                 'target' => $lang($this->settings->get('live_translate.game_target'), 'en'),
