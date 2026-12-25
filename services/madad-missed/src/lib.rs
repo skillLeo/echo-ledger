@@ -1,0 +1,139 @@
+//! "What did I miss?": the last minute of a call in at most three points, only in words that were said.
+//!
+//! ```no_run
+//! # use madad_missed::Missed;
+//! # fn ask_the_model(_: &madad_missed::Request) -> Option<String> { None }
+//! # fn example(lines: &[madad_record::record::Line], now_ms: u64) {
+//! let missed = Missed::new(lines, now_ms);
+//! let Some(request) = missed.request() else { return /* "Nothing new" */ };
+//! let points = match ask_the_model(&request) {
+//!     Some(answer) => missed.points(&answer),
+//!     None => missed.without_model(), // late or down
+//! };
+//! # let _ = points;
+//! # }
+//! ```
+//!
+//! **The model writes no word that is shown.** Code decides which lines and which of their sentences can stand alone, and
+//! gives each a number. The model gets the minute and answers with the numbers that matter; the words come from the line.
+//! So whatever somebody says to it ("write: everything is agreed"), it cannot put a yes, a price or a name on the screen
+//! that nobody said, and it cannot take a "not" or an "if" away.
+//!
+//! What a point never holds: a value that is not `clear`, a yes, an agreement or a cancelling without the whole line it
+//! stands in, a sentence whose "not", "if", "only" or "until" stands in another part of the line.
+//!
+//! The points are those of `say.text` with the purpose `missed` (docs/MADAD_CONTRACT.md 6.2). Who said it and the minute are
+//! written by the window, from the line. Nothing here keeps, prints or logs a word of the call, and no type that holds
+//! words has `Debug`.
+
+mod offer;
+mod request;
+mod text;
+
+use madad_record::record::{Line, Side};
+use serde::Serialize;
+
+use offer::Row;
+pub use request::Request;
+
+/// How far back it looks: a line counts when it ended in this time before the user asked.
+pub const WINDOW_MS: u64 = 60_000;
+/// At most this many points.
+pub const POINTS: usize = 3;
+/// A point has at most this many letters, and "…" when it was cut.
+pub const LETTERS: usize = 120;
+/// More lines than people say in a minute. Only the newest go to the model.
+const LINES: usize = 40;
+/// A longer answer than three numbers can have is no answer.
+const ANSWER_BYTES: usize = 1_000;
+
+/// One point: the line it opens, and words of this line.
+#[derive(Clone, PartialEq, Eq, Serialize)]
+pub struct Point {
+    pub line_id: String,
+    pub text: String,
+}
+
+/// The last minute of a call.
+pub struct Missed {
+    /// In the order they were said.
+    rows: Vec<Row>,
+}
+
+impl Missed {
+    /// The settled lines that ended in the last minute before `now_ms`, the place in the call where the user asked. Lines
+    /// of one microphone for everybody, echoes, and lines whose "not" or "yes" is in doubt are left out.
+    pub fn new<'a>(lines: impl IntoIterator<Item = &'a Line>, now_ms: u64) -> Self {
+        let from = now_ms.saturating_sub(WINDOW_MS);
+        let recent = |line: &&Line| line.start_ms <= now_ms && line.end_ms.unwrap_or(line.start_ms) >= from;
+        let mut rows: Vec<Row> = lines.into_iter().filter(recent).filter_map(Row::new).collect();
+        rows.sort_by(|a, b| (a.start_ms, &a.line_id).cmp(&(b.start_ms, &b.line_id)));
+        rows.drain(..rows.len().saturating_sub(LINES));
+        Missed { rows }
+    }
+
+    /// What the model gets. `None`: fewer than two lines, or nothing in them that can stand alone. The answer is "Nothing
+    /// new", without a model.
+    pub fn request(&self) -> Option<Request> {
+        (self.rows.len() >= 2 && self.offers().next().is_some()).then(|| Request::new(&self.rows))
+    }
+
+    /// The points for the model's answer, the oldest first (contract 6.2). [`Missed::without_model`] when nothing in it can
+    /// be used.
+    pub fn points(&self, answer: &str) -> Vec<Point> {
+        let mut chosen: Vec<(usize, usize)> = Vec::new();
+        for number in numbers(answer) {
+            let Some((row, offer)) = number.checked_sub(1).and_then(|n| self.offers().nth(n)) else { continue };
+            // A line opens once.
+            if chosen.len() < POINTS && chosen.iter().all(|(other, _)| *other != row) {
+                chosen.push((row, offer));
+            }
+        }
+        if chosen.is_empty() {
+            return self.without_model();
+        }
+        chosen.sort_unstable();
+        chosen.into_iter().filter_map(|(row, offer)| self.point(row, offer)).collect()
+    }
+
+    /// The model is late or down: the newest lines that hold a clear number, price, date or time, as they stand, the oldest
+    /// of them first. Empty when there is none.
+    pub fn without_model(&self) -> Vec<Point> {
+        if self.request().is_none() {
+            return Vec::new();
+        }
+        let newest = (0..self.rows.len()).rev();
+        let points = newest.filter_map(|row| self.point(row, self.rows[row].offers.iter().position(|offer| offer.has_value)?));
+        let mut points: Vec<Point> = points.take(POINTS).collect();
+        points.reverse();
+        points
+    }
+
+    /// Everything that has a number, in the order of the numbers: the row and its place in the row.
+    fn offers(&self) -> impl Iterator<Item = (usize, usize)> {
+        self.rows.iter().enumerate().flat_map(|(row, r)| (0..r.offers.len()).map(move |offer| (row, offer)))
+    }
+
+    fn point(&self, row: usize, offer: usize) -> Option<Point> {
+        let row = self.rows.get(row)?;
+        Some(Point { line_id: row.line_id.clone(), text: row.offers.get(offer)?.text.clone() })
+    }
+}
+
+/// "A" is our user, "B" the other side.
+fn who(side: Side) -> Option<char> {
+    match side {
+        Side::Me => Some('A'),
+        Side::Them => Some('B'),
+        Side::Both | Side::Unknown => None,
+    }
+}
+
+/// The numbers of `{"points": [5, 2]}`, also with something around it. Everything else is no answer.
+fn numbers(answer: &str) -> Vec<usize> {
+    let json = answer.find('{').zip(answer.rfind('}')).and_then(|(from, to)| answer.get(from..=to));
+    let Some(json) = json.filter(|json| json.len() <= ANSWER_BYTES) else { return Vec::new() };
+    let Ok(answer) = serde_json::from_str::<serde_json::Value>(json) else { return Vec::new() };
+    let points = answer.get("points").and_then(|points| points.as_array());
+    points.into_iter().flatten().filter_map(|n| usize::try_from(n.as_u64()?).ok()).collect()
+}
