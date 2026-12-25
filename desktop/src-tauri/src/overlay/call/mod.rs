@@ -1324,7 +1324,9 @@ mod tests {
         assert!(hear(&call(100), || true), "the next call starts");
         // Somebody signs in while a call is recorded: its window stays.
         sign_in_ends();
-        assert_eq!((inner().call.recording, inner().call.shows), (Recording::On, Shows::Window));
+        // Looked at once: a second look in the same statement would wait for the first one for ever.
+        let now = inner().call;
+        assert_eq!((now.recording, now.shows), (Recording::On, Shows::Window));
         note(Event::Recording(Recording::Off));
         assert!(!stands(), "and goes as that call ends");
         let madad = include_str!("../../madad/mod.rs");
@@ -1465,7 +1467,8 @@ mod tests {
         for (file, code) in [("mod.rs", include_str!("mod.rs")), ("state.rs", include_str!("state.rs")), ("place.rs", include_str!("place.rs")), ("crash.rs", include_str!("crash.rs")), ("mac.rs", include_str!("mac.rs"))] {
             let run = code.split("#[cfg(test)]").next().unwrap();
             for never in ["actions::", ".capture", "stop_recording", "pause_recording", ".hide()", ".show()", ".set_focus()", "makeKey"] {
-                let called = run.lines().filter(|line| !line.trim_start().starts_with("//")).any(|line| line.contains(never));
+                // What runs may be read, and nothing else be done with it.
+                let called = run.lines().filter(|line| !line.trim_start().starts_with("//")).any(|line| line.replace(".capture.info()", "").contains(never));
                 assert!(!called, "{file} has {never}");
             }
         }
