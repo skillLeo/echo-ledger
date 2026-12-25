@@ -44,7 +44,11 @@ internal sealed interface KeeperAnswer {
                         val seqEnd = line.indexOf(' ')
                         val typeEnd = line.indexOf(' ', seqEnd + 1)
                         leaves +=
-                            KeptMessage(line.substring(1, seqEnd).toLong(), line.substring(seqEnd + 1, typeEnd), line.substring(typeEnd + 1))
+                            KeptMessage(
+                                line.substring(1, seqEnd).toLong(),
+                                line.substring(seqEnd + 1, typeEnd),
+                                line.substring(typeEnd + 1)
+                            )
                     }
 
                     'j' -> leaves += KeptJob(line.substring(1))
@@ -87,8 +91,9 @@ internal class Keeper(
     internal var handle = KeeperLibrary.create()
         private set
 
-    override fun open(call: String, at: CallTime, state: String): KeeperAnswer =
-        KeeperAnswer.read(KeeperLibrary.open(handle, call.encodeToByteArray(), at.steadyMs, at.recMs, state.encodeToByteArray(), hearAllOfMe))
+    override fun open(call: String, at: CallTime, state: String): KeeperAnswer = KeeperAnswer.read(
+        KeeperLibrary.open(handle, call.encodeToByteArray(), at.steadyMs, at.recMs, state.encodeToByteArray(), hearAllOfMe)
+    )
 
     override fun app(at: CallTime, input: String): KeeperAnswer =
         KeeperAnswer.read(KeeperLibrary.app(handle, at.steadyMs, at.recMs, input.encodeToByteArray()))

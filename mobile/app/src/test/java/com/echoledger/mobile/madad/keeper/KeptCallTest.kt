@@ -114,7 +114,8 @@ class KeptCallTest {
         { "2026-12-25T15:00:00+05:00" }
     ).also { calls += it }
 
-    private fun now(paused: Boolean = false, with: String? = null, app: String? = "WhatsApp") = Recorded(paused, "on", app, "ur", "en", with)
+    private fun now(paused: Boolean = false, with: String? = null, app: String? = "WhatsApp") =
+        Recorded(paused, "on", app, "ur", "en", with)
 
     private fun until(what: String, condition: () -> Boolean) {
         val end = System.nanoTime() + 10_000_000_000

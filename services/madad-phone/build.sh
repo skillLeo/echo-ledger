@@ -48,7 +48,7 @@ android() {
 }
 
 rust() {
-  rustup toolchain list | grep -q "^$RUST" || rustup toolchain install "$RUST" --profile minimal --no-self-update
+  grep -q "^$RUST" <<< "$(rustup toolchain list)" || rustup toolchain install "$RUST" --profile minimal --no-self-update
   [ $# = 0 ] || rustup target add --toolchain "$RUST" "$@"
 }
 

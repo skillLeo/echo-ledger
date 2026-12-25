@@ -360,7 +360,6 @@ internal class KeptCall(
     private fun give(ask: (CallTime) -> KeeperAnswer) {
         when (val answer = ask(time())) {
             is Given -> handOn(answer)
-
             is Broke -> beginAgain(answer)
         }
     }

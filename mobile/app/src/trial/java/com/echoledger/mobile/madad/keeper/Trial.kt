@@ -46,7 +46,9 @@ internal object Trial {
         val same = answers == File(folder, "call.answers").readText()
         val broke = KeeperAnswer.read(KeeperLibrary.breakDown(handle, SAID.encodeToByteArray(), false))
         KeeperLibrary.close(handle)
-        println("${steps.size} steps, $messages messages, $jobs jobs, same as the crate: $same, broke: ${(broke as? KeeperAnswer.Broke)?.place}")
+        println(
+            "${steps.size} steps, $messages messages, $jobs jobs, same as the crate: $same, broke: ${(broke as? KeeperAnswer.Broke)?.place}"
+        )
         exitProcess(if (same && steps.size > 150 && messages > steps.size / 2 && jobs > 0 && broke is KeeperAnswer.Broke) 0 else 1)
     }
 }

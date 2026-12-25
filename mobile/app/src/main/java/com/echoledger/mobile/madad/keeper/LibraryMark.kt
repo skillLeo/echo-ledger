@@ -90,7 +90,10 @@ internal class LibraryMark(
             return runCatching {
                 context.getSystemService(ActivityManager::class.java)
                     .getHistoricalProcessExitReasons(null, 0, 0)
-                    .any { it.reason == ApplicationExitInfo.REASON_CRASH_NATIVE && it.timestamp >= sinceMs && it.processName == context.packageName }
+                    .any {
+                        it.reason == ApplicationExitInfo.REASON_CRASH_NATIVE && it.timestamp >= sinceMs &&
+                            it.processName == context.packageName
+                    }
             }.onFailure { Log.w(TAG, "why the app ended is not known", it) }.getOrNull()
         }
     }

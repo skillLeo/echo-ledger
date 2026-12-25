@@ -60,7 +60,7 @@ class LibraryOnPhoneTest {
         val began = SystemClock.elapsedRealtime()
         return KeptCall.start(context, recorded, { SystemClock.elapsedRealtime() - began }, { _, _, _ -> true }, rules).also {
             call = it
-            it.follow({ message -> messages.add(Json.parseToJsonElement(message.json).jsonObject) })
+            it.follow({ message -> messages.add(Json.parseToJsonElement(message.json).jsonObject) }, from = 1)
         }
     }
 

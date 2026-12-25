@@ -5,6 +5,10 @@
 # By hand it takes any test classes of the phone, for pictures of other screens too:
 #   gh workflow run madad-phone.yml --ref <branch> -f classes='CallShotsTest RecordingPageShotsTest'
 # The whole phone suite is android-tests.yml: eight machines, by hand.
+#
+# When the library with the rules of a call changes (services/madad-phone and the crates in it, or mobile/…/madad/keeper),
+# a second machine makes it as a release does, twice, and a virtual Android 15 with 16 KB pages runs it: the crates' own
+# tests, the invented call through the app as R8 leaves it, and what happens when the library breaks.
 name: Madad phone
 
 on:
@@ -13,6 +17,10 @@ on:
     branches: ['**']
     paths:
       - 'mobile/app/src/*/java/com/echoledger/mobile/madad/**'
+      - 'services/madad-phone/**'
+      - 'services/madad-record/**'
+      - 'services/madad-core/**'
+      - 'services/madad-sound/**'
       - '.github/workflows/madad-phone.yml'
   workflow_dispatch:
     inputs:
@@ -29,13 +37,13 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/v1.1' && github.ref != 'refs/heads/main' && github.ref != 'refs/heads/madad/main' }}
 
 jobs:
-  screens:
-    name: Tests and pictures
+  what:
+    name: What changed
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    defaults:
-      run:
-        working-directory: mobile
+    timeout-minutes: 5
+    outputs:
+      screens: ${{ steps.changed.outputs.screens }}
+      library: ${{ steps.changed.outputs.library }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -45,29 +53,47 @@ jobs:
 
       # GitHub compares a new branch's first push with main, which has no call screens, so every new branch would start
       # them. This asks what changed since the branch left madad/main instead: nothing of theirs, nothing to run.
+      # By hand with test classes named, only those run.
       - name: Is there something to run
         id: changed
         env:
           ALWAYS: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/madad/main' }}
+          CLASSES: ${{ inputs.classes }}
         run: |
-          run=true
-          if [ "$ALWAYS" != true ] && base=$(git merge-base HEAD origin/madad/main) &&
-            git diff --quiet "$base" HEAD -- ':(top,glob)mobile/app/src/*/java/com/echoledger/mobile/madad/**' \
-              ':(top).github/workflows/madad-phone.yml'; then
-            echo "Nothing of the call screens changed since the branch left madad/main at $base."
-            run=false
+          base=$(git merge-base HEAD origin/madad/main || true)
+          changed() {
+            [ "$ALWAYS" = true ] || [ -z "$base" ] || ! git diff --quiet "$base" HEAD -- "$@"
+          }
+          this=':(top).github/workflows/madad-phone.yml'
+          screens=false library=false
+          if changed ':(top,glob)mobile/app/src/*/java/com/echoledger/mobile/madad/**' "$this"; then screens=true; fi
+          if [ -z "$CLASSES" ] && changed ':(top,glob)mobile/app/src/*/java/com/echoledger/mobile/madad/keeper/**' \
+            ':(top)services/madad-phone' ':(top)services/madad-record' ':(top)services/madad-core' ':(top)services/madad-sound' "$this"; then
+            library=true
           fi
-          echo "run=$run" >> "$GITHUB_OUTPUT"
+          printf 'screens=%s\nlibrary=%s\n' "$screens" "$library" | tee -a "$GITHUB_OUTPUT"
+
+  screens:
+    name: Tests and pictures
+    needs: what
+    if: needs.what.outputs.screens == 'true' || needs.what.outputs.library == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
       - name: Android SDK platform 37 and build-tools 37
-        if: steps.changed.outputs.run == 'true'
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;37.0.0" > /dev/null
 
       # Read only: android-tests.yml saves this cache. The paths are the same as there, or it would not match.
       - name: Gradle's downloads from an earlier run
-        if: steps.changed.outputs.run == 'true'
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: |
@@ -79,7 +105,6 @@ jobs:
 
       # The same place in every Gradle run of the phone (android-tests.yml says why).
       - name: Maven Central through Google's mirror
-        if: steps.changed.outputs.run == 'true'
         run: |
           cat > "$RUNNER_TEMP/mirror.gradle" <<'EOF'
           def mirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
@@ -98,11 +123,27 @@ jobs:
           }
           EOF
 
+      # Kept until anything that goes into it changes; madad/keeper's tests are red without it (services/madad-phone/README.md).
+      - name: What the call's library is made of
+        id: library
+        run: echo "inputs=$(../services/madad-phone/build.sh --inputs)" >> "$GITHUB_OUTPUT"
+
+      - name: The call's library from an earlier run
+        id: kept
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: services/madad-phone/out/here
+          key: madad-phone-here-${{ runner.os }}-${{ steps.library.outputs.inputs }}
+
+      - name: Build the call's library
+        if: steps.kept.outputs.cache-hit != 'true'
+        run: ../services/madad-phone/build.sh --here
+
       # The names come from a person's keyboard, so they are read from the environment and only names are let through.
       - name: Compile the app, run the tests and draw their pictures
-        if: steps.changed.outputs.run == 'true'
         env:
-          CLASSES: ${{ inputs.classes }}
+          # When only the library changed, only its tests: the screens never see it.
+          CLASSES: ${{ inputs.classes || (needs.what.outputs.screens == 'false' && 'com.echoledger.mobile.madad.keeper.*') || '' }}
         run: |
           set -f
           tests=()
@@ -115,7 +156,7 @@ jobs:
 
       # Only what this run has drawn, not the pictures that are in the repository; and the results, for a failed test.
       - name: Collect the new pictures and the results
-        if: always() && steps.changed.outputs.run == 'true'
+        if: always()
         run: |
           mkdir -p "$RUNNER_TEMP/kept/pictures" "$RUNNER_TEMP/kept/results"
           (cd ../docs/design/screens && find . -name '*.png' -newer "$RUNNER_TEMP/mirror.gradle" -exec cp --parents {} "$RUNNER_TEMP/kept/pictures/" \;)
@@ -123,10 +164,188 @@ jobs:
           find "$RUNNER_TEMP/kept" -type f | wc -l
 
       - name: Keep them (3 days)
-        if: always() && steps.changed.outputs.run == 'true'
+        if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: phone-pictures
           path: ${{ runner.temp }}/kept/
+          if-no-files-found: ignore
+          retention-days: 3
+
+  library:
+    name: The call's library on a virtual phone
+    needs: what
+    if: needs.what.outputs.library == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      # Both tools look for the virtual phone here (without it avdmanager puts it under ~/.config).
+      ANDROID_AVD_HOME: /home/runner/.android/avd
+      ADB: /usr/local/lib/android/sdk/platform-tools/adb
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      # What a release carries comes out of its own run; this shows that anybody who builds it gets the same bytes.
+      - name: Build the library twice, in two folders
+        run: |
+          start=$SECONDS
+          services/madad-phone/build.sh
+          echo "built in $((SECONDS - start)) s"
+          mkdir -p "$RUNNER_TEMP/elsewhere"
+          git archive HEAD services/madad-phone services/madad-record services/madad-core services/madad-sound | tar x -C "$RUNNER_TEMP/elsewhere"
+          "$RUNNER_TEMP/elsewhere/services/madad-phone/build.sh" > /dev/null
+          diff services/madad-phone/out/release/SHA256SUMS "$RUNNER_TEMP/elsewhere/services/madad-phone/out/release/SHA256SUMS"
+          rm -rf "$RUNNER_TEMP/elsewhere"
+          read=$(ls "$ANDROID_HOME"/ndk/28.2.13676358/toolchains/llvm/prebuilt/*/bin/llvm-readelf)
+          for so in services/madad-phone/out/release/*/libmadad_phone.so; do
+            pages=$("$read" -lW "$so" | awk '/LOAD/ { print $NF }' | sort -u | tr '\n' ' ')
+            echo "$so: $(stat -c %s "$so") bytes, $(gzip -9c "$so" | wc -c) packed, pages $pages"
+            [ "$pages" = '0x4000 ' ] || { echo "not made for 16 KB pages"; exit 1; }
+            [ "$(grep -ac KeeperLibrary_breakDown "$so" || true)" = 0 ] || { echo "a library for tests"; exit 1; }
+          done
+
+      - name: Keep its checksums (30 days)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: madad-phone-checksums
+          path: services/madad-phone/out/release/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: The virtual phone's library, the invented call, and the crates' own tests
+        run: |
+          services/madad-phone/build.sh --debug
+          services/madad-phone/build.sh --here
+          to="$RUNNER_TEMP/phone"; mkdir -p "$to"
+          cp services/madad-phone/out/debug/x86_64/libmadad_phone.so services/madad-phone/out/here/call.answers services/madad-phone/tests/call.jsonl "$to/"
+          export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER
+          CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER=$(ls "$ANDROID_HOME"/ndk/28.2.13676358/toolchains/llvm/prebuilt/*/bin/x86_64-linux-android29-clang)
+          for crate in madad-record madad-core madad-phone; do
+            features=(); [ "$crate" != madad-phone ] || features=(--features trial)
+            (cd "services/$crate" && cargo +1.99.1 test --locked --no-run --target x86_64-linux-android "${features[@]}" --message-format=json) |
+              jq -r 'select(.profile.test == true and .executable != null) | .executable' |
+              while read -r test; do cp "$test" "$to/test-$crate-$(basename "$test")"; done
+          done
+          ls "$to"; [ "$(find "$to" -name 'test-*' | wc -l)" -ge 6 ]
+          rm -rf services/madad-*/target
+
+      - name: Android SDK and the virtual phone
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules > /dev/null
+          sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+          tools="$ANDROID_HOME/cmdline-tools/latest/bin" image='system-images;android-35;google_apis_ps16k;x86_64'
+          yes | "$tools/sdkmanager" --licenses > /dev/null
+          "$tools/sdkmanager" 'platforms;android-37.0' 'build-tools;37.0.0' platform-tools emulator "$image" > /dev/null
+          mkdir -p "$ANDROID_AVD_HOME"; echo no | "$tools/avdmanager" create avd -n phone -k "$image" --force > /dev/null
+          sed -i '/^disk.dataPartition.size/d' "$ANDROID_AVD_HOME/phone.avd/config.ini"
+          echo 'disk.dataPartition.size=4G' >> "$ANDROID_AVD_HOME/phone.avd/config.ini"
+          df -h / | tail -1
+
+      - name: Gradle's downloads from an earlier run
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper/dists
+            ~/.m2/repository/org/robolectric
+          key: android-tests-${{ runner.os }}-${{ hashFiles('mobile/gradle/**', 'mobile/**/*.gradle.kts') }}
+          restore-keys: android-tests-${{ runner.os }}-
+
+      - name: Maven Central through Google's mirror
+        run: |
+          cat > "$RUNNER_TEMP/mirror.gradle" <<'EOF'
+          def mirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+          def central = ['repo.maven.apache.org', 'repo1.maven.org']
+          settingsEvaluated { settings ->
+              def handlers = [settings.pluginManagement, settings.dependencyResolutionManagement]*.repositories
+              handlers.each { repos ->
+                  def found = repos.withType(MavenArtifactRepository).findAll { it.url.host in central }
+                  found.each { it.url = mirror }
+                  if (found) repos.maven { url = 'https://repo.maven.apache.org/maven2/' }
+              }
+          }
+          // The Android jars Robolectric fetches by itself when a test first needs an SDK (android-all-instrumented).
+          allprojects {
+              tasks.withType(Test).configureEach { systemProperty 'robolectric.dependency.repo.url', mirror }
+          }
+          EOF
+
+      # The second one is the app as R8 leaves it, with one door for the virtual phone (mobile/app/src/trial). Nobody may
+      # get it: the check of a release has to refuse it.
+      - name: Build the app, its device tests, and the shrunk app
+        working-directory: mobile
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          gradle() { ./gradlew --no-daemon --init-script "$RUNNER_TEMP/mirror.gradle" -q "$@"; }
+          gradle :app:assembleFullDebug :app:assembleFullDebugAndroidTest
+          gradle :app:assembleFullRelease -PmadadTrial
+          cp app/build/outputs/apk/full/release/app-full-release-unsigned.apk "$RUNNER_TEMP/phone/shrunk.apk"
+          if bash scripts/check-release-apk.sh "$RUNNER_TEMP/phone/shrunk.apk" --unsigned-ok --library ../services/madad-phone/out/release/SHA256SUMS; then
+            echo "The check let the app for tests through."; exit 1
+          fi
+
+      - name: Start the virtual phone
+        run: |
+          nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot -memory 3072 > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          timeout 240 "$ADB" wait-for-device || { tail -40 "$RUNNER_TEMP/emulator.log"; df -h / | tail -1; exit 1; }
+          timeout 420 sh -c 'until [ "$("$ADB" shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = 1 ]; do sleep 3; done'
+          "$ADB" root > /dev/null; sleep 3; timeout 60 "$ADB" wait-for-device
+          echo "Android $("$ADB" shell getprop ro.build.version.release), pages of $("$ADB" shell getconf PAGE_SIZE) bytes"
+          [ "$("$ADB" shell getconf PAGE_SIZE | tr -d '\r')" = 16384 ]
+
+      - name: On the virtual phone
+        run: |
+          set +e
+          bad=0 on=/data/local/tmp/phone app=com.echoledger.mobile.debug
+          fail() { echo "FAILED: $1"; bad=1; }
+          "$ADB" shell mkdir -p $on; "$ADB" push "$RUNNER_TEMP/phone/." $on > /dev/null; "$ADB" shell "chmod 755 $on/*"
+          for test in $("$ADB" shell ls $on | tr -d '\r' | grep '^test-'); do
+            echo "== $test"
+            "$ADB" shell "cd $on && ./$test; echo exit \$?" | tr -d '\r' > "$RUNNER_TEMP/one"
+            grep -E '^test result|FAILED|panicked|^exit' "$RUNNER_TEMP/one"
+            grep -q '^exit 0$' "$RUNNER_TEMP/one" || fail "$test"
+          done
+
+          # The words the library is made to break with. They are in both tests, and may be nowhere in what the phone says.
+          said='camels for the blue'
+          echo "== the invented call through the shrunk app"
+          "$ADB" shell setprop log.redirect-stdio true; "$ADB" logcat -c
+          "$ADB" shell "CLASSPATH=$on/shrunk.apk app_process -Djava.library.path=$on / com.echoledger.mobile.madad.keeper.Trial $on 2>&1; echo exit \$?" | tr -d '\r' | tee "$RUNNER_TEMP/one"
+          grep -q '^exit 0$' "$RUNNER_TEMP/one" || { fail "the shrunk app"; "$ADB" logcat -d | grep -E 'AndroidRuntime|linker' | tail -20; }
+          [ "$(grep -c "$said" "$RUNNER_TEMP/one")" = 0 ] || fail "the words of a fault were written out"
+
+          "$ADB" install -r -g "$(find mobile/app/build/outputs/apk/full/debug -name '*.apk')" || fail "the app does not install"
+          "$ADB" install -r "$(find mobile/app/build/outputs/apk/androidTest/full/debug -name '*.apk')" || fail "its tests do not install"
+          run() {
+            "$ADB" shell am instrument -w -e phase "$1" -e class com.echoledger.mobile.madad.keeper.LibraryOnPhoneTest $app.test/androidx.test.runner.AndroidJUnitRunner | tr -d '\r' > "$RUNNER_TEMP/one"
+            "$ADB" logcat -d > "$RUNNER_TEMP/log-$1"
+          }
+          passed() { grep -q '^OK (3 tests)' "$RUNNER_TEMP/one" || { fail "$1"; head -40 "$RUNNER_TEMP/one"; }; }
+
+          echo "== the rules break in the middle of a call"
+          "$ADB" logcat -c; run fault; passed "a fault"
+          # First that the log is there at all: it names the place, and the place only.
+          grep 'the record of a call broke at' "$RUNNER_TEMP/log-fault" | cut -c1-200 || fail "the log says nothing of the fault"
+          [ "$(grep -c "$said" "$RUNNER_TEMP/log-fault")" = 0 ] || fail "the words of a call are in the log"
+
+          echo "== the library ends the app, and the next call"
+          "$ADB" logcat -c; run crash
+          grep -E 'Process crashed|shortMsg' "$RUNNER_TEMP/one" || { fail "the app did not end"; head -20 "$RUNNER_TEMP/one"; }
+          [ "$(grep -c "$said" "$RUNNER_TEMP/log-crash")" = 0 ] || fail "the words of a call are in the log of the crash"
+          sleep 10; "$ADB" shell dumpsys activity exit-info $app | grep -E 'reason=' | head -2 | cut -c1-200
+          "$ADB" logcat -c; run after; passed "the next call"
+          grep 'the call ran without the library' "$RUNNER_TEMP/log-after" | cut -c1-160 || fail "the next call did not run"
+          exit $bad
+
+      - name: Keep what the phone said (3 days)
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: virtual-phone-logs
+          path: |
+            ${{ runner.temp }}/log-*
+            ${{ runner.temp }}/emulator.log
           if-no-files-found: ignore
           retention-days: 3
