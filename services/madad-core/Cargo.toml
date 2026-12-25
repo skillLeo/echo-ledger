@@ -1,0 +1,15 @@
+[package]
+name = "madad-core"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.90"
+publish = false
+description = "Key facts, names, settle, listen again and caption line rules shared by the relay and the desktop app. No network, no clock."
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+serde_json = { version = "1", features = ["preserve_order"] }
+unicode-normalization = "0.1"
+unicode-general-category = "1"

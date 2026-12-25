@@ -163,7 +163,18 @@ fun V2WorkspacesScreen(
             pinnable = project.archivedAt == null && !settings.plan.viewer
         )
     }
-    if (naming) {
+    if (naming && settings.uiFlags[com.echoledger.mobile.ui.v2.shell.UiFlags.PROJECTS_V2] == true) {
+        // The redesigned New project: its look and line in the same call, then the contact's filing rule; it opens on Overview.
+        NewProjectSheetV2(onDismiss = { naming = false }) { new ->
+            naming = false
+            scope.launch {
+                vm.createProject(new.name, null, new.look)?.let { made ->
+                    new.autoFileFrom?.let { vm.addFilingRule(made.id, "contact", it) }
+                    onOpen(made.id)
+                }
+            }
+        }
+    } else if (naming) {
         NewProjectSheet(onDismiss = { naming = false }) { name ->
             naming = false
             scope.launch { vm.createProject(name, null)?.let { onOpen(it.id) } }
