@@ -416,12 +416,13 @@ describe("Ask", () => {
     expect(onHear).toHaveBeenCalledExactlyOnceWith(call);
   });
 
-  it("has no answer that leans on a rule where somebody else may see the window: its words may say the rule", () => {
+  it("has neither an answer that leans on a rule nor its question where somebody else may see the window: both may say the rule", () => {
     const [plain, leaning] = [answer("a", { sources: [web] }), answer("b", { note: { lang: "en", text: "Only a hint" }, sources: [web, rule] })];
     for (const privacy of KINDS) {
-      render(<Panel privacy={privacy} questions={[{ id: "1", text: "VAT?", state: "answered", say: plain }, { id: "2", text: "The least?", state: "answered", say: leaning }]} />);
+      render(<Panel privacy={privacy} questions={[{ id: "1", text: "VAT?", state: "answered", say: plain }, { id: "2", text: "Is 4,500 too low?", state: "answered", say: leaning }]} />);
       const isMine = privacy === "private";
-      expect([document.querySelectorAll(".mdx-asked").length, document.querySelectorAll(".mdx-say").length, text().includes("Only a hint")], privacy).toEqual([2, isMine ? 2 : 1, isMine]);
+      expect([document.querySelectorAll(".mdx-asked").length, document.querySelectorAll(".mdx-say").length, text().includes("Only a hint")], privacy).toEqual([isMine ? 2 : 1, isMine ? 2 : 1, isMine]);
+      expect([text().includes("4,500"), text().includes("Shown only in a private window")], privacy).toEqual([isMine, !isMine]);
       cleanup();
     }
   });

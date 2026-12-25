@@ -45,7 +45,7 @@ const inPanel = ".mdf-top .mdf-icon-button[aria-expanded]";
 /** The side panel at one moment of a call, in the wide window, over the page, at 200% and in the side view. */
 const SIDE = [
   ["file", "", 1440, 900], ["file-others-see", "privacy=visible", 1440, 900], ["file-1024", "", 1024, 700, 1, inPanel], ["file-1024-at-200", "", 1024, 700, 2, inPanel],
-  ["ask", "", 1440, 900, 1, ".mdf-tab >> nth=2"], ["ask-empty", "asked=0", 1440, 900, 1, ".mdf-tab >> nth=2"], ["ask-1024-at-200", "", 1024, 700, 2, [inPanel, ".mdf-tab >> nth=2"]],
+  ["ask", "", 1440, 900, 1, ".mdf-tab >> nth=2"], ["ask-empty", "asked=0", 1440, 900, 1, ".mdf-tab >> nth=2"], ["ask-others-see", "asked=rule&privacy=visible", 1440, 900, 1, ".mdf-tab >> nth=2"], ["ask-rule", "asked=rule&privacy=private", 1440, 900, 1, ".mdf-tab >> nth=2"], ["ask-1024-at-200", "", 1024, 700, 2, [inPanel, ".mdf-tab >> nth=2"]],
   ...["this_call", "call", "voice_note", "document", "calendar", "web", "user", "rule"].map((kind) => [`proof-${kind}`, `open=${kind}`, 1440, 900]),
   ["proof-rule-others-see", "open=rule&privacy=visible", 1440, 900],
   ["proof-pressed", "", 1440, 900, 1, ".mdc-proof .mdp-act"],

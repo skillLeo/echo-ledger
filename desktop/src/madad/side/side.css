@@ -78,7 +78,7 @@
 .mdx-question { display: flex; flex-direction: column; gap: var(--el-space-12); }
 .mdx .mdx-asked { align-self: flex-end; max-inline-size: 90%; padding: var(--el-space-8) var(--el-space-12); border-radius: var(--el-radius-lg); background: var(--el-role-bg-subtle); }
 .mdf-panel--over .mdx-asked { background: var(--el-role-state-selected); }
-.mdx-looking, .mdx-hint > .mdx-quiet, .mdx-say-title { display: flex; align-items: center; gap: var(--el-space-8); }
+.mdx-looking, .mdx-held, .mdx-hint > .mdx-quiet, .mdx-say-title { display: flex; align-items: center; gap: var(--el-space-8); }
 .mdx-hint { padding-inline-start: var(--el-space-12); border-inline-start: var(--el-focus-width) solid var(--el-role-border-strong); }
 .mdx-say { padding: var(--el-space-12); border: var(--mdx-line); border-radius: var(--el-radius-lg); }
 .mdx-say-title { color: var(--el-role-accent-text); font-size: var(--el-desktop-text-secondary-size); font-weight: 600; }
