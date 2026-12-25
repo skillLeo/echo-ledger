@@ -61,6 +61,13 @@ it('marks the card a notice opened, also when the bell opens the page in place',
         ->toContain('.el-submission-list > .el-submission { scroll-margin-top: calc(56px + var(--space-4)); }');
 });
 
+it('keeps the dot of a list and its words on one line on an Urdu page', function () {
+    // A dot "inside" stands in the item's first line, and the editor's items begin with a paragraph: a block starts below it.
+    $css = (string) file_get_contents(resource_path('css/filament/admin/theme.css'));
+    expect($css)->toContain("html[dir='rtl'] .el-message[dir='auto'] :is(ul, ol) { list-style-position: inside; }")
+        ->toContain("html[dir='rtl'] .el-message[dir='auto'] li > p:first-child { display: inline; }");
+});
+
 it('draws the Activity item of a request message as Request files, not as the plain bell', function () {
     app(RequestSubmissionNotices::class)->received($this->submission);
     $drawing = fn (string $icon): string => preg_match('/ d="([^"]+)"/', svg($icon)->toHtml(), $m) ? $m[1] : '';

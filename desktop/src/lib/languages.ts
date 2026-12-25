@@ -270,9 +270,10 @@ export function failureLine(code: string | null | undefined, lang?: Lang): strin
 }
 
 /** Failures that trying again as it was cannot fix (D-130): nothing was heard, no key is added or the key was refused,
- * this month's limit is reached, the server has no transcription set up, or the audio is not (fully) on the server.
+ * this month's limit is reached, the server has no transcription set up, the audio is not (fully) on the server, or the
+ * recording was improved as often as a day allows.
  * Each needs something else first, so they offer no Try again. */
-const NOT_FIXED_BY_TRYING_AGAIN = ["no_audio", "needs_transcription_key", "own_key_rejected", "budget_exceeded", "provider_not_configured", "recording_missing"];
+const NOT_FIXED_BY_TRYING_AGAIN = ["no_audio", "needs_transcription_key", "own_key_rejected", "budget_exceeded", "provider_not_configured", "recording_missing", "improved_often"];
 
 /** Failures fixed in Account → Transcription key (pure): no key yet, or the key was refused. */
 export function needsKeyAction(code: string | null | undefined): boolean {

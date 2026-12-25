@@ -170,7 +170,8 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
   const [transcribeOpen, setTranscribeOpen] = useState(false);
   const [follow, setFollow] = useState(true);
   const [showAs, setShowAs] = useState<ShowAs>("original");
-  const [views, setViews] = useState<TranscriptViewsState | null>(null);
+  // The views as last read, with the edit of the transcript they were read for (`views` below).
+  const [viewsRead, setViewsRead] = useState<{ edit: string | null; state: TranscriptViewsState } | null>(null);
   const [languageOpen, setLanguageOpen] = useState(false);
   // Improve (RTX-01): the recording's newest job as the server last said, and whether the page saw it wait or run (so
   // its end is said here), what the sheet offers (2.0.0-ac: the plan minutes, Speakers), the sheet and ⋯ › Versions.
@@ -299,9 +300,18 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
   // every few seconds. A recording that opens with a default view the console chose shows it once it is ready.
   const tDetail = transcript.state === "ready" ? transcript.value : null;
   const viewsInfo = tDetail?.views ?? null;
+  // Once the transcript's words were changed (a line, a fix taken, Find and replace, an older version put back), views read
+  // before that have the old ones: they are asked for again, and the new words show in their own script until then.
+  const edit = tDetail?.edited_at ?? null;
+  const views = viewsRead?.edit === edit ? viewsRead.state : null;
+  const setViews = (state: TranscriptViewsState) => setViewsRead({ edit, state });
+  useEffect(() => {
+    if (tDetail && showAs !== "original" && !views) void chooseView(showAs, false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [edit]);
   useEffect(() => {
     setShowAs("original");
-    setViews(null);
+    setViewsRead(null);
     viewPicked.current = false;
   }, [transcriptId]);
   useEffect(() => {

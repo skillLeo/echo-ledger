@@ -131,6 +131,8 @@ final class AuditLog
         'plan_assigned' => 'Plan assigned',
         'plan_deleted' => 'Plan deleted',
         'prices_changed' => 'Usage prices changed',
+        // Since the launch check: a file taken out of the admin panel, by its name only.
+        'staff_download' => 'File downloaded by staff',
         'invitation_revoked' => 'Invitation taken back',
         'member_left' => 'Left a workspace',
         'workspace_deleted' => 'Workspace deleted',
@@ -199,9 +201,11 @@ final class AuditLog
                 'device_id' => $deviceId,
                 'subject_type' => $subject === null ? null : Str::snake(class_basename($subject)),
                 'subject_id' => $subject === null ? null : Str::limit((string) $subject->getKey(), 40, ''),
-                'summary' => Str::limit($summary !== '' ? $summary : (self::EVENTS[$event] ?? $event), 255, '…'),
+                // Bytes that are no letters are refused as well, so they become "?" (a browser sends its name as it likes).
+                // 254 and the three dots, which are one letter: the column takes 255, and a longer line is refused and lost.
+                'summary' => Str::limit(mb_scrub($summary !== '' ? $summary : (self::EVENTS[$event] ?? $event), 'UTF-8'), 254, '…'),
                 'ip' => app()->runningInConsole() && ! app()->runningUnitTests() ? null : request()->ip(),
-                'user_agent' => Str::limit((string) request()->userAgent(), 255, ''),
+                'user_agent' => Str::limit(mb_scrub((string) request()->userAgent(), 'UTF-8'), 255, ''),
                 'meta' => $meta === [] ? null : $meta,
             ]);
         } catch (Throwable $e) {

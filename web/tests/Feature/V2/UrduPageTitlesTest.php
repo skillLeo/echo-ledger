@@ -296,3 +296,13 @@ it('keeps the new frame\'s Sign in a device window wired exactly as classic\'s (
         ->toContain('x-text=reads: name')
         ->and(pairingHooks('filament.v2.pair-device'))->toBe($classic);
 });
+
+it('says that no device is signed in, and what to press, in the language of the page', function () {
+    Device::query()->withoutGlobalScopes()->delete();
+    $ur = html_entity_decode(titledPage($this, 'devices', true, 'ur'));
+    // The name stands in an isolate, so it does not turn the words around it (IsolatingTranslator).
+    expect($ur)->toContain('کوئی ڈیوائس سائن اِن نہیں', "\u{2068}".Brand::name()."\u{2069}".' کی فون یا کمپیوٹر ایپ جوڑنے کے لیے “ڈیوائس سائن اِن کریں” استعمال کریں۔')
+        ->not->toContain('No devices signed in')->not->toContain('to connect the');
+
+    expect(html_entity_decode(titledPage($this, 'devices', true)))->toContain('No devices signed in', 'Use "Sign in a device" to connect the '.Brand::name().' phone or desktop app.');
+});
