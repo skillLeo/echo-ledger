@@ -21,8 +21,8 @@ return [
 
     // Sound pieces to the relay: the ticket of a captioned call (App\Services\Madad\CallTicket).
     'MA-04d' => [
-        // US cents for the checks of one person: in a month, and held back for one call. First guesses, until real calls
-        // are measured.
+        // US cents for the checks of one person: in a month, and in one call, however many tickets it gets. First guesses,
+        // until real calls are measured.
         'month_cents' => 300,
         'ticket_cents' => 50,
         'tickets_per_minute' => 30,
