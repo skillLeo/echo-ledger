@@ -131,6 +131,8 @@ final class AuditLog
         'plan_assigned' => 'Plan assigned',
         'plan_deleted' => 'Plan deleted',
         'prices_changed' => 'Usage prices changed',
+        // Since the launch check: a file taken out of the admin panel, by its name only.
+        'staff_download' => 'File downloaded by staff',
         'invitation_revoked' => 'Invitation taken back',
         'member_left' => 'Left a workspace',
         'workspace_deleted' => 'Workspace deleted',
