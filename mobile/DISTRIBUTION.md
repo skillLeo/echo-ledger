@@ -26,7 +26,8 @@ with its own key.
   notification access), never binds Shizuku, and keeps auto-record off, even with settings imported from a website
   build.
 - **Special-use foreground services** kept the call pipeline ready for the helper. The Play build declares only
-  `microphone` (recording you start) and `mediaProjection` (Live Translate), each started only by the person.
+  `microphone` (recording you start) and `mediaProjection` (Live Translate, and the one picture Look at screen takes),
+  each started only by the person.
 - **Accessibility** is not used by either build. Play bans call recording through Accessibility.
 - **Updating itself**: Play forbids apps that update themselves any other way. The Play build has no updater code and
   no `REQUEST_INSTALL_PACKAGES` permission.
@@ -69,6 +70,11 @@ Screenshots for the design docs come from the website build: `recordRoborazziFul
 - `mediaProjection` (LiveTranslateService): "Live Translate shows subtitles of another app's audio (a game's voice
   chat, a video) in a floating window. The audio comes from Android's screen-audio capture after the person agrees on
   Android's prompt. A notification with Stop is shown while it runs."
+- `mediaProjection` (ScreenshotService): "Look at screen, on the Call Assistant's card during a recording, takes one
+  picture of the screen after the person agrees on Android's prompt, sends it to get an answer about it and stops at
+  once. A notification is shown while it looks. The app saves the picture only if the person taps Keep." Declared only
+  while screen help is on (docs/store/google-play.md, section 3). The pill's Take a screenshot uses the same service,
+  only in the website build.
 
 Each needs a short screen recording of the feature in use.
 
@@ -78,10 +84,10 @@ Each needs a short screen recording of the feature in use.
 |---|---|---|---|
 | Audio (voice or sound recordings) | Yes | App functionality | Recordings the person makes or imports, uploaded to their EchoLedger server for transcription. |
 | Other user-generated content | Yes | App functionality | Transcripts, notes, project files, Live Assist's caption lines and suggestions. A report of an AI answer ("Report this answer" in Ask and on the Live Assist card): the reason, an optional note and the reported answer's text, kept 90 days. |
-| Photos | Yes (optional) | App functionality, Account management | A profile picture, and screenshots the person adds to a recording (photo picker). Not shared. |
+| Photos | Yes (optional) | App functionality, Account management | A profile picture, screenshots the person adds to a recording (photo picker), a photo for Get ready, and the one picture Look at screen sends. Not shared. |
 | Name, email address | Yes | Account management | The account the app signs in to. |
 | App interactions | Yes | App functionality | Opened marks, minutes used, and a thumbs up or down on an AI answer (no text). |
-| Crash logs | No | | No analytics or crash SDK in the app. |
+| Crash logs | Yes (optional) | Analytics | Error reports (Sentry, EU), on by default, with a switch in Settings › Privacy & data; never the person's content (docs/store/error-reports.md). |
 | Device or other IDs | Yes | App functionality, Account management, Security | A random install id, the device name and versions sent at sign-in. |
 
 - Contacts, call logs and other apps' notifications: not read by the Play build (only the website build uses them,

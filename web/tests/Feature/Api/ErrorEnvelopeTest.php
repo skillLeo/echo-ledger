@@ -440,7 +440,7 @@ it('keeps streaming_busy\'s two starts in one clock minute, however long the fir
 
 it('reads every row of the documented table', function () {
     expect(array_keys(documentedErrorCodes()))->toContain('unauthenticated', 'rate_limited', 'session_required', ...ENVELOPE_PENDING_CODES)
-        ->and(count(documentedErrorCodes()))->toBe(77);
+        ->and(count(documentedErrorCodes()))->toBe(78);
 });
 
 it('answers 403 budget_exceeded when the monthly limit is reached', function () {
