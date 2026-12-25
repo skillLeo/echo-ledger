@@ -506,6 +506,11 @@ impl Calls {
         sent.map(|()| viewing).map_err(|_| Refused::NotRunning)
     }
 
+    /// The web pages whose connections are there.
+    pub fn pages(&self) -> usize {
+        self.viewers.count()
+    }
+
     /// The bytes that wait for web pages.
     pub fn bytes_for_pages(&self) -> usize {
         self.viewers.held()

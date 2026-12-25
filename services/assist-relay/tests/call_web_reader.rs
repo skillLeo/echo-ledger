@@ -627,30 +627,109 @@ async fn the_sixth_page_takes_the_place_of_the_oldest_and_the_app_hears_how_many
     assert_eq!(refused(&relay, &sign(&mine())), Refused::TooSoon);
 }
 
+/// The app says `count` lines, and `quick` reads them. What the app hears meanwhile.
+async fn talks<S: AsyncRead + AsyncWrite + Unpin>(
+    app: &mut App<S>,
+    count: usize,
+    quick: &mut Page,
+) -> Vec<Value> {
+    let mut heard = Vec::new();
+    for n in 1..=count {
+        says(app, &format!("them-{n}")).await;
+        if n % 50 == 0 {
+            heard.extend(app.has_read().await);
+            assert_eq!(quick.numbers().await.len(), 50);
+        }
+    }
+    heard
+}
+
 #[tokio::test(start_paused = true)]
-async fn a_page_that_stops_reading_is_let_go_and_the_others_and_the_call_go_on() {
+async fn a_page_that_stops_reading_is_let_go_with_its_bytes_and_the_others_and_the_call_go_on() {
     let relay = relay();
     let mut app = relay.live(&ticket("user-1", "ws-1", "c-1")).await;
-    let slow = page(&relay, Some(2));
+    // Nobody reads this one, and nobody closes it either.
+    let mut slow = page(&relay, Some(2));
     let mut quick = page(&relay, Some(2));
     app.next().await;
     app.next().await;
-    let mut most = 0;
-    for n in 1..=600_u64 {
-        says(&mut app, &format!("them-{n}")).await;
-        if n % 50 == 0 {
-            app.has_read().await;
-            assert_eq!(quick.numbers().await.len(), 50);
+    assert_eq!(talks(&mut app, 500, &mut quick).await, Vec::<Value>::new());
+    let waits = relay.calls.bytes_for_pages();
+    assert!(waits > 50_000, "{waits} bytes wait for the slow one");
+    let heard = talks(&mut app, 50, &mut quick).await;
+    assert_eq!(heard, [viewers(1, false)], "after 512 messages");
+    assert_eq!(relay.calls.bytes_for_pages(), 0);
+    assert_eq!(slow.end().await, "too_slow");
+
+    // Another one has little that waits for it, and does not take it for 20 seconds.
+    let from = app.seq + 1;
+    let mut slow = page(&relay, Some(from));
+    assert_eq!(app.next().await, viewers(2, false));
+    says(&mut app, "me-1").await;
+    assert_eq!(app.stay(SECOND * 18).await, Vec::<Value>::new());
+    assert!(relay.calls.bytes_for_pages() > 0);
+    assert_eq!(quick.numbers().await, [(from, Some(from))]);
+    assert_eq!(app.stay(SECOND * 5).await, [viewers(1, false)]);
+    assert_eq!(relay.calls.bytes_for_pages(), 0);
+    assert_eq!(slow.end().await, "too_slow");
+    // A call in which nobody speaks makes no page slow.
+    assert_eq!(app.stay(SECOND * 60).await, Vec::<Value>::new());
+    says(&mut app, "me-2").await;
+    app.has_read().await;
+    assert_eq!(
+        quick.numbers().await.last(),
+        Some(&(from + 1, Some(from + 1)))
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn what_waits_for_a_call_s_pages_is_counted_once_and_the_slowest_makes_room() {
+    let relay = relay();
+    let mut app = relay.live(&ticket("user-1", "ws-1", "c-1")).await;
+    let mut pages: Vec<_> = (0..3).map(|_| page(&relay, None)).collect();
+    while app.next().await != viewers(3, true) {}
+    let lines = json!({"lines": [{"id": "them-1", "text": "w ".repeat(25_000)}]});
+    for part in 1..=20 {
+        send(&mut app, &snapshot(1, part, part == 20, &lines)).await;
+    }
+    app.has_read().await;
+    let held = relay.calls.bytes_for_pages();
+    assert!(
+        (1_000_000..1_100_000).contains(&held),
+        "{held} bytes for three pages"
+    );
+    // Two of them read on. The first one takes so little that more waits than one call may have.
+    for page in &mut pages[1..] {
+        assert_eq!(page.now().await.len(), 20);
+    }
+    let text = "w ".repeat(25_000);
+    let (mut most, mut end) = (0, None);
+    for n in 0..400 {
+        app.say(
+            "line.words",
+            json!({"id": format!("them-{n}"), "text": text}),
+        )
+        .await;
+        if n % 5 == 4 {
+            app.stay(SECOND * 4).await;
             most = most.max(relay.calls.bytes_for_pages());
-            sleep(SECOND).await;
+            for page in &mut pages[1..] {
+                let got = page.now().await;
+                let ends: Vec<_> = got.iter().filter(|event| event.name.is_some()).collect();
+                assert_eq!((got.len(), ends.len()), (5, 0), "after {n}: {ends:?}");
+            }
+            if end.is_none() {
+                let event = pages[0].next().await.expect("an event");
+                end = event.name.is_some().then(|| event.data["code"].clone());
+            }
         }
     }
-    assert!(most > 50_000, "{most} bytes waited for the slow one");
-    drop(slow);
+    assert!(
+        (7_000_000..=8 * 1024 * 1024).contains(&most),
+        "{most} bytes"
+    );
+    assert_eq!(end, Some(json!("too_slow")));
     assert_eq!(relay.calls.bytes_for_pages(), 0);
-    says(&mut app, "me-1").await;
-    app.has_read().await;
-    assert_eq!(quick.numbers().await, [(602, Some(602))]);
 }
 
 #[tokio::test(start_paused = true)]
@@ -942,4 +1021,40 @@ async fn while_calls_are_off_or_no_website_is_known_there_is_nothing_to_read() {
             );
         }
     }
+}
+
+#[tokio::test]
+async fn a_connection_that_nobody_reads_is_cut_when_its_page_is_let_go() {
+    let relay = listen(with_calls()).await;
+    let calls = relay.harness.state.calls.clone();
+    calls.for_website(WEBSITE);
+    let mut app = app_of(&relay).await;
+    let mut unread = TcpStream::connect(relay.addr).await.unwrap();
+    let request = format!(
+        "GET {VIEW} HTTP/1.1\r\nHost: localhost\r\nOrigin: {WEBSITE}\r\nAuthorization: Bearer {}\r\n\r\n",
+        sign(&mine())
+    );
+    unread.write_all(request.as_bytes()).await.unwrap();
+    assert_eq!(app.next().await, viewers(1, true));
+    // More than the two ends of a connection keep for themselves, so that the relay waits for a reader.
+    let lines = json!({"lines": [{"id": "them-1", "text": "w ".repeat(30_000)}]});
+    for part in 1..=120 {
+        send(&mut app, &snapshot(1, part, part == 120, &lines)).await;
+    }
+    app.has_read().await;
+    assert!(
+        calls.bytes_for_pages() > 1_000_000,
+        "{} bytes wait",
+        calls.bytes_for_pages()
+    );
+    assert_eq!(calls.pages(), 1);
+    app.state("ended", "on").await;
+    until("its connection is cut", || calls.pages() == 0).await;
+    assert_eq!(calls.bytes_for_pages(), 0);
+    // All it can still read is what was on its way. Then the line is dead.
+    let mut rest = Vec::new();
+    let read = timeout(SECOND * 10, unread.read_to_end(&mut rest))
+        .await
+        .expect("over");
+    assert!(rest.len() < 7_000_000, "{read:?}: {} bytes", rest.len());
 }

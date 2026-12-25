@@ -11,18 +11,19 @@
 //! A page that reads slower than people speak is let go. It never makes the call, the other pages or the live answers wait.
 
 use std::borrow::Cow;
+use std::collections::VecDeque;
 use std::convert::Infallible;
 use std::fmt;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use axum::body::Bytes;
 use futures_util::Stream;
 use serde::Deserialize;
 use serde_json::{Map, Value};
-use tokio::sync::mpsc;
-use tokio::time::{Instant, timeout};
+use tokio::sync::Notify;
+use tokio::time::{Instant, sleep, timeout};
 
 use super::limits::{Bucket, Hold, Meter};
 
@@ -31,10 +32,14 @@ use super::limits::{Bucket, Hold, Meter};
 const MOST: usize = 5;
 /// Pages of all calls together.
 const MOST_IN_ALL: usize = 1_000;
-/// What waits for one page: a whole call of three hours, in parts of 64 KiB, is about 4 MB.
+/// What waits for one page, and for all pages of a call: a whole call of three hours, in parts of 64 KiB, is about 4 MB.
 const MOST_WAITING: usize = 512;
 const WAITING_BYTES: usize = 8 * 1024 * 1024;
 const WAITING_BYTES_IN_ALL: usize = 64 * 1024 * 1024;
+/// A page that takes nothing out for so long, while something waits for it, does not read any more.
+const STUCK: Duration = Duration::from_secs(20);
+/// What a page that was let go may still need to read its last words. Then its connection is cut.
+const LAST_WORDS: Duration = Duration::from_secs(2);
 /// A page without a byte for longer takes its connection for cut.
 const SIGN_OF_LIFE: Duration = Duration::from_secs(15);
 
@@ -79,21 +84,26 @@ impl Room {
     /// its connection. `None`: there are too many pages.
     pub(super) fn page(&self, from: Option<u64>, until: Instant) -> Option<(Viewer, Viewing)> {
         let place = Place::take(&self.pages)?;
-        let (out, pieces) = mpsc::channel(MOST_WAITING);
-        let held = Meter::for_call(WAITING_BYTES, &self.waiting);
+        let queue = Arc::<Queue>::default();
         Some((
             Viewer {
-                out,
-                held,
+                queue: queue.clone(),
+                all: self.waiting.clone(),
                 until,
                 from,
                 at: At::Waits,
+                moved: None,
             },
             Viewing {
-                pieces,
+                queue,
                 _place: place,
             },
         ))
+    }
+
+    /// The pages whose connections are there.
+    pub(super) fn count(&self) -> usize {
+        self.pages.load(Ordering::Acquire)
     }
 
     /// The bytes that wait for all pages.
@@ -119,26 +129,86 @@ impl Drop for Place {
     }
 }
 
-/// Bytes on their way to one page, counted for as long as they wait.
+/// Bytes on their way to the pages of one call, counted once and for as long as one of them has not taken them.
 #[derive(Debug)]
 struct Piece {
     bytes: Bytes,
-    _held: Hold,
+    _held: Option<Hold>,
+}
+
+/// What waits for one page: its call puts it in, its connection takes it out. Whichever of the two is over first, the bytes
+/// go at once: a connection that nobody reads can stay open for long.
+#[derive(Debug, Default)]
+struct Queue {
+    waiting: Mutex<Waiting>,
+    /// Something was put in, or the call is done with it.
+    changed: Notify,
+    /// One of the two is over.
+    over: Notify,
+}
+
+#[derive(Debug, Default)]
+struct Waiting {
+    pieces: VecDeque<Arc<Piece>>,
+    /// How many were taken out so far.
+    taken: u64,
+    /// The call puts nothing in any more.
+    done: bool,
+    /// The connection is closed.
+    gone: bool,
+}
+
+impl Queue {
+    fn waiting(&self) -> MutexGuard<'_, Waiting> {
+        self.waiting.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn put(&self, piece: Arc<Piece>) {
+        self.waiting().pieces.push_back(piece);
+        self.changed.notify_one();
+    }
 }
 
 /// What a page reads: the body of the answer to its `GET`. It ends when the call, the page's ticket or its place ends.
 #[derive(Debug)]
 pub struct Viewing {
-    pieces: mpsc::Receiver<Piece>,
+    queue: Arc<Queue>,
     _place: Place,
 }
 
 impl Viewing {
     /// The next bytes, at the latest after 15 s: then a comment, which says only that the connection is there.
     pub async fn next(&mut self) -> Option<Bytes> {
-        match timeout(SIGN_OF_LIFE, self.pieces.recv()).await {
-            Ok(piece) => piece.map(|piece| piece.bytes),
-            Err(_) => Some(Bytes::from_static(b": \n\n")),
+        loop {
+            {
+                let mut waiting = self.queue.waiting();
+                if let Some(piece) = waiting.pieces.pop_front() {
+                    waiting.taken += 1;
+                    return Some(piece.bytes.clone());
+                }
+                if waiting.done {
+                    return None;
+                }
+            }
+            if timeout(SIGN_OF_LIFE, self.queue.changed.notified())
+                .await
+                .is_err()
+            {
+                return Some(Bytes::from_static(b": \n\n"));
+            }
+        }
+    }
+
+    /// Waits until the page was let go. `true`: its connection is still there a moment later, because nobody reads it, and
+    /// only whoever holds the connection can end that.
+    pub(crate) fn overstays(&self) -> impl Future<Output = bool> + Send + 'static {
+        let queue = self.queue.clone();
+        async move {
+            queue.over.notified().await;
+            if !queue.waiting().gone {
+                sleep(LAST_WORDS).await;
+            }
+            !queue.waiting().gone
         }
     }
 
@@ -149,6 +219,15 @@ impl Viewing {
             let bytes = viewing.next().await?;
             Some((Ok(bytes), viewing))
         })
+    }
+}
+
+impl Drop for Viewing {
+    fn drop(&mut self) {
+        let mut waiting = self.queue.waiting();
+        waiting.gone = true;
+        waiting.pieces.clear();
+        self.queue.over.notify_one();
     }
 }
 
@@ -174,12 +253,15 @@ enum At {
 
 /// One page, as its call sees it.
 pub(super) struct Viewer {
-    out: mpsc::Sender<Piece>,
-    held: Arc<Meter>,
+    queue: Arc<Queue>,
+    /// The bytes that wait for the pages of all calls.
+    all: Arc<Meter>,
     /// When its ticket ends.
     until: Instant,
     from: Option<u64>,
     at: At,
+    /// How many pieces it had taken when it was last seen to read, and when that was.
+    moved: Option<(u64, Instant)>,
 }
 
 impl fmt::Debug for Viewer {
@@ -191,24 +273,49 @@ impl fmt::Debug for Viewer {
 }
 
 impl Viewer {
-    /// `false`: it is gone, or too slow.
-    fn give(&self, bytes: &Bytes) -> bool {
-        let Ok(held) = Hold::of(&self.held, bytes.len()) else {
-            return false;
+    fn is_gone(&self) -> bool {
+        self.queue.waiting().gone
+    }
+
+    fn waits_for(&self) -> usize {
+        self.queue.waiting().pieces.len()
+    }
+
+    /// Whether something waits for it for long, and it takes nothing.
+    fn is_stuck(&mut self, now: Instant) -> bool {
+        let (taken, waits) = {
+            let waiting = self.queue.waiting();
+            (waiting.taken, !waiting.pieces.is_empty())
         };
-        self.out
-            .try_send(Piece {
-                bytes: bytes.clone(),
-                _held: held,
-            })
-            .is_ok()
+        match self.moved {
+            Some((before, since)) if waits && before == taken => {
+                now.saturating_duration_since(since) >= STUCK
+            }
+            _ => {
+                self.moved = Some((taken, now));
+                false
+            }
+        }
     }
 
     /// The last thing it hears. A page that knows no `end` sees that the answer is over.
     fn end(self, code: &'static str) {
-        self.give(&Bytes::from(format!(
-            "event: end\ndata: {{\"code\":\"{code}\"}}\n\n"
-        )));
+        let bytes = format!("event: end\ndata: {{\"code\":\"{code}\"}}\n\n").into();
+        self.queue.put(Arc::new(Piece { bytes, _held: None }));
+    }
+
+    /// It does not read: what waits for it goes, and all it can still hear is that.
+    fn let_go(self) {
+        self.queue.waiting().pieces.clear();
+        self.end("too_slow");
+    }
+}
+
+impl Drop for Viewer {
+    fn drop(&mut self) {
+        self.queue.waiting().done = true;
+        self.queue.changed.notify_one();
+        self.queue.over.notify_one();
     }
 }
 
@@ -223,6 +330,8 @@ pub(super) struct Asked {
 #[derive(Debug)]
 pub(super) struct Viewers {
     all: Vec<Viewer>,
+    /// The bytes that wait for them.
+    held: Option<Arc<Meter>>,
     /// The number of the newest message of this record that came here. 0: none.
     last: u64,
     /// The part of the whole call that has to come next.
@@ -242,6 +351,7 @@ impl Viewers {
         let whole = Bucket::new(WHOLE_BYTES_PER_SECOND, WHOLE_BYTES_AT_ONCE, now);
         Viewers {
             all: Vec::new(),
+            held: None,
             last: 0,
             next_part: None,
             asked: None,
@@ -254,7 +364,9 @@ impl Viewers {
 
     pub(super) fn join(&mut self, mut viewer: Viewer) {
         self.opened += 1;
-        self.all.retain(|viewer| !viewer.out.is_closed());
+        self.held
+            .get_or_insert_with(|| Meter::for_call(WAITING_BYTES, &viewer.all));
+        self.all.retain(|viewer| !viewer.is_gone());
         if self.all.len() >= MOST {
             self.all.remove(0).end("replaced");
         }
@@ -347,10 +459,49 @@ impl Viewers {
     }
 
     fn give(&mut self, to: At, id: Option<u64>, message: &[u8]) {
-        if self.all.iter().any(|viewer| viewer.at == to) {
-            let event = event(id, message);
-            self.all
-                .retain(|viewer| viewer.at != to || viewer.give(&event));
+        let Some(meter) = self.held.clone() else {
+            return;
+        };
+        if self.all.iter().all(|viewer| viewer.at != to) {
+            return;
+        }
+        let bytes = event(id, message);
+        let held = loop {
+            match Hold::of(&meter, bytes.len()) {
+                Ok(held) => break held,
+                // The page that is furthest behind makes room. When nobody here is behind, others fill the relay, and
+                // this message is lost: the whole call comes again.
+                Err(_) => {
+                    if !self.let_slowest_go() {
+                        return self.move_all(to, At::Waits);
+                    }
+                }
+            }
+        };
+        let piece = Arc::new(Piece {
+            bytes,
+            _held: Some(held),
+        });
+        self.all.retain(|viewer| !viewer.is_gone());
+        self.all
+            .extract_if(.., |viewer| {
+                viewer.at == to && viewer.waits_for() >= MOST_WAITING
+            })
+            .for_each(Viewer::let_go);
+        for viewer in self.all.iter().filter(|viewer| viewer.at == to) {
+            viewer.queue.put(piece.clone());
+        }
+    }
+
+    /// `false`: nothing waits for any of them.
+    fn let_slowest_go(&mut self) -> bool {
+        let behind = self.all.iter().map(Viewer::waits_for).enumerate();
+        match behind.max_by_key(|(_, waits)| *waits) {
+            Some((at, waits)) if waits > 0 => {
+                self.all.remove(at).let_go();
+                true
+            }
+            _ => false,
         }
     }
 
@@ -395,9 +546,12 @@ impl Viewers {
         })
     }
 
-    /// Once a second: a page that is gone, and one whose ticket is over.
+    /// Once a second: a page that is gone, one that does not read, and one whose ticket is over.
     pub(super) fn tick(&mut self, now: Instant) {
-        self.all.retain(|viewer| !viewer.out.is_closed());
+        self.all.retain(|viewer| !viewer.is_gone());
+        self.all
+            .extract_if(.., |viewer| viewer.is_stuck(now))
+            .for_each(Viewer::let_go);
         self.end_all("ticket_over", |viewer| viewer.until <= now);
     }
 

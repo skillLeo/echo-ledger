@@ -1220,8 +1220,8 @@ data: {"v":1,"seq":57,"type":"line.final","call":"c_…","at_ms":23900,"data":{�
   What is said meanwhile may stand between its parts. These events have no `id`; the last part has the newest number.
 - After 15 seconds without a message a comment line comes, so that a page can tell silence from a cut line.
 - `event: end` with `data: {"code": "…"}` is the last thing: `ended` and the other ways a call ends, `ticket_over`,
-  `replaced` (a sixth page came: don't come back), `not_sent` (the app does not send the whole call). An answer that stops
-  without it was cut.
+  `replaced` (a sixth page came: don't come back), `too_slow` (it did not read: come back with `from`), `not_sent` (the app
+  does not send the whole call). An answer that stops without it was cut.
 
 **The ticket** has the form of the call ticket and the same keys, with `aud` = `madad-view` and `role` = `viewer`, without
 rights and without `n`. It counts only here, only for the call in `sid`, and only when `sub` and `ws` are those of the call
@@ -1259,7 +1259,8 @@ content, so that no page takes the number for lost. A message without a number, 
 | Clips cut for one call | 90 s at once, then 1.5 s a second, 3 hours in all | its lines are `busy`; the captions go on |
 | Lines heard at a time | 3 of one call, and 20 that wait | `busy` |
 | Web pages | 5 of one call, 1,000 in all | the oldest of the call goes; 503 |
-| What waits for one page | 512 messages, 8 MB; 64 MB for all | that page goes, the call and the others go on |
+| What waits for the pages | 512 messages for one, 8 MB for those of a call, 64 MB for all | the page that is furthest behind goes; the call and the others go on |
+| A page that does not read | 20 s, while something waits for it | it goes. Whatever waits for a page that goes is freed at once, and a connection that is still there 2 s later is cut |
 | The whole call, when it was asked for | 200 KB a second, 8 MB at once, besides the 75 KB | it is read slower |
 | A frame | 3,220 bytes of sound, 64 KiB of text | the connection closes with `1009` before it is read |
 | A message in parts | 64 parts, and none before the last is empty | the connection closes with `1002` |
