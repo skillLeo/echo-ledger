@@ -779,6 +779,47 @@ mod tests {
         }
     }
 
+    /// `line.settled` with one word for each of these: its state, and how many readings it has.
+    fn settled(words: &[(&str, usize)]) -> Value {
+        let fact = |(n, (state, readings)): (usize, &(&str, usize))| {
+            let readings: Vec<Value> = ["permit", "payment"][..*readings]
+                .iter()
+                .map(|text| json!({"value": text, "text": text, "ears": 1}))
+                .collect();
+            json!({"id": format!("them-4/f{n}"), "kind": "word", "value": "permit", "state": state, "ears": 1, "in_heard": [12, 18], "in_shown": [12, 18],
+                "readings": readings})
+        };
+        let facts: Vec<Value> = words.iter().enumerate().map(fact).collect();
+        let text = "We need the permit before the opening.";
+        let line = json!({"id": "them-4", "side": "them", "n": 4, "rev": 8, "state": "held", "start_ms": 1000, "end_ms": 2500, "lang": "en",
+            "ears": 2, "heard": {"text": text}, "shown": {"text": text, "from": "ear1", "corrected": false, "spans": []}, "facts": facts});
+        json!({"v": 1, "seq": 9, "type": "line.settled", "call": "c_1", "at_ms": 5, "data": {"line": line, "changed": false}})
+    }
+
+    #[test]
+    fn a_word_that_two_ears_heard_differently_is_open_and_without_a_listener_unsure() {
+        let words = [("held", 1), ("held", 2), ("clear", 1), ("unsure", 2)];
+        let Ok(Heard::Open(_, open)) = read_one(&settled(&words)) else {
+            panic!("a doubt")
+        };
+        assert_eq!(open.len(), 1);
+        let question = open[0].stays_open().expect("an answer").data;
+        assert_eq!(question["fact"]["id"], "them-4/f1");
+        assert_eq!(question["fact"]["state"], "unsure");
+        assert!(matches!(
+            read_one(&settled(&[("held", 1)])),
+            Ok(Heard::Line(_))
+        ));
+        let Ok(Heard::Open(_, open)) = read_one(&settled(&[("held", 2); 50])) else {
+            panic!("a doubt")
+        };
+        assert_eq!(
+            open.len(),
+            8,
+            "each answer holds the whole text of the line"
+        );
+    }
+
     #[test]
     fn a_settled_line_brings_every_fact_that_is_open_and_no_other() {
         let settled = |state: &str, ears: u32| {

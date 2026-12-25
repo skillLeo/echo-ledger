@@ -287,6 +287,10 @@ async fn without_the_right_no_engine_hears_anything_and_the_captions_are_the_sam
     without.pass(8_000).await;
     assert_eq!(relay.stage.who(), Vec::<&str>::new());
 
+    // An app that sends sound all the same hears once that it may not, and not with every piece.
+    assert_eq!(without.sound_all_the_same(20_000).await, ["not_allowed"]);
+    assert_eq!(relay.stage.who(), Vec::<&str>::new());
+
     // The same call with a relay that has no engine: every message to the windows is the same.
     let nobody = relay_without_keys();
     let mut beside = App::new(&nobody, EAR2).await;
