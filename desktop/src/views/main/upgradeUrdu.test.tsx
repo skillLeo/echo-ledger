@@ -11,6 +11,7 @@ import { makeUpgradeRequest, sampleEntitlements } from "../../test/fixtures";
 import { closeUpgradeSheet, openUpgradeSheet, resetEntitlementsForTests } from "../../lib/entitlements";
 import type { Entitlements, PaymentAccount, Proof, UpgradeRequest } from "../../lib/ipc";
 import { FSI, PDI, resetLanguageForTests, setLanguage, stripIsolates } from "../../i18n";
+import ur from "../../i18n/ur.json";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
@@ -335,6 +336,16 @@ describe("step 4, the request's status, in Urdu", () => {
     fireEvent.click(button(sheet(), `${iso("Pro")} کی درخواست کریں`));
     expect(await screen.findByRole("dialog", { name: `آپ ${iso("Pro")} پر ہیں` })).toHaveTextContent(/^.*شکریہ۔/);
     expect(englishIn(sheet())).toEqual([]);
+  });
+});
+
+describe("what the person says", () => {
+  it("fits a woman and a man: no button or tick box speaks as a man", () => {
+    // "I do", "I have done" and "I will" as only a man says them. The sample call's line is one person's own words.
+    const asAMan = /(?:تا|گیا|چکا|رہا) ہوں|وں گا(?![\u0621-\u064A\u0671-\u06D3])/;
+    const lines = Object.entries(ur as Record<string, string>).filter(([, urdu]) => asAMan.test(urdu)).map(([english]) => english);
+    expect(lines).toEqual(["I'll send them by Friday, no problem."]);
+    expect((ur as Record<string, string>)["I'll pay later"]).toBe("بعد میں ادائیگی کریں");
   });
 });
 
