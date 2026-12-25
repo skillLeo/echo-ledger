@@ -65,6 +65,11 @@ pub fn with_rights(rights: Option<&[&str]>) -> CallClaims {
     }
 }
 
+/// How the recording of this call names itself. The server knows the call as `c-1`, the app its record as `c_1`.
+pub fn record(call: &str) -> String {
+    format!("c_{}", call.strip_prefix("c-").expect("a call"))
+}
+
 /// The server's private key. The relay under test knows only the public half.
 pub fn signer() -> CallSigner {
     CallSigner::new("test-key", &[7; 32]).unwrap()
@@ -194,7 +199,7 @@ impl Relay {
         self.calls.connect(claims.clone(), Wire::new(Box::new(far)));
         Ok(App {
             socket: WebSocketStream::from_raw_socket(near, Role::Client, None).await,
-            call: claims.sid,
+            call: record(&claims.sid),
             seq: 0,
             at_ms: 0,
         })
@@ -205,6 +210,7 @@ impl Relay {
         let mut app = self.open(claims).await.expect("a place");
         assert_eq!(app.next().await["type"], "ready");
         app.state("live", "on").await;
+        assert_eq!(app.has_read().await, Vec::<Value>::new());
         app
     }
 
@@ -229,6 +235,7 @@ impl Relay {
 /// The recording app of one call.
 pub struct App<S> {
     pub socket: WebSocketStream<S>,
+    /// The name of its record.
     pub call: String,
     pub seq: u64,
     /// Where the recording is.
@@ -299,6 +306,38 @@ impl<S: AsyncRead + AsyncWrite + Unpin> App<S> {
                 }
                 Some(Ok(_)) => {}
                 Some(Err(_)) | None => return Some(json!({"type": "gone"})),
+            }
+        }
+    }
+
+    /// Waits until the relay has read all that was sent, however busy this machine is, and gives what came meanwhile. The
+    /// relay reads one message after the other: when it answers a ping, it is done with all before it, the cut of a line
+    /// whose sound is there too.
+    pub async fn has_read(&mut self) -> Vec<Value> {
+        self.send(Message::Ping(Vec::<u8>::new().into())).await;
+        let until = Instant::now() + Duration::from_secs(300);
+        let mut seen = Vec::new();
+        loop {
+            match timeout_at(until, self.socket.next()).await.expect("a pong") {
+                Some(Ok(Message::Pong(_))) => return seen,
+                Some(Ok(Message::Text(text))) => {
+                    seen.push(serde_json::from_str(text.as_str()).expect("JSON"));
+                }
+                Some(Ok(Message::Ping(_))) => {}
+                over => panic!("the connection is over: {over:?}, after {seen:?}"),
+            }
+        }
+    }
+
+    /// All that comes until the connection is over, with its close.
+    pub async fn until_close(&mut self) -> Vec<Value> {
+        let mut seen = Vec::new();
+        loop {
+            let message = self.next().await;
+            let over = message["type"] == "gone" || message["type"] == "close";
+            seen.push(message);
+            if over {
+                return seen;
             }
         }
     }
@@ -387,6 +426,15 @@ pub const SECOND: Duration = Duration::from_secs(1);
 
 pub fn paused(call: &str, code: &str) -> Value {
     json!({"type": "checks", "call": call, "state": "paused", "code": code, "message": PAUSED})
+}
+
+/// Waits until something has happened, however busy this machine is.
+pub async fn until(what: &str, mut happened: impl FnMut() -> bool) {
+    let until = Instant::now() + SECOND * 10;
+    while !happened() {
+        assert!(Instant::now() < until, "not in 10 seconds: {what}");
+        sleep(Duration::from_millis(10)).await;
+    }
 }
 
 // ---- The server ----
@@ -488,11 +536,7 @@ impl Server {
 
     /// Waits until it was asked `count` times since [`Server::questions`], however busy this machine is.
     pub async fn is_asked(&self, count: usize) {
-        let until = Instant::now() + SECOND * 10;
-        while self.asked() < count {
-            assert!(Instant::now() < until, "asked {} times", self.asked());
-            sleep(Duration::from_millis(10)).await;
-        }
+        until("the question", || self.asked() >= count).await;
     }
 
     /// Lets `long` go by on the test's clock, and gives a request that starts then the time it really needs.

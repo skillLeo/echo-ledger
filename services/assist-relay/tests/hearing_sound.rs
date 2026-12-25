@@ -18,7 +18,7 @@ use assist_relay::auth::{AuthError, TokenSigner};
 use assist_relay::config::{CallsConfig, DEFAULT_CONFIG, RelayConfig, Secret};
 use assist_relay::hearing::lines::Word;
 use assist_relay::hearing::ticket::{CallClaims, CallSigner, Right};
-use assist_relay::hearing::{Refused, Wire};
+use assist_relay::hearing::{Refused, Until, Wire};
 use assist_relay::internal::CALL_KEYS_PATH;
 use assist_relay::time::unix_now;
 use axum::http::Method;
@@ -45,7 +45,8 @@ async fn a_line_is_heard_again_when_its_job_comes_and_the_result_carries_its_exa
     let mut app = relay.open(&ticket("user-1", "ws-1", "c-1")).await.unwrap();
     assert_eq!(
         app.next().await,
-        json!({"type": "ready", "call": "c-1", "resumed": false, "rights": ALL, "sound": true})
+        json!({"type": "ready", "resumed": false, "rights": ALL, "sound": true}),
+        "no record has a name yet"
     );
     app.state("live", "on").await;
     app.sounds(Side::Them, 0, 4_000).await;
@@ -57,7 +58,7 @@ async fn a_line_is_heard_again_when_its_job_comes_and_the_result_carries_its_exa
     job["ear1"] = json!("soniox");
     app.job("second_ear", job).await;
     let got = app.next().await;
-    assert_eq!(got, heard_again("c-1", "them-1"));
+    assert_eq!(got, heard_again("c_1", "them-1"));
     for number in ["seq", "at_ms", "rev"] {
         assert!(got.get(number).is_none(), "{number} is the app's");
     }
@@ -86,24 +87,24 @@ async fn a_line_is_heard_again_when_its_job_comes_and_the_result_carries_its_exa
         Vec::<Value>::new()
     );
     app.sounds(Side::Them, 4_000, 4_400).await;
-    assert_eq!(app.next().await, heard_again("c-1", "them-2"));
+    assert_eq!(app.next().await, heard_again("c_1", "them-2"));
 
     // Nothing more came of my side, and a piece of theirs is missing: the app is told at once, and need not wait.
     app.finish("me-1", 1_000, 3_000).await;
     assert_eq!(
         app.next().await,
-        result("c-1", "me-1", json!({"no_clip": "not_yet"}))
+        result("c_1", "me-1", json!({"no_clip": "not_yet"}))
     );
     app.sounds(Side::Them, 5_000, 7_000).await;
     app.finish("them-3", 4_000, 5_500).await;
     assert_eq!(
         app.next().await,
-        result("c-1", "them-3", json!({"no_clip": "gap"}))
+        result("c_1", "them-3", json!({"no_clip": "gap"}))
     );
     app.finish("them-4", 5_000, 25_000).await;
     assert_eq!(
         app.next().await,
-        result("c-1", "them-4", json!({"no_clip": "too_long"}))
+        result("c_1", "them-4", json!({"no_clip": "too_long"}))
     );
     assert_eq!(
         relay.engine.got().len(),
@@ -186,7 +187,7 @@ async fn an_engine_may_answer_once_more_and_the_line_after_it_does_not_wait_for_
     app.say("line.gone", json!({"line_id": "them-2", "reason": "echo"}))
         .await;
     let late = app.stay(SECOND * 5).await;
-    let of = [1, 3, 4, 5].map(|n| heard_again("c-1", &format!("them-{n}")));
+    let of = [1, 3, 4, 5].map(|n| heard_again("c_1", &format!("them-{n}")));
     assert_eq!(late, of);
     assert!(started.elapsed() < SECOND * 7);
     let ring: usize = pieces(Side::Them, 0, 6_000)
@@ -201,7 +202,7 @@ async fn after_a_break_the_app_gives_its_jobs_again_and_gets_the_results_it_miss
     let mut app = relay.live(&ticket("user-1", "ws-1", "c-1")).await;
     app.sounds(Side::Them, 0, 6_000).await;
     app.finish("them-1", 1_000, 2_000).await;
-    assert_eq!(app.next().await, heard_again("c-1", "them-1"));
+    assert_eq!(app.next().await, heard_again("c_1", "them-1"));
     // The connection dies right after the job: its result comes while nobody is there.
     app.finish("them-2", 2_000, 3_000).await;
     drop(app);
@@ -219,7 +220,7 @@ async fn after_a_break_the_app_gives_its_jobs_again_and_gets_the_results_it_miss
     }
     assert_eq!(
         app.stay(SECOND * 5).await,
-        [heard_again("c-1", "them-1"), heard_again("c-1", "them-2")],
+        [heard_again("c_1", "them-1"), heard_again("c_1", "them-2")],
         "each once, however often the job comes"
     );
     assert_eq!(relay.engine.got().len(), 2, "nothing was heard twice");
@@ -245,7 +246,7 @@ async fn a_job_this_relay_cannot_do_yet_is_answered_at_once_and_an_unknown_one_i
         "sound": [21_300, 22_100], "shown": "seven thousand", "fact": {"id": "them-2/f1"}})).await;
     assert_eq!(
         app.next().await,
-        json!({"type": "not_here", "call": "c-1", "do": "listen_again", "line_id": "them-2", "fact_id": "them-2/f1", "round": 2})
+        json!({"type": "not_here", "call": "c_1", "do": "listen_again", "line_id": "them-2", "fact_id": "them-2/f1", "round": 2})
     );
     app.job(
         "stop_listening",
@@ -254,7 +255,7 @@ async fn a_job_this_relay_cannot_do_yet_is_answered_at_once_and_an_unknown_one_i
     .await;
     assert_eq!(
         app.next().await,
-        json!({"type": "not_here", "call": "c-1", "do": "stop_listening", "line_id": "them-2", "fact_id": "them-2/f1", "round": 2})
+        json!({"type": "not_here", "call": "c_1", "do": "stop_listening", "line_id": "them-2", "fact_id": "them-2/f1", "round": 2})
     );
     app.job(
         "translate",
@@ -263,7 +264,7 @@ async fn a_job_this_relay_cannot_do_yet_is_answered_at_once_and_an_unknown_one_i
     .await;
     assert_eq!(
         app.next().await,
-        json!({"type": "not_here", "call": "c-1", "do": "translate", "line_id": "me-1"})
+        json!({"type": "not_here", "call": "c_1", "do": "translate", "line_id": "me-1"})
     );
     app.job("command", json!({"name": "say.skip"})).await;
     app.job("dance", json!(7)).await;
@@ -275,12 +276,12 @@ async fn a_job_this_relay_cannot_do_yet_is_answered_at_once_and_an_unknown_one_i
     app.job("second_ear", job).await;
     assert_eq!(
         app.next().await,
-        json!({"type": "error", "call": "c-1", "code": "bad_job", "message": "This job is more than one line."})
+        json!({"type": "error", "call": "c_1", "code": "bad_job", "message": "This job is more than one line."})
     );
     app.sounds(Side::Them, 0, 4_000).await;
     app.job("second_ear", second_ear("them-1", 1_000, 2_000))
         .await;
-    assert_eq!(app.next().await, heard_again("c-1", "them-1"));
+    assert_eq!(app.next().await, heard_again("c_1", "them-1"));
 }
 
 #[tokio::test(start_paused = true)]
@@ -293,7 +294,7 @@ async fn a_message_of_a_later_contract_or_a_broken_one_never_stops_the_call() {
     for broken in [
         "seven thousand riyals",
         "{}",
-        r#"{"type":"line.final","call":"c-1","at_ms":0,"data":{"line":{"id":"seven thousand"}}}"#,
+        r#"{"type":"line.final","call":"c_1","at_ms":0,"data":{"line":{"id":"seven thousand"}}}"#,
     ] {
         app.send(Message::Text(broken.into())).await;
         let error = app.next().await;
@@ -311,7 +312,7 @@ async fn a_message_of_a_later_contract_or_a_broken_one_never_stops_the_call() {
     assert_eq!(app.next().await["code"], "bad_sound");
     app.sounds(Side::Them, 0, 2_000).await;
     app.finish("them-1", 500, 1_500).await;
-    assert_eq!(app.next().await, heard_again("c-1", "them-1"));
+    assert_eq!(app.next().await, heard_again("c_1", "them-1"));
 }
 
 /// One piece that says it starts at `start_ms`.
@@ -343,7 +344,7 @@ async fn a_piece_that_says_it_starts_far_ahead_of_the_recording_is_left_out_and_
         app.sound(&piece_at(Side::Me, wrong, Format::Opus)).await;
     }
     app.finish("them-1", 1_000, 3_000).await;
-    assert_eq!(app.next().await, heard_again("c-1", "them-1"));
+    assert_eq!(app.next().await, heard_again("c_1", "them-1"));
     assert_eq!(relay.held(), held);
     app.sound(&piece_at(Side::Me, 13_900, Format::Opus)).await;
     app.stay(SECOND).await;
@@ -359,7 +360,7 @@ async fn a_piece_that_says_it_starts_far_ahead_of_the_recording_is_left_out_and_
             .await;
     }
     app.finish("them-7", 1_798_500, 1_800_500).await;
-    assert_eq!(app.next().await, heard_again("c-2", "them-7"));
+    assert_eq!(app.next().await, heard_again("c_2", "them-7"));
 }
 
 #[tokio::test(start_paused = true)]
@@ -519,7 +520,7 @@ async fn a_ticket_for_a_call_of_somebody_else_an_old_and_a_replaced_one_open_not
         let socket = WebSocketStream::from_raw_socket(near, Role::Client, None).await;
         let mut stranger = App {
             socket,
-            call: "c-1".into(),
+            call: "c_1".into(),
             seq: 0,
             at_ms: 0,
         };
@@ -572,40 +573,141 @@ async fn two_hundred_foreign_and_made_up_lines_get_one_answer_and_no_clip() {
         }
     }
     let same: Vec<Value> = (1..=100)
-        .map(|n| result("c-1", &format!("them-{n}"), json!({"no_clip": "not_yet"})))
+        .map(|n| result("c_1", &format!("them-{n}"), json!({"no_clip": "not_yet"})))
         .collect();
     assert_eq!(answers, same, "a line of the other call is no line here");
     let error = |code: &str, message: &str| {
-        json!({"type": "error", "call": "c-1", "code": code, "message": message}).to_string()
+        json!({"type": "error", "call": "c_1", "code": code, "message": message}).to_string()
     };
     let broken = error("bad_message", "This is not a message of the call.");
     assert_eq!(errors, BTreeSet::from([broken]));
 
-    // The other call by its name, and one that never was: the same words for both.
-    let mut errors = BTreeSet::new();
-    for call in ["c-2", "c-77"] {
-        for (kind, data) in [
-            ("line.final", json!({"line": line("them-1", 1_000, 2_000)})),
-            ("job", second_ear("them-1", 1_000, 1_100)),
-            ("call.state", json!({"state": "ended", "checks": "off"})),
-            ("line.gone", json!({"line_id": "them-1"})),
-        ] {
-            sleep(SECOND).await;
-            let message =
-                json!({"type": kind, "do": "second_ear", "call": call, "at_ms": 0, "data": data});
-            app.send(Message::Text(message.to_string().into())).await;
-            errors.insert(app.next().await.to_string());
-        }
+    // The name of the other call's record, and one that nobody has: each is an empty record of my own call.
+    let mut answers = BTreeSet::new();
+    for name in ["c_2", "c_77"] {
+        app.call = name.into();
+        app.state("live", "on").await;
+        app.finish("them-1", 1_000, 1_100).await;
+        let answer = app.next().await;
+        assert_eq!(answer["call"], name);
+        answers.insert(answer["data"].to_string());
+        app.say("line.gone", json!({"line_id": "them-1"})).await;
+        app.state("live", "off").await;
+        assert_eq!(app.stay(SECOND).await, Vec::<Value>::new());
     }
-    let other = error("other_call", "This message is for another call.");
-    assert_eq!(errors, BTreeSet::from([other]));
+    assert_eq!(answers, BTreeSet::from([r#"{"no_clip":"not_yet"}"#.into()]));
     assert_eq!(relay.engine.got(), before, "no clip was sent");
     theirs.finish("them-4", 1_000, 2_000).await;
     assert_eq!(
         theirs.next().await,
-        heard_again("c-2", "them-4"),
+        heard_again("c_2", "them-4"),
         "the other call still has its sound"
     );
+}
+
+// ---- The app names its record ----
+
+/// The app takes a new name when the recording has to begin again after a fault. Times and ids of lines are the same again.
+#[tokio::test(start_paused = true)]
+async fn a_new_name_begins_a_new_record_and_nothing_of_the_one_before_comes_out() {
+    let relay = relay_with(How::Twice, |_| {});
+    let claims = ticket("user-1", "ws-1", "c-1");
+    let mut app = relay.open(&claims).await.unwrap();
+    app.next().await;
+    // The first name is taken as it is: it has nothing to do with the name the server has for this call.
+    let (first, second, third) = ("c_0b5e-first", "c_0b5e-second", "c_0b5e-third");
+    app.call = first.into();
+    app.state("live", "on").await;
+    app.sounds(Side::Them, 0, 6_000).await;
+    app.finish("them-1", 1_000, 2_000).await;
+    assert_eq!(app.next().await, heard_again(first, "them-1"));
+
+    // The engine has one more answer in 2 seconds, and another line still waits for its sound.
+    app.finish("them-2", 5_000, 7_000).await;
+    app.call = second.into();
+    app.state("live", "on").await;
+    assert_eq!(app.stay(SECOND * 5).await, Vec::<Value>::new());
+    assert_eq!((relay.held(), relay.engine.got().len()), (0, 1));
+
+    app.sounds(Side::Them, 0, 2_000).await;
+    app.finish("them-1", 500, 1_500).await;
+    let again = heard_again(second, "them-1");
+    assert_eq!(app.stay(SECOND * 5).await, [again.clone(), again.clone()]);
+    assert_eq!(relay.engine.got()[1].line_ms, (500, 1_500));
+
+    // After a break the same name goes on with the same record.
+    drop(app);
+    let mut app = relay.open(&claims).await.unwrap();
+    assert_eq!(app.next().await["call"], second);
+    let held = relay.held();
+    assert!(held > 0);
+    // Before the app has said which record it is, nobody knows where its sound belongs.
+    app.sounds(Side::Them, 2_000, 3_000).await;
+    app.call = second.into();
+    app.job("second_ear", second_ear("them-1", 500, 1_500))
+        .await;
+    assert_eq!(app.stay(SECOND).await, [again.clone(), again]);
+    assert_eq!(relay.held(), held);
+
+    // Another name after a break begins another record.
+    drop(app);
+    let mut app = relay.open(&claims).await.unwrap();
+    app.next().await;
+    app.call = third.into();
+    app.state("live", "on").await;
+    assert_eq!(app.stay(SECOND).await, Vec::<Value>::new());
+    assert_eq!(relay.held(), 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_21st_name_on_one_connection_ends_it() {
+    let relay = relay();
+    let claims = ticket("user-1", "ws-1", "c-1");
+    let mut app = relay.live(&claims).await;
+    for n in 2..=20 {
+        app.call = format!("c_{n}");
+        app.state("live", "on").await;
+    }
+    app.sounds(Side::Them, 0, 1_000).await;
+    assert_eq!(app.stay(SECOND).await, Vec::<Value>::new());
+    assert!(relay.held() > 0);
+    // A name that was here before is a new record too.
+    app.call = "c_1".into();
+    app.state("live", "on").await;
+    assert_eq!(
+        app.stay(SECOND).await,
+        [json!({"type": "close", "code": 1008, "reason": "too_much"})]
+    );
+    // The call waits for its app as after any other break.
+    sleep(SECOND).await;
+    let mut app = relay.live(&claims).await;
+    app.sounds(Side::Them, 0, 2_000).await;
+    app.finish("them-1", 500, 1_500).await;
+    assert_eq!(app.next().await, heard_again("c_1", "them-1"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_new_name_gives_a_call_none_of_its_limits_back() {
+    let relay = relay_with(How::Answers, |calls| calls.clip_secs_per_call = 3);
+    let mut app = relay.live(&ticket("user-1", "ws-1", "c-1")).await;
+    app.sounds(Side::Them, 0, 3_000).await;
+    app.finish("them-1", 1_000, 2_400).await;
+    assert_eq!(app.next().await, heard_again("c_1", "them-1"));
+    app.call = "c_2".into();
+    app.state("live", "on").await;
+    app.sounds(Side::Them, 0, 3_000).await;
+    app.finish("them-1", 1_000, 2_400).await;
+    let busy = result("c_2", "them-1", json!({"no_clip": "busy"}));
+    assert_eq!(app.next().await, busy);
+
+    // Its checks pause, and the next record hears it too.
+    app.sounds(Side::Them, 3_000, 13_000).await;
+    assert_eq!(app.next().await, paused("c_2", "too_much_sound"));
+    app.call = "c_3".into();
+    app.state("live", "on").await;
+    app.sounds(Side::Me, 0, 1_000).await;
+    assert_eq!(app.stay(SECOND).await, [paused("c_3", "too_much_sound")]);
+    assert_eq!(relay.held(), 0);
 }
 
 #[tokio::test(start_paused = true)]
@@ -654,7 +756,7 @@ async fn a_newer_ticket_keeps_the_call_going_and_one_for_another_call_changes_no
     .await;
     assert_eq!(
         app.next().await,
-        json!({"type": "ticket", "call": "c-1", "rights": ALL, "sound": true})
+        json!({"type": "ticket", "call": "c_1", "rights": ALL, "sound": true})
     );
     app.sounds(Side::Them, 1_000, 2_000).await;
     assert_eq!(
@@ -748,7 +850,7 @@ async fn without_a_right_that_needs_sound_none_is_kept_and_the_app_hears_it_once
     let message = "The checks are not part of this plan.";
     assert_eq!(
         seen,
-        [json!({"type": "error", "call": "c-1", "code": "not_allowed", "message": message})]
+        [json!({"type": "error", "call": "c_1", "code": "not_allowed", "message": message})]
     );
     assert_eq!((relay.held(), relay.engine.got().len()), (0, 0));
 }
@@ -769,7 +871,7 @@ async fn a_right_that_the_next_ticket_leaves_out_ends_at_once() {
     .await;
     assert_eq!(
         app.next().await,
-        json!({"type": "ticket", "call": "c-1", "rights": ["checks"], "sound": false})
+        json!({"type": "ticket", "call": "c_1", "rights": ["checks"], "sound": false})
     );
     assert_eq!(
         relay.held(),
@@ -801,14 +903,14 @@ async fn at_89_seconds_a_clip_works_and_at_91_it_is_too_old() {
     let mut app = relay.live(&ticket("user-1", "ws-1", "c-1")).await;
     four_seconds(&mut app, Duration::from_millis(89_700)).await;
     app.finish("them-1", 1_000, 3_000).await;
-    assert_eq!(app.next().await, heard_again("c-1", "them-1"));
+    assert_eq!(app.next().await, heard_again("c_1", "them-1"));
 
     let mut app = relay.live(&ticket("user-1", "ws-1", "c-2")).await;
     four_seconds(&mut app, Duration::from_millis(91_700)).await;
     app.finish("them-1", 1_000, 3_000).await;
     assert_eq!(
         app.next().await,
-        result("c-2", "them-1", json!({"no_clip": "too_old"}))
+        result("c_2", "them-1", json!({"no_clip": "too_old"}))
     );
     assert_eq!(relay.engine.got().len(), 1);
 
@@ -900,7 +1002,7 @@ async fn a_recording_that_stands_still_sends_no_sound_and_keeps_the_last_only_fo
         app.sounds(Side::Them, 4_000, 5_000).await;
         // The last line ends within 2 s, and is still heard.
         app.finish("them-1", 1_000, 3_900).await;
-        assert_eq!(app.next().await, heard_again("c-1", "them-1"), "{state}");
+        assert_eq!(app.next().await, heard_again("c_1", "them-1"), "{state}");
         assert_eq!(relay.held(), held, "{state}: no new sound is taken");
         app.stay(SECOND * 8).await;
         assert_eq!(relay.held(), 0, "{state}");
@@ -908,7 +1010,7 @@ async fn a_recording_that_stands_still_sends_no_sound_and_keeps_the_last_only_fo
         app.state("live", "on").await;
         app.sounds(Side::Them, 4_000, 6_000).await;
         app.finish("them-2", 4_100, 5_500).await;
-        assert_eq!(app.next().await, heard_again("c-1", "them-2"), "{state}");
+        assert_eq!(app.next().await, heard_again("c_1", "them-2"), "{state}");
     }
 }
 
@@ -943,7 +1045,7 @@ async fn a_side_that_sends_too_much_loses_its_checks_within_a_second_and_gets_th
             break;
         }
     }
-    assert_eq!(told, Some(paused("c-1", "too_much_sound")));
+    assert_eq!(told, Some(paused("c_1", "too_much_sound")));
     assert!(started.elapsed() < SECOND, "{:?}", started.elapsed());
     assert_eq!(relay.held(), 0);
     app.sounds(Side::Them, 60_000, 61_000).await;
@@ -952,16 +1054,16 @@ async fn a_side_that_sends_too_much_loses_its_checks_within_a_second_and_gets_th
     // Another call beside it does not notice.
     quiet.sounds(Side::Them, 0, 2_000).await;
     quiet.finish("them-1", 500, 1_500).await;
-    assert_eq!(quiet.next().await, heard_again("c-2", "them-1"));
+    assert_eq!(quiet.next().await, heard_again("c_2", "them-1"));
 
     let seen = app.stay(SECOND * 12).await;
-    let on = json!({"type": "checks", "call": "c-1", "state": "on", "code": "resumed", "message": "The checks are on again."});
+    let on = json!({"type": "checks", "call": "c_1", "state": "on", "code": "resumed", "message": "The checks are on again."});
     assert_eq!(seen, [on], "said once, and nothing was heard meanwhile");
     app.at_ms = 72_000;
     app.state("live", "on").await;
     app.sounds(Side::Them, 70_000, 72_000).await;
     app.finish("them-2", 70_500, 71_500).await;
-    assert_eq!(app.next().await, heard_again("c-1", "them-2"));
+    assert_eq!(app.next().await, heard_again("c_1", "them-2"));
 }
 
 #[tokio::test(start_paused = true)]
@@ -975,7 +1077,7 @@ async fn a_call_holds_no_more_than_its_share_and_all_calls_no_more_than_the_ceil
     app.sounds(Side::Them, 0, 4_000).await;
     assert_eq!(app.stay(SECOND).await, Vec::<Value>::new());
     app.sounds(Side::Them, 4_000, 5_000).await;
-    assert_eq!(app.next().await, paused("c-1", "call_full"));
+    assert_eq!(app.next().await, paused("c_1", "call_full"));
     assert_eq!(relay.held(), 0);
 
     // All calls: the one that comes over the edge loses its checks, the others keep theirs.
@@ -997,7 +1099,7 @@ async fn a_call_holds_no_more_than_its_share_and_all_calls_no_more_than_the_ceil
     }
     let mut last = relay.live(&ticket("user-4", "ws-1", "c-4")).await;
     last.sounds(Side::Them, 0, 4_000).await;
-    assert_eq!(last.next().await, paused("c-4", "relay_full"));
+    assert_eq!(last.next().await, paused("c_4", "relay_full"));
     assert!(relay.held() <= second * 25 / 2 && relay.held() > second * 11);
     // It stays so for as long as there is no room.
     assert_eq!(last.stay(SECOND * 30).await, Vec::<Value>::new());
@@ -1109,6 +1211,11 @@ async fn a_call_opens_one_connection_a_second_and_no_other_call_waits_for_it() {
 
 // ---- The server takes a call or a right back ----
 
+/// The tickets up to number `n`, and no others by the time they were signed.
+fn up_to(n: u64) -> Until {
+    Until { n, signed: 0 }
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_call_that_was_stopped_stays_stopped_until_a_newer_ticket_comes() {
     let relay = relay_with(How::Hangs, |_| {});
@@ -1120,11 +1227,11 @@ async fn a_call_that_was_stopped_stays_stopped_until_a_newer_ticket_comes() {
     app.stay(SECOND).await;
     assert!(relay.held() > 0 && relay.engine.got().len() == 1);
 
-    relay.calls.stop("c-1", 1);
+    relay.calls.stop("c-1", up_to(1));
     let close = json!({"type": "close", "code": 4401, "reason": "ticket_refused"});
     assert_eq!(
         app.stay(SECOND).await,
-        [paused("c-1", "stopped"), close.clone()],
+        [paused("c_1", "stopped"), close.clone()],
         "one message"
     );
     assert_eq!((relay.held(), relay.calls.len()), (0, 1));
@@ -1143,7 +1250,7 @@ async fn a_call_that_was_stopped_stays_stopped_until_a_newer_ticket_comes() {
     // The server knew when it gave out a newer one. An order that was meant for the first does not end it.
     let second = number(2, first.clone());
     let mut app = relay.live(&second).await;
-    relay.calls.stop("c-1", 1);
+    relay.calls.stop("c-1", up_to(1));
     app.sounds(Side::Them, 0, 4_000).await;
     assert_eq!(app.stay(SECOND).await, Vec::<Value>::new());
     assert!(relay.held() > 0);
@@ -1151,10 +1258,10 @@ async fn a_call_that_was_stopped_stays_stopped_until_a_newer_ticket_comes() {
     // A call that is over when the order comes does not come back either.
     app.state("ended", "on").await;
     app.stay(SECOND).await;
-    relay.calls.stop("c-1", 2);
+    relay.calls.stop("c-1", up_to(2));
     let refused = relay.open(&second).await.map(|_| ()).unwrap_err();
     assert_eq!(refused, Refused::Stopped);
-    relay.calls.stop("c-77", 1);
+    relay.calls.stop("c-77", up_to(1));
 }
 
 #[tokio::test(start_paused = true)]
@@ -1163,13 +1270,13 @@ async fn what_the_server_takes_from_a_ticket_counts_for_all_before_it_and_for_ca
     let relay = relay();
     let with = |n: u64| number(n, ticket("user-1", "ws-1", "c-1"));
     // The order comes before the call has opened anything here.
-    relay.calls.stop("c-1", 3);
+    relay.calls.stop("c-1", up_to(3));
     for n in [1, 2, 3] {
         let refused = relay.open(&with(n)).await.map(|_| ()).unwrap_err();
         assert_eq!(refused, Refused::Stopped, "ticket {n}");
     }
     // An older order that comes late takes nothing back.
-    relay.calls.stop("c-1", 1);
+    relay.calls.stop("c-1", up_to(1));
     assert_eq!(
         relay.open(&with(3)).await.map(|_| ()).unwrap_err(),
         Refused::Stopped
@@ -1177,8 +1284,8 @@ async fn what_the_server_takes_from_a_ticket_counts_for_all_before_it_and_for_ca
     let mut app = relay.live(&with(4)).await;
 
     // The call runs with a lower number than the order names: a ticket up to that number does not bring it back.
-    relay.calls.stop("c-1", 6);
-    assert_eq!(app.stay(SECOND).await[0], paused("c-1", "stopped"));
+    relay.calls.stop("c-1", up_to(6));
+    assert_eq!(app.stay(SECOND).await[0], paused("c_1", "stopped"));
     for n in [4, 5, 6] {
         let refused = relay.open(&with(n)).await.map(|_| ()).unwrap_err();
         assert_eq!(refused, Refused::Stopped, "ticket {n}");
@@ -1187,12 +1294,12 @@ async fn what_the_server_takes_from_a_ticket_counts_for_all_before_it_and_for_ca
     // Between the check of the ticket and its connection.
     sleep(SECOND).await;
     let claims = relay.calls.admit(&signed(&with(7))).unwrap();
-    relay.calls.stop("c-1", 7);
+    relay.calls.stop("c-1", up_to(7));
     let (near, far) = tokio::io::duplex(1024);
     relay.calls.connect(claims, Wire::new(Box::new(far)));
     let mut app = App {
         socket: WebSocketStream::from_raw_socket(near, Role::Client, None).await,
-        call: "c-1".into(),
+        call: "c_1".into(),
         seq: 0,
         at_ms: 0,
     };
@@ -1200,8 +1307,8 @@ async fn what_the_server_takes_from_a_ticket_counts_for_all_before_it_and_for_ca
     assert_eq!(app.next().await, close);
 
     // A right, and the file, from a call that comes later.
-    relay.calls.take_right("c-2", 3, "ear2");
-    relay.calls.take_right("c-2", 3, "file");
+    relay.calls.take_right("c-2", up_to(3), "ear2");
+    relay.calls.take_right("c-2", up_to(3), "file");
     let with = |n: u64| number(n, ticket("user-1", "ws-1", "c-2"));
     let left: Vec<&str> = ALL.into_iter().filter(|name| *name != "ear2").collect();
     let mut app = relay.open(&with(2)).await.unwrap();
@@ -1209,8 +1316,66 @@ async fn what_the_server_takes_from_a_ticket_counts_for_all_before_it_and_for_ca
     for (n, rights) in [(3, json!(left)), (4, json!(ALL))] {
         app.say("ticket", json!({"token": signed(&with(n))})).await;
         assert_eq!(app.next().await["rights"], rights, "ticket {n}");
-        assert_eq!(relay.calls.may_have_file("c-2", n), n == 4);
+        assert_eq!(relay.calls.may_have_file(&with(n)), n == 4);
     }
+}
+
+/// An app may have fetched more tickets than it showed: what counts is when the server signed them.
+#[tokio::test(start_paused = true)]
+async fn a_ticket_that_was_signed_before_the_server_took_something_away_brings_nothing_back() {
+    let relay = relay();
+    let signed_at = |n: u64, call: &str, iat: i64| CallClaims {
+        iat,
+        exp: iat + 600,
+        ..number(n, ticket("user-1", "ws-1", call))
+    };
+    let said = unix_now() - 50;
+    let asked_about_1 = Until { n: 1, signed: said };
+    let mut app = relay.live(&signed_at(1, "c-1", said - 20)).await;
+    let mut other = relay.live(&signed_at(1, "c-2", said - 20)).await;
+    relay.calls.stop("c-1", asked_about_1);
+    assert_eq!(app.stay(SECOND).await[0], paused("c_1", "stopped"));
+    for (n, iat) in [(2, said - 10), (3, said - 1), (9, said)] {
+        let ticket = signed_at(n, "c-1", iat);
+        let refused = relay.open(&ticket).await.map(|_| ()).unwrap_err();
+        assert_eq!(refused, Refused::Stopped, "ticket {n}");
+    }
+    // The person may again.
+    sleep(SECOND).await;
+    let mut app = relay.live(&signed_at(2, "c-1", said + 1)).await;
+
+    // The app had the next ticket already when the answer to a question about the one before came.
+    let later = Until {
+        n: 1,
+        signed: said + 5,
+    };
+    relay.calls.stop("c-1", later);
+    assert_eq!(app.stay(SECOND).await[0], paused("c_1", "stopped"));
+
+    // A call that nobody stopped feels nothing: neither its old ticket nor its next one.
+    other
+        .say(
+            "ticket",
+            json!({"token": signed(&signed_at(2, "c-2", said - 10))}),
+        )
+        .await;
+    assert_eq!(other.next().await["rights"], json!(ALL));
+
+    // The same for a right, and for the file.
+    relay.calls.take_right("c-2", asked_about_1, "web");
+    relay.calls.take_right("c-2", asked_about_1, "file");
+    let left: Vec<&str> = ALL.into_iter().filter(|name| *name != "web").collect();
+    assert_eq!(other.next().await["rights"], json!(left));
+    for (n, iat, rights) in [(3, said, json!(left)), (4, said + 1, json!(ALL))] {
+        let ticket = signed_at(n, "c-2", iat);
+        other.say("ticket", json!({"token": signed(&ticket)})).await;
+        assert_eq!(other.next().await["rights"], rights, "ticket {n}");
+        assert_eq!(relay.calls.may_have_file(&ticket), n == 4);
+    }
+
+    let now = Until::now(7);
+    let clocks_apart = now.signed - unix_now();
+    assert!(now.n == 7 && (29..=30).contains(&clocks_apart));
 }
 
 #[tokio::test(start_paused = true)]
@@ -1219,14 +1384,14 @@ async fn a_right_that_was_taken_away_stays_away_until_a_newer_ticket_comes() {
     let first = ticket("user-1", "ws-1", "c-1");
     let mut app = relay.live(&first).await;
     app.sounds(Side::Them, 0, 4_000).await;
-    relay.calls.take_right("c-1", 1, "sparkles");
-    relay.calls.take_right("c-1", 1, "ear2");
-    relay.calls.take_right("c-1", 1, "ear2");
+    relay.calls.take_right("c-1", up_to(1), "sparkles");
+    relay.calls.take_right("c-1", up_to(1), "ear2");
+    relay.calls.take_right("c-1", up_to(1), "ear2");
     let left: Vec<&str> = ALL.into_iter().filter(|name| *name != "ear2").collect();
     app.finish("them-1", 1_000, 3_000).await;
     assert_eq!(
         app.stay(SECOND * 5).await,
-        [json!({"type": "ticket", "call": "c-1", "rights": left, "sound": true})],
+        [json!({"type": "ticket", "call": "c_1", "rights": left, "sound": true})],
         "said once, and nothing is heard any more"
     );
     // The same ticket still names it, over this connection and over a new one.
@@ -1244,14 +1409,14 @@ async fn a_right_that_was_taken_away_stays_away_until_a_newer_ticket_comes() {
     app.say("ticket", json!({"token": signed(&number(2, first))}))
         .await;
     assert_eq!(app.next().await["rights"], json!(ALL));
-    relay.calls.take_right("c-1", 1, "ear2");
+    relay.calls.take_right("c-1", up_to(1), "ear2");
     app.job("second_ear", second_ear("them-1", 1_000, 3_000))
         .await;
-    assert_eq!(app.next().await, heard_again("c-1", "them-1"));
+    assert_eq!(app.next().await, heard_again("c_1", "them-1"));
 
     // Without the last one there is nothing left to do here.
     for right in ALL {
-        relay.calls.take_right("c-1", 2, right);
+        relay.calls.take_right("c-1", up_to(2), right);
     }
     let last = app.stay(SECOND).await.pop().unwrap();
     assert_eq!(
@@ -1273,7 +1438,7 @@ async fn a_second_connection_of_the_call_takes_over_and_finds_its_sound() {
         json!({"type": "close", "code": 4409, "reason": "replaced"})
     );
     second.finish("them-1", 500, 1_500).await;
-    assert_eq!(second.next().await, heard_again("c-1", "them-1"));
+    assert_eq!(second.next().await, heard_again("c_1", "them-1"));
     relay.calls.shutdown();
     assert_eq!(
         second.next().await,
@@ -1328,7 +1493,7 @@ async fn messages_in_pieces_byte_by_byte_and_with_pings_between_are_read_whole()
         Wire::new(Box::new(far)),
     );
     let message = |kind: &str, data: Value| {
-        json!({"type": kind, "call": "c-1", "at_ms": 0, "data": data})
+        json!({"type": kind, "call": "c_1", "at_ms": 0, "data": data})
             .to_string()
             .into_bytes()
     };
@@ -1336,7 +1501,7 @@ async fn messages_in_pieces_byte_by_byte_and_with_pings_between_are_read_whole()
     let mut long = line("them-1", 500, 1_500);
     long["meta"] = json!("m".repeat(60_000));
     let long = message("line.final", json!({"line": long}));
-    let job = json!({"type": "job", "do": "second_ear", "call": "c-1", "at_ms": 0, "data": second_ear("them-1", 500, 1_500)});
+    let job = json!({"type": "job", "do": "second_ear", "call": "c_1", "at_ms": 0, "data": second_ear("them-1", 500, 1_500)});
     let job = job.to_string().into_bytes();
 
     let mut sent = [
@@ -1370,7 +1535,7 @@ async fn messages_in_pieces_byte_by_byte_and_with_pings_between_are_read_whole()
     let said = all_it_says(&mut near).await;
     assert!(said.contains("\u{2}hi"), "the ping is answered");
     assert!(
-        said.contains(&heard_again("c-1", "them-1")["data"]["words"].to_string()),
+        said.contains(&heard_again("c_1", "them-1")["data"]["words"].to_string()),
         "{said}"
     );
     assert!(said.ends_with("ended"));
@@ -1638,7 +1803,7 @@ async fn open(
     let (socket, _) = tokio_tungstenite::connect_async(request).await?;
     Ok(App {
         socket,
-        call: "c-1".into(),
+        call: "c_1".into(),
         seq: 0,
         at_ms: 0,
     })
@@ -2035,7 +2200,14 @@ async fn a_whole_call_writes_no_file_and_no_word_to_the_log() {
     // The journal of the service has room for a certain number of lines, those of the live answers too.
     let lines = log.matches("call_refused").count();
     assert!((1..=3).contains(&lines), "{lines} lines for 200 tickets");
-    for words in ["Invented", "seven thousand", "riyals", "them-1"] {
+    let name = record("c-1");
+    for words in [
+        "Invented",
+        "seven thousand",
+        "riyals",
+        "them-1",
+        name.as_str(),
+    ] {
         assert!(!log.contains(words), "{words} in the log");
     }
     for start in 0..marker.len() - 8 {
@@ -2110,10 +2282,7 @@ async fn after_the_end_the_sound_is_nowhere_in_the_memory_of_the_process() {
         .expect("a socket");
     assert_eq!(app.next().await["resumed"], true);
     app.state("ended", "on").await;
-    assert_eq!(
-        app.stay(SECOND * 3).await.last().unwrap()["reason"],
-        "ended"
-    );
+    assert_eq!(app.until_close().await.last().unwrap()["reason"], "ended");
     sleep(SECOND * 2).await;
     let after = found_in_memory(relay.child.id(), part);
     assert!(
