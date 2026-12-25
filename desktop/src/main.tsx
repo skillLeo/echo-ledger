@@ -12,6 +12,7 @@ import { watchTitleDoubleClick } from "./lib/titleClick";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { WindowErrorBoundary } from "./components/WindowErrorBoundary";
 import { installErrorReports } from "./lib/errorReports";
+import { quietRoot, quietWindow } from "./lib/callErrors";
 import { preloadArabicScriptFonts } from "./lib/fonts";
 
 // One index.html for every window; the view is chosen from the window label.
@@ -65,6 +66,8 @@ const recordingWindow = /^recording-[A-Za-z0-9_-]{1,64}$/.test(label);
 document.documentElement.dataset.window = recordingWindow ? "recording" : label;
 // Every window's uncaught errors become error reports while Send error reports is on (lib/errorReports.ts).
 installErrorReports();
+// The call window's errors are printed without their text: it can hold words of the call (lib/callErrors.ts).
+quietWindow(label);
 // The card's Urdu and Arabic faces before its first answer (lib/fonts.ts).
 if (label === "assist") void preloadArabicScriptFonts();
 applyTheme(getThemeChoice());
@@ -120,7 +123,7 @@ const root = document.getElementById("root") as HTMLElement;
 if (import.meta.env.DEV && new URLSearchParams(location.search).has("v2gallery")) {
   void import("./v2/gallery/mount").then((m) => m.mountGallery(root));
 } else {
-  ReactDOM.createRoot(root).render(
+  ReactDOM.createRoot(root, quietRoot(label)).render(
     <React.StrictMode>
       <WindowErrorBoundary label={label}>
         {/* While the window's code loads, index.html's "Starting EchoLedger…" stays (the main window), never nothing. */}

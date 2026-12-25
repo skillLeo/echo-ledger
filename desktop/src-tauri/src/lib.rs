@@ -908,6 +908,8 @@ pub fn run() {
             commands::app_status,
             overlay::call::call_window,
             overlay::call::call_facts,
+            overlay::call::call_goal,
+            overlay::call::call_goal_set,
             overlay::call::call_share,
             commands::privacy_status,
             commands::share_check_run,

@@ -263,10 +263,15 @@ mod tests {
         assert!(!away(Kind::Main, &share, &Choice { main_hidden: false, ..choice }, asked_for("recording-abc", false)));
         // Every place that decides "away" for a window by its label asks for that label.
         let privacy = include_str!("privacy/mod.rs");
-        for (start, end) in [("pub fn off_now(&self", "\n    }\n"), ("fn built<", "\n}\n"), ("pub fn reconcile<", "\n}\n"), ("pub async fn window_share_now<", "\n}\n")] {
+        for (start, end) in [("pub fn off_now(&self", "\n    }\n"), ("fn built<", "\n}\n"), ("pub fn reconcile<", "\n}\n"), ("async fn read_back<", "\n}\n")] {
             let body = &privacy[privacy.find(start).unwrap_or_else(|| panic!("{start}"))..];
             let body = &body[..body.find(end).unwrap()];
             assert!(body.contains("asked_for("), "{start} asks for the window's own label");
+        }
+        // What a window's own switch says about it is read there, for every kind of window.
+        for start in ["pub async fn window_share_now<", "pub async fn call_window_share<"] {
+            let body = &privacy[privacy.find(start).unwrap_or_else(|| panic!("{start}"))..];
+            assert!(body[..body.find("\n}\n").unwrap()].contains("read_back(app, "), "{start} reads the window back");
         }
     }
 
