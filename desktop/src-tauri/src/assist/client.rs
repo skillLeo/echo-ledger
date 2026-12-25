@@ -14,8 +14,9 @@
 //!   first time, then after the usual growing pauses, and the session ends once rejections have gone on for the
 //!   resume grace (an accepted token or a new `ready` starts the count again);
 //! - on a dropped connection reconnects with growing pauses inside the relay's 120 s resume grace; 4401 or a refused
-//!   token gets a new token and reconnects at once the first time, then with the usual pauses; 4409 (a newer
-//!   connection took over), 4403 (another person's session) and 1000 end it.
+//!   token gets a new token and reconnects at once the first time, then with the usual pauses; only a connection that
+//!   held for [`Policy::good_after`] starts the pauses again; 4409 (a newer connection took over), 4403 (another
+//!   person's session) and 1000 end it.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -143,6 +144,10 @@ pub struct Policy {
     /// a relay or a network that takes the connection and never answers once held the session with no `ready` for
     /// minutes, and a slow network still gets room to connect.
     pub connect_within: Duration,
+    /// A connection that lasted this long after its `ready` was a good one: the next pause is the first again, and the
+    /// next refused token gets a new one at once. A relay that says `ready` and closes right away was asked again without
+    /// a pause for the whole call, each time with a new token from the server.
+    pub good_after: Duration,
 }
 
 impl Default for Policy {
@@ -153,6 +158,7 @@ impl Default for Policy {
             refresh_early: Duration::from_secs(120),
             refresh_retry: Duration::from_secs(10),
             connect_within: CONNECT_WITHIN,
+            good_after: Duration::from_secs(10),
         }
     }
 }
@@ -305,10 +311,10 @@ pub fn spawn(grant: RelayGrant, refresh: Refresh, policy: Policy, on_event: impl
     AssistHandle { outgoing, stop: Arc::new(stop), http: false }
 }
 
-/// How one connection ended, and whether the relay said `ready` on it.
+/// How one connection ended, and how long it lasted after the relay's `ready` (`None`: it never said it).
 enum Outcome {
     Stopped,
-    Closed { code: Option<u16>, was_ready: bool },
+    Closed { code: Option<u16>, ready_for: Option<Duration> },
     /// New tokens were rejected for too long.
     TokenRejected,
 }
@@ -382,11 +388,13 @@ impl Session {
                 Ok(socket) => match self.serve(socket).await {
                     Outcome::Stopped => return EndReason::Closed,
                     Outcome::TokenRejected => return EndReason::TokenRejected,
-                    Outcome::Closed { code, was_ready } => {
-                        if was_ready {
-                            attempt = 0;
+                    Outcome::Closed { code, ready_for } => {
+                        if let Some(lasted) = ready_for {
                             down_since = None;
-                            token_trouble = 0;
+                            if lasted >= self.policy.good_after {
+                                attempt = 0;
+                                token_trouble = 0;
+                            }
                         }
                         self.outbox.went_down();
                         match after_close(code) {
@@ -450,7 +458,7 @@ impl Session {
         // `seq` counts per direction and per connection, from 1 (1.9.0-d).
         let mut seq: u64 = 0;
         // Nothing goes out before the relay's `ready`; then one message per `gap`, the relay's rate.
-        let mut ready = false;
+        let mut ready: Option<Instant> = None;
         let mut pace = gap(None);
         let mut next_send = Instant::now();
         let mut refresh_at = Instant::now() + self.policy.refresh_in(self.grant.expires_at, Utc::now());
@@ -458,9 +466,9 @@ impl Session {
         let (refreshed_tx, mut refreshed) = mpsc::unbounded_channel::<Result<RelayGrant, String>>();
         let mut refreshing = false;
         let mut rejections = Rejections::default();
-        let closed = |code: Option<u16>, ready: bool| Outcome::Closed { code, was_ready: ready };
+        let closed = |code: Option<u16>, ready: Option<Instant>| Outcome::Closed { code, ready_for: ready.map(|at| at.elapsed()) };
         loop {
-            let can_send = ready && !self.outbox.is_empty();
+            let can_send = ready.is_some() && !self.outbox.is_empty();
             tokio::select! {
                 _ = self.stop.changed() => {
                     let _ = sink.send(Message::Close(Some(CloseFrame { code: CloseCode::Normal, reason: "".into() }))).await;
@@ -472,7 +480,7 @@ impl Session {
                         match &message {
                             ServerMessage::Unknown => continue,
                             ServerMessage::Ready(r) => {
-                                ready = true;
+                                ready.get_or_insert_with(Instant::now);
                                 rejections.reset();
                                 // A session the relay lost (its restart): it gets the whole context again, first.
                                 if !r.resumed && let Some(context) = &self.context {

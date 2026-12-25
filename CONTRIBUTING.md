@@ -89,7 +89,8 @@ A visible recording indicator is mandatory whenever audio is captured.
     - "Browser tests" (`.github/workflows/web-e2e.yml`) runs every browser journey of `web/tests/e2e` in its eight looks on Linux, all but the pictures (`npm run pictures` there, on a Mac).
     - Start it with `git push origin <commit>:refs/heads/ci/e2e-<name>`, or `gh workflow run web-e2e.yml -R skillLeo/echo-ledger --ref <branch>`.
   - Desktop: `npm run test`, `npm run build`, `cargo test`, `cargo clippy --all-targets -- -D warnings`
-    - "Desktop tests" (`.github/workflows/desktop-tests.yml`) runs every front end test in its three modes, and the types, on Linux.
+    - "Desktop tests" (`.github/workflows/desktop-tests.yml`) runs every front end test in its three modes, the types,
+      and the Rust core's build and tests, on Linux.
     - Start it with `git push origin <commit>:refs/heads/ci/desk-<name>`, or `gh workflow run desktop-tests.yml -R skillLeo/echo-ledger --ref <branch>`.
   - Android: `./gradlew assembleFullDebug testFullDebugUnitTest testPlayDebugUnitTest ktlintCheck`
 - A push to a working branch does not start the server's whole suite on GitHub. It runs on `v1.1`, `main` and `ci/`
