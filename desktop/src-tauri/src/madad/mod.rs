@@ -34,7 +34,6 @@ use crate::audio::RecordingMode;
 use crate::audio::sleep::{SleepClock, SystemClock};
 use crate::detect::classify::SourceApp;
 use crate::stt::one_stream::{Feature, Shown};
-use crate::ui_flags;
 use desk::Desk;
 use door::{Door, Order, Reader, Told};
 use recorded::{Recorded, Time};
@@ -209,7 +208,7 @@ pub fn madad_follow(
     let app = window.app_handle();
     follow_flag(
         app,
-        ui_flags::cached(&app.state::<crate::AppState>()).is_on(FLAG),
+        crate::ui_flags::cached(&app.state::<crate::AppState>()).is_on(FLAG),
     );
     if let Some(runs) = &*runs() {
         runs.door.put(Order::Follow {

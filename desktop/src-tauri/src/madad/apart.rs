@@ -6,6 +6,9 @@
 //! broke, and then never returns: the thread stays where it is, asleep, with what it had in hand, and the app goes on.
 //! Where a panic unwinds (debug and test builds) the thread simply ends. For the one who waits both are the same.
 //!
+//! One thing is not the same, and no test shows it: what the sleeping thread had locked stays locked for ever, and whoever
+//! wants that lock waits for ever too. So while a lock that others need is held there, only what can't break is done.
+//!
 //! The text of a panic can hold what the work was busy with (a text cut in the wrong place is printed whole), and here
 //! that is what people said. So only the place in the code is told. The hooks from before, which print the text or send
 //! a report, never hear of it; a panic on any other thread is theirs as always. Its tests are in tests/madad_apart.rs:

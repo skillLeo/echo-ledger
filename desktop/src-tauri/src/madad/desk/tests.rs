@@ -1340,6 +1340,40 @@ impl Ear {
     }
 }
 
+/// What the relay says about one of its last jobs, also of the call before: a result, that nobody can do it, a doubt that
+/// nobody ever ends, or something that can't be read.
+fn answer(far: &Far, dice: &mut Dice) -> Option<(Arc<str>, FromRelay)> {
+    let jobs = far.got.iter().rev().map(|got| &got["job"]);
+    let job = jobs
+        .filter(|job| job.is_object())
+        .nth(dice.throw(3) as usize)?;
+    let (data, is_done) = (&job["data"], dice.throw(2) == 0);
+    let line = &data["line_id"];
+    let result = match job["do"].as_str()? {
+        "second_ear" if is_done => {
+            let (heard, mut facts) = (&data["heard"], data["facts"].clone());
+            for fact in facts.as_array_mut()? {
+                (fact["state"], fact["ears"]) = (json!(dice.one(&["clear", "checking"])), json!(2));
+            }
+            json!({"in": "settled", "data": {"line_id": line, "made_from": heard, "shown": {"text": heard, "from": "ear1"},
+                "ears": 2, "ear2": {"ms": 900, "agrees": true}, "facts": facts}})
+        }
+        "second_ear" | "listen_again" => {
+            let why = dice.one(&["no_ear", "too_old", "gap", "a new word"]);
+            json!({"in": "not_heard_again", "data": {"line_id": line, "fact_id": data["fact_id"], "round": data["round"], "why": why}})
+        }
+        "translate" if is_done => {
+            json!({"in": "translation", "data": {"line_id": line, "made_from": data["text"], "text": "translated"}})
+        }
+        "translate" => json!({"in": "not_translated", "data": {"line_id": line}}),
+        _ => json!("nobody can read this"),
+    };
+    Some((
+        far.calls.last()?.clone(),
+        FromRelay::Result(result.to_string()),
+    ))
+}
+
 /// One call after another in which anything happens at any time. `Window` itself fails on every gap and every repeat.
 fn anything(seed: u64) {
     let mut dice = Dice(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
@@ -1351,7 +1385,7 @@ fn anything(seed: u64) {
         at += dice.one(&[0, 5, 60, 200, 400, 900, 4_000]);
         let running = lock(&rig.app).news();
         let name = format!("r{recordings}");
-        match (dice.throw(24), running) {
+        match (dice.throw(28), running) {
             (0..=2, None) => {
                 recordings += 1;
                 ear.open = Default::default();
@@ -1450,6 +1484,13 @@ fn anything(seed: u64) {
                 rig.until(at);
                 let switching = dice.throw(2) == 0;
                 lock(&rig.app).switching = switching;
+            }
+            (15..=18, _) => {
+                rig.until(at);
+                let answer = answer(&lock(&rig.far), &mut dice);
+                if let Some((call, says)) = answer {
+                    rig.put(at, Order::Relay { call, says });
+                }
             }
             (_, now) => {
                 let said = ear.next(&mut dice, now.map_or(0, |now| now.elapsed_ms));

@@ -11,6 +11,7 @@ pub trait Link: Send {
     /// Takes what the record gives out, each thing once and in the order it must arrive: every message of the stream,
     /// and between them the jobs (services/madad-record/README.md, "What the relay gets"). It never waits; what it can't
     /// send at once it keeps or drops. `now` is the moment it was given out (`rec_ms` is a job's `at_ms`).
+    /// It works on the record's thread: a lock it holds when something breaks there is never open again ([`super::apart`]).
     ///
     /// `false`: the relay can't be reached. The record is told so at once and does what the contract says for that:
     /// checks are paused, lines settle by themselves, doubts end in time. When the relay is there again, the link says
