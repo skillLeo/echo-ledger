@@ -4,7 +4,8 @@
 //! <https://api.echonova.ai/openapi.json> (request, answers, errors),
 //! <https://echonova.ai/docs/developers/stt-formats-and-output> (checks, languages, numbers, charge),
 //! <https://echonova.ai/docs/developers/stt-terminology>, <https://echonova.ai/docs/reference/stt-delete-job>,
-//! <https://echonova.ai/docs/developers/rate-limits>, <https://echonova.ai/pricing>, and
+//! <https://echonova.ai/docs/developers/errors>, <https://echonova.ai/docs/developers/rate-limits>,
+//! <https://echonova.ai/pricing>, and
 //! <https://echonova.ai/trust/data-processing> and <https://echonova.ai/trust/privacy> (places, how long it is kept).
 //!
 //! - It takes no names. `terminology` "does not change what the model hears": it only corrects a copy of the text
@@ -14,13 +15,17 @@
 //!   it.
 //! - The same sound and options within 24 hours give the same old job, which may be deleted by then, unless an
 //!   `Idempotency-Key` is sent. So every call has a new one.
-//! - The vendor keeps the job with its sound until it is deleted; a job that still runs answers 400 to that. The sound
-//!   and text of a request that failed are kept for 30 days, and its answer names no job.
+//! - The vendor keeps the job with its sound until it is deleted. A deleted one leaves the live systems within 30 days
+//!   and the backups within 35 more. A job that still runs answers 400 to a delete. 404 stands for a job that is not
+//!   there and for one of another workspace alike, so only a success counts as deleted.
+//! - The sound and text of a request that failed are kept for 30 days, and its answer names no job to delete.
 //! - The vendor trains its models on a copy of what it is sent, kept for up to 3 years, unless this is turned off in
-//!   the account's settings. Deleting the job does not take that copy away. Turn it off before a real call goes there.
+//!   the account's settings. Deleting the job does not take that copy away, and turning it off only stops new ones. So
+//!   the engine does not start until the settings say that it is done (`opted_out`).
 //! - Speech is processed in Stockholm ("temporary, moving to the UAE"); platform, database and files are in the UAE.
-//! - It waits up to 220 s and then answers 202. A call here ends much earlier ([`crate::engine`]); a job that is slower
-//!   than that is not known by its id and stays at the vendor.
+//! - It waits up to 220 s and then answers 202, with the id of a job that still runs. Nobody here waits so long for the
+//!   text ([`crate::engine`]), but the call goes on in the background until that answer: without the id the job would
+//!   stay at the vendor. One page shows the 202 inside the envelope of every answer, another without it.
 //! - No word times and no confidence.
 //! - 100 requests a minute for one key, and 100 for one IP address; one more, and the key is refused for 60 s.
 //! - Not confirmed on the vendor's pages: that this API runs Sada-ASR (the name stands only in the vendor's benchmark,
@@ -28,6 +33,7 @@
 
 use std::hash::{BuildHasher, RandomState};
 use std::sync::Arc;
+use std::time::Duration;
 
 use reqwest::multipart::Form;
 use serde::Deserialize;
@@ -81,6 +87,9 @@ pub static INFO: Info = Info {
     build: Build::Engine(|setup| Arc::new(Sada::new(setup))),
 };
 
+/// Longer than the 220 s after which the vendor answers in any case.
+const LAST_ANSWER: Duration = Duration::from_secs(280);
+
 struct Sada {
     http: Http,
 }
@@ -101,12 +110,6 @@ struct Envelope<T> {
 }
 
 #[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Job {
-    job_id: Option<String>,
-}
-
-#[derive(Deserialize)]
 struct Transcript {
     status: String,
     /// Not there until the job is completed.
@@ -121,6 +124,14 @@ fn new_request_key() -> String {
 }
 
 impl Driver for Sada {
+    fn linger(&self) -> Duration {
+        LAST_ANSWER
+    }
+
+    fn missing_is_gone(&self) -> bool {
+        false
+    }
+
     fn send(&self, mut call: Call) -> Pending<'_, Result<Answer, EngineError>> {
         Box::pin(async move {
             let form = Form::new()
@@ -129,9 +140,8 @@ impl Driver for Sada {
                 .text("numbers_as_digits", "false");
             let request = self.http.post("/v1/speech-to-text/sync").header("idempotency-key", new_request_key()).multipart(form);
             let reply = self.http.send(request).await?;
-            // The id is read alone and first: whatever the rest of the answer is, the job is deleted.
-            let job: Envelope<Job> = reply.json()?;
-            if let Some(id) = job.data.and_then(|job| job.job_id) {
+            // The id first: whatever the rest of the answer is, the job is deleted.
+            if let Some(id) = reply.id("jobId") {
                 call.copies.delete_later(self.http.delete(&format!("/v1/speech-to-text/jobs/{}", path_id(&id)?)));
             }
             let answer: Envelope<Transcript> = reply.json()?;

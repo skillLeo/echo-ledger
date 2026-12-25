@@ -1,13 +1,15 @@
 //! EchoNova's speech to text: the exact request, what is made of its answer, and that the job is deleted after use.
 //! Every sentence is invented.
-#![allow(clippy::unwrap_used)]
+#![allow(clippy::panic, clippy::unwrap_used)]
 
 use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 
-use madad_engines::testing::{Contract, KEY, PretendVendor, Reply, check_engine, clip, option, terms};
-use madad_engines::{Ask, ClipEngine, EngineError, Heard, Settings};
+use madad_engines::engine::Driver;
+use madad_engines::info::{Build, Info, Setup};
+use madad_engines::testing::{Contract, KEY, PretendVendor, Reply, check_engine, clip, option, patient, terms};
+use madad_engines::{Ask, ClipEngine, EngineError, Heard, Settings, registry};
 
 const ROUTE: &str = "POST /v1/speech-to-text/sync";
 const DELETE: &str = "DELETE /v1/speech-to-text/jobs/66e3f2a1c9d4b8a1f0e12345";
@@ -147,22 +149,23 @@ async fn the_text_and_the_cost_come_back() {
     assert_eq!((short.billed_ms, short.cost_micro_usd), (600, 35), "at least one credit");
 }
 
-async fn heard(reply: Reply) -> (Result<Heard, EngineError>, Vec<String>) {
+/// What is made of this answer, the deletes after it, and how many copies may be left at the vendor.
+async fn heard(reply: Reply) -> (Result<Heard, EngineError>, Vec<String>, u64) {
     let vendor = vendor().await;
     vendor.on(ROUTE, reply);
     let engine = vendor.engine("sada");
     let heard = engine.hear(&clip(1_200), &Ask::new("ar", &[])).await;
-    assert!(engine.copies_gone(SOON).await);
-    (heard, deletes(&vendor))
+    assert_eq!(engine.copies_gone(SOON).await, engine.copies_left() == 0, "all gone, or one may be left");
+    (heard, deletes(&vendor), engine.copies_left())
 }
 
 #[tokio::test]
 async fn silence_is_an_answer_too() {
     let silence = answer(true, r#"{"jobId": "66e3f2a1c9d4b8a1f0e12345", "status": "completed", "transcription": "", "durationSeconds": null}"#);
-    let (silent, deleted) = heard(Reply::json(&silence)).await;
+    let (silent, deleted, left) = heard(Reply::json(&silence)).await;
     let silent = silent.unwrap();
     assert_eq!((silent.text.as_str(), silent.words.len(), silent.confidence), ("", 0, None));
-    assert_eq!(deleted, [DELETE]);
+    assert_eq!((deleted, left), (vec![DELETE.to_owned()], 0));
 }
 
 #[tokio::test]
@@ -179,11 +182,11 @@ async fn an_answer_that_is_no_transcript_is_an_error_and_its_job_is_deleted() {
         (answer(true, &job(r#""transcription": "تمام""#)), EngineError::BadAnswer),
         (answer(true, &job(r#""status": "pending""#)), EngineError::Timeout),
     ] {
-        assert_eq!(heard(Reply::json(&body)).await, (Err(error), vec![DELETE.to_owned()]), "{body}");
+        assert_eq!(heard(Reply::json(&body)).await, (Err(error), vec![DELETE.to_owned()], 0), "{body}");
     }
     // The vendor's form of a failure, with a status that says success.
     let failed = r#"{"data": null, "success": false, "statusCode": 503, "errorMessage": "secretword"}"#;
-    assert_eq!(heard(Reply::json(failed)).await, (Err(EngineError::BadAnswer), vec![]));
+    assert_eq!(heard(Reply::json(failed)).await, (Err(EngineError::BadAnswer), vec![], 1), "no job is named, and what failed is kept");
 }
 
 #[tokio::test]
@@ -193,14 +196,33 @@ async fn a_job_that_still_runs_is_no_answer() {
         "success": true, "statusCode": 202, "errorMessage": null
     }"#;
     let reply = Reply::status(202).with("content-type", "application/json").body(running);
-    assert_eq!(heard(reply).await, (Err(EngineError::Timeout), vec![DELETE.to_owned()]));
+    assert_eq!(heard(reply).await, (Err(EngineError::Timeout), vec![DELETE.to_owned()], 0));
+    // As the page on errors shows it, without the envelope.
+    let bare = r#"{"jobId": "66e3f2a1c9d4b8a1f0e12345", "status": "processing", "resultUrl": "/v1/speech-to-text/jobs/66e3f2a1c9d4b8a1f0e12345"}"#;
+    let reply = Reply::status(202).with("content-type", "application/json").body(bare);
+    assert_eq!(heard(reply).await, (Err(EngineError::BadAnswer), vec![DELETE.to_owned()], 0));
 }
 
 #[tokio::test]
-async fn an_id_that_would_change_the_path_is_not_used() {
-    for id in ["../jobs", "66e3/f2a1", ""] {
+async fn an_answer_that_breaks_off_is_an_error_and_its_job_is_deleted() {
+    let half = r#"{"data": {"jobId": "66e3f2a1c9d4b8a1f0e12345", "status": "completed", "transcription": "أبغى تسعة"#;
+    for body in [half, GOOD] {
+        assert_eq!(heard(Reply::json(body).cut()).await, (Err(EngineError::Network), vec![DELETE.to_owned()], 0), "{body}");
+    }
+    let before_the_id = Reply::json(r#"{"data": {"jobId": "66e3f2a1"#).cut();
+    assert_eq!(heard(before_the_id).await, (Err(EngineError::Network), vec![], 1), "half an id is none");
+}
+
+#[tokio::test]
+async fn without_a_safe_id_nothing_is_deleted_and_the_job_may_be_left() {
+    for id in ["../jobs", "66e3/f2a1"] {
         let body = answer(true, &format!(r#"{{"jobId": "{id}", "status": "completed", "transcription": "تمام"}}"#));
-        assert_eq!(heard(Reply::json(&body)).await, (Err(EngineError::BadAnswer), vec![]), "{id}");
+        assert_eq!(heard(Reply::json(&body)).await, (Err(EngineError::BadAnswer), vec![], 1), "{id}: no id goes into a path unread");
+    }
+    for id in ["", r#""jobId": "", "#, r#""jobId": null, "#] {
+        let body = answer(true, &format!(r#"{{{id}"status": "completed", "transcription": "تمام"}}"#));
+        let (heard, deleted, left) = heard(Reply::json(&body)).await;
+        assert_eq!((heard.unwrap().text.as_str(), deleted.len(), left), ("تمام", 0, 1), "{id}: the text still counts");
     }
 }
 
@@ -229,11 +251,54 @@ async fn a_delete_that_comes_too_early_is_tried_again() {
 }
 
 #[tokio::test]
-async fn after_a_refusal_there_is_nothing_to_delete() {
-    for status in [400, 409, 503] {
-        let refused = Reply::status(status).body(r#"{"data": null, "success": false, "errorMessage": "secretword"}"#);
-        assert_eq!(heard(refused).await, (Err(EngineError::Refused(status)), vec![]));
+async fn only_a_success_counts_as_deleted() {
+    // 0: the answer to this try comes after nobody waits for it any more.
+    for replies in [vec![404], vec![410], vec![0, 404]] {
+        let vendor = vendor().await;
+        for status in &replies {
+            let reply = if *status == 0 { Reply::status(200).after(Duration::from_secs(8)) } else { Reply::status(*status) };
+            vendor.on(DELETE, reply);
+        }
+        let engine = vendor.engine("sada");
+        engine.hear(&clip(500), &Ask::new("ar", &[])).await.unwrap();
+        assert!(!engine.copies_gone(SOON).await, "{replies:?}: the page says 404 for a job of another workspace too");
+        assert_eq!((deletes(&vendor).len(), engine.copies_left()), (replies.len(), 1), "{replies:?}");
     }
+}
+
+#[tokio::test]
+async fn a_refused_clip_names_no_job_and_may_be_kept() {
+    // "The input of a failed request is kept 30 days." Without credits it is refused before anybody looks at the sound.
+    for (status, left) in [(400, 1), (409, 1), (503, 1), (402, 0)] {
+        let refused = Reply::status(status).body(r#"{"data": null, "success": false, "errorMessage": "secretword"}"#);
+        assert_eq!(heard(refused).await, (Err(EngineError::Refused(status)), vec![], left));
+    }
+}
+
+#[tokio::test]
+async fn without_a_yes_to_the_switched_off_training_nothing_is_sent() {
+    let vendor = vendor().await;
+    let info = registry::info("sada").unwrap();
+    let nobody_said_it = Settings { opted_out: false, ..patient() };
+    let refused = vendor.engine_of(info, KEY, &nobody_said_it).hear(&clip(500), &Ask::new("ar", &[])).await;
+    assert_eq!(refused.err(), Some(EngineError::NotOptedOut));
+    assert!(vendor.requests().is_empty());
+    vendor.engine_of(info, KEY, &patient()).hear(&clip(500), &Ask::new("ar", &[])).await.unwrap();
+}
+
+/// The registered driver, when it waits longer than the vendor.
+fn patient_driver(setup: Setup) -> Arc<dyn Driver> {
+    let Build::Engine(build) = registry::info("sada").unwrap().build else { panic!("it is built") };
+    let driver = build(setup);
+    assert!(driver.linger() > Duration::from_secs(220 + 30), "the answer after 220 s, and time for the way: {:?}", driver.linger());
+    driver
+}
+
+#[tokio::test]
+async fn the_call_goes_on_until_the_vendors_last_answer() {
+    let info = Info { build: Build::Engine(patient_driver), ..*registry::info("sada").unwrap() };
+    let vendor = vendor().await;
+    vendor.engine_of(Box::leak(Box::new(info)), KEY, &patient()).hear(&clip(500), &Ask::new("ar", &[])).await.unwrap();
 }
 
 /// An engine that waits only this long.
