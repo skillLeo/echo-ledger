@@ -287,6 +287,15 @@ impl Calls {
         })
     }
 
+    /// The person chose another language in the middle of the call: the live engine's next streams are asked for with it. Only
+    /// for the call that runs, so it never stays for the one after it.
+    fn speaks_anew(&self, run: &Arc<Run>) {
+        let now = self.lock();
+        if now.run.as_ref().is_some_and(|newest| Arc::ptr_eq(newest, run)) {
+            self.here.translate(Some(&run.recording));
+        }
+    }
+
     /// The call is over for the relay. Only the newest one still has something in the recorder and at the live engine.
     fn end(&self, run: &Arc<Run>, rest: Rest) {
         let mut now = self.lock();
@@ -345,9 +354,8 @@ impl Link for Line {
             self.run.sender.wants_another();
         }
         if let Some(sides) = Way::sides(out) {
-            // The person chose another language in the middle of the call: the next stream is asked for with it.
-            if self.sides.as_ref().is_some_and(|before| *before != sides) && !self.run.over.load(Ordering::SeqCst) {
-                self.calls.here.translate(Some(&self.run.recording));
+            if self.sides.as_ref().is_some_and(|before| *before != sides) {
+                self.calls.speaks_anew(&self.run);
             }
             self.sides = Some(sides);
             if self.run.way.is_over() {

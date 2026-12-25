@@ -429,9 +429,10 @@ fn for_a_web_page_no_message_is_left_out_because_it_is_late() {
     }
 }
 
-/// The whole call for a page that opens in the middle: each part goes when nothing else waits.
+/// The whole call for a page that opens in the middle: its first part goes in its place between the messages, and each of the
+/// others when nothing else waits.
 #[test]
-fn the_whole_call_goes_in_parts_behind_everything_else() {
+fn the_whole_call_goes_in_parts_behind_everything_that_was_said_before_it() {
     let line = said("line.final", json!({"type": "line.final", "call": "c_1"}));
     let mut way = rig();
     way.way.whole(whole(3, 10));
@@ -442,11 +443,11 @@ fn the_whole_call_goes_in_parts_behind_everything_else() {
     way.told();
     way.pages(1, true);
     assert_eq!(way.told(), ["whole"]);
-    way.way.whole(whole(3, 10));
     way.give(1, &line);
+    way.way.whole(whole(3, 10));
     assert_eq!(way.next(), Next::Text);
     way.way.take();
-    assert_eq!(way.next(), Next::Part);
+    assert_eq!(way.next(), Next::FirstPart);
     assert!(way.way.take().unwrap().contains(r#""part":1"#));
     // It never waits so long that it is of no use, and what is said meanwhile goes between its parts.
     way.clock += 60_000;
@@ -474,6 +475,54 @@ fn the_whole_call_goes_in_parts_behind_everything_else() {
     way.ready(READY);
     way.give(3, &state("c_1", "live", "on"));
     assert_eq!(way.kinds(), ["call.state"]);
+}
+
+/// The relay gives a page nothing before the first part, and counts from its number on. A message from after it that came first
+/// would be missing there: every page would wait again, and ask for the whole call again, for as long as the line is slow.
+#[test]
+fn a_message_from_after_the_whole_call_never_goes_before_its_first_part() {
+    let of = |kind: &'static str| said(kind, json!({"type": kind, "call": "c_1"}));
+    let open = || {
+        let mut way = rig();
+        way.ready(READY);
+        way.give(0, &state("c_1", "live", "on"));
+        way.pages(1, true);
+        way.kinds();
+        way
+    };
+    let row = |kinds: &[&str]| kinds.iter().map(|kind| kind.to_string()).collect::<Vec<_>>();
+    let mut way = open();
+    way.give(1, &of("line.final"));
+    way.way.whole(whole(3, 10));
+    way.give(2, &of("line.settled"));
+    // However long it waits: the words of a moving line come too, and it is never too late for it.
+    way.clock += 60_000;
+    way.give(3, &of("line.words"));
+    assert_eq!(way.kinds(), row(&["line.final", "part 1", "line.settled", "line.words", "part 2", "part 3"]));
+    // A newer whole call takes the place of all of the older one, wherever its first part stands.
+    way.way.whole(whole(3, 10));
+    way.give(4, &of("line.final"));
+    way.way.whole(whole(2, 10));
+    way.give(5, &of("line.settled"));
+    assert_eq!(way.kinds(), row(&["line.final", "part 1", "line.settled", "part 2"]));
+    // The pages are shut, also with the checks off, or the relay is gone: no part of it goes.
+    for checks in ["on", "off"] {
+        let mut way = open();
+        way.give(1, &state("c_1", "live", checks));
+        way.way.whole(whole(3, 10));
+        way.pages(0, false);
+        assert_eq!(way.kinds(), row(&["call.state"]), "{checks}");
+    }
+    way.way.whole(whole(3, 10));
+    way.lost();
+    way.ready(READY);
+    way.give(6, &state("c_1", "live", "on"));
+    assert_eq!(way.kinds(), row(&["call.state"]));
+    // The last word of the call goes behind it as well.
+    let mut way = open();
+    way.way.whole(whole(1, 10));
+    way.give(7, &state("c_1", "ended", "on"));
+    assert_eq!((way.next(), way.kinds()), (Next::FirstPart, row(&["part 1", "call.state"])));
 }
 
 #[test]

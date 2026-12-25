@@ -5,7 +5,9 @@ import { Button, Icon, Icons, type IconType } from "../components";
 import { CHECK_AT_ONCE, shortName, type Choice, type FactToCheck, type Person, type Proof, type SourceRow, type Teaching, type TryAnswer, type Verdict } from "./data";
 import { useWords } from "./context";
 import { ChooseCalls, WriteWords } from "./dialogs";
-import { inOrder, proofWords, Quiet, ReadMark, Said, saidIn } from "./parts";
+import { inOrder, proofWords, Quiet, ReadMark, Said, saidIn, useOnce } from "./parts";
+import { OldCallsOffer, WhichOneIsYou } from "./OldCalls";
+import { useOldCalls, type OldCallsNow, type OldCallsWay } from "./useOldCalls";
 import { DropField, isHeard, type FileActions } from "./PersonPage";
 import { TryCard, useTrial } from "./TryIt";
 import { dayFull } from "./when";
@@ -20,6 +22,9 @@ export interface TeachActions {
   files: FileActions;
   addCalls: (ids: string[]) => Promise<void>;
   addText?: (text: string) => Promise<void>;
+  /** Left out, nothing is said about earlier calls. `onRead`: there can be new facts. */
+  oldCalls?: OldCallsWay;
+  onRead: () => void;
   verdict: (fact: FactToCheck, verdict: Verdict) => Promise<void>;
   choose: (choice: Choice, factId: string) => Promise<void>;
   openProof: (proof: Proof) => (() => void) | undefined;
@@ -76,18 +81,6 @@ function Sources({ sources }: { sources: readonly SourceRow[] }) {
   );
 }
 
-/** One press at a time: a second one, before the first is answered, does nothing. */
-function useOnce(): [boolean, (work: () => Promise<unknown>) => void] {
-  const [busy, setBusy] = useState(false);
-  const running = useRef(false);
-  return [busy, (work) => {
-    if (running.current) return;
-    running.current = true;
-    setBusy(true);
-    void work().finally(() => { running.current = false; setBusy(false); });
-  }];
-}
-
 function TwoValues({ choice, onChoose }: { choice: Choice; onChoose: (factId: string) => Promise<void> }) {
   const words = useWords();
   const { w } = words;
@@ -130,7 +123,7 @@ function FactCard({ fact, open, onVerdict, onFailed }: { fact: FactToCheck; open
   );
 }
 
-function CheckStep({ teaching, actions }: { teaching: Teaching; actions: TeachActions }) {
+function CheckStep({ teaching, actions, old }: { teaching: Teaching; actions: TeachActions; old: OldCallsNow }) {
   const { w } = useWords();
   const shown = teaching.toCheck.slice(0, CHECK_AT_ONCE);
   const list = useRef<HTMLDivElement>(null);
@@ -140,15 +133,17 @@ function CheckStep({ teaching, actions }: { teaching: Teaching; actions: TeachAc
     setSaid(w("saved"));
     requestAnimationFrame(() => (list.current?.querySelector<HTMLElement>("button") ?? list.current)?.focus());
   };
+  const ask = old.calls?.ask[0];
   return (
     <div className="el-people-step__list" ref={list} tabIndex={-1}>
+      {ask && <WhichOneIsYou key={ask.callId} ask={ask} onAnswer={(label) => old.iAm(ask, label).then(next, actions.failed)} />}
       {teaching.choice && <TwoValues choice={teaching.choice} onChoose={(factId) => actions.choose(teaching.choice!, factId).then(next, actions.failed)} />}
       {shown.length > 0 && (
         <ul className="el-people-step__list" aria-label={w("step2About")}>
           {shown.map((fact) => <FactCard key={fact.id} fact={fact} open={actions.openProof(fact.proof)} onVerdict={(verdict) => actions.verdict(fact, verdict).then(next)} onFailed={actions.failed} />)}
         </ul>
       )}
-      {!teaching.choice && shown.length === 0 && (teaching.sources.length > 0
+      {!ask && !teaching.choice && shown.length === 0 && (teaching.sources.length > 0
         ? <Quiet title={w("allChecked")}>{w("allCheckedAbout")}</Quiet> : <p className="el-secondary">{w("nothingFound")}</p>)}
       <span className="el-visually-hidden" role="status">{said}</span>
     </div>
@@ -222,6 +217,7 @@ export function TeachMadad({ person, teaching, actions }: { person: Person; teac
   const [open, setOpen] = useState<"calls" | "text" | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const { files, addText, tryIt } = actions;
+  const old = useOldCalls(actions.oldCalls, actions.onRead);
   const choose = () => { if (!files.busy) (files.choose ?? (() => input.current?.click()))(); };
   const ways: [IconType, WordKey, (() => void) | undefined][] = [
     [Icons.PhoneIcon, "chooseCalls", () => setOpen("calls")], [Icons.TranscriptIcon, "uploadFiles", choose],
@@ -243,11 +239,12 @@ export function TeachMadad({ person, teaching, actions }: { person: Person; teac
             {ways.filter(([, , go]) => go).map(([icon, word, go]) => <button key={word} type="button" onClick={go}><Icon icon={icon} size="md" />{w(word)}</button>)}
           </div>
           {!files.choose && <input ref={input} type="file" multiple hidden onChange={(e) => { const picked = [...(e.target.files ?? [])]; e.target.value = ""; if (picked.length) files.add(picked); }} />}
+          <OldCallsOffer now={old} failed={actions.failed} />
           <Sources sources={teaching.sources} />
           <DropField tall title={w("dropMore")} kinds={w("dropMoreKinds")} files={files} />
         </Step>
         <Step n={2} title={w("step2")} about={w("step2About")}>
-          <CheckStep teaching={teaching} actions={actions} />
+          <CheckStep teaching={teaching} actions={actions} old={old} />
           {!tryIt && <Readiness teaching={teaching} name={name} />}
         </Step>
         {tryIt && <TryStep person={person} teaching={teaching} actions={actions} tryIt={tryIt} name={name} />}

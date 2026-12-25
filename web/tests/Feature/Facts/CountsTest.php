@@ -12,7 +12,6 @@ use App\Models\ClientFact;
 use App\Models\ClientFile;
 use App\Models\User;
 use App\Services\Madad\FactProof;
-use App\Services\Madad\OpenPoints;
 use App\Services\Madad\Pack\BeforeCall;
 use App\Services\Madad\Pack\Known;
 use App\Services\Madad\ProjectFacts;
@@ -141,7 +140,7 @@ it('says the same as the page of each file, whatever happened in it', function (
             ->and($page['counts'])->toBe([...Arr::only($counts, ['calls', 'voice_notes', 'documents', 'knows', 'agreed', 'open']), 'last_call_at' => $known->at($counts['last_call_at'])], "file {$n}")
             ->and($counts['agreed'])->toBe(count($known->deals), "file {$n}")
             ->and($counts['last_agreed'][0]['id'] ?? null)->toBe($page['last_agreed']['id'] ?? null, "file {$n}")
-            ->and($counts['open'])->toBe(count((new OpenPoints($known->facts))->all(now($known->zone)->toDateString())), "file {$n}")
+            ->and($counts['open'])->toBe(count($known->points()->all(now($known->zone)->toDateString())), "file {$n}")
             ->and(array_map($short, $counts['to_settle']))->toBe(array_map($short, array_slice($page['open'], 0, 3)), "file {$n}")
             ->and($counts['knows'])->toBe(count(array_unique(array_filter(array_column($known->facts, 'topic_id')))), "file {$n}");
         $seen = ['open' => $seen['open'] + $counts['open'], 'agreed' => $seen['agreed'] + $counts['agreed']];

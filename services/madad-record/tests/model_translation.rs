@@ -119,6 +119,7 @@ fn a_limit_that_lost_its_not_never_stands_without_a_mark() {
         ("ar", "en", "المبلغ لا يقل عن 5,000 ريال", "The amount is less than 5,000 riyals", true),
         ("ar", "en", "المبلغ لا يقل عن 5,000 ريال", "The amount is at least 5,000 riyals", false),
         ("ar", "ur", "الخصم ما يزيد عن 15%", "رعایت 15% سے زیادہ ہے", true),
+        ("ar", "ur", "الخصم ما يزيد عن 15%", "رعایت 15% سے زیادہ نہیں", false),
         ("ur", "en", "رقم 5,000 ریال سے زیادہ نہیں ہے", "The amount is more than 5,000 riyals", true),
         ("ur", "en", "رقم 5,000 ریال سے زیادہ نہیں ہے", "The amount is at most 5,000 riyals", false),
         // The "not" that nobody said
