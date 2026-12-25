@@ -4252,6 +4252,13 @@ html.dark .v2-lbl--own { --lbl-fill: var(--lbl-fill-d); --lbl-text: var(--lbl-te
     background-color: var(--lbl-dot);
 }
 
+/* Yellow, bright enough to read as yellow, sits under 3:1 on a light background: its dot has a hairline ring in its text
+   shade, over 3:1 on the dot and the backgrounds (tokens test RINGED_DOTS). */
+.v2-lbl--yellow.v2-lbl-dot,
+.v2-lbl--yellow .v2-lbl-dot {
+    box-shadow: inset 0 0 0 var(--el-border-hairline) var(--lbl-text);
+}
+
 .v2-lbl-chip {
     display: inline-flex;
     align-items: center;
@@ -4265,6 +4272,11 @@ html.dark .v2-lbl--own { --lbl-fill: var(--lbl-fill-d); --lbl-text: var(--lbl-te
     font-size: var(--el-text-label-size);
     font-weight: var(--el-text-body-strong-weight);
     line-height: var(--el-text-label-line);
+}
+
+/* On its own chip the dot takes the label's text colour: the dot colour is 3:1 on the backgrounds, not on its fill. */
+.v2-lbl-chip .v2-lbl-dot {
+    background-color: var(--lbl-text);
 }
 
 .v2-lbl-chip > bdi {
@@ -4373,9 +4385,10 @@ html.dark .v2-lbl--own { --lbl-fill: var(--lbl-fill-d); --lbl-text: var(--lbl-te
     cursor: pointer;
 }
 
+/* Two rows of seven, grey and Custom ending the second. */
 .v2-swatches {
-    display: flex;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: repeat(7, max-content);
     gap: var(--el-space-8);
 }
 
