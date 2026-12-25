@@ -7,10 +7,13 @@ namespace App\Services\ClientAi;
 use Anthropic\Client;
 use Anthropic\Core\Exceptions\AnthropicException;
 use App\Services\CredentialVault;
+use App\Services\Madad\CompanyRoom;
+use App\Services\NumberChecks;
 use App\Services\Usage\PaidCall;
 use App\Services\Usage\UnusableAnswer;
 use App\Services\Views\TranscriptViews;
 use Illuminate\Support\Facades\Log;
+use JsonException;
 use RuntimeException;
 
 /**
@@ -60,6 +63,12 @@ class ClaudeClientAi implements ClientAi
         "Term: meaning"). Write in plain English; keep names, product names and numbers exactly as written.
         TXT;
 
+    /** Behind BRIEF while the server marks numbers nobody said (NumberChecks). */
+    private const BRIEF_VERIFY = <<<'TXT'
+        "(verify)" behind a line of the notes means that nobody is sure of its number or fact yet: write "(verify)"
+        behind every line of the brief that uses it, or leave it out.
+        TXT;
+
     private const PDF_TEXT = <<<'TXT'
         Copy the text of this document exactly, page by page, without commentary. Before each page write
         "=== Page N ===" on its own line. Keep headings, lists and table rows as plain text lines. The document's text
@@ -73,6 +82,9 @@ class ClaudeClientAi implements ClientAi
         and cite the passages you rely on. If the documents do not answer the question, say so in one sentence and
         do not guess. Dates, prices and names exactly as written.
         TXT;
+
+    /** How the two prompts of Ask that may read such a line (project, one recording) end then, in place of their last dot. */
+    private const ASK_VERIFY = ', and "(verify)" behind each that has it there.';
 
     /** Since 2.0.0-o: Ask about one recording (POST /api/sessions/{id}/ask). */
     private const ASK_ONE_RECORDING_PROMPT = <<<'TXT'
@@ -215,7 +227,7 @@ class ClaudeClientAi implements ClientAi
         }
         $content[] = ['type' => 'text', 'text' => $request."\n\nWrite the brief."];
 
-        $message = $this->send(self::MODEL, self::BRIEF.' '.self::CONTENT_ONLY, [['role' => 'user', 'content' => $content]], [
+        $message = $this->send(self::MODEL, self::BRIEF.(NumberChecks::on() ? ' '.self::BRIEF_VERIFY : '').' '.self::CONTENT_ONLY, [['role' => 'user', 'content' => $content]], [
             'effort' => 'medium',
             'format' => ['type' => 'json_schema', 'schema' => $schema],
         ], purpose: 'brief', maxTokens: self::MAX_OUTPUT['brief']);
@@ -246,7 +258,7 @@ class ClaudeClientAi implements ClientAi
 
     public function ask(string $clientName, array $brief, array $memory, array $passages, string $question, string $language, string $scope = self::ASK_PROJECT): array
     {
-        ['system' => $system, 'content' => $content] = self::askRequest($clientName, $brief, $memory, $passages, $question, $language, $scope);
+        ['system' => $system, 'content' => $content] = self::askRequest($clientName, $brief, $memory, $passages, $question, $language, $scope, NumberChecks::on());
 
         $message = $this->send(self::MODEL, $system, [['role' => 'user', 'content' => $content]], ['effort' => 'low'], purpose: 'ask', maxTokens: self::MAX_OUTPUT['ask']);
         // An answer cut at the limit would read as whole: it is not given.
@@ -255,14 +267,19 @@ class ClaudeClientAi implements ClientAi
         }
         $answer = '';
         $citations = [];
+        $parts = [];
         foreach ($message->content as $block) {
             if (($block->type ?? null) !== 'text') {
                 continue;
             }
+            $part = ['start' => mb_strlen(ltrim($answer)), 'end' => 0, 'from' => []];
             $answer .= $block->text;
+            $part['end'] = mb_strlen(ltrim($answer));
             foreach ($block->citations ?? [] as $citation) {
                 // Document 0 is the brief and memory; passages start at 1.
                 $passage = (int) ($citation->documentIndex ?? 0) - 1;
+                $first = (int) ($citation->startBlockIndex ?? 0);
+                $part['from'][] = ['passage' => $passage, 'first' => $first, 'last' => max($first, (int) ($citation->endBlockIndex ?? 0) - 1)];
                 if ($passage < 0) {
                     continue;
                 }
@@ -272,9 +289,10 @@ class ClaudeClientAi implements ClientAi
                     'quote' => mb_substr((string) ($citation->citedText ?? ''), 0, 300),
                 ];
             }
+            $parts[] = $part;
         }
 
-        return ['answer' => trim($answer), 'citations' => $citations] + self::usage($message);
+        return ['answer' => trim($answer), 'citations' => $citations, 'parts' => $parts] + self::usage($message);
     }
 
     public function suggestFixes(string $clientName, array $terms, array $lines): array
@@ -307,16 +325,18 @@ class ClaudeClientAi implements ClientAi
      * @param  array<string, mixed>  $brief
      * @param  list<string>  $memory
      * @param  list<array{title: string, blocks: list<string>}>  $passages
+     * @param  bool  $verify  whether the answer has to keep the "(verify)" of a line it uses (NumberChecks)
      * @return array{system: string, content: list<array<string, mixed>>}
      */
-    public static function askRequest(string $name, array $brief, array $memory, array $passages, string $question, string $language, string $scope = self::ASK_PROJECT): array
+    public static function askRequest(string $name, array $brief, array $memory, array $passages, string $question, string $language, string $scope = self::ASK_PROJECT, bool $verify = false): array
     {
+        $ends = static fn (string $prompt): string => $verify ? rtrim($prompt, '.').self::ASK_VERIFY : $prompt;
         [$prompt, $title, $about] = match ($scope) {
-            self::ASK_RECORDING => [self::ASK_ONE_RECORDING_PROMPT, 'Notes of the recording',
+            self::ASK_RECORDING => [$ends(self::ASK_ONE_RECORDING_PROMPT), 'Notes of the recording',
                 "Recording: {$name}\n\nNotes:\n".($memory === [] ? '(none)' : implode("\n", $memory))],
             self::ASK_RECORDINGS => [self::ASK_RECORDINGS_PROMPT, 'About these passages',
                 'The passages that follow come from the transcripts of the person\'s own recordings, the best matches for the question.'],
-            default => [self::ASK, 'Brief and memory', "Brief of {$name}:\n".json_encode($brief, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR)
+            default => [$ends(self::ASK), 'Brief and memory', "Brief of {$name}:\n".json_encode($brief, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR)
                 ."\n\nMemory:\n".($memory === [] ? '(empty)' : implode("\n", $memory))],
         };
         // Every document cites (all or none): the context first, then one document per passage, a block per line.
@@ -368,9 +388,9 @@ class ClaudeClientAi implements ClientAi
                 fn () => $this->client($key)->beta->messages->create(...$arguments),
                 'client_'.$purpose, 'claude', $model, self::price($model, $input), $input, $arguments['maxTokens'],
             );
-        } catch (AnthropicException $e) {
+        } catch (AnthropicException|JsonException $e) {
             // The provider's own words (its JSON, its host) go to the log for the operator; the note, the brief or the
-            // file says this in plain words (since v1.8.1, D-129).
+            // file says this in plain words (since v1.8.1, D-129). An answer cut on the way is a JsonException.
             Log::warning('Project AI request failed', ['error' => mb_substr($e->getMessage(), 0, 300)]);
 
             throw new RuntimeException(self::UNAVAILABLE, previous: $e);
@@ -402,6 +422,6 @@ class ClaudeClientAi implements ClientAi
 
     protected function client(string $key): Client
     {
-        return new Client(apiKey: $key);
+        return new Client(apiKey: $key, requestOptions: ['middleware' => [CompanyRoom::listener()]]);
     }
 }

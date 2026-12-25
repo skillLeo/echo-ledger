@@ -166,6 +166,22 @@ it('tells once even when the cache is emptied (a deploy) or two calls are counte
         ->and(app(ActivityFeed::class)->once($boss, 'assist_budget', 'assist_budget:'.$device->user_id.':'.now()->format('Y-m'), ActivityFeed::line('x'), ActivityFeed::line('y'), 'heroicon-o-chart-bar'))->toBeFalse();
 });
 
+it('tells everyone who is not told yet, also after somebody who is', function () {
+    [$boss, $billing, $counter] = budgetAlertStaff();
+    $device = assistPerson('pro');
+    $live = budgetAlertSession($device->user, $device->workspace_id);
+    budgetAlertSpend($this, $live, 'sug-1', 12.50);
+
+    // One of them lost the item (or joined the staff since), and the next call is counted.
+    budgetAlerts($billing)->sole()->delete();
+    Cache::flush();
+    budgetAlertSpend($this, $live, 'sug-2', 0.50);
+
+    foreach ([$boss, $billing, $counter] as $staff) {
+        expect(budgetAlerts($staff))->toHaveCount(1);
+    }
+});
+
 it('tells about a Free person too, on Free\'s own small budget', function () {
     [$boss] = budgetAlertStaff();
     $device = assistPerson('free');

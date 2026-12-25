@@ -1,0 +1,187 @@
+<!doctype html>
+<!-- A small made-up window for madadEveryScreen.test.mjs: right in English, Arabic and Urdu, and with one mistake built in when the address says
+     ?mistake=<name> (the list is MISTAKES below). Made-up words, not from any call. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Madad: a page with mistakes</title>
+    <style>
+      @font-face { font-family: Inter; src: url("../../src/assets/fonts/inter.ttf"); font-weight: 100 900; }
+      @font-face { font-family: "IBM Plex Sans Arabic"; src: url("../../src/assets/fonts/ibm-plex-sans-arabic-400.woff2"); unicode-range: U+0600-06FF, U+FB50-FDFF, U+FE70-FEFF; }
+      @font-face { font-family: half; src: url("../../src/assets/fonts/ibm-plex-sans-arabic-400.woff2"); unicode-range: U+0634; }
+      @font-face { font-family: "Noto Nastaliq Urdu"; src: url("../../src/assets/fonts/noto-nastaliq-urdu-arabic.woff2"); unicode-range: U+0600-06FF, U+FB50-FDFF, U+FE70-FEFF; }
+      * { box-sizing: border-box; margin: 0; }
+      html, body { height: 100%; }
+      body { font: 400 16px/1.5 Inter, "IBM Plex Sans Arabic"; background: #131316; color: #f2f2f4; overflow: hidden; }
+      html[lang="ur"] body { line-height: 1.8; }
+      [data-face="ur"] { font-family: Inter, "Noto Nastaliq Urdu"; line-height: 2.4; }
+      .mdx { height: 100%; padding: 16px; display: flex; flex-direction: column; gap: 12px; align-items: flex-start; }
+      .mdx-row { display: flex; gap: 12px; align-items: center; }
+      .mdx-quiet { color: #a6a6ae; }
+      .mdx-box { overflow: hidden; padding: 6px 8px; background: #1d1d21; border-radius: 8px; }
+      .mdx-lines { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; align-self: stretch; }
+      .mdx-over { position: absolute; inset-block-start: 60px; inset-inline-start: 60px; padding: 12px; background: #26262b; border: 1px solid #7a7a84; }
+      .mdx-log { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+      button { font: inherit; color: inherit; background: #2a2a30; border: 1px solid #7a7a84; border-radius: 8px; padding: 6px 12px; display: inline-flex; gap: 8px; align-items: center; }
+      button:focus-visible { outline: 2px solid #5fd3c4; outline-offset: 2px; }
+      svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; flex: none; }
+      .turns:dir(rtl) { transform: scaleX(-1); }
+      @keyframes slide { from { transform: translateX(0); } to { transform: translateX(20px); } }
+      @keyframes glow { from { opacity: 0.5; } to { opacity: 1; } }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script>
+      const asked = new URLSearchParams(location.search);
+      const lang = asked.get("lang") ?? "en";
+      const mistake = asked.get("mistake") ?? "";
+      const rtl = lang !== "en";
+      Object.assign(document.documentElement, { lang, dir: rtl ? "rtl" : "ltr" });
+      document.documentElement.style.colorScheme = "dark";
+      const T = {
+        en: { title: "The deal so far", price: "The website costs <bdi>5,000 SAR</bdi> with <bdi>James</bdi> until 5:20 PM.", again: "Hear it again", back: "Back", more: "More", say: "So it is five thousand. Is that right?" },
+        ar: { title: "الاتفاق حتى الآن", price: "تكلفة الموقع <bdi>5,000 SAR</bdi> مع <bdi>James Miller</bdi> حتى الساعة 5:20.", again: "اسمعه مرة أخرى", back: "رجوع", more: "المزيد", say: "إذن المبلغ خمسة آلاف. هل هذا صحيح؟" },
+        ur: { title: "اب تک کا معاہدہ", price: "ویب سائٹ کی قیمت <bdi>5,000 SAR</bdi> ہے، <bdi>James Miller</bdi> کے ساتھ، 5:20 بجے تک۔", again: "دوبارہ سنیں", back: "واپس", more: "مزید", say: "تو یہ پانچ ہزار ہے۔ کیا یہ ٹھیک ہے؟" },
+      }[lang];
+      document.getElementById("root").style.height = "100%";
+      document.getElementById("root").innerHTML = `
+        <main class="mdx">
+          <h1 id="title" style="font-size: 20px">${T.title}</h1>
+          <p id="price">${T.price}</p>
+          <p id="quote" lang="en" dir="ltr">Is that right, 50% first?</p>
+          <div id="box" class="mdx-box mdc-quote" lang="ur" dir="rtl" data-face="ur"><span>“چالیس فیصد، جی ہاں۔”</span></div>
+          <p id="mixed" class="mdx-quiet" lang="en" dir="ltr"><bdi lang="ar">“بعد المغرب”</bdi> is 5:10 PM in Riyadh today.</p>
+          <p id="quiet" class="mdx-quiet">${T.say}</p>
+          <div class="mdx-row">
+            <button id="play" type="button"><svg data-icon="play" viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 5v14l11.5-7z" /></svg>${T.again}</button>
+            <button id="back" type="button"><svg class="turns" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>${T.back}</button>
+            <button id="more" type="button" aria-expanded="false" aria-controls="over">${T.more}</button>
+          </div>
+          <div class="mdx-lines mdb-column">
+            <div class="mdw-line"><p id="line" class="mdw-big" lang="ur" dir="rtl" data-face="ur">ٹھیک ہے، شکریہ۔</p></div>
+            <div class="mdw-line" id="newest"><p class="mdw-big" lang="ar" dir="rtl">نعم، <span data-look="moving">هذا صحيح</span></p></div>
+          </div>
+          <div class="mdx-log" role="log"><p lang="ur" dir="rtl">ٹھیک ہے، شکریہ۔</p></div>
+        </main>`;
+      const $ = (id) => document.getElementById(id);
+      const over = () => $("over");
+      const close = () => { if (!over()) return; over().remove(); $("more").setAttribute("aria-expanded", "false"); $("more").focus(); };
+      $("more").addEventListener("click", () => {
+        if (over()) return close();
+        $("more").setAttribute("aria-expanded", "true");
+        $("root").firstElementChild.insertAdjacentHTML("beforeend", `<div id="over" class="mdx-over" role="dialog" aria-label="${T.more}"><button type="button">${T.back}</button></div>`);
+        over().firstElementChild.focus();
+      });
+      addEventListener("keydown", (e) => { if (e.key === "Escape" && mistake !== "esc") close(); });
+
+      // The page goes on below the window, as a board of many parts does; what stood under the title stands there.
+      const longPage = () => { Object.assign($("root").firstElementChild.style, { height: "auto" }); $("root").style.height = "auto"; $("price").insertAdjacentHTML("beforebegin", '<div style="height: 1200px; flex: none"></div>'); };
+      const onlySign = () => { $("back").lastChild.remove(); $("back").setAttribute("aria-label", T.back); };
+      const field = (pale) => { $("quiet").insertAdjacentHTML("afterend", `<input class="mdx-in" lang="${lang}" aria-label="${T.again}" placeholder="${T.again}" style="font: inherit; background: #1d1d21; color: #f2f2f4; border: 1px solid #7a7a84; padding: 6px"><style>.mdx-in::placeholder { color: ${pale}; opacity: 1; } .mdx-in:focus-visible { outline: 2px solid #5fd3c4; }</style>`); };
+
+      // Three of the same button: the Tab key stops at the newest, the arrow keys go on from there.
+      const column = (step) => {
+        $("price").insertAdjacentHTML("afterend", `<div class="mdx-row">${[1, 2, 3].map((n) => `<button type="button" class="mdx-again" tabindex="${n === 3 ? 0 : -1}">${T.again} ${n}</button>`).join("")}</div>`);
+        const all = [...document.querySelectorAll(".mdx-again")];
+        all.forEach((one, n) => one.addEventListener("keydown", ({ key }) => {
+          const to = all[n + ({ ArrowUp: -step, ArrowDown: step }[key] ?? all.length)];
+          if (!to) return;
+          for (const other of all) other.tabIndex = other === to ? 0 : -1;
+          to.focus();
+        }));
+      };
+      const note = (line) => line.insertAdjacentHTML("beforeend", '<span class="mdw-note" lang="ur" dir="rtl" data-face="ur"><span class="mdw-note-words">صاف ہے</span></span>');
+
+      const MISTAKES = {
+        "play-turned": () => { $("play").firstElementChild.style.transform = "scaleX(-1)"; },
+        "arrow-not-turned": () => { $("back").firstElementChild.classList.remove("turns"); },
+        "dots-cut": () => { Object.assign($("box").style, { lineHeight: "1.1", padding: "0 8px", height: "20px" }); },
+        "contrast-text": () => { $("quiet").style.color = "#72727a"; },
+        "contrast-sign": () => { $("play").firstElementChild.style.stroke = "#5a5a62"; },
+        "price-two-lines": () => { Object.assign($("price").style, { width: "88px" }); $("price").innerHTML = "5,000 SAR"; $("price").style.fontSize = "24px"; },
+        "price-turned": () => { $("price").innerHTML = $("price").innerHTML.replace("<bdi>5,000 SAR</bdi>", "<bdi>5,000</bdi> <bdi>SAR</bdi>"); },
+        "number-split": () => { $("price").innerHTML = $("price").innerHTML.replace("5,000 SAR", '<span style="position: relative; inset-inline-start: 0">5,</span><b style="position: relative; left: 60px">000</b> SAR'); },
+        "number-turned": () => { $("price").innerHTML = $("price").innerHTML.replace("5,000 SAR", '<bdo dir="rtl">5,000</bdo> SAR'); },
+        "number-parts-turned": () => { $("price").innerHTML = $("price").innerHTML.replace("<bdi>5,000 SAR</bdi>", '<span style="display: inline-flex"><span>5,</span><span>000</span></span> SAR'); },
+        "price-parts-turned": () => { $("price").innerHTML = $("price").innerHTML.replace("5,000 SAR", '<span dir="rtl" style="display: inline-flex; gap: 4px"><span>5,000</span><span>SAR</span></span>'); },
+        "price-with-something-inside": () => { $("price").innerHTML = $("price").innerHTML.replace("5,000 SAR", '5,000 <span style="margin-inline-start: 40px">SAR</span><i style="position: relative; inset-inline-end: 60px">!</i>'); },
+        "unit-written-first": () => { $("price").innerHTML = $("price").innerHTML.replace("5,000 SAR", "<span>SAR</span> <span>5,000</span>"); },
+        "sign-behind-number": () => { $("price").innerHTML = $("price").innerHTML.replace("<bdi>5,000 SAR</bdi>", "<bdi>$</bdi><bdi>5,000</bdi>"); },
+        "times-turned": () => { $("price").innerHTML = $("price").innerHTML.replace("5:20", "5:20–6:00"); },
+        "name-turned": () => { $("price").innerHTML = $("price").innerHTML.replace("James Miller", '<bdo dir="rtl">James Miller</bdo>'); },
+        "name-parts-turned": () => { $("price").innerHTML = $("price").innerHTML.replace("<bdi>James Miller</bdi>", "<bdi>James</bdi> <bdi>Miller</bdi>"); },
+        "sentence-turned": () => { $("quote").removeAttribute("dir"); $("quote").style.direction = "rtl"; },
+        "page-not-turned": () => { document.documentElement.dir = "ltr"; },
+        "urdu-in-arabic-face": () => { $("box").style.fontFamily = 'Inter, "IBM Plex Sans Arabic"'; },
+        "line-in-menu-face": () => { $("line").dataset.face = "ar"; },
+        "menu-in-line-face": () => { $("title").dataset.face = "ur"; },
+        "note-in-line-face": () => note($("newest")),
+        "urdu-in-two-faces": () => { $("line").style.fontFamily = 'Inter, half, "Noto Nastaliq Urdu"'; },
+        "system-letters": () => { $("title").style.fontFamily = "Courier"; },
+        "too-high": () => { document.body.style.overflow = "auto"; const far = document.createElement("i"); far.style.cssText = "position:absolute;top:2400px;width:1px;height:1px;opacity:0"; document.body.append(far); },
+        "sideways": () => { document.body.style.overflow = "auto"; $("title").style.width = "calc(100vw + 40px)"; $("title").style.flex = "none"; },
+        "cut-without-dots": () => { Object.assign($("title").style, { width: "60px", overflow: "hidden", whiteSpace: "nowrap" }); },
+        "lies-on": () => { $("quiet").style.marginTop = "-46px"; },
+        "lies-on-below-the-window": () => { longPage(); $("quiet").style.marginTop = "-46px"; },
+        "button-half-under-a-panel": () => { const b = $("back").getBoundingClientRect(); $("root").insertAdjacentHTML("beforeend", `<div class="mdx-cover" style="position: fixed; background: #26262b; left: ${b.x + b.width * 0.55}px; top: ${b.y - 4}px; width: ${b.width}px; height: ${b.height + 8}px"></div>`); },
+        "button-on-button": () => { Object.assign($("more").style, { position: "relative", insetInlineStart: "-60px" }); },
+        "picture-on-words": () => { const b = $("quiet").getBoundingClientRect(); $("root").insertAdjacentHTML("beforeend", `<svg class="mdx-round" viewBox="0 0 24 24" aria-hidden="true" style="position: fixed; fill: #7a7a84; stroke: none; width: 40px; height: 40px; left: ${b.x + 30}px; top: ${b.y - 8}px"><circle cx="12" cy="12" r="12" /></svg>`); },
+        "sign-cut": () => { onlySign(); Object.assign($("back").style, { width: "30px", overflow: "hidden", justifyContent: "flex-start", paddingInlineStart: "20px" }); },
+        "sign-out-of-the-window": () => { onlySign(); Object.assign($("back").style, { position: "fixed", top: "300px", right: "-24px" }); },
+        "contrast-on-a-gradient": () => { Object.assign($("quiet").style, { background: "linear-gradient(#131316, #131316)", color: "#72727a" }); },
+        "contrast-at-one-end": () => { $("quiet").style.background = "linear-gradient(to right, #131316, #6f6f78)"; },
+        "contrast-on-a-ground-before-it": () => { document.head.insertAdjacentHTML("beforeend", '<style>.mdx { isolation: isolate; } #quiet { position: relative; color: #7e7e88; } #quiet::before { content: ""; position: absolute; inset: 0; z-index: -1; background: #3c3c44; }</style>'); },
+        "contrast-empty-field": () => { field("#4a4a52"); },
+        "newest-cut": () => { $("newest").style.marginBottom = "-24px"; },
+        "tab-misses": () => { $("back").tabIndex = -1; },
+        "arrows-miss-one": () => column(2),
+        "focus-not-seen": () => { $("back").style.outline = "none"; },
+        "focus-in-the-colour-of-the-page": () => { document.head.insertAdjacentHTML("beforeend", "<style>#back:focus-visible { outline: 2px solid #131316; }</style>"); },
+        "focus-is-a-shadow-that-was-there": () => { document.head.insertAdjacentHTML("beforeend", "<style>#back { box-shadow: 0 1px 2px #000; } #back:focus-visible { outline: none; }</style>"); },
+        "focus-hardly-seen": () => { document.head.insertAdjacentHTML("beforeend", "<style>#back:focus-visible { outline: 2px solid #4a4a52; }</style>"); },
+        "esc": () => {},
+        "moves": () => { $("title").style.animation = "slide 1s infinite alternate"; },
+        "told-too-early": () => { document.querySelector("[role=log]").innerHTML = '<p lang="ar" dir="rtl">نعم، هذا صحيح</p>'; },
+        "only-a-sign": () => { $("play").lastChild.remove(); $("play").insertAdjacentText("beforeend", "▷"); },
+        "name-in-english": () => { $("back").setAttribute("aria-label", "Hear it"); $("back").lastChild.remove(); },
+        "arabic-in-urdu": () => { $("more").textContent = "استمع"; },
+        "wrong-voice": () => { $("quote").lang = "ur"; },
+        "name-is-another": () => { $("play").setAttribute("aria-label", "Something else"); },
+        "no-name": () => { $("play").lastChild.remove(); },
+      };
+      // What looks like a mistake and is none: these give nothing.
+      const HARMLESS = {
+        "window-turns-itself": () => { Object.assign($("root").firstElementChild, { lang, dir: rtl ? "rtl" : "ltr" }); Object.assign(document.documentElement, rtl ? { lang: "en", dir: "ltr" } : { lang: "ar", dir: "rtl" }); },
+        "cut-by-the-page-around": () => { $("root").insertAdjacentHTML("beforeend", `<div role="complementary" aria-label="${T.back}" style="position: fixed; inset: auto 0 0; height: 12px; overflow: hidden"><p class="mdx-quiet">${T.back}</p></div>`); },
+        "hidden-field-below-a-window-that-never-scrolls": () => { document.body.style.overflow = "hidden"; const far = document.createElement("i"); far.style.cssText = "position:absolute;top:2400px;width:1px;height:1px;opacity:0"; document.body.append(far); },
+        // The sentence that is sent to everybody or said aloud, in the language of the others.
+        "said-to-everybody": () => { $("box").className = "mdx-box mdy-say"; $("box").textContent = "میں ایک اسسٹنٹ استعمال کرتا ہوں۔"; },
+        "proof-is-a-date": () => { $("box").innerHTML = "<span>آج کی کال</span>"; $("box").dataset.face = "ar"; },
+        // A page may mark its own parts with the names this tool would like to use.
+        "words-of-its-own": () => { for (const id of ["box", "play"]) $(id).dataset.words = "one two"; },
+        "closes-when-left": () => { $("more").click(); over().insertAdjacentHTML("beforeend", `<button type="button">${T.again}</button>`); over().lastElementChild.focus(); addEventListener("focusin", (e) => { if (over() && !over().contains(e.target)) { over().remove(); $("more").setAttribute("aria-expanded", "false"); } }); },
+        "card-shows-it": () => { const row = $("play").parentElement; const own = $("play"); for (let i = 0; i < 3; i++) { const box = document.createElement("div"); own.replaceWith(box); box.append(own); } $("play").style.outline = "none"; row.style.border = "1px solid transparent"; $("play").addEventListener("focus", () => { row.style.borderColor = "#3fb8af"; }); $("play").addEventListener("blur", () => { row.style.borderColor = "transparent"; }); },
+        "words-at-the-windows-edge": () => { longPage(); $("price").insertAdjacentHTML("beforebegin", `<p class="mdx-quiet" style="position: absolute; top: ${innerHeight - 12}px">${T.back}</p>`); },
+        "two-people-side-by-side": () => { $("price").insertAdjacentHTML("afterend", '<div class="mdx-row"><span>5</span><span>20</span><bdi>James</bdi><bdi>Sara</bdi></div>'); },
+        "two-full-names": () => { $("price").insertAdjacentHTML("afterend", '<p><bdi>Omar Ali</bdi> <bdi>James Miller</bdi></p>'); },
+        "price-in-arabic-digits": () => { $("price").insertAdjacentHTML("afterend", '<p lang="ar" dir="rtl">السعر <bdi>٥٬٠٠٠ ريال</bdi></p>'); },
+        "wave-under-a-word": () => { $("line").style.background = "linear-gradient(#ff8f8f, #ff8f8f) left bottom / 44px 4px repeat-x"; },
+        "teal-card": () => { $("quiet").style.background = "linear-gradient(rgba(95, 211, 196, .12), rgba(95, 211, 196, .12)) #1d1d21"; },
+        "field-with-words": () => { field("#a6a6ae"); },
+        "opened-over-a-button": () => { $("more").click(); const b = $("back").getBoundingClientRect(); Object.assign(over().style, { position: "fixed", inset: "auto", left: `${b.x + b.width / 2}px`, top: `${b.y}px`, height: `${b.height}px`, padding: "0 12px", zIndex: 2 }); },
+        "a-name-of-three-words": () => { if (lang === "en") $("quote").innerHTML = "<bdi>عبدالرحمن بن عبدالعزيز</bdi> 50%"; },
+        "a-ring-of-shadow": () => { document.head.insertAdjacentHTML("beforeend", "<style>#back:focus-visible { outline: none; box-shadow: 0 0 0 2px #5fd3c4; }</style>"); },
+        "busy": () => { $("back").setAttribute("aria-busy", "true"); $("back").style.opacity = ".35"; },
+        "arrows-go-on": () => column(1),
+        "note-under-an-urdu-line": () => note($("line").parentElement),
+        "said-or-own": () => { $("line").className = "mdx-line"; $("line").dataset.face = "ar"; },
+      };
+      // A change of strength is no movement, so it is on the clean page.
+      $("quote").style.animation = "glow 1s infinite alternate";
+      (MISTAKES[mistake] ?? HARMLESS[mistake])?.();
+      window.mistakes = Object.keys(MISTAKES);
+      window.harmless = Object.keys(HARMLESS);
+    </script>
+  </body>
+</html>

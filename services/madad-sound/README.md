@@ -20,6 +20,10 @@ One binary message holds 100 ms of one side.
   recorder filled in included. So each message starts exactly where the one before it ended. Any other start means that
   a piece is missing.
 - A message that is cut or broken is refused as a whole.
+- **A line that is older than the 90 seconds** is handed over once more, for one job to listen again
+  (services/assist-relay/PROTOCOL.md, "An older line"). Its messages are the same with 0x10 more in byte 0: 0x11 = Opus,
+  0x12 = plain samples. `write_piece` and `read_piece` are for them. `read` refuses them and `read_piece` refuses all others,
+  so an older relay can never take one for the sound that runs. data/piece-opus.hex is one of them.
 
 Example, "them" from 61.9 s, two (much too small) Opus packets:
 
@@ -32,6 +36,7 @@ Example, "them" from 61.9 s, two (much too small) Opus packets:
 ```
 Encoder::encode   20 ms of samples      -> one packet          one encoder for each side
 frame::write      up to 5 packets       -> one message
+Line              what an app records   -> its messages        does the two above, one for each side
 frame::read       one message           -> the same, checked
 Ring::push        keeps the last 90 seconds of both sides
 Ring::cut         a line and its margins -> a clip, or the reason why there is none
@@ -67,6 +72,7 @@ should.
 
 - Sound is only ever in a `Sound`. It cannot be printed, cloned or serialized, and it is zero in memory once dropped.
 - An error says what is wrong with a message, never what was in it.
+- `Loudness` says how loud each packet is, one number for 20 ms, and keeps the samples to itself.
 - The state of the Opus library lies in memory of this crate, which is zero once dropped. While the library packs or
   unpacks a packet it also makes working copies of those 20 ms and the 20 ms before, and frees them without zeros. The
   relay wipes every freed block for that reason (card MA-04b).

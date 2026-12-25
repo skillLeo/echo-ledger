@@ -10,6 +10,7 @@ use serde_json::json;
 use super::models::*;
 use super::pinning::build_http_client;
 use crate::error::{AppError, AppResult};
+use crate::madad::share_card::{Link, Page, Saved};
 use crate::storage::{FreeUp, FreeUpRequest, StorageAddons, StorageSpace};
 
 /// Ids per `POST` / `DELETE /api/sessions/opened` request (contract 2.0.0-y: 1 to 200).
@@ -1203,6 +1204,86 @@ impl ApiClient {
         Self::parse(resp).await
     }
 
+    /// `POST /api/madad/calls/{session}/ear1` (docs/MADAD_API.md): the live streams of the call `session`, which translate
+    /// what they hear ([`call_ear_body`]). The answer is `POST /api/stt/token`'s; one without a stream is an error too, so
+    /// whoever asks always goes on with [`Self::stt_token_with`]: a call never waits for its translation.
+    pub async fn call_ear(&self, session: &str, sides: &[(&str, EarSide)], file_id: Option<&str>) -> AppResult<SttTokenResponse> {
+        let body = call_ear_body(sides, file_id);
+        let resp = self.authed(self.http.post(self.url(&format!("madad/calls/{session}/ear1"))))?.json(&body).send().await?;
+        let token: SttTokenResponse = Self::parse(resp).await?;
+        if token.mode != "cloud" || token.grants.is_empty() {
+            return Err(AppError::msg("No translated streams were returned."));
+        }
+        Ok(token)
+    }
+
+    /// `GET /api/madad/calls/{recording}/after` (docs/MADAD_API.md, MM-04a): what a call left. `recording` is its session, or
+    /// the `client_ref` of a call that was only read.
+    pub async fn call_after(&self, recording: &str) -> AppResult<serde_json::Value> {
+        let resp = self.authed(self.http.get(self.url(&format!("madad/calls/{recording}/after"))))?.send().await?;
+        Self::parse(resp).await
+    }
+
+    /// `POST /api/madad/facts/{fact}/answer`: Right, Fix or Not important; the fact as it stands then.
+    pub async fn answer_fact(&self, fact: &str, answer: &serde_json::Value) -> AppResult<serde_json::Value> {
+        let resp = self.authed(self.http.post(self.url(&format!("madad/facts/{fact}/answer"))))?.json(answer).send().await?;
+        Self::parse(resp).await
+    }
+
+    /// `GET /api/madad/projects/{project}/before` (MM-05): what a file knows, for the page before a call.
+    pub async fn file_before(&self, file: &str) -> AppResult<serde_json::Value> {
+        let resp = self.authed(self.http.get(self.url(&format!("madad/projects/{file}/before"))))?.send().await?;
+        Self::parse(resp).await
+    }
+
+    /// `GET /api/madad/projects/{project}/where`: where the person of a file is, or the question for it.
+    pub async fn file_where(&self, file: &str) -> AppResult<serde_json::Value> {
+        let resp = self.authed(self.http.get(self.url(&format!("madad/projects/{file}/where"))))?.send().await?;
+        Self::parse(resp).await
+    }
+
+    /// `PUT /api/madad/projects/{project}/where`: `country` with or without `city`, or `country: null` for Skip.
+    pub async fn set_file_where(&self, file: &str, place: &serde_json::Value) -> AppResult<serde_json::Value> {
+        let resp = self.authed(self.http.put(self.url(&format!("madad/projects/{file}/where"))))?.json(place).send().await?;
+        Self::parse(resp).await
+    }
+
+    /// `POST /api/madad/calls/who` (MM-16b): who may be on the call, by its `app`, `name` and `number`. A question, never an
+    /// answer; a POST, so neither stands in an address.
+    pub async fn who_may_be_on_the_call(&self, known: &serde_json::Value) -> AppResult<serde_json::Value> {
+        let resp = self.authed(self.http.post(self.url("madad/calls/who")))?.json(known).send().await?;
+        Self::parse(resp).await
+    }
+
+    /// `GET /api/madad/calls/{session}/agreement` (docs/MADAD_API.md): which saved agreement is the one of this call. None
+    /// while there is none.
+    pub async fn agreement_of_call(&self, session: &str) -> AppResult<Option<Saved>> {
+        let resp = self.authed(self.http.get(self.url(&format!("madad/calls/{session}/agreement"))))?.send().await?;
+        if resp.status().as_u16() == 404 {
+            return Ok(None);
+        }
+        Ok(Some(Self::parse::<Data<Saved>>(resp).await?.data))
+    }
+
+    /// `GET /api/madad/agreements/{agreement}/links`: whether its client's page opens, and what came back from there.
+    pub async fn agreement_page(&self, agreement: &str) -> AppResult<Page> {
+        let resp = self.authed(self.http.get(self.url(&format!("madad/agreements/{agreement}/links"))))?.send().await?;
+        Ok(Self::parse::<Data<Page>>(resp).await?.data)
+    }
+
+    /// `POST /api/madad/agreements/{agreement}/links`: this version is sent from now on, with a new address. The same `press`
+    /// gets the same address again for 15 minutes.
+    pub async fn agreement_link(&self, agreement: &str, press: &str) -> AppResult<Link> {
+        let resp = self.authed(self.http.post(self.url(&format!("madad/agreements/{agreement}/links"))))?.json(&json!({ "client_ref": press })).send().await?;
+        Ok(Self::parse::<Data<Link>>(resp).await?.data)
+    }
+
+    /// `DELETE /api/madad/agreements/{agreement}/links`: none of its links opens from now on.
+    pub async fn agreement_take_back(&self, agreement: &str) -> AppResult<()> {
+        let resp = self.authed(self.http.delete(self.url(&format!("madad/agreements/{agreement}/links"))))?.send().await?;
+        Self::ok_empty(resp).await
+    }
+
     /// `POST /api/v1/stt/refusals`: the kind of a provider's refusal (`no_credit`, `bad_key`, `too_many`, `other`) and the
     /// feature it hit (`captions`, `assist`, `dictation`; never Live Translate, which runs on Soniox), for the admin's
     /// view; `204`. Never the provider's words. A report the server turns down is dropped quietly, never sent again: a
@@ -1220,6 +1301,22 @@ impl ApiClient {
     /// `POST /api/v1/ai-feedback`: thumbs up or down, or a report, on an AI answer (`crate::ai_feedback`); `201 {"id"}`.
     pub async fn ai_feedback(&self, report: &crate::ai_feedback::AiFeedback) -> AppResult<serde_json::Value> {
         let resp = self.authed(self.http.post(self.url(AI_FEEDBACK)))?.json(report).send().await?;
+        Self::parse(resp).await
+    }
+
+    /// One address of People & projects (docs/MADAD_API.md); [`crate::people`] makes the path after `madad/` and the body.
+    /// An answer without a body (`204`) is `null`.
+    pub async fn people(&self, method: reqwest::Method, path: &str, body: Option<&serde_json::Value>) -> AppResult<serde_json::Value> {
+        let request = self.authed(self.http.request(method, self.url(&format!("madad/{path}"))))?;
+        let resp = match body {
+            Some(body) => request.json(body),
+            None => request,
+        }
+        .send()
+        .await?;
+        if resp.status() == reqwest::StatusCode::NO_CONTENT {
+            return Ok(serde_json::Value::Null);
+        }
         Self::parse(resp).await
     }
 
@@ -2708,6 +2805,39 @@ pub fn stt_token_body(use_case: &str, channels: &[&str], client_id: Option<&str>
     }
     if fallback {
         body["fallback"] = json!("soniox");
+    }
+    body
+}
+
+/// One side of a call, as its translated stream is asked for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EarSide {
+    /// What this side speaks. None: nobody knows yet, and the engine listens for all of ours.
+    pub language: Option<String>,
+    /// The person picked that language. Never true of one that was guessed: the engine then loses words in another.
+    pub chosen: bool,
+    /// What it is translated into: `ar`, `ur` or `en`.
+    pub into: String,
+}
+
+/// An answer that stands under `data`.
+#[derive(serde::Deserialize)]
+struct Data<T> {
+    data: T,
+}
+
+/// `POST /api/madad/calls/{session}/ear1`'s body (pure): each side under its name in [`stt_token_body`] (`me`, `client`),
+/// the project of the call, 16 kHz, and `reports_all: true` as there.
+pub fn call_ear_body(sides: &[(&str, EarSide)], file_id: Option<&str>) -> serde_json::Value {
+    let mut body = json!({ "sides": {}, "sample_rate": 16000, "reports_all": true });
+    for (name, side) in sides {
+        body["sides"][*name] = json!({ "language": side.language, "into": side.into });
+        if side.chosen && side.language.is_some() {
+            body["sides"][*name]["chosen"] = json!(true);
+        }
+    }
+    if let Some(id) = file_id {
+        body["file_id"] = json!(id);
     }
     body
 }

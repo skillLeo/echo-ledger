@@ -2,8 +2,8 @@
 // · Merge with ›) and selected words' (Copy · Copy with time | Play from here | Select all; on a Mac the system's own
 // text menu), from actions.json.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
-import { callsOf, flushAsync, resetTauriMock, respond } from "../../test/tauri";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { callsOf, flushAsync, resetTauriMock, respond, respondWith } from "../../test/tauri";
 import { makeItem, makeTranscript } from "../../test/fixtures";
 import { LibraryV2 } from "./LibraryV2";
 import { checkMenu } from "../actions/registry";
@@ -54,6 +54,27 @@ describe("the recording page's right-click menus (UX-22)", () => {
     fireEvent.click(within(screen.getByRole("menu", { name: "Merge with" })).getByRole("menuitem", { name: "Me" }));
     await act(flushAsync);
     expect(callsOf("speakers_rename")).toEqual([{ sessionId: "bilal", names: { Client: "Me" }, rememberForClient: false }]);
+  });
+
+  it("Merge with sends only the one speaker, with the other's name, and waits until the names are read (BW-123)", async () => {
+    let answer: (detail: unknown) => void = () => undefined;
+    respondWith("session_detail", () => new Promise((resolve) => { answer = resolve; }));
+    respond("speakers_rename", { speaker_names: { Client: "Sana", Me: "Sana" } });
+    cleanup();
+    render(<LibraryV2 openRequest={{ id: "bilal", seq: 2 }} />);
+    await act(flushAsync);
+    const menuOf = (label: string) => {
+      fireEvent.contextMenu(line("Hi Sam, thanks for calling back.").querySelector(".el-segment__speaker") as HTMLElement, { clientX: 30, clientY: 40 });
+      return screen.getByRole("menu", { name: label });
+    };
+    expect(words(menuOf("Client"))).toEqual(["Rename speaker…"]);
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    answer({ playback_url: null, speaker_names: { Client: "Omar", Me: "Sana" } });
+    await act(flushAsync);
+    fireEvent.click(within(menuOf("Omar")).getByRole("menuitem", { name: "Merge with" }));
+    fireEvent.click(within(screen.getByRole("menu", { name: "Merge with" })).getByRole("menuitem", { name: "Sana" }));
+    await act(flushAsync);
+    expect(callsOf("speakers_rename")).toEqual([{ sessionId: "bilal", names: { Client: "Sana" }, rememberForClient: false }]);
   });
 
   it("selected words: Copy · Copy with time | Play from here | Select all (Ask about this waits); on a Mac the system's own menu", async () => {

@@ -1155,6 +1155,34 @@ class RecordingPageTest : ScreenTest() {
     }
 
     @Test
+    fun aTranslatedAmountToCheckIsMarkedOnThePageAndInTheCopy() {
+        withViews()
+        server.on(
+            "GET",
+            "/api/transcripts/.+/views",
+            FakeServer.json(
+                200,
+                """{"status":"ready","available":["roman","english"],"roman":["Hello ji.","Shukriya."],
+                   "english":["Hello.","The price is 50,000 rupees"],
+                   "check":{"english":{"1":[{"kind":"amount","heard":"پندرہ ہزار روپے","shown":"50,000 rupees","at":[13,26]}]}}}"""
+            )
+        )
+        val mark = "Check amount: \u2068پندرہ ہزار روپے\u2069"
+        open()
+        awaitText("Hi, thanks for calling.")
+        press("Script: Original")
+        press("English")
+        awaitText(mark)
+        press("Copy text without timestamps")
+        pumpUntil("copied with the mark") { clipboard()?.contains("The price is 50,000 rupees [$mark]") == true }
+        // Another view of the same recording has nothing to check.
+        press("Script: English")
+        press("Roman Urdu")
+        awaitText("Shukriya.")
+        compose.onAllNodesWithText("Check amount", substring = true).assertCountEquals(0)
+    }
+
+    @Test
     fun findCountsTheMatchingLinesAndStepsThroughThem() {
         open()
         awaitText("Hi, thanks for calling.")
@@ -1243,6 +1271,28 @@ class RecordingPageTest : ScreenTest() {
         awaitText("The older words.")
         press("Current")
         awaitText("Hi, thanks for calling.")
+    }
+
+    /** Both versions open in Roman Urdu: each shows its own, never the lines of the other one. */
+    @Test
+    fun eachVersionShowsItsOwnRomanUrdu() {
+        val old = "01JTRANSCRIPT0000000000OLD"
+        for ((id, line) in listOf(ServerFixtures.TRANSCRIPT_ID to "Shukriya call karne ka.", old to "Purane alfaaz.")) {
+            val json = ServerFixtures.transcript().replace(ServerFixtures.TRANSCRIPT_ID, id).trimEnd().removeSuffix("}") +
+                ""","views":{"available":["roman"],"status":"ready","default":"roman"}}"""
+            server.on("GET", "/api/transcripts/$id", FakeServer.json(200, json))
+            val roman = """{"status":"ready","available":["roman"],"roman":["Hello ji.","$line"],"english":null}"""
+            server.on("GET", "/api/transcripts/$id/views", FakeServer.json(200, roman))
+        }
+        val both = item().transcript!!.copy(alternateTranscriptId = old, alternateStatus = "completed", alternateLanguage = "ur")
+        open(item().copy(transcript = both))
+        awaitText("Shukriya call karne ka.")
+        press("Previous (Urdu)")
+        awaitText("Purane alfaaz.")
+        compose.onAllNodesWithText("Shukriya call karne ka.").assertCountEquals(0)
+        press("Current")
+        awaitText("Shukriya call karne ka.")
+        compose.onAllNodesWithText("Purane alfaaz.").assertCountEquals(0)
     }
 
     @Test

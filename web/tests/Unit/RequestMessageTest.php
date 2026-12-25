@@ -55,6 +55,14 @@ describe('what the server never keeps', function () {
             .'<table><tbody><tr><td colspan="2">d</td></tr></tbody></table>');
     });
 
+    it('keeps a run of white space as one space, and leaves no-break spaces, tags and link addresses as they are', function () {
+        $clean = $this->message->clean("<p dir=\"rtl\">a   b<br>\r\n\t c</p>\n\n<p>d&nbsp;&nbsp;e</p><p><a href=\"https://e.test/x%20%20y\">f  g</a></p>");
+
+        expect($clean)->toBe('<p dir="rtl">a b<br> c</p> <p>d&nbsp;&nbsp;e</p><p><a href="https://e.test/x%20%20y" rel="noopener nofollow" target="_blank">f g</a></p>')
+            ->and($this->message->shown($clean))->toBe($clean)
+            ->and($this->message->length($clean))->toBe($this->message->length(str_replace(' ', '    ', '<p>a b<br> c</p> <p>d&nbsp;&nbsp;e</p><p>f g</p>')));
+    });
+
     it('takes out the characters that make text read as something else, written out or as references', function (string $html) {
         expect($this->message->clean($html))->toBe('<p>invoicefdp.exe</p>');
     })->with([
@@ -90,6 +98,26 @@ describe('what the server keeps', function () {
     it('keeps Urdu right to left', function () {
         expect($this->message->clean('<p dir="rtl">آپ کی فائلیں</p>'))->toBe('<p dir="rtl">آپ کی فائلیں</p>');
     });
+
+    it('puts the numbers of a list, the columns of a table and the bar of a quote on the side their words begin', function (string $sent, string $kept) {
+        $clean = $this->message->clean($sent);
+
+        expect($clean)->toBe($kept)
+            // The same when it is stored and cleaned again to be shown.
+            ->and($this->message->shown($clean))->toBe($kept)
+            ->and($this->message->plainText($clean))->toBe($this->message->plainText($sent));
+    })->with([
+        'a list in Urdu, as the page\'s editor sends it: every item on its side, also one that begins in English' => [
+            '<ol><li dir="auto"><p dir="auto">پہلا کام</p></li><li dir="auto"><p dir="auto">Homepage کا متن</p></li><li dir="auto"><p dir="auto">Logo.</p></li></ol>',
+            '<ol dir="rtl"><li dir="rtl"><p dir="rtl">پہلا کام</p></li><li dir="rtl"><p dir="rtl">Homepage کا متن</p></li><li dir="rtl"><p dir="auto">Logo.</p></li></ol>'],
+        'a number and a sign before the first letter' => ['<ul><li>12. - کپڑا</li></ul>', '<ul dir="rtl"><li dir="rtl">12. - کپڑا</li></ul>'],
+        'a list in English with an Urdu one in it' => ['<ul><li>Colours<ul><li>نیلا</li></ul></li></ul>', '<ul><li>Colours<ul dir="rtl"><li dir="rtl">نیلا</li></ul></li></ul>'],
+        'a list in Urdu with an English one in it' => ['<ul><li>رنگ<ul><li>Blue</li></ul></li></ul>', '<ul dir="rtl"><li dir="rtl">رنگ<ul dir="rtl"><li dir="rtl">Blue</li></ul></li></ul>'],
+        'a list in English with an item in Urdu' => ['<ul><li dir="auto"><p dir="auto">Blue</p></li><li dir="auto"><p dir="auto">نیلا</p></li></ul>', '<ul><li dir="auto"><p dir="auto">Blue</p></li><li dir="auto"><p dir="auto">نیلا</p></li></ul>'],
+        'a table and a quote in Arabic' => ['<table><tbody><tr><td dir="auto"><p dir="auto">السعر</p></td><td dir="auto"><p dir="auto">4,500</p></td></tr></tbody></table><blockquote dir="auto"><p dir="auto">نعم</p></blockquote>',
+            '<table dir="rtl"><tbody><tr><td dir="rtl"><p dir="rtl">السعر</p></td><td dir="rtl"><p dir="auto">4,500</p></td></tr></tbody></table><blockquote dir="rtl"><p dir="rtl">نعم</p></blockquote>'],
+        'English and numbers stay as they are' => ['<ol><li dir="auto"><p dir="auto">First</p></li></ol><ul><li>1</li></ul>', '<ol><li dir="auto"><p dir="auto">First</p></li></ol><ul><li>1</li></ul>'],
+    ]);
 
     it('keeps a pasted page\'s headings and lines in the editor\'s shapes', function () {
         $pasted = '<h1>Title</h1><div>line one</div><div>line two</div><section><div><p>in a box</p></div></section><h5>Note</h5>'

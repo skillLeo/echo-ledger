@@ -15,6 +15,12 @@ object AfterCallCheck {
         !recording && helperReady && !alreadyTried && nowMs - callStartedAtMs >= BACKUP_AFTER_MS
 
     /**
+     * The id the backup start records under: the [seen] call's own while no recording has [begun] under it (its journal
+     * entry is then this one's), else a new one, whatever ended the first: a second recording never replaces a saved one.
+     */
+    fun backupId(seen: String, begun: Set<String>): String = if (seen in begun) java.util.UUID.randomUUID().toString() else seen
+
+    /**
      * Why only your voice was recorded, or null when both sides were heard (or the call was one track by design, or
      * nothing was heard at all: that is the "no sound" case). [helperReason]: what the helper said during the call.
      */

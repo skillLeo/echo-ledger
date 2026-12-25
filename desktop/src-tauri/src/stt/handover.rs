@@ -54,7 +54,14 @@ impl Timeline {
         *lock(&self.0)
     }
 
-    fn set(&self, base_ms: u64, start: Instant) {
+    /// Its first audio comes now, the recording's at `base_ms`: later than when the stream was asked for.
+    pub fn begins_at(&self, base_ms: u64) {
+        self.set(base_ms, Instant::now());
+    }
+
+    /// From here on (before the first word): what a run that takes over gets when the audio moves, and one that gets kept
+    /// sound first (`kept`).
+    pub fn set(&self, base_ms: u64, start: Instant) {
         *lock(&self.0) = (base_ms, start);
     }
 }

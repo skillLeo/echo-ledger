@@ -441,10 +441,11 @@ it('answers on the answer route in the mode asked while its worst case fits, wit
     // No Light line (CA-A10) here: the budget's last cents are the mode's to decide.
     config(['assist.light_from' => 1.0]);
     [$api, $id] = httpSession($this, 'business', ['mode' => 'deep']);
-    // A document of about 15,000 tokens: an answer's worst case on Haiku is about a cent. Nine cents are left: just
-    // what Deep needs (one answer and a Go deeper at their worst, as the relay prices a mode), not after the answer.
+    // A document of about 15,000 tokens: an answer's worst case on Haiku is about a cent. Twelve cents are left: just
+    // what Deep needs (one answer and a Go deeper at their worst, its cache kept for an hour and on the dearest model
+    // that may go on after a declined answer, as the relay prices a mode), not after the answer.
     assistLive($api, $id, ['type' => 'context_update', 'documents' => [['id' => 'cv', 'title' => 'CV', 'text' => str_repeat('Payments platform engineer. ', 2200)]]]);
-    assistSpend($id, 59.91);
+    assistSpend($id, 59.88);
 
     $events = assistLive($api, $id, ASSIST_QUESTION);
 
@@ -515,8 +516,8 @@ it('reserves the worst case for Urdu: every character of it a token', function (
 
     // Every byte of Urdu is a token at worst (an Urdu letter is two UTF-8 bytes: about 180,000 tokens here with the tenth
     // on top, billed on the long-context card above its threshold), where the same length of English is about a third
-    // of the characters (two cents).
-    expect($reserved[0])->toBe(0.02)->and($reserved[1])->toBe(0.15);
+    // of the characters (two cents). The backup model's share is in both: 0.33 a million tokens at Groq.
+    expect($reserved[0])->toBe(0.02)->and($reserved[1])->toBe(0.19);
 });
 
 it('keeps an all-Urdu context under its reservation, even if every byte were a token', function () {

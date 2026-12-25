@@ -399,12 +399,19 @@ describe("what did I miss", () => {
     ]);
   });
 
-  it("shows the newest point where there is one line, and nothing when there is no point", () => {
-    const { container, rerender } = render(<SayCard say={missed} lang="ar" row />);
-    expect(container).toHaveTextContent(missed.points[2].text);
-    expect(container).not.toHaveTextContent(missed.points[0].text);
-    rerender(<SayCard say={{ ...missed, points: [] }} lang="ar" />);
+  it("shows only its title where there is one line, never a point without who said it, and nothing when there is no point", () => {
+    const { container, rerender } = render(<SayCard say={missed} lang="ar" name="James" row />);
+    expect(plain(container.textContent)).toBe(word("phone.missed", "ar"));
+    rerender(<SayCard say={{ ...missed, points: [] }} lang="ar" row />);
     expect(container).toBeEmptyDOMElement();
+  });
+
+  it("names the other side also while nobody knows their name", () => {
+    for (const [lang, line_id, says] of [["ar", "them-236", "قالها الطرف الآخر"], ["en", "them-236", "The other side said"], ["ur", "me-128", "آپ نے کہا"]] as const) {
+      const { container, unmount } = render(<SayCard say={{ ...missed, points: [{ line_id, text: "OK" }] }} lang={lang} />);
+      expect(plain(container.querySelector(".mdc-point .mdc-small")?.textContent)).toBe(says);
+      unmount();
+    }
   });
 
   it("never shows more than three", () => {

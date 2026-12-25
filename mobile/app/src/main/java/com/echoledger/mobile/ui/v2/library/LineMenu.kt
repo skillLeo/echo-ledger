@@ -16,8 +16,10 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import com.echoledger.mobile.R
+import com.echoledger.mobile.core.ViewChecks
 import com.echoledger.mobile.data.LearnOfferDto
 import com.echoledger.mobile.data.SegmentDto
+import com.echoledger.mobile.data.ViewCheckDto
 import com.echoledger.mobile.ui.v2.components.EchoBanner
 import com.echoledger.mobile.ui.v2.components.EchoBannerKind
 import com.echoledger.mobile.ui.v2.components.EchoBottomSheet
@@ -43,10 +45,21 @@ object LineMenu {
         return first..last
     }
 
-    /** "Ali: …" with the turn's words in the view shown ([shown], else the lines as said), one paragraph. */
-    fun turnText(segments: List<SegmentDto>, shown: List<String?>?, index: Int, speaker: String): String {
-        val words = turnOf(segments, index).map { i -> shown?.getOrNull(i) ?: segments[i].text }.filter { it.isNotBlank() }
-        return "$speaker: ${words.joinToString(" ") { it.trim() }}"
+    /**
+     * "Ali: …" with the turn's words in the view shown ([shown], else the lines as said), one paragraph; a line with
+     * something to check ([checks]) says so behind it.
+     */
+    fun turnText(
+        segments: List<SegmentDto>,
+        shown: List<String?>?,
+        index: Int,
+        speaker: String,
+        checks: Map<Int, List<ViewCheckDto>> = emptyMap()
+    ): String {
+        val words = turnOf(segments, index)
+            .map { i -> (shown?.getOrNull(i) ?: segments[i].text).trim() to ViewChecks.plain(checks[i].orEmpty()) }
+            .filter { (line, _) -> line.isNotEmpty() }
+        return "$speaker: ${words.joinToString(" ") { (line, check) -> line + check }}"
     }
 }
 

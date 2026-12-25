@@ -5,6 +5,8 @@
 use unicode_general_category::{GeneralCategory as G, get_general_category};
 use unicode_normalization::UnicodeNormalization;
 
+use crate::data::{Usual, as_heard};
+
 /// Marks and invisible controls the reader leaves out (`key_facts.MARKS`): Arabic vowel marks, tatweel, Quranic signs,
 /// zero-width and direction controls.
 pub fn is_mark(c: char) -> bool {
@@ -131,7 +133,7 @@ pub fn fold(word: &str, lang: &str) -> String {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Token {
     pub text: String,
-    /// The folded form.
+    /// The folded form, and of an English word in Urdu or Arabic letters the usual one (`as_heard` in the lists).
     pub word: String,
     pub start: usize,
     pub end: usize,
@@ -210,7 +212,21 @@ fn token_at(c: &[char], i: usize) -> Option<usize> {
         }
         return Some(k);
     }
-    matches!(ch, '%' | '٪' | '$' | '€' | '£').then_some(i + 1)
+    matches!(ch, '%' | '٪' | '$' | '€' | '£' | '₹').then_some(i + 1)
+}
+
+/// The usual word for one that an engine writes in many ways. In Arabic with the letter that stands before it, and without an
+/// article, which such a word has none of in the lists: الثرسدي, بالثرسدي.
+pub(crate) fn usual_word(folded: &str, lang: &str) -> Option<(&'static str, &'static Usual)> {
+    let all = as_heard(lang).filter(|_| !folded.is_ascii())?;
+    let behind = |before: &str, letter: &'static str| Some((letter, all.get(folded.strip_prefix(before)?)?));
+    all.get(folded).map(|usual| ("", usual)).or_else(|| match folded.chars().next().filter(|_| lang == "ar")? {
+        'ا' => behind("ال", ""),
+        'و' => behind("وال", "و").or_else(|| behind("و", "و")),
+        'ب' => behind("بال", "ب").or_else(|| behind("ب", "ب")),
+        'ل' => behind("لل", "ل").or_else(|| behind("ل", "ل")),
+        _ => None,
+    })
 }
 
 /// The tokens of a line (`key_facts.tokens`).
@@ -228,7 +244,14 @@ pub fn tokens_of(c: &[char], lang: &str) -> Vec<Token> {
             Some(end) => {
                 let raw: String = c[i..end].iter().collect();
                 let latin = raw.chars().any(|x| x.is_ascii_alphabetic());
-                out.push(Token { word: fold(&raw, lang), text: raw, start: i, end, gap: c[last..i].iter().collect(), latin });
+                let mut word = fold(&raw, lang);
+                if word.ends_with('.') {
+                    word.pop(); // د.إ. and د.إ, a.m. and a.m
+                }
+                if let Some((before, usual)) = usual_word(&word, lang) {
+                    word = format!("{before}{}", usual.folded); // ڈیرہمز
+                }
+                out.push(Token { word, text: raw, start: i, end, gap: c[last..i].iter().collect(), latin });
                 last = end;
                 i = end;
             }

@@ -1,0 +1,519 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\Madad\Facts;
+
+use App\Services\Madad\KeyFacts\Text;
+
+/**
+ * "Not included", "separate price", "included", "cancelled": said by words from our list, about something the sentence
+ * names. These facts have no number a person could check at a glance and are used in the next call as they are, so
+ * everything unclear around the words throws them away.
+ */
+final class ScopeGate
+{
+    /** What each list says. */
+    private const SAYS = ['cancel' => 'cancelled', 'not_included' => 'not_included', 'own_price' => 'own_price', 'included' => 'included', 'for_free' => 'included', 'bare_no' => 'not_included'];
+
+    private const LISTS = ['cancel', 'not_included', 'own_price', 'included', 'for_free'];
+
+    /** A "not" right at the words turns these round: "can't be included", "no extra cost". "Not free" says no price. */
+    private const TURNED = ['included' => 'not_included', 'own_price' => 'included'];
+
+    /** Behind so many small words nothing stands beside these any more. */
+    private const BESIDE = 12;
+
+    /** "You don't pay anything for it" has so many words at the most. */
+    private const NOTHING = 7;
+
+    /** Words that leave it open: [list, where it stands, why]. */
+    private const AGAINST = [
+        ['condition', 'sentence', Refusal::Condition],
+        ['elsewhere', 'sentence', Refusal::Use],
+        ['past', 'sentence', Refusal::Use],
+        ['later', 'sentence', Refusal::Use],
+        ['except', 'sentence', Refusal::Doubt],
+        ['only_there', 'sentence', Refusal::Condition],
+        ['maybe', 'clause', Refusal::Doubt],
+    ];
+
+    /** @return list<string> the lists whose words say this value */
+    public static function listsOf(Value $value): array
+    {
+        return $value->kind === 'scope' ? array_values(array_intersect(self::LISTS, array_keys(self::SAYS, $value->value, true))) : [];
+    }
+
+    /**
+     * @param  list<string>  $topicWords  what the source calls the thing it is about
+     * @param  bool  $answered  the other side's yes is there, so it may be a question
+     */
+    public static function find(Span $quote, array $topicWords, bool $answered = false): Value|Refusal
+    {
+        if (! $answered && Nearby::asks($quote)) {
+            return Refusal::Question;
+        }
+        $said = self::said($quote->sentence(PHP_INT_MAX));
+        $isAskedFor = Nearby::stands('condition', $quote, 'sentence') && Thing::isAskedFor($quote, $topicWords, self::places($said));
+        $open = self::leftOpen($quote, $isAskedFor);
+        if ($open !== null) {
+            return $open;
+        }
+        $mine = array_values(array_filter($said, static fn (array $words): bool => $quote->touches($words[1], $words[2])));
+        $says = array_unique(array_column($mine, 0));
+        if (count($says) !== 1) {
+            return $says === [] ? Refusal::NoValue : Refusal::Doubt;
+        }
+        // "You don't pay anything now", "we don't need it yet": later it may be another matter.
+        if (($isAskedFor && $says[0] === 'cancelled') || (($says[0] === 'cancelled' || in_array($mine[0][3], ['for_free', 'on_me'], true)) && Nearby::stands('for_the_moment', $quote, 'clause'))) {
+            return Refusal::Condition;
+        }
+        // "Not included, no way" only says it again.
+        if ($says[0] === null || ($says[0] === 'included' && (Nearby::isTurnedDown($quote) || self::endsWithNo($quote)))) {
+            return Refusal::Not;
+        }
+        if ($says[0] !== 'cancelled' && ! $answered && Nearby::stands('wished', $quote, 'clause')) {
+            return Refusal::Doubt;
+        }
+        if (array_filter($mine, static fn (array $words): bool => self::isOfAnotherWord($quote->line, $words, $topicWords)) !== []) {
+            return Refusal::Doubt;
+        }
+        $thing = self::thing($quote, $topicWords, $mine, $said);
+        if ($thing === null) {
+            return Refusal::NoValue;
+        }
+        $known = [...self::places($said), ...self::named($quote, $topicWords, $says[0]), ...(is_array($thing) ? [$thing] : [])];
+        if (! PlainWords::areInFront($quote, $answered, $known) || ! PlainWords::areBehind($quote, $answered, $known)) {
+            return Refusal::Doubt;
+        }
+        // "He said the soil is on you", "let the soil be on you": these words are too common to stand beside any word nobody
+        // knows, also inside the quote, or in what is asked for.
+        $strange = array_filter(Thing::unknown($quote, $known), static fn (array $word): bool => $quote->holds($word[0], $word[1]));
+        if (array_diff(array_column($mine, 3), self::LISTS) !== [] && ($strange !== [] || (! $answered && Nearby::stands('let_it', $quote, 'clause')))) {
+            return Refusal::Doubt;
+        }
+
+        return self::isHeardTwice($quote->line, $says[0]) ? new Value('scope', $says[0]) : Refusal::Unclear;
+    }
+
+    /**
+     * What stands in the quote is said about the topic. Else it is only about a thing of its own.
+     *
+     * @param  list<string>  $topicWords
+     */
+    public static function isOfTopic(Span $quote, array $topicWords): bool
+    {
+        $said = self::said($quote->sentence(PHP_INT_MAX));
+        $mine = array_values(array_filter($said, static fn (array $words): bool => $quote->touches($words[1], $words[2])));
+
+        return $mine === [] || self::thing($quote, $topicWords, $mine, $said) === true;
+    }
+
+    /**
+     * What it is said about: the topic, named here or in the sentence before; or the one thing this part names itself. "The
+     * frames are in" alone can say where they are: it says that they are in the price when the line says so of something else.
+     *
+     * @param  list<string>  $topicWords
+     * @param  non-empty-list<array{0: string|null, 1: int, 2: int, 3: string}>  $mine
+     * @param  list<array{0: string|null, 1: int, 2: int, 3: string}>  $said
+     * @return true|array{0: int, 1: int}|null
+     */
+    private static function thing(Span $quote, array $topicWords, array $mine, array $said): true|array|null
+    {
+        // "Frames are in the price. Thanks, no.": a bare "no" is only for a thing beside it.
+        if (self::isAbout($quote, $topicWords, $mine[0], $said) || ($mine[0][3] !== 'bare_no' && Thing::isNamedBefore($quote, $topicWords, self::places($said)))) {
+            return true;
+        }
+        $line = $quote->line;
+        $clause = $quote->clause();
+        $isNamed = array_filter(Thing::places($topicWords, $line), static fn (array $name): bool => $clause->holds($name[0], $name[1])) !== [];
+        $isAlone = $mine[0][3] === 'in_at_end' && count(self::said(new Span($line, 0, mb_strlen($line->text, 'UTF-8')))) === count($mine);
+
+        return $isNamed || $isAlone || $mine[0][0] === 'cancelled' ? null : Thing::own($quote, self::places($said));
+    }
+
+    /**
+     * "Sorry, it is not included.", "No wait, only the domain.": what is said next begins like that and does not say the same
+     * again ("no extra cost"), nor "no" to a thing that was not named ("The lids are in. No spoons, nobody uses them.").
+     */
+    public static function isTakenBack(Line $next, Value $value, ?Span $quote = null): bool
+    {
+        return Nearby::startsAt('take_back', $next, Nearby::start($next))
+            && ($quote === null || ! Thing::isNoOther($next, $quote))
+            && ! in_array($value->value, array_column(self::said(new Span($next, 0, mb_strlen($next->text, 'UTF-8'))), 0), true);
+    }
+
+    /**
+     * Where the thing is named, with what belongs to its name: "training for all your staff | is", "صفائی کا بل". Somebody who
+     * thinks or says something in between is no part of a name.
+     *
+     * @param  list<string>  $topicWords
+     * @return list<array{0: int, 1: int}>
+     */
+    private static function named(Span $quote, array $topicWords, string $says): array
+    {
+        $line = $quote->line;
+        $lang = $line->lang();
+        $clause = $quote->clause();
+        $names = Thing::places($topicWords, $line);
+        // "But the hooks are not included."
+        array_push($names, ...array_filter(Words::spans('but_then', $line->text, $lang), static fn (array $but): bool => $but[0] === $clause->from));
+        foreach ($names as [$from, $to]) {
+            if (! $clause->holds($from, $to)) {
+                continue;
+            }
+            // "The wall outside", "السور من برا".
+            array_push($names, ...array_filter(Words::spans('which_side', $line->text, $lang), static fn (array $side): bool => $side[0] >= $to && Nearby::words($line, $to, $side[0]) === 0));
+            foreach (Words::spans('is_words', $line->text, $lang) as [$is]) {
+                $between = mb_substr($line->text, $to, max(0, $is - $to), 'UTF-8');
+                if ($is > $to && $is <= $quote->to && ! Words::has('persons', $between, $lang)) {
+                    $names[] = [$to, $is];
+                }
+            }
+            $of = Nearby::wordAfter($clause, $to);
+            $owned = $of !== null && Nearby::isInside($of[0], $of[1], Words::spans('of_it', $line->text, $lang)) ? Nearby::wordAfter($clause, $of[1]) : null;
+            if ($owned !== null) {
+                $names[] = $owned;
+            }
+            // "Maintenance visit", "training sessions", "زيارة صيانة" are how such a thing is given. A cancelled visit is another matter,
+            // and "the app meeting" is no app.
+            $beside = $lang === 'ar' ? Nearby::wordBefore($clause, $from) : $of;
+            if ($says !== 'cancelled' && $beside !== null && Nearby::isInside($beside[0], $beside[1], Words::spans('given_as', $line->text, $lang))) {
+                $names[] = $beside;
+            }
+        }
+
+        return $names;
+    }
+
+    /** Something in the sentence leaves it open, whatever the words say. */
+    private static function leftOpen(Span $quote, bool $isAskedFor): ?Refusal
+    {
+        foreach (self::AGAINST as [$list, $where, $why]) {
+            // "If you want it, it is free", "that's extra"; "the second party" of a contract is one of the two.
+            $isHarmless = ($list === 'condition' && $isAskedFor) || ($list === 'elsewhere' && $quote->line->written && self::isOnlyParty($quote));
+            if (! $isHarmless && Nearby::stands($list, $quote, $where)) {
+                return $why;
+            }
+        }
+
+        return Nearby::isOnlyAtFirst($quote) ? Refusal::Condition : null;
+    }
+
+    private static function isOnlyParty(Span $quote): bool
+    {
+        $line = $quote->line;
+        $sentence = $quote->sentence(PHP_INT_MAX);
+        $parties = Words::spans('parties', $line->text, $line->lang());
+
+        return array_filter(Nearby::free('elsewhere', $line), static fn (array $span): bool => $sentence->holds($span[0], $span[1]) && ! Nearby::isInside($span[0], $span[1], $parties)) === [];
+    }
+
+    /**
+     * @param  array<int, array{0: string|null, 1: int, 2: int, 3: string}>  $said
+     * @return list<array{0: int, 1: int}>
+     */
+    private static function places(array $said): array
+    {
+        return array_values(array_map(static fn (array $words): array => [$words[1], $words[2]], $said));
+    }
+
+    /**
+     * The words of our lists in a sentence and what each says with the "not" that belongs to it; null when a "not" stands
+     * further away and nobody can tell.
+     *
+     * @return list<array{0: string|null, 1: int, 2: int, 3: string}> with the list they stand in
+     */
+    private static function said(Span $sentence): array
+    {
+        return self::told($sentence->line, [...self::words($sentence), ...self::bareNo($sentence)]);
+    }
+
+    /** @return list<array{0: string, 1: int, 2: int}> the words that say it, without a "no" that stands alone */
+    private static function words(Span $sentence): array
+    {
+        $line = $sentence->line;
+        $found = [];
+        foreach (self::LISTS as $list) {
+            foreach (Nearby::free($list, $line) as [$from, $to]) {
+                if ($sentence->holds($from, $to)) {
+                    $found[] = [$list, $from, $to];
+                }
+            }
+        }
+        $pays = WhoPays::in($sentence);
+        // "It is on us" is a gift of the seller. The client who says so pays it.
+        $isOnMe = static fn (array $one): bool => $one[0] === 'for_free' && array_filter($pays, static fn (array $other): bool => $other[0] === 'on_me' && $other[1] < $one[2] && $other[2] > $one[1]) !== [];
+        $found = $line->sells === false ? array_filter($found, static fn (array $one): bool => ! $isOnMe($one)) : $found;
+        $free = array_map(static fn (array $one): array => [$one[1], $one[2]], $found);
+        $pays = array_filter($pays, static fn (array $one): bool => ! Nearby::isInside($one[1], $one[2], $free));
+
+        return [...array_values($found), ...array_values($pays), ...self::costsNothing($sentence), ...self::torn($sentence)];
+    }
+
+    /**
+     * @param  list<array{0: string, 1: int, 2: int}>  $found
+     * @return list<array{0: string|null, 1: int, 2: int, 3: string}>
+     */
+    private static function told(Line $line, array $found): array
+    {
+        // "Not included" holds the word "included" too: the longer phrase counts.
+        $found = array_filter($found, static fn (array $one): bool => array_filter($found, static fn (array $other): bool => $other[2] - $other[1] > $one[2] - $one[1] && $one[1] >= $other[1] && $one[2] <= $other[2]) === []);
+        $found = self::joined($line, $found);
+        $said = $used = $phrases = [];
+        $unWords = Words::spans('un_words', $line->text, $line->lang());
+        foreach ($found as [$list, $from, $to]) {
+            [$says, $not] = self::turned($list, new Span($line, $from, $to), $found, $phrases);
+            // "غير included", "non inclusive": the word is a "not" only right in front of these.
+            $before = Nearby::wordBefore(new Span($line, 0, $from), $from);
+            if ($list === 'included' && $before !== null && in_array($before, $unWords, true)) {
+                $says = $not === [] ? self::TURNED['included'] : null;
+            }
+            $said[] = [$says, $from, $to, $list];
+            array_push($used, ...$not);
+        }
+
+        // "Without any extra cost": the "without" only turns the cost round.
+        return array_values(array_filter($said, static fn (array $words): bool => ! Nearby::isInside($words[1], $words[2], $used)));
+    }
+
+    /**
+     * Urdu puts the "not" into the middle: "ساتھ نہیں آتے", "saath nahi milega". The words are looked for without it.
+     *
+     * @return list<array{0: string, 1: int, 2: int}>
+     */
+    private static function torn(Span $sentence): array
+    {
+        $line = $sentence->line;
+        $found = [];
+        foreach (Sentences::parts($line->text) as [$from, $to]) {
+            foreach ($sentence->holds($from, $to) ? Nearby::nots(new Span($line, $from, $to)) : [] as [$no, $not]) {
+                $without = mb_substr($line->text, $from, $no - $from, 'UTF-8').str_repeat(' ', $not - $no).mb_substr($line->text, $not, $to - $not, 'UTF-8');
+                foreach (Words::spans('included', $without, $line->lang()) as [$start, $end]) {
+                    if ($from + $start < $no && $from + $end > $not) {
+                        $found[] = ['not_included', $from + $start, $from + $end];
+                    }
+                }
+            }
+        }
+
+        return $found;
+    }
+
+    /**
+     * "Frames are in the price. But hooks, no.", "بس المسامير لا", "کیلیں نہیں": a "no" that ends its part, behind something that is in
+     * the price. Alone it can answer anything.
+     *
+     * @return list<array{0: string, 1: int, 2: int}>
+     */
+    private static function bareNo(Span $sentence): array
+    {
+        $line = $sentence->line;
+        $found = [];
+        $before = $sentence->from;
+        $told = null;
+        foreach (Sentences::parts($line->text) as [$from, $to]) {
+            if (! $sentence->holds($from, $to)) {
+                continue;
+            }
+            foreach (Nearby::nots(new Span($line, $from, $to)) as [$no, $not]) {
+                if (Nearby::words($line, $not, $to) > 0) {
+                    continue;
+                }
+                // Told once for the whole line: a line can hold hundreds of them.
+                $told ??= self::told($line, self::words(new Span($line, 0, $sentence->to)));
+                $end = $no > $from && Nearby::words($line, $from, $no) > 0 ? $from : $before;
+                $said = array_values(array_filter($told, static fn (array $words): bool => $words[2] <= $end));
+                $isTakenBack = array_any(['included', 'for_free', 'take_back'], static fn (string $list): bool => array_any(Words::spans($list, $line->text, $line->lang()), static fn (array $words): bool => $words[0] >= $to && $words[1] <= $sentence->to));
+                if ($said !== [] && end($said)[0] === 'included' && ! $isTakenBack) {
+                    $found[] = ['bare_no', $no, $not];
+                }
+            }
+            $before = $from;
+        }
+
+        return $found;
+    }
+
+    /** "The soil is on me, haha, no.": a later part of the sentence is only a "no". */
+    private static function endsWithNo(Span $quote): bool
+    {
+        $line = $quote->line;
+        $end = $quote->sentence(PHP_INT_MAX)->to;
+        foreach (Sentences::parts($line->text) as [$from, $to]) {
+            $nots = $from >= $quote->to && $to <= $end ? Nearby::nots(new Span($line, $from, $to)) : [];
+            if ($nots !== [] && Nearby::isOnly(['filler', 'with_yes', 'thanks', 'rejected'], mb_substr($line->text, $from, $to - $from, 'UTF-8'), $line->lang(), array_map(static fn (array $not): array => [$not[0] - $from, $not[1] - $from], $nots))) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * "You don't pay anything for it", "مش هتدفع فيه حاجة", "الگ سے کچھ نہیں دینا": to pay, a "not" and "anything", in the order of any
+     * language with only small words between them, say that it is free.
+     *
+     * @return list<array{0: string, 1: int, 2: int}>
+     */
+    private static function costsNothing(Span $sentence): array
+    {
+        $line = $sentence->line;
+        $found = [];
+        foreach (Nearby::free('pays', $line) as [$from, $to]) {
+            if (! $sentence->holds($from, $to)) {
+                continue;
+            }
+            $clause = (new Span($line, $from, $to))->clause();
+            foreach (Nearby::free('nothing', $line) as [$start, $end]) {
+                // Only a "nothing" close by is looked at with each "not": a long line would take minutes else.
+                if (! $clause->holds($start, $end) || Nearby::words($line, min($from, $start), max($to, $end)) > self::NOTHING) {
+                    continue;
+                }
+                foreach (Nearby::nots($clause) as [$no, $not]) {
+                    [$first, $last] = [min($from, $start, $no), max($to, $end, $not)];
+                    $isOne = Nearby::words($line, $first, $last) <= self::NOTHING
+                        && Nearby::isOnly(['links', 'filler', 'with_yes', 'in_front', 'any', 'pays', 'nothing'], mb_substr($line->text, $first, $last - $first, 'UTF-8'), $line->lang(), [[$no - $first, $not - $first]]);
+                    if ($isOne) {
+                        $found[] = ['for_free', $first, $last];
+                    }
+                }
+            }
+        }
+
+        return $found;
+    }
+
+    /**
+     * "محسوبة في السعر", "پیکج میں شامل", "included, part of the package": the same thing said twice side by side is one saying.
+     *
+     * @param  array<int, array{0: string, 1: int, 2: int}>  $found
+     * @return list<array{0: string, 1: int, 2: int}>
+     */
+    private static function joined(Line $line, array $found): array
+    {
+        usort($found, static fn (array $a, array $b): int => $a[1] <=> $b[1]);
+        $joined = [];
+        foreach ($found as $one) {
+            $last = array_key_last($joined);
+            if ($last !== null && $one[0] === 'included' && $joined[$last][0] === $one[0] && (new Span($line, $joined[$last][1], $joined[$last][2]))->clause()->holds($one[1], $one[2])
+                && Nearby::isOnly(['links', 'filler'], mb_substr($line->text, $joined[$last][2], max(0, $one[1] - $joined[$last][2]), 'UTF-8'), $line->lang())) {
+                $joined[$last][2] = max($joined[$last][2], $one[2]);
+            } else {
+                $joined[] = $one;
+            }
+        }
+
+        return $joined;
+    }
+
+    /**
+     * What the words say with the "not" in the same part of the sentence. Right beside them it turns them round; further
+     * away nobody can tell what it is for. A "not" that has its own phrase counts only when that one stands beside them:
+     * "ما نبي نلغي".
+     *
+     * @param  array<int, array{0: string, 1: int, 2: int}>  $found
+     * @param  array<int, array{0: string, 1: int, 2: int}|false>  $phrases  the phrase of each "not" by its place, kept for the next words
+     * @return array{0: string|null, 1: list<array{0: int, 1: int}>} what it says, and the "not" that was used for it
+     */
+    private static function turned(string $list, Span $words, array $found, array &$phrases): array
+    {
+        $line = $words->line;
+        $isBeside = static function (int $from, int $to) use ($line, $words): bool {
+            [$start, $end] = [min($to, $words->to), max($from, $words->from)];
+
+            return $end <= $start || (Nearby::words($line, $start, $end) <= self::BESIDE
+                && Nearby::isOnly(['links', 'fee', 'any', 'filler'], mb_substr($line->text, $start, $end - $start, 'UTF-8'), $line->lang()));
+        };
+        $near = $used = [];
+        foreach (Nearby::nots($words, [[$words->from, $words->to]]) as $not) {
+            $phrase = $phrases[$not[0]] ??= array_find($found, static fn (array $one): bool => $not[0] < $one[2] && $not[1] > $one[1]) ?? false;
+            // "It is in the package, you don't pay anything for it": that "not" says the same.
+            if ($phrase !== false && $phrase[0] === 'for_free' && $list === 'included') {
+                continue;
+            }
+            [$from, $to] = $phrase === false ? $not : [$phrase[1], $phrase[2]];
+            if ($phrase === false || $isBeside($from, $to)) {
+                $near[] = $isBeside($from, $to);
+                $used[] = $not;
+            }
+        }
+        if ($near === []) {
+            return [self::SAYS[$list] ?? WhoPays::says($list, $line), []];
+        }
+        $says = $near === [true] ? self::TURNED[$list] ?? WhoPays::turned($list, $line) : null;
+
+        return [$says, $says === null ? [] : $used];
+    }
+
+    /**
+     * "A separate meeting", "a free demo", "اجتماع منفصل": the word belongs to a thing that is no price.
+     *
+     * @param  array{0: string|null, 1: int, 2: int, 3: string}  $words
+     * @param  list<string>  $topicWords
+     */
+    private static function isOfAnotherWord(Line $line, array $words, array $topicWords): bool
+    {
+        [, $from, $to, $list] = $words;
+        if (! in_array($list, ['own_price', 'for_free'], true)) {
+            return false;
+        }
+        $lang = $line->lang();
+        $clause = (new Span($line, $from, $to))->clause();
+        $names = [...Thing::places($topicWords, $line), ...Nearby::nots($clause)];
+        foreach (['fee', 'any', 'links', 'filler', 'tags', 'with_yes', 'after_price', 'harmless', 'this_one', $lang === 'ar' ? 'in_front' : 'behind'] as $small) {
+            array_push($names, ...Words::spans($small, $line->text, $lang));
+        }
+        // Arabic says the thing first and then what it is like.
+        $beside = $lang === 'ar' ? Nearby::wordBefore($clause, $from) : Nearby::wordAfter($clause, $to);
+        // "الكراتين | والتغليف | علينا": one more thing of the same kind; what counts is the first one.
+        while ($lang === 'ar' && $beside !== null && preg_match('/^وال\p{L}{2}/u', mb_substr($line->text, $beside[0], $beside[1] - $beside[0], 'UTF-8')) === 1) {
+            $beside = Nearby::wordBefore($clause, $beside[0]);
+        }
+
+        return $beside !== null && ! Nearby::isInside($beside[0], $beside[1], $names)
+            && ! Verbs::carries(Text::fold(mb_substr($line->text, $beside[0], $beside[1] - $beside[0], 'UTF-8'), $lang), Nearby::wordAfter($clause, $beside[1]), $line);
+    }
+
+    /**
+     * The sentence names the thing, and nearer to these words than to others that say something else: "the website comes
+     * with hosting and the app is not included".
+     *
+     * @param  list<string>  $topicWords
+     * @param  array{0: string|null, 1: int, 2: int, 3: string}  $mine
+     * @param  list<array{0: string|null, 1: int, 2: int, 3: string}>  $said
+     */
+    private static function isAbout(Span $quote, array $topicWords, array $mine, array $said): bool
+    {
+        $line = $quote->line;
+        $sentence = $quote->sentence(PHP_INT_MAX);
+        // At the same distance the words behind the name are meant for it.
+        $far = static fn (int $from, int $to, array $words): int => 2 * ($words[1] >= $to ? Nearby::words($line, $to, $words[1]) : Nearby::words($line, $words[2], $from)) + ($words[1] >= $to ? 0 : 1);
+        foreach (Thing::places($topicWords, $line) as [$from, $to]) {
+            if (! $sentence->holds($from, $to)) {
+                continue;
+            }
+            // What is said behind the next comma is nearer to nothing in this part.
+            $part = (new Span($line, $from, $to))->clause();
+            $isHere = $part->holds($mine[1], $mine[2]);
+            $near = $far($from, $to, $mine);
+            if (! array_any($said, static fn (array $words): bool => $words[0] !== $mine[0] && (! $isHere || $part->holds($words[1], $words[2])) && $far($from, $to, $words) < $near)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /** A second engine heard other words in this line: it must say the same there. */
+    private static function isHeardTwice(Line $line, string $says): bool
+    {
+        if ($line->second === null) {
+            return true;
+        }
+        $second = new Line(ref: $line->ref, text: $line->second, language: $line->language);
+        $second->sells = $line->sells;
+
+        return in_array($says, array_column(self::said(new Span($second, 0, mb_strlen($second->text, 'UTF-8'))), 0), true);
+    }
+}

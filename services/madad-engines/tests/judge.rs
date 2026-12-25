@@ -8,13 +8,13 @@ use std::time::Duration;
 use madad_engines::error::EngineError;
 use madad_engines::http::{Auth, Http};
 use madad_engines::info::{Build, Info, Kind, Region, Settings};
-use madad_engines::judge::{JudgeDriver, JudgeReply, Question};
+use madad_engines::judge::{Bill, JudgeDriver, JudgeReply, Question};
 use madad_engines::price::{Price, Rate};
 use madad_engines::privacy::Privacy;
 use madad_engines::quota::Quota;
 use madad_engines::terms::TermRules;
 use madad_engines::testing::{KEY, PretendVendor, Reply, clip};
-use madad_engines::{Choice, JudgeAsk, Verdict, engine::Pending};
+use madad_engines::{Choice, Judge, JudgeAsk, Verdict, engine::Pending};
 use serde_json::json;
 
 static MADE_UP: Info = Info {
@@ -86,6 +86,12 @@ async fn decide(model: &str, ask: &JudgeAsk<'_>) -> (Result<Verdict, EngineError
     (judge.decide(&clip(800), ask).await, vendor)
 }
 
+/// What a question without a verdict may cost.
+async fn bill(judge: &dyn Judge, ask: &JudgeAsk<'_>) -> (EngineError, Bill) {
+    let none = judge.decide_with_bill(&clip(800), ask).await.unwrap_err();
+    (none.error, none.bill)
+}
+
 #[tokio::test]
 async fn it_is_asked_twice_with_the_readings_changed_and_told_nothing_else() {
     let (verdict, vendor) = decide("hears-seven", &ASK).await;
@@ -154,6 +160,37 @@ async fn a_question_that_cannot_be_asked_is_not_sent() {
     assert_eq!(judge.decide(&clip(800), &ASK).await.err(), Some(EngineError::Off));
     let judge = vendor.judge_of(&MADE_UP, "", &Settings::on());
     assert_eq!(judge.decide(&clip(800), &ASK).await.err(), Some(EngineError::Auth));
+    assert!(vendor.requests().is_empty());
+}
+
+#[tokio::test]
+async fn a_failure_says_whether_anything_was_sent() {
+    let hears = |ms: u64| Settings { model: Some("hears-seven".into()), timeout_ms: Some(ms), ..Settings::on() };
+    // One question is answered. The company refuses the other one, breaks, or says nothing in time.
+    for (reply, error) in [
+        (Reply::status(429), EngineError::RateLimited { retry_after: None }),
+        (Reply::status(401), EngineError::Auth),
+        (Reply::status(503), EngineError::Refused(503)),
+        (Reply::status(200), EngineError::Timeout),
+    ] {
+        let vendor = PretendVendor::start().await;
+        vendor.on("POST /ask", Reply::status(200));
+        let (after, limit) = if error == EngineError::Timeout { (60_000, 3_000) } else { (700, 30_000) };
+        vendor.on("POST /ask", reply.after(Duration::from_millis(after)));
+        let judge = vendor.judge_of(&MADE_UP, KEY, &hears(limit));
+        assert_eq!(bill(&*judge, &ASK).await, (error, Bill::AtLeast(120)), "the answer that came is on the bill");
+        assert_eq!(vendor.requests().len(), 2);
+    }
+
+    // The same words for what our own checks stop: nothing was sent.
+    let vendor = PretendVendor::start().await;
+    assert_eq!(bill(&*vendor.judge_of(&MADE_UP, "", &hears(30_000)), &ASK).await, (EngineError::Auth, Bill::Nothing));
+    let judge = vendor.judge_of(&MADE_UP, KEY, &hears(30_000));
+    assert_eq!(bill(&*judge, &JudgeAsk { a: "", ..ASK }).await, (EngineError::BadAsk, Bill::Nothing));
+    judge.give_way(Duration::from_secs(60));
+    assert!(matches!(bill(&*judge, &ASK).await, (EngineError::RateLimited { .. }, Bill::Nothing)));
+    judge.set_enabled(false);
+    assert_eq!(bill(&*judge, &ASK).await, (EngineError::Off, Bill::Nothing));
     assert!(vendor.requests().is_empty());
 }
 

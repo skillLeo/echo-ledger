@@ -40,6 +40,16 @@
 نصيبك {amount} وعمولتنا {amount2}. | Your share is {amount} and our commission is {amount2}.
 المكينة الصغيرة {amount} والكبيرة {amount2}. | The small machine is {amount} and the big one is {amount2}.
 دفع {amount} للجوال و{amount2} للتصليح. | He paid {amount} for the phone and {amount2} for the repair.
+أرسل الفاتورة إلى {name}. | Send the invoice to {name}.
+كلمت {name} من شركة {company}. | I spoke with {name} from {company}.
+اسأل {name} [مو|not] {name2}. | Ask {name}, [not|not] {name2}.
+الاجتماع مع {name} الساعة {time}. | The meeting with {name} is at {time}.
+حول {amount} لحساب {name}. | Transfer {amount} to the account of {name}.
+العقد مع شركة {company}. | The contract is with {company}.
+شركة {company} تبي {percent} مقدم. | {company} wants {percent} in advance.
+البضاعة تروح {place} [مو|not] {place2}. | The goods go to {place}, [not|not] to {place2}.
+بكلم {name} يوم {weekday}. | I will talk to {name} on {weekday}.
+رقم {name} هو {code}. | The number of {name} is {code}.
 # ordinary
 شكرا جزيلا على اتصالك. | Thank you very much for your call.
 التصميم شكله حلو. | The design looks nice.

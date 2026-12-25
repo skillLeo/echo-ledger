@@ -104,8 +104,9 @@ describe('call notes and memory', function () {
             ->and(ClientMemoryItem::query()->where('kind', 'decision')->count())->toBe(2);
     });
 
-    it('marks a number of the notes that nobody said, in the recording and in the project\'s memory', function () {
+    it('marks a number of the notes that nobody said, in the recording and in the project\'s memory', function (string $name) {
         Queue::fake();
+        $this->client->update(['name' => $name]);
         $session = clientCall($this, $this->client);
         $transcript = Transcript::query()->where('capture_session_id', $session->id)->sole();
         $segments = $transcript->segments;
@@ -117,9 +118,13 @@ describe('call notes and memory', function () {
 
         $decision = collect($this->getJson("/api/sessions/{$session->id}/notes")->assertOk()->json('data.sections'))->firstWhere('key', 'decisions')['items'][0];
         expect($decision)->toBe(['text' => 'Launch on November 15', 'verify' => true, 'lines' => [3], 'at_ms' => 125_000,
-            'check' => [['kind' => 'date', 'shown' => 'November 15', 'heard' => 'November 5']]])
+            'check' => [['kind' => 'date', 'shown' => 'November 15', 'heard' => 'fifth of November']]])
             ->and(ClientMemoryItem::query()->where('kind', 'decision')->sole()->text)->toBe('Launch on November 15 (verify)');
-    });
+    })->with([
+        'any project' => 'Acme',
+        // Nobody could tell this name from a date of the notes: it is checked like one.
+        'a project called by nothing but a date' => 'November 15',
+    ]);
 
     it('leaves the notes unmarked where the number is the project\'s name, or the call is in a language the check does not read', function (string $name, string $language) {
         Queue::fake();
@@ -135,7 +140,7 @@ describe('call notes and memory', function () {
         $decision = collect($this->getJson("/api/sessions/{$session->id}/notes")->assertOk()->json('data.sections'))->firstWhere('key', 'decisions')['items'][0];
         expect($decision)->toBe(['text' => 'Launch on November 15', 'verify' => false, 'lines' => [3], 'at_ms' => 125_000]);
     })->with([
-        'a project called November 15' => ['November 15', 'en'],
+        'a project called Launch on November 15' => ['Launch on November 15', 'en'],
         'a call in French' => ['Acme', 'fr'],
     ]);
 
@@ -395,6 +400,24 @@ describe('Ask and Copy for AI', function () {
             ->and($passages[0]['where'])->toBe([1, 2])
             ->and($passages[0]['blocks'][1])->toBe('Payment: 50% upfront');
     });
+
+    it('keeps the words of a document whole: Arabic and Urdu lines that end with meem, and one with a broken byte', function (string $text, array $blocks) {
+        ClientFile::query()->create(['workspace_id' => $this->client->workspace_id, 'user_id' => $this->device->user_id, 'client_id' => $this->client->id,
+            'name' => 'terms.pdf', 'mime' => 'application/pdf', 'size_bytes' => 10, 'status' => 'ready', 'text' => $text]);
+
+        $this->postJson("/api/clients/{$this->client->id}/ask", ['question' => 'What are the payment terms?'])->assertOk();
+
+        $sent = array_merge(...array_column($this->ai->calls[0][1]['passages'], 'blocks'));
+        expect(array_slice($sent, -count($blocks)))->toBe($blocks)
+            ->and(json_encode($sent))->not->toBeFalse();
+    })->with([
+        'Arabic, one line end after meem' => ["=== Page 1 ===\nشروط الدفع payment terms: بعد التسليم\nخمسون بالمئة\n\nالموعد: كل يوم\n\nانتهى",
+            ["شروط الدفع payment terms: بعد التسليم\nخمسون بالمئة", 'الموعد: كل يوم', 'انتهى']],
+        'Urdu, with the line ends of Windows' => ["payment terms: پہلے آدھی رقم\r\nباقی کام کے بعد\r\n\r\nکل رقم",
+            ["payment terms: پہلے آدھی رقم\r\nباقی کام کے بعد", 'کل رقم']],
+        'one broken byte, kept from before' => ["=== Page 1 ===\npayment terms: \xE9 50% upfront\n\nشروط الدفع",
+            ['payment terms: ? 50% upfront', 'شروط الدفع']],
+    ]);
 
     it('bundles the brief, memory and recent notes for pasting into an AI project', function () {
         Queue::fake();
