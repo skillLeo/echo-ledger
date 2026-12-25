@@ -10,7 +10,6 @@ use App\Models\Transcript;
 use App\Services\CredentialVault;
 use App\Services\ProviderCopyEraser;
 use App\Services\SettingsRepository;
-use App\Services\Usage\SttGrants;
 use App\Stt\Contracts\ClipTranscriber;
 use App\Stt\Contracts\SttProvider;
 use App\Stt\Data\FinalJobRequest;
@@ -24,6 +23,7 @@ use App\Stt\Data\Word;
 use App\Stt\Exceptions\InvalidWebhookSignature;
 use App\Stt\Exceptions\ProviderJobFailed;
 use App\Stt\Exceptions\ProviderNotConfigured;
+use App\Stt\Exceptions\UnsupportedFeature;
 use App\Stt\KeytermPolicy;
 use App\Stt\LanguageChoice;
 use App\Stt\ProviderEndpoints;
@@ -35,8 +35,8 @@ use RuntimeException;
 use Throwable;
 
 /**
- * ElevenLabs Scribe v2 batch (multichannel + keyterms + signed webhooks) and Scribe v2 realtime single-use tokens.
- * Wire details: docs/research/stt-elevenlabs.md R3–R8.
+ * ElevenLabs Scribe v2 for recordings (multichannel + keyterms + signed webhooks). Never live: it keeps live sessions and
+ * has no call that deletes them. Wire details: docs/research/stt-elevenlabs.md R3–R8.
  */
 final class ElevenLabsDriver implements ClipTranscriber, SttProvider
 {
@@ -77,51 +77,7 @@ final class ElevenLabsDriver implements ClipTranscriber, SttProvider
 
     public function streamingGrant(StreamingRequest $request): StreamingGrant
     {
-        $keyterms = KeytermPolicy::forProvider($request->keyterms, $this->capabilities(), true);
-        $wsBase = (string) preg_replace('#^http#', 'ws', $this->baseUrl());
-        $expires = now()->addMinutes(14);
-        $grants = [];
-
-        // Since 2.0.0-by ElevenLabs ends the session the token opens at the grant's length itself. Since 2.0.0-bz, with
-        // short grants off, not at a full three hours (the app ends the stream there, as before 2.0.0-by), only when
-        // what is left makes the grant shorter.
-        $ends = $request->maxSessionSeconds !== null
-            && (app(SttGrants::class)->shortGrants() || $request->maxSessionSeconds < SttGrants::LONG_SESSION_SECONDS);
-        // Tokens are single-use and realtime audio is mono: one token per channel.
-        foreach ($request->channels as $channel) {
-            $path = '/v1/single-use-token/realtime_scribe'.($ends ? '?max_session_duration_seconds='.max(1, (int) $request->maxSessionSeconds) : '');
-            $token = (string) $this->http()->timeout(10)->send('POST', $path)->throw()->json('token');
-            if ($token === '') {
-                throw new RuntimeException('ElevenLabs returned no realtime token.');
-            }
-            // Built by hand: http_build_query would emit keyterms%5B0%5D instead of repeated keyterms=.
-            $query = [
-                'model_id='.rawurlencode((string) $this->settings->get('elevenlabs.realtime_model_id', 'scribe_v2_realtime')),
-                'token='.rawurlencode($token),
-                'audio_format=pcm_16000',
-                'commit_strategy=vad',
-            ];
-            if (($language = LanguageChoice::primary($request->language)) !== null) {
-                $query[] = 'language_code='.rawurlencode($language);
-            }
-            foreach ($keyterms as $term) {
-                $query[] = 'keyterms='.rawurlencode($term);
-            }
-            $grants[] = [
-                'channel' => $channel,
-                'transport' => 'websocket',
-                'protocol' => 'elevenlabs_realtime',
-                'ws_url' => $wsBase.'/v1/speech-to-text/realtime?'.implode('&', $query),
-                'redeem_by' => $expires->toAtomString(),
-                // What the person has left (SttGrants): the app ends the stream there, and since 2.0.0-by ElevenLabs too.
-                'max_session_seconds' => $request->maxSessionSeconds,
-                // 50 ms frames (was 100): words reach the screen sooner; the phone and desktop both take 50 to 250.
-                'audio' => ['encoding' => 'pcm_s16le', 'sample_rate' => 16000, 'channels' => 1, 'frame_ms' => 50],
-                'init_messages' => [],
-            ];
-        }
-
-        return new StreamingGrant('elevenlabs', 'cloud', $expires, $keyterms, $grants);
+        throw new UnsupportedFeature('ElevenLabs keeps live sessions and has no call to delete them: recordings only.');
     }
 
     public function submitFinal(FinalJobRequest $request): SubmitResult
@@ -332,11 +288,16 @@ final class ElevenLabsDriver implements ClipTranscriber, SttProvider
             is_string($language) ? $language : null, ['audio_channels' => $multichannel ? 2 : 1, 'labels_from_channels' => $multichannel]);
     }
 
+    public function keepsCopy(): bool
+    {
+        return true;
+    }
+
     public function deleteRemote(Transcript $transcript): void
     {
         $id = $transcript->provider_transcript_id;
         if ($id === null || $id === '') {
-            return; // surfaced in admin as "provider copy not deleted" via provider_deleted_at = null
+            return; // It gave no id for a transcript (the job failed there): there is nothing to ask for.
         }
         // May run inside a device's DELETE /api/sessions request: at most 10 seconds, stt:reconcile retries failures.
         $response = $this->http()->connectTimeout(5)->timeout(10)->delete('/v1/speech-to-text/transcripts/'.rawurlencode($id));
