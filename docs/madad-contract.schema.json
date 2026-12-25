@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Madad contract 1.2.0",
+  "title": "Madad contract 1.2.1",
   "description": "One message of a call, as docs/MADAD_CONTRACT.md describes it. The first row of a test call is #/$defs/header, every other row #/$defs/row, and what a window sends is #/$defs/command. Fields that are not named here are allowed, because every reader ignores them. The rules that need more than one message (the order, the clock, the places in a text) are checked by tools/madad-pretend-call/.",
   "$ref": "#/$defs/envelope",
   "allOf": [
@@ -274,7 +274,21 @@
           "then": {"required": ["question"], "properties": {"readings": {"minItems": 2}}},
           "else": {"properties": {"question": false}}
         },
-        {"if": {"properties": {"kind": {"const": "word"}}}, "then": {"properties": {"state": {"enum": ["held", "clear", "checking", "unsure", "not_checked"]}}}, "else": {"properties": {"state": {"enum": ["held", "clear", "checking", "ask", "not_checked"]}}}}
+        {
+          "$comment": "No other ear answered, so there is one reading.",
+          "if": {"properties": {"state": {"const": "not_checked"}}},
+          "then": {"properties": {"readings": {"maxItems": 1}}}
+        },
+        {
+          "$comment": "Two ears that differ are a doubt: such a fact is checking, never held. Only a word may wait for its quiet check.",
+          "if": {"properties": {"kind": {"const": "word"}}},
+          "then": {"properties": {"state": {"enum": ["held", "clear", "checking", "unsure", "not_checked"]}}},
+          "else": {
+            "properties": {"state": {"enum": ["held", "clear", "checking", "ask", "not_checked"]}},
+            "if": {"properties": {"state": {"const": "held"}}},
+            "then": {"properties": {"readings": {"maxItems": 1}}}
+          }
+        }
       ]
     },
     "perWhat": {"enum": ["hour", "day", "week", "month", "year", "piece"]},
@@ -351,7 +365,18 @@
         }
       }
     },
-    "line.settled": {"type": "object", "required": ["line", "changed"], "properties": {"line": {"$ref": "#/$defs/finishedLine"}, "changed": {"type": "boolean"}}},
+    "line.settled": {
+      "type": "object",
+      "required": ["line", "changed"],
+      "properties": {
+        "line": {
+          "$comment": "The silent mistake: a fact that two ears heard in two ways is never clear here. fact.checking comes first.",
+          "$ref": "#/$defs/finishedLine",
+          "properties": {"facts": {"items": {"if": {"properties": {"state": {"const": "clear"}}}, "then": {"properties": {"readings": {"maxItems": 1}}}}}}
+        },
+        "changed": {"type": "boolean"}
+      }
+    },
     "line.translation": {"type": "object", "required": ["line"], "properties": {"line": {"$ref": "#/$defs/finishedLine", "required": ["translation"]}}},
     "line.gone": {"type": "object", "required": ["line_id", "reason"], "properties": {"line_id": {"$ref": "#/$defs/lineId"}, "reason": {"enum": ["echo", "empty"]}}},
     "aboutFact": {"type": "object", "required": ["line", "fact_id"], "properties": {"line": {"$ref": "#/$defs/finishedLine"}, "fact_id": {"$ref": "#/$defs/factId"}}},

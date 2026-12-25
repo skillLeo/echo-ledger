@@ -133,7 +133,7 @@ function assertBackfilled(Connection $db, array $owned): void
 
 /** The three B20 migrations, and how many migrations came after them (rolled back first, migrated again after). */
 const WORKSPACE_STEPS = 3;
-const LATER_MIGRATIONS = 120;
+const LATER_MIGRATIONS = 121;
 
 it('runs the workspace migrations up, down and up again without losing or mixing data', function () {
     $db = cycleConnection();
@@ -209,7 +209,7 @@ it('refuses step 3 while a row has no workspace and changes nothing', function (
 const PHASE2_STEPS = 5;
 
 /** Migrations that came after them (rolled back first); add yours here as for LATER_MIGRATIONS. */
-const AFTER_PHASE2 = 105;
+const AFTER_PHASE2 = 106;
 
 /** A workspace's library as v1.5 Phase 2 leaves it: subfolders, filing, rules, project and people links, a send, a request link. */
 function seedPhase2Library(Connection $db): array
@@ -307,7 +307,7 @@ it('refuses to roll projects back while one person has two projects of the same 
 /** The v1.5 Phase 3 migration (screen moments), and how many came after it (rolled back first). */
 const PHASE3_STEPS = 1;
 
-const AFTER_PHASE3 = 103;
+const AFTER_PHASE3 = 104;
 
 it('runs the v1.5 Phase 3 migration down and up again on a library with screen moments', function () {
     $db = cycleConnection();
@@ -354,7 +354,7 @@ it('runs the v1.5 Phase 3 migration down and up again on a library with screen m
 /** The v1.5 account migrations (accounts, data exports), and how many came after them (rolled back first). */
 const ACCOUNT_STEPS = 2;
 
-const AFTER_ACCOUNTS = 101;
+const AFTER_ACCOUNTS = 102;
 
 it('runs the v1.5 account migrations down and up again without touching the library', function () {
     $db = cycleConnection();
@@ -410,12 +410,12 @@ it('runs the v1.5 account migrations down and up again without touching the libr
 });
 
 /** The v1.5 plans, roles and privacy migration; add later ones to the count as for LATER_MIGRATIONS. */
-const AFTER_PLANS = 100;
+const AFTER_PLANS = 101;
 
 /** Passport's four tables and Connected apps (v1.5, the Claude and ChatGPT connector); add later ones as for LATER_MIGRATIONS. */
 const CONNECTOR_STEPS = 5;
 
-const AFTER_CONNECTOR = 93;
+const AFTER_CONNECTOR = 94;
 
 const CONNECTOR_TABLES = ['oauth_auth_codes', 'oauth_access_tokens', 'oauth_refresh_tokens', 'oauth_clients', 'connected_apps'];
 
@@ -610,7 +610,7 @@ it('gives each person a project of their own for what they filed or nested in so
 });
 
 /** Migrations after the sent items' one (rolled back first): the title and preferences ones and the cheapest-first engine routes; add later ones here. */
-const AFTER_SENT_ITEMS = 91;
+const AFTER_SENT_ITEMS = 92;
 
 it('fills what a project sent before this release holds, keeps every row and can go back', function () {
     $db = cycleConnection();
@@ -676,7 +676,7 @@ it('fills what a project sent before this release holds, keeps every row and can
 });
 
 /** Migrations after the automatic titles' one (rolled back first); add later ones here. */
-const AFTER_TITLE_AUTO = 90;
+const AFTER_TITLE_AUTO = 91;
 
 it('marks automatic titles with a flag that starts false for every recording and can go back', function () {
     $db = cycleConnection();
@@ -705,7 +705,7 @@ it('marks automatic titles with a flag that starts false for every recording and
 });
 
 /** Migrations after the preferences one (the cheapest-first engine routes); add later ones here. */
-const AFTER_PREFERENCES = 89;
+const AFTER_PREFERENCES = 90;
 
 it('adds the email and Library choices empty for everyone and can go back', function () {
     $db = cycleConnection();
@@ -725,7 +725,7 @@ it('adds the email and Library choices empty for everyone and can go back', func
 });
 
 /** Migrations after v1.6's email codes (P1.1); add later ones here. */
-const AFTER_EMAIL_CODES = 87;
+const AFTER_EMAIL_CODES = 88;
 
 it('adds the email codes and keeps every older account\'s password, and can go back', function () {
     $db = cycleConnection();
@@ -748,7 +748,7 @@ it('adds the email codes and keeps every older account\'s password, and can go b
 });
 
 /** Migrations after v1.6's entitlements (P1.2); add later ones here. */
-const AFTER_ENTITLEMENTS = 86;
+const AFTER_ENTITLEMENTS = 87;
 
 it('adds what plans show and limit, plan end dates and a person\'s overrides, changing no workspace, and can go back', function () {
     $db = cycleConnection();
@@ -781,7 +781,7 @@ it('adds what plans show and limit, plan end dates and a person\'s overrides, ch
 });
 
 /** Migrations after v1.6's own transcription keys (P1.3); add later ones here. */
-const AFTER_TRANSCRIPTION_KEYS = 85;
+const AFTER_TRANSCRIPTION_KEYS = 86;
 
 it('adds a person\'s own transcription key, empty for everyone, and can go back', function () {
     $db = cycleConnection();
@@ -801,7 +801,7 @@ it('adds a person\'s own transcription key, empty for everyone, and can go back'
 });
 
 /** Migrations after v1.6's default plans (P1.3); add later ones here. */
-const AFTER_DEFAULT_PLANS = 84;
+const AFTER_DEFAULT_PLANS = 85;
 
 it('makes Free, Pro and Business, moves Personal and v1.5 Free workspaces to Business, frees the super admins, and puts it all back', function () {
     $db = cycleConnection();
@@ -864,7 +864,7 @@ it('makes Free, Pro and Business, moves Personal and v1.5 Free workspaces to Bus
 });
 
 /** Migrations after v1.6's upgrade requests (P1.4); add later ones here. */
-const AFTER_UPGRADE_REQUESTS = 83;
+const AFTER_UPGRADE_REQUESTS = 84;
 
 it('adds the upgrade requests, and can go back', function () {
     $db = cycleConnection();
@@ -885,7 +885,7 @@ it('adds the upgrade requests, and can go back', function () {
 });
 
 /** Migrations after v1.6's suspend switch (P1.5); add later ones here. */
-const AFTER_SUSPENSION = 82;
+const AFTER_SUSPENSION = 83;
 
 it('adds the suspend switch, off for everyone, and can go back', function () {
     $db = cycleConnection();
@@ -902,7 +902,7 @@ it('adds the suspend switch, off for everyone, and can go back', function () {
 });
 
 /** Migrations after v1.6's device identity (P3); add later ones here. */
-const AFTER_DEVICE_IDENTITY = 81;
+const AFTER_DEVICE_IDENTITY = 82;
 
 it('merges one person\'s duplicate devices into the newest, moving what they hold, and puts them back', function () {
     $db = cycleConnection();
@@ -946,7 +946,7 @@ it('merges one person\'s duplicate devices into the newest, moving what they hol
 });
 
 /** Migrations after v1.6's staff notes and Support access (P2.2); add later ones here. */
-const AFTER_ADMIN_NOTES = 80;
+const AFTER_ADMIN_NOTES = 81;
 
 it('adds staff notes and the Support access switch, off for everyone, and can go back', function () {
     $db = cycleConnection();
@@ -971,7 +971,7 @@ it('adds staff notes and the Support access switch, off for everyone, and can go
 });
 
 /** Migrations after v1.6's plan archive and currency (P2.3); add later ones here. */
-const AFTER_PLAN_ARCHIVE = 79;
+const AFTER_PLAN_ARCHIVE = 80;
 
 it('adds the plan archive and the display price in a currency, empty for every plan, and can go back', function () {
     $db = cycleConnection();
@@ -986,7 +986,7 @@ it('adds the plan archive and the display price in a currency, empty for every p
 });
 
 /** Migrations after v1.6's staff roles (P2.5); add later ones here. */
-const AFTER_STAFF_ROLES = 78;
+const AFTER_STAFF_ROLES = 79;
 
 it('adds the four staff roles, gives nobody one, and can go back', function () {
     $db = cycleConnection();
@@ -1015,7 +1015,7 @@ it('adds the four staff roles, gives nobody one, and can go back', function () {
 });
 
 /** Migrations after v1.6's bound pairing codes (P3 Sign in again); add later ones here. */
-const AFTER_BOUND_CODES = 77;
+const AFTER_BOUND_CODES = 78;
 
 it('adds the device a pairing code signs in again, empty for every code, and can go back', function () {
     $db = cycleConnection();
@@ -1041,7 +1041,7 @@ it('adds the device a pairing code signs in again, empty for every code, and can
 });
 
 /** Migrations after v1.8.1's Share Check results; add later ones here. */
-const AFTER_SHARE_CHECKS = 74;
+const AFTER_SHARE_CHECKS = 75;
 
 it('adds the Share Check results, keeps them when their device goes and drops them with their person, and can go back', function () {
     $db = cycleConnection();
@@ -1073,7 +1073,7 @@ it('adds the Share Check results, keeps them when their device goes and drops th
 });
 
 /** Migrations after v1.8's missed recordings (P0 0.2); add later ones here. */
-const AFTER_MISSED_RECORDINGS = 73;
+const AFTER_MISSED_RECORDINGS = 74;
 
 it('adds the missed recordings, one row per event of a device, kept when the device goes and dropped with the person or workspace, and can go back', function () {
     $db = cycleConnection();
@@ -1120,7 +1120,7 @@ it('adds the missed recordings, one row per event of a device, kept when the dev
 });
 
 /** Migrations after the v1.8.1 audit's index on the Share Check results (R26); add later ones here. */
-const AFTER_SHARE_CHECK_INDEX = 72;
+const AFTER_SHARE_CHECK_INDEX = 73;
 
 it('adds one index on what the screen-share matrix groups by, keeps every result, and can go back', function () {
     $db = cycleConnection();
@@ -1168,7 +1168,7 @@ it('adds one index on what the screen-share matrix groups by, keeps every result
 });
 
 /** Migrations after v1.8.1's plain words in the Pro plan's description (D-129); add later ones here. */
-const AFTER_PRO_PLAIN_WORDS = 71;
+const AFTER_PRO_PLAIN_WORDS = 72;
 
 it('says the Pro plan in plain words where its description is still v1.6\'s, leaves one the operator edited, and can go back', function () {
     $db = cycleConnection();
@@ -1206,7 +1206,7 @@ it('says the Pro plan in plain words where its description is still v1.6\'s, lea
 });
 
 /** Migrations after v1.8.1's plain words in the "Transcription failed" notifications already sent (D-131); add later ones here. */
-const AFTER_FAILED_WORDS = 70;
+const AFTER_FAILED_WORDS = 71;
 
 it('rewrites the "Transcription failed" notifications already sent in plain words, leaves the others, and can go back', function () {
     $db = cycleConnection();
@@ -1232,7 +1232,7 @@ it('rewrites the "Transcription failed" notifications already sent in plain word
 });
 
 /** Migrations after v1.8.1's plain words in the AI's stored reasons; add later ones here. */
-const AFTER_AI_REASONS = 69;
+const AFTER_AI_REASONS = 70;
 
 it('says the AI\'s stored reasons that name a provider in plain words, leaves plain ones, and can go back', function () {
     $db = cycleConnection();
@@ -1285,7 +1285,7 @@ it('says the AI\'s stored reasons that name a provider in plain words, leaves pl
 });
 
 /** Migrations after 2.0.0-a's interface flags; add later ones here. */
-const AFTER_INTERFACE_FLAGS = 68;
+const AFTER_INTERFACE_FLAGS = 69;
 
 it('adds the interface flags and Switch back to classic, and takes them away again', function () {
     $db = cycleConnection();
@@ -1310,7 +1310,7 @@ it('adds the interface flags and Switch back to classic, and takes them away aga
 });
 
 /** Migrations after Live Assist's tables (v1.9 L1); add later ones here. */
-const AFTER_ASSIST = 67;
+const AFTER_ASSIST = 68;
 
 it('adds Live Assist\'s tables and takes them away again', function () {
     $db = cycleConnection();
@@ -1327,7 +1327,7 @@ it('adds Live Assist\'s tables and takes them away again', function () {
 });
 
 /** Migrations after Live Assist's report columns (v1.9 L7); add later ones here. */
-const AFTER_ASSIST_REPORTS = 66;
+const AFTER_ASSIST_REPORTS = 67;
 
 it('adds the memory lines\' link to a Live Assist report and the plans its numbers ran on, and takes them away again', function () {
     $db = cycleConnection();
@@ -1345,7 +1345,7 @@ it('adds the memory lines\' link to a Live Assist report and the plans its numbe
 });
 
 /** Migrations after Live Assist's settings (v1.9 L8); add later ones here. */
-const AFTER_ASSIST_SETTINGS = 65;
+const AFTER_ASSIST_SETTINGS = 66;
 
 it('adds Live Assist\'s settings to people, and takes them away again', function () {
     $db = cycleConnection();
@@ -1358,7 +1358,7 @@ it('adds Live Assist\'s settings to people, and takes them away again', function
 });
 
 /** Migrations after Live Assist's claims (v1.9); add later ones here. */
-const AFTER_ASSIST_CLAIMS = 64;
+const AFTER_ASSIST_CLAIMS = 65;
 
 it('adds the relay\'s claims and the report\'s requeue to Live Assist sessions, and takes them away again', function () {
     $db = cycleConnection();
@@ -1371,7 +1371,7 @@ it('adds the relay\'s claims and the report\'s requeue to Live Assist sessions, 
 });
 
 /** Migrations after the invite links (v1.8 P6.3); add later ones here. */
-const AFTER_INVITE_LINKS = 63;
+const AFTER_INVITE_LINKS = 64;
 
 it('adds the invite links, and takes them away again', function () {
     $db = cycleConnection();
@@ -1384,7 +1384,7 @@ it('adds the invite links, and takes them away again', function () {
 });
 
 /** Migrations after Live Assist's limits on the plans (v2.0). */
-const AFTER_ASSIST_PLAN_LIMITS = 62;
+const AFTER_ASSIST_PLAN_LIMITS = 63;
 
 it('adds Live Assist\'s limits to the plans with the owner\'s values, and takes them away again', function () {
     $db = cycleConnection();
@@ -1402,7 +1402,7 @@ it('adds Live Assist\'s limits to the plans with the owner\'s values, and takes 
 });
 
 /** Migrations after Live Assist's transport on the sessions (1.9.0-q): the design switch's two. */
-const AFTER_ASSIST_TRANSPORT = 61;
+const AFTER_ASSIST_TRANSPORT = 62;
 
 it('adds the transport to Live Assist sessions as the relay\'s for those before, and takes it away again', function () {
     $db = cycleConnection();
@@ -1417,7 +1417,7 @@ it('adds the transport to Live Assist sessions as the relay\'s for those before,
 
 /** Migrations after the design switch (2.0.0-g); add later ones here. */
 /** The design switch is two migrations (columns, then values): roll both back with 2 + this. */
-const AFTER_DESIGN_SWITCH = 59;
+const AFTER_DESIGN_SWITCH = 60;
 
 /** Runs the design switch's two migrations' up() again on the cycle database, as a deploy that stopped half-way would. */
 function rerunDesignSwitch(): void
@@ -1492,7 +1492,7 @@ it('maps classic to the design choice, opens the new screens on opt-in, and goes
 });
 
 /** Migrations after the initials' colour (BE-06, 2.0.0-r §6): 2027_01_03_000001 (call rules, 2.0.0-w). */
-const AFTER_AVATAR_COLOR = 47;
+const AFTER_AVATAR_COLOR = 48;
 
 it('adds the initials\' colour with every earlier person left null and coloured by their id, and takes it away again', function () {
     $db = cycleConnection();
@@ -1521,7 +1521,7 @@ it('adds the initials\' colour with every earlier person left null and coloured 
 });
 
 /** Migrations after the call rules (B5, 2.0.0-w); add later ones here. */
-const AFTER_CALL_RULES = 46;
+const AFTER_CALL_RULES = 47;
 
 it('adds the call rules table and the settings column empty, and takes both away again', function () {
     $db = cycleConnection();
@@ -1545,7 +1545,7 @@ it('adds the call rules table and the settings column empty, and takes both away
 });
 
 /** Migrations after Improve's jobs (RTX-01, 2.0.0-ab); add later ones here. */
-const AFTER_RETRANSCRIBE_JOBS = 45;
+const AFTER_RETRANSCRIBE_JOBS = 46;
 
 it('takes Improve\'s jobs away again, and leaves no earlier version the release before cannot read', function () {
     $db = cycleConnection();
@@ -1608,7 +1608,7 @@ it('takes Improve\'s jobs away again, and leaves no earlier version the release 
 });
 
 /** Migrations after the refused live sessions' counts (ADM-01, 2.0.0-ad); add later ones here. */
-const AFTER_STT_REFUSALS = 44;
+const AFTER_STT_REFUSALS = 45;
 
 it('adds the refused live sessions\' counts empty, and takes them away again', function () {
     $db = cycleConnection();
@@ -1627,7 +1627,7 @@ it('adds the refused live sessions\' counts empty, and takes them away again', f
 });
 
 /** Migrations after when a project was archived (UX-09, 2.0.0-ai): a recording's mode (REC-02), an import's file name (LIST-07); add later ones here. */
-const AFTER_PROJECT_ARCHIVE = 43;
+const AFTER_PROJECT_ARCHIVE = 44;
 
 it('adds when a project was archived, empty for every project, and takes it away again', function () {
     $db = cycleConnection();
@@ -1656,7 +1656,7 @@ it('adds when a project was archived, empty for every project, and takes it away
 });
 
 /** Migrations after a recording's mode (REC-02, 2.0.0-ag); add later ones here. */
-const AFTER_RECORDING_MODE = 42;
+const AFTER_RECORDING_MODE = 43;
 
 it('adds a recording\'s mode empty, and takes it away again', function () {
     $db = cycleConnection();
@@ -1674,7 +1674,7 @@ it('adds a recording\'s mode empty, and takes it away again', function () {
 const STORAGE_STEPS = 5;
 
 /** Migrations after the storage ones (rolled back first): For AI exports and Keep recordings for; add later ones here. */
-const AFTER_STORAGE = 36;
+const AFTER_STORAGE = 37;
 
 it('adds storage counting, alerts, plan storage and bonus storage, keeps every row, and puts the plans back', function () {
     $db = cycleConnection();
@@ -1734,7 +1734,7 @@ it('adds storage counting, alerts, plan storage and bonus storage, keeps every r
 });
 
 /** Migrations after For AI exports (Keep recordings for); add later ones here. */
-const AFTER_AI_EXPORTS = 35;
+const AFTER_AI_EXPORTS = 36;
 
 it('adds For AI exports and a screen\'s app and window empty, and takes them away again (AIX-01)', function () {
     $db = cycleConnection();
@@ -1754,7 +1754,7 @@ it('adds For AI exports and a screen\'s app and window empty, and takes them awa
 });
 
 /** Migrations after Keep recordings for (STO-A, 2.0.0-am); add later ones here. */
-const AFTER_RETENTION_CHOICE = 34;
+const AFTER_RETENTION_CHOICE = 35;
 
 it('adds Keep recordings for empty, takes it away again, and never touches the audio\'s Trash time', function () {
     $db = cycleConnection();
@@ -1800,7 +1800,7 @@ it('adds Keep recordings for empty, takes it away again, and never touches the a
 const ADDON_STEPS = 2;
 
 /** Migrations after the add-ons (rolled back first); add yours here as for LATER_MIGRATIONS. */
-const AFTER_ADDONS = 31;
+const AFTER_ADDONS = 32;
 
 it('adds storage add-ons and storage requests, keeps every upgrade request, and takes them away again (STO-D)', function () {
     $db = cycleConnection();
@@ -1847,7 +1847,7 @@ it('adds storage add-ons and storage requests, keeps every upgrade request, and 
 });
 
 /** Migrations after the shared files' one (STO-E); add later ones here. */
-const AFTER_SHARED_FILE = 30;
+const AFTER_SHARED_FILE = 31;
 
 it('lets recordings read the same person\'s stored copy of a file, and refuses to go back while one does (STO-E)', function () {
     $db = cycleConnection();
@@ -1879,7 +1879,7 @@ it('lets recordings read the same person\'s stored copy of a file, and refuses t
 const PLAN_CHANGE_STEPS = 1;
 
 /** Migrations after it; add yours here as for LATER_MIGRATIONS. */
-const AFTER_PLAN_CHANGE = 29;
+const AFTER_PLAN_CHANGE = 30;
 
 it('adds the plan change fields, keeps every request, and on the way back keeps a waiting lower plan\'s time (2.0.0-ap)', function () {
     $db = cycleConnection();
@@ -1923,7 +1923,7 @@ it('adds the plan change fields, keeps every request, and on the way back keeps 
 });
 
 /** Free's live Live Assist session (the owner's decision of 2026-12-16); migrations after it: add yours here. */
-const AFTER_FREE_LIVE = 28;
+const AFTER_FREE_LIVE = 29;
 
 it('gives Free its 15 live minutes and $0.25 where it still had none, leaves values an admin chose, and can go back', function () {
     $db = cycleConnection();
@@ -1960,7 +1960,7 @@ it('gives Free its 15 live minutes and $0.25 where it still had none, leaves val
 });
 
 /** PR-H08: ratings and reports of AI answers; migrations after it: add yours here. */
-const AFTER_AI_FEEDBACK = 27;
+const AFTER_AI_FEEDBACK = 28;
 
 it('makes the AI answer reports table and takes it away again', function () {
     $db = cycleConnection();
@@ -1975,7 +1975,7 @@ it('makes the AI answer reports table and takes it away again', function () {
 });
 
 /** Live Assist's 16 Dec values on plans still at the seeded ones; migrations after it: add yours here. */
-const AFTER_LAUNCH_VALUES = 26;
+const AFTER_LAUNCH_VALUES = 27;
 
 it('moves Pro and Business at the seeded values to the 16 Dec Live Assist values and back', function () {
     $db = cycleConnection();
@@ -1997,7 +1997,7 @@ it('moves Pro and Business at the seeded values to the 16 Dec Live Assist values
 });
 
 /** The free Pro trial (PR-H06); migrations after it: add yours here. */
-const AFTER_PRO_TRIALS = 25;
+const AFTER_PRO_TRIALS = 26;
 
 it('adds the free trial to workspaces and its claims, empty for everyone, and can go back', function () {
     $db = cycleConnection();
@@ -2024,7 +2024,7 @@ it('adds the free trial to workspaces and its claims, empty for everyone, and ca
 });
 
 /** The student offer (PR-H06); migrations after it: add yours here. */
-const AFTER_STUDENT_OFFER = 24;
+const AFTER_STUDENT_OFFER = 25;
 
 it('adds the student offer to people and requests, empty for everyone, and can go back', function () {
     $db = cycleConnection();
@@ -2047,7 +2047,7 @@ it('adds the student offer to people and requests, empty for everyone, and can g
 });
 
 /** PR-H09: Send feedback; migrations after it: add yours here. */
-const AFTER_APP_FEEDBACK = 23;
+const AFTER_APP_FEEDBACK = 24;
 
 it('makes the feedback table and takes it away again', function () {
     $db = cycleConnection();
@@ -2062,7 +2062,7 @@ it('makes the feedback table and takes it away again', function () {
 });
 
 /** CA-A10: screen help's looks a month on the plans. */
-const AFTER_SCREEN_LOOKS = 22;
+const AFTER_SCREEN_LOOKS = 23;
 
 it('adds screen help\'s looks to the plans with the defaults, Free 5, Pro 60 and Business 200, and takes them away again', function () {
     $db = cycleConnection();
@@ -2084,7 +2084,7 @@ it('adds screen help\'s looks to the plans with the defaults, Free 5, Pro 60 and
 });
 
 /** V23-14: Get ready's bubbles, saved CVs, the preparation on the prep, prep usage; migrations after it: add yours here. */
-const AFTER_PREP_ITEMS = 21;
+const AFTER_PREP_ITEMS = 22;
 
 it('adds Get ready\'s tables and prep columns, lets usage belong to a prep, and takes them away again', function () {
     $db = cycleConnection();
@@ -2104,7 +2104,7 @@ it('adds Get ready\'s tables and prep columns, lets usage belong to a prep, and 
 });
 
 /** V23-15: Call Assistant's counts on the plans, the usage records' grace and the seconds not charged; migrations after it: add yours here. */
-const AFTER_CALL_ASSISTANT_COUNTS = 18;
+const AFTER_CALL_ASSISTANT_COUNTS = 19;
 
 it('adds the counts to the plans with the defaults, the usage records\' grace and the uncharged seconds, and takes them away again', function () {
     $db = cycleConnection();
@@ -2132,7 +2132,7 @@ it('adds the counts to the plans with the defaults, the usage records\' grace an
 });
 
 /** V23-08: a practice's speech grants; migrations after it: add yours here. */
-const AFTER_PRACTICE_SPEECH_GRANTS = 17;
+const AFTER_PRACTICE_SPEECH_GRANTS = 18;
 
 it('adds the practice speech grants and takes them away again', function () {
     $db = cycleConnection();
@@ -2148,7 +2148,7 @@ it('adds the practice speech grants and takes them away again', function () {
 });
 
 /** The index of the shown prepared answers and openings; migrations after it: add yours here. */
-const AFTER_SHOWN_INDEX = 16;
+const AFTER_SHOWN_INDEX = 17;
 
 it('adds the index of the shown prepared answers and openings and takes it away again', function () {
     $db = cycleConnection();
@@ -2164,7 +2164,7 @@ it('adds the index of the shown prepared answers and openings and takes it away 
 });
 
 /** The launch's plans on a fresh install, then Free's description; migrations after them: add yours here. */
-const AFTER_FRESH_INSTALL_PLANS = 14;
+const AFTER_FRESH_INSTALL_PLANS = 15;
 
 it('gives a fresh install the launch\'s Free and Business and Free\'s new description, and takes them back', function () {
     $db = cycleConnection();
@@ -2184,7 +2184,7 @@ it('gives a fresh install the launch\'s Free and Business and Free\'s new descri
 });
 
 /** The live sessions' grants (their lengths, reports and charges); the anti-bot mark on email codes after them. */
-const AFTER_STT_GRANTS = 13;
+const AFTER_STT_GRANTS = 14;
 
 it('adds the live sessions\' grants and takes them away again', function () {
     $db = cycleConnection();
@@ -2203,7 +2203,7 @@ it('adds the live sessions\' grants and takes them away again', function () {
 });
 
 /** The pre-launch audit: an email code remembers whether its sign-up passed the anti-bot check; the AI apps switch and a person's time zone after it. */
-const AFTER_ANTI_BOT_CHECK = 12;
+const AFTER_ANTI_BOT_CHECK = 13;
 
 it('remembers on each email code whether its sign-up passed the anti-bot check, and forgets it again keeping the codes', function () {
     $db = cycleConnection();
@@ -2224,7 +2224,7 @@ it('remembers on each email code whether its sign-up passed the anti-bot check, 
 });
 
 /** A workspace's owner can turn AI apps off for the others; a person's time zone after it. */
-const AFTER_AI_APPS = 11;
+const AFTER_AI_APPS = 12;
 
 it('adds the AI apps switch on for every workspace, and takes it away again keeping the workspaces', function () {
     $db = cycleConnection();
@@ -2246,7 +2246,7 @@ it('adds the AI apps switch on for every workspace, and takes it away again keep
 });
 
 /** A person's own time zone; the grants' reports_all and the two card payment migrations after it. */
-const AFTER_PERSON_TIMEZONE = 10;
+const AFTER_PERSON_TIMEZONE = 11;
 
 it('adds a person\'s time zone, empty for everyone, and takes it away again keeping the people', function () {
     $db = cycleConnection();
@@ -2267,7 +2267,7 @@ it('adds a person\'s time zone, empty for everyone, and takes it away again keep
 });
 
 /** Since 2.0.0-bx: whether the app that asked for a live grant reports every grant, and the hourly index; the two card payment migrations after it. */
-const AFTER_STT_REPORTS_ALL = 9;
+const AFTER_STT_REPORTS_ALL = 10;
 
 it('adds reports_all to the live grants, off for those already given, and takes it away again keeping the grants', function () {
     $db = cycleConnection();
@@ -2297,7 +2297,7 @@ it('adds reports_all to the live grants, off for those already given, and takes 
 });
 
 /** Card payments: what a plan request remembers of its card checkout, and how many came after it (rolled back first). */
-const AFTER_CARD_CHECKOUT = 8;
+const AFTER_CARD_CHECKOUT = 9;
 
 it('adds the card checkout of a plan request, empty for every request, and takes it away again keeping the requests', function () {
     $db = cycleConnection();
@@ -2324,7 +2324,7 @@ it('adds the card checkout of a plan request, empty for every request, and takes
 });
 
 /** Card payments: the Freemius licenses paid by card, and how many came after it (rolled back first). */
-const AFTER_CARD_LICENSES = 7;
+const AFTER_CARD_LICENSES = 8;
 
 it('adds the card licenses, which go with their account, and takes them away again keeping the requests', function () {
     $db = cycleConnection();
@@ -2355,7 +2355,7 @@ it('adds the card licenses, which go with their account, and takes them away aga
 });
 
 /** Release-day monitoring: the answers to live sessions' keys, and how many came after it (rolled back first). */
-const AFTER_LIVE_TOKEN_ANSWERS = 6;
+const AFTER_LIVE_TOKEN_ANSWERS = 7;
 
 it('adds the answers to live sessions\' keys, with no person in them, and takes them away again', function () {
     $db = cycleConnection();
@@ -2374,7 +2374,7 @@ it('adds the answers to live sessions\' keys, with no person in them, and takes 
 });
 
 /** Request messages (2.0.0-cc): sends, submissions and the link's message settings, and how many came after it (rolled back first). */
-const AFTER_REQUEST_SUBMISSIONS = 4;
+const AFTER_REQUEST_SUBMISSIONS = 5;
 
 it('adds request messages to the links there are, and takes them away again without losing a link or an upload', function () {
     $db = cycleConnection();
@@ -2413,7 +2413,7 @@ it('adds request messages to the links there are, and takes them away again with
 });
 
 /** Customizing the sidebar: what each person keeps of it; the project looks after it. */
-const AFTER_SIDEBAR = 3;
+const AFTER_SIDEBAR = 4;
 
 it('adds the sidebar each person keeps, empty for everyone, and takes it away again keeping the people', function () {
     $db = cycleConnection();
@@ -2437,8 +2437,8 @@ it('adds the sidebar each person keeps, empty for everyone, and takes it away ag
         ->and($db->table('users')->where('id', $user)->value('email'))->toBe('nida@example.test');
 });
 
-/** A project's look: its icon, colour token and description; the facts with proof after it. */
-const AFTER_PROJECT_LOOKS = 2;
+/** A project's look: its icon, colour token and description; Translated captions in the plans and the facts with proof after it. */
+const AFTER_PROJECT_LOOKS = 3;
 
 it('adds a project\'s icon, colour and description, empty for every project, and takes them away again keeping the projects', function () {
     $db = cycleConnection();
@@ -2460,6 +2460,27 @@ it('adds a project\'s icon, colour and description, empty for every project, and
     cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_PROJECT_LOOKS]);
     expect($schema->hasColumn('clients', 'icon'))->toBeFalse()->and($schema->hasColumn('clients', 'color_token'))->toBeFalse()
         ->and($schema->hasColumn('clients', 'description'))->toBeFalse()->and($db->table('clients')->where('id', $project)->value('name'))->toBe('Acme Holdings');
+});
+
+/** The paid feature Translated captions named in the plans (Madad); the facts with proof after it. */
+const AFTER_TRANSLATED_CAPTIONS = 2;
+
+it('names Translated captions in the plans, on for Pro and Business and off for Free, and takes only that away again', function () {
+    $db = cycleConnection();
+    cycleArtisan('migrate:fresh');
+    $features = fn (): array => $db->table('plans')->orderBy('id')->pluck('features', 'key')->map(fn (?string $f): mixed => json_decode((string) $f, true))->all();
+    $rest = fn (): array => $db->table('plans')->orderBy('id')->get()->map(fn (object $row): array => array_diff_key((array) $row, ['features' => 1]))->all();
+    $plans = $rest();
+    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_TRANSLATED_CAPTIONS]);
+    $before = $features();
+    expect(array_filter($before, fn (mixed $f): bool => is_array($f) && array_key_exists('call_translate', $f)))->toBe([]);
+
+    cycleArtisan('migrate');
+    $after = $features();
+    expect($after['pro'])->toBe([...$before['pro'], 'call_translate' => true])
+        ->and($after['business'])->toBe([...$before['business'], 'call_translate' => true])
+        ->and($after['free'])->toBe([...$before['free'], 'call_translate' => false])
+        ->and($rest())->toBe($plans);
 });
 
 /** People & projects: topics, facts with proof and what they were read from, the person's rules and agreements, and a file's kind; nothing after it yet. */

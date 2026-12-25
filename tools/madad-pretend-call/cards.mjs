@@ -2,11 +2,15 @@
 // when they have to go, and how a deal is made. `refuse(rule, text)` is called for everything that breaks a rule.
 
 import { isDeepStrictEqual } from 'node:util';
+import { datesOf, isTheDay } from './dates.mjs';
 import { same } from './line.mjs';
 import { numbersIn } from './numbers.mjs';
 
 /** The states of a deal in which a yes counts. */
 const READ_BACK = ['reading_back', 'waiting_them', 'waiting_me'];
+
+/** Whether two values on cards and in the deal are the same: words such as "Separate price", or a value as in a fact. */
+const sameValue = (a, b) => (a.kind === 'text' || b.kind === 'text' ? isDeepStrictEqual(a, b) : same(a, b) && a.per === b.per);
 
 const ofThisCall = (proof) => (proof ?? []).filter(({ kind }) => kind === 'this_call');
 
@@ -14,8 +18,9 @@ export class Cards {
   card = null;
   sentence = null;
   deal = { state: 'none', items: [] };
-  /** The person or project of the last call.state. */
+  /** The person or project of the last call.state, and where both sides are. */
   file = undefined;
+  sides = {};
   #cards = new Set();
   #sentences = new Map();
   #secrets = [];
@@ -26,8 +31,8 @@ export class Cards {
     this.refuse = refuse;
   }
 
-  /** check.card */
-  open(card) {
+  /** check.card, at the time of day `wall`. */
+  open(card, wall) {
     const { id, check, proof, vars, why, file_id } = card;
     const where = `card ${id}`;
     if (this.card && this.card.id !== id) this.refuse('one-card', `${where} comes while ${this.card.id} is open`);
@@ -35,9 +40,10 @@ export class Cards {
     this.#fits(where, file_id);
     const line = why && this.#use(where, why, check === 7);
     for (const entry of proof ?? []) this.#prove(where, entry);
-    const fact = line?.facts.find((one) => one.id === why.fact_id);
-    if (fact && [1, 2, 6].includes(check) && vars.now.kind === fact.kind && !same(vars.now, fact)) {
-      this.refuse('proof', `${where}: now is not the value of ${fact.id}`);
+    if (line) this.#fitsItsLine(where, card, line, wall);
+    if (check === 1 && vars) {
+      const item = this.deal.items.find((one) => (card.topic ? one.topic.id === card.topic.id : one.deal && sameValue(one.deal.value, vars.agreed)));
+      if (!item?.deal || !sameValue(item.deal.value, vars.agreed)) this.refuse('card', `${where}: agreed is not the deal of its topic in the last agreed.changed`);
     }
     if (check === 9) {
       const agreed = this.deal.state === 'agreed' && vars.item_ids.every((item) => this.deal.items.some((one) => one.id === item));
@@ -49,6 +55,27 @@ export class Cards {
     }
     this.card = card;
     this.#cards.add(id);
+  }
+
+  /** A card or a sentence that breaks the schema was there all the same: what follows may name it. */
+  lose(type, data) {
+    if (type === 'check.card' && data?.card?.id) {
+      this.card = { id: data.card.id };
+      this.#cards.add(data.card.id);
+    }
+    if (type === 'say.text' && data?.id) this.sentence = { id: data.id, why: {} };
+  }
+
+  /** The value or the day a card names is the one its line says. */
+  #fitsItsLine(where, { check, vars, proof = [], why }, { facts }, wall) {
+    const fact = facts.find((one) => one.id === why.fact_id);
+    if (fact && [1, 2, 6].includes(check) && vars.now.kind === fact.kind && !same(vars.now, fact)) this.refuse('card', `${where}: now is not the value of ${fact.id}`);
+    if (check !== 4) return;
+    const said = fact ? [fact] : facts;
+    const fits = datesOf(wall, this.sides).some((today) => said.some((one) => isTheDay(vars.date, one, today, facts)));
+    if (said.length > 0 && !fits) this.refuse('card', `${where}: its date is not the day ${fact?.id ?? why.line_id} says`);
+    const days = proof.filter(({ kind }) => kind === 'calendar').map(({ date }) => date);
+    if (days.length > 0 && !days.includes(vars.date)) this.refuse('card', `${where}: its proof from the calendar is about another day`);
   }
 
   /** check.gone */
