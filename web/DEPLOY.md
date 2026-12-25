@@ -199,6 +199,7 @@ The scheduler (`routes/console.php`) runs:
   (Trash erases what has waited 7 days, 168 hours; a server that stored the old 48 is raised to 168 by the migration,
   any other value stays) and `model:prune` daily (webhook events, old tombstones and other expired rows)
 - `sanctum:prune-expired --hours=24` daily
+- `echoledger:prune-cache` daily at 04:45: deletes expired rows from `cache` and `cache_locks`, 1,000 at a time
 - `echoledger:erase-accounts` hourly (since v1.5: accounts past their 7-day deletion grace are erased with every file
   only they own) and `echoledger:prune-exports` hourly ("Export my data" ZIPs go 24 hours after they are made)
 
