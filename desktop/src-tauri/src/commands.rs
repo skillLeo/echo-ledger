@@ -387,6 +387,8 @@ async fn adopt_registration(app: &AppHandle, api: &ApiClient, registered: crate:
     // Live Translate asks for its keys in the sign-in before: it stops, whoever signed in (outside the queue's lock: it
     // closes its window).
     stop_live_translate(app);
+    // So does the second hearing of a call that runs: its ticket is the last sign-in's.
+    crate::madad::sign_in_ends();
     // Another account may be signing in: the last one's recordings in windows of their own close.
     crate::recording_window::close_all(app);
     // Another account may be signing in: the last one's storage, its refusals and their waits go.
@@ -707,6 +709,8 @@ pub async fn unpair(app: AppHandle) -> AppResult<AppStatus> {
     let state = app.state::<AppState>();
     // The account's recordings in windows of their own go first, before any later step can stop the sign-out.
     crate::recording_window::close_all(&app);
+    // The second hearing of a call that runs is this account's: nothing of it leaves any more, before the token goes.
+    crate::madad::sign_in_ends();
     // First, so the share copies, kept pictures and copied recovery codes go even when a later step (the keychain) fails.
     forget_whatsapp_shares(&app);
     forget_avatars(&app);
@@ -751,6 +755,7 @@ pub async fn unpair(app: AppHandle) -> AppResult<AppStatus> {
     let _ = std::fs::remove_file(paths::library(&state.data_dir));
     crate::call_rules::clear(&state.data_dir);
     crate::start_log::forget(&state.data_dir);
+    crate::said_yes::gate::forget();
     // The account's choices waiting to be sent, the offers counted and the one waiting (under queue_lock, so nothing
     // queued at this moment writes them back): never sent with another account's token.
     crate::call_prefs::forget(&state);
@@ -1909,6 +1914,7 @@ pub async fn transcript_detail(state: State<'_, AppState>, id: String) -> AppRes
 pub async fn delete_session(app: AppHandle, id: String) -> AppResult<()> {
     app.state::<AppState>().api()?.delete_session(&id).await?;
     forget_playable(&app, Some(std::slice::from_ref(&id)));
+    forget_call_lines(&app, std::slice::from_ref(&id));
     let _ = refresh_library_inner(&app).await;
     Ok(())
 }
@@ -2242,7 +2248,7 @@ pub async fn transcript_views_make(app: AppHandle, id: String) -> AppResult<serd
 }
 
 /// The Show as views a transcript export can be made in (`view` of `GET /api/transcripts/{id}/export`).
-pub const EXPORT_VIEWS: [&str; 3] = ["roman", "english", "urdu"];
+pub const EXPORT_VIEWS: [&str; 4] = ["roman", "english", "urdu", "arabic"];
 
 /// Saves a transcript where the person chooses (the dialog offers the server's file name in Downloads) and returns
 /// the path, or `None` when they cancel. The print page (`html`) opens in the browser instead: its "Save as PDF"
@@ -2357,6 +2363,13 @@ fn forget_playable(app: &AppHandle, ids: Option<&[String]>) {
     }
 }
 
+/// The lines of these calls that still wait to be sent go (`madad::last_records`): the recordings were deleted here, and
+/// what was said in them does not stay behind or go out once more.
+fn forget_call_lines(app: &AppHandle, ids: &[String]) {
+    let lines = crate::madad::last_records::here(&app.state::<AppState>().data_dir);
+    ids.iter().for_each(|id| lines.forget(id));
+}
+
 /// Send to WhatsApp → Text and voice (v1.6, P5.5): the recording's audio saved in Downloads under a free name, without
 /// a dialog, so the person can attach it in WhatsApp; returns its path.
 #[tauri::command]
@@ -2404,6 +2417,7 @@ fn forget_avatars(app: &AppHandle) {
 fn forget_whatsapp_shares(app: &AppHandle) {
     let state = app.state::<AppState>();
     crate::share_sheet::clear_all(&crate::share_sheet::share_root(app.path().app_cache_dir().ok(), &state.data_dir));
+    crate::share_sheet::clear_all(&crate::madad::share_card::card_root(app.path().app_cache_dir().ok(), &state.data_dir));
     if let Ok(cache) = app.path().app_cache_dir() {
         crate::playback_cache::clear_all(&crate::playback_cache::root(&cache));
     }
@@ -2737,6 +2751,7 @@ pub async fn bin_erase(app: AppHandle, id: String) -> AppResult<()> {
     ensure_unlocked(&state)?;
     state.api()?.erase_from_bin(&id).await?;
     forget_playable(&app, Some(std::slice::from_ref(&id)));
+    forget_call_lines(&app, std::slice::from_ref(&id));
     Ok(())
 }
 
@@ -2940,6 +2955,7 @@ pub async fn sessions_bulk(app: AppHandle, ids: Vec<String>, action: String, cli
     let answer = app.state::<AppState>().api()?.bulk_sessions(&ids, &action, client_id.as_deref(), label.as_deref()).await?;
     if action == "delete" {
         forget_playable(&app, Some(&ids));
+        forget_call_lines(&app, &ids);
     }
     let _ = refresh_library_inner(&app).await;
     Ok(answer.get("changed").and_then(serde_json::Value::as_u64).unwrap_or(0))

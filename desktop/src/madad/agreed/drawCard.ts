@@ -124,6 +124,17 @@ const BOTH_YES = "M2.5 12.5 7 17l8.5-8.5M12.5 16l1 1L22 8.5";
 const ONE_YES = "M4.5 12.5 9.5 17.5 19.5 7.5";
 const CLOCK = "M12 21.5a9.5 9.5 0 1 0 0-19 9.5 9.5 0 0 0 0 19ZM12 7v5l3.2 2";
 
+/** Both sides have just agreed, and somebody speaks: the captions never wait longer for the picture than for a piece of it. */
+const PIECE_MS = 8;
+/** A window that paints nothing, and does not say that it is hidden, is not waited for longer than this. */
+const LATE_MS = 100;
+
+/** When the page has painted once more. */
+const painted = () => document.hidden ? Promise.resolve() : new Promise<void>((done) => {
+  const late = setTimeout(done, LATE_MS);
+  requestAnimationFrame(() => { clearTimeout(late); setTimeout(done); });
+});
+
 /** Null: this window cannot draw it. Then the text goes alone. */
 export async function drawCard(card: Card): Promise<Blob | null> {
   try {
@@ -140,6 +151,8 @@ export async function drawCard(card: Card): Promise<Blob | null> {
       const words = [...rows.flatMap(({ topic, value }) => [topic, value]), yes ?? ""].join(" ") || "a";
       return (Object.keys(TEXT) as Look[]).map((look) => document.fonts?.load(font(look, langProps(lang)["data-face"]), words));
     }));
+    await painted();
+    let from = performance.now();
     const placed = placeCard(card, (text, look, face) => { pen.font = font(look, face); return pen.measureText(text).width; });
     canvas.width = placed.width * SCALE;
     canvas.height = placed.height * SCALE;
@@ -158,6 +171,10 @@ export async function drawCard(card: Card): Promise<Blob | null> {
     for (const y of placed.rules) pen.fillRect(inside, y, placed.width - inside * 2, SIZE.line);
     pen.textBaseline = "middle";
     for (const { text, look, face, rtl, x, y } of placed.texts) {
+      if (performance.now() - from >= PIECE_MS) {
+        await painted();
+        from = performance.now();
+      }
       pen.font = font(look, face);
       pen.fillStyle = colour[look === "title" ? tone : look === "value" ? "--el-role-text-primary" : "--el-role-text-secondary"];
       pen.direction = rtl ? "rtl" : "ltr";
@@ -170,6 +187,7 @@ export async function drawCard(card: Card): Promise<Blob | null> {
     pen.lineCap = pen.lineJoin = "round";
     pen.strokeStyle = colour[tone];
     pen.stroke(new Path2D(!agreed ? CLOCK : card.senderHeard ? ONE_YES : BOTH_YES));
+    await painted();
     return await new Promise((done) => canvas.toBlob(done, "image/png"));
   } catch {
     return null;

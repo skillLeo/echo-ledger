@@ -1207,6 +1207,7 @@ dependencies = [
  "mac-notification-sys",
  "madad-core",
  "madad-record",
+ "madad-sound",
  "muda",
  "objc2",
  "objc2-app-kit",
@@ -1258,6 +1259,7 @@ dependencies = [
  "windows 0.62.2",
  "windows-collections 0.3.2",
  "windows-future 0.3.2",
+ "zeroize",
 ]
 
 [[package]]
@@ -2801,6 +2803,14 @@ dependencies = [
  "madad-translate",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "madad-sound"
+version = "0.1.0"
+dependencies = [
+ "unsafe-libopus",
+ "zeroize",
 ]
 
 [[package]]

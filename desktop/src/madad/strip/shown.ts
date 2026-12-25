@@ -3,9 +3,10 @@ import type { CallChoices } from "../adjust/choices";
 import { langProps, localDigits } from "../bidi";
 import { pointsOf } from "../cards/cardText";
 import type { PrivacyKind } from "../frame/privacy";
+import { cutAgreed } from "../rules";
 import type { CallState, CheckCard, HiddenCard, Say } from "../store/events";
 import type { CallView } from "../store/lineStore";
-import type { WindowLang } from "../words";
+import { word, type WindowLang } from "../words";
 
 export { answersOf } from "../cards";
 export type Card = CheckCard | HiddenCard;
@@ -34,8 +35,22 @@ export function sayFor(say: Say | undefined, privacy: PrivacyKind): Say | undefi
   return privacy === "private" ? { ...say, sources } : undefined;
 }
 
+/** The call as this window may show it: no value that rests on a rule of the user, unless nobody else sees the window. The core takes none in
+ *  such a value; this is the second lock, for the strip, the side panel and the pages before and after a call alike. */
+export function callFor(call: CallView, privacy: PrivacyKind): CallView {
+  const agreed = privacy === "private" ? call.agreed : cutAgreed(call.agreed);
+  return agreed === call.agreed ? call : { ...call, agreed };
+}
+
 /** The core says "after" or "ended". */
 export const isOver = (state: CallState | undefined) => state?.state === "after" || state?.state === "ended";
+
+/** This call has had as many suggested answers as it may, and it still runs. */
+export const usedUp = (state: CallState | undefined) => state?.sentences === "off" && state.sentences_why === "used_up" && !isOver(state);
+
+/** The words for it. That the rest goes on stands there only while it does. */
+export const usedUpWords = (state: CallState, lang: WindowLang) =>
+  [word("strip.usedUp", lang), ...(state.state === "live" && state.captions !== "off" && state.checks === "on" ? [word("strip.goOn", lang)] : [])].join(" ");
 
 /** The places the user wants. With "Captions only" there is none. After the call nothing is checked and nobody waits for an answer, so only
  *  a place that still holds something stays: a card, what both sides said yes to, a sentence. */

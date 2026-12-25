@@ -13,11 +13,22 @@ on:
     tags: ['v*']
     paths:
       - 'mobile/**'
+      # The library inside the app is made of these.
+      - 'services/madad-phone/**'
+      - 'services/madad-record/**'
+      - 'services/madad-core/**'
+      - 'services/madad-sound/**'
+      - 'services/madad-ear/**'
       - '.github/workflows/android-release.yml'
   pull_request:
     branches: [v1.1]
     paths:
       - 'mobile/**'
+      - 'services/madad-phone/**'
+      - 'services/madad-record/**'
+      - 'services/madad-core/**'
+      - 'services/madad-sound/**'
+      - 'services/madad-ear/**'
       - '.github/workflows/android-release.yml'
   workflow_dispatch:
 
@@ -47,12 +58,16 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;37.0.0" > /dev/null
 
+      # From source in this very run, never a kept result: what a release carries is what its commit says.
+      - name: The library with the rules of a call
+        run: ../services/madad-phone/build.sh
+
       - name: Unsigned release APK (R8)
         # The runner's JDK 17 (the image sets JAVA_HOME_17_X64).
         run: JAVA_HOME="$JAVA_HOME_17_X64" ./gradlew --no-daemon :app:assembleFullRelease
 
       - name: The APK is a release build (not debuggable or test-only, minified, no debug parts or debug key)
-        run: bash scripts/check-release-apk.sh app/build/outputs/apk/full/release/app-full-release-unsigned.apk --unsigned-ok
+        run: bash scripts/check-release-apk.sh app/build/outputs/apk/full/release/app-full-release-unsigned.apk --unsigned-ok --library ../services/madad-phone/out/release.sha256
 
       # The APK just checked is the one released (mobile/RELEASE.md "Signing"): the person who holds the release key
       # signs this exact file, so the checked build and the published one are the same. Unsigned, Android won't install it.
@@ -61,5 +76,14 @@ jobs:
         with:
           name: EchoLedger-android-full-release-unsigned
           path: mobile/app/build/outputs/apk/full/release/app-full-release-unsigned.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      # What the library in it must be, for the check of the signed file (mobile/RELEASE.md, "Before publishing").
+      - name: Keep the library's checksums beside it
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: EchoLedger-android-library-checksums
+          path: services/madad-phone/out/release.sha256
           if-no-files-found: error
           retention-days: 14

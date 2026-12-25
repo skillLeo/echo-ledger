@@ -42,6 +42,8 @@ const ONE_DOOR_CALLERS = [
     'app/Services/Madad/AfterCall.php', 'app/Services/Madad/Correction.php',
     // What the relay gets for a call that runs, and what a file knows, for it and for the person's own pages.
     'app/Services/Madad/Pack/CallPack.php', 'app/Services/Madad/Pack/Known.php',
+    // The names an engine is told before it hears a call, and how they are written in the other alphabets.
+    'app/Services/Madad/Pack/LikelyNames.php', 'app/Services/Madad/Pack/NameForms.php',
     // The person's own list of people, and the page of one of them.
     'app/Services/Madad/People.php', 'app/Services/Madad/ProjectFacts.php',
     // What reads a finished call or a paper of the file, and saves what it found there.

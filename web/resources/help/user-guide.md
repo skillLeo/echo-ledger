@@ -994,7 +994,9 @@ names you use). For each one:
 
 1. Open the recording, choose **⋯ → Use as Accuracy Lab reference**, correct the text exactly as it was said (one
    line per turn, no speaker names) and save. A transcript of the same audio from TurboScribe, corrected, works too.
-2. Choose **⋯ → Compare engines** and pick up to three engines for that language.
+2. Choose **⋯ → Compare engines** and pick up to three engines for that language. You can pick two models of one engine:
+   they run one after the other, and you see both results side by side. An engine without a model runs the model set on
+   Settings, so it counts as that model. While a model is still running on a recording, it is not started again.
 3. When all 10 are done, open **Accuracy Lab**. Each engine shows its word error rate (WER) and
    character error rate (CER): the share of words or letters it got wrong, left out or added. Lower is better. You
    also see how long it took and what an hour of audio cost.
@@ -1004,7 +1006,8 @@ names you use). For each one:
 Since v1.5 a reference can also be in **Roman Urdu** (or uploaded as .txt, .srt, .vtt or .docx), and the Lab scores
 the Original transcript and the Roman Urdu view separately, per category (Urdu, English, mixed Urdu and English, Arabic,
 mixed Arabic and English). **Google Gemini** is one of the engines you can compare. Some engines have more than one model,
-and each model gets its own score. **Apply winners** changes a list only when new recordings run the model that won; under
+and each model gets its own score, on the words exactly as it wrote them, before your vocabulary's replacements. Finished
+runs are in **Export my data** too. **Apply winners** changes a list only when new recordings run the model that won; under
 the table the Lab says why it leaves a list as it is.
 
 ### Urdu waits for its best engine (since v1.5)

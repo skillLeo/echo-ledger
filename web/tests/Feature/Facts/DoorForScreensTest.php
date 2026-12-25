@@ -8,6 +8,7 @@ use App\Models\ClientAgreement;
 use App\Models\ClientFact;
 use App\Models\ClientTopic;
 use App\Models\User;
+use App\Services\Madad\Pack\NameForms;
 use App\Services\Madad\ProjectFacts;
 use Illuminate\Database\Query\Grammars\MariaDbGrammar;
 use Illuminate\Support\Arr;
@@ -690,6 +691,7 @@ it('locks before it reads in everything it saves, from the top down', function (
     $saves = [
         'saveTopic' => fn () => $door->saveTopic('x', 'price', ['en' => 'x'], 'code'),
         'holdTopic' => fn () => $door->holdTopic($topic, $topic),
+        'dropNameForms' => fn () => $door->dropNameForms([NameForms::idOf('x')]),
         'addFact' => fn () => $door->addFact($call),
         'confirm' => fn () => $door->confirm('x'),
         'fix' => fn () => $door->fix('x', 'x'),
@@ -714,7 +716,7 @@ it('locks before it reads in everything it saves, from the top down', function (
     ];
     // Every way in is here, or only reads. `takeBackOfCall` goes in by `takeBack`, in one file after the other, and
     // `callErased` drops names that nothing carries any more, when the call is gone.
-    $reads = ['topics', 'facts', 'fact', 'heardIn', 'deal', 'waiting', 'privateRules', 'agreements', 'reading', 'sourceStates', 'counts', 'countsFor', 'deletions', 'of', 'ofAgreement', 'ofFact', 'ofTopic', 'onPage', 'takeBackOfCall', 'callErased',
+    $reads = ['topics', 'nameForms', 'withNameForms', 'facts', 'fact', 'heardIn', 'deal', 'waiting', 'dismissedPromises', 'privateRules', 'agreements', 'reading', 'sourceStates', 'counts', 'countsFor', 'deletions', 'of', 'ofAgreement', 'ofFact', 'ofTopic', 'onPage', 'takeBackOfCall', 'callErased',
         'nextToRead', 'whereCallsWait', 'missed', 'changed', 'knows', 'unreadCalls', 'toLookAt', 'mySpeaker', 'askWho'];
     $ways = array_map(fn (ReflectionMethod $method): string => $method->getName(), (new ReflectionClass(ProjectFacts::class))->getMethods(ReflectionMethod::IS_PUBLIC));
     expect(array_keys($saves))->toEqualCanonicalizing(array_values(array_diff($ways, $reads)));

@@ -128,18 +128,11 @@ async fn ask(app: &tauri::AppHandle) -> bool {
         let (title, body, stop, cancel) = QUIT_WHILE_RECORDING;
         tauri::async_runtime::spawn_blocking(move || win::ask(title, body, stop, cancel)).await.unwrap_or(false)
     }
+    // Neither of the two: no app is made for it, only its tests are built. Nobody can answer, so the recording goes on.
     #[cfg(not(any(target_os = "macos", windows)))]
     {
         let _ = app;
-        let (title, body, stop, cancel) = QUIT_WHILE_RECORDING;
-        let answer = rfd::AsyncMessageDialog::new()
-            .set_level(rfd::MessageLevel::Warning)
-            .set_title(title)
-            .set_description(body)
-            .set_buttons(rfd::MessageButtons::OkCancelCustom(stop.into(), cancel.into()))
-            .show()
-            .await;
-        answer == rfd::MessageDialogResult::Custom(stop.into())
+        false
     }
 }
 

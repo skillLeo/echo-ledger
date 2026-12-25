@@ -1014,7 +1014,7 @@ async fn every_request_has_its_price() {
     assert_eq!(numbers(&lines[0]), (310, 0, 2_400, 75, 369, "measured"));
     assert_eq!(numbers(&lines[1]), (310, 2_400, 0, 75, 93, "measured"));
     assert_eq!(numbers(&lines[3]), (0, 0, 0, 0, 0, "measured"), "it said no before it did anything");
-    let usage = |line: &CostLine| Usage { input_tokens: line.input, cached_input_tokens: line.cached, cache_write_tokens: line.written, output_tokens: line.output };
+    let usage = |line: &CostLine| Usage { input_tokens: line.input, cached_input_tokens: line.cached, cache_write_tokens: line.written, cache_write_hour_tokens: 0, output_tokens: line.output };
     let config = RelayConfig::built_in();
     assert_eq!((lines[2].how, lines[2].micro_usd), ("estimated", cost_micros(config.model(MODEL).unwrap(), &usage(&lines[2]))));
     assert!(lines[2].written > 2_400 && lines[2].cached == 0 && lines[2].output == 300, "maybe the file was not in the cache any more: {:?}", lines[2]);

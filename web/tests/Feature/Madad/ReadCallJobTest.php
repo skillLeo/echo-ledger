@@ -19,6 +19,7 @@ use App\Services\InterfaceFlags;
 use App\Services\Madad\Facts\Claim;
 use App\Services\Madad\Facts\Line;
 use App\Services\Madad\KeyFacts\Book;
+use App\Services\Madad\Pack\NameForms;
 use App\Services\Madad\ProjectFacts;
 use App\Services\Madad\Reading\CallReader;
 use App\Services\Madad\Reading\Claims;
@@ -1019,10 +1020,13 @@ it('takes the names a call gave to things with it when it is deleted for good', 
     $stays = readJobCall($w, [['Me', 'The website is nine thousand riyals.'], ['Client', 'Good.']]);
     readJobRun();
     expect(array_column(readJobDoor($w)->topics(), 'slug'))->toEqualCanonicalizing(['website-price', 'app-price']);
+    // How the person's name is written in the other alphabets was paid for, and has nothing to do with this call.
+    $forms = NameForms::idOf('Khalid');
+    readJobDoor($w)->saveTopic($forms, 'person', ['en' => 'Khalid', 'ar' => 'خالد'], 'ai');
     $w['session']->refresh()->delete();
-    expect(ClientTopic::query()->count())->toBe(2); // It can still come back out of Trash.
+    expect(ClientTopic::query()->count())->toBe(3); // It can still come back out of Trash.
     $w['session']->forceDelete();
-    expect(ClientTopic::query()->pluck('slug')->all())->toBe(['website-price'])->and(readJobFacts($stays))->toBe(['website-price 9000 offered']);
+    expect(ClientTopic::query()->pluck('slug')->all())->toEqualCanonicalizing(['website-price', $forms])->and(readJobFacts($stays))->toBe(['website-price 9000 offered']);
     // With its file there is nothing left to do.
     $stays['client']->forceDelete();
     expect(ClientTopic::query()->count())->toBe(0);

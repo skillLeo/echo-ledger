@@ -1,0 +1,74 @@
+# The record of a Madad call (services/madad-record) in bad weather, every night with calls nobody has played before: made-up
+# calls whose results come late, twice, in another order or not at all, and one call of three hours. A push plays the same calls
+# every time (madad-crates.yml), so a red push is about the push; the new ones come here. The seed stands in the log and in the
+# summary: with it the same calls are played again on any computer.
+#
+# GitHub starts a timer only from the file on the default branch, and the crates are on madad/main, so that is what is checked
+# out. By hand, also with the seed of a red night: gh workflow run madad-night.yml [-f seed=<seed>] [-f ref=<branch>]
+name: Madad night
+
+on:
+  schedule:
+    - cron: '23 0 * * *'
+  workflow_dispatch:
+    inputs:
+      seed:
+        description: The seed of the first call (empty is a new one)
+        required: false
+        default: ''
+      ref:
+        description: The branch that is played
+        required: false
+        default: madad/main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: madad-night
+  cancel-in-progress: false
+
+jobs:
+  storm:
+    name: New calls in bad weather
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: services/madad-record
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ inputs.ref || 'madad/main' }}
+          persist-credentials: false
+
+      # Rust is pinned, not "stable": see relay.yml (desktop/src/ciWorkflows.test.ts holds every workflow alike).
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: 1.99.1
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: services/madad-record -> target
+
+      # Every day has ten thousand seeds of its own, so no two nights play the same call.
+      - name: Choose the seed
+        env:
+          SEED: ${{ inputs.seed }}
+        run: |
+          set -eu
+          seed=${SEED:-$(( $(date -u +%s) / 86400 * 10000 ))}
+          case "$seed" in *[!0-9]*) echo "The seed is no number: $seed"; exit 1 ;; esac
+          echo "MADAD_SEED=$seed" >> "$GITHUB_ENV"
+          echo "Seed $seed. Again: \`MADAD_SEED=$seed MADAD_STORMS=2000 cargo test --test storm\` and" \
+            "\`MADAD_SEED=$seed cargo test --release --test long\` in services/madad-record" >> "$GITHUB_STEP_SUMMARY"
+
+      # What failed is printed as the shortest list of inputs that still fails: ids and times, never a word of a call.
+      - name: Two thousand short ones
+        env:
+          MADAD_STORMS: '2000'
+        run: cargo test --locked --test storm -- --nocapture
+
+      - name: One of three hours
+        if: ${{ !cancelled() }}
+        run: cargo test --locked --release --test long -- --nocapture

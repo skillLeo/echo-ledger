@@ -293,3 +293,97 @@ en|Can we choose a day for it?|ar|هل نحدد لها يومًا؟
 en|One minute, please. Which day is good for you?
 ar|أي يوم أنسب لك؟|en|Which day is best for you?
 ur|آپ کے لیے کون سا دن بہتر رہے گا؟|en|Which day is better for you?
+
+# Later rounds: good sentences that a check easily refuses.
+@ price
+en|We agreed 5,000 riyals for the website. Could you tell me what changed?
+en|Just so we are both clear, we agreed 5,000 riyals for the website.
+ar|اتفقنا على 5,000 ريال للموقع. ممكن تقول لي وش تغير؟
+ar|للتوضيح، اتفقنا على 5,000 ريال للموقع.
+ur|ویب سائٹ کے لیے 5,000 ریال طے ہوئے تھے۔ کیا آپ بتا سکتے ہیں کیا بدلا ہے؟
+ur|بات صاف رہے، ویب سائٹ کے لیے 5,000 ریال طے ہوئے تھے۔
+en|I have 5,000 riyals for the website in my notes. Is that still right?
+en|Thank you. We agreed 5,000 riyals for the website. Can we keep that?
+en|I understand. We agreed 5,000 riyals for the website. Shall we stay with that?
+en|You said 4,000 riyals. Did something change?
+en|You said 4,000 riyals. We agreed 5,000 riyals for the website. What changed?
+en|Can I ask why it is 4,000 riyals now?
+en|We agreed 5,000 riyals for the website. Is something different now?
+en|Just to check, we agreed 5,000 riyals for the website. Right?
+en|We agreed 5,000 riyals for the website on 1 December. Shall I send you the notes?
+en|For the website, we agreed 5,000 riyals. Is there anything new?
+ar|شكرًا لك. اتفقنا على 5,000 ريال للموقع. هل نبقى عليه؟
+ar|أفهمك. اتفقنا على 5,000 ريال للموقع. نكمل على نفس الاتفاق؟
+ar|قلت 4,000 ريال. هل تغير شيء؟
+ar|مكتوب عندي 5,000 ريال للموقع. صحيح؟
+ar|اتفقنا على 5,000 ريال للموقع. هل فيه شيء جديد؟
+ur|شکریہ۔ ویب سائٹ کے لیے 5,000 ریال طے ہوئے تھے۔ کیا ہم یہی رکھیں؟
+ur|آپ نے 4,000 ریال کہا۔ کیا کچھ بدلا ہے؟
+ur|میرے پاس ویب سائٹ کے لیے 5,000 ریال لکھے ہیں۔ کیا یہ ٹھیک ہے؟
+ur|میں سمجھتا ہوں۔ ویب سائٹ کے لیے 5,000 ریال طے ہوئے تھے۔ کیا ہم اسی پر رہیں؟
+@ in_call_price
+en|I wrote down 5,000 riyals for the website. Did I hear that correctly?
+ar|كتبت عندي 5,000 ريال للموقع. هل سمعتك صح؟
+ur|میں نے ویب سائٹ کے لیے 5,000 ریال لکھے ہیں۔ کیا میں نے صحیح سنا؟
+en|Which number is right for the website, 5,000 or 4,500 riyals?
+en|How much did you say for the website?
+en|Sorry, was it 5,000 or 4,500 riyals?
+ar|أي رقم صحيح للموقع، 5,000 أم 4,500 ريال؟
+ar|عفوًا، هل السعر 5,000 أم 4,500 ريال؟
+ur|ویب سائٹ کے لیے کون سی رقم صحیح ہے، 5,000 یا 4,500 ریال؟
+ur|معاف کیجیے، 5,000 یا 4,500 ریال؟
+@ weekend
+en|We are closed on Friday 15 January. Is Thursday 14 January possible for you?
+ar|الجمعة 15 يناير عندنا إجازة. هل الخميس 14 يناير يناسبكم؟
+ur|جمعہ 15 جنوری کو ہماری چھٹی ہے۔ کیا جمعرات 14 جنوری آپ کو مناسب لگے گی؟
+en|Many people are off on Friday. Is Thursday 14 January good for you?
+en|Would Thursday 14 January work for you?
+ar|الجمعة 15 يناير إجازة في السعودية. ما رأيك في الخميس 14 يناير؟
+ar|هل الخميس 14 يناير مناسب لك؟
+ur|جمعہ 15 جنوری کو سعودی عرب میں چھٹی ہوتی ہے۔ جمعرات 14 جنوری کیسا رہے گا؟
+ur|کیا جمعرات 14 جنوری آپ کے لیے مناسب ہے؟
+@ promise
+en|We planned the logo payment for 10 December. When can I expect it?
+ar|كان موعد دفعة الشعار 10 ديسمبر. متى أتوقعها؟
+ur|لوگو کی ادائیگی 10 دسمبر کو طے ہوئی تھی۔ یہ کب تک ملے گی؟
+en|Do you know when the logo payment will come?
+en|How is it going with the logo payment? We planned it for 10 December.
+en|Is there anything you need from me for the logo payment?
+ar|متى تتوقع دفعة الشعار؟
+ar|كان موعد دفعة الشعار 10 ديسمبر. متى يناسبك؟
+ur|لوگو کی ادائیگی کب تک ہو جائے گی؟
+ur|لوگو کی ادائیگی 10 دسمبر کو طے ہوئی تھی۔ کون سا دن ٹھیک ہے؟
+@ extra
+en|The app has its own price. Shall I send you an offer?
+en|The app is not part of this price. Shall I send you the price for it?
+ar|التطبيق له سعر منفصل. هل أرسل لك العرض؟
+ar|هذا السعر للموقع فقط. هل أرسل لك سعر التطبيق؟
+ur|ایپ اس قیمت میں شامل نہیں ہے۔ کیا میں اس کی قیمت بھیج دوں؟
+@ promise_mine
+en|I am sorry for the delay. Which new day is good for you?
+en|Thank you for waiting. Can we choose a new day?
+ar|أعتذر عن التأخير. أي يوم جديد يناسبك؟
+ur|تاخیر کے لیے معذرت۔ کون سا نیا دن ٹھیک رہے گا؟
+@ nothing
+en|I do not know that yet. I will check it for you.
+en|Could you speak a little slower, please?
+en|Sorry, you are breaking up. Can you repeat that?
+en|Nice to meet you, James.
+en|Shall I explain how it works?
+en|Which language do you prefer?
+en|Do you need Arabic and English on the site?
+en|I understand. Tell me more about it.
+en|Let me repeat it to be sure.
+en|I will write a short note for both of us.
+en|Have a nice day.
+ar|ممكن تتكلم أبطأ شوي؟
+ar|تشرفت بمعرفتك.
+ar|أي لغة تفضل؟
+ar|فهمت عليك. كمل لو سمحت.
+ar|الصوت يقطع. ممكن تعيد؟
+ar|يعطيك العافية. نتواصل قريبًا.
+ur|کیا آپ ذرا آہستہ بول سکتے ہیں؟
+ur|آپ سے مل کر خوشی ہوئی۔
+ur|آپ کون سی زبان پسند کرتے ہیں؟
+ur|آواز کٹ رہی ہے۔ کیا آپ دوبارہ کہیں گے؟
+ur|آپ کے وقت کا شکریہ۔

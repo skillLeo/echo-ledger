@@ -13,6 +13,7 @@ use super::RunHooks;
 use super::captions::{CaptionEvent, CaptionHub, PlanOffer};
 use super::one_stream::{Ended, Feature, Phase, Shown, Step, StreamPlan, UNAVAILABLE, classify, message, refusal_kind};
 use super::practice_mic::PracticeRelay;
+use crate::audio::live_feed::LiveSink;
 use crate::audio::sleep::{SleepClock, SystemClock};
 use crate::audio::types::Channel;
 use crate::error::AppError;
@@ -848,9 +849,13 @@ impl Carrier for AppHandle {
 
     fn terminate(&self, end: &dyn Fn() -> u64) {
         let state = self.state::<crate::AppState>();
+        // A call whose stream is opened again goes on giving its sound: it is kept for the next stream.
+        let kept = state.live.keep_sound(state.stream.call_wants());
         state.live.stop_through(end);
-        state.capture.set_live_sink(Channel::Mic, None);
-        state.capture.set_live_sink(Channel::System, None);
+        if !kept {
+            state.capture.set_live_sink(Channel::Mic, None);
+            state.capture.set_live_sink(Channel::System, None);
+        }
         // Practice's microphone: the stream parks or stops it with this Terminate (SharedStream::apply).
     }
 
@@ -1148,7 +1153,14 @@ async fn open_run(app: &AppHandle, hooks: RunHooks) -> Result<(), OpenFailed> {
     let senders = state.live.start_shared(app, "live_captions", &channels, TARGETS, base_offset_ms, session_id, language, hooks, info.client_ref.clone()).await?;
     // Attached only while this run is still the stream's (its Terminate detaches them).
     if state.stream.is_current(generation) {
-        for (channel, sink) in senders {
+        // Its words are timed from where the recorder begins to give it sound: a token and a session took their time.
+        let timelines = state.live.timelines(generation);
+        for (channel, to) in senders {
+            let sink = state.live.kept_sink(channel, &to).unwrap_or_else(|| {
+                let timeline = timelines.iter().find(|(c, _)| *c == channel).map(|(_, timeline)| timeline.clone());
+                let begins = timeline.map(|timeline| Arc::new(move |ms| timeline.begins_at(ms)) as Arc<dyn Fn(u64) + Send + Sync>);
+                LiveSink { to, begins }
+            });
             state.capture.set_live_sink(channel, Some(sink));
         }
     }
