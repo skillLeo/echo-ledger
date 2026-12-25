@@ -2889,3 +2889,18 @@ it('works out what contacts and rules are found by again, keeps every number as 
     cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_PHONE_NUMBERS)]);
     expect($found())->toBe($before)->and($kept())->toBe($typed);
 });
+
+/** What people say about the answers to the sentences they try: counts for a week, and nothing about anybody. */
+const CYCLE_TRY_NUMBERS = '2027_03_12_000001_create_madad_try_numbers_table';
+
+it('has no counts of tried sentences before, and one row for a week and a check after', function () {
+    $db = cycleConnection();
+    cycleArtisan('migrate:fresh');
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_TRY_NUMBERS)]);
+    expect($db->getSchemaBuilder()->hasTable('madad_try_numbers'))->toBeFalse();
+
+    cycleArtisan('migrate');
+    $row = ['week' => '2027-03-15', 'check' => 0];
+    expect($db->table('madad_try_numbers')->insertOrIgnore($row))->toBe(1)->and($db->table('madad_try_numbers')->insertOrIgnore($row))->toBe(0)
+        ->and((array) $db->table('madad_try_numbers')->sole(['good', 'wrong']))->toEqual(['good' => 0, 'wrong' => 0]);
+});

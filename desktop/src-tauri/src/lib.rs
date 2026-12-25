@@ -1309,6 +1309,8 @@ pub fn run() {
             people::person_rule_save,
             people::person_rule_delete,
             people::person_try,
+            people::person_try_rate,
+            people::person_text_add,
             people::old_calls,
             people::old_calls_read,
             people::old_calls_stop,

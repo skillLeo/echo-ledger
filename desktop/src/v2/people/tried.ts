@@ -34,5 +34,6 @@ export function triedFrom({ answer, card }: Tried, { name, rules }: About, { lan
     ruleNumber: at < 0 ? null : at + 1,
     private: card.check === 6 || card.private === true || rule !== undefined,
     say: [],
+    check: card.check,
   };
 }

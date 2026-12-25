@@ -7,7 +7,7 @@ import { CLIENT_FILE_TYPES, fileExtension } from "../../views/main/ClientWorkspa
 import { whereAnswer } from "../../madad/pages/beforeAnswer";
 import { calledName } from "../../madad/pages/entries";
 import { listFrom, meaningOf, personFrom, teachingFrom, type ListAnswer, type PageAnswer, type PlaceAnswer, type RuleAnswer, type RuleReading } from "./answers";
-import { PeopleError, whyOf, WHYS, type PeopleSource, type RuleDraft, type Why } from "./data";
+import { PeopleError, whyOf, WHYS, type PeopleSource, type Rating, type RuleDraft, type TryAnswer, type Why } from "./data";
 import { oldFrom, type OldAnswer } from "./oldAnswer";
 import { triedFrom, type About, type Tried } from "./tried";
 import { wordsOf, type PeopleLang } from "./words";
@@ -39,8 +39,8 @@ const fieldsOf = (rule: RuleDraft, version?: string): Record<string, string> => 
 const baseName = (path: string) => path.split(/[\\/]/).pop() ?? path;
 
 /** `onChanged`: a name or the place of a recording changed, and the rest of the app shows both. `tries`: this person has the
- *  checks of a call (md_check), so a sentence can be tried. */
-export function serverSource(lang: PeopleLang, { onChanged = () => undefined, tries = false }: { onChanged?: () => void; tries?: boolean } = {}): PeopleSource {
+ *  checks of a call (md_check), so a sentence can be tried. `texts`: the server takes texts to learn from (md_window). */
+export function serverSource(lang: PeopleLang, { onChanged = () => undefined, tries = false, texts = false }: { onChanged?: () => void; tries?: boolean; texts?: boolean } = {}): PeopleSource {
   const words = wordsOf(lang);
   /** The people whose page was read. */
   const known = new Map<string, About>();
@@ -117,6 +117,14 @@ export function serverSource(lang: PeopleLang, { onChanged = () => undefined, tr
         iAm: (ask, voice) => answered(api.myVoice(id, ask.callId, voice, ask.usd)),
       };
     },
+    ...(texts && { addText: (id: string, text: string) => asked<void>(api.addPersonText(id, text)) }),
+    ...(tries && texts && {
+      rateTry: async (id: string, { check }: TryAnswer, rating: Rating) => {
+        if (!rating.good) await asked(api.addPersonText(id, rating.text));
+        // Only a count: without it nothing of the person's is lost, and what they wrote is saved already.
+        await api.rateTry(id, check ?? 0, rating.good).catch(() => undefined);
+      },
+    }),
     ...(tries && {
       tryIt: async (id: string, text: string) => {
         const answer = await (api.trySentence(id, text) as Promise<Tried>).catch((e: unknown) => {

@@ -1361,6 +1361,25 @@ twice, for at most 3 cents each time. The language is taken from the words. `401
 nginx in front of the relay needs a place for this address (services/assist-relay/DEPLOY.md); without it every try is
 `relay_unavailable`.
 
+## MM-15d
+
+"Good answer" and "Correct it" under a tried sentence.
+
+**A correction teaches, it is not only counted.** What the person writes ("We agreed on 4,000 in the second call") goes to
+[`POST …/sources/text`](#mm-15), as pasted text does: it is read, and what is found in it stands under "Check" before it counts.
+It makes no rule and no deal by itself.
+
+### `POST /api/madad/projects/{project}/try/rating`
+
+`{"check": 1, "good": true}`: `check` is the number of the card that came (1 to 9), or `0` when the answer was `quiet`; `good` is
+`false` for "Correct it". `204`. The project is the caller's own, else `404`; flag `md_people`, right `sessions:write`, a viewer
+of the workspace gets `403 not_allowed`, at most 20 a minute from one app. Only the two fields are read: a sentence, a card or a
+correction never goes there.
+
+It adds one to the week's count of that check (`madad_try_numbers`: week, check, good, wrong; no person, no workspace, no
+project), of one person once a day for the same word about the same check. The super admin sees the counts in a column of their
+own on Admin › Usage › Checks: how often are they wrong? No check goes off by them: only real calls decide that (MM-07a).
+
 ## MM-16
 
 No address yet.

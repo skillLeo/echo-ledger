@@ -255,6 +255,11 @@ return [
         'a_day' => 100,
     ],
 
+    // "Good answer" and "Correct it" under a tried sentence: answers from one app, a minute.
+    'MM-15d' => [
+        'a_minute' => 20,
+    ],
+
     // Change the file in the call.
     'MM-16' => [
     ],
