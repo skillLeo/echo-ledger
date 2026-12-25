@@ -436,6 +436,8 @@ struct Beside<'a> {
 enum Open {
     /// "Where are the photos?"
     Asked,
+    /// "Are the photos sent?": the answer says it.
+    Whether,
     /// "We haven't got the photos", "you promised me the photos last week": what is over in it is not the promise.
     Missing,
     /// "I'm still waiting for the photos"
@@ -511,7 +513,8 @@ impl<'a> Beside<'a> {
             let from_the_start = |at: &Range<usize>| self.is_beside(at) && self.marks.are_known(self.clause.start..at.start.min(self.name.start), true);
             let done = [Word::Does, Word::Gets, Word::Comes, Word::Kept, Word::PerhapsKept].into_iter().flat_map(|word| self.marks.of(word));
             let when = self.marks.of(Word::Asks).any(|at| self.is_beside(at)) && (is_english || self.marks.are_known(self.name.end..self.clause.end, true) || self.says_it_comes());
-            return (when || any(Word::News) || done.into_iter().any(from_the_start)).then_some(Open::Asked);
+            let whether = done.into_iter().any(from_the_start).then_some(Open::Whether);
+            return (when || any(Word::News)).then_some(Open::Asked).or(whether);
         }
         // "The invoice doesn't have our address" is no "we don't have the invoice".
         let has_not = self.marks.with_a_not(Word::Gets).any(|at| if is_english { self.is_before(&at) } else { self.is_beside(&at) });
@@ -666,14 +669,15 @@ fn finding(promise: &Promise, case: &Case, places: &Places) -> Result<Finding, O
     };
     // A question asks whether it was done: "did you send the photos?"
     let may_sound_done = match open {
-        Some(Open::Asked) if beside.is_whole && find(seen, Word::Happened).is_empty() => Kept::Yes,
+        Some(Open::Asked | Open::Whether) if beside.is_whole && find(seen, Word::Happened).is_empty() => Kept::Yes,
         Some(Open::Missing) => Kept::Past,
         _ => Kept::No,
     };
     if kept(seen) > may_sound_done {
         Err(Some("promise_perhaps_kept"))
-    } else if seen.line.side == Side::Me && (promise.by == Side::Me || open == Some(Open::Said)) {
-        // Our user knows it, and may be speaking to somebody beside him. What he asks for or misses, he says to them.
+    } else if seen.line.side == Side::Me && (promise.by == Side::Me || matches!(open, Some(Open::Said | Open::Whether))) {
+        // Our user knows it, and may be speaking to somebody beside them. What they wait for or miss, they say to the other
+        // side; and after "is it paid?" comes the answer, perhaps with a new day.
         Err(Some("promise_said_by_us"))
     } else if open.is_none() {
         Err(Some("promise_not_spoken_of"))
