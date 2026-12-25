@@ -176,8 +176,11 @@ class EditLineTest : ScreenTest() {
         awaitText("Hi, it is four thousand.")
         assertTrue("the old view is gone", compose.onAllNodesWithText("Paanch hazaar.", substring = true).fetchSemanticsNodes().isEmpty())
         server.on("GET", "/api/transcripts/.+/views", roman("Chaar hazaar."))
-        compose.mainClock.advanceTimeBy(ShowAs.POLL_MS + 100)
-        awaitText("Chaar hazaar.")
+        // The page waits from its first answer on, which comes on a thread of its own: every look lets that much time pass.
+        pumpUntil("the view of the new words") {
+            compose.mainClock.advanceTimeBy(ShowAs.POLL_MS + 100)
+            compose.onAllNodesWithText("Chaar hazaar.", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
     }
 
     @Test
