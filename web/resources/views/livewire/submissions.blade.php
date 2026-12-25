@@ -48,6 +48,8 @@
                                     <span x-show="copied === 'failed'" x-cloak role="status">{{ __('Copy failed') }}</span>
                                 </button>
                             @endif
+                            {{-- A download, not a page: a refusal (one being made, too large) comes back here with a notice. --}}
+                            <a class="el-pill" href="{{ route('admin.submissions.zip', $submission['id']) }}" data-submission-zip aria-label="{{ __('Download the submission from :name as a ZIP', ['name' => $name]) }}">{{ __('Download ZIP') }}</a>
                             @if ($changes)
                                 <button type="button" class="el-pill" wire:click="mountAction('move', { submission: @js($submission['id']) })" aria-label="{{ __('Move the submission from :name', ['name' => $name]) }}">{{ __('Move') }}</button>
                                 <button type="button" class="el-pill" wire:click="mountAction('deleteSubmission', { submission: @js($submission['id']) })" aria-label="{{ __('Delete the submission from :name', ['name' => $name]) }}">{{ __('Delete') }}</button>

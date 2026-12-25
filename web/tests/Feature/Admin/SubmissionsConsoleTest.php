@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Enums\WorkspaceRole;
 use App\Filament\Pages\SubmissionsPage;
+use App\Filament\Resources\Clients\ClientResource;
 use App\Filament\Resources\Clients\Pages\ViewClient;
 use App\Filament\Support\Shell;
 use App\Livewire\Submissions;
@@ -16,11 +17,14 @@ use App\Services\InterfaceFlags;
 use App\Services\Sharing\RequestLinks;
 use App\Services\Sharing\RequestMessage;
 use App\Services\Sharing\RequestSubmissionView;
+use App\Services\Sharing\RequestSubmissionZip;
 use App\Services\Workspaces\ConsoleAccess;
 use App\Services\Workspaces\Workspaces;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\Select;
+use Filament\Notifications\Notification;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Str;
 use Livewire\Features\SupportLockedProperties\CannotUpdateLockedPropertyException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Tests\Feature\Admin\Support\AdminTestHelpers;
@@ -150,8 +154,8 @@ it('reads in Urdu when the console is in Urdu (the new frame), the sender\'s wor
 
     expect($words)->toContain('موصول پیغامات')->toContain('کا موصول پیغام')->toContain('کے ذریعے')->toContain('اسکرین شاٹ')
         ->toContain('Here are the invoices.')->toContain('Send me the March order')
-        ->toContain('پیغام کاپی کریں')->toContain('منتقل کریں')
-        ->not->toContain('Submission from')->not->toContain('Through ')->not->toContain('No project')->not->toContain('Copy message');
+        ->toContain('پیغام کاپی کریں')->toContain('منتقل کریں')->toContain('ZIP ڈاؤن لوڈ کریں')
+        ->not->toContain('Submission from')->not->toContain('Through ')->not->toContain('No project')->not->toContain('Copy message')->not->toContain('Download ZIP');
 });
 
 it('moves a submission, or only one of its parts, to another project or to none', function () {
@@ -238,4 +242,50 @@ it('changes only the person\'s own submissions in this list, and only in the who
     expect($page->html())->toContain('Submission from Ahmed')->toContain('data-copy-message')->not->toContain("mountAction('")->not->toContain('restorePart')
         ->and(fn () => $page->instance()->restorePart($mine->id, RequestSubmissionView::MESSAGE_PART))->toThrow(NotFoundHttpException::class);
     $page->assertActionHidden('move')->assertActionHidden('removePart')->assertActionHidden('deleteSubmission');
+});
+
+it('downloads a submission as one ZIP from the console, and lets the next one go once it is sent', function () {
+    $submission = consoleSubmission($this, $this->project);
+    expect($this->panelComponent(Submissions::class, ['clientId' => (string) $this->project->id])->html())
+        ->toContain('href="'.route('admin.submissions.zip', $submission->id).'"');
+
+    foreach ([1, 2] as $time) {
+        $response = $this->get(route('admin.submissions.zip', $submission->id))->assertOk()->assertHeader('Content-Type', 'application/zip');
+        $path = tempnam(sys_get_temp_dir(), 'console-zip');
+        file_put_contents($path, $response->streamedContent());
+        $zip = new ZipArchive;
+        expect($zip->open($path, ZipArchive::CHECKCONS))->toBeTrue()
+            ->and($zip->getFromName('message.txt'))->toBe('Here are the invoices.');
+        $zip->close();
+        @unlink($path);
+    }
+    expect((string) $response->headers->get('Content-Disposition'))->toContain('Ahmed');
+});
+
+it('says so instead of a second ZIP while one is being made, and lets a refused one\'s turn go at once', function () {
+    $submission = consoleSubmission($this, $this->project);
+    $back = ClientResource::getUrl('view', ['record' => $this->project->id, 'tab' => 'submissions']);
+    $turn = RequestSubmissionZip::lock($this->admin->id);
+    expect($turn->get())->toBeTrue();
+    $this->get(route('admin.submissions.zip', $submission->id))->assertRedirect($back);
+    Notification::assertNotified('A ZIP of yours is being made already. Try again once it is done.');
+    $turn->release();
+
+    RequestUpload::query()->where('request_submission_id', $submission->id)->update(['path' => 'request-held/x.elr', 'size_bytes' => RequestSubmissionZip::MAX_BYTES + 1]);
+    $this->get(route('admin.submissions.zip', $submission->id))->assertRedirect($back);
+    Notification::assertNotified('This submission is too large to download as one ZIP.');
+    expect(RequestSubmissionZip::lock($this->admin->id)->get())->toBeTrue();
+});
+
+it('gives no ZIP of a submission that is not the person\'s own, nor while the flag is off', function () {
+    $mine = consoleSubmission($this, null);
+    $theirs = consoleSubmission($this, null);
+    $theirs->forceFill(['user_id' => User::factory()->create()->id])->save();
+
+    $this->get(route('admin.submissions.zip', $theirs->id))->assertNotFound();
+    // The workspace's owner gets none of a member's either, nor anyone a ZIP of nothing.
+    $this->get(route('admin.submissions.zip', (string) Str::ulid()))->assertNotFound();
+    app(InterfaceFlags::class)->set(InterfaceFlags::REQUEST_MESSAGES, false, 0, [], []);
+    $this->get(route('admin.submissions.zip', $mine->id))->assertNotFound();
+    expect(RequestSubmissionZip::lock($this->admin->id)->get())->toBeTrue();
 });
