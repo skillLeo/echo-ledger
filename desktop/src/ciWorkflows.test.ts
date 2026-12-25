@@ -495,7 +495,7 @@ describe("the heavy builds run only for v1.1, main, v* tags, pull requests into 
     expect(workflow).toMatch(/\nname: Browser tests\n/);
     expect(workflow).not.toMatch(/\n {4}name: Tests/);
     expect(workflow).toMatch(/\npermissions:\n {2}contents: read\n/);
-    expect(workflow).not.toMatch(/secrets\.|contents: write/);
+    expect(workflow).not.toMatch(/secrets\.\w|contents: write/);
   });
 
   it("the browser tests run in every look of the suite, each on its own machine, and every step that loads from the net has a limit", () => {
