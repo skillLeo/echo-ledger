@@ -163,6 +163,9 @@ class TranscriptPlayerEntry extends Entry
     public static function views(array $state): array
     {
         unset($state['model']);
+        if (($state['arabic'] ?? null) === null) {
+            unset($state['arabic']); // not offered or not made: the page is as it was before there was an Arabic view
+        }
         $marks = [];
         foreach (array_keys(TranscriptViews::VIEWS) as $view) {
             foreach (CheckMarks::of($state, $view) as $i => $checks) {

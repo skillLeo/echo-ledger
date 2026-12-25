@@ -35,7 +35,7 @@ describe("the contract's own examples as they are painted", () => {
     expect(painted).toEqual({
       side: "them", uiLang: "en",
       small: { lang: "ar", segments: [{ text: "إذن " }, { text: "سبعة آلاف", look: "moving" }] },
-      big: { lang: "en", segments: [{ text: "So it's" }, { text: " seven", look: "moving" }] },
+      big: { lang: "en", segments: [{ text: "So it's " }, { text: "seven", look: "moving" }] },
     });
   });
 
@@ -137,9 +137,20 @@ describe("how the words look", () => {
       translation: { lang: "ar", text: AR, state: "moving", stable: 13 }, facts: [{ id: "them-1/f1", kind: "amount", state: "held", in_shown: range(EN, "9,000"), in_translation: range(AR, "9,000") }],
     };
     const { small, big } = paintLine({ record }, ar);
-    expect(small?.segments).toEqual([{ text: "The rent is " }, { text: "9,000", look: "held" }, { text: " dirhams.", look: "moving" }]);
-    expect(big.segments).toEqual([{ text: "الإيجار " }, { text: "9,000", look: "held" }, { text: " درهم.", look: "moving" }]);
+    expect(small?.segments).toEqual([{ text: "The rent is " }, { text: "9,000", look: "held" }, { text: " " }, { text: "dirhams.", look: "moving" }]);
+    expect(big.segments).toEqual([{ text: "الإيجار " }, { text: "9,000", look: "held" }, { text: " " }, { text: "درهم.", look: "moving" }]);
     expect(worn(paintLine({ record: { ...record, facts: [], shown: { text: EN, from: "ear1" } } }, ar).small)).toEqual([[EN, { look: "moving" }]]);
+  });
+
+  // In Inter ". " and ", " are narrower in one piece than in two: cut there, the word behind them would move by a pixel.
+  it("the grey begins with a word, never with the space before it, wherever `stable` ends", () => {
+    const piecesAt = (stable: number, text = "Okay. Let us talk") => {
+      const { segments } = paintLine({ record: { id: "me-1", side: "me", n: 1, rev: 1, state: "moving", start_ms: 0, lang: "en", ears: 1, shown: { text, from: "ear1", stable }, facts: [] } }, ar).big;
+      return segments.map((segment) => (segment.look === "moving" ? [segment.text] : segment.text));
+    };
+    expect([5, 6, 4, 0].map((stable) => piecesAt(stable))).toEqual([["Okay. ", ["Let us talk"]], ["Okay. ", ["Let us talk"]], ["Okay", [". Let us talk"]], [["Okay. Let us talk"]]]);
+    // Nothing is behind it yet, and a text that got shorter than `stable` says.
+    expect([piecesAt(5, "Okay. "), piecesAt(5, "Okay."), piecesAt(9, "Okay.")]).toEqual([["Okay. "], ["Okay."], ["Okay."]]);
   });
 
   it("of a finished line only the facts wear their state, in both rows; an unknown state looks held", () => {

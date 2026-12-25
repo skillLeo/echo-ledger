@@ -9,7 +9,7 @@
 use std::ffi::c_void;
 use std::ptr::NonNull;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -57,6 +57,8 @@ pub struct Stream {
     opened_at: Instant,
     /// The rate the worker's resamplers were made for.
     device_rate: u32,
+    /// Set while this stream's tap takes in our own sound too ([`own_sound_left_out`]).
+    _hears_us: Option<HearsUs>,
 }
 
 // SAFETY: the Core Audio objects are plain ids, usable from any thread; the block and queue are only kept alive here.
@@ -75,11 +77,11 @@ pub struct MacBackend {
     tap_empty: Arc<AtomicU64>,
 }
 
-fn address(selector: AudioObjectPropertySelector, scope: AudioObjectPropertyScope) -> AudioObjectPropertyAddress {
+pub(crate) fn address(selector: AudioObjectPropertySelector, scope: AudioObjectPropertyScope) -> AudioObjectPropertyAddress {
     AudioObjectPropertyAddress { mSelector: selector, mScope: scope, mElement: kAudioObjectPropertyElementMain }
 }
 
-unsafe fn get_u32(object: AudioObjectID, selector: AudioObjectPropertySelector, scope: AudioObjectPropertyScope, qualifier: Option<&i32>) -> Option<u32> {
+pub(crate) unsafe fn get_u32(object: AudioObjectID, selector: AudioObjectPropertySelector, scope: AudioObjectPropertyScope, qualifier: Option<&i32>) -> Option<u32> {
     let addr = address(selector, scope);
     let mut value: u32 = 0;
     let mut size = std::mem::size_of::<u32>() as u32;
@@ -93,7 +95,7 @@ unsafe fn get_u32(object: AudioObjectID, selector: AudioObjectPropertySelector, 
     (status == 0).then_some(value)
 }
 
-unsafe fn get_f64(object: AudioObjectID, selector: AudioObjectPropertySelector) -> Option<f64> {
+pub(crate) unsafe fn get_f64(object: AudioObjectID, selector: AudioObjectPropertySelector) -> Option<f64> {
     let addr = address(selector, kAudioObjectPropertyScopeGlobal);
     let mut value: f64 = 0.0;
     let mut size = std::mem::size_of::<f64>() as u32;
@@ -121,9 +123,25 @@ pub fn input_devices() -> Vec<super::InputDevice> {
 /// it is from its transport type and, built in, its data source (the headphone jack or the speakers), and Bluetooth
 /// from its transport (else its name).
 pub fn output_device() -> Option<super::OutputDevice> {
+    describe_output(default_output()?).map(|described| described.output)
+}
+
+/// The id of the system's default output device.
+pub(crate) fn default_output() -> Option<AudioObjectID> {
     let system_object = kAudioObjectSystemObject as AudioObjectID;
-    // SAFETY: plain property reads of the system object and of the device it names.
-    let device = unsafe { get_u32(system_object, kAudioHardwarePropertyDefaultOutputDevice, kAudioObjectPropertyScopeGlobal, None) }.filter(|&d| d != 0)?;
+    // SAFETY: a plain property read of the system object.
+    unsafe { get_u32(system_object, kAudioHardwarePropertyDefaultOutputDevice, kAudioObjectPropertyScopeGlobal, None) }.filter(|&d| d != 0)
+}
+
+/// An output device and what it was told by, read once: a proof plays only while the data source is still this one.
+pub(crate) struct DescribedOutput {
+    pub output: super::OutputDevice,
+    pub transport: Option<u32>,
+    pub data_source: Option<u32>,
+}
+
+pub(crate) fn describe_output(device: AudioObjectID) -> Option<DescribedOutput> {
+    // SAFETY: plain property reads of the device.
     let name = unsafe { device_name(device) }?;
     let transport = unsafe { get_u32(device, kAudioDevicePropertyTransportType, kAudioObjectPropertyScopeGlobal, None) };
     let data_source = unsafe { get_u32(device, kAudioDevicePropertyDataSource, kAudioObjectPropertyScopeOutput, None) };
@@ -133,7 +151,8 @@ pub fn output_device() -> Option<super::OutputDevice> {
         None => super::MicBus::Unknown,
     };
     let bluetooth = super::is_bluetooth_mic(bus, &name);
-    Some(super::OutputDevice { name, bluetooth, form: super::form_of_mac_output(transport, data_source) })
+    let output = super::OutputDevice { name, bluetooth, form: super::form_of_mac_output(transport, data_source) };
+    Some(DescribedOutput { output, transport, data_source })
 }
 
 unsafe fn input_devices_inner() -> Vec<super::InputDevice> {
@@ -237,6 +256,99 @@ pub fn subdevice_uids<'a>(output: &'a str, mic: Option<&'a str>) -> Vec<&'a str>
     uids
 }
 
+/// Our process in Core Audio's list; none while the system has not seen it use sound.
+pub fn own_process_object() -> Option<AudioObjectID> {
+    let system_object = kAudioObjectSystemObject as AudioObjectID;
+    let pid = std::process::id() as i32;
+    // SAFETY: a plain property read of the system object, with the pid it asks for.
+    unsafe { get_u32(system_object, kAudioHardwarePropertyTranslatePIDToProcessObject, kAudioObjectPropertyScopeGlobal, Some(&pid)) }.filter(|&id| id != 0)
+}
+
+/// How many taps open now take in our own sound: when they were made, the system had no process object of ours to leave
+/// out.
+static HEARING_US: AtomicUsize = AtomicUsize::new(0);
+
+/// Counts one such tap, from just before it is made until it is closed.
+struct HearsUs;
+
+impl HearsUs {
+    fn new() -> Self {
+        HEARING_US.fetch_add(1, Ordering::SeqCst);
+        Self
+    }
+}
+
+impl Drop for HearsUs {
+    fn drop(&mut self) {
+        HEARING_US.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// Whether every recording's tap open now leaves our own sound out (with none open, nothing hears it). It follows the
+/// streams: one opened again on another device counts by its own tap. One atomic read, so a proof's audio callback can
+/// ask too.
+pub fn own_sound_left_out() -> bool {
+    HEARING_US.load(Ordering::SeqCst) == 0
+}
+
+/// The longest a recording's start waits for the warm-up: a Bluetooth output can take a second to wake.
+pub const WARM_UP_WAIT: Duration = Duration::from_millis(300);
+/// The warm-up closes the output after this long, whatever became of the recording it was for.
+const WARM_UP_LONGEST: Duration = Duration::from_secs(3);
+
+/// Our output, open and silent on a thread of its own; dropped, it closes there and nobody waits for it.
+pub struct WarmUp {
+    _open: Sender<()>,
+}
+
+/// A tap leaves out only a process Core Audio knows, and it knows one only once that process has used sound. So the
+/// output opens here, in silence, before the first tap is made; else the first proof of a call would stand in the other
+/// side's track. Held until the recording's own stream runs, so our process is not forgotten in between.
+///
+/// It never holds a recording up: it runs on its own thread and is waited for at most `wait`. None when it is not
+/// needed (the system knows us already), not done in time, or failed: the recording then starts as it would without it,
+/// and [`own_sound_left_out`] says what became of its tap.
+pub fn warm_up(wait: Duration) -> Option<WarmUp> {
+    if own_process_object().is_some() {
+        return None;
+    }
+    let (open, closed) = channel::<()>();
+    let (known, waiting) = channel::<()>();
+    std::thread::Builder::new()
+        .name("el-audio-warm-up".into())
+        .spawn(move || {
+            let Some(device) = default_output() else { return };
+            let silence = match crate::audio::play::macos::Silence::open(device) {
+                Ok(silence) => silence,
+                Err(error) => return eprintln!("[echoledger] capture: the output did not warm up ({error})"),
+            };
+            let since = Instant::now();
+            while own_process_object().is_none() {
+                if since.elapsed() >= WARM_UP_LONGEST {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            // Answers at once when nobody waits any more; the output closes then.
+            if known.send(()).is_ok() {
+                let _ = closed.recv_timeout(WARM_UP_LONGEST);
+            }
+            drop(silence);
+        })
+        .ok()?;
+    waiting.recv_timeout(wait).ok()?;
+    Some(WarmUp { _open: open })
+}
+
+/// [`warm_up`] before a recording's stream with a tap, once the app plays proofs; until then a recording opens exactly
+/// as it always did.
+fn before_tap(streams: Streams) -> Option<WarmUp> {
+    if !crate::audio::play::ON {
+        return None;
+    }
+    if streams.system { warm_up(WARM_UP_WAIT) } else { None }
+}
+
 /// The Mac side of [`Supervisor`]: reads the default devices and opens streams.
 struct MacHost {
     streams: Streams,
@@ -253,8 +365,10 @@ impl MacHost {
     /// Opens a stream on `route`: with its tap, else for a call without it, so the microphone still records. A voice
     /// note of the microphone never has the tap, and nor does a call once its tap held a stream back.
     fn open_on(&self, route: &Route) -> Result<Stream, CaptureError> {
-        let opened_at = Instant::now();
         let wanted = if self.tap_held_back { Streams { mic: true, system: false } } else { self.streams };
+        // Held until this returns: our own stream runs by then.
+        let _warm = before_tap(wanted);
+        let opened_at = Instant::now();
         let (stream, failure) = super::open_keeping_mic(wanted, |with_tap| {
             let streams = if with_tap { wanted } else { Streams { mic: true, system: false } };
             unsafe { open_stream(route, streams, self.tx.clone(), with_tap, self.tap_empty.clone(), opened_at) }
@@ -349,16 +463,14 @@ impl MacBackend {
 /// Builds the tap and the aggregate device on `route` and starts them. Without `with_tap` (a call whose tap could not
 /// open) the aggregate has the devices only and records the microphone.
 unsafe fn open_stream(route: &Route, streams: Streams, tx: Sender<AudioChunk>, with_tap: bool, tap_empty: Arc<AtomicU64>, opened_at: Instant) -> Result<Stream, CaptureError> {
-    let system_object = kAudioObjectSystemObject as AudioObjectID;
     let output_uid = route.output.clone().ok_or_else(|| CaptureError::Device("no default output device".into()))?;
     let input_uid = route.mic.clone().filter(|_| streams.mic);
     let same_device = input_uid.as_deref() == Some(output_uid.as_str());
     let output_inputs = unsafe { device_with_uid(&output_uid).map(|device| input_stream_channels(device).len()) }.unwrap_or(0);
 
-    // Exclude our own process object (0 if we have not done audio I/O yet — then nothing is excluded).
-    let pid = std::process::id() as i32;
-    let own = unsafe { get_u32(system_object, kAudioHardwarePropertyTranslatePIDToProcessObject, kAudioObjectPropertyScopeGlobal, Some(&pid)) }
-        .filter(|&id| id != 0);
+    // Exclude our own process object (0 if we have not done audio I/O yet — then nothing is excluded: [`warm_up`]).
+    let own = own_process_object();
+    let hears_us = (with_tap && own.is_none()).then(HearsUs::new);
     let numbers: Vec<_> = own.into_iter().map(NSNumber::new_u32).collect();
     let excluded = NSArray::from_retained_slice(&numbers);
     let description = unsafe { CATapDescription::initStereoGlobalTapButExcludeProcesses(CATapDescription::alloc(), &excluded) };
@@ -401,7 +513,7 @@ unsafe fn open_stream(route: &Route, streams: Streams, tx: Sender<AudioChunk>, w
         &*cfstr(kAudioAggregateDeviceSubDeviceListKey),
         &*cfstr(kAudioAggregateDeviceTapListKey),
     ];
-    let name = CFString::from_str(&format!("{AGGREGATE_PREFIX}{pid}"));
+    let name = CFString::from_str(&format!("{AGGREGATE_PREFIX}{}", std::process::id()));
     let uid_value = CFString::from_str(&aggregate_uid);
     let main_value = CFString::from_str(&output_uid);
     let values: [&CFType; 8] = [&uid_value, &name, &main_value, yes, no, if with_tap { yes } else { no }, sub_array.as_ref(), tap_array.as_ref()];
@@ -496,7 +608,7 @@ unsafe fn open_stream(route: &Route, streams: Streams, tx: Sender<AudioChunk>, w
 
     // The first start triggers the one-time "System Audio Recording" prompt (tie to a user action).
     let status = unsafe { AudioDeviceStart(aggregate, proc_id) };
-    let stream = Stream { aggregate, tap, proc_id, block: Some(block), _queue: queue, worker: Some(worker), finish, packets, device_rate, opened_at };
+    let stream = Stream { aggregate, tap, proc_id, block: Some(block), _queue: queue, worker: Some(worker), finish, packets, device_rate, opened_at, _hears_us: hears_us };
     if status != 0 {
         close_stream(stream);
         return Err(CaptureError::Permission(format!("start capture (OSStatus {status})")));
@@ -1075,6 +1187,24 @@ pub fn observe_trees(read_urls: bool, name_web_pages: bool) -> Vec<crate::detect
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn our_own_sound_is_left_out_only_while_no_open_tap_hears_us() {
+        assert!(own_sound_left_out(), "nothing records");
+        let (first, second) = (HearsUs::new(), HearsUs::new());
+        assert!(!own_sound_left_out());
+        drop(first);
+        assert!(!own_sound_left_out(), "the other stream's tap still hears us");
+        drop(second);
+        assert!(own_sound_left_out());
+        // Counted before the tap is made, kept by its stream, given back once the stream is closed: right for each stream a
+        // device change opens.
+        let code = include_str!("macos.rs");
+        let open = &code[code.find("unsafe fn open_stream(").unwrap()..];
+        let counted = open.find("let hears_us = (with_tap && own.is_none()).then(HearsUs::new);").unwrap();
+        assert!(counted < open.find("AudioHardwareCreateProcessTap(").unwrap());
+        assert!(open[..open.find("\n}\n").unwrap()].contains("_hears_us: hears_us }"));
+    }
 
     #[test]
     fn the_output_s_type_reads_core_audio_s_own_codes() {

@@ -84,6 +84,7 @@ fun viewWords(view: ShowAs): String = stringResource(
         ShowAs.ROMAN -> R.string.v2_rec_view_roman
         ShowAs.URDU -> R.string.v2_rec_view_urdu
         ShowAs.ENGLISH -> R.string.v2_rec_view_english
+        ShowAs.ARABIC -> R.string.v2_rec_view_arabic
     }
 )
 

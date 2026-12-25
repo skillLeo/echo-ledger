@@ -1,15 +1,15 @@
 // Settings › Microphone & audio and Settings › Screen moments (with Never capture these apps) in the new look, with
 // today's data and rules (CaptureSettings.tsx, ScreenSettings.tsx).
 import { useEffect, useRef, useState } from "react";
-import { api, errorMessage, listenTo, type InputDevice, type PermissionsStatus, type ScreensDuring, type ScreensStatus, type ScreenTarget, type Settings, type TestResult } from "../../../lib/ipc";
+import { api, errorMessage, listenTo, type HeadsetAnswer, type InputDevice, type PermissionsStatus, type ScreensDuring, type ScreensStatus, type ScreenTarget, type Settings, type TestResult } from "../../../lib/ipc";
 import { meterLevel } from "../../../lib/controls";
 import { fillWidth } from "../../../lib/motion";
 import { bluetoothMic } from "../../../lib/microphone";
-import { setting } from "../../../lib/settingsRegistry";
+import { setting, type SettingEntry } from "../../../lib/settingsRegistry";
 import { PERMISSION_TEXT, testVerdict } from "../../../views/main/CaptureSettings";
 import { MONTHLY_NOTE, TARGET_HINT, WINDOWS_WHOLE_SCREEN, comparableApp, screensBlocked, screensRuleLine } from "../../../views/main/ScreenSettings";
 import { PlanBadge, useLocked, useLockedTag } from "../../../views/main/Upgrade";
-import { Button, Card, EmptyState, Icon, Icons, List, ListRow, TextField } from "../../components";
+import { Button, Card, EmptyState, Icon, Icons, List, ListRow, Segmented, TextField } from "../../components";
 import { Group, LinkSetting, ResetDefaults, SelectSetting, SwitchSetting, type Patch } from "./rows";
 import { t, tc } from "../../../i18n";
 
@@ -22,9 +22,39 @@ function Meter({ label, level }: { label: string; level: number }) {
   );
 }
 
+/** What the person said of each device that "Hear it" asked about, to change it. */
+function Headsets() {
+  const [answers, setAnswers] = useState<HeadsetAnswer[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const entry = setting("mic.headsets");
+  useEffect(() => { api.madadHeadsets().then(setAnswers).catch(() => undefined); }, []);
+  const say = async (device: string, headset: boolean) => {
+    setError(null);
+    try {
+      await api.madadHeadset(device, headset);
+      setAnswers((all) => all.map((one) => (one.device === device ? { device, headset } : one)));
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  };
+  return (
+    <>
+      <ListRow compact anchor="mic.headsets" title={entry.title} meta={entry.description} metaLines={2} value={answers.length === 0 ? t("Asked when you first use Hear it") : undefined} />
+      {answers.map(({ device, headset }) => (
+        <ListRow key={device} compact title={device}
+          control={<Segmented label={device} value={headset ? "headset" : "speakers"} options={[{ value: "headset", label: t("Headset") }, { value: "speakers", label: t("settings_context.loudspeakers") }]}
+            onChange={(value) => void say(device, value === "headset")} />} />
+      ))}
+      {error && <li className="el-row el-row--compact el-row--note"><p className="el-field__error" role="alert">{error}</p></li>}
+    </>
+  );
+}
+
 /** Recording › Microphone & audio: which microphone, the levels and a 10-second test, the silent caller warning, and
  * what the system allows. `disabled` while a recording or dictation runs. */
-export function MicrophonePageV2({ settings, patch, disabled, systemAudioNote }: { settings: Settings; patch: Patch; disabled: boolean; systemAudioNote?: string | null }) {
+export function MicrophonePageV2({ settings, patch, disabled, systemAudioNote, available = () => false }: {
+  settings: Settings; patch: Patch; disabled: boolean; systemAudioNote?: string | null; available?: (entry: SettingEntry) => boolean;
+}) {
   const [devices, setDevices] = useState<InputDevice[]>([]);
   const [permissions, setPermissions] = useState<PermissionsStatus | null>(null);
   const [testing, setTesting] = useState(false);
@@ -92,6 +122,7 @@ export function MicrophonePageV2({ settings, patch, disabled, systemAudioNote }:
         )}
         {error && <li className="el-row el-row--compact el-row--note"><p className="el-field__error" role="alert">{error}</p></li>}
         <SwitchSetting id="mic.far_side_warning" on={settings.farSideWarning} onChange={(farSideWarning) => void patch({ farSideWarning })} />
+        {available(setting("mic.headsets")) && <Headsets />}
       </Group>
       <Group title={t("Permissions")}>
         <ListRow compact anchor="mic.perm.microphone" title={setting("mic.perm.microphone").title} value={permissions ? PERMISSION_TEXT[permissions.microphone] : t("Checking…")}
