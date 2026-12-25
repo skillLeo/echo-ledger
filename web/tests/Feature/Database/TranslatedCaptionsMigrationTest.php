@@ -12,7 +12,7 @@ use Illuminate\Support\Facades\DB;
  * no other feature, no other plan, no other table.
  */
 
-const TRANSLATED_CAPTIONS = 'migrations/2027_02_09_000001_plans_name_translated_captions.php';
+const TRANSLATED_CAPTIONS = 'migrations/2027_02_11_000001_plans_name_translated_captions.php';
 
 /** Every column of every plan as the table holds it, `features` read as an array. */
 function planRows(): array
