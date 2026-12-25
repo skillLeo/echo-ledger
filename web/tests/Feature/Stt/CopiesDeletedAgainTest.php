@@ -107,7 +107,11 @@ it('asks for every copy of a deleted recording, also after one company refused',
     // The first company does not answer, the others do.
     $this->refuse = fn (HttpRequest $request) => Http::response([], str_contains($request->url(), 'job_1') ? 503 : 200);
 
-    $first->captureSession->forceDelete();
+    // As the app deletes one for good (AccountEraser, WorkspaceEraser): into Trash, its media, then the row.
+    $session = $first->captureSession;
+    $session->delete();
+    $session->purgeMedia();
+    $session->forceDelete();
 
     // The rows are gone, so nothing could find a forgotten copy later: each was asked for, and the one refused waits.
     expect(implode(' ', $this->deletes))->toContain('job_1')->toContain('job_2')->toContain('job_3')
