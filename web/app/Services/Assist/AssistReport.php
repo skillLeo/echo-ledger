@@ -11,6 +11,7 @@ use App\Models\AssistTurn;
 use App\Models\AssistUsage;
 use App\Models\Client;
 use App\Models\ClientMemoryItem;
+use App\Services\Assist\Http\Pricing;
 use App\Services\SettingsRepository;
 use App\Services\Usage\AiPause;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -338,13 +339,15 @@ final class AssistReport
         return self::worstCaseCentsOf((string) config('assist.report.model', 'claude-sonnet-5-5'), (int) config('assist.report.max_output_tokens', 6000), $prompt);
     }
 
-    /** The most one call of [$model] with [$prompt] and at most [$maxOutput] tokens out can cost, in US cents. */
+    /**
+     * The most one call of [$model] with [$prompt] and at most [$maxOutput] tokens out can cost, in US cents. For a model
+     * the list doesn't know that is more than any budget holds (Pricing::bound), so it isn't asked.
+     */
     public static function worstCaseCentsOf(string $model, int $maxOutput, string $prompt): int
     {
-        $price = (array) config("assist.models.{$model}.price", []);
-        $input = self::worstCaseTokens($prompt) * max((float) ($price['input'] ?? 0), (float) ($price['cache_write'] ?? 0));
+        $tokens = self::worstCaseTokens($prompt);
 
-        return (int) ceil(($input + $maxOutput * (float) ($price['output'] ?? 0)) / 1_000_000 * 100);
+        return (int) ceil(Pricing::bound($model, $tokens, $tokens, $maxOutput) / 10_000);
     }
 
     /**
@@ -354,10 +357,13 @@ final class AssistReport
      */
     public static function costUsd(string $model, array $tokens): float
     {
-        $price = (array) config("assist.models.{$model}.price", []);
+        if (AssistModels::spec($model) === null) {
+            return Pricing::dearest($tokens) / 1_000_000;
+        }
+        $price = Pricing::price($model, $tokens['input'] + $tokens['cached'] + $tokens['written']);
 
-        return ($tokens['input'] * (float) ($price['input'] ?? 0) + $tokens['cached'] * (float) ($price['cache_read'] ?? 0)
-            + $tokens['written'] * (float) ($price['cache_write'] ?? 0) + $tokens['output'] * (float) ($price['output'] ?? 0)) / 1_000_000;
+        return ($tokens['input'] * $price['input'] + $tokens['cached'] * $price['cache_read']
+            + $tokens['written'] * $price['cache_write'] + $tokens['output'] * $price['output']) / 1_000_000;
     }
 
     /**
