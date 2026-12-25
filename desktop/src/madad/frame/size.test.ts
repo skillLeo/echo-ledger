@@ -12,7 +12,8 @@ describe("the frame's sizes", () => {
     ["wide but very low", 1440, 479, { panel: "over", strip: "row", stacked: true, side: null }],
     ["the side view next to the call", 418, 860, { panel: "over", strip: "stack", stacked: true, side: "words" }],
     ["the side view at 200% text", 256, 500, { panel: "over", strip: "stack", stacked: true, side: "icons" }],
-    ["narrow and very low", 418, 479, { panel: "over", strip: "row", stacked: true, side: null }],
+    ["narrow and very low", 418, 479, { panel: "over", strip: "row", stacked: true, side: null, tight: true }],
+    ["the smallest window at 200% text", 430, 310, { panel: "over", strip: "row", stacked: true, side: null, tight: true }],
   ])("%s", (_, w, h, want) => expect(frameSize(w, h)).toEqual(want));
 
   it.each([

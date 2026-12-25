@@ -150,6 +150,8 @@ button.mdf-file:not([aria-disabled="true"]):hover, .mdf-adjust:hover, .mdf-icon-
 .mdf-about strong { font-weight: 600; }
 .mdf-about span { color: var(--el-role-text-secondary); }
 .mdf-panel--over { inset-block: var(--el-space-8); inset-inline-end: var(--el-space-8); max-inline-size: calc(100% - var(--el-space-16)); overflow: hidden; }
+/* Beside the narrow one there is only a rest of the page, in which nothing can be read. */
+.mdf[data-side] .mdf-panel--over { inline-size: auto; inset-inline: var(--el-space-8); }
 .mdf-more { inset-block-end: calc(100% + var(--el-space-12)); inset-inline-end: 0; display: grid; grid-template-columns: repeat(3, auto); gap: var(--el-space-4); padding: var(--el-space-8); }
 
 .mdf-tip { position: absolute; z-index: 6; inset-inline-start: 50%; translate: -50% 0; visibility: hidden; inline-size: max-content; max-inline-size: calc(var(--el-space-64) * 4); padding: var(--el-space-4) var(--el-space-8); border: var(--el-border-hairline) solid var(--el-role-border-strong); border-radius: var(--el-radius-md); background: var(--el-role-bg-overlay); box-shadow: var(--el-shadow-1); color: var(--el-role-text-primary); font-size: var(--el-text-caption-size); line-height: var(--el-text-caption-line); font-weight: 400; pointer-events: none; }

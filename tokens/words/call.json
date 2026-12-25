@@ -1157,6 +1157,12 @@
       "ur": "صرف آپ کے لیے",
       "note": "New text, not in the design: a hint, apart from what to say"
     },
+    "side.privateOnly": {
+      "en": "Shown only in a private window",
+      "ar": "يظهر فقط في نافذة خاصة",
+      "ur": "صرف نجی ونڈو میں نظر آتا ہے",
+      "note": "New text, not in the design: in place of a question whose answer leans on a rule, where others may see the window"
+    },
     "before.youSpeak": {
       "en": "You speak and read",
       "ar": "تتحدث وتقرأ",
