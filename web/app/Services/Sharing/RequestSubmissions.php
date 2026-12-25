@@ -9,6 +9,7 @@ use App\Models\RequestLink;
 use App\Models\RequestSend;
 use App\Models\RequestSubmission;
 use App\Models\RequestUpload;
+use App\Services\Storage\StorageMeter;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -44,7 +45,9 @@ final class RequestSubmissions
         sort($ids);
 
         return DB::transaction(function () use ($link, $send, $data, $ids): array {
-            // One at a time for a send: two retries at once cannot make two submissions.
+            // One at a time on a link, then for a send, before anything is read (a plain read would fix the database's
+            // snapshot before the lock): two retries cannot make two submissions, nor two senders pass the link's day.
+            RequestLink::acrossPeople()->whereKey($link->id)->lockForUpdate()->first();
             RequestSend::query()->whereKey($send->id)->lockForUpdate()->first();
             $done = RequestSubmission::acrossPeople()->where('request_send_id', $send->id)->first();
             if ($done !== null) {
@@ -55,7 +58,6 @@ final class RequestSubmissions
                 throw new ApiError(409, 'already_sent', 'This message was sent already. Open the page again to send more.');
             }
             // Counted on the submissions made, after the send token: a stranger's refused calls never use the link's day.
-            RequestLink::acrossPeople()->whereKey($link->id)->lockForUpdate()->first();
             if (RequestSubmission::acrossPeople()->where('request_link_id', $link->id)->where('created_at', '>', now()->subDay())->count() >= self::PER_LINK_PER_DAY) {
                 throw new ApiError(429, 'rate_limited', 'This link has taken all the messages it can today. Try again tomorrow.');
             }
@@ -85,6 +87,8 @@ final class RequestSubmissions
                 RequestUpload::query()->whereIn('id', $ids)->update(['request_submission_id' => $submission->id]);
             }
             RequestLink::acrossPeople()->whereKey($link->id)->incrementEach(['submissions' => 1, 'received' => count($ids)]);
+            // Its files are the maker's from now (StorageMeter), kept with it until they are filed.
+            DB::afterCommit(fn () => app(StorageMeter::class)->refresh($link->user_id));
 
             return [$submission, true];
         });
