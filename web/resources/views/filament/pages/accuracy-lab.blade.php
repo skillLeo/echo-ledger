@@ -11,9 +11,9 @@
             <ol style="list-style:decimal;padding-left:1.25rem;display:flex;flex-direction:column;gap:.35rem;font-size:.875rem">
                 <li>Pick about 10 typical recordings per category: Urdu, English and mixed (real calls, both speakers, a few noisy ones).</li>
                 <li>On each recording choose <strong>⋯ → Use as Accuracy Lab reference</strong>: correct the words exactly as spoken, or paste or upload a corrected text (TurboScribe's .txt, .srt, .vtt or .docx; time codes and speaker labels are removed). Add the Roman Urdu text too to score the Roman Urdu view, and choose the category.</li>
-                <li>Choose <strong>⋯ → Compare engines</strong> with up to three engines (Gemini is one once its key is on API Credentials).</li>
+                <li>Choose <strong>⋯ → Compare engines</strong> with up to three engines (Gemini is one once its key is on API Credentials). Some engines are listed once per model, such as Scribe v2 and Scribe v3: pick one of them, as a new run of an engine replaces its earlier run on that recording.</li>
                 <li>Come back here when the runs are done: each one is scored against your references, the original transcript and its Roman Urdu view apart.</li>
-                <li>Press <strong>Apply winners</strong> to make the best engine the first one of each category's list (Urdu, English, Auto for mixed calls, and Arabic). The other engines keep their order.</li>
+                <li>Press <strong>Apply winners</strong> to make the best engine the first one of each category's list (Urdu, English, Auto for mixed calls, and Arabic). The other engines keep their order. Mixed Arabic and English has no list of its own, so its scores are only shown. Microsoft can be tried on Arabic and Urdu but never becomes their first engine. When a chosen model wins, its engine goes first and keeps the model set on Settings.</li>
             </ol>
             <p style="font-size:.8125rem;color:var(--text-muted);margin-top:.5rem">
                 Word error rate (WER) and character error rate (CER) count the words or letters an engine got wrong, left out or added,
@@ -70,7 +70,7 @@
                                     <td style="{{ $cell }}">{{ $recording['language'] }}</td>
                                     <td style="{{ $cell }}">
                                         @forelse ($recording['scores'] as $provider => $score)
-                                            <span style="margin-right:.75rem">{{ \App\Enums\SttProviderKey::tryFrom($provider)?->getLabel() ?? $provider }}:
+                                            <span style="margin-right:.75rem">{{ \App\Services\Accuracy\EnginePick::parse((string) $provider)?->label() ?? $provider }}:
                                                 @if ($score === null)
                                                     scoring…
                                                 @else

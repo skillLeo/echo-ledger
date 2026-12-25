@@ -7,6 +7,7 @@ namespace App\Stt\Drivers;
 use App\Enums\CompletionMode;
 use App\Enums\SttProviderKey;
 use App\Models\Transcript;
+use App\Services\Accuracy\EnginePick;
 use App\Services\CredentialVault;
 use App\Services\ProviderCopyEraser;
 use App\Services\SettingsRepository;
@@ -131,7 +132,9 @@ final class ElevenLabsDriver implements ClipTranscriber, SttProvider
 
         // Multipart booleans must be the strings 'true'/'false' (PHP false becomes '').
         $parts = [
-            ['name' => 'model_id', 'contents' => (string) $this->settings->get('elevenlabs.model_id', 'scribe_v2')],
+            // The model set on Settings, or the one a comparison run was started with (Accuracy Lab, EnginePick).
+            ['name' => 'model_id', 'contents' => EnginePick::chosenModel($this->key(), EnginePick::choiceOf($request->transcript))
+                ?? (string) $this->settings->get('elevenlabs.model_id', 'scribe_v2')],
             ['name' => 'use_multi_channel', 'contents' => $request->isStereo() ? 'true' : 'false'],
             // Since 2.1: speakers told apart on one channel, for a recording in one room (REC-02) or Improve's Speakers.
             ['name' => 'diarize', 'contents' => $request->separatesSpeakers() ? 'true' : 'false'],

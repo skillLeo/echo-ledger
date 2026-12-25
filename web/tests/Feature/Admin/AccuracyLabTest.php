@@ -336,7 +336,8 @@ it('keeps an Arabic recording\'s reference in Arabic, so its winner never reorde
     $this->panelComponent(ViewCaptureSession::class, ['record' => $session->id])
         ->callAction('accuracy_reference', data: ['reference' => 'مرحبا كيف حالك'])
         ->assertNotified('Reference saved. Run "Compare engines" to score the engines on this recording.');
-    expect($session->refresh()->reference_category)->toBeNull()
+    // Arabic is a category of its own, so it is kept as the choice, as Urdu and English are.
+    expect($session->refresh()->reference_category)->toBe('ar')
         ->and(app(AccuracyLab::class)->category($session))->toBe('ar')
         ->and(app(AccuracyLab::class)->categoryOptions($session))->toBe([...AccuracyLab::CATEGORIES, 'ar' => 'Arabic']);
     $this->panelComponent(ViewCaptureSession::class, ['record' => $session->id])

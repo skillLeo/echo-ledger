@@ -55,7 +55,7 @@ class AccuracyLab extends Page
                 // It changes Settings → Engine per language (routing.final): a settings change, not a report.
                 ->authorize(fn (): bool => StaffAccess::can('settings.manage'))
                 ->requiresConfirmation()
-                ->modalDescription('For each category, the engine with the lowest word error rate on the original transcript (the Roman Urdu view breaks ties) becomes the first engine of its list in Settings → Engine per language: Urdu, English, Auto for mixed calls, and Arabic. The other engines keep their order behind it. Engines not scored yet never win, and the list the other languages share is left as it is.')
+                ->modalDescription('For each category, the engine with the lowest word error rate on the original transcript (the Roman Urdu view breaks ties) becomes the first engine of its list in Settings → Engine per language: Urdu, English, Auto for mixed calls, and Arabic. The other engines keep their order behind it. Engines not scored yet never win, and the list the other languages share is left as it is. Mixed Arabic and English has no list of its own, and Microsoft never becomes first for Arabic, Urdu or mixed calls. When a chosen model wins, its engine goes first and keeps the model set on Settings.')
                 ->visible(fn (): bool => app(Lab::class)->report((int) CurrentWorkspace::id())['languages'] !== [])
                 ->schema([ConfirmItsYou::field()])
                 ->action(function (array $data, Schema $schema): void {

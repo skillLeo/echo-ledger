@@ -26,12 +26,25 @@ use RuntimeException;
  * Since v1.5 a recording may also have a Roman Urdu reference: the run's Roman Urdu view (made by Show as) is scored
  * against it on its own, next to the original transcript. Categories are the routing keys: Urdu (`ur`), English (`en`)
  * and mixed (`auto`, recordings whose language is not chosen; most are Urdu with English), chosen with the reference
- * or taken from the recording's language (Arabic and the other languages keep their own).
+ * or taken from the recording's language (the other languages keep their own).
+ *
+ * Since the Gulf work Arabic (`ar`) and mixed Arabic and English (`ar+en`) are categories too; the mixed one has no
+ * engine list of its own, so its winner is shown and changes no list. A comparison run may name the exact model of its
+ * engine (EnginePick): each model is scored as an engine of its own, and its winner puts its engine first.
  */
 final class AccuracyLab
 {
     /** @var array<string, string> the categories a reference can be put in => label */
-    public const CATEGORIES = ['ur' => 'Urdu', 'en' => 'English', LanguageRouter::AUTO => 'Mixed (Urdu and English)'];
+    public const CATEGORIES = [
+        'ur' => 'Urdu',
+        'en' => 'English',
+        LanguageRouter::AUTO => 'Mixed (Urdu and English)',
+        'ar' => 'Arabic',
+        self::ARABIC_MIXED => 'Mixed (Arabic and English)',
+    ];
+
+    /** Arabic with English words in it, the way Gulf calls are spoken: scored apart, applied to no list. */
+    public const ARABIC_MIXED = 'ar+en';
 
     /**
      * The lists "Apply winners" may change: the categories, and Arabic as before v1.5. The list of the other languages is
@@ -170,15 +183,17 @@ final class AccuracyLab
             $row = ['id' => $session->id, 'title' => $session->displayTitle(), 'language' => self::categoryLabel($category), 'scores' => []];
             foreach ($runs->where('capture_session_id', $session->id) as $run) {
                 $score = $run->meta['score'] ?? null;
+                $pick = self::pickOf($run);
+                $id = $pick?->key() ?? $run->provider;
                 if (! is_array($score) || ($score['reference'] ?? null) !== $hash) {
-                    $row['scores'][$run->provider] = null; // being scored
+                    $row['scores'][$id] = null; // being scored
 
                     continue;
                 }
                 // A score from before v1.5 has the original's rates at the top.
                 $original = is_array($score['original'] ?? null) ? $score['original'] : (isset($score['wer']) ? $score : null);
                 $roman = is_array($score['roman'] ?? null) ? $score['roman'] : null;
-                $engine = $groups[$category][$run->provider] ?? ['original' => [], 'roman' => [], 'speed' => [], 'cost_per_hour' => []];
+                $engine = $groups[$category][$id] ?? ['original' => [], 'roman' => [], 'speed' => [], 'cost_per_hour' => [], 'label' => $pick?->label() ?? $run->provider, 'model' => $pick?->model];
                 if ($original !== null) {
                     $engine['original'][] = [(float) $original['wer'], (float) $original['cer']];
                 }
@@ -191,8 +206,8 @@ final class AccuracyLab
                 if (isset($costs[$run->id])) {
                     $engine['cost_per_hour'][] = (float) $costs[$run->id] / $hours;
                 }
-                $groups[$category][$run->provider] = $engine;
-                $row['scores'][$run->provider] = [
+                $groups[$category][$id] = $engine;
+                $row['scores'][$id] = [
                     'wer' => $original !== null ? (float) $original['wer'] : null,
                     'cer' => $original !== null ? (float) $original['cer'] : null,
                     'roman_wer' => $roman !== null ? (float) $roman['wer'] : null,
@@ -208,8 +223,10 @@ final class AccuracyLab
             $list = [];
             foreach ($engines as $provider => $e) {
                 $list[] = [
-                    'provider' => $provider,
-                    'label' => SttProviderKey::tryFrom($provider)?->getLabel() ?? $provider,
+                    // The engine, or `engine:model` for a run of a chosen model (EnginePick).
+                    'provider' => (string) $provider,
+                    'label' => $e['label'],
+                    'model' => $e['model'],
                     'recordings' => count($e['original']),
                     'wer' => self::mean(array_column($e['original'], 0)),
                     'cer' => self::mean(array_column($e['original'], 1)),
@@ -231,7 +248,7 @@ final class AccuracyLab
                 'engines' => $list,
             ];
         }
-        $order = array_flip([...array_keys(self::CATEGORIES), 'ar', LanguageRouter::OTHER]);
+        $order = array_flip(array_unique([...array_keys(self::CATEGORIES), 'ar', LanguageRouter::OTHER]));
         usort($languages, fn (array $a, array $b): int => ($order[$a['language']] ?? 99) <=> ($order[$b['language']] ?? 99));
 
         return ['languages' => $languages, 'recordings' => $recordings];
@@ -248,13 +265,35 @@ final class AccuracyLab
     {
         $changed = [];
         foreach ($this->report($workspaceId)['languages'] as $category) {
-            $winner = $category['winner'] !== null ? SttProviderKey::tryFrom($category['winner']) : null;
-            if ($winner !== null && in_array($category['language'], self::WINNER_LISTS, true) && $this->router->preferKey($category['language'], $winner)) {
-                $changed[] = ['language' => $category['label'], 'provider' => $winner->getLabel()];
+            // A model's winner puts its engine first; the engine's model stays as set on Settings.
+            $winner = $category['winner'] !== null ? EnginePick::parse($category['winner']) : null;
+            if ($winner !== null && $this->mayLead($winner->engine, $category['language']) && $this->router->preferKey($category['language'], $winner->engine)) {
+                $changed[] = ['language' => $category['label'], 'provider' => $winner->label()];
             }
         }
 
         return $changed;
+    }
+
+    /**
+     * Whether [$engine] may be first in the list of category [$key]: the list is one "Apply winners" may change, and the
+     * engine writes its languages (Urdu and English for mixed calls). One that is only compared on them (Microsoft on
+     * Arabic and Urdu, EngineComparison::COMPARE_ONLY) never leads a list, however well it scores.
+     */
+    private function mayLead(SttProviderKey $engine, string $key): bool
+    {
+        $languages = $key === LanguageRouter::AUTO ? ['ur', 'en'] : [$key];
+
+        return in_array($key, self::WINNER_LISTS, true)
+            && array_all($languages, fn (string $language): bool => $this->router->supportsFinal($engine, $language));
+    }
+
+    /** The engine and model a comparison run ran; null for an engine this server does not know. */
+    private static function pickOf(Transcript $run): ?EnginePick
+    {
+        $engine = SttProviderKey::tryFrom((string) $run->provider);
+
+        return $engine === null ? null : EnginePick::of($engine, EnginePick::choiceOf($run));
     }
 
     /**

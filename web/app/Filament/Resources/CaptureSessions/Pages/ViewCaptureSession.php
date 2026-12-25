@@ -42,6 +42,7 @@ use App\Models\SessionOpen;
 use App\Models\Transcript;
 use App\Models\User;
 use App\Services\Accuracy\AccuracyLab;
+use App\Services\Accuracy\EnginePick;
 use App\Services\Accuracy\ReferenceText;
 use App\Services\ClientAi\ClientWorkspace;
 use App\Services\EngineComparison;
@@ -1158,7 +1159,9 @@ class ViewCaptureSession extends ViewRecord
 
     /**
      * Compare engines: the same audio through up to three engines for one language (the bake-off). It picks engines by
-     * name, so it is the server's operator's alone (since v1.8.1, W-002).
+     * name, so it is the server's operator's alone (since v1.8.1, W-002). Since the Gulf work each engine with models to
+     * choose from is listed once as set on Settings and once per model (EnginePick), and Microsoft may be tried on Arabic
+     * and Urdu (EngineComparison::choices).
      */
     private function compareEnginesAction(): Action
     {
@@ -1170,19 +1173,19 @@ class ViewCaptureSession extends ViewRecord
             ->modalDescription(__('The recording is transcribed again by each engine you pick, in the language you choose. Each run is billed by its engine. Nothing replaces the transcript until you choose.'))
             ->fillForm(fn (CaptureSession $record): array => [
                 'language' => app(LanguageRouter::class)->languageFor($record) ?? 'en+ur',
-                'engines' => array_map(fn (SttProviderKey $k): string => $k->value, array_slice(app(LanguageRouter::class)->candidates(app(LanguageRouter::class)->languageFor($record) ?? 'en+ur', $record), 0, EngineComparison::MAX_ENGINES)),
+                'engines' => array_map(fn (SttProviderKey $k): string => $k->value, array_slice(app(EngineComparison::class)->choices(app(LanguageRouter::class)->languageFor($record) ?? 'en+ur', $record), 0, EngineComparison::MAX_ENGINES)),
             ])
             ->schema([
                 Select::make('language')->label(__('Language'))->options(array_filter(LanguageChoice::offered(), fn (string $k): bool => $k !== '', ARRAY_FILTER_USE_KEY))->required()->live(),
                 CheckboxList::make('engines')->label(__('Engines (up to 3)'))
-                    ->options(fn (CaptureSession $record, $get): array => collect(app(LanguageRouter::class)->candidates((string) $get('language'), $record))
-                        ->mapWithKeys(fn (SttProviderKey $k): array => [$k->value => $k->getLabel()])->all())
+                    ->options(fn (CaptureSession $record, $get): array => collect(app(EngineComparison::class)->choices((string) $get('language'), $record))
+                        ->mapWithKeys(fn (SttProviderKey $k): array => EnginePick::optionsFor($k))->all())
                     ->maxItems(EngineComparison::MAX_ENGINES)->minItems(1)->required()
                     ->helperText(__('Only engines with a key on API Credentials that support the language are listed.')),
             ])
             ->action(function (array $data, CaptureSession $record): void {
                 try {
-                    $runs = app(EngineComparison::class)->start($record, array_map(fn (string $v): SttProviderKey => SttProviderKey::from($v), (array) $data['engines']), (string) $data['language']);
+                    $runs = app(EngineComparison::class)->start($record, array_map(fn (string $v): ?EnginePick => EnginePick::parse($v), (array) $data['engines']), (string) $data['language']);
                 } catch (RuntimeException $e) {
                     Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->danger()->send();
 

@@ -13,6 +13,7 @@ use App\Jobs\TranscribeFinalJob;
 use App\Models\CaptureSession;
 use App\Models\Transcript;
 use App\Models\UsageLedgerEntry;
+use App\Services\Accuracy\EnginePick;
 use App\Stt\LanguageChoice;
 use App\Stt\LanguageRouter;
 use App\Stt\ScriptCheck;
@@ -23,18 +24,29 @@ use RuntimeException;
  * Compare engines (console, since v1.1.2): the same recording runs through up to three engines for one language, each
  * kept as a `trial` transcript (never the recording's transcript, never searched or shared). The result lists each
  * run with its text and cost; the winner becomes the first engine for that language, and can also become the
- * recording's transcript (the old one is kept as the second version).
+ * recording's transcript (the old one is kept as the second version). Since the Gulf work a pick may name the exact
+ * model of an engine (EnginePick, kept in the run's `meta.model_choice`); Microsoft may be compared on Arabic and Urdu,
+ * where it never routes a recording (COMPARE_ONLY).
  */
 final class EngineComparison
 {
     public const MAX_ENGINES = 3;
 
+    /**
+     * Languages an engine may be tried on here only: never on a route, never for Re-transcribe (LanguageRouter's
+     * FINAL_SUPPORT stays as it is). Microsoft's MAI-Transcribe hears Arabic and Urdu, but it is not proven on our sound.
+     *
+     * @var array<string, list<string>>
+     */
+    public const COMPARE_ONLY = ['azure_mai' => ['ar', 'ur']];
+
     public function __construct(private readonly LanguageRouter $router, private readonly ProviderCopyEraser $eraser) {}
 
     /**
-     * Starts one run per engine; an earlier run of the same engine is replaced.
+     * Starts one run per engine; an earlier run of the same engine, of any model, is replaced. Two models of one engine
+     * are refused: a recording keeps one run per engine.
      *
-     * @param  list<SttProviderKey>  $engines
+     * @param  list<SttProviderKey|EnginePick|null>  $engines
      * @return list<Transcript>
      */
     public function start(CaptureSession $session, array $engines, ?string $language): array
@@ -43,31 +55,65 @@ final class EngineComparison
             throw new RuntimeException('The recording is not on the server any more, so it cannot be transcribed again.');
         }
         $language = LanguageChoice::normalize($language);
-        $allowed = $this->router->candidates($language, $session);
-        $engines = array_values(array_unique(array_filter($engines, fn (SttProviderKey $e): bool => in_array($e, $allowed, true)), SORT_REGULAR));
+        $allowed = $this->choices($language, $session);
+        $picks = [];
+        foreach ($engines as $engine) {
+            $pick = $engine instanceof SttProviderKey ? new EnginePick($engine) : $engine;
+            if (! $pick instanceof EnginePick || ! in_array($pick->engine, $allowed, true)) {
+                continue;
+            }
+            $other = $picks[$pick->engine->value] ?? $pick;
+            if ($other->key() !== $pick->key()) {
+                throw new RuntimeException('Pick one model of '.$pick->engine->getLabel().': a recording keeps one run per engine.');
+            }
+            $picks[$pick->engine->value] = $pick;
+        }
+        $engines = array_values($picks);
         if ($engines === []) {
             throw new RuntimeException('None of these engines can transcribe '.LanguageChoice::label($language).' here. Add their keys on API Credentials.');
         }
         $engines = array_slice($engines, 0, self::MAX_ENGINES);
 
         $runs = [];
-        foreach ($engines as $engine) {
-            $previous = $session->trials()->where('provider', $engine->value)->first();
+        foreach ($engines as $pick) {
+            $previous = $session->trials()->where('provider', $pick->engine->value)->first();
             if ($previous instanceof Transcript) {
                 $this->discard($previous);
             }
             $run = $session->allTranscripts()->create([
                 'kind' => TranscriptKind::Trial,
-                'provider' => $engine->value,
+                'provider' => $pick->engine->value,
                 'status' => TranscriptStatus::Pending,
                 'language' => $language,
-                'meta' => ['comparison' => true],
+                // The model it runs, when one was picked; none runs the model set on Settings.
+                'meta' => array_filter(['comparison' => true, 'model_choice' => $pick->model]),
             ]);
             TranscribeFinalJob::dispatch($run->id);
             $runs[] = $run;
         }
 
         return $runs;
+    }
+
+    /**
+     * The engines that can be compared on [$language] for [$session]: those that can transcribe it here
+     * (LanguageRouter::candidates), then those that may be tried on it here only (COMPARE_ONLY). Such an engine is
+     * offered when it could take this recording in English, its own language: key, plan and audio files all fit.
+     *
+     * @return list<SttProviderKey>
+     */
+    public function choices(?string $language, ?CaptureSession $session = null): array
+    {
+        $choices = $this->router->candidates($language, $session);
+        $code = LanguageChoice::normalize($language);
+        foreach (self::COMPARE_ONLY as $engine => $languages) {
+            $key = SttProviderKey::from($engine);
+            if ($code !== null && in_array($code, $languages, true) && ! in_array($key, $choices, true) && in_array($key, $this->router->candidates('en', $session), true)) {
+                $choices[] = $key;
+            }
+        }
+
+        return $choices;
     }
 
     /**
@@ -89,7 +135,8 @@ final class EngineComparison
                 'id' => $run->id,
                 'provider' => $run->provider,
                 'label' => $run->providerKey()?->getLabel() ?? $run->provider,
-                'model' => TranscriptResource::model($run),
+                // The model picked for the run, else the one the engine said it ran.
+                'model' => ($run->providerKey() !== null ? EnginePick::of($run->providerKey(), EnginePick::choiceOf($run))->modelLabel() : null) ?? TranscriptResource::model($run),
                 'status' => $run->status->value,
                 // Why it failed in plain words; the engine's own words only as `detail`, for the operator (D-131).
                 'error' => $run->failureText(),
@@ -110,7 +157,11 @@ final class EngineComparison
         if ($run->language === null) {
             throw new RuntimeException('Choose a language to compare engines for; Automatic has no engine list.');
         }
-        $this->router->prefer($run->language, SttProviderKey::from($run->provider));
+        $engine = SttProviderKey::from($run->provider);
+        if (! $this->router->supportsFinal($engine, $run->language)) {
+            throw new RuntimeException($engine->getLabel().' can only be compared in '.LanguageChoice::label($run->language).', so it cannot be its first engine.');
+        }
+        $this->router->prefer($run->language, $engine);
     }
 
     /** The winner's text becomes the recording's transcript; the current one is kept as the second version. */
