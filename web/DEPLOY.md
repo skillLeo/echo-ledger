@@ -333,9 +333,23 @@ Check: `curl -s https://<server>/.well-known/assetlinks.json` returns JSON namin
 `curl -s https://<server>/.well-known/security.txt` returns text starting `Contact: mailto:`.
 
 ## Updating
-Upload the new code, then: `php artisan migrate --force && php artisan optimize:clear && php artisan optimize`, then
-`bash deploy/check-php.sh --php <CLI PHP> --url https://<console host>` (both PHPs; see Requirements). The first
-update to v1.5 with the connector also needs its keys, once: see "Claude and ChatGPT connector" above.
+1. Upload the new code.
+2. Count its migrations before any of them runs. The first line lists them, the second prints how many there are: write
+   that number down, going back needs it.
+   ```
+   php artisan migrate:status --pending
+   php artisan migrate:status | grep -c Pending
+   ```
+3. `php artisan migrate --force && php artisan optimize:clear && php artisan optimize`. The count is 0 after it.
+4. `bash deploy/check-php.sh --php <CLI PHP> --url https://<console host>` (both PHPs; see Requirements).
+
+**Going back:** while the new code is still there, undo exactly the number you wrote down, with
+`php artisan migrate:rollback --step=<the number> --force`. If a migration failed, undo only the ones that ran: the
+number, less what still says Pending. If that is 0, skip the command: `--step=0` does not mean none, it undoes the
+migrations of the release before. The whole way back is in `docs/runbooks/ROLLBACK.md`, and a deploy with its checks in
+`docs/runbooks/LAUNCH_DAY.md`, step 2.
+
+The first update to v1.5 with the connector also needs its keys, once: see "Claude and ChatGPT connector" above.
 
 **qpdf and the preflight (once, with the launch update 2.3).** Before turning the Call Assistant's flags on, put qpdf in
 the account's home and set `ASSIST_QPDF_BINARY` as in "qpdf on shared hosting (no sudo)", then run
