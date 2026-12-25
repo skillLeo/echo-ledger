@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The new name of the place that holds the projects (behind md_people, ui/PlaceNames.kt). values/ is English, values-ur/ Urdu: keep the keys the same. -->
+<resources>
+    <string name="md_place_name">People &amp; projects</string>
+    <string name="md_place_archived_done">“%1$s” and its subfolders are under Archived, at the end of People &amp; projects.</string>
+    <string name="md_place_pinned_done">“%1$s” is pinned at the top of People &amp; projects.</string>
+    <string name="md_place_archived_empty">What you archive moves here, with everything in it.</string>
+</resources>
