@@ -822,6 +822,8 @@ struct Recorder {
     pause_terminate: Mutex<Option<mpsc::Sender<()>>>,
     /// The last run's audio gate.
     gate: Mutex<Option<Arc<AtomicBool>>>,
+    /// What the recording was told about the sound between two runs: "keep", "forget".
+    sound: Mutex<Vec<&'static str>>,
 }
 
 impl Recorder {
@@ -868,6 +870,15 @@ impl Carrier for Recorder {
         self.log.lock().unwrap().push(format!("terminate {ended}"));
     }
 
+    fn terminate_and_keep(&self, end: &dyn Fn() -> u64) {
+        self.sound.lock().unwrap().push("keep");
+        self.terminate(end);
+    }
+
+    fn forget_sound(&self) {
+        self.sound.lock().unwrap().push("forget");
+    }
+
     fn open(&self, generation: u64, gate: Arc<AtomicBool>, fallback: bool) {
         self.log.lock().unwrap().push(format!("open {generation}{}", if fallback { " soniox" } else { "" }));
         *self.gate.lock().unwrap() = Some(gate);
@@ -898,6 +909,85 @@ impl Carrier for Recorder {
     }
 
     fn start_ticking(&self) {}
+}
+
+const DROPPED: &str = "websocket: IO error: connection reset by peer";
+
+/// A stream with captions on, live for `recording`.
+fn live_captions(recording: &str) -> (Recorder, SharedStream) {
+    let (app, stream) = (Recorder::recording(recording), SharedStream::default());
+    stream.want(&app, Feature::Captions);
+    stream.started(&app, app.last_open());
+    (app, stream)
+}
+
+#[test]
+fn a_run_that_goes_on_for_a_broken_one_gets_the_sound_since_the_last_line() {
+    use desktop_lib::audio::types::Channel;
+    let (app, stream) = live_captions("rec-1");
+    stream.heard("rec-1", Channel::System, 4_000);
+    stream.heard("rec-1", Channel::System, 3_000); // an earlier line that came late
+    stream.heard("rec-1", Channel::Mic, 9_000);
+    assert!(!stream.resumes());
+
+    let start = Instant::now();
+    stream.session_ended(&app, app.last_open(), AAI, Err(DROPPED.into()));
+    assert!(stream.resumes());
+    assert_eq!(*app.sound.lock().unwrap(), ["keep"]);
+    // The first try does not even open: the sound still waits for the next one.
+    stream.tick(&app, start + BACKOFF[0] + Duration::from_secs(1), false);
+    let offline = desktop_lib::error::NetworkFailure { kind: desktop_lib::error::Connection::Offline, detail: "offline".into() };
+    stream.open_failed(&app, app.last_open(), desktop_lib::error::AppError::Network(offline));
+    assert!(stream.resumes());
+    stream.tick(&app, start + Duration::from_secs(120), false);
+    assert_eq!(app.opens(), 3);
+    assert!(app.sound.lock().unwrap().iter().all(|told| *told == "keep"));
+    assert_eq!([Channel::Mic, Channel::System].map(|side| stream.heard_until("rec-1", side)), [9_000, 4_000]);
+    assert_eq!(stream.heard_until("rec-2", Channel::Mic), 0, "the lines of another recording say nothing here");
+
+    // It has it: a run that ends as it should is followed by nothing.
+    assert!(stream.take_resume());
+    stream.started(&app, app.last_open());
+    assert!(!stream.resumes());
+    let told = app.sound.lock().unwrap().len();
+    stream.release(&app, Feature::Captions);
+    stream.tick(&app, start + Duration::from_secs(600), false);
+    assert_eq!(app.sound.lock().unwrap().len(), told);
+}
+
+#[test]
+fn nothing_is_kept_once_nobody_waits_for_the_next_run() {
+    // Captions off while it waits to open again: what is said from now on is for no caption, also when they come back.
+    let (app, stream) = live_captions("rec-1");
+    stream.session_ended(&app, app.last_open(), AAI, Err(DROPPED.into()));
+    stream.release(&app, Feature::Captions);
+    assert_eq!(*app.sound.lock().unwrap(), ["keep", "forget"]);
+    stream.want(&app, Feature::Captions);
+    assert!(!stream.resumes());
+
+    // Off while the next run opens.
+    let (app, stream) = live_captions("rec-1");
+    let start = Instant::now();
+    stream.session_ended(&app, app.last_open(), AAI, Err(DROPPED.into()));
+    stream.tick(&app, start + BACKOFF[0] + Duration::from_secs(1), false);
+    assert_eq!(app.opens(), 2);
+    stream.release(&app, Feature::Captions);
+    assert_eq!(*app.sound.lock().unwrap(), ["keep", "forget"]);
+    assert!(!stream.resumes());
+
+    // Refused for good: given up.
+    let (app, stream) = live_captions("rec-1");
+    stream.session_ended(&app, app.last_open(), AAI, Err(DROPPED.into()));
+    stream.tick(&app, Instant::now() + BACKOFF[0] + Duration::from_secs(1), false);
+    stream.session_ended(&app, app.last_open(), AAI, Err("provider closed the session (1008): Unauthorized Connection: Invalid API key".into()));
+    assert_eq!(app.sound.lock().unwrap().last(), Some(&"forget"));
+    assert!(!stream.resumes());
+
+    // A run that never heard anything has nothing to go on from.
+    let (app, stream) = (Recorder::recording("rec-1"), SharedStream::default());
+    stream.want(&app, Feature::Captions);
+    stream.session_ended(&app, app.last_open(), AAI, Err(DROPPED.into()));
+    assert!(!stream.resumes() && app.sound.lock().unwrap().is_empty());
 }
 
 #[test]

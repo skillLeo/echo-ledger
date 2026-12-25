@@ -517,6 +517,17 @@ impl CaptureController {
         }
     }
 
+    /// The caption streams broke and new ones are on their way: what is said meanwhile is kept for them
+    /// ([`live_feed::KEPT`]).
+    pub fn keep_live_sound(&self) {
+        if let Some(active) = self.lock().as_ref() {
+            for sink in active.link.live.lock().unwrap_or_else(|p| p.into_inner()).iter_mut() {
+                *sink = sink.take().map(LiveSink::broken);
+            }
+            active.link.live_version.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
     pub fn stop(&self) -> AppResult<Option<FinishedRecording>> {
         self.detach().map(Stopping::finish).transpose()
     }
