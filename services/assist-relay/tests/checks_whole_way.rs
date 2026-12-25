@@ -388,15 +388,16 @@ async fn the_app_hears_whether_the_relay_has_the_file() {
     let world = World::simple().await;
     world.files.faults.store(1, Ordering::SeqCst);
     let mut app = world.relay.open(&james()).await.expect("a place");
-    assert_eq!(app.next().await["pack"], "reading");
+    assert_eq!(app.next().await["pack"], Value::Null, "the app has not said yet whose file is open");
     app.say("call.state", state(Some("p_james"))).await;
     app.stay(Duration::from_millis(1_400)).await;
-    assert_eq!(app.file, ["none", "ready"], "the server failed once, and a second later it had it");
+    assert_eq!(app.file, ["reading p_james", "none p_james", "ready p_james"], "the server failed once, and a second later it had it");
     // A new connection hears it in the first message.
     drop(app);
     sleep(Duration::from_millis(1_100)).await;
     let mut app = world.relay.open(&number(2, james())).await.expect("its place");
-    assert_eq!(app.next().await["pack"], "ready");
+    let ready = app.next().await;
+    assert_eq!((&ready["pack"], &ready["file_id"]), (&json!("ready"), &json!("p_james")));
     // The server fails while a newer one is on its way: the old one counts.
     world.files.faults.store(1, Ordering::SeqCst);
     let mut more = state(Some("p_james"));
@@ -404,6 +405,13 @@ async fn the_app_hears_whether_the_relay_has_the_file() {
     app.say("call.state", more).await;
     app.stay(Duration::from_millis(2_500)).await;
     assert!(app.file.is_empty(), "{:?}", app.file);
+    // Another person is picked. Each word says whose file it is about, so nobody takes one for the other.
+    world.files.has(&pack("p_sara", 5_000));
+    app.say("call.state", state(Some("p_sara"))).await;
+    app.say("ticket", json!({"token": signed(&with_file(3, "p_sara", james()))})).await;
+    app.stay(A_MOMENT * 2).await;
+    assert_eq!(app.file.last().map(String::as_str), Some("ready p_sara"));
+    assert!(app.file.iter().all(|told| told == "none -" || told.ends_with(" p_sara")), "{:?}", app.file);
 
     // One that nobody can read, a file the server gives no more, and a call without one.
     let mut foreign = pack("p_james", 5_000);
@@ -411,10 +419,10 @@ async fn the_app_hears_whether_the_relay_has_the_file() {
     world.files.has(&foreign);
     for (n, file_id, hears) in [(2, "p_james", "none"), (3, "p_nobody", "none")] {
         let mut app = world.relay.open(&with_file(1, file_id, ticket("31", "12", &format!("c-{n}")))).await.expect("a place");
-        assert_eq!(app.next().await["pack"], "reading");
+        assert_eq!(app.next().await["pack"], Value::Null);
         app.say("call.state", state(Some(file_id))).await;
         app.stay(A_MOMENT * 2).await;
-        assert_eq!(app.file, [hears], "{file_id}");
+        assert_eq!(app.file, [format!("reading {file_id}"), format!("{hears} {file_id}")]);
     }
     let mut app = world.relay.open(&ticket("31", "12", "c-4")).await.expect("a place");
     assert_eq!(app.next().await["pack"], Value::Null);

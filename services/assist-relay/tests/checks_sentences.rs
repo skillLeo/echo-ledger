@@ -360,7 +360,8 @@ async fn a_line_whose_not_is_open_has_no_reply_until_somebody_knows() {
     world.sentences(|_| Some(FINE.into()));
     let mut app = at_every_line(&world).await;
     app.say("line.settled", json!({"line": with_a_not(1, "checking", 2)})).await;
-    assert!(results(&app.stay(A_MOMENT * 3).await).is_empty());
+    let early = results(&app.stay(A_MOMENT * 3).await);
+    assert!(early.is_empty(), "{early:?}");
     app.say("fact.clear", json!({"line": with_a_not(1, "clear", 3), "fact_id": "them-1/f1", "changed": false, "by": "listen_again"})).await;
     let came = until(&mut app, "say", 1).await;
     assert_eq!((of(&came, "say").len(), answered(&world).len()), (1, 1), "{came:?}");
@@ -387,7 +388,8 @@ async fn help_waits_for_their_line_and_then_it_comes() {
     for (n, words) in [(1, "How are you today?"), (2, "How are you all today?")] {
         app.say("line.final", json!({"line": plain(n, "How are you today?")})).await;
         command(&mut app, "say.ask", &format!("k-{n}"), json!({"text": ""})).await;
-        assert!(results(&app.stay(A_MOMENT * 3).await).is_empty(), "{n}");
+        let early = results(&app.stay(A_MOMENT * 3).await);
+        assert!(early.is_empty(), "{n}: {early:?}");
         let mut line = plain(n, words);
         line["rev"] = json!(3);
         app.say("line.settled", json!({"line": line})).await;
@@ -398,7 +400,8 @@ async fn help_waits_for_their_line_and_then_it_comes() {
     // Nobody finds out whether they said "not". Then it is about their line before.
     app.say("line.settled", json!({"line": with_a_not(3, "checking", 2)})).await;
     command(&mut app, "say.ask", "k-3", json!({"text": ""})).await;
-    assert!(results(&app.stay(A_MOMENT * 3).await).is_empty());
+    let early = results(&app.stay(A_MOMENT * 3).await);
+    assert!(early.is_empty(), "{early:?}");
     app.say("fact.ask", json!({"line": with_a_not(3, "ask", 3), "fact_id": "them-3/f1"})).await;
     let came = until(&mut app, "say", 1).await;
     assert_eq!(says(&came), [(json!("k-3"), json!("them-2"))], "{came:?}");
