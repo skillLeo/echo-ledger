@@ -293,10 +293,11 @@ impl Keeper {
         (!self.may_be_turned(i)).then_some(line)
     }
 
-    /// Whether the line may say the opposite: a "not" or a yes in it is open, or somebody heard one that has no place in its record.
+    /// Whether the line may say the opposite: it was cut off, a "not" or a yes in it is open, or somebody heard one that has no place in
+    /// its record.
     pub(super) fn may_be_turned(&self, i: usize) -> bool {
         let entry = &self.lines[i];
-        entry.is_unsure || entry.line.facts.iter().any(is_line_open)
+        entry.line.cut || entry.is_unsure || entry.line.facts.iter().any(is_line_open)
     }
 
     /// Whether a proof from this call says what its line says, and a page of the web has a safe address.
@@ -1594,6 +1595,53 @@ pub(super) mod tests {
                 assert_eq!(came(&call, "say.text", "say-1") == 1, comes, "{name}, {at}");
             }
         }
+    }
+
+    /// The third line ends as it is here, or was cut off there. Nobody knows how a half goes on: "Let us begin now", but not with you.
+    #[test]
+    fn nothing_stands_on_a_line_that_was_cut() {
+        const TEXT: &str = "Let us begin now";
+        let mut wrong = Vec::new();
+        for is_cut in [false, true] {
+            let spoken = || {
+                let mut call = call();
+                call.put(5_900, "words", json!({"side": "them", "ear_line": 9_001, "start_ms": 5_000, "fixed": TEXT.split(' ').collect::<Vec<_>>(), "lang": "en"}));
+                if !is_cut {
+                    call.put(6_000, "end", json!({"side": "them", "ear_line": 9_001, "start_ms": 5_000, "end_ms": 5_900, "text": TEXT, "lang": "en"}));
+                }
+                call.put(6_100, "words", json!({"side": "them", "ear_line": 9_002, "start_ms": 6_050, "fixed": ["So"], "lang": "en"}));
+                call.put(6_800, "settled", json!({"line_id": "them-3", "made_from": TEXT, "shown": {"text": TEXT, "from": "ear1"}, "ears": 2, "ear2": {"ms": 900, "agrees": true}, "facts": []}));
+                assert_eq!(call.newest("line.settled")["line"]["id"], "them-3");
+                call
+            };
+            let made_from = json!([{"line_id": "them-3", "text": TEXT}]);
+            let point = |line: u64, start: u64, text: &str| {
+                let topic = json!({"id": "t-1", "names": {"en": "Point", "ar": "نقطة", "ur": "نکتہ"}});
+                let offer = json!({"value": {"kind": "amount", "value": 4_000, "unit": "SAR"}, "by": "them", "state": "proposed", "proof": [quote(line, start, text)]});
+                json!({"state": "draft", "items": [{"id": "ag-1", "version": 1, "topic": topic, "offer": offer}]})
+            };
+
+            let mut sentence = spoken();
+            say(&mut sentence, 7_000, "say-1", json!({"text": "Good.", "why": {"line_id": "them-3"}}));
+            let mut source = spoken();
+            say(&mut source, 7_000, "say-1", json!({"text": "You said we begin.", "sources": [quote(3, 5_000, TEXT)]}));
+            let mut missed = spoken();
+            missed.put(7_000, "say", json!({"made_from": made_from, "item": {"id": "say-1", "purpose": "missed", "lang": "en", "points": [{"line_id": "them-3", "text": "They want to begin."}], "why": {"line_id": "them-3"}}}));
+            let mut card = spoken();
+            let proof = json!([quote(3, 5_000, TEXT)]);
+            let because = json!({"line_id": "them-2", "fact_id": "them-2/f1"});
+            card.put(7_000, "card", json!({"made_from": [], "item": {"id": "card-3", "check": 3, "level": "amber", "title_key": "check.extra_work", "proof": proof, "why": because}}));
+            let mut deal = spoken();
+            deal.put(7_000, "agreed", json!({"made_from": made_from, "item": point(3, 5_000, TEXT)}));
+
+            for (name, call, kind) in [("a sentence", sentence, "say.text"), ("a source", source, "say.text"), ("what was missed", missed, "say.text"), ("a card", card, "check.card"), ("a point of the deal", deal, "agreed.changed")] {
+                let has_come = call.kinds(0).contains(&kind) && (kind != "agreed.changed" || call.newest(kind)["items"].as_array().is_some_and(|items| !items.is_empty()));
+                if has_come == is_cut {
+                    wrong.push(format!("{name}, cut {is_cut}: came {has_come}"));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
     }
 
     #[test]

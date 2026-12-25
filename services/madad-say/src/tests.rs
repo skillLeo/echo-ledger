@@ -10,7 +10,7 @@ use serde_json::{Value as J, json};
 use crate::check::{GUARDS, READERS, run};
 use crate::table::{TABLES, sentences};
 use crate::view::{is_loose, is_name};
-use crate::{Allowed, Card, Lang, MAX_WORDS, Names, Part, Reason, Rule, Sentence, Topic, Worth, check, ready, soft_yes};
+use crate::{Allowed, Card, Lang, MAX_WORDS, Names, Part, Reason, Rule, Sentence, Topic, Worth, check, ready, soft_yes, tells_a_rule};
 
 // ---------------------------------------------------------------- cards, contexts and rows
 
@@ -905,5 +905,102 @@ fn a_sentence_in_another_language_has_no_words_here() {
     }
     for (code, lang) in [("en", Lang::En), ("en-GB", Lang::En), ("ar_SA", Lang::Ar), ("AR", Lang::Ar), ("ur-PK", Lang::Ur)] {
         assert_eq!(Lang::of(code), Some(lang), "{code}");
+    }
+}
+
+// ---------------------------------------------------------------- what our user types
+
+/// The rules of `rules`, as they stand in a pack.
+fn typed(rules: J) -> impl Fn(&str) -> bool {
+    let rules: Vec<Rule> = serde_json::from_value(rules).expect("rules");
+    move |text| tells_a_rule(text, "2026-12-15", &rules)
+}
+
+#[test]
+fn what_our_user_types_stays_here_when_it_tells_a_rule() {
+    let with_rules = typed(json!([
+        {"topic": "t-website", "text": "never below 4,500 for the website", "value": {"kind": "amount", "value": 4500, "unit": "SAR"}},
+        {"text": "no meeting on a Friday", "value": {"kind": "weekday", "value": "friday"}},
+    ]));
+    for text in [
+        "how do I tell them it is 4,500",
+        "How do I tell them 4500 is fine",
+        "how do I tell them four thousand five hundred is all we have",
+        "tell them 4.5k",
+        "كيف أقول لهم 4500",
+        "كيف أقول لهم أربعة آلاف وخمسمية",
+        "unko kaise kahun ke saarhe chaar hazar",
+        "ان سے کیسے کہوں کہ ساڑھے چار ہزار",
+        "how do I tell them Friday is not good",
+        "unko kaise kahun ke jumma ko nahi",
+        "ان کو کیسے بتاؤں کہ جمعہ کو نہیں",
+        "كيف أقول لهم الجمعة لا يناسب",
+        "tell them never below that for the website",
+        "tell them not on fri.",
+        "tell them4500",
+    ] {
+        assert!(with_rules(text), "{text}");
+    }
+    // The words of a rule without its value, and a day of the month in Latin letters.
+    let with_words = typed(json!([
+        {"text": "keep the partnership with Zahid until spring", "value": {"kind": "amount", "value": 70, "unit": "SAR"}},
+        {"text": "x", "value": {"kind": "day", "value": "2027-01-20"}},
+    ]));
+    for text in ["tell them about the partnership with Zahid until spring", "unko bees tareekh batao", "tell them 20.01."] {
+        assert!(with_words(text), "{text}");
+    }
+    assert!(!with_words("tell them about the partnership"));
+    for text in ["How do I tell them that we need two more days?", "How do I politely say no?", "كيف أشكرهم", "unko kaise bataun ke photos late hain", "کیسے کہوں کہ تصویریں ابھی نہیں آئیں", "tell them the website is 5,000"] {
+        assert!(!with_rules(text), "{text}");
+    }
+}
+
+/// Nobody has written a rule down, and the words are one.
+#[test]
+fn a_limit_that_our_user_types_stays_here_without_any_rule_too() {
+    let without = typed(json!([]));
+    for text in [
+        "tell them no, our lowest is 3,000",
+        "how do I tell them we can't go below 3,000",
+        "how do I say this is our final price",
+        "قل لهم هذا آخر سعر",
+        "كيف أقول لهم ما نقدر ننزل",
+        "ان سے کہو کہ اس سے کم نہیں",
+        "unko kaise kahun ke is se kam nahi",
+    ] {
+        assert!(without(text), "{text}");
+    }
+    assert!(!without("how do I tell them we start on Monday") && !without(""));
+    assert!(!without(&"7 ".repeat(20)) && without(&"7 ".repeat(21)));
+}
+
+/// "Never with this company": nobody can prove that a text does not hint at it. So nothing leaves while it stands.
+#[test]
+fn nothing_that_our_user_types_leaves_beside_a_rule_that_no_code_can_compare() {
+    for rule in [json!({"topic": "t-logo", "text": "do not talk about the old logo"}), json!({})] {
+        assert!(typed(json!([rule]))("How do I thank them?"), "{rule}");
+    }
+}
+
+/// "Help me" on their next line, or something else that our user wants to say: the price that they asked for is still open.
+#[test]
+fn no_yes_while_a_card_waits_that_the_sentence_is_not_about() {
+    let value: Worth = serde_json::from_value(json!({"kind": "amount", "value": 4000, "unit": "SAR"})).expect("a value");
+    let quiet = || Allowed::new("2026-12-15").value(Part::Theirs, &value);
+    let (waits, quiet) = (quiet().waits(), quiet());
+    for (lang, text, why) in [
+        (Lang::En, "Great, thank you.", Reason::Yes),
+        (Lang::En, "That is wonderful. Thank you.", Reason::Yes),
+        (Lang::En, "Can we keep it like that?", Reason::Yes),
+        (Lang::En, "I will send you the papers.", Reason::Promise),
+        (Lang::Ar, "رائع، شكرًا لك.", Reason::Yes),
+        (Lang::Ar, "هل نبقى على ذلك؟", Reason::Yes),
+        (Lang::Ur, "بہت اچھا، شکریہ۔", Reason::Yes),
+    ] {
+        let sentence = Sentence::new(lang, text);
+        assert_eq!((check(&sentence, &quiet, &[]).err(), check(&sentence, &waits, &[]).err()), (None, Some(why)), "{text}");
+    }
+    for text in ["Could you say that again?", "You said 4,000 riyals. Is that right?"] {
+        assert_eq!(check(&Sentence::new(Lang::En, text), &waits, &[]).err(), None, "{text}");
     }
 }

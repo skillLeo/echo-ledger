@@ -411,7 +411,7 @@ async fn speaks(tcp: TcpStream, does: Engine, seen: Sees) {
 }
 
 fn grant(side: Channel, port: u16) -> Grant {
-    let opening = json!({"api_key": "temp:short-lived", "model": "stt-rt-v5", "audio_format": "pcm_s16le", "sample_rate": 16_000, "num_channels": 1, "enable_endpoint_detection": true});
+    let opening = json!({"api_key": "temp:short-lived", "model": "stt-rt-v6", "audio_format": "pcm_s16le", "sample_rate": 16_000, "num_channels": 1, "enable_endpoint_detection": true});
     Grant {
         channel: side.grant_name().into(),
         transport: "websocket".into(),

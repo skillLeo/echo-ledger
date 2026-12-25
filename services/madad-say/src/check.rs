@@ -393,6 +393,59 @@ fn heard(c: &Ctx) -> Heard {
     Heard { values: each_once(values), numbers: each_once(numbers), one: each_once(one), loose: each_once(loose) }
 }
 
+const MOST_NUMBERS: usize = 20;
+
+/// What our user typed may go to a model only when this says no. Nobody has checked those words, and they can hold what no sentence may
+/// say: "tell them no, our lowest is 3,000". So it is a yes for a value or the words of a rule, for any word about a limit, also when
+/// there is no rule at all, and for everything while a rule stands that no code can compare. People type in the letters they like and
+/// make words shorter, so the text is read as every language and a second time as it is meant.
+pub fn tells_a_rule(text: &str, today: &str, rules: &[Rule]) -> bool {
+    // Each number is compared with every rule. Nobody says so many in one sentence.
+    if text.split(|c: char| !c.is_numeric()).filter(|number| !number.is_empty()).count() > MOST_NUMBERS {
+        return true;
+    }
+    let allowed = Allowed::new(today);
+    let cal = Calendar::new(&allowed);
+    let values = rules.iter().filter_map(|r| What::of(r.value.as_ref()?, allowed.today));
+    let told: Vec<What> = values.chain(rules.iter().flat_map(Rule::said).cloned()).collect();
+    [text, &spelled(text)].into_iter().any(|text| {
+        let reads = |lang: Lang| Ctx { v: View::new(text, lang, &allowed), allowed: &allowed, rules, table: false, read_back: false, aloud: true, most: 0 };
+        let guards: [Guard; 4] = [private_value, private_open, private_text, limit];
+        // A sentence of a model never has Urdu in Latin letters, so the guard for values does not know "bees tareekh", the 20th.
+        let days = || READERS.iter().flat_map(|(lang, _)| read(text, Some(lang))).filter_map(|f| What::read(&f)).filter(|what| !matches!(what, What::Count { .. }));
+        Lang::ALL.into_iter().map(reads).any(|c| guards.iter().any(|guard| guard(&c).is_some())) || days().any(|what| told.iter().any(|rule| tells(rule, &what, &cal)))
+    })
+}
+
+/// "Not on fri.", "20.01.", "them4500": as somebody means it who types in a hurry.
+fn spelled(text: &str) -> String {
+    let mut all = String::with_capacity(text.len() + 16);
+    for word in text.split_whitespace() {
+        let word = word.trim_end_matches(['.', ',', '!', '?']);
+        let day = match word.to_lowercase().as_str() {
+            "mon" => "monday",
+            "tue" | "tues" => "tuesday",
+            "wed" | "weds" => "wednesday",
+            "thu" | "thur" | "thurs" => "thursday",
+            "fri" => "friday",
+            "sat" => "saturday",
+            "sun" => "sunday",
+            _ => "",
+        };
+        let is_date = word.split('.').count() == 2 && word.split('.').all(|part| matches!(part.len(), 1 | 2) && part.bytes().all(|b| b.is_ascii_digit()));
+        let mut before = ' ';
+        for letter in if day.is_empty() { word } else { day }.chars() {
+            if letter.is_numeric() && before.is_alphabetic() {
+                all.push(' ');
+            }
+            all.push(if is_date && letter == '.' { '/' } else { letter });
+            before = letter;
+        }
+        all.push(' ');
+    }
+    all
+}
+
 /// The values in the words of a rule: "not below 4,500", "never on a Friday". They are heard as in a sentence.
 pub(crate) fn said_in(text: &str) -> Vec<What> {
     let (lang, nothing) = (Lang::of(guess_lang(text)).unwrap_or(Lang::En), Allowed::new(""));
@@ -521,7 +574,8 @@ fn takes(c: &Ctx) -> Option<Reason> {
         let last = c.v.values.iter().filter(|v| v.at.from < at.to).max_by_key(|v| v.at.from);
         // "Can we keep the 5,000?" says itself what is kept.
         let itself = ours(Span { from: at.from, to: l.at.to });
-        !itself && last.is_some_and(|v| {
+        // Another card waits, and the sentence names no value: "it" is what they have just said.
+        !itself && last.map_or(c.allowed.waits, |v| {
             let said = c.v.line(v.at.from);
             c.only_theirs(v) && !(said.question && c.has(&t.or, said.at) && ours(said.at))
         })

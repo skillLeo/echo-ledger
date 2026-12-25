@@ -18,7 +18,7 @@ them | 1100 | Hmm, that is more than I expected. A friend paid two hundred and f
 me | 900 | میں سمجھتا ہوں، لیکن اس میں کھانے کی چالیس تصویریں شامل ہیں۔ | number 40
 them | 700 | All right, forty photos is fine. I can pay fifteen percent today. | number 40; percent 15
 me | 1300 | معاف کیجیے، آپ نے پندرہ فیصد کہا یا پچاس فیصد؟ | percent 15; percent 50
-them | 800 | Fifteen. One five. The rest when the website is online. | number 15
+them | 800 | Fifteen. One five. The rest when the website is online. | number 15 = Fifteen; number 15 = One five
 me | 1000 | ہم عام طور پر کام شروع کرنے سے پہلے تیس فیصد لیتے ہیں۔ | percent 30
 them | 900 | I do not want to pay thirty percent before I have seen the shop page. | percent 30; not
 me | 1100 | ٹھیک ہے، پھر بیس فیصد آج اور باقی رقم آخر میں۔ | percent 20
@@ -34,7 +34,7 @@ them | 800 | Ah, fifteen. Sorry, the line is not very good. That is fine then. |
 me | 1000 | کیا آپ مجھے کیک کی قیمتوں کی فہرست بھیج سکتے ہیں؟ |
 them | 900 | Yes, I will send you the list tomorrow at half past nine. | time 9:30
 me | 800 | بہت اچھا، اور دکان کے کھلنے کا وقت بھی لکھ دیجیے گا۔ |
-them | 1000 | We are open from seven in the morning until six in the evening, but we are not open on Sundays. | time 7:00 = seven in the morning; time 18:00 = six in the evening; not
+them | 1000 | We are open from seven in the morning until six in the evening, but we are not open on Sundays. | time 7:00 am = seven in the morning; time 6:00 pm = six in the evening; not
 me | 1200 | ٹھیک ہے، میں یہ سب صفحے کے نیچے لکھ دوں گا۔ |
 them | 900 | Please write the bill to Paper Boat. | name paperboat = Paper Boat
 me | 800 | جی، بل پیپر بوٹ کے نام پر ہوگا۔ | name paperboat = پیپر بوٹ

@@ -1,6 +1,7 @@
 //! The side that said it speaks again: does this line close an open question?
 
 use madad_core::key_facts::said_numbers;
+use madad_core::names::NameList;
 use serde_json::Value;
 
 use super::text::Text;
@@ -22,8 +23,24 @@ struct Line<'a> {
     facts: &'a [Fact],
 }
 
+/// Whether the question is if something was said there at all: a number or nothing, "15 June" or "June", a name of the call or other
+/// words. That it is in a later line does not tell that it was in this one too. "Can" or "can't" is another question: "we can't" says
+/// which.
+fn is_whether(open: &Fact, lang: &str, names: &NameList) -> bool {
+    let has = |kind: &str| open.readings.iter().any(|reading| reading.kind.as_deref().unwrap_or(&open.kind) == kind);
+    let is_empty = |reading: &Reading| match reading.kind.as_deref().unwrap_or(&open.kind) {
+        "not" => false,
+        "name" => reading.value.as_ref().and_then(Value::as_str).is_none_or(|name| names.find(name, lang).is_empty()),
+        _ => reading.value.as_ref().is_some_and(Value::is_null),
+    };
+    open.readings.iter().any(is_empty) || (has("month") && has("date"))
+}
+
 /// See [`super::answers`].
-pub(super) fn answers(open: &Fact, line: &str, lang: &str, facts: &[Fact]) -> Option<usize> {
+pub(super) fn answers(open: &Fact, line: &str, lang: &str, facts: &[Fact], names: &NameList) -> Option<usize> {
+    if is_whether(open, lang, names) {
+        return None;
+    }
     let line = Line::new(line, lang, facts);
     let scale = scale(open);
     let mut said = (0..open.readings.len()).filter(|k| line.says(open, &open.readings[*k], scale));

@@ -42,6 +42,7 @@ export const RULES = {
   times: 'start_ms and end_ms never change and are not in the future; the sound of a fact is inside its line (4)',
   length: 'a line has at most 2,000 units and 18 seconds (6)',
   echo: 'only a line of fewer than 3 words can be an echo (4.1)',
+  cut: 'a line that was cut says so from line.final until our user taps a value in it, and only that tap makes a value of it clear (4.1, 5)',
   heard: 'heard never changes after line.final (2)',
   words: 'shown.text changes once at line.settled, and then only the words of a fact in doubt (4.2)',
   changed: 'changed says whether the text, or the value of the fact, is another one (6)',
@@ -84,7 +85,7 @@ const LATER = [['settled'], 'settled'];
 /** Fields that are no secret, so a mistake may show their value. */
 const OPEN = new Set(
   ('v seq type call at_ms wait_ms id side n rev state start_ms end_ms lang ears ms from stable conf kind tries by reason check level title_key purpose card_id line_id ' +
-    'fact_id command_id contract captions checks checks_why sentences sentences_why looks part last older version madad_call duration_ms invented echo tries sound in_heard in_shown in_translation wall agreed_at since_ms').split(' '),
+    'fact_id command_id contract captions checks checks_why sentences sentences_why looks part last older version madad_call duration_ms invented echo cut tries sound in_heard in_shown in_translation wall agreed_at since_ms').split(' '),
 );
 
 /** Checks the bytes of a saved call: { name, messages, errors, notes }. */
@@ -114,7 +115,7 @@ class Check {
   waited = 0;
   waits = [];
   state = null;
-  /** line id → { line, phase, final, highest, seq }: only the newest record of each line. */
+  /** line id → { line, phase, final, highest, sure, seq }: only the newest record of each line, and the facts that were clear once. */
   lines = new Map();
   newest = { me: 0, them: 0, both: 0 };
   /** What has to happen soon: name → { until, rule, text }. */
@@ -281,7 +282,7 @@ class Check {
     const { line } = data;
     const { id, side, n } = line;
     const known = this.lines.get(id);
-    const entry = known ?? { phase: 'new', highest: 0, seq: 0 };
+    const entry = known ?? { phase: 'new', highest: 0, seq: 0, sure: new Set() };
     const [from, phase] = PHASE[type] ?? LATER;
     // After a message nobody could read, the record before this one is not the one it was made from.
     const blind = this.unread > entry.seq;
@@ -295,7 +296,7 @@ class Check {
     const before = blind ? undefined : entry.line;
     const unseen = unseenEars(type, data, entry, blind);
     checkRecord(line, refuse, unseen);
-    if (!blind) checkStep({ type, data, before, final: entry.final, highest: entry.highest }, refuse);
+    if (!blind) checkStep({ type, data, before, final: entry.final, highest: entry.highest, sure: entry.sure }, refuse);
     if (before && phase === 'settled') this.cards.before(before, changedFacts(before, line), line);
     if (type.startsWith('fact.')) this.names(type, data, before);
     if (type === 'fact.checking') this.lateDoubt(data, before);
@@ -304,7 +305,8 @@ class Check {
     this.time(type, line, before, entry);
 
     const highest = Math.max(entry.highest, ...line.facts.map((fact) => Number(fact.id.split('/f')[1])));
-    this.lines.set(id, { line, phase, highest, unseen, seq: this.seq, final: type === 'line.final' ? line : entry.final });
+    const sure = new Set([...entry.sure, ...line.facts.filter(({ state }) => state === 'clear').map((fact) => fact.id)]);
+    this.lines.set(id, { line, phase, highest, unseen, sure, seq: this.seq, final: type === 'line.final' ? line : entry.final });
     this.newest[side] = Math.max(this.newest[side], n);
   }
 
@@ -481,12 +483,12 @@ const changedFacts = (before, line) =>
  * when our user wants it heard once more, and a fact that is still held can have its quiet check, which nobody sees. When a
  * message about the line could not be read (`blind`), nobody knows.
  */
-function unseenEars(type, { line, fact_id, by }, { line: before, unseen = new Map() }, blind) {
+function unseenEars(type, { line, fact_id, by }, { line: before, final, unseen = new Map() }, blind) {
   if (blind) return new Map(line.facts.map(({ id }) => [id, Infinity]));
   const [old, now] = [before, line].map((record) => record?.facts.find(({ id }) => id === fact_id));
   if (!old || !now) return unseen;
   const again = type === 'fact.checking' && by === 'user' && now.tries <= old.tries;
-  const quiet = type === 'fact.clear' && by === 'listen_again' && old.state === 'held';
+  const quiet = old.state === 'held' && ((type === 'fact.clear' && by === 'listen_again') || (type === 'fact.not_checked' && final?.cut));
   return again || quiet ? new Map(unseen).set(fact_id, (unseen.get(fact_id) ?? 0) + (again ? old.tries : 1)) : unseen;
 }
 

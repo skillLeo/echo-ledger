@@ -375,7 +375,8 @@ it('gives the ears names, and never one with a number in it', function () {
 
     $names = array_map(fn (array $name): array => array_diff_key($name, ['id' => 0]), packOf($file)['names']);
     expect($names)->toBe([
-        ['kind' => 'person', 'ur' => 'بلال أحمد'],
+        // Only a contact of the file is known to be the other side of a call: Nadia and Sara may be anybody.
+        ['kind' => 'person', 'contact' => true, 'ur' => 'بلال أحمد'],
         ['kind' => 'person', 'en' => 'Nadia Hussain', 'ar' => 'نادية حسين'],
         ['kind' => 'person', 'en' => 'Sara Malik'],
         ['kind' => 'person', 'ar' => 'خالد'],

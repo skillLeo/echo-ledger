@@ -39,6 +39,7 @@ const SHOTS = [
   ["untranslated-low", "show=live&untranslated=1", 1024, 640],
   ["untranslated-side", "show=live&untranslated=1", 418, 860],
   ["untranslated-1024-at-200", "show=live&untranslated=1", 1024, 700, 2],
+  ["untranslated-tiny", "show=live&untranslated=1", 418, 350],
   ["paused-1024", "show=paused", 1024, 700],
   ["asks-1024", "show=live&asks=1", 1024, 700],
   ["asks-low", "show=live&asks=1", 1024, 640],
@@ -63,6 +64,8 @@ function measure() {
   for (const el of [box, ...(box?.querySelectorAll("*") ?? [])]) if (!el.closest("svg") && !cut(el) && el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).display !== "inline") problems.push(`wider than its place: ${el.textContent.trim().slice(0, 40)}`);
   const place = document.querySelector(".mdf-strip-cards")?.getBoundingClientRect();
   if (box?.matches(".mdk-strip") && place) for (const el of box.querySelectorAll("strong, span, button")) { const r = el.getBoundingClientRect(); if (r.height > 0 && !el.closest(".mdf-tip") && (r.bottom > place.bottom + 1 || r.top < place.top - 1)) problems.push(`out of the strip: ${el.textContent.trim().slice(0, 40)}`); }
+  const plain = box?.querySelector(".mdk-plain");
+  if (location.search.includes("untranslated=1") && !(plain && plain.scrollWidth <= plain.clientWidth + 1 && plain.getBoundingClientRect().height > 0)) problems.push("the line about the translation is not there, or is cut");
   const words = box?.querySelector(".mdk-words > strong")?.getBoundingClientRect();
   for (const b of box?.querySelectorAll("button") ?? []) {
     const r = b.getBoundingClientRect();

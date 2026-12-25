@@ -218,6 +218,20 @@ it('shows the whole sentence as the proof, and only the quote when a word around
         ->and($quote(['them: '.str_repeat('We talk and talk ', 20).'5,000 riyals.']))->toBe('5,000 riyals');
 });
 
+it('keeps no rule in words whose "if", "only" or "not" cannot be shown with it', function (string $line, string $quote, array $unsure, ?string $shown) {
+    $passed = Gates::run('call', Lines::ofCall(gateSegments([["them: {$line}", 'unsure' => $unsure]], 'en')), [new Claim('L1', $quote, 'condition', 'offered')]);
+
+    expect(($passed->facts[0] ?? null)?->quote->text())->toBe($shown)->and($passed->dropped)->toBe($shown === null ? ['cut' => 1] : []);
+})->with([
+    'the whole sentence is shown' => ['The hosting is included if you sign for a year.', 'The hosting is included', [], 'The hosting is included if you sign for a year.'],
+    'a word of the "if" is not sure' => ['The hosting is included if you sign for a year.', 'The hosting is included', ['year.'], null],
+    'a word is not sure, and there is no "if"' => ['The hosting is included for the shop in Kareem Street.', 'The hosting is included', ['Kareem'], 'The hosting is included'],
+    'the "if" is in the quote' => ['The hosting is included if you sign, as Kareem said.', 'The hosting is included if you sign', ['Kareem'], 'The hosting is included if you sign'],
+    'the "not" is left out' => ['The hosting for Kareem does not come from us.', 'come from us', ['Kareem'], null],
+    'the "if" stands far behind it' => ['The hosting is included for the shop '.str_repeat('and the one in the next street ', 10).'if you sign for a year.', 'The hosting is included', [], null],
+    'the sentence is too long, and has no "if"' => ['The hosting is included for the shop '.str_repeat('and the one in the next street ', 10).'and for the big one.', 'The hosting is included', [], 'The hosting is included'],
+]);
+
 it('keeps the last of two prices one person gives in the same breath, but not a price that was answered', function () {
     $run = fn (array $lines, Claim ...$claims): string => gateOutcome(Gates::run('call', Lines::ofCall(gateSegments($lines, 'en')), $claims));
     $first = new Claim('L1', '4,000 riyals', 'price', 'offered', topic: 'T1');
@@ -393,7 +407,7 @@ it('has every word of its lists in four writings, and finds each of them in a li
     // an "and" that is written onto the next word, a "two" that is only an ending, the English "twelfth", a "half" of the
     // next number written with Latin letters, a number that the reader takes for another word.
     $notNeeded = [
-        'no_verb en', 'note_first ar', 'note_first ur', 'note_first ur-Latn', 'note_down en', 'is_words ar', 'will_words en',
+        'no_verb en', 'note_first ar', 'note_first ur', 'note_first ur-Latn', 'is_words ar', 'will_words en',
         'will_words ar', 'of_it en', 'of_it ar', 'persons ar', 'is_on ar', 'theirs ar', 'seems en', 'seems ar', 'no_and en',
         'no_and ur', 'no_and ur-Latn', 'not_alone ar', 'half_before en', 'half_before ar', 'half_before ur', 'two_things en',
         'two_things ur', 'two_things ur-Latn', 'no_dual en', 'no_dual ur', 'no_dual ur-Latn', 'two_alone en', 'two_alone ur',
@@ -409,7 +423,9 @@ it('has every word of its lists in four writings, and finds each of them in a li
         'am_doing ur', 'am_doing ur-Latn', 'whoever ar', 'whoever ur', 'whoever ur-Latn', 'name_between ur',
         'name_between ur-Latn', 'name_is ur', 'name_is ur-Latn', 'cancel_attribute ar',
         'before_a_name ar', 'before_a_name ur', 'before_a_name ur-Latn', 'how_to ar', 'how_to ur', 'how_to ur-Latn',
-        'is_now ar', 'is_now ur', 'is_now ur-Latn',
+        'is_now ar', 'is_now ur', 'is_now ur-Latn', 'we_say en', 'we_say ar', 'to_it en', 'to_it ar',
+        'then_word en', 'then_word ar', 'for_one ar', 'for_it en', 'for_it ar', 'units en', 'units ar',
+        'i_said en', 'i_said ar', 'order_tail ar',
     ];
     expect($missed)->toBe([])->and($empty)->toBe($notNeeded);
 });

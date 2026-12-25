@@ -139,6 +139,7 @@ The same line while the person still speaks:
 | `dialect?` | only when the engine says it: `gulf`, `saudi`, `egypt`, `levant`, … |
 | `speaker?` | a label when one side has several voices: `s1`, `s2`. Never a name |
 | `echo?` | `true`: fewer than 3 words while the other side was loud at the same moment, so this may be a loudspeaker. Decided from the sound at `line.final`. Never a yes, never an answer |
+| `cut?` | `true`: only a part of what was said. Its beginning, its end or a word between stands in no line with it, so nobody knows how its sentence goes. Decided at `line.final`, gone only after a tap of our user. Never a yes, a price or an agreement (section 5) |
 | `sound?` | `normal`, `quiet`, `clipped` or `gaps`: how the line itself reached ear 1. A pause between words is not `quiet`; `gaps` is a piece missing in a word of it, or a side that was muted all the time. Missing: nobody knows, and the line counts as `normal` |
 | `ears` | how many different engines heard the whole line. `1` until ear 2 has answered |
 | `ear2?` | `{"ms", "agrees", "text?"}`: how long ear 2 took after the end of the line, and whether it heard the same facts and words. Its `text` stands only in test calls and measurements |
@@ -260,16 +261,30 @@ fact:  held ─► clear
 | `checking` | the ears do not agree, listen again runs | red word, red wavy line, "Listening again" |
 | `ask` | still open after the last try, any kind except `word` | both readings, red wavy line, the question |
 | `unsure` | a `word` that stayed open. No question | red word, red wavy line; "Not heard clearly" only when pointed at |
-| `not_checked` | one ear is not enough for this fact, and no second one answered. Never used | grey, "Not checked"; white while `checks` is `paused` or `off` |
+| `not_checked` | one ear is not enough for this fact, and no second one answered, or its line was cut off. Never used | grey, "Not checked"; white while `checks` is `paused` or `off`, but never in a line with `cut` |
 
 - **Only facts are painted by their state.** The words around them are grey after `stable` while the person speaks and white from `line.final` on, so no
   line goes white, grey and white again. The state of the line is there for the parts that use it.
 - **The state of a finished line** is the worst of its facts: `ask` > `checking` > `unsure` > `not_checked` > `held` > `clear`. A line without facts
   is `held` until `line.settled`, then `clear`.
+- **A line that was cut off** (`cut`) is never `clear`. The recording app ended it and not ear 1: after a break, in a pause, when the captions stopped,
+  when the call ended, or because the next line began. Or the engine's stream was over in the middle of it, and no words of the next stream were joined
+  to it: a stream that sends nothing may only be slow. Or its last words had no room in the line (section 6). When ear 1 goes on with it later, the rest
+  is a line of its own and is `cut` too: "We do not" and "agree to this price" are no whole sentences. So are the first words of the next stream, when the
+  stream before never finished its own, or when they came less than 1.5 s behind a half that went alone. When ear 1's own end still comes in time, the
+  line is not cut.
+  - Hearing it again never makes a value in it `clear`, whoever hears it: every ear gets the same half, and "Yes, we agree" may go on with "but not
+    now". With one reading it ends as `not_checked`, also when both ears heard the same (`ears: 2`). Two readings are a question, as everywhere. A line
+    without facts becomes `not_checked` at `line.settled`.
+  - Nothing of it is used: no yes, no price, no card, no sentence, no proof. When the person says it again, that is a line of its own, and that one
+    counts. It closes no question in the cut line.
+  - Only our user takes `cut` away, with a tap on a value in it (`fact.pick`), here also one that is `not_checked`. Then that value is `clear`, with what it
+    waits for (the other end of its range, its `per`), and the line goes on without `cut`. Every other value in it still needs its own tap.
 - `clear` with `ears: 1` is allowed only for a fact that sounds like no other value in a line whose `sound` is good, or after an answer or a tap. Without an answer or a tap a `not`,
   a `yesno` and a name always need two. A date or a time sounds like another one when its day, hour or minute does (13 and 30 January, 4:15 and 4:50).
 - **An open question closes** when the side that said it says exactly one of the readings again, in a later line where it is clear and both ears heard
-  it, or when our user taps one. The other side saying a reading closes nothing.
+  it, or when our user taps one. The other side saying a reading closes nothing. In a line that was cut only the tap does, and
+  so it is when one reading says that nothing was said ("Did you say 15%?"): a number in a later line does not tell that it was in this one too.
 - **In `ask` both readings stand in the texts**: `shown.text` and `translation.text` hold "15% or 50%?" in their language, and `in_shown` and
   `in_translation` cover it. No reader builds this sentence.
 - **A late answer** never changes the words of a settled line. But until 6.0 s after the end of the line, an ear that hears another value, another name or a
@@ -611,6 +626,7 @@ A test call is a text file with one message in each row (JSON Lines), in the ord
 
 | Version | Date | Why |
 |---|---|---|
+| 1.10.0 | 2026-12-26 | `cut` in a line: a sentence that a break cut off looked like a whole one, and its first half could be taken for a yes or a price. A question whether something was said at all is closed only by a tap |
 | 1.10.0 | 2026-12-25 | Said exactly, no new field: what else `shown.names` allows, and where a "not" stands that the ear wrote into another word. "750 reals" and «موكراتشي» stood on the screen as the engine wrote them, without a red line, and the translation was made from them |
 | 1.10.0 | 2026-12-25 | Said exactly, no new field: what `sound` says, and that every fact of a line with bad sound gets the quiet check. Two ears can write the same wrong price when nobody could hear it well |
 | 1.9.0 | 2026-12-25 | `checks_why` in `call.state`: when the checks of a call were used up a window said that they are off right now, as if they came back |

@@ -105,7 +105,7 @@ describe('AssemblyAI submission', function () {
         $body = sentBody('POST', '/v2/transcript');
         expect($body['audio_url'])->toBe('https://cdn.assemblyai.com/upload/abc')
             ->and($body['multichannel'])->toBeTrue()
-            ->and($body['speech_models'])->toBe(['universal-3-5-pro', 'universal-2'])
+            ->and($body['speech_models'])->toBe(['assemblyai-stt-3-7', 'universal-2'])
             ->and($body['punctuate'])->toBeTrue()
             ->and($body['language_detection'])->toBeTrue()
             ->and($body)->not->toHaveKey('language_code');
@@ -124,10 +124,14 @@ describe('AssemblyAI submission', function () {
             ->and($body)->toHaveKey('disfluencies')
             ->and($body['disfluencies'])->toBeFalse();
     })->with([
-        'Auto' => [null, null, ['universal-3-5-pro', 'universal-2']],
-        'English' => ['en', null, ['universal-3-5-pro', 'universal-2']],
+        'Auto' => [null, null, ['assemblyai-stt-3-7', 'universal-2']],
+        'English' => ['en', null, ['assemblyai-stt-3-7', 'universal-2']],
         'Urdu' => ['ur', null, ['universal-2']],
-        'a model that keeps them by default' => [null, ['assemblyai-stt-3-7', 'universal-2'], ['assemblyai-stt-3-7', 'universal-2']],
+        'Arabic' => ['ar', null, ['universal-2']],
+        'one model only' => [null, ['universal-2'], ['universal-2']],
+        'a saved name that closed' => [null, ['universal-3-5-pro', 'universal-2'], ['assemblyai-stt-3-7', 'universal-2']],
+        'a saved list with both names' => ['en', ['universal-3-5-pro', 'assemblyai-stt-3-7'], ['assemblyai-stt-3-7']],
+        'a saved list that is empty' => [null, [], ['assemblyai-stt-3-7', 'universal-2']],
     ]);
 
     it('uploads exactly the plaintext that was recorded', function () {
@@ -449,8 +453,8 @@ describe('provider errors and retries', function () {
         'general text' => ['Error processing request, json data invalid', 'general'],
         'no text' => ['', 'general'],
     ])->with([
-        'Auto' => [null, ['universal-3-5-pro', 'universal-2']],
-        'English' => ['en', ['universal-3-5-pro', 'universal-2']],
+        'Auto' => [null, ['assemblyai-stt-3-7', 'universal-2']],
+        'English' => ['en', ['assemblyai-stt-3-7', 'universal-2']],
         'Urdu' => ['ur', ['universal-2']],
     ]);
 
@@ -498,7 +502,7 @@ describe('provider errors and retries', function () {
             ->and($uploads)->toBe(1)
             ->and($bodies)->toHaveCount(2)
             ->and($bodies[1])->toHaveKey('keyterms_prompt')->not->toHaveKey('disfluencies');
-        $note = ['field' => 'disfluencies', 'answer' => $answer, 'speech_models' => ['universal-3-5-pro', 'universal-2']];
+        $note = ['field' => 'disfluencies', 'answer' => $answer, 'speech_models' => ['assemblyai-stt-3-7', 'universal-2']];
         Log::shouldHaveReceived('warning')->twice();
         Log::shouldHaveReceived('warning')->with('AssemblyAI refused a transcript sent with a field it may not take: asked for again without it', $note)->once();
         // The second refusal: its status and which of our fields it names, not its words (here a customer's own term).

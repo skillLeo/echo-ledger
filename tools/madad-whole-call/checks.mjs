@@ -28,7 +28,6 @@ const priceOf = (ms) => (Math.max(ms, 10_000) * 111_000) / 3_600_000;
 /** What is known to be missing today, and where it belongs. Anything else that is not true is wrong. */
 export const MISSING = {
   'a line said while the live engine is away': 'the app opens its streams again 5 s after they broke, and nobody hears what was said in between (desktop/src-tauri/src/stt)',
-  'the ledger names the engine': 'the server writes stt-rt-v5 for a stream of stt-rt-v6 (web/app/Stt/SonioxFallback.php)',
 };
 
 const sumOf = (rows, name) => rows.reduce((sum, row) => sum + Number(row[name]), 0);

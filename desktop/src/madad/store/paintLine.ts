@@ -96,7 +96,9 @@ export function paintLine(line: StoredLine, view: LineView): PaintedLine {
   // Of the view only what this line shows, so that no other change of the view draws it again.
   const old = view.old || undefined;
   const lang = langOf(record, view.call);
-  const quiet = has("not_checked") && (view.call?.checks === "paused" || view.call?.checks === "off");
+  // Half a sentence says so also while nobody checks: "we agree" may have gone on with "but not now".
+  const isCut = record.state !== "moving" && record.cut === true;
+  const quiet = !isCut && has("not_checked") && (view.call?.checks === "paused" || view.call?.checks === "off");
   const pointed = !old && view.pointed === true && has("unsure");
   // Its words are big, and the second row keeps its place.
   const ownLang = isOwnLang(record);
@@ -155,7 +157,7 @@ export function paintLine(line: StoredLine, view: LineView): PaintedLine {
       const about = doubts.map(({ fact_id }) => facts.find((fact) => fact.id === fact_id)?.in_shown).find(Boolean);
       return { kind: "translation", value: about ? shown.text.slice(...about) : shown.text.length <= SHORT ? shown.text : undefined };
     }
-    if (has("not_checked") && !quiet) return { kind: "notChecked" };
+    if ((isCut || has("not_checked")) && !quiet) return { kind: "notChecked" };
 
     const cleared = moments.filter((moment) => moment.kind === "cleared").pop();
     const fact = facts.find(({ id, state }) => id === cleared?.fact_id && state === "clear");

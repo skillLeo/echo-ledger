@@ -21,8 +21,10 @@ async function caughtUp(page, call, within = 15_000) {
   await page.waitForFunction((last) => window.madad.last() >= last, call.last(), { timeout: within, polling: 20 }).catch(async () => {
     throw new Finding(`${seconds(within)} later the page still stands at message ${await page.evaluate(() => window.madad.last())}, the call at ${call.last()}`);
   });
-  // The next paint is at most 83 ms away; two frames later it stands on the screen.
+  // Six paints go at once, and what is left of the second is shared out (lineStore.ts): the next one can be 143 ms away, and two
+  // frames later it stands on the screen. A busy machine draws later still. What is not there after a second is a fault.
   await page.evaluate(() => new Promise((done) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(done)), 100)));
+  for (const until = performance.now() + 1000; performance.now() < until && (await compare(page, call)).problems.length; ) await wait(20);
   return performance.now() - start;
 }
 

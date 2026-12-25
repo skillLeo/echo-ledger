@@ -3,6 +3,8 @@
 // by the bench (words.py), so they mean the same as in its tables.
 
 import { spawn } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { everywhere, table, timesOf } from './checks.mjs';
 
@@ -68,16 +70,52 @@ export function spread(values) {
 /** What was said. A practice has lines that the first ear is made to hear wrong: there the call itself says which value is true. */
 const truthOf = ({ text, again, red }) => (red?.value !== undefined && again ? again : text);
 
+/**
+ * What a line shows, and where it is red. A place that asks shows two spellings ("5,000 or 4,000?"), and it was said once: the
+ * count gets the first one, red. With both of them it takes the second for words of the line and loses the number behind it.
+ */
+function shownOnce({ shown: { text }, facts = [] }) {
+  const [red, parts] = [[], []];
+  let [from, length] = [0, 0];
+  const add = (part) => { parts.push(part); length += part.length; };
+  const places = facts.filter(({ state, in_shown }) => RED.includes(state) && in_shown).sort((a, b) => a.in_shown[0] - b.in_shown[0]);
+  for (const { state, in_shown: [start, end], readings } of places) {
+    if (start < from) continue;
+    add(text.slice(from, start));
+    const at = length;
+    add(state === 'ask' && readings?.length > 1 ? readings[0].text : text.slice(start, end));
+    red.push([at, length]);
+    from = end;
+  }
+  add(text.slice(from));
+  return { text: parts.join(''), red };
+}
+
 /** One group as a row of the bench (without facts when the script has none: then the reader of the bench finds them): what was said, what stands there, and where it is red. */
 function rowOf({ lines, rows }, call) {
   const [marked, texts] = [[], []];
   let at = 0;
   for (const { line } of rows) {
-    for (const { state, in_shown } of line.facts ?? []) if (RED.includes(state) && in_shown) marked.push([at + in_shown[0], at + in_shown[1]]);
-    texts.push(line.shown.text);
-    at += line.shown.text.length + 1;
+    const { text, red } = shownOnce(line);
+    marked.push(...red.map(([start, end]) => [at + start, at + end]));
+    texts.push(text);
+    at += text.length + 1;
   }
   return { lang: call.sides[lines[0].side].speaks, truth: lines.map(truthOf).join(' '), facts: lines.every(({ facts }) => facts) ? lines.flatMap(({ facts }) => facts) : null, heard: texts.join(' '), marked };
+}
+
+/**
+ * The program with the shared rules of this very commit (tools/madad-bench/rules.py), built the first time. The bench counts
+ * with it, or a value that the app reads rightly and the bench's own older reader does not would stand in the table as lost.
+ */
+export function rulesOfThisBuild() {
+  return new Promise((done, failed) => {
+    const work = process.env.MADAD_BENCH_WORK ?? join(tmpdir(), 'madad-whole-call-bench');
+    const program = spawn(PYTHON, [fileURLToPath(new URL('../madad-bench/rules.py', import.meta.url)), 'HEAD'], { stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, MADAD_BENCH_WORK: work } });
+    const out = [];
+    program.stdout.on('data', (part) => out.push(part));
+    program.once('error', failed).once('close', (code) => (code ? failed(new Error('the rules of this commit cannot be built for the count')) : done(Buffer.concat(out).toString('utf8').trim())));
+  });
 }
 
 /** The bench's count of these rows; an empty list tells whether the bench can be asked at all. */
