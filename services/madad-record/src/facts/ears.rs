@@ -9,6 +9,7 @@ use madad_core::settle::{self, NOT_SURE, State};
 use madad_core::value::num_str;
 
 use super::text::{Text, has_lists};
+use super::words::lists;
 use crate::input::HeardWord;
 
 pub(super) use madad_core::compare::same;
@@ -105,15 +106,26 @@ pub(super) fn nobody_says(one: &Core, two: &Core) -> bool {
 /// "At least 5,000" that the translation turns into "at most", or "not more than" into "more than": the place of these words in the
 /// line and in the translation. The second is a lost "not", and the crate that looks at those takes "not more than" for "at most".
 pub(super) fn turned_limits(line: &Text, other: &Text) -> Vec<((usize, usize), (usize, usize))> {
-    if !has_lists(line.lang) || !has_lists(other.lang) {
+    if !has_lists(line.lang) || !has_lists(other.lang) || !may_turn(line, other) {
         return Vec::new();
     }
+    compared_limits(line, other)
+}
+
+fn compared_limits(line: &Text, other: &Text) -> Vec<((usize, usize), (usize, usize))> {
     let doubts = translation(line.raw, other.raw, line.lang, other.lang);
     let both = doubts.iter().filter(|d| d.kind == "word").filter_map(differs);
     let turned = both.filter_map(|d| Some((d.first?.at, d.second?.at)));
     let has_lost = doubts.iter().any(|d| d.kind == "not");
     let lost = has_lost.then(|| limit_without_its_not(line.raw, other.raw, line.lang, other.lang)).flatten();
     turned.chain(lost.and_then(|(one, two)| Some((said(&one)?.at, said(&two)?.at)))).collect()
+}
+
+/// Only a limit turns a limit round, and a deadline a deadline: both texts must have one. Few lines have any, and to look for these
+/// words is far less work than to compare the texts.
+fn may_turn(line: &Text, other: &Text) -> bool {
+    let (one, two) = (lists().of(line.lang), lists().of(other.lang));
+    (one.limits.is_in(&line.words) && two.limits.is_in(&other.words)) || (one.deadlines.is_in(&line.words) && two.deadlines.is_in(&other.words))
 }
 
 /// کل is yesterday and tomorrow, and پرسوں is two days from today on either side. The verb of the line often tells which one.
@@ -224,5 +236,39 @@ impl Together {
     /// Where word `k` of the first text would stand in the second.
     pub fn position(&self, k: usize) -> usize {
         self.0.iter().find(|r| r.one.0 <= k && k < r.one.1).map_or(0, |r| (r.two.0 + k - r.one.0).min(r.two.1.max(r.two.0)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use madad_core::data::{number_words, strings};
+    use madad_core::text::arabic_letters;
+
+    use super::*;
+
+    /// Every limit and every deadline of the lists, also behind an "and", beside words that say the other side of it.
+    #[test]
+    fn no_limit_that_is_turned_round_is_passed_over() {
+        let meaning = &number_words()["meaning"];
+        let limits = meaning["limits"]["groups"].as_array().into_iter().flatten().flat_map(|group| strings(&group["words"]));
+        let deadlines = meaning["turned"]["pairs"].as_array().into_iter().flatten().flat_map(|pair| [strings(&pair[0]), strings(&pair[1])].concat());
+        let (mut all, mut turned) = (0, 0);
+        for words in limits.chain(deadlines) {
+            let (langs, starts) = if arabic_letters(&words) { (["ar", "ur"], &["", "و"][..]) } else { (["en", "ur-Latn"], &[""][..]) };
+            let mut is_turned = false;
+            for (lang, start) in langs.into_iter().flat_map(|lang| starts.iter().map(move |start| (lang, start))) {
+                let line = format!("5000 {start}{words} 5000");
+                let line = Text::new(&line, lang);
+                for other in ["more than 5000", "less than 5000", "before 5000", "after 5000"] {
+                    let other = Text::new(other, "en");
+                    let found = compared_limits(&line, &other);
+                    is_turned |= !found.is_empty();
+                    assert_eq!(turned_limits(&line, &other), found, "{lang}: {} / {}", line.raw, other.raw);
+                }
+            }
+            all += 1;
+            turned += usize::from(is_turned);
+        }
+        assert!(all > 200 && turned * 2 > all, "only {turned} of {all} are turned round here, so this proves little");
     }
 }

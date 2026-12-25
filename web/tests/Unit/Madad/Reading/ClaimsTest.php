@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Services\Madad\Facts\Claim;
 use App\Services\Madad\Facts\Line;
+use App\Services\Madad\KeyFacts\KeyFacts;
 use App\Services\Madad\Reading\Claims;
 use App\Services\Madad\Reading\NamedTopic;
 
@@ -58,12 +59,90 @@ it('keeps the topic only when our own lines name it there', function (array $tex
     'in the line before' => [['What about the website?', 'It is 5,000.'], '5,000', 'web'],
     'the last one named before' => [['First the website.', 'Good.', 'Then the app.', 'It is 3,000.'], '3,000', 'app'],
     'a longer name of something else' => [['The app store takes 100 a year.'], 'The app store takes 100', 'app2'],
+    'with another article than in its name' => [['For your site I need 5,000.'], '5,000', 'web'],
     'a person beside it' => [['How much is the website?', 'Sara said 5,000.'], '5,000', 'web'],
     'nobody named anything' => [['Good morning.', 'It is 5,000.'], '5,000', null],
     'too long ago' => [['The website first.', ...array_fill(0, 40, 'I see.'), 'It is 5,000.'], '5,000', null],
     'just not too long ago' => [['The website first.', ...array_fill(0, 39, 'I see.'), 'It is 5,000.'], '5,000', 'web'],
     'words that are not there' => [['The website is 5,000.'], 'The website is 6,000', null],
 ]);
+
+it('gives a value to the thing it is said for, whatever else its line names', function () {
+    $data = json_decode((string) file_get_contents(__DIR__.'/Support/about_cases.json'), true, flags: JSON_THROW_ON_ERROR);
+    $wrong = [];
+    foreach ($data['sets'] as ['topics' => $known, 'cases' => $cases]) {
+        $topics = array_map(fn (array $one): NamedTopic => NamedTopic::known(['id' => null, 'kind' => $one['kind'],
+            'names' => ['en' => $one['en'], 'ar' => $one['ar'], 'ur' => $one['ur']], 'words' => ['en' => $one['words']]]), $known);
+        foreach ($cases as [$language, $text, $values]) {
+            $lines = claimLines(explode('¶', $text), $language === 'ur-Latn' ? 'ur' : $language);
+            foreach ($values as [$quote, $kind, $right]) {
+                $kept = array_keys(array_filter($topics, fn (NamedTopic $topic, string $key): bool => (new Claims([new Claim(ref: 'L'.count($lines), quote: $quote, kind: $kind, topic: $key)], $topics))
+                    ->where($lines)->claims[0]->topic !== null, ARRAY_FILTER_USE_BOTH));
+                if (array_diff($kept, explode('|', $right)) !== [] || array_diff(array_filter(explode('|', $right)), $kept) !== []) {
+                    $wrong[] = "{$text} | {$quote}: ".($right === '' ? 'nothing' : $right).', not '.implode('|', $kept);
+                }
+            }
+        }
+    }
+
+    expect($wrong)->toBe([]);
+});
+
+/** @param  list<array{0: string, 1: string}>  $prices  other prices: the words and the topic, each in the first line that has the words */
+function claimAmong(array $texts, array $topics, string $quote, string $topic, array $prices): ?string
+{
+    $claims = [new Claim(ref: 'L'.count($texts), quote: $quote, kind: 'price', topic: $topic)];
+    foreach ($prices as [$words, $of]) {
+        $claims[] = new Claim(ref: 'L'.(array_find_key($texts, fn (string $text): bool => str_contains($text, $words)) + 1), quote: $words, kind: 'price', topic: $of);
+    }
+
+    return (new Claims($claims, $topics))->where(claimLines($texts))->claims[0]->topic;
+}
+
+it('follows a talk about a price past what is only mentioned', function () {
+    $topics = ['kitchen' => claimName('Kitchen'), 'oak' => claimName('Oak', [], 'scope'), 'drawers' => claimName('Drawers', [], 'scope'), 'oven' => claimName('Oven', [], 'scope'), 'sara' => claimName('Sara', [], 'person')];
+    $talk = ['How much is the kitchen?', 'Do you want it in oak?', 'Yes, oak is what Sara likes.', 'And the drawers close by themselves.', 'Good.', 'Then I am at 28,000.'];
+
+    expect(claimAmong($talk, $topics, '28,000', 'kitchen', []))->toBe('kitchen')
+        ->and(claimAmong($talk, $topics, '28,000', 'sara', []))->toBeNull()
+        // Once the drawers have a price of their own they are what the talk is about.
+        ->and(claimAmong([...array_slice($talk, 0, 3), 'And the drawers, 900 more.', 'Good.', 'Make it 800.'], $topics, '800', 'kitchen', [['900', 'drawers']]))->toBeNull()
+        ->and(claimAmong([...array_slice($talk, 0, 3), 'And the drawers, 900 more.', 'Good.', 'Make it 800.'], $topics, '800', 'drawers', [['900', 'drawers']]))->toBe('drawers');
+});
+
+it('goes on with what the last price was for', function () {
+    $topics = ['web' => claimName('Website'), 'app' => claimName('Mobile app', ['the app'])];
+    $talk = ['The website is 5,000 and the app is 3,000.', 'Too much for the app.', 'Then 2,500.', 'Make it 2,200.'];
+
+    expect(claimAmong($talk, $topics, '2,200', 'app', [['3,000', 'app'], ['2,500', 'app']]))->toBe('app')
+        ->and(claimAmong($talk, $topics, '2,200', 'web', [['3,000', 'app'], ['2,500', 'app']]))->toBeNull();
+});
+
+it('looks for two hundred topics in a call of three hundred lines in no more time than a few readings of it', function () {
+    $words = ['alpha', 'bravo', 'delta', 'echo', 'golf', 'hotel', 'india', 'kilo', 'lima', 'mike'];
+    $lines = claimLines(array_map(fn (int $n): string => 'So we talked about the thing and it was '.$words[$n % 10].' for the most part of the long week.', range(0, 299)));
+    $topics = $claims = [];
+    for ($n = 0; $n < 200; $n++) {
+        $topics["t{$n}"] = NamedTopic::known(['id' => "t{$n}", 'kind' => 'price', 'names' => ['en' => 'Thing '.$words[$n % 10].chr(97 + intdiv($n, 10))], 'words' => ['en' => array_map(fn (string $word): string => "{$word}{$n}x", $words)]]);
+        $claims[] = new Claim(ref: 'L'.($n + 1), quote: 'talked about the thing', kind: 'price', topic: "t{$n}");
+    }
+    $least = function (Closure $do): float {
+        $spent = fn (): float => array_sum(array_map(fn (string $of): float => getrusage()["ru_{$of}time.tv_sec"] + getrusage()["ru_{$of}time.tv_usec"] / 1e6, ['u', 's']));
+        $times = [];
+        for ($try = 0; $try < 3; $try++) {
+            $start = $spent();
+            $do();
+            $times[] = $spent() - $start;
+        }
+
+        return min($times);
+    };
+    $reading = $least(fn () => array_map(fn (Line $line): array => KeyFacts::read($line->text, 'en'), $lines));
+    $asking = $least(fn () => (new Claims($claims, $topics))->where($lines));
+
+    // When each topic was looked for by itself in each line, it took sixteen times as long as reading.
+    expect($asking)->toBeLessThan(6 * $reading, "{$asking} s for the topics, {$reading} s for one reading");
+});
 
 it('means the longer one of two names in one place, and either when both have the same name', function () {
     $topics = ['web' => claimName('Website'), 'care' => claimName('Website care'), 'day' => claimName('Website', [], 'date')];
@@ -106,6 +185,10 @@ it('keeps a name only when it names a thing', function (string $language, string
     expect(NamedTopic::fresh('price', [$language => $name], [], $line) !== null)->toBe($isOne);
 })->with([
     ['en', 'Website', true], ['en', 'Mobile app', true], ['en', "Sara's office", true], ['en', 'Set-up', true], ['ar', 'صيانة الموقع', true], ['ur', 'ویب سائٹ', true],
+    'how often it comes' => ['en', 'Monthly care', true],
+    'how often it comes in Arabic' => ['ar', 'العقد الشهري', true],
+    'how often it comes in Urdu' => ['ur', 'سالانہ معاہدہ', true],
+    'how often it comes, with a number' => ['en', 'Monthly 500', false],
     'four words' => ['en', 'Care after the launch', true],
     'five words' => ['en', 'Care after the big launch', false],
     'too long' => ['en', str_repeat('a', 41), false],

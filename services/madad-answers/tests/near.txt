@@ -1,0 +1,122 @@
+# Questions that only look like a known one: each asks for something else, or for something that is not known, or can mean two things. Nothing is told for them.
+en|How much did I give you for the website?
+en|How much did your website cost?
+en|What's the number for the website?
+en|What did I ask you about the website?
+en|Is the app in the website?
+en|What's my price for the website?
+en|What did you agree with Sara for the website?
+en|How much is a website?
+en|How much are the website and the app in total?
+en|When did you offer the website?
+en|What did we not agree for the website?
+en|How much is the website and when is the delivery?
+en|How much less is the website now?
+en|What was the website a month ago?
+en|How much is the website for a month?
+en|How much is the website today?
+en|How much is the hosting a week?
+en|What would the website cost?
+en|What's the price of one website?
+en|What is the website?
+en|What did we say about the website yesterday?
+en|What did you just say for the website?
+en|When is the website?
+en|How long is the hosting?
+en|Is the hosting included in the website price?
+en|What did we agree for the site on 1 December?
+en|What did we agree on in December for the website?
+en|How much did we pay for the website?
+en|How much is it for the website, or for the app?
+ar|كم رقم الدعم؟
+ar|اي رقم الدعم؟
+ar|كم عدد المواقع؟
+ar|وش طلبت منك للموقع؟
+ar|هل التطبيق موجود؟
+ar|كم الموقع بدون الاستضافة؟
+ar|كم الموقع لو دفعت كاش؟
+ar|كم ياخذ الموقع؟
+ar|كم الموقع الثاني؟
+ar|كم الموقع في الشهر؟
+ar|كم بقى علي للموقع؟
+ar|كم علي للموقع؟
+ar|كم سعر الموقع عند غيركم؟
+ar|متى بدينا الموقع؟
+ar|كم اتفقنا على الموقع في البداية؟
+ar|هل اتفقنا على الموقع؟
+ur|ویب سائٹ کتنی ہیں؟
+ur|لوگو کتنے ہیں؟
+ur|ویب سائٹ کا کتنا باقی ہے؟
+ur|ویب سائٹ کے لیے کیا مانگا تھا؟
+ur|ویب سائٹ کتنے دن میں ہوگی؟
+ur|دوسری ویب سائٹ کتنے کی ہے؟
+ur|ویب سائٹ کل کتنے کی تھی؟
+ur|آج ویب سائٹ کے کتنے دینے ہیں؟
+ur|website ki price kya thi pehle?
+ur|website kitne din mein hogi?
+ur|app website ke andar hai?
+ur|ہم نے ویب سائٹ کے لیے کیا دیا تھا؟
+en|How much do I owe you for the website?
+en|How much was the website supposed to be?
+en|What did we almost agree for the website?
+en|How much is the website without the hosting?
+en|Which website did we agree on?
+en|How much is half of the website?
+en|Who agreed the price for the website?
+en|Why did we agree 5,000 for the website?
+en|How much is the website in dollars?
+en|How much of the website is done?
+en|What was the first price for the website?
+en|How many weeks is the website?
+ar|كم علي للموقع؟
+ar|كم كان علي للموقع؟
+ar|كم نص الموقع؟
+ar|كم الموقع بالدولار؟
+ar|وش أول سعر للموقع؟
+ar|مين اتفق على سعر الموقع؟
+ar|كم موقع بخمسة آلاف؟
+ur|ویب سائٹ ڈالر میں کتنے کی ہے؟
+ur|آدھی ویب سائٹ کتنے کی ہے؟
+ur|ویب سائٹ کس نے طے کی تھی؟
+ur|ویب سائٹ کی پہلی قیمت کیا تھی؟
+ur|website ke liye maine kitna diya tha?
+ur|website hosting ke baghair kitne ki hai?
+en|What did you tell him about the website?
+en|How much did the website actually cost?
+en|How much was the website then?
+en|What did we say earlier for the website?
+en|What did we agree today for the website?
+ur|آپ نے ان کو ویب سائٹ کا کیا کہا تھا؟
+en|What day did we agree on the delivery?
+en|Which date did we agree on the delivery?
+en|For the delivery, on which day did we agree?
+en|What was the day we agreed on the delivery?
+en|When did you promise the delivery?
+en|When did I promise the logo payment?
+en|What did we fix on the website?
+en|What have we fixed on the website?
+en|What did we set on the website?
+en|How much did we fix on the website?
+en|What were you asking about the website?
+en|How much did they give you for the logo?
+ar|في أي يوم اتفقنا على التسليم؟
+ar|أي يوم اتفقنا على التسليم؟
+ar|على أي يوم اتفقنا على التسليم؟
+ar|اتفقنا على التسليم أي يوم؟
+ar|متى حددنا التسليم؟
+ar|متى حددنا موعد التسليم؟
+ar|متى قلنا التسليم؟
+ar|متى صار التسليم؟
+ar|متى وعدت لك بدفعة الشعار؟
+ar|متى وعدتوا بالتسليم؟
+ar|وش ثبتنا على الموقع؟
+ar|كم ثبتنا على الموقع؟
+ar|وش وقفنا على الموقع؟
+ar|كم عطيتك للموقع؟
+ur|ڈیلیوری کس تاریخ کو طے ہوئی تھی؟
+ur|delivery kis din tay hui thi?
+ur|aap ne delivery ka kab wada kiya tha?
+ur|website ka kya fix hua tha?
+ur|website ka kitna fix hua?
+ur|website kab fix hui thi?
+ur|website kab final hui thi?

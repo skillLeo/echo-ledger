@@ -11,8 +11,10 @@ use crate::{Clip, PACKET_MS, PACKET_SAMPLES, SAMPLES_PER_MS};
 
 /// How long sound is kept. Older sound cannot be read any more, and its memory is zero.
 pub const KEEP_MS: u64 = 90_000;
-/// A new decoder needs about this long until it sounds as it should: so much more is decoded and thrown away.
-const SETTLE_MS: u64 = 80;
+/// A new decoder needs about this long until it sounds as it should: so much more is decoded and thrown away. Measured with
+/// 230 clips of spoken English and Arabic, how alike their first 300 ms are to the same place decoded from the beginning,
+/// at worst: 0.92 with 80 ms, 0.97 with 120 ms, 0.99 with 200 ms. A held tone needs up to a second.
+const SETTLE_MS: u64 = 200;
 
 /// The last [`KEEP_MS`] of both sides, in the packets they came in. Dropping it, or [`Ring::clear`], leaves zeros behind.
 ///

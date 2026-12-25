@@ -1,6 +1,6 @@
 """New sentences for a round, with their true facts. Nobody has seen them before, so no rule can have learned them by heart.
 
-    python3 new_sentences.py 7 [--each 24] [--names]     writes rounds/007.jsonl in the work folder: ar, ur, en, ur+en and ar+en
+    python3 new_sentences.py 7 [--each 24] [--names] [--since 7]     writes rounds/007.jsonl in the work folder: ar, ur, en, ur+en and ar+en
     python3 new_sentences.py --show ar 10      prints some, for a native speaker to read
 
 The frames stand in frames/, one file for each kind of talk, with the right translation beside them. The values come from a random generator that starts with the number of the
@@ -133,6 +133,9 @@ MONTHS = {"en": "January February March April May June July August September Oct
 DAYS = "monday tuesday wednesday thursday friday saturday sunday".split()
 WEEK = {"en": "Monday Tuesday Wednesday Thursday Friday Saturday Sunday".split(), "ar": "الاثنين الثلاثاء الأربعاء الخميس الجمعة السبت الأحد".split(),
         "ur": "پیر منگل بدھ جمعرات جمعے ہفتے اتوار".split(), "hi": "पीर मंगल बुध जुमेरात जुमे हफ़्ते इतवार".split()}
+NEAR = {"en": {"today": ["today"], "tomorrow": ["tomorrow"], "day after tomorrow": ["the day after tomorrow"]},
+        "ar": {"today": ["اليوم"], "tomorrow": ["باجر", "بكرة"], "day after tomorrow": ["عقب باجر", "بعد بكرة"]},
+        "ur": {"today": ["آج"], "kal": ["کل"], "parson": ["پرسوں"]}, "hi": {"today": "आज", "kal": "कल", "parson": "परसों"}}       # kal is tomorrow and yesterday
 TIMES = {"day": (2, 30), "week": (2, 8), "month": (2, 18), "year": (2, 6)}
 LONG = {"ur": {"day": "دن", "week": "ہفتے", "month": "مہینے", "year": "سال"}, "hi": {"day": "दिन", "week": "हफ़्ते", "month": "महीने", "year": "साल"},
         "ar": {"day": ("يوم", "يومين", "أيام"), "week": ("أسبوع", "أسبوعين", "أسابيع"), "month": ("شهر", "شهرين", "شهور"), "year": ("سنة", "سنتين", "سنوات")}}
@@ -172,6 +175,7 @@ def pick(kind: str, lang: str, r: random.Random) -> list:
         return ["name", i, "listed" if NAMES[i]["listed"] else None]
     return [kind, {"number": lambda: r.randint(11, 98), "percent": lambda: r.choice(PERCENTS), "weekday": lambda: r.choice(DAYS),
                    "date": lambda: f"{r.randint(2, 28)}-{r.randint(1, 12)}", "time": lambda: r.randint(1, 10) * 60 + r.choice([0, 0, 15, 30, 30, 45]),
+                   "day": lambda: r.choice(list(NEAR[lang])), "month": lambda: str(r.randint(1, 12)),
                    "code": lambda: "0" + "".join(str(r.randint(0, 9)) for _ in range(4))}[kind](), None]
 
 
@@ -192,6 +196,12 @@ def say(fact: list, lang: str, r: random.Random) -> tuple[str, str]:
             return f"{UR[v]} {LONG['ur'][unit]}", f"{HI[v]} {LONG['hi'][unit]}"
         one, two, many = LONG["ar"][unit]
         return two if v == 2 else f"{(AR[v] if unit != 'year' else AR_HOURS[v]) if v <= 10 else arabic(v, r)} {many if v <= 10 else one}", ""
+    if kind == "day":
+        v = {"kal": "tomorrow", "parson": "day after tomorrow"}.get(v, v) if lang == "en" else v
+        return r.choice(NEAR[lang][v]), NEAR["hi"][v] if lang == "ur" else ""
+    if kind == "month":                 # in the Gulf a month is often a number: "month nine"
+        k = int(v)
+        return f"شهر {AR[k]}" if lang == "ar" and r.random() < 0.4 else MONTHS[lang][k - 1], MONTHS["hi"][k - 1] if lang == "ur" else ""
     if kind == "weekday":
         k = DAYS.index(v)
         return WEEK[lang][k], WEEK["hi"][k] if lang == "ur" else ""
@@ -270,6 +280,8 @@ def written(fact: list, lang: str, r: random.Random) -> str:
         return r.choice([f"{clock} بجے", own(clock) + " بجے", *([half] if h > 2 else [])])
     if kind == "code":
         return r.choice([v, v, " ".join(v), "-".join(v), own(v)])
+    if kind == "month":
+        return MONTHS[lang][int(v) - 1]
     return say(fact, lang, r)[0]
 
 
@@ -294,6 +306,10 @@ def other(fact: list, lang: str, r: random.Random) -> list:
         return r.choice([[kind, v + 1, unit], [kind, v, r.choice([u for u in TIMES if u != unit])]])
     if kind == "weekday":
         return [kind, r.choice([d for d in DAYS if d != v]), None]
+    if kind == "day":
+        return [kind, r.choice([d for d in NEAR[lang] if d != v]), None]
+    if kind == "month":
+        return [kind, r.choice([m for m in map(str, range(1, 13)) if m != v]), None]
     if kind == "date":
         day, month = map(int, v.split("-"))
         return [kind, r.choice([f"{day + 1}-{month}", f"{day}-{month % 12 + 1}", *(f"{n}-{month}" for n in swapped(day) if n <= 28)]), None]
@@ -335,14 +351,17 @@ class Sentence:
         return re.sub(r"\s+", " ", SLOT.sub(put, frame)).replace(" .", ".").strip()
 
 
-def frames(group: str, names: bool = False) -> tuple[list, list]:
-    """(own words, Devanagari, English) for the sentences with facts, and the ordinary ones. names: only the frames that hold a name."""
-    parts, now = ([], []), 0
+def frames(group: str, names: bool = False, since: int = 0, until: float = float("inf")) -> tuple[list, list]:
+    """(own words, Devanagari, English) for the sentences with facts, and the ordinary ones. names: only the frames that hold a name.
+    since: only the wording that is new since this round ("# round 4"); until: none that waits for a later one. The locked frames are always all of them."""
+    parts, now, age, since = ([], []), 0, 0, 0 if group in LOCKED_GROUPS else since
     path = LOCKED / f"{group.removeprefix('locked-')}.txt" if group in LOCKED_GROUPS else HERE / f"frames/{group}.txt"
     for line in path.read_text(encoding="utf-8").splitlines():
         if line.startswith("# ordinary"):
-            now = 1
-        elif line.strip() and not line.startswith("#"):
+            now, age = 1, 0
+        elif mark := re.match(r"# round (\d+)", line):
+            age = int(mark[1])
+        elif line.strip() and not line.startswith("#") and since <= age <= until:
             own, *more = line.split(" | ")
             hindi = next((x for x in more if re.search("[\u0900-\u097f]", x)), "")
             parts[now].append((own.strip(), hindi.strip(), next((x.strip() for x in more if x is not hindi), "")))
@@ -360,20 +379,22 @@ def new(frame: tuple[str, str, str], lang: str, r: random.Random) -> Sentence:
             facts.append(next(f for f in iter(lambda: pick("amount", said_in[-1], r), None) if f[1] != one[1] and f[2] != one[2]))
         elif m[2] and (kind := {"name": "person", "company": "company", "place": "place"}.get(m[2].rstrip("2"))):
             facts.append(next(f for f in iter(lambda: pick(kind, said_in[-1], r), None) if f not in facts))
+        elif m[2]:                          # "Thursday, no, sorry, Thursday" is no correction
+            facts.append(next(f for f in iter(lambda: pick(m[2], said_in[-1], r), None) if f not in facts))
         else:
-            facts.append(pick(m[2], said_in[-1], r) if m[2] else [m[5], m[6] or "not", None])
+            facts.append([m[5], m[6] or "not", None])
     return Sentence(*frame, lang, facts, said_in)
 
 
-def draw(group: str, n: int, r: random.Random, seen: set[str], names: bool = False) -> list[Sentence]:
+def draw(group: str, n: int, r: random.Random, seen: set[str], names: bool = False, since: int = 0, until: float = float("inf")) -> list[Sentence]:
     """n new sentences with facts. Every frame comes once before one comes twice. A sentence that was there before never comes again: a frame
     without a value ("The price does not include tax.") gives one sentence and no more."""
     out, pool, idle = [], [], 0
     while len(out) < n:
         if not pool:
-            pool = r.sample(every := frames(group, names)[0], len(every))
+            pool = r.sample(every := frames(group, names, since, until)[0], len(every))
             idle += 1
-            if idle > n + 1:
+            if idle > n + 1 or not every:
                 raise SystemExit(f"{group}: the frames give no {n} new sentences")
         frame = pool.pop()
         for _ in range(50):
@@ -385,14 +406,14 @@ def draw(group: str, n: int, r: random.Random, seen: set[str], names: bool = Fal
     return out
 
 
-def make(group: str, n: int, r: random.Random, seen: set[str], ordinary: float = 0.5, names: bool = False) -> list[dict]:
+def make(group: str, n: int, r: random.Random, seen: set[str], ordinary: float = 0.5, names: bool = False, since: int = 0, until: float = float("inf")) -> list[dict]:
     """n sentences with facts as rows for the bench, and beside them half as many ordinary ones. n = 0: every frame once."""
-    lang, (every, plain) = {**GROUPS, **LOCKED_GROUPS}[group], frames(group, names)
+    lang, (every, plain) = {**GROUPS, **LOCKED_GROUPS}[group], frames(group, names, since, until)
     n = n or len(every)
     more = [Sentence(*frame, lang, [], []) for frame in r.sample(plain, min(len(plain), round(n * ordinary)))]
     mix = group.removeprefix("locked-")
     rows = []
-    for s in draw(group, n, r, seen, names) + more:
+    for s in draw(group, n, r, seen, names, since, until) + more:
         words: list[str] = []               # the words of every fact, in the order of the facts
         rows.append({"lang": s.lang, "talk": group, "names": True, "text": s.text(pieces=words), "facts": s.facts, "words": words, **({"hindi": s.text(column="hindi")} if s.hindi else {}),
                      **({"english": s.text(column="english")} if s.english else {}), **({"mix": mix.replace("-", "+")} if "-" in mix else {})})
@@ -400,12 +421,12 @@ def make(group: str, n: int, r: random.Random, seen: set[str], ordinary: float =
     return rows
 
 
-def write(number: int, each: int, folder: Path, names: bool = False) -> Path:
+def write(number: int, each: int, folder: Path, names: bool = False, since: int = 0) -> Path:
     folder.mkdir(parents=True, exist_ok=True)
     out, r = folder / f"{number:03}.jsonl", random.Random(f"round {number}")
     seen = {json.loads(line)["text"] for p in folder.glob("[0-9]*.jsonl") if p.stem < out.stem for line in p.read_text(encoding="utf-8").splitlines()}
     rows = [{"id": f"N{number:03}-{group}-{k:03}", "set": f"round-{number:03}", **row} for group in (*GROUPS, *LOCKED_GROUPS)
-            for k, row in enumerate(make(group, each if group in GROUPS else 0, r, seen, 0.2 if names else 0.5, names), 1)]
+            for k, row in enumerate(make(group, each if group in GROUPS else 0, r, seen, 0.2 if names else 0.5, names, since, number), 1)]
     out.write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows), encoding="utf-8")
     return out
 
@@ -415,14 +436,15 @@ if __name__ == "__main__":
     ap.add_argument("number", type=int, nargs="?")
     ap.add_argument("--each", type=int, default=24)
     ap.add_argument("--names", action="store_true", help="only sentences that hold a name")
+    ap.add_argument("--since", type=int, default=0, metavar="ROUND", help="only wording that is new since this round")
     ap.add_argument("--show", nargs=2, metavar=("GROUP", "N"))
     a = ap.parse_args()
     if a.show:
-        for s in draw(a.show[0], int(a.show[1]), random.Random(), set()):
+        for s in draw(a.show[0], int(a.show[1]), random.Random(), set(), a.names, a.since):
             print("\n".join(x for x in (s.text(), s.text(column="hindi") if s.hindi else "", s.text(written, r=random.Random()), s.text(column="english") if s.english else "", json.dumps(s.facts, ensure_ascii=False), "") if x) + "\n")
     elif a.number is None:
         sys.exit("which round? python3 new_sentences.py 1")
     else:
         from common import WORK
-        p = write(a.number, a.each, WORK / "rounds", a.names)
+        p = write(a.number, a.each, WORK / "rounds", a.names, a.since)
         print(f"{p}: {sum(1 for _ in open(p, encoding='utf-8'))} sentences")

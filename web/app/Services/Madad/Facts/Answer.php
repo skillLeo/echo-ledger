@@ -29,6 +29,8 @@ final class Answer
     /** Words that may stand around a yes without changing it. */
     private const SMALL = ['filler', 'with_yes', 'yes_strong', 'yes_weak'];
 
+    private const DAYS = ['day', 'date', 'weekday'];
+
     /** A question with one of these is about the deal: "okay, with tax?". */
     private const ASKS_ABOUT_IT = ['tax', 'fee', 'included', 'not_included', 'tags', 'yes_strong', 'yes_weak'];
 
@@ -101,8 +103,10 @@ final class Answer
         if ($isNamed ? AfterYes::isCalledOff($before, $this->lang, $this->offer) : (Answers::isSpoiled($before, $this->lang, $this->offer, self::SPOILS_BEFORE) || Answers::isDenied($before, $this->lang, $this->offer))) {
             return false;
         }
+        // "Yes, five thousand, you told me, and I told you no": a polite yes that says the price again needs, as a bare "okay"
+        // does, that all the rest goes with it. "Okay, five thousand, we start tomorrow" does.
         if ($isNamed) {
-            return true;
+            return $isStrong || ! $this->offer->isMoney() || ($this->isKnown($own, 'thanks', 'then_next', 'calls', 'days') && $this->isKnownLater($later));
         }
 
         // "Okay thank you" says goodbye. Behind a strong yes, and in a sentence of its own, thanks change nothing.
@@ -306,10 +310,16 @@ final class Answer
         return false;
     }
 
-    /** Every word of [$text] is known to belong to a yes: "that works for me", what it is about, whom it is said to. */
+    /**
+     * Every word of [$text] is known to belong to a yes: "that works for me", what it is about, whom it is said to; with
+     * `days` also when it begins.
+     */
     private function isKnown(string $text, string ...$more): bool
     {
-        return Nearby::isOnly([...self::SMALL, ...$more], $text, $this->lang, [...Answers::seals($text, $this->lang), ...$this->offer->again($text, $this->lang), ...Answers::names($text, $this->lang)]);
+        $days = in_array('days', $more, true) ? array_filter((new Line(ref: '', text: $text, language: $this->lang))->facts(), static fn (Fact $fact): bool => in_array($fact->kind, self::DAYS, true)) : [];
+
+        return Nearby::isOnly([...self::SMALL, ...array_diff($more, ['days'])], $text, $this->lang, [...Answers::seals($text, $this->lang), ...$this->offer->again($text, $this->lang), ...Answers::names($text, $this->lang),
+            ...array_map(static fn (Fact $fact): array => [$fact->start, $fact->end], array_values($days))]);
     }
 
     /**

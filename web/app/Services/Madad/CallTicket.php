@@ -17,6 +17,7 @@ use App\Services\Assist\AssistPlans;
 use App\Services\Assist\RelayHealth;
 use App\Services\Assist\RelayToken;
 use App\Services\Entitlements\Entitlements;
+use App\Services\Madad\Pack\CallPack;
 use App\Services\SettingsRepository;
 use App\Services\Usage\AiPause;
 use App\Services\Usage\UsagePeriod;
@@ -115,7 +116,8 @@ final class CallTicket
             $claims['langs'] = $langs;
         }
         if ($row->client_id !== null) {
-            $claims += ['file_id' => $row->client_id, 'file_v' => $row->file_version];
+            $open = Client::query()->find($row->client_id);
+            $claims += ['file_id' => $row->client_id, 'file_v' => $row->file_version, ...($open === null ? [] : ['pack_v' => CallPack::savedAt($open)])];
         }
 
         // Asked after the call has its row: for who had none before, a check that went off for new people is off.

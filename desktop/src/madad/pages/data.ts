@@ -65,8 +65,8 @@ export interface BeforeData {
   /** What the other side said yes to in an earlier call and nobody confirmed yet. Each stands in `open` too, under the same id. */
   confirm?: Learned[];
   which?: Which[];
-  /** Null: nobody prepares any. */
-  sentences: Sentence[] | null;
+  /** `writing`: they are on their way. None in the list: they were asked for, and none was good enough. Null: nobody prepares any. */
+  sentences: Sentence[] | "writing" | null;
 }
 
 export interface Step extends Known {

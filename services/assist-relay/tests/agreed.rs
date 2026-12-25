@@ -190,19 +190,34 @@ async fn agree_on(relay: &Relay, app: &mut App, offer: &'static str) {
     assert_eq!(state(app), "agreed");
 }
 
-/// What the windows show of the deal: each point with its version and the agreed number.
-fn points(app: &App) -> Vec<(String, u64, f64)> {
+/// Every row of the deal as the windows have it.
+fn rows(app: &App) -> &[Value] {
     let items = &newest(app, "agreed.changed").expect("a deal")["items"];
+    items.as_array().expect("items")
+}
+
+/// What the windows show as agreed: each point with its version and its number.
+fn points(app: &App) -> Vec<(String, u64, f64)> {
     let point = |item: &Value| {
-        let number = item["deal"]["value"]["value"].as_f64();
+        let number = item.get("deal")?["value"]["value"].as_f64();
         let id = item["topic"]["id"].as_str().expect("an id");
-        (
+        Some((
             id.to_owned(),
             item["version"].as_u64().expect("a version"),
-            number.expect("a deal"),
-        )
+            number.expect("a number"),
+        ))
     };
-    items.as_array().expect("items").iter().map(point).collect()
+    rows(app).iter().filter_map(point).collect()
+}
+
+/// The points of the file that nobody has said a value for. The windows show them as "Not said yet" (contract, section 6.3).
+fn not_said_yet(app: &App) -> Vec<&str> {
+    let is_empty = |item: &&Value| item.get("deal").is_none() && item.get("offer").is_none();
+    let empty = rows(app).iter().filter(is_empty);
+    empty
+        .inspect(|item| assert_eq!(item["version"], 0, "without a deal it has no version"))
+        .map(|item| item["topic"]["id"].as_str().expect("an id"))
+        .collect()
 }
 
 /// The topics of a saved message.
@@ -306,6 +321,7 @@ async fn a_new_yes_counts_after_one_that_was_taken_back() {
     assert_ne!(state(&app), "agreed");
     agree_on(&relay, &mut app, LESS).await;
     assert_eq!(points(&app), [("t-website".to_owned(), 2, 4_500.0)]);
+    assert_eq!(not_said_yet(&app), ["t-hosting"]);
     later(&mut app, 10_000).await;
     has_saved(&server, 1).await;
 }
@@ -324,10 +340,12 @@ async fn a_relay_that_begins_in_the_call_goes_on_with_the_deal() {
         (state(&app), points(&app)),
         ("agreed".to_owned(), vec![website(1, 5_000.0)])
     );
+    assert_eq!(not_said_yet(&app), ["t-hosting"]);
 
     // Another point: what was agreed before stays, and the server is told that it does.
     agree_on(&relay, &mut app, HOSTING).await;
     assert_eq!(points(&app), [website(1, 5_000.0), hosting.clone()]);
+    assert_eq!(not_said_yet(&app), Vec::<&str>::new());
     later(&mut app, 10_000).await;
     let saved = has_saved(&server, 1).await.remove(0);
     assert_eq!(
@@ -361,7 +379,9 @@ async fn a_point_from_before_can_be_taken_out() {
     let id = item_id(&app);
     app.command("agreed.remove", json!({"item_id": id})).await;
     app.pass(300).await;
-    assert_eq!(state(&app), "none");
+    // The other point of the file stays, and nobody has said a value for it.
+    assert_eq!((rows(&app).len(), state(&app)), (1, "draft".to_owned()));
+    assert_eq!(not_said_yet(&app), ["t-hosting"]);
     let saved = has_saved(&server, 1).await.remove(0);
     assert_eq!((&saved["items"], saved.get("keeps")), (&json!([]), None));
 }

@@ -40,6 +40,12 @@ final class DocumentLines
     /** Signs that write what comes after them from right to left, or from left to right: 5001 looks like 1005. */
     private const TURNS = '/[\x{202D}\x{202E}]/u';
 
+    /**
+     * Heads of columns and first cells of rows are said again with each cell, so a small file with one very long one could
+     * become a very large text. All that is said again in one file has at most so many letters, or the file is not read.
+     */
+    private const SAID_AGAIN = 1_000_000;
+
     /** The longest place a fact can keep (its column `line_ref`). */
     private const MAX_REF = 64;
 
@@ -70,11 +76,12 @@ final class DocumentLines
     {
         $end = microtime(true) + $seconds;
         $lines = [];
+        $again = 0;
         foreach ($pdf->pages as $page) {
             if ($page->state !== PdfPage::GOOD) {
                 continue;
             }
-            $rows = self::rows($page->text, true);
+            $rows = self::rows($page->text, true, $again);
             $isSure = self::isSureOnPage($page, array_column($rows, 'text'), $seen[$page->number] ?? null);
             $other = array_slice(array_values(array_filter($page->compared ? $page->differences()['other'] : [],
                 static fn (int|float|string $number): bool => strlen((string) $number) <= self::OTHER_LENGTH)), 0, self::OTHERS);
@@ -98,6 +105,7 @@ final class DocumentLines
     public static function ofWord(WordFile $file, ?array $asked = null): array
     {
         $lines = $paragraphs = $heads = [];
+        $again = 0;
         foreach ($file->lines as $n => $line) {
             if ($line->table === null) {
                 $paragraphs[$n] = $line;
@@ -105,12 +113,13 @@ final class DocumentLines
                 continue;
             }
             // The paragraphs since the last table: tabs can make a table of them too, but never one with the table before.
-            array_push($lines, ...self::ofParagraphs($paragraphs, $asked));
+            array_push($lines, ...self::ofParagraphs($paragraphs, $asked, $again));
             $paragraphs = [];
             $isFirst = ! isset($heads[$line->table]);
             $heads[$line->table] ??= $line;
             $head = $heads[$line->table];
             $named = ! $isFirst && self::isHead($head->cells) && count($head->cells) === count($line->cells);
+            self::sayAgain($again, $named ? $head->cells : []);
             $text = self::cells(array_map(static fn (int $i): array => [$named ? $head->cells[$i] : null, $line->cells[$i]], array_keys($line->cells)));
             if (preg_match('/[\p{L}\p{N}]/u', $text) === 1) {
                 $isSure = $line->sure && (! $named || $head->sure);
@@ -118,7 +127,7 @@ final class DocumentLines
             }
         }
 
-        return [...$lines, ...self::ofParagraphs($paragraphs, $asked)];
+        return [...$lines, ...self::ofParagraphs($paragraphs, $asked, $again)];
     }
 
     /**
@@ -126,14 +135,14 @@ final class DocumentLines
      * @param  list<string>|null  $asked
      * @return list<Line>
      */
-    private static function ofParagraphs(array $paragraphs, ?array $asked): array
+    private static function ofParagraphs(array $paragraphs, ?array $asked, int &$again): array
     {
         if ($paragraphs === []) {
             return [];
         }
         $first = array_key_first($paragraphs);
         $lines = [];
-        foreach (self::rows(implode("\n", array_column($paragraphs, 'text')), false) as $row) {
+        foreach (self::rows(implode("\n", array_column($paragraphs, 'text')), false, $again) as $row) {
             $at = $first + $row['at'];
             $isSure = $paragraphs[$at - 1]->sure && ($row['head'] === null || $paragraphs[$first + $row['head'] - 1]->sure);
             $lines[] = self::numbered("L{$at}", $row['text'], null, true, static fn (): bool => $isSure, $asked);
@@ -151,8 +160,10 @@ final class DocumentLines
      */
     public static function ofText(string $text, ?array $asked = null): array
     {
+        $again = 0;
+
         return array_map(static fn (array $row): Line => self::numbered("L{$row['at']}", $row['text'], null, true, static fn (): bool => ! $row['turns'], $asked),
-            self::rows($text, false));
+            self::rows($text, false, $again));
     }
 
     /** Who wrote a line of a pasted chat, and when, as the chat has it: "Ahmed, 12/03/2027, 09:41". Null when it is no chat. */
@@ -185,7 +196,7 @@ final class DocumentLines
             }
         }
         $lines = [];
-        $number = 0;
+        $number = $again = 0;
         foreach ($sheets as $sheet => $rows) {
             $number++;
             // The name of a sheet is a stranger's word too, and the model sees it.
@@ -205,6 +216,7 @@ final class DocumentLines
                 foreach ($cells as $column => $cell) {
                     $with = $isHead || $column === $first ? [] : [[$heads[$first] ?? null, $cells[$first]]];
                     $parts = [...$with, [$isHead ? null : $heads[$column] ?? null, $cell]];
+                    self::sayAgain($again, array_map(static fn (?SheetCell $said): string => $said->text ?? '', [...array_merge(...$with), end($parts)[0]]));
                     // What a cell shows is sure, unless the sheet can show something else there.
                     $shown = array_filter(array_merge(...$parts), static fn (?SheetCell $part): bool => $part !== null && $part->exact && $part->kind !== SheetCell::OTHER);
                     $ref = mb_strlen($cell->place()) <= self::MAX_REF ? $cell->place() : "S{$number}!{$cell->at}";
@@ -224,7 +236,7 @@ final class DocumentLines
      * @return list<array{at: int, text: string, raw: string, cut: bool, head: int|null, turns: bool}> `cut`: a number may go on in
      *                                                                                                 the next line; `head`: the line with the heads of its columns; `turns`: signs in it turn letters round
      */
-    private static function rows(string $text, bool $wraps): array
+    private static function rows(string $text, bool $wraps, int &$again): array
     {
         $lines = explode("\n", self::plain($text));
         $longest = max([0, ...array_map(static fn (string $line): int => str_contains($line, "\t") ? 0 : mb_strlen(trim($line)), $lines)]);
@@ -246,6 +258,7 @@ final class DocumentLines
                 $isFirst = $heads === null;
                 [$heads, $headAt] = $isFirst ? [self::heads($cells, $lines, $i), $i] : [$heads, $headAt];
                 $named = ! $isFirst && count($heads) === count($cells);
+                self::sayAgain($again, $named ? $heads : []);
                 $rows[] = ['at' => $i + 1, 'text' => self::cells(array_map(static fn (int $n): array => [$named ? $heads[$n] : null, $cells[$n]], array_keys($cells))),
                     'raw' => $named ? $line.' '.implode(' ', $heads) : $line, 'cut' => false, 'head' => $named ? $headAt + 1 : null,
                     'turns' => $turns || $named && preg_match(self::TURNS, $lines[$headAt]) === 1];
@@ -320,6 +333,9 @@ final class DocumentLines
     private static function numbered(string $ref, string $text, ?int $page, bool $clear, Closure $isSure, ?array $asked, array $other = []): Line
     {
         $plain = new Line(ref: $ref, text: $text, page: $page, clear: $clear, written: true);
+        if ($plain->isTooLong()) {
+            return new Line(ref: $ref, text: $text, page: $page, clear: false, written: true);
+        }
         if ($asked !== null && ! in_array($ref, $asked, true)) {
             return $plain;
         }
@@ -348,6 +364,21 @@ final class DocumentLines
         }
 
         return implode(' | ', $said);
+    }
+
+    /**
+     * Counts what is said once more, before it is.
+     *
+     * @param  array<array-key, string>  $words
+     *
+     * @throws NotRead
+     */
+    private static function sayAgain(int &$letters, array $words): void
+    {
+        $letters += array_sum(array_map(strlen(...), $words));
+        if ($letters > self::SAID_AGAIN) {
+            throw new NotRead('large');
+        }
     }
 
     /** @return list<string> the cells of a row: a tab stands between them, or the | of a table in a text file */

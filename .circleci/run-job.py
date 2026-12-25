@@ -1,6 +1,7 @@
 """Runs one job of a GitHub workflow of this repository on another Linux machine: the commands stand in .github/workflows only.
 
-  python3 .circleci/run-job.py <workflow> <job> [--pick mode=plain]... [--matrix '{"label": "…"}'] [--each crate=<glob>] [--part 1/2] [--may-lack]
+  python3 .circleci/run-job.py <workflow> <job> [--pick mode=plain]... [--matrix '{"label": "…"}'] [--each crate=<glob>] [--part 1/2]
+                               [--asked] [--also <job>] [--env NAME=value]... [--may-lack]
 
 It reads .github/workflows/<workflow>.yml and does the job's steps in their order, as GitHub does: a step's `run` with its
 `env`, `if`, `working-directory`, `shell`, `timeout-minutes` and `continue-on-error`; the outputs of a step; and what the few
@@ -9,7 +10,9 @@ left out unseen. The `if` of the job itself is not asked: whoever starts the job
 
 --pick chooses one combination of the job's matrix, with what `include` adds to it. --matrix gives the values by hand, for a
 matrix that another job works out. --each does the steps once for every folder found. --part leaves only every second (third, …)
-test file in web/phpunit.xml of this checkout, dealt out in turn from their sorted list as web-mariadb.yml does it. --may-lack: a branch without that workflow has nothing to run, which is no fault.
+test file in web/phpunit.xml of this checkout, dealt out in turn from their sorted list as web-mariadb.yml does it. --asked runs only
+what the commit's own message names (ASKED below). --also does another job of the same workflow first, on the same machine. --may-lack:
+a branch without that workflow has nothing to run, which is no fault.
 
 What it leaves in $JOB_OUT (or /tmp/job): kept/ (what upload-artifact keeps), done/<workflow>.<job>/<name>.json (how it ended,
 for a job that needs this one; it is looked for in $JOB_BEFORE) and result.txt (the steps, and the end of a failed one's log).
@@ -347,7 +350,7 @@ class Job:
                 "steps": self.outputs, "needs": self.needs(), "strategy": {}, "job": {"status": self.state}}
 
     def needs(self):
-        """How the jobs before this one ended: one that never said so did not end well."""
+        """How the jobs before this one ended. One that never said so did not end well, nor did one of whose combinations some never said so."""
         names = self.job.get("needs") or []
         out = {}
         for name in [names] if isinstance(names, str) else names:
@@ -355,7 +358,10 @@ class Job:
             for file in glob.glob(os.path.join(BEFORE, "done", f"{self.workflow}.{name}", "*.json")):
                 with open(file) as read:
                     ends.append(json.load(read)["result"])
-            out[name] = {"result": "skipped" if not ends else "success" if set(ends) == {"success"} else "failure", "outputs": {}}
+            matrix = (self.flow["jobs"][name].get("strategy") or {}).get("matrix") or {}
+            known = isinstance(matrix, dict) and all(isinstance(one, list) for one in matrix.values())
+            all_said = len(ends) >= (len(combinations(matrix)) if matrix and known else 1)
+            out[name] = {"result": "skipped" if not ends else "success" if set(ends) == {"success"} and all_said else "failure", "outputs": {}}
         return out
 
     def env(self, step=None):
@@ -425,17 +431,22 @@ class Job:
         with open(log, "wb") as kept:
             child = subprocess.Popen(command, cwd=folder, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
             os.set_blocking(child.stdout.fileno(), False)
-            late = False
+            late = ended = False
             while True:
                 piece = child.stdout.read()
                 if piece:
                     kept.write(piece)
                     sys.stdout.buffer.write(piece)
                     sys.stdout.buffer.flush()
-                    continue
-                # Its own end counts, not the end of something it left running (a server) that still holds the pipe.
-                if child.poll() is not None:
+                    if not ended:
+                        continue
+                if ended:
                     break
+                # Its own end counts, not the end of something it left running (a server) that still holds the pipe. What it
+                # said last may have come between the look at the pipe and this one: the pipe is read once more.
+                if child.poll() is not None:
+                    ended = True
+                    continue
                 if not late and time.monotonic() > until:
                     late = True
                     said = f"\n::error::Its time is over: stopped after {max(seconds, 1) / 60:.0f} minutes.\n".encode()
@@ -486,6 +497,45 @@ def only_part(number, of):
     print(f"Part {number} of {of}: {len(mine)} of {len(every)} test files", flush=True)
 
 
+def named(word):
+    """What the commit's own message asks for: the lines `<word>: <path>`."""
+    said = subprocess.run(["git", "log", "-1", "--format=%B"], cwd=ROOT, check=True, capture_output=True, text=True).stdout
+    return {os.path.normpath(one) for one in re.findall(rf"^{word}: (\S+)$", said, flags=re.M)}
+
+
+def chosen(word, every):
+    asked = named(word)
+    if not asked or asked - every:
+        raise Wrong(f"the commit's message names nothing to run (a line `{word}: …`)" if not asked else f"not there: {', '.join(sorted(asked - every))}")
+    print(f"Only {', '.join(sorted(asked))}", flush=True)
+    return asked
+
+
+def tests_under(folder, *patterns):
+    return {os.path.relpath(one, folder) for pattern in patterns for one in glob.glob(os.path.join(folder, pattern), recursive=True)}
+
+
+def asked_of_web(job):
+    """`test: tests/…Test.php`. The other test files are taken out of this copy of the repository, so that every workflow runs
+    these alone in its own way."""
+    web = os.path.join(ROOT, "web")
+    every = tests_under(web, "tests/**/*Test.php")
+    for one in every - chosen("test", every):
+        os.remove(os.path.join(web, one))
+    for kind in ("Unit", "Feature"):
+        os.makedirs(os.path.join(web, "tests", kind), exist_ok=True)
+
+
+def asked_of_desktop(job):
+    """`front: src/….test.tsx`. The others join the workflow's own list LEFT_OUT and stay where they are: some tests read the
+    whole folder, and the types are asked of all of it."""
+    every = tests_under(os.path.join(ROOT, "desktop"), "src/**/*.test.ts", "src/**/*.test.tsx")
+    job.flow_env["LEFT_OUT"] = "\n".join([job.flow_env["LEFT_OUT"].rstrip("\n"), *(f"{one} | not asked for" for one in sorted(every - chosen("front", every)))]) + "\n"
+
+
+ASKED = {"web": asked_of_web, "web-mariadb": asked_of_web, "desktop-tests": asked_of_desktop}
+
+
 # ---------------------------------------------------------------- what is told at the end
 
 FAULT = re.compile(r"^(?:FAILED |TYPES |RUST |::error::)|^\s*(?:FAILED|⨯) |^test .+ \.\.\. FAILED$|^error(?:\[|:)")
@@ -516,6 +566,9 @@ def main():
     ask.add_argument("--matrix", default="")
     ask.add_argument("--each", default="")
     ask.add_argument("--part", default="")
+    ask.add_argument("--asked", action="store_true")
+    ask.add_argument("--also", action="append", default=[])
+    ask.add_argument("--env", action="append", default=[])
     ask.add_argument("--may-lack", action="store_true")
     given = ask.parse_args()
     shutil.rmtree(OUT, ignore_errors=True)
@@ -533,14 +586,22 @@ def main():
         matrices = [{key: os.path.relpath(os.path.dirname(one), ROOT)} for one in sorted(glob.glob(os.path.join(ROOT, pattern, "Cargo.toml")))]
         if not matrices:
             raise Wrong(f"no folder fits {pattern}")
+        if given.asked:
+            asked = chosen(key, {one[key] for one in matrices})
+            matrices = [one for one in matrices if one[key] in asked]
     if given.part:
         only_part(*map(int, given.part.split("/")))
     jobs = []
-    for matrix in matrices:
-        jobs.append(Job(given.workflow, given.job, matrix))
-        if len(matrices) > 1:
-            print(f"\n######## {matrix}", flush=True)
-        jobs[-1].run()
+    plan = [(name, {}) for name in given.also] + [(given.job, matrix) for matrix in matrices]
+    for name, matrix in plan:
+        job = Job(given.workflow, name, matrix)
+        job.flow_env.update(one.split("=", 1) for one in given.env)
+        if given.asked and not given.each and name == given.job:
+            ASKED[given.workflow](job)
+        jobs.append(job)
+        if len(plan) > 1:
+            print(f"\n######## {name} {job.matrix or ''}", flush=True)
+        job.run()
     good = all(job.state == "success" for job in jobs)
     folder = os.path.join(OUT, "done", f"{given.workflow}.{given.job}")
     os.makedirs(folder)

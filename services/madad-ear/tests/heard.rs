@@ -4,13 +4,13 @@
 
 mod speech;
 
-use madad_ear::heard::{Became, Ears, in_urdu_letters, is_the_other_side};
+use madad_ear::heard::{Became, Ears, Recording, in_urdu_letters, is_the_other_side};
 use madad_ear::protocol::{HeardWord, TRANSLATION_WAIT, translated_letters};
 use madad_ear::seam::Treat;
 use madad_ear::turns::Caption;
 use madad_ear::{Channel, Engine, FirstEar};
 use madad_record::input::{End, GoneReason, Relay, Words as LineSoFar};
-use madad_record::record::Side;
+use madad_record::record::{Side, Sound};
 use madad_record::{Input, Keeper, Now, Out, Settings};
 use serde_json::{Value, json};
 use speech::{ARABIC, Dice, ENGLISH, URDU, names, speech, text};
@@ -232,6 +232,75 @@ fn a_line_is_told_from_its_first_word_its_settled_words_apart_and_its_number_nev
     let told = call.told();
     assert!(so_far(&told).iter().all(|words| words.translation.is_none()));
     assert_eq!(Record::of(&told).lines(), SAID.map(|text| (text, "")));
+}
+
+// ---- how a line sounded ----------------------------------------------------------------------------------------------
+
+/// 440 Hz that comes and goes softly, `loud` at its loudest (1.0 is the end of the scale, and more is cut off there).
+fn tone(ms: u64, loud: f32) -> Vec<i16> {
+    let len = ms as usize * 16;
+    let at = |n: usize| (n as f32 * 440.0 / 16_000.0 * std::f32::consts::TAU).sin() * loud * (n.min(len - n) as f32 / 480.0).min(1.0);
+    (0..len).map(|n| (at(n) * 32_767.0) as i16).collect()
+}
+
+/// The first line is hard to hear, the second is clipped, a piece of the third never came, and the last one is good.
+fn hard_to_hear(line: usize, ms: u64) -> Vec<i16> {
+    let mut said = tone(ms, [0.005, 1.5, 0.3, 0.3][line]);
+    if line == 2 {
+        let from = (said.len() / 3..).find(|&n| said[n - 1].unsigned_abs() > 5_000).unwrap();
+        said[from..from + 640].fill(0);
+    }
+    said
+}
+
+/// The lines of a stream whose sound was heard on `side`. `breaks`: the streams start again in the middle of the sound.
+fn sounded(side: Channel, breaks: bool) -> Vec<Option<Sound>> {
+    let mut call = Call::new();
+    let socket = call.socket(Channel::System, 0, 60_000);
+    call.play(&socket, TRANSLATED);
+    let lines = Record::of(&call.told()).ends;
+    assert!(lines.iter().all(|end| end.sound.is_none()), "nobody measured it");
+
+    let mut call = Call::new();
+    let mut to = 60_000;
+    for (n, end) in lines.iter().enumerate() {
+        call.ear.sound(side, to * 16, &vec![0; (end.start_ms - to) as usize * 16]);
+        call.ear.sound(side, end.start_ms * 16, &hard_to_hear(n, end.end_ms - end.start_ms));
+        to = end.end_ms;
+        if breaks && n == 1 {
+            call.ear.start(at(0));
+        }
+    }
+    let socket = call.socket(Channel::System, 0, 60_000);
+    call.play(&socket, TRANSLATED);
+    let ends = Record::of(&call.told()).ends;
+    let times = |ends: &[End]| ends.iter().map(|end| (end.start_ms, end.end_ms)).collect::<Vec<_>>();
+    assert_eq!(times(&ends), times(&lines));
+    ends.into_iter().map(|end| end.sound).collect()
+}
+
+#[test]
+fn a_finished_line_says_how_its_own_sound_was() {
+    let sounds = [Sound::Quiet, Sound::Clipped, Sound::Gaps, Sound::Normal].map(Some);
+    assert_eq!(sounded(Channel::System, false), sounds);
+    assert_eq!(sounded(Channel::System, true), sounds, "streams that start again go on with what was measured before");
+    assert_eq!(sounded(Channel::Mic, false), [None; 4], "the other side's sound says nothing of it");
+}
+
+#[test]
+fn what_was_measured_lives_as_long_as_the_streams_of_its_recording() {
+    let mut ears = Ears::default();
+    let hear = |recording: &Recording| recording.sounds().push(Channel::Mic, 0, tone(1_000, 0.3));
+    let known = |recording: &Recording| recording.sounds().of(Channel::Mic, 200, 800);
+    let first = ears.start("rec", false);
+    hear(&first);
+    assert_eq!(known(&ears.start("rec", false)), Some(Sound::Normal));
+    assert_eq!(known(&ears.start("other", false)), None, "another recording has its own");
+    drop(first);
+    let again = ears.start("rec", false);
+    hear(&again);
+    drop(again);
+    assert_eq!(known(&ears.start("rec", false)), None, "nothing stays when nobody uses it");
 }
 
 // ---- the translation stays with its line ----------------------------------------------------------------------------

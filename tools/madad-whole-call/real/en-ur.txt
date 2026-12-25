@@ -1,0 +1,42 @@
+# English with Urdu. The client speaks English, our user speaks Urdu. Everybody and every price is invented.
+title: A website for a bakery
+project: Paper Boat website
+me: ur ur matcha urdu-matcha-tts
+them: en en supertonic M3 David
+names: person Bilal; بلال | person David; ڈیوڈ | company Paper Boat; پیپر بوٹ
+them | 1500 | Good morning Bilal, can you hear me well? |
+me | 900 | جی ڈیوڈ، آپ کی آواز بالکل صاف آ رہی ہے۔ |
+them | 800 | Great. I looked at the first pages last night, and my sister likes the colours a lot. |
+me | 1000 | شکریہ، آپ کی بہن کی رائے ہمارے لیے بہت اہم ہے۔ |
+them | 900 | One thing first. The logo is too small on my phone, I can hardly read our name. |
+me | 1100 | ٹھیک ہے، میں آج شام تک لوگو بڑا کر دوں گا۔ |
+them | 700 | Thank you. Now, about the price. You wrote four thousand five hundred dollars for the website. | amount 4500 dollar
+me | 1200 | جی ہاں، پوری ویب سائٹ کے لیے چار ہزار پانچ سو ڈالر۔ | amount 4500 dollar
+them | 800 | And does that include the photos, or are they separate? |
+me | 1000 | تصویریں الگ ہیں، ان کے لیے تین سو پچاس ڈالر لگیں گے۔ | amount 350 dollar
+them | 1100 | Hmm, that is more than I expected. A friend paid two hundred and fifty for his. | number 250
+me | 900 | میں سمجھتا ہوں، لیکن اس میں کھانے کی چالیس تصویریں شامل ہیں۔ | number 40
+them | 700 | All right, forty photos is fine. I can pay fifteen percent today. | number 40; percent 15
+me | 1300 | معاف کیجیے، آپ نے پندرہ فیصد کہا یا پچاس فیصد؟ | percent 15; percent 50
+them | 800 | Fifteen. One five. The rest when the website is online. | number 15
+me | 1000 | ہم عام طور پر کام شروع کرنے سے پہلے تیس فیصد لیتے ہیں۔ | percent 30
+them | 900 | I do not want to pay thirty percent before I have seen the shop page. | percent 30; not
+me | 1100 | ٹھیک ہے، پھر بیس فیصد آج اور باقی رقم آخر میں۔ | percent 20
+them | 600 | Twenty percent works for me. When will the shop page be ready? | percent 20
+me | 1200 | دکان والا صفحہ اگلے بدھ تک تیار ہو جائے گا۔ |
+them | 900 | Wednesday is good. We open the new store on the nineteenth of March, so please do not be late. | date 19-3 = nineteenth of March; not
+me | -500 | فکر نہ کریں، ہم اس سے پہلے کام ختم کر لیں گے۔ | not
+them | 1000 | One more question. How much is the hosting every month? |
+me | 900 | ہوسٹنگ ہر مہینے پندرہ ڈالر کی ہے، اور پہلا سال مفت ہے۔ | amount 15 dollar
+them | 1100 | Fifty dollars a month? That is a lot for a small bakery. | amount 50 dollar
+me | 700 | نہیں نہیں، پچاس نہیں، صرف پندرہ ڈالر مہینہ۔ | not; not; number 50; not; amount 15 dollar
+them | 800 | Ah, fifteen. Sorry, the line is not very good. That is fine then. | number 15; not
+me | 1000 | کیا آپ مجھے کیک کی قیمتوں کی فہرست بھیج سکتے ہیں؟ |
+them | 900 | Yes, I will send you the list tomorrow at half past nine. | time 9:30
+me | 800 | بہت اچھا، اور دکان کے کھلنے کا وقت بھی لکھ دیجیے گا۔ |
+them | 1000 | We are open from seven in the morning until six in the evening, but we are not open on Sundays. | time 7:00 = seven in the morning; time 18:00 = six in the evening; not
+me | 1200 | ٹھیک ہے، میں یہ سب صفحے کے نیچے لکھ دوں گا۔ |
+them | 800 | So, four thousand five hundred for the website, three hundred and fifty for the photos, and twenty percent today. | number 4500; number 350; percent 20
+me | 900 | جی بالکل، آج ہی آپ کو بل مل جائے گا۔ |
+them | 700 | Perfect. Thank you, Bilal. Have a nice day. |
+me | 600 | آپ کا بھی شکریہ ڈیوڈ، اللہ حافظ۔ |

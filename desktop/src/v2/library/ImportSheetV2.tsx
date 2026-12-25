@@ -17,11 +17,12 @@ const importFiles = (count: number) => tc("Import :count file|Import :count file
 /** "Import 3 files", "Import 1 file", "Nothing to import", in the window's language. */
 export const importHeading = (count: number) => (count === 0 ? t("Nothing to import") : importFiles(count));
 
-export function ImportSheetV2({ paths, notify, onClose }: { paths: string[]; notify: Notify; onClose: () => void }) {
+/** `project` is chosen from the start: voice notes dropped on a project's Files belong to it. */
+export function ImportSheetV2({ paths, notify, onClose, project = "" }: { paths: string[]; notify: Notify; onClose: () => void; project?: string }) {
   // Drawn again in the new language when it changes.
   useLanguage();
   const [projects, setProjects] = useState<ClientFolder[]>([]);
-  const [projectId, setProjectId] = useState("");
+  const [projectId, setProjectId] = useState(project);
   const [language, setLanguage] = useState("");
   const [busy, setBusy] = useState(false);
   const importButton = useRef<HTMLButtonElement | null>(null);

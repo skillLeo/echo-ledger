@@ -56,6 +56,8 @@ const nobody = new Promise<never>(() => undefined);
 let goal = "";
 /** The saved agreement of the call and its client's page, as the server has them. */
 let card: SavedCard | null = null;
+/** The voices that are switched off. The core keeps them with the recording. */
+const voicesOff = { me: false, them: false };
 const facts = { side: params.get("side") === "1", onTop: false, shown: false, line: params.get("line") ?? "private", lineWords: "", staysPrivate: true };
 /** The languages of the call, as they were picked. */
 let languages = { me: lang, them: "en", choices: ["ar", "ur", "en"] };
@@ -99,6 +101,11 @@ const commands: Record<string, (args: Record<string, unknown>) => unknown> = {
   screen_help_look: looks,
   call_goal: () => goal,
   call_goal_set: ({ text }) => void (goal = text as string),
+  // The recording is not played here: the script reads what was asked for, and says itself how the call goes on.
+  ...Object.fromEntries(["start_recording", "pause_recording", "resume_recording", "stop_recording", "mark_moment", "madad_captions"].map((name) => [name, () => void does.push(name)])),
+  madad_voice: ({ voice, off }) => ({ ...(voice ? Object.assign(voicesOff, { [voice as string]: off }) : voicesOff) }),
+  madad_open_file: () => void does.push("madad_open_file"),
+  madad_hear_ready: () => ({ cannot: "off", levels: [] }),
   madad_card: () => card,
   madad_card_link: () => { card = card && { ...card, page: { ...card.page, state: "open", sent: { version: card.version, at: "2026-12-22T08:12:00+00:00" } } }; return "https://agreed.example/a/7F3K"; },
   madad_card_share: () => ({ kind: "paste", keys: platform === "macos" ? "⌘V" : "Ctrl+V" }),

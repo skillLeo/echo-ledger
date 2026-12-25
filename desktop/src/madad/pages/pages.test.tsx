@@ -4,7 +4,6 @@ import { after, before, goal, people } from "../../../scripts/screens/madadPages
 import { word, type WindowLang } from "../words";
 import { After, AfterGone, type AfterProps } from "./After";
 import { Before, GOAL_LETTERS, type BeforeProps } from "./Before";
-import { CaptionsOff } from "./CaptionsOff";
 import { FilePicker, plain, type FilePickerProps } from "./FilePicker";
 import { LearnedCards } from "./LearnedCards";
 import { AfterStrip, AfterStripHead, BeforeStrip } from "./strips";
@@ -18,7 +17,7 @@ const picker = (props: Partial<FilePickerProps> = {}) => render(<FilePicker lang
 
 it("draws every state in every language, with no word and no place in it missing", () => {
   for (const lang of LANGS) {
-    for (const state of ["ready", "reading", "nobody", "no-sound", "where", "where-none", "which", "confirm"] as const) beforePage({ lang, onWhere: () => {}, findPlaces: () => [], onWhich: () => {}, onConfirm: () => {}, data: before(lang, state), goal: goal(lang) }).unmount();
+    for (const state of ["ready", "reading", "nobody", "no-sound", "where", "where-none", "which", "confirm", "writing", "no-sentences"] as const) beforePage({ lang, onWhere: () => {}, findPlaces: () => [], onWhich: () => {}, onConfirm: () => {}, data: before(lang, state), goal: goal(lang) }).unmount();
     for (const state of ["agreed", "reading", "said", "nothing", "kept-nothing"] as const) {
       const data = after(lang, state);
       afterPage({ lang, data, goal: goal(lang), learned: { onAnswer: () => {} } }).unmount();
@@ -110,6 +109,20 @@ describe("before the call", () => {
     const said = screen.getByText("How much would you like to pay first?").closest("[lang]")!;
     const meaning = screen.getByText("آپ پہلے کتنی ادائیگی کرنا چاہیں گے؟").closest("[lang]")!;
     expect([said.getAttribute("lang"), said.getAttribute("dir"), meaning.getAttribute("lang"), meaning.getAttribute("dir")]).toEqual(["en", "ltr", "ur", "rtl"]);
+  });
+
+  it.each(LANGS)("says that sentences are on their way, that there is none, or nothing at all when nobody writes any, in %s", (lang) => {
+    const says = (sentences: BeforeProps["data"]["sentences"]) => {
+      const { container, unmount } = beforePage({ lang, data: { ...before(lang, "ready"), sentences } });
+      const seen = [word("L.lines", lang), word("before.sentencesLater", lang, { assistant: "Madad" }), word("before.noSentences", lang, { assistant: "Madad" })].map((text) => container.textContent!.includes(text));
+      const list = container.querySelectorAll(".mdp-sentences").length;
+      unmount();
+      return [...seen, list];
+    };
+    expect(says("writing")).toEqual([true, true, false, 0]);
+    expect(says([])).toEqual([true, false, true, 0]);
+    expect(says(null)).toEqual([false, false, false, 0]);
+    expect(says(before(lang, "ready").sentences)).toEqual([true, false, false, 1]);
   });
 
   it("shows nothing about anybody until somebody is picked", () => {
@@ -309,19 +322,6 @@ describe("what was learned", () => {
     expect(document.querySelector(".mdf-strip-note")!.textContent).toBe(word("X.learned", "en", { assistant: "Madad", count: 2 }));
     const cards = screen.getAllByRole("region");
     expect([cards.length, within(cards[0]).queryAllByRole("button").length, within(cards[0]).getByRole("status").textContent]).toEqual([3, 0, word("after.savedRight", "en")]);
-  });
-});
-
-describe("captions that are switched off", () => {
-  it.each(LANGS)("says in %s why the middle is empty, and one press brings them back", (lang) => {
-    const onOn = vi.fn();
-    const { rerender } = render(<CaptionsOff lang={lang} onOn={onOn} />);
-    expect(screen.getByRole("status").textContent).toBe(word("window.captionsOff", lang));
-    const on = button(word("window.captionsOn", lang));
-    fireEvent.click(on);
-    rerender(<CaptionsOff lang={lang} onOn={null} />);
-    fireEvent.click(on);
-    expect([onOn.mock.calls.length, on.getAttribute("aria-disabled")]).toEqual([1, "true"]);
   });
 });
 

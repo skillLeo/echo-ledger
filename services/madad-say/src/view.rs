@@ -328,7 +328,8 @@ fn names_in(words: &mut [Word], names: &[Name], lang: Lang) -> Vec<Mention> {
     let mut out: Vec<Mention> = Vec::new();
     let mut end = 0;
     for (at, role, topic) in found {
-        words[at.from..at.to].iter_mut().for_each(|w| w.named = w.named.or(Some(role)));
+        // Free words stay free words, also when a name has the same ones.
+        words[at.from..at.to].iter_mut().for_each(|w| w.named = if role == Role::Value { Some(role) } else { w.named.or(Some(role)) });
         if let Some(topic) = topic.filter(|_| at.from >= end) {
             end = at.to;
             out.push(Mention { at, topic });

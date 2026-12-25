@@ -78,6 +78,8 @@ export function useLanguages(of: string | undefined, me?: string, them?: string)
         const asked = next.current;
         next.current = null;
         how = await api.madadLanguagesSet(of, asked.me, asked.them).then(() => "changed" as const, () => "failed" as const);
+        // What our user picked is no news to them, whatever was heard before.
+        if (mine === turn.current && how === "changed") spoke.current = asked.them;
       }
       if (mine !== turn.current) return;
       isAsking.current = false;

@@ -7,6 +7,8 @@ use App\Enums\WorkspaceRole;
 use App\Exceptions\ApiError;
 use App\Filament\Admin\Pages\ApiCredentials;
 use App\Models\CaptureSession;
+use App\Models\Client;
+use App\Models\ClientPlace;
 use App\Models\Device;
 use App\Models\MadadCall;
 use App\Models\UsageLedgerEntry;
@@ -19,6 +21,8 @@ use App\Services\LibraryOrganiser;
 use App\Services\Madad\CallKeys;
 use App\Services\Madad\CallRights;
 use App\Services\Madad\CallTicket;
+use App\Services\Madad\Pack\CallPack;
+use App\Services\Madad\ProjectFacts;
 use App\Services\SettingsRepository;
 use App\Services\Usage\AiPause;
 use App\Services\Workspaces\WorkspaceEraser;
@@ -41,6 +45,9 @@ use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 require_once dirname(__DIR__).'/Assist/Support/assist_helpers.php';
 require_once __DIR__.'/Support/madad_routes.php';
 require_once __DIR__.'/Support/call_tickets.php';
+require_once __DIR__.'/Support/pack_world.php';
+
+const TICKET_RULE = ['kind' => 'price', 'op' => 'at_least', 'text' => 'Not below 4,321 SAR', 'value' => ['kind' => 'amount', 'value' => 4321, 'unit' => 'SAR']];
 
 uses(ApiClient::class, AdminTestHelpers::class);
 
@@ -237,6 +244,40 @@ describe('what a ticket says', function (): void {
             ->and($says([]))->toBe(['file_id' => $second->id, 'file_v' => 2])
             ->and($says(['file_id' => null]))->toBe([])
             ->and($says(['file_id' => $first->id]))->toBe(['file_id' => $first->id, 'file_v' => 4]);
+    });
+
+    it('says when something of the file was saved or went last, so that the relay asks for a pack that is older', function (Closure $before, Closure $change): void {
+        [$call, $file] = [runningCall($this->device), Fx::client($this->device->user, 'SECRET-CLIENT')];
+        $says = fn (array $asked = []): mixed => callClaims(askTicket($this->device, $call, $asked)->assertOk()->json('token'))['pack_v'] ?? null;
+        $door = ProjectFacts::of($file->id, (int) $file->workspace_id, (int) $file->user_id);
+        $there = $before($file, $door);
+        expect($says())->toBeNull()->and($says(['file_id' => $file->id]))->toBeInt();
+        $this->travel(1)->minutes();
+        $pack = CallPack::of($file->fresh())['version'];
+        expect($says())->toBeLessThanOrEqual($pack);
+
+        $this->travel(1)->minutes();
+        $change($file, $door, $there);
+
+        expect($says())->toBeGreaterThan($pack);
+        $this->travel(1)->minutes();
+        expect($says())->toBeLessThanOrEqual(CallPack::of($file->fresh())['version']);
+    })->with([
+        'a new topic' => [fn () => null, fn (Client $file, ProjectFacts $door) => $door->saveTopic('logo', 'price', ['en' => 'Logo'], 'user')],
+        'a new rule' => [fn () => null, fn (Client $file, ProjectFacts $door) => $door->addRule(TICKET_RULE)],
+        'a rule that is taken away' => [fn (Client $file, ProjectFacts $door) => $door->addRule(TICKET_RULE), fn (Client $file, ProjectFacts $door, string $rule) => $door->removeRule($rule)],
+        'another name of the file' => [fn () => null, fn (Client $file) => $file->update(['name' => 'Other'])],
+        'where the other side is' => [fn () => null, fn (Client $file) => ClientPlace::query()->create(['workspace_id' => $file->workspace_id, 'user_id' => $file->user_id, 'client_id' => $file->id, 'country' => 'PK', 'city' => 'karachi'])],
+        'a call that goes to the bin' => [fn (Client $file) => packCall($file, '2026-12-20 10:00'), fn (Client $file, ProjectFacts $door, CaptureSession $gone) => $gone->delete()],
+    ]);
+
+    it('has a pack asked for again that was made while something was being saved', function (): void {
+        [$call, $file] = [runningCall($this->device), Fx::client($this->device->user, 'SECRET-CLIENT')];
+        $this->travel(1)->minutes();
+        ProjectFacts::of($file->id, (int) $file->workspace_id, (int) $file->user_id)->addRule(TICKET_RULE);
+        $this->travel(2)->seconds();
+
+        expect(callClaims(askTicket($this->device, $call, ['file_id' => $file->id])->assertOk()->json('token'))['pack_v'])->toBeGreaterThan(CallPack::of($file->fresh())['version']);
     });
 
     it('leaves a move on the website alone when the app asks with what it knew before', function (bool $toInbox): void {

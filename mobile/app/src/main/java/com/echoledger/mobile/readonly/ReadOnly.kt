@@ -23,7 +23,12 @@ data class ReadOnly(
     /** The call that was read only and may still go on. */
     private val before: Seen? = null,
     /** A pause was pressed while the captions or the sound were still opening: it pauses as soon as they are there. */
-    val pausing: Boolean = false
+    val pausing: Boolean = false,
+    /**
+     * The phone hung up while this call was read: who is on it next may be somebody else, who was not asked. It stands
+     * still until the person says once more that everybody said yes ([yes]).
+     */
+    val asks: Boolean = false
 ) {
     enum class State {
         OFF,
@@ -125,15 +130,18 @@ data class ReadOnly(
         STAY_QUIET
     }
 
-    /** A call the phone saw; [freeSinceMs]: since when it sees none. */
-    data class Seen(val freeSinceMs: Long? = null) {
-        /** What the next look leaves of it; null: it is over. */
-        fun next(any: Boolean, nowMs: Long): Seen? = when {
-            any -> Seen()
-            freeSinceMs == null -> Seen(nowMs)
+    /** A call the phone saw in [app] ([NO_NAME]: nobody can say which); [freeSinceMs]: since when it does not see it. */
+    data class Seen(val app: String = NO_NAME, val freeSinceMs: Long? = null) {
+        /** What the next look, at a call in [now] (null: at none), leaves of it; null: it is over. */
+        fun next(now: String?, nowMs: Long): Seen? = when {
+            now != null && !isAnother(now) -> Seen(app.ifEmpty { now })
+            freeSinceMs == null -> copy(freeSinceMs = nowMs)
             nowMs - freeSinceMs >= OVER_AFTER_MS -> null
             else -> this
         }
+
+        /** Whether a call in [now] is surely not this one. */
+        fun isAnother(now: String): Boolean = app.isNotEmpty() && now.isNotEmpty() && app != now
     }
 
     /** What an event leaves: the new rules' state, and what the app does now. */
@@ -161,10 +169,12 @@ data class ReadOnly(
         else -> Next(copy(state = State.WAITING_FOR_YES, run = run + 1), listOf(Step.AskForYes(run + 1)))
     }
 
-    /** Everybody said yes, in the step of start [run]. */
-    fun yes(run: Long): Next {
-        if (this.run != run || state != State.WAITING_FOR_YES) return Next(this)
-        return Next(copy(state = State.OPENING_CALL), listOf(Step.OpenCall(run)))
+    /** Everybody said yes, in the step of start [run], or once more after the phone hung up ([asks]): then it goes on. */
+    fun yes(run: Long): Next = when {
+        this.run != run -> Next(this)
+        state == State.WAITING_FOR_YES -> Next(copy(state = State.OPENING_CALL), listOf(Step.OpenCall(run)))
+        asks -> copy(asks = false).goOn()
+        else -> Next(this)
     }
 
     /** Somebody said no. Before the yes nothing runs, and the question stays; after it nobody is heard any more. */
@@ -220,11 +230,23 @@ data class ReadOnly(
         else -> Next(this)
     }
 
-    /** Goes on after a pause, in the order of the start: the captions, then the sound. */
+    /** Goes on after a pause, in the order of the start: the captions, then the sound. After a hang-up it asks first. */
     fun goOn(): Next = when {
+        asks -> Next(this, listOf(Step.AskForYes(run)))
         state == State.PAUSED && call != null -> Next(copy(state = State.OPENING_CAPTIONS), listOf(Step.OpenCaptions(run, call)))
-        state == State.OPENING_CAPTIONS -> Next(copy(pausing = false))
+        state == State.OPENING_CALL || state == State.OPENING_CAPTIONS -> Next(copy(pausing = false))
         else -> Next(this)
+    }
+
+    /**
+     * The phone hung up (its audio mode is back to normal after a call). A yes is for one call: from here on nobody is
+     * heard, also not the person in an empty room, until everybody said yes again. Were it only a moment of the same call,
+     * the person says so with the same press.
+     */
+    fun hungUp(): Next = when (state) {
+        State.OFF, State.WAITING_FOR_YES -> Next(this)
+        State.OPENING_CALL -> Next(copy(pausing = true, asks = true))
+        else -> pause().let { it.copy(now = it.now.copy(asks = true)) }
     }
 
     /** It ends, from wherever it is: the person ends it, somebody said no, the call is over, the pairing goes. */
@@ -234,18 +256,20 @@ data class ReadOnly(
             if (state == State.OPENING_SOUND || state == State.READING) add(Step.CloseSound(run))
             if (call != null) addAll(listOf(Step.CloseCaptions(run), Step.ForgetWords, Step.EndCall(call)))
         }
-        return Next(copy(state = State.OFF, call = null, reads = null, before = Seen(), pausing = false), steps)
+        val over = copy(state = State.OFF, call = null, reads = null, before = Seen(reads?.app ?: NO_NAME), pausing = false, asks = false)
+        return Next(over, steps)
     }
 
     private fun endFor(why: Why): Next = end().let { it.copy(steps = it.steps + Step.Say(why)) }
 
     /**
-     * Something wants to record; [byItself]: no person pressed (auto-record, its backup). While a call is read only
-     * nothing does; and once that has ended nothing records the rest of the same call by itself, also after "Stop reading
-     * and record?" ([end]), where everybody is asked first. A person can, always: this forgets that the call was read only.
+     * Something wants to record a call in [app]; [byItself]: no person pressed (auto-record, its backup). While a call is
+     * read only nothing does; and once that has ended nothing records the rest of the same call by itself, also after "Stop
+     * reading and record?" ([end]), where everybody is asked first; a call in another app is recorded as always. A person
+     * can, always: this forgets that the call was read only.
      */
-    fun record(byItself: Boolean): Pair<ReadOnly, Record> = when {
-        byItself -> this to if (state == State.OFF && before == null) Record.GO else Record.STAY_QUIET
+    fun record(byItself: Boolean, app: String = NO_NAME): Pair<ReadOnly, Record> = when {
+        byItself -> this to if (state == State.OFF && before?.isAnother(app) != false) Record.GO else Record.STAY_QUIET
 
         // Nothing runs yet: recording is the other choice in the same step.
         state == State.OFF || state == State.WAITING_FOR_YES -> copy(state = State.OFF, before = null) to Record.GO
@@ -254,14 +278,17 @@ data class ReadOnly(
     }
 
     /**
-     * Whether the phone is in a call, each time the app looks ([nowMs]: any clock that only goes on). A yes is for one
-     * call: when the one that is read is over, the reading ends too. Where no call was ever seen, only the person ends it.
+     * Which app the phone is in a call with, each time the app looks (null: in none, [NO_NAME]: nobody can say; [nowMs]: any
+     * clock that only goes on). A yes is for one call: when the one that is read is over, the reading ends too, and at once
+     * when another app has the call. Where no call was ever seen, only the person ends it.
      */
-    fun callsSeen(any: Boolean, nowMs: Long): Next {
-        val now = copy(before = before?.next(any, nowMs))
+    fun callsSeen(app: String?, nowMs: Long): Next {
+        val now = copy(before = before?.next(app, nowMs))
         if (state == State.OFF || state == State.WAITING_FOR_YES) return Next(now)
-        if (reads == null) return Next(if (any) now.copy(reads = Seen()) else now)
-        val still = reads.next(any, nowMs) ?: return end().let { it.copy(now = it.now.copy(before = null)) }
+        if (reads == null) return Next(if (app != null) now.copy(reads = Seen(app)) else now)
+        // The one that was read may only be on hold: the rest of it is still not recorded by itself.
+        if (app != null && reads.isAnother(app)) return end().let { it.copy(now = it.now.callsSeen(app, nowMs).now) }
+        val still = reads.next(app, nowMs) ?: return end().let { it.copy(now = it.now.copy(before = null)) }
         return Next(now.copy(reads = still))
     }
 
@@ -271,6 +298,9 @@ data class ReadOnly(
          * moment too (muted, another headset). Until then nothing records that call by itself.
          */
         const val OVER_AFTER_MS = 15_000L
+
+        /** An app nobody can name: its call may be any. */
+        const val NO_NAME = ""
 
         /**
          * At a start of the app; [quiet]: what the last run left ([ReadOnly.quiet]). Nothing is read any more, and the

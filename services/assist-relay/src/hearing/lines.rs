@@ -861,12 +861,36 @@ pub(super) enum Reply<'a> {
         /// `off`: nobody can write a sentence now. Missing means on.
         #[serde(skip_serializing_if = "Option::is_none")]
         sentences: Option<&'static str>,
+        /// `off`: no model looks at the lines now. Missing means on.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        looks: Option<&'static str>,
+        /// What the checks have of the file of this call. Missing means that no file is open here.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        pack: Option<&'static str>,
+        /// The file that `pack` is about.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        file_id: Option<&'a str>,
     },
     /// Whether somebody can write a sentence, when that changes in the middle of a connection.
     Sentences {
         #[serde(skip_serializing_if = "Option::is_none")]
         call: Option<&'a str>,
         state: &'static str,
+    },
+    /// The same for the first look at every line.
+    Looks {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        call: Option<&'a str>,
+        state: &'static str,
+    },
+    /// The same for the file: `reading`, `ready`, or `none` when the server cannot give it. A word about the file before can
+    /// be on its way when our user picks another one, so each says which file it is about.
+    Pack {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        call: Option<&'a str>,
+        state: &'static str,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        file_id: Option<&'a str>,
     },
     /// What one part found for one line. `text` is what it was made from: a result for other words is dropped.
     Result {

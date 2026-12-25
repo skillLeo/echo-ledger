@@ -50,6 +50,49 @@
 البضاعة تروح {place} [مو|not] {place2}. | The goods go to {place}, [not|not] to {place2}.
 بكلم {name} يوم {weekday}. | I will talk to {name} on {weekday}.
 رقم {name} هو {code}. | The number of {name} is {code}.
+# round 4: new wording, with limits ("not more than", "at least"), "nobody", "without", today and tomorrow, months
+[مو|not] أكثر من {amount} للسيارة، هذا آخر شي عندي. | [Not|not] more than {amount} for the car, that is my last word.
+المبلغ [ما|not] يزيد عن {amount}، مثل ما اتفقنا. | The amount does [not|not] go above {amount}, as we agreed.
+العدد [ما|not] يقل عن {number} كرتون. | The number does [not|not] go below {number} cartons.
+على الأقل {number} عامل لازم يكونون في الموقع. | At least {number} workers have to be on the site.
+بحد أقصى {amount} للتصليح، وإذا زاد كلمني. | At most {amount} for the repair, and if it gets more, call me.
+[محد|not] يدفع {amount} لهالشغل. | [Nobody|not] pays {amount} for this work.
+[ولا|not] ريال زيادة على {amount}. | [Not|not] a riyal more than {amount}.
+السعر {amount} [بدون|not] تركيب. | The price is {amount} [without|not] installation.
+التوصيل [غير|not] داخل في {amount}. | The delivery is [not|not] part of the {amount}.
+نبدأ {day} الساعة {time}. | We start {day} at {time}.
+الشحنة توصل {day}، [مو|not] قبل. | The shipment arrives {day}, [not|not] before.
+الافتتاح في {month} والتجهيز ياخذ {duration}. | The opening is in {month}, and the preparation takes {duration}.
+خذينا {number} قطعة، والقطعة ب{amount}. | We took {number} pieces, at {amount} a piece.
+المتر ب{amount} والغرفة تبغى {number} متر. | The metre is {amount}, and the room needs {number} metres.
+أبوي وافق على {amount} بس يبغى ضمان {duration}. | My father agreed to {amount}, but he wants a guarantee of {duration}.
+نخليها {amount} وننهي الموضوع {day}. | Let us make it {amount} and close this {day}.
+إذا دفعت كاش أنزل لك {percent}. | If you pay cash, I take {percent} off.
+زيادة {percent} إذا الشغل في الليل. | It is {percent} more when the work is at night.
+سحبوا من حسابي {amount} يوم {date}. | They took {amount} from my account on {date}.
+موعدكم مع الدكتور يوم {weekday} الساعة {time}، [لا|not] تتأخرون. | Your appointment with the doctor is on {weekday} at {time}, do [not|not] be late.
+رقم الحجز {code} والدخول من الساعة {time}. | The booking number is {code}, and you can come in from {time}.
+الشقة إيجارها {amount} [بالسنة|per:year] والتأمين {amount}. | The rent of the flat is {amount} [a year|per:year], and the deposit is {amount}.
+راتبه {amount} [بالشهر|per:month] مع السكن. | His salary is {amount} [a month|per:month] with housing.
+الطيارة تنزل الساعة {time} يوم {date}. | The plane lands at {time} on {date}.
+الفلوس [ما|not] وصلتنا، والمبلغ كان {amount}. | The money has [not|not] reached us, and it was {amount}.
+[ما|not] أوقع على شي قبل {day}. | I will [not|not] sign anything before {day}.
+نمشي {day} الصبح ونوصل الساعة {time}. | We leave {day} in the morning and arrive at {time}.
+كان السعر {amount} والحين صار {amount}. | The price was {amount}, and now it is {amount}.
+نقسط المبلغ على {duration}. | We spread the amount over {duration}.
+كلم {name} وقل له السعر {amount}. | Talk to {name} and say that the price is {amount}.
+{name} [ما|not] وافق على {amount}. | {name} did [not|not] agree to {amount}.
+{company} يبون التسليم يوم {date}. | {company} want the delivery on {date}.
+[مو|not] {name}، {name2} هو اللي بيوقع. | [Not|not] {name}, {name2} is the one who will sign.
+المعرض في {place} يوم {weekday}. | The exhibition is in {place} on {weekday}.
+[لا|not] تعطي {name} أكثر من {amount}. | Do [not|not] give {name} more than {amount}.
+أرسل لك العقد {day} وترد علي قبل {weekday}. | I will send you the contract {day}, and you answer me before {weekday}.
+بعد {duration} نرفع الإيجار {percent}. | After {duration} we raise the rent by {percent}.
+خصمنا {amount} من الفاتورة والباقي {amount}. | We took {amount} off the invoice, and {amount} is left.
+المكيف ضمانه {duration} والتركيب ب{amount}. | The air conditioner has a guarantee of {duration}, and the installation is {amount}.
+ندفع {percent} الحين والباقي في {month}. | We pay {percent} now and the rest in {month}.
+عزمت {number} شخص والعشا الساعة {time}. | I invited {number} people, and dinner is at {time}.
+[ما|not] عليه خصم، السعر {amount}. | There is [no|not] discount on it, the price is {amount}.
 # ordinary
 شكرا جزيلا على اتصالك. | Thank you very much for your call.
 التصميم شكله حلو. | The design looks nice.
@@ -75,3 +118,12 @@
 ننتظر الصور منكم. | We are waiting for the pictures from you.
 الجو حار عندنا، كيف الجو عندكم؟ | It is hot here, how is the weather there?
 تمام، نكمل على هالطريقة. | Fine, we continue this way.
+# round 4
+الصوت صار أحسن الحين. | The sound is better now.
+خلني أفتح الرسالة وأقراها لك. | Let me open the message and read it to you.
+السواق قريب من البيت. | The driver is close to the house.
+الوالد يسلم عليك. | My father sends his greetings.
+عجبتني ألوان الصور الجديدة. | I liked the colours of the new pictures.
+المحل في نفس الشارع القديم. | The shop is in the same old street.
+خلص الاجتماع وأنا راجع البيت. | The meeting is over and I am going home.
+الأكل كان طيب والناس مبسوطة. | The food was good and people were happy.

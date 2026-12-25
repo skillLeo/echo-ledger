@@ -48,6 +48,10 @@ impl Here for App {
         self.0.state::<AppState>().capture.set_check_sink(recording, side, sink);
     }
 
+    fn quiet(&self, recording: &str, side: Channel, quiet: bool) {
+        self.0.state::<AppState>().capture.set_quiet(recording, side, quiet);
+    }
+
     fn translate(&self, recording: Option<&str>) {
         let state = self.0.state::<AppState>();
         let languages = recording.and_then(|recording| {

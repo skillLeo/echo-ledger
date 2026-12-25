@@ -26,6 +26,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -45,6 +46,7 @@ JOBS = ("ear 1", "ear 2", "other family")                    # what the tables c
 CUSTOMERS = ", for customers"                                # a second answer for a job whose engine of today may hear no customer
 NOT_BILLED = ("unsupported", "bad_sound", "bad_line", "refused", "busy")      # nothing went out, or it was sent back
 ENOUGH = 0.95                                                # an engine with fewer answers is not compared: it would take too many clips from the others
+HOLES = 0.01                                                 # with more clips than this left out, the verdict about an engine says so in its first line
 
 
 # ---------------------------------------------------------------- clips
@@ -312,6 +314,17 @@ def ask_all(e: dict, clips: list[dict], folder: Path, money: Ceiling, stop: thre
 
 
 # ---------------------------------------------------------------- counting
+def whose_rules() -> str:
+    """Which rules read and compare the lines of these tables: those of the app at one commit (rules.py keeps a program in a folder of that name),
+    or the bench's own in Python, which no customer has."""
+    program = Path(os.environ.get("MADAD_RULES", ""))
+    if not program.name:
+        return "the bench's Python rules, not those of the app: MADAD_RULES is not set"
+    if re.fullmatch(r"[0-9a-f]{12}", program.parent.name):
+        return f"the app's, commit {program.parent.name}"
+    return f"the program {hashlib.sha256(program.read_bytes()).hexdigest()[:12]}, of no known commit"
+
+
 class Rules:
     """The bench's own rules. A line is counted by bench_score.judge. Two ears together go the bench's own way of a line (path_full), one clip at a time,
     with the answers they gave; asked again, an ear says the same. What stands on the screen then, with its red lines, is counted the same way."""
@@ -432,7 +445,12 @@ def one_table(rules, clips: list[dict], books: dict[str, Book], engines: list[di
             d = decide({e: x for e, x in there.items() if e not in out}, now)
             d["why"].update(out)
             alone_ = "" if job not in beside or beside[job] in here else f" (each alone, because {beside[job]} has no answers here)"
+            holes = {e: f"it gave no answer to {len(clips) - len(has[e])} of {len(clips)} clips" for e in there if len(has[e]) < len(clips)}
+            d["why"] = {e: f"{why}; {holes[e]}" if e in holes else why for e, why in d["why"].items()}
             says = f"{label(d['winner'], info)} {'takes' if clips[0]['locked'] else 'would take'} the place of {label(now, info)}" if d["winner"] else f"no winner, keep {label(now, info)}"
+            stays = d["winner"] or now
+            if stays in holes and len(clips) - len(has[stays]) > HOLES * len(clips):          # it gave up on them, and they may be the hard ones
+                says += (f", but {holes[stays]}" if d["winner"] else f". I{holes[stays][1:]}") + f", more than {100 * HOLES:.0f} in 100"
             if d["for a person"] and not d["winner"]:
                 says += f"; {PERSON} about {', '.join(label(e, info) for e in d['for a person'])}"
             verdict[job] = {**d, "says": says + alone_, "sentences": many}
@@ -445,11 +463,13 @@ def md(rules, rows: list[dict]) -> str:
     return "| " + " | ".join(keep) + " |\n|" + "---|" * len(keep) + "\n" + "".join("| " + " | ".join(rules.text(r[k]) for k in keep) + " |\n" for r in rows)
 
 
-def page(rules, tables: dict[tuple, dict], engines: list[dict], books: dict[str, Book], about: str = "") -> str:
+def page(rules, tables: dict[tuple, dict], engines: list[dict], books: dict[str, Book], about: str = "", whose: str = "") -> str:
     read_on = sorted({h["price"]["read_on"] for b in books.values() for h in b.hello.values() if h.get("price")})
     out = ["# The engine match", "", "The same clips for every engine. Behind a percentage: its 95% range, and the number of facts or words it rests on. One engine alone warns nobody, so what it",
            "hears wrong has no red line. Milliseconds: from this computer to the vendor and back; for a live engine from the end of the voice until the line is settled."
            + (f" Prices: the vendors' lists, read on {' and '.join(read_on)}. The bill is the truth." if read_on else ""), ""]
+    out += [f"**Rules that counted:** {whose}. Tables of other rules are not compared with these.", ""] if whose else []
+    out += ["In a call an ear is asked again about a red line, here nobody is: more red lines stay than in a call, for every engine alike.", ""]
     out += ["Who takes a place: the word mistakes are those of the engine alone, and what nobody is warned about is counted with today's other ear beside it." + (f" {about}" if about else ""), ""]
     if any(voices == "computer voices" for voices, *_ in tables):
         out += ["**Computer voices** read written sentences. That shows which engine to try first. It says nothing about how well people in a real call are heard.", ""]
@@ -499,7 +519,12 @@ def count(folder: Path, clips: list[dict], file: Path, rules=None) -> str:
             tables = dict(zip(order, pool.map(one_job, work)))
     else:
         tables = {g: one_table(rules, *w) for g, w in zip(order, work)}
-    text = page(rules or Rules(), tables, engines, books, who.get("about today", ""))
+    whose = whose_rules()
+    if "MADAD_RULES" in whose:
+        print(f"counted with {whose} (KEYS-DAY.md, 1)", file=sys.stderr)
+    for t in tables.values():
+        t["rules"] = whose
+    text = page(rules or Rules(), tables, engines, books, who.get("about today", ""), whose)
     (folder / "table.md").write_text(text, encoding="utf-8")
     for t in tables.values():
         for s in (*t["alone"].values(), *t["pairs"].values()):

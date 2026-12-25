@@ -38,16 +38,15 @@ describe("the parts that the call window's pages load", () => {
     expect([onClose.mock.calls.length, onEnlarge.mock.calls.length]).toEqual([2, 1]);
   });
 
-  it("says of every button whose work is not connected that it does not work yet, and names both sides", () => {
+  it("says of every button that needs a call that one has to come first, and names both sides", () => {
     const { container } = render(<CallFrame onClose={() => {}} onEnlarge={() => {}} />);
-    for (const name of ["Your voice", "Their voice", "Start"]) {
+    // For all of these a call has to come first, and that is what they say.
+    for (const name of ["Languages", "Your voice", "Their voice", "Captions", "Mark"]) {
       const b = button(name);
       expect(b.getAttribute("aria-disabled"), name).toBe("true");
-      expect(document.getElementById(b.getAttribute("aria-describedby")!)!.textContent, name).toBe(word("after.notYet", "en"));
+      expect(document.getElementById(b.getAttribute("aria-describedby")!)!.textContent, name).toBe(word("L.needCall", "en"));
       fireEvent.click(b);
     }
-    // A call has to come first for these, and that is what they say.
-    for (const name of ["Mark", "Languages"]) expect(document.getElementById(button(name).getAttribute("aria-describedby")!)!.textContent, name).toBe(word("L.needCall", "en"));
     expect(screen.queryByRole("dialog")).toBeNull();
     fireEvent.click(button("Adjust"));
     expect(screen.getByRole("dialog")).toBeTruthy();
@@ -266,6 +265,22 @@ describe("the strip in the call", () => {
     await state("c_after_used");
     expect(cards().textContent).not.toContain("used up");
     expect(field()).not.toBeNull();
+  });
+
+  it("says that the checks are used up, takes it back when there are more, and knows nothing of it in the next call", async () => {
+    render(<CallFrame onClose={() => {}} onEnlarge={() => {}} />);
+    const [first] = story;
+    if (first.type !== "call.state") throw new Error("a call says first how it stands");
+    let seq = 0;
+    const state = (call: string, more: object = {}) => hear([{ ...first, call, seq: ++seq, data: { ...first.data, state: "live", checks: "on", ...more } }]);
+    await state("c_checks", { checks: "paused", checks_why: "used_up" });
+    expect(cards().textContent).toContain("Checks are used up for this call. The captions go on.");
+    await state("c_checks");
+    expect(cards().textContent).not.toContain("used up");
+    await state("c_checks", { checks: "paused", checks_why: "used_up" });
+    seq = 0;
+    await state("c_after_checks");
+    expect(cards().textContent).not.toContain("used up");
   });
 
   it("keeps nothing half written for another call or another customer, and all of it while only the file is found", async () => {

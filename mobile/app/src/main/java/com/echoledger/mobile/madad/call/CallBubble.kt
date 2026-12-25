@@ -18,30 +18,36 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import com.echoledger.mobile.madad.CallActions
 import com.echoledger.mobile.madad.CallAround
+import com.echoledger.mobile.madad.CallCommand
 import com.echoledger.mobile.madad.CallFeed
 import com.echoledger.mobile.madad.CallLook
 import com.echoledger.mobile.madad.CallNow
+import com.echoledger.mobile.madad.CallPicker
 import com.echoledger.mobile.madad.CallScreen
 import com.echoledger.mobile.madad.CaptionLines
 import com.echoledger.mobile.madad.CheckCard
 import com.echoledger.mobile.madad.Edge
 import com.echoledger.mobile.madad.Letters
 import com.echoledger.mobile.madad.SignButton
+import com.echoledger.mobile.madad.WithWhom
 import com.echoledger.mobile.madad.Word
+import com.echoledger.mobile.madad.asksWho
 import com.echoledger.mobile.madad.cardText
 import com.echoledger.mobile.madad.keeper.Follower
+import com.echoledger.mobile.madad.noChecksText
 import com.echoledger.mobile.recording.PillEvent
 import com.echoledger.mobile.ui.v2.components.EchoIcons
 import com.echoledger.mobile.ui.v2.components.ShareCapture
@@ -57,7 +63,9 @@ internal class CallBubble(
     val language: () -> String,
     /** A tap that is the recording's, as on the recording controls. */
     val tap: (PillEvent) -> Unit,
-    val mark: () -> Unit
+    val mark: () -> Unit,
+    /** Who the call can be with; null: it is not asked here. */
+    val people: CallPeople? = null
 )
 
 /** What the bubble's window knows. */
@@ -73,7 +81,9 @@ internal class BubbleWindow(
     val stopAgain: Boolean,
     val dragBy: (Float, Float) -> Unit,
     val size: (full: Boolean) -> Unit,
-    val close: () -> Unit
+    val close: () -> Unit,
+    /** Whether somebody can type in it now. Else the keyboard stays with the call's app. */
+    val typing: (Boolean) -> Unit = {}
 )
 
 /** The messages of [call] as the screen has them. It follows for as long as it is drawn. */
@@ -109,11 +119,18 @@ private class Follows(private val call: CheckedCall) {
 
 /** The call in the bubble: small over the call's app, or the whole screen of it. */
 @Composable
-internal fun CallBubbleBody(now: CallNow, bubble: CallBubble, send: CallActions, window: BubbleWindow) {
-    val around = CallAround(window.hidden, ASSISTANT, window.elapsedMs)
+internal fun CallBubbleBody(now: CallNow, bubble: CallBubble, actions: CallActions, window: BubbleWindow) {
+    val people = bubble.people
+    // The record takes a pick only while the call runs.
+    val runs = now.state?.state == "live" || now.state?.state == "paused"
+    val send = remember(actions, people, runs) { actions.asking(people?.takeIf { runs }?.let { it::open }) }
+    val list = people?.now?.collectAsState()?.value
+    val picker = if (people != null && list?.open == true && runs) picker(people, list, now, actions) else null
+    if (people != null) Asked(people, picker != null, runs, window)
+    val around = CallAround(window.hidden, ASSISTANT, window.elapsedMs, person = now.state?.fileId?.let { list?.names?.get(it) })
     if (window.full) {
         Column(Modifier.fillMaxSize().background(CallLook.colors.app.bgCanvas)) {
-            CallScreen(now, around, send, Modifier.weight(1f))
+            CallScreen(now, around, send, Modifier.weight(1f), picker)
             if (window.stopAgain) Warned(CallLook.words.word("phone.stopAgain"))
         }
         return
@@ -121,12 +138,12 @@ internal fun CallBubbleBody(now: CallNow, bubble: CallBubble, send: CallActions,
     val shape = RoundedCornerShape(EchoTokens.Phone.cardRadius)
     val app = CallLook.colors.app
     Column(Modifier.fillMaxWidth().clip(shape).background(app.bgCanvas).shareCaptureBorder(window.hidden, shape)) {
-        BubbleHead(now, window)
-        val noChecks = now.state?.run { state == "live" && checks != "on" } == true
+        BubbleHead(now, around, send, window)
+        val noChecks = now.state?.takeIf { it.state == "live" && it.checks != "on" }
         when {
             now.state?.state == "paused" -> Warned(CallLook.words.word("window.pausedStrip"))
             now.state?.captions == "reconnecting" -> Warned(CallLook.words.word("window.crashed"))
-            noChecks -> Warned(CallLook.words.word("strip.noChecks"))
+            noChecks != null -> Warned(noChecksText(noChecks))
         }
         CaptionLines(now.lines, now.state, Modifier.fillMaxWidth().height(window.captions))
         val name = now.state?.sides?.them?.name
@@ -146,9 +163,35 @@ internal fun CallBubbleBody(now: CallNow, bubble: CallBubble, send: CallActions,
     }
 }
 
+private fun picker(people: CallPeople, list: CallPeople.Now, now: CallNow, actions: CallActions): CallPicker {
+    val pick = { id: String? ->
+        actions.send(CallCommand.pickFile(id))
+        people.close()
+    }
+    return CallPicker(list.people, list.failed, now.state?.fileId, pick, { name -> people.add(name, pick) }, people::again, people::close)
+}
+
+/** The question needs the whole screen and the keyboard. After it the window is as it was. */
+@Composable
+private fun Asked(people: CallPeople, isAsked: Boolean, runs: Boolean, window: BubbleWindow) {
+    var wasSmall by remember { mutableStateOf(false) }
+    LaunchedEffect(isAsked) {
+        if (isAsked) wasSmall = !window.full
+        if (wasSmall) window.size(isAsked)
+    }
+    LaunchedEffect(runs) { if (!runs) people.close() }
+    val types = isAsked && window.full
+    DisposableEffect(types) {
+        if (types) window.typing(true)
+        onDispose { if (types) window.typing(false) }
+    }
+    // The window is closed, or the words of the call are hidden: the names go with them.
+    DisposableEffect(people) { onDispose(people::close) }
+}
+
 /** Who it is, and the ways out. The whole of it moves the window. */
 @Composable
-private fun BubbleHead(now: CallNow, window: BubbleWindow) {
+private fun BubbleHead(now: CallNow, around: CallAround, send: CallActions, window: BubbleWindow) {
     val words = CallLook.words
     val app = CallLook.colors.app
     Row(
@@ -167,8 +210,9 @@ private fun BubbleHead(now: CallNow, window: BubbleWindow) {
     ) {
         val live = now.state?.state == "live"
         Box(Modifier.size(EchoTokens.Component.statusDotSize).background(if (live) app.record else app.textSecondary, CircleShape))
-        val title = now.state?.sides?.them?.name ?: words.word("bar.3")
-        Word(title, EchoTokens.Phone.callStatus, app.textPrimary, Modifier.weight(1f).semantics { heading() }, maxLines = 1)
+        Box(Modifier.weight(1f).asksWho(send), contentAlignment = Alignment.CenterStart) {
+            WithWhom(now.state, around, send, EchoTokens.Phone.callStatus, nobody = "bar.3")
+        }
         // In the call's plain letters, as the name beside it: Nastaliq would need the whole height of the bar.
         val letters = Letters.plain(words.code).of(EchoTokens.Phone.callStatus, words.code)
         window.share?.let {

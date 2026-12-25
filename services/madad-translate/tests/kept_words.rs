@@ -138,13 +138,18 @@ fn a_not_inside_another_word_is_never_lost() {
     assert!(wrong.is_empty(), "{} are wrong\n{}", wrong.len(), wrong.join("\n"));
 }
 
-/// "وموموافق" is "and I don't agree": its "agree" is in the line, so the answer did not make it up.
+/// "ومموافق" is "and I don't agree": its "agree" is in the line, so the answer did not make it up. So is "وموموافق", which
+/// another list knows, and "ومانلغي" is "and we don't cancel".
 #[test]
 fn an_and_in_front_of_such_a_word_takes_nothing_away() {
     let none = NameList::new(&[]);
-    for line in ["السعر غالي وموموافق", "السعر غالي فموموافق"] {
+    for line in ["السعر غالي ومموافق", "السعر غالي فمموافق", "السعر غالي وموموافق", "السعر غالي فموموافق"] {
         assert_eq!(fault(line, None, "The price is high and I don't agree", "ar", "en", &none), None, "{line}");
         assert_eq!(fault(line, None, "The price is high and I agree", "ar", "en", &none), Some("not"), "{line}");
+    }
+    for line in ["نحتاج وقت ومانلغي الطلب", "نحتاج وقت فمانلغي الطلب"] {
+        assert_eq!(suspicion(line, None, "We need time and we don't cancel the order", "ar", "en", &none), None, "{line}");
+        assert_eq!(fault(line, None, "We need time and we cancel the order", "ar", "en", &none), Some("not"), "{line}");
     }
 }
 

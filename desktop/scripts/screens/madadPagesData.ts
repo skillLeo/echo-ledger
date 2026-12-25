@@ -57,7 +57,7 @@ const ASKED: Record<WindowLang, { topic: string; two: [Pair, Pair]; yes: [topic:
   ur: { topic: "ویب سائٹ", two: [["5,000 ریال", "جیمز · 1 دسمبر، منٹ 14:32"], ["4,500 ریال", "جیمز · 15 دسمبر، منٹ 3:10"]], yes: ["پہلی ادائیگی: جیمز نے ہاں کہا۔ کیا یہ درست ہے؟", "50%", "جیمز · 1 دسمبر، منٹ 9:31"], open: "پہلی ادائیگی: 50%۔ جیمز نے ہاں کہا۔ درست ہے؟" },
 };
 
-export type BeforeState = "ready" | "reading" | "nobody" | "no-sound" | "where" | "where-none" | "which" | "confirm";
+export type BeforeState = "ready" | "reading" | "nobody" | "no-sound" | "where" | "where-none" | "which" | "confirm" | "writing" | "no-sentences";
 /** `state`: everything there · the file half read · nobody picked · a microphone without sound · asked where they are, with a guess and
  *  without one · asked which of two prices is right · asked whether a yes is right. */
 export function before(lang: WindowLang, state: BeforeState): BeforeData {
@@ -72,7 +72,7 @@ export function before(lang: WindowLang, state: BeforeState): BeforeData {
     checks: kinds.map((kind, n) => (n === 0 && state === "no-sound" ? { kind, value: w.checks[n], state: "wrong", help: w.noSound } : { kind, value: w.checks[n], state: "ok" })),
     lastAgreed: { id: "a1", text: w.last[0], from: w.last[1] }, open: half ? [] : [...waits.map(({ id, from }) => ({ id, text: asked.open, from })), { id: "o1", text: w.open[0], from: w.open[1] }], confirm: waits,
     which: state === "which" ? [{ id: "website", topic: asked.topic, about: "price", options: asked.two.map(([text, from], n) => ({ id: `f${n}`, text, from })) }] : [],
-    sentences: half ? [] : SENTENCES.map((s, n) => ({ id: `s${n}`, text: { lang: "en", text: s[0] }, meaning: { lang: lang === "ur" ? "ur" : "ar", text: s[mine] } })),
+    sentences: half ? null : state === "writing" ? "writing" : state === "no-sentences" ? [] : SENTENCES.map((s, n) => ({ id: `s${n}`, text: { lang: "en", text: s[0] }, meaning: { lang: lang === "ur" ? "ur" : "ar", text: s[mine] } })),
   };
 }
 export const goal = (lang: WindowLang) => W[lang].goal;

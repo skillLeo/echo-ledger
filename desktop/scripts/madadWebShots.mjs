@@ -37,7 +37,8 @@ const SHOTS = [
   ["cards-web", "board=cards&digits=local", 1116, 900],
   ["cards-row", "board=cards&place=row", 1024, 700],
   ["cards-side", "board=cards&place=side&buttons=1", 418, 860],
-  // The same window with letters at 200%: half as much room.
+  // The same window with letters at 150% and at 200%: less room, and half as much.
+  ["cards-side-150", "board=cards&place=side&buttons=1", 279, 573],
   ["cards-side-200", "board=cards&place=side&buttons=1", 209, 430],
   // The page at the moment of picture 32, in the story of each language.
   ["page-1440", "board=page", 1440, 900],
@@ -63,12 +64,14 @@ function measure() {
   const root = document.scrollingElement;
   if (root.scrollWidth > root.clientWidth) problems.push(`page wider than the window by ${root.scrollWidth - root.clientWidth}`);
   const shortened = [];
+  /** The name of a source that has no room: it stands under its line, which shows one row only. */
+  const gone = (el) => { const lead = el.closest(".mdc-source-lead"); return lead !== null && lead.getBoundingClientRect().top >= lead.parentElement.getBoundingClientRect().bottom - 0.5; };
   for (const card of document.querySelectorAll(".mdc")) {
     const name = `${card.closest("[data-shot]")?.dataset.shot} ${card.className}`;
     const box = card.getBoundingClientRect();
     for (const el of card.querySelectorAll("*")) {
       const b = el.getBoundingClientRect();
-      if (b.width < 1 || b.height < 1 || el.closest("svg") !== null && el.tagName !== "svg") continue;
+      if (b.width < 1 || b.height < 1 || el.closest("svg") !== null && el.tagName !== "svg" || gone(el)) continue;
       if (b.bottom > box.bottom + 0.5 || b.top < box.top - 0.5 || b.left < box.left - 0.5 || b.right > box.right + 0.5) {
         // What a line hides behind its "…" is longer than the line, and that is said below. Above and below nothing may leave.
         let line = el.parentElement;
@@ -92,7 +95,20 @@ function measure() {
         if (lines.size > 1) { problems.push(`${name}: "${word[0]}" in the title is broken into ${lines.size} lines`); break; }
       }
     }
-    // "· page 2" and a minute stand whole: not cut, and not under the button beside them.
+    // A name of which one or two letters are left says nothing: it stands with three or not at all.
+    for (const name_ of card.querySelectorAll(".mdc-source-from")) if (!gone(name_) && name_.scrollWidth > name_.clientWidth + 1 && name_.clientWidth < 2.5 * parseFloat(getComputedStyle(name_).fontSize)) problems.push(`${name}: of "${name_.textContent}" only ${name_.clientWidth} px are left`);
+    // A word that is never cut and has no room at the beginning of a line leaves "…" alone there.
+    for (const word of card.querySelectorAll(".mdc-whole")) {
+      const line = word.closest(".mdc-source-from, .mdc-source-place, .mdc-proof-text > *, .mdc-under, .mdc-line");
+      if (line === null || gone(line) || getComputedStyle(line).textOverflow !== "ellipsis" || line.scrollWidth <= line.clientWidth + 1) continue;
+      const before = document.createRange();
+      before.setStart(line, 0);
+      before.setEndBefore(word);
+      if (before.toString().trim().length < 3 && word.getBoundingClientRect().width > line.clientWidth - parseFloat(getComputedStyle(line).fontSize)) problems.push(`${name}: of "${line.textContent}" only "…" is left`);
+    }
+    // "Say this" stands in one line.
+    for (const title of card.querySelectorAll(".mdc--say:not([data-row]) .mdc-title")) if (title.getBoundingClientRect().height > 1.6 * parseFloat(getComputedStyle(title).lineHeight)) problems.push(`${name}: "${title.textContent}" stands in two lines`);
+    // "page 2" and a minute stand whole: not cut, and not under the button beside them.
     for (const place of card.querySelectorAll(".mdc-source-place")) {
       const b = place.getBoundingClientRect();
       const line = place.closest(".mdc-proof-text").getBoundingClientRect();

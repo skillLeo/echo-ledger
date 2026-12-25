@@ -10,6 +10,7 @@
 //! | A turn that a hand-over from one stream to the next cut in two is one turn | [`seam`] |
 //! | A sentence that both microphone and loudspeaker gave is kept once, on the side it was said | [`echo`], [`turns`], [`levels`] |
 //! | A long line is cut where a person would stop, never inside a price, a date or a name | [`cut`] |
+//! | How a line sounded: good, too quiet, clipped, or with a piece missing | [`line_sound`] |
 //! | Which words are which line, the late translation, a line that is taken back | [`heard`] |
 //! | They go on in another language than the one we think | [`speaks`] |
 //! | All of it for one call | [`FirstEar`] |
@@ -25,6 +26,7 @@ pub mod echo;
 pub mod first_ear;
 pub mod heard;
 pub mod levels;
+pub mod line_sound;
 pub mod protocol;
 pub mod seam;
 pub mod speaks;

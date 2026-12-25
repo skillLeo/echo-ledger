@@ -25,7 +25,7 @@ use Illuminate\Support\Facades\Log;
 use Throwable;
 
 /**
- * Which calls are read for facts, and when. By itself only what is finished from now on: a call or voice note of the
+ * Which calls are read for facts, and when (papers: ReadPapers). By itself only what is finished from now on: a call or voice note of the
  * person's own file, with the AI notes on and in their plan. One call of a file at a time, a minute after its words are
  * there, or when a second engine has heard the unsure ones. Old calls only when the person asks and has seen the price.
  *
@@ -43,7 +43,7 @@ final class ReadForFacts
     public const BUSY_MINUTES = 10;
 
     /** A call that is taken out of the Inbox so soon is a new one; an older one the person asks for. */
-    private const NEW_DAYS = 7;
+    public const NEW_DAYS = 7;
 
     /** So many files the nightly look starts. The next night goes on after the last of them. */
     private const A_NIGHT = 200;
@@ -101,7 +101,7 @@ final class ReadForFacts
     }
 
     /**
-     * One job of the queue: one part of one call, or one look at corrected words; then the next one of this file.
+     * One job of the queue: one part of one call or paper, or one look at corrected words; then the next one of this file.
      *
      * @param  Going|null  $going
      * @param  bool  $look  corrected words only: no call is read before its time because of them
@@ -114,7 +114,15 @@ final class ReadForFacts
             return;
         }
         $door = ProjectFacts::of($clientId, $workspaceId, $userId);
-        $next = $going === null ? $door->nextToRead() : ['recording_id' => $going['taken']['links']['capture_session_id'], 'transcript_id' => $going['taken']['links']['transcript_id'], 'edited' => false];
+        $next = $going === null ? $door->nextToRead() : self::ofPart($going['taken']['links']);
+        if (isset($next['paper_id'])) {
+            $why = $look || ! $this->mayAsk($file, $person) ? 'later' : app(ReadPapers::class)->read($door, $file, $person, $next['paper_id'], $going);
+            // One that costs more than is left stops nothing: the next one may be smaller.
+            in_array($why, ['later', 'key', 'busy'], true) ? null : $this->goOn($door, $file);
+            $why === 'busy' ? self::start($file, self::BUSY_MINUTES * 60) : null;
+
+            return;
+        }
         $session = $next === null ? null : $this->ofFile($file, $next['recording_id']);
         $transcript = $session?->finalTranscript()->first();
         if ($next === null || ($look && ! $next['edited']) || $session === null || $transcript === null || $transcript->id !== $next['transcript_id'] || $transcript->status !== TranscriptStatus::Completed) {
@@ -146,16 +154,34 @@ final class ReadForFacts
                 return;
             }
         }
-        $then = $door->nextToRead();
-        if ($then !== null) {
-            self::start($file, look: $then['edited']);
-        } elseif ($isLater) {
+        if (! $this->goOn($door, $file) && $isLater) {
             self::start($file, self::BUSY_MINUTES * 60, look: true);
         }
     }
 
+    /** The next one of this file, if there is one. */
+    private function goOn(ProjectFacts $door, Client $file): bool
+    {
+        $then = $door->nextToRead();
+        $then === null ? null : self::start($file, look: $then['edited']);
+
+        return $then !== null;
+    }
+
     /**
-     * Once a night: files with a call that still waits, calls of the last days that no job was told about, and those that
+     * What a next part belongs to, as `nextToRead` says it.
+     *
+     * @param  array<string, string>  $links
+     * @return array{recording_id: string, transcript_id: string, edited: false}|array{paper_id: string, edited: false}
+     */
+    private static function ofPart(array $links): array
+    {
+        return isset($links['client_file_id']) ? ['paper_id' => $links['client_file_id'], 'edited' => false]
+            : ['recording_id' => $links['capture_session_id'], 'transcript_id' => $links['transcript_id'], 'edited' => false];
+    }
+
+    /**
+     * Once a night: files with a call or a paper that still waits, calls of the last days that no job was told about, and those that
      * were moved or corrected while nobody had the page.
      */
     public function nightly(): void
@@ -179,10 +205,11 @@ final class ReadForFacts
                 };
             });
         }
+        app(ReadPapers::class)->nightly();
         // In turn: files whose calls cannot be read now (switched off, somebody left) never stand in front of the others.
-        $files = ProjectFacts::whereCallsWait(self::A_NIGHT, $after = (string) Cache::get(self::LAST_FILE, ''));
+        $files = ProjectFacts::whereSourcesWait(self::A_NIGHT, $after = (string) Cache::get(self::LAST_FILE, ''));
         if ($after !== '' && count($files) < self::A_NIGHT) {
-            $files = [...$files, ...ProjectFacts::whereCallsWait(self::A_NIGHT - count($files))];
+            $files = [...$files, ...ProjectFacts::whereSourcesWait(self::A_NIGHT - count($files))];
         }
         foreach ($files as $n => $file) {
             ReadForFactsJob::dispatch($file['client'], $file['workspace'], $file['user'])->delay(now()->addSeconds($n));
@@ -191,33 +218,43 @@ final class ReadForFacts
     }
 
     /**
-     * What it costs to read the calls of a file that nobody read: asked before anything is paid.
+     * What it costs to read the calls of a file that nobody read, or only its [$newest] ones: asked before anything is paid.
      *
      * @return array{calls: int, minutes: int, usd: float}
      */
-    public function priceOf(Client $file): array
+    public function priceOf(Client $file, ?int $newest = null): array
     {
-        $calls = $this->door($file)->unreadCalls();
-        $usd = array_sum(array_map(static fn (array $call): float => max(self::USD_A_QUESTION, $call['ms'] / 3_600_000 * self::USD_AN_HOUR), $calls));
-
-        return ['calls' => count($calls), 'minutes' => (int) ceil(array_sum(array_column($calls, 'ms')) / 60_000), 'usd' => ceil(round($usd * 100, 6)) / 100];
+        return self::priceFor(array_column(array_slice($this->door($file)->unreadCalls(), 0, $newest), 'ms'));
     }
 
     /**
-     * The person asks for the old calls of their file, for the sum they saw: the newest first, one after the other.
+     * @param  list<int>  $ms  how long each call is
+     * @return array{calls: int, minutes: int, usd: float}
+     */
+    public static function priceFor(array $ms): array
+    {
+        $usd = array_sum(array_map(static fn (int $one): float => max(self::USD_A_QUESTION, $one / 3_600_000 * self::USD_AN_HOUR), $ms));
+
+        return ['calls' => count($ms), 'minutes' => (int) ceil(array_sum($ms) / 60_000), 'usd' => ceil(round($usd * 100, 6)) / 100];
+    }
+
+    /**
+     * The person asks for the old calls of their file, or its [$newest] ones, for the sum they saw: the newest first, one
+     * after the other.
      *
      * @return int|null how many wait now; null when it costs more by now than [$seenUsd]: show the new sum
      */
-    public function readOld(Client $file, User $person, float $seenUsd): ?int
+    public function readOld(Client $file, User $person, float $seenUsd, ?int $newest = null): ?int
     {
         if ((int) $file->user_id !== (int) $person->id || ! $this->flags->active(InterfaceFlags::MD_PEOPLE, $person, (int) $file->workspace_id) || ! $this->mayAsk($file, $person)) {
             return 0;
         }
-        if ($this->priceOf($file)['usd'] > $seenUsd) {
+        $door = $this->door($file);
+        $calls = array_slice($door->unreadCalls(), 0, $newest);
+        if (self::priceFor(array_column($calls, 'ms'))['usd'] > $seenUsd) {
             return null;
         }
-        $door = $this->door($file);
-        $waiting = count(array_filter($door->unreadCalls(), static function (array $call) use ($door): bool {
+        $waiting = count(array_filter($calls, static function (array $call) use ($door): bool {
             unset($call['ms']);
 
             return $door->waits($call, reason: 'asked', again: true);
@@ -229,12 +266,15 @@ final class ReadForFacts
         return $waiting;
     }
 
-    /** The person says which of the two voices of a recording is theirs. False: there is nothing to say about this one. */
-    public function iAm(CaptureSession $session, string $label): bool
+    /**
+     * The person says which of the two voices of a recording is theirs. False: there is nothing to say about this one, or it
+     * was read already and would be read, and paid, once [$again].
+     */
+    public function iAm(CaptureSession $session, string $label, bool $again = true): bool
     {
         $file = $this->workspace->projectOf($session);
         $transcript = $session->finalTranscript()->first();
-        if ($file === null || $transcript === null || ! in_array($label, CallReader::voices($transcript->segments ?? []), true) || ! $this->door($file)->iAm($session->id, $transcript->id, $label)) {
+        if ($file === null || $transcript === null || ! in_array($label, CallReader::voices($transcript->segments ?? []), true) || ! $this->door($file)->iAm($session->id, $transcript->id, $label, $again)) {
             return false;
         }
         self::start($file);
@@ -293,7 +333,7 @@ final class ReadForFacts
     }
 
     /** As the call notes: the file has them on, and the plan of its person has them. */
-    private function mayAsk(Client $file, User $person): bool
+    public function mayAsk(Client $file, User $person): bool
     {
         return $file->ai_notes && $this->records($person, (int) $file->workspace_id) && $this->plans->allows((int) $file->workspace_id, 'ai_notes', (int) $person->id);
     }
@@ -320,13 +360,13 @@ final class ReadForFacts
         return ProjectFacts::of($file->id, (int) $file->workspace_id, (int) $file->user_id);
     }
 
-    private static function start(Client $file, int $seconds = 0, bool $look = false): void
+    public static function start(Client $file, int $seconds = 0, bool $look = false): void
     {
         ReadForFactsJob::dispatch($file->id, (int) $file->workspace_id, (int) $file->user_id, null, $look)->delay($seconds === 0 ? null : now()->addSeconds($seconds));
     }
 
     /** Something can read, and somebody has the page: while nobody has, a transcript costs not one question more. */
-    private static function isOpen(): bool
+    public static function isOpen(): bool
     {
         if (config('madad.open') !== true || ! app()->bound(FactModel::class)) {
             return false;

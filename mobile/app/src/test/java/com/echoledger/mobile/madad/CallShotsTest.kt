@@ -42,12 +42,15 @@ class CallShotsTest {
         val language: String,
         val dark: Boolean = true,
         val scale: Float = 1f,
-        val used: Boolean = false
+        val used: Boolean = false,
+        val checksUsed: Boolean = false
     ) {
-        /** [used]: with suggested answers that are used up. */
+        /** [used]: with suggested answers that are used up, [checksUsed]: with checks that are. */
         fun call(): CallNow {
-            val call = SavedCall.at(language, ms)
-            return if (used) call.copy(state = call.state?.copy(sentences = "off", sentencesWhy = "used_up")) else call
+            var call = SavedCall.at(language, ms)
+            if (used) call = call.copy(state = call.state?.copy(sentences = "off", sentencesWhy = "used_up"))
+            if (checksUsed) call = call.copy(state = call.state?.copy(checks = "paused", checksWhy = "used_up"))
+            return call
         }
     }
 
@@ -76,7 +79,8 @@ class CallShotsTest {
     }
 
     private val nothing = {}
-    private val everything = CallActions({}, nothing, nothing, nothing, nothing, nothing, nothing, nothing, nothing, hear = {})
+    private val everything =
+        CallActions({}, nothing, nothing, nothing, nothing, nothing, nothing, nothing, nothing, sendCard = {}, hear = {})
 
     private val four = SavedCall.run { listOf("before" to BEFORE, "talk" to TALK, "price" to PRICE, "agreed" to AGREED) }
 
@@ -117,5 +121,13 @@ class CallShotsTest {
             val on = "narrow-$name"
             listOf(1f, 1.5f, 2f).map { Shot(on, ms, "ur", scale = it, used = true) } + Shot(on, ms, "en", used = true)
         }
+    )
+
+    @Test
+    @Config(qualifiers = "w360dp-h740dp-xhdpi")
+    fun `checks that are used up, and with them the suggested answers`() = take(
+        listOf("ur", "ar", "en").map { Shot("narrow-checks-used-up", SavedCall.TALK, it, checksUsed = true) } +
+            Shot("narrow-checks-used-up", SavedCall.TALK, "ur", dark = false, scale = 2f, checksUsed = true) +
+            Shot("narrow-both-used-up", SavedCall.TALK, "ur", used = true, checksUsed = true)
     )
 }

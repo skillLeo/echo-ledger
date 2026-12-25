@@ -107,6 +107,16 @@ pub enum Relay {
     Away,
     /// It is there again but does not know this call: every open doubt ends at once.
     New,
+    /// Like `Away`, and our user is told why: the checks of this call are used up. It ends with `On` or `New`, not with `Away`.
+    #[serde(rename = "used_up")]
+    UsedUp,
+}
+
+impl Relay {
+    /// Nobody checks a line now.
+    pub fn is_away(self) -> bool {
+        matches!(self, Relay::Away | Relay::UsedUp)
+    }
 }
 
 #[derive(Clone, Copy, Serialize, Deserialize)]

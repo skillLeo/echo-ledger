@@ -43,7 +43,9 @@ export const BRIEF_FIELDS: readonly [keyof BriefSections, string][] = [
 /** Memory grouped as on the phone: decisions, open questions, changes, scope. */
 export const MEMORY_GROUPS: readonly [MemoryKind, string][] = [["decision", "Decisions"], ["question", "Open questions"], ["change", "Changes"], ["scope", "Scope"]];
 /** File types a workspace takes (the server refuses the rest). */
-export const CLIENT_FILE_TYPES = ["pdf", "docx", "txt", "md"] as const;
+export const CLIENT_FILE_TYPES = ["pdf", "docx", "xlsx", "txt", "md", "jpg", "jpeg", "png", "webp"] as const;
+/** The ones of them that are photos of a paper. */
+export const PHOTO_TYPES: readonly string[] = ["jpg", "jpeg", "png", "webp"];
 
 const money = (usd: number) => `$${(Number.isFinite(usd) ? usd : 0).toFixed(2)}`;
 /** "AI this month: $0.42 of $5.00 · this project $0.12", in the window's language or `lang` (this page passes "en"). */
@@ -64,7 +66,7 @@ const sizeOf = (bytes: number | null): string => (bytes ? fileSize(bytes) : "");
 function fileKind(file: ClientFile): string {
   if (file.instructions) return "Pasted instructions";
   const ext = fileExtension(file.name);
-  return ext === "pdf" ? "PDF" : ext === "docx" ? "Word" : ext === "md" ? "Markdown" : ext === "txt" ? "Text" : ext.toUpperCase();
+  return ext === "pdf" ? "PDF" : ext === "docx" ? "Word" : ext === "xlsx" ? "Excel" : PHOTO_TYPES.includes(ext) ? "Photo" : ext === "md" ? "Markdown" : ext === "txt" ? "Text" : ext.toUpperCase();
 }
 
 export function ClientWorkspace({ client, projects = [client], items, notify, onOpenRecording, onClientChanged, onOpenProject, menu = [], actions = null, onMoveRecordings, rules = null, aiNotesInPlan = true }: {
@@ -679,7 +681,7 @@ function Files({ ws, clientId, notify, onChange }: { ws: Workspace; clientId: st
 
   const upload = async (paths: string[]) => {
     const wanted = paths.filter((p) => (CLIENT_FILE_TYPES as readonly string[]).includes(fileExtension(p)));
-    if (wanted.length < paths.length) notify("Only PDF, Word (.docx), text and Markdown files can be added.", wanted.length === 0, NO_TARGET);
+    if (wanted.length < paths.length) notify("Only PDF, Word (.docx), Excel (.xlsx), text and Markdown files and photos can be added.", wanted.length === 0, NO_TARGET);
     for (const path of wanted) {
       setUploading((list) => [...list, path]);
       try {
@@ -741,7 +743,7 @@ function Files({ ws, clientId, notify, onChange }: { ws: Workspace; clientId: st
     <>
       <div className={`file-drop ${over ? "over" : ""}`} data-testid="file-drop">
         <ImportIcon size={26} />
-        <span>Drop PDF, Word, text or Markdown files here. EchoLedger reads them for the brief and for Ask.</span>
+        <span>Drop PDF, Word, Excel, text or Markdown files or photos here. EchoLedger reads them for the brief and for Ask.</span>
         <div className="row">
           <button type="button" className="btn primary" onClick={() => void pick()}><PlusIcon size={16} />Add files</button>
           <button type="button" className="btn" aria-expanded={pasting} onClick={() => setPasting(!pasting)}>Paste instructions</button>

@@ -40,7 +40,7 @@ pub mod speaks;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use madad_record::output::Message;
 use madad_record::record::Captions;
@@ -50,7 +50,9 @@ use tokio::sync::mpsc::UnboundedReceiver;
 
 use crate::audio::RecordingMode;
 use crate::audio::sleep::{SleepClock, SystemClock};
+use crate::audio::types::Channel as Side;
 use crate::detect::classify::SourceApp;
+use crate::error::{AppError, AppResult};
 use crate::hearing::app::App;
 use crate::stt::heard::ears;
 use crate::stt::one_stream::{Feature, Shown};
@@ -258,11 +260,7 @@ fn captions(shown: Shown) -> Captions {
 }
 
 fn time() -> Time {
-    let read = SystemClock.read();
-    Time {
-        steady_ms: read.awake_ns.saturating_add(read.asleep_ns) / 1_000_000,
-        at: Instant::now(),
-    }
+    Time::of(SystemClock.read())
 }
 
 fn wall() -> String {
@@ -348,6 +346,84 @@ pub fn madad_command(command: UserCommand) {
     if let (Some(runs), Some(order)) = (&*runs(), order_of(command)) {
         runs.door.put(order);
     }
+}
+
+/// One of the two voices of a call, as the window names them.
+#[derive(Clone, Copy, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Voice {
+    Me,
+    Them,
+}
+
+/// Which voices the person switched off in the call that runs: they are recorded, and neither written nor checked.
+#[derive(Debug, Default, PartialEq, Eq, serde::Serialize)]
+pub struct VoicesOff {
+    me: bool,
+    them: bool,
+}
+
+/// "Your voice" and "Their voice" in the bottom bar. Without a `voice` it only says how it is. The switch belongs to the
+/// recording that runs: the next one starts with both voices.
+#[tauri::command]
+pub fn madad_voice(window: WebviewWindow, voice: Option<Voice>, off: bool) -> AppResult<VoicesOff> {
+    after::asks(&window)?;
+    let calls = runs().as_ref().map(|runs| runs.calls.clone());
+    if let Some(voice) = voice {
+        let side = match voice {
+            Voice::Me => Side::Mic,
+            Voice::Them => Side::System,
+        };
+        if !calls.as_ref().is_some_and(|calls| calls.mute(side, off)) {
+            return Err(AppError::msg("No recording is running."));
+        }
+        if side == Side::System {
+            *theirs_off() = recording_now(window.app_handle()).filter(|_| off);
+        }
+    }
+    let off = calls.map_or([false; 2], |calls| calls.muted());
+    Ok(VoicesOff { me: off[Side::Mic.index()], them: off[Side::System.index()] })
+}
+
+/// The recording in which "Their voice" is off. It stands beside [`RUNS`]: with the window's switch gone in the middle of a
+/// call nobody turned the voice on again.
+static THEIRS_OFF: Mutex<Option<String>> = Mutex::new(None);
+
+fn theirs_off() -> MutexGuard<'static, Option<String>> {
+    THEIRS_OFF.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+fn recording_now(app: &AppHandle) -> Option<String> {
+    app.try_state::<crate::AppState>()?.capture.info().map(|info| info.client_ref)
+}
+
+/// Whether "Their voice" is off in the recording that runs, from the press on until it is on again or the recording is over.
+/// Whatever else hears them on this computer asks here before anything leaves.
+pub fn their_voice_off(app: &AppHandle) -> bool {
+    let off = theirs_off().clone();
+    is_off(off, || recording_now(app))
+}
+
+/// Off in one recording is not off in the next (pure).
+fn is_off(off: Option<String>, now: impl FnOnce() -> Option<String>) -> bool {
+    off.is_some_and(|off| now() == Some(off))
+}
+
+/// "Captions" in the bottom bar. The recording goes on either way, and captions that gave up connect again.
+#[tauri::command]
+pub async fn madad_captions(window: WebviewWindow, on: bool) -> AppResult<()> {
+    after::asks(&window)?;
+    let app = window.app_handle();
+    if !on {
+        crate::actions::stop_captions(app);
+        // Said at once, not with the next second of the recording.
+        crate::actions::emit_recording_state(app);
+    } else if app.state::<crate::AppState>().stream.captions_on() {
+        crate::actions::retry_captions(app);
+    } else {
+        crate::actions::start_captions(app).await?;
+    }
+    Ok(())
 }
 
 /// Who the call `call` is with, picked in the app itself ([`after`]): the command a page would send.

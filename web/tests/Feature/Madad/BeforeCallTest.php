@@ -62,6 +62,7 @@ it('shows what was agreed last and what is open, each with where it was said', f
                 'by' => 'me', 'value' => ['kind' => 'percent', 'value' => 50], 'at' => '2026-12-08T10:06:10+03:00',
                 'proof' => [$line('second', 370_000, 'me', 'Fifty percent before we start.', '2026-12-08T10:06:10+03:00')]],
         ],
+        'sentences' => ['state' => 'none', 'items' => []],
     ]);
 });
 
@@ -168,7 +169,7 @@ it('says how much of the file is read, and nothing more of a file nobody read', 
 
     $empty = Client::factory()->create(['user_id' => $story['user']->id, 'name' => 'New Person']);
     beforeAsk($story, $empty->id)->assertOk()->assertExactJson(['file' => ['id' => $empty->id, 'name' => 'New Person', 'kind' => null], 'where' => null, 'where_guess' => null, 'where_ask' => true, 'read' => ['done' => 0, 'of' => 0],
-        'counts' => ['calls' => 0, 'voice_notes' => 0, 'documents' => 0, 'knows' => 0, 'agreed' => 0, 'open' => 0, 'last_call_at' => null], 'last_agreed' => null, 'which' => null, 'open' => []]);
+        'counts' => ['calls' => 0, 'voice_notes' => 0, 'documents' => 0, 'knows' => 0, 'agreed' => 0, 'open' => 0, 'last_call_at' => null], 'last_agreed' => null, 'which' => null, 'open' => [], 'sentences' => ['state' => 'none', 'items' => []]]);
 });
 
 it('shows nothing of a private rule, also not that there is one', function () {

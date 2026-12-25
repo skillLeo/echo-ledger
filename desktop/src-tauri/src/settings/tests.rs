@@ -48,6 +48,7 @@ fn customised() -> Settings {
         after_call: AfterCall::Ask,
         after_call_notice: true,
         ask_when: crate::settings::AskWhen::Start,
+        call_window_opens: crate::settings::CallWindowOpens::WithFile,
         card_hint_seen: true,
         card_streak: Some(crate::after_call::CardStreak { choice: crate::after_call::CallChoice::Audio, count: 2 }),
         always_offered: true,
@@ -212,6 +213,16 @@ fn defaults_are_what_a_missing_or_empty_object_deserialises_to() {
     );
 }
 
+#[test]
+fn the_call_window_stays_for_every_call_unless_the_person_chose_otherwise() {
+    use crate::settings::CallWindowOpens::{Always, Never, WithFile};
+    assert_eq!(Settings::default().call_window_opens, Always);
+    for (choice, wire, without, with) in [(Always, "always", true, true), (WithFile, "with_file", false, true), (Never, "never", false, false)] {
+        assert_eq!((choice.stays(false), choice.stays(true)), (without, with), "{wire}");
+        assert_eq!(Settings::from_value(json!({ "callWindowOpens": wire })).call_window_opens, choice);
+    }
+}
+
 // ---- Wire format -----------------------------------------------------------------------------------------------
 
 #[test]
@@ -245,6 +256,7 @@ fn keys_are_camel_case_and_shortcut_names_snake_case() {
             "autostart",
             "browserAutomation",
             "browserAutomationAsked",
+            "callWindowOpens",
             "captionLines",
             "captionOffset",
             "captionPlace",

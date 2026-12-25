@@ -1017,12 +1017,12 @@ impl LiveCaptions {
     /// the capture has for it: those of its stream before, or new ones from `at_ms` on.
     fn kept_call(&self, app: &AppHandle, spec: &mut RunSpec, recording: &str, at_ms: u64) -> Option<[UnboundedSender<Vec<u8>>; 2]> {
         let mut call = self.kept.lock().unwrap_or_else(|p| p.into_inner());
-        if spec.heard.is_none() {
+        let Some(heard) = &spec.heard else {
             *call = None;
             return None;
-        }
+        };
         if call.as_ref().is_none_or(|call| call.kept.recording() != recording) {
-            let kept = Arc::new(kept::Kept::new(recording, at_ms));
+            let kept = Arc::new(kept::Kept::new(recording, at_ms).measured_by(heard.sounds().clone()));
             let inputs = [Channel::Mic, Channel::System].map(|channel| {
                 let app = app.clone();
                 kept.feed(channel, move || app.state::<crate::AppState>().stream.call_wants())
@@ -1522,7 +1522,7 @@ mod tests {
             "grants": [{"channel": "client", "transport": "websocket", "protocol": "assemblyai_v3", "ws_url": "wss://example.test/ws"}]
         }))
         .unwrap();
-        let on = |channels: &[Channel]| Granted { provider: token.provider.clone(), grants: grants_on(token.grants.clone(), channels), grant_id: token.grant_id.clone(), sign_in: crate::owner::SignIn::default() };
+        let on = |channels: &[Channel]| Granted { provider: token.provider.clone(), grants: grants_on(token.grants.clone(), channels), grant_id: token.grant_id.clone(), sign_in: crate::owner::SignIn::default(), translated: false };
         let call = on(&[Channel::Mic, Channel::System]);
         assert_eq!((call.grants.len(), call.grants[0].0, unusable(&call)), (1, Channel::System, None), "a call hears the client");
 

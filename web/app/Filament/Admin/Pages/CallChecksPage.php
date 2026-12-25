@@ -48,7 +48,7 @@ class CallChecksPage extends Page implements HasTable
 
     public function getSubheading(): string
     {
-        return 'The last '.config('madad.MM-07a.weeks').' weeks, counts only: no words, no names, no calls. A check that is proven to be wrong more than 1 time in 20 goes off by itself for new people; who had it keeps it. For that it must be called wrong in '.config('madad.MM-07a.calls_wrong').' calls, and of one person only one call a week counts.';
+        return 'The last '.config('madad.MM-07a.weeks').' weeks, counts only: no words, no names, no calls. A check that is proven to be wrong more than 1 time in 20 goes off by itself for new people; who had it keeps it. For that it must be called wrong in '.config('madad.MM-07a.calls_wrong').' calls, and of one person only one call a week counts. What people say after they tried a sentence stands apart and switches nothing off.';
     }
 
     public function content(Schema $schema): Schema
@@ -60,6 +60,7 @@ class CallChecksPage extends Page implements HasTable
 
                 return $held === [] ? 'No number was held back before the checks.' : 'Numbers held back before any check looked at them, most often: '.implode(', ', $held).'.';
             }),
+            Text::make(fn (): string => 'Sentences people tried where nothing would show: '.(self::tried(app(CheckSwitches::class)->triedInSilence()) ?? 'nobody said how good that was').'.'),
         ]);
     }
 
@@ -77,6 +78,8 @@ class CallChecksPage extends Page implements HasTable
                 TextColumn::make('range')->label('Wrong, 95% sure')->alignEnd()
                     ->state(fn (array $record): string => $record['range'] === null ? '—' : number_format($record['range'][0], 1).' to '.number_format($record['range'][1], 1).'%'),
                 TextColumn::make('held')->label('Held back most by')->listWithLineBreaks()->placeholder('—'),
+                TextColumn::make('tried')->label('When tried')->placeholder('—')
+                    ->state(fn (array $record): ?string => self::tried($record['tried'])),
                 TextColumn::make('state')->label('State')->badge()
                     ->state(fn (array $record): string => match ($record['by']) {
                         CheckSwitches::BY_HAND => 'Off for everybody', CheckSwitches::BY_RULE => 'Off for new people', default => 'On',
@@ -116,5 +119,11 @@ class CallChecksPage extends Page implements HasTable
                         Notification::make()->title("\"{$record['name']}\" is on again")->success()->send();
                     }),
             ]);
+    }
+
+    /** @param  array{good: int, wrong: int}|null  $said */
+    private static function tried(?array $said): ?string
+    {
+        return $said === null ? null : number_format($said['good']).' good, '.number_format($said['wrong']).' corrected';
     }
 }

@@ -56,8 +56,8 @@ pub(super) enum Full {
     Relay,
 }
 
-/// Counts the bytes of sound that are held: for one call, with the count for all calls behind it. It knows numbers only;
-/// the sound itself is nowhere but in its call.
+/// Counts the bytes that are held, of sound and of lines: for one call, with the count for all calls behind it. It knows
+/// numbers only; the sound itself is nowhere but in its call.
 #[derive(Debug)]
 pub(super) struct Meter {
     held: AtomicUsize,
@@ -149,6 +149,17 @@ impl Hold {
         Ok(())
     }
 
+    pub(super) fn bytes(&self) -> usize {
+        self.bytes
+    }
+
+    /// From now on it is `bytes`. When so many do not fit, it stays as it was.
+    pub(super) fn set(&mut self, bytes: usize) -> Result<(), Full> {
+        self.grow(bytes.saturating_sub(self.bytes))?;
+        self.shrink_to(bytes);
+        Ok(())
+    }
+
     /// Some of it is gone: `bytes` are left.
     pub(super) fn shrink_to(&mut self, bytes: usize) {
         self.meter.give_back(self.bytes.saturating_sub(bytes));
@@ -205,6 +216,12 @@ mod tests {
         first.shrink_to(10);
         assert_eq!((one.held(), all.held()), (10, 50));
         assert!(all.has_room());
+        first.set(30).unwrap();
+        assert_eq!((one.held(), all.held()), (30, 70));
+        assert_eq!(first.set(61), Err(Full::Relay));
+        assert_eq!((one.held(), all.held()), (30, 70), "it stays as it was");
+        first.set(5).unwrap();
+        assert_eq!((one.held(), all.held()), (5, 45));
         drop((first, second));
         assert_eq!((one.held(), two.held(), all.held()), (0, 0, 0));
     }

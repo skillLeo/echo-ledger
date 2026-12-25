@@ -4,6 +4,7 @@ import com.echoledger.mobile.net.ApiException
 import com.echoledger.mobile.net.NotPairedException
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CompletableDeferred
 import mockwebserver3.MockWebServer
 import okhttp3.OkHttpClient
 import okhttp3.tls.HandshakeCertificates
@@ -170,6 +171,45 @@ class CallRelayTest {
     }
 
     @Test
+    fun `the whole call for a web page goes behind all sound and every other text`() {
+        relay.saysReady = false
+        val call = call()
+        waitFor("the connection") { relay.connections.size == 1 }
+        call.speak(0, 1_000)
+        repeat(3) { talk.parts.addLast("""{"type":"part$it"}""") }
+        repeat(3) { talk.waiting.addLast("""{"type":"text$it"}""") }
+        relay.connections[0].socket!!.send(PretendRelay.READY)
+        waitFor("all of it") { relay.connections[0].came.size == 27 }
+
+        val came = relay.connections[0].came.toList()
+        assertEquals(both(0, 1_000), came.filter { '@' in it })
+        assertEquals(listOf("part0", "part1", "part2"), came.takeLast(3))
+    }
+
+    /** 60 parts of 64 KB on a line that takes nothing: were they all in its queue, the next sentence would wait behind them. */
+    @Test
+    fun `one part of the whole call is on its way at a time, and none after the end`() {
+        val call = call(quick.copy(pingMs = 600_000))
+        connected(1)
+        relay.freeze()
+        val part = """{"type":"part","is":"${"x".repeat(60_000)}"}"""
+        repeat(60) { talk.parts.addLast(part) }
+        call.wake()
+        // The system takes some of them (its buffers here and on the other side), then the line is full.
+        var left = 0
+        waitFor("a full line") {
+            val before = left
+            left = talk.parts.size
+            Thread.sleep(300)
+            left < 60 && left == before
+        }
+        assertTrue("$left still wait here", left > 30)
+        call.stop()
+        assertEquals(CallEnd.Stopped, end())
+        assertEquals("the call is over, and its pages with it", left, talk.parts.size)
+    }
+
+    @Test
     fun `the sound from before a pause goes before the word of it`() {
         val call = call()
         connected(1)
@@ -325,6 +365,69 @@ class CallRelayTest {
     }
 
     @Test
+    fun `when something else has to stand in the ticket the next one comes at once, over the open connection`() {
+        val call = call()
+        val first = connected(1)
+        waitFor("ready") { CallNews.Ready in news }
+        assertEquals(1, asked.get())
+        call.wantsAnother()
+        waitFor("the next ticket") { "ticket" in first.came }
+        assertEquals(listOf("t2"), talk.tickets.toList())
+        assertEquals(1, relay.connections.size)
+        Thread.sleep(200)
+        assertEquals("once", 2, asked.get())
+    }
+
+    @Test
+    fun `what is wanted while a ticket is on its way stands in the one after it`() {
+        val gate = CompletableDeferred<Unit>()
+        val call = call { n ->
+            if (n == 2) gate.await()
+            ticket(n)
+        }
+        val first = connected(1)
+        waitFor("ready") { CallNews.Ready in news }
+        call.wantsAnother()
+        waitFor("the second question") { asked.get() == 2 }
+        call.wantsAnother()
+        gate.complete(Unit)
+        waitFor("the third ticket") { first.came.count { it == "ticket" } == 2 }
+        assertEquals(listOf("t2", "t3"), talk.tickets.toList())
+        assertEquals(3, asked.get())
+    }
+
+    @Test
+    fun `what is wanted before the relay is there is not lost`() {
+        val gate = CompletableDeferred<Unit>()
+        val call = call { n ->
+            if (n == 1) gate.await()
+            ticket(n)
+        }
+        waitFor("the first question") { asked.get() == 1 }
+        call.wantsAnother()
+        gate.complete(Unit)
+        waitFor("the ticket after it") { talk.tickets.toList() == listOf("t2") }
+        assertEquals(1, relay.connections.size)
+    }
+
+    @Test
+    fun `a no to that leaves the ticket that is still good, and the checks go on`() {
+        val call = call { if (it == 2) TicketAnswer.Never else ticket(it) }
+        val first = connected(1)
+        waitFor("ready") { CallNews.Ready in news }
+        call.wantsAnother()
+        waitFor("the no") { asked.get() == 2 }
+        Thread.sleep(200)
+        assertEquals("nobody asks again and again", 2, asked.get())
+        assertEquals(null, ended())
+        call.speak(0, 1_000)
+        waitFor("its sound") { "them@900" in first.came }
+        // The next pick is a new question.
+        call.wantsAnother()
+        waitFor("the next ticket") { talk.tickets.toList() == listOf("t3") }
+    }
+
+    @Test
     fun `another network opens a new connection at once, also in a long pause between two tries`() {
         val call = call(quick.copy(backoffMs = listOf(600_000)))
         connected(1)
@@ -356,11 +459,13 @@ class CallRelayTest {
         relay.cut()
         waitFor("the loss") { talk.losses == 2 }
         // The wait for the next try is counted from a moment after the loss was told.
+        // Between two steps the new connection has time to be let in: asleep meanwhile it would be cut off as lost again.
         waitFor("the next try") {
             slept += 600_000
+            Thread.sleep(500)
             relay.connections.size >= 3
         }
-        connected(3)
+        connected(relay.connections.size)
     }
 
     @Test
@@ -527,8 +632,8 @@ class CallRelayTest {
         var wanted = false
         var session: String? = null
         val fetched = CopyOnWriteArrayList<String>()
-        val tickets = ServerTickets({ wanted }, { session }, { emptyList() }) {
-            fetched += it
+        val tickets = ServerTickets({ wanted }, { session }, { emptyList() }) { id, _ ->
+            fetched += id
             CallTicketAnswer(relay.url, "t1", "2030-01-01T00:15:00+00:00") to 1_893_456_000_000
         }
         call { tickets.ask() }

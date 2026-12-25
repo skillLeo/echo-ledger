@@ -628,22 +628,28 @@ final class WordText
     }
 
     /** The lists, down to their levels. With anything in them this class does not know, no label is only a label. */
-    private function numbering(XMLReader $xml): void
+    private function numbering(XMLReader $xml, string $in = ''): void
     {
         foreach ($this->children($xml, true) as $name) {
             if (! in_array($name, self::LISTS, true) || $name === 'startOverride' && (int) ($this->values($xml)['val'] ?? 0) > self::FIRST) {
                 $this->plainNumbers = false;
             } elseif ($name === 'lvl') {
-                $this->level($xml);
+                $this->level($xml, $in === 'abstractNum');
             } elseif ($name === 'abstractNum' || $name === 'num' || $name === 'lvlOverride') {
-                $this->numbering($xml);
+                $this->numbering($xml, $name);
             }
         }
     }
 
-    /** "1." and a dot say nothing. "Not:" does, and a 1 right before 5,000 makes 15,000 of it. */
-    private function level(XMLReader $xml): void
+    /**
+     * "1." and a dot say nothing. "Not:" does, and a 1 right before 5,000 makes 15,000 of it. LibreOffice writes a list that
+     * counts with nothing into each of its files ("%1" and "none"): that shows nothing at all. [$isOwn]: the level stands in
+     * its list and not in a change of one, which can be the change of another level.
+     */
+    private function level(XMLReader $xml, bool $isOwn): void
     {
+        $at = $this->values($xml)['ilvl'] ?? '';
+        $own = $isOwn && preg_match('/^[0-8]$/D', $at) === 1 ? '%'.((int) $at + 1) : null;
         $said = $par = $run = [];
         $isKnown = true;
         foreach ($this->children($xml, true) as $name) {
@@ -656,6 +662,9 @@ final class WordText
             }
         }
         $text = $said['lvlText']['val'] ?? '';
+        if ($text === $own && ($said['numFmt']['val'] ?? '') === 'none' && ! isset($said['isLgl'])) {
+            $text = '';
+        }
         $isPlain = in_array($text, self::DOTS, true) || self::isSignDot($text, $run['rFonts'] ?? [])
             || preg_match(self::COUNTED, $text) === 1 && in_array($said['numFmt']['val'] ?? 'decimal', self::COUNTS, true) && (int) ($said['start']['val'] ?? 0) <= self::FIRST;
         $isApart = match ($said['suff']['val'] ?? 'tab') {

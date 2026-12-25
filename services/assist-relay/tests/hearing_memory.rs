@@ -18,7 +18,7 @@ use assist_relay::hearing::ears::{Ask, Ears, Listening};
 use assist_relay::hearing::lines::Answer;
 use common::{SECRET, claims, receive, sign};
 use futures_util::stream;
-use hearing::{SECOND, heard_again, number, relay, result, second_ear, signed, ticket};
+use hearing::{ALL, LINE, SECOND, heard_again, number, relay, result, second_ear, signed, ticket};
 use madad_sound::Side;
 use serde_json::{Value, json};
 use tokio::sync::Mutex;
@@ -26,9 +26,6 @@ use tokio::time::sleep;
 
 /// What the memory may grow by, however long it goes on.
 const MORE: f64 = 1.03;
-/// And the bytes one finished line may take for as long as its call goes on: the checks look back at every line of the call
-/// (`madad-checks`, up to 20 MB for one call). A short line takes about 2,400. Its sound, two seconds of it 64,000, has to go.
-const LINE: f64 = 2_600.0;
 /// The memory of this process is measured too: one test at a time.
 static ALONE: Mutex<()> = Mutex::const_new(());
 
@@ -57,19 +54,48 @@ impl Ears for Forgets {
     }
 }
 
+/// Without the parts that keep the text of a line, nothing of it stays: not its sound, and no word.
 #[tokio::test(start_paused = true)]
-async fn a_call_of_three_hours_needs_the_memory_of_ten_minutes_and_of_its_lines() {
-    const MINUTE: u64 = 60;
+async fn a_call_of_three_hours_needs_the_memory_of_ten_minutes() {
     let _alone = ALONE.lock().await;
+    let (_, early, late, _) = three_hours(&["ear2"]).await;
+    assert!(late <= early * MORE, "it grows: {early:.1} to {late:.1} MB");
+}
+
+#[tokio::test(start_paused = true)]
+async fn with_every_part_on_only_the_text_of_the_lines_is_added() {
+    let _alone = ALONE.lock().await;
+    let (lines, early, late, counted) = three_hours(&ALL).await;
+    // The checks look back at every line of the call (`madad-checks`): a short one takes about 2,400 bytes for as long as
+    // the call goes on, and counts for more. Its sound, two seconds of it 64,000, has to go.
+    let bytes = lines * LINE;
+    let kept = bytes as f64 / 1_048_576.0;
+    assert!(
+        late <= early * MORE + kept,
+        "it grows: {early:.1} to {late:.1} MB, and its {lines} lines may take {kept:.1}"
+    );
+    // So the ceiling of the relay sees all that grows.
+    assert!(
+        counted >= bytes / 10 * 9,
+        "the relay counts {counted} more bytes, and its lines take {bytes}"
+    );
+}
+
+/// How many lines were finished in a call of three hours with these rights, its memory after ten minutes and at its end, and
+/// how many bytes the relay itself counted more in that time.
+async fn three_hours(rights: &[&str]) -> (usize, f64, f64, usize) {
+    const MINUTE: u64 = 60;
     let mut relay = relay();
     relay.calls = Calls::new(relay.config.clone(), "echoledger", Arc::new(Forgets));
 
     let mut claims = ticket("user-1", "ws-1", "c-1");
+    claims.rights = Some(rights.iter().map(|right| (*right).to_owned()).collect());
     let mut app = relay.live(&claims).await;
     let (mut asked, mut heard, mut too_old) = (0, 0, 0);
     let mut lines = 0;
     let mut gone = String::new();
     let (mut early, mut late) = (0.0, 0.0);
+    let (mut held_early, mut held_late) = (usize::MAX, 0);
     for second in 0..180 * MINUTE {
         let now_ms = second * 1_000;
         for side in [Side::Me, Side::Them] {
@@ -126,25 +152,27 @@ async fn a_call_of_three_hours_needs_the_memory_of_ten_minutes_and_of_its_lines(
         // The highest of five minutes, because one alone jumps.
         if second % 15 == 0 {
             match second / MINUTE {
-                5..10 => early = memory_mb(std::process::id()).max(early),
-                175.. => late = memory_mb(std::process::id()).max(late),
+                5..10 => {
+                    early = memory_mb(std::process::id()).max(early);
+                    held_early = relay.held().min(held_early);
+                }
+                175.. => {
+                    late = memory_mb(std::process::id()).max(late);
+                    held_late = relay.held().max(held_late);
+                }
                 _ => {}
             }
         }
     }
     println!(
-        "one call: {early:.1} MB after 10 minutes, {late:.1} MB after 3 hours; {lines} lines finished, {asked} asked, {heard} heard again, {too_old} too old"
+        "one call, {rights:?}: {early:.1} MB after 10 minutes, {late:.1} MB after 3 hours; {lines} lines finished, {asked} asked, {heard} heard again, {too_old} too old"
     );
     assert_eq!(
         (heard + too_old, too_old),
         (asked, 18),
         "every line has its answer"
     );
-    let kept = f64::from(lines) * LINE / 1_048_576.0;
-    assert!(
-        late <= early * MORE + kept,
-        "it grows: {early:.1} to {late:.1} MB, and its lines may take {kept:.1}"
-    );
+    (lines, early, late, held_late.saturating_sub(held_early))
 }
 
 /// The relay's program.

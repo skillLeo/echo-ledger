@@ -3,8 +3,9 @@
 mod cases;
 mod talk;
 
-use madad_checks::{Checks, Look};
-use serde_json::Value;
+use madad_checks::{Checks, Look, without_the_rule};
+use madad_record::record::Card;
+use serde_json::{Value, json};
 use talk::{asked, call, give_pack, line, state};
 
 const PAGE: &str = include_str!("../../../docs/MADAD_PACK.md");
@@ -19,6 +20,9 @@ fn the_example_of_the_page_gives_the_card_of_the_page() {
     give_pack(&mut checks, &pack);
     let (step, _) = checks.line(&line("them-5", 250_000, "So it’s four thousand for everything, the website and the app, right?"));
     let out = talk::json(checks.look(&asked(step), Look::new(look)));
-    let cards: Vec<String> = out.iter().filter_map(|out| Some(&out.get("card")?["item"])).filter(|card| cases::is_of_a_deal(card)).map(cases::describe).collect();
-    assert_eq!(cards, ["1 website: 5000 SAR > 4000 SAR for website + mobile-app"]);
+    let cards: Vec<&Value> = out.iter().filter_map(|out| Some(&out.get("card")?["item"])).collect();
+    // The page's file has a rule for the website too, and one number has one card: that of the rule, with the agreed price in it.
+    assert_eq!(cards.iter().map(|card| (&card["check"], &card["vars"]["limit"]["value"])).collect::<Vec<_>>(), [(&json!(6), &json!(4_321))]);
+    let price = without_the_rule(&serde_json::from_value::<Card>(cards[0].clone()).expect("a card")).expect("it names the agreed price");
+    assert_eq!(cases::describe(&serde_json::to_value(price).expect("it can be sent")), "1 website: 5000 SAR > 4000 SAR for website + mobile-app");
 }

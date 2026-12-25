@@ -4,7 +4,6 @@ import "./pages.css";
 
 export { After, AfterGone, type AfterProps } from "./After";
 export { Before, type BeforeProps } from "./Before";
-export { CaptionsOff } from "./CaptionsOff";
 export { FilePicker, type FilePickerProps } from "./FilePicker";
 export { AfterOf, type AfterNow } from "./afterLive";
 export { LiveBefore } from "./live";

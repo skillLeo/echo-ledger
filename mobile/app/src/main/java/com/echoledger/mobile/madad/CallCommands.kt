@@ -1,6 +1,7 @@
 package com.echoledger.mobile.madad
 
 import androidx.compose.runtime.Immutable
+import com.echoledger.mobile.madad.agreed.CardNow
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -25,13 +26,22 @@ internal data class CallCommand(val name: String, val data: JsonObject = JsonObj
         val I_SAID_IT = CallCommand("agreed.i_said_it")
         val THEY_SAID_YES = CallCommand("agreed.they_said_yes")
         val STOP_READING = CallCommand("agreed.stop")
-        val SEND_CARD = CallCommand("agreed.send_card")
 
         fun closeCard(id: String) = about("card.close", id, key = "card_id")
+
+        /** What our user says to a warning. Both are counted, and a check that is wrong too often goes off by itself. */
+        fun notImportant(id: String) = about("card.not_important", id, key = "card_id")
+        fun wrong(id: String) = about("card.wrong", id, key = "card_id")
         fun another(id: String) = about("say.another", id)
         fun closeSay(id: String) = about("say.close", id)
-        fun ask(text: String) = about("say.ask", text, key = "text")
+
+        /** Without words: any good answer to the other side's newest line. */
+        val ASK = about("say.ask", "", key = "text")
+
         fun level(level: String) = about("level.set", level, key = "level")
+
+        /** Whose file is read during the call; null: nobody's. */
+        fun pickFile(id: String?) = CallCommand("file.pick", JsonObject(mapOf("file_id" to JsonPrimitive(id))))
 
         /** [reading]: its place in the fact's list of what was heard. */
         fun pick(why: Why, reading: Int) = CallCommand(
@@ -63,6 +73,15 @@ internal class CallActions(
     val resume: (() -> Unit)? = null,
     val stop: (() -> Unit)? = null,
     val openAndCall: (() -> Unit)? = null,
+    /** Opens the card for the other side. The person sends it, nothing goes out by itself. */
+    val sendCard: (() -> Unit)? = null,
+    /** How that card stands: why it cannot go yet, and what came back from the client's page. */
+    val card: CardNow? = null,
     /** Plays the moment a proof stands on, only into the person's own ear. */
-    val hear: ((Proof) -> Unit)? = null
-)
+    val hear: ((Proof) -> Unit)? = null,
+    /** Asks who the call is with. */
+    val person: (() -> Unit)? = null
+) {
+    /** The same, and [person] asks who the call is with. */
+    fun asking(person: (() -> Unit)?) = CallActions(send, back, adjust, languages, mark, pause, resume, stop, openAndCall, hear, person)
+}

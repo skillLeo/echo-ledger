@@ -829,6 +829,7 @@ async fn app_of(relay: &Listening) -> App<tokio_tungstenite::MaybeTlsStream<TcpS
         call: "c_1".into(),
         seq: 0,
         at_ms: 0,
+        file: Vec::new(),
     };
     assert_eq!(app.next().await["type"], "ready");
     app.state("live", "on").await;

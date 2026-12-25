@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 use chrono::Utc;
 use desktop_lib::assist::client::RelayGrant;
 use desktop_lib::audio::recorder::{CheckSink, Piece};
+use desktop_lib::audio::sleep::{Reading, SleepClock};
 use desktop_lib::audio::types::Channel;
 use desktop_lib::hearing::sender::{Next, NoTicket, Policy, Sound, Talk};
 use desktop_lib::madad::call::{Calls, Here, Person};
@@ -102,11 +103,13 @@ impl Line {
     }
 }
 
+/// Says something on the newest connection, or ends it with a code (0: without a word).
+type Say = Arc<Mutex<Option<UnboundedSender<Result<Value, u16>>>>>;
+
 struct Relay {
     url: String,
     lines: Arc<Mutex<Vec<Line>>>,
-    /// Says something on the newest connection, or ends it with a code (0: without a word).
-    say: Arc<Mutex<Option<UnboundedSender<Result<Value, u16>>>>>,
+    say: Say,
     /// It is there: `false` refuses every new connection.
     is_there: Arc<AtomicBool>,
     refused: Arc<AtomicU64>,
@@ -169,7 +172,7 @@ impl Relay {
     }
 }
 
-async fn serve(tcp: tokio::net::TcpStream, lines: Arc<Mutex<Vec<Line>>>, say: Arc<Mutex<Option<UnboundedSender<Result<Value, u16>>>>>, ready: Value) {
+async fn serve(tcp: tokio::net::TcpStream, lines: Arc<Mutex<Vec<Line>>>, say: Say, ready: Value) {
     let mut ticket = String::new();
     // The handshake callback's type is tungstenite's own.
     #[allow(clippy::result_large_err)]
@@ -248,6 +251,8 @@ struct App {
     asked: Mutex<Vec<String>>,
     people: Mutex<Vec<Person>>,
     sinks: Mutex<[Option<CheckSink>; 2]>,
+    /// The sides whose place in the live captions is silence.
+    quiet: Mutex<[bool; 2]>,
     /// What the live engine was told, call by call.
     translated: Mutex<Vec<Option<String>>>,
     /// Everything this module did to the app.
@@ -265,6 +270,7 @@ impl App {
             asked: Mutex::default(),
             people: Mutex::default(),
             sinks: Mutex::default(),
+            quiet: Mutex::default(),
             translated: Mutex::default(),
             touched: AtomicU64::new(0),
             heard: relay.lines.clone(),
@@ -333,6 +339,12 @@ impl Here for App {
         }
     }
 
+    fn quiet(&self, recording: &str, side: Channel, quiet: bool) {
+        if lock(&self.recording).as_deref() == Some(recording) {
+            lock(&self.quiet)[side.index()] = quiet;
+        }
+    }
+
     fn translate(&self, recording: Option<&str>) {
         self.touched.fetch_add(1, Ordering::SeqCst);
         lock(&self.translated).push(recording.map(str::to_string));
@@ -392,7 +404,6 @@ struct Stage {
     calls: Arc<Calls>,
     door: Door,
     window: Window,
-    base: Instant,
     ms: Arc<AtomicU64>,
     ear_line: AtomicU64,
 }
@@ -414,16 +425,16 @@ impl Stage {
     /// The links of the calls go through `change` first.
     fn with(app: &Arc<App>, policy: Policy, change: impl FnOnce(Links) -> Links) -> Self {
         let calls = Calls::looking_every(app.clone(), tokio::runtime::Handle::current(), policy, Duration::from_millis(100));
-        let (base, ms) = (Instant::now(), Arc::new(AtomicU64::new(1_000_000)));
+        let ms = Arc::new(AtomicU64::new(1_000_000));
         let clock = {
             let ms = ms.clone();
-            move || time(base, ms.load(Ordering::SeqCst))
+            move || time(ms.load(Ordering::SeqCst))
         };
         let door = desk::start(Desk::new(change(calls.links()), Box::new(|| None), || "2026-12-25T11:00:00.000+03:00".into()), clock).unwrap();
         calls.joined(door.clone());
         let window = Window::default();
         door.put(Order::Follow { label: "call".into(), from: None, lines: None, reader: Box::new(window.clone()) });
-        Self { app: app.clone(), calls, door, window, base, ms, ear_line: AtomicU64::new(0) }
+        Self { app: app.clone(), calls, door, window, ms, ear_line: AtomicU64::new(0) }
     }
 
     /// The app says how the recording is, `elapsed_ms` into it.
@@ -443,7 +454,7 @@ impl Stage {
     }
 
     fn time(&self) -> Time {
-        time(self.base, self.ms.load(Ordering::SeqCst))
+        time(self.ms.load(Ordering::SeqCst))
     }
 
     fn passes(&self, ms: u64) {
@@ -472,8 +483,8 @@ impl Stage {
     }
 }
 
-fn time(base: Instant, ms: u64) -> Time {
-    Time { steady_ms: ms, at: base + Duration::from_millis(ms) }
+fn time(ms: u64) -> Time {
+    Time::of(Reading { awake_ns: ms * 1_000_000, asleep_ns: 0 })
 }
 
 /// The other engine heard `text`, and is as sure as the first one of every fact.
@@ -1116,7 +1127,8 @@ async fn a_second_link_for_the_same_recording_keeps_a_muted_side_and_a_pause() {
     let links = calls.links();
     let give = |link: &mut Box<dyn Link>, call: &str, moment: &str| link.give(Now { steady_ms: 0, rec_ms: 500 }, &state(call, moment, "on"));
     // Muted before there is any link.
-    calls.mute(Channel::Mic, true);
+    assert!(calls.mute(Channel::Mic, true));
+    assert_eq!((calls.muted(), *lock(&app.quiet)), ([true, false], [true, false]), "the live captions do not get it either");
     let mut first = links(&"c_1".into());
     assert_eq!((app.hears(Channel::Mic), app.hears(Channel::System)), (false, true));
     until("the first", || give(&mut first, "c_1", "live") && !relay.line().messages.is_empty()).await;
@@ -1130,6 +1142,7 @@ async fn a_second_link_for_the_same_recording_keeps_a_muted_side_and_a_pause() {
     calls.mute(Channel::Mic, false);
     assert!(app.hears(Channel::Mic));
     calls.mute(Channel::System, true);
+    assert_eq!((calls.muted(), *lock(&app.quiet)), ([false, true], [false, true]));
     // The next link comes while the recording is paused: no sound goes, though pieces lie there.
     let mut third = links(&"c_3".into());
     assert_eq!((app.hears(Channel::Mic), app.hears(Channel::System)), (true, false));
@@ -1141,6 +1154,10 @@ async fn a_second_link_for_the_same_recording_keeps_a_muted_side_and_a_pause() {
     *lock(&app.recording) = Some("rec-2".into());
     let _fourth = links(&"c_4".into());
     assert_eq!((app.hears(Channel::Mic), app.hears(Channel::System)), (true, true));
+    assert_eq!(calls.muted(), [false, false]);
+    // Without a recording there is nothing to mute, and whoever pressed hears that.
+    *lock(&app.recording) = None;
+    assert!(!calls.mute(Channel::Mic, true) && calls.muted() == [false, false]);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -1182,6 +1199,7 @@ fn told(orders: &door::Orders) -> Vec<Value> {
                 FromRelay::Is(There::On) => json!("on"),
                 FromRelay::Is(There::Away) => json!("away"),
                 FromRelay::Is(There::New) => json!("new"),
+                FromRelay::Is(There::UsedUp) => json!("used_up"),
                 FromRelay::Result(text) => serde_json::from_str(&text).unwrap(),
                 FromRelay::Whole => json!("whole"),
             })
@@ -1199,6 +1217,29 @@ const READY: &str = r#"{"type":"ready","call":"c_1","resumed":false,"rights":["e
 /// Every `ready` also says that sentences can be written, unless it says that nobody can.
 fn answers_come() -> Value {
     json!({"in": "sentences", "data": {"state": "on"}})
+}
+
+/// What the way itself says to the relay has a place in the recording, which a sleep does not move.
+#[test]
+fn after_a_sleep_the_names_and_the_ticket_stand_where_the_recording_is() {
+    /// The computer's clocks: seconds awake, and seconds asleep.
+    #[derive(Clone, Default)]
+    struct Hand(Arc<Mutex<(u64, u64)>>);
+    impl SleepClock for Hand {
+        fn read(&self) -> Reading {
+            let (awake, asleep) = *lock(&self.0);
+            Reading { awake_ns: awake * 1_000_000_000, asleep_ns: asleep * 1_000_000_000 }
+        }
+    }
+    let (clocks, (way, _orders)) = (Hand::default(), way());
+    let way = way.with_sleep_clock(Box::new(clocks.clone()));
+    way.ready(READY);
+    way.give(at(10_000), &state("c_1", "live", "on"));
+    *lock(&clocks.0) = (2, 60);
+    way.names(vec![Name { id: "n1".into(), kind: None, forms: vec!["Rafid".into()] }]);
+    way.ticket("t2");
+    let said: Vec<Value> = taken(&way).iter().skip(1).map(|text| json!([text["type"], text["at_ms"]])).collect();
+    assert_eq!(said, [json!(["names", 12_000]), json!(["ticket", 12_000])]);
 }
 
 #[test]

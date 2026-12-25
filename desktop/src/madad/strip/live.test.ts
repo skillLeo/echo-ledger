@@ -21,6 +21,7 @@ const say = { id: "say-3", purpose: "reply", why: { line_id: "them-7" } } as Say
 /** Every button pressed once, as far as it can be. */
 const press = (actions: StripActions) => {
   actions.onNotImportant?.(card);
+  actions.onWrong?.(card);
   actions.onPick?.(card.why, 1);
   actions.onDay?.(card, "2027-01-14");
   actions.onAnother?.(say);
@@ -39,6 +40,7 @@ describe("a press", () => {
     levelOf(live(), send)!("every_line");
     expect(told.map(({ command, data }) => [command, data])).toEqual([
       ["card.not_important", { card_id: "card-3" }],
+      ["card.wrong", { card_id: "card-3" }],
       ["fact.pick", { line_id: "them-7", fact_id: "them-7/f3", reading: 1 }],
       ["card.day", { card_id: "card-3", date: "2027-01-14" }],
       ["say.another", { id: "say-3" }],
@@ -83,7 +85,7 @@ describe("a press", () => {
 
 describe("what can be done", () => {
   const send = (() => "k-1") as unknown as Send;
-  const OWN = ["onCopy", "onNotImportant", "onPick"];
+  const OWN = ["onCopy", "onNotImportant", "onPick", "onWrong"];
   const ALL = [...OWN, "onAnother", "onAsk", "onDay", "onMissed"].sort();
 
   it("is what the core or the relay can answer now; a sound and an opened proof are never commands", () => {

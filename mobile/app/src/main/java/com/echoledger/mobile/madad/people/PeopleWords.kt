@@ -113,6 +113,9 @@ internal class PeopleWords(val language: String, private val res: Resources, pri
     /** "James" of "James · Harbor Foods", kept in its own direction inside a sentence. */
     fun short(name: String): String = own(name.substringBefore(" · ").trim().ifEmpty { name })
 
+    /** [text] for a part of the app that draws it as it comes, such as a button: prices and Latin names keep their places. */
+    fun drawn(text: String): String = drawnRow(text, rtl).text
+
     /** The forms Arabic's numbers ask for. */
     private fun form(n: Int): String = when {
         n == 0 -> "zero"

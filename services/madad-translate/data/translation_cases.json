@@ -303,7 +303,7 @@
   {"id": "G07-1", "lang": "ar", "to": "ur", "source": "الخصم عشرين بالمية فقط", "translation": "ڈسکاؤنٹ صرف 20 فیصد ہے", "doubts": []},
   {"id": "G07-2", "lang": "ar", "to": "ur", "source": "الخصم عشرين بالمية فقط", "translation": "ڈسکاؤنٹ 20 فیصد ہے", "doubts": [], "check": "only"},
   {"id": "G08-1", "lang": "ar", "to": "ur", "source": "اتفقنا، نبدأ الأحد", "translation": "طے ہو گیا، اتوار سے شروع کرتے ہیں", "doubts": []},
-  {"id": "G08-2", "lang": "ar", "to": "ur", "source": "اتفقنا، نبدأ الأحد", "translation": "ٹھیک ہے، اتوار کو شروع کرتے ہیں", "doubts": []},
+  {"id": "G08-2", "lang": "ar", "to": "ur", "source": "اتفقنا، نبدأ الأحد", "translation": "ٹھیک ہے، اتوار کو شروع کرتے ہیں", "doubts": [], "check": "agreed"},
   {"id": "G08-3", "lang": "ar", "to": "ur", "source": "اتفقنا، نبدأ الأحد", "translation": "دیکھتے ہیں، اتوار سے شروع کرتے ہیں", "doubts": [], "check": "agreed"},
   {"id": "G09-1", "lang": "ar", "to": "ur", "source": "الاشتراك ألف درهم بالشهر", "translation": "سبسکرپشن ماہانہ ایک ہزار درہم ہے", "doubts": []},
   {"id": "G09-2", "lang": "ar", "to": "ur", "source": "الاشتراك ألف درهم بالشهر", "translation": "سبسکرپشن سالانہ ایک ہزار درہم ہے", "doubts": [["per", "month", "year"]]},

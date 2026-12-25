@@ -83,6 +83,7 @@ import com.echoledger.mobile.ui.design.SegmentedControl
 import com.echoledger.mobile.ui.design.SkeletonRow
 import com.echoledger.mobile.ui.design.Spinner
 import com.echoledger.mobile.ui.design.TextButton
+import com.echoledger.mobile.ui.v2.assistant.Attachments
 import java.time.LocalDate
 import java.util.Locale
 import kotlinx.coroutines.delay
@@ -90,12 +91,21 @@ import kotlinx.coroutines.launch
 
 /** The words and small rules of a client workspace (since 1.4). */
 object ClientFiles {
-    /** The type a picked file is sent as: PDF, Word, text or Markdown (the server says no to anything else). */
+    private const val XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+    /** What the file picker offers: PDF, Word, Excel, text, Markdown and photos of papers, the server's own list. */
+    val TYPES = Attachments.TYPES + XLSX
+
+    /** The type a picked file is sent as, by its name first (the server says no to anything it cannot read). */
     fun mime(mime: String, name: String): String = when (name.substringAfterLast('.', "").lowercase()) {
         "pdf" -> "application/pdf"
         "docx" -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        "xlsx" -> XLSX
         "md", "markdown" -> "text/markdown"
         "txt" -> "text/plain"
+        "jpg", "jpeg" -> "image/jpeg"
+        "png" -> "image/png"
+        "webp" -> "image/webp"
         else -> mime
     }
 
@@ -639,20 +649,13 @@ private fun FilesTab(vm: MainViewModel, client: ClientDto, w: WorkspaceDto, onCh
     }
     Column(Modifier.padding(horizontal = Space.screen), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
         Text(
-            "PDF, Word, text and Markdown files and pasted instructions go into the brief and into Ask. They're stored encrypted in your account.",
+            "PDF, Word, Excel, text and Markdown files, photos of papers and pasted instructions go into the brief and into Ask. They're stored encrypted in your account.",
             style = type.labelM,
             color = c.textMuted
         )
         Row(horizontalArrangement = Arrangement.spacedBy(Space.s2)) {
             EchoButton(if (busy) "Adding…" else "Add files", {
-                pick.launch(
-                    arrayOf(
-                        "application/pdf",
-                        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-                        "text/plain",
-                        "text/markdown"
-                    )
-                )
+                pick.launch(ClientFiles.TYPES.toTypedArray())
             }, enabled = !busy, loading = busy)
             EchoButton("Paste instructions", { pasting = true }, kind = ButtonKind.Secondary)
         }

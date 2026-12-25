@@ -178,6 +178,28 @@ describe("Voice notes & dictation v2", () => {
 });
 
 describe("Captions v2", () => {
+  it("offers the choice for which calls the call window stays, only with the call window, and Reset puts it back", async () => {
+    const page = (on: boolean) => render(<div className="el-root"><SettingsPagesV2 section={{ id: "captions", seq: 1 }} onHome={vi.fn()} run={run} onUnpaired={vi.fn()}
+      status={makeStatus({ platform: "macos" })} available={(entry) => !entry.requires?.mdWindow || on} /></div>);
+    const without = page(false);
+    await act(flushAsync);
+    expect(screen.queryByText("Open the call window")).toBeNull();
+    without.unmount();
+
+    page(true);
+    await act(flushAsync);
+    expect(screen.getByText("It always opens to ask if everybody said yes. Then it stays, or a small bar takes its place.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("combobox", { name: /^Open the call window/ }));
+    expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["For every call", "Only for calls with a person or project", "Never"]);
+    fireEvent.click(screen.getByRole("option", { name: "Only for calls with a person or project" }));
+    await act(flushAsync);
+    expect(patches()).toEqual([{ callWindowOpens: "with_file" }]);
+    answerConfirm().mockReturnValue(true);
+    fireEvent.click(screen.getByRole("button", { name: "Reset to defaults" }));
+    await act(flushAsync);
+    expect(patches().at(-1)).toEqual({ captionsOnRecord: true, callWindowOpens: "always" });
+  });
+
   it("live captions while recording; Style saves each change with the rest of the style", async () => {
     await show("captions");
     fireEvent.click(screen.getByRole("switch", { name: "Live captions while recording" }));

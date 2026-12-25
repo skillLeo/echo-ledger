@@ -16,7 +16,7 @@ use crate::{Encoder, Format, PACKET_MS, PACKET_SAMPLES, SAMPLES_PER_MS, Side, So
 pub const KEEP_PACKETS: usize = 5_000 / PACKET_MS as usize;
 /// Silence shorter than this is the recorder's correction of the device's clock (it corrects by 5 ms at a time); from
 /// here on, 10 ms, it is a packet that never came.
-const CLOCK_STEP: u64 = 10 * SAMPLES_PER_MS as u64;
+pub(crate) const CLOCK_STEP: u64 = 10 * SAMPLES_PER_MS as u64;
 
 /// Sound of one side as the recorder just wrote it into the side's file. It has no `Debug`: one debug line would put pieces
 /// of a call into a log.

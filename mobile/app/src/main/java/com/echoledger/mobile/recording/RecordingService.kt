@@ -49,18 +49,24 @@ import com.echoledger.mobile.data.OpenSessionRequest
 import com.echoledger.mobile.data.SegmentDto
 import com.echoledger.mobile.data.SttTokenResponse
 import com.echoledger.mobile.data.UsageReport
+import com.echoledger.mobile.madad.CallPerson
 import com.echoledger.mobile.madad.call.AppCall
 import com.echoledger.mobile.madad.call.AppHost
 import com.echoledger.mobile.madad.call.CallBubble
 import com.echoledger.mobile.madad.call.CallChecks
 import com.echoledger.mobile.madad.call.CallOwner
+import com.echoledger.mobile.madad.call.CallPeople
+import com.echoledger.mobile.madad.call.CallUnlock
+import com.echoledger.mobile.madad.call.PeopleHost
 import com.echoledger.mobile.madad.ear.EarSide
 import com.echoledger.mobile.madad.ear.EarTickets
 import com.echoledger.mobile.madad.keeper.Recorded
+import com.echoledger.mobile.net.ApiClient
 import com.echoledger.mobile.net.CallEndWorker
 import com.echoledger.mobile.net.CaptionTokens
 import com.echoledger.mobile.net.DiscardWorker
 import com.echoledger.mobile.net.LiveUsage
+import com.echoledger.mobile.net.NotPairedException
 import com.echoledger.mobile.net.SttCapacity
 import com.echoledger.mobile.net.SttEvent
 import com.echoledger.mobile.net.SttStreamer
@@ -72,7 +78,9 @@ import com.echoledger.mobile.overlay.CaptionFeed
 import com.echoledger.mobile.overlay.CaptionLine
 import com.echoledger.mobile.overlay.CaptionPanel
 import com.echoledger.mobile.overlay.ControlPill
+import com.echoledger.mobile.ui.Method
 import com.echoledger.mobile.ui.formatDuration
+import com.echoledger.mobile.ui.lockAvailability
 import com.echoledger.mobile.widget.WidgetStateStore
 import java.time.Instant
 import java.util.UUID
@@ -311,6 +319,9 @@ class RecordingService : LifecycleService() {
 
     /** The checks of the calls (madad). Null until a call begins while the call window is switched on. */
     @Volatile private var checks: CallChecks<CheckedRecording>? = null
+
+    /** Who the call of this recording can be with. It outlives the bubble, so a picked name is known when it opens again. */
+    private var callPeople: CallPeople? = null
 
     // The helper's thread reads it too.
     @Volatile private var capture: Capture? = null
@@ -2238,20 +2249,43 @@ class RecordingService : LifecycleService() {
     /** Asked once, as the helper is asked to record: the switch holds for the whole recording. */
     private fun expectChecks(session: Capture) {
         val calls = checks ?: CallChecks<CheckedRecording>(
-            parts = { host -> AppCall(applicationContext, host, graph.liveUsage, { wsClient }, graph.scope) },
+            parts = { host -> AppCall(applicationContext, host, graph.liveUsage, { wsClient }, graph.scope, graph.recordings.lines) },
             oneLess = { main.post { settle() } }
         ).also { made ->
             checks = made
             forgetChecks = made::forget
         }
-        calls.expects(CheckedRecording(session))
+        val checked = CheckedRecording(session)
+        calls.expects(checked)
+        session.pickedFile = { calls.pickedFor(session.id) }
+        callPeople?.close()
+        callPeople = CallPeople(AskedPeople(session, checked::api), graph.scope)
+    }
+
+    /** What the question who the call is with needs: the app lock, and our user's own files. */
+    private inner class AskedPeople(private val session: Capture, private val api: suspend () -> ApiClient?) : PeopleHost {
+        override suspend fun unlocked(): Boolean {
+            if (!graph.settings.current().appLockEnabled) return true
+            // The phone has no lock any more: then the app has none to open either.
+            if (lockAvailability(this@RecordingService).method == Method.None) return true
+            return CallUnlock.ask(this@RecordingService)
+        }
+
+        override suspend fun everybody() = client().clients().data.filter { it.archivedAt == null }.map { CallPerson(it.id, it.name) }
+
+        override suspend fun maybe() = client().callWho(session.who, session.sourceApp)
+
+        override suspend fun add(name: String) = client().createClient(name).let { CallPerson(it.id, it.name) }
+
+        private suspend fun client() = api() ?: throw NotPairedException()
     }
 
     private fun callBubble(calls: CallChecks<*>) = CallBubble(
         calls.shown,
         language = { readIn() },
         tap = ::onPillEvent,
-        mark = { capture?.let { mark(it, null) } }
+        mark = { capture?.let { mark(it, null) } },
+        people = callPeople
     )
 
     /** The language our user reads: the app's. */
@@ -2588,6 +2622,8 @@ class RecordingService : LifecycleService() {
         hideControls(keepPill)
         finalizing++
         val endedMs = System.currentTimeMillis()
+        // Now: the call is forgotten once the next one is over too.
+        val pickedFile = session.pickedFile()
         CallNotices.onNotice = null
         val isCall = session.fromCall || fromCall
         // After each call (since 2.0.5): the pill's choice, the setting, or quiet hours decide what the call becomes.
@@ -2617,6 +2653,7 @@ class RecordingService : LifecycleService() {
                     id = session.id,
                     sourceApp = session.sourceApp,
                     clientId = session.clientId,
+                    pickedFile = pickedFile,
                     startedAt = session.startedAt.plusMillis(gate?.keptFromMs ?: 0).toString(),
                     endedAt = Instant.now().toString(),
                     durationMs = durationMs,
@@ -2910,6 +2947,9 @@ class RecordingService : LifecycleService() {
         /** Stop and delete counts down to its delete; true to the end when the recording ends meanwhile. */
         @Volatile var deleting = false
 
+        /** Whose file our user picked for the call; null: nobody's. */
+        @Volatile var pickedFile: () -> String? = { null }
+
         /** A voice note, not a call. */
         val voiceNote: Boolean get() = sourceApp == SourceApp.VOICE_NOTE.wire && !fromCall
 
@@ -3127,7 +3167,8 @@ class RecordingService : LifecycleService() {
                 warning = warning,
                 who = who,
                 owner = UnfinishedRecordings.account(settings),
-                deleting = deleting
+                deleting = deleting,
+                pickedFile = pickedFile()
             )
         }
 

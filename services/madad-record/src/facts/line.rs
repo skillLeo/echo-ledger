@@ -3,9 +3,10 @@
 
 use madad_core::names::NameList;
 
-use super::read::{Piece, Span, overlap, spellings};
+use super::read::{Look, Piece, Span, look, overlap, spellings};
 use super::say;
 use super::text::Text;
+use super::translate::Spoken;
 use super::{HeardLine, ears, value};
 use crate::input::HeardWord;
 use crate::record::{Ear, Fact, Place, Range, Reading, Shown, State};
@@ -19,9 +20,14 @@ pub(super) struct Screen {
 
 impl Screen {
     pub fn new(heard: &Text, names: &NameList) -> Self {
+        Screen::with(heard, spellings(heard.raw, heard.lang, names))
+    }
+
+    /// With the names that a [`Look`] at the text has found.
+    fn with(heard: &Text, spellings: Vec<(Span, String)>) -> Self {
         let mut text = String::with_capacity(heard.raw.len());
         let (mut changes, mut at) = (Vec::new(), 0);
-        for (span, words) in spellings(heard.raw, heard.lang, names) {
+        for (span, words) in spellings {
             text.push_str(&heard.slice((at, span.0)));
             text.push_str(&words);
             changes.push((span, heard.place(span), words.encode_utf16().count()));
@@ -170,11 +176,11 @@ pub(super) fn wait_for_partners(facts: &mut [Fact]) {
     }
 }
 
-/// See [`super::finished`].
-pub(super) fn finished(line: &HeardLine, names: &NameList) -> (Shown, Vec<Fact>) {
+/// See [`super::finished_and_read`].
+pub(super) fn finished(line: &HeardLine, names: &NameList) -> (Shown, Vec<Fact>, Spoken) {
     let text = Text::new(line.text, line.lang);
-    let pieces = super::read::read(&text, names);
-    let screen = Screen::new(&text, names);
+    let Look { pieces, soft, spellings } = look(&text, names);
+    let screen = Screen::with(&text, spellings);
     let sounds = Sounds::new(&text, line.words, line.start_ms, line.end_ms);
     let mut facts: Vec<Fact> = Vec::with_capacity(pieces.len());
     for (k, piece) in pieces.iter().enumerate() {
@@ -184,7 +190,7 @@ pub(super) fn finished(line: &HeardLine, names: &NameList) -> (Shown, Vec<Fact>)
         one.range = piece.range.map(|(other, end)| Range { with: format!("#{other}"), end });
         facts.push(one);
     }
-    (screen.shown(Ear::Ear1), facts)
+    (screen.shown(Ear::Ear1), facts, Spoken::known(line.text, line.lang, soft, pieces))
 }
 
 /// See [`super::alone`].

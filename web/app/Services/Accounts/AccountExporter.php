@@ -43,6 +43,7 @@ use App\Services\Library\SavedViews;
 use App\Services\Lists\LabelLists;
 use App\Services\Madad\CallLines;
 use App\Services\Madad\KnownForExport;
+use App\Services\Madad\Pack\Sentences;
 use App\Services\Madad\Where;
 use App\Services\Screens\ScreenStore;
 use App\Services\SettingsRepository;
@@ -336,7 +337,7 @@ final class AccountExporter
             foreach ($known['files'] as $name => $rows) {
                 $this->addText($files[] = "{$folder}/{$name}", (string) json_encode($rows, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION | JSON_INVALID_UTF8_SUBSTITUTE));
             }
-            $entries[] = ['id' => $project->id, 'name' => $project->name, 'parent_id' => $project->parent_id, 'where' => Where::of($project), 'folder' => $folder, 'files' => $files]
+            $entries[] = ['id' => $project->id, 'name' => $project->name, 'parent_id' => $project->parent_id, 'where' => Where::of($project), 'sentences' => Sentences::kept($project), 'folder' => $folder, 'files' => $files]
                 + ($known['closed'] === [] ? [] : ['could_not_be_opened' => array_map(fn (string $name): string => "{$folder}/{$name}", $known['closed'])]);
         }
 

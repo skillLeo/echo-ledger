@@ -265,6 +265,7 @@ class CallServiceTest : AppTest() {
         assertNull("a call was made", calls.single())
         assertEquals(listOf(1, 1, 0, 0), listOf("/api/sessions", "/api/stt/token", EAR, TICKET).map(::asked))
         assertEquals("one stream for each side", 2, engine.requestCount)
+        assertEquals("nothing of it waits for the server", emptyList<String>(), lastLines())
     }
 
     @Test
@@ -363,6 +364,24 @@ class CallServiceTest : AppTest() {
         pumpFor(4_000)
         assertEquals(before, messages.size)
         assertFalse("its end was told to somebody", messages.any { "\"ended\"" in it })
+    }
+
+    private fun lastLines() = File(app.noBackupFilesDir, "last-lines").list().orEmpty().toList()
+
+    @Test
+    fun `when a call is over its lines wait beside its recording, and go with it`() {
+        MadadLibrary.need()
+        on(true)
+        call {
+            pumpUntil("its first sound") { calls.isNotEmpty() }
+            linesCame()
+        }
+        val id = CallJournal.book(app).calls.first().id
+        pumpUntil("its lines") { lastLines() == listOf("$id.recording") }
+        val file = File(app.noBackupFilesDir, "last-lines/$id.recording").readText()
+        assertTrue("both sides", "Salaam" in file && "Hello" in file && "\"me-1\"" in file && "\"them-1\"" in file)
+        runBlocking { Decisions.apply(app, id, keep = false) }
+        assertEquals(emptyList<String>(), lastLines())
     }
 
     /** A full phone at the end of a call: its recording is kept and saved later, so its checks are kept as well. */

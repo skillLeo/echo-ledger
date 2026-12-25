@@ -106,7 +106,7 @@ return [
 - `flag` is one name or a list; for the try with the flag off, all of them are off. An app that has to know why may answer
   `403` with the code `turned_off` there: its case says `'off' => 403`.
 - A relay address that names nothing, is sent nothing and answers nothing of a person says `'nobodys' => true` in place of
-  `flag` and `mixes`.
+  `flag` and `mixes`, and stands on the short list `MADAD_NOBODYS` in MadadRoutesTest: whoever adds one reads its answer first.
 - A relay address that is sent a list of things and answers for each says in which list of its answer the refused ones stand,
   as `'refused_in' => 'stop'`. The test then looks there for every id of the `mixes`, and for the owner's own while the flag is
   off, in place of a 404; the owner's own must not be there otherwise.
@@ -207,6 +207,7 @@ tests against the same file.
 | `rights` | Any of `ear2`, `again`, `checks`, `sentences`, `web`, `agreed`, `translate`. What is not named is a no |
 | `langs` | As the app sent them |
 | `file_id`, `file_v` | The chosen project, and which choice it is |
+| `pack_v` | In every ticket with a file: when something of what this project knows was saved or taken away last, in milliseconds on the clock of the pack's `version`. A pack with a lower `version` can lack it, so the relay asks for the pack once more. It is a few seconds too high rather than too low |
 | `quiet` | The numbers of the checks that are off for this person, [MM-07a](#mm-07a); missing when none is |
 | `cents` | What this call may still spend from now on, in US cents: at most 50 in a whole call, less what was reported for it. The relay spends no more than `cents` less what it spent on the call and did not report yet, and reports a call's costs with its recording when the call ends |
 
@@ -555,6 +556,20 @@ After the call the server adds `final_checked` and `final_same` (what the best e
 
 ## MM-03d
 
+### When a paper is read for facts
+
+A PDF, a Word file, an Excel file, a text file and pasted text of a project give facts too, with the page, the cell or the line
+as their place. Nothing from a paper is ever "agreed": at most it was offered, and a number that only one of two readers saw
+waits for the person's look (`check`). No address starts it; the server does, for the person who made the project:
+
+- **By itself:** a paper of at most 10 pages that came in the last 7 days, when it fits into what is left of the project's month.
+- **After a yes to its price:** a longer one and every older one. Its pages are counted for nothing (those with a word or a
+  picture on them; 3,000 letters of a file without pages count as one). Until the yes its `state` in the list of sources
+  (MM-15) is `null`. The addresses for the price and the yes come with their page.
+- **Once:** the very same paper twice in one project is read once. A picture is not read for facts yet.
+- A paper that is deleted takes along what it said, also what the person answered. One that moves to another project is
+  forgotten in the old one and counts as new there, or as old when it came more than 7 days ago.
+
 ### `GET /api/madad/projects/{project}/files/{file}/pages/{page}`
 
 One page of a PDF as a picture, for "Check this": the person looks at the page a fact came from. App token, right
@@ -813,7 +828,7 @@ Another word, or none at all, is `422 validation_failed`. It changes nothing els
 ## MM-05
 
 What one person or project (a `clients` row) knows, made ready before a call. Both answers are made new each time from the
-facts whose proof opens now, and are kept nowhere.
+facts whose proof opens now, and are kept nowhere. Only the `sentences` of the page are written once and kept.
 
 ### `POST /api/internal/madad/calls/pack`
 
@@ -851,7 +866,10 @@ of a teammate in the same workspace, answers `404`.
     {"what": "promise", "id": "01…", "topic": {"…": "…"}, "by": "them", "due": "2026-12-27", "late": false, "times": 2, "proof": ["…"]},
     {"what": "yes_waits", "id": "01…", "topic": {"…": "…"}, "by": "me", "yes_by": "them", "value": {"…": "…"}, "at": "…", "proof": ["…"]},
     {"what": "offer", "id": "01…", "topic": {"…": "…"}, "by": "me", "value": {"…": "…"}, "at": "…", "proof": ["…"]}
-  ]
+  ],
+  "sentences": {"state": "ready", "items": [
+    {"id": "s1", "lang": "en", "text": "Will the logo payment come by 27 December?", "meaning": {"ar": "…", "ur": "…"}}
+  ]}
 }
 ```
 
@@ -871,8 +889,21 @@ of a teammate in the same workspace, answers `404`.
 | `tax` | `plus` or `included`, only when it was said |
 | `due`, `late` | the last day a promise fits, and whether it is over in the person's own time zone. Without a clear day there is no `due`, and it is never `late` |
 | `times` | how often it was promised |
+| `sentences` | "You can begin with": what our user can ask first. `state` `none`: nobody writes any, so the page says nothing of them. `writing`: they are on their way, ask again every ten seconds. `ready`: `items` has up to three, or none when nothing that was written was good enough. An app that finds no `sentences` takes it as `none` |
+| `sentences.items` | `lang` and `text`: in the language of the calls (`en`, `ar` or `ur`); `meaning`: the same in the two others |
 
 It shows nothing of a private rule, also not that there is one.
+
+A model writes the sentences behind the page, once for what the page shows (`last_agreed`, `open`). It gets the names of
+the topics and what is known about them in our own words: no quote, no rule, and no topic that is a person. Each
+sentence is one question about one of these points, and it is kept only when code finds in all three languages no
+number, day or "not" that the point does not have, no yes or offer in the name of our user, and nothing that shows a
+private rule or goes against it; the rules are looked at again each time the page is shown. When the page shows
+something else by then, the old ones are not shown any more and new ones are written. There is no question to the model,
+and `state` is `none`, without a point on the page, while a call of the file is being read, without the right
+`sentences` (MM-01), with the AI of the file off, without AI money, and when the switch `before_call` in Admin is off or
+its limits for one call are reached. They go with the file, and stand in the export of the account (`sentences` of the
+project in `manifest.json`).
 
 ### `GET /api/madad/projects/{project}/where`
 
@@ -1156,6 +1187,8 @@ while Madad in calls is switched off (MM-14d).
 - `most_asks` and `most_cents` count for one call and one kind, all its models together. A question that was sent counts, also
   without an answer. A question is sent only when what the kind has cost so far and the most this question can cost fit into
   `most_cents`. Reached: the kind is quiet for the rest of the call; the captions and the checks by code go on.
+- `fast`: only ever in `sentence`, and only as `true`. Then Claude Opus 5.5 is asked with `speed: "fast"`: sooner, for twice the
+  price. **Missing means no**: the question goes without `speed`, at the usual price. It is off until somebody switches it on.
 
 ### What the server asks itself
 
@@ -1361,6 +1394,105 @@ twice, for at most 3 cents each time. The language is taken from the words. `401
 `503 relay_busy` while 8 others are tried or 32 requests are still being read: calls come first.
 nginx in front of the relay needs a place for this address (services/assist-relay/DEPLOY.md); without it every try is
 `relay_unavailable`.
+
+## MM-15d
+
+"Good answer" and "Correct it" under a tried sentence.
+
+**A correction teaches, it is not only counted.** What the person writes ("We agreed on 4,000 in the second call") goes to
+[`POST …/sources/text`](#mm-15), as pasted text does: it is read, and what is found in it stands under "Check" before it counts.
+It makes no rule and no deal by itself.
+
+### `POST /api/madad/projects/{project}/try/rating`
+
+`{"check": 1, "good": true}`: `check` is the number of the card that came (1 to 9), or `0` when the answer was `quiet`; `good` is
+`false` for "Correct it". `204`. The project is the caller's own, else `404`; flag `md_people`, right `sessions:write`, a viewer
+of the workspace gets `403 not_allowed`, at most 20 a minute from one app. Only the two fields are read: a sentence, a card or a
+correction never goes there.
+
+It adds one to the week's count of that check (`madad_try_numbers`: week, check, good, wrong; no person, no workspace, no
+project), of one person once a day for the same word about the same check. The super admin sees the counts in a column of their
+own on Admin › Usage › Checks: how often are they wrong? No check goes off by them: only real calls decide that (MM-07a).
+
+## MA-10d
+
+"Remember this for Khalid?": a corrected name is heard right in that person's next call. No address of its own.
+
+### `remembered` in `POST /api/vocabulary/replacements` ([API.md](API.md), "Vocabulary")
+
+Such a rule only rewrites the text of later transcripts. While `md_people` is on for the person who sends it, a rule with a
+`client_id` also puts its `to` among that person's own words (`keyterms`), which a live call listens for, and the answer says so:
+
+```json
+{"replacements": [{"from": "Fara", "to": "Farah", "match_case": false, "whole_word": true}], "remembered": "listed"}
+```
+
+| `remembered` | What it means | What the app says |
+|---|---|---|
+| `"listed"` | The name is among the person's words now, or was already (in any capitals) | "“Farah” is remembered for Khalid" |
+| `"full"` | The person has 200 words. The rule is saved, nothing is pushed out | "“Farah” is written from now on. The word list of Khalid is full, so a live call may still get it wrong." |
+| `null` | It is no name for a list: no capital letter (except in a script without them), a number in digits or words, or longer than a word may be | "“Farah” is remembered for Khalid" |
+
+While `md_people` is off, and for a rule without a `client_id`, the key is not there and nothing is put on a list. An app that
+doesn't know the key misses only the sentence of the full list. The words are in no log and no error.
+
+After an edit the apps offer new words without a digit while `md_people` is on: no engine is ever given one.
+
+## MM-15c
+
+Old calls as a source: calls and voice notes of a file that were there before Madad and that nobody read. The price comes
+first and nothing is read without a yes to that very sum. All of it is behind `md_people`, for the person who made the file, in
+the file's workspace; for everybody else, a teammate and a shared project too, every address is a 404. Looking needs
+`library:read`. The others need `sessions:write` and a role that may change its own content, and take 30 calls a minute from
+one app (`429`).
+
+| Address | What it does |
+|---|---|
+| `GET /api/madad/projects/{project}/old-calls` | The whole state, below. An app asks again every few seconds while `waiting` is more than 0 |
+| `POST /api/madad/projects/{project}/old-calls/read` | `{"calls": 12, "usd": 2.4}`, the `offer` the person saw and said yes to: `202`, or `409 price_changed` and nothing is read |
+| `POST /api/madad/projects/{project}/old-calls/stop` | Those that wait do so no more. What was read stays, and the one that is read now is finished |
+| `POST /api/madad/projects/{project}/old-calls/voice` | "Which one is you?": `{"recording_id": "01KDB2", "voice": "Speaker 1", "usd": 0}`; `"voice": null` is "Not sure" |
+
+Every answer is the whole state, so an app draws the screen from the last one:
+
+```json
+{"data": {
+  "price": {"calls": 14, "minutes": 420, "usd": 2.8}, "offer": {"calls": 12, "minutes": 360, "usd": 2.4}, "credits_left_usd": 2.41,
+  "left_out": 1, "done": 3, "waiting": 0, "asked": false, "failed": [{"why": "try_again", "calls": 1}], "waits_for": null,
+  "questions": [{"recording_id": "01KDB2", "name": "Budget call", "at": "2026-11-25T10:00:00+00:00", "usd": 0,
+    "voices": [{"voice": "Speaker 1", "lines": [{"text": "I can send the offer tomorrow.", "language": "en", "at_ms": 4200}]},
+               {"voice": "Speaker 2", "lines": [{"text": "We need it before the end of the month.", "language": "en", "at_ms": 9100}]}]}],
+  "off": null}}
+```
+
+- **`price`** is for every call nobody read, **`offer`** for what one yes can be for now: the newest ones that the month's AI
+  credits still pay, at most 200. The button names the `offer`, never the `price`. `offer` is `null` while calls wait that somebody
+  said yes to, when not even one fits, and when `off` says why nothing can be read (`code` and a sentence for the person).
+- **`usd`** is a little more than reading was measured to cost, rounded up to the cent. What was really spent is in the usage
+  ledger as `client_call_facts`. Reading uses AI credits and none of the plan's minutes.
+- **It costs more by now** (`409 price_changed`): the answer has the new `offer`. Show it and ask again; never send it by itself.
+- **Two devices** that say yes read once and pay once: the second one gets the same `202`.
+- **`failed`:** `try_again` (they are in `price` again) or `refused` (the AI did not accept the words; asking again seldom helps).
+  Calls that were stopped are in `price` and not in `failed`.
+- **`asked`:** calls wait that the person said yes to. Only then say "Reading earlier calls" and offer Stop: a call that ended just
+  now is in `waiting` too, is read by itself, and is not stopped.
+- **`waits_for`:** `credits` (they go on when there are new ones) or `ai` (it cannot be reached or is switched off); else `null`.
+- **`left_out`:** recordings that were uploaded or came through a link. Nobody knows their day, so they are not read.
+- **`questions`**, three at most: recordings with one channel and two voices. Until it is answered nothing in that call counts as
+  agreed. One with `usd` 0 still waits and is read with the answer. The others were read already and are read once more, for the
+  `usd` that stands there: send it back as the yes to it. "Not sure" costs nothing and is not asked again.
+- `lines` are words of the call: for the person's own screen, never for a log, a report or a window that is being shared.
+
+| HTTP | `code` | Meaning |
+|---|---|---|
+| 409 | `price_changed` | It costs more than `usd`, or fewer calls fit the credits; `offer` is the new one (`null` for an answer) |
+| 409 | `busy` | Another device said yes at this very moment. Try again in a moment |
+| 409 | `being_read` | This call is being read right now: the answer can be given again when it is done |
+| 409 | `ai_notes_off`, `ai_unavailable` | The file has its AI notes off, or nothing can read |
+| 403 | `ai_budget_reached`, `feature_not_in_plan`, `turned_off` | As for the call notes |
+| 422 | `no_such_voice` | Not one of the two voices, or nobody asked for this call to be read |
+
+`App\Services\Madad\OldCalls` is behind these addresses and behind the part over a project's recordings on the website.
 
 ## MM-16
 

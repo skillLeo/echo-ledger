@@ -494,13 +494,14 @@ it('pays for a run once: one that is at its engine is kept, and a version thrown
     $start('scribe_v3');
     expect($ledger()->sole()->transcript_id)->toBe($working->id);
 
-    // The second version of the recording gives way to a run while its engine works on it: both sides of its ten minutes are paid.
+    // The second version of the recording gives way to a run while its engine works on it: both sides of its ten minutes are
+    // its cost, and none of the plan's minutes are taken for words nobody got.
     $second = $session->allTranscripts()->create(['kind' => TranscriptKind::Alternate, 'provider' => 'elevenlabs', 'status' => TranscriptStatus::Submitted,
         'language' => 'ar', 'provider_job_id' => 'job-2', 'meta' => []]);
     $done->forceFill(['status' => TranscriptStatus::Completed, 'text' => 'x', 'segments' => []])->save();
     $comparison->useAsTranscript($done);
     expect($ledger()->count())->toBe(2)
-        ->and($ledger()->where('transcript_id', $second->id)->sole())->billed_ms->toEqual(1_200_000)
+        ->and($ledger()->where('transcript_id', $second->id)->sole()->only(['channels', 'duration_ms', 'billed_ms']))->toEqual(['channels' => 2, 'duration_ms' => 600_000, 'billed_ms' => 0])
         ->and((float) $ledger()->where('transcript_id', $second->id)->sole()->cost_usd)->toBeGreaterThan(0.0);
 });
 

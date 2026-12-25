@@ -3,7 +3,7 @@
 import { initial } from "../frame/SideHead";
 import type { Names } from "../store/events";
 import type { WindowLang } from "../words";
-import type { BeforeData, Place, Where } from "./data";
+import type { BeforeData, Place, Sentence, Where } from "./data";
 import { calledName, COMMA, entriesIn, type Entry, type OpenEntry } from "./entries";
 import { plain } from "./FilePicker";
 
@@ -24,7 +24,11 @@ export interface BeforeAnswer extends WhereAnswer {
   file: { id: string; name: string; kind: string | null };
   read: { done: number; of: number };
   last_agreed: Entry | null;
+  /** Two values for one topic that both claim to be settled, the newer one first. */
+  which?: { topic_id: string; topic: { kind: string; names: Names }; facts: Entry[] } | null;
   open: OpenEntry[];
+  /** Missing: a server that does not know them yet. */
+  sentences?: { state: "none" | "writing" | "ready"; items: { id: string; lang: WindowLang; text: string; meaning: Partial<Record<WindowLang, string>> }[] };
 }
 /** Everything for "Another place". */
 export interface Choices {
@@ -65,12 +69,24 @@ export function findPlaces({ cities, countries }: Choices, lang: WindowLang) {
   };
 }
 
-export function beforeFrom(answer: BeforeAnswer, lang: WindowLang): Pick<BeforeData, "them" | "file" | "where" | "lastAgreed" | "open" | "confirm" | "sentences"> {
+/** What somebody can begin with, in the language of the calls; what it means in the window's own, when that is another one. */
+function sentencesFrom(sentences: BeforeAnswer["sentences"], lang: WindowLang): BeforeData["sentences"] {
+  if (sentences?.state === "writing") return "writing";
+  if (sentences?.state !== "ready") return null;
+  return sentences.items.map(({ id, lang: spoken, text, meaning }): Sentence => {
+    const means = spoken === lang ? undefined : meaning[lang];
+    return { id, text: { lang: spoken, text }, meaning: means ? { lang, text: means } : undefined };
+  });
+}
+
+export function beforeFrom(answer: BeforeAnswer, lang: WindowLang): Pick<BeforeData, "them" | "file" | "where" | "lastAgreed" | "open" | "confirm" | "which" | "sentences"> {
   const { file, read } = answer;
   const name = calledName(file);
   const { valueOf, known, open, learned } = entriesIn(lang, name);
   const last = answer.last_agreed;
   const agreed = last ? valueOf(last) : undefined;
+  const { which } = answer;
+  const options = which?.facts.flatMap((one) => known(one, valueOf(one))) ?? [];
   return {
     them: { id: file.id, name, initial: initial(name) },
     file: { state: read.done < read.of ? "reading" : "ready", read: read.done, of: read.of },
@@ -78,7 +94,8 @@ export function beforeFrom(answer: BeforeAnswer, lang: WindowLang): Pick<BeforeD
     lastAgreed: (last && known(last, agreed && `${last.topic.names[lang]}: ${agreed}`)[0]) ?? null,
     open: answer.open.flatMap(open),
     confirm: answer.open.filter((entry) => entry.what === "yes_waits" && entry.yes_by === "them" && valueOf(entry)).flatMap((entry) => learned(entry, true)),
-    // The sentences come with the reading voice; until then the page says so.
-    sentences: [],
+    // With one of them alone there is nothing to choose.
+    which: which && options.length > 1 ? [{ id: which.topic_id, topic: which.topic.names[lang], about: which.topic.kind === "price" || which.topic.kind === "date" ? which.topic.kind : "other", options }] : [],
+    sentences: sentencesFrom(answer.sentences, lang),
   };
 }
