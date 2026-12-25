@@ -38,7 +38,7 @@ A difference is one sentence with its second:
 - `golden: <kind>` is the comparer. It knows what this call has to show, and only for the calls that have a golden file.
 
 A row that only the golden file sees is a mistake that no rule can find in a real call. Those rows are the reason for the
-golden calls. A row with `open: true` is seen by nobody yet; the test tells when that has changed.
+golden calls. A row with `open: true` is one that nobody sees yet (none today); the test tells when that has changed.
 
 To add a row: say what a person would see, name the one check that has to turn red, and write the change with the small
 helpers of `Call`. Then run `breaks.mjs` with a word of its text.

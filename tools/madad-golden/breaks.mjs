@@ -148,8 +148,7 @@ export const BREAKS = [
     }),
   },
   {
-    // The contract counts only different engines (4.3), and its check does not compare the fact with its line yet.
-    what: 'One engine is counted as two ears', on: 'story', by: 'contract: ears', open: true,
+    what: 'One engine is counted as two ears', on: 'story', by: 'contract: ears',
     change: (call) => call.line('them-5', { settled: true }).forEach(({ data: { line } }) => {
       line.ears = 1;
       delete line.ear2;
