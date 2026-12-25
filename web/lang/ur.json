@@ -4144,5 +4144,11 @@
     "Delete selected keyterms": "منتخب اہم الفاظ حذف کریں",
     "Keyterm cannot be empty.": "اہم لفظ خالی نہیں ہو سکتا۔",
     "Keep keyterms to 50 characters or fewer.": "اہم لفظ زیادہ سے زیادہ 50 حروف کا رکھیں۔",
-    "Keep keyterms to 5 words or fewer.": "اہم لفظ میں زیادہ سے زیادہ 5 الفاظ رکھیں۔"
+    "Keep keyterms to 5 words or fewer.": "اہم لفظ میں زیادہ سے زیادہ 5 الفاظ رکھیں۔",
+    "device": "ڈیوائس",
+    "devices": "ڈیوائسز",
+    "share link": "شیئر لنک",
+    "share links": "شیئر لنکس",
+    "request link": "درخواست کا لنک",
+    "request links": "درخواست کے لنکس"
 }

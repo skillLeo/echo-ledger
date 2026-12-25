@@ -2,14 +2,18 @@
 
 declare(strict_types=1);
 
+use App\Filament\Resources\CaptureSessions\Pages\ListCaptureSessions;
 use App\Filament\Resources\Clients\ClientResource;
+use App\Filament\Resources\Devices\Pages\ListDevices;
 use App\Livewire\ActivityBell;
 use App\Livewire\Shell\Sidebar;
 use App\Livewire\Shell\Topbar;
 use App\Services\InterfaceFlags;
 use Filament\Facades\Filament;
+use Filament\Tables\Contracts\HasTable;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Str;
+use Livewire\Livewire;
 use Symfony\Component\Finder\Finder;
 use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 
@@ -205,4 +209,25 @@ it('says a project\'s edit page in Urdu', function () {
         ->not->toContain('Save changes')
         ->not->toContain('Edit ')
         ->not->toMatch('/>\s*(Cancel|Edit|Loading\.\.\.)\s*</');
+});
+
+it('gives every list of the customer\'s panel a name in Urdu for a screen reader', function () {
+    foreach ([...InterfaceFlags::UI_V2, InterfaceFlags::LIVE_ASSIST, InterfaceFlags::CA_NAMES] as $flag) {
+        app(InterfaceFlags::class)->set($flag, true, 0, [], [], 'everyone');
+    }
+    Filament::setCurrentPanel('app');
+    $owner = Fx::user(['name' => 'Bilal Qureshi']);
+    $owner->forceFill(['console_preferences' => ['shell' => ['app_language' => 'ur']]])->save();
+    $this->actingAs($owner->fresh(), 'web');
+    app()->setLocale('ur');
+    $lists = array_filter([...Filament::getPanel('app')->getPages(), ListDevices::class, ListCaptureSessions::class], fn (string $page): bool => is_subclass_of($page, HasTable::class));
+    expect(count($lists))->toBeGreaterThanOrEqual(11);
+
+    $names = [];
+    foreach ($lists as $page) {
+        $table = Livewire::test($page)->instance()->getTable();
+        // As Filament writes it on the table: its heading, else what its rows are called.
+        $names[class_basename($page)] = trim(strip_tags((string) $table->getHeading())) ?: $table->getPluralModelLabel();
+    }
+    expect(array_filter($names, fn (string $name): bool => preg_match('/\p{Latin}/u', $name) === 1 || preg_match('/\p{Arabic}/u', $name) !== 1))->toBe([]);
 });
