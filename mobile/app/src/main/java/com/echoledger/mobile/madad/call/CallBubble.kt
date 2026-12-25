@@ -37,6 +37,7 @@ import com.echoledger.mobile.madad.CallScreen
 import com.echoledger.mobile.madad.CaptionLines
 import com.echoledger.mobile.madad.CheckCard
 import com.echoledger.mobile.madad.Edge
+import com.echoledger.mobile.madad.Letters
 import com.echoledger.mobile.madad.SignButton
 import com.echoledger.mobile.madad.Word
 import com.echoledger.mobile.madad.cardText
@@ -168,7 +169,9 @@ private fun BubbleHead(now: CallNow, window: BubbleWindow) {
         Box(Modifier.size(EchoTokens.Component.statusDotSize).background(if (live) app.record else app.textSecondary, CircleShape))
         val title = now.state?.sides?.them?.name ?: words.word("bar.3")
         Word(title, EchoTokens.Phone.callStatus, app.textPrimary, Modifier.weight(1f).semantics { heading() }, maxLines = 1)
-        window.share?.let { ShareCaptureButton(it) }
+        // In the call's plain letters, as the name beside it: Nastaliq would need the whole height of the bar.
+        val letters = Letters.plain(words.code).of(EchoTokens.Phone.callStatus, words.code)
+        window.share?.let { ShareCaptureButton(it, textStyle = letters) }
         SignButton(EchoIcons.Expand, words.word("L.max"), app.textPrimary) { window.size(true) }
         SignButton(EchoIcons.Close, words.word("window.close"), app.textPrimary, window.close)
     }

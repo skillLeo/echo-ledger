@@ -149,7 +149,7 @@ class CheckedCallTest {
         play.sound()
         play.settle()
         assertEquals(NoChecks.NOT_HERE, play.call.noChecks.value)
-        // "Checks are paused. Captions continue."
+        // "This call has no checks. Captions continue."
         assertEquals("paused on", "${play.now.state?.checks} ${play.now.state?.captions}")
         assertTrue(play.ways.isEmpty())
         // The captions of before get their words from the same ear.

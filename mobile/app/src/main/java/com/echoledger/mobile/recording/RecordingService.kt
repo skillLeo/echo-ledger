@@ -302,7 +302,8 @@ class RecordingService : LifecycleService() {
     /** The checks of the calls (madad). Null until a call begins while the call window is switched on. */
     @Volatile private var checks: CallChecks<CheckedRecording>? = null
 
-    private var capture: Capture? = null
+    // The helper's thread reads it too.
+    @Volatile private var capture: Capture? = null
         set(value) {
             field = value
             liveId = value?.id
@@ -1099,6 +1100,8 @@ class RecordingService : LifecycleService() {
         val micSource = if (settings.micSource == "mic") MediaRecorder.AudioSource.MIC else MediaRecorder.AudioSource.VOICE_COMMUNICATION
         // Only what the helper says about this start counts (an older problem is from another capture).
         val askedAt = System.currentTimeMillis()
+        // Before the helper starts: it can say in the same moment that a side has no sound.
+        if (callWindow(settings)) expectChecks(session)
         val started = runCatching {
             if (phone) {
                 helper.startPhoneCapture(
@@ -1122,6 +1125,7 @@ class RecordingService : LifecycleService() {
             pipe[0].close()
             session.cancel()
             capture = null
+            checks?.expectsNoMore(id)
             if (fromCall) {
                 // A call that could not be recorded is said so at once, with the helper's reason (its words come a
                 // moment after its answer from the other process), never silently skipped.
@@ -1152,8 +1156,7 @@ class RecordingService : LifecycleService() {
         if (session.channels == 1) {
             val what = if (phone) "Both voices on one track" else "Your voice only"
             session.detail = what
-        } else if (callWindow(settings)) {
-            expectChecks(session)
+            checks?.expectsNoMore(id)
         }
         CaptureLog.add(
             this,
@@ -2047,7 +2050,7 @@ class RecordingService : LifecycleService() {
     private fun ownerOf(settings: AppSettings) =
         CallOwner(settings.serverUrl, settings.deviceId, settings.signIns, settings.plan.workspaceId)
 
-    /** Asked once, as a call with two tracks begins: the switch holds for the whole recording. */
+    /** Asked once, as the helper is asked to record: the switch holds for the whole recording. */
     private fun expectChecks(session: Capture) {
         val calls = checks ?: CallChecks<CheckedRecording>(
             parts = { host -> AppCall(applicationContext, host, graph.liveUsage, { wsClient }, graph.scope) },

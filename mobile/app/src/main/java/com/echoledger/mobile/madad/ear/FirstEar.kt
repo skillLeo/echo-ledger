@@ -108,6 +108,11 @@ internal class FirstEar(
         private var bytes = 0
 
         fun add(new: Kept) {
+            // After a hole it begins anew: what is behind the hole would stand too early in the stream.
+            if (new.fromMs > fromMs + bytes / BYTES_PER_MS + SLICE_MS) {
+                pieces.clear()
+                bytes = 0
+            }
             if (pieces.isEmpty()) fromMs = new.fromMs
             // What a stream left behind comes as one long piece: only its oldest part gives way.
             for (at in new.pcm.indices step SLICE_BYTES) pieces += new.pcm.copyOfRange(at, minOf(at + SLICE_BYTES, new.pcm.size))
@@ -222,15 +227,21 @@ internal class FirstEar(
 
     // ---- the streams
 
-    /** [then] gets the streams. Without any: null when somebody said no, else when to ask again at the soonest. */
-    private fun ask(then: (token: SttTokenResponse?, againMs: Long?) -> Unit) {
+    /**
+     * What came of asking for streams. Without a [token]: [againMs] is null when somebody said no, else when to ask again at
+     * the soonest. [turnedOff]: the ones that are open have to end now ([EarTickets.turnedOff]).
+     */
+    private class Answer(val token: SttTokenResponse?, val againMs: Long?, val turnedOff: Boolean)
+
+    private fun ask(then: (Answer) -> Unit) {
         val secondEngine = plan.fallback()
         answers++
         scope.launch {
-            val answer = runCatching { tickets.ask(everybody, secondEngine) }
+            val asked = runCatching { tickets.ask(everybody, secondEngine) }
+            val answer = Answer(asked.getOrNull(), (asked.exceptionOrNull() as? EarTickets.NotNow)?.againMs, tickets.turnedOff)
             thread.run {
                 answers--
-                then(answer.getOrNull(), (answer.exceptionOrNull() as? EarTickets.NotNow)?.againMs)
+                then(answer)
                 if (gone && answers == 0) thread.close()
             }
         }
@@ -254,20 +265,22 @@ internal class FirstEar(
 
     private fun begin() {
         val mine = ++asked
-        ask { token, againMs ->
+        ask { answer ->
             val wanted = on && mine == asked
-            if (wanted && token != null) give { it.start(time()) }
-            val run = opened(token, wanted)
+            if (wanted && answer.token != null) give { it.start(time()) }
+            val run = opened(answer.token, wanted)
             if (run != null) {
                 plan.opened(run.number.toInt(), run.streams.size)
                 for (one in run.streams.values) takesSound(one, kept.remove(one.side)?.whole())
                 leads(run)
                 run.streams.values.forEach { it.stream.start() }
             } else if (wanted) {
-                if (againMs == null) nobodyHears() else later(againMs)
+                withoutStreams(answer.againMs)
             }
         }
     }
+
+    private fun withoutStreams(againMs: Long?) = if (againMs == null) nobodyHears() else later(againMs)
 
     /** Nobody answered, as in a network that is away for longer: asked again as after a break. The sound waits. */
     private fun later(leastMs: Long) {
@@ -299,11 +312,21 @@ internal class FirstEar(
         thread.at(ends - ASK_BEFORE_MS) { if (on && current === run) prepare(run, ends) }
     }
 
-    private fun prepare(old: Run, ends: Long) = ask { token, _ ->
-        val new = opened(token, on && current === old && next == null) ?: return@ask
+    private fun prepare(old: Run, ends: Long) = ask { answer ->
+        val wanted = on && current === old && next == null
+        val new = opened(answer.token, wanted)
+        if (new == null) {
+            if (wanted && answer.turnedOff) {
+                nobodyHearsNow()
+                withoutStreams(answer.againMs)
+                alive.toList().forEach(::lastWords)
+            }
+            return@ask
+        }
         next = new
         new.moveByMs = ends - MOVE_BEFORE_MS
         new.streams.values.forEach { it.stream.start() }
+        if (answer.turnedOff) return@ask moveAll(new)
         // Also when no sound comes: the recording is paused, or a side has none.
         thread.at(new.moveByMs) { if (next === new && new.started) moveAll(new) }
     }
@@ -400,13 +423,8 @@ internal class FirstEar(
 
     /** The connection is gone. All streams end, because the next ticket is for both sides, and their reports go first. */
     private fun broke(one: Hearing, how: SttCapacity.End) {
-        for ((side, hearing) in hears) {
-            hearing.lost = true
-            rest(hearing).takeIf { it.pcm.isNotEmpty() }?.let { kept[side] = Waiting().apply { add(it) } }
-        }
-        hears.clear()
-        current = null
-        next = null
+        hears.values.forEach { it.lost = true }
+        nobodyHearsNow()
         val (wait, shown) = plan.ended(how)
         captions.shown(shown)
         Log.i(TAG, "the ear's streams ended (${how.name}): " + if (wait == null) "no more tries" else "again in $wait ms")
@@ -419,6 +437,16 @@ internal class FirstEar(
         }
         over(one)
         alive.toList().forEach(::lastWords)
+    }
+
+    /** From here on the sound waits for the next streams, also what the ones of now did not send. */
+    private fun nobodyHearsNow() {
+        for ((side, hearing) in hears) {
+            rest(hearing).takeIf { it.pcm.isNotEmpty() }?.let { kept[side] = Waiting().apply { add(it) } }
+        }
+        hears.clear()
+        current = null
+        next = null
     }
 
     /** No stream hears any more, and none is wanted. */
@@ -523,8 +551,8 @@ internal class FirstEar(
         /** A minute of two sides. */
         const val MOST_SOUND_BYTES = 60_000L * 2 * BYTES_PER_MS
 
-        /** A tenth of a second. */
-        private const val SLICE_BYTES = 100 * BYTES_PER_MS
+        private const val SLICE_MS = 100
+        private const val SLICE_BYTES = SLICE_MS * BYTES_PER_MS
 
         /** A piece of sound at least this loud is speech, as on the computer (500 of 32,768). */
         private const val VOICE = 500f / 32_768
