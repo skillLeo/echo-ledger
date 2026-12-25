@@ -26,7 +26,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextDirection
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewModelScope
 import com.echoledger.mobile.R
 import com.echoledger.mobile.data.ClientDto
@@ -243,7 +242,7 @@ fun V2SubmissionPage(vm: MainViewModel, submissionId: String, onBack: () -> Unit
 @Composable
 private fun SubmissionHeader(sub: SubmissionDto, projects: List<ClientDto>, pad: Modifier) {
     val c = EchoV2.colors
-    Column(pad, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Column(pad, verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s2)) {
         // An email reads left to right in every language; it is a stranger's words.
         sub.sender.email?.takeIf { sub.sender.name != null }?.let {
             Text(it, style = EchoV2.type.meta.copy(textDirection = TextDirection.Ltr), color = c.textSecondary)
