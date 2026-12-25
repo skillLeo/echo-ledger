@@ -26,6 +26,7 @@ use App\Services\ClientAi\ClientWorkspace;
 use App\Services\Entitlements\Entitlements;
 use App\Services\FinalTranscriptCoordinator;
 use App\Services\SettingsRepository;
+use App\Services\Sharing\RequestLinks;
 use App\Services\Storage\StorageAccount;
 use App\Services\Usage\AiOff;
 use App\Services\Usage\BudgetGuard;
@@ -125,7 +126,7 @@ final class PlanLimits
         $held = RequestUpload::query()
             ->whereIn('request_link_id', RequestLink::acrossPeople()->where('workspace_id', $workspaceId)->where('user_id', $userId)->select('id'))
             ->whereNotNull('request_send_id')->whereNull('recording_id')
-            ->where('kind', 'recording')->whereIn('status', ['uploading', 'ready'])->where('created_at', '>', now()->subDay())->count();
+            ->where('kind', 'recording')->whereIn('status', [...RequestLinks::COMING, 'ready'])->where('created_at', '>', now()->subDay())->count();
 
         return $sessions + $held;
     }
