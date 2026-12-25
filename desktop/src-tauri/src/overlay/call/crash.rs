@@ -61,6 +61,25 @@ pub fn fault(kind: i32) -> Option<Fault> {
     }
 }
 
+/// Whether the small bar goes, to be built anew (pure): its own page is gone. Of a browser process that ended the window
+/// is told too, and both go then; only where the bar stands alone does it go by its own word.
+pub fn bar_goes(fault: Option<Fault>, alone: bool) -> bool {
+    match fault {
+        Some(Fault::PageGone) => true,
+        Some(Fault::AllGone) => alone,
+        Some(Fault::Hangs) | None => false,
+    }
+}
+
+/// From when on the small bar is built again after its page was gone at `now`, `last` the time before (pure): at once,
+/// but once in [`COUNTED_FOR`] at most, so a page that keeps failing costs the computer nothing during a call.
+pub fn bar_again(last: Option<Instant>, now: Instant) -> Instant {
+    match last {
+        Some(last) if now.saturating_duration_since(last) < COUNTED_FOR => now + COUNTED_FOR,
+        _ => now,
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Page {
     /// Loading since then; not asked yet.
@@ -178,6 +197,20 @@ mod tests {
 
     fn ms(n: u64) -> Duration {
         Duration::from_millis(n)
+    }
+
+    #[test]
+    fn a_small_bar_without_a_page_is_built_anew_and_not_over_and_over() {
+        // Alone it hears of the browser process itself; beside the window that one tells, and its word counts once.
+        assert_eq!([true, false].map(|alone| bar_goes(Some(Fault::AllGone), alone)), [true, false]);
+        assert_eq!([true, false].map(|alone| bar_goes(Some(Fault::PageGone), alone)), [true, true], "its own page: nobody else tells of it");
+        for fault in [Some(Fault::Hangs), None] {
+            assert_eq!([true, false].map(|alone| bar_goes(fault, alone)), [false, false], "{fault:?}");
+        }
+        let t = Instant::now();
+        assert_eq!(bar_again(None, t), t, "at once");
+        assert_eq!(bar_again(Some(t), t + ms(400)), t + ms(400) + COUNTED_FOR, "again at once: it waits");
+        assert_eq!(bar_again(Some(t), t + COUNTED_FOR), t + COUNTED_FOR, "a minute later: at once");
     }
 
     /// Looks at the page from `from` on for `long`, every [`ASK_EVERY`]; the first step that is not a wait or a question,
