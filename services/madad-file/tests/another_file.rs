@@ -45,7 +45,7 @@ fn goes(steps: &[(Says, Option<&str>, bool)]) {
         let changed = match says {
             Picked(id) => file.picked(*id),
             Ticket(n, claims) => file.ticket(*n, *claims),
-            TakenAway => file.taken_away(),
+            TakenAway => file.taken_away(before),
         };
         assert_eq!(file.file_id(), *open, "step {i}");
         assert_eq!((changed, file.choice() != before), (*is_new, *is_new), "step {i}");
@@ -122,6 +122,18 @@ fn a_file_the_server_took_away_comes_back_only_with_a_newer_ticket() {
         (Ticket(4, Some((ALI, 1))), None, false),
         (Ticket(5, Some((ALI, 1))), Some(ALI), true),
     ]);
+}
+
+#[test]
+fn a_late_no_to_the_old_file_does_not_close_the_new_one() {
+    let mut file = call_with(ALI);
+    let asked_for_ali = file.choice();
+    assert!(file.picked(Some(SARA)));
+    assert!(file.ticket(2, Some((SARA, 2))));
+    assert!(!file.taken_away(asked_for_ali));
+    assert_eq!((file.file_id(), file.counts()), (Some(SARA), Counts { changes: 3, late: 1 }));
+    assert!(file.taken_away(file.choice()));
+    assert_eq!(file.file_id(), None);
 }
 
 // ---- what was made for a file

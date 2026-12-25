@@ -104,9 +104,15 @@ impl OpenFile {
         self.agree()
     }
 
-    /// The server takes the file away: it was deleted, or our user may not see it any more. Only a newer ticket brings one back.
+    /// The server does not give the file any more (`404` for its pack): it was deleted, or our user may not see it now. Only a
+    /// newer ticket brings one back. `asked` is the choice the request was made for: a late no to the old file says nothing
+    /// about the new one.
     #[must_use = "when it is true, everything of the old file has to go"]
-    pub fn taken_away(&mut self) -> bool {
+    pub fn taken_away(&mut self, asked: Choice) -> bool {
+        if asked != self.choice {
+            self.counts.late += 1;
+            return false;
+        }
         self.allowed = None;
         self.agree()
     }

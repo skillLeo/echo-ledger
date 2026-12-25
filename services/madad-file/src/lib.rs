@@ -26,7 +26,7 @@
 //!
 //! 1. It takes [`OpenFile::choice`] in the same step in which it reads the pack, the facts or the names that a request is made
 //!    of, and wraps the answer with it ([`Choice::with`]).
-//! 2. It tells [`OpenFile`] every `call.state`, every ticket, and when the server takes the file away. When one of these says
+//! 2. It tells [`OpenFile`] every `call.state`, every ticket, and when the server answers `404` for the pack. When one of these says
 //!    `true`, the file is another one now. Then, before it works on anything else: it tells the checks, the deals and the
 //!    record of the call [`OpenFile::file_id`], throws away what waits ([`OpenFile::keep`]), and asks for the pack of the new
 //!    file, if there is one.
