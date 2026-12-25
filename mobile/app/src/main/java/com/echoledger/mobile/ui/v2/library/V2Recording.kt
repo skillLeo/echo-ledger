@@ -512,7 +512,7 @@ private fun V2RecordingPage(
                         return@launch
                     }
                     if (editing == line) editing = null
-                    page.transcript = edited
+                    page.takeChanged(edited)
                     learn = edited.learn
                     val offered = com.echoledger.mobile.core.VocabularyTerms.newTerms(before, words)
                     vocabulary = if (edited.learn.isEmpty()) offered else emptyList()
@@ -805,7 +805,9 @@ private fun transcriptTop(
             }
             if (t.suggestions.isNotEmpty()) {
                 SuggestedFixesCard(t.suggestions, t.segments, onPlay = { page.playFrom(it) }) { id, accept ->
-                    scope.launch { vm.decideSuggestion(t.id, id, accept)?.let { page.transcript = it } }
+                    scope.launch {
+                        vm.decideSuggestion(t.id, id, accept)?.let { if (accept) page.takeChanged(it) else page.transcript = it }
+                    }
                 }
             }
         }
