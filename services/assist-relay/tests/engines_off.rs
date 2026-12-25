@@ -15,6 +15,7 @@ use assist_relay::config::RelayConfig;
 use assist_relay::hearing::ears::Ears;
 use assist_relay::hearing::keys::Engines;
 use assist_relay::hearing::money::Money;
+use assist_relay::hearing::numbers::Job;
 use assist_relay::internal::ENGINE_ROWS_PATH;
 use axum::http::Method;
 use futures_util::future::join_all;
@@ -316,7 +317,7 @@ async fn however_many_clips_there_are_a_transcript_of_a_customer_finds_its_place
     let (clip, ask) = (Clip::new(vec![1_i16; 40_000]), Ask::new("en", &[]));
     let money = Money::of(50);
     for _ in 0..5 {
-        let clips = join_all((0..40).map(|_| money.hear(&*engine, &clip, &ask)));
+        let clips = join_all((0..40).map(|_| money.hear(Job::Ear2, &*engine, &clip, &ask)));
         let transcripts = join_all((0..5).map(|_| company.takes()));
         let (told, transcripts) = tokio::join!(clips, transcripts);
         assert!(transcripts.iter().all(Result::is_ok), "all five");

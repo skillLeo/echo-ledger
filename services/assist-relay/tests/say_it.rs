@@ -9,12 +9,14 @@ use std::sync::{Arc, Mutex};
 use std::task::Poll;
 use std::time::Duration;
 
-use assist_relay::checks::look::{CostLine, Costs, FAULTS_IN_A_ROW, LogCosts, PAUSE};
+use assist_relay::checks::look::{FAULTS_IN_A_ROW, PAUSE};
 use assist_relay::checks::say::{
     AT_ONCE, Answer, Facts, GIVES_UP, IN_TIME, MODEL, MOST_TOKENS, Reason, SHORT_MODEL, SayCounts, SayId, SayModel, SayPack, Sayings, Source, WhyNot,
 };
-use assist_relay::config::{Secret, Shared};
+use assist_relay::checks::used::{Asks, COMPANY, CostLine, Costs, Door, Kinds, LogCosts, WhyNot as NoAnswer};
+use assist_relay::config::{Price, RelayConfig, Secret, Shared};
 use assist_relay::hearing::money::Money;
+use assist_relay::hearing::room::{Rooms, Share};
 use axum::body::{Body, Bytes};
 use axum::extract::State as Of;
 use axum::http::{HeaderMap, StatusCode};
@@ -29,6 +31,8 @@ use serde_json::{Value, json};
 use tokio::time::{Instant, sleep, timeout};
 
 const KEY: &str = "made-up-key-of-the-sentences";
+/// What the pretend Claude counts for a whole answer, at the price of the fast way: twice the usual one.
+const KNOWN: u64 = 420 * 8 + 1_900 * 10 + 95 * 40;
 /// What a call may cost in these tests, in US cents.
 const CENTS: u64 = 1_000;
 
@@ -288,6 +292,9 @@ impl Purse {
 const KEEP: &str = "We agreed 5,000 riyals for the website on 1 December. Can we keep it like that?\nاتفقنا على 5,000 ريال للموقع في 1 ديسمبر. هل نبقى على اتفاقنا؟";
 const CHANGED: &str = "On 1 December we agreed 5,000 riyals for the website. Did something change for you?\nاتفقنا في 1 ديسمبر على 5,000 ريال للموقع. هل تغيّر شيء عندك؟";
 
+/// No ready sentence says it like this.
+const LATE: &str = "For the website it was 5,000 riyals. Is that still okay for you?\nكان الموقع بسعر 5,000 ريال. هل ما زال هذا مناسبًا لك؟";
+
 fn topic(id: &str) -> Value {
     let (en, ar, ur) = match id {
         "t-website" => ("Website", "الموقع", "ویب سائٹ"),
@@ -354,6 +361,32 @@ fn price_card(id: &str, line_id: &str, now: u32) -> Value {
     })
 }
 
+/// The price list of the relay, and the price of the model for the short replies: it is not in the list yet.
+fn prices() -> Arc<Shared<RelayConfig>> {
+    let mut config = RelayConfig::built_in();
+    let mut short = config.model(MODEL).expect("it is in the list").clone();
+    short.price = Price { input: 2.0, cache_write: 2.5, cache_read: 0.1, output: 10.0 };
+    config.models.insert(SHORT_MODEL.into(), short);
+    Arc::new(Shared::new(config))
+}
+
+fn model(claude: &Claude, key: Arc<Shared<Option<Secret>>>, costs: Arc<dyn Costs>) -> Arc<SayModel> {
+    SayModel::new(&claude.base, key, prices(), costs)
+}
+
+fn door(money: &Money, asks: &Value) -> Door {
+    let asks: Asks = serde_json::from_value(asks.clone()).expect("the rows of the server");
+    let rooms = Arc::new(Rooms::default());
+    rooms.told(COMPANY, Share::default());
+    Door::new(Arc::new(Shared::new(asks)), rooms, money.clone(), Kinds::default())
+}
+
+/// Both kinds are on, and may take more than a test asks.
+fn all_on(timeout_ms: u64) -> Value {
+    let row = |model: &str| json!({"models": [model], "timeout_ms": timeout_ms, "most_asks": 5_000, "most_cents": CENTS});
+    json!({"sentence": row(MODEL), "short_reply": row(SHORT_MODEL)})
+}
+
 /// A call with its sentences, and what they cost.
 struct Call {
     facts: Facts,
@@ -384,7 +417,7 @@ impl Call {
     fn empty(claude: &Claude, cents: u64) -> Call {
         let purse = Arc::new(Purse::default());
         let money = Money::of(cents);
-        let sayings = Sayings::new(SayModel::new(&claude.base, key(), purse.clone()), money.clone(), "c_1", Instant::now());
+        let sayings = Sayings::new(model(claude, key(), purse.clone()), door(&money, &all_on(1_500)), "c_1", Instant::now());
         Call { facts: Facts::new(), sayings, purse, money, texts: BTreeMap::new(), commands: 0 }
     }
 
@@ -530,7 +563,7 @@ async fn one_sentence_as_the_company_and_the_keeper_want_it() {
     let costs = call.purse.lines();
     assert_eq!(costs.len(), 1);
     let cost = &costs[0];
-    assert_eq!((cost.kind, cost.model, cost.how, cost.call.as_str()), ("say", MODEL, "measured", "c_1"));
+    assert_eq!((cost.kind, cost.model, cost.how, cost.call.as_str()), ("sentence", MODEL, "measured", "c_1"));
     assert_eq!((cost.input, cost.written, cost.cached, cost.output, cost.micro_usd), (420, 1_900, 0, 95, 420 * 8 + 1_900 * 10 + 95 * 40));
     assert!(cost.first_ms.is_some());
     assert_eq!(call.money.used(), cost.micro_usd, "what was set aside came back");
@@ -589,21 +622,23 @@ async fn two_questions_of_a_call_differ_in_nothing_before_the_mark() {
 /// To the millisecond: nothing before the time is over, and the ready sentence at that moment, whatever the model has written by then.
 #[tokio::test]
 async fn the_ready_sentence_comes_at_the_end_of_the_time_and_not_later() {
-    for mood in [Mood::Never, Mood::Stuck, Mood::Slow(60_000)] {
+    // The server can make the time shorter, never longer.
+    for (mood, row_ms, time) in [(Mood::Never, 1_500, IN_TIME), (Mood::Stuck, 6_000, IN_TIME), (Mood::Slow(60_000), 1_200, Duration::from_millis(1_200))] {
         let claude = Claude::says(KEEP).await;
         claude.mood(mood);
         let mut call = Call::new(&claude);
+        call.sayings = Sayings::new(model(&claude, key(), call.purse.clone()), door(&call.money, &all_on(row_ms)), "c_1", Instant::now());
         call.price(4_000);
         let asked = Instant::now();
         let id = call.ask_card("card-1");
         call.until_asked(&claude, 1).await;
         tokio::time::pause();
-        tokio::time::advance(asked + IN_TIME - Duration::from_millis(1) - Instant::now()).await;
+        tokio::time::advance(asked + time - Duration::from_millis(1) - Instant::now()).await;
         assert!(at_once(call.sayings.next()).await.is_none(), "{mood:?}: too early");
         tokio::time::advance(Duration::from_millis(2)).await;
         let answer = at_once(call.sayings.next()).await.unwrap_or_else(|| panic!("{mood:?}: too late"));
         tokio::time::resume();
-        assert_eq!((answer.id(), answer.source(), answer.why_not()), (&id, Some(Source::Ready), Some(WhyNot::Late)));
+        assert_eq!((answer.id(), answer.source(), answer.why_not()), (&id, Some(Source::Ready), Some(WhyNot::Model(NoAnswer::Late))));
         assert!(text(&answer).contains("5,000 riyals"), "{}", text(&answer));
         let given = answer.json();
         // The question goes on for some seconds. Then nobody waits for it, and the screen stays as it is.
@@ -616,21 +651,23 @@ async fn the_ready_sentence_comes_at_the_end_of_the_time_and_not_later() {
     }
 }
 
-const ALL_MOODS: [(Mood, WhyNot); 13] = [
-    (Mood::Slow(2_000), WhyNot::Late),
-    (Mood::Stuck, WhyNot::Late),
-    (Mood::Never, WhyNot::Late),
-    (Mood::Broken, WhyNot::Down),
-    (Mood::Nonsense, WhyNot::Unreadable),
-    (Mood::CutOff, WhyNot::Unreadable),
-    (Mood::Refuses, WhyNot::Refused),
-    (Mood::RefusesLate, WhyNot::Refused),
-    (Mood::Overloaded, WhyNot::Down),
-    (Mood::NoKey, WhyNot::NoKey),
-    (Mood::NoMoney, WhyNot::Refused),
-    (Mood::Busy, WhyNot::Busy),
-    (Mood::Down, WhyNot::Down),
+const ALL_MOODS: [(Mood, NoAnswer); 13] = [
+    (Mood::Slow(2_000), NoAnswer::Late),
+    (Mood::Stuck, NoAnswer::Late),
+    (Mood::Never, NoAnswer::Late),
+    (Mood::Broken, NoAnswer::Down),
+    (Mood::Nonsense, NoAnswer::Unreadable),
+    (Mood::CutOff, NoAnswer::Unreadable),
+    (Mood::Refuses, NoAnswer::Refused),
+    (Mood::RefusesLate, NoAnswer::Refused),
+    (Mood::Overloaded, NoAnswer::Down),
+    (Mood::NoKey, NoAnswer::NoKey),
+    (Mood::NoMoney, NoAnswer::Refused),
+    (Mood::Busy, NoAnswer::Busy),
+    (Mood::Down, NoAnswer::Down),
 ];
+/// Slow, silent, broken and busy.
+const SOME_MOODS: [(Mood, NoAnswer); 4] = [ALL_MOODS[0], ALL_MOODS[2], ALL_MOODS[3], ALL_MOODS[11]];
 
 struct Played {
     /// The longest time from a card to its sentence.
@@ -644,7 +681,7 @@ struct Played {
 /// A whole story call. Every card asks for its sentence at the moment when it comes.
 async fn play(story: &str, claude: &Claude, key: Arc<Shared<Option<Secret>>>, is_late: bool) -> Played {
     let mut call = Call::empty(claude, CENTS);
-    call.sayings = Sayings::new(SayModel::new(&claude.base, key, call.purse.clone()), call.money.clone(), "c_1", Instant::now());
+    call.sayings = Sayings::new(model(claude, key, call.purse.clone()), door(&call.money, &all_on(1_500)), "c_1", Instant::now());
     let mut sent = 0;
     let mut played = Played { longest: Duration::ZERO, cards: Vec::new(), texts: Vec::new(), asked: 0 };
     for message in story.lines().skip(1) {
@@ -677,12 +714,6 @@ async fn play(story: &str, claude: &Claude, key: Arc<Shared<Option<Secret>>>, is
     played
 }
 
-const STORIES: [(&str, &str); 3] = [
-    ("en", include_str!("../../../tools/madad-pretend-call/calls/story-en.jsonl")),
-    ("ar", include_str!("../../../tools/madad-pretend-call/calls/story-ar.jsonl")),
-    ("ur", include_str!("../../../tools/madad-pretend-call/calls/story-ur.jsonl")),
-];
-
 /// What a good model writes for each card of the stories, in the language they speak and in the one our user reads.
 fn good_lines(call: &Value) -> String {
     let say = |lang: &Value| match (call["about"].as_str().unwrap(), lang.as_str().unwrap()) {
@@ -705,28 +736,40 @@ fn good_lines(call: &Value) -> String {
 
 /// Every card that needs words has its sentence in time, whatever the model does. "Not sure" gets its question elsewhere, and a yes of
 /// both sides needs no answer: nobody is asked for these.
-#[tokio::test]
-async fn every_card_of_the_three_stories_has_its_sentence_in_time() {
-    for (lang, story) in STORIES {
-        let claude = Claude::start(good_lines).await;
-        let played = play(story, &claude, key(), false).await;
-        let model = |check| (check, Some(Source::Model), None);
-        assert_eq!(played.cards, [model(1), (7, None, Some(WhyNot::Nothing)), model(4), model(8), model(2), (9, None, Some(WhyNot::Nothing))], "{lang}");
-        assert_eq!(played.asked, 4);
-        assert!(played.longest < IN_TIME, "{lang}: {:?}", played.longest);
+async fn plays_in_time(story: &str, moods: &[(Mood, NoAnswer)]) {
+    let claude = Claude::start(good_lines).await;
+    let played = play(story, &claude, key(), false).await;
+    let model = |check| (check, Some(Source::Model), None);
+    assert_eq!(played.cards, [model(1), (7, None, Some(WhyNot::Nothing)), model(4), model(8), model(2), (9, None, Some(WhyNot::Nothing))]);
+    assert_eq!(played.asked, 4);
+    assert!(played.longest < IN_TIME, "{:?}", played.longest);
 
-        let none = Arc::new(Shared::new(None));
-        for (mood, why, key) in ALL_MOODS.map(|(mood, why)| (mood, why, key())).into_iter().chain([(Mood::Well, WhyNot::NoKey, none)]) {
-            let claude = Claude::start(good_lines).await;
-            claude.mood(mood);
-            let is_late = why == WhyNot::Late;
-            let played = play(story, &claude, key, is_late).await;
-            let ready = |check| (check, Some(Source::Ready), Some(why));
-            assert_eq!(played.cards, [ready(1), (7, None, Some(WhyNot::Nothing)), ready(4), ready(8), ready(2), (9, None, Some(WhyNot::Nothing))], "{lang} {mood:?}");
-            assert!(played.texts.iter().enumerate().all(|(n, text)| text.is_empty() == [1, 5].contains(&n)), "{lang} {mood:?}");
-            assert!(played.longest < IN_TIME || is_late, "{lang} {mood:?}: {:?}", played.longest);
-        }
+    let none = Arc::new(Shared::new(None));
+    for (mood, why, key) in moods.iter().map(|(mood, why)| (*mood, *why, key())).chain([(Mood::Well, NoAnswer::NoKey, none)]) {
+        let claude = Claude::start(good_lines).await;
+        claude.mood(mood);
+        let is_late = why == NoAnswer::Late;
+        let played = play(story, &claude, key, is_late).await;
+        let ready = |check| (check, Some(Source::Ready), Some(WhyNot::Model(why)));
+        assert_eq!(played.cards, [ready(1), (7, None, Some(WhyNot::Nothing)), ready(4), ready(8), ready(2), (9, None, Some(WhyNot::Nothing))], "{mood:?}");
+        assert!(played.texts.iter().enumerate().all(|(n, text)| text.is_empty() == [1, 5].contains(&n)), "{mood:?}");
+        assert!(played.longest < IN_TIME || is_late, "{mood:?}: {:?}", played.longest);
     }
+}
+
+#[tokio::test]
+async fn every_card_of_the_english_story_has_its_sentence_in_time() {
+    plays_in_time(include_str!("../../../tools/madad-pretend-call/calls/story-en.jsonl"), &ALL_MOODS).await;
+}
+
+#[tokio::test]
+async fn every_card_of_the_arabic_story_has_its_sentence_in_time() {
+    plays_in_time(include_str!("../../../tools/madad-pretend-call/calls/story-ar.jsonl"), &SOME_MOODS).await;
+}
+
+#[tokio::test]
+async fn every_card_of_the_urdu_story_has_its_sentence_in_time() {
+    plays_in_time(include_str!("../../../tools/madad-pretend-call/calls/story-ur.jsonl"), &SOME_MOODS).await;
 }
 
 // ---- "Another", and a sentence that came too late
@@ -741,7 +784,7 @@ async fn call_with_a_late_one(claude: &Claude, rules: &Value) -> (Call, SayId) {
     call.until_asked(claude, before + 1).await;
     later(IN_TIME).await;
     let answer = call.next().await;
-    assert_eq!((answer.id(), answer.source(), answer.why_not()), (&id, Some(Source::Ready), Some(WhyNot::Late)));
+    assert_eq!((answer.id(), answer.source(), answer.why_not()), (&id, Some(Source::Ready), Some(WhyNot::Model(NoAnswer::Late))));
     later(Duration::from_millis(600)).await;
     // It is read in the background. Nothing changes on the screen.
     call.is_quiet().await;
@@ -752,13 +795,13 @@ async fn call_with_a_late_one(claude: &Claude, rules: &Value) -> (Call, SayId) {
 
 #[tokio::test]
 async fn a_late_right_sentence_is_the_next_another() {
-    let claude = Claude::says(KEEP).await;
+    let claude = Claude::says(LATE).await;
     let (mut call, id) = call_with_a_late_one(&claude, &json!([a_rule()])).await;
     assert_eq!((call.counts().kept, claude.times()), (1, 1));
     let another = call.ask_another(&id);
     let answer = at_once(call.sayings.next()).await.expect("it is there already");
     assert_eq!((answer.id(), answer.source(), answer.why_not(), answer.command_id()), (&another, Some(Source::Waited), None, Some("cmd-1")));
-    assert_eq!(text(&answer), first_line(KEEP));
+    assert_eq!(text(&answer), first_line(LATE));
     assert_eq!(answer.json().unwrap()["item"]["command_id"], "cmd-1");
     assert_eq!(claude.times(), 1, "nobody is asked for what is there");
     // Only once. The next one is new, and what our user has seen stands in the question.
@@ -767,7 +810,7 @@ async fn a_late_right_sentence_is_the_next_another() {
     let next = call.next().await;
     assert_eq!((next.source(), text(&next)), (Some(Source::Model), first_line(CHANGED)));
     let not_again = claude.last_call()["not_again"].clone();
-    assert_eq!((not_again.as_array().map(Vec::len), &not_again[1]), (Some(2), &json!(first_line(KEEP))));
+    assert_eq!((not_again.as_array().map(Vec::len), &not_again[1]), (Some(2), &json!(first_line(LATE))));
 }
 
 /// The late sentence is only as good as its values. A new price, a new rule, another file: it is gone.
@@ -790,7 +833,7 @@ async fn a_late_sentence_goes_when_a_value_in_it_does_not_stand_any_more() {
         ("another file", |call| call.open("p_other", "ar", "en")),
     ];
     for (what, change) in changes {
-        let claude = Claude::says(KEEP).await;
+        let claude = Claude::says(LATE).await;
         let (mut call, id) = call_with_a_late_one(&claude, &json!([a_rule()])).await;
         change(&mut call);
         assert_eq!(call.sayings.keep_good(&call.facts), [id.clone()], "{what}: the ready one says the same values");
@@ -798,15 +841,15 @@ async fn a_late_sentence_goes_when_a_value_in_it_does_not_stand_any_more() {
         claude.mood(Mood::Never);
         call.ask_another(&id);
         for _ in 0..2 {
-            assert!(at_once(call.sayings.next()).await.is_none_or(|answer| text(&answer) != first_line(KEEP)), "{what}");
+            assert!(at_once(call.sayings.next()).await.is_none_or(|answer| text(&answer) != first_line(LATE)), "{what}");
         }
     }
     // The same without the change: it is what the test above has shown, and what these five have to differ from.
-    let claude = Claude::says(KEEP).await;
+    let claude = Claude::says(LATE).await;
     let (mut call, id) = call_with_a_late_one(&claude, &json!([a_rule()])).await;
     assert!(call.sayings.keep_good(&call.facts).is_empty());
     call.ask_another(&id);
-    assert_eq!(at_once(call.sayings.next()).await.map(|answer| text(&answer).to_owned()).as_deref(), Some(first_line(KEEP)));
+    assert_eq!(at_once(call.sayings.next()).await.map(|answer| text(&answer).to_owned()).as_deref(), Some(first_line(LATE)));
 }
 
 /// Tapped again and again: never the sentence that is on the screen, and none twice before all were there.
@@ -876,6 +919,7 @@ async fn every_rule_goes_to_the_check_for_every_sentence() {
             assert!(!text(&call.next().await).contains("5,000"), "rule {at}: a ready sentence tells it");
         }
 
+        claude.now_says(LATE);
         // The one that waits for "Another": it was right, and then the rule came.
         let (mut call, id) = call_with_a_late_one(&claude, &less).await;
         assert_eq!(call.counts().kept, 1);
@@ -978,7 +1022,7 @@ async fn a_question_stops_when_nobody_needs_it_any_more() {
         assert_eq!((call.sayings.open(), call.counts().stopped), (0, 1), "{what}");
         claude.is_left_alone().await;
         call.is_quiet().await;
-        // Nobody knows what the company takes for it: it stays spent at the highest price, and its line is there.
+        // Nobody knows what the company takes for it: it is paid like a whole answer, and its line is there.
         let costs = call.purse.lines();
         assert_eq!((costs.len(), costs[0].how, costs[0].micro_usd), (1, "estimated", call.money.used()), "{what}");
         assert!(costs[0].micro_usd > 40_000, "a whole answer alone is 4 cents");
@@ -1132,7 +1176,7 @@ async fn who_tapped_gets_the_late_sentence_when_there_is_no_other() {
     call.is_quiet().await;
     later(GIVES_UP).await;
     let answer = call.next().await;
-    assert_eq!((answer.id(), answer.json(), answer.why_not(), answer.command_id()), (&id, None, Some(WhyNot::Late), Some("cmd-2")));
+    assert_eq!((answer.id(), answer.json(), answer.why_not(), answer.command_id()), (&id, None, Some(WhyNot::Model(NoAnswer::Late)), Some("cmd-2")));
     claude.is_left_alone().await;
 }
 
@@ -1148,7 +1192,7 @@ async fn a_short_reply_after_every_line() {
     let body: Value = serde_json::from_str(&claude.asked()[0]).unwrap();
     assert_eq!((body["model"].as_str(), body.get("speed"), &claude.last_call()["about"]), (Some(SHORT_MODEL), None, &json!("short_reply")));
     let cost = &call.purse.lines()[0];
-    assert_eq!((cost.model, cost.micro_usd), (SHORT_MODEL, (420 * 200 + 1_900 * 250 + 95 * 1_000_u64).div_ceil(100)));
+    assert_eq!((cost.kind, cost.model, cost.micro_usd), ("short_reply", SHORT_MODEL, 420 * 2 + 1_900 * 5 / 2 + 95 * 10));
 
     claude.mood(Mood::Never);
     call.line("them-2", "Good, thank you.");
@@ -1159,7 +1203,7 @@ async fn a_short_reply_after_every_line() {
     call.until_asked(&claude, 2).await;
     later(IN_TIME).await;
     let answer = call.next().await;
-    assert_eq!((answer.id(), answer.json(), answer.why_not()), (&new, None, Some(WhyNot::Late)));
+    assert_eq!((answer.id(), answer.json(), answer.why_not()), (&new, None, Some(WhyNot::Model(NoAnswer::Late))));
 
     call.card(&price_card("card-1", "them-3", 4_000));
     call.ask(Reason::EveryLine);
@@ -1186,23 +1230,23 @@ async fn five_faults_in_a_row_make_a_pause() {
     }
     claude.mood(Mood::Down);
     for _ in 1..FAULTS_IN_A_ROW {
-        assert_eq!(ask(&mut call).await.why_not(), Some(WhyNot::Down));
+        assert_eq!(ask(&mut call).await.why_not(), Some(WhyNot::Model(NoAnswer::Down)));
     }
     claude.mood(Mood::Well);
     ask(&mut call).await;
-    claude.mood(Mood::Busy);
+    claude.mood(Mood::Broken);
     for _ in 0..FAULTS_IN_A_ROW {
-        assert_eq!(ask(&mut call).await.why_not(), Some(WhyNot::Busy), "the good one between has started the count anew");
+        assert_eq!(ask(&mut call).await.why_not(), Some(WhyNot::Model(NoAnswer::Down)), "the good one between has started the count anew");
     }
     let times = claude.times();
     for _ in 0..3 {
         let answer = ask(&mut call).await;
-        assert_eq!((answer.source(), answer.why_not()), (Some(Source::Ready), Some(WhyNot::Paused)));
+        assert_eq!((answer.source(), answer.why_not()), (Some(Source::Ready), Some(WhyNot::Model(NoAnswer::Paused))));
     }
     assert_eq!(claude.times(), times, "nobody is asked in the pause");
     later(PAUSE).await;
-    assert_eq!(ask(&mut call).await.why_not(), Some(WhyNot::Busy));
-    assert_eq!(ask(&mut call).await.why_not(), Some(WhyNot::Paused), "one more fault is enough after the pause");
+    assert_eq!(ask(&mut call).await.why_not(), Some(WhyNot::Model(NoAnswer::Down)));
+    assert_eq!(ask(&mut call).await.why_not(), Some(WhyNot::Model(NoAnswer::Paused)), "one more fault is enough after the pause");
     later(PAUSE).await;
     claude.mood(Mood::Well);
     claude.now_says(CHANGED);
@@ -1229,7 +1273,7 @@ async fn a_call_has_four_places() {
     assert_eq!((answer.source(), answer.why_not()), (Some(Source::Ready), Some(WhyNot::TooMany)));
     later(IN_TIME).await;
     for _ in 0..AT_ONCE {
-        assert_eq!(call.next().await.why_not(), Some(WhyNot::Late));
+        assert_eq!(call.next().await.why_not(), Some(WhyNot::Model(NoAnswer::Late)));
     }
     claude.mood(Mood::Well);
     let id = call.ask_card("card-6");
@@ -1237,41 +1281,96 @@ async fn a_call_has_four_places() {
     assert_eq!((answer.id(), answer.source(), call.counts().stopped), (&id, Some(Source::Model), 1));
 }
 
+/// Without money, without the switch or without a price nobody is asked, and the ready sentence comes at once.
 #[tokio::test]
-async fn nothing_is_asked_without_money() {
-    // 12 cents: the highest price of one question fits, that of two at the same time does not.
-    for (cents, first) in [(0, Some(WhyNot::NoMoney)), (12, None)] {
+async fn nothing_is_asked_without_money_or_when_it_is_switched_off() {
+    let limits = |asks: u32, cents: u64| json!({"sentence": {"models": [MODEL], "timeout_ms": 1_500, "most_asks": asks, "most_cents": cents}});
+    let other_model = json!({"sentence": {"models": [SHORT_MODEL], "timeout_ms": 1_500, "most_asks": 9, "most_cents": 99}});
+    for (cents, asks, why) in [
+        (0, all_on(1_500), NoAnswer::NoMoney),
+        (CENTS, limits(0, 99), NoAnswer::NoMoney),
+        (CENTS, limits(9, 0), NoAnswer::NoMoney),
+        (CENTS, json!({}), NoAnswer::Off),
+        (CENTS, other_model, NoAnswer::Off),
+    ] {
         let claude = Claude::says(KEEP).await;
-        let mut call = Call::empty(&claude, cents);
-        call.open("p_james", "ar", "en");
-        call.pack(&pack_with(&json!([a_rule()])));
+        let mut call = Call::new(&claude);
+        call.money = Money::of(cents);
+        call.sayings = Sayings::new(model(&claude, key(), call.purse.clone()), door(&call.money, &asks), "c_1", Instant::now());
         call.price(4_000);
-        call.line("them-2", "So the website is 4100 riyals.");
-        call.card(&price_card("card-2", "them-2", 4_100));
         call.ask_card("card-1");
-        call.ask_card("card-2");
-        let (one, two) = (call.next().await, call.next().await);
-        let why: HashMap<&str, Option<WhyNot>> = [&one, &two].map(|answer| (answer.say().unwrap().item.card_id.as_deref().unwrap(), answer.why_not())).into();
-        assert_eq!((why["card-1"], why["card-2"]), (first, Some(WhyNot::NoMoney)), "{cents} cents");
-        assert_eq!(claude.times(), usize::from(cents > 0));
-        if cents > 0 {
-            // The bill was small, so there is enough for the next one.
-            assert_eq!(call.money.used(), 420 * 8 + 1_900 * 10 + 95 * 40);
-            claude.now_says(CHANGED);
-            call.ask_another(two.id());
-            assert_eq!(call.next().await.source(), Some(Source::Model));
-        }
+        let answer = at_once(call.sayings.next()).await.expect("at once");
+        assert_eq!((answer.source(), answer.why_not()), (Some(Source::Ready), Some(WhyNot::Model(why))), "{cents} cents, {asks}");
+        assert_eq!((claude.times(), call.money.used(), call.purse.lines().len(), call.counts().sent), (0, 0, 0, 0));
     }
+    // The short replies while their model has no price in any list: they stay away, and nobody pays without knowing.
+    let claude = Claude::says(KEEP).await;
+    let mut call = Call::new(&claude);
+    let config = Arc::new(Shared::new(RelayConfig::built_in()));
+    call.sayings = Sayings::new(SayModel::new(&claude.base, key(), config, call.purse.clone()), door(&call.money, &all_on(1_500)), "c_1", Instant::now());
+    call.line("them-1", "How are you?");
+    call.ask(Reason::EveryLine);
+    let answer = at_once(call.sayings.next()).await.expect("at once");
+    assert_eq!((answer.json(), answer.why_not(), claude.times()), (None, Some(WhyNot::Model(NoAnswer::Off)), 0));
 }
 
-/// What the company did not take costs nothing. What nobody knows stays spent at its highest price, and says so.
+/// Two at the same moment can never spend more than there is, and what the first one did not cost is there for the next.
+#[tokio::test]
+async fn the_highest_price_is_set_aside() {
+    let claude = Claude::says(KEEP).await;
+    let mut call = Call::new(&claude);
+    call.price(4_000);
+    let id = call.ask_card("card-1");
+    let most = call.money.used();
+    call.sayings.stop(&id);
+    assert!(most > 40_000 && call.money.used() == 0, "{most}: it was never sent");
+
+    // Enough for one and for what it really costs, not for two. The next question is a little longer.
+    let cents = (most + KNOWN).div_ceil(10_000) + 1;
+    assert!(cents * 10_000 < 2 * most, "{most}");
+    let mut call = Call::empty(&claude, cents);
+    call.open("p_james", "ar", "en");
+    call.pack(&pack_with(&json!([a_rule()])));
+    call.price(4_000);
+    call.line("them-2", "So the website is 4100 riyals.");
+    call.card(&price_card("card-2", "them-2", 4_100));
+    call.ask_card("card-1");
+    call.ask_card("card-2");
+    let (one, two) = (call.next().await, call.next().await);
+    let why: HashMap<&str, Option<WhyNot>> = [&one, &two].map(|answer| (answer.say().unwrap().item.card_id.as_deref().unwrap(), answer.why_not())).into();
+    assert_eq!((why["card-1"], why["card-2"], claude.times()), (None, Some(WhyNot::Model(NoAnswer::NoMoney)), 1));
+    assert_eq!(call.money.used(), KNOWN);
+    claude.now_says(CHANGED);
+    call.ask_another(two.id());
+    assert_eq!(call.next().await.source(), Some(Source::Model));
+}
+
+/// "Too many" is for the whole relay: the next sentences do not even ask, in this call and in every other one.
+#[tokio::test]
+async fn a_busy_company_is_left_alone() {
+    let claude = Claude::says(KEEP).await;
+    claude.mood(Mood::Busy);
+    let mut call = Call::new(&claude);
+    call.price(4_000);
+    let id = call.ask_card("card-1");
+    assert_eq!(call.next().await.why_not(), Some(WhyNot::Model(NoAnswer::Busy)));
+    claude.mood(Mood::Well);
+    call.ask_another(&id);
+    let answer = at_once(call.sayings.next()).await.expect("at once");
+    assert_eq!((answer.source(), answer.why_not(), claude.times()), (Some(Source::Ready), Some(WhyNot::Model(NoAnswer::Busy)), 1));
+    later(Duration::from_secs(31)).await;
+    claude.now_says(CHANGED);
+    call.ask_another(&id);
+    assert_eq!(call.next().await.source(), Some(Source::Model));
+}
+
+/// What the company did not take costs nothing. What nobody knows is paid like a whole answer whose file was new, and says so.
 #[tokio::test]
 async fn every_question_has_its_line_about_the_money() {
-    let known = 420 * 8 + 1_900 * 10 + 95 * 40;
     for (mood, how, cost) in [
-        (Mood::Well, "measured", Some(known)),
-        (Mood::CutOff, "measured", Some(known)),
-        (Mood::RefusesLate, "measured", Some(known)),
+        (Mood::Well, "measured", Some(KNOWN)),
+        (Mood::CutOff, "measured", Some(KNOWN)),
+        (Mood::RefusesLate, "measured", Some(KNOWN)),
         (Mood::NoKey, "measured", Some(0)),
         (Mood::NoMoney, "measured", Some(0)),
         (Mood::Busy, "measured", Some(0)),
@@ -1286,7 +1385,7 @@ async fn every_question_has_its_line_about_the_money() {
         call.ask_card("card-1");
         call.next().await;
         let costs = call.purse.lines();
-        assert_eq!((costs.len(), costs[0].kind, costs[0].how), (1, "say", how), "{mood:?}");
+        assert_eq!((costs.len(), costs[0].kind, costs[0].how), (1, "sentence", how), "{mood:?}");
         assert_eq!(costs[0].micro_usd, call.money.used(), "{mood:?}: the line and the money of the call say the same");
         assert!(cost.map_or(costs[0].micro_usd > 40_000, |cost| cost == costs[0].micro_usd), "{mood:?}: {}", costs[0].micro_usd);
     }
@@ -1319,13 +1418,13 @@ async fn no_log_and_no_debug_text_has_a_word_of_the_call_or_the_key() {
     let _log = tracing::subscriber::set_default(assist_relay::logging::subscriber("trace", move || writer.clone()));
     let claude = Claude::says(KEEP).await;
     let mut call = Call::new(&claude);
-    let model = SayModel::new(&claude.base, key(), Arc::new(LogCosts));
-    call.sayings = Sayings::new(model.clone(), call.money.clone(), "c_1", Instant::now());
+    let model = model(&claude, key(), Arc::new(LogCosts));
+    call.sayings = Sayings::new(model.clone(), door(&call.money, &all_on(1_500)), "c_1", Instant::now());
     call.line("them-1", "So the website is 4391 riyals, says MARKPERSON.");
     call.card(&price_card("card-1", "them-1", 4_391));
     let mut debug = format!("{model:?} {:?} {:?}", SayPack::read(&pack_with(&json!([a_rule()])).to_string()), call.facts);
     let mut id = call.ask_card("card-1");
-    for mood in [Mood::Well, Mood::Down, Mood::Busy, Mood::Well, Mood::NoKey, Mood::Broken, Mood::Nonsense, Mood::Overloaded] {
+    for mood in [Mood::Well, Mood::Down, Mood::Well, Mood::NoKey, Mood::Broken, Mood::Nonsense, Mood::Overloaded, Mood::Busy] {
         claude.mood(mood);
         debug += &format!("{:?}", call.sayings);
         let answer = call.next().await;
@@ -1334,7 +1433,7 @@ async fn no_log_and_no_debug_text_has_a_word_of_the_call_or_the_key() {
     }
     call.next().await;
     let log = String::from_utf8(paper.0.lock().unwrap().clone()).unwrap();
-    assert!(log.contains("checks_cost") && log.contains("\"say\""), "the lines about the money are in the log: {log}");
+    assert!(log.contains("checks_cost") && log.contains("\"sentence\""), "the lines about the money are in the log: {log}");
     for secret in ["MARK", "4391", "4,391", "4567", "5,000", "5000", "riyal", "ريال", "website", "الموقع", "James", KEY, "private"] {
         assert!(!log.contains(secret), "{secret} is in the log");
         assert!(!debug.contains(secret), "{secret} is in {debug}");

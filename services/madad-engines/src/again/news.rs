@@ -34,6 +34,8 @@ pub enum Why {
     NoOtherEar,
     /// Heard, but nobody can read it as a number.
     Unreadable,
+    /// The line is longer than a clip may be (30 seconds with the sound around it). Nothing left.
+    TooLong,
 }
 
 /// One value that was heard at the place.

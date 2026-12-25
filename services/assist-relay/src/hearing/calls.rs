@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
 use futures_util::FutureExt;
@@ -148,7 +148,7 @@ impl Known {
     fn take(&mut self, claims: &CallClaims) {
         if claims.n > self.claims.n {
             self.claims = claims.clone();
-            self.money.ticket(claims.cents);
+            self.money.ticket(claims.cents, claims.iat);
         }
     }
 
@@ -282,6 +282,10 @@ pub struct Calls {
     numbers: AtomicU64,
     /// What all calls may use to listen again.
     purse: Purse,
+    /// Where the numbers of the calls go ([`super::numbers`]).
+    pub(super) server: OnceLock<Arc<InternalApi>>,
+    /// A call has ended.
+    pub(super) ended: Notify,
 }
 
 impl Calls {
@@ -315,6 +319,8 @@ impl Calls {
             list: Mutex::default(),
             numbers: AtomicU64::new(1),
             purse,
+            server: OnceLock::new(),
+            ended: Notify::new(),
         })
     }
 
@@ -353,6 +359,20 @@ impl Calls {
     fn list(&self) -> MutexGuard<'_, List> {
         // A panic while holding the lock leaves plain data behind; carry on with it.
         self.list.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// What the server does not know yet of each call, or only of those that are over.
+    pub(super) fn parts(&self, only_over: bool) -> Vec<(Money, u32, Vec<u8>)> {
+        let now = unix_now();
+        let part = |(id, call): (&String, &Known)| {
+            let is_over = call.running.is_none();
+            if only_over && !is_over {
+                return None;
+            }
+            let (number, body) = call.money.part(id, now, is_over)?;
+            Some((call.money.clone(), number, body))
+        };
+        self.list().known.iter().filter_map(part).collect()
     }
 
     /// What a ticket comes to when its request opens no connection: it is checked, and takes nothing.
@@ -679,6 +699,7 @@ impl Place {
             && let Some(call) = list.known.get_mut(&self.id)
         {
             call.running = None;
+            self.calls.ended.notify_one();
         }
     }
 }
@@ -698,6 +719,7 @@ mod tests {
 
     use super::super::ears::{Ask, Listening};
     use super::super::lines::Answer;
+    use super::super::numbers::{Job, Row};
     use super::super::ticket::{CALL_AUDIENCE, CallSigner};
     use super::*;
 
@@ -865,9 +887,14 @@ mod tests {
                 "jti": format!("t-{n}"), "iat": now, "exp": now + 600, "rights": ["ear2"], "cents": 50
             }))
         };
+        let row = Row {
+            language: "en",
+            engine: "mai-2.5",
+            job: Job::Ear2,
+        };
         for (id, spends) in [("c-1", 500_000), ("c-2", 0), ("c-3", 1)] {
             calls.admit(&ticket(id, 1)).unwrap();
-            drop(calls.list().known[id].money.hold(spends));
+            drop(calls.list().known[id].money.hold(row, spends));
         }
         let ended = |id: &str, hours: i64| {
             let over = unix_now() - hours * 3600;
@@ -887,7 +914,8 @@ mod tests {
         calls.connect(claims, Wire::new(Box::new(far)));
         let money = calls.list().known["c-1"].money.clone();
         assert_eq!(money.used(), 500_000);
-        assert!(money.hold(1).is_none(), "the same amount for the same call");
+        let more = money.hold(row, 1);
+        assert!(more.is_none(), "the same amount for the same call");
     }
 
     #[test]

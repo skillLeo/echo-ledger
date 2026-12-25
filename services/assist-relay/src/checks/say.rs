@@ -1,5 +1,6 @@
 //! What to say: a model writes one sentence that our user can read aloud, and nobody sees it before `madad-say` said yes to it.
-//! Here stand the question, its clock, what of the answer is shown, and what it cost. When a sentence is wanted, the call decides.
+//! Here stand the question, its clock and what of the answer is shown. When a sentence is wanted, the call decides. Whether the question
+//! may leave, and what it cost, stands in [`super::used`].
 //!
 //! How a call uses it:
 //! 1. [`Facts`] is what the call knows. Everything that changes goes in there first: `state`, `pack`, `line`, `take`, `agreed`.
@@ -42,14 +43,15 @@ use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 use tokio::time::{Instant, Sleep, sleep_until};
 
-use super::look::{CostLine, Costs, FAULTS_IN_A_ROW, PAUSE};
-use crate::config::{Secret, Shared};
+use super::look::{FAULTS_IN_A_ROW, PAUSE};
+use super::used::{self, Asker, Books, Costs, Door, Kind, Leave, Sent, WhyNot as NoAnswer};
+use crate::config::{RelayConfig, Secret, Shared};
 use crate::domain::ProviderKind;
-use crate::hearing::money::{Held, Money};
+use crate::hearing::numbers::row_of;
 use crate::provider::anthropic::API_VERSION;
 use crate::provider::http::{self, Retry, SseParser};
 use crate::provider::{ProviderError, Usage};
-use crate::text::upper_tokens;
+use crate::text::{estimate_tokens, upper_tokens};
 
 /// For a card and for what somebody asks.
 pub const MODEL: &str = "claude-opus-5-5";
@@ -63,6 +65,9 @@ pub const GIVES_UP: Duration = Duration::from_secs(5);
 pub const AT_ONCE: usize = 4;
 /// The model thinks before it writes, and that counts too.
 pub const MOST_TOKENS: u32 = 1_000;
+/// The fast way of [`MODEL`] costs twice its usual price in every part of it, says the company's page (read on 2026-12-25).
+/// The price list has the usual one.
+const FAST_COSTS: f64 = 2.0;
 const NO_RETRY: Retry = Retry { retries: 0, base: Duration::ZERO, max_wait: Duration::ZERO };
 
 /// What the model gets of the call and of the file.
@@ -606,8 +611,8 @@ impl About {
         self.card.as_ref().map_or(&self.why.line_id, |card| &card.id)
     }
 
-    fn model(&self) -> &'static str {
-        if self.form == Form::Short { SHORT_MODEL } else { MODEL }
+    fn who(&self) -> (Kind, &'static str) {
+        if self.form == Form::Short { (Kind::ShortReply, SHORT_MODEL) } else { (Kind::Sentence, MODEL) }
     }
 }
 
@@ -834,21 +839,8 @@ impl Words {
 /// Why no sentence of the model is shown.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WhyNot {
-    Late,
-    /// Too many requests.
-    Busy,
-    /// The company's service is down, or cannot be reached.
-    Down,
-    /// The model declined, or the company did not take the request.
-    Refused,
-    /// Not two lines, or cut off.
-    Unreadable,
-    /// There is no key, or it is not good any more.
-    NoKey,
-    /// Not asked: too many faults in a row a moment ago.
-    Paused,
-    /// Not asked: the money of the call does not reach.
-    NoMoney,
+    /// It was not asked, or has given nothing that can be used.
+    Model(NoAnswer),
     /// Not asked: too many questions are on their way.
     TooMany,
     /// The check said no. When a rule without a value stands, it is known before, and nobody is asked.
@@ -859,13 +851,9 @@ pub enum WhyNot {
     Nothing,
 }
 
-fn why(error: ProviderError) -> WhyNot {
-    match error {
-        ProviderError::NotConfigured(_) => WhyNot::NoKey,
-        ProviderError::RateLimited => WhyNot::Busy,
-        ProviderError::Unavailable => WhyNot::Down,
-        ProviderError::Timeout => WhyNot::Late,
-        ProviderError::Declined | ProviderError::Invalid | ProviderError::ImageRejected | ProviderError::Protocol => WhyNot::Refused,
+impl From<NoAnswer> for WhyNot {
+    fn from(why: NoAnswer) -> Self {
+        WhyNot::Model(why)
     }
 }
 
@@ -877,13 +865,12 @@ struct Stream {
     usage: Usage,
     /// The counts of the answer came too, so the bill is known.
     is_counted: bool,
-    is_fast: bool,
     is_over: bool,
 }
 
 impl Stream {
-    fn event(&mut self, data: &str) -> Result<(), WhyNot> {
-        let event: Value = serde_json::from_str(data).map_err(|_| WhyNot::Unreadable)?;
+    fn event(&mut self, data: &str) -> Result<(), NoAnswer> {
+        let event: Value = serde_json::from_str(data).map_err(|_| NoAnswer::Unreadable)?;
         match event["type"].as_str().unwrap_or_default() {
             "message_start" => self.count(&event["message"]["usage"]),
             "content_block_start" if event["content_block"]["type"] == "text" => self.push(&event["content_block"]["text"])?,
@@ -894,15 +881,15 @@ impl Stream {
                 self.is_counted = event["usage"]["output_tokens"].is_u64();
             }
             "message_stop" => self.is_over = true,
-            "error" => return Err(if event["error"]["type"] == "rate_limit_error" { WhyNot::Busy } else { WhyNot::Down }),
+            "error" => return Err(if event["error"]["type"] == "rate_limit_error" { NoAnswer::Busy } else { NoAnswer::Down }),
             _ => {}
         }
         Ok(())
     }
 
-    fn push(&mut self, text: &Value) -> Result<(), WhyNot> {
+    fn push(&mut self, text: &Value) -> Result<(), NoAnswer> {
         self.text.push_str(text.as_str().unwrap_or_default());
-        if self.text.len() > MOST_TEXT { Err(WhyNot::Unreadable) } else { Ok(()) }
+        if self.text.len() > MOST_TEXT { Err(NoAnswer::Unreadable) } else { Ok(()) }
     }
 
     /// Every count is the sum so far, never what came on top.
@@ -914,135 +901,54 @@ impl Stream {
             cache_write_tokens: read("cache_creation_input_tokens", self.usage.cache_write_tokens),
             output_tokens: read("output_tokens", self.usage.output_tokens),
         };
-        if let Some(speed) = usage["speed"].as_str() {
-            self.is_fast = speed == "fast";
-        }
     }
 
-    fn end(self) -> Result<String, WhyNot> {
+    fn used(&self) -> Option<Usage> {
+        self.is_counted.then_some(self.usage)
+    }
+
+    fn end(self) -> Result<String, NoAnswer> {
         match self.stop_reason.as_deref() {
             Some("end_turn") => Ok(self.text),
-            Some("refusal") => Err(WhyNot::Refused),
+            Some("refusal") => Err(NoAnswer::Refused),
             // Cut off, or a reason that we do not know.
-            _ => Err(WhyNot::Unreadable),
+            _ => Err(NoAnswer::Unreadable),
         }
     }
 }
 
 /// The sentence and its meaning, each on a line of its own.
-fn sentence_of(text: &str, speak: Lang, read: Lang) -> Result<Sentence, WhyNot> {
+fn sentence_of(text: &str, speak: Lang, read: Lang) -> Result<Sentence, NoAnswer> {
     let lines: Vec<&str> = text.split('\n').map(str::trim).filter(|line| !line.is_empty()).collect();
     match lines[..] {
         [sentence] if speak == read => Ok(Sentence::new(speak, sentence)),
         [sentence, meaning] if speak != read => Ok(Sentence::new(speak, sentence).with_meaning(read, meaning)),
-        _ => Err(WhyNot::Unreadable),
-    }
-}
-
-// ---- what it costs
-
-/// Hundredths of a US dollar for a million tokens. From the price list of the company, 2026-12-25.
-struct Price {
-    input: u64,
-    cache_write: u64,
-    cache_read: u64,
-    output: u64,
-}
-
-fn price_of(model: &str, is_fast: bool, usage: &Usage) -> u64 {
-    let price = match (model == MODEL, is_fast) {
-        (true, true) => Price { input: 800, cache_write: 1_000, cache_read: 40, output: 4_000 },
-        (true, false) => Price { input: 400, cache_write: 500, cache_read: 20, output: 2_000 },
-        (false, _) => Price { input: 200, cache_write: 250, cache_read: 10, output: 1_000 },
-    };
-    let parts = [
-        (usage.input_tokens, price.input),
-        (usage.cache_write_tokens, price.cache_write),
-        (usage.cached_input_tokens, price.cache_read),
-        (usage.output_tokens, price.output),
-    ];
-    parts.iter().map(|(tokens, price)| u64::from(*tokens) * price).sum::<u64>().div_ceil(100)
-}
-
-/// A request that was sent. Its line is written when it is dropped, so none is missing: not that of an answer that came too late, of
-/// a question that was stopped, or of one that was on its way when the call ended.
-struct Bill {
-    model: Arc<SayModel>,
-    call: Arc<str>,
-    name: &'static str,
-    at_ms: u64,
-    sent: Instant,
-    first: Option<Duration>,
-    /// What it used, once the company said so.
-    used: Option<Usage>,
-    /// The most it can use.
-    guess: Usage,
-    is_fast: bool,
-    money: Option<Held>,
-}
-
-impl Drop for Bill {
-    fn drop(&mut self) {
-        let ms = |time: Duration| u64::try_from(time.as_millis()).unwrap_or(u64::MAX);
-        let usage = self.used.unwrap_or(self.guess);
-        let micro_usd = price_of(self.name, self.is_fast, &usage);
-        // Without the company's word all that was set aside stays spent.
-        if let (Some(money), Some(_)) = (self.money.take(), self.used) {
-            money.settle(micro_usd);
-        }
-        self.model.costs.wrote(&CostLine {
-            call: self.call.to_string(),
-            kind: "say",
-            model: self.name,
-            at_ms: self.at_ms,
-            input: usage.input_tokens,
-            cached: usage.cached_input_tokens,
-            written: usage.cache_write_tokens,
-            output: usage.output_tokens,
-            first_ms: self.first.map(ms),
-            total_ms: ms(self.sent.elapsed()),
-            micro_usd,
-            how: if self.used.is_some() { "measured" } else { "estimated" },
-        });
+        _ => Err(NoAnswer::Unreadable),
     }
 }
 
 // ---- one request
 
 /// What the calls of a relay share for their sentences. The key is Madad's own, never the one of the live answers.
-#[derive(Debug)]
 pub struct SayModel {
     url: String,
     key: Arc<Shared<Option<Secret>>>,
+    /// Only for the prices.
+    config: Arc<Shared<RelayConfig>>,
     costs: Arc<dyn Costs>,
     /// Connections of its own, so that it never takes one from the live answers.
     http: reqwest::Client,
 }
 
-/// Money for a question that was not sent yet. When it is stopped before that, all of it comes back.
-struct Unsent(Option<Held>);
-
-impl Drop for Unsent {
-    fn drop(&mut self) {
-        if let Some(money) = self.0.take() {
-            money.settle(0);
-        }
+impl fmt::Debug for SayModel {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("SayModel")
     }
 }
 
-struct Request {
-    call: Arc<str>,
-    name: &'static str,
-    clock: Instant,
-    key: HeaderValue,
-    body: Bytes,
-    guess: Usage,
-    money: Unsent,
-}
-
 impl SayModel {
-    pub fn new(base: &str, key: Arc<Shared<Option<Secret>>>, costs: Arc<dyn Costs>) -> Arc<Self> {
-        Arc::new(SayModel { url: format!("{}/v1/messages", base.trim_end_matches('/')), key, costs, http: http::client() })
+    pub fn new(base: &str, key: Arc<Shared<Option<Secret>>>, config: Arc<Shared<RelayConfig>>, costs: Arc<dyn Costs>) -> Arc<Self> {
+        Arc::new(SayModel { url: format!("{}/v1/messages", base.trim_end_matches('/')), key, config, costs, http: http::client() })
     }
 
     fn key(&self) -> Option<HeaderValue> {
@@ -1052,43 +958,73 @@ impl SayModel {
         Some(value)
     }
 
-    async fn send(self: Arc<Self>, request: Request) -> Result<String, WhyNot> {
-        let Request { call, name, clock, key, body, guess, mut money } = request;
-        let sent = Instant::now();
-        let at_ms = u64::try_from(sent.saturating_duration_since(clock).as_millis()).unwrap_or(u64::MAX);
-        let mut bill = Bill { model: self.clone(), call, name, at_ms, sent, first: None, used: None, guess, is_fast: name == MODEL, money: money.0.take() };
+    /// The price list of this moment, with the price of the fast way for the model that is asked in it.
+    fn books(&self) -> Arc<Books> {
+        let mut config = (*self.config.get()).clone();
+        // The server's list of models may leave it out.
+        let spec = config.model(MODEL).or(RelayConfig::built_in().model(MODEL)).cloned();
+        if let Some(mut spec) = spec {
+            let price = &mut spec.price;
+            let mut parts = vec![&mut price.input, &mut price.cache_write, &mut price.cache_read, &mut price.output];
+            if let Some(long) = &mut spec.long_context {
+                parts.extend([&mut long.input, &mut long.cache_write, &mut long.cache_read, &mut long.output]);
+            }
+            for part in parts {
+                *part *= FAST_COSTS;
+            }
+            config.models.insert(MODEL.to_owned(), spec);
+        }
+        Books::new(Arc::new(Shared::new(config)), self.costs.clone())
+    }
+
+    async fn send(self: Arc<Self>, key: HeaderValue, body: Bytes, leave: Leave) -> Result<String, NoAnswer> {
+        let mut sent = leave.sent();
+        let mut stream = Stream::default();
+        let read = self.read(&key, &body, &mut stream, &mut sent).await;
+        let used = stream.used();
+        match read {
+            Ok(()) => match stream.end() {
+                Ok(text) => {
+                    sent.answered(used);
+                    return Ok(text);
+                }
+                Err(why) => {
+                    sent.failed(why, used);
+                    Err(why)
+                }
+            },
+            Err((why, did_nothing)) => {
+                sent.failed(why, if did_nothing { Some(Usage::default()) } else { used });
+                Err(why)
+            }
+        }
+    }
+
+    /// An error says whether the company has done nothing at all.
+    async fn read(&self, key: &HeaderValue, body: &Bytes, stream: &mut Stream, sent: &mut Sent) -> Result<(), (NoAnswer, bool)> {
         let build = || {
             let post = self.http.post(&self.url).header("x-api-key", key.clone()).header("anthropic-version", API_VERSION);
             post.header(CONTENT_TYPE, "application/json").body(body.clone())
         };
         let mut response = http::send(ProviderKind::Anthropic, NO_RETRY, build).await.map_err(|error| {
             // It said no, so it did nothing. When it is down or the line broke, nobody knows how far it came.
-            if error != ProviderError::Unavailable {
-                bill.used = Some(Usage::default());
-            }
-            why(error)
+            (NoAnswer::from(error), !matches!(error, ProviderError::Unavailable | ProviderError::Timeout))
         })?;
-        let (mut parser, mut stream, mut bytes) = (SseParser::default(), Stream { is_fast: name == MODEL, ..Stream::default() }, 0);
+        let (mut parser, mut bytes) = (SseParser::default(), 0);
         while !stream.is_over {
-            let part = response.chunk().await.map_err(|_| WhyNot::Down)?.ok_or(WhyNot::Down)?;
+            let part = response.chunk().await.ok().flatten().ok_or((NoAnswer::Down, false))?;
             bytes += part.len();
             if bytes > MOST_BYTES {
-                return Err(WhyNot::Unreadable);
+                return Err((NoAnswer::Unreadable, false));
             }
-            for event in parser.push(&part) {
-                if event.data.is_empty() {
-                    continue;
-                }
-                stream.event(&event.data)?;
-                if bill.first.is_none() && !stream.text.is_empty() {
-                    bill.first = Some(sent.elapsed());
-                }
-                if stream.is_counted {
-                    (bill.used, bill.is_fast) = (Some(stream.usage), stream.is_fast);
+            for event in parser.push(&part).iter().filter(|event| !event.data.is_empty()) {
+                stream.event(&event.data).map_err(|why| (why, false))?;
+                if !stream.text.is_empty() {
+                    sent.first();
                 }
             }
         }
-        stream.end()
+        Ok(())
     }
 }
 
@@ -1192,6 +1128,7 @@ pub struct SayCounts {
     pub unreadable: u32,
     pub no_key: u32,
     pub paused: u32,
+    pub off: u32,
     pub no_money: u32,
     pub too_many: u32,
     pub not_shown: u32,
@@ -1201,7 +1138,7 @@ pub struct SayCounts {
     pub kept: u32,
 }
 
-type Asking = BoxFuture<'static, Result<String, WhyNot>>;
+type Asking = BoxFuture<'static, Result<String, NoAnswer>>;
 
 enum State {
     Asking(Asking),
@@ -1246,7 +1183,7 @@ impl Given {
 /// The sentences of one call. It lives in the task of the call, which waits for [`Sayings::next`] beside its messages.
 pub struct Sayings {
     model: Arc<SayModel>,
-    money: Money,
+    door: Door,
     call: Arc<str>,
     /// The moment when the clock of the call stood at 0.
     clock: Instant,
@@ -1270,11 +1207,11 @@ impl fmt::Debug for Sayings {
 }
 
 impl Sayings {
-    /// `money`: that of the call, the same as for its clips. `clock`: the moment when the clock of the call stood at 0.
-    pub fn new(model: Arc<SayModel>, money: Money, call: &str, clock: Instant) -> Self {
+    /// `door`: what this call may ask, and its money. `clock`: the moment when the clock of the call stood at 0.
+    pub fn new(model: Arc<SayModel>, door: Door, call: &str, clock: Instant) -> Self {
         Sayings {
             model,
-            money,
+            door,
             call: call.into(),
             clock,
             last_id: 0,
@@ -1322,13 +1259,16 @@ impl Sayings {
         if !matches!(reason, Reason::Another { .. } | Reason::Ask { .. }) {
             self.stop_where(is_old);
         }
+        let asked = Instant::now();
         let waited = matches!(reason, Reason::Another { .. }).then(|| self.take_kept(&about)).flatten();
         let state = match waited {
             Some(sentence) => State::Waited(sentence),
-            None => self.request(&about, facts).map_or_else(State::Failed, State::Asking),
+            None => self.request(&about, facts, asked + GIVES_UP).map_or_else(State::Failed, State::Asking),
         };
-        let asked = Instant::now();
-        self.questions.push(Question { id: id.clone(), command_id, about, asked, over: Box::pin(sleep_until(asked + IN_TIME)), stage: Stage::InTime, state });
+        // The server can make it shorter, never longer.
+        let (kind, model) = about.who();
+        let time = self.door.time(kind, model).map_or(IN_TIME, |time| time.min(IN_TIME));
+        self.questions.push(Question { id: id.clone(), command_id, about, asked, over: Box::pin(sleep_until(asked + time)), stage: Stage::InTime, state });
         id
     }
 
@@ -1400,13 +1340,13 @@ impl Sayings {
         Some(self.kept.remove(at).sentence)
     }
 
-    fn request(&mut self, about: &About, facts: &Facts) -> Result<Asking, WhyNot> {
+    fn request(&mut self, about: &About, facts: &Facts, until: Instant) -> Result<Asking, WhyNot> {
         if about.is_silent() {
             return Err(WhyNot::NotShown(madad_say::Reason::Private));
         }
-        let key = self.model.key().ok_or(WhyNot::NoKey)?;
+        let key = self.model.key().ok_or(NoAnswer::NoKey)?;
         if self.closed_until.is_some_and(|until| Instant::now() < until) {
-            return Err(WhyNot::Paused);
+            return Err(NoAnswer::Paused.into());
         }
         let asking = |question: &Question| matches!(question.state, State::Asking(_));
         if self.questions.iter().filter(|question| asking(question)).count() >= AT_ONCE {
@@ -1416,14 +1356,18 @@ impl Sayings {
             self.counts.stopped += 1;
         }
         let (file, call) = (file_block(facts), call_block(about, facts, &self.seen(about)));
-        // The most it can cost: nothing is in the cache, and it writes as much as it may.
-        let kept = upper_tokens(INSTRUCTION).saturating_add(upper_tokens(&file));
-        let guess = Usage { input_tokens: upper_tokens(&call), cache_write_tokens: kept, output_tokens: MOST_TOKENS, ..Usage::default() };
-        let name = about.model();
-        let money = self.money.hold(price_of(name, true, &guess)).ok_or(WhyNot::NoMoney)?;
+        let (kind, model) = about.who();
+        let body = body(model, &file, &call);
+        // The most it can cost: nothing of it is in the cache, and it writes as much as it may.
+        let everything = std::str::from_utf8(&body).map_or(u32::MAX, upper_tokens);
+        let most = Usage { cache_write_tokens: everything, output_tokens: MOST_TOKENS, ..Usage::default() };
+        // And when nobody sees how it ends: never too little.
+        let kept = estimate_tokens(INSTRUCTION) + estimate_tokens(&file);
+        let guess = Usage { input_tokens: estimate_tokens(&call), cache_write_tokens: kept, output_tokens: MOST_TOKENS, ..Usage::default() };
+        let asker = Asker::new(self.door.clone(), self.model.books(), &self.call, self.clock);
+        let leave = asker.open(used::Question { kind, model, language: row_of(about.speak.code(), false), most, guess, until })?;
         self.counts.sent += 1;
-        let request = Request { call: self.call.clone(), name, clock: self.clock, key, body: body(name, &file, &call), guess, money: Unsent(Some(money)) };
-        Ok(Box::pin(self.model.clone().send(request)))
+        Ok(Box::pin(self.model.clone().send(key, body, leave)))
     }
 
     fn poll_next(&mut self, cx: &mut Context<'_>) -> Poll<Answer> {
@@ -1445,7 +1389,7 @@ impl Sayings {
                         }
                         continue;
                     }
-                    Stage::Patient => Err(WhyNot::Late),
+                    Stage::Patient => Err(NoAnswer::Late.into()),
                     Stage::Behind => {
                         self.questions.remove(at);
                         continue;
@@ -1457,7 +1401,7 @@ impl Sayings {
                         continue;
                     };
                     let (stage, about) = (self.questions[at].stage, &self.questions[at].about);
-                    let sentence = text.and_then(|text| sentence_of(&text, about.speak, about.read));
+                    let sentence = text.and_then(|text| sentence_of(&text, about.speak, about.read)).map_err(WhyNot::Model);
                     if stage == Stage::Behind {
                         let question = self.questions.remove(at);
                         self.keep(question, sentence);
@@ -1487,7 +1431,7 @@ impl Sayings {
         }
         question.stage = Stage::Behind;
         let (id, command_id, about) = (question.id.clone(), question.command_id.clone(), question.about.clone());
-        Some(self.answer(id, command_id, about, ready.map(|(sentence, checked)| (sentence, checked, Source::Ready)), Some(WhyNot::Late)))
+        Some(self.answer(id, command_id, about, ready.map(|(sentence, checked)| (sentence, checked, Source::Ready)), Some(NoAnswer::Late.into())))
     }
 
     /// After the pause one more fault is enough for the next one.
@@ -1540,14 +1484,17 @@ impl Sayings {
         let counts = &mut self.counts;
         if let Some(why) = why_not {
             *match why {
-                WhyNot::Late => &mut counts.late,
-                WhyNot::Busy => &mut counts.busy,
-                WhyNot::Down => &mut counts.down,
-                WhyNot::Refused => &mut counts.refused,
-                WhyNot::Unreadable => &mut counts.unreadable,
-                WhyNot::NoKey => &mut counts.no_key,
-                WhyNot::Paused => &mut counts.paused,
-                WhyNot::NoMoney => &mut counts.no_money,
+                WhyNot::Model(why) => match why {
+                    NoAnswer::Late => &mut counts.late,
+                    NoAnswer::Busy => &mut counts.busy,
+                    NoAnswer::Down => &mut counts.down,
+                    NoAnswer::Refused => &mut counts.refused,
+                    NoAnswer::Unreadable => &mut counts.unreadable,
+                    NoAnswer::NoKey => &mut counts.no_key,
+                    NoAnswer::Paused => &mut counts.paused,
+                    NoAnswer::Off => &mut counts.off,
+                    NoAnswer::NoMoney => &mut counts.no_money,
+                },
                 WhyNot::TooMany => &mut counts.too_many,
                 WhyNot::NotShown(_) => &mut counts.not_shown,
                 WhyNot::Same => &mut counts.same,
@@ -1660,17 +1607,34 @@ mod tests {
         assert_eq!(of("other"), None);
     }
 
-    /// The normal price when the company says that it was not fast.
+    /// The company counts the answer at its end only, and every count is the sum so far.
     #[test]
-    fn the_price_is_that_of_the_speed_it_had() {
-        let mut stream = Stream { is_fast: true, ..Stream::default() };
-        let usage = json!({"input_tokens": 100, "cache_read_input_tokens": 1_000, "output_tokens": 1, "speed": "standard"});
+    fn what_it_used_is_known_when_the_answer_is_counted() {
+        let mut stream = Stream::default();
+        let usage = json!({"input_tokens": 100, "cache_read_input_tokens": 1_000, "output_tokens": 1, "speed": "fast"});
         stream.event(&json!({"type": "message_start", "message": {"usage": usage}}).to_string()).expect("it goes on");
-        assert!(!stream.is_counted, "the answer is not there yet");
+        assert_eq!(stream.used(), None, "the answer is not there yet");
         stream.event(&json!({"type": "message_delta", "delta": {"stop_reason": "end_turn"}, "usage": {"output_tokens": 50}}).to_string()).expect("it goes on");
-        assert!(stream.is_counted && !stream.is_over);
-        assert_eq!(price_of(MODEL, stream.is_fast, &stream.usage), 100 * 4 + 200 + 50 * 20);
-        assert_eq!(price_of(MODEL, true, &stream.usage), 100 * 8 + 400 + 50 * 40);
-        assert_eq!(price_of(SHORT_MODEL, false, &stream.usage), 100 * 2 + 100 + 50 * 10);
+        assert!(!stream.is_over);
+        assert_eq!(stream.used(), Some(Usage { input_tokens: 100, cached_input_tokens: 1_000, cache_write_tokens: 0, output_tokens: 50 }));
+    }
+
+    /// Also when the server has given a new price list, or one without this model.
+    #[test]
+    fn the_fast_way_costs_twice_the_price_of_the_list() {
+        let usage = Usage { input_tokens: 100, cached_input_tokens: 1_000, cache_write_tokens: 10, output_tokens: 50 };
+        let config = Arc::new(Shared::new(RelayConfig::built_in()));
+        let model = SayModel::new("http://127.0.0.1:9", Arc::new(Shared::new(None)), config.clone(), Arc::new(used::LogCosts));
+        let price = |name: &str| model.books().price(name, &usage);
+        let usual = |name: &str| Books::new(config.clone(), Arc::new(used::LogCosts)).price(name, &usage);
+        assert_eq!((price(MODEL), usual(MODEL)), (100 * 8 + 400 + 10 * 10 + 50 * 40, 100 * 4 + 200 + 10 * 5 + 50 * 20));
+        assert_eq!(price("claude-haiku-5-5"), usual("claude-haiku-5-5"));
+        let mut other = RelayConfig::built_in();
+        other.models.get_mut(MODEL).expect("it is in the list").price.output = 30.0;
+        config.set(other.clone());
+        assert_eq!(price(MODEL), 100 * 8 + 400 + 10 * 10 + 50 * 60);
+        other.models.remove(MODEL);
+        config.set(other);
+        assert_eq!(price(MODEL), 100 * 8 + 400 + 10 * 10 + 50 * 40);
     }
 }

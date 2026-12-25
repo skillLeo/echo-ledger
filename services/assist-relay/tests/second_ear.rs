@@ -10,6 +10,7 @@ use assist_relay::hearing::Until;
 use madad_engines::EngineError;
 use madad_sound::{Encoder, Format, Side};
 use serde_json::{Value, json};
+use tokio::time::sleep;
 
 use stage::{
     App, CALL, EAR2, RECORD, Relay, fails, relay, relay_with, relay_without_keys, says, voice,
@@ -305,7 +306,7 @@ async fn the_names_of_the_call_reach_the_engine_those_in_the_letters_of_the_line
     app.send(&say("call.state", json!({"state": "live", "checks": "on"})))
         .await;
     for n in 0..30 {
-        app.sound(Side::Them, n * 100).await;
+        app.piece(Side::Them, n * 100, voice()).await;
         sleep(Duration::from_millis(100)).await;
     }
     let line = json!({"line_id": "them-1", "side": "them", "start_ms": 500, "end_ms": 2_500, "lang": "en", "heard": "Has Faisal seen it?"});
