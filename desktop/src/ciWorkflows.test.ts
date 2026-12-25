@@ -76,11 +76,17 @@ describe("every Rust build uses one pinned toolchain, never whatever stable is t
   it("each workflow that installs Rust names the same version, the chip's own build of it on Windows", () => {
     const pinned = workflows.flatMap((name) => steps(read(`workflows/${name}`)).filter((step) => step.name.startsWith("dtolnay/rust-toolchain@"))
       .map((step) => ({ name, toolchain: step.text.match(/\n\s+toolchain: ([^\n]+)/)?.[1].trim() ?? "" })));
-    expect(pinned.map((step) => step.name).sort()).toEqual(["desktop-mac.yml", "desktop-update-dryrun.yml", "desktop-windows.yml", "relay.yml"]);
+    expect(pinned.map((step) => step.name).sort()).toEqual(["desktop-mac.yml", "desktop-tests.yml", "desktop-update-dryrun.yml", "desktop-windows.yml", "relay.yml"]);
     const versions = pinned.map((step) => step.toolchain.replace(/-\$\{\{ matrix\.target \}\}$/, ""));
     for (const version of versions) expect(version).toMatch(/^\d+\.\d+\.\d+$/);
     expect(new Set(versions).size, "one version in all of them").toBe(1);
     expect(pinned.find((step) => step.name === "desktop-windows.yml")?.toolchain).toMatch(/-\$\{\{ matrix\.target \}\}$/);
+  });
+
+  it("the Linux run is as strict in the core's form as the Mac and Windows builds, which stop on it only after all their tests", () => {
+    for (const name of ["desktop-mac.yml", "desktop-windows.yml", "desktop-tests.yml"]) {
+      expect(read(`workflows/${name}`), name).toMatch(/cargo clippy [^\n]*--all-targets[^\n]* -- -D warnings/);
+    }
   });
 });
 
@@ -520,7 +526,7 @@ describe("the heavy builds run only for v1.1, main, v* tags, pull requests into 
     for (const line of ["for try in 1 2 3; do", "sudo timeout 150 "]) expect(script).toContain(line);
     for (const name of workflows) {
       for (const step of steps(read(`workflows/${name}`)).filter((s) => /apt-(get|install)/.test(s.text))) {
-        expect(step.text, `${name}: ${step.name}`).toMatch(/\n {8}run: bash \.github\/scripts\/apt-install\.sh [\w ]+(\n|$)/);
+        expect(step.text, `${name}: ${step.name}`).toMatch(/\n {8}run: bash \.github\/scripts\/apt-install\.sh [\w .+-]+(\n|$)/);
         expect(step.text, `${name}: ${step.name}`).toMatch(/\n {8}timeout-minutes: 10\n/);
       }
     }

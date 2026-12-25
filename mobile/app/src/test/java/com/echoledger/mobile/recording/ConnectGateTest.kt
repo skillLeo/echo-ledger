@@ -20,6 +20,13 @@ class ConnectGateTest {
         (hz.sumOf { sin(2 * PI * it * i / rate) } / hz.size * amp * 32767).toInt().toShort()
     }
 
+    /** "mm": one held pitch with its overtones, each weaker than the one before. */
+    private fun hum(ms: Long, pitch: Double): ShortArray = ShortArray(samplesFor(ms)) { i ->
+        val edge = minOf(1.0, minOf(i, samplesFor(ms) - i) / (rate / 50.0))
+        val sum = (1..12).sumOf { h -> sin(2 * PI * pitch * h * i / rate) / (h * h) }
+        (sum * edge * 0.2 * 32767).toInt().toShort()
+    }
+
     private fun quiet(ms: Long): ShortArray = ShortArray(samplesFor(ms))
 
     /** Voiced speech stand-in: many harmonics of a gliding pitch, syllable-like loudness and a little noise. */
@@ -245,6 +252,39 @@ class ConnectGateTest {
         val far = join(tone(1_000, 425.0), quiet(2_000), tone(1_000, 425.0), quiet(5_000))
         feed(ringing, stereo(join(quiet(4_500), speech(2_000), quiet(2_500)), far))
         assertTrue("speaking over the ringback is not an answer", ringing.waiting)
+    }
+
+    @Test
+    fun `talking beside the phone is no answer while a ring of short notes goes on, and afterwards no word is cut`() {
+        val notes = join(tone(200, 660.0), tone(200, 880.0), tone(200, 990.0), quiet(2_400))
+        val ring = join(*Array(5) { notes })
+        val aside = join(quiet(6_500), voice(6_000, 140.0, 21))
+        val ringing = ConnectGate(channels = 2)
+        feed(ringing, stereo(join(aside, quiet(2_500)), ring))
+        assertTrue("it still rang: ${ringing.openedBy}", ringing.waiting)
+
+        // Taken with the last note, and nobody speaks on the other side: from the first "hello?" on, 1.5 s after it.
+        val spoke = (12_600 + 1_500).toLong()
+        val gate = ConnectGate(channels = 2)
+        val near = join(aside, quiet(spoke - 12_500), voice(2_000, 140.0, 22), quiet(6_000))
+        feed(gate, stereo(near, join(ring, quiet(8_000))))
+        assertEquals("you spoke and no ringback was heard", gate.openedBy)
+        assertTrue("answered at ${gate.answeredAtMs}, spoke at $spoke", gate.answeredAtMs!! in spoke - 60..spoke + 700)
+        assertTrue("kept from ${gate.keptFromMs}", gate.keptFromMs!! <= spoke)
+    }
+
+    @Test
+    fun `a short mm of the other side now and then cuts nothing of what this side says`() {
+        // Two rings of 425 Hz, answered at 6 s; this side talks from 7.5 s on, the other side only hums a yes.
+        val rings = join(tone(1_000, 425.0), quiet(3_000), tone(1_000, 425.0), quiet(1_800))
+        val hums = listOf(110.0, 150.0, 210.0).flatMap { pitch -> listOf(150L to pitch, 250L to pitch) }
+        for ((ms, pitch) in hums) {
+            val mm = join(hum(ms, pitch), quiet(4_000 - ms))
+            val gate = ConnectGate(channels = 2)
+            feed(gate, stereo(join(quiet(7_500), voice(18_000, 140.0, 21)), join(rings, *Array(5) { mm })))
+            assertEquals("$ms ms at $pitch Hz", "you spoke and no ringback was heard", gate.openedBy)
+            assertTrue("$ms ms at $pitch Hz: kept from ${gate.keptFromMs}", gate.keptFromMs!! <= 7_500 + 1_500)
+        }
     }
 
     @Test

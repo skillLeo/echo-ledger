@@ -19,7 +19,7 @@ import HardBreak from '@tiptap/extension-hard-break';
 import { BulletList, ListItem, ListKeymap, OrderedList } from '@tiptap/extension-list';
 import { TableKit } from '@tiptap/extension-table';
 import { Placeholder, UndoRedo } from '@tiptap/extensions';
-import { COLORS, colorOf, countSaid, countState, countedText, length, markerKind, msoLevel, sizeOf } from './message-core.js';
+import { COLORS, colorOf, countSaid, countState, countedText, draftOf, length, markerKind, msoLevel, sizeOf } from './message-core.js';
 
 const inHeading = (el) => !!el.closest?.('h1, h2, h3, h4, h5, h6');
 
@@ -263,7 +263,7 @@ export function messageEditor(root, { words, limit, draftKey, onChange, onPictur
         }
     });
 
-    // The draft stays in this browser every few seconds, and goes once the message is sent.
+    // The draft is kept in this browser every few seconds, for 7 days, and goes once the message is sent.
     function queueSave() {
         clearTimeout(saveTimer);
         saveTimer = setTimeout(save, 2000);
@@ -278,8 +278,8 @@ export function messageEditor(root, { words, limit, draftKey, onChange, onPictur
         }
     }
     try {
-        const draft = JSON.parse(localStorage.getItem(draftKey) ?? 'null');
-        if (draft?.html && Date.now() - draft.at < 7 * 24 * 3600 * 1000) {
+        const draft = draftOf(localStorage.getItem(draftKey), Date.now());
+        if (draft) {
             editor.commands.setContent(draft.html, { emitUpdate: false });
             draftSaid.textContent = words.draftRestored;
         }

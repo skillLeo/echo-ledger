@@ -374,13 +374,26 @@ describe('the page', function () {
             ->toContain('res.status < 500')->toContain('The server could not finish this file now.');
     });
 
+    it('gives a refusal a line of its own on a phone, and starts a file\'s name where the page does', function () {
+        $page = (string) visitor($this)->get(parse_url(requestLink($this)['url'], PHP_URL_PATH))->assertOk()->getContent();
+
+        // Beside "Only sound and video files are taken here." the name "Price list 2027.exe" had room for five letters.
+        expect($page)->toContain('@media (max-width: 480px) { .uploads .state.bad { grid-column: 1 / -1; text-align: start; } }')
+            // An Urdu name (dir=auto) on an English page: at the left, not against the words after it.
+            ->toContain('.uploads .name { overflow-wrap: anywhere; text-align: left; }')
+            ->toContain('[dir="rtl"] .uploads .name { text-align: right; }');
+    });
+
     it('has the page say a full account takes no more files, not that the server has trouble (since STO-B 507)', function () {
         $page = (string) visitor($this)->get(parse_url(requestLink($this)['url'], PHP_URL_PATH))->assertOk()->getContent();
-        $refusal = substr($page, (int) strpos($page, 'function refusal(res)'), 600);
+        // Since the page reads in the visitor's language, a refusal is said by resources/js/request-files-core.cjs (inlined,
+        // and run under Node by tests/js/request-files-core.test.mjs) in the page's own words.
+        expect(substr_count($page, 'function refusal(res'))->toBe(1);
+        $refusal = substr($page, (int) strpos($page, 'function refusal(res'), 2000);
 
-        // The storage_full check comes before the 5xx words, and falls back to the link's own sentence.
-        expect($refusal)->toContain("res.json.code === 'storage_full'")->toContain('This link cannot take more files right now.')
-            ->and(strpos($refusal, "'storage_full'"))->toBeLessThan((int) strpos($refusal, 'res.status >= 500'));
+        // The storage_full check comes before the 5xx words, and says the link's own sentence.
+        expect($refusal)->toContain('storage_full: words.storageFull')->and($page)->toContain('This link cannot take more files right now.')
+            ->and(strpos($refusal, 'storage_full'))->toBeLessThan((int) strpos($refusal, 'status >= 500'));
     });
 
     it('refuses a small Word file whose body would unpack into too much', function () {

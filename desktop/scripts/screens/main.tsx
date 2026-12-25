@@ -16,7 +16,7 @@ import { clearMocks, mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import "../../src/styles.css";
 import "../../src/views/controls.css";
 import { makeAfterCallState, makeChipItem, makeMicUser, makePlan, makeRecording, makeRecordingState, makeCallDone, makeCallGroup, makeSettings, makeStatus, makeUpgradeRequest, sampleEntitlements } from "../../src/test/fixtures";
-import { HELP_GUIDE, HELP_GUIDES, WHATS_NEW, SCREENS_R1, screenPictureFor, ACCOUNT, ACTIVITY, ACTIVITY_GROUPED, CALL_RULES, ACTIVITY_PEOPLE, PERSON_PHOTO, ACTIVITY_GROUPS, UPLOADS_FAILED, ANSWER, CLIENTS, ITEMS, LIBRARY_VIEWS, NOTES_R5, PENDING, REQUESTS, RULES, SHARED, SHARES, SKIPPED, SUBMISSIONS, TRANSCRIPTS, VIEWS, WORKSPACE } from "./data";
+import { HELP_GUIDE, HELP_GUIDES, WHATS_NEW, SCREENS_R1, screenPictureFor, ACCOUNT, ACTIVITY, ACTIVITY_GROUPED, CALL_RULES, ACTIVITY_PEOPLE, PERSON_PHOTO, ACTIVITY_GROUPS, UPLOADS_FAILED, ANSWER, CLIENTS, ITEMS, LIBRARY_VIEWS, NOTES_R5, PENDING, REQUESTS, RULES, SHARED, SHARES, SKIPPED, SUBMISSIONS, CUT_SUBMISSION, LONG_SUBMISSION, tableSubmission, TRANSCRIPTS, VIEWS, WORKSPACE } from "./data";
 import { inFolderHere } from "../../src/lib/folders";
 import type { AfterCallState, SmartFolder, UploadItem } from "../../src/lib/ipc";
 import conf from "../../src-tauri/tauri.conf.json";
@@ -596,7 +596,13 @@ const commands: Record<string, (args: Args) => unknown> = {
   shared_with_me: () => ({ data: SHARED }),
   request_links: () => ({ data: REQUESTS }),
   // request_messages: a project's submissions, or "none" for those with no project (the Library's Submissions).
-  request_submissions: ({ clientId }) => ({ data: SUBMISSIONS.filter((s) => (s.client_id ?? "none") === clientId), next_cursor: null }),
+  // `&longmessage=1`: the first of them is too long for the list and comes cut; Show more has it whole. `&widetable=1`: it
+  // has a table of six columns and one of twelve months.
+  request_submissions: ({ clientId }) => {
+    const first = params.get("longmessage") === "1" ? CUT_SUBMISSION : params.get("widetable") === "1" ? tableSubmission(params.get("applang") === "ur" ? "ur" : "en") : null;
+    return { data: SUBMISSIONS.filter((s) => (s.client_id ?? "none") === clientId).map((s) => (first && s.id === first.id ? first : s)), next_cursor: null };
+  },
+  request_submission: ({ id }) => ({ data: params.get("longmessage") === "1" && id === LONG_SUBMISSION.id ? LONG_SUBMISSION : SUBMISSIONS.find((s) => s.id === id) }),
   session_detail: ({ id }) => ({ id, playback_url: audioUrl, markers: id === "r5" ? [{ id: "mk1", at_ms: 95_000, tag: "Budget", note: "Phase one estimate" }] : [], speaker_names: SPEAKER_NAMES }),
   // `&failure=<error_code>`: the failed call fails for that reason instead (D-130: Try again only where it can help).
   // `&check=1`: a second transcription disagreed on the "la ravel" line (D-132: said without the engine's name).

@@ -12,6 +12,7 @@ use App\Models\LabelList;
 use App\Models\ProviderDeletion;
 use App\Models\RequestSubmission;
 use App\Models\RequestUpload;
+use App\Models\SentItem;
 use App\Models\SessionLabel;
 use App\Models\ShareLink;
 use App\Models\User;
@@ -136,9 +137,10 @@ describe('never the wrong one', function () {
         // The number is given out again, as MariaDB does after a restore.
         $this->travel(1)->minutes();
         $new = Fx::user();
-        DB::table('users')->where('id', $new->id)->update(['id' => $gone->id + 1000]);
-        DB::statement('PRAGMA defer_foreign_keys = ON');
-        DB::table('users')->where('id', $gone->id + 1000)->update(['id' => $gone->id]);
+        SiteBackup::inAnyOrder(function () use ($new, $gone): void {
+            DB::table('users')->where('id', $new->id)->update(['id' => $gone->id + 1000]);
+            DB::table('users')->where('id', $gone->id + 1000)->update(['id' => $gone->id]);
+        });
         $backup = SiteBackup::make();
         $this->travel(1)->hours();
         $backup->restore();
@@ -240,8 +242,9 @@ describe('it stops', function () {
 
     it('on a copy without a mark from a database server with another time zone', function () {
         $person = deletedAccountIsBack();
+        $later = DB::raw(SiteBackup::onSqlite() ? "datetime(created_at, '+5 hours')" : 'date_add(created_at, interval 5 hour)');
         foreach (['users', 'workspaces', 'workspace_user', 'client_contacts', 'client_keyterms'] as $table) {
-            DB::table($table)->update(['created_at' => DB::raw("datetime(created_at, '+5 hours')")]);
+            DB::table($table)->update(['created_at' => $later]);
         }
         SiteBackup::down();
         RestoredCopy::clear();
@@ -491,6 +494,30 @@ describe('as it happened', function () {
 
         expect(applyAfterRestore())->toContain('invitations: 1')->and(WorkspaceInvitation::query()->whereKey($invitation->id)->exists())->toBeFalse()
             ->and(WorkspaceMember::of($team->id, $guest->id))->toBeNull();
+    });
+
+    it('gives nothing back to somebody who handed their workspace to one who came later, and left', function () {
+        $w = DeletionWorld::of('Ada');
+        $team = Workspace::query()->findOrFail($w->project->workspace_id);
+        $received = SentItem::query()->create(['workspace_id' => $team->id, 'from_user_id' => Fx::user()->id, 'to_user_id' => $w->person->id, 'kind' => 'project',
+            'client_id' => $w->project->id, 'title' => 'For Ada', 'sent_at' => now()]);
+        $backup = SiteBackup::make();
+        $this->travel(1)->hours();
+        $later = Fx::user();
+        // Whoever was there at the backup has left too, so in the copy nobody can take it over.
+        $team->members()->pluck('users.id')->reject(fn (int $id): bool => $id === $w->person->id)
+            ->each(fn (int $id) => app(Workspaces::class)->removeMember($team, User::query()->findOrFail($id)));
+        app(Workspaces::class)->addMember($team, $later);
+        app(Workspaces::class)->transfer($team, $w->person->fresh(), $later);
+        app(Workspaces::class)->removeMember($team->fresh(), $w->person->fresh());
+        $closed = fn (): array => [$w->shareLink->fresh()->revoked_at !== null, $w->requestLink->fresh()->revoked_at !== null, $received->fresh() === null];
+        expect($closed())->toBe([true, true, true]);
+        $backup->restore();
+        expect($closed())->toBe([false, false, false]);
+
+        expect(applyAfterRestore())->toStartWith('0 ')
+            ->and($team->fresh()->roleOf($w->person->fresh()))->toBe(WorkspaceRole::Owner)
+            ->and($closed())->toBe([true, true, true]);
     });
 
     it('lets nobody in by an invitation that was taken back or replaced', function () {

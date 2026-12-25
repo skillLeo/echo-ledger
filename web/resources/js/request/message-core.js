@@ -138,6 +138,34 @@ export function fill(text, values, rtl = false) {
     return Object.entries(values).reduce((out, [k, v]) => out.replaceAll(':' + k, rtl ? `\u2068${v}\u2069` : String(v)), String(text));
 }
 
+/** A message not sent yet is kept in the browser under this and its page's address, for this many days. */
+export const DRAFT_KEY = 'el-request-draft:';
+const DAY = 24 * 3600 * 1000;
+const DRAFT_DAYS = 7;
+
+/** The draft in what the browser kept, or null: nothing there, not readable, or older than 7 days. */
+export function draftOf(saved, now) {
+    try {
+        const draft = JSON.parse(saved ?? 'null');
+        // A day ahead at most (a clock set back since): a time further on would keep the draft for ever.
+        const fresh = typeof draft?.at === 'number' && now - draft.at < DRAFT_DAYS * DAY && draft.at - now < DAY;
+        return fresh && typeof draft.html === 'string' && draft.html !== '' ? draft : null;
+    } catch {
+        return null;
+    }
+}
+
+/** Deletes every request link's draft that is no draft any more; what other pages keep in the browser stays. */
+export function dropOldDrafts(storage, now) {
+    try {
+        Array.from({ length: storage.length }, (_, i) => storage.key(i))
+            .filter((key) => key?.startsWith(DRAFT_KEY) && !draftOf(storage.getItem(key), now))
+            .forEach((key) => storage.removeItem(key));
+    } catch {
+        // The browser keeps nothing for this page.
+    }
+}
+
 /**
  * How long the page waits before asking `complete` again while the server finishes a large file ([round] 0, 1, …):
  * 2 seconds, growing to 15; null once it has waited about 15 minutes in all (the server finishes one within minutes).
