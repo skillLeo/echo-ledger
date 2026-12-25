@@ -40,13 +40,14 @@ impl<H: Hands> Runner<H> {
         &self.hands
     }
 
-    fn now(&self) -> MutexGuard<'_, Now> {
+    /// Its name is its own: the check of the main thread's locks goes by names.
+    fn held_now(&self) -> MutexGuard<'_, Now> {
         self.now.lock().unwrap_or_else(|p| p.into_inner())
     }
 
     /// Something to look up that changes nothing: `runner.look(|r| r.wants_sound(run))`.
     pub fn look<T>(&self, at: impl FnOnce(&ReadOnly) -> T) -> T {
-        at(&self.now().rules)
+        at(&self.held_now().rules)
     }
 
     /// An event that only gives steps: `runner.does(|r| r.yes(run))`.
@@ -57,7 +58,7 @@ impl<H: Hands> Runner<H> {
     /// An event, with an answer for the one who asked. The steps are carried out before the next event is looked at, so two
     /// that come together never mix theirs.
     pub fn act<T>(&self, event: impl FnOnce(&mut ReadOnly) -> (T, Vec<Step>)) -> T {
-        let mut now = self.now();
+        let mut now = self.held_now();
         let before = now.rules.state();
         let (answer, mut steps) = event(&mut now.rules);
         let quiet = now.rules.quiet();

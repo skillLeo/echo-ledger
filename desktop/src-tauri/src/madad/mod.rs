@@ -250,6 +250,7 @@ fn recorded_now(app: &AppHandle) -> Option<Option<Recorded>> {
 /// The call that is read only now (`read_only`), while nothing is recorded.
 fn read_now(app: &AppHandle) -> Option<Recorded> {
     let read = crate::read_only::app::now(app)?;
+    let reads = languages::reads(&read.name);
     Some(Recorded {
         recording: read.name.into(),
         paused: read.paused,
@@ -260,7 +261,7 @@ fn read_now(app: &AppHandle) -> Option<Recorded> {
             Captions::Reconnecting
         },
         app: None,
-        reads: crate::words::language(),
+        reads,
         speaks: app
             .state::<crate::AppState>()
             .settings()
