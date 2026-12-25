@@ -42,12 +42,13 @@ const reasonOf = (b: HTMLElement) => document.getElementById(b.getAttribute("ari
 const popUp = () => screen.queryByRole("dialog", { name: "Look at screen" });
 const panel = () => document.querySelector<HTMLElement>(".mdf-proof");
 let calls = 0;
+/** The last message of each call. A call that did not begin with its first one would be asked for anew, on another line than this one. */
+let told: Record<string, number> = {};
 const theCall = () => `c_tools_${calls}`;
 const says = (more: object = {}, call = theCall()) => act(async () => {
-  theLine()!.onmessage({ ...first, call, seq: ++seq, data: { ...first.data, state: "live", checks: "on", sides: { ...sides, me: { lang: "ar" }, them: { lang: "en", name: "James" } }, ...more } });
+  theLine()!.onmessage({ ...first, call, seq: (told[call] = (told[call] ?? 0) + 1), data: { ...first.data, state: "live", checks: "on", sides: { ...sides, me: { lang: "ar" }, them: { lang: "en", name: "James" } }, ...more } });
   await new Promise((done) => setTimeout(done, 60));
 });
-let seq = 0;
 const tell = (message: object) => emitEvent("assist:message", message);
 const openWindow = async () => {
   const page = render(<CallFrame onClose={() => {}} onEnlarge={() => {}} />);
@@ -62,7 +63,7 @@ beforeEach(() => {
   vi.stubGlobal("innerWidth", 1440);
   vi.stubGlobal("innerHeight", 900);
   calls++;
-  seq = 0;
+  told = {};
   state = { ...help };
   respondAll({ madad_follow: undefined, call_facts: facts, ui_flags: flags(true), madad_command: undefined, madad_languages: null });
   respondWith("screen_help_state", () => state);
@@ -180,24 +181,17 @@ describe("Look at screen", () => {
     expect(document.body.textContent).not.toContain("The app costs extra.");
   });
 
-  it("keeps the answer for a window that nobody else sees, and shows nothing of it in any other", async () => {
+  it.each([["private", true, true], ["private", false, false], ["visible", true, false], ["may_show", true, false]] as const)("keeps the answer for a window that nobody else sees, and shows nothing of it in any other (%s, stays so: %s)", async (line, staysPrivate, isShown) => {
     respondWith("screen_help_look", () => (state = { ...help, busy: true }));
-    for (const [line, staysPrivate, isShown] of [["private", true, true], ["private", false, false], ["visible", true, false], ["may_show", true, false]] as const) {
-      respond("call_facts", { ...facts, line, staysPrivate });
-      calls++;
-      seq = 0;
-      state = { ...help };
-      await openWindow();
-      fireEvent.click(button("Look at screen"));
-      await act(flushAsync);
-      fireEvent.click(button("Look at this window"));
-      await act(flushAsync);
-      await tell({ type: "screen_answer", suggestion_id: `s-${line}-${staysPrivate}`, say: "Do not go under 4,500.", where: "At the top", code: [{ code: "x = 1" }], looked_at: help.window });
-      const text = panel()!.textContent!;
-      expect([text.includes("4,500"), text.includes("At the top"), text.includes("x = 1"), text.includes("Preview"), text.includes("Shown only in a private window")], `${line} ${staysPrivate}`)
-        .toEqual([isShown, isShown, isShown, isShown, !isShown]);
-      cleanup();
-    }
+    respond("call_facts", { ...facts, line, staysPrivate });
+    await openWindow();
+    fireEvent.click(button("Look at screen"));
+    await act(flushAsync);
+    fireEvent.click(button("Look at this window"));
+    await act(flushAsync);
+    await tell({ type: "screen_answer", suggestion_id: "s-1", say: "Do not go under 4,500.", where: "At the top", code: [{ code: "x = 1" }], looked_at: help.window });
+    const text = panel()!.textContent!;
+    expect([text.includes("4,500"), text.includes("At the top"), text.includes("x = 1"), text.includes("Preview"), text.includes("Shown only in a private window")]).toEqual([isShown, isShown, isShown, isShown, !isShown]);
   });
 
   it("asks before a picture that seems to show a password goes, and lets it go only with a yes", async () => {
@@ -242,48 +236,56 @@ describe("Look at screen", () => {
     expect(looks()).toEqual([]);
   });
 
-  it("takes the titles of other windows away at once when others can see this one, and brings them back when they cannot", async () => {
+  describe("with others who may see this window", () => {
     const all = [{ id: 9, app: "Excel", title: "Offer for Omar.xlsx", meeting: false }, { id: 4, app: "Excel", title: "Salaries.xlsx", meeting: false }, { id: 7, app: "Mail", title: "Re: your debt", meeting: false }];
-    respond("screen_help_windows", all);
-    respondWith("screen_help_pick", ({ id }) => (state = { ...help, window: { kind: "window", app: "Excel", title: all.find((one) => one.id === id)!.title } }));
     const becomes = async (line: CallFacts["line"], staysPrivate = true) => {
       respond("call_facts", { ...facts, line, staysPrivate });
       await emitEvent("call:changed", null);
       await act(flushAsync);
     };
-    await openWindow();
-    fireEvent.click(button("Look at screen"));
-    await act(flushAsync);
-    fireEvent.click(button("Another window"));
-    await act(flushAsync);
     const names = () => within(screen.getByRole("list", { name: "Pick a window" })).getAllByRole("button").map((b) => b.textContent);
-    const withTitles = ["ExcelOffer for Omar.xlsx", "ExcelSalaries.xlsx", "MailRe: your debt"];
-    expect(names()).toEqual(withTitles);
-    await becomes("visible");
-    expect(names()).toEqual(["Excel 2", "Excel 1", "Mail"]);
-    expect(popUp()!.textContent).toContain(word("look.noTitles", "en"));
-    await becomes("private");
-    expect(names()).toEqual(withTitles);
-    expect(popUp()!.textContent).not.toContain(word("look.noTitles", "en"));
-    // Private now, but not for as long as the card stands there.
-    await becomes("private", false);
-    expect(names()).toEqual(["Excel 2", "Excel 1", "Mail"]);
+    const theOne = () => popUp()!.querySelector(".mdt-window strong")!.textContent;
+    const openList = async () => {
+      respond("screen_help_windows", all);
+      respondWith("screen_help_pick", ({ id }) => (state = { ...help, window: { kind: "window", app: "Excel", title: all.find((one) => one.id === id)!.title } }));
+      await openWindow();
+      fireEvent.click(button("Look at screen"));
+      await act(flushAsync);
+      fireEvent.click(button("Another window"));
+      await act(flushAsync);
+    };
 
-    // The one that was picked keeps its number, also when this is opened again.
-    fireEvent.click(within(popUp()!).getByRole("button", { name: "Excel 2" }));
-    await act(flushAsync);
-    expect(callsOf("screen_help_pick")).toEqual([{ id: 9 }]);
-    fireEvent.click(button("Look at screen"));
-    fireEvent.click(button("Look at screen"));
-    await act(flushAsync);
-    expect(popUp()!.querySelector(".mdt-window strong")!.textContent).toBe("Excel 2");
-    expect(document.body.innerHTML).not.toContain("Offer for Omar");
-    await becomes("private");
-    expect(popUp()!.querySelector(".mdt-window")!.textContent).toContain("ExcelOffer for Omar.xlsx");
-    // Another one was picked with the card: a number would name the wrong window.
-    await becomes("visible");
-    state = { ...help, window: { kind: "window", app: "Excel", title: "Salaries.xlsx" } };
-    await waitFor(() => expect(popUp()!.querySelector(".mdt-window strong")!.textContent).toBe("Excel"), { timeout: 4000 });
+    it("takes the titles of other windows away at once while this is open, and brings them back when it is private again", async () => {
+      await openList();
+      const withTitles = ["ExcelOffer for Omar.xlsx", "ExcelSalaries.xlsx", "MailRe: your debt"];
+      expect(names()).toEqual(withTitles);
+      await becomes("visible");
+      expect(names()).toEqual(["Excel 2", "Excel 1", "Mail"]);
+      expect(popUp()!.textContent).toContain(word("look.noTitles", "en"));
+      await becomes("private");
+      expect(names()).toEqual(withTitles);
+      expect(popUp()!.textContent).not.toContain(word("look.noTitles", "en"));
+      // Private now, but not for as long as the card stands there.
+      await becomes("private", false);
+      expect(names()).toEqual(["Excel 2", "Excel 1", "Mail"]);
+    });
+
+    it("the one that was picked keeps its number, also when this is opened again, until another one was picked elsewhere", async () => {
+      respond("call_facts", { ...facts, line: "visible" });
+      await openList();
+      fireEvent.click(within(popUp()!).getByRole("button", { name: "Excel 2" }));
+      await act(flushAsync);
+      expect(callsOf("screen_help_pick")).toEqual([{ id: 9 }]);
+      fireEvent.click(button("Look at screen"));
+      expect(popUp()).toBeNull();
+      fireEvent.click(button("Look at screen"));
+      await act(flushAsync);
+      expect(theOne()).toBe("Excel 2");
+      expect(document.body.innerHTML).not.toContain("Offer for Omar");
+      // Another one was picked with the card: a number would name the wrong window.
+      state = { ...help, window: { kind: "window", app: "Excel", title: "Salaries.xlsx" } };
+      await waitFor(() => expect(theOne()).toBe("Excel"), { timeout: 4000 });
+    });
   });
 
   it("says that no answer came when the core gave the look up, and why when the server refused it", async () => {
@@ -349,7 +351,7 @@ describe("Languages", () => {
     await openWindow();
     const [, ...lines] = fastCall({ minutes: 1, facts: true });
     await act(async () => {
-      for (const message of lines.slice(0, 12)) theLine()!.onmessage({ ...message, call: theCall(), seq: ++seq });
+      for (const message of lines.slice(0, 12)) theLine()!.onmessage({ ...message, call: theCall(), seq: ++told[theCall()] });
       await new Promise((done) => setTimeout(done, 60));
     });
     const written = () => [...document.querySelectorAll(".mdw-line")].map((one) => one.textContent);
@@ -590,7 +592,7 @@ describe("what stands in the way of a look", () => {
 });
 
 describe("the answer to a look", () => {
-  const looking = { id: null, stands: "looking", window: null, say: "", where: null, code: [], goesOn: false, isCut: false, why: null } as const;
+  const looking: NonNullable<ReturnType<typeof hear>> = { id: null, stands: "looking", window: null, say: "", where: null, code: [], goesOn: false, isCut: false, why: null };
 
   it("is the first that begins after the press, begins anew when it is told to, and takes nothing that another look asked for", () => {
     let now = hear({ ...looking }, { type: "say_delta", suggestion_id: "a", text: "One." })!;

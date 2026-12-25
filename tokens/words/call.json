@@ -2953,9 +2953,9 @@
       "note": "New text, not in the design: Look at screen: a window whose app has no name; a number may stand behind it"
     },
     "look.noTitles": {
-      "en": "Window titles are shown only while this window is private.",
-      "ar": "تظهر عناوين النوافذ فقط عندما تكون هذه النافذة خاصة.",
-      "ur": "ونڈوز کے عنوان صرف تب نظر آتے ہیں جب یہ ونڈو نجی ہو۔",
+      "en": "The titles of other windows are shown only while the call window is private.",
+      "ar": "تظهر عناوين النوافذ الأخرى فقط عندما تكون نافذة المكالمة خاصة.",
+      "ur": "دوسری ونڈوز کے عنوان صرف تب نظر آتے ہیں جب کال کی ونڈو نجی ہو۔",
       "note": "New text, not in the design: Look at screen: under the names of windows, where others may see this window"
     },
     "look.noWindows": {
