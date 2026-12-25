@@ -22,8 +22,11 @@ final class HoldRequestUploadJob implements ShouldBeUnique, ShouldQueue
 
     public int $tries = 3;
 
-    /** Up to the link's largest file (2 GB) to put together, check and encrypt. */
-    public int $timeout = 1800;
+    /**
+     * Up to the link's largest file to put together, check and encrypt: the default worker's own limit (routes/console.php),
+     * under the default queue's retry window (DB_QUEUE_RETRY_AFTER=960), so a run is never taken over while it still runs.
+     */
+    public int $timeout = 900;
 
     /** A worker that died mid-run frees the upload for the next try after this long. */
     public int $uniqueFor = 3600;

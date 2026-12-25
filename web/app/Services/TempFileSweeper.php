@@ -75,7 +75,7 @@ final class TempFileSweeper
             ->where(fn ($q) => $q->whereNotNull('revoked_at')->orWhere('expires_at', '<=', now()))->select('id');
         $expired = RequestSend::query()->where('expires_at', '<=', now())->select('id');
         // Still coming: being sent, or a message page's large file being finished in the queue (a lost job leaves it).
-        $abandoned = RequestUpload::query()->whereIn('status', ['uploading', 'assembling'])
+        $abandoned = RequestUpload::query()->whereIn('status', RequestLinks::COMING)
             ->where(fn ($q) => $q->where('updated_at', '<', now()->subHours(RequestLinks::ABANDONED_HOURS))
                 ->orWhere(fn ($q) => $q->where('updated_at', '<', $cutoff)->whereIn('request_link_id', $ended))
                 // A message page's file still coming once its send token has ended: it can no longer be sent.
@@ -131,7 +131,7 @@ final class TempFileSweeper
         if ($disk->directoryExists('request-parts')) {
             foreach ($disk->directories('request-parts') as $relative) {
                 $upload = RequestUpload::query()->find(basename($relative), ['id', 'status']);
-                if (($upload === null || ! in_array($upload->status, ['uploading', 'assembling'], true)) && $files->newestChange($relative) < $cutoff->getTimestamp() && $files->eraseFolder($relative)) {
+                if (($upload === null || ! in_array($upload->status, RequestLinks::COMING, true)) && $files->newestChange($relative) < $cutoff->getTimestamp() && $files->eraseFolder($relative)) {
                     $removed++;
                 }
             }

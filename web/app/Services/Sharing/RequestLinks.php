@@ -77,7 +77,7 @@ final class RequestLinks
     public const ABANDONED_HOURS = 24;
 
     /** An upload still coming: chunks being sent, or (a message page's large file) being finished in the queue. */
-    private const COMING = ['uploading', 'assembling'];
+    public const COMING = ['uploading', 'assembling'];
 
     public const ABANDONED = 'This file was not finished. Send it again.';
 
@@ -417,8 +417,12 @@ final class RequestLinks
                 $files->encryptInto($plain, $path, $upload->id);
                 // Kept only if it still fits, one at a time for the owner's storage as start() runs: chunks sent at once
                 // each pass their own check (chunk()), but what is kept never passes the plan's storage.
-                $kept = DB::transaction(function () use ($link, $upload, $path, $mime): bool {
+                $kept = DB::transaction(function () use ($link, $upload, $path, $mime): ?bool {
                     User::query()->whereKey($link->user_id)->lockForUpdate()->first();
+                    // Cleared meanwhile (its send ended, say): it is not kept.
+                    if (! in_array(RequestUpload::query()->whereKey($upload->id)->lockForUpdate()->value('status'), self::COMING, true)) {
+                        return null;
+                    }
                     try {
                         $this->assertRoom($link, 0);
                     } catch (ApiError) {
@@ -431,6 +435,10 @@ final class RequestLinks
             } catch (Throwable $e) {
                 $files->erase($path);
                 throw $e;
+            }
+            if ($kept === null) {
+                $files->erase($path);
+                throw new ApiError(409, 'upload_finished', 'This file was not taken.');
             }
             if (! $kept) {
                 $files->erase($path);
@@ -468,25 +476,32 @@ final class RequestLinks
         return ['status' => 'assembling'];
     }
 
-    /** Finishes a file queueHold() queued (HoldRequestUploadJob); a refusal is kept for `complete` to tell. */
+    /** Finishes a file queueHold() queued (HoldRequestUploadJob), one run at a time; a refusal is kept for `complete`. */
     public function holdQueued(RequestUpload $upload): void
     {
-        if ($upload->status !== 'assembling') {
+        $lock = Cache::lock('request-hold:'.$upload->id, self::COMPLETE_LOCK_SECONDS);
+        if (! $lock->get()) {
             return;
         }
         try {
+            if ($upload->refresh()->status !== 'assembling') {
+                return;
+            }
             $this->hold($upload);
         } catch (ApiError) {
             // Refused (refuse() keeps what to say), or incomplete after all: then it is sent again.
-            if ($upload->refresh()->status === 'assembling') {
-                $this->notFinished($upload);
-            }
+            $this->notFinished($upload);
+        } finally {
+            $lock->release();
         }
     }
 
-    /** A queued file that could not be finished: not taken, and `complete` asks for it again. */
+    /** A queued file that could not be finished, while it still waits: not taken, and `complete` asks for it again. */
     public function notFinished(RequestUpload $upload): void
     {
+        if ($upload->refresh()->status !== 'assembling') {
+            return;
+        }
         try {
             $this->refuse($upload, ChunkedUploadService::NOT_FINISHED, 422, 'upload_not_finished');
         } catch (ApiError) {

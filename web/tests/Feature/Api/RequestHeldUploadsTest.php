@@ -334,6 +334,34 @@ it('asks for a large file again when the queue could not finish it, and clears o
     expect($lost->refresh()->status)->toBe('failed')->and(app(RecordingFiles::class)->namesIn($lost->partsDirectory()))->toBe([]);
 });
 
+it('counts a voice note still being finished in the queue among the owner\'s recordings a day', function () {
+    config(['echoledger.request_hold_inline_max_bytes' => 1000]);
+    $plan = Plan::query()->create(['key' => 'held-queue-one-a-day', 'name' => 'One a day', 'badge' => 'ONE', 'color' => '#7c3aed', 'on_offer' => true,
+        'sort_order' => 0, 'features' => array_fill_keys(Plan::FEATURES, true), 'uploads_per_day' => 1]);
+    Workspace::query()->findOrFail($this->device->workspace_id)->forceFill(['plan_id' => $plan->id])->save();
+    heldFfmpeg('time=00:00:10.00');
+
+    heldSend($this, heldWav(), 'note.wav', ['part' => 'voice_note'])->assertOk()->assertExactJson(['status' => 'assembling']);
+    heldStart($this, heldWav(200_000), 'second.wav', ['part' => 'voice_note'])->assertForbidden()
+        ->assertJsonPath('code', 'storage_limit_reached')->assertJsonPath('limit', 'uploads_per_day');
+});
+
+it('finishes a queued file once: a second run or a late failure leaves the kept file as it is', function () {
+    config(['echoledger.request_hold_inline_max_bytes' => 1000]);
+    heldSend($this, 'Scope of work. '.str_repeat('x', 2000), 'scope.txt')->assertOk()->assertExactJson(['status' => 'assembling']);
+    $upload = RequestUpload::query()->sole();
+
+    $job = new HoldRequestUploadJob($upload->id);
+    $job->handle(app(RequestLinks::class));
+    $path = $upload->refresh()->path;
+    $job->handle(app(RequestLinks::class));
+    $job->failed(new RuntimeException('A second worker gave up.'));
+    expect($upload->refresh())->status->toBe('ready')->path->toBe($path)
+        ->and($job->timeout)->toBeLessThanOrEqual(900);
+    $this->withHeaders([RequestSends::HEADER => $this->sendToken])->postJson($this->path.'/files/'.$upload->id.'/complete')
+        ->assertOk()->assertExactJson(['status' => 'ready']);
+});
+
 it('counts a held file in the link\'s files and leaves the files page of a link without the flag as it was', function () {
     heldSend($this, 'Scope of work', 'scope.txt')->assertOk();
     expect(RequestUpload::query()->where('status', 'ready')->count())->toBe(1);
