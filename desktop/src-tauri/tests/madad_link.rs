@@ -492,9 +492,11 @@ async fn ten_lines_go_out_with_their_sound_and_ten_answers_come_back_to_the_righ
     until("the checks", || stage.window.state()["checks"] == "on" && relay.line().takes).await;
     app.records(0, 12_000).await;
     stage.passes(12_000);
+    // Short lines, all of the last second: a line waits 1.45 s after its end for the second ear and then settles without it,
+    // and the clock stands still here from now on.
     for (n, price) in PRICES.iter().enumerate() {
-        let start = 1_000 * n as u64;
-        stage.hears(start, start + 900, &format!("The price is {price} riyals."));
+        let start = 10_800 + 100 * n as u64;
+        stage.hears(start, start + 100, &format!("The price is {price} riyals."));
     }
     until("eleven jobs", || relay.line().jobs("second_ear").len() == 11).await;
     until("their sound", || [Side::Me, Side::Them].iter().all(|side| relay.line().sound_to(*side) == 12_000)).await;
@@ -510,7 +512,7 @@ async fn ten_lines_go_out_with_their_sound_and_ten_answers_come_back_to_the_righ
         assert_eq!(data["heard"], format!("The price is {price} riyals."));
         assert_eq!(job["at_ms"], 12_000);
         let (start, end) = (data["start_ms"].as_u64().unwrap(), data["end_ms"].as_u64().unwrap());
-        assert_eq!(line.sound_of(Side::Them, start, end), 900, "all of its sound: {start}..{end}");
+        assert_eq!(line.sound_of(Side::Them, start, end), 100, "all of its sound: {start}..{end}");
     }
     // The last line is taken back, then the answers come, the newest first.
     let gone = jobs[10]["data"]["line_id"].as_str().unwrap().to_string();
