@@ -13,7 +13,7 @@
 .mdk-strip { display: flex; flex: 1; flex-wrap: wrap; align-items: center; align-content: center; gap: var(--el-space-8) var(--el-space-16); min-inline-size: 0; padding: var(--el-space-12) var(--el-space-16); border: var(--el-border-hairline) solid color-mix(in srgb, var(--el-role-accent-default) 50%, transparent); border-radius: var(--el-radius-sheet); background: var(--el-role-bg-surface); }
 .mdk-strip > .mdf-icon { color: var(--el-role-accent-text); }
 .mdk-words { display: flex; flex: 1 1 calc(var(--el-space-64) * 3); flex-direction: column; gap: var(--el-space-4); min-inline-size: 0; }
-.mdk-words > strong { font-weight: 600; }
+.mdk-words > :is(strong, .mdk-plain) { font-weight: 600; }
 .mdk-acts { display: flex; flex: none; flex-wrap: wrap; gap: var(--el-space-8); }
 
 /* A low window: one line of words. */

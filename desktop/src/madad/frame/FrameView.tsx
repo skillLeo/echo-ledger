@@ -128,7 +128,8 @@ const notYet = (action: FrameAction, { works, lang, keepsNothing, whyNot }: Pick
   offHere(action, { lang, keepsNothing }) ?? (!works || works.includes(action) ? whyNot?.[action] ?? null : word("after.notYet", lang));
 const CLOSE: Record<Moment, WordKey> = { before: "window.close", live: "L.close", paused: "window.closeWhilePaused", after: "window.close" };
 /** The words of a call that is read only live in this window alone, so with the window the listening ends. */
-const closeWord = (moment: Moment, keepsNothing?: boolean): WordKey => (keepsNothing && (moment === "live" || moment === "paused") ? "readOnly.close" : CLOSE[moment]);
+const endsWithWindow = (moment: Moment, keepsNothing?: boolean) => !!keepsNothing && (moment === "live" || moment === "paused");
+const closeWord = (moment: Moment, keepsNothing?: boolean): WordKey => (endsWithWindow(moment, keepsNothing) ? "readOnly.close" : CLOSE[moment]);
 
 function useFrameSize(sideView: boolean | null) {
   const box = useRef<HTMLDivElement>(null);
@@ -462,7 +463,8 @@ function TopBar({ lang, moment, keepsNothing, time, file, app, privacy, layout, 
       {panelButton}
       {ownButtons && (
         <div className="mdf-window-buttons">
-          {!short && <IconButton icon="mini" turns label={w("L.mini")} onPress={() => onAction("small_bar")} />}
+          {/* The small bar takes the window away, and says nothing of what goes with it. */}
+          {!short && !endsWithWindow(moment, keepsNothing) && <IconButton icon="mini" turns label={w("L.mini")} onPress={() => onAction("small_bar")} />}
           {!stacked && <IconButton icon="max" label={w("window.bigger")} onPress={() => onAction("bigger")} />}
           <IconButton icon="close" label={w(closeWord(moment, keepsNothing))} onPress={() => onAction("close")} />
         </div>
