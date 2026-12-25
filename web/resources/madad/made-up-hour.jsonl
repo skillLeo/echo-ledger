@@ -1,0 +1,21 @@
+{"call": 1, "length_s": 3600}
+{"call": 1, "how": "estimated", "step": "ear_1", "model": "soniox", "sound_s": 3600, "times": 2}
+{"call": 1, "how": "estimated", "step": "ear_2", "model": "mai-2.5", "ms": 620, "sound_s": 6, "names": 4, "times": 110, "answer": {}}
+{"call": 1, "how": "estimated", "step": "ear_2", "model": "mai-2.5", "ms": 780, "sound_s": 6, "names": 4, "times": 65, "answer": {}}
+{"call": 1, "how": "estimated", "step": "ear_2", "model": "mai-2.5", "ms": 1400, "sound_s": 6, "names": 4, "times": 5, "answer": {}}
+{"call": 1, "how": "estimated", "step": "listen_again", "model": "scribe-v3", "ms": 900, "sound_s": 8, "names": 4, "times": 12, "answer": {}}
+{"call": 1, "how": "estimated", "step": "listen_again", "model": "gpt-transcribe", "ms": 1100, "sound_s": 8, "names": 4, "times": 6, "answer": {}}
+{"call": 1, "how": "estimated", "step": "judge", "model": "gemini-3.8-flash", "ms": 1300, "times": 12, "answer": {"usageMetadata": {"promptTokenCount": 560, "candidatesTokenCount": 14, "thoughtsTokenCount": 60}}}
+{"call": 1, "how": "estimated", "step": "judge", "model": "gpt-6.3-astra", "ms": 1900, "times": 2, "answer": {"usage": {"input_tokens": 520, "input_tokens_details": {"cached_tokens": 0}, "output_tokens": 78}}}
+{"call": 1, "how": "estimated", "step": "translation", "model": "claude-haiku-5-5", "ms": 480, "times": 57, "answer": {"usage": {"input_tokens": 420, "output_tokens": 45}}}
+{"call": 1, "how": "estimated", "step": "translation", "model": "claude-haiku-5-5", "ms": 900, "times": 3, "answer": {"usage": {"input_tokens": 420, "output_tokens": 45}}}
+{"call": 1, "how": "estimated", "step": "first_look", "model": "claude-haiku-5-5", "ms": 700, "answer": {"usage": {"input_tokens": 900, "cache_creation_input_tokens": 2400, "output_tokens": 80}}}
+{"call": 1, "how": "estimated", "step": "first_look", "model": "claude-haiku-5-5", "ms": 410, "times": 280, "answer": {"usage": {"input_tokens": 900, "cache_read_input_tokens": 2400, "output_tokens": 80}}}
+{"call": 1, "how": "estimated", "step": "first_look", "model": "claude-haiku-5-5", "ms": 950, "times": 17, "answer": {"usage": {"input_tokens": 900, "cache_read_input_tokens": 2400, "output_tokens": 80}}}
+{"call": 1, "how": "estimated", "step": "first_look", "model": "claude-haiku-5-5", "ms": 1200, "times": 2, "answer": {"error": "timeout"}}
+{"call": 1, "how": "estimated", "step": "sentence", "model": "claude-opus-5-5", "ms": 2600, "first_ms": 1500, "answer": {"usage": {"input_tokens": 1100, "cache_creation_input_tokens": 20000, "output_tokens": 260}}}
+{"call": 1, "how": "estimated", "step": "sentence", "model": "claude-opus-5-5", "ms": 1900, "first_ms": 1000, "times": 22, "answer": {"usage": {"input_tokens": 1100, "cache_read_input_tokens": 20000, "output_tokens": 260}}}
+{"call": 1, "how": "estimated", "step": "sentence", "model": "claude-opus-5-5", "ms": 2900, "first_ms": 1600, "times": 2, "answer": {"usage": {"input_tokens": 1100, "cache_read_input_tokens": 20000, "output_tokens": 260}}}
+{"call": 1, "how": "estimated", "step": "answer", "model": "claude-opus-5-5", "ms": 5200, "first_ms": 3900, "times": 2, "answer": {"usage": {"input_tokens": 9000, "cache_read_input_tokens": 20000, "output_tokens": 420, "server_tool_use": {"web_search_requests": 1}}}}
+{"call": 1, "how": "estimated", "step": "before_call", "model": "claude-opus-5-5", "ms": 9000, "answer": {"usage": {"input_tokens": 21000, "output_tokens": 900}}}
+{"call": 1, "how": "estimated", "step": "after_call", "model": "claude-opus-5-5", "ms": 48000, "answer": {"usage": {"input_tokens": 24000, "output_tokens": 6000}}}
