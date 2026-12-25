@@ -85,6 +85,30 @@ it('lists a project\'s submissions, the Library\'s (no project) or all, newest f
     ownerApi($this)->getJson('/api/request-submissions?cursor=not-a-cursor')->assertStatus(422)->assertJsonPath('code', 'invalid_cursor');
 });
 
+it('cuts the longest messages in the list, which stays small however long they are, and gives each whole by itself', function () {
+    ownerLink($this, withProject: false);
+    $link = RequestLink::query()->withoutGlobalScopes()->sole();
+    $send = fn (string $html, string $text): RequestSubmission => RequestSubmission::acrossPeople()->create(['request_link_id' => $link->id, 'workspace_id' => $link->workspace_id,
+        'user_id' => $link->user_id, 'message_html' => $html, 'message_text' => $text, 'message_chars' => mb_strlen($text)]);
+    // Urdu is three times as long in JSON as in the text: the most a link of 50,000 characters keeps.
+    $words = mb_substr(str_repeat('یہ مارچ کے بل ہیں۔ ', 3000), 0, 50_000);
+    foreach (range(1, 29) as $n) {
+        $long = $send("<p>{$words}</p>", $words);
+    }
+    $this->travel(1)->minutes();
+    $short = $send('<p>Here are the <strong>invoices</strong>.</p>', 'Here are the invoices.');
+
+    $list = ownerApi($this)->getJson('/api/request-submissions')->assertOk();
+    expect(strlen((string) $list->getContent()))->toBeLessThan(2_000_000)->and($list->json('data'))->toHaveCount(30)
+        ->and($list->json('data.0'))->toMatchArray(['id' => $short->id, 'message_html' => '<p>Here are the <strong>invoices</strong>.</p>', 'message_cut' => false]);
+    $cut = collect($list->json('data'))->firstWhere('id', $long->id);
+    expect($cut)->toMatchArray(['message_html' => null, 'message_cut' => true, 'message_chars' => 50_000])
+        ->and($cut['message_text'])->toBe(rtrim(mb_substr($words, 0, 1000)).'…')->and($cut['parts'][0])->toMatchArray(['id' => 'message', 'size_bytes' => strlen($words)]);
+
+    expect(ownerApi($this)->getJson("/api/request-submissions/{$long->id}")->assertOk()->json('data'))
+        ->toMatchArray(['message_html' => "<p>{$words}</p>", 'message_text' => $words, 'message_cut' => false]);
+});
+
 it('shows a submission only to its maker, and none while the flag is off for them', function () {
     ownerLink($this, withProject: false);
     $submission = ownerSend($this, file: false);
