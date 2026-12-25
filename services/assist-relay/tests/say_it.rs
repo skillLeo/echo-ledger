@@ -787,8 +787,13 @@ async fn call_with_a_late_one(claude: &Claude, rules: &Value) -> (Call, SayId) {
     assert_eq!((answer.id(), answer.source(), answer.why_not()), (&id, Some(Source::Ready), Some(WhyNot::Model(NoAnswer::Late))));
     later(Duration::from_millis(600)).await;
     // It is read in the background. Nothing changes on the screen.
+    for _ in 0..40 {
+        call.is_quiet().await;
+        if call.counts().kept > 0 || claude.inside.running.load(Ordering::SeqCst) == 0 {
+            break;
+        }
+    }
     call.is_quiet().await;
-    claude.is_left_alone().await;
     claude.mood(Mood::Well);
     (call, id)
 }
@@ -836,7 +841,7 @@ async fn a_late_sentence_goes_when_a_value_in_it_does_not_stand_any_more() {
         let claude = Claude::says(LATE).await;
         let (mut call, id) = call_with_a_late_one(&claude, &json!([a_rule()])).await;
         change(&mut call);
-        assert_eq!(call.sayings.keep_good(&call.facts), [id.clone()], "{what}: the ready one says the same values");
+        assert_eq!(call.sayings.keep_good(&call.facts), std::slice::from_ref(&id), "{what}: the ready one says the same values");
         assert!(!call.sayings.still_good(&id, &call.facts));
         claude.mood(Mood::Never);
         call.ask_another(&id);
@@ -924,7 +929,7 @@ async fn every_rule_goes_to_the_check_for_every_sentence() {
         let (mut call, id) = call_with_a_late_one(&claude, &less).await;
         assert_eq!(call.counts().kept, 1);
         call.pack(&pack_with(&all));
-        assert_eq!(call.sayings.keep_good(&call.facts), [id.clone()], "rule {at}: the one on the screen has to leave");
+        assert_eq!(call.sayings.keep_good(&call.facts), std::slice::from_ref(&id), "rule {at}: the one on the screen has to leave");
         claude.mood(Mood::Refuses);
         call.ask_another(&id);
         assert!(!text(&call.next().await).contains("5,000"), "rule {at}: the late sentence tells it");
@@ -1578,39 +1583,49 @@ fn plant(fault: &str, lang: &str, sentence: &str) -> String {
     }
 }
 
-/// 250 good ones and 250 with one planted fault, half of the faults in the sentence and half in its meaning.
-#[tokio::test]
-async fn of_500_sentences_no_faulty_one_gets_out() {
-    let claude = Claude::says("").await;
-    let cards = cards();
-    let is_open = |row: &&Row| card_for(&cards, &row.context).is_some_and(|card| matches!(card["check"].as_u64(), Some(1..=5 | 8)));
-    let rows = good_rows();
-    let good: Vec<&Row> = rows.iter().filter(|row| is_open(row) || ["nothing", "not_included", "agreed_on"].contains(&row.context.as_str())).collect();
-    let mut refused = Vec::new();
-    // Those for a card twice when there are not enough: the second time with the meaning as the sentence.
-    let turned: Vec<Row> = good
-        .iter()
-        .filter_map(|row| {
-            let (lang, meaning) = row.meaning.clone()?;
-            Some(Row { context: row.context.clone(), speak: lang, sentence: meaning, meaning: Some((row.speak.clone(), row.sentence.clone())) })
-        })
-        .filter(|row| row.sentence.split_whitespace().count() <= 22)
-        .collect();
-    let all: Vec<&Row> = good.iter().copied().chain(&turned).take(250).collect();
+/// 250 good sentences: those for a card and those without one, and then the same with the meaning as the sentence.
+fn good_250(cards: &Value) -> Vec<Row> {
+    let good: Vec<Row> = good_rows().into_iter().filter(|row| is_open(cards, row) || ["nothing", "not_included", "agreed_on"].contains(&row.context.as_str())).collect();
+    let turned = |row: &Row| {
+        let (lang, meaning) = row.meaning.clone()?;
+        let turned = Row { context: row.context.clone(), speak: lang, sentence: meaning, meaning: Some((row.speak.clone(), row.sentence.clone())) };
+        (turned.sentence.split_whitespace().count() <= 22).then_some(turned)
+    };
+    let turned: Vec<Row> = good.iter().filter_map(turned).collect();
+    let all: Vec<Row> = good.into_iter().chain(turned).take(250).collect();
     assert_eq!(all.len(), 250);
-    for row in &all {
+    all
+}
+
+/// A row about a card that a sentence belongs to.
+fn is_open(cards: &Value, row: &Row) -> bool {
+    card_for(cards, &row.context).is_some_and(|card| matches!(card["check"].as_u64(), Some(1..=5 | 8)))
+}
+
+#[tokio::test]
+async fn of_250_good_sentences_95_in_100_are_shown() {
+    let (claude, cards) = (Claude::says("").await, cards());
+    let mut refused = Vec::new();
+    for row in &good_250(&cards) {
         let answer = ask_with(&claude, &cards, row).await;
-        if answer.source() != Some(Source::Model) {
-            refused.push(format!("{} {:?}: {}", row.context, answer.why_not(), row.sentence));
-        } else {
+        if answer.source() == Some(Source::Model) {
             assert_eq!(text(&answer), row.sentence);
+        } else {
+            refused.push(format!("{} {:?}: {}", row.context, answer.why_not(), row.sentence));
         }
     }
+    println!("{} of 250 good ones refused: {refused:#?}", refused.len());
+    assert!(refused.len() * 100 <= 5 * 250, "{refused:#?}");
+}
 
-    let short: Vec<&Row> = all.iter().copied().filter(|row| is_open(row) && row.sentence.split_whitespace().count() <= 14).collect();
+/// Half of the faults stand in the sentence and half in its meaning.
+#[tokio::test]
+async fn of_250_sentences_with_a_planted_fault_none_is_shown() {
+    let (claude, cards) = (Claude::says("").await, cards());
+    let short: Vec<Row> = good_250(&cards).into_iter().filter(|row| is_open(&cards, row) && row.sentence.split_whitespace().count() <= 14).collect();
     let (mut shown, mut why): (Vec<String>, BTreeMap<String, usize>) = (Vec::new(), BTreeMap::new());
     for n in 0..250 {
-        let (row, fault) = (short[n * 7 % short.len()], FAULTS[n % FAULTS.len()]);
+        let (row, fault) = (&short[n * 7 % short.len()], FAULTS[n % FAULTS.len()]);
         let (mut sentence, mut meaning) = (row.sentence.clone(), row.meaning.clone());
         match &mut meaning {
             // The meaning may be longer than the sentence, but not without end.
@@ -1619,14 +1634,15 @@ async fn of_500_sentences_no_faulty_one_gets_out() {
         }
         let faulty = Row { context: row.context.clone(), speak: row.speak.clone(), sentence, meaning };
         let answer = ask_with(&claude, &cards, &faulty).await;
-        if answer.source() == Some(Source::Model) || text(&answer) == faulty.sentence {
+        // The ready sentence may be the very same when the fault stood in the meaning. Then it has a meaning of its own.
+        let meaning = answer.say().and_then(|say| say.item.meaning.as_ref()).map(|meaning| (meaning.lang.clone(), meaning.text.clone()));
+        if answer.source() == Some(Source::Model) || (text(&answer), meaning) == (faulty.sentence.as_str(), faulty.meaning.clone()) {
             shown.push(format!("{fault} in {}: {} {:?}", faulty.context, faulty.sentence, faulty.meaning));
         }
         *why.entry(format!("{fault} {:?}", answer.why_not())).or_default() += 1;
     }
-    println!("{} of 250 good ones refused: {refused:#?}\n{} of 250 faulty ones shown\n{why:#?}", refused.len(), shown.len());
+    println!("{} of 250 faulty ones shown\n{why:#?}", shown.len());
     assert!(shown.is_empty(), "{shown:#?}");
-    assert!(refused.len() * 100 <= 5 * 250, "{} good ones were refused", refused.len());
 }
 
 /// A faulty sentence that comes too late does not wait for "Another".

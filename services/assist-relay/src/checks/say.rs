@@ -559,6 +559,12 @@ impl About {
         check(sentence, &self.allowed(), &self.rules)
     }
 
+    /// The same card, values, names and rules: a check would say the same again. Rules that nobody has read are never the same.
+    fn allows_the_same(&self, other: &About) -> bool {
+        let is_same_rules = Arc::ptr_eq(&self.rules, &other.rules) || (self.rules.is_empty() && other.rules.is_empty());
+        is_same_rules && self.card == other.card && self.known == other.known && self.apart == other.apart && self.today == other.today && self.them == other.them
+    }
+
     /// No sentence of a model could pass: there is a rule without a value, and nobody can prove that a sentence does not hint at it.
     fn is_silent(&self) -> bool {
         self.check(&Sentence::new(Lang::En, "Thank you.")).err() == Some(madad_say::Reason::Private)
@@ -982,22 +988,19 @@ impl SayModel {
         let mut stream = Stream::default();
         let read = self.read(&key, &body, &mut stream, &mut sent).await;
         let used = stream.used();
-        match read {
+        let (why, used) = match read {
             Ok(()) => match stream.end() {
                 Ok(text) => {
                     sent.answered(used);
                     return Ok(text);
                 }
-                Err(why) => {
-                    sent.failed(why, used);
-                    Err(why)
-                }
+                Err(why) => (why, used),
             },
-            Err((why, did_nothing)) => {
-                sent.failed(why, if did_nothing { Some(Usage::default()) } else { used });
-                Err(why)
-            }
-        }
+            Err((why, true)) => (why, Some(Usage::default())),
+            Err((why, false)) => (why, used),
+        };
+        sent.failed(why, used);
+        Err(why)
     }
 
     /// An error says whether the company has done nothing at all.
@@ -1175,8 +1178,13 @@ struct Given {
 }
 
 impl Given {
+    /// It was checked when it was given or put aside. That counts for as long as nothing it was checked with has changed.
     fn is_good(&self, facts: &Facts) -> bool {
-        self.about.stands(facts, false) && self.about.renewed(facts).check(&self.sentence).is_ok()
+        if !self.about.stands(facts, false) {
+            return false;
+        }
+        let now = self.about.renewed(facts);
+        now.allows_the_same(&self.about) || now.check(&self.sentence).is_ok()
     }
 }
 
