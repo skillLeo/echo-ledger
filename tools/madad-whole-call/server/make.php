@@ -5,8 +5,8 @@ declare(strict_types=1);
 /*
 | Makes the database of a pretend call: one person on the Pro plan with a paired computer, a project with its names, every
 | switch a translated and checked call needs, and the keys. Reads a JSON object on standard input ({"relay_secret", "project",
- | "names", "ears", "file"}) and prints one: what the app knows after it was paired. With a "file" the checks are open too, and the
- | project knows what an earlier call agreed on. "ears" are the engines that hear a line again. All of it is invented.
+| "names", "ears", "file"}) and prints one: what the app knows after it was paired. With a "file" the checks are open too, and the
+| project knows what an earlier call agreed on. "ears" are the engines that hear a line again. All of it is invented.
 */
 
 use App\Enums\SessionStatus;
