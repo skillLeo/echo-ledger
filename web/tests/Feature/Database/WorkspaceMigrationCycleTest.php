@@ -2564,6 +2564,47 @@ it('adds the two tables of weekly numbers, and takes only those away again', fun
     expect($tables())->toEqualCanonicalizing($everything);
 });
 
+/** The client's links to an agreement and what was answered through them (Madad). */
+const CYCLE_AGREEMENT_LINKS = '2027_03_03_000001_create_client_agreement_links';
+
+it('adds the links of an agreement and their answers, and takes only these two away again', function () {
+    $db = cycleConnection();
+    $schema = $db->getSchemaBuilder();
+    // This database's own tables: without its name MariaDB lists those of every database of the server.
+    $tables = fn (): array => collect($schema->getTables($schema->getCurrentSchemaListing()))->pluck('name')->sort()->values()->all();
+    cycleArtisan('migrate:fresh');
+    $everything = $tables();
+    if (($newer = cycleStepsFrom(CYCLE_AGREEMENT_LINKS) - 1) > 0) {
+        cycleArtisan('migrate:rollback', ['--step' => $newer]);
+    }
+    $before = $tables();
+
+    $made = ['created_at' => now(), 'updated_at' => now()];
+    $user = $db->table('users')->insertGetId(['name' => 'Nida Shah', 'email' => 'nida@example.test', 'password' => 'x', ...$made]);
+    $workspace = $db->table('workspaces')->insertGetId(['name' => 'Nida', 'plan_id' => $db->table('plans')->where('key', 'free')->value('id'), ...$made]);
+    $owner = ['workspace_id' => $workspace, 'user_id' => $user];
+    [$project, $link, $agreement] = [(string) Str::ulid(), (string) Str::ulid(), (string) Str::ulid()];
+    $db->table('clients')->insert(['id' => $project, 'name' => 'Ahmed', ...$owner, ...$made]);
+    $db->table('client_agreement_links')->insert(['id' => $link, 'client_id' => $project, 'agreement_id' => $agreement, 'token_hash' => str_repeat('a', 64), ...$owner, ...$made]);
+    $answer = ['link_id' => $link, 'agreement_id' => $agreement, 'version' => 1, 'fingerprint' => str_repeat('b', 64), 'answer' => 'yes', 'code_hash' => str_repeat('c', 64)];
+    $db->table('client_agreement_answers')->insert(['id' => (string) Str::ulid(), ...$answer]);
+    // One press of an opened page is one answer.
+    expect(fn () => $db->table('client_agreement_answers')->insert(['id' => (string) Str::ulid(), ...$answer]))->toThrow(QueryException::class);
+
+    cycleArtisan('migrate:rollback', ['--step' => 1]);
+    expect(array_values(array_diff($before, $tables())))->toBe(['client_agreement_answers', 'client_agreement_links'])
+        ->and($db->table('clients')->pluck('id')->all())->toBe([$project]);
+
+    cycleArtisan('migrate');
+    expect($tables())->toBe($everything)->and($db->table('client_agreement_links')->count())->toBe(0);
+
+    // The answers go with their link, and the links with their project.
+    $db->table('client_agreement_links')->insert(['id' => $link, 'client_id' => $project, 'agreement_id' => $agreement, 'token_hash' => str_repeat('a', 64), ...$owner, ...$made]);
+    $db->table('client_agreement_answers')->insert(['id' => (string) Str::ulid(), ...$answer]);
+    $db->table('clients')->where('id', $project)->delete();
+    expect($db->table('client_agreement_links')->count())->toBe(0)->and($db->table('client_agreement_answers')->count())->toBe(0);
+});
+
 /** People & projects: topics, facts with proof and what they were read from, the person's rules and agreements, and a file's kind. */
 const CYCLE_CLIENT_FACTS = '2027_03_01_000001_create_client_facts_tables';
 
