@@ -12,6 +12,7 @@ use App\Enums\TranscriptStatus;
 use App\Models\Transcript;
 use App\Services\ActivityFeed;
 use App\Services\EngineWait;
+use App\Services\ProviderCopyEraser;
 use App\Services\TranscriptImprover;
 use App\Stt\LanguageRouter;
 use App\Stt\Support\PartCache;
@@ -102,12 +103,16 @@ final class EngineFallbackJob implements ShouldQueue
         $backup = EngineWait::forUrdu($transcript)
             ? ['backup' => true, 'backup_reason' => $transient !== null ? EngineWait::WAITED : EngineWait::REJECTED]
             : [];
+        // The engine given up may still keep a copy (a job that never answered, a delete that failed): asked for before its
+        // id is cleared.
+        app(ProviderCopyEraser::class)->scheduleFor($transcript);
         DB::transaction(function () use ($transcript, $session, $meta, $route, $tried, $next, $backup): void {
             $transcript->update([
                 'provider' => $next->value,
                 'status' => TranscriptStatus::Pending,
                 'provider_job_id' => null,
                 'provider_transcript_id' => null,
+                'provider_deleted_at' => null,
                 'submitted_at' => null,
                 'error' => null,
                 'error_code' => null,

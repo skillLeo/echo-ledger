@@ -12,6 +12,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import com.echoledger.mobile.R
@@ -23,6 +24,7 @@ import com.echoledger.mobile.ui.v2.components.EchoBottomSheet
 import com.echoledger.mobile.ui.v2.components.EchoButton
 import com.echoledger.mobile.ui.v2.components.EchoButtonKind
 import com.echoledger.mobile.ui.v2.components.EchoIcons
+import com.echoledger.mobile.ui.v2.components.EchoSkeletonBlock
 import com.echoledger.mobile.ui.v2.components.EchoSwitch
 import com.echoledger.mobile.ui.v2.components.EchoTextField
 import com.echoledger.mobile.ui.v2.theme.EchoV2
@@ -65,20 +67,25 @@ fun SpeakerNameSheet(current: String, onSave: (String) -> Unit, onDismiss: () ->
 
 /**
  * Speakers (the computer's dialog): every speaker of the recording named at once, a blank field for the label itself,
- * and, for a recording in a project, its names kept for the project's next recordings. The sheet stays, with the names as
- * typed, while they are [saving] and when the save [failed]; the caller closes it once they are saved.
+ * and, for a recording in a project, its names kept for the project's next recordings. Until the [names] given before are
+ * known (null) there is nothing to fill in or to save; when they are [unread], the sheet says so and offers Try again. It
+ * stays, with the names as typed, while they are [saving] and when the save [failed]; the caller closes it once they are
+ * saved.
  */
 @Composable
 fun SpeakersSheet(
     labels: List<String>,
-    names: Map<String, String>,
+    names: Map<String, String>?,
+    unread: Boolean,
     inProject: Boolean,
     saving: Boolean,
     failed: Boolean,
+    onReadAgain: () -> Unit,
+    /** [names]: only what is to be saved ([namesToSend]); empty when nothing is. */
     onSave: (names: Map<String, String>, rememberForProject: Boolean) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var draft by remember(labels) { mutableStateOf(labels.associateWith { names[it].orEmpty() }) }
+    var draft by remember(labels, names != null) { mutableStateOf(labels.associateWith { names?.get(it).orEmpty() }) }
     var keep by remember { mutableStateOf(false) }
     EchoBottomSheet(onDismiss = onDismiss, title = stringResource(R.string.v2_rec_speakers)) {
         Column(
@@ -86,19 +93,60 @@ fun SpeakersSheet(
             verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s12)
         ) {
             Text(stringResource(R.string.v2_rec_speakers_help), style = EchoV2.type.meta, color = EchoV2.colors.textSecondary)
-            labels.forEach { label ->
-                EchoTextField(
-                    draft[label].orEmpty(),
-                    { draft = draft + (label to it.take(SPEAKER_NAME_MAX)) },
-                    label,
-                    placeholder = label,
-                    enabled = !saving
+            if (names == null) {
+                NamesNotHere(labels.size, unread, onReadAgain)
+            } else {
+                labels.forEach { label ->
+                    EchoTextField(
+                        draft[label].orEmpty(),
+                        { draft = draft + (label to it.take(SPEAKER_NAME_MAX)) },
+                        label,
+                        placeholder = label,
+                        enabled = !saving
+                    )
+                }
+                if (inProject) EchoSwitch(keep, { keep = it }, stringResource(R.string.v2_rec_speakers_remember), enabled = !saving)
+                if (failed) EchoBanner(stringResource(R.string.v2_rec_speakers_failed), EchoBannerKind.Error)
+                EchoButton(
+                    stringResource(R.string.v2_rec_save),
+                    { onSave(namesToSend(names, draft, keep), keep) },
+                    Modifier.fillMaxWidth(),
+                    loading = saving
                 )
             }
-            if (inProject) EchoSwitch(keep, { keep = it }, stringResource(R.string.v2_rec_speakers_remember), enabled = !saving)
-            if (failed) EchoBanner(stringResource(R.string.v2_rec_speakers_failed), EchoBannerKind.Error)
-            EchoButton(stringResource(R.string.v2_rec_save), { onSave(draft, keep) }, Modifier.fillMaxWidth(), loading = saving)
         }
+    }
+}
+
+/**
+ * What Save sends of the names as typed ([now]): only the speakers whose name the person changed, "" for one they took
+ * away, so a name nobody touched is never written over. To [keep] names for the project when none changed: the ones
+ * there are.
+ */
+internal fun namesToSend(before: Map<String, String>, now: Map<String, String>, keep: Boolean): Map<String, String> {
+    val typed = now.mapValues { (_, name) -> name.trim() }
+    val changed = typed.filter { (label, name) -> name != before[label].orEmpty().trim() }
+    return if (changed.isEmpty() && keep) typed.filterValues { it.isNotEmpty() } else changed
+}
+
+/** In the place of the speakers' fields until their names are known: placeholders, or that they could not be read. */
+@Composable
+private fun NamesNotHere(speakers: Int, unread: Boolean, onReadAgain: () -> Unit) {
+    if (unread) {
+        EchoBanner(
+            stringResource(R.string.v2_rec_speakers_unread),
+            EchoBannerKind.Error,
+            actionLabel = stringResource(R.string.v2_try_again),
+            onAction = onReadAgain
+        )
+        return
+    }
+    val loading = EchoV2.strings.loading
+    Column(
+        Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = loading },
+        verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s12)
+    ) {
+        repeat(speakers.coerceAtLeast(1)) { EchoSkeletonBlock(height = EchoTokens.Layout.rowComfortable) }
     }
 }
 

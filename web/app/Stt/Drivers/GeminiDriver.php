@@ -10,7 +10,9 @@ use App\Models\Recording;
 use App\Models\Transcript;
 use App\Services\ChunkedUploadService;
 use App\Services\CredentialVault;
+use App\Services\ProviderCopyEraser;
 use App\Services\SettingsRepository;
+use App\Services\Workspaces\PlanLimits;
 use App\Stt\Audio\AudioPrep;
 use App\Stt\Contracts\ClipTranscriber;
 use App\Stt\Contracts\SttProvider;
@@ -32,7 +34,6 @@ use App\Support\UrduText;
 use GuzzleHttp\Psr7\Utils;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Http;
-use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Sleep;
 use RuntimeException;
 use Throwable;
@@ -41,10 +42,9 @@ use Throwable;
  * Google Gemini (since v1.5, final transcripts only): an Urdu challenger for the Accuracy Lab. Docs checked 2026-11-04
  * (ai.google.dev now redirects to aistudio.google.com/docs): the model is a setting (`gemini.model`), by default the
  * current Pro model `gemini-3.1-pro-preview`. No Pro model is marked stable: `gemini-2.5-pro` is deprecated (answered
- * by 3.8 Flash from 2026-12-01) and `gemini-3-pro-preview` is shut down. Audio counts 32 tokens a second; the paid tier
- * charges US$2 per million input tokens (prompts up to 200K tokens), about US$0.23 per audio hour, plus US$12 per
- * million tokens of the answer. A key from a project with billing enabled is the paid tier; on the free tier Google may
- * use what it is sent to improve its products (this model has no free tier).
+ * by 3.8 Flash from 2026-12-01) and `gemini-3-pro-preview` is shut down. What each model costs, and from which day, is
+ * in App\Services\Usage\GeminiPrices. A key from a project with billing enabled is the paid tier; on the free tier Google
+ * may use what it is sent to improve its products (this model has no free tier).
  *
  * Per side of the call, like Whisper on Groq: the side as 16 kHz mono, cut at pauses into chunks of at most
  * `audio.chunk_seconds` (one answer may hold 65,536 tokens), silent stretches left out (App\Stt\Audio\AudioPrep). Each
@@ -60,8 +60,15 @@ final class GeminiDriver implements ClipTranscriber, SttProvider
     /** A model id as Google writes them (it goes into the request path). */
     public const MODEL_PATTERN = '/^gemini-[a-z0-9][a-z0-9.\-]{1,70}$/';
 
-    /** Offered in Settings: the current Pro model first, the flagship and the last stable Flash (docs, 2026-11-04). */
-    public const SUGGESTED_MODELS = ['gemini-3.1-pro-preview', 'gemini-4-argon', 'gemini-3.6-flash'];
+    /** Offered in Settings: the current Pro model first, the flagship and the last stable Flash (docs, 2026-12-25). */
+    public const SUGGESTED_MODELS = ['gemini-3.1-pro-preview', 'gemini-4-carbon', 'gemini-3.6-flash'];
+
+    /**
+     * Names Google closed and what answers for them (docs, 2026-12-25): since 2026-12-15 `gemini-4-argon` is answered by
+     * Carbon, at the same price, and refused for new projects. A name saved in Settings or brought back by an older
+     * settings file is read as the new one.
+     */
+    public const RENAMED_MODELS = ['gemini-4-argon' => 'gemini-4-carbon'];
 
     private const BASE = 'https://generativelanguage.googleapis.com';
 
@@ -131,10 +138,11 @@ final class GeminiDriver implements ClipTranscriber, SttProvider
         return self::modelOr($this->settings->get('gemini.model', self::DEFAULT_MODEL));
     }
 
-    /** [$value] when it reads as a Gemini model id, else the default. */
+    /** [$value] when it reads as a Gemini model id (a closed one as its new name), else the default. */
     public static function modelOr(mixed $value): string
     {
         $value = is_string($value) ? trim($value) : '';
+        $value = self::RENAMED_MODELS[$value] ?? $value;
 
         return preg_match(self::MODEL_PATTERN, $value) === 1 ? $value : self::DEFAULT_MODEL;
     }
@@ -168,7 +176,9 @@ final class GeminiDriver implements ClipTranscriber, SttProvider
                     $this->progress($request->transcript, $chunks, $total);
                     $chunks++;
                     $answer = $this->transcribe($key, $chunk, $language, $keyterms);
-                    $billedMs += (int) round(max(0.0, $chunk['end'] - $chunk['start']) * 1000);
+                    $chunkMs = (int) round(max(0.0, $chunk['end'] - $chunk['start']) * 1000);
+                    $billedMs += $chunkMs;
+                    $request->paid->part($chunkMs, $this->model());
                     foreach ($tokens as $kind => $count) {
                         $tokens[$kind] = $count + $answer['tokens'][$kind];
                     }
@@ -308,7 +318,11 @@ final class GeminiDriver implements ClipTranscriber, SttProvider
             return $this->generate($key, $file, $language, $keyterms, $chunk['end'] - $chunk['start']);
         } finally {
             if ($file !== null) {
-                $this->deleteUpload($key, $file['name']);
+                try {
+                    $this->deleteUpload($key, $file['name']);
+                } catch (Throwable $e) {
+                    app(ProviderCopyEraser::class)->keepForLater(SttProviderKey::Gemini, $file['name'], null, $e);
+                }
             }
         }
     }
@@ -450,17 +464,18 @@ final class GeminiDriver implements ClipTranscriber, SttProvider
         ];
     }
 
-    /** Deletes an upload; a failure is logged, never thrown (Google deletes it after 48 hours anyway). */
+    /** Google deletes an upload itself after this many hours. */
+    public const UPLOAD_HOURS = 48;
+
+    /** What every upload's name starts with (Files API). */
+    private const UPLOAD_PREFIX = 'files/';
+
     private function deleteUpload(string $key, string $name): void
     {
-        try {
-            $response = Http::withHeaders(['x-goog-api-key' => $key])->acceptJson()->connectTimeout(5)->timeout(15)
-                ->delete(self::BASE.'/v1beta/'.$name);
-            if ($response->failed() && $response->status() !== 404) {
-                Log::warning('Gemini upload not deleted', ['file' => $name, 'status' => $response->status()]);
-            }
-        } catch (Throwable $e) {
-            Log::warning('Gemini upload not deleted', ['file' => $name, 'error' => mb_substr($e->getMessage(), 0, 200)]);
+        $response = Http::withHeaders(['x-goog-api-key' => $key])->acceptJson()->connectTimeout(5)->timeout(10)
+            ->delete(self::BASE.'/v1beta/'.$name);
+        if ($response->failed() && $response->status() !== 404) {
+            $response->throw();
         }
     }
 
@@ -496,7 +511,7 @@ final class GeminiDriver implements ClipTranscriber, SttProvider
     private function chunks(string $path, ?Recording $recording, string $mime, int $channel, int $sides, array &$temps): array
     {
         if (! $this->prep->available()) {
-            return [['path' => $path, 'mime' => $mime, 'start' => 0.0, 'end' => ($recording->duration_ms ?? 0) / 1000, 'keep_from' => 0.0]];
+            return [['path' => $path, 'mime' => $mime, 'start' => 0.0, 'end' => PlanLimits::fileMs($recording) / 1000, 'keep_from' => 0.0]];
         }
         $wav = $temps[] = $this->uploads->tempPath('gemini-side');
         $this->prep->extractChannel($path, $sides === 2 && $recording === null ? $channel : null, $wav);
@@ -543,8 +558,19 @@ final class GeminiDriver implements ClipTranscriber, SttProvider
         return null; // sync: results are stored by TranscribeFinalJob directly
     }
 
+    public function keepsCopy(): bool
+    {
+        return true;
+    }
+
     public function deleteRemote(Transcript $transcript): void
     {
-        // Every upload is deleted right after its request (see transcribe()); nothing else is kept.
+        // Every upload is deleted right after its request (see transcribe()). Only one whose delete failed comes here,
+        // under its own name; once Google has deleted it itself, Google answers 403 for it, as for a bad key.
+        $name = (string) $transcript->provider_job_id;
+        if (! str_starts_with($name, self::UPLOAD_PREFIX) || $transcript->created_at->lte(now()->subHours(self::UPLOAD_HOURS))) {
+            return;
+        }
+        $this->deleteUpload($this->vault->require('gemini', 'api_key'), $name);
     }
 }

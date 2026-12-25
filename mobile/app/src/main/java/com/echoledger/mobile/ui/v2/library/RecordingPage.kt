@@ -55,7 +55,29 @@ class RecordingPage internal constructor(
             url.value = value
         }
     var bookmarks by mutableStateOf<List<SessionMarkerDto>>(emptyList())
+
+    /** The names given to the speakers. Before [namesKnown], a speaker without one here may well have one. */
     var speakerNames by mutableStateOf<Map<String, String>>(emptyMap())
+        private set
+    var namesKnown by mutableStateOf(false)
+        private set
+    var namesFailed by mutableStateOf(false)
+        private set
+
+    /** The names as the server just gave them; null when they could not be read, and then the ones known so far stay. */
+    fun takeNames(names: Map<String, String>?) {
+        if (names != null) {
+            speakerNames = names
+            namesKnown = true
+        }
+        namesFailed = !namesKnown
+    }
+
+    /** Try again in Speakers, after the names could not be read. */
+    suspend fun readNamesAgain() {
+        namesFailed = false
+        takeNames(vm.sessionDetail(item.id)?.speakerNames)
+    }
 
     /** The primary recording file's size in bytes (Details), null until read. */
     var fileBytes by mutableStateOf<Long?>(null)
@@ -168,7 +190,7 @@ fun rememberRecordingPage(vm: MainViewModel, item: LibraryItem, startAtMs: Long?
         val detail = vm.sessionDetail(item.id)
         p.playbackUrl = detail?.playbackUrl
         p.bookmarks = detail?.markers.orEmpty().sortedBy { it.atMs }
-        p.speakerNames = detail?.speakerNames.orEmpty()
+        p.takeNames(detail?.speakerNames)
         p.fileBytes = detail?.recordings?.let { files -> (files.firstOrNull { it.role == "primary" } ?: files.firstOrNull())?.sizeBytes }
             ?.takeIf { it > 0 }
     }

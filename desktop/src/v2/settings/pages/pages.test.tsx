@@ -960,11 +960,26 @@ describe("Plan & usage v2", () => {
     await showPlan(e);
     expect(screen.getByText("Pro plan")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Upgrade to Business" })).toBeInTheDocument();
-    expect(screen.getByRole("meter", { name: /^Transcription, 510 of 600 minutes used/ })).toHaveAttribute("aria-valuenow", "85");
+    expect(screen.getByRole("meter", { name: "Transcription, 90 of 600 minutes left, resets 1 December." })).toHaveAttribute("aria-valuenow", "85");
+    expect(screen.getByTestId("meter-monthly_minutes")).toHaveTextContent("90 of 600 min left");
     expect(screen.getByTestId("meter-monthly_minutes")).toHaveTextContent("You've used 85% of your minutes.");
     expect(screen.getByTestId("meter-storage_bytes")).toHaveTextContent("New recordings can't upload until you free up space or upgrade.");
     fireEvent.click(within(screen.getByTestId("meter-storage_bytes")).getByRole("button", { name: "upgrade" }));
     expect(screen.getByTestId("sheet")).toHaveTextContent("business|");
+  });
+
+  it("the minutes are never below zero left, and without a monthly limit the row says the minutes used", async () => {
+    const over = sampleEntitlements("pro");
+    over.limits.monthly_minutes = { limit: 600, used: 820, resets_at: "2026-12-01" };
+    await showPlan(over);
+    expect(screen.getByTestId("meter-monthly_minutes")).toHaveTextContent("0 of 600 min left");
+    cleanup();
+    const free = sampleEntitlements("pro");
+    free.limits.monthly_minutes = { limit: null, used: 230 };
+    await showPlan(free);
+    expect(screen.getByTestId("meter-monthly_minutes")).toHaveTextContent("230 min");
+    expect(screen.getByTestId("meter-monthly_minutes")).toHaveTextContent("Transcription, 230 minutes used.");
+    expect(screen.getByTestId("meter-monthly_minutes")).not.toHaveTextContent("left");
   });
 
   it("an open request: its card has the main button, no Upgrade anywhere, and Cancel request asks first", async () => {

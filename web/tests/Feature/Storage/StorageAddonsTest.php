@@ -411,7 +411,7 @@ describe('who may see and decide', function () {
         Livewire::test(UpgradeRequestsPage::class)
             ->callTableAction('approve', $request, ['until' => now()->addMonth()->format('Y-m-d H:i'), 'message' => null])->assertHasNoTableActionErrors();
         expect($request->fresh()->status)->toBe(UpgradeRequest::APPROVED)
-            ->and(UserAddon::query()->where('user_id', $this->person->id)->sum('bytes'))->toBe(5 * ADDON_GB)
+            ->and((int) UserAddon::query()->where('user_id', $this->person->id)->sum('bytes'))->toBe(5 * ADDON_GB)
             // The plan did not change.
             ->and(app(Entitlements::class)->plan((int) $this->person->current_workspace_id)->key)->toBe($this->plan->key);
     });

@@ -45,7 +45,7 @@ use Illuminate\Validation\Rule;
  *
  * Since 2.0.0-ck (MA-01): an app that sends the key with the connection (Authorization: Bearer) lists
  * `protocols: ["soniox_rt_header"]`. From Soniox's cutoff (App\Stt\SonioxKey, 15 Jan 2027) Soniox refuses a key sent
- * only in the first message, so an app that does not list it gets `403 app_update_required` instead of a key.
+ * only in the first message, so an app that does not list it gets `403 not_allowed` instead of a key.
  */
 final class LiveTranslateTokenController extends Controller
 {
@@ -89,7 +89,8 @@ final class LiveTranslateTokenController extends Controller
         // of a key Soniox would refuse. 403, not Live Assist's 426: the phones out there stop on a 403 and show the
         // words, and would ask again without end on any other status.
         if (! SonioxKey::sentWithConnection($data['protocols'] ?? null) && ! SonioxKey::inMessageWorks()) {
-            throw new ApiError(403, 'app_update_required', __(self::NEEDS_UPDATE));
+            // A code the apps of 2.2.0 know, or they show words of their own in place of these.
+            throw new ApiError(403, 'not_allowed', __(self::NEEDS_UPDATE));
         }
         // Since 2.0.0-cb: the server's AI stop (AiPause), as the other AI features, now that the server's US$ limit counts
         // Live Translate; the limit itself with what is on its way (as live captions stop); and nothing left before AI

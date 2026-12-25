@@ -1236,10 +1236,11 @@ class ApiClient(
     }
 
     /**
-     * `PUT /api/sessions/{id}/speakers`: names for the recording's speakers ("Client" → "Ali", null takes a name away);
-     * with [rememberForProject] they also become the names of its project's next recordings. The names it now has.
+     * `PUT /api/sessions/{id}/speakers`: names for the recording's speakers ("Client" → "Ali", "" takes a name away; one
+     * that is left out stays as it is); with [rememberForProject] they also become the names of its project's next
+     * recordings. At least one name. The names it now has.
      */
-    suspend fun renameSpeakers(sessionId: String, names: Map<String, String?>, rememberForProject: Boolean = false): Map<String, String> {
+    suspend fun renameSpeakers(sessionId: String, names: Map<String, String>, rememberForProject: Boolean = false): Map<String, String> {
         val body = buildJsonObject {
             put("names", buildJsonObject { names.forEach { (key, name) -> put(key, name) } })
             if (rememberForProject) put("remember_for_client", true)
