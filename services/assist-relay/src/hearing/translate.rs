@@ -497,6 +497,7 @@ impl Drop for Sent {
             cached: usage.cached_input_tokens,
             written: usage.cache_write_tokens,
             output: usage.output_tokens,
+            searches: 0,
             first_ms: self.first.map(ms),
             total_ms: ms(self.at.elapsed()),
             micro_usd: cost,
