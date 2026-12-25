@@ -365,10 +365,19 @@ final class PlanLimits
         return $this->plan($workspaceId)->retention_days;
     }
 
-    /** Whether a final transcript may use the server's engine [$provider] for this person (since v1.6). */
-    public function allowsEngine(int $workspaceId, ?int $userId, SttProviderKey $provider): bool
+    /**
+     * Whether a final transcript may use the server's engine [$provider] for this person (since v1.6), in [$language]
+     * when known (since GT-01 the console may open a premium engine for a language: Entitlements::opensPremiumFor).
+     */
+    public function allowsEngine(int $workspaceId, ?int $userId, SttProviderKey $provider, ?string $language = null): bool
     {
-        return $this->entitlements->allowsEngine($workspaceId, $userId, $provider);
+        return $this->entitlements->allowsEngine($workspaceId, $userId, $provider, $language);
+    }
+
+    /** Whether the premium engine [$provider] may take this person's recording in [$language] (Entitlements::allowsPremium). */
+    public function allowsPremium(int $workspaceId, ?int $userId, SttProviderKey $provider, ?string $language): bool
+    {
+        return $this->entitlements->allowsPremium($workspaceId, $userId, $provider, $language);
     }
 
     /**

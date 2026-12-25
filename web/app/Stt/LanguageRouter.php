@@ -160,13 +160,13 @@ final class LanguageRouter
         $wanted = SttProviderKey::tryFrom($list[0] ?? '') ?? $default;
         foreach ($list as $engine) {
             $key = SttProviderKey::tryFrom($engine);
-            if ($key !== null && ($language === null || $this->supportsFinal($key, $language)) && $this->configured($key) && $this->fits($key, $session)) {
+            if ($key !== null && ($language === null || $this->supportsFinal($key, $language)) && $this->configured($key) && $this->fits($key, $session, $language)) {
                 return new RouteDecision($key, $wanted, $language, $key !== $wanted);
             }
         }
 
         // Since v1.6 the use case's engine may be a premium one the person's plan leaves out: the first one it allows.
-        if ($session !== null && ! $this->fits($default, $session)) {
+        if ($session !== null && ! $this->fits($default, $session, $language)) {
             $default = $this->candidates($language, $session)[0] ?? $default;
         }
 
@@ -283,7 +283,7 @@ final class LanguageRouter
         $out = [];
         foreach ($ordered as $engine) {
             $key = SttProviderKey::tryFrom($engine);
-            if ($key !== null && ($language === null || $this->supportsFinal($key, $language)) && $this->configured($key) && $this->fits($key, $session)
+            if ($key !== null && ($language === null || $this->supportsFinal($key, $language)) && $this->configured($key) && $this->fits($key, $session, $language)
                 && ! in_array($key, [SttProviderKey::ParakeetLocal], true)) {
                 $out[] = $key;
             }
@@ -350,14 +350,15 @@ final class LanguageRouter
     }
 
     /** An engine that needs the per-channel files cannot take a stereo recording that has none. */
-    private function fits(SttProviderKey $key, ?CaptureSession $session): bool
+    private function fits(SttProviderKey $key, ?CaptureSession $session, ?string $language): bool
     {
         if ($session === null) {
             return true;
         }
-        // Since v1.6 ElevenLabs and Gemini are premium engines: only for plans with `premium_engines`.
+        // Since v1.6 ElevenLabs and Gemini are premium engines: only for plans with `premium_engines`. Since GT-01 the
+        // console may open one for a language on every paid plan and the trial (Arabic: ElevenLabs, not Whisper).
         if (in_array($key->value, Features::PREMIUM_ENGINES, true)
-            && ! app(PlanLimits::class)->allows((int) $session->workspace_id, 'premium_engines', (int) $session->user_id)) {
+            && ! app(PlanLimits::class)->allowsPremium((int) $session->workspace_id, (int) $session->user_id, $key, $language)) {
             return false;
         }
         $caps = app(SttManager::class)->driver($key)->capabilities();
