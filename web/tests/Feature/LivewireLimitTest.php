@@ -15,6 +15,30 @@ function livewireLimitPost(mixed $test, string $ip = '127.0.0.1'): int
         ->postJson(Livewire::getUpdateUri(), ['components' => []])->status();
 }
 
+it('reads both limits from the server\'s environment, and never lets a wrong line keep everybody out', function (?string $set, array $limits) {
+    $names = ['ECHOLEDGER_CONSOLE_ACTIONS_PER_MINUTE', 'ECHOLEDGER_CONSOLE_GUEST_ACTIONS_PER_MINUTE'];
+    try {
+        foreach ($set === null ? [] : $names as $name) {
+            $_SERVER[$name] = $set;
+        }
+        $config = require config_path('echoledger.php');
+    } finally {
+        foreach ($names as $name) {
+            unset($_SERVER[$name]);
+        }
+    }
+
+    expect([$config['livewire_updates_per_minute'], $config['livewire_guest_updates_per_minute']])->toBe($limits);
+})->with([
+    'not set' => [null, [600, 300]],
+    'raised' => ['1200', [1200, 1200]],
+    'empty' => ['', [600, 300]],
+    'a word' => ['many', [600, 300]],
+    'zero' => ['0', [600, 300]],
+    'far too few' => ['2', [60, 60]],
+    'below zero' => ['-1', [60, 60]],
+]);
+
 it('limits the console actions of one person, and nobody else', function () {
     config(['echoledger.livewire_updates_per_minute' => 3]);
     $this->actingAs(Fx::user(), 'web');
