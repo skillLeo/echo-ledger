@@ -54,6 +54,7 @@ pub mod recovered;
 pub mod receipts;
 pub mod recovery;
 pub mod refusal;
+pub mod said_yes;
 pub mod screens;
 pub mod secret_copy;
 pub mod sentence;
