@@ -1,5 +1,5 @@
-// What docs/MADAD_CONTRACT.md says about the open card, the sentence to say and the deal of the call: what they may use,
-// when they have to go, and how a deal is made. `refuse(rule, text)` is called for everything that breaks a rule.
+// What docs/MADAD_CONTRACT.md says about the open card, the sentence to say, the earlier answers and the deal of the call:
+// what they may use, when they have to go, and how a deal is made. `refuse(rule, text)` is called for everything that breaks a rule.
 
 import { isDeepStrictEqual } from 'node:util';
 import { datesOf, isTheDay, isWeekend, weekOf } from './dates.mjs';
@@ -10,6 +10,8 @@ import { countSaid, isNumber, numbersIn } from './numbers.mjs';
 const READ_BACK = ['reading_back', 'waiting_them', 'waiting_me'];
 /** "What did I miss?" looks back so far. */
 const MISSED_MS = 60_000;
+/** An answer that goes for one of these reasons is not right any more. For every other one it only leaves the strip. */
+const NOT_RIGHT = ['wrong', 'fact_changed', 'line_gone', 'file_changed'];
 
 /** Whether two values on cards and in the deal are the same: words such as "Separate price", or a value as in a fact. */
 const sameValue = (a, b) => (a.kind === 'text' || b.kind === 'text' ? isDeepStrictEqual(a, b) : same(a, b) && a.per === b.per);
@@ -26,6 +28,8 @@ export class Cards {
   checks = 'on';
   #cards = new Set();
   #sentences = new Map();
+  /** The answers of this call that were not taken back. The side panel shows them, also when the strip shows something else. */
+  #answers = new Map();
   #secrets = [];
 
   /** `lines`: line id → { line, phase } as the call has shown them so far. */
@@ -67,7 +71,10 @@ export class Cards {
       this.card = { id: data.card.id };
       this.#cards.add(data.card.id);
     }
-    if (type === 'say.text' && data?.id) this.sentence = { id: data.id, why: {} };
+    if (type === 'say.text' && data?.id) {
+      this.sentence = { id: data.id, why: {} };
+      if (data.purpose === 'answer') this.#answers.set(data.id, this.sentence);
+    }
   }
 
   /** The value or the day a card names is the one its line says. */
@@ -122,6 +129,7 @@ export class Cards {
     }
     this.sentence = sentence;
     this.#sentences.set(id, sentence);
+    if (purpose === 'answer') this.#answers.set(id, sentence);
   }
 
   /** "What did I miss?": each point stands on a line of the last minute, the oldest first, and `why` names the newest. */
@@ -142,10 +150,18 @@ export class Cards {
     if (why.line_id !== newest) this.refuse('missed', `${where} has the why ${why.line_id}, its newest point is from ${newest}`);
   }
 
-  /** say.gone */
-  unsay({ id }) {
+  /** say.gone: the sentence in the strip, or an earlier answer that is not right any more. */
+  unsay({ id, reason }) {
+    const isEarlier = this.sentence?.id !== id && this.#answers.has(id) && NOT_RIGHT.includes(reason);
+    if (NOT_RIGHT.includes(reason)) this.#answers.delete(id);
+    if (isEarlier) return;
     if (this.sentence?.id !== id) this.refuse('say', `say.gone names ${id}, ${this.sentence?.id ?? 'no sentence'} is there`);
     this.sentence = null;
+  }
+
+  /** The answers that only the side panel still shows. */
+  get #earlier() {
+    return [...this.#answers.values()].filter(({ id }) => id !== this.sentence?.id);
   }
 
   /** agreed.changed */
@@ -199,7 +215,8 @@ export class Cards {
   /** call.state: before another file comes, everything of the old one goes. */
   changeFile(file_id) {
     if (this.file !== undefined && file_id !== this.file) {
-      for (const [what, of] of [[`card ${this.card?.id}`, this.card], [`sentence ${this.sentence?.id}`, this.sentence], ['the deal', this.deal]]) {
+      const answers = this.#earlier.map((one) => [`answer ${one.id}`, one]);
+      for (const [what, of] of [[`card ${this.card?.id}`, this.card], [`sentence ${this.sentence?.id}`, this.sentence], ...answers, ['the deal', this.deal]]) {
         if (of?.file_id === this.file && of.items?.length !== 0) this.refuse('file', `${what} is still there, and its file ${this.file} is not`);
       }
     }
@@ -223,6 +240,7 @@ export class Cards {
     for (const [what, message, reasons] of [
       [`card ${this.card?.id}`, 'check.gone', this.card ? [this.card.why ?? {}, ...ofThisCall(this.card.proof)] : []],
       [`sentence ${this.sentence?.id}`, 'say.gone', this.sentence ? [this.sentence.why, ...(this.sentence.points ?? []).map(({ line_id }) => ({ line_id, point: true }))] : []],
+      ...this.#earlier.map(({ id, why }) => [`answer ${id}`, 'say.gone', [why]]),
       ...this.deal.items.map(({ id, deal, offer }) => [`item ${id}`, 'agreed.changed', [...ofThisCall(deal?.proof), ...ofThisCall(offer?.proof)]]),
     ]) {
       if (reasons.some(touched)) this.refuse('withdrawn', `${what} stands on ${line.id}, which changes now: ${message} has to come first`);
