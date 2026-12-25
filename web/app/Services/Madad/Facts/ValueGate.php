@@ -30,6 +30,9 @@ final class ValueGate
 
     private const MONEY = ['price', 'payment'];
 
+    /** "Less", "off", "more" change a sum, not how many instalments there are. */
+    private const SUMS = ['amount', 'percent', 'number'];
+
     private const DAYS = ['date', 'day', 'weekday', 'month', 'time'];
 
     /**
@@ -56,8 +59,8 @@ final class ValueGate
         ['limit_before', [1, null], Refusal::Range, ['price', 'payment', 'quantity'], null],
         ['limit_after', [null, 0], Refusal::Range, ['price', 'payment', 'quantity'], null],
         ['limit_in_clause', 'clause', Refusal::Range, ['price', 'payment', 'quantity'], null],
-        ['change', [1, 1], Refusal::Use, self::MONEY, null],
-        ['change_in_clause', 'clause', Refusal::Use, self::MONEY, null],
+        ['change', [1, 1], Refusal::Use, self::MONEY, self::SUMS],
+        ['change_in_clause', 'clause', Refusal::Use, self::MONEY, self::SUMS],
         ['tax', 'clause', Refusal::Use, self::MONEY, ['percent']],
         ['counts', 'clause', Refusal::Bare, self::MONEY, ['number']],
         ['fraction', [1, null], Refusal::Use, null, null],
@@ -78,6 +81,17 @@ final class ValueGate
     private const DAY_BY_VERB = [
         'kal' => ['tomorrow' => 'tomorrow'],
         'parson' => ['tomorrow' => 'day after tomorrow'],
+    ];
+
+    /**
+     * Words that leave open who or where somebody is: "we used to be in Riyadh". A condition is told with "when" and "if", so
+     * only what is said about others is none.
+     */
+    private const NO_WORDS = [
+        ['elsewhere', 'sentence', Refusal::Use, ['person', 'place', 'condition']],
+        ['past', 'clause', Refusal::Use, ['person', 'place']],
+        ['maybe', 'clause', Refusal::Doubt, ['person', 'place']],
+        ['rejected', 'clause', Refusal::Not, ['place']],
     ];
 
     /** Words that make a sentence no promise. */
@@ -110,14 +124,14 @@ final class ValueGate
             return ScopeGate::find($quote, $topicWords, $answered);
         }
         if (! isset(self::WANTED[$kind])) {
-            return $kind === 'promise' ? self::promise($quote, $answered, $on) : null;
+            return $kind === 'promise' ? self::promise($quote, $answered, $on) : self::words($quote, $kind);
         }
         $fact = self::only($quote, self::WANTED[$kind], $on);
 
         if ($fact instanceof Refusal) {
             return $fact;
         }
-        $value = self::around($quote, $fact, $kind);
+        $value = self::around($quote, self::asInstalments($fact, $kind, $quote->line), $kind);
 
         return $kind !== 'date' || $value instanceof Refusal || Days::counts(new Span($quote->line, $fact->start, $fact->end), $fact, $topicWords) ? $value : Refusal::Use;
     }
@@ -149,7 +163,10 @@ final class ValueGate
     {
         $inside = [];
         foreach ($quote->line->facts() as $fact) {
-            if ($quote->holds($fact->start, $fact->end)) {
+            // "3 فبراير" out of "يوم 3 فبراير": only the word "day" is left out.
+            $isWhole = in_array($fact->kind, self::DAYS, true) && $quote->touches($fact->start, $fact->end)
+                && Nearby::isOnly(['day_word'], mb_substr($quote->line->text, $fact->start, max(0, $quote->from - $fact->start), 'UTF-8'), $quote->line->lang()) && $fact->end <= $quote->to;
+            if ($isWhole || $quote->holds($fact->start, $fact->end)) {
                 $inside[$fact->kind][] = $fact;
             } elseif ($quote->touches($fact->start, $fact->end) && in_array($fact->kind, [...self::NUMBERS, 'month', 'weekday'], true)) {
                 return Refusal::Cut;
@@ -169,10 +186,27 @@ final class ValueGate
                 return Refusal::Doubt;
             }
 
-            return self::sure($found[0], $quote->line);
+            return self::isTorn($found[0], $quote->line->lang()) ? Refusal::Cut : self::sure($found[0], $quote->line);
         }
 
         return Refusal::NoValue;
+    }
+
+    /**
+     * "تمن تلاف" is eight thousand, but the reader takes "تمن" for "price" and gives one thousand: "thousands" never begins a
+     * number.
+     */
+    private static function isTorn(Fact $fact, string $lang): bool
+    {
+        return in_array($fact->kind, ['amount', 'number'], true) && Words::startsWith('thousands', $fact->text, $lang);
+    }
+
+    /** "Three payments", "تین قسطیں": for a payment the number says in how many parts it is paid. */
+    private static function asInstalments(Fact $fact, string $kind, Line $line): Fact
+    {
+        $isParts = $kind === 'payment' && $fact->kind === 'number' && is_int($fact->value) && Words::startsWith('instalments', mb_substr($line->text, $fact->end, null, 'UTF-8'), $line->lang());
+
+        return $isParts ? new Fact('duration', $fact->value, 'installment', $fact->text, $fact->start, $fact->end) : $fact;
     }
 
     /** The fact itself when its words have one meaning only, or when code can tell which one is meant. */
@@ -224,7 +258,8 @@ final class ValueGate
             return Refusal::Use;
         }
         foreach (self::AGAINST as [$list, $where, $why, $kinds, $values]) {
-            if (self::isFor($kind, $kinds) && self::isFor($fact->kind, $values) && Nearby::stands($list, $here, $where)) {
+            if (self::isFor($kind, $kinds) && self::isFor($fact->kind, $values) && Nearby::stands($list, $here, $where) && ! ($list === 'past' && self::isCounted($here))
+                && ! ($list === 'condition' && $kind === 'payment' && self::isDue($here))) {
                 return $why;
             }
         }
@@ -236,7 +271,7 @@ final class ValueGate
             return Refusal::Condition;
         }
         // "The website is 80% done": a percentage is a part of the price only when something says so.
-        if ($money && $fact->kind === 'percent' && ! Nearby::stands('share', $here, 'clause')) {
+        if ($money && $fact->kind === 'percent' && ! Nearby::stands('share', $here, 'clause') && ! ($kind === 'payment' && self::isPaid($here))) {
             return Refusal::Use;
         }
         if ($line->second !== null && ! self::isHeardTwice($line->second, $fact, $lang)) {
@@ -271,6 +306,41 @@ final class ValueGate
     private static function isFor(string $kind, ?array $kinds): bool
     {
         return $kinds === null || in_array($kind, $kinds, true);
+    }
+
+    /**
+     * "I added it up yesterday and it comes to 12,400": what is over is the counting, the sum holds now. Both must be said in
+     * front of the value, in the same part of the sentence.
+     */
+    private static function isCounted(Span $here): bool
+    {
+        $clause = $here->clause();
+        $before = mb_substr($here->line->text, $clause->from, $here->from - $clause->from, 'UTF-8');
+        $lang = $here->line->lang();
+
+        return Words::has('counted', $before, $lang) && Words::has('comes_to', $before, $lang);
+    }
+
+    /** "Forty percent when you order", "بمجرد التوقيع", "order dene par": for a part that is paid this is the day it is due, no condition. */
+    private static function isDue(Span $here): bool
+    {
+        $line = $here->line;
+        $due = Words::spans('due_when', $line->text, $line->lang());
+        $sentence = $here->sentence(PHP_INT_MAX);
+        $others = array_filter(Nearby::free('condition', $line), static fn (array $span): bool => $sentence->holds($span[0], $span[1]) && ! Nearby::isInside($span[0], $span[1], $due));
+
+        return $due !== [] && $others === [] && (Nearby::stands('share', $here, 'sentence') || Nearby::stands('pays', $here, 'clause'));
+    }
+
+    /**
+     * "Half in advance, that is 50 percent, and the rest later": the part says only the value, so the sentence says what for.
+     * "40 percent order ke waqt dena hoga" says that it is paid.
+     */
+    private static function isPaid(Span $here): bool
+    {
+        $clause = $here->clause();
+
+        return Nearby::stands('pays', $here, 'clause') || self::isDue($here) || (Nearby::stands('share', $here, 'sentence') && Nearby::isOnly(['filler', 'links', 'with_yes'], $clause->text(), $here->line->lang(), [[$here->from - $clause->from, $here->to - $clause->from]]));
     }
 
     /** A second engine heard other words in this line: the value counts only when it stands there too. */
@@ -358,6 +428,31 @@ final class ValueGate
     }
 
     // ---- Facts without a number of their own ----------------------------------------------------------------------
+
+    /**
+     * Who, where and on what condition have no value of their own. The words are kept as they stand, so what is asked, denied,
+     * over or only supposed is none.
+     */
+    private static function words(Span $quote, string $kind): ?Refusal
+    {
+        if (in_array($kind, ['person', 'place'], true)) {
+            if (Nearby::asks($quote)) {
+                return Refusal::Question;
+            }
+            if (Nearby::isDenied($quote)) {
+                return Refusal::Not;
+            }
+        }
+        foreach (self::NO_WORDS as [$list, $where, $why, $kinds]) {
+            // "My brother decides": he is the fact, not somebody it is told about.
+            $isWho = $kind === 'person' && $list === 'elsewhere' && array_filter(Others::spans($quote->line), static fn (array $span): bool => $quote->touches($span[0], $span[1])) !== [];
+            if (in_array($kind, $kinds, true) && ! $isWho && Nearby::stands($list, $quote, $where)) {
+                return $why;
+            }
+        }
+
+        return null;
+    }
 
     /**
      * What somebody will do, and the day of it when exactly one is said; a promise without a day is one too. It is used

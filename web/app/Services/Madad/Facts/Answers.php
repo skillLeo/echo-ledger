@@ -19,6 +19,9 @@ final class Answers
     /** Words that take a yes back, or keep it open, wherever they stand behind it. */
     private const SPOILS = ['rejected', 'condition', 'hesitates', 'take_back', 'but', 'maybe', 'change', 'limit_in_clause'];
 
+    /** So many small words may stand between "send" and "the contract". */
+    private const BETWEEN = 3;
+
     /** Words that may stand around a yes without changing it. */
     private const SMALL = ['filler', 'with_yes', 'yes_strong', 'yes_weak'];
 
@@ -31,6 +34,30 @@ final class Answers
     public static function yes(string $text, string $lang): array
     {
         return [...Words::spans('yes_strong', $text, $lang), ...Words::spans('yes_weak', $text, $lang), ...self::inBook('yes', $text, $lang)];
+    }
+
+    /**
+     * What somebody says who has agreed: "when do we start?", or that the papers are to be sent: "invoice بھیج دیں", "ابعتلي
+     * العقد", "please prepare the agreement". The two words may stand a little apart, in the order of any language.
+     *
+     * @return list<array{0: int, 1: int}>
+     */
+    public static function seals(string $text, string $lang): array
+    {
+        $spans = Words::spans('seals', $text, $lang);
+        $sends = Words::spans('sends', $text, $lang);
+        $line = new Line(ref: '', text: $text, language: $lang);
+        foreach ($sends === [] ? [] : Words::spans('papers', $text, $lang) as [$from, $to]) {
+            $part = (new Span($line, $from, $to))->clause();
+            foreach ($sends as [$start, $end]) {
+                $between = $start >= $to ? [$to, $start] : [$end, $from];
+                if ($part->holds($start, $end) && Nearby::words($line, ...$between) <= self::BETWEEN && Nearby::isOnly(['links', 'filler', 'with_yes', 'before_thing', 'in_front'], mb_substr($text, $between[0], $between[1] - $between[0], 'UTF-8'), $lang)) {
+                    $spans[] = [min($from, $start), max($to, $end)];
+                }
+            }
+        }
+
+        return $spans;
     }
 
     /** @return list<array{0: int, 1: int}> */
@@ -97,8 +124,8 @@ final class Answers
             return false;
         }
 
-        return Nearby::isOnly([...self::SMALL, 'seals'], $text, $lang, [...self::again($text, $lang, $value, $topicWords), ...self::names($text, $lang)])
-            && (Words::startsWith('then_next', $rest, $lang) || Words::startsWith('seals', $rest, $lang) || Nearby::isOnly([...self::SMALL, 'thanks'], $rest, $lang, self::again($rest, $lang, $value, $topicWords)));
+        return Nearby::isOnly(self::SMALL, $text, $lang, [...self::seals($text, $lang), ...self::again($text, $lang, $value, $topicWords), ...self::names($text, $lang)])
+            && (Words::startsWith('then_next', $rest, $lang) || self::startsWithSeal($rest, $lang) || Nearby::isOnly([...self::SMALL, 'thanks'], $rest, $lang, self::again($rest, $lang, $value, $topicWords)));
     }
 
     /**
@@ -111,12 +138,20 @@ final class Answers
     {
         $line = new Line(ref: '', text: $text, language: $lang);
         $next = Nearby::wordAfter((new Span($line, $to - 1, $to))->clause(), $to);
-        array_push($free, ...array_map(static fn (Fact $fact): array => [$fact->start, $fact->end], $line->facts()));
-        foreach ([...self::SMALL, 'thanks', 'seals', 'then_next', 'calls'] as $list) {
+        array_push($free, ...self::seals($text, $lang), ...array_map(static fn (Fact $fact): array => [$fact->start, $fact->end], $line->facts()));
+        foreach ([...self::SMALL, 'thanks', 'then_next', 'calls'] as $list) {
             array_push($free, ...Words::spans($list, $text, $lang));
         }
 
         return $next === null || Nearby::isInside($next[0], $next[1], $free);
+    }
+
+    /** The next thing they say is about the papers or the start. */
+    private static function startsWithSeal(string $text, string $lang): bool
+    {
+        $first = Text::tokens($text, $lang)[0] ?? null;
+
+        return $first !== null && in_array($first->start, array_column(self::seals($text, $lang), 0), true);
     }
 
     private static function sentence(string $text, int $at): string
@@ -130,10 +165,11 @@ final class Answers
     private static function isAsked(string $text, string $lang): bool
     {
         $line = new Line(ref: '', text: $text, language: $lang);
+        $seals = array_column(self::seals($text, $lang), 0);
         foreach (Sentences::parts($text) as [$from, $to]) {
             $part = new Span($line, $from, $to);
             $isNextStep = $from > 0 && Nearby::stands('asks_next', $part, 'clause');
-            if (preg_match('/^\s*[?؟]/u', mb_substr($text, $to, null, 'UTF-8')) === 1 && ! $isNextStep && ! Nearby::startsAt('seals', $line, Nearby::firstWord($part))) {
+            if (preg_match('/^\s*[?؟]/u', mb_substr($text, $to, null, 'UTF-8')) === 1 && ! $isNextStep && ! in_array(Nearby::firstWord($part), $seals, true)) {
                 return true;
             }
         }
@@ -162,7 +198,7 @@ final class Answers
     private static function isSpoiled(string $text, string $lang, Value $value): bool
     {
         $line = new Line(ref: '', text: $text, language: $lang);
-        $free = array_merge(self::yes($text, $lang), ...array_map(static fn (string $list): array => Words::spans($list, $text, $lang), ['then_next', 'seals', 'with_yes']));
+        $free = array_merge(self::yes($text, $lang), self::seals($text, $lang), ...array_map(static fn (string $list): array => Words::spans($list, $text, $lang), ['then_next', 'with_yes']));
         foreach (self::SPOILS as $list) {
             foreach (Nearby::free($list, $line) as [$from, $to]) {
                 if (! Nearby::isInside($from, $to, $free)) {

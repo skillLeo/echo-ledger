@@ -143,7 +143,12 @@ final class AgreedGate
             }
         }
 
-        return ! Words::startsWith('describes', $rest->text, $line->lang()) && count(Text::tokens($rest->text, $line->lang())) > self::MAX_WORDS_BEHIND;
+        // "2,000 riyals | a month | for the support": how often it is paid stands in between.
+        $often = array_merge(...array_map(static fn (string $list): array => Words::spans($list, $rest->text, $line->lang()), Belongs::HOW_OFTEN));
+        $at = max([0, ...array_column(array_filter($often, static fn (array $span): bool => Nearby::words($rest, 0, $span[0]) === 0), 1)]);
+        $what = mb_substr($rest->text, $at, null, 'UTF-8');
+
+        return ! Words::startsWith('describes', $what, $line->lang()) && count(Text::tokens($what, $line->lang())) > self::MAX_WORDS_BEHIND;
     }
 
     /**

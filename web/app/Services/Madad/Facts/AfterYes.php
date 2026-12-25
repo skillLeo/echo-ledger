@@ -70,7 +70,7 @@ final class AfterYes
     {
         [$text, $lang] = [$question->text, $question->lang()];
 
-        return ! Words::has('seals', $text, $lang) && Nearby::isOnly(self::DEAL, $text, $lang, [...Answers::again($text, $lang, $value, $topicWords), ...Answers::yes($text, $lang)]);
+        return Answers::seals($text, $lang) === [] && Nearby::isOnly(self::DEAL, $text, $lang, [...Answers::again($text, $lang, $value, $topicWords), ...Answers::yes($text, $lang)]);
     }
 
     /** "Per month.", "Plus VAT.", "Sorry, I mean 5,000 riyals.", "Sorry, it is not included.", "Only if you pay today." */

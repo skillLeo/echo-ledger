@@ -103,7 +103,7 @@ final class Gates
     {
         $ordered = [];
         foreach ($lines as $at => $line) {
-            if (! Words::hasInAnyReading('orders', $line->text)) {
+            if (! Orders::isOne($line)) {
                 continue;
             }
             $with = $line->written ? array_filter($lines, static fn (Line $other): bool => $other->page === $line->page) : array_slice($lines, $at, 1 + self::AFTER_ORDER);

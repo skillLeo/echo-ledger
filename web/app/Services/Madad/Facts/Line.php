@@ -6,6 +6,7 @@ namespace App\Services\Madad\Facts;
 
 use App\Services\Madad\KeyFacts\Fact;
 use App\Services\Madad\KeyFacts\KeyFacts;
+use App\Services\Madad\KeyFacts\Text;
 
 /** One line a fact can be quoted from: of a finished transcript, or of a page. Its text is ours, never a model's. */
 final class Line
@@ -72,8 +73,34 @@ final class Line
     public function facts(): array
     {
         return $this->facts ??= array_values(array_filter(
-            KeyFacts::read($this->text, $this->lang()),
+            $this->withWeekdays(KeyFacts::read($this->text, $this->lang())),
             fn (Fact $fact): bool => ! $fact->maybe || ! Nearby::isInside($fact->start, $fact->end, Words::spans('describes', $this->text, $this->lang())),
         ));
+    }
+
+    /**
+     * "يوم الاثنين" is Monday and no second of the month, "يوم الأربع" Wednesday: behind "day" a name with "the" on it is one
+     * of the week.
+     *
+     * @param  list<Fact>  $facts
+     * @return list<Fact>
+     */
+    private function withWeekdays(array $facts): array
+    {
+        $tokens = Text::tokens($this->text, $this->lang());
+        $fold = static fn (string $word): string => Text::fold($word);
+        $before = array_map($fold, Words::weekdays()['before']);
+        $names = array_combine(array_map($fold, array_keys(Words::weekdays()['names'])), Words::weekdays()['names']);
+        foreach ($tokens as $n => $token) {
+            $day = $names[$token->word] ?? null;
+            if ($day === null || ! in_array($tokens[$n - 1]->word ?? '', $before, true)) {
+                continue;
+            }
+            $facts = array_values(array_filter($facts, static fn (Fact $fact): bool => $fact->end <= $token->start || $fact->start >= $token->end));
+            $facts[] = new Fact('weekday', $day, null, $token->text, $token->start, $token->end);
+        }
+        usort($facts, static fn (Fact $a, Fact $b): int => $a->start <=> $b->start);
+
+        return $facts;
     }
 }
