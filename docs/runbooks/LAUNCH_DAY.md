@@ -136,8 +136,9 @@ same as in services/assist-relay/DEPLOY.md §12; if those ever differ, stop and 
   If either fails, both flags stay off until a fixed build passes.
 - `ca_privacy_v2` also on a Windows PC: run docs/MANUAL_QA.md, S-14 and S-15, in Zoom, Teams and Google Meet. While you
   share the whole screen, a transcript becomes ready: the others must not see its notification, which has the
-  recording's title. EchoLedger knows a share only by the meeting app's sharing bar. If it misses one, the flag stays
-  off until web/resources/data/share-bars.json has that bar.
+  recording's title. EchoLedger knows a share only by the meeting app's sharing bar. If it misses one, add that bar to
+  web/resources/data/share-bars.json (the apps read it from the server, no app release) and check again. The flag does
+  not wait for that: without it EchoLedger holds back no notification at all.
 - `ca_project_folder`: the flag has only lists or Everyone. Which plans get the folder is set in Admin › Plans, in each
   plan's Call Assistant section, **Project folder**: until someone changes it there, it is on for Business and for
   Personal. Before the flag goes on, check that it is on for Business and off for every other plan.
