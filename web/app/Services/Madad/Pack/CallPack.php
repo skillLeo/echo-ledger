@@ -40,21 +40,29 @@ final readonly class CallPack
     /** @return array<string, mixed> */
     public static function of(Client $file): array
     {
-        return (new self(Known::of($file)))->make($file);
+        // Taken before anything is read, the project's own row too: of two packs that are made at once the later one has the
+        // higher version, and the relay keeps that one. Taken at the end, a slow pack with older facts would win.
+        $version = (int) now()->getTimestampMs();
+        $file = $file->refresh();
+
+        return (new self(Known::of($file)))->make($file, $version);
     }
 
     /** @return array<string, mixed> */
-    private function make(Client $file): array
+    private function make(Client $file, int $version): array
     {
-        $topics = $this->topics();
-        $rules = array_values(array_filter(array_reverse($this->known->door->privateRules()), self::canWatch(...)));
+        $all = $this->known->door->privateRules();
+        $known = $this->ofThisFile(array_column($all, 'topic_id'));
+        $topics = $this->topics($known);
+        // A rule about a topic that is not here is left out: without its topic it would hold the whole file to it.
+        $rules = array_values(array_filter(array_reverse($all), static fn (array $rule): bool => self::canWatch($rule) && ($rule['topic_id'] === null || isset($known[$rule['topic_id']]))));
         $promises = $this->promises();
+        $open = self::fit($promises, intdiv(self::MAX_BYTES, 4), self::MAX['promises']);
         $names = PackNames::of($file, array_values(array_filter($topics, static fn (array $topic): bool => $topic['kind'] === 'person')));
 
         $pack = [
             'pack' => self::FORMAT,
-            // A later pack has a higher one: when two answers cross on the way, the relay keeps the newer.
-            'version' => (int) now()->getTimestampMs(),
+            'version' => $version,
             'workspace_id' => (int) $file->workspace_id,
             'user_id' => (int) $file->user_id,
             'file_id' => $file->id,
@@ -64,22 +72,20 @@ final readonly class CallPack
             'read' => ['done' => $this->known->reading['done'], 'of' => $this->known->reading['of']],
             'money' => (object) $this->money(),
             'topics' => [],
-            'promises' => array_slice($promises, 0, self::MAX['promises']),
+            'promises' => $open,
             'names' => array_slice($names, 0, self::MAX['names']),
             'private' => ['rules' => $this->rules(array_slice($rules, 0, self::MAX['rules']))],
         ];
-        $cut = count($promises) > self::MAX['promises'] || count($names) > self::MAX['names'] || count($rules) > self::MAX['rules']
-            || array_filter($this->known->topics, static fn (array $topic): bool => max([0, ...array_map(count(...), $topic['words'])]) > self::MAX['words']) !== [];
-        $room = self::MAX_BYTES - self::size([...$pack, 'cut' => true]);
-        foreach ($topics as $topic) {
-            $room -= self::size($topic) + 1;
-            if ($room < 0 || count($pack['topics']) === self::MAX['topics']) {
-                $cut = true;
-                break;
-            }
-            $pack['topics'][] = $topic;
-        }
+        // The topics of the rules have their room first, or a rule would be silent. The order stays one for all.
+        $ruled = array_flip(array_column($pack['private']['rules'], 'topic'));
+        $kept = self::fit(array_filter($topics, static fn (array $topic): bool => isset($ruled[$topic['id']])) + $topics,
+            self::MAX_BYTES - self::size([...$pack, 'cut' => true]), self::MAX['topics']);
+        ksort($kept);
+        $pack['topics'] = array_values($kept);
+        $cut = count($open) < count($promises) || count($names) > self::MAX['names'] || count($rules) > self::MAX['rules'] || count($kept) < count($topics)
+            || array_filter($known, static fn (array $topic): bool => max([0, ...array_map(count(...), $topic['words'])]) > self::MAX['words']) !== [];
         $there = array_column($pack['topics'], 'id');
+        $pack['private']['rules'] = array_values(array_filter($pack['private']['rules'], static fn (array $rule): bool => ! isset($rule['topic']) || in_array($rule['topic'], $there, true)));
         foreach ($pack['topics'] as $n => $topic) {
             // Of what it holds only what is in this pack too.
             $pack['topics'][$n] = array_filter([...$topic, 'holds' => array_values(array_intersect($topic['holds'] ?? [], $there))], static fn (mixed $part): bool => $part !== []);
@@ -89,18 +95,32 @@ final readonly class CallPack
     }
 
     /**
-     * Every topic of the project, also one that has no fact, in the order they were last spoken of or made: what does not
-     * fit is the oldest. So a topic that is there for a private rule looks like any other, and its words are still heard.
+     * The topics that are this file's own: one the person made or confirmed, one with a fact that stands, one a rule is
+     * about. Any other was made while a call or a paper was read that is not here any more: it can be about somebody else.
      *
+     * @param  array<array-key, string|null>  $ruled  the topics of the rules
+     * @return array<string, TopicRow> by id
+     */
+    private function ofThisFile(array $ruled): array
+    {
+        $needed = array_flip(array_filter([...array_column($this->known->facts, 'topic_id'), ...$ruled]));
+
+        return array_filter($this->known->topics, static fn (array $topic): bool => $topic['made_by'] === 'user' || $topic['confirmed_at'] !== null || isset($needed[$topic['id']]));
+    }
+
+    /**
+     * The topics in the order they were last spoken of or made: what does not fit is the oldest. One that has no fact is
+     * there too, so a topic that only a private rule is about looks like any other, and its words are still heard.
+     *
+     * @param  array<string, TopicRow>  $topics
      * @return list<array<string, mixed>>
      */
-    private function topics(): array
+    private function topics(array $topics): array
     {
         $said = [];
         foreach ($this->known->facts as $fact) {
             $said[$fact['topic_id'] ?? ''][] = $fact;
         }
-        $topics = array_values($this->known->topics);
         $last = static fn (array $topic): Carbon => $said[$topic['id']][0]['happened_at'] ?? $topic['made_at'];
         usort($topics, static fn (array $a, array $b): int => [$last($b), $b['id']] <=> [$last($a), $a['id']]);
 
@@ -115,9 +135,6 @@ final readonly class CallPack
     private function topic(array $topic, array $facts): array
     {
         $deal = $this->deal($topic['id']);
-        $lasts = static fn (array $fact): bool => in_array($fact['value']['kind'] ?? null, self::LASTING, true);
-        // That it was called off is the newest word about a value too, also without a number.
-        $newest = array_values(array_filter($facts, static fn (array $fact): bool => $lasts($fact) || $fact['status'] === 'cancelled'))[0] ?? null;
         $scope = array_values(array_filter($facts, static fn (array $fact): bool => ($fact['value']['kind'] ?? null) === 'scope'))[0] ?? null;
 
         return array_filter([
@@ -127,14 +144,39 @@ final readonly class CallPack
             'words' => array_filter(array_map(static fn (array $words): array => array_slice($words, 0, self::MAX['words']), $topic['words'])),
             'holds' => array_values(array_filter(array_map(fn (string $id): ?string => $this->known->topics[$id]['slug'] ?? null, $topic['holds']))),
             'deal' => $deal,
-            // Where no value is sure enough to be the deal, the newest one that was said still helps to know what they talk about,
-            // and to answer "What did we say about it?": with how it stood, and that it was only "about" so much.
-            'last' => $newest === null || $newest['id'] === ($deal['fact_id'] ?? null) ? null : array_filter([
-                'value' => $lasts($newest) ? Known::value($newest['value']) : null, 'soft' => $newest['value']['soft'] ?? false, 'tax' => $newest['value']['tax'] ?? null, 'status' => $newest['status'],
-                'by' => $newest['said_by'], 'at' => $this->known->at($newest['happened_at']), 'proof' => $newest['proof'],
-            ]),
+            'last' => $this->last($facts, $deal),
             'apart' => $scope === null || ! in_array($scope['value']['value'] ?? null, self::APART, true) ? null : ['how' => $scope['value']['value'], 'proof' => $scope['proof']],
         ], static fn (mixed $part): bool => $part !== null && $part !== []);
+    }
+
+    /**
+     * The newest word about the value, when that is not the deal: it still helps to know what they talk about, and to answer
+     * "What did we say about it?", with how it stood and that it was only "about" so much. Null when the newest word is one
+     * this pack cannot hold ("on Thursday", "it is included"): an older value beside it would not be the last word any more.
+     *
+     * @param  list<FactRow>  $facts  newest first
+     * @param  array<string, mixed>|null  $deal
+     * @return array<string, mixed>|null
+     */
+    private function last(array $facts, ?array $deal): ?array
+    {
+        foreach ($facts as $fact) {
+            $value = $fact['value'] ?? [];
+            $isOff = Known::isCalledOff($fact);
+            if (! $isOff && (! isset($value['kind']) || ($value['kind'] === 'scope' && in_array($value['value'] ?? null, self::APART, true)))) {
+                continue; // Nothing about how much or when.
+            }
+            if ($fact['id'] === ($deal['fact_id'] ?? null) || (! $isOff && ! in_array($value['kind'], self::LASTING, true))) {
+                return null;
+            }
+
+            return array_filter([
+                ...($isOff ? [] : ['value' => Known::value($value), 'soft' => $value['soft'] ?? false, 'tax' => $value['tax'] ?? null]), 'status' => $isOff ? 'cancelled' : $fact['status'],
+                'by' => $fact['said_by'], 'at' => $this->known->at($fact['happened_at']), 'proof' => $fact['proof'],
+            ]);
+        }
+
+        return null;
     }
 
     /**
@@ -218,6 +260,28 @@ final readonly class CallPack
         $all = array_unique(array_map(static fn (string $unit): string => $money[$unit] ?? $unit, array_values($units)));
 
         return count($all) === 1 ? ['bare' => $all[0], ...$money] : $money;
+    }
+
+    /**
+     * The first of [$parts] that fit into so many bytes and are not more than [$most].
+     *
+     * @template TPart of array
+     *
+     * @param  array<int, TPart>  $parts
+     * @return array<int, TPart> with their keys
+     */
+    private static function fit(array $parts, int $bytes, int $most): array
+    {
+        $fits = [];
+        foreach ($parts as $key => $part) {
+            $bytes -= self::size($part) + 1;
+            if ($bytes < 0 || count($fits) === $most) {
+                break;
+            }
+            $fits[$key] = $part;
+        }
+
+        return $fits;
     }
 
     /** @param  array<array-key, mixed>  $part */

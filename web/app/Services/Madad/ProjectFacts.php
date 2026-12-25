@@ -194,13 +194,16 @@ final class ProjectFacts
      * read that began later: a warning with the older value could be wrong. "Right" after that call makes it sure again
      * (confirm).
      *
+     * What is unread is asked before the facts: a call whose reading ends in between is unread here, or its facts are seen.
+     *
+     * @param  array{unread: array{from: Carbon, to: Carbon}|null, ...}|null  $reading  what reading() said a moment ago
      * @return array<string, FactRow> by topic id
      */
-    public function deal(): array
+    public function deal(?array $reading = null): array
     {
+        $unread = ($reading ?? $this->reading())['unread'];
         $open = $this->openFacts()->whereNotNull('topic_id');
         $waiting = $open->clone()->waiting()->get()->unique('topic_id')->keyBy('topic_id');
-        $unread = $this->reading()['unread'];
 
         return $open->standing()->get()
             ->unique('topic_id')
@@ -220,6 +223,21 @@ final class ProjectFacts
     public function waiting(): array
     {
         return array_values($this->openFacts()->waiting()->get()->map($this->factRow(...))->all());
+    }
+
+    /**
+     * The promises that are "Not important" to the person, without their words: they are in no list, and an older one of the
+     * same side about the same topic is settled with them. Only while their proof opens: a call that is in another project
+     * now says nothing here.
+     *
+     * @return list<array{id: string, topic_id: ?string, said_by: ?string, happened_at: ?Carbon, start_ms: ?int}>
+     */
+    public function dismissedPromises(): array
+    {
+        return array_values($this->rows(ClientFact::class)->withOpenProof()->where(['kind' => 'promise', 'verdict' => 'not_important'])
+            ->get(['id', 'topic_id', 'said_by', 'happened_at', 'start_ms'])->map(fn (ClientFact $fact): array => [
+                'id' => $fact->id, 'topic_id' => $fact->topic_id, 'said_by' => $fact->said_by, 'happened_at' => $fact->happened_at, 'start_ms' => $fact->start_ms,
+            ])->all());
     }
 
     /**

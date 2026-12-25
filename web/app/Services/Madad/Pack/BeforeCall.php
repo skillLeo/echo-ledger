@@ -53,12 +53,24 @@ final readonly class BeforeCall
         ], static fn (mixed $part): bool => $part !== null), $open);
     }
 
-    /** @return list<array<string, mixed>> a yes in a call that waits for the person: "They said yes. Right?" */
+    /**
+     * A yes in a call that waits for the person: "They said yes. Right?" Not one from before the topic was closed, because
+     * that is settled, also while an unread call keeps the deal from being sure. A promise stands with the promises.
+     *
+     * @return list<array<string, mixed>>
+     */
     private function yesWaits(): array
     {
-        $waits = array_filter($this->known->facts, static fn (array $fact): bool => $fact['status'] === 'accepted' && $fact['verdict'] === null);
+        $waits = $closed = [];
+        foreach ($this->known->facts as $fact) {
+            if ($fact['topic_id'] !== null && in_array($fact['status'], ['agreed', 'cancelled'], true)) {
+                $closed[$fact['topic_id']] = true;
+            } elseif ($fact['status'] === 'accepted' && $fact['verdict'] === null && $fact['kind'] !== 'promise' && ! isset($closed[$fact['topic_id'] ?? ''])) {
+                $waits[] = ['what' => 'yes_waits', ...array_filter(['yes_by' => ['me' => 'them', 'them' => 'me'][$fact['said_by'] ?? ''] ?? null]), ...$this->fact($fact)];
+            }
+        }
 
-        return array_values(array_map(fn (array $fact): array => ['what' => 'yes_waits', ...$this->fact($fact)], $waits));
+        return $waits;
     }
 
     /** @return list<array<string, mixed>> the newest word on a topic, when it is an offer nobody answered */
@@ -87,6 +99,7 @@ final readonly class BeforeCall
             'topic' => isset($this->known->topics[$fact['topic_id'] ?? '']) ? self::topic($this->known->topics[$fact['topic_id']]) : null,
             'by' => $fact['said_by'],
             'value' => $fact['value'] === null ? null : Known::value($fact['value']),
+            'soft' => ($fact['value']['soft'] ?? false) ?: null,
             'tax' => $fact['value']['tax'] ?? null,
             'at' => $this->known->at($fact['happened_at'] ?? $fact['confirmed_at']),
             'proof' => $fact['proof'],

@@ -425,7 +425,7 @@ of a teammate in the same workspace, answers `404`.
   },
   "open": [
     {"what": "promise", "id": "01…", "topic": {"…": "…"}, "by": "them", "due": "2026-12-27", "late": false, "times": 2, "proof": ["…"]},
-    {"what": "yes_waits", "id": "01…", "topic": {"…": "…"}, "by": "them", "value": {"…": "…"}, "at": "…", "proof": ["…"]},
+    {"what": "yes_waits", "id": "01…", "topic": {"…": "…"}, "by": "me", "yes_by": "them", "value": {"…": "…"}, "at": "…", "proof": ["…"]},
     {"what": "offer", "id": "01…", "topic": {"…": "…"}, "by": "me", "value": {"…": "…"}, "at": "…", "proof": ["…"]}
   ]
 }
@@ -439,6 +439,8 @@ of a teammate in the same workspace, answers `404`.
 | `last_agreed` | the newest deal that is sure, or null. After a call that nobody read yet there is none that is older |
 | `open` | at most six, in this order: promises over their day, a yes that waits for our user ("Right?"), promises by their day, offers nobody answered |
 | `by` | `me` or `them`; missing for a document |
+| `yes_by` | with `yes_waits` only: who said yes to it, `them` ("They said yes. Right?") or `me`. A yes from before the topic was closed is not asked about, and one to a promise stands with the promises |
+| `soft` | `true` when the value was said as "about" so much: the page says "about" too |
 | `value`, `proof` | in the shape of the call record ([MADAD_CONTRACT.md](MADAD_CONTRACT.md), 4.3 and 6.1). Every entry has a proof |
 | `tax` | `plus` or `included`, only when it was said |
 | `due`, `late` | the last day a promise fits, and whether it is over in the person's own time zone. Without a clear day there is no `due`, and it is never `late` |

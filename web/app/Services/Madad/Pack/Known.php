@@ -29,6 +29,7 @@ final readonly class Known
      * @param  list<FactRow>  $facts  newest said first
      * @param  array<string, FactRow>  $deals  by topic id
      * @param  array{done: int, of: int, unread: array{from: Carbon, to: Carbon}|null}  $reading
+     * @param  list<array{id: string, topic_id: ?string, said_by: ?string, happened_at: ?Carbon, start_ms: ?int}>  $dismissed  promises that only settle older ones
      */
     private function __construct(
         public ProjectFacts $door,
@@ -37,51 +38,94 @@ final readonly class Known
         public array $facts,
         public array $deals,
         public array $reading,
+        private array $dismissed,
     ) {}
 
     public static function of(Client $file): self
     {
         $door = ProjectFacts::of($file->id, (int) $file->workspace_id, (int) $file->user_id);
         $stands = static fn (array $fact): bool => $fact['replaced_at'] === null && $fact['proof'] !== [];
+        // First of all: what is read from a call after this is not here yet, and then no deal is sure (ProjectFacts::deal).
+        $reading = $door->reading();
 
         return new self(
             door: $door,
             zone: app(SettingsRepository::class)->timezoneFor(User::query()->find($file->user_id)),
             topics: array_column($door->topics(), null, 'id'),
             facts: array_values(array_filter($door->facts(), $stands)),
-            deals: array_filter($door->deal(), $stands),
-            reading: $door->reading(),
+            deals: array_filter($door->deal($reading), $stands),
+            reading: $reading,
+            dismissed: $door->dismissedPromises(),
         );
     }
 
     /**
-     * The promises nobody kept yet, newest first: one for each topic and side, however often it was made. The newest one
-     * says until when; what was promised before one that was kept is settled.
+     * The promises that are still open, newest first: one for each topic and side, however often it was made. The newest one
+     * says until when. A promise that was kept, or that is "Not important" to the person, settles every older one of its
+     * side. So does calling it off; when the side that does it promised nothing, it lets the other side go.
      *
      * @return list<Promise>
      */
     public function promises(): array
     {
-        $open = $settled = [];
+        $steps = array_map(static fn (array $fact): array => [[$fact['happened_at'], $fact['start_ms'], $fact['id']], 'settled', $fact['topic_id'], $fact['said_by'], null], $this->dismissed);
         foreach ($this->facts as $fact) {
-            $topic = $this->topics[$fact['topic_id'] ?? ''] ?? null;
-            $by = $fact['said_by'];
-            if ($fact['kind'] !== 'promise' || $topic === null || $by === null) {
-                continue;
+            $step = match (true) {
+                self::isCalledOff($fact) => 'off',
+                $fact['kind'] !== 'promise' || $fact['said_by'] === null => null,
+                default => $fact['outcome'] === 'kept' ? 'settled' : 'promise',
+            };
+            if ($step !== null) {
+                $steps[] = [self::moment($fact), $step, $fact['topic_id'], $fact['said_by'], $fact];
             }
-            $key = $topic['id'].$by;
-            if ($fact['outcome'] === 'kept' || $fact['status'] === 'cancelled') {
-                $settled[$key] = true;
-            }
-            if (isset($settled[$key])) {
-                continue;
-            }
-            $open[$key] ??= ['id' => $fact['id'], 'topic' => $topic, 'by' => $by, 'due' => self::day($fact['value']['due'] ?? null), 'times' => 0, 'proof' => []];
-            $open[$key]['times']++;
-            $open[$key]['proof'] = array_slice([...$open[$key]['proof'], ...$fact['proof']], 0, self::PROOFS);
         }
+        usort($steps, static fn (array $a, array $b): int => $a[0] <=> $b[0]);
+        $open = [];
+        foreach ($steps as [, $step, $topic, $by, $fact]) {
+            if (! isset($this->topics[$topic ?? ''])) {
+                continue;
+            }
+            if ($step === 'promise') {
+                $open[$topic][$by][] = $fact;
+            } elseif ($step === 'settled' || isset($open[$topic][$by ?? ''])) {
+                unset($open[$topic][$by ?? '']);
+            } else {
+                unset($open[$topic]);
+            }
+        }
+        $promises = [];
+        foreach ($open as $sides) {
+            foreach ($sides as $said) {
+                $promises[] = array_reverse($said);
+            }
+        }
+        usort($promises, static fn (array $a, array $b): int => self::moment($b[0]) <=> self::moment($a[0]));
 
-        return array_values($open);
+        return array_map(fn (array $said): array => [
+            'id' => $said[0]['id'], 'topic' => $this->topics[$said[0]['topic_id']], 'by' => $said[0]['said_by'], 'due' => self::day($said[0]['value']['due'] ?? null), 'times' => count($said),
+            'proof' => array_slice(array_merge(...array_column($said, 'proof')), 0, self::PROOFS),
+        ], $promises);
+    }
+
+    /**
+     * It was cancelled: by its status, or as the gates write the words "we cancel it", which wait for the person first.
+     *
+     * @param  FactRow  $fact
+     */
+    public static function isCalledOff(array $fact): bool
+    {
+        return $fact['status'] === 'cancelled' || (($fact['value']['kind'] ?? null) === 'scope' && ($fact['value']['value'] ?? null) === 'cancelled');
+    }
+
+    /**
+     * When it was said, to put what was said in order.
+     *
+     * @param  FactRow  $fact
+     * @return array{Carbon|null, int|null, string}
+     */
+    private static function moment(array $fact): array
+    {
+        return [$fact['happened_at'], $fact['source']['start_ms'], $fact['id']];
     }
 
     /** A time as the call record writes it, in the person's own time zone. */
