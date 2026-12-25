@@ -44,7 +44,7 @@ function screensAmount(int $riyals): array
 function screensYes(array $w, ?string $topic, int $day, int $riyals, array $more = []): string
 {
     return (string) screensDoor($w)->addFact(['topic_id' => $topic, 'kind' => 'price', 'status' => 'accepted', 'said_by' => 'them', 'source_type' => 'call', 'capture_session_id' => $w['session']->id,
-        'transcript_id' => $w['transcript']->id, 'segment_index' => $day, 'start_ms' => $day * 1000, 'end_ms' => $day * 1000 + 900, 'quote' => "{$riyals} riyals", 'answer' => ['quote' => 'yes'],
+        'transcript_id' => $w['transcript']->id, 'segment_index' => $day, 'start_ms' => $day * 100_000, 'end_ms' => $day * 100_000 + 900, 'quote' => "{$riyals} riyals", 'answer' => ['quote' => 'yes'],
         'value' => screensAmount($riyals), 'happened_at' => now()->subDays(30 - $day), 'made_by' => 'after_call', ...$more]);
 }
 
@@ -79,9 +79,12 @@ it('gives one fact as it stands now, also one that the person answered or anothe
     $door->notImportant($typed);
     expect($door->fact($typed)['verdict'] ?? null)->toBe('not_important')->and($door->fact((string) Str::ulid()))->toBeNull();
 
-    // Its call goes to Trash: nothing opens it. What the person typed needs no call.
-    CaptureSession::query()->findOrFail($w['session']->id)->delete();
-    expect($door->fact($heard))->toBeNull()->and($door->fact($typed))->not->toBeNull();
+    // Its call goes to Trash: nothing opens it, and what the person typed about that call goes with it. Both come back with it.
+    $call = CaptureSession::query()->findOrFail($w['session']->id);
+    $call->delete();
+    expect($door->fact($heard))->toBeNull()->and($door->fact($typed))->toBeNull();
+    $call->restore();
+    expect($door->fact($heard))->not->toBeNull()->and($door->fact($typed))->not->toBeNull();
 });
 
 it('gives what was heard in one call, with what the person answered, and how far its words are read', function () {
@@ -359,14 +362,30 @@ it('asks nothing again about a value the person corrected, also when what they t
     expect($door->waiting())->toBe([])->and(screensDeals($w))->toBe([])->and(screensFact($again)->verdict)->toBe('fixed');
 });
 
-it('takes another line of the same words for another statement', function () {
+it('takes another line of the same words for another statement', function (?bool $erased) {
     [, $w, $door, $topic] = screensTwoCalls();
     $door->notImportant(screensYes($w, $topic, 20, 5000, SCREENS_CLOSED));
+    $w = $erased === null ? $w : screensNewWords($w, $erased);
     $new = screensYes($w, $topic, 12, 5000, SCREENS_CLOSED);
 
     // Their answer was about the other one; since they said something about this topic, it is no deal by itself.
     expect(array_column($door->waiting(), 'id'))->toBe([$new])->and(screensDeals($w))->toBe([]);
-});
+})->with(['in the words they read' => [null], 'when the call has new words' => [false], 'when the old words are erased' => [true]]);
+
+it('knows the statement again when new words cut the lines in other places', function (array $old, array $new, bool $isIt) {
+    [, $w, $door, $topic] = screensTwoCalls();
+    $at = fn (array $minute): array => ['status' => 'offered', 'answer' => null, 'start_ms' => $minute[0] * 1000, 'end_ms' => $minute[1] * 1000];
+    $door->notImportant(screensYes($w, $topic, 12, 5000, $at($old)));
+    $again = screensYes(screensNewWords($w, erased: false), $topic, 12, 5000, $at($new));
+
+    expect(screensFact($again)->verdict)->toBe($isIt ? 'not_important' : null);
+})->with([
+    'a long line that is three short ones now' => [[600, 780], [700, 705], true],
+    'a short line that is in a long one now' => [[700, 705], [600, 780], true],
+    'half a minute after it' => [[600, 610], [640, 645], true],
+    'more than that after it' => [[600, 610], [641, 645], false],
+    'more than that before it' => [[600, 610], [560, 569], false],
+]);
 
 it('takes a call that is read for the first time after the answer as news', function (string $status) {
     [$w, , $door, $topic] = screensTwoCalls();

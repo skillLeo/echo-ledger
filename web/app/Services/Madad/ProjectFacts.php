@@ -501,7 +501,7 @@ final class ProjectFacts
         $was = $this->rows(ClientFact::class)->where($new->only(['capture_session_id', 'client_file_id', 'topic_id', 'kind']))
             ->where(fn (Builder $q) => $q->whereNotNull('verdict')->orWhereNotNull('replaced_at'))->orderByDesc('id')->lockForUpdate()->get()
             ->filter(fn (ClientFact $old): bool => $this->saysTheSame($old, $new))->sortBy([
-                fn (ClientFact $a, ClientFact $b): int => self::apart($a, $new) <=> self::apart($b, $new),
+                fn (ClientFact $a, ClientFact $b): int => [self::between($a, $new), self::apart($a, $new)] <=> [self::between($b, $new), self::apart($b, $new)],
                 fn (ClientFact $a, ClientFact $b): int => ($a->verdict === null) <=> ($b->verdict === null),
             ])->first();
         $new->fill(match ($was?->verdict) {
@@ -547,16 +547,24 @@ final class ProjectFacts
 
     /**
      * The same statement in other words of the same call: the same value, and a yes to it or none. Without a value or a
-     * topic only the same words are the same. Another line of the very same words is another statement.
+     * topic only the same words are the same. What was said somewhere else in the call is another statement, also when the
+     * call has new words by now: an answer never reaches what nobody was asked about.
      */
     private function saysTheSame(ClientFact $old, ClientFact $new): bool
     {
-        if ($new->transcript_id !== null && $new->transcript_id === $old->transcript_id && self::apart($old, $new) > self::SAME_MOMENT_SECONDS) {
+        if ($new->transcript_id !== null && self::between($old, $new) > self::SAME_MOMENT_SECONDS) {
             return false;
         }
 
         return $old->value == $new->value && ($old->status === 'cancelled') === ($new->status === 'cancelled') && $this->saidYes($old) === $this->saidYes($new)
             && (($new->value !== null && $new->topic_id !== null) || $old->quote === $new->quote);
+    }
+
+    /** Seconds of the call from the one line to the other; none while they overlap, because new words may cut the lines in other places. */
+    private static function between(ClientFact $one, ClientFact $other): float
+    {
+        return $one->start_ms === null || $other->start_ms === null ? self::apart($one, $other)
+            : max(0, $one->start_ms - ($other->end_ms ?? $other->start_ms), $other->start_ms - ($one->end_ms ?? $one->start_ms)) / 1000;
     }
 
     private static function apart(ClientFact $one, ClientFact $other): float
