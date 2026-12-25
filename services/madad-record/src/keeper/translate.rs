@@ -1303,14 +1303,14 @@ mod tests {
         let (words, right) = ("The glass costs 9,000 riyals.", "الزجاج يكلف 9,000 ريال.");
         let last = |call: &Call| asked(call).last().map(|job| (job.text.clone(), job.again));
         assert_eq!((last(&call), &now(&call)["shown"]["text"]), (Some((words.to_string(), false)), &json!(GLASS)), "the words wait for their translation");
-        let answer = |call: &mut Call, at: u64| call.put(at, "translation", json!({"line_id": "them-1", "made_from": words, "text": right}));
+        let answer = |call: &mut Call, at: u64, again: bool| call.put(at, "translation", json!({"line_id": "them-1", "made_from": words, "text": right, "again": again}));
 
-        answer(&mut call, 3_900);
+        answer(&mut call, 3_900, false);
         let line = now(&call);
         assert_eq!((&line["shown"]["text"], &line["translation"]["text"]), (&json!(words), &json!(right)), "never the old number beside the new one");
         assert_eq!((&line["translation"]["state"], last(&call)), (&json!("moving"), Some((words.to_string(), true))), "somebody else is asked at once");
 
-        answer(&mut call, 4_600);
+        answer(&mut call, 4_600, true);
         let line = now(&call);
         assert_eq!((&line["translation"]["text"], &line["translation"]["state"], line["translation"].get("doubt")), (&json!(right), &json!("settled"), None));
     }

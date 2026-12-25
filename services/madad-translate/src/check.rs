@@ -111,7 +111,7 @@ impl<'a> Pair<'a> {
         if self.too_long() {
             return Some("length");
         }
-        self.words().or_else(|| self.denies_another().then_some("not")).or_else(|| self.name(names)).or_else(|| {
+        self.words().or_else(|| self.denies_another(names).then_some("not")).or_else(|| self.name(names)).or_else(|| {
             let (words, kept) = self.kept(live)?;
             // Measured on two translations of the same sentence by two people: this refuses 0.2 (English), 0.4 (Arabic) and
             // 0.7 (Urdu) of 100 right ones, half of the words would refuse 4, 14 and 12.
@@ -259,7 +259,7 @@ impl<'a> Pair<'a> {
 
     /// "Not Mariam, Abdulrahman is going to sign" is no "Mariam Abdulrahman will not sign": somebody else is denied there. A name
     /// is a word that sounds the same in both texts, so it needs no list. In doubt this says nothing.
-    fn denies_another(&self) -> bool {
+    fn denies_another(&self, list: &NameList) -> bool {
         let (Some(said), Some(shown)) = (&self.said, &self.shown) else { return false };
         let nots = |text: &Text| group("not").hits(text).into_iter().filter(|hit| hit.level == Level::Sure).map(|hit| hit.at..hit.at + hit.len).collect::<Vec<_>>();
         let before = matches!(said.lang, Lang::Ur | Lang::UrLatn); // "مریم نہیں", and in the others "not Mariam"
@@ -294,12 +294,15 @@ impl<'a> Pair<'a> {
             while !before && to + 1 < names.len() && joins(to, to + 1) {
                 to += 1;
             }
-            // "It is not Khalid Mansoori" and "not Khalid Mansoori, Omar" have one name of two words. "Not Mariam Abdulrahman is
-            // going to sign" has lost the pause between two people.
+            // "It is not Khalid Mansoori", "not Khalid Mansoori, Omar" and "not Khalid Mansoori." have one name of two words. "Not Mariam
+            // Abdulrahman is going to sign" has lost the pause between two people, when they are not one person of the list.
             let begins = not.start == 0 || pause(said, not.start);
             let another = names.get(to + 1).is_some_and(|(own, _)| own.start == names[to].0.end);
-            if !before && begins && !another {
-                to = first;
+            let ends = names[to].0.end == said.toks.len() || pause(said, names[to].0.end);
+            if !before && begins && !another && !ends {
+                let (start, listed) = (said.toks[names[first].0.start].start, list.find(self.line, self.from));
+                let is_one = |n: &usize| listed.iter().any(|name| name.start <= start && said.toks[names[*n].0.end - 1].end <= name.end);
+                to = (first..=to).rev().find(is_one).unwrap_or(first);
             }
             let is_own = |n: &usize| (from..=to).contains(n);
             names.len() > to - from + 1 && !denied.is_empty() && !denied.iter().any(is_own)
