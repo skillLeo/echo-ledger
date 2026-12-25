@@ -62,6 +62,7 @@ use App\Services\Screens\ScreenDescriber;
 use App\Services\SettingsRepository;
 use App\Services\Storage\ObjectStorageDisk;
 use App\Services\Storage\S3Adapter;
+use App\Services\Storage\StorageBanners;
 use App\Services\Storage\StorageMeter;
 use App\Services\Titles\ClaudeTitleWriter;
 use App\Services\Titles\TitleWriter;
@@ -208,20 +209,24 @@ class AppServiceProvider extends ServiceProvider
         self::useAppUrl($this->app);
 
         // One plan read per request while it is handled (a page asks about many features; forget() after a plan
-        // change reaches it), and one bell number (the bell and Activity's menu item); outside a request (a queued
-        // job, a command) each use reads afresh.
+        // change reaches it), one bell number (the bell and Activity's menu item) and one storage banner (the banner
+        // and the "Storage full" sheet); outside a request (a queued job, a command) each use reads afresh.
         Event::listen(RouteMatched::class, function (): void {
             $this->app->instance(Entitlements::class, $this->app->build(Entitlements::class)->forRequest());
             $this->app->instance(ActionBadge::class, (new ActionBadge)->forRequest());
+            $this->app->instance(StorageBanners::class, (new StorageBanners)->forRequest());
         });
         Event::listen(RequestHandled::class, function (): void {
             $this->app->forgetInstance(Entitlements::class);
             $this->app->forgetInstance(ActionBadge::class);
+            $this->app->forgetInstance(StorageBanners::class);
         });
-        // A notification made, read or removed within the request changes the bell's number.
-        $badgeChanged = fn () => $this->app->bound(ActionBadge::class) ? $this->app->make(ActionBadge::class)->forget() : null;
-        DatabaseNotification::saved($badgeChanged);
-        DatabaseNotification::deleted($badgeChanged);
+        // A notification made, read or removed within the request changes the bell's number, and so does a recording
+        // that starts or stops waiting for the person's choice. Many changed in one query say so themselves.
+        DatabaseNotification::saved(ActionBadge::changed(...));
+        DatabaseNotification::deleted(ActionBadge::changed(...));
+        CaptureSession::saved(ActionBadge::changed(...));
+        CaptureSession::deleted(ActionBadge::changed(...));
 
         // The interface flags (since 2.0.0-a), decided with Pennant.
         InterfaceFlags::define();
@@ -435,12 +440,13 @@ class AppServiceProvider extends ServiceProvider
         // A share link's password: 10 tries a minute per network (an IPv6 address by its /64; the link's 30 wrong ones an
         // hour from every address together: PublicShareController). The link's token is kept hashed in the counter's name.
         RateLimiter::for('share-password', fn (Request $request) => Limit::perMinute(10)->by('share-pw:'.IpNetwork::of((string) $request->ip()).'|'.hash('sha256', (string) $request->route('token'))));
-        // Request links (v1.5): no account, so every upload call is counted per address (chunks of a few MB each).
+        // Request links (v1.5): no account, so every upload call is counted per network (an IPv4 address, or an IPv6
+        // address's /64: IpNetwork), chunks of a few MB each.
         // Their answer has a code like the API's (since 2.0.0-cc): the page tells it from the link's other refusals.
         $requestTooMany = fn (Request $request, array $headers) => response()->json(['message' => 'Too Many Attempts.', 'code' => 'rate_limited'], 429, $headers);
-        RateLimiter::for('request-upload', fn (Request $request) => Limit::perMinute(300)->by('request:'.$request->ip())->response($requestTooMany));
-        // Since 2.0.0-cc: the sends of request links' message pages, as many an hour per address as the submissions.
-        RateLimiter::for('request-send', fn (Request $request) => Limit::perHour(10)->by('request-send:'.$request->ip())->response($requestTooMany));
+        RateLimiter::for('request-upload', fn (Request $request) => Limit::perMinute(300)->by('request:'.IpNetwork::of((string) $request->ip()))->response($requestTooMany));
+        // Since 2.0.0-cc: the sends of request links' message pages, as many an hour per network as the submissions.
+        RateLimiter::for('request-send', fn (Request $request) => Limit::perHour(10)->by('request-send:'.IpNetwork::of((string) $request->ip()))->response($requestTooMany));
         RateLimiter::for('pairing', fn (Request $request) => Limit::perMinute(5)->by('pair:'.$request->ip()));
         RateLimiter::for('passkey', fn (Request $request) => Limit::perMinute(20)->by('passkey:'.$request->ip()));
         // Signing in with an account (since v1.5, docs/API.md): the password route answers its own code when throttled,

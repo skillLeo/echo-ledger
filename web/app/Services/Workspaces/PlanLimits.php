@@ -6,6 +6,7 @@ namespace App\Services\Workspaces;
 
 use App\Enums\RecordingRole;
 use App\Enums\SttProviderKey;
+use App\Enums\TranscriptErrorCode;
 use App\Enums\TranscriptKind;
 use App\Enums\TranscriptStatus;
 use App\Exceptions\ApiError;
@@ -25,7 +26,10 @@ use App\Services\ClientAi\ClientWorkspace;
 use App\Services\Entitlements\Entitlements;
 use App\Services\FinalTranscriptCoordinator;
 use App\Services\SettingsRepository;
+use App\Services\Sharing\RequestLinks;
 use App\Services\Storage\StorageAccount;
+use App\Services\Usage\AiOff;
+use App\Services\Usage\BudgetGuard;
 use App\Services\Usage\UsageLedger;
 use App\Services\Usage\UsagePeriod;
 use App\Stt\SttManager;
@@ -122,7 +126,7 @@ final class PlanLimits
         $held = RequestUpload::query()
             ->whereIn('request_link_id', RequestLink::acrossPeople()->where('workspace_id', $workspaceId)->where('user_id', $userId)->select('id'))
             ->whereNotNull('request_send_id')->whereNull('recording_id')
-            ->where('kind', 'recording')->whereIn('status', ['uploading', 'ready'])->where('created_at', '>', now()->subDay())->count();
+            ->where('kind', 'recording')->whereIn('status', [...RequestLinks::COMING, 'ready'])->where('created_at', '>', now()->subDay())->count();
 
         return $sessions + $held;
     }
@@ -153,6 +157,26 @@ final class PlanLimits
         $limit = $this->limit($workspaceId, 'monthly_minutes', $userId);
 
         return $limit === null ? null : (float) $limit - $this->minutesUsed($workspaceId) - $this->minutesInFlight($workspaceId, null, $before);
+    }
+
+    /**
+     * Why the server's engine [$provider] may not transcribe [$session] now, or null when it may: the admin's off switch
+     * (since 2.0.0-bv), the server's monthly limit, or the plan's minutes, each with what is used, what is on its way (the
+     * transcripts started before [$transcript]) and this recording. TranscribeFinalJob asks before anything is sent, and
+     * TranscriptStore before it sends a finished recording on Auto to its language's own engine.
+     */
+    public function refusesFinal(Transcript $transcript, CaptureSession $session, SttProviderKey $provider): ?TranscriptErrorCode
+    {
+        if (! UsageLedger::isBillable($provider)) {
+            return null;
+        }
+        if (AiOff::is(AiOff::TRANSCRIPTION)) {
+            return TranscriptErrorCode::TurnedOff;
+        }
+        $left = $this->minutesLeft($session->workspace_id, $session->user_id, $transcript);
+
+        return app(BudgetGuard::class)->finalPasses($transcript, $session, $provider) || ($left !== null && ($left <= 0 || self::estimatedMinutes($session, $provider) > $left))
+            ? TranscriptErrorCode::BudgetExceeded : null;
     }
 
     /**
@@ -365,10 +389,19 @@ final class PlanLimits
         return $this->plan($workspaceId)->retention_days;
     }
 
-    /** Whether a final transcript may use the server's engine [$provider] for this person (since v1.6). */
-    public function allowsEngine(int $workspaceId, ?int $userId, SttProviderKey $provider): bool
+    /**
+     * Whether a final transcript may use the server's engine [$provider] for this person (since v1.6), in [$language]
+     * when known (since GT-01 the console may open a premium engine for a language: Entitlements::opensPremiumFor).
+     */
+    public function allowsEngine(int $workspaceId, ?int $userId, SttProviderKey $provider, ?string $language = null): bool
     {
-        return $this->entitlements->allowsEngine($workspaceId, $userId, $provider);
+        return $this->entitlements->allowsEngine($workspaceId, $userId, $provider, $language);
+    }
+
+    /** Whether the premium engine [$provider] may take this person's recording in [$language] (Entitlements::allowsPremium). */
+    public function allowsPremium(int $workspaceId, ?int $userId, SttProviderKey $provider, ?string $language): bool
+    {
+        return $this->entitlements->allowsPremium($workspaceId, $userId, $provider, $language);
     }
 
     /**

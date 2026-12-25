@@ -95,6 +95,13 @@ Per-person label colours, the same on every platform: grey, red, orange, amber, 
 One outline set for web and desktop (Lucide or Phosphor, 1.5 px stroke, 16/20/24), mapped by name to SF Symbols,
 Material Symbols and Fluent icons (record, transcribe, ask, moment, shield-private…). No emoji.
 
+### Label and project icons (LB5/LB6, contracts 2.0.0-ce and 2.0.0-cd)
+One file for every platform: tokens/icons/labels.json. It holds the contract's 201 names in its 11 groups with their English and Urdu search words, the 30 a project may take (`projects`), and each icon's drawing: Tabler's outline paths from the pinned release (version, sha512 and its MIT notice at the top of the file), taken once from the checked npm tarball by tokens/icons/fromTabler.mjs, which keeps nothing but path data.
+- **Drawing.** Each app draws the paths on its own icon base (the desktop's `IconSvg`: 24-unit grid, its one stroke, round ends, currentColor), so they sit with the app's other icons; `fills` are dots, filled. Never as markup (no innerHTML).
+- **Where they show.** A label's icon replaces its dot in the sidebar, the rows, the chips and the menus, in the colour's dot shade (its text shade on its own chip). A project's icon replaces its initials in the colour's text shade. An unknown name draws the dot or the initials.
+- **Right to left.** `directional` icons mirror: arrows and replies, sending, a call's way, chat bubbles, lines of text, a chart over time, a person running, and the question mark. Clocks, circular arrows, objects and logos never do.
+- **Copies.** npm run build in tokens/ writes the desktop's copy (desktop/src/v2/labels/iconList.json); the web and the phone read the same file and add theirs there.
+
 ### Settings icons (D3)
 One map for every platform: tokens/icons/settings.json. It holds the group and page ids of docs/v2/IA.md 5, each with its Lucide name (desktop and web), its Material Outlined name (the phone) and the console's `<x-el.v2.icon>` name where one exists.
 - **One meaning, one glyph.** No two groups share a glyph, and no two pages in a group share one. A group's glyph differs from its pages' glyphs; the only exception is a group with a single page (Notifications, Appearance, Setup & health). tokens/test checks all of this on desktop and on the phone.

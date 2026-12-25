@@ -26,6 +26,7 @@ use App\Services\TextReplacements;
 use App\Services\Workspaces\ConsoleAccess;
 use App\Services\Workspaces\CurrentWorkspace;
 use App\Stt\LanguageChoice;
+use App\Support\PlaceNames;
 use BackedEnum;
 use Closure;
 use Filament\Actions\Action;
@@ -67,10 +68,6 @@ class ClientResource extends Resource
 
     protected static ?string $modelLabel = 'project';
 
-    protected static ?string $navigationLabel = 'Projects';
-
-    protected static ?string $breadcrumb = 'Projects';
-
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedFolder;
 
     protected static string|BackedEnum|null $activeNavigationIcon = Heroicon::Folder;
@@ -96,14 +93,20 @@ class ClientResource extends Resource
         return __('projects');
     }
 
+    /** The list page's title: the place's name as it is written, not each word with a capital. */
+    public static function getTitleCasePluralModelLabel(): string
+    {
+        return PlaceNames::isNew() ? PlaceNames::t('name') : parent::getTitleCasePluralModelLabel();
+    }
+
     public static function getNavigationLabel(): string
     {
-        return __('Projects');
+        return PlaceNames::t('name');
     }
 
     public static function getBreadcrumb(): string
     {
-        return __('Projects');
+        return PlaceNames::t('name');
     }
 
     public static function getEloquentQuery(): Builder
