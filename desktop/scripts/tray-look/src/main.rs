@@ -43,7 +43,7 @@ fn says(window: isize) -> String {
     let answers: Vec<String> = (1..=4u32)
         .map(|number| {
             let icon = NOTIFYICONIDENTIFIER { cbSize: std::mem::size_of::<NOTIFYICONIDENTIFIER>() as u32, hWnd: HWND(window as *mut _), uID: number, ..Default::default() };
-            let mut place = Default::default();
+            let mut place = windows::Win32::Foundation::RECT::default();
             let answer = unsafe { raw::Shell_NotifyIconGetRect(&icon, &mut place) };
             format!("{number}: 0x{answer:08X} ({}, {}) {}x{}", place.left, place.top, place.right - place.left, place.bottom - place.top)
         })
