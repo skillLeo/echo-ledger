@@ -2,7 +2,8 @@
 
 import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
-import { Mistake, PretendEngines } from './server.mjs';
+import { Mistake } from './mistake.mjs';
+import { PretendEngines } from './server.mjs';
 
 const USAGE = `usage: node tools/madad-pretend-engines/cli.mjs [options]
   --port <port>            0 takes any free port (the first line it prints says which)

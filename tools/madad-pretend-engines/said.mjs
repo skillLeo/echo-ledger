@@ -1,4 +1,7 @@
-// What a row says, laid out over the length of the clip: the same for every engine, before each one writes it its own way.
+// What a row says, the same for every engine, before each one writes it its own way: the words laid out over the length of
+// the clip, or a judge's answer.
+
+import { Mistake } from './mistake.mjs';
 
 /** Words one after the other over the time they have, each as long as its letters. */
 function spread(text, from, ms) {
@@ -26,4 +29,23 @@ export function phrasesOf(row, ms, write = (word) => word) {
     confidence,
     words: words ?? spread(text, i * each, each).map((word) => ({ ...word, text: write(word.text) })),
   }));
+}
+
+/** A word as the pieces a model writes, `size` letters each: a word is seldom one piece. */
+export function piecesOf(word, size) {
+  const letters = [...word];
+  return Array.from({ length: Math.ceil(letters.length / size) }, (_, i) => letters.slice(i * size, (i + 1) * size).join(''));
+}
+
+/**
+ * What a judge writes: the row's `writes` as it stands, or the reading that has the words the row `hears`. The two
+ * readings stand in the question as A: "…" and B: "…".
+ */
+export function judgedOf({ writes, hears }, question) {
+  if (writes !== undefined) return writes;
+  const [, a, b] = /\bA: "([^"]*)"\s+B: "([^"]*)"/.exec(question) ?? [];
+  if (a === undefined) throw new Mistake('the question has no A: "…" and B: "…", so a row that "hears" cannot answer it; use "writes"');
+  const plain = (text) => text.trim().toLowerCase();
+  const answer = { [plain(b)]: 'B', [plain(a)]: 'A' }[plain(hears)] ?? 'other';
+  return JSON.stringify({ answer, words: hears });
 }

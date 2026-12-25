@@ -55,11 +55,12 @@ function transcribe({ query, parts, pick }) {
 
 export default {
   id: 'azure-mai',
-  key: 'ocp-apim-subscription-key',
+  key: { header: 'ocp-apim-subscription-key' },
   routes: { 'POST /speechtotext/transcriptions:transcribe': transcribe },
   refuse: {
     key: refuse(401, 'Unauthorized', 'The subscription key is missing or invalid.'),
     money: refuse(403, 'Forbidden', 'The quota of this subscription is used up.', 'QuotaViolation'),
     busy: refuse(429, 'TooManyRequests', 'Too many requests.'),
+    down: refuse(503, 'ServiceUnavailable', 'The service is temporarily unavailable.'),
   },
 };

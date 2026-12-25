@@ -28,12 +28,24 @@ export function partsOf(contentType, body) {
   return null;
 }
 
+/** The fields of a multipart form: `file` is a whole part, `text` one field, `list` every field of that name. */
+export function formOf(parts) {
+  const named = (name) => (parts ?? []).filter((part) => part.name === name);
+  return {
+    file: (name) => named(name)[0],
+    text: (name) => named(name)[0]?.body.toString('utf8'),
+    list: (name) => named(name).map((part) => part.body.toString('utf8')),
+  };
+}
+
 /** What kind of sound file it is, by its first bytes. */
 export function soundKind(bytes) {
   const head = bytes.toString('latin1', 0, 12);
   if (head.startsWith('RIFF') && head.endsWith('WAVE')) return 'wav';
   if (head.startsWith('fLaC')) return 'flac';
   if (head.startsWith('OggS')) return 'ogg';
+  if (head.startsWith('ftyp', 4)) return 'mp4';
+  if (head.startsWith('\x1a\x45\xdf\xa3')) return 'webm';
   if (head.startsWith('ID3') || (bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0)) return 'mp3';
   return null;
 }
@@ -57,7 +69,7 @@ function samplesOf(bytes) {
 /**
  * A clip as the table of answers knows it: `loudest`, its highest sample (a test gives each line of a tape its number as
  * its loudness), `ms`, and `sha256` of the samples alone, so the same sound has one name as raw samples and in every WAV
- * header. A FLAC, OGG or MP3 is not decoded here: it is known by the `sha256` of the whole file only. `raw` is
+ * header. A FLAC, OGG, MP3, MP4 or WebM is not decoded here: it is known by the `sha256` of the whole file only. `raw` is
  * { rate, channels } for samples without a header.
  */
 export function clipOf(bytes, raw) {

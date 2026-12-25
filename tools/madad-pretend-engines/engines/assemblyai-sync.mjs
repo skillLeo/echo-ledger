@@ -67,7 +67,7 @@ function transcribe({ headers, parts, pick }) {
 
 export default {
   id: 'assemblyai-sync',
-  key: 'authorization',
+  key: { header: 'authorization' },
   routes: { 'POST /v1/transcribe': transcribe },
   /** Opens the connection before the first clip. It needs no key. */
   open: { 'GET /v1/warm': () => ({ status: 200, json: { warm: 'toasty' } }) },
@@ -75,6 +75,7 @@ export default {
     key: refuse(401, 'Unauthorized', 'missing or invalid API key'),
     // The page has no answer for an empty account: guessed.
     money: refuse(402, 'Payment Required', 'the account has no balance'),
-    busy: refuse(429, 'Too Many Requests', 'over 200 requests per minute'),
+    busy: refuse(429, 'Too Many Requests', 'over 200 requests per minute', { 'retry-after': '1' }),
+    down: refuse(503, 'Capacity Exceeded', 'no capacity is free, try again shortly', { 'retry-after': '1' }),
   },
 };
