@@ -26,9 +26,10 @@ pub const LINES: u8 = 3;
 pub const ENGLISH_LINES: u8 = 5;
 /// Lines with fewer words ("okay, yes") say nothing about the language.
 pub const MIN_WORDS: usize = 3;
-/// A line the engine was less sure of was heard badly. TO BE MEASURED: a real call that is set to the wrong language
-/// (card MA-06e).
-pub const BADLY: f64 = 0.55;
+/// A line the engine was less sure of was heard badly. Measured with the real engine on 25 December: of 4,116 made-up lines
+/// that were asked for in the right language, 26 were under this limit and none was under 0.59, so three in a row are no
+/// accident. TO BE MEASURED: how sure it is of a call that is set to the wrong language (card MA-06e).
+pub const BADLY: f64 = 0.75;
 /// Each change starts a stream anew. Nobody changes more often in one call; an engine that cannot tell two languages apart
 /// does.
 pub const CHANGES: u8 = 6;
