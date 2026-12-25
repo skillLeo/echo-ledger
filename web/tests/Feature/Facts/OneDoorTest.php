@@ -30,6 +30,8 @@ const ONE_DOOR_CALLERS = [
     // What the relay gets for a call that runs, and the person's own page before one.
     'app/Services/Madad/Pack/BeforeCall.php', 'app/Services/Madad/Pack/CallPack.php', 'app/Services/Madad/Pack/Known.php',
     'app/Services/Madad/ProjectFacts.php',
+    // "Your rules": the person's own list, and what they type into it.
+    'app/Services/Madad/Rules.php',
 ];
 
 /**
@@ -39,7 +41,7 @@ const ONE_DOOR_CALLERS = [
 const ONE_DOOR_PAGE = [];
 
 /** Who may read the person's own rules through it: their screen "Your rules" and the checks of their own call. */
-const ONE_DOOR_RULE_READERS = ['app/Services/Madad/Pack/CallPack.php', 'app/Services/Madad/ProjectFacts.php'];
+const ONE_DOOR_RULE_READERS = ['app/Services/Madad/Pack/CallPack.php', 'app/Services/Madad/ProjectFacts.php', 'app/Services/Madad/Rules.php'];
 
 /** @return array<string, string> path => code of everything the server runs or shows */
 function oneDoorCode(): array

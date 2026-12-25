@@ -121,6 +121,7 @@ function expectLookedInto(array $shown, array $doors): void
 const PRIVATE_DOORS_API_SHUT = [
     'api.avatars.show' => 'a profile picture',
     'api.upgrade-requests.proofs.show' => 'the picture of a payment receipt',
+    'api.madad.projects.rules.index' => 'the list "Your rules", the one address that shows a person their own rules (RulesTest, MadadRoutesTest)',
     'api.internal.assist.providers' => 'for the relay only, with its own signature: provider keys and the list of models',
 ];
 
