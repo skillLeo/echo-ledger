@@ -97,7 +97,8 @@ it('shows the line under the names of a meeting, and saves them as typed', funct
     $prep = AssistPrep::query()->withoutGlobalScopes()->where('user_id', $me->id)->sole();
     expect([$prep->counterpart, $prep->company])->toBe(['Khalid (2)', 'Studio 54']);
 
-    Livewire::test(AssistPrepPage::class, ['prep' => $prep->id])->set('myName', 'Sana')->assertSee('How you introduce yourself in the call.')
+    Livewire::test(AssistPrepPage::class, ['prep' => $prep->id])->assertSeeHtml('wire:model.live.blur="myName"') // .blur alone never asks the server
+        ->set('myName', 'Sana')->assertSee('How you introduce yourself in the call.')
         ->set('myName', 'Sana 7')->assertSee(hintFor('Sana'))->assertDontSee('How you introduce yourself in the call.');
     $prep->forceFill(['my_name' => 'Sana 7'])->save();
     expect(app(PrepKeyTerms::class)->forPrep($prep->refresh()))->toContain('Studio', 'Khalid', 'Sana')->and(implode(' ', app(PrepKeyTerms::class)->forPrep($prep)))->not->toMatch('/\d/');

@@ -182,7 +182,7 @@
                 <div class="el-prep-fields">
                     <label class="el-prep-label">
                         <span>{{ __('Your name') }}</span>
-                        <input type="text" class="el-field-input" wire:model.blur="myName" maxlength="100" autocomplete="name">
+                        <input type="text" class="el-field-input" wire:model.live.blur="myName" maxlength="100" autocomplete="name">
                         <span class="el-caption">{{ \App\Filament\Support\HintLine::for($myName) ?? __('How you introduce yourself in the call.') }}</span>
                     </label>
                     @if (count($tiers) > 1)
