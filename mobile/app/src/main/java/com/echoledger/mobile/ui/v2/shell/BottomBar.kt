@@ -15,11 +15,8 @@ import kotlinx.coroutines.CancellationException
 object BottomBar {
     const val FLAG = "sidebar_custom"
 
-    /** The most tabs on the bar; More comes after them. */
+    /** The most tabs on the bar, two at each side of Record; the rest are under More (the top bars' dots). */
     const val MAX = 4
-
-    /** More's key among the bar's destinations. */
-    const val MORE = "more"
 
     /** Settings › Bottom bar's page id (opened from Appearance and from More's Edit bottom bar). */
     const val PAGE = "bottom_bar"
@@ -56,12 +53,6 @@ object BottomBar {
 
     /** Whether Reset to default has anything to do. */
     fun isDefault(tabs: List<String>): Boolean = tabs == DEFAULT
-
-    /**
-     * Whether More carries Activity's number (pure): while neither Activity nor Library (whose header has the bell) is
-     * on the bar, so the number is never shown twice and never lost.
-     */
-    fun moreCounts(tabs: List<String>): Boolean = "activity" !in tabs && "library" !in tabs
 }
 
 /**

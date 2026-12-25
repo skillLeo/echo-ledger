@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -59,10 +60,25 @@ fun EchoCountBadge(
     modifier: Modifier = Modifier,
     color: Color = EchoV2.colors.accent,
     /** Above this the badge says "9+" (Activity, as classic) or "99+". */
-    cap: Int = 99
+    cap: Int = 99,
+    /**
+     * A ring around it, 2 dp, in the colour of what it sits on: kept apart from an icon it overlaps (the bottom bar's).
+     * The ring is outside the badge, which keeps its size and place.
+     */
+    ring: Color? = null
 ) {
     Box(
         modifier
+            .then(
+                if (ring == null) {
+                    Modifier
+                } else {
+                    Modifier
+                        .offset(x = -EchoTokens.Space.s2, y = -EchoTokens.Space.s2)
+                        .background(ring, RoundedCornerShape(EchoTokens.Component.chipRadius))
+                        .padding(EchoTokens.Space.s2)
+                }
+            )
             .defaultMinSize(minWidth = EchoTokens.Space.s20, minHeight = EchoTokens.Space.s20)
             .background(color, RoundedCornerShape(EchoTokens.Component.chipRadius))
             .padding(horizontal = EchoTokens.Space.s4)

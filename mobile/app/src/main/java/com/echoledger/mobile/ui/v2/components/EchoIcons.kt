@@ -73,7 +73,6 @@ import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.MicExternalOn
 import androidx.compose.material.icons.outlined.MicOff
 import androidx.compose.material.icons.outlined.MobileFriendly
-import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.MoveToInbox
 import androidx.compose.material.icons.outlined.Notifications
@@ -134,9 +133,6 @@ object EchoIcons {
     val Close: ImageVector get() = Icons.Outlined.Close
     val Back: ImageVector get() = Icons.AutoMirrored.Outlined.ArrowBack
     val More: ImageVector get() = Icons.Outlined.MoreVert
-
-    /** The bottom bar's More (2.0.0-cg): the tabs not on the bar, and Edit bottom bar. */
-    val MoreTabs: ImageVector get() = Icons.Outlined.MoreHoriz
 
     /** A row's handle for dragging it to another place (Settings › Bottom bar). */
     val DragHandle: ImageVector get() = Icons.Outlined.DragHandle

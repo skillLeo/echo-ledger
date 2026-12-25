@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Settings › Bottom bar and the bar's More (contract 2.0.0-cg, behind sidebar_custom). values/ is English, values-ur/ Urdu: keep the keys the same. -->
+<!-- Settings › Bottom bar and More, the dots on the main screens' top bars (contract 2.0.0-cg, behind sidebar_custom). values/ is English, values-ur/ Urdu: keep the keys the same. -->
 <resources>
     <string name="v2_bar_more">مزید</string>
     <string name="v2_bar_more_counted">مزید، %1$s</string>
     <string name="v2_bar_title">نیچے کی بار</string>
-    <string name="v2_bar_help">زیادہ سے زیادہ 4 ٹیبز چنیں اور انہیں ترتیب دیں۔ باقی سب مزید میں ہے۔ آپ کا اکاؤنٹ اسے ہر فون کے لیے یاد رکھتا ہے۔</string>
+    <string name="v2_bar_help">زیادہ سے زیادہ 4 ٹیبز چنیں اور انہیں ترتیب دیں۔ باقی سب مزید میں ہے، یعنی ہر مرکزی اسکرین کے اوپر تین نقطوں میں۔ آپ کا اکاؤنٹ اسے ہر فون کے لیے یاد رکھتا ہے۔</string>
     <string name="v2_bar_on">بار پر</string>
     <string name="v2_bar_under_more">مزید میں</string>
     <string name="v2_bar_full">بار پر 4 ٹیبز ہیں۔ نیا لگانے کے لیے ایک ہٹائیں۔</string>

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -51,15 +52,19 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.isSpecified
+import androidx.compose.ui.unit.sp
 import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.theme.largeText
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
+import kotlin.math.floor
 import kotlinx.coroutines.launch
 
 /**
@@ -277,9 +282,10 @@ data class EchoDestination(val key: String, val label: String, val icon: ImageVe
 
 /**
  * The phone's bottom bar (Library · Projects · [Record] · Live · Ask). Labels always show; the selected destination has
- * the strong text colour and a tinted indicator behind its icon. [centre] (the Record button) sits before the
- * destination at [centreAt], the middle by default; a destination tapped again calls [onReselect] (its list scrolls to
- * the top).
+ * the strong text colour and a tinted indicator behind its icon. [centre] (the Record button) sits between two halves
+ * of the same width, the destinations before [centreAt] in the first, so it is always in the middle (mirrored in Urdu)
+ * however many there are: 4 make 2 | Record | 2, 3 make 2 | Record | 1 (the one taking its half). A destination tapped
+ * again calls [onReselect] (its list scrolls to the top).
  */
 @Composable
 fun EchoBottomBar(
@@ -295,7 +301,10 @@ fun EchoBottomBar(
 ) {
     val c = EchoV2.colors
     val half = centreAt.coerceIn(0, destinations.size)
-    // The labels grow with the text size up to 1.3×, as Material's navigation bar does: five tabs and the Record
+    // Each half as wide as its fuller side's tabs: the narrowest tab is the bar's width over that many, twice, and Record.
+    val side = maxOf(half, destinations.size - half, 1)
+    val slots = if (centre != null) side * 2 + 1 else destinations.size.coerceAtLeast(1)
+    // The labels grow with the text size up to 1.3×, as Material's navigation bar does: four tabs and the Record
     // button share the phone's width, so at 200 % "Library" would be cut to "Libr…". The icons carry the meaning;
     // screen readers get the full label at any size.
     val fontScale = LocalDensity.current.fontScale
@@ -309,66 +318,100 @@ fun EchoBottomBar(
     }
     Column(modifier.fillMaxWidth().background(c.bgSurface)) {
         EchoDivider()
-        Row(
-            Modifier.fillMaxWidth().then(if (insets) Modifier.navigationBarsPadding() else Modifier).selectableGroup(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            destinations.forEachIndexed { i, d ->
-                if (i == half && centre != null) {
-                    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { centre() }
-                }
-                val selected = d.key == selectedKey
-                val counted = d.badgeName.takeIf { d.badge > 0 }
-                Column(
-                    Modifier
-                        .weight(1f)
-                        .selectable(selected = selected, role = Role.Tab, onClick = {
-                            if (selected) onReselect(d.key) else onSelect(d.key)
-                        })
-                        .then(if (counted != null) Modifier.clearAndSetSemantics { contentDescription = counted } else Modifier)
-                        .defaultMinSize(minHeight = EchoTokens.Space.s64)
-                        .padding(vertical = EchoTokens.Space.s8),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4, Alignment.CenterVertically)
-                ) {
-                    Box(
-                        Modifier
-                            .background(if (selected) c.accentSoft else c.bgSurface, RoundedCornerShape(EchoTokens.Component.chipRadius))
-                            .padding(horizontal = EchoTokens.Space.s16, vertical = EchoTokens.Space.s4),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(d.icon, null, Modifier.size(EchoTokens.Icon.lg), tint = if (selected) c.accentText else c.textSecondary)
-                        if (counted != null) {
-                            // Its start just past the icon's middle (on the icon's left in Urdu, mirrored), as the bell's,
-                            // so the icon stays readable and a wider number ("99+") grows outwards.
-                            EchoCountBadge(
-                                d.badge,
-                                counted,
-                                Modifier.align(Alignment.TopStart).offset(x = EchoTokens.Space.s16, y = -EchoTokens.Space.s8),
-                                cap = 99
-                            )
-                        }
+        BoxWithConstraints(Modifier.fillMaxWidth().then(if (insets) Modifier.navigationBarsPadding() else Modifier)) {
+            val labels = sharedLabelStyle(destinations.map { it.label }, labelStyle, maxWidth / slots)
+            Row(Modifier.fillMaxWidth().selectableGroup(), verticalAlignment = Alignment.CenterVertically) {
+                val item: @Composable RowScope.(EchoDestination) -> Unit = { d ->
+                    BarItem(d, d.key == selectedKey, labels, Modifier.weight(1f)) {
+                        if (d.key == selectedKey) onReselect(d.key) else onSelect(d.key)
                     }
-                    // A small gap at each side, so a long word (Nastaliq at large text) never touches the next tab's. A
-                    // label too wide for its tab gets a little smaller ("Assistant" at 200 %) before it would be cut.
-                    BasicText(
-                        d.label,
-                        modifier = Modifier.padding(horizontal = EchoTokens.Space.s2),
-                        style = labelStyle.copy(color = if (selected) c.textPrimary else c.textSecondary),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        autoSize = TextAutoSize.StepBased(
-                            minFontSize = labelStyle.fontSize * LABEL_SHRINK_MIN,
-                            maxFontSize = labelStyle.fontSize,
-                            stepSize = EchoTokens.Type.shrinkStep
-                        )
-                    )
                 }
-            }
-            if (half == destinations.size && centre != null) {
-                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { centre() }
+                if (centre == null) {
+                    destinations.forEach { item(it) }
+                } else {
+                    Row(Modifier.weight(side.toFloat()), verticalAlignment = Alignment.CenterVertically) {
+                        destinations.take(half).forEach { item(it) }
+                    }
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { centre() }
+                    Row(Modifier.weight(side.toFloat()), verticalAlignment = Alignment.CenterVertically) {
+                        destinations.drop(half).forEach { item(it) }
+                    }
+                }
             }
         }
+    }
+}
+
+/**
+ * One size for every label of the bar: the largest, up to [style]'s, at which each fits its tab whole (a gap of 2 dp
+ * at each side), in steps of [EchoTokens.Type.shrinkStep] and no smaller than [LABEL_SHRINK_MIN] of it. So "Assistant"
+ * at 200 % never stands smaller than "Ask" beside it.
+ */
+@Composable
+private fun sharedLabelStyle(labels: List<String>, style: TextStyle, tab: Dp): TextStyle {
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    return remember(labels, style, tab, density) {
+        val room = with(density) { (tab - EchoTokens.Space.s2 * 2).toPx() }
+        val widest = labels.maxOfOrNull { measurer.measure(it, style, maxLines = 1, softWrap = false).size.width } ?: 0
+        if (widest <= room || widest == 0) return@remember style
+        val step = EchoTokens.Type.shrinkStep.value
+        val fits = floor(style.fontSize.value * room / widest / step) * step
+        val size = maxOf(fits, style.fontSize.value * LABEL_SHRINK_MIN).sp
+        val k = size.value / style.fontSize.value
+        style.copy(fontSize = size, lineHeight = if (style.lineHeight.isSpecified) style.lineHeight * k else style.lineHeight)
+    }
+}
+
+/** One destination of [EchoBottomBar]: its icon in the indicator (with its badge), and its label under it. */
+@Composable
+private fun BarItem(d: EchoDestination, selected: Boolean, labelStyle: TextStyle, modifier: Modifier, onClick: () -> Unit) {
+    val c = EchoV2.colors
+    val counted = d.badgeName.takeIf { d.badge > 0 }
+    Column(
+        modifier
+            .selectable(selected = selected, role = Role.Tab, onClick = onClick)
+            .then(if (counted != null) Modifier.clearAndSetSemantics { contentDescription = counted } else Modifier)
+            .defaultMinSize(minHeight = EchoTokens.Space.s64)
+            .padding(vertical = EchoTokens.Space.s8),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4, Alignment.CenterVertically)
+    ) {
+        val pill = if (selected) c.accentSoft else c.bgSurface
+        Box(
+            Modifier
+                .background(pill, RoundedCornerShape(EchoTokens.Component.chipRadius))
+                .padding(horizontal = EchoTokens.Space.s16, vertical = EchoTokens.Space.s4),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(d.icon, null, Modifier.size(EchoTokens.Icon.lg), tint = if (selected) c.accentText else c.textSecondary)
+            if (counted != null) {
+                // Its start just past the icon's middle (on the icon's left in Urdu, mirrored), as the bell's, so the icon
+                // stays readable and a wider number ("99+") grows outwards; ringed in the pill's colour, so it never
+                // touches the icon.
+                EchoCountBadge(
+                    d.badge,
+                    counted,
+                    Modifier.align(Alignment.TopStart).offset(x = EchoTokens.Space.s16, y = -EchoTokens.Space.s8),
+                    cap = 99,
+                    ring = pill
+                )
+            }
+        }
+        // A small gap at each side, so a long word (Nastaliq at large text) never touches the next tab's. All labels
+        // share one size ([sharedLabelStyle]); one that still doesn't fit gets smaller before it is cut.
+        BasicText(
+            d.label,
+            modifier = Modifier.padding(horizontal = EchoTokens.Space.s2),
+            style = labelStyle.copy(color = if (selected) c.textPrimary else c.textSecondary),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            autoSize = TextAutoSize.StepBased(
+                minFontSize = labelStyle.fontSize * LABEL_SHRINK_MIN,
+                maxFontSize = labelStyle.fontSize,
+                stepSize = EchoTokens.Type.shrinkStep
+            )
+        )
     }
 }
 

@@ -95,10 +95,6 @@ class BottomBarTest : AppTest() {
         assertEquals(listOf("ask"), BottomBar.removed(listOf("ask"), "ask"))
         assertTrue(BottomBar.isDefault(listOf("library", "projects", "live", "ask")))
         assertFalse(BottomBar.isDefault(listOf("projects", "library", "live", "ask")))
-        // More carries Activity's number only while neither Activity nor Library (the bell's page) is on the bar.
-        assertFalse(BottomBar.moreCounts(BottomBar.DEFAULT))
-        assertFalse(BottomBar.moreCounts(listOf("ask", "activity")))
-        assertTrue(BottomBar.moreCounts(listOf("ask", "projects")))
     }
 
     @Test

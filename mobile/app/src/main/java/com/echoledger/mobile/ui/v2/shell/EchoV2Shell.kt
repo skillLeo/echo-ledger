@@ -46,8 +46,6 @@ import com.echoledger.mobile.ui.v2.activity.ActivityActions
 import com.echoledger.mobile.ui.v2.activity.V2ActivityScreen
 import com.echoledger.mobile.ui.v2.ask.V2AskScreen
 import com.echoledger.mobile.ui.v2.components.EchoBottomBar
-import com.echoledger.mobile.ui.v2.components.EchoDestination
-import com.echoledger.mobile.ui.v2.components.EchoIcons
 import com.echoledger.mobile.ui.v2.components.EchoToastHost
 import com.echoledger.mobile.ui.v2.components.EchoToastState
 import com.echoledger.mobile.ui.v2.help.HelpSource
@@ -637,10 +635,20 @@ private fun ShellBody(
         sheetsAllowed = !sheetOpen && !whatsNew && !tileOffer && !recording,
         openFreeUp = freeUpAsked
     ) {
+        // More's dots on the main screens' top bars (sidebar_custom), with Activity's number while Activity is off the bar.
+        val activityNamed = bell.count.takeIf { it > 0 }?.let { n ->
+            androidx.compose.ui.res.pluralStringResource(R.plurals.v2_nav_activity_n, n, n)
+        }
+        val moreEntry = MoreEntry(
+            count = if (V2Tab.Activity in barTabs) 0 else bell.count,
+            countName = activityNamed?.let { stringResource(R.string.v2_bar_more_counted, it) },
+            onOpen = { moreOpen = true }
+        ).takeIf { customBar && route == V2Route.Tabs }
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 CompositionLocalProvider(
                     LocalAccountEntry provides account,
+                    LocalMoreEntry provides moreEntry,
                     LocalAvatarColour provides (settings.avatarColor ?: settings.account?.email?.let(::personColour)),
                     // The storage banner under the header of every new-design page (the classic ones draw their own).
                     com.echoledger.mobile.ui.v2.components.LocalHeaderBanner provides
@@ -913,7 +921,7 @@ private fun ShellBody(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         ActivityBell(bell) { route = V2Route.Activity }
-                                        AccountButton()
+                                        AccountButton(counted = false)
                                     }
                                     Box(Modifier.weight(1f).fillMaxWidth()) { classic.library() }
                                 }
@@ -977,27 +985,18 @@ private fun ShellBody(
                     if (recording) RecordingStrip(onStop = ::recordNow, onOpen = { open(LiveEntry.VoiceNote) })
                     if (recordHint && !recording) RecordHintBubble { recordHint = false }
                     val tabWords = barWords()
-                    val counted = bell.count.takeIf { it > 0 }?.let { n ->
-                        androidx.compose.ui.res.pluralStringResource(R.plurals.v2_nav_activity_n, n, n)
-                    }
+                    val counted = activityNamed
                     EchoBottomBar(
                         destinations = barTabs.map { t ->
                             barDestination(t, tabWords).let { d ->
                                 if (t == V2Tab.Activity && counted != null) d.copy(badge = bell.count, badgeName = counted) else d
                             }
-                        } + listOfNotNull(
-                            EchoDestination(BottomBar.MORE, stringResource(R.string.v2_bar_more), EchoIcons.MoreTabs).let { d ->
-                                if (counted != null && BottomBar.moreCounts(barTabs.map { it.id })) {
-                                    d.copy(badge = bell.count, badgeName = stringResource(R.string.v2_bar_more_counted, counted))
-                                } else {
-                                    d
-                                }
-                            }.takeIf { customBar }
-                        ),
-                        selectedKey = if (customBar && tab !in barTabs) BottomBar.MORE else tab.name,
-                        onSelect = { key -> if (key == BottomBar.MORE) moreOpen = true else tab = V2Tab.valueOf(key) },
-                        onReselect = { key -> if (key == BottomBar.MORE) moreOpen = true else reselected++ },
-                        // The Record button stays between the tabs' halves; More comes after the last tab.
+                        },
+                        // A tab opened from More is not on the bar: none is lit then.
+                        selectedKey = tab.name,
+                        onSelect = { key -> tab = V2Tab.valueOf(key) },
+                        onReselect = { reselected++ },
+                        // The Record button in the middle, between the tabs' halves (More is the top bar's dots).
                         centreAt = (barTabs.size + 1) / 2,
                         centre = {
                             EchoRecordButton(recording, onTap = ::recordNow, onLongPress = {

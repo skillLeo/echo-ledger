@@ -1,41 +1,64 @@
 package com.echoledger.mobile.ui.v2
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.Density
 import com.echoledger.mobile.R
+import com.echoledger.mobile.testsupport.FakeServer
 import com.echoledger.mobile.testsupport.ScreenTest
+import com.echoledger.mobile.testsupport.ServerFixtures
+import com.echoledger.mobile.testsupport.pairLocally
 import com.echoledger.mobile.testsupport.pumpUntil
 import com.echoledger.mobile.ui.v2.components.EchoBottomBar
-import com.echoledger.mobile.ui.v2.components.EchoDestination
-import com.echoledger.mobile.ui.v2.components.EchoIcons
 import com.echoledger.mobile.ui.v2.components.rememberEchoToastState
 import com.echoledger.mobile.ui.v2.settings.BottomBarChoices
 import com.echoledger.mobile.ui.v2.settings.V2SettingsScreen
+import com.echoledger.mobile.ui.v2.shell.AccountButton
+import com.echoledger.mobile.ui.v2.shell.AccountEntry
 import com.echoledger.mobile.ui.v2.shell.BarCount
 import com.echoledger.mobile.ui.v2.shell.BottomBar
 import com.echoledger.mobile.ui.v2.shell.BottomBarMoreRows
+import com.echoledger.mobile.ui.v2.shell.ClassicScreens
+import com.echoledger.mobile.ui.v2.shell.EchoV2Shell
+import com.echoledger.mobile.ui.v2.shell.LocalAccountEntry
 import com.echoledger.mobile.ui.v2.shell.LocalEchoToasts
+import com.echoledger.mobile.ui.v2.shell.LocalMoreEntry
+import com.echoledger.mobile.ui.v2.shell.MoreEntry
 import com.echoledger.mobile.ui.v2.shell.UiFlags
 import com.echoledger.mobile.ui.v2.shell.V2Tab
 import com.echoledger.mobile.ui.v2.shell.barDestination
 import com.echoledger.mobile.ui.v2.shell.barWords
 import com.echoledger.mobile.ui.v2.theme.EchoLanguage
 import com.echoledger.mobile.ui.v2.theme.EchoV2Theme
+import com.echoledger.mobile.ui.v2.tokens.EchoTokens
+import kotlin.math.abs
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -133,11 +156,11 @@ class BottomBarScreenTest : ScreenTest() {
     }
 
     @Test
-    fun `the preview reads the bar as it will be, Record in the middle and More last`() {
+    fun `the preview reads the bar as it will be, Record in the middle`() {
         tabs = listOf("ask", "activity", "library")
         page()
         val r = words()
-        val read = r.getString(R.string.v2_bar_preview, "Ask, Activity, Record, Library, More")
+        val read = r.getString(R.string.v2_bar_preview, "Ask, Activity, Record, Library")
         compose.onNode(hasContentDescription(read)).assertExists()
     }
 
@@ -167,25 +190,128 @@ class BottomBarScreenTest : ScreenTest() {
     }
 
     @Test
-    fun `the bar puts More after its tabs, lit while a page from More is open, with the number it carries`() {
+    fun `Record is always in the middle - 4, 3, 2 or 1 tabs, in their order, Activity read with its number`() {
+        var count by mutableStateOf(4)
+        val all = listOf(V2Tab.Ask, V2Tab.Activity, V2Tab.Projects, V2Tab.Library)
         page {
             val words = barWords()
             EchoBottomBar(
-                destinations = listOf(V2Tab.Ask, V2Tab.Projects).map { barDestination(it, words) } +
-                    EchoDestination(BottomBar.MORE, "More", EchoIcons.MoreTabs, badge = 3, badgeName = "More, Activity, 3 need you"),
-                selectedKey = BottomBar.MORE,
+                destinations = all.take(count).map { t ->
+                    barDestination(t, words).let { if (t == V2Tab.Activity) it.copy(badge = 3, badgeName = "Activity, 3 need you") else it }
+                },
+                selectedKey = V2Tab.Ask.name,
                 onSelect = {},
-                centreAt = 1,
-                insets = false
+                centreAt = (count + 1) / 2,
+                insets = false,
+                centre = { Box(Modifier.size(EchoTokens.Space.s48).testTag("record")) }
             )
         }
-        compose.onNode(hasContentDescription("More, Activity, 3 need you")).assertIsSelected()
-        val tabsInOrder = compose.onAllNodes(androidx.compose.ui.test.isSelectable()).fetchSemanticsNodes().map { node ->
-            node.config.getOrNull(SemanticsProperties.ContentDescription)?.firstOrNull()
-                ?: node.config.getOrNull(SemanticsProperties.Text)?.firstOrNull()?.text
-                ?: node.children.firstNotNullOfOrNull { c -> c.config.getOrNull(SemanticsProperties.Text)?.firstOrNull()?.text }
+        for (n in listOf(4, 3, 2, 1)) {
+            count = n
+            compose.waitForIdle()
+            val bar = compose.onRoot().getBoundsInRoot()
+            val record = compose.onNodeWithTag("record").getBoundsInRoot()
+            val middle = (bar.left + bar.right) / 2
+            val off = abs(((record.left + record.right) / 2 - middle).value)
+            assertTrue("$n tabs: Record at ${record.left}..${record.right}, middle $middle", off < 0.5f)
+            val tabsInOrder = compose.onAllNodes(androidx.compose.ui.test.isSelectable()).fetchSemanticsNodes().map { node ->
+                node.config.getOrNull(SemanticsProperties.ContentDescription)?.firstOrNull()
+                    ?: node.children.firstNotNullOfOrNull { c -> c.config.getOrNull(SemanticsProperties.Text)?.firstOrNull()?.text }
+            }
+            assertEquals(listOf("Ask", "Activity, 3 need you", "Projects", "Library").take(n), tabsInOrder)
         }
-        assertEquals(listOf("Ask", "Projects", "More, Activity, 3 need you"), tabsInOrder)
+        compose.onNodeWithText("Ask").assertIsSelected()
+    }
+
+    @Test
+    fun `at 200 percent every label of the bar has one size, Assistant's too`() {
+        show {
+            val base = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(base.density, fontScale = 2f)) {
+                EchoV2Theme(darkTheme = false, language = EchoLanguage.English) {
+                    val words = barWords()
+                    EchoBottomBar(
+                        destinations = V2Tab.Bar.map { barDestination(it, words) },
+                        selectedKey = V2Tab.Library.name,
+                        onSelect = {},
+                        insets = false,
+                        centre = { Box(Modifier.size(EchoTokens.Space.s48)) }
+                    )
+                }
+            }
+        }
+        val sizes = listOf("Library", "Projects", "Assistant", "Ask").map { label ->
+            val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+            val node = compose.onNodeWithText(label, useUnmergedTree = true).fetchSemanticsNode()
+            node.config[SemanticsActions.GetTextLayoutResult].action!!(layouts)
+            label to layouts.single().layoutInput.style.fontSize
+        }
+        assertEquals("one size: $sizes", 1, sizes.map { it.second }.distinct().size)
+    }
+
+    @Test
+    fun `More's dots - Activity's number on them unless the bell beside them has it, nothing without More, before the avatar`() {
+        var opened = 0
+        var counted by mutableStateOf(true)
+        var entry by mutableStateOf<MoreEntry?>(MoreEntry(3, "More, Activity, 3 need you") { opened++ })
+        page {
+            CompositionLocalProvider(LocalMoreEntry provides entry, LocalAccountEntry provides AccountEntry("TS", "Test") {}) {
+                Row { AccountButton(counted) }
+            }
+        }
+        compose.onNodeWithContentDescription("More, Activity, 3 need you").performClick()
+        compose.waitForIdle()
+        assertEquals(1, opened)
+        val dots = compose.onNodeWithContentDescription("More, Activity, 3 need you").getBoundsInRoot()
+        val avatar = compose.onNodeWithContentDescription(words().getString(R.string.v2_account_named, "Test")).getBoundsInRoot()
+        assertTrue("the dots before the avatar", dots.right <= avatar.left)
+        counted = false
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("More").assertExists()
+        assertEquals(0, compose.onAllNodes(hasContentDescription("3 need you", substring = true)).fetchSemanticsNodes().size)
+        entry = null
+        compose.waitForIdle()
+        assertEquals(0, compose.onAllNodes(hasContentDescription("More")).fetchSemanticsNodes().size)
+        compose.onNodeWithContentDescription(words().getString(R.string.v2_account_named, "Test")).assertExists()
+    }
+
+    @Test
+    fun `in the app the flag puts More's dots on the main screens, opening the tabs not on the bar; without it, none`() {
+        runBlocking { app.pairLocally(server) }
+        server.on("*", ".*", FakeServer.json(404, """{"message":"Not found","code":"not_found"}"""))
+        server.on("GET", "/api/library", FakeServer.json(200, ServerFixtures.libraryPage(listOf(ServerFixtures.libraryItem("01K001")))))
+        server.on("GET", "/api/activity", FakeServer.json(200, """{"data": [], "unread_count": 0}"""))
+        runBlocking { app.graph.library.refresh() }
+        val v2 = mapOf("ui_v2.shell" to true, "ui_v2.library" to true, "ui_v2.live" to true, "ui_v2.ask" to true)
+        var flags by mutableStateOf(UiFlags(v2 + (BottomBar.FLAG to true)))
+        val classic = ClassicScreens(
+            home = { Text("Classic activity") },
+            library = { Text("Classic library") },
+            live = { Text("Classic live") },
+            ask = { Text("Classic projects") },
+            settings = { Text("Classic settings") },
+            upgrade = {},
+            liveEntry = { _, _ -> }
+        )
+        show { EchoV2Shell(vm, flags, darkTheme = false, classic = classic, onSwitchToClassic = {}, language = EchoLanguage.English) }
+        val r = words()
+        val more = r.getString(R.string.v2_bar_more)
+        pumpUntil("More's dots") { compose.onAllNodes(hasContentDescription(more)).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText(r.getString(R.string.v2_nav_projects)).performClick()
+        pumpUntil("the dots on Projects too") {
+            compose.onAllNodes(hasContentDescription(more)).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithContentDescription(more).performClick()
+        pumpUntil("More's sheet") { compose.onAllNodesWithText(r.getString(R.string.v2_bar_edit)).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText(r.getString(R.string.v2_nav_activity)).performClick()
+        pumpUntil("Activity open, the sheet gone") {
+            compose.onAllNodesWithText(r.getString(R.string.v2_bar_edit)).fetchSemanticsNodes().isEmpty() &&
+                compose.onAllNodesWithText(r.getString(R.string.v2_act_title)).fetchSemanticsNodes().isNotEmpty()
+        }
+        flags = UiFlags(v2)
+        pumpUntil("no dots without the flag") {
+            compose.onAllNodes(hasContentDescription(more)).fetchSemanticsNodes().isEmpty()
+        }
     }
 
     @Test

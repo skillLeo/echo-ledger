@@ -47,7 +47,6 @@ import com.echoledger.mobile.ui.reduceMotion
 import com.echoledger.mobile.ui.v2.components.EchoBottomBar
 import com.echoledger.mobile.ui.v2.components.EchoButton
 import com.echoledger.mobile.ui.v2.components.EchoButtonKind
-import com.echoledger.mobile.ui.v2.components.EchoDestination
 import com.echoledger.mobile.ui.v2.components.EchoDialog
 import com.echoledger.mobile.ui.v2.components.EchoGroupCard
 import com.echoledger.mobile.ui.v2.components.EchoIconButton
@@ -145,16 +144,15 @@ fun BottomBarChoices(tabs: List<String>, onChoose: (List<String>) -> Unit) {
 }
 
 /**
- * The bar as it will look (the person's tabs, Record in the middle, then More), drawn small in a card and read as one
- * line ("Preview: Library, Projects, Record, Assistant, Ask, More"); it takes no taps.
+ * The bar as it will look (the person's tabs, Record in the middle), drawn small in a card and read as one line
+ * ("Preview: Library, Projects, Record, Assistant, Ask"); it takes no taps.
  */
 @Composable
 private fun BarPreview(onBar: List<V2Tab>, words: Map<V2Tab, String>) {
-    val more = stringResource(R.string.v2_bar_more)
     val record = stringResource(R.string.v2_nav_record)
     val half = (onBar.size + 1) / 2
     val sep = stringResource(R.string.v2_chp_list_sep)
-    val read = (onBar.take(half).map { words.getValue(it) } + record + onBar.drop(half).map { words.getValue(it) } + more).joinToString(sep)
+    val read = (onBar.take(half).map { words.getValue(it) } + record + onBar.drop(half).map { words.getValue(it) }).joinToString(sep)
     val described = stringResource(R.string.v2_bar_preview, read)
     Box(
         Modifier
@@ -171,7 +169,7 @@ private fun BarPreview(onBar: List<V2Tab>, words: Map<V2Tab, String>) {
             }
     ) {
         EchoBottomBar(
-            destinations = onBar.map { barDestination(it, words) } + EchoDestination(BottomBar.MORE, more, EchoIcons.MoreTabs),
+            destinations = onBar.map { barDestination(it, words) },
             selectedKey = onBar.firstOrNull()?.name.orEmpty(),
             onSelect = {},
             centreAt = half,

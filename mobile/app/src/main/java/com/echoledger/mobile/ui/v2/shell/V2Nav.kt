@@ -279,9 +279,42 @@ val LocalAccountEntry = androidx.compose.runtime.staticCompositionLocalOf<Accoun
 fun accountLabel(name: String?): String =
     if (name.isNullOrBlank()) stringResource(R.string.v2_account) else stringResource(R.string.v2_account_named, name)
 
-/** The avatar at the top right of a main screen: it opens the account sheet. Nothing outside the shell. */
+/**
+ * More on the main screens' top bars (`sidebar_custom`): the tabs that are not on the bottom bar, and Edit bottom bar.
+ * [count] is Activity's number while Activity is off the bar (0 otherwise), [countName] what it says ("More, 6 need you").
+ */
+data class MoreEntry(val count: Int, val countName: String?, val onOpen: () -> Unit)
+
+/** Given by the shell on its main screens while `sidebar_custom` is on; null elsewhere (no dots). */
+val LocalMoreEntry = androidx.compose.runtime.staticCompositionLocalOf<MoreEntry?> { null }
+
+/**
+ * More's dots, just before the avatar at the top end of a main screen (as WhatsApp's ⋮), opening the sheet of the tabs
+ * not on the bar. They carry Activity's number while Activity is off the bar, but where the bell beside them already
+ * does ([counted] false). Nothing without [LocalMoreEntry].
+ */
 @Composable
-fun AccountButton() {
+fun MoreTabsButton(counted: Boolean = true) {
+    val entry = LocalMoreEntry.current ?: return
+    val name = entry.countName?.takeIf { counted && entry.count > 0 }
+    Box(contentAlignment = Alignment.TopStart) {
+        EchoIconButton(EchoIcons.More, name ?: stringResource(R.string.v2_bar_more), entry.onOpen)
+        if (name != null) {
+            // As the bell's, a little further out: clear of the dots.
+            Box(Modifier.padding(start = EchoTokens.Space.s24 + EchoTokens.Space.s4, top = EchoTokens.Space.s4)) {
+                EchoCountBadge(entry.count, name, Modifier.clearAndSetSemantics { }, cap = 99)
+            }
+        }
+    }
+}
+
+/**
+ * The avatar at the top right of a main screen, after More's dots ([MoreTabsButton], [counted] as there): it opens the
+ * account sheet. Nothing outside the shell.
+ */
+@Composable
+fun AccountButton(counted: Boolean = true) {
+    MoreTabsButton(counted)
     val entry = LocalAccountEntry.current ?: return
     AccountAvatarButton(entry.initials, entry.name, entry.onOpen, avatarUrl = entry.avatarUrl, avatarVersion = entry.avatarVersion)
 }

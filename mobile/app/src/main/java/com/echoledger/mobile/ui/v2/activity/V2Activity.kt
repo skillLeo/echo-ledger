@@ -377,6 +377,8 @@ fun V2ActivityContent(
                     }
                 }, kind = EchoButtonKind.Quiet)
             }
+            // A tab of the bottom bar (sidebar_custom): a main screen, with More's dots and the avatar at the end.
+            if (actions.onBack == null) com.echoledger.mobile.ui.v2.shell.AccountButton()
         }
         Box(Modifier.weight(1f)) {
             LazyColumn(Modifier.fillMaxSize(), state = list) {

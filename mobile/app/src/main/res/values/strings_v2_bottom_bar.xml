@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Settings › Bottom bar and the bar's More (contract 2.0.0-cg, behind sidebar_custom). values/ is English, values-ur/ Urdu: keep the keys the same. -->
+<!-- Settings › Bottom bar and More, the dots on the main screens' top bars (contract 2.0.0-cg, behind sidebar_custom). values/ is English, values-ur/ Urdu: keep the keys the same. -->
 <resources>
     <string name="v2_bar_more">More</string>
     <string name="v2_bar_more_counted">More, %1$s</string>
     <string name="v2_bar_title">Bottom bar</string>
-    <string name="v2_bar_help">Choose up to 4 tabs and put them in order. Everything else is under More. Your account keeps this for every phone.</string>
+    <string name="v2_bar_help">Choose up to 4 tabs and put them in order. Everything else is under More, the dots at the top of each main screen. Your account keeps this for every phone.</string>
     <string name="v2_bar_on">On the bar</string>
     <string name="v2_bar_under_more">Under More</string>
     <string name="v2_bar_full">The bar has 4 tabs. Take one off to add another.</string>
