@@ -92,24 +92,34 @@ data class UiFlags(
 
 /**
  * Holds the flags a screen opened with. A change from the server applies on the next screen the person opens, never in
- * the middle of a recording (docs/API.md): [screenOpened] takes the newest flags unless a recording is running.
+ * the middle of a recording (docs/API.md): [screenOpened] takes the newest flags unless a recording is running. The
+ * first screen of an app opened in the middle of one (from the recording's notification, or built again because the
+ * phone was turned) has nothing to change yet: it takes them too, or it would show the classic look until the
+ * recording ends (BW-104).
  */
 class UiFlagLatch(initial: UiFlags = UiFlags.Off) {
     var current: UiFlags = initial
         private set
     private var waiting: UiFlags? = null
 
+    /** Whether a screen was drawn with flags that were read: from then on a recording keeps them as they are. */
+    private var drawn = false
+
     /** The server answered with [flags]; they wait for the next screen. */
     fun offer(flags: UiFlags) {
         waiting = flags.takeIf { it != current }
     }
 
-    /** A screen is opening: apply waiting flags unless [recording]. Returns the flags to draw it with. */
-    fun screenOpened(recording: Boolean): UiFlags {
-        if (!recording) {
+    /**
+     * A screen is opening: apply waiting flags, but after the first screen not while [recording]. [read]: whether the
+     * flags kept on the phone have been read yet (before that only the splash shows). Returns the flags to draw it with.
+     */
+    fun screenOpened(recording: Boolean, read: Boolean = true): UiFlags {
+        if (!recording || !drawn) {
             waiting?.let { current = it }
             waiting = null
         }
+        if (read) drawn = true
         return current
     }
 }
