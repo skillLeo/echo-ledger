@@ -225,6 +225,10 @@ describe("the CSS (v2.css)", () => {
     const roomy = urdu.flatMap(([, many, one]) => (many ?? one).split(",").map((name) => name.trim()));
     expect(shortened.filter((name) => !roomy.includes(name))).toEqual([]);
   });
+  it("in Urdu a row's name takes no presses: the room for its ink lies over the row above", () => {
+    const quiet = [...css.matchAll(/^:lang\(ur\) :is\((.*)\) \{ pointer-events: none; \}/gm)].flatMap(([, names]) => names.split(",").map((name) => name.trim()));
+    expect(quiet).toEqual([".el-rec__title", ".el-pv2-row__name", ".el-pv2-rec__title", ".el-nav-item--row .el-nav-item__label"]);
+  });
   it("in Urdu the headings take the app's own Urdu face, not the computer's", () => {
     const app = readFileSync(join(here, "..", "styles.css"), "utf8");
     expect(app).toContain("h1, h2, h3 { font-family: var(--font-display); }");
