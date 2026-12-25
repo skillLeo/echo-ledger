@@ -50,7 +50,11 @@ A new public file is a decision: its name goes into `MADAD_PUBLIC_FILES` in `Mad
 A card changes only its own files and its own lines, so two cards never meet:
 
 1. `web/routes/madad/<card>.api.php` (or `.web.php`, `.relay.php`, `.public.php`): paths and names without the prefix, as the
-   door adds it. One method for each address. Every app address names its right: `abilities:library:read`.
+   door adds it. One method for each address. Every app address names its right: `abilities:library:read` for one that only
+   reads. One that is no GET needs a right to write, and answers a viewer of the workspace with 403, because they open
+   things there and change nothing: `abilities:sessions:write` with `EnsureCanRecord::class.':ownContent'` for what belongs
+   to a project, `abilities:stt:token` with `EnsureCanRecord::class` for a live ticket. An address whose other answers come
+   first asks `Workspaces::assertMay()` itself.
 2. The card's flag. An app's address and a page add `EnsureMadadOpen::class.':md_window'`, which answers 404 while the flag
    is off for the person asking (`:gt_captions,md_window` opens for any one of them). The relay's and the public addresses
    have nobody signed in, so the card asks `InterfaceFlags::active()` for the person whose call or link it is, and answers
@@ -68,6 +72,7 @@ name used twice. It then calls each address:
 |---|---|---|---|
 | Nobody | 401 | 401 | 401 |
 | The owner with every right but the one it needs | 403 | | |
+| The owner once they are a viewer there, for a change | 403 | | |
 | A device's token | | | 401 |
 | Another person of the same workspace | 404 | 404 | |
 | Another workspace | 404 | 404 | |
@@ -428,6 +433,210 @@ After the call the server adds `final_checked` and `final_same` (what the best e
 ## MC-13
 
 No address yet.
+
+## MM-04b
+
+People & projects: everybody our user talks with, one of them, and the label. All three need the flag `md_people`; the two
+that read need the right `library:read`, the label `sessions:write` (a viewer of the workspace gets `403 not_allowed`). Every
+answer is made new and kept nowhere. Only our user's own files are here: one that a teammate shared with them is not in the
+list, and its page answers `404`, as any other file of somebody else.
+
+Values go out as kind, value and unit with the names of their topic in three languages; the screen writes the words. A new
+file, a new name, moving calls and documents stay with today's addresses of a project (docs/API.md), the place of a person with
+`/where` ([MM-05](#mm-05)), and the words of the rules with their own addresses.
+
+### `GET /api/madad/projects`
+
+```json
+{
+  "projects": [
+    {
+      "id": "01…", "parent_id": null, "name": "James · Harbor Foods", "kind": "client", "pinned": false,
+      "calls": 3, "voice_notes": 0, "documents": 1, "read": {"done": 4, "of": 4},
+      "knows": 4, "agreed": 1, "open": 2,
+      "last_call_at": "2026-12-15T10:00:00+03:00", "next_call_at": null,
+      "last_agreed": [
+        {"what": "agreed", "id": "01…", "topic": {"id": "website", "kind": "price", "names": {"en": "Website", "ar": "الموقع", "ur": "ویب سائٹ"}},
+         "by": "them", "value": {"kind": "amount", "value": 5000, "unit": "SAR"}, "tax": "plus", "at": "2026-12-01T15:12:00+03:00"}
+      ],
+      "to_settle": [
+        {"what": "promise", "id": "01…", "topic": {"…": "…"}, "by": "them", "at": "…", "due": "2026-12-27", "late": false, "times": 2},
+        {"what": "offer", "id": "01…", "topic": {"…": "…"}, "by": "me", "value": {"kind": "percent", "value": 50}, "at": "…"}
+      ]
+    }
+  ],
+  "loose": {
+    "count": 2,
+    "calls": [{"id": "01…", "title": "Call with Ahmed", "title_source": "person", "source_app": "whatsapp", "started_at": "2027-01-06T15:00:00+03:00", "duration_ms": 360000}]
+  },
+  "suggestion": {"project_id": "01…", "reason": "number", "call_ids": ["01…"]}
+}
+```
+
+| Field | Rule |
+|---|---|
+| `projects` | every file that is not archived, all in one answer. Pinned ones first, then by the next call, then by the last one, then by name |
+| `kind` | the label: `client`, `supplier`, `developer`, `team`, `project`, `interview`, or null |
+| `calls`, `voice_notes`, `documents`, `read`, `knows`, `agreed`, `open`, `last_call_at` | as `counts` and `read` of the [page before a call](#get-apimadadprojectsprojectbefore): the two never say two things |
+| `next_call_at` | when a preparation of the Call Assistant for this file is planned, the first one that is still to come; else null. Nothing else knows of a call that is to come |
+| `last_agreed` | at most two sure deals, the newest first |
+| `to_settle` | at most three open points, the most urgent first, in the order and with the fields of `open` before a call. A `value` only when one was said |
+| `loose` | calls that are over and in no file, without voice notes: `count` of all, `calls` the newest 50. The fields have the names of the library |
+| `suggestion` | one question for the calls in `loose.calls`, or null: `reason` `number` when they came from a number of this file's contacts (with the country's code or without it), else `name` when the caller has the name or the address of a contact, or the name of the file or a part of it around the "·". A number or a name that two files have gives no question. Nothing is filed until our user says so |
+
+No proof is here; each one is on the page. The list says nothing of rules, also not how many there are.
+
+### `GET /api/madad/projects/{project}`
+
+```json
+{
+  "project": {"id": "01…", "name": "James · Harbor Foods", "kind": "client"},
+  "next_call_at": null, "last_call_at": "2026-12-15T10:00:00+03:00", "read": {"done": 4, "of": 4},
+  "counts": {"calls": 3, "voice_notes": 0, "documents": 1, "knows": 4, "agreed": 1, "open": 2, "rules": 2},
+  "topics": [
+    {
+      "state": "changed", "id": "01…", "topic": {"id": "pages", "kind": "quantity", "names": {"en": "Number of pages", "ar": "…", "ur": "…"}},
+      "by": "them", "value": {"kind": "count", "value": 8, "unit": "page"}, "at": "2026-12-01T15:06:38+03:00", "proof": [{"kind": "call", "…": "…"}],
+      "before": {"value": {"kind": "count", "value": 6, "unit": "page"}, "at": "2026-11-24T11:09:00+03:00"},
+      "open": []
+    }
+  ],
+  "calls": [{"id": "01…", "title": "…", "title_source": "auto", "source_app": "zoom", "started_at": "…", "duration_ms": 1860000, "facts": 5}],
+  "documents": [{"id": "01…", "name": "Quotation-v2.pdf", "mime": "application/pdf", "pages": 3, "status": "ready", "added_at": "…", "facts": 2}]
+}
+```
+
+`topics` has one row for each topic something is known about. The deals come first, then what papers say, what is open and what
+was only said, each the newest first.
+
+| `state` | What stands in `value` |
+|---|---|
+| `agreed` | the deal, and it is sure |
+| `changed` | the same, and another value was the deal before: `before` has it with its day |
+| `unsure` | the last deal, but a call after it is not read yet, or a yes to another value waits. Say when it was agreed, never that it is |
+| `cancelled` | a deal that was called off |
+| `document` | what a paper says; nobody agreed to it in a call |
+| `open` | what waits for an answer: it stands in `open` too |
+| `said` | what one side said (`by`) |
+| `noted` | what our user wrote themselves |
+
+| Field | Rule |
+|---|---|
+| `by`, `value`, `tax`, `at`, `proof` | as before a call. The quote is in the proof, and every row has one that opens. `value` is missing when no value was said |
+| `before` | only beside a deal. What our user corrected was never the deal, so it is not here |
+| `outcome` | `kept` or `broken`, for a promise that is over |
+| `open` | what is still open about the topic, as before a call, with its own proof; `times` says how often a thing was promised. It can stand beside a deal: the deal holds until both say yes to another one. All of them together are `counts.open` |
+| `counts` | as in the list, and `rules`: how many private rules this file has. Never their words or numbers |
+| `calls`, `documents` | the newest 500 of each, voice notes among the calls. `facts`: how many of the facts that stand come from it |
+| `status` | of a document: `ready`, `extracting` or `failed` |
+
+A yes to something without a topic that waits for our user has a row without `topic`. `knows` does not count it, `open` does.
+
+### `PATCH /api/madad/projects/{project}`
+
+`{"kind": "supplier"}`, or `{"kind": null}` for no label. It answers `{"project": {"id": "01…", "name": "…", "kind": "supplier"}}`.
+Another word, or none at all, is `422 validation_failed`. It changes nothing else, whatever else is sent.
+
+## MM-05
+
+What one person or project (a `clients` row) knows, made ready before a call. Both answers are made new each time from the
+facts whose proof opens now, and are kept nowhere.
+
+### `POST /api/internal/madad/calls/pack`
+
+For the relay, once our user picked a file for a call that runs, and again after a change of it. Flag `md_check`.
+
+Body: `{"call": "<recording id>", "file_id": "<project id>"}`, both needed (else 422).
+
+- `200`: the call pack, as [MADAD_PACK.md](MADAD_PACK.md) says it. It holds the private rules, so it never leaves the relay.
+- `404` with nothing about why: the call is not there, is over or in Trash; the file is not there, or was not made by the
+  person of the call in the workspace of the call; the flag is off for that person.
+
+The person and the workspace are read from the call, never from the body. The file is always named: one that the call was
+filed in, or whose name or number is on the screen, is only a suggestion until our user picks it.
+
+### `GET /api/madad/projects/{project}/before`
+
+For the person's own app, on the page before a call. Flag `md_window`, right `library:read`. A file of somebody else, also
+of a teammate in the same workspace, answers `404`.
+
+```json
+{
+  "file": {"id": "01…", "name": "James · Harbor Foods", "kind": "client"},
+  "where": {"country": "GB", "city": "london", "tz": "Europe/London", "country_names": {"en": "United Kingdom", "ar": "…", "ur": "…"},
+            "city_names": {"en": "London", "ar": "لندن", "ur": "لندن"}},
+  "where_guess": null, "where_ask": false,
+  "read": {"done": 4, "of": 5},
+  "counts": {"calls": 3, "voice_notes": 1, "documents": 1, "knows": 4, "agreed": 1, "open": 3, "last_call_at": "2026-12-15T10:00:00+03:00"},
+  "last_agreed": {
+    "id": "01…", "topic": {"id": "website", "kind": "price", "names": {"en": "Website", "ar": "الموقع", "ur": "ویب سائٹ"}},
+    "by": "them", "value": {"kind": "amount", "value": 5000, "unit": "SAR"}, "tax": "plus", "closed_by": "user",
+    "at": "2026-12-01T15:12:00+03:00", "proof": [{"kind": "call", "…": "…"}]
+  },
+  "open": [
+    {"what": "promise", "id": "01…", "topic": {"…": "…"}, "by": "them", "due": "2026-12-27", "late": false, "times": 2, "proof": ["…"]},
+    {"what": "yes_waits", "id": "01…", "topic": {"…": "…"}, "by": "me", "yes_by": "them", "value": {"…": "…"}, "at": "…", "proof": ["…"]},
+    {"what": "offer", "id": "01…", "topic": {"…": "…"}, "by": "me", "value": {"…": "…"}, "at": "…", "proof": ["…"]}
+  ]
+}
+```
+
+| Field | Rule |
+|---|---|
+| `file.kind` | `client`, `supplier`, `developer`, `team`, `project`, `interview`, or null |
+| `where`, `where_guess`, `where_ask` | where the person is, or the question for it: see the next address |
+| `read` | how many calls, voice notes and documents are read, of all. `done` < `of`: something is still being read, or could not be |
+| `counts` | `calls` that are over, `voice_notes` and `documents` of the file; `knows`: on how many topics something is known; `agreed`: sure deals; `open`: all open points, also those after the sixth; `last_call_at` or null. The same numbers as in the list of all files |
+| `last_agreed` | the newest deal that is sure, or null. After a call that nobody read yet there is none that is older |
+| `open` | at most six, in this order: promises over their day, a yes that waits for our user ("Right?"), promises by their day, offers nobody answered |
+| `by` | who said it: `me` or `them`; missing for a document |
+| `yes_by` | with `yes_waits` only: who said yes to it, `them` ("They said yes. Right?") or `me` |
+| `value`, `proof` | in the shape of the call record ([MADAD_CONTRACT.md](MADAD_CONTRACT.md), 4.3 and 6.1). Every entry has a proof |
+| `tax` | `plus` or `included`, only when it was said |
+| `due`, `late` | the last day a promise fits, and whether it is over in the person's own time zone. Without a clear day there is no `due`, and it is never `late` |
+| `times` | how often it was promised |
+
+It shows nothing of a private rule, also not that there is one.
+
+### `GET /api/madad/projects/{project}/where`
+
+Where the person of a file is. The days off and the clock on their side come from it, so it counts only once our user has
+said it with one tap. For the page before a call and the person's page: flag `md_window` or `md_people`, right
+`library:read`. A file of somebody else answers `404`.
+
+```json
+{
+  "where": null,
+  "where_guess": {"country": "PK", "city": "karachi", "tz": "Asia/Karachi", "country_names": {"en": "Pakistan", "ar": "باكستان", "ur": "پاکستان"},
+                  "city_names": {"en": "Karachi", "ar": "كراتشي", "ur": "کراچی"}, "from": "file"},
+  "where_ask": true,
+  "choices": {
+    "cities": [{"id": "karachi", "country": "PK", "names": {"en": "Karachi", "ar": "كراتشي", "ur": "کراچی"}}],
+    "countries": [{"id": "PK", "names": {"en": "Pakistan", "ar": "باكستان", "ur": "پاکستان"}}]
+  }
+}
+```
+
+| Field | Rule |
+|---|---|
+| `where` | what our user said, or null. `city` and `city_names` only when they said a city; `tz` is missing for a country with several clocks (the United States) as long as no city is known: then the page shows no time there |
+| `where_guess` | a question, never an answer ("Is Ahmed in Karachi, Pakistan?"), or null. It is true nowhere before the tap. `from`: `file` = what our user said in another file with the same number or address; `number` = the country code of the numbers in this file, when they all say one country (then there is no city) |
+| `where_ask` | whether the page may ask at all, with or without a guess. False once our user has answered, skipped the question or taken their answer away, here or in another file of the same person, and for the kinds `project` and `team` |
+| `choices` | everything for "Another place": the cities that the prayer times know, and every country. Cities of one country stand together |
+
+### `PUT /api/madad/projects/{project}/where`
+
+The answer. The same flags and `404`; right `sessions:write`, and a viewer of the workspace gets `403 not_allowed`. It answers
+with `where`, `where_guess` and `where_ask`.
+
+- `{"country": "PK", "city": "karachi"}`, or `{"country": "PK"}` when the city is not in the list.
+- `{"country": null}`: Skip, or the answer is taken away. The question does not come back by itself; on the person's page our
+  user can always say it.
+- `422 validation_failed` with `error_codes` for `country` or `city`: not in the list, or a city of another country. What
+  stood before still stands.
+
+The place goes with the file when it is deleted, and stands in the account's own export (`projects[].where` in
+`manifest.json`). Nobody else sees it, also not a teammate the file is shared with.
 
 ## MM-06c
 
