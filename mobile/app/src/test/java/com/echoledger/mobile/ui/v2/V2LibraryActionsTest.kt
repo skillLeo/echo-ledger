@@ -118,6 +118,11 @@ class V2LibraryActionsTest : ScreenTest() {
         return server.requestsTo("POST", "/api/sessions/bulk").last { it.bodyText().contains("\"$action\"") }.bodyText()
     }
 
+    /** The selection ends once the server has answered the bulk call, not when the call leaves: waited for before a new one. */
+    private fun awaitSelectionClosed() = pumpUntil("the selection closed") {
+        compose.onAllNodesWithContentDescription("Close selection").fetchSemanticsNodes().isEmpty()
+    }
+
     @Test
     fun moveToAProjectAndToANewOne() {
         seed()
@@ -209,6 +214,7 @@ class V2LibraryActionsTest : ScreenTest() {
         compose.onNodeWithText("Keep forever").assertDoesNotExist()
         click("Delete with plan")
         bulk("unkeep")
+        awaitSelectionClosed()
         select("Bilal Traders")
         compose.onNodeWithContentDescription("More").performClick()
         click("Rename…")
@@ -382,8 +388,43 @@ class V2LibraryActionsTest : ScreenTest() {
         compose.onAllNodes(hasSetTextAction()).onFirst().performTextInput("invoice")
         compose.waitUntil(10_000) { server.requestsTo("GET", "/api/search").any { it.url.query.orEmpty().contains("q=invoice") } }
         compose.waitUntil(10_000) { compose.onAllNodesWithText("Transcripts").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText("the invoice for June").performClick()
+        compose.onNodeWithText("Client: the invoice for June").performClick()
         assertEquals("01JB" to 65_000L, openedAt)
+    }
+
+    @Test
+    fun searchShowsEveryLineFoundInARecordingWithTheWordsMarkedAndHowManyMatched() {
+        seed()
+        server.on(
+            "GET",
+            "/api/search",
+            FakeServer.json(
+                200,
+                """{"data":[{"session":${ServerFixtures.libraryItem("01JB", title = "Rehman and Sons Textiles")},
+                   "hits":[{"transcript_id":"t","segment_index":3,"start_ms":65000,"speaker":"Client","snippet":"the invoice for June",
+                   "highlights":[[4,7]]},
+                   {"transcript_id":"t","segment_index":9,"start_ms":190000,"speaker":"Me","snippet":"send the invoice today",
+                   "highlights":[[9,7]]},
+                   {"transcript_id":"live","segment_index":9,"start_ms":190000,"speaker":"Me","snippet":"send the invoice today?",
+                   "highlights":[[9,7]]}],"hit_count":12}],"next_page":null}"""
+            )
+        )
+        compose.onNodeWithContentDescription("Search recordings").performClick()
+        compose.onAllNodes(hasSetTextAction()).onFirst().performTextInput("invoice")
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Me: send the invoice today").fetchSemanticsNodes().isNotEmpty() }
+        // Every line, under one row for the recording, which says how many matched in all; a live and a final
+        // transcript's line at the same moment both show.
+        compose.onNodeWithText("Client: the invoice for June").assertExists()
+        compose.onNodeWithText("Me: send the invoice today?").assertExists()
+        compose.onNodeWithText("12 matches").assertExists()
+        // The found word is marked in each line.
+        val line = compose.onNodeWithText("Me: send the invoice today").fetchSemanticsNode()
+            .config[androidx.compose.ui.semantics.SemanticsProperties.Text].first { it.text == "Me: send the invoice today" }
+        val marked = line.spanStyles.filter { it.item.background != androidx.compose.ui.graphics.Color.Unspecified }
+        assertEquals(listOf("invoice"), marked.map { line.text.substring(it.start, it.end) })
+        // Each line plays from its own moment.
+        compose.onNodeWithText("Me: send the invoice today").performClick()
+        assertEquals("01JB" to 190_000L, openedAt)
     }
 
     @Test

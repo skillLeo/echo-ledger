@@ -25,8 +25,8 @@ use Illuminate\Support\Facades\Cache;
  * From the files (and the preparation built from them) only tool words and words alone on a line or in a list (a
  * skills list, "Karachi, Pakistan"): any other name there, of one word or several (a referee or a colleague on a CV,
  * "I worked with Bilal"), goes only when the person typed it in the prep too. In the files no word with a digit (a
- * password, a key, a postcode) but a short tool form (S3, EC2, Vue3, Java17), and no word over 20 characters; the
- * names the person typed keep theirs ("10Pearls", "i2c Inc", "Zong 4G").
+ * password, a key, a postcode) but a short tool form (S3, EC2, Vue3, Java17), and no word over 20 characters. Last, no
+ * number goes to an engine at all, typed or not ("Studio 54" goes as "Studio": KeytermPolicy::forEngines()).
  */
 final class PrepKeyTerms
 {
@@ -203,7 +203,7 @@ final class PrepKeyTerms
             $field = is_string($field) ? $field : '';
             foreach ($people ? (preg_split('/\s*(?:,|;|\/|&|\band\b|\bor\b|\+)\s*/u', $field) ?: []) : [$field] as $name) {
                 $name = self::edges($name);
-                // Typed on purpose: a digit or a long word stays ("10Pearls", "i2c Inc", "Zong 4G", "Channel 4").
+                // Typed on purpose: a digit or a long word does not make it less of a name ("Channel 4"; cap() sends "Channel").
                 if (self::isTerm($name, typed: true)) {
                     $out[] = $name;
                 }
@@ -411,15 +411,16 @@ final class PrepKeyTerms
     }
 
     /**
-     * The first [MAX] of [$terms] once de-duplicated (case aside), each within the key term limits. The prep's own are
-     * checked as they are found (isTerm()); the project's and the server's are people's own choice and kept as they are.
+     * The first [MAX] of [$terms] once their numbers are out and they are de-duplicated (case aside), each within the key
+     * term limits. The prep's own are checked as they are found (isTerm()); the project's and the server's are people's own
+     * choice.
      *
      * @param  list<string>  $terms
      * @return list<string>
      */
     private static function cap(array $terms): array
     {
-        $fits = array_filter(KeytermPolicy::sanitize($terms), fn (string $t): bool => mb_strlen($t) <= KeytermPolicy::MAX_CHARS
+        $fits = array_filter(KeytermPolicy::forEngines($terms), fn (string $t): bool => mb_strlen($t) <= KeytermPolicy::MAX_CHARS
             && count(explode(' ', $t)) <= KeytermPolicy::MAX_WORDS);
 
         return array_slice(array_values($fits), 0, self::MAX);

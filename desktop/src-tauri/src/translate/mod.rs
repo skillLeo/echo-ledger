@@ -653,14 +653,21 @@ async fn run_session<F, Fut>(
         // A key that ran out before its stream opened (a slow network) is asked for again once, before anything is said.
         let mut asked_again = false;
         'key: loop {
-            let connect = tokio_tungstenite::connect_async_tls_with_config(
-                token.websocket_url.as_str(),
-                None,
-                true,
-                Some(tokio_tungstenite::Connector::Rustls(
-                    crate::net::pinning::public_tls_config(),
-                )),
-            );
+            // The key goes with the connection, never in a message (MA-01). An address that can't be opened fails as a
+            // connect does.
+            let opening = protocol::request(&token);
+            let connect = async move {
+                tokio_tungstenite::connect_async_tls_with_config(
+                    opening?,
+                    None,
+                    true,
+                    Some(tokio_tungstenite::Connector::Rustls(
+                        crate::net::pinning::public_tls_config(),
+                    )),
+                )
+                .await
+                .map_err(|e| e.to_string())
+            };
             let Some(connected) = unless_stopped(&stop, &wake, connect).await else {
                 break 'outer;
             };
@@ -1201,6 +1208,67 @@ mod tests {
             assert!(Instant::now() < deadline, "{what}");
             std::thread::sleep(Duration::from_millis(5));
         }
+    }
+
+    /// From 15 January 2027 Soniox refuses a key sent only in the first message (MA-01): a session against a stand-in on
+    /// this computer opens with the key as `Authorization: Bearer` (the one way: not also in the protocols list), and its
+    /// first frame, the configuration, does not carry it.
+    // The handshake callback's error type is tungstenite's, as it is.
+    #[allow(clippy::result_large_err)]
+    #[test]
+    fn the_key_goes_with_the_connection_and_the_first_frame_never_carries_it() {
+        use tokio_tungstenite::tungstenite::handshake::server::{Request, Response};
+        let _one = SESSION.lock().unwrap_or_else(|p| p.into_inner());
+        let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+        let stop = Arc::new(AtomicBool::new(false));
+        let wake = Arc::new(Notify::new());
+        let feed: Arc<Mutex<Feed>> = Arc::default();
+        *running().lock().unwrap() = Some(Running { stop: stop.clone(), wake: wake.clone(), feed: feed.clone(), window: 1 });
+        let listener = runtime.block_on(tokio::net::TcpListener::bind("127.0.0.1:0")).unwrap();
+        let url = format!("ws://{}", listener.local_addr().unwrap());
+        let seen: Arc<Mutex<(Option<String>, Option<String>)>> = Arc::default();
+        let keep = seen.clone();
+        let (got_tx, mut got_rx) = mpsc::unbounded_channel::<Message>();
+        let server = runtime.spawn(async move {
+            let (socket, _) = listener.accept().await.unwrap();
+            let mut ws = tokio_tungstenite::accept_hdr_async(socket, move |request: &Request, response: Response| {
+                let header = |name: &str| request.headers().get(name).and_then(|v| v.to_str().ok()).map(str::to_string);
+                *keep.lock().unwrap() = (header("Authorization"), header("Sec-WebSocket-Protocol"));
+                Ok(response)
+            })
+            .await
+            .unwrap();
+            while let Some(Ok(message)) = ws.next().await {
+                if !matches!(message, Message::Close(_)) {
+                    let _ = got_tx.send(message);
+                }
+            }
+        });
+        let token = LiveTranslateToken {
+            api_key: "snx_temp_live".into(),
+            expires_at: String::new(),
+            websocket_url: url,
+            model: "stt-rt-v6".into(),
+            translation: protocol::TranslationConfig { kind: "one_way".into(), target_language: "en".into() },
+            language_hints: Vec::new(),
+            grant_id: None,
+        };
+        let (tx, rx) = mpsc::channel::<Vec<i16>>(64);
+        tx.try_send(speech()).unwrap();
+        let (usage, _kept) = kept_usage(Duration::from_secs(60));
+        let session = runtime.spawn(run_session(|_: &Feed| {}, rx, stop.clone(), wake, feed, Mode::Game, Speed::default(), move || {
+            let token = token.clone();
+            async move { Ok(token) }
+        }, usage, crate::owner::SignIn::default()));
+        let first = runtime.block_on(async { tokio::time::timeout(Duration::from_secs(5), got_rx.recv()).await }).expect("the config arrives");
+        stop_session();
+        runtime.block_on(async { tokio::time::timeout(Duration::from_secs(5), session).await }).expect("the session ended").unwrap();
+        runtime.block_on(async { tokio::time::timeout(Duration::from_secs(5), server).await }).expect("the stream closed").unwrap();
+        drop(tx);
+        *running().lock().unwrap() = None;
+        assert_eq!(*seen.lock().unwrap(), (Some("Bearer snx_temp_live".to_string()), None), "the key with the connection, one way only");
+        let Some(Message::Text(config)) = first else { panic!("the config first: {first:?}") };
+        assert!(!config.contains("api_key") && !config.contains("snx_temp_live"), "no frame carries the key: {config}");
     }
 
     /// A Soniox stand-in on this computer: runs a session against it until Stop, and gives what the session sent it after

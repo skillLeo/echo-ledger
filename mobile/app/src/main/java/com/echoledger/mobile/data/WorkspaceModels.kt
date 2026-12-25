@@ -144,3 +144,38 @@ data class BundleDto(val text: String)
 
 @Serializable
 data class BundleResponse(val data: BundleDto)
+
+// A project's Overview (2.0.0-cd, `GET /api/clients/{id}/overview`): its summary from its own brief and memory, read only
+// while its AI is on; the newest items come from the phone's own copy of the Library, as on the computer.
+
+@Serializable
+data class ProjectOverviewResponse(val data: ProjectOverviewDto)
+
+@Serializable
+data class ProjectOverviewDto(
+    /** Null while its AI is off ([ai] `off`). */
+    val summary: OverviewSummaryDto? = null,
+    val stats: OverviewStatsDto = OverviewStatsDto(),
+    /** `on`, or `off` while the project's AI cannot run: the page shows the newest items and the Ask box only. */
+    val ai: String = "on"
+)
+
+@Serializable
+data class OverviewSummaryDto(
+    /** `ready` (a brief is there), `working` (it is being written) or `none` (nothing to write it from yet). */
+    val status: String = "none",
+    @SerialName("what_it_is") val whatItIs: String? = null,
+    @SerialName("open_items") val openItems: List<OverviewLineDto> = emptyList(),
+    val decisions: List<OverviewLineDto> = emptyList()
+)
+
+@Serializable
+data class OverviewLineDto(
+    val id: String,
+    val text: String,
+    @SerialName("happened_on") val happenedOn: String? = null,
+    val source: MemorySourceDto = MemorySourceDto()
+)
+
+@Serializable
+data class OverviewStatsDto(val recordings: Int = 0, val files: Int = 0, val submissions: Int = 0)

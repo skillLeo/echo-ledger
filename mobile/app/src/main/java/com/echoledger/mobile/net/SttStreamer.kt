@@ -43,7 +43,10 @@ class SttStreamer(
     private val assemblyAi = grant.protocol == "assemblyai_v3"
 
     /** Soniox's lines, for a Soniox stream (CA-A9). */
-    private val soniox = if (grant.protocol == SttCapacity.SONIOX) com.echoledger.mobile.translate.SonioxLines() else null
+    private val soniox = if (SttCapacity.isSoniox(grant.protocol)) com.echoledger.mobile.translate.SonioxLines() else null
+
+    /** Soniox's key, for the connection, and its first frames without it (MA-01). */
+    private val sonioxOpening = if (soniox != null) SttCapacity.sonioxOpening(grant) else null
     private val frameBytes = 16_000 * 2 * (grant.audio?.frameMs ?: 50).coerceIn(50, 250) / 1000
     private val pending = ByteArrayOutputStream()
     private var socket: WebSocket? = null
@@ -111,7 +114,10 @@ class SttStreamer(
 
     fun start() {
         val url = grant.wsUrl ?: error("grant has no ws_url")
-        socket = http.newWebSocket(Request.Builder().url(url).header("User-Agent", "EchoLedger-Android").build(), listener)
+        val opening = Request.Builder().url(url).header("User-Agent", "EchoLedger-Android")
+        // Soniox's key goes with the connection, never in a message (MA-01).
+        sonioxOpening?.first?.let { opening.header("Authorization", "Bearer $it") }
+        socket = http.newWebSocket(opening.build(), listener)
         openCheck = openChecks.schedule(::openTimedOut, openTimeoutMs, TimeUnit.MILLISECONDS)
     }
 
@@ -137,8 +143,8 @@ class SttStreamer(
                 keepAliveCheck = openChecks.scheduleWithFixedDelay(::keepAlive, every, every, TimeUnit.MILLISECONDS)
             }
             if (soniox == null) return
-            // Soniox sends nothing first: its configuration goes now, the audio right after it.
-            grant.initMessages.forEach { webSocket.send(it.toString()) }
+            // Soniox sends nothing first: its configuration (without the key) goes now, the audio right after it.
+            sonioxOpening?.second?.forEach { webSocket.send(it.toString()) }
             started = true
             flush(webSocket)
             Thread {

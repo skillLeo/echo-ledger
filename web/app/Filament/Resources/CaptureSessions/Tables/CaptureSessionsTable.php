@@ -770,7 +770,8 @@ final class CaptureSessionsTable
             // Since U19 the snippet is in the view the recording opens in once made: the views' state and the start of
             // each view (a few hundred characters, never every line), read by TranscriptViews::rowPreview.
             ->selectRaw("CASE WHEN JSON_VALID(meta) THEN JSON_EXTRACT(meta, '$.views.status') END AS views_status_head")
-            ->selectRaw("CASE WHEN JSON_VALID(meta) THEN JSON_EXTRACT(meta, '$.views.made_at') END AS views_made_at_head");
+            ->selectRaw("CASE WHEN JSON_VALID(meta) THEN JSON_EXTRACT(meta, '$.views.made_at') END AS views_made_at_head")
+            ->selectRaw("CASE WHEN JSON_VALID(meta) THEN SUBSTR(JSON_EXTRACT(meta, '$.views.check'), 1, ".TranscriptViews::ROW_CHECK_CHARS.') END AS views_check_head');
         foreach (array_keys(TranscriptViews::VIEWS) as $view) {
             $final->selectRaw("CASE WHEN JSON_VALID(meta) THEN SUBSTR(JSON_EXTRACT(meta, '$.views.{$view}'), 1, ".TranscriptViews::ROW_HEAD_CHARS.") END AS views_{$view}_head");
         }

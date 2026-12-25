@@ -33,6 +33,7 @@ use App\Services\Sharing\Teammates;
 use App\Services\TranscriptEditor;
 use App\Services\TranscriptImprover;
 use App\Services\TranscriptStore;
+use App\Services\UnsavedCalls;
 use App\Services\Workspaces\PlanLimits;
 use App\Services\Workspaces\Workspaces;
 use App\Stt\Data\NormalizedTranscript;
@@ -57,6 +58,9 @@ use Throwable;
 
 final class SessionController extends Controller
 {
+    /** What a create may carry that a call read without saving never takes. */
+    private const NEVER_UNSAVED = ['artifacts', 'title', 'caller', 'client_id', 'markers', 'pauses', 'language_marks'];
+
     /** @return array<string, mixed> */
     public static function artifactRules(string $prefix = ''): array
     {
@@ -90,12 +94,16 @@ final class SessionController extends Controller
 
     /**
      * POST /api/sessions — idempotent on (device, client_ref). With `artifacts`: one-shot create (status `uploading`);
-     * without the key: open session (status `recording`, docs/API.md "Session lifecycle").
+     * without the key: open session (status `recording`, docs/API.md "Session lifecycle"). With `keep: "nothing"`: a call
+     * read without saving, which is no recording at all (App\Services\UnsavedCalls).
      */
-    public function store(Request $request, SessionLifecycle $lifecycle, SttManager $stt): JsonResponse
+    public function store(Request $request, SessionLifecycle $lifecycle, SttManager $stt, UnsavedCalls $unsaved): JsonResponse
     {
         /** @var Device $device */
         $device = $request->user();
+        if ($request->exists('keep')) {
+            return $this->openUnsaved($request, $device, $unsaved);
+        }
         $withArtifacts = $request->exists('artifacts');
         $this->normalizeArtifactsInput($request);
         $data = $request->validate([
@@ -123,6 +131,13 @@ final class SessionController extends Controller
         }
 
         $existing = CaptureSession::withTrashed()->where('device_id', $device->id)->where('client_ref', $data['client_ref'])->first();
+        // An upload of a call that was read without saving (an app that recovers after a crash, also long after the call
+        // has ended) is refused, never stored. Looked at after the recording: deleting one for good takes it away and leaves
+        // the mark in one step.
+        if ($unsaved->remembers($device, $data['client_ref'])) {
+            throw UnsavedCalls::refusal();
+        }
+
         if ($existing !== null) {
             // An app that lost the answer of an open session (or crashed) and now sends the one-shot create with the
             // same client_ref finishes that session. A tombstone is returned unchanged.
@@ -160,6 +175,23 @@ final class SessionController extends Controller
         }
 
         return $this->sessionCreatedResponse($session, $stt, 201);
+    }
+
+    /**
+     * POST /api/sessions with `keep: "nothing"`: opens a call whose captions run while nothing of it is saved. Whatever
+     * would say who or what the call was about is refused (422), so an app cannot send it by mistake.
+     */
+    private function openUnsaved(Request $request, Device $device, UnsavedCalls $unsaved): JsonResponse
+    {
+        $data = $request->validate([
+            'keep' => ['required', Rule::in(['nothing'])],
+            'client_ref' => ['required', 'string', 'max:64'],
+            'language' => ['nullable', 'string', 'max:16'],
+            ...array_fill_keys(self::NEVER_UNSAVED, ['prohibited']),
+        ]);
+        $call = $unsaved->open($device, $data);
+
+        return response()->json(['session' => $call->toApi(), 'recordings' => [], 'required_artifacts' => []], $call->wasRecentlyCreated ? 201 : 200);
     }
 
     /**
@@ -524,14 +556,22 @@ final class SessionController extends Controller
         return response()->noContent();
     }
 
-    /** DELETE /api/sessions/{id} — tombstone + immediate media erasure. */
-    public function destroy(Request $request, string $id): Response
+    /**
+     * DELETE /api/sessions/{id} — tombstone + immediate media erasure. A call read without saving ends here and is gone.
+     * With `forever=1` a recording still open (nothing of it saved yet) goes for good too, past Trash: the person chose
+     * to keep nothing after the call had started.
+     */
+    public function destroy(Request $request, string $id, UnsavedCalls $unsaved, SessionLifecycle $lifecycle): Response
     {
-        $session = $this->findSession($request, $id);
         /** @var Device $device */
         $device = $request->user();
+        $forever = (bool) ($request->validate(['forever' => ['sometimes', 'boolean']])['forever'] ?? false);
+        if ($unsaved->end($device, $id)) {
+            return response()->noContent();
+        }
+        $session = $forever ? $this->findSession($request, $id, true) : $this->findSession($request, $id);
         app(Workspaces::class)->assertCanDeleteSession($device->user, $session);
-        $session->delete();
+        $forever ? $lifecycle->forget($session) : $session->delete();
 
         return response()->noContent();
     }
@@ -699,12 +739,12 @@ final class SessionController extends Controller
         return $int === false ? null : $int;
     }
 
-    private function findSession(Request $request, string $id): CaptureSession
+    private function findSession(Request $request, string $id, bool $inTrashToo = false): CaptureSession
     {
         /** @var Device $device */
         $device = $request->user();
 
-        return CaptureSession::query()->where('workspace_id', $device->workspace_id)->where('user_id', $device->user_id)->findOrFail($id);
+        return CaptureSession::query()->when($inTrashToo, fn ($q) => $q->withTrashed())->where('workspace_id', $device->workspace_id)->where('user_id', $device->user_id)->findOrFail($id);
     }
 
     /**

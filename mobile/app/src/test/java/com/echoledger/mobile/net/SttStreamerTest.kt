@@ -18,6 +18,8 @@ import okhttp3.WebSocketListener
 import okio.ByteString
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -588,6 +590,9 @@ class SttStreamerTest {
 
     private fun soniox() = grant(protocol = SttCapacity.SONIOX, initMessages = listOf(sonioxConfig))
 
+    /** What Soniox hears first from [sonioxConfig]'s grant: the configuration without the key (MA-01). */
+    private val sonioxFrame = JsonObject(Json.parseToJsonElement(sonioxConfig).jsonObject - "api_key")
+
     private fun awaitEnd(): SttCapacity.End {
         val deadline = System.nanoTime() + 5_000_000_000L
         while (ends.isEmpty() && System.nanoTime() < deadline) Thread.sleep(10)
@@ -606,9 +611,27 @@ class SttStreamerTest {
         awaitFrames(2)
         sut.sendPcm(ByteArray(1_600) { 2 })
         awaitFrames(3)
-        assertEquals(Json.parseToJsonElement(sonioxConfig), Json.parseToJsonElement(received[0] as String))
+        assertEquals(sonioxFrame, Json.parseToJsonElement(received[0] as String))
         assertTrue(received.drop(1).all { it is ByteArray && it.size == 1_600 })
         assertEquals("no names to Soniox", 1, texts().size)
+        // An older server's grant: its key, taken out of the first message, goes with the connection (MA-01).
+        assertEquals("Bearer temp:" + "k".repeat(12), server.takeRequest().headers["Authorization"])
+        sut.stop()
+    }
+
+    @Test
+    fun `a Soniox grant of API 2_0_0-ck sends its key with the connection, the one way, and no frame carries it`() {
+        upgrade(null)
+        val grant = grant(protocol = SttCapacity.SONIOX_HEADER, initMessages = listOf(sonioxFrame.toString())).copy(apiKey = "snx_temp_x")
+        val sut = ending(grant)
+        sut.sendPcm(ByteArray(1_600) { 1 })
+        sut.start()
+        awaitFrames(2)
+        val opening = server.takeRequest()
+        assertEquals("Bearer snx_temp_x", opening.headers["Authorization"])
+        assertNull("not also in the protocols list", opening.headers["Sec-WebSocket-Protocol"])
+        assertEquals(sonioxFrame, Json.parseToJsonElement(received[0] as String))
+        assertFalse(texts().toString(), texts().any { it.contains("api_key") || it.contains("snx_temp_x") })
         sut.stop()
     }
 

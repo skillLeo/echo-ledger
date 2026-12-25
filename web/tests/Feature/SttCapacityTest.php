@@ -19,6 +19,7 @@ use App\Services\Workspaces\Workspaces;
 use App\Stt\Data\StreamingGrant;
 use App\Stt\Data\StreamingRequest;
 use App\Stt\SonioxFallback;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\Client\Request as ClientRequest;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
@@ -153,6 +154,45 @@ it('gives Soniox the same answer shape, with the key in the first frame and neve
     expect($keyRequests->all())->toBe(array_fill(0, 2, ['usage_type' => 'transcribe_websocket', 'expires_in_seconds' => 15, 'single_use' => true, 'max_session_duration_seconds' => 900]));
     // Soniox's starts never count against AssemblyAI's minute.
     expect(capacityCount())->toBe(4);
+});
+
+it('gives an app that sends the key with the connection a soniox_rt_header grant, its key beside the first frame (2.0.0-ck)', function () {
+    capacityFull();
+    $device = Device::factory()->create();
+    $response = capacityAsk($device, capacityCaptions($device, ['protocols' => ['soniox_rt_header', 'soniox_rt'], 'language' => 'ur']));
+
+    $response->assertOk()->assertJsonPath('provider', 'soniox');
+    foreach ($response->json('grants') as $grant) {
+        expect($grant['protocol'])->toBe('soniox_rt_header')->and($grant['api_key'])->toStartWith('temp:')
+            ->and($grant['init_messages'][0])->not->toHaveKey('api_key')->and($grant['init_messages'][0]['model'])->toBe('stt-rt-v5');
+    }
+    expect($response->json('grants.0.api_key'))->not->toBe($response->json('grants.1.api_key'))
+        ->and($response->getContent())->not->toContain('soniox_secret');
+});
+
+it('from Soniox\'s cutoff streams from Soniox only for an app that sends the key with the connection; any other waits its turn', function () {
+    config(['echoledger.soniox_key_in_message_until' => '2027-01-15T00:00:00Z']);
+    $inMessage = ['protocols' => ['soniox_rt']];
+    $onConnect = ['protocols' => ['soniox_rt_header', 'soniox_rt']];
+
+    // The last second before it: as before.
+    $this->travelTo(CarbonImmutable::parse('2027-01-14T23:59:59Z'));
+    capacityFull();
+    $older = Device::factory()->create();
+    capacityAsk($older, capacityCaptions($older, $inMessage))->assertOk()->assertJsonPath('provider', 'soniox')->assertJsonPath('grants.0.protocol', 'soniox_rt');
+
+    // From it: Soniox would refuse the key in the first message, so that app's start waits; no key is asked for it.
+    $this->travelTo(CarbonImmutable::parse('2027-01-15T00:00:00Z'));
+    capacityFull();
+    $asked = capacitySent('api.soniox.com');
+    $later = Device::factory()->create();
+    capacityAsk($later, capacityCaptions($later, $inMessage))->assertStatus(429)->assertJsonPath('code', 'streaming_busy');
+    expect(capacitySent('api.soniox.com'))->toBe($asked)
+        ->and(SonioxFallback::spokenBy(null, SonioxFallback::HINT))->toBeFalse()
+        ->and(SonioxFallback::spokenBy(['soniox_rt'], SonioxFallback::HINT))->toBeFalse();
+    $current = Device::factory()->create();
+    capacityAsk($current, capacityCaptions($current, $onConnect))->assertOk()->assertJsonPath('provider', 'soniox')
+        ->assertJsonPath('grants.0.protocol', 'soniox_rt_header');
 });
 
 it('moves a start AssemblyAI refused as busy to Soniox at once, and counts that start in its minute', function () {

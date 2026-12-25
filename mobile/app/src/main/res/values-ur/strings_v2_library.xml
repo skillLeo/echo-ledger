@@ -97,6 +97,11 @@
     <string name="v2_lib_select_group">%1$s منتخب کریں</string>
     <string name="v2_lib_titles">عنوانات</string>
     <string name="v2_lib_transcripts">ٹرانسکرپٹس</string>
+    <plurals name="v2_lib_n_matches">
+        <item quantity="one">%1$d نتیجہ</item>
+        <item quantity="other">%1$d نتائج</item>
+    </plurals>
+    <string name="v2_lib_play_from">%1$s سے چلائیں</string>
     <string name="v2_lib_ask_about">“%1$s” کے بارے میں پوچھیں</string>
     <string name="v2_lib_nothing_matches">کچھ نہیں ملا</string>
     <string name="v2_lib_nothing_matches_body">کوئی ریکارڈنگ ان فلٹرز پر پوری نہیں اترتی۔</string>

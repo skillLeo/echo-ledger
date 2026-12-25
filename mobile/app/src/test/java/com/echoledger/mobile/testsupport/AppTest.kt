@@ -111,6 +111,8 @@ abstract class AppTest {
             app.graph.scope.cancel()
             awaitAppIdle()
         }
+        // Each test makes a new test WorkManager; the last one's database is closed, not left open for the process.
+        runCatching { WorkManagerTestInitHelper.closeWorkDatabase() }
         closeSettingsDataStore()
         if (::server.isInitialized) server.close()
         TimeZone.setDefault(savedZone)

@@ -858,6 +858,7 @@ class ActionsJsonTest {
             R.string.v2_lists_important to emptyArray(),
             R.string.v2_lf_not_transcribed to emptyArray(),
             R.string.v2_fold_shared to emptyArray(),
+            R.string.v2_links_title to emptyArray(),
             R.string.v2_req_title to emptyArray(),
             R.string.v2_lf_new_view to emptyArray(),
             R.string.v2_lists_recolour to emptyArray(),

@@ -134,6 +134,10 @@ class AccountSheetShotsTest : ScreenTest() {
 
     private fun words(id: Int) = V2Testing.resources(language).getString(id)
 
+    /** Whether the phone knows person 8's picture is refused: a load then answers at once, without asking for it. */
+    private fun refusalKept(): Boolean =
+        runCatching { runBlocking { AvatarCache.of(app, origin).load("8", 5) { error("asked for again") } } }.isSuccess
+
     private fun shoot(look: Look, largest: Boolean = false): List<String> {
         server.on("GET", "/api/account", FakeServer.json(200, account(look)))
         scale = if (largest) LARGEST_TEXT else 1f
@@ -143,6 +147,9 @@ class AccountSheetShotsTest : ScreenTest() {
                 key(round) { EchoV2Shell(vm, v2, darkTheme = dark, classic = classic, onSwitchToClassic = {}, language = language) }
             }
         }
+        // The answer first: a page that closes with the request still out has not been refused yet, and its next opening
+        // rightly asks again.
+        if (look == Look.Broken) pumpUntil("the refusal") { refusalKept() }
         val drawn = mutableListOf<String>()
         for ((d, l) in if (largest) variants.filter { !it.first } else variants) {
             dark = d
@@ -165,7 +172,7 @@ class AccountSheetShotsTest : ScreenTest() {
                 Look.Photo -> pumpUntil("the picture") { initials() == 0 }
 
                 // The picture was asked for and refused: both keep the initials.
-                Look.Broken -> pumpUntil("the refusal") { server.requestsTo("GET", "/api/avatars/8/5").isNotEmpty() }
+                Look.Broken -> assertTrue("asked for", server.requestsTo("GET", "/api/avatars/8/5").isNotEmpty())
             }
             compose.waitForIdle()
             if (look == Look.Broken) assertEquals("initials, never a broken image", 2, initials())

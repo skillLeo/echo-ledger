@@ -5219,6 +5219,16 @@ html[lang='ur'] .el-auth-btn {
     color: var(--accent-text);
 }
 
+/* Nastaliq's letters rise out of the link's 20 px line: their own line and a wider row keep them as far from the button as
+   the English ones (BW-100). */
+html[lang='ur'] .fi-simple-main .fi-sc-actions > .fi-ac.fi-width-full {
+    row-gap: var(--space-4);
+}
+
+html[lang='ur'] .fi-simple-main .fi-sc-actions > .fi-ac.fi-width-full > .fi-link {
+    line-height: 28px;
+}
+
 /* Request messages (since 2.0.0-cc): the Submissions cards (livewire.submissions). The message keeps the editor's six
    colours and two sizes as the sender's page shows them (request.css), in the console's type scale. */
 .el-submissions { display: flex; flex-direction: column; gap: var(--space-4); }

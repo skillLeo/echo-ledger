@@ -342,7 +342,8 @@ Check: `curl -s https://<server>/.well-known/assetlinks.json` returns JSON namin
    php artisan migrate:status | grep -c Pending
    ```
 3. `php artisan migrate --force && php artisan optimize:clear && php artisan optimize`. The count is 0 after it.
-4. `bash deploy/check-php.sh --php <CLI PHP> --url https://<console host>` (both PHPs; see Requirements).
+4. `bash <release folder>/check-php.sh --php <CLI PHP> --url https://<console host>` in the app folder (both PHPs; the
+   script is in the repository's `deploy/`, copied to the server with the release; see Requirements).
 
 **Going back:** while the new code is still there, undo exactly the number you wrote down, with
 `php artisan migrate:rollback --step=<the number> --force`. If a migration failed, undo only the ones that ran: the

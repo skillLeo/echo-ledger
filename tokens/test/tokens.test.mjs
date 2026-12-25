@@ -19,8 +19,8 @@ const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m);
 for (const theme of ['light', 'dark']) {
   const r = json(`semantic/${theme}.json`).role;
   const v = (g, k) => hex(r[g][k].$value);
-  test(`${theme}: every text role reaches 4.5:1 on canvas, surface, subtle and the side panels`, () => {
-    for (const bg of ['canvas', 'surface', 'subtle', 'panel']) {
+  test(`${theme}: every text role reaches 4.5:1 on canvas, surface, subtle, the side panels and the call window`, () => {
+    for (const bg of ['canvas', 'surface', 'subtle', 'panel', 'call', 'call-raised']) {
       for (const [g, k] of [['text', 'primary'], ['text', 'secondary'], ['accent', 'text'], ['danger', 'default'], ['success', 'default'], ['warning', 'default']]) {
         assert.ok(ratio(v(g, k), v('bg', bg)) >= 4.5, `${g}.${k} on bg.${bg}: ${ratio(v(g, k), v('bg', bg)).toFixed(2)}`);
       }
@@ -80,7 +80,7 @@ for (const theme of ['light', 'dark']) {
       const ch = (i) => Math.round(parseInt(top.slice(i, i + 2), 16) * a + parseInt(base.slice(i, i + 2), 16) * (1 - a)).toString(16).padStart(2, '0');
       return `#${ch(1)}${ch(3)}${ch(5)}`;
     };
-    const bgs = ['canvas', 'surface', 'subtle', 'panel'].map((k) => v('bg', k));
+    const bgs = ['canvas', 'surface', 'subtle', 'panel', 'call', 'call-raised'].map((k) => v('bg', k));
     for (const k of ['me', 'them']) {
       for (const bg of bgs) assert.ok(ratio(col(r.speaker[k].$value), bg) >= 4.5, `speaker.${k} on ${bg}: ${ratio(col(r.speaker[k].$value), bg).toFixed(2)}`);
     }
@@ -132,7 +132,7 @@ for (const theme of ['light', 'dark']) {
     assert.ok(hue < 230 || hue > 300, `accent hue ${hue}`);
   });
   test(`${theme}: the line around inputs and unfilled buttons is at least as strong as the row line on every background`, () => {
-    for (const bg of ['canvas', 'surface', 'subtle', 'panel']) {
+    for (const bg of ['canvas', 'surface', 'subtle', 'panel', 'call', 'call-raised']) {
       const control = ratio(v('border', 'control'), v('bg', bg));
       const row = ratio(v('border', 'default'), v('bg', bg));
       assert.ok(control >= row, `border.control ${control.toFixed(2)} < border.default ${row.toFixed(2)} on bg.${bg}`);
@@ -212,4 +212,12 @@ test('the desktop rail breakpoint is the same width in tokens, lib/shell.ts and 
   const sidebarRule = css.match(/@media \(width < (\d+px)\) \{\s*\.el-sidebar \{/);
   assert.ok(sidebarRule, 'the v2 sidebar media query');
   assert.equal(sidebarRule[1], rail);
+});
+
+test('the red wave is drawn in the red of its theme, in light, dark by the system and dark by choice', async () => {
+  const desktop = (await render())[OUTPUTS.desktop];
+  const reds = [...desktop.matchAll(/--el-role-danger-default: #([0-9A-F]{6});/gi)].map((m) => m[1]);
+  const waves = [...desktop.matchAll(/--el-call-mark-wave-picture: url\("[^"]*stroke='%23([0-9A-F]{6})'/gi)].map((m) => m[1]);
+  assert.equal(waves.length, 3);
+  assert.deepEqual(waves, reds);
 });

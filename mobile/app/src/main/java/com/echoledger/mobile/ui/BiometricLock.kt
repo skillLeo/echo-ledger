@@ -6,8 +6,11 @@ import android.app.KeyguardManager
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
+import android.os.SystemClock
+import android.view.MotionEvent
 import android.view.Window
 import android.view.WindowManager
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
@@ -52,6 +55,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import com.echoledger.mobile.R
+import com.echoledger.mobile.notify.AppWords
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -214,6 +218,30 @@ private fun Window.refreshSecure() {
  */
 fun Window.refuseObscuredTouches() {
     decorView.filterTouchesWhenObscured = true
+}
+
+/**
+ * Says why a tap did nothing: it came through another app's window (a screen filter, a bubble), so the screen dropped it
+ * ([refuseObscuredTouches]). Each screen shows it every touch first (Activity.dispatchTouchEvent comes before the
+ * window's own check). At most once in [EVERY_MS], whichever screen it was.
+ */
+internal object DroppedTapNotice {
+    const val EVERY_MS = 60_000L
+    private var saidAt: Long? = null
+
+    fun onTouch(context: Context, event: MotionEvent) {
+        if (event.actionMasked != MotionEvent.ACTION_DOWN) return
+        if ((event.flags and MotionEvent.FLAG_WINDOW_IS_OBSCURED) == 0) return
+        val now = SystemClock.elapsedRealtime()
+        if (saidAt?.let { now - it < EVERY_MS } == true) return
+        saidAt = now
+        Toast.makeText(context, AppWords.resources(context).getString(R.string.v2_tap_covered), Toast.LENGTH_LONG).show()
+    }
+
+    /** For tests: as if nothing was said yet. */
+    fun reset() {
+        saidAt = null
+    }
 }
 
 /**

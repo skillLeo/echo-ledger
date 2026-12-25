@@ -19,6 +19,7 @@ use App\Services\Usage\StreamingGrants;
 use App\Services\Usage\SttGrants;
 use App\Services\Workspaces\PlanLimits;
 use App\Services\Workspaces\Workspaces;
+use App\Stt\SonioxKey;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Http\JsonResponse;
@@ -41,6 +42,10 @@ use Illuminate\Validation\Rule;
  * plus 5 minutes (EXPIRES_IN_SECONDS at most), no key is given while too many of the person's live sessions have no
  * usage report yet (429 live_sessions_open with Retry-After), and a key no report came under is charged at its
  * lifetime once it ran out.
+ *
+ * Since 2.0.0-ck (MA-01): an app that sends the key with the connection (Authorization: Bearer) lists
+ * `protocols: ["soniox_rt_header"]`. From Soniox's cutoff (App\Stt\SonioxKey, 15 Jan 2027) Soniox refuses a key sent
+ * only in the first message, so an app that does not list it gets `403 app_update_required` instead of a key.
  */
 final class LiveTranslateTokenController extends Controller
 {
@@ -54,6 +59,9 @@ final class LiveTranslateTokenController extends Controller
     public const NEEDS_KEY = 'Live Translate needs a Soniox key. Add it in API Credentials, then try again.';
 
     public const WEBSOCKET_URL = 'wss://stt-rt.soniox.com/transcribe-websocket';
+
+    /** What an app before 2.0.0-ck is told from Soniox's cutoff (MA-01). No "key" or "credit": older phones read those. */
+    public const NEEDS_UPDATE = 'Live Translate needs the latest version of the app.';
 
     private const TEMPORARY_KEY_URL = 'https://api.soniox.com/v1/auth/temporary-api-key';
 
@@ -69,10 +77,20 @@ final class LiveTranslateTokenController extends Controller
             'continue_over_budget' => ['sometimes', 'boolean'],
             // Since 2.0.0-bx: the app reports every key it is given (SttTokenController's `reports_all`).
             'reports_all' => ['sometimes', 'boolean'],
+            // Since 2.0.0-ck: `soniox_rt_header`, the app sends the key with the connection (App\Stt\SonioxKey).
+            'protocols' => ['nullable', 'array', 'max:8'],
+            'protocols.*' => ['string', 'max:32'],
         ]);
         app(PlanLimits::class)->assertFeature($device->workspace_id, 'live_translate', $device->user_id);
         // Since 2.0.0-bv: the admin's off switch (AiOff), `403 turned_off`.
         AiOff::refuse(AiOff::LIVE_TRANSLATE);
+        // MA-01: from the cutoff Soniox refuses a key sent only in the first message, as every app before 2.0.0-ck sends
+        // it. Such an app is told to update (after the plan and the off switch, so updating is what it needs), instead
+        // of a key Soniox would refuse. 403, not Live Assist's 426: the phones out there stop on a 403 and show the
+        // words, and would ask again without end on any other status.
+        if (! SonioxKey::sentWithConnection($data['protocols'] ?? null) && ! SonioxKey::inMessageWorks()) {
+            throw new ApiError(403, 'app_update_required', __(self::NEEDS_UPDATE));
+        }
         // Since 2.0.0-cb: the server's AI stop (AiPause), as the other AI features, now that the server's US$ limit counts
         // Live Translate; the limit itself with what is on its way (as live captions stop); and nothing left before AI
         // stops at once what is on its way is counted. Its own code and status, so the phones out there stop and say the
