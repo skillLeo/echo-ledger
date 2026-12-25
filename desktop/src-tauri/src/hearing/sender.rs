@@ -10,7 +10,7 @@
 //!   ([`SoundEvent::Paused`]), and once more when the checks caught up ([`SoundEvent::Back`]). It comes back by itself for
 //!   as long as the call runs.
 //! - A connection can die without a word (another network, sleep): a ping every 5 seconds, and 12 seconds without any
-//!   sign of the relay end it.
+//!   sign of the relay end it. The ping goes before whatever waits, so a line that is always busy is never taken for dead.
 //!
 //! The recorder only ever puts a piece into a queue of fixed length, without waiting. Everything that can take time is
 //! here. No sound, no word and no address is ever logged.
@@ -44,8 +44,6 @@ const CAUGHT_UP_MS: u64 = 1_000;
 /// The relay's own close code for a call: it is over there (it ended, calls were switched off, or it made room for
 /// another one), and a new connection is not wanted.
 const CALL_OVER: u16 = 4410;
-/// How long the last sound and the goodbye may take once the call is over.
-const GOODBYE: Duration = Duration::from_secs(1);
 /// How often a call that the server doesn't know yet is looked at again. That asks nobody but this app.
 const NOT_YET: Duration = Duration::from_secs(1);
 
@@ -110,6 +108,8 @@ pub struct Policy {
     pub ping_every: Duration,
     /// Without any sign of the relay for this long the connection is dead.
     pub lost_after: Duration,
+    /// How long the last sound and the goodbye may take once the call is over.
+    pub goodbye: Duration,
 }
 
 impl Default for Policy {
@@ -120,6 +120,7 @@ impl Default for Policy {
             format: Format::Opus,
             ping_every: Duration::from_secs(5),
             lost_after: Duration::from_secs(12),
+            goodbye: Duration::from_secs(1),
         }
     }
 }
@@ -146,10 +147,20 @@ pub struct Counts {
 
 type OnEvent = Arc<dyn Fn(SoundEvent) + Send + Sync>;
 
+/// Whether the app ended it, and how.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum End {
+    NotYet,
+    /// What waits goes first.
+    AfterTheRest,
+    /// What waits is thrown away.
+    AtOnce,
+}
+
 /// The app's side of it. Dropping it ends the task.
 pub struct Sender {
     pieces: CheckSink,
-    stop: watch::Sender<bool>,
+    stop: watch::Sender<End>,
     counts: Arc<Mutex<Counts>>,
 }
 
@@ -165,14 +176,25 @@ impl Sender {
 
     /// Sends what is still here and closes the connection (1000: the call is over).
     pub fn stop(&self) {
-        let _ = self.stop.send(true);
+        self.stop.send_if_modified(|end| {
+            let first = *end == End::NotYet;
+            if first {
+                *end = End::AfterTheRest;
+            }
+            first
+        });
+    }
+
+    /// Closes it at once: from here on nothing goes but the goodbye.
+    pub fn leave(&self) {
+        self.stop.send_replace(End::AtOnce);
     }
 }
 
 /// Starts it, within the async runtime.
 pub fn spawn(tickets: Tickets, talk: Arc<dyn Talk>, policy: Policy, on_event: OnEvent) -> Sender {
     let (pieces, waiting) = mpsc::channel(QUEUE);
-    let (stop, stopped) = watch::channel(false);
+    let (stop, stopped) = watch::channel(End::NotYet);
     let counts = Arc::new(Mutex::new(Counts::default()));
     let lines = [Line::new(Side::Me, policy.format), Line::new(Side::Them, policy.format)];
     let last = [Instant::now(); 2];
@@ -188,7 +210,7 @@ struct Task {
     talk: Arc<dyn Talk>,
     policy: Policy,
     pieces: mpsc::Receiver<Piece>,
-    stop: watch::Receiver<bool>,
+    stop: watch::Receiver<End>,
     on_event: OnEvent,
     counts: Arc<Mutex<Counts>>,
     lines: [Line; 2],
@@ -221,7 +243,7 @@ struct Kind {
 impl Task {
     async fn run(mut self) {
         let reason = self.carry().await;
-        let by_app = self.stop.has_changed().is_err() || *self.stop.borrow();
+        let by_app = self.stop.has_changed().is_err() || *self.stop.borrow() != End::NotYet;
         if !by_app && !self.paused {
             (self.on_event)(SoundEvent::Paused);
         }
@@ -403,8 +425,9 @@ impl Task {
         let served = self.exchange(&mut stream, &out).await;
         // Over for good: a relay that only loses the connection would keep the sound for an app that may come back.
         if !matches!(served, Served::Lost { .. }) {
-            let _ = tokio::time::timeout(GOODBYE, async {
-                if matches!(served, Served::Stopped) {
+            let rest = matches!(served, Served::Stopped) && *self.stop.borrow() != End::AtOnce;
+            let _ = tokio::time::timeout(self.policy.goodbye, async {
+                if rest {
                     self.last_words(&out).await;
                 }
                 let _ = out.send(Message::Close(Some(CloseFrame { code: CloseCode::Normal, reason: "".into() }))).await;
@@ -425,7 +448,7 @@ impl Task {
         let mut ping = tokio::time::interval_at(opened + self.policy.ping_every, self.policy.ping_every);
         ping.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let mut ticket_at = opened + self.ticket_in();
-        let mut ticket = None;
+        let (mut ticket, mut ping_due) = (None, false);
         let talk = self.talk.clone();
         loop {
             let turn = self.turn(false);
@@ -452,10 +475,7 @@ impl Task {
                     }
                 }
                 () = sleep_until(dead_at) => return LOST,
-                _ = ping.tick() => {
-                    // Not while a message still waits to be written: that relay is slow or gone, and `dead_at` decides.
-                    let _ = out.try_send(Message::Ping(Vec::new().into()));
-                }
+                _ = ping.tick(), if !ping_due => ping_due = true,
                 piece = self.pieces.recv() => match piece {
                     Some(piece) => self.take_in(piece),
                     None => return Served::Stopped,
@@ -473,9 +493,12 @@ impl Task {
                         Err(NoTicket::NotYet | NoTicket::Later) => Instant::now() + self.policy.connection.refresh_retry,
                     };
                 }
-                slot = out.reserve(), if turn.is_some() => {
+                slot = out.reserve(), if ping_due || turn.is_some() => {
                     let Ok(slot) = slot else { return LOST };
-                    if let Some(message) = turn.and_then(|turn| self.message(turn, false)) {
+                    if ping_due {
+                        ping_due = false;
+                        slot.send(Message::Ping(Vec::new().into()));
+                    } else if let Some(message) = turn.and_then(|turn| self.message(turn, false)) {
                         slot.send(message);
                     }
                 }

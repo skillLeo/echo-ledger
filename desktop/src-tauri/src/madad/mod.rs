@@ -109,6 +109,15 @@ pub fn app_ends() {
     }
 }
 
+/// A sign-in ends: the person signs out, or somebody signs in. The ticket of a call that runs belongs to it, so the second
+/// hearing of that call is over at once. Its recording and its captions go on.
+pub fn sign_in_ends() {
+    let calls = runs().as_ref().map(|runs| runs.calls.clone());
+    if let Some(calls) = calls {
+        calls.end_all();
+    }
+}
+
 /// Ear 1's words go to the worker for as long as both are there.
 pub async fn pass_on(mut heard: UnboundedReceiver<Told>, door: Door) {
     while let Some(told) = heard.recv().await {

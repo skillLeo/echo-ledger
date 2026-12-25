@@ -53,6 +53,8 @@ enum Does {
     Away,
     /// Says `ready` and then never reads again.
     Sleeps,
+    /// Reads everything, one message in 2 ms.
+    Plods,
     /// Goes without a word after this many messages.
     Dies(usize),
     /// Closes with this code after this many messages.
@@ -144,6 +146,7 @@ async fn serve(tcp: tokio::net::TcpStream, does: Does, got: Arc<Mutex<Got>>) {
             _ => {}
         }
         match does {
+            Does::Plods => tokio::time::sleep(Duration::from_millis(2)).await,
             Does::Dies(after) if taken == after => return,
             Does::Closes(after, code) if taken == after => {
                 let _ = ws.send(Message::Close(Some(CloseFrame { code: code.into(), reason: "".into() }))).await;
@@ -403,6 +406,55 @@ async fn a_relay_that_never_reads_is_told_and_left() {
     until("a second connection with sound", || relay.got.lock().unwrap().raw > 0).await;
     assert_eq!(relay.got.lock().unwrap().tickets.len(), 2);
     assert!(!events.lock().unwrap().iter().any(|event| matches!(event, SoundEvent::Ended(_))));
+}
+
+/// Always has more to say.
+#[derive(Default)]
+struct Endless(Notify);
+
+impl Talk for Endless {
+    fn sound(&self) -> Sound {
+        Sound::Waits
+    }
+    fn next(&self) -> Next {
+        Next::Text
+    }
+    fn take(&self) -> Option<String> {
+        Some("x".repeat(32 * 1024))
+    }
+    fn news(&self) -> &Notify {
+        &self.0
+    }
+    fn ready(&self, _: &str) {}
+    fn heard(&self, _: &str) {}
+    fn ticket(&self, _: &str) {}
+    fn lost(&self) {}
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_line_that_is_always_busy_is_not_taken_for_a_dead_one() {
+    let relay = Relay::start(vec![Does::Plods]).await;
+    let policy = Policy { ping_every: Duration::from_millis(100), lost_after: Duration::from_millis(1_500), ..quick() };
+    let (_sender, events) = sender_with(relay.tickets(), Arc::<Endless>::default(), policy);
+    until("the first texts", || !relay.got.lock().unwrap().all.is_empty()).await;
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    let got = relay.got.lock().unwrap();
+    assert_eq!((got.tickets.len(), got.all.iter().filter(|one| one.is_some()).count() > 500), (1, true), "one connection, and it was busy all the time");
+    assert!(events.lock().unwrap().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn left_at_once_nothing_goes_any_more_but_the_goodbye() {
+    let relay = Relay::start(vec![Does::Listens]).await;
+    // With everything that waits it would take as long as this: there is always more.
+    let policy = Policy { goodbye: Duration::from_secs(30), ..quick() };
+    let (sender, events) = sender_with(relay.tickets(), Arc::<Endless>::default(), policy);
+    until("the first texts", || !relay.got.lock().unwrap().all.is_empty()).await;
+    let since = Instant::now();
+    sender.leave();
+    until("the goodbye", || relay.got.lock().unwrap().closed == Some(1_000)).await;
+    until("the end", || *events.lock().unwrap() == [SoundEvent::Ended(EndReason::Closed)]).await;
+    assert!(since.elapsed() < Duration::from_secs(15));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
