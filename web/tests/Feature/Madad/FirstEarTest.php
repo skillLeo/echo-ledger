@@ -359,6 +359,8 @@ describe('how many at the same time', function (): void {
         }
         ear1Ask($this->device, ear1Call($this->device))->assertStatus(503)->assertJsonPath('code', 'translation_unavailable');
         expect(config('madad.MA-06a.open_streams'))->toBe(4);
+        // Two streams each: half of the 100 that Soniox opens in a minute.
+        expect(2 * config('madad.MA-06a.starts_per_minute.site'))->toBe(50);
     });
 
     it('has room for five calls when the engine\'s ten streams are all for it, and for the next one when a call has ended', function (Closure $ends): void {

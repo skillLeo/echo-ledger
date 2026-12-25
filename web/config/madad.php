@@ -92,7 +92,9 @@ return [
     // The live streams of a translated call (App\Services\Madad\FirstEar). One start of a call is two streams, one for
     // each side.
     'MA-06a' => [
-        'starts_per_minute' => ['device' => 4, 'user' => 6, 'workspace' => 20, 'site' => 40],
+        // Everybody together: 50 streams, half of what Soniox opens in a minute for an account. The other half is for calls that
+        // connect again and for the captions of the launch.
+        'starts_per_minute' => ['device' => 4, 'user' => 6, 'workspace' => 20, 'site' => 25],
         // Open at the same time, for everybody together: two calls. Under half of what Soniox gives an account (10, `limits`
         // in MA-14a), as Live Translate and the captions of a busy minute take theirs from the same 10, uncounted here. It
         // goes up with that number, never alone.

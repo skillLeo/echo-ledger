@@ -332,7 +332,7 @@ When captions are switched off for this server, `provider` is `null`, `mode` is 
 After `503` ask `POST /api/stt/token` at once and show captions without a translation. `Retry-After` (also
 `retry_after_ms`) says when to ask here again. A call never waits for its translation.
 
-One device starts at most 4 calls a minute, one person 6, one workspace 20 and everybody together 40. At most 4 streams are
+One device starts at most 4 calls a minute, one person 6, one workspace 20 and everybody together 25. At most 4 streams are
 open at the same time, which is 2 calls (`open_streams` in `config/madad.php`): under half of the 10 the engine gives us, as
 Live Translate and the captions of a busy minute need theirs from the same 10. A person has one translated call at a time.
 In that call each side may have one new stream beside its old one, also when all places are taken. The old one counts until
