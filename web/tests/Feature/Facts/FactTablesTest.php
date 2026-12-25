@@ -65,6 +65,8 @@ describe('only adds', function () {
         [$this->device, $token] = $this->enroll(platform: 'android');
         $this->asToken($token);
         $migration = factsMigration();
+        // A column that came later, on the same table: it goes with the table and comes behind it.
+        $parts = require database_path('migrations/2027_03_12_000001_a_long_call_remembers_its_part.php');
         $migration->down();
         expect(Schema::hasTable('client_facts'))->toBeFalse()->and(Schema::hasColumn('clients', 'kind'))->toBeFalse();
 
@@ -86,6 +88,7 @@ describe('only adds', function () {
             ->and($before['/api/library'][0])->toBe(200);
 
         $migration->up();
+        $parts->up();
         expect(factsAnswers($this, $urls))->toBe($before);
 
         factsFill($w);
@@ -96,6 +99,7 @@ describe('only adds', function () {
             ->and(Schema::hasTable('client_topics'))->toBeFalse()
             ->and(Schema::hasTable('client_rules'))->toBeFalse();
         $migration->up();
+        $parts->up();
     });
 });
 
