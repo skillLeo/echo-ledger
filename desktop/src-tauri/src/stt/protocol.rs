@@ -413,6 +413,8 @@ struct Piece {
     fixed: bool,
     /// Words of the line heard before it (a translation's).
     after: usize,
+    /// It was said in the reader's language already: no translation of it comes.
+    stays: bool,
 }
 
 impl Piece {
@@ -431,6 +433,7 @@ impl Piece {
             },
             fixed: token.get("is_final").and_then(Value::as_bool).unwrap_or(false),
             after,
+            stays: name("translation_status").as_deref() == Some("none"),
         }
     }
 }
@@ -494,11 +497,20 @@ pub const TRANSLATION_WAIT: Duration = Duration::from_millis(1_500);
 const TRANSLATION_LATEST: Duration = Duration::from_millis(3_000);
 
 /// The words of `pieces`, one space between them.
-fn text_of(pieces: &[Piece]) -> String {
-    whole_words(pieces.iter(), true).0.iter().map(|(word, _)| word.text.as_str()).collect::<Vec<_>>().join(" ")
+fn text_of<'a>(pieces: impl IntoIterator<Item = &'a Piece>) -> String {
+    whole_words(pieces.into_iter(), true).0.iter().map(|(word, _)| word.text.as_str()).collect::<Vec<_>>().join(" ")
 }
 
-/// The translation of one line as its tokens come: what is settled, and this reply's changing rest.
+/// Whether `translation` holds all of these words once more: "The remaining 39,000" before "We'll pay the remaining 39,000".
+fn says_again(words: &str, translation: &str) -> bool {
+    let bare = |word: &str| word.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase();
+    let there: Vec<String> = translation.split_whitespace().map(bare).collect();
+    words.split_whitespace().map(bare).all(|word| word.is_empty() || there.contains(&word))
+}
+
+/// The line as its reader gets it, as its tokens come: what is translated, and between it the words that were said in the
+/// reader's language already, for which the engine sends no translation ("Shipment today" آئے گی: "Shipment today will
+/// arrive"). First what is settled, then this reply's changing rest.
 #[derive(Default)]
 struct Translating {
     fixed: Vec<Piece>,
@@ -510,9 +522,57 @@ impl Translating {
         if piece.fixed { self.fixed.push(piece) } else { self.moving.push(piece) }
     }
 
+    fn is_begun(&self) -> bool {
+        self.fixed.iter().any(|piece| !piece.stays)
+    }
+
+    fn still_moves(&self) -> bool {
+        self.moving.iter().any(|piece| !piece.stays)
+    }
+
+    /// What the engine translated, alone: the settled part.
+    fn translated(&self) -> String {
+        text_of(self.fixed.iter().filter(|piece| !piece.stays))
+    }
+
     fn so_far(&self, whole: bool) -> HeardTranslation {
-        let (words, fixed) = whole_words(self.fixed.iter().chain(&self.moving), whole);
-        HeardTranslation { words: words.into_iter().map(|(word, after)| TranslatedWord { text: word.text, after }).collect(), fixed, text: text_of(&self.fixed), whole }
+        let mut told = HeardTranslation { whole, ..HeardTranslation::default() };
+        let pieces: Vec<&Piece> = self.fixed.iter().chain(&self.moving).collect();
+        // A line in the reader's own language has no translation, nor has one whose translation has yet to come.
+        if pieces.iter().all(|piece| piece.stays) {
+            return told;
+        }
+        let runs: Vec<&[&Piece]> = pieces.chunk_by(|a, b| a.stays == b.stays).collect();
+        let (mut settled, mut text) = (true, String::new());
+        // What still changes behind a run can go again, and then the run goes on.
+        let is_over = |at: usize| whole || runs.get(at + 1).is_some_and(|next| next[0].fixed);
+        for (at, run) in runs.iter().enumerate() {
+            if run[0].stays {
+                // Now and then the engine says these words once more in the sentence it translates next. Then that is enough.
+                let (next, ready) = runs.get(at + 1).map_or_else(Default::default, |next| whole_words(next.iter().copied(), is_over(at + 1)));
+                let next: Vec<&str> = next.iter().map(|(word, _)| word.text.as_str()).collect();
+                let sentence = next.iter().position(|word| ends_a_sentence(word)).map(|last| last + 1);
+                if says_again(&text_of(run.iter().copied()), &next[..sentence.unwrap_or(next.len())].join(" ")) {
+                    continue;
+                }
+                settled &= is_over(at + 1) || sentence.is_some_and(|words| words <= ready);
+            }
+            let (words, fixed) = whole_words(run.iter().copied(), is_over(at));
+            if settled {
+                told.fixed += fixed;
+                settled = fixed == words.len();
+            }
+            told.words.extend(words.into_iter().map(|(word, after)| TranslatedWord { text: word.text, after }));
+            let ready = text_of(run.iter().copied().filter(|piece| piece.fixed));
+            if !text.is_empty() && !ready.is_empty() {
+                text.push(' ');
+            }
+            text.push_str(&ready);
+        }
+        if self.is_begun() {
+            told.text = text;
+        }
+        told
     }
 }
 
@@ -538,7 +598,7 @@ impl Moment {
 /// A closed line whose translation may still come.
 struct Owed {
     n: u64,
-    /// The line's words.
+    /// Those of the line's words that need a translation.
     said: String,
     closed_at: Moment,
     ours: Translating,
@@ -550,7 +610,7 @@ struct Owed {
 impl Owed {
     /// Whether a translation that comes now, while the next line speaks, is still this line's.
     fn waits(&self, now: Moment) -> bool {
-        let limit = if self.ours.fixed.is_empty() { TRANSLATION_LATEST } else { TRANSLATION_WAIT };
+        let limit = if self.ours.is_begun() { TRANSLATION_WAIT } else { TRANSLATION_LATEST };
         !self.whole && now.since(self.closed_at) < limit
     }
 }
@@ -641,8 +701,21 @@ impl LineWords {
             self.translates = true;
             self.wanted |= status == "original";
         }
-        let piece = Piece::new(token, text, 0);
-        if piece.fixed { self.fixed.push(piece) } else { self.moving.push(piece) }
+        let mut piece = Piece::new(token, text, 0);
+        // A mark alone belongs to the word before it.
+        if piece.stays && !text.contains(char::is_alphanumeric) {
+            piece.stays = self.fixed.iter().chain(&self.moving).next_back().is_some_and(|before| before.stays);
+        }
+        if piece.fixed { self.fixed.push(piece.clone()) } else { self.moving.push(piece.clone()) }
+        if piece.stays {
+            piece.after = whole_words(self.fixed.iter().chain(&self.moving), true).0.len();
+            self.ours.push(piece);
+        }
+    }
+
+    /// The settled words that need a translation.
+    fn asked(&self) -> String {
+        text_of(self.fixed.iter().filter(|piece| !piece.stays))
     }
 
     /// A piece of a translation, to the line it translates. Soniox sends it after the words it translates, sometimes only
@@ -661,7 +734,7 @@ impl LineWords {
                 }
                 let line = &mut self.owed[at];
                 line.ours.push(Piece::new(token, text, usize::MAX));
-                line.whole = line.ours.moving.is_empty() && translates_all(&line.said, &text_of(&line.ours.fixed));
+                line.whole = !line.ours.still_moves() && translates_all(&line.said, &line.ours.translated());
             }
             None => {
                 let after = whole_words(self.fixed.iter().chain(&self.moving), true).0.len();
@@ -688,7 +761,7 @@ impl LineWords {
     }
 
     fn translation_is_whole(&self) -> bool {
-        !self.wanted || (self.ours.moving.is_empty() && translates_all(&text_of(&self.fixed), &text_of(&self.ours.fixed)))
+        !self.wanted || (!self.ours.still_moves() && translates_all(&self.asked(), &self.ours.translated()))
     }
 
     /// The line is closed: all of it (none when it never had a word), and the next one starts. What still changed goes:
@@ -696,8 +769,9 @@ impl LineWords {
     fn close(&mut self, captioned: bool, now: Moment) -> Option<HeardLine> {
         let spoke = !self.told.words.is_empty() || !self.fixed.is_empty();
         self.moving.clear();
+        self.ours.moving.retain(|piece| !piece.stays);
         let line = HeardLine { captioned, ..self.line(true) };
-        let (said, whole) = (text_of(&self.fixed), self.translation_is_whole());
+        let (said, whole) = (self.asked(), self.translation_is_whole());
         let ours = std::mem::take(&mut self.ours);
         (self.fixed, self.wanted, self.told) = (Vec::new(), false, HeardLine::default());
         if !spoke {
