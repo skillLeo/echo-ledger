@@ -153,7 +153,7 @@ fn words_without_times_are_cut_by_their_length_and_marks_alone_and_2000_units_ar
     assert_eq!(lines.join(" "), sentences);
     assert!(lines.len() > 3 && lines.iter().all(|line| line.ends_with('.') && line.len() <= 220), "{lines:?}");
     // One number, longer than any line may be: only the hard limit cuts it.
-    let endless = bare(&"7 ".repeat(1_500).trim_end().to_string());
+    let endless = bare("7 ".repeat(1_500).trim_end());
     let at = cut(&endless, endless.len(), true, Some("en"), None).expect("the hard limit");
     assert!((900..=1_000).contains(&at), "{at}");
 }

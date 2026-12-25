@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use madad_ear::protocol as ear;
 use serde_json::Value;
 
-pub use madad_ear::protocol::{HeardLine, HeardTranslation, HeardWord, SttEvent, TranslatedWord, TurnWords, parse_assemblyai, parse_elevenlabs, soniox_error};
+pub use madad_ear::protocol::{HeardLine, HeardTranslation, HeardWord, SttEvent, TranslatedWord, TurnWords, ends_a_sentence, parse_assemblyai, parse_elevenlabs, soniox_error};
 
 use super::ear_clock::EarClock;
 
