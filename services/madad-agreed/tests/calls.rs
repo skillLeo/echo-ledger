@@ -1,0 +1,562 @@
+//! Files, topics, two calls at once, odd input, the table of states and the time one step takes.
+
+mod common;
+
+use std::time::{Duration, Instant};
+
+use common::{Call, WELL, call_state, from, line, text_value, topic};
+use madad_agreed::{Deals, Event, FilePoint, News, Now, Out, Said, by_hand, next, said_by};
+use madad_record::record::*;
+use serde_json::{Value, json};
+
+const PRICE: &str = "The website is 5,000 riyals.";
+const YES: &str = "Yes, that works.";
+
+fn said(line_id: &str, topic: Topic, value: Worth) -> News {
+    let side = if line_id.starts_with("me") {
+        Side::Me
+    } else {
+        Side::Them
+    };
+    News::Said(Said {
+        line_id: line_id.to_string(),
+        fact_id: None,
+        side,
+        speaker: None,
+        topic,
+        value,
+        asked: false,
+    })
+}
+
+fn riyals(value: u32) -> Worth {
+    from(json!({"kind": "amount", "value": value, "unit": "SAR"}))
+}
+
+fn named(id: &str, en: &str) -> Topic {
+    from(json!({"id": id, "names": {"en": en, "ar": "", "ur": ""}}))
+}
+
+fn agree(call: &mut Call) {
+    call.read_out(PRICE);
+    call.them(YES);
+    assert!(call.state_now() == AgreedState::Agreed && call.deal("t-website") == Some(5_000.0));
+}
+
+/// Everything that a reader got from message number `from` on.
+fn sent(call: &Call, from: usize) -> String {
+    call.seen.deals[from..]
+        .iter()
+        .map(|deal| json!(deal).to_string())
+        .collect()
+}
+
+#[test]
+fn the_table_in_the_readme_is_the_table_of_the_code() {
+    use AgreedState::*;
+    let states = [None, Draft, ReadingBack, WaitingThem, WaitingMe, Agreed];
+    let events = [
+        Event::FirstPoint,
+        Event::NoPoint,
+        Event::ReadBack,
+        Event::SaidIt,
+        Event::BothYes,
+        Event::BothYesInPart,
+        Event::NoYes,
+        Event::Stop,
+        Event::PointChanged,
+        Event::NewOffer,
+        Event::ProofLost,
+        Event::OtherFile,
+    ];
+    let name = |state: AgreedState| json!(state).as_str().expect("a name").to_string();
+    let mut in_code = Vec::new();
+    for from in states {
+        for event in events {
+            let to = next(from, event);
+            assert!(
+                to != Some(WaitingMe) || from == WaitingMe,
+                "nobody sends waiting_me yet"
+            );
+            if let Some(to) = to.filter(|_| from != WaitingMe) {
+                in_code.push(format!("{} | {event:?} | {}", name(from), name(to)));
+            }
+        }
+    }
+    let mut in_readme = Vec::new();
+    for row in include_str!("../README.md")
+        .lines()
+        .filter(|row| row.starts_with("| `"))
+    {
+        let cells: Vec<String> = row
+            .split('|')
+            .map(|cell| cell.trim().replace('`', ""))
+            .collect();
+        let [_, froms, events, _, to, _] = &cells[..] else {
+            continue;
+        };
+        for from in froms.split(", ") {
+            for event in events.split(", ") {
+                let to = if to == "the same" { from } else { to };
+                in_readme.push(format!("{from} | {event} | {to}"));
+            }
+        }
+    }
+    in_code.sort();
+    in_readme.sort();
+    assert_eq!(in_code, in_readme);
+}
+
+#[test]
+fn the_words_are_those_of_finished_calls() {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../web/resources/madad/facts/words.json"
+    );
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return;
+    };
+    let of_calls: Value = serde_json::from_str(&text).expect("words.json of the web");
+    let ours: Value = serde_json::from_str(include_str!("../data/words.json")).expect("words.json");
+    assert!(
+        ours == of_calls,
+        "copy web/resources/madad/facts/words.json to services/madad-agreed/data/"
+    );
+}
+
+#[test]
+fn two_calls_at_once_know_nothing_of_each_other() {
+    let (mut a, mut b) = (Call::new("en"), Call::with_file("en", Some("p_sara")));
+    a.them(PRICE);
+    b.them("The website is 4,000 riyals.");
+    a.act(|deals, now| deals.read_back(now));
+    b.act(|deals, now| deals.read_back(now));
+    a.me(PRICE);
+    b.them(YES);
+    assert!(a.state_now() == AgreedState::WaitingThem && b.state_now() == AgreedState::ReadingBack);
+    b.me("The website is 4,000 riyals.");
+    a.them(YES);
+    assert!(a.state_now() == AgreedState::Agreed && b.state_now() == AgreedState::WaitingThem);
+    assert!(a.deal("t-website") == Some(5_000.0) && b.deal("t-website").is_none());
+}
+
+#[test]
+fn another_file_takes_everything_away() {
+    for then in [Some("p_sara"), None] {
+        let mut call = Call::new("en");
+        agree(&mut call);
+        let old_pick = call.deals.pick();
+        let before = call.seen.deals.len();
+        call.state.file_id = then.map(str::to_string);
+        call.tell_state();
+        assert!(call.state_now() == AgreedState::None && call.seen.green.is_none());
+        call.act(|deals, now| deals.read_back(now));
+        assert!(
+            call.seen.nothing + call.seen.whose == 1,
+            "something of the old file could be read back"
+        );
+        // What the checks still give out for the old file is dropped.
+        let late = said("them-1", topic("t-website"), riyals(5_000));
+        call.act(|deals, now| deals.said(now, old_pick, vec![late]));
+        call.act(|deals, now| deals.file(now, old_pick, vec![]));
+        call.them(YES);
+        call.them("First payment is 50 percent.");
+        assert!(call.offer("t-first-payment") == Some(50.0));
+        let text = sent(&call, before);
+        for old in ["ag-1\"", "Website", "5000", "p_james"] {
+            assert!(!text.contains(old), "{old} came out for another file");
+        }
+    }
+}
+
+#[test]
+fn another_file_in_the_middle_of_a_read_back() {
+    let mut call = Call::new("en");
+    call.read_out(PRICE);
+    call.state.file_id = Some("p_sara".to_string());
+    call.tell_state();
+    call.them(YES);
+    assert!(call.state_now() == AgreedState::None && call.seen.cards.is_empty());
+}
+
+#[test]
+fn without_a_file_it_fills_but_asks_whose_call_it_is() {
+    let mut call = Call::with_file("en", None);
+    call.them(PRICE);
+    assert!(call.offer("t-website") == Some(5_000.0));
+    call.act(|deals, now| deals.read_back(now));
+    assert!(call.seen.whose == 1 && call.state_now() == AgreedState::Draft);
+    call.me(PRICE);
+    call.them(YES);
+    assert!(call.state_now() == AgreedState::Draft);
+}
+
+#[test]
+fn the_first_file_of_a_call_keeps_the_points() {
+    let mut call = Call::with_file("en", None);
+    call.them(PRICE);
+    call.state.file_id = Some("p_james".to_string());
+    call.tell_state();
+    let now = call.seen.now().expect("a deal");
+    assert!(now.file_id.as_deref() == Some("p_james") && call.offer("t-website") == Some(5_000.0));
+    call.act(|deals, now| deals.read_back(now));
+    call.me(PRICE);
+    call.them(YES);
+    assert!(call.state_now() == AgreedState::Agreed);
+}
+
+/// Before the file was picked the topic had an id of the call. The file knows it under its own.
+#[test]
+fn a_topic_of_the_call_becomes_the_one_of_the_file() {
+    let mut call = Call::with_file("en", None);
+    let give = |call: &mut Call, id: &str, side, text: &str| {
+        let at = [call.ms + 500, call.ms + 2_500];
+        let mut line = line(id, side, at, text, "en", WELL);
+        // These lines have no value for the simple checks of this test: the news is given by hand.
+        line.facts.retain(|fact| fact.kind == "yesno");
+        call.give(line);
+    };
+    give(
+        &mut call,
+        "them-1",
+        Side::Them,
+        "Five thousand for the website.",
+    );
+    let pick = call.deals.pick();
+    call.act(|deals, now| {
+        deals.said(
+            now,
+            pick,
+            vec![said(
+                "them-1",
+                named("c-1", "The website"),
+                text_value("Included"),
+            )],
+        )
+    });
+    call.state.file_id = Some("p_james".to_string());
+    call.tell_state();
+    give(
+        &mut call,
+        "them-2",
+        Side::Them,
+        "The app has its own price.",
+    );
+    let pick = call.deals.pick();
+    let news = said(
+        "them-2",
+        named("t-website", "the WEBSITE"),
+        text_value("Separate price"),
+    );
+    call.act(|deals, now| deals.said(now, pick, vec![news]));
+    let now = call.seen.now().expect("a deal");
+    assert!(
+        now.items.len() == 1 && now.items[0].id == "ag-1" && now.items[0].topic.id == "t-website"
+    );
+    // What was said before still counts: without the new line the old value is there again.
+    call.gone("them-2");
+    let now = call.seen.now().expect("a deal");
+    let offer = now.items[0].offer.as_ref().expect("the first value");
+    assert!(offer.value == text_value("Included") && now.items[0].topic.id == "t-website");
+}
+
+#[test]
+fn two_topics_of_the_file_are_never_one() {
+    let mut call = Call::new("en");
+    let point = |topic: Topic| FilePoint {
+        topic,
+        version: 0,
+        deal: None,
+        offer: None,
+    };
+    call.file(vec![
+        point(named("t-1", "Website")),
+        point(named("t-2", "Website")),
+    ]);
+    let ids = |call: &Call| -> Vec<String> {
+        call.seen
+            .now()
+            .into_iter()
+            .flat_map(|deal| &deal.items)
+            .map(|item| item.topic.id.clone())
+            .collect()
+    };
+    assert_eq!(ids(&call), ["t-1", "t-2"]);
+    call.them(PRICE);
+    let pick = call.deals.pick();
+    let news = vec![
+        said("them-1", named("t-3", "Website"), text_value("Included")),
+        said("them-1", named("c-1", "Website"), text_value("Included")),
+        said("them-1", named("c-2", "Website"), text_value("Included")),
+    ];
+    call.act(|deals, now| deals.said(now, pick, news));
+    // The point of `PRICE` has the topic "t-website".
+    assert_eq!(ids(&call), ["t-1", "t-2", "t-website", "t-3", "c-1", "c-2"]);
+}
+
+#[test]
+fn a_point_without_a_clear_value_stays_out() {
+    let mut call = Call::new("en");
+    let point = |topic: Topic| FilePoint {
+        topic,
+        version: 0,
+        deal: None,
+        offer: None,
+    };
+    call.file(vec![point(topic("t-go-live"))]);
+    call.act(|deals, now| deals.read_back(now));
+    assert!(call.seen.nothing == 1 && call.state_now() == AgreedState::Draft);
+    call.them(PRICE);
+    call.act(|deals, now| deals.read_back(now));
+    let (points, left_out) = call.seen.read_backs.last().expect("a read back");
+    let value = |worth: &Worth| worth.value.as_ref().and_then(Value::as_f64);
+    assert!(points.len() == 1 && points[0].0 == "ag-2" && value(&points[0].1) == Some(5_000.0));
+    assert_eq!(left_out, &["ag-1"]);
+    call.me(PRICE);
+    call.them(YES);
+    assert!(
+        call.state_now() == AgreedState::Agreed
+            && call.seen.now().is_some_and(|deal| deal.items.len() == 2)
+    );
+}
+
+/// "The app is separate" has no number: its words must be read aloud with the topic.
+#[test]
+fn words_are_read_back_too() {
+    for (reading, taken) in [
+        ("The mobile app is separate.", true),
+        ("The mobile app is included.", false),
+        ("The website is separate.", false),
+        ("It is separate.", false),
+    ] {
+        let mut call = Call::new("en");
+        call.them("The mobile app has its own price.");
+        let pick = call.deals.pick();
+        let news = vec![said("them-1", topic("t-app"), text_value("Separate price"))];
+        call.act(|deals, now| deals.said(now, pick, news));
+        call.act(|deals, now| deals.read_back(now));
+        call.me(reading);
+        assert_eq!(
+            call.state_now() == AgreedState::WaitingThem,
+            taken,
+            "{reading}"
+        );
+        call.them(YES);
+        assert_eq!(call.state_now() == AgreedState::Agreed, taken, "{reading}");
+    }
+}
+
+/// "Included in the care plan" is more than "included", so the short word does not read it aloud.
+#[test]
+fn a_value_with_more_words_needs_all_of_them() {
+    let plan: Worth = from(json!({"kind": "text", "names": {
+        "en": "Included in the care plan", "ar": "ضمن الصيانة", "ur": "دیکھ بھال میں شامل"}}));
+    for (reading, taken) in [
+        ("The mobile app is included.", false),
+        ("The mobile app is included in the care plan.", true),
+    ] {
+        let mut call = Call::new("en");
+        call.them("The mobile app comes with the care plan.");
+        let pick = call.deals.pick();
+        let news = vec![said("them-1", topic("t-app"), plan.clone())];
+        call.act(|deals, now| deals.said(now, pick, news));
+        call.act(|deals, now| deals.read_back(now));
+        assert!(call.state_now() == AgreedState::ReadingBack);
+        call.me(reading);
+        assert_eq!(
+            call.state_now() == AgreedState::WaitingThem,
+            taken,
+            "{reading}"
+        );
+    }
+}
+
+#[test]
+fn a_value_of_the_other_side_than_its_line_is_none() {
+    let mut call = Call::new("en");
+    call.them("The mobile app comes with it.");
+    let pick = call.deals.pick();
+    let News::Said(mut wrong) = said("them-1", topic("t-app"), text_value("Included")) else {
+        return;
+    };
+    wrong.side = Side::Me;
+    call.act(|deals, now| deals.said(now, pick, vec![News::Said(wrong)]));
+    assert!(call.state_now() == AgreedState::None);
+}
+
+#[test]
+fn the_version_grows_with_every_agreement() {
+    let mut call = Call::new("en");
+    agree(&mut call);
+    call.ms += 10_000;
+    call.read_out("The website is 4,000 riyals.");
+    let item = call.item("t-website").expect("the point");
+    assert!(item.version == 1 && call.deal("t-website") == Some(5_000.0));
+    let id = call.them(YES);
+    let item = call.item("t-website").expect("the point");
+    assert!(
+        item.version == 2 && call.deal("t-website") == Some(4_000.0) && call.seen.cards.len() == 2
+    );
+    // Without the second yes the first agreement stands again.
+    call.gone(&id);
+    let item = call.item("t-website").expect("the point");
+    assert!(
+        item.version == 1
+            && call.deal("t-website") == Some(5_000.0)
+            && call.offer("t-website") == Some(4_000.0)
+    );
+    assert!(call.state_now() == AgreedState::Draft);
+}
+
+#[test]
+fn a_yes_by_hand_says_whose_it_is() {
+    let theirs = by_hand(Side::Them, "2027-01-05T10:00:00+03:00");
+    assert!(said_by(&theirs) == Some(Side::Them) && matches!(theirs, Proof::User { .. }));
+    assert!(said_by(&by_hand(Side::Me, "")) == Some(Side::Me));
+    assert!(
+        said_by(&from(
+            json!({"kind": "user", "text": "Something else", "at": ""})
+        ))
+        .is_none()
+    );
+}
+
+#[test]
+fn odd_input_never_stops_a_call() {
+    let texts = [
+        "",
+        " ",
+        "?",
+        "Yes",
+        "\u{200f}۔۔۔",
+        "5,000,000,000,000,000,000,000 riyals",
+        "👍🏽 yes 👍🏽",
+        "نَعَم",
+    ];
+    let mut call = Call::new("en");
+    call.them(PRICE);
+    call.act(|deals, now| deals.read_back(now));
+    for (n, text) in texts.into_iter().cycle().take(64).enumerate() {
+        let n = n as u64;
+        let at = [[5, 3], [u64::MAX - 1, u64::MAX], [0, 0], [4_000, u64::MAX]][(n % 4) as usize];
+        let side = [Side::Me, Side::Them, Side::Both][(n % 3) as usize];
+        let mut line = line(&format!("odd-{n}"), side, [1, 2], text, "", WELL);
+        (line.start_ms, line.end_ms) = (at[0], (!n.is_multiple_of(5)).then_some(at[1]));
+        line.lang = [None, Some("xx".to_string()), Some(String::new())][(n % 3) as usize].clone();
+        for (k, fact) in line.facts.iter_mut().enumerate() {
+            fact.in_shown = [[9, 2], [0, 9_999], [1, 1]][(k + n as usize) % 3];
+            fact.sound = Some([[7, 1], [0, u64::MAX]][k % 2]);
+            fact.value = [None, Some(json!({"day": -1, "month": 99})), Some(json!([]))]
+                [(k + n as usize) % 3]
+                .clone();
+        }
+        let id = line.id.clone();
+        call.act(|deals, now| deals.line(now, &line));
+        let value: Worth = from(
+            [
+                json!({"kind": "date", "value": {"day": 31, "month": 2, "year": -4}}),
+                json!({"kind": "text"}),
+                json!({"kind": "amount"}),
+                json!({"kind": "", "value": "x"}),
+            ][(n % 4) as usize]
+                .clone(),
+        );
+        let pick = call.deals.pick();
+        call.act(|deals, now| {
+            deals.said(
+                now,
+                pick,
+                vec![said(&id, named("", ""), value), News::Unsaid("?".into())],
+            )
+        });
+        call.ms = [0, u64::MAX, 9_000][(n % 3) as usize];
+        for command in [
+            Deals::read_back,
+            Deals::i_said_it,
+            Deals::they_said_yes,
+            Deals::stop,
+        ] {
+            call.act(command);
+        }
+        call.act(|deals, now| deals.remove(now, "ag-99"));
+        call.act(|deals, now| deals.line_gone(now, "nobody"));
+    }
+    assert!(call.seen.cards.is_empty());
+}
+
+/// Three hours of a call with ten topics. The computer does other things too, so each step counts with its best of nine.
+#[test]
+fn one_step_takes_less_than_a_millisecond() {
+    let mut lines = Vec::new();
+    for n in 0..3_000u64 {
+        let (side, name) = if n % 2 == 0 {
+            (Side::Them, "them")
+        } else {
+            (Side::Me, "me")
+        };
+        let text = match n % 10 {
+            3 | 4 => format!("The website is {} riyals.", 4_000 + n),
+            6 => YES.to_string(),
+            _ => "We will send you the new pictures with the first page this week.".to_string(),
+        };
+        lines.push(line(
+            &format!("{name}-{n}"),
+            side,
+            [n * 3_600, n * 3_600 + 2_000],
+            &text,
+            "en",
+            WELL,
+        ));
+    }
+    let run = || {
+        let mut deals = Deals::new();
+        let mut times = Vec::new();
+        let mut agreed = 0;
+        let mut step = |deals: &mut Deals, act: &mut dyn FnMut(&mut Deals) -> Vec<Out>| {
+            let begin = Instant::now();
+            let out = act(deals);
+            times.push(begin.elapsed());
+            agreed += out.iter().filter(|one| matches!(one, Out::Card(_))).count();
+        };
+        let wall = "2027-01-05T10:00:00+03:00";
+        step(&mut deals, &mut |deals| {
+            deals.state(Now { ms: 0, wall }, &call_state(Some("p_james")))
+        });
+        for (n, line) in lines.iter().enumerate() {
+            let now = Now {
+                ms: line.end_ms.unwrap_or(0),
+                wall,
+            };
+            step(&mut deals, &mut |deals| deals.line(now, line));
+            if let Some(fact) = line.facts.iter().find(|fact| fact.kind == "amount") {
+                let value = from(json!({"kind": "amount", "value": fact.value, "unit": "SAR"}));
+                let mut news = said(&line.id, topic(common::TOPICS[n / 10 % 5].0), value);
+                if let News::Said(said) = &mut news {
+                    said.fact_id = Some(fact.id.clone());
+                }
+                let pick = deals.pick();
+                step(&mut deals, &mut |deals| {
+                    deals.said(now, pick, vec![news.clone()])
+                });
+            }
+            if n % 10 == 5 {
+                step(&mut deals, &mut |deals| deals.read_back(now));
+                step(&mut deals, &mut |deals| deals.i_said_it(now));
+            }
+        }
+        (times, agreed)
+    };
+    let runs: Vec<(Vec<Duration>, usize)> = (0..9).map(|_| run()).collect();
+    assert!(runs[0].1 > 50, "only {} agreements", runs[0].1);
+    let best = |k: usize| runs.iter().map(|run| run.0[k]).min().expect("nine runs");
+    let mut steps: Vec<(Duration, usize)> = (0..runs[0].0.len()).map(|k| (best(k), k)).collect();
+    steps.sort();
+    let slowest = steps[steps.len() - 1];
+    assert!(
+        slowest.0 < Duration::from_millis(1),
+        "step {} took {:?}, half of all less than {:?}",
+        slowest.1,
+        slowest.0,
+        steps[steps.len() / 2].0
+    );
+}

@@ -1,0 +1,1250 @@
+//! The points of this call, the read back that runs, and the read backs that both sides said yes to.
+//!
+//! Nothing of a deal is written down as a fact of its own: a point, a yes and a deal are looked up in the lines as they
+//! stand now. So a line that goes or changes takes with it everything that stood on it, without a rule for each case.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use madad_core::text::tokens;
+use madad_record::input::{Away, FromChecks, MadeFrom, Reason};
+use madad_record::record::{
+    Agreed, AgreedItem, AgreedState as State, CallState, Card, CardLevel, Checks, Deal, Line,
+    Names, Offer, OfferState, Proof, Side, Topic, Why, Worth,
+};
+use serde_json::{Map, json};
+
+use crate::answer::{Asked, Verdict, said_in_words};
+use crate::lines::{Lines, Place, fact_in_use, is_open};
+use crate::proof::{by_hand, place, sentence, whole};
+use crate::value::{is_whole, same, stands};
+use crate::words;
+use crate::{FilePoint, News, Now, Out, ReadPoint, Said};
+
+/// What the same side says within this time after its yes belongs to the yes: "Yes." "But only with the app."
+const TAIL_MS: u64 = 4_000;
+/// As long as they go on without a break it still belongs to it, but not for more than so many lines.
+const TAIL_LINES: usize = 3;
+
+/// What happens to the deal of the call.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Event {
+    /// The first point is there.
+    FirstPoint,
+    /// The last point is gone.
+    NoPoint,
+    /// `agreed.read_back`, and at least one point can be read.
+    ReadBack,
+    /// Our user has read it aloud: `agreed.i_said_it`, or a line that says every frozen value.
+    SaidIt,
+    /// Their yes, and no other point is open.
+    BothYes,
+    /// Their yes, but another point still waits for one.
+    BothYesInPart,
+    /// They answered something else.
+    NoYes,
+    /// `agreed.stop`.
+    Stop,
+    /// A frozen point has another value now, was taken out, or what it stood on is gone.
+    PointChanged,
+    /// A new value stands beside what was agreed.
+    NewOffer,
+    /// A line that proved an agreement is gone, changed, or was taken back.
+    ProofLost,
+    /// Another person or project was picked.
+    OtherFile,
+}
+
+/// The table of states. `None`: this does not happen in this state. Nothing leads to `WaitingMe` (contract 1.3.0).
+pub fn next(from: State, event: Event) -> Option<State> {
+    use Event::*;
+    use State::{Agreed, Draft, ReadingBack, WaitingThem};
+    Some(match (from, event) {
+        (_, OtherFile) => State::None,
+        (_, ReadBack) => ReadingBack,
+        (State::None, FirstPoint) => Draft,
+        (Draft | Agreed, NoPoint) => State::None,
+        (ReadingBack, SaidIt) => WaitingThem,
+        (WaitingThem, BothYes) => Agreed,
+        (WaitingThem, BothYesInPart | NoYes) => Draft,
+        (ReadingBack | WaitingThem, Stop | PointChanged) => Draft,
+        (Agreed, NewOffer | ProofLost) => Draft,
+        // An older agreement of this call lost its proof: that deal goes, and what runs now goes on.
+        (now, ProofLost) => now,
+        _ => return None,
+    })
+}
+
+/// One row of the panel.
+struct Point {
+    id: String,
+    topic: Topic,
+    from_file: bool,
+    file_deal: Option<(u32, Deal)>,
+    file_offer: Option<Offer>,
+    /// The agreements of this call about it, the newest last.
+    made: Vec<Made>,
+    /// What the offer was made from, as long as the same value stands.
+    shown: Option<Source>,
+    /// Our user took it out. Only what is said later brings it back.
+    removed_ms: Option<u64>,
+}
+
+struct Made {
+    round: u32,
+    version: u32,
+    /// What was said before this moment is history.
+    after_ms: u64,
+}
+
+/// What a side said for a point, and when its line says so.
+struct Kept {
+    said: Said,
+    /// `None` while the line does not say it any more, or not clearly.
+    at_ms: Option<u64>,
+}
+
+#[derive(Clone, PartialEq)]
+enum Source {
+    Said {
+        line_id: String,
+        fact_id: Option<String>,
+    },
+    File,
+}
+
+/// A point with the value that one side says now.
+#[derive(Clone)]
+struct Offered {
+    point: usize,
+    value: Worth,
+    by: Side,
+    source: Source,
+}
+
+#[derive(Clone)]
+enum Yes {
+    /// The line that says it.
+    Line(String),
+    /// Our user confirmed it by hand at this moment.
+    ByHand { ms: u64, wall: String },
+}
+
+/// One read back.
+struct Round {
+    id: u32,
+    begin_ms: u64,
+    frozen: Vec<Offered>,
+    /// The lines in which our user says all of it.
+    readings: BTreeSet<Place>,
+    said_it: Option<Yes>,
+}
+
+/// A read back that both sides said yes to.
+struct Closed {
+    round: Round,
+    ours: Yes,
+    theirs: Yes,
+    /// Lines that start later change nothing here.
+    until_ms: u64,
+}
+
+/// What the lines say about a read back.
+enum Heard {
+    Wait,
+    No,
+    /// `open`: the same person goes on speaking. A line that starts after `until_ms` belongs to something else.
+    Yes {
+        line_id: String,
+        open: bool,
+        until_ms: u64,
+    },
+}
+
+/// Agreed in this call: one of these for each call.
+pub struct Deals {
+    pick: u32,
+    file_id: Option<String>,
+    ear2: bool,
+    my_name: Option<String>,
+    their_name: Option<String>,
+    state: State,
+    agreed_at: Option<String>,
+    lines: Lines,
+    /// What the sides said, by point and line.
+    said: BTreeMap<(usize, String), Kept>,
+    points: Vec<Point>,
+    open: Option<Round>,
+    closed: Vec<Closed>,
+    last_point: u32,
+    last_round: u32,
+    /// The deal as the readers have it.
+    sent: Agreed,
+    /// The green card that is out.
+    green: Option<String>,
+}
+
+impl Default for Deals {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Deals {
+    /// The first one of a program reads the tables of words. Every step after that is short.
+    pub fn new() -> Self {
+        words::load();
+        Deals {
+            pick: 0,
+            file_id: None,
+            ear2: true,
+            my_name: None,
+            their_name: None,
+            state: State::None,
+            agreed_at: None,
+            lines: Lines::default(),
+            said: BTreeMap::new(),
+            points: Vec::new(),
+            open: None,
+            closed: Vec::new(),
+            last_point: 0,
+            last_round: 0,
+            sent: Agreed {
+                state: State::None,
+                agreed_at: None,
+                file_id: None,
+                items: Vec::new(),
+            },
+            green: None,
+        }
+    }
+
+    /// The number of the file choice, as in the checks. What was made for another one is dropped.
+    pub fn pick(&self) -> u32 {
+        self.pick
+    }
+
+    /// Every `call.state`. Another file, or none, takes everything away. The
+    /// first file of a call keeps what was said before: nothing of another person can be in it.
+    pub fn state(&mut self, now: Now, call: &CallState) -> Vec<Out> {
+        let mut out = Vec::new();
+        self.ear2 = call.checks == Checks::On;
+        self.my_name = call.sides.me.name.clone();
+        self.their_name = call.sides.them.name.clone();
+        if call.file_id != self.file_id {
+            self.pick += 1;
+            let old = std::mem::replace(&mut self.file_id, call.file_id.clone());
+            if old.is_some() {
+                self.said.clear();
+                self.points.clear();
+                self.closed.clear();
+                self.go(Event::OtherFile, Reason::FileChanged, &mut out);
+            }
+        }
+        self.settle(now, Reason::FactChanged, &mut out);
+        out
+    }
+
+    /// The points that the file knows, in the order of the panel.
+    pub fn file(&mut self, now: Now, pick: u32, points: Vec<FilePoint>) -> Vec<Out> {
+        let mut out = Vec::new();
+        if pick != self.pick || self.file_id.is_none() {
+            return out;
+        }
+        for FilePoint {
+            topic,
+            version,
+            deal,
+            offer,
+        } in points
+        {
+            let k = self.point_or_new(&topic);
+            let point = &mut self.points[k];
+            point.from_file = true;
+            point.file_deal = deal
+                .filter(|deal| !deal.proof.is_empty() && is_whole(&deal.value))
+                .map(|deal| (version, deal));
+            point.file_offer =
+                offer.filter(|offer| !offer.proof.is_empty() && is_whole(&offer.value));
+        }
+        self.settle(now, Reason::FactChanged, &mut out);
+        out
+    }
+
+    /// What one step of the checks gave out, all of it together: a line that is taken back and given again changes nothing.
+    pub fn said(&mut self, now: Now, pick: u32, news: Vec<News>) -> Vec<Out> {
+        let mut out = Vec::new();
+        if pick != self.pick {
+            return out;
+        }
+        for one in news {
+            match one {
+                News::Unsaid(line_id) => {
+                    for k in 0..self.points.len() {
+                        self.said.remove(&(k, line_id.clone()));
+                    }
+                }
+                News::Said(said) if said.side == Side::Both || !is_whole(&said.value) => {}
+                News::Said(said) => {
+                    // A question is no offer, and it makes no point.
+                    let point = if said.asked {
+                        self.point_of(&said.topic)
+                    } else {
+                        Some(self.point_or_new(&said.topic))
+                    };
+                    let Some(k) = point else { continue };
+                    let place = (k, said.line_id.clone());
+                    if said.asked {
+                        self.said.remove(&place);
+                    } else {
+                        let at_ms = says(&self.lines, &said);
+                        self.said.insert(place, Kept { said, at_ms });
+                    }
+                }
+            }
+        }
+        self.settle(now, Reason::FactChanged, &mut out);
+        out
+    }
+
+    /// Every message with a line, as it stands now. Send lines that are still being spoken too: a yes waits for the end of
+    /// what the same person says right after it.
+    pub fn line(&mut self, now: Now, line: &Line) -> Vec<Out> {
+        let place = self.lines.put(line);
+        self.touched(now, place, Reason::FactChanged)
+    }
+
+    pub fn line_gone(&mut self, now: Now, line_id: &str) -> Vec<Out> {
+        let place = self.lines.remove(line_id);
+        self.touched(now, place, Reason::LineGone)
+    }
+
+    /// `agreed.read_back`: freezes every point with a clear value that is not agreed yet. A second one starts again.
+    pub fn read_back(&mut self, now: Now) -> Vec<Out> {
+        if self.file_id.is_none() {
+            return vec![Out::WhoseCall];
+        }
+        let (mut frozen, mut left_out) = (Vec::new(), Vec::new());
+        for k in (0..self.points.len()).filter(|k| self.is_there(*k)) {
+            match self.newest(k).or_else(|| self.offer_of_file(k)) {
+                Some(offered) => frozen.push(offered),
+                None if self.deal_value(k).is_none() => left_out.push(self.points[k].id.clone()),
+                None => {}
+            }
+        }
+        if frozen.is_empty() {
+            return vec![Out::NothingToRead { left_out }];
+        }
+        let read = |offered: &Offered| {
+            let Point { id, topic, .. } = &self.points[offered.point];
+            ReadPoint {
+                item_id: id.clone(),
+                topic: topic.clone(),
+                value: offered.value.clone(),
+            }
+        };
+        let points = frozen.iter().map(read).collect();
+        self.last_round += 1;
+        self.open = Some(Round {
+            id: self.last_round,
+            begin_ms: now.ms,
+            frozen,
+            readings: BTreeSet::new(),
+            said_it: None,
+        });
+        let mut out = Vec::new();
+        self.go(Event::ReadBack, Reason::FactChanged, &mut out);
+        out.push(Out::ReadBack { points, left_out });
+        out
+    }
+
+    /// `agreed.i_said_it`: our user has read it aloud.
+    pub fn i_said_it(&mut self, now: Now) -> Vec<Out> {
+        let mut out = Vec::new();
+        if let Some(round) = self
+            .open
+            .as_mut()
+            .filter(|_| self.state == State::ReadingBack)
+        {
+            round.said_it = Some(Yes::ByHand {
+                ms: now.ms,
+                wall: now.wall.to_string(),
+            });
+            self.settle(now, Reason::FactChanged, &mut out);
+        }
+        out
+    }
+
+    /// `agreed.they_said_yes`: our user heard their yes while no second ear could. It is never a heard yes.
+    pub fn they_said_yes(&mut self, now: Now) -> Vec<Out> {
+        let mut out = Vec::new();
+        let Some(round) = self
+            .open
+            .as_ref()
+            .filter(|_| self.state == State::WaitingThem && !self.ear2)
+        else {
+            return out;
+        };
+        let heard = self
+            .ours(round)
+            .map(|ours| self.tail_by_hand(round, &ours, now.ms));
+        if let Some(Heard::Yes { until_ms, .. }) = heard {
+            let yes = Yes::ByHand {
+                ms: now.ms,
+                wall: now.wall.to_string(),
+            };
+            self.close(now, yes, until_ms, &mut out);
+        } else {
+            self.go(Event::NoYes, Reason::FactChanged, &mut out);
+        }
+        self.settle(now, Reason::FactChanged, &mut out);
+        out
+    }
+
+    /// `agreed.stop`: ends the read back.
+    pub fn stop(&mut self, now: Now) -> Vec<Out> {
+        let mut out = Vec::new();
+        self.go(Event::Stop, Reason::Closed, &mut out);
+        self.settle(now, Reason::FactChanged, &mut out);
+        out
+    }
+
+    /// `agreed.remove`: takes a point out. It comes back when somebody says a value for it later.
+    pub fn remove(&mut self, now: Now, item_id: &str) -> Vec<Out> {
+        let mut out = Vec::new();
+        if let Some(point) = self.points.iter_mut().find(|point| point.id == item_id) {
+            point.removed_ms = Some(now.ms);
+            (point.file_deal, point.file_offer, point.shown) = (None, None, None);
+            if !std::mem::take(&mut point.made).is_empty() {
+                self.take_card(Reason::Closed, &mut out);
+            }
+            self.settle(now, Reason::FactChanged, &mut out);
+        }
+        out
+    }
+
+    // ---- what follows from the lines
+
+    fn touched(&mut self, now: Now, place: Option<Place>, reason: Reason) -> Vec<Out> {
+        let mut out = Vec::new();
+        let Some(place) = place else { return out };
+        let mut is_ground = false;
+        for k in 0..self.points.len() {
+            if let Some(kept) = self.said.get_mut(&(k, place.1.clone())) {
+                kept.at_ms = says(&self.lines, &kept.said);
+                is_ground = true;
+            }
+        }
+        let is_answer = self
+            .closed
+            .iter()
+            .any(|closed| (closed.round.begin_ms..=closed.until_ms).contains(&place.0));
+        if !is_ground && !is_answer && self.open.is_none() {
+            return out;
+        }
+        if let Some(mut round) = self.open.take() {
+            let line = self
+                .lines
+                .get(&place.1)
+                .filter(|line| line.side == Side::Me && line.start_ms >= round.begin_ms);
+            if line.is_some_and(|line| self.asked(&round).reading(line).is_some()) {
+                round.readings.insert(place.clone());
+            } else {
+                round.readings.remove(&place);
+            }
+            self.open = Some(round);
+        }
+        self.recheck(place.0);
+        self.settle(now, reason, &mut out);
+        out
+    }
+
+    /// Finds what is true now, one event after the other. Every event ends something, so it comes to an end.
+    fn settle(&mut self, now: Now, reason: Reason, out: &mut Vec<Out>) {
+        while let Some(event) = self.look(now, out) {
+            self.go(event, reason, out);
+        }
+        self.send(reason, out);
+    }
+
+    fn look(&mut self, now: Now, out: &mut Vec<Out>) -> Option<Event> {
+        if self.lose_deals() {
+            return Some(Event::ProofLost);
+        }
+        if let Some(round) = &self.open {
+            if !round.frozen.iter().all(|offered| self.is_current(offered)) {
+                return Some(Event::PointChanged);
+            }
+            let ours = self.ours(round);
+            match (self.state, ours) {
+                (State::ReadingBack, Some(_)) => return Some(Event::SaidIt),
+                (State::WaitingThem, None) => return Some(Event::PointChanged),
+                (State::WaitingThem, Some(ours)) => match self.heard(round, &ours) {
+                    Heard::No => return Some(Event::NoYes),
+                    Heard::Yes {
+                        line_id,
+                        open: false,
+                        until_ms,
+                    } => {
+                        self.close(now, Yes::Line(line_id), until_ms, out);
+                        return self.look(now, out);
+                    }
+                    Heard::Yes { .. } | Heard::Wait => {}
+                },
+                _ => {}
+            }
+        }
+        let is_there = (0..self.points.len()).any(|k| self.is_there(k));
+        match self.state {
+            State::None if is_there => Some(Event::FirstPoint),
+            State::Draft | State::Agreed if !is_there => Some(Event::NoPoint),
+            State::Agreed if self.points.iter().all(|point| point.made.is_empty()) => {
+                Some(Event::ProofLost)
+            }
+            State::Agreed if (0..self.points.len()).any(|k| self.offer(k).is_some()) => {
+                Some(Event::NewOffer)
+            }
+            _ => None,
+        }
+    }
+
+    fn go(&mut self, event: Event, reason: Reason, out: &mut Vec<Out>) {
+        let Some(to) = next(self.state, event) else {
+            return;
+        };
+        self.state = to;
+        if !matches!(to, State::ReadingBack | State::WaitingThem) {
+            self.open = None;
+        }
+        self.send(reason, out);
+    }
+
+    /// Both said yes: what was read back is the deal.
+    fn close(&mut self, now: Now, theirs: Yes, until_ms: u64, out: &mut Vec<Out>) {
+        let Some(round) = self.open.take() else {
+            return;
+        };
+        let Some(ours) = self.ours(&round) else {
+            return;
+        };
+        let after_ms = match &theirs {
+            Yes::Line(id) => self.lines.get(id).map_or(now.ms, |line| line.start_ms),
+            Yes::ByHand { ms, .. } => *ms,
+        };
+        for offered in &round.frozen {
+            let version = self.version(offered.point) + 1;
+            let point = &mut self.points[offered.point];
+            point.made.push(Made {
+                round: round.id,
+                version,
+                after_ms,
+            });
+            point.shown = None;
+        }
+        self.closed.push(Closed {
+            round,
+            ours,
+            theirs,
+            until_ms,
+        });
+        let is_open = (0..self.points.len()).any(|k| self.offer(k).is_some());
+        self.agreed_at = Some(now.wall.to_string());
+        self.go(
+            if is_open {
+                Event::BothYesInPart
+            } else {
+                Event::BothYes
+            },
+            Reason::FactChanged,
+            out,
+        );
+        self.show_card(out);
+    }
+
+    // ---- the points
+
+    /// The row of this topic. One that came up before the file was picked gets the file's topic when both have the same
+    /// name: "c-1" becomes "t-website", and what was said for it stays. Two topics of the file are never one.
+    fn point_of(&mut self, topic: &Topic) -> Option<usize> {
+        if let Some(k) = self
+            .points
+            .iter()
+            .position(|point| point.topic.id == topic.id)
+        {
+            return Some(k);
+        }
+        let is_it = |point: &Point| {
+            is_of_call(&point.topic)
+                && !is_of_call(topic)
+                && share_a_name(&point.topic.names, &topic.names)
+        };
+        let k = self.points.iter().position(is_it)?;
+        self.points[k].topic = topic.clone();
+        Some(k)
+    }
+
+    fn point_or_new(&mut self, topic: &Topic) -> usize {
+        self.point_of(topic).unwrap_or_else(|| {
+            self.last_point += 1;
+            self.points.push(Point {
+                id: format!("ag-{}", self.last_point),
+                topic: topic.clone(),
+                from_file: false,
+                file_deal: None,
+                file_offer: None,
+                made: Vec::new(),
+                shown: None,
+                removed_ms: None,
+            });
+            self.points.len() - 1
+        })
+    }
+
+    /// What was said for this point and still stands, and when.
+    fn standing(&self, k: usize) -> impl Iterator<Item = (u64, &Said)> {
+        self.said
+            .range((k, String::new())..(k + 1, String::new()))
+            .filter_map(|(_, kept)| Some((kept.at_ms?, &kept.said)))
+    }
+
+    /// What was said last since both agreed on it, or since our user took it out: by this side, or by anybody.
+    fn latest(&self, k: usize, side: Option<Side>) -> Option<(u64, Offered)> {
+        let point = &self.points[k];
+        let after = point
+            .made
+            .last()
+            .map(|made| made.after_ms)
+            .max(point.removed_ms);
+        let counts = |(at_ms, said): &(u64, &Said)| {
+            side.is_none_or(|side| said.side == side) && after.is_none_or(|after| *at_ms > after)
+        };
+        let last = self
+            .standing(k)
+            .filter(counts)
+            .max_by_key(|(at_ms, _)| *at_ms);
+        last.map(|(at_ms, said)| (at_ms, offered(k, said)))
+    }
+
+    fn newest(&self, k: usize) -> Option<Offered> {
+        self.latest(k, None).map(|(_, offered)| offered)
+    }
+
+    /// What only our own papers say.
+    fn offer_of_file(&self, k: usize) -> Option<Offered> {
+        let point = &self.points[k];
+        let offer = point
+            .file_offer
+            .as_ref()
+            .filter(|_| point.made.is_empty())?;
+        Some(Offered {
+            point: k,
+            value: offer.value.clone(),
+            by: offer.by,
+            source: Source::File,
+        })
+    }
+
+    /// What a side wants that is not agreed, the newest of both. When the other side repeats the agreed value, it stays.
+    fn offer(&self, k: usize) -> Option<Offered> {
+        if self.newest(k).is_none() {
+            return self.offer_of_file(k);
+        }
+        let deal = self.deal_value(k);
+        let of_sides = [Side::Me, Side::Them]
+            .into_iter()
+            .filter_map(|side| self.latest(k, Some(side)));
+        let is_open =
+            |(_, offered): &(u64, Offered)| deal.is_none_or(|deal| !same(deal, &offered.value));
+        let (_, newest) = of_sides
+            .filter(is_open)
+            .max_by_key(|(start_ms, _)| *start_ms)?;
+        // The same value said again changes nothing on the screen as long as the first one stands.
+        let first = self.points[k]
+            .shown
+            .as_ref()
+            .and_then(|source| match source {
+                Source::File => self.offer_of_file(k),
+                Source::Said { .. } => self.said_at(k, source).map(|said| offered(k, said)),
+            });
+        first
+            .filter(|first| same(&first.value, &newest.value))
+            .or(Some(newest))
+    }
+
+    /// A frozen point is still what was said last for it.
+    fn is_current(&self, offered: &Offered) -> bool {
+        let is_last = self
+            .newest(offered.point)
+            .is_none_or(|newest| same(&newest.value, &offered.value));
+        is_last && self.points[offered.point].removed_ms.is_none() && self.stands(offered)
+    }
+
+    fn stands(&self, offered: &Offered) -> bool {
+        match &offered.source {
+            Source::File => self.points[offered.point].file_offer.is_some(),
+            source => self
+                .said_at(offered.point, source)
+                .is_some_and(|said| same(&said.value, &offered.value)),
+        }
+    }
+
+    /// What this line said for the point, while it still says so.
+    fn said_at(&self, k: usize, source: &Source) -> Option<&Said> {
+        let Source::Said { line_id, fact_id } = source else {
+            return None;
+        };
+        let kept = self.said.get(&(k, line_id.clone()))?;
+        (kept.at_ms.is_some() && kept.said.fact_id == *fact_id).then_some(&kept.said)
+    }
+
+    fn is_there(&self, k: usize) -> bool {
+        let point = &self.points[k];
+        (point.from_file && point.removed_ms.is_none())
+            || !point.made.is_empty()
+            || self.newest(k).is_some()
+    }
+
+    fn version(&self, k: usize) -> u32 {
+        let point = &self.points[k];
+        let of_file = || point.file_deal.as_ref().map(|(version, _)| *version);
+        point
+            .made
+            .last()
+            .map(|made| made.version)
+            .or_else(of_file)
+            .unwrap_or(0)
+    }
+
+    fn closed_as(&self, round: u32) -> Option<&Closed> {
+        // Every new one has a higher number.
+        let k = self
+            .closed
+            .binary_search_by_key(&round, |closed| closed.round.id)
+            .ok()?;
+        self.closed.get(k)
+    }
+
+    fn deal_value(&self, k: usize) -> Option<&Worth> {
+        let point = &self.points[k];
+        let Some(made) = point.made.last() else {
+            return point.file_deal.as_ref().map(|(_, deal)| &deal.value);
+        };
+        let closed = self.closed_as(made.round)?;
+        closed
+            .round
+            .frozen
+            .iter()
+            .find(|offered| offered.point == k)
+            .map(|offered| &offered.value)
+    }
+
+    // ---- both yes
+
+    fn asked<'a>(&'a self, round: &'a Round) -> Asked<'a> {
+        Asked {
+            points: round
+                .frozen
+                .iter()
+                .map(|offered| (&self.points[offered.point].topic, &offered.value))
+                .collect(),
+            my_name: self.my_name.as_deref(),
+            their_name: self.their_name.as_deref(),
+        }
+    }
+
+    /// Our user's yes: the last line in which he says all of it, otherwise his own word for it.
+    fn ours(&self, round: &Round) -> Option<Yes> {
+        round
+            .readings
+            .last()
+            .map(|(_, id)| Yes::Line(id.clone()))
+            .or_else(|| round.said_it.clone())
+    }
+
+    /// Their answer: their first line that starts after our user's last one has ended.
+    fn heard(&self, round: &Round, ours: &Yes) -> Heard {
+        let asked = self.asked(round);
+        let (tap, reading) = match ours {
+            Yes::Line(id) => (None, self.lines.get(id)),
+            // What he said before his tap is the reading.
+            Yes::ByHand { ms, .. } => (Some(*ms), self.lines.last_of_me(round.begin_ms, *ms)),
+        };
+        if tap.is_some() && reading.is_some_and(is_open) {
+            return Heard::Wait;
+        }
+        if reading.is_some_and(|line| !asked.ends_well(line)) {
+            return Heard::No;
+        }
+        let begin = reading.map(|line| line.start_ms).or(tap).unwrap_or(0);
+        let mut quiet_from = reading.and_then(|line| line.end_ms).max(tap).unwrap_or(0);
+        let mut is_their_turn = true;
+        for line in self
+            .lines
+            .from(begin)
+            .filter(|line| reading.is_none_or(|reading| reading.id != line.id))
+        {
+            if line.side == Side::Me {
+                if is_open(line) {
+                    return Heard::Wait;
+                }
+                // "Can you hear me?" gets a yes of its own.
+                if !asked.asks_again(line) {
+                    return Heard::No;
+                }
+                quiet_from = quiet_from.max(line.end_ms.unwrap_or(u64::MAX));
+                is_their_turn = true;
+                continue;
+            }
+            // A yes while our user still spoke is none, and neither is one after something that nobody heard well.
+            let is_answer = is_their_turn && line.start_ms >= quiet_from;
+            match asked.answer(line) {
+                Verdict::Wait => return Heard::Wait,
+                Verdict::No => return Heard::No,
+                Verdict::Yes if is_answer => {
+                    return self.tail(
+                        &asked,
+                        Some(line),
+                        line.start_ms,
+                        line.end_ms.unwrap_or(line.start_ms),
+                    );
+                }
+                Verdict::Unclear if is_answer => is_their_turn = false,
+                Verdict::Yes | Verdict::Unclear => {}
+            }
+        }
+        Heard::Wait
+    }
+
+    /// What the same side says right after its yes must not take it back. `yes`: the line of it, when an ear heard one.
+    fn tail(&self, asked: &Asked, yes: Option<&Line>, from_ms: u64, end_ms: u64) -> Heard {
+        let text = yes.map_or("", |line| line.shown.text.as_str());
+        let (mut last, mut open, mut count) = (end_ms, false, 0);
+        for line in self
+            .lines
+            .from(from_ms)
+            .filter(|line| line.side == Side::Them && yes.is_none_or(|yes| yes.id != line.id))
+        {
+            let is_later = line.start_ms > end_ms.saturating_add(TAIL_MS);
+            if is_later && (count >= TAIL_LINES || line.start_ms > last.saturating_add(TAIL_MS)) {
+                break;
+            }
+            if asked.takes_back(text, line, yes.is_some()) {
+                return Heard::No;
+            }
+            open |= is_open(line);
+            last = last.max(line.end_ms.unwrap_or(line.start_ms));
+            count += usize::from(line.start_ms > end_ms);
+        }
+        let until_ms = if open {
+            u64::MAX
+        } else {
+            last.saturating_add(TAIL_MS)
+        };
+        Heard::Yes {
+            line_id: yes.map(|line| line.id.clone()).unwrap_or_default(),
+            open,
+            until_ms,
+        }
+    }
+
+    /// The same for a yes that our user heard: everything they said since the reading counts, also what they still say
+    /// while he taps.
+    fn tail_by_hand(&self, round: &Round, ours: &Yes, tap_ms: u64) -> Heard {
+        let from_ms = match ours {
+            Yes::Line(id) => self
+                .lines
+                .get(id)
+                .and_then(|line| line.end_ms)
+                .unwrap_or(tap_ms),
+            Yes::ByHand { ms, .. } => *ms,
+        };
+        self.tail(&self.asked(round), None, from_ms, tap_ms)
+    }
+
+    /// A line that starts here changed: the agreements that may stand on it are looked at again.
+    fn recheck(&mut self, start_ms: u64) {
+        let mut closed = std::mem::take(&mut self.closed);
+        closed.retain_mut(|closed| {
+            if !(closed.round.begin_ms..=closed.until_ms).contains(&start_ms) {
+                return true;
+            }
+            let is_read = match &closed.ours {
+                Yes::ByHand { .. } => true,
+                Yes::Line(id) => self
+                    .lines
+                    .get(id)
+                    .is_some_and(|line| self.asked(&closed.round).reading(line).is_some()),
+            };
+            let heard = match &closed.theirs {
+                Yes::ByHand { ms, .. } => self.tail_by_hand(&closed.round, &closed.ours, *ms),
+                Yes::Line(_) => self.heard(&closed.round, &closed.ours),
+            };
+            match (heard, &closed.theirs) {
+                (Heard::Yes { until_ms, .. }, Yes::ByHand { .. }) if is_read => {
+                    closed.until_ms = until_ms
+                }
+                (
+                    Heard::Yes {
+                        line_id, until_ms, ..
+                    },
+                    Yes::Line(id),
+                ) if is_read && line_id == *id => closed.until_ms = until_ms,
+                _ => return false,
+            }
+            true
+        });
+        self.closed = closed;
+    }
+
+    /// Takes away the newest deal of a point when it lost its value or one of its yeses. Then the one before it is there
+    /// again, if that still stands.
+    fn lose_deals(&mut self) -> bool {
+        let is_proven = |k: usize, made: &Made| {
+            self.closed_as(made.round).is_some_and(|closed| {
+                let mut frozen = closed.round.frozen.iter();
+                frozen.any(|offered| offered.point == k && self.stands(offered))
+            })
+        };
+        let keep: Vec<usize> = (0..self.points.len())
+            .map(|k| {
+                let made = &self.points[k].made;
+                made.iter()
+                    .rposition(|made| is_proven(k, made))
+                    .map_or(0, |last| last + 1)
+            })
+            .collect();
+        let mut is_lost = false;
+        for (point, keep) in self.points.iter_mut().zip(keep) {
+            is_lost |= point.made.len() > keep;
+            point.made.truncate(keep);
+        }
+        is_lost
+    }
+
+    // ---- what goes out
+
+    fn send(&mut self, reason: Reason, out: &mut Vec<Out>) {
+        for k in 0..self.points.len() {
+            self.points[k].shown = self.offer(k).map(|offered| offered.source);
+        }
+        let item = self.agreed();
+        if self.state != State::Agreed {
+            self.take_card(reason, out);
+        }
+        let is_empty = |deal: &Agreed| deal.state == State::None && deal.items.is_empty();
+        if item == self.sent || (is_empty(&item) && is_empty(&self.sent)) {
+            return;
+        }
+        self.sent = item.clone();
+        let proof = item.items.iter().flat_map(|item| {
+            item.deal
+                .iter()
+                .flat_map(|deal| &deal.proof)
+                .chain(item.offer.iter().flat_map(|offer| &offer.proof))
+        });
+        out.push(Out::Changed(FromChecks {
+            made_from: self.made_from(proof),
+            item,
+        }));
+    }
+
+    fn agreed(&self) -> Agreed {
+        let mut deals: Vec<Option<Deal>> = self
+            .points
+            .iter()
+            .map(|point| point.file_deal.as_ref().map(|(_, deal)| deal.clone()))
+            .collect();
+        let is_last = |k: usize, round: &Round| {
+            self.points[k]
+                .made
+                .last()
+                .is_some_and(|made| made.round == round.id)
+        };
+        for Closed {
+            round,
+            ours,
+            theirs,
+            ..
+        } in &self.closed
+        {
+            if !round
+                .frozen
+                .iter()
+                .any(|offered| is_last(offered.point, round))
+            {
+                continue;
+            }
+            let theirs = self.their_proof(theirs);
+            let all = round.frozen.iter().zip(self.our_proofs(round, ours));
+            for (offered, ours) in all.filter(|(offered, _)| is_last(offered.point, round)) {
+                let proof = self
+                    .value_proof(offered)
+                    .into_iter()
+                    .chain(ours)
+                    .chain(theirs.clone())
+                    .collect();
+                deals[offered.point] = Some(Deal {
+                    value: offered.value.clone(),
+                    proof,
+                });
+            }
+        }
+        let mut offers: Vec<Option<Offer>> = Vec::new();
+        for k in 0..self.points.len() {
+            let offer = |o: Offered| Offer {
+                proof: self.value_proof(&o),
+                value: o.value,
+                by: o.by,
+                state: OfferState::Proposed,
+            };
+            offers.push(self.offer(k).map(offer));
+        }
+        if let Some(round) = &self.open {
+            let ours = (self.state == State::WaitingThem)
+                .then(|| self.ours(round))
+                .flatten();
+            let ours = ours.map_or_else(
+                || vec![None; round.frozen.len()],
+                |ours| self.our_proofs(round, &ours),
+            );
+            for (offered, ours) in round.frozen.iter().zip(ours) {
+                let state = if self.state == State::WaitingThem {
+                    OfferState::YesMe
+                } else {
+                    OfferState::ReadBack
+                };
+                let proof = self.value_proof(offered).into_iter().chain(ours).collect();
+                offers[offered.point] = Some(Offer {
+                    value: offered.value.clone(),
+                    by: offered.by,
+                    state,
+                    proof,
+                });
+            }
+        }
+        let mut items = Vec::new();
+        for (k, (deal, offer)) in deals
+            .into_iter()
+            .zip(offers)
+            .enumerate()
+            .filter(|(k, _)| self.is_there(*k))
+        {
+            let Point { id, topic, .. } = &self.points[k];
+            items.push(AgreedItem {
+                id: id.clone(),
+                version: self.version(k),
+                topic: topic.clone(),
+                deal,
+                offer,
+            });
+        }
+        let agreed_at = self
+            .agreed_at
+            .clone()
+            .filter(|_| self.state == State::Agreed);
+        Agreed {
+            state: self.state,
+            agreed_at,
+            file_id: self.file_id.clone(),
+            items,
+        }
+    }
+
+    fn value_proof(&self, offered: &Offered) -> Vec<Proof> {
+        let Source::Said { line_id, fact_id } = &offered.source else {
+            return self.points[offered.point]
+                .file_offer
+                .as_ref()
+                .map(|offer| offer.proof.clone())
+                .unwrap_or_default();
+        };
+        let Some(line) = self.lines.get(line_id) else {
+            return Vec::new();
+        };
+        let at = match fact_id
+            .as_ref()
+            .and_then(|id| line.facts.iter().find(|fact| fact.id == *id))
+        {
+            Some(fact) => Some(place(line, fact)),
+            None => said_in_words(line, &offered.value, &self.points[offered.point].topic),
+        };
+        at.and_then(|at| sentence(line, fact_id.as_deref(), at))
+            .or_else(|| whole(line, fact_id.as_deref()))
+            .into_iter()
+            .collect()
+    }
+
+    /// Our user's yes for each point of the round.
+    fn our_proofs(&self, round: &Round, ours: &Yes) -> Vec<Option<Proof>> {
+        let of_line = |id: &String| -> Option<Vec<Option<Proof>>> {
+            let line = self.lines.get(id)?;
+            let places = self.asked(round).reading(line)?;
+            Some(
+                places
+                    .into_iter()
+                    .map(|(fact_id, at)| sentence(line, fact_id.as_deref(), at))
+                    .collect(),
+            )
+        };
+        match ours {
+            Yes::ByHand { wall, .. } => vec![Some(by_hand(Side::Me, wall)); round.frozen.len()],
+            Yes::Line(id) => of_line(id).unwrap_or_else(|| vec![None; round.frozen.len()]),
+        }
+    }
+
+    fn their_proof(&self, theirs: &Yes) -> Option<Proof> {
+        match theirs {
+            Yes::ByHand { wall, .. } => Some(by_hand(Side::Them, wall)),
+            Yes::Line(id) => {
+                let line = self.lines.get(id)?;
+                whole(
+                    line,
+                    line.facts
+                        .iter()
+                        .find(|fact| fact.kind == "yesno")
+                        .map(|fact| fact.id.as_str()),
+                )
+            }
+        }
+    }
+
+    /// The card "Both said yes", with every point that was agreed in this call.
+    fn show_card(&mut self, out: &mut Vec<Out>) {
+        let Some(closed) = self.closed.last().filter(|_| self.state == State::Agreed) else {
+            return;
+        };
+        let ours = self
+            .our_proofs(&closed.round, &closed.ours)
+            .into_iter()
+            .flatten()
+            .next();
+        let proof: Vec<Proof> = ours
+            .into_iter()
+            .chain(self.their_proof(&closed.theirs))
+            .collect();
+        let values = closed
+            .round
+            .frozen
+            .iter()
+            .flat_map(|offered| self.value_proof(offered));
+        // The card points at the line of their yes. Our user heard it himself: then at the line of a value.
+        let grounds: Vec<Proof> = self
+            .their_proof(&closed.theirs)
+            .into_iter()
+            .chain(values)
+            .collect();
+        let Some(why) = grounds.iter().find_map(why_of) else {
+            return;
+        };
+        let ids: Vec<&str> = self
+            .points
+            .iter()
+            .filter(|point| !point.made.is_empty())
+            .map(|point| point.id.as_str())
+            .collect();
+        let id = format!("agreed-{}", closed.round.id);
+        let ground = grounds
+            .iter()
+            .find(|proof| why_of(proof).is_some_and(|other| other == why));
+        let made_from = self.made_from(proof.iter().chain(ground));
+        let card = Card {
+            id: id.clone(),
+            check: 9,
+            level: CardLevel::Green,
+            title_key: "check.both_yes".to_string(),
+            topic: None,
+            vars: Some(Map::from_iter([("item_ids".to_string(), json!(ids))])),
+            proof: Some(proof),
+            private: false,
+            file_id: self.file_id.clone(),
+            why: Some(why),
+            since_ms: None,
+        };
+        self.green = Some(id);
+        out.push(Out::Card(FromChecks {
+            made_from,
+            item: card,
+        }));
+    }
+
+    fn take_card(&mut self, reason: Reason, out: &mut Vec<Out>) {
+        if let Some(id) = self.green.take() {
+            out.push(Out::Gone(Away { id, reason }));
+        }
+    }
+
+    /// Every line that these stand on, with its words now.
+    fn made_from<'a>(&self, proof: impl Iterator<Item = &'a Proof>) -> Vec<MadeFrom> {
+        let mut out: Vec<MadeFrom> = Vec::new();
+        for line in proof
+            .filter_map(why_of)
+            .filter_map(|why| self.lines.get(&why.line_id))
+        {
+            if out.iter().all(|made| made.line_id != line.id) {
+                out.push(MadeFrom {
+                    line_id: line.id.clone(),
+                    text: line.shown.text.clone(),
+                });
+            }
+        }
+        out
+    }
+}
+
+/// When this was said, while its line still says so.
+fn says(lines: &Lines, said: &Said) -> Option<u64> {
+    let line = lines
+        .get(&said.line_id)
+        .filter(|line| line.side == said.side)?;
+    let has_sound =
+        line.end_ms.is_some_and(|end| end > line.start_ms) && !line.shown.text.trim().is_empty();
+    let is_said =
+        fact_in_use(line, said.fact_id.as_deref())?.is_none_or(|fact| stands(fact, &said.value));
+    (has_sound && is_said).then_some(line.start_ms)
+}
+
+fn offered(point: usize, said: &Said) -> Offered {
+    let source = Source::Said {
+        line_id: said.line_id.clone(),
+        fact_id: said.fact_id.clone(),
+    };
+    Offered {
+        point,
+        value: said.value.clone(),
+        by: said.side,
+        source,
+    }
+}
+
+fn why_of(proof: &Proof) -> Option<Why> {
+    let Proof::ThisCall {
+        line_id, fact_id, ..
+    } = proof
+    else {
+        return None;
+    };
+    Some(Why {
+        line_id: line_id.clone(),
+        fact_id: fact_id.clone(),
+    })
+}
+
+/// A topic that came up in this call has the id "c-1", "c-2", … (docs/MADAD_PACK.md).
+fn is_of_call(topic: &Topic) -> bool {
+    topic.id.starts_with("c-")
+}
+
+fn share_a_name(a: &Names, b: &Names) -> bool {
+    let words = |name: &str, lang: &str| -> Vec<String> {
+        tokens(name, lang).into_iter().map(|t| t.word).collect()
+    };
+    [
+        (&a.en, &b.en, "en"),
+        (&a.ar, &b.ar, "ar"),
+        (&a.ur, &b.ur, "ur"),
+    ]
+    .into_iter()
+    .any(|(a, b, lang)| {
+        let a = words(a, lang);
+        !a.is_empty() && a == words(b, lang)
+    })
+}

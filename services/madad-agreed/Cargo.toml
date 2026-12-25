@@ -1,0 +1,20 @@
+[package]
+name = "madad-agreed"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.90"
+publish = false
+description = "Agreed in the call: which points stand, what is read back, and when both sides said yes. No network, no clock, no threads."
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+madad-core = { path = "../madad-core" }
+madad-record = { path = "../madad-record" }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+
+# Ten thousand calls in one test.
+[profile.test]
+opt-level = 1
