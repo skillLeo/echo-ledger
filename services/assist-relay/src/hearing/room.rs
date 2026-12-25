@@ -27,6 +27,7 @@ use serde_json::Value;
 use tokio::time::{Instant, sleep, sleep_until, timeout};
 
 use super::calls::Calls;
+use crate::checks::used::Asks;
 use crate::internal::InternalApi;
 
 /// How often the server is asked, and how long an answer may take: together the most an engine still gets clips after it was
@@ -56,12 +57,24 @@ pub struct Rows {
     pub(super) engines: BTreeMap<String, Open>,
     /// The room at their companies, by the server's names for them.
     pub(super) companies: BTreeMap<String, Share>,
+    /// What a model may be asked in a call ([`crate::checks::used`]).
+    pub(crate) asks: Asks,
 }
 
 #[derive(Deserialize)]
 struct Answer {
     engines: BTreeMap<String, Value>,
     companies: BTreeMap<String, Value>,
+    /// Missing: a server that does not know them yet, so all of them are off.
+    #[serde(default)]
+    asks: BTreeMap<String, Value>,
+}
+
+impl Rows {
+    /// The room at a company. `None`: the server says nothing of it, so nothing goes there.
+    pub(crate) fn share(&self, company: &str) -> Option<Share> {
+        self.companies.get(company).copied()
+    }
 }
 
 impl From<Answer> for Rows {
@@ -74,6 +87,7 @@ impl From<Answer> for Rows {
         Rows {
             engines: readable(answer.engines),
             companies: readable(answer.companies),
+            asks: readable(answer.asks),
         }
     }
 }
@@ -367,17 +381,22 @@ impl Judge for InRoom<dyn Judge> {
 }
 
 impl Calls {
+    fn take_rows(&self, rows: Rows) {
+        self.checks.take_rows(&rows);
+        self.ears.take_rows(rows);
+    }
+
     /// Asks the server which engines are open and what room they have, now and every 15 seconds, for as long as calls are
     /// switched on. From here on only the server opens one: before its first answer, and while calls are off, none is.
     pub fn fetch_engine_rows(self: &Arc<Self>, server: Arc<InternalApi>) {
         let calls = Arc::clone(self);
-        calls.ears.take_rows(Rows::default());
+        calls.take_rows(Rows::default());
         tokio::spawn(async move {
             let mut known = Instant::now();
             let mut answers = true;
             loop {
                 if !calls.enabled() {
-                    calls.ears.take_rows(Rows::default());
+                    calls.take_rows(Rows::default());
                     sleep(LOOK_AT_SWITCH).await;
                     continue;
                 }
@@ -385,14 +404,14 @@ impl Calls {
                 let reason = match timeout(ANSWER_WAIT, server.engine_rows()).await {
                     Ok(Ok(rows)) => {
                         known = Instant::now();
-                        calls.ears.take_rows(rows);
+                        calls.take_rows(rows);
                         None
                     }
                     Ok(Err(error)) => Some(error.to_string()),
                     Err(_) => Some("no answer in time".to_owned()),
                 };
                 if known.elapsed() >= ROWS_LAST {
-                    calls.ears.take_rows(Rows::default());
+                    calls.take_rows(Rows::default());
                 }
                 // Once, and not four times a minute.
                 if let Some(reason) = reason.as_deref().filter(|_| answers) {

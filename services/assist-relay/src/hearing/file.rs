@@ -166,6 +166,7 @@ mod tests {
             exp: 900,
             jti: format!("t-{n}"),
             role: None,
+            cents: None,
             file_id: file.map(|(id, _)| id.into()),
             file_v: file.map(|(_, version)| version),
         }

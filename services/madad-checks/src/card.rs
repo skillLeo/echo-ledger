@@ -21,6 +21,10 @@ impl Proofs {
         (!open.is_empty()).then_some(Proofs(open))
     }
 
+    pub fn all(&self) -> &[Proof] {
+        &self.0
+    }
+
     /// The line of this call that the first of them quotes.
     pub fn first_line(&self) -> Option<&str> {
         self.0.iter().find_map(|proof| if let Proof::ThisCall { line_id, .. } = proof { Some(line_id.as_str()) } else { None })
