@@ -132,7 +132,6 @@ impl Speaks {
             return None;
         }
         let since_ms = row.since_ms;
-        (known.other, known.english) = (None, None);
         if known.changes == CHANGES {
             return None;
         }
