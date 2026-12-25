@@ -139,5 +139,6 @@ export function readFolder(folder) {
     if (samples.length !== (call.duration_ms * RATE) / 1000) throw new Error(`${side}.wav is not as long as its call`);
     return [side, Buffer.from(samples.buffer)];
   }));
-  return { ...call, tapes };
+  // In a call with voices our user presses nothing.
+  return { ...call, commands: call.commands ?? [], tapes };
 }

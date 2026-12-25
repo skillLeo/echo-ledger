@@ -2,9 +2,13 @@
 //   node --test tools/madad-whole-call/measure.test.mjs       (MADAD_STARTER: with it the words and numbers are counted too)
 
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, test } from 'node:test';
+import { readCall } from './call.mjs';
 import { count as byTheBench, groupsOf, measure, spread } from './measure.mjs';
-import { REAL_CALLS, samplesOf, scriptOf, together, wavOf } from './real.mjs';
+import { readFolder, REAL_CALLS, samplesOf, scriptOf, together, wavOf } from './real.mjs';
 
 const CALL = {
   sides: { me: { speaks: 'en', reads: 'en' }, them: { speaks: 'en', reads: 'ar' } },
@@ -146,5 +150,21 @@ describe('the calls with voices', () => {
     assert.deepEqual([call.duration_ms, tapes.me.length, tapes.them[15_999], tapes.them[16_000], tapes.them[32_000], tapes.me[24_000]], [9000, 144_000, 0, 16_000, 0, -16_000]);
     assert.deepEqual(samplesOf(wavOf(tapes.me), 'me'), tapes.me);
     assert.throws(() => samplesOf(Buffer.from('no sound at all, only words'), 'x'), /no WAV/);
+  });
+  test('a call out of its folder tells the app all that a call with tones does', () => {
+    const folder = mkdtempSync(join(tmpdir(), 'madad-whole-call-'));
+    try {
+      const script = scriptOf(REAL_CALLS[0]);
+      const { call, tapes } = together(script, script.lines.map(() => new Int16Array(1_600).fill(100)));
+      writeFileSync(join(folder, 'call.json'), JSON.stringify(call));
+      for (const side of ['me', 'them']) writeFileSync(join(folder, `${side}.wav`), wavOf(tapes[side]));
+      const [read, tones] = [readFolder(folder), readCall('ten-lines')];
+      // The app refuses a plan in which one of these is missing (desktop/src-tauri/tests/madad_whole_call.rs, `Plan`).
+      for (const name of ['name', 'title', 'project', 'sides', 'names', 'commands', 'duration_ms']) assert.equal(typeof read[name], typeof tones[name], name);
+      assert.deepEqual(read.commands, []);
+      assert.equal(read.tapes.me.length, tapes.me.byteLength);
+    } finally {
+      rmSync(folder, { recursive: true });
+    }
   });
 });
