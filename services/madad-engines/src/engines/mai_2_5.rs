@@ -99,10 +99,10 @@ pub static INFO: Info = Info {
     max_ms: 2 * 60 * 60 * 1000 - 1,
     keeps_copy: false,
     price: Price {
-        rate: Rate::Sound { per_hour: 540_000, min_billed_ms: 1_000, terms_per_hour: 0, per_term: 0 },
+        rate: Rate::Steps { per_hour: 540_000, step_ms: 1_000 },
         // From the price list at prices.azure.com. The offer: a footnote on this page.
         note: "MAI-Transcribe-2 on the price list, with an offer until 2026-12-31; 2.5 is 0.10 USD an hour in its preview, so \
-               its cost is counted too high here; billed in steps of a second, of which only the first is counted",
+               its cost is counted too high here",
         page: "https://azure.microsoft.com/en-us/pricing/details/speech/",
         read_on: "2026-12-25",
     },
@@ -141,6 +141,7 @@ struct WholeText {
 #[derive(Deserialize)]
 struct Phrase {
     text: String,
+    locale: Option<String>,
     words: Option<Vec<HeardWord>>,
     confidence: Option<f64>,
 }
@@ -213,6 +214,11 @@ impl Driver for MaiTranscribe {
                 .part("audio", file_part(call.clip.wav(), "audio/wav", "clip.wav")?)
                 .text("definition", definition.to_string());
             let transcript: Transcript = self.http.json(self.http.post(PATH).multipart(form)).await?;
+            // A second one would write the text twice.
+            if transcript.combined_phrases.len() > 1 {
+                return Err(EngineError::BadAnswer);
+            }
+            call.language.agrees(transcript.phrases.iter().flatten().filter_map(|phrase| phrase.locale.as_deref()))?;
             Ok(transcript.into())
         })
     }

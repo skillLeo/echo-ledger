@@ -23,6 +23,8 @@ let heard = engine.hear(&Clip::new(samples), &Ask::new("ar", &names)).await?;
   `customers`, also when it is left out, or `test`. `Settings::on()` is for test sound. `relays` is how many relays share
   the vendor's account.
 - Make each engine once in a process and keep it: its limits and its deletes are counted there.
+- `hear_and_tell()` says with the answer whether the clip went out. `RateLimited` and `Auth` come from our own checks too,
+  and those cost nothing.
 - An engine these settings do not allow is made all the same, without its driver, and answers with the reason to every
   clip: `NotBuilt`, `NotOptedOut`, `NotForCustomers`.
 - One call is one request to the vendor, or one job. Nothing is tried again here: the next engine in the row is faster
@@ -35,8 +37,8 @@ let heard = engine.hear(&Clip::new(samples), &Ask::new("ar", &names)).await?;
 | An engine that is off, has no driver or no key, or does not hear the language sends nothing. | `engine` |
 | A term with a number in it is never sent: no digit of any script, no price, percent, number, duration, time, date or code in Arabic, Urdu, Roman Urdu or English. A price in a hint makes an engine hear the old price. Only the count of dropped terms comes back. | `terms` |
 | The key is in one header, on every request, and shows as `***` anywhere else. A driver never holds it. | `key`, `http` |
-| Fixed HTTPS hosts from the registry. No redirects, no proxy, at most 2 MB of an answer. A wait a vendor asks for counts for at most five minutes. | `http` |
-| An answer is checked once, whoever gave it: no more than 60 characters and 20 words a second (and 200 and 20 more), or it is `TooLarge`; words out of order, outside the clip or not the same as the text (a hole looks like silence) are left out, and the text stays; one line of plain text, without control or direction characters, and with marks of our own (`___`, `{{`, `===`) broken up. | `answer` |
+| Fixed HTTPS hosts from the registry. No redirects, no proxy, at most 2 MB of an answer. A wait a vendor asks for, in seconds or as a date, counts for at most five minutes, also when it comes with a 503. | `http` |
+| An answer is checked once, whoever gave it: no more than 60 characters and 20 words a second (and 200 and 20 more), or it is `TooLarge`; words out of order, outside the clip or not the same as the text (a hole looks like silence) are left out, and the text stays; a mark alone is no word; nothing but names we sent is silence, which an engine often fills with the first ones of its list; the lowest confidence of a word is the clip's; one line of plain text, without control or direction characters, and with marks of our own (`___`, `{{`, `===`) broken up. | `answer` |
 | The clips stay under half of what the vendor takes from one account, so that our customers' transcripts in the same account go through. More are answered with `RateLimited` and not sent. After a 429 no clip goes out for as long as the vendor asks, or 30 s; `give_way()` does the same when a transcript has met the limit. | `quota` |
 | A time limit: 4 s, 5 s for a judge, or `timeout_ms`. | `engine`, `judge` |
 | Customers' sound goes only to an engine whose row says how long the vendor keeps a clip, that it does not train on it, how the copy is deleted, and that our privacy page names it. A model in preview (`previews`) gets test sound only. | `privacy`, `info` |
@@ -50,7 +52,8 @@ let heard = engine.hear(&Clip::new(samples), &Ask::new("ar", &names)).await?;
 
 The judge is asked twice at the same time, the second time with A and B changed. Two different answers mean "cannot
 tell". The same other word in both is no vote either, since an order spoken in the call would give it twice: it is told
-only to count how often it would have been right (`Choice::settles`). The judge is told the language, the sentence with a gap and the two readings, and nothing else (`judge`).
+only to count how often it would have been right (`Choice::settles`). "A" with the words of B is no vote, and the same
+the other way round. The judge is told the language, the sentence with a gap and the two readings, and nothing else (`judge`).
 
 ## The engines
 
@@ -70,6 +73,9 @@ clip (`privacy`), and what it still needs before it can be asked (`needs`).
 | `munsit-en-ar` | Munsit | Arabic with English inside, English | `MUNSIT_API_KEY` |
 | `gemini-3.8-flash` (judge) | Google | Arabic, Urdu, English | `GEMINI_API_KEY` |
 | `gpt-6.3-astra` (judge) | OpenAI | Arabic, Urdu, English | `OPENAI_API_KEY` |
+
+Microsoft's usual model, MAI-Transcribe-2, does not hear Welsh, Croatian, Javanese, Burmese and Serbian. The preview
+MAI-Transcribe-2.5 does, but previews get test sound only, so these five are not in the list of `mai-2.5`.
 
 An engine without a driver can already stand in a row of engines: it answers `NotBuilt`, and the next one is asked.
 
@@ -194,6 +200,11 @@ What a driver keeps to:
   times: `None` and an empty list.
 - A judge's driver sends `question.instruction` and the clip, asks for `answer_schema()` where the vendor can hold a
   model to a schema, and hands back the text the model wrote. A refusal is an empty text.
+  The request holds `judge::MAX_OUTPUT_TOKENS` in the vendor's own field.
+- When the vendor names the languages it heard: `call.language.agrees(...)?` before the answer goes back.
+- When it gives a confidence for pieces that are no words (tokens, phrases): the clip gets `engine::lowest(...)` of them, no
+  mean. The words' own ones are looked at for every engine.
+- The price: `Rate::Steps` where the vendor counts whole seconds or whole credits.
 - No `unwrap` on anything a vendor sent, and no log line in a driver.
 
 ### The tests every driver must have
