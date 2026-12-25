@@ -207,6 +207,16 @@
   --el-call-caption-note-line-urdu: 28px;
   --el-call-caption-note-gap: 6px;
   --el-call-caption-note-room: 34px;
+  --el-call-box-side-min: 240px;
+  --el-call-box-fade: 64px;
+  --el-call-box-column-max: 860px;
+  --el-call-box-column-less: 4px;
+  --el-call-box-face: 30px;
+  --el-call-box-focus-max: 980px;
+  --el-call-box-focus-more: 14px;
+  --el-call-box-focus-original: 17px;
+  --el-call-box-focus-original-line: 26px;
+  --el-call-box-focus-face: 36px;
   --el-call-mark-wave: 2px;
   --el-call-mark-wave-offset: 9px;
   --el-call-mark-wave-offset-small: 5px;

@@ -1,0 +1,229 @@
+import { act, fireEvent, render } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { CallEvent, CallState, FinishedLine, LineRecord, MovingLine, Side } from "../store/events";
+import { LineStoreProvider } from "../store/hooks";
+import { PAGE_LINES } from "../store/lineList";
+import { createLineStore } from "../store/lineStore";
+import { CALL, callState, fastCall } from "../store/testCall";
+import { CaptionBox, type CaptionBoxProps } from "./CaptionBox";
+import { clockTime, nameOf } from "./people";
+
+const call: CallState = { ...callState, sides: { me: { lang: "ar", name: "Rayan" }, them: { lang: "en", name: "James" } } };
+
+/** `them-3`: the third line, by the other side, six seconds into the call. */
+const head = (id: string) => {
+  const [side, n] = [id.split("-")[0] as Side, Number(id.split("-")[1])];
+  return { id, side, n, start_ms: n * 2000, lang: side === "me" ? "ar" : "en", ears: 1 };
+};
+const other = (id: string) => (id.startsWith("me") ? "en" : "ar");
+const moving = (id: string, text: string, meant?: string, rev = 1): MovingLine => ({
+  ...head(id), rev, state: "moving", shown: { text, from: "ear1", stable: text.length }, facts: [],
+  ...(meant === undefined ? {} : { translation: { lang: other(id), text: meant, state: "moving", stable: meant.length } }),
+});
+const finished = (id: string, text: string, meant: string, more: Partial<FinishedLine> = {}): FinishedLine => ({
+  ...head(id), rev: 5, state: "clear", end_ms: head(id).start_ms + 900, ears: 2, heard: { text }, shown: { text, from: "ear1" }, translation: { lang: other(id), text: meant, state: "settled" }, facts: [], ...more,
+});
+
+function open(props: Partial<CaptionBoxProps> = {}, before: LineRecord[] = [], state = call) {
+  const store = createLineStore();
+  let seq = 0;
+  const send = (type: CallEvent["type"], data: unknown) => store.push({ v: 1, seq: ++seq, type, call: CALL, at_ms: seq, data } as CallEvent);
+  const line = (record: LineRecord) => send(record.state === "moving" ? "line.words" : "line.settled", record.state === "moving" ? { line: record } : { line: record, changed: false });
+  const paint = (run: () => void) => act(() => { run(); vi.advanceTimersByTime(200); });
+  paint(() => {
+    send("call.state", state);
+    before.forEach(line);
+  });
+  const box = (more: Partial<CaptionBoxProps>) => <LineStoreProvider value={store}><CaptionBox layout="split" uiLang="ar" {...props} {...more} /></LineStoreProvider>;
+  const { container, rerender, getByRole, queryByRole } = render(box({}));
+  return {
+    container, getByRole, queryByRole, store,
+    lines: (...records: LineRecord[]) => paint(() => records.forEach(line)),
+    gone: (line_id: string) => paint(() => send("line.gone", { line_id, reason: "echo" })),
+    corrected: (record: FinishedLine) => paint(() => send("fact.clear", { line: record, fact_id: record.facts[0].id, changed: true, by: "listen_again" })),
+    messages: (events: CallEvent[]) => paint(() => events.forEach(store.push)),
+    now: (more: Partial<CaptionBoxProps>) => rerender(box(more)),
+    /** The big words of every line that is drawn, with a star for the ones in big letters. */
+    big: (within = "") => [...container.querySelectorAll(`${within} .mdw-line`)].map((el) => `${el.querySelector(".mdw-big")!.textContent}${el.classList.contains("mdw-line--old") ? "" : " *"}`),
+    told: () => [...container.querySelectorAll("[role=log] p")].map((p) => p.textContent),
+  };
+}
+
+beforeEach(() => void vi.useFakeTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+const talk = [finished("me-1", "بعد المغرب.", "After sunset."), finished("them-2", "I can pay first.", "أستطيع الدفع أولًا."), finished("me-3", "ممتاز.", "Great."), finished("them-4", "See you.", "أراك.")];
+
+describe("two sides", () => {
+  it("puts each side's lines in its own column, in the order they were spoken, the newest one big", () => {
+    const it = open({}, talk);
+    expect([it.big("[data-list=me]"), it.big("[data-list=them]")]).toEqual([["بعد المغرب.", "ممتاز. *"], ["أستطيع الدفع أولًا.", "أراك. *"]]);
+    it.lines(moving("me-5", "إلى", "To"));
+    expect([it.big("[data-list=me]"), it.big("[data-list=them]")]).toEqual([["بعد المغرب.", "ممتاز.", "إلى *"], ["أستطيع الدفع أولًا.", "أراك. *"]]);
+  });
+
+  it("says whose words these are to people who listen to the screen, and lets them scroll with the keyboard", () => {
+    const it = open({}, talk);
+    expect([...it.container.querySelectorAll("[role=region]")].map((el) => [el.getAttribute("aria-label"), (el as HTMLElement).tabIndex])).toEqual([["أنت", 0], ["James", 0]]);
+  });
+
+  it("keeps a place for what stands above each side and for what moves the line between them", () => {
+    const it = open({ split: 0.4, letters: 36, heads: { me: <i>mine</i>, them: <i>theirs</i> }, divider: <b>grip</b> }, talk);
+    expect(it.container.querySelector(".mdb-side--me > :first-child")!.textContent).toBe("mine");
+    expect(it.container.querySelector(".mdb-side--them > :first-child")!.textContent).toBe("theirs");
+    expect(it.container.querySelector(".mdb-edge")!.textContent).toBe("grip");
+    const { style } = it.container.querySelector<HTMLElement>(".mdb")!;
+    expect([style.getPropertyValue("--mdb-split"), style.getPropertyValue("--mdw-size")]).toEqual(["0.4", "36px"]);
+  });
+});
+
+describe("one column", () => {
+  it("shows everybody in the order they spoke, with the letter, the name and the time; only the last line is big", () => {
+    const it = open({ layout: "column" }, talk);
+    expect(it.big()).toEqual(["بعد المغرب.", "أستطيع الدفع أولًا.", "ممتاز.", "أراك. *"]);
+    const parts = [...it.container.querySelectorAll<HTMLElement>(".mdb-row")].map((row) => [row.dataset.side, ...[".mdb-face", ".mdb-name", ".mdb-time"].map((of) => row.querySelector(of)!.textContent)]);
+    expect(parts).toEqual([["me", "R", "أنت", "0:02"], ["them", "J", "James", "0:04"], ["me", "R", "أنت", "0:06"], ["them", "J", "James", "0:08"]]);
+  });
+
+  it("writes the small row above the big one on both sides", () => {
+    const it = open({ layout: "column" }, talk);
+    for (const line of it.container.querySelectorAll(".mdw-line")) {
+      const [top, big] = [...line.children];
+      expect([top.querySelector(".mdw-small") !== null, big.className]).toEqual([true, "mdw-big"]);
+    }
+  });
+
+  it("never invents a name when one microphone hears everybody", () => {
+    const it = open({ layout: "column" }, [finished("both-1", "Good morning.", "صباح الخير.", { speaker: "s2" })]);
+    expect([it.container.querySelector(".mdb-face")!.textContent, it.container.querySelector(".mdb-name")]).toEqual(["2", null]);
+  });
+});
+
+describe("only the last line", () => {
+  it("shows one line with who said it, and keeps it until the next one has words to read", () => {
+    const it = open({ layout: "focus" }, talk);
+    expect([it.big(), it.container.querySelector(".mdb-who")!.textContent]).toEqual([["أراك. *"], "JJames"]);
+    // The other side starts, and nothing is translated yet.
+    it.lines(moving("them-6", "One more", ""));
+    expect(it.big()).toEqual(["أراك. *"]);
+    it.lines(moving("them-6", "One more thing", "شيء", 2));
+    expect(it.big()).toEqual(["شيء *"]);
+  });
+
+  it("goes back to the line before when the last one is taken back", () => {
+    const it = open({ layout: "focus" }, talk);
+    it.lines(moving("me-7", "نعم", "Yes"));
+    expect(it.big()).toEqual(["نعم *"]);
+    it.gone("me-7");
+    it.lines(finished("them-8", "Bye.", "وداعًا."));
+    expect(it.big()).toEqual(["وداعًا. *"]);
+  });
+});
+
+describe("what the user has chosen", () => {
+  it("only what was said, or only the translation: one row, and that one big", () => {
+    const it = open({ translation: false }, talk);
+    expect([it.big("[data-list=them]"), it.container.querySelector(".mdw-small")]).toEqual([["I can pay first.", "See you. *"], null]);
+    it.now({ translation: true, original: false });
+    expect([it.big("[data-list=them]"), it.container.querySelector("[data-list=them] .mdw-small")]).toEqual([["أستطيع الدفع أولًا.", "أراك. *"], null]);
+  });
+
+  it("the look can change in the middle of the call without losing a line", () => {
+    const it = open({}, talk);
+    for (const layout of ["column", "focus", "split"] as const) {
+      it.now({ layout });
+      expect(it.container.querySelector(".mdb")!.getAttribute("data-layout")).toBe(layout);
+    }
+    expect(it.big("[data-list=me]")).toEqual(["بعد المغرب.", "ممتاز. *"]);
+  });
+});
+
+describe("a long and fast call", () => {
+  it("draws only the line that got a new word, and no other", () => {
+    const it = open({ layout: "column" }, [...talk, moving("them-5", "The price", "السعر")]);
+    const lines = [...it.container.querySelectorAll(".mdb-row")];
+    const watch = new MutationObserver(() => {});
+    watch.observe(it.container, { childList: true, characterData: true, attributes: true, subtree: true });
+    it.lines(moving("them-5", "The price is", "السعر هو", 2));
+    const touched = new Set(watch.takeRecords().map(({ target }) => lines.findIndex((line) => line.contains(target))));
+    expect([...touched]).toEqual([4]);
+  });
+
+  it("holds 60 lines of a side in the page, however many were spoken", () => {
+    const it = open({});
+    it.messages(fastCall({ minutes: 12, linesOnly: true }).slice(1).map((event, i) => ({ ...event, seq: i + 2 })));
+    expect(it.store.lists.me.ids().length).toBeGreaterThan(300);
+    expect(it.container.querySelectorAll("[data-list=me] .mdw-line").length).toBe(PAGE_LINES);
+  });
+
+  it("offers the way back to the newest words only while the reader looks further up", async () => {
+    vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(2000);
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(500);
+    const it = open({ layout: "column" }, talk);
+    const box = it.getByRole("region");
+    // The page is put in its place right after it was drawn.
+    await act(async () => {});
+    expect(it.queryByRole("button")).toBeNull();
+    box.scrollTop = 700;
+    fireEvent.scroll(box);
+    it.lines(finished("me-9", "نعم.", "Yes."));
+    // The line that was the newest when the reader left is still the big one: nothing they read gets smaller.
+    expect(it.big().filter((words) => words.endsWith("*"))).toEqual(["أراك. *"]);
+    fireEvent.click(it.getByRole("button", { name: "الأحدث" }));
+    expect(it.queryByRole("button")).toBeNull();
+    expect(it.big().filter((words) => words.endsWith("*"))).toEqual(["نعم. *"]);
+  });
+});
+
+describe("people who listen to the screen", () => {
+  it("hear each line once, when its words will not change any more, and not what was said before the window opened", () => {
+    const it = open({}, talk);
+    expect(it.told()).toEqual([]);
+    it.lines(moving("them-5", "It costs", "يكلف"));
+    it.lines(moving("them-5", "It costs 50%", "يكلف 50%", 2));
+    expect(it.told()).toEqual([]);
+    it.lines(finished("them-5", "It costs 50%.", "يكلف 50%."));
+    it.lines(finished("them-5", "It costs 50%.", "يكلف 50%.", { rev: 6 }));
+    expect(it.told()).toEqual(["يكلف 50%."]);
+    const [said] = it.container.querySelectorAll<HTMLElement>("[role=log] p");
+    expect([said.lang, said.dir]).toEqual(["ar", "rtl"]);
+  });
+
+  it("hear it again when a price was corrected", () => {
+    const red = (state: "checking" | "clear", value: number) => ({
+      id: "them-5/f1", kind: "percent" as const, value, state, ears: 2, tries: 1, in_heard: [9, 12] as [number, number], in_shown: [9, 12] as [number, number], in_translation: [5, 8] as [number, number], sound: [0, 1] as [number, number], readings: [],
+    });
+    const it = open({}, talk);
+    it.lines(moving("them-5", "It costs 15%", "يكلف 15%"));
+    it.lines(finished("them-5", "It costs 15%.", "يكلف 15%.", { state: "checking", facts: [red("checking", 15)] }));
+    it.corrected(finished("them-5", "It costs 50%.", "يكلف 50%.", { rev: 6, facts: [red("clear", 50)], shown: { text: "It costs 50%.", from: "ear1", corrected: true } }));
+    expect(it.told()).toEqual(["يكلف 15%.", "يكلف 50%."]);
+  });
+
+  it("hear nothing of a line that was taken back", () => {
+    const it = open({}, talk);
+    it.lines(moving("me-5", "صدى", "Echo"));
+    it.gone("me-5");
+    expect(it.told()).toEqual([]);
+  });
+});
+
+describe("who and when", () => {
+  it("the letter is the first one of the name, with its marks, and big where the script has big ones", () => {
+    const of = (name?: string) => nameOf(moving("them-1", ""), { ...call, sides: { ...call.sides, them: { lang: "en", name } } }, "en");
+    expect([of("james"), of("آمنہ"), of(" مُحمد "), of()]).toEqual([{ name: "james", letter: "J" }, { name: "آمنہ", letter: "آ" }, { name: " مُحمد ", letter: "مُ" }, { name: undefined, letter: undefined }]);
+  });
+
+  it("you are You in the window's language, with the letter of your own name when it is known", () => {
+    expect(nameOf(moving("me-1", ""), call, "ur")).toEqual({ name: "آپ", letter: "R" });
+    expect(nameOf(moving("me-1", ""), callState, "en")).toEqual({ name: "You", letter: "Y" });
+  });
+
+  it("the time says how far into the recording, with hours only after the first one", () => {
+    expect([0, 65_900, 256_000, 3_856_000].map((ms) => clockTime(ms, { uiLang: "en" }))).toEqual(["0:00", "1:05", "4:16", "1:04:16"]);
+    expect([clockTime(256_000, { uiLang: "ar", localDigits: true }), clockTime(256_000, { uiLang: "ur", localDigits: true })]).toEqual(["٤:١٦", "۴:۱۶"]);
+  });
+});
