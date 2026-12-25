@@ -44,6 +44,30 @@ fn save(data_dir: &Path, open: &[Open]) -> AppResult<()> {
     Ok(())
 }
 
+/// There while nothing may record by itself. Empty: that it is there says it all, so it cannot be read wrongly.
+fn quiet_path(data_dir: &Path) -> PathBuf {
+    data_dir.join("read-only.quiet")
+}
+
+/// Keeps [`super::ReadOnly::quiet`] for the next start of the app; not the note of the open call, which goes as soon as
+/// its deletion is queued, while the people may talk on. An error when it could not be kept: then the mode must not begin.
+pub fn keep_quiet(data_dir: &Path, on: bool) -> AppResult<()> {
+    let path = quiet_path(data_dir);
+    if on {
+        std::fs::write(path, b"")?;
+        return Ok(());
+    }
+    match std::fs::remove_file(path) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
+        _ => Ok(()),
+    }
+}
+
+/// What [`super::ReadOnly::started`] begins with.
+pub fn was_quiet(data_dir: &Path) -> bool {
+    quiet_path(data_dir).exists()
+}
+
 /// `call` is open on the server for `owner`, the account signed in here (`Step::NoteCall`).
 pub fn note(data_dir: &Path, call: &str, owner: Option<&Owner>) -> AppResult<()> {
     let mut open = load(data_dir);
@@ -103,6 +127,22 @@ mod tests {
         let written: serde_json::Value = serde_json::from_slice(&std::fs::read(path(dir.path())).unwrap()).unwrap();
         assert_eq!(written, serde_json::json!([{ "call": "c1", "owner": { "server": "https://server.example", "email": "me@example.com" } }]));
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1, "no second file");
+    }
+
+    #[test]
+    fn that_nothing_records_by_itself_is_kept_on_its_own_and_stays_when_the_call_is_over() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(!was_quiet(dir.path()));
+        keep_quiet(dir.path(), true).unwrap();
+        keep_quiet(dir.path(), true).unwrap();
+        note(dir.path(), "c1", None).unwrap();
+        over(dir.path(), "c1", &DeleteFor::Here).unwrap();
+        assert!(was_quiet(dir.path()), "the people may talk on");
+        assert_eq!(std::fs::metadata(quiet_path(dir.path())).unwrap().len(), 0, "it says nothing about the call");
+        keep_quiet(dir.path(), false).unwrap();
+        keep_quiet(dir.path(), false).unwrap();
+        assert!(!was_quiet(dir.path()));
+        assert!(keep_quiet(&dir.path().join("no such folder"), true).is_err(), "not kept, and said so");
     }
 
     #[test]

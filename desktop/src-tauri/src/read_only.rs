@@ -12,6 +12,8 @@
 use crate::start_log::StartedBy;
 
 pub mod left;
+pub mod run;
+pub mod server;
 
 /// Where it stands.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -121,6 +123,7 @@ pub struct ReadOnly {
     /// The server's id of the call that is open now.
     call: Option<String>,
     before: Option<Before>,
+    pausing: bool,
 }
 
 impl ReadOnly {
@@ -133,10 +136,28 @@ impl ReadOnly {
         self.run
     }
 
+    /// A pause was pressed while the captions or the devices were still opening: it pauses as soon as they are there.
+    pub fn pausing(&self) -> bool {
+        self.pausing
+    }
+
     /// From the choice to the end: notes, Ask, screens, agreements, checks, the second ear and the Call Assistant are
     /// off, and say so.
     pub fn is_on(&self) -> bool {
         self.state != State::Off
+    }
+
+    /// Whether nothing may record by itself now: from the choice until that call is over. The app keeps this one yes or no
+    /// on the disk ([`left::keep_quiet`]) before it carries out an event's steps, and begins with it ([`Self::started`]):
+    /// the call goes on when the app ends in the middle of it, and the next start would find a call nobody records.
+    pub fn quiet(&self) -> bool {
+        self.is_on() || self.before.is_some()
+    }
+
+    /// At a start of the app; `quiet`: what the last run left ([`Self::quiet`]). Nothing is read any more, and the rest of
+    /// that call is still not recorded by itself.
+    pub fn started(quiet: bool) -> Self {
+        Self { before: quiet.then_some(Before { free_since_ms: None }), ..Self::default() }
     }
 
     fn waits_for(&self, run: u64, what: Opening) -> bool {
@@ -199,6 +220,10 @@ impl ReadOnly {
         if !self.waits_for(run, Opening::Captions) {
             return Vec::new();
         }
+        if std::mem::take(&mut self.pausing) {
+            self.state = State::Paused;
+            return vec![Step::HoldCaptions { run }];
+        }
         self.state = State::Opening(Opening::Sound);
         vec![Step::OpenSound { run }]
     }
@@ -209,9 +234,13 @@ impl ReadOnly {
         if self.run == run && self.call.is_some() { self.end_for(Why::NoCaptions) } else { Vec::new() }
     }
 
-    /// The devices are open. Were it over meanwhile, they close again.
+    /// The devices are open. Were it over meanwhile, or a pause pressed, they close again.
     pub fn sound_open(&mut self, run: u64) -> Vec<Step> {
         if !self.wants_sound(run) {
+            return vec![Step::CloseSound { run }];
+        }
+        if std::mem::take(&mut self.pausing) {
+            self.state = State::Paused;
             return vec![Step::CloseSound { run }];
         }
         self.state = State::Reading;
@@ -223,16 +252,31 @@ impl ReadOnly {
         if self.wants_sound(run) || (self.run == run && self.state == State::Reading) { self.end_for(Why::NoSound) } else { Vec::new() }
     }
 
+    /// From here on nobody is heard, also when it is pressed while the captions or the devices come back after a pause.
     pub fn pause(&mut self) -> Vec<Step> {
-        if self.state != State::Reading {
-            return Vec::new();
+        let run = self.run;
+        match self.state {
+            State::Reading => {
+                self.state = State::Paused;
+                vec![Step::CloseSound { run }, Step::HoldCaptions { run }]
+            }
+            State::Opening(Opening::Captions) => {
+                self.pausing = true;
+                Vec::new()
+            }
+            State::Opening(Opening::Sound) if !self.pausing => {
+                self.pausing = true;
+                vec![Step::HoldCaptions { run }]
+            }
+            _ => Vec::new(),
         }
-        self.state = State::Paused;
-        vec![Step::CloseSound { run: self.run }, Step::HoldCaptions { run: self.run }]
     }
 
     /// Goes on after a pause, in the order of the start: the captions, then the sound.
     pub fn go_on(&mut self) -> Vec<Step> {
+        if self.state == State::Opening(Opening::Captions) {
+            self.pausing = false;
+        }
         let (State::Paused, Some(call)) = (self.state, self.call.clone()) else { return Vec::new() };
         self.state = State::Opening(Opening::Captions);
         vec![Step::OpenCaptions { run: self.run, call }]
@@ -252,6 +296,7 @@ impl ReadOnly {
             steps.extend([Step::CloseCaptions { run: self.run }, Step::ForgetWords, Step::EndCall { call }]);
         }
         self.state = State::Off;
+        self.pausing = false;
         self.before = Some(Before { free_since_ms: None });
         steps
     }
@@ -352,6 +397,32 @@ mod tests {
     }
 
     #[test]
+    fn a_pause_pressed_while_it_comes_back_is_kept() {
+        let mut back = reading();
+        back.pause();
+        back.go_on();
+        // While the captions open: the devices do not open at all.
+        let mut early = back.clone();
+        assert!(early.pause().is_empty() && early.pausing());
+        assert_eq!(early.captions_open(1), [Step::HoldCaptions { run: 1 }]);
+        assert_eq!((early.state(), early.pausing()), (State::Paused, false));
+        // Pressed again: it goes on.
+        let mut again = back.clone();
+        again.pause();
+        assert!(again.go_on().is_empty());
+        assert_eq!(again.captions_open(1), [Step::OpenSound { run: 1 }]);
+        // While the devices open: the captions hear nothing from now on, and they close as soon as they are there.
+        back.captions_open(1);
+        assert_eq!(back.pause(), [Step::HoldCaptions { run: 1 }]);
+        assert!(back.pause().is_empty());
+        let mut over = back.clone();
+        assert_eq!(back.sound_open(1), [Step::CloseSound { run: 1 }]);
+        assert_eq!((back.state(), back.pausing()), (State::Paused, false));
+        over.end();
+        assert!(!over.pausing(), "the end forgets it");
+    }
+
+    #[test]
     fn it_does_not_begin_beside_what_keeps_a_call() {
         let mut it = ReadOnly::default();
         assert_eq!(it.choose(Running { recording: true, assistant: false }), [Step::Say(Why::Recording)]);
@@ -423,6 +494,32 @@ mod tests {
         assert_eq!(it.record(StartedBy::Press), Record::Go);
     }
 
+    #[test]
+    fn an_app_that_ended_in_the_middle_still_does_not_record_the_rest_of_the_call_by_itself() {
+        let mut waiting = ReadOnly::default();
+        waiting.choose(Running::default());
+        let mut over = reading();
+        over.end();
+        for it in [waiting, reading(), over] {
+            assert!(it.quiet());
+            let mut next = ReadOnly::started(it.quiet());
+            assert!(!next.is_on(), "nothing is read after a start");
+            assert_eq!((next.record(StartedBy::Auto), next.record(StartedBy::Backup)), (Record::StayQuiet, Record::StayQuiet));
+            assert_eq!(next.clone().record(StartedBy::Press), Record::Go, "a person can");
+            next.calls_seen(true, 0);
+            next.calls_seen(false, 5_000);
+            next.calls_seen(false, 5_000 + OVER_AFTER_MS - 1);
+            assert_eq!(next.record(StartedBy::Auto), Record::StayQuiet, "the call goes on");
+            next.calls_seen(false, 5_000 + OVER_AFTER_MS);
+            assert_eq!((next.record(StartedBy::Auto), next.quiet()), (Record::Go, false), "the next call: as always");
+        }
+        assert!(!ReadOnly::default().quiet());
+        assert_eq!(ReadOnly::started(false), ReadOnly::default());
+        let mut recorded = reading();
+        recorded.stop_and_record();
+        assert!(!recorded.quiet(), "the person chose to record");
+    }
+
     // Every order of events. A small world carries the steps out as the app does; each answer can come at any time, or
     // for a start that is long over, and can be good or bad. The walk visits every world that can come of it.
 
@@ -443,6 +540,8 @@ mod tests {
         captions: BTreeSet<u64>,
         /// Whether the captions' stream is held (a pause).
         held: bool,
+        /// The person's last press was a pause.
+        paused: bool,
         words: bool,
         /// The calls open on the server (each named by its start), those that keep nothing, and those written down.
         server: BTreeSet<u64>,
@@ -490,7 +589,9 @@ mod tests {
                 }
             }
             // The captions hear only while they are not held, and only what the devices give them.
-            self.words |= !self.held && self.captions.iter().any(|run| self.sound.contains(run));
+            let hears = !self.held && self.captions.iter().any(|run| self.sound.contains(run));
+            assert!(!(hears && self.paused), "heard after a pause was pressed");
+            self.words |= hears;
         }
 
         /// Every world that can come next, and what happened.
@@ -503,6 +604,7 @@ mod tests {
             };
             if self.it.run() < 2 {
                 then("choose".into(), &|w| {
+                    w.paused &= w.it.is_on();
                     let steps = w.it.choose(Running::default());
                     w.carry_out(steps);
                 });
@@ -516,10 +618,12 @@ mod tests {
                 w.carry_out(steps);
             });
             then("pause".into(), &|w| {
+                w.paused = matches!(w.it.state(), State::Opening(Opening::Captions | Opening::Sound) | State::Reading | State::Paused);
                 let steps = w.it.pause();
                 w.carry_out(steps);
             });
             then("go on".into(), &|w| {
+                w.paused &= !matches!(w.it.state(), State::Opening(Opening::Captions) | State::Paused);
                 let steps = w.it.go_on();
                 w.carry_out(steps);
             });
@@ -610,6 +714,9 @@ mod tests {
                 assert_eq!(self.it.state(), State::Reading, "the devices are open: {way}");
             }
             assert!(self.server.is_subset(&self.noted), "a call on the server that a crash would leave there: {way}");
+            if self.it.is_on() {
+                assert_eq!(ReadOnly::started(self.it.quiet()).record(StartedBy::Auto), Record::StayQuiet, "killed here: {way}");
+            }
             if !self.it.is_on() {
                 assert!(self.captions.is_empty() && !self.words, "something stayed: {way}");
                 for left in &self.server {
