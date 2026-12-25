@@ -614,6 +614,11 @@ fn result(said: Said) -> Read {
         }
         // It has everything the record needs, its line too. It can't be news about another one.
         Some("fact") if data.get("line_id").and_then(Value::as_str) == Some(&line_id) => Read::Result(input("fact", data.into())),
+        // Its text. Whether it may be shown is for the record to say.
+        Some("translation") => match data.remove("text") {
+            Some(text @ Value::String(_)) => Read::Result(input("translation", json!({"line_id": line_id, "made_from": made_from, "text": text}))),
+            _ => Read::Unread,
+        },
         _ => Read::Unread,
     }
 }
