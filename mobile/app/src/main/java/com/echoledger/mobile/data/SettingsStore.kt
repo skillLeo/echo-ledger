@@ -423,8 +423,18 @@ class SettingsStore(
         var write = 0L
         context.dataStore.edit {
             it.remove(Keys.TOKEN)
-            // Signed out: the account's language and colour go with it (the next account brings its own).
-            val next = it.toSettings().copy(deviceId = null, deviceName = null, accountLanguage = null, avatarColor = null)
+            // Signed out: the account's language, colour and private-calls switch go with it (the next account brings its
+            // own; every window starts Private until then), and a switch not sent yet is never sent for another account.
+            val next = it.toSettings().copy(
+                deviceId = null,
+                deviceName = null,
+                accountLanguage = null,
+                avatarColor = null,
+                accountPrivateCalls = null,
+                privateCallsPending = null,
+                privateCallsMigrated = false,
+                privateCallsNotice = false
+            )
             it[Keys.SETTINGS] = ApiJson.encodeToString(AppSettings.serializer(), next)
             cleared = next
             write = nextWrite()
