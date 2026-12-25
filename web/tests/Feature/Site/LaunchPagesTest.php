@@ -184,6 +184,19 @@ it('tells Mac users the Open Anyway steps that work on macOS 15 and later, not C
         ->not->toContain('Control-click');
 })->with(['classic site' => false, 'new design' => true]);
 
+it('calls the Privacy Policy and Settings by one Urdu name on every page, the one on the menu and in the full name', function (bool $v2) {
+    if ($v2) {
+        app(InterfaceFlags::class)->set('ui_v2.website', true, 0, [], []);
+    }
+    foreach (['/', '/downloads', '/pricing', '/interview-coach', '/refund', '/contact', '/about', '/security'] as $url) {
+        $html = (string) $this->get($url.'?lang=ur')->assertOk()->getContent();
+        expect($html)->toMatch('#<a href="'.preg_quote(route('legal.privacy'), '#').'"[^>]*>پرائیویسی</a>#u', "{$url}: the footer's link to the Privacy Policy")
+            ->not->toContain('رازداری کی پالیسی')->not->toContain('سیٹنگز');
+    }
+    expect(__('Privacy Policy', [], 'ur'))->toBe('پرائیویسی پالیسی')->and(__('Settings', [], 'ur'))->toBe('ترتیبات')
+        ->and((string) $this->get('/pricing?lang=ur')->getContent())->toContain('ترتیبات › ')->toContain('پرائیویسی پالیسی پڑھیں');
+})->with(['classic site' => false, 'new design' => true]);
+
 it('has an Urdu line for every word of the site pages', function () {
     $files = ['resources/views/site/home.blade.php', 'resources/views/site/v2/home.blade.php', 'resources/views/site/partials/home-faq.blade.php',
         'resources/views/site/partials/meta.blade.php', 'resources/views/site/security.blade.php', 'resources/views/site/downloads.blade.php',
