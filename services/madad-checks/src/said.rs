@@ -139,8 +139,8 @@ fn only_one_each(known: &Known, at: usize, numbers: &mut Vec<Counted>, kept_back
     let mut next = 0;
     while let Some(first) = numbers.get(next) {
         let all: Vec<usize> = (0..numbers.len()).filter(|i| numbers[*i].topic.id == first.topic.id).collect();
-        let deal = known.deal(first.topic, at).map(|deal| &deal.value);
-        let is_clear = all.iter().all(|i| value::same(&numbers[*i].value, &first.value)) || deal.is_some_and(|deal| all.iter().any(|i| value::same(&numbers[*i].value, deal)));
+        let deal = known.deal(first.topic, at).map(|deal| known.in_code(&deal.value));
+        let is_clear = all.iter().all(|i| value::same(&numbers[*i].value, &first.value)) || deal.is_some_and(|deal| all.iter().any(|i| value::same(&numbers[*i].value, &deal)));
         let keep = if quiet_when("several_values", !is_clear) { None } else { all.last().copied() };
         kept_back.extend(all.iter().filter(|_| keep.is_none()).map(|_| "several_values"));
         for i in all.into_iter().rev().filter(|i| Some(*i) != keep) {
@@ -186,7 +186,7 @@ fn stands_for(known: &Known, at: usize, fact: usize, topic: &Topic) -> Option<Wo
     };
     let size = value::number(like).filter(|_| matches!(like.kind.as_str(), "amount" | "percent" | "number" | "duration"))?;
     let is_near = (size / 10.0..=size * 10.0).contains(&number);
-    is_near.then(|| Worth { kind: like.kind.clone(), unit: like.unit.clone(), per, ..said })
+    is_near.then(|| known.in_code(&Worth { kind: like.kind.clone(), unit: like.unit.clone(), per, ..said }))
 }
 
 /// "The fifteenth" with the month and the year it means on the day of the call, for the one who says it. As it was said when that is
