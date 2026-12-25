@@ -229,8 +229,8 @@ it('finds the wrong numbers of answers and reports it has never seen, and leaves
         ->and($n['said about something else'][0])->toBeGreaterThanOrEqual(20, $said)
         ->and($n['invented in a report'][0])->toBe(50, $said)
         // A sign by mistake is a fault too.
-        ->and($n['right answers'][0])->toBeLessThanOrEqual(6, $said)
-        ->and($n['right sentences of a report'][0])->toBeLessThanOrEqual(12, $said);
+        ->and($n['right answers'][0])->toBeLessThanOrEqual(3, $said)
+        ->and($n['right sentences of a report'][0])->toBeLessThanOrEqual(4, $said);
 });
 
 describe('Ask about a project', function (): void {
@@ -335,7 +335,7 @@ describe('after a Live Assist call', function (): void {
         $this->actingAs($this->device->user->fresh(), 'web');
         Livewire::test(AssistReportPage::class, ['session' => $session->id])
             ->assertSee('Left out, because nobody said this in the call:')->assertSee('“You pay 60% first.”')->assertSee('They pay 60% first (verify).');
-        expect(AssistRecords::markdown($report, 'UTC'))->not->toContain('You pay 60% first')->toContain('They pay 60% first \\(verify\\)');
+        expect(AssistRecords::markdown($report, 'UTC'))->toContain('They pay 60% first \\(verify\\)')->toContain('Left out of the email, because nobody said this in the call: “You pay 60% first.”');
     });
 
     it('keeps an email with nothing to check as it is, with no line above it', function (): void {
@@ -358,7 +358,8 @@ describe('after a Live Assist call', function (): void {
         fakeAssistReportAi(($this->words)(['follow_up_email' => ['subject' => 'Our call', 'body' => 'You pay 90% first.']]));
         $session = ($this->ended)();
         $report = app(AssistReport::class)->make($session, null);
-        expect($report['follow_up_email'])->toBeNull()->and($report['email_left_out'])->toBe(['You pay 90% first.']);
+        expect($report['follow_up_email'])->toBeNull()->and($report['email_left_out'])->toBe(['You pay 90% first.'])
+            ->and(AssistRecords::markdown($report, 'UTC'))->toContain('Left out of the email, because nobody said this in the call: “You pay 90% first.”');
 
         // The page says so, and a report made again without the model still does.
         $session->forceFill(['report' => $report, 'report_status' => 'ready'])->save();

@@ -63,6 +63,15 @@
     <string name="v2_lib_need_more">%1$s · %2$d more</string>
     <string name="v2_lib_need_review">Review</string>
     <string name="v2_lib_need_fix">Fix</string>
+    <plurals name="v2_lib_need_skipped">
+        <item quantity="one">%1$d short call was skipped in the last day</item>
+        <item quantity="other">%1$d short calls were skipped in the last day</item>
+    </plurals>
+    <plurals name="v2_lib_need_notifications">
+        <item quantity="one">%1$d notification needs you</item>
+        <item quantity="other">%1$d notifications need you</item>
+    </plurals>
+    <string name="v2_lib_need_notifications_line">A transcript that failed, the monthly limit, or an answer to your upgrade request.</string>
     <string name="v2_act_title">Activity</string>
     <string name="v2_act_mark_all">Mark all as read</string>
     <string name="v2_act_needs">Needs action</string>

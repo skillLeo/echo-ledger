@@ -33,6 +33,13 @@ final class Fact
         public bool $bare = false,
         /** A "no" that answers ("No, we can"), not a "not" inside the sentence. */
         public bool $reply = false,
+        /**
+         * Written as nobody says it: an end of "6-6,000 dollars" (sixty-six thousand), or a part of a word such as "3hirtwo".
+         * Never clear, not even when both readings have it.
+         */
+        public bool $odd = false,
+        /** "this one fifty riyals" is 50 riyals; this is the value if the "one" is a part of the number: 150. */
+        public int|float|null $withOne = null,
     ) {}
 
     /**

@@ -11,7 +11,8 @@ use IntlChar;
  * amount, percent, number, how long, time, date and code of a bullet and looks for it in the lines the bullet comes from.
  * What is in none of them nobody said, and the bullet is marked "verify". So is a currency nobody named in the whole call.
  * A plain number under 100 ("version 4.3", "7 pages") may stand in any line of the call: the bullet often names another
- * one, and a wrong price, percent, date or time is still found.
+ * one, and a wrong price, percent, date or time is still found. A number written as nobody says it ("6-6,000 dollars")
+ * proves nothing.
  *
  * Only this direction counts: a note is short, so a number of the lines that the bullet leaves out is normal. Weekdays,
  * a month without its day and "tomorrow" are asked for apart (daysNobodySaid). What a number is about is not checked: "3
@@ -191,10 +192,13 @@ final class NoteCheck
 
         $out = [];
         foreach ($said as $n => $fact) {
+            $same = array_filter([...$heard, ...$quiet], static fn (Fact $h): bool => self::isIn($fact, [$h]));
             if (isset($wrong[$n])) {
                 // Two wrong dates and one that was said: which of them it should have been is not for code to guess.
                 $only = count(array_filter($wrong, static fn (Fact $w): bool => self::sameKind($fact, $w))) === 1;
                 $out[] = ['fact' => $fact, 'heard' => $only ? self::only($fact, $heard, $open) : null];
+            } elseif ($right[$n] && ($fact->odd || ($same !== [] && array_all($same, static fn (Fact $h): bool => $h->odd)))) {
+                $out[] = ['fact' => $fact, 'heard' => (array_values($same)[0] ?? null)?->text];
             } elseif ($fact->kind === 'amount' && $fact->unit !== null && ! self::isNamed($fact->unit, $this->currencies()) && ! ($this->advice && $this->currencies() === [])) {
                 // "Five thousand" as "5,000 euros": the number is right, the currency is the model's own.
                 $out[] = ['fact' => $fact, 'heard' => array_find($heard, static fn (Fact $h): bool => self::isIn($fact, [$h]))?->text];
@@ -352,7 +356,7 @@ final class NoteCheck
     /** @return array{0: list<Fact>, 1: list<Fact>} */
     private function heardIn(int $i): array
     {
-        return $this->heard[$i] ??= self::factsIn($this->lines[$i], self::languageOf($this->lines[$i], $this->call));
+        return $this->heard[$i] ??= self::factsIn($this->lines[$i], self::languageOf($this->lines[$i], $this->call), parts: false);
     }
 
     /**
@@ -460,11 +464,12 @@ final class NoteCheck
 
     /**
      * The facts of a text, and the weak ones, words that are often no number (دو is "two" and "give"): these only ever
-     * prove a number, "two pages" → "2 pages".
+     * prove a number, "two pages" → "2 pages". Without [$parts] so does the "half" of "half upfront and half on delivery":
+     * it is 50%, and never what another percent should have been.
      *
      * @return array{0: list<Fact>, 1: list<Fact>}
      */
-    private static function factsIn(string $text, string $lang): array
+    private static function factsIn(string $text, string $lang, bool $parts = true): array
     {
         $reader = new Reader($text, $lang);
         [$all, $quiet] = $reader->factsAndWeak();
@@ -480,9 +485,22 @@ final class NoteCheck
                 $quiet[] = new Fact('percent', Text::tidy($k[1] * 100), text: $t->text);
             }
         }
+        if (! $parts) {
+            array_push($quiet, ...array_filter($all, static fn (Fact $f): bool => self::isPart($reader, $f)));
+            $all = array_filter($all, static fn (Fact $f): bool => ! self::isPart($reader, $f));
+        }
         $counted = static fn (array $facts): array => array_values(array_filter($facts, static fn (Fact $f): bool => in_array($f->kind, KeyFacts::COUNT, true)));
 
         return [$counted($all), $counted($quiet)];
+    }
+
+    /** "Half", "a third", نصف: a percent said as a part of the payment. */
+    private static function isPart(Reader $reader, Fact $fact): bool
+    {
+        $book = Book::for($reader->lang);
+
+        return $fact->kind === 'percent' && array_any($reader->toks, static fn (Token $t, int $i): bool => $t->start === $fact->start
+            && Text::same($book->at('payment_part', $reader->toks, $i, $reader->lang === 'ar')[0][1] ?? null, $fact->value));
     }
 
     /**

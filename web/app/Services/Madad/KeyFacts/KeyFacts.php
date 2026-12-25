@@ -81,8 +81,26 @@ final class KeyFacts
         $toks = $reader->toks;
         $found = [];
         $explained = [];
+        // "we'll see", "we'll see and let you know"; not "we'll see the plan tomorrow", and not ہم مل کر دیکھتے ہیں
+        $answers = static function (int $i, int $n) use ($reader, $book, $toks): bool {
+            if ($book->at('answer_alone', $toks, $i) === null) {
+                return true;
+            }
+            [$from, $to] = [$i, $i + $n];
+            while ($from > 0 && ! $reader->beginsPart($from)) {
+                $from--;
+            }
+            while ($to < count($toks) && ! $reader->beginsPart($to)) {
+                $to++;
+            }
+            $next = $toks[$i + $n]->word ?? '';
+            $and = isset($book->words->and[$next]) || ($reader->lang === 'ar' && array_any(Text::arabicPrefixes($next), static fn (array $form): bool => $form[0] === 'و'));
+
+            return $i - $from <= 2 && ($to - $i - $n <= 1 || $and);
+        };
         for ($i = 0; $i < count($toks);) {
             $hit = $book->at('answer', $toks, $i);
+            $hit = $hit !== null && $answers($i, $hit[1]) ? $hit : null;
             if ($hit !== null) {
                 $found[$hit[0]] = true;
                 $explained += array_fill($i, $hit[1], true);
@@ -224,19 +242,20 @@ final class KeyFacts
 
     /**
      * Two readings of the same sound (ear 1 and ear 2), or a line and its translation (give [$secondLang]). Everything that
-     * does not say the same is a doubt.
+     * does not say the same is a doubt; with [$odd] also what both have, written as nobody says it ("6-6,000 dollars").
      *
      * @return list<Doubt>
      */
-    public static function compare(string $first, string $second, ?string $lang = null, ?string $secondLang = null): array
+    public static function compare(string $first, string $second, ?string $lang = null, ?string $secondLang = null, bool $odd = false): array
     {
         $lang = Book::language($lang ?? self::guessLang($first));
         $to = Book::language($secondLang ?? $lang);
         if ($to !== '' && $to !== $lang) {
-            return self::translated($first, $second, $lang, $to);
+            return self::translated($first, $second, $lang, $to, $odd);
         }
+        $ears = new TwoEars((new Reader($first, $lang))->line(), (new Reader($second, $lang))->line(), Book::for($lang));
 
-        return (new TwoEars((new Reader($first, $lang))->line(), (new Reader($second, $lang))->line(), Book::for($lang)))->doubts;
+        return [...$ears->doubts, ...($odd ? $ears->odd : [])];
     }
 
     /**
@@ -244,8 +263,10 @@ final class KeyFacts
      *
      * @return list<Doubt>
      */
-    public static function translated(string $line, string $translation, string $from, string $to): array
+    public static function translated(string $line, string $translation, string $from, string $to, bool $odd = false): array
     {
-        return (new Translation($line, $translation, $from, $to))->doubts;
+        $both = new Translation($line, $translation, $from, $to);
+
+        return [...$both->doubts, ...($odd ? $both->odd : [])];
     }
 }

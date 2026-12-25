@@ -12,6 +12,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.TextUnit
+import com.echoledger.mobile.ui.v2.theme.COLOUR_AROUND
 
 /** One block of a submission's message, drawn by the app itself ([MessageView]). [rtl]: the block's `dir` (null: auto). */
 internal sealed interface MessageBlock {
@@ -239,7 +240,7 @@ internal object MessageHtml {
             "s" -> SpanStyle(textDecoration = TextDecoration.LineThrough)
 
             "span" -> SpanStyle(
-                color = attrs["data-color"]?.let { look.colours[it] } ?: Color.Unspecified,
+                color = attrs["data-color"]?.let { look.colours[it] } ?: COLOUR_AROUND,
                 fontSize = when (attrs["data-size"]) {
                     "small" -> look.small
                     "large" -> look.large

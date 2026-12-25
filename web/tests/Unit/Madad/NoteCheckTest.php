@@ -195,3 +195,18 @@ it('does not take a number of the bullet for the project when the project is cal
     ['50,000', 'Budget: 50,000', 'It is fifteen thousand'],
     ['7 Days', 'Delivery in 7 days', 'In ten days'],
 ]);
+
+it('marks a number of the notes that the call has only as nobody says it', function () {
+    $doubts = fn (string $line, string $bullet): array => (new NoteCheck([$line], 'en'))->doubts($bullet, [0]);
+    expect($doubts('It costs 6-6,000 dollars', 'The price is 6,000 dollars'))->toHaveCount(1)
+        ->and($doubts('It costs 6-6,000 dollars', 'The price is 6-6,000 dollars'))->not->toBe([])
+        ->and($doubts('It costs 6-6,000 dollars, so 6,000 dollars', 'The price is 6,000 dollars'))->toBe([])
+        ->and($doubts('It costs 5,000 to 6,000 dollars', 'The price is 5,000 to 6,000 dollars'))->toBe([]);
+});
+
+it('reads a half of the payment as 50% in the notes and in the call', function () {
+    $doubts = fn (string $line, string $bullet): array => (new NoteCheck([$line], 'en'))->doubts($bullet, [0]);
+    expect($doubts('40% upfront', 'Half upfront'))->toBe([['kind' => 'percent', 'shown' => 'Half', 'heard' => '40%']])
+        ->and($doubts('Half upfront', '50% upfront'))->toBe([])
+        ->and($doubts('Half upfront and half on delivery', '40% upfront'))->toBe([['kind' => 'percent', 'shown' => '40%', 'heard' => null]]);
+});

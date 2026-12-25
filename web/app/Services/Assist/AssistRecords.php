@@ -130,6 +130,9 @@ final class AssistRecords
         if (is_array($report['follow_up_email'] ?? null)) {
             $out = [...$out, '## Follow-up email', '', '**'.$one($report['follow_up_email']['subject'] ?? '').'**', '', self::paragraphs((string) ($report['follow_up_email']['body'] ?? '')), ''];
         }
+        if (($left = (array) ($report['follow_up_email']['left_out'] ?? $report['email_left_out'] ?? [])) !== []) {
+            $out = [...$out, 'Left out of the email, because nobody said this in the call: '.implode(', ', array_map(fn (mixed $sentence): string => '“'.$one($sentence).'”', $left)), ''];
+        }
         if (($report['facts'] ?? []) !== []) {
             $out = [...$out, '## Facts noted during the call', '', ...array_map(fn (mixed $f): string => '- '.$one($f), (array) $report['facts']), ''];
         }

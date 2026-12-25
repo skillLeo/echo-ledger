@@ -16,9 +16,6 @@ final class Lists
     /** @var array<string, array{0: string, 1: int|float}> hour => [minute, 60]: 90 minutes are an hour and a half; a month is no number of days */
     public readonly array $lengths;
 
-    /** @var array<string, true> march, may */
-    public readonly array $monthNeedsDay;
-
     /** @var array<string, list<string>> */
     public readonly array $twoMeanings;
 
@@ -28,6 +25,12 @@ final class Lists
     /** @var array<string, true> */
     private readonly array $sameMoney;
 
+    /** @var array<string, mixed> language => the numbers that sound alike: [[7, 9], [15, 50]] */
+    private readonly array $alike;
+
+    /** @var array<string, array<string, list<list<string>>>> kind => language => the names that sound alike: June and July */
+    private readonly array $alikeNames;
+
     private function __construct()
     {
         $d = Book::data();
@@ -35,7 +38,6 @@ final class Lists
         $this->or = $folded(['or', 'أو', 'او', 'ولا', 'یا', 'ya'], 'ar');
         $this->between = $folded($d['range_link']['between'], 'ar');
         $this->lengths = $d['units']['duration_length'];
-        $this->monthNeedsDay = array_fill_keys($d['when']['month_needs_day'], true);
         $this->twoMeanings = $d['when']['two_meanings'];
         $this->kal = array_map(
             static fn (array $list): array => $folded($list, 'ur'),
@@ -46,6 +48,8 @@ final class Lists
             $money[$x."\0".$y] = $money[$y."\0".$x] = true;
         }
         $this->sameMoney = $money;
+        $this->alike = $d['confusable'];
+        $this->alikeNames = array_filter($d['confusable_names'], is_array(...));
     }
 
     public static function all(): self
@@ -57,6 +61,24 @@ final class Lists
     public static function forget(): void
     {
         self::$lists = null;
+    }
+
+    /**
+     * The numbers of a language that sound alike; null for one without a list.
+     *
+     * @return list<list<int|float>>|null
+     */
+    public function alike(string $lang): ?array
+    {
+        $pairs = $this->alike[$lang] ?? null;
+
+        return is_array($pairs) ? $pairs : null;
+    }
+
+    /** Two weekdays or two months that sound alike: Tuesday and Thursday. */
+    public function namesAlike(string $kind, string $lang, string $x, string $y): bool
+    {
+        return array_any($this->alikeNames[$kind][$lang] ?? [], static fn (array $names): bool => in_array($x, $names, true) && in_array($y, $names, true));
     }
 
     /** The same currency, or two names of one: SAR and riyal, rupee and nothing. */

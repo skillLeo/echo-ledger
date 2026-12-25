@@ -236,7 +236,7 @@
                 @php($copyEmail = '{ text: '.\Illuminate\Support\Js::from($r['follow_up_email']['subject']."\n\n".$r['follow_up_email']['body']).', copied: '.\Illuminate\Support\Js::from(__('Copied')).' }')
                 <x-filament::section :heading="__('Follow-up email')">
                     @if (($r['follow_up_email']['left_out'] ?? []) !== [])
-                        <p style="margin:0 0 .75rem;opacity:.8" data-assist-left-out>{{ __('Left out, because nobody said this in the call:') }}
+                        <p style="{{ $muted }}margin:0 0 .75rem" data-assist-left-out>{{ __('Left out, because nobody said this in the call:') }}
                             @foreach ($r['follow_up_email']['left_out'] as $sentence)<bdi>“{{ $sentence }}”</bdi>@if (! $loop->last), @endif @endforeach</p>
                     @endif
                     <p style="margin:0 0 .5rem;font-weight:600" dir="auto">{{ $r['follow_up_email']['subject'] }}</p>
@@ -250,7 +250,7 @@
 
             @if (($r['email_left_out'] ?? []) !== [] && ! is_array($r['follow_up'] ?? null))
                 <x-filament::section :heading="__('Follow-up email')">
-                    <p style="margin:0;opacity:.8" data-assist-left-out>{{ __('Left out, because nobody said this in the call:') }}
+                    <p style="{{ $muted }}margin:0" data-assist-left-out>{{ __('Left out, because nobody said this in the call:') }}
                         @foreach ($r['email_left_out'] as $sentence)<bdi>“{{ $sentence }}”</bdi>@if (! $loop->last), @endif @endforeach</p>
                 </x-filament::section>
             @endif

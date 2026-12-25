@@ -3628,7 +3628,13 @@
    "id": "R298",
    "lang": "ar",
    "text": "ثلث المبلغ مقدم",
-   "facts": []
+   "facts": [
+    [
+     "percent",
+     33.33,
+     null
+    ]
+   ]
   },
   {
    "id": "R299",
@@ -3687,7 +3693,13 @@
    "id": "R303",
    "lang": "ur",
    "text": "آدھی رقم پہلے دے دیں",
-   "facts": []
+   "facts": [
+    [
+     "percent",
+     50,
+     null
+    ]
+   ]
   },
   {
    "id": "R304",
@@ -4141,7 +4153,13 @@
    "id": "R339",
    "lang": "en",
    "text": "we'll deliver in Q1",
-   "facts": []
+   "facts": [
+    [
+     "event",
+     "q1",
+     null
+    ]
+   ]
   },
   {
    "id": "R340",
@@ -8897,6 +8915,11 @@
      "amount",
      0.5,
      "riyal"
+    ],
+    [
+     "per",
+     "piece",
+     null
     ]
    ],
    "note": "half a riyal"
@@ -8920,8 +8943,8 @@
    "text": "دس گیارہ بجے آ جائیں",
    "facts": [
     [
-     "number",
-     10,
+     "time",
+     600,
      null
     ],
     [
@@ -9337,6 +9360,4388 @@
     ]
    ],
    "note": "take 5, give 10,000: لیں is no Arabic لين"
+  },
+  {
+   "id": "R707",
+   "lang": "ur",
+   "text": "ہمارے پاس اسی لوگ ہیں",
+   "facts": [
+    [
+     "number",
+     80,
+     null
+    ]
+   ],
+   "note": "80 people"
+  },
+  {
+   "id": "R708",
+   "lang": "ur",
+   "text": "اسی دن ملتے ہیں",
+   "facts": [],
+   "note": "that very day"
+  },
+  {
+   "id": "R709",
+   "lang": "ur",
+   "text": "اسی میں فائدہ ہے",
+   "facts": [],
+   "note": "in this very thing"
+  },
+  {
+   "id": "R710",
+   "lang": "ur",
+   "text": "دو کرسیاں اور نو میزیں",
+   "facts": [
+    [
+     "number",
+     2,
+     null
+    ],
+    [
+     "number",
+     9,
+     null
+    ]
+   ],
+   "note": "2 chairs, 9 tables"
+  },
+  {
+   "id": "R711",
+   "lang": "ur",
+   "text": "مجھے بتا دو",
+   "facts": [],
+   "note": "tell me: no two"
+  },
+  {
+   "id": "R712",
+   "lang": "ur-Latn",
+   "text": "hamein bees kursiyan chahiye",
+   "facts": [
+    [
+     "number",
+     20,
+     null
+    ]
+   ],
+   "note": "20 chairs"
+  },
+  {
+   "id": "R713",
+   "lang": "ur-Latn",
+   "text": "do log aayenge",
+   "facts": [
+    [
+     "number",
+     2,
+     null
+    ]
+   ],
+   "note": "2 people"
+  },
+  {
+   "id": "R714",
+   "lang": "en",
+   "text": "we need two devices",
+   "facts": [
+    [
+     "number",
+     2,
+     null
+    ]
+   ],
+   "note": "2 devices"
+  },
+  {
+   "id": "R715",
+   "lang": "en",
+   "text": "the two of us agree",
+   "facts": [],
+   "note": "an ordinary two"
+  },
+  {
+   "id": "R716",
+   "lang": "ur",
+   "text": "مارچ سکسٹینتھ کو ملتے ہیں",
+   "facts": [
+    [
+     "date",
+     "16-3",
+     null
+    ]
+   ],
+   "note": "March sixteenth"
+  },
+  {
+   "id": "R717",
+   "lang": "ur",
+   "text": "فورٹینتھ جنوری کو",
+   "facts": [
+    [
+     "date",
+     "14-1",
+     null
+    ]
+   ],
+   "note": "the fourteenth of January"
+  },
+  {
+   "id": "R718",
+   "lang": "ur",
+   "text": "ٹوینٹی فرسٹ مارچ تک",
+   "facts": [
+    [
+     "date",
+     "21-3",
+     null
+    ]
+   ],
+   "note": "twenty first of March"
+  },
+  {
+   "id": "R719",
+   "lang": "ur",
+   "text": "فرائیڈے کو ملتے ہیں",
+   "facts": [
+    [
+     "weekday",
+     "friday",
+     null
+    ]
+   ],
+   "note": "Friday"
+  },
+  {
+   "id": "R720",
+   "lang": "ur",
+   "text": "سکس ہنڈرڈ رائیلز",
+   "facts": [
+    [
+     "amount",
+     600,
+     "riyal"
+    ]
+   ],
+   "note": "six hundred riyals"
+  },
+  {
+   "id": "R721",
+   "lang": "ur",
+   "text": "پانچ ہزار روپوں میں",
+   "facts": [
+    [
+     "amount",
+     5000,
+     "rupee"
+    ]
+   ],
+   "note": "the oblique plural"
+  },
+  {
+   "id": "R722",
+   "lang": "ur",
+   "text": "دس ہزار فی مہینہ",
+   "facts": [
+    [
+     "number",
+     10000,
+     null
+    ],
+    [
+     "per",
+     "month",
+     null
+    ]
+   ],
+   "note": "per month"
+  },
+  {
+   "id": "R723",
+   "lang": "ur",
+   "text": "مہانہ پانچ ہزار",
+   "facts": [
+    [
+     "per",
+     "month",
+     null
+    ],
+    [
+     "number",
+     5000,
+     null
+    ]
+   ],
+   "note": "monthly, as the ear writes it"
+  },
+  {
+   "id": "R724",
+   "lang": "ur",
+   "text": "جمعیرات کو آئیں",
+   "facts": [
+    [
+     "weekday",
+     "thursday",
+     null
+    ]
+   ],
+   "note": "Thursday, as the ear writes it"
+  },
+  {
+   "id": "R725",
+   "lang": "ar",
+   "text": "نشوفكم فرايدي",
+   "facts": [
+    [
+     "weekday",
+     "friday",
+     null
+    ]
+   ],
+   "note": "Friday"
+  },
+  {
+   "id": "R726",
+   "lang": "ar",
+   "text": "نبدأ ماي 6",
+   "facts": [
+    [
+     "date",
+     "6-5",
+     null
+    ]
+   ],
+   "note": "May 6"
+  },
+  {
+   "id": "R727",
+   "lang": "ar",
+   "text": "نبدأ يوم فيفتينث مايو",
+   "facts": [
+    [
+     "date",
+     "15-5",
+     null
+    ]
+   ],
+   "note": "the fifteenth of May"
+  },
+  {
+   "id": "R728",
+   "lang": "ar",
+   "text": "في مايو 6 أشخاص",
+   "facts": [
+    [
+     "month",
+     "5",
+     null
+    ],
+    [
+     "number",
+     6,
+     null
+    ]
+   ],
+   "note": "six people in May"
+  },
+  {
+   "id": "R729",
+   "lang": "ar",
+   "text": "جون يبغى يشوف البيت",
+   "facts": [],
+   "note": "John, no June"
+  },
+  {
+   "id": "R730",
+   "lang": "ar",
+   "text": "الخصم ففتين بيرسنت",
+   "facts": [
+    [
+     "percent",
+     15,
+     null
+    ]
+   ],
+   "note": "fifteen percent"
+  },
+  {
+   "id": "R731",
+   "lang": "ar",
+   "text": "ففتي ثاوزند ريال",
+   "facts": [
+    [
+     "amount",
+     50000,
+     "riyal"
+    ]
+   ],
+   "note": "fifty thousand"
+  },
+  {
+   "id": "R732",
+   "lang": "ur",
+   "text": "مئی 6 کو",
+   "facts": [
+    [
+     "date",
+     "6-5",
+     null
+    ]
+   ],
+   "note": "on May 6"
+  },
+  {
+   "id": "R733",
+   "lang": "ur-Latn",
+   "text": "aath se das log aayenge",
+   "facts": [
+    [
+     "number",
+     8,
+     null
+    ],
+    [
+     "number",
+     10,
+     null
+    ]
+   ],
+   "note": "\"ath\" is weak, \"aath\" is not"
+  },
+  {
+   "id": "R734",
+   "lang": "ur-Latn",
+   "text": "saat se das log",
+   "facts": [
+    [
+     "number",
+     7,
+     null
+    ],
+    [
+     "number",
+     10,
+     null
+    ]
+   ],
+   "note": "\"sat\" is weak, \"saat\" is not"
+  },
+  {
+   "id": "R735",
+   "lang": "ur-Latn",
+   "text": "chaar se paanch din",
+   "facts": [
+    [
+     "duration",
+     4,
+     "day"
+    ],
+    [
+     "duration",
+     5,
+     "day"
+    ]
+   ],
+   "note": "\"char\" is weak, \"chaar\" is not"
+  },
+  {
+   "id": "R736",
+   "lang": "ar",
+   "text": "لست موافق",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": "I am not; no \"for six\""
+  },
+  {
+   "id": "R737",
+   "lang": "ar",
+   "text": "لست متأكد من السعر",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": "I am not sure"
+  },
+  {
+   "id": "R738",
+   "lang": "ar",
+   "text": "لسنا جاهزين",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": "we are not"
+  },
+  {
+   "id": "R739",
+   "lang": "ar",
+   "text": "الضمان لست سنوات",
+   "facts": [
+    [
+     "duration",
+     6,
+     "year"
+    ]
+   ],
+   "note": "for six years"
+  },
+  {
+   "id": "R740",
+   "lang": "ur",
+   "text": "اسی ہفتے کام ختم ہوگا",
+   "facts": [],
+   "note": "this very week"
+  },
+  {
+   "id": "R741",
+   "lang": "ur",
+   "text": "اسی مہینے ادائیگی ہوگی",
+   "facts": [],
+   "note": "this very month"
+  },
+  {
+   "id": "R742",
+   "lang": "ur",
+   "text": "اسی سال مکمل کریں گے",
+   "facts": [],
+   "note": "this very year"
+  },
+  {
+   "id": "R743",
+   "lang": "ur",
+   "text": "اسّی سال پرانی کمپنی",
+   "facts": [
+    [
+     "duration",
+     80,
+     "year"
+    ]
+   ],
+   "note": "written with its double letter it is eighty"
+  },
+  {
+   "id": "R744",
+   "lang": "ur",
+   "text": "اسّی لوگ آئے",
+   "facts": [
+    [
+     "number",
+     80,
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R745",
+   "lang": "ur",
+   "text": "بہتّر لوگ",
+   "facts": [
+    [
+     "number",
+     72,
+     null
+    ]
+   ],
+   "note": "seventy two; بہتر is \"better\""
+  },
+  {
+   "id": "R746",
+   "lang": "en",
+   "text": "fifty, five-zero",
+   "facts": [
+    [
+     "number",
+     50,
+     null
+    ],
+    [
+     "number",
+     50,
+     null
+    ]
+   ],
+   "note": "said again digit by digit"
+  },
+  {
+   "id": "R747",
+   "lang": "en",
+   "text": "one-five percent",
+   "facts": [
+    [
+     "percent",
+     15,
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R748",
+   "lang": "en",
+   "text": "five zero percent",
+   "facts": [
+    [
+     "percent",
+     50,
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R749",
+   "lang": "en",
+   "text": "fifteen, one five",
+   "facts": [
+    [
+     "number",
+     15,
+     null
+    ],
+    [
+     "number",
+     15,
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R750",
+   "lang": "en",
+   "text": "two five zero dirhams",
+   "facts": [
+    [
+     "amount",
+     250,
+     "dirham"
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R751",
+   "lang": "en",
+   "text": "one three bedroom flat",
+   "facts": [
+    [
+     "number",
+     3,
+     null
+    ]
+   ],
+   "note": "one flat, three bedrooms"
+  },
+  {
+   "id": "R752",
+   "lang": "en",
+   "text": "two three days",
+   "facts": [
+    [
+     "duration",
+     2,
+     "day"
+    ],
+    [
+     "duration",
+     3,
+     "day"
+    ]
+   ],
+   "note": "a range"
+  },
+  {
+   "id": "R753",
+   "lang": "ar",
+   "text": "خمسين، خمسة صفر",
+   "facts": [
+    [
+     "number",
+     50,
+     null
+    ],
+    [
+     "number",
+     50,
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R754",
+   "lang": "ur",
+   "text": "پانچ صفر فیصد",
+   "facts": [
+    [
+     "percent",
+     50,
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R755",
+   "lang": "en",
+   "text": "SAR 4,000 to 5,000",
+   "facts": [
+    [
+     "amount",
+     4000,
+     "SAR"
+    ],
+    [
+     "amount",
+     5000,
+     "SAR"
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R756",
+   "lang": "en",
+   "text": "$4,000 to 5,000 per month",
+   "facts": [
+    [
+     "amount",
+     4000,
+     "USD"
+    ],
+    [
+     "amount",
+     5000,
+     "USD"
+    ],
+    [
+     "per",
+     "month",
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R757",
+   "lang": "en",
+   "text": "between SAR 4,000 and 5,000",
+   "facts": [
+    [
+     "amount",
+     4000,
+     "SAR"
+    ],
+    [
+     "amount",
+     5000,
+     "SAR"
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R758",
+   "lang": "en",
+   "text": "$4 to 5 million",
+   "facts": [
+    [
+     "amount",
+     4000000,
+     "USD"
+    ],
+    [
+     "amount",
+     5000000,
+     "USD"
+    ]
+   ],
+   "note": "both ends in millions"
+  },
+  {
+   "id": "R759",
+   "lang": "en",
+   "text": "SAR 400 or 500",
+   "facts": [
+    [
+     "amount",
+     400,
+     "SAR"
+    ],
+    [
+     "amount",
+     500,
+     "SAR"
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R760",
+   "lang": "en",
+   "text": "we paid SAR 500 to 600 people",
+   "facts": [
+    [
+     "amount",
+     500,
+     "SAR"
+    ],
+    [
+     "number",
+     600,
+     null
+    ]
+   ],
+   "note": "600 people, not 600 riyals"
+  },
+  {
+   "id": "R761",
+   "lang": "en",
+   "text": "SAR 4,000 to 3 partners",
+   "facts": [
+    [
+     "amount",
+     4000,
+     "SAR"
+    ],
+    [
+     "number",
+     3,
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R762",
+   "lang": "en",
+   "text": "the offer ends at 24:00",
+   "facts": [
+    [
+     "time",
+     0,
+     null
+    ]
+   ],
+   "note": "midnight"
+  },
+  {
+   "id": "R763",
+   "lang": "en",
+   "text": "the offer ends at 24:30",
+   "facts": [
+    [
+     "time",
+     30,
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R764",
+   "lang": "ar",
+   "text": "الساعة السابعة",
+   "facts": [
+    [
+     "time",
+     420,
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R765",
+   "lang": "ar",
+   "text": "الساعة العاشرة والنصف صباحا",
+   "facts": [
+    [
+     "time",
+     630,
+     "am"
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R766",
+   "lang": "ar",
+   "text": "الساعة الثانية عشرة ظهرا",
+   "facts": [
+    [
+     "time",
+     720,
+     "pm"
+    ]
+   ],
+   "note": "twelve, not ten"
+  },
+  {
+   "id": "R767",
+   "lang": "ar",
+   "text": "الساعة الحادية عشرة",
+   "facts": [
+    [
+     "time",
+     660,
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R768",
+   "lang": "ar",
+   "text": "الساعة الواحدة ظهرا",
+   "facts": [
+    [
+     "time",
+     60,
+     "pm"
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R769",
+   "lang": "ar",
+   "text": "الساعة الثالثة إلا ربعا",
+   "facts": [
+    [
+     "time",
+     165,
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R770",
+   "lang": "ar",
+   "text": "الساعة السادسة وعشر دقائق",
+   "facts": [
+    [
+     "time",
+     370,
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R771",
+   "lang": "ar",
+   "text": "الساعة الرابعة وخمس وعشرين دقيقة",
+   "facts": [
+    [
+     "time",
+     265,
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R772",
+   "lang": "ar",
+   "text": "نلتقي السابعة مساء",
+   "facts": [
+    [
+     "time",
+     420,
+     "pm"
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R773",
+   "lang": "ar",
+   "text": "المرحلة الثانية مساء",
+   "facts": [],
+   "note": "the second phase"
+  },
+  {
+   "id": "R774",
+   "lang": "ar",
+   "text": "الساعة 3 عصرا",
+   "facts": [
+    [
+     "time",
+     180,
+     "pm"
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R775",
+   "lang": "ar",
+   "text": "الساعة وحدة الليل",
+   "facts": [
+    [
+     "time",
+     60,
+     "am"
+    ]
+   ],
+   "note": "one at night"
+  },
+  {
+   "id": "R776",
+   "lang": "ar",
+   "text": "الساعة 12 نص الليل",
+   "facts": [
+    [
+     "time",
+     720,
+     "am"
+    ]
+   ],
+   "note": "midnight"
+  },
+  {
+   "id": "R777",
+   "lang": "ur",
+   "text": "رات دو بجے",
+   "facts": [
+    [
+     "time",
+     120,
+     "am"
+    ]
+   ],
+   "note": "two at night"
+  },
+  {
+   "id": "R778",
+   "lang": "ur",
+   "text": "رات بارہ بجے",
+   "facts": [
+    [
+     "time",
+     720,
+     "am"
+    ]
+   ],
+   "note": "midnight"
+  },
+  {
+   "id": "R779",
+   "lang": "ur",
+   "text": "رات گیارہ بجے",
+   "facts": [
+    [
+     "time",
+     660,
+     "pm"
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R780",
+   "lang": "en",
+   "text": "the call is at noon",
+   "facts": [
+    [
+     "time",
+     720,
+     "pm"
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R781",
+   "lang": "en",
+   "text": "until midnight",
+   "facts": [
+    [
+     "time",
+     720,
+     "am"
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R782",
+   "lang": "en",
+   "text": "he called at 2 at night",
+   "facts": [
+    [
+     "time",
+     120,
+     "am"
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R783",
+   "lang": "ur",
+   "text": "نو سے پانچ بجے",
+   "facts": [
+    [
+     "time",
+     540,
+     null
+    ],
+    [
+     "time",
+     300,
+     null
+    ]
+   ],
+   "note": "nine to five"
+  },
+  {
+   "id": "R784",
+   "lang": "en",
+   "text": "from 9 to 5 pm",
+   "facts": [
+    [
+     "time",
+     540,
+     null
+    ],
+    [
+     "time",
+     300,
+     "pm"
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R785",
+   "lang": "ar",
+   "text": "من 3 إلى 5 العصر",
+   "facts": [
+    [
+     "time",
+     180,
+     null
+    ],
+    [
+     "time",
+     300,
+     "pm"
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R786",
+   "lang": "ur",
+   "text": "دس گیارہ بجے",
+   "facts": [
+    [
+     "time",
+     600,
+     null
+    ],
+    [
+     "time",
+     660,
+     null
+    ]
+   ],
+   "note": "ten or eleven"
+  },
+  {
+   "id": "R787",
+   "lang": "ar",
+   "text": "المدة أسبوعان",
+   "facts": [
+    [
+     "duration",
+     2,
+     "week"
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R788",
+   "lang": "ar",
+   "text": "المهلة يومان",
+   "facts": [
+    [
+     "duration",
+     2,
+     "day"
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R789",
+   "lang": "ar",
+   "text": "العقد سنتان",
+   "facts": [
+    [
+     "duration",
+     2,
+     "year"
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R790",
+   "lang": "ar",
+   "text": "السعر درهمان",
+   "facts": [
+    [
+     "amount",
+     2,
+     "dirham"
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R791",
+   "lang": "ar",
+   "text": "15 من يناير",
+   "facts": [
+    [
+     "date",
+     "15-1",
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R792",
+   "lang": "ar",
+   "text": "الخامس عشر من شهر يناير",
+   "facts": [
+    [
+     "date",
+     "15-1",
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R793",
+   "lang": "ar",
+   "text": "يوم 15 من شهر يناير",
+   "facts": [
+    [
+     "date",
+     "15-1",
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R794",
+   "lang": "ar",
+   "text": "يوم 15 شهر 3",
+   "facts": [
+    [
+     "date",
+     "15-3",
+     null
+    ]
+   ],
+   "note": "March is month three in the Gulf"
+  },
+  {
+   "id": "R795",
+   "lang": "ar",
+   "text": "15 شهر 3",
+   "facts": [
+    [
+     "date",
+     "15-3",
+     null
+    ]
+   ],
+   "note": "no 15 months"
+  },
+  {
+   "id": "R796",
+   "lang": "ar",
+   "text": "خمستعشر شهر ثلاثة",
+   "facts": [
+    [
+     "date",
+     "15-3",
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R797",
+   "lang": "ar",
+   "text": "يوم خمسة ثلاثة",
+   "facts": [
+    [
+     "date",
+     "5-3",
+     null
+    ]
+   ],
+   "note": "five three: the 5th of March"
+  },
+  {
+   "id": "R798",
+   "lang": "ar",
+   "text": "راتب شهر 5",
+   "facts": [
+    [
+     "month",
+     "5",
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R799",
+   "lang": "ar",
+   "text": "نهاية شهر ثلاثة",
+   "facts": [
+    [
+     "month",
+     "3",
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R800",
+   "lang": "ar",
+   "text": "كل شهر 5 مرات",
+   "facts": [
+    [
+     "per",
+     "month",
+     null
+    ],
+    [
+     "number",
+     5,
+     null
+    ]
+   ],
+   "note": "five times a month"
+  },
+  {
+   "id": "R801",
+   "lang": "ar",
+   "text": "خلال 15 شهر",
+   "facts": [
+    [
+     "duration",
+     15,
+     "month"
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R802",
+   "lang": "ar",
+   "text": "يوم 15 من كل شهر",
+   "facts": [
+    [
+     "date",
+     "15",
+     null
+    ],
+    [
+     "per",
+     "month",
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R803",
+   "lang": "ar",
+   "text": "يوم 11th February",
+   "facts": [
+    [
+     "date",
+     "11-2",
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R804",
+   "lang": "en",
+   "text": "on 15 of January",
+   "facts": [
+    [
+     "date",
+     "15-1",
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R805",
+   "lang": "en",
+   "text": "on the first of the month",
+   "facts": [
+    [
+     "date",
+     "1",
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R806",
+   "lang": "ur",
+   "text": "یکم دسمبر سے",
+   "facts": [
+    [
+     "date",
+     "1-12",
+     null
+    ]
+   ],
+   "note": "the first of December"
+  },
+  {
+   "id": "R807",
+   "lang": "ur",
+   "text": "یکم کو ملتے ہیں",
+   "facts": [
+    [
+     "date",
+     "1",
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R808",
+   "lang": "ur",
+   "text": "پہلی تاریخ کو کرایہ دیں",
+   "facts": [
+    [
+     "date",
+     "1",
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R809",
+   "lang": "ur",
+   "text": "پانچویں تاریخ تک",
+   "facts": [
+    [
+     "date",
+     "5",
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R810",
+   "lang": "ur",
+   "text": "پہلی دسمبر سے",
+   "facts": [
+    [
+     "date",
+     "1-12",
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R811",
+   "lang": "ur-Latn",
+   "text": "yakam december se",
+   "facts": [
+    [
+     "date",
+     "1-12",
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R812",
+   "lang": "ur-Latn",
+   "text": "pehli tareekh ko",
+   "facts": [
+    [
+     "date",
+     "1",
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R813",
+   "lang": "ur",
+   "text": "سو میں نے کہا کہ ٹھیک ہے",
+   "facts": [],
+   "note": "\"so I said\""
+  },
+  {
+   "id": "R814",
+   "lang": "ur",
+   "text": "سو لوگ آئیں گے",
+   "facts": [
+    [
+     "number",
+     100,
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R815",
+   "lang": "ur",
+   "text": "اس نے سو کہا",
+   "facts": [
+    [
+     "number",
+     100,
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R816",
+   "lang": "ur",
+   "text": "میری نواسی کی شادی ہے",
+   "facts": [],
+   "note": "a granddaughter"
+  },
+  {
+   "id": "R817",
+   "lang": "ur",
+   "text": "نواسی روپے",
+   "facts": [
+    [
+     "amount",
+     89,
+     "rupee"
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R818",
+   "lang": "ur",
+   "text": "انیس صاحب کل آئیں گے",
+   "facts": [
+    [
+     "day",
+     "kal",
+     null
+    ]
+   ],
+   "note": "a name"
+  },
+  {
+   "id": "R819",
+   "lang": "ur",
+   "text": "انیس نے کہا",
+   "facts": [],
+   "note": "a name"
+  },
+  {
+   "id": "R820",
+   "lang": "ur",
+   "text": "بیس پرائس کیا ہے",
+   "facts": [],
+   "note": "the base price"
+  },
+  {
+   "id": "R821",
+   "lang": "ur-Latn",
+   "text": "unhon ne files bhej di theen",
+   "facts": [],
+   "note": "\"were\""
+  },
+  {
+   "id": "R822",
+   "lang": "ar",
+   "text": "مية شخص",
+   "facts": [
+    [
+     "number",
+     100,
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R823",
+   "lang": "en",
+   "text": "call 0300 1234567",
+   "facts": [
+    [
+     "code",
+     "03001234567",
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R824",
+   "lang": "en",
+   "text": "0300-1234567",
+   "facts": [
+    [
+     "code",
+     "03001234567",
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R825",
+   "lang": "en",
+   "text": "0300 1234567 500 rupees",
+   "facts": [
+    [
+     "code",
+     "03001234567",
+     null
+    ],
+    [
+     "amount",
+     500,
+     "rupee"
+    ]
+   ],
+   "note": "the price is no part of the number"
+  },
+  {
+   "id": "R826",
+   "lang": "en",
+   "text": "+971 501234567",
+   "facts": [
+    [
+     "code",
+     "971501234567",
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R827",
+   "lang": "ar",
+   "text": "38 ألف و880",
+   "facts": [
+    [
+     "number",
+     38880,
+     null
+    ]
+   ],
+   "note": "digits behind an \"and\""
+  },
+  {
+   "id": "R828",
+   "lang": "ar",
+   "text": "السعر 43 ألف و200 ريال",
+   "facts": [
+    [
+     "amount",
+     43200,
+     "riyal"
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R829",
+   "lang": "ar",
+   "text": "ألف و50 ريال",
+   "facts": [
+    [
+     "amount",
+     1050,
+     "riyal"
+    ]
+   ],
+   "note": "never 50 riyals"
+  },
+  {
+   "id": "R830",
+   "lang": "ar",
+   "text": "50 ألف و3 شهور",
+   "facts": [
+    [
+     "number",
+     50000,
+     null
+    ],
+    [
+     "duration",
+     3,
+     "month"
+    ]
+   ],
+   "note": "the three has its own unit"
+  },
+  {
+   "id": "R831",
+   "lang": "ar",
+   "text": "5 آلاف و10 آلاف",
+   "facts": [
+    [
+     "number",
+     5000,
+     null
+    ],
+    [
+     "number",
+     10000,
+     null
+    ]
+   ],
+   "note": "two numbers"
+  },
+  {
+   "id": "R832",
+   "lang": "ar",
+   "text": "2 مليون و500 ألف",
+   "facts": [
+    [
+     "number",
+     2500000,
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R833",
+   "lang": "en",
+   "text": "38 thousand and 880",
+   "facts": [
+    [
+     "number",
+     38880,
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R834",
+   "lang": "en",
+   "text": "2 million and 500 thousand",
+   "facts": [
+    [
+     "number",
+     2500000,
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R835",
+   "lang": "en",
+   "text": "1 thousand and 50 dirhams",
+   "facts": [
+    [
+     "amount",
+     1050,
+     "dirham"
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R836",
+   "lang": "en",
+   "text": "5 thousand and 3 percent",
+   "facts": [
+    [
+     "number",
+     5000,
+     null
+    ],
+    [
+     "percent",
+     3,
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R837",
+   "lang": "ur",
+   "text": "2 لاکھ اور 50 ہزار",
+   "facts": [
+    [
+     "number",
+     250000,
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R838",
+   "lang": "ur",
+   "text": "38 ہزار اور 880 روپے",
+   "facts": [
+    [
+     "amount",
+     38880,
+     "rupee"
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R839",
+   "lang": "ur",
+   "text": "2 روپے 40 پیسے",
+   "facts": [
+    [
+     "amount",
+     2.4,
+     "rupee"
+    ]
+   ],
+   "note": "40 paisa"
+  },
+  {
+   "id": "R840",
+   "lang": "en",
+   "text": "5 dollars and 20 cents",
+   "facts": [
+    [
+     "amount",
+     5.2,
+     "dollar"
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R841",
+   "lang": "en",
+   "text": "$5 and 20 cents",
+   "facts": [
+    [
+     "amount",
+     5.2,
+     "USD"
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R842",
+   "lang": "ar",
+   "text": "خمسة دراهم وخمسين فلس",
+   "facts": [
+    [
+     "amount",
+     5.5,
+     "dirham"
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R843",
+   "lang": "ar",
+   "text": "3 دنانير و250 فلس",
+   "facts": [
+    [
+     "amount",
+     3.25,
+     "dinar"
+    ]
+   ],
+   "note": "a dinar has 1,000 fils"
+  },
+  {
+   "id": "R844",
+   "lang": "en",
+   "text": "half upfront and half on delivery",
+   "facts": [
+    [
+     "percent",
+     50,
+     null
+    ],
+    [
+     "percent",
+     50,
+     null
+    ]
+   ],
+   "note": "a part of a payment"
+  },
+  {
+   "id": "R845",
+   "lang": "en",
+   "text": "half the amount in advance",
+   "facts": [
+    [
+     "percent",
+     50,
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R846",
+   "lang": "en",
+   "text": "a third upfront",
+   "facts": [
+    [
+     "percent",
+     33.33,
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R847",
+   "lang": "en",
+   "text": "the first half of the call",
+   "facts": [],
+   "note": "no payment"
+  },
+  {
+   "id": "R848",
+   "lang": "en",
+   "text": "we need half a day",
+   "facts": [
+    [
+     "duration",
+     0.5,
+     "day"
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R849",
+   "lang": "ar",
+   "text": "نص المبلغ مقدم",
+   "facts": [
+    [
+     "percent",
+     50,
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R850",
+   "lang": "ar",
+   "text": "النص مقدم والنص عند الاستلام",
+   "facts": [
+    [
+     "percent",
+     50,
+     null
+    ],
+    [
+     "percent",
+     50,
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R851",
+   "lang": "ar",
+   "text": "ثلاثة ونص",
+   "facts": [
+    [
+     "number",
+     3.5,
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R852",
+   "lang": "ur",
+   "text": "آدھا ایڈوانس",
+   "facts": [
+    [
+     "percent",
+     50,
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R853",
+   "lang": "ur",
+   "text": "آدھے پیسے ابھی",
+   "facts": [
+    [
+     "percent",
+     50,
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R854",
+   "lang": "ur-Latn",
+   "text": "aadha advance aur aadha delivery pe",
+   "facts": [
+    [
+     "percent",
+     50,
+     null
+    ],
+    [
+     "percent",
+     50,
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R855",
+   "lang": "ar",
+   "text": "نلتقي على سبع",
+   "facts": [
+    [
+     "time",
+     420,
+     null
+    ]
+   ],
+   "note": "an hour without الساعة"
+  },
+  {
+   "id": "R856",
+   "lang": "ar",
+   "text": "قبل ثنتين ونص",
+   "facts": [
+    [
+     "time",
+     150,
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R857",
+   "lang": "ar",
+   "text": "لين عشر",
+   "facts": [
+    [
+     "time",
+     600,
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R858",
+   "lang": "ar",
+   "text": "أشوفك على عشر",
+   "facts": [
+    [
+     "time",
+     600,
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R859",
+   "lang": "ar",
+   "text": "بعد ثمان بكرة",
+   "facts": [
+    [
+     "time",
+     480,
+     null
+    ],
+    [
+     "day",
+     "tomorrow",
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R860",
+   "lang": "ar",
+   "text": "من تسع لخمس",
+   "facts": [
+    [
+     "time",
+     540,
+     null
+    ],
+    [
+     "time",
+     300,
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R861",
+   "lang": "ar",
+   "text": "الدوام من ثمان لين أربع",
+   "facts": [
+    [
+     "time",
+     480,
+     null
+    ],
+    [
+     "time",
+     240,
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R862",
+   "lang": "ar",
+   "text": "الاجتماع من تسع إلى خمس العصر",
+   "facts": [
+    [
+     "time",
+     540,
+     null
+    ],
+    [
+     "time",
+     300,
+     "pm"
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R863",
+   "lang": "ar",
+   "text": "على خمس إلا ربع",
+   "facts": [
+    [
+     "time",
+     285,
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R864",
+   "lang": "ar",
+   "text": "قبل السبع",
+   "facts": [
+    [
+     "time",
+     420,
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R865",
+   "lang": "ar",
+   "text": "قبل السابعة",
+   "facts": [
+    [
+     "time",
+     420,
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R866",
+   "lang": "ar",
+   "text": "بعد الثامنة والنصف",
+   "facts": [
+    [
+     "time",
+     510,
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R867",
+   "lang": "ar",
+   "text": "على سبع ثمان",
+   "facts": [
+    [
+     "time",
+     420,
+     null
+    ],
+    [
+     "time",
+     480,
+     null
+    ]
+   ],
+   "note": "at seven or eight"
+  },
+  {
+   "id": "R868",
+   "lang": "ar",
+   "text": "قبل سبع يوم الأحد",
+   "facts": [
+    [
+     "time",
+     420,
+     null
+    ],
+    [
+     "weekday",
+     "sunday",
+     null
+    ]
+   ],
+   "note": "never seven days"
+  },
+  {
+   "id": "R869",
+   "lang": "ar",
+   "text": "على سبع إن شاء الله",
+   "facts": [
+    [
+     "time",
+     420,
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R870",
+   "lang": "ar",
+   "text": "على خمس مراحل",
+   "facts": [
+    [
+     "number",
+     5,
+     null
+    ]
+   ],
+   "note": "five stages, no hour"
+  },
+  {
+   "id": "R871",
+   "lang": "ar",
+   "text": "من ثلاث شركات",
+   "facts": [
+    [
+     "number",
+     3,
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R872",
+   "lang": "ar",
+   "text": "بعد ثلاث زيارات",
+   "facts": [
+    [
+     "number",
+     3,
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R873",
+   "lang": "ar",
+   "text": "نقسمها على خمس",
+   "facts": [
+    [
+     "number",
+     5,
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R874",
+   "lang": "ar",
+   "text": "تقييمه تسع على عشر",
+   "facts": [
+    [
+     "number",
+     9,
+     null
+    ]
+   ],
+   "note": "nine out of ten; ten alone is weak"
+  },
+  {
+   "id": "R875",
+   "lang": "ar",
+   "text": "من ثلاث لأربع أيام",
+   "facts": [
+    [
+     "duration",
+     3,
+     "day"
+    ],
+    [
+     "duration",
+     4,
+     "day"
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R876",
+   "lang": "ar",
+   "text": "قبل سبعة",
+   "facts": [
+    [
+     "number",
+     7,
+     null
+    ]
+   ],
+   "note": "the form for counting; it may be an hour too"
+  },
+  {
+   "id": "R877",
+   "lang": "ar",
+   "text": "قبل الثلاث",
+   "facts": [
+    [
+     "number",
+     3,
+     null
+    ]
+   ],
+   "note": "may be Tuesday"
+  },
+  {
+   "id": "R878",
+   "lang": "ar",
+   "text": "من خمس لعشر",
+   "facts": [
+    [
+     "time",
+     300,
+     null
+    ],
+    [
+     "time",
+     600,
+     null
+    ]
+   ],
+   "note": "five to ten, never fifteen"
+  },
+  {
+   "id": "R879",
+   "lang": "ar",
+   "text": "من خمسة لعشرة",
+   "facts": [
+    [
+     "number",
+     5,
+     null
+    ],
+    [
+     "number",
+     10,
+     null
+    ]
+   ],
+   "note": "five to ten, never fifteen"
+  },
+  {
+   "id": "R880",
+   "lang": "ar",
+   "text": "فازوا خمسة لصفر",
+   "facts": [
+    [
+     "number",
+     5,
+     null
+    ]
+   ],
+   "note": "never fifty"
+  },
+  {
+   "id": "R881",
+   "lang": "ar",
+   "text": "حدود عشر أشخاص",
+   "facts": [
+    [
+     "number",
+     10,
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R882",
+   "lang": "ur",
+   "text": "ہفتے نہیں، اتوار کو",
+   "facts": [
+    [
+     "weekday",
+     "saturday",
+     null
+    ],
+    [
+     "not",
+     "not",
+     null
+    ],
+    [
+     "weekday",
+     "sunday",
+     null
+    ]
+   ],
+   "note": "beside another day it is Saturday"
+  },
+  {
+   "id": "R883",
+   "lang": "ur",
+   "text": "اتوار نہیں، ہفتہ",
+   "facts": [
+    [
+     "weekday",
+     "sunday",
+     null
+    ],
+    [
+     "not",
+     "not",
+     null
+    ],
+    [
+     "weekday",
+     "saturday",
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R884",
+   "lang": "ur",
+   "text": "ہفتہ اتوار چھٹی ہے",
+   "facts": [
+    [
+     "weekday",
+     "saturday",
+     null
+    ],
+    [
+     "weekday",
+     "sunday",
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R885",
+   "lang": "ur",
+   "text": "ہفتہ یا اتوار",
+   "facts": [
+    [
+     "weekday",
+     "saturday",
+     null
+    ],
+    [
+     "weekday",
+     "sunday",
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R886",
+   "lang": "ur",
+   "text": "جمعہ سے ہفتہ",
+   "facts": [
+    [
+     "weekday",
+     "friday",
+     null
+    ],
+    [
+     "weekday",
+     "saturday",
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R887",
+   "lang": "ur",
+   "text": "اگلے ہفتے اتوار کو",
+   "facts": [
+    [
+     "day",
+     "next week",
+     null
+    ],
+    [
+     "weekday",
+     "sunday",
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R888",
+   "lang": "ur",
+   "text": "اس ہفتے اتوار کو ملتے ہیں",
+   "facts": [
+    [
+     "weekday",
+     "sunday",
+     null
+    ]
+   ],
+   "note": "this week"
+  },
+  {
+   "id": "R889",
+   "lang": "ur",
+   "text": "ہفتے نہیں، مہینے لگیں گے",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": "weeks"
+  },
+  {
+   "id": "R890",
+   "lang": "ur",
+   "text": "دن کے پانچ ہزار روپے",
+   "facts": [
+    [
+     "per",
+     "day",
+     null
+    ],
+    [
+     "amount",
+     5000,
+     "rupee"
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R891",
+   "lang": "ur",
+   "text": "ہفتے کے دس ہزار روپے",
+   "facts": [
+    [
+     "per",
+     "week",
+     null
+    ],
+    [
+     "amount",
+     10000,
+     "rupee"
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R892",
+   "lang": "ur",
+   "text": "دن کے وقت آئیں",
+   "facts": [],
+   "note": "by day"
+  },
+  {
+   "id": "R893",
+   "lang": "ur-Latn",
+   "text": "saal ke do lakh rupay",
+   "facts": [
+    [
+     "per",
+     "year",
+     null
+    ],
+    [
+     "amount",
+     200000,
+     "rupee"
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R894",
+   "lang": "ur-Latn",
+   "text": "din ke paanch hazar rupay",
+   "facts": [
+    [
+     "per",
+     "day",
+     null
+    ],
+    [
+     "amount",
+     5000,
+     "rupee"
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R895",
+   "lang": "ur-Latn",
+   "text": "hafte nahi, itwar ko",
+   "facts": [
+    [
+     "weekday",
+     "saturday",
+     null
+    ],
+    [
+     "not",
+     "not",
+     null
+    ],
+    [
+     "weekday",
+     "sunday",
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R896",
+   "lang": "en",
+   "text": "delivery in Q3",
+   "facts": [
+    [
+     "event",
+     "q3",
+     null
+    ]
+   ],
+   "note": "a quarter of the year"
+  },
+  {
+   "id": "R897",
+   "lang": "en",
+   "text": "the third quarter is better",
+   "facts": [
+    [
+     "event",
+     "q3",
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R898",
+   "lang": "en",
+   "text": "Q3 2027",
+   "facts": [
+    [
+     "event",
+     "q3",
+     null
+    ],
+    [
+     "number",
+     2027,
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R899",
+   "lang": "ar",
+   "text": "التسليم في الربع الثالث",
+   "facts": [
+    [
+     "event",
+     "q3",
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R900",
+   "lang": "ar",
+   "text": "هلا بالربع كلهم",
+   "facts": [],
+   "note": "the guys"
+  },
+  {
+   "id": "R901",
+   "lang": "ur",
+   "text": "تیسری سہ ماہی میں",
+   "facts": [
+    [
+     "event",
+     "q3",
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R902",
+   "lang": "ur-Latn",
+   "text": "teesra quarter theek hai",
+   "facts": [
+    [
+     "event",
+     "q3",
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R903",
+   "lang": "ar",
+   "text": "أنا مموافق على هذا السعر",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": "مو موافق said fast"
+  },
+  {
+   "id": "R904",
+   "lang": "ar",
+   "text": "أنامو موافق",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": "أنا مو in one word"
+  },
+  {
+   "id": "R905",
+   "lang": "ar",
+   "text": "احنامو جاهزين للتسليم",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R906",
+   "lang": "ar",
+   "text": "العرض ممناسب لنا",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": "مو مناسب"
+  },
+  {
+   "id": "R907",
+   "lang": "ar",
+   "text": "أنا مبمتأكد من الموعد",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R908",
+   "lang": "ar",
+   "text": "مشموافق على الشرط",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R909",
+   "lang": "ar",
+   "text": "احنا مب موافقين",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R910",
+   "lang": "ar",
+   "text": "مهب واضح",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R911",
+   "lang": "ar",
+   "text": "لايمكن نسلم الأحد",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ],
+    [
+     "weekday",
+     "sunday",
+     null
+    ]
+   ],
+   "note": "لا يمكن"
+  },
+  {
+   "id": "R912",
+   "lang": "ar",
+   "text": "لاتدفع قبل الأحد",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ],
+    [
+     "weekday",
+     "sunday",
+     null
+    ]
+   ],
+   "note": "لا تدفع"
+  },
+  {
+   "id": "R913",
+   "lang": "ar",
+   "text": "مانستلم بدون فاتورة",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ],
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": "ما نستلم"
+  },
+  {
+   "id": "R914",
+   "lang": "ar",
+   "text": "الجهاز غيرمتوفر",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": "غير متوفر"
+  },
+  {
+   "id": "R915",
+   "lang": "ar",
+   "text": "أنا م موافق",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": "مو lost its vowel"
+  },
+  {
+   "id": "R916",
+   "lang": "ar",
+   "text": "الساعة 5 م موافق",
+   "facts": [
+    [
+     "time",
+     300,
+     "pm"
+    ]
+   ],
+   "note": "5 pm, agreed: no 'not'"
+  },
+  {
+   "id": "R917",
+   "lang": "ar",
+   "text": "هذا ممكن",
+   "facts": [],
+   "note": "possible is no 'not'"
+  },
+  {
+   "id": "R918",
+   "lang": "ar",
+   "text": "هذا ممتاز",
+   "facts": [],
+   "note": "excellent is no 'not'"
+  },
+  {
+   "id": "R919",
+   "lang": "ar",
+   "text": "عندنا مانع",
+   "facts": [],
+   "note": "an objection is no 'not'"
+  },
+  {
+   "id": "R920",
+   "lang": "ar",
+   "text": "الموضوع مهم",
+   "facts": [],
+   "note": ""
+  },
+  {
+   "id": "R921",
+   "lang": "ur",
+   "text": "ہم متفق نہیںہیں",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": "نہیں ہیں"
+  },
+  {
+   "id": "R922",
+   "lang": "ur",
+   "text": "میںنہیں جا سکتا",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": "میں نہیں"
+  },
+  {
+   "id": "R923",
+   "lang": "ur",
+   "text": "یہ نا کریں",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": "نہ کریں"
+  },
+  {
+   "id": "R924",
+   "lang": "ur",
+   "text": "ابھی متبھیجیں",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": "مت بھیجیں"
+  },
+  {
+   "id": "R925",
+   "lang": "ur",
+   "text": "یہ ناٹ پاسیبل ہے",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": "not possible, in Urdu letters"
+  },
+  {
+   "id": "R926",
+   "lang": "ur",
+   "text": "ٹھیک ہے نا",
+   "facts": [],
+   "note": "'is it not' asks, it does not deny"
+  },
+  {
+   "id": "R927",
+   "lang": "ur-Latn",
+   "text": "yeh nahihoga",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": "nahi hoga"
+  },
+  {
+   "id": "R928",
+   "lang": "en",
+   "text": "we donot agree",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R929",
+   "lang": "en",
+   "text": "15 000 riyals",
+   "facts": [
+    [
+     "amount",
+     15000,
+     "riyal"
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R930",
+   "lang": "en",
+   "text": "1 500 000 dollars",
+   "facts": [
+    [
+     "amount",
+     1500000,
+     "dollar"
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R931",
+   "lang": "en",
+   "text": "74 ,000 dollars",
+   "facts": [
+    [
+     "amount",
+     74000,
+     "dollar"
+    ]
+   ],
+   "note": "a comma that slipped"
+  },
+  {
+   "id": "R932",
+   "lang": "en",
+   "text": "74, 000 dollars",
+   "facts": [
+    [
+     "amount",
+     74000,
+     "dollar"
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R933",
+   "lang": "en",
+   "text": "1 ,500 dollars",
+   "facts": [
+    [
+     "amount",
+     1500,
+     "dollar"
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R934",
+   "lang": "en",
+   "text": "200 300 riyals",
+   "facts": [
+    [
+     "amount",
+     200,
+     "riyal"
+    ],
+    [
+     "amount",
+     300,
+     "riyal"
+    ]
+   ],
+   "note": "two or three hundred, never 200,300"
+  },
+  {
+   "id": "R935",
+   "lang": "ar",
+   "text": "200 300 ريال",
+   "facts": [
+    [
+     "amount",
+     200,
+     "riyal"
+    ],
+    [
+     "amount",
+     300,
+     "riyal"
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R936",
+   "lang": "en",
+   "text": "5,000 ten-inch boxes",
+   "facts": [
+    [
+     "number",
+     5000,
+     null
+    ],
+    [
+     "number",
+     10,
+     null
+    ]
+   ],
+   "note": "never 5,010"
+  },
+  {
+   "id": "R937",
+   "lang": "en",
+   "text": "one hundred fifty-dollar vouchers",
+   "facts": [
+    [
+     "amount",
+     150,
+     "dollar"
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R938",
+   "lang": "ur",
+   "text": "صفر تین سو پینتالیس بارہ چونتیس چھپن",
+   "facts": [
+    [
+     "code",
+     "0345123456",
+     null
+    ]
+   ],
+   "note": "a phone number in groups"
+  },
+  {
+   "id": "R939",
+   "lang": "en",
+   "text": "zero five five double two one two three four",
+   "facts": [
+    [
+     "code",
+     "055221234",
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R940",
+   "lang": "en",
+   "text": "half eight",
+   "facts": [
+    [
+     "time",
+     510,
+     null
+    ]
+   ],
+   "note": "8:30 in Britain"
+  },
+  {
+   "id": "R941",
+   "lang": "en",
+   "text": "see you at half 8",
+   "facts": [
+    [
+     "time",
+     510,
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R942",
+   "lang": "ar",
+   "text": "الساعة حداشر وتلت",
+   "facts": [
+    [
+     "time",
+     680,
+     null
+    ]
+   ],
+   "note": "11:20"
+  },
+  {
+   "id": "R943",
+   "lang": "ar",
+   "text": "الساعة خمسة إلا تلت",
+   "facts": [
+    [
+     "time",
+     280,
+     null
+    ]
+   ],
+   "note": "4:40"
+  },
+  {
+   "id": "R944",
+   "lang": "ar",
+   "text": "من تسع إلى خمس العصر",
+   "facts": [
+    [
+     "time",
+     540,
+     null
+    ],
+    [
+     "time",
+     300,
+     "pm"
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R945",
+   "lang": "ar",
+   "text": "الموعد 5:30 ص",
+   "facts": [
+    [
+     "time",
+     330,
+     "am"
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R946",
+   "lang": "ar",
+   "text": "الساعة 5 م. خالد جاي",
+   "facts": [
+    [
+     "time",
+     300,
+     null
+    ]
+   ],
+   "note": "م. خالد is an engineer"
+  },
+  {
+   "id": "R947",
+   "lang": "ar",
+   "text": "الطول 5 م",
+   "facts": [
+    [
+     "number",
+     5,
+     null
+    ]
+   ],
+   "note": "5 metres"
+  },
+  {
+   "id": "R948",
+   "lang": "ar",
+   "text": "قبل اثنا عشر يونيو",
+   "facts": [
+    [
+     "date",
+     "12-6",
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R949",
+   "lang": "en",
+   "text": "the payment is due on the third",
+   "facts": [
+    [
+     "date",
+     "3",
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R950",
+   "lang": "en",
+   "text": "the office is on the fifth floor",
+   "facts": [],
+   "note": ""
+  },
+  {
+   "id": "R951",
+   "lang": "en",
+   "text": "this is the 3rd time",
+   "facts": [],
+   "note": ""
+  },
+  {
+   "id": "R952",
+   "lang": "en",
+   "text": "5 riyals each",
+   "facts": [
+    [
+     "amount",
+     5,
+     "riyal"
+    ],
+    [
+     "per",
+     "piece",
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R953",
+   "lang": "ar",
+   "text": "خمسة ريال للحبة",
+   "facts": [
+    [
+     "amount",
+     5,
+     "riyal"
+    ],
+    [
+     "per",
+     "piece",
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R954",
+   "lang": "ur",
+   "text": "فی پیس پانچ سو روپے",
+   "facts": [
+    [
+     "per",
+     "piece",
+     null
+    ],
+    [
+     "amount",
+     500,
+     "rupee"
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R955",
+   "lang": "ar",
+   "text": "ثلاثة ارباع المبلغ مقدم",
+   "facts": [
+    [
+     "percent",
+     75,
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R956",
+   "lang": "ur-Latn",
+   "text": "so rupay ka hai",
+   "facts": [
+    [
+     "amount",
+     100,
+     "rupee"
+    ]
+   ],
+   "note": "so is a hundred before money"
+  },
+  {
+   "id": "R957",
+   "lang": "ur",
+   "text": "ایٹی نائن تاؤزنڈ",
+   "facts": [
+    [
+     "number",
+     89000,
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R958",
+   "lang": "ur",
+   "text": "سیونٹی فور تھاؤزن ڈالرز",
+   "facts": [
+    [
+     "amount",
+     74000,
+     "dollar"
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R959",
+   "lang": "ur",
+   "text": "ایٹ تھاؤزن سکس ہنڈرڈ",
+   "facts": [
+    [
+     "number",
+     8600,
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R960",
+   "lang": "ur",
+   "text": "سکس ہنڈر ڈالر",
+   "facts": [
+    [
+     "amount",
+     600,
+     "dollar"
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R961",
+   "lang": "ur",
+   "text": "ٹوئنٹی ایٹ",
+   "facts": [
+    [
+     "number",
+     28,
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R962",
+   "lang": "ur",
+   "text": "فورٹی ون ڈالر",
+   "facts": [
+    [
+     "amount",
+     41,
+     "dollar"
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R963",
+   "lang": "ur",
+   "text": "ون پوائنٹ فائیو ملین",
+   "facts": [
+    [
+     "number",
+     1500000,
+     null
+    ]
+   ],
+   "note": "never half a million"
+  },
+  {
+   "id": "R964",
+   "lang": "ur",
+   "text": "ون ٹوینٹی فائیو تھاؤزنڈ",
+   "facts": [
+    [
+     "number",
+     125000,
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R965",
+   "lang": "ur",
+   "text": "نائن ففٹی روپے",
+   "facts": [
+    [
+     "amount",
+     950,
+     "rupee"
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R966",
+   "lang": "ur",
+   "text": "ففٹی ففٹی",
+   "facts": [
+    [
+     "number",
+     50,
+     null
+    ],
+    [
+     "number",
+     50,
+     null
+    ]
+   ],
+   "note": "half and half"
+  },
+  {
+   "id": "R967",
+   "lang": "ar",
+   "text": "فور هندرد ريال",
+   "facts": [
+    [
+     "amount",
+     400,
+     "riyal"
+    ]
+   ],
+   "note": "never 100"
+  },
+  {
+   "id": "R968",
+   "lang": "ar",
+   "text": "تو ثاوزند ريال",
+   "facts": [
+    [
+     "amount",
+     2000,
+     "riyal"
+    ]
+   ],
+   "note": "never 1,000"
+  },
+  {
+   "id": "R969",
+   "lang": "ar",
+   "text": "تو بوينت فايف مليون",
+   "facts": [
+    [
+     "number",
+     2500000,
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R970",
+   "lang": "ar",
+   "text": "تونتي فور",
+   "facts": [
+    [
+     "number",
+     24,
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R971",
+   "lang": "ar",
+   "text": "سكستي سكس ثاوزند دولار",
+   "facts": [
+    [
+     "amount",
+     66000,
+     "dollar"
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R972",
+   "lang": "ar",
+   "text": "فيفتي فور التوقيع",
+   "facts": [
+    [
+     "number",
+     50,
+     null
+    ]
+   ],
+   "note": "fifty on signing: فور is no four here"
+  },
+  {
+   "id": "R973",
+   "lang": "ar",
+   "text": "الدفع فور الاستلام",
+   "facts": [],
+   "note": "payment on delivery"
+  },
+  {
+   "id": "R974",
+   "lang": "ur",
+   "text": "پانچ سو ڈرہمز",
+   "facts": [
+    [
+     "amount",
+     500,
+     "dirham"
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R975",
+   "lang": "ar",
+   "text": "خمسمية روبيز",
+   "facts": [
+    [
+     "amount",
+     500,
+     "rupee"
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R976",
+   "lang": "ar",
+   "text": "خمسمية دير هامز",
+   "facts": [
+    [
+     "amount",
+     500,
+     "dirham"
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R977",
+   "lang": "ur",
+   "text": "پچاس ہزار پر مونت",
+   "facts": [
+    [
+     "number",
+     50000,
+     null
+    ],
+    [
+     "per",
+     "month",
+     null
+    ]
+   ],
+   "note": "per month"
+  },
+  {
+   "id": "R978",
+   "lang": "ur",
+   "text": "پچاس ہزار پر منٹ",
+   "facts": [
+    [
+     "number",
+     50000,
+     null
+    ]
+   ],
+   "note": "per minute is no month"
+  },
+  {
+   "id": "R979",
+   "lang": "ur",
+   "text": "ٹین منٹس",
+   "facts": [
+    [
+     "duration",
+     10,
+     "minute"
+    ]
+   ],
+   "note": "minutes, not months"
+  },
+  {
+   "id": "R980",
+   "lang": "ur",
+   "text": "ٹین منتھس",
+   "facts": [
+    [
+     "duration",
+     10,
+     "month"
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R981",
+   "lang": "ar",
+   "text": "10 مانتس",
+   "facts": [
+    [
+     "duration",
+     10,
+     "month"
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R982",
+   "lang": "ur",
+   "text": "ڈیسمبر 19",
+   "facts": [
+    [
+     "date",
+     "19-12",
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R983",
+   "lang": "ur",
+   "text": "جنوری 25",
+   "facts": [
+    [
+     "date",
+     "25-1",
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R984",
+   "lang": "ur",
+   "text": "نو اکٹوبر",
+   "facts": [
+    [
+     "date",
+     "9-10",
+     null
+    ]
+   ],
+   "note": "the ninth, not 'no'"
+  },
+  {
+   "id": "R985",
+   "lang": "ur",
+   "text": "٢٥ اوگست",
+   "facts": [
+    [
+     "date",
+     "25-8",
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R986",
+   "lang": "ur",
+   "text": "الیونتھ آف اپریل",
+   "facts": [
+    [
+     "date",
+     "11-4",
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R987",
+   "lang": "ur",
+   "text": "جنوری فورت",
+   "facts": [
+    [
+     "date",
+     "4-1",
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R988",
+   "lang": "ar",
+   "text": "جانواري 15",
+   "facts": [
+    [
+     "date",
+     "15-1",
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R989",
+   "lang": "ur",
+   "text": "تھرسٹے کو آئیں",
+   "facts": [
+    [
+     "weekday",
+     "thursday",
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R990",
+   "lang": "ar",
+   "text": "موندي",
+   "facts": [
+    [
+     "weekday",
+     "monday",
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R991",
+   "lang": "en",
+   "text": "this one fifty riyals",
+   "facts": [
+    [
+     "amount",
+     50,
+     "riyal"
+    ]
+   ],
+   "note": "'one' is a thing here: fifty, not 150"
+  },
+  {
+   "id": "R992",
+   "lang": "en",
+   "text": "for the new one thirty thousand dollars",
+   "facts": [
+    [
+     "amount",
+     30000,
+     "dollar"
+    ]
+   ],
+   "note": "never 130,000"
+  },
+  {
+   "id": "R993",
+   "lang": "en",
+   "text": "the second one twenty dollars",
+   "facts": [
+    [
+     "amount",
+     20,
+     "dollar"
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R994",
+   "lang": "en",
+   "text": "the red one 30 dollars",
+   "facts": [
+    [
+     "amount",
+     30,
+     "dollar"
+    ]
+   ],
+   "note": "and no 'one dollar'"
+  },
+  {
+   "id": "R995",
+   "lang": "en",
+   "text": "which one fifty or sixty",
+   "facts": [
+    [
+     "number",
+     50,
+     null
+    ],
+    [
+     "number",
+     60,
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R996",
+   "lang": "en",
+   "text": "that one five hundred dollars",
+   "facts": [
+    [
+     "amount",
+     500,
+     "dollar"
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R997",
+   "lang": "en",
+   "text": "the big one two hundred riyals",
+   "facts": [
+    [
+     "amount",
+     200,
+     "riyal"
+    ]
+   ],
+   "note": "no 'one or two hundred'"
+  },
+  {
+   "id": "R998",
+   "lang": "en",
+   "text": "the other one ninety days",
+   "facts": [
+    [
+     "duration",
+     90,
+     "day"
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R999",
+   "lang": "en",
+   "text": "the big black one forty five thousand riyals",
+   "facts": [
+    [
+     "amount",
+     45000,
+     "riyal"
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R1000",
+   "lang": "en",
+   "text": "small one fifty riyals, big one eighty riyals",
+   "facts": [
+    [
+     "amount",
+     50,
+     "riyal"
+    ],
+    [
+     "amount",
+     80,
+     "riyal"
+    ]
+   ],
+   "note": "a list of prices"
+  },
+  {
+   "id": "R1001",
+   "lang": "en",
+   "text": "this one fifty percent",
+   "facts": [
+    [
+     "percent",
+     50,
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R1002",
+   "lang": "en",
+   "text": "this one is one fifty",
+   "facts": [
+    [
+     "number",
+     150,
+     null
+    ]
+   ],
+   "note": "the second 'one' is a hundred"
+  },
+  {
+   "id": "R1003",
+   "lang": "en",
+   "text": "make that one fifty",
+   "facts": [
+    [
+     "number",
+     150,
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R1004",
+   "lang": "en",
+   "text": "the price one fifty",
+   "facts": [
+    [
+     "number",
+     150,
+     null
+    ]
+   ],
+   "note": "a price is no 'one'"
+  },
+  {
+   "id": "R1005",
+   "lang": "en",
+   "text": "every one fifty kilometres",
+   "facts": [
+    [
+     "number",
+     150,
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R1006",
+   "lang": "en",
+   "text": "one thirty thousand dollars",
+   "facts": [
+    [
+     "amount",
+     130000,
+     "dollar"
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R1007",
+   "lang": "en",
+   "text": "the last one hundred riyals",
+   "facts": [
+    [
+     "amount",
+     100,
+     "riyal"
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R1008",
+   "lang": "en",
+   "text": "this one hundred fifty riyals",
+   "facts": [
+    [
+     "amount",
+     150,
+     "riyal"
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R1009",
+   "lang": "en",
+   "text": "another one thousand pieces",
+   "facts": [
+    [
+     "number",
+     1000,
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R1010",
+   "lang": "en",
+   "text": "this one and a half million",
+   "facts": [
+    [
+     "number",
+     1500000,
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R1011",
+   "lang": "en",
+   "text": "we want one twenty foot container",
+   "facts": [
+    [
+     "number",
+     1,
+     null
+    ],
+    [
+     "number",
+     20,
+     null
+    ]
+   ],
+   "note": "never 120"
+  },
+  {
+   "id": "R1012",
+   "lang": "en",
+   "text": "two forty foot containers",
+   "facts": [
+    [
+     "number",
+     2,
+     null
+    ],
+    [
+     "number",
+     40,
+     null
+    ]
+   ],
+   "note": "never 240"
+  },
+  {
+   "id": "R1013",
+   "lang": "en",
+   "text": "one forty five foot container",
+   "facts": [
+    [
+     "number",
+     1,
+     null
+    ],
+    [
+     "number",
+     45,
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R1014",
+   "lang": "ur",
+   "text": "یہ والا ایک پچاس روپے",
+   "facts": [
+    [
+     "amount",
+     50,
+     "rupee"
+    ]
+   ],
+   "note": "and no 'one rupee'"
+  },
+  {
+   "id": "R1015",
+   "lang": "ur",
+   "text": "ایک تیس ہزار کا ہے",
+   "facts": [
+    [
+     "number",
+     30000,
+     null
+    ]
+   ],
+   "note": "and no 'one thousand'"
+  },
+  {
+   "id": "R1016",
+   "lang": "ur",
+   "text": "دوسرا ایک بیس ڈالر",
+   "facts": [
+    [
+     "amount",
+     20,
+     "dollar"
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R1017",
+   "lang": "ur",
+   "text": "ایک دو ہزار روپے",
+   "facts": [
+    [
+     "amount",
+     1000,
+     "rupee"
+    ],
+    [
+     "amount",
+     2000,
+     "rupee"
+    ]
+   ],
+   "note": "one or two thousand"
+  },
+  {
+   "id": "R1018",
+   "lang": "ur",
+   "text": "یہ ون ففٹی روپے",
+   "facts": [
+    [
+     "amount",
+     150,
+     "rupee"
+    ]
+   ],
+   "note": "nobody says 'this one' so in Urdu"
+  },
+  {
+   "id": "R1019",
+   "lang": "ur",
+   "text": "ٹو فورٹی فٹ کنٹینر",
+   "facts": [
+    [
+     "number",
+     2,
+     null
+    ],
+    [
+     "number",
+     40,
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R1020",
+   "lang": "ur-Latn",
+   "text": "yeh wala ek pachas rupay",
+   "facts": [
+    [
+     "amount",
+     50,
+     "rupee"
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R1021",
+   "lang": "ar",
+   "text": "كل واحد خمسين ريال",
+   "facts": [
+    [
+     "per",
+     "piece",
+     null
+    ],
+    [
+     "amount",
+     50,
+     "riyal"
+    ]
+   ],
+   "note": "each one fifty"
+  },
+  {
+   "id": "R1022",
+   "lang": "ar",
+   "text": "وحدة خمسين ريال",
+   "facts": [
+    [
+     "amount",
+     50,
+     "riyal"
+    ]
+   ],
+   "note": "one for fifty; a lost 'and' would make it 51, so it waits"
+  },
+  {
+   "id": "R1023",
+   "lang": "ar",
+   "text": "الجديد واحد ثلاثين ألف ريال",
+   "facts": [
+    [
+     "amount",
+     30000,
+     "riyal"
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R1024",
+   "lang": "ar",
+   "text": "واحد وخمسين ريال",
+   "facts": [
+    [
+     "amount",
+     51,
+     "riyal"
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R1025",
+   "lang": "ar",
+   "text": "واحد اثنين ريال",
+   "facts": [
+    [
+     "amount",
+     1,
+     "riyal"
+    ],
+    [
+     "amount",
+     2,
+     "riyal"
+    ]
+   ],
+   "note": "one or two"
   }
  ],
  "compare": [
@@ -11233,6 +15638,994 @@
      null
     ]
    ]
+  },
+  {
+   "id": "C170",
+   "lang": "en",
+   "first": "we need two devices",
+   "second": "نحتاج جهازين",
+   "second_lang": "ar",
+   "doubts": []
+  },
+  {
+   "id": "C171",
+   "lang": "ar",
+   "first": "نحتاج جهازين",
+   "second": "we need two devices",
+   "second_lang": "en",
+   "doubts": []
+  },
+  {
+   "id": "C172",
+   "lang": "ar",
+   "first": "نحتاج جهازين",
+   "second": "we need three devices",
+   "second_lang": "en",
+   "doubts": [
+    [
+     "number",
+     null,
+     3
+    ]
+   ]
+  },
+  {
+   "id": "C173",
+   "lang": "en",
+   "first": "we need two devices",
+   "second": "ہمیں تین آلات چاہئیں",
+   "second_lang": "ur",
+   "doubts": [
+    [
+     "number",
+     2,
+     3
+    ]
+   ]
+  },
+  {
+   "id": "C174",
+   "lang": "ur",
+   "first": "رات دو بجے",
+   "second": "2 am",
+   "second_lang": "en",
+   "doubts": []
+  },
+  {
+   "id": "C175",
+   "lang": "ur",
+   "first": "رات بارہ بجے",
+   "second": "at midnight",
+   "second_lang": "en",
+   "doubts": []
+  },
+  {
+   "id": "C176",
+   "lang": "ar",
+   "first": "الساعة 12 الظهر",
+   "second": "at noon",
+   "second_lang": "en",
+   "doubts": []
+  },
+  {
+   "id": "C177",
+   "lang": "en",
+   "first": "the offer ends at 24:00",
+   "second": "the offer ends at midnight",
+   "second_lang": "en",
+   "doubts": []
+  },
+  {
+   "id": "C178",
+   "lang": "ar",
+   "first": "نهاية شهر ثلاثة",
+   "second": "the end of March",
+   "second_lang": "en",
+   "doubts": []
+  },
+  {
+   "id": "C179",
+   "lang": "ar",
+   "first": "نهاية شهر ثلاثة",
+   "second": "the end of April",
+   "second_lang": "en",
+   "doubts": [
+    [
+     "month",
+     "3",
+     "4"
+    ]
+   ]
+  },
+  {
+   "id": "C180",
+   "lang": "ar",
+   "first": "15 شهر 3",
+   "second": "on 15 March",
+   "second_lang": "en",
+   "doubts": []
+  },
+  {
+   "id": "C181",
+   "lang": "ar",
+   "first": "الساعة السابعة",
+   "second": "at seven",
+   "second_lang": "en",
+   "doubts": []
+  },
+  {
+   "id": "C182",
+   "lang": "ar",
+   "first": "الساعة السابعة",
+   "second": "الساعة سبعة",
+   "doubts": []
+  },
+  {
+   "id": "C183",
+   "lang": "ar",
+   "first": "الساعة السابعة",
+   "second": "الساعة التاسعة",
+   "doubts": [
+    [
+     "time",
+     420,
+     540
+    ]
+   ]
+  },
+  {
+   "id": "C184",
+   "lang": "en",
+   "first": "one five",
+   "second": "five zero",
+   "doubts": [
+    [
+     "number",
+     15,
+     50
+    ]
+   ]
+  },
+  {
+   "id": "C185",
+   "lang": "ar",
+   "first": "لست موافق على السعر",
+   "second": "موافق على السعر",
+   "doubts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "C186",
+   "lang": "en",
+   "first": "half upfront",
+   "second": "نص المبلغ مقدم",
+   "second_lang": "ar",
+   "doubts": []
+  },
+  {
+   "id": "C187",
+   "lang": "en",
+   "first": "half upfront",
+   "second": "fifty percent upfront",
+   "doubts": []
+  },
+  {
+   "id": "C188",
+   "lang": "en",
+   "first": "half upfront",
+   "second": "ثلاثين بالمية مقدم",
+   "second_lang": "ar",
+   "doubts": [
+    [
+     "percent",
+     50,
+     30
+    ]
+   ]
+  },
+  {
+   "id": "C189",
+   "lang": "ar",
+   "first": "ألف و50 ريال",
+   "second": "1,050 riyals",
+   "second_lang": "en",
+   "doubts": []
+  },
+  {
+   "id": "C190",
+   "lang": "ar",
+   "first": "ألف و50 ريال",
+   "second": "50 riyals",
+   "second_lang": "en",
+   "doubts": [
+    [
+     "amount",
+     1050,
+     50
+    ]
+   ]
+  },
+  {
+   "id": "C191",
+   "lang": "ar",
+   "first": "نلتقي على سبع",
+   "second": "نلتقي الساعة سبع",
+   "doubts": []
+  },
+  {
+   "id": "C192",
+   "lang": "ar",
+   "first": "نلتقي على سبع",
+   "second": "نلتقي على سبعة",
+   "doubts": []
+  },
+  {
+   "id": "C193",
+   "lang": "ar",
+   "first": "نلتقي على سبع",
+   "second": "نلتقي على تسع",
+   "doubts": [
+    [
+     "time",
+     420,
+     540
+    ]
+   ]
+  },
+  {
+   "id": "C194",
+   "lang": "ar",
+   "first": "نلتقي على 7",
+   "second": "نلتقي الساعة سبعة",
+   "doubts": []
+  },
+  {
+   "id": "C195",
+   "lang": "ar",
+   "first": "قبل ثنتين ونص",
+   "second": "before half past two",
+   "second_lang": "en",
+   "doubts": []
+  },
+  {
+   "id": "C196",
+   "lang": "ar",
+   "first": "قبل ثنتين ونص",
+   "second": "before half past three",
+   "second_lang": "en",
+   "doubts": [
+    [
+     "time",
+     150,
+     210
+    ]
+   ]
+  },
+  {
+   "id": "C197",
+   "lang": "ar",
+   "first": "نقسمها على خمس",
+   "second": "we divide it by five",
+   "second_lang": "en",
+   "doubts": []
+  },
+  {
+   "id": "C198",
+   "lang": "ur",
+   "first": "ایک مہینے کے پچاس ہزار روپے",
+   "second": "fifty thousand rupees a month",
+   "second_lang": "en",
+   "doubts": []
+  },
+  {
+   "id": "C199",
+   "lang": "ur",
+   "first": "مہینے کے پچاس ہزار روپے",
+   "second": "fifty thousand rupees for a month",
+   "second_lang": "en",
+   "doubts": []
+  },
+  {
+   "id": "C200",
+   "lang": "ur",
+   "first": "مہینے کے پچاس ہزار روپے",
+   "second": "fifty thousand rupees a year",
+   "second_lang": "en",
+   "doubts": [
+    [
+     "per",
+     "month",
+     "year"
+    ]
+   ]
+  },
+  {
+   "id": "C201",
+   "lang": "ur",
+   "first": "ہفتے نہیں، اتوار کو",
+   "second": "not Saturday, on Sunday",
+   "second_lang": "en",
+   "doubts": []
+  },
+  {
+   "id": "C202",
+   "lang": "en",
+   "first": "delivery in Q3",
+   "second": "delivery in Q4",
+   "doubts": [
+    [
+     "event",
+     "q3",
+     "q4"
+    ]
+   ]
+  },
+  {
+   "id": "C203",
+   "lang": "ar",
+   "first": "التسليم في الربع الثالث",
+   "second": "delivery in the fourth quarter",
+   "second_lang": "en",
+   "doubts": [
+    [
+     "event",
+     "q3",
+     "q4"
+    ]
+   ]
+  },
+  {
+   "id": "C204",
+   "lang": "en",
+   "first": "delivery in Q3",
+   "second": "تیسری سہ ماہی میں ڈلیوری",
+   "second_lang": "ur",
+   "doubts": []
+  },
+  {
+   "id": "C205",
+   "lang": "ar",
+   "first": "التسليم شهر 3",
+   "second": "delivery in March",
+   "second_lang": "en",
+   "doubts": []
+  },
+  {
+   "id": "C206",
+   "lang": "ar",
+   "first": "التسليم شهر 3",
+   "second": "delivery in month 3",
+   "second_lang": "en",
+   "doubts": []
+  },
+  {
+   "id": "C207",
+   "lang": "ar",
+   "first": "التسليم شهر 3",
+   "second": "delivery in month 4",
+   "second_lang": "en",
+   "doubts": [
+    [
+     "number",
+     null,
+     4
+    ],
+    [
+     "month",
+     "3",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "C208",
+   "lang": "ar",
+   "first": "أنا مو موافق",
+   "second": "أنا موافق",
+   "second_lang": null,
+   "doubts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "C209",
+   "lang": "ar",
+   "first": "أنا مموافق",
+   "second": "أنا موافق",
+   "second_lang": null,
+   "doubts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "C210",
+   "lang": "ar",
+   "first": "أنا موافق",
+   "second": "أنامو موافق",
+   "second_lang": null,
+   "doubts": [
+    [
+     "not",
+     null,
+     "not"
+    ]
+   ]
+  },
+  {
+   "id": "C211",
+   "lang": "ar",
+   "first": "أنا مو موافق",
+   "second": "أنا مموافق",
+   "second_lang": null,
+   "doubts": []
+  },
+  {
+   "id": "C212",
+   "lang": "ar",
+   "first": "أنا مموافق على هذا السعر",
+   "second": "أنامو موافق على هلسار",
+   "second_lang": null,
+   "doubts": []
+  },
+  {
+   "id": "C213",
+   "lang": "ar",
+   "first": "احنا مب موافقين على السعر",
+   "second": "احنا موافقين على السعر",
+   "second_lang": null,
+   "doubts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "C214",
+   "lang": "ar",
+   "first": "مهب واضح لي",
+   "second": "واضح لي",
+   "second_lang": null,
+   "doubts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "C215",
+   "lang": "ar",
+   "first": "السعر مش مناسب",
+   "second": "السعر مناسب",
+   "second_lang": null,
+   "doubts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "C216",
+   "lang": "ar",
+   "first": "هذا موب صحيح",
+   "second": "هذا صحيح",
+   "second_lang": null,
+   "doubts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "C217",
+   "lang": "ar",
+   "first": "ماني موافق",
+   "second": "أنا موافق",
+   "second_lang": null,
+   "doubts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "C218",
+   "lang": "ar",
+   "first": "مانقدر نسلم الأحد",
+   "second": "نقدر نسلم الأحد",
+   "second_lang": null,
+   "doubts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "C219",
+   "lang": "ar",
+   "first": "لا تدفع قبل الأحد",
+   "second": "تدفع قبل الأحد",
+   "second_lang": null,
+   "doubts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "C220",
+   "lang": "ar",
+   "first": "لاتدفع قبل الأحد",
+   "second": "لا تدفع قبل الأحد",
+   "second_lang": null,
+   "doubts": []
+  },
+  {
+   "id": "C221",
+   "lang": "ar",
+   "first": "ليس عندنا وقت",
+   "second": "عندنا وقت",
+   "second_lang": null,
+   "doubts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "C222",
+   "lang": "ar",
+   "first": "غيرمتوفر الحين",
+   "second": "متوفر الحين",
+   "second_lang": null,
+   "doubts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "C223",
+   "lang": "ar",
+   "first": "ما نقدر نسلم وندفع",
+   "second": "نقدر نسلم وما ندفع",
+   "second_lang": null,
+   "doubts": [
+    [
+     "not",
+     "not",
+     null
+    ],
+    [
+     "not",
+     null,
+     "not"
+    ]
+   ]
+  },
+  {
+   "id": "C224",
+   "lang": "ur",
+   "first": "ہم متفق نہیں ہیں",
+   "second": "ہم متفق ہیں",
+   "second_lang": null,
+   "doubts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "C225",
+   "lang": "ur",
+   "first": "ہم متفق نہیںہیں",
+   "second": "ہم متفق نہیں ہیں",
+   "second_lang": null,
+   "doubts": []
+  },
+  {
+   "id": "C226",
+   "lang": "ur",
+   "first": "ابھی نہ بھیجیں",
+   "second": "ابھی بھیجیں",
+   "second_lang": null,
+   "doubts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "C227",
+   "lang": "ur",
+   "first": "یہ مت کریں",
+   "second": "یہ کریں",
+   "second_lang": null,
+   "doubts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "C228",
+   "lang": "ur",
+   "first": "یہ نا کریں",
+   "second": "یہ کریں",
+   "second_lang": null,
+   "doubts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "C229",
+   "lang": "ur",
+   "first": "یہ نا کریں",
+   "second": "یہ نہ کریں",
+   "second_lang": null,
+   "doubts": []
+  },
+  {
+   "id": "C230",
+   "lang": "ur",
+   "first": "یہ ناٹ پاسیبل ہے",
+   "second": "یہ پاسیبل ہے",
+   "second_lang": null,
+   "doubts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "C231",
+   "lang": "ur",
+   "first": "ٹین منٹس",
+   "second": "ٹین منتھس",
+   "second_lang": null,
+   "doubts": [
+    [
+     "duration",
+     10,
+     10
+    ]
+   ]
+  },
+  {
+   "id": "C232",
+   "lang": "en",
+   "first": "this one fifty riyals",
+   "second": "this one 50 riyals",
+   "second_lang": null,
+   "doubts": []
+  },
+  {
+   "id": "C233",
+   "lang": "en",
+   "first": "this one fifty riyals",
+   "second": "this 150 riyals",
+   "second_lang": null,
+   "doubts": [
+    [
+     "amount",
+     50,
+     150
+    ]
+   ]
+  },
+  {
+   "id": "C234",
+   "lang": "en",
+   "first": "this one fifty riyals",
+   "second": "this fifty riyals",
+   "second_lang": null,
+   "doubts": [
+    [
+     "amount",
+     150,
+     50
+    ]
+   ]
+  },
+  {
+   "id": "C235",
+   "lang": "en",
+   "first": "make that one fifty",
+   "second": "make that fifty",
+   "second_lang": null,
+   "doubts": [
+    [
+     "number",
+     150,
+     50
+    ]
+   ]
+  },
+  {
+   "id": "C236",
+   "lang": "en",
+   "first": "for the new one thirty thousand dollars",
+   "second": "for the new one 30,000 dollars",
+   "second_lang": null,
+   "doubts": []
+  },
+  {
+   "id": "C237",
+   "lang": "en",
+   "first": "for the new one thirty thousand dollars",
+   "second": "for the new 30,000 dollars",
+   "second_lang": null,
+   "doubts": [
+    [
+     "amount",
+     130000,
+     30000
+    ]
+   ]
+  },
+  {
+   "id": "C238",
+   "lang": "en",
+   "first": "this one is fifty riyals",
+   "second": "this one fifty riyals",
+   "second_lang": null,
+   "doubts": []
+  },
+  {
+   "id": "C239",
+   "lang": "en",
+   "first": "two forty foot containers",
+   "second": "2 40-foot containers",
+   "second_lang": null,
+   "doubts": []
+  },
+  {
+   "id": "C240",
+   "lang": "ar",
+   "first": "واحد ثلاثين ألف ريال",
+   "second": "واحد وثلاثين ألف ريال",
+   "second_lang": null,
+   "doubts": [
+    [
+     "amount",
+     30000,
+     31000
+    ]
+   ]
+  },
+  {
+   "id": "C241",
+   "lang": "ar",
+   "first": "كل واحد خمسين ريال",
+   "second": "كل واحد 50 ريال",
+   "second_lang": null,
+   "doubts": []
+  }
+ ],
+ "alike": [
+  {
+   "id": "S01",
+   "lang": "ar",
+   "first": "سبعة آلاف",
+   "second": "تسعة آلاف",
+   "alike": true
+  },
+  {
+   "id": "S02",
+   "lang": "ar",
+   "first": "سبعة آلاف",
+   "second": "اثنا عشر ألف",
+   "alike": false
+  },
+  {
+   "id": "S03",
+   "lang": "ar",
+   "first": "خمسة عشر بالمية",
+   "second": "خمسين بالمية",
+   "alike": true
+  },
+  {
+   "id": "S04",
+   "lang": "ar",
+   "first": "ألف ريال",
+   "second": "ألفين ريال",
+   "alike": true
+  },
+  {
+   "id": "S05",
+   "lang": "ar",
+   "first": "تسعة آلاف",
+   "second": "تسعة آلاف وخمسمية",
+   "alike": false
+  },
+  {
+   "id": "S06",
+   "lang": "ar",
+   "first": "تسعة آلاف ريال",
+   "second": "تسعة آلاف درهم",
+   "alike": false
+  },
+  {
+   "id": "S07",
+   "lang": "ar",
+   "first": "الساعة سبع",
+   "second": "الساعة تسع",
+   "alike": true
+  },
+  {
+   "id": "S08",
+   "lang": "ar",
+   "first": "الساعة سبع",
+   "second": "الساعة عشر",
+   "alike": false
+  },
+  {
+   "id": "S09",
+   "lang": "ar",
+   "first": "سبعة وسبعين",
+   "second": "تسعة وتسعين",
+   "alike": true
+  },
+  {
+   "id": "S10",
+   "lang": "en",
+   "first": "115,000",
+   "second": "150,000",
+   "alike": true
+  },
+  {
+   "id": "S11",
+   "lang": "en",
+   "first": "25",
+   "second": "29",
+   "alike": true
+  },
+  {
+   "id": "S12",
+   "lang": "en",
+   "first": "25",
+   "second": "35",
+   "alike": false
+  },
+  {
+   "id": "S13",
+   "lang": "en",
+   "first": "Tuesday",
+   "second": "Thursday",
+   "alike": true
+  },
+  {
+   "id": "S14",
+   "lang": "en",
+   "first": "Monday",
+   "second": "Friday",
+   "alike": false
+  },
+  {
+   "id": "S15",
+   "lang": "en",
+   "first": "5 June",
+   "second": "5 July",
+   "alike": true
+  },
+  {
+   "id": "S16",
+   "lang": "en",
+   "first": "5 June",
+   "second": "5 May",
+   "alike": false
+  },
+  {
+   "id": "S17",
+   "lang": "en",
+   "first": "fifteen percent",
+   "second": "fifty",
+   "alike": true
+  },
+  {
+   "id": "S18",
+   "lang": "en",
+   "first": "one million",
+   "second": "one billion",
+   "alike": true
+  },
+  {
+   "id": "S19",
+   "lang": "en",
+   "first": "five million",
+   "second": "five billion",
+   "alike": true
+  },
+  {
+   "id": "S20",
+   "lang": "ur",
+   "first": "ڈیڑھ لاکھ",
+   "second": "ڈھائی لاکھ",
+   "alike": true
+  },
+  {
+   "id": "S21",
+   "lang": "ur",
+   "first": "پانچ لاکھ",
+   "second": "پانچ کروڑ",
+   "alike": true
+  },
+  {
+   "id": "S22",
+   "lang": "ur",
+   "first": "سات ہزار",
+   "second": "ساٹھ ہزار",
+   "alike": true
+  },
+  {
+   "id": "S23",
+   "lang": "ur",
+   "first": "پچیس ہزار",
+   "second": "پینتیس ہزار",
+   "alike": true
+  },
+  {
+   "id": "S24",
+   "lang": "ur",
+   "first": "پچیس ہزار",
+   "second": "چالیس ہزار",
+   "alike": false
+  },
+  {
+   "id": "S25",
+   "lang": "fr",
+   "first": "7",
+   "second": "12",
+   "alike": true
+  },
+  {
+   "id": "S26",
+   "lang": "en",
+   "first": "8",
+   "second": "80",
+   "alike": true
   }
  ],
  "answer": [
@@ -11511,6 +16904,108 @@
    "lang": "ar-SA",
    "text": "لا",
    "answer": "no"
+  },
+  {
+   "id": "A47",
+   "lang": "ar",
+   "text": "أنا مو موافق",
+   "answer": "no"
+  },
+  {
+   "id": "A48",
+   "lang": "ar",
+   "text": "أنا مموافق",
+   "answer": "no"
+  },
+  {
+   "id": "A49",
+   "lang": "ar",
+   "text": "أنامو موافق",
+   "answer": "no"
+  },
+  {
+   "id": "A50",
+   "lang": "ar",
+   "text": "احنا مب موافقين",
+   "answer": "no"
+  },
+  {
+   "id": "A51",
+   "lang": "ar",
+   "text": "غير موافق",
+   "answer": "no"
+  },
+  {
+   "id": "A52",
+   "lang": "ar",
+   "text": "أنا موافق",
+   "answer": "yes"
+  },
+  {
+   "id": "A53",
+   "lang": "ur",
+   "text": "منظور نہیں ہے",
+   "answer": "no"
+  },
+  {
+   "id": "A54",
+   "lang": "ur",
+   "text": "منظور ہے",
+   "answer": "yes"
+  },
+  {
+   "id": "A55",
+   "lang": "en",
+   "text": "I don't agree",
+   "answer": "no"
+  },
+  {
+   "id": "A56",
+   "lang": "en",
+   "text": "agreed",
+   "answer": "yes"
+  },
+  {
+   "id": "A57",
+   "lang": "en",
+   "text": "we'll see the plan tomorrow",
+   "answer": null
+  },
+  {
+   "id": "A58",
+   "lang": "en",
+   "text": "let me see the contract",
+   "answer": null
+  },
+  {
+   "id": "A59",
+   "lang": "ar",
+   "text": "نشوف الموضوع مع بعض",
+   "answer": null
+  },
+  {
+   "id": "A60",
+   "lang": "ar",
+   "text": "نشوف ونرد عليك",
+   "answer": "not yet"
+  },
+  {
+   "id": "A61",
+   "lang": "ar",
+   "text": "خلنا نشوف",
+   "answer": "not yet"
+  },
+  {
+   "id": "A62",
+   "lang": "ur",
+   "text": "ہم مل کر دیکھتے ہیں",
+   "answer": null
+  },
+  {
+   "id": "A63",
+   "lang": "ur",
+   "text": "ٹھیک ہے، دیکھتے ہیں",
+   "answer": "not yet"
   }
  ],
  "which_day": [

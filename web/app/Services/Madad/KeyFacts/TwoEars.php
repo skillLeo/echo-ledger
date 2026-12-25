@@ -16,6 +16,9 @@ final class TwoEars
     /** @var list<Doubt> */
     public array $doubts = [];
 
+    /** @var list<Doubt> what both have, written as nobody says it ("6-6,000 dollars"): never sure, and no doubt between the two */
+    public array $odd = [];
+
     private readonly Beside $beside;
 
     /** @var array<int, true> words of the first text that a fact explains */
@@ -29,32 +32,53 @@ final class TwoEars
 
     public function __construct(private readonly Line $a, private readonly Line $b, private readonly Book $book)
     {
+        if ($a->isTooLong() || $b->isTooLong()) {
+            $this->beside = new Beside([], []);
+            $this->doubts = $a->doubts();
+
+            return;
+        }
         $this->beside = new Beside($a->toks, $b->toks);
         foreach (KeyFacts::GROUPS as $group) {
             $this->facts($group);
         }
-        if ((count($a->toks) <= 3 && count($b->toks) <= 3) || self::alike(self::heard($a), self::heard($b)) >= self::TOO_DIFFERENT) {
+        if ((count($a->toks) <= 3 && count($b->toks) <= 3) || self::share($a, $b) >= self::TOO_DIFFERENT) {
             $this->nots();
             $this->opposites();
             $this->codes();
         } else {
             $this->notsByCount();
         }
+        $this->doubts = array_values(array_filter($this->doubts, static fn (Doubt $d): bool => ! $d->isForOne($a, $b)));
+    }
+
+    /** How much of two lines is the same. A "not" that moved or got lost does not make them two different lines. */
+    private static function share(Line $a, Line $b): float
+    {
+        [$x, $y] = [self::heard($a, false), self::heard($b, false)];
+
+        return max(self::alike(self::heard($a, true), self::heard($b, true)), $x === [] || $y === [] ? 0.0 : self::alike($x, $y));
     }
 
     /**
-     * The words of a line, each number as one word however it was written: "nine thousand riyals" and "9,000".
+     * The words of a line, each number as one word however it was written: "nine thousand riyals" and "9,000". Without the
+     * "nots", what moves with one is left out too: the و before a word (ما نقدر نسلم وندفع, نقدر نسلم وما ندفع).
      *
      * @return list<string>
      */
-    private static function heard(Line $line): array
+    private static function heard(Line $line, bool $nots): array
     {
-        $numbers = array_map(static fn (Fact $f): array => [...$line->span($f), Text::str($f->value)], $line->of(KeyFacts::COUNT));
+        $facts = array_map(static fn (Fact $f): array => [...$line->span($f), $f->kind === 'not' ? null : Text::str($f->value)], $line->of($nots ? KeyFacts::COUNT : [...KeyFacts::COUNT, 'not']));
         $out = [];
         for ($i = 0; $i < count($line->toks);) {
-            $number = array_find($numbers, static fn (array $n): bool => $n[0] <= $i && $i < $n[1]);
-            $out[] = $number[2] ?? $line->toks[$i]->word;
-            $i = $number[1] ?? $i + 1;
+            $fact = array_find($facts, static fn (array $n): bool => $n[0] <= $i && $i < $n[1]);
+            $word = $line->toks[$i]->word;
+            if ($fact === null) {
+                $out[] = ! $nots && str_starts_with($word, 'و') && mb_strlen($word) > 3 ? mb_substr($word, 1) : $word;
+            } elseif ($fact[2] !== null) {
+                $out[] = $fact[2];
+            }
+            $i = $fact[1] ?? $i + 1;
         }
 
         return $out;
@@ -95,7 +119,16 @@ final class TwoEars
         foreach ($pairs->same as [$i, $j]) {
             $this->know(true, $ra[$i]);
             $this->know(false, $rb[$j]);
+            [$x, $y] = [self::withOne($this->a, $a[$i], $ra[$i], $this->b, $rb[$j]), self::withOne($this->b, $b[$j], $rb[$j], $this->a, $ra[$i])];
+            if ($x !== null || $y !== null) {
+                $this->doubts[] = new Doubt($a[$i]->kind, $x ?? $a[$i], $y ?? $b[$j], 'differs');
+
+                continue;
+            }
             $this->pairs[] = [$a[$i], $b[$j]];
+            if ($a[$i]->odd || $b[$j]->odd) {
+                $this->odd[] = new Doubt($a[$i]->kind, $a[$i], $b[$j], 'odd');
+            }
         }
         foreach ($pairs->left as [$i, $j]) {
             if ($i !== null && $j !== null) {
@@ -108,6 +141,26 @@ final class TwoEars
                 $this->alone(false, $b[$j], $rb[$j], $a, $ra);
             }
         }
+    }
+
+    /**
+     * "this one fifty riyals" beside "this fifty riyals": the other ear has no "one", so it may have lost a hundred. The fact
+     * with the "one" as a part of its number.
+     *
+     * @param  array{0: int, 1: int}  $span
+     * @param  array{0: int, 1: int}  $there
+     */
+    private static function withOne(Line $own, Fact $f, array $span, Line $other, array $there): ?Fact
+    {
+        $one = static fn (int|float|null $v): bool => $v !== null && Text::same($v, 1);
+        if ($f->withOne === null || $span[0] === 0 || array_any(array_slice($other->loose, max(0, $there[0] - 3), min(3, $there[0])), $one)) {
+            return null;
+        }
+        $whole = $own->words($f->kind, $span[0] - 1, max($span[0], $span[1]));
+        $f = clone $f;
+        [$f->value, $f->start, $f->text, $f->also] = [$f->withOne, $whole->start, $whole->text, []];
+
+        return $f;
     }
 
     /**
@@ -130,6 +183,9 @@ final class TwoEars
             for ($m = $from; $m < $to && $v !== null && ! $said; $m++) {
                 $said = Text::same($other->loose[$m], $v)
                     && ! array_any($others, static fn (Fact $o, int $k): bool => ! $o->weak && $spans[$k][0] <= $m && $m < $spans[$k][1]);
+                if ($said) {
+                    $this->know(! $first, [$m, $m + 1]);
+                }
             }
         }
         $again = ! in_array($f->kind, KeyFacts::COUNT, true) && self::saidTwice($own->toks, $span);
