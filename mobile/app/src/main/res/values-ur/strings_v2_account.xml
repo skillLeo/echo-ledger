@@ -37,7 +37,6 @@
     <string name="v2_acct_picture_removed">تصویر ہٹا دی گئی</string>
     <string name="v2_acct_picture_unreadable">یہ تصویر نہیں کھل سکی۔ کوئی اور آزمائیں۔</string>
     <string name="v2_acct_picture_too_small">یہ تصویر بہت چھوٹی ہے۔ کم از کم 128 پکسل چوڑی تصویر چنیں۔</string>
-    <string name="v2_acct_no_camera">اس فون پر کیمرہ ایپ نہیں ملی۔</string>
     <string name="v2_acct_email_now">آپ کی ای میل: %1$s</string>
     <string name="v2_acct_email_new">نئی ای میل</string>
     <string name="v2_acct_email_help">ہم نئے پتے پر ایک کوڈ بھیجتے ہیں۔ موجودہ پتے پر بھی اطلاع جاتی ہے۔</string>

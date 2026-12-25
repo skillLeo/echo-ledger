@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- "Take a photo" (Profile, a box of Get ready): what is said when there is none. The second one's %1$s is the button
+     that was tapped. values/ is English, values-ur/ Urdu: keep the keys the same. -->
+<resources>
+    <string name="v2_camera_refused">Allow the camera to take a photo, or choose a photo from this phone.</string>
+    <string name="v2_camera_off">Camera access is turned off for EchoLedger. Tap %1$s again to open the app settings and allow it, or choose a photo.</string>
+    <string name="v2_camera_none">No camera app was found on this phone.</string>
+</resources>

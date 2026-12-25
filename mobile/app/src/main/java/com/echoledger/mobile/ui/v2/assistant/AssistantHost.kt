@@ -20,12 +20,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
-import androidx.core.content.FileProvider
 import androidx.core.os.ConfigurationCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -39,10 +40,13 @@ import com.echoledger.mobile.assist.PrepContext
 import com.echoledger.mobile.core.Problems
 import com.echoledger.mobile.recording.RecordingService
 import com.echoledger.mobile.ui.showRefusingObscuredTouches
+import com.echoledger.mobile.ui.v2.components.PhotoAnswer
+import com.echoledger.mobile.ui.v2.components.rememberPhotoCamera
 import com.echoledger.mobile.ui.v2.live.LiveEntry
 import com.echoledger.mobile.ui.v2.shell.UiFlags
 import java.io.File
 import java.util.Calendar
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -106,10 +110,17 @@ class AssistantHost internal constructor(
 
     internal var pickFiles: (() -> Unit)? = null
     internal var pickPhoto: (() -> Unit)? = null
-    internal var takePhoto: ((Uri) -> Unit)? = null
+    internal var takePhoto: ((File) -> Unit)? = null
     internal var askMicrophone: (() -> Unit)? = null
+
+    /** The box a file, a photo or the camera was asked for, until that answers. */
     private var pendingSection: String? = null
-    private var pendingCamera: File? = null
+
+    /** The page to open again: Android closed it behind a picker, the camera or its question ([saver], [comeBack]). */
+    private var returning: Place? = null
+
+    /** What was answered before that page was open again: done on it then (null: it didn't open). */
+    private val afterReturn = mutableListOf<(PrepSession?) -> Unit>()
     private var afterMicrophone: (() -> Unit)? = null
 
     /** The microphone was asked for this quick question's spoken answer (its refusal is said under it, not a voice note's). */
@@ -320,6 +331,44 @@ class AssistantHost internal constructor(
     }
 
     private val session: PrepSession? get() = (page as? AssistantPage.PrepOpen)?.session
+
+    /** A prep page and its box that waits for a file or a photo; [prepId]: null while nothing of it is on the server. */
+    private class Place(val kind: CallKind, val prepId: String?, val section: String)
+
+    private fun place(): Place? {
+        returning?.let { return it }
+        val open = session?.page?.value ?: return null
+        return Place(open.kind, open.prep?.id, pendingSection ?: return null)
+    }
+
+    /** After a rebuild: the page left behind the picker, the camera or its question opens again, then takes its answer. */
+    internal suspend fun comeBack() {
+        val place = returning ?: return
+        var opened: PrepSession? = null
+        try {
+            val prep = place.prepId?.let { data.prep(it) }
+            // Another page opened from the hub meanwhile stays, and never gets this one's photo.
+            if (page == null) {
+                openPage(place.kind, prep)
+                opened = session
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            hub = hub.copy(problem = res.getString(R.string.ca_open_failed))
+        }
+        returning = null
+        // It didn't open: a later answer has no box either.
+        if (opened == null) pendingSection = null
+        val answers = afterReturn.toList()
+        afterReturn.clear()
+        answers.forEach { it(opened) }
+    }
+
+    /** Runs [then] on the page an answer is for: the one open, or the one being opened again. */
+    private fun onPage(then: (PrepSession?) -> Unit) {
+        if (returning == null) then(session) else afterReturn += then
+    }
 
     // ---- starting ---------------------------------------------------------------------------------------------------
 
@@ -534,20 +583,8 @@ class AssistantHost internal constructor(
             pendingSection = section
             when (how) {
                 AttachHow.File -> pickFiles?.invoke()
-
                 AttachHow.Photo -> pickPhoto?.invoke()
-
-                AttachHow.Camera -> {
-                    val file = Attachments.cameraFile(context)
-                    pendingCamera = file
-                    val uri = runCatching { FileProvider.getUriForFile(context, "${context.packageName}.exports", file) }.getOrNull()
-                    if (uri == null) {
-                        file.delete()
-                        pendingCamera = null
-                    } else {
-                        takePhoto?.invoke(uri)
-                    }
-                }
+                AttachHow.Camera -> takePhoto?.invoke(Attachments.cameraFile(context))
             }
         }
 
@@ -593,10 +630,17 @@ class AssistantHost internal constructor(
         withMicrophone(quick = key) { s.startVoice(if (s.page.value.kind.interview) "extra" else "notes", quick = key) }
     }
 
-    /** Files picked for the box asked: copied one after another, each checked against the limits, then sent. */
+    /**
+     * Files picked for the box asked (none: the person came back without): copied one after another, each checked against
+     * the limits, then sent.
+     */
     internal fun filesPicked(uris: List<Uri>) {
         val section = pendingSection ?: return
-        val s = session ?: return
+        pendingSection = null
+        if (uris.isNotEmpty()) onPage { s -> if (s != null) send(s, section, uris) }
+    }
+
+    private fun send(s: PrepSession, section: String, uris: List<Uri>) {
         scope.launch {
             for (uri in uris) {
                 val copy = withContext(Dispatchers.IO) { Attachments.copy(context, uri, s.maxBytes(photo = isPhoto(uri))) }
@@ -619,17 +663,23 @@ class AssistantHost internal constructor(
             ?: res.getString(R.string.ca_err_file_too_large_plain)
     }
 
-    /** The camera's photo: sent as a photo, its file deleted afterwards (or now, when none was taken). */
-    internal fun photoTaken(taken: Boolean) {
-        val file = pendingCamera ?: return
-        pendingCamera = null
+    /** The camera's photo: sent as a photo, its file deleted afterwards. With none, the box says why ([PhotoAnswer.words]). */
+    internal fun photoAnswered(file: File, answer: PhotoAnswer) {
         val section = pendingSection
-        val s = session
-        if (!taken || section == null || s == null || !file.exists() || file.length() == 0L) {
-            file.delete()
-            return
+        pendingSection = null
+        onPage { s ->
+            when {
+                s == null || section == null -> file.delete()
+
+                answer == PhotoAnswer.Taken && file.length() > 0L ->
+                    s.addFile(section, Attachment(file, res.getString(R.string.ca_photo) + ".jpg", "image/jpeg"))
+
+                else -> {
+                    file.delete()
+                    s.error(section, answer.words(res, res.getString(R.string.ca_attach_camera)))
+                }
+            }
         }
-        s.addFile(section, Attachment(file, res.getString(R.string.ca_photo) + ".jpg", "image/jpeg"))
     }
 
     // ---- the microphone, the time, the consent line -----------------------------------------------------------------
@@ -700,6 +750,20 @@ class AssistantHost internal constructor(
 
         internal fun graphOf(context: Context) =
             (context.applicationContext as? EchoLedgerApp)?.let { app -> runCatching { app.graph }.getOrNull() }
+
+        /**
+         * Keeps the page's place while a picker, the camera or its question is over it: Android may close and rebuild what is
+         * behind them. The host [make] gives after that opens the page again ([comeBack]). Nothing is kept at other times.
+         */
+        internal fun saver(make: () -> AssistantHost) = Saver<AssistantHost, ArrayList<String>>(
+            save = { host -> host.place()?.let { arrayListOf(it.kind.name, it.prepId.orEmpty(), it.section) } },
+            restore = { (kind, prepId, section) ->
+                make().apply {
+                    returning = Place(CallKind.valueOf(kind), prepId.ifEmpty { null }, section)
+                    pendingSection = section
+                }
+            }
+        )
     }
 }
 
@@ -724,27 +788,28 @@ internal fun pickDateAndTime(context: Context, at: Calendar, onPick: (Long) -> U
 
 /**
  * The Assistant page's host for the tab, with what it asks of the activity: the file and photo pickers, the camera,
- * the microphone's permission. Left over copies and voice notes of a page that closed mid-send are deleted first.
+ * the microphone's permission. A page that Android closed behind one of them opens again first; else left over copies
+ * and voice notes of a page that closed mid-send are deleted. [data]: the server, unless a test gives its own.
  */
 @Composable
-fun rememberAssistantHost(onOpen: (LiveEntry) -> Unit): AssistantHost {
+fun rememberAssistantHost(onOpen: (LiveEntry) -> Unit, data: GetReady? = null): AssistantHost {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val tiers = AssistantFlags.tiers()
     val locale = ConfigurationCompat.getLocales(LocalConfiguration.current)[0]
-    val host = remember(context) { AssistantHost(context, scope, onOpen) }
+    val make = { if (data == null) AssistantHost(context, scope, onOpen) else AssistantHost(context, scope, onOpen, data) }
+    val host = rememberSaveable(context, saver = AssistantHost.saver(make), init = make)
     host.tiersOn = tiers
     host.uiLanguage = if (locale?.language == "ur") "ur" else "en"
     val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { host.filesPicked(it) }
-    val photo =
-        rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let { host.filesPicked(listOf(it)) } }
-    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { host.photoTaken(it) }
+    val photo = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { host.filesPicked(listOfNotNull(it)) }
     val mic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { host.microphoneAnswered(it) }
     host.pickFiles = { runCatching { files.launch(Attachments.TYPES.toTypedArray()) } }
     host.pickPhoto = { runCatching { photo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) } }
-    host.takePhoto = { uri -> if (runCatching { camera.launch(uri) }.isFailure) host.photoTaken(false) }
+    host.takePhoto = rememberPhotoCamera(host::photoAnswered)
     host.askMicrophone = { mic.launch(Manifest.permission.RECORD_AUDIO) }
     LaunchedEffect(host) {
+        host.comeBack()
         withContext(Dispatchers.IO) {
             if (host.page == null) {
                 VoiceNote.sweep(VoiceNote.dir(context))

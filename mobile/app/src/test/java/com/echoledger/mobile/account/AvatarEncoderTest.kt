@@ -208,13 +208,9 @@ class AvatarEncoderTest {
     }
 
     @Test
-    fun `the camera's photo is gone before each launch and after the camera answers`() {
+    fun `the camera's photo is gone after the camera answers`() {
         val photo = File(Files.createTempDirectory("cache").toFile(), "camera/profile.jpg")
         photo.parentFile!!.mkdirs()
-        photo.writeBytes(byteArrayOf(9))
-        com.echoledger.mobile.ui.v2.account.CameraPhoto.prepare(photo)
-        assertFalse(photo.exists())
-        assertTrue(photo.parentFile!!.isDirectory)
         photo.writeBytes(byteArrayOf(1, 2))
         assertArrayEquals(byteArrayOf(1, 2), com.echoledger.mobile.ui.v2.account.CameraPhoto.taken(photo, taken = true))
         assertFalse(photo.exists())

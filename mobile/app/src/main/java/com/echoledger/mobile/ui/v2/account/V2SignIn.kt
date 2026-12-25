@@ -345,7 +345,7 @@ private fun OtherWays(vm: MainViewModel, server: String, onBack: () -> Unit) {
             scanning = true
         } else {
             // "Don't ask again": the system dialog will not appear any more, so point at app settings instead.
-            val activity = context as? android.app.Activity
+            val activity = context.activity()
             cameraBlocked = activity != null && !ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.CAMERA)
             if (!cameraBlocked) vm.showMessage(needCamera)
         }
