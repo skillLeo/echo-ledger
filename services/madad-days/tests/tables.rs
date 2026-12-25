@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use madad_days::clock::cities;
 use madad_days::date::Date;
-use madad_days::days::{State, covers, holidays, name};
+use madad_days::days::{Side, State, Who, covers, day_off, holidays, name, source};
 use serde_json::Value;
 
 const COUNTRIES: [&str; 9] = ["AE", "BH", "GB", "KW", "OM", "PK", "QA", "SA", "US"];
@@ -52,6 +52,48 @@ fn every_row_has_a_source_and_every_source_is_complete() {
         }
     }
     assert!(used.len() >= 20);
+}
+
+/// A card shows where it stands, so there is no day off without it.
+#[test]
+fn every_day_off_says_where_it_stands() {
+    let parts = |code: &str| {
+        let of_country = cities().iter().filter(|c| c.country == code);
+        let known: BTreeSet<_> = of_country.filter_map(|c| c.part.as_deref()).collect();
+        std::iter::once(None)
+            .chain(known.into_iter().map(Some))
+            .collect::<Vec<_>>()
+    };
+    for country in COUNTRIES {
+        let (first, last) = covers(country).unwrap();
+        for part in parts(country) {
+            for who in [Who::Private, Who::Bank] {
+                let side = Side { country, part, who };
+                for day in (0..=last.since(first)).map(|away| first.plus(away)) {
+                    let is_off = day_off(side, day).is_off();
+                    assert_eq!(source(side, day).is_some(), is_off, "{side:?} {day}");
+                }
+            }
+        }
+    }
+    let of = |country, part, day| {
+        let who = Who::Private;
+        source(Side { country, part, who }, Date::parse(day).unwrap())
+    };
+    let weekend = Some("Unicode CLDR, days of the weekend".to_owned());
+    assert_eq!(of("SA", None, "2027-01-15"), weekend);
+    assert_eq!(of("AE", Some("Dubai"), "2027-01-16"), weekend);
+    let sharjah = "The Official Platform of the UAE Government, Working hours in the public sector";
+    assert_eq!(
+        of("AE", Some("Sharjah"), "2027-01-15").as_deref(),
+        Some(sharjah)
+    );
+    let founding = of("SA", None, "2027-02-22").unwrap();
+    assert!(
+        founding.starts_with("Ministry of Human Resources"),
+        "{founding}"
+    );
+    assert_eq!(of("SA", None, "2027-01-14"), None);
 }
 
 #[test]
