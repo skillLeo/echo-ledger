@@ -36,12 +36,26 @@ function dealDay(proofs: readonly Proof[], lang: WindowLang): string | undefined
   return at && dayText(at.slice(0, 10), lang, { short: true, weekday: false });
 }
 
+/** As in the lists of the window: a whole date with its weekday and without its year, "Thu 14 Jan". What goes to the client has both in
+ *  full (handover.ts). */
+export function shortValue(value: CardValue, lang: WindowLang): string | undefined {
+  if (value.kind === "date" && typeof value.value === "object" && value.value !== null) {
+    const { day, month, year } = value.value as { day?: unknown; month?: unknown; year?: unknown };
+    if (typeof day === "number" && typeof month === "number" && typeof year === "number") {
+      const two = (n: number) => String(n).padStart(2, "0");
+      const text = dayText(`${year}-${two(month)}-${two(day)}`, lang, { short: true });
+      if (text) return text;
+    }
+  }
+  return valueText(value, lang);
+}
+
 export function pointOf(item: AgreedItem, lang: WindowLang, name?: string): Point {
   const topic = item.topic.names[lang] || item.topic.names.en;
   const part = (tone: PartOfPoint["tone"], state: string, given: { value: CardValue; proof: Proof[] }): PartOfPoint => ({
     tone,
     state,
-    value: valueText(given.value, lang),
+    value: shortValue(given.value, lang),
     proof: given.proof[0] && proofText(given.proof[0], lang),
   });
   const parts: PartOfPoint[] = [];

@@ -1,5 +1,8 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import file from "../../../../tokens/words/call.json";
 import type { CheckCard } from "../store/events";
 import type { Agreed, AgreedItem, CallEvent, CardValue, FinishedLine, Proof, Say } from "../store/events";
@@ -13,8 +16,8 @@ const LANGS: readonly WindowLang[] = ["en", "ar", "ur"];
 const plain = (text: string | null | undefined) => text?.replace(/[\u2068\u2069]/g, "").replace(/\s+/g, " ").trim();
 const samples = import.meta.glob<{ data: Agreed }>("../../../../docs/madad-samples/agreed.changed*.json", { eager: true, import: "default" });
 const sample = (name: string) => samples[`../../../../docs/madad-samples/${name}.json`].data;
-const calls = import.meta.glob<string>("../../../../tools/madad-pretend-call/calls/story-*.jsonl", { eager: true, query: "?raw", import: "default" });
-const story = (lang: WindowLang) => calls[`../../../../tools/madad-pretend-call/calls/story-${lang}.jsonl`].split("\n").filter(Boolean).map((line) => JSON.parse(line) as CallEvent).filter(({ type }) => type !== undefined);
+const calls = join(dirname(fileURLToPath(import.meta.url)), "../../../../tools/madad-pretend-call/calls");
+const story = (lang: WindowLang) => readFileSync(join(calls, `story-${lang}.jsonl`), "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line) as CallEvent).filter(({ type }) => type !== undefined);
 
 const sar = (value: number): CardValue => ({ kind: "amount", value, unit: "SAR" });
 const names = (text: string) => ({ en: text, ar: text, ur: text });
@@ -32,6 +35,14 @@ describe("the deal so far", () => {
     ]);
     expect(within(website).getByText(/Five thousand for the website is fine/)).toBeTruthy();
     expect(plain(app.textContent)).toBe("Mobile appNot said yet");
+  });
+
+  it("says a whole date shortly, with its weekday, and a part of one as it was said", () => {
+    const day = (value: object) => (lang: WindowLang) => plain(pointOf(item({ deal: { value: { kind: "date", value } as CardValue, proof: [heard("them", "Yes.")] } }), lang).parts[0].value);
+    expect(LANGS.map(day({ day: 14, month: 1, year: 2027 }))).toEqual(["Thu 14 Jan", "الخميس 14 يناير", "جمعرات 14 جنوری"]);
+    expect(day({ day: 14, month: 1 })("en")).toBe("14 January");
+    // No such day: as it was said, never moved to another one.
+    expect(day({ day: 31, month: 2, year: 2027 })("en")).toBe("31 February 2027");
   });
 
   it("says both said yes, when, and where it is saved", () => {
@@ -215,6 +226,20 @@ describe("a whole call", () => {
     const { container } = render(<BothYes card={{ ...card, proof: [card.proof![0], byHand] }} agreed={sample("agreed.changed-agreed")} lang="en" name="James" />);
     expect(container.textContent!.split("You heard the yes")).toHaveLength(2);
     expect(container.textContent).not.toContain("The other side said yes.");
+  });
+
+  it("has one row of points: four, or three and how many more", () => {
+    const card = story("en").flatMap((e) => (e.type === "check.card" && e.data.card.check === 9 ? [e.data.card as CheckCard] : []))[0];
+    const deal = { value: sar(4500), proof: [heard("them", "Yes, that's right.")] };
+    const agreed = (n: number): Agreed => ({ ...sample("agreed.changed-agreed"), items: Array.from({ length: n }, (_, i) => ({ ...item({ deal }, `Point ${i + 1}`), id: `ag-${i + 1}` })) });
+    const green = (n: number) => ({ ...card, vars: { item_ids: agreed(n).items.map(({ id }) => id) } }) as CheckCard;
+    const { container, rerender } = render(<BothYes card={green(4)} agreed={agreed(4)} lang="en" />);
+    const row = () => [...container.querySelectorAll(".mdg-tile:not([data-over])")].map((tile) => plain((tile.querySelector(".mdg-topic") ?? tile).textContent));
+    expect(row()).toEqual(["Point 1", "Point 2", "Point 3", "Point 4"]);
+    rerender(<BothYes card={green(6)} agreed={agreed(6)} lang="en" />);
+    expect(row()).toEqual(["Point 1", "Point 2", "Point 3", "+3"]);
+    // Where the card may grow, the style sheet shows the others in place of the number.
+    expect(container.querySelectorAll(".mdg-tile[data-over]")).toHaveLength(3);
   });
 
   it("draws no green card while the deal is open again", () => {

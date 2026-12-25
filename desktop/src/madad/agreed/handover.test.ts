@@ -1,11 +1,14 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { Agreed, AgreedItem, CallEvent, CardValue } from "../store/events";
 import { cardOf, drawCard, makeHandover, messageText } from ".";
 import { placeCard } from "./drawCard";
 
 afterEach(() => vi.restoreAllMocks());
-const calls = import.meta.glob<string>("../../../../tools/madad-pretend-call/calls/story-en.jsonl", { eager: true, query: "?raw", import: "default" });
-const deals = Object.values(calls)[0].split("\n").filter(Boolean).map((line) => JSON.parse(line) as CallEvent).flatMap((e) => (e.type === "agreed.changed" ? [e.data] : []));
+const call = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../../../../tools/madad-pretend-call/calls/story-en.jsonl"), "utf8");
+const deals = call.split("\n").filter(Boolean).map((line) => JSON.parse(line) as CallEvent).flatMap((e) => (e.type === "agreed.changed" ? [e.data] : []));
 const agreed = deals[deals.length - 1];
 const reading = deals.find(({ state }) => state === "reading_back")!;
 const link = "https://transcript.example/a/abc";
