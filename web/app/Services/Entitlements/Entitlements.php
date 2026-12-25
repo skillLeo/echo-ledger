@@ -354,12 +354,6 @@ final class Entitlements
             && $this->allows($workspaceId, $userId, 'platform_transcription');
     }
 
-    /** Whether the console opens a premium engine for any language now (`routing.open_premium_for`); off when it has none. */
-    public function opensPremium(): bool
-    {
-        return self::openPremiumFor() !== [];
-    }
-
     /** @return list<string> the languages of `routing.open_premium_for` */
     private static function openPremiumFor(): array
     {

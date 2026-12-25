@@ -6,17 +6,17 @@
 // with a rule of the person's own only its title is known here (follow.ts).
 import { Component, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { langProps } from "../bidi";
-import { AdjustPanel, normalLetters, useCallTheme, useChoices, type CallChoices } from "../adjust";
+import { AdjustPanel, useCallTheme, useChoices, type CallChoices } from "../adjust";
 import { SHOWN, Switch } from "../adjust/Switch";
 import { CheckCardView, SayCard } from "../cards";
 import { EmptyStrip, FrameView, type Moment } from "../frame/FrameView";
 import { FrameIcon } from "../frame/icons";
-import { LineStoreProvider, useCall } from "../store/hooks";
+import { LineStoreProvider, useCall, useLineStore } from "../store/hooks";
 import type { CallState } from "../store/events";
 import { word, type WindowLang, type WordKey } from "../words";
 import "../styles";
 import { follow, type FollowStatus, type Follower } from "./follow";
-import { PlainLines } from "./PlainLines";
+import { Lines } from "./Lines";
 import type { CallSource } from "./source";
 import "./web.css";
 
@@ -32,6 +32,7 @@ export interface CallPageProps {
   links: { home: string; file?: string; recording?: (id: string) => string };
   /** What the file says: the page's own, or nothing yet. */
   filePanel?: ReactNode;
+  /** What both said yes to. Without it there is no page for it: an empty one would say that nothing was agreed. */
   agreedPanel?: ReactNode;
 }
 
@@ -76,6 +77,7 @@ function Page(props: CallPageProps) {
 
 function Call({ lang, assistant, file, links, filePanel, agreedPanel, status, time }: CallPageProps & { status: FollowStatus; time: { ms: number; running: boolean } }) {
   const { state, card, say } = useCall();
+  const store = useLineStore();
   const [choices, change] = useChoices();
   useCallTheme(choices.theme);
   const moment = state ? MOMENTS[state.state] : "before";
@@ -86,13 +88,13 @@ function Call({ lang, assistant, file, links, filePanel, agreedPanel, status, ti
     <FrameView
       lang={lang} moment={moment} time={time} assistant={assistant} file={file} fileFixed them={them} app={state?.app}
       privacy="web" ownButtons={false} captionsOn layout={choices.layout} onLayout={(layout) => change({ layout })} onAction={() => undefined}
-      tabs={["file", "agreed"]} panelShown={choices.panel}
+      tabs={agreedPanel ? ["file", "agreed"] : ["file"]} panelShown={choices.panel}
       signs={<span className="mdww-follows"><FrameIcon name="screen" /><span>{word("web.follows", lang)}</span></span>}
       stripHead={<Shown lang={lang} level={state?.level} choices={choices} onChange={change} />}
       strip={(as) => {
         const cards = [
           choices.check && card && <div key="check" className="mdww-card mdww-card--check"><CheckCardView card={card} lang={lang} name={state?.sides.them.name} digits={choices.digits} row={as === "row"} /></div>,
-          choices.say && say && <div key="say" className="mdww-card"><SayCard say={say} lang={lang} digits={choices.digits} row={as === "row"} /></div>,
+          choices.say && say && <div key="say" className="mdww-card"><SayCard say={say} lang={lang} name={state?.sides.them.name} lineStart={(id) => store.line(id)?.record.start_ms} digits={choices.digits} row={as === "row"} /></div>,
         ].filter(Boolean);
         if (!cards.length) return <EmptyStrip lang={lang} as={as} />;
         return as === "row" ? cards[0] : cards;
@@ -106,9 +108,11 @@ function Call({ lang, assistant, file, links, filePanel, agreedPanel, status, ti
         </div>
       }
     >
-      <div className="mdww-middle" style={{ "--mdw-size": `${choices.letters ?? normalLetters(captionLang)}px` } as React.CSSProperties}>
-        {state && moment !== "before" ? <PlainLines lang={lang} rows={choices.original ? (choices.translation ? "both" : "spoken") : "yours"} localDigits={choices.digits === "local"} /> : <p className="mdww-quiet" role="status">{word(state ? "web.notRecording" : status === "lost" ? "web.reconnecting" : "web.opening", lang)}</p>}
-      </div>
+      {({ stacked }) => (
+        <div className="mdww-middle">
+          {state && moment !== "before" ? <Lines lang={lang} them={them} stacked={stacked} choices={choices} onChange={change} /> : <p className="mdww-quiet" role="status">{word(state ? "web.notRecording" : status === "lost" ? "web.reconnecting" : "web.opening", lang)}</p>}
+        </div>
+      )}
     </FrameView>
   );
 }

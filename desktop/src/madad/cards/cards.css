@@ -1,5 +1,6 @@
 /* The cards of a call. Every colour and size is a token's. A card is as high as its place (the strip gives it one, the
-   side panel lets it grow) and never higher: a quote and its source end in "…", the sentence and the numbers wrap. */
+   side panel lets it grow) and never higher: a quote and its source end in "…", the sentence and the numbers wrap.
+   The strip (../strip/strip.css) makes cards fit its height by these class names: rename them in both places. */
 .mdc {
   --mdc-tone: var(--el-role-warning-default);
   --mdc-edge: var(--el-role-call-line-warn);
@@ -99,3 +100,12 @@ button.mdc-day:focus-visible { outline: var(--el-focus-width) solid var(--el-rol
   .mdc-proof:nth-child(n + 3) { display: flex; }
   .mdc-more { display: none; }
 }
+
+.mdc-points { display: flex; flex: 1; flex-direction: column; gap: var(--mdc-gap); min-block-size: 0; }
+.mdc-point { display: flex; align-items: center; gap: var(--el-space-8); min-inline-size: 0; }
+.mdc-point + .mdc-point { padding-block-start: var(--mdc-gap); border-block-start: var(--el-border-hairline) solid var(--el-role-border-default); }
+.mdc-point-text { display: flex; flex: 1; flex-direction: column; min-inline-size: 0; }
+.mdc-point-says { font-weight: 600; overflow-wrap: anywhere; }
+.mdc-point-says[data-face="ur"] { line-height: 1.95; }
+.mdc[dir="rtl"] .mdc-point-says { text-align: right; }
+.mdc[dir="ltr"] .mdc-point-says { text-align: left; }

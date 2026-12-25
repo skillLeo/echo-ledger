@@ -1,43 +1,68 @@
-// One sentence to say: whole, already checked, in the other side's language, with its meaning in yours. Or a short hint.
+// One sentence to say: whole, already checked, in the other side's language, with its meaning in yours. Or a short hint, or
+// what the person missed: the last minute in at most three points.
 import type { ReactNode } from "react";
 import { langProps } from "../bidi";
 import type { Say } from "../store/events";
 import { word, type WindowLang } from "../words";
 import { CardIcon } from "./CardIcon";
+import { pointFrom, pointsOf, type Missed } from "./cardText";
 import { Proofs } from "./Proofs";
 import { Said, type Digits } from "./Said";
 import "../styles";
 import "./cards.css";
 
 export interface SayCardProps {
-  say: Say;
+  say: Say | Missed;
   lang: WindowLang;
   digits?: Digits;
+  /** The other side's name, and when a line began: a point says whose line it is from. */
+  name?: string;
+  lineStart?: (line_id: string) => number | undefined;
   /** One line only: the icon, the title and the sentence. */
   row?: boolean;
   actions?: {
     /** At the end of the title row. */
     end?: ReactNode;
-    /** At the end of a source, by its place in the sentence's list. */
+    /** At the end of a source or a point, by its place in the sentence's list. */
     source?: (n: number) => ReactNode;
   };
 }
 
-export function SayCard({ say, lang, digits, row = false, actions }: SayCardProps) {
+export function SayCard({ say: given, lang, digits, name, lineStart, row = false, actions }: SayCardProps) {
+  const points = pointsOf(given);
+  const say = given as Say;
   // The sentence itself is read aloud as it stands: its digits are its own.
-  const main = say.text === undefined ? say.note : say;
+  const main = points ? { lang: (given as Missed).lang, text: points[points.length - 1].text } : say.text === undefined ? say.note : say;
   if (!main?.text) return null;
   const Row = row ? "span" : "div";
   const head = (
     <Row className="mdc-head">
       <CardIcon name="say" />
-      <Said className="mdc-title" as="strong" text={word(say.text === undefined ? "L.whatT" : "L.sayT", lang)} lang={lang} />
+      <Said className="mdc-title" as="strong" text={word(points ? "phone.missed" : say.text === undefined ? "L.whatT" : "L.sayT", lang)} lang={lang} />
       {row && <Said className="mdc-line" text={main.text} lang={main.lang} />}
       {actions?.end && <span className="mdc-end">{actions.end}</span>}
     </Row>
   );
   const box = { className: "mdc mdc--say", "data-long": main.text.length > 96 ? "" : undefined, ...langProps(lang) };
   if (row) return <span {...box} data-row="">{head}</span>;
+  if (points) {
+    return (
+      <div {...box} data-points="">
+        {head}
+        <ol className="mdc-points">
+          {points.map(({ line_id, text }, n) => (
+            <li key={n} className="mdc-point">
+              <span className="mdc-point-text">
+                <Said className="mdc-point-says" text={text} lang={main.lang} digits={digits} />
+                <Said className="mdc-small" text={pointFrom(line_id, lineStart?.(line_id), lang, name)} lang={lang} digits={digits} />
+              </span>
+              {actions?.source?.(n)}
+            </li>
+          ))}
+        </ol>
+      </div>
+    );
+  }
   return (
     <div {...box}>
       {head}

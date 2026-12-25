@@ -5,7 +5,8 @@
 .mdf:is([data-stacked], [data-side], [data-panel="over"]) .mdww-follows > span { position: absolute; inline-size: var(--el-border-hairline); block-size: var(--el-border-hairline); overflow: hidden; clip-path: inset(50%); }
 .mdf:is([data-stacked], [data-side], [data-panel="over"]) .mdww-follows { padding-inline: var(--el-space-8); }
 
-.mdww-middle { display: flex; flex-direction: column; justify-content: flex-end; block-size: 100%; min-block-size: 0; padding-inline: var(--el-space-24); overflow: hidden; }
+.mdww-middle { display: flex; flex-direction: column; inline-size: 100%; block-size: 100%; min-block-size: 0; }
+.mdww-middle > .mdb { flex: 1; min-block-size: 0; }
 .mdww-quiet { margin: auto; max-inline-size: 60%; color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-page-title-size); line-height: 1.6; text-align: center; text-wrap: balance; }
 
 .mdww-level { color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-secondary-size); white-space: nowrap; }

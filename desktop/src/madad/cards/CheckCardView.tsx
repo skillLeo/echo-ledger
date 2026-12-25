@@ -5,7 +5,7 @@ import { langProps } from "../bidi";
 import type { CheckCard } from "../store/events";
 import { word, type WindowLang } from "../words";
 import { CardIcon, type CardIconName } from "./CardIcon";
-import { isHidden, noteOf, pairOf, sentenceOf, titleOf, type AnyCard, type Around, type Side } from "./cardText";
+import { isHidden, noteOf, pairOf, saidBy, sentenceOf, titleOf, type AnyCard, type Around, type Side } from "./cardText";
 import { Proofs } from "./Proofs";
 import { Said, type Digits } from "./Said";
 import { dayText, timeText } from "./valueText";
@@ -121,9 +121,6 @@ function Week({ days, asked, better, lang, digits, onDay }: { days: DayOff["days
 }
 
 type Clock = NonNullable<Extract<CheckCard, { check: 8 }>["vars"]["clock"]>;
-
-/** A line's id begins with its side. */
-const saidBy = (line: string, lang: WindowLang, name?: string) => (line.startsWith("me-") ? word("W.youS", lang) : line.startsWith("them-") && name ? word("W.he", lang, { name }) : word("card.said", lang));
 
 /** What was said, and the same moment on both clocks. */
 function Clocks({ label, said, clock, lang, digits }: { label: string; said: string; clock: Clock; lang: WindowLang; digits?: Digits }) {
