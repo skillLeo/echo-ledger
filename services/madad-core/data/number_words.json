@@ -581,6 +581,8 @@
     "تسعةماية": 900,
     "تسعةميت": 900,
     "مئتي": 200,
+    "مئتا": 200,
+    "مائتا": 200,
     "مائتي": 200,
     "ميتي": 200
    },
@@ -5584,6 +5586,47 @@
     "الساعه"
    ]
   },
+  "no_hour": {
+   "about": "'the euro is at 4.10' is a rate: with one of these in front, and none of time_near between, a number behind 'at' is no hour",
+   "words": [
+    "euro",
+    "euros",
+    "dollar",
+    "dollars",
+    "dirham",
+    "dirhams",
+    "riyal",
+    "riyals",
+    "rupee",
+    "rupees",
+    "pound",
+    "rate",
+    "rates",
+    "interest",
+    "price",
+    "prices",
+    "priced",
+    "stock",
+    "stocks",
+    "share",
+    "shares",
+    "gold",
+    "silver",
+    "oil",
+    "index",
+    "trading",
+    "traded",
+    "inflation",
+    "yield",
+    "margin",
+    "average",
+    "rating",
+    "score",
+    "commission",
+    "discount",
+    "percentage"
+   ]
+  },
   "saturday_or_week": {
    "about": "ہفتہ is Saturday and a week: with one of `then` behind it, and none of `not_after` before it, it is Saturday (the week stays as its second meaning)",
    "words": [
@@ -6112,7 +6155,8 @@
     "لغاية ما",
     "نوعا ما",
     "حد ما",
-    "قد ما"
+    "قد ما",
+    "ماجي"
    ],
    "ur": [
     "ہے نہ",
@@ -7765,7 +7809,8 @@
      "بلاش",
      "زائد الضريبة",
      "زايد الضريبة",
-     "قبل الضريبة"
+     "قبل الضريبة",
+     "ماجي"
     ],
     "ur": [
      "غلط",

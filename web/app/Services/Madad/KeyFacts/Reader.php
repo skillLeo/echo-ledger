@@ -50,7 +50,7 @@ final class Reader
     /**
      * What the whole line says about one word of it, found once: every word asks, and a line can be long.
      *
-     * @var array{question: bool, only: int, until: int, english: array<int, true>}|null
+     * @var array{question: bool, until: int, english: array<int, true>}|null
      */
     private ?array $whole = null;
 
@@ -141,7 +141,7 @@ final class Reader
         return array_any($lists, fn (string $list): bool => $this->at($list, $i, $strip) !== null);
     }
 
-    /** @return array{question: bool, only: int, until: int, english: array<int, true>} */
+    /** @return array{question: bool, until: int, english: array<int, true>} */
     private function whole(): array
     {
         if ($this->whole === null) {
@@ -155,8 +155,6 @@ final class Reader
             }
             $this->whole = [
                 'question' => preg_match('/[?؟]'.Text::SPACE.'*$/u', $this->text) === 1,
-                // the last "but", "only" or إلا that belongs to a "not"
-                'only' => array_find(array_reverse($places), fn (int $n): bool => $this->b->has('only', $this->word($n)) && ($n === 0 || $this->look($n - 1) === null)) ?? -1,
                 'until' => array_find($places, fn (int $n): bool => $this->at('until', $n) !== null) ?? PHP_INT_MAX,
                 // the English numbers from one to nine that stand in the line
                 'english' => $english,
@@ -260,8 +258,13 @@ final class Reader
         if ($front !== '') {
             return null;
         }
-        if (isset($l->scaleAfter[$w]) && $this->isNumberBehind($i)) {
-            return ['scale', $l->scaleAfter[$w], false];
+        if (isset($l->scaleAfter[$w])) {
+            if ($this->isNumberBehind($i)) {
+                return ['scale', $l->scaleAfter[$w], false];
+            }
+            if ($this->isAny(['currency', 'percent'], $i + 1)) {
+                return ['dual', 2 * $l->scaleAfter[$w], $and]; // ألفا ريال: two thousand
+            }
         }
         if (isset($l->englishBeside[$w])) {
             // فور هندرد, تونتي فور, ون پوائنٹ فائیو; and فور التوقيع is "upon signing"
@@ -1528,7 +1531,7 @@ final class Reader
         }
         $w = $this->word($i);
         // "الساعة 5 م موافق" is "at 5 pm, agreed"
-        if ($this->b->has('not', $w) || $this->hasNotInside($i, $w) || $this->b->has('not_rough', $w) || ((mb_strlen($w) > 1 || $this->used !== $i) && $this->at('not_before', $i) !== null)) {
+        if ($this->b->has('not', $w) || $this->hasNotInside($i, $w) || ($this->b->has('not_rough', $w) && ! $this->holdsHamza($i)) || ((mb_strlen($w) > 1 || $this->used !== $i) && $this->at('not_before', $i) !== null)) {
             $reply = $this->isReply($i);
 
             return [new Fact('not', 'not', soft: ! $reply && $this->maybeNoPartner($i), reply: $reply), $i + 1];
@@ -1569,7 +1572,7 @@ final class Reader
     /** ماندفع, ماقدرنا, لاتسلم, نہیںہے; not in كل ماندفع, "whatever we pay". */
     private function hasNotInside(int $i, string $word): bool
     {
-        return $this->b->hasNotInside($word) && ! (str_starts_with($word, 'ما') && $this->b->has('not_in_verb_not_after', $this->word($i - 1)));
+        return ! $this->holdsHamza($i) && $this->b->hasNotInside($word) && ! (str_starts_with($word, 'ما') && $this->b->has('not_in_verb_not_after', $this->word($i - 1)));
     }
 
     /** "No, we can deliver", "لا، ما نقدر", "لا ما نقدر": a no that answers, not the "not" of the sentence. */
@@ -1603,7 +1606,7 @@ final class Reader
             }
         }
         $whole = $this->whole();
-        if (($whole['question'] && ($i + 3 >= $this->n || ($w === 'ما' && $starts))) || $whole['only'] > $i || $whole['until'] < $i) {
+        if (($whole['question'] && ($i + 3 >= $this->n || ($w === 'ما' && $starts))) || $whole['until'] < $i || $this->isOnlyBehind($i)) {
             return true;
         }
         if (! $this->b->has('reply_no', $w) || ($this->toks[$i]->latin && $this->lang !== 'ur-Latn')) {
@@ -1617,6 +1620,24 @@ final class Reader
         }
 
         return str_starts_with($this->lang, 'ur') && $starts;
+    }
+
+    /**
+     * ما عندي اليوم إلا ألف, "I only have a thousand": the إلا or غير of this "not", with no mark and no number between. In
+     * ما ندفع أكثر من 500 وهذا غير مقبول there are two "nots".
+     */
+    private function isOnlyBehind(int $i): bool
+    {
+        for ($k = $i + 1; $k < min($this->n, $i + 7); $k++) {
+            if (preg_match('/[,،.!?؟;؛:۔\\n]/u', $this->toks[$k]->gap) === 1 || $this->look($k - 1) !== null) {
+                return false;
+            }
+            if ($this->b->has('only', $this->word($k))) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -1714,7 +1735,7 @@ final class Reader
                 return $this->timeFact($hours, $next, $i);
             }
         }
-        $n = $said > 0 ? $this->number($i + 1) : null;
+        $n = $said > 0 && ! $this->isRate($i) ? $this->number($i + 1) : null;
         if ($n !== null) {
             [$value, $next] = [$n['value'], $n['next']];
             $dotted = $next === $i + 2 ? $this->hourWithDot($i + 1) : null;
@@ -2109,9 +2130,12 @@ final class Reader
     {
         $latin = $this->toks[$i]->latin;
         $next = $latin && $this->word($next) === 'the' && $this->ordinal($next + 1) !== null ? $next + 1 : $next; // May the fifth
-        $n = $this->lang === 'ur' ? $this->number($next + 1) : null;
-        if ($n !== null && self::isDay($n['value']) && $this->b->has('date_word', $this->word($n['next']))) {
-            return $this->withYear($n['value'], $month, $n['next'] + 1); // نومبر کی پچیس تاریخ
+        if (str_starts_with($this->lang, 'ur')) {
+            $n = $this->number($next + 1);
+            $day = $n !== null ? [$n['value'], $n['next']] : $this->ordinal($next + 1) ?? ($this->b->has('first_day_before_month', $this->word($next + 1)) ? [1, $next + 2] : null);
+            if ($day !== null && self::isDay($day[0]) && $this->b->has('date_word', $this->word($day[1]))) {
+                return $this->withYear($day[0], $month, $day[1] + 1); // نومبر کی پچیس تاریخ, مارچ کی پہلی تاریخ
+            }
         }
         $gap = $this->toks[$next]->gap ?? ',';
         $day = str_contains($gap, ',') ? null : $this->ordinal($next);
@@ -2488,7 +2512,9 @@ final class Reader
             }
         }
         if (! $this->hasUnitAfter($j)) {
-            $clock = array_find($also, static fn (array $a): bool => $a[0] === 'time');
+            $at = $this->word($i - 1) === 'at';
+            $rate = $at && $this->isRate($i - 1);
+            $clock = $rate ? null : array_find($also, static fn (array $a): bool => $a[0] === 'time');
             if ($clock !== null && ($this->isTimeNear($i) || $this->partOfDay($j) !== null)) {
                 // "meeting at nine forty five", "nine forty five in the morning"
                 [$fact, $next] = $this->timeFact($clock[1] / 60, $j, $i);
@@ -2509,10 +2535,10 @@ final class Reader
                 }
                 $also[] = ['time', Text::tidy($asHour * 60)]; // على سبعة, قبل 7
             }
-            if ($this->word($i - 1) === 'at' && $asHour !== $value && $this->endsPart($j)) {
+            if ($at && ! $rate && $asHour !== $value && $this->endsPart($j)) {
                 return $this->timeFact($asHour, $j, $i); // at 5.30
             }
-            if ($this->word($i - 1) === 'at' && Text::isWhole($value) && $value >= 1 && $value <= 12) {
+            if ($at && ! $rate && Text::isWhole($value) && $value >= 1 && $value <= 12) {
                 $also[] = ['time', $value * 60]; // "at ten" may be ten o'clock
             }
         }
@@ -2577,6 +2603,27 @@ final class Reader
         }
 
         return [$fact, $behind];
+    }
+
+    /** "The euro is at 4.10", "interest stands at 4.25", and not "the price meeting is at 4.10": what stands in front of "at". */
+    private function isRate(int $i): bool
+    {
+        for ($k = $i - 1; $this->word($i) === 'at' && $k >= max(0, $i - 6); $k--) {
+            if (preg_match('/[,،.!?؟;۔\\n]/u', $this->toks[$k + 1]->gap) === 1 || $this->b->has('time_near', $this->word($k))) {
+                return false;
+            }
+            if ($this->b->has('no_hour', $this->word($k))) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /** مؤكدة, "confirmed", is no مو كده. */
+    private function holdsHamza(int $i): bool
+    {
+        return str_contains($this->toks[$i]->text, 'ؤ');
     }
 
     /** "at", or a word like "meeting" up to three words before. */

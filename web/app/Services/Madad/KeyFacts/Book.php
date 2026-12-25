@@ -275,6 +275,7 @@ final class Book
             'past' => $folded($w['clock_minutes']['past']),
             'to' => $folded($w['clock_minutes']['to']),
             'time_near' => $folded($w['time_near']['words']),
+            'no_hour' => $folded($w['no_hour']['words']), // "the euro is at 4.10": a rate
             // march, may; in Arabic جون is a man's name
             'month_needs_day' => $folded([...$w['month_needs_day']['any'], ...($w['month_needs_day'][$lang] ?? [])]),
             'month_first' => $folded($w['month_first']['then']), // what may follow the day in "March 5"
