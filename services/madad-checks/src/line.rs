@@ -27,6 +27,8 @@ pub(crate) struct Seen {
     /// Of its text and the values of its facts. A question to the first look belongs to these words, whatever the states are.
     pub hash: u64,
     pub look: Looked,
+    /// The pack of its file came later, so the first look sees it once more.
+    pub again: bool,
     /// Its turn was there, and nothing it stands on has changed since.
     pub is_checked: bool,
     /// What was given out for it.
@@ -115,6 +117,7 @@ impl Seen {
             words,
             line,
             look: Looked::NotAsked,
+            again: false,
             is_checked: false,
             said: Vec::new(),
             kept_quiet: Vec::new(),

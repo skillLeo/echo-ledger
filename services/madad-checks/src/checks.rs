@@ -126,6 +126,11 @@ const ON_ITS_WAY_MS: u64 = 3_000;
 /// The rule that keeps a card back while its value is only asked for.
 const ONLY_ASKED: &str = "only_asked";
 
+/// When the pack of the file comes late, the lines before it have their turn again: those of so long, and no more than so many
+/// questions to the first look.
+const BEFORE_THE_PACK_MS: u64 = 120_000;
+const MOST_ASKED_AGAIN: usize = 10;
+
 impl Checks {
     pub fn new() -> Self {
         Self::default()
@@ -160,18 +165,44 @@ impl Checks {
     }
 
     /// The pack of the open file. One of another choice, or not newer than the one that is there, is dropped.
-    pub fn pack(&mut self, pick: u32, pack: Pack) -> Vec<Out> {
-        let mut out = Vec::new();
+    ///
+    /// What was said while the first one was on its way was compared with nothing, and the first look knew no topic of the file.
+    /// So the newest of those lines have their turn again. The answer begins with the ones that the first look has to see for it,
+    /// as in [`Self::line`]: they wait for it.
+    pub fn pack(&mut self, pick: u32, pack: Pack) -> (Vec<LookId>, Vec<Out>) {
+        let (mut looks, mut out) = (Vec::new(), Vec::new());
+        let is_first = self.known.pack.is_none();
         let is_newer = self.known.pack.as_ref().is_none_or(|old| old.version() < pack.version());
         if pick == self.pick && self.known.file_id() == Some(pack.file_id()) && is_newer {
-            self.known.pack = Some(pack);
+            self.known.take_pack(pack);
             // An open card stands on a deal and its proof. They may be other ones now.
             for open in &self.cards {
                 self.known.check_again(&open.line_id);
             }
+            if is_first {
+                looks = self.ask_with_the_file();
+            }
             self.go_on(&mut out);
         }
-        self.one_for_a_number(out)
+        (looks, self.one_for_a_number(out))
+    }
+
+    /// The first pack of the file is there: the newest lines are checked again, and the first look sees them with its topics.
+    fn ask_with_the_file(&mut self) -> Vec<LookId> {
+        let mut looks = Vec::new();
+        let now = self.known.lines.last().map_or(0, Seen::end_ms);
+        for at in (0..self.known.lines.len()).rev() {
+            let seen = &mut self.known.lines[at];
+            if seen.end_ms() + BEFORE_THE_PACK_MS < now || looks.len() >= MOST_ASKED_AGAIN {
+                break;
+            }
+            (seen.is_checked, seen.look, seen.again) = (false, Looked::NotAsked, true);
+            if let Step::Look(id) = self.ask(at) {
+                looks.push(id);
+            }
+        }
+        looks.reverse();
+        looks
     }
 
     /// The deal of this call, whenever it changed. What both sides said yes to wins over the pack.
@@ -276,6 +307,7 @@ impl Checks {
         if is_same {
             // An answer belongs to words. It is still good when only a state changed or a translation came.
             seen.look = std::mem::replace(&mut old.look, Looked::NotAsked);
+            seen.again = old.again;
             seen.is_checked = old.is_checked && !is_changed;
             seen.said = std::mem::take(&mut old.said);
             seen.kept_quiet = std::mem::take(&mut old.kept_quiet);
@@ -306,7 +338,7 @@ impl Checks {
         self.counts.looks += 1;
         let seen = &mut self.known.lines[at];
         seen.look = Looked::Waiting;
-        Step::Look(LookId { line_id: seen.line.id.clone(), words: seen.hash, pick: self.pick })
+        Step::Look(LookId { line_id: seen.line.id.clone(), words: seen.hash, pick: self.pick, again: seen.again })
     }
 
     // ---- the first look
@@ -341,7 +373,7 @@ impl Checks {
     fn waiting(&self, id: &LookId) -> Option<usize> {
         let at = self.known.position(&id.line_id).filter(|_| id.pick == self.pick)?;
         let seen = &self.known.lines[at];
-        (seen.hash == id.words && matches!(seen.look, Looked::Waiting)).then_some(at)
+        (seen.hash == id.words && seen.again == id.again && matches!(seen.look, Looked::Waiting)).then_some(at)
     }
 
     // ---- our user
@@ -390,6 +422,11 @@ impl Checks {
 
     /// Checks every line whose turn has come, in the order of speech.
     fn go_on(&mut self, out: &mut Vec<Out>) {
+        // The lines from before their file came are old already, so all of them have their turn together: a price that was put
+        // right a moment later has no card.
+        if self.known.lines.iter().any(|seen| seen.again && matches!(seen.look, Looked::Waiting)) {
+            return;
+        }
         let now = self.known.lines.last().map_or(0, Seen::end_ms);
         for at in 0..self.known.lines.len() {
             let seen = &self.known.lines[at];

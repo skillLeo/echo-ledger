@@ -89,7 +89,15 @@ pub fn state(checks: &mut Checks, call: &Value, at_ms: u64) -> Vec<Out> {
     checks.state(&call, at_ms)
 }
 
+/// The pack of a file that was opened a moment ago: nobody has said anything yet, so nothing has to be looked at again.
 pub fn give_pack(checks: &mut Checks, pack: &Value) -> Vec<Out> {
+    let (looks, out) = late_pack(checks, pack);
+    assert!(looks.is_empty(), "{looks:?}");
+    out
+}
+
+/// The same after some lines: those that the first look has to see again, and what comes at once.
+pub fn late_pack(checks: &mut Checks, pack: &Value) -> (Vec<LookId>, Vec<Out>) {
     let pack = Pack::read(&pack.to_string()).expect("a pack");
     checks.pack(checks.pick(), pack)
 }

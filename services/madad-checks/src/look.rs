@@ -23,6 +23,8 @@ pub struct LookId {
     pub words: u64,
     /// The number of the file choice, `Checks::pick`.
     pub pick: u32,
+    /// Asked once more, because the pack of the file came after the line: the first time the model knew no topic of the file.
+    pub again: bool,
 }
 
 /// The hash comes from what somebody said, so it is not printed.
@@ -307,6 +309,18 @@ fn is_a_name(name: &str, seen: &Seen) -> bool {
     let mut named = Phrases::default();
     named.put(name, seen.lang, true, ());
     named.find(&seen.words).iter().any(|(at, ())| seen.is_sure(at)) && words::find(List::Orders, &words, seen.lang).is_empty()
+}
+
+impl Answer {
+    /// Some topics go by another id now.
+    pub fn rename(&mut self, ids: &BTreeMap<String, String>) {
+        let in_facts = self.facts.iter_mut().flat_map(|pointed| pointed.topic.iter_mut().chain(&mut pointed.covers));
+        for id in in_facts.chain(&mut self.includes) {
+            if let Some(new) = ids.get(id) {
+                id.clone_from(new);
+            }
+        }
+    }
 }
 
 impl Fitting {

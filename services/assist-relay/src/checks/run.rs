@@ -29,7 +29,7 @@ use std::mem;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
-use madad_checks::{Checks, Out, Said, Step, Tap};
+use madad_checks::{Checks, LookId, Out, Said, Step, Tap};
 use madad_record::input::{Away, Command, Reason};
 use madad_record::record::{self, Agreed, CallState, Level, Line, Purpose, State};
 use serde::Deserialize;
@@ -379,6 +379,15 @@ impl CallChecks {
         self.tell_state(Reason::FileChanged);
     }
 
+    /// What the newest ticket says: the server learned something for this file at that moment (`pack_v`), for example from
+    /// papers that it read during the call. A pack from before it is asked for again, once for each ticket. The first pack is
+    /// on its way anyway.
+    pub fn file_has_changed(&mut self, at: Option<u64>) {
+        if self.pack.version.is_some_and(|version| at.is_some_and(|at| version < at)) {
+            self.pack.wanted = true;
+        }
+    }
+
     fn know_nothing(&mut self) {
         self.checks = Checks::new();
         (self.looks, self.sayings, self.reply_to, self.replied, self.small_talk) = (None, None, None, None, None);
@@ -497,10 +506,7 @@ impl CallChecks {
         self.facts.line(line, is_settled);
         self.take(out);
         if let Step::Look(id) = step {
-            let began = self.began.unwrap_or_else(Instant::now);
-            let looks = self.looks.get_or_insert_with(|| Looks::new(self.kit.look.clone(), self.door.clone(), &self.whose.call, began));
-            let out = looks.ask(&mut self.checks, &id);
-            self.take(out);
+            self.look_at(&id);
         }
         // A line that does not count is not answered. When it counts again, it is a new one.
         let is_to_answer = self.facts.is_to_answer(&line.id);
@@ -516,6 +522,14 @@ impl CallChecks {
             self.replied = Some((line.id.clone(), line.shown.text.clone()));
         }
         self.reply();
+    }
+
+    /// Asks for the first look at a line.
+    fn look_at(&mut self, id: &LookId) {
+        let began = self.began.unwrap_or_else(Instant::now);
+        let looks = self.looks.get_or_insert_with(|| Looks::new(self.kit.look.clone(), self.door.clone(), &self.whose.call, began));
+        let out = looks.ask(&mut self.checks, id);
+        self.take(out);
     }
 
     fn on_command(&mut self, command: &Command, at_ms: u64) {
@@ -606,8 +620,12 @@ impl CallChecks {
                 self.pack.version = Some(pack.version());
                 self.points = Some(pack.points().map(|(topic, deal)| Point { topic, deal }).collect());
             }
-            let out = self.checks.pack(self.checks.pick(), *pack);
+            let (looks, out) = self.checks.pack(self.checks.pick(), *pack);
             self.take(out);
+            // What was said while the file was on its way.
+            for id in &looks {
+                self.look_at(id);
+            }
             return true;
         }
         !matches!(brought, Brought::Gone)

@@ -579,6 +579,7 @@ impl Call {
             self.file_changed();
         }
         self.checks.allow(self.claims.allows(Right::Checks));
+        self.checks.file_has_changed(self.claims.pack_v);
         self.agreed.allow(self.claims.allows(Right::Agreed));
         self.checks
             .allow_sentences(self.claims.allows(Right::Sentences));
