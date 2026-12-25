@@ -96,8 +96,7 @@ it('counts each view and folder exactly as its list holds it, on a library with 
         }
     }
     $folders = $this->getJson('/api/library/views')->json('folders');
-    // Since 2.0.0-cc also `submissions`: request messages, listed by GET /api/request-submissions, not as recordings.
-    expect(array_keys($folders))->toBe([...LibraryOrganiser::FOLDERS, 'submissions']);
+    expect(array_keys($folders))->toBe(LibraryOrganiser::FOLDERS);
     foreach (LibraryOrganiser::FOLDERS as $folder) {
         expect($folders[$folder])->toBe(listed($this, "folder={$folder}"), $folder);
     }

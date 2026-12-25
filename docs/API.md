@@ -2165,7 +2165,7 @@ project can sit inside another one (subfolders, at most 4 levels), and recording
   others sent you, see "Sending to a teammate"). With `client_id`, `include_subfolders=1` also lists the recordings
   of its subfolders. `GET /api/library/views` gains `folders`: `{"inbox": 4, "whatsapp": 31, …, "shared": 1}`; since
   2.0.0-cc also `submissions`: the person's request messages with no project (`GET /api/request-submissions?client_id=none`),
-  0 while `request_messages` is off for them.
+  there only while `request_messages` is on for them.
 - Library items gain `filed_by`: `user` (moved by hand or chosen when recording), `contact` (the caller is one of the
   project's contacts), `rule` (a filing rule) or `null` (Inbox).
 

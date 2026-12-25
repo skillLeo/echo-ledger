@@ -56,6 +56,7 @@ it('counts the submissions in no project as the Library\'s Submissions while the
     expect($count())->toBe(0);
     ownerApi($this)->postJson("/api/request-submissions/{$submission->id}/move", ['client_id' => null])->assertOk();
     expect($count())->toBe(1);
+    // Off, the folder is not there at all (the apps list a folder the server names), as `shared` is not where the server lacks it.
     app(InterfaceFlags::class)->set(InterfaceFlags::REQUEST_MESSAGES, false, 0, [], []);
-    expect($count())->toBe(0);
+    expect(ownerApi($this)->getJson('/api/library/views')->assertOk()->json('folders'))->not->toHaveKey('submissions')->toHaveKey('shared');
 });
