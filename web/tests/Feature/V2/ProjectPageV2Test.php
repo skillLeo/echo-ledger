@@ -274,6 +274,35 @@ it('changes the mark\'s colour from the menu\'s Change icon, one of the six the 
     expect($this->acme->fresh()->color_token)->toBeNull();
 });
 
+it('saves the icon from Settings, back to the initials with No icon, and takes only one of the 30', function () {
+    $this->acme->forceFill(['icon' => 'briefcase'])->save();
+    expect(($this->page)('/app/clients/'.$this->acme->id.'?tab=settings'))->toContain('$entangle(\'settingsIcon\')')->toContain('data-icon-choice="briefcase"')
+        // The header's mark draws it.
+        ->toMatch('~class="v2-project-icon v2-project-icon--lg [^"]*v2-pp-mark[^>]*><svg class="v2-icon"[^>]*data-icon="briefcase"~');
+
+    $page = Livewire::actingAs($this->owner)->test(ViewClient::class, ['record' => $this->acme->id])->call('setTab', 'settings')->assertSet('settingsIcon', 'briefcase');
+    $page->set('settingsIcon', 'rocket')->call('saveSettings')->assertHasNoErrors()->assertNotified('Saved');
+    expect($this->acme->fresh()->icon)->toBe('rocket');
+    $page->set('settingsIcon', '')->call('saveSettings')->assertHasNoErrors();
+    expect($this->acme->fresh()->icon)->toBeNull();
+    $page->set('settingsIcon', 'cat')->call('saveSettings')->assertHasErrors(['settingsIcon']);
+    expect($this->acme->fresh()->icon)->toBeNull();
+});
+
+it('changes the icon from the menu\'s Change icon, starting on the project\'s own', function () {
+    $this->acme->forceFill(['icon' => 'briefcase', 'color_token' => 'green'])->save();
+    Livewire::actingAs($this->owner)->test(ViewClient::class, ['record' => $this->acme->id])
+        ->mountAction('changeLook')->assertActionDataSet(['icon' => 'briefcase', 'color_token' => 'green'])
+        ->setActionData(['icon' => 'rocket'])->callMountedAction()->assertHasNoActionErrors()->assertNotified('Saved');
+    expect($this->acme->fresh())->icon->toBe('rocket')->color_token->toBe('green');
+
+    // No icon: its initials again; the colour stays.
+    Livewire::actingAs($this->owner)->test(ViewClient::class, ['record' => $this->acme->id])->callAction('changeLook', ['icon' => ''])->assertHasNoActionErrors();
+    expect($this->acme->fresh())->icon->toBeNull()->color_token->toBe('green');
+    Livewire::actingAs($this->owner)->test(ViewClient::class, ['record' => $this->acme->id])->call('saveLook', 'green', 'not-an-icon');
+    expect($this->acme->fresh()->icon)->toBeNull();
+});
+
 it('chooses the project on the Record page that Record here opens, only the person\'s own', function () {
     $html = ($this->page)('/app/upload?record=1&project='.$this->acme->id);
     // The uploader's settings, as @js writes them.
@@ -281,6 +310,21 @@ it('chooses the project on the Record page that Record here opens, only the pers
 
     $stranger = Fx::client(Fx::user(), 'Not mine');
     expect(($this->page)('/app/upload?record=1&project='.$stranger->id))->toContain('\\u0022project\\u0022:\\u0022\\u0022');
+});
+
+it('keeps Settings\' filing rules in its own cards\' look: one row to add, Add as Save is, none yet one quiet line', function () {
+    $html = ($this->page)('/app/clients/'.$this->acme->id.'?tab=settings');
+    expect($html)->toContain('data-rule-form')->toMatch('~<button type="submit" class="v2-ps-btn v2-ps-btn--primary" data-rule-add>Add</button>~')
+        ->toContain('data-rules-none')->not->toContain('No rules yet')->not->toContain('el-pill-primary');
+
+    Livewire::actingAs($this->owner)->test(ViewClient::class, ['record' => $this->acme->id])
+        ->set('ruleKind', 'title')->set('ruleValue', 'Weekly sync')->call('addRule')->assertHasNoErrors();
+    $html = ($this->page)('/app/clients/'.$this->acme->id.'?tab=settings');
+    expect($html)->toContain('data-rules-list')->toContain('Weekly sync')->not->toContain('data-rules-none');
+
+    // The classic Rules tab, with the flag off, is as it was.
+    app(InterfaceFlags::class)->set(InterfaceFlags::PROJECTS_V2, false, 0, [], [], 'off');
+    expect(($this->page)('/app/clients/'.$this->acme->id.'?tab=rules'))->toContain('el-pill el-pill-primary')->not->toContain('data-rule-form');
 });
 
 it('keeps the page as it was with the flag off', function () {
