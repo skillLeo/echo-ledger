@@ -225,6 +225,8 @@ mod tests {
         kept.push(Channel::System, voice(5), true);
         kept.park();
         kept.push(Channel::System, voice(6), true);
+        assert_eq!(all(&mut heard), [voice(5)]);
+        assert!(heard.is_closed(), "the old run hears that its sound ends here");
         let (next, mut heard) = unbounded_channel();
         assert_eq!(kept.hand(Channel::System, next), 5_400, "its words are timed from the first sound it gets");
         kept.push(Channel::System, voice(7), true);

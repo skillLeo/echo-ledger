@@ -747,3 +747,21 @@ pub fn soniox_code(error: &str) -> Option<i64> {
     let rest = &lower[lower.find(SONIOX_REFUSED)? + SONIOX_REFUSED.len()..];
     rest[..rest.find(')')?].trim().parse().ok()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Four minutes without a network are no four minutes that a translation takes, and neither is the sound that is caught
+    /// up with afterwards.
+    #[test]
+    fn a_translation_is_late_only_when_the_clock_and_the_sound_both_say_so() {
+        let start = Instant::now();
+        let at = |clock: u64, heard: Option<u64>| Moment { came: start + Duration::from_secs(clock), heard_ms: heard.map(|heard| heard * 1_000) };
+        let since_ten = |reply: Moment| reply.since(at(10, Some(10))).as_secs();
+        assert_eq!(since_ten(at(14, Some(14))), 4);
+        assert_eq!(since_ten(at(250, Some(12))), 2, "the network was gone");
+        assert_eq!(since_ten(at(11, Some(50))), 1, "the stream catches up");
+        assert_eq!(since_ten(at(14, None)), 4, "Soniox did not say how far it is");
+    }
+}

@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 use tokio::sync::watch;
@@ -302,6 +303,12 @@ impl Soniox {
         while let Some(Ok(message)) = ws.next().await {
             let answers = {
                 let mut streams = lock(&self.streams);
+                if let Message::Close(_) = &message {
+                    // A goodbye ends the stream, also one on its old connection.
+                    lock(&self.seen).goodbyes += 1;
+                    streams.remove(&id);
+                    return;
+                }
                 let Some(held) = streams.get_mut(&id) else { return };
                 if held.owner != connection {
                     return;
@@ -312,12 +319,6 @@ impl Soniox {
                         lock(&self.seen).pings += 1;
                         let ping: Value = serde_json::from_str(text.as_str()).unwrap();
                         vec![json!({"type": "pong", "id": ping["id"]}).to_string()]
-                    }
-                    Message::Close(_) => {
-                        // A goodbye ends the stream.
-                        lock(&self.seen).goodbyes += 1;
-                        streams.remove(&id);
-                        return;
                     }
                     Message::Binary(_) | Message::Text(_) => {
                         held.requests += 1;
@@ -364,7 +365,7 @@ enum Line {
     /// Nothing comes through and nobody says so: a laptop that lost its Wi-Fi. A connection begun now never gets through,
     /// not even later: the laptop has another address by then.
     Silent,
-    /// The same, but the laptop keeps its address: what was begun meanwhile gets through when the network is back.
+    /// The same, but the laptop keeps its address: what was begun or sent meanwhile gets through when the network is back.
     Asleep,
     /// Every connection ends, and none can be made.
     Broken,
@@ -401,18 +402,37 @@ async fn carry(mut client: TcpStream, port: u16, mut line: watch::Receiver<Line>
     let now = *line.borrow_and_update();
     if now == Line::Up {
         let Ok(mut server) = TcpStream::connect(("127.0.0.1", port)).await else { return };
-        tokio::select! {
-            _ = tokio::io::copy_bidirectional(&mut client, &mut server) => return,
-            _ = line.changed() => {}
-        }
-        if *line.borrow() == Line::Broken {
-            return;
-        }
-        // Both ends keep a connection that carries nothing any more.
-        std::future::pending::<()>().await;
+        let ((from_app, to_app), (from_soniox, to_soniox)) = (client.split(), server.split());
+        let _ = tokio::try_join!(pump(from_app, to_soniox, line.clone()), pump(from_soniox, to_app, line));
+        return;
     }
     if now == Line::Silent {
         std::future::pending::<()>().await;
+    }
+}
+
+/// One direction of a connection. `Err`: it is broken.
+async fn pump(mut from: impl AsyncRead + Unpin, mut to: impl AsyncWrite + Unpin, mut line: watch::Receiver<Line>) -> Result<(), ()> {
+    let mut bytes = [0; 8_192];
+    loop {
+        let now = *line.borrow_and_update();
+        match now {
+            Line::Up => {}
+            Line::Asleep => {
+                line.changed().await.map_err(drop)?;
+                continue;
+            }
+            // Both ends keep a connection that carries nothing any more.
+            Line::Silent => std::future::pending().await,
+            Line::Broken => return Err(()),
+        }
+        tokio::select! {
+            read = from.read(&mut bytes) => match read {
+                Ok(0) | Err(_) => return to.shutdown().await.map_err(drop),
+                Ok(count) => to.write_all(&bytes[..count]).await.map_err(drop)?,
+            },
+            changed = line.changed() => changed.map_err(drop)?,
+        }
     }
 }
 
@@ -693,20 +713,27 @@ async fn a_stream_without_it_is_as_it_always_was() {
 /// The old connection is let go without a goodbye: Soniox would end the stream.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_lost_connection_is_never_closed_with_a_goodbye() {
-    let script = Script::new(Duration::from_secs(60), 8);
-    let (soniox, port) = Soniox::start(Manners { window: QUICK.window, ..REAL }, &[&script]).await;
-    let network = Network::to(&soniox, port).await;
-    let mut side = Side::calm(&network, 0, QUICK);
-    side.feed(&script, Duration::from_secs(20));
-    side.caught_up(&script, Duration::from_secs(20), Duration::from_secs(5)).await;
-    network.is(Line::Silent);
-    tokio::time::sleep(QUICK.ping * 3).await;
-    network.is(Line::Up);
-    side.feed(&script, Duration::from_secs(60));
-    side.caught_up(&script, Duration::from_secs(60), Duration::from_secs(5)).await;
-    assert_eq!(lock(&soniox.seen).goodbyes, 0);
-    let (_, events) = side.end().await;
-    all_as_said(&events, &script);
+    // Asleep: what is written into the old connection arrives when the network is back.
+    for how in [Line::Silent, Line::Asleep] {
+        let script = Script::new(Duration::from_secs(60), 8);
+        let (soniox, port) = Soniox::start(Manners { window: QUICK.window, ..REAL }, &[&script]).await;
+        let network = Network::to(&soniox, port).await;
+        let mut side = Side::calm(&network, 0, QUICK);
+        side.feed(&script, Duration::from_secs(20));
+        side.caught_up(&script, Duration::from_secs(20), Duration::from_secs(5)).await;
+        network.is(how);
+        tokio::time::sleep(QUICK.ping * 3).await;
+        network.is(Line::Up);
+        side.feed(&script, Duration::from_secs(60));
+        side.caught_up(&script, Duration::from_secs(60), Duration::from_secs(5)).await;
+        let (goodbyes, resumed) = {
+            let seen = lock(&soniox.seen);
+            (seen.goodbyes, seen.resumed)
+        };
+        assert_eq!((goodbyes, resumed), (0, 1), "{how:?}");
+        let (_, events) = side.end().await;
+        all_as_said(&events, &script);
+    }
 }
 
 /// Longer than Soniox waits (or an engine that takes no stream up again): the next stream gets what was said since the
