@@ -53,6 +53,22 @@ it('reads About in Urdu right to left in the new frame, with its language switch
         ->toContain('class="s-footer-languages"');
 });
 
+it('puts the logo at the start of the classic frame\'s header in Urdu, on the right, and leaves the English one alone', function () {
+    // Left to right in every language, the logo has its free space on its left in Urdu.
+    $logo = 'header.site .brand { margin-inline: auto 0; }';
+
+    expect((string) $this->get('/about?lang=ur')->assertOk()->getContent())->toContain('<html lang="ur" dir="rtl">')->toContain('<header class="site">')->toContain($logo);
+    expect((string) $this->get('/about?lang=en')->assertOk()->getContent())->toContain('<header class="site">')->not->toContain($logo);
+});
+
+it('gives the account card Nastaliq\'s line height in Urdu only', function () {
+    $urdu = '.account, .account .hint { line-height: 1.95; }';
+    $english = view('auth.form-styles')->render();
+    app()->setLocale('ur');
+
+    expect($english)->not->toContain($urdu)->and(view('auth.form-styles')->render())->toBe($english."<style>\n    /* The card's own line heights are for Latin letters: Nastaliq needs the page's. */\n    {$urdu}\n</style>\n");
+});
+
 it('points the classic colour names at the tokens and gives the shared classes the new site\'s buttons and cards', function () {
     $css = (string) preg_replace('/\s+/', ' ', (string) preg_replace('~/\*.*?\*/~s', '', (string) file_get_contents(resource_path('css/v2/site.css'))));
 

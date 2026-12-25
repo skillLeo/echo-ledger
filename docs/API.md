@@ -3,7 +3,8 @@
 Server: `web/` (Laravel). Clients: `desktop/` (Tauri, all HTTP in Rust) and `mobile/` (Kotlin, OkHttp).
 If implementation and this file disagree, fix one of them in the same change — never leave drift.
 
-**Contract revision: 2.0.0-cl (2026-12-25; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+**Contract revision: 2.0.0-cm (2026-12-25; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+2.0.0-cm (proposed 2026-12-25, accepted when merged; built on 2.0.0-cl; see "Request messages (since 2.0.0-cc)", "In the web console"): the web console's Submissions do what the apps do through the same calls, and Download all is `GET /admin-export/submissions/{id}/zip` behind the console's session, the ZIP of `GET /api/request-submissions/{id}/zip` with its one-at-a-time turn. No API call changes; behind the flag `request_messages`.
 2.0.0-cl (proposed 2026-12-25, accepted when merged; SW-47, built on 2.0.0-cj, after 2.0.0-ck; see "Request messages (since 2.0.0-cc)"): a request message is also measured once cleaned. Cleaning can make HTML larger than the page sent (each paragraph's end tag, a table's body and row for a cell), and every view cleans the stored message again, so the cleaned message is at most 1 MB, 10,000 elements and 20,000 tags, else `422 message_too_long` (with `limit`). `GET /api/request-submissions/{id}/zip` makes one ZIP at a time for each person: another asked for while one is being made is `429 rate_limited` with `Retry-After: 30`; a `HEAD` request takes no turn. Refusals only, behind the flag `request_messages`.
 2.0.0-cj (proposed 2026-12-25, accepted when merged; built on 2.0.0-ci): `ui_flags` (`GET /api/config`, `GET` and `PUT /api/account/ui`) gains `projects_v2`, as proposed in 2.0.0-cd: while it is `true`, the apps and the web console show the redesigned Projects (the sidebar's project list, All projects, a project's page and the New project dialog). Off, or everyone, the admin's lists, no `opt_in`, like `row_menu_v2`; `false` by default and from an older server, and "Switch back to classic" leaves it as it is. Until the rest of 2.0.0-cd lands with its server part (`icon`, `color_token`, `description`, the Overview), the new Projects draws each project's initials on a colour picked from its name. Additions only.
 2.0.0-ci (proposed 2026-12-24, accepted when merged; built on 2.0.0-ch): the downloads step stores only what installed apps take. `echoledger:publish-release` refuses an APK signed with any key but the release key (`ECHOLEDGER_ANDROID_FINGERPRINTS`), reads the version code and name from the APK (`--code` optional, checked), and refuses a desktop updater signature not made with the apps' key for that file and version. `/downloads/android.json` and `/downloads/desktop.json` keep their shape. Apps: nothing to change.
@@ -2866,6 +2867,15 @@ changes its submissions; anyone else's is `404 not_found`.
   gain `request_submission_id` (string or `null`). `GET /api/library/views` `folders` gains `submissions`: the
   submissions with no project.
 
+**In the web console.** A project's Submissions tab and the Library's Submissions show the maker's submissions as the
+apps do, with the same calls behind them: Move (the whole submission or one part, to one of the maker's projects that
+is not archived, or to none), Remove a part to Trash and Restore it, Delete the submission (the full console only;
+the small console reads), Copy message (`message_text`) and Download all. Download all is
+`GET /admin-export/submissions/{id}/zip` behind the console's session (since 2.0.0-cm): the same ZIP as
+`GET /api/request-submissions/{id}/zip`, the same one ZIP at a time for each person (a `HEAD` request takes no turn).
+A ZIP asked for while one is being made, or one too large, does not download: the browser goes back to the
+submission's list, which tells why. Someone else's submission, or any while the flag is off, is `404`.
+
 **The bell and the email.** One Activity item per submission, kind `request_received`, for the link's maker. Its
 title says what came: "New message and 3 files from Ahmed", "New message from Ahmed" or "3 files from Ahmed" ("from
 someone" without a name); its body is the project's name, else the link's title. Activity items gain
@@ -4427,6 +4437,8 @@ the usage ledger:
   most 160 characters, one line of the view per line, no speaker names) once that view is `ready` and was made after the
   last edit, else the transcript's own words as before. `transcript.preview_view` says which: `"roman"`, `"urdu"`,
   `"english"` or `"original"` (always present; `"original"` also when there is no transcript yet).
+  With Madad a line whose number differs from what was said (`check`) is in its original words here: a row is cut where the
+  screen ends, and a mark behind the number would be cut off.
 - **Views progress.** While a view is being made, `views.progress` carries `{"roman": {"done": 12, "total": 20}}` (lines
   done of lines), `{}` otherwise. `views.status` is unchanged.
 - **Views only transliterate.** The Roman Urdu, English and Urdu views keep every word of the original: a view line whose

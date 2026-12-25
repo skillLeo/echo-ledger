@@ -246,6 +246,7 @@ final class ActivityFeed
             foreach ($user instanceof User ? array_chunk($ids, 500) : [] as $chunk) {
                 $user->notifications()->whereIn('data->viewData->missed_recording_id', $chunk)->delete();
             }
+            ActionBadge::changed();
         } catch (Throwable $e) {
             self::reportSafely($e, 'Missed recordings\' Activity items were not deleted');
         }
@@ -524,6 +525,7 @@ final class ActivityFeed
                 ->when($user !== null, fn ($q) => $q->where('notifiable_id', $user?->id))
                 ->whereNotIn('notifiable_id', User::query()->where('is_super_admin', true)->select('id'))
                 ->delete();
+            ActionBadge::changed();
         } catch (Throwable $e) {
             self::reportSafely($e, 'Server problems of a former super admin were not removed');
         }
@@ -632,6 +634,30 @@ final class ActivityFeed
     }
 
     /**
+     * Every item about [$session], whoever has it: its person, the teammates it was sent to, and those it was taken back
+     * from (no row names them any more). So it looks through all items: ask before anything is locked.
+     *
+     * @return list<string> their ids
+     */
+    public function about(CaptureSession $session): array
+    {
+        return array_values(DatabaseNotification::query()->where('dedupe_key', 'like', '%:'.$session->id)->pluck('id')->all());
+    }
+
+    /**
+     * Removes the items [$ids] of [$session] (about()), a recording deleted for good before anything of it was saved, and
+     * what its person got about it since.
+     *
+     * @param  list<string>  $ids
+     */
+    public function forget(CaptureSession $session, array $ids): void
+    {
+        DatabaseNotification::query()->whereKey($ids)->delete();
+        DatabaseNotification::query()->where('notifiable_type', (new User)->getMorphClass())->where('notifiable_id', $session->user_id)
+            ->where('dedupe_key', 'like', '%:'.$session->id)->delete();
+    }
+
+    /**
      * A recording back from the undo bin: when one of its uploads is still failed, its upload failure is unresolved and
      * unread again, so it is back in the group and on the badge.
      */
@@ -643,6 +669,7 @@ final class ActivityFeed
             }
             DatabaseNotification::query()->where('notifiable_type', (new User)->getMorphClass())->where('notifiable_id', $session->user_id)
                 ->where('dedupe_key', 'upload_failed:'.$session->id)->whereNotNull('resolved_at')->update(['resolved_at' => null, 'read_at' => null]);
+            ActionBadge::changed();
         } catch (Throwable $e) {
             self::reportSafely($e, 'An upload failure was not brought back');
         }

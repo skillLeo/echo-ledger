@@ -239,7 +239,7 @@ function ChooseStep({ e, feature, plan, guard, onDirty, onMade }: {
           {busy ? "Sending…" : free ? `Switch on ${chosenName}` : `Request ${chosenName}`}
         </button>
       </div>
-      {!free && <p className="small muted flow-under">You'll see our bank details on the next screen.</p>}
+      {!free && <p className="small muted flow-under">You'll see our payment details on the next screen.</p>}
       {problem && <p className="small error-text flow-under" role="alert">{problem}</p>}
     </div>
   );
