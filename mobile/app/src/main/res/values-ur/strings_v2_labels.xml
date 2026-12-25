@@ -2,11 +2,26 @@
 <resources>
     <string name="v2_vm_lb_defaults_failed">ڈیفالٹ لیبل شامل نہیں ہو سکے۔</string>
     <string name="v2_vm_lb_not_restored">لیبل واپس نہیں لایا جا سکا۔</string>
-    <string name="v2_lb_edit">لیبل بدلیں</string>
+    <string name="v2_lb_edit">لیبل میں ترمیم کریں</string>
     <string name="v2_lb_custom">اپنا رنگ</string>
     <string name="v2_lb_code">رنگ کا کوڈ \u2066(#rrggbb)\u2069</string>
     <string name="v2_lb_icon">آئیکن</string>
     <string name="v2_lb_no_icon">کوئی آئیکن نہیں</string>
+    <string name="v2_lb_search_icons">آئیکن تلاش کریں</string>
+    <string name="v2_lb_icon_matches">نتائج</string>
+    <string name="v2_lb_no_icon_match">کوئی آئیکن نہیں ملا</string>
+    <!-- The shared icon list's groups (tokens/icons/labels.json), as the computer names them. -->
+    <string name="v2_lb_ig_status">حالت</string>
+    <string name="v2_lb_ig_work">کام</string>
+    <string name="v2_lb_ig_people">لوگ</string>
+    <string name="v2_lb_ig_calls">کالز اور چیٹ</string>
+    <string name="v2_lb_ig_money">پیسے</string>
+    <string name="v2_lb_ig_time">وقت</string>
+    <string name="v2_lb_ig_places">جگہیں</string>
+    <string name="v2_lb_ig_files">فائلیں</string>
+    <string name="v2_lb_ig_tech">ٹیکنالوجی</string>
+    <string name="v2_lb_ig_health">صحت</string>
+    <string name="v2_lb_ig_symbols">علامات</string>
     <string name="v2_lb_too_long">لیبل کا نام زیادہ سے زیادہ 30 حروف کا ہو سکتا ہے۔</string>
     <string name="v2_lb_c_yellow">پیلا</string>
     <string name="v2_lb_c_lime">ہلکا سبز</string>
@@ -18,7 +33,7 @@
         <item quantity="other">یہ %1$d ریکارڈنگز پر ہے۔ ریکارڈنگز رہیں گی؛ صرف لیبل ہٹے گا۔</item>
     </plurals>
     <string name="v2_lb_empty">لیبل آپ کی ریکارڈنگز کو ترتیب دینے میں مدد کرتے ہیں۔</string>
-    <string name="v2_lb_edit_ask">لیبل بدلیں…</string>
+    <string name="v2_lb_edit_ask">لیبل میں ترمیم کریں…</string>
     <string name="v2_lb_suggested">تجویز کردہ لیبل شامل کریں</string>
     <plurals name="v2_lb_suggested_added">
         <item quantity="one">%1$d لیبل شامل ہو گیا</item>
@@ -26,4 +41,13 @@
     </plurals>
     <string name="v2_lb_search">لیبل تلاش کریں یا بنائیں</string>
     <string name="v2_lb_create_named">لیبل “%1$s” بنائیں</string>
+    <string name="v2_set_page_labels">لیبلز</string>
+    <string name="v2_lb_restore">پہلے سے طے شدہ لیبل بحال کریں</string>
+    <string name="v2_lb_restore_note">پہلے سے طے شدہ لیبل بحال کرنے سے فوری، زیر التوا، جاری، فالو اپ اور مکمل شامل ہو جاتے ہیں اگر آپ کے پاس نہ ہوں۔ جو لیبل آپ کے پاس پہلے سے ہیں وہ ویسے ہی رہتے ہیں۔</string>
+    <string name="v2_lb_restore_none">آپ کے پاس تمام تجویز کردہ لیبل پہلے سے موجود ہیں۔</string>
+    <plurals name="v2_lb_restore_added">
+        <item quantity="one">%1$d تجویز کردہ لیبل شامل ہو گیا</item>
+        <item quantity="other">%1$d تجویز کردہ لیبل شامل ہو گئے</item>
+    </plurals>
+    <string name="v2_lb_adding">شامل کی جا رہی ہے…</string>
 </resources>

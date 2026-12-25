@@ -45,6 +45,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -61,7 +62,7 @@ class LabelsOnRecordingsTest : ScreenTest() {
         {"key":"lahore","name":"$older","color":"#458cde","position":1,"count":1}]}"""
     private val many = listOf("Clients", "Home", "Family", "Karachi", older)
 
-    private fun seed(labels: Boolean = true, rowMenu: Boolean = false) {
+    private fun seed(labels: Boolean = true, rowMenu: Boolean = false, lists: String = listsJson) {
         runBlocking { app.pairLocally(server) }
         vm.updateSettings { it.copy(uiFlags = it.uiFlags + (UiFlags.LABELS_V2 to labels) + (UiFlags.ROW_MENU_V2 to rowMenu)) }
         pumpUntil("the flags") {
@@ -84,7 +85,7 @@ class LabelsOnRecordingsTest : ScreenTest() {
                 )
             )
         )
-        server.on("GET", "/api/lists", FakeServer.json(200, listsJson))
+        server.on("GET", "/api/lists", FakeServer.json(200, lists))
         server.on("POST", "/api/sessions/bulk", FakeServer.json(200, """{"changed": 1}"""))
         runBlocking { app.graph.library.refresh() }
         show {
@@ -117,6 +118,16 @@ class LabelsOnRecordingsTest : ScreenTest() {
     fun aRowsMarksShowALabelsIconInPlaceOfItsDot() {
         seed(rowMenu = true)
         // Clients has an icon (on both rows, among Rehman's first three); the others keep their dots.
+        pumpUntil("the icons") { rowIcons() == 2 }
+    }
+
+    @Test
+    fun aRowsMarksShowAnyIconOfTheSharedListNotOnlyTheProjectsThirty() {
+        // Urgent's flame is not one a project may take (all a label could show before the shared list).
+        assertFalse("flame" in ProjectLook.ICONS)
+        val urgent = listsJson.replace("\"icon\":\"$icon\"", "\"icon\":\"flame\"")
+        assertTrue(urgent.contains("\"icon\":\"flame\"") && !urgent.contains(icon))
+        seed(rowMenu = true, lists = urgent)
         pumpUntil("the icons") { rowIcons() == 2 }
     }
 

@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="v2_sub_title">Submission</string>
+    <string name="v2_sub_someone">Someone</string>
+    <string name="v2_sub_copy">Copy message</string>
+    <string name="v2_sub_copied">Message copied</string>
+    <string name="v2_sub_share_zip">Share as ZIP</string>
+    <string name="v2_sub_move">Move</string>
+    <string name="v2_sub_moved">Moved</string>
+    <string name="v2_sub_delete">Delete submission</string>
+    <string name="v2_sub_delete_title">Delete this submission?</string>
+    <string name="v2_sub_delete_body">Voice notes and recordings go to Trash for 7 days. The message, screenshots and files are deleted now.</string>
+    <string name="v2_sub_deleted">Submission deleted</string>
+    <string name="v2_sub_no_message">No message</string>
+    <string name="v2_sub_parts">What they sent</string>
+    <string name="v2_sub_part_menu">Options for %1$s</string>
+    <string name="v2_sub_part_removed">Moved to Trash</string>
+    <string name="v2_sub_part_restored">Brought back</string>
+    <string name="v2_sub_in_trash">In Trash</string>
+    <string name="v2_sub_with_it">With this submission</string>
+    <string name="v2_sub_kind_voice">Voice note</string>
+    <string name="v2_sub_kind_recording">Recording</string>
+    <string name="v2_sub_kind_screenshot">Screenshot</string>
+    <string name="v2_sub_kind_file">File</string>
+    <string name="v2_sub_kind_message">Message</string>
+    <string name="v2_sub_list_title">Submissions</string>
+    <string name="v2_sub_list_empty_title">No submissions yet</string>
+    <string name="v2_sub_list_empty_body">What people send through your request links without a project shows up here.</string>
+    <string name="v2_sub_list_empty_project">What people send through this project\'s request links shows up here.</string>
+    <string name="v2_sub_more">Show more</string>
+    <plurals name="v2_sub_n_voice">
+        <item quantity="one">%1$d voice note</item>
+        <item quantity="other">%1$d voice notes</item>
+    </plurals>
+    <plurals name="v2_sub_n_recordings">
+        <item quantity="one">%1$d recording</item>
+        <item quantity="other">%1$d recordings</item>
+    </plurals>
+    <plurals name="v2_sub_n_screenshots">
+        <item quantity="one">%1$d screenshot</item>
+        <item quantity="other">%1$d screenshots</item>
+    </plurals>
+    <plurals name="v2_sub_n_files">
+        <item quantity="one">%1$d file</item>
+        <item quantity="other">%1$d files</item>
+    </plurals>
+    <string name="v2_vm_sub_list_failed">The submissions could not be loaded.</string>
+    <string name="v2_vm_sub_failed">The submission could not be loaded.</string>
+    <string name="v2_vm_sub_not_moved">The submission could not be moved.</string>
+    <string name="v2_vm_sub_part_not_trashed">It could not be moved to Trash.</string>
+    <string name="v2_vm_sub_part_not_restored">It could not be brought back.</string>
+    <string name="v2_vm_sub_not_deleted">The submission could not be deleted.</string>
+    <string name="v2_vm_sub_zip_failed">The ZIP could not be made.</string>
+</resources>

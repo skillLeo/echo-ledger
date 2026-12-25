@@ -56,10 +56,10 @@ dashboard configuration is needed. `APP_URL` must be the public HTTPS address of
 
 | | |
 |---|---|
-| Live captions | `scribe_v2_realtime` with a single-use token per channel (`elevenlabs.realtime_model_id`). |
+| Live captions | Never: ElevenLabs keeps live sessions and has no call that deletes them. A stored `provider.live_captions` or `provider.dictation` of `elevenlabs` counts as AssemblyAI. |
 | Final transcript | `scribe_v2` batch (`elevenlabs.model_id`) with `use_multi_channel=true`, `diarize=false`, keyterms, and webhook delivery (`webhook_id` + metadata). |
 | Completion | Webhook verified with `elevenlabs-signature: t=…,v0=…` (HMAC-SHA256, 30-minute tolerance); `stt:reconcile` as fallback (ElevenLabs delivers STT webhooks once). |
-| Keyterms | Final: up to 1,000 terms (< 50 characters, ≤ 5 words). Live: up to 50 terms (≤ 20 characters). |
+| Keyterms | Up to 1,000 terms (< 50 characters, ≤ 5 words). |
 | Provider-side data | The server deletes each transcript after storing it. ElevenLabs keeps deleted items in backups for up to 30 days; zero-retention mode is Enterprise-only. |
 
 ### Azure Speech — MAI-Transcribe
@@ -68,7 +68,7 @@ dashboard configuration is needed. `APP_URL` must be the public HTTPS address of
 |---|---|
 | Final transcript | Fast transcription, synchronous, one request per channel (WAV/FLAC, word timestamps, profanity filter off, keyterms as a phrase list). With `azure.model = standard`, a single stereo request with `channels: [0, 1]` is used instead. |
 | Settings | `azure.endpoint` (resource endpoint for fast transcription), `azure.region` (for live tokens), `azure.model` (`MAI-Transcribe-2` or `standard`). |
-| Live captions | The server can mint 10-minute Azure STS tokens, but the desktop and Android clients stream only to AssemblyAI and ElevenLabs today. Use one of those for live captions and dictation. |
+| Live captions | The server can mint 10-minute Azure STS tokens, but the desktop and Android clients don't stream to Azure today. Use AssemblyAI for live captions and dictation. |
 | Provider-side data | Microsoft does not retain fast-transcription data, so there is nothing to delete remotely. |
 
 ### Soniox (optional)
@@ -77,8 +77,8 @@ dashboard configuration is needed. `APP_URL` must be the public HTTPS address of
 |---|---|
 | Final transcript | Async API (`stt-async-v5`, `soniox.async_model`). One job per channel when the device uploaded separate Me and Client files, otherwise one stereo job with speaker diarization ("Speaker 1", "Speaker 2"). The language goes in `language_hints` (non-English first) with `language_hints_strict`; Automatic uses language identification. Keyterms go in `context.terms`. |
 | Credentials | `api_key`; a `webhook_secret` (press **Generate** on API Credentials). The webhook header `X-EchoLedger-Webhook-Token` is an HMAC of the recording, checked on arrival. |
-| Live captions | Not available: the apps stream only to AssemblyAI and ElevenLabs. |
-| Provider-side data | The transcriptions and the uploaded files are deleted at Soniox after the result is saved. |
+| Live captions | In AssemblyAI's place: when AssemblyAI is busy this minute, has no key here, or does not hear the language (`echoledger.stt_fallback`). |
+| Provider-side data | The transcriptions and the uploaded files are deleted at Soniox after the result is saved, or when the job failed. Without deletion they stay up to 30 days. |
 | Price | `prices.soniox.final_transcript` (default US$0.10 per hour per channel; check your plan). |
 
 ### whisper.cpp (self-hosted)
@@ -113,19 +113,25 @@ is run once more forced as Urdu; lines still in Hindi letters after that are sho
 `[unclear: wrong script, re-transcribe]`, never as Hindi.
 
 **Engine per language.** **Settings → Recording → Engine per language** lists up to four engines for English,
-Urdu, Arabic, Other (the More languages) and, optionally, Auto, tried in order. An engine without a key, or one that
-does not support the language, is skipped; the transcript records which engine was used and which one was wanted
-(`meta.route`). Defaults until the Accuracy Lab says otherwise:
+Urdu, Arabic, Other (the More languages) and Auto, tried in order. An engine without a key, one that does not support
+the language, or one the person's plan leaves out (ElevenLabs and Gemini need premium engines) is skipped; the
+transcript records which engine was used and which one was wanted (`meta.route`). A recording made in one room puts
+the engines that tell speakers apart (AssemblyAI, ElevenLabs, Soniox) first, each in the list's order, unless the
+console turns that off. The defaults below are `LanguageRouter::DEFAULT_FINAL_ROUTES` (since v1.5 Phase 1C, cheapest
+first, Arabic on the engine that is best on Gulf Arabic); a test keeps this table equal to the code. A list saved in
+Settings wins over its default, language by language, so the server's own order is the one that setting shows.
 
 | Language | 1st | 2nd | 3rd | 4th |
 |---|---|---|---|---|
-| English | AssemblyAI (Universal-3.5 Pro) | Groq Whisper large-v3 | ElevenLabs Scribe v2 | Soniox |
+| English | Groq Whisper large-v3 | Soniox | AssemblyAI (Universal-3.5 Pro) | ElevenLabs Scribe v2 |
 | Urdu | Groq Whisper large-v3 | Soniox | ElevenLabs Scribe v2 | AssemblyAI (Universal-2) |
-| Arabic | ElevenLabs Scribe v2 | Soniox | Groq Whisper large-v3 | AssemblyAI |
-| Other | ElevenLabs Scribe v2 | Soniox | Groq Whisper large-v3 | AssemblyAI |
+| Arabic | ElevenLabs Scribe v2 | Groq Whisper large-v3 | Soniox | AssemblyAI |
+| Other | Groq Whisper large-v3 | Soniox | ElevenLabs Scribe v2 | AssemblyAI |
+| Auto | Groq Whisper large-v3 | Soniox | AssemblyAI | ElevenLabs Scribe v2 |
 
-Auto with no Auto list keeps the provider chosen when the recording was created. Azure MAI and Parakeet are offered
-for English only.
+Auto has its own list: Whisper finds each side's language over the whole side (`App\Stt\ChannelLanguage`), and a
+language whose own list starts with another engine is then run there. Azure MAI and Parakeet are offered for English
+only; Gemini is in no default list until the Accuracy Lab picks it.
 
 | Choice | AssemblyAI | ElevenLabs Scribe | Soniox | Groq Whisper |
 |---|---|---|---|---|

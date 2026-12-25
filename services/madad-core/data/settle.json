@@ -1,0 +1,273 @@
+{
+ "version": 1,
+ "about": "What happens at the moment a line settles. The numbers are how many facts go to the red-line loop (doubts), to the quiet check, or are clear at once.",
+ "names": [
+  {
+   "id": "p1",
+   "kind": "person",
+   "forms": [
+    "Khalid Al Mansoori",
+    "خالد المنصوري"
+   ]
+  },
+  {
+   "id": "p2",
+   "kind": "person",
+   "forms": [
+    "Hamdan",
+    "حمدان"
+   ]
+  }
+ ],
+ "cases": [
+  {
+   "id": "W01",
+   "name": "same words",
+   "lang": "en",
+   "ear1": "the price is nine thousand riyals",
+   "ear2": "the price is 9,000 riyals",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 1,
+   "word": null,
+   "shown": "the price is nine thousand riyals"
+  },
+  {
+   "id": "W02",
+   "name": "Arabic shows ear 2 when the facts agree",
+   "lang": "ar",
+   "ear1": "طيب السعر تسعة الاف ريال وبعدين نشوف التصميم",
+   "ear2": "طيب السعر تسعة آلاف ريال وبعدين نشوف التسليم",
+   "confidence": {},
+   "came_from": "ear2",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 1,
+   "word": null,
+   "shown": "طيب السعر تسعة آلاف ريال وبعدين نشوف التسليم"
+  },
+  {
+   "id": "W03",
+   "name": "the price differs: ear 1 stays until the loop decides",
+   "lang": "ar",
+   "ear1": "السعر سبعة آلاف ريال",
+   "ear2": "السعر تسعة آلاف ريال",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "السعر سبعة آلاف ريال"
+  },
+  {
+   "id": "W04",
+   "name": "a lost no",
+   "lang": "ar",
+   "ear1": "نقدر نسلم الأحد",
+   "ear2": "ما نقدر نسلم الأحد",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 1,
+   "word": null,
+   "shown": "نقدر نسلم الأحد"
+  },
+  {
+   "id": "W05",
+   "name": "both agree but ear 1 was not sure",
+   "lang": "ar",
+   "ear1": "السعر سبعة آلاف ريال",
+   "ear2": "السعر سبعة آلاف ريال",
+   "confidence": {
+    "سبعة": 0.61
+   },
+   "came_from": "ear2",
+   "doubts": 0,
+   "quiet": 1,
+   "clear": 0,
+   "word": null,
+   "shown": "السعر سبعة آلاف ريال"
+  },
+  {
+   "id": "W06",
+   "name": "ear 2 is late, easy fact",
+   "lang": "en",
+   "ear1": "it takes four weeks",
+   "ear2": null,
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 1,
+   "word": null,
+   "shown": "it takes four weeks"
+  },
+  {
+   "id": "W07",
+   "name": "ear 2 is late, sound-alike fact",
+   "lang": "en",
+   "ear1": "it costs fifteen dollars",
+   "ear2": null,
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 1,
+   "clear": 0,
+   "word": null,
+   "shown": "it costs fifteen dollars"
+  },
+  {
+   "id": "W08",
+   "name": "ear 2 wrote Urdu in Hindi letters",
+   "lang": "ur",
+   "ear1": "پچیس ہزار روپے",
+   "ear2": "पच्चीस हज़ार रुपये",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 1,
+   "clear": 0,
+   "word": null,
+   "shown": "پچیس ہزار روپے"
+  },
+  {
+   "id": "W09",
+   "name": "ear 1 wrote Urdu in Hindi letters",
+   "lang": "ur",
+   "ear1": "पच्चीस हज़ार रुपये",
+   "ear2": "پچیس ہزار روپے",
+   "confidence": {},
+   "came_from": "ear2",
+   "doubts": 0,
+   "quiet": 1,
+   "clear": 0,
+   "word": null,
+   "shown": "پچیس ہزار روپے"
+  },
+  {
+   "id": "W10",
+   "name": "ear 2 heard something else",
+   "lang": "ar",
+   "ear1": "شكرا جزيلا مع السلامة",
+   "ear2": "الاشتراك في القناة من فضلكم الآن",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "شكرا جزيلا مع السلامة"
+  },
+  {
+   "id": "W11",
+   "name": "two facts, one differs",
+   "lang": "en",
+   "ear1": "fifteen percent in two weeks",
+   "ear2": "fifty percent in two weeks",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 1,
+   "word": null,
+   "shown": "fifteen percent in two weeks"
+  },
+  {
+   "id": "W12",
+   "name": "no facts at all",
+   "lang": "ur",
+   "ear1": "جی بالکل شکریہ",
+   "ear2": "جی بالکل شکریہ",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "جی بالکل شکریہ"
+  },
+  {
+   "id": "W13",
+   "name": "a name with another spelling is written like the list",
+   "lang": "en",
+   "ear1": "I will ask Khaled Mansouri",
+   "ear2": "I will ask Khalid Mansoori",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "I will ask Khalid Al Mansoori"
+  },
+  {
+   "id": "W14",
+   "name": "two different names",
+   "lang": "ar",
+   "ear1": "كلمت حمد أمس",
+   "ear2": "كلمت حمدان أمس",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 1,
+   "word": null,
+   "shown": "كلمت حمد أمس"
+  },
+  {
+   "id": "W15",
+   "name": "an ordinary word, ear 1 not sure",
+   "lang": "en",
+   "ear1": "please send the desire today",
+   "ear2": "please send the design today",
+   "confidence": {
+    "desire": 0.44
+   },
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 1,
+   "word": [
+    "desire",
+    "design"
+   ],
+   "shown": "please send the desire today"
+  },
+  {
+   "id": "W16",
+   "name": "an ordinary word, ear 1 was sure: ear 2 is only noted",
+   "lang": "en",
+   "ear1": "please send the desire today",
+   "ear2": "please send the design today",
+   "confidence": {
+    "desire": 0.97
+   },
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 1,
+   "word": null,
+   "shown": "please send the desire today"
+  },
+  {
+   "id": "W17",
+   "name": "a small word never starts the loop",
+   "lang": "en",
+   "ear1": "send it to the office",
+   "ear2": "send it at the office",
+   "confidence": {
+    "to": 0.3
+   },
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "send it to the office"
+  }
+ ]
+}
