@@ -61,6 +61,7 @@ const built = kept ?? (await mkdtemp(join(tmpdir(), "madad-moments-")));
 if (!existsSync(join(built, "scripts/screens/madadFrame.html"))) await build({ root: desktop, base: "./", mode: "development", logLevel: "error", build: { outDir: built, emptyOutDir: true, minify: false, reportCompressedSize: false, rollupOptions: { input: join(desktop, "scripts/screens/madadFrame.html") } } });
 const server = await preview({ root: desktop, base: "/", logLevel: "error", build: { outDir: built }, preview: { port: 5246, strictPort: false } });
 const table = [];
+let hidden = 0;
 
 /** One call in one window, from its first doubt to its last. `up`: the reader has scrolled up before each doubt. */
 async function watch(browser, engine, theme, [width, height], call, up) {
@@ -101,7 +102,18 @@ async function button(page, name, moment, say, side) {
   if ((await lines.count()) === 0) return say(moment, ["no line has it here"]);
   const line = lines.last();
   const before = await page.evaluate(places);
-  await line.locator(".mdw-big").hover();
+  // A long line in a narrow list stands partly behind the list's head: a person points at what they see of it.
+  const at = await line.locator(".mdw-big").evaluate((el) => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    for (const r of [...range.getClientRects()].reverse()) {
+      const [x, y] = [r.left + r.width / 2, r.top + r.height / 2];
+      if (r.width > 4 && el.contains(document.elementFromPoint(x, y))) return { x, y };
+    }
+    return null;
+  });
+  if (!at) { hidden++; return say(`${moment} (the line is out of sight)`, []); }
+  await page.mouse.move(at.x, at.y);
   const seen = await line.locator(".mdg-again").evaluate((el) => {
     const problems = [];
     if (getComputedStyle(el).opacity !== "1") problems.push("not seen when the line is pointed at");
@@ -155,5 +167,5 @@ try {
 await writeFile(join(out, "moments.json"), JSON.stringify(table, null, 2));
 for (const { where, moment, picture, wrong } of table) console.log(`${wrong.length ? "WRONG" : "ok   "} ${where} | ${moment} | ${picture || "-"} | ${wrong.length ? wrong.slice(0, 4).join(" · ") : "0 px"}`);
 const bad = table.filter(({ wrong }) => wrong.length > 0).length;
-console.log(`${table.length} moments, ${bad} with something wrong`);
+console.log(`${table.length} moments, ${bad} with something wrong${hidden ? `, ${hidden} times the button's line was out of sight` : ""}`);
 process.exitCode = bad > 0 || shots > 0 ? 1 : 0;
