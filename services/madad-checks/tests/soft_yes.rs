@@ -159,6 +159,18 @@ fn quiet_while_the_checks_do_not_speak() {
     }
 }
 
+/// A line comes from outside, and its words are compared with each other.
+#[test]
+fn a_line_longer_than_anybody_speaks_is_quiet_and_asks_no_model() {
+    let mut checks = asked_for_the_payment();
+    let long = |times: usize| format!("{}the app is 4000 riyals, inshallah.", "and we will see ".repeat(times));
+    for (id, text) in [("them-3", long(400)), ("them-4", "5, ".repeat(101) + "and the app, inshallah.")] {
+        let (step, out) = checks.line(&line(id, 8_000, &text));
+        assert!(step == Step::Quiet && out.is_empty(), "{id}");
+    }
+    assert_eq!(asks(&hear(&mut checks, &line("them-5", 16_000, &long(20)))), ["t-app"], "a long one that somebody can say");
+}
+
 #[test]
 fn it_costs_no_question_to_a_model() {
     let mut checks = asked_for_the_payment();

@@ -55,6 +55,11 @@ impl Sentence {
     }
 }
 
+/// Nobody speaks a longer line, minutes without a pause, or one with more facts. The checks compare the words, the numbers and the
+/// names of a line with each other: without an end one line could hold up every call beside it.
+const MOST_BYTES: usize = 6_000;
+const MOST_FACTS: usize = 100;
+
 const ENDS: [char; 8] = ['.', '!', '?', '؟', '۔', '…', '\n', '\r'];
 const COMMAS: [char; 4] = [',', '،', ';', '؛'];
 
@@ -114,9 +119,10 @@ impl Seen {
         }
     }
 
-    /// Finished, from one of the two sides, and no loudspeaker.
+    /// Finished, from one of the two sides, no loudspeaker, and not longer than anybody speaks.
     pub fn is_spoken(&self) -> bool {
-        matches!(self.line.side, Side::Me | Side::Them) && !self.line.echo && !matches!(self.line.state, State::Moving | State::Unknown)
+        let is_too_long = self.line.shown.text.len() > MOST_BYTES || self.line.facts.len() > MOST_FACTS;
+        !is_too_long && matches!(self.line.side, Side::Me | Side::Them) && !self.line.echo && !matches!(self.line.state, State::Moving | State::Unknown)
     }
 
     /// It may be used: every "not" and every "yes" in it is clear, and of its values at least one. Beside a value in doubt another
@@ -191,17 +197,9 @@ impl Seen {
         self.sentences.iter().find(|sentence| sentence.words.contains(&word))
     }
 
-    /// The words around these ones, up to the next sign on both sides.
-    pub fn part_of(&self, at: &Range<usize>) -> Range<usize> {
-        let is_sign = |word: usize| self.has_sign_before(word, &COMMAS) || self.has_sign_before(word, &ENDS);
-        let start = (0..=at.start).rev().find(|word| *word == 0 || is_sign(*word)).unwrap_or(0);
-        let end = (at.end..self.words.len()).find(|word| is_sign(*word)).unwrap_or(self.words.len());
-        start..end
-    }
-
-    /// Their sentence asks something.
-    pub fn is_in_a_question(&self, words: &Range<usize>) -> bool {
-        self.sentence_of(words.start).is_some_and(|sentence| sentence.has_question_mark() || self.begins_a_question(sentence))
+    /// A sign stands before this word, or nothing does.
+    pub fn begins_a_part(&self, word: usize) -> bool {
+        word == 0 || self.has_sign_before(word, &COMMAS) || self.has_sign_before(word, &ENDS)
     }
 
     /// The signs between two words that follow each other: what stands before word `at`.
@@ -257,21 +255,23 @@ impl Seen {
     /// One of its sentences is a question: three words at least, with a question mark behind them or a question word before them.
     /// "Right?" and "You know?" ask nothing.
     pub fn holds_a_question(&self) -> bool {
-        self.sentences.iter().any(|sentence| sentence.words.len() >= 3 && (sentence.has_question_mark() || self.begins_a_question(sentence)))
+        self.questions().any(|sentence| sentence.words.len() >= 3)
     }
 
-    fn begins_a_question(&self, sentence: &Sentence) -> bool {
-        words::places(&[List::Asks, List::AsksFirst], &self.words, self.lang).any(|at| at.start == sentence.words.start)
+    /// Its sentences with a question mark behind them or a question word before them.
+    pub fn questions(&self) -> impl Iterator<Item = &Sentence> {
+        let mut begins = vec![false; self.words.len()];
+        words::places(&[List::Asks, List::AsksFirst], &self.words, self.lang).for_each(|at| begins[at.start] = true);
+        self.sentences.iter().filter(move |sentence| sentence.has_question_mark() || begins.get(sentence.words.start) == Some(&true))
     }
 
     /// It asks something of its own. "Right?" and "can you do that?" only point back at what was asked before.
     pub fn asks_anew(&self) -> bool {
         const POINTS_BACK: [List; 7] = [List::Tags, List::AsksFor, List::Asks, List::WithYes, List::BesideAYes, List::YesWeak, List::CallsYou];
-        let known: Vec<Range<usize>> = words::places(&POINTS_BACK, &self.words, self.lang).collect();
-        let points: Vec<Range<usize>> = words::places(&POINTS_BACK[..2], &self.words, self.lang).collect();
-        let is_question = |sentence: &&Sentence| sentence.has_question_mark() || self.begins_a_question(sentence);
-        let is_back = |sentence: &Sentence| words::are_all_in(sentence.words.clone(), &known) && points.iter().any(|at| sentence.words.contains(&at.start));
-        self.sentences.iter().filter(is_question).any(|sentence| !is_back(sentence))
+        let known = words::marks(self.words.len(), words::places(&POINTS_BACK, &self.words, self.lang));
+        let points = words::marks(self.words.len(), words::places(&POINTS_BACK[..2], &self.words, self.lang).map(|at| at.start..at.start + 1));
+        let is_back = |sentence: &Sentence| known[sentence.words.clone()].iter().all(|is| *is) && points[sentence.words.clone()].contains(&true);
+        self.questions().any(|sentence| !is_back(sentence))
     }
 
     /// The words behind the last comma of a sentence, when that stands behind word `from`: "you said that, *remember*?"

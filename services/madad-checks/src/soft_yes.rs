@@ -108,22 +108,27 @@ fn soft_words(seen: &Seen) -> Vec<Range<usize>> {
     let found = phrases(seen.lang).find(&seen.words);
     let soft: Vec<Range<usize>> = found.iter().map(|(at, _)| at.clone()).collect();
     let (light, behind) = (light_words(seen, &LIGHT, &soft), light_words(seen, &BEHIND, &soft));
-    let is_alone = |at: &Range<usize>| {
-        let part = seen.part_of(at);
-        words::are_all_in(part.start..at.start, &light) && words::are_all_in(at.end..part.end, &behind)
-    };
+    // From the last sign up to each word, and from each word up to the next sign: nothing but such words.
+    let words = seen.words.len();
+    let (mut up_to, mut from) = (vec![true; words + 1], vec![true; words + 1]);
+    for at in 1..words {
+        up_to[at] = seen.begins_a_part(at) || (up_to[at - 1] && light[at - 1]);
+    }
+    for at in (1..words).rev() {
+        from[at] = seen.begins_a_part(at) || (behind[at] && from[at + 1]);
+    }
     let is_one = |(at, word): &(Range<usize>, Word)| match word {
         Word::GodWilling => true,
-        Word::WeWillSee => is_alone(at),
+        Word::WeWillSee => up_to[at.start] && from[at.end],
         Word::Later => false,
     };
     if found.iter().any(is_one) { soft } else { Vec::new() }
 }
 
-/// The words of these lists, these soft ones, and the weeks and months of the line.
-fn light_words(seen: &Seen, lists: &[List], soft: &[Range<usize>]) -> Vec<Range<usize>> {
+/// Which words of the line belong to these lists, to the soft ones, or to a week or a month.
+fn light_words(seen: &Seen, lists: &[List], soft: &[Range<usize>]) -> Vec<bool> {
     let wide = seen.line.facts.iter().zip(&seen.places).filter(|(fact, _)| is_wide(fact)).map(|(_, place)| place.clone());
-    words::places(lists, &seen.words, seen.lang).chain(wide).chain(soft.iter().cloned()).collect()
+    words::marks(seen.words.len(), words::places(lists, &seen.words, seen.lang).chain(wide).chain(soft.iter().cloned()))
 }
 
 /// It says something else than a kind yes.
@@ -131,8 +136,9 @@ fn is_another_answer(seen: &Seen, soft: &[Range<usize>]) -> bool {
     let is_no = |fact: &Fact| fact.kind == "not" || (fact.kind == "yesno" && fact.value.as_ref().and_then(Value::as_str) == Some("no"));
     // "Maybe" and "later" are words of somebody who hesitates, and still a soft yes.
     let known = light_words(seen, &[List::Maybe], soft);
-    let is_of_weight = |at: Range<usize>| !words::are_all_in(at, &known);
-    seen.line.facts.iter().any(is_no) || words::places(&NO_YES, &seen.words, seen.lang).any(is_of_weight) || soft.iter().any(|at| seen.is_in_a_question(at))
+    let is_of_weight = |at: Range<usize>| known[at].contains(&false);
+    let asked = words::marks(seen.words.len(), seen.questions().map(|sentence| sentence.words.clone()));
+    seen.line.facts.iter().any(is_no) || words::places(&NO_YES, &seen.words, seen.lang).any(is_of_weight) || soft.iter().any(|at| asked[at.start])
 }
 
 /// Somebody speaks about work here: a number, a payment, something sent, a week, or a wish that is asked for.
@@ -179,7 +185,7 @@ impl SoftYes {
         let names_a_topic = !known.named(seen).is_empty();
         let topic = topic_of(known, std::iter::once(seen).chain(before()));
         let is_an_answer = || {
-            let is_light = words::are_all_in(0..seen.words.len(), &light_words(seen, &LIGHT, &soft));
+            let is_light = !light_words(seen, &LIGHT, &soft).contains(&false);
             is_light && (topic.is_some() || before().next().is_none() || before().any(is_about_work))
         };
         if !names_a_topic && !is_an_answer() {

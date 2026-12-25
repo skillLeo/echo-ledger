@@ -248,6 +248,14 @@ pub(crate) fn places<'a>(all: &'a [List], words: &'a [Token], lang: &'a str) -> 
     all.iter().flat_map(move |list| find(*list, words, lang)).map(|(at, _)| at)
 }
 
+/// For each of so many words whether one of the places covers it: for a line of any length, where nothing may compare all of its
+/// words with all of its places.
+pub(crate) fn marks(words: usize, places: impl IntoIterator<Item = Range<usize>>) -> Vec<bool> {
+    let mut marks = vec![false; words];
+    places.into_iter().for_each(|place| marks[place].fill(true));
+    marks
+}
+
 /// Every one of these words belongs to one of the places.
 pub(crate) fn are_all_in(mut words: Range<usize>, places: &[Range<usize>]) -> bool {
     words.all(|word| places.iter().any(|place| place.contains(&word)))

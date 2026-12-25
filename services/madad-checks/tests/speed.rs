@@ -74,3 +74,33 @@ fn a_line_takes_less_than_a_millisecond() {
     println!("{LINES} lines: middle {:?}, slowest {:?}", times[LINES / 2], times[LINES - 1]);
     assert!(times[LINES - 1] < Duration::from_millis(1), "the slowest line took {:?}", times[LINES - 1]);
 }
+
+/// Nobody speaks such lines, but a line comes from outside: words that a check compares with each other, and no end of them.
+/// Three times as long may take three times as long and a little more, never nine or twenty-seven times.
+#[test]
+#[ignore = "a measurement: run it in a release build"]
+fn a_line_without_end_does_not_hold_up_the_relay() {
+    let words = ["we will see ", "inshallah maybe later ", "is it good. ", "yes, okay, inshallah. ", "how much is 5 ", "the website is 4000 riyals, ", "you said the app is included, ", "if "];
+    let mut slow = Vec::new();
+    for word in words {
+        for bytes in [2_000, 6_000, 18_000, 60_000] {
+            let text = format!("{}design", word.repeat(bytes / word.len()));
+            let said = line("them-2", 4_000, &text);
+            let mut checks = talk::open_call();
+            checks.line(&line("me-1", 0, "Can you send the first payment?"));
+            let from = Instant::now();
+            if let (Step::Look(id), _) = checks.line(&said) {
+                checks.no_look(&id);
+            }
+            let took = from.elapsed();
+            println!("{word:?} {bytes} bytes, {} facts: {took:?}", said.facts.len());
+            if took > Duration::from_millis(100) {
+                slow.push(format!("{word:?} {bytes}: {took:?}"));
+            }
+            if took > Duration::from_secs(2) {
+                break;
+            }
+        }
+    }
+    assert!(slow.is_empty(), "{slow:#?}");
+}

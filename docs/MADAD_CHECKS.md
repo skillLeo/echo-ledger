@@ -44,7 +44,7 @@ struct Said { line_id: String, fact_id: Option<String>, side: Side, speaker: Opt
 
 ## 2. Which line matters (step A)
 
-A line counts when it is finished, from `me` or `them`, without `echo`, and all its facts except words and names are `clear`. A fact that becomes clear later brings the line again.
+A line counts when it is finished, from `me` or `them`, without `echo`, not longer than 6,000 bytes or 100 facts (nobody speaks more without a pause), and all its facts except words and names are `clear`. A fact that becomes clear later brings the line again.
 It needs the first look when one of these is true. Everything else is `Quiet`, and most lines stop here:
 
 1. it holds a number: amount, percent, number, duration, date or month;
