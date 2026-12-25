@@ -51,6 +51,7 @@ it('shows what was agreed last and what is open, each with where it was said', f
                 ['end_ms' => 877_500] + $line('first', 876_000, 'me', 'Yes, agreed.', '2026-12-01T15:12:04+03:00'),
             ],
         ],
+        'which' => null,
         'open' => [
             ['what' => 'promise', 'id' => $story['facts']['logo']->id, 'topic' => ['id' => 'logo-payment', 'kind' => 'promise', 'names' => ['en' => 'Logo payment', 'ar' => 'دفعة الشعار', 'ur' => 'لوگو کی ادائیگی']],
                 'by' => 'them', 'due' => '2026-12-27', 'late' => false, 'times' => 2, 'proof' => [
