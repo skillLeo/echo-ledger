@@ -11,7 +11,9 @@ nominal_ms is for engines on this computer only: how fast it is while it is busy
 change the result. jobs: so many processes at a time, for engines that are not on this computer. together: so many questions in one go, for a
 local model that can hear clips side by side; every question but the last then says "more": true, and the answers come in the same order.
 The vendors' engines come from match/engines.json, the one list of them. All but the live one need the drivers' command (services/madad-engines):
-MADAD_CLIP is where it stands. ears.json may add to them: {"mai-2": {"more": ["--region", "eastus"]}}.
+MADAD_CLIP is where it stands. ears.json may add to them, and nothing else: {"mai-2": {"more": ["--region", "eastus"], "company": "Microsoft"}}.
+An entry with a cmd of its own is another engine and takes nothing over from the list. "made-up voices only" stays with an engine whatever stands in
+ears.json: the vendor keeps or learns from what it hears, or the model is a preview, so no real person's voice goes there (layer3.py).
 live: an ear 1 that hears a call as it is spoken; its ms is when a line is final. mixed: it is told when English is mixed in, as "ar-mixed".
 An engine that is not on this computer also needs "company": "Soniox", who gets the sound: layer3.py sends the sound of real people only to
 companies that the call's file names, and an engine that says neither nominal_ms nor company gets none of it.
@@ -59,6 +61,10 @@ class MoneyOver(Exception):
     pass
 
 
+MADE_UP = "made-up voices only"
+ADDS = {"more", "jobs", "company", "about"}        # what ears.json may add to an engine of the list. Never that it runs on this computer
+
+
 def of_vendors() -> dict:
     file, program, out = BENCH / "match/engines.json", os.environ.get("MADAD_CLIP"), {}
     for e in json.loads(file.read_text(encoding="utf-8"))["engines"]:
@@ -68,15 +74,23 @@ def of_vendors() -> dict:
             cmd = [program, "--engine", e["driver"], *(["--model", e["model"]] if "model" in e else [])]
         else:
             continue
-        out[e["name"]] = {"cmd": cmd, "jobs": e.get("at once", 4), "live": "ear 1" in e["jobs"], "mixed": "driver" in e}
+        out[e["name"]] = {"cmd": cmd, "jobs": e.get("at once", 4), "live": "ear 1" in e["jobs"], "mixed": "driver" in e, MADE_UP: bool(e.get(MADE_UP) or e.get("tests only"))}
     return out
 
 
 def known() -> dict:
-    p, out = WORK / "ears.json", {**BUILT_IN, **of_vendors()}
+    p, vendors = WORK / "ears.json", of_vendors()
+    out = {**BUILT_IN, **vendors}
     for name, spec in (json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}).items():
-        out[name] = {**out.get(name, {}), **spec}
-    return {name: {**spec, "cmd": [*spec["cmd"], *spec.get("more", [])]} for name, spec in out.items() if "cmd" in spec}
+        if "cmd" in spec:
+            if name in vendors:
+                sys.exit(f"ears.json: {name} is an engine of match/engines.json. Give yours another name, or add only {', '.join(sorted(ADDS))}")
+            out[name] = spec
+        elif too_much := set(spec) - ADDS:
+            sys.exit(f"ears.json: {name} may only add {', '.join(sorted(ADDS))}, not {', '.join(sorted(too_much))}")
+        elif name in vendors:
+            out[name] = {**vendors[name], **spec, "cmd": [*vendors[name]["cmd"], *spec.get("more", [])]}
+    return out
 
 
 class Purse:

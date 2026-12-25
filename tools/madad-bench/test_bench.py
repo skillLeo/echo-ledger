@@ -176,6 +176,27 @@ class Programs(unittest.TestCase):
         a.talks = []
         self.assertNotIn("--voices", rounds.command(a, Path("x")))
 
+    def test_what_the_list_of_engines_may_be_told(self):
+        """An engine of a vendor must never look like one on this computer: then a real call would go out."""
+        import ears
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(ears, "WORK", Path(d)), mock.patch.dict(os.environ, {"MADAD_CLIP": "/x/madad-clip"}):
+            say = lambda x: (Path(d) / "ears.json").write_text(json.dumps(x))
+            free = ears.known()
+            self.assertEqual((free["soniox-live"]["live"], free["mai-2"]["live"], free["mai-2"]["mixed"]), (True, False, True))
+            self.assertEqual([n for n, s in free.items() if s.get(ears.MADE_UP)], ["mai-2.5", "sada", "munsit", "munsit-en-ar"])
+            self.assertEqual([n for n, s in free.items() if "nominal_ms" in s], ["whisper-large-v3-mlx"])
+            say({"whisper-large-v3-mlx": {"cmd": ["far-away"]}, "mai-2": {"more": ["--region", "eastus"], "company": "Microsoft"}, "sada": {"company": "EchoNova"}, "nobody": {"company": "x"}})
+            got = ears.known()
+            self.assertEqual(got["whisper-large-v3-mlx"], {"cmd": ["far-away"]})                                # another engine takes nothing over
+            self.assertEqual((got["mai-2"]["cmd"][-2:], got["mai-2"]["company"], got["sada"][ears.MADE_UP], "nobody" in got), (["--region", "eastus"], "Microsoft", True, False))
+            for wrong in ({"mai-2": {"nominal_ms": 500}}, {"sada": {ears.MADE_UP: False}}, {"soniox-live": {"cmd": ["x"], "nominal_ms": 500}}):
+                say(wrong)
+                with self.assertRaises(SystemExit):
+                    ears.known()
+        with mock.patch.dict(os.environ):
+            os.environ.pop("MADAD_CLIP", None)
+            self.assertEqual([n for n in ears.of_vendors()], ["soniox-live"])                                    # the others need the drivers' command
+
     def test_only_a_model_on_this_computer_waits_for_its_turn(self):
         import argparse
         import round as rounds
