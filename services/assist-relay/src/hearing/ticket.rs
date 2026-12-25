@@ -238,7 +238,7 @@ impl CallVerifier {
             &claims.dev,
             &claims.jti,
         ];
-        if !ids.into_iter().all(is_good_id) || claims.n == 0 || claims.role.is_some() {
+        if !ids.into_iter().all(|id| is_good_id(id)) || claims.n == 0 || claims.role.is_some() {
             return Err(AuthError::Claims);
         }
         Ok(claims)
@@ -249,7 +249,7 @@ impl CallVerifier {
         let claims: ViewClaims = self.read(ticket, VIEW_AUDIENCE)?;
         check_times(claims.iat, claims.exp, now)?;
         let ids = [&claims.sub, &claims.ws, &claims.sid, &claims.jti];
-        if !ids.into_iter().all(is_good_id) || claims.role != VIEW_ROLE {
+        if !ids.into_iter().all(|id| is_good_id(id)) || claims.role != VIEW_ROLE {
             return Err(AuthError::Claims);
         }
         Ok(claims)
@@ -300,7 +300,7 @@ impl CallVerifier {
 }
 
 /// No `/`: an id of a call can then never change a path it stands in.
-fn is_good_id(id: &String) -> bool {
+fn is_good_id(id: &str) -> bool {
     valid_id(id) && !id.contains('/')
 }
 
