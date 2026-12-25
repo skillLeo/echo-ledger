@@ -370,7 +370,8 @@ impl Keeper {
     }
 
     /// "5000 and 600 dirhams" were two numbers of this line until the late ear heard 5,600: now they are one, on the words of both. Only
-    /// while the pieces are `held`, so nobody has used one. `ids`: the facts that ear 2's answer still has. True when it is done.
+    /// while the pieces are `held`, so nobody has used one. What waits for a quiet check waits as one number too. `ids`: the facts that
+    /// ear 2's answer still has. True when it is done.
     fn heard_as_one(&mut self, i: usize, fact: &Fact, ids: &[String], heard_by: &Option<(u32, Option<Ear2>)>) -> bool {
         let line = &self.lines[i].line;
         let is_of_it = |old: &&Fact| old.id == fact.id || (is_piece(old, fact) && !ids.contains(&old.id));
@@ -380,7 +381,9 @@ impl Keeper {
         }
         let place = fact.in_heard.and_then(|place| in_shown(line, place));
         let whole = place.and_then(|in_shown| mend(Fact { in_shown, ..fact.clone() }, None, line, &line.shown.text, &self.lang_of(line)));
-        let Some(whole) = whole.filter(|whole| whole.state == State::Clear) else { return false };
+        let by_two = |whole: &Fact| whole.ears.unwrap_or(1) >= 2 && matches!(whole.state, State::Clear | State::Held);
+        let Some(whole) = whole.filter(by_two) else { return false };
+        let is_checked_first = whole.state == State::Held || has_bad_sound(line);
         let of_it: Vec<String> = pieces.iter().map(|old| old.id.clone()).collect();
         let id = of_it.iter().find(|id| **id == fact.id).unwrap_or(&of_it[0]).clone();
         let whole = Fact { id, tries: Some(0), ..whole };
@@ -388,7 +391,12 @@ impl Keeper {
         let first = facts.iter().position(|old| of_it.contains(&old.id)).unwrap_or(0);
         facts.retain(|old| !of_it.contains(&old.id));
         facts.insert(first, Fact { state: State::Held, ..whole.clone() });
-        self.change(i, Change { heard_by: heard_by.clone(), ..Change::new(whole, State::Clear, By::Ear2) });
+        let change = Change { heard_by: heard_by.clone(), ..Change::new(whole, State::Clear, By::Ear2) };
+        if !is_checked_first {
+            self.change(i, change);
+        } else if let Some(work) = &mut self.lines[i].work {
+            work.agreed.push(change);
+        }
         true
     }
 
