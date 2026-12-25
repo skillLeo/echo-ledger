@@ -51,7 +51,7 @@ use crate::clip::Clip;
 use crate::engine::{Ask, ClipEngine, Pending};
 use crate::error::EngineError;
 use crate::info::Info;
-use crate::judge::{Choice, Judge, JudgeAsk};
+use crate::judge::{Bill, Choice, Judge, JudgeAsk};
 use crate::language::Language;
 use crate::price::Rate;
 
@@ -122,7 +122,10 @@ struct Try<'a> {
     voter: String,
     /// Its row in the counts; none when there was nobody to ask.
     row: Option<usize>,
-    /// The two readings a judge chooses from.
+    longer: bool,
+    /// What the rules want a judge to choose from; none for an engine.
+    choices: Option<Vec<Option<Value>>>,
+    /// The same as the two readings it was given.
     readings: [Option<Fact>; 2],
     /// What was set aside for it, from the moment its clip left.
     price: Arc<OnceLock<u64>>,
@@ -140,6 +143,8 @@ enum Said {
     Chose(Choice),
     /// No vote, in one word.
     Nothing(&'static str),
+    /// It is off, not ready or busy, and nothing was sent: that was no listen.
+    NotSent(&'static str),
 }
 
 impl Reply {
@@ -171,6 +176,8 @@ struct Round<'a> {
     sent: bool,
     /// A clip has not left, because its price did not fit.
     refused: bool,
+    /// The engines and judges that sent nothing ([`Said::NotSent`]). They are not asked again, and are no tries.
+    closed: Vec<&'static str>,
 }
 
 impl<'a> Round<'a> {
@@ -206,6 +213,7 @@ impl<'a> Round<'a> {
             listens: Vec::new(),
             sent: false,
             refused: false,
+            closed: Vec::new(),
         };
         round.plan();
         round
@@ -291,7 +299,7 @@ impl<'a> Round<'a> {
 
     /// The listens that were started.
     fn tries(&self) -> u32 {
-        u32::try_from(self.listens.len()).unwrap_or(u32::MAX)
+        u32::try_from(self.listens.len().saturating_sub(self.closed.len())).unwrap_or(u32::MAX)
     }
 
     /// Does what the rules ask for.
@@ -334,9 +342,13 @@ impl<'a> Round<'a> {
             },
             choices => (voter, choices),
         };
+        self.ask(voter, longer, choices);
+    }
+
+    fn ask(&mut self, voter: String, longer: bool, choices: Option<Vec<Option<Value>>>) {
         let price = Arc::new(OnceLock::new());
         let mut readings = [None, None];
-        let asked = match choices {
+        let asked = match &choices {
             None => self.engines.iter().find(|(name, _)| *name == voter).map(|(_, engine)| {
                 (engine.info().id, ask_engine(Arc::clone(engine), self.place, self.call, longer, Arc::clone(&price)))
             }),
@@ -357,18 +369,47 @@ impl<'a> Round<'a> {
             }
             None => (None, Box::pin(std::future::ready(Reply::nothing("nobody"))) as Pending<'a, Reply>),
         };
-        self.running.push(Try { voter, row, readings, price, reply });
+        self.running.push(Try { voter, row, longer, choices, readings, price, reply });
+    }
+
+    /// The next one takes the place of an engine or a judge that sent nothing. False when there is no other.
+    fn ask_another(&mut self, closed: &str, longer: bool, choices: Option<Vec<Option<Value>>>) -> bool {
+        let voter = if choices.is_some() {
+            if self.judge().is_none() {
+                return false;
+            }
+            JUDGE.to_owned()
+        } else {
+            let Some(other) = self.other_engine() else {
+                return false;
+            };
+            let voter = other.info().family.to_owned();
+            self.engines.push((voter.clone(), other));
+            self.doubt.waiting.remove(closed);
+            self.doubt.waiting.insert(voter.clone());
+            voter
+        };
+        self.ask(voter, longer, choices);
+        true
     }
 
     /// The first judge in the order whose family has not listened yet; else the first one.
     fn judge(&self) -> Option<Arc<dyn Judge>> {
-        let able = || self.again.judges.iter().filter(|judge| self.hears(judge.info()));
+        let able = || self.again.judges.iter().filter(|judge| self.hears(judge.info()) && !self.closed.contains(&judge.info().id));
         able().find(|judge| !self.listened(judge.info().family)).or_else(|| able().next()).cloned()
     }
 
     /// An answer is there: a vote or none, then the rules say what comes next.
     fn hear(&mut self, at: usize, reply: Reply, now: i64) -> Vec<Action> {
-        let Try { voter, row, readings, price, .. } = self.running.remove(at);
+        let Try { voter, row, longer, choices, readings, price, .. } = self.running.remove(at);
+        if let (Said::NotSent(why), Some(id)) = (&reply.said, row.and_then(|row| self.listens.get(row)).map(|listen| listen.engine)) {
+            self.count(row, now, 0, why);
+            self.closed.push(id);
+            if self.ask_another(&voter, longer, choices) {
+                return Vec::new();
+            }
+            return self.doubt.heard(&voter, None, now, false);
+        }
         self.sent |= price.get().is_some();
         self.refused |= matches!(reply.said, Said::Nothing("no_money" | "no_price"));
         let [one, two] = readings;
@@ -379,7 +420,7 @@ impl<'a> Round<'a> {
             // Counted, so that we see how often it was right, but never a vote.
             Said::Chose(Choice::Other(_)) => Err("other"),
             Said::Chose(Choice::CannotTell) => Err("cannot_tell"),
-            Said::Nothing(why) => Err(why),
+            Said::Nothing(why) | Said::NotSent(why) => Err(why),
         };
         let mut answer = "vote";
         let mut value = None;
@@ -520,7 +561,7 @@ fn ask_engine<'a>(engine: Arc<dyn ClipEngine>, place: &'a Place, call: InCall<'a
         let highest = engine.info().price.sound_cost(clip.ms(), names.len());
         let ask = Ask::new(&place.language, names).with_english(place.english_inside);
         let asked = async {
-            let heard = engine.hear(&clip, &ask).await?;
+            let heard = engine.hear(&clip, &ask).await.map_err(|error| (error, engine_bill(error)))?;
             Ok((Said::Words(heard.text), heard.cost_micro_usd))
         };
         paid(call.limit, highest, &price, asked).await
@@ -544,7 +585,7 @@ fn ask_judge<'a>(
         let highest = judge_price(judge.info(), &clip, sentence.len() + a.len() + b.len());
         let ask = JudgeAsk { language: &place.language, sentence: &sentence, a: &a, b: &b };
         let asked = async {
-            let verdict = judge.decide(&clip, &ask).await?;
+            let verdict = judge.decide_with_bill(&clip, &ask).await.map_err(|none| (none.error, none.bill))?;
             Ok((Said::Chose(verdict.choice), verdict.cost_micro_usd))
         };
         paid(call.limit, highest, &price, asked).await
@@ -566,7 +607,7 @@ async fn paid(
     limit: &Limit,
     highest: u64,
     price: &OnceLock<u64>,
-    asked: impl Future<Output = Result<(Said, u64), EngineError>>,
+    asked: impl Future<Output = Result<(Said, u64), (EngineError, Bill)>>,
 ) -> Reply {
     if highest == 0 {
         return Reply::nothing("no_price");
@@ -578,14 +619,20 @@ async fn paid(
     let _ = price.set(highest);
     let (said, micro_usd) = match asked.await {
         Ok(answer) => answer,
-        Err(error) => (Said::Nothing(error.name()), if is_free(error) { 0 } else { highest }),
+        Err((error, Bill::Nothing)) => (Said::NotSent(error.name()), 0),
+        // Something has left. No bill came, so the highest price stays, whatever the vendor said.
+        Err((error, Bill::AtLeast(known))) => (Said::Nothing(error.name()), highest.max(known)),
     };
     held.settle(micro_usd);
     Reply { said, micro_usd }
 }
 
-/// Nothing was sent, or the vendor refused to work. Every other failure may still be on the bill.
-fn is_free(error: EngineError) -> bool {
-    use EngineError::{Auth, BadAsk, NotBuilt, Off, RateLimited, TooShort, Unsupported};
-    matches!(error, Off | NotBuilt | Unsupported | BadAsk | TooShort | Auth | RateLimited { .. })
+/// What an engine's error says about the bill. `RateLimited` and `Auth` come from our own checks or from the vendor, and
+/// nobody can tell which: they count as sent.
+fn engine_bill(error: EngineError) -> Bill {
+    use EngineError::{BadAsk, NotBuilt, NotForCustomers, NotOptedOut, Off, TooShort, Unsupported};
+    match error {
+        Off | NotBuilt | NotOptedOut | NotForCustomers | Unsupported | BadAsk | TooShort => Bill::Nothing,
+        _ => Bill::AtLeast(0),
+    }
 }

@@ -20,6 +20,7 @@ use madad_engines::again::{
 };
 use madad_engines::engine::Pending;
 use madad_engines::info::Info;
+use madad_engines::judge::{Bill, NoVerdict};
 use madad_engines::price::{Price, Rate};
 use madad_engines::testing::{PretendVendor, Reply};
 use madad_engines::{Ask, Choice, Clip, ClipEngine, EngineError, Heard, Judge, JudgeAsk, Verdict, registry};
@@ -229,6 +230,7 @@ impl Judge for Pretend {
         Box::pin(async move {
             // Every field by its name: a new one, for example for the file's price, would not compile here.
             let JudgeAsk { language: _, sentence, a, b } = *ask;
+            assert!(sentence.chars().count() <= 400 && a.chars().count() <= 80 && b.chars().count() <= 80, "a judge refuses more");
             let texts = [sentence, a, b].map(str::to_owned).to_vec();
             let asked = Asked { at: self.clock.now_ms(), clip_ms: clip.ms(), texts, names: 0 };
             let choice = match self.next(asked).await {
@@ -238,6 +240,12 @@ impl Judge for Pretend {
             };
             Ok(Verdict { judge: self.info.id, model: "pretend", choice, ms: 0, cost_micro_usd: 900 })
         })
+    }
+
+    /// Off is the one failure here that comes before anything is sent.
+    fn decide_with_bill<'a>(&'a self, clip: &'a Clip, ask: &'a JudgeAsk<'a>) -> Pending<'a, Result<Verdict, NoVerdict>> {
+        let bill = |error| if error == EngineError::Off { Bill::Nothing } else { Bill::AtLeast(0) };
+        Box::pin(async move { self.decide(clip, ask).await.map_err(|error| NoVerdict { error, bill: bill(error) }) })
     }
 
     fn set_enabled(&self, _: bool) {}
@@ -776,12 +784,19 @@ fn random_runs(seed: u64, runs: usize) {
         assert!(told.iter().all(|(at, tries)| *at <= done.counts.ms && *tries <= 3), "{id}");
         // At most three listens, every engine at most once, and never two of one family.
         let asked: Vec<&Arc<Pretend>> = bench.engines.iter().chain(&bench.judges).filter(|engine| !engine.asked().is_empty()).collect();
-        assert!(asked.len() <= 3 && done.counts.listens.len() <= 3, "{id}");
+        // One that is off has not listened.
+        let off = done.counts.listens.iter().filter(|listen| listen.answer == "off").count();
+        assert!(asked.len() <= 3 + off && done.counts.listens.len() <= 3 + off && done.counts.tries <= 3, "{id}");
+        assert_eq!(done.counts.tries as usize, done.counts.listens.len() - off, "{id}");
         assert!(asked.iter().all(|engine| engine.asked().len() == 1), "{id}: asked twice");
         let families: HashSet<&str> = bench.engines.iter().filter(|engine| !engine.asked().is_empty()).map(|engine| engine.info.family).collect();
         assert_eq!(families.len(), bench.engines.iter().filter(|engine| !engine.asked().is_empty()).count(), "{id}: one family twice");
         // The money is right and never over the limit.
         assert_eq!(bench.limit.micro_usd(), done.counts.micro_usd, "{id}");
+        for listen in &done.counts.listens {
+            let free = matches!(listen.answer, "off" | "no_money" | "gone");
+            assert!(free == (listen.micro_usd == 0) || listen.answer == "late", "{id}: {listen:?}");
+        }
         assert_eq!(bench.limit.loops(), 0, "{id}");
 
         // Who really heard what until the end, from the script alone. The newest answer of a family counts.
@@ -879,6 +894,19 @@ fn the_clips_and_the_judge_get_what_they_need_and_nothing_else() {
     // 2 against 2, so both readings stay.
     assert_eq!((done.news.state, done.news.question.unwrap().text.as_str()), (State::Ask, "7,000 riyals or 9,000 riyals?"));
     assert_eq!(done.news.readings.iter().map(|reading| reading.ears).collect::<Vec<_>>(), [2, 2]);
+}
+
+#[test]
+fn a_judge_reads_only_the_words_around_the_place() {
+    let around = "we spoke about the new office and the garden ".repeat(9);
+    let line = |price: &str| format!("{around}the price is {price} riyals {around}");
+    let bench = Bench::new().judge("gemini-3.8-flash", [(900, words("9,000"))]);
+    let (done, _) = bench.listen(&place("en", &line("7,000"), &line("9,000")));
+    assert_eq!(answers(&done), [("gemini-3.8-flash", "vote")]);
+    let sentence = &bench.asked("gemini-3.8-flash")[0].texts[0];
+    let (before, after) = sentence.split_once("the price is ___ ").unwrap();
+    assert!(sentence.chars().count() > 300 && around.ends_with(before) && around.starts_with(after), "the words around it: {sentence}");
+    assert!([before, after].iter().all(|side| side.split_whitespace().all(|word| around.split_whitespace().any(|known| known == word))), "whole words");
 }
 
 #[test]
@@ -1060,6 +1088,31 @@ fn a_thousand_places_and_three_calls_never_cost_more_than_the_limits() {
     assert!(too_many >= 30, "60 at the same time, and 90 wanted to");
     assert!(no_money > 100 && asked > 10 && everything.micro_usd() > whole / 2);
     assert_eq!(everything.micro_usd(), calls.iter().map(Limit::micro_usd).sum::<u64>());
+}
+
+#[test]
+fn what_is_off_is_no_try_and_the_next_one_takes_its_place() {
+    let off = || [(0, Says::Fails(EngineError::Off))];
+    let place = Place { sounds_alike: true, ..place("en", SEVEN, NINE) };
+    // The engine of ear 2 is off, and the first judge too: still three listens, and the clip keeps its length.
+    let bench = Bench::new()
+        .engine("mai-2.5", off())
+        .engine("gpt-transcribe", [(500, words(NINE))])
+        .engine("scribe-v3", [(400, words(SEVEN))])
+        .judge("gemini-3.8-flash", off())
+        .judge("gpt-6.3-astra", [(300, words("9,000"))]);
+    let (done, told) = bench.listen(&place);
+    let mut all = answers(&done);
+    all.sort_unstable();
+    assert_eq!(all, [("gemini-3.8-flash", "off"), ("gpt-6.3-astra", "vote"), ("gpt-transcribe", "vote"), ("mai-2.5", "off"), ("scribe-v3", "vote")]);
+    assert_eq!((done.news.state, done.news.tries, done.counts.tries), (State::Ask, 3, 3), "3 against 2, and they sound alike");
+    assert!(told.iter().all(|(_, checking)| checking.tries <= 3));
+    assert_eq!((bench.asked("scribe-v3")[0].clip_ms, bench.asked("gpt-6.3-astra")[0].clip_ms), (5_600, 5_600));
+    assert_eq!(bench.asked("gpt-transcribe")[0].clip_ms, 2_600);
+    // Nobody else is there: no try, no money, and the question.
+    let bench = Bench::new().engine("mai-2.5", off()).judge("gemini-3.8-flash", off());
+    let done = bench.listen(&place).0;
+    assert_eq!((done.news.state, done.news.tries, done.counts.micro_usd, done.counts.ms), (State::Ask, 0, 0, 0));
 }
 
 #[test]
@@ -1280,11 +1333,53 @@ async fn the_same_loop_with_a_real_driver_over_http() {
     assert_eq!(done.counts.micro_usd, info("assemblyai-sync").price.sound_cost(5_600, 1));
     assert_eq!(vendor.requests().len(), 1);
 
-    // Too many requests, and an answer that is no JSON: both readings and the question.
-    for (reply, why) in [(Reply::status(429), "rate_limited"), (Reply::json("{\"text\": \"The"), "bad_answer")] {
+    // An answer that is no JSON, and too many requests: both readings and the question. After that the engine is left alone.
+    let broken = Reply::json("{\"text\": \"The");
+    for (reply, why, requests) in [(broken, "bad_answer", 2), (Reply::status(429), "rate_limited", 3), (assembly(SEVEN), "rate_limited", 3)] {
         vendor.on(ROUTE, reply);
         let done = again.listen(&place, &call, &mut |_| {}).await;
-        assert_eq!((done.news.state, answers(&done)[0].1), (State::Ask, why));
+        assert_eq!((done.news.state, answers(&done)[0].1, vendor.requests().len()), (State::Ask, why, requests));
+    }
+}
+
+/// The highest price of one question to this judge, as it is set aside before the clip leaves.
+fn highest_price(judge: &str, clip_ms: u64, texts: [&str; 3]) -> u64 {
+    let price = info(judge).price;
+    let Rate::Tokens { sound_per_second, .. } = price.rate else { panic!("a judge has a price for tokens") };
+    let input = (clip_ms * sound_per_second).div_ceil(1000) + 1_000 + texts.map(str::len).iter().sum::<usize>() as u64;
+    2 * price.token_cost(input, 2_000)
+}
+
+#[tokio::test]
+async fn a_judge_that_answers_one_question_and_refuses_the_other_counts_at_its_full_price() {
+    const ROUTE: &str = "POST /v1beta/models/gemini-3.8-flash:generateContent";
+    let text = r#"{"answer": "A", "words": "seven"}"#;
+    let good = serde_json::json!({
+        "candidates": [{ "content": { "parts": [{ "text": text }], "role": "model" }, "finishReason": "STOP" }],
+        "usageMetadata": { "promptTokenCount": 230, "candidatesTokenCount": 18, "thoughtsTokenCount": 96 }
+    });
+    let good = || Reply::json(&good.to_string());
+    let full = highest_price("gemini-3.8-flash", 5_600, ["The price is ___ for the whole order", "7,000 riyals", "9,000 riyals"]);
+    let (sound, place) = (Sound::default(), place("en", SEVEN, NINE));
+    for (status, why) in [(429, "rate_limited"), (401, "auth")] {
+        for good_first in [true, false] {
+            let vendor = PretendVendor::start().await;
+            let late = Duration::from_millis(400);
+            let replies = if good_first { [good(), Reply::status(status).after(late)] } else { [Reply::status(status), good().after(late)] };
+            replies.into_iter().for_each(|reply| vendor.on(ROUTE, reply));
+            let again = Again::new(Vec::new(), vec![vendor.judge("gemini-3.8-flash")]);
+            let limit = Limit::new(PLENTY);
+            let call = InCall { clips: &sound, names: &[], limit: &limit };
+            let done = again.listen(&place, &call, &mut |_| {}).await;
+            assert_eq!((done.news.state, answers(&done)), (State::Ask, vec![("gemini-3.8-flash", why)]));
+            assert_eq!((done.counts.micro_usd, limit.micro_usd(), vendor.requests().len()), (full, full, 2), "{status}: something has left");
+            // After a 429 the judge is left alone. The error is the same, but nothing was sent, so nothing is on the bill.
+            if status == 429 {
+                let done = again.listen(&place, &call, &mut |_| {}).await;
+                assert_eq!((answers(&done)[0].1, done.counts.micro_usd, done.news.tries), (why, 0, 0));
+                assert_eq!((limit.micro_usd(), vendor.requests().len()), (full, 2));
+            }
+        }
     }
 }
 

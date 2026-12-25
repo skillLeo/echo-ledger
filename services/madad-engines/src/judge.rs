@@ -7,7 +7,7 @@
 
 use std::fmt;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use madad_core::text::tokens;
@@ -20,7 +20,7 @@ use crate::error::EngineError;
 use crate::info::{Info, Settings};
 use crate::language::Language;
 use crate::price::Rate;
-use crate::quota::Gate;
+use crate::quota::{Gate, Pass};
 
 /// Marks the place of the doubt in the sentence.
 pub const GAP: &str = "___";
@@ -89,11 +89,34 @@ pub struct Verdict {
     pub cost_micro_usd: u64,
 }
 
+/// What a call without a result may still cost.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Bill {
+    /// It failed before anything was sent.
+    Nothing,
+    /// A request has left. Nobody knows what the company takes for it, also when it only said no (401, 429). This much is
+    /// known, from the answers that did come, in millionths of a US dollar.
+    AtLeast(u64),
+}
+
+/// A question without a verdict.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NoVerdict {
+    pub error: EngineError,
+    pub bill: Bill,
+}
+
 /// A judge, ready to be asked.
 pub trait Judge: Send + Sync + fmt::Debug {
     fn info(&self) -> &'static Info;
 
     fn decide<'a>(&'a self, clip: &'a Clip, ask: &'a JudgeAsk<'a>) -> Pending<'a, Result<Verdict, EngineError>>;
+
+    /// The same for a caller with a limit on the money: also says what a question without a verdict may cost. A judge that
+    /// cannot tell has sent something.
+    fn decide_with_bill<'a>(&'a self, clip: &'a Clip, ask: &'a JudgeAsk<'a>) -> Pending<'a, Result<Verdict, NoVerdict>> {
+        Box::pin(async move { self.decide(clip, ask).await.map_err(|error| NoVerdict { error, bill: Bill::AtLeast(0) }) })
+    }
 
     /// The off switch, as for an engine.
     fn set_enabled(&self, enabled: bool);
@@ -196,6 +219,15 @@ fn together(first: Choice, second: Choice, language: &str) -> Choice {
     }
 }
 
+/// A question that may leave: everything about it is checked, and it has its place among the open ones.
+struct Ready<'a> {
+    driver: &'a dyn JudgeDriver,
+    language: Language,
+    /// The same question twice, with the readings changed.
+    questions: [Question; 2],
+    _pass: Pass,
+}
+
 /// The checks around every judge, and the two questions.
 pub(crate) struct Bench {
     info: &'static Info,
@@ -232,7 +264,8 @@ impl Bench {
         Bench { info, model, driver, has_key, enabled, time_limit, gate: Gate::new(&info.quota, settings.relays, 2) }
     }
 
-    async fn checked(&self, clip: &Clip, ask: &JudgeAsk<'_>) -> Result<Verdict, EngineError> {
+    /// Every check that comes before the first request.
+    fn ready(&self, clip: &Clip, ask: &JudgeAsk<'_>) -> Result<Ready<'_>, EngineError> {
         let driver = self.driver.as_ref().map_err(|closed| *closed)?;
         if !self.enabled.load(Ordering::Relaxed) {
             return Err(EngineError::Off);
@@ -257,23 +290,34 @@ impl Bench {
         if clip.ms() > self.info.max_ms {
             return Err(EngineError::TooLarge);
         }
-        let _pass = self.gate.enter()?;
+        let question = |a: &str, b: &str| Question { clip: clip.clone(), instruction: instruction(name, &sentence, a, b) };
+        let questions = [question(&a, &b), question(&b, &a)];
+        Ok(Ready { driver: driver.as_ref(), language, questions, _pass: self.gate.enter()? })
+    }
+
+    async fn checked(&self, clip: &Clip, ask: &JudgeAsk<'_>) -> Result<Verdict, NoVerdict> {
+        let ready = self.ready(clip, ask).map_err(|error| NoVerdict { error, bill: Bill::Nothing })?;
+        let Ready { driver, language, questions: [one, two], _pass } = ready;
 
         let started = Instant::now();
-        let question = |a: &str, b: &str| Question { clip: clip.clone(), instruction: instruction(name, &sentence, a, b) };
+        // What the answers that came have cost, also when the other one failed.
+        let cost = AtomicU64::new(0);
+        let answer = |question: Question| async {
+            let reply = driver.answer(question).await?;
+            let input = reply.input_tokens.unwrap_or_else(|| self.usual_input_tokens(clip));
+            cost.fetch_add(self.info.price.token_cost(input, reply.output_tokens.unwrap_or(USUAL_OUTPUT_TOKENS)), Ordering::Relaxed);
+            Ok(reply)
+        };
         // One failed answer is no vote already: then the other one is not waited for.
-        let both = async { tokio::try_join!(driver.answer(question(&a, &b)), driver.answer(question(&b, &a))) };
+        let both = async { tokio::try_join!(answer(one), answer(two)) };
         let both = tokio::time::timeout(self.time_limit, both).await.unwrap_or(Err(EngineError::Timeout));
         self.gate.watch(&both);
-        let (first, second) = both?;
-        let cost = |reply: &JudgeReply| {
-            let input = reply.input_tokens.unwrap_or_else(|| self.usual_input_tokens(clip));
-            self.info.price.token_cost(input, reply.output_tokens.unwrap_or(USUAL_OUTPUT_TOKENS))
-        };
+        let cost_micro_usd = cost.load(Ordering::Relaxed);
+        let (first, second) = both.map_err(|error| NoVerdict { error, bill: Bill::AtLeast(cost_micro_usd) })?;
         Ok(Verdict {
             judge: self.info.id,
             model: self.model,
-            cost_micro_usd: cost(&first).saturating_add(cost(&second)),
+            cost_micro_usd,
             choice: together(read(&first.text, false), read(&second.text, true), &language.code),
             ms: elapsed_ms(started),
         })
@@ -298,10 +342,14 @@ impl Judge for Bench {
     }
 
     fn decide<'a>(&'a self, clip: &'a Clip, ask: &'a JudgeAsk<'a>) -> Pending<'a, Result<Verdict, EngineError>> {
+        Box::pin(async move { self.decide_with_bill(clip, ask).await.map_err(|none| none.error) })
+    }
+
+    fn decide_with_bill<'a>(&'a self, clip: &'a Clip, ask: &'a JudgeAsk<'a>) -> Pending<'a, Result<Verdict, NoVerdict>> {
         Box::pin(async move {
             let started = Instant::now();
             let result = self.checked(clip, ask).await;
-            let status = result.as_ref().map_or_else(|error| error.name(), |_| "ok");
+            let status = result.as_ref().map_or_else(|none| none.error.name(), |_| "ok");
             tracing::debug!(event = "judge_asked", engine = self.info.id, status, ms = elapsed_ms(started));
             result
         })

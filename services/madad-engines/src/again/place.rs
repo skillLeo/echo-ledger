@@ -334,6 +334,9 @@ fn span(line: &[Token], fact: &Fact) -> Option<Range<usize>> {
     (start < end).then_some(start..end)
 }
 
+/// So many letters of the line go to a judge on each side of the place, in whole words. It refuses a long sentence.
+const AROUND: usize = 180;
+
 /// The two readings for a judge or for the question, and the ear's sentence with a gap where they stand.
 pub(super) struct Choices {
     pub(super) sentence: String,
@@ -364,7 +367,9 @@ pub(super) fn choices(place: &Place, one: Option<&Fact>, two: Option<&Fact>) -> 
     };
     let chars: Vec<char> = ear.text.chars().collect();
     let (start, end) = (line.get(own.start)?.start, line.get(own.end - 1)?.end);
-    let sentence = format!("{}{GAP}{}", slice(&chars, 0, start), slice(&chars, end, chars.len()));
+    let from = if start <= AROUND { 0 } else { line.iter().map(|word| word.start).find(|from| from + AROUND >= start)? };
+    let to = if chars.len() <= end + AROUND { chars.len() } else { line.iter().rev().map(|word| word.end).find(|to| *to <= end + AROUND)? };
+    let sentence = format!("{}{GAP}{}", slice(&chars, from, start), slice(&chars, end, to));
     let (a, b) = (write(one), write(two));
     (a != b && !a.is_empty() && !b.is_empty()).then_some(Choices { sentence, a, b })
 }

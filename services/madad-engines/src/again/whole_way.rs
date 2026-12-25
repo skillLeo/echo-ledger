@@ -64,7 +64,8 @@ fn place() -> Place {
 async fn against_the_program_that_plays_the_vendors() {
     println!("{ANSWERS}");
     let port: u16 = std::env::var(TEST_PORT).unwrap().parse().unwrap();
-    let (key, settings, host) = (Key::new("test-key-aaaaaaaaaaaa"), Settings::on(), Host::ThisMachine(port));
+    let settings = Settings { opted_out: true, ..Settings::on() };
+    let (key, host) = (Key::new("test-key-aaaaaaaaaaaa"), Host::ThisMachine(port));
     let built: Vec<Arc<dyn ClipEngine>> = registry::ALL
         .iter()
         .filter(|info| info.is_built())
@@ -75,9 +76,12 @@ async fn against_the_program_that_plays_the_vendors() {
     let again = Again::new(built, vec![judge]);
     let limit = Limit::new(Highest { loops: 4, micro_usd: 1_000_000 });
     let names = ["Falcon Trading".to_owned()];
-    for (tape, state) in [(1, State::Clear), (2, State::Ask)] {
+    let mut ends = Vec::new();
+    for tape in [1, 2] {
         let done = again.listen(&place(), &InCall { clips: &Tape(tape), names: &names, limit: &limit }, &mut |_| {}).await;
         println!("{} {}", tape, serde_json::to_string(&done.counts).unwrap());
-        assert_eq!(done.news.state, state, "tape {tape}: {done:?}");
+        ends.push(done.news.state);
     }
+    // With an engine broken by `--fail`, read the rows above: then the first tape may end as a question too.
+    assert_eq!(ends, [State::Clear, State::Ask]);
 }
