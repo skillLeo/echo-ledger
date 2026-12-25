@@ -27,6 +27,8 @@ export interface CheckCardViewProps extends Around {
     choices?: ReactNode;
     /** At the end of a proof, by its place in the card's list. */
     proof?: (n: number) => ReactNode;
+    /** Check 4: a day of the week was chosen. A day that is off cannot be. */
+    day?: (date: string) => void;
   };
 }
 
@@ -67,7 +69,7 @@ export function CheckCardView({ card, lang, digits, row = false, deal, actions, 
             {sentence && <Said className="mdc-sentence" as="p" text={sentence} lang={lang} digits={digits} />}
             {note && <Said className="mdc-note" as="p" text={note} lang={lang} digits={digits} />}
             {card.check === 7 && actions?.choices}
-            {card.check === 4 && <Week days={card.vars.days} asked={card.vars.date} better={card.vars.better} lang={lang} digits={digits} />}
+            {card.check === 4 && <Week days={card.vars.days} asked={card.vars.date} better={card.vars.better} lang={lang} digits={digits} onDay={actions?.day} />}
             {card.check === 8 && card.vars.clock && <Clocks label={saidBy(card.why.line_id, lang, name)} said={card.vars.said} clock={card.vars.clock} lang={lang} digits={digits} />}
             {card.check === 9 && deal}
             <Proofs proofs={card.proof} lang={lang} digits={digits} action={actions?.proof} />
@@ -91,7 +93,7 @@ function Value({ side: { label, value, words, under }, lang, digits, now }: { si
 type DayOff = Extract<CheckCard, { check: 4 }>["vars"];
 
 /** The seven days around the day: which are off, and which one is better. */
-function Week({ days, asked, better, lang, digits }: { days: DayOff["days"]; asked: string; better?: string; lang: WindowLang; digits?: Digits }) {
+function Week({ days, asked, better, lang, digits, onDay }: { days: DayOff["days"]; asked: string; better?: string; lang: WindowLang; digits?: Digits; onDay?: (date: string) => void }) {
   if (!days?.length) return null;
   return (
     <ol className="mdc-week">
@@ -99,12 +101,18 @@ function Week({ days, asked, better, lang, digits }: { days: DayOff["days"]; ask
         const [name, number] = (dayText(date, lang, { short: true }) ?? "").split(" ");
         if (!number) return null;
         const good = !off && date === better;
-        return (
-          <li key={date} className="mdc-day" data-off={off ? "" : undefined} data-good={good ? "" : undefined} data-asked={date === asked ? "" : undefined}>
+        const says = (
+          <>
             <Said className="mdc-small" text={name} lang={lang} />
             <Said className="mdc-day-number" text={number} lang={lang} digits={digits} />
             {/* Its row stays when there is nothing to say, so the numbers stand on one line. */}
             <Said className="mdc-small" text={off ? word("card.isOff", lang) : good ? word("card.isGood", lang) : "\u00A0"} lang={lang} />
+          </>
+        );
+        const look = { className: "mdc-day", "data-off": off ? "" : undefined, "data-good": good ? "" : undefined, "data-asked": date === asked ? "" : undefined };
+        return (
+          <li key={date}>
+            {onDay && !off ? <button type="button" {...look} aria-pressed={good} aria-label={word("card.pickDay", lang, { day: dayText(date, lang) ?? "" })} onClick={() => onDay(date)}>{says}</button> : <div {...look}>{says}</div>}
           </li>
         );
       })}

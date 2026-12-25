@@ -24,12 +24,16 @@ const TITLES: Record<string, WordKey> = {
 };
 const DAYS: readonly CardValue["kind"][] = ["date", "weekday", "day", "month"];
 
+/** Contract 1.3.0: a holiday that the moon decides (Eid) is only expected. It is never written as a fact. */
+const isExpected = (card: AnyCard) => card.check === 4 && card.vars !== undefined && (card.vars as { expected?: boolean }).expected === true;
+
 /** The name of the title in call.json, the same on the computer, the phone and the web. `undefined`: a check of a newer version. */
 export function titleKeyOf(card: AnyCard): WordKey | undefined {
   if (!Object.hasOwn(TITLES, card.title_key)) return undefined;
   // "This is against your rule" tells whoever reads it that there is a rule, and that this breaks it.
   if (card.check === 6 && isHidden(card)) return "card.checkRule";
   if (card.check === 1 && card.vars && card.title_key === "check.deal_changed" && DAYS.includes(card.vars.now.kind)) return "card.dayChanged";
+  if (isExpected(card)) return "card.dayOffExpected";
   return TITLES[card.title_key];
 }
 
@@ -91,6 +95,7 @@ export function sentenceOf(card: AnyCard, lang: WindowLang, { name, readings = [
       const { date, country: code, reason, holiday } = card.vars;
       const [day, country] = [dayText(date, lang), countryText(code, lang)];
       if (reason === "weekend") return filled("card.weekend", lang, { day, country });
+      if (isExpected(card)) return filled("card.holidayExpected", lang, { day, country, holiday: named(holiday, lang) });
       return filled("card.holidayNamed", lang, { day, country, holiday: named(holiday, lang) }) ?? filled("card.holiday", lang, { day, country });
     }
     case 5: {
