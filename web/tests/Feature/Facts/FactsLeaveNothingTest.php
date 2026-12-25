@@ -2,6 +2,10 @@
 
 declare(strict_types=1);
 
+use App\Enums\WorkspaceRole;
+use App\Models\ClientAgreement;
+use App\Models\ClientAgreementLink;
+use App\Models\User;
 use App\Models\Workspace;
 use App\Services\Accounts\AccountEraser;
 use App\Services\Deletions\DeletionLine;
@@ -10,6 +14,7 @@ use App\Services\Madad\AgreementLinks;
 use App\Services\Madad\ProjectFacts;
 use App\Services\Projects\ProjectTree;
 use App\Services\Workspaces\WorkspaceEraser;
+use App\Services\Workspaces\Workspaces;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Tests\Feature\Deletions\Support\SiteBackup;
@@ -194,3 +199,55 @@ it('leaves nothing deleted before a restore that came back with it: a project, o
     expect($kinds)->toContain('project', 'own_rule', 'agreement_link')->not->toContain(null)
         ->and($list)->toContain($x['client']->id)->not->toContain('MARK')->not->toContain($x['client']->name);
 });
+
+it('opens no link again after a restore of somebody who handed their workspace to one who came later, and left', function () {
+    Fx::fakeRecordingsDisk();
+    $z = factsTwoOfEverything()['B2X'];
+    $team = Workspace::query()->findOrFail($z['client']->workspace_id);
+    $agreement = factsAgreement($z, ['status' => 'sent', 'sent_at' => now(), 'shown' => ['en' => ['from' => 'Khalid', 'when' => 'Tuesday', 'points' => [['Hosting', '900 SAR']]]]]);
+    $link = app(AgreementLinks::class)->make($agreement->id, $z['client']->id, $team->id, (int) $z['user']->id)['link'];
+    $backup = SiteBackup::make();
+
+    $this->travel(3)->hours();
+    $later = User::factory()->create();
+    $team->members()->attach($later->id, ['role' => WorkspaceRole::Member->value]);
+    app(Workspaces::class)->transfer($team, $z['user']->fresh(), $later);
+    app(Workspaces::class)->leave($team->fresh(), $z['user']->fresh());
+    expect($link->fresh()->isOpen())->toBeFalse();
+
+    $this->travel(1)->hours();
+    $backup->restore();
+    expect($link->fresh()->isOpen())->toBeTrue();
+    $this->artisan('echoledger:after-restore', ['--apply' => true, '--force' => true])->assertSuccessful();
+
+    // The copy has nobody else for the workspace, so they stay in it. Their link stays shut.
+    expect(SiteBackup::closed())->toBeFalse()
+        ->and($team->fresh()->roleOf($z['user']->fresh()))->toBe(WorkspaceRole::Owner)
+        ->and($link->fresh()->isOpen())->toBeFalse();
+});
+
+it('shows no client the price before the last one after a restore: the link is shut when a newer version was sent since', function (bool $sentLater) {
+    Fx::fakeRecordingsDisk();
+    $z = factsTwoOfEverything()['B1X'];
+    $ids = [$z['client']->id, (int) $z['client']->workspace_id, (int) $z['user']->id];
+    $version = fn (string $price, array $more = []): ClientAgreement => factsAgreement($z, ['shown' => ['en' => ['from' => 'Khalid', 'when' => 'Tuesday', 'points' => [['Hosting', $price]]]], ...$more]);
+    $sent = ['status' => 'sent', 'sent_at' => now()];
+    [$first, $other] = [$version('4,000 SAR', $sent), $version('700 SAR', $sent)];
+    [$link, $kept] = array_map(fn (ClientAgreement $agreement): ClientAgreementLink => app(AgreementLinks::class)->make($agreement->id, ...$ids)['link'], [$first, $other]);
+    $backup = SiteBackup::make();
+
+    $this->travel(3)->hours();
+    $second = $version('5,000 SAR', ['version' => 2, 'root_id' => $first->id, 'previous_id' => $first->id, ...$sentLater ? [] : $sent]);
+    if ($sentLater) {
+        $second->update($sent);
+    }
+    $page = fn (ClientAgreement $agreement): ?array => ProjectFacts::onPage($agreement->id, ...$ids)?->shown['en']['points'];
+    expect($page($first))->toBe([['Hosting', '5,000 SAR']])->and($link->fresh()->isOpen())->toBeTrue();
+
+    $this->travel(1)->hours();
+    $backup->restore();
+    expect($page($first))->toBe([['Hosting', '4,000 SAR']]);
+    $this->artisan('echoledger:after-restore', ['--apply' => true, '--force' => true])->assertSuccessful();
+
+    expect($link->fresh()->isOpen())->toBeFalse()->and($kept->fresh()->isOpen())->toBeTrue();
+})->with(['made and sent at once' => false, 'a draft first' => true]);

@@ -734,11 +734,17 @@ A row that is missing, broken or out of range is off, never "without a limit": 0
 
 After a restore from a backup the site stays closed until the list of deletions has run (docs/runbooks/BACKUP_RESTORE.md).
 The list holds a kind, an id and two times, never a word. These kinds are a project's memory: `own_rule`, `topic`, `fact`,
-`agreement` (taken back) and `agreement_link` (taken back). What goes with its project, its call, its file or its person
-needs no line: it goes with them again.
+`agreement` (taken back), `agreement_deleted` and `agreement_link` (taken back). What goes with its project, its call or its
+file needs no line: it goes with them again.
 
+- When a new version of an agreement is sent, the links it already has get a line too (`AgreementLinks::newVersionSent`, told
+  by the model). An older copy does not know the new version: there the links would show the price before and take a yes to it.
+  After a restore they are shut, and the person sends the agreement again.
+- Somebody who leaves a workspace has each of their links taken back one by one. In an older copy they may have to stay in it,
+  when everybody who could take it over came later; their links stay shut.
 - Delete a row, or set `withdrawn_at`, through its model (`$rule->delete()`, `$link->update([…])`): the model tells the list.
-  A query that deletes or changes many rows at once tells nobody, and `EveryDeletionIsListedTest` goes red for it.
+  A query that deletes or changes many rows at once tells nobody, and `EveryDeletionIsListedTest` goes red for it, also
+  for one that starts at the door's own `$this->rows(ClientFact::class)`. It does not see a query kept in a variable first.
 - A new table behind the door: add its kind to `ProjectFacts::deletions()`, or its reason to `modelsWithoutAKind()` in that test.
 
 ## MM-15
