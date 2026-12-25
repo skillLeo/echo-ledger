@@ -60,7 +60,6 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.isSpecified
-import androidx.compose.ui.unit.sp
 import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.theme.largeText
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
@@ -366,9 +365,9 @@ private fun sharedLabelStyle(labels: List<String>, style: TextStyle, tab: Dp): T
         if (widest <= room || widest == 0) return@remember style
         val step = EchoTokens.Type.shrinkStep.value
         val fits = floor(style.fontSize.value * room / widest / step) * step
-        val size = maxOf(fits, style.fontSize.value * LABEL_SHRINK_MIN).sp
-        val k = size.value / style.fontSize.value
-        style.copy(fontSize = size, lineHeight = if (style.lineHeight.isSpecified) style.lineHeight * k else style.lineHeight)
+        val share = maxOf(fits / style.fontSize.value, LABEL_SHRINK_MIN)
+        val line = if (style.lineHeight.isSpecified) style.lineHeight * share else style.lineHeight
+        style.copy(fontSize = style.fontSize * share, lineHeight = line)
     }
 }
 
