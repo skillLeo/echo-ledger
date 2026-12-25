@@ -80,7 +80,7 @@ function oldCallsAsk(array $w, string $what = '', ?array $body = null, ?object $
 it('says what the old calls cost, and reads none without a yes to that very sum', function () {
     $w = oldCallsFile();
     oldCallsAsk($w)->assertOk()->assertHeader('Cache-Control', 'no-store, private')
-        ->assertJson(['data' => ['price' => ['calls' => 3, 'minutes' => 90, 'usd' => 0.6], 'offer' => ['calls' => 3, 'minutes' => 90, 'usd' => 0.6], 'done' => 0, 'waiting' => 0, 'failed' => [], 'questions' => [], 'off' => null]]);
+        ->assertJson(['data' => ['price' => ['calls' => 3, 'minutes' => 90, 'usd' => 0.6], 'offer' => ['calls' => 3, 'minutes' => 90, 'usd' => 0.6], 'done' => 0, 'waiting' => 0, 'off' => null]])->assertJsonPath('data.failed', [])->assertJsonPath('data.questions', []);
 
     foreach ([['calls' => 3, 'usd' => 0.59], ['calls' => 4, 'usd' => 5]] as $wrong) {
         oldCallsAsk($w, '/read', $wrong)->assertConflict()->assertJson(['code' => 'price_changed', 'offer' => ['calls' => 3, 'usd' => 0.6]]);
@@ -142,7 +142,7 @@ it('tells how far it is, stops when they say so, and keeps what was read', funct
     $facts = ClientFact::query()->count();
     expect($facts)->toBeGreaterThan(0);
 
-    oldCallsAsk($w, '/stop', [])->assertOk()->assertJson(['data' => ['done' => 1, 'waiting' => 0, 'failed' => [], 'price' => ['calls' => 2, 'usd' => 0.4], 'offer' => ['calls' => 2]]]);
+    oldCallsAsk($w, '/stop', [])->assertOk()->assertJson(['data' => ['done' => 1, 'waiting' => 0, 'price' => ['calls' => 2, 'usd' => 0.4], 'offer' => ['calls' => 2]]])->assertJsonPath('data.failed', []);
     readJobRun();
     expect($this->model->asked)->toBe(1)->and(ClientFact::query()->count())->toBe($facts);
 
@@ -220,10 +220,11 @@ it('does not lose a yes because a call ended just now', function () {
 it('never says that a new call was asked for, and does not stop it, also when nothing can be offered', function () {
     $w = oldCallsFile(2);
     $new = readJobCall($w);
-    app(SettingsRepository::class)->set('client_ai.monthly_usd', 0.01);
+    app(SettingsRepository::class)->set('client_ai.monthly_usd', 0.0);
     readJobRun();
     // The new one waits for money by now, as the old ones would.
     expect(readJobSource($new)->only(['state', 'reason']))->toBe(['state' => 'waiting', 'reason' => 'money']);
+    app(SettingsRepository::class)->set('client_ai.monthly_usd', 0.01);
     oldCallsAsk($w)->assertJson(['data' => ['waiting' => 1, 'asked' => false, 'offer' => null, 'price' => ['calls' => 2]]]);
     oldCallsAsk($w, '/stop', [])->assertJson(['data' => ['waiting' => 1]]);
     expect(readJobSource($new)->state)->toBe('waiting');
@@ -289,7 +290,7 @@ it('asks which voice is the person while the call still waits, so it is read and
         ->and(array_column($question['voices'][0]['lines'], 'text'))->toBe(['The website is five thousand riyals.', 'The app is three thousand riyals.'])
         ->and($question['voices'][1]['lines'][0])->toMatchArray(['text' => 'Okay, agreed.', 'at_ms' => 10_000]);
 
-    oldCallsAsk($w, '/voice', ['recording_id' => $question['recording_id'], 'voice' => 'A'])->assertOk()->assertJson(['data' => ['questions' => [], 'waiting' => 1]]);
+    oldCallsAsk($w, '/voice', ['recording_id' => $question['recording_id'], 'voice' => 'A'])->assertOk()->assertJson(['data' => ['waiting' => 1]])->assertJsonPath('data.questions', []);
     readJobRun();
     expect($this->model->asked)->toBe(1)->and(ClientFact::query()->where('status', 'accepted')->sole()->said_by)->toBe('me');
 });
@@ -309,7 +310,7 @@ it('takes nothing for agreed before the answer, and says what reading it once mo
     readJobRun();
     expect($this->model->asked)->toBe(1);
 
-    oldCallsAsk($w, '/voice', ['recording_id' => $id, 'voice' => 'A', 'usd' => 0.2])->assertOk()->assertJson(['data' => ['questions' => [], 'waiting' => 1]]);
+    oldCallsAsk($w, '/voice', ['recording_id' => $id, 'voice' => 'A', 'usd' => 0.2])->assertOk()->assertJson(['data' => ['waiting' => 1]])->assertJsonPath('data.questions', []);
     // The same answer from another device changes nothing and costs nothing.
     oldCallsAsk($w, '/voice', ['recording_id' => $id, 'voice' => 'A', 'usd' => 0.2], Fx::device($w['user']))->assertOk();
     readJobRun();
@@ -320,7 +321,7 @@ it('takes "Not sure" for an answer: nobody said yes, nothing is paid, and it is 
     $w = oldCallsFile(1, oldCallsTwoVoices());
     oldCallsAsk($w, '/read', ['calls' => 1, 'usd' => 0.2])->assertStatus(202);
     readJobRun();
-    oldCallsAsk($w, '/voice', ['recording_id' => $w['calls'][0]['session']->id, 'voice' => null])->assertOk()->assertJson(['data' => ['questions' => [], 'waiting' => 0, 'done' => 1]]);
+    oldCallsAsk($w, '/voice', ['recording_id' => $w['calls'][0]['session']->id, 'voice' => null])->assertOk()->assertJson(['data' => ['waiting' => 0, 'done' => 1]])->assertJsonPath('data.questions', []);
     readJobRun();
     expect($this->model->asked)->toBe(1)->and(ClientFact::query()->where('status', 'accepted')->count())->toBe(0);
 });
@@ -329,12 +330,12 @@ it('keeps "Not sure" for a call that still waits, also after its words were corr
     $w = oldCallsFile(1, oldCallsTwoVoices());
     $id = $w['calls'][0]['session']->id;
     oldCallsAsk($w, '/read', ['calls' => 1, 'usd' => 0.2])->assertStatus(202);
-    oldCallsAsk($w, '/voice', ['recording_id' => $id, 'voice' => null])->assertOk()->assertJson(['data' => ['questions' => [], 'waiting' => 1]]);
+    oldCallsAsk($w, '/voice', ['recording_id' => $id, 'voice' => null])->assertOk()->assertJson(['data' => ['waiting' => 1]])->assertJsonPath('data.questions', []);
     readJobRun();
-    oldCallsAsk($w)->assertJson(['data' => ['questions' => [], 'done' => 1]]);
+    oldCallsAsk($w)->assertJson(['data' => ['done' => 1]])->assertJsonPath('data.questions', []);
     $w['calls'][0]['transcript']->update(['segments' => readJobLines([...oldCallsTwoVoices(), ['A', 'Goodbye then.']])]);
     readJobRun();
-    oldCallsAsk($w)->assertJson(['data' => ['questions' => [], 'done' => 1]]);
+    oldCallsAsk($w)->assertJson(['data' => ['done' => 1]])->assertJsonPath('data.questions', []);
     expect($this->model->asked)->toBe(1)->and(ClientFact::query()->where('status', 'accepted')->count())->toBe(0);
 
     // Reading it once more costs, also for somebody who said "Not sure" or the other voice before.
