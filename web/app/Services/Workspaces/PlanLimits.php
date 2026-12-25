@@ -6,6 +6,7 @@ namespace App\Services\Workspaces;
 
 use App\Enums\RecordingRole;
 use App\Enums\SttProviderKey;
+use App\Enums\TranscriptErrorCode;
 use App\Enums\TranscriptKind;
 use App\Enums\TranscriptStatus;
 use App\Exceptions\ApiError;
@@ -26,6 +27,8 @@ use App\Services\Entitlements\Entitlements;
 use App\Services\FinalTranscriptCoordinator;
 use App\Services\SettingsRepository;
 use App\Services\Storage\StorageAccount;
+use App\Services\Usage\AiOff;
+use App\Services\Usage\BudgetGuard;
 use App\Services\Usage\UsageLedger;
 use App\Services\Usage\UsagePeriod;
 use App\Stt\SttManager;
@@ -153,6 +156,26 @@ final class PlanLimits
         $limit = $this->limit($workspaceId, 'monthly_minutes', $userId);
 
         return $limit === null ? null : (float) $limit - $this->minutesUsed($workspaceId) - $this->minutesInFlight($workspaceId, null, $before);
+    }
+
+    /**
+     * Why the server's engine [$provider] may not transcribe [$session] now, or null when it may: the admin's off switch
+     * (since 2.0.0-bv), the server's monthly limit, or the plan's minutes, each with what is used, what is on its way (the
+     * transcripts started before [$transcript]) and this recording. TranscribeFinalJob asks before anything is sent, and
+     * TranscriptStore before it sends a finished recording on Auto to its language's own engine.
+     */
+    public function refusesFinal(Transcript $transcript, CaptureSession $session, SttProviderKey $provider): ?TranscriptErrorCode
+    {
+        if (! UsageLedger::isBillable($provider)) {
+            return null;
+        }
+        if (AiOff::is(AiOff::TRANSCRIPTION)) {
+            return TranscriptErrorCode::TurnedOff;
+        }
+        $left = $this->minutesLeft($session->workspace_id, $session->user_id, $transcript);
+
+        return app(BudgetGuard::class)->finalPasses($transcript, $session, $provider) || ($left !== null && ($left <= 0 || self::estimatedMinutes($session, $provider) > $left))
+            ? TranscriptErrorCode::BudgetExceeded : null;
     }
 
     /**
