@@ -16,11 +16,12 @@ const FIRST_WORDS_WITHIN_MS = 1500;
 const MOST_AROUND_MS = 700;
 const MOST_AROUND_A_DOUBT_MS = 3700;
 
+/** What Groq takes for a clip, in millionths of a dollar: 0.111 USD an hour, and at least 10 s (console.groq.com/docs/model/whisper-large-v3). */
+const priceOf = (ms) => (Math.max(ms, 10_000) * 111_000) / 3_600_000;
+
 /** What is known to be missing today, and where it belongs. Anything else that is not true is wrong. */
 export const MISSING = {
   'a line said while the live engine is away': 'the app opens its streams again 5 s after they broke, and nobody hears what was said in between (desktop/src-tauri/src/stt)',
-  'the money of the checks': 'the relay sends no cost of a call to the server yet (services/assist-relay)',
-  'the numbers of the engines': 'the relay sends no counts of a call to the server yet (services/assist-relay)',
   'the ledger names the engine': 'the server writes stt-rt-v5 for a stream of stt-rt-v6 (web/app/Stt/SonioxFallback.php)',
 };
 
@@ -171,9 +172,21 @@ export function checksOf({ call, bytes, report, server, requests, folder, secret
     !server.stt_grants.every((grant) => grant.reported_at) && 'a grant is still open',
   ].filter(Boolean), `${billed_ms} ms, $${sumOf(captions, 'cost_usd').toFixed(4)}`);
   add('the ledger names the engine', captions.filter(({ model }) => model !== 'stt-rt-v6').map(({ model }) => `it says ${model}`), 'stt-rt-v6');
-  const checked = ledger('call_checks');
-  add('the money of the checks', checked.length === 1 ? [] : [`${checked.length} rows`], `$${checked[0]?.cost_usd}`);
-  add('the numbers of the engines', server.madad_numbers.length ? [] : ['none'], `${server.madad_numbers.length} rows`);
+  // The relay counts what its engines heard and the server books it; here it is counted once more, from what came to the company.
+  const booked = sumOf(ledger('call_checks'), 'cost_usd') * 1_000_000;
+  const counted = sumOf(server.madad_numbers, 'cost_micro_usd');
+  const price = clips.reduce((sum, { ms }) => sum + priceOf(ms), 0);
+  add('the money of the checks', [
+    !ledger('call_checks').length && 'no row',
+    Math.abs(booked - counted) > 1 && `the ledger says ${Math.round(booked)} millionths of a dollar, and the table of the week ${counted}`,
+    // Of an engine that failed nobody knows whether it takes its price, so then the highest one stays.
+    !happens.length && Math.abs(booked - price) > clips.length && `${Math.round(booked)} millionths of a dollar for ${clips.length} clips that cost ${Math.round(price)}`,
+  ].filter(Boolean), `$${(booked / 1_000_000).toFixed(6)} for ${clips.length} clips`);
+  const tries = sumOf(server.madad_numbers, 'tries');
+  add('the numbers of the engines', [
+    !server.madad_numbers.length && 'none',
+    tries !== clips.length && `${tries} tries for ${clips.length} clips`,
+  ].filter(Boolean), `${server.madad_numbers.length} rows, ${tries} tries`);
 
   const left = filesIn(join(folder, 'relay'));
   add('the relay leaves nothing on the disk', left.map((path) => path.slice(folder.length + 1)), 'its folder is empty');

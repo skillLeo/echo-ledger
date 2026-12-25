@@ -25,6 +25,9 @@ return (static function (): Application {
     $app = require $web.'/bootstrap/app.php';
     $app->useEnvironmentPath($run);
     $app->booted(static function (): void {
+        // As if all that is still to do at these companies were done, with a paid plan at each: what is done today stands in
+        // config/madad.php, and with it no engine is open or only a few lines a minute are heard again.
+        config(['madad.MA-14a.to_do' => [], 'madad.MA-14a.limits.groq' => ['a_minute' => 400, 'a_day' => 20_000]]);
         RelayHealth::$resolveUsing = static fn (): array => ['93.184.215.14']; // it asks only a relay with a public address
         Http::globalRequestMiddleware(static function (RequestInterface $request): RequestInterface {
             $uri = $request->getUri();

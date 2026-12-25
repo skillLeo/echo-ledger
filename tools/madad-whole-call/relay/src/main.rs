@@ -27,8 +27,7 @@ async fn run(settings: Settings, companies: PretendVendor) -> Result<(), Box<dyn
     let file = Arc::new(RelayConfig::load(settings.config_path.as_ref())?);
     let config = Arc::new(Shared::new((*file).clone()));
     let url = settings.server_url.ok_or("RELAY_SERVER_URL is not set")?;
-    let api = || InternalApi::new(&url, settings.secrets.clone());
-    let server = Arc::new(api()?);
+    let server = Arc::new(InternalApi::new(&url, settings.secrets.clone())?);
     spawn_provider_refresh(server.clone(), file.clone(), config.clone(), Arc::new(ProviderKeys::default()));
 
     let mut state = app_state(Parts {
@@ -36,7 +35,7 @@ async fn run(settings: Settings, companies: PretendVendor) -> Result<(), Box<dyn
         pack: Pack::built_in(),
         providers: Providers::mock(&file, Arc::new(MockStats::default())).0,
         telemetry: Arc::new(LogSink),
-        reports: Arc::new(Reporter::spawn(server)),
+        reports: Arc::new(Reporter::spawn(server.clone())),
         secrets: settings.secrets.clone(),
         issuer: settings.token_issuer.clone(),
     });
@@ -53,8 +52,11 @@ async fn run(settings: Settings, companies: PretendVendor) -> Result<(), Box<dyn
     };
     let ears = Arc::new(SecondEars::made_by(file.ears.clone(), file.again.clone(), Box::new(make), Box::new(make_judge)));
     state.calls = Calls::new(config, settings.token_issuer, ears);
-    state.calls.fetch_keys(api()?);
-    state.calls.fetch_engine_keys(api()?);
+    state.calls.fetch_keys(server.clone());
+    state.calls.fetch_engine_rows(server.clone());
+    state.calls.fetch_engine_keys(server.clone());
+    state.calls.ask_who_must_stop(server.clone());
+    state.calls.send_numbers(server);
 
     let listener = tokio::net::TcpListener::bind(settings.bind).await?;
     tracing::info!(event = "listening", addr = %settings.bind);

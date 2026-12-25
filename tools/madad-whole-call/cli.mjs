@@ -12,6 +12,7 @@ import { build, Machine } from './machine.mjs';
 
 const PRETENDS = [
   'Soniox, Groq and Microsoft: tools/madad-pretend-engines answers for them, and the sound is tones',
+  'that all is done at Groq that our side still has to do there, with a paid plan (tools/madad-whole-call/server/start.php)',
   'the key an engine sends: the relay gets one from the server, but its test door sends a made-up one of its own',
   'the app asking for its two live streams, and telling the names of the call: its own code needs a window',
   'a window: a file takes its messages',
