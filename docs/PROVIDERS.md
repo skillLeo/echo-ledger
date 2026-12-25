@@ -116,7 +116,8 @@ is run once more forced as Urdu; lines still in Hindi letters after that are sho
 
 **Engine per language.** **Settings → Recording → Engine per language** lists up to four engines for English,
 Urdu, Arabic, Other (the More languages) and Auto, tried in order. An engine without a key, one that does not support
-the language, or one the person's plan leaves out (ElevenLabs and Gemini need premium engines) is skipped; the
+the language, or one the person's plan leaves out is skipped (ElevenLabs and Gemini need premium engines; for Arabic
+every paid plan and the free trial have ElevenLabs while `routing.open_premium_for` has `ar`; it is empty by default); the
 transcript records which engine was used and which one was wanted (`meta.route`). A recording made in one room puts
 the engines that tell speakers apart (AssemblyAI, ElevenLabs, Soniox) first, each in the list's order, unless the
 console turns that off. The defaults below are `LanguageRouter::DEFAULT_FINAL_ROUTES` (since v1.5 Phase 1C, cheapest
