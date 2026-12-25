@@ -133,9 +133,6 @@ final class AgreedGate
             return false;
         }
         $rest = new Line(ref: '', text: mb_substr($sentence, $offer->to, null, 'UTF-8'), language: $line->lang());
-        if (Nearby::asksAnything(rtrim($rest->text, '?؟'), $line->lang())) {
-            return true;
-        }
         // Behind "for you" a question can begin without a comma: "for you can you also do the app".
         $known = [...Words::spans('tags', $rest->text, $line->lang()), ...Words::spans('links', $rest->text, $line->lang())];
         foreach (['moves_on', 'asks', 'asks_first'] as $list) {

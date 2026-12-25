@@ -281,7 +281,7 @@
    "ur-Latn": ["pehle", "pehla", "pehli", "pahle", "shuru ke"]
   },
   "not_words": {
-   "en": ["nahi", "nope", "cannot", "nothing", "unable"],
+   "en": ["nahi", "nope", "cannot", "nothing", "unable", "nah", "naah"],
    "ar": ["مقدرش", "ماقدرش", "مينفعش", "ماينفعش", "معنديش", "ماعنديش", "مفيش", "مافيش", "مافي", "ماكو", "ماني", "مانقدر", "ماقدر", "ماراح", "هقدرش", "مش", "مهو", "ماهو", "موب"],
    "ur": ["نا", "نہیں"],
    "ur-Latn": ["nahi", "nahin", "nahe", "mat"]
