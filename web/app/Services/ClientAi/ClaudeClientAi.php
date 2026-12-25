@@ -258,14 +258,19 @@ class ClaudeClientAi implements ClientAi
         }
         $answer = '';
         $citations = [];
+        $parts = [];
         foreach ($message->content as $block) {
             if (($block->type ?? null) !== 'text') {
                 continue;
             }
+            $part = ['start' => mb_strlen(ltrim($answer)), 'end' => 0, 'from' => []];
             $answer .= $block->text;
+            $part['end'] = mb_strlen(ltrim($answer));
             foreach ($block->citations ?? [] as $citation) {
                 // Document 0 is the brief and memory; passages start at 1.
                 $passage = (int) ($citation->documentIndex ?? 0) - 1;
+                $first = (int) ($citation->startBlockIndex ?? 0);
+                $part['from'][] = ['passage' => $passage, 'first' => $first, 'last' => max($first, (int) ($citation->endBlockIndex ?? 0) - 1)];
                 if ($passage < 0) {
                     continue;
                 }
@@ -275,9 +280,10 @@ class ClaudeClientAi implements ClientAi
                     'quote' => mb_substr((string) ($citation->citedText ?? ''), 0, 300),
                 ];
             }
+            $parts[] = $part;
         }
 
-        return ['answer' => trim($answer), 'citations' => $citations] + self::usage($message);
+        return ['answer' => trim($answer), 'citations' => $citations, 'parts' => $parts] + self::usage($message);
     }
 
     public function suggestFixes(string $clientName, array $terms, array $lines): array

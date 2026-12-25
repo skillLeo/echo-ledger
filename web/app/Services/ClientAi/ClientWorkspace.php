@@ -34,6 +34,7 @@ use App\Services\Usage\AiOff;
 use App\Services\Usage\AiPause;
 use App\Services\Usage\PaidCall;
 use App\Services\Usage\UnusableAnswer;
+use App\Services\Views\SaidNumbers;
 use App\Services\Views\SureWords;
 use App\Services\Views\TranscriptViews;
 use App\Services\Workspaces\PlanLimits;
@@ -43,6 +44,7 @@ use App\Support\PictureMetadata;
 use Closure;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -1016,7 +1018,59 @@ final class ClientWorkspace
             $citations[json_encode([$entry['type'], $passage['id'], $where])] = $entry;
         }
 
-        return ['answer' => $result['answer'], 'citations' => array_values($citations)];
+        return ['answer' => $this->withDoubts($result['answer'], $result['parts'] ?? [], $brief, $memory, $passages, $question, $language), 'citations' => array_values($citations)];
+    }
+
+    /**
+     * An answer with "(verify)" behind each sentence that has a number, price, date or time nobody said: read against the
+     * lines the sentence names, or against everything the model was given when it names none.
+     *
+     * @param  list<array{start: int, end: int, from: list<array{passage: int, first: int, last: int}>}>  $parts
+     * @param  array<string, mixed>  $brief
+     * @param  list<string>  $memory
+     * @param  list<array<string, mixed>>  $passages
+     */
+    private function withDoubts(string $answer, array $parts, array $brief, array $memory, array $passages, string $question, string $language): string
+    {
+        $calls = array_values(array_unique(array_column(array_filter($passages, static fn (array $p): bool => $p['kind'] === 'call'), 'id')));
+        $languages = $calls === [] ? [] : Transcript::query()->withoutGlobalScopes()->whereIn('capture_session_id', $calls)
+            ->where('kind', TranscriptKind::Final)->distinct()->pluck('language')->map(LanguageChoice::normalize(...))->unique()->values()->all();
+        $spoken = count($languages) === 1 ? $languages[0] : null;
+        $lines = $first = $label = $names = [];
+        foreach ($passages as $p => $passage) {
+            $first[$p] = count($lines);
+            foreach ($passage['blocks'] as $block) {
+                // "[2:05] Ali: ..." without the clock, which nobody said.
+                $line = (string) preg_replace('/^\[[\d:]+\]\s*/u', '', $block);
+                if ($passage['kind'] === 'call' && preg_match('/^([^:]{1,60}): /u', $line, $m) === 1) {
+                    $names[$m[1]] = true;
+                    $line = mb_substr($line, mb_strlen($m[0]));
+                }
+                $lines[] = $line;
+            }
+        }
+        foreach ($passages as $p => $passage) {
+            // "On 12 December you agreed": the day of the call stands in its name.
+            $label[$p] = count($lines);
+            $lines[] = (string) $passage['label'];
+        }
+        $context = count($lines);
+        array_push($lines, ...array_values(array_filter(Arr::flatten($brief), is_string(...))), ...array_merge([], ...array_map(static fn (string $m): array => preg_split('/\R/u', $m) ?: [], $memory)));
+        $sources = [];
+        foreach ($parts as $part) {
+            $from = [];
+            foreach ($part['from'] as $at) {
+                if (isset($first[$at['passage']])) {
+                    array_push($from, ...range($first[$at['passage']] + $at['first'], $first[$at['passage']] + min($at['last'], count($passages[$at['passage']]['blocks']) - 1)));
+                    $from[] = $label[$at['passage']];
+                } elseif ($at['passage'] < 0 && $context < count($lines)) {
+                    array_push($from, ...range($context, count($lines) - 1));
+                }
+            }
+            $sources[] = ['start' => $part['start'], 'end' => $part['end'], 'lines' => $from];
+        }
+
+        return SaidNumbers::of($lines, $spoken, $answer, $language, array_keys($names), $question)->signed($answer, $sources);
     }
 
     /** "Copy for AI": the brief, the memory and the last [$notes] call notes, ready to paste into a chat project. */

@@ -49,9 +49,9 @@ final class SureWords
             if ($line === '' || ($check[$i] ?? []) !== [] || self::hasUnsureNumber($line, self::LANGUAGE[$view] ?? self::languageOf($line, $language))) {
                 continue;
             }
-            $line = (string) preg_replace(['/\[unclear(?::[^\]]*)?\]/u', UnsureMarkers::PATTERN, '/\s+/u'], [' ', '$1', ' '], TranscriptViews::withoutAlternatives($line));
-            if (trim($line) !== '') {
-                $out[] = trim($line);
+            $line = self::withoutMarkers($line);
+            if ($line !== '') {
+                $out[] = $line;
             }
         }
 
@@ -77,6 +77,22 @@ final class SureWords
 
             return preg_match('/\p{N}/u', $short) === 0;
         }
+    }
+
+    /** [$line] as it reads, without the signs of a word the engine was not sure of. */
+    public static function withoutMarkers(string $line): string
+    {
+        return trim((string) preg_replace(['/\[unclear(?::[^\]]*)?\]/u', UnsureMarkers::PATTERN, '/\s+/u'], [' ', '$1', ' '], TranscriptViews::withoutAlternatives($line)));
+    }
+
+    /**
+     * Whether a line may prove a number of another text: none of its own numbers is unsure, and it has no sign to check.
+     *
+     * @param  string|null  $language  the call's; null: told by the line
+     */
+    public static function isSure(string $line, ?string $language): bool
+    {
+        return ! str_contains($line, SaidNumbers::VERIFY) && ! str_contains($line, SaidNumbers::VERIFY_URDU) && ! self::hasUnsureNumber($line, self::languageOf($line, $language));
     }
 
     /**

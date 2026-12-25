@@ -8,6 +8,7 @@ use App\Exceptions\ApiError;
 use App\Models\AssistSession;
 use App\Models\AssistTurn;
 use App\Services\Usage\AiPause;
+use App\Services\Views\SaidNumbers;
 use Illuminate\Support\Str;
 
 /**
@@ -89,6 +90,11 @@ final class AssistAsk
             }
         }
         ksort($citations);
+        if ($text !== '') {
+            // Against the lines it names, or the whole session; the summary and the facts were written by a model too.
+            $text = SaidNumbers::of(array_column($turns, 'text'), AssistReport::spoken($turns), $text, names: ['Me', 'Them'], asked: $question)
+                ->signed($text, [['start' => 0, 'end' => mb_strlen($text), 'lines' => array_map(fn (int $n): int => $n - 1, array_keys($citations))]]);
+        }
 
         return ['answer' => $text !== '' ? $text : 'The AI could not answer that from this session.', 'citations' => array_values($citations)];
     }

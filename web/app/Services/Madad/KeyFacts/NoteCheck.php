@@ -28,8 +28,20 @@ final class NoteCheck
 
     private readonly string $notes;
 
+    /** Between two numbers of one line: the second one comes in the place of the first. */
+    private const NO = '/^[\s\p{P}\p{L}]{0,14}?(?<!\p{L})(?:no|nahi|nahin|nai|sorry|نہیں|نہی|لا|لأ|مو|مب)(?!\p{L})[\s\p{P}]*(?:\p{L}+\s+){0,2}$/ui';
+
+    /** Two prices this near to each other are one price that changed; further apart they are two things. */
+    private const CLOSE = 0.25;
+
+    /** How many lines before and after a number in short may hold what it leaves out. */
+    private const NEAR = 2;
+
     /** @var array<int, array{0: list<Fact>, 1: list<Fact>}> what each line says, read once */
     private array $heard = [];
+
+    /** @var array<int, list<Fact>> */
+    private array $all = [];
 
     /** @var list<string>|null */
     private ?array $currencies = null;
@@ -58,6 +70,23 @@ final class NoteCheck
      */
     public function doubts(string $bullet, array $from): array
     {
+        return array_map(static fn (array $d): array => ['kind' => $d['fact']->kind, 'shown' => $d['fact']->text, 'heard' => $d['heard']], $this->doubtful($bullet, $from));
+    }
+
+    /** @return list<Fact> what a text in the language of the notes says, of the kinds that are checked */
+    public function factsOf(string $text): array
+    {
+        return self::factsIn($this->withoutNames($text), $this->notes)[0];
+    }
+
+    /**
+     * As doubts(), with the fact itself.
+     *
+     * @param  list<int>  $from
+     * @return list<array{fact: Fact, heard: string|null}>
+     */
+    public function doubtful(string $bullet, array $from): array
+    {
         if ($this->call !== null && ! in_array($this->call, self::CALLS, true)) {
             return [];
         }
@@ -71,15 +100,20 @@ final class NoteCheck
         }
         $heard = [];
         $quiet = [];
+        $back = [];
         foreach ($from as $i) {
             [$facts, $small] = $this->heardIn($i);
-            array_push($heard, ...$facts);
-            array_push($quiet, ...$small);
+            // "200... no, 300" says 300. A bullet with both of them tells the change, and both were said.
+            $gone = array_filter($this->takenBack($i), static fn (array $t): bool => ! self::isIn($t[1], $said));
+            $stays = static fn (Fact $f): bool => ! array_any($gone, static fn (array $t): bool => $t[0]->start === $f->start && KeyFacts::same($t[0], $f));
+            array_push($heard, ...array_values(array_filter($facts, $stays)));
+            array_push($quiet, ...array_values(array_filter($small, $stays)));
+            array_push($back, ...array_column($gone, 0));
         }
 
         $right = [];
         foreach ($said as $n => $fact) {
-            $right[$n] = self::isIn($fact, $heard) || self::isIn($fact, $quiet) || (self::isSmall($fact) && $this->isSaidAnywhere($fact));
+            $right[$n] = self::isIn($fact, $heard) || self::isIn($fact, $quiet) || (self::isSmall($fact) && ! self::isIn($fact, $back) && $this->isSaidAnywhere($fact)) || $this->isSaidShort($fact, $from, $back);
         }
         // What the lines say and the bullet does not say rightly: only these can be what a wrong number should have been.
         $open = array_values(array_filter($heard, static fn (Fact $h): bool => ! self::isIn($h, $said)));
@@ -101,10 +135,107 @@ final class NoteCheck
             if (isset($wrong[$n])) {
                 // Two wrong dates and one that was said: which of them it should have been is not for code to guess.
                 $only = count(array_filter($wrong, static fn (Fact $w): bool => self::sameKind($fact, $w))) === 1;
-                $out[] = ['kind' => $fact->kind, 'shown' => $fact->text, 'heard' => $only ? self::only($fact, $heard, $open) : null];
+                $out[] = ['fact' => $fact, 'heard' => $only ? self::only($fact, $heard, $open) : null];
             } elseif ($fact->kind === 'amount' && $fact->unit !== null && ! self::isNamed($fact->unit, $this->currencies())) {
                 // "Five thousand" as "5,000 euros": the number is right, the currency is the model's own.
-                $out[] = ['kind' => 'amount', 'shown' => $fact->text, 'heard' => array_find($heard, static fn (Fact $h): bool => self::isIn($fact, [$h]))?->text];
+                $out[] = ['fact' => $fact, 'heard' => array_find($heard, static fn (Fact $h): bool => self::isIn($fact, [$h]))?->text];
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * Whether the lines a sentence names say another one in the place of something it says, though that was said too:
+     * a small number or a weekday that stands only elsewhere in the call, a quarter for a half, or the first of two
+     * prices or days when a later line changes it and the sentence does not tell of the change. Only for a text that
+     * names its lines: a bullet of the notes may leave them out.
+     *
+     * @param  list<int>  $from
+     */
+    public function isAnother(string $sentence, array $from): bool
+    {
+        if ($this->call !== null && ! in_array($this->call, self::CALLS, true)) {
+            return false;
+        }
+        [$said, $small] = self::factsIn($this->withoutNames(self::withoutSaidNumbers($sentence, array_map(fn (int $i): string => $this->lines[$i], $from))), $this->notes);
+        $heard = $quiet = $days = [];
+        foreach ($from as $i) {
+            [$facts, $weak] = $this->heardIn($i);
+            array_push($heard, ...$facts);
+            array_push($quiet, ...$weak);
+            array_push($days, ...self::weekdaysOf($this->lines[$i], self::languageOf($this->lines[$i], $this->call)));
+        }
+        $all = [...$heard, ...$quiet];
+        $open = static fn (Fact $f, array $facts): array => array_filter($facts, static fn (Fact $h): bool => self::sameKind($f, $h) && ! self::isIn($h, $said));
+        foreach ($said as $f) {
+            if (self::isSmall($f) && ! self::isIn($f, $all) && array_any($open($f, $heard), static fn (Fact $h): bool => self::isSmall($h) && $h->unit === $f->unit)) {
+                return true;
+            }
+            if ($this->isChangedLater($f, $from, $said)) {
+                return true;
+            }
+        }
+        $parts = static fn (array $facts): array => array_filter($facts, static fn (Fact $f): bool => $f->kind === 'percent');
+        foreach ($parts($small) as $f) {
+            if ($parts($all) !== [] && ! self::isIn($f, $all)) {
+                return true;
+            }
+        }
+        $named = self::weekdaysOf($sentence, $this->notes);
+
+        return $days !== [] && $named !== [] && array_diff($named, $days) !== [] && array_diff($days, $named) !== [];
+    }
+
+    /**
+     * Whether a later one of the lines gives another number close to [$fact], or another day of its month, that the
+     * sentence does not say: 475 and then "I can do 425", "the 28th of January" and then "fine, the 25th".
+     *
+     * @param  list<int>  $from
+     * @param  list<Fact>  $said
+     */
+    private function isChangedLater(Fact $fact, array $from, array $said): bool
+    {
+        $value = Text::number($fact->value);
+        $day = $fact->kind === 'date' && preg_match('/^(\d{1,2})-(\d{1,2})$/', Text::str($fact->value), $m) === 1 ? [(int) $m[1], $m[2]] : null;
+        if ($day === null && (! in_array($fact->kind, ['amount', 'number', 'percent'], true) || $value === null || $value <= 0)) {
+            return false;
+        }
+        $isIt = static fn (Fact $f): bool => self::isIn($fact, [$f]);
+        $isNext = static fn (Fact $f): bool => ! self::isIn($f, $said) && ($day !== null
+            ? ($f->kind === 'date' && (int) Text::str($f->value) !== $day[0] && preg_match('/^(\d{1,2})(?:-(\d{1,2}))?$/', Text::str($f->value), $n) === 1 && ($n[2] ?? $day[1]) === $day[1])
+            : (($f->kind === $fact->kind || (in_array($f->kind, ['amount', 'number'], true) && in_array($fact->kind, ['amount', 'number'], true)))
+                && ($f->unit === $fact->unit || $f->unit === null || $fact->unit === null) && $value >= 100 && Text::number($f->value) !== null
+                && ! Text::same($f->value, $value) && abs(Text::number($f->value) - $value) <= $value * self::CLOSE));
+        $first = array_find($from, fn (int $i): bool => array_any(array_merge(...$this->heardIn($i)), $isIt));
+
+        return $first !== null && array_any($from, fn (int $i): bool => $i > $first && ! array_any(array_merge(...$this->heardIn($i)), $isIt) && array_any($this->heardIn($i)[0], $isNext));
+    }
+
+    /** @return list<string> */
+    private static function weekdaysOf(string $text, string $lang): array
+    {
+        $facts = array_merge(...array_map(static fn (string $l): array => KeyFacts::read($text, $l), $lang === 'ur-Latn' ? ['ur-Latn', 'en'] : [$lang]));
+
+        return array_values(array_unique(array_map(static fn (Fact $f): string => Text::str($f->value), array_filter($facts, static fn (Fact $f): bool => $f->kind === 'weekday'))));
+    }
+
+    /**
+     * The numbers of line [$i] that its speaker takes back at once, each with the one that comes in its place:
+     * "200... no, 300", "not the fifteenth, the fifth".
+     *
+     * @return list<array{0: Fact, 1: Fact}>
+     */
+    private function takenBack(int $i): array
+    {
+        $facts = array_merge(...$this->heardIn($i));
+        usort($facts, static fn (Fact $a, Fact $b): int => $a->start <=> $b->start);
+        $out = [];
+        foreach ($facts as $n => $f) {
+            $next = $facts[$n + 1] ?? null;
+            if ($next !== null && $next->start >= $f->end && (self::sameKind($f, $next) || self::sameDay($next, $f) || $next->kind === 'date') && ! KeyFacts::same($f, $next)
+                && preg_match(self::NO, mb_substr($this->lines[$i], $f->end, $next->start - $f->end)) === 1) {
+                $out[] = [$f, $next];
             }
         }
 
@@ -123,6 +254,39 @@ final class NoteCheck
     private function isSaidAnywhere(Fact $fact): bool
     {
         return array_any(array_keys($this->lines), fn (int $i): bool => array_any(array_merge(...$this->heardIn($i)), static fn (Fact $f): bool => $f->kind === 'number' && KeyFacts::same($fact, $f)));
+    }
+
+    /**
+     * Whether one of the lines says [$fact] in short, with what it leaves out nearby: "down to 2.1" after "3.4 percent",
+     * "the pictures by the fifteenth" after "10 February", "I could live with seventy-three" after "78,000 dollars". This
+     * only ever proves a number: what a bare number is worth nobody can tell from it alone.
+     *
+     * @param  list<int>  $from
+     * @param  list<Fact>  $back  what was taken back at once
+     */
+    private function isSaidShort(Fact $fact, array $from, array $back): bool
+    {
+        $value = Text::number($fact->value);
+        [$bare, $nearby] = match (true) {
+            $fact->kind === 'percent' => [$value, static fn (Fact $f): bool => $f->kind === 'percent'],
+            $fact->kind === 'date' && preg_match('/^(\d{1,2})-(\d{1,2})$/', Text::str($fact->value), $m) === 1 => [(int) $m[1],
+                static fn (Fact $f): bool => ($f->kind === 'date' && str_ends_with(Text::str($f->value), '-'.$m[2])) || ($f->kind === 'month' && Text::str($f->value) === $m[2])],
+            in_array($fact->kind, ['amount', 'number'], true) && $value !== null && $value >= 1000 && fmod((float) $value, 1000.0) === 0.0 && $value < 1_000_000 => [$value / 1000,
+                static fn (Fact $f): bool => in_array($f->kind, ['amount', 'number'], true) && Text::number($f->value) >= 1000 && Text::number($f->value) < 1_000_000],
+            default => [null, null],
+        };
+        if ($bare === null || $nearby === null) {
+            return false;
+        }
+
+        return array_any($from, fn (int $i): bool => array_any(array_merge(...$this->heardIn($i)), static fn (Fact $f): bool => $f->unit === null && in_array($f->kind, ['number', 'date'], true) && Text::same($f->value, $bare) && ! in_array($f, $back, true))
+            && array_any(range(max(0, $i - self::NEAR), min(count($this->lines) - 1, $i + self::NEAR)), fn (int $n): bool => array_any($this->everythingIn($n), $nearby)));
+    }
+
+    /** @return list<Fact> what line [$i] says, its months too */
+    private function everythingIn(int $i): array
+    {
+        return $this->all[$i] ??= [...array_merge(...$this->heardIn($i)), ...array_values(array_filter(KeyFacts::read($this->lines[$i], self::languageOf($this->lines[$i], $this->call)), static fn (Fact $f): bool => $f->kind === 'month'))];
     }
 
     /** @return array{0: list<Fact>, 1: list<Fact>} */
