@@ -648,6 +648,7 @@ somebody else, also of a teammate, one in Trash and an unknown one answer `404`.
 | `learned` | at most five, one for each topic: first what somebody said yes to, then what both sides read back to each other, then other values, then the rest. An answer changes neither the order nor the place |
 | `status` | `accepted`: a yes that waits for our user. Never write "agreed" for it: "James said yes. Is that right?". `agreed`: a deal. `said`, `offered`, `cancelled` as in the call record |
 | `yes_by` | who said the yes: `me` or `them`. `by` is who named the value. "James said yes" is right only for `them` |
+| `soft` | `true` when the value was said as "about" so much: the page says "about" too |
 | `answer` | what our user said about it: `right`, `fixed`, `not_important`; missing while they said nothing |
 | `now` | only after a correction: what stands in its place |
 | `kind`, `topic`, `by`, `value`, `tax`, `at`, `due`, `late`, `times`, `proof` | as in [MM-05](#mm-05). `value` is missing for what has none, such as a name: then the words of the proof say it |

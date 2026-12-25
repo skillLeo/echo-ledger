@@ -70,6 +70,7 @@ final readonly class AfterCall
             'kind' => $fact['kind'],
             'by' => $fact['said_by'],
             'value' => $fact['value'] === null ? null : Known::value($fact['value']),
+            'soft' => ($fact['value']['soft'] ?? false) ?: null,
             'tax' => $fact['value']['tax'] ?? null,
             'status' => $fact['status'],
             'yes_by' => $saidYes,
