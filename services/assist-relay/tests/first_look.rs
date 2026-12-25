@@ -217,7 +217,8 @@ impl Purse {
 
 // ---- a call
 
-/// The file of an invented supplier: a price under the deal is good for our user, so a line has what was said in it and no card.
+/// The file of an invented supplier: a price under the deal is good for our user, and it is under the highest one of their own rule.
+/// So a line has what was said in it and no card.
 /// Whatever must never leave the relay has a word in it that stands nowhere else.
 fn pack() -> Pack {
     let proof = |quote: &str| json!([{"kind": "document", "file_id": "f_MARKDOC", "name": "MARKDOC.pdf", "page": 2, "quote": quote, "quote_lang": "en"}]);
@@ -234,8 +235,8 @@ fn pack() -> Pack {
              "words": {"en": ["first payment", "advance"], "ar": ["الدفعة الأولى", "مقدم"], "ur": ["پہلی ادائیگی", "ایڈوانس"]}},
         ],
         "names": [{"id": "n-1", "kind": "person", "en": "MARKPERSON", "ar": "MARKPERSON", "ur": "MARKPERSON"}],
-        "private": {"rules": [{"id": "r-MARKRULE", "topic": "t-website", "kind": "price", "op": "at_least", "value": {"kind": "amount", "value": 4567, "unit": "SAR"},
-                               "text": "MARKRULE: not below 4,567 for the website"}]},
+        "private": {"rules": [{"id": "r-MARKRULE", "topic": "t-website", "kind": "price", "op": "at_most", "value": {"kind": "amount", "value": 4567, "unit": "SAR"},
+                               "text": "MARKRULE: not above 4,567 for the website"}]},
     });
     Pack::read(&pack.to_string()).expect("a pack")
 }
@@ -406,7 +407,8 @@ async fn one_question_as_the_company_wants_it() {
     let mut call = Call::new(&claude);
     let (why_not, out) = call.ask(&price(1, 4_000)).await;
     assert_eq!(why_not, None);
-    assert_eq!((out.len(), &out[0]["said"]["topic"]["id"], &out[0]["said"]["value"]["value"]), (1, &json!("t-website"), &json!(4_000)));
+    assert_eq!((out.len(), &out[0]["said"]["topic"]["id"], &out[0]["said"]["value"]["value"]), (1, &json!("t-website"), &json!(4_000)), "{out:?}");
+    assert_eq!((claude.times(), call.purse.lines().len()), (1, 1), "asked once, paid once");
 
     let (headers, raw) = claude.inside.asked.lock().unwrap()[0].clone();
     assert_eq!((headers["x-api-key"].to_str().unwrap(), headers["content-type"].to_str().unwrap()), (KEY, "application/json"));
@@ -885,7 +887,7 @@ async fn other_words_in_a_line_stop_its_old_question() {
     let mut other = price(1, 4_000);
     other.rev = 3;
     let (why_not, out) = call.ask(&other).await;
-    assert_eq!((why_not, out.len(), &out[0]["said"]["value"]["value"]), (None, 1, &json!(4_000)));
+    assert_eq!((why_not, out.len(), &out[0]["said"]["value"]["value"]), (None, 1, &json!(4_000)), "{out:?}");
     assert_eq!(call.looks.counts(), LookCounts { sent: 2, answered: 1, stopped: 1, ..LookCounts::default() });
     claude.is_left_alone().await;
     let lines = call.purse.lines();
