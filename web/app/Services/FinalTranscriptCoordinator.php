@@ -17,6 +17,7 @@ use App\Models\CaptureSession;
 use App\Models\Transcript;
 use App\Services\Entitlements\Entitlements;
 use App\Services\Usage\UsageLedger;
+use App\Services\Workspaces\PlanLimits;
 use App\Stt\LanguageChoice;
 use App\Stt\LanguageRouter;
 use App\Stt\RouteDecision;
@@ -47,12 +48,32 @@ final class FinalTranscriptCoordinator
 
     /**
      * Whether [$provider] would be the server's engine for a person whose plan leaves transcription on EchoLedger out
-     * (and who has no trial minutes left): their own key is used instead (since v1.6). On-device and self-hosted
-     * engines cost the server nothing and stay as they are.
+     * (and who has no trial minutes left): their own key is used instead (since v1.6). So it is on the free plan for a
+     * recording the month's minutes do not reach any more, once the person saved a key. On-device and self-hosted
+     * engines cost the server nothing and stay as they are. [$transcript]: the one that asks, when there is one.
      */
-    public static function needsOwnKey(CaptureSession $session, SttProviderKey $provider): bool
+    public static function needsOwnKey(CaptureSession $session, SttProviderKey $provider, ?Transcript $transcript = null): bool
     {
-        return UsageLedger::isBillable($provider) && ! app(Entitlements::class)->platformTranscription((int) $session->workspace_id, (int) $session->user_id);
+        if (! UsageLedger::isBillable($provider)) {
+            return false;
+        }
+        $entitlements = app(Entitlements::class);
+        [$workspace, $person] = [(int) $session->workspace_id, (int) $session->user_id];
+
+        return ! $entitlements->platformTranscription($workspace, $person)
+            || ($entitlements->goesOnWithOwnKey($workspace, $person) && ! self::fitsTheMonth($session, $provider, $transcript));
+    }
+
+    /**
+     * Whether the plan's minutes of the month still hold this recording, with what is used and what is on its way (the
+     * transcripts started before [$transcript]). A run after the one that took the person's minutes takes none.
+     */
+    public static function fitsTheMonth(CaptureSession $session, SttProviderKey $provider, ?Transcript $transcript = null): bool
+    {
+        $left = $transcript !== null && UsageLedger::minutesTaken($transcript) ? null
+            : app(PlanLimits::class)->minutesLeft((int) $session->workspace_id, (int) $session->user_id, $transcript);
+
+        return $left === null || ($left > 0 && PlanLimits::estimatedMinutes($session, $provider) <= $left);
     }
 
     public function maybeStart(CaptureSession $session, bool $sync = false): ?Transcript
@@ -102,7 +123,7 @@ final class FinalTranscriptCoordinator
      *
      * @return array{provider: SttProviderKey, own_key: bool, language: ?string, route: RouteDecision}
      */
-    public function plan(CaptureSession $session, ?bool $platformTranscription = null): array
+    public function plan(CaptureSession $session, ?bool $platformTranscription = null, ?Transcript $existing = null): array
     {
         $router = app(LanguageRouter::class);
         $language = $router->languageFor($session);
@@ -118,7 +139,7 @@ final class FinalTranscriptCoordinator
             }
         }
         // [$platformTranscription] when the caller already knows it (a Library page asks once, not once a row).
-        $ownKey = $platformTranscription === null ? self::needsOwnKey($session, $provider) : UsageLedger::isBillable($provider) && ! $platformTranscription;
+        $ownKey = $platformTranscription === null ? self::needsOwnKey($session, $provider, $existing) : UsageLedger::isBillable($provider) && ! $platformTranscription;
 
         return ['provider' => $ownKey ? SttProviderKey::Groq : $provider, 'own_key' => $ownKey, 'language' => $language, 'route' => $route];
     }
@@ -130,7 +151,7 @@ final class FinalTranscriptCoordinator
      */
     public function start(CaptureSession $session, ?Transcript $existing = null, bool $sync = false, bool $queued = false): Transcript
     {
-        ['provider' => $provider, 'own_key' => $ownKey, 'language' => $language, 'route' => $route] = $this->plan($session);
+        ['provider' => $provider, 'own_key' => $ownKey, 'language' => $language, 'route' => $route] = $this->plan($session, existing: $existing);
         // A retry starts a new provider job: the copy kept by the provider for the previous attempt is deleted.
         $oldJob = $existing?->provider_job_id;
         $oldProvider = $existing?->providerKey();

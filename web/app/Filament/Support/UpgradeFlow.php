@@ -386,7 +386,7 @@ final class UpgradeFlow
             return ['icon' => 'heroicon-o-check-circle', 'tone' => 'success', 'text' => $text,
                 'url' => EditProfile::settingsUrl('plan'), 'dismiss' => $request->id, 'action' => null];
         }
-        if ($context->flag('free_or_key') && ! $context->flag('key')) {
+        if ($context->flag('needs_key')) {
             return ['icon' => 'heroicon-o-key', 'tone' => 'muted', 'text' => __('Set up free transcription (2 minutes)'), 'url' => EditProfile::settingsUrl('transcription-key'), 'dismiss' => null, 'action' => null];
         }
 
@@ -429,7 +429,8 @@ final class UpgradeFlow
             $day = ConsoleDates::format($resets, 'j M', 'j F');
             $near = $meter['percent'] !== null && $meter['percent'] >= 80 && $meter['percent'] < 100;
             $line = match (true) {
-                $meter['percent'] !== null && $meter['percent'] >= 100 => __('Transcription is paused until :date.', ['date' => $day]),
+                $meter['percent'] !== null && $meter['percent'] >= 100 => $context->flag('key') && $context->flag('key_after_minutes')
+                    ? __('Your own Groq key is used until :date.', ['date' => $day]) : __('Transcription is paused until :date.', ['date' => $day]),
                 $near => $buyer ? __("You've used :percent% of your minutes.", ['percent' => $meter['percent']])
                     : __("You've used :percent% of your minutes. They reset on :date.", ['percent' => $meter['percent'], 'date' => $day]),
                 default => __('Resets :date', ['date' => $day]),
