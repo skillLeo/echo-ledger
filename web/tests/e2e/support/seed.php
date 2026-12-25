@@ -145,7 +145,7 @@ $names = [
     ['Sara Ahmed', 'Hina Malik', 'Zara Iqbal', 'Omar Sheikh', 'Nadia Qureshi', 'Kamran Butt', 'Imran Shah', 'Tariq Hussain'],
     ['Ali Raza', 'Bilal Khan', 'Usman Tariq', 'Ayesha Noor', 'Sana Mirza', 'Fahad Javed', 'Maryam Aziz', 'Rabia Anwar'],
 ];
-$accounts = ['admin' => ['email' => $owner->email, 'password' => $adminPassword, 'totp' => $adminTotp, 'name' => $owner->name, 'id' => $owner->id], 'projects' => []];
+$accounts = ['admin' => ['email' => $owner->email, 'password' => $adminPassword, 'totp' => $adminTotp, 'name' => $owner->name, 'id' => $owner->id], 'flags' => array_values(array_unique($launch)), 'projects' => []];
 foreach ($projects as $project) {
     $language = str_contains($project, '-ur') ? 'ur' : 'en';
     [$proName, $freeName, $guardName, $buyerName, $stylerName, $sweepName, $uploaderName, $librarianName] = $names[$language === 'ur' ? 1 : 0];

@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { serverEnv } from '../playwright.config';
+import { accounts } from '../support/accounts';
 import { expect, type Guard, seriousAxe, settle, test } from '../support/fixtures';
 import { say } from '../support/words';
 
@@ -75,6 +76,12 @@ function pageRoutes(): Route[] {
 }
 
 const routes = pageRoutes();
+
+/**
+ * Pages that answer 403 while their interface flag is off: skipped, with the flag named, until support/seed.php turns
+ * it on. SubmissionsConsoleTest covers the page with the flag on and off.
+ */
+const BEHIND_FLAG: Record<string, string> = { 'app/submissions': 'request_messages' };
 
 /** The path pattern of a route: {x} is one segment, {x?} an optional one. */
 function pattern(uri: string): RegExp {
@@ -655,6 +662,8 @@ for (const [panel, list] of [['console', consoleRoutes], ['admin', adminRoutes]]
             test(`${panel} sweep: /${route.uri}`, async ({ page, problems, language, baseURL }, testInfo) => {
                 // The admin panel is the staff's, in English: swept once per width and theme.
                 test.skip(panel === 'admin' && language !== 'en', 'the admin panel is English');
+                const flag = BEHIND_FLAG[route.uri];
+                test.skip(flag !== undefined && !(accounts().flags ?? []).includes(flag), `/${route.uri} is behind ${flag}, which is off at launch`);
                 const host = new URL(baseURL!).host;
                 const urls = hasRecord ? await examples(page, route, host, route.uri.includes('?}')) : [`/${route.uri}`];
                 test.skip(urls.length === 0, `no record to open for /${route.uri} on this account`);
