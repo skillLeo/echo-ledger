@@ -165,6 +165,8 @@ struct Inner {
     on_top: bool,
     /// The person moved or sized it, last at this time; not kept yet.
     moved: Option<Instant>,
+    /// Whether a running call's captions stand in this window, as last looked at ([`captions_stand`]). None: none are on.
+    holds: Option<bool>,
 }
 
 static INNER: Mutex<Inner> = Mutex::new(Inner {
@@ -188,6 +190,7 @@ static INNER: Mutex<Inner> = Mutex::new(Inner {
     zoom: 1.0,
     on_top: true,
     moved: None,
+    holds: None,
 });
 /// Something was noted: the task looks at it at once.
 static NEWS: Notify = Notify::const_new();
@@ -284,6 +287,39 @@ fn draws_captions(on: bool, fresh: bool, shows: Shows) -> bool {
     on && !fresh && shows != Shows::Bar(state::Why::Failed)
 }
 
+/// Where a call's captions stand now, looked at with everything else that changes here: this window may give up, close for
+/// good or come back in the middle of a call, and the captions window then takes the lines over or gives them back.
+fn place_captions(app: &AppHandle) {
+    let Some(state) = app.try_state::<crate::AppState>() else { return };
+    let on = state.stream.captions_on() && state.capture.info().is_some_and(|i| i.mode == crate::audio::RecordingMode::Call);
+    let own = {
+        let mut inner = inner();
+        let holds = draws_captions(inner.on, inner.fresh, inner.call.shows);
+        let (now, own) = captions_stand(inner.holds, on, holds);
+        inner.holds = now;
+        own
+    };
+    if let Some(own) = own {
+        super::set_overlay_visible(app, super::OVERLAY, own);
+    }
+}
+
+/// What is remembered of where the captions stand, and whether their own window comes (true) or goes (false) for it (pure).
+/// Said once for each change; captions that are off move nothing.
+fn captions_stand(before: Option<bool>, on: bool, holds: bool) -> (Option<bool>, Option<bool>) {
+    let now = on.then_some(holds);
+    (now, now.filter(|_| now != before).map(|holds| !holds))
+}
+
+/// Captions were turned on by hand. While the small bar stands for a closed window they would run unseen: it opens again.
+/// One that could not be drawn stays closed, and the captions have their own window.
+pub fn captions_asked_for() {
+    let closed = inner().call.shows == Shows::Bar(state::Why::Closed);
+    if closed {
+        ask_for_it();
+    }
+}
+
 /// The tray's "Show call window": it opens, or comes in front where the meeting covers it, and never takes the keyboard.
 pub fn ask_for_it() {
     note(Event::Open);
@@ -338,6 +374,7 @@ async fn follow(app: AppHandle) {
         let _ = tauri::async_runtime::spawn_blocking(move || {
             look_at_page(&app);
             carry_out(&app);
+            place_captions(&app);
             keep_place(&app);
             if look {
                 keep_on_a_display(&app);
@@ -1303,6 +1340,34 @@ mod tests {
             assert!(!draws(true, true, shows), "{shows:?}: a call from before the switch");
         }
         assert!(!draws(true, false, Shows::Bar(Why::Failed)), "nobody else shows them then");
+    }
+
+    /// A call window that gives up, or whose switch goes off, in the middle of a call: the captions run on and are paid for.
+    #[test]
+    fn captions_that_lose_this_window_get_their_own_back_once() {
+        use super::{captions_stand, draws_captions as draws};
+        // What the captions window is told, look after look: (captions on, the switch, what shows).
+        let told = |looks: &[(bool, bool, Shows)]| {
+            let mut stand = None;
+            looks.iter().filter_map(|&(captions, on, shows)| {
+                let (now, own) = captions_stand(stand, captions, draws(on, false, shows));
+                stand = now;
+                own
+            }).collect::<Vec<_>>()
+        };
+        let (open, closed, failed) = (Shows::Window, Shows::Bar(Why::Closed), Shows::Bar(Why::Failed));
+        let gone = Shows::Nothing;
+        assert_eq!(told(&[(true, true, open), (true, true, failed), (true, true, failed)]), [false, true], "given up: asked for once");
+        assert_eq!(told(&[(true, true, open), (true, false, gone), (true, false, gone)]), [false, true], "the switch went off");
+        assert_eq!(told(&[(true, true, failed), (true, true, open)]), [true, false], "opened again: the lines are back here");
+        assert_eq!(told(&[(true, true, open), (true, true, closed), (true, true, open)]), [false], "closed by hand: no second window");
+        assert_eq!(told(&[(false, true, open), (false, true, failed), (false, false, gone)]), [false; 0], "captions off: nothing comes");
+        assert_eq!(told(&[(false, true, open), (true, true, failed)]), [true], "turned on as it gave up");
+        // The one task looks at it after each change.
+        let code = include_str!("mod.rs");
+        let follow = &code[code.find("async fn follow(").unwrap()..];
+        let follow = &follow[..follow.find("\n}\n").unwrap()];
+        assert!(follow.find("look_at_page(&app);").unwrap() < follow.find("place_captions(&app);").unwrap(), "{follow}");
     }
 
     #[test]
