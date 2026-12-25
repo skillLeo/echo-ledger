@@ -19,9 +19,9 @@ import org.robolectric.annotation.Config
  */
 class SystemBarsThemeTest : AppTest() {
     /**
-     * The screen draws on this rule's frames. Compose's own frame loop is one for the whole process: an earlier test
-     * that ended with a frame still asked for leaves it waiting for that frame for good, and the theme, which arrives
-     * with the settings after the first frame, was then never drawn.
+     * The screen draws on this rule's frames, not on Compose's own frame loop, which is one for the whole process: a test
+     * before this one can leave it waiting for a frame, and the theme arrives with the settings after the first frame. The
+     * likely reason why this class failed now and then in a full run (24 and 25 December 2026), never on its own.
      */
     @get:Rule
     val compose = createEmptyComposeRule()

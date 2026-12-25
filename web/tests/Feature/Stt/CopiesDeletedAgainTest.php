@@ -18,6 +18,7 @@ use App\Stt\Drivers\GeminiDriver;
 use App\Stt\LanguageRouter;
 use App\Stt\SttManager;
 use Filament\Facades\Filament;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request as HttpRequest;
 use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Facades\Event;
@@ -100,6 +101,25 @@ describe('every engine', function () {
     })->with(SttProviderKey::cases())->with([TranscriptStatus::Completed, TranscriptStatus::Failed]);
 });
 
+it('asks for every copy of a deleted recording, also after one company refused', function () {
+    $first = ($this->finished)(SttProviderKey::Soniox, job: 'job_1');
+    $first->replicate()->forceFill(['kind' => TranscriptKind::Alternate, 'provider' => SttProviderKey::AssemblyAi->value, 'provider_job_id' => 'job_2', 'provider_transcript_id' => 'tr_job_2'])->save();
+    $first->replicate()->forceFill(['kind' => TranscriptKind::Alternate, 'provider' => SttProviderKey::Soniox->value, 'provider_job_id' => 'job_3', 'provider_transcript_id' => 'tr_job_3'])->save();
+    // The first company does not answer, the others do.
+    $this->refuse = fn (HttpRequest $request) => Http::response([], str_contains($request->url(), 'job_1') ? 503 : 200);
+
+    // As the app deletes one for good (AccountEraser, WorkspaceEraser): into Trash, its media, then the row.
+    $session = $first->captureSession;
+    $session->delete();
+    $session->purgeMedia();
+    $session->forceDelete();
+
+    // The rows are gone, so nothing could find a forgotten copy later: each was asked for, and the one refused waits.
+    expect(implode(' ', $this->deletes))->toContain('job_1')->toContain('job_2')->toContain('job_3')
+        ->and(Transcript::query()->count())->toBe(0)
+        ->and(ProviderDeletion::query()->pluck('provider_job_id')->all())->toBe(['job_1']);
+});
+
 describe('a delete that keeps failing', function () {
     it('is still asked for the next day after three failures, and the admin sees it counted, without a word of the call', function () {
         $logged = '';
@@ -151,6 +171,41 @@ describe('a delete that keeps failing', function () {
 
         expect(app(ProviderCopyEraser::class)->erase($transcript))->toBeFalse()
             ->and($this->deletes)->toBe(['/v1/transcriptions/job_1', '/v1/files/tr_job_1']);
+    });
+
+    it('asks Soniox once when it does not answer at all, and again for every id later', function () {
+        $transcript = ($this->finished)(SttProviderKey::Soniox, job: 'job_1,job_2');
+        $transcript->update(['provider_transcript_id' => 'file_1,file_2']);
+        $this->refuse = fn () => throw new ConnectionException('cURL error 28: Operation timed out');
+
+        expect(app(ProviderCopyEraser::class)->erase($transcript))->toBeFalse()->and($this->deletes)->toBe(['/v1/transcriptions/job_1']);
+
+        $this->refuse = null;
+        $this->deletes = [];
+        $this->travel(ProviderCopyEraser::FIRST_RETRY_MINUTES)->minutes();
+        ($this->reconcile)();
+        expect($this->deletes)->toBe(['/v1/transcriptions/job_1', '/v1/transcriptions/job_2', '/v1/files/file_1', '/v1/files/file_2'])
+            ->and($transcript->refresh()->provider_deleted_at)->not->toBeNull();
+    });
+
+    it('never counts as deleted what ElevenLabs keeps without having told us its id, and the admin sees it', function () {
+        $transcript = ($this->finished)(SttProviderKey::ElevenLabs, TranscriptStatus::Failed);
+        $transcript->update(['provider_transcript_id' => null]);
+        $eraser = app(ProviderCopyEraser::class);
+
+        foreach ([0, 5, 10] as $minutes) {
+            $this->travel($minutes)->minutes();
+            ($this->reconcile)();
+        }
+        expect($this->deletes)->toBe([])->and($transcript->refresh()->provider_deleted_at)->toBeNull()
+            ->and($eraser->stuck()[0])->toMatchArray(['company' => SttProviderKey::ElevenLabs->getLabel(), 'copies' => 1]);
+
+        // Its id becomes known: the same row on the list deletes the copy.
+        $eraser->schedule(SttProviderKey::ElevenLabs, 'job_1', 'tr_late');
+        $this->travel(ProviderCopyEraser::FIRST_RETRY_MINUTES)->minutes();
+        ($this->reconcile)();
+        expect($this->deletes)->toBe(['/v1/speech-to-text/transcripts/tr_late'])->and($transcript->refresh()->provider_deleted_at)->not->toBeNull()
+            ->and($eraser->stuck())->toBe([]);
     });
 });
 

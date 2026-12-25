@@ -710,7 +710,8 @@ class AssistPrepPage extends Page
             'corrections_used' => __('Press Get ready again.'),
             'feature_not_in_plan' => __('This choice is not in your plan.'),
             'storage_full' => __('Your storage is full. Delete something to make room.'),
-            'prep_not_set_up', 'voice_not_set_up' => __('Get ready isn’t set up on the server yet.'),
+            'prep_not_set_up' => __('Get ready isn’t set up on the server yet.'),
+            'voice_not_set_up' => __('Voice notes are not set up on the server yet.'),
             default => __('Get ready could not finish. Try again.'),
         };
     }

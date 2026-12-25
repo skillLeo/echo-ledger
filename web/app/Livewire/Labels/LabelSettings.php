@@ -6,6 +6,7 @@ namespace App\Livewire\Labels;
 
 use App\Exceptions\ApiError;
 use App\Filament\Support\Notice;
+use App\Filament\Support\Refusal;
 use App\Livewire\Shell\Sidebar;
 use App\Services\Workspaces\ConsoleAccess;
 use App\Support\Labels\ConsoleLabels;
@@ -35,7 +36,7 @@ class LabelSettings extends Component
         try {
             $added = app(ConsoleLabels::class)->defaults();
         } catch (ApiError $e) {
-            Notice::make()->title(__($e->getMessage()))->warning()->send();
+            Notice::make()->title(Refusal::words($e))->warning()->send();
 
             return;
         }

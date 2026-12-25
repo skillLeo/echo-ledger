@@ -36,6 +36,12 @@
     <string name="n_open_setup_restart">سیٹ اپ، کال ریکارڈنگ کھولیں اور ہیلپر دوبارہ شروع کریں، پھر ایک کال آزمائیں۔</string>
     <string name="n_call_not_recorded">کال ریکارڈ نہیں ہوئی</string>
     <string name="n_no_audio">کوئی آواز ریکارڈ نہیں ہوئی</string>
+    <string name="n_not_saved_yet">ریکارڈنگ ابھی محفوظ نہیں ہوئی</string>
+    <string name="n_not_saved_yet_text">شاید اس فون میں جگہ نہیں رہی۔ آواز اسی فون پر موجود ہے، اور EchoLedger خود دوبارہ کوشش کرے گا۔</string>
+    <string name="n_stopped_early">ریکارڈنگ وقت سے پہلے رک گئی</string>
+    <string name="n_stopped_early_text">آواز آنا بند ہو گئی۔ اس وقت تک کی ریکارڈنگ موجود ہے۔ جاری رکھنے کے لیے نئی ریکارڈنگ شروع کریں۔</string>
+    <string name="n_nothing_recorded">کچھ ریکارڈ نہیں ہوا</string>
+    <string name="n_nothing_recorded_text">یہ فون آواز محفوظ نہیں کر سکا۔ فون ری اسٹارٹ کریں، پھر دوبارہ کوشش کریں۔</string>
     <string name="n_to_check_text">%1$s بجے کی آپ کی کال: فون نہیں بتاتا کہ اس کی ریکارڈنگ فائل کس ایپ نے بنائی۔ اگر یہ اسی کال کی ہے تو امپورٹ کرنے کے لیے ترتیبات کھولیں۔</string>
     <string name="n_to_check_title">فون ایپ کی ریکارڈنگ امپورٹ کریں؟</string>
     <string name="n_imported_one">کال کی ریکارڈنگ لے آئی گئی</string>

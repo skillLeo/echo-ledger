@@ -271,3 +271,32 @@ it('still fails a recording that has no first transcript when the minutes do not
         ->and(UsageLedgerEntry::query()->count())->toBe(0);
     Http::assertNothingSent();
 });
+
+it('leaves the second engine\'s transcript as it is when an error of its run comes in after its answer', function () {
+    secondRunPlan($this, 'pro', ['ar']);
+    $transcript = secondRunCall($this);
+    app(TranscriptStore::class)->complete($transcript, secondRunWhisper());
+    $late = Transcript::query()->findOrFail($transcript->id); // read before the answer came
+    app(TranscriptStore::class)->complete(Transcript::query()->findOrFail($transcript->id),
+        new NormalizedTranscript('Me: مرحبا', [new Segment(1, 'Me', 1200, 1900, 'مرحبا', [new Word('مرحبا', 1200, 1900, 0.95)])], 'ar', []));
+
+    app(TranscriptStore::class)->fail($late, 'Unsupported audio', TranscriptErrorCode::ProviderRejected);
+
+    expect($transcript->refresh()->status)->toBe(TranscriptStatus::Completed)
+        ->and($transcript->provider)->toBe('elevenlabs')
+        ->and($transcript->text)->toBe('Me: مرحبا')
+        ->and($transcript->meta)->not->toHaveKey('kept_first')
+        ->and($transcript->captureSession()->first()->final_provider)->toBe('elevenlabs')
+        ->and(UsageLedgerEntry::query()->count())->toBe(2);
+});
+
+it('takes no minutes for a first run that was stopped while its engine finished', function () {
+    secondRunPlan($this, 'pro', ['ar']);
+    $transcript = secondRunCall($this);
+    Transcript::query()->whereKey($transcript->id)->delete();
+
+    app(TranscriptStore::class)->complete($transcript, secondRunWhisper());
+
+    expect((int) UsageLedgerEntry::query()->sole()->billed_ms)->toBe(0);
+    Queue::assertNotPushed(TranscribeFinalJob::class);
+});

@@ -16,9 +16,9 @@ namespace App\Services\Assist\Http\Ai;
 final readonly class ModelEvent
 {
     /**
-     * @param  array{input: int, cached: int, written: int, output: int}|null  $usage
-     * @param  array{input: int, cached: int, written: int, output: int}|null  $opened
-     * @param  list<array{model: string|null, tokens: array{input: int, cached: int, written: int, output: int}}>|null  $attempts
+     * @param  array{input: int, cached: int, written: int, output: int, written_hour?: int}|null  $usage
+     * @param  array{input: int, cached: int, written: int, output: int, written_hour?: int}|null  $opened
+     * @param  list<array{model: string|null, tokens: array{input: int, cached: int, written: int, output: int, written_hour?: int}}>|null  $attempts
      */
     private function __construct(
         public ?string $text,
@@ -36,15 +36,15 @@ final readonly class ModelEvent
     }
 
     /**
-     * @param  array{input: int, cached: int, written: int, output: int}  $usage
-     * @param  list<array{model: string|null, tokens: array{input: int, cached: int, written: int, output: int}}>|null  $attempts
+     * @param  array{input: int, cached: int, written: int, output: int, written_hour?: int}  $usage
+     * @param  list<array{model: string|null, tokens: array{input: int, cached: int, written: int, output: int, written_hour?: int}}>|null  $attempts
      */
     public static function usage(array $usage, ?array $attempts = null): self
     {
         return new self(null, $usage, attempts: $attempts);
     }
 
-    /** @param  array{input: int, cached: int, written: int, output: int}  $opened */
+    /** @param  array{input: int, cached: int, written: int, output: int, written_hour?: int}  $opened */
     public static function opened(array $opened): self
     {
         return new self(null, null, opened: $opened);
