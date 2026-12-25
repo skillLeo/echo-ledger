@@ -4,9 +4,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { People, type PeopleProps } from "./People";
-import { CHECK_AT_ONCE, firstLetter, matches, PeopleError, shortName, shownTopics, type PersonRow, type Topic } from "./data";
+import { CHECK_AT_ONCE, firstLetter, matches, PeopleError, shortName, shownTopics, type PersonRow, type Proof, type Topic, type TryAnswer } from "./data";
 import { SAMPLE_NOW, sampleSource, type SampleOptions } from "./sample";
-import { CLOCKS, COUNTRIES, countryName, findCountries } from "./places";
+import { inOrder, proofsWords } from "./parts";
 import { clockThere, lastWhen, nextWhen } from "./when";
 import { ALL_COUNTS, ALL_LINES, wordsOf, type PeopleLang } from "./words";
 
@@ -21,6 +21,8 @@ function open(props: Partial<PeopleProps> = {}, options: SampleOptions = {}) {
 }
 const james = { page: "person", id: "james" } as const;
 const teach = { page: "teach", id: "james" } as const;
+/** A choice says its name and then what is chosen. */
+const pick = (label: string | RegExp, option: string | RegExp) => { fireEvent.click(screen.getByRole("combobox", { name: (name) => (typeof label === "string" ? name.startsWith(label) : label.test(name)) })); fireEvent.click(screen.getByRole("option", { name: option })); };
 const press = (name: string | RegExp, inside: HTMLElement = document.body) => fireEvent.click(within(inside).getByRole("button", { name }));
 const cards = () => within(screen.getByRole("list", { name: "People & projects" })).getAllByRole("heading").map((h) => plain(h.textContent));
 
@@ -151,9 +153,9 @@ describe("one person", () => {
     expect(plain(screen.getByText("Helen also decides").closest("li")!.textContent)).toContain("Voice note · Thu 17 Dec 2026 · 0:58");
     fireEvent.click(screen.getByRole("tab", { name: /Documents/ }));
     expect(plain(screen.getByText("Quotation-v2.pdf").closest("li")!.textContent)).toContain("3 pages · added 30 Nov 2026 · Madad used it in 2 answers");
-    const added = vi.spyOn(source, "addSource");
+    const added = vi.spyOn(source, "addFiles");
     fireEvent.change(screen.getByTestId("people-files"), { target: { files: [new File(["x"], "plan.pdf")] } });
-    await waitFor(() => expect(added).toHaveBeenCalledWith("james", { kind: "files", files: [expect.any(File)] }));
+    await waitFor(() => expect(added).toHaveBeenCalledWith("james", [expect.any(File)]));
   });
 
   it("keeps a private rule behind Show, adds one, and brings a deleted one back", async () => {
@@ -163,9 +165,9 @@ describe("one person", () => {
     press("Show rule 1");
     expect(screen.getByText("Do not go below 4,500 SAR for the website.")).toBeTruthy();
     const field = screen.getByRole("textbox", { name: "Write a rule in your own words" }) as HTMLInputElement;
-    fireEvent.change(field, { target: { value: "Never call before nine." } });
+    fireEvent.change(field, { target: { value: "Not below 4,000 SAR for the app." } });
     fireEvent.submit(field.closest("form")!);
-    expect(await within(list).findByText("Never call before nine.")).toBeTruthy();
+    expect(await within(list).findByText("Not below 4,000 SAR for the app.")).toBeTruthy();
     expect(field.value).toBe("");
     fireEvent.click(within(within(list).getAllByRole("listitem")[1]).getByRole("button", { name: "More" }));
     fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
@@ -173,6 +175,107 @@ describe("one person", () => {
     await waitFor(() => expect(within(list).queryByText("50% must be paid before the work starts.")).toBeNull());
     press(/Undo/);
     expect(await within(list).findByText("50% must be paid before the work starts.")).toBeTruthy();
+  });
+
+  it("asks for what a rule's words do not say, and fills nothing in", async () => {
+    const { source } = open({ start: james, startTab: "rules" });
+    const added = vi.spyOn(source, "addRule");
+    const field = await screen.findByRole("textbox", { name: "Write a rule in your own words" }) as HTMLInputElement;
+    fireEvent.change(field, { target: { value: "Never call before nine." } });
+    fireEvent.submit(field.closest("form")!);
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByRole("textbox")).toHaveProperty("value", "Never call before nine.");
+    const save = () => within(dialog).getByRole("button", { name: "Save" }) as HTMLButtonElement;
+    expect([save().disabled, added.mock.calls.length]).toEqual([true, 0]);
+    pick(ALL_LINES.ruleAbout[0], ALL_LINES["kind.promise"][0]);
+    expect(save().disabled).toBe(false);
+    fireEvent.click(save());
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(added).toHaveBeenCalledWith("james", { text: "Never call before nine.", op: "never", kind: "promise", topicId: undefined, language: "en" });
+  });
+
+  it("says under the field why a rule was not taken, and keeps its words", async () => {
+    const { source } = open({ start: james, startTab: "rules" });
+    source.addRule = async () => { throw new PeopleError("rules_full"); };
+    const field = await screen.findByRole("textbox", { name: "Write a rule in your own words" }) as HTMLInputElement;
+    fireEvent.change(field, { target: { value: "Not below 4,000 SAR." } });
+    fireEvent.submit(field.closest("form")!);
+    expect((await screen.findByRole("alert")).textContent).toBe(ALL_LINES["why.rules_full"][0]);
+    expect(field.value).toBe("Not below 4,000 SAR.");
+    fireEvent.change(field, { target: { value: "Not below 4,100 SAR." } });
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("corrects a fact, or takes it off the list, from its own menu", async () => {
+    const { source } = open({ start: james });
+    const verdict = vi.spyOn(source, "verdict");
+    const menu = async (what: string, item: string) => { fireEvent.click(await screen.findByRole("button", { name: `More: ${what}` })); fireEvent.click(await screen.findByRole("menuitem", { name: item })); };
+    await menu("Website price", "Fix");
+    const dialog = await screen.findByRole("dialog", { name: "Website price" });
+    const field = within(dialog).getByRole("textbox", { name: "What is right?" }) as HTMLInputElement;
+    expect(field.value).toBe("5,000 SAR");
+    fireEvent.change(field, { target: { value: "5,500 SAR" } });
+    press("Save", dialog);
+    expect(await screen.findByText("5,500 SAR")).toBeTruthy();
+    await menu("Mobile app", "Not important");
+    await waitFor(() => expect(screen.queryByText("Mobile app")).toBeNull());
+    expect(verdict.mock.calls).toEqual([["james", "price", { say: "fixed", value: "5,500 SAR" }], ["james", "app", { say: "not_important" }]]);
+    // What our user typed is a proof, and nothing opens for it.
+    const row = screen.getByText("5,500 SAR").closest("li")!;
+    expect(within(row).queryByRole("button", { name: /Hear it|Open/ })).toBeNull();
+  });
+
+  it("has no button for a proof that nothing here can open", async () => {
+    open({ start: james, onOpenRecording: vi.fn() });
+    await screen.findByRole("button", { name: "Hear it: Website price" });
+    expect(screen.queryByRole("button", { name: "Open: Mobile app" })).toBeNull();
+    cleanup();
+    open({ start: james });
+    await screen.findByText("Website price");
+    expect(screen.queryByRole("button", { name: /^(Hear it|Open): / })).toBeNull();
+  });
+
+  it("takes one choice of files at a time, says that it adds them, and looks again while they are read", async () => {
+    const { source } = open({ start: james, startTab: "documents" });
+    let done: () => void = () => undefined;
+    const added = vi.spyOn(source, "addFiles").mockImplementation(() => new Promise((ok) => { done = ok; }));
+    const input = await screen.findByTestId("people-files");
+    const choose = () => fireEvent.change(input, { target: { files: [new File(["x"], "plan.pdf")] } });
+    choose();
+    expect(await screen.findByText("Adding")).toBeTruthy();
+    choose();
+    expect(added).toHaveBeenCalledTimes(1);
+    await act(async () => { done(); });
+    await waitFor(() => expect(screen.queryByText("Adding")).toBeNull());
+  });
+
+  it("keeps an answer that comes from a private rule behind Show", async () => {
+    const source = sampleSource("en");
+    source.tryIt = async (): Promise<TryAnswer> => ({ kind: "rule", title: "This is against your rule", text: "Not below 4,500.", proof: null, ruleNumber: 1, private: true, say: [] });
+    open({ source, start: james });
+    const panel = await screen.findByRole("complementary", { name: "Try it before the call" });
+    expect(await within(panel).findByText("Private rule")).toBeTruthy();
+    expect(within(panel).queryByText("Not below 4,500.")).toBeNull();
+    press("Show", panel);
+    expect(within(panel).getByText("Not below 4,500.")).toBeTruthy();
+    press("“Okay.”", panel);
+    expect(await within(panel).findByText("Private rule")).toBeTruthy();
+    expect(within(panel).queryByText("Not below 4,500.")).toBeNull();
+  });
+
+  it("says why a sentence could not be tried, in place of an answer", async () => {
+    const source = sampleSource("en");
+    const says = { rate_limited: ALL_LINES["why.rate_limited"][0], failed: "Nothing is lost. Try again in a moment." } as const;
+    let why: keyof typeof says = "rate_limited";
+    source.tryIt = () => Promise.reject(new PeopleError(why));
+    open({ source, start: james });
+    const panel = await screen.findByRole("complementary", { name: "Try it before the call" });
+    expect(await within(panel).findByText(says.rate_limited)).toBeTruthy();
+    expect(within(panel).queryByText(says.failed)).toBeNull();
+    why = "failed";
+    press("“Okay.”", panel);
+    expect(await within(panel).findByText(says.failed)).toBeTruthy();
+    expect(within(panel).queryByText("Nothing to fix")).toBeNull();
   });
 
   it("tries the first sentence by itself, and a slow older answer never replaces a newer one", async () => {
@@ -211,7 +314,8 @@ describe("one person", () => {
 describe("where the person is", () => {
   const evening = () => new Date("2027-01-07T22:30:00Z");
   const ahmed = { page: "person", id: "ahmed" } as const;
-  const country = () => screen.getByRole("combobox", { name: "Country" });
+  const place = () => screen.getByRole("combobox", { name: "City or country" }) as HTMLInputElement;
+  const london = { id: "GB/london", name: "London, United Kingdom", tz: "Europe/London" };
   const askAgain = async () => { press("Another place"); await screen.findByRole("dialog", { name: "Where is James?" }); };
 
   it("asks, and counts nothing before the one press that says yes", async () => {
@@ -222,7 +326,7 @@ describe("where the person is", () => {
     expect((await source.person("james")).where).toBeUndefined();
     fireEvent.click(screen.getByRole("button", { name: /^Yes: / }));
     expect(plain((await screen.findByText(/there now/)).textContent)).toMatch(/10:30 PM there now$/);
-    expect((await source.person("james"))).toMatchObject({ where: { country: "GB", city: "London", tz: "Europe/London" }, where_guess: undefined });
+    expect((await source.person("james"))).toMatchObject({ where: london, where_guess: undefined });
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Where is James? London, United Kingdom" })));
   });
 
@@ -244,83 +348,86 @@ describe("where the person is", () => {
     expect(screen.queryByText(/there now/)).toBeNull();
   });
 
-  it("finds a country by its first letters, with the keyboard alone, and a city only when it is written", async () => {
-    const { source } = open({ start: james });
+  it("finds a place by its first letters, with the keyboard alone, and the field of another place is empty", async () => {
+    const { source } = open({ start: james, now: evening });
     await screen.findByText(/United Kingdom/);
     await askAgain();
-    expect((country() as HTMLInputElement).value).toBe("United Kingdom");
-    fireEvent.change(country(), { target: { value: "pa" } });
-    expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["Pakistan", "Palau", "Palestinian Territories", "Panama", "Papua New Guinea", "Paraguay"]);
-    fireEvent.keyDown(country(), { key: "ArrowDown" });
-    fireEvent.keyDown(country(), { key: "ArrowUp" });
-    fireEvent.keyDown(country(), { key: "Enter" });
-    expect((country() as HTMLInputElement).value).toBe("Pakistan");
+    expect(place().value).toBe("");
+    fireEvent.change(place(), { target: { value: "pak" } });
+    expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["Pakistan", "Karachi, Pakistan", "Lahore, Pakistan"]);
+    fireEvent.keyDown(place(), { key: "ArrowDown" });
+    fireEvent.keyDown(place(), { key: "Enter" });
+    expect(place().value).toBe("Karachi, Pakistan");
     expect(screen.queryByRole("option")).toBeNull();
-    fireEvent.change(screen.getByRole("textbox", { name: "City" }), { target: { value: " Karachi " } });
     press("Save");
-    expect(await screen.findByText(/Pakistan/)).toBeTruthy();
-    expect((await source.person("james")).where).toEqual({ country: "PK", city: "Karachi", tz: "Asia/Karachi" });
+    expect(await screen.findByText(/there now/)).toBeTruthy();
+    expect((await source.person("james")).where).toEqual({ id: "PK/karachi", name: "Karachi, Pakistan", tz: "Asia/Karachi" });
   });
 
-  it("asks which clock when a country has several, and never picks one by itself", async () => {
+  it("shows no time for a country with several clocks, and asks for the city instead of picking one", async () => {
+    const { source } = open({ start: { page: "person", id: "sara" }, now: evening });
+    fireEvent.click(await screen.findByRole("button", { name: "Yes: United States" }));
+    const city = await screen.findByRole("button", { name: "Which city?" });
+    expect(screen.queryByText(/there now/)).toBeNull();
+    expect((await source.person("sara")).where).toEqual({ id: "US", name: "United States", tz: undefined });
+    fireEvent.click(city);
+    await screen.findByRole("dialog", { name: "Where is Sara?" });
+    fireEvent.change(place(), { target: { value: "chi" } });
+    fireEvent.click(screen.getByRole("option", { name: "Chicago, United States" }));
+    press("Save");
+    expect(plain((await screen.findByText(/there now/)).textContent)).toMatch(/4:30 PM there now$/);
+    expect(screen.queryByRole("button", { name: "Which city?" })).toBeNull();
+  });
+
+  it("saves no place that is only half written, and takes one that is written out", async () => {
     const { source } = open({ start: james });
     await screen.findByText(/United Kingdom/);
     await askAgain();
-    fireEvent.change(country(), { target: { value: "usa" } });
-    fireEvent.keyDown(country(), { key: "Enter" });
-    expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.click(screen.getByRole("combobox", { name: /Same time as in/ }));
-    fireEvent.click(screen.getByRole("option", { name: /Chicago/ }));
+    fireEvent.change(place(), { target: { value: "Pakist" } });
+    fireEvent.blur(place());
     press("Save");
-    await waitFor(async () => expect((await source.person("james")).where).toEqual({ country: "US", tz: "America/Chicago" }));
-  });
-
-  it("saves no country that is only half written", async () => {
-    const { source } = open({ start: james });
-    await screen.findByText(/United Kingdom/);
-    await askAgain();
-    fireEvent.change(country(), { target: { value: "Pakist" } });
-    fireEvent.blur(country());
-    press("Save");
-    expect(await screen.findByText("Choose a country from the list.")).toBeTruthy();
-    fireEvent.change(country(), { target: { value: "Atlantis" } });
-    expect(screen.getByText("No country with this name")).toBeTruthy();
+    expect(await screen.findByText("Choose a place from the list.")).toBeTruthy();
+    fireEvent.change(place(), { target: { value: "Atlantis" } });
+    expect(screen.getByText("No place with this name")).toBeTruthy();
     expect((await source.person("james")).where).toBeUndefined();
+    fireEvent.change(place(), { target: { value: "saudi arabia" } });
+    fireEvent.blur(place());
+    press("Save");
+    await waitFor(async () => expect((await source.person("james")).where?.id).toBe("SA"));
   });
 
-  it("changes a place without its old city, takes it away, and Undo brings it back", async () => {
+  it("changes a place, takes it away, and Undo brings it back", async () => {
     const { source } = open({ start: ahmed });
     const line = () => screen.findByRole("button", { name: /^Where is Ahmed\? / });
     fireEvent.click(await line());
     fireEvent.click(await screen.findByRole("menuitem", { name: "Change" }));
     await screen.findByRole("dialog", { name: "Where is Ahmed?" });
-    expect((screen.getByRole("textbox", { name: "City" }) as HTMLInputElement).value).toBe("Riyadh");
-    fireEvent.change(country(), { target: { value: "uae" } });
-    fireEvent.click(screen.getByRole("option", { name: "United Arab Emirates" }));
-    expect((screen.getByRole("textbox", { name: "City" }) as HTMLInputElement).value).toBe("");
+    expect(place().value).toBe("Riyadh, Saudi Arabia");
+    fireEvent.change(place(), { target: { value: "dub" } });
+    fireEvent.click(screen.getByRole("option", { name: "Dubai, United Arab Emirates" }));
     press("Save");
-    await waitFor(async () => expect((await source.person("ahmed")).where).toEqual({ country: "AE", tz: "Asia/Dubai" }));
+    const dubai = { id: "AE/dubai", name: "Dubai, United Arab Emirates", tz: "Asia/Dubai" };
+    await waitFor(async () => expect((await source.person("ahmed")).where).toEqual(dubai));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     fireEvent.click(await line());
     fireEvent.click(await screen.findByRole("menuitem", { name: "Take away" }));
     expect(await screen.findByText("The place is taken away")).toBeTruthy();
     expect((await source.person("ahmed")).where).toBeUndefined();
     press(/Undo/);
-    await waitFor(async () => expect((await source.person("ahmed")).where).toEqual({ country: "AE", tz: "Asia/Dubai" }));
+    await waitFor(async () => expect((await source.person("ahmed")).where).toEqual(dubai));
   });
 
-  it("knows a clock and a name in every language for each country", () => {
-    const now = new Date("2027-01-07T10:30:00Z");
-    expect(Object.keys(COUNTRIES)).toHaveLength(242);
-    for (const [country, tz] of Object.entries(COUNTRIES)) {
-      expect(clockThere(tz, wordsOf("en"), now), `${country} ${tz}`).toMatch(/\d:\d\d [AP]M$/);
-      for (const lang of ["en", "ar", "ur"] as const) expect(countryName(country, lang), country).not.toBe(country);
-    }
-    for (const [country, cities] of Object.entries(CLOCKS)) {
-      expect(cities.map((c) => c[0]), country).toContain(COUNTRIES[country]);
-      expect(new Set(cities.map((c) => c[0])).size, country).toBe(cities.length);
-      for (const [tz] of cities) expect(clockThere(tz, wordsOf("en"), now), tz).not.toBeNull();
-    }
+  it("draws nothing about places when the source knows none, and asks nobody where a project is", async () => {
+    const source = sampleSource("en");
+    const real = source.person;
+    source.person = async (id) => ({ ...await real(id), places: undefined });
+    open({ source, start: james });
+    await screen.findByText("Website price");
+    expect(screen.queryByText(/United Kingdom|Where is/)).toBeNull();
+    cleanup();
+    open({ start: { page: "person", id: "warehouse" } });
+    await screen.findByRole("heading", { name: "New warehouse" });
+    expect(screen.queryByRole("button", { name: /Where is/ })).toBeNull();
   });
 
   it("names the day when it is another one there, and stays silent about a clock it does not know", () => {
@@ -328,13 +435,6 @@ describe("where the person is", () => {
     expect(plain(clockThere("Pacific/Kiritimati", wordsOf("en"), now))).toBe("Friday, 12:30 AM");
     expect(plain(clockThere("Pacific/Pago_Pago", wordsOf("en"), now))).toBe("Wednesday, 11:30 PM");
     expect(clockThere("Moon/Base", wordsOf("en"), now)).toBeNull();
-  });
-
-  it("finds a country by its short form, and in Urdu also by its English name", () => {
-    const first = (typed: string, lang: PeopleLang = "en") => findCountries(typed, lang)[0]?.country;
-    expect([first("uk"), first("USA"), first("uae"), first("ksa"), first("emirates"), first("arabia"), first("turk")]).toEqual(["GB", "US", "AE", "SA", "AE", "SA", "TR"]);
-    expect([first("پاک", "ur"), first("Pakistan", "ur"), first("السعودية", "ar")]).toEqual(["PK", "PK", "SA"]);
-    expect(findCountries("  ", "en")).toEqual([]);
   });
 });
 
@@ -375,6 +475,39 @@ describe("Teach Madad", () => {
     expect(verdict.mock.calls).toEqual([
       ["james", "c1", { say: "right" }], ["james", "c2", { say: "fixed", value: "40% first" }], ["james", "c3", { say: "not_important" }],
     ]);
+  });
+
+  it("sends one answer for two quick presses", async () => {
+    const { source } = open({ start: teach });
+    let done: () => void = () => undefined;
+    const verdict = vi.spyOn(source, "verdict").mockImplementation(() => new Promise((ok) => { done = ok; }));
+    const right = await screen.findByRole("button", { name: "Right: Mobile app" });
+    fireEvent.click(right);
+    fireEvent.click(right);
+    press("Not important: Mobile app");
+    expect(verdict).toHaveBeenCalledTimes(1);
+    await act(async () => { done(); });
+  });
+
+  it("asks the sentence that stands there again when something was confirmed, so its answer is never the old one", async () => {
+    const { source } = open({ start: teach });
+    const asked = vi.spyOn(source, "tryIt");
+    await screen.findByText("Careful: the price changed");
+    const before = asked.mock.calls.length;
+    press("Right: Mobile app");
+    await waitFor(() => expect(asked.mock.calls.slice(before)).toEqual([["james", "So it’s four thousand, right?"]]));
+  });
+
+  it("has two steps while a sentence cannot be tried, and offers only what works", async () => {
+    const source = sampleSource("en");
+    delete source.tryIt;
+    delete source.addText;
+    open({ source, start: teach });
+    await screen.findByRole("heading", { name: "Teach Madad about James" });
+    expect(screen.getAllByRole("heading", { level: 2 })).toHaveLength(2);
+    expect(screen.queryByRole("button", { name: "Paste text" })).toBeNull();
+    expect(screen.queryByRole("textbox", { name: "What could James say?" })).toBeNull();
+    expect(screen.getByText("Madad is ready for James")).toBeTruthy();
   });
 
   it("adds a call and pasted text, and says it is reading instead of ready", async () => {
@@ -418,14 +551,38 @@ describe("the first time, waiting and failing", () => {
     expect(screen.queryByRole("searchbox")).toBeNull();
   });
 
-  it("says that it loads", () => {
+  it("shows somebody who has calls and nobody yet the calls too, and puts them in the file of a new person", async () => {
+    const source = sampleSource("en", { empty: true });
+    const loose = (await sampleSource("en").list()).loose;
+    source.list = async () => ({ people: [], loose, suggestion: null });
+    const added = vi.spyOn(source, "add");
+    const filed = vi.spyOn(source, "file");
+    open({ source });
+    expect(await screen.findByText("Everything about one person or project, in one place.")).toBeTruthy();
+    expect(screen.getByText("2 calls are not in a file yet")).toBeTruthy();
+    expect(screen.queryByText("Nothing found")).toBeNull();
+    press("Choose myself");
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("checkbox", { name: /A short question/ }));
+    press("Put in the file", dialog);
+    expect(await within(dialog).findByText("Write a name first.")).toBeTruthy();
+    expect(added).not.toHaveBeenCalled();
+    fireEvent.change(within(dialog).getByRole("textbox", { name: /Name/ }), { target: { value: "Lina" } });
+    press("Put in the file", dialog);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect([added.mock.calls, filed.mock.calls]).toEqual([[["Lina", "client"]], [[["loose-2"], "new-1"]]]);
+  });
+
+  it("says that it loads, under the page's own heading", () => {
     open({}, { wait: true });
     expect(screen.getByText("Loading")).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("People & projects");
   });
 
   it.each([["offline", "You are offline"], ["failed", "This could not be opened"]] as const)("says %s in plain words, and Try again opens it", async (fail, title) => {
     const { source } = open({}, { fail });
     expect(await screen.findByText(title)).toBeTruthy();
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
     source.fail = null;
     press("Try again");
     expect(await screen.findByRole("button", { name: "James · Harbor Foods" })).toBeTruthy();
@@ -436,7 +593,7 @@ describe("the first time, waiting and failing", () => {
     await screen.findByRole("button", { name: "James · Harbor Foods" });
     source.fail = "offline";
     press("Put in Ahmed’s file");
-    expect(await screen.findByText("You are offline")).toBeTruthy();
+    expect(await screen.findByText("You are offline. This was not saved.")).toBeTruthy();
     expect(cards()).toHaveLength(6);
     expect(screen.getByText("2 calls are not in a file yet")).toBeTruthy();
   });
@@ -465,6 +622,17 @@ describe("the three languages", () => {
     expect(container.querySelector(".el-people")!.getAttribute("dir")).toBe("rtl");
     const quote = screen.getByText("“Five thousand for the website is fine.”");
     expect([quote.getAttribute("lang"), quote.getAttribute("dir")]).toEqual(["en", "ltr"]);
+    // The whole quote stands in a title: it is read in the quote's own voice, and cut at the quote's own end.
+    const line = quote.closest("[title]")!;
+    expect([line.getAttribute("lang"), line.getAttribute("dir")]).toEqual(["en", "ltr"]);
+  });
+
+  it.each(["ar", "ur"] as const)("keeps a number in a %s line the way it is written", async (lang) => {
+    const { container } = open({ lang, start: james, startTab: "rules" });
+    await screen.findByRole("list", { name: wordsOf(lang).w("rules") });
+    expect([...container.querySelectorAll(".el-people-row__rule bdi")].map((b) => b.textContent)).toEqual(["50%"]);
+    const shown = (text: string) => render(<p>{inOrder(text)}</p>).container.querySelectorAll("bdi").length;
+    expect([shown("50% must be paid"), shown("Homepage کا متن"), shown("قیمت 5,000 ہے")]).toEqual([0, 0, 1]);
   });
 
   it("has every line and every number form in English, Arabic and Urdu, with the same values to fill", () => {
@@ -523,6 +691,18 @@ describe("small rules", () => {
   it("searches without capitals, accents or commas, every word somewhere", () => {
     const row = { name: "Zoë · Harbor", agreedLine: "Website 5,000 SAR", openLine: null } as PersonRow;
     expect([matches(row, "ZOE 5000"), matches(row, "website zoe"), matches(row, "zoe 6000"), matches(row, "  ")]).toEqual([true, true, false, true]);
+  });
+
+  it("names each proof by its own kind, and says Calls only when all are calls", () => {
+    const words = wordsOf("en");
+    const call = (d: number, ms: number | null): Proof => ({ kind: "call", opens: true, at: new Date(2026, 11, d, 15, 12).toISOString(), ms, page: null, name: null });
+    const paper: Proof = { kind: "document", opens: true, at: null, ms: null, page: 2, name: "Quotation-v2.pdf" };
+    const mail: Proof = { kind: "email", opens: true, at: new Date(2026, 10, 20, 9).toISOString(), ms: null, page: null, name: null };
+    const said = (...proofs: Proof[]) => plain(proofsWords(proofs, words));
+    expect(said(paper, call(1, 872_000))).toBe("Quotation-v2.pdf · page 2 · Call · 1 Dec 2026 · minute 14:32");
+    expect(said(call(15, 224_000), call(8, null))).toBe("Calls · 8 Dec · 15 Dec, minute 3:44");
+    expect(said(mail, call(1, null))).toBe("Old email · 20 Nov 2026 · Call · 1 Dec 2026");
+    expect(said({ ...call(1, 1), opens: false })).toBe("");
   });
 
   it("puts a proof that opens before one that is gone", () => {

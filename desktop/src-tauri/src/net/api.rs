@@ -1236,6 +1236,22 @@ impl ApiClient {
         Self::parse(resp).await
     }
 
+    /// One address of People & projects (docs/MADAD_API.md); [`crate::people`] makes the path after `madad/` and the body.
+    /// An answer without a body (`204`) is `null`.
+    pub async fn people(&self, method: reqwest::Method, path: &str, body: Option<&serde_json::Value>) -> AppResult<serde_json::Value> {
+        let request = self.authed(self.http.request(method, self.url(&format!("madad/{path}"))))?;
+        let resp = match body {
+            Some(body) => request.json(body),
+            None => request,
+        }
+        .send()
+        .await?;
+        if resp.status() == reqwest::StatusCode::NO_CONTENT {
+            return Ok(serde_json::Value::Null);
+        }
+        Self::parse(resp).await
+    }
+
     /// `POST /api/v1/feedback`: an idea, a problem or anything else about the app (`crate::app_feedback`); `201 {"id"}`,
     /// `429 too_many_attempts` with `Retry-After`.
     pub async fn app_feedback(&self, feedback: &crate::app_feedback::AppFeedback) -> AppResult<serde_json::Value> {

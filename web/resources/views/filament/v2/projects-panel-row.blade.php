@@ -28,7 +28,7 @@
         @endif
         <a href="{{ $project['url'] }}" class="v2-pv2-main" @if ($project['active']) aria-current="page" @endif data-project="{{ $id }}">
             <x-el.v2.project-icon :looks="$project['looks']" />
-            <span class="v2-pv2-name"><bdi>{{ $name }}</bdi></span>
+            <span class="v2-pv2-name" dir="auto">{{ $name }}</span>
         </a>
         <button type="button" class="v2-pv2-more" tabindex="-1" aria-haspopup="menu" aria-expanded="false"
             aria-label="{{ $moreWords }}" title="{{ $moreWords }}"

@@ -8,7 +8,7 @@ use madad_core::names::NameList;
 
 use crate::input::{HeardWord, Settled};
 use crate::output::SecondEar;
-use crate::record::{Fact, Place, Question, Reading, Shown};
+use crate::record::{Fact, Place, Question, Reading, Shown, Worth};
 
 mod answer;
 mod ears;
@@ -83,6 +83,17 @@ pub fn same(a: &Fact, b: &Fact) -> bool {
     value::same(a, b)
 }
 
+/// The same for two values of a card or of the deal.
+pub fn same_worth(a: &Worth, b: &Worth) -> bool {
+    value::same_worth(a, b)
+}
+
+/// Every value that a text says, in its order.
+pub fn values(text: &str, lang: &str) -> Vec<Worth> {
+    let found = read::read(&text::Text::new(text, lang), &NameList::new(&[]));
+    found.into_iter().filter_map(|piece| Some(Worth { kind: piece.kind, value: Some(piece.value?), unit: piece.unit, per: piece.per, names: None })).collect()
+}
+
 /// Compares every fact of the line with its translation.
 pub fn translated(shown: &str, facts: &[Fact], from: &str, translation: &str, to: &str, names: &NameList) -> InTranslation {
     translate::translated(shown, facts, from, translation, to, names)
@@ -97,15 +108,13 @@ pub fn swapped(translation: &str, at: Place, old: &Fact, new: &Fact, lang: &str)
 
 /// Whether the first answer of a model is sure to be right, so that no second engine has to be asked.
 pub fn certain(line: &str, live: Option<&str>, answer: &str, from: &str, to: &str, names: &NameList) -> bool {
-    let _ = (line, live, answer, from, to, names);
-    true
+    madad_translate::certain(line, live, answer, from, to, names)
 }
 
 /// Whether a model's translation can be true: it neither adds nor drops a word for yes, agreed or cancelled, and it says
 /// about the same as `live`, ear 1's own translation.
 pub fn believable(line: &str, live: Option<&str>, answer: &str, from: &str, to: &str, names: &NameList) -> bool {
-    let _ = (line, live, answer, from, to, names);
-    true
+    madad_translate::believable(line, live, answer, from, to, names)
 }
 
 /// Which of the readings of an open question the line says: the only one that is in it, otherwise none.

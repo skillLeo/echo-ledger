@@ -75,16 +75,16 @@ final class EngineComparison
             }
             $other = $picks[$pick->engine->value] ?? $pick;
             if ($other->key() !== $pick->key()) {
-                throw new RuntimeException('Pick one model of '.$pick->engine->getLabel().': a recording keeps one run per engine.');
+                throw new RuntimeException(__('Pick one model of :engine: a recording keeps one run per engine.', ['engine' => $pick->engine->getLabel()]));
             }
             if (! $this->hears($pick, $session)) {
-                throw new RuntimeException($pick->modelLabel().' hears one side at a time: it needs this stereo recording as WAV or as one file per side.');
+                throw new RuntimeException(__(':engine hears one side at a time: it needs this stereo recording as WAV or as one file per side.', ['engine' => $pick->modelLabel() ?? $pick->engine->getLabel()]));
             }
             $picks[$pick->engine->value] = $pick;
         }
         $engines = array_values($picks);
         if ($engines === []) {
-            throw new RuntimeException('None of these engines can transcribe '.LanguageChoice::label($language).' here. Add their keys on API Credentials.');
+            throw new RuntimeException(__('None of these engines can transcribe :language here. Add their keys on API Credentials.', ['language' => __(LanguageChoice::label($language))]));
         }
         $engines = array_slice($engines, 0, self::MAX_ENGINES);
 
@@ -238,18 +238,23 @@ final class EngineComparison
         }
         $session = $run->captureSession;
         DB::transaction(function () use ($run, $session): void {
-            $alternate = $session->transcripts()->where('kind', TranscriptKind::Alternate->value)->first();
+            // All of them as they are now, under their locks: a version the person chooses at this moment (Retranscriber::choose)
+            // is the transcript to keep, not the second version to throw away.
+            $now = $session->allTranscripts()->whereIn('kind', [TranscriptKind::Alternate->value, TranscriptKind::Final->value, TranscriptKind::Trial->value])->lockForUpdate()->get()
+                ->each(fn (Transcript $one) => $one->setRelation('captureSession', $session));
+            $this->assertRun($now->firstWhere('id', $run->id) ?? throw new RuntimeException('That is not a comparison run.'));
+            $alternate = $now->firstWhere('kind', TranscriptKind::Alternate);
             if ($alternate instanceof Transcript) {
                 $this->discard($alternate);
             }
-            $final = $session->transcripts()->where('kind', TranscriptKind::Final->value)->first();
+            $final = $now->firstWhere('kind', TranscriptKind::Final);
             if ($final instanceof Transcript) {
                 DB::table('transcripts')->where('id', $final->id)->update(['kind' => TranscriptKind::Alternate->value, 'updated_at' => now()]);
             }
             DB::table('transcripts')->where('id', $run->id)->update(['kind' => TranscriptKind::Final->value, 'updated_at' => now()]);
             $session->update(['status' => SessionStatus::Completed, 'final_provider' => $run->provider, 'language' => $run->language ?? $session->language]);
             $session->touch();
-        });
+        }, attempts: 3); // Retranscriber::choose takes the same rows one after the other.
     }
 
     private function assertRun(Transcript $run): void

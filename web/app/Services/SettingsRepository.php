@@ -10,12 +10,13 @@ use App\Models\Device;
 use App\Models\Setting;
 use App\Models\User;
 use App\Rules\CertificatePin;
+use App\Services\Deletions\RestoredCopy;
 use App\Services\Usage\GeminiPrices;
 use App\Stt\Drivers\GeminiDriver;
 use App\Stt\GroqPacer;
 use App\Stt\KeytermPolicy;
 use App\Stt\LanguageRouter;
-use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\DB;
 use Throwable;
 
 /**
@@ -179,7 +180,9 @@ final class SettingsRepository
         // US$ per audio hour per channel; pairs that are missing price 0 (provider list prices, 2026-10).
         'budget.prices' => [
             'assemblyai' => ['live_captions' => 0.45, 'dictation' => 0.45, 'final_transcript' => 0.26, 'voice_note' => 0.26],
-            'elevenlabs' => ['live_captions' => 0.47, 'dictation' => 0.47, 'final_transcript' => 0.27, 'voice_note' => 0.27],
+            // https://elevenlabs.io/pricing/api, read on 25 Dec 2026: a recording US$0.20, live 0.22, word hints 0.05 more. A
+            // saved table moves too (migration 2027_02_12).
+            'elevenlabs' => ['live_captions' => 0.27, 'dictation' => 0.27, 'final_transcript' => 0.25, 'voice_note' => 0.25],
             // Since 24 Dec 2026: Azure's MAI-Transcribe-2 price (US$0.54 an hour, Microsoft's retail price, a promotion until
             // 31 Dec 2026; what it costs after that was not published). A stored 0.10 moves too (migration 2027_02_06).
             'azure_mai' => ['final_transcript' => 0.54, 'voice_note' => 0.54],
@@ -196,6 +199,9 @@ final class SettingsRepository
     /** @var array<string, mixed>|null */
     private ?array $cache = null;
 
+    /** Whether the database is a restored backup whose deletions wait to be applied; read with the settings. */
+    private bool $restored = false;
+
     public function get(string $key, mixed $default = null): mixed
     {
         $all = $this->all();
@@ -211,8 +217,10 @@ final class SettingsRepository
         }
 
         $stored = [];
+        $this->restored = false;
         try {
-            if (Schema::hasTable('settings')) {
+            [$settings, $this->restored] = self::tables();
+            if ($settings) {
                 $stored = Setting::query()->pluck('value', 'key')->all();
             }
         } catch (Throwable) {
@@ -220,6 +228,31 @@ final class SettingsRepository
         }
 
         return $this->cache = array_merge(self::DEFAULTS, $stored);
+    }
+
+    /**
+     * Whether this database came out of a backup and its deletions were not applied yet (Deletions\RestoredCopy): the
+     * site is closed then (Deletions\ClosedAfterRestore). Every request asks before anything else, so the answer comes
+     * with the settings and costs no query of its own.
+     */
+    public function restoredCopy(): bool
+    {
+        $this->all();
+
+        return $this->restored;
+    }
+
+    /** @return array{0: bool, 1: bool} whether the settings' table and the mark of a restored copy are there, in one query */
+    private static function tables(): array
+    {
+        $database = DB::connection();
+        $named = $database->getDriverName() === 'sqlite' ? "sqlite_master where type = 'table' and name = ?"
+            : 'information_schema.tables where table_schema = database() and table_name = ?';
+        $prefix = $database->getTablePrefix();
+        $found = $database->selectOne("select (select count(*) from {$named}) as settings, (select count(*) from {$named}) as restored",
+            [$prefix.(new Setting)->getTable(), $prefix.RestoredCopy::TABLE]);
+
+        return [(int) $found->settings > 0, (int) $found->restored > 0];
     }
 
     public function set(string $key, mixed $value): void

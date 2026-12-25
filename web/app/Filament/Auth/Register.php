@@ -11,6 +11,7 @@ use App\Services\Accounts\InviteLinks;
 use App\Services\Accounts\JoinSession;
 use App\Services\Accounts\SignUp;
 use DanHarrin\LivewireRateLimiting\Exceptions\TooManyRequestsException;
+use Filament\Facades\Filament;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Schemas\Components\Component;
@@ -42,8 +43,15 @@ class Register extends Login
 
     public function mount(): void
     {
-        abort_unless(app(SignUp::class)->open(), 404);
         $token = request()->query('invite');
+        // Someone who is signed in makes no account here: an open invitation's own page says whose it is, or lets them join.
+        $page = is_string($token) && Filament::auth()->check() ? app(Invitations::class)->pageUrl(mb_substr($token, 0, 128)) : null;
+        if ($page !== null) {
+            $this->redirect($page);
+
+            return;
+        }
+        abort_unless(app(SignUp::class)->open(), 404);
         $this->invite = is_string($token) ? mb_substr($token, 0, 128) : null;
         // An address with `?join=` (an older page's): kept in the session like the link's own page does.
         $join = request()->query('join');

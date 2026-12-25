@@ -33,6 +33,11 @@ async fn next_question(server: &Server) {
     server.is_asked(1).await;
 }
 
+/// The call goes on, and has no file any more.
+fn no_file() -> Says {
+    Says::Answer(json!({"stop": [], "without": [{"call": "c-1", "right": "file"}]}))
+}
+
 fn over() -> [Value; 2] {
     let close = json!({"type": "close", "code": 4401, "reason": "ticket_refused"});
     [paused("c_1", "stopped"), close]
@@ -225,14 +230,13 @@ async fn a_right_is_taken_from_the_call_the_server_names_and_an_unknown_one_cost
 async fn when_the_file_is_gone_nothing_made_from_it_comes_again_and_the_call_goes_on() {
     let relay = relay();
     let server = asking(&relay).await;
-    let claims = ticket("user-1", "ws-1", "c-1");
+    let claims = with_file(1, ticket("user-1", "ws-1", "c-1"));
     let mut app = relay.live(&claims).await;
     app.sounds(Side::Them, 0, 4_000).await;
     app.finish("them-1", 1_000, 3_000).await;
     assert_eq!(app.next().await, heard_again("c_1", "them-1"));
     drop(app);
-    let without = json!({"stop": [], "without": [{"call": "c-1", "right": "file"}]});
-    server.says(Says::Answer(without));
+    server.says(no_file());
     let since = Instant::now();
     server.after(SECOND * 15).await;
     until("the file is gone", || !relay.calls.may_have_file(&claims)).await;
@@ -254,6 +258,67 @@ async fn when_the_file_is_gone_nothing_made_from_it_comes_again_and_the_call_goe
     app.job("second_ear", second_ear("them-2", 1_500, 3_500))
         .await;
     assert_eq!(app.next().await, heard_again("c_1", "them-2"));
+}
+
+/// Our user goes from one person to nobody. The server says so again and again, until they pick the next one: that one
+/// counts at once, although the server has just said it.
+#[tokio::test]
+async fn the_person_picked_after_nobody_counts_at_once() {
+    let relay = relay();
+    let server = asking(&relay).await;
+    let first = with_file(1, ticket("user-1", "ws-1", "c-1"));
+    let _app = relay.live(&first).await;
+    assert!(relay.calls.may_have_file(&first));
+    server.says(no_file());
+    server.after(SECOND * 15).await;
+    until("the file is gone", || !relay.calls.may_have_file(&first)).await;
+    let again = number(2, first.clone());
+    assert!(!relay.calls.may_have_file(&again), "the same choice");
+    let nobody = number(3, ticket("user-1", "ws-1", "c-1"));
+    assert!(!relay.calls.may_have_file(&nobody));
+    assert!(relay.calls.may_have_file(&with_file(3, nobody)));
+}
+
+/// An answer is about the file the call had when the server was asked.
+#[tokio::test]
+async fn an_answer_about_the_person_before_leaves_the_next_one_who_can_be_deleted_too() {
+    let relay = relay();
+    let server = asking(&relay).await;
+    let first = with_file(1, ticket("user-1", "ws-1", "c-1"));
+    let next = with_file(2, number(2, first.clone()));
+    let mut app = relay.live(&first).await;
+    app.say("ticket", json!({"token": signed(&next)})).await;
+    assert_eq!(app.next().await["type"], "ticket");
+    app.sounds(Side::Them, 0, 4_000).await;
+    app.finish("them-1", 1_000, 3_000).await;
+    assert_eq!(app.next().await, heard_again("c_1", "them-1"));
+    drop(app);
+
+    relay.calls.take_file("c-1", 1);
+    assert!(relay.calls.may_have_file(&next) && !relay.calls.may_have_file(&first));
+    server.after(SECOND * 2).await;
+    let mut app = relay.live(&next).await;
+    let asked = second_ear("them-1", 1_000, 3_000);
+    app.job("second_ear", asked.clone()).await;
+    let said = app.next().await;
+    assert_eq!(said, heard_again("c_1", "them-1"), "nothing was forgotten");
+    drop(app);
+
+    server.says(no_file());
+    let since = Instant::now();
+    server.after(SECOND * 15).await;
+    until("the next file is gone", || {
+        !relay.calls.may_have_file(&next)
+    })
+    .await;
+    assert!(since.elapsed() < SECOND * 20, "{:?}", since.elapsed());
+    let mut app = relay.live(&next).await;
+    app.job("second_ear", asked).await;
+    assert_eq!(
+        app.has_read().await,
+        Vec::<Value>::new(),
+        "the call was told"
+    );
 }
 
 /// Without a call there is nothing to wait for, so the longest wait is one round and one answer.

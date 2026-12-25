@@ -170,7 +170,19 @@ final class SaidWords
                 $items[] = ['tag' => 'next', 'after' => false, 'fact' => null, 'gap' => $gap, 'of' => ''];
                 $items[] = ['tag' => substr($fact->value, 5), 'after' => false, 'fact' => null, 'gap' => 0, 'of' => ''];
             } else {
+                // The reader of key facts takes "كل جمعة" as one weekday.
+                $many = match ($fact?->kind) {
+                    'weekday' => ($words[$tokens[$i][0]][0] ?? null) === ['every'],
+                    'date' => self::isRange($text, $lang, $tokens, $cover, $i, $next),
+                    default => false,
+                };
+                if ($many) {
+                    $items[] = ['tag' => 'every', 'after' => false, 'fact' => null, 'gap' => $gap, 'of' => $tokens[$i][0]];
+                    $gap = 0;
+                }
                 $tag = match (true) {
+                    // "15 people" beside a day is no second day.
+                    $fact?->kind === 'number' && self::counted($lang, $tokens, $next) => 'other',
                     in_array($fact?->kind, ['weekday', 'date', 'day', 'month', 'duration', 'not', 'number'], true) => $fact->kind,
                     $fact?->kind === 'prayer', $fact?->kind === 'time' => 'daytime',
                     default => 'other',
@@ -178,6 +190,27 @@ final class SaidWords
                 $items[] = ['tag' => $tag, 'after' => false, 'fact' => $fact, 'gap' => $gap, 'of' => implode(' ', array_column(array_slice($tokens, $i, $next - $i), 0))];
             }
             $i = $next;
+        }
+        // "Early Monday" is that Monday, "early next week" a part of the week; "30 minutes on Friday" says how long it takes.
+        $near = static function (int $i, int $step, array $over) use (&$items): string {
+            do {
+                $i += $step;
+            } while (in_array($items[$i]['tag'] ?? '', $over, true));
+
+            return $items[$i]['tag'] ?? '';
+        };
+        $isName = static fn (string $tag): bool => in_array($tag, ['weekday', 'date', 'day', 'today'], true);
+        foreach (array_keys($items) as $i) {
+            if ($items[$i]['tag'] === 'early') {
+                $next = $near($i, 1, ['skip', 'in', 'of', 'this', 'next', 'coming']);
+                $period = in_array($next, ['week', 'month', 'year', 'weekend', 'ramadan'], true);
+                $items[$i]['tag'] = $isName($next) || (! $period && $isName($near($i, -1, ['skip']))) ? 'daytime' : 'start';
+            } elseif ($items[$i]['tag'] === 'duration' && in_array($items[$i]['fact']?->unit, ['minute', 'hour'], true)) {
+                [$before, $after] = [$near($i, -1, ['skip', 'ko']), $near($i, 1, ['skip', 'ko'])];
+                if (($isName($before) && ! in_array($after, self::LINKS, true)) || ($isName($after) && ! in_array($before, self::LINKS, true))) {
+                    $items[$i] = ['tag' => 'daytime', 'fact' => null] + $items[$i];
+                }
+            }
         }
         // "Last Friday" is one, "ten past five on Monday" is not, and "past the 15th" is no day at all.
         foreach ($lang === 'ar' ? [] : $items as $i => $item) {
@@ -188,6 +221,59 @@ final class SaidWords
         }
 
         return $items;
+    }
+
+    /** Is this word one of that kind in the table's "ranges"? */
+    private static function joins(string $lang, string $kind, string $word): bool
+    {
+        $table = self::table()['ranges'][$kind];
+        $all = [...$table[$lang] ?? [], ...(in_array($lang, self::table()['also_english'], true) ? $table['en'] : [])];
+
+        return in_array($word, array_map(self::fold(...), $all), true);
+    }
+
+    /**
+     * Does a word that is counted stand here: "people", "boxes"?
+     *
+     * @param  list<array{0: string, 1: int, 2: int, 3: int}>  $tokens
+     */
+    private static function counted(string $lang, array $tokens, int $i): bool
+    {
+        return isset($tokens[$i]) && $tokens[$i][3] === 0 && self::joins($lang, 'counted', $tokens[$i][0]);
+    }
+
+    /**
+     * "11 to 15 January", "January 11-15": the date of the tokens [$from] to before [$to] is one end of more days.
+     *
+     * @param  list<array{0: string, 1: int, 2: int, 3: int}>  $tokens
+     * @param  array<int, Fact|null>  $cover
+     */
+    private static function isRange(string $text, string $lang, array $tokens, array $cover, int $from, int $to): bool
+    {
+        $day = static function (int $i) use ($cover): ?int {
+            $fact = $cover[$i] ?? null;
+
+            return $fact?->kind === 'number' && is_numeric($fact->value) && in_array((float) $fact->value, range(1.0, 31.0), true) ? (int) $fact->value : null;
+        };
+        $joins = static fn (string $word): bool => self::joins($lang, 'to', $word) || self::joins($lang, 'and', $word);
+        $sign = static fn (int $i): bool => isset($tokens[$i], $tokens[$i + 1])
+            && preg_match('/^\s*[-–—&]\s*$/u', mb_substr($text, $tokens[$i][2], $tokens[$i + 1][1] - $tokens[$i][2], 'UTF-8')) === 1;
+        $word = static fn (int $i): bool => ! isset($cover[$i]) && isset($tokens[$i]) && $joins($tokens[$i][0]);
+        // Arabic writes the word on to the number: "من 11 ل15 يناير".
+        $glued = static fn (int $i): bool => preg_match('/^(\p{L}+)\p{N}/u', $tokens[$i][0] ?? '', $m) === 1 && $joins($m[1]);
+
+        if (($glued($from) || $sign($from - 1)) && $day($from - 1) !== null) {
+            return true;
+        }
+        if ($word($from - 1) && $day($from - 2) !== null) {
+            return true;
+        }
+        $at = $to + ($word($to) ? 1 : 0);
+        $joined = $at > $to || $sign($to - 1) || $glued($to);
+        $last = $joined && ! self::counted($lang, $tokens, $at + 1) ? $day($at) : null;
+
+        // "On 11 January to 3 people" and "on January 11 and 15 people come" are one day.
+        return $last !== null && $last > (self::fact('date', $cover[$from]?->value, null)['date'][0] ?? 31);
     }
 
     /**

@@ -7,6 +7,7 @@ use App\Enums\TranscriptErrorCode;
 use App\Enums\TranscriptKind;
 use App\Enums\TranscriptStatus;
 use App\Jobs\EngineFallbackJob;
+use App\Jobs\ShortNoteCheckJob;
 use App\Jobs\TranscribeFinalJob;
 use App\Models\Plan;
 use App\Models\Transcript;
@@ -26,6 +27,9 @@ use App\Stt\Data\Word;
 use App\Stt\LanguageRouter;
 use App\Stt\SttManager;
 use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Queue\Events\JobProcessing;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Tests\Feature\Api\Support\Fixtures;
@@ -270,4 +274,53 @@ it('still fails a recording that has no first transcript when the minutes do not
         ->and($transcript->error_code)->toBe(TranscriptErrorCode::BudgetExceeded->value)
         ->and(UsageLedgerEntry::query()->count())->toBe(0);
     Http::assertNothingSent();
+});
+
+it('leaves the second engine\'s transcript as it is when an error of its run comes in after its answer', function () {
+    secondRunPlan($this, 'pro', ['ar']);
+    $transcript = secondRunCall($this);
+    app(TranscriptStore::class)->complete($transcript, secondRunWhisper());
+    $transcript->refresh()->update(['attempts' => 1]); // its job began
+    $late = Transcript::query()->findOrFail($transcript->id); // read before the answer came
+    app(TranscriptStore::class)->complete(Transcript::query()->findOrFail($transcript->id),
+        new NormalizedTranscript('Me: مرحبا', [new Segment(1, 'Me', 1200, 1900, 'مرحبا', [new Word('مرحبا', 1200, 1900, 0.95)])], 'ar', []));
+
+    app(TranscriptStore::class)->fail($late, 'Unsupported audio', TranscriptErrorCode::ProviderRejected);
+
+    expect($transcript->refresh()->status)->toBe(TranscriptStatus::Completed)
+        ->and($transcript->provider)->toBe('elevenlabs')
+        ->and($transcript->text)->toBe('Me: مرحبا')
+        ->and($transcript->meta)->not->toHaveKey('kept_first')
+        ->and($transcript->captureSession()->first()->final_provider)->toBe('elevenlabs')
+        ->and(UsageLedgerEntry::query()->count())->toBe(2);
+});
+
+it('takes no minutes for a first run that was stopped while its engine finished', function () {
+    secondRunPlan($this, 'pro', ['ar']);
+    $transcript = secondRunCall($this);
+    Transcript::query()->whereKey($transcript->id)->delete();
+
+    app(TranscriptStore::class)->complete($transcript, secondRunWhisper());
+
+    expect((int) UsageLedgerEntry::query()->sole()->billed_ms)->toBe(0);
+    Queue::assertNotPushed(TranscribeFinalJob::class);
+});
+
+it('asks no engine about the transcript given back while its row is held', function () {
+    secondRunPlan($this, 'business', []);
+    $session = $this->makeReadySession($this->device, Fixtures::audio(4000), ['language' => null, 'duration_ms' => 20_000, 'final_provider' => 'groq'], ['channels' => 2, 'duration_ms' => 20_000]);
+    $transcript = $session->transcripts()->create(['kind' => TranscriptKind::Final, 'provider' => 'groq', 'status' => TranscriptStatus::Pending, 'attempts' => 1, 'meta' => []]);
+    app(TranscriptStore::class)->complete($transcript, secondRunWhisper());
+    Http::fake(fn () => Http::response(['detail' => ['message' => 'Unsupported audio']], 400));
+    $open = [];
+    Event::listen(JobProcessing::class, function (JobProcessing $event) use (&$open): void {
+        $open[$event->job->resolveName()] = DB::transactionLevel();
+    });
+    $before = DB::transactionLevel();
+    Queue::fakeExcept([ShortNoteCheckJob::class]);
+
+    secondRunJob($transcript->refresh());
+
+    expect($transcript->status)->toBe(TranscriptStatus::Completed)->and($transcript->provider)->toBe('groq')
+        ->and($open)->toBe([ShortNoteCheckJob::class => $before]);
 });

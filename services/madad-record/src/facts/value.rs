@@ -7,7 +7,7 @@ use serde_json::{Map, Value, json};
 
 use super::ears;
 use super::words::lists;
-use crate::record::{Fact, Reading};
+use crate::record::{Fact, Reading, Worth};
 
 /// The kinds with one number in them.
 pub(super) fn counts(kind: &str) -> bool {
@@ -185,6 +185,12 @@ pub(super) fn same(a: &Fact, b: &Fact) -> bool {
         }
         _ => false,
     }
+}
+
+/// See [`super::same_worth`].
+pub(super) fn same_worth(a: &Worth, b: &Worth) -> bool {
+    let core = |worth: &Worth| to_core(&worth.kind, worth.value.as_ref()?, worth.unit.as_deref());
+    matches!((core(a), core(b)), (Some(a), Some(b)) if ears::same(&a, &b))
 }
 
 /// A fact of the contract with everything the shared comparison looks at.

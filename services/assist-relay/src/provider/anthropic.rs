@@ -48,6 +48,7 @@ use serde_json::{Map, Value, json};
 
 use super::http::{self, Decoded, Decoder, Retry, SseEvent};
 use super::{CompletionRequest, Provider, ProviderError, StreamEvent, TokenStream, Usage};
+use crate::config::caches_an_hour;
 use crate::context::{Context, Role, SegmentKind};
 use crate::domain::ProviderKind;
 use crate::internal::ProviderKeys;
@@ -194,10 +195,19 @@ struct ApiUsage {
     input_tokens: Option<u32>,
     #[serde(default)]
     cache_creation_input_tokens: Option<u32>,
+    /// Of the cache writes, how many are kept for how long (`message_start` and each attempt have it).
+    #[serde(default)]
+    cache_creation: Option<ApiCacheCreation>,
     #[serde(default)]
     cache_read_input_tokens: Option<u32>,
     #[serde(default)]
     output_tokens: Option<u32>,
+}
+
+#[derive(Debug, Deserialize, Default, Clone, Copy)]
+struct ApiCacheCreation {
+    #[serde(default)]
+    ephemeral_5m_input_tokens: u32,
 }
 
 impl ApiUsage {
@@ -205,15 +215,21 @@ impl ApiUsage {
     fn merge(&mut self, later: ApiUsage) {
         self.input_tokens = later.input_tokens.or(self.input_tokens);
         self.cache_creation_input_tokens = later.cache_creation_input_tokens.or(self.cache_creation_input_tokens);
+        self.cache_creation = later.cache_creation.or(self.cache_creation);
         self.cache_read_input_tokens = later.cache_read_input_tokens.or(self.cache_read_input_tokens);
         self.output_tokens = later.output_tokens.or(self.output_tokens);
     }
 
-    fn usage(self) -> Usage {
+    /// The counts to bill. When the request asked for an hour's cache (`hour`), everything written counts as kept for an
+    /// hour, except what the provider says it keeps for five minutes.
+    fn usage(self, hour: bool) -> Usage {
+        let written = self.cache_creation_input_tokens.unwrap_or(0);
+        let minutes = self.cache_creation.map_or(0, |c| c.ephemeral_5m_input_tokens);
         Usage {
             input_tokens: self.input_tokens.unwrap_or(0),
             cached_input_tokens: self.cache_read_input_tokens.unwrap_or(0),
-            cache_write_tokens: self.cache_creation_input_tokens.unwrap_or(0),
+            cache_write_tokens: written,
+            cache_write_hour_tokens: if hour { written.saturating_sub(minutes) } else { 0 },
             output_tokens: self.output_tokens.unwrap_or(0),
         }
     }
@@ -260,8 +276,8 @@ struct ApiIteration {
 
 impl DeltaUsage {
     /// Each attempt's model and counts, when there were several (each is billed at its own model's price).
-    fn attempts(&self) -> Option<Vec<(String, Usage)>> {
-        (self.iterations.len() >= 2).then(|| self.iterations.iter().map(|i| (i.model.clone().unwrap_or_default(), i.counts.usage())).collect())
+    fn attempts(&self, hour: bool) -> Option<Vec<(String, Usage)>> {
+        (self.iterations.len() >= 2).then(|| self.iterations.iter().map(|i| (i.model.clone().unwrap_or_default(), i.counts.usage(hour))).collect())
     }
 
     /// Every attempt's counts added up when there were several, otherwise the counts as sent.
@@ -273,6 +289,7 @@ impl DeltaUsage {
         ApiUsage {
             input_tokens: sum(|u| u.input_tokens),
             cache_creation_input_tokens: sum(|u| u.cache_creation_input_tokens),
+            cache_creation: sum(|u| u.cache_creation.map(|c| c.ephemeral_5m_input_tokens)).map(|n| ApiCacheCreation { ephemeral_5m_input_tokens: n }),
             cache_read_input_tokens: sum(|u| u.cache_read_input_tokens),
             output_tokens: sum(|u| u.output_tokens),
         }
@@ -362,11 +379,19 @@ fn error_of(kind: &str) -> ProviderError {
 #[derive(Debug, Default)]
 pub struct AnthropicDecoder {
     usage: ApiUsage,
+    /// The request asked for an hour's cache: its writes are billed as such.
+    hour: bool,
     refused: bool,
     /// A thinking block is open: a `ping` then means the model is still thinking.
     thinking: bool,
     /// With server-side fallback, each attempt's model and counts (sent at the end, so each is priced by its model).
     attempts: Option<Vec<(String, Usage)>>,
+}
+
+impl AnthropicDecoder {
+    fn for_request(request: &CompletionRequest) -> Self {
+        AnthropicDecoder { hour: caches_an_hour(&request.options), ..AnthropicDecoder::default() }
+    }
 }
 
 impl Decoder for AnthropicDecoder {
@@ -381,7 +406,7 @@ impl Decoder for AnthropicDecoder {
                 self.usage.merge(message.usage.unwrap_or_default());
                 // The input side is known now (cache read, cache write, the rest): an answer cancelled before its end
                 // is charged with these numbers, its output estimated.
-                out.items.push(Ok(StreamEvent::Usage(self.usage.usage())));
+                out.items.push(Ok(StreamEvent::Usage(self.usage.usage(self.hour))));
             }
             ApiEvent::ContentBlockDelta { delta: Delta::Text { text } } => out.text(&text),
             // [Adaptive thinking] Thinking is never shown; it only tells the relay the model is working. With the
@@ -405,7 +430,7 @@ impl Decoder for AnthropicDecoder {
             }
             ApiEvent::ContentBlockStart { content_block: ContentBlock::Other } | ApiEvent::ContentBlockDelta { delta: Delta::Other } | ApiEvent::Other => {}
             ApiEvent::MessageDelta { delta, usage } => {
-                if let Some(attempts) = usage.as_ref().and_then(DeltaUsage::attempts) {
+                if let Some(attempts) = usage.as_ref().and_then(|u| u.attempts(self.hour)) {
                     self.attempts = Some(attempts);
                 }
                 self.usage.merge(usage.map(DeltaUsage::billed).unwrap_or_default());
@@ -419,7 +444,7 @@ impl Decoder for AnthropicDecoder {
             }
             ApiEvent::MessageStop => {
                 if !self.refused {
-                    out.items.push(Ok(StreamEvent::Usage(self.usage.usage())));
+                    out.items.push(Ok(StreamEvent::Usage(self.usage.usage(self.hour))));
                     if let Some(attempts) = self.attempts.take() {
                         out.items.push(Ok(StreamEvent::Attempts(attempts)));
                     }
@@ -448,9 +473,10 @@ impl Provider for Anthropic {
             return futures_util::stream::once(async { Err(ProviderError::NotConfigured(ProviderKind::Anthropic)) }).boxed();
         };
         let body = body(&request, false);
+        let decoder = AnthropicDecoder::for_request(&request);
         let this = self.clone();
         let tap = self.tap.clone();
-        http::sse_stream(ProviderKind::Anthropic, self.retry, move || this.post(&key, &body), AnthropicDecoder::default(), tap)
+        http::sse_stream(ProviderKind::Anthropic, self.retry, move || this.post(&key, &body), decoder, tap)
     }
 
     fn warm(&self, request: CompletionRequest) -> BoxFuture<'static, Result<Usage, ProviderError>> {
@@ -458,12 +484,13 @@ impl Provider for Anthropic {
             return async { Err(ProviderError::NotConfigured(ProviderKind::Anthropic)) }.boxed();
         };
         let body = body(&request, true);
+        let hour = caches_an_hour(&request.options);
         let this = self.clone();
         async move {
             let response = http::send(ProviderKind::Anthropic, this.retry, || this.post(&key, &body)).await?;
             let bytes = response.bytes().await.map_err(|_| ProviderError::Unavailable)?;
             let answer: WarmAnswer = serde_json::from_slice(&bytes).map_err(|_| ProviderError::Protocol)?;
-            Ok(answer.usage.usage())
+            Ok(answer.usage.usage(hour))
         }
         .boxed()
     }
@@ -630,7 +657,7 @@ mod tests {
             r#"{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"input_tokens":90,"output_tokens":20,"iterations":[{"type":"message","model":"claude-sonnet-5-5","input_tokens":100,"output_tokens":5},{"type":"fallback_message","model":"claude-opus-4-8","input_tokens":90,"output_tokens":20}]}}"#,
         ));
         let stop = decoder.decode(event(r#"{"type":"message_stop"}"#));
-        let usage = |input_tokens, output_tokens| Usage { input_tokens, cached_input_tokens: 0, cache_write_tokens: 0, output_tokens };
+        let usage = |input_tokens, output_tokens| Usage { input_tokens, output_tokens, ..Usage::default() };
         assert_eq!(
             stop.items,
             vec![
@@ -638,6 +665,38 @@ mod tests {
                 Ok(StreamEvent::Attempts(vec![("claude-sonnet-5-5".into(), usage(100, 5)), ("claude-opus-4-8".into(), usage(90, 20))])),
             ],
             "the total, then each attempt with its model, to be priced by it"
+        );
+    }
+
+    #[test]
+    fn what_is_written_for_an_hour_is_counted_apart() {
+        let event = |data: &str| SseEvent { event: None, data: data.into() };
+        let counted = |hour: bool, data: &[&str]| {
+            let mut request = request("claude-sonnet-5-5");
+            if hour {
+                request.options.insert("cache_ttl".into(), toml::Value::String("1h".into()));
+            }
+            let mut decoder = AnthropicDecoder::for_request(&request);
+            data.iter().flat_map(|d| decoder.decode(event(d)).items).map(Result::unwrap).collect::<Vec<_>>()
+        };
+        let usage = |written, hour| Usage { input_tokens: 40, cache_write_tokens: written, cache_write_hour_tokens: hour, ..Usage::default() };
+        // The provider tells the two apart at the start of the stream; the last event repeats only the sum.
+        let split = r#"{"type":"message_start","message":{"usage":{"input_tokens":40,"cache_creation_input_tokens":5000,"cache_creation":{"ephemeral_5m_input_tokens":1000,"ephemeral_1h_input_tokens":4000},"output_tokens":0}}}"#;
+        let end = r#"{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"cache_creation_input_tokens":5000,"output_tokens":0}}"#;
+        let stop = r#"{"type":"message_stop"}"#;
+        assert_eq!(counted(true, &[split, end, stop]), vec![StreamEvent::Usage(usage(5000, 4000)); 2]);
+        // It says nothing: all of it counts as asked for.
+        let plain = r#"{"type":"message_start","message":{"usage":{"input_tokens":40,"cache_creation_input_tokens":5000,"output_tokens":0}}}"#;
+        assert_eq!(counted(true, &[plain]), vec![StreamEvent::Usage(usage(5000, 5000))]);
+        assert_eq!(counted(false, &[plain]), vec![StreamEvent::Usage(usage(5000, 0))], "five minutes were asked for");
+        // With the server-side fallback each attempt has its own counts, and the sum is theirs.
+        let two = r#"{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":0,"iterations":[{"type":"message","model":"claude-sonnet-5-5","input_tokens":40,"cache_creation_input_tokens":5000,"cache_creation":{"ephemeral_5m_input_tokens":1000,"ephemeral_1h_input_tokens":4000}},{"type":"fallback_message","model":"claude-opus-4-8","input_tokens":40,"cache_creation_input_tokens":5000}]}}"#;
+        assert_eq!(
+            counted(true, &[split, two, stop])[1..],
+            [
+                StreamEvent::Usage(Usage { input_tokens: 80, ..usage(10_000, 9000) }),
+                StreamEvent::Attempts(vec![("claude-sonnet-5-5".into(), usage(5000, 4000)), ("claude-opus-4-8".into(), usage(5000, 5000))]),
+            ]
         );
     }
 
@@ -650,7 +709,7 @@ mod tests {
         ));
         assert_eq!(
             start.items,
-            vec![Ok(StreamEvent::Usage(Usage { input_tokens: 40, cached_input_tokens: 2000, cache_write_tokens: 0, output_tokens: 1 }))],
+            vec![Ok(StreamEvent::Usage(Usage { input_tokens: 40, cached_input_tokens: 2000, output_tokens: 1, ..Usage::default() }))],
             "the input side at once, for an answer cancelled before its end"
         );
         let text = decoder.decode(event(r#"{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Yes"}}"#));
@@ -676,7 +735,7 @@ mod tests {
         assert!(stop.finished);
         assert_eq!(
             stop.items,
-            vec![Ok(StreamEvent::Usage(Usage { input_tokens: 40, cached_input_tokens: 2000, cache_write_tokens: 0, output_tokens: 12 }))]
+            vec![Ok(StreamEvent::Usage(Usage { input_tokens: 40, cached_input_tokens: 2000, output_tokens: 12, ..Usage::default() }))]
         );
 
         let mut refused = AnthropicDecoder::default();

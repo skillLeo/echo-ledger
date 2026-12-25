@@ -10,6 +10,7 @@ use App\Models\Screen;
 use App\Models\UsageLedgerEntry;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Services\Accounts\WebProof;
 use App\Services\ActivityFeed;
 use App\Services\Usage\UsageBreakdown;
 use App\Services\Workspaces\Workspaces;
@@ -84,6 +85,18 @@ describe('the numbers', function () {
             ->and($byKey['anthropic']['cost_usd'])->toBe(4.5)
             ->and($report['totals']['cost_usd'])->toBe(6.0)
             ->and($report['totals']['minutes'])->toBe(60.0);
+    });
+
+    it('prices a live stream the server had to count itself as live, in the month and on each day', function () {
+        $user = Fx::user();
+        $breakdown = app(UsageBreakdown::class);
+        $breakdown->savePrices(['assemblyai' => ['final_hour' => 1.0, 'live_hour' => 2.0]]);
+        ledger($user, ['billed_ms' => 30 * 60000, 'source' => 'server', 'use_case' => 'live_captions', 'report_id' => 'captions/'.Str::ulid()]);
+
+        [$from, $to] = monthRange();
+
+        expect($breakdown->report($from, $to, $user->current_workspace_id)['totals']['cost_usd'])->toBe(1.0)
+            ->and(array_sum(array_column($breakdown->daily($from, $to, $user->current_workspace_id), 'cost_usd')))->toEqualWithDelta(1.0, 1e-9);
     });
 
     it('makes one Anthropic of the ledger\'s claude and anthropic, with each use case apart', function () {
@@ -245,6 +258,7 @@ describe('who sees what', function () {
         $admin = Fx::superAdmin();
         ledger($admin, ['provider' => 'groq', 'billed_ms' => 60 * 60000]);
         $this->actingAs($admin, 'web');
+        WebProof::remember(); // the window asks Confirm it's you (Admin/AdminChangesProofTest)
         $state = [];
         foreach (UsageBreakdown::PROVIDERS as $provider => $_) {
             foreach (UsageBreakdown::UNITS as $unit => $__) {

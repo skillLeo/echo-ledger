@@ -3101,6 +3101,20 @@ export const api = {
     invoke<{ data: MemoryLine }>("client_memory_add", { id, kind, text, happenedOn }),
   updateClientMemory: (id: string, item: string, patch: { text?: string; pinned?: boolean }) => invoke<{ data: MemoryLine }>("client_memory_update", { id, item, patch }),
   deleteClientMemory: (id: string, item: string) => invoke<void>("client_memory_delete", { id, item }),
+  /** People & projects (md_people): the server's answers as they came (docs/MADAD_API.md); v2/people/answers.ts reads them. */
+  peopleList: () => invoke<unknown>("people_list"),
+  person: (id: string) => invoke<unknown>("person_get", { id }),
+  personLabel: (id: string, kind: string | null) => invoke<unknown>("person_label", { id, kind }),
+  personWhere: (id: string) => invoke<unknown>("person_where", { id }),
+  setPersonWhere: (id: string, country: string | null, city: string | null) => invoke<unknown>("person_where_set", { id, country, city }),
+  personRules: (id: string) => invoke<unknown>("person_rules", { id }),
+  readPersonRule: (id: string, text: string) => invoke<unknown>("person_rule_read", { id, text }),
+  savePersonRule: (id: string, rule: string | null, fields: Record<string, string>) => invoke<unknown>("person_rule_save", { id, rule, fields }),
+  deletePersonRule: (id: string, rule: string) => invoke<unknown>("person_rule_delete", { id, rule }),
+  /** What a call would show if they said this: a card, or that it stays quiet. */
+  trySentence: (id: string, text: string) => invoke<unknown>("person_try", { id, text }),
+  answerFact: (fact: string, answer: "right" | "fix" | "not_important", text: string | null) => invoke<unknown>("fact_answer", { fact, answer, text }),
+  answerTopic: (topic: string, fact: string | null) => invoke<unknown>("topic_answer", { topic, fact }),
   /** The native picker for PDF, Word, text and Markdown files; empty when cancelled. */
   pickClientFiles: () => invoke<string[]>("client_files_pick"),
   uploadClientFile: (id: string, path: string) => invoke<{ data: ClientFile }>("client_file_upload", { id, path }),
@@ -3420,7 +3434,8 @@ export const api = {
     invoke<{ replaced: number; transcript: TranscriptDetail }>("transcript_replace", { id, find, replace, matchCase, wholeWord }),
   restoreTranscript: (id: string) => invoke<TranscriptDetail>("transcript_restore", { id }),
   transcriptRevisions: (id: string) => invoke<{ data: TranscriptRevision[] }>("transcript_revisions", { id }),
-  renameSpeakers: (sessionId: string, names: Record<string, string | null>, rememberForClient: boolean) =>
+  /** `names`: only the speakers to change; "" takes a name away, a speaker left out keeps the name. Never empty. */
+  renameSpeakers: (sessionId: string, names: Record<string, string>, rememberForClient: boolean) =>
     invoke<{ speaker_names: Record<string, string> }>("speakers_rename", { sessionId, names, rememberForClient }),
   /** Saved where the person chooses (null when they cancel); `html` opens the print page in the browser instead. */
   exportTranscript: (id: string, format: ExportFormat, timestamps = true, speakers = true, view: TranscriptView | null = null) =>

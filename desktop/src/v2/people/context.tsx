@@ -1,6 +1,7 @@
 // The language of People & projects: Arabic is one of the design's languages and not (yet) one of the app's menus, so
 // these screens carry their own language and words. Everything here reads it from this one place.
 import { createContext, useContext, type ReactNode } from "react";
+import { PeopleError, whyOf } from "./data";
 import { wordsOf, type PeopleLang, type Words } from "./words";
 
 export interface Place {
@@ -15,4 +16,9 @@ export function PeoplePlace({ lang, now = () => new Date(), children }: { lang: 
 }
 
 export const usePlace = (): Place => useContext(PlaceContext);
+/** Why something was not saved, in one short sentence. */
+export function failedWords(e: unknown, { w }: Words): string {
+  const why = whyOf(e);
+  return (e instanceof PeopleError && e.said) || (why === "offline" ? w("offlineNotSaved") : why === "failed" ? w("notSaved") : w(`why.${why}`));
+}
 export const useWords = (): Words => useContext(PlaceContext).words;
