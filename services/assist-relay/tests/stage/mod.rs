@@ -329,6 +329,8 @@ pub const AGAIN: &[&str] = &["ear2", "again"];
 pub const CALL: &str = "c-1";
 /// The name the app gives the record of that call: another thing than the call of the ticket.
 pub const RECORD: &str = "c_1";
+/// The person whose file our user chose for that call.
+pub const FILE: &str = "p_1";
 
 pub struct App {
     /// The record of this call, as the app names it.
@@ -366,6 +368,9 @@ pub fn claims(rights: &[&str], call: &str, user: &str) -> CallClaims {
         exp: now + 600,
         jti: "t-1".into(),
         role: None,
+        // The file that the app names in the state of the call (App::with), as the first choice of our user.
+        file_id: Some(FILE.into()),
+        file_v: Some(1),
     }
 }
 
@@ -397,7 +402,7 @@ impl App {
         let (near, far) = tokio::io::duplex(1024 * 1024);
         relay.calls.connect(claims, Wire::new(Box::new(far)));
         let state = json!({"contract": "1.1.0", "state": "live", "captions": "on", "checks": "on", "wall": "2026-12-25T11:00:00+03:00", "level": "needed",
-            "sides": {"me": {"lang": "ar"}, "them": {"lang": "en"}}, "file_id": "p_1"});
+            "sides": {"me": {"lang": "ar"}, "them": {"lang": "en"}}, "file_id": FILE});
         let first = Now {
             steady_ms: 1_000_000,
             rec_ms: 0,

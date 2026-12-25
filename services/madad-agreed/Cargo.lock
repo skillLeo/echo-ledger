@@ -60,7 +60,16 @@ name = "madad-record"
 version = "0.1.0"
 dependencies = [
  "madad-core",
+ "madad-translate",
  "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "madad-translate"
+version = "0.1.0"
+dependencies = [
+ "madad-core",
  "serde_json",
 ]
 
