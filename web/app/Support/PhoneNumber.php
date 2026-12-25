@@ -16,11 +16,21 @@ final readonly class PhoneNumber
     /** Shorter than this is no number of a person. */
     private const MIN_DIGITS = 6;
 
-    /** The country codes of one and two digits; all others have three. */
-    private const COUNTRY = '/^(1|7|2[07]|3[0-469]|4[013-9]|5[1-8]|6[0-6]|8[1246]|9[0-58]|[2-9]\d\d)0*(\d{'.self::MIN_DIGITS.',})$/';
+    /**
+     * The country codes of one and two digits; all others have three. No number in the world has more than 15 digits: more
+     * are two numbers in one field, and what they begin with says nothing about the last one, which is compared.
+     */
+    private const COUNTRY = '/^(?!\d{16})(1|7|2[07]|3[0-469]|4[013-9]|5[1-8]|6[0-6]|8[1246]|9[0-58]|[2-9]\d\d)0*(\d{'.self::MIN_DIGITS.',})$/';
 
     /** Codes people also write without + or 00, each with the length of a number there, so no local number is taken for one. */
     private const WITHOUT_PLUS = '/^(?:(?:92|44)0?\d{10}|9660?\d{9}|9710?\d{8,9}|(?:965|968|973|974)\d{8})$/';
+
+    /**
+     * What is dialled before a country's code: 00 nearly everywhere, 0011 from Australia, 011 from America. 011 is Riyadh's
+     * and Delhi's own code too, so it counts only before more digits than any number at home has; no number of America
+     * begins with 1, so 0011 is never 00 and America.
+     */
+    private const ABROAD = '/^(?:0011|011(?=\d{11})|00+)/';
 
     /**
      * @param  string|null  $country  its calling code ("966"), or null when it was written without one
@@ -38,8 +48,8 @@ final readonly class PhoneNumber
         if (strlen($digits) < self::MIN_DIGITS) {
             return null;
         }
-        $abroad = preg_match('/^\D*\+/', $text) === 1 || str_starts_with($digits, '00') || preg_match(self::WITHOUT_PLUS, $digits) === 1;
-        if ($abroad && preg_match(self::COUNTRY, (string) preg_replace('/^00+/', '', $digits), $part) === 1) {
+        $abroad = preg_match('/^\D*\+/', $text) === 1 || preg_match(self::ABROAD, $digits) === 1 || preg_match(self::WITHOUT_PLUS, $digits) === 1;
+        if ($abroad && preg_match(self::COUNTRY, (string) preg_replace(self::ABROAD, '', $digits), $part) === 1) {
             return new self($part[1], substr($part[2], -10), $part[1].$part[2]);
         }
         $local = ltrim($digits, '0');

@@ -17,7 +17,7 @@ use App\Support\FlagScope;
 final class CallRights
 {
     /** The rights by the names the relay reads (services/assist-relay), in the order a ticket lists them. */
-    public const ALL = ['ear2', 'again', 'checks', 'sentences', 'web', 'agreed'];
+    public const ALL = ['ear2', 'again', 'checks', 'sentences', 'web', 'agreed', 'translate'];
 
     public function __construct(private readonly InterfaceFlags $flags, private readonly Entitlements $entitlements, private readonly Engines $engines) {}
 

@@ -14,7 +14,8 @@ import { revealInScroller } from "../../../lib/revealInScroller";
 /** On a Mac the way back's keys are ⌘[ (Alt+← and Ctrl+[ elsewhere). */
 const MAC_KEYS = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 
-export type Run = <T>(fn: () => Promise<T>, ok?: string) => Promise<T | undefined>;
+/** The app's runner: `ok` is said once `fn` worked (a function gets what came back), what went wrong always is. */
+export type Run = <T>(fn: () => Promise<T>, ok?: string | ((result: T) => string | undefined)) => Promise<T | undefined>;
 export type Patch = (p: SettingsPatch) => Promise<boolean>;
 
 /** The registry's options for a setting, as a select or segmented control takes them. */
