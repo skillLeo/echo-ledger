@@ -2700,6 +2700,18 @@
       "ar": "لم ينجح ذلك. حاول مرة أخرى.",
       "ur": "یہ نہیں ہو سکا۔ دوبارہ کوشش کریں۔",
       "note": "New text, not in the design"
+    },
+    "strip.usedUp": {
+      "en": "Suggested answers are used up for this call.",
+      "ar": "نفدت الردود المقترحة لهذه المكالمة.",
+      "ur": "اس کال کے تجویز کردہ جواب ختم ہو گئے ہیں۔",
+      "note": "New text, not in the design: this call has had as many as it may. No offer beside it"
+    },
+    "strip.goOn": {
+      "en": "Captions and checks go on.",
+      "ar": "الترجمة والتنبيهات مستمرة.",
+      "ur": "ترجمہ اور تنبیہات جاری ہیں۔",
+      "note": "New text, not in the design: behind strip.usedUp, while it is true"
     }
   }
 }

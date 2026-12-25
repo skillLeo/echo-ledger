@@ -486,6 +486,23 @@ describe("Ask", () => {
   const field = () => screen.getByRole<HTMLInputElement>("textbox", { name: "Ask Madad. Only you see it." });
   const write = (words: string) => { fireEvent.change(field(), { target: { value: words } }); fireEvent.submit(field()); };
 
+  it("says at once that the suggested answers are used up, also under a question that still waits, and takes an answer that was on its way", () => {
+    vi.useFakeTimers();
+    const { ask, list, rerender, result } = start();
+    expect(ask("First?")).toBe(true);
+    rerender({ used: true, onAsk: null });
+    expect([list(), result.current.ask]).toEqual([[["First?", "used_up", undefined]], null]);
+    // Not "I am not sure" after a while: nobody looked it up.
+    act(() => { vi.advanceTimersByTime(60_000); });
+    expect(list()).toEqual([["First?", "used_up", undefined]]);
+    render(<Panel questions={result.current.questions} onAsk={null} why="Suggested answers are used up for this call. Captions and checks go on." />);
+    expect(document.querySelector(".mdx-question")!.textContent).toBe("You asked: First?Suggested answers are used up for this call.");
+    expect(document.querySelector("form")!.textContent).toBe("Suggested answers are used up for this call. Captions and checks go on.");
+    expect([field().disabled, document.querySelector(".mdx-looking")]).toEqual([true, null]);
+    rerender({ used: true, onAsk: null, say: answer("late", { command_id: "k-1" }) });
+    expect(list()).toEqual([["First?", "answered", "late"]]);
+  });
+
   it("sends what was written, never nothing, and keeps the words while they cannot go", () => {
     const onAsk = vi.fn(() => true);
     const { unmount } = render(<Panel onAsk={onAsk} />);

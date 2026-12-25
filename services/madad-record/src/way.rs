@@ -184,6 +184,8 @@ struct Said {
     state: Option<String>,
     count: Option<u32>,
     whole: Option<bool>,
+    code: Option<String>,
+    sentences: Option<String>,
     line_id: Option<String>,
     text: Option<String>,
     of: Option<String>,
@@ -304,7 +306,8 @@ impl Way {
         Some(json)
     }
 
-    /// The relay's `ready`: a connection is open. What has to go first is there when this returns.
+    /// The relay's `ready`: a connection is open. What has to go first is there when this returns. Give the same message to
+    /// [`Self::heard`] behind it: whether anybody can write a sentence stands in it too.
     pub fn ready(&mut self, steady_ms: u64, message: &str) -> Says {
         let said = serde_json::from_str::<Said>(message).ok();
         let resumed = said.as_ref().and_then(|said| said.resumed) == Some(true);
@@ -326,6 +329,8 @@ impl Way {
             return None;
         };
         let is_ours = said.call.as_deref() == Some(&*self.call);
+        // Before the first state of the call the relay has no name for it.
+        let is_for_us = is_ours || said.call.is_none();
         match (said.kind.as_str(), said.state.as_deref()) {
             ("result" | "not_here", _) => match is_ours.then(|| result(said)) {
                 Some(Read::Result(json)) => {
@@ -341,6 +346,11 @@ impl Way {
                     None
                 }
             },
+            // Each connection begins it anew, and the relay says there only when nobody can.
+            ("ready", _) if is_for_us => sentences(said.sentences.as_deref().unwrap_or("on"), None),
+            ("sentences", Some(state)) if is_for_us => sentences(state, None),
+            // The checks were never away: only the money for sentences is used up.
+            ("checks", Some("on")) if said.code.as_deref() == Some("no_more_answers") => is_for_us.then(|| sentences("off", Some("used_up"))).flatten(),
             // Too much of something: the relay takes nothing of this call for a while, and says when it does again.
             ("checks", Some("paused")) => Some(Says::Is(Relay::Away)),
             ("checks", Some("on")) => Some(Says::Is(Relay::On)),
@@ -481,6 +491,16 @@ impl Way {
             self.counts.dropped += 1;
         }
     }
+}
+
+/// Whether anybody can write a sentence, as the record takes it. A state of a later relay says nothing.
+fn sentences(state: &str, why: Option<&str>) -> Option<Says> {
+    let data = match (state, why) {
+        ("on" | "off", None) => json!({"state": state}),
+        ("off", Some(why)) => json!({"state": state, "why": why}),
+        _ => return None,
+    };
+    Some(Says::Result(json!({"in": "sentences", "data": data}).to_string()))
 }
 
 enum Read {
