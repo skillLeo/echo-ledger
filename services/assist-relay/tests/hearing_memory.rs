@@ -49,6 +49,7 @@ impl Ears for Forgets {
         Box::pin(stream::iter([Answer {
             of: "ear2",
             data: words,
+            wrote: None,
         }]))
     }
 }
