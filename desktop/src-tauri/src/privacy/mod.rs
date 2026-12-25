@@ -2573,6 +2573,8 @@ mod tests {
             ("green square of the check", false),
             ("test card", true),
             ("microphone prompt", true),
+            ("call window", true),
+            ("call window's small bar", true),
         ]);
         // During a call, a recording or Live Assist: the main window is hidden too.
         let call = Choice::of(&Settings::default(), false, 0, true, true, [None; 4], true);
