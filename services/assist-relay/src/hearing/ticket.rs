@@ -41,16 +41,19 @@ pub enum Right {
     Web,
     /// Reading the deal back, and its card.
     Agreed,
+    /// A model translates a line that the live engine did not translate well.
+    Translate,
 }
 
 impl Right {
-    pub const ALL: [Right; 6] = [
+    pub const ALL: [Right; 7] = [
         Right::Ear2,
         Right::Again,
         Right::Checks,
         Right::Sentences,
         Right::Web,
         Right::Agreed,
+        Right::Translate,
     ];
 
     /// Its name in the ticket.
@@ -62,6 +65,7 @@ impl Right {
             Right::Sentences => "sentences",
             Right::Web => "web",
             Right::Agreed => "agreed",
+            Right::Translate => "translate",
         }
     }
 }

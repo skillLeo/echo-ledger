@@ -1,5 +1,9 @@
 //! One line of a call and its translation, against a pretend Claude on 127.0.0.1: what it is asked, what comes back in time,
-//! what is no translation, and what every line costs. The key is a made-up word, and every sentence is invented.
+//! what is no translation, and what every line costs. The last part goes the whole way: the app of a call gives the job, and
+//! the server gives the key and the switches. The key is a made-up word, and every sentence is invented.
+
+mod common;
+mod hearing;
 
 use std::fmt::Write as _;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
@@ -11,17 +15,24 @@ use assist_relay::checks::look::{FAULTS_IN_A_ROW, PAUSE};
 use assist_relay::checks::used::{CostLine, Costs, WhyNot};
 use assist_relay::config::{RelayConfig, Secret, Shared};
 use assist_relay::hearing::money::Money;
+use assist_relay::hearing::numbers::NUMBERS_PATH;
+use assist_relay::hearing::ticket::CallClaims;
 use assist_relay::hearing::translate::{
     AT_ONCE, Done, IN_TIME, MOST_OPEN, TranslateConfig, Translations, Translator, Used,
 };
+use assist_relay::hearing::Calls;
+use assist_relay::internal::{ENGINE_KEYS_PATH, ENGINE_ROWS_PATH};
 use assist_relay::provider::Usage;
+use assist_relay::time::unix_now;
 use axum::body::Bytes;
 use axum::extract::State as Of;
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::{HeaderMap, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
+use hearing::{App, Engine, Relay, Says, Server, number, signed, signer, ticket, until, with_file, with_rights};
 use madad_core::names::NameIn;
 use madad_record::output::Translate;
 use serde_json::{Value, json};
+use tokio::io::DuplexStream;
 use tokio::time::{Instant, sleep, timeout};
 
 const KEY: &str = "made-up-key-of-the-translations";
@@ -750,4 +761,291 @@ fn the_settings_name_the_two_models_and_nothing_else_is_taken() {
         change(&mut config);
         assert!(config.check().is_err(), "change {n}");
     }
+}
+
+// ---- the whole way
+
+const RIGHT: &[&str] = &["translate"];
+/// The relay has read all that was sent, and the answers that are on their way have come.
+const A_MOMENT: Duration = Duration::from_millis(250);
+
+struct World {
+    relay: Relay,
+    claude: Claude,
+    translator: Arc<Translator>,
+    bills: Arc<Bills>,
+}
+
+impl World {
+    async fn new() -> World {
+        let claude = Claude::start().await;
+        let mut config = RelayConfig::built_in();
+        config.calls.enabled = true;
+        config.calls.keys = vec![signer().public()];
+        let config = Arc::new(Shared::new(config));
+        let (engine, bills) = (Arc::new(Engine::default()), Arc::new(Bills::default()));
+        let translator = Arc::new(Translator::at(&claude.base, config.clone(), bills.clone()));
+        translator.take_key(Some(Secret::new(KEY)));
+        translator.take_rows(&serde_json::from_value(switches()).expect("rows"));
+        let calls = Calls::with_translator(config.clone(), "echoledger", engine.clone(), translator.clone());
+        World { relay: Relay { calls, config, engine }, claude, translator, bills }
+    }
+
+    async fn call(&self, claims: &CallClaims) -> App<DuplexStream> {
+        let mut app = self.relay.open(claims).await.expect("a place");
+        assert_eq!(app.next().await["type"], "ready");
+        app.state("live", "on").await;
+        app
+    }
+}
+
+/// The line `them-<n>` as the app sends it when it is finished.
+fn finished(n: u64, text: &str) -> Value {
+    let at = n * 2_000;
+    json!({"line": {"id": format!("them-{n}"), "side": "them", "n": n, "rev": 1, "state": "held", "start_ms": at, "end_ms": at + 1_500, "lang": "ur", "ears": 1,
+                    "heard": {"text": text}, "shown": {"text": text, "from": "ear1"}, "facts": []}})
+}
+
+fn asked_for(n: u64, text: &str) -> Value {
+    json!({"line_id": format!("them-{n}"), "text": text, "from": "ur", "to": "en", "keep": []})
+}
+
+fn translated(n: u64, text: &str, translation: &str) -> Value {
+    json!({"type": "result", "call": "c_1", "line_id": format!("them-{n}"), "text": text, "of": "translation", "data": {"text": translation}})
+}
+
+fn not_here(n: u64) -> Value {
+    json!({"type": "not_here", "call": "c_1", "do": "translate", "line_id": format!("them-{n}")})
+}
+
+#[tokio::test]
+async fn the_app_gives_the_job_and_gets_the_text_with_the_words_it_was_made_from() {
+    let world = World::new().await;
+    // Not one other right, no sound, and checks that are off: nothing of that stands in the way.
+    let mut app = world.call(&with_rights(Some(RIGHT))).await;
+    app.state("live", "off").await;
+    app.say("line.final", finished(1, "ہم 6000 کی بات کر رہے تھے")).await;
+    app.say("line.final", finished(2, LINE)).await;
+    app.job("translate", asked_for(2, LINE)).await;
+    assert_eq!(app.next().await, translated(2, LINE, TEXT));
+    let text = world.claude.asked()[0]["messages"][0]["content"][0]["text"].as_str().unwrap().to_owned();
+    assert_eq!(text, format!("<before>\nہم 6000 کی بات کر رہے تھے\n</before>\n<line>\n{LINE}\n</line>"));
+    app.job("translate", asked_for(3, "جی ہاں")).await;
+    let yes = app.next().await;
+    assert_eq!((&yes["line_id"], &yes["of"]), (&json!("them-3"), &json!("translation")));
+    assert_eq!(world.claude.times(), 1, "a yes asks nobody");
+}
+
+#[tokio::test]
+async fn without_the_right_the_switch_the_key_or_an_answer_the_app_hears_not_here_and_the_captions_go_on() {
+    let world = World::new().await;
+    let mut app = world.call(&with_rights(Some(&["ear2", "again", "checks", "sentences", "web", "agreed"]))).await;
+    app.job("translate", asked_for(1, LINE)).await;
+    // Not even a line that needs no model.
+    app.job("translate", asked_for(2, "جی ہاں")).await;
+    assert_eq!((app.next().await, app.next().await), (not_here(1), not_here(2)));
+
+    // The next ticket gives it.
+    let all = |n| number(n, ticket("user-1", "ws-1", "c-1"));
+    app.say("ticket", json!({"token": signed(&all(2))})).await;
+    assert_eq!(app.next().await["rights"], json!(hearing::ALL));
+    app.job("translate", asked_for(3, LINE)).await;
+    assert_eq!(app.next().await, translated(3, LINE, TEXT));
+
+    world.translator.take_key(None);
+    app.job("translate", asked_for(4, LINE)).await;
+    assert_eq!(app.next().await, not_here(4));
+    world.translator.take_key(Some(Secret::new(KEY)));
+    world.claude.mood(Mood::Refuses);
+    app.job("translate", asked_for(5, LINE)).await;
+    assert_eq!(app.next().await, not_here(5));
+
+    // The right goes while a line is with the model: whoever waits is told, and nobody waits for the model any more.
+    world.claude.mood(Mood::Never);
+    app.job("translate", asked_for(6, LINE)).await;
+    until("the question", || world.claude.running() == 1).await;
+    app.say("ticket", json!({"token": signed(&number(3, with_rights(Some(&["checks"]))))})).await;
+    let seen = app.stay(A_MOMENT).await;
+    assert!(seen.contains(&not_here(6)) && seen.iter().any(|message| message["rights"] == json!(["checks"])), "{seen:?}");
+    assert_eq!(world.claude.running(), 0);
+    // The captions of the call never stopped.
+    app.say("line.final", finished(7, LINE)).await;
+    assert_eq!(app.has_read().await, Vec::<Value>::new());
+}
+
+#[tokio::test]
+async fn no_money_in_the_ticket_is_not_here_and_costs_nothing() {
+    let world = World::new().await;
+    let mut app = world.call(&CallClaims { cents: Some(0), ..with_rights(Some(RIGHT)) }).await;
+    app.job("translate", asked_for(1, LINE)).await;
+    assert_eq!(app.next().await, not_here(1));
+    assert_eq!((world.claude.times(), world.bills.0.lock().unwrap().len()), (0, 0));
+}
+
+#[tokio::test]
+async fn a_line_that_is_gone_and_another_record_get_no_word() {
+    let world = World::new().await;
+    let mut app = world.call(&with_rights(Some(RIGHT))).await;
+    app.say("line.final", finished(1, LINE)).await;
+    app.say("line.gone", json!({"line_id": "them-1"})).await;
+    app.job("translate", asked_for(1, LINE)).await;
+    assert_eq!(app.stay(A_MOMENT).await, Vec::<Value>::new());
+    assert_eq!(world.claude.times(), 0, "it was taken back before the job came");
+
+    world.claude.mood(Mood::Never);
+    app.say("line.final", finished(2, LINE)).await;
+    app.job("translate", asked_for(2, LINE)).await;
+    app.job("translate", asked_for(3, LINE)).await;
+    until("both questions", || world.claude.running() == 2).await;
+    app.say("line.gone", json!({"line_id": "them-2"})).await;
+    until("one question", || world.claude.running() == 1).await;
+    app.call = "c_1-b".to_owned();
+    app.state("live", "on").await;
+    until("no question", || world.claude.running() == 0).await;
+    assert_eq!(app.stay(A_MOMENT).await, Vec::<Value>::new());
+}
+
+#[tokio::test]
+async fn when_the_persons_file_or_the_ticket_is_gone_nobody_waits_for_a_model() {
+    let world = World::new().await;
+    world.claude.mood(Mood::Never);
+    let mut app = world.call(&with_file(1, with_rights(Some(RIGHT)))).await;
+    app.say("names", json!({"names": [{"id": "n-1", "kind": "person", "forms": ["کامران"]}]})).await;
+    let said = "کامران نے 40 پیس مانگے ہیں";
+    app.job("translate", asked_for(1, said)).await;
+    until("the question", || world.claude.running() == 1).await;
+    world.relay.calls.take_file("c-1", 1);
+    assert_eq!(app.next().await, not_here(1));
+    until("no question", || world.claude.running() == 0).await;
+    let took = world.bills.0.lock().unwrap()[0].total_ms;
+    assert!(took < 2_900, "it ended with the file, and not with its own time: {took}");
+    // The names of the call may have come from that file: the next question has none.
+    world.claude.mood(Mood::Well);
+    app.job("translate", asked_for(2, said)).await;
+    assert_eq!(app.next().await["of"], "translation");
+    let has_names = |body: &Value| body["messages"].to_string().contains("<names>");
+    let asked: Vec<bool> = world.claude.asked().iter().map(has_names).collect();
+    assert_eq!(asked, [true, false]);
+
+    // A ticket that ends two seconds from now, and 30 s are added for clocks that differ.
+    let world = World::new().await;
+    world.claude.mood(Mood::Never);
+    let now = unix_now();
+    let mut app = world.call(&CallClaims { iat: now - 600, exp: now - 28, ..with_rights(Some(RIGHT)) }).await;
+    app.job("translate", asked_for(1, LINE)).await;
+    let seen = app.until_close().await;
+    assert_eq!((seen.len(), &seen[0]["code"]), (1, &json!(4401)), "{seen:?}");
+    until("its bill", || world.bills.0.lock().unwrap().len() == 1).await;
+    let took = world.bills.0.lock().unwrap()[0].total_ms;
+    assert!(took < 2_900, "it ended with the ticket, and not with its own time: {took}");
+}
+
+#[tokio::test]
+async fn an_app_that_comes_back_asks_again_and_nobody_is_asked_twice() {
+    let world = World::new().await;
+    let claims = with_rights(Some(RIGHT));
+    let mut app = world.call(&claims).await;
+    world.claude.takes(100);
+    app.job("translate", asked_for(1, LINE)).await;
+    until("the question", || world.claude.times() == 1).await;
+    drop(app);
+    sleep(Duration::from_millis(1_100)).await; // one connection a second
+    let mut app = world.call(&claims).await;
+    app.job("translate", asked_for(1, LINE)).await;
+    assert_eq!(app.next().await, translated(1, LINE, TEXT));
+    assert_eq!((world.claude.times(), world.bills.0.lock().unwrap().len()), (1, 1));
+}
+
+/// D-36, point 4: whoever translates gets the line, the lines before it and the names in them. Every other thing the relay
+/// knows of a call has a word in it here that stands nowhere else, and none of them is in one of 200 questions.
+#[tokio::test]
+async fn nothing_but_the_line_the_lines_before_it_and_their_names_is_in_200_questions() {
+    let world = World::new().await;
+    let claims = CallClaims {
+        sub: "MARKPERSON".into(),
+        ws: "MARKSPACE".into(),
+        dev: "MARKDEVICE".into(),
+        file_id: Some("MARKFILE".into()),
+        file_v: Some(1),
+        ..ticket("user-1", "ws-1", "c-1")
+    };
+    let mut app = world.call(&claims).await;
+    let sides = json!({"me": {"lang": "ur", "name": "MARKME"}, "them": {"lang": "ur", "name": "MARKTHEM", "email": "MARKMAIL@example.test"}});
+    app.say("call.state", json!({"contract": "1.3.0", "state": "live", "captions": "on", "checks": "on", "file_id": "MARKFILE", "title": "MARKTITLE",
+                                 "brief": "MARKBRIEF", "pack": {"id": "MARKPACK", "rules": ["MARKRULE"]}, "sides": sides})).await;
+    let names = json!([{"id": "n-1", "kind": "person", "forms": ["Kamran", "کامران"]}, {"id": "n-2", "kind": "person", "forms": ["MARKNAME", "مارکنیم"]},
+                       {"id": "n-3", "kind": "company", "forms": ["MARKFIRM"]}]);
+    app.say("names", json!({"names": names})).await;
+    for n in 1..=200_u64 {
+        let text = format!("کامران نے {n} پیس مانگے ہیں");
+        let mut line = finished(n, &text);
+        line["line"]["facts"] = json!([{"id": format!("them-{n}/f1"), "kind": "amount", "value": "MARKFACT", "state": "clear", "topic": "MARKTOPIC"}]);
+        line["line"]["shown"]["note"] = json!("MARKNOTE");
+        app.say("line.final", line).await;
+        let mut job = asked_for(n, &text);
+        job["brief"] = json!("MARKBRIEF");
+        job["facts"] = json!(["MARKFACT"]);
+        (job["again"], job["keep"]) = if n % 4 == 0 { (json!(true), json!([n.to_string()])) } else { (json!(false), json!([])) };
+        app.job("translate", job).await;
+        loop {
+            let message = app.next().await;
+            if message["of"] == "translation" {
+                assert_eq!(message["line_id"], format!("them-{n}"));
+                break;
+            }
+            assert_ne!(message["type"], "not_here", "line {n}");
+        }
+    }
+    let asked = world.claude.asked();
+    assert_eq!(asked.len(), 200);
+    for (n, body) in asked.iter().enumerate() {
+        let body = body.to_string();
+        assert!(!body.contains("MARK") && !body.contains("مارکنیم") && !body.contains("c-1") && !body.contains("c_1"), "question {n}: {body}");
+        assert!(body.contains("Kamran = کامران"), "the name that is said goes along: {body}");
+        assert!(body.contains(&format!("کامران نے {} پیس", n + 1)) && !body.contains("them-"), "{body}");
+        // Four lines before it, and no fifth.
+        let before = body.matches("پیس مانگے ہیں").count() - 1;
+        assert_eq!(before, n.min(4), "question {n}");
+    }
+    let bills = world.bills.0.lock().unwrap();
+    assert!(bills.iter().all(|bill| !format!("{bill:?}").contains("MARK")));
+}
+
+#[tokio::test]
+async fn the_server_gives_the_key_and_the_switch_and_hears_what_the_lines_cost() {
+    let world = World::new().await;
+    let (keys, rows) = (Server::at(Method::GET, ENGINE_KEYS_PATH), Server::at(Method::GET, ENGINE_ROWS_PATH));
+    keys.says(Says::Answer(json!({"keys": {"anthropic": {"key": KEY}}})));
+    rows.says(Says::Answer(switches()));
+    world.translator.take_key(None);
+    world.translator.take_rows(&serde_json::from_value(json!({"engines": {}, "companies": {}, "asks": {}})).expect("rows"));
+    let mut app = world.call(&with_rights(Some(RIGHT))).await;
+    app.job("translate", asked_for(1, LINE)).await;
+    assert_eq!(app.next().await, not_here(1), "nobody has switched it on yet");
+
+    world.relay.calls.fetch_engine_keys(keys.start().await);
+    world.relay.calls.fetch_engine_rows(rows.start().await);
+    keys.is_asked(1).await;
+    rows.is_asked(1).await;
+    let mut n = 1;
+    let answer = loop {
+        n += 1;
+        app.job("translate", asked_for(n, LINE)).await;
+        let answer = app.next().await;
+        if answer["type"] == "result" || n > 50 {
+            break answer;
+        }
+        sleep(Duration::from_millis(20)).await;
+    };
+    assert_eq!(answer, translated(n, LINE, TEXT));
+
+    let numbers = Server::at(Method::POST, NUMBERS_PATH);
+    numbers.says(Says::Answer(json!({"counted": true})));
+    world.relay.calls.send_numbers(numbers.start().await);
+    app.state("ended", "on").await;
+    numbers.is_asked(1).await;
+    let told = numbers.questions();
+    let row = &told[0]["rows"][0];
+    assert_eq!((&row["language"], &row["engine"], &row["job"]), (&json!("ur"), &json!(FIRST), &json!("translation")), "{told:?}");
+    assert_eq!((&row["tries"], &row["cost_micro_usd"]), (&json!(1), &json!(cost(FIRST))), "{told:?}");
 }

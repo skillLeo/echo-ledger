@@ -9,6 +9,7 @@
 //! An engine may start before the line is finished, at a short pause ([`super::early`]). Then it hears an [`Early`] clip, and
 //! the line finds its answers in what was [`Started`].
 
+use std::collections::HashSet;
 use std::future::ready;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -185,8 +186,8 @@ impl Started {
 /// The names of a call as the app gives them: people, companies, places and products. For most calls there are none.
 pub struct Names {
     list: NameList,
-    /// Every written form, the likeliest name first.
-    forms: Vec<String>,
+    /// The likeliest name first.
+    rows: Vec<NameIn>,
     #[allow(dead_code, reason = "it gives the bytes back when it is dropped")]
     held: Hold,
 }
@@ -194,19 +195,19 @@ pub struct Names {
 /// How many. Never a name.
 impl std::fmt::Debug for Names {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "Names({} forms)", self.forms.len())
+        write!(f, "Names({})", self.rows.len())
     }
 }
 
 impl Names {
     pub(super) fn new(names: Vec<Name>, held: Hold) -> Self {
-        let names: Vec<NameIn> = names
+        let rows: Vec<NameIn> = names
             .into_iter()
             .map(|Name { id, kind, forms }| NameIn { id, kind, forms })
             .collect();
         Names {
-            list: NameList::new(&names),
-            forms: names.into_iter().flat_map(|name| name.forms).collect(),
+            list: NameList::new(&rows),
+            rows,
             held,
         }
     }
@@ -222,9 +223,21 @@ impl Names {
     /// What an engine should listen for in a line in these letters. The names in the same ones come first: a company takes a
     /// certain number of them, and leaves out the rest.
     pub(super) fn to_listen_for(&self, latin: bool) -> Vec<String> {
-        let mut forms = self.forms.clone();
+        let forms = self.rows.iter().flat_map(|name| &name.forms);
+        let mut forms: Vec<String> = forms.cloned().collect();
         forms.sort_by_key(|form| compare::is_latin_text(form) != latin);
         forms
+    }
+
+    /// The names that are said in one of these texts, also when they are written a little differently there. Whoever else is
+    /// on the list is nobody's business who only gets these lines.
+    pub(super) fn said_in(&self, texts: &[&str]) -> Vec<NameIn> {
+        let found = texts
+            .iter()
+            .flat_map(|text| self.list.find(text, guess_lang(text)));
+        let ids: HashSet<String> = found.flat_map(|name| name.ids).collect();
+        let is_said = |name: &&NameIn| ids.contains(&name.id);
+        self.rows.iter().filter(is_said).cloned().collect()
     }
 }
 
@@ -494,6 +507,7 @@ fn heard_word(word: Word) -> HeardWord {
 impl Calls {
     fn take_engine_keys(&self, given: Given) {
         self.checks.take_key(given.of(COMPANY));
+        self.translator.take_key(given.of(COMPANY));
         self.ears.take_keys(given);
     }
 

@@ -396,6 +396,7 @@ impl Judge for InRoom<dyn Judge> {
 impl Calls {
     fn take_rows(&self, rows: Rows) {
         self.checks.take_rows(&rows);
+        self.translator.take_rows(&rows);
         self.ears.take_rows(rows);
     }
 
