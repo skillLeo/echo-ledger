@@ -2978,8 +2978,8 @@
     },
     "strip.someNotChecked": {
       "en": "Not everything was checked",
-      "ar": "لم يتم التحقق من كل شيء",
-      "ur": "ہر بات کی جانچ نہیں ہوئی",
+      "ar": "لم يتم التأكد من كل شيء",
+      "ur": "ہر بات کی تصدیق نہیں ہوئی",
       "note": "New text, not in the design: in the place of \"Nothing to fix\" while a line of the call says \"Not checked\""
     },
     "strip.noAnswers": {
