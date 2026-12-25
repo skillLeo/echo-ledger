@@ -132,7 +132,38 @@ No address yet.
 
 ## MM-13a
 
-No address yet.
+The page where a client says whether an agreement is right. It needs no account and no JavaScript, sends nobody on to another
+address, and speaks the languages of the agreement (`?lang=`, else the browser's, else the agreement's first). It stands
+behind `md_agreed` of the person who made the link.
+
+| Address | What it does |
+|---|---|
+| `GET /m/a/{token}` | The newest version that was sent: from whom, when the call was, the points. `?step=different` shows the same points to tap, with a field; `?step=done` the last answer's page |
+| `POST /m/a/{token}` | One answer: `answer` (`yes` or `different`), `fingerprint` and `code` from the page that was opened; with `different` also `line` (the tapped point, from 0), `words` (at most 500 letters), or both |
+| `GET /m/a/{token}/copy` | The same in all its languages with the last answer, as `agreement-record.html` |
+
+`POST` answers with a page too: `200` saved; `409` the text is another one now, and the page shows it; `422` not saved (no
+code of an opened page or one older than 24 hours, sent from another website, too long, nothing said, or pressed by the
+person who made the link, in a browser where they are signed in); `429` five answers came through this link in 24 hours. The
+same press sent twice is saved once.
+
+`App\Services\Madad\AgreementLinks` is the only way to the links:
+
+```php
+['link' => $link, 'url' => $url] = $links->make($agreementId, $projectId, $workspaceId, $userId); // version 1's id; the address is given this once
+$links->sentAgain($link);                              // it was sent once more: open for 90 days from now; false when it is over
+$links->takeBack($agreementId, $workspaceId, $userId); // every link to the agreement, from the next request on
+```
+
+- A link ends 90 days after it was last sent or answered, never later than 365 days after it was made. Opening it does not
+  count. A link that ended or was taken back never opens again.
+- It is also shut while its person only watches in the workspace, is deleting their account, or does not have `md_agreed`;
+  when they leave the workspace it is taken back.
+- `client_agreement_links` keeps the SHA-256 of the secret. `client_agreement_answers` is only ever added to: the version,
+  the fingerprint of the text that was shown, the answer, the words (encrypted) and the time. Nobody knows who pressed, so
+  every sentence says "someone with the link".
+- The words are a stranger's: show them as text, and give them to no AI and no fact before the person tapped "Right".
+- The names, topics and prices stand only in the page's body, never in its address, title, preview, headers or file name.
 
 ## MM-15
 

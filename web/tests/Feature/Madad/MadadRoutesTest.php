@@ -25,7 +25,7 @@ require_once __DIR__.'/Support/madad_routes.php';
 uses(ApiClient::class);
 
 /** The files of pages without sign-in that may be in routes/madad: a new one is a decision, never an accident. */
-const MADAD_PUBLIC_FILES = [];
+const MADAD_PUBLIC_FILES = ['MM-13a.public.php'];
 
 afterEach(function (): void {
     foreach ($this->madadFolders ?? [] as $folder) {

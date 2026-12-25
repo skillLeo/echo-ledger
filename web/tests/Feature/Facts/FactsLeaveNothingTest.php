@@ -18,7 +18,7 @@ require_once __DIR__.'/Support/fact_world.php';
 */
 
 /** Goes with the project, every row, by the database itself. */
-const GOES_WITH_PROJECT = ['assist_prep_documents', 'call_notes', 'client_agreements', 'client_briefs', 'client_contacts', 'client_fact_sources', 'client_facts', 'client_files',
+const GOES_WITH_PROJECT = ['assist_prep_documents', 'call_notes', 'client_agreement_answers', 'client_agreement_links', 'client_agreements', 'client_briefs', 'client_contacts', 'client_fact_sources', 'client_facts', 'client_files',
     'client_keyterms', 'client_memory_items', 'client_rules', 'client_topic_covers', 'client_topics', 'filing_rules', 'sent_items', 'share_link_views', 'share_links'];
 
 /** Stays, and why: the person is told before they delete that their recordings stay. */
