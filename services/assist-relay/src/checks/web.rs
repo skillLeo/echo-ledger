@@ -22,8 +22,6 @@ const TRIES: u32 = 2;
 /// For one try: the pages that a search brings are read by the model, and paid like every word of a question. Not measured yet;
 /// a real try with a key says it.
 const MOST_READ: u32 = 25_000;
-const USUALLY_READ: u32 = 9_000;
-const USUALLY_WRITTEN: u32 = 420;
 
 /// A question on its way. `Err`: it never left.
 pub type Looks = Pin<Box<dyn Future<Output = Result<Outcome, WhyNot>> + Send>>;
@@ -73,7 +71,7 @@ impl Web {
         Some(company)
     }
 
-    /// Sends the search. Dropped, it is stopped, and paid as if it had been answered.
+    /// Sends the search. Dropped, it is stopped, and paid at its highest price: nobody saw the end of it.
     pub fn ask(&self, asker: &Asker, search: Search) -> Looks {
         let never = |why| -> Looks { Box::pin(ready(Err(why))) };
         let Some(company) = self.company() else { return never(WhyNot::NoKey) };
@@ -85,7 +83,6 @@ impl Web {
             // The search is written in English, whoever asks.
             language: "en",
             most: tokens(MOST_READ, settings.max_tokens),
-            guess: tokens(USUALLY_READ, USUALLY_WRITTEN),
             until: Instant::now() + LIMIT,
         };
         let leave = match asker.open_with(question, TRIES) {
@@ -113,7 +110,7 @@ fn pay(mut sent: Sent, outcome: &Outcome) {
         // It was asked and it answered. That nothing of it may be shown is no fault of the company.
         Ok(_) | Err(Why::Search(_) | Why::Nothing | Why::NoValue | Why::TwoValues | Why::NotFinished) => None,
     };
-    // Nobody knows what one of the tries has used: then all of it is paid as usual, with every search.
+    // Nobody knows what one of the tries has used: then all of it is paid at its highest price, with every search.
     let used = (unknown == 0).then(|| {
         let count = |tokens: u64| u32::try_from(tokens).unwrap_or(u32::MAX);
         sent.searched(count(searches));

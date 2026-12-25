@@ -58,6 +58,7 @@ dependencies = [
  "madad-engines",
  "madad-file",
  "madad-lookup",
+ "madad-missed",
  "madad-record",
  "madad-say",
  "madad-sound",
@@ -961,6 +962,17 @@ dependencies = [
  "rustls",
  "serde_json",
  "tokio",
+]
+
+[[package]]
+name = "madad-missed"
+version = "0.1.0"
+dependencies = [
+ "madad-core",
+ "madad-record",
+ "madad-translate",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
