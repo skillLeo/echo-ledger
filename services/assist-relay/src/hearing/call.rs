@@ -22,7 +22,8 @@ use super::early::Pausing;
 use super::ears::{AFTER_MS, Ask, BEFORE_MS, Early, Listening, Names};
 use super::limits::{Bucket, Full, Hold, Meter};
 use super::lines::{
-    Answer, Checks, Heard, Lines, NotHere, Recording, Reply, SecondEar, Start, State, Unread, read,
+    Answer, Checks, Heard, Lines, NotHere, Recording, Reply, SecondEar, Sent, Start, State, Unread,
+    read,
 };
 use super::ring::{CallSound, NotKept, Span};
 use super::ticket::{CallClaims, Right};
@@ -74,8 +75,16 @@ const CUT_MS_AT_ONCE: u32 = 90_000;
 const JOB_COST: usize = 4;
 /// The same for the names of a call: each is kept with its sounds and its letters, and once more for the engines.
 const NAMES_COST: usize = 8;
-/// A frame that is none (RFC 6455, section 7.4.1).
+/// How many records one connection may name. An app needs a new one after a fault of its own, which is rare.
+const MAX_NAMES: usize = 20;
+/// A frame that is none, and an app that keeps to no limit (RFC 6455, section 7.4.1).
 const PROTOCOL_ERROR: u16 = 1002;
+const TOO_MUCH: u16 = 1008;
+/// Before the app has said anything of a record, no sound of it is taken.
+const UNSAID: State = State {
+    recording: Recording::Still,
+    checks: Checks::Paused,
+};
 
 /// An order from the list of calls.
 pub(super) enum Control {
@@ -153,6 +162,7 @@ impl NoClip {
 /// For the log: numbers only.
 #[derive(Debug, Default)]
 struct Counts {
+    records: u64,
     pieces: u64,
     dropped: u64,
     /// Of those: pieces that said they start far ahead of the recording.
@@ -219,7 +229,11 @@ pub(super) struct Call {
     met: bool,
     /// Since when no app is connected.
     left: Option<Instant>,
-    /// What the app said last. Before it has said anything, no sound is taken.
+    /// The record that all of this belongs to, by the name the app gave it.
+    record: Option<String>,
+    /// How often this connection has named a record. 0: nobody knows yet what its sound belongs to.
+    named: usize,
+    /// What the app said last.
     state: State,
     /// Where the recording was when the app said so last. It is never further than that and the time since.
     recording: (u64, Instant),
@@ -282,10 +296,9 @@ impl Call {
             wire: None,
             met: false,
             left: Some(now),
-            state: State {
-                recording: Recording::Still,
-                checks: Checks::Paused,
-            },
+            record: None,
+            named: 0,
+            state: UNSAID,
             recording: (0, now),
             paused: None,
             sound_until: None,
@@ -322,6 +335,7 @@ impl Call {
             call = %self.place.id,
             reason,
             secs = self.started.elapsed().as_secs(),
+            records = self.counts.records,
             pieces = self.counts.pieces,
             dropped = self.counts.dropped,
             ahead = self.counts.ahead,
@@ -417,6 +431,7 @@ impl Call {
             older.close(close::REPLACED, "replaced");
         }
         let now = Instant::now();
+        self.named = 0;
         self.left = None;
         self.place.waits(None);
         self.last_heard = now;
@@ -427,7 +442,7 @@ impl Call {
         let (rights, sound) = (self.claims.allowed(), self.claims.allows_sound());
         self.send(
             Reply::Ready {
-                call: &self.place.id,
+                call: self.record.as_deref(),
                 resumed,
                 rights,
                 sound,
@@ -462,6 +477,24 @@ impl Call {
             if !self.claims.allows(Right::Again) {
                 self.again.stop_all();
             }
+        }
+    }
+
+    /// Another record begins, with nothing of the one before: its times and the ids of its lines may be the same ones again.
+    /// What this call has used of its limits stays used, and a pause goes on.
+    async fn begin(&mut self, record: String, now: Instant) {
+        self.forget();
+        self.sound = CallSound::new(&self.held, self.place.calls.cutter);
+        self.lines = Lines::default();
+        self.names = Arc::new(Names::none(&self.held));
+        self.pausing = Pausing::default();
+        self.again.begin();
+        self.state = UNSAID;
+        self.recording = (0, now);
+        self.record = Some(record);
+        self.counts.records += 1;
+        if let Some((why, _)) = self.paused {
+            self.say_paused(why.code()).await;
         }
     }
 
@@ -563,7 +596,7 @@ impl Call {
             }
             return;
         }
-        if !self.checks_on() || self.state.recording != Recording::On {
+        if self.named == 0 || !self.checks_on() || self.state.recording != Recording::On {
             self.counts.dropped += 1;
             return;
         }
@@ -620,7 +653,7 @@ impl Call {
     async fn say_paused(&mut self, code: &'static str) {
         self.send(
             Reply::Checks {
-                call: &self.place.id,
+                call: self.record.as_deref(),
                 state: "paused",
                 code,
                 message: PAUSED,
@@ -631,22 +664,36 @@ impl Call {
     }
 
     async fn on_message(&mut self, message: &Sound, now: Instant) -> ControlFlow<&'static str> {
-        let heard = match read(message.as_ref(), &self.place.id) {
-            Ok((at_ms, heard)) => {
-                self.recording = (at_ms, now);
-                heard
-            }
+        let Sent {
+            record,
+            at_ms,
+            heard,
+        } = match read(message.as_ref()) {
+            Ok(sent) => sent,
             Err(why) => {
                 let (code, message) = match why {
                     Unread::Broken => ("bad_message", "This is not a message of the call."),
-                    // The same words whether there is such a call or not.
-                    Unread::OtherCall => ("other_call", "This message is for another call."),
                     Unread::BadJob => ("bad_job", "This job is more than one line."),
                 };
                 self.error(code, message, now).await;
                 return ControlFlow::Continue(());
             }
         };
+        let another = self.record.as_ref() != Some(&record);
+        if another || self.named == 0 {
+            if self.named == MAX_NAMES {
+                if let Some(wire) = self.wire.take() {
+                    wire.close(TOO_MUCH, "too_much");
+                }
+                self.waits(now);
+                return ControlFlow::Continue(());
+            }
+            self.named += 1;
+        }
+        if another {
+            self.begin(record, now).await;
+        }
+        self.recording = (at_ms, now);
         match heard {
             Heard::State(state) => return self.on_state(state, now),
             Heard::Line(line) => {
@@ -721,7 +768,7 @@ impl Call {
         let (rights, sound) = (self.claims.allowed(), self.claims.allows_sound());
         self.send(
             Reply::Ticket {
-                call: &self.place.id,
+                call: self.record.as_deref(),
                 rights,
                 sound,
             }
@@ -855,7 +902,7 @@ impl Call {
         };
         let text = &line.heard;
         let result = Reply::Result {
-            call: &self.place.id,
+            call: self.record.as_deref(),
             line_id,
             text,
             of,
@@ -872,7 +919,7 @@ impl Call {
         }
         self.send(
             Reply::Checks {
-                call: &self.place.id,
+                call: self.record.as_deref(),
                 state: "on",
                 code: "no_more_tries",
                 message: NO_MORE_TRIES,
@@ -886,7 +933,7 @@ impl Call {
     async fn not_here(&mut self, job: &NotHere) {
         self.send(
             Reply::NotHere {
-                call: &self.place.id,
+                call: self.record.as_deref(),
                 job: job.job,
                 line_id: &job.line_id,
                 fact_id: job.fact_id.as_deref(),
@@ -1093,7 +1140,7 @@ impl Call {
         };
         let result = answer.map(|answer| {
             Reply::Result {
-                call: &self.place.id,
+                call: self.record.as_deref(),
                 line_id: &line.id,
                 text: &line.heard,
                 of: answer.of,
@@ -1120,7 +1167,7 @@ impl Call {
         self.last_error = Some(now);
         self.send(
             Reply::Error {
-                call: &self.place.id,
+                call: self.record.as_deref(),
                 code,
                 message,
             }
@@ -1184,7 +1231,7 @@ impl Call {
         {
             self.paused = None;
             let resumed = Reply::Checks {
-                call: &self.place.id,
+                call: self.record.as_deref(),
                 state: "on",
                 code: "resumed",
                 message: "The checks are on again.",

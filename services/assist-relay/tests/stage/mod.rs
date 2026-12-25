@@ -327,9 +327,12 @@ impl Relay {
 pub const EAR2: &[&str] = &["ear2"];
 pub const AGAIN: &[&str] = &["ear2", "again"];
 pub const CALL: &str = "c-1";
+/// The name the app gives the record of that call: another thing than the call of the ticket.
+pub const RECORD: &str = "c_1";
 
 pub struct App {
-    pub call: &'static str,
+    /// The record of this call, as the app names it.
+    pub record: String,
     pub keeper: Keeper,
     pub socket: WebSocketStream<DuplexStream>,
     pub started: Instant,
@@ -386,8 +389,9 @@ impl App {
             rec_ms: 0,
         };
         let state = serde_json::from_value(state).unwrap();
+        let record = call.replacen("c-", "c_", 1);
         let (keeper, out) = Keeper::new(
-            call,
+            &record,
             first,
             state,
             Settings {
@@ -396,7 +400,7 @@ impl App {
         );
         let started = Instant::now();
         let mut app = App {
-            call,
+            record,
             keeper,
             socket: WebSocketStream::from_raw_socket(near, Role::Client, None).await,
             started,
@@ -442,7 +446,7 @@ impl App {
                     self.seen.push((after, message));
                 }
                 Out::Do(Job::SecondEar(job)) => {
-                    let mut message = json!({"type": "job", "call": self.call, "at_ms": self.at_ms(), "do": "second_ear", "data": job});
+                    let mut message = json!({"type": "job", "call": self.record, "at_ms": self.at_ms(), "do": "second_ear", "data": job});
                     message["data"]["ear1"] = json!("soniox-rt-v6");
                     self.send(&message).await;
                 }
@@ -462,7 +466,7 @@ impl App {
 
     async fn job(&mut self, name: &'static str, data: &Value) {
         self.jobs.push(name);
-        let message = json!({"type": "job", "call": self.call, "at_ms": self.at_ms(), "do": name, "data": data});
+        let message = json!({"type": "job", "call": self.record, "at_ms": self.at_ms(), "do": name, "data": data});
         self.send(&message).await;
     }
 
@@ -471,7 +475,7 @@ impl App {
         let id = format!("k-{}", self.at_ms());
         self.put(
             "command",
-            json!({"command": command, "command_id": id, "call": self.call, "data": data}),
+            json!({"command": command, "command_id": id, "call": self.record, "data": data}),
         )
         .await;
     }

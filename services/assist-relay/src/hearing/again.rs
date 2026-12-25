@@ -1107,6 +1107,12 @@ impl Again {
         self.stop_where(|open| open.line_id == line_id);
     }
 
+    /// Another record begins: the ids of its facts may be the same ones again.
+    pub(super) fn begin(&mut self) {
+        self.stop_all();
+        self.done.clear();
+    }
+
     /// No right, no sound, no call any more.
     pub(super) fn stop_all(&mut self) {
         self.stop_where(|_| true);
