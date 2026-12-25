@@ -70,3 +70,9 @@ it('says the points and the button in Urdu too', function () {
         ->and(__('Create your first project'))->toBe('اپنا پہلا پروجیکٹ بنائیں')
         ->and(__(FIRST_PROJECT_POINTS[1]))->toContain('قاعدے');
 });
+
+it('wraps the points so no word is left alone on a last line, at 390 in Urdu too', function () {
+    $css = (string) file_get_contents(resource_path('css/v2/console.css'));
+
+    expect(preg_match('/\.v2-first-project-point \{[^}]*text-wrap: pretty;/', $css))->toBe(1);
+});

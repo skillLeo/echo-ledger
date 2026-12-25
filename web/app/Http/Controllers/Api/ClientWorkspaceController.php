@@ -16,6 +16,8 @@ use App\Models\ClientFile;
 use App\Models\ClientMemoryItem;
 use App\Models\Device;
 use App\Services\ClientAi\ClientWorkspace;
+use App\Services\Projects\ProjectLooks;
+use App\Services\Projects\ProjectOverview;
 use App\Services\Usage\AskOnce;
 use App\Services\Workspaces\PlanLimits;
 use Illuminate\Http\JsonResponse;
@@ -39,7 +41,8 @@ final class ClientWorkspaceController extends Controller
         $notes = CallNote::query()->ofProjectMaker($client)->with('captureSession')->latest()->limit(10)->get();
 
         return response()->json(['data' => [
-            'client' => ['id' => $client->id, 'name' => $client->name, 'ai_notes' => $client->ai_notes],
+            // Since 2.0.0-cd also its look, its files and its last activity.
+            'client' => ['id' => $client->id, 'name' => $client->name, 'ai_notes' => $client->ai_notes, ...ProjectLooks::payload(ProjectLooks::loadActivity($client))],
             'ai' => ['configured' => $this->workspace->configured(), 'client_spent_usd' => $this->workspace->clientSpend($client)] + $this->workspace->budget($client->workspace_id),
             'brief' => $brief?->toApi() ?? ['sections' => ClientBrief::emptySections(), 'edited' => false, 'status' => 'ready', 'error' => null, 'generated_at' => null, 'updated_at' => null],
             'memory' => ClientMemoryItem::query()->ofProjectMaker($client)->orderByDesc('pinned')->orderByDesc('happened_on')->orderByDesc('created_at')
@@ -47,6 +50,17 @@ final class ClientWorkspaceController extends Controller
             'notes' => $notes->map(fn (CallNote $n): array => self::noteWithSession($n))->all(),
             'files' => ClientFile::query()->where('client_id', $client->id)->latest()->get()->map(fn (ClientFile $f): array => $f->toApi())->all(),
         ]]);
+    }
+
+    /**
+     * GET /api/clients/{id}/overview (since 2.0.0-cd): the summary from the brief and memory, the newest items and the
+     * counts. Only a token that may also write (`sessions:write`) can start a first brief from it.
+     */
+    public function overview(Request $request, string $id, ProjectOverview $overview): JsonResponse
+    {
+        $client = $this->client($request, $id);
+
+        return response()->json(['data' => $overview->payload($client, $this->device($request)->tokenCan('sessions:write'))]);
     }
 
     /** PUT /api/clients/{id}/brief — a person's edit; the brief is then never rewritten by itself. */

@@ -1442,10 +1442,12 @@ button.v2-hub-choice:hover {
     text-align: start;
 }
 
+/* A point that wraps takes a second word with its last one, so none ends on a word alone (Urdu at 390 did). */
 .v2-first-project-point {
     display: flex;
     align-items: flex-start;
     gap: var(--el-space-8);
+    text-wrap: pretty;
 }
 
 .v2-first-project-point .v2-icon {
