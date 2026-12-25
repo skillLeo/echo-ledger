@@ -2701,11 +2701,37 @@ it('adds the table of calls with a ticket, and takes only that away again', func
     cycleArtisan('migrate:fresh');
     $schema = $db->getSchemaBuilder();
     $tables = fn (): array => array_column($schema->getTables(), 'name');
+    $everything = $tables();
+    // First what came after it.
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_MADAD_CALLS) - 1]);
     $all = $tables();
     expect($schema->getColumnListing('madad_calls'))->toBe(['capture_session_id', 'workspace_id', 'user_id', 'tickets', 'rights', 'client_id', 'file_version', 'held_cents', 'ticket_ends_at', 'created_at', 'updated_at']);
 
-    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_MADAD_CALLS)]);
+    cycleArtisan('migrate:rollback', ['--step' => 1]);
     expect(array_values(array_diff($all, $tables())))->toBe(['madad_calls']);
     cycleArtisan('migrate');
-    expect($tables())->toEqualCanonicalizing($all);
+    expect($tables())->toEqualCanonicalizing($everything);
+});
+
+/** The weekly numbers of the calls (Madad). */
+const CYCLE_MADAD_NUMBERS = '2027_03_04_000001_create_madad_numbers_table';
+
+it('adds the two tables of weekly numbers, and takes only those away again', function () {
+    $db = cycleConnection();
+    cycleArtisan('migrate:fresh');
+    $schema = $db->getSchemaBuilder();
+    $tables = fn (): array => array_column($schema->getTables(), 'name');
+    $everything = $tables();
+    // First what came after it, if anything did.
+    $later = cycleStepsFrom(CYCLE_MADAD_NUMBERS) - 1;
+    if ($later > 0) {
+        cycleArtisan('migrate:rollback', ['--step' => $later]);
+    }
+    $all = $tables();
+    expect($all)->toContain('madad_numbers', 'madad_screen_numbers');
+
+    cycleArtisan('migrate:rollback', ['--step' => 1]);
+    expect(array_values(array_diff($all, $tables())))->toEqualCanonicalizing(['madad_numbers', 'madad_screen_numbers']);
+    cycleArtisan('migrate');
+    expect($tables())->toEqualCanonicalizing($everything);
 });

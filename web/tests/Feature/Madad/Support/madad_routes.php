@@ -12,6 +12,7 @@ use App\Services\Workspaces\Workspaces;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Routing\Route as RouteDefinition;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Route;
@@ -187,6 +188,9 @@ function madadOneRouteFaults(RouteDefinition $route, string $kind, ?array $case)
         }
         if (($case['list'] ?? false) && $route->parameterNames() !== []) {
             $faults[] = 'names a thing in its address, so others get 404 and its case is no list';
+        }
+        if (isset($case['refused_in']) && ($kind !== 'relay' || $route->parameterNames() !== [])) {
+            $faults[] = 'only an address of the relay that is sent a list of things may name them in its answer in place of a 404';
         }
     }
 
@@ -413,6 +417,9 @@ function madadRelayFaults(TestCase $test, Closure $api, array $case, array $peop
     if ($mixes === [] && ! $nobodys) {
         $faults[] = 'its case has no mixes: ids that do not belong together';
     }
+    if (isset($case['refused_in'])) {
+        return [...$faults, ...madadManyFaults($case, $thing, $mixes, $signed)];
+    }
     foreach ($mixes as $n => $mix) {
         $check('the relay with things that do not belong together ('.($n + 1).')', $signed($mix), 404);
     }
@@ -420,6 +427,41 @@ function madadRelayFaults(TestCase $test, Closure $api, array $case, array $peop
         $faults = [...$faults, ...madadOffFaults('the relay', $case, static fn (): TestResponse => $signed($thing))];
     }
     $check('the relay', $signed($thing), $case['answer']);
+
+    return $faults;
+}
+
+/**
+ * A relay address that is asked about many things at once and answers for each: what would be a 404 for one thing stands in
+ * the list `refused_in` of its answer, and what is fine does not.
+ *
+ * @param  array<string, mixed>  $case
+ * @param  array<string, mixed>  $thing
+ * @param  list<array<string, mixed>>  $mixes
+ * @param  Closure(array<string, mixed>): TestResponse  $signed
+ * @return list<string>
+ */
+function madadManyFaults(array $case, array $thing, array $mixes, Closure $signed): array
+{
+    $list = $case['refused_in'];
+    $faults = [];
+    $check = static function (string $who, array $call, bool $refused) use ($signed, $case, $list, &$faults): void {
+        $answer = $signed($call);
+        $ids = array_filter(Arr::flatten($call['body'] ?? []), is_string(...));
+        $named = array_filter($ids, static fn (string $id): bool => str_contains((string) json_encode($answer->json($list)), json_encode($id)));
+        if ($answer->status() !== $case['answer']) {
+            $faults[] = "{$who} gets {$answer->status()}, not {$case['answer']}";
+        } elseif ($ids === [] || ! is_array($answer->json($list)) || count($named) !== ($refused ? count($ids) : 0)) {
+            $faults[] = $refused ? "{$who} is not told every one of them in {$list}" : "{$who} is told in {$list} what is fine";
+        }
+    };
+    foreach ($mixes as $n => $mix) {
+        $check('the relay with things that do not belong together ('.($n + 1).')', $mix, true);
+    }
+    madadFlag($case['flag'], false);
+    $check('the relay while '.implode(', ', (array) $case['flag']).' is off', $thing, true);
+    madadFlag($case['flag'], true);
+    $check('the relay', $thing, false);
 
     return $faults;
 }

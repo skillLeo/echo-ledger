@@ -1,0 +1,24 @@
+{
+  "v": 1,
+  "seq": 655,
+  "type": "line.translation",
+  "call": "c_7f3k",
+  "at_ms": 146200,
+  "data": {
+    "line": {
+      "id": "them-64",
+      "side": "them",
+      "n": 64,
+      "rev": 7,
+      "state": "clear",
+      "start_ms": 138300,
+      "end_ms": 140200,
+      "lang": "ur",
+      "ears": 2,
+      "heard": {"text": "نمونہ بہت اچھا ہے۔"},
+      "shown": {"text": "نمونہ بہت اچھا ہے۔", "from": "ear1"},
+      "translation": {"lang": "ar", "text": "", "state": "settled"},
+      "facts": []
+    }
+  }
+}
