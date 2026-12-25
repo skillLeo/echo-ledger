@@ -5,14 +5,15 @@
    backgrounds turn translucent. */
 /* Inter (SIL Open Font License, assets/fonts/OFL-Inter.txt) for every interface text, as on the phone. Urdu in
    Nastaliq and Arabic in Naskh (Noto, assets/fonts/OFL-*.txt): only Arabic-script letters use them (unicode-range), so
-   Latin words inside a line keep Inter. */
+   Latin words inside a line keep Inter. The Nastaliq has a name of its own: macOS comes with a "Noto Nastaliq Urdu", and
+   WebKit draws that one, 4 % narrower and with its own digits, for weights 400 and 700 when our face carries its name. */
 @font-face { font-family: "Inter"; src: url("./assets/fonts/inter.ttf") format("truetype"); font-weight: 100 900; font-display: swap; }
-@font-face { font-family: "Noto Nastaliq Urdu"; src: url("./assets/fonts/noto-nastaliq-urdu-arabic.woff2") format("woff2"); font-weight: 400 700; font-display: swap; unicode-range: U+0600-06FF, U+0750-077F, U+0870-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC; }
+@font-face { font-family: "EchoLedger Nastaliq"; src: url("./assets/fonts/noto-nastaliq-urdu-arabic.woff2") format("woff2"); font-weight: 400 700; font-display: swap; unicode-range: U+0600-06FF, U+0750-077F, U+0870-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC; }
 @font-face { font-family: "Noto Naskh Arabic"; src: url("./assets/fonts/noto-naskh-arabic-arabic.woff2") format("woff2"); font-weight: 400 700; font-display: swap; unicode-range: U+0600-06FF, U+0750-077F, U+0870-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC; }
-.segments[lang="ur"] .seg-text, .segments[lang="ur"] .seg-edit { font-family: "Noto Nastaliq Urdu", var(--font-sans); font-size: 19px; line-height: 2; }
+.segments[lang="ur"] .seg-text, .segments[lang="ur"] .seg-edit { font-family: "EchoLedger Nastaliq", var(--font-sans); font-size: 19px; line-height: 2; }
 .segments[lang="ar"] .seg-text, .segments[lang="ar"] .seg-edit { font-family: "Noto Naskh Arabic", var(--font-sans); font-size: 18px; line-height: 1.7; }
 /* The window in Urdu (src/i18n, v21_urdu): Urdu words in Nastaliq, the rest in Inter (the face's range is Arabic only). */
-:root:lang(ur) { font-family: "Noto Nastaliq Urdu", var(--font-sans); }
+:root:lang(ur) { font-family: "EchoLedger Nastaliq", var(--font-sans); }
 
 :root {
   /* colour: Radix slate + indigo, dark */
@@ -391,7 +392,7 @@ label.field { display: grid; gap: 6px; margin-bottom: var(--space-3); color: var
 .segmented > button[aria-pressed="true"], .segmented > button[aria-selected="true"], .segmented > button[aria-checked="true"] { background: var(--surface); color: var(--text); font-weight: 600; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08), 0 0 0 1px var(--border); }
 .segmented > button:disabled { opacity: 0.5; cursor: default; }
 /* D4 §3.5: Nastaliq needs its own line (14/28); line-height 1 cut its tall letters, and the control grows to fit. */
-.segmented > button[lang="ur"] { font-family: "Noto Nastaliq Urdu", var(--font-sans); font-size: 14px; line-height: var(--el-text-urdu-caption-line, 28px); }
+.segmented > button[lang="ur"] { font-family: "EchoLedger Nastaliq", var(--font-sans); font-size: 14px; line-height: var(--el-text-urdu-caption-line, 28px); }
 
 /* ---------- Library: search pill, filter chips, rows and the list + detail split ---------- */
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-bottom: var(--space-3); }
@@ -747,7 +748,7 @@ button.segment.active { background: var(--accent-soft); }
 @keyframes overlay-assist-busy { 50% { opacity: 0.35; } }
 @media (prefers-reduced-motion: reduce) { .overlay-assist--busy > svg { animation: none; } }
 .overlay-assist > svg { flex: none; color: #3fb8af; }
-.overlay-head span:lang(ur) { font-family: "Noto Nastaliq Urdu", system-ui, sans-serif; line-height: 22px; }
+.overlay-head span:lang(ur) { font-family: "EchoLedger Nastaliq", system-ui, sans-serif; line-height: 22px; }
 .overlay-head .overlay-lang { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .overlay-assist + .overlay-tools { margin-left: 0; }
 .overlay-body[hidden] { display: none; }
@@ -1210,7 +1211,7 @@ audio.player { display: none; }
 .translate-done { position: absolute; top: 6px; right: 8px; font-size: 11px; padding: 2px 8px; border-radius: 999px; border: 0; background: rgba(255, 255, 255, 0.9); color: #1c2024; cursor: pointer; }
 /* Urdu (D-264): the overlay's own words (the hidden pill, Done) in Nastaliq at Urdu's smallest size, not the sans face the
    overlay keeps for its translations (a translation's own language decides its letters). */
-:lang(ur) :is(.translate-hidden, .translate-done) { font-family: "Noto Nastaliq Urdu", var(--font-sans); font-size: var(--el-text-urdu-caption-size, 14px); line-height: var(--el-text-urdu-caption-line, 28px); }
+:lang(ur) :is(.translate-hidden, .translate-done) { font-family: "EchoLedger Nastaliq", var(--font-sans); font-size: var(--el-text-urdu-caption-size, 14px); line-height: var(--el-text-urdu-caption-line, 28px); }
 @keyframes translate-pulse { 50% { opacity: 0.35; } }
 @media (prefers-reduced-motion: reduce) { .translate-dots { animation: none; } }
 .translate-form { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin: 8px 0; }

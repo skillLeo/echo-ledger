@@ -71,7 +71,7 @@ it('opens with the card on a call, light and dark as the system is, in the visit
 it('sets the sign-in page\'s language picker in the same caption pair, so "اردو" reads as large as "English"', function () {
     // Urdu's own face where the page loads it (Urdu pages); the English page names no Urdu face, the system's reads it.
     foreach (['/app/login' => ['English', '~<a [^>]*lang="ur" hreflang="ur" style="font-size:14px;line-height:28px;text-decoration:underline">اردو</a>~'],
-        '/app/login?lang=ur' => ['اردو', '~<span lang="ur" aria-current="true" style="font-family:\'Noto Nastaliq Urdu\',[^"]*;font-size:14px;line-height:28px;font-weight:600;~'],
+        '/app/login?lang=ur' => ['اردو', '~<span lang="ur" aria-current="true" style="font-family:\'EchoLedger Nastaliq\',[^"]*;font-size:14px;line-height:28px;font-weight:600;~'],
     ] as $path => [$current, $urdu]) {
         $page = (string) $this->get($path)->assertOk()->getContent();
         $picker = substr($page, (int) strpos($page, '<nav aria-label'), 2000);
@@ -116,7 +116,7 @@ it('sets both frames\' language switch as captions, English in the caption size 
     expect($classic)->toContain('<a href="'.url('/about?lang=ur').'" lang="ur"')
         ->toContain('.footer-end { display: flex; gap: 8px 20px; flex-wrap: wrap; justify-content: space-between; align-items: baseline; margin-top: 16px; }')
         ->toContain('.footer-languages { display: flex; align-items: baseline; gap: 12px; font-size: 12px; line-height: 16px; }')
-        ->toContain(".footer-languages a[lang='ur'] { font-family: \"Noto Nastaliq Urdu\"")->toContain('font-size: 14px; line-height: 28px; }');
+        ->toContain(".footer-languages a[lang='ur'] { font-family: \"EchoLedger Nastaliq\"")->toContain('font-size: 14px; line-height: 28px; }');
 
     $site = (string) file_get_contents(resource_path('css/v2/site.css'));
     expect($site)->toMatch('/\.s-footer-end \{[^}]*align-items: baseline;/')

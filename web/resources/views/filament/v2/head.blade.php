@@ -6,10 +6,12 @@
 @vite('resources/css/v2/'.($sheet ?? 'console').'.css')
 {{--
     The Urdu face for Arabic script only (as the meeting pack's ARABIC_SCRIPT_RANGE): Latin letters and digits in an
-    Urdu page fall through to the console's own face, instead of a Nastaliq font installed on the computer.
+    Urdu page fall through to the console's own face, instead of a Nastaliq font installed on the computer. It has a name
+    of its own ("EchoLedger Nastaliq", here and in tokens/): Macs come with a "Noto Nastaliq Urdu", and Safari draws that
+    one, 4 % narrower and with its own digits, for weights 400 and 700 when our face carries the same name.
 --}}
 <style>
-    @font-face { font-family: "Noto Nastaliq Urdu"; src: url("{{ asset('fonts/noto-nastaliq-urdu-arabic.woff2') }}") format("woff2"); font-weight: 400 700; font-display: swap; unicode-range: U+0600-06FF, U+0750-077F, U+0870-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC; }
+    @font-face { font-family: "EchoLedger Nastaliq"; src: url("{{ asset('fonts/noto-nastaliq-urdu-arabic.woff2') }}") format("woff2"); font-weight: 400 700; font-display: swap; unicode-range: U+0600-06FF, U+0750-077F, U+0870-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC; }
 </style>
 {{-- DES-08: a person's photo that does not load becomes their initials on their colour. In Urdu, the file picker's own
      words (Filament brings none for FilePond), on the same line so that an English page keeps every byte. --}}

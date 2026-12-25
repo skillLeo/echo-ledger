@@ -1482,7 +1482,7 @@ html[dir='rtl'] .el-row-title[dir='auto'] {
 
 .el-seg > button:lang(ur),
 .el-seg .el-urdu {
-    font-family: 'Noto Nastaliq Urdu', var(--font-sans-stack);
+    font-family: 'EchoLedger Nastaliq', var(--font-sans-stack);
     font-size: 14px;
 }
 

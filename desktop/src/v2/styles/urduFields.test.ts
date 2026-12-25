@@ -117,7 +117,7 @@ const START = 6;
 
 describe("Urdu in a text field", () => {
   it("has a field face: the same Nastaliq, the same letters, a line with room for its tallest and deepest strokes", () => {
-    const nastaliq = face("Noto Nastaliq Urdu");
+    const nastaliq = face("EchoLedger Nastaliq");
     const { field, ascent, descent } = overrides();
     expect(descriptor(field, "src")).toBe(descriptor(nastaliq, "src"));
     expect(descriptor(field, "unicode-range")).toBe(descriptor(nastaliq, "unicode-range"));
