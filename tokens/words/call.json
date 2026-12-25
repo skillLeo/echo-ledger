@@ -691,7 +691,7 @@
     },
     "card.madeClear": {
       "en": "Made clear for {name}",
-      "ar": "وضّحناها ل{name}",
+      "ar": "وضّحناها مع {name}",
       "ur": "{name} کے لیے واضح کر دیا"
     },
     "card.changedInCall": {
@@ -1245,6 +1245,220 @@
       "ar": "الأحدث",
       "ur": "تازہ ترین",
       "note": "New text, not in the design: the button that goes back to the newest words after the reader scrolled up"
+    },
+    "card.checkRule": {
+      "en": "Check your rule",
+      "ar": "راجع تعليماتك",
+      "ur": "اپنی ہدایت دیکھیں",
+      "note": "All that a card of your own rule says where others may see it (D-25)"
+    },
+    "card.madeClearThem": {
+      "en": "Made clear for the other side",
+      "ar": "وضّحناها للطرف الآخر",
+      "ur": "دوسری طرف کے لیے واضح کر دیا",
+      "note": "card.madeClear when no name is known"
+    },
+    "card.before": {
+      "en": "Before",
+      "ar": "قبل ذلك",
+      "ur": "پہلے",
+      "note": "New text, not in the design"
+    },
+    "card.said": {
+      "en": "Said",
+      "ar": "قيل",
+      "ur": "کہا گیا",
+      "note": "New text, not in the design"
+    },
+    "card.isOff": {
+      "en": "day off",
+      "ar": "عطلة",
+      "ur": "چھٹی"
+    },
+    "card.isGood": {
+      "en": "good",
+      "ar": "مناسب",
+      "ur": "مناسب"
+    },
+    "proof.rule": {
+      "en": "Your rule",
+      "ar": "تعليمتك",
+      "ur": "آپ کی ہدایت",
+      "note": "New text, not in the design"
+    },
+    "card.dayOffExpected": {
+      "en": "That day may be a day off",
+      "ar": "قد يكون هذا اليوم عطلة",
+      "ur": "اس دن چھٹی ہو سکتی ہے",
+      "note": "New text, not in the design: a day the moon decides"
+    },
+    "proof.you": {
+      "en": "You wrote this",
+      "ar": "كتبته أنت",
+      "ur": "آپ نے لکھا",
+      "note": "New text, not in the design"
+    },
+    "agreed.heardByYou": {
+      "en": "You heard the yes",
+      "ar": "أنت سمعت الموافقة",
+      "ur": "ہاں آپ نے خود سنی",
+      "note": "New text, not in the design: the second ear was off, and the user said that they heard the yes"
+    },
+    "agreed.stop": {
+      "en": "Stop reading back",
+      "ar": "أوقف المراجعة",
+      "ur": "دہرانا روکیں",
+      "note": "New text, not in the design. Never only 'Stop': that button ends the recording"
+    },
+    "agreed.waiting": {
+      "en": "Waiting for {name}’s yes",
+      "ar": "بانتظار موافقة {name}",
+      "ur": "{name} کی ہاں کا انتظار",
+      "note": "New text, not in the design"
+    },
+    "agreed.iHeardYes": {
+      "en": "I heard the yes",
+      "ar": "سمعتُ الموافقة",
+      "ur": "میں نے ہاں سنی",
+      "note": "New text, not in the design"
+    },
+    "agreed.cannotHear": {
+      "en": "{assistant} cannot hear {name}’s yes right now. Nothing turns green by itself.",
+      "ar": "لا يستطيع {assistant} سماع موافقة {name} الآن. لن يصبح شيء أخضر من تلقاء نفسه.",
+      "ur": "{assistant} ابھی {name} کی ہاں نہیں سن سکتا۔ کچھ بھی خود سے سبز نہیں ہوگا۔",
+      "note": "New text, not in the design: the second ear is off or away"
+    },
+    "phone.back": {
+      "en": "Back",
+      "ar": "رجوع",
+      "ur": "واپس",
+      "note": "ur from the design (Phone-live); en and ar are new"
+    },
+    "phone.recording": {
+      "en": "Recording",
+      "ar": "تسجيل",
+      "ur": "ریکارڈنگ",
+      "note": "As in the design (picture 27); the computer's longer sentence does not fit beside the clock"
+    },
+    "phone.onlyYou": {
+      "en": "Only you",
+      "ar": "أنت فقط",
+      "ur": "صرف آپ",
+      "note": "Only while the screen really is hidden from screen sharing. ur from the design (Phone-live); en and ar are new"
+    },
+    "phone.sayFirst": {
+      "en": "Say this first",
+      "ar": "قل هذا أولًا",
+      "ur": "پہلے یہ بتائیں",
+      "note": "ur from the design (Phone-before); en and ar are new"
+    },
+    "phone.consent": {
+      "en": "I use an assistant that records and translates the call. Is that OK?",
+      "ar": "أستخدم مساعدًا يسجل المكالمة ويترجمها. هل توافق؟",
+      "ur": "میں ایک اسسٹنٹ استعمال کرتا ہوں جو کال ریکارڈ اور ترجمہ کرتا ہے۔ ٹھیک ہے؟",
+      "note": "What our user says before anything is recorded. ar and ur from the design (Phone-before); en is new"
+    },
+    "phone.speaks": {
+      "en": "{name} speaks",
+      "ar": "{name} يتحدث",
+      "ur": "{name} بولتے ہیں",
+      "note": "ur from the design (Phone-before); en and ar are new"
+    },
+    "phone.good": {
+      "en": "OK",
+      "ar": "جيد",
+      "ur": "ٹھیک ہے",
+      "note": "ur from the design (Phone-before); en and ar are new"
+    },
+    "phone.notHeardYet": {
+      "en": "Not heard yet",
+      "ar": "لم يُسمع بعد",
+      "ur": "ابھی سنائی نہیں دی",
+      "note": "New text, not in the design: a voice that has not been heard in the check before the call"
+    },
+    "phone.openAndCall": {
+      "en": "Open {app} and call",
+      "ar": "افتح {app} واتصل",
+      "ur": "{app} کھولیں اور کال کریں",
+      "note": "ur from the design (Phone-before); en and ar are new"
+    },
+    "phone.wasAgreed": {
+      "en": "Agreed",
+      "ar": "المتفق عليه",
+      "ur": "طے شدہ",
+      "note": "The first of the two boxes of a card: what was agreed before. All three from the design (Main, c3)"
+    },
+    "phone.atLeast": {
+      "en": "at least {value}",
+      "ar": "{value} على الأقل",
+      "ur": "کم از کم {value}",
+      "note": "New text, not in the design: your own rule (check 6)"
+    },
+    "phone.atMost": {
+      "en": "at most {value}",
+      "ar": "{value} كحد أقصى",
+      "ur": "زیادہ سے زیادہ {value}",
+      "note": "New text, not in the design: your own rule (check 6)"
+    },
+    "phone.never": {
+      "en": "never",
+      "ar": "أبدًا",
+      "ur": "کبھی نہیں",
+      "note": "New text, not in the design: your own rule (check 6)"
+    },
+    "phone.bothYesAt": {
+      "en": "Both said yes at {time}",
+      "ar": "وافق الطرفان الساعة {time}",
+      "ur": "دونوں نے {time} پر ہاں کہا",
+      "note": "ur from the design (Phone-agreed); en and ar are new"
+    },
+    "phone.sendCard": {
+      "en": "Send the card on WhatsApp",
+      "ar": "أرسل البطاقة عبر واتساب",
+      "ur": "واٹس ایپ پر کارڈ بھیجیں",
+      "note": "ur from the design (Phone-agreed); en and ar are new"
+    },
+    "phone.cardNote": {
+      "en": "The card is in {mine} and {theirs}. {name} can say yes without an app.",
+      "ar": "البطاقة بلغتين: {mine} و{theirs}. بإمكان {name} الموافقة من دون تطبيق.",
+      "ur": "کارڈ {mine} اور {theirs} دونوں میں ہے۔ {name} بغیر ایپ کے ہاں کر سکتے ہیں۔",
+      "note": "ur from the design (Phone-agreed); en and ar are new"
+    },
+    "phone.closeCard": {
+      "en": "Close this card",
+      "ar": "إغلاق هذه البطاقة",
+      "ur": "یہ کارڈ بند کریں",
+      "note": "New text: the cross of a card, for screen readers"
+    },
+    "phone.language.en": {
+      "en": "English",
+      "ar": "الإنجليزية",
+      "ur": "انگریزی",
+      "note": "A language's name, for the card's note and the check before the call"
+    },
+    "phone.language.ar": {
+      "en": "Arabic",
+      "ar": "العربية",
+      "ur": "عربی",
+      "note": "A language's name, for the card's note and the check before the call"
+    },
+    "phone.language.ur": {
+      "en": "Urdu",
+      "ar": "الأردية",
+      "ur": "اردو",
+      "note": "A language's name, for the card's note and the check before the call"
+    },
+    "phone.youReadIt": {
+      "en": "You read it aloud",
+      "ar": "قرأته بصوت عالٍ",
+      "ur": "آپ نے پڑھ کر سنایا",
+      "note": "New text: a proof of your own yes, given by hand (contract 1.3.0, said_by: me)"
+    },
+    "phone.missed": {
+      "en": "What did I miss?",
+      "ar": "ماذا فاتني؟",
+      "ur": "مجھ سے کیا رہ گیا؟",
+      "note": "New text: the last minute in at most three points (contract 1.3.0, say.missed)"
     }
   }
 }

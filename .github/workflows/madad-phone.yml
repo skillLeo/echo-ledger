@@ -1,0 +1,132 @@
+# The phone's call screens (mobile/…/madad) on one Linux machine: they are compiled with the whole app, their tests run,
+# and their pictures are drawn and kept for three days (the run's page, "phone-pictures"). Push your branch instead of
+# running Gradle on a shared Mac. No secrets here, and nothing is built that a user could get.
+#
+# By hand it takes any test classes of the phone, for pictures of other screens too:
+#   gh workflow run madad-phone.yml --ref <branch> -f classes='CallShotsTest RecordingPageShotsTest'
+# The whole phone suite is android-tests.yml: eight machines, by hand.
+name: Madad phone
+
+on:
+  push:
+    # Branch pushes run only when the call screens or this file changed.
+    branches: ['**']
+    paths:
+      - 'mobile/app/src/*/java/com/echoledger/mobile/madad/**'
+      - '.github/workflows/madad-phone.yml'
+  workflow_dispatch:
+    inputs:
+      classes:
+        description: Test classes, with a space between them. Empty means the call screens.
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: madad-phone-${{ github.ref }}
+  # A newer push to a branch cancels its older run, but never on a main branch: each merge gets its own result.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/v1.1' && github.ref != 'refs/heads/main' && github.ref != 'refs/heads/madad/main' }}
+
+jobs:
+  screens:
+    name: Tests and pictures
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+
+      # GitHub compares a new branch's first push with main, which has no call screens, so every new branch would start
+      # them. This asks what changed since the branch left madad/main instead: nothing of theirs, nothing to run.
+      - name: Is there something to run
+        id: changed
+        env:
+          ALWAYS: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/madad/main' }}
+        run: |
+          run=true
+          if [ "$ALWAYS" != true ] && base=$(git merge-base HEAD origin/madad/main) &&
+            git diff --quiet "$base" HEAD -- ':(top,glob)mobile/app/src/*/java/com/echoledger/mobile/madad/**' \
+              ':(top).github/workflows/madad-phone.yml'; then
+            echo "Nothing of the call screens changed since the branch left madad/main at $base."
+            run=false
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
+      - name: Android SDK platform 37 and build-tools 37
+        if: steps.changed.outputs.run == 'true'
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;37.0.0" > /dev/null
+
+      # Read only: android-tests.yml saves this cache. The paths are the same as there, or it would not match.
+      - name: Gradle's downloads from an earlier run
+        if: steps.changed.outputs.run == 'true'
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper/dists
+            ~/.m2/repository/org/robolectric
+          key: android-tests-${{ runner.os }}-${{ hashFiles('mobile/gradle/**', 'mobile/**/*.gradle.kts') }}
+          restore-keys: android-tests-${{ runner.os }}-
+
+      # The same place in every Gradle run of the phone (android-tests.yml says why).
+      - name: Maven Central through Google's mirror
+        if: steps.changed.outputs.run == 'true'
+        run: |
+          cat > "$RUNNER_TEMP/mirror.gradle" <<'EOF'
+          def mirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+          def central = ['repo.maven.apache.org', 'repo1.maven.org']
+          settingsEvaluated { settings ->
+              def handlers = [settings.pluginManagement, settings.dependencyResolutionManagement]*.repositories
+              handlers.each { repos ->
+                  def found = repos.withType(MavenArtifactRepository).findAll { it.url.host in central }
+                  found.each { it.url = mirror }
+                  if (found) repos.maven { url = 'https://repo.maven.apache.org/maven2/' }
+              }
+          }
+          // The Android jars Robolectric fetches by itself when a test first needs an SDK (android-all-instrumented).
+          allprojects {
+              tasks.withType(Test).configureEach { systemProperty 'robolectric.dependency.repo.url', mirror }
+          }
+          EOF
+
+      # The names come from a person's keyboard, so they are read from the environment and only names are let through.
+      - name: Compile the app, run the tests and draw their pictures
+        if: steps.changed.outputs.run == 'true'
+        env:
+          CLASSES: ${{ inputs.classes }}
+        run: |
+          set -f
+          tests=()
+          for name in ${CLASSES:-com.echoledger.mobile.madad.* com.echoledger.mobile.captions.* CalmLineCasesTest CalmLineStressTest CalmLineTest PaintLimitTest PlaceNamesTest RecordingPageShotsTest RecordingPageTest V2TranscriptLineParityTest ViewChecksTest WhatsAppShareTest V2WordsTest ApiSamplesTest}; do
+            [[ "$name" =~ ^[A-Za-z0-9_.*]+$ ]] || { echo "Not a name of a test class: $name"; exit 1; }
+            case "$name" in com.*) tests+=(--tests "$name") ;; *) tests+=(--tests "*.$name") ;; esac
+          done
+          JAVA_HOME="$JAVA_HOME_17_X64" ./gradlew --no-daemon --init-script "$RUNNER_TEMP/mirror.gradle" \
+            -Proborazzi.test.record=true :app:testFullDebugUnitTest "${tests[@]}"
+
+      # Only what this run has drawn, not the pictures that are in the repository; and the results, for a failed test.
+      - name: Collect the new pictures and the results
+        if: always() && steps.changed.outputs.run == 'true'
+        run: |
+          mkdir -p "$RUNNER_TEMP/kept/pictures" "$RUNNER_TEMP/kept/results"
+          (cd ../docs/design/screens && find . -name '*.png' -newer "$RUNNER_TEMP/mirror.gradle" -exec cp --parents {} "$RUNNER_TEMP/kept/pictures/" \;)
+          cp app/build/test-results/testFullDebugUnitTest/*.xml "$RUNNER_TEMP/kept/results/" 2>/dev/null || true
+          find "$RUNNER_TEMP/kept" -type f | wc -l
+
+      - name: Keep them (3 days)
+        if: always() && steps.changed.outputs.run == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: phone-pictures
+          path: ${{ runner.temp }}/kept/
+          if-no-files-found: ignore
+          retention-days: 3
