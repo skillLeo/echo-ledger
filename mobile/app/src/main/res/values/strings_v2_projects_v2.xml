@@ -26,4 +26,11 @@
     <string name="v2_pj_description">What is this project? (optional)</string>
     <string name="v2_pj_c_indigo">Indigo</string>
     <string name="v2_pj_c_purple">Purple</string>
+    <!-- The redesigned New project (projects_v2): the desktop's and the website's words. -->
+    <string name="v2_pj_name_needed">Give the project a name.</string>
+    <string name="v2_pj_what">What is this project?</string>
+    <string name="v2_pj_one_line">One line, if you like.</string>
+    <string name="v2_pj_auto_file">Auto-file calls from</string>
+    <string name="v2_pj_auto_file_hint">A contact\'s number or email: their calls go into this project by themselves.</string>
+    <string name="v2_pj_create">Create project</string>
 </resources>
