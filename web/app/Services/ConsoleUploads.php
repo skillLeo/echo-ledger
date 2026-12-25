@@ -16,6 +16,7 @@ use App\Models\Client;
 use App\Models\Recording;
 use App\Models\User;
 use App\Services\Data\CompleteOutcome;
+use App\Services\Entitlements\Entitlements;
 use App\Services\Projects\FilingRules;
 use App\Services\Storage\RecordingFiles;
 use App\Services\Workspaces\PlanLimits;
@@ -196,7 +197,10 @@ final class ConsoleUploads
         }
 
         // The transcript would fail at once: say so before the file is sent, in the words the plan limit uses.
-        app(PlanLimits::class)->assertMinutes($workspaceId, $user->id);
+        // On Free with a key of their own saved it goes on with the key.
+        if (! app(Entitlements::class)->goesOnWithOwnKey($workspaceId, $user->id)) {
+            app(PlanLimits::class)->assertMinutes($workspaceId, $user->id);
+        }
         app(PlanLimits::class)->assertUploadsToday($workspaceId, $user->id);
         // Since v1.6: the plan's longest recording, when the browser could tell the length.
         app(PlanLimits::class)->assertFileMinutes($workspaceId, isset($file['duration_ms']) ? (int) $file['duration_ms'] : null, $user->id);
