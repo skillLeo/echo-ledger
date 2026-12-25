@@ -37,7 +37,8 @@ const ONE_DOOR_CALLERS = [
     'app/Services/Madad/AfterCall.php', 'app/Services/Madad/Correction.php',
     // What the relay gets for a call that runs, and the person's own page before one.
     'app/Services/Madad/Pack/BeforeCall.php', 'app/Services/Madad/Pack/CallPack.php', 'app/Services/Madad/Pack/Known.php',
-    'app/Services/Madad/ProjectFacts.php',
+    // The person's own list of people, and the page of one of them.
+    'app/Services/Madad/People.php', 'app/Services/Madad/ProjectFacts.php',
     // "Your rules": the person's own list, and what they type into it.
     'app/Services/Madad/Rules.php',
     // The question before a call which of two values is right.

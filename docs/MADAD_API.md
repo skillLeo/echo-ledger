@@ -578,6 +578,109 @@ No error repeats what was typed.
 Two values disagree only when one of them claims to be settled: a deal, or a yes that waits, beside a yes or a document that
 came later. A document from before the yes is behind it. What was only said or offered in a call is how people talk about a price.
 
+## MM-04b
+
+People & projects: everybody our user talks with, one of them, and the label. All three need the flag `md_people`; the two
+that read need the right `library:read`, the label `sessions:write` (a viewer of the workspace gets `403 not_allowed`). Every
+answer is made new and kept nowhere. Only our user's own files are here: one that a teammate shared with them is not in the
+list, and its page answers `404`, as any other file of somebody else.
+
+Values go out as kind, value and unit with the names of their topic in three languages; the screen writes the words. A new
+file, a new name, moving calls and documents stay with today's addresses of a project (docs/API.md), the place of a person with
+`/where` ([MM-05](#mm-05)), and the words of the rules with their own addresses.
+
+### `GET /api/madad/projects`
+
+```json
+{
+  "projects": [
+    {
+      "id": "01…", "parent_id": null, "name": "James · Harbor Foods", "kind": "client", "pinned": false,
+      "calls": 3, "voice_notes": 0, "documents": 1, "read": {"done": 4, "of": 4},
+      "knows": 4, "agreed": 1, "open": 2,
+      "last_call_at": "2026-12-15T10:00:00+03:00", "next_call_at": null,
+      "last_agreed": [
+        {"what": "agreed", "id": "01…", "topic": {"id": "website", "kind": "price", "names": {"en": "Website", "ar": "الموقع", "ur": "ویب سائٹ"}},
+         "by": "them", "value": {"kind": "amount", "value": 5000, "unit": "SAR"}, "tax": "plus", "at": "2026-12-01T15:12:00+03:00"}
+      ],
+      "to_settle": [
+        {"what": "promise", "id": "01…", "topic": {"…": "…"}, "by": "them", "at": "…", "due": "2026-12-27", "late": false, "times": 2},
+        {"what": "offer", "id": "01…", "topic": {"…": "…"}, "by": "me", "value": {"kind": "percent", "value": 50}, "at": "…"}
+      ]
+    }
+  ],
+  "loose": {
+    "count": 2,
+    "calls": [{"id": "01…", "title": "Call with Ahmed", "title_source": "person", "source_app": "whatsapp", "started_at": "2027-01-06T15:00:00+03:00", "duration_ms": 360000}]
+  },
+  "suggestion": {"project_id": "01…", "reason": "number", "call_ids": ["01…"]}
+}
+```
+
+| Field | Rule |
+|---|---|
+| `projects` | every file that is not archived, all in one answer. Pinned ones first, then by the next call, then by the last one, then by name |
+| `kind` | the label: `client`, `supplier`, `developer`, `team`, `project`, `interview`, or null |
+| `calls`, `voice_notes`, `documents`, `read`, `knows`, `agreed`, `open`, `last_call_at` | as `counts` and `read` of the [page before a call](#get-apimadadprojectsprojectbefore): the two never say two things |
+| `next_call_at` | when a preparation of the Call Assistant for this file is planned, the first one that is still to come; else null. Nothing else knows of a call that is to come |
+| `last_agreed` | at most two sure deals, the newest first |
+| `to_settle` | at most three open points, the most urgent first, in the order and with the fields of `open` before a call. A `value` only when one was said |
+| `loose` | calls that are over and in no file, without voice notes: `count` of all, `calls` the newest 50. The fields have the names of the library |
+| `suggestion` | one question for the calls in `loose.calls`, or null: `reason` `number` when they came from a number of this file's contacts (with the country's code or without it), else `name` when the caller has the name or the address of a contact, or the name of the file or a part of it around the "·". A number or a name that two files have gives no question. Nothing is filed until our user says so |
+
+No proof is here; each one is on the page. The list says nothing of rules, also not how many there are.
+
+### `GET /api/madad/projects/{project}`
+
+```json
+{
+  "project": {"id": "01…", "name": "James · Harbor Foods", "kind": "client"},
+  "next_call_at": null, "last_call_at": "2026-12-15T10:00:00+03:00", "read": {"done": 4, "of": 4},
+  "counts": {"calls": 3, "voice_notes": 0, "documents": 1, "knows": 4, "agreed": 1, "open": 2, "rules": 2},
+  "topics": [
+    {
+      "state": "changed", "id": "01…", "topic": {"id": "pages", "kind": "quantity", "names": {"en": "Number of pages", "ar": "…", "ur": "…"}},
+      "by": "them", "value": {"kind": "count", "value": 8, "unit": "page"}, "at": "2026-12-01T15:06:38+03:00", "proof": [{"kind": "call", "…": "…"}],
+      "before": {"value": {"kind": "count", "value": 6, "unit": "page"}, "at": "2026-11-24T11:09:00+03:00"},
+      "open": []
+    }
+  ],
+  "calls": [{"id": "01…", "title": "…", "title_source": "auto", "source_app": "zoom", "started_at": "…", "duration_ms": 1860000, "facts": 5}],
+  "documents": [{"id": "01…", "name": "Quotation-v2.pdf", "mime": "application/pdf", "pages": 3, "status": "ready", "added_at": "…", "facts": 2}]
+}
+```
+
+`topics` has one row for each topic something is known about. The deals come first, then what papers say, what is open and what
+was only said, each the newest first.
+
+| `state` | What stands in `value` |
+|---|---|
+| `agreed` | the deal, and it is sure |
+| `changed` | the same, and another value was the deal before: `before` has it with its day |
+| `unsure` | the last deal, but a call after it is not read yet, or a yes to another value waits. Say when it was agreed, never that it is |
+| `cancelled` | a deal that was called off |
+| `document` | what a paper says; nobody agreed to it in a call |
+| `open` | what waits for an answer: it stands in `open` too |
+| `said` | what one side said (`by`) |
+| `noted` | what our user wrote themselves |
+
+| Field | Rule |
+|---|---|
+| `by`, `value`, `tax`, `at`, `proof` | as before a call. The quote is in the proof, and every row has one that opens. `value` is missing when no value was said |
+| `before` | only beside a deal. What our user corrected was never the deal, so it is not here |
+| `outcome` | `kept` or `broken`, for a promise that is over |
+| `open` | what is still open about the topic, as before a call, with its own proof; `times` says how often a thing was promised. It can stand beside a deal: the deal holds until both say yes to another one. All of them together are `counts.open` |
+| `counts` | as in the list, and `rules`: how many private rules this file has. Never their words or numbers |
+| `calls`, `documents` | the newest 500 of each, voice notes among the calls. `facts`: how many of the facts that stand come from it |
+| `status` | of a document: `ready`, `extracting` or `failed` |
+
+A yes to something without a topic that waits for our user has a row without `topic`. `knows` does not count it, `open` does.
+
+### `PATCH /api/madad/projects/{project}`
+
+`{"kind": "supplier"}`, or `{"kind": null}` for no label. It answers `{"project": {"id": "01…", "name": "…", "kind": "supplier"}}`.
+Another word, or none at all, is `422 validation_failed`. It changes nothing else, whatever else is sent.
+
 ## MM-05
 
 What one person or project (a `clients` row) knows, made ready before a call. Both answers are made new each time from the
