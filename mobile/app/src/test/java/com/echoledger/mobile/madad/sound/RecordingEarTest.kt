@@ -37,6 +37,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.android.controller.ServiceController
 import org.robolectric.shadows.ShadowLog
+import org.robolectric.util.ReflectionHelpers
 
 /**
  * The recorder and a call's sound for its checks (MA-15c): the recording is the same with it and without it, nothing goes
@@ -160,6 +161,12 @@ class RecordingEarTest : AppTest() {
         }
     }
 
+    /** How many frames of the helper the recorder has taken so far, kept or not. */
+    private fun taken(): Long {
+        val capture = ReflectionHelpers.getField<Any>(service.get(), "capture")
+        return ReflectionHelpers.getField(capture, "frames")
+    }
+
     /** Every piece is what the helper sent at the place it is said to be, and the recording has no hole. */
     private fun assertInPlace(ear: Ear) {
         assertEquals("the first piece begins the recording", ear.got[0].frames.toLong(), ear.got[0].recorded)
@@ -205,6 +212,9 @@ class RecordingEarTest : AppTest() {
         call(talk, ear, during = {
             pumpUntil("some talk") { ear.got.size > 60 }
             press(RecordingService.ACTION_PAUSE)
+            // The recorder may hold a piece from before the pause. The next one it takes is out of the pause.
+            val before = taken()
+            while (taken() == before) Thread.onSpinWait()
             press(RecordingService.ACTION_RESUME)
             Thread.sleep(3_200)
         })
@@ -308,7 +318,7 @@ class RecordingEarTest : AppTest() {
                 // What a late thread would still write.
                 Thread.sleep(1_000)
                 watch.look()
-                val (recording, others) = watch.files().partition { it.name.matches(RECORDING) }
+                val (recording, others) = watch.files().partition { it.isRecording }
                 assertTrue("the search knows the sound: the recording has it", recording.any { traces.inside(it.bytes) })
                 assertEquals("sound in a file", emptyList<String>(), others.filter { traces.inside(it.bytes) }.map { it.name })
                 val lines = ShadowLog.getLogs().filter { traces.inside("${it.msg} ${it.throwable}") }
@@ -367,7 +377,7 @@ class RecordingEarTest : AppTest() {
 
     /** Everything that is in the app's folders at any time while it runs, also what is deleted again. */
     private class FileWatch(app: Context) : AutoCloseable {
-        class Seen(val name: String, val bytes: ByteArray)
+        class Seen(val name: String, val isRecording: Boolean, val bytes: ByteArray)
 
         private val own = listOf(app.dataDir, app.cacheDir, app.codeCacheDir, app.filesDir, app.noBackupFilesDir)
         private val roots = own + listOfNotNull(app.externalCacheDir, app.getExternalFilesDir(null))
@@ -384,9 +394,10 @@ class RecordingEarTest : AppTest() {
         fun look() {
             for (file in roots.asSequence().flatMap { it.walkTopDown() }.filter { it.isFile }) {
                 val key = "${file.path} ${file.length()} ${file.lastModified()}"
+                val isRecording = isRecording(file)
                 // The recording's own file grows all the time: a few looks at it are enough.
-                if (seen.containsKey(key) || (file.name.matches(RECORDING) && seen.values.count { it.name == file.name } > 3)) continue
-                runCatching { file.readBytes() }.getOrNull()?.let { seen[key] = Seen(file.name, it) }
+                if (seen.containsKey(key) || (isRecording && seen.values.count { it.name == file.name } > 3)) continue
+                runCatching { file.readBytes() }.getOrNull()?.let { seen[key] = Seen(file.name, isRecording, it) }
             }
         }
 
@@ -403,10 +414,11 @@ class RecordingEarTest : AppTest() {
         fun counted(at: Long): Short = if (at % 2 == 0L) (at / 2 % 30_011).toShort() else (-(at / 2) % 29_989).toShort()
 
         /**
-         * The recording itself: what the recorder writes (Robolectric's encoder hands the sound on as it is), and what the
-         * app keeps of it, which is encrypted on a phone and not in a test (`PassthroughRecordingCipher`).
+         * The recording itself: what the recorder writes in its own folder (`UnfinishedRecordings`; Robolectric's encoder hands
+         * the sound on as it is), and what the app keeps of it, which is encrypted on a phone and not in a test
+         * (`PassthroughRecordingCipher`).
          */
-        val RECORDING = Regex("rec-.*\\.ogg|.*\\.elr")
+        fun isRecording(file: File) = file.extension == "elr" || (file.extension == "ogg" && file.parentFile?.name == "recording-now")
 
         /** Of a message: its kind, side and place (services/madad-sound/src/frame.rs). */
         const val HEAD = 10

@@ -112,6 +112,10 @@ class RelayTalkTest {
     private fun JsonObject.data() = getValue("data").jsonObject
     private fun JsonObject.word(name: String) = get(name)?.jsonPrimitive?.content
 
+    /** What the screens know of the call by now; nothing before its first word came. */
+    private fun state(): JsonObject =
+        shown.lastOrNull { it.type == "call.state" }?.let { Json.parseToJsonElement(it.json).jsonObject.data() } ?: JsonObject(emptyMap())
+
     @Test
     fun `the call's words and jobs reach the relay in the name of the record, and what it says reaches the screens`() {
         val call = record()
@@ -182,7 +186,6 @@ class RelayTalkTest {
     @Test
     fun `checks that are used up say so until a ticket brings more`() {
         record()
-        fun state() = shown.last { it.type == "call.state" }.let { Json.parseToJsonElement(it.json).jsonObject }.data()
         fun says(state: String, code: String) = relay.connections[0].socket!!.send("""{"type":"checks","state":"$state","code":"$code"}""")
         waitFor("the first message") { relay.connections.firstOrNull()?.came?.isNotEmpty() == true }
         says("paused", "too_much_sound")
@@ -203,7 +206,6 @@ class RelayTalkTest {
     fun `whether anybody can write a sentence comes with ready, and used up stays so through a new connection`() {
         relay.saysReady = false
         val call = record()
-        fun state() = shown.last { it.type == "call.state" }.let { Json.parseToJsonElement(it.json).jsonObject }.data()
         waitFor("the connection") { relay.connections.size == 1 }
         relay.connections[0].socket!!.send("""{"type":"ready","resumed":false,"rights":["ear2"],"sound":true,"sentences":"off"}""")
         waitFor("nobody can write one") { state().word("sentences") == "off" }
