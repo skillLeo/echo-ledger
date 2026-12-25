@@ -52,7 +52,7 @@ fn hear(checks: &mut Checks, line: &Line, look: &Value) -> Vec<Value> {
             out.extend(checks.no_look(&id));
             return json_of(out);
         }
-        let question = serde_json::to_value(checks.question(&id).expect("it waits")).expect("a question");
+        let question: Value = serde_json::from_str(&checks.question(&id).expect("it waits").call()).expect("a question");
         let topic = look["topic"].as_str().map_or("none", |topic| if topic == "payment" { "t-first-payment" } else { topic });
         let facts: Vec<(&str, &str)> = question["line"]["facts"].as_array().into_iter().flatten().filter_map(|fact| Some((fact["f"].as_str()?, topic))).collect();
         let mut said = answer(look["act"].as_str().unwrap_or("offer"), &facts);
