@@ -67,7 +67,7 @@ final class ProjectMembers
             $ids = array_values(array_unique(array_merge(...array_map(fn (array $h): array => array_map('strval', array_keys($h)), array_values($holdersOf)))));
             $sent = $this->teammates->sentOfProjects($maker, (int) $workspaceId, $ids)->groupBy(fn (SentItem $item): string => (string) $item->client_id)->all();
             $clients = Client::query()->whereIn('id', $ids)->get()->keyBy(fn (Client $c): string => (string) $c->id);
-            $links = ShareLink::query()->whereIn('client_id', $ids)->latest()->orderByDesc('id')->get()
+            $links = ShareLink::query()->whereIn('client_id', $ids)->latest()->get()
                 ->each(fn (ShareLink $l) => $l->setRelation('client', $clients->get((string) $l->client_id)))
                 ->filter(fn (ShareLink $l): bool => $l->isOpen())->values();
             foreach ($holdersOf as $id => $holders) {
