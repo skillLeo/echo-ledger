@@ -64,6 +64,15 @@ final class RequestMessage implements AttributeSanitizerInterface
     /** The elements that may carry `dir` (Urdu and Arabic read right to left in their own blocks). */
     private const WITH_DIR = ['p', 'h2', 'h3', 'li', 'blockquote', 'td', 'th'];
 
+    /**
+     * What has a side: numbers, columns, a bar. Each can hold parts with a `dir` of their own, which a browser's `auto`
+     * looks past, so a list in Urdu had its numbers on the left. sided() reads their words instead.
+     */
+    private const SIDED = ['ul', 'ol', 'table', 'blockquote'];
+
+    /** A letter of a script that reads right to left. */
+    private const RIGHT_TO_LEFT = '/[\x{0590}-\x{08FF}\x{FB1D}-\x{FDFF}\x{FE70}-\x{FEFC}\x{10800}-\x{10FFF}\x{1E800}-\x{1EFFF}]/u';
+
     /** Removed with everything inside them; any other element not allowed goes and keeps its text. */
     private const DROPPED = ['script', 'style', 'iframe', 'frame', 'frameset', 'object', 'embed', 'applet', 'svg', 'math', 'img',
         'picture', 'video', 'audio', 'canvas', 'form', 'template', 'noscript', 'head', 'title', 'meta', 'link', 'base'];
@@ -136,13 +145,67 @@ final class RequestMessage implements AttributeSanitizerInterface
     {
         // Character references are read by the sanitizer, so the direction controls go from its output as well.
         $clean = trim((string) preg_replace(self::BIDI_CONTROLS, '', $this->sanitizer()->sanitize($readable)));
-        $boxes = implode('|', [...self::BOXES, ...array_keys(self::HEADINGS)]);
-        if ($clean === '' || preg_match('~<(?:a|'.$boxes.')[\s>]~', $clean) !== 1) {
+        $has = static fn (array $elements): bool => preg_match('~<(?:'.implode('|', $elements).')[\s>]~', $clean) === 1;
+        $shaped = $has(['a', ...self::BOXES, ...array_keys(self::HEADINGS)]);
+        $sided = $has(self::SIDED) && preg_match(self::RIGHT_TO_LEFT, $clean) === 1;
+        if (! $shaped && ! $sided) {
             return $clean;
         }
 
         // Only the sanitizer's own output is read again here: whole, closed elements.
-        return trim(self::shape(self::body($clean))->innerHTML);
+        $body = self::body($clean);
+        if ($shaped) {
+            self::shape($body);
+        }
+        if ($sided) {
+            self::begins($body, $begins = new \SplObjectStorage);
+            self::sided($body, $begins);
+        }
+
+        return trim($body->innerHTML);
+    }
+
+    /**
+     * Puts what has a side and begins with a letter that reads right to left into [$begins], each node looked at once.
+     *
+     * @param  \SplObjectStorage<Element, null>  $begins
+     * @return bool|null whether the first letter in [$node] reads right to left; null when it has no letter
+     */
+    private static function begins(Node $node, \SplObjectStorage $begins): ?bool
+    {
+        if ($node instanceof Text) {
+            return preg_match('/\p{L}/u', $node->data, $letter) === 1 ? preg_match(self::RIGHT_TO_LEFT, $letter[0]) === 1 : null;
+        }
+        $first = null;
+        for ($child = $node->firstChild; $child !== null; $child = $child->nextSibling) {
+            $side = self::begins($child, $begins);
+            $first ??= $side;
+        }
+        if ($first === true && $node instanceof Element && in_array(strtolower($node->localName), self::SIDED, true)) {
+            $begins->attach($node);
+        }
+
+        return $first;
+    }
+
+    /**
+     * `dir="rtl"` on every list, table and quote that begins right to left, and on all items, cells and lists in it,
+     * whatever their own first word: else the number of "Homepage کا متن" hangs out of an Urdu list on the left. So has a
+     * paragraph there with such a letter; one in English only keeps its own direction (its full stop stays at its end).
+     *
+     * @param  \SplObjectStorage<Element, null>  $begins
+     */
+    private static function sided(Element $in, \SplObjectStorage $begins, bool $right = false): void
+    {
+        for ($node = $in->firstElementChild; $node !== null; $node = $node->nextElementSibling) {
+            $name = strtolower($node->localName);
+            $here = $right || $begins->contains($node);
+            if ($here && (in_array($name, [...self::SIDED, 'li', 'td', 'th'], true)
+                || (in_array($name, ['p', 'h2', 'h3'], true) && preg_match(self::RIGHT_TO_LEFT, (string) $node->textContent) === 1))) {
+                $node->setAttribute('dir', 'rtl');
+            }
+            self::sided($node, $begins, $here);
+        }
     }
 
     /**
