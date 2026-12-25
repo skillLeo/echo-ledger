@@ -2,37 +2,42 @@
 //!
 //! - `shown`, `came_from`: the words the window shows now.
 //! - `doubts`: facts and names that differ: a red line at once.
-//! - `word`: one ordinary word that differs and that ear 1 was not sure of; nobody sees anything until the loop has
-//!   failed.
-//! - `quiet`: facts both ears agree on, but ear 1 was not sure: one more listen, nobody sees it.
+//! - `word`: one word that differs: an ordinary one that ear 1 was not sure of, or one that can change the meaning and is
+//!   no fact ("before" and "after"); nobody sees anything until the loop has failed.
+//! - `quiet`: facts both ears agree on, but ear 1 was not sure, or only one ear heard the unit or "a month": one more
+//!   listen, nobody sees it. One may lie inside `word`: then one listen is enough for both. A fact that only one ear has
+//!   is never clear.
 //! - `clear`: facts that Madad, the voice and the memory may use now.
 //!
 //! Which ear's words are shown is a setting for each language, decided by the test bench; Arabic starts with ear 2.
 //! No language model is used here, and none may be: it would "improve" words that nobody said.
+//!
+//! With one ear only, every fact that sounds like another one waits, and every "not", date and time. When ear 2 answers after the line has
+//! settled, call [`settle`] again with `show_from` "ear1": the words stay, a fact that differs still opens a doubt.
 //!
 //! Exactly like Python, with one safe difference: a language without its own settings shows ear 1 (Python raises) and
 //! has no small words, so every differing word it was unsure of gets the extra listen.
 
 use std::collections::HashSet;
 
+use crate::compare::{self, Doubt, TOO_DIFFERENT, nearly, sounds_like_another, two_ears};
 use crate::difflib::SequenceMatcher;
-use crate::key_facts::{Doubt, Fact, compare_facts, read, sounds_like_another, wrong_script};
+use crate::key_facts::{Fact, language, read, wrong_script};
 use crate::names::NameList;
-use crate::text::{fold, slice, tokens, tokens_of};
+use crate::text::{fold, slice, strip, tokens, tokens_of};
+use crate::value::Value;
 
 /// Start values; the bench decides.
 pub fn show_from_default(lang: &str) -> &'static str {
-    if lang == "ar" { "ear2" } else { "ear1" }
+    if language(lang) == "ar" { "ear2" } else { "ear1" }
 }
 
-/// Below this, ear 2 heard something else (noise, another person): do not show its words.
-pub const TOO_DIFFERENT: f64 = 0.5;
 /// Start value for ear 1's confidence. Every engine and language needs its own number.
 pub const NOT_SURE: f64 = 0.80;
 
 /// Words that never change the meaning enough for a red line. The list may grow.
 fn small_words(lang: &str) -> &'static str {
-    match lang {
+    match language(lang) {
         "ar" => "و في من إلى على عن مع هذا هذي هذه ذا اللي يعني طيب أنا إحنا نحن هو هي هم كان إن أن ثم بس كمان والله يا ال ب ل",
         "ur" => "اور میں سے کو کا کی کے پر یہ وہ ہے ہیں تھا تھی تو بھی جی اچھا مطلب نے ہم آپ ہی کہ یا پھر بس",
         "ur-Latn" => "aur mein main se ko ka ki ke par ye yeh wo woh hai hain tha thi to bhi ji acha matlab ne hum aap hi keh ya phir bas",
@@ -61,22 +66,7 @@ impl Settled {
 
 /// 1.0 = the same words, 0.0 = nothing in common. Spelling forms and marks do not count.
 pub fn alike(a: &str, b: &str, lang: &str) -> f64 {
-    let x: Vec<String> = tokens(a, lang).into_iter().map(|t| t.word).collect();
-    let y: Vec<String> = tokens(b, lang).into_iter().map(|t| t.word).collect();
-    if x.is_empty() && y.is_empty() {
-        return 1.0;
-    }
-    let mut row: Vec<usize> = (0..=y.len()).collect();
-    for (i, p) in x.iter().enumerate() {
-        let mut prev = row[0];
-        row[0] = i + 1;
-        for (j, q) in y.iter().enumerate() {
-            let here = row[j + 1];
-            row[j + 1] = (row[j + 1] + 1).min(row[j] + 1).min(prev + usize::from(p != q));
-            prev = here;
-        }
-    }
-    (1.0 - row[y.len()] as f64 / x.len().max(y.len()) as f64).max(0.0)
+    compare::lines_alike(a, b, lang)
 }
 
 /// The first ordinary word that both ears heard differently and that ear 1 was not sure of. One for each line.
@@ -97,8 +87,7 @@ pub fn word_doubt(ear1: &str, ear2: &str, lang: &str, low: &HashSet<String>, tak
         }
         let x = one.iter().map(|t| t.word.as_str()).collect::<Vec<_>>().join(" ");
         let y = two.iter().map(|t| t.word.as_str()).collect::<Vec<_>>().join(" ");
-        let (xc, yc): (Vec<char>, Vec<char>) = (x.chars().collect(), y.chars().collect());
-        if SequenceMatcher::new(&xc, &yc).ratio() >= 0.8 {
+        if nearly(&x, &y) {
             continue; // the same word with another ending or spelling
         }
         let (s1, e1) = (one[0].start, one[one.len() - 1].end);
@@ -107,7 +96,7 @@ pub fn word_doubt(ear1: &str, ear2: &str, lang: &str, low: &HashSet<String>, tak
         (f1.text, f1.start, f1.end) = (slice(&c1, s1, e1), s1 as i64, e1 as i64);
         let mut f2 = Fact::new("word", y.as_str(), None);
         (f2.text, f2.start, f2.end) = (slice(&c2, s2, e2), s2 as i64, e2 as i64);
-        return Some(Doubt { kind: "word".into(), first: Some(f1), second: Some(f2), reason: "differs" });
+        return Some(Doubt::new("word", Some(f1), Some(f2)));
     }
     None
 }
@@ -122,8 +111,10 @@ pub fn settle(
     show_from: Option<&str>,
     names: Option<&NameList>,
 ) -> Settled {
+    let lang = language(lang);
     let show_from = show_from.unwrap_or_else(|| show_from_default(lang));
-    let low: HashSet<String> = confidence.iter().filter(|(_, c)| *c < NOT_SURE).map(|(w, _)| fold(w, lang)).collect();
+    // an engine may give a word with its comma: "سبعة،"
+    let low: HashSet<String> = confidence.iter().filter(|(_, c)| *c < NOT_SURE).flat_map(|(w, _)| tokens(w, lang)).map(|t| t.word).collect();
     let unsure = |f: &Fact| tokens(&f.text, lang).iter().any(|t| low.contains(&t.word));
     let write = |text: &str| match names {
         Some(n) => n.write(text, lang),
@@ -132,10 +123,12 @@ pub fn settle(
     let bad1 = wrong_script(ear1, lang);
     let bad2 = ear2.is_some_and(|e| wrong_script(e, lang));
     let ear2 = match ear2 {
-        Some(e) if !bad2 && !e.trim().is_empty() => e,
+        Some(e) if !bad2 && !strip(e).is_empty() => e,
         _ => {
             let facts = read(ear1, Some(lang));
-            let (quiet, clear): (Vec<Fact>, Vec<Fact>) = facts.iter().cloned().partition(|f| unsure(f) || sounds_like_another(f, lang));
+            let two_ears = |f: &Fact| matches!(f.kind.as_str(), "not" | "date" | "time");
+            let waits = |f: &Fact| unsure(f) || two_ears(f) || f.bare || unread(f) || sounds_like_another(f, lang);
+            let (quiet, clear): (Vec<Fact>, Vec<Fact>) = facts.iter().cloned().partition(waits);
             let clear = clear.into_iter().filter(|f| !quiet.contains(f)).collect();
             let note = if bad2 { "ear 2 wrote in the wrong letters" } else { "ear 2 did not answer" };
             return Settled { quiet, clear, note, ..Settled::new(write(ear1), "ear1") };
@@ -144,9 +137,8 @@ pub fn settle(
     if bad1 {
         return Settled { quiet: read(ear2, Some(lang)), note: "ear 1 wrote in the wrong letters", ..Settled::new(write(ear2), "ear2") };
     }
-    let (a, b) = (read(ear1, Some(lang)), read(ear2, Some(lang)));
-    let near = alike(ear1, ear2, lang);
-    let mut doubts = compare_facts(&a, &b, false);
+    let lined = two_ears(ear1, ear2, lang);
+    let (a, b, near, mut doubts) = (lined.first, lined.second, lined.alike, lined.doubts);
     if let Some(n) = names
         && near >= TOO_DIFFERENT
     {
@@ -154,7 +146,8 @@ pub fn settle(
     }
     let mut taken: Vec<(i64, i64)> = a.iter().map(|f| (f.start, f.end)).collect();
     taken.extend(doubts.iter().filter_map(|d| d.first.as_ref().map(|f| (f.start, f.end))));
-    let word = if !low.is_empty() && near >= TOO_DIFFERENT { word_doubt(ear1, ear2, lang, &low, &taken) } else { None };
+    let ordinary = || if low.is_empty() || near < TOO_DIFFERENT { None } else { word_doubt(ear1, ear2, lang, &low, &taken) };
+    let word = lined.check.filter(|d| !doubts.iter().any(|x| x.place == d.place)).or_else(ordinary);
     let mut source = if show_from == "ear2" && near >= TOO_DIFFERENT { "ear2" } else { "ear1" };
     if !doubts.is_empty() || word.is_some() {
         source = "ear1"; // keep ear 1's words on the screen until the loop has decided
@@ -162,8 +155,17 @@ pub fn settle(
     let shown_facts = if source == "ear2" { &b } else { &a };
     let other: HashSet<u64> = doubts.iter().flat_map(|d| [d.first.as_ref(), d.second.as_ref()]).flatten().map(|f| f.uid).collect();
     let fine: Vec<Fact> = shown_facts.iter().filter(|f| !other.contains(&f.uid)).cloned().collect();
-    let ear1_unsure: Vec<&Fact> = a.iter().filter(|f| unsure(f)).collect();
-    let quiet: Vec<Fact> = fine.iter().filter(|f| ear1_unsure.iter().any(|g| f.kind == g.kind && f.value == g.value)).cloned().collect();
+    // what the other ear heard for a fact that is shown
+    let partner = |f: &Fact| {
+        let uid = lined.pairs.iter().find_map(|(x, y)| if *x == f.uid { Some(*y) } else if *y == f.uid { Some(*x) } else { None })?;
+        a.iter().chain(&b).find(|g| g.uid == uid)
+    };
+    let waits = |f: &Fact| {
+        let g = partner(f);
+        let ear1 = if source == "ear1" { Some(f) } else { g };
+        ear1.is_some_and(unsure) || unread(f) || g.is_none_or(|g| g.unit.is_some() != f.unit.is_some())
+    };
+    let quiet: Vec<Fact> = fine.iter().filter(|f| waits(f)).cloned().collect();
     let clear: Vec<Fact> = fine.iter().filter(|f| !quiet.contains(f)).cloned().collect();
     Settled {
         shown: write(if source == "ear2" { ear2 } else { ear1 }),
@@ -174,4 +176,9 @@ pub fn settle(
         clear,
         note: if near < TOO_DIFFERENT { "ear 2 heard something else" } else { "" },
     }
+}
+
+/// A number that was heard but that nobody can read ("سیوون تھاؤزنڈ"): never clear.
+fn unread(f: &Fact) -> bool {
+    matches!(f.kind.as_str(), "amount" | "number") && matches!(f.value, Value::Str(_))
 }
