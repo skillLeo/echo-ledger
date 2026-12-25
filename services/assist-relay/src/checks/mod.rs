@@ -4,7 +4,9 @@
 //! - [`look`]: the question to a small model about one line, its answer, and what it cost.
 //! - [`used`]: what every request used, for the bill.
 //! - [`run`]: one call, from its lines to its cards.
+//! - [`missed`]: "What did I miss?", the last minute in at most three points.
 
 pub mod look;
+pub mod missed;
 pub mod run;
 pub mod used;
