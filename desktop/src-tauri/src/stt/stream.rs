@@ -72,6 +72,9 @@ impl Protocol {
 pub struct SessionUsage {
     pub open_ms: u64,
     pub provider_session_s: Option<u64>,
+    /// It was stopped while its engine still had to catch up with the call, and never said that it heard the rest: the last
+    /// lines may not be all there was.
+    pub unheard: bool,
 }
 
 impl SessionUsage {
@@ -399,9 +402,11 @@ async fn run_grant(
     let mut provider_seconds: Option<u64> = None;
     // The provider bills open time: the grant's limit counts from here, and ends the socket as a stop does.
     let (stop, limit_hit) = stop_at_limit(stop, session_limit(protocol, grant.max_session_seconds));
-    let result = stream_socket(ws, grant, protocol, sounds, stop, on_event, options, resume, &mut provider_seconds).await;
+    let mut unheard = false;
+    let result = stream_socket(ws, grant, protocol, sounds, stop, on_event, options, resume, &mut provider_seconds, &mut unheard).await;
     usage.open_ms = (connected.elapsed().as_millis() as u64).max(1);
     usage.provider_session_s = provider_seconds;
+    usage.unheard = unheard;
     // At its limit the run has dropped (its user asks for a new token, as after AssemblyAI's own end there).
     if limit_hit.load(std::sync::atomic::Ordering::SeqCst) {
         return Err(SESSION_LIMIT_ERROR.to_string());
@@ -482,6 +487,7 @@ async fn stream_socket(
     options: SessionOptions,
     resume: Option<(Resume, String)>,
     provider_seconds: &mut Option<u64>,
+    unheard: &mut bool,
 ) -> Result<(), String> {
     let frame_ms = grant.audio.as_ref().map(|a| a.frame_ms).unwrap_or(50).clamp(50, 250);
     let frame_bytes = (16_000 * 2 * frame_ms / 1000) as usize;
@@ -496,6 +502,8 @@ async fn stream_socket(
     // A stream that goes on for a broken one: its pace, and when the next of its waiting sound may leave.
     let mut catch_up = options.resumes.then(|| CatchUp::new(tokio::time::Instant::now()));
     let mut goes_on: Option<tokio::time::Instant> = None;
+    // Its sound has ended (the next run has it), and some still waits for its pace: that is heard first.
+    let mut no_more = false;
     // A provider that holds its turn open is made to end it (CAPTION_WAIT, backing off when that brings nothing back).
     let mut waits = CaptionWait::default();
     let mut terminating = false;
@@ -548,6 +556,8 @@ async fn stream_socket(
                     if catch_up.is_some() && !options.audio_open() {
                         pending.clear(); // nobody listens any more
                     }
+                    // More waits than its engine may have time for: true until the engine says that it is through.
+                    *unheard = catch_up.is_some() && pending.len() >= frame_bytes;
                     if started {
                         let _ = flush_remainder(&mut tx, protocol, &mut pending, frame_bytes).await;
                     }
@@ -593,6 +603,7 @@ async fn stream_socket(
                                     return Err(error);
                                 }
                                 SttEvent::Terminated => {
+                                    *unheard = false;
                                     on_event(SttEvent::Terminated);
                                     let _ = tx.send(Message::Close(None)).await;
                                     return Ok(());
@@ -654,7 +665,7 @@ async fn stream_socket(
                                     goes_on = send_waiting(&mut tx, protocol, &mut pending, frame_bytes, sounds, &mut waits, &options, &mut catch_up, &mut last_sent).await?;
                                     last_sent = tokio::time::Instant::now();
                                 }
-                                SttEvent::Terminated => { on_event(event); let _ = tx.send(Message::Close(None)).await; return Ok(()); }
+                                SttEvent::Terminated => { *unheard = false; on_event(event); let _ = tx.send(Message::Close(None)).await; return Ok(()); }
                                 _ => {}
                             }
                             if let Some(words) = turns.of(text.as_str(), &event) {
@@ -674,7 +685,7 @@ async fn stream_socket(
                 }
             }
             // While no feature listens the audio stays on this computer (KeepAlive keeps the session).
-            audio = sounds.recv(), if !terminating => {
+            audio = sounds.recv(), if !terminating && !(no_more && goes_on.is_some()) => {
                 match audio {
                     Some(bytes) => {
                         pending.extend_from_slice(&bytes);
@@ -686,6 +697,9 @@ async fn stream_socket(
                             pending.drain(..excess);
                         }
                     }
+                    // Sent at once it would be lost: an engine hears little faster than people speak, and gets
+                    // TERMINATE_WAIT after its end. A stop still ends it.
+                    None if catch_up.is_some() && goes_on.is_some() => no_more = true,
                     None => {
                         if started {
                             let _ = flush_remainder(&mut tx, protocol, &mut pending, frame_bytes).await;

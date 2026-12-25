@@ -198,7 +198,7 @@ impl RunUsage {
         let so_far: Vec<SessionUsage> = self
             .sockets
             .iter()
-            .map(|(clock, used)| used.unwrap_or(SessionUsage { open_ms: clock.open_ms().unwrap_or(0), provider_session_s: None }))
+            .map(|(clock, used)| used.unwrap_or(SessionUsage { open_ms: clock.open_ms().unwrap_or(0), provider_session_s: None, ..SessionUsage::default() }))
             .collect();
         if !so_far.iter().any(SessionUsage::opened) {
             return None;
@@ -232,8 +232,8 @@ fn spawn_checkpoints(run: Arc<Mutex<RunUsage>>, sink: UsageSink) {
 }
 
 struct Live {
-    /// The runs of its chain still listed: the one hearing, and during a hand-over the next one (`handover`). A stop
-    /// stops them all.
+    /// The runs of its chain still listed: the one hearing, during a hand-over the next one (`handover`), and one that handed
+    /// over until it has ended. A stop stops them all.
     runs: Vec<Arc<handover::Run>>,
     provider: Option<String>,
     /// The one stream's run this is (`shared::SharedStream`); 0 for dictation.
@@ -682,7 +682,7 @@ impl RunSpec {
             let (chain, broke) = (run.chain.clone(), (app.clone(), self.clone()));
             running.fetch_add(1, Ordering::SeqCst);
             open.opened();
-            spawn_socket(SocketTask { run: socket_run, index, grant, pcm: pcm_rx, stop: stop_rx, options, usage: usage.clone(), sink: sink.clone() }, hear, move |result| {
+            spawn_socket(SocketTask { run: socket_run, index, grant, pcm: pcm_rx, stop: stop_rx, options, usage: usage.clone(), sink: sink.clone() }, hear, move |result, unheard| {
                 // A turn's half a hand-over cut that waited for this socket is kept before its end goes anywhere, and
                 // before a stop that waits for its last turns hears it closed.
                 seams.ended(channel, serial);
@@ -695,7 +695,8 @@ impl RunSpec {
                     keep_cut_half(&app, channel, spec.targets, recording, half);
                 }
                 if let Some(ear) = &ear {
-                    ear.ended(matches!(result, Some(Err(_))));
+                    // Only the end of the run that hears is a break: for one that handed over, another hears the side.
+                    ear.ended(result.as_ref().is_some_and(|result| result.is_err() || unheard));
                 }
                 // Only the end of the run that hears now is the stream's: one that handed over, or one that never took
                 // over, ends quietly.
@@ -829,8 +830,9 @@ struct SocketTask {
 }
 
 /// Streams one socket of a run until it ends: `hear` gets its events, its usage goes to its run's report (the run's
-/// last socket sends it), and `ended` gets its result when that end is the stream's (the run hearing now), else none.
-fn spawn_socket(task: SocketTask, hear: impl Fn(SttEvent) + Send + Sync + 'static, ended: impl FnOnce(Option<Result<(), String>>) + Send + 'static) {
+/// last socket sends it), and `ended` gets its result when that end is the stream's (the run hearing now), else none, and
+/// whether some of its sound may never have been heard ([`SessionUsage::unheard`]).
+fn spawn_socket(task: SocketTask, hear: impl Fn(SttEvent) + Send + Sync + 'static, ended: impl FnOnce(Option<Result<(), String>>, bool) + Send + 'static) {
     let SocketTask { run, index, grant, pcm, stop, options, usage: run_usage, sink } = task;
     let probe = options.probe.clone();
     let channel = run.sockets[index].channel;
@@ -841,7 +843,7 @@ fn spawn_socket(task: SocketTask, hear: impl Fn(SttEvent) + Send + Sync + 'stati
             eprintln!("[echoledger] {} (channel {})", probe.summary().line(), channel.grant_name());
         }
         let reported = run.socket_ended();
-        ended(reported.then_some(result));
+        ended(reported.then_some(result), usage.unheard);
         // The run's last socket: its report, which drops its checkpoint (API 2.0.0-bx).
         let (report, sign_in) = {
             let mut run_usage = run_usage.lock().unwrap_or_else(|p| p.into_inner());
@@ -1493,7 +1495,7 @@ mod tests {
         assert_eq!((report.use_case.as_str(), report.provider.as_str(), report.session_id.as_deref()), ("live_captions", "assemblyai", Some("s1")));
         assert_eq!((report.report_id.as_str(), report.grant_id.as_deref()), ("r1", Some("G1")), "it names its token's grant (API 2.0.0-bx)");
         // A socket that opened: its own time, as before (the one that never did adds nothing).
-        let one = [SessionUsage { open_ms: 4_000, provider_session_s: None }, SessionUsage::default()];
+        let one = [SessionUsage { open_ms: 4_000, provider_session_s: None, ..SessionUsage::default() }, SessionUsage::default()];
         let report = usage_report("r2", "dictation", "soniox", None, None, &one, at).unwrap();
         assert_eq!((report.streamed_ms, report.channels, report.grant_id), (4_000, 1, None));
         // No grant: nothing to close.
@@ -1565,12 +1567,12 @@ mod tests {
         assert_eq!((second.report_id.as_str(), second.channels), (first.report_id.as_str(), 2));
         assert!(second.streamed_ms >= first.streamed_ms);
         // The microphone's ends first: as it ended; the other still so far.
-        assert!(run.finish_one(0, SessionUsage { open_ms: 10_000, provider_session_s: None }).is_none());
+        assert!(run.finish_one(0, SessionUsage { open_ms: 10_000, provider_session_s: None, ..SessionUsage::default() }).is_none());
         let third = run.checkpoint(at).unwrap();
         assert_eq!((third.report_id.as_str(), third.channels), (first.report_id.as_str(), 2));
         assert!(third.streamed_ms >= 40_000, "{third:?}");
         // The last socket's end: the run's report, under the same id, naming the same grant; no checkpoint after it.
-        let last = run.finish_one(1, SessionUsage { open_ms: 41_000, provider_session_s: Some(42) }).expect("the run's report");
+        let last = run.finish_one(1, SessionUsage { open_ms: 41_000, provider_session_s: Some(42), ..SessionUsage::default() }).expect("the run's report");
         assert_eq!((last.report_id.as_str(), last.grant_id.as_deref(), last.streamed_ms, last.channels), (first.report_id.as_str(), Some("G1"), 42_000, 2));
         assert!(run.checkpoint(at).is_none(), "its report is on its way");
         assert!(run.ended.notified().now_or_never().is_some(), "its checkpoints are told to stop");
@@ -1675,7 +1677,7 @@ mod tests {
         assert!(spawn.contains("if spec.hooks.is_none() && run.chain.is_current(run.serial) {"), "a dictation's error line only from the run hearing");
         assert!(spawn.contains("if let Some(result) = result {\n                    end(result);"), "{spawn}");
         let socket = &src[src.find("fn spawn_socket(").unwrap()..src.find("impl LiveCaptions {").unwrap()];
-        assert!(socket.contains("let reported = run.socket_ended();\n        ended(reported.then_some(result));"), "{socket}");
+        assert!(socket.contains("let reported = run.socket_ended();\n        ended(reported.then_some(result), usage.unheard);"), "{socket}");
         // Every start opens its chain's first run and hands it over; the next token is asked for as the run's was.
         for start in ["pub async fn start(", "pub async fn start_shared("] {
             let body = &src[src.find(start).unwrap()..];
@@ -1704,6 +1706,8 @@ mod tests {
         assert!(seam < heard && !spawn[seam..heard].contains("});"), "under the seam's lock");
         let ended = spawn.find("seams.ended(channel, serial);").expect("the socket's end at its seam");
         assert!(ended < spawn.find("if let Some(result) = result {").unwrap() && ended < spawn.find("open.closed_one();").unwrap());
+        // A run that was stopped before its engine had heard all that waited is a break for the call's record, as a lost one is.
+        assert!(spawn.contains("ear.ended(result.as_ref().is_some_and(|result| result.is_err() || unheard));"));
         // Only a chain whose finals are kept holds: a dictation joins its words itself.
         let first = &src[src.find("    fn open_first(").unwrap()..src.find("    fn hand_over(").unwrap()];
         assert!(first.contains("if let Some(recording) = self.record_turns.clone() {") && first.contains("chain.seams.keep_with("));
