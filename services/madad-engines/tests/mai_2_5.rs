@@ -33,6 +33,11 @@ const GOOD: &str = r#"{
     ]
 }"#;
 
+/// [`GOOD`], as if it was heard in this language.
+fn heard_in(locale: &str) -> Reply {
+    Reply::json(&GOOD.replace(r#""locale": "ar""#, &format!(r#""locale": "{locale}""#)))
+}
+
 fn with_model(model: &str) -> Settings {
     Settings { model: Some(model.into()), ..patient() }
 }
@@ -82,7 +87,6 @@ async fn the_request_is_the_one_the_pages_describe() {
 #[tokio::test]
 async fn one_bare_language_goes_out_also_with_english_inside_and_no_names_send_no_list() {
     let vendor = PretendVendor::start().await;
-    vendor.always(ROUTE, Reply::json(GOOD));
     let engine = vendor.engine("mai-2.5");
     for (ask, locale) in [
         (Ask::new("ar", &[]), "ar"),
@@ -91,6 +95,7 @@ async fn one_bare_language_goes_out_also_with_english_inside_and_no_names_send_n
         (Ask::new("ur-Latn", &[]), "ur"),
         (Ask::new("en-GB", &[]), "en"),
     ] {
+        vendor.on(ROUTE, heard_in(locale));
         engine.hear(&clip(500), &ask).await.unwrap();
         assert_eq!(
             vendor.requests().pop().unwrap().part("definition").json(),
@@ -111,7 +116,7 @@ async fn one_bare_language_goes_out_also_with_english_inside_and_no_names_send_n
 #[tokio::test]
 async fn at_most_ten_names_go_out_the_likeliest_first() {
     let vendor = PretendVendor::start().await;
-    vendor.on(ROUTE, Reply::json(GOOD));
+    vendor.on(ROUTE, heard_in("en"));
     let names = terms(&[
         "Zarnak", "Belmira", "Tovash", "Quenly", "Orvind", "Lushka", "Pembry", "Dralto", "Yolvane", "Kestrin", "Murvane",
         "Fandrel",
@@ -124,7 +129,7 @@ async fn at_most_ten_names_go_out_the_likeliest_first() {
 #[tokio::test]
 async fn the_released_model_is_the_usual_one_and_the_preview_has_to_be_named() {
     let vendor = PretendVendor::start().await;
-    vendor.always(ROUTE, Reply::json(GOOD));
+    vendor.always(ROUTE, heard_in("ur"));
     for (engine, model) in [
         (vendor.engine("mai-2.5"), "MAI-Transcribe-2"),
         (vendor.engine_with("mai-2.5", &with_model("MAI-Transcribe-2.5")), "MAI-Transcribe-2.5"),
@@ -171,8 +176,8 @@ async fn the_phrases_become_one_text_and_one_list_of_words() {
             ],
             confidence: None, // the vendor's 0 is no confidence
             ms,
-            billed_ms: 2_400,
-            cost_micro_usd: 360, // 2.4 s at 0.54 USD an hour
+            billed_ms: 3_000, // whole seconds
+            cost_micro_usd: 450, // at 0.54 USD an hour
             terms_dropped: 0,
         }
     );
@@ -208,6 +213,20 @@ async fn a_confidence_of_zero_is_none_and_a_word_never_gets_its_phrases_one() {
         assert_eq!(heard.confidence, clip, "{confidences:?}");
         assert_eq!(heard.words.len(), confidences.len());
         assert!(heard.words.iter().all(|word| word.confidence.is_none()), "{confidences:?}: the vendor gives none for a word");
+    }
+}
+
+#[tokio::test]
+async fn an_answer_for_two_channels_or_in_another_language_is_none() {
+    let phrases = |locales: [&str; 2]| locales.map(|locale| json!({"text": "جی", "locale": locale}));
+    for (answer, error) in [
+        (json!({"combinedPhrases": [{"text": "جی"}, {"text": "جی"}]}), Some(EngineError::BadAnswer)),
+        (json!({"combinedPhrases": [{"text": "جی جی"}], "phrases": phrases(["hi-IN", "en-US"])}), Some(EngineError::BadAnswer)),
+        (json!({"combinedPhrases": [{"text": "جی جی"}], "phrases": phrases(["ur-PK", "en-US"])}), None),
+    ] {
+        let vendor = PretendVendor::start().await;
+        vendor.on(ROUTE, Reply::json(&answer.to_string()));
+        assert_eq!(vendor.engine("mai-2.5").hear(&clip(400), &Ask::new("ur", &[])).await.err(), error, "{answer}");
     }
 }
 

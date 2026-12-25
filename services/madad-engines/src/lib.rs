@@ -30,7 +30,7 @@ pub mod terms;
 pub mod testing;
 
 pub use clip::Clip;
-pub use engine::{Ask, ClipEngine, Heard, Word};
+pub use engine::{Ask, ClipEngine, Heard, Told, Word};
 pub use error::{EngineError, SetupError};
 pub use info::{Info, Settings};
 pub use judge::{Choice, Judge, JudgeAsk, Verdict};

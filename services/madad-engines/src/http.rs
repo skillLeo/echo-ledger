@@ -3,9 +3,9 @@
 //! [`Http::delete`] (the key is on it already) and hand it to [`Http::json`] or [`Http::send`].
 
 use std::fmt;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
-use reqwest::header::{CONTENT_TYPE, HeaderMap, HeaderValue, RETRY_AFTER};
+use reqwest::header::{CONTENT_TYPE, DATE, HeaderMap, HeaderName, HeaderValue, RETRY_AFTER};
 use reqwest::multipart::Part;
 use reqwest::{Method, RequestBuilder, StatusCode};
 use serde::de::DeserializeOwned;
@@ -243,14 +243,23 @@ fn status_error(status: StatusCode, headers: &HeaderMap) -> EngineError {
         401 | 403 => EngineError::Auth,
         413 => EngineError::TooLarge,
         429 => EngineError::RateLimited { retry_after: retry_after(headers) },
+        // Too much to do, says the vendor, and when to come again.
+        503 if retry_after(headers).is_some() => EngineError::RateLimited { retry_after: retry_after(headers) },
         other => EngineError::Refused(other),
     }
 }
 
-/// `Retry-After` in seconds, at most [`LONGEST_WAIT`]. The form with a date is not read: the caller then waits as it likes.
+/// `Retry-After` in seconds or as a date, at most [`LONGEST_WAIT`]. A date counts from the vendor's own clock when the answer
+/// names its time. One that is over is no wait: the caller then waits as it likes.
 fn retry_after(headers: &HeaderMap) -> Option<Duration> {
-    let seconds: f64 = headers.get(RETRY_AFTER)?.to_str().ok()?.trim().parse().ok()?;
-    Duration::try_from_secs_f64(seconds).ok().map(|wait| wait.min(LONGEST_WAIT))
+    let text = |name: HeaderName| headers.get(name)?.to_str().ok().map(str::trim);
+    let date = |text: &str| httpdate::parse_http_date(text).ok();
+    let value = text(RETRY_AFTER)?;
+    let wait = match value.parse() {
+        Ok(seconds) => Duration::try_from_secs_f64(seconds).ok()?,
+        Err(_) => date(value)?.duration_since(text(DATE).and_then(date).unwrap_or_else(SystemTime::now)).ok()?,
+    };
+    Some(wait.min(LONGEST_WAIT))
 }
 
 /// The sound as a file in a multipart request: `file_part(clip.wav(), "audio/wav", "clip.wav")`.
@@ -280,7 +289,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_wait_a_vendor_asks_for_is_read_in_seconds_only() {
+    fn the_wait_a_vendor_asks_for_is_read_in_seconds() {
         let wait = |value: &str| {
             let mut headers = HeaderMap::new();
             headers.insert(RETRY_AFTER, value.parse().unwrap());
@@ -291,10 +300,38 @@ mod tests {
         for long in ["300", "3600", "1e18"] {
             assert_eq!(wait(long), Some(Duration::from_secs(300)), "{long}: a clock cannot even count to the last one");
         }
-        for nonsense in ["Fri, 25 Dec 2026 10:00:00 GMT", "-1", "1e300", "NaN", "inf", ""] {
+        for nonsense in ["Fri, 25 Dec", "soon", "-1", "1e300", "NaN", "inf", ""] {
             assert_eq!(wait(nonsense), None, "{nonsense}");
         }
         assert_eq!(retry_after(&HeaderMap::new()), None);
+    }
+
+    #[test]
+    fn and_as_a_date_by_the_vendors_own_clock() {
+        let wait = |until: &str, now: Option<&str>| {
+            let mut headers = HeaderMap::new();
+            headers.insert(RETRY_AFTER, until.parse().unwrap());
+            if let Some(now) = now {
+                headers.insert(DATE, now.parse().unwrap());
+            }
+            retry_after(&headers)
+        };
+        // A clock that is years behind ours.
+        let now = Some("Mon, 01 Jan 2024 10:00:00 GMT");
+        assert_eq!(wait("Mon, 01 Jan 2024 10:00:40 GMT", now), Some(Duration::from_secs(40)));
+        assert_eq!(wait("Mon, 01 Jan 2024 11:00:00 GMT", now), Some(LONGEST_WAIT));
+        assert_eq!(wait("Mon, 01 Jan 2024 09:59:59 GMT", now), None, "over");
+        assert_eq!(wait("Mon, 01 Jan 2024 10:00:40 GMT", None), None, "over by our clock");
+        assert!(wait(&httpdate::fmt_http_date(SystemTime::now() + Duration::from_secs(60)), None).is_some_and(|wait| wait > Duration::from_secs(50)));
+    }
+
+    #[test]
+    fn too_much_to_do_with_a_wait_is_a_busy_vendor() {
+        let mut headers = HeaderMap::new();
+        assert_eq!(status_error(StatusCode::SERVICE_UNAVAILABLE, &headers), EngineError::Refused(503));
+        headers.insert(RETRY_AFTER, HeaderValue::from_static("7"));
+        assert_eq!(status_error(StatusCode::SERVICE_UNAVAILABLE, &headers), EngineError::RateLimited { retry_after: Some(Duration::from_secs(7)) });
+        assert_eq!(status_error(StatusCode::BAD_GATEWAY, &headers), EngineError::Refused(502));
     }
 
     #[test]

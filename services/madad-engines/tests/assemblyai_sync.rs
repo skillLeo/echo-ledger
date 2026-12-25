@@ -87,7 +87,7 @@ async fn words_times_confidence_and_cost_come_back() {
             model: "universal-3-6-pro",
             text: "السعر سبعة آلاف ريال".into(),
             words: vec![word("السعر", 120, 480, 0.97), word("سبعة", 500, 790, 0.61), word("آلاف", 800, 1010, 0.94), word("ريال", 1020, 1190, 0.99)],
-            confidence: Some(0.88),
+            confidence: Some(0.61), // the weakest word, not the vendor's 0.88 for the whole clip
             ms,
             billed_ms: 1_200,
             cost_micro_usd: 100, // 1.2 s at 0.30 USD an hour

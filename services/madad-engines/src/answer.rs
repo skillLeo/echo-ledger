@@ -1,10 +1,10 @@
 //! What a driver gives back, checked once for all engines before anybody reads it: the length, the characters, the places
-//! of the words, and that no word is missing in their list. A vendor's text goes on to our own code and into prompts, so it
-//! is not taken as it is.
+//! of the words, that no word is missing in their list, and that somebody said more than the names we sent. A vendor's text
+//! goes on to our own code and into prompts, so it is not taken as it is.
 
 use madad_core::text::fold;
 
-use crate::engine::{Answer, Word, confidence};
+use crate::engine::{Answer, Word, confidence, lowest};
 use crate::error::EngineError;
 
 /// The most a voice says in a second, and a little more for a very short clip. Three times as fast as anybody speaks.
@@ -15,22 +15,54 @@ const SPARE_WORDS: u64 = 20;
 /// Engines count in steps, so their last word may end a little after the clip.
 const OVER_THE_END_MS: u64 = 500;
 
+/// Signs that are spoken. Any other mark on its own is no word.
+const SPOKEN_SIGNS: &str = "%٪‰$€£¥₹₨﷼+=&@#°";
+
 /// The answer with plain text and words in their places; [`EngineError::TooLarge`] when nobody can have said so much.
-/// `language` is the clip's, by code.
-pub(crate) fn checked(answer: Answer, clip_ms: u64, language: &str) -> Result<Answer, EngineError> {
+/// `language` is the clip's, by code; `names` are the ones the engine was sent.
+pub(crate) fn checked(answer: Answer, clip_ms: u64, language: &str, names: &[String]) -> Result<Answer, EngineError> {
     let said = |chars: usize, words: usize| {
         chars as u64 <= SPARE_CHARS + clip_ms * CHARS_A_SECOND / 1000 && words as u64 <= SPARE_WORDS + clip_ms * WORDS_A_SECOND / 1000
     };
     let text = plain(&answer.text);
+    // The weak word counts, also when its place is of no use: a mean would hide it.
+    let confidence = lowest(answer.words.iter().map(|word| word.confidence).chain([answer.confidence]));
     let words = in_place(answer.words, clip_ms).into_iter().map(|word| Word { text: plain(&word.text), ..word });
-    let words: Vec<Word> = words.filter(|word| !word.text.is_empty()).collect();
+    let mut words: Vec<Word> = words.filter(|word| is_word(&word.text)).collect();
     let in_words = words.iter().map(|word| word.text.chars().count()).sum();
     if !said(text.chars().count(), text.split_whitespace().count()) || !said(in_words, words.len()) {
         return Err(EngineError::TooLarge);
     }
+    let heard = letters([text.as_str()], language);
+    if !is_word(&text) || only_names(&heard, names, language) {
+        return Ok(Answer::default());
+    }
     // A hole in the list would look like silence at that place. Then the text alone counts.
-    let words = if letters(words.iter().map(|word| word.text.as_str()), language) == letters([text.as_str()], language) { words } else { Vec::new() };
-    Ok(Answer { text, words, confidence: confidence(answer.confidence) })
+    if letters(words.iter().map(|word| word.text.as_str()), language) != heard {
+        words.clear();
+    }
+    Ok(Answer { text, words, confidence })
+}
+
+fn is_word(text: &str) -> bool {
+    text.chars().any(|c| c.is_alphanumeric() || SPOKEN_SIGNS.contains(c))
+}
+
+/// Whether these letters are nothing but names we sent, one or more of them. Where nobody spoke, an engine often writes the
+/// first ones of its list.
+fn only_names(heard: &str, names: &[String], language: &str) -> bool {
+    let names: Vec<_> = names.iter().map(|name| letters([name.as_str()], language)).filter(|name| !name.is_empty()).collect();
+    // Up to which places the names so far can reach.
+    let mut reached = vec![false; heard.len() + 1];
+    reached[0] = true;
+    for from in 0..heard.len() {
+        if reached[from] {
+            for name in names.iter().filter(|name| heard[from..].starts_with(name.as_str())) {
+                reached[from + name.len()] = true;
+            }
+        }
+    }
+    !heard.is_empty() && reached[heard.len()]
 }
 
 /// The letters and digits, folded as for every comparison of two texts. Marks and spaces do not count: engines part a text
@@ -87,7 +119,7 @@ mod tests {
     }
 
     fn checked(answer: Answer, clip_ms: u64) -> Result<Answer, EngineError> {
-        super::checked(answer, clip_ms, "en")
+        super::checked(answer, clip_ms, "en", &[])
     }
 
     fn answer(text: &str, words: Vec<Word>) -> Answer {
@@ -130,7 +162,7 @@ mod tests {
     fn a_list_with_a_hole_leaves_the_text_alone() {
         let words = |language: &str, text: &str, words: &[&str]| {
             let words = words.iter().zip(0..).map(|(text, i)| word(text, i * 100, i * 100 + 90)).collect();
-            let checked = super::checked(answer(text, words), 1_000, language).unwrap();
+            let checked = super::checked(answer(text, words), 1_000, language, &[]).unwrap();
             assert_eq!(checked.text, text);
             checked.words.len()
         };
@@ -140,9 +172,48 @@ mod tests {
         assert_eq!(words("en", "nine", &["nine", "nine"]), 0, "one more than was heard");
         assert_eq!(words("en", "nine", &[]), 0);
         // The same words, written or parted in another way.
-        assert_eq!(words("en", "Nine, it's 9,000.", &["nine", "it", "'s", "9", ",000", "."]), 6);
+        assert_eq!(words("en", "Nine, it's 9,000.", &["nine", "it", "'s", "9", ",000", "."]), 5);
         assert_eq!(words("ar", "أبغى سبعة، تمام؟", &["ابغي", "سبعه", "تمام"]), 3);
         assert_eq!(words("ur", "می\u{200C}خواہم ۹", &["می", "خواہم", "9"]), 3);
+    }
+
+    #[test]
+    fn a_mark_alone_is_no_word() {
+        let heard = checked(answer("- nine % .", vec![word("-", 0, 5), word("nine", 5, 9), word("", 9, 9), word("%", 9, 12), word(".", 12, 12)]), 1_000);
+        let heard = heard.unwrap();
+        assert_eq!(heard.words.iter().map(|word| word.text.as_str()).collect::<Vec<_>>(), ["nine", "%"]);
+        for silence in [".", " … ", "♪", "-"] {
+            let heard = checked(Answer { confidence: Some(0.9), ..answer(silence, vec![word(silence, 0, 5)]) }, 1_000).unwrap();
+            assert_eq!(heard, Answer::default(), "{silence}");
+        }
+    }
+
+    #[test]
+    fn nothing_but_names_we_sent_is_silence() {
+        let names = ["Al Noor Trading", "Khalid", "خالد", "--"].map(str::to_owned);
+        let heard = |text: &str, names: &[String]| {
+            let answer = Answer { confidence: Some(0.9), ..answer(text, vec![word(text, 0, 5)]) };
+            super::checked(answer, 1_000, "ar", names).unwrap()
+        };
+        for text in ["Al Noor Trading", "al-noor trading.", "Khalid, Khalid", "خالد Al Noor Trading"] {
+            assert_eq!(heard(text, &names), Answer::default(), "{text}");
+            assert_eq!(heard(text, &[]).text, text, "nobody sent that name");
+        }
+        for text in ["Al Noor", "Khalid seven", "with Khalid", "Khalids", "nine"] {
+            let heard = heard(text, &names);
+            assert_eq!((heard.text.as_str(), heard.words.len(), heard.confidence), (text, 1, Some(0.5)));
+        }
+    }
+
+    #[test]
+    fn the_weakest_piece_is_the_confidence_of_the_clip() {
+        let words = vec![word("one", 0, 5), Word { confidence: Some(0.3), ..word("two", 5, 9) }, Word { confidence: None, ..word("three", 9, 12) }];
+        let clip = |words: &[Word], confidence| checked(Answer { confidence, ..answer("one two three", words.to_vec()) }, 1_000).unwrap().confidence;
+        assert_eq!(clip(&words, Some(0.88)), Some(0.3), "the vendor's mean hides it");
+        assert_eq!(clip(&words, None), Some(0.3));
+        assert_eq!(clip(&words, Some(0.2)), Some(0.2));
+        assert_eq!(clip(&words[..2], Some(0.88)), Some(0.3), "also when the list has a hole");
+        assert_eq!(clip(&[], None), None);
     }
 
     #[test]
@@ -152,7 +223,7 @@ mod tests {
             ("seven\r\nthousand\u{2028}riyals\u{85}\0now", "seven thousand riyals now"),
             ("\u{202E}000,9\u{202C} riyals \u{2067}سبعة\u{2069}", "000,9 riyals سبعة"),
             ("می\u{200C}خواہم", "می\u{200C}خواہم"),
-            ("___", "_ _ _"),
+            ("at ___", "at _ _ _"),
             ("{{sid}} ok", "{ {sid} } ok"),
             ("=== Page 2 ===", "= = = Page 2 = = ="),
             ("a_b = {c}", "a_b = {c}"),
