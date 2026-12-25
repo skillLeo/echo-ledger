@@ -5319,10 +5319,12 @@ html[lang='ur'] .fi-simple-main .fi-sc-actions > .fi-ac.fi-width-full > .fi-link
 .el-message :is(ul, ol, table):not([dir='rtl']) :is(li, td, th):not([dir='rtl']) > p { text-align: left; }
 .el-message ul { list-style: disc; }
 .el-message ol { list-style: decimal; }
-/* An English list in a message on an Urdu page: its dots right before the words, not at the card's other side. */
-html[dir='rtl'] .el-message[dir='auto'] :is(ul, ol) { list-style-position: inside; }
-/* The words of an item from the editor are a paragraph of their own: it runs on from the dot, not on the line below. */
-html[dir='rtl'] .el-message[dir='auto'] li > p:first-child { display: inline; }
+/* A list or table reads the way the cleaner marked it, whatever the page or the message around it does: its dots and numbers
+   stand before its own words, in the space the list keeps for them. */
+.el-message :is(ul, ol, table):not([dir='rtl']) { direction: ltr; }
+/* A message that begins in English reads from the left on an Urdu page too, its lists and the lines around them alike. */
+html[dir='rtl'] .el-message[dir='auto']:dir(ltr) > :is(p, h2, h3),
+html[dir='rtl'] .el-message[dir='auto']:dir(ltr) > blockquote:not([dir='rtl']) > p { text-align: left; }
 .el-message h2 { font-size: 20px; font-weight: 600; }
 .el-message h3 { font-size: 16px; font-weight: 600; }
 .el-message blockquote { border-inline-start: 3px solid var(--border); padding-inline-start: var(--space-3); color: var(--text-muted); }
