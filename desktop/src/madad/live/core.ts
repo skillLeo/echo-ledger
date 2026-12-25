@@ -15,8 +15,12 @@ const isMessage = (message: unknown): message is CallEvent => {
   return v === 1 && Number.isSafeInteger(seq) && typeof type === "string" && typeof call === "string" && typeof data === "object" && data !== null;
 };
 
+/** Called by its name: tests/window_commands.rs reads from that which commands this window needs, and one that is handed on
+ *  without a call would be refused in the app while every test stays green. */
+const askCore: FollowCore = (onMessage, from) => followCall(onMessage, from);
+
 /** It is never lost and never over: the core follows the next call by itself, and that one's first message begins it. */
-export function coreCall(followCore: FollowCore = followCall): CallSource {
+export function coreCall(followCore: FollowCore = askCore): CallSource {
   return {
     open(from, { message: give }) {
       let open = true;
