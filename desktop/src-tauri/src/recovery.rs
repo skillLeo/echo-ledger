@@ -119,6 +119,11 @@ pub fn unmark_leaving(dir: &Path) {
     }
 }
 
+/// Whether a recording folder is on its way out ([`mark_leaving`]).
+pub fn is_leaving(dir: &Path) -> bool {
+    leaving_marker(dir).is_some_and(|marker| marker.exists())
+}
+
 fn leaving_marker(dir: &Path) -> Option<PathBuf> {
     let mut name = dir.file_name()?.to_os_string();
     name.push(LEAVING);
