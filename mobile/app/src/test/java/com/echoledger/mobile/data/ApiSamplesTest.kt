@@ -282,7 +282,12 @@ class ApiSamplesTest {
         "client_share_create.project",
         "share_create.project",
         "shares_by_client.data[0].project",
-        "shares_list.data[0].project"
+        "shares_list.data[0].project",
+        // A transcript's learn offers come only in the answer to an edit (PATCH, since v1.4, a recording in a project),
+        // never when a transcript is read.
+        "transcript.learn",
+        "transcript_in_progress.learn",
+        "transcript_suggestion.learn"
     )
 
     /** A limit's count in units comes only when it is not whole (V23-15: "2.5 of 30 used"). */
