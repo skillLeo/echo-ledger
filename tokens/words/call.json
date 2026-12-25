@@ -2550,6 +2550,12 @@
       "ur": "کال ختم ہوتے ہی، یا یہ ونڈو بند کرنے پر، متن مٹ جاتا ہے۔",
       "note": "Draft for Hassam and the lawyer"
     },
+    "readOnly.untranslated": {
+      "en": "No translation in this call. You see each side in the language it speaks.",
+      "ar": "لا ترجمة في هذه المكالمة. ترى كلام كل طرف بلغته.",
+      "ur": "اس کال میں ترجمہ نہیں ہے۔ ہر ایک کی بات اسی کی زبان میں دکھائی دیتی ہے۔",
+      "note": "Draft for Hassam and the lawyer"
+    },
     "readOnly.off": {
       "en": "Off in this call: checks, answers to say, Agreed, Ask, Languages, marks, Read back and Look at screen.",
       "ar": "متوقف في هذه المكالمة: التنبيهات والردود المقترحة و«اتفقنا» و«اسأل» و«اللغات» والعلامات و«راجع الاتفاق» و«انظر للشاشة».",

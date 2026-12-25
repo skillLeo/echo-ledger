@@ -2616,6 +2616,8 @@ export interface ReadOnlyFacts {
   asks: boolean;
   /** The captions connect again. */
   back: boolean;
+  /** The captions that listen now have no translation. */
+  untranslated: boolean;
   /** Somebody said no; it can be asked again. */
   refused: boolean;
   /** When the person pressed that everybody said yes (Unix time in ms). */

@@ -75,6 +75,8 @@ pub struct Facts {
     pub asks: bool,
     /// The captions connect again.
     pub back: bool,
+    /// The captions that listen now have no translation: the engine cannot write one of the two languages, or was not given.
+    pub untranslated: bool,
     /// Somebody said no; it can be asked again.
     pub refused: bool,
     /// When the person pressed that everybody said yes (Unix time in ms).
@@ -95,6 +97,8 @@ pub struct Shown {
     asks: bool,
     /// The captions of a call that is read are not there right now.
     away: bool,
+    /// Those that listen now have no translation.
+    plain: bool,
     clock: Clock,
 }
 
@@ -150,6 +154,11 @@ impl Shown {
         std::mem::replace(&mut self.away, !there) == there
     }
 
+    /// Whether the captions that listen now translate what they hear. True when that is news.
+    pub fn translated(&mut self, translates: bool) -> bool {
+        std::mem::replace(&mut self.plain, !translates) == translates
+    }
+
     pub fn moment(&self) -> Moment {
         match self.state {
             State::Off => Moment::Off,
@@ -176,6 +185,7 @@ impl Shown {
             says: self.says(),
             asks: self.asks,
             back: self.moment() == Moment::Live && (self.away || self.state != State::Reading),
+            untranslated: self.plain && self.heard && self.state != State::Off,
             refused,
             yes_at: yes_at.filter(|_| self.state != State::Off),
             elapsed_ms: self.clock.ms(now),
@@ -272,6 +282,27 @@ mod tests {
     }
 
     #[test]
+    fn captions_without_a_translation_are_told_once_and_only_of_this_call() {
+        let plain = |shown: &Shown| shown.facts(Instant::now(), false, None, true).untranslated;
+        let mut shown = Shown::default();
+        shown.stands(State::WaitingForYes, 1);
+        assert!(!shown.translated(true) && !plain(&shown));
+        assert!(shown.translated(false));
+        assert!(!plain(&shown), "nobody is heard yet");
+        shown.stands(State::Reading, 1);
+        assert!(!shown.translated(false) && plain(&shown));
+        shown.stands(State::Paused, 1);
+        assert!(plain(&shown));
+        assert!(shown.translated(true) && !plain(&shown), "the next streams translate again");
+        shown.translated(false);
+        shown.stands(State::Off, 1);
+        assert!(!plain(&shown));
+        shown.stands(State::WaitingForYes, 2);
+        shown.stands(State::Reading, 2);
+        assert!(!plain(&shown), "the next call has not said so");
+    }
+
+    #[test]
     fn a_pause_does_not_count() {
         let (start, s) = (Instant::now(), Duration::from_secs);
         let mut clock = Clock::default();
@@ -292,7 +323,7 @@ mod tests {
         shown.stands(State::WaitingForYes, 3);
         shown.stands(State::Opening(Opening::Call), 3);
         let json = serde_json::to_value(shown.facts(Instant::now(), false, Some(5), true)).unwrap();
-        assert_eq!(json, serde_json::json!({ "moment": "before", "run": 3, "says": "opening", "asks": false, "back": false, "refused": false, "yesAt": 5, "elapsedMs": 0, "offered": true }));
+        assert_eq!(json, serde_json::json!({ "moment": "before", "run": 3, "says": "opening", "asks": false, "back": false, "untranslated": false, "refused": false, "yesAt": 5, "elapsedMs": 0, "offered": true }));
         for (why, name) in [
             (Why::Recording, "recording"), (Why::AssistantOn, "assistant_on"), (Why::TurnedOff, "turned_off"), (Why::ServerTooOld, "server_too_old"),
             (Why::NoConnection, "no_connection"), (Why::Refused, "refused"), (Why::NoCaptions, "no_captions"), (Why::NoSound, "no_sound"),

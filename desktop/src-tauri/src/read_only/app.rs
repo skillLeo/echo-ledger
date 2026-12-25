@@ -364,10 +364,13 @@ pub fn stream_changed(app: &AppHandle) {
             let reads = stream.reads();
             (reads, rules.captions_stand(reads))
         });
+        let translates = if reads == Reads::Live { app.state::<crate::AppState>().live.translates() } else { None };
         let hand = runner.hands();
         let is_news = {
             let mut shown = lock(&hand.shown);
-            shown.state() == State::Reading && shown.captions(reads == Reads::Live)
+            // Before both sides are heard too: the window says it from its first moment on.
+            let is_plain = translates.is_some_and(|translates| shown.translated(translates));
+            (shown.state() == State::Reading && shown.captions(reads == Reads::Live)) | is_plain
         };
         if is_news {
             hand.tell();

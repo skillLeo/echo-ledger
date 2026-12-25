@@ -106,7 +106,7 @@ impl Ears {
     /// The streams of `recording` start (or start again after a break). `everybody`: its one microphone hears everybody.
     pub fn start(self: &Arc<Self>, recording: &str, everybody: bool) -> Recording {
         let of = self.lock().ears.start(recording, everybody);
-        Recording { ears: self.clone(), of, everybody, other_side: None }
+        Recording { ears: self.clone(), of, everybody, other_side: None, own: None }
     }
 
     /// From here on the streams of a call translate what is said (`None`: they don't, as today). The streams that are
@@ -175,6 +175,8 @@ pub struct Recording {
     of: ear::Recording,
     everybody: bool,
     other_side: Option<OtherSide>,
+    /// Its own languages ([`Self::with_languages`]).
+    own: Option<Option<Languages>>,
 }
 
 /// Whether the side that is not `channel`'s was the louder one over a line that ended just now and was so many ms long.
@@ -185,6 +187,12 @@ impl Recording {
     /// found out as an echo, so the line is only marked.
     pub fn with_other_side(self, other_side: OtherSide) -> Self {
         Self { other_side: Some(other_side), ..self }
+    }
+
+    /// The same, and its streams are asked for with `languages` until it ends, whatever [`Ears::translate`] says for another
+    /// call (`None`: they don't translate).
+    pub fn with_languages(self, languages: Option<Languages>) -> Self {
+        Self { own: Some(languages), ..self }
     }
 
     /// Where the sound of the recording is measured, for its lines.
@@ -203,7 +211,7 @@ impl Recording {
     /// translated into what our user reads.
     pub fn translated(&self, channels: &[Channel], now: Instant) -> Option<Vec<(&'static str, EarSide)>> {
         let state = self.ears.lock();
-        let languages = state.languages.as_ref().filter(|_| state.ask_after.is_none_or(|at| at <= now))?;
+        let languages = self.own.as_ref().unwrap_or(&state.languages).as_ref().filter(|_| state.ask_after.is_none_or(|at| at <= now))?;
         Some(self.sides(languages, channels))
     }
 

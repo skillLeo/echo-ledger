@@ -806,6 +806,10 @@ impl handover::Opener for AppOpener {
             live.provider = Some(next.provider.clone()).filter(|p| !p.is_empty());
             live.spec.language.clone_from(&self.spec.language);
         });
+        // The next run may translate no more, or again: the stream hears nothing of a hand-over, so the window is told here.
+        if self.spec.record_turns.as_deref().and_then(shared::read_only_run).is_some() {
+            crate::read_only::app::stream_changed(&self.spec.app);
+        }
     }
 
     fn until_early(&self, run: &Arc<handover::Run>) -> futures_util::future::BoxFuture<'static, ()> {
@@ -862,6 +866,12 @@ impl LiveCaptions {
         self.live.lock().ok()?.as_ref()?.provider.clone()
     }
 
+    /// Whether the run that hears now translates what it hears. None: none hears.
+    pub fn translates(&self) -> Option<bool> {
+        let live = self.live.lock().unwrap_or_else(|p| p.into_inner());
+        Some(live.as_ref()?.hearing()?.translates.load(Ordering::SeqCst))
+    }
+
     /// What every run of a start shares ([`RunSpec`]).
     #[allow(clippy::too_many_arguments)]
     fn spec(&self, app: &AppHandle, use_case: &str, channels: &[Channel], targets: &'static [&'static str], record_turns: Option<String>, session_id: Option<String>, language: Option<String>, hooks: Option<RunHooks>) -> RunSpec {
@@ -897,7 +907,10 @@ impl LiveCaptions {
             let everybody = state.capture.info().is_some_and(|info| info.mode == crate::audio::RecordingMode::MicNote);
             // A line of one or two words is too short to be found out as an echo: the levels over it say which side spoke.
             let (app, read_only) = (app.clone(), shared::read_only_run(recording).is_some());
-            heard::ears().start(recording, everybody).with_other_side(Arc::new(move |channel: Channel, length_ms: u64| {
+            let heard = heard::ears().start(recording, everybody);
+            // No relay says for this call what it is translated into, and the call before it may still end.
+            let heard = if read_only { heard.with_languages(crate::hearing::app::read_only_translated(recording, state.settings().transcription_language.as_deref())) } else { heard };
+            heard.with_other_side(Arc::new(move |channel: Channel, length_ms: u64| {
                 let (from, to) = echo::heard_span(&FinalTurn { wall_ms: now_ms(), channel, text: String::new(), start_ms: 0, end_ms: length_ms });
                 let levels = if read_only { crate::read_only::app::levels(&app, from, to) } else { app.state::<crate::AppState>().capture.levels_between(from, to) };
                 heard::is_the_other_side(channel, levels)
@@ -1478,6 +1491,22 @@ mod tests {
         let code = include_str!("mod.rs");
         let call = &code[code.find("fn kept_call(").unwrap()..];
         assert!(call.find("spec.heard.as_ref().filter(|_| sound_waits(recording)) else {").unwrap() < call.find("kept::Kept::new(").unwrap());
+    }
+
+    /// The languages themselves: `hearing::app`; that they stay its own: `tests/stt_heard.rs`.
+    #[test]
+    fn a_call_that_is_read_only_asks_with_its_own_languages_and_its_window_hears_of_each_hand_over() {
+        let code = include_str!("mod.rs");
+        let of = |name: &str| code[code.find(name).unwrap()..].split("\n    }\n").next().unwrap();
+        let heard = of("fn heard(&self, app: &AppHandle");
+        assert!(heard.contains("if read_only { heard.with_languages(crate::hearing::app::read_only_translated(recording, state.settings().transcription_language.as_deref())) } else { heard };"), "{heard}");
+        assert!(heard.contains("read_only) = (app.clone(), shared::read_only_run(recording).is_some());"));
+        // Its record goes by the same two languages: the engine never says into which one it translated.
+        let record = include_str!("../madad/mod.rs");
+        let record = record[record.find("fn read_now(").unwrap()..].split("\n}\n").next().unwrap();
+        assert!(record.contains("let reads = languages::reads(&read.name);") && record.contains(".transcription_language,"), "{record}");
+        let took_over = of("fn took_over(&self, next: &handover::Run)");
+        assert!(took_over.contains("and_then(shared::read_only_run).is_some() {\n            crate::read_only::app::stream_changed(&self.spec.app);"), "{took_over}");
     }
 
     #[test]
