@@ -219,6 +219,11 @@ impl World {
         self.switch(|rows| rows["asks"]["missed"] = json!({"models": [MODEL], "timeout_ms": 1_500, "most_asks": 20, "most_cents": 5}));
     }
 
+    /// Whether a first look has a question whose answer the relay does not have yet: each one that is over has its line of money.
+    pub fn is_asked(&self) -> bool {
+        self.bills.0.lock().unwrap().iter().filter(|bill| bill.kind == "first_look").count() < self.model.times()
+    }
+
     pub fn switch(&self, change: impl FnOnce(&mut Value)) {
         let mut rows = switches();
         change(&mut rows);

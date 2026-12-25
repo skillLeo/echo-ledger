@@ -215,7 +215,7 @@ fn a_price_of_this_call_is_told_with_its_line_and_goes_with_it() {
 fn a_price_they_refused_is_not_told_as_their_offer() {
     let mut talk = Talk::new();
     talk.names_a_price("them-1", "4,000 is too little for us.", 4_000, "refuse");
-    talk.asks("What did they say for the website?");
+    talk.asks(PRICE);
     let say = talk.answer();
     assert!(!say.to_string().contains("They said"), "{say:#}");
     assert!(!note(&say).contains("4,000"), "{say:#}");
@@ -427,6 +427,31 @@ fn a_price_from_the_beginning_of_a_long_call_is_still_known() {
 }
 
 /// The call goes on without memory for it. An answer then says that it does not know, never half of it.
+/// The relay is nearly full: the talk goes, and the price stays with its proof.
+#[test]
+fn what_no_answer_needs_makes_room_for_the_others() {
+    let mut talk = Talk::new();
+    talk.offers("them-1", "The website is 5,000 riyals.", 5_000);
+    for n in 2..=100 {
+        talk.hears_a_line(&format!("them-{n}"), Side::Them, "How are you today?");
+    }
+    let before = talk.answers.kept_bytes();
+    assert_eq!(before, talk.answers.held.held(), "all that is counted");
+    talk.answers.make_room();
+    let after = talk.answers.kept_bytes();
+    assert_eq!(after, talk.answers.held.held(), "it is given back");
+    assert!(after < before / 2, "{before} and then {after}");
+    let newest = u64::try_from(talk.answers.lines.len()).unwrap();
+    assert!(
+        newest * 3_000 >= KEPT_MS,
+        "the last two minutes stay: {newest}"
+    );
+    talk.asks(PRICE);
+    let say = talk.answer();
+    assert!(note(&say).contains("5,000"), "{say}");
+    assert_eq!(say["item"]["why"]["line_id"], "them-1");
+}
+
 #[test]
 fn without_memory_an_answer_knows_nothing_of_the_call() {
     for (most, knows) in [(0, false), (LINE_COST, false), (20 * LINE_COST, true)] {

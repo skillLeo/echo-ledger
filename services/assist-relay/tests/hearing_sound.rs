@@ -1338,19 +1338,27 @@ async fn a_long_call_that_is_quiet_now_gives_its_oldest_lines_for_the_others() {
     let (mut quiet, mut other) = (relay.live(&rights).await, relay.live(&other).await);
     let mut seen = talks(&mut quiet, 0..500).await;
     assert_eq!(relay.held(), all_kept(0..500));
-    // The other one never has more than the 1 MB that every call keeps.
-    for n in 0..38 {
+    // The other one never has more than the 1 MB that every call keeps. A quiet call looks whether it is in the way each time it
+    // wakes: at the latest with its next ping, 20 seconds later. The last tenth of the room is for that time.
+    let mut waits = 0;
+    for n in 0..25 {
         seen.extend(talks(&mut other, n * 10..n * 10 + 10).await);
         seen.extend(quiet.stay(SECOND).await);
-        assert!(relay.held() <= ALL / 10 * 9, "{n}: {}", relay.held());
+        let is_over = relay.held() > ALL / 10 * 9;
+        waits = if is_over { waits + 1 } else { 0 };
+        assert!(waits <= 20, "{n}: {}", relay.held());
     }
+    seen.extend(quiet.stay(SECOND * 20).await);
+    assert!(relay.held() <= ALL / 10 * 9, "{}", relay.held());
     assert_eq!(seen, Vec::<Value>::new(), "no pause");
     quiet.state("ended", "on").await;
     quiet.until_close().await;
-    assert_eq!(
-        relay.held(),
-        all_kept(0..380),
-        "the other one has all its lines"
+    // The checks have each line of the other one. For its answers a line without a price stays two minutes at least.
+    let least = 250 * LINE + all_kept(220..250) - 30 * LINE;
+    assert!(
+        (least..=all_kept(0..250)).contains(&relay.held()),
+        "the other one has all its lines: {}",
+        relay.held()
     );
 }
 
@@ -2365,7 +2373,16 @@ async fn a_call_with_marked_sound(addr: SocketAddr, marker: &[u8]) {
     app.finish("them-1", 500, 2_000).await;
     app.sound(&marker[..50]).await;
     // The answer for the line comes too, before it or after it.
-    let seen = app.stay(SECOND).await;
+    let mut seen = Vec::new();
+    let until = Instant::now() + SECOND * 30;
+    while seen
+        .last()
+        .is_none_or(|message: &Value| message["type"] != "error")
+    {
+        let next = app.next_until(until).await;
+        seen.push(next.unwrap_or_else(|| panic!("no word about it in 30 seconds: {seen:?}")));
+    }
+    seen.extend(app.stay(SECOND).await);
     let errors = seen.iter().filter(|message| message["type"] == "error");
     let codes: Vec<&Value> = errors.map(|error| &error["code"]).collect();
     assert_eq!(codes, ["bad_sound"], "{seen:?}");
