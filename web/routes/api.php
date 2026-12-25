@@ -339,6 +339,11 @@ Route::middleware(['auth:sanctum', EnsureNotSuspended::class, TouchDevice::class
             Route::delete('request-links/{id}', [RequestLinkController::class, 'destroy'])->name('api.request-links.destroy');
             // Since 2.0.0-cc ("Request messages"): a submission deleted, its recordings to Trash.
             Route::delete('request-submissions/{id}', [RequestSubmissionController::class, 'destroy'])->whereUlid('id')->middleware($own)->name('api.request-submissions.destroy');
+            // A part is an upload's id, or `message`.
+            Route::delete('request-submissions/{id}/parts/{part}', [RequestSubmissionController::class, 'removePart'])->whereUlid('id')
+                ->where('part', '[0-9A-Za-z]{26}|message')->middleware($own)->name('api.request-submissions.parts.destroy');
+            Route::post('request-submissions/{id}/parts/{part}/restore', [RequestSubmissionController::class, 'restorePart'])->whereUlid('id')
+                ->where('part', '[0-9A-Za-z]{26}|message')->middleware($own)->name('api.request-submissions.parts.restore');
             Route::post('vocabulary/keyterms', [VocabularyController::class, 'addKeyterm'])->middleware($own)->name('api.vocabulary.keyterms');
             Route::post('vocabulary/replacements', [VocabularyController::class, 'addReplacement'])->middleware($own)->name('api.vocabulary.replacements');
             Route::patch('transcripts/{id}', [TranscriptEditController::class, 'update'])->middleware($own)->name('api.transcripts.update');
