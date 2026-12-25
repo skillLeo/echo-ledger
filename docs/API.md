@@ -4,7 +4,7 @@ Server: `web/` (Laravel). Clients: `desktop/` (Tauri, all HTTP in Rust) and `mob
 If implementation and this file disagree, fix one of them in the same change — never leave drift.
 
 **Contract revision: 2.0.0-cn (2026-12-25; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
-2.0.0-cn (proposed 2026-12-25, accepted when merged; built on 2.0.0-cm; see "Request messages (since 2.0.0-cc)"): a submission gains `message_cut`. `GET /api/request-submissions` carries a limited amount of message in one answer (about 1 MB, 0.3 MB for one message), so a message past it comes cut: `message_cut` `true`, `message_html` `null` and `message_text` its first 1,000 characters. `GET /api/request-submissions/{id}` and the changes' answers always give it whole. A run of white space in a message is kept as one space, as it is counted, and the markup kept with a message is held closer to its length (`422 message_too_long`). Behind the flag `request_messages`.
+2.0.0-cn (proposed 2026-12-25, accepted when merged; built on 2.0.0-cm; see "Request messages (since 2.0.0-cc)"): a submission gains `message_cut`. `GET /api/request-submissions` carries a limited amount of message in one answer (about 1 MB, 0.3 MB for one message), so a message past it comes cut: `message_cut` `true`, `message_html` `null` and `message_text` its first 1,000 characters. `GET /api/request-submissions/{id}` and the changes' answers always give it whole. A run of white space in a message is kept as one space, as it is counted, and the markup kept with a message is held closer to its length (`422 message_too_long`). Starting a send and sending it are counted apart, 10 an hour for one link from one network and 60 an hour for one network over all links (before: 10 an hour for both together), and a message refused for its form is not counted. Behind the flag `request_messages`.
 2.0.0-cm (proposed 2026-12-25, accepted when merged; built on 2.0.0-cl; see "Request messages (since 2.0.0-cc)", "In the web console"): the web console's Submissions do what the apps do through the same calls, and Download all is `GET /admin-export/submissions/{id}/zip` behind the console's session, the ZIP of `GET /api/request-submissions/{id}/zip` with its one-at-a-time turn. No API call changes; behind the flag `request_messages`.
 2.0.0-cl (proposed 2026-12-25, accepted when merged; SW-47, built on 2.0.0-cj, after 2.0.0-ck; see "Request messages (since 2.0.0-cc)"): a request message is also measured once cleaned. Cleaning can make HTML larger than the page sent (each paragraph's end tag, a table's body and row for a cell), and every view cleans the stored message again, so the cleaned message is at most 1 MB, 10,000 elements and 20,000 tags, else `422 message_too_long` (with `limit`). `GET /api/request-submissions/{id}/zip` makes one ZIP at a time for each person: another asked for while one is being made is `429 rate_limited` with `Retry-After: 30`; a `HEAD` request takes no turn. Refusals only, behind the flag `request_messages`.
 2.0.0-cj (proposed 2026-12-25, accepted when merged; built on 2.0.0-ci): `ui_flags` (`GET /api/config`, `GET` and `PUT /api/account/ui`) gains `projects_v2`, as proposed in 2.0.0-cd: while it is `true`, the apps and the web console show the redesigned Projects (the sidebar's project list, All projects, a project's page and the New project dialog). Off, or everyone, the admin's lists, no `opt_in`, like `row_menu_v2`; `false` by default and from an older server, and "Switch back to classic" leaves it as it is. Until the rest of 2.0.0-cd lands with its server part (`icon`, `color_token`, `description`, the Overview), the new Projects draws each project's initials on a colour picked from its name. Additions only.
@@ -2430,8 +2430,8 @@ token; the page then uploads each file with the calls of "Request links" (`POST 
 /r/{token}/submissions` carries the token in a `Send-Token` header; a missing or unknown one, one of another link or
 one older than 24 hours is `403 send_token_invalid` ("Open the page again to send."). An upload belongs to its send.
 Once its send made its submission, a file call on it is `409 already_sent` ("Send more" starts a new send).
-- `POST /r/{token}/sends` — throttled (the request page's limiter, and with the submissions' 10 an hour per network:
-  an IPv4 address, or an IPv6 address's /64):
+- `POST /r/{token}/sends` — throttled (the request page's limiter, and since 2.0.0-cn 10 an hour for one link from one
+  network and 60 an hour for one network over all links; a network is an IPv4 address, or an IPv6 address's /64):
   `{"turnstile": "…" | null}` → `201 {"data": {"send_token": "…", "expires_at": "…"}}`. `turnstile` is required
   while the server's Turnstile keys are set (`422 turnstile_failed`), so no file comes in before the check. "Send
   more" starts a new send.
@@ -2454,8 +2454,10 @@ Once its send made its submission, a file call on it is `409 already_sent` ("Sen
   upload, and an upload not sent within 24 hours is erased, as an abandoned upload is (one still coming is erased once
   its send token ends). Once sent, sound and video
   become recordings, transcribed like any recording (language Auto, or the project's).
-- `POST /r/{token}/submissions` — throttled (the request page's limiter, plus 10 an hour per network and 100 a day
-  per link, `429 rate_limited`):
+- `POST /r/{token}/submissions` — throttled (the request page's limiter, 100 a day per link, and since 2.0.0-cn the same
+  10 and 60 an hour as `sends`, counted apart from them; `429 rate_limited` with `Retry-After`). A message refused for
+  its form or for want of room, and one sent again, is not counted; a wrong send token or anti-bot answer is. Past 60
+  refused calls an hour a network waits too:
   ```json
   {"message_html": "<p>Here are the <strong>invoices</strong>.</p>", "sender_name": "Ahmed" | null,
    "sender_email": "ahmed@example.com" | null, "upload_ids": ["01JF…"]}

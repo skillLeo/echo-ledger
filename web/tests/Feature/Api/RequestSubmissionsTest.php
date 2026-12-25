@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Http\Middleware\LimitRequestSends;
 use App\Jobs\FileRequestSubmissionJob;
 use App\Models\Plan;
 use App\Models\RequestLink;
@@ -9,6 +10,7 @@ use App\Models\RequestSubmission;
 use App\Models\RequestUpload;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Services\CredentialVault;
 use App\Services\InterfaceFlags;
 use App\Services\SettingsRepository;
 use App\Services\Sharing\RequestMessage;
@@ -20,7 +22,9 @@ use Illuminate\Database\Query\Builder;
 use Illuminate\Database\Query\Grammars\SQLiteGrammar;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Testing\TestResponse;
 use Tests\Feature\Api\Support\InteractsWithDeviceApi;
 
@@ -255,12 +259,82 @@ it('needs the flag and the send token', function () {
     expect(RequestSubmission::acrossPeople()->count())->toBe(0);
 });
 
-it('takes 10 sends and submissions an hour from one address together', function () {
+it('takes 10 messages an hour on one link from one network, counted apart from the 10 sends it may start', function () {
     // The send of beforeEach was the first of the hour.
-    foreach (range(2, 10) as $i) {
+    $sends = [$this->sendToken, ...array_map(fn (): string => submitNewSend($this), range(2, LimitRequestSends::LINK))];
+    app('auth')->forgetGuards();
+    $this->withHeaders(['Authorization' => '', RequestSends::HEADER => ''])->postJson($this->path.'/sends')->assertStatus(429)->assertJsonPath('code', 'rate_limited');
+    $this->withServerVariables(['REMOTE_ADDR' => '10.1.0.1']);
+    $sends[] = submitNewSend($this);
+
+    $this->withServerVariables(['REMOTE_ADDR' => '127.0.0.1']);
+    foreach (array_slice($sends, 0, LimitRequestSends::LINK) as $n => $send) {
+        submitPost($this, ['message_html' => "<p>Message {$n}</p>"], $send)->assertCreated();
+    }
+    $refused = submitPost($this, ['message_html' => '<p>One more</p>'], $sends[10])->assertStatus(429)->assertJsonPath('code', 'rate_limited');
+    expect((int) $refused->headers->get('Retry-After'))->toBeGreaterThan(0)->toBeLessThanOrEqual(LimitRequestSends::SECONDS);
+    // Another network still sends on the same link, and this one again an hour later.
+    $this->withServerVariables(['REMOTE_ADDR' => '10.1.0.1']);
+    submitPost($this, ['message_html' => '<p>One more</p>'], $sends[10])->assertCreated();
+    $this->withServerVariables(['REMOTE_ADDR' => '127.0.0.1']);
+    $this->travel(LimitRequestSends::SECONDS + 1)->seconds();
+    submitPost($this, ['message_html' => '<p>Later</p>'], submitNewSend($this))->assertCreated();
+});
+
+it('takes 60 messages an hour from one network over all links, an IPv6 network by its /64', function () {
+    $this->withServerVariables(['REMOTE_ADDR' => '2001:db8:7:1::5']);
+    $first = submitNewSend($this);
+    $second = submitNewSend($this);
+    RateLimiter::increment('request-send:2001:db8:7:1::/64', LimitRequestSends::SECONDS, LimitRequestSends::NETWORK - 1);
+
+    submitPost($this, ['message_html' => '<p>The sixtieth</p>'], $first)->assertCreated();
+    $this->withServerVariables(['REMOTE_ADDR' => '2001:db8:7:1:ffff::6']);
+    submitPost($this, ['message_html' => '<p>One more</p>'], $second)->assertStatus(429)->assertJsonPath('code', 'rate_limited');
+    $this->withServerVariables(['REMOTE_ADDR' => '2001:db8:7:2::5']);
+    submitPost($this, ['message_html' => '<p>One more</p>'], $second)->assertCreated();
+});
+
+it('does not count a message refused for its form or its room, nor one sent again; a wrong send token counts', function () {
+    submitPost($this, ['message_html' => '<p>Once</p>'])->assertCreated();
+    foreach (range(1, 12) as $ignored) {
+        submitPost($this, ['message_html' => '<p>'.str_repeat('x', 1001).'</p>'])->assertStatus(422)->assertJsonPath('code', 'message_too_long');
+        submitPost($this, ['message_html' => '<p>Hi</p>', 'sender_email' => 'not an address'])->assertStatus(422)->assertJsonPath('code', 'validation_failed');
+        submitPost($this, ['message_html' => '<p>Once</p>'])->assertOk();
+    }
+    $kept = Plan::personal()->storage_bytes;
+    Plan::personal()->update(['storage_bytes' => 10]);
+    $this->sendToken = submitNewSend($this);
+    foreach (range(1, 12) as $ignored) {
+        submitPost($this, ['message_html' => '<p>No room</p>'])->assertStatus(507);
+    }
+    Plan::personal()->update(['storage_bytes' => $kept]);
+    submitPost($this, ['message_html' => '<p>The second</p>'])->assertCreated();
+
+    // Two messages so far, so eight wrong tokens use up the hour.
+    foreach (range(1, 8) as $ignored) {
         submitPost($this, ['message_html' => '<p>Hi</p>'], 'not-a-send-token')->assertForbidden();
     }
-    submitPost($this, ['message_html' => '<p>Hi</p>'])->assertStatus(429)->assertJsonPath('code', 'rate_limited');
+    submitPost($this, ['message_html' => '<p>The third</p>'], submitNewSend($this))->assertStatus(429);
+});
+
+it('counts a start whose anti-bot check did not pass', function () {
+    app(CredentialVault::class)->put('turnstile', 'site_key', '0x4AAAA-site');
+    app(CredentialVault::class)->put('turnstile', 'secret_key', '0x4AAAA-secret');
+    Http::fake(['challenges.cloudflare.com/*' => Http::response(['success' => false])]);
+    app('auth')->forgetGuards();
+    $page = $this->withHeaders(['Authorization' => '', RequestSends::HEADER => '']);
+
+    foreach (range(2, LimitRequestSends::LINK) as $ignored) {
+        $page->postJson($this->path.'/sends', ['turnstile' => 'wrong'])->assertStatus(422)->assertJsonPath('code', 'turnstile_failed');
+    }
+    $page->postJson($this->path.'/sends', ['turnstile' => 'wrong'])->assertStatus(429)->assertJsonPath('code', 'rate_limited');
+});
+
+it('reads at most 60 refused messages an hour from one network', function () {
+    RateLimiter::increment('request-refused:127.0.0.1', LimitRequestSends::SECONDS, LimitRequestSends::REFUSED - 1);
+
+    submitPost($this, ['message_html' => '<p>'.str_repeat('x', 1001).'</p>'])->assertStatus(422);
+    submitPost($this, ['message_html' => '<p>'.str_repeat('x', 1001).'</p>'])->assertStatus(429)->assertJsonPath('code', 'rate_limited');
     $this->withServerVariables(['REMOTE_ADDR' => '10.1.0.1']);
     submitPost($this, ['message_html' => '<p>Hi</p>'])->assertCreated();
 });
