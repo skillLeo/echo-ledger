@@ -1,0 +1,110 @@
+// The small parts every screen of People & projects draws: the square with a letter, the state of a fact, the words of a
+// proof, words in their own language, and the page's answers when something is loading, empty or failed.
+import type { ReactNode } from "react";
+import { Button, EmptyState, Icon, Icons, Loading, Skeleton, type IconType } from "../components";
+import { isRtl, langProps } from "../../madad/bidi";
+import { timestamp } from "../../lib/format";
+import { firstLetter, type CallKind, type PersonLabel, type PeopleError, type Proof, type Topic } from "./data";
+import { useWords } from "./context";
+import { dayFull, dayShort, dayYear, timeOf } from "./when";
+import type { WordKey, Words } from "./words";
+
+/** Words that are not ours (a quote, a sentence to say): their own language, direction and letters. */
+export function Said({ text, lang, className }: { text: string; lang: string; className?: string }) {
+  return <span {...langProps(lang)} className={["el-people-said", isRtl(lang) && "el-people-said--rtl", className].filter(Boolean).join(" ")}>{text}</span>;
+}
+
+export function Square({ name, on = false, icon, big = false }: { name: string; on?: boolean; icon?: IconType; big?: boolean }) {
+  return (
+    <span className={`el-people-square${on ? " el-people-square--on" : ""}${big ? " el-people-square--big" : ""}`} aria-hidden="true">
+      {icon ? <Icon icon={icon} size={big ? "lg" : "md"} /> : <bdi>{firstLetter(name)}</bdi>}
+    </span>
+  );
+}
+
+/** Two ticks, the mark of "both agreed": the one icon the app's set does not have. */
+export function TwoTicks() {
+  return (
+    <span className="el-icon" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M2.500 12.500 7 17l8.500-8.500M12.500 16l1 1L22 8.500" /></svg>
+    </span>
+  );
+}
+
+const STATE_ICON: Record<Topic["state"], IconType | null> = {
+  agreed: null, document: Icons.TranscriptIcon, changed: Icons.RefreshIcon, open: Icons.ClockIcon, said: Icons.ChatAppIcon, noted: Icons.RenameIcon,
+};
+
+export function stateWords(topic: Topic, name: string, words: Words): string {
+  if (topic.state === "said") return topic.saidBy === "me" ? words.w("state.me") : words.w("state.them", { name });
+  return words.w(`state.${topic.state}` as WordKey);
+}
+
+export function StateMark({ topic, name }: { topic: Topic; name: string }) {
+  const words = useWords();
+  const icon = STATE_ICON[topic.state];
+  return <span className="el-people-state" data-state={topic.state}>{icon ? <Icon icon={icon} /> : <TwoTicks />}{stateWords(topic, name, words)}</span>;
+}
+
+/** Where one proof stands, in words: "Call · Tue 1 Dec 2026, 3:12 PM · minute 14:32", "Quotation-v2.pdf · page 2". */
+export function proofWords(proof: Proof, words: Words, { time = false, weekday = true }: { time?: boolean; weekday?: boolean } = {}): string {
+  const { w, lang } = words;
+  const day = proof.at && (weekday ? dayFull(proof.at, lang) : dayYear(proof.at, lang));
+  if (proof.kind === "document") return words.dots(proof.name ?? w("state.document"), proof.page !== null && w("page", { n: proof.page }));
+  const when = day && time && proof.kind === "call" ? w("dayAndTime", { day, time: timeOf(new Date(proof.at!), lang) }) : day;
+  const moment = proof.ms !== null && (proof.kind === "call" ? w("minute", { time: timestamp(proof.ms) }) : timestamp(proof.ms));
+  return words.dots(w(`source.${proof.kind}` as WordKey), when, moment);
+}
+
+/** All the proofs of one topic: a second and third call only with their day and minute. */
+export function proofsWords(proofs: readonly Proof[], words: Words): string {
+  const open = proofs.filter((p) => p.opens);
+  if (open.length < 2) return open[0] ? proofWords(open[0], words, { time: true }) : "";
+  const { w } = words;
+  return words.dots(w("onlyCalls"), ...[...open].reverse().map((p) => p.at && w("dayAndTime", { day: dayShort(p.at, words.lang), time: p.ms !== null ? w("minute", { time: timestamp(p.ms) }) : "" })));
+}
+
+export const callIcon = (kind: CallKind): IconType => (kind === "voice_note" ? Icons.MicIcon : kind === "phone" ? Icons.PhoneIcon : Icons.ScreenIcon);
+
+export const proofIcon = (proof: Proof): IconType =>
+  proof.kind === "document" ? Icons.TranscriptIcon : proof.kind === "email" ? Icons.MailIcon : proof.kind === "web" ? Icons.WebIcon
+    : proof.kind === "voice" || proof.kind === "voice_note" ? Icons.MicIcon : proof.kind === "user" ? Icons.RenameIcon : Icons.PhoneIcon;
+
+export const LABEL_WORD: Record<PersonLabel, WordKey> = {
+  client: "label.client", supplier: "label.supplier", developer: "label.developer", team: "label.team", project: "label.project", interview: "label.interview",
+};
+
+/** While a page loads: the shapes to come, still, and one line for a screen reader. */
+export function Waiting({ cards = 6, rows = false }: { cards?: number; rows?: boolean }) {
+  const { w } = useWords();
+  return (
+    <Loading label={w("loading")} className={rows ? "el-people-rows" : "el-people-grid"}>
+      {Array.from({ length: cards }, (_, i) => (
+        <div key={i} className={rows ? "el-people-row" : "el-people-card"} aria-hidden="true">
+          <Skeleton shape="title" width="medium" />
+          <Skeleton width="long" />
+          {!rows && <Skeleton width="short" />}
+        </div>
+      ))}
+    </Loading>
+  );
+}
+
+export function Failed({ why, onAgain }: { why: PeopleError["why"]; onAgain: () => void }) {
+  const { w } = useWords();
+  return (
+    <EmptyState tone="error" icon={why === "offline" ? Icons.WebIcon : Icons.WarningIcon} title={w(why)} body={w(why === "offline" ? "offlineAbout" : "failedAbout")}
+      action={<Button variant="primary" onClick={onAgain}>{w("again")}</Button>} />
+  );
+}
+
+/** A quiet line in place of a list that is empty. */
+export function Quiet({ title, children, action }: { title: string; children?: ReactNode; action?: ReactNode }) {
+  return (
+    <div className="el-people-quiet">
+      <p className="el-body-strong">{title}</p>
+      {children && <p className="el-secondary">{children}</p>}
+      {action}
+    </div>
+  );
+}
