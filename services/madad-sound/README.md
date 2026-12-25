@@ -67,6 +67,7 @@ should.
 
 - Sound is only ever in a `Sound`. It cannot be printed, cloned or serialized, and it is zero in memory once dropped.
 - An error says what is wrong with a message, never what was in it.
+- `Loudness` says how loud each packet is, one number for 20 ms, and keeps the samples to itself.
 - The state of the Opus library lies in memory of this crate, which is zero once dropped. While the library packs or
   unpacks a packet it also makes working copies of those 20 ms and the 20 ms before, and frees them without zeros. The
   relay wipes every freed block for that reason (card MA-04b).

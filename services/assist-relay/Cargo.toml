@@ -46,6 +46,11 @@ hmac = "0.13.0"
 # memory after it is closed, and these are sound. The same versions axum serves with.
 hyper = { version = "1.12.0", default-features = false }
 hyper-util = { version = "0.1.21", default-features = false, features = ["tokio"] }
+# What two engines heard of a line of a call, compared: the same rules as in the apps.
+madad-core = { version = "0.1.0", path = "../madad-core" }
+# The engines that hear a line of a call again.
+madad-engines = { version = "0.1.0", path = "../madad-engines" }
+madad-record = { version = "0.1.0", path = "../madad-record" }
 # The sound of a call in memory, the same code as in the desktop app: its messages, the last 90 seconds, short clips.
 madad-sound = { version = "0.1.0", path = "../madad-sound" }
 # The server's internal API (provider keys, usage, suggestions). TLS through rustls with ring, as in the desktop app;
