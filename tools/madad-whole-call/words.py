@@ -21,5 +21,7 @@ for line in sys.stdin:
     # The reader finds most of what was said. Where a script says the words itself, they are the place.
     said = said_facts({"truth": truth, "lang": lang, "truth_facts": [fact[:3] for fact in facts if not fact[3]]})
     said += [key_facts.Fact(kind, value, unit, words, truth.index(words), truth.index(words) + len(words)) for kind, value, unit, words in facts if words]
-    done = count(truth, row["heard"], [fact for fact in sorted(said, key=lambda fact: fact.start) if not fact.soft], [tuple(place) for place in row["marked"]], lang)
-    print(json.dumps({"words": done.words, "wrong_words": done.wrong_words, "facts": [[f.said.kind if f.said else f.shown.kind, f.verdict] for f in done.facts]}))
+    done = count(truth, row["heard"], [fact for fact in sorted(said, key=lambda fact: fact.start) if not fact.soft], [tuple(place) for place in row["marked"]], lang, names=True)
+    # A name that stands there and that nobody said has no fact behind it.
+    kind = lambda f: f.said.kind if f.said else f.shown.kind if f.shown else "name"  # noqa: E731
+    print(json.dumps({"words": done.words, "wrong_words": done.wrong_words, "facts": [[kind(f), f.verdict] for f in done.facts]}))

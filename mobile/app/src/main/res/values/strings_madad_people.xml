@@ -88,8 +88,8 @@
     <string name="md_pe_proof">Show the proof</string>
     <string name="md_pe_hear">Hear it</string>
     <string name="md_pe_hear_of">Hear it: %1$s</string>
-    <string name="md_pe_not_here">This call is not in the Library of this phone yet.</string>
-    <string name="md_pe_no_sound">The sound of this call is gone. The words stay.</string>
+    <string name="md_pe_not_here">This is not in the Library of this phone yet.</string>
+    <string name="md_pe_no_sound">The sound is gone. The words stay.</string>
     <string name="md_pe_right">Right</string>
     <string name="md_pe_fix">Fix</string>
     <string name="md_pe_not_important">Not important</string>

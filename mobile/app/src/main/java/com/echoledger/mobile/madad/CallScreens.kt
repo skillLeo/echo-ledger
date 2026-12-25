@@ -50,7 +50,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 import com.echoledger.mobile.ui.v2.components.EchoIcons
 import com.echoledger.mobile.ui.v2.theme.largeText
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
@@ -107,7 +107,7 @@ internal fun CallScreen(
                 BoxWithConstraints(Modifier.weight(1f)) {
                     val room = when {
                         largeLetters() -> maxHeight * HELP_SHARE_LARGE
-                        now.saysUnderCard -> maxOf(maxHeight * HELP_SHARE, maxHeight - NEWEST_LINE)
+                        now.saysUnderCard -> maxOf(maxHeight * HELP_SHARE, maxHeight - newestRoom())
                         else -> maxHeight * HELP_SHARE
                     }
                     Column(Modifier.fillMaxSize()) {
@@ -142,10 +142,7 @@ private fun CallHead(state: CallState?, around: CallAround, actions: CallActions
             Row(horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)) {
                 val live = state?.state == "live"
                 // Beside the first row of the words, however many there are.
-                val style = Letters.plain(words.code).of(EchoTokens.Phone.callStatus, words.code)
-                val row = with(LocalDensity.current) {
-                    if (style.lineHeight.isEm) style.fontSize.toDp() * style.lineHeight.value else style.lineHeight.toDp()
-                }
+                val row = Letters.plain(words.code).of(EchoTokens.Phone.callStatus, words.code).rowHeight()
                 Box(Modifier.height(row), contentAlignment = Alignment.Center) {
                     val dot = if (live) app.record else app.textSecondary
                     Box(Modifier.size(EchoTokens.Component.statusDotSize).background(dot, CircleShape))
@@ -359,9 +356,11 @@ private fun Help(now: CallNow, around: CallAround, actions: CallActions, modifie
         val reads = deal == "reading_back" && say?.purpose != "read_back"
         val waits = deal == "waiting_them"
         val yours = deal == "waiting_me"
-        // The sentence is what is needed now, so the card leaves it the room of its second proof.
-        if (card != null && text != null) CheckCard(card, text, actions, proofs = if (now.saysUnderCard) 1 else PROOFS)
+        // The sentence is what is needed now, so what the card stands on comes after it.
+        val says = card?.let { answers(it, actions) }
+        if (card != null && text != null) CheckCard(card, text, actions, says = says, foot = !now.saysUnderCard)
         if (say != null) SayPart(say, now, actions)
+        if (card != null && text != null && now.saysUnderCard) CardFoot(card, text, actions, says)
         if (reads) ReadBackPart(actions)
         if (waits) WaitingPart(now.state, around.assistant, actions)
         if (yours) YourYesPart(actions)
@@ -505,7 +504,22 @@ private const val HELP_SHARE = 0.66f
 
 /** A warning and what to say about it: the sentence is seen without a scroll, and the captions keep the newest line. */
 private val CallNow.saysUnderCard get() = card?.known == true && say?.text != null
-private val NEWEST_LINE = 136.dp
+
+/** The big words of the newest line, three rows of them in our user's letters, with the place of its note and the edge under it. */
+@Composable
+private fun newestRoom(): Dp {
+    val code = CallLook.words.code
+    val row = Letters.of(code).of(EchoTokens.Phone.callNewest, code).rowHeight()
+    return row * NEWEST_ROWS + EchoTokens.Phone.callNoteRoom + EchoTokens.Space.s8 + EchoTokens.Border.hairline
+}
+
+private const val NEWEST_ROWS = 3
+
+/** How high one row of these words is. */
+@Composable
+private fun TextStyle.rowHeight(): Dp = with(LocalDensity.current) {
+    if (lineHeight.isEm) fontSize.toDp() * lineHeight.value else lineHeight.toDp()
+}
 
 /** With the largest letters one sentence needs half of the room, and it is what the call is about. */
 private const val HELP_SHARE_LARGE = 0.5f

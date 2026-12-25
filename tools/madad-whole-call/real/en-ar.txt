@@ -4,8 +4,8 @@ project: Green Bottle app
 me: ar ar supertonic M2
 them: en en supertonic F3 Sara
 names: person Tariq; طارق | person Sara; سارة | company Green Bottle; جرين بوتل
-them | 1500 | Hello Tariq, thank you for taking the time today. |
-me | 800 | أهلا سارة، تشرفنا، كيف حالك اليوم؟ |
+them | 1500 | Hello Tariq, thank you for taking the time today. | name tariq = Tariq
+me | 800 | أهلا سارة، تشرفنا، كيف حالك اليوم؟ | name sara = سارة
 them | 700 | I am fine, thanks. We are a small clinic with eighteen doctors, and we need an app for our patients. | number 18
 me | 1100 | ممتاز، يعني المرضى يحجزون المواعيد من الجوال؟ |
 them | 800 | Exactly. They should book, move and cancel a visit without calling us. |
@@ -38,6 +38,8 @@ them | 1000 | Then please send the contract by Thursday, the twelfth of February
 me | 900 | بإذن الله يوصلك العقد يوم الخميس الصبح. |
 them | 800 | One last thing. The app must work in Arabic and in English. |
 me | 700 | طبعا، اللغتين موجودة من أول يوم وبدون زيادة في السعر. | not
+them | 900 | Please write the contract to Green Bottle. | name greenbottle = Green Bottle
+me | 800 | تمام، العقد باسم جرين بوتل. | name greenbottle = جرين بوتل
 them | 1000 | Wonderful. So forty eight thousand riyals, eight weeks, and thirty percent first. | amount 48000 riyal; duration 8 week; percent 30
-me | 800 | بالضبط، اتفقنا، شكرا لك يا سارة. |
-them | 600 | Thank you, Tariq. Goodbye. |
+me | 800 | بالضبط، اتفقنا، شكرا لك يا سارة. | name sara = سارة
+them | 600 | Thank you, Tariq. Goodbye. | name tariq = Tariq

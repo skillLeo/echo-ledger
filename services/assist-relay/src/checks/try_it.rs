@@ -210,6 +210,7 @@ fn line(text: &str, names: &NameList) -> Line {
         dialect: None,
         speaker: None,
         echo: false,
+        cut: false,
         sound: None,
         ears: 2,
         ear2: None,

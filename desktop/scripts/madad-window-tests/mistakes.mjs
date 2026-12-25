@@ -13,8 +13,8 @@ export const MISTAKES = [
     test: 8,
     what: "a snapshot without a sentence leaves the old sentence",
     file: "src/madad/store/lineStore.ts",
-    from: "around({ state, agreed, card: known(card), say });",
-    to: "around({ state, agreed, card: known(card), ...(say && { say }) });",
+    from: "around({ state, agreed, card: known(card), say, sayGone",
+    to: "around({ state, agreed, card: known(card), ...(say && { say }), sayGone",
   },
   {
     test: 6,

@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -32,7 +33,7 @@ import com.echoledger.mobile.ui.v2.theme.largeText
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
 
 /** Where a card and a sentence show what they stand on, there is room for two. */
-internal const val PROOFS = 2
+private const val PROOFS = 2
 
 @Composable
 internal fun toneOf(level: String): Tone = CallLook.colors.run {
@@ -61,24 +62,25 @@ internal val SayThis: ImageVector get() = Icons.AutoMirrored.Outlined.Chat
 /** The other side's voice, as it comes out of the phone. */
 internal val TheirVoice: ImageVector get() = Icons.AutoMirrored.Outlined.VolumeUp
 
-/** One card: its title, its values side by side, and what it stands on. A screen reader says it when it comes. */
+/**
+ * One card: its title, its values side by side, and what it stands on. A screen reader says it when it comes. [says]: how our
+ * user answers a warning. Without its [foot] that part stands somewhere else (CardFoot).
+ */
 @Composable
 internal fun CheckCard(
     card: CallCard,
     text: CardText,
     actions: CallActions,
     modifier: Modifier = Modifier,
-    /** How many places it stands on are shown. */
-    proofs: Int = PROOFS
+    says: ((CallCommand) -> Unit)? = answers(card, actions),
+    foot: Boolean = true
 ) {
     val tone = toneOf(card.level)
     Part(tone, modifier, closes = true) {
-        val says = answers(card, actions)
         PartTitle(signOf(card.check), text.title, tone.ink, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
             if (says == null) {
                 Cross { actions.send(CallCommand.closeCard(card.id)) }
             } else {
-                if (!largeText()) Wrong { says(CallCommand.wrong(card.id)) }
                 Cross("L.notImp") { says(CallCommand.notImportant(card.id)) }
             }
         }
@@ -89,17 +91,43 @@ internal fun CheckCard(
                 CallButton(choice.text, icon = null, ButtonLook.LINED, place) { actions.send(CallCommand.pick(why, choice.place)) }
             }
         }
-        // A card about a private rule says nothing more than its text does.
-        if (!card.ofRule) card.proof.take(proofs).forEach { ProofRow(it, actions) }
+        if (foot) {
+            card.shownProof.forEach { ProofRow(it, actions) }
+            if (says != null) Wrong(card, says, Modifier.align(Alignment.End))
+        }
         if (card.check == CHECK_BOTH_YES) SendCard(actions)
-        // Beside the title there is no room for it with large letters.
-        if (says != null && largeText()) Wrong(Modifier.fillMaxWidth()) { says(CallCommand.wrong(card.id)) }
     }
 }
 
+/**
+ * The end of a card whose sentence is needed first: what the card stands on, and that it is wrong. It comes after the
+ * sentence, in the card's own colours and with its title.
+ */
+@Composable
+internal fun CardFoot(card: CallCard, text: CardText, actions: CallActions, says: ((CallCommand) -> Unit)?) {
+    if (says == null && card.shownProof.isEmpty()) return
+    val tone = toneOf(card.level)
+    Part(tone, closes = says != null) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Word(text.title, EchoTokens.Phone.callStatus, tone.ink, Modifier.weight(1f))
+            if (says != null && !largeText()) Wrong(card, says)
+        }
+        card.shownProof.forEach { ProofRow(it, actions) }
+        // Beside the title there is no room for it with large letters.
+        if (says != null && largeText()) Wrong(card, says)
+    }
+}
+
+/** A card about a private rule says nothing more than its text does. */
+private val CallCard.shownProof get() = if (ofRule) emptyList() else proof.take(PROOFS)
+
 /** Only a warning can be wrong or not important, and one press answers it. Null: the card is no warning. */
 @Composable
-private fun answers(card: CallCard, actions: CallActions): ((CallCommand) -> Unit)? {
+internal fun answers(card: CallCard, actions: CallActions): ((CallCommand) -> Unit)? {
     val answered = remember(card.id) { mutableStateOf(false) }
     if (card.level != "amber" && card.level != "red") return null
     return { says ->
@@ -112,11 +140,11 @@ private fun answers(card: CallCard, actions: CallActions): ((CallCommand) -> Uni
 
 /** The card itself is a mistake. */
 @Composable
-private fun Wrong(modifier: Modifier = Modifier, onClick: () -> Unit) = Box(
-    modifier
-        .heightIn(min = EchoTokens.Layout.controlTouchMin)
+private fun Wrong(card: CallCard, says: (CallCommand) -> Unit, modifier: Modifier = Modifier) = Box(
+    (if (largeText()) Modifier.fillMaxWidth() else modifier)
+        .defaultMinSize(minWidth = EchoTokens.Layout.controlTouchMin, minHeight = EchoTokens.Layout.controlTouchMin)
         .clip(RoundedCornerShape(EchoTokens.Phone.rowRadius))
-        .clickable(role = Role.Button, onClick = onClick)
+        .clickable(role = Role.Button) { says(CallCommand.wrong(card.id)) }
         .padding(horizontal = EchoTokens.Space.s8),
     contentAlignment = Alignment.Center
 ) { Word(CallLook.words.word("card.wrong"), EchoTokens.Phone.callNote, CallLook.colors.app.textSecondary) }

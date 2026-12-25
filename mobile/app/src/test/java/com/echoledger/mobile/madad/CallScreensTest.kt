@@ -302,9 +302,9 @@ class CallScreensTest {
                 val ends = compose.onAllNodes(reads(text)).onFirst().getUnclippedBoundsInRoot().bottom.value
                 assertTrue("$code: it ends at $ends, the bar begins at $bar", ends <= bar)
             }
-            // The newest line stays on the screen with them.
-            val line = compose.onAllNodes(reads(now.lines.last().line.shown.text)).onFirst().getUnclippedBoundsInRoot()
-            assertTrue("$code: the newest line begins at ${line.top}", line.top.value >= box(words("phone.onlyYou")).bottom)
+            // The big words of the newest line stay on the screen with them.
+            val big = now.lines.last().line.run { translation?.text ?: shown.text }
+            assertEquals(code, emptyList<String>(), LookMeasure(compose).findings(big).filter { it.startsWith("NOT") })
         }
     }
 
@@ -438,7 +438,8 @@ class CallScreensTest {
             compose.waitForIdle()
             assertTrue("$state", has(usedUp(goesOn = false)) && !has(words("strip.goOn")))
         }
-        now = CallNow(live.copy(sentences = "off"))
+        val said = listOf(StoredLine(line("them-1", "clear")))
+        now = CallNow(live.copy(sentences = "off"), lines = said)
         compose.waitForIdle()
         assertFalse("nobody can write one for now: that is not used up", has(words("strip.usedUp")))
         assertFalse("and a button with nothing behind it is not drawn", has(words("L.whatT")))
@@ -447,7 +448,7 @@ class CallScreensTest {
             compose.waitForIdle()
             assertFalse(state, has(words("strip.usedUp")))
         }
-        now = CallNow(live)
+        now = CallNow(live, lines = said)
         compose.waitForIdle()
         assertTrue("the next call has its button", has(words("L.whatT")))
     }

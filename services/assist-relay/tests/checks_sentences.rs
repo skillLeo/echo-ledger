@@ -535,6 +535,26 @@ async fn help_waits_for_their_line_and_then_it_comes() {
     assert!(!last.to_string().contains("not agree"), "nothing of that line is in the question: {last}");
 }
 
+/// "We are happy with this" may go on with "but not now". So a reply is about their line before, and the half is not in the question.
+#[tokio::test]
+async fn half_a_sentence_has_no_reply() {
+    let world = World::simple().await;
+    world.sentences(|_| Some(FINE.into()));
+    let mut app = world.call(&james()).await;
+    app.say("line.settled", json!({"line": plain(1, "How are you today?")})).await;
+    let mut half = plain(2, "We are happy with this");
+    half["cut"] = json!(true);
+    for (kind, state) in [("line.final", "held"), ("line.settled", "not_checked")] {
+        half["state"] = json!(state);
+        app.say(kind, json!({"line": half})).await;
+    }
+    command(&mut app, "say.ask", "k-1", json!({"text": ""})).await;
+    let came = until(&mut app, "say", 1).await;
+    assert_eq!(of(&came, "say")[0]["item"]["why"]["line_id"], "them-1", "{came:?}");
+    let last = world.model.wrote_for().pop().expect("a question");
+    assert!(!last.to_string().contains("happy with this"), "nothing of the half is in the question: {last}");
+}
+
 /// Our own loudspeaker is never an answer (contract, section 4.1).
 #[tokio::test]
 async fn an_echo_has_no_reply() {

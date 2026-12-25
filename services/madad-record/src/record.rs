@@ -80,6 +80,10 @@ pub struct Line {
     pub speaker: Option<String>,
     #[serde(default, skip_serializing_if = "no")]
     pub echo: bool,
+    /// The ear never finished it, so nobody heard how its sentence goes on: a break, a pause, the captions stopped or the call ended.
+    /// Nothing in it is `Clear` and nobody uses it, until our user taps one of its values.
+    #[serde(default, skip_serializing_if = "no")]
+    pub cut: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sound: Option<Sound>,
     pub ears: u32,

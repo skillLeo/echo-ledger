@@ -114,13 +114,13 @@ class PickPageTest {
         assertEquals("what is typed answers it", 0, count(hasText(word("pick.typeName"))))
         assertEquals(1, count(hasText("Nobody found", substring = true)))
         adds = { Added.TAKEN }
-        tap("Ana")
+        tap(word("pick.add", "name" to own("Ana")))
         assertEquals(1, count(hasText("You already have", substring = true)))
         adds = { Added.FAILED }
-        tap("Ana")
+        tap(word("pick.add", "name" to own("Ana")))
         assertEquals(1, count(hasText(word("after.notSaved"))))
         adds = { Added.DONE }
-        tap("Ana")
+        tap(word("pick.add", "name" to own("Ana")))
         assertEquals(listOf("add Ana", "add Ana", "add Ana"), did)
 
         // One who is in the list already is not made a second time.

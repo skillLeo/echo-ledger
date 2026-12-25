@@ -199,7 +199,8 @@ impl App {
 async fn when_the_live_engine_stops_in_a_line_the_line_ends_and_its_number_is_marked() {
     let cut = "I can pay fifteen percent";
     let cases: [(Does, &str); 3] = [
-        (says(600, cut), "clear"),
+        // Both ears heard the same half, and nobody knows how it goes on.
+        (says(600, cut), "not_checked"),
         (says(600, "I can pay fifty percent"), "ask"),
         (fails(100, EngineError::Network), "not_checked"),
     ];

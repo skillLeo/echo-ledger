@@ -151,7 +151,7 @@ class CallBubbleTest {
     fun `asking who the call is with takes no other button away`() {
         val (send, person) = Pair({}, {})
         val hear = { _: Proof -> }
-        val all = CallActions(sendCard = send, card = CardNow(canGo = true), hear = hear).asking(person)
+        val all = CallActions(send = {}, sendCard = send, card = CardNow(canGo = true), hear = hear).asking(person)
         assertSame(send, all.sendCard)
         assertEquals(CardNow(canGo = true), all.card)
         assertSame(hear, all.hear)

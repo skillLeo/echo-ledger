@@ -1434,6 +1434,7 @@
                     "key": "text",
                     "name": "text",
                     "next": "nothing",
+                    "own_key_after_minutes": "yes or no",
                     "trial": "nothing",
                     "trial_minutes_left": "a number",
                     "trial_offer": "nothing"
@@ -5096,6 +5097,7 @@
                     "key": "text",
                     "name": "text",
                     "next": "nothing",
+                    "own_key_after_minutes": "yes or no",
                     "trial": "nothing",
                     "trial_minutes_left": "a number",
                     "trial_offer": "nothing"
@@ -8690,6 +8692,7 @@
                     "key": "text",
                     "name": "text",
                     "next": "nothing",
+                    "own_key_after_minutes": "yes or no",
                     "trial": "nothing",
                     "trial_minutes_left": "a number",
                     "trial_offer": "nothing"
@@ -12257,6 +12260,7 @@
                     "key": "text",
                     "name": "text",
                     "next": "nothing",
+                    "own_key_after_minutes": "yes or no",
                     "trial": "nothing",
                     "trial_minutes_left": "a number",
                     "trial_offer": "nothing"

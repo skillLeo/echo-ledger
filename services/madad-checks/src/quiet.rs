@@ -164,10 +164,12 @@ fn is_about_what_was_said(seen: &Seen, fact: usize) -> bool {
 /// So many words behind the last comma of a question only hang on, whichever they are: people have more of them than any list.
 const HANGS_ON: usize = 3;
 
-/// "4,000 for the website, or am I wrong?". With "my friend" behind the comma it is still a plain question.
+/// "4,000 for the website, or am I wrong?". With "my friend" behind the comma it is still a plain question, and so it is with "why not?".
 fn hangs_on(seen: &Seen, sentence: &Sentence, number: &Range<usize>) -> bool {
-    let calls: Vec<Range<usize>> = words::places(&[List::CallsYou], &seen.words, seen.lang).collect();
-    seen.tail(sentence, number.end).is_some_and(|tail| tail.len() <= HANGS_ON && !words::are_all_in(tail, &calls))
+    let places = |list: List| -> Vec<Range<usize>> { words::places(&[list], &seen.words, seen.lang).collect() };
+    let (calls, judges) = (places(List::CallsYou), places(List::Judges));
+    let is_open = |tail: &Range<usize>| judges.iter().any(|at| tail.contains(&at.start));
+    seen.tail(sentence, number.end).is_some_and(|tail| tail.len() <= HANGS_ON && !is_open(&tail) && !words::are_all_in(tail, &calls))
 }
 
 /// Our side says yes to it within two lines, or later when it names the number again. Their next number ends it, because a yes is one

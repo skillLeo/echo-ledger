@@ -2,9 +2,13 @@
 //   node --test tools/madad-whole-call/measure.test.mjs       (MADAD_STARTER: with it the words and numbers are counted too)
 
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, test } from 'node:test';
+import { readCall } from './call.mjs';
 import { count as byTheBench, groupsOf, measure, spread } from './measure.mjs';
-import { REAL_CALLS, samplesOf, scriptOf, together, wavOf } from './real.mjs';
+import { readFolder, REAL_CALLS, samplesOf, scriptOf, together, wavOf } from './real.mjs';
 
 const CALL = {
   sides: { me: { speaks: 'en', reads: 'en' }, them: { speaks: 'en', reads: 'ar' } },
@@ -87,6 +91,15 @@ test('how long a line was red, and where', async () => {
   assert.deepEqual([stays.red.n, stays.red.still, asked[2].marked], [0, 1, [[6, 9]]]);
 });
 
+test('a place that asks shows two spellings, and is counted as said once', async () => {
+  const readings = [{ value: 15, text: '15%' }, { value: 50, text: '50%' }];
+  await of(but(3, { text: 'I pay 15% or 50%? today.', facts: [{ value: 15, state: 'ask', in_shown: [6, 17], readings }] }));
+  assert.deepEqual([asked[2].heard, asked[2].marked], ['I pay 15% today.', [[6, 9]]]);
+  // One that is only looked at again stands there once, whatever else was heard; a place inside another one is that one.
+  await of(but(3, { text: 'I pay 15% today.', facts: [{ value: 15, state: 'checking', in_shown: [6, 9], readings }, { value: 15, state: 'ask', in_shown: [6, 8], readings }] }));
+  assert.deepEqual([asked[2].heard, asked[2].marked], ['I pay 15% today.', [[6, 9]]]);
+});
+
 test('a translation that never stands', async () => {
   const all = await of(but(1, { translated: false }));
   assert.deepEqual([all.untranslated, all.translated.n], [1, 2]);
@@ -99,6 +112,32 @@ describe('with the bench', { skip: process.env.MADAD_STARTER ? false : 'MADAD_ST
     assert.deepEqual([right, wrong, red, gone].map(({ facts }) => [facts.said, facts.right, facts.marked, facts.wrong.length, facts.gone.length]), [[1, 1, 0, 0, 0], [1, 0, 0, 1, 0], [1, 0, 1, 0, 0], [1, 0, 0, 0, 1]]);
     assert.deepEqual([right.words.them.wrong, wrong.words.them.wrong, right.words.me.wrong], [0, 1, 0]);
     assert.deepEqual(wrong.facts.wrong, [{ kind: 'percent', verdict: 'wrong', line: 3 }]);
+  });
+  test('a name counts like a number: another one, one that is gone, and one that nobody said', async () => {
+    const call = { ...CALL, lines: CALL.lines.map((line) => (line.n === 2 ? { ...line, text: 'Thank you very much, Tariq.', facts: [['name', 'tariq', 'listed', 'Tariq']] } : line)) };
+    const names = async (text, facts = []) => (await measure({ call, bytes: messagesOf(but(2, { text, facts })), count: byTheBench })).kinds.names;
+    const red = [{ value: 'x', state: 'ask', in_shown: [21, 28] }];
+    assert.deepEqual(await names('Thank you very much, Tarik.'), { said: 1, right: 1, marked: 0, wrong: 0, gone: 0 });
+    assert.deepEqual(await names('Thank you very much, Patrick.'), { said: 1, right: 0, marked: 0, wrong: 1, gone: 0 });
+    assert.deepEqual(await names('Thank you very much, Patrick.', red), { said: 1, right: 0, marked: 1, wrong: 0, gone: 0 });
+    assert.deepEqual(await names('Thank you very much.'), { said: 1, right: 0, marked: 0, wrong: 0, gone: 1 });
+    assert.deepEqual(await names('Thank you Bilal, very much, Tariq.'), { said: 1, right: 1, marked: 0, wrong: 1, gone: 0 });
+  });
+  test('a line that is heard wrong on purpose is right once the true value stands there', async () => {
+    const call = { ...CALL, lines: CALL.lines.map((line) => (line.n === 3 ? { ...line, again: 'I pay fifty percent today.', red: { value: 50 }, facts: null } : line)) };
+    const { kinds, facts } = await measure({ call, bytes: messagesOf(but(3, { text: 'I pay 50% today.', facts: [{ value: 50, state: 'clear', in_shown: [6, 9] }] })), count: byTheBench });
+    assert.deepEqual([kinds['prices and numbers'], facts.wrong], [{ said: 1, right: 1, marked: 0, wrong: 0, gone: 0 }, []]);
+  });
+  test('a number behind a place that asks is not lost', async () => {
+    const said = { n: 3, side: 'them', text: 'جی بالکل، پندرہ ہزار تین سو۔', facts: [['number', 15_300, null, null]], start_ms: 7000, end_ms: 10_000 };
+    const call = { sides: { ...CALL.sides, them: { speaks: 'ur', reads: 'en' } }, lines: [said] };
+    const shown = { side: 'them', at: [7000, 10_000], text: 'جی بالکل یا جی بلکل؟، 15,300۔', facts: [{ value: 'yes', state: 'ask', in_shown: [0, 20], readings: [{ text: 'جی بالکل' }, { text: 'جی بلکل' }] }, { value: 15_300, state: 'clear', in_shown: [22, 28] }] };
+    const { facts } = await measure({ call, bytes: messagesOf([shown]), count: byTheBench });
+    assert.deepEqual([facts.said, facts.right, facts.wrong, facts.gone], [1, 1, [], []]);
+  });
+  test('each fact is in one kind, and together they are all of them', async () => {
+    const { kinds, facts } = await of(HEARD, byTheBench);
+    assert.deepEqual([kinds['prices and numbers'].right, Object.values(kinds).reduce((sum, { said }) => sum + said, 0)], [1, facts.said]);
   });
   test('the words of a lost line are all wrong', async () => {
     const { words, facts } = await of(HEARD.filter((_, i) => i !== 2), byTheBench);
@@ -113,11 +152,19 @@ describe('the calls with voices', () => {
       assert.ok(title && project && names.length >= 2 && lines.length >= 30);
       assert.ok(['me', 'them'].every((side) => sides[side].voice.voice && lines.some((line) => line.side === side)));
       assert.ok(lines.flatMap(({ facts }) => facts).length >= 20);
+      // Each side says a person and the company.
+      for (const side of ['me', 'them']) assert.ok(new Set(lines.filter((line) => line.side === side).flatMap(({ facts }) => facts).filter(([kind]) => kind === 'name').map(([, id]) => id)).size >= 2);
       // One of the voices knows no digits, and a digit would be a hint for whoever reads the script.
       assert.deepEqual(lines.filter(({ text }) => /\d/.test(text)), []);
       for (const { text, facts } of lines) for (const [, , , words] of facts) assert.ok(!words || text.includes(words), text);
     });
   }
+  test('a time says its half of the day, and a number that is said twice counts twice', () => {
+    const { lines } = scriptOf('en-ur');
+    const factsOf = (words) => lines.find(({ text }) => text.includes(words)).facts;
+    assert.deepEqual(factsOf('seven in the morning').slice(0, 2), [['time', 420, 'am', 'seven in the morning'], ['time', 360, 'pm', 'six in the evening']]);
+    assert.deepEqual(factsOf('One five'), [['number', 15, null, 'Fifteen'], ['number', 15, null, 'One five']]);
+  });
   test('the two sides are laid beside each other, also where they talk at the same time', () => {
     const script = { lines: [{ n: 1, side: 'them', before_ms: 1000, text: 'a' }, { n: 2, side: 'me', before_ms: -500, text: 'b' }] };
     const { call, tapes } = together(script, [Int16Array.from({ length: 16_000 }, () => 100), Int16Array.from({ length: 16_000 }, () => -200)]);
@@ -125,5 +172,21 @@ describe('the calls with voices', () => {
     assert.deepEqual([call.duration_ms, tapes.me.length, tapes.them[15_999], tapes.them[16_000], tapes.them[32_000], tapes.me[24_000]], [9000, 144_000, 0, 16_000, 0, -16_000]);
     assert.deepEqual(samplesOf(wavOf(tapes.me), 'me'), tapes.me);
     assert.throws(() => samplesOf(Buffer.from('no sound at all, only words'), 'x'), /no WAV/);
+  });
+  test('a call out of its folder tells the app all that a call with tones does', () => {
+    const folder = mkdtempSync(join(tmpdir(), 'madad-whole-call-'));
+    try {
+      const script = scriptOf(REAL_CALLS[0]);
+      const { call, tapes } = together(script, script.lines.map(() => new Int16Array(1_600).fill(100)));
+      writeFileSync(join(folder, 'call.json'), JSON.stringify(call));
+      for (const side of ['me', 'them']) writeFileSync(join(folder, `${side}.wav`), wavOf(tapes[side]));
+      const [read, tones] = [readFolder(folder), readCall('ten-lines')];
+      // The app refuses a plan in which one of these is missing (desktop/src-tauri/tests/madad_whole_call.rs, `Plan`).
+      for (const name of ['name', 'title', 'project', 'sides', 'names', 'commands', 'duration_ms']) assert.equal(typeof read[name], typeof tones[name], name);
+      assert.deepEqual(read.commands, []);
+      assert.equal(read.tapes.me.length, tapes.me.byteLength);
+    } finally {
+      rmSync(folder, { recursive: true });
+    }
   });
 });

@@ -137,13 +137,18 @@ fn two_ears() {
     assert!(wrong.is_empty(), "{} of {}:\n{}", wrong.len(), TWO_EARS.len(), wrong.join("\n"));
 }
 
-/// The words of a line that has settled stay as they are, whatever a late ear writes.
+/// The words of a line that has settled stay as they are, whatever a late ear writes, and so do its facts.
 #[test]
 fn a_late_ear() {
     for (lang, one, two, ..) in TWO_EARS {
         let first = finished(&heard(one, lang), &names()).0;
         assert_eq!(of_two(lang, one, two, with_late_ear2).shown.text, first.text, "{one} / {two}");
     }
+    // So do its facts: 250 is another reading of the 200, and not one price in the place of both.
+    let settled = of_two("en", "It is 200 and 50 dirhams today.", "It is 250 dirhams today.", with_late_ear2);
+    let facts: Vec<String> = settled.facts.iter().map(|fact| settled_row(fact, &settled.shown.text)).collect();
+    let own = ["checking number 200 «200» [200=200(1) | amount:250 dirham=250 dirhams(1)]", "held amount 50 dirham «50 dirhams» [50 dirham=50 dirhams(1)]"];
+    assert_eq!(facts[..2], own);
 }
 
 /// Through the whole call: the line of the record, what it says about itself, and what is given to the engine that translates.

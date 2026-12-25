@@ -180,13 +180,15 @@ class KeptCallTest {
         assertEquals(61, first.got.size)
     }
 
+    /** The contract's version, as its first line says it. */
+    private fun written() = File("../../docs/MADAD_CONTRACT.md").useLines { it.first() }.substringAfterLast(" version ")
+
     @Test
     fun `a call says which contract its messages follow`() {
-        val title = File("../../docs/MADAD_CONTRACT.md").useLines { it.first() }
         val screen = Screen()
         start(Rules()).follow(screen)
         until("the first message") { screen.got.isNotEmpty() }
-        assertEquals(title.substringAfterLast(" version "), screen.last("contract"))
+        assertEquals(written(), screen.last("contract"))
     }
 
     @Test
@@ -363,7 +365,7 @@ class KeptCallTest {
     @Test
     fun `its whole record comes once, just before the end`() {
         // How it stands, a line, the recording's end and its own.
-        assertEquals(listOf("4 messages by 1.3.0", "over"), ends(Rules()))
+        assertEquals(listOf("4 messages by ${written()}", "over"), ends(Rules()))
     }
 
     @Test

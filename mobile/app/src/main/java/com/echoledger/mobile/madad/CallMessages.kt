@@ -45,6 +45,8 @@ data class CallLine(
     @SerialName("end_ms") val endMs: Long? = null,
     val lang: String? = null,
     val speaker: String? = null,
+    /** Only a part of what was said: nothing in it is sure without a tap. */
+    val cut: Boolean = false,
     val shown: Shown,
     val translation: Translation? = null,
     val facts: List<Fact>

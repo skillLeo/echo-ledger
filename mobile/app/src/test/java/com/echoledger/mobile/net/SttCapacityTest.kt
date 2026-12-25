@@ -270,8 +270,8 @@ class SttCapacityTest {
     /** MA-01: from 15 January 2027 Soniox refuses a key sent only in the first message. */
     @Test
     fun `a Soniox grant gives one key for the connection, its own first, and no frame keeps one`() {
-        val withKey = Json.parseToJsonElement("""{"api_key":"temp:old","model":"stt-rt-v5","sample_rate":16000}""")
-        val without = Json.parseToJsonElement("""{"model":"stt-rt-v5","sample_rate":16000}""")
+        val withKey = Json.parseToJsonElement("""{"api_key":"temp:old","model":"stt-rt-v6","sample_rate":16000}""")
+        val without = Json.parseToJsonElement("""{"model":"stt-rt-v6","sample_rate":16000}""")
         fun grant(protocol: String, init: List<JsonElement>, key: String? = null) =
             Grant(channel = "me", transport = "websocket", protocol = protocol, initMessages = init, apiKey = key)
 

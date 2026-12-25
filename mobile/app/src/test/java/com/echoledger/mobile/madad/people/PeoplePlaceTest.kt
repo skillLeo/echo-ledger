@@ -293,7 +293,7 @@ class PeoplePlaceTest : ScreenTest() {
         tap(card("james"))
         wait("What counts now")
         tap(row("Both agreed"))
-        wait("This call is not in the Library of this phone yet.")
+        wait("This is not in the Library of this phone yet.")
         assertTrue(!there(says("Hear it: ")))
     }
 
@@ -301,7 +301,7 @@ class PeoplePlaceTest : ScreenTest() {
     fun `a sound that is gone says so, and a paper has none`() {
         james()
         tap(row("James promised"))
-        wait("The sound of this call is gone. The words stay.")
+        wait("The sound is gone. The words stay.")
     }
 
     @Test

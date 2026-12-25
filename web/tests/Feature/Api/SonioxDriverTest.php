@@ -10,11 +10,14 @@ use App\Jobs\TranscribeFinalJob;
 use App\Models\Recording;
 use App\Models\Transcript;
 use App\Services\CredentialVault;
+use App\Services\LiveTranslate\LiveTranslateBudget;
+use App\Services\SettingsRepository;
 use App\Stt\Data\FinalJobRequest;
 use App\Stt\Data\StreamingRequest;
 use App\Stt\Drivers\SonioxDriver;
 use App\Stt\Exceptions\InvalidWebhookSignature;
 use App\Stt\Exceptions\ProviderJobFailed;
+use App\Stt\SonioxFallback;
 use Illuminate\Http\Client\Request as HttpRequest;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Http;
@@ -100,7 +103,7 @@ it('uploads the stereo file once, asks for speaker separation and the language, 
     });
     expect($log)->toBe(['POST /v1/files', 'POST /v1/transcriptions'])
         ->and($create)->toMatchArray([
-            'model' => 'stt-async-v5', 'file_id' => 'file-1', 'language_hints' => ['ur', 'en'], 'language_hints_strict' => true,
+            'model' => 'stt-async-v6', 'file_id' => 'file-1', 'language_hints' => ['ur', 'en'], 'language_hints_strict' => true,
             'enable_speaker_diarization' => true, 'webhook_auth_header_name' => SonioxDriver::WEBHOOK_HEADER,
             'webhook_auth_header_value' => SonioxDriver::webhookToken('whsec_soniox_secret', $transcript->id),
         ])
@@ -245,7 +248,7 @@ it('grants a fallback live stream per channel, each with its own temporary key i
     ]);
     // Urdu comes with English; the key terms are the stream's context.
     expect($grant['grants'][0]['init_messages'])->toBe([[
-        'api_key' => 'temp:key-1', 'model' => 'stt-rt-v5', 'audio_format' => 'pcm_s16le', 'sample_rate' => 16000,
+        'api_key' => 'temp:key-1', 'model' => 'stt-rt-v6', 'audio_format' => 'pcm_s16le', 'sample_rate' => 16000,
         'num_channels' => 1, 'enable_endpoint_detection' => true, 'language_hints' => ['ur', 'en'],
         'context' => ['terms' => ['Farah Khan', 'Acme']],
     ]]);
@@ -257,6 +260,18 @@ it('grants a fallback live stream per channel, each with its own temporary key i
     $auto = app(SonioxDriver::class)->streamingGrant(new StreamingRequest(SttUseCase::Dictation, ['me'], 16000, null, []))->toArray();
     expect($auto['grants'][0]['init_messages'][0]['language_hints'])->toBe(['en', 'ur', 'ar'])
         ->and($auto['grants'][0]['init_messages'][0])->not->toHaveKey('context');
+});
+
+it('asks for the models that answer now when Settings or the server file still name the closed ones', function () {
+    $log = [];
+    fakeSoniox($log);
+    app(SettingsRepository::class)->set('soniox.async_model', 'stt-async-v5');
+    config(['echoledger.stt_fallback.soniox_model' => 'stt-rt-v5']);
+
+    dispatch_sync(new TranscribeFinalJob(sonioxTranscript($this)->id));
+
+    Http::assertSent(fn (HttpRequest $r): bool => $r->method() === 'POST' && str_ends_with($r->url(), '/v1/transcriptions') && $r['model'] === 'stt-async-v6');
+    expect(SonioxFallback::model())->toBe('stt-rt-v6')->and(app(LiveTranslateBudget::class)->defaults()['model'])->toBe('stt-rt-v6');
 });
 
 it('gives an app that sends the key with the connection its key beside the first frame, never in it (2.0.0-ck)', function () {
@@ -271,7 +286,7 @@ it('gives an app that sends the key with the connection its key beside the first
     foreach ($grant['grants'] as $i => $one) {
         expect($one)->toMatchArray(['protocol' => 'soniox_rt_header', 'api_key' => 'temp:key-'.($i + 1), 'ws_url' => 'wss://stt-rt.soniox.com/transcribe-websocket'])
             ->and($one['init_messages'])->toBe([[
-                'model' => 'stt-rt-v5', 'audio_format' => 'pcm_s16le', 'sample_rate' => 16000, 'num_channels' => 1,
+                'model' => 'stt-rt-v6', 'audio_format' => 'pcm_s16le', 'sample_rate' => 16000, 'num_channels' => 1,
                 'enable_endpoint_detection' => true, 'language_hints' => ['ur', 'en'], 'context' => ['terms' => ['Acme']],
             ]]);
     }

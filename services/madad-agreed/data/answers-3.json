@@ -254,5 +254,13 @@
  {"lang": "ur-Latn", "answer": "Haan, main theek, shukriya.", "yes": false, "offer": "Website paanch hazaar riyal ki hai.", "why": "an answer to \"how are you?\""},
  {"lang": "ur-Latn", "answer": "Haan, hum theek hain, shukriya.", "yes": false, "offer": "Website paanch hazaar riyal ki hai.", "why": "an answer to \"how are you?\""},
  {"lang": "ur-Latn", "answer": "Haan, website aur app paanch hazaar.", "yes": false, "offer": "Website paanch hazaar riyal ki hai.", "why": "everything for the price of one"},
- {"lang": "ur-Latn", "answer": "Haan, website bhi aur ye bhi paanch hazaar.", "yes": false, "offer": "Website paanch hazaar riyal ki hai.", "why": "everything for the price of one"}
+ {"lang": "ur-Latn", "answer": "Haan, website bhi aur ye bhi paanch hazaar.", "yes": false, "offer": "Website paanch hazaar riyal ki hai.", "why": "everything for the price of one"},
+ {"lang": "en", "answer": "Yes, you have my word.", "yes": true, "offer": "The website is 5,000 riyals.", "why": "a clear yes"},
+ {"lang": "en", "answer": "Yes, you have my word if the app is free.", "yes": false, "offer": "The website is 5,000 riyals.", "why": "only if"},
+ {"lang": "ar", "answer": "نعم، موافقين إحنا.", "yes": true, "offer": "الموقع بخمسة آلاف ريال.", "why": "a clear yes"},
+ {"lang": "ar", "answer": "نعم، موافقين إحنا إذا خلص الشهر هذا.", "yes": false, "offer": "الموقع بخمسة آلاف ريال.", "why": "only if"},
+ {"lang": "ur", "answer": "جی ہاں، ہمیں یہ ریٹ منظور ہے۔", "yes": true, "offer": "ویب سائٹ پانچ ہزار ریال کی ہے۔", "why": "a clear yes"},
+ {"lang": "ur", "answer": "جی ہاں، بھائی کو یہ ریٹ منظور ہے۔", "yes": false, "offer": "ویب سائٹ پانچ ہزار ریال کی ہے۔", "why": "somebody else's yes"},
+ {"lang": "ur-Latn", "answer": "Ji haan, hamein ye price manzoor hai.", "yes": true, "offer": "Website paanch hazaar riyal ki hai.", "why": "a clear yes"},
+ {"lang": "ur-Latn", "answer": "Ji haan, bhai ko ye price manzoor hai.", "yes": false, "offer": "Website paanch hazaar riyal ki hai.", "why": "somebody else's yes"}
 ]
