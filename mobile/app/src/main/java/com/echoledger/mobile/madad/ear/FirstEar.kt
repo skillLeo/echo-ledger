@@ -53,6 +53,9 @@ internal class FirstEar(
 
         /** Where in the recording its first sound was. */
         var baseMs: Long? = null
+
+        /** Sound of its side that never got as far as the stream. */
+        var missedMs = 0L
         var started = false
 
         /** The sound of its side goes to the next stream; it says its last words. */
@@ -63,7 +66,7 @@ internal class FirstEar(
         var stopped = false
         var over = false
 
-        fun beginsMs(at: EarTime): Long = (baseMs ?: at.recMs) + stream.lostMs()
+        fun beginsMs(at: EarTime): Long = (baseMs ?: at.recMs) + stream.lostMs() + missedMs
 
         override fun message(raw: String) {
             val at = time()
@@ -98,6 +101,45 @@ internal class FirstEar(
     /** Sound that no stream took yet, and where in the recording it begins. */
     private class Kept(val fromMs: Long, val pcm: ByteArray)
 
+    /** The newest [KEPT_SOUND_MS] of a side while nobody hears it, piece by piece: one comes fifty times a second. */
+    private class Waiting {
+        private val pieces = ArrayDeque<ByteArray>()
+        private var fromMs = 0L
+        private var bytes = 0
+
+        fun add(new: Kept) {
+            val hole = new.fromMs - (fromMs + bytes / BYTES_PER_MS)
+            if (hole >= KEPT_SOUND_MS) {
+                pieces.clear()
+                bytes = 0
+            }
+            if (pieces.isEmpty()) {
+                fromMs = new.fromMs
+            } else if (hole >= SLICE_MS) {
+                // Silence takes its place: what was said before it stays, and what comes after it keeps its time.
+                put(ByteArray(hole.toInt() * BYTES_PER_MS))
+            }
+            put(new.pcm)
+            while (bytes > KEPT_SOUND_MS * BYTES_PER_MS) {
+                val gone = pieces.removeFirst().size
+                bytes -= gone
+                fromMs += gone / BYTES_PER_MS
+            }
+        }
+
+        /** What a stream left behind comes as one long piece: only its oldest part gives way. */
+        private fun put(pcm: ByteArray) {
+            for (at in pcm.indices step SLICE_BYTES) pieces += pcm.copyOfRange(at, minOf(at + SLICE_BYTES, pcm.size))
+            bytes += pcm.size
+        }
+
+        fun whole(): Kept {
+            val all = ByteArrayOutputStream(bytes)
+            pieces.forEach(all::write)
+            return Kept(fromMs, all.toByteArray())
+        }
+    }
+
     // Everything from here on belongs to the ear's thread.
     private val made = lazy(LazyThreadSafetyMode.NONE) {
         try {
@@ -120,11 +162,15 @@ internal class FirstEar(
 
     /** Which stream gets the sound of a side. */
     private val hears = EnumMap<EarSide, Hearing>(EarSide::class.java)
-    private val kept = EnumMap<EarSide, Kept>(EarSide::class.java)
+    private val kept = EnumMap<EarSide, Waiting>(EarSide::class.java)
 
     /** Where the sound of a side has got to, and how long nobody has spoken there. */
     private val soundToMs = EnumMap<EarSide, Long>(EarSide::class.java)
     private val quietMs = EnumMap<EarSide, Long>(EarSide::class.java)
+
+    /** How many answers of the server are on their way, and whether the ear is gone but for them. */
+    private var answers = 0
+    private var gone = false
 
     /** What waits for the last words of all streams. */
     private var afterLastWords: (() -> Unit)? = null
@@ -136,6 +182,9 @@ internal class FirstEar(
 
     /** Sound on its way to the ear's thread, in bytes. */
     private val onItsWay = AtomicLong()
+
+    /** Sound of each side that was let go because too much was on its way, in bytes. */
+    private val letGo = EarSide.entries.associateWith { AtomicLong() }
 
     /** The streams start. Also again after [stop], and after the server had none to give. */
     fun start() = thread.run {
@@ -163,8 +212,12 @@ internal class FirstEar(
 
     /** [pcm] of [side] (16 kHz, 16 bit), whose first sample stands [startMs] into the recording. */
     fun sound(side: EarSide, pcm: ByteArray, startMs: Long) {
+        if (pcm.isEmpty()) return
         // A thread that hangs must not fill the phone's memory.
-        if (pcm.isEmpty() || onItsWay.get() > MOST_SOUND_BYTES) return
+        if (onItsWay.get() > MOST_SOUND_BYTES) {
+            letGo.getValue(side).addAndGet(pcm.size.toLong())
+            return
+        }
         val at = EarTime(steadyMs(), startMs)
         onItsWay.addAndGet(pcm.size.toLong())
         thread.run {
@@ -183,11 +236,23 @@ internal class FirstEar(
 
     // ---- the streams
 
-    private fun ask(then: (SttTokenResponse?) -> Unit) {
+    /**
+     * What came of asking for streams. Without a [token]: [againMs] is null when somebody said no, else when to ask again at
+     * the soonest. [turnedOff]: the ones that are open have to end now ([EarTickets.turnedOff]).
+     */
+    private class Answer(val token: SttTokenResponse?, val againMs: Long?, val turnedOff: Boolean)
+
+    private fun ask(then: (Answer) -> Unit) {
         val secondEngine = plan.fallback()
+        answers++
         scope.launch {
-            val token = runCatching { tickets.ask(everybody, secondEngine) }.getOrNull()
-            thread.run { then(token) }
+            val asked = runCatching { tickets.ask(everybody, secondEngine) }
+            val answer = Answer(asked.getOrNull(), (asked.exceptionOrNull() as? EarTickets.NotNow)?.againMs, tickets.turnedOff)
+            thread.run {
+                answers--
+                then(answer)
+                if (gone && answers == 0) thread.close()
+            }
         }
     }
 
@@ -209,19 +274,30 @@ internal class FirstEar(
 
     private fun begin() {
         val mine = ++asked
-        ask { token ->
+        ask { answer ->
             val wanted = on && mine == asked
-            if (wanted) give { it.start(time()) }
-            val run = opened(token, wanted)
+            if (wanted && answer.token != null) give { it.start(time()) }
+            val run = opened(answer.token, wanted)
             if (run != null) {
                 plan.opened(run.number.toInt(), run.streams.size)
-                for (one in run.streams.values) takesSound(one, kept.remove(one.side))
+                for (one in run.streams.values) takesSound(one, kept.remove(one.side)?.whole())
                 leads(run)
                 run.streams.values.forEach { it.stream.start() }
             } else if (wanted) {
-                nobodyHears()
+                withoutStreams(answer.againMs)
             }
         }
+    }
+
+    private fun withoutStreams(againMs: Long?) = if (againMs == null) nobodyHears() else later(againMs)
+
+    /** Nobody answered, as in a network that is away for longer: asked again as after a break. The sound waits. */
+    private fun later(leastMs: Long) {
+        val (wait, shown) = plan.ended(SttCapacity.End.Dropped)
+        captions.shown(shown)
+        if (wait == null) return nobodyHears()
+        val mine = ++asked
+        thread.at(steadyMs() + maxOf(wait, leastMs)) { if (on && mine == asked) begin() }
     }
 
     /** No streams, and no more tries: until [start] is called again. */
@@ -245,11 +321,21 @@ internal class FirstEar(
         thread.at(ends - ASK_BEFORE_MS) { if (on && current === run) prepare(run, ends) }
     }
 
-    private fun prepare(old: Run, ends: Long) = ask { token ->
-        val new = opened(token, on && current === old && next == null) ?: return@ask
+    private fun prepare(old: Run, ends: Long) = ask { answer ->
+        val wanted = on && current === old && next == null
+        val new = opened(answer.token, wanted)
+        if (new == null) {
+            if (wanted && answer.turnedOff) {
+                nobodyHearsNow()
+                withoutStreams(answer.againMs)
+                alive.toList().forEach(::lastWords)
+            }
+            return@ask
+        }
         next = new
         new.moveByMs = ends - MOVE_BEFORE_MS
         new.streams.values.forEach { it.stream.start() }
+        if (answer.turnedOff) return@ask moveAll(new)
         // Also when no sound comes: the recording is paused, or a side has none.
         thread.at(new.moveByMs) { if (next === new && new.started) moveAll(new) }
     }
@@ -260,7 +346,7 @@ internal class FirstEar(
     private fun move(to: Hearing) {
         val old = hears[to.side]
         if (old == null) {
-            takesSound(to, kept.remove(to.side))
+            takesSound(to, kept.remove(to.side)?.whole())
         } else {
             takesSound(to, rest(old))
             old.movedOn = true
@@ -288,24 +374,16 @@ internal class FirstEar(
         quietMs[side] = if (rms >= VOICE) 0 else (quietMs[side] ?: 0) + ms
         soundToMs[side] = at.recMs + ms
         val one = hears[side]
+        val missed = letGo.getValue(side).getAndSet(0) / BYTES_PER_MS
         when {
             one != null -> {
-                if (one.baseMs == null) one.baseMs = at.recMs
+                if (one.baseMs == null) one.baseMs = at.recMs else one.missedMs += missed
                 one.stream.send(pcm)
             }
 
             // No stream for this side, or none now.
-            current == null -> keep(side, Kept(at.recMs, pcm))
+            current == null -> kept.getOrPut(side, ::Waiting).add(Kept(at.recMs, pcm))
         }
-    }
-
-    private fun keep(side: EarSide, new: Kept) {
-        val all = ByteArrayOutputStream()
-        val before = kept[side]
-        before?.let { all.write(it.pcm) }
-        all.write(new.pcm)
-        val tooMuch = (all.size() - KEPT_SOUND_MS.toInt() * BYTES_PER_MS).coerceAtLeast(0)
-        kept[side] = Kept((before?.fromMs ?: new.fromMs) + tooMuch / BYTES_PER_MS, all.toByteArray().copyOfRange(tooMuch, all.size()))
     }
 
     private fun said(one: Hearing, event: SttEvent) {
@@ -354,13 +432,8 @@ internal class FirstEar(
 
     /** The connection is gone. All streams end, because the next ticket is for both sides, and their reports go first. */
     private fun broke(one: Hearing, how: SttCapacity.End) {
-        for ((side, hearing) in hears) {
-            hearing.lost = true
-            rest(hearing).takeIf { it.pcm.isNotEmpty() }?.let { kept[side] = it }
-        }
-        hears.clear()
-        current = null
-        next = null
+        hears.values.forEach { it.lost = true }
+        nobodyHearsNow()
         val (wait, shown) = plan.ended(how)
         captions.shown(shown)
         Log.i(TAG, "the ear's streams ended (${how.name}): " + if (wait == null) "no more tries" else "again in $wait ms")
@@ -373,6 +446,16 @@ internal class FirstEar(
         }
         over(one)
         alive.toList().forEach(::lastWords)
+    }
+
+    /** From here on the sound waits for the next streams, also what the ones of now did not send. */
+    private fun nobodyHearsNow() {
+        for ((side, hearing) in hears) {
+            rest(hearing).takeIf { it.pcm.isNotEmpty() }?.let { kept[side] = Waiting().apply { add(it) } }
+        }
+        hears.clear()
+        current = null
+        next = null
     }
 
     /** No stream hears any more, and none is wanted. */
@@ -414,13 +497,18 @@ internal class FirstEar(
     }
 
     private fun gone() {
+        // The last translation waits for its rest, and nobody comes back for it: what is there of it is told now.
+        dueMs?.let { due -> give { it.tick(EarTime(maxOf(due, steadyMs()), recordedMs())) } }
+        gone = true
         if (made.isInitialized()) made.value?.close()
-        thread.close()
+        // Streams that still come have to be given back, or the server keeps their places.
+        if (answers == 0) thread.close()
     }
 
     // ---- the rules
 
     private fun give(ask: (EarRules) -> EarAnswer) {
+        if (gone) return
         val answer = ask(made.value ?: return)
         answer.broke?.let { Log.e(TAG, "the first ear's rules broke at $it") }
         if (!forgotten) {
@@ -470,7 +558,10 @@ internal class FirstEar(
         const val LAST_WORDS_MS = 3_000L
 
         /** A minute of two sides. */
-        private const val MOST_SOUND_BYTES = 60_000L * 2 * BYTES_PER_MS
+        const val MOST_SOUND_BYTES = 60_000L * 2 * BYTES_PER_MS
+
+        private const val SLICE_MS = 100
+        private const val SLICE_BYTES = SLICE_MS * BYTES_PER_MS
 
         /** A piece of sound at least this loud is speech, as on the computer (500 of 32,768). */
         private const val VOICE = 500f / 32_768

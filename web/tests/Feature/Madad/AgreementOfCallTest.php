@@ -38,7 +38,7 @@ beforeEach(function (): void {
     /** An agreement that [$call] made at [$at] today, in [$file]. */
     $this->agreed = fn (string $at, array $more = [], ?CaptureSession $call = null, ?Client $file = null): ClientAgreement => factsAgreement(
         ['client' => $file ?? $this->w['client'], 'session' => $call ?? $this->call],
-        ['lines' => ['call' => ($call ?? $this->call)->id, 'at' => "2027-01-05T{$at}:00.000000Z", 'points' => []], ...$more],
+        ['lines' => ['call' => ($call ?? $this->call)->id, 'at' => "2027-01-05T{$at}:00.000000Z", 'points' => [['call' => ($call ?? $this->call)->id]]], ...$more],
     );
     /** The file chosen for the call, as its ticket has it. */
     $this->choose = fn (Client $file) => MadadCall::query()->create(['capture_session_id' => $this->call->id, 'workspace_id' => $this->device->workspace_id,
@@ -66,6 +66,13 @@ it('says that it was taken back, until both sides say yes again', function (): v
 
     $again = ($this->agreed)('08:05');
     ($this->ask)()->assertOk()->assertJsonPath('data.agreement', $again->id)->assertJsonPath('data.taken_back', false);
+});
+
+it('names the one that stands when one yes changed two agreements and the other one was taken back', function (): void {
+    [$website, $logo] = [($this->agreed)('08:01'), ($this->agreed)('08:01', ['version' => 4])];
+    ($this->ask)()->assertOk()->assertJsonPath('data.agreement', $logo->id);
+    ProjectFacts::of($this->w['client']->id, (int) $this->device->workspace_id, (int) $this->device->user_id)->takeBack($logo->id);
+    ($this->ask)()->assertOk()->assertJsonPath('data.agreement', $website->id)->assertJsonPath('data.taken_back', false);
 });
 
 it('finds it in the file that was chosen for the call while the call is not filed yet', function (): void {

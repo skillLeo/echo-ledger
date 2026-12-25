@@ -70,13 +70,24 @@ final class AgreedGate
         return $found;
     }
 
+    /**
+     * The yes closes the deal and is for this day, or, when a weak one is enough, says the day again: "If we start on the first …"
+     * – "The first. Okay, good."
+     */
+    public static function isForDay(Span $yes, Offer $offer, bool $mayBeWeak): bool
+    {
+        $answer = new Answer($yes->line->text, $yes->line->lang(), $offer, [$yes->from, $yes->to]);
+
+        return $mayBeWeak ? $answer->isNamed() : $answer->isStrong();
+    }
+
     /** The same offer where [$line] says its value again, and does not turn it down, look back at it or make it depend on something. */
     private static function again(Line $line, Offer $offer): ?Offer
     {
         foreach (array_reverse($offer->said($line->text, $line->lang())) as [$from, $to]) {
             $here = new Span($line, $from, $to);
             if (Nearby::nots($here) === [] && ! array_any(['rejected', 'past', 'condition', 'maybe', 'elsewhere'], static fn (string $list): bool => Nearby::stands($list, $here, 'clause'))) {
-                return new Offer($here, $offer->value, $offer->topicWords);
+                return $offer->at($here);
             }
         }
 
@@ -121,11 +132,21 @@ final class AgreedGate
      */
     private static function isLastPrice(array $lines, int $at, int $yesAt, Offer $offer): bool
     {
-        return array_all(array_slice($lines, $at + 1, $yesAt - $at - 1), static fn (Line $line): bool => $line->clear && array_all($line->facts(), static fn (Fact $fact): bool => match ($fact->kind) {
+        return array_all(range($at + 1, max($at + 1, $yesAt - 1)), static fn (int $i): bool => $i >= $yesAt || ($lines[$i]->clear && array_all($offer->withMore($lines[$i])->facts(), static fn (Fact $fact): bool => self::isNoPrice($lines, $i, $fact, $offer))));
+    }
+
+    /** @param  list<Line>  $lines */
+    private static function isNoPrice(array $lines, int $at, Fact $fact, Offer $offer): bool
+    {
+        $line = $lines[$at];
+
+        return match ($fact->kind) {
             'amount' => $offer->isIt($fact),
-            'number' => $line->side !== $offer->quote->line->side || $offer->said($line->text, $line->lang()) !== [] || ! $offer->isRival($line, $fact) || Nearby::stands('id_before', new Span($line, $fact->start, $fact->end), [1, null]),
+            'number' => $line->side !== $offer->quote->line->side || $offer->said($line->text, $line->lang()) !== [] || ! $offer->isRival($line, $fact) || Nearby::stands('id_before', new Span($line, $fact->start, $fact->end), [1, null])
+                // "We close at twelve." – "Good, then we make it twelve for you."
+                || array_any($lines[$at - 1]->facts(), static fn (Fact $said): bool => in_array($said->kind, ['time', 'date', 'duration'], true) && Words::places([$fact->text], $said->text, $line->lang()) !== []),
             default => true,
-        }));
+        };
     }
 
     /**
@@ -226,7 +247,7 @@ final class AgreedGate
         if (self::isAboutIt($text, $lang, $offer)) {
             return false;
         }
-        $rest = new Line(ref: '', text: $text, language: $lang);
+        $rest = $offer->read($text, $lang);
         // Behind "for you" a question can begin without a comma: "for you can you also do the app".
         $known = [...Words::spans('tags', $text, $lang), ...Words::spans('links', $text, $lang)];
         foreach (['moves_on', 'asks', 'asks_first'] as $list) {
@@ -259,7 +280,7 @@ final class AgreedGate
         if ($offer->isMoney()) {
             return true;
         }
-        $rest = new Line(ref: '', text: $text, language: $lang);
+        $rest = $offer->read($text, $lang);
         foreach (Sentences::parts($text) as [$from, $to]) {
             $part = new Span($rest, $from, $to);
             $isAsked = preg_match('/^\s*[?؟]/u', mb_substr($text, $to, null, 'UTF-8')) === 1 || Nearby::asks($part);
