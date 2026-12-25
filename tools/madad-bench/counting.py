@@ -226,6 +226,10 @@ def bare(text: str) -> str:
 
 
 SPELLINGS = {i: {bare(x) for x in (n["en"], n["ar"], n["ur"], *n["more"])} for i, n in NAMES.items()}
+SPELLED: dict[str, list[str]] = {}               # the same the other way round: a spelling, and the names that are written like this
+for _name, _ways in SPELLINGS.items():
+    for _way in _ways:
+        SPELLED.setdefault(_way, []).append(_name)
 
 
 @lru_cache(maxsize=50_000)
@@ -332,7 +336,7 @@ def back(said: tuple[str, ...], shown: tuple[str, ...], lang: str) -> tuple[Fact
 
 def names_in(H: tuple[Word, ...]) -> list[tuple[int, int, str]]:
     """Every name of names.tsv that stands in a text, the longest first."""
-    out = [(a, b, i) for a in range(len(H)) for b in range(a + 1, min(len(H), a + 3) + 1) for i, ways in SPELLINGS.items() if "".join(w.word for w in H[a:b]) in ways]
+    out = [(a, b, i) for a in range(len(H)) for b in range(a + 1, min(len(H), a + 3) + 1) for i in SPELLED.get("".join(w.word for w in H[a:b]), ())]
     return sorted(out, key=lambda x: x[0] - x[1])
 
 
@@ -363,7 +367,8 @@ def count(truth: str, heard: str, said: list[Fact], marked: list, lang: str, nam
     for u in also:
         also_at.setdefault(u[1], []).append(u)
     content = lambda facts, a, b: [sorted((g.kind, str(g.value), str(g.unit)) for g, x, y in group if x < b and a < y) for group in facts]
-    alike = lambda t, h: T[t].word == H[h].word or (x := number_of(T[t].word, lang)) is not None and x == number_of(H[h].word, lang)
+    number_t, number_h = ([number_of(w.word, lang) for w in W] for W in (T, H))
+    alike = lambda t, h: T[t].word == H[h].word or number_t[t] is not None and number_t[t] == number_h[h]
     glue = lambda W, a, b: "".join(w.word for w in W[a:b])
     shown = tuple(heard[w.start:w.end] for w in H)
 

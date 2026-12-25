@@ -118,10 +118,16 @@ def said_facts(r: dict) -> list:
     return out
 
 
+JUDGED: dict[str, object] = {}              # a table asks for the same row again and again
+
+
 def judge(r: dict):
     """The verdicts of one row. A grey "Not checked" is no warning: what is wrong under it stays unwarned."""
     lang = r["lang"]
-    return count(r["truth"], r["heard"], [f for f in said_facts(r) if not f.soft], mark_places(r["heard"], r.get("marked", []), lang)[0], lang, r.get("names", False))
+    row = json.dumps([lang, r["truth"], r["heard"], r["truth_facts"], r.get("words"), r.get("marked", []), r.get("names", False)], ensure_ascii=False)
+    if row not in JUDGED:
+        JUDGED[row] = count(r["truth"], r["heard"], [f for f in said_facts(r) if not f.soft], mark_places(r["heard"], r.get("marked", []), lang)[0], lang, r.get("names", False))
+    return JUDGED[row]
 
 
 def alone(r: dict, ear: str = "ear1") -> dict:

@@ -71,10 +71,13 @@ def judge(row: dict) -> list[dict]:
     from counting import count, words
     lang, out, said = row["lang"], [], bench_score.said_facts(row)
     ears = {n: row.get(k, "") for n, k in (("1", "ear1"), ("2", "ear2")) if row.get(k)}
-    right_in = {n: {id(v.said) for v in count(row["truth"], text, said, [], lang, row.get("names", False)).facts if v.said and v.verdict == "right"} for n, text in ears.items()}
     here = {n: "".join(w.word for w in words(text, lang)) for n, text in ears.items()}
     from score import mark_places
-    for v in count(row["truth"], row["heard"], [f for f in said if not f.soft], mark_places(row["heard"], row["marked"], lang)[0], lang, row.get("names", False)).facts:
+    facts = count(row["truth"], row["heard"], [f for f in said if not f.soft], mark_places(row["heard"], row["marked"], lang)[0], lang, row.get("names", False)).facts
+    right_in = {}                            # only a line with a mistake is asked which ear had it right
+    if any(v.said is not None and v.verdict != "right" for v in facts):
+        right_in = {n: {id(v.said) for v in count(row["truth"], text, said, [], lang, row.get("names", False)).facts if v.said and v.verdict == "right"} for n, text in ears.items()}
+    for v in facts:
         f = v.said
         if f is None:
             has = [n for n, text in here.items() if "".join(w.word for w in words(v.text, lang)) in text]
@@ -220,7 +223,8 @@ def main() -> int:
     rows, reds = ([json.loads(x) for x in (out / f"{name}.jsonl").read_text(encoding="utf-8").splitlines()] for name in ("rows", "reds"))
     manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
     minutes, missing = manifest["minutes"], [f"{ear} ({e['name']}): {e['failed']}" for ear, e in manifest["ears"].items() if e.get("failed")]
-    made = bench.way_table(rows, reds, {(r["voice"], r["engine"], r["condition"]): minutes[r["voice"]] for r in rows}, "voice")
+    made = json.loads((out / "table.json").read_text(encoding="utf-8")).get("by_condition") if (out / "table.json").exists() else None      # the count has made it a moment ago
+    made = made or bench.way_table(rows, reds, {(r["voice"], r["engine"], r["condition"]): minutes[r["voice"]] for r in rows}, "voice")
     import bench_score
     kinds = {t: bench_score.by_kind([r for r in rows if r["voice"] == t]) for t in TALKS if any(r["voice"] == t for r in rows)}
     two = two_coins(rows)
