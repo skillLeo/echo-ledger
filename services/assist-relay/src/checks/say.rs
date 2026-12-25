@@ -409,7 +409,9 @@ impl Facts {
         match out {
             Out::Card(from) => {
                 self.cards.retain(|card| card.from.item.id != from.item.id);
-                self.cards.push(OpenCard { from: from.clone(), left: None });
+                // A card about a rule that also names the earlier price: our user can say the price, and nothing here learns of the rule.
+                let item = madad_checks::without_the_rule(&from.item).unwrap_or_else(|| from.item.clone());
+                self.cards.push(OpenCard { from: FromChecks { made_from: from.made_from.clone(), item }, left: None });
                 if self.cards.len() > MOST_CARDS {
                     let left = self.cards.iter().position(|card| card.left.is_some());
                     self.cards.remove(left.unwrap_or_default());

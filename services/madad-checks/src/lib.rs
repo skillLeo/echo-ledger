@@ -66,5 +66,5 @@ pub use checks::{Checks, Out, Step, Tap};
 pub use count::Counts;
 pub use look::{Look, LookId, LookQuestion};
 pub use pack::{NoPack, Pack};
-pub use rules::on_a_web_page;
+pub use rules::{on_a_web_page, without_the_rule};
 pub use said::Said;

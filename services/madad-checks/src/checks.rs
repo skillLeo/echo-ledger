@@ -12,7 +12,7 @@ use madad_record::input::{Away, FromChecks, Reason};
 use madad_record::record::{Agreed, CallState, Card, Fact, Line, State};
 use serde::Serialize;
 
-use crate::card::{Finding, Proofs, What};
+use crate::card::{Finding, Proofs, What, together};
 use crate::count::Counts;
 use crate::days::Days;
 use crate::known::Known;
@@ -35,6 +35,10 @@ pub struct Checks {
     quiet: Quiet,
     /// Given out and not taken back.
     cards: Vec<Open>,
+    /// Those of them that another card speaks for: its id, and the id of the other one.
+    under: Vec<(String, String)>,
+    /// The ids that the recording app has a card for.
+    outside: Vec<String>,
     /// How many topics came up in this call. It goes on when another file is open, so an id never means two things.
     topics: u32,
     counts: Counts,
@@ -138,7 +142,7 @@ impl Checks {
             self.quiet.forget();
             self.close(Reason::FileChanged, None, |_| true, &mut out);
         }
-        out
+        self.one_for_a_number(out)
     }
 
     /// The file before this one was open until then. The last `call.state` can be older than that, and a line that ended before was
@@ -164,7 +168,7 @@ impl Checks {
             }
             self.go_on(&mut out);
         }
-        out
+        self.one_for_a_number(out)
     }
 
     /// The deal of this call, whenever it changed. What both sides said yes to wins over the pack.
@@ -180,7 +184,7 @@ impl Checks {
             let now = self.known.lines.len().checked_sub(1);
             self.close(Reason::Answered, now, |open| closed.iter().any(|topic| open.finding.is_about(topic)), &mut out);
         }
-        out
+        self.one_for_a_number(out)
     }
 
     // ---- the lines
@@ -193,7 +197,7 @@ impl Checks {
             None => Step::Quiet,
         };
         self.go_on(&mut out);
-        (step, out)
+        (step, self.one_for_a_number(out))
     }
 
     pub fn line_gone(&mut self, line_id: &str) -> Vec<Out> {
@@ -203,7 +207,7 @@ impl Checks {
             self.known.lines.remove(at);
             self.go_on(&mut out);
         }
-        out
+        self.one_for_a_number(out)
     }
 
     /// Its place among the lines. `None`: there is nothing new in it.
@@ -289,7 +293,7 @@ impl Checks {
             self.known.lines[at].look = fitting.map_or(Looked::Lies, Looked::Fits);
             self.go_on(&mut out);
         }
-        out
+        self.one_for_a_number(out)
     }
 
     /// No answer: late, down, refused, or no JSON. What comes later for it is dropped.
@@ -299,7 +303,7 @@ impl Checks {
             self.known.lines[at].look = Looked::Late;
             self.go_on(&mut out);
         }
-        out
+        self.one_for_a_number(out)
     }
 
     fn waiting(&self, id: &LookId) -> Option<usize> {
@@ -312,14 +316,27 @@ impl Checks {
 
     /// The card came back in the stream: our user can see it.
     pub fn shown(&mut self, card_id: &str) {
-        self.quiet.shown(&self.known, card_id);
+        for id in self.behind(card_id) {
+            self.quiet.shown(&self.known, &id);
+        }
     }
 
     /// The recording app has taken the card away already.
     pub fn tap(&mut self, card_id: &str, tap: Tap) -> Vec<Out> {
-        self.quiet.tapped(&self.known, card_id, tap);
-        self.cards.retain(|open| open.id != card_id);
+        let ids = self.behind(card_id);
+        for id in &ids {
+            self.quiet.tapped(&self.known, id, tap);
+        }
+        self.cards.retain(|open| !ids.contains(&open.id));
+        self.under.retain(|(id, _)| !ids.contains(id));
+        self.outside.retain(|id| id != card_id);
         Vec::new()
+    }
+
+    /// This card and all that it speaks for.
+    fn behind(&self, card_id: &str) -> Vec<String> {
+        let under = self.under.iter().filter(|(_, by)| by == card_id).map(|(id, _)| id.clone());
+        std::iter::once(card_id.to_string()).chain(under).collect()
     }
 
     /// `card.day`: our user takes another day of the week on the card. The same card with this day, or nothing.
@@ -454,6 +471,83 @@ impl Checks {
             self.quiet.gone(&open.id, reason, by.and_then(|at| self.known.lines.get(at)));
             out.push(Out::Gone(Away { id: open.id, reason }));
         }
+    }
+
+    // ---- one number, one card
+
+    /// A number that is another one than before and breaks a rule of our user as well gives one card, not two: that of the rule,
+    /// with the earlier value as its second line. In here they stay two, because each has an answer of its own: when only the rule
+    /// is kept again, the card about the value stays, under the same id. Everything that leaves the checks comes through here.
+    fn one_for_a_number(&mut self, out: Vec<Out>) -> Vec<Out> {
+        let old = std::mem::take(&mut self.under);
+        let had = std::mem::take(&mut self.outside);
+        for rule in self.cards.iter().filter(|open| open.is_of_a_rule() && open.finding.fact_id.is_some()) {
+            let same = self.cards.iter().filter(|open| open.is_of_the_number(rule));
+            // The one that our user sees already goes on. A new one takes the id of the value, whose card stays longer.
+            let Some(first) = same.clone().min_by_key(|open| (!had.contains(&open.id), open.is_of_a_rule())) else { continue };
+            for open in same.filter(|open| open.id != first.id) {
+                if self.under.iter().all(|(id, _)| *id != open.id) {
+                    self.under.push((open.id.clone(), first.id.clone()));
+                }
+            }
+        }
+        let by = |pairs: &[(String, String)], id: &str| pairs.iter().find(|(under, _)| under == id).map(|(_, by)| by.clone());
+        self.outside = self.cards.iter().map(|open| open.id.clone()).filter(|id| by(&self.under, id).is_none()).collect();
+        // Two cards that our user sees have become one.
+        let replaced = had.iter().filter(|id| by(&self.under, id).is_some()).map(|id| Out::Gone(Away { id: id.clone(), reason: Reason::Replaced }));
+        let mut sent: Vec<Out> = replaced.collect();
+        let mut told: Vec<String> = Vec::new();
+        for out in out {
+            let id = match &out {
+                Out::Card(card) => Some(card.item.id.clone()),
+                // Nobody has seen it. The card that spoke for it says less now.
+                Out::Gone(away) => by(&old, &away.id),
+                _ => None,
+            };
+            let Some(id) = id else {
+                // What comes after its end is another card with this id.
+                told.retain(|id| !matches!(&out, Out::Gone(away) if away.id == *id));
+                sent.push(out);
+                continue;
+            };
+            let id = by(&self.under, &id).unwrap_or(id);
+            if !told.contains(&id)
+                && let Some(card) = self.as_seen(&id)
+            {
+                sent.push(Out::Card(card));
+                told.push(id);
+            }
+        }
+        // Another card spoke for these, and it is gone.
+        for (id, _) in old.iter().filter(|(id, _)| self.outside.contains(id)) {
+            if !told.contains(id) {
+                sent.extend(self.as_seen(id).map(Out::Card));
+            }
+        }
+        sent
+    }
+
+    /// The card as our user sees it, with everything it speaks for.
+    fn as_seen(&self, id: &str) -> Option<FromChecks<Card>> {
+        let ids = self.behind(id);
+        let of = |open: &Open| open.finding.card(id, self.known.line(&open.line_id)?, &self.known);
+        let one = |is_of_a_rule: bool| self.cards.iter().find(|open| ids.contains(&open.id) && open.is_of_a_rule() == is_of_a_rule).and_then(of);
+        match (one(true), one(false)) {
+            (Some(rule), Some(price)) => Some(together(rule, price)),
+            (rule, price) => rule.or(price),
+        }
+    }
+}
+
+impl Open {
+    fn is_of_a_rule(&self) -> bool {
+        matches!(self.finding.what, What::YourRule { .. })
+    }
+
+    /// Whether it speaks about the number that this card of a rule is about: another rule, or the value before.
+    fn is_of_the_number(&self, rule: &Open) -> bool {
+        let is_one = matches!(self.finding.what, What::YourRule { .. } | What::Deal { .. } | What::SameCall { .. });
+        is_one && self.line_id == rule.line_id && self.finding.fact_id == rule.finding.fact_id
     }
 }
 

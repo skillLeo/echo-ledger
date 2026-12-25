@@ -1,6 +1,6 @@
 # The checks
 
-Version 1.2. How code decides during a call whether a card is right: a price that is not the agreed one, something else than a few minutes ago, extra work inside a price.
+Version 1.3. How code decides during a call whether a card is right: a price that is not the agreed one, something else than a few minutes ago, extra work inside a price.
 Crate `services/madad-checks`. It stands on three things: the call record ([MADAD_CONTRACT.md](MADAD_CONTRACT.md)), the call pack with the first look and the comparison
 ([MADAD_PACK.md](MADAD_PACK.md)), and the number reader (`services/madad-core`).
 
@@ -133,6 +133,10 @@ the card about our own slip ("Sorry, five thousand"). A number in doubt takes no
 5. **"Not important"** closes the topic for this call, unless the value moves further away. **"Wrong"** closes it for the whole call.
 6. A fact, a line or a deal it stands on changes: the card goes first (`fact_changed`, `line_gone`), then the line is checked again.
 
+7. **One number, one card.** A number that breaks a rule of our user and is another one than before gives the private card of the rule. The earlier value is its second line, with its proof. Two rules about one number are one
+   card too. In here both stay apart, because each has its own answer: when they come back to a value that only the rule allows, the same card says again only that the price changed. A tap closes both.
+   What else stands in the line (a day off, another price) has its own card. A sentence to say is made from the second line; whoever writes it never learns that there is a rule.
+
 Which card is on the screen, one at a time, how long one waits: that is the recording app's part, not this crate's.
 
 ## 9. The words
@@ -157,6 +161,7 @@ more, and it is no yes. The same holds for a price that nobody has read (section
 
 | Version | Date | Why |
 |---|---|---|
+| 1.3 | 2026-12-25 | One number, one card: the card of the rule has the earlier value as its second line, instead of a second card for the same words |
 | 1.2 | 2026-12-25 | A question of the other side goes to the first look too, also without a number: half of the questions whose answer stands in the file hold none |
 | 1.1.1 | 2026-12-25 | After the review: "this or that?" is quiet · a number nobody can use counts as a value · too far away, another length of time and somebody else's price are quiet · without the model every word has to be known, and a card is taken back there too |
 | 1.1 | 2026-12-25 | `Said` and `Unsaid` for "Agreed in the call" · "لا" with a word behind it is a "do not" · a yes is counted by every word of the answer · bare years are 1990 to 2099, without 2000 · one table of words for live and finished calls |

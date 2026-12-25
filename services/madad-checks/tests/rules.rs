@@ -3,7 +3,8 @@
 mod rows;
 mod talk;
 
-use madad_checks::Pack;
+use madad_checks::{Checks, Pack, Tap, without_the_rule};
+use madad_record::record::Card;
 use rows::{all, hear, open};
 use serde_json::{Value, json};
 
@@ -76,7 +77,7 @@ fn enough_rows_in_three_languages() {
 }
 
 /// They come back to a value that is good: the card has its answer. Our own better offer does not answer theirs. The file has a deal
-/// for the website, so the same line has a card for that too, and it goes with their yes to our offer.
+/// for the website, so the same card also names the agreed price, and it goes with their yes to our offer.
 #[test]
 fn its_card_goes_when_they_come_back_to_a_good_value() {
     let mut checks = open(&file(&[rule("r_website")]), None);
@@ -84,11 +85,101 @@ fn its_card_goes_when_they_come_back_to_a_good_value() {
     let gone = |out: &[Value]| out.iter().filter_map(|out| out.get("gone")).cloned().collect::<Vec<_>>();
     let first = say(0, json!(["them", "The website for 4,000 riyals.", "offer website"]));
     let cards: Vec<&Value> = first.iter().filter_map(|out| out.get("card")).map(|card| &card["item"]).collect();
-    assert_eq!(cards.iter().map(|card| &card["check"]).collect::<Vec<_>>(), [&json!(1), &json!(6)]);
+    assert_eq!(cards.iter().map(|card| &card["check"]).collect::<Vec<_>>(), [&json!(6)]);
     let answered: Vec<Value> = cards.iter().map(|card| json!({"id": card["id"], "reason": "answered"})).collect();
     assert!(gone(&say(1, json!(["me", "The website for 4,800 riyals.", "offer website"]))).is_empty());
     assert!(gone(&say(2, json!(["them", "The app for 6,000 riyals.", "offer app"]))).is_empty(), "another topic");
     assert_eq!(gone(&say(3, json!(["them", "Okay, 4,800 riyals for the website.", "accept website"]))), answered);
+}
+
+const LOW: [&str; 3] = ["them", "The website for 4,000 riyals.", "offer website"];
+
+/// What came of a line: `[id, check, the value said]` for a card, `[id, reason]` for the end of one.
+fn told(out: &[Value]) -> Vec<Value> {
+    let of = |out: &Value| match (out.get("card"), out.get("gone")) {
+        (Some(card), _) => Some(json!([card["item"]["id"], card["item"]["check"], card["item"]["vars"]["now"]["value"]])),
+        (_, Some(gone)) => Some(json!([gone["id"], gone["reason"]])),
+        _ => None,
+    };
+    out.iter().filter_map(of).collect()
+}
+
+fn say(checks: &mut Checks, at: usize, line: [&str; 3]) -> Vec<Value> {
+    hear(checks, at, &json!(line)).expect("a line of a row")
+}
+
+/// One number, one card: the rule comes first, and the price they agreed on is its second line, with its proof.
+#[test]
+fn a_number_that_is_new_and_breaks_a_rule_has_one_card() {
+    let card = |rules: &[Value]| {
+        let out = say(&mut open(&file(rules), None), 0, LOW);
+        assert_eq!(told(&out).len(), 1, "{out:?}");
+        out.iter().find_map(|out| out.get("card")).expect("a card").clone()
+    };
+    let (with, without) = (card(&[rule("r_website")]), card(&[]));
+    let (one, price) = (&with["item"], &without["item"]);
+    assert_eq!((&one["check"], &one["title_key"], &one["private"]), (&json!(6), &json!("check.your_rule"), &json!(true)));
+    let riyals = |value: u32| json!({"kind": "amount", "value": value, "unit": "SAR"});
+    assert_eq!(one["vars"], json!({"op": "at_least", "limit": riyals(4_500), "now": riyals(4_000), "agreed": riyals(5_000), "difference": riyals(1_000)}));
+    let proof = |card: &Value| card["proof"].as_array().expect("proof").clone();
+    assert_eq!((&proof(one)[0]["kind"], &proof(one)[1..]), (&json!("rule"), &proof(price)[..]));
+    assert_eq!(with["made_from"], without["made_from"]);
+    // Taken apart again, it is the card that a file without the rule gives, to the last letter.
+    let read = |card: &Value| serde_json::from_value::<Card>(card.clone()).expect("a card");
+    let mut half = serde_json::to_value(without_the_rule(&read(one)).expect("it names the agreed price")).expect("it can be sent");
+    half["id"] = price["id"].clone();
+    assert_eq!(&half, price);
+    assert!(without_the_rule(&read(price)).is_none(), "there is no rule in it");
+    // Two rules about the same number are one card too.
+    let mut second = rule("r_website");
+    (second["id"], second["text"]) = (json!("r_second"), json!("Never cheap."));
+    assert_eq!(card(&[rule("r_website"), second])["item"]["proof"], one["proof"]);
+}
+
+/// The value before: the deal of the file, or what they said a few minutes ago.
+#[test]
+fn the_value_of_a_few_minutes_ago_is_the_second_line_too() {
+    let mut checks = open(&file(&[rule("r_first")]), None);
+    assert_eq!(told(&say(&mut checks, 0, ["them", "The first payment is 50%.", "statement first-payment"])), Vec::<Value>::new());
+    say(&mut checks, 1, ["me", "How are you today?", "small_talk"]);
+    let out = say(&mut checks, 2, ["them", "The first payment is 30%.", "statement first-payment"]);
+    assert_eq!(told(&out).len(), 1, "{out:?}");
+    let card = &out.iter().find_map(|out| out.get("card")).expect("a card")["item"];
+    assert_eq!((&card["check"], &card["vars"]["before"]["value"], &card["vars"]["now"]["value"]), (&json!(6), &json!(50), &json!(30)));
+    let half = without_the_rule(&serde_json::from_value(card.clone()).expect("a card")).expect("it names the value before");
+    assert_eq!((half.check, half.title_key.as_str(), half.private), (2, "check.changed_in_call", false));
+}
+
+/// Each half has its own answer. Our user sees one card all the time, and it says what is still right.
+#[test]
+fn the_price_stays_on_the_card_when_only_the_rule_is_kept_again() {
+    let mut checks = open(&file(&[rule("r_website")]), None);
+    let first = told(&say(&mut checks, 0, ["them", "The website for 4,700 riyals.", "offer website"]));
+    let id = first[0][0].clone();
+    assert_eq!(first, [json!([id, 1, 4_700])], "less than agreed, and the rule is kept");
+    checks.shown(id.as_str().expect("an id"));
+    assert_eq!(told(&say(&mut checks, 1, LOW)), [json!([id, 6, 4_000])]);
+    checks.shown(id.as_str().expect("an id"));
+    assert_eq!(told(&say(&mut checks, 2, ["them", "Okay, the website for 4,600 riyals.", "offer website"])), [json!([id, 1, 4_600])]);
+    assert_eq!(told(&say(&mut checks, 3, ["them", "Fine, the website for 5,000 riyals.", "accept website"])), [json!([id, "answered"])]);
+}
+
+/// A tap is about the one card that he sees, so nothing of it comes again.
+#[test]
+fn a_tap_on_it_closes_the_rule_and_the_price() {
+    for tap in [Tap::NotImportant, Tap::Wrong, Tap::Close] {
+        let mut checks = open(&file(&[rule("r_website")]), None);
+        let id = told(&say(&mut checks, 0, LOW))[0][0].clone();
+        checks.tap(id.as_str().expect("an id"), tap);
+        assert_eq!(told(&say(&mut checks, 1, ["them", "Yes, the website for 4,000 riyals.", "offer website"])), Vec::<Value>::new(), "{tap:?}");
+    }
+    // Seen is enough: the same price again is no news.
+    let mut checks = open(&file(&[rule("r_website")]), None);
+    let id = told(&say(&mut checks, 0, LOW))[0][0].clone();
+    checks.shown(id.as_str().expect("an id"));
+    assert_eq!(told(&say(&mut checks, 1, ["them", "Yes, the website for 4,000 riyals.", "offer website"])), Vec::<Value>::new());
+    // Its line goes, and the one card with it.
+    assert_eq!(told(&talk::json(checks.line_gone("them-1"))), [json!([id, "line_gone"])]);
 }
 
 /// A rule that nobody can ever compare with anything is not used: it would only look as if it watched.

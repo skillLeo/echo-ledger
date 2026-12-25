@@ -30,17 +30,27 @@ const CARD_WITHIN: Duration = Duration::from_millis(300);
 /// tests, but none may come that the story does not have.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_pretend_call_shows_exactly_the_planned_cards() {
-    let calls = story::LANGS.map(|lang| tokio::spawn(async move { (lang, story::play(lang, |_| {}).await) }));
+    // The story does not say the cities, and without them nobody knows when the sun sets there.
+    let cities = |state: &mut Value| {
+        for (side, city) in [("me", "riyadh"), ("them", "london")] {
+            state["sides"][side]["city"] = json!(city);
+        }
+    };
+    let calls = story::LANGS.map(|lang| tokio::spawn(async move { (lang, story::play(lang, cities).await) }));
     for call in calls {
         let (lang, played) = call.await.expect("the story of one language");
         assert_eq!(played.came(1..=3), played.planned(1..=3), "{lang}");
-        // The story's file has a rule, 4,500 for the website, and "four thousand for everything" breaks it. The story has no plan for
-        // that private card; the checks have their own tests of where it belongs.
-        let (ours, others): (Vec<Value>, Vec<Value>) = played.came(4..=9).into_iter().filter(Value::is_object).partition(|card| card["private"] == true);
-        let about = |card: &Value| json!([card["check"], card["why"]["line_id"], card["vars"]["now"]["value"], card["proof"][0]["rule_id"]]);
-        assert_eq!(ours.iter().map(about).collect::<Vec<_>>(), [json!([6, "them-5", 4_000, "r-1"])], "{lang}");
+        // The story's file has a rule, 4,500 for the website, and "four thousand for everything" breaks it. That line has one card:
+        // the one of the rule, with the agreed price that the story plans as its second line.
+        let about = |card: &Value| json!([card["check"], card["why"]["line_id"], card["vars"]["now"]["value"], card["vars"]["agreed"]["value"], card["proof"][0]["rule_id"]]);
+        assert_eq!(played.private().iter().map(about).collect::<Vec<_>>(), [json!([6, "them-5", 4_000, 5_000, "r-1"])], "{lang}");
+        let others: Vec<Value> = played.came(4..=9).into_iter().filter(Value::is_object).collect();
         let planned = played.planned(4..=9);
         assert!(others.iter().all(|card| planned.contains(card)), "{lang}: a card the story does not have: {others:?}");
+        // Planned, and not of this relay: the app makes the red card itself (7), and the green one (9) needs a second ear, which nobody
+        // plays here (`agreed.rs`).
+        let not_here: Vec<&Value> = planned.iter().filter(|card| card.is_object() && !others.contains(card)).map(|card| &card["check"]).collect();
+        assert_eq!(not_here, [7, 9], "{lang}: planned, and it did not come");
         assert_eq!(played.world.files.asked.lock().unwrap()[0], json!({"call": "c-1", "file_id": "p_james"}));
         assert!(played.world.model.times() >= 9, "{lang}: {} questions", played.world.model.times());
     }
@@ -533,8 +543,10 @@ async fn our_users_own_rule_stands_only_on_a_private_card() {
         came.extend(app.stay(A_MOMENT).await);
     }
     let (deal, own): (Vec<Value>, Vec<Value>) = cards(&came).into_iter().filter(Value::is_object).partition(|card| card["check"] == 1);
-    assert_eq!(deal.iter().filter_map(said).collect::<Vec<_>>(), [7_000, 15_000]);
-    assert!(own.iter().all(|card| (&card["check"], &card["private"], said(card)) == (&json!(6), &json!(true), Some(15_000))), "{own:?}");
+    assert_eq!(deal.iter().filter_map(said).collect::<Vec<_>>(), [7_000]);
+    // One card for one number: the one that was open for the price says now that the rule is broken, and still names the agreed price.
+    let one = |card: &Value| (card["id"].clone(), card["check"].clone(), card["private"].clone(), said(card), card["vars"]["agreed"]["value"].clone());
+    assert_eq!(own.iter().map(one).collect::<Vec<_>>(), [(deal[0]["id"].clone(), json!(6), json!(true), Some(15_000), json!(5_000))], "{own:?}");
     let private: Vec<&Value> = came.iter().filter(|message| message.to_string().contains("MARKRULE")).collect();
     assert!(private.iter().all(|message| message["of"] == "card" && message["data"]["item"]["private"] == true));
     let asked = world.model.asked.lock().unwrap().join("\n");
