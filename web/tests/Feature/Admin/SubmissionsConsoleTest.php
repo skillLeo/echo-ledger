@@ -1,0 +1,273 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Enums\WorkspaceRole;
+use App\Filament\Pages\SubmissionsPage;
+use App\Filament\Resources\Clients\Pages\ViewClient;
+use App\Filament\Support\Shell;
+use App\Livewire\Submissions;
+use App\Models\Client;
+use App\Models\RequestSubmission;
+use App\Models\RequestUpload;
+use App\Models\User;
+use App\Models\Workspace;
+use App\Services\InterfaceFlags;
+use App\Services\Sharing\RequestLinks;
+use App\Services\Sharing\RequestMessage;
+use App\Services\Sharing\RequestSubmissionView;
+use App\Services\Workspaces\ConsoleAccess;
+use App\Services\Workspaces\Workspaces;
+use Filament\Facades\Filament;
+use Filament\Forms\Components\Select;
+use Illuminate\Support\Facades\Queue;
+use Livewire\Features\SupportLockedProperties\CannotUpdateLockedPropertyException;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
+use Tests\Feature\Admin\Support\AdminTestHelpers;
+
+uses(AdminTestHelpers::class);
+
+/*
+ * The console's submissions (request messages, since 2.0.0-cc; flag request_messages), as the desktop shows them: a
+ * project's Submissions tab and the Library's Submissions (no project), for the link's maker only.
+ */
+
+beforeEach(function () {
+    Filament::setCurrentPanel('app');
+    $this->admin = $this->signInAsAdmin();
+    $this->isolatedStorage();
+    $this->project = Client::factory()->create(['user_id' => $this->admin->id, 'workspace_id' => $this->admin->current_workspace_id, 'name' => 'Acme']);
+    app(InterfaceFlags::class)->set(InterfaceFlags::REQUEST_MESSAGES, false, 0, [], [$this->admin->id]);
+});
+
+/** A submission from Ahmed on a link of the admin's, in [$project] (or none), with a screenshot whose name is a stranger's. */
+function consoleSubmission(object $test, ?Client $project, string $html = '<p>Here are the <strong>invoices</strong>.</p>'): RequestSubmission
+{
+    ['link' => $link] = app(RequestLinks::class)->create((int) $test->admin->current_workspace_id, $test->admin->id, $project, 'Send me the March order', null, 20, 100);
+    $submission = RequestSubmission::acrossPeople()->create(['request_link_id' => $link->id, 'workspace_id' => $link->workspace_id, 'user_id' => $test->admin->id,
+        'client_id' => $project?->id, 'sender_name' => 'Ahmed', 'sender_email' => 'ahmed@example.test', 'message_html' => $html, 'message_text' => strip_tags($html),
+        'message_chars' => mb_strlen(strip_tags($html)), 'screenshots' => 1]);
+    RequestUpload::query()->create(['request_link_id' => $link->id, 'request_submission_id' => $submission->id, 'kind' => 'file', 'part' => 'screenshot',
+        'name' => '<b>shot</b>.png', 'size_bytes' => 2_516_582, 'sha256' => str_repeat('a', 64), 'status' => 'ready', 'mime' => 'image/png']);
+
+    return $submission;
+}
+
+it('shows what came through a project\'s request links on its Submissions tab', function () {
+    consoleSubmission($this, $this->project);
+
+    $html = $this->panelComponent(ViewClient::class, ['record' => $this->project->id])->set('tab', 'submissions')->html();
+    expect($html)->toContain('client-tab-submissions')
+        ->and($this->panelComponent(Submissions::class, ['clientId' => (string) $this->project->id])->html())
+        ->toContain('Submission from Ahmed')->toContain('Through Send me the March order')->toContain('ahmed@example.test')
+        ->toContain('Here are the <strong>invoices</strong>.')
+        ->toContain('&lt;b&gt;shot&lt;/b&gt;.png')->not->toContain('<b>shot</b>')
+        ->toContain('Screenshot')->toContain('2.4 MB')->toContain('Being filed');
+});
+
+it('shows the Submissions tab on the new project page too, before Members and Settings', function () {
+    consoleSubmission($this, $this->project);
+    foreach ([...InterfaceFlags::UI_V2, InterfaceFlags::PROJECTS_V2] as $flag) {
+        app(InterfaceFlags::class)->set($flag, true, 0, [], [], 'everyone');
+    }
+
+    $html = $this->panelComponent(ViewClient::class, ['record' => $this->project->id])->set('tab', 'submissions')->html();
+    preg_match_all('/wire:key="client-tab-([a-z]+)"/', $html, $tabs);
+    expect(array_slice($tabs[1], -3))->toBe(['submissions', 'members', 'settings'])
+        ->and($html)->toContain('aria-labelledby="tab-submissions"');
+});
+
+it('shows a message only as the allow-list keeps it, even if what was stored had more', function () {
+    consoleSubmission($this, $this->project, '<p>Hi <span data-color="red">there</span></p><img src="x" onerror="alert(1)"><script>alert(2)</script><a href="javascript:alert(3)">go</a>');
+
+    expect($this->panelComponent(Submissions::class, ['clientId' => (string) $this->project->id])->html())
+        ->toContain('<span data-color="red">there</span>')->not->toContain('<script')->not->toContain('onerror')->not->toContain('javascript:');
+});
+
+it('shows a stored message larger than a page may send, cleaned as any', function () {
+    $paragraphs = intdiv(RequestMessage::MAX_STORED_ELEMENTS, 2) - 1;
+    consoleSubmission($this, $this->project, str_repeat('<p>a</p>', $paragraphs).'<script>alert(1)</script>');
+
+    $html = $this->panelComponent(Submissions::class, ['clientId' => (string) $this->project->id])->html();
+    expect(substr_count($html, '<p>a</p>'))->toBe($paragraphs)->and($paragraphs * 2)->toBeGreaterThan(RequestMessage::MAX_ELEMENTS)
+        ->and($html)->not->toContain('<script>alert(1)');
+});
+
+it('shows a stored message too large to clean again as its plain-text copy, escaped, never as nothing', function () {
+    // More elements than a stored message may have, and more bytes than the sanitizer reads.
+    consoleSubmission($this, $this->project, str_repeat('<p>a</p>', intdiv(RequestMessage::MAX_STORED_ELEMENTS, 2) + 1))
+        ->forceFill(['message_text' => "Many <b>a</b>\nlines & more"])->save();
+    consoleSubmission($this, $this->project, '<p>'.str_repeat('b', RequestMessage::MAX_HTML_BYTES).'</p>')
+        ->forceFill(['message_text' => "Long <i>b</i>\nwords"])->save();
+
+    expect($this->panelComponent(Submissions::class, ['clientId' => (string) $this->project->id])->html())
+        ->toContain("Many &lt;b&gt;a&lt;/b&gt;<br>\nlines &amp; more")->toContain("Long &lt;i&gt;b&lt;/i&gt;<br>\nwords")
+        ->not->toContain('<p>a</p>')->not->toContain('bbbb');
+});
+
+it('lists what came with no project in the Library\'s Submissions, with its row in the Library', function () {
+    consoleSubmission($this, null);
+    consoleSubmission($this, $this->project);
+
+    expect(SubmissionsPage::canAccess())->toBeTrue()
+        ->and(collect(Shell::libraryPlaces())->firstWhere('key', 'submissions'))->toMatchArray(['count' => 1, 'url' => SubmissionsPage::getUrl()])
+        ->and($none = $this->panelComponent(Submissions::class, ['clientId' => null])->html())->toContain('No project')
+        ->and(substr_count($none, 'Submission from Ahmed'))->toBe(1)
+        ->and($this->get(SubmissionsPage::getUrl())->assertOk()->getContent())->toContain('Submission from Ahmed');
+});
+
+it('shows nothing of submissions while the flag is off', function () {
+    consoleSubmission($this, $this->project);
+    app(InterfaceFlags::class)->set(InterfaceFlags::REQUEST_MESSAGES, false, 0, [], []);
+
+    expect(SubmissionsPage::canAccess())->toBeFalse()
+        ->and(collect(Shell::libraryPlaces())->firstWhere('key', 'submissions'))->toBeNull()
+        ->and($this->panelComponent(ViewClient::class, ['record' => $this->project->id])->html())->not->toContain('client-tab-submissions');
+});
+
+it('shows 30 cards more with each Show more, and never takes how many from the page', function () {
+    $component = $this->panelComponent(Submissions::class, ['clientId' => null]);
+
+    expect($component->call('showMore')->get('shown'))->toBe(Submissions::PAGE * 2)
+        ->and(fn () => $component->set('shown', 1_000_000))->toThrow(CannotUpdateLockedPropertyException::class)
+        ->and($component->get('shown'))->toBe(Submissions::PAGE * 2);
+});
+
+it('says what comes here before anything has', function () {
+    expect($this->panelComponent(Submissions::class, ['clientId' => null])->html())->toContain('No submissions yet')
+        ->toContain('What people send through a request link with no project comes here');
+});
+
+it('reads in Urdu when the console is in Urdu (the new frame), the sender\'s words as they were sent', function () {
+    consoleSubmission($this, null);
+    foreach (InterfaceFlags::UI_V2 as $flag) {
+        app(InterfaceFlags::class)->set($flag, true, 0, [], [], 'everyone');
+    }
+    $this->admin->forceFill(['console_preferences' => ['shell' => ['app_language' => 'ur']]])->save();
+    app('auth')->forgetGuards();
+
+    $html = (string) $this->actingAs($this->admin->fresh(), 'web')->get(SubmissionsPage::getUrl())->assertOk()->getContent();
+    $words = preg_replace('/\s+/u', ' ', html_entity_decode(strip_tags(preg_replace('#<(script|style)\b.*?</\1>#is', '', $html) ?? ''))) ?? '';
+    app()->setLocale('en');
+
+    expect($words)->toContain('موصول پیغامات')->toContain('کا موصول پیغام')->toContain('کے ذریعے')->toContain('اسکرین شاٹ')
+        ->toContain('Here are the invoices.')->toContain('Send me the March order')
+        ->toContain('پیغام کاپی کریں')->toContain('منتقل کریں')
+        ->not->toContain('Submission from')->not->toContain('Through ')->not->toContain('No project')->not->toContain('Copy message');
+});
+
+it('moves a submission, or only one of its parts, to another project or to none', function () {
+    $submission = consoleSubmission($this, $this->project);
+    $other = Client::factory()->create(['user_id' => $this->admin->id, 'workspace_id' => $this->admin->current_workspace_id, 'name' => 'Beta']);
+
+    $this->panelComponent(Submissions::class, ['clientId' => (string) $this->project->id])
+        ->callAction('move', ['project' => (string) $other->id], ['submission' => $submission->id, 'part' => RequestSubmissionView::MESSAGE_PART])
+        ->assertNotified('Moved to Beta');
+    $parts = collect(app(RequestSubmissionView::class)->one($submission->refresh())['parts'])->keyBy('kind');
+    expect($submission->client_id)->toBe($this->project->id)
+        ->and($parts['message']['client_id'])->toBe($other->id);
+
+    $this->panelComponent(Submissions::class, ['clientId' => (string) $this->project->id])
+        ->callAction('move', ['project' => Submissions::NO_PROJECT], ['submission' => $submission->id])->assertNotified('Moved, with no project');
+    expect($submission->refresh()->client_id)->toBeNull()
+        ->and($this->panelComponent(Submissions::class, ['clientId' => null])->html())->toContain('Submission from Ahmed');
+});
+
+it('offers only the maker\'s own projects that take what is moved, and tells a refusal instead of failing', function () {
+    $submission = consoleSubmission($this, $this->project);
+    Client::factory()->create(['user_id' => $this->admin->id, 'workspace_id' => $this->admin->current_workspace_id, 'name' => 'Old', 'archived_at' => now()]);
+    Client::factory()->create(['user_id' => User::factory()->create()->id, 'workspace_id' => $this->admin->current_workspace_id, 'name' => 'Theirs']);
+
+    $page = $this->panelComponent(Submissions::class, ['clientId' => (string) $this->project->id])->mountAction('move', ['submission' => $submission->id])
+        ->assertFormFieldExists('project', 'mountedActionSchema0', fn (Select $field): bool => $field->getOptions() === [Submissions::NO_PROJECT => 'No project', (string) $this->project->id => 'Acme']
+            && $field->getPlaceholder() === 'Choose a project');
+    expect($page->instance()->getMountedAction()?->getModalWidth())->toBe('md');
+
+    $theirs = Client::query()->withoutGlobalScopes()->where('name', 'Theirs')->sole();
+    $this->panelComponent(Submissions::class, ['clientId' => (string) $this->project->id])
+        ->callAction('move', ['project' => (string) $theirs->id], ['submission' => $submission->id]);
+    expect($submission->refresh()->client_id)->toBe($this->project->id);
+});
+
+it('takes a part out to Trash and puts it back, and tells when it can no longer come back', function () {
+    // Jobs wait (as on the server, where a worker runs them): one run inline here would start the notices over.
+    Queue::fake();
+    $submission = consoleSubmission($this, null);
+    $shot = RequestUpload::query()->where('request_submission_id', $submission->id)->sole();
+
+    // At once, as the desktop: it can be restored, so nothing is asked first.
+    $page = $this->panelComponent(Submissions::class, ['clientId' => null])
+        ->call('removePart', $submission->id, $shot->id)->assertNotified('Moved to Trash. You can restore it for 7 days.');
+    expect($shot->refresh()->removed_at)->not->toBeNull()
+        ->and($html = $page->html())->toContain('In Trash')->toContain('is-removed')
+        ->and(substr_count($html, 'wire:click="restorePart('))->toBe(1);
+
+    // Its file was never kept, so it cannot come back: said, not thrown.
+    $page->call('restorePart', $submission->id, $shot->id)->assertNotified('This part can no longer be restored.');
+    expect($shot->refresh()->removed_at)->not->toBeNull();
+
+    // A notice's title is read as HTML: the sender's words in it are escaped.
+    $submission->forceFill(['sender_name' => '<i>Ahmed'])->save();
+    $page->call('removePart', $submission->id, RequestSubmissionView::MESSAGE_PART);
+    expect($submission->refresh()->message_removed_at)->not->toBeNull();
+    $page->call('restorePart', $submission->id, RequestSubmissionView::MESSAGE_PART)->assertNotified('Restored Message from &lt;i&gt;Ahmed.txt');
+    expect($submission->refresh()->message_removed_at)->toBeNull();
+});
+
+it('puts a card\'s and each part\'s actions in a ⋮ menu, as the desktop does, with Delete and Remove marked danger', function () {
+    $submission = consoleSubmission($this, $this->project);
+    $shot = RequestUpload::query()->where('request_submission_id', $submission->id)->sole();
+
+    $html = $this->panelComponent(Submissions::class, ['clientId' => (string) $this->project->id])->html();
+    preg_match_all('/<button[^>]*fi-color-danger[^>]*>.*?<\/button>/s', $html, $danger);
+    expect(substr_count($html, 'data-submission-menu'))->toBe(1)
+        ->and(substr_count($html, 'data-part-menu'))->toBe(2)
+        ->and(substr_count($html, 'Move to project…'))->toBe(3)
+        ->and($html)->toContain('Copy message')->toContain('Delete…')->not->toContain('style="display')
+        ->and(collect($danger[0])->map(fn (string $b): string => trim(strip_tags($b)))->unique()->values()->all())->toBe(['Delete…', 'Remove']);
+
+    // What each click asks for, as the browser reads it: the submission's and the part's own ids, nothing left uncompiled.
+    preg_match_all('/<button[^>]*?wire:click="([^"]*)"/', $html, $clicks);
+    $menu = collect($clicks[1])->map(fn (string $c): string => html_entity_decode($c, ENT_QUOTES))->sort()->values()->all();
+    expect($menu)->toBe(collect([
+        "mountAction('move', { submission: '{$submission->id}' })", "mountAction('deleteSubmission', { submission: '{$submission->id}' })",
+        "mountAction('move', { submission: '{$submission->id}', part: 'message' })", "removePart('{$submission->id}', 'message')",
+        "mountAction('move', { submission: '{$submission->id}', part: '{$shot->id}' })", "removePart('{$submission->id}', '{$shot->id}')",
+    ])->sort()->values()->all())
+        ->and(html_entity_decode($html, ENT_QUOTES))->toContain("copyMessage('{$submission->id}')")->not->toContain('@js(');
+});
+
+it('deletes a submission, and copies its message as plain text', function () {
+    $submission = consoleSubmission($this, $this->project);
+    $page = $this->panelComponent(Submissions::class, ['clientId' => (string) $this->project->id]);
+    expect($page->html())->toContain('data-copy-message')
+        ->and($page->instance()->messageText($submission->id))->toBe('Here are the invoices.');
+
+    $page->callAction('deleteSubmission', [], ['submission' => $submission->id])->assertNotified('Submission deleted');
+    expect(RequestSubmission::acrossPeople()->whereKey($submission->id)->exists())->toBeFalse();
+});
+
+it('changes only the person\'s own submissions in this list, and only in the whole console with the flag on', function () {
+    $mine = consoleSubmission($this, $this->project);
+    $elsewhere = consoleSubmission($this, null);
+
+    // Another list's submission is not found here, so it is not changed.
+    expect(fn () => $this->panelComponent(Submissions::class, ['clientId' => (string) $this->project->id])->instance()->messageText($elsewhere->id))
+        ->toThrow(NotFoundHttpException::class);
+    $this->panelComponent(Submissions::class, ['clientId' => (string) $this->project->id])->callAction('deleteSubmission', [], ['submission' => $elsewhere->id]);
+    expect(RequestSubmission::acrossPeople()->whereKey($elsewhere->id)->exists())->toBeTrue();
+
+    // A member's small console reads: no Move, Remove or Delete there.
+    $member = User::factory()->create();
+    app(Workspaces::class)->addMember(Workspace::query()->findOrFail($this->admin->current_workspace_id), $member, WorkspaceRole::Member);
+    $member->forceFill(['current_workspace_id' => $this->admin->current_workspace_id])->save();
+    $mine->forceFill(['user_id' => $member->id])->save();
+    app(InterfaceFlags::class)->set(InterfaceFlags::REQUEST_MESSAGES, false, 0, [], [$member->id]);
+    $this->actingAs($member->fresh(), 'web');
+    expect(ConsoleAccess::readOnly())->toBeTrue();
+    $page = $this->panelComponent(Submissions::class, ['clientId' => (string) $this->project->id]);
+    expect($page->html())->toContain('Submission from Ahmed')->toContain('data-copy-message')->not->toContain("mountAction('")->not->toContain('restorePart')
+        ->and(fn () => $page->instance()->restorePart($mine->id, RequestSubmissionView::MESSAGE_PART))->toThrow(NotFoundHttpException::class)
+        ->and(fn () => $page->instance()->removePart($mine->id, RequestSubmissionView::MESSAGE_PART))->toThrow(NotFoundHttpException::class);
+    $page->assertActionHidden('move')->assertActionHidden('deleteSubmission');
+});

@@ -306,6 +306,13 @@ function produceError(object $test, string $code): TestResponse
             return $test->postJson('/api/lists', ['name' => 'clients']);
         case 'list_not_found':
             return $test->patchJson('/api/lists/nobody', ['name' => 'Somebody']);
+            // Since 2.0.0-ce, while labels_v2 is on: at most 100 lists.
+        case 'label_limit_reached':
+            app(InterfaceFlags::class)->set(InterfaceFlags::LABELS_V2, false, 0, [], [$test->device->user_id]);
+            DB::table('label_lists')->insert(array_map(fn (int $i): array => ['workspace_id' => $test->device->workspace_id, 'user_id' => $test->device->user_id,
+                'label_key' => "list {$i}", 'name' => "List {$i}", 'color' => null, 'position' => $i - 1, 'created_at' => now(), 'updated_at' => now()], range(1, 100)));
+
+            return $test->postJson('/api/lists', ['name' => 'One more']);
             // Since 2.0.0-p: saved views.
         case 'views_limit':
             foreach (range(1, 30) as $i) {

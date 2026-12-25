@@ -111,8 +111,8 @@ final class RequestSubmissions
     }
 
     /**
-     * The message cleaned, its plain-text copy and its length; `422 message_too_long` past the link's limit or the HTML
-     * a message may be.
+     * The message cleaned, its plain-text copy and its length; `422 message_too_long` past the link's limit, the HTML a
+     * page may send or what a stored message may be (RequestMessage::storable).
      *
      * @return array{0: string, 1: string, 2: int}
      */
@@ -126,6 +126,10 @@ final class RequestSubmissions
             throw new ApiError(422, 'message_too_long', 'This message is too long to send.', ['limit' => $limit]);
         }
         $clean = $this->message->clean($html);
+        // Cleaned again with every view (RequestMessage::shown), so what is kept is bounded as what a page sends is.
+        if (! $this->message->storable($clean)) {
+            throw new ApiError(422, 'message_too_long', 'This message is too long to send.', ['limit' => $limit]);
+        }
         $length = $this->message->length($clean);
         $text = $this->message->plainText($clean);
         // What is kept is bounded too: markup and link addresses, which the count leaves out, at most so much more.
