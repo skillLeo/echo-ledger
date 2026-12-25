@@ -1901,6 +1901,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     suspend fun bundle(clientId: String) = workspaceCall("The text could not be made.") { it.bundle(clientId) }
 
+    /** A transcript line's new words; the transcript as it is afterwards (with its learn offers), null when it failed. */
+    suspend fun editLine(transcriptId: String, index: Int, text: String) =
+        workspaceCall("The line could not be saved.") { it.editLine(transcriptId, index, text) }
+
+    /** "Always write X as Y" for the project; false, the reason in the message, when it was refused. */
+    suspend fun addReplacement(from: String, to: String, clientId: String?): Boolean =
+        workspaceCall("The rule could not be added.") { it.addReplacement(from, to, clientId) } != null
+
+    /** A word for the vocabulary, the project's or the account's; false, the reason in the message, when it was refused. */
+    suspend fun addToVocabulary(term: String, clientId: String?): Boolean =
+        workspaceCall("The term could not be added.") { it.addKeyterm(term, clientId) } != null
+
     /** Accepts or dismisses a suggested fix; the transcript as it is afterwards. */
     suspend fun decideSuggestion(transcriptId: String, id: Int, accept: Boolean) =
         workspaceCall("The suggestion could not be saved.") { it.decideSuggestion(transcriptId, id, accept) }
