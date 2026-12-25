@@ -33,7 +33,7 @@ final class InFront
         $from = $here->clause()->from;
         foreach (Text::tokens(mb_substr($line->text, $from, $here->from - $from, 'UTF-8'), $lang) as $token) {
             [$start, $end] = [$from + $token->start, $from + $token->end];
-            if (! Nearby::isInside($start, $end, $free) && ! self::isThing($here, $start, $end) && ! ($lang === 'ar' && self::hasArticle($token->word))) {
+            if (! Nearby::isInside($start, $end, $free) && ! self::isThing($here, $start, $end) && ! self::hasArticle($token->word)) {
                 return false;
             }
         }
@@ -55,6 +55,6 @@ final class InFront
     /** Arabic writes "the" onto the word: "والاستضافة", "للموقع". */
     public static function hasArticle(string $word): bool
     {
-        return preg_match('/^[وف]?(?:ال|لل|بال)/u', $word) === 1;
+        return preg_match('/^[وف]?(?:ال|لل|بال)\p{L}{2}/u', $word) === 1;
     }
 }

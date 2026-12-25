@@ -1341,5 +1341,11 @@
 {"w": "words in front of a promise", "l": "ar", "t": ["them: تحسبني أرسله الخميس"], "c": [["L1", "أرسله الخميس", "promise"]], "x": "-"},
 {"w": "words in front of a promise", "l": "ar", "t": ["them: إن شاء الله أرسله الخميس"], "c": [["L1", "أرسله الخميس", "promise"]], "x": "offered weekday thursday"},
 {"w": "words in front of a promise", "l": "ur", "t": ["them: آپ سمجھے میں جمعرات کو بھیج دوں گا"], "c": [["L1", "میں جمعرات کو بھیج دوں گا", "promise"]], "x": "-"},
-{"w": "words in front of a promise", "l": "ur-Latn", "t": ["them: aap samjhe main jumeraat ko bhej dunga"], "c": [["L1", "main jumeraat ko bhej dunga", "promise"]], "x": "-"}
+{"w": "words in front of a promise", "l": "ur-Latn", "t": ["them: aap samjhe main jumeraat ko bhej dunga"], "c": [["L1", "main jumeraat ko bhej dunga", "promise"]], "x": "-"},
+{"w": "an Arabic line with one letter of Urdu", "l": "", "t": ["them: الگروب عنده الموقع ومثلا بـ 5000 ريال"], "c": [["L1", "5000 ريال", "price"]], "x": "-"},
+{"w": "an Arabic line with one letter of Urdu", "l": "", "t": ["them: الپاكج قبل كان 5000 ريال وكانت غالية"], "c": [["L1", "5000 ريال", "price"]], "x": "-"},
+{"w": "an Arabic line with one letter of Urdu", "l": "", "t": ["them: الچات 5000 ريال فإذا دفعت اليوم"], "c": [["L1", "5000 ريال", "price"]], "x": "-"},
+{"w": "an Arabic line with one letter of Urdu", "l": "", "t": ["them: الموقع مع الگروب 5000 ريال وأقصى شي"], "c": [["L1", "5000 ريال", "price"]], "x": "-"},
+{"w": "an Arabic line with one letter of Urdu", "l": "", "t": ["them: الچات 5000 ريال شامل الضريبة"], "c": [["L1", "5000 ريال", "price"]], "x": "offered amount 5000 riyal tax included"},
+{"w": "an Arabic line with one letter of Urdu", "l": "", "t": ["them: الپاكج معه والاستضافة مشمولة"], "c": [["L1", "مشمولة", "scope", ["الاستضافة"]]], "x": "offered scope included"}
 ]

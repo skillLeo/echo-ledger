@@ -14,6 +14,9 @@ use RuntimeException;
  */
 final class Words
 {
+    /** So many letters of a word must be left in a line that is read as Urdu. */
+    private const STEM = 3;
+
     /** @var array{lists: array<string, array<string, list<string>>>, not_in: array<string, list<string>>}|null */
     private static ?array $table = null;
 
@@ -103,10 +106,20 @@ final class Words
         return $places;
     }
 
-    /** @return list<string> the word itself, and in Arabic without the letters that grow onto it */
+    /**
+     * The word itself, and without the letters that grow onto an Arabic one. One Urdu letter makes a whole Arabic line look
+     * like Urdu, so they are taken off there too, when enough of the word is left to be no other one by chance.
+     *
+     * @return list<string>
+     */
     private static function forms(string $word, string $lang): array
     {
-        return $lang === 'ar' ? array_values(array_unique([$word, ...array_column(Text::arabicPrefixes($word), 1)])) : [$word];
+        if (! in_array($lang, ['ar', 'ur'], true)) {
+            return [$word];
+        }
+        $rest = array_column(Text::arabicPrefixes($word), 1);
+
+        return array_values(array_unique([$word, ...($lang === 'ar' ? $rest : array_filter($rest, static fn (string $stem): bool => mb_strlen($stem, 'UTF-8') >= self::STEM))]));
     }
 
     /** @return array{0: array<string, list<list<string>>>, 1: array<string, list<list<string>>>} */
