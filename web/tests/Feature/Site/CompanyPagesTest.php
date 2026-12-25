@@ -33,6 +33,13 @@ it('gives 14 days on the first payment, how to ask and how long it takes', funct
         ->toContain('mailto:contact@skillleo.com')->toContain('working days');
 });
 
+it('says under the heading when the refund policy last changed, the date in the page\'s language', function (string $url, string $line) {
+    expect((string) $this->get($url)->assertOk()->getContent())->toMatch('#</h1>\s*<p class="muted">'.$line.'</p>\s*<p class="lead">#u');
+})->with([
+    'English' => ['/refund', 'Last changed December 18, 2026'],
+    'Urdu' => ['/refund?lang=ur', 'آخری تبدیلی 18 دسمبر 2026'],
+]);
+
 it('names the company, its address, the support email and WhatsApp on Contact', function () {
     $html = (string) $this->get('/contact')->getContent();
 
