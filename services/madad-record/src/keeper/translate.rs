@@ -46,8 +46,8 @@ pub struct Translating {
     live: Option<String>,
     /// A finished translation that waits for `line.settled`.
     ready: Option<(String, Translator)>,
-    /// The words a model was asked to translate, and how long its answer is waited for.
-    asked: Option<(String, u64)>,
+    /// What a model was asked for, and how long its answer is waited for.
+    asked: Option<(Translate, u64)>,
     /// The words that a first try left out or changed: the next request names them, and it is the last one.
     keep: Vec<String>,
     is_last: bool,
@@ -84,7 +84,7 @@ impl Translating {
     }
 
     fn was_asked_for(&self, text: &str) -> bool {
-        self.asked.as_ref().is_some_and(|(asked, _)| asked == text)
+        self.asked.as_ref().is_some_and(|(asked, _)| asked.text == text)
     }
 
     /// Another text has to be translated: what was tried for the old one says nothing about it.
@@ -290,17 +290,16 @@ impl Keeper {
         }
         let keep = std::mem::take(&mut translating.keep);
         translating.is_last = !keep.is_empty() || translating.first.is_some();
-        translating.asked = Some((text.clone(), until));
-        self.hand_out(Job::Translate(Translate { line_id, text, from, to, keep }));
+        let job = Translate { line_id, text, from, to, keep, again: translating.is_last };
+        translating.asked = Some((job.clone(), until));
+        self.hand_out(Job::Translate(job));
         true
     }
 
-    /// The relay is back: what it was asked for may be lost.
+    /// The relay is back: what it was asked for may be lost, so the same job goes out once more.
     pub(super) fn ask_model_again(&mut self, i: usize) {
-        let entry = &self.lines[i];
-        let (Some(work), Some(translation)) = (&entry.work, &entry.line.translation) else { return };
-        let Some((text, _)) = work.translating.asked.clone() else { return };
-        let job = Translate { line_id: entry.line.id.clone(), text, from: entry.line.lang.clone(), to: translation.lang.clone(), keep: Vec::new() };
+        let asked = self.lines[i].work.as_ref().and_then(|work| work.translating.asked.as_ref());
+        let Some((job, _)) = asked.cloned() else { return };
         self.hand_out(Job::Translate(job));
     }
 
