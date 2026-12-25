@@ -221,7 +221,8 @@ class CallPaintTest {
             lines++
             for (uiLang in listOf("en", "ar", "ur")) {
                 val painted = paint(line, uiLang = uiLang)
-                val bigIsSpoken = painted.mine || line.translation == null
+                val hasNoOther = line.translation?.run { state == "settled" && text.isEmpty() } ?: true
+                val bigIsSpoken = painted.mine || hasNoOther
                 val (spoken, translated) = if (bigIsSpoken) painted.big to painted.small else painted.small to painted.big
                 assertEquals(file.name, line.shown.text, spoken!!.text)
                 assertEquals(file.name, line.translation?.text, translated?.text)

@@ -67,7 +67,9 @@ internal class CallAround(
 )
 
 @Composable
-internal fun CallScreen(now: CallNow, around: CallAround, actions: CallActions, modifier: Modifier = Modifier) {
+internal fun CallScreen(call: CallNow, around: CallAround, actions: CallActions, modifier: Modifier = Modifier) {
+    // "Agreed" stands nowhere, not on its small card either, while one side has said something else since.
+    val now = if (call.card?.check == CHECK_BOTH_YES && call.agreed.state != "agreed") call.copy(card = null) else call
     val app = CallLook.colors.app
     val state = now.state
     Column(modifier.fillMaxSize().background(app.bgCanvas)) {
@@ -80,9 +82,7 @@ internal fun CallScreen(now: CallNow, around: CallAround, actions: CallActions, 
             val yes = now.card?.takeIf { it.check == CHECK_BOTH_YES && it.known }
             val newest = now.lines.lastOrNull()?.line?.id
             val since = remember(yes?.id) { newest }
-            // A new offer beside the old deal: that deal is no longer what both say.
-            val agreed = now.agreed.state == "agreed" && now.agreed.items.any { it.deal != null }
-            if (yes != null && newest == since && agreed) {
+            if (yes != null && newest == since && now.agreed.items.any { it.deal != null }) {
                 BothSaidYes(yes, now, actions, Modifier.weight(1f))
             } else {
                 BoxWithConstraints(Modifier.weight(1f)) {
