@@ -100,6 +100,13 @@ fn cases() {
         if c["facts"].is_array() && c["facts"] != J::from(facts.clone()) {
             bad.push(format!("{} {}: facts\n   got  {}\n   want {}", c["id"], c["name"], J::from(facts), c["facts"]));
         }
+        // each ear's facts stand in its own words
+        let joined = |text: &str| text.replace('ؤ', "و").replace(' ', "");
+        let there = |f: &Fact, own: &str| joined(&own.chars().skip(f.start as usize).take((f.end - f.start) as usize).collect::<String>()) == joined(&f.text);
+        let heard = [(&s.first, ear1), (&s.second, ear2.unwrap_or(""))];
+        for f in heard.iter().flat_map(|(facts, own)| facts.iter().filter(|f| !there(f, own))) {
+            bad.push(format!("{} {}: no words of its ear: {f:?}", c["id"], c["name"]));
+        }
         // nothing that is clear, quiet or in doubt is missing in `facts`, and every place is a place
         let entries = s.doubts.len() + s.quiet.len() + s.clear.len() + usize::from(s.word.is_some());
         let yes_or_no = s.facts.iter().filter(|f| f.ear1.iter().chain(&f.ear2).any(|f| f.kind == "yesno") && format!("{:?}", f.state) != "Checking").count();
@@ -109,6 +116,27 @@ fn cases() {
     }
     assert!(bad.is_empty(), "{} of {} settle cases differ:\n{}", bad.len(), cases.len(), bad.join("\n"));
     assert!(changed >= 25, "only {changed} cases write something in another way");
+}
+
+/// What each ear heard is told as it was compared: two pieces of one number are one fact when the other ear wrote the number, or when both
+/// wrote the pieces and it may be one. Everything else is what the reader reads.
+#[test]
+fn what_each_ear_heard() {
+    let said = |facts: &[Fact]| facts.iter().map(|f| format!("{} {}{} «{}»{}", f.kind, value(Some(f)), f.unit.as_deref().unwrap_or(""), f.text, if f.late { " late" } else { "" })).collect::<Vec<_>>().join(" · ");
+    let rows = [
+        ("en", "It is 200 and 50 dirhams.", "It is 250 dirhams.", "amount 250dirham «200 and 50 dirhams»", "amount 250dirham «250 dirhams»"),
+        ("en", "It is 250 dirhams.", "It is 200 and 50 dirhams.", "amount 250dirham «250 dirhams»", "amount 250dirham «200 and 50 dirhams»"),
+        ("en", "Fitting is 100 and 50 dirhams.", "Fitting is 100 and 50 dirhams.", "amount 150dirham «100 and 50 dirhams» late", "amount 150dirham «100 and 50 dirhams» late"),
+        ("en", "Take 200 and 50 dirhams.", "Take 200 and 15 dirhams.", "number 200 «200» · amount 50dirham «50 dirhams»", "number 200 «200» · amount 15dirham «15 dirhams»"),
+        ("en", "We made 1,200 reels.", "We made 1,200 riyals.", "amount 1200riyal «1,200 reels» late", "amount 1200riyal «1,200 riyals»"),
+        ("ar", "السعر 2000، و800 درهم والتسليم موكراتشي.", "السعر 2,800 درهم والتسليم مو كراتشي.", "amount 2800dirham «2000، و800 درهم» · not \"not\" «مو»", "amount 2800dirham «2,800 درهم» · not \"not\" «مو»"),
+    ];
+    for (lang, ear1, ear2, first, second) in rows {
+        let s = settle(ear1, Some(ear2), lang, &[], None, None);
+        assert_eq!((said(&s.first).as_str(), said(&s.second).as_str()), (first, second), "{ear1} | {ear2}");
+        let alone = settle(ear1, None, lang, &[], None, None);
+        assert!(!alone.first.is_empty() && alone.second.is_empty(), "one ear: {ear1}");
+    }
 }
 
 #[test]
