@@ -1,6 +1,6 @@
 // The page before a call in the real window, from what the core has said so far: the languages, and the deal of the last calls with what is
 // still open in it. Nobody has listened to the two voices yet, so nothing here is called ready, and what is missing is not called nothing.
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { api } from "../../lib/ipc";
 import { initial, languageName } from "../frame/SideHead";
 import type { AgreedItem, Proof } from "../store/events";
@@ -18,7 +18,7 @@ import "./pages.css";
  *  this page come: it never flashes over a call. */
 export const NO_CALL_MS = 300;
 
-const GOAL: GoalCore = { read: () => api.callGoal(), write: (goal) => api.callGoalSet(goal) };
+const goalOf = (call: string | null): GoalCore => ({ read: () => api.callGoal(call), write: (goal) => api.callGoalSet(call, goal) });
 
 const day = (proof: Proof) => ("at" in proof && proof.at ? Date.parse(proof.at) : 0);
 const saidAt = (item: AgreedItem) => Math.max(0, ...(item.deal?.proof ?? []).map(day));
@@ -72,6 +72,9 @@ export function LiveBefore({ lang, assistant, oneColumn }: { lang: WindowLang; a
 
 /** Its goal is written when it goes, so with the first word of the call at the latest. */
 function BeforeNow({ call, ...page }: { call: CallView } & Parameters<typeof LiveBefore>[0]) {
-  const { goal, onGoal, keep } = useGoal(useLineStore().callId() ?? null, GOAL);
+  const store = useLineStore();
+  // Without a state there is no call yet, whatever call this window showed before.
+  const of = (call.state && store.callId()) ?? null;
+  const { goal, onGoal, keep } = useGoal(of, useMemo(() => goalOf(of), [of]));
   return <Before {...page} data={beforeLive(call, page.lang)} goal={goal} onGoal={onGoal} onGoalLeft={() => void keep()} onCheck={null} onPick={null} onHear={null} />;
 }
