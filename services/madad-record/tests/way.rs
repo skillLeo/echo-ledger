@@ -501,6 +501,7 @@ impl Joined {
         let outs = match says {
             Says::Is(relay) => self.keeper.take(now, Input::Relay(relay)),
             Says::Result(text) => self.keeper.take_json(now, &text),
+            Says::Whole => Vec::new(),
         };
         self.take(outs);
     }
