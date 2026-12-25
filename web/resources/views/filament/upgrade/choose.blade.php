@@ -81,7 +81,7 @@
                         @if ($this->promoError)
                             <p class="el-error" id="el-promo-error" role="alert">{{ $this->promoError }}</p>
                         @elseif ($promoLine)
-                            <p class="el-field-help" style="color:var(--success);font-size:14px;line-height:20px" role="status">{{ $promoLine }}</p>
+                            <p class="el-field-help" style="color:var(--success);font-size:14px;line-height:{{ app()->isLocale('ur') ? 28 : 20 }}px" role="status">{{ $promoLine }}</p>
                         @endif
                     </form>
                 @endif

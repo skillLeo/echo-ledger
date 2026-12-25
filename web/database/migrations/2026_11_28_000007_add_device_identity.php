@@ -96,9 +96,18 @@ return new class extends Migration
             }
         }
         Schema::dropIfExists('device_merges');
-        Schema::table('devices', function (Blueprint $table): void {
+        $mysql = in_array(DB::getDriverName(), ['mysql', 'mariadb'], true);
+        Schema::table('devices', function (Blueprint $table) use ($mysql): void {
+            // On MySQL and MariaDB up()'s index took over from the foreign key's own, and they refuse to drop it while
+            // the key is there: the key goes first and comes back as it was, with its own index.
+            if ($mysql) {
+                $table->dropForeign(['user_id']);
+            }
             $table->dropIndex(['user_id', 'install_id']);
             $table->dropColumn(['install_id', 'name_chosen', 'signed_out_at', 'signed_out_by']);
+            if ($mysql) {
+                $table->foreign('user_id')->references('id')->on('users')->cascadeOnDelete();
+            }
         });
     }
 };

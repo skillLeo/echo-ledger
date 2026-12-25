@@ -42,9 +42,18 @@ return new class extends Migration
                 DB::table('workspaces')->where('id', $row->workspace_id)->update(['plan_expires_at' => $row->approved_until, 'updated_at' => $now]);
             }
         }
-        Schema::table('upgrade_requests', function (Blueprint $table): void {
+        $mysql = in_array(DB::getDriverName(), ['mysql', 'mariadb'], true);
+        Schema::table('upgrade_requests', function (Blueprint $table) use ($mysql): void {
+            // On MySQL and MariaDB up()'s index took over from the foreign key's own, and they refuse to drop it while
+            // the key is there: the key goes first and comes back as it was, with its own index.
+            if ($mysql) {
+                $table->dropForeign(['workspace_id']);
+            }
             $table->dropIndex(['workspace_id', 'status', 'started_at']);
             $table->dropColumn(['direction', 'starts_at', 'started_at']);
+            if ($mysql) {
+                $table->foreign('workspace_id')->references('id')->on('workspaces')->cascadeOnDelete();
+            }
         });
     }
 };

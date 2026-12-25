@@ -11,6 +11,7 @@ use App\Filament\Resources\Devices\DeviceResource;
 use App\Filament\Support\ConfirmItsYou;
 use App\Filament\Support\ConsoleV2;
 use App\Filament\Support\NavFrame;
+use App\Filament\Support\Refusal;
 use App\Models\Device;
 use App\Models\User;
 use App\Services\PairingService;
@@ -88,7 +89,7 @@ class ListDevices extends ListRecords
         try {
             $code = $pairing->createCode($user);
         } catch (ApiError $e) {
-            return ['pairing' => ['error' => $e->getMessage()]]; // plan device limit (B20)
+            return ['pairing' => ['error' => Refusal::words($e)]]; // plan device limit (B20)
         }
         $this->watchPairing($code);
 
@@ -125,7 +126,7 @@ class ListDevices extends ListRecords
         try {
             $code = app(PairingService::class)->createBoundCode($user, (string) $record->getKey());
         } catch (ApiError|ValidationException $e) {
-            return ['pairing' => ['error' => $e->getMessage()]];
+            return ['pairing' => ['error' => Refusal::words($e)]];
         }
         $this->watchPairing($code);
 

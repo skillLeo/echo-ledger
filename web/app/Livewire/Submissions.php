@@ -6,6 +6,7 @@ namespace App\Livewire;
 
 use App\Exceptions\ApiError;
 use App\Filament\Support\Notice as Notification;
+use App\Filament\Support\Refusal;
 use App\Filament\Support\Shell;
 use App\Models\CaptureSession;
 use App\Models\Client;
@@ -217,7 +218,7 @@ class Submissions extends Component implements HasActions, HasSchemas
         try {
             $change(app(RequestSubmissionChanges::class));
         } catch (ApiError $e) {
-            Notification::make()->title(__($e->getMessage()))->warning()->send();
+            Notification::make()->title(Refusal::words($e))->warning()->send();
 
             return;
         }

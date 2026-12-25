@@ -43,8 +43,8 @@ final class ConsoleUploadController extends Controller
             'client_id' => ['nullable', 'string', 'max:26'],
             'language' => ['nullable', 'string', 'max:16'],
         ], [
-            'size.min' => 'This file is empty.',
-            'size.max' => 'This file is larger than the '.Formats::size($max).' limit.',
+            'size.min' => __('This file is empty.'),
+            'size.max' => __('This file is larger than the :size limit.', ['size' => Formats::size($max)]),
         ]);
 
         return $this->answer(function () use ($request, $data): JsonResponse {
@@ -119,10 +119,10 @@ final class ConsoleUploadController extends Controller
         try {
             return $action();
         } catch (ApiError $e) {
-            return response()->json(['message' => $e->getMessage(), 'code' => $e->apiCode(), ...$e->extra()], $e->getStatusCode());
+            return response()->json(['message' => $e->said(), 'code' => $e->apiCode(), ...$e->extra()], $e->getStatusCode());
         } catch (HttpExceptionInterface $e) {
             // Fixed texts from the chunk checks (too large, already complete); never a trace, also with APP_DEBUG.
-            return response()->json(['message' => $e->getMessage() !== '' ? $e->getMessage() : 'The upload was refused.', 'code' => 'upload_refused'], $e->getStatusCode());
+            return response()->json(['message' => __($e->getMessage() !== '' ? $e->getMessage() : 'The upload was refused.'), 'code' => 'upload_refused'], $e->getStatusCode());
         }
     }
 
