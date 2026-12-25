@@ -172,13 +172,14 @@ describe('what the AI is asked and what it writes', function (): void {
         // Nobody says the 15th, which the stand-in writes in its answer and in its brief.
         $lines->forceFill(['segments' => array_replace_recursive($lines->segments, [3 => ['text' => 'We launch in November 5']])])->save();
         app(ClientWorkspace::class)->makeNotes($session);
-        $answer = fn (): string => $this->postJson("/api/clients/{$project->id}/ask", ['question' => 'When do we launch?'])->assertOk()->json('data.answer');
+        $answer = fn (string $question): string => $this->postJson("/api/clients/{$project->id}/ask", ['question' => $question])->assertOk()->json('data.answer');
         $deadlines = fn (): array => app(ClientWorkspace::class)->refreshBrief($project->fresh())->sections['deadlines'];
 
-        expect($answer())->toBe('Launch is on November 15.')->and($deadlines())->toBe(['Nov 15']);
+        expect($answer('When do we launch?'))->toBe('Launch is on November 15.')->and($deadlines())->toBe(['Nov 15']);
         checkNumbers();
-        // The brief first: Ask reads it, and the one written before the switch says the 15th as if it were sure.
-        expect($deadlines())->toBe(['Nov 15 (verify)'])->and($answer())->toBe('Launch is on November 15 (verify).');
+        // The brief first: Ask reads it, and the one written before the switch says the 15th as if it were sure. And another
+        // question: the same one gets its first answer again for a while (AskOnce).
+        expect($deadlines())->toBe(['Nov 15 (verify)'])->and($answer('When is the launch?'))->toBe('Launch is on November 15 (verify).');
     });
 
     it('stands in the report after a call, in its email and in the project\'s memory as it came', function (bool $on): void {

@@ -80,7 +80,7 @@ beforeEach(function (): void {
     $this->travelTo('2026-11-17 11:42:00');
     Mail::fake();
     $this->person = Fx::user(['name' => 'Sample Owner', 'email' => 'owner@example.test']);
-    Workspace::query()->whereKey($this->person->current_workspace_id)->update(['plan_id' => Plan::query()->where('key', 'pro')->value('id'), 'plan_expires_at' => now()->addDays(30)]);
+    Workspace::query()->whereKey($this->person->current_workspace_id)->update(['plan_id' => Plan::query()->where('key', 'business')->value('id'), 'plan_expires_at' => now()->addDays(30)]);
     $this->device = Fx::device($this->person->fresh(), ['workspace_id' => $this->person->current_workspace_id, 'platform' => 'windows', 'name' => 'Sample PC']);
     $this->token = Fx::token($this->device);
 });
@@ -89,6 +89,9 @@ it('makes the same call from its start to its notes', function (bool $launched):
     standsAs($launched);
     $call = oneCallOfToday($this, $this->device, $this->token);
 
+    // A step that is refused compares nothing.
+    $refused = array_filter(array_column(array_map(static fn (string $name, array $a): array => [$name, $a['status']], array_keys($call['answers']), $call['answers']), 1, 0), static fn (int $status): bool => $status >= 400);
+    expect($launched ? $refused : [])->toBe([]);
     $filled = static fn (array $rows): array => ['rows' => count($rows), 'filled' => array_values(array_unique(array_merge(...array_map(static fn (array $row): array => array_keys(array_filter($row, static fn (mixed $v): bool => $v !== null)), $rows))))];
     sameAsBefore($launched ? 'a call after the launch' : 'a call', [
         ...array_combine(array_map(static fn (string $name): string => "answer: {$name}", array_keys($call['answers'])), array_map(static fn (array $a): array => ['status' => $a['status'], 'answer' => shapeOfAnswer($a['answer'])], $call['answers'])),

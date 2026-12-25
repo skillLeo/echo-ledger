@@ -41,12 +41,18 @@ final class PretendCompanies
     /** @var list<array{string, mixed}> what was asked, in order: [method and address, body] */
     public static array $asked = [];
 
+    /** The job as the engine got it: where it says that it is done, and with which header. */
+    public static ?stdClass $job = null;
+
     public static function listen(): void
     {
-        self::$asked = [];
+        [self::$asked, self::$job] = [[], null];
         Http::fake(function (Request $request) {
             $path = (string) parse_url($request->url(), PHP_URL_PATH);
             $isSound = str_contains(implode($request->header('Content-Type')), 'octet-stream') || str_contains($path, '/upload');
+            if ($request->method() === 'POST' && $path === '/v2/transcript') {
+                self::$job = json_decode($request->body());
+            }
             self::$asked[] = [$request->method().' '.$request->url(), $isSound ? 'sound' : plainAnswer(json_decode($request->body()) ?? $request->body())];
 
             return match (true) {
@@ -194,6 +200,7 @@ function oneCallOfToday(object $test, Device $device, string $token): array
         app(CredentialVault::class)->put($company, 'api_key', $key);
     }
     app(CredentialVault::class)->put('assemblyai', 'webhook_secret', 'whsec_test_secret');
+    config(['app.url' => 'https://app.example.com']); // an address that an engine can reach, so that it is told where to say "done"
     PretendCompanies::listen();
     $answers = $questions = [];
     $n = 0;
@@ -224,8 +231,10 @@ function oneCallOfToday(object $test, Device $device, string $token): array
     $test->asToken($token)->uploadAll($recording, $sound, (int) $done['recordings'][0]['upload']['chunk_size_bytes'])->assertSuccessful();
     $step('its sound is here', 'POST', "/api/recordings/{$recording}/complete");
     $test->flushHeaders();
-    // The engine says that it is done.
-    $test->withHeaders(['X-EchoLedger-Signature' => 'whsec_test_secret'])->postJson('/api/webhooks/assemblyai', ['transcript_id' => 'job_1', 'status' => 'completed']);
+    // The engine says that it is done, where and how it was told to.
+    $job = PretendCompanies::$job;
+    $test->withHeaders([$job->webhook_auth_header_name => $job->webhook_auth_header_value])->postJson((string) $job->webhook_url, ['transcript_id' => 'job_1', 'status' => 'completed'])->assertOk();
+    $test->flushHeaders();
     $session = $step('the recording', 'GET', "/api/sessions/{$call}");
     $transcript = collect($session['session']['transcripts'] ?? $session['transcripts'] ?? $session['data']['transcripts'] ?? [])->firstWhere('kind', 'final')['id']
         ?? unscoped(fn (): mixed => DB::table('transcripts')->where('capture_session_id', $call)->where('kind', 'final')->value('id'));

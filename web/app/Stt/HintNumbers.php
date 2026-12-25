@@ -42,6 +42,9 @@ final class HintNumbers
      */
     private static ?array $clues = null;
 
+    /** @var list<string>|null */
+    private static ?array $ends = null;
+
     /** [$term] without its amounts, shares, lengths of time, times, dates, codes and numbers over ten. */
     public static function without(string $term): string
     {
@@ -128,7 +131,10 @@ final class HintNumbers
     {
         preg_match_all('/[\p{L}\p{M}]+/u', $term, $found);
 
-        return array_any($found[0], fn (string $word): bool => self::isWord($word) || self::isClue($word));
+        // An engine cuts a number word in two, and the reader puts it together again: "for ty percent", "پچ پن فیصد".
+        $pairs = array_map(static fn (string $word, string $next): string => $word.$next, array_slice($found[0], 0, -1), array_slice($found[0], 1));
+
+        return array_any([...$found[0], ...$pairs], fn (string $word): bool => self::isWord($word) || self::isClue($word));
     }
 
     private static function isClue(string $word): bool
@@ -139,9 +145,9 @@ final class HintNumbers
             return true;
         }
         // اکیسویں, "ikkiswen": the twenty-first.
-        $ends = [...Book::data()['numbers']['ur']['ordinal_end'], ...Book::data()['numbers']['ur-Latn']['ordinal_end']];
+        self::$ends ??= array_map(Text::fold(...), [...Book::data()['numbers']['ur']['ordinal_end'], ...Book::data()['numbers']['ur-Latn']['ordinal_end']]);
 
-        return array_any($ends, fn (string $end): bool => str_ends_with($word, Text::fold($end)) && isset($clues[substr($word, 0, -strlen(Text::fold($end)))]));
+        return array_any(self::$ends, fn (string $end): bool => str_ends_with($word, $end) && isset($clues[substr($word, 0, -strlen($end))]));
     }
 
     /** @return array<string, true> */
@@ -181,7 +187,7 @@ final class HintNumbers
         // "Two weeks" and "two riyals" are one word in Arabic.
         $tables = [$data['units']['duration_dual'], $data['units']['currency_dual']];
         foreach (self::LANGS as $lang) {
-            foreach (['value', 'hundreds', 'scale', 'dual_scale', 'prefix_part'] as $name) {
+            foreach (['value', 'hundreds', 'scale', 'scale_after', 'dual_scale', 'prefix_part'] as $name) {
                 $tables[] = $data['numbers'][$lang][$name] ?? [];
             }
             foreach (['hundred', 'half', 'quarter'] as $name) {
