@@ -261,6 +261,7 @@ impl Keeper {
             Input::CardGone(away) => self.card_gone(&away),
             Input::Say(say) => self.say(say),
             Input::SayGone(away) => self.say_gone(&away),
+            Input::Sentences(said) => self.sentences(said),
             Input::Agreed(agreed) => self.agreed(agreed),
             Input::Command(command) => self.command(command),
         }
@@ -284,6 +285,7 @@ impl Keeper {
                 | Input::CardGone(_)
                 | Input::Say(_)
                 | Input::SayGone(_)
+                | Input::Sentences(_)
                 | Input::Agreed(_)),
             ) => self.take(now, input),
             _ => {

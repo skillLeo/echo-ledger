@@ -3,10 +3,10 @@
 use serde_json::{Map, Value};
 
 use super::{Keeper, Phase};
-use crate::input::{By, Command, Reason, Relay};
+use crate::input::{By, CanWrite, Command, Reason, Relay};
 use crate::json;
 use crate::output::Job;
-use crate::record::{CallState, Checks, Level, Moment};
+use crate::record::{CallState, Checks, Level, Moment, Sentences, SentencesWhy};
 
 impl Keeper {
     /// Something about the call changed: only the fields that are in `change`, and `null` takes one away.
@@ -42,6 +42,10 @@ impl Keeper {
     /// The state that follows. `has_wall`: the app said what time it is.
     fn go_on(&mut self, mut next: CallState, has_wall: bool) {
         next.checks = self.checks_now();
+        if self.state.sentences_why == Some(SentencesWhy::UsedUp) {
+            // For the whole call: a relay that comes back, or a later word of it, gives nobody new ones.
+            (next.sentences, next.sentences_why) = (self.state.sentences, self.state.sentences_why);
+        }
         if !has_wall {
             next.wall = self.wall();
         }
@@ -128,6 +132,14 @@ impl Keeper {
         }
     }
 
+    /// Whether anybody can write a sentence now.
+    pub(super) fn sentences(&mut self, said: CanWrite) {
+        let is_off = said.state == Sentences::Off;
+        // While they were never off, nobody has to be told that they are on.
+        let sentences = if is_off { Some(Sentences::Off) } else { self.state.sentences.map(|_| Sentences::On) };
+        self.go_on(CallState { sentences, sentences_why: said.why.filter(|_| is_off), ..self.state.clone() }, false);
+    }
+
     // ---- commands
 
     pub(super) fn command(&mut self, command: Command) {
@@ -178,6 +190,8 @@ impl Keeper {
                 self.start_reading_back();
                 true
             }
+            // Nobody can answer, and the state of the call has said so already: nothing goes out that would be waited for.
+            "say.another" | "say.ask" if self.state.sentences == Some(Sentences::Off) => false,
             "say.another" | "say.ask" | "say.missed" | "agreed.i_said_it" | "agreed.send_card" | "agreed.remove" => true,
             _ => {
                 self.counts.unreadable += 1;

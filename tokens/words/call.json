@@ -959,6 +959,18 @@
       "ur": "ابھی تنبیہات بند ہیں۔ ترجمہ جاری ہے۔",
       "note": "New text, not in the design: the checks are paused or off for this call"
     },
+    "strip.usedUp": {
+      "en": "Suggested answers are used up for this call.",
+      "ar": "نفدت الردود المقترحة لهذه المكالمة.",
+      "ur": "اس کال کے تجویز کردہ جواب ختم ہو گئے ہیں۔",
+      "note": "New text, not in the design: this call has had as many as it may. No offer beside it"
+    },
+    "strip.goOn": {
+      "en": "Captions and checks go on.",
+      "ar": "الترجمة والتنبيهات مستمرة.",
+      "ur": "ترجمہ اور تنبیہات جاری ہیں۔",
+      "note": "New text, not in the design: behind strip.usedUp, while it is true"
+    },
     "window.close": {
       "en": "Close this window",
       "ar": "إغلاق النافذة",
