@@ -531,7 +531,7 @@ fun LibraryMenuSheet(data: LibraryMenuData, actions: LibraryMenuActions, onDismi
                             stringResource(R.string.v2_lf_item_options, list.name),
                             buildList {
                                 if (data.labelsV2) {
-                                    add(line(stringResource(R.string.v2_lb_edit_ask)) { actions.onEditLabel(list) })
+                                    add(line(PhoneAction.EditLabel) { actions.onEditLabel(list) })
                                 } else {
                                     add(line(stringResource(R.string.v2_lf_rename)) { actions.onRenameLabel(list) })
                                     add(line(stringResource(R.string.v2_lists_recolour)) { actions.onRecolourLabel(list) })

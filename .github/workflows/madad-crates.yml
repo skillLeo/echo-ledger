@@ -1,6 +1,7 @@
 # The Madad crates (services/madad-*) on Linux, as the relay runs them: every test, clippy with warnings as errors, and
 # the speed test of a crate that has one (tests/speed.rs, a release build). A new crate needs nothing here: every folder
 # with that name and a Cargo.toml is found and gets its own job. No secrets, and no real engine is called.
+# Push your branch instead of running cargo test and clippy on a shared Mac: the answer is here in a few minutes.
 name: Madad crates
 
 on:
@@ -17,8 +18,8 @@ permissions:
 
 concurrency:
   group: madad-crates-${{ github.ref }}
-  # A newer push to a branch cancels its older run, but never on v1.1 or main: each merge gets its own result.
-  cancel-in-progress: ${{ github.ref != 'refs/heads/v1.1' && github.ref != 'refs/heads/main' }}
+  # A newer push to a branch cancels its older run, but never on a main branch: each merge gets its own result.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/v1.1' && github.ref != 'refs/heads/main' && github.ref != 'refs/heads/madad/main' }}
 
 jobs:
   find:
@@ -30,21 +31,33 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          fetch-depth: 0
+          filter: blob:none
           persist-credentials: false
 
       # No crate at all is a mistake in this file or a folder that was renamed, not a green run.
+      # GitHub compares a new branch's first push with main, which has no crate, so every new branch would start them
+      # all. This asks what changed since the branch left madad/main instead: nothing of a crate, nothing to run.
       - name: List them
         id: list
+        env:
+          ALWAYS: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/madad/main' }}
         run: |
           set -eu
           crates=$(find services -mindepth 2 -maxdepth 2 -path 'services/madad-*/Cargo.toml' -printf '%h\n' | sort | jq -Rnc '[inputs]')
           echo "$crates"
           test "$crates" != '[]'
+          if [ "$ALWAYS" != true ] && base=$(git merge-base HEAD origin/madad/main) &&
+            git diff --quiet "$base" HEAD -- 'services/madad-*' .github/workflows/madad-crates.yml; then
+            echo "No crate changed since the branch left madad/main at $base."
+            crates='[]'
+          fi
           echo "crates=$crates" >> "$GITHUB_OUTPUT"
 
   crate:
     name: ${{ matrix.crate }}
     needs: find
+    if: needs.find.outputs.crates != '[]'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:

@@ -54,7 +54,7 @@ async fn a_subfolder_is_created_and_a_project_moved_with_parent_id() {
     let body = json!({"name": "Invoices", "color": null, "avatar": null, "parent_id": ACME});
     assert_eq!(api.create_client(&body).await.unwrap()["data"]["path"][0]["name"], "Acme");
     let err = api.update_client(ZED, &json!({"parent_id": ACME})).await.unwrap_err();
-    assert_eq!(err.to_string(), "Projects can be nested 4 levels deep at most. Pick a folder higher up.");
+    assert_eq!(err.to_string(), "A project can be nested 4 levels deep at most. Pick a folder higher up.");
     assert_eq!(server.requests()[1].json(), json!({"parent_id": ACME}));
 }
 

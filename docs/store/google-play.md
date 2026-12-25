@@ -160,11 +160,20 @@ Policy and programs › App content, top to bottom. Each answer is a draft until
     | Type | Feature | If delayed | If stopped | Use case |
     |---|---|---|---|---|
     | Microphone | Records a voice note, an in-person meeting, or a Call Assistant session that the person starts with the Record button. A notification with Stop shows for the whole recording. | The first words are not recorded. | The rest of the meeting is not recorded. | Audio recording started by the user |
-    | Media projection | Two features, each started by a tap and Android's own screen-capture prompt, which asks every time. Watch and game translate shows translated subtitles of another app's sound (a video, a game's voice chat) in a floating window, with a notification with Stop. Take a screenshot, on the recording pill during a recording, takes one picture, saves it to Pictures/Screenshots, adds it to that recording and stops at once. | The first sentences are not translated; the picture shows the screen a moment after the tap. | Subtitles stop mid-video; no picture is taken, and the app says so. | Capturing another app's audio for live subtitles, and a screenshot the user asks for |
+    | Media projection | Two features, each started by a tap and Android's own screen-capture prompt, which asks every time. Watch and game translate shows translated subtitles of another app's sound (a video, a game's voice chat) in a floating window, with a notification with Stop. Look at screen, on the Call Assistant's card during a recording, works once the person has turned on screen help: it takes one picture of the screen, sends it to get an answer about it and stops at once, with a notification while it looks. The app saves the picture only if the person taps Keep. | The first sentences are not translated; the picture shows the screen a moment after the tap. | Subtitles stop mid-video; no picture is taken, and the card says so. | Capturing another app's audio for live subtitles, and one picture of the screen for an answer the user asks for |
 
-    Videos: one per type, 30 to 60 seconds, from the Play build with sample content, uploaded to YouTube as Unlisted.
-    The steps are in [LAUNCH.md §2.7](../LAUNCH.md#27-foreground-service-declarations-and-demo-videos). If screen help
-    ("Look at screen") is on by the submission, add it to the media projection row and to its video.
+    Videos: one per type, from the Play build with sample content, 30 to 60 seconds for each feature, uploaded to
+    YouTube as Unlisted. The media projection video shows both of its features, one after the other. The steps are in
+    [LAUNCH.md §2.7](../LAUNCH.md#27-foreground-service-declarations-and-demo-videos).
+
+    **Look at screen** is in the form because screen help goes on for everyone at launch, once the new privacy page is
+    live ([LAUNCH_DAY.md, step 4](../runbooks/LAUNCH_DAY.md#step-4-the-flags-admin--interface-flags-last)). Before the
+    video and before every submission, `ca_card_v2` and `ca_screen_help` must be on for the review account, so that a
+    reviewer finds what the form names. If screen help is still off at a submission, take Look at screen out of the row
+    and out of the video.
+
+    **Take a screenshot** is not in the form: the recording pill offers it only while both sides of a call are
+    recorded, which the Play build never does.
 
 ## 4. Data safety
 
@@ -188,7 +197,7 @@ behind it, are in [LAUNCH.md §2.9](../LAUNCH.md#data-safety-play-build--draft-h
 | Personal info › User IDs | Required | App functionality, Account management |
 | Location › Approximate location (the country, from the sign-in address) | Required | Fraud prevention, security, and compliance |
 | Messages › Other in-app messages (a note sent with a recording, Contact support, Send feedback) | Optional | App functionality |
-| Photos and videos › Photos (profile picture, screenshots added to a recording, Get ready photos) | Optional | App functionality, Account management |
+| Photos and videos › Photos (profile picture, screenshots added to a recording, Get ready photos, the one picture Look at screen sends) | Optional | App functionality, Account management |
 | Audio › Voice or sound recordings | Required | App functionality |
 | Audio › Other audio files (shared into the app) | Optional | App functionality |
 | Files and docs (project files, Get ready documents) | Optional | App functionality |
@@ -210,7 +219,7 @@ ID after an upload, the wrong build was uploaded: fix the build, don't fill in t
 | Microphone | The first time the person taps Record | Recording voice notes and meetings, the voice keyboard, live captions, the Call Assistant |
 | Notifications (Android 13 and later) | Yes | The recording notification with Stop; upload and transcript notices |
 | Camera | The first time | Scanning a sign-in QR code; a photo for Get ready, sent only when the person taps Send |
-| Display over other apps | The person turns it on in Android settings | The recording pill, the caption bubble and translate subtitles |
+| Display over other apps | The person turns it on in Android settings | The recording pill, the caption bubble, the Call Assistant's card and translate subtitles |
 | Foreground service: microphone, media projection | No | §3.13 |
 | Detect screen recording (Android 15 and later) | No | Shrinks the app's floating window to a dot while the screen is recorded or shared |
 | Start at boot | No | Turns auto-record back on after a restart or an app update |

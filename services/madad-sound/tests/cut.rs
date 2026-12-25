@@ -116,7 +116,7 @@ fn a_late_piece_fills_its_own_gap_and_nothing_comes_twice() {
     let message = |start: u64| {
         let mut encoder = Encoder::new(Format::Plain).unwrap();
         let part = &said[at(start)..at(start + 100)];
-        let packets: Vec<Packet> = part.chunks(320).map(|part| encoder.encode(part.try_into().unwrap()).unwrap()).collect();
+        let packets: Vec<Packet> = part.as_chunks().0.iter().map(|part| encoder.encode(part).unwrap()).collect();
         read(write(Side::Me, start, &packets).unwrap().as_ref()).unwrap()
     };
     let mut ring = Ring::new();
@@ -242,7 +242,7 @@ fn a_line_without_length_is_no_clip() {
 fn a_packet_that_cannot_be_unpacked_is_a_gap() {
     let said = voice(16, 1_000);
     let mut encoder = Encoder::new(OPUS).unwrap();
-    let mut packets: Vec<Packet> = said.chunks(320).map(|part| encoder.encode(part.try_into().unwrap()).unwrap()).collect();
+    let mut packets: Vec<Packet> = said.as_chunks().0.iter().map(|part| encoder.encode(part).unwrap()).collect();
     // Two frames of 10 ms whose first is said to be longer than the packet.
     packets[25] = Packet::new(OPUS, &[8 << 3 | 2, 200, 1, 2, 3]).unwrap();
     let mut ring = Ring::new();
@@ -266,6 +266,6 @@ fn the_wav_is_16_khz_one_channel_and_holds_the_samples() {
     assert_eq!((number(4), number(16), number(24), number(28), number(40)), (32_036, 16, 16_000, 32_000, 32_000));
     assert_eq!(bytes[20..24], [1, 0, 1, 0]);
     assert_eq!(bytes[32..36], [2, 0, 16, 0]);
-    let samples: Vec<i16> = bytes[44..].chunks(2).map(|two| i16::from_le_bytes([two[0], two[1]])).collect();
+    let samples: Vec<i16> = bytes[44..].as_chunks().0.iter().map(|two| i16::from_le_bytes(*two)).collect();
     assert!(samples == said[at(500)..at(1_500)]);
 }

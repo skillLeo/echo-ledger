@@ -19,3 +19,8 @@ zeroize = "1.9"
 [dev-dependencies]
 # Only for the test that must not compile: sound can never be serialized.
 serde = "1"
+
+# The tests pack, unpack and compare minutes of sound, which takes many times as long without it. The checks of a test
+# build (number too large, place outside a list) stay on.
+[profile.dev]
+opt-level = 3
