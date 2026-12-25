@@ -1,8 +1,8 @@
 // One caption sentence as the window paints it: two rows and, under them, at most one small note. It paints what it
 // is given (the core's states) and decides nothing; the styles are in captions.css. memo: a line redraws only when its
 // own words change, never because another line did.
-import { memo, type ReactNode } from "react";
-import { bidiRuns, langProps } from "./bidi";
+import { Fragment, memo, type ReactNode, type Ref } from "react";
+import { bidiRuns, langProps, localDigits, rowPieces } from "./bidi";
 import { word, type WindowLang } from "./words";
 
 /** How a piece of text looks. The states of docs/MADAD_CONTRACT.md, section 5; without one it is settled and white. */
@@ -33,8 +33,8 @@ export type Note =
   | { kind: "notHeard" }
   /** Only one engine heard a price that sounds like another one. */
   | { kind: "notChecked" }
-  /** The translation still says another value; `value` is what was said. */
-  | { kind: "translation"; value: string };
+  /** The translation still says another value; `value` is what was said, when it is one short thing. */
+  | { kind: "translation"; value?: string };
 
 export interface PaintedLine {
   side: "them" | "me";
@@ -51,44 +51,44 @@ export interface PaintedLine {
   uiLang: WindowLang;
   /** Yours only: "{name} hears:" before the small row of the newest line. */
   hearsName?: string;
+  /** The small row stands above on both sides: everybody in one column. */
+  smallFirst?: boolean;
+  /** ٠-٩ in Arabic rows and ۰-۹ in Urdu ones. */
+  localDigits?: boolean;
 }
 
 const ICON_CHECK = "M5 12.500l4.500 4.500L19 7.500";
 const ICON_AGREED = "M2.500 12.500 7 17l8.500-8.500M12.500 16l1 1L22 8.500";
 const ICON_ASK = "M4 5.500h16v11h-9L6.500 20v-3.500H4zM8 11h8";
 
-function Words({ row }: { row: Row }) {
-  const rtl = langProps(row.lang).dir === "rtl";
-  const out: ReactNode[] = [];
-  row.segments.forEach((s, i) => {
-    const runs = bidiRuns(s.text, rtl);
-    const words = runs.map((r, j) => (r.isolate ? <bdi key={j}>{r.text}</bdi> : r.text));
-    if (!s.look && !s.mark && !s.corrected && !s.soft) {
-      out.push(<span key={i}>{words}</span>);
-      return;
-    }
-    const look = { className: "mdw-w", "data-look": s.look, "data-mark": s.mark, "data-corrected": s.corrected ? "" : undefined, "data-soft": s.soft ? "" : undefined };
-    // One number or one name carries its look itself: WebKit draws a box around a <bdi> in two pieces.
-    if (runs.length === 1 && runs[0].isolate && s.mark !== "agreed") {
-      out.push(
-        <bdi key={i} {...look}>
-          {runs[0].text}
-        </bdi>,
-      );
-      return;
-    }
-    out.push(
-      <span key={i} {...look}>
-        {s.mark === "agreed" && (
-          <svg className="mdw-tick" viewBox="0 0 24 24" aria-hidden="true">
-            <path d={ICON_AGREED} />
-          </svg>
-        )}
-        {words}
-      </span>,
-    );
+/** Some words with one look. `inside`: they stand in a <bdi> already. */
+function Worn({ text, wears: s, rtl, inside }: { text: string; wears: Segment; rtl: boolean; inside?: boolean }) {
+  const runs = inside ? [{ text, isolate: false }] : bidiRuns(text, rtl);
+  const words = runs.map((r, j) => (r.isolate ? <bdi key={j}>{r.text}</bdi> : r.text));
+  if (!s.look && !s.mark && !s.corrected && !s.soft) return <span>{words}</span>;
+  const look = { className: "mdw-w", "data-look": s.look, "data-mark": s.mark, "data-corrected": s.corrected ? "" : undefined, "data-soft": s.soft ? "" : undefined };
+  // One number or one name carries its look itself: WebKit draws a box around a <bdi> in two pieces.
+  if (runs.length === 1 && runs[0].isolate && s.mark !== "agreed") return <bdi {...look}>{runs[0].text}</bdi>;
+  return (
+    <span {...look}>
+      {s.mark === "agreed" && (
+        <svg className="mdw-tick" viewBox="0 0 24 24" aria-hidden="true">
+          <path d={ICON_AGREED} />
+        </svg>
+      )}
+      {words}
+    </span>
+  );
+}
+
+function Words({ row, local }: { row: Row; local?: boolean }) {
+  const { dir, "data-face": face } = langProps(row.lang);
+  const rtl = dir === "rtl";
+  const texts = row.segments.map(({ text }) => (local ? localDigits(text, face) : text));
+  return rowPieces(texts, rtl).map(({ isolate, pieces }, i) => {
+    const words = pieces.map(({ text, of }, j) => <Worn key={j} text={text} wears={row.segments[of]} rtl={rtl} inside={isolate} />);
+    return isolate ? <bdi key={i}>{words}</bdi> : <Fragment key={i}>{words}</Fragment>;
   });
-  return <>{out}</>;
 }
 
 function Icon({ d }: { d: string }) {
@@ -100,8 +100,8 @@ function Icon({ d }: { d: string }) {
 }
 
 /** The class of the note's colour, its small picture, and its words. */
-function noteParts(note: Note, lang: WindowLang): { tone: string; sign?: ReactNode; words: ReactNode } {
-  const said = (text: string) => <Words row={{ lang, segments: [{ text }] }} />;
+function noteParts(note: Note, lang: WindowLang, local?: boolean): { tone: string; sign?: ReactNode; words: ReactNode } {
+  const said = (text: string) => <Words row={{ lang, segments: [{ text }] }} local={local} />;
   switch (note.kind) {
     case "listening":
       return {
@@ -120,7 +120,7 @@ function noteParts(note: Note, lang: WindowLang): { tone: string; sign?: ReactNo
     case "notChecked":
       return { tone: "quiet", words: word("line.notChecked", lang) };
     case "translation":
-      return { tone: "doubt", words: said(word("line.translationDoubt", lang, { value: note.value })) };
+      return { tone: "doubt", words: said(note.value === undefined ? word("line.translationUnsure", lang) : word("line.translationDoubt", lang, { value: note.value })) };
     case "clear":
       return { tone: "clear", sign: <Icon d={ICON_CHECK} />, words: said(note.value === undefined ? word("line.clear", lang) : word("line.clearNow", lang, { value: note.value })) };
     case "ask":
@@ -137,8 +137,8 @@ function noteParts(note: Note, lang: WindowLang): { tone: string; sign?: ReactNo
 }
 
 /** The note has its own place under the line (captions.css), so it comes and goes without moving a word. */
-function NoteLine({ note, lang }: { note: Note; lang: WindowLang }) {
-  const { tone, sign, words } = noteParts(note, lang);
+function NoteLine({ note, lang, local }: { note: Note; lang: WindowLang; local?: boolean }) {
+  const { tone, sign, words } = noteParts(note, lang, local);
   return (
     <span className={`mdw-note mdw-note--${tone}`} {...langProps(lang)} role="status">
       {sign}
@@ -157,7 +157,7 @@ function SmallRow({ line }: { line: PaintedLine }) {
   if (!hears) {
     return (
       <p className="mdw-small" {...langProps(row.lang)}>
-        <Words row={row} />
+        <Words row={row} local={line.localDigits} />
       </p>
     );
   }
@@ -167,29 +167,30 @@ function SmallRow({ line }: { line: PaintedLine }) {
         <Words row={{ lang: line.uiLang, segments: [{ text: hears }] }} />{" "}
       </span>
       <bdi {...langProps(row.lang)}>
-        <Words row={row} />
+        <Words row={row} local={line.localDigits} />
       </bdi>
     </p>
   );
 }
 
-function BigRow({ row }: { row: Row }) {
+function BigRow({ row, local }: { row: Row; local?: boolean }) {
   return (
     <p className="mdw-big" {...langProps(row.lang)}>
-      <Words row={row} />
+      <Words row={row} local={local} />
     </p>
   );
 }
 
-export const CaptionLine = memo(function CaptionLine({ line }: { line: PaintedLine }) {
+export const CaptionLine = memo(function CaptionLine({ line, ref }: { line: PaintedLine; ref?: Ref<HTMLDivElement> }) {
   const cls = `mdw-line mdw-line--${line.side}${line.old ? " mdw-line--old" : ""}`;
+  const smallFirst = line.side === "them" || line.smallFirst;
   const small = <SmallRow line={line} />;
-  const big = <BigRow row={line.big} />;
+  const big = <BigRow row={line.big} local={line.localDigits} />;
   return (
-    <div className={cls} data-big-dir={langProps(line.big.lang).dir} data-gone={line.gone ? "" : undefined} aria-hidden={line.gone || undefined}>
-      {line.side === "them" ? small : big}
-      {line.side === "them" ? big : small}
-      {line.note && !line.gone && <NoteLine note={line.note} lang={line.uiLang} />}
+    <div ref={ref} className={cls} data-big-dir={langProps(line.big.lang).dir} data-gone={line.gone ? "" : undefined} aria-hidden={line.gone || undefined}>
+      {smallFirst ? small : big}
+      {smallFirst ? big : small}
+      {line.note && !line.gone && <NoteLine note={line.note} lang={line.uiLang} local={line.localDigits} />}
     </div>
   );
 });
