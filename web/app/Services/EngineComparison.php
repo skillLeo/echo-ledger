@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Enums\RecordingRole;
 use App\Enums\SessionStatus;
 use App\Enums\SttProviderKey;
 use App\Enums\TranscriptKind;
@@ -11,12 +12,16 @@ use App\Enums\TranscriptStatus;
 use App\Http\Resources\TranscriptResource;
 use App\Jobs\TranscribeFinalJob;
 use App\Models\CaptureSession;
+use App\Models\Recording;
 use App\Models\Transcript;
 use App\Models\UsageLedgerEntry;
 use App\Services\Accuracy\EnginePick;
+use App\Services\Usage\UsageLedger;
+use App\Stt\Data\NormalizedTranscript;
 use App\Stt\LanguageChoice;
 use App\Stt\LanguageRouter;
 use App\Stt\ScriptCheck;
+use App\Stt\SttManager;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
@@ -24,9 +29,9 @@ use RuntimeException;
  * Compare engines (console, since v1.1.2): the same recording runs through up to three engines for one language, each
  * kept as a `trial` transcript (never the recording's transcript, never searched or shared). The result lists each
  * run with its text and cost; the winner becomes the first engine for that language, and can also become the
- * recording's transcript (the old one is kept as the second version). Since the Gulf work a pick may name the exact
- * model of an engine (EnginePick, kept in the run's `meta.model_choice`); Microsoft may be compared on Arabic and Urdu,
- * where it never routes a recording (COMPARE_ONLY).
+ * recording's transcript (the old one is kept as the second version). A pick may name the exact model of an engine
+ * (EnginePick, kept in the run's `meta.model_choice`), and makes its engine the first one only when that is the model new
+ * recordings run. Microsoft may be compared on Arabic and Urdu, where it never routes a recording (COMPARE_ONLY).
  */
 final class EngineComparison
 {
@@ -40,7 +45,13 @@ final class EngineComparison
      */
     public const COMPARE_ONLY = ['azure_mai' => ['ar', 'ur']];
 
-    public function __construct(private readonly LanguageRouter $router, private readonly ProviderCopyEraser $eraser) {}
+    public function __construct(
+        private readonly LanguageRouter $router,
+        private readonly ProviderCopyEraser $eraser,
+        private readonly SettingsRepository $settings,
+        private readonly SttManager $stt,
+        private readonly UsageLedger $ledger,
+    ) {}
 
     /**
      * Starts one run per engine; an earlier run of the same engine, of any model, is replaced. Two models of one engine
@@ -65,6 +76,9 @@ final class EngineComparison
             $other = $picks[$pick->engine->value] ?? $pick;
             if ($other->key() !== $pick->key()) {
                 throw new RuntimeException('Pick one model of '.$pick->engine->getLabel().': a recording keeps one run per engine.');
+            }
+            if (! $this->hears($pick, $session)) {
+                throw new RuntimeException($pick->modelLabel().' hears one side at a time: it needs this stereo recording as WAV or as one file per side.');
             }
             $picks[$pick->engine->value] = $pick;
         }
@@ -117,9 +131,47 @@ final class EngineComparison
     }
 
     /**
-     * The runs of a recording, side by side.
+     * What the dialog offers on [$language] for [$session]: each engine as set on Settings, then each of its models that can
+     * hear this recording.
      *
-     * @return list<array{id: string, provider: string, label: string, model: string|null, status: string, error: string|null, detail: string|null, language: string, cost_usd: float|null, minutes: float|null, script_warning: string|null, text: string}>
+     * @return array<string, string> EnginePick::key() => label
+     */
+    public function options(?string $language, CaptureSession $session): array
+    {
+        $options = [];
+        foreach ($this->choices($language, $session) as $engine) {
+            foreach (EnginePick::optionsFor($engine) as $key => $label) {
+                $pick = EnginePick::parse($key);
+                if ($pick !== null && $this->hears($pick, $session)) {
+                    $options[$key] = $label;
+                }
+            }
+        }
+
+        return $options;
+    }
+
+    /**
+     * MAI-Transcribe hears one side at a time, so by name it takes a stereo recording only with a ready file per side, or
+     * as WAV, which its driver splits (AzureMaiDriver). `choices()` has checked the engine as set on Settings.
+     */
+    private function hears(EnginePick $pick, CaptureSession $session): bool
+    {
+        if ($pick->engine !== SttProviderKey::AzureMai || $pick->model === null) {
+            return true;
+        }
+        $files = $session->recordings()->get()->keyBy(fn (Recording $r): string => $r->role->value);
+        $primary = $files->get(RecordingRole::Primary->value);
+
+        return $primary === null || $primary->channels < 2 || in_array($primary->mime, ['audio/wav', 'audio/x-wav'], true)
+            || ($files->get(RecordingRole::Channel1->value)?->isReady() === true && $files->get(RecordingRole::Channel2->value)?->isReady() === true);
+    }
+
+    /**
+     * The runs of a recording, side by side. `not_default` says why a run's engine cannot become the first one for its
+     * language; null when it can.
+     *
+     * @return list<array{id: string, provider: string, label: string, model: string|null, status: string, error: string|null, detail: string|null, language: string, language_code: string|null, cost_usd: float|null, minutes: float|null, script_warning: string|null, not_default: string|null, text: string}>
      */
     public function results(CaptureSession $session): array
     {
@@ -142,9 +194,12 @@ final class EngineComparison
                 'error' => $run->failureText(),
                 'detail' => $run->status === TranscriptStatus::Failed ? $run->error : null,
                 'language' => LanguageChoice::label($run->language),
+                // Its code too: Arabic is set in Naskh, Urdu in Nastaliq with its taller lines.
+                'language_code' => LanguageChoice::normalize($run->language),
                 'cost_usd' => $row !== null ? round((float) $row->getAttribute('cost'), 4) : null,
                 'minutes' => $row !== null ? round(((int) $row->getAttribute('billed')) / 60000, 1) : null,
                 'script_warning' => is_string($warning) ? ScriptCheck::label($warning) : null,
+                'not_default' => $this->whyNotDefault($run),
                 'text' => (string) $run->text,
             ];
         })->values()->all();
@@ -154,14 +209,24 @@ final class EngineComparison
     public function pick(Transcript $run): void
     {
         $this->assertRun($run);
-        if ($run->language === null) {
-            throw new RuntimeException('Choose a language to compare engines for; Automatic has no engine list.');
+        $why = $this->whyNotDefault($run);
+        if ($why !== null) {
+            throw new RuntimeException($why);
         }
-        $engine = SttProviderKey::from($run->provider);
-        if (! $this->router->supportsFinal($engine, $run->language)) {
-            throw new RuntimeException($engine->getLabel().' can only be compared in '.LanguageChoice::label($run->language).', so it cannot be its first engine.');
-        }
-        $this->router->prefer($run->language, $engine);
+        $this->router->prefer((string) $run->language, SttProviderKey::from($run->provider));
+    }
+
+    /** Why [$run]'s engine cannot become the first one for its language; null when it can. */
+    private function whyNotDefault(Transcript $run): ?string
+    {
+        $engine = $run->providerKey();
+
+        return match (true) {
+            $engine === null => 'This server does not know the engine any more.',
+            $run->language === null => 'Choose a language to compare engines for; Automatic has no engine list.',
+            ! $this->router->supportsFinal($engine, $run->language) => $engine->getLabel().' can only be compared in '.LanguageChoice::label($run->language).', so it cannot be its first engine.',
+            default => EnginePick::of($engine, EnginePick::choiceOf($run))->notWhatRuns($this->settings),
+        };
     }
 
     /** The winner's text becomes the recording's transcript; the current one is kept as the second version. */
@@ -197,9 +262,25 @@ final class EngineComparison
     private function discard(Transcript $transcript): void
     {
         $provider = $transcript->providerKey();
-        if ($transcript->provider_job_id !== null && $transcript->provider_job_id !== '' && $provider !== null && $transcript->provider_deleted_at === null) {
+        $sent = $transcript->provider_job_id !== null && $transcript->provider_job_id !== '' && $provider !== null;
+        if ($sent && ! $transcript->status->isTerminal()) {
+            $this->countUnfinished($transcript, $provider);
+        }
+        if ($sent && $transcript->provider_deleted_at === null) {
             $this->eraser->schedule($provider, $transcript->provider_job_id, $transcript->provider_transcript_id);
         }
         $transcript->delete();
+    }
+
+    /**
+     * A run its engine still works on is paid for all the same, and its answer finds no transcript any more: its cost goes
+     * into the ledger now, as its answer would have written it.
+     */
+    private function countUnfinished(Transcript $transcript, SttProviderKey $provider): void
+    {
+        $files = $transcript->captureSession->recordings()->get()->keyBy(fn (Recording $r): string => $r->role->value);
+        $sides = $this->stt->driver($provider)->capabilities()->sendsChannelFiles($files->get(RecordingRole::Channel1->value), $files->get(RecordingRole::Channel2->value)) ? 2 : 1;
+        // Soniox runs one job per side file; the others count the channels of the recording itself.
+        $this->ledger->recordFinal($transcript, new NormalizedTranscript('', [], null, $provider === SttProviderKey::Soniox ? ['audio_channels' => $sides] : []));
     }
 }

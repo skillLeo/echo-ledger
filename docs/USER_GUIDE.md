@@ -998,12 +998,14 @@ names you use). For each one:
 3. When all 10 are done, open **Accuracy Lab**. Each engine shows its word error rate (WER) and
    character error rate (CER): the share of words or letters it got wrong, left out or added. Lower is better. You
    also see how long it took and what an hour of audio cost.
-4. Press **Use the winners**: the best engine becomes the first one for each language in **Settings → Engine per
+4. Press **Apply winners**: the best engine becomes the first one for each language in **Settings → Engine per
    language** (the others stay as the fallback).
 
 Since v1.5 a reference can also be in **Roman Urdu** (or uploaded as .txt, .srt, .vtt or .docx), and the Lab scores
-the Original transcript and the Roman Urdu view separately, per category (Urdu, English, mixed, Arabic). **Google
-Gemini** is one of the engines you can compare.
+the Original transcript and the Roman Urdu view separately, per category (Urdu, English, mixed Urdu and English, Arabic,
+mixed Arabic and English). **Google Gemini** is one of the engines you can compare. Some engines have more than one model,
+and each model gets its own score. **Apply winners** changes a list only when new recordings run the model that won; under
+the table the Lab says why it leaves a list as it is.
 
 ### Urdu waits for its best engine (since v1.5)
 

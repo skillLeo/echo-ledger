@@ -43,6 +43,9 @@ final class AzureMaiDriver implements SttProvider
 {
     private const API_VERSION = '2025-10-15';
 
+    /** The MAI model a comparison run chose by name (forRun); null runs the model set on Settings. */
+    private ?string $chosen = null;
+
     public function __construct(
         private readonly CredentialVault $vault,
         private readonly SettingsRepository $settings,
@@ -54,9 +57,21 @@ final class AzureMaiDriver implements SttProvider
         return SttProviderKey::AzureMai;
     }
 
+    /**
+     * This driver for [$run]: with a MAI model chosen by name it asks for a file per side, as MAI needs, also while Settings
+     * runs the standard model.
+     */
+    public function forRun(Transcript $run): self
+    {
+        $driver = clone $this;
+        $driver->chosen = EnginePick::chosenModel($this->key(), EnginePick::choiceOf($run));
+
+        return $driver;
+    }
+
     private function usesMai(): bool
     {
-        return $this->settings->get('azure.model', 'MAI-Transcribe-2') === 'MAI-Transcribe-2';
+        return $this->chosen !== null || $this->settings->get('azure.model', 'MAI-Transcribe-2') === 'MAI-Transcribe-2';
     }
 
     /**

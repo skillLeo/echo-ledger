@@ -7,6 +7,7 @@ namespace App\Services\Accuracy;
 use App\Enums\SttProviderKey;
 use App\Enums\TranscriptKind;
 use App\Models\Transcript;
+use App\Services\SettingsRepository;
 
 /**
  * One choice in "Compare engines": an engine, and optionally the exact model it runs (Scribe v2 or v3,
@@ -27,6 +28,15 @@ final readonly class EnginePick
         'elevenlabs' => ['scribe_v2' => 'Scribe v2', 'scribe_v3' => 'Scribe v3'],
         'azure_mai' => ['MAI-Transcribe-2' => 'MAI-Transcribe-2', 'MAI-Transcribe-2.5' => 'MAI-Transcribe-2.5'],
     ];
+
+    /** @var array<string, array{string, string}> engine => the setting of the model new recordings run, and its default */
+    private const SETTINGS = [
+        'elevenlabs' => ['elevenlabs.model_id', 'scribe_v2'],
+        'azure_mai' => ['azure.model', 'MAI-Transcribe-2'],
+    ];
+
+    /** @var array<string, string> what Settings offers besides the models above => label */
+    private const ONLY_ON_SETTINGS = ['scribe_v2_medical' => 'Scribe v2 Medical', 'standard' => 'the standard model'];
 
     public function __construct(public SttProviderKey $engine, public ?string $model = null) {}
 
@@ -71,6 +81,22 @@ final readonly class EnginePick
     public static function chosenModel(SttProviderKey $engine, ?string $choice): ?string
     {
         return $choice !== null && isset(self::MODELS[$engine->value][$choice]) ? $choice : null;
+    }
+
+    /**
+     * Why this pick may not put its engine first in a language's list; null when it may. An engine on a list runs the model
+     * set on Settings, so the score of another model says nothing about what new recordings would get.
+     */
+    public function notWhatRuns(SettingsRepository $settings): ?string
+    {
+        if ($this->model === null) {
+            return null;
+        }
+        [$setting, $default] = self::SETTINGS[$this->engine->value];
+        $set = (string) $settings->get($setting, $default);
+
+        return $set === $this->model ? null : sprintf('New recordings run %s, the %s model on Settings, not %s.',
+            self::MODELS[$this->engine->value][$set] ?? self::ONLY_ON_SETTINGS[$set] ?? $set, $this->engine->getLabel(), $this->modelLabel());
     }
 
     /** @return array<string, string> every pick of [$engine] => label: the engine as set, then each of its models */

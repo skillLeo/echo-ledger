@@ -6,23 +6,31 @@ use App\Enums\SttProviderKey;
 use App\Enums\SttUseCase;
 use App\Enums\TranscriptKind;
 use App\Enums\TranscriptStatus;
+use App\Filament\Admin\Pages\AccuracyLab as LabPage;
 use App\Filament\Resources\CaptureSessions\Pages\ViewCaptureSession;
 use App\Jobs\TranscribeFinalJob;
+use App\Models\AuditEvent;
 use App\Models\CaptureSession;
 use App\Models\Recording;
 use App\Models\Transcript;
+use App\Models\UsageLedgerEntry;
 use App\Services\Accuracy\AccuracyLab;
 use App\Services\Accuracy\EnginePick;
+use App\Services\ChunkedUploadService;
 use App\Services\CredentialVault;
 use App\Services\EngineComparison;
-use App\Services\Entitlements\PlanLimits;
 use App\Services\SettingsRepository;
+use App\Services\TranscriptStore;
+use App\Services\Usage\UsageLedger;
 use App\Stt\Data\FinalJobRequest;
+use App\Stt\Data\NormalizedTranscript;
 use App\Stt\Drivers\AzureMaiDriver;
 use App\Stt\Drivers\ElevenLabsDriver;
 use App\Stt\Exceptions\ProviderJobFailed;
 use App\Stt\LanguageRouter;
+use App\Stt\SttManager;
 use Filament\Facades\Filament;
+use Filament\Notifications\Notification;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
@@ -31,9 +39,10 @@ use Tests\Feature\Admin\Support\AdminTestHelpers;
 uses(AdminTestHelpers::class);
 
 /*
- * The Accuracy Lab for the Gulf work: Arabic and mixed Arabic and English are categories of their own; Microsoft may be
- * compared on Arabic and Urdu, but never routes a recording there; and a comparison can name the exact model of an engine
- * (Scribe v2 or v3, MAI-Transcribe 2 or 2.5), which is sent to the engine and kept with the result.
+ * The Accuracy Lab and Arabic: Arabic and mixed Arabic and English are categories of their own; Microsoft may be compared
+ * on Arabic and Urdu, but never routes a recording there; and a comparison can name the exact model of an engine (Scribe
+ * v2 or v3, MAI-Transcribe 2 or 2.5), which is sent to the engine and kept with the result. A chosen model puts its engine
+ * first only when it is the model set on Settings, the one a new recording runs.
  */
 
 beforeEach(function () {
@@ -193,13 +202,16 @@ it('starts one run per engine, keeps the model with the run, and replaces the en
     $this->isolatedStorage();
     $this->readyRecording($session);
     $comparison = app(EngineComparison::class);
-    $this->mock(PlanLimits::class)->shouldReceive('allows')->andReturnTrue();
 
     $runs = $comparison->start($session, [EnginePick::parse('elevenlabs:scribe_v3'), SttProviderKey::Soniox, null], 'ar');
     expect(collect($runs)->map(fn (Transcript $r): array => [$r->provider, $r->meta['model_choice'] ?? null])->all())
         ->toBe([['elevenlabs', 'scribe_v3'], ['soniox', null]]);
     Queue::assertPushed(TranscribeFinalJob::class, 2);
     expect(collect($comparison->results($session))->pluck('model', 'label')->all())->toBe(['ElevenLabs Scribe' => 'Scribe v3', 'Soniox' => null]);
+    // The page knows the words' language, so Arabic stands in Arabic letters and not in Urdu's.
+    $session->trials()->update(['status' => TranscriptStatus::Completed, 'text' => 'السلام عليكم']);
+    expect(view('filament.pages.engine-results', ['runs' => $comparison->results($session), 'canSetDefault' => true])->render())
+        ->toContain('<div class="el-text" dir="auto" lang="ar">السلام عليكم</div>');
 
     // A recording keeps one run per engine, so two models of one engine are refused, not cut down to one unsaid.
     expect(fn () => $comparison->start($session, [EnginePick::parse('elevenlabs:scribe_v3'), EnginePick::parse('elevenlabs:scribe_v2')], 'ar'))
@@ -275,13 +287,12 @@ it('never runs the standard Azure model under the name of a chosen MAI model', f
     Http::assertNothingSent();
 });
 
-it('scores each model of an engine apart in the Lab, and a model\'s winner puts its engine first', function () {
-    Queue::fake();
-    $this->admin = $this->signInAsAdmin();
-    $routes = app(SettingsRepository::class)->get('routing.final');
+/** Two Arabic references scored for Groq and for Scribe v2 and v3; v3 makes no mistake, Groq the most. */
+function gulfScribeScores(object $test): AccuracyLab
+{
     $lab = app(AccuracyLab::class);
-    $first = gulfSession($this, 'ar');
-    $second = gulfSession($this, 'ar');
+    $first = gulfSession($test, 'ar');
+    $second = gulfSession($test, 'ar');
     foreach ([$first, $second] as $session) {
         $lab->setReference($session, 'مرحبا كيف حالك اليوم');
         gulfRun($session, 'groq', 'مرحبا كيف', null);
@@ -292,6 +303,15 @@ it('scores each model of an engine apart in the Lab, and a model\'s winner puts 
         $lab->scoreSession($session->refresh());
     }
 
+    return $lab;
+}
+
+it('scores each model of an engine apart, and a winner that new recordings would not run changes no list and says why', function () {
+    Queue::fake();
+    $this->admin = $this->signInAsAdmin();
+    $routes = app(SettingsRepository::class)->get('routing.final');
+    $lab = gulfScribeScores($this);
+
     $arabic = collect($lab->report($this->admin->current_workspace_id)['languages'])->firstWhere('language', 'ar');
     expect($arabic['winner'])->toBe('elevenlabs:scribe_v3')
         ->and(collect($arabic['engines'])->pluck('label', 'provider')->all())->toBe([
@@ -301,8 +321,163 @@ it('scores each model of an engine apart in the Lab, and a model\'s winner puts 
         ])
         ->and(collect($arabic['engines'])->pluck('model', 'provider')->all())->toBe(['elevenlabs:scribe_v3' => 'scribe_v3', 'elevenlabs:scribe_v2' => 'scribe_v2', 'groq' => null]);
 
-    expect($lab->useWinners($this->admin->current_workspace_id))->toBe([['language' => 'Arabic', 'provider' => 'ElevenLabs Scribe · Scribe v3']])
-        ->and(app(SettingsRepository::class)->get('routing.final')['ar'])->toBe(['elevenlabs', ...array_values(array_diff($routes['ar'], ['elevenlabs']))]);
+    // Settings runs Scribe v2, so an ElevenLabs put first for v3's sake would give new recordings v2.
+    $why = 'New recordings run Scribe v2, the ElevenLabs Scribe model on Settings, not Scribe v3.';
+    expect($arabic['winner_note'])->toBe($why)
+        ->and($lab->useWinners($this->admin->current_workspace_id))->toBe([])
+        ->and(app(SettingsRepository::class)->get('routing.final'))->toBe($routes);
+
+    // The page shows the winner with the reason, and pressing the button says it too.
+    Filament::setCurrentPanel('admin');
+    $this->panelComponent(LabPage::class)->assertSee('ElevenLabs Scribe · Scribe v3')->assertSee($why)
+        ->callAction('apply_winners')
+        ->assertNotified(Notification::make()->title('No list was changed.')->body('Arabic: '.$why)->warning());
+    expect(app(SettingsRepository::class)->get('routing.final'))->toBe($routes)
+        ->and(AuditEvent::query()->where('event', 'settings_changed')->exists())->toBeFalse();
+});
+
+it('puts an engine first for a chosen model that is the one on Settings', function () {
+    Queue::fake();
+    $this->admin = $this->signInAsAdmin();
+    $settings = app(SettingsRepository::class);
+    $lab = app(AccuracyLab::class);
+    $session = gulfSession($this, 'en');
+    $lab->setReference($session, 'the invoice is ready');
+    gulfRun($session, 'groq', 'the invoice', null, 'en');
+    gulfRun($session, 'azure_mai', 'the invoice is ready', 'MAI-Transcribe-2', 'en');
+    $lab->scoreSession($session->refresh());
+    $note = fn (): ?string => $lab->report($this->admin->current_workspace_id)['languages'][0]['winner_note'];
+
+    // Azure runs its standard model: MAI's score is not that model's.
+    $settings->set('azure.model', 'standard');
+    $routes = $settings->get('routing.final');
+    expect($note())->toBe('New recordings run the standard model, the Azure Speech (MAI-Transcribe) model on Settings, not MAI-Transcribe-2.')
+        ->and($lab->useWinners($this->admin->current_workspace_id))->toBe([])
+        ->and($settings->get('routing.final'))->toBe($routes);
+
+    $settings->set('azure.model', 'MAI-Transcribe-2');
+    expect($note())->toBeNull()
+        ->and($lab->useWinners($this->admin->current_workspace_id))->toBe([['language' => 'English', 'provider' => 'Azure Speech (MAI-Transcribe) · MAI-Transcribe-2']])
+        ->and($settings->get('routing.final')['en'][0])->toBe('azure_mai');
+});
+
+it('makes a run the default only when new recordings would run its model', function () {
+    $this->admin = $this->signInAsAdmin();
+    $settings = app(SettingsRepository::class);
+    $settings->set('routing.final', [...LanguageRouter::DEFAULT_FINAL_ROUTES, 'ar' => ['soniox', 'elevenlabs', 'groq']]);
+    $comparison = app(EngineComparison::class);
+    $session = gulfSession($this, 'ar');
+    $this->readyRecording($session);
+    $run = gulfRun($session, 'elevenlabs', 'مرحبا', 'scribe_v3');
+    $why = 'New recordings run Scribe v2, the ElevenLabs Scribe model on Settings, not Scribe v3.';
+
+    // The results say why in place of the button, and the server refuses it whatever the page sends.
+    expect($comparison->results($session)[0]['not_default'])->toBe($why);
+    $page = $this->panelComponent(ViewCaptureSession::class, ['record' => $session->id])->mountAction('engine_results');
+    expect($this->modalHtml($page))->toContain($why)->not->toContain('Make default for');
+    $page->call('pickEngine', $run->id)->assertNotified($why);
+    expect($settings->get('routing.final')['ar'][0])->toBe('soniox');
+
+    $run->forceFill(['meta' => ['comparison' => true, 'model_choice' => 'scribe_v2']])->save();
+    expect($comparison->results($session)[0]['not_default'])->toBeNull();
+    $comparison->pick($run->refresh());
+    expect($settings->get('routing.final')['ar'][0])->toBe('elevenlabs');
+});
+
+/** A stereo call as Ogg, with a file per side when [$sides], each stored as its own upload would be. */
+function gulfStereo(object $test, CaptureSession $session, bool $sides): void
+{
+    $test->readyRecording($session, str_repeat('o', 4096), 'audio/ogg');
+    $uploads = app(ChunkedUploadService::class);
+    foreach ($sides ? ['channel_1', 'channel_2'] : [] as $role) {
+        $sound = str_repeat($role, 512);
+        $side = $uploads->createRecording($session, ['role' => $role, 'mime' => 'audio/flac', 'channels' => 1, 'size_bytes' => strlen($sound), 'sha256' => hash('sha256', $sound)], 1024 * 1024);
+        $source = $uploads->tempPath('side');
+        file_put_contents($source, $sound);
+        $uploads->storeEncrypted($side, $source);
+        @unlink($source);
+    }
+}
+
+it('sends MAI the file of each side when it was chosen by name, also while Settings runs the standard model', function (?string $model, int $requests, int $billedSides) {
+    $this->admin = $this->signInAsAdmin();
+    useAzure();
+    app(SettingsRepository::class)->set('azure.model', 'standard');
+    $phrases = ['phrases' => [['offsetMilliseconds' => 0, 'durationMilliseconds' => 900, 'text' => 'the invoice is ready', 'words' => []]]];
+    Http::fake(['speech.example.cognitiveservices.azure.com/*' => Http::response($phrases)]);
+    $session = gulfSession($this, 'en');
+    gulfStereo($this, $session, sides: true);
+    $run = $session->allTranscripts()->create(['kind' => TranscriptKind::Trial, 'provider' => 'azure_mai', 'status' => TranscriptStatus::Pending,
+        'language' => 'en', 'meta' => array_filter(['comparison' => true, 'model_choice' => $model])]);
+
+    (new TranscribeFinalJob($run->id))->handle(app(SttManager::class), app(ChunkedUploadService::class), app(TranscriptStore::class));
+
+    expect($run->refresh()->status)->toBe(TranscriptStatus::Completed)
+        ->and($run->meta['model'] ?? null)->toBe($model ?? 'standard');
+    Http::assertSentCount($requests);
+    Http::assertSent(fn (Request $r): bool => $model === null
+        ? str_contains((string) gulfPart($r, 'definition'), '"channels":[0,1]')
+        : str_contains((string) gulfPart($r, 'definition'), '"model":"'.$model.'"'));
+    // Billed for what was sent: each side of its own, or the one file.
+    expect(UsageLedgerEntry::query()->withoutGlobalScopes()->where('transcript_id', $run->id)->value('billed_ms'))->toEqual(600_000 * $billedSides);
+})->with([
+    'MAI-Transcribe-2.5 by name' => ['MAI-Transcribe-2.5', 2, 2],
+    'MAI-Transcribe-2 by name' => ['MAI-Transcribe-2', 2, 2],
+    'as set on Settings' => [null, 1, 1],
+]);
+
+it('offers MAI by name for a stereo recording only with a file per side', function () {
+    Queue::fake();
+    $this->admin = $this->signInAsAdmin();
+    useAzure();
+    app(SettingsRepository::class)->set('azure.model', 'standard');
+    $comparison = app(EngineComparison::class);
+    $mai = ['azure_mai:MAI-Transcribe-2', 'azure_mai:MAI-Transcribe-2.5'];
+
+    $without = gulfSession($this, 'en');
+    gulfStereo($this, $without, sides: false);
+    expect(array_keys($comparison->options('en', $without)))->toContain('azure_mai')->not->toContain(...$mai);
+    // Nor when the page sends it all the same: no run that can only fail.
+    expect(fn () => $comparison->start($without, [EnginePick::parse($mai[1])], 'en'))->toThrow(RuntimeException::class, 'one file per side');
+    expect($without->trials()->exists())->toBeFalse();
+
+    $with = gulfSession($this, 'en');
+    gulfStereo($this, $with, sides: true);
+    expect(array_keys($comparison->options('en', $with)))->toContain('azure_mai', ...$mai);
+    // One channel, or a WAV this server splits itself, needs no side files.
+    $without->recordings()->update(['channels' => 1]);
+    expect(array_keys($comparison->options('en', $without->refresh())))->toContain(...$mai);
+    $without->recordings()->update(['channels' => 2, 'mime' => 'audio/wav']);
+    expect(array_keys($comparison->options('en', $without->refresh())))->toContain(...$mai);
+});
+
+it('counts the cost of a run that is replaced while its engine still works on it, once', function () {
+    Queue::fake();
+    $this->admin = $this->signInAsAdmin();
+    app(CredentialVault::class)->put('elevenlabs', 'api_key', 'el_test_key_1234567890');
+    $session = gulfSession($this, 'ar');
+    $this->readyRecording($session);
+    $comparison = app(EngineComparison::class);
+    $ledger = fn () => UsageLedgerEntry::query()->withoutGlobalScopes()->where('capture_session_id', $session->id);
+    $start = fn (string $model): Transcript => $comparison->start($session, [EnginePick::parse('elevenlabs:'.$model)], 'ar')[0];
+
+    // Never sent to the engine: nothing to pay.
+    $start('scribe_v2');
+    $working = $start('scribe_v2');
+    expect($ledger()->count())->toBe(0);
+
+    // At the engine, its answer comes by webhook: both sides of the ten minutes are paid.
+    $working->forceFill(['status' => TranscriptStatus::Submitted, 'provider_job_id' => 'job-1', 'attempts' => 1])->save();
+    $done = $start('scribe_v3');
+    expect($ledger()->count())->toBe(1)
+        ->and($ledger()->first())->transcript_id->toBe($working->id)->billed_ms->toEqual(1_200_000)
+        ->and((float) $ledger()->first()->cost_usd)->toBeGreaterThan(0.0);
+
+    // A finished run has its row already: replacing it adds none.
+    $done->forceFill(['status' => TranscriptStatus::Completed, 'provider_job_id' => 'job-2', 'attempts' => 1])->save();
+    app(UsageLedger::class)->recordFinal($done, new NormalizedTranscript('x', []));
+    $start('scribe_v2');
+    expect($ledger()->count())->toBe(2);
 });
 
 it('lists every model of an engine in the Compare engines dialog and queues the picked ones', function () {
@@ -311,7 +486,6 @@ it('lists every model of an engine in the Compare engines dialog and queues the 
     app(CredentialVault::class)->put('elevenlabs', 'api_key', 'el_test_key_1234567890');
     app(CredentialVault::class)->put('soniox', 'api_key', 'soniox_test_key_1234567890');
     useAzure();
-    $this->mock(PlanLimits::class)->shouldReceive('allows')->andReturnTrue();
     $session = gulfSession($this, 'ar');
     $recording = $this->readyRecording($session);
     // MAI reads one side at a time: a stereo recording without a file per side is not offered to it, in any language.
@@ -320,7 +494,9 @@ it('lists every model of an engine in the Compare engines dialog and queues the 
     expect(app(EngineComparison::class)->choices('ar', $session->refresh()))->toContain(SttProviderKey::AzureMai);
 
     $page = $this->panelComponent(ViewCaptureSession::class, ['record' => $session->id])->mountAction('compare_engines');
-    expect($this->modalHtml($page))->toContain('ElevenLabs Scribe · Scribe v3')->toContain('Azure Speech (MAI-Transcribe) · MAI-Transcribe-2.5');
+    expect($this->modalHtml($page))->toContain('ElevenLabs Scribe · Scribe v3')->toContain('Azure Speech (MAI-Transcribe) · MAI-Transcribe-2.5')
+        // Trying v3 takes v2's result away: said before the click, not found out after it.
+        ->toContain('A new run of an engine replaces its earlier run on this recording, with its text and score, also when that run used another model.');
     $this->panelComponent(ViewCaptureSession::class, ['record' => $session->id])
         ->callAction('compare_engines', data: ['language' => 'ar', 'engines' => ['elevenlabs:scribe_v3', 'azure_mai:MAI-Transcribe-2.5', 'soniox']])
         ->assertHasNoActionErrors();

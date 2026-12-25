@@ -1573,7 +1573,7 @@
     "No other engine for this language has a key. Add one on API Credentials.": "اس زبان کے کسی اور انجن کی کلید نہیں ہے۔ API کی اسناد میں ایک کلید شامل کریں۔",
     "Second version queued": "دوسرا ورژن قطار میں ہے",
     "Open “Compare versions” when it is done.": "مکمل ہونے پر “ورژن کا موازنہ کریں” کھولیں۔",
-    "The recording is transcribed again by each engine you pick, in the language you choose. Each run is billed by its engine. Nothing replaces the transcript until you choose.": "آپ کا چنا ہوا ہر انجن ریکارڈنگ کو آپ کی چنی ہوئی زبان میں دوبارہ ٹرانسکرائب کرتا ہے۔ ہر رن کا بل اس کے انجن کے حساب سے بنتا ہے۔ جب تک آپ نہ چنیں، ٹرانسکرپٹ نہیں بدلتا۔",
+    "The recording is transcribed again by each engine you pick, in the language you choose. Each run is billed by its engine. A new run of an engine replaces its earlier run on this recording, with its text and score, also when that run used another model. Nothing replaces the transcript until you choose.": "آپ کا چنا ہوا ہر انجن ریکارڈنگ کو آپ کی چنی ہوئی زبان میں دوبارہ ٹرانسکرائب کرتا ہے۔ ہر رن کا بل اس کے انجن کے حساب سے بنتا ہے۔ کسی انجن کا نیا رن اس ریکارڈنگ پر اسی انجن کے پچھلے رن کی جگہ لے لیتا ہے، اس کے متن اور اسکور سمیت، چاہے اس میں دوسرا ماڈل چلا ہو۔ جب تک آپ نہ چنیں، ٹرانسکرپٹ نہیں بدلتا۔",
     "Engines (up to 3)": "انجن (زیادہ سے زیادہ 3)",
     "Only engines with a key on API Credentials that support the language are listed.": "صرف وہ انجن دکھائے گئے ہیں جن کی کلید API کی اسناد میں ہے اور جو یہ زبان سپورٹ کرتے ہیں۔",
     ":count engine run(s) queued": ":count انجن رن قطار میں ہیں",

@@ -1159,9 +1159,9 @@ class ViewCaptureSession extends ViewRecord
 
     /**
      * Compare engines: the same audio through up to three engines for one language (the bake-off). It picks engines by
-     * name, so it is the server's operator's alone (since v1.8.1, W-002). Since the Gulf work each engine with models to
+     * name, so it is the server's operator's alone (since v1.8.1, W-002). Each engine with models to
      * choose from is listed once as set on Settings and once per model (EnginePick), and Microsoft may be tried on Arabic
-     * and Urdu (EngineComparison::choices).
+     * and Urdu (EngineComparison::options).
      */
     private function compareEnginesAction(): Action
     {
@@ -1170,7 +1170,7 @@ class ViewCaptureSession extends ViewRecord
             ->icon(Heroicon::OutlinedScale)
             ->visible(fn (CaptureSession $record): bool => self::isOwner() && $record->primaryRecording?->isReady() === true)
             ->modalHeading(__('Compare engines'))
-            ->modalDescription(__('The recording is transcribed again by each engine you pick, in the language you choose. Each run is billed by its engine. Nothing replaces the transcript until you choose.'))
+            ->modalDescription(__('The recording is transcribed again by each engine you pick, in the language you choose. Each run is billed by its engine. A new run of an engine replaces its earlier run on this recording, with its text and score, also when that run used another model. Nothing replaces the transcript until you choose.'))
             ->fillForm(fn (CaptureSession $record): array => [
                 'language' => app(LanguageRouter::class)->languageFor($record) ?? 'en+ur',
                 'engines' => array_map(fn (SttProviderKey $k): string => $k->value, array_slice(app(EngineComparison::class)->choices(app(LanguageRouter::class)->languageFor($record) ?? 'en+ur', $record), 0, EngineComparison::MAX_ENGINES)),
@@ -1178,8 +1178,7 @@ class ViewCaptureSession extends ViewRecord
             ->schema([
                 Select::make('language')->label(__('Language'))->options(array_filter(LanguageChoice::offered(), fn (string $k): bool => $k !== '', ARRAY_FILTER_USE_KEY))->required()->live(),
                 CheckboxList::make('engines')->label(__('Engines (up to 3)'))
-                    ->options(fn (CaptureSession $record, $get): array => collect(app(EngineComparison::class)->choices((string) $get('language'), $record))
-                        ->mapWithKeys(fn (SttProviderKey $k): array => EnginePick::optionsFor($k))->all())
+                    ->options(fn (CaptureSession $record, $get): array => app(EngineComparison::class)->options((string) $get('language'), $record))
                     ->maxItems(EngineComparison::MAX_ENGINES)->minItems(1)->required()
                     ->helperText(__('Only engines with a key on API Credentials that support the language are listed.')),
             ])

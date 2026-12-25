@@ -12,6 +12,7 @@ use App\Models\CaptureSession;
 use App\Models\Scopes\WorkspaceScope;
 use App\Models\Transcript;
 use App\Models\UsageLedgerEntry;
+use App\Services\SettingsRepository;
 use App\Services\Views\TranscriptViews;
 use App\Stt\LanguageRouter;
 use Illuminate\Database\Eloquent\Builder;
@@ -28,9 +29,10 @@ use RuntimeException;
  * and mixed (`auto`, recordings whose language is not chosen; most are Urdu with English), chosen with the reference
  * or taken from the recording's language (the other languages keep their own).
  *
- * Since the Gulf work Arabic (`ar`) and mixed Arabic and English (`ar+en`) are categories too; the mixed one has no
- * engine list of its own, so its winner is shown and changes no list. A comparison run may name the exact model of its
- * engine (EnginePick): each model is scored as an engine of its own, and its winner puts its engine first.
+ * Arabic (`ar`) and mixed Arabic and English (`ar+en`) are categories too; the mixed one has no engine list of its own,
+ * so its winner is shown and changes no list. A comparison run may name the exact model of its engine (EnginePick): each
+ * model is scored as an engine of its own. When it wins, its engine goes first only if that is the model set on Settings,
+ * the one new recordings run; otherwise the winner is shown with the reason (`winner_note`), and no list changes.
  */
 final class AccuracyLab
 {
@@ -52,7 +54,7 @@ final class AccuracyLab
      */
     private const WINNER_LISTS = ['ur', 'en', LanguageRouter::AUTO, 'ar'];
 
-    public function __construct(private readonly LanguageRouter $router, private readonly TranscriptViews $views) {}
+    public function __construct(private readonly LanguageRouter $router, private readonly TranscriptViews $views, private readonly SettingsRepository $settings) {}
 
     /** The spoken words of a transcript, line by line (the default reference before the owner corrects it). */
     public static function spokenText(?Transcript $transcript): string
@@ -162,7 +164,7 @@ final class AccuracyLab
      * being made, or cannot be made) is listed last and never wins; a category none of whose engines has one has no
      * winner.
      *
-     * @return array{languages: list<array{language: string, label: string, winner: string|null, roman: bool, engines: list<array<string, mixed>>}>, recordings: list<array<string, mixed>>}
+     * @return array{languages: list<array{language: string, label: string, winner: string|null, winner_note: string|null, roman: bool, engines: list<array<string, mixed>>}>, recordings: list<array<string, mixed>>}
      */
     public function report(int $workspaceId): array
     {
@@ -239,11 +241,13 @@ final class AccuracyLab
             }
             $rank = fn (array $e): array => [$e['wer'] ?? PHP_FLOAT_MAX, $e['roman_wer'] ?? PHP_FLOAT_MAX, $e['cer'] ?? PHP_FLOAT_MAX, $e['roman_cer'] ?? PHP_FLOAT_MAX];
             usort($list, fn (array $a, array $b): int => $rank($a) <=> $rank($b));
+            // Ranked first, so when the first engine has no rate, none has.
+            $winner = $list[0]['wer'] !== null || $list[0]['roman_wer'] !== null ? $list[0]['provider'] : null;
             $languages[] = [
                 'language' => (string) $category,
                 'label' => self::categoryLabel((string) $category),
-                // Ranked first, so when the first engine has no rate, none has.
-                'winner' => $list[0]['wer'] !== null || $list[0]['roman_wer'] !== null ? $list[0]['provider'] : null,
+                'winner' => $winner,
+                'winner_note' => $winner !== null ? $this->winnerNote($winner, (string) $category) : null,
                 'roman' => collect($list)->contains(fn (array $e): bool => $e['roman_recordings'] > 0),
                 'engines' => $list,
             ];
@@ -257,7 +261,7 @@ final class AccuracyLab
     /**
      * "Apply winners": each category's winner goes to the front of that category's engine list (Settings → Engine per
      * language: Urdu, English, Auto for mixed, and Arabic); the other engines keep their order behind it. The list the
-     * other languages share is left as it is.
+     * other languages share is left as it is, and so is the list of a winner with a `winner_note`.
      *
      * @return list<array{language: string, provider: string}>
      */
@@ -265,9 +269,8 @@ final class AccuracyLab
     {
         $changed = [];
         foreach ($this->report($workspaceId)['languages'] as $category) {
-            // A model's winner puts its engine first; the engine's model stays as set on Settings.
             $winner = $category['winner'] !== null ? EnginePick::parse($category['winner']) : null;
-            if ($winner !== null && $this->mayLead($winner->engine, $category['language']) && $this->router->preferKey($category['language'], $winner->engine)) {
+            if ($winner !== null && $category['winner_note'] === null && $this->router->preferKey($category['language'], $winner->engine)) {
                 $changed[] = ['language' => $category['label'], 'provider' => $winner->label()];
             }
         }
@@ -276,16 +279,23 @@ final class AccuracyLab
     }
 
     /**
-     * Whether [$engine] may be first in the list of category [$key]: the list is one "Apply winners" may change, and the
-     * engine writes its languages (Urdu and English for mixed calls). One that is only compared on them (Microsoft on
-     * Arabic and Urdu, EngineComparison::COMPARE_ONLY) never leads a list, however well it scores.
+     * Why the winner of category [$key] changes no list; null when "Apply winners" puts its engine first. The list must be
+     * one it may change, and the engine must write its languages (Urdu and English for mixed calls): one that is only
+     * compared on them (Microsoft on Arabic and Urdu, EngineComparison::COMPARE_ONLY) never leads a list, however well it
+     * scores. A chosen model must be the one new recordings run.
      */
-    private function mayLead(SttProviderKey $engine, string $key): bool
+    private function winnerNote(string $winner, string $key): ?string
     {
+        $pick = EnginePick::parse($winner);
         $languages = $key === LanguageRouter::AUTO ? ['ur', 'en'] : [$key];
 
-        return in_array($key, self::WINNER_LISTS, true)
-            && array_all($languages, fn (string $language): bool => $this->router->supportsFinal($engine, $language));
+        return match (true) {
+            $pick === null => 'This server does not know the engine any more.',
+            $key === self::ARABIC_MIXED => 'Mixed Arabic and English has no engine list of its own.',
+            ! in_array($key, self::WINNER_LISTS, true) => 'The other languages share one engine list, so it stays as it is.',
+            ! array_all($languages, fn (string $language): bool => $this->router->supportsFinal($pick->engine, $language)) => $pick->engine->getLabel().' can only be compared here, never first.',
+            default => $pick->notWhatRuns($this->settings),
+        };
     }
 
     /** The engine and model a comparison run ran; null for an engine this server does not know. */

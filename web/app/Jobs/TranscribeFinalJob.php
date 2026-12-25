@@ -29,6 +29,7 @@ use App\Services\Workspaces\PlanLimits;
 use App\Stt\Contracts\SttProvider;
 use App\Stt\Data\FinalJobRequest;
 use App\Stt\Data\SubmitResult;
+use App\Stt\Drivers\AzureMaiDriver;
 use App\Stt\Drivers\GroqWhisperDriver;
 use App\Stt\Exceptions\ProviderBusy;
 use App\Stt\Exceptions\ProviderJobFailed;
@@ -145,6 +146,8 @@ final class TranscribeFinalJob implements ShouldQueue
         $driver = $stt->driver($provider);
         if ($key !== null && $driver instanceof GroqWhisperDriver) {
             $driver = $driver->withKey($key);
+        } elseif ($driver instanceof AzureMaiDriver) {
+            $driver = $driver->forRun($transcript); // a model chosen in Compare engines decides which files it needs
         }
         $temps = [];
         try {

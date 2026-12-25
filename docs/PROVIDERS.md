@@ -58,6 +58,7 @@ dashboard configuration is needed. `APP_URL` must be the public HTTPS address of
 |---|---|
 | Live captions | `scribe_v2_realtime` with a single-use token per channel (`elevenlabs.realtime_model_id`). |
 | Final transcript | `scribe_v2` batch (`elevenlabs.model_id`) with `use_multi_channel=true`, `diarize=false`, keyterms, and webhook delivery (`webhook_id` + metadata). |
+| Comparison runs | **Compare engines** and the Accuracy Lab can also run `scribe_v3` by name. New recordings run the model on Settings. |
 | Completion | Webhook verified with `elevenlabs-signature: t=…,v0=…` (HMAC-SHA256, 30-minute tolerance); `stt:reconcile` as fallback (ElevenLabs delivers STT webhooks once). |
 | Keyterms | Final: up to 1,000 terms (< 50 characters, ≤ 5 words). Live: up to 50 terms (≤ 20 characters). |
 | Provider-side data | The server deletes each transcript after storing it. ElevenLabs keeps deleted items in backups for up to 30 days; zero-retention mode is Enterprise-only. |
@@ -68,6 +69,7 @@ dashboard configuration is needed. `APP_URL` must be the public HTTPS address of
 |---|---|
 | Final transcript | Fast transcription, synchronous, one request per channel (WAV/FLAC, word timestamps, profanity filter off, keyterms as a phrase list). With `azure.model = standard`, a single stereo request with `channels: [0, 1]` is used instead. |
 | Settings | `azure.endpoint` (resource endpoint for fast transcription), `azure.region` (for live tokens), `azure.model` (`MAI-Transcribe-2` or `standard`). |
+| Comparison runs | **Compare engines** and the Accuracy Lab can also run `MAI-Transcribe-2` or `MAI-Transcribe-2.5` by name, whatever `azure.model` is. A stereo recording needs a WAV or one file per side for that. |
 | Live captions | The server can mint 10-minute Azure STS tokens, but the desktop and Android clients stream only to AssemblyAI and ElevenLabs today. Use one of those for live captions and dictation. |
 | Provider-side data | Microsoft does not retain fast-transcription data, so there is nothing to delete remotely. |
 
@@ -167,7 +169,8 @@ and Latin text is lower-cased, so English loanwords in Urdu speech are found. Hi
 **Compare engines (console).** On a recording: **⋯ → Compare engines**, a language and up to three engines. Each run
 is kept as a comparison run (never searched or shared). **Engine results** lists them side by side with the cost per
 run; **Make default for …** puts that engine first for the language, and **Use as transcript** swaps it in (the old
-one becomes the second version).
+one becomes the second version). A run of a model that new recordings do not use says so in place of **Make default**. A
+new run of an engine replaces its earlier one on that recording.
 
 ## Vocabulary
 
