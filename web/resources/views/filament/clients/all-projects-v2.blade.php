@@ -92,7 +92,8 @@
                                     @if ($tile['description'] ?? null)
                                         <span class="v2-ap-tile-description" dir="auto" data-project-description>{{ $tile['description'] }}</span>
                                     @endif
-                                    <span class="v2-ap-tile-meta" data-project-line>{{ $tile['line'] }}</span>
+                                    {{-- BW-91: the whole line, wrapping between its parts and never inside one; a dot never starts a line. --}}
+                                    <span class="v2-ap-tile-meta" data-project-line>{!! collect(explode(' · ', $tile['line']))->map(fn (string $part): string => '<span class="v2-ap-tile-part">'.e($part).'</span>')->implode('&nbsp;· ') !!}</span>
                                 </span>
                                 @if ($tile['members'] ?? null)
                                     <x-el.v2.avatar-stack :stack="$tile['members']" />

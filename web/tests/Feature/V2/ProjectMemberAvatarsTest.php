@@ -215,9 +215,9 @@ it('shows a card\'s member avatars after its words, in the grid and in the list,
             'faces' => ['Zainab Ahmed (you)', 'Bilal Qureshi', 'Hina Shah'], 'titles' => ['Zainab Ahmed (you)', 'Bilal Qureshi', 'Hina Shah'],
             'more' => 2, 'shown' => 'ZA BQ HS +2',
         ]])
-            // In the card's link, after its words; Quiet has none.
+            // In the card's link, after its words, whose last is the counts line in its parts (BW-91); Quiet has none.
             ->and(memberAvatarsRead($html))->toContain('v2-ap-tiles--'.$view)
-            ->toMatch('~data-project-tile="'.$this->acme->id.'".*?<span class="v2-ap-tile-meta" data-project-line>[^<]*</span>\s*</span>\s*<span class="v2-faces v2-faces--sm" role="group"~s')
+            ->toMatch('~data-project-tile="'.$this->acme->id.'".*?<span class="v2-ap-tile-meta" data-project-line>(?:<span class="v2-ap-tile-part">[^<]*</span>[^<]*)+</span>\s*</span>\s*<span class="v2-faces v2-faces--sm" role="group"~s')
             ->not->toMatch('~data-project-tile="'.$this->quiet->id.'"(?:(?!</li>).)*v2-faces~s');
     }
 });
