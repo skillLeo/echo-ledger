@@ -2,10 +2,13 @@
 
 declare(strict_types=1);
 
+use App\Models\CaptureSession;
 use App\Models\Client;
 use App\Models\ClientFile;
+use App\Models\RequestLink;
 use App\Models\RequestSubmission;
 use App\Models\RequestUpload;
+use App\Models\User;
 use App\Services\InterfaceFlags;
 use App\Services\SettingsRepository;
 use App\Services\Sharing\RequestMessage;
@@ -13,6 +16,8 @@ use App\Services\Sharing\RequestSends;
 use App\Services\Sharing\RequestSubmissionZip;
 use App\Services\Storage\RecordingFiles;
 use App\Stt\Audio\AudioPrep;
+use App\Support\ZipWriter;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use Tests\Feature\Api\Support\InteractsWithDeviceApi;
 
@@ -129,6 +134,25 @@ it('makes a name of dots and spaces alone "file", and keeps every name one Windo
     expect(submissionZipEntries($this, RequestSubmission::acrossPeople()->findOrFail($id)))->toBe([
         'files/file' => 'First', 'files/file (2)' => 'Second', 'files/Invoice March finalv2.txt' => 'Third', 'files/_con.txt' => 'Fourth', 'files/notes.txt' => 'Fifth',
     ]);
+});
+
+it('reads a name in its plain letters first: a full-width slash is one, a device name is kept from, and two forms of a letter are one name', function () {
+    ownerLink($this, withProject: false);
+    $link = RequestLink::acrossPeople()->sole();
+    $submission = RequestSubmission::acrossPeople()->create(['request_link_id' => $link->id, 'workspace_id' => $link->workspace_id, 'user_id' => $link->user_id,
+        'sender_name' => "\u{FF0E}\u{FF0E}\u{FF3C}Ali", 'files' => 7]);
+    foreach (["\u{FF0E}\u{FF0E}\u{FF3C}run.txt", 'con .txt', 'CONIN$', 'conout$.log', "COM\u{00B9}.txt", "caf\u{00E9}.txt", "cafe\u{0301}.txt"] as $n => $name) {
+        $path = 'request-held/'.$link->id.'/'.$n;
+        $upload = RequestUpload::query()->create(['request_link_id' => $link->id, 'request_submission_id' => $submission->id, 'kind' => 'file', 'name' => $name,
+            'size_bytes' => 1, 'sha256' => str_repeat('a', 64), 'status' => 'ready', 'mime' => 'text/plain', 'path' => $path]);
+        $plain = RecordingFiles::tempPath('test-plain');
+        file_put_contents($plain, (string) $n);
+        app(RecordingFiles::class)->encryptInto($plain, $path, $upload->id);
+    }
+
+    $entries = submissionZipEntries($this, $submission, $download);
+    expect(array_keys($entries))->toBe(['files/run.txt', 'files/_con .txt', 'files/_CONIN$', 'files/_conout$.log', 'files/_COM1.txt', "files/caf\u{00E9}.txt", "files/caf\u{00E9} (2).txt"])
+        ->and($download)->toContain('Ali '.$submission->created_at->format('Y-m-d').'.zip');
 });
 
 it('puts the message in message.html only as the allow-list keeps it, as the console shows it', function () {
@@ -249,7 +273,7 @@ it('answers a ZIP asked for while the turn is held before any of the work, a HEA
     RequestUpload::query()->where('request_submission_id', $submission->id)->where('name', 'scope.txt')->update(['size_bytes' => RequestSubmissionZip::MAX_BYTES]);
 
     ownerApi($this)->get("/api/request-submissions/{$submission->id}/zip")->assertStatus(429)->assertJsonPath('code', 'rate_limited');
-    // A HEAD request sends no ZIP and takes no turn: it is planned (and refused) as ever.
+    // A HEAD request sends no ZIP and takes no turn: its size is looked at (and refused) as ever.
     app('auth')->forgetGuards();
     $this->call('HEAD', "/api/request-submissions/{$submission->id}/zip", [], [], [], ['HTTP_AUTHORIZATION' => 'Bearer '.$this->token])->assertStatus(413);
     $running->release();
@@ -268,27 +292,71 @@ it('lets the turn go at once when a ZIP is refused before it is sent', function 
     expect(submissionZipEntries($this, $submission))->toHaveKey('files/scope.txt');
 });
 
-it('lets the next ZIP go when one fails part way', function () {
+it('leaves out a part it cannot read, names it, and sends the rest whole', function () {
     ownerLink($this, withProject: true);
     $submission = ownerSend($this);
     $file = RequestUpload::query()->where('request_submission_id', $submission->id)->where('name', 'scope.txt')->sole();
     $stored = (string) ClientFile::query()->withoutGlobalScopes()->findOrFail($file->client_file_id)->path;
     app(RecordingFiles::class)->disk()->put($stored, 'not an encrypted file');
 
-    $response = ownerApi($this)->get("/api/request-submissions/{$submission->id}/zip")->assertOk();
-    $level = ob_get_level();
-    $failed = null;
-    try {
-        $response->streamedContent();
-    } catch (RuntimeException $e) {
-        $failed = $e;
-    } finally {
-        // The test response's own buffer, left open by the failure.
-        while (ob_get_level() > $level) {
-            ob_end_clean();
-        }
-    }
-
-    expect($failed)->toBeInstanceOf(RuntimeException::class)
+    $entries = submissionZipEntries($this, $submission);
+    expect(array_keys($entries))->toBe(['message.html', 'message.txt', 'voice-notes/Voice note 1.wav', 'screenshots/shot.png', 'not-included.txt'])
+        ->and($entries['not-included.txt'])->toBe("These files could not be read, so they are not in this ZIP:\nfiles/scope.txt\n")
         ->and(RequestSubmissionZip::lock($this->device->user_id)->get())->toBeTrue();
+});
+
+it('lets the turn go when a ZIP is made ready and never sent', function () {
+    ownerLink($this, withProject: true);
+    $submission = ownerSend($this);
+    app(RequestSubmissionZip::class)->download($submission, false);
+    $next = RequestSubmissionZip::lock($this->device->user_id);
+
+    expect($next->get())->toBeFalse();
+    app()->terminate();
+    expect($next->get())->toBeTrue();
+    // Letting go again is the first one's own turn only, never the next one's.
+    app()->terminate();
+    expect(RequestSubmissionZip::lock($this->device->user_id)->get())->toBeFalse();
+});
+
+it('answers a HEAD request from the parts\' sizes alone: nothing cleaned, no part looked up', function () {
+    ownerLink($this, withProject: true);
+    $submission = ownerSend($this);
+    $asked = [];
+    DB::listen(function ($query) use (&$asked): void {
+        $asked[] = $query->sql;
+    });
+    $response = app(RequestSubmissionZip::class)->download($submission, true);
+
+    expect($asked)->toHaveCount(1)->and($asked[0])->toContain('sum(')
+        ->and($response->headers->get('Content-Disposition'))->toContain('Ahmed '.$submission->created_at->format('Y-m-d').'.zip')
+        ->and($response->headers->get('Content-Type'))->toBe('application/zip');
+});
+
+it('counts each part at the size it is kept at, when that is more than its sender said', function () {
+    ownerLink($this, withProject: true);
+    $submission = ownerSend($this);
+    ClientFile::query()->withoutGlobalScopes()->where('request_submission_id', $submission->id)->where('name', 'scope.txt')->update(['size_bytes' => RequestSubmissionZip::MAX_BYTES]);
+
+    ownerApi($this)->get("/api/request-submissions/{$submission->id}/zip")->assertStatus(413)->assertJsonPath('code', 'too_large');
+});
+
+it('takes only what is its maker\'s own, in the submission\'s workspace', function () {
+    ownerLink($this, withProject: true);
+    $submission = ownerSend($this);
+    $other = User::factory()->create();
+    ClientFile::query()->withoutGlobalScopes()->where('request_submission_id', $submission->id)->where('name', 'scope.txt')->update(['user_id' => $other->id]);
+    CaptureSession::acrossPeople()->where('request_submission_id', $submission->id)->update(['user_id' => $other->id]);
+
+    expect(array_keys(submissionZipEntries($this, $submission)))->toBe(['message.html', 'message.txt', 'screenshots/shot.png']);
+});
+
+it('writes nothing of an entry past the 4 GB a zip can hold', function () {
+    $out = fopen('php://memory', 'w+b');
+    $zip = new ZipWriter($out, now(), fn (): bool => false);
+    $zip->addString('a.txt', 'a');
+    $size = ftell($out);
+
+    expect(fn () => $zip->addPieces('b.bin', 0, 0xFFFFFFFF, fn () => null))->toThrow(RuntimeException::class, 'at most 4 GB')
+        ->and(ftell($out))->toBe($size);
 });
