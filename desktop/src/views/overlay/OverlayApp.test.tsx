@@ -680,6 +680,7 @@ describe("overlay hit regions", () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
@@ -733,6 +734,32 @@ describe("overlay hit regions", () => {
     await waitFor(() => expect(lastRegions()).toEqual([...header(), region(bodyRect), ...edges()]));
     await emitEvent("overlay:visibility", false);
     await waitFor(() => expect(lastRegions()).toEqual(header()));
+  });
+
+  it.each([
+    ["its switch, nor its line's Change", { v2: true, line: "private", lineWords: "Private · only you can see this", reason: "account", reasonWords: "Set for your account" }],
+    ["its switch, nor its line's Run Share Check", { v2: true, line: "not_checked", lineWords: "Not checked on this Mac yet" }],
+    ["its badge with its menu open", { v2: false, line: "private", lineWords: "" }],
+  ])("faded out after the quiet time, it takes no click: not on %s", async (_what, share) => {
+    respond("get_settings", makeSettings({ captionStyle: { ...makeSettings().captionStyle, autoHideSeconds: 5 } }));
+    respond("privacy_window_share", { which: "captions", shown: false, inCall: true, chosen: false, toggle: true, state: "hidden", badge: "Hidden from screen shares", switchLabel: "Show captions in screen shares", ...share });
+    const { container } = await renderOverlay();
+    const badge = await screen.findByTestId("window-share-badge");
+    if (!share.v2) fireEvent.click(badge);
+    vi.useFakeTimers();
+    await act(async () => {
+      await pushChannelMessage({ kind: "status", live: true, recording: true, provider: null, message: null });
+    });
+    expect(lastRegions()).toContainEqual(region(toolsRect));
+    await act(async () => {
+      vi.advanceTimersByTime(5_100);
+    });
+    expect(root(container)).toHaveClass("overlay-idle");
+    expect(lastRegions(), "nobody sees them: a click there is for the app under them").toEqual([]);
+    await act(async () => {
+      await pushChannelMessage(final(1, "Me", "back"));
+    });
+    expect(lastRegions(), "back with the next words, its buttons too").toContainEqual(region(toolsRect));
   });
 
   it("re-reports on a scroll of the caption body within a frame (no waiting for the safety timer)", async () => {

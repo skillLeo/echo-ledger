@@ -152,7 +152,7 @@ describe("start-up", () => {
 });
 
 describe("the app with ui_v2.settings", () => {
-  it("Settings opens the new list; About opens its v2 page, Devices from it, and the way back returns to the list", async () => {
+  const openSettings = async () => {
     respond("app_status", makeStatus());
     respond("library_list", [makeItem("a")]);
     respond("library_refresh", [makeItem("a")]);
@@ -170,6 +170,10 @@ describe("the app with ui_v2.settings", () => {
     fireEvent.click(within(nav).getByRole("button", { name: "Settings" }));
     await act(flushAsync);
     await act(flushAsync);
+  };
+
+  it("Settings opens the new list; About opens its v2 page, Devices from it, and the way back returns to the list", async () => {
+    await openSettings();
     fireEvent.click(await screen.findByRole("button", { name: "About" }));
     await act(flushAsync);
     expect(await screen.findByRole("heading", { level: 1, name: "About" })).toBeInTheDocument();
@@ -186,6 +190,17 @@ describe("the app with ui_v2.settings", () => {
     fireEvent.click(within(screen.getByRole("navigation", { name: "Main" })).getByRole("button", { name: "Settings" }));
     await act(flushAsync);
     expect(screen.getByRole("heading", { level: 1, name: "Settings" })).toBeInTheDocument();
+  });
+
+  it("a test notification that waits for a screen share says so in the window's own message, not that it was sent", async () => {
+    respond("notification_test", "after_share");
+    await openSettings();
+    fireEvent.click(await screen.findByRole("button", { name: "Notifications" }));
+    await act(flushAsync);
+    fireEvent.click(await screen.findByRole("button", { name: "Send a test notification" }));
+    await act(flushAsync);
+    expect(await screen.findByTestId("app-toast")).toHaveTextContent("You're sharing your whole screen. The test notification shows when the share ends.");
+    expect(screen.queryByText("Test notification sent")).toBeNull();
   });
 
   it("every Settings page has its v2 page (Help and Setup & health have their own)", () => {

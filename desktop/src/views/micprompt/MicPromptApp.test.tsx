@@ -4,7 +4,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import MicPromptApp from "./MicPromptApp";
-import { callsOf, emitEvent, fail, flushAsync, resetTauriMock, respond, respondAll, setWindowLabel } from "../../test/tauri";
+import { callsOf, emitEvent, fail, flushAsync, resetTauriMock, respond, respondAll, respondWith, setWindowLabel } from "../../test/tauri";
 import { makeAskPayload } from "../../test/fixtures";
 import { resetLanguageForTests } from "../../i18n";
 import { KEPT_LANGUAGE_KEY } from "../../i18n/language";
@@ -160,6 +160,8 @@ describe("the Record? prompt's own window (CA-A6)", () => {
   });
 
   it("keeps itself and shows the message when the answer fails", async () => {
+    // The core is a stand-in here: that it leaves the prompt up until the start was tried, and opens the main window with the
+    // same reason, is not proven here but by its own tests (src-tauri: detect/outcome.rs, detect/mod.rs, refusal.rs).
     fail("ask_answer", "Not paired");
     await renderPrompt();
     await emitEvent("ask:show", v2());
@@ -168,16 +170,65 @@ describe("the Record? prompt's own window (CA-A6)", () => {
     expect(prompt()).toBeInTheDocument();
   });
 
+  it.each([
+    ["Record", "Record"],
+    ["Record + Assistant", "Record + Assistant"],
+    ["Always record call.example.test", "Record"],
+  ])("%s says Starting… while the start is tried, takes nothing twice, and stays with the reason and its whole time", async (name, on) => {
+    let refuse: (why: string) => void = () => undefined;
+    respondWith("ask_answer", () => new Promise((_, reject) => { refuse = reject; }));
+    await renderPrompt();
+    await emitEvent("ask:show", v2({ id: "ask-r" }));
+    const line = () => prompt()!.querySelector(".el-mic-chip__line > span");
+    const first = line();
+    const label = buttons();
+    if (!label.includes(name)) fireEvent.click(more());
+    fireEvent.click(screen.getByRole(label.includes(name) ? "button" : "menuitem", { name }));
+    expect(buttons()).toEqual(label.map((b) => (b === on ? "Starting…" : b)));
+    expect(button("Starting…")).toHaveAttribute("aria-busy", "true");
+    expect(prompt()).toHaveClass("el-mic-chip--held");
+    fireEvent.click(button("Starting…"));
+    fireEvent.click(button("Not now"));
+    expect(callsOf("ask_answer")).toHaveLength(1);
+    await act(async () => { refuse("Not recorded: your storage is full. Free up space to record calls again."); await flushAsync(); });
+    expect(screen.getByRole("alert")).toHaveTextContent("Not recorded: your storage is full. Free up space to record calls again.");
+    expect(buttons()).toEqual(label);
+    expect(prompt()).not.toHaveClass("el-mic-chip--held");
+    expect(line()).not.toBe(first);
+    // Pressed again, it asks again; once the call records the core takes the prompt away.
+    fireEvent.click(button("Record"));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(callsOf("ask_answer")).toHaveLength(2);
+    await emitEvent("ask:hide", "ask-r");
+    expect(prompt()).not.toBeInTheDocument();
+  });
+
+  it("the reason is in the window's language", async () => {
+    fail("ask_answer", "This computer is not signed in to an EchoLedger server yet.");
+    const ur = JSON.parse(readFileSync(join(__dirname, "../../i18n/ur.json"), "utf8")) as Record<string, string>;
+    resetLanguageForTests(ur);
+    localStorage.setItem(KEPT_LANGUAGE_KEY, JSON.stringify({ on: true, account: "ur" }));
+    try {
+      await renderPrompt();
+      await emitEvent("ask:show", v2());
+      fireEvent.click(await screen.findByRole("button", { name: ur.Record }));
+      expect(await screen.findByRole("alert")).toHaveTextContent("یہ کمپیوٹر ابھی کسی EchoLedger سرور میں سائن اِن نہیں ہے۔");
+    } finally {
+      localStorage.removeItem(KEPT_LANGUAGE_KEY);
+      resetLanguageForTests();
+    }
+  });
+
   it("its time is the core's: it never goes by itself, even held by the Automation dialog past 12 s and then refused", async () => {
     await renderPrompt();
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     await emitEvent("ask:show", v2({ id: "ask-d" }));
-    await emitEvent("ask:held", true);
+    await emitEvent("ask:held", { id: "ask-d", held: true });
     expect(prompt()).toHaveClass("el-mic-chip--held");
     await act(async () => {
       await vi.advanceTimersByTimeAsync(20_000);
     });
-    await emitEvent("ask:held", false);
+    await emitEvent("ask:held", { id: "ask-d", held: false });
     await act(async () => {
       await vi.advanceTimersByTimeAsync(5_000);
     });
@@ -185,14 +236,34 @@ describe("the Record? prompt's own window (CA-A6)", () => {
     expect(prompt()).not.toHaveClass("el-mic-chip--held");
     expect(callsOf("ask_answer")).toHaveLength(0);
     // The core says it went (its 12 s, counted as Not now): only then.
-    await emitEvent("ask:hide", null);
+    await emitEvent("ask:hide", "ask-d");
+    expect(prompt()).not.toBeInTheDocument();
+  });
+
+  it("the end of a prompt another has replaced leaves the new one alone, and what held the old one doesn't hold it", async () => {
+    await renderPrompt();
+    await emitEvent("ask:show", v2({ id: "ask-first", site: "meet.google.com", product: "Google Meet" }));
+    await emitEvent("ask:held", { id: "ask-first", held: true });
+    // A second app takes the microphone: its prompt takes the first one's place.
+    await emitEvent("ask:show", v2({ id: "ask-second", name: "net.whatsapp.WhatsApp", app: "WhatsApp", browser: false, site: null }));
+    expect(title()).toHaveTextContent("WhatsApp is using your microphone");
+    expect(prompt()).not.toHaveClass("el-mic-chip--held");
+    // The first one's 12 s are over, and its hold with it.
+    await emitEvent("ask:held", { id: "ask-first", held: true });
+    await emitEvent("ask:hide", "ask-first");
+    expect(title()).toHaveTextContent("WhatsApp is using your microphone");
+    expect(prompt()).not.toHaveClass("el-mic-chip--held");
+    // Its own hold and its own end count.
+    await emitEvent("ask:held", { id: "ask-second", held: true });
+    expect(prompt()).toHaveClass("el-mic-chip--held");
+    await emitEvent("ask:hide", "ask-second");
     expect(prompt()).not.toBeInTheDocument();
   });
 
   it("the pointer is the core's to hold; its menu is told to the core", async () => {
     await renderPrompt();
     await emitEvent("ask:show", v2({ id: "ask-m" }));
-    await emitEvent("ask:held", true);
+    await emitEvent("ask:held", { id: "ask-m", held: true });
     expect(callsOf("ask_hold")).toEqual([]);
     fireEvent.click(more());
     expect(callsOf("ask_hold")).toEqual([{ id: "ask-m", over: true }]);
@@ -229,7 +300,7 @@ describe("the Record? prompt's own window (CA-A6)", () => {
     fireEvent.click(more());
     fireEvent.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: "Never for WhatsApp" }));
     expect(await screen.findByTestId("mic-chip-never")).toHaveTextContent("WhatsApp won't be asked about again.");
-    await emitEvent("ask:hide", null);
+    await emitEvent("ask:hide", "ask-o");
     expect(screen.queryByTestId("mic-chip-never")).toBeNull();
   });
 
@@ -241,7 +312,7 @@ describe("the Record? prompt's own window (CA-A6)", () => {
     const line = await screen.findByTestId("mic-chip-never");
     expect(line).toHaveTextContent("Couldn't save that. claude.ai may be asked about again.");
     expect(within(line).queryByRole("button", { name: "Undo" })).toBeNull();
-    await emitEvent("ask:hide", null);
+    await emitEvent("ask:hide", "ask-x");
     expect(screen.queryByTestId("mic-chip-never")).toBeNull();
   });
 

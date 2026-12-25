@@ -9,8 +9,10 @@
 //! first config read has ended ([`heard`]), so a window can wait for the server's flags instead of drawing the classic
 //! look it would show with everything off; `ui:flags` says when it turns true, even with no flag changed. A window that read before the first config answer (everything off)
 //! takes the first `ui:flags` at once, or when its recording ends; after that it reads them again on its next screen or
-//! when a recording ends, never in the middle of one. The config is read at start, every minute while the app runs
-//! (so within a minute of a resume, well inside the contract's 15 minutes) and right after `ui_classic_set`.
+//! when a recording ends, never in the middle of one (a window opened in the middle of one reads them once, for its first
+//! look). The config is read at start (again within seconds when that read failed, `actions::config_again_soon`), every
+//! minute while the app runs (so within a minute of a resume, well inside the contract's 15 minutes) and right after
+//! `ui_classic_set`.
 
 use std::collections::BTreeMap;
 use std::sync::Mutex;
