@@ -140,10 +140,20 @@ describe("before the call", () => {
     expect(screen.getByText(word("before.notReadYet", "en"))).toBeTruthy();
   });
 
-  it("without a voice a sentence cannot be heard, and the button says so", () => {
-    beforePage({ onHear: null });
-    const hear = button(/How much would you like to pay first/);
-    expect([hear.getAttribute("aria-disabled"), document.getElementById(hear.getAttribute("aria-describedby")!)?.textContent]).toEqual(["true", word("after.notYet", "en")]);
+  it("without a voice no sentence has a button to hear it, and no empty place for one; with a voice each has its own", () => {
+    for (const lang of ["en", "ar", "ur"] as const) {
+      const props = { lang, assistant: "Madad", data: before(lang, "ready"), goal: "", onGoal: () => {}, onCheck: () => {}, onPick: () => {} };
+      const heard = vi.fn();
+      const { container, rerender, unmount } = render(<Before {...props} onHear={null} />);
+      const rows = () => [...container.querySelectorAll(".mdp-sentence")];
+      expect(rows().length, lang).toBeGreaterThan(1);
+      expect(rows().map((row) => [row.children.length, row.querySelectorAll("button, .mdf-holder").length]), `${lang}: only the words`).toEqual(rows().map(() => [1, 0]));
+      rerender(<Before {...props} onHear={heard} />);
+      expect(rows().map((row) => row.querySelectorAll("button").length)).toEqual(rows().map(() => 1));
+      fireEvent.click(rows()[0].querySelector("button")!);
+      expect(heard).toHaveBeenCalledOnce();
+      unmount();
+    }
   });
 });
 
