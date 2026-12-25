@@ -25,7 +25,12 @@ import key_facts  # noqa: E402  (starter)
 RULES = os.environ.get("MADAD_RULES", "")      # a program from rules.py: the rules as the app ships them, not the Python reference
 if RULES:
     import rules  # noqa: E402
-    rules.take_over(RULES)
+    shipped = rules.take_over(RULES)
+# The names list of the call, {"names": [{"id", "kind", "forms"}]}: only people, companies and places a user would write down before a call.
+CALL_NAMES = None
+if os.environ.get("MADAD_NAMES"):
+    from names import NameList  # noqa: E402  (starter)
+    CALL_NAMES = rules.Names(shipped) if RULES else NameList(json.loads(Path(os.environ["MADAD_NAMES"]).read_text(encoding="utf-8"))["names"])
 
 LANGS = ("ar", "ur", "en")
 # Voices that are heard on clean sound only. eSpeak's Urdu says the right phonemes, but Whisper gets about 100 of 100 words wrong with it (19

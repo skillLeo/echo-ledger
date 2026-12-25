@@ -77,7 +77,7 @@ def the_way(a, sounds: list[str], ears: list[Ear], stop_at: float, out: Path) ->
     for lang in a.lang:
         rows = [r for r in sentences(a.set) if r["lang"] == lang]
         rows = rows[: a.lines] if a.lines else rows
-        words = {r["id"]: r.get("words") for r in rows}              # which words are the facts, when we made the sentence
+        words = {r["id"]: {"words": r.get("words"), "names": r.get("names", False)} for r in rows}              # which words are the facts, when we made the sentence
         for family, voice in voices(lang, {r["id"] for r in rows}):
             if a.voices and voice not in a.voices:
                 continue
@@ -85,7 +85,7 @@ def the_way(a, sounds: list[str], ears: list[Ear], stop_at: float, out: Path) ->
                 if c != "clean" and (family, voice) in CLEAN_ONLY:
                     continue
                 x, lines = tape(rows, family, voice, lang, c)
-                lines = [{**line, "words": words.get(line["clip"])} for line in lines]
+                lines = [{**line, **words.get(line["clip"], {"words": None})} for line in lines]
                 tapes.append(({"engine": name, "condition": c, "family": family, "voice": voice}, lang, x.astype("<i2"), lines))
                 minutes[lang if by_talk == "lang" else voice, name, c] += len(x) / 16000 / 60
     if not tapes:

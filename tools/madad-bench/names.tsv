@@ -1,0 +1,50 @@
+# The names of the rounds: common first names, invented companies, known cities. No real person or company is meant.
+# id	kind	on the list?	English	Arabic	Urdu	Devanagari (for the voice)	other spellings that are the same name, in any alphabet, with | between them
+khalid	person	yes	Khalid	خالد	خالد	ख़ालिद	Khaled|Khaleed|Khalled
+fahad	person	yes	Fahad	فهد	فہد	फ़हद	Fahd
+noura	person	yes	Noura	نورة	نورہ	नूरा	Nora|Noora|Nourah|Norah|Nura|نورا
+hassan	person	yes	Hassan	حسن	حسن	हसन	Hasan|Hassen
+hussain	person	no	Hussain	حسين	حسین	हुसैन	Hussein|Husain|Hossein|Hussien|Husayn
+abdulrahman	person	yes	Abdulrahman	عبدالرحمن	عبدالرحمن	अब्दुर्रहमान	Abdul Rahman|Abdurrahman|Abdel Rahman|Abdelrahman|Abd al-Rahman|Abd Al Rahman|Abdur Rahman|Abdul Rehman|Abdur Rehman|Abdulrehman|عبد الرحمن|عبدالرحمان|عبد الرحمان
+bilal	person	yes	Bilal	بلال	بلال	बिलाल	Belal|Billal|Bilaal
+ayesha	person	yes	Ayesha	عائشة	عائشہ	आयशा	Aisha|Aysha|Aesha|Aicha|Aishah|عايشة|عائشا
+mariam	person	no	Mariam	مريم	مریم	मरियम	Maryam|Miriam|Mariyam|Meryem|Marium
+ahmed	person	yes	Ahmed	أحمد	احمد	अहमद	Ahmad|Ahmet
+hamad	person	no	Hamad	حمد	حمد	हमद	Hamadd
+yousef	person	yes	Yousef	يوسف	یوسف	यूसुफ़	Yusuf|Yousuf|Yousif|Youssef|Yusef|Yosef|Yousaf|Yusaf
+omar	person	yes	Omar	عمر	عمر	उमर	Umar|Omer|Umer
+sara	person	no	Sara	سارة	سارہ	सारा	Sarah|سارا
+tariq	person	yes	Tariq	طارق	طارق	तारिक़	Tarek|Tareq|Tarik|Tarique
+layla	person	no	Layla	ليلى	لیلیٰ	लैला	Laila|Leila|Leyla|Leyla|Lyla|ليلا|لیلا
+imran	person	yes	Imran	عمران	عمران	इमरान	Emran|Imraan
+zainab	person	yes	Zainab	زينب	زینب	ज़ैनब	Zaynab|Zeinab|Zeynab|Zaineb
+faisal	person	no	Faisal	فيصل	فیصل	फ़ैसल	Faysal|Feisal|Faisel
+rashid	person	yes	Rashid	راشد	راشد	राशिद	Rashed|Raashid
+waleed	person	yes	Waleed	وليد	ولید	वलीद	Walid|Waleid
+majid	person	no	Majid	ماجد	ماجد	माजिद	Majed|Maged|Maajid
+usman	person	yes	Usman	عثمان	عثمان	उस्मान	Osman|Othman|Uthman|Usmaan|Ousman
+nasser	person	no	Nasser	ناصر	ناصر	नासिर	Nasir|Naser|Nassir|Naasir
+amna	person	yes	Amna	آمنة	آمنہ	आमना	Aamna|Amnah|Aamnah|امنه
+hamza	person	no	Hamza	حمزة	حمزہ	हमज़ा	Hamzah|Hamzeh|حمزا
+jasim	person	yes	Jasim	جاسم	جاسم	जासिम	Jassim|Jasem|Jassem|Jaasim
+kamran	person	no	Kamran	كامران	کامران	कामरान	Kamraan
+ibrahim	person	yes	Ibrahim	إبراهيم	ابراہیم	इब्राहीम	Ebrahim|Ibraheem|Ibrahem|Ibraahim
+adnan	person	no	Adnan	عدنان	عدنان	अदनान	Adnaan
+nadia	person	yes	Nadia	نادية	نادیہ	नादिया	Nadiya|Nadya|Nadiyah|Nadiah|ناديا|نادیا
+mansour	person	no	Mansour	منصور	منصور	मंसूर	Mansoor|Mansur|Monsour|Mansor
+junaid	person	yes	Junaid	جنيد	جنید	जुनैद	Junayd|Junaed|Juned
+david	person	yes	David	ديفيد	ڈیوڈ	डेविड	دافيد|ديفد|ديڤيد|ڈیویڈ|ڈیود
+michael	person	no	Michael	مايكل	مائیکل	माइकल	Micheal|مايكال|مايكيل|مائکل|مایکل
+bluelantern	company	yes	Blue Lantern	بلو لانترن	بلیو لینٹرن	ब्लू लैंटर्न	BlueLantern
+silvergate	company	no	Silver Gate	سيلفر جيت	سلور گیٹ	सिल्वर गेट	Silvergate|Silver Gates
+desertkite	company	yes	Desert Kite	ديزرت كايت	ڈیزرٹ کائٹ	डेज़र्ट काइट	DesertKite|Desert Kites
+paperboat	company	no	Paper Boat	بيبر بوت	پیپر بوٹ	पेपर बोट	Paperboat|Paper Boats
+greenbottle	company	yes	Green Bottle	جرين بوتل	گرین بوتل	ग्रीन बॉटल	GreenBottle|Green Bottles
+dubai	place	yes	Dubai	دبي	دبئی	दुबई	دوبئی|دبی|دوبي
+sharjah	place	no	Sharjah	الشارقة	شارجہ	शारजाह	Sharja|Sharjaha|Shariqah|شارقة|شارجا
+jeddah	place	yes	Jeddah	جدة	جدہ	जेद्दा	Jedda|Jiddah|Jidda|جدا|جیدہ
+dammam	place	no	Dammam	الدمام	دمام	दम्माम	Damam|Dammaam
+lahore	place	yes	Lahore	لاهور	لاہور	लाहौर	Lahor
+karachi	place	no	Karachi	كراتشي	کراچی	कराची	كراتشى|كراچي|كراشي
+muscat	place	yes	Muscat	مسقط	مسقط	मस्कट	Masqat|Muskat|Mascat|مسکٹ|مسکت
+doha	place	no	Doha	الدوحة	دوحہ	दोहा	Dohah|دوحة|دوحا|دوہا

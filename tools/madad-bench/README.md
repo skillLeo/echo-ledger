@@ -35,7 +35,11 @@ many stand there at all. An engine that writes nothing makes no mistake in the f
 - `test_counting.py` holds the count itself to account: a perfect engine gets everything right in every way of writing, and three terrible ones
   (a "not" in every line, every price on the wrong thing, nothing at all) never pass the gate.
 
-Not counted yet: names, two people talking at once. Translations are counted by people or judges who read them, see `translations/`; a round says
+- Names are key facts too: the people, companies and places of `names.tsv`, all invented. Six in ten stand on the list a user would write before the
+  call (`MADAD_NAMES`), the others do not, because nobody lists every name; each group has its own row. A name is right in every spelling people use
+  for it (the table holds them), also in the other letters. Another word at its place is a wrong name, and so is a name that nobody said.
+
+Not counted yet: two people talking at once. Translations are counted by people or judges who read them, see `translations/`; a round says
 "not measured" as long as no translator can be called.
 
 ## Layers of test sound
@@ -63,7 +67,8 @@ python3 bench.py --lang ar,ur,en --engines A,B                            # ever
 python3 compare.py runs/<one>/table.json runs/<two>/table.json            # the same command twice: within 1 point
 
 ./run_layer1.sh                  # all of it; ./install_nightly.sh runs it at 03:30
-python3 -m unittest test_counting test_bench test_path                    # tests of the bench itself
+python3 -m unittest test_counting test_bench test_path test_assemblyai_check      # tests of the bench itself
+python3 -m unittest test_names                                            # in a run of its own: the rules read the list of names at their start
 ```
 
 A round, with sentences nobody has heard before:
@@ -90,6 +95,7 @@ English), the five mistakes that cost a user most, and one line for the book.
 - Only the first hearing counts. The same number again with other rules takes seconds and shows only whether something got worse.
 - New values in known frames still flatter the rules, because whoever builds them has seen the frames. `MADAD_LOCKED` names a folder with frames that
   no builder has seen. They have their own tables, and their sentences never leave `locked.json`.
+- `python3 new_sentences.py 3 --each 50 --names` makes a round only of sentences that hold a name. Then `round.py 3 ...` as always.
 - Two prices in two coins in one sentence have a line of their own: when they change places, every number and every coin is still there.
 - `python3 read_check.py 1000 --start 7` asks the rules alone, without sound: do they read what was said, in words and in digits, do two right ears
   agree, does a wrong one get a red line, and the same for translations we wrote ourselves. It tests the rules, never an engine or a translator.
@@ -126,6 +132,9 @@ is much faster. It must write the same words as when it hears them one by one: `
 Needs ffmpeg, opus-tools (`opusenc`, `opusdec`), espeak-ng, Python 3.12 with numpy and mlx-whisper (Apple silicon).
 A run that was stopped goes on where it stopped. A voice nobody could understand is not used (eSpeak's Arabic drops the short vowels),
 and every voice also has its own row, because a mistake of the voice is not a mistake of the ear.
+
+`assemblyai_check.py` asks AssemblyAI one question with a real test key: does a request for a recording take `disfluencies: false`, and what becomes of
+"um" and "uh"? Six short requests, less than one US cent, every transcript deleted right away.
 
 Every run keeps its date, engine, model revision, settings, tool versions and money in `manifest.json`, so a run next month can be
 compared with this one. Voices and noise: see [LICENCES.md](LICENCES.md).

@@ -27,6 +27,7 @@ from functools import lru_cache
 from itertools import product
 
 from common import key_facts
+from new_sentences import NAMES
 from key_facts import DATA, Fact, tokens
 
 COUNT = {"amount", "percent", "number", "duration", "time", "date", "code"}
@@ -211,6 +212,23 @@ class Count:
     facts: list[Verdict] = field(default_factory=list)
 
 
+def bare(text: str) -> str:
+    return re.sub(r"[\W_]+", "", letters(text))
+
+
+SPELLINGS = {i: {bare(x) for x in (n["en"], n["ar"], n["ur"], *n["more"])} for i, n in NAMES.items()}
+
+
+@lru_cache(maxsize=50_000)
+def is_name(i: str, shown: tuple[str, ...]) -> bool:
+    """Do these words write the name i? In any spelling people use for it (names.tsv), or, for an English one, in the other letters."""
+    if "".join(shown) in SPELLINGS.get(i, ()):
+        return True
+    said = letters(NAMES[i]["en"]).split() if i in NAMES else []
+    english = said and (NAMES[i]["kind"] == "company" or i in ("david", "michael"))
+    return bool(english) and len(said) == len(shown) and all(spelled(a, b) for a, b in zip(said, shown))
+
+
 def readers() -> list:
     """The rules under test, and beside them the reference: a fact on the screen counts as right when one of the two finds it there."""
     return [key_facts.read] + ([key_facts.reference] if hasattr(key_facts, "reference") else [])
@@ -291,11 +309,18 @@ def back(said: tuple[str, ...], shown: tuple[str, ...], lang: str) -> tuple[Fact
     return tuple(sorted(facts, key=lambda g: (g.start, -g.end)))
 
 
+def names_in(H: tuple[Word, ...]) -> list[tuple[int, int, str]]:
+    """Every name of names.tsv that stands in a text, the longest first."""
+    out = [(a, b, i) for a in range(len(H)) for b in range(a + 1, min(len(H), a + 3) + 1) for i, ways in SPELLINGS.items() if "".join(w.word for w in H[a:b]) in ways]
+    return sorted(out, key=lambda x: x[0] - x[1])
+
+
 WORD, RIGHT, PAIR = 10**9, 10**6, 10**3          # first as few wrong words as possible, then as many right facts, then a wrong price for a price
 
 
-def count(truth: str, heard: str, said: list[Fact], marked: list, lang: str) -> Count:
-    """said: the facts that were said, each with its place in the truth."""
+def count(truth: str, heard: str, said: list[Fact], marked: list, lang: str, names: bool = False) -> Count:
+    """said: the facts that were said, each with its place in the truth. names: the call has a names list, so a name of names.tsv that stands there
+    and that nobody said is a mistake as well."""
     T, H = words(truth, lang), words(heard, lang)
     n, m = len(T), len(H)
     listed = sorted(spans(said, T), key=lambda s: s[1:])
@@ -362,6 +387,17 @@ def count(truth: str, heard: str, said: list[Fact], marked: list, lang: str) -> 
                                 go(end, b, c, (i, j, "word", None))
                 continue
             f, _, end = starts[i]
+            if f.kind == "name":                                      # another word at its place is a wrong name, whatever word it is
+                for k in range(0, min(m - j, end - i + 2) + 1):
+                    piece = tuple(w.word for w in H[j:j + k])
+                    if k and is_name(f.value, piece):
+                        go(end, j + k, c - RIGHT, (i, j, "fact", ("right", None)))
+                    else:
+                        if k == 1 and end < n and end not in taken and len(piece[0]) > len(T[end].word) > 1 and piece[0].endswith(T[end].word):     # خالدکو: only the space is gone
+                            good = is_name(f.value, (piece[0].removesuffix(T[end].word),))
+                            go(end + 1, j + 1, c - RIGHT if good else c + WORD + 1, (i, j, "fact", ("right" if good else "wrong", None)))
+                        go(end, j + k, c + WORD * max(1, 1 + k - (end - i)) + k, (i, j, "fact", ("wrong" if k else "lost", None)))
+                continue
             if f.kind == "not":
                 go(end, j, c + WORD, (i, j, "fact", ("lost", None)))
                 if j < m:
@@ -439,7 +475,9 @@ def count(truth: str, heard: str, said: list[Fact], marked: list, lang: str) -> 
             kind = "coin"
         if result == "lost" and f.kind == "not":
             result = "wrong"
-        known = result != "right" or f.kind == "not" or any(same(f, x) == "full" and p < j and b < q for x, p, q in on_heard[0])
+        if f.kind == "name" and not f.unit:
+            kind = "new name"
+        known = result != "right" or f.kind in ("not", "name") or any(same(f, x) == "full" and p < j and b < q for x, p, q in on_heard[0])
         out.facts.append(Verdict(kind, result if result == "right" else "marked" if red else result, f, g, place, red, known, heard[place[0]:place[1]] if place and j > b else ""))
 
     for k, group in enumerate(on_heard):
@@ -450,6 +488,12 @@ def count(truth: str, heard: str, said: list[Fact], marked: list, lang: str) -> 
             used |= here
             place = (H[a].start, H[b - 1].end)
             out.facts.append(Verdict(g.kind, "marked" if red_at(*place) else "never said", None, g, place, red_at(*place), True, heard[place[0]:place[1]]))
+    for a, b, i in names_in(H) if names else ():
+        here = set(range(a, b))
+        if not here & used and not here <= said_words:
+            used |= here
+            place = (H[a].start, H[b - 1].end)
+            out.facts.append(Verdict("name" if NAMES[i]["listed"] else "new name", "marked" if red_at(*place) else "never said", None, None, place, red_at(*place), True, heard[place[0]:place[1]]))
     for f in said:                           # a fact without a place in the truth (the reader misreads the truth): it counts when it stands anywhere
         if not any(v.said is f for v in out.facts):
             v = next((v for v in out.facts if v.said is None and v.shown and same(f, v.shown) == "full"), None)

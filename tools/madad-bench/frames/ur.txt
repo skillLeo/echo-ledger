@@ -40,6 +40,16 @@
 آپ کا حصہ {amount} ہے اور ہمارا کمیشن {amount2}۔ | आपका हिस्सा {amount} है और हमारा कमीशन {amount2}। | Your share is {amount} and our commission is {amount2}.
 چھوٹی مشین {amount} کی ہے، بڑی {amount2} کی۔ | छोटी मशीन {amount} की है, बड़ी {amount2} की। | The small machine is {amount}, the big one is {amount2}.
 اس نے فون کے {amount} دیے اور مرمت کے {amount2}۔ | उसने फ़ोन के {amount} दिए और मरम्मत के {amount2}। | He paid {amount} for the phone and {amount2} for the repair.
+بل {name} کو بھیج دیں۔ | बिल {name} को भेज दें। | Please send the bill to {name}.
+میری {name} سے بات ہوئی، {company} والے۔ | मेरी {name} से बात हुई, {company} वाले। | I spoke with {name}, from {company}.
+{name} سے پوچھیں، {name2} سے [نہیں|not]۔ | {name} से पूछें, {name2} से [नहीं|not]। | Ask {name}, [not|not] {name2}.
+{name} کے ساتھ میٹنگ {time} ہے۔ | {name} के साथ मीटिंग {time} है। | The meeting with {name} is at {time}.
+{name} کو {amount} دینے ہیں۔ | {name} को {amount} देने हैं। | We have to pay {name} {amount}.
+معاہدہ {company} کے ساتھ ہے۔ | मुआहिदा {company} के साथ है। | The contract is with {company}.
+{company} کو {percent} پہلے چاہیے۔ | {company} को {percent} पहले चाहिए। | {company} wants {percent} in advance.
+مال {place} جائے گا، {place2} [نہیں|not]۔ | माल {place} जाएगा, {place2} [नहीं|not]। | The goods go to {place}, [not|not] to {place2}.
+{name} کو {weekday} کو فون کروں گا۔ | {name} को {weekday} को फ़ोन करूँगा। | I will call {name} on {weekday}.
+{name} کا نمبر {code} ہے۔ | {name} का नंबर {code} है। | The number of {name} is {code}.
 # ordinary
 آپ کے فون کا بہت شکریہ۔ | आपके फ़ोन का बहुत शुक्रिया। | Thank you very much for your call.
 ڈیزائن بہت اچھا لگ رہا ہے۔ | डिज़ाइन बहुत अच्छा लग रहा है। | The design looks very good.

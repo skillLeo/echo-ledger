@@ -106,7 +106,7 @@ def said_facts(r: dict) -> list:
 def judge(r: dict):
     """The verdicts of one row. A grey "Not checked" is no warning: what is wrong under it stays unwarned."""
     lang = r["lang"]
-    return count(r["truth"], r["heard"], [f for f in said_facts(r) if not f.soft], mark_places(r["heard"], r.get("marked", []), lang)[0], lang)
+    return count(r["truth"], r["heard"], [f for f in said_facts(r) if not f.soft], mark_places(r["heard"], r.get("marked", []), lang)[0], lang, r.get("names", False))
 
 
 def alone(r: dict, ear: str = "ear1") -> dict:
@@ -154,7 +154,7 @@ def numbers(rows: list[dict]) -> dict:
             "wrong under Not checked": n["grey"], "right, but the rules do not understand it": n["not understood"], "English words in other letters": words["letters"]}
 
 
-KINDS = {"price": ("amount",), "per cent": ("percent",), "number or code": ("number", "code"), "date or day": ("date", "weekday", "month", "day"), "time": ("time", "duration"), "“not”": ("not",), "a month, an hour": ("per",), "coin": ("coin",)}
+KINDS = {"price": ("amount",), "per cent": ("percent",), "number or code": ("number", "code"), "date or day": ("date", "weekday", "month", "day"), "time": ("time", "duration"), "“not”": ("not",), "name on the list": ("name",), "name not on the list": ("new name",), "a month, an hour": ("per",), "coin": ("coin",)}
 
 
 def by_kind(rows: list[dict]) -> dict[str, dict]:
