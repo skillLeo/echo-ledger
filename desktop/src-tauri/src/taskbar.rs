@@ -516,6 +516,11 @@ pub fn register(app: &AppHandle) {
         let app = app.clone();
         std::thread::spawn(move || {
             write_jump_list(&app, request, &recent_candidates(&app));
+            // Open with and the right-click menu are EchoLedger's: EchoLedger Test would take them over, and leave dead
+            // ones when it is removed (package.rs).
+            if crate::package::TEST_APP {
+                return;
+            }
             if let Err(e) = win::add_open_with() {
                 eprintln!("[echoledger] Open with was not registered: {e}");
             }
@@ -540,7 +545,9 @@ pub fn jump_list_again(app: &AppHandle) {
         let app = app.clone();
         std::thread::spawn(move || {
             write_jump_list(&app, request, &recent_candidates(&app));
-            let _ = win::add_context_menu();
+            if !crate::package::TEST_APP {
+                let _ = win::add_context_menu();
+            }
         });
     }
     #[cfg(not(windows))]

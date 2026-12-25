@@ -333,6 +333,13 @@ impl Pinned {
     pub fn shown(self, own: Option<bool>, in_call: bool, private: bool) -> bool {
         own.unwrap_or(self.shown_by_default(in_call, private))
     }
+
+    /// Whether only a press on the window itself can bring it into screen shares from here on (pure): it is out of them
+    /// now, and the start of the next call leaves it out too. That start forgets a choice to show it, keeps one to hide
+    /// it, and goes by the account's switch as it is then (`account`: as it is now).
+    pub fn stays_private(self, own: Option<bool>, in_call: bool, private: bool, account: bool) -> bool {
+        !self.shown(own, in_call, private) && !self.shown(own.filter(|shown| !shown), true, account)
+    }
 }
 
 /// What is kept when the person turns a window's toggle to `shown` (pure): nothing when that is the default now (so the
@@ -753,6 +760,30 @@ mod tests {
         }
         // The person's choice wins, during a call and outside one.
         assert!(Pinned::Card.shown(Some(true), true, true) && !Pinned::Main.shown(Some(false), false, true));
+    }
+
+    #[test]
+    fn a_window_stays_private_only_where_the_next_call_leaves_it_out_too() {
+        for which in [Pinned::Pill, Pinned::Captions, Pinned::Card, Pinned::Call] {
+            for (own, in_call, private, account, stays) in [
+                // Nothing chosen, the account's switch on: private in this call, between calls and in the next one.
+                (None, true, true, true, true),
+                (None, false, true, true, true),
+                // The switch off: between two calls it is private, and the next one shows it without a press.
+                (None, false, false, false, false),
+                // Turned off during a call: that call stays as it started, the next one doesn't.
+                (None, true, true, false, false),
+                // In screen shares now.
+                (None, true, false, false, false),
+                (Some(true), true, true, true, false),
+                (Some(true), false, true, true, false),
+                // A choice to hide it outlives the next call's start.
+                (Some(false), true, false, false, true),
+                (Some(false), false, false, false, true),
+            ] {
+                assert_eq!(which.stays_private(own, in_call, private, account), stays, "{which:?}: own {own:?}, in a call {in_call}, private {private}, account {account}");
+            }
+        }
     }
 
     #[test]

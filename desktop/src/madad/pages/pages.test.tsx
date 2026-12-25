@@ -2,7 +2,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { after, before, goal, people } from "../../../scripts/screens/madadPagesData";
 import { word, type WindowLang } from "../words";
-import { After, type AfterProps } from "./After";
+import { After, AfterGone, type AfterProps } from "./After";
 import { Before, GOAL_LETTERS, type BeforeProps } from "./Before";
 import { CaptionsOff } from "./CaptionsOff";
 import { FilePicker, plain, type FilePickerProps } from "./FilePicker";
@@ -202,6 +202,11 @@ describe("after the call", () => {
     expect(screen.queryAllByRole("button")).toEqual([]);
   });
 
+  it.each(["en", "ar", "ur"] as const)("says in one sentence that a call is gone, in %s", (lang) => {
+    const { container } = render(<AfterGone lang={lang} />);
+    expect([container.textContent, screen.getByRole("status").textContent]).toEqual([word("after.gone", lang), word("after.gone", lang)]);
+  });
+
   it("shows what the person wanted from the call, and no empty place when nothing was typed", () => {
     const { container, unmount } = afterPage();
     expect(container.querySelector(".mdp-wanted")).toBeNull();
@@ -239,6 +244,22 @@ describe("what was learned", () => {
     fireEvent.change(field(), { target: { value: " 60% before " } });
     fireEvent.submit(field().form!);
     expect(onAnswer).toHaveBeenCalledWith("l0", { answer: "fix", text: "60% before" });
+  });
+
+  it("the keyboard stays at the point whose buttons went", () => {
+    const [one] = five;
+    const { rerender } = render(<LearnedCards lang="en" learned={[one]} onAnswer={() => {}} />);
+    const press = (name: string | RegExp) => { button(name).focus(); fireEvent.click(button(name)); };
+    const card = screen.getByRole("region", { name: "Topic 0" });
+    press(/^Fix: /);
+    press("Cancel");
+    expect(document.activeElement).toBe(card);
+    press(/^Fix: /);
+    fireEvent.keyDown(screen.getByRole("textbox"), { key: "Escape" });
+    expect(document.activeElement).toBe(card);
+    press(/^Right: /);
+    rerender(<LearnedCards lang="en" learned={[{ ...one, answer: "right" }]} onAnswer={() => {}} />);
+    expect([document.activeElement, within(card).queryAllByRole("button").length]).toEqual([card, 0]);
   });
 
   it("asks the question above the cards where the strip has no head", () => {
