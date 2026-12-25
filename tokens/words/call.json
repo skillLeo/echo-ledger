@@ -643,6 +643,12 @@
       "ur": "کاپی ہو گیا",
       "note": "New text, not in the design: for a moment after Copy"
     },
+    "strip.document": {
+      "en": "Document",
+      "ar": "مستند",
+      "ur": "دستاویز",
+      "note": "New text, not in the design: \"From a document\" in a tile, where it does not fit"
+    },
     "strip.agreedOn": {
       "en": "Agreed {date}",
       "ar": "اتفقنا {date}",

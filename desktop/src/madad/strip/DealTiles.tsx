@@ -54,7 +54,7 @@ export function DealTiles({ items, lang, digits, name }: { items: readonly Agree
           <li key={item.id} className="mds-tile" data-tone={tone}>
             <span className="mds-tile-about">{item.topic.names[lang]}</span>
             <bdi className="mds-tile-value">{value ? inDigits(value, lang, digits) : "…"}</bdi>
-            <span className="mds-tile-state"><FrameIcon name={icon} /><bdi>{inDigits(state, lang, digits)}</bdi></span>
+            <span className="mds-tile-state"><FrameIcon name={icon} /><bdi>{icon === "doc" ? word("strip.document", lang) : inDigits(state, lang, digits)}</bdi></span>
           </li>
         );
       })}
