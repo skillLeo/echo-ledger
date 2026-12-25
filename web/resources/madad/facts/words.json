@@ -1510,6 +1510,60 @@
    "ar": ["كان", "كانت"],
    "ur": ["تھا", "تھی", "تھے"],
    "ur-Latn": ["tha", "thi", "thay"]
+  },
+  "may_do": {
+   "en": ["can", "could", "may", "might", "is possible", "possible to", "entitled to", "right to", "free to", "allowed to"],
+   "ar": ["يمكن", "يمكنك", "يمكنكم", "ممكن", "يجوز", "يحق", "يحق لك", "يحق لكم", "يحق للعميل", "تقدر", "تقدرون", "نقدر", "يقدر", "أقدر", "تستطيع", "بإمكانك", "بإمكانكم", "بإمكان", "بالإمكان", "قابل", "قابلة"],
+   "ur": ["ممکن"],
+   "ur-Latn": ["mumkin"]
+  },
+  "may_do_behind": {
+   "en": ["is possible", "are possible", "possible within", "is allowed", "is permitted"],
+   "ar": ["ممكن", "مسموح", "متاح"],
+   "ur": ["سکتا", "سکتے", "سکتی", "ممکن"],
+   "ur-Latn": ["sakta", "sakte", "sakti", "skta", "skte", "skti", "mumkin"]
+  },
+  "may_between": {
+   "en": ["be", "also", "always", "still", "fully", "just", "simply", "even", "easily", "at any time", "any time", "anytime", "at any point", "in part", "partly", "only", "later", "then", "freely", "normally", "usually", "if needed", "of course"],
+   "ar": ["أن", "يتم", "لك", "لكم", "للعميل", "العميل", "في أي وقت", "متى ما", "دائما", "كمان", "أيضا", "ل"],
+   "ur": ["کیا", "کی", "کر", "جا", "ہو", "کبھی بھی", "بھی", "کسی وقت", "کسی بھی وقت"],
+   "ur-Latn": ["kiya", "ki", "kar", "ja", "ho", "kabhi bhi", "bhi", "kisi waqt", "kisi bhi waqt"]
+  },
+  "cancel_as_name": {
+   "en": ["cancellation", "cancellations", "cancelling", "canceling"],
+   "ar": ["إلغاء", "الغاء"],
+   "ur": [],
+   "ur-Latn": []
+  },
+  "cancel_is_done": {
+   "en": ["confirm", "confirms", "confirmed", "confirming", "accept", "accepted", "agree", "agreed", "processed", "request", "requested", "want", "would like", "ask for", "asking for", "asked for", "effective", "completed", "done", "decided"],
+   "ar": ["تم", "تمت", "قررنا", "قررت", "قرروا", "نبي", "أبي", "أبغى", "نبغى", "نريد", "أريد", "نود", "أود", "بدنا", "بدي", "عايز", "عايزين", "حاب", "حابين", "اتفقنا", "نؤكد", "نطلب", "أطلب", "لازم", "خلاص", "أرجو", "نرجو", "يرجى", "وافقنا", "وافقت"],
+   "ur": [],
+   "ur-Latn": []
+  },
+  "cancel_attribute": {
+   "en": ["cancelled", "canceled"],
+   "ar": [],
+   "ur": ["منسوخ", "منسوخ شدہ", "کینسل"],
+   "ur-Latn": ["mansookh", "mansookh shuda", "cancel"]
+  },
+  "before_a_name": {
+   "en": ["for", "of", "all", "any", "on", "with", "and", "or", "each", "every", "no"],
+   "ar": [],
+   "ur": [],
+   "ur-Latn": []
+  },
+  "how_to": {
+   "en": ["to", "how to", "in order to"],
+   "ar": [],
+   "ur": [],
+   "ur-Latn": []
+  },
+  "is_now": {
+   "en": ["is", "are", "will", "must", "shall", "may", "can", "cannot", "has to", "have to", "count", "counts", "cost", "costs"],
+   "ar": [],
+   "ur": [],
+   "ur-Latn": []
   }
  }
 }
