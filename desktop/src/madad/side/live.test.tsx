@@ -10,6 +10,7 @@ import { LineStoreProvider, useCall } from "../store/hooks";
 import { createLineStore } from "../store/lineStore";
 import { callState } from "../store/testCall";
 import { SideOf, stopHearing, type SidePanelOf } from ".";
+import { word } from "../words";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
@@ -122,7 +123,9 @@ describe("the side panel in the real window", () => {
     expect(screen.getByRole<HTMLInputElement>("textbox").disabled).toBe(true);
     // Off for another reason: nobody is told that they are used up.
     say("call.state", state({ sentences: "off" }));
-    expect(document.querySelector("form")!.textContent).toBe("This does not work yet");
+    expect(document.querySelector("form")!.textContent).toBe(word("strip.noAnswers", "en"));
+    say("call.state", state({ state: "paused" }));
+    expect(document.querySelector("form")!.textContent).toBe(word("window.pausedStrip", "en"));
   });
 
   it("asks nobody before the call and after it", () => {

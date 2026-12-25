@@ -139,6 +139,7 @@ async fn every_question_that_left_has_one_line_and_the_call_pays_what_stands_in_
             cached: on_the_line.cached_input_tokens,
             written: on_the_line.cache_write_tokens,
             output: on_the_line.output_tokens,
+            searches: 0,
             first_ms: Some(300),
             total_ms: 800,
             micro_usd: price(&on_the_line),

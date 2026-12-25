@@ -45,6 +45,28 @@ pub enum AskWhen {
     Start,
 }
 
+/// "Open the call window" (flag `md_window`): for which calls it stays once the recording has begun. The question before that,
+/// "Everybody said yes", always opens it. Where it doesn't stay, its small bar says that the recording goes on.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CallWindowOpens {
+    #[default]
+    Always,
+    /// Only for a call that is recorded into a person's or a project's file.
+    WithFile,
+    Never,
+}
+
+impl CallWindowOpens {
+    pub fn stays(self, with_file: bool) -> bool {
+        match self {
+            Self::Always => true,
+            Self::WithFile => with_file,
+            Self::Never => false,
+        }
+    }
+}
+
 /// Which recordings keep screens while screen moments are on (SCR-01). Voice notes and dictation never do.
 /// `calls` (the default): a call (detected, or a meeting app on when the recording started or during it); a recording
 /// started by hand with no call on starts with screens off. `all_meetings`: every two-sided recording, also those
@@ -351,6 +373,8 @@ pub struct Settings {
     pub after_call_notice: bool,
     /// "When to ask" under Ask me (the call choice).
     pub ask_when: AskWhen,
+    /// "Open the call window".
+    pub call_window_opens: CallWindowOpens,
     /// The card's first-time line ("You can change this in Settings › After each call.") was shown.
     pub card_hint_seen: bool,
     /// The same choice made on the card this many times in a row ("Always do this?" after 3).
@@ -515,6 +539,7 @@ impl Default for Settings {
             after_call: AfterCall::Ask,
             after_call_notice: false,
             ask_when: AskWhen::After,
+            call_window_opens: CallWindowOpens::Always,
             card_hint_seen: false,
             card_streak: None,
             always_offered: false,

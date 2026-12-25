@@ -260,11 +260,11 @@ stdout_logfile=/var/log/echoledger-transcript-views.log
 
 Only when Madad is open (`MADAD_OPEN=true`): finished calls are read for facts on a queue of their own. One question to the
 model can take 5 minutes, a job at most 420 s; its connection, `madad-reading`, gives a job back only after 480 s. One
-worker. Add a sixth program:
+worker, which takes the next part of a long call and corrected words (`madad-reading-next`) before anything new. Add a sixth program:
 
 ```
 [program:echoledger-madad-reading]
-command=/usr/bin/php /var/www/echoledger/web/artisan queue:work madad-reading --queue=madad-reading --sleep=3 --tries=1 --timeout=420 --max-time=3600
+command=/usr/bin/php /var/www/echoledger/web/artisan queue:work madad-reading --queue=madad-reading-next,madad-reading --sleep=3 --tries=1 --timeout=420 --max-time=3600
 user=www-data
 numprocs=1
 autostart=true
@@ -275,6 +275,11 @@ stdout_logfile=/var/log/echoledger-madad-reading.log
 
 Start them with `supervisorctl reread && supervisorctl update`. Every deploy ends with `php artisan queue:restart`,
 so the workers pick up the new code.
+
+**Keep the website away for less than a minute.** The relay asks the website every 15 seconds which engines and switches
+are on. When no answer has come for 60 seconds, it closes the engines and asks no more questions in every running call,
+until the website answers again. `php artisan down` during a slow migration does that too, so run such a deploy when
+nobody is on a call.
 
 Since v1.8.1, after that restart, wait until the old workers have finished their jobs (`supervisorctl status` shows
 them restarted), then run `php artisan echoledger:plain-failure-notifications` once more. It rewrites any

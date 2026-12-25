@@ -295,7 +295,7 @@ it('shares the Arabic view in Naskh, its lines right to left, and puts it in the
     $html = $pack->streamedContent() ?: (string) $pack->getContent();
     expect(in_array('arabic', MeetingPack::VIEWS, true))->toBeTrue()
         ->and($html)->toContain('@font-face{font-family:"Noto Naskh Arabic";src:url(data:font/woff2;base64,')
-        ->not->toContain('@font-face{font-family:"Noto Nastaliq Urdu"');
+        ->not->toContain('@font-face{font-family:"EL Nastaliq"');
 
     $player = TranscriptPlayerEntry::payload($session);
     expect($player['views']['available'])->toBe(['urdu', 'arabic'])->and($player['views']['arabic'][0])->toStartWith('سأرسل الفاتورة غدا');
@@ -312,6 +312,8 @@ it('shares the Arabic view in Naskh, its lines right to left, and puts it in the
 });
 
 it('asks the database nothing more for a page of the Library, and shows how far an Arabic view is while it is made', function () {
+    // A request writes when its sign-in was last used, once a second: the clock stands still, so that no page has that write more.
+    $this->freezeSecond();
     $transcript = callForArabic($this);
     $questions = function (): array {
         app()->forgetInstance(InterfaceFlags::class);

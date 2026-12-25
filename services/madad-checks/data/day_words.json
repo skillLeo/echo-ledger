@@ -8,6 +8,27 @@
     "ur": ["چھٹی", "چھٹیاں", "تعطیل", "بند ہے", "بند ہیں", "بند ہوتا", "بند ہوتی", "بند ہوتے", "بند ہوگا", "بند ہوگی", "بند ہو گا", "بند ہو گی", "بند رہے", "بند رہتا", "بند رہتی", "بند رہتے", "بند رہیں", "نہیں آ سکتے", "نہیں آ سکتا", "نہیں آ سکتی", "نہیں کر سکتے", "نہیں کر سکتا", "نہیں کر سکتی", "کوئی نہیں ہوتا", "کوئی نہیں ہوگا", "ویک اینڈ", "کام نہیں", "ممکن نہیں", "نہیں ہو سکتا", "نہیں ہو سکے گا"],
     "ur-Latn": ["chutti", "chhutti", "chuttiyan", "chuti", "band hai", "band hota", "band hoti", "band hain", "band hote", "band hoga", "band hogi", "band rehta", "band rehti", "band rahega", "band rahegi", "nahi aa sakte", "nahin aa sakte", "nahi aa sakta", "nahin aa sakta", "nahi aa sakti", "nahi kar sakte", "nahin kar sakte", "nahi kar sakta", "nahin kar sakta", "koi nahi hota", "koi nahi hoga", "band rehte", "kaam nahi", "kaam nahin", "mumkin nahi", "mumkin nahin", "nahi ho sakta", "nahin ho sakta"]
   },
+  "soft_yes": {
+    "about": "Beside the words of god_willing: a kind yes that is none (src/soft_yes.rs). For everybody, so a word that everybody knows may stand here.",
+    "en": ["god willing", "if god wills", "if god is willing"],
+    "ar": ["بمشيئة الله", "إذا الله أراد", "إذا أراد الله", "إذا الله راد"],
+    "ur": ["اللہ کو منظور ہوا", "خدا نے چاہا", "رب نے چاہا"],
+    "ur-Latn": ["allah ko manzoor hua", "khuda ne chaha", "rab ne chaha"]
+  },
+  "we_will_see": {
+    "about": "Only when nothing else of weight stands beside it: \"we will see the design\" is no answer.",
+    "en": ["we will see", "we'll see", "we shall see", "we will see about it", "we'll see about it", "we will see about that", "we'll see about that", "we will see how it goes", "we'll see how it goes"],
+    "ar": ["نشوف", "بنشوف", "هنشوف", "راح نشوف", "خلينا نشوف", "خلنا نشوف", "سنرى", "يصير خير"],
+    "ur": ["دیکھتے ہیں", "دیکھیں گے", "دیکھ لیں گے", "دیکھ لیتے ہیں"],
+    "ur-Latn": ["dekhte hain", "dekhtay hain", "dekhenge", "dekhein ge", "dekhen ge", "dekh lein ge", "dekh lenge", "dekh lete hain"]
+  },
+  "later": {
+    "about": "Beside a soft yes they say once more that there is no day.",
+    "en": ["later", "later on", "soon", "very soon", "one day", "some day"],
+    "ar": ["بعدين", "قريب", "قريبا", "عن قريب", "يوم من الأيام"],
+    "ur": ["بعد میں", "جلد", "جلد ہی", "کسی دن"],
+    "ur-Latn": ["baad mein", "baad me", "jald", "jald hi", "jaldi", "kisi din"]
+  },
   "god_willing": {
     "about": "A yes that names no day. Only from the other side, and only for a reader who may not know the word.",
     "en": ["inshallah", "insha'allah", "in sha allah", "insha allah", "inshaallah"],

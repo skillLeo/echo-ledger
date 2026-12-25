@@ -67,6 +67,8 @@ export interface SettingsContext {
   phoneView?: boolean;
   /** The captions and the card small by default (the ui_compact_floating flag, RD-1): their size keys. */
   compactFloating?: boolean;
+  /** The call window (the md_window flag), in the new design's Settings: for which calls it stays open. */
+  mdWindow?: boolean;
   /** The call window (the md_window flag) of an app whose "Hear it" plays: which devices are a headset. */
   callWindow?: boolean;
   /** Labels v2 (the labels_v2 flag): Settings › Labels. */
@@ -94,6 +96,7 @@ export function settingsAvailability(ctx: SettingsContext): (entry: SettingEntry
     if (r?.screenHelp && !ctx.screenHelp) return false;
     if (r?.phoneView && !ctx.phoneView) return false;
     if (r?.compactFloating && !ctx.compactFloating) return false;
+    if (r?.mdWindow && !ctx.mdWindow) return false;
     if (r?.callWindow && !ctx.callWindow) return false;
     if (r?.labelsV2 && !ctx.labelsV2) return false;
     if (r?.sidebar && !sidebarActive()) return false;
@@ -168,7 +171,7 @@ function useWidth(ref: React.RefObject<HTMLElement | null>): number {
   return width;
 }
 
-type Run = <T>(fn: () => Promise<T>, ok?: string) => Promise<T | undefined>;
+type Run = <T>(fn: () => Promise<T>, ok?: string | ((result: T) => string | undefined)) => Promise<T | undefined>;
 
 export function SettingsView({ status, run, onUnpaired, theme, onTheme, section = null, pageOnly = null, callRules = false }: {
   status: AppStatus;

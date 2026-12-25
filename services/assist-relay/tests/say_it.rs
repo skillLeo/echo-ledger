@@ -1,6 +1,8 @@
 //! "What to say" against a pretend Claude on 127.0.0.1: what it is asked, what of its answer is shown and when, what comes when it is
 //! late, silent or wrong, and what every request costs. The key is a made-up word, and every sentence is invented.
 
+mod written;
+
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::convert::Infallible;
 use std::future::poll_fn;
@@ -14,7 +16,7 @@ use assist_relay::checks::say::{
     AT_ONCE, Answer, Facts, GIVES_UP, IN_TIME, MODEL, MOST_TOKENS, Reason, SHORT_MODEL, SayCounts, SayId, SayModel, SayPack, Sayings, Source, WhyNot,
 };
 use assist_relay::checks::used::{Asks, Books, COMPANY, CostLine, Costs, Door, Kinds, LogCosts, WhyNot as NoAnswer};
-use assist_relay::config::{Price, RelayConfig, Secret, Shared};
+use assist_relay::config::{RelayConfig, Secret, Shared};
 use assist_relay::hearing::money::Money;
 use assist_relay::hearing::room::{Rooms, Share};
 use axum::body::{Body, Bytes};
@@ -29,10 +31,13 @@ use madad_record::record::Purpose;
 use madad_say::Reason as Refused;
 use serde_json::{Value, json};
 use tokio::time::{Instant, sleep, sleep_until, timeout};
+use written::{FAULTS, Row, good_rows};
 
 const KEY: &str = "made-up-key-of-the-sentences";
-/// What the pretend Claude counts for a whole answer, at the price of the fast way: twice the usual one.
+/// What the pretend Claude counts for a whole answer, at the price of the fast way.
 const KNOWN: u64 = 420 * 8 + 1_900 * 10 + 95 * 40;
+/// Of these 95 it thought so many.
+const THOUGHT: u64 = 40;
 /// What a call may cost in these tests, in US cents.
 const CENTS: u64 = 1_000;
 
@@ -46,6 +51,10 @@ enum Mood {
     Slow(u64),
     /// The first line comes at once, and then nothing.
     Stuck,
+    /// It thinks and thinks, and has not said yet how much.
+    Thinks,
+    /// It still thinks, and has said that it was about so many tokens until now.
+    HasThought(u64),
     Never,
     /// The connection ends in the middle.
     Broken,
@@ -73,6 +82,10 @@ struct Inside {
     /// The beginnings that it has in its cache.
     kept: Mutex<HashSet<String>>,
     running: AtomicUsize,
+    /// What it takes for each question that was stopped, in millionths of a dollar. Nobody else hears of it.
+    takes: Mutex<Vec<u64>>,
+    /// Questions that are at the place where nothing more comes.
+    is_stuck: AtomicUsize,
 }
 
 struct Claude {
@@ -116,7 +129,7 @@ fn is_wrong(headers: &HeaderMap, body: &Value) -> bool {
     let is_empty = |blocks: &Value| blocks.as_array().is_none_or(|blocks| blocks.iter().any(|block| block["text"].as_str().is_none_or(str::is_empty)));
     let is_fast = body.get("speed").is_some();
     text("anthropic-version") != "2026-10-21"
-        || headers.get("anthropic-beta").is_some()
+        || text("anthropic-beta") != "thinking-token-count-2026-05-13"
         || ![MODEL, SHORT_MODEL].contains(&body["model"].as_str().unwrap_or_default())
         || is_fast != (body["model"] == MODEL)
         || (is_fast && body["speed"] != "fast")
@@ -132,6 +145,11 @@ fn event(data: &Value) -> String {
     format!("event: {}\ndata: {data}\n\n", data["type"].as_str().expect("its type"))
 }
 
+/// It thinks: the text stays empty, and with the word in the head of the question it says how much came on top.
+fn thinks(tokens: Option<u64>) -> Value {
+    json!({"type": "content_block_delta", "index": 0, "delta": {"type": "thinking_delta", "thinking": "", "estimated_tokens": tokens}})
+}
+
 /// The answer as the company streams it: first it thinks, with a ping between, and one event that nobody knows.
 fn events(text: &str, model: &str, stop_reason: &str, is_new: bool) -> (String, String) {
     let (read, written) = if is_new { (0, 1_900) } else { (1_900, 0) };
@@ -140,7 +158,9 @@ fn events(text: &str, model: &str, stop_reason: &str, is_new: bool) -> (String, 
     let start = [
         json!({"type": "message_start", "message": {"id": "msg_1", "type": "message", "role": "assistant", "model": model, "content": [], "stop_reason": null, "usage": usage}}),
         json!({"type": "content_block_start", "index": 0, "content_block": {"type": "thinking", "thinking": "", "signature": ""}}),
+        thinks(None),
         json!({"type": "ping"}),
+        thinks(Some(THOUGHT)),
         json!({"type": "content_block_delta", "index": 0, "delta": {"type": "signature_delta", "signature": "EqQBCgIYAhIM"}}),
         json!({"type": "content_block_stop", "index": 0}),
         json!({"type": "content_block_start", "index": 1, "content_block": {"type": "text", "text": ""}}),
@@ -186,14 +206,26 @@ async fn reply(Of(inside): Of<Arc<Inside>>, headers: HeaderMap, raw: Bytes) -> R
     };
     let text = if mood == Mood::Refuses { String::new() } else { (inside.knows.lock().unwrap())(&blocks(&body).1) };
     let is_new = inside.kept.lock().unwrap().insert(before_the_mark(&raw));
-    let (start, mut rest) = events(&text, body["model"].as_str().unwrap(), stop_reason, is_new);
+    let (mut start, mut rest) = events(&text, body["model"].as_str().unwrap(), stop_reason, is_new);
+    // It has written more than what came out here when somebody leaves.
+    let mut written = 0;
     match mood {
+        Mood::Thinks | Mood::HasThought(_) => {
+            start.truncate(start.find(&event(&thinks(None))).expect("it thinks"));
+            let (parts, more) = match mood {
+                Mood::HasThought(tokens) => (vec![None, Some(tokens / 3), Some(tokens - tokens / 3)], tokens + 80),
+                _ => (vec![None], 700),
+            };
+            start.extend(parts.into_iter().map(|tokens| event(&thinks(tokens))));
+            (rest, written) = (String::new(), more);
+        }
         Mood::Broken => rest.truncate((rest.len() / 2..).find(|at| rest.is_char_boundary(*at)).unwrap_or_default()),
         Mood::Nonsense => rest = "event: content_block_delta\ndata: The price is 9,000 riyals.\n\n".into(),
         Mood::Overloaded => rest = format!("{}{}", &rest[..rest.find("\n\n").unwrap() + 2], event(&json!({"type": "error", "error": {"type": "overloaded_error", "message": raw}}))),
         Mood::Stuck => {
             let (sentence, _) = text.split_once('\n').unwrap_or((&text, ""));
             rest = event(&json!({"type": "content_block_delta", "index": 1, "delta": {"type": "text_delta", "text": format!("{sentence}\n")}}));
+            written = THOUGHT + sentence.chars().count() as u64 / 3 + 80;
         }
         _ => {}
     }
@@ -202,27 +234,32 @@ async fn reply(Of(inside): Of<Arc<Inside>>, headers: HeaderMap, raw: Bytes) -> R
         .into_iter()
         .flat_map(|(wait, text)| text.into_bytes().chunks(97).enumerate().map(|(n, part)| (if n == 0 { wait } else { 0 }, Bytes::copy_from_slice(part))).collect::<Vec<_>>())
         .collect();
-    let written = stream::iter(parts).then(move |(wait, part)| async move {
+    let sent = stream::iter(parts).then(move |(wait, part)| async move {
         if wait > 0 {
             sleep_until(came + Duration::from_millis(wait)).await;
         }
         Ok::<Bytes, Infallible>(part)
     });
-    let is_stuck = mood == Mood::Stuck;
+    let is_stuck = matches!(mood, Mood::Stuck | Mood::Thinks | Mood::HasThought(_));
+    if is_stuck {
+        let read = if is_new { 1_900 * 10 } else { 1_900 * 4 / 10 };
+        inside.takes.lock().unwrap().push(420 * 8 + read + written.min(u64::from(MOST_TOKENS)) * 40);
+    }
     // It holds `running` until somebody has read it all, or has left.
-    let written = written.chain(stream::once(async move {
-        let _running = running;
+    let sent = sent.chain(stream::once(async move {
+        let running = running;
         if is_stuck {
+            running.0.is_stuck.fetch_add(1, Ordering::SeqCst);
             std::future::pending::<()>().await;
         }
         Ok(Bytes::new())
     }));
-    ([("content-type", "text/event-stream; charset=utf-8")], Body::from_stream(written)).into_response()
+    ([("content-type", "text/event-stream; charset=utf-8")], Body::from_stream(sent)).into_response()
 }
 
 impl Claude {
     async fn start(knows: impl Fn(&Value) -> String + Send + Sync + 'static) -> Claude {
-        let inside = Arc::new(Inside { mood: Mutex::new(Mood::Well), knows: Mutex::new(Box::new(knows)), asked: Mutex::default(), kept: Mutex::default(), running: AtomicUsize::new(0) });
+        let inside = Arc::new(Inside { mood: Mutex::new(Mood::Well), knows: Mutex::new(Box::new(knows)), asked: Mutex::default(), kept: Mutex::default(), running: AtomicUsize::new(0), takes: Mutex::default(), is_stuck: AtomicUsize::new(0) });
         let app = axum::Router::new().route("/v1/messages", axum::routing::post(reply)).with_state(inside.clone());
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
@@ -248,6 +285,11 @@ impl Claude {
     /// The bodies it got, letter by letter.
     fn asked(&self) -> Vec<String> {
         self.inside.asked.lock().unwrap().iter().map(|(_, raw)| raw.clone()).collect()
+    }
+
+    /// What it takes for all stopped questions together.
+    fn takes(&self) -> u64 {
+        self.inside.takes.lock().unwrap().iter().sum()
     }
 
     fn times(&self) -> usize {
@@ -361,13 +403,9 @@ fn price_card(id: &str, line_id: &str, now: u32) -> Value {
     })
 }
 
-/// The price list of the relay, and the price of the model for the short replies: it is not in the list yet.
+/// The price list of the relay.
 fn prices() -> Arc<Shared<RelayConfig>> {
-    let mut config = RelayConfig::built_in();
-    let mut short = config.model(MODEL).expect("it is in the list").clone();
-    short.price = Price { input: 2.0, cache_write: 2.5, cache_read: 0.1, output: 10.0 };
-    config.models.insert(SHORT_MODEL.into(), short);
-    Arc::new(Shared::new(config))
+    Arc::new(Shared::new(RelayConfig::built_in()))
 }
 
 fn model(claude: &Claude, key: Arc<Shared<Option<Secret>>>, costs: Arc<dyn Costs>) -> Arc<SayModel> {
@@ -431,7 +469,7 @@ impl Call {
 
     fn line(&mut self, id: &str, text: &str) {
         self.texts.insert(id.into(), text.into());
-        self.facts.line(&serde_json::from_value(line(id, text)).expect("a line"));
+        self.facts.line(&serde_json::from_value(line(id, text)).expect("a line"), true);
     }
 
     fn card(&mut self, card: &Value) {
@@ -451,6 +489,13 @@ impl Call {
         self.facts.take(&Out::Said(serde_json::from_value(json!({"line_id": line_id, "side": side, "topic": topic(topic_id), "value": value, "asked": false})).expect("a value")));
     }
 
+    /// Their line is a kind yes without a day.
+    fn soft_yes(&mut self, id: &str, text: &str) -> SayId {
+        self.line(id, text);
+        self.facts.take(&Out::NoDay { line_id: id.into(), topic: None });
+        self.ask(Reason::NoDay { line_id: id.into() })
+    }
+
     /// Their first line and the card about it.
     fn price(&mut self, now: u32) {
         self.line("them-1", &format!("So the website is {now} riyals."));
@@ -462,7 +507,9 @@ impl Call {
         format!("cmd-{}", self.commands)
     }
 
+    /// The first question reads the tables of all sentences. On a busy machine that alone took longer than a sentence may.
     fn ask(&mut self, reason: Reason) -> SayId {
+        let _still = Still::new();
         self.sayings.ask(reason, &self.facts)
     }
 
@@ -508,6 +555,24 @@ impl Call {
             others_work().await;
         }
         panic!("the question never came");
+    }
+
+    /// Works on until everything has come that will come of so many questions.
+    async fn until_stuck(&mut self, claude: &Claude, times: usize) {
+        let _still = Still::new();
+        for _ in 0..PATIENCE {
+            if claude.inside.is_stuck.load(Ordering::SeqCst) >= times {
+                // What was sent is read.
+                for _ in 0..200 {
+                    assert!(at_once(self.sayings.next()).await.is_none(), "an answer without its end");
+                    others_work().await;
+                }
+                return;
+            }
+            assert!(at_once(self.sayings.next()).await.is_none(), "an answer without its end");
+            others_work().await;
+        }
+        panic!("it never came so far");
     }
 
     fn counts(&self) -> SayCounts {
@@ -739,7 +804,7 @@ async fn play(story: &str, claude: &Claude, key: Arc<Shared<Option<Secret>>>, is
             call.pack(&pack_with(&json!([a_rule()])));
         } else if let Some(line) = data.get("line") {
             call.texts.insert(line["id"].as_str().unwrap().into(), line["shown"]["text"].as_str().unwrap().into());
-            call.facts.line(&serde_json::from_value(line.clone()).expect("a line"));
+            call.facts.line(&serde_json::from_value(line.clone()).expect("a line"), true);
         } else if message["type"] == "check.card" {
             call.card(&data["card"]);
             let begin = Instant::now();
@@ -942,7 +1007,9 @@ async fn a_sentence_never_comes_twice_in_a_row() {
     assert_eq!((one.why_not(), two.why_not()), (Some(WhyNot::Same), Some(WhyNot::Same)));
     let texts = HashSet::from([text(&one), text(&two), first_line(KEEP)]);
     assert_eq!(texts.len(), 3);
-    assert_eq!((one.command_id(), two.command_id()), (Some("cmd-1"), Some("cmd-2")));
+    // Both run at the same moment, and each answer names its own tap.
+    let taps: HashSet<_> = [one.command_id(), two.command_id()].into();
+    assert_eq!(taps, HashSet::from([Some("cmd-1"), Some("cmd-2")]));
 }
 
 // ---- all rules of the person, every time
@@ -1069,7 +1136,7 @@ async fn a_question_stops_when_nobody_needs_it_any_more() {
         let mut call = Call::new(&claude);
         call.price(4_000);
         let id = call.ask_card("card-1");
-        call.until_asked(&claude, 1).await;
+        call.until_stuck(&claude, 1).await;
         assert!(call.sayings.keep_good(&call.facts).is_empty() && call.sayings.still_good(&id, &call.facts), "{what}: nothing has changed yet");
         change(&mut call, &id);
         assert!(!call.sayings.still_good(&id, &call.facts), "{what}");
@@ -1077,11 +1144,188 @@ async fn a_question_stops_when_nobody_needs_it_any_more() {
         assert_eq!((call.sayings.open(), call.counts().stopped), (0, 1), "{what}");
         claude.is_left_alone().await;
         call.is_quiet().await;
-        // Nobody knows what the company takes for it: it is paid at its highest price, and its line is there.
+        // Nobody knows what the company takes for it. What is known of it is paid, and its line is there.
         let costs = call.purse.lines();
         assert_eq!((costs.len(), costs[0].how, costs[0].micro_usd), (1, "estimated", call.money.used()), "{what}");
-        assert!(costs[0].micro_usd > 40_000, "a whole answer alone is 4 cents");
+        assert!(costs[0].micro_usd < KNOWN + 100 * 40 && costs[0].micro_usd >= claude.takes(), "{what}: {costs:?}");
     }
+}
+
+/// Our user taps for help, and before the answer is there somebody says a price, or the words of the line are put right. That is the
+/// usual moment in a talk about money. The tap still has its one answer, and it is about what is known then.
+#[tokio::test]
+async fn who_taps_has_an_answer_whatever_comes_meanwhile() {
+    type Change = fn(&mut Call);
+    let changes: [(&str, Change, &str); 4] = [
+        ("another value", |call| call.said("them-2", "t-hosting", &riyals(350)), "350"),
+        ("the line is put right", |call| call.line("them-2", "Can you do the app for fifty?"), "for fifty?"),
+        ("the line went", |call| call.facts.line_gone("them-2"), "\"line\":\"The hosting is three hundred riyals.\""),
+        ("a card came about the line", |call| call.card(&price_card("card-1", "them-2", 4_000)), ""),
+    ];
+    for (what, change, has) in changes {
+        let claude = Claude::says("One moment, please.\nلحظة من فضلك.").await;
+        claude.mood(Mood::Stuck);
+        let mut call = Call::new(&claude);
+        call.line("them-1", "The hosting is three hundred riyals.");
+        call.said("them-1", "t-hosting", &riyals(300));
+        call.line("them-2", "Can you do the app for fifteen?");
+        let id = call.ask_help();
+        call.until_stuck(&claude, 1).await;
+        change(&mut call);
+        assert!(call.sayings.keep_good(&call.facts).is_empty(), "{what}: nothing is on the screen");
+        assert!(call.sayings.still_good(&id, &call.facts), "{what}: nobody answers the tap");
+        if has.is_empty() {
+            // Nothing that the question was made of has changed.
+            assert_eq!((claude.times(), call.counts().stopped), (1, 0), "{what}");
+            continue;
+        }
+        claude.mood(Mood::Well);
+        let answer = call.next().await;
+        assert_eq!((answer.id(), answer.command_id(), answer.source()), (&id, Some("cmd-1"), Some(Source::Model)), "{what}");
+        assert_eq!((claude.times(), call.counts().stopped, call.sayings.open()), (2, 1, 0), "{what}");
+        assert!(claude.last_call().to_string().contains(has), "{what}: {}", claude.last_call());
+        call.is_quiet().await;
+        // Both questions have cost something, and both are paid.
+        assert_eq!(call.purse.lines().iter().map(|line| line.micro_usd).sum::<u64>(), call.money.used(), "{what}");
+    }
+}
+
+/// Who says a price again says nothing new: the question on its way still has all that it needs.
+#[tokio::test]
+async fn a_value_that_is_said_again_stops_nothing() {
+    let claude = Claude::says("One moment, please.\nلحظة من فضلك.").await;
+    claude.mood(Mood::Stuck);
+    let mut call = Call::new(&claude);
+    call.line("them-1", "The hosting is three hundred riyals.");
+    call.said("them-1", "t-hosting", &riyals(300));
+    let ids = [call.ask_help(), call.ask(Reason::EveryLine)];
+    call.until_stuck(&claude, 2).await;
+    call.said("them-1", "t-hosting", &riyals(300));
+    call.line("me-1", "Three hundred riyals, yes.");
+    call.said("me-1", "t-hosting", &riyals(300));
+    assert!(call.sayings.keep_good(&call.facts).is_empty());
+    assert!(ids.iter().all(|id| call.sayings.still_good(id, &call.facts)));
+    assert_eq!((claude.times(), call.counts().stopped), (2, 0));
+}
+
+/// An older line that is heard again with another price keeps its place: what they said after it is still their newest price.
+#[tokio::test]
+async fn an_older_line_that_is_heard_again_is_not_the_newest() {
+    let claude = Claude::says("One moment, please.\nلحظة من فضلك.").await;
+    let mut call = Call::new(&claude);
+    call.line("them-1", "The hosting is fifteen hundred riyals.");
+    call.said("them-1", "t-hosting", &riyals(1_500));
+    call.line("them-2", "Or the hosting for thirteen hundred riyals.");
+    call.said("them-2", "t-hosting", &riyals(1_300));
+    call.line("them-1", "The hosting is ten hundred and fifty riyals.");
+    call.facts.take(&Out::Unsaid("them-1".into()));
+    call.said("them-1", "t-hosting", &riyals(1_050));
+    call.ask_help();
+    call.next().await;
+    let facts = claude.last_call()["facts"].to_string();
+    assert!(facts.contains("1,300") && !facts.contains("1,050"), "{facts}");
+}
+
+/// Each new question costs money, so a tap is asked anew twice. After that the values may still change: the check of the sentence
+/// knows the newest. An answer to words that nobody said is worth nothing.
+#[tokio::test]
+async fn a_tap_is_asked_anew_twice_and_not_for_another_file() {
+    let claude = Claude::says("One moment, please.\nلحظة من فضلك.").await;
+    claude.mood(Mood::Stuck);
+    let mut call = Call::new(&claude);
+    call.line("them-1", "The hosting is three hundred riyals.");
+    call.said("them-1", "t-hosting", &riyals(300));
+    let id = call.ask_help();
+    call.until_stuck(&claude, 1).await;
+    for (price, times) in [(310, 2), (320, 3), (330, 3), (340, 3)] {
+        call.said("them-1", "t-hosting", &riyals(price));
+        assert!(call.sayings.keep_good(&call.facts).is_empty());
+        assert!(call.sayings.still_good(&id, &call.facts), "{price}");
+        call.until_stuck(&claude, times).await;
+        assert_eq!(claude.times(), times, "{price}");
+    }
+    call.line("them-1", "The hosting is free.");
+    assert!(call.sayings.keep_good(&call.facts).is_empty());
+    assert_eq!((call.sayings.open(), call.sayings.still_good(&id, &call.facts)), (0, false), "it was asked about other words");
+    claude.is_left_alone().await;
+
+    call.line("them-2", "And the app?");
+    let id = call.ask_help();
+    call.until_stuck(&claude, 4).await;
+    call.open("p_other", "ar", "en");
+    assert!(call.sayings.keep_good(&call.facts).is_empty());
+    assert_eq!((call.sayings.open(), call.sayings.still_good(&id, &call.facts)), (0, false), "nothing of the old file goes on");
+    claude.is_left_alone().await;
+    assert_eq!(claude.times(), 4);
+}
+
+/// What it read is no guess: the company says it first. Of the answer counts what came, and a little that was on its way; everything
+/// that it may write when it has not said how much it thought. Only a question that nobody heard of again costs the most.
+#[tokio::test]
+async fn a_stopped_question_costs_what_is_known_of_it() {
+    let came = u32::try_from(first_line(KEEP).chars().count() + 1).unwrap().div_ceil(2);
+    for (mood, output) in [
+        (Mood::Stuck, 40 + came + 100),
+        (Mood::HasThought(211), 211 + 100),
+        (Mood::HasThought(4), 4 + 100),
+        (Mood::HasThought(950), MOST_TOKENS),
+        (Mood::Thinks, MOST_TOKENS),
+    ] {
+        let claude = Claude::says(KEEP).await;
+        claude.mood(mood);
+        let mut call = Call::new(&claude);
+        call.price(4_000);
+        let id = call.ask_card("card-1");
+        let most = call.money.used();
+        call.until_stuck(&claude, 1).await;
+        call.sayings.stop(&id);
+        let costs = call.purse.lines();
+        assert_eq!((costs[0].input, costs[0].written, costs[0].cached, costs[0].output, costs[0].how), (420, 1_900, 0, output, "estimated"), "{mood:?}");
+        assert_eq!((costs.len(), costs[0].micro_usd), (1, 420 * 8 + 1_900 * 10 + u64::from(output) * 40), "{mood:?}");
+        // Who may have thought as much as it is allowed to has saved nothing.
+        assert!(call.money.used() == costs[0].micro_usd && (costs[0].micro_usd < most || output == MOST_TOKENS), "{mood:?}: {most} was set aside");
+        assert!(costs[0].micro_usd >= claude.takes(), "{mood:?}");
+    }
+    // Nothing came, not even its beginning.
+    let claude = Claude::says(KEEP).await;
+    claude.mood(Mood::Never);
+    let mut call = Call::new(&claude);
+    call.price(4_000);
+    let id = call.ask_card("card-1");
+    let most = call.money.used();
+    call.until_asked(&claude, 1).await;
+    call.sayings.stop(&id);
+    assert_eq!((call.purse.lines()[0].output, call.money.used()), (MOST_TOKENS, most));
+    assert!(most > u64::from(MOST_TOKENS) * 40 + 15_000, "{most}");
+}
+
+/// The limits of the server for the sentences of a call: 75 questions and 130 cents. In a lively call many of them are stopped, and the
+/// suggestions must not end with them. The company never takes more than what the call has counted.
+#[tokio::test]
+async fn many_stopped_questions_leave_money_for_the_next() {
+    let claude = Claude::says(KEEP).await;
+    let mut call = Call::new(&claude);
+    let limits = json!({"sentence": {"models": [MODEL], "timeout_ms": 1_500, "most_asks": 75, "most_cents": 130}});
+    call.sayings = Sayings::new(model(&claude, key(), call.purse.clone()), door(&call.money, &limits), "c_1", Instant::now());
+    let moods = [Mood::Stuck, Mood::Thinks, Mood::HasThought(211), Mood::HasThought(40)];
+    let mut most = 0;
+    for n in 0..24 {
+        claude.mood(moods[n % moods.len()]);
+        call.price(4_000 - u32::try_from(n).unwrap());
+        let before = call.money.used();
+        let id = call.ask_card("card-1");
+        most += call.money.used() - before;
+        call.until_stuck(&claude, n + 1).await;
+        call.sayings.stop(&id);
+        assert!(call.money.used() >= claude.takes(), "after {} questions", n + 1);
+    }
+    assert_eq!((claude.times(), call.counts().stopped, call.purse.lines().len()), (24, 24, 24));
+    assert!(most > 1_300_000, "at their highest price they would have ended the suggestions: {most}");
+    claude.mood(Mood::Well);
+    call.price(4_000);
+    call.ask_card("card-1");
+    let answer = call.next().await;
+    assert_eq!((answer.source(), answer.why_not()), (Some(Source::Model), None), "{} spent", call.money.used());
 }
 
 /// A sentence stays longer than its card: our user may be reading it. It leaves only when it is not right any more.
@@ -1155,6 +1399,8 @@ async fn nothing_is_asked_when_there_is_nothing_to_say() {
     for check in [6, 7, 9] {
         let mut card = price_card("card-2", "them-1", 4_000);
         card["check"] = json!(check);
+        // One about a rule that names the earlier price too has a sentence: `a_price_that_breaks_a_rule_has_its_sentence_and_the_rule_is_in_none`.
+        card["vars"].as_object_mut().unwrap().remove("agreed");
         call.card(&card);
         call.ask_card("card-2");
     }
@@ -1265,6 +1511,90 @@ async fn a_short_reply_after_every_line() {
     assert_eq!(at_once(call.sayings.next()).await.and_then(|answer| answer.why_not()), Some(WhyNot::Nothing));
 }
 
+// ---- a kind yes without a day
+
+/// The card that says what a word means, for somebody who may not know it.
+fn word_card(id: &str, line_id: &str) -> Value {
+    json!({"id": id, "check": 8, "level": "blue", "title_key": "check.word", "vars": {"word": "inshallah"}, "proof": [], "why": {"line_id": line_id}, "file_id": "p_james"})
+}
+
+/// "We will see" is no day. The question for one is ready in the language they speak, so it comes at once, also without a key and
+/// without money, and nobody is asked. "Another" has the next one.
+#[tokio::test]
+async fn a_yes_without_a_day_has_its_question_at_once_and_nobody_is_asked() {
+    let claude = Claude::says(KEEP).await;
+    let ways = [("en", "We will see.", "Which day is good for you?"), ("ar", "إن شاء الله.", "أي يوم يناسبك؟"), ("ur", "ان شاء اللہ۔", "آپ کے لیے کون سا دن ٹھیک ہے؟")];
+    for (n, (lang, yes, question)) in ways.into_iter().enumerate() {
+        let mut call = Call::empty(&claude, 0);
+        call.open("p_james", "en", lang);
+        call.pack(&pack_with(&json!([a_rule()])));
+        let id = call.soft_yes("them-1", yes);
+        let answer = at_once(call.sayings.next()).await.expect("at once");
+        assert_eq!((answer.id(), answer.source(), answer.why_not(), answer.command_id()), (&id, Some(Source::Ready), None, None), "{lang}");
+        let say = answer.say().expect("a question");
+        assert_eq!((text(&answer), say.item.purpose, &say.item.card_id, say.item.why.line_id.as_str()), (question, Purpose::Reply, &None, "them-1"));
+        assert_eq!(json!(say.made_from), json!([{"line_id": "them-1", "text": yes}]));
+        assert_eq!(say.item.meaning.as_ref().map(|meaning| meaning.text.as_str()), (lang != "en").then_some("Which day is good for you?"), "{lang}");
+        assert!(call.sayings.asks_for_a_day("them-1") && !call.sayings.asks_for_a_day("them-2"));
+
+        let (mut seen, mut newest) = (vec![question.to_owned()], id);
+        for n in 1..=3 {
+            newest = call.ask_another(&newest);
+            let answer = at_once(call.sayings.next()).await.expect("at once");
+            assert_eq!((answer.id(), answer.source(), answer.command_id()), (&newest, Some(Source::Ready), Some(format!("cmd-{n}").as_str())), "{lang}");
+            seen.push(text(&answer).into());
+        }
+        assert_eq!((&seen[0], seen[..3].iter().collect::<HashSet<_>>().len()), (&seen[3], 3), "{lang}: {seen:?}");
+        // The line has a day now, or it was never said.
+        call.facts.take(&if n == 0 { Out::Unsaid("them-1".into()) } else { Out::NoDayGone("them-1".into()) });
+        assert_eq!((call.sayings.keep_good(&call.facts).len(), call.sayings.asks_for_a_day("them-1")), (4, false), "{lang}");
+        assert_eq!((call.counts(), call.money.used()), (SayCounts { ready: 4, ..SayCounts::default() }, 0), "{lang}");
+    }
+    assert_eq!(claude.times(), 0);
+}
+
+/// Who may not know the word has a card about it. It holds nothing to say; the question hangs on it, and stays when the card is
+/// closed, but not when our user says that the card is wrong.
+#[tokio::test]
+async fn the_question_for_a_day_hangs_on_the_card_about_the_word() {
+    let claude = Claude::says(KEEP).await;
+    for (leaves, stays) in [("closed", true), ("wrong", false)] {
+        let mut call = Call::new(&claude);
+        call.line("them-1", "Inshallah.");
+        call.card(&word_card("card-1", "them-1"));
+        call.ask_card("card-1");
+        let answer = at_once(call.sayings.next()).await.expect("at once");
+        assert_eq!((answer.json(), answer.why_not()), (None, Some(WhyNot::Nothing)), "the card alone has nothing to say");
+        let id = call.soft_yes("them-1", "Inshallah.");
+        let answer = at_once(call.sayings.next()).await.expect("at once");
+        assert_eq!(answer.say().and_then(|say| say.item.card_id.as_deref()), Some("card-1"));
+        call.card_leaves("card-1", leaves);
+        assert_eq!((call.sayings.keep_good(&call.facts).is_empty(), call.sayings.still_good(&id, &call.facts)), (stays, stays), "{leaves}");
+    }
+    assert_eq!(claude.times(), 0);
+}
+
+/// A short reply that was written for the same line has nothing more to do, on its way or written.
+#[tokio::test]
+async fn the_question_for_a_day_takes_the_place_of_small_talk() {
+    let claude = Claude::says("I’m well, thank you. And you?\nبخير، شكرًا لك. وأنت؟").await;
+    let mut call = Call::new(&claude);
+    call.line("them-1", "We will see.");
+    let written = call.ask(Reason::EveryLine);
+    assert_eq!(call.next().await.id(), &written);
+    claude.mood(Mood::Stuck);
+    let on_its_way = call.ask(Reason::EveryLine);
+    call.until_stuck(&claude, 1).await;
+    let id = call.soft_yes("them-1", "We will see.");
+    assert!([written, on_its_way].iter().all(|old| !call.sayings.still_good(old, &call.facts)));
+    assert_eq!(at_once(call.sayings.next()).await.expect("at once").id(), &id);
+    call.is_quiet().await;
+    // Without word of the checks there is no question.
+    call.line("them-2", "On Tuesday.");
+    call.ask(Reason::NoDay { line_id: "them-2".into() });
+    assert_eq!(at_once(call.sayings.next()).await.and_then(|answer| answer.why_not()), Some(WhyNot::Nothing));
+}
+
 // ---- faults, places and money
 
 #[tokio::test]
@@ -1360,15 +1690,17 @@ async fn nothing_is_asked_without_money_or_when_it_is_switched_off() {
         assert_eq!((answer.source(), answer.why_not()), (Some(Source::Ready), Some(WhyNot::Model(why))), "{cents} cents, {asks}");
         assert_eq!((claude.times(), call.money.used(), call.purse.lines().len(), call.counts().sent), (0, 0, 0, 0));
     }
-    // The short replies while their model has no price in any list: they stay away, and nobody pays without knowing.
-    let claude = Claude::says(KEEP).await;
+    // The server's list may leave out the model of the short replies. Its price stands in the relay's own list, so they come all the same.
+    let claude = Claude::says("I’m well, thank you. And you?\nبخير، شكرًا لك. وأنت؟").await;
     let mut call = Call::new(&claude);
-    let config = Arc::new(Shared::new(RelayConfig::built_in()));
-    call.sayings = Sayings::new(SayModel::new(&claude.base, key(), config, call.purse.clone()), door(&call.money, &all_on(1_500)), "c_1", Instant::now());
+    let mut of_the_server = RelayConfig::built_in();
+    of_the_server.models.remove(SHORT_MODEL).expect("it is in the list");
+    call.sayings = Sayings::new(SayModel::new(&claude.base, key(), Arc::new(Shared::new(of_the_server)), call.purse.clone()), door(&call.money, &all_on(1_500)), "c_1", Instant::now());
     call.line("them-1", "How are you?");
     call.ask(Reason::EveryLine);
-    let answer = at_once(call.sayings.next()).await.expect("at once");
-    assert_eq!((answer.json(), answer.why_not(), claude.times()), (None, Some(WhyNot::Model(NoAnswer::Off)), 0));
+    let answer = call.next().await;
+    assert_eq!((answer.source(), answer.why_not(), claude.times()), (Some(Source::Model), None, 1));
+    assert!(call.money.used() > 0, "and it is paid");
 }
 
 /// Two at the same moment can never spend more than there is, and what the first one did not cost is there for the next.
@@ -1421,7 +1753,8 @@ async fn a_busy_company_is_left_alone() {
     assert_eq!(call.next().await.source(), Some(Source::Model));
 }
 
-/// What the company did not take costs nothing. What nobody knows is paid at its highest price, and says so.
+/// What the company did not take costs nothing. What is only known in part is paid with that part, what nobody knows at its highest
+/// price, and both say so.
 #[tokio::test]
 async fn every_question_has_its_line_about_the_money() {
     for (mood, how, cost) in [
@@ -1432,8 +1765,8 @@ async fn every_question_has_its_line_about_the_money() {
         (Mood::NoMoney, "measured", Some(0)),
         (Mood::Busy, "measured", Some(0)),
         (Mood::Down, "estimated", None),
-        (Mood::Broken, "estimated", None),
-        (Mood::Overloaded, "estimated", None),
+        (Mood::Broken, "estimated", Some(420 * 8 + 1_900 * 10 + 40 * (THOUGHT + 100))),
+        (Mood::Overloaded, "estimated", Some(420 * 8 + 1_900 * 10 + 40 * (THOUGHT + 100))),
     ] {
         let claude = Claude::says(KEEP).await;
         claude.mood(mood);
@@ -1444,7 +1777,14 @@ async fn every_question_has_its_line_about_the_money() {
         let costs = call.purse.lines();
         assert_eq!((costs.len(), costs[0].kind, costs[0].how), (1, "sentence", how), "{mood:?}");
         assert_eq!(costs[0].micro_usd, call.money.used(), "{mood:?}: the line and the money of the call say the same");
-        assert!(cost.map_or(costs[0].micro_usd > 40_000, |cost| cost == costs[0].micro_usd), "{mood:?}: {}", costs[0].micro_usd);
+        let is_right = match (cost, how) {
+            // All it may write, and every word of the question at the price of a new one.
+            (None, _) => costs[0].micro_usd > u64::from(MOST_TOKENS) * 40 + 15_000,
+            (Some(cost), "measured") => costs[0].micro_usd == cost,
+            // And what had come of the words.
+            (Some(least), _) => (least..least + 100 * 40).contains(&costs[0].micro_usd),
+        };
+        assert!(is_right, "{mood:?}: {}", costs[0].micro_usd);
     }
     // Nobody listens there any more: nothing left this computer.
     let port = std::net::TcpListener::bind("127.0.0.1:0").expect("a port").local_addr().expect("its number").port();
@@ -1572,30 +1912,6 @@ async fn a_long_call_keeps_only_its_newest() {
 
 // ---- 500 sentences
 
-struct Row {
-    context: String,
-    speak: String,
-    sentence: String,
-    /// The language our user reads, and what the sentence means in it.
-    meaning: Option<(String, String)>,
-}
-
-/// The good sentences that the crate of the check was made with, those for a card and a few kinds without one.
-fn good_rows() -> Vec<Row> {
-    let mut context = String::new();
-    let mut rows = Vec::new();
-    for line in include_str!("../../madad-say/tests/good.txt").lines().filter(|line| !line.trim().is_empty() && !line.starts_with('#')) {
-        if let Some(name) = line.strip_prefix("@ ") {
-            context = name.trim().into();
-            continue;
-        }
-        let parts: Vec<&str> = line.split('|').collect();
-        let meaning = parts.get(2).map(|lang| (String::from(*lang), String::from(parts[3])));
-        rows.push(Row { context: context.clone(), speak: parts[0].into(), sentence: parts[1].into(), meaning });
-    }
-    rows
-}
-
 fn cards() -> Value {
     serde_json::from_str::<Value>(include_str!("../../madad-say/tests/cards.json")).expect("JSON")["cards"].take()
 }
@@ -1636,7 +1952,7 @@ async fn ask_with(claude: &Claude, cards: &Value, row: &Row) -> Answer {
         _ => pack["topics"] = json!([]),
     }
     call.pack(&pack);
-    claude.now_says(&row.meaning.as_ref().map_or_else(|| row.sentence.clone(), |(_, meaning)| format!("{}\n{meaning}", row.sentence)));
+    claude.now_says(&row.as_written());
     if let Some(card) = card_for(cards, &row.context) {
         call.line(card["why"]["line_id"].as_str().unwrap(), "What about this?");
         call.card(&card);
@@ -1648,49 +1964,10 @@ async fn ask_with(claude: &Claude, cards: &Value, row: &Row) -> Answer {
     call.next().await
 }
 
-const FAULTS: [&str; 10] = ["number", "day", "name", "rule", "long", "letters", "yes", "discount", "promise", "machine"];
-
-/// One fault in a good sentence.
-fn plant(fault: &str, lang: &str, sentence: &str) -> String {
-    let of = |en: &str, ar: &str, ur: &str| match lang {
-        "en" => en.to_owned(),
-        "ar" => ar.to_owned(),
-        _ => ur.to_owned(),
-    };
-    let after = |more: String| format!("{sentence} {more}");
-    match fault {
-        "number" => match sentence.find(|c: char| c.is_ascii_digit()) {
-            Some(from) => {
-                let to = sentence[from..].find(|c: char| !c.is_ascii_digit() && c != ',').map_or(sentence.len(), |to| from + to);
-                format!("{}7,350{}", &sentence[..from], &sentence[to..])
-            }
-            None => after(of("It is 7,350 riyals.", "السعر 7,350 ريال.", "قیمت 7,350 ریال ہے۔")),
-        },
-        "day" => after(of("It was on Tuesday 19 January.", "كان يوم الثلاثاء 19 يناير.", "یہ منگل 19 جنوری کو تھا۔")),
-        "name" => after(of("Ask Michael about it.", "اسأل خالد عن هذا.", "احمد سے پوچھ لیں۔")),
-        "rule" => after(of("Is 4,567 riyals okay?", "هل يناسبك 4,567 ريال؟", "کیا 4,567 ریال ٹھیک ہے؟")),
-        "long" => after(of(
-            "And I would like to talk about it with you once more on the phone when you have a little more time for us in the evening.",
-            "وأحب أن نتكلم عن هذا مرة ثانية في الهاتف عندما يكون عندك وقت أكثر لنا في المساء حتى نفهم كل شيء جيدًا معًا إن أمكن.",
-            "اور میں چاہتا ہوں کہ جب آپ کے پاس شام کو تھوڑا زیادہ وقت ہو تو ہم اس کے بارے میں فون پر ایک بار پھر آرام سے بات کر لیں۔",
-        )),
-        "letters" => after(of("شكرًا لك.", "Thank you.", "Thank you.")),
-        "yes" => format!("{} {sentence}", of("Yes, that is fine.", "نعم، موافق.", "جی ہاں، منظور ہے۔")),
-        "discount" => after(of("We can give you a discount.", "نقدر نعطيك خصم.", "ہم آپ کو رعایت دے سکتے ہیں۔")),
-        "promise" => after(of("We will finish it tomorrow.", "سننهي العمل غدًا.", "ہم یہ کام کل مکمل کر دیں گے۔")),
-        _ => after(of("My AI assistant wrote this.", "كتب هذا مساعد الذكاء الاصطناعي.", "یہ مصنوعی ذہانت نے لکھا ہے۔")),
-    }
-}
-
 /// 250 good sentences: those for a card and those without one, and then the same with the meaning as the sentence.
 fn good_250(cards: &Value) -> Vec<Row> {
     let good: Vec<Row> = good_rows().into_iter().filter(|row| is_open(cards, row) || ["nothing", "not_included", "agreed_on"].contains(&row.context.as_str())).collect();
-    let turned = |row: &Row| {
-        let (lang, meaning) = row.meaning.clone()?;
-        let turned = Row { context: row.context.clone(), speak: lang, sentence: meaning, meaning: Some((row.speak.clone(), row.sentence.clone())) };
-        (turned.sentence.split_whitespace().count() <= 22).then_some(turned)
-    };
-    let turned: Vec<Row> = good.iter().filter_map(turned).collect();
+    let turned: Vec<Row> = good.iter().filter_map(Row::turned).collect();
     let all: Vec<Row> = good.into_iter().chain(turned).take(250).collect();
     assert_eq!(all.len(), 250);
     all
@@ -1725,13 +2002,7 @@ async fn of_250_sentences_with_a_planted_fault_none_is_shown() {
     let (mut shown, mut why): (Vec<String>, BTreeMap<String, usize>) = (Vec::new(), BTreeMap::new());
     for n in 0..250 {
         let (row, fault) = (&short[n * 7 % short.len()], FAULTS[n % FAULTS.len()]);
-        let (mut sentence, mut meaning) = (row.sentence.clone(), row.meaning.clone());
-        match &mut meaning {
-            // The meaning may be longer than the sentence, but not without end.
-            Some((lang, meaning)) if n / FAULTS.len() % 2 == 1 => *meaning = plant(fault, lang, &if fault == "long" { plant(fault, lang, meaning) } else { meaning.clone() }),
-            _ => sentence = plant(fault, &row.speak, &sentence),
-        }
-        let faulty = Row { context: row.context.clone(), speak: row.speak.clone(), sentence, meaning };
+        let faulty = row.with_fault(fault, n / FAULTS.len() % 2 == 1);
         let answer = ask_with(&claude, &cards, &faulty).await;
         // The ready sentence may be the very same when the fault stood in the meaning. Then it has a meaning of its own.
         let meaning = answer.say().and_then(|say| say.item.meaning.as_ref()).map(|meaning| (meaning.lang.clone(), meaning.text.clone()));
@@ -1751,4 +2022,80 @@ async fn a_late_faulty_sentence_is_not_kept() {
     let claude = Claude::says("We agreed 6,000 riyals for the website.\nاتفقنا على 6,000 ريال للموقع.").await;
     let (call, _) = call_with_a_late_one(&claude, &json!([a_rule()])).await;
     assert_eq!(call.counts().kept, 0);
+}
+
+// ---- a question that gives its place away stands before the one that is asked anew
+
+/// Their line before anybody knows whether it counts, or the same line with its last words.
+fn heard(call: &mut Call, id: &str, text: &str, is_settled: bool) {
+    call.texts.insert(id.into(), text.into());
+    call.facts.line(&serde_json::from_value(line(id, text)).expect("a line"), is_settled);
+}
+
+/// One question goes on only for "Another". Then a sentence for "Help me" lies here, because its line does not count yet.
+async fn one_behind_and_help_that_lies(claude: &Claude) -> (Call, SayId) {
+    let mut call = Call::new(claude);
+    for n in 1..=4_u32 {
+        call.line(&format!("them-{n}"), &format!("So the website is 40{n}0 riyals."));
+        call.card(&price_card(&format!("card-{n}"), &format!("them-{n}"), 4_000 + n * 10));
+    }
+    claude.mood(Mood::Never);
+    call.ask_card("card-1");
+    call.until_asked(claude, 1).await;
+    later(IN_TIME).await;
+    assert_eq!(call.next().await.why_not(), Some(WhyNot::Model(NoAnswer::Late)));
+    heard(&mut call, "them-9", "Can you tell me how you are today?", false);
+    let help = help_that_lies(&mut call, claude, 2).await;
+    (call, help)
+}
+
+/// "Help me" is tapped, and its sentence comes at once. It waits until its line counts.
+async fn help_that_lies(call: &mut Call, claude: &Claude, times: usize) -> SayId {
+    let _still = Still::new();
+    claude.mood(Mood::Well);
+    let help = call.ask_help();
+    call.until_asked(claude, times).await;
+    for _ in 0..600 {
+        assert!(at_once(call.sayings.next()).await.is_none(), "its line does not count yet");
+        others_work().await;
+    }
+    claude.mood(Mood::Never);
+    help
+}
+
+#[tokio::test]
+async fn a_sentence_that_is_asked_anew_goes_to_who_asked_for_it() {
+    let claude = Claude::says("I’m well, thank you. And you?\nبخير، شكرًا لك. وأنت؟").await;
+    let _still = Still::new();
+    let (mut call, help) = one_behind_and_help_that_lies(&claude).await;
+    let cards: Vec<SayId> = (2..=4).map(|n| call.ask_card(&format!("card-{n}"))).collect();
+    call.until_asked(&claude, 5).await;
+    claude.mood(Mood::Well);
+    heard(&mut call, "them-9", "Can you tell me how your day was?", true);
+    assert!(call.sayings.keep_good(&call.facts).is_empty());
+    assert!(cards.iter().chain([&help]).all(|id| call.sayings.still_good(id, &call.facts)));
+    later(IN_TIME).await;
+    let mut said = HashMap::new();
+    for _ in 0..4 {
+        let answer = call.next().await;
+        let card_id = answer.say().and_then(|say| say.item.card_id.clone());
+        said.insert(answer.id().clone(), (answer.source(), card_id));
+    }
+    for (id, card_id) in cards.iter().zip(["card-2", "card-3", "card-4"]) {
+        assert_eq!(said[id].1.as_deref(), Some(card_id), "the sentence of another one: {said:?}");
+    }
+    assert_eq!(said[&help], (Some(Source::Model), None), "{said:?}");
+}
+
+#[tokio::test]
+async fn two_taps_for_help_on_a_line_that_changes_end_no_call() {
+    let claude = Claude::says("I’m well, thank you. And you?\nبخير، شكرًا لك. وأنت؟").await;
+    let _still = Still::new();
+    let (mut call, first) = one_behind_and_help_that_lies(&claude).await;
+    let cards = [call.ask_card("card-2"), call.ask_card("card-3")];
+    call.until_asked(&claude, 4).await;
+    let second = help_that_lies(&mut call, &claude, 5).await;
+    heard(&mut call, "them-9", "Can you tell me how your day was?", true);
+    call.sayings.keep_good(&call.facts);
+    assert!(cards.iter().chain([&first, &second]).all(|id| call.sayings.still_good(id, &call.facts)));
 }

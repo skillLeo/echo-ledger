@@ -3,8 +3,8 @@
 //     &platform=macos|windows&state=loading|failed|offline
 //     &only=calls (there are calls, and nobody yet) &only=server (what the server cannot do yet is missing, as in the app)
 //     &only=try (as in the app, where a sentence can be tried: 4,000 a card, 4,200 a rule, 1 January a day off, "later" nobody could look)
-//     &old=price|part|little|dearer|going|held|failed (earlier calls nobody read: the offer, credits for some or for none, a price that rose, half
-//      read, waiting for credits, some that could not be read)
+//     &old=price|part|little|dearer|going|held|failed|again (earlier calls nobody read: the offer, credits for some or for none, a price that rose,
+//      half read, waiting for credits, some that could not be read, one that is read again for a price when a voice is named)
 // The side bar is only the app's place around the page: nothing in it does anything here.
 import React from "react";
 import ReactDOM from "react-dom/client";
@@ -29,11 +29,12 @@ const platform = one("platform", ["macos", "windows"], "macos");
 const page = one("page", ["list", "person", "teach", "first"], "list");
 const tab = one<PersonTab>("tab", ["facts", "calls", "documents", "rules"], "facts");
 const state = one("state", ["ready", "loading", "failed", "offline"], "ready");
-const old = one("old", ["none", "price", "part", "little", "dearer", "going", "held", "failed"], "none");
+const old = one("old", ["none", "price", "part", "little", "dearer", "going", "held", "failed", "again"], "none");
 const NONE = { calls: 0, minutes: 0, usd: 0 };
 const OLD = {
   none: null, price: {}, dearer: {}, going: { price: NONE, offer: null, done: 5, waiting: 7, asked: true }, held: { price: NONE, offer: null, done: 5, waiting: 7, asked: true, waitsFor: "credits" },
   part: { offer: { calls: 8, minutes: 250, usd: 1.67 }, creditsLeft: 1.7, leftOut: 2 }, little: { offer: null, creditsLeft: 0.04 },
+  again: { price: NONE, offer: null, done: 12 },
   failed: { price: { calls: 1, minutes: 31, usd: 0.21 }, offer: { calls: 1, minutes: 31, usd: 0.21 }, done: 9, ask: [], failed: [{ why: "refused", calls: 2 }, { why: "try_again", calls: 1 }] },
 } satisfies Record<string, Partial<OldCalls> | null>;
 const root = document.documentElement;
@@ -63,6 +64,11 @@ const source = sampleSource(lang, { empty: page === "first", wait: state === "lo
 if (old === "dearer" && source.oldCalls) {
   const way = source.oldCalls("james");
   source.oldCalls = () => ({ ...way, read: async () => ({ dearer: true, calls: { ...(await way.look())!, price: { calls: 13, minutes: 420, usd: 2.8 }, offer: { calls: 13, minutes: 420, usd: 2.8 } } }) });
+}
+// The call that asks "Which one is you?" was read already: the answer reads it once more, for a price.
+if (old === "again" && source.oldCalls) {
+  const way = source.oldCalls("james");
+  source.oldCalls = () => ({ ...way, look: async () => { const calls = (await way.look())!; return { ...calls, ask: calls.ask.map((one) => ({ ...one, usd: 0.2 })) }; } });
 }
 const only = one("only", ["all", "calls", "server", "try"], "all");
 if (only === "calls") {

@@ -155,7 +155,7 @@ async fn whatever_happens_no_word_of_a_call_is_in_a_log_or_in_its_numbers() {
             .does_first("mai-2.5", &[fails, fails, says(300, HEARD_AGAIN)]);
         relay
             .stage
-            .does_first("gpt-transcribe", &[says(300, HEARD_AGAIN), fails]);
+            .does_first("groq-whisper", &[says(300, HEARD_AGAIN), fails]);
         if n % 2 == 0 {
             relay.stage.judge_says(200, Says::Other("Vostok 73519"));
         }

@@ -12,7 +12,8 @@ use serde_json::{Value, json};
 use tokio::time::sleep;
 
 use stage::{
-    App, CALL, EAR2, RECORD, Relay, fails, relay, relay_with, relay_without_keys, says, voice,
+    AGAIN, App, CALL, EAR2, RECORD, Relay, fails, relay, relay_with, relay_without_keys, says,
+    voice,
 };
 
 const FIFTEEN: &str = "I can pay fifteen percent first.";
@@ -118,7 +119,7 @@ async fn a_not_that_only_the_second_ear_heard_is_a_question() {
 async fn a_late_engine_gets_help_after_900_ms_and_its_own_answer_can_still_open_a_doubt() {
     let relay = relay();
     relay.stage.does("mai-2.5", says(2_500, FIFTY));
-    relay.stage.does("gpt-transcribe", says(250, FIFTEEN));
+    relay.stage.does("groq-whisper", says(250, FIFTEEN));
     let mut app = App::new(&relay, EAR2).await;
     app.line(FIFTEEN, "en", "").await;
     app.pass(2_000).await;
@@ -142,7 +143,7 @@ async fn a_late_engine_gets_help_after_900_ms_and_its_own_answer_can_still_open_
             .contains("fifteen")
             || words != app.now_shown()["shown"]["text"]
     );
-    assert_eq!(relay.stage.who(), ["mai-2.5", "gpt-transcribe"]);
+    assert_eq!(relay.stage.who(), ["mai-2.5", "groq-whisper"]);
 }
 
 #[tokio::test(start_paused = true)]
@@ -154,7 +155,7 @@ async fn an_engine_that_is_down_busy_or_has_a_refused_key_is_passed_over() {
     ] {
         let relay = relay();
         relay.stage.does("mai-2.5", fails(50, error));
-        relay.stage.does("gpt-transcribe", says(500, FIFTEEN));
+        relay.stage.does("groq-whisper", says(500, FIFTEEN));
         let mut app = App::new(&relay, EAR2).await;
         app.line(FIFTEEN, "en", "").await;
         app.pass(7_000).await;
@@ -168,16 +169,16 @@ async fn an_engine_that_is_down_busy_or_has_a_refused_key_is_passed_over() {
 async fn a_refused_key_is_not_tried_again_until_the_server_gives_another() {
     let relay = relay();
     relay.stage.does("mai-2.5", fails(50, EngineError::Auth));
-    relay.stage.does("gpt-transcribe", says(300, FIFTEEN));
+    relay.stage.does("groq-whisper", says(300, FIFTEEN));
     let mut app = App::new(&relay, EAR2).await;
     app.line(FIFTEEN, "en", "").await;
     app.pass(2_000).await;
-    assert_eq!(relay.stage.who(), ["mai-2.5", "gpt-transcribe"]);
+    assert_eq!(relay.stage.who(), ["mai-2.5", "groq-whisper"]);
     app.line(FIFTEEN, "en", "").await;
     app.pass(2_000).await;
-    assert_eq!(relay.stage.who(), ["gpt-transcribe"]);
+    assert_eq!(relay.stage.who(), ["groq-whisper"]);
     relay.stage.does("mai-2.5", says(300, FIFTEEN));
-    relay.new_keys(&["azure_mai", "openai"], "b");
+    relay.new_keys(&["azure_mai", "groq"], "b");
     app.line(FIFTEEN, "en", "").await;
     app.pass(2_000).await;
     assert_eq!(relay.stage.who(), ["mai-2.5"]);
@@ -191,11 +192,11 @@ async fn when_nobody_can_hear_a_line_the_app_is_told_at_once() {
     app.pass(100).await;
     assert_eq!(app.no_clip, ["no_ear"], "no company has a key");
 
-    relay.keys(&["azure_mai", "openai"]);
+    relay.keys(&["azure_mai", "groq"]);
     app.line(FIFTEEN, "en", "").await;
     app.pass(300).await;
     assert_eq!(app.no_clip, ["no_ear", "no_ear"], "both are down");
-    assert_eq!(relay.stage.who(), ["mai-2.5", "gpt-transcribe"]);
+    assert_eq!(relay.stage.who(), ["mai-2.5", "groq-whisper"]);
     app.pass(8_000).await;
     assert_eq!(
         app.states().last().unwrap().1,
@@ -210,14 +211,13 @@ async fn words_in_the_wrong_letters_are_no_answer() {
     relay
         .stage
         .does("mai-2.5", says(300, "मैं पहले पंद्रह फीसद दे सकता हूँ"));
-    relay.stage.does(
-        "gpt-transcribe",
-        says(300, "میں پہلے پندرہ فیصد دے سکتا ہوں"),
-    );
+    relay
+        .stage
+        .does("groq-whisper", says(300, "میں پہلے پندرہ فیصد دے سکتا ہوں"));
     let mut app = App::new(&relay, EAR2).await;
     app.line("میں پہلے پندرہ فیصد دے سکتا ہوں", "ur", "").await;
     app.pass(7_000).await;
-    assert_eq!(relay.stage.who(), ["mai-2.5", "gpt-transcribe"]);
+    assert_eq!(relay.stage.who(), ["mai-2.5", "groq-whisper"]);
     assert_eq!(app.states().last().unwrap().1, "clear");
     assert_eq!(app.now_shown()["ear2"]["agrees"], true);
 }
@@ -225,16 +225,16 @@ async fn words_in_the_wrong_letters_are_no_answer() {
 #[tokio::test(start_paused = true)]
 async fn each_language_has_its_own_row() {
     for (text, lang, row) in [
-        ("أقدر أدفع سبعة آلاف ريال", "ar", ["mai-2.5", "sada"]),
+        ("أقدر أدفع سبعة آلاف ريال", "ar", ["mai-2.5", "groq-whisper"]),
         (
             "أقدر أدفع سبعة آلاف ريال بعد launch",
             "ar",
-            ["mai-2.5", "munsit-en-ar"],
+            ["mai-2.5", "groq-whisper"],
         ),
         (
             "میں سات ہزار ریال دے سکتا ہوں",
             "ur",
-            ["mai-2.5", "gpt-transcribe"],
+            ["mai-2.5", "groq-whisper"],
         ),
     ] {
         let relay = relay();
@@ -251,10 +251,82 @@ async fn each_language_has_its_own_row() {
     }
 }
 
+/// Until Microsoft has a key: Whisper large v3 at Groq hears every line of Arabic, Urdu and English, also with English words in it.
+#[tokio::test(start_paused = true)]
+async fn whisper_is_the_second_ear_of_all_three_languages_while_the_first_one_has_no_key() {
+    for (text, lang) in [
+        ("أقدر أدفع سبعة آلاف ريال", "ar"),
+        ("أقدر أدفع سبعة آلاف ريال بعد launch", "ar"),
+        ("میں سات ہزار ریال دے سکتا ہوں", "ur"),
+        ("میں launch کے بعد سات ہزار ریال دے سکتا ہوں", "ur"),
+        ("I can pay seven thousand riyals", "en"),
+    ] {
+        let relay = relay_without_keys();
+        relay.keys(&["groq", "openai", "elevenlabs", "echonova", "munsit"]);
+        relay.stage.does("groq-whisper", says(400, text));
+        let mut app = App::new(&relay, EAR2).await;
+        app.line(text, lang, "").await;
+        app.pass(5_000).await;
+        assert_eq!(relay.stage.who(), ["groq-whisper"], "{text}");
+        let shown = app.now_shown();
+        assert_eq!(shown["ears"], 2, "{text}");
+        assert_eq!(shown["ear2"]["agrees"], true, "{text}");
+    }
+}
+
+/// No strong ear, no red line: what one engine heard alone is "not checked".
+#[tokio::test(start_paused = true)]
+async fn without_a_second_ear_no_line_is_ever_red() {
+    for (text, lang) in [
+        ("أقدر أدفع سبعة آلاف ريال", "ar"),
+        ("میں سات ہزار ریال دے سکتا ہوں", "ur"),
+        ("I can pay fifteen percent first.", "en"),
+    ] {
+        let relay = relay_without_keys();
+        let mut app = App::new(&relay, AGAIN).await;
+        app.line(text, lang, "").await;
+        app.pass(10_000).await;
+        assert_eq!(relay.stage.who(), Vec::<&str>::new(), "{text}");
+        let states: Vec<String> = app.states().into_iter().map(|(_, state)| state).collect();
+        let is_red = |state: &String| matches!(state.as_str(), "checking" | "ask");
+        assert!(!states.iter().any(is_red), "{text}: {states:?}");
+    }
+}
+
 // ---- The call ----
 
+/// Whisper takes 20 names. With every spelling of each of them it knew 13 people of 29.
 #[tokio::test(start_paused = true)]
-async fn the_names_of_the_call_reach_the_engine_those_in_the_letters_of_the_line_first() {
+async fn an_engine_is_told_every_name_once_as_the_language_of_the_line_writes_it() {
+    let relay = relay();
+    let mut app = App::new(&relay, EAR2).await;
+    let names = json!({"names": [
+        {"id": "p1", "kind": "person", "forms": ["Yusuf", "یوسف", "يوسف"]},
+        {"id": "c1", "kind": "company", "forms": ["Noor Trading"]},
+        {"id": "p2", "kind": "person", "forms": ["Robert Miller", "Bob", "بوب"]},
+        {"id": "p3", "kind": "person", "forms": ["فاطمة", "Fatima", "Fatma", "فاطمہ"]},
+    ]});
+    app.send(&json!({"type": "names", "call": RECORD, "at_ms": 1, "data": names})).await;
+    let rows: [(&str, &str, &[&str]); 6] = [
+        ("وين كانوا أمس", "ar", &["يوسف", "بوب", "فاطمة", "Noor Trading", "Robert Miller"]),
+        ("وہ کل کہاں تھے", "ur", &["یوسف", "بوب", "فاطمہ", "Noor Trading", "Robert Miller"]),
+        // English words inside: Whisper may write a name in English letters too.
+        ("وہ meeting میں تھے", "ur", &["یوسف", "بوب", "فاطمہ", "Noor Trading", "Robert Miller", "Yusuf", "Bob", "Fatima"]),
+        ("Where were they yesterday", "en", &["Yusuf", "Noor Trading", "Robert Miller", "Fatima", "Bob"]),
+        ("woh kal kahan thay", "ur-Latn", &["Yusuf", "Noor Trading", "Robert Miller", "Fatima", "Bob"]),
+        // A line without a letter says nothing about the letters.
+        ("5000", "ar", &["يوسف", "بوب", "فاطمة", "Noor Trading", "Robert Miller"]),
+    ];
+    for (text, lang, told) in rows {
+        relay.stage.does("mai-2.5", says(300, "5000"));
+        app.line(text, lang, "").await;
+        app.pass(2_000).await;
+        assert_eq!(relay.stage.asked().last().expect("an engine").names, told, "{lang}: {text}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_names_of_the_call_reach_the_engine() {
     let relay = relay();
     relay
         .stage
@@ -275,10 +347,7 @@ async fn the_names_of_the_call_reach_the_engine_those_in_the_letters_of_the_line
     app.send(&message).await;
     app.line("Has Faisal seen it?", "en", "").await;
     app.pass(2_000).await;
-    assert_eq!(
-        relay.stage.asked()[1].names,
-        ["Faisal", "Noor Trading", "فيصل"]
-    );
+    assert_eq!(relay.stage.asked()[1].names, ["Faisal", "Noor Trading"]);
 
     // The person's file is taken away, and the names may be from it: what an engine makes with them now is not wanted any
     // more, and the next line is heard without them.

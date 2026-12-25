@@ -131,18 +131,24 @@ pub(crate) fn is_asked_for(seen: &Seen, finding: &Finding) -> bool {
     let is_value = matches!(finding.what, What::Deal { .. } | What::SameCall { .. });
     let Some(fact) = seen.line.facts.iter().position(|fact| Some(&fact.id) == finding.fact_id.as_ref()).filter(|_| is_value) else { return false };
     let number = &seen.places[fact];
-    seen.is_asked(number, seen.answer().is_some_and(|answer| answer.act == Act::Question)) && !is_about_what_was_said(seen, number)
+    seen.is_asked(number, seen.answer().is_some_and(|answer| answer.act == Act::Question)) && !is_about_what_was_said(seen, fact)
 }
 
 /// "You said it could be 4,000, didn't you?" asks about what was said, whatever else stands in it. "You said 5,000, could it be
 /// 4,000?" does not: "you said" belongs to the number before. "Is it 4,000?" asks how it stands, unless something in it wants the
-/// value: "is it possible for 4,000?"
-fn is_about_what_was_said(seen: &Seen, number: &Range<usize>) -> bool {
+/// value: "is it possible for 4,000?". A "not" asks for a yes, so "isn't 4,000 what you told me?" says it too, but "isn't 4,000
+/// enough?" only asks for an opinion.
+fn is_about_what_was_said(seen: &Seen, fact: usize) -> bool {
+    let number = &seen.places[fact];
     let Some(sentence) = seen.sentence_of(number.start) else { return false };
     let places = |list: List| words::find(list, &seen.words, seen.lang).into_iter().map(|(at, _)| at).filter(|at| sentence.words.contains(&at.start));
     // "What do you say?" is no "you said", although the same word is in it.
     let tags: Vec<Range<usize>> = places(List::Tags).chain(places(List::AsksFor)).collect();
     let is_free = |at: &Range<usize>| !tags.iter().any(|tag| tag.start <= at.start && at.end <= tag.end && tag.len() > at.len());
+    let is_not = seen.has_a_not(fact);
+    if is_not && places(List::Judges).next().is_some() {
+        return false;
+    }
     let said: Vec<Range<usize>> = places(List::AsksWhatWasSaid).filter(is_free).collect();
     let own_part = seen.numbers().map(|(fact, _)| seen.places[fact].end).filter(|end| *end <= number.start && sentence.words.contains(end)).max().unwrap_or(sentence.words.start);
     if said.iter().any(|at| at.start >= own_part) {
@@ -152,7 +158,7 @@ fn is_about_what_was_said(seen: &Seen, number: &Range<usize>) -> bool {
     let is_opening = |at: &Range<usize>| at.start == sentence.words.start && places(List::YesWeak).any(|yes| yes == *at);
     let wants = places(List::AsksFor).any(|at| !is_opening(&at));
     let speaks_of_it = || !said.is_empty() || places(List::Agreed).chain(places(List::AsksWhatWas)).any(|at| is_free(&at));
-    !wants && (speaks_of_it() || hangs_on(seen, sentence, number))
+    !wants && (seen.opens_with_a_not(fact) || speaks_of_it() || hangs_on(seen, sentence, number))
 }
 
 /// So many words behind the last comma of a question only hang on, whichever they are: people have more of them than any list.
@@ -204,12 +210,16 @@ fn is_our_yes(known: &Known, seen: &Seen, finding: &Finding) -> bool {
     const YES: [List; 3] = [List::YesWeak, List::YesStrong, List::YesToAWish];
     const BESIDE: [List; 4] = [List::WithYes, List::BesideAYes, List::Plain, List::CallsYou];
     let is_asking = seen.sentences.iter().any(Sentence::has_question_mark);
-    if !seen.counts() || is_asking || !names_no_other(seen, finding) || seen.holds(List::NeverYes) {
+    let yeses: Vec<Range<usize>> = words::places(&YES, &seen.words, seen.lang).collect();
+    // "Got it" alone is no yes, "you've got it" is one.
+    let is_part_of_a_yes = |never: &Range<usize>| yeses.iter().any(|yes| yes.len() > never.len() && yes.start <= never.start && never.end <= yes.end);
+    let is_never = words::places(&[List::NeverYes], &seen.words, seen.lang).any(|never| !is_part_of_a_yes(&never));
+    if !seen.counts() || is_asking || !names_no_other(seen, finding) || is_never {
         return false;
     }
     let is_yes = |fact: &Fact| fact.kind == "yesno" && fact.value.as_ref().and_then(|value| value.as_str()) == Some("yes");
     let facts = seen.line.facts.iter().zip(&seen.places).filter(|(fact, _)| is_yes(fact)).map(|(_, place)| place.clone());
-    let mut places: Vec<Range<usize>> = words::places(&YES, &seen.words, seen.lang).chain(facts).collect();
+    let mut places: Vec<Range<usize>> = yeses.into_iter().chain(facts).collect();
     let has_a_yes = !places.is_empty();
     places.extend(words::places(&BESIDE, &seen.words, seen.lang));
     places.extend(seen.numbers().map(|(fact, _)| seen.places[fact].clone()));

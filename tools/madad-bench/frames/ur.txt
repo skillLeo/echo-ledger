@@ -50,6 +50,43 @@
 مال {place} جائے گا، {place2} [نہیں|not]۔ | माल {place} जाएगा, {place2} [नहीं|not]। | The goods go to {place}, [not|not] to {place2}.
 {name} کو {weekday} کو فون کروں گا۔ | {name} को {weekday} को फ़ोन करूँगा। | I will call {name} on {weekday}.
 {name} کا نمبر {code} ہے۔ | {name} का नंबर {code} है। | The number of {name} is {code}.
+# round 4: new wording, with limits ("not more than", "at least"), "nobody", "without", today and tomorrow, months
+گاڑی کے {amount} سے زیادہ [نہیں|not] دوں گا۔ | गाड़ी के {amount} से ज़्यादा [नहीं|not] दूँगा। | I will [not|not] give more than {amount} for the car.
+رقم {amount} سے اوپر [نہیں|not] جائے گی۔ | रक़म {amount} से ऊपर [नहीं|not] जाएगी। | The sum will [not|not] go above {amount}.
+ڈبے {number} سے کم [نہیں|not] ہونے چاہییں۔ | डिब्बे {number} से कम [नहीं|not] होने चाहिए। | The boxes must [not|not] be fewer than {number}.
+کم از کم {number} مزدور چاہییں۔ | कम अज़ कम {number} मज़दूर चाहिए। | We need at least {number} workers.
+مرمت پر زیادہ سے زیادہ {amount} لگیں گے۔ | मरम्मत पर ज़्यादा से ज़्यादा {amount} लगेंगे। | The repair will cost {amount} at the most.
+اس کام کے {amount} کوئی [نہیں|not] دیتا۔ | इस काम के {amount} कोई [नहीं|not] देता। | [Nobody|not] pays {amount} for this work.
+یہ {amount} ٹیکس کے [بغیر|not] ہیں۔ | ये {amount} टैक्स के [बग़ैर|not] हैं। | This {amount} is [without|not] tax.
+ہم {day} {time} شروع کریں گے۔ | हम {day} {time} शुरू करेंगे। | We will start {day} at {time}.
+سامان {day} پہنچے گا، اس سے پہلے [نہیں|not]۔ | सामान {day} पहुँचेगा, इससे पहले [नहीं|not]। | The goods will arrive {day}, [not|not] before that.
+افتتاح {month} میں ہے اور تیاری میں {duration} لگیں گے۔ | इफ़्तिताह {month} में है और तैयारी में {duration} लगेंगे। | The opening is in {month}, and the preparation will take {duration}.
+ہم نے {number} سوٹ لیے، ہر سوٹ {amount} کا۔ | हमने {number} सूट लिए, हर सूट {amount} का। | We took {number} suits, each suit for {amount}.
+نقد دیں تو {percent} کم کر دوں گا۔ | नक़द दें तो {percent} कम कर दूँगा। | If you pay cash, I will take {percent} off.
+رات کا کام ہو تو {percent} زیادہ لگے گا۔ | रात का काम हो तो {percent} ज़्यादा लगेगा। | When the work is at night, it costs {percent} more.
+میرے اکاؤنٹ سے {date} کو {amount} کٹ گئے۔ | मेरे अकाउंट से {date} को {amount} कट गए। | {amount} were taken from my account on {date}.
+ڈاکٹر نے {weekday} کو {time} بلایا ہے، دیر [مت|not] کیجیے گا۔ | डॉक्टर ने {weekday} को {time} बुलाया है, देर [मत|not] कीजिएगा। | The doctor asked us to come on {weekday} at {time}, do [not|not] be late.
+بکنگ کا نمبر {code} ہے، {time} کے بعد آ جائیں۔ | बुकिंग का नंबर {code} है, {time} के बाद आ जाएँ। | The booking number is {code}, come after {time}.
+فلیٹ کا کرایہ {amount} [سالانہ|per:year] ہے اور ڈپازٹ {amount}۔ | फ़्लैट का किराया {amount} [सालाना|per:year] है और डिपॉज़िट {amount}। | The rent of the flat is {amount} [a year|per:year], and the deposit is {amount}.
+اس کی تنخواہ {amount} [ماہانہ|per:month] ہے۔ | उसकी तनख़्वाह {amount} [माहाना|per:month] है। | His salary is {amount} [a month|per:month].
+جہاز {date} کو {time} اترے گا۔ | जहाज़ {date} को {time} उतरेगा। | The plane lands on {date} at {time}.
+پیسے ابھی تک [نہیں|not] آئے، رقم {amount} تھی۔ | पैसे अभी तक [नहीं|not] आए, रक़म {amount} थी। | The money has [not|not] come yet, the sum was {amount}.
+{day} سے پہلے دستخط [نہیں|not] کروں گا۔ | {day} से पहले दस्तख़त [नहीं|not] करूँगा। | I will [not|not] sign before {day}.
+پہلے {amount} تھا، اب {amount} ہو گیا ہے۔ | पहले {amount} था, अब {amount} हो गया है। | It was {amount} before, and now it is {amount}.
+باقی رقم {duration} میں قسطوں پر دیں گے۔ | बाक़ी रक़म {duration} में क़िस्तों पर देंगे। | We will pay the rest in instalments over {duration}.
+{name} سے کہیں کہ قیمت {amount} ہے۔ | {name} से कहें कि क़ीमत {amount} है। | Tell {name} that the price is {amount}.
+{name} {amount} پر راضی [نہیں|not] ہوئے۔ | {name} {amount} पर राज़ी [नहीं|not] हुए। | {name} did [not|not] agree to {amount}.
+{name} [نہیں|not]، دستخط {name2} کریں گے۔ | {name} [नहीं|not], दस्तख़त {name2} करेंगे। | [Not|not] {name}, {name2} will sign.
+{company} کو ڈیلیوری {date} تک چاہیے۔ | {company} को डिलीवरी {date} तक चाहिए। | {company} needs the delivery by {date}.
+نمائش {place} میں {weekday} کو ہے۔ | नुमाइश {place} में {weekday} को है। | The exhibition is in {place} on {weekday}.
+{name} کو {amount} سے زیادہ [مت|not] دیں۔ | {name} को {amount} से ज़्यादा [मत|not] दें। | Do [not|not] give {name} more than {amount}.
+{duration} کے بعد کرایہ {percent} بڑھے گا۔ | {duration} के बाद किराया {percent} बढ़ेगा। | After {duration} the rent goes up by {percent}.
+بل سے {amount} کم کر دیے، باقی {amount} رہتے ہیں۔ | बिल से {amount} कम कर दिए, बाक़ी {amount} रहते हैं। | We took {amount} off the bill, and {amount} are left.
+اے سی کی گارنٹی {duration} ہے اور لگانے کے {amount} ہیں۔ | एसी की गारंटी {duration} है और लगाने के {amount} हैं। | The air conditioner has a guarantee of {duration}, and fitting it is {amount}.
+ابھی {percent} دیں گے، باقی {month} میں۔ | अभी {percent} देंगे, बाक़ी {month} में। | We pay {percent} now and the rest in {month}.
+یہ [نہ|not] {amount} کا ہے [نہ|not] {amount} کا۔ | यह [न|not] {amount} का है [न|not] {amount} का। | It is [neither|not] {amount} [nor|not] {amount}.
+{number} لوگ آ رہے ہیں، کھانا {time} لگے گا۔ | {number} लोग आ रहे हैं, खाना {time} लगेगा। | {number} people are coming, dinner is at {time}.
+اس پر رعایت [نہیں|not] ہے، قیمت {amount} ہے۔ | इस पर रिआयत [नहीं|not] है, क़ीमत {amount} है। | There is [no|not] discount on it, the price is {amount}.
 # ordinary
 آپ کے فون کا بہت شکریہ۔ | आपके फ़ोन का बहुत शुक्रिया। | Thank you very much for your call.
 ڈیزائن بہت اچھا لگ رہا ہے۔ | डिज़ाइन बहुत अच्छा लग रहा है। | The design looks very good.
@@ -75,3 +112,12 @@
 ہم تصویروں کا انتظار کر رہے ہیں۔ | हम तस्वीरों का इंतज़ार कर रहे हैं। | We are waiting for the pictures.
 یہاں گرمی ہے، وہاں موسم کیسا ہے؟ | यहाँ गर्मी है, वहाँ मौसम कैसा है? | It is hot here, how is the weather there?
 ٹھیک ہے، ایسے ہی چلتے ہیں۔ | ठीक है, ऐसे ही चलते हैं। | All right, let us go on like this.
+# round 4
+اب آواز پہلے سے بہتر ہے۔ | अब आवाज़ पहले से बेहतर है। | The sound is better now.
+میں پیغام کھول کر پڑھتا ہوں۔ | मैं पैग़ाम खोलकर पढ़ता हूँ। | Let me open the message and read it.
+ڈرائیور گھر کے قریب ہے۔ | ड्राइवर घर के क़रीब है। | The driver is close to the house.
+ابو آپ کو سلام کہہ رہے ہیں۔ | अब्बू आपको सलाम कह रहे हैं। | My father sends his greetings.
+نئی تصویروں کے رنگ اچھے لگے۔ | नई तस्वीरों के रंग अच्छे लगे। | I liked the colours of the new pictures.
+دکان اسی پرانی گلی میں ہے۔ | दुकान उसी पुरानी गली में है। | The shop is in the same old street.
+میٹنگ ختم ہوئی، میں گھر جا رہا ہوں۔ | मीटिंग ख़त्म हुई, मैं घर जा रहा हूँ। | The meeting is over, I am going home.
+کھانا مزے کا تھا، سب خوش تھے۔ | खाना मज़े का था, सब ख़ुश थे। | The food was good, everybody was happy.

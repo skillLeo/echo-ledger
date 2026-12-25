@@ -23,8 +23,10 @@ require_once __DIR__.'/Support/fact_world.php';
 const ONE_DOOR_BEHIND = '/\b(ClientTopic|ClientFact|ClientFactSource|ClientRule|ClientAgreement)\b|\bclient_(topics|topic_covers|facts|fact_sources|rules|agreements)\b/';
 const ONE_DOOR_FILES = ['app/Models/ClientTopic.php', 'app/Models/ClientFact.php', 'app/Models/ClientFactSource.php', 'app/Models/ClientRule.php',
     'app/Models/ClientAgreement.php', 'app/Services/Madad/FactProof.php', 'app/Services/Madad/OpenPoints.php', 'app/Services/Madad/ProjectFacts.php',
+    // "Export my data": every row of the project's own maker at once, where the door gives one project's. Its test counts the rows.
+    'app/Services/Madad/KnownForExport.php',
     'database/migrations/2027_03_01_000001_create_client_facts_tables.php', 'database/migrations/2027_03_09_000001_topics_keep_when_they_were_answered.php',
-    'database/migrations/2027_03_10_000001_add_second_to_client_facts.php'];
+    'database/migrations/2027_03_10_000001_add_second_to_client_facts.php', 'database/migrations/2027_03_12_000001_a_long_call_remembers_its_part.php'];
 
 /** Who may open the door. Add a new caller here with the reason; staff pages, exports for others and public pages never. */
 const ONE_DOOR_CALLERS = [
@@ -49,8 +51,8 @@ const ONE_DOOR_CALLERS = [
     // The person's own list of people, and the page of one of them.
     'app/Services/Madad/People.php', 'app/Services/Madad/ProjectFacts.php',
     // What reads a finished call or a paper of the file, and saves what it found there.
-    'app/Services/Madad/Reading/CallReader.php', 'app/Services/Madad/Reading/FactModel.php', 'app/Services/Madad/Reading/NamedTopic.php',
-    'app/Services/Madad/Reading/ReadForFacts.php', 'app/Services/Madad/Reading/Saver.php',
+    'app/Services/Madad/Reading/CallReader.php', 'app/Services/Madad/Reading/Corrected.php', 'app/Services/Madad/Reading/FactModel.php',
+    'app/Services/Madad/Reading/NamedTopic.php', 'app/Services/Madad/Reading/ReadForFacts.php', 'app/Services/Madad/Reading/Saver.php',
     // "Your rules": the person's own list, and what they type into it.
     'app/Services/Madad/Rules.php',
     // "Teach Madad": how far each call and file of the person's own project is read; no fact's words.

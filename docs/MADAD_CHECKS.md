@@ -1,6 +1,6 @@
 # The checks
 
-Version 1.3. How code decides during a call whether a card is right: a price that is not the agreed one, something else than a few minutes ago, extra work inside a price.
+Version 1.5. How code decides during a call whether a card is right: a price that is not the agreed one, something else than a few minutes ago, extra work inside a price.
 Crate `services/madad-checks`. It stands on three things: the call record ([MADAD_CONTRACT.md](MADAD_CONTRACT.md)), the call pack with the first look and the comparison
 ([MADAD_PACK.md](MADAD_PACK.md)), and the number reader (`services/madad-core`).
 
@@ -14,8 +14,9 @@ Pure code for one call: no clock, no network, no thread, no log. The relay bring
 impl Checks {
     pub fn new() -> Self;
     pub fn state(&mut self, s: &CallState) -> Vec<Out>;          // every call.state
+    pub fn left_the_old_file(&mut self, at_ms: u64);             // when it was closed, if that is later than the last call.state
     pub fn pick(&self) -> u32;                                   // number of the file choice: ask the server for the pack with it
-    pub fn pack(&mut self, pick: u32, p: Pack) -> Vec<Out>;      // a pack of another pick is dropped
+    pub fn pack(&mut self, pick: u32, p: Pack) -> (Vec<LookId>, Vec<Out>);   // a pack of another pick is dropped; the lines to ask about once more
     pub fn line(&mut self, l: &Line) -> (Step, Vec<Out>);        // every message with a finished line
     pub fn line_gone(&mut self, line_id: &str) -> Vec<Out>;
     pub fn question(&self, id: &LookId) -> Option<LookQuestion>; // the data part of the question to the model. The only place that writes it
@@ -26,9 +27,10 @@ impl Checks {
     pub fn deal(&mut self, d: &Agreed) -> Vec<Out>;              // what was agreed in this call wins over the pack
     pub fn counts(&self) -> Counts;                              // how often which rule kept it quiet. Never a word, a name or a value
 }
-enum Step { Quiet, Look(LookId) }                                // LookId { line_id, words: hash, pick }
+enum Step { Quiet, Look(LookId) }                                // LookId { line_id, words: hash, pick, again }
 enum Out { Card(FromChecks<Card>), Gone(Away),                   // the types of madad-record
-           Said(Said), Unsaid(String) }                          // what a side said for a topic; all of this line (its id) counts no more
+           Said(Said), Unsaid(String),                           // what a side said for a topic; all of this line (its id) counts no more
+           NoDay { line_id, topic: Option<String> }, NoDayGone(String) }   // a soft yes without a day (section 10); it asks for none any more
 struct Said { line_id: String, fact_id: Option<String>, side: Side, speaker: Option<String>, topic: Topic, value: Worth, asked: bool }
 ```
 
@@ -37,10 +39,14 @@ struct Said { line_id: String, fact_id: Option<String>, side: Side, speaker: Opt
 - **Every card carries the open `file_id`,** also a card of check 2. Without a file it carries none.
 - Types that hold words, names or values have no derived `Debug`.
 - `level: captions`, `checks: paused` or `off`: values are remembered, no card is made. `Said` and `Unsaid` still come, except when `checks` is `off`.
+- **Before the pack is there** nobody knows the topics, so nothing is compared. When it comes, the lines since the file was opened have their turn again: those of the last 2 minutes, with at most 10 questions
+  to the first look, because the first time it did not know the topics of the file. Their cards come together when all of them have their answer (at most 1.2 s), so a price that was put right meanwhile has
+  none. A topic that came up in the call and has the name of one in the file is that one from then on, also in what was agreed. The relay asks for the pack as soon as the file is open, and says `reading` until
+  it has it (PROTOCOL.md, `pack`). As long as that stands there, no window says "Nothing to fix".
 
 ## 2. Which line matters (step A)
 
-A line counts when it is finished, from `me` or `them`, without `echo`, and all its facts except words and names are `clear`. A fact that becomes clear later brings the line again.
+A line counts when it is finished, from `me` or `them`, without `echo`, not longer than 6,000 bytes or 100 facts (nobody speaks more without a pause), and all its facts except words and names are `clear`. A fact that becomes clear later brings the line again.
 It needs the first look when one of these is true. Everything else is `Quiet`, and most lines stop here:
 
 1. it holds a number: amount, percent, number, duration, date or month;
@@ -137,6 +143,10 @@ the card about our own slip ("Sorry, five thousand"). A number in doubt takes no
    - when "Agreed in the call" makes the value the deal, also when nobody heard our yes.
    A card that our own yes raised stays when that yes becomes the new deal, because our user has to see what it changed. It goes when they say the old price again or another one.
 
+7. **One number, one card.** A number that breaks a rule of our user and is another one than before gives the private card of the rule. The earlier value is its second line, with its proof. Two rules about one number are one
+   card too. In here both stay apart, because each has its own answer: when they come back to a value that only the rule allows, the same card says again only that the price changed. A tap closes both.
+   What else stands in the line (a day off, another price) has its own card. A sentence to say is made from the second line; whoever writes it never learns that there is a rule.
+
 Which card is on the screen, one at a time, how long one waits: that is the recording app's part, not this crate's.
 
 ## 9. The words
@@ -149,7 +159,26 @@ must be known to belong to a yes. Those are the yes itself (`answer` of `madad-c
 more, and it is no yes. The same holds for a price that nobody has read (section 7). When the same person goes on within 4 seconds, no word of `hesitates`, `condition` or `rejected` and no other number may follow.
 Behind a question that wants a value (section 8, point 7) some words more are a yes: "I can do that", "إي", "ہو جائے گا" (list `yes_to_a_wish`).
 
-## 10. Tests
+## 10. A soft yes without a day
+
+"Inshallah", "we will see", "God willing, next week": it sounds like a yes, and nobody knows when. `NoDay` tells the relay that our user needs the question for a day ("Which day is good for you?"). It comes for every user in every
+country, without a card and without the model, once for each topic. Check 8, the card that explains the word to somebody who may not know it, stands beside it and is as it was.
+
+1. **Only what they say,** in a line that counts, while the checks may speak.
+2. **No day:** the line names no date, weekday, "tomorrow", hour, prayer, feast or length of time. A week and a month are no day.
+3. **It answers something about the work:** the line names a topic of the file; or it holds nothing but the soft words and light ones ("yes, my friend, later"), and one of the three lines before names a topic, holds a number, a payment
+   or a wish that is asked for. Nothing before it at all counts too. "Get well soon." "Inshallah." is quiet.
+4. **"We will see" stands alone in its part of the line.** "We will see the design" and "we will see you" are other sentences.
+5. **Another answer is none:** a "no", an "if", "I have to ask my partner", "it is done", or a question.
+6. **The day is there already:** one of the three lines before names it ("Can you send it on Sunday?" "Inshallah."). Or anybody names one later: then `NoDayGone` comes, and that topic is not asked for again.
+
+`topic` is the topic of the line itself, else of the nearest line before it that names one. Is that two topics, or none, then it is left out; that counts as one topic of its own.
+
+**`NoDayGone` never says a value again.** The price of the same line ("four thousand, inshallah") stays where it was said, else an old one would look like the newest. `Unsaid` takes the soft yes back too.
+
+The words stand in `data/day_words.json` (`god_willing`, `soft_yes`, `we_will_see`, `later`), the rows in `data/day_cases.json` (`soft_yes`), run for a user in Saudi Arabia, in Pakistan, in Britain and in no known country.
+
+## 11. Tests
 
 - Every rule on this page has a row in `data/cases.json`: a pack, the lines, the first look's answer, the cards or "quiet". At least half of all rows are "quiet".
 - Every rule taken out once makes at least one row fail.
@@ -162,6 +191,8 @@ Behind a question that wants a value (section 8, point 7) some words more are a 
 
 | Version | Date | Why |
 |---|---|---|
+| 1.5 | 2026-12-25 | A soft yes without a day: `NoDay` and `NoDayGone` (section 10) · a pack that comes late: `pack` answers with the lines before it that the first look has to see once more, `LookId.again` |
+| 1.4 | 2026-12-25 | One number, one card: the card of the rule has the earlier value as its second line, instead of a second card for the same words |
 | 1.3 | 2026-12-25 | Section 8, point 7: a value that is only asked for makes no card until our side says yes to it or both agree on it · a question about what was said is one, whatever else stands in it |
 | 1.2 | 2026-12-25 | A question of the other side goes to the first look too, also without a number: half of the questions whose answer stands in the file hold none |
 | 1.1.1 | 2026-12-25 | After the review: "this or that?" is quiet · a number nobody can use counts as a value · too far away, another length of time and somebody else's price are quiet · without the model every word has to be known, and a card is taken back there too |

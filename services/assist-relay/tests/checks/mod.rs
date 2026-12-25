@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use assist_relay::checks::look::{CostLine, Costs, MODEL};
 use assist_relay::checks::run::Kit;
+use assist_relay::checks::say;
 use assist_relay::config::{RelayConfig, Secret, Shared};
 use assist_relay::hearing::Calls;
 use assist_relay::hearing::ticket::CallClaims;
@@ -21,7 +22,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use serde_json::{Value, json};
 use tokio::io::DuplexStream;
-use tokio::time::sleep;
+use tokio::time::{Instant, sleep};
 
 use crate::common::SECRET;
 use crate::hearing::{App, Engine, Relay, number, signer, ticket};
@@ -33,15 +34,29 @@ pub const A_MOMENT: Duration = Duration::from_millis(150);
 // ---- the pretend model
 
 pub type Knows = Box<dyn Fn(&Value) -> Value + Send + Sync>;
+/// The two lines of a sentence for a block `<call>`. `None`: the company is down.
+pub type Writes = Box<dyn Fn(&Value) -> Option<String> + Send + Sync>;
 
 pub struct Model {
     /// Its answer to the block `<call>`.
     pub knows: Knows,
     pub takes_ms: AtomicU64,
     pub asked: Mutex<Vec<String>>,
+    pub writes: Mutex<Writes>,
+    /// What it was asked to write a sentence for.
+    pub wrote_for: Mutex<Vec<Value>>,
 }
 
 impl Model {
+    /// From now on it writes this.
+    pub fn writes(&self, writes: impl Fn(&Value) -> Option<String> + Send + Sync + 'static) {
+        *self.writes.lock().unwrap() = Box::new(writes);
+    }
+
+    pub fn wrote_for(&self) -> Vec<Value> {
+        self.wrote_for.lock().unwrap().clone()
+    }
+
     pub fn times(&self) -> usize {
         self.asked.lock().unwrap().len()
     }
@@ -56,13 +71,38 @@ pub fn block(body: &Value, at: usize, name: &str) -> Value {
 
 pub async fn answer(Of(model): Of<Arc<Model>>, body: String) -> Response {
     let asked: Value = serde_json::from_str(&body).expect("JSON");
+    if asked["stream"] == true {
+        return write(&model, &asked).await;
+    }
     model.asked.lock().unwrap().push(body);
-    let text = (model.knows)(&block(&asked, 1, "call")).to_string();
+    // "What did I miss?" has no block of a file: it takes the first thing it may choose.
+    let is_missed = asked["messages"][0]["content"].as_array().is_some_and(|parts| parts.len() == 1);
+    let text = if is_missed { json!({"points": [1]}) } else { (model.knows)(&block(&asked, 1, "call")) }.to_string();
     sleep(Duration::from_millis(model.takes_ms.load(Ordering::SeqCst))).await;
     let usage = json!({"input_tokens": 310, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 2_400, "output_tokens": 75});
     json!({"id": "msg_1", "type": "message", "role": "assistant", "model": MODEL, "content": [{"type": "text", "text": text}], "stop_reason": "end_turn", "usage": usage})
         .to_string()
         .into_response()
+}
+
+/// A sentence, as the company streams it.
+async fn write(model: &Model, asked: &Value) -> Response {
+    let about = block(asked, 1, "call");
+    let text = (model.writes.lock().unwrap())(&about);
+    model.wrote_for.lock().unwrap().push(about);
+    sleep(Duration::from_millis(model.takes_ms.load(Ordering::SeqCst))).await;
+    let Some(text) = text else { return StatusCode::from_u16(529).unwrap().into_response() };
+    let usage = json!({"input_tokens": 420, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 1_900, "output_tokens": 1});
+    let events = [
+        json!({"type": "message_start", "message": {"id": "msg_1", "type": "message", "role": "assistant", "model": asked["model"], "content": [], "stop_reason": null, "usage": usage}}),
+        json!({"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}}),
+        json!({"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": text}}),
+        json!({"type": "content_block_stop", "index": 0}),
+        json!({"type": "message_delta", "delta": {"stop_reason": "end_turn", "stop_sequence": null}, "usage": {"output_tokens": 95}}),
+        json!({"type": "message_stop"}),
+    ];
+    let events: String = events.iter().map(|event| format!("event: {}\ndata: {event}\n\n", event["type"].as_str().expect("its type"))).collect();
+    ([("content-type", "text/event-stream; charset=utf-8")], events).into_response()
 }
 
 // ---- the pretend server
@@ -143,7 +183,7 @@ pub fn switches() -> Value {
 
 impl World {
     pub async fn with(knows: impl Fn(&Value) -> Value + Send + Sync + 'static) -> World {
-        let model = Arc::new(Model { knows: Box::new(knows), takes_ms: AtomicU64::new(20), asked: Mutex::default() });
+        let model = Arc::new(Model { knows: Box::new(knows), takes_ms: AtomicU64::new(20), asked: Mutex::default(), writes: Mutex::new(Box::new(|_| None)), wrote_for: Mutex::default() });
         let files = Arc::new(Files::default());
         let model_at = listen(axum::Router::new().route("/v1/messages", axum::routing::post(answer)).with_state(model.clone())).await;
         let files_at = listen(axum::Router::new().route("/api/internal/madad/calls/pack", axum::routing::post(give)).with_state(files.clone())).await;
@@ -167,6 +207,23 @@ impl World {
         world
     }
 
+    /// Sentences are on too, and the model writes these.
+    pub fn sentences(&self, writes: impl Fn(&Value) -> Option<String> + Send + Sync + 'static) {
+        self.model.writes(writes);
+        let row = |model: &str| json!({"models": [model], "timeout_ms": 1_500, "most_asks": 100, "most_cents": 15});
+        self.switch(|rows| (rows["asks"]["sentence"], rows["asks"]["short_reply"]) = (row(say::MODEL), row(say::SHORT_MODEL)));
+    }
+
+    /// "What did I miss?" is on too.
+    pub fn missed(&self) {
+        self.switch(|rows| rows["asks"]["missed"] = json!({"models": [MODEL], "timeout_ms": 1_500, "most_asks": 20, "most_cents": 5}));
+    }
+
+    /// Whether a first look has a question whose answer the relay does not have yet: each one that is over has its line of money.
+    pub fn is_asked(&self) -> bool {
+        self.bills.0.lock().unwrap().iter().filter(|bill| bill.kind == "first_look").count() < self.model.times()
+    }
+
     pub fn switch(&self, change: impl FnOnce(&mut Value)) {
         let mut rows = switches();
         change(&mut rows);
@@ -181,10 +238,43 @@ impl World {
             app.say("call.state", state(Some(file_id))).await;
         }
         // What was agreed before the call is told as soon as the file is there. That has its own tests (`agreed.rs`).
-        let came = app.stay(A_MOMENT).await;
+        let came = match &claims.file_id {
+            Some(file_id) if self.tells_the_file(claims, file_id) => file_is_there(&mut app, file_id).await,
+            _ => app.stay(A_MOMENT).await,
+        };
         assert!(came.iter().all(|message| message["of"] == "agreed"), "{came:?}");
         app
     }
+
+    /// Whether the app hears of this file when its pack comes: the pack has a deal, and the call may know of it.
+    fn tells_the_file(&self, claims: &CallClaims, file_id: &str) -> bool {
+        let may = |name: &str| claims.rights.iter().flatten().any(|right| right == name);
+        let packs = self.files.packs.lock().unwrap();
+        // The file of somebody else is not used, and without the checks nobody asks for one.
+        let is = |sent: &Value, claimed: &str| sent.as_u64().is_some_and(|id| claimed.parse() == Ok(id));
+        let is_theirs = |pack: &&Value| is(&pack["user_id"], &claims.sub) && is(&pack["workspace_id"], &claims.ws);
+        let topics = packs.get(file_id).filter(is_theirs).and_then(|pack| pack["topics"].as_array());
+        may("agreed") && may("checks") && topics.is_some_and(|topics| topics.iter().any(|topic| topic["deal"].is_object()))
+    }
+}
+
+/// What comes until the pack of this file is there, and a moment longer. The relay tells with it what was agreed before the call,
+/// so no test has to guess how long a busy computer takes: a line that is said before the pack is not compared with it.
+pub async fn file_is_there(app: &mut App<DuplexStream>, file_id: &str) -> Vec<Value> {
+    let mut came = came_until(app, |message| message["of"] == "agreed" && message["data"]["item"]["file_id"] == file_id).await;
+    came.extend(app.stay(A_MOMENT).await);
+    came
+}
+
+/// Every message up to the first one that is meant.
+pub async fn came_until(app: &mut App<DuplexStream>, is_meant: impl Fn(&Value) -> bool) -> Vec<Value> {
+    let until = Instant::now() + Duration::from_secs(10);
+    let mut came = Vec::new();
+    while !came.last().is_some_and(&is_meant) {
+        let next = app.next_until(until).await;
+        came.push(next.unwrap_or_else(|| panic!("not in 10 seconds, only: {came:?}")));
+    }
+    came
 }
 
 /// The ticket of the invented user 31 in workspace 12, whose file this is.

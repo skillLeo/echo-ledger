@@ -356,11 +356,15 @@ pub struct App {
     pub facts: Vec<Value>,
     /// What the relay said about the checks of this call: the code, and the words for the user.
     pub told: Vec<(String, String)>,
+    /// What the relay itself wrote for our user, before the keeper took it.
+    pub written: Vec<Value>,
     /// The jobs the keeper gave beside those for a second ear.
     pub jobs: Vec<&'static str>,
     pub line_ended: Instant,
     /// Whether the relay wants sound at all: it says so first of all, and with every ticket.
     wants_sound: bool,
+    /// 100 ms of the voice that says the lines.
+    pub voice: Vec<Vec<u8>>,
 }
 
 /// What the first ticket of a call says, with all the money a call can have.
@@ -383,6 +387,7 @@ pub fn claims(rights: &[&str], call: &str, user: &str) -> CallClaims {
         // The file that the app names in the state of the call (App::with), as the first choice of our user.
         file_id: Some(FILE.into()),
         file_v: Some(1),
+        pack_v: None,
     }
 }
 
@@ -461,9 +466,11 @@ impl App {
             no_clip: Vec::new(),
             facts: Vec::new(),
             told: Vec::new(),
+            written: Vec::new(),
             jobs: Vec::new(),
             line_ended: started,
             wants_sound,
+            voice: voice().to_vec(),
         };
         app.give(out).await;
         app
@@ -534,13 +541,15 @@ impl App {
     }
 
     /// Our user does something in a window.
-    pub async fn command(&mut self, command: &str, data: Value) {
+    /// Gives back the name of the command.
+    pub async fn command(&mut self, command: &str, data: Value) -> String {
         let id = format!("k-{}", self.at_ms());
         self.put(
             "command",
             json!({"command": command, "command_id": id, "call": self.record, "data": data}),
         )
         .await;
+        id
     }
 
     pub async fn put(&mut self, name: &str, data: Value) {
@@ -556,13 +565,17 @@ impl App {
             self.told.push((word("code"), word("message")));
             return;
         }
-        if result["type"] == "ticket" {
+        // What the relay can do now, and what it has of the file: this app shows no switch for it.
+        let kind = result["type"].as_str().unwrap_or_default();
+        if ["ticket", "sentences", "looks", "pack"].contains(&kind) {
             return;
         }
         assert_eq!(result["type"], "result", "{result}");
         let (name, mut data) = match result["of"].as_str().unwrap() {
             "ear2" => ("settled", result["data"].clone()),
-            name @ ("fact" | "agreed" | "card" | "card_gone") => (name, result["data"].clone()),
+            name @ ("fact" | "agreed" | "card" | "card_gone" | "say" | "say_gone") => {
+                (name, result["data"].clone())
+            }
             other => panic!("{other}"),
         };
         if let Some(why) = data.get("no_clip") {
@@ -571,6 +584,9 @@ impl App {
             if name == "settled" {
                 return;
             }
+        }
+        if name == "say" {
+            self.written.push(data["item"].clone());
         }
         if name == "fact" {
             self.facts.push(data["fact"].clone());
@@ -648,8 +664,9 @@ impl App {
         // Nobody speaks in the first half second of a call.
         let before = if self.at_ms() == 0 { 5 } else { 0 };
         let from = self.at_ms().next_multiple_of(100);
+        let voice = self.voice.clone();
         for n in 0..before + 25 {
-            self.piece(side, from + n * 100, voice()).await;
+            self.piece(side, from + n * 100, &voice).await;
             self.pass(100).await;
         }
         let start_ms = from + before * 100;
@@ -734,15 +751,18 @@ impl App {
 /// 100 ms of an invented voice.
 pub fn voice() -> &'static [Vec<u8>] {
     static VOICE: OnceLock<Vec<Vec<u8>>> = OnceLock::new();
-    VOICE.get_or_init(|| {
-        let mut encoder = Encoder::new(Format::Opus).unwrap();
-        let mut packet = |packet: usize| {
-            let samples = std::array::from_fn(|n| {
-                let at = (packet * 320 + n) as f32 / 16_000.0;
-                ((at * 140.0 * std::f32::consts::TAU).sin() * 9_000.0) as i16
-            });
-            encoder.encode(&samples).unwrap().as_ref().to_vec()
-        };
-        (0..5).map(&mut packet).collect()
-    })
+    VOICE.get_or_init(|| voice_of(9_000.0))
+}
+
+/// The same as loud as this. Above 32,767 its loudest parts are cut off, as by a microphone.
+pub fn voice_of(loud: f32) -> Vec<Vec<u8>> {
+    let mut encoder = Encoder::new(Format::Opus).unwrap();
+    let mut packet = |packet: usize| {
+        let samples = std::array::from_fn(|n| {
+            let at = (packet * 320 + n) as f32 / 16_000.0;
+            ((at * 140.0 * std::f32::consts::TAU).sin() * loud) as i16
+        });
+        encoder.encode(&samples).unwrap().as_ref().to_vec()
+    };
+    (0..5).map(&mut packet).collect()
 }

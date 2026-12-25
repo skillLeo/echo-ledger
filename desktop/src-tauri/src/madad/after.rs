@@ -159,6 +159,17 @@ pub async fn madad_open_recording(window: WebviewWindow, call: String) -> AppRes
     Ok(())
 }
 
+/// "Open the full file" in the side panel: the main window comes to the front with the page of the person or project.
+#[tauri::command]
+pub async fn madad_open_file(window: WebviewWindow, file: String) -> AppResult<()> {
+    asks(&window)?;
+    let payload = NavigatePayload { view: "project".into(), pending_id: None, rename: false, recording_id: None, link: None, section: Some(id(&file)?.to_owned()) };
+    let app = window.app_handle();
+    crate::tray::show_main(app);
+    crate::lifecycle::emit(app, crate::lifecycle::MAIN, "main:navigate", payload);
+    Ok(())
+}
+
 /// What our user says about something that was learned, as the server takes it. No `Debug`: it holds what was typed.
 #[derive(Deserialize, Serialize)]
 #[serde(tag = "answer", rename_all = "snake_case")]
@@ -399,13 +410,18 @@ mod tests {
             assert_eq!(code(may_ask(window, false)), "not_allowed", "{window:?}");
         }
         // Every command asks that first, before it reads or sends anything.
-        let source = include_str!("after.rs");
-        let source = &source[..source.find("#[cfg(test)]").unwrap()];
-        let commands: Vec<&str> = source.split("#[tauri::command]").skip(1).collect();
-        assert_eq!(commands.len(), 11);
-        for command in commands {
-            let (head, body) = command.split_once("{\n").unwrap();
-            assert!(head.contains("window: WebviewWindow") && body.trim_start().starts_with("asks(&window)?;"), "{head}");
+        for (file, source, count) in [("after.rs", include_str!("after.rs"), 12), ("share_card.rs", include_str!("share_card.rs"), 4)] {
+            let source = source.split("#[cfg(test)]").next().unwrap();
+            let commands: Vec<&str> = source.split("#[tauri::command]").skip(1).collect();
+            assert_eq!(commands.len(), count, "{file}");
+            for command in commands {
+                let (head, body) = command.split_once("{\n").unwrap();
+                assert!(head.contains("window: WebviewWindow") && body.trim_start().starts_with("asks(&window)?;"), "{file}: {head}");
+            }
+        }
+        for command in ["pub fn madad_voice(", "pub async fn madad_captions("] {
+            let (_, rest) = include_str!("mod.rs").split_once(command).unwrap();
+            assert!(rest.split_once("{\n").unwrap().1.trim_start().starts_with("after::asks(&window)?;"), "{command}");
         }
     }
 

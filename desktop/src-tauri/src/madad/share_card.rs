@@ -17,6 +17,7 @@ use tauri::{AppHandle, Manager, WebviewWindow};
 
 use crate::AppState;
 use crate::error::{AppError, AppResult};
+use crate::madad::after::asks;
 use crate::madad::hear;
 use crate::share_sheet::{self, Native};
 
@@ -242,7 +243,8 @@ fn whose(agreement: &str) -> AppResult<&str> {
 /// The saved agreement of `call` and its client's page. None while nothing is saved: the relay saves it ten seconds after
 /// the yes, or when the call ends.
 #[tauri::command]
-pub async fn madad_card(app: AppHandle, call: String) -> AppResult<Option<Card>> {
+pub async fn madad_card(app: AppHandle, window: WebviewWindow, call: String) -> AppResult<Option<Card>> {
+    asks(&window)?;
     let Some(session) = session_of(&app, &call) else {
         return Ok(None);
     };
@@ -259,9 +261,11 @@ pub async fn madad_card(app: AppHandle, call: String) -> AppResult<Option<Card>>
 #[tauri::command]
 pub async fn madad_card_link(
     app: AppHandle,
+    window: WebviewWindow,
     agreement: String,
     press: String,
 ) -> AppResult<String> {
+    asks(&window)?;
     let api = app.state::<AppState>().api()?;
     let agreement = whose(&agreement)?;
     let link = match api.agreement_link(agreement, &press).await {
@@ -276,7 +280,8 @@ pub async fn madad_card_link(
 
 /// Takes every link to the agreement back, in all its versions.
 #[tauri::command]
-pub async fn madad_card_take_back(app: AppHandle, agreement: String) -> AppResult<()> {
+pub async fn madad_card_take_back(app: AppHandle, window: WebviewWindow, agreement: String) -> AppResult<()> {
+    asks(&window)?;
     let api = app.state::<AppState>().api()?;
     api.agreement_take_back(whose(&agreement)?).await
 }
@@ -296,6 +301,7 @@ pub async fn madad_card_share(
     day: Option<String>,
     text: String,
 ) -> AppResult<Went> {
+    asks(&window)?;
     let app = window.app_handle().clone();
     let text = whole(&text)?.to_owned();
     let root = {

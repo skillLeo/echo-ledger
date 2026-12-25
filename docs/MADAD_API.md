@@ -106,7 +106,7 @@ return [
 - `flag` is one name or a list; for the try with the flag off, all of them are off. An app that has to know why may answer
   `403` with the code `turned_off` there: its case says `'off' => 403`.
 - A relay address that names nothing, is sent nothing and answers nothing of a person says `'nobodys' => true` in place of
-  `flag` and `mixes`.
+  `flag` and `mixes`, and stands on the short list `MADAD_NOBODYS` in MadadRoutesTest: whoever adds one reads its answer first.
 - A relay address that is sent a list of things and answers for each says in which list of its answer the refused ones stand,
   as `'refused_in' => 'stop'`. The test then looks there for every id of the `mixes`, and for the owner's own while the flag is
   off, in place of a 404; the owner's own must not be there otherwise.
@@ -160,9 +160,10 @@ missing:
 ```
 
 - `file_id`: the project chosen for the call. Left out, the last choice stays; `null` means no file.
-- `file_v`: the number of the choice the app knew when its person picked, as in the ticket; `0` or left out before the first. When
-  another choice counts by now (the call was moved on the website), `file_id` changes nothing: the ticket names the choice that
-  counts, and the app shows that one.
+- `file_v`: the number of the choice the app knew when its person picked, as in the ticket; `0` before the first. When another
+  choice counts by now (the call was moved on the website), `file_id` changes nothing: the ticket names the choice that counts, and
+  the app shows that one. Left out, `file_id` counts in any case: so an app sends it once, when its person picks, and not again when
+  it only asks for the next ticket.
 - `langs`: the language of each side, when known.
 
 `200`, never kept by a cache:
@@ -203,7 +204,7 @@ tests against the same file.
 | `sub`, `ws`, `sid`, `dev` | The person, the workspace, the recording and the device, as text |
 | `n`, `jti` | The number of this ticket among those of its call, from 1, and its own id |
 | `iat`, `exp` | Seconds, 900 apart |
-| `rights` | Any of `ear2`, `again`, `checks`, `sentences`, `web`, `agreed`. What is not named is a no |
+| `rights` | Any of `ear2`, `again`, `checks`, `sentences`, `web`, `agreed`, `translate`. What is not named is a no |
 | `langs` | As the app sent them |
 | `file_id`, `file_v` | The chosen project, and which choice it is |
 | `quiet` | The numbers of the checks that are off for this person, [MM-07a](#mm-07a); missing when none is |

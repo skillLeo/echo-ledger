@@ -386,12 +386,15 @@ fn a_late_translation_goes_after_a_second_and_a_half_with_what_has_come_and_agai
 
 // ---- a hand-over, an echo, a break ------------------------------------------------------------------------------------
 
+/// The replies of a stream, each with the moment it came (ms).
+type Replies = Vec<(u64, String)>;
+
 /// The stream cut in two: the replies up to `ms`, ended there as Soniox ends a stream, and the rest as a stream of its own.
-fn cut_at(ms: u64) -> (Vec<(u64, String)>, Vec<(u64, String)>) {
+fn cut_at(ms: u64) -> (Replies, Replies) {
     cut_stream(&replies(TRANSLATED), ms)
 }
 
-fn cut_stream(replies: &[(u64, String)], ms: u64) -> (Vec<(u64, String)>, Vec<(u64, String)>) {
+fn cut_stream(replies: &[(u64, String)], ms: u64) -> (Replies, Replies) {
     let mut first = Vec::new();
     let mut second = Vec::new();
     let mut closing: Vec<Value> = Vec::new();
@@ -1027,6 +1030,28 @@ fn a_short_line_said_while_the_other_side_was_louder_is_marked() {
     // The levels decide: known on both sides, and the other one's higher.
     assert!(is_the_other_side(Channel::Mic, [Some(0.02), Some(0.09)]) && is_the_other_side(Channel::System, [Some(0.09), Some(0.02)]));
     assert!(!is_the_other_side(Channel::Mic, [Some(0.09), Some(0.02)]) && !is_the_other_side(Channel::Mic, [None, Some(0.09)]) && !is_the_other_side(Channel::Mic, [Some(0.02), None]));
+}
+
+/// The levels wait for the capture, so they are asked for only when the answer counts.
+#[test]
+fn the_levels_are_asked_for_only_at_the_end_of_a_line_of_one_or_two_words() {
+    for (everybody, times) in [(false, 1), (true, 0)] {
+        let ears = Arc::new(Ears::default());
+        let _told = ears.listen();
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let asks = asked.clone();
+        let recording = ears.start("rec", everybody).with_other_side(Arc::new(move |channel, ms| {
+            asks.lock().unwrap().push((channel, ms));
+            false
+        }));
+        for (run, text) in ["Yes, okay.", "Yes, okay then.", "We can pay half of it now and the rest in March."].into_iter().enumerate() {
+            let ear = recording.ear(Channel::Mic, run as u64);
+            let caption = CaptionEvent::Final { speaker: String::new(), channel: 1, text: text.into(), start_ms: 10, end_ms: 900 };
+            let part = ear.part(Some(&caption), 900).unwrap();
+            ear.became(part, &desktop_lib::stt::seam::Treat::Whole, &Became::default(), false, Instant::now());
+        }
+        assert_eq!(*asked.lock().unwrap(), vec![(Channel::Mic, 890); times], "everybody: {everybody}");
+    }
 }
 
 // ---- a stream that breaks, and its sound heard again -------------------------------------------------------------------

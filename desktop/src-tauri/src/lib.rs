@@ -881,6 +881,8 @@ pub fn run() {
                     ui_flags::heard(&startup);
                     let _ = commands::refresh_library_inner(&startup).await;
                     state.upload_notify.notify_one(); // send what is still queued from the last run
+                    // The read above failed (no network yet, right after a login): again soon, not in a minute.
+                    actions::config_again_soon(&startup).await;
                 } else {
                     // Nobody signed in: no flags to wait for.
                     ui_flags::heard(&startup);
@@ -962,6 +964,9 @@ pub fn run() {
             madad::after::madad_people,
             madad::after::madad_person_new,
             madad::after::madad_open_recording,
+            madad::after::madad_open_file,
+            madad::madad_captions,
+            madad::madad_voice,
             madad::filing::madad_filing,
             madad::filing::madad_file_now,
             madad::madad_hears_older,
@@ -1269,6 +1274,7 @@ pub fn run() {
             commands::request_link_revoke,
             commands::request_link_update,
             commands::request_submissions,
+            commands::request_submission,
             commands::request_submission_move,
             commands::request_submission_part_remove,
             commands::request_submission_part_restore,

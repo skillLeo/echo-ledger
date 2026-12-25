@@ -270,6 +270,77 @@ fn a_topic_of_the_call_is_never_taken_for_another_one_with_its_number() {
     assert_eq!(call.seen.keeps, ["ag-1"]);
 }
 
+/// "Support" came up in the call and was agreed before this relay was there. The website stands in the file, and nobody has said
+/// a value for it, so the app does not name it. Whatever comes first, the two never get one number, or one gets the other's price.
+#[test]
+fn a_point_of_the_file_never_takes_the_number_of_a_topic_of_the_call() {
+    let price = |line_id: &str, topic: Topic| {
+        News::Said(Said {
+            line_id: line_id.to_string(),
+            fact_id: None,
+            side: Side::Them,
+            speaker: None,
+            topic,
+            value: common::from(json!({"kind": "amount", "value": 700, "unit": "SAR"})),
+            asked: false,
+        })
+    };
+    let support = || vec![known("ag-1", 1, named("c-1", "Support"))];
+    for is_file_first in [false, true] {
+        let website = FilePoint {
+            topic: topic("t-website"),
+            version: 0,
+            deal: None,
+            offer: None,
+        };
+        let mut call = Call::new("en");
+        if is_file_first {
+            call.file(vec![website.clone()]);
+            assert_eq!(call.item("t-website").expect("the point").id, "ag-1");
+        }
+        call.act(|deals, now| deals.goes_on(now, support()));
+        if !is_file_first {
+            call.file(vec![website]);
+        }
+        assert_eq!(call.seen.keeps, ["ag-1"], "file first: {is_file_first}");
+        call.read_out("The website is 4,500 riyals.");
+        call.them(YES);
+        let item = call.item("t-website").expect("the point");
+        assert!(item.id == "ag-2" && item.version == 1, "{}", item.id);
+        assert!(call.deal("t-website") == Some(4_500.0));
+        assert_eq!(call.seen.keeps, ["ag-1"], "Support is as it was");
+        assert_eq!(
+            (&call.seen.here[..], &call.seen.before[..]),
+            (&["ag-2".to_string()][..], &["c-1".to_string()][..])
+        );
+    }
+
+    // The same for a topic that came up here, and has the other one's number twice: "c-1" and "ag-1".
+    for name in ["Video", "Support"] {
+        let mut call = Call::new("en");
+        call.them("It comes too.");
+        let pick = call.deals.pick();
+        call.act(|deals, now| deals.said(now, pick, vec![price("them-1", named("c-1", name))]));
+        assert_eq!(call.item("c-1").expect("the point").id, "ag-1");
+        call.act(|deals, now| deals.goes_on(now, support()));
+        assert_eq!(call.seen.keeps, ["ag-1"]);
+        // Only the one with the same name is the same.
+        call.them("As I said.");
+        call.act(|deals, now| deals.said(now, pick, vec![price("them-2", named("c-1", name))]));
+        let item = call.item("c-1").expect("the point");
+        let (id, version) = if name == "Support" {
+            ("ag-1", 1)
+        } else {
+            ("ag-2", 0)
+        };
+        assert!(
+            item.id == id && item.version == version,
+            "{name}: {}",
+            item.id
+        );
+    }
+}
+
 #[test]
 fn an_app_that_says_anything_makes_no_deal() {
     let long = "w".repeat(81);

@@ -9,19 +9,20 @@
 //! An engine may start before the line is finished, at a short pause ([`super::early`]). Then it hears an [`Early`] clip, and
 //! the line finds its answers in what was [`Started`].
 
+use std::collections::HashSet;
 use std::future::ready;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::{Stream, StreamExt, stream};
-use madad_core::key_facts::guess_lang;
-use madad_core::names::{NameIn, NameList};
+use madad_core::key_facts::{guess_lang, language};
+use madad_core::names::{NameIn, NameList, letters_of, sounds};
 use madad_engines::Heard;
 use madad_record::input::{HeardWord, Name};
 use madad_record::output::SecondEar;
 use madad_record::record;
-use madad_sound::{Clip, Side};
+use madad_sound::{Clip, Heard as Sounds, Side};
 use serde_json::json;
 use serde_json::value::RawValue;
 use tokio::sync::mpsc;
@@ -94,11 +95,15 @@ pub struct Speech {
 
 impl Speech {
     pub(super) fn of(lang: Option<&str>, text: &str, ear1: Option<&str>) -> Self {
+        let language = lang.unwrap_or_else(|| guess_lang(text)).to_owned();
+        // "5000" has no letters: then the language says which ones it would have.
+        let has_letters = text.chars().any(char::is_alphabetic);
+        let latin = if has_letters { compare::is_latin_text(text) } else { !matches!(madad_core::key_facts::language(&language), "ar" | "ur") };
         Speech {
-            language: lang.unwrap_or_else(|| guess_lang(text)).to_owned(),
             english_inside: compare::has_english_inside(text),
-            latin: compare::is_latin_text(text),
+            latin,
             family: compare::family(ear1),
+            language,
         }
     }
 
@@ -114,7 +119,7 @@ impl Speech {
         Question {
             clip: madad_engines::Clip::new(clip.samples()),
             english_inside: self.english_inside,
-            names: names.to_listen_for(self.latin),
+            names: names.to_listen_for(&self),
             not_family: Some(self.family),
             money: money.clone(),
             language: self.language,
@@ -143,6 +148,7 @@ pub struct Early {
 )]
 pub struct Started {
     clip_from_ms: u64,
+    sounds: Sounds,
     heard: mpsc::UnboundedReceiver<(Instant, Heard)>,
     #[allow(dead_code, reason = "the engines stop when it is dropped")]
     engines: JoinSet<()>,
@@ -151,7 +157,7 @@ pub struct Started {
 impl Started {
     fn new(
         heard: impl Stream<Item = (Instant, Heard)> + Send + 'static,
-        clip_from_ms: u64,
+        (clip_from_ms, sounds): (u64, Sounds),
         held: Hold,
     ) -> Self {
         let (tell, told) = mpsc::unbounded_channel();
@@ -168,6 +174,7 @@ impl Started {
         });
         Started {
             clip_from_ms,
+            sounds,
             heard: told,
             engines,
         }
@@ -182,11 +189,17 @@ impl Started {
     }
 }
 
+/// "Khalid" and خالد sound the same, "Robert" and "Bob" do not.
+fn sound_the_same(one: &str, two: &str) -> bool {
+    let (one, two) = (sounds(one), sounds(two));
+    one.len() == two.len() && one.iter().zip(&two).all(|(one, two)| one.chars().any(|sound| two.contains(sound)))
+}
+
 /// The names of a call as the app gives them: people, companies, places and products. For most calls there are none.
 pub struct Names {
     list: NameList,
-    /// Every written form, the likeliest name first.
-    forms: Vec<String>,
+    /// The likeliest name first.
+    rows: Vec<NameIn>,
     #[allow(dead_code, reason = "it gives the bytes back when it is dropped")]
     held: Hold,
 }
@@ -194,19 +207,19 @@ pub struct Names {
 /// How many. Never a name.
 impl std::fmt::Debug for Names {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "Names({} forms)", self.forms.len())
+        write!(f, "Names({})", self.rows.len())
     }
 }
 
 impl Names {
     pub(super) fn new(names: Vec<Name>, held: Hold) -> Self {
-        let names: Vec<NameIn> = names
+        let rows: Vec<NameIn> = names
             .into_iter()
             .map(|Name { id, kind, forms }| NameIn { id, kind, forms })
             .collect();
         Names {
-            list: NameList::new(&names),
-            forms: names.into_iter().flat_map(|name| name.forms).collect(),
+            list: NameList::new(&rows),
+            rows,
             held,
         }
     }
@@ -219,12 +232,50 @@ impl Names {
         &self.list
     }
 
-    /// What an engine should listen for in a line in these letters. The names in the same ones come first: a company takes a
-    /// certain number of them, and leaves out the rest.
-    pub(super) fn to_listen_for(&self, latin: bool) -> Vec<String> {
-        let mut forms = self.forms.clone();
-        forms.sort_by_key(|form| compare::is_latin_text(form) != latin);
-        forms
+    /// What an engine should listen for in such a line: every name once, as the line's language writes it, the likeliest
+    /// first. A company takes a certain number of them and leaves out the rest: with each spelling there was room for half
+    /// of the people. Behind them come the names that nobody wrote in these letters, the second name somebody has ("Bob"),
+    /// and, where English words stand in the line, the English spellings.
+    pub(super) fn to_listen_for(&self, speech: &Speech) -> Vec<String> {
+        let lang = language(&speech.language);
+        let own = |form: &str| compare::is_latin_text(form) == speech.latin;
+        let [mut first, mut foreign, mut second, mut english]: [Vec<String>; 4] = Default::default();
+        for name in &self.rows {
+            // The forms that sound the same are one name in several spellings.
+            let mut called: Vec<Vec<&String>> = Vec::new();
+            for form in &name.forms {
+                match called.iter_mut().find(|one| sound_the_same(one[0], form)) {
+                    Some(one) => one.push(form),
+                    None => called.push(vec![form]),
+                }
+            }
+            called.sort_by_key(|one| !one.iter().any(|form| own(form)));
+            for (n, one) in called.into_iter().enumerate() {
+                let mine = || one.iter().filter(|form| own(form));
+                let best = mine().find(|form| letters_of(form, lang)).or_else(|| mine().next());
+                let to = match best {
+                    Some(_) if n == 0 => &mut first,
+                    None if n == 0 => &mut foreign,
+                    _ => &mut second,
+                };
+                to.push(best.copied().unwrap_or(one[0]).clone());
+                if best.is_some() && speech.english_inside {
+                    english.extend(one.iter().find(|form| !own(form)).map(|form| (*form).clone()));
+                }
+            }
+        }
+        [first, foreign, second, english].concat()
+    }
+
+    /// The names that are said in one of these texts, also when they are written a little differently there. Whoever else is
+    /// on the list is nobody's business who only gets these lines.
+    pub(super) fn said_in(&self, texts: &[&str]) -> Vec<NameIn> {
+        let found = texts
+            .iter()
+            .flat_map(|text| self.list.find(text, guess_lang(text)));
+        let ids: HashSet<String> = found.flat_map(|name| name.ids).collect();
+        let is_said = |name: &&NameIn| ids.contains(&name.id);
+        self.rows.iter().filter(is_said).cloned().collect()
     }
 }
 
@@ -313,7 +364,7 @@ impl Ears for SecondEars {
         }
         // From here on there is one copy of the sound, the engines' own.
         let (ask, clip) = ask.without_clip();
-        let from_ms = clip.from_ms();
+        let (from_ms, sounds) = (clip.from_ms(), clip.heard());
         drop(clip);
         let heard = compare::heard(
             &row,
@@ -322,7 +373,7 @@ impl Ears for SecondEars {
             (ask.start_ms, ask.end_ms),
             &ask.text,
         );
-        answers(ask, heard, from_ms)
+        answers(ask, heard, from_ms, sounds)
     }
 
     fn starts_early(&self) -> bool {
@@ -344,15 +395,15 @@ impl Ears for SecondEars {
         if !row.anybody(&question) {
             return None;
         }
-        let from_ms = clip.from_ms();
+        let (from_ms, sounds) = (clip.from_ms(), clip.heard());
         let heard = compare::heard(&row, question, from_ms, (start_ms, end_ms), "");
-        Some(Started::new(heard, from_ms, held))
+        Some(Started::new(heard, (from_ms, sounds), held))
     }
 
     fn go_on(&self, ask: Ask<Started>) -> Listening {
         let (ask, started) = ask.without_clip();
-        let from_ms = started.clip_from_ms;
-        answers(ask, started.answers(), from_ms)
+        let (from_ms, sounds) = (started.clip_from_ms, started.sounds);
+        answers(ask, started.answers(), from_ms, sounds)
     }
 
     fn listeners(&self, language: &str, english_inside: bool) -> Option<Listeners> {
@@ -411,6 +462,7 @@ fn answers(
     ask: Ask<()>,
     heard: impl Stream<Item = (Instant, Heard)> + Send + 'static,
     clip_from_ms: u64,
+    sounds: Sounds,
 ) -> Listening {
     let Ask {
         side,
@@ -434,6 +486,10 @@ fn answers(
     let Ok(facts) = facts else {
         return Box::pin(stream::once(ready(no_ear())));
     };
+    let mut words: Vec<HeardWord> = words.into_iter().map(heard_word).collect();
+    if sounds != Sounds::Normal {
+        nothing_sure_of(&facts, &mut words);
+    }
     let speech = Speech::of(lang.as_deref(), &text, ear1.as_deref());
     let row = row_of(&speech.language, speech.english_inside);
     let asked = facts.len() as u64;
@@ -453,7 +509,7 @@ fn answers(
         end_ms,
         lang,
         heard: text,
-        words: words.into_iter().map(heard_word).collect(),
+        words,
         facts,
     };
     let data = compare::compared(heard, job, clip_from_ms, names.list.clone());
@@ -488,6 +544,23 @@ fn no_ear() -> Answer {
     }
 }
 
+/// A line was too quiet, or its loudest parts were cut off: two ears can then write the same wrong number. No word of a fact
+/// counts as sure, so one more engine hears it, and nobody sees that while all of them agree. Its other words stay as they are.
+fn nothing_sure_of(facts: &[record::Fact], words: &mut [HeardWord]) {
+    let said_in = |word: &HeardWord, [from, to]: [u64; 2]| {
+        word.start_ms.is_none_or(|start| start < to) && word.end_ms.is_none_or(|end| from < end)
+    };
+    for word in words {
+        // Of a fact without a place nobody knows which words are its own.
+        if facts
+            .iter()
+            .any(|fact| fact.sound.is_none_or(|sound| said_in(word, sound)))
+        {
+            word.conf = Some(0.0);
+        }
+    }
+}
+
 fn heard_word(word: Word) -> HeardWord {
     HeardWord {
         text: word.text,
@@ -500,6 +573,7 @@ fn heard_word(word: Word) -> HeardWord {
 impl Calls {
     fn take_engine_keys(&self, given: Given) {
         self.checks.take_key(given.of(COMPANY));
+        self.translator.take_key(given.of(COMPANY));
         self.ears.take_keys(given);
     }
 

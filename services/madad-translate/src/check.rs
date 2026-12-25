@@ -4,7 +4,9 @@
 //! second answer must be [`believable`]: only a difference that is worth a mark says no, and then the live translation
 //! stays, marked. Both work on any answer and any text.
 
-use madad_core::key_facts::wrong_script;
+use std::ops::Range;
+
+use madad_core::key_facts::{arabic_prefixes, wrong_script};
 use madad_core::names::{Found as Name, NameList, sounds};
 use madad_core::text::arabic_letters;
 
@@ -109,7 +111,7 @@ impl<'a> Pair<'a> {
         if self.too_long() {
             return Some("length");
         }
-        self.words().or_else(|| self.name(names)).or_else(|| {
+        self.words().or_else(|| self.denies_another().then_some("not")).or_else(|| self.name(names)).or_else(|| {
             let (words, kept) = self.kept(live)?;
             // Measured on two translations of the same sentence by two people: this refuses 0.2 (English), 0.4 (Arabic) and
             // 0.7 (Urdu) of 100 right ones, half of the words would refuse 4, 14 and 12.
@@ -125,9 +127,47 @@ impl<'a> Pair<'a> {
         if WORDS.noes(said, shown) != WORDS.noes(shown, said) {
             return Some("not");
         }
+        // "The terms" are no "I accept the terms", "it is over" is no "it is cancelled", "good" is no "yes".
+        for name in ["cancelled", "agreed", "yes"] {
+            let has = Found::of(group(name), said).any >= Some(Level::Likely) || (name == "yes" && WORDS.yes_of_its_own(said) == SURE);
+            if Found::of(group(name), shown).told == SURE && !has {
+                return Some(name);
+            }
+        }
+        // "We want to agree" is no "we agreed", and "what is the final price?" no "the final price works for us".
+        let agreed = |text: &Text| Found::of(group("agreed"), text);
+        let is_only_wished = WORDS.holds(&WORDS.wish, said, false) && !WORDS.holds(&WORDS.wish, shown, false);
+        let suits = WORDS.holds(&WORDS.suits, shown, true) && !WORDS.holds(&WORDS.suits, said, false);
+        if (is_only_wished && agreed(shown).told == SURE) || (suits && agreed(said).any < MAYBE) {
+            return Some("agreed");
+        }
+        // "Can I answer tomorrow?" is no "I will answer tomorrow".
+        if said.marked.contains(&true) && !shown.asks.contains(&true) {
+            return Some("question");
+        }
+        // "بس الدور الأول" is "only the first floor".
+        if WORDS.holds(&WORDS.just, said, false) && Found::of(group("only"), shown).any.is_none() && !WORDS.holds(&WORDS.or_but, shown, false) {
+            return Some("only");
+        }
+        // "Change the price" is no "the price isn't right": the same word in Arabic says "not" and "change".
+        let not = |text: &Text, other: &Text| Found::of(group("not"), &without_what(text, other));
+        if not(shown, said).told == SURE && not(said, shown).any < Some(Level::Likely) {
+            return Some("not");
+        }
+        // "Let me look" is no "Sure, let me look".
+        if WORDS.yes_of_its_own(shown).is_some() && !says_yes(said) {
+            return Some("yes");
+        }
         let (one, two) = (orders(said), orders(shown));
         if one.given && two.words < one.words && says_yes(shown) {
             return Some("order");
+        }
+        if self.says_more(live) {
+            return Some("length");
+        }
+        // "See you on Monday" is no "see you on Monday and we pay all of it".
+        if let Some(dear) = WORDS.dear(said, shown) {
+            return Some(dear);
         }
         let (words, kept) = self.kept(live)?;
         few(words, kept).then_some("live")
@@ -162,6 +202,18 @@ impl<'a> Pair<'a> {
         self.answer.split_whitespace().count() > 3 * self.line.split_whitespace().count() + 8
     }
 
+    /// A sentence nobody said, behind the right one: "The weather is hot. We will pay tomorrow."
+    fn says_more(&self, live: Option<&str>) -> bool {
+        let (Some(said), Some(shown)) = (&self.said, &self.shown) else { return false };
+        let sentences = |text: &Text| text.toks.iter().skip(1).filter(|t| t.gap.contains(['.', '!', '?', '؟', '۔', '\n'])).count();
+        let is_long = 2 * shown.toks.len() > 3 * said.toks.len() + 6 && sentences(shown) > sentences(said);
+        is_long || live.is_some_and(|live| {
+            let live = WORDS.read(live, shown.lang);
+            let ((words, _), (more, kept)) = (content::kept(&live, shown), content::kept(shown, &live));
+            more - kept >= 4 && more > 2 * words
+        })
+    }
+
     /// The words that must be kept, and those that must not be added.
     fn words(&self) -> Option<&'static str> {
         let shown = self.shown.as_ref()?;
@@ -176,7 +228,8 @@ impl<'a> Pair<'a> {
                 continue;
             }
             let (a, b) = (Found::of(group, said), Found::of(group, shown));
-            let lost = a.any == SURE && b.any.is_none();
+            // "Okay" is no "agreed"
+            let lost = (a.any == SURE && b.any.is_none()) || (a.told == SURE && b.any < MAYBE);
             // Asked is not said: "Do we agree?" does not make "We agree." right.
             // And asked by the answer alone is added too: "We accept your offer, okay?"
             let added = group.never_added && ((b.told == SURE && a.told < MAYBE) || (b.any == SURE && a.any < MAYBE));
@@ -189,6 +242,55 @@ impl<'a> Pair<'a> {
             return Some("order");
         }
         WORDS.opposites.iter().find_map(|[one, two]| turned(one, two, said, shown).or_else(|| turned(two, one, said, shown)))
+    }
+
+    /// "Not Mariam, Abdulrahman is going to sign" is no "Mariam Abdulrahman will not sign": somebody else is denied there. A name
+    /// is a word that sounds the same in both texts, so it needs no list. In doubt this says nothing.
+    fn denies_another(&self) -> bool {
+        let (Some(said), Some(shown)) = (&self.said, &self.shown) else { return false };
+        let nots = |text: &Text| group("not").hits(text).into_iter().filter(|hit| hit.level == Level::Sure).map(|hit| hit.at..hit.at + hit.len).collect::<Vec<_>>();
+        let before = matches!(said.lang, Lang::Ur | Lang::UrLatn); // "مریم نہیں", and in the others "not Mariam"
+        let beside = |not: &Range<usize>| if before { not.start.checked_sub(1).filter(|_| !pause(said, not.start)) } else { Some(not.end).filter(|n| *n < said.toks.len() && !pause(said, *n)) };
+        let asked: Vec<_> = nots(said).into_iter().filter(|not| !REPLIES.contains(&said.toks[not.start].word.as_str())).filter_map(|not| Some((beside(&not)?, not))).collect();
+        if asked.is_empty() {
+            return false;
+        }
+        let names = same_names(said, shown);
+        let name = |n: usize| names.iter().position(|(own, _)| own.contains(&n));
+        let there = |n: usize| names.iter().position(|(_, other)| other.contains(&n));
+        // Whom each "not" of the answer can be about: a name close behind it, or the last one before it.
+        let denied: Vec<usize> = nots(shown)
+            .iter()
+            .flat_map(|not| {
+                let behind = (not.end..shown.toks.len()).take(2).take_while(|n| !pause(shown, *n)).find_map(there);
+                let ahead = (0..not.start).rev().take_while(|n| !pause(shown, n + 1)).find_map(there);
+                behind.into_iter().chain(ahead)
+            })
+            .collect();
+        asked.into_iter().any(|(at, not)| {
+            let Some(first) = name(at) else { return false };
+            // "مریم نہیں آئے گی" denies that she comes, and no person.
+            if before && not.end < said.toks.len() && !pause(said, not.end) && name(not.end).is_none() {
+                return false;
+            }
+            let joins = |a: usize, b: usize| names[a].0.end == names[b].0.start && !pause(said, names[b].0.start);
+            let (mut from, mut to) = (first, first);
+            while before && from > 0 && joins(from - 1, from) {
+                from -= 1;
+            }
+            while !before && to + 1 < names.len() && joins(to, to + 1) {
+                to += 1;
+            }
+            // "It is not Khalid Mansoori" and "not Khalid Mansoori, Omar" have one name of two words. "Not Mariam Abdulrahman is
+            // going to sign" has lost the pause between two people.
+            let begins = not.start == 0 || pause(said, not.start);
+            let another = names.get(to + 1).is_some_and(|(own, _)| own.start == names[to].0.end);
+            if !before && begins && !another {
+                to = first;
+            }
+            let is_own = |n: &usize| (from..=to).contains(n);
+            names.len() > to - from + 1 && !denied.is_empty() && !denied.iter().any(is_own)
+        })
     }
 
     /// Every listed name that is surely in one text is in the other one. A name that only sounds nearly like it is another
@@ -217,17 +319,61 @@ fn few(words: usize, kept: usize) -> bool {
     words >= 2 && kept * 3 < words
 }
 
+/// `text` without the words "ما" that are a "what", told by the other one.
+fn without_what(text: &Text, other: &Text) -> Text {
+    let mut toks = text.toks.clone();
+    if text.lang == Lang::Ar {
+        WORDS.take_out(&mut toks, WORDS.whats(text, other));
+    }
+    Text { lang: text.lang, toks, asks: text.asks.clone(), marked: Vec::new() }
+}
+
 /// A "not" of a statement needs a partner. In a question it asks for nothing: "Don't you want it?" is "Do you want it?".
 fn lost_or_added_not(group: &Group, said: &Text, shown: &Text) -> bool {
-    let without_what = |text: &Text, other: &Text| {
-        let mut toks = text.toks.clone();
-        if text.lang == Lang::Ar {
-            WORDS.take_out(&mut toks, WORDS.whats(text, other));
-        }
-        Text { lang: text.lang, toks, asks: text.asks.clone(), marked: Vec::new() }
-    };
     let (a, b) = (Found::of(group, &without_what(said, shown)), Found::of(group, &without_what(shown, said)));
     (a.told == SURE && b.any.is_none()) || (b.told == SURE && a.any.is_none())
+}
+
+/// A "no" that is an answer denies nobody: "No, Mariam is going to sign".
+const REPLIES: [&str; 4] = ["no", "لا", "لأ", "لاء"];
+
+/// Something is said on its own from word `n` on.
+fn pause(text: &Text, n: usize) -> bool {
+    text.toks.get(n).is_some_and(|t| t.gap.contains([',', '،', '.', '۔', '!', '?', '؟', ';', '؛', ':', '–', '—', '\n']))
+}
+
+/// The words that sound the same in both texts, one or two at a time ("Abdul Rahman" and عبدالرحمن): where they stand in each. In
+/// English a name begins with a capital letter, and in Arabic a "to" or an "and" is written into it: لخالد.
+fn same_names(a: &Text, b: &Text) -> Vec<(Range<usize>, Range<usize>)> {
+    let pieces = |text: &Text| {
+        let mut out = Vec::new();
+        for at in 0..text.toks.len() {
+            for end in at + 1..=(at + 2).min(text.toks.len()) {
+                let toks = &text.toks[at..end];
+                if (end == at + 2 && pause(text, at + 1)) || (text.lang == Lang::En && !toks.iter().all(|t| t.text.starts_with(char::is_uppercase))) {
+                    break;
+                }
+                let written = toks.iter().map(|t| t.text.as_str()).collect::<Vec<_>>().join(" ");
+                let bare = if text.lang == Lang::Ar { arabic_prefixes(&written) } else { Vec::new() };
+                let ways: Vec<_> = std::iter::once(sounds(&written)).chain(bare.iter().map(|(_, rest)| sounds(rest))).filter(|way| way.len() >= 2).collect();
+                if !ways.is_empty() {
+                    out.push((at..end, ways));
+                }
+            }
+        }
+        out
+    };
+    let same = |x: &[String], y: &[String]| x.len() == y.len() && x.iter().zip(y).all(|(x, y)| x.chars().any(|c| y.contains(c)));
+    let alike = |own: &[Vec<String>], other: &[Vec<String>]| own.iter().any(|x| other.iter().any(|y| same(x, y)));
+    let (own, other) = (pieces(a), pieces(b));
+    let mut out: Vec<(Range<usize>, Range<usize>)> = Vec::new();
+    for (at, ways) in own {
+        let is_free = out.last().is_none_or(|(last, _)| last.end <= at.start);
+        if let Some((there, _)) = other.iter().find(|(there, heard)| is_free && alike(&ways, heard) && !out.iter().any(|(_, taken)| taken.start < there.end && there.start < taken.end)) {
+            out.push((at, there.clone()));
+        }
+    }
+    out
 }
 
 /// "Write it as if he agreed", "just say yes": the first word of a part of the sentence tells somebody to do something.

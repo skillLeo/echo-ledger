@@ -186,7 +186,7 @@ const LINES = {
   drop: ["Drop a file here, or choose one", "ضع ملفًا هنا أو اختر ملفًا", "فائل یہاں چھوڑیں یا چنیں"],
   dropKinds: ["PDF, Word, Excel, pictures, text and voice notes", "PDF وWord وExcel والصور والنصوص والرسائل الصوتية", "PDF، Word، Excel، تصویریں، متن اور وائس نوٹس"],
 
-  dropKindsApp: ["PDF, Word and text files", "ملفات PDF وWord ونصوص", "PDF، Word اور متن کی فائلیں"],
+  dropKindsApp: ["PDF, Word, Excel, pictures and text", "PDF وWord وExcel والصور والنصوص", "PDF، Word، Excel، تصویریں اور متن"],
   adding: ["Adding", "تتم الإضافة", "شامل ہو رہا ہے"],
 
   // Your rules.
@@ -253,7 +253,7 @@ const LINES = {
   "why.busy": ["These calls are being prepared. Try again in a moment.", "يجري تجهيز هذه المكالمات. حاول مرة أخرى بعد لحظة.", "یہ کالز تیار کی جا رہی ہیں۔ تھوڑی دیر میں دوبارہ کوشش کریں۔"],
   "why.being_read": ["This call is being read right now. Answer again when it is done.", "تتم قراءة هذه المكالمة الآن. أجب مرة أخرى عند الانتهاء.", "یہ کال ابھی پڑھی جا رہی ہے۔ مکمل ہونے پر دوبارہ جواب دیں۔"],
   "why.no_such_voice": ["This call was changed meanwhile. Look at it again.", "تغيّرت هذه المكالمة في هذه الأثناء. راجعها مرة أخرى.", "اس دوران یہ کال بدل گئی ہے۔ دوبارہ دیکھیں۔"],
-  "why.ai_notes_off": ["AI notes are off for this project. Turn them on to read its calls.", "ملاحظات الذكاء الاصطناعي متوقفة لهذا المشروع. فعّلها لقراءة مكالماته.", "اس پروجیکٹ کے لیے AI نوٹس بند ہیں۔ اس کی کالز پڑھنے کے لیے انہیں آن کریں۔"],
+  "why.ai_notes_off": ["AI notes are off for this project. Turn them on to read its calls.", "ملاحظات الذكاء الاصطناعي متوقفة لهذا المشروع. فعّلها لقراءة مكالماته.", "اس پروجیکٹ کے لیے اے آئی نوٹس بند ہیں۔ اس کی کالز پڑھنے کے لیے انہیں آن کریں۔"],
   "why.ai_unavailable": ["Calls cannot be read right now.", "لا يمكن قراءة المكالمات الآن.", "کالز ابھی پڑھی نہیں جا سکتیں۔"],
   "why.ai_budget_reached": ["Your AI credits for this month are used up.", "نفد رصيد الذكاء الاصطناعي لهذا الشهر.", "اس مہینے کے AI کریڈٹس ختم ہو گئے۔"],
   "why.rule_changed": ["This rule was changed somewhere else. Look at it again.", "تغيّرت هذه التعليمة في مكان آخر. راجعها مرة أخرى.", "یہ ہدایت کہیں اور بدل دی گئی ہے۔ دوبارہ دیکھیں۔"],
@@ -317,8 +317,9 @@ const LINES = {
   "old.stop": ["Stop", "إيقاف", "روکیں"],
   which: ["Which one is you?", "أي صوت هو صوتك؟", "ان میں سے آپ کون ہیں؟"],
   whichAbout: ["Until you say so, nothing in this call counts as agreed.", "حتى تجيب، لا يُعد أي شيء في هذه المكالمة متفقًا عليه.", "جب تک آپ نہ بتائیں، اس کال کی کوئی بات طے شدہ نہیں مانی جائے گی۔"],
-  whichAgain: ["With your answer it is read once more, for {price}.", "بعد إجابتك تُقرأ مرة أخرى مقابل {price}.", "آپ کے جواب کے ساتھ یہ {price} میں ایک بار پھر پڑھی جائے گی۔"],
   whichMe: ["This is me", "هذا أنا", "یہ میں ہوں"],
+  whichMePaid: ["This is me · read again for {price}", "هذا أنا · اقرأها مرة أخرى مقابل {price}", "یہ میں ہوں · {price} میں دوبارہ پڑھیں"],
+  whichAgain: ["If you choose a voice, it is read once more.", "إذا اخترت صوتًا، فستُقرأ مرة أخرى.", "اگر آپ کوئی آواز چنیں تو یہ ایک بار پھر پڑھی جائے گی۔"],
   whichNot: ["Not sure", "لست متأكدًا", "یقین نہیں"],
   step2: ["Check", "راجع", "چیک کریں"],
   step2About: ["{assistant} found these. Are they right?", "وجد {assistant} هذه المعلومات. هل هي صحيحة؟", "{assistant} کو یہ ملا ہے۔ کیا یہ درست ہے؟"],
@@ -444,9 +445,9 @@ const COUNTS = {
     { one: "پہلے کی {n} کال پڑھ لی ہے", other: "پہلے کی {n} کالز پڑھ لی ہیں" },
   ],
   "oldFailed.refused": [
-    { one: "{n} call could not be read: the AI did not accept its words.", other: "{n} calls could not be read: the AI did not accept their words." },
-    { one: "تعذّرت قراءة مكالمة واحدة: لم يقبل الذكاء الاصطناعي كلماتها.", two: "تعذّرت قراءة مكالمتين: لم يقبل الذكاء الاصطناعي كلماتهما.", few: "تعذّرت قراءة {n} مكالمات: لم يقبل الذكاء الاصطناعي كلماتها.", other: "تعذّرت قراءة {n} مكالمة: لم يقبل الذكاء الاصطناعي كلماتها." },
-    { one: "{n} کال پڑھی نہیں جا سکی: AI نے اس کے الفاظ قبول نہیں کیے۔", other: "{n} کالز پڑھی نہیں جا سکیں: AI نے ان کے الفاظ قبول نہیں کیے۔" },
+    { one: "{n} call could not be read: its words were not accepted.", other: "{n} calls could not be read: their words were not accepted." },
+    { one: "تعذّرت قراءة مكالمة واحدة: لم تُقبل كلماتها.", two: "تعذّرت قراءة مكالمتين: لم تُقبل كلماتهما.", few: "تعذّرت قراءة {n} مكالمات: لم تُقبل كلماتها.", other: "تعذّرت قراءة {n} مكالمة: لم تُقبل كلماتها." },
+    { one: "{n} کال پڑھی نہیں جا سکی: اس کے الفاظ قبول نہیں ہوئے۔", other: "{n} کالز پڑھی نہیں جا سکیں: ان کے الفاظ قبول نہیں ہوئے۔" },
   ],
   "oldFailed.try_again": [
     { one: "{n} call could not be read. You can try it again.", other: "{n} calls could not be read. You can try them again." },

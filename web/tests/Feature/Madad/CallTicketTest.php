@@ -17,6 +17,7 @@ use App\Services\Assist\RelayHealth;
 use App\Services\CredentialVault;
 use App\Services\LibraryOrganiser;
 use App\Services\Madad\CallKeys;
+use App\Services\Madad\CallRights;
 use App\Services\Madad\CallTicket;
 use App\Services\SettingsRepository;
 use App\Services\Usage\AiPause;
@@ -185,6 +186,32 @@ describe('what a ticket says', function (): void {
         'web, its line left out of the settings' => [fn () => config(['madad.MA-04d.rights.web' => null]), ['web']],
     ]);
 
+    it('lets a model translate a line for whoever has the translated captions, also without a single check', function (): void {
+        madadFlag('gt_captions', true);
+        $every = ['ear2', 'again', 'checks', 'sentences', 'web', 'agreed', 'translate'];
+        expect(CallRights::ALL)->toBe($every)
+            ->and(askTicket($this->device, runningCall($this->device))->assertOk()->json('rights'))->toBe($every);
+
+        callChecksFor($this->device, []);
+        $answer = askTicket($this->device, runningCall($this->device))->assertOk();
+        expect($answer->json('rights'))->toBe(['translate'])
+            ->and(callClaims($answer->json('token')))->toMatchArray(['rights' => ['translate'], 'cents' => 50]);
+    });
+
+    it('lets no model translate a line when one thing for it is missing', function (Closure $without, int $status, string $code): void {
+        madadFlag('gt_captions', true);
+        callChecksFor($this->device, []);
+        $without($this->device);
+
+        askTicket($this->device->fresh(), runningCall($this->device))->assertStatus($status)->assertJsonPath('code', $code)->assertJsonMissingPath('token');
+    })->with([
+        'its flag off' => [fn () => madadFlag('gt_captions', false), 403, 'turned_off'],
+        'its line left out of the settings' => [fn () => config(['madad.MA-04d.rights.translate' => null]), 403, 'turned_off'],
+        'a plan without translated captions' => [fn (Device $d) => callChecksFor($d, [], 'free'), 403, 'feature_not_in_plan'],
+        'taken from this person' => [fn (Device $d) => $d->user->forceFill(['entitlement_overrides' => ['features' => ['call_translate' => false]]])->save(), 403, 'feature_not_in_plan'],
+        'no model may get words of a call' => [fn () => config(['madad.MA-04d.engines_not_allowed' => ['anthropic']]), 503, 'provider_not_configured'],
+    ]);
+
     it('keeps the file chosen for the call, with a new number for each other choice', function (): void {
         $call = runningCall($this->device);
         $file = fn (array $asked = []): array => array_intersect_key(callClaims(askTicket($this->device, $call, $asked)->assertOk()->json('token')), ['file_id' => 1, 'file_v' => 1]);
@@ -199,6 +226,19 @@ describe('what a ticket says', function (): void {
             ->and($file(['file_id' => $first->id, 'file_v' => 3]))->toBe(['file_id' => $first->id, 'file_v' => 4]);
     });
 
+    it('takes each pick of the app in turn, which sends no number', function (): void {
+        $call = runningCall($this->device);
+        $says = fn (array $asked): array => array_intersect_key(callClaims(askTicket($this->device, $call, $asked)->assertOk()->json('token')), ['file_id' => 1, 'file_v' => 1]);
+        [$first, $second] = [Fx::client($this->device->user, 'First'), Fx::client($this->device->user, 'Second')];
+
+        // The bodies of the computer's asked() (desktop/src-tauri/src/hearing/app.rs): a person, nobody, as before.
+        expect($says(['file_id' => $first->id]))->toBe(['file_id' => $first->id, 'file_v' => 1])
+            ->and($says(['file_id' => $second->id]))->toBe(['file_id' => $second->id, 'file_v' => 2])
+            ->and($says([]))->toBe(['file_id' => $second->id, 'file_v' => 2])
+            ->and($says(['file_id' => null]))->toBe([])
+            ->and($says(['file_id' => $first->id]))->toBe(['file_id' => $first->id, 'file_v' => 4]);
+    });
+
     it('leaves a move on the website alone when the app asks with what it knew before', function (bool $toInbox): void {
         $call = runningCall($this->device);
         [$first, $second, $third] = array_map(fn (string $name) => Fx::client($this->device->user, $name), ['First', 'Second', 'Third']);
@@ -210,10 +250,10 @@ describe('what a ticket says', function (): void {
         $moved = ['client_id' => $toInbox ? null : $second->id, 'file_version' => 2];
         expect($row())->toBe($moved);
 
-        // The app still has the first one: with its number, with none, and with one that never was.
+        // The app still has the first one: with its number, and with one that never was.
         $says = $toInbox ? [] : ['file_id' => $second->id, 'file_v' => 2];
-        foreach ([['file_v' => 1], [], ['file_v' => 3]] as $knew) {
-            expect($file(['file_id' => $first->id, ...$knew]))->toBe($says)->and($row())->toBe($moved);
+        foreach ([1, 3] as $knew) {
+            expect($file(['file_id' => $first->id, 'file_v' => $knew]))->toBe($says)->and($row())->toBe($moved);
         }
         expect($file(['file_id' => null, 'file_v' => 1]))->toBe($says)->and($row())->toBe($moved);
 

@@ -84,6 +84,9 @@ pub struct RelayConfig {
     /// How a fact that two engines heard differently is listened to again (src/hearing/again.rs).
     #[serde(default)]
     pub again: crate::hearing::again::AgainConfig,
+    /// Which models translate a line of a captioned call (src/hearing/translate.rs).
+    #[serde(default)]
+    pub translate: crate::hearing::translate::TranslateConfig,
     pub models: BTreeMap<String, ModelSpec>,
     /// The usage kinds the server takes (its catalog's `usage_kinds`); none from a server before 1.9.0-s, which knows
     /// only the kinds before it. Never in the file.
@@ -357,7 +360,8 @@ pub struct CallsConfig {
     /// The public keys that tickets are checked with, newest first, at most two. Empty, as everywhere but in tests: the
     /// relay asks the server for them.
     pub keys: Vec<PublicKey>,
-    /// Calls at once, for everybody together. They never take a place of `limits.max_connections`.
+    /// Calls at once, for everybody together: as many as have room for their sound and their lines at the same time. They
+    /// never take a place of `limits.max_connections`.
     pub max_calls: usize,
     pub calls_per_user: usize,
     /// Sound one side of one call may send, on average and at once (what the app kept while its connection was away).
@@ -368,7 +372,9 @@ pub struct CallsConfig {
     pub read_burst_bytes: u32,
     /// Sound held for one call: both sides and the clips cut from them.
     pub call_bytes: usize,
-    /// Sound held for all calls together.
+    /// The lines of one call that the checks look back at. Above it the oldest go.
+    pub call_lines_bytes: usize,
+    /// Sound and lines held for all calls together.
     pub all_calls_bytes: usize,
     /// How long the checks of a call pause when it went over a limit.
     pub pause_secs: u64,
@@ -388,14 +394,15 @@ impl Default for CallsConfig {
         CallsConfig {
             enabled: false,
             keys: Vec::new(),
-            max_calls: 1000,
+            max_calls: 200,
             calls_per_user: 3,
             side_bytes_per_second: 25_000,
             side_burst_bytes: 50_000,
             read_bytes_per_second: 75_000,
             read_burst_bytes: 300_000,
             call_bytes: 4_000_000,
-            all_calls_bytes: 440_000_000,
+            call_lines_bytes: 15_000_000,
+            all_calls_bytes: 530_000_000,
             pause_secs: 10,
             wait_secs: 120,
             last_lines_secs: 8,
@@ -413,6 +420,7 @@ impl CallsConfig {
             self.side_bytes_per_second as usize,
             self.read_bytes_per_second as usize,
             self.call_bytes,
+            self.call_lines_bytes,
             self.cuts_at_once,
         ];
         if above_0.contains(&0) || self.pause_secs == 0 || self.clip_secs_per_call == 0 {
@@ -424,7 +432,7 @@ impl CallsConfig {
         if self.side_burst_bytes < self.side_bytes_per_second || self.read_burst_bytes < self.read_bytes_per_second {
             return Err("calls: a burst must be at least one second of its rate");
         }
-        if self.all_calls_bytes < self.call_bytes {
+        if self.all_calls_bytes < self.call_bytes.max(self.call_lines_bytes) {
             return Err("calls.all_calls_bytes must hold at least one call");
         }
         // Sound of a call nobody is connected to any more never stays longer than this.
@@ -648,6 +656,9 @@ pub struct ModelSpec {
     pub price: Price,
     #[serde(default)]
     pub long_context: Option<LongContextPrice>,
+    /// What it costs when it is asked in the company's fast way (`speed: "fast"`), whatever the length. The server's catalog leaves it out.
+    #[serde(default)]
+    pub fast: Option<Price>,
     /// Provider request options, passed on unchanged (effort, thinking): every live answer runs with these.
     #[serde(default)]
     pub options: toml::Table,
@@ -816,6 +827,9 @@ impl RelayConfig {
             if let Some(long) = spec.long_context {
                 prices.extend([long.input, long.cache_write, long.cache_read, long.output]);
             }
+            if let Some(fast) = spec.fast {
+                prices.extend([fast.input, fast.cache_write, fast.cache_read, fast.output]);
+            }
             if prices.iter().any(|p| !p.is_finite() || *p < 0.0) {
                 return invalid(format!("model {id} has a negative or missing price"));
             }
@@ -868,6 +882,7 @@ impl RelayConfig {
         }
         self.ears.check().map_err(ConfigError::Invalid)?;
         self.again.check().map_err(ConfigError::Invalid)?;
+        self.translate.check().map_err(ConfigError::Invalid)?;
         // Real calls come with a ticket of the server. One switch in a file must never open them to an engine for tests.
         if self.ears.sound == madad_engines::Sound::Test && self.calls.keys.is_empty() {
             return invalid("ears.sound = \"test\" is for a relay with test tickets only: name their keys in calls.keys".to_owned());
@@ -1189,24 +1204,35 @@ mod tests {
         };
         assert!(with("calls_per_user = 3", "calls_per_user = 0").is_err());
         assert!(with("side_burst_bytes = 50000", "side_burst_bytes = 100").is_err());
-        assert!(with("all_calls_bytes = 440000000", "all_calls_bytes = 1").is_err());
+        assert!(with("all_calls_bytes = 530000000", "all_calls_bytes = 14000000").is_err());
         assert!(with("wait_secs = 120", "wait_secs = 121").is_err());
         assert!(with("wait_secs = 120", "wait_secs = 60").is_ok());
     }
 
-    /// The live answers have their memory whatever the calls do: with every session at its most, every call open and the
-    /// sound at its ceiling, the relay stays under 80 % of what its service may use.
+    /// The live answers have their memory whatever the calls do: with every session at its most, every call open, and sound
+    /// and lines at their ceiling, the relay stays under 80 % of what its service may use.
     #[test]
-    fn the_ceiling_for_sound_leaves_the_live_answers_their_memory() {
+    fn the_ceiling_for_calls_leaves_the_live_answers_their_memory() {
         let unit = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../deploy/relay/assist-relay.service")).unwrap();
         let gigabytes: usize = unit.lines().find_map(|line| line.strip_prefix("MemoryMax=")?.strip_suffix('G')?.parse().ok()).expect("MemoryMax in G");
         let config = RelayConfig::built_in();
         let sessions = config.limits.max_connections * 1024 * 1024;
-        // With a margin over what tests/hearing_load.rs shows: 1.2 in memory for a counted byte of sound, and 40 KiB
-        // for a call without any. Its lines are not counted with the sound, so they are here at their most.
+        // With a margin over what tests/hearing_load.rs shows: 1.2 in memory for a counted byte, and 40 KiB for a call
+        // without any. The lines it still hears again are not counted, so they are here at their most.
         let one = 40 * 1024 + crate::hearing::lines::MAX_LINES_BYTES;
         let calls = config.calls.all_calls_bytes / 10 * 12 + config.calls.max_calls * one;
         let most = (gigabytes << 30) / 10 * 8;
         assert!(sessions + calls <= most, "{} MB of {} MB", (sessions + calls) / 1_000_000, most / 1_000_000);
+    }
+
+    /// With every call that has a place, no call of an honest app loses its checks because of the others: each has room for 90
+    /// seconds of both sides, one clip and the lines it always keeps, and the last tenth stays free.
+    #[test]
+    fn every_call_that_has_a_place_has_room() {
+        let calls = RelayConfig::built_in().calls;
+        // 48 kbit/s for each side, and what every piece takes beside its sound.
+        let (sound, clip) = (90 * 2 * 6_300, 150_000);
+        let all = calls.max_calls * (sound + clip + crate::hearing::FEW_LINES);
+        assert!(all <= calls.all_calls_bytes / 10 * 9, "{} MB of {} MB", all / 1_000_000, calls.all_calls_bytes / 1_000_000);
     }
 }

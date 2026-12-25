@@ -33,6 +33,7 @@
 use std::cell::OnceCell;
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 use std::sync::OnceLock;
 
 use serde_json::Value as J;
@@ -42,13 +43,15 @@ use crate::data::strings;
 use crate::difflib::SequenceMatcher;
 use crate::key_facts::{Doubt, Fact, language};
 use crate::text::{Token, arabic_letters, fold, is_decimal, is_space, is_word_letter, slice, tokens_of};
+use crate::urdu_names;
 use crate::value::{Value, py_round};
 
 /// One name of the list, as the person's page gives it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct NameIn {
     pub id: String,
-    /// person, company, place, product. Only "person" changes anything: people are also called by one of their names.
+    /// person, company, place, product. People are also called by one of their names, and with another vowel a person is
+    /// somebody else; a company is not.
     pub kind: Option<String>,
     /// The written forms; the first in each alphabet is the right spelling.
     pub forms: Vec<String>,
@@ -107,7 +110,7 @@ impl Written {
 
     /// One position of the old text in the new one. Inside a changed name: both ends of the new name.
     fn moved(&self, at: usize) -> (usize, usize) {
-        match self.changes.iter().rev().find(|c| c.from.0 < at) {
+        match self.changes.iter().rev().find(|c| c.from.0 < at || c.from == (at, at)) {
             None => (at, at),
             Some(c) if at < c.from.1 => c.to,
             Some(c) => {
@@ -355,6 +358,12 @@ fn each_word(name: &str, mut each: impl FnMut(&[char], bool)) {
         let from = i;
         while i < chars.len() && is_word_letter(chars[i]) {
             i += 1;
+        }
+        // Abdur Rahman, Abdussalam: the l of Abdul is said like the letter behind it
+        if let ['a', 'b', 'd', 'u', l @ ('r' | 's' | 'z' | 't' | 'd' | 'n'), rest @ ..] = &mut chars[from..i]
+            && (rest.is_empty() || rest[0] == *l)
+        {
+            *l = 'l';
         }
         let word = &chars[from..i];
         let small = ["al", "el", "bin", "ibn", "بن"].iter().position(|s| is_word(word, s));
@@ -785,7 +794,7 @@ fn vowels_fit_arabic(latin: &[Slot], arabic: &[Slot], one: Words) -> bool {
 // ---------------------------------------------------------------- known names
 
 /// `data/names.json`: what the sounds and vowels of a name cannot tell, and the lines that prove it.
-const NAMES: &str = include_str!("../data/names.json");
+pub(crate) const NAMES: &str = include_str!("../data/names.json");
 
 /// Where a word stands in the table: the row, and which name of the row.
 type Entry = (usize, usize);
@@ -794,8 +803,11 @@ type Entry = (usize, usize);
 struct Known {
     /// `never_the_same` and `one_name`: every spelling, as `name_keys` writes it.
     names: HashMap<String, Vec<Entry>>,
-    /// `ordinary_words`, in the same form: words that sound like a name of the list and are none (will, valid, کریں).
-    ordinary: HashSet<String>,
+    /// Their Arabic spellings, letter by letter ([`as_written`]).
+    written: HashSet<String>,
+    /// `ordinary_words`, in the same form: words that sound like a name of the list and are none (will, valid, کریں). The
+    /// second ones have a letter that only Urdu has, and count in Urdu alone: میرا is "my", and ميرا is Mira.
+    ordinary: [HashSet<String>; 2],
     /// `common_names` and `not_a_not`, folded: for a "not" that is written into a name ([`crate::glued`]).
     common: HashSet<String>,
     not_a_not: HashSet<String>,
@@ -806,6 +818,13 @@ struct Known {
     a_name_before_ma: HashSet<String>,
     ends_like_a_not: HashSet<String>,
     ends_in_m: HashSet<String>,
+    /// For a short word that is written into a name ([`heads`]), and for two names that nobody put on a list ([`two_people`]).
+    whole_words: HashSet<String>,
+    names_and_words: HashSet<String>,
+    /// `as_heard`, folded: how an engine writes a city as it hears it, and how everybody does. [Arabic, Urdu].
+    as_heard: [HashMap<String, String>; 2],
+    /// `common_names` as they are written.
+    common_list: Vec<String>,
 }
 
 fn known() -> &'static Known {
@@ -813,20 +832,33 @@ fn known() -> &'static Known {
     KNOWN.get_or_init(|| {
         let table: J = serde_json::from_str(NAMES).expect("data/names.json is valid JSON");
         let several = table["never_the_same"].as_array().into_iter().flatten().map(strings);
-        let single = strings(&table["one_name"]).into_iter().map(|name| vec![name]);
+        let rows = |lang: &str| strings(&table["as_heard"][lang]);
+        let single = strings(&table["one_name"]).into_iter().chain(rows("ar")).chain(rows("ur")).map(|name| vec![name]);
+        let as_heard = ["ar", "ur"].map(|lang| {
+            let row = |row: String| {
+                let mut words = row.split_whitespace().map(str::to_string);
+                let usual = words.next().unwrap_or_default();
+                words.map(|word| (fold(&word, "ar"), usual.clone())).collect::<Vec<_>>()
+            };
+            rows(lang).into_iter().flat_map(row).collect()
+        });
         let mut names: HashMap<String, Vec<Entry>> = HashMap::new();
+        let mut written = HashSet::new();
         for (row, people) in several.chain(single).enumerate() {
             for (who, spellings) in people.iter().enumerate() {
+                written.extend(spellings.split_whitespace().filter(|word| arabic_letters(word)).map(as_written));
                 for (key, _) in name_keys(spellings) {
                     names.entry(key).or_default().push((row, who));
                 }
             }
         }
-        let ordinary = strings(&table["ordinary_words"]).iter().map(|w| word_key(&w.chars().collect::<Vec<_>>())).collect();
+        let (urdu, both): (Vec<_>, Vec<_>) = strings(&table["ordinary_words"]).into_iter().partition(|w| w.contains(only_in_urdu));
+        let ordinary = [both, urdu].map(|words| words.iter().map(|w| word_key(&w.chars().collect::<Vec<_>>())).collect());
         let folded = |key: &str| strings(&table[key]).iter().map(|w| fold(w, "ar")).collect();
         let with_heh = strings(&table["not_a_not"]).iter().filter(|w| w.ends_with('ه')).map(|w| fold(w, "ar")).collect();
         Known {
             names,
+            written,
             ordinary,
             common: folded("common_names"),
             not_a_not: folded("not_a_not"),
@@ -837,6 +869,10 @@ fn known() -> &'static Known {
             a_name_before_ma: folded("a_name_before_ma"),
             ends_like_a_not: folded("ends_like_a_not"),
             ends_in_m: folded("ends_in_m"),
+            whole_words: folded("whole_words"),
+            names_and_words: folded("names_and_words"),
+            as_heard,
+            common_list: strings(&table["common_names"]),
         }
     })
 }
@@ -895,6 +931,144 @@ pub(crate) fn is_name_before_ma(word: &str) -> bool {
     known().a_name_before_ma.contains(&fold(word, "ar"))
 }
 
+/// What stands in front of a name in one Arabic word with it.
+#[derive(Clone, Copy, PartialEq)]
+enum Head {
+    /// و, ف, ل, ب and ك: "and", "so", "to", "with" and "like" are always a part of the next word.
+    Letters,
+    /// The same with the article: للمنصوري is ل and المنصوري.
+    Article,
+    /// مع and حق ("with", "of"): words of their own that an engine writes into the next one.
+    Word,
+}
+
+/// Where a name may start inside an Arabic word, in characters. Nowhere in a name (وليد, بلال) and in a word that only looks like
+/// it: لدينا is "we have" and not "to Dina".
+fn heads(word: &str) -> Vec<(usize, Head)> {
+    let mut out = Vec::new();
+    if !word.starts_with(['و', 'ف', 'ل', 'ب', 'ك', 'م', 'ح']) {
+        return out;
+    }
+    let c: Vec<char> = word.chars().collect();
+    let is_whole = |from: usize| {
+        let rest = fold(&c[from..].iter().collect::<String>(), "ar");
+        known().common.contains(&rest) || known().whole_words.contains(&rest)
+    };
+    if is_whole(0) {
+        return out;
+    }
+    let mut add = |at: usize, head: Head, letters: usize| {
+        if c.len() >= at + letters {
+            out.push((at, head));
+        }
+    };
+    let from = usize::from(matches!(c[0], 'و' | 'ف'));
+    if from > 0 {
+        add(1, Head::Letters, 3);
+        if is_whole(1) {
+            return out;
+        }
+    }
+    match c[from..] {
+        ['ل', 'ل', ..] => {
+            add(from + 1, Head::Letters, 3); // لليلى
+            add(from + 2, Head::Article, 3);
+        }
+        ['ل' | 'ب' | 'ك', ..] => add(from + 1, Head::Letters, 3),
+        ['م', 'ع', ..] | ['ح', 'ق', ..] => add(from + 2, Head::Word, 4),
+        _ => {}
+    }
+    out
+}
+
+/// A name that everybody knows in this word of a line, and where it starts: حمد of لحمد, and عبد الرحمن from its first word on.
+fn known_name(toks: &[Token], i: usize, lang: &str) -> Option<(String, usize)> {
+    let t = &toks[i];
+    if t.latin {
+        let listed = || !is_ordinary(&t.text, lang) && known_words(&t.text).iter().any(|w| !w.entries.is_empty());
+        return (starts_with_capital(&t.text) && listed()).then(|| (t.text.clone(), t.start));
+    }
+    if lang == "ur" {
+        return urdu_names::is_own(&t.text).then(|| (t.text.clone(), t.start));
+    }
+    if let Some(servant) = i.checked_sub(1).map(|last| &toks[last]).filter(|last| is_servant(&fold(&last.text, "ar"))) {
+        return is_common_name(&format!("{}{}", servant.text, t.text)).then(|| (format!("{} {}", servant.text, t.text), servant.start));
+    }
+    if is_common_name(&t.text) {
+        return Some((t.text.clone(), t.start));
+    }
+    let behind = |(at, _): (usize, Head)| Some((t.text.chars().skip(at).collect::<String>(), t.start + at)).filter(|(rest, _)| is_common_name(rest));
+    heads(&t.text).into_iter().find_map(behind)
+}
+
+/// How everybody writes a name that an engine wrote as it heard it, and where it starts in the word: لاهور for لهور, also in فلهور.
+/// For a call without a list too. None for a name as it is and for any other word.
+pub(crate) fn usual(word: &str, lang: &str) -> Option<(usize, &'static str)> {
+    let as_heard = &known().as_heard[usize::from(lang == "ur")];
+    let whole = |word: &str| as_heard.get(&fold(word, "ar")).map(String::as_str);
+    match lang {
+        "ur" => whole(word).or_else(|| urdu_names::usual(word)).map(|name| (0, name)),
+        "ar" => whole(word).map(|name| (0, name)).or_else(|| {
+            let letters = heads(word).into_iter().filter(|(_, head)| *head == Head::Letters);
+            letters.into_iter().find_map(|(at, _)| Some((at, whole(&word.chars().skip(at).collect::<String>())?)))
+        }),
+        _ => None,
+    }
+}
+
+/// Whether a word is a name of its own, or a word that everybody uses: never the name of the list written wrongly.
+fn is_another(word: &str, lang: &str) -> bool {
+    if known_words(word).iter().any(|w| !w.entries.is_empty()) || is_ordinary(word, lang) {
+        return true;
+    }
+    match (arabic_letters(word), lang) {
+        (true, "ur") => urdu_names::is_own(word) || urdu_names::is_everyday(word),
+        (true, _) => is_common_name(word) || is_common_name(without_article(word)),
+        // Samira is سميرة
+        (false, _) => common_by_sound().get(&sound_list(word)).is_some_and(|names| names.iter().any(|name| spelled_alike(word, name))),
+    }
+}
+
+/// `common_names` by their sounds, for a name in Latin letters.
+fn common_by_sound() -> &'static HashMap<Vec<&'static str>, Vec<&'static str>> {
+    static NAMES: OnceLock<HashMap<Vec<&'static str>, Vec<&'static str>>> = OnceLock::new();
+    NAMES.get_or_init(|| {
+        let mut names: HashMap<_, Vec<_>> = HashMap::new();
+        for name in &known().common_list {
+            names.entry(sound_list(name)).or_default().push(name.as_str());
+        }
+        names
+    })
+}
+
+/// Whether two names that everybody knows are two people (or two places). Not when they are one name in two spellings, and not
+/// when both are everyday words too: جميل and جميلة are "nice".
+fn two_people(one: &str, two: &str, lang: &str) -> bool {
+    let is_word = |name: &str| known().names_and_words.contains(&fold(name, "ar"));
+    if is_word(one) && is_word(two) {
+        return false;
+    }
+    let (x, y) = (known_words(one), known_words(two));
+    match one_name(&x, &y) {
+        None => true,
+        Some(same) if same.all(&y) => false,
+        _ => match (arabic_letters(one), arabic_letters(two)) {
+            (false, false) => sound_list(one) != sound_list(two),
+            (true, true) if lang == "ur" => !urdu_names::sound_alike(one, two),
+            (true, true) => fold(one, "ar") != fold(two, "ar") && fold(&last_a(one), "ar") != fold(&last_a(two), "ar"),
+            _ => false, // two alphabets, and the table does not know them
+        },
+    }
+}
+
+/// The long a at the end of a name has three letters: ليلى and ليلا, سارة and سارا.
+fn last_a(name: &str) -> String {
+    match name.strip_suffix(['ى', 'ة', 'ه']) {
+        Some(rest) => format!("{rest}ا"),
+        None => name.to_string(),
+    }
+}
+
 /// A word without its article, as it was written.
 pub(crate) fn without_article(word: &str) -> &str {
     word.strip_prefix("ال").unwrap_or(word)
@@ -905,6 +1079,27 @@ fn behind_article(word: &str) -> Option<&str> {
     let after = |w: &'_ str| ["ال", "لل", "بال", "كال", "هال", "عال"].iter().find_map(|article| w.strip_prefix(article).map(str::len));
     let joined = word.strip_prefix(['و', 'ف']).and_then(after);
     after(word).or(joined).map(|rest| &word[word.len() - rest..])
+}
+
+/// An Arabic word letter by letter, only أ, إ, آ and ة without their marks: [`fold`] makes مني, "from me", and منى one word.
+fn as_written(word: &str) -> String {
+    let letter = |c| match c {
+        'أ' | 'إ' | 'آ' | 'ٱ' => 'ا',
+        'ة' => 'ه',
+        _ => c,
+    };
+    word.chars().map(letter).collect()
+}
+
+fn only_in_urdu(c: char) -> bool {
+    "ٹڈڑںےکگپچژہھی".contains(c)
+}
+
+/// An everyday word that sounds like a name (will, valid, کریں). هنا is "here", and هناء with its last letter a name.
+fn is_ordinary(word: &str, lang: &str) -> bool {
+    let key = || word_key(&lower(word).chars().collect::<Vec<_>>());
+    let [both, urdu] = &known().ordinary;
+    !word.ends_with('ء') && (both.contains(&key()) || lang == "ur" && urdu.contains(&key()))
 }
 
 /// A word of a name in the form the table is asked with: folded, small letters, no accents on vowels.
@@ -1071,17 +1266,30 @@ struct Row {
     initial: bool,
     slots: Vec<Slot>,
     person: bool,
+    /// A company, a product or a place, and not only a word that nobody knows.
+    thing: bool,
+    /// Its sound in Urdu letters ([`urdu_names::key`]).
+    key: urdu_names::Keys,
     /// Its words in the table of known names, read with the forms of the name in other letters.
     known: Vec<Word>,
 }
 
 impl Row {
-    fn new(id: &str, form: &str, ar: bool, person: bool) -> Self {
+    /// A company or a place of several words, one of them heard as another name: "nora trading" is Noor Trading.
+    fn one_thing(&self, heard: &[Word]) -> Option<Words> {
+        let same = |k: usize| heard[k].key == self.known[k].key;
+        let words = (0..self.known.len()).filter(|&k| self.thing && heard.len() == self.known.len() && same(k));
+        let bits = words.fold(0, |bits, k| bits | 1u64.checked_shl(k as u32).unwrap_or(0));
+        (bits != 0).then_some(Words(bits))
+    }
+
+    fn new(id: &str, form: &str, ar: bool, kind: Option<&str>) -> Self {
+        let has_ar = arabic_letters(form);
         Row {
             id: id.to_string(),
             form: form.to_string(),
             ar,
-            has_ar: arabic_letters(form),
+            has_ar,
             masks: masks(&sound_list(form)),
             bare: [bare(form, "ar"), bare(form, "ur")],
             len: form.chars().count(),
@@ -1089,7 +1297,9 @@ impl Row {
             words: form.split(is_space).filter(|w| !w.is_empty()).count(),
             initial: has_initial(form),
             slots: slots(form),
-            person,
+            person: kind == Some("person"),
+            thing: kind.is_some_and(|kind| kind != "person"),
+            key: if has_ar { urdu_names::Keys::of(form) } else { urdu_names::Keys::default() },
             known: known_words(form),
         }
     }
@@ -1112,6 +1322,26 @@ fn read_together(rows: &mut [Row], places: &[Option<(usize, usize)>]) {
     }
 }
 
+/// Whether a form in Arabic letters is written as this language writes: آمنة in Arabic, آمنہ in Urdu.
+pub fn letters_of(form: &str, lang: &str) -> bool {
+    let other = match lang {
+        "ar" => "ہیکےںٹڈڑھۃۂ",
+        "ur" => "ةيكىهأإ",
+        _ => return true,
+    };
+    !form.contains(|c: char| other.contains(c))
+}
+
+/// A letter of an Arabic form as Urdu writes it, for a list that has no Urdu one.
+fn urdu_letter(c: char) -> char {
+    match c {
+        'ي' | 'ى' => 'ی',
+        'ك' => 'ک',
+        'ه' | 'ة' => 'ہ',
+        _ => c,
+    }
+}
+
 /// A piece of the line (1 to 4 tokens), prepared once for all the forms. Its bare letters and its vowels are read only when
 /// a form needs them.
 struct Piece<'a> {
@@ -1129,6 +1359,7 @@ struct Piece<'a> {
     slots: OnceCell<Vec<Slot>>,
     known: OnceCell<Vec<Word>>,
     ordinary: OnceCell<bool>,
+    key: OnceCell<urdu_names::Keys>,
 }
 
 impl Piece<'_> {
@@ -1144,16 +1375,29 @@ impl Piece<'_> {
         self.known.get_or_init(|| known_words(self.text))
     }
 
+    fn key(&self) -> &urdu_names::Keys {
+        self.key.get_or_init(|| urdu_names::Keys::of(self.text))
+    }
+
     fn has_capital(&self) -> bool {
         self.text.chars().any(char::is_uppercase)
     }
 
     /// An ordinary word (will, valid, کریں). Not when it has a capital inside a sentence, where only a name has one.
     fn ordinary(&self) -> bool {
-        *self.ordinary.get_or_init(|| {
-            let word = || word_key(&lower(self.text).chars().collect::<Vec<_>>());
-            self.spaces == 0 && !(self.inside && self.has_capital()) && known().ordinary.contains(&word())
-        })
+        *self.ordinary.get_or_init(|| self.spaces == 0 && !(self.inside && self.has_capital()) && is_ordinary(self.text, self.lang))
+    }
+
+    /// The tables write it just so. A short name needs that, its sounds are too few to tell it by: صفاء is صفا, but على, "on",
+    /// is not علي, and مني, "from me", is not منى.
+    fn is_written_so(&self) -> bool {
+        let is_there = |word: &str| known().written.contains(word) || known().written.contains(without_article(word));
+        self.text.split_whitespace().all(|word| is_there(&as_written(word)))
+    }
+
+    /// A short word with the letters of a name in the tables that is written in another way.
+    fn is_another_word(&self) -> bool {
+        self.ar && self.sounds.len() <= 2 && self.known().iter().any(|w| !w.entries.is_empty()) && !self.is_written_so()
     }
 
     /// Whether it may be a name in another spelling: no ordinary word, and not in small letters among words with capitals.
@@ -1193,6 +1437,7 @@ struct Hit {
     start: usize,
     end: usize,
     row: usize,
+    head: Option<Head>,
 }
 
 /// `[\d.,،؛:!?؟]`: a piece of a name never holds these.
@@ -1225,9 +1470,30 @@ fn inside<'f>(toks: &[Token], found: &'f [Found]) -> Vec<&'f Found> {
     found.iter().filter(|f| f.start < last.end && f.end > first.start).collect()
 }
 
+/// A word that one ear wrote where the other one has a name of the list, and that sounds like it: "duby" for Dubai, جونید for جنید.
+/// Not when it is a name or a word of its own.
+fn sounds_like(word: &str, name: &str, lang: &str) -> bool {
+    let (one, two) = (masks(&sound_list(word)), masks(&sound_list(name)));
+    if one.len().min(two.len()) < 2 || arabic_letters(word) != arabic_letters(name) || is_another(word, lang) {
+        return false;
+    }
+    let far = differences(&one, &two);
+    far == 0 || far == 1 && alike(&bare(word, lang), &bare(name, lang)) >= 0.6
+}
+
 /// Two names that were found, one by each ear: are they one name of the list?
 fn same_name(x: &Found, y: &Found) -> bool {
     share_id(x, y) && ((x.how == "same" && y.how == "same") || spelled_alike(&x.text, &y.text))
+}
+
+/// One ear has the name of the list, and the other one nearly: Junaid and "junate". Not when the second is a name or a word of its
+/// own (Amna and Anna, احمد and حمد), nor when it may be another name of the list.
+fn nearly_agree(x: &Found, y: &Found, lang: &str) -> bool {
+    let (sure, near) = if x.how == "same" { (x, y) } else { (y, x) };
+    let (one, two): (Vec<&str>, Vec<&str>) = (sure.text.split(is_space).collect(), near.text.split(is_space).collect());
+    // word by word, as only one of them may be another name: خالد المنصوري and خالد المنصور
+    let other = |word: &&str| !one.iter().any(|own| fold(own, lang) == fold(word, lang)) && is_another(word, lang);
+    sure.how == "same" && near.how != "same" && near.ids == sure.ids && arabic_letters(&sure.text) == arabic_letters(&near.text) && !two.iter().any(other)
 }
 
 fn share_id(x: &Found, y: &Found) -> bool {
@@ -1251,6 +1517,32 @@ struct Part<'f> {
 impl<'f> Part<'f> {
     fn name(f: &'f Found) -> Self {
         Part { text: f.text.clone(), name: Some(f), start: f.start }
+    }
+
+    fn word(text: String, start: usize) -> Self {
+        Part { text, name: None, start }
+    }
+
+    /// The same without what `other` has in front of its name: beside حمد of لحمد stands حمدان, and not لحمدان.
+    fn without_head(mut self, other: &Part, toks: &[Token], chars: &[char]) -> Self {
+        let Some((f, t)) = other.name.and_then(|f| Some((f, toks.iter().find(|t| t.start < f.start && f.start < t.end)?))) else {
+            return self;
+        };
+        let head: String = chars[t.start..f.start].iter().collect();
+        if let Some(rest) = self.text.strip_prefix(&head).filter(|rest| self.name.is_none() && rest.chars().count() >= 3) {
+            (self.text, self.start) = (rest.to_string(), self.start + head.chars().count());
+        }
+        self
+    }
+
+    /// Of these words the one that sounds like the name of the other ear, when that is surely the one of the list.
+    fn like(&self, other: &Part, toks: &[Token], lang: &str) -> Option<Self> {
+        let name = other.name.filter(|f| f.how == "same" && self.name.is_none())?;
+        if sounds_like(&self.text, &name.text, lang) {
+            return Some(Part::word(self.text.clone(), self.start));
+        }
+        let fits = |i: &usize| toks.len() > 1 && known_name(toks, *i, lang).is_none() && sounds_like(&toks[*i].text, &name.text, lang);
+        (0..toks.len()).find(fits).map(|i| Part::word(toks[i].text.clone(), toks[i].start))
     }
 
     /// The first of these names, or else all these words.
@@ -1297,7 +1589,7 @@ impl NameList {
                 // re.split(r"[\s\-]+", form), empty words dropped
                 let words: Vec<&str> = form.split(|c: char| is_space(c) || c == '-').filter(|w| !w.is_empty()).collect();
                 let (ar, person) = (arabic_letters(form), n.kind.as_deref() == Some("person"));
-                rows.push(Row::new(&n.id, form, ar, person));
+                rows.push(Row::new(&n.id, form, ar, n.kind.as_deref()));
                 places.push(None);
                 if person && words.len() > 1 {
                     // people say the first or the last name alone
@@ -1308,7 +1600,7 @@ impl NameList {
                             } else {
                                 w.to_string()
                             };
-                            rows.push(Row::new(&n.id, &alone, ar, person));
+                            rows.push(Row::new(&n.id, &alone, ar, n.kind.as_deref()));
                             places.push(Some((name_keys(&words[..k].join(" ")).len(), name_keys(form).len())));
                         }
                     }
@@ -1334,6 +1626,12 @@ impl NameList {
         NameList { rows, by_len }
     }
 
+    /// For a call without a list.
+    pub(crate) fn none() -> &'static NameList {
+        static NONE: OnceLock<NameList> = OnceLock::new();
+        NONE.get_or_init(|| NameList::new(&[]))
+    }
+
     /// Has the list this name in the letters of a language? Without one, a translation keeps the name as it was heard.
     pub fn has_form(&self, id: &str, lang: &str) -> bool {
         let arabic = match language(lang).split('-').next().unwrap_or_default() {
@@ -1347,8 +1645,12 @@ impl NameList {
 
     /// The forms a piece may be: they start with the same sound, as a misheard name nearly always does, and have one sound
     /// more or less, or as many. The first tests of `NameList._match`.
-    fn forms_like(&self, sounds: &[u64], ar: bool) -> impl Iterator<Item = (usize, &Row)> {
-        let first = sounds.first().copied().unwrap_or(0); // no sounds: no form
+    fn forms_like(&self, sounds: &[u64], ar: bool, ur: bool) -> impl Iterator<Item = (usize, &Row)> {
+        let mut first = sounds.first().copied().unwrap_or(0); // no sounds: no form
+        let jz = letters("jz");
+        if ur && first & jz != 0 {
+            first |= jz; // جینب for زینب
+        }
         let forms = &self.by_len[usize::from(ar)];
         let counts = sounds.len().saturating_sub(1)..forms.len().min(sounds.len() + 2);
         counts.flat_map(move |k| &forms[k]).filter(move |(_, sound)| sound & first != 0).map(move |&(r, _)| (r, &self.rows[r]))
@@ -1361,10 +1663,12 @@ impl NameList {
             return None;
         }
         // the table is asked only when the sounds are the same
-        let asked = || if d == 0 { one_name(piece.known(), &row.known) } else { None };
+        let asked = || if d == 0 { one_name(piece.known(), &row.known).or_else(|| row.one_thing(piece.known())) } else { None };
+        // every word is the same name in the table, whatever its letters sound like: the ح of صالح is no sound of Saleh
+        let listed = || one_name(piece.known(), &row.known).is_some_and(|same| same.all(&row.known));
         let as_many_words = || if d == 0 { piece.known().len() == row.known.len() } else { piece.spaces == row.spaces };
         if piece.ar != row.ar {
-            if !piece.may_be_name() {
+            if !piece.may_be_name() || piece.is_another_word() {
                 return None;
             }
             let same = |one: Words| {
@@ -1375,6 +1679,7 @@ impl NameList {
             let ends_with_vowel = |slots: &[Slot]| slots.last().is_some_and(|s| s.len > 0);
             let fit = match d {
                 0 if asked().is_some_and(same) => Fit::Same,
+                _ if listed() => Fit::Same,
                 0 if n >= 3 && as_many_words() && ends_with_vowel(piece.slots()) == ends_with_vowel(&row.slots) => Fit::Near,
                 1 if n >= 5 && as_many_words() => Fit::Near,
                 _ => return None,
@@ -1384,14 +1689,14 @@ impl NameList {
         // one, two = _bare(piece, lang), _bare(form, lang)
         let two = row.bare[ur].as_slice();
         if piece.ar {
-            if n <= 2 {
-                return (piece.text == row.form).then_some((Fit::Exact, 1.0)); // short names: علي (Ali) is not على (on)
-            }
-            // Arabic letters write the long vowels: سليم is not سلام
             let one = piece.bare();
-            if one == two {
+            if one == two && (n > 2 || piece.text == row.form || listed() && piece.is_written_so()) {
                 return Some((Fit::Exact, 1.0));
             }
+            if let Some(fit) = Self::in_other_letters(piece, row, d, ur) {
+                return Some((fit, alike(one, two)));
+            }
+            // Arabic letters write the long vowels: سليم is not سلام
             let x = if n >= 4 { alike(one, two) } else { 0.0 };
             return (x >= 0.85).then_some((Fit::Near, x));
         }
@@ -1431,6 +1736,23 @@ impl NameList {
         ((row.len >= 5 && x >= 0.9) || (as_name && (known || same_sounds()))).then_some((fit, x))
     }
 
+    /// The same name in letters that sound alike: تارک for طارق in Urdu. And a company or a place with other long vowels, گرین
+    /// باٹل for گرین بوتل, when it has enough other sounds; a person with other vowels is another one.
+    fn in_other_letters(piece: &Piece, row: &Row, d: usize, ur: usize) -> Option<Fit> {
+        if ur == 1 && urdu_names::is_everyday(piece.text) {
+            return None;
+        }
+        let sounds = ur == 1 && piece.key().is(&row.key);
+        // دوبائی for دبئی, عبدالرحمان for عبدالرحمن. With the same letters it is too short to say: على, "on", is not علي
+        let listed = || piece.bare() != row.bare[ur] && one_name(piece.known(), &row.known).is_some_and(|same| same.all(&row.known));
+        if !(sounds || row.thing && d == 0 && row.masks.len() >= 5 || listed()) || piece.ordinary() {
+            return None;
+        }
+        // زہیر is a name of its own and not ظہیر; نورا is نورہ
+        let own = ur == 1 && piece.spaces == 0 && urdu_names::is_own(piece.text) && !urdu_names::same_letters(piece.text, &row.form) && !listed();
+        Some(if own { Fit::Near } else { Fit::Same })
+    }
+
     /// Is this one word, in Arabic letters, surely a name of the list?
     pub(crate) fn is_name(&self, word: &str) -> bool {
         self.find(word, "ar").first().is_some_and(|f| f.how == "same" && f.start == 0 && f.end == word.chars().count())
@@ -1445,11 +1767,15 @@ impl NameList {
     pub fn search<'t>(&'t self, text: &'t str, lang: &'t str) -> Searched<'t> {
         let (lang, chars): (&str, Vec<char>) = (language(lang), text.chars().collect());
         let toks = tokens_of(&chars, lang);
-        let found = self.find_in(text, &chars, &toks, lang);
-        Searched { list: self, text, lang, chars, toks, found }
+        let (found, apart) = self.find_in(text, &chars, &toks, lang);
+        Searched { list: self, text, lang, chars, toks, found, apart }
     }
 
-    fn find_in(&self, text: &str, chars: &[char], toks: &[Token], lang: &str) -> Vec<Found> {
+    /// The names, and the places where a space is missing in front of one.
+    fn find_in(&self, text: &str, chars: &[char], toks: &[Token], lang: &str) -> (Vec<Found>, Vec<usize>) {
+        if self.rows.is_empty() {
+            return (Vec::new(), Vec::new());
+        }
         let mut at: Vec<usize> = text.char_indices().map(|(b, _)| b).collect(); // byte offset of each character
         at.push(text.len());
         let ur = usize::from(lang == "ur");
@@ -1459,7 +1785,7 @@ impl NameList {
         let words: Vec<_> = toks.iter().map(|t| words_of(&t.text)).collect();
         let (mut hits, mut sounds, mut masks): (Vec<Hit>, Vec<&str>, Vec<u64>) = (Vec::new(), Vec::new(), Vec::new());
         // one piece of the line, from one character up to another, against the list
-        let mut look = |start: usize, end: usize, sounds: &[&'static str], inside: bool| {
+        let mut look = |start: usize, end: usize, sounds: &[&'static str], inside: bool, head: Option<Head>| {
             let text = &text[at[start]..at[end]];
             masks.clear();
             masks.extend(sounds.iter().map(|s| letters(s)));
@@ -1475,39 +1801,47 @@ impl NameList {
                 slots: OnceCell::new(),
                 known: OnceCell::new(),
                 ordinary: OnceCell::new(),
+                key: OnceCell::new(),
             };
-            for (r, row) in self.forms_like(&masks, piece.ar) {
-                if let Some((fit, x)) = Self::matches(&piece, row, ur) {
+            for (r, row) in self.forms_like(&masks, piece.ar, ur == 1) {
+                // behind a short word only a name that is surely the one of the list, and "to the" only before one with an article
+                let counts = |fit: Fit| head.is_none_or(|head| fit >= Fit::Same && (head != Head::Article || row.form.starts_with("ال")));
+                if let Some((fit, x)) = Self::matches(&piece, row, ur).filter(|(fit, _)| counts(*fit)) {
                     let rank = (i64::from(fit < Fit::Same), -(row.words as i64), -py_round(x, 2));
-                    hits.push(Hit { rank, fit, start, end, row: r });
+                    hits.push(Hit { rank, fit, start, end, row: r, head });
                 }
             }
         };
         for k in 0..toks.len() {
             let inside = k > 0 && !toks[k].gap.contains(['.', '!', '?', ':', '\u{061f}', '\u{06d4}', '\n']);
-            sounds.clear();
-            for last in k..toks.len().min(k + 4) {
-                let (start, end) = (toks[k].start, toks[last].end);
-                let new = if last > k { toks[last - 1].end } else { start };
-                if chars[new..end].iter().any(|&c| stops_name(c)) {
-                    break;
+            let in_it = if lang == "ar" { heads(&toks[k].text) } else { Vec::new() };
+            for (at_letter, head) in std::iter::once((0, None)).chain(in_it.into_iter().map(|(at, head)| (at, Some(head)))) {
+                let first = if head.is_some() { words_of(&text[at[toks[k].start + at_letter]..at[toks[k].end]]) } else { Vec::new() };
+                sounds.clear();
+                for last in k..toks.len().min(k + 4) {
+                    let (start, end) = (toks[k].start + at_letter, toks[last].end);
+                    let new = if last > k { toks[last - 1].end } else { start };
+                    if chars[new..end].iter().any(|&c| stops_name(c)) {
+                        break;
+                    }
+                    // Khalid's: the name alone, and the whole word, for a name that is written with it (Barlow's)
+                    let own = possessive(&toks[last].text);
+                    if own > 0 {
+                        look(start, end - own, &sound_list(&text[at[start]..at[end - own]]), inside, head);
+                    }
+                    if last == k || toks[last].gap.contains(|c: char| c != '\'' && c != '\u{2019}') {
+                        let heard = if last == k && head.is_some() { &first } else { &words[last] };
+                        heard.iter().for_each(|(latin, w)| word_sounds(*latin, w, &mut sounds));
+                    } else {
+                        sounds = sound_list(&text[at[start]..at[end]]); // an apostrophe alone makes two words one
+                    }
+                    look(start, end, &sounds, inside, head);
                 }
-                // Khalid's: the name alone, and the whole word, for a name that is written with it (Barlow's)
-                let own = possessive(&toks[last].text);
-                if own > 0 {
-                    look(start, end - own, &sound_list(&text[at[start]..at[end - own]]), inside);
-                }
-                if last == k || toks[last].gap.contains(|c: char| c != '\'' && c != '\u{2019}') {
-                    words[last].iter().for_each(|(latin, w)| word_sounds(*latin, w, &mut sounds));
-                } else {
-                    sounds = sound_list(&text[at[start]..at[end]]); // an apostrophe alone makes two words one
-                }
-                look(start, end, &sounds, inside);
             }
         }
         // the best first; of equals the first in the line, the shorter one, the first of the list (Python's sort is stable)
         hits.sort_by(|x, y| rank_order(&x.rank, &y.rank).then((x.start, x.end, x.row).cmp(&(y.start, y.end, y.row))));
-        let mut out: Vec<Found> = Vec::new();
+        let (mut out, mut apart): (Vec<Found>, Vec<usize>) = (Vec::new(), Vec::new());
         for h in &hits {
             if out.iter().any(|f| h.start < f.end && h.end > f.start) {
                 continue;
@@ -1531,9 +1865,10 @@ impl NameList {
             let how = if best >= Fit::Same && ids.len() == 1 { "same" } else { "near" };
             let found = text[at[h.start]..at[h.end]].to_string();
             out.push(Found { ids, text: found, start: h.start, end: h.end, how });
+            apart.extend((h.head == Some(Head::Word)).then_some(h.start));
         }
         out.sort_by_key(|f| f.start);
-        out
+        (out, apart)
     }
 
     /// Only for the line on the screen: a name with the same sounds and vowels gets the spelling of the list, in the same
@@ -1555,21 +1890,27 @@ impl NameList {
         let ur = usize::from(lang == "ur");
         let (f_ar, f_masks, f_slots) = (arabic_letters(&f.text), masks(&sound_list(&f.text)), slots(&f.text));
         let (f_bare, f_known) = (bare(&f.text, lang), known_words(&f.text));
-        let mut best: Option<(&Row, f64)> = None;
-        for r in self.rows.iter().filter(|r| r.id == f.ids[0] && r.ar == f_ar && differences(&r.masks, &f_masks) == 0) {
+        let f_key = (f_ar && ur == 1).then(|| urdu_names::Keys::of(&f.text));
+        let mut best: Option<(&Row, (bool, f64))> = None;
+        let sounds = |r: &Row| differences(&r.masks, &f_masks) == 0 || r.bare[ur] == f_bare || f_key.as_ref().is_some_and(|key| key.is(&r.key)) || (f_ar && one_name(&f_known, &r.known).is_some_and(|same| same.all(&r.known)));
+        for r in self.rows.iter().filter(|r| r.id == f.ids[0] && r.ar == f_ar && sounds(r)) {
             if r.form == f.text {
                 return None;
             }
             let same = one_name(&f_known, &r.known);
             if f_ar || same.is_some_and(|same| vowels_fit(&f_slots, &r.slots, Weak::Strict, r.person, same)) {
-                // max(forms, key=_alike(o, f.text)): the first of the best
-                let x = alike(&r.bare[ur], &f_bare);
+                // max(forms, key=_alike(o, f.text)): the first of the best. The letters of the line's language come first
+                let x = (letters_of(&r.form, lang), alike(&r.bare[ur], &f_bare));
                 if best.is_none_or(|(_, y)| x > y) {
                     best = Some((r, x));
                 }
             }
         }
-        best.map(|(r, _)| r).filter(|r| !r.has_ar || r.bare[ur] != f_bare)
+        // the same letters: only a hamza (امنة) or a space (بلولانترن) was left out, and the list writes the letters of this language
+        let joined = |text: &str| fold(text, lang).replace(' ', "");
+        let hamzas = |text: &str| text.chars().filter(|c| "أإآؤئء".contains(*c)).count();
+        let left_out = |r: &Row| letters_of(&r.form, lang) && joined(&r.form) == joined(&f.text) && hamzas(&r.form) >= hamzas(&f.text);
+        best.map(|(r, _)| r).filter(|r| !r.has_ar || r.bare[ur] != f_bare || left_out(r))
     }
 
     /// Doubts about names: the two ears differ, and at least one of them heard something from the list. Two names of the list
@@ -1588,6 +1929,8 @@ pub struct Searched<'t> {
     chars: Vec<char>,
     toks: Vec<Token>,
     found: Vec<Found>,
+    /// Where a name starts that an engine wrote into the word before it: معديفيد is مع ديفيد.
+    apart: Vec<usize>,
 }
 
 impl Searched<'_> {
@@ -1601,14 +1944,27 @@ impl Searched<'_> {
         let mut out = Written { text: String::with_capacity(self.text.len()), changes: Vec::new() };
         let (mut from, mut len) = (0, 0); // the old text is copied up to `from`; the new one has `len` characters
         for f in &self.found {
-            let Some(row) = self.list.other_spelling(f, self.lang) else {
+            let (row, apart) = (self.list.other_spelling(f, self.lang), self.apart.contains(&f.start));
+            if row.is_none() && !apart {
                 continue;
-            };
+            }
             out.text.extend(&self.chars[from..f.start]);
-            out.text.push_str(&row.form);
-            let start = len + f.start - from;
-            (from, len) = (f.end, start + row.len);
-            out.changes.push(Change { from: (f.start, f.end), to: (start, len) });
+            let mut start = len + f.start - from;
+            if apart {
+                out.text.push(' ');
+                out.changes.push(Change { from: (f.start, f.start), to: (start, start + 1) });
+                start += 1;
+            }
+            (from, len) = (f.start, start);
+            if let Some(row) = row {
+                if self.lang == "ur" && row.has_ar {
+                    out.text.extend(row.form.chars().map(urdu_letter));
+                } else {
+                    out.text.push_str(&row.form);
+                }
+                (from, len) = (f.end, start + row.len);
+                out.changes.push(Change { from: (f.start, f.end), to: (start, len) });
+            }
         }
         out.text.extend(&self.chars[from..]);
         out
@@ -1616,28 +1972,53 @@ impl Searched<'_> {
 
     /// As [`NameList::compare`]; this line is ear 1's.
     pub fn compare(&self, ear2: &Searched) -> Vec<Doubt> {
+        self.differences(ear2).into_iter().map(|(doubt, _)| doubt).collect()
+    }
+
+    /// The doubts, each with whether a quiet check is enough: one ear has the name of the list and the other one nearly, and
+    /// nothing says that it is another name.
+    pub(crate) fn differences(&self, ear2: &Searched) -> Vec<(Doubt, bool)> {
         let (a, b) = (&self.toks, &ear2.toks);
         let words_a: Vec<&str> = a.iter().map(|t| t.word.as_str()).collect();
         let words_b: Vec<&str> = b.iter().map(|t| t.word.as_str()).collect();
         let (mut out, mut told) = (Vec::new(), Vec::new());
-        let mut doubt = |one: Part, two: Part| {
+        let mut doubt = |one: Part, two: Part, quiet: bool| {
             let names = (one.name.map(|f| f.start), two.name.map(|f| f.start));
-            if told.contains(&names) {
-                return; // a name of several words that differs in two of them
+            if names != (None, None) {
+                if told.contains(&names) {
+                    return; // a name of several words that differs in two of them
+                }
+                told.push(names);
             }
-            told.push(names);
-            out.push(Doubt::new("name", one.fact(), two.fact()));
+            let quiet = quiet || one.name.zip(two.name).is_some_and(|(x, y)| nearly_agree(x, y, self.lang));
+            out.push((Doubt::new("name", one.fact(), two.fact()), quiet));
         };
         for (tag, i1, i2, j1, j2) in SequenceMatcher::new(&words_a, &words_b).get_opcodes() {
             if tag == "equal" {
                 continue;
             }
             let (one, two) = (inside(&a[i1..i2], &self.found), inside(&b[j1..j2], &ear2.found));
+            if one.is_empty() && two.is_empty() {
+                // no name of the list: two names that everybody knows are two people all the same
+                let known = |toks: &[Token], r: Range<usize>| r.filter_map(|i| known_name(toks, i, self.lang)).collect::<Vec<_>>();
+                let (one, two) = (known(a, i1..i2), known(b, j1..j2));
+                let pairs = one.into_iter().zip(two.iter().cloned()).filter(|_| i2 - i1 == j2 - j1 || two.len() == 1);
+                for ((x, at_x), (y, at_y)) in pairs.filter(|((x, _), (y, _))| two_people(x, y, self.lang)) {
+                    doubt(Part::word(x, at_x), Part::word(y, at_y), false);
+                }
+                continue;
+            }
             if one.is_empty() || two.is_empty() {
                 // at most one ear has a name here, and the other one other words
                 let (x, y) = (Part::first_of(&one, &a[i1..i2], &self.chars), Part::first_of(&two, &b[j1..j2], &ear2.chars));
+                let (x, y) = (x.without_head(&y, b, &ear2.chars), y);
+                let y = y.without_head(&x, a, &self.chars);
                 if x.name.or(y.name).is_some() && !spelled_alike(&x.text, &y.text) {
-                    doubt(x, y);
+                    match (x.like(&y, &a[i1..i2], self.lang), y.like(&x, &b[j1..j2], self.lang)) {
+                        (Some(like), _) => doubt(like, y, true),
+                        (_, Some(like)) => doubt(x, like, true),
+                        _ => doubt(x, y, false),
+                    }
                 }
                 continue;
             }
@@ -1649,10 +2030,10 @@ impl Searched<'_> {
                     let x = one.get(p + k).filter(|_| k < to_p);
                     let y = two.get(q + k).filter(|_| k < to_q);
                     match (x, y) {
-                        (Some(x), Some(y)) => doubt(Part::name(x), Part::name(y)),
+                        (Some(x), Some(y)) => doubt(Part::name(x), Part::name(y), false),
                         // the first name and the last name of one person are no other name
-                        (Some(x), None) if !two.iter().any(|y| share_id(x, y)) => doubt(Part::name(x), Part::default()),
-                        (None, Some(y)) if !one.iter().any(|x| share_id(x, y)) => doubt(Part::default(), Part::name(y)),
+                        (Some(x), None) if !two.iter().any(|y| share_id(x, y)) => doubt(Part::name(x), Part::default(), false),
+                        (None, Some(y)) if !one.iter().any(|x| share_id(x, y)) => doubt(Part::default(), Part::name(y), false),
                         _ => {}
                     }
                 }

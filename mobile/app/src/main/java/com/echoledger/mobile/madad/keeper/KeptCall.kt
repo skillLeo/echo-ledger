@@ -36,7 +36,9 @@ internal class Recorded(
     /** Who the call is with, once that is known. */
     val with: String?,
     /** `on`, `paused` or `off`: what this recording can give the checks. */
-    val checks: String = "on"
+    val checks: String = "on",
+    /** [speaks] was picked for this call, not only set for all recordings: other languages are not listened for. */
+    val picked: Boolean = false
 )
 
 /** A screen that follows the call. It is called on the call's thread and must not keep it. */
@@ -158,7 +160,7 @@ internal class KeptCall(
     /** A result of the relay for [call]. One for a record that is gone is for nobody. */
     fun result(call: String, result: String) = orders.put(FromRelay(call, result))
 
-    /** The relay is `on`, `away`, or back without this call (`new`). */
+    /** The relay is `on`, `away`, back without this call (`new`), or has no checks left for it (`used_up`). */
     fun relayIs(call: String, now: String) = orders.put(RelayIs(call, now))
 
     /** Something about the recording changed: a pause, captions, who the call is with. */
@@ -274,7 +276,7 @@ internal class KeptCall(
     }
 
     private fun relayIs(now: String) {
-        away = now == "away"
+        away = now == "away" || now == "used_up"
         give { record.app(it, """{"in":"relay","data":"$now"}""") }
     }
 
@@ -464,7 +466,9 @@ internal class KeptCall(
         /** The version of docs/MADAD_CONTRACT.md the messages follow. */
         private const val CONTRACT = "1.3.0"
         private const val AWAY = """{"in":"relay","data":"away"}"""
-        private val FROM_OTHERS = setOf("level", "file_id", "pack")
+
+        /** What the checks have of the file is said anew on the connection of the new record. */
+        private val FROM_OTHERS = setOf("level", "file_id")
 
         /** How often the record of one recording begins again with words. */
         const val BEGINNINGS = 3

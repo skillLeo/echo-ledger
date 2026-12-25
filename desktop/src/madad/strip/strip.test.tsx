@@ -7,10 +7,10 @@ import { FrameView } from "../frame";
 import { PRIVACY, type PrivacyKind } from "../frame/privacy";
 import type { AgreedItem, CallState, CheckCard, Fact, FinishedLine, Say } from "../store/events";
 import type { CallView } from "../store/lineStore";
-import { word, type WindowLang } from "../words";
+import { word, type WindowLang, type WordKey } from "../words";
 import { NOTHING_MS, PRESS_AGAIN_MS } from "./actions";
 import { ASK_LETTERS, CallStrip, NO_ACTIONS, stripOpen, type CallStripProps, type StripActions } from "./index";
-import { answersOf, cardFor } from "./shown";
+import { answersOf, cardFor, whyNoAsk } from "./shown";
 
 const SAMPLES = join(dirname(fileURLToPath(import.meta.url)), "../../../../docs/madad-samples");
 const sample = (name: string) => JSON.parse(readFileSync(join(SAMPLES, `${name}.json`), "utf8")).data;
@@ -95,16 +95,46 @@ describe("a rule of the user", () => {
 });
 
 describe("while no card is open", () => {
-  const good = () => screen.queryByText(word("L.okQuiet", "en")) !== null;
+  const CASES: [Partial<CallState> | null, WordKey][] = [
+    [{}, "L.okQuiet"],
+    [{ looks: "on" }, "L.okQuiet"],
+    // Nobody writes a sentence, and the lines are looked at as before.
+    [{ sentences: "off" }, "L.okQuiet"],
+    [{ sentences: "off", sentences_why: "used_up" }, "L.okQuiet"],
+    [null, "strip.emptyCheck"],
+    [{ checks: "paused" }, "strip.noChecks"],
+    [{ checks: "off", pack: undefined, looks: "off" }, "strip.noChecks"],
+    [{ file_id: undefined, pack: undefined }, "strip.noFile"],
+    [{ pack: undefined }, "strip.fileNotRead"],
+    [{ pack: { state: "none" } }, "strip.fileNotRead"],
+    [{ pack: { state: "reading", read: 3, of: 10 } }, "strip.fileNotRead"],
+    [{ looks: "off" }, "strip.notAll"],
+    [{ looks: "off", pack: undefined }, "strip.fileNotRead"],
+  ];
+  const calm = [...new Set(CASES.map(([, key]) => key))];
 
-  it("says that nothing is wrong only when the file is read and the checks run", () => {
-    const says = (change: Partial<CallState> | null) => {
-      draw({ call: { state: change ? { ...state, ...change } : undefined } });
-      const is = [good(), text().includes(word("strip.emptyCheck", "en")), text().includes(word("strip.noChecks", "en"))];
-      cleanup();
-      return is.indexOf(true);
-    };
-    expect([says({}), says(null), says({ pack: undefined }), says({ pack: { state: "reading", read: 3, of: 10 } }), says({ checks: "paused" }), says({ checks: "off" })]).toEqual([0, 1, 1, 1, 2, 2]);
+  it("says that nothing is wrong only when all of it is checked, and else what is not", () => {
+    for (const lang of LANGS) {
+      for (const [change, key] of CASES) {
+        draw({ lang, call: { state: change ? { ...state, ...change } : undefined } });
+        expect(calm.filter((other) => text().includes(word(other, lang))), `${lang} ${JSON.stringify(change)}`).toEqual([key]);
+        cleanup();
+      }
+    }
+  });
+
+  it("says the same in a low window, where the tick is the sign for it", () => {
+    for (const lang of LANGS) {
+      for (const [change, key] of CASES) {
+        draw({ lang, as: "row", call: { state: change ? { ...state, ...change } : undefined } });
+        const line = document.querySelector(".mds-row .mds-line")!;
+        const isGood = key === "L.okQuiet";
+        expect([line.hasAttribute("data-good"), line.textContent], `${lang} ${JSON.stringify(change)}`).toEqual([isGood, word(isGood ? key : "switch.check", lang)]);
+        fireEvent.click(document.querySelector(".mds-row button")!);
+        expect(document.querySelector(".mds-over")!.textContent).toContain(word(key, lang));
+        cleanup();
+      }
+    }
   });
 
   it("shows the deal so far: what both agreed, what one side said, and what nobody said yet", () => {
@@ -406,6 +436,23 @@ it("keeps the keyboard at its place when the card under it goes, and leaves it a
 });
 
 describe("a question of the user", () => {
+  it("says why nobody can be asked now, and what is used up is never only for now", () => {
+    const why: [Partial<CallState> | null, WordKey][] = [
+      [null, "L.needCall"],
+      [{ state: "after", checks: "paused", checks_why: "used_up" }, "L.needCall"],
+      [{ state: "paused", checks: "paused", checks_why: "used_up" }, "window.pausedStrip"],
+      [{ checks: "paused", checks_why: "used_up" }, "strip.checksUsedUp"],
+      [{ checks: "paused", checks_why: "used_up", sentences: "off", sentences_why: "used_up" }, "strip.checksUsedUp"],
+      [{ sentences: "off", sentences_why: "used_up" }, "strip.usedUp"],
+      [{ checks: "paused" }, "strip.noChecks"],
+      [{ sentences: "off" }, "strip.noAnswers"],
+      [{}, "strip.firstWords"],
+    ];
+    expect(why.map(([change]) => whyNoAsk(change ? { ...state, ...change } : undefined))).toEqual(why.map(([, key]) => key));
+    draw({ call: { state: { ...state, checks: "paused", checks_why: "used_up" } } });
+    expect(text()).not.toContain(word("strip.noChecks", "en"));
+  });
+
   const field = () => screen.getByRole<HTMLInputElement>("textbox", { name: "Write in Arabic, get polite English" });
 
   it("goes out whole, or empty for any good answer", () => {
@@ -464,6 +511,63 @@ describe("in a low window", () => {
     now({ state });
     now({ state });
     expect(within(dialog()!).getByRole("textbox")).toBeTruthy();
+  });
+});
+
+describe("when the checks of the call are used up", () => {
+  const used: CallState = { ...state, checks: "paused", checks_why: "used_up" };
+  const WORDS = { en: "Checks are used up for this call. The captions go on.", ar: "نفدت التنبيهات لهذه المكالمة. الترجمة مستمرة.", ur: "اس کال کی تنبیہات ختم ہو گئی ہیں۔ ترجمہ جاری ہے۔" };
+  const place = () => document.querySelector(".mds-place--check, .mds-over")!;
+
+  it("says it calmly in the person's language, and never that they are off only for now", () => {
+    for (const lang of LANGS) {
+      for (const as of ["cards", "row", "stack"] as const) {
+        draw({ lang, as, actions: all(), call: { state: used } });
+        if (as === "row") fireEvent.click(button(word("switch.check", lang)));
+        expect(place().textContent, `${lang} ${as}`).toContain(WORDS[lang]);
+        expect(document.body.textContent, `${lang} ${as}`).not.toContain(word("strip.noChecks", lang));
+        expect(document.body.textContent, `${lang} ${as}`).not.toContain(word("L.okQuiet", lang));
+        // Nothing to press, no alarm, and nothing to buy.
+        expect(place().querySelectorAll("section input, section button, [role=alert], a, [data-tone]").length, `${lang} ${as}`).toBe(0);
+        cleanup();
+      }
+    }
+  });
+
+  it("is told to a screen reader once, also while a card still stands there", () => {
+    const { rerender } = draw({ call: { state, card: cardOf(1) } });
+    const told = () => screen.getAllByRole("status").map((el) => el.textContent).filter((text) => text?.includes("used up"));
+    expect(told()).toEqual([]);
+    rerender(strip({ call: { state: used, card: cardOf(1) } }));
+    const said = word("strip.checksUsedUp", "en");
+    expect(told()).toEqual([said]);
+    const [node] = screen.getAllByRole("status").filter((el) => el.textContent === said);
+    for (const change of [{ wall: "2026-12-25T11:12:00+03:00" }, { captions: "reconnecting" }, { state: "paused" }] as Partial<CallState>[]) {
+      rerender(strip({ call: { state: { ...used, ...change } } }));
+      expect(told()).toEqual([said]);
+    }
+    expect(node.isConnected).toBe(true);
+    // A ticket that brings more ends it.
+    rerender(strip({ call: { state } }));
+    expect(told()).toEqual([]);
+    expect(text()).toContain(word("L.okQuiet", "en"));
+  });
+
+  it("says only what is true: that captions go on while they do, another pause as before, and nothing once the call is over", () => {
+    const says = (change: Partial<CallState>) => { draw({ call: { state: { ...used, ...change } } }); const is = [text().includes("used up"), text().includes("The captions go on"), text().includes("off right now")]; cleanup(); return is; };
+    expect([says({}), says({ captions: "reconnecting" }), says({ captions: "off" }), says({ state: "paused" })]).toEqual([[true, true, false], [true, true, false], [true, false, false], [true, false, false]]);
+    expect([says({ checks_why: undefined }), says({ checks: "off", checks_why: undefined })]).toEqual([[false, true, true], [false, true, true]]);
+    expect([says({ state: "after" }), says({ state: "ended" })]).toEqual([[false, false, false], [false, false, false]]);
+    // With "Captions only" nobody waits for a check.
+    expect(says({ level: "captions" })).toEqual([false, false, false]);
+  });
+
+  it("stands beside answers that are used up, each in its own place", () => {
+    draw({ actions: all(), call: { state: { ...used, sentences: "off", sentences_why: "used_up" } } });
+    const [check, answers] = [".mds-place--check", ".mds-place--say"].map((one) => document.querySelector(one)!.textContent);
+    expect(check).toContain("Checks are used up for this call. The captions go on.");
+    // "Captions and checks go on" would be wrong here.
+    expect(answers).toBe(word("L.whatT", "en") + "Suggested answers are used up for this call.");
   });
 });
 

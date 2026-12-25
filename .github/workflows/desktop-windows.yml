@@ -92,11 +92,82 @@ jobs:
             echo "run=true" >> "$GITHUB_OUTPUT"
           fi
 
+  # The front end's tests in their three modes, on a machine of their own beside the build. Inside it they took the first 24
+  # to 30 minutes, and what the core's tests say was known only after them. The build does not wait for them, a release does.
+  front:
+    name: Front end, ${{ matrix.label }}
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
+    runs-on: ${{ matrix.runner }}
+    # Each mode takes 8 to 10 minutes. Each one runs, whatever the one before it found.
+    timeout-minutes: 45
+    env:
+      # From no cache on a v* tag, as the build (SN-06).
+      RELEASE_TAG: ${{ startsWith(github.ref, 'refs/tags/v') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # The chips the build job builds for.
+        include: >-
+          ${{ fromJSON(format('[{0}{1}]',
+          '{"target":"x86_64-pc-windows-msvc","runner":"windows-latest","label":"Windows x64","arch":"x64","artifact":"EchoLedger-windows-x64"}',
+          (!startsWith(github.ref, 'refs/tags/') && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/v1.1'))
+          && ',{"target":"aarch64-pc-windows-msvc","runner":"windows-11-arm","label":"Windows Arm64","arch":"arm64","artifact":"EchoLedger-windows-arm64"}' || '')) }}
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          # The job token stays out of .git/config: nothing here pushes, and the build runs npm and build scripts.
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: lts/*
+          cache: ${{ env.RELEASE_TAG != 'true' && 'npm' || '' }}
+          cache-dependency-path: desktop/package-lock.json
+
+      - run: npm ci
+
+      # In UTC, as the build's tests (below).
+      - name: The time zone of the tests
+        shell: pwsh
+        run: |
+          tzutil /s "UTC"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      # PowerShell (the default shell here) goes on after a command that fails and the step takes the last one's exit
+      # code: each command's is checked, both run, and the step fails if either failed.
+      - name: Front end tests and types
+        shell: pwsh
+        run: |
+          $failed = $false
+          npx vitest run --maxWorkers=2 --testTimeout=30000
+          if ($LASTEXITCODE -ne 0) { $failed = $true }
+          npx tsc --noEmit
+          if ($LASTEXITCODE -ne 0) { $failed = $true }
+          if ($failed) { exit 1 }
+
+      # The same tests with every Call Assistant flag (ca_*) on in every window, as the owner turns them on together
+      # (npm run test:ca-flags-on, vitest.ca-flags-on.config.ts): a screen that breaks only with the others on fails here.
+      - name: Front end tests with every Call Assistant flag on
+        if: ${{ !cancelled() }}
+        run: npx vitest run --config vitest.ca-flags-on.config.ts --maxWorkers=2 --testTimeout=30000
+
+      # And with exactly the launch's Call Assistant flags, the mix that ships (npm run test:launch-flags,
+      # src/v2/caFlagsSwitch.ts LAUNCH_CA_FLAGS).
+      - name: Front end tests with the launch's Call Assistant flags
+        if: ${{ !cancelled() }}
+        run: npx vitest run --config vitest.launch-flags.config.ts --maxWorkers=2 --testTimeout=30000
+
   build:
     name: ${{ matrix.label }}
     needs: changes
     if: needs.changes.outputs.run == 'true'
     runs-on: ${{ matrix.runner }}
+    # A build takes 40 to 70 minutes; without a limit one that hangs keeps the machine for six hours.
+    timeout-minutes: 150
     env:
       # Secrets cannot be read in a step's `if`: only whether they are set is passed on.
       HAS_WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE != '' && secrets.WINDOWS_CERTIFICATE_PASSWORD != '' }}
@@ -178,31 +249,10 @@ jobs:
             $llvm >> $env:GITHUB_PATH
           }
 
-      # PowerShell (the default shell here) goes on after a command that fails and the step takes the last one's exit
-      # code: each command's is checked, both run, and the step fails if either failed.
-      - name: Front end tests and types
-        shell: pwsh
-        run: |
-          $failed = $false
-          npx vitest run --maxWorkers=2 --testTimeout=30000
-          if ($LASTEXITCODE -ne 0) { $failed = $true }
-          npx tsc --noEmit
-          if ($LASTEXITCODE -ne 0) { $failed = $true }
-          if ($failed) { exit 1 }
-
-      # The same tests with every Call Assistant flag (ca_*) on in every window, as the owner turns them on together
-      # (npm run test:ca-flags-on, vitest.ca-flags-on.config.ts): a screen that breaks only with the others on fails here.
-      - name: Front end tests with every Call Assistant flag on
-        run: npx vitest run --config vitest.ca-flags-on.config.ts --maxWorkers=2 --testTimeout=30000
-
-      # And with exactly the launch's Call Assistant flags, the mix that ships (npm run test:launch-flags,
-      # src/v2/caFlagsSwitch.ts LAUNCH_CA_FLAGS).
-      - name: Front end tests with the launch's Call Assistant flags
-        run: npx vitest run --config vitest.launch-flags.config.ts --maxWorkers=2 --testTimeout=30000
-
       # The Windows-only code is compiled and checked only here (and on a Windows laptop). As above: a failing test is
       # never hidden by a clean clippy.
       - name: Rust tests and clippy (Windows code)
+        timeout-minutes: 45
         working-directory: desktop/src-tauri
         shell: pwsh
         run: |
@@ -225,6 +275,13 @@ jobs:
           cargo clippy --all-targets -- -D warnings
           if ($LASTEXITCODE -ne 0) { $failed = $true }
           if ($failed) { exit 1 }
+
+      # The test ran above. Here it says its numbers: from the microphone to the engine and back, without the engine.
+      - name: How long ear 1 needs
+        if: contains(github.ref_name, 'madad')
+        working-directory: desktop/src-tauri
+        shell: pwsh
+        run: cargo test --test caption_latency -- --nocapture --exact the_first_grey_word_of_a_call_on_soniox_waits_for_the_engine_and_for_nothing_else
 
       # Authenticode: the certificate (a base64 .pfx) goes into this runner's user store for the build only, and the
       # Tauri bundler signs the app, the installer and the uninstaller with signtool by its thumbprint. Main, v1.1 and
@@ -445,6 +502,16 @@ jobs:
         shell: pwsh
         run: ./desktop/scripts/smoke-windows.ps1 -Exe $env:INSTALLED_EXE -More '--call-window'
 
+      # Red when a word needs more than 50 ms from ear 1 to the screen, for 95 of 100. 3000 lines are a call of three hours.
+      # Only EchoLedger Test has the made-up call.
+      - name: How long a word needs to the screen, in a new call and after three hours
+        if: startsWith(github.ref, 'refs/heads/ci/madad-')
+        shell: pwsh
+        run: |
+          foreach ($lines in 1, 3000) {
+            ./desktop/scripts/smoke-windows.ps1 -Exe $env:INSTALLED_EXE -Limit 300 -More "--call-window --stands 60 --words $lines"
+          }
+
       # Only this check may fail on the Windows 11 Arm runner without failing the run: on that image another process's
       # window (Windows.UI.Core.CoreWindow, the runner image's own; see the check's diagnostic output) covers the test
       # window, so the check there measures that window, not EchoLedger's. Server 2022 and 2025 must pass it, and the
@@ -563,7 +630,7 @@ jobs:
   # can write to the repository.
   release:
     name: Attach the installer to the release
-    needs: [build, smoke]
+    needs: [front, build, smoke]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:

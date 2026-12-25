@@ -26,11 +26,11 @@ function fakeApp(body: string): { app: string; home: string } {
 }
 
 /** As CI runs it (GITHUB_ACTIONS=true: CI checks the signature in its own step, and branch builds are ad hoc). */
-function run(app: string, home: string, limit: string, ci = true) {
+function run(app: string, home: string, limit: string, ci = true, more?: string) {
   const env: NodeJS.ProcessEnv = { ...process.env, HOME: home };
   if (ci) env.GITHUB_ACTIONS = "true";
   else delete env.GITHUB_ACTIONS;
-  return spawnSync("sh", [script, app, limit], { env, encoding: "utf8" });
+  return spawnSync("sh", [script, app, limit, ...(more ? [more] : [])], { env, encoding: "utf8" });
 }
 
 afterEach(() => {
@@ -55,6 +55,12 @@ describe.runIf(process.platform === "darwin")("smoke-mac.sh", () => {
     expect(result.stdout).toContain("microphone");
     expect(result.status).toBe(1);
     expect(existsSync(join(home, "started"))).toBe(false);
+  }, 30_000);
+
+  it("hands the app each word of what is asked besides", () => {
+    const { app, home } = fakeApp(`[ "$#" = 6 ] && [ "$2 $3 $4 $5 $6" = "--call-window --stands 60 --words 1" ] || exit 9\necho "[echoledger] smoke test: ok" >&2`);
+    expect(run(app, home, "20", true, "--call-window --stands 60 --words 1").status).toBe(0);
+    expect(run(app, home, "20").status).toBe(1);
   }, 30_000);
 
   it("fails a non-zero exit", () => {
@@ -272,15 +278,23 @@ describe("the workflows run the smoke test", () => {
     const shareCheck = steps.find((step) => step.startsWith("name: Share Check"));
     expect(shareCheck).toContain("continue-on-error: ${{ matrix.allow_failure }}");
     expect(windows.match(/continue-on-error/g)).toHaveLength(1);
-    // Twice as it is, and in between, on the call window's own branches, once more with that window (its Mac step the same).
+    // Twice as it is, and in between, on the call window's own branches, twice more with that window: what it bears, and, in the
+    // app that has a made-up call, how long a word needs (its Mac steps the same).
     const smokes = steps.filter((step) => step.includes("smoke-windows.ps1"));
     const callWindow = "name: The call window, opened, closed and its page killed while a call is recorded";
-    expect(smokes.map((step) => step.split("\n")[0])).toEqual(["name: Run the smoke test", callWindow, "name: Run it again as a person would on their own PC, without the runner's folder"]);
-    for (const step of [smokes[1], workflow("desktop-mac.yml").split("\n      - ").find((s) => s.startsWith(callWindow))!]) {
+    const wordsNeed = "name: How long a word needs to the screen, in a new call and after three hours";
+    expect(smokes.map((step) => step.split("\n")[0])).toEqual(["name: Run the smoke test", callWindow, wordsNeed, "name: Run it again as a person would on their own PC, without the runner's folder"]);
+    const onMac = (name: string) => workflow("desktop-mac.yml").split("\n      - ").find((s) => s.startsWith(name))!;
+    for (const step of [smokes[1], onMac(callWindow)]) {
       expect(step).toContain("\n        if: contains(github.ref_name, 'madad')\n");
-      expect(step).toContain("--call-window");
+      expect(step).toMatch(/--call-window'?\n/);
     }
-    expect(smokes.filter((step) => step.includes("--call-window"))).toHaveLength(1);
+    for (const step of [smokes[2], onMac(wordsNeed)]) {
+      expect(step).toContain("\n        if: startsWith(github.ref, 'refs/heads/ci/madad-')\n");
+      expect(step).toContain('"--call-window --stands 60 --words $lines"');
+      expect(step).toMatch(/lines in 1,? 3000/);
+    }
+    expect(smokes.filter((step) => step.includes("--call-window"))).toHaveLength(2);
     for (const ref of ["refs/heads/fix-native/some-fix", "refs/heads/v1.1"]) {
       for (const leg of macMatrix(windows, "smoke", { event_name: "push", ref })) {
         expect(leg.allow_failure, `${ref}: ${leg.label}`).toBe(leg.runner === "windows-11-arm");
@@ -301,7 +315,7 @@ describe("the workflows run the smoke test", () => {
     // Never on a tag, pushed or run by hand: the release needs every build and smoke leg, and Arm64 is not released,
     // so a failing Arm64 leg can never hold up the x64 installer.
     for (const event of ["push", "workflow_dispatch"]) expect(legs(event, "refs/tags/v2.3.0"), event).toEqual([[x64], [x64, x64, x64]]);
-    expect(windows.slice(windows.indexOf("\n  release:"))).toContain("needs: [build, smoke]");
+    expect(windows.slice(windows.indexOf("\n  release:"))).toContain("needs: [front, build, smoke]");
     // Each leg is built natively on its own chip (its toolchain, its cache), and the app's PE header is checked.
     const build = macMatrix(windows, "build", { event_name: "push", ref: "refs/heads/v1.1" });
     expect(build.map((leg) => [leg.target, leg.runner, leg.arch])).toEqual([
@@ -318,9 +332,13 @@ describe("the workflows run the smoke test", () => {
     const runner = windows.split("\n      - ").find((step) => step.startsWith("name: What this runner is")) ?? "";
     expect(runner).toContain('throw "Rust here is not built for $env:TARGET."');
     expect(runner).toContain("$llvm >> $env:GITHUB_PATH");
-    // Each leg tests in UTC, whatever the image's own zone (the Arm image's is behind it).
-    expect(runner).toContain('tzutil /s "UTC"\n          if ($LASTEXITCODE -ne 0) { exit 1 }');
-    expect(windows.indexOf("name: What this runner is")).toBeLessThan(windows.indexOf("name: Front end tests and types"));
+    // Each leg tests in UTC, whatever the image's own zone (the Arm image's is behind it): set first in both jobs that test.
+    const utc = 'tzutil /s "UTC"\n          if ($LASTEXITCODE -ne 0) { exit 1 }';
+    expect(runner).toContain(utc);
+    expect(windows.indexOf("name: What this runner is")).toBeLessThan(windows.indexOf("name: Rust tests and clippy (Windows code)"));
+    const front = windows.slice(windows.indexOf("\n  front:"), windows.indexOf("\n  build:"));
+    expect(front).toContain(utc);
+    expect(front.indexOf(utc)).toBeLessThan(front.indexOf("name: Front end tests and types"));
     // Kept as an artifact, not released yet: the server has no windows-aarch64 package (desktop/RELEASE.md).
     const release = windows.slice(windows.indexOf("\n  release:"));
     expect(release).not.toContain("arm64");
@@ -355,9 +373,9 @@ describe("the workflows run the smoke test", () => {
       }
       expect(body, name).toContain("if ($failed) { exit 1 }");
     }
-    // Every other step of the build that runs more than one native command checks each, or runs in bash (which stops at
-    // the first failure): none relies on PowerShell's default.
-    const build = windows.slice(windows.indexOf("\n  build:"), windows.indexOf("\n  smoke:"));
+    // Every other step of the front end's tests and the build that runs more than one native command checks each, or runs in bash
+    // (which stops at the first failure): none relies on PowerShell's default.
+    const build = windows.slice(windows.indexOf("\n  front:"), windows.indexOf("\n  smoke:"));
     for (const s of build.split("\n      - ").filter((s) => /\n\s+run: \|/.test(s))) {
       const lines = s.slice(s.indexOf("run: |")).split("\n").slice(1).map((l) => l.trim()).filter(Boolean);
       const native = lines.filter((l) => /^(npx|npm|cargo|node) /.test(l));
@@ -379,7 +397,7 @@ describe("the workflows run the smoke test", () => {
     expect(windows.slice(0, windows.indexOf("\n  release:"))).not.toMatch(/contents: write|gh release|action-gh-release|tagName|releaseId/);
     expect(windows.match(/contents: write/g)).toHaveLength(1);
     expect(release).toContain("if: startsWith(github.ref, 'refs/tags/v')");
-    expect(release).toContain("needs: [build, smoke]");
+    expect(release).toContain("needs: [front, build, smoke]");
     expect(release).toContain("contents: write");
     expect(release).toContain("name: EchoLedger-windows-x64\n");
     expect(release).not.toMatch(/pdb|EchoLedger-windows-x64-|\.sig/);

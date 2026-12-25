@@ -1,23 +1,23 @@
 //! The load test of the captioned calls (src/hearing): many pretend calls at once on the real relay, with live answers in
-//! the same process. The memory must stay flat and under 80 % of what the service may use, the live answers must not get
-//! slower, and 99 of 100 lines must get their clip. It is not part of the ordinary tests:
+//! the same process. The memory must stay under 80 % of what the service may use and grow by nothing but the lines that
+//! the checks keep, the live answers must not get slower, no call may lose its checks, and 99 of 100 lines must get their
+//! clip. It is not part of the ordinary tests:
 //!
 //! ```text
 //! cargo test --release --test hearing_load -- --ignored --nocapture
 //! ```
 //!
-//! That is the small one, about a minute and a half: 250 calls that speak four times as fast as people do, so the relay
-//! gets as much sound in a second as from 1,000. The full one, on a machine of its own, with a place for the sound of all
-//! its calls (`calls.all_calls_bytes`; the relay's own setting has room for about 400 with both sides full):
+//! That is the small one, about a minute and a half: as many calls as the relay takes (`calls.max_calls`), 100 of them
+//! speaking in the same instant, so that their clips are cut at once, and all four times as fast as people do. The full
+//! one, on a machine of its own, at the speed of people:
 //!
 //! ```text
-//! HEARING_CALLS=1000 HEARING_SPEED=1 HEARING_SECS=600 HEARING_LINE_MS=5000 HEARING_ALL_BYTES=1200000000 \
-//!   cargo test --release --test hearing_load -- --ignored --nocapture
+//! HEARING_SPEED=1 HEARING_SECS=600 HEARING_LINE_MS=5000 cargo test --release --test hearing_load -- --ignored --nocapture
 //! ```
 //!
-//! Without `HEARING_ALL_BYTES` the full one shows the ceiling at work: some calls lose their checks for a while, and
-//! nothing else changes. `HEARING_TOGETHER=100` lets 100 calls speak at the same moments, so that their clips are cut at
-//! once.
+//! For a bigger server: `HEARING_CALLS=1000 HEARING_ALL_BYTES=2400000000`. Without the second one it shows the ceiling at
+//! work: some calls lose their checks for a while, and nothing else changes. `HEARING_TOGETHER=1` lets the calls speak one
+//! after the other.
 
 mod common;
 
@@ -46,6 +46,8 @@ use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 const ASKING: usize = 20;
 /// How long a line is.
 const LINE_MS: u64 = 4_000;
+/// What the checks keep of one line, for as long as its call goes on.
+const KEPT: u64 = 2_600;
 /// What the relay's log says about the lines of an ended call that got no clip: too many waited, no memory, the call has had
 /// its seconds of clips, too many cuts at that moment, no sound there.
 const NO_CLIP: [&str; 5] = ["no_row", "no_memory", "spent", "no_turn", "no_sound"];
@@ -266,6 +268,15 @@ fn at(sorted: &[f64], share: f64) -> f64 {
     sorted[((sorted.len() - 1) as f64 * share).round() as usize]
 }
 
+/// What was measured in one second of the run.
+struct Seen {
+    at: Duration,
+    /// The memory in MB and the processor time in seconds.
+    used: (f64, f64),
+    /// How many lines the calls have said until then.
+    lines: u64,
+}
+
 /// The memory in MB and the processor time in seconds of a process.
 fn used(process: u32) -> (f64, f64) {
     let out = Command::new("ps")
@@ -319,12 +330,14 @@ fn start(signer: &CallSigner, calls: u64) -> (Relay, SocketAddr, u64) {
         public.kid, public.public
     );
     let file = DEFAULT_CONFIG.replacen("\nenabled = false\n# The server signs", &on, 1);
+    let usual = RelayConfig::built_in().calls;
+    let places = u64::try_from(usual.max_calls).unwrap();
     let file = file.replacen(
-        "max_calls = 1000",
-        &format!("max_calls = {}", calls.max(1_000)),
+        &format!("max_calls = {places}"),
+        &format!("max_calls = {}", calls.max(places)),
         1,
     );
-    let usual = RelayConfig::built_in().calls.all_calls_bytes as u64;
+    let usual = usual.all_calls_bytes as u64;
     let all_bytes = setting("HEARING_ALL_BYTES", usual);
     let file = file.replacen(
         &format!("all_calls_bytes = {usual}"),
@@ -333,6 +346,7 @@ fn start(signer: &CallSigner, calls: u64) -> (Relay, SocketAddr, u64) {
     );
     let set = RelayConfig::parse(&file).expect("settings").calls;
     assert!(set.enabled && set.all_calls_bytes as u64 == all_bytes);
+    assert!(set.max_calls as u64 == calls.max(places));
     let settings = std::env::temp_dir().join(format!(
         "assist-relay-hearing-load-{}.toml",
         std::process::id()
@@ -373,7 +387,9 @@ fn start(signer: &CallSigner, calls: u64) -> (Relay, SocketAddr, u64) {
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "a load test: see the top of this file"]
 async fn calls_keep_their_memory_flat_and_the_live_answers_fast() {
-    let (calls, secs) = (setting("HEARING_CALLS", 250), setting("HEARING_SECS", 50));
+    let places = RelayConfig::built_in().calls.max_calls as u64;
+    let calls = setting("HEARING_CALLS", places);
+    let secs = setting("HEARING_SECS", 50);
     let talk = Talk {
         speed: setting("HEARING_SPEED", 4),
         line_every_ms: setting("HEARING_LINE_MS", 10_000),
@@ -381,7 +397,7 @@ async fn calls_keep_their_memory_flat_and_the_live_answers_fast() {
     let speed = talk.speed;
     // People do not all begin to speak at the same moment: the calls start one after the other, or some at a time, and so
     // do their lines.
-    let together = setting("HEARING_TOGETHER", 1);
+    let together = setting("HEARING_TOGETHER", 100);
     let between = Duration::from_millis(talk.line_every_ms / speed) / u32::try_from(calls).unwrap();
     // Both sides of the last call with their 90 seconds full.
     let full = Duration::from_millis((90_000 + talk.line_every_ms) / speed);
@@ -424,7 +440,7 @@ async fn calls_keep_their_memory_flat_and_the_live_answers_fast() {
                 sid: format!("c-{n}"),
                 dev: "d-1".into(),
                 n: 1,
-                rights: Some(vec!["ear2".into()]),
+                rights: Some(["ear2", "checks", "agreed"].map(str::to_owned).to_vec()),
                 iat: now,
                 exp: now + 900,
                 jti: "t-1".into(),
@@ -432,6 +448,7 @@ async fn calls_keep_their_memory_flat_and_the_live_answers_fast() {
                 cents: Some(50),
                 file_id: None,
                 file_v: None,
+                pack_v: None,
             });
             let call = call(
                 addr,
@@ -449,12 +466,18 @@ async fn calls_keep_their_memory_flat_and_the_live_answers_fast() {
         })
         .collect();
 
-    // The memory once a second, and the answers from the moment every call has its 90 seconds.
+    // The memory once a second with the lines until then, and the answers from the moment every call has its 90 seconds.
+    let said = counts.clone();
     let memory = tokio::spawn(async move {
         let mut seen = Vec::new();
         while Instant::now() < until {
             sleep(Duration::from_secs(1)).await;
-            seen.push((started.elapsed(), used(process)));
+            let lines = said.lines.load(Ordering::Relaxed);
+            seen.push(Seen {
+                at: started.elapsed(),
+                used: used(process),
+                lines,
+            });
         }
         seen
     });
@@ -474,13 +497,13 @@ async fn calls_keep_their_memory_flat_and_the_live_answers_fast() {
     let (after_mb, _) = used(process);
     let after = ask(&mut sockets, Duration::from_secs(15)).await;
 
-    let filled: Vec<&(Duration, (f64, f64))> = memory
+    let filled: Vec<&Seen> = memory
         .iter()
-        .filter(|(at, _)| *at > full + Duration::from_secs(3))
+        .filter(|seen| seen.at > full + Duration::from_secs(3))
         .collect();
     let (first, last) = (filled[0], filled[filled.len() - 1]);
-    let most = memory.iter().map(|(_, (mb, _))| *mb).fold(0.0, f64::max);
-    let processors = (last.1.1 - first.1.1) / (last.0 - first.0).as_secs_f64();
+    let most = memory.iter().map(|seen| seen.used.0).fold(0.0, f64::max);
+    let processors = (last.used.1 - first.used.1) / (last.at - first.at).as_secs_f64();
     let load = |counter: &AtomicU64| counter.load(Ordering::Relaxed);
     let (paused, lost) = (
         counts.paused.load(Ordering::Relaxed),
@@ -509,12 +532,12 @@ async fn calls_keep_their_memory_flat_and_the_live_answers_fast() {
     let every_5_s: Vec<String> = memory
         .iter()
         .step_by(5)
-        .map(|(_, (mb, _))| format!("{mb:.0}"))
+        .map(|seen| format!("{:.0}", seen.used.0))
         .collect();
     println!("memory every 5 s: {} MB", every_5_s.join(" "));
     println!(
         "memory: {quiet_mb:.0} MB before, {:.0} MB with every call full, {:.0} MB at the end, {most:.0} MB at most, {after_mb:.0} MB after",
-        first.1.0, last.1.0
+        first.used.0, last.used.0
     );
     println!("processors in use with every call full: {processors:.2}");
     for (when, times) in [("before", &before), ("during", &during), ("after", &after)] {
@@ -532,7 +555,7 @@ async fn calls_keep_their_memory_flat_and_the_live_answers_fast() {
     println!(
         "| {calls} | {together} | {} MB | {most:.0} MB | {:.2} MB | {:.0} ms | {:.0} ms | {:.0} ms | {paused} | {:.2} % | {reasons:?} |",
         all_bytes / 1_048_576,
-        (last.1.0 - quiet_mb) / calls as f64,
+        (last.used.0 - quiet_mb) / calls as f64,
         at(&before, 0.95),
         at(&during, 0.95),
         at(&after, 0.95),
@@ -543,26 +566,28 @@ async fn calls_keep_their_memory_flat_and_the_live_answers_fast() {
     let half = memory.len().max(20) / 2;
     let second_half = &memory[half.max(memory.len() - filled.len())..];
     let some = (second_half.len() / 2).clamp(1, 10);
-    let mean = |part: &[(Duration, (f64, f64))]| {
-        part.iter().map(|(_, (mb, _))| mb).sum::<f64>() / part.len() as f64
-    };
-    let (middle_mb, end_mb) = (
-        mean(&second_half[..some]),
-        mean(&second_half[second_half.len() - some..]),
+    let mean = |part: &[Seen]| part.iter().map(|seen| seen.used.0).sum::<f64>() / part.len() as f64;
+    let (middle, end) = (
+        &second_half[..some],
+        &second_half[second_half.len() - some..],
     );
+    let (middle_mb, end_mb) = (mean(middle), mean(end));
+    // The checks look back at every line of a call: that is all that may grow with it.
+    let kept_mb = ((end[0].lines - middle[0].lines) * KEPT) as f64 / 1_048_576.0;
     println!(
-        "memory from the middle to the end: {middle_mb:.1} to {end_mb:.1} MB, {:+.1} %",
-        (end_mb / middle_mb - 1.0) * 100.0
+        "memory from the middle to the end: {middle_mb:.1} to {end_mb:.1} MB, of it {kept_mb:.1} for the lines that came: {:+.1} % beside them",
+        ((end_mb - kept_mb) / middle_mb - 1.0) * 100.0
     );
 
     let limit_mb = 2_048.0;
     assert_eq!(lost, 0, "connections");
     assert!(most < 0.8 * limit_mb, "{most:.0} MB");
     assert!(
-        end_mb <= middle_mb * 1.03,
-        "it grows: {middle_mb:.0} to {end_mb:.0} MB"
+        end_mb <= middle_mb * 1.03 + kept_mb,
+        "it grows: {middle_mb:.0} to {end_mb:.0} MB, and its lines may take {kept_mb:.0}"
     );
-    if sound <= all_bytes {
+    // Every call that the relay takes with its own settings has room, whatever the others do.
+    if calls <= places || sound + lines * KEPT <= all_bytes / 10 * 9 {
         assert_eq!(paused, 0, "checks paused");
         assert!(
             without * 100 <= lines,

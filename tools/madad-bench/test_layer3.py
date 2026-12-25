@@ -415,6 +415,22 @@ class WhereTheSoundMayGo(Folder):
         self.company("cloud", "Soniox")
         self.assertEqual(self.table("--ear2", "cloud")[0]["AE"]["lines that count"], 10)
 
+    def test_an_engine_for_made_up_voices_gets_no_person_whatever_the_permission_says(self):
+        self.filled(companies="EchoNova, Contoso")
+        every = json.loads((self.work / "ears.json").read_text())
+        (self.work / "ears.json").write_text(json.dumps({**every, "sada": {"company": "EchoNova"}, "mai-2.5": {"company": "Contoso"}, "mai-2": {"company": "Contoso"}}))
+        meta = self.root / "open/CALL-AE-01/meta.json"
+        meta.write_text(json.dumps({**json.loads(meta.read_text()), "invented": False}))    # a real call from here on
+        count = lambda second: self.run_("count", "--ear1", "a", "--ear2", second, invented=False)
+        with mock.patch.dict(os.environ, {"MADAD_CLIP": "/usr/bin/false"}), mock.patch("layer3.root_of", lambda _: self.root):
+            for name in ("sada", "mai-2.5"):                                                 # one vendor keeps what it hears, the other model is a preview
+                code, text = count(name)
+                self.assertEqual((code, f"refused: {name} may hear made-up voices only" in text, "Nothing was sent" in text), (2, True, True), text)
+                self.assertEqual([p for p in self.root.rglob("*") if p.name in ("answers", "logs", "rows.jsonl", ".between")], [])
+            self.assertNotIn("made-up voices only", count("mai-2")[1])
+            with mock.patch("ears.known", lambda: {"a": every["a"], "sada": {"cmd": ["/usr/bin/false"], "nominal_ms": 500}}):      # the list itself is asked, not only the entry
+                self.assertIn("refused: sada may hear made-up voices only", count("sada")[1])
+
     def test_an_old_file_or_a_broken_field_is_this_computer_only(self):
         folder = self.filled(companies="Soniox")
         self.company("cloud", "Soniox")

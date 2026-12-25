@@ -43,6 +43,8 @@ struct Stream {
 #[derive(Default)]
 pub struct LiveFeed {
     streams: [Option<Stream>; 2],
+    /// The sides whose sound goes to nobody: their streams are given silence in its place, so a word's time stays its time.
+    quiet: [bool; 2],
     /// Where the recording stood (the side that is furthest), and when that was (time awake); no time while it is
     /// paused or has not begun, for then no time passes in it.
     front: u64,
@@ -96,12 +98,24 @@ impl LiveFeed {
         }
     }
 
+    /// From now on this side's sound stays here (`quiet`), or goes to its stream again.
+    pub fn keep_quiet(&mut self, channel: Channel, quiet: bool) {
+        self.quiet[channel.index()] = quiet;
+    }
+
     /// The recorder wrote `sound` at frame `start` of this side. Sound is never cut: one that comes later than
-    /// [`BEHIND`] goes behind the silence already given, and the next quiet moment is shorter by as much.
+    /// [`BEHIND`] goes behind the silence already given. The next moment in which this side sends nothing is shorter by
+    /// as much; until then its words stand that much later. A packet of quiet sound is sound here too. One that came
+    /// without a time (Windows, now and then) after such a moment is late in the same way: the file has it at the end of
+    /// what this side had written, the captions behind the silence, which is about when it was said.
     pub fn sound(&mut self, channel: Channel, start: u64, sound: &[f32]) {
         let side = channel.index();
         let missing = self.streams[side].as_ref().map_or(0, |s| start.saturating_sub(s.given));
-        self.send(side, missing, sound);
+        if self.quiet[side] {
+            self.send(side, missing + sound.len() as u64, &[]);
+        } else {
+            self.send(side, missing, sound);
+        }
     }
 
     /// The recording stands at frame `front` now: a side that sent nothing for a while is given its silence.
@@ -308,6 +322,35 @@ mod tests {
         all_right(&next.heard().0, &[5_000], "the next stream");
         call.recorder.set_live_sink(Channel::System, None);
         call.seconds(1, Some(0.0), None);
+    }
+
+    #[test]
+    fn a_muted_side_gives_silence_as_long_as_its_sound_and_is_heard_again_in_its_place() {
+        let mut call = Call::new();
+        let (to, mut from) = unbounded_channel::<Vec<u8>>();
+        call.recorder.set_live_sink(Channel::Mic, Some(to));
+        let (other, mut theirs) = unbounded_channel::<Vec<u8>>();
+        call.recorder.set_live_sink(Channel::System, Some(other));
+        for (quiet, steps) in [(false, 10), (true, 20), (false, 10)] {
+            call.recorder.set_quiet(Channel::Mic, quiet);
+            for _ in 0..steps {
+                call.step(Some(0.5), Some(0.5));
+            }
+        }
+        let heard = |from: &mut UnboundedReceiver<Vec<u8>>| {
+            let mut samples = Vec::new();
+            while let Ok(piece) = from.try_recv() {
+                samples.extend(piece.as_chunks::<2>().0.iter().map(|b| i16::from_le_bytes(*b) != 0));
+            }
+            samples
+        };
+        let (mine, theirs) = (heard(&mut from), heard(&mut theirs));
+        let packet = PACKET as usize;
+        assert_eq!(mine.len(), 40 * packet, "no moment is missing");
+        for (what, part, sound) in [("before", 0..10, true), ("muted", 10..30, false), ("after", 30..40, true)] {
+            assert!(mine[part.start * packet..part.end * packet].iter().all(|heard| *heard == sound), "{what}");
+        }
+        assert!(theirs.len() == 40 * packet && theirs.iter().all(|heard| *heard), "the other side is heard all the time");
     }
 
     #[test]

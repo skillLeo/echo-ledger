@@ -24,7 +24,7 @@ use crate::known::Known;
 use crate::line::Seen;
 use crate::look::{Act, Use};
 use crate::pack::{Topic, TopicKind};
-use crate::words::Phrases;
+use crate::words::{Phrases, WRITINGS};
 
 /// A better day farther away than this helps nobody.
 const DAYS_AWAY: i32 = 14;
@@ -159,8 +159,6 @@ struct Words {
     countries: Value,
 }
 
-const WRITINGS: [&str; 4] = ["en", "ar", "ur", "ur-Latn"];
-
 fn words() -> &'static Words {
     static WORDS: OnceLock<Words> = OnceLock::new();
     WORDS.get_or_init(|| {
@@ -176,6 +174,10 @@ fn words() -> &'static Words {
         });
         Words { of, countries: table["countries"].clone() }
     })
+}
+
+pub(crate) fn ready() {
+    words();
 }
 
 /// Where a word of this kind stands among these words of the line.

@@ -102,11 +102,13 @@ impl Line {
     }
 }
 
+/// Says something on the newest connection, or ends it with a code (0: without a word).
+type Say = Arc<Mutex<Option<UnboundedSender<Result<Value, u16>>>>>;
+
 struct Relay {
     url: String,
     lines: Arc<Mutex<Vec<Line>>>,
-    /// Says something on the newest connection, or ends it with a code (0: without a word).
-    say: Arc<Mutex<Option<UnboundedSender<Result<Value, u16>>>>>,
+    say: Say,
     /// It is there: `false` refuses every new connection.
     is_there: Arc<AtomicBool>,
     refused: Arc<AtomicU64>,
@@ -169,7 +171,7 @@ impl Relay {
     }
 }
 
-async fn serve(tcp: tokio::net::TcpStream, lines: Arc<Mutex<Vec<Line>>>, say: Arc<Mutex<Option<UnboundedSender<Result<Value, u16>>>>>, ready: Value) {
+async fn serve(tcp: tokio::net::TcpStream, lines: Arc<Mutex<Vec<Line>>>, say: Say, ready: Value) {
     let mut ticket = String::new();
     // The handshake callback's type is tungstenite's own.
     #[allow(clippy::result_large_err)]
@@ -248,6 +250,8 @@ struct App {
     asked: Mutex<Vec<String>>,
     people: Mutex<Vec<Person>>,
     sinks: Mutex<[Option<CheckSink>; 2]>,
+    /// The sides whose place in the live captions is silence.
+    quiet: Mutex<[bool; 2]>,
     /// What the live engine was told, call by call.
     translated: Mutex<Vec<Option<String>>>,
     /// Everything this module did to the app.
@@ -265,6 +269,7 @@ impl App {
             asked: Mutex::default(),
             people: Mutex::default(),
             sinks: Mutex::default(),
+            quiet: Mutex::default(),
             translated: Mutex::default(),
             touched: AtomicU64::new(0),
             heard: relay.lines.clone(),
@@ -330,6 +335,12 @@ impl Here for App {
         self.touched.fetch_add(1, Ordering::SeqCst);
         if lock(&self.recording).as_deref() == Some(recording) {
             lock(&self.sinks)[side.index()] = sink;
+        }
+    }
+
+    fn quiet(&self, recording: &str, side: Channel, quiet: bool) {
+        if lock(&self.recording).as_deref() == Some(recording) {
+            lock(&self.quiet)[side.index()] = quiet;
         }
     }
 
@@ -652,6 +663,40 @@ async fn the_window_hears_whether_answers_come_and_that_they_are_used_up() {
     relay.goes(0);
     until("the relay again", || relay.connections() == 2 && stage.window.state()["checks"] == "on" && relay.line().takes).await;
     assert_eq!(says(), (json!("off"), json!("used_up")));
+}
+
+/// "Nothing to fix" stands on the file, so the window hears that it is ready only while the relay says so, and never of the one before.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_file_of_the_call_is_ready_only_while_the_relay_has_it() {
+    let relay = Relay::start().await;
+    let app = App::new(&relay);
+    let stage = Stage::new(&app, quick());
+    stage.records(0, |_| {});
+    until("the relay", || relay.line().takes).await;
+    let call = relay.line().messages[0]["call"].clone();
+    let pick = |id: &str, file: &str| {
+        let command = json!({"command": "file.pick", "command_id": id, "call": call, "data": {"file_id": file}});
+        stage.door.put(Order::Command(serde_json::from_value(command).expect("a command")));
+    };
+    let is = |file: &str, pack: Value| {
+        let state = stage.window.state();
+        (&state["file_id"], &state["pack"]["state"]) == (&json!(file), &pack)
+    };
+    pick("k-1", "p_james");
+    until("the file, and nobody has it", || is("p_james", Value::Null)).await;
+    relay.says(json!({"type": "pack", "call": call, "state": "ready", "file_id": "p_james"}));
+    until("the file is ready", || is("p_james", json!("ready"))).await;
+    pick("k-2", "p_sara");
+    until("another file", || is("p_sara", json!("reading"))).await;
+    relay.says(json!({"type": "pack", "call": call, "state": "ready", "file_id": "p_james"}));
+    relay.says(json!({"type": "sentences", "call": call, "state": "off"}));
+    until("what came behind it", || stage.window.state()["sentences"] == "off").await;
+    assert!(is("p_sara", json!("reading")), "it was about the one before");
+    relay.says(json!({"type": "pack", "call": call, "state": "ready", "file_id": "p_sara"}));
+    until("the other file is ready", || is("p_sara", json!("ready"))).await;
+    relay.goes(0);
+    until("a relay that does not know the call", || relay.connections() == 2 && stage.window.state()["checks"] == "on" && relay.line().takes).await;
+    assert!(is("p_sara", Value::Null));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -1082,7 +1127,8 @@ async fn a_second_link_for_the_same_recording_keeps_a_muted_side_and_a_pause() {
     let links = calls.links();
     let give = |link: &mut Box<dyn Link>, call: &str, moment: &str| link.give(Now { steady_ms: 0, rec_ms: 500 }, &state(call, moment, "on"));
     // Muted before there is any link.
-    calls.mute(Channel::Mic, true);
+    assert!(calls.mute(Channel::Mic, true));
+    assert_eq!((calls.muted(), *lock(&app.quiet)), ([true, false], [true, false]), "the live captions do not get it either");
     let mut first = links(&"c_1".into());
     assert_eq!((app.hears(Channel::Mic), app.hears(Channel::System)), (false, true));
     until("the first", || give(&mut first, "c_1", "live") && !relay.line().messages.is_empty()).await;
@@ -1096,6 +1142,7 @@ async fn a_second_link_for_the_same_recording_keeps_a_muted_side_and_a_pause() {
     calls.mute(Channel::Mic, false);
     assert!(app.hears(Channel::Mic));
     calls.mute(Channel::System, true);
+    assert_eq!((calls.muted(), *lock(&app.quiet)), ([false, true], [false, true]));
     // The next link comes while the recording is paused: no sound goes, though pieces lie there.
     let mut third = links(&"c_3".into());
     assert_eq!((app.hears(Channel::Mic), app.hears(Channel::System)), (true, false));
@@ -1107,6 +1154,10 @@ async fn a_second_link_for_the_same_recording_keeps_a_muted_side_and_a_pause() {
     *lock(&app.recording) = Some("rec-2".into());
     let _fourth = links(&"c_4".into());
     assert_eq!((app.hears(Channel::Mic), app.hears(Channel::System)), (true, true));
+    assert_eq!(calls.muted(), [false, false]);
+    // Without a recording there is nothing to mute, and whoever pressed hears that.
+    *lock(&app.recording) = None;
+    assert!(!calls.mute(Channel::Mic, true) && calls.muted() == [false, false]);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -1148,6 +1199,7 @@ fn told(orders: &door::Orders) -> Vec<Value> {
                 FromRelay::Is(There::On) => json!("on"),
                 FromRelay::Is(There::Away) => json!("away"),
                 FromRelay::Is(There::New) => json!("new"),
+                FromRelay::Is(There::UsedUp) => json!("used_up"),
                 FromRelay::Result(text) => serde_json::from_str(&text).unwrap(),
                 FromRelay::Whole => json!("whole"),
             })
@@ -1162,9 +1214,11 @@ fn taken(way: &Way) -> Vec<Value> {
 }
 
 const READY: &str = r#"{"type":"ready","call":"c_1","resumed":false,"rights":["ear2"],"sound":true}"#;
-/// Every `ready` also says that sentences can be written, unless it says that nobody can.
-fn answers_come() -> Value {
-    json!({"in": "sentences", "data": {"state": "on"}})
+/// What the record is told by [`READY`]: how the relay is there, that sentences can be written (unless it says that nobody
+/// can), that a model looks at the lines, and which file the checks have: none.
+fn told_by_ready(is: &str) -> [Value; 4] {
+    let state = |what: &str, state: &str| json!({"in": what, "data": {"state": state}});
+    [json!(is), state("sentences", "on"), state("looks", "on"), state("pack", "none")]
 }
 
 #[test]
@@ -1174,7 +1228,7 @@ fn the_first_thing_a_relay_hears_is_that_the_call_is_recorded() {
     assert!(!way.give(at(0), &state("c_1", "live", "on")) && !way.give(at(0), &translate));
     assert_eq!((way.sound(), way.next()), (Sound::Waits, Next::Nothing), "the sound waits for the relay, the messages do not");
     way.ready(READY);
-    assert_eq!(told(&orders), [json!("new"), answers_come()]);
+    assert_eq!(told(&orders), told_by_ready("new"));
     // The record has not heard of it yet, and still says so.
     assert!(way.give(at(10), &said("line.words", json!({"call": "c_1"}))) && way.give(at(10), &state("c_1", "live", "paused")) && way.give(at(10), &translate));
     assert_eq!((way.next(), way.sound()), (Next::Nothing, Sound::Waits));
@@ -1189,7 +1243,7 @@ fn the_first_thing_a_relay_hears_is_that_the_call_is_recorded() {
     way.lost();
     assert_eq!((told(&orders), way.next(), way.sound()), (vec![json!("away")], Next::Nothing, Sound::Waits));
     way.ready(&READY.replace("false", "true"));
-    assert_eq!(told(&orders), [json!("on"), answers_come()]);
+    assert_eq!(told(&orders), told_by_ready("on"));
     let counts = way.counts();
     assert_eq!((counts.sent, counts.dropped), (2, 4), "what could not go is counted: {counts:?}");
 }

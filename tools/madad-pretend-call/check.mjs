@@ -84,7 +84,7 @@ const LATER = [['settled'], 'settled'];
 /** Fields that are no secret, so a mistake may show their value. */
 const OPEN = new Set(
   ('v seq type call at_ms wait_ms id side n rev state start_ms end_ms lang ears ms from stable conf kind tries by reason check level title_key purpose card_id line_id ' +
-    'fact_id command_id contract captions checks sentences sentences_why part last older version madad_call duration_ms invented echo tries sound in_heard in_shown in_translation wall agreed_at since_ms').split(' '),
+    'fact_id command_id contract captions checks checks_why sentences sentences_why looks part last older version madad_call duration_ms invented echo tries sound in_heard in_shown in_translation wall agreed_at since_ms').split(' '),
 );
 
 /** Checks the bytes of a saved call: { name, messages, errors, notes }. */

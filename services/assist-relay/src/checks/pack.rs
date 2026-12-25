@@ -13,12 +13,13 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::time::sleep;
 
+use super::say::SayPack;
 use crate::internal::{InternalApi, InternalError};
 
 pub const PATH: &str = "/api/internal/madad/calls/pack";
 /// Between two tries when the server cannot be reached or is busy: the first wait, then twice as long each time.
 const FIRST_WAIT: Duration = Duration::from_secs(1);
-const LONGEST_WAIT: Duration = Duration::from_secs(30);
+pub(crate) const LONGEST_WAIT: Duration = Duration::from_secs(30);
 
 /// Whose call it is, as its ticket says.
 #[derive(Clone)]
@@ -30,33 +31,41 @@ pub(crate) struct Whose {
 
 /// What the server said about the file.
 pub(crate) enum Brought {
-    Pack(Box<Pack>),
+    /// For the rules, for the sentences, and its text for the answers: each takes only what it needs. Without the second one no
+    /// model writes a sentence: nobody would know what it may not say.
+    Pack(Box<Pack>, Option<Arc<SayPack>>, Box<str>),
     /// It gives this file no more: the file was deleted, or our user may not see it now.
     Gone,
-    /// Nobody can read it. The call goes on without it.
+    /// Nobody can read it. The call goes on without it, and the server is asked again now and then.
     Unreadable,
+    /// The server cannot be reached, or is busy.
+    Failed,
 }
 
-/// Asks until there is an answer. `after`: the server is not asked before.
-pub(crate) async fn fetch(server: Arc<InternalApi>, whose: Whose, file_id: String, after: Duration) -> Brought {
+/// How long nobody asks again after so many tries in a row that brought nothing.
+pub(crate) fn wait(failed: u32) -> Duration {
+    FIRST_WAIT.saturating_mul(1 << failed.saturating_sub(1).min(8)).min(LONGEST_WAIT)
+}
+
+/// Asks once. `after`: the server is not asked before. `failed`: how many tries for this file brought nothing until now. Only the
+/// first of them is in the log, and not two a minute.
+pub(crate) async fn fetch(server: Arc<InternalApi>, whose: Whose, file_id: String, after: Duration, failed: u32) -> Brought {
     sleep(after).await;
     let body = json!({"call": whose.call, "file_id": file_id}).to_string().into_bytes();
-    let mut wait = FIRST_WAIT;
-    loop {
-        match server.ask(PATH, body.clone()).await {
-            Ok(answer) => {
-                return read(&answer, &whose, &file_id).unwrap_or_else(|reason| {
-                    tracing::warn!(event = "pack_not_read", call = %whose.call, reason);
-                    Brought::Unreadable
-                });
+    match server.ask(PATH, body).await {
+        Ok(answer) => read(&answer, &whose, &file_id).unwrap_or_else(|reason| {
+            if failed == 0 {
+                tracing::warn!(event = "pack_not_read", call = %whose.call, reason);
             }
-            Err(InternalError::Status(404)) => return Brought::Gone,
-            // Once, and not twice a minute.
-            Err(error) if wait == FIRST_WAIT => tracing::warn!(event = "pack_not_fetched", call = %whose.call, reason = %error),
-            Err(_) => {}
+            Brought::Unreadable
+        }),
+        Err(InternalError::Status(404)) => Brought::Gone,
+        Err(error) => {
+            if failed == 0 {
+                tracing::warn!(event = "pack_not_fetched", call = %whose.call, reason = %error);
+            }
+            Brought::Failed
         }
-        sleep(wait).await;
-        wait = (wait * 2).min(LONGEST_WAIT);
     }
 }
 
@@ -83,7 +92,7 @@ fn read(answer: &[u8], whose: &Whose, file_id: &str) -> Result<Brought, &'static
     if pack.file_id() != file_id || !is(&of.user_id, &whose.person) || !is(&of.workspace_id, &whose.workspace) {
         return Err("of_somebody_else");
     }
-    Ok(Brought::Pack(Box::new(pack)))
+    Ok(Brought::Pack(Box::new(pack), SayPack::read(text), text.into()))
 }
 
 #[cfg(test)]
@@ -118,6 +127,12 @@ mod tests {
             pack.as_object_mut().expect("a pack").remove(field);
             assert_eq!(reason(&pack), Some("of_nobody"), "without {field}");
         }
+    }
+
+    #[test]
+    fn each_try_waits_twice_as_long_as_the_one_before() {
+        let waits: Vec<u64> = [1, 2, 3, 4, 5, 6, 7, 400, u32::MAX].map(|failed| wait(failed).as_secs()).to_vec();
+        assert_eq!(waits, [1, 2, 4, 8, 16, 30, 30, 30, 30]);
     }
 
     #[test]

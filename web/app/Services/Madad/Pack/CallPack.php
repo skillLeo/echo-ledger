@@ -72,7 +72,7 @@ final readonly class CallPack
             'them' => Where::of($file),
             'made_at' => $this->known->at(now()),
             'read' => ['done' => $this->known->reading['done'], 'of' => $this->known->reading['of']],
-            'money' => (object) $this->money(),
+            'money' => (object) $this->money($rules),
             'topics' => [],
             'promises' => $open,
             'names' => array_slice($names, 0, self::MAX['names']),
@@ -240,17 +240,19 @@ final readonly class CallPack
 
     /**
      * Which money a word means in this project: "riyals" are the ones whose code stands in it, when that is only one. A
-     * number without a money word (`bare`) is in the money of all the others, when they have the same.
+     * number without a money word (`bare`) is in the money of all the others, when they have the same. What was agreed, said
+     * in a call or set as a rule decides. The money of a paper or a web page counts only while none of those names a code: one
+     * line in the price list of the other side would silence the person's own rule else.
      *
+     * @param  list<RuleRow>  $rules
      * @return array<string, string>
      */
-    private function money(): array
+    private function money(array $rules): array
     {
-        $units = [];
-        foreach ($this->known->facts as $fact) {
-            if (($fact['value']['kind'] ?? null) === 'amount' && isset($fact['value']['unit'])) {
-                $units[$fact['value']['unit']] = $fact['value']['unit'];
-            }
+        $said = array_filter($this->known->facts, static fn (array $fact): bool => ! in_array($fact['source']['type'], ['document', 'web'], true));
+        $units = self::moneyOf([...$rules, ...array_values($this->known->deals), ...array_values($said)]);
+        if (array_intersect($units, array_column(Book::data()['units']['same_currency'], 1)) === []) {
+            $units += self::moneyOf($this->known->facts);
         }
         $codes = [];
         foreach (Book::data()['units']['same_currency'] as [$word, $code]) {
@@ -262,6 +264,18 @@ final readonly class CallPack
         $all = array_unique(array_map(static fn (string $unit): string => $money[$unit] ?? $unit, array_values($units)));
 
         return count($all) === 1 ? ['bare' => $all[0], ...$money] : $money;
+    }
+
+    /**
+     * @param  list<array{value: array<string, mixed>|null, ...}>  $of  facts or rules
+     * @return array<string, string> the money their amounts are in, each once
+     */
+    private static function moneyOf(array $of): array
+    {
+        $units = array_map(static fn (array $one): ?string => ($one['value']['kind'] ?? null) === 'amount' ? $one['value']['unit'] ?? null : null, $of);
+        $units = array_values(array_filter($units, is_string(...)));
+
+        return array_combine($units, $units);
     }
 
     /**

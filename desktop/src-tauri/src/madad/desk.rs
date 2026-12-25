@@ -106,7 +106,7 @@ impl Record {
 
     fn take(&mut self, now: Now, what: What) -> Given {
         if let What::Input(Input::Relay(relay)) = &what {
-            self.away = *relay == Relay::Away;
+            self.away = relay.is_away();
         }
         let out = match what {
             What::Time => self.keeper.tick(now),
@@ -453,8 +453,8 @@ impl Desk {
             call.told = call.state_now((self.wall)());
             let mut state = call.told.clone();
             if let Some(before) = call.state.as_ref().and_then(state_in) {
-                (state.level, state.file_id, state.pack) =
-                    (before.level, before.file_id, before.pack);
+                // What the checks have of the file is said anew on the connection of the new record.
+                (state.level, state.file_id) = (before.level, before.file_id);
                 // The relay says only once that this call has had all its suggested answers.
                 (state.sentences, state.sentences_why) = (before.sentences, before.sentences_why);
             }

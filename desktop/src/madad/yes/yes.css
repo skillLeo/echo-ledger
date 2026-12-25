@@ -34,6 +34,8 @@
 .mdy-why > strong { color: var(--el-role-danger-default); font-weight: 600; }
 .mdy-others > .mdf-holder { flex: 1 1 auto; }
 .mdy-others .mdp-act { inline-size: 100%; }
+/* The reason of the last button stays inside the card, also in the narrow window beside a call. */
+.mdy-others > :last-child > .mdf-tip { inset-inline: auto 0; translate: none; }
 
 /* During the call */
 .mdf-sign.mdy-sign { border-style: solid; border-color: var(--el-role-border-default); color: var(--el-role-text-secondary); }

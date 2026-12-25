@@ -44,10 +44,10 @@
  },
  "leave_out": {
   "with_yes": {
-   "en": ["on", "at", "go", "ahead", "as", "really", "you", "take", "pay", "work", "working", "start", "begin", "confirm", "i am", "like", "move", "moving", "started"],
-   "ur": ["ہوں", "آپ", "پھر", "کر", "کریں", "کرتے", "دیں", "دیتے", "لیں", "شروع", "اچھا", "آگے", "اب", "بات", "بڑھتے", "بڑھیں", "بک", "بک کر", "خوش", "سمجھو", "سمجھیں", "سمجھیے", "طرف", "لئے", "لیے", "میری", "میرے", "ہماری", "ہمارے", "پسند", "کام", "ہوئی", "ہوئے", "ہی"],
-   "ur-Latn": ["hoon", "hun", "aap", "phir", "kar", "karein", "karte", "dein", "dete", "lein", "shuru", "confirm", "acha", "achha", "aage", "ab", "baat", "barhein", "barhte", "book", "book kar", "khush", "samjhein", "samjhen", "samjhiye", "samjho", "taraf", "liye", "mere", "meri", "hamare", "hamari", "pasand", "kaam", "hui", "hue", "hi"],
-   "ar": ["انت", "أنت", "لك", "نبدأ", "نبدا", "معي", "طيب", "أقدر", "ابتدوا", "ابتدي", "ابدأ", "ابدأوا", "ابدؤوا", "ابدوا", "باشر", "باشروا", "امش", "امشوا", "نفذ", "نفذوا", "نكمل", "احجز", "احجزوا", "الشغل", "برضه", "برضو", "بقى", "خذ", "خذوا", "دا", "ده", "دول", "دي", "ديه", "عاجبك", "عادي", "على خير", "على طول", "كمان", "معانا", "معنا", "معقول", "معقولة"]
+   "en": ["on", "at", "go", "ahead", "as", "really", "you", "take", "pay", "work", "working", "start", "begin", "confirm", "i am", "like", "move", "moving", "started", "you can start", "you can begin", "can start", "can begin", "starting", "i'll send it", "i will send it", "i'll transfer it", "i will transfer it", "i'll transfer", "i will transfer", "i'll pay", "i will pay"],
+   "ur": ["ہوں", "آپ", "پھر", "کر", "کریں", "کرتے", "دیں", "دیتے", "لیں", "شروع", "اچھا", "آگے", "اب", "بات", "بڑھتے", "بڑھیں", "بک", "بک کر", "خوش", "سمجھو", "سمجھیں", "سمجھیے", "طرف", "لئے", "لیے", "میری", "میرے", "ہماری", "ہمارے", "پسند", "کام", "ہوئی", "ہوئے", "ہی", "کر دو", "کر دیجیے", "بھیج دوں گا", "بھیج دوں گی", "بھیج دیں گے", "بھیج دیتا ہوں", "بھیج دیتے ہیں", "کچھ دن میں", "چند دن میں"],
+   "ur-Latn": ["hoon", "hun", "aap", "phir", "kar", "karein", "karte", "dein", "dete", "lein", "shuru", "confirm", "acha", "achha", "aage", "ab", "baat", "barhein", "barhte", "book", "book kar", "khush", "samjhein", "samjhen", "samjhiye", "samjho", "taraf", "liye", "mere", "meri", "hamare", "hamari", "pasand", "kaam", "hui", "hue", "hi", "mein", "kar do", "kar den", "kar dijiye", "bhej dunga", "bhej doon ga", "bhej dungi", "bhej dein ge", "bhej deta hun", "bhej dete hain", "kuch din mein", "chand din mein"],
+   "ar": ["انت", "أنت", "لك", "نبدأ", "نبدا", "معي", "طيب", "أقدر", "ابتدوا", "ابتدي", "ابدأ", "ابدأوا", "ابدؤوا", "ابدوا", "باشر", "باشروا", "امش", "امشوا", "نفذ", "نفذوا", "نكمل", "احجز", "احجزوا", "الشغل", "برضه", "برضو", "بقى", "خذ", "خذوا", "دا", "ده", "دول", "دي", "ديه", "عاجبك", "عادي", "على خير", "على طول", "كمان", "معانا", "معنا", "معقول", "معقولة", "ونبدأ", "ونبدا", "وابدأ", "ونمشي", "وابدأوا", "وتوكلنا على الله", "أحولها", "أحول لك", "بحول لك", "بحولها", "أحولها لك", "برسلها لك", "أرسلها لك", "بدفع", "أدفع"]
   },
   "then_next": {
    "en": ["now about", "about the", "by the way", "and about", "one more thing", "another thing", "next thing"],
@@ -83,15 +83,15 @@
   },
   "yes_weak": {
    "en": [78, 770],
-   "ar": [80, 599],
+   "ar": [81, 607],
    "ur": [44, 388],
    "ur-Latn": [49, 476]
   },
   "with_yes": {
-   "en": [120, 691],
-   "ar": [146, 691],
-   "ur": [99, 388],
-   "ur-Latn": [104, 507]
+   "en": [134, 854],
+   "ar": [167, 841],
+   "ur": [109, 486],
+   "ur-Latn": [117, 640]
   },
   "filler": {
    "en": [34, 182],

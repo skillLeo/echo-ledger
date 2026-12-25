@@ -996,6 +996,18 @@ describe('what one half of a sentence in the text says', () => {
     for (const sentences of ['on', undefined]) assert.deepEqual(good('call.state', JSON.parse(JSON.stringify({ ...data, sentences }))), ['sentences_why is not allowed here'], sentences);
   });
 
+  test('when the checks of a call are used up, its state says so until they are on again', () => {
+    says('`checks_why?` stands only beside `paused`: `used_up` means that this call has had as many checks as it may.', 'It ends when `checks` is `on` again.',
+      'A window says `used_up` once and calmly, without red and without an offer.');
+    const { data } = sample('call.state-checks-used-up');
+    assert.deepEqual([data.checks, data.checks_why, data.captions, data.sentences], ['paused', 'used_up', 'on', undefined]);
+    assert.deepEqual(good('call.state', { ...data, checks_why: 'later' }), ['checks_why is not one of used_up']);
+    for (const checks of ['on', 'off']) assert.deepEqual(good('call.state', { ...data, checks }), ['checks_why is not allowed here'], checks);
+    const both = { ...data, sentences: 'off', sentences_why: 'used_up' };
+    assert.deepEqual(good('call.state', both), [], 'both may be used up');
+    assert.deepEqual(good('call.state', { ...both, checks: 'on', sentences: 'on' }), ['sentences_why is not allowed here', 'checks_why is not allowed here'], 'each is looked at by itself');
+  });
+
   test('the state of the call says whether anybody can write a sentence', () => {
     says('- `sentences?`: `on`, or `off` while nobody can write a sentence', 'Missing means `on`. With `off` a window sends no question (`say.ask`), and its button says why.');
     const { data } = sample('call.state-no-sentences');
@@ -1007,6 +1019,15 @@ describe('what one half of a sentence in the text says', () => {
     assert.deepEqual(wrong.slice(at(off), at(on)).filter(({ data: { command_id } }) => command_id), [], 'nobody asks in between');
     const [{ text }] = checkCall(saved(quietCall([['live', 0, { data: { sentences: 'paused' } }], ['ended', 9000]]))).errors;
     assert.equal(text, 'data.sentences is not one of on, off: "paused"', 'a mistake may show it, it is no secret');
+  });
+
+  test('the state of the call says whether a model looks at the lines', () => {
+    says('- `looks?`: `on`, or `off` while no model looks at the lines', 'The second ear goes on, so `checks` stays `on`, but only the plainest prices are compared.',
+      'Without a `ready` pack, with `looks: "off"` and while `checks` is not `on` no reader says "Nothing to fix": it says what is not checked.');
+    const { data } = sample('call.state-no-looks');
+    assert.deepEqual([data.looks, data.checks, data.pack.state], ['off', 'on', 'ready']);
+    for (const looks of ['on', 'off', undefined]) assert.deepEqual(good('call.state', JSON.parse(JSON.stringify({ ...data, looks }))), [], looks);
+    assert.deepEqual(good('call.state', { ...data, looks: 'paused' }), ['looks is not one of on, off']);
   });
 
   test('a proof names the recording, and not its sound file', () => {
@@ -1425,8 +1446,11 @@ describe('time and place', () => {
   };
 
   test('messages come at their moment, or as many times faster as asked', async () => {
-    // From the first message on, not from 0: a call that is joined late does not wait for its past.
-    assert.ok((await lasts(at(9_000_000, 9_000_030, 9_000_060), 1)) >= 59, 'real time');
+    // From the first message on, not from 0: a call that is joined late does not wait for its past. Never too early.
+    for (let i = 0; i < 20; i++) {
+      const real = await lasts(at(9_000_000, 9_000_003, 9_000_006 + i / 10), 1);
+      assert.ok(real >= 6 + i / 10, `real time: ${6 + i / 10} ms took ${real} ms`);
+    }
     const fast = await lasts(at(0, 2_500, 5_000), 100);
     assert.ok(fast >= 45 && fast < 5_000, `100 times faster took ${fast} ms`);
     assert.ok((await lasts(at(0, 36_000_000), Infinity)) < 5_000, 'max does not wait');
