@@ -28,6 +28,9 @@
 .mds-tile > *, .mds-tile-state > bdi { min-inline-size: 0; overflow-x: clip; overflow-y: visible; text-overflow: ellipsis; white-space: nowrap; }
 .mds-tile-about, .mds-tile-state { color: var(--el-role-text-secondary); font-size: var(--el-text-caption-size); }
 .mds-tile-value { align-self: flex-start; max-inline-size: 100%; font-weight: 600; font-variant-numeric: tabular-nums; }
+/* "Separate price" takes a second line where one is too short; where it comes from stays at the bottom, in one row with the others. */
+.mdf:not([data-strip="stack"]) .mds-tile-value { white-space: normal; }
+.mdf:not([data-strip="stack"]) .mds-tile-state { margin-block-start: auto; }
 .mds-tile-state { display: flex; align-items: center; gap: var(--el-space-4); }
 .mds-tile-state > .mdf-icon { flex: none; inline-size: var(--el-icon-sm); block-size: var(--el-icon-sm); }
 .mds-tile[data-tone="good"] > .mds-tile-state { color: var(--el-role-success-default); }
