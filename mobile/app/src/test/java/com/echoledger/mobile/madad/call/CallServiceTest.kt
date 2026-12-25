@@ -11,6 +11,7 @@ import com.echoledger.mobile.madad.keeper.MadadLibrary
 import com.echoledger.mobile.madad.sound.voice
 import com.echoledger.mobile.recording.CallEar
 import com.echoledger.mobile.recording.CallJournal
+import com.echoledger.mobile.recording.CaptureLog
 import com.echoledger.mobile.recording.Pcm
 import com.echoledger.mobile.recording.RecordingService
 import com.echoledger.mobile.testsupport.AppTest
@@ -19,6 +20,7 @@ import com.echoledger.mobile.testsupport.ServerFixtures
 import com.echoledger.mobile.testsupport.pairLocally
 import com.echoledger.mobile.testsupport.pumpUntil
 import com.echoledger.mobile.ui.v2.shell.UiFlags
+import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.runBlocking
@@ -184,8 +186,11 @@ class CallServiceTest : AppTest() {
         }
     }
 
-    /** A call from its ring to its end; [during] runs in the middle of it. What was kept of it. */
-    private fun call(during: () -> Unit): Pair<Long, String>? {
+    /** A call from its ring to its end, which is there when it [isOver]; [during] runs in its middle. What was kept of it. */
+    private fun call(
+        isOver: (id: String) -> Boolean = { id -> CallJournal.book(app).calls.first { it.id == id }.finished },
+        during: () -> Unit
+    ): Pair<Long, String>? {
         val before = CallJournal.book(app).calls.map { it.id }
         helper.listener!!.onCallStarted("com.whatsapp")
         pumpUntil("the call to start") { RecordingService.isRecording && CallJournal.book(app).calls.any { it.id !in before } }
@@ -196,7 +201,7 @@ class CallServiceTest : AppTest() {
         pumpUntil("the whole call") { System.nanoTime() - began > (SECONDS * 100 + 1_500) * 1_000_000L }
         helper.listener!!.onCallEnded()
         pumpUntil("the call to be finished") {
-            !RecordingService.isRecording && !RecordingService.isSaving && CallJournal.book(app).calls.first { it.id == id }.finished
+            !RecordingService.isRecording && !RecordingService.isSaving && isOver(id)
         }
         return app.graph.recordings.get(id)?.let { it.plainSize to it.sha256 }
     }
@@ -306,6 +311,25 @@ class CallServiceTest : AppTest() {
         pumpFor(4_000)
         assertEquals(before, messages.size)
         assertFalse("its end was told to somebody", messages.any { "\"ended\"" in it })
+    }
+
+    /** A full phone at the end of a call: its recording is kept and saved later, so its checks are kept as well. */
+    @Test
+    fun `a call whose recording is saved later tells its end like any other`() {
+        MadadLibrary.need()
+        on(true)
+        val messages = CopyOnWriteArrayList<String>()
+        val library = File(app.noBackupFilesDir, "recordings")
+        call(isOver = { CaptureLog.lines(app).any { "the sound is kept and tried again" in it } }) {
+            pumpUntil("its first sound") { calls.isNotEmpty() }
+            (calls.single() as CheckedCall).follow(Follower { messages.add(it.json) }, from = 1)
+            linesCame()
+            library.deleteRecursively()
+            library.writeText("")
+        }
+        pumpUntil("the end of the call") { messages.any { "\"ended\"" in it } }
+        library.delete()
+        library.mkdirs()
     }
 
     /** The app can be gone at any moment: a next start finds nothing of the checks that it could send again. */
