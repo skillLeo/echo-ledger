@@ -102,7 +102,7 @@ final class ShortNoteCheck
                 $out[] = $engine;
             }
         }
-        usort($out, fn (SttProviderKey $a, SttProviderKey $b): int => $this->settings->priceFor($a, SttUseCase::VoiceNote) <=> $this->settings->priceFor($b, SttUseCase::VoiceNote));
+        usort($out, fn (SttProviderKey $a, SttProviderKey $b): int => $this->settings->orderPrice($a, SttUseCase::VoiceNote) <=> $this->settings->orderPrice($b, SttUseCase::VoiceNote));
 
         return $out;
     }
