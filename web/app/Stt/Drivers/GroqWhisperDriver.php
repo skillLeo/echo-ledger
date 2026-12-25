@@ -12,6 +12,7 @@ use App\Services\ChunkedUploadService;
 use App\Services\CredentialVault;
 use App\Services\SessionMarkers;
 use App\Services\SettingsRepository;
+use App\Services\Workspaces\PlanLimits;
 use App\Stt\Audio\AudioPrep;
 use App\Stt\ChannelLanguage;
 use App\Stt\Contracts\ClipTranscriber;
@@ -31,6 +32,7 @@ use App\Stt\Exceptions\UnsupportedFeature;
 use App\Stt\GroqPacer;
 use App\Stt\LanguageChoice;
 use App\Stt\ScriptCheck;
+use App\Stt\Support\EngineAnswer;
 use App\Stt\Support\PartCache;
 use App\Stt\TranscriptNormalizer;
 use App\Stt\WhisperChecks;
@@ -288,10 +290,10 @@ final class GroqWhisperDriver implements ClipTranscriber, SttProvider
         if (! $this->prep->available()) {
             $size = (int) @filesize($path);
             if ($size > self::MAX_UPLOAD_BYTES && $recording !== null) {
-                return [['path' => null, 'url' => URL::temporarySignedRoute('api.recordings.audio', now()->addMinutes(30), ['recording' => $recording->id]), 'start' => 0.0, 'end' => ($recording->duration_ms ?? 0) / 1000, 'keep_from' => 0.0, 'side' => $channel]];
+                return [['path' => null, 'url' => URL::temporarySignedRoute('api.recordings.audio', now()->addMinutes(30), ['recording' => $recording->id]), 'start' => 0.0, 'end' => PlanLimits::fileMs($recording) / 1000, 'keep_from' => 0.0, 'side' => $channel]];
             }
 
-            return [['path' => $path, 'url' => null, 'start' => 0.0, 'end' => ($recording->duration_ms ?? 0) / 1000, 'keep_from' => 0.0, 'side' => $channel]];
+            return [['path' => $path, 'url' => null, 'start' => 0.0, 'end' => PlanLimits::fileMs($recording) / 1000, 'keep_from' => 0.0, 'side' => $channel]];
         }
         $wav = $temps[] = $this->uploads->tempPath('groq-side');
         // A two-sided file split here takes one channel; a per-channel file or a mono file is taken as it is.
@@ -390,7 +392,7 @@ final class GroqWhisperDriver implements ClipTranscriber, SttProvider
             ? sprintf('groq:%s:%d:%.3f-%.3f:%s:%s', $this->model(), $chunk['side'], $chunk['start'], $chunk['end'], $language ?? 'auto', sha1($prompt)).($temperature === '0' ? '' : ':t'.$temperature)
             : null;
         $kept = $part !== null ? $this->parts->get((string) $this->transcriptId, $part) : null;
-        if ($kept !== null) {
+        if ($kept !== null && self::holdsWords($kept)) {
             return $kept;
         }
         $key = $this->ownKey ?? $this->vault->require('groq', 'api_key');
@@ -438,11 +440,20 @@ final class GroqWhisperDriver implements ClipTranscriber, SttProvider
         $this->pacer->observe($keyId, $response);
         $json = (array) $response->throw()->json();
         $this->pacer->record($keyId, $billedMs);
+        if (! self::holdsWords($json)) {
+            throw EngineAnswer::broken('Groq'); // before it is kept: Try again asks for this part anew
+        }
         if ($part !== null) {
             $this->parts->put((string) $this->transcriptId, $part, $json);
         }
 
         return $json;
+    }
+
+    /** @param  array<string, mixed>  $json  Whisper's verbose_json answer */
+    private static function holdsWords(array $json): bool
+    {
+        return EngineAnswer::holdsWords($json['segments'] ?? null, $json['text'] ?? null);
     }
 
     /**

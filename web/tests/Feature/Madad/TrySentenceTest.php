@@ -134,18 +134,21 @@ it('asks for nobody else, and for no sentence that is none', function (): void {
     trySentence($this->device, $this->story['file'], str_repeat('ن', 300))->assertOk();
 });
 
-it('needs what the checks of a call need, and says why there is none', function (Closure $without, int $status, string $code): void {
+it('needs what the checks of a call need, and says why there is none', function (Closure $without, int $status, string $code, ?string $feature = null): void {
     relayAnswers();
     $without($this->device);
-    trySentence($this->device, $this->story['file'])->assertStatus($status)->assertJsonPath('code', $code);
+    $answer = trySentence($this->device, $this->story['file'])->assertStatus($status)->assertJsonPath('code', $code);
+    if ($feature !== null) {
+        $answer->assertJsonPath('feature', $feature);
+    }
     expect(triesSent())->toBe([]);
 })->with([
     'the checks are switched off' => [function (Device $d): void {
         callChecksFor($d, ['md_ear2']);
         app(InterfaceFlags::class)->set(InterfaceFlags::MD_CHECK, false, 0, [], [], 'off');
         app(InterfaceFlags::class)->forget();
-    }, 403, 'turned_off'],
-    'Madad in calls is switched off' => [fn (Device $d) => app(CallSwitch::class)->set(false, 1), 403, 'feature_not_in_plan'],
+    }, 403, 'turned_off', 'call_checks'],
+    'Madad in calls is switched off' => [fn (Device $d) => app(CallSwitch::class)->set(false, 1), 403, 'turned_off', 'madad'],
     'the plan has none' => [fn (Device $d) => callChecksFor($d, CALL_FLAGS, 'free'), 403, 'feature_not_in_plan'],
     'no engine is open' => [fn () => config(['madad.MA-04d.rights.checks.engines' => ['openai']]), 503, 'relay_unavailable'],
     'the relay is on a private address' => [fn () => RelayHealth::$resolveUsing = fn (string $host): array => ['93.184.215.14', '10.0.0.5'], 503, 'relay_unavailable'],

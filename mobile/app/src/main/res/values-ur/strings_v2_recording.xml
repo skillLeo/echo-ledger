@@ -164,6 +164,7 @@
     <string name="v2_rec_retry">دوبارہ کوشش کریں</string>
     <string name="v2_rec_retrying">دوبارہ کوشش ہو رہی ہے…</string>
     <string name="v2_rec_check_key">اپنی کی چیک کریں</string>
+    <string name="v2_rec_saved_after_close">یہ ریکارڈنگ ایپ بند ہونے کے بعد محفوظ ہوئی۔</string>
     <string name="v2_rec_empty">ٹرانسکرپٹ خالی ہے: کوئی بات نہیں سنی گئی۔</string>
     <string name="v2_rec_quick">یہ فوری ٹرانسکرپٹ ہے۔ بہتر ٹرانسکرپٹ بنائیں؟</string>
     <string name="v2_rec_improve">بہتر بنائیں</string>

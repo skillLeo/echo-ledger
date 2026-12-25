@@ -89,7 +89,8 @@ final class UsageBreakdown
             $live = $engine === null ? 0.0 : $this->settings->priceFor($engine, SttUseCase::LiveCaptions);
             $defaults[$provider] = [
                 'live_hour' => $live > 0.0 || $engine === null ? $live : $this->settings->priceFor($engine, SttUseCase::GameTranslate),
-                'final_hour' => $engine === null ? 0.0 : $this->settings->priceFor($engine, SttUseCase::FinalTranscript),
+                // Gemini's as it stands in Settings: its default means Google's prices by model and day (line()).
+                'final_hour' => $engine === null ? 0.0 : $this->settings->enteredPrice($engine, SttUseCase::FinalTranscript),
                 'input_mtok' => 0.0,
                 'output_mtok' => 0.0,
             ];
@@ -231,7 +232,7 @@ final class UsageBreakdown
         $rows = UsageLedgerEntry::query()->withoutGlobalScope(WorkspaceScope::class)
             ->when($workspaceId !== null, fn ($q) => $q->where('workspace_id', $workspaceId))
             ->where('occurred_at', '>=', $from->copy()->utc())->where('occurred_at', '<', $to->copy()->utc())
-            ->toBase()->select(['provider', 'source', 'billable', 'billed_ms', 'input_tokens', 'output_tokens', 'cost_usd', 'occurred_at'])->cursor();
+            ->toBase()->select(['provider', 'use_case', 'source', 'billable', 'billed_ms', 'input_tokens', 'output_tokens', 'cost_usd', 'occurred_at'])->cursor();
         foreach ($rows as $row) {
             $key = Carbon::parse($row->occurred_at, 'UTC')->setTimezone($zone)->format('Y-m-d');
             if (! isset($days[$key])) {
@@ -284,11 +285,12 @@ final class UsageBreakdown
             $cost = (float) $row->cost_usd;
         } elseif (! (bool) $row->billable) {
             $cost = 0.0;
-        } elseif ($table === null) {
-            // A provider the table does not list (self-hosted, Azure): what the ledger stored.
+        } elseif ($table === null || ($provider === SttProviderKey::Gemini->value && GeminiPrices::follows($table['final_hour']))) {
+            // A provider the table does not list (self-hosted, Azure), and Gemini without a price of the super admin's own
+            // (it has no single price an hour): what the ledger stored.
             $cost = (float) $row->cost_usd;
         } else {
-            $hour = $row->source === UsageLedgerEntry::SOURCE_DEVICE ? $table['live_hour'] : $table['final_hour'];
+            $hour = UsageLedgerEntry::isLive((string) $row->source, (string) $row->use_case) ? $table['live_hour'] : $table['final_hour'];
             $cost = $billed / 3_600_000 * $hour + $in / 1_000_000 * $table['input_mtok'] + $out / 1_000_000 * $table['output_mtok'] + (float) $row->stored_only_usd;
         }
 

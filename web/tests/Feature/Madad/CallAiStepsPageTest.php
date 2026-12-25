@@ -6,6 +6,7 @@ use App\Filament\Admin\Pages\CallAiSteps;
 use App\Models\AuditEvent;
 use App\Models\Setting;
 use App\Services\Madad\AiSteps;
+use App\Services\Madad\CallSwitch;
 use App\Services\Madad\Engines;
 use App\Services\SettingsRepository;
 use Filament\Facades\Filament;
@@ -180,6 +181,7 @@ it('writes a line of its own for each kind, short enough for the log, however ma
 
 it('switches one kind off while another one that is on has its model off', function () {
     openEngines();
+    app(CallSwitch::class)->set(true, 0);
     app(AiSteps::class)->set('first_look', true, 1200, 1000, 15, 0);
     app(AiSteps::class)->set('sentence', true, 1500, 75, 130, 0);
     app(Engines::class)->set('claude-opus-5-5', false, 4000, 0);

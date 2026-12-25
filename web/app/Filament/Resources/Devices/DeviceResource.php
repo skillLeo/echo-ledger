@@ -78,6 +78,7 @@ class DeviceResource extends Resource
         $wide = fn (Column $column): Column => $v2 ? V2Tables::inColumns($column) : $column->visibleFrom('xl');
 
         return $table
+            ->modelLabel(__('device'))->pluralModelLabel(__('devices'))
             ->defaultSort('last_seen_at', 'desc')
             ->columns([
                 // Since v1.6 the readable name ("Galaxy S25 Ultra", "Windows 11 PC"), or the one the person chose.

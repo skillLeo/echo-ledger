@@ -67,6 +67,7 @@ final class CallTicket
         private readonly SettingsRepository $settings,
         private readonly AssistPlans $plans,
         private readonly Workspaces $workspaces,
+        private readonly CheckSwitches $switches,
     ) {}
 
     /**
@@ -113,6 +114,12 @@ final class CallTicket
         }
         if ($row->client_id !== null) {
             $claims += ['file_id' => $row->client_id, 'file_v' => $row->file_version];
+        }
+
+        // Asked after the call has its row: for who had none before, a check that went off for new people is off.
+        $off = $this->switches->offFor($user);
+        if ($off !== []) {
+            $claims['quiet'] = $off;
         }
 
         return $this->answer($url, [...$claims, 'cents' => $row->held_cents], $now) + ['rights' => $rights];
@@ -213,7 +220,7 @@ final class CallTicket
 
     /**
      * The rights that are on for the person and in their plan; with none, the reason. While Madad in calls is switched off,
-     * no plan has them.
+     * nobody hears a word about their plan.
      *
      * @return non-empty-list<string>
      */
@@ -223,7 +230,8 @@ final class CallTicket
         if ($on === []) {
             throw new ApiError(403, 'turned_off', 'Checks during calls are turned off for now. Captions keep working.', ['feature' => 'call_checks']);
         }
-        $planned = $this->calls->on() ? $this->rights->inPlan($on, $user, $workspaceId) : [];
+        $this->calls->check();
+        $planned = $this->rights->inPlan($on, $user, $workspaceId);
         if ($planned === []) {
             throw Entitlements::locked((string) config("madad.MA-04d.rights.{$on[0]}.feature"));
         }
