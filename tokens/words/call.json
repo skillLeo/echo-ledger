@@ -1234,6 +1234,192 @@
       "ar": "يتحدث {language}",
       "ur": "{language} بول رہے ہیں",
       "note": "The design's words (L.meLang, L.themLang) with any language"
+    },
+    "yes.none.recording": {
+      "en": "Nothing is recorded yet",
+      "ar": "لا شيء يُسجَّل الآن",
+      "ur": "ابھی کچھ ریکارڈ نہیں ہو رہا",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "yes.none.read_only": {
+      "en": "Nothing is heard yet",
+      "ar": "لا شيء يُسمَع الآن",
+      "ur": "ابھی کچھ سنا نہیں جا رہا",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "yes.first": {
+      "en": "It starts when you press “Everybody said yes”.",
+      "ar": "يبدأ عندما تضغط «وافق الجميع».",
+      "ur": "یہ تب شروع ہو گا جب آپ «سب نے ہاں کہا» دبائیں گے۔",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "yes.send": {
+      "en": "Send this to everybody, or say it",
+      "ar": "أرسل هذا إلى الجميع أو قله لهم",
+      "ur": "یہ سب کو بھیجیں، یا خود کہیں",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "yes.notice.read_only": {
+      "en": "I use an assistant that translates this call. It does not record it. Is that okay?",
+      "ar": "أستخدم مساعدًا يترجم هذه المكالمة ولا يسجلها. هل توافق؟",
+      "ur": "میں ایک اسسٹنٹ استعمال کرتا ہوں جو کال کا ترجمہ کرتا ہے، ریکارڈ نہیں کرتا۔ ٹھیک ہے؟",
+      "note": "Draft for Hassam and the lawyer: the sentence for the others in Read only"
+    },
+    "yes.language": {
+      "en": "Their language",
+      "ar": "لغتهم",
+      "ur": "ان کی زبان",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "yes.copy": {
+      "en": "Copy",
+      "ar": "نسخ",
+      "ur": "کاپی کریں",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "yes.copied": {
+      "en": "Copied. Paste it into the chat.",
+      "ar": "تم النسخ. الصقه في المحادثة.",
+      "ur": "کاپی ہو گیا۔ اسے چیٹ میں پیسٹ کریں۔",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "yes.copyFailed": {
+      "en": "Couldn’t copy. Select the text and copy it.",
+      "ar": "تعذّر النسخ. حدد النص وانسخه.",
+      "ur": "کاپی نہیں ہو سکا۔ متن منتخب کر کے کاپی کریں۔",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "yes.question.record_and_translate": {
+      "en": "Did everybody say yes?",
+      "ar": "هل وافق الجميع؟",
+      "ur": "کیا سب نے ہاں کہا؟",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "yes.question.record": {
+      "en": "Did everybody say yes to the recording?",
+      "ar": "هل وافق الجميع على التسجيل؟",
+      "ur": "کیا سب نے ریکارڈنگ کے لیے ہاں کہا؟",
+      "note": "Draft for Hassam and the lawyer: only if the lawyer wants two questions"
+    },
+    "yes.question.translate": {
+      "en": "Did everybody say yes to the translation?",
+      "ar": "هل وافق الجميع على الترجمة؟",
+      "ur": "کیا سب نے ترجمے کے لیے ہاں کہا؟",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "yes.all": {
+      "en": "Everybody said yes",
+      "ar": "وافق الجميع",
+      "ur": "سب نے ہاں کہا",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "yes.notYet": {
+      "en": "Not yet",
+      "ar": "ليس بعد",
+      "ur": "ابھی نہیں",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "yes.no": {
+      "en": "Someone said no",
+      "ar": "رفض أحدهم",
+      "ur": "کسی نے منع کیا",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "yes.refused.recording": {
+      "en": "This call is not recorded",
+      "ar": "هذه المكالمة لا تُسجَّل",
+      "ur": "یہ کال ریکارڈ نہیں ہو گی",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "yes.refused.read_only": {
+      "en": "This call is not translated",
+      "ar": "هذه المكالمة لا تُترجَم",
+      "ur": "اس کال کا ترجمہ نہیں ہو گا",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "yes.refused.more": {
+      "en": "Someone said no. Nothing was heard and nothing was kept.",
+      "ar": "رفض أحدهم. لم يُسمَع شيء ولم يُحفَظ شيء.",
+      "ur": "کسی نے منع کیا۔ نہ کچھ سنا گیا، نہ محفوظ ہوا۔",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "yes.again": {
+      "en": "Ask again",
+      "ar": "اسأل مرة أخرى",
+      "ur": "دوبارہ پوچھیں",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "yes.startWhy": {
+      "en": "Works when everybody said yes",
+      "ar": "يعمل بعد أن يوافق الجميع",
+      "ur": "سب کی ہاں کے بعد چلے گا",
+      "note": "Draft for Hassam and the lawyer: why Start is grey"
+    },
+    "yes.sign": {
+      "en": "Their yes",
+      "ar": "موافقتهم",
+      "ur": "ان کی ہاں",
+      "note": "Draft for Hassam and the lawyer: the sign in the top bar during the call"
+    },
+    "yes.pressed": {
+      "en": "You pressed “Everybody said yes” at {time}.",
+      "ar": "ضغطتَ «وافق الجميع» الساعة {time}.",
+      "ur": "آپ نے {time} پر «سب نے ہاں کہا» دبایا۔",
+      "note": "Draft for Hassam and the lawyer: what the user pressed, never that anybody agreed"
+    },
+    "yes.joined": {
+      "en": "Somebody new joined? Ask them too.",
+      "ar": "انضم شخص جديد؟ اسأله أيضًا.",
+      "ur": "کوئی نیا شامل ہوا؟ اس سے بھی پوچھیں۔",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "yes.stop.recording": {
+      "en": "Stop and delete this recording?",
+      "ar": "إيقاف هذا التسجيل وحذفه؟",
+      "ur": "یہ ریکارڈنگ روک کر ڈیلیٹ کریں؟",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "yes.stop.recording.more": {
+      "en": "The sound and the text of this call are deleted. You cannot bring them back.",
+      "ar": "يُحذف صوت هذه المكالمة ونصها، ولا يمكنك استرجاعهما.",
+      "ur": "اس کال کی آواز اور متن ڈیلیٹ ہو جائیں گے۔ آپ انہیں واپس نہیں لا سکتے۔",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "yes.stop.recording.do": {
+      "en": "Stop and delete",
+      "ar": "إيقاف وحذف",
+      "ur": "روکیں اور ڈیلیٹ کریں",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "yes.stop.read_only": {
+      "en": "Stop the translation?",
+      "ar": "إيقاف الترجمة؟",
+      "ur": "ترجمہ روکیں؟",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "yes.stop.read_only.more": {
+      "en": "Nothing of this call was kept.",
+      "ar": "لم يُحفَظ شيء من هذه المكالمة.",
+      "ur": "اس کال کا کچھ بھی محفوظ نہیں ہوا۔",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "yes.stop.read_only.do": {
+      "en": "Stop",
+      "ar": "إيقاف",
+      "ur": "روکیں",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "yes.stop.keep": {
+      "en": "Go on with the call",
+      "ar": "متابعة المكالمة",
+      "ur": "کال جاری رکھیں",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "yes.mark": {
+      "en": "You pressed “Everybody said yes”",
+      "ar": "ضغطتَ «وافق الجميع»",
+      "ur": "آپ نے «سب نے ہاں کہا» دبایا",
+      "note": "Draft for Hassam and the lawyer: the mark at 0:00 of a recording, at most 40 letters"
     }
   }
 }
