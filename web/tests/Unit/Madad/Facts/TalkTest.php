@@ -11,7 +11,7 @@ require_once __DIR__.'/Support/gate_world.php';
 
 /*
 | How people talk about a price, a day and what is in it: more than two thousand invented lines in English, Arabic, Urdu and
-| Roman Urdu (Support/talk_cases.json). One row: "w" what it shows, "l" the language the engine names, "t" the lines, "c"
+| Roman Urdu (Support/talk_cases.json and talk_cases_more.json, no file above 1 MiB). One row: "w" what it shows, "l" the language the engine names, "t" the lines, "c"
 | the claims [line, quote, kind, words for the topic, line of the yes, quote of the yes, topic], "x" the fact that must come
 | out ("-" none, "+" any), "on" the day of the call where it matters, "s" what it is when it is no call: the lines of a
 | document or a web page stand on one page, a voice note is spoken. A row marked "open" still comes out wrong: that number may only go down.
@@ -23,7 +23,9 @@ const TALK_STILL_OPEN = 14;
 function talkRows(): array
 {
     static $groups = [];
-    foreach ($groups === [] ? json_decode((string) file_get_contents(__DIR__.'/Support/talk_cases.json'), true, flags: JSON_THROW_ON_ERROR) : [] as $n => $row) {
+    $files = ['talk_cases.json', 'talk_cases_more.json'];
+    $rows = fn (string $file): array => json_decode((string) file_get_contents(__DIR__.'/Support/'.$file), true, flags: JSON_THROW_ON_ERROR);
+    foreach ($groups === [] ? array_merge(...array_map($rows, $files)) : [] as $n => $row) {
         $groups[$row['w']][] = ['n' => $n + 1, ...$row];
     }
 
