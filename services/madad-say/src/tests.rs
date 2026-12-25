@@ -266,9 +266,11 @@ fn no_reader_finds_a_number_that_the_rule_misses() {
 }
 
 /// `days.txt` and `told.txt`: `@ rule` above its rows, and a row is `tells|language|sentence` or `other|language|sentence`.
+/// `value|language|sentence`: it tells the words of the rule by a day or a number in them.
 struct Told<'a> {
     rule: &'a str,
     tells: bool,
+    by_value: bool,
     code: &'a str,
     text: &'a str,
 }
@@ -281,8 +283,8 @@ fn told(file: &str) -> Vec<Told<'_>> {
             rule = head;
             continue;
         }
-        let [way @ ("tells" | "other"), code, text] = line.split('|').collect::<Vec<_>>()[..] else { panic!("no row: {line}") };
-        out.push(Told { rule, tells: way == "tells", code, text });
+        let [way @ ("tells" | "value" | "other"), code, text] = line.split('|').collect::<Vec<_>>()[..] else { panic!("no row: {line}") };
+        out.push(Told { rule, tells: way != "other", by_value: way == "value", code, text });
     }
     out
 }
@@ -396,7 +398,8 @@ fn the_words_of_a_rule_are_found_in_every_form() {
         ];
         for (say, rule) in ways {
             let guard = run(&say, &allowed("price"), &[from(rule)], None).map(|(guard, _)| guard);
-            if (guard == Some("private_text")) != t.tells {
+            let its_guard = if t.by_value { "private_value" } else { "private_text" };
+            if (guard == Some(its_guard)) != t.tells {
                 wrong.push(format!("{} but {guard:?}: {} | {}|{}", if t.tells { "tells" } else { "other" }, t.rule, t.code, t.text));
             }
         }

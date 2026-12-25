@@ -51,10 +51,12 @@ dependencies = [
  "hmac",
  "hyper",
  "hyper-util",
+ "madad-agreed",
  "madad-checks",
  "madad-core",
  "madad-engines",
  "madad-file",
+ "madad-missed",
  "madad-record",
  "madad-sound",
  "reqwest",
@@ -881,6 +883,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
+name = "madad-agreed"
+version = "0.1.0"
+dependencies = [
+ "madad-core",
+ "madad-record",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "madad-checks"
 version = "0.1.0"
 dependencies = [
@@ -927,6 +939,17 @@ dependencies = [
 [[package]]
 name = "madad-file"
 version = "0.1.0"
+
+[[package]]
+name = "madad-missed"
+version = "0.1.0"
+dependencies = [
+ "madad-core",
+ "madad-record",
+ "madad-translate",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "madad-record"

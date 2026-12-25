@@ -379,6 +379,7 @@ fn step(call: &mut Call, dice: &mut Dice, known: &mut Known) {
                 known.by_hand.insert(wall(call.ms));
                 call.act(|deals, now| deals.they_said_yes(now));
             }
+            AgreedState::Unknown => unreachable!("only a newer version has other states"),
         }
         return;
     }

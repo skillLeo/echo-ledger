@@ -46,7 +46,12 @@ final class Correction
         $day = ($fact['happened_at'] ?? null)?->copy()->setTimezone($zone)->shiftTimezone('UTC');
         // What is typed is about the fact's own topic, so a word like "included" needs no name beside it.
         $value = ValueGate::find(new Span($line, 0, mb_strlen($text, 'UTF-8')), $fact['kind'], [$text], answered: true, on: $day);
-        $found = $value === Refusal::Bare ? self::bareNumber($line, $old) : ($value instanceof Refusal || $value === null || $value->soft ? null : $value->toArray());
+        $found = match (true) {
+            $value === Refusal::Bare => self::bareNumber($line, $old),
+            $value === Refusal::Use && $fact['kind'] === 'payment' => self::bareShare($line),
+            $value instanceof Refusal || $value === null || $value->soft => null,
+            default => $value->toArray(),
+        };
         if ($found !== null && $isDay) {
             $found = self::onItsDay($found, $fact, $old, $zone);
         }
@@ -78,6 +83,20 @@ final class Correction
         $only = count($facts) === 1 && $facts[0]->kind === 'number' && $facts[0]->also === [] && trim($line->text) === trim($facts[0]->text);
 
         return in_array($old['kind'] ?? null, ['amount', 'percent'], true) && $only && (is_int($facts[0]->value) || is_float($facts[0]->value)) ? ['kind' => $old['kind'] === 'percent' ? 'percent' : 'number', 'value' => $facts[0]->value] : null;
+    }
+
+    /**
+     * "40%" for a payment: in a call a share needs a word that says what it is a share of; here the payment itself says it,
+     * when nothing else was typed.
+     *
+     * @return array{kind: string, value: int|float}|null
+     */
+    private static function bareShare(Line $line): ?array
+    {
+        $facts = $line->facts();
+        $only = count($facts) === 1 && $facts[0]->kind === 'percent' && $facts[0]->also === [] && trim($line->text) === trim($facts[0]->text);
+
+        return $only && (is_int($facts[0]->value) || is_float($facts[0]->value)) ? ['kind' => 'percent', 'value' => $facts[0]->value] : null;
     }
 
     /**

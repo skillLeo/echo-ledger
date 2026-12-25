@@ -241,6 +241,22 @@ describe("what was learned", () => {
     expect(onAnswer).toHaveBeenCalledWith("l0", { answer: "fix", text: "60% before" });
   });
 
+  it("the keyboard stays at the point whose buttons went", () => {
+    const [one] = five;
+    const { rerender } = render(<LearnedCards lang="en" learned={[one]} onAnswer={() => {}} />);
+    const press = (name: string | RegExp) => { button(name).focus(); fireEvent.click(button(name)); };
+    const card = screen.getByRole("region", { name: "Topic 0" });
+    press(/^Fix: /);
+    press("Cancel");
+    expect(document.activeElement).toBe(card);
+    press(/^Fix: /);
+    fireEvent.keyDown(screen.getByRole("textbox"), { key: "Escape" });
+    expect(document.activeElement).toBe(card);
+    press(/^Right: /);
+    rerender(<LearnedCards lang="en" learned={[{ ...one, answer: "right" }]} onAnswer={() => {}} />);
+    expect([document.activeElement, within(card).queryAllByRole("button").length]).toEqual([card, 0]);
+  });
+
   it("asks the question above the cards where the strip has no head", () => {
     const data = after("en", "agreed");
     render(<AfterStrip lang="en" assistant="Madad" as="stack" data={data} onAnswer={() => {}} />);

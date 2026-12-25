@@ -417,6 +417,22 @@ fn the_checks_are_off() {
 }
 
 #[test]
+fn the_points_of_a_file_are_its_topics_with_their_deals_and_the_proofs_that_open() {
+    let quote = json!({"kind": "document", "file_id": "f_1", "name": "offer.pdf", "page": 2, "quote": "Website: 5,000", "quote_lang": "en"});
+    let mut empty = quote.clone();
+    empty["quote"] = json!(" ");
+    let topic = |id: &str, proof: Value| json!({"id": id, "kind": "price", "names": {"en": id}, "deal": {"value": riyals(5_000), "proof": proof}, "last": {"value": riyals(4_000)}});
+    let mut file = json!({"pack": "1.0", "version": 1, "file_id": "p_test", "topics": [topic("t-1", json!([empty, quote])), topic("t-2", json!([empty]))]});
+    file["private"] = json!({"rules": [{"id": "r-1", "topic": "t-2", "kind": "price", "op": "at_least", "value": riyals(4_500), "text": "SECRET"}]});
+    let file = Pack::read(&file.to_string()).expect("a pack");
+    let points: Vec<Value> = file.points().map(|(topic, deal)| json!({"topic": topic, "deal": deal})).collect();
+    let names = |id: &str| json!({"id": id, "names": {"en": id, "ar": id, "ur": id}});
+    assert_eq!(points[0]["topic"], names("t-1"));
+    assert_eq!((&points[0]["deal"]["value"], &points[0]["deal"]["proof"]), (&riyals(5_000), &json!([quote])));
+    assert_eq!(points[1..], [json!({"topic": names("t-2"), "deal": null})], "what was only said, or has no proof that opens, is no deal; a rule is told nowhere");
+}
+
+#[test]
 fn a_text_that_is_no_pack() {
     let change = |field: &str, value: Value| {
         let mut pack = pack();

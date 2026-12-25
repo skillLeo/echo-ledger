@@ -4187,5 +4187,11 @@
     "request links": "درخواست کے لنکس",
     "This recording is saved. Delete it from your Library.": "یہ ریکارڈنگ محفوظ ہو چکی ہے۔ اسے اپنی لائبریری سے حذف کریں۔",
     "Pick one model of :engine: a recording keeps one run per engine.": ":engine کا ایک ہی ماڈل چنیں: ایک ریکارڈنگ پر ہر انجن کا ایک ہی رن رہتا ہے۔",
-    ":engine hears one side at a time: it needs this stereo recording as WAV or as one file per side.": ":engine ایک وقت میں ایک ہی طرف کی آواز سنتا ہے: اسے یہ سٹیریو ریکارڈنگ WAV میں یا ہر طرف کی الگ فائل کی صورت میں چاہیے۔"
+    ":engine hears one side at a time: it needs this stereo recording as WAV or as one file per side.": ":engine ایک وقت میں ایک ہی طرف کی آواز سنتا ہے: اسے یہ سٹیریو ریکارڈنگ WAV میں یا ہر طرف کی الگ فائل کی صورت میں چاہیے۔",
+    "Your call": "آپ کی کال",
+    "Opening your call…": "آپ کی کال کھل رہی ہے…",
+    "This page is not ready yet. Follow the call on your computer.": "یہ صفحہ ابھی تیار نہیں۔ کال اپنے کمپیوٹر پر دیکھیں۔",
+    "Turn on JavaScript in your browser to follow the call here.": "کال یہاں دیکھنے کے لیے اپنے براؤزر میں JavaScript آن کریں۔",
+    "A call is running now.": "ایک کال ابھی جاری ہے۔",
+    "Follow the call here": "کال یہاں دیکھیں"
 }

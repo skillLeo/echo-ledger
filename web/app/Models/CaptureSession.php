@@ -17,6 +17,7 @@ use App\Models\Concerns\OwnedByMaker;
 use App\Models\Scopes\WorkspaceScope;
 use App\Services\Deletions\DeletedKinds;
 use App\Services\Deletions\DeletionList;
+use App\Services\Madad\ProjectFacts;
 use App\Services\ProviderCopyEraser;
 use App\Services\Screens\ScreenStore;
 use App\Services\SettingsRepository;
@@ -495,6 +496,19 @@ class CaptureSession extends Model
             } elseif ($session->isDirty('client_id') && ! $session->isDirty('filed_by')) {
                 $session->filed_by = self::FILED_BY_USER;
             }
+        });
+        // What a call agreed is agreed with one person. Filed under another one it is agreed no more: in the same transaction,
+        // and at the moment its facts leave the old project, which show only while their call is filed there.
+        static::updated(function (CaptureSession $session): void {
+            if (! $session->wasChanged('client_id')) {
+                return;
+            }
+            [$from, $to] = [$session->getOriginal('client_id'), $session->client_id];
+            // A contact or a rule files only what is in the Inbox; whose call it is was said by nobody then.
+            if (($to !== null && $session->filed_by !== self::FILED_BY_USER) || ! MadadCall::acrossPeople()->whereKey($session->id)->exists()) {
+                return;
+            }
+            ProjectFacts::takeBackOfCall($session, in: static fn (string $file): bool => $to === null ? $file === $from : $file !== $to);
         });
         // A delete (tombstone) erases the provider's copy at once; our own encrypted copy waits 48 hours in the undo
         // bin (B17), then RetentionPolicy::emptyBin() erases it. Both once the delete is saved: nobody waits at a locked row

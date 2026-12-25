@@ -64,7 +64,7 @@ pub fn sign(secret: &Secret, timestamp: i64, method: &str, path: &str, body: &[u
 /// The server's check, for tests and for anyone mirroring it: the timestamp within ±60 s and the signature equal in
 /// constant time.
 pub fn verify(secret: &Secret, timestamp: i64, now: i64, method: &str, path: &str, body: &[u8], signature: &str) -> bool {
-    if (now - timestamp).abs() > TIMESTAMP_WINDOW_SECS {
+    if !is_recent(timestamp, now) {
         return false;
     }
     let Some(tag) = decode_hex(signature) else {
@@ -74,6 +74,11 @@ pub fn verify(secret: &Secret, timestamp: i64, now: i64, method: &str, path: &st
     mac.update(format!("{timestamp}\n{method}\n{path}\n").as_bytes());
     mac.update(body);
     mac.verify_slice(&tag).is_ok()
+}
+
+/// Whether a request signed at `timestamp` counts at `now`. It can be asked before there is a body to check.
+pub fn is_recent(timestamp: i64, now: i64) -> bool {
+    now.abs_diff(timestamp) <= TIMESTAMP_WINDOW_SECS.unsigned_abs()
 }
 
 fn decode_hex(text: &str) -> Option<Vec<u8>> {

@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use futures_util::FutureExt;
 use madad_engines::again::Limit;
-use tokio::sync::{Notify, Semaphore, mpsc};
+use tokio::sync::{Notify, Semaphore, SemaphorePermit, mpsc};
 use tokio::time::{Instant, sleep, sleep_until};
 
 use super::again::Purse;
@@ -20,6 +20,9 @@ use super::ring::{self, Cutter};
 use super::ticket::{CallClaims, CallVerifier, Right};
 use super::wire::Wire;
 use crate::auth::{AuthError, LEEWAY_SECS, MAX_TTL_SECS};
+use crate::checks::run::Kit;
+use crate::checks::try_it::{self, NoTry, Tried};
+use crate::checks::used::Kinds;
 use crate::config::{CallsConfig, RelayConfig, Shared};
 use crate::internal::InternalApi;
 use crate::session::close;
@@ -130,6 +133,8 @@ struct Known {
     tries: Limit,
     /// What its tickets let everything but the captions cost.
     money: Money,
+    /// And how much of that each kind of question to a model has used.
+    kinds: Kinds,
     running: Option<Running>,
 }
 
@@ -282,6 +287,12 @@ pub struct Calls {
     /// Somebody came with a ticket whose key is not known here.
     keys_wanted: Notify,
     pub(super) ears: Arc<dyn Ears>,
+    /// What the checks of all calls share.
+    pub(super) checks: Arc<Kit>,
+    /// The bodies of tried sentences that are being read.
+    bodies: Semaphore,
+    /// Where an agreement is saved.
+    pub(super) agreements: OnceLock<Arc<InternalApi>>,
     /// The bytes of sound all calls hold together.
     pub(super) held: Arc<Meter>,
     pub(super) cuts: Arc<Semaphore>,
@@ -306,11 +317,32 @@ impl Calls {
         Self::with_cutter(config, issuer, ears, ring::cut)
     }
 
+    /// The same with the model of the checks at another place.
+    pub fn with_checks(
+        config: Arc<Shared<RelayConfig>>,
+        issuer: impl Into<String>,
+        ears: Arc<dyn Ears>,
+        checks: Arc<Kit>,
+    ) -> Arc<Self> {
+        Self::made_of(config, issuer, ears, ring::cut, checks)
+    }
+
     pub(super) fn with_cutter(
         config: Arc<Shared<RelayConfig>>,
         issuer: impl Into<String>,
         ears: Arc<dyn Ears>,
         cutter: Cutter,
+    ) -> Arc<Self> {
+        let checks = Arc::new(Kit::new(config.clone()));
+        Self::made_of(config, issuer, ears, cutter, checks)
+    }
+
+    fn made_of(
+        config: Arc<Shared<RelayConfig>>,
+        issuer: impl Into<String>,
+        ears: Arc<dyn Ears>,
+        cutter: Cutter,
+        checks: Arc<Kit>,
     ) -> Arc<Self> {
         let limits = config.get().calls.clone();
         let purse = Purse::new(&config.get().again);
@@ -321,6 +353,9 @@ impl Calls {
             tickets,
             keys_wanted: Notify::new(),
             ears,
+            checks,
+            bodies: Semaphore::new(try_it::READ_AT_ONCE),
+            agreements: OnceLock::new(),
             held: Meter::for_all(limits.all_calls_bytes),
             cuts: Arc::new(Semaphore::new(limits.cuts_at_once)),
             cutter,
@@ -330,6 +365,26 @@ impl Calls {
             server: OnceLock::new(),
             ended: Notify::new(),
         })
+    }
+
+    /// The server that gives the call packs.
+    pub fn fetch_packs(&self, server: Arc<InternalApi>) {
+        self.checks.packs_from(server);
+    }
+
+    /// The server that saves what both sides agreed. The first one counts.
+    pub fn save_agreements(&self, server: Arc<InternalApi>) {
+        let _ = self.agreements.set(server);
+    }
+
+    /// Room to read one body for [`Self::try_sentence`], until it is dropped. `None`: too many are read now.
+    pub fn room_to_read(&self) -> Option<SemaphorePermit<'_>> {
+        self.bodies.try_acquire().ok()
+    }
+
+    /// What our user would see if the other side said this: the same checks, without a call.
+    pub async fn try_sentence(&self, asked: &[u8]) -> Result<Tried, NoTry> {
+        try_it::sentence(&self.checks, asked).await
     }
 
     /// Whether this relay takes calls: the server can switch it at any time.
@@ -409,6 +464,7 @@ impl Calls {
             clips_ms: Arc::default(),
             tries: self.purse.for_call(&claims.sub, &self.config().again),
             money: Money::of(claims.cents.unwrap_or(0)),
+            kinds: Kinds::default(),
             running: None,
         };
         list.known.insert(claims.sid, new);
@@ -664,7 +720,7 @@ impl Calls {
             number,
         });
         let (clips_ms, tries) = (call.clips_ms.clone(), call.tries.clone());
-        let money = call.money.clone();
+        let (money, kinds) = (call.money.clone(), call.kinds.clone());
         drop(list);
         let place = Place {
             calls: self.clone(),
@@ -673,6 +729,7 @@ impl Calls {
             clips_ms,
             tries,
             money,
+            kinds,
         };
         tokio::spawn(Call::new(place, claims, orders).run());
     }
@@ -696,6 +753,7 @@ pub(super) struct Place {
     pub tries: Limit,
     /// And what everything but its captions may cost.
     pub money: Money,
+    pub kinds: Kinds,
     number: u64,
 }
 
