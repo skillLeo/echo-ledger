@@ -29,6 +29,8 @@ export const UI_FLAG_NAMES = [
   "v21_urdu",
   // Call rules (contract 2.0.0-w and -x): the account's After each call, its rules and its remembered choices.
   "call_rules",
+  // PROJECTS_REDESIGN.md (contract 2.0.0-cd): the Projects sidebar, All projects, a project's page and New project.
+  "projects_v2",
   // UX-12: the small after-call card next to the pill, a notification when it can't show. The core decides what shows
   // (after_call_card.rs) and says so in the after-call state (`compact`), not this list.
   "v21_aftercall_card",

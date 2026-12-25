@@ -201,6 +201,7 @@ fun V2LibraryScreen(
     val offline by vm.offline.collectAsState()
     val clients by vm.clients.collectAsState()
     val settings by vm.settings.collectAsState()
+    val labelsOn = settings.uiFlags[com.echoledger.mobile.ui.v2.shell.UiFlags.LABELS_V2] == true
     // Live status (classic's rule): while something is uploading, being transcribed or converted to its default view,
     // the list asks again every 5 s, so "Converting to Roman Urdu… 60%" moves and goes; it stops once all is done.
     // A view still `making` 20 minutes after the recording last changed has stopped on the server (it says failed,
@@ -231,6 +232,8 @@ fun V2LibraryScreen(
     // The lists are read on opening and again after each sync (another device may have changed them).
     LaunchedEffect(syncing) { if (!syncing) vm.loadLists() }
     var addingToList by remember { mutableStateOf(false) }
+    // labels_v2: the one recording whose row menu opened Labels (the same sheet as the selection's).
+    var labelRow by remember { mutableStateOf<String?>(null) }
     var asking by remember { mutableStateOf<TranscribeAsk?>(null) }
     var query by rememberSaveable { mutableStateOf("") }
     // Where Library is (the title menu: a view, one of My views or a label), its filters (the contract's filter set) and
@@ -426,10 +429,31 @@ fun V2LibraryScreen(
             override suspend fun delete(list: ListDto) {
                 vm.deleteList(list.key)
             }
+
+            override suspend fun createLabel(name: String, colour: String, icon: String?): ListDto? =
+                vm.createList(name, colour, icon).onFailure { refused(it, name) }.getOrNull()
+
+            // Only what changed is sent: a new name reads the library again, an icon of null takes it away.
+            override suspend fun editLabel(list: ListDto, name: String, colour: String, icon: String?): Boolean {
+                val newName = name.takeIf { it != list.name }
+                val newColour = colour.takeIf { !it.equals(list.color, ignoreCase = true) }
+                val newIcon = com.echoledger.mobile.data.ListIcon(icon).takeIf { icon != list.icon }
+                if (newName == null && newColour == null && newIcon == null) return true
+                return vm.updateList(list.key, newName, newColour, newIcon).onFailure { refused(it, name) }.isSuccess
+            }
+
+            // Undo brings it back (its place and its recordings) while the server keeps it, a minute.
+            override suspend fun deleteLabel(list: ListDto) {
+                if (!vm.deleteList(list.key)) return
+                scope.launch {
+                    toasts.showUndo(res.getString(R.string.v2_lb_deleted, list.name), undo) { scope.launch { vm.restoreList(list.key) } }
+                }
+            }
         }
     }
-    if (addingToList) {
-        val chosenItems = library.filter { it.id in picked }
+    if (addingToList || labelRow != null) {
+        val chosenIds = labelRow?.let(::setOf) ?: picked
+        val chosenItems = library.filter { it.id in chosenIds }
         AddToListFlow(
             lists = lists,
             inAll = { list -> chosenItems.isNotEmpty() && chosenItems.all { com.echoledger.mobile.core.LibraryLists.carries(it, list) } },
@@ -448,7 +472,12 @@ fun V2LibraryScreen(
                 }
             },
             onCreate = { name, colour -> listActions.create(name, colour) },
-            onDismiss = { addingToList = false }
+            onDismiss = {
+                addingToList = false
+                labelRow = null
+            },
+            labelsV2 = labelsOn,
+            onCreateLabel = { name, colour, icon -> listActions.createLabel(name, colour, icon) }
         )
     }
     asking?.let { ask ->
@@ -490,12 +519,17 @@ fun V2LibraryScreen(
             onAction = { act(it, listOf(row.id), listOf(row.item)) },
             // New label…, New project… and Rename…: the ⋮'s own sheets, at that step.
             onSheet = { page ->
-                rowMenuPage = page
-                rowMenu = row
+                if (labelsOn && page == RowPage.Labels) {
+                    labelRow = row.id
+                } else {
+                    rowMenuPage = page
+                    rowMenu = row
+                }
             },
             onSelect = { pick(listOf(row.id)) },
             onTrash = { deleteRows(listOf(row.item)) },
-            onDismiss = { rowPopup = null }
+            onDismiss = { rowPopup = null },
+            labelsV2 = labelsOn
         )
     }
     rowMenu?.let { row ->
@@ -510,6 +544,7 @@ fun V2LibraryScreen(
             onAction = { act(it, listOf(row.id), listOf(row.item)) },
             onDismiss = { rowMenu = null },
             startPage = rowMenuPage,
+            onLabels = if (labelsOn) ({ labelRow = row.id }) else null,
             share = { dismiss -> RowShareSheet(vm, row.item, row.title, dismiss) }
         )
     }
@@ -660,7 +695,8 @@ fun V2LibraryScreen(
                     reads = ReadChoices.of(visible.filter { it.id in ticked }),
                     onAddToList = { addingToList = true },
                     canTranscribe = visible.any { it.id in ticked && LibraryModel.audioOnly(it) },
-                    rowMenu = rowMenuOn
+                    rowMenu = rowMenuOn,
+                    labelsV2 = labelsOn
                 )
             },
             filterRow = {
@@ -735,11 +771,12 @@ fun V2LibraryScreen(
                 }
             },
             onRowMenu = if (rowMenuOn) ({ row, at -> rowPopup = row to at }) else null
-        )
+        ),
+        labelIcons = if (labelsOn) LibraryModel.labelIcons(lists) else null
     )
     if (menuOpen) {
         LibraryMenuSheet(
-            LibraryMenuData(target, placeCounts, savedViews, viewsReady, lists, labelCounts),
+            LibraryMenuData(target, placeCounts, savedViews, viewsReady, lists, labelCounts, labelsOn),
             LibraryMenuActions(
                 onChoose = ::choose,
                 onNewView = {
@@ -776,6 +813,17 @@ fun V2LibraryScreen(
                 onDeleteLabel = {
                     menuOpen = false
                     deletingLabel = it
+                },
+                onEditLabel = {
+                    menuOpen = false
+                    renamingLabel = it
+                },
+                onAddSuggested = {
+                    menuOpen = false
+                    scope.launch {
+                        val added = vm.addDefaultLabels() ?: return@launch
+                        if (added.isNotEmpty()) toasts.show(res.getQuantityString(R.plurals.v2_lb_suggested_added, added.size, added.size))
+                    }
                 },
                 onSharedWithMe = {
                     menuOpen = false
@@ -867,7 +915,8 @@ fun V2LibraryScreen(
             recolouringLabel = null
             deletingLabel = null
         },
-        onMade = { choose(LibraryTarget.Label(it.key)) }
+        onMade = { choose(LibraryTarget.Label(it.key)) },
+        labelsV2 = labelsOn
     )
 }
 
@@ -976,7 +1025,9 @@ fun V2LibraryContent(
     /** A recording that never uploaded, deleted after the question (this phone has the only copy). */
     onDeleteUpload: (String) -> Unit = {},
     /** A call waiting for Transcribe or Delete (Needs you): opens where the choice is made. */
-    onReviewWaiting: () -> Unit = {}
+    onReviewWaiting: () -> Unit = {},
+    /** labels_v2: each label's icon by its name in lower case, shown among a row's marks (row_menu_v2). Null: off. */
+    labelIcons: Map<String, String>? = null
 ) {
     val c = EchoV2.colors
     // One text measurer for every row's room (LeaveRoomForLength), not one per row.
@@ -1212,7 +1263,7 @@ fun V2LibraryContent(
                             items(state.rows, key = { it.id }) { row ->
                                 LibraryRow(row, rowMeasurer, selected = null, compact = false, onOpen = {
                                     onOpen(row)
-                                }, onLongClick = { actionsFor = row })
+                                }, onLongClick = { actionsFor = row }, labelIcons = labelIcons)
                             }
                         } else {
                             val searching = query.trim().length >= 2
@@ -1258,7 +1309,8 @@ fun V2LibraryContent(
                                                 rowMenu = tools.onRowMenu != null,
                                                 underPinned = g.key == PINNED_GROUP,
                                                 returned = back,
-                                                modifier = if (back) Modifier.focusRequester(returnFocus) else Modifier
+                                                modifier = if (back) Modifier.focusRequester(returnFocus) else Modifier,
+                                                labelIcons = labelIcons
                                             )
                                         }
                                     }
@@ -1517,7 +1569,9 @@ private fun LibraryRow(
      * The row menu is on (row_menu_v2): the row shows its state in the marks slot by the time (unread, pin, star, up to
      * three label dots then "+2"), has no ⋮, and a long press opens the menu.
      */
-    rowMenu: Boolean = false
+    rowMenu: Boolean = false,
+    /** labels_v2: the labels' icons (see [V2LibraryContent]), in place of their dots among the row's marks. */
+    labelIcons: Map<String, String>? = null
 ) {
     val c = EchoV2.colors
     val text = v2Text
@@ -1621,6 +1675,7 @@ private fun LibraryRow(
             } else {
                 emptyList()
             },
+            labelIcons = labelIcons?.let { LibraryModel.rowIcons(row.item, it) }.orEmpty(),
             unreadWord = stringResource(R.string.v2_lib_not_opened),
             pinnedWord = pinned,
             importantWord = important

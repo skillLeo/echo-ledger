@@ -81,7 +81,7 @@
                                 <x-el.v2.project-icon :looks="$tile['looks']" size="md" />
                                 <span class="v2-ap-tile-text">
                                     <span class="v2-ap-tile-head">
-                                        <span class="v2-ap-tile-name" dir="auto"><bdi>{{ $tile['name'] }}</bdi></span>
+                                        <span class="v2-ap-tile-name" dir="auto">{{ $tile['name'] }}</span>
                                         @if ($tile['pinned'])
                                             <span class="v2-ap-tile-pin" title="{{ __('Pinned') }}" data-project-pinned><x-el.v2.icon name="pin" /><span class="el-sr">{{ __(', pinned') }}</span></span>
                                         @endif
@@ -90,7 +90,7 @@
                                         <span class="v2-ap-tile-meta" data-project-context>{{ $tile['context'] }}</span>
                                     @endif
                                     @if ($tile['description'] ?? null)
-                                        <span class="v2-ap-tile-description" dir="auto" data-project-description><bdi>{{ $tile['description'] }}</bdi></span>
+                                        <span class="v2-ap-tile-description" dir="auto" data-project-description>{{ $tile['description'] }}</span>
                                     @endif
                                     <span class="v2-ap-tile-meta" data-project-line>{{ $tile['line'] }}</span>
                                 </span>
