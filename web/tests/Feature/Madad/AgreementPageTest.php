@@ -217,14 +217,34 @@ it('needs the code of a page that was opened, once, and a press on our own page'
     // The same press sent twice, as a slow phone does: one answer, and both times the person reads that it was saved.
     $post($form, ['Sec-Fetch-Site' => 'same-origin'])->assertOk()->assertSee('Thank you');
     $post($form)->assertOk()->assertSee('Thank you');
-    // The used code saves no other answer either.
-    $post(['answer' => 'different', 'words' => 'No'] + $form)->assertOk();
+    // The used code saves no other answer, and the page never says it did.
+    $post(['answer' => 'different', 'words' => 'No'] + $form)->assertStatus(422)->assertSee('Your answer was not saved')->assertDontSee('Thank you');
     expect(ClientAgreementAnswer::query()->pluck('answer')->all())->toBe(['yes']);
 
     $old = agreedForm($this->get("/m/a/{$w['token']}"));
     $this->travel(AgreementLinks::CODE_HOURS)->hours();
     $post($old)->assertStatus(422);
     expect(ClientAgreementAnswer::query()->count())->toBe(1);
+});
+
+it('says that other words sent from a page of before were not saved, and keeps them in the field', function () {
+    $w = agreedWorld();
+    $form = agreedForm($this->get("/m/a/{$w['token']}?step=different"));
+    $first = ['answer' => 'different', 'line' => '1', 'words' => 'We said 40%.', ...$form];
+    $this->post("/m/a/{$w['token']}", $first)->assertOk();
+    $this->post("/m/a/{$w['token']}", $first)->assertOk();
+
+    // The Back button: the same page with its old code, and one thing in it is another.
+    foreach ([['words' => 'We said 30%.'], ['line' => '0'], ['line' => ''], ['words' => '']] as $other) {
+        $page = $this->post("/m/a/{$w['token']}", [...$first, ...$other])->assertStatus(422)->assertSee('Your answer was not saved');
+        expect(agreedPart($page, 'dir="auto"', '</textarea>'))->toContain($other['words'] ?? 'We said 40%.');
+    }
+    $this->post("/m/a/{$w['token']}", ['answer' => 'yes', ...$form])->assertStatus(422);
+    expect(ClientAgreementAnswer::query()->sole()->words)->toBe('We said 40%.');
+
+    // The page that came back has a code of its own.
+    $this->post("/m/a/{$w['token']}", [...$first, 'words' => 'We said 30%.', ...agreedForm($page)])->assertOk();
+    expect(ClientAgreementAnswer::query()->pluck('words')->all())->toEqualCanonicalizing(['We said 40%.', 'We said 30%.']);
 });
 
 // ---- A yes belongs to one text -------------------------------------------------------------------------------------

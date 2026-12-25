@@ -123,7 +123,7 @@ final class AgreementLinks
     /**
      * Saves one answer: "yes", or "different" with the [$line] that was tapped and the client's own [$words] (at most
      * 500 letters, checked by the caller). The same press sent twice is saved once and answers SAVED both
-     * times.
+     * times; another answer with a code that was used is NO_CODE.
      *
      * @return self::SAVED|self::CHANGED|self::NO_CODE|self::TOO_MANY|self::GONE
      */
@@ -139,8 +139,10 @@ final class AgreementLinks
             if ($now === null) {
                 return self::GONE;
             }
-            if ($now->answers()->where('code_hash', hash('sha256', $code))->exists()) {
-                return self::SAVED;
+            $before = $now->answers()->where('code_hash', hash('sha256', $code))->first();
+            if ($before instanceof ClientAgreementAnswer) {
+                // The phone's Back button brings a page back with its old code: other words are not saved, and the page says so.
+                return $before->answer === $answer && $before->line === $line && $before->words === $words ? self::SAVED : self::NO_CODE;
             }
             if ($now->answers()->where('created_at', '>', now()->subDay())->count() >= self::ANSWERS_A_DAY) {
                 return self::TOO_MANY;
@@ -157,7 +159,8 @@ final class AgreementLinks
             $this->keptOpen($now, 'last_answer_at');
 
             return self::SAVED;
-        });
+            // Two links to one agreement pressed at the same moment: MariaDB refuses one of them, and it is tried again.
+        }, 3);
     }
 
     /** [$link] read again under its lock, while it is open. */
