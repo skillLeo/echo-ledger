@@ -403,3 +403,35 @@ fn an_answer_in_a_language_without_a_table() {
         assert!(!certain("Let me see", None, answer, "en", to, &none) && !believable("Let me see", Some(answer), answer, "en", to, &none));
     }
 }
+
+/// "Okay" binds nobody, "agreed" does. So no small word of agreement passes for an agreement, and no agreement for one of them.
+#[test]
+fn a_soft_yes_is_never_an_agreement() {
+    let agreed = [
+        ("en", "We agreed, we start on Sunday"),
+        ("ar", "اتفقنا، نبدأ الأحد"),
+        ("ur", "طے ہو گیا، اتوار سے شروع کرتے ہیں"),
+        ("ur-Latn", "tay ho gaya, Sunday se shuru karte hain"),
+    ];
+    let soft: [(&str, &str, &[&str]); 4] = [
+        ("en", "we start on Sunday", &["Okay", "OK", "Fine", "All right", "Alright", "Sure", "Yes", "Yeah", "Great", "Good", "Right", "Of course", "Perfect"]),
+        ("ar", "نبدأ الأحد", &["تمام", "طيب", "أوكي", "اوكيه", "ماشي", "زين", "حاضر", "أبشر", "أكيد", "نعم", "إيه", "أيوه", "صح", "يلا", "إن شاء الله", "على خير"]),
+        ("ur", "اتوار سے شروع کرتے ہیں", &["ٹھیک ہے", "ٹھیک", "اوکے", "اچھا", "جی", "جی ہاں", "ہاں", "بالکل", "چلیں", "چلو", "صحیح", "درست", "ضرور", "زبردست", "ان شاء اللہ"]),
+        ("ur-Latn", "Sunday se shuru karte hain", &["theek hai", "ok", "acha", "ji", "haan", "bilkul", "chalo", "sahi", "zaroor"]),
+    ];
+    let mut wrong = Vec::new();
+    let none = NameList::new(&[]);
+    for (from, line) in agreed {
+        for (to, rest, words) in soft.iter().filter(|(to, ..)| *to != from) {
+            for word in *words {
+                let small = format!("{word}, {rest}");
+                for (line, answer, from, to) in [(line, small.as_str(), from, *to), (small.as_str(), line, *to, from)] {
+                    if fault(line, None, answer, from, to, &none).is_none() {
+                        wrong.push(format!("{from}-{to}: {line} -> {answer}"));
+                    }
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} pass: {wrong:#?}", wrong.len());
+}
