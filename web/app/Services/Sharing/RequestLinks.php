@@ -17,6 +17,7 @@ use App\Models\Client;
 use App\Models\Recording;
 use App\Models\RequestLink;
 use App\Models\RequestSend;
+use App\Models\RequestSubmission;
 use App\Models\RequestUpload;
 use App\Models\User;
 use App\Models\Workspace;
@@ -184,7 +185,7 @@ final class RequestLinks
         if ($unfinished instanceof RequestUpload) {
             return $unfinished;
         }
-        $this->assertFilesLeft($link, 0);
+        $this->assertFilesLeft($link, 0, $send);
         if ($size > $link->max_mb * 1024 * 1024) {
             throw new ApiError(413, 'too_large', "Files can be at most {$link->max_mb} MB here.");
         }
@@ -214,12 +215,14 @@ final class RequestLinks
         $name = mb_substr(trim($name), 0, 255) ?: 'File';
 
         return DB::transaction(function () use ($link, $project, $audioMime, $document, $name, $size, $sha, $send, $part): RequestUpload {
-            // One start at a time in a workspace, and the checks run again once the new upload is in: two senders at
-            // once cannot pass the link's number of files or the plan's storage together (the refusal rolls it back).
+            // One start at a time in a workspace, then for its owner's storage (their links in every workspace), and the
+            // checks run again once the new upload is in: two senders at once cannot pass the link's number of files or
+            // the plan's storage together (the refusal rolls it back).
             Workspace::query()->whereKey($link->workspace_id)->lockForUpdate()->first();
+            User::query()->whereKey($link->user_id)->lockForUpdate()->first();
             $upload = $send !== null ? $this->heldUpload($link, $send, $part, $audioMime, $document, $name, $size, $sha)
                 : $this->newUpload($link, $project, $audioMime, $name, $size, $sha);
-            $this->assertFilesLeft($link, 1);
+            $this->assertFilesLeft($link, 1, $send);
             $this->assertRoom($link, 0);
             if ($audioMime !== null) {
                 app(PlanLimits::class)->assertUploadsToday($link->workspace_id, $link->user_id, 1);
@@ -229,35 +232,82 @@ final class RequestLinks
         });
     }
 
-    /** `422 too_many_files` when the link's files (finished or still coming, $mine of them this request's) are all taken. */
-    private function assertFilesLeft(RequestLink $link, int $mine): void
+    /**
+     * `422 too_many_files` when the link's files (finished or still coming, $mine of them this request's) are all taken,
+     * or [$send] has started as many as the link takes.
+     */
+    private function assertFilesLeft(RequestLink $link, int $mine, ?RequestSend $send): void
     {
-        $taken = $link->uploads()->where(fn ($q) => $q->where('status', 'ready')
-            ->orWhere(fn ($q) => $q->where('status', 'uploading')->where('updated_at', '>=', now()->subHours(self::ABANDONED_HOURS))))->count();
-        if ($taken - $mine >= $link->max_files) {
-            throw new ApiError(422, 'too_many_files', 'This link takes at most '.$link->max_files.($link->max_files === 1 ? ' file.' : ' files.'));
+        if ($this->filesTaken($link, $send) - $mine >= $link->max_files) {
+            throw self::tooManyFiles($link);
+        }
+        // A send starts at most as many uploads as its link takes files, whatever became of them: a file refused once it
+        // was read whole (a voice note too long, say) does not give its place back, so one send cannot have it read again
+        // and again.
+        if ($send !== null && $link->uploads()->where('request_send_id', $send->id)->count() - $mine >= $link->max_files) {
+            throw new ApiError(422, 'too_many_files', 'This message has started all the files its link takes. Open the page again to send more.');
         }
     }
 
     /**
+     * How many of the link's files are taken (finished, or still coming): since 2.0.0-cc a message page's files count once
+     * their send is sent, and before that only for their own [$send]. A send left unsent holds none of the link's files
+     * for anyone else, so the submission checks the number again (RequestSubmissions).
+     */
+    public function filesTaken(RequestLink $link, ?RequestSend $send = null): int
+    {
+        return $link->uploads()
+            ->where(fn ($q) => $q->whereNull('request_send_id')->orWhereNotNull('request_submission_id')
+                ->when($send !== null, fn ($q) => $q->orWhere('request_send_id', $send?->id)))
+            ->where(fn ($q) => $q->where('status', 'ready')
+                ->orWhere(fn ($q) => $q->where('status', 'uploading')->where('updated_at', '>=', now()->subHours(self::ABANDONED_HOURS))))->count();
+    }
+
+    public static function tooManyFiles(RequestLink $link): ApiError
+    {
+        return new ApiError(422, 'too_many_files', 'This link takes at most '.$link->max_files.($link->max_files === 1 ? ' file.' : ' files.'));
+    }
+
+    /**
      * `507 storage_full` (since STO-B) when the link owner's storage cannot also hold $incoming bytes and every document still
-     * being sent through the workspace's request links (they are stored once they finish). Recordings still coming are
-     * the owner's own uploads, which StorageAccount counts already.
+     * being sent through their request links, in any workspace (they are stored once they finish). Recordings still coming
+     * are the owner's own uploads, which StorageAccount counts already.
      */
     private function assertRoom(RequestLink $link, int $incoming): void
     {
-        $links = RequestLink::acrossPeople()->where('workspace_id', $link->workspace_id)->select('id');
+        // The storage is the owner's, across their workspaces: so are the files still coming to it.
+        $links = RequestLink::acrossPeople()->where('user_id', $link->user_id)->select('id');
+        $alive = fn ($q) => $q->where('status', 'uploading')->where('updated_at', '>=', now()->subHours(self::ABANDONED_HOURS));
         $coming = (int) RequestUpload::query()->whereIn('request_link_id', $links)
-            ->where(fn ($q) => $q->where(fn ($q) => $q->where('status', 'uploading')->where('updated_at', '>=', now()->subHours(self::ABANDONED_HOURS)))
+            ->where(fn ($q) => $q->where(fn ($q) => $alive($q)->whereNull('request_send_id'))
                 // Since 2.0.0-cc: held on its upload for a send not sent yet (once sent, StorageMeter counts it).
                 ->orWhere(fn ($q) => $q->where('status', 'ready')->whereNotNull('path')->whereNull('request_submission_id')))
             ->whereNull('recording_id')
             ->sum('size_bytes');
+        // A message page's file still coming holds what has come of it, so starts alone hold no room; each chunk is
+        // checked as it comes instead (chunk()).
+        $coming += (int) RequestUpload::query()->whereIn('request_link_id', $links)->whereNotNull('request_send_id')->where($alive)
+            ->get(['size_bytes', 'chunk_size_bytes', 'received_chunks'])
+            ->sum(fn (RequestUpload $held): int => min($held->size_bytes, count($held->received_chunks ?? []) * $held->chunk_size_bytes));
+        // A message's words kept with its submission, as stored (encrypted), filed or not (a filed one's text file is a
+        // copy): they count too, so messages alone cannot pass the storage either (RequestSubmissions checks each one).
+        $coming += (int) RequestSubmission::acrossPeople()->where('user_id', $link->user_id)
+            ->sum(DB::raw('COALESCE(LENGTH(message_html), 0) + COALESCE(LENGTH(message_text), 0)'));
         try {
             app(PlanLimits::class)->assertStorage($link->workspace_id, $coming + $incoming, (int) $link->user_id);
         } catch (ApiError $e) {
             // The owner's words are about their account; the sender only needs to know it did not go (since STO-B 507).
             throw new ApiError($e->getStatusCode(), $e->apiCode(), 'This link cannot take more files right now.');
+        }
+    }
+
+    /** `507 storage_full` when the owner's storage cannot also hold [$bytes] more with the messages kept (RequestSubmissions). */
+    public function assertMessageRoom(RequestLink $link, int $bytes): void
+    {
+        try {
+            $this->assertRoom($link, $bytes);
+        } catch (ApiError $e) {
+            throw new ApiError($e->getStatusCode(), $e->apiCode(), 'This link cannot take messages right now.');
         }
     }
 
@@ -358,13 +408,30 @@ final class RequestLinks
             $this->assemble($upload, $plain);
             $mime = $this->heldType($upload, $plain);
             $path = 'request-held/'.$upload->request_link_id.'/'.$upload->id.'.elr';
+            $link = $upload->link;
             try {
                 $files->encryptInto($plain, $path, $upload->id);
+                // Kept only if it still fits, one at a time for the owner's storage as start() runs: chunks sent at once
+                // each pass their own check (chunk()), but what is kept never passes the plan's storage.
+                $kept = DB::transaction(function () use ($link, $upload, $path, $mime): bool {
+                    User::query()->whereKey($link->user_id)->lockForUpdate()->first();
+                    try {
+                        $this->assertRoom($link, 0);
+                    } catch (ApiError) {
+                        return false;
+                    }
+                    $upload->update(['path' => $path, 'mime' => $mime, 'status' => 'ready']);
+
+                    return true;
+                });
             } catch (Throwable $e) {
                 $files->erase($path);
                 throw $e;
             }
-            $upload->update(['path' => $path, 'mime' => $mime, 'status' => 'ready']);
+            if (! $kept) {
+                $files->erase($path);
+                $this->refuse($upload, 'This link cannot take more files right now.', 507, 'storage_full');
+            }
         } finally {
             @unlink($plain);
         }
@@ -453,6 +520,9 @@ final class RequestLinks
         $bytes = (string) stream_get_contents($body, $expected + 1);
         if (strlen($bytes) !== $expected || ! hash_equals(strtolower($sha256), hash('sha256', $bytes))) {
             throw new ApiError(422, 'validation_failed', 'The chunk does not match its size or checksum. Send it again.');
+        }
+        if ($upload->request_send_id !== null && ! in_array($index, $upload->received_chunks ?? [], true)) {
+            $this->assertRoom($upload->link, $expected);
         }
         app(RecordingFiles::class)->putPart($upload->partsDirectory().'/'.$index.'.part', $bytes);
         $head = substr($bytes, 0, self::SNIFF_BYTES);
