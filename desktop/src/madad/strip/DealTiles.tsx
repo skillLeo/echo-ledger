@@ -26,6 +26,9 @@ function shortly(value: CardValue, lang: WindowLang) {
   return valueText(value, lang);
 }
 
+/** In full words, so two days that only look alike in a tile are not taken for the same. */
+const isSame = (one: CardValue, other: CardValue) => { const text = valueText(one, "en"); return text !== undefined && text === valueText(other, "en"); };
+
 const isPaper = ([first]: readonly Proof[]) => first?.kind === "document";
 
 /** The value of a point and where it is from, in few words. */
@@ -34,10 +37,12 @@ export function tileOf({ deal, offer }: Pick<AgreedItem, "deal" | "offer">, lang
   if (deal) {
     const value = shortly(deal.value, lang);
     // What one side wants now never takes the place of what both said yes to.
-    if (offer) {
+    if (offer && !isSame(deal.value, offer.value)) {
       const asks = [`${who}:`, shortly(offer.value, lang) ?? "…"] as const;
       return { value, state: asks.join(" "), asks, icon: "say", tone: "care" };
     }
+    // They say what both sides agreed on: that is no other wish, and while it is read back it waits like every other point.
+    if (offer && offer.state !== "proposed") return { value, state: word("W.wait", lang), icon: "clock" };
     const [proof] = deal.proof;
     if (isPaper(deal.proof)) return { value, state: word("W.doc", lang), icon: "doc" };
     const day = proof && "at" in proof && proof.at ? dayText(proof.at.slice(0, 10), lang, { short: true, weekday: false }) : undefined;

@@ -5,6 +5,7 @@ import { FrameIcon } from "../frame/icons";
 import { menuProps } from "../frame/menuText";
 import type { PrivacyKind } from "../frame/privacy";
 import { Act } from "../pages/Act";
+import type { Fact } from "../pages/fileFacts";
 import type { AgreedItem, CallState, Names } from "../store/events";
 import { tileOf, type Tile } from "../strip";
 import { word, type WindowLang, type WordKey } from "../words";
@@ -29,10 +30,14 @@ export interface FilePanelProps {
   name: string;
   /** The call runs: its own words are read as they come. */
   live: boolean;
+  /** Nobody has started a call yet. */
+  waits?: boolean;
   pack?: CallState["pack"];
   counts?: FileCounts;
   /** The deal, as the call has it. */
   items?: readonly AgreedItem[];
+  /** What the file knew before this call. The call's own value of the same topic goes first. */
+  facts?: readonly Fact[];
   open?: readonly OpenPoint[];
   privacy: PrivacyKind;
   /** Null: the call is with nobody yet. */
@@ -41,11 +46,12 @@ export interface FilePanelProps {
 
 const READS: readonly { key: WordKey; count?: keyof FileCounts }[] = [{ key: "reads.0" }, { key: "reads.1", count: "calls" }, { key: "reads.2", count: "documents" }, { key: "reads.3", count: "rules" }];
 
-export function FilePanel({ lang, digits = "latin", assistant, name, live, pack, counts = {}, items = [], open = [], privacy, onOpenFile }: FilePanelProps) {
+export function FilePanel({ lang, digits = "latin", assistant, name, live, waits = false, pack, counts = {}, items = [], facts = [], open = [], privacy, onOpenFile }: FilePanelProps) {
   const say = (text: string, className?: string) => <Said own className={className} text={text} lang={lang} digits={digits} />;
   // What both said yes to stands here also while one side wants something else: that is in the strip and in Agreed.
   const known: (Tile & { id: string; about: string })[] = items.filter(({ deal, offer }) => deal ?? offer).map((item) => ({ id: item.id, about: item.topic.names[lang], ...tileOf(item.deal ? { deal: item.deal } : item, lang, name) }));
-  const all = [...known, ...open.map(({ id, about, value }): (typeof known)[number] => ({ id, about: about[lang], value: value[lang], state: word("W.open", lang), icon: "clock", tone: "care" }))];
+  const said = new Set(items.filter(({ deal, offer }) => deal ?? offer).map(({ topic }) => topic.id));
+  const all = [...known, ...facts.filter(({ topic }) => topic === undefined || !said.has(topic)), ...open.map(({ id, about, value }): (typeof known)[number] => ({ id, about: about[lang], value: value[lang], state: word("W.open", lang), icon: "clock", tone: "care" }))];
   return (
     <div className="mdx" {...menuProps(lang)}>
       <section>
@@ -59,6 +65,7 @@ export function FilePanel({ lang, digits = "latin", assistant, name, live, pack,
                 <span className="mdx-number" aria-hidden="true">{say(String(n + 1))}</span>
                 {say(word(key, lang), "mdx-read")}
                 {n === 0 && live && say(word("reads.4", lang), "mdx-live")}
+                {n === 0 && waits && say(word("reads.waiting", lang), "mdx-quiet")}
                 {many !== undefined && say(String(many), "mdx-quiet")}
               </li>
             );

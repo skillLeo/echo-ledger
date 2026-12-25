@@ -55,10 +55,10 @@ document.documentElement.style.colorScheme = theme;
 document.documentElement.dataset.platform = platform;
 
 const FILE = {
-  en: { name: "James · Harbor Foods", about: "Client · 3 calls · website and app", them: "James", line: { lang: "ar", segments: [{ text: "أستطيع دفع 50% أولًا، والباقي عند التسليم." }] } },
-  ar: { name: "جيمس · Harbor Foods", about: "عميل · 3 مكالمات · الموقع والتطبيق", them: "جيمس", line: { lang: "ar", segments: [{ text: "أستطيع دفع 50% أولًا، والباقي عند التسليم." }] } },
-  ur: { name: "جیمز · Harbor Foods", about: "کلائنٹ · 3 کالیں · ویب سائٹ اور ایپ", them: "جیمز", line: { lang: "ur", segments: [{ text: "میں پہلے 50% دے سکتا ہوں، باقی کام ملنے پر۔" }] } },
-} satisfies Record<WindowLang, { name: string; about: string; them: string; line: PaintedLine["big"] }>;
+  en: { them: "James", line: { lang: "ar", segments: [{ text: "أستطيع دفع 50% أولًا، والباقي عند التسليم." }] } },
+  ar: { them: "جيمس", line: { lang: "ar", segments: [{ text: "أستطيع دفع 50% أولًا، والباقي عند التسليم." }] } },
+  ur: { them: "جیمز", line: { lang: "ur", segments: [{ text: "میں پہلے 50% دے سکتا ہوں، باقی کام ملنے پر۔" }] } },
+} satisfies Record<WindowLang, { them: string; line: PaintedLine["big"] }>;
 
 const MINE = {
   en: { lang: "ar", segments: [{ text: "خمسون بالمئة أولًا مناسب." }] }, ar: { lang: "ar", segments: [{ text: "خمسون بالمئة أولًا مناسب." }] }, ur: { lang: "ur", segments: [{ text: "پہلے پچاس فیصد ٹھیک ہے۔" }] },
@@ -173,6 +173,7 @@ function WindowBoard() {
   const privacy = pick("privacy", KINDS);
   const opened = useOpenProof(privacy, story?.state.file_id, { first: openedAtFirst });
   const [ask, setAsk] = useState("");
+  const known = side.file(lang);
   // The suggested answers of the call are used up: no field and no button asks for one, as stripActions has it.
   const used = params.get("used") === "1" ? { sentences: "off", sentences_why: "used_up" } as const : {};
   // What the checks do not have now, with no card open: the strip says it where "Nothing to fix" would stand.
@@ -192,14 +193,14 @@ function WindowBoard() {
     ? <Before lang={lang} assistant="Madad" data={sample.before(lang, pick("page", ["ready", "reading", "nobody", "no-sound", "where", "where-none", "which", "confirm"] as const))} goal={goal} onGoal={setGoal} onCheck={() => {}} onPick={() => {}} onHear={() => {}} onWhich={() => {}} onConfirm={() => {}} onWhere={() => {}} findPlaces={(typed) => sample.places(lang).filter((place) => place.name.toLowerCase().includes(typed.toLowerCase()))} />
     : <After lang={lang} assistant="Madad" data={data} goal={goal} onStep={(id, done) => setData({ ...data, steps: data.steps.map((x) => (x.id === id ? { ...x, done } : x)) })} onRemind={did("onRemind")} onWhatsApp={did("onWhatsApp")} onCopy={did("onCopy")} onEdit={null} learned={strip === "row" ? { onAnswer: answer } : null} />;
   return (
-    <FrameView lang={lang} moment={moment} time={{ ms: story?.at_ms ?? (moment === "after" ? 592_000 : 256_000), running: false }} assistant="Madad" file={story ? { name: other } : moment === "before" && params.get("file") === "none" ? null : FILE[lang]} them={other}
-      app={story?.state.app ?? "Google Meet"} privacy={privacy} layout={choices.layout} onLayout={(layout) => change({ layout })} onAction={did("onAction")} captionsOn={!isOff("captions")} voicesOff={{ me: isOff("me"), them: isOff("them") }} said={params.has("said") ? params.get("said") === "marked" ? { text: word("bar.marked", lang) } : { text: REFUSED[lang], bad: true } : null} talking="them" ownButtons={platform === "windows"} catchingUp={params.get("catching") === "1"}
+    <FrameView lang={lang} moment={moment} time={{ ms: story?.at_ms ?? (moment === "after" ? 592_000 : 256_000), running: false }} assistant="Madad" file={!story && moment === "before" && params.get("file") === "none" ? null : known} them={other}
+      app={story?.state.app ?? "Google Meet"} noRecording={moment === "after" && params.get("page") === "kept-nothing"} privacy={privacy} layout={choices.layout} onLayout={(layout) => change({ layout })} onAction={did("onAction")} captionsOn={!isOff("captions")} voicesOff={{ me: isOff("me"), them: isOff("them") }} said={params.has("said") ? params.get("said") === "marked" ? { text: word("bar.marked", lang) } : { text: REFUSED[lang], bad: true } : null} talking="them" ownButtons={platform === "windows"} catchingUp={params.get("catching") === "1"}
       picker={(close) => <FilePicker lang={lang} assistant="Madad" people={sample.people(lang)} picked={person} onPick={(id) => { setPerson(id); close(); }} onAdd={() => {}} />}
       stripHead={pages && moment === "after" ? <AfterStripHead lang={lang} assistant="Madad" data={data} /> : moment === "after" ? undefined : <StripChoices lang={lang} level={level} onLevel={setLevel} choices={choices} onChange={change} />}
       stripOpen={!call || stripOpen(call, choices)}
       strip={call ? (as) => <CallStrip lang={lang} as={as} call={call} fact={story.fact} lineStart={(id) => story.store.line(id)?.record.start_ms} choices={choices} privacy={privacy} actions={ACTIONS === NO_ACTIONS ? ACTIONS : { ...ACTIONS, onHear: opened.open, onOpen: opened.open, ...("sentences" in used && { onAnother: null, onAsk: null, onMissed: null }) }} missed={params.get("missed") === "1"} /> : pages ? (as) => (moment === "before" ? <BeforeStrip lang={lang} as={as} onPractice={() => {}} asks={params.get("asks") === "1"} /> : <AfterStrip lang={lang} assistant="Madad" as={as} data={data} onAnswer={answer} />) : full ? (as) => <><div className="plain-card" data-as={as} /><div className="plain-card" data-as={as} /></> : undefined}
       proof={opened.proof && { id: proofId(opened.proof), label: proofTitle(opened.proof, lang, other), onClose: opened.close, body: <LineStoreProvider value={story!.store}><OpenedProof proof={opened.proof} lang={lang} digits={choices.digits} name={other} privacy={privacy} onClose={opened.close} /></LineStoreProvider> }}
-      panel={(tab) => call && tab === "file" ? <FilePanel lang={lang} digits={choices.digits} assistant="Madad" name={other} live={moment === "live"} pack={call.state.pack} counts={side.counts} items={call.agreed?.items} open={side.open} privacy={privacy} onOpenFile={nothing} />
+      panel={(tab) => tab === "file" && (call || (moment === "before" && params.get("file") !== "none")) ? <FilePanel lang={lang} digits={choices.digits} assistant="Madad" name={other} live={moment === "live"} waits={moment === "before"} pack={call?.state.pack} counts={known.counts} items={call?.agreed?.items} facts={known.facts} privacy={privacy} onOpenFile={nothing} />
         : call && tab === "ask" ? <AskPanel lang={lang} digits={choices.digits} assistant="Madad" privacy={privacy} questions={params.get("asked") === "0" ? [] : params.get("asked") === "rule" ? side.leaning(lang) : side.questions(lang)} text={ask} onText={setAsk} onAsk={"sentences" in used ? null : (text) => { did("onAsk")(text); return true; }} why={"sentences" in used ? usedUpWords(call.state, lang) : word(whyNoAsk(call.state), lang)} onHear={opened.open} onOpen={opened.open} /> : full ? <>{Array.from({ length: 14 }, (_, n) => <div key={n} className="plain-row" />)}</> : null} panelShown={choices.panel}
       adjust={(as) => (
         <AdjustPanel {...as} lang={lang} captionLang={story?.state.sides.me.lang ?? lang} choices={choices} onChange={change} onSideView={works ? () => {} : null}

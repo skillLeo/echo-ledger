@@ -48,6 +48,10 @@
 .el-people-square--on { background: var(--el-role-accent-soft); color: var(--el-role-accent-text); }
 .el-people-square--big { inline-size: calc(var(--el-space-48) + var(--el-space-8)); block-size: calc(var(--el-space-48) + var(--el-space-8)); border-radius: var(--el-radius-sheet); }
 .el-people-square--madad { inline-size: var(--el-space-32); block-size: var(--el-space-32); border-radius: var(--el-radius-md); background: var(--el-role-accent-default); color: var(--el-role-text-on-accent); }
+/* The call window's signs (callIcons.tsx): its own styles are not loaded here. */
+.el-people .mdf-icon, .el-people-square--madad svg { fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.el-people-square--madad > .mdf-mark { display: grid; place-items: center; inline-size: 100%; block-size: 100%; }
+.el-people-square--madad svg { inline-size: 100%; block-size: 100%; stroke-width: 2.4; }
 .el-people-number {
   flex: none; display: inline-grid; place-items: center;
   inline-size: calc(var(--el-space-24) + var(--el-space-4)); block-size: calc(var(--el-space-24) + var(--el-space-4)); border-radius: var(--el-radius-full);
@@ -140,8 +144,8 @@
 .el-people-fact__what > [dir="auto"] { text-align: start; }
 .el-people-fact__why { flex: 1; min-inline-size: 0; display: flex; flex-direction: column; }
 /* It is cut at its own end, whatever the page's direction is, and stands on the page's side. */
-.el-people-fact__quote { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: -webkit-match-parent; text-align: match-parent; }
-.el-people-fact__quote .el-people-said--rtl { overflow: hidden; text-overflow: ellipsis; }
+/* Two lines of it: the words are the proof, and in one line their end was cut on a usual window. */
+.el-people-fact__quote { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; text-align: -webkit-match-parent; text-align: match-parent; }
 .el-people-state { flex: none; font-size: var(--el-text-mono-size); font-weight: var(--el-text-body-strong-weight); color: var(--el-role-text-secondary); white-space: nowrap; }
 .el-people:lang(ur) .el-people-state { font-size: var(--el-text-urdu-caption-size); }
 .el-people-state[data-state="agreed"] { color: var(--el-role-success-default); }

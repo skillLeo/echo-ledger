@@ -14,7 +14,7 @@ import { beforeFrom, findPlaces, whereAnswer, type BeforeAnswer, type Choices } 
 import type { BeforeData, Check, Known, Place } from "./data";
 import { calledName, entriesIn, type OpenEntry } from "./entries";
 import type { FileNow } from "./pickLive";
-import { useAnswers, useLooks } from "./useAfter";
+import { useAnswers } from "./useAfter";
 import { useGoal, type GoalCore } from "./useGoal";
 import "../styles";
 import "./pages.css";
@@ -69,6 +69,8 @@ export interface LiveBeforeProps {
   oneColumn?: boolean;
   /** Who our user picked for the call that comes. */
   file?: FileNow["file"];
+  /** What the server knows about that file. */
+  looks?: FileNow["looks"];
   onPick?: () => void;
   /** That file is not there any more. */
   onGone?: () => void;
@@ -90,11 +92,10 @@ export function LiveBefore(props: LiveBeforeProps) {
   return state || none || props.first ? <BeforeNow {...props} call={call} /> : null;
 }
 
-const isRead = ({ read }: BeforeAnswer) => read.done < read.of;
+const NO_LOOKS: FileNow["looks"] = { data: null, gone: false, again: () => {} };
 
 /** What the server knows about the picked file, and the answers to its questions. */
-function useFile(id: string | null, lang: WindowLang) {
-  const { data: answer, gone, again } = useLooks(id, () => api.madadBefore(id!) as Promise<BeforeAnswer>, isRead);
+function useFile(id: string | null, { data: answer, gone, again }: FileNow["looks"], lang: WindowLang) {
   const { answered, onAnswer } = useAnswers(id, (fact, given) => api.madadAnswer(fact, given), again);
   const [places, setPlaces] = useState<{ of: string; choices: Choices } | null>(null);
   /** The answer that was given to "Is James in London?": the question goes at once, and comes back only when it was not kept. */
@@ -121,12 +122,12 @@ function useFile(id: string | null, lang: WindowLang) {
 }
 
 /** Its goal is written when it goes, so with the first word of the call at the latest. */
-function BeforeNow({ call, file = null, onPick, onGone, privacy = "not_checked", ...page }: { call: CallView } & LiveBeforeProps) {
+function BeforeNow({ call, file = null, looks = NO_LOOKS, onPick, onGone, privacy = "not_checked", ...page }: { call: CallView } & LiveBeforeProps) {
   const store = useLineStore();
   // Without a state there is no call yet, whatever call this window showed before.
   const of = (call.state && store.callId()) ?? null;
   const { goal, onGoal, keep } = useGoal(of, useMemo(() => goalOf(of), [of]));
-  const { known, gone, find, onWhere, onAnswer } = useFile(call.state ? null : file?.id ?? null, page.lang);
+  const { known, gone, find, onWhere, onAnswer } = useFile(call.state ? null : file?.id ?? null, call.state ? NO_LOOKS : looks, page.lang);
   useEffect(() => { if (gone) onGone?.(); }, [gone]);
   const said = beforeLive(callFor(call, privacy), page.lang);
   const name = file?.called;
