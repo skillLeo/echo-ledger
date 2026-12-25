@@ -1,0 +1,15 @@
+[package]
+name = "madad-record"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.90"
+publish = false
+description = "One call's record: gives every message its number, holds the whole lines and answers late readers. No network, no clock, no threads."
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+madad-core = { path = "../madad-core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
