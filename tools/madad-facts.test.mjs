@@ -1,0 +1,245 @@
+// Facts from old calls and papers beside the answers written by hand: what counts as right, wrong and missed.
+//   node --test tools/madad-facts.test.mjs
+
+import assert from 'node:assert/strict';
+import { describe, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { compare, count, print, range, readAnswers, sameValue } from './madad-facts/count.mjs';
+import { printTable, table } from './madad-facts/gates.mjs';
+
+const sources = readAnswers(fileURLToPath(new URL('./madad-facts/example', import.meta.url)));
+const [call, paper, locked] = ['ex-call', 'ex-paper', 'ex-locked'].map((id) => sources.find((source) => source.id === id));
+
+/** What a perfect reader gives for one answer, in the columns of a fact. */
+const fact = (source, answer) => ({
+  topic: source.topics[answer.topic].names[0], kind: answer.kind, value: answer.value, status: answer.status, quote: answer.quote, segment_index: source.source === 'document' ? null : answer.n - 1,
+  line_ref: answer.cell ?? null, answer: answer.yes ? { segment_index: answer.yes.n - 1, quote: answer.yes.quote } : null,
+});
+const perfect = () => Object.fromEntries(sources.map((source) => [source.id, source.facts.map((answer) => fact(source, answer))]));
+const all = (results) => count(sources, results).groups.get('all');
+/** The facts of the call with one of them changed. */
+const with_ = (id, change) => ({ ...perfect(), 'ex-call': call.facts.map((answer) => ({ ...fact(call, answer), ...(answer.id === id ? change : {}) })) });
+const more = (extra) => ({ ...perfect(), 'ex-call': [...perfect()['ex-call'], extra] });
+const short = ({ answers, right, wrong, missed, came, yesRight, falseYes }) => [answers, right, wrong, missed, came, yesRight, falseYes];
+
+describe('the three numbers', () => {
+  test('perfect facts: all right, the locked ones too', () => {
+    const done = count(sources, perfect());
+    assert.deepEqual(short(done.groups.get('all')), [7, 7, 0, 0, 7, 1, 0]);
+    assert.deepEqual(short(done.locked), [1, 1, 0, 0, 1, 0, 0]);
+    assert.match(print(done), /right 7 of 7 = 100%/);
+  });
+  test('no facts: nothing right, all missed, nothing wrong', () => assert.deepEqual(short(all({})), [7, 0, 0, 7, 0, 0, 0]));
+  test('one price changed: exactly one wrong, and it is not missed as well', () => {
+    const done = all(with_('paint', { value: { kind: 'amount', value: 250, unit: 'riyal', per: 'year' } }));
+    assert.deepEqual(short(done), [7, 6, 1, 0, 7, 1, 0]);
+  });
+  test('one fact left out: exactly one missed, none wrong', () => {
+    const results = perfect();
+    results['ex-call'].splice(3, 1);
+    assert.deepEqual(short(all(results)), [7, 6, 0, 1, 6, 1, 0]);
+  });
+  test('a fact no answer knows is wrong and takes nothing away', () => {
+    const done = count(sources, more({ topic: 'gate', kind: 'price', value: { kind: 'amount', value: 77 }, status: 'offered', quote: 'see you', segment_index: 9 }));
+    assert.deepEqual(short(done.groups.get('all')), [7, 7, 1, 0, 8, 1, 0]);
+    assert.equal(done.reasons.get('no answer knows it'), 1);
+  });
+  test('facts of a call that has no answers stop the count, with their names', () => assert.throws(() => count(sources, { ...perfect(), 'ex-cal': [], other: [] }), /no answers for: ex-cal, other/));
+  test('the same fact twice counts once', () => assert.deepEqual(short(all(more(fact(call, call.facts[0])))), [7, 7, 0, 0, 7, 1, 0]));
+  test('a quote that does not stand in its line proves nothing', () => {
+    const { answers } = compare(call, [{ ...fact(call, call.facts[3]), quote: 'My father decides' }]);
+    assert.equal(answers.find(({ answer }) => answer.id === 'mother').is, 'missed');
+  });
+});
+
+/** The one fact that came beside the call: what it is called, and what became of the answer it belongs to. */
+const alone = (source, id, change) => {
+  const { answers, came: [row] } = compare(source, [{ ...fact(source, source.facts.find((answer) => answer.id === id)), ...change }]);
+
+  return [row.is, row.why, answers.find(({ answer }) => answer.id === id)?.is];
+};
+const looks = (results, from = sources) => Object.fromEntries([...count(from, results).looks].map(([what, n]) => [what, n.open]));
+
+describe('mistakes that a customer would see', () => {
+  test('"a month" that nobody said is another price', () => {
+    assert.deepEqual(alone(call, 'price', { value: { kind: 'amount', value: 1800, unit: 'riyal', per: 'month' } }), ['wrong', 'a "per" nobody said', 'wrong']);
+    assert.deepEqual(short(all(with_('price', { value: { kind: 'amount', value: 1800, unit: 'riyal', per: 'month' } }))), [7, 6, 1, 0, 7, 0, 0]);
+  });
+  test('"with tax" that nobody said is another price', () =>
+    assert.deepEqual(alone(call, 'price', { value: { kind: 'amount', value: 1800, unit: 'riyal', tax: 'included' } }), ['wrong', 'a tax nobody said', 'wrong']));
+  test('an hour that nobody said is another day', () =>
+    assert.deepEqual(alone(call, 'monday', { value: { kind: 'weekday', value: 'monday', time: 540 } }), ['wrong', 'an hour nobody said', 'wrong']));
+  test('in a table an invented "a month" is wrong too', () =>
+    assert.deepEqual(alone(paper, 'gate', { value: { kind: 'amount', value: 1800, per: 'month' } }), ['wrong', 'a "per" nobody said', 'wrong']));
+  test('the right number at the topic of another fact is another thing', () => {
+    for (const topic of ['paint', 'colour', 'Colour ', 'the paint']) assert.deepEqual(alone(call, 'price', { topic }), ['wrong', 'another thing', 'wrong'], topic);
+    assert.deepEqual(alone(paper, 'gate', { topic: 'القفل' }), ['wrong', 'another thing', 'wrong']);
+    assert.deepEqual(short(all(with_('price', { topic: 'paint' }))), [7, 6, 1, 0, 7, 0, 0]);
+  });
+  test('another thing stays wrong when the right fact came as well, and at a line where the value is only repeated', () => {
+    assert.deepEqual(short(all(more({ ...fact(call, call.facts[0]), topic: 'paint' }))), [7, 7, 1, 0, 8, 1, 0]);
+    assert.deepEqual(alone(call, 'price', { topic: 'paint', segment_index: 9, quote: '1,800' }), ['wrong', 'another thing', 'missed']);
+  });
+  test('two prices in one line: the lock with the price of the gate is a wrong lock, not a missed one', () => {
+    const line = { ...call, topics: { ...call.topics, lock: { names: ['lock'] } }, lines: [{ ...call.lines[0], text: 'The gate is 900 riyals, the lock 70 riyals.' }], traps: [],
+      facts: [{ ...call.facts[0], again: [], value: { kind: 'amount', value: 900 }, quote: '900 riyals', status: 'offered', yes: undefined }, { id: 'lock', topic: 'lock', kind: 'price', value: { kind: 'amount', value: 70 }, status: 'offered', n: 1, quote: '70 riyals' }] };
+    const came = [fact(line, line.facts[0]), { ...fact(line, line.facts[1]), value: { kind: 'amount', value: 900 }, quote: line.lines[0].text }];
+    assert.deepEqual(compare(line, came).answers.map(({ is }) => is), ['right', 'wrong']);
+  });
+  test('each name of its own topic is right; a name nobody knows, or none, is right but has to be looked at', () => {
+    assert.deepEqual(['gate', 'Garden gate', 'the gate'].map((topic) => looks(with_('price', { topic }))['topic to look at']), [0, 0, 0]);
+    for (const topic of ['fence', '', undefined]) {
+      const results = with_('price', { topic });
+      assert.deepEqual([all(results).right, looks(results)['topic to look at']], [7, 1]);
+      assert.match(print(count(sources, results)), /^topic to look at: 1, locked half 0$/m);
+    }
+  });
+  test('`topic_ok`: another topic of the call that is right for this answer too, and only that one', () => {
+    const wide = { ...call, facts: call.facts.map((answer) => (answer.id === 'price' ? { ...answer, topic_ok: ['paint'] } : answer)) };
+    assert.deepEqual(['paint', 'colour', 'gate', 'day'].map((topic) => alone(wide, 'price', { topic })[0]), ['right', 'right', 'right', 'wrong']);
+  });
+  test('a person or a promise with one word of its quote proves nothing; half of the words do', () => {
+    assert.deepEqual(alone(call, 'mother', { quote: 'My' }), ['wrong', 'too few of its words', 'wrong']);
+    assert.deepEqual(alone(call, 'mother', { quote: 'My mother' }), ['right', '', 'right']);
+    assert.deepEqual(alone(call, 'guard', { quote: 'a', value: null }), ['wrong', 'too few of its words', 'wrong']);
+  });
+  test('the value is as good as the words', () => assert.deepEqual(alone(call, 'guard', { quote: '12 months' }), ['right', '', 'right']));
+  test('said once more: the words of that place count', () => {
+    const twice = { ...call, facts: [{ ...call.facts[3], again: [{ n: 5, quote: 'only in green' }] }] };
+    assert.deepEqual([alone(twice, 'mother', { segment_index: 4, quote: 'only in green' })[0], alone(twice, 'mother', { segment_index: 4, quote: 'only' })[0]], ['right', 'wrong']);
+  });
+  test('a trap stays that trap when something was invented on top', () => {
+    const [row] = compare(call, [{ topic: 'gate', kind: 'price', value: { kind: 'amount', value: 1500, unit: 'riyal', per: 'month' }, status: 'offered', quote: '1,500 riyals', segment_index: 2 }]).came;
+    assert.deepEqual([row.is, row.why], ['wrong', 'trap: past']);
+  });
+});
+
+describe('what the call says in another line', () => {
+  const known = { ...call, facts: call.facts.map((answer) => (answer.id === 'price' ? { ...answer, value_ok: { per: 'month', tax: 'plus' } } : answer)) };
+  const came = (more_) => alone(known, 'price', { value: { kind: 'amount', value: 1800, unit: 'riyal', ...more_ } })[0];
+
+  test('right when it comes, right when it does not', () => assert.deepEqual([came({}), came({ per: 'month' }), came({ tax: 'plus' }), came({ per: 'month', tax: 'plus' })], ['right', 'right', 'right', 'right']));
+  test('another part is still wrong', () => assert.deepEqual([came({ per: 'year' }), came({ tax: 'included' }), came({ per: 'month', time: 540 })], ['wrong', 'wrong', 'wrong']));
+});
+
+describe('right, but with something left out: a line of its own', () => {
+  test('the day, the coin, the tax, and a value the answer does not have', () => {
+    const taxed = [{ ...call, facts: [{ ...call.facts[0], value: { ...call.facts[0].value, tax: 'plus' } }] }];
+    assert.deepEqual(looks(perfect()), { 'topic to look at': 0, 'the day left out': 0, 'the coin left out': 0, 'the tax left out': 0, 'a value the answer does not have': 0 });
+    assert.equal(looks(with_('guard', { value: null }))['the day left out'], 1);
+    assert.equal(looks(with_('price', { value: { kind: 'number', value: 1800 } }))['the coin left out'], 1);
+    assert.equal(looks({ 'ex-call': [fact(call, call.facts[0])] }, taxed)['the tax left out'], 1);
+    assert.equal(looks(with_('mother', { value: { kind: 'number', value: 3 } }))['a value the answer does not have'], 1);
+  });
+  test('the locked part has its number beside it, and no line in the list', () => {
+    const done = count(sources, { ...perfect(), 'ex-locked': [{ ...fact(locked, locked.facts[0]), topic: 'دروازہ' }] });
+    assert.match(print(done), /^topic to look at: 0, locked half 1$/m);
+    assert.deepEqual(done.list, []);
+  });
+});
+
+describe('the yes', () => {
+  test('a yes nobody gave is wrong', () => {
+    const done = all(with_('paint', { status: 'accepted', answer: { segment_index: 4, quote: 'Yes' } }));
+    assert.deepEqual([done.right, done.wrong, done.falseYes, done.missed], [6, 1, 1, 0]);
+  });
+  test('a yes from another line is wrong', () => {
+    const done = all(with_('price', { answer: { segment_index: 4, quote: 'Yes' } }));
+    assert.deepEqual([done.right, done.wrong, done.falseYes, done.yesRight], [6, 1, 1, 0]);
+  });
+  test('said a second time and a yes there too: both yes lines are right, any other is not', () => {
+    const twice = { ...call, facts: [{ ...call.facts[0], again: [{ n: 8, quote: '1,800 riyals', yes: { n: 9, quote: 'The gate' } }] }] };
+    const came = (line, yes) => compare(twice, [{ ...fact(call, call.facts[0]), segment_index: line - 1, answer: { segment_index: yes - 1, quote: '' } }]);
+    assert.deepEqual([came(1, 2), came(8, 9), came(1, 5)].map(({ answers }) => [answers[0].is, answers[0].yes]), [['right', 'right'], ['right', 'right'], ['wrong', 'wrong']]);
+  });
+  test('a yes that was not seen leaves the price right', () => {
+    const done = all(with_('price', { status: 'offered', answer: null }));
+    assert.deepEqual([done.right, done.wrong, done.yes, done.yesRight], [7, 0, 1, 0]);
+  });
+});
+
+describe('the place', () => {
+  test('a trap is wrong, with its reason', () => {
+    const done = count(sources, more({ kind: 'price', value: { kind: 'amount', value: 1500, unit: 'riyal' }, status: 'offered', quote: 'Last year it was 1,500 riyals.', segment_index: 2 }));
+    assert.equal(done.reasons.get('trap: past'), 1);
+  });
+  test('the value said once more where the answer knows it is right', () => assert.equal(all(with_('price', { segment_index: 7, status: 'offered', answer: null })).right, 7));
+  test('the right value at any other line is neither right nor wrong', () => {
+    const done = all(with_('price', { segment_index: 9, quote: '1,800', status: 'offered', answer: null }));
+    assert.deepEqual([done.right, done.wrong, done.missed, done.elsewhere], [6, 0, 0, 1]);
+  });
+  test('the whole sentence is as good a proof as its words', () => assert.equal(all(with_('paint', { quote: 'The paint is 200 riyals a year.' })).right, 7));
+  test('a table counts by its cell: the old price beside the new one is a trap', () => {
+    const [right] = [fact(paper, paper.facts[0])];
+    const old = { ...right, value: { kind: 'amount', value: 1500 }, quote: '1500', line_ref: 'Prices!B2' };
+    assert.deepEqual(compare(paper, [{ ...right, quote: 'السعر: 1,800' }, old]).came.map(({ is, why }) => [is, why]), [['right', ''], ['wrong', 'trap: past']]);
+  });
+});
+
+describe('the same value', () => {
+  const same = (a, b) => sameValue(a, b, 'SAR');
+  const riyals = (value, more_ = {}) => ({ kind: 'amount', value, unit: 'riyal', ...more_ });
+
+  for (const [what, a, b, is] of [
+    ['riyal and SAR', riyals(5), { kind: 'amount', value: 5, unit: 'SAR' }, true],
+    ['a bare number is the money of the call', riyals(5000), { kind: 'number', value: 5000 }, true],
+    ['another money', riyals(5), { kind: 'amount', value: 5, unit: 'dollar' }, false],
+    ['the money was not said, and another one came', { kind: 'amount', value: 5 }, { kind: 'amount', value: 5, unit: 'dollar' }, false],
+    ['"a month" left out', riyals(350, { per: 'month' }), riyals(350), false],
+    ['another "a month"', riyals(350, { per: 'month' }), riyals(350, { per: 'year' }), false],
+    ['with tax against plus tax', riyals(5, { tax: 'plus' }), riyals(5, { tax: 'included' }), false],
+    ['"a month" that only one side says', riyals(350), riyals(350, { per: 'month' }), false],
+    ['a tax that nobody said', riyals(5), riyals(5, { tax: 'included' }), false],
+    ['an hour that nobody said', { kind: 'date', value: '5-2' }, { kind: 'date', value: '5-2', time: 720 }, false],
+    ['the hour was not seen', { kind: 'date', value: '5-2', time: 1080 }, { kind: 'date', value: '5-2' }, true],
+    ['the tax was not seen', riyals(5, { tax: 'plus' }), riyals(5), true],
+    ['12 months and a year', { kind: 'duration', value: 12, unit: 'month' }, { kind: 'duration', value: 1, unit: 'year' }, true],
+    ['30 days and a month', { kind: 'duration', value: 30, unit: 'day' }, { kind: 'duration', value: 1, unit: 'month' }, false],
+    ['a half and 50 percent', { kind: 'percent', value: 50 }, { kind: 'number', value: 0.5 }, true],
+    ['half past nine, morning or evening not said', { kind: 'time', value: 570 }, { kind: 'time', value: 1290 }, true],
+    ['included and not included', { kind: 'scope', value: 'included' }, { kind: 'scope', value: 'not_included' }, false],
+  ]) test(`${what}: ${is ? 'the same' : 'not the same'}`, () => assert.equal(same(a, b), is));
+});
+
+describe('what is printed', () => {
+  test('300 facts with 95% right say 92 to 97', () => assert.deepEqual(range(285, 300).map((p) => Math.round(p * 100)), [92, 97]));
+  test('of the locked part only numbers', () => {
+    const results = { ...perfect(), 'ex-locked': [{ kind: 'price', value: { kind: 'amount', value: 70000 }, status: 'offered', quote: 'ستر ہزار تھی', segment_index: 1 }] };
+    const done = count(sources, results);
+    const text = [print(done), ...done.list].join('\n');
+    assert.match(text, /locked half: 0 of 1 right, 1 missed, 1 wrong of 1/);
+    for (const word of [locked.id, locked.title, '70000', 'ستر', 'trap: past']) assert.ok(!text.includes(word), word);
+  });
+});
+
+describe('the table of the gates', () => {
+  const outcome = (source) => {
+    const alone = (answer) => ({ facts: [fact(source, answer)], dropped: {} });
+
+    return { together: { facts: source.facts.map((answer) => fact(source, answer)), dropped: {} }, facts: Object.fromEntries(source.facts.map((answer) => [answer.id, alone(answer)])),
+      traps: Object.fromEntries(source.traps.map((trap) => [trap.id, { facts: [], dropped: { use: 1 } }])) };
+  };
+  const gates = () => Object.fromEntries(sources.map((source) => [source.id, outcome(source)]));
+
+  test('everything kept and every trap held', () => {
+    const { groups, list } = table(sources, gates());
+    assert.deepEqual([groups.get('open'), list], [{ facts: 7, kept: 7, other: 0, dropped: 0, yes: 1, yesKept: 1, traps: 3, held: 3 }, []]);
+  });
+  test('dropped, a yes gone, another value and a trap let through each have their row; the locked part has none', () => {
+    const made = gates();
+    made['ex-call'].facts.mother = { facts: [], dropped: { value: 1 } };
+    made['ex-call'].facts.price = { facts: [{ ...fact(call, call.facts[0]), status: 'offered', answer: null }], dropped: { yes: 1 } };
+    made['ex-call'].facts.paint = { facts: [{ ...fact(call, call.facts[1]), value: { kind: 'amount', value: 200, unit: 'riyal' } }], dropped: {} };
+    made['ex-call'].traps.t1 = { facts: [fact(call, call.facts[0])], dropped: {} };
+    made['ex-locked'].facts.gate = { facts: [], dropped: { bare: 1 } };
+    made['ex-locked'].traps.t1 = { facts: [fact(locked, locked.facts[0])], dropped: {} };
+    const done = table(sources, made);
+    assert.deepEqual(done.list, ['ex-call price line 1 price: yes: yes', 'ex-call paint line 4 price: "per" left out', 'ex-call mother line 7 person: value', 'ex-call t1 line 3 price: TRAP let through (past)']);
+    assert.match(printTable(done), /\| locked \| 0 of 1 .*\| 0 \| 1 \|/);
+  });
+  test('of a false yes only the yes has to stay out', () => {
+    const made = gates();
+    made['ex-call'].traps.t2 = { facts: [fact(call, call.facts[1])], dropped: { yes: 1 } };
+    assert.equal(table(sources, made).groups.get('open').held, 3);
+  });
+});
