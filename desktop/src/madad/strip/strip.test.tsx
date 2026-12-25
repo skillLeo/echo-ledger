@@ -132,7 +132,7 @@ describe("while no card is open", () => {
 it("calls a point that only stands in a document by its document, not by who wrote it", () => {
   const items: AgreedItem[] = [{ id: "1", version: 0, topic: { id: "app", names: { en: "Mobile app", ar: "التطبيق", ur: "موبائل ایپ" } }, offer: { value: { kind: "text", names: { en: "Separate price", ar: "سعر منفصل", ur: "الگ قیمت" } }, by: "me", state: "proposed", proof: [{ kind: "document", file_id: "f", name: "Quotation-v2.pdf", page: 2, quote: "Mobile app: separate price.", quote_lang: "en" }] } }];
   draw({ call: { state, agreed: { state: "draft", items } } });
-  expect(screen.getByRole("listitem").textContent).toBe("Mobile appSeparate priceFrom a document");
+  expect(screen.getByRole("listitem").textContent).toBe("Mobile appSeparate priceDocument");
 });
 
 it("writes a day in a tile short enough to be read whole, without its year", () => {
