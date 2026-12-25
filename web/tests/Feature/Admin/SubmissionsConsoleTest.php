@@ -14,12 +14,14 @@ use App\Models\User;
 use App\Models\Workspace;
 use App\Services\InterfaceFlags;
 use App\Services\Sharing\RequestLinks;
+use App\Services\Sharing\RequestMessage;
 use App\Services\Sharing\RequestSubmissionView;
 use App\Services\Workspaces\ConsoleAccess;
 use App\Services\Workspaces\Workspaces;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\Select;
 use Illuminate\Support\Facades\Queue;
+use Livewire\Features\SupportLockedProperties\CannotUpdateLockedPropertyException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Tests\Feature\Admin\Support\AdminTestHelpers;
 
@@ -82,6 +84,27 @@ it('shows a message only as the allow-list keeps it, even if what was stored had
         ->toContain('<span data-color="red">there</span>')->not->toContain('<script')->not->toContain('onerror')->not->toContain('javascript:');
 });
 
+it('shows a stored message larger than a page may send, cleaned as any', function () {
+    $paragraphs = intdiv(RequestMessage::MAX_STORED_ELEMENTS, 2) - 1;
+    consoleSubmission($this, $this->project, str_repeat('<p>a</p>', $paragraphs).'<script>alert(1)</script>');
+
+    $html = $this->panelComponent(Submissions::class, ['clientId' => (string) $this->project->id])->html();
+    expect(substr_count($html, '<p>a</p>'))->toBe($paragraphs)->and($paragraphs * 2)->toBeGreaterThan(RequestMessage::MAX_ELEMENTS)
+        ->and($html)->not->toContain('<script>alert(1)');
+});
+
+it('shows a stored message too large to clean again as its plain-text copy, escaped, never as nothing', function () {
+    // More elements than a stored message may have, and more bytes than the sanitizer reads.
+    consoleSubmission($this, $this->project, str_repeat('<p>a</p>', intdiv(RequestMessage::MAX_STORED_ELEMENTS, 2) + 1))
+        ->forceFill(['message_text' => "Many <b>a</b>\nlines & more"])->save();
+    consoleSubmission($this, $this->project, '<p>'.str_repeat('b', RequestMessage::MAX_HTML_BYTES).'</p>')
+        ->forceFill(['message_text' => "Long <i>b</i>\nwords"])->save();
+
+    expect($this->panelComponent(Submissions::class, ['clientId' => (string) $this->project->id])->html())
+        ->toContain("Many &lt;b&gt;a&lt;/b&gt;<br>\nlines &amp; more")->toContain("Long &lt;i&gt;b&lt;/i&gt;<br>\nwords")
+        ->not->toContain('<p>a</p>')->not->toContain('bbbb');
+});
+
 it('lists what came with no project in the Library\'s Submissions, with its row in the Library', function () {
     consoleSubmission($this, null);
     consoleSubmission($this, $this->project);
@@ -100,6 +123,14 @@ it('shows nothing of submissions while the flag is off', function () {
     expect(SubmissionsPage::canAccess())->toBeFalse()
         ->and(collect(Shell::libraryPlaces())->firstWhere('key', 'submissions'))->toBeNull()
         ->and($this->panelComponent(ViewClient::class, ['record' => $this->project->id])->html())->not->toContain('client-tab-submissions');
+});
+
+it('shows 30 cards more with each Show more, and never takes how many from the page', function () {
+    $component = $this->panelComponent(Submissions::class, ['clientId' => null]);
+
+    expect($component->call('showMore')->get('shown'))->toBe(Submissions::PAGE * 2)
+        ->and(fn () => $component->set('shown', 1_000_000))->toThrow(CannotUpdateLockedPropertyException::class)
+        ->and($component->get('shown'))->toBe(Submissions::PAGE * 2);
 });
 
 it('says what comes here before anything has', function () {

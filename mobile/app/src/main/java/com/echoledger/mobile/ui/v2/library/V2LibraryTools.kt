@@ -174,7 +174,11 @@ fun SelectionBar(
     /** ⋮ › Add to list (D14 §3), when the person's lists are known. */
     onAddToList: (() -> Unit)? = null,
     /** ⋮ › Transcribe…, when some of the selection is kept as audio only. */
-    canTranscribe: Boolean = false
+    canTranscribe: Boolean = false,
+    /** The row menu is on (row_menu_v2): Export joins Move, Labels and Trash in the bar, as on the computer. */
+    rowMenu: Boolean = false,
+    /** labels_v2: Labels opens the labels sheet of [onAddToList] (icons, search, ticks for all the selection). */
+    labelsV2: Boolean = false
 ) {
     val c = EchoV2.colors
     var sheet by remember { mutableStateOf<String?>(null) }
@@ -199,7 +203,14 @@ fun SelectionBar(
         )
         // UX-21: each button is a command of actions.json, in its words.
         ActionButton(PhoneAction.MoveToProject) { sheet = "move" }
-        ActionButton(PhoneAction.Labels) { sheet = "label" }
+        ActionButton(PhoneAction.Labels) { if (labelsV2 && onAddToList != null) onAddToList() else sheet = "label" }
+        if (rowMenu) {
+            // Its formats, the ⋮'s own Export sub-menu, opened straight away.
+            ActionButton(PhoneAction.Export) {
+                exportOpen = true
+                menu = true
+            }
+        }
         ActionButton(PhoneAction.MoveToTrash) { sheet = "delete" }
         Box {
             EchoIconButton(EchoIcons.More, stringResource(R.string.v2_lib_more), {

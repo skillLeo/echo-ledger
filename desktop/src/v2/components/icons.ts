@@ -72,6 +72,8 @@ export {
   LucideMailOpenIcon as MailOpenIcon,
   LucideInfinityOffIcon as KeepOffIcon,
   LucideFolderInputIcon as MoveIcon,
+  // PROJECTS_REDESIGN.md: All projects, the first row of the Projects sidebar.
+  LucideLayoutGridIcon as AllProjectsIcon,
   LucideInfinityIcon as KeepIcon,
   LucideListChecksIcon as SelectIcon,
   LucideListFilterIcon as FilterIcon,

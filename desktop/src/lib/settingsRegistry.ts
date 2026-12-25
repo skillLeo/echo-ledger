@@ -47,6 +47,8 @@ export interface SettingRequires {
   phoneView?: boolean;
   /** Only with ui_compact_floating (RD-1: the captions and the card small by default, and their size keys). */
   compactFloating?: boolean;
+  /** Only with labels_v2 (contract 2.0.0-ce: Settings › Labels, the label editor and the suggested labels). */
+  labelsV2?: boolean;
   /** Only while the person's own sidebar is on (sidebar_custom, contract 2.0.0-cg). */
   sidebar?: boolean;
 }
@@ -142,7 +144,7 @@ export function shortcutWhen(action: string): string | null {
 /** The questions Help answers (desktop wording). */
 export const HELP_ARTICLES: readonly SettingEntry[] = [
   { id: "help.article.pay", title: "How do I pay for Pro or Business?", page: "help", kind: "help", target: "plan.upgrade", requires: { plans: true },
-    answer: "Click Upgrade, choose a plan and send the amount to our bank account. Then add a screenshot of the receipt." },
+    answer: "Click Upgrade, choose a plan and send the amount to the account shown (bank transfer or JazzCash). Then add a screenshot of the receipt." },
   { id: "help.article.approval_time", title: "How long does approval take?", page: "help", kind: "help", target: "plan.request", requires: { plans: true },
     answer: "We check receipts every day. Most are done within a few hours." },
   { id: "help.article.receipt", title: "How do I send my payment screenshot?", page: "help", kind: "help", target: "plan.receipt", requires: { plans: true },
@@ -370,6 +372,8 @@ export const SETTINGS: readonly SettingEntry[] = [
     description: "Classic, or the new design: try it and come back whenever you like.",
     keywords: ["new design", "new look", "classic", "old look", "v2", "switch back", "try the new design", "redesign"], ru: ["naya design", "purana design"], ur: ["نیا ڈیزائن"] },
 
+  { id: "labels", title: "Labels", page: null, root: "App", kind: "page", requires: { labelsV2: true }, description: "Your labels' names, colours and icons, and the suggested ones.",
+    keywords: ["label", "tags", "tag", "lists", "colours", "icons", "suggested labels", "default labels", "restore default labels"], ru: ["label", "labels"], ur: ["لیبل", "لیبلز"] },
   { id: "notifications", title: "Notifications", page: null, root: "App", kind: "page", keywords: ["alerts", "push", "notification"], ru: ["ittila", "ittilaat", "alert", "ghanti"], ur: ["اطلاع", "اطلاعات"] },
   { id: "notifications.enabled", title: "Show notifications", page: "notifications", kind: "switch", resettable: true, keywords: ["turn off notifications", "mute", "silence"], ru: ["band karo"] },
   { id: "notifications.sounds", title: "Play sounds", page: "notifications", kind: "switch", resettable: true, keywords: ["sound", "silent", "chime"], ru: ["awaz"], ur: ["آواز"] },

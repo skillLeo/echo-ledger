@@ -153,8 +153,9 @@ network) and counts towards them (since 2.2).
   site key and secret are saved in **Admin panel → API Credentials → Turnstile** (dash.cloudflare.com → Turnstile → Add
   widget for the console's domain). Without them it is skipped and its switch on the Sign-up page is greyed out and
   says why; with them the switch turns it off and on (on by default). The apps do not show it; the limits per address and network
-  protect them, and while it is on their email-code sign-ups get no free trial. In production the deploy check
-  (`php artisan echoledger:preflight`, section 7e) fails until it is on.
+  protect them, and while it is on their email-code sign-ups get no free trial. Request links' message pages use the
+  same check before a sender's first file, so the switch's note says what is open while it is off. In production the
+  deploy check (`php artisan echoledger:preflight`, section 7e) fails until it is on.
 - Codes: 10 minutes, 5 tries, a new one after 60 seconds, at most 5 an hour per address and 20 an hour per network.
 - **Tell me when one person records more than … hours a day** (default 6): an email and a notification to you, at
   most once a day per person. Only the lengths are counted.
