@@ -19,13 +19,14 @@ function frameOf(opcode, bytes) {
 
 /**
  * Takes the connection over. `on` has message(bytes, isText) and closed(byCaller). It gives { open, send(text), cut(text,
- * missing), close(code, reason) }, or null when the request does not ask for a WebSocket.
+ * missing), close(code, reason) }, or null when the request does not ask for a WebSocket. `protocol` is the one of the
+ * caller's protocols that is taken, if any: a caller that named some hangs up when none is.
  */
-export function openSocket({ headers }, socket, head, on) {
+export function openSocket({ headers }, socket, head, on, protocol) {
   const key = headers['sec-websocket-key'];
   if (headers.upgrade?.toLowerCase() !== 'websocket' || headers['sec-websocket-version'] !== '13' || !key) return null;
   socket.setNoDelay(true);
-  socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${createHash('sha1').update(key + GUID).digest('base64')}\r\n\r\n`);
+  socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${createHash('sha1').update(key + GUID).digest('base64')}\r\n${protocol ? `Sec-WebSocket-Protocol: ${protocol}\r\n` : ''}\r\n`);
 
   let open = true;
   let ended = false;

@@ -268,7 +268,7 @@ export class PretendEngines {
         for (const timer of later) clearTimeout(timer);
         this.#streams.delete(socket);
       },
-    });
+    }, engine.protocolOf(incoming));
     if (!line) return no('400 Bad Request');
     this.#streams.add(socket);
     kept.status = 101;
@@ -327,17 +327,22 @@ export class PretendEngines {
       return { row, ms: clip.ms };
     };
 
-    /** The first message says the key and how the sound is written. */
+    /** The first message says how the sound is written. The key came with the connection. */
     const open = (text) => {
       stream = { sound() {}, text() {} };
       const asked = text === null ? undefined : jsonOf(Buffer.from(text));
-      const key = typeof asked?.api_key === 'string' ? asked.api_key : '';
       const { text: clean, real } = withoutRealKeysIn(text ?? '');
       texts.push(clean);
       if (real.size || realKeys.size) return end({ tokens: [], error_code: 500, error_type: 'pretend', error_message: notMadeUp([...realKeys, ...real]) });
-      if (asked === null || typeof asked !== 'object') return end(engine.asMessage(engine.wrong('the first message is not a JSON object')));
       if (refused) return end(engine.asMessage(refused));
-      if (!key) return end(engine.asMessage(engine.refuse.key));
+      const unsigned = engine.unsigned(incoming, asked);
+      if (unsigned) return end(unsigned);
+      if (asked === null || typeof asked !== 'object') return end(engine.asMessage(engine.wrong('the first message is not a JSON object')));
+      if (asked.type === 'keepalive') {
+        // The connection was opened early: it waits for its first message.
+        stream = undefined;
+        return undefined;
+      }
       const wanted = found.answer({ asked, say, end, pick });
       if (wanted.refusal) return end(wanted.refusal);
       stream = wanted;

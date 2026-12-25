@@ -58,11 +58,13 @@ the address. Any made-up key with "test" or "pretend" in it will do. Never use a
 gets a 500, and is not kept.
 
 What counts as a key: the value of every header, name in the address, form field, field of JSON (at any depth) and
-cookie whose name has "key", "token", "auth", "cookie", "secret" or "password" in it. When a header comes twice, or
-several cookies in one, each value must be made up. Only a yes, a no or a number of at most 9 digits passes without the
-words. These names are no keys: `tokens` and `max_tokens`, `keywords`, `key_terms`, `author`, `Idempotency-Key`,
-`Sec-WebSocket-Key`, `prompt_cache_key`, and `key` in a pair such as `{"key": "domain", "value": "Health"}`. A body with
-a key in it is kept as it reads, not letter for letter, and one that names a key but cannot be read is not kept.
+cookie whose name has "key", "token", "auth", "cookie", "secret" or "password" in it, and everything in the header
+`Sec-WebSocket-Protocol`, where a browser has to put Soniox's key. When a header comes twice, or several cookies or
+protocols in one, each value must be made up. Only a yes, a no, a number of at most 9 digits and the name
+`soniox-api-key` pass without the words. These names are no keys: `tokens` and `max_tokens`, `keywords`, `key_terms`,
+`author`, `Idempotency-Key`, `Sec-WebSocket-Key`, `prompt_cache_key`, and `key` in a pair such as
+`{"key": "domain", "value": "Health"}`. A body with a key in it is kept as it reads, not letter for letter, and one that
+names a key but cannot be read is not kept.
 
 A test in JavaScript needs no second program:
 
@@ -296,9 +298,19 @@ correct it here. Where a page gives a limit without the answer above it, the ans
   The real one often finds the end sooner.
 - An empty text ends the stream. `keepalive` and `finalize` (with its `<fin>`) work. After 20 s without sound and
   without a keepalive it sends a 408 and closes.
-- The key stands in the first message: it too must have "test" or "pretend" in it.
+- The key comes with the connection: `Authorization: Bearer <key>`, or the list of protocols `soniox-api-key, <key>`.
+  One that stands only in the first message gets a 401, as Soniox does it from 15 January 2027 on; this engine plays
+  that time already. The same key may stand there once more, another one gets a 400. So do both ways at once, the name
+  without a key or with two, and an `Authorization` that is no `Bearer <key>`.
+- All of this is an error message after the connection opened, never a failed handshake. The key is looked at when the
+  first message comes; the real one does it after about a second when none comes.
+- A connection may be opened early and kept with `keepalive` before its first message. The real one gives it 40 s for
+  each, and then closes with 1001; here it is the same 20 s and 408 as later.
+- A lent key starts with `snx_temp_` and works both ways. An older one with `temp:` works in the header only.
 - `gone`, `broken`, `stalls` and `stops` happen at the first answer with words. `broken` spoils that one, and the stream
   goes on.
 - It is kept as one request with the method `WS`: `body` is every text, one in a line; the part `audio` is the whole
   sound; `clips` is each run of words. `status` is 101, or the `error_code` it ended with.
-- Guesses: when words become final, that a translation comes with them and has no times, and the 201 for a lent key.
+- Guesses: when words become final, that a translation comes with them, and the 201 for a lent key. In the list of
+  protocols: that `soniox-api-key` is what comes back in `Sec-WebSocket-Protocol` (one of the two must, or a browser
+  hangs up), that its name is taken only as it is written here, and the 400 for the other order and for a `temp:` key.

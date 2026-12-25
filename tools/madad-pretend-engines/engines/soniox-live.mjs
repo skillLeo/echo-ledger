@@ -2,12 +2,14 @@
 //   https://docs.soniox.com/stt/api-reference/websocket-api
 //   https://docs.soniox.com/stt/rt/connection-keepalive, /real-time-transcription, /endpoint-detection and
 //   /manual-finalization beside it
+//   https://docs.soniox.com/guides/authentication/websocket-authentication and /migrate-websocket-authentication
 //   https://docs.soniox.com/api-reference/errors
 //
 // Its odd sides are kept on purpose: the first words are not final and come again in every answer, sometimes as other
 // words; the end of a sentence is a token, `<end>`; an empty text ends the stream, and an empty piece of sound does not;
 // after 20 s without sound and without a keepalive it hangs up; an error is one more message, and then the connection
-// closes. What the pages do not say is marked "guessed".
+// closes, also when the key is wrong. It plays the time from 15 January 2027 on: the key goes with the connection, and one
+// that stands only in the first message is refused. What the pages do not say is marked "guessed".
 
 import { randomUUID } from 'node:crypto';
 import { isLanguage, jsonOf } from '../read.mjs';
@@ -26,6 +28,27 @@ const ANSWER_MS = 240;
 /** The same refusals as over HTTP, as a message of the stream. */
 const asMessage = ({ json: { status_code, error_type, message, more_info, request_id } }) => ({ tokens: [], error_code: status_code, error_type, error_message: message, more_info, request_id });
 const invalid = (message) => asMessage(soniox.wrong(message));
+
+/** What stands before the key in the list of protocols, where a browser has to put it. */
+const KEY_FOLLOWS = 'soniox-api-key';
+const protocolsOf = ({ headers }) => (headers['sec-websocket-protocol'] ?? '').split(',').map((one) => one.trim()).filter(Boolean);
+/** Guessed: that the name is what comes back. One of the two must, or a browser hangs up, and the other one is the key. */
+const protocolOf = (request) => (protocolsOf(request).includes(KEY_FOLLOWS) ? KEY_FOLLOWS : undefined);
+
+/** Why the connection is not let in; undefined when its key is there. The words are those of the pages. */
+function unsigned(request, asked) {
+  const list = protocolsOf(request);
+  const header = request.headersDistinct.authorization?.join(', ');
+  const named = list.includes(KEY_FOLLOWS);
+  if (named && header !== undefined) return invalid('Send the API key either in the Authorization header or in the WebSocket protocols list, not both.');
+  // Guessed: that the other order is refused, and what an older `temp:` key gets, which "is not a valid entry" of the list.
+  if (named && !(list.length === 2 && list[0] === KEY_FOLLOWS && !list[1].startsWith('temp:'))) return invalid('soniox-api-key must be sent in the WebSocket protocols list together with exactly one other entry, the API key.');
+  const key = named ? list[1] : /^Bearer (\S+)$/.exec(header ?? '')?.[1];
+  if (header !== undefined && !key) return invalid('Authorization header must be "Bearer <api_key>".');
+  if (!key) return asMessage({ json: { ...soniox.refuse.key.json, message: 'Missing API key. Send it with the connection: the Authorization header "Bearer <api_key>", or soniox-api-key and the key in the WebSocket protocols list.' } });
+  if (![undefined, key].includes(asked?.api_key)) return invalid('The api_key in the start request does not match the API key sent with the connection. Send the same key or omit it.');
+  return undefined;
+}
 
 /** What is wrong with the first message; undefined when nothing is. */
 function wrongIn(asked) {
@@ -106,7 +129,7 @@ function listen({ asked, say, end, pick }) {
       return all;
     });
     speaking ||= tokens.length > 0;
-    // Guessed: that the translation comes with the final words, and without times.
+    // Guessed: that the translation comes with the final words. It has no times.
     if (target && row.translated) tokens.push(...piecesOf(row.translated, 4).map((text) => ({ text, confidence: 0.9, is_final: true, translation_status: 'translation', language: target, source_language: asked.language_hints?.[0] ?? 'en' })));
     return { tokens, after_ms: row.after_ms ?? 0 };
   }
@@ -166,7 +189,7 @@ function lendKey({ body }) {
   if (asked?.usage_type !== 'transcribe_websocket') return soniox.wrong('usage_type: transcribe_websocket');
   const seconds = asked.expires_in_seconds;
   if (!(Number.isInteger(seconds) && seconds >= 1 && seconds <= 3600)) return soniox.wrong('expires_in_seconds: from 1 to 3600');
-  return { status: 201, json: { api_key: `temp:pretend-${randomUUID()}`, expires_at: new Date(Date.now() + seconds * 1000).toISOString() } };
+  return { status: 201, json: { api_key: `snx_temp_pretend-${randomUUID()}`, expires_at: new Date(Date.now() + seconds * 1000).toISOString() } };
 }
 
 export default {
@@ -175,6 +198,8 @@ export default {
   wrong: soniox.wrong,
   routes: { 'WS /transcribe-websocket': listen, 'POST /v1/auth/temporary-api-key': lendKey },
   asMessage,
+  protocolOf,
+  unsigned,
   stops: true,
   refuse: soniox.refuse,
 };

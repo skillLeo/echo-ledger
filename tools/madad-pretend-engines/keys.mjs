@@ -9,13 +9,15 @@ const IN_ITS_PARTS = Buffer.from('(left out: one of its parts may hold a real ke
 
 /** Names that hold one of the words and are no secret. */
 const HARMLESS = /^(?:idempotency|sec websocket|prompt cache) key$|\bkey (?:terms?|words?|phrases?|points?)\b/;
-/** Nothing, a short number or a yes or no is no key. */
-const NO_KEY = /^\s*(?:\d{1,9}|true|false|null)?\s*$/;
+/** Nothing, a short number, a yes or no, or the name that stands before Soniox's key in a list of protocols is no key. */
+const NO_KEY = /^\s*(?:\d{1,9}|true|false|null|soniox-api-key)?\s*$/i;
+/** A browser can send a key only in this header, so everything in it counts, however the list is written. */
+const PROTOCOLS = 'sec websocket protocol';
 
 /** Whether a name says that its value is a secret. "tokens" is how many, and "keywords" or an "author" are neither. */
 export function isSecret(name) {
   const words = name.replace(/([a-z\d])([A-Z])/g, '$1 $2').toLowerCase().split(/[^a-z]+/).filter(Boolean);
-  return !HARMLESS.test(words.join(' ')) && words.some((word) => /(?:key|cookie|secret|password)s?$|token$/.test(word) || (/auth/.test(word) && !/^(?:co)?author(?:s|ed|ship)?$/.test(word)));
+  return words.join(' ') === PROTOCOLS || !HARMLESS.test(words.join(' ')) && words.some((word) => /(?:key|cookie|secret|password)s?$|token$/.test(word) || (/auth/.test(word) && !/^(?:co)?author(?:s|ed|ship)?$/.test(word)));
 }
 
 /** Several values can stand in one: a header that was sent twice, and cookies. Each must be made up. */

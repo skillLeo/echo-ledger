@@ -834,14 +834,15 @@ describe('the pretend engines', () => {
   });
 
   describe('Soniox while somebody speaks', () => {
-    const SAY = { api_key: KEY, model: 'stt-rt-v5', audio_format: 'pcm_s16le', sample_rate: 16000, num_channels: 1, language_hints: ['en'], enable_endpoint_detection: true, max_endpoint_delay_ms: 500 };
+    const SAY = { model: 'stt-rt-v5', audio_format: 'pcm_s16le', sample_rate: 16000, num_channels: 1, language_hints: ['en'], enable_endpoint_detection: true, max_endpoint_delay_ms: 500 };
     const silence = (ms) => Buffer.alloc(ms * 32);
     const settled = (answers) => answers.flatMap((answer) => answer.tokens ?? []).filter((token) => token.is_final).map((token) => token.text).join('');
     const nextTurn = () => new Promise((done) => { setTimeout(done, 5); });
+    const signed = { headers: { authorization: `Bearer ${KEY}` } };
 
     /** Speaks a list of sounds and texts in pieces of 100 ms, and gives every answer until the connection closes. */
-    async function speak(list, changes = {}, { at = engines, first = JSON.stringify({ ...SAY, ...changes }), until = () => false } = {}) {
-      const socket = new WebSocket(`ws://127.0.0.1:${at.port}/transcribe-websocket`);
+    async function speak(list, changes = {}, { at = engines, first = JSON.stringify({ ...SAY, ...changes }), until = () => false, as = signed } = {}) {
+      const socket = new WebSocket(`ws://127.0.0.1:${at.port}/transcribe-websocket`, as);
       const [answers, bad] = [[], []];
       const closed = new Promise((done) => { socket.onclose = (event) => done(event.code); });
       socket.onmessage = ({ data }) => {
@@ -855,8 +856,23 @@ describe('the pretend engines', () => {
         if (typeof one === 'string') socket.send(one);
         else for (let i = 0; i < one.length; i += 3200) socket.send(one.subarray(i, i + 3200));
       }
-      return { code: await closed, answers, bad };
+      return { code: await closed, answers, bad, protocol: socket.protocol };
     }
+
+    /** Opens a connection with headers as no library would write them, sends one text and the end, and gives the protocol and the answer. */
+    const dial = (headers, first = JSON.stringify(SAY)) => new Promise((done, failed) => {
+      const sent = httpRequest(`${engines.address}/transcribe-websocket`, { headers: { connection: 'Upgrade', upgrade: 'websocket', 'sec-websocket-version': '13', 'sec-websocket-key': 'AAAAAAAAAAAAAAAAAAAAAA==' } });
+      for (const [name, value] of headers) sent.setHeader(name, value);
+      sent.once('upgrade', (answer, socket) => {
+        let got = '';
+        socket.on('data', (piece) => { got += piece.toString('latin1'); });
+        socket.once('close', () => done({ protocol: answer.headers['sec-websocket-protocol'], ...JSON.parse(/\{.*\}/s.exec(got)[0]) }));
+        const bytes = Buffer.from(first);
+        const head = Buffer.from([0x81, 0xfe, bytes.length >> 8, bytes.length & 0xff, 0, 0, 0, 0]);
+        socket.write(Buffer.concat([head, bytes, Buffer.from([0x81, 0x80, 0, 0, 0, 0])]));
+      });
+      sent.once('error', failed).end();
+    });
 
     test('first words that change, then the final ones, the end of a sentence, and the end of the stream', async () => {
       engines.answers([{ clip: 1, text: 'the price is nine thousand', draft: 'the price is seven' }, { clip: 2, text: 'okay bye' }]);
@@ -907,9 +923,78 @@ describe('the pretend engines', () => {
       assert.deepEqual([code, answers.at(-1).error_code], [1000, 408]);
     });
 
+    test('the key comes with the connection, in the header or in the list of protocols', async () => {
+      engines.answers([{ text: 'hello' }]);
+      const heard = async (as, changes) => { const { code, answers, protocol } = await speak([pcm(1), ''], changes, { as }); assert.equal(code, 1000); return [settled(answers), protocol]; };
+      assert.deepEqual(await heard(signed), ['hello', '']);
+      assert.deepEqual(await heard({ protocols: ['soniox-api-key', KEY] }), ['hello', 'soniox-api-key']);
+      assert.deepEqual(await heard(signed, { api_key: KEY }), ['hello', ''], 'the same key once more in the first message');
+      assert.deepEqual(engines.holding(KEY).map((request) => request.n), [1, 2, 3], 'a made-up key is kept as it came');
+      const twice = await dial([['sec-websocket-protocol', ['soniox-api-key', KEY]]], JSON.stringify({ ...SAY, model: 'another' }));
+      assert.deepEqual([twice.protocol, twice.error_code, twice.error_message], ['soniox-api-key', 400, 'model: not a model for real-time transcription'], 'a list in two headers');
+    });
+
+    test('a key that stands only in the first message is refused, as from 15 January 2027 on', async () => {
+      const { code, answers } = await speak([pcm(1), ''], { api_key: KEY }, { as: {} });
+      assert.deepEqual([code, answers.length, answers[0].error_code, answers[0].error_type], [1000, 1, 401, 'unauthenticated']);
+      assert.match(answers[0].error_message, /^Missing API key\. Send it with the connection: /);
+      assert.equal(engines.requests()[0].status, 401);
+      assert.equal((await speak([], {}, { as: {} })).answers[0].error_code, 401, 'no key at all');
+      assert.equal((await dial([['sec-websocket-protocol', KEY]])).error_code, 401, 'a key without the name before it');
+    });
+
+    test('a key that is sent in a wrong way gets a 400 after the connection opened', async () => {
+      const [bearer, list] = [['authorization', `Bearer ${KEY}`], (...of) => ['sec-websocket-protocol', of.join(', ')]];
+      for (const [headers, message] of [
+        [[bearer, list('soniox-api-key', KEY)], /^Send the API key either in the Authorization header or in the WebSocket protocols list, not both\.$/],
+        [[list('soniox-api-key')], /^soniox-api-key must be sent /],
+        [[list('soniox-api-key', KEY, 'test-2')], /^soniox-api-key must be sent /],
+        [[list(KEY, 'soniox-api-key')], /^soniox-api-key must be sent /],
+        [[list('soniox-api-key', 'temp:pretend-1')], /^soniox-api-key must be sent /],
+        [[['authorization', KEY]], /^Authorization header must be /],
+        [[['authorization', 'Bearer test 2']], /^Authorization header must be /],
+      ]) {
+        const { error_code, error_type, error_message } = await dial(headers);
+        assert.deepEqual([error_code, error_type], [400, 'invalid_request'], JSON.stringify(headers));
+        assert.match(error_message, message);
+      }
+      const other = await dial([bearer], JSON.stringify({ ...SAY, api_key: 'test-another' }));
+      assert.equal(other.error_code, 400);
+      assert.match(other.error_message, /^The api_key in the start request does not match the API key sent with the connection\./);
+      assert.equal((await dial([list('Soniox-Api-Key', KEY)])).protocol, undefined, 'a name that is written in another way is not taken');
+    });
+
+    test('a connection that was opened early is kept with keepalives', async () => {
+      engines.answers([{ text: 'hello' }]);
+      const { code, answers } = await speak([JSON.stringify(SAY), pcm(1), ''], {}, { first: '{"type":"keepalive"}' });
+      assert.deepEqual([code, settled(answers)], [1000, 'hello']);
+    });
+
+    test('a real key in the list of protocols is not kept, however the list is written', async () => {
+      const real = 'c0ffee-a-real-one';
+      const lists = [
+        `soniox-api-key, ${real}`, `soniox-api-key,${real}`, `Soniox-API-Key ,  ${real}`, `${real}, soniox-api-key`, real, `soniox-api-key ${real}`, `soniox-api-key=${real}`, `soniox-api-key.${real}`,
+        `soniox-api-key, ${KEY}, ${real}`, ['soniox-api-key', real], [real, KEY], `another-name, ${real}`,
+      ];
+      for (const list of lists) for (const name of ['sec-websocket-protocol', 'Sec-WebSocket-Protocol']) {
+        const { error_code, error_message = '' } = await dial([[name, list]]);
+        assert.deepEqual([error_code, /this key does not say/.test(error_message), error_message.includes(real)], [500, true, false], `${name}: ${list}`);
+      }
+      assert.equal((await dial([['sec-websocket-protocol', `soniox-api-key, ${real}`], ['authorization', `Bearer ${KEY}`]])).error_code, 500, 'beside a made-up one');
+      const posted = await new Promise((done, failed) => {
+        const sent = httpRequest(`${engines.address}/v1/transcribe`, { method: 'POST', headers: { 'sec-websocket-protocol': `soniox-api-key, ${real}` } }, (answer) => { answer.resume(); done(answer.statusCode); });
+        sent.once('error', failed).end();
+      });
+      assert.equal(posted, 500, 'on an address that is no stream');
+      assert.equal(engines.requests().length, lists.length * 2 + 2);
+      for (const text of [real, '0ffee-a-real']) assert.deepEqual(engines.holding(text), []);
+      assert.equal((await (await fetch(`${engines.address}/_pretend/requests`)).text()).includes('0ffee-a-real'), false);
+      const bare = await dial([['sec-websocket-protocol', 'soniox-api-key']]);
+      assert.deepEqual([bare.error_code, engines.requests().at(-1).headers['sec-websocket-protocol']], [400, 'soniox-api-key'], 'the name alone is no key');
+    });
+
     test('refuses a wrong first message, in a message, and then closes', async () => {
       const why = async (changes, first) => { const { answers } = await speak([], changes, { first }); assert.equal(answers.length, 1); return answers[0].error_code; };
-      assert.equal(await why({ api_key: undefined }), 401);
       for (const changes of [{ model: 'stt-async-v6' }, { audio_format: 'auto' }, { sample_rate: undefined }, { language_hints: ['xx'] }, { max_endpoint_delay_ms: 100 }, { context: { terms: 'Khan' } }, { enable_endpoint_detection: 'yes' }, { translation: { type: 'one_way' } }]) assert.equal(await why(changes), 400, JSON.stringify(changes));
       for (const first of ['no json', 'null', '7', Buffer.alloc(10)]) assert.equal(await why({}, first), 400);
       const real = 'c0ffee-a-real-one';
@@ -949,7 +1034,7 @@ describe('the pretend engines', () => {
       for (const [fault, count] of [['never', 0], ['stalls', 1]]) {
         engines.mend();
         engines.fail('soniox-live', fault);
-        const socket = new WebSocket(`ws://127.0.0.1:${engines.port}/transcribe-websocket`);
+        const socket = new WebSocket(`ws://127.0.0.1:${engines.port}/transcribe-websocket`, signed);
         let got = 0;
         socket.onmessage = () => { got += 1; };
         await new Promise((done) => { socket.onopen = done; });
@@ -968,7 +1053,7 @@ describe('the pretend engines', () => {
       const { status, json } = await call('POST', '/v1/auth/temporary-api-key', { usage_type: 'transcribe_websocket', expires_in_seconds: 600 });
       assert.equal(status, 201);
       engines.answers([{ text: 'hello' }]);
-      assert.equal(settled((await speak([pcm(1), ''], { api_key: json.api_key })).answers), 'hello');
+      for (const as of [{ headers: { authorization: `Bearer ${json.api_key}` } }, { protocols: ['soniox-api-key', json.api_key] }]) assert.equal(settled((await speak([pcm(1), ''], {}, { as })).answers), 'hello');
       assert.equal((await call('POST', '/v1/auth/temporary-api-key', { usage_type: 'transcribe_websocket' })).status, 400);
     });
 
