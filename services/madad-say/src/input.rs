@@ -8,7 +8,9 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer};
 use serde_json::{Map, Value as J};
 
+use crate::check::said_in;
 use crate::date::Day;
+use crate::value::What;
 use crate::view::{Word, words_of};
 
 /// The languages that have ready sentences and word lists.
@@ -144,9 +146,11 @@ pub struct Rule {
     pub value: Option<Worth>,
     #[serde(default, deserialize_with = "lenient")]
     pub text: Option<String>,
-    /// Its texts, cut into words once for each language: every sentence of a call is compared with them.
+    /// Its texts, cut into words once for each language, and the values in them: every sentence of a call is compared with them.
     #[serde(skip)]
     words: [OnceLock<Vec<Vec<Word>>>; 3],
+    #[serde(skip)]
+    said: OnceLock<Vec<What>>,
 }
 
 macro_rules! prints_no_content {
@@ -171,6 +175,11 @@ impl Rule {
     /// Their words, cut by the same function as those of a sentence.
     pub(crate) fn words(&self, lang: Lang) -> &[Vec<Word>] {
         self.words[lang as usize].get_or_init(|| self.texts().map(|text| words_of(text, lang)).collect())
+    }
+
+    /// The numbers, days and times in them. Many rules have no other value: "never on a Friday".
+    pub(crate) fn said(&self) -> &[What] {
+        self.said.get_or_init(|| self.texts().flat_map(said_in).collect())
     }
 }
 

@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use madad_core::key_facts::{arabic_prefixes, read};
+use madad_core::key_facts::{Fact, arabic_prefixes, read};
 use madad_core::text::{is_alpha, is_decimal, is_mark, tokens};
 
 use crate::allowed::{Allowed, Name, Role};
@@ -354,7 +354,7 @@ fn is_figure(w: &Word) -> bool {
 }
 
 /// "one", "first", "both" and other words that are said without a number in mind.
-fn fine_number(w: &Word, lang: Lang) -> bool {
+pub fn fine_number(w: &Word, lang: Lang) -> bool {
     let fine = &words().number_fine[&if w.latin { Lang::En } else { lang }];
     w.forms.iter().any(|f| fine.contains(f))
 }
@@ -372,7 +372,7 @@ pub(crate) fn number_word(w: &Word, lang: Lang) -> bool {
 }
 
 /// The words between the characters `from..to`.
-fn span(words: &[Word], from: usize, to: usize) -> Span {
+pub fn span(words: &[Word], from: usize, to: usize) -> Span {
     Span { from: words.partition_point(|w| w.to <= from), to: words.partition_point(|w| w.from < to) }
 }
 
@@ -398,6 +398,11 @@ struct Found {
     left_over: bool,
 }
 
+/// "Can we choose a day?" is no length of one day, and "one minute, please" is none of one minute.
+pub fn is_loose(f: &Fact, lang: Lang) -> bool {
+    f.kind == "duration" && f.soft && (f.unit.as_deref() == Some("minute") || (f.unit.as_deref() == Some("day") && lang == Lang::En))
+}
+
 fn values_of(text: &str, words: &[Word], lang: Lang, lines: &[Line]) -> Found {
     let chars: Vec<char> = text.chars().collect();
     let mut values: Vec<Value> = Vec::new();
@@ -420,8 +425,7 @@ fn values_of(text: &str, words: &[Word], lang: Lang, lines: &[Line]) -> Found {
                 "name" | "word" => {}
                 // Good Friday, اليوم الوطني: the day is a part of the name.
                 _ if all(&|w| w.named == Some(Role::Off)) => {}
-                // "Can we choose a day?" is no length of one day, and "one minute, please" is none of one minute.
-                "duration" if f.soft && (f.unit.as_deref() == Some("minute") || (f.unit.as_deref() == Some("day") && lang == Lang::En)) => {}
+                _ if is_loose(&f, lang) => {}
                 "per" => pers.push(Per { at, per: f.value.py_str(), after: f.text.starts_with("a ") || f.text.starts_with("an ") }),
                 // "one" and "second" are mostly said without a number in mind.
                 "number" if all(&|w| fine_number(w, lang)) => {}
@@ -435,7 +439,7 @@ fn values_of(text: &str, words: &[Word], lang: Lang, lines: &[Line]) -> Found {
         }
         from = i;
     }
-    own_values(words, &mut values, lang);
+    own_values(words, &mut values, &pers, lang);
     values.sort_by_key(|v| v.at.from);
     pers.extend(words_per_piece(words, lang));
     for p in &pers {
@@ -468,7 +472,7 @@ fn words_per_piece(ws: &[Word], lang: Lang) -> impl Iterator<Item = Per> {
 }
 
 /// What the shared reader leaves to the one who asks, or reads in another way than it is meant in a finished sentence.
-fn own_values(ws: &[Word], values: &mut Vec<Value>, lang: Lang) {
+fn own_values(ws: &[Word], values: &mut Vec<Value>, pers: &[Per], lang: Lang) {
     digit_by_digit(ws, values, lang);
     small_days(ws, values, lang);
     match lang {
@@ -483,6 +487,7 @@ fn own_values(ws: &[Word], values: &mut Vec<Value>, lang: Lang) {
         }
         Lang::Ar => {
             one_of_a_kind(ws, values);
+            one_of_a_length(ws, values, pers, lang);
             // هذا اليوم is "that day", not today.
             values.retain(|v| v.what != What::Rel(0) || v.at.from == 0 || !["هذا", "ذلك", "نفس"].iter().any(|w| ws[v.at.from - 1].is(&plain(w), false)));
         }
@@ -496,10 +501,18 @@ fn own_values(ws: &[Word], values: &mut Vec<Value>, lang: Lang) {
                     put(values, Span { from: i, to: i + 2 + usize::from(y.is_some()) }, What::Date { d: 1, m: Some(m), y, weekday: None });
                 }
             }
-            // ہفتہ is a week, and Saturday right before a date.
-            for i in 0..ws.len() {
-                let date = |v: &Value| v.at.from == i + 1 && matches!(v.what, What::Date { .. });
-                if ws[i].is("هفته", false) && values.iter().any(date) && !values.iter().any(|v| v.at.has(i) && v.at.to - v.at.from > 1) {
+            one_of_a_length(ws, values, pers, lang);
+            // ہفتہ is a week and Saturday. Right before a date it is the day, and so it is alone: کیا ہفتہ ٹھیک ہے؟ Not in ہفتہ وار, and
+            // ہفتے بعد is a week later.
+            for i in (0..ws.len()).filter(|i| ws[*i].is("هفته", false) || ws[*i].is("هفتي", false)) {
+                let date = values.iter().any(|v| v.at.from == i + 1 && matches!(v.what, What::Date { .. }));
+                let of_two = values.iter().any(|v| v.at.has(i) && v.at.to - v.at.from > 1);
+                let weekly = pers.iter().any(|p| p.at.has(i)) || ws.get(i + 1).is_some_and(|w| w.is("وار", false));
+                let alone = !weekly && !values.iter().any(|v| v.at.has(i));
+                let later = ws.get(i + 1).is_some_and(|w| !w.breaks(&STOPS)) && words().long_after.at(lang, ws, i + 1, ws.len()).is_some();
+                if alone && later {
+                    put(values, Span { from: i, to: i + 1 }, What::Count { kind: Kind::Length, n: 1.0, unit: "week".to_string() });
+                } else if alone || (date && !of_two) {
                     put(values, Span { from: i, to: i + 1 }, What::Weekday(5));
                 }
             }
@@ -562,6 +575,26 @@ fn one_of_a_kind(ws: &[Word], values: &mut Vec<Value>) {
         let unit = ws[i - 1].forms.iter().find_map(|f| read(&format!("1 {f}"), Some("ar")).into_iter().find(|f| matches!(f.kind.as_str(), "duration" | "amount")));
         if let Some(what) = unit.as_ref().and_then(What::read) {
             put(values, Span { from: i - 1, to: i + 1 }, what);
+        }
+    }
+}
+
+/// A unit says "one" without the word: خلال أسبوع, مہینے بعد. The shared reader hears that only where it compares.
+fn one_of_a_length(ws: &[Word], values: &mut Vec<Value>, pers: &[Per], lang: Lang) {
+    let key = |list: &str, i: Option<usize>| {
+        let word = i.and_then(|i| ws.get(i))?;
+        word.forms.iter().find_map(|f| words().one_unit.get(list)?.get(f)).map(String::as_str)
+    };
+    for (i, word) in ws.iter().enumerate() {
+        let before = i.checked_sub(1).filter(|_| !word.breaks(&STOPS));
+        let alone = key(lang.code(), Some(i)).filter(|unit| *unit != "ask" && key(lang.code(), before) != Some("ask"));
+        let behind = key("ar_after", Some(i)).filter(|unit| lang == Lang::Ar && *unit != "after" && key("ar_after", before) == Some("after"));
+        // الساعة, "the hour", is none. Neither is what has its number, or the name of its month: شهر مارس, مارچ کا مہینہ.
+        let the = word.forms.iter().any(|f| f.starts_with("ال"));
+        let beside = |v: &Value| v.at.has(i) || v.at.from == i + 1 || (v.at.to + 1 == i && matches!(v.what, What::Month(_)));
+        let taken = word.named.is_some() || pers.iter().any(|p| p.at.has(i)) || values.iter().any(beside);
+        if let Some(unit) = alone.or(behind).filter(|_| !the && !taken) {
+            put(values, Span { from: i, to: i + 1 }, What::Count { kind: Kind::Length, n: 1.0, unit: unit.to_string() });
         }
     }
 }

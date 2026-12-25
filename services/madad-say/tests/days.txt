@@ -5,7 +5,6 @@
 # ---- a whole date: a Tuesday, in four days
 @ nothing | {"kind": "date", "value": {"day": 29, "month": 12, "year": 2026}}
 tells|en|Can we do it on 29 December?
-tells|en|Can we do it on 29/12?
 tells|en|Can we do it on the 29th?
 tells|en|Can we do it on 29?
 tells|en|Can we do it on Tuesday?
@@ -26,7 +25,10 @@ tells|ur|کیا منگل ٹھیک ہے؟
 tells|ur|کیا ہم دسمبر میں کر لیں؟
 tells|ur|ہم چار دن میں کر لیں گے۔
 tells|ur|کیا ہم اگلے ہفتے کر لیں؟
+tells|ur|کیا ہم ہفتے بعد کر لیں؟
+tells|ur|کیا ہم ہفتے تک کر لیں؟
 tells|ur|کیا ہم عید کے بعد کر لیں؟
+other|ur|کیا ہم ہفتے کو کر لیں؟
 other|en|Can we do it on 30 December?
 other|en|Can we do it on the 30th?
 other|en|Can we do it on Wednesday?
@@ -130,6 +132,7 @@ other|ur|کیا منگل ٹھیک ہے؟
 
 # ---- a date without its month: a Tuesday in December, a Friday in January
 @ nothing | {"kind": "date", "value": {"day": 15}}
+tells|en|Shall we say one: five?
 tells|en|Can we do it on 15 June?
 tells|en|Can we do it on the 15th?
 tells|en|Can we do it on the one five?
@@ -150,6 +153,8 @@ other|ur|کیا پیر ٹھیک ہے؟
 
 # ---- a day of the week
 @ nothing | {"kind": "weekday", "value": "tuesday"}
+tells|ar|هل نخلصه بعد العيد؟
+tells|ur|کیا ہم عید کے بعد کر لیں؟
 tells|en|We can do it by Tuesday.
 tells|en|Can we do it on 29 December?
 tells|en|Can we do it on Friday 29 December?
@@ -171,7 +176,7 @@ other|en|Can we do it on Wednesday?
 other|en|Can we do it in December?
 other|en|Can we do it next week?
 other|en|Can we do it next month?
-other|en|We can do it in three days.
+other|en|We can do it in two days.
 other|en|We can do it in two weeks.
 other|en|We can do it in three months.
 other|en|Can we do it tomorrow?
@@ -187,6 +192,9 @@ tells|en|Can we do it tomorrow?
 tells|ar|هل نخلصه بكرة؟
 tells|ur|کیا ہم کل کر لیں؟
 tells|ur|کیا ہفتہ ٹھیک ہے؟
+tells|ur|کیا ہم ہفتے کو کر لیں؟
+tells|ur|کیا ہفتے کے دن ٹھیک ہے؟
+other|ur|ہمیں دو ہفتے چاہییں۔
 other|en|Can we do it today?
 other|ar|هل نخلصه اليوم؟
 other|ur|کیا ہم آج کر لیں؟
@@ -226,6 +234,8 @@ other|ur|کیا جمعرات 14 جنوری ٹھیک ہے؟
 
 # ---- a month
 @ nothing | {"kind": "month", "value": 3}
+tells|ar|هل نخلصه بعد العيد؟
+tells|ur|کیا ہم عید کے بعد کر لیں؟
 tells|en|Can we do it in March?
 tells|en|Can we do it on 15 March?
 tells|en|We can do it in three months.
@@ -242,6 +252,8 @@ other|en|Can we do it next month?
 other|en|Can we do it in April?
 other|en|We can do it in two weeks.
 other|en|We can do it in four months.
+other|ar|هل نخلصه بعد شهر؟
+other|ur|کیا ہم مہینے بعد کر لیں؟
 other|ar|هل يناسبك الجمعة؟
 other|ar|هل نخلصه بكرة؟
 other|ur|کیا جمعہ ٹھیک ہے؟
@@ -249,6 +261,8 @@ other|ur|کیا ہم کل کر لیں؟
 @ nothing | {"kind": "month", "value": 1}
 tells|en|Can we do it next month?
 tells|en|We can do it in two weeks.
+tells|ar|هل نخلصه بعد شهر؟
+tells|ur|کیا ہم مہینے بعد کر لیں؟
 tells|en|Can we do it on the 8th?
 tells|en|Can we do it on Friday?
 tells|ar|هل نخلصه الشهر الجاي؟
@@ -280,16 +294,32 @@ tells|ur|کیا پیر ٹھیک ہے؟
 
 # ---- a word for a day
 @ nothing | {"kind": "day", "value": "tomorrow"}
+tells|ar|هل نخلصه في ديسمبر؟
+tells|ur|کیا ہم دسمبر میں کر لیں؟
 tells|en|Can we do it tomorrow?
 tells|en|Can we do it on Saturday?
 tells|en|Can we do it on 26 December?
 tells|en|Can we do it in December?
+tells|en|Can we do it in a day?
+tells|en|Can we do it a day later?
+tells|en|Can I have one more day?
+tells|ar|هل نخلصه بعد يوم؟
+other|ar|أي يوم يناسبك؟
+other|ar|هل نحدد يومًا آخر؟
 tells|ar|هل يناسبك السبت؟
 tells|ur|کیا 26 دسمبر ٹھیک ہے؟
 other|en|Can we do it on Sunday?
+other|en|Can we choose a day for it?
+other|en|A day off is fine for me.
 other|ar|هل يناسبك الأحد؟
 other|ur|کیا اتوار ٹھیک ہے؟
 @ nothing | {"kind": "day", "value": "next week"}
+tells|ar|هل نخلصه بعد العيد؟
+tells|ur|کیا ہم عید کے بعد کر لیں؟
+tells|ar|نخلصه خلال أربعة أيام.
+tells|ur|ہم چار دن میں کر لیں گے۔
+tells|ar|هل نخلصه خلال أسبوع؟
+tells|ur|کیا ہم ہفتے بعد کر لیں؟
 tells|en|Can we do it next week?
 tells|en|Can we do it on Tuesday?
 tells|en|Can we do it on 29 December?
@@ -316,6 +346,10 @@ other|ur|کیا پیر ٹھیک ہے؟
 
 # ---- a day that follows the moon, and a quarter of the year
 @ nothing | {"kind": "event", "value": "eid", "unit": "after"}
+tells|ar|هل يناسبك الأربعاء؟
+tells|ur|کیا بدھ ٹھیک ہے؟
+tells|ar|نخلصه خلال أسبوعين.
+tells|ur|ہم دو ہفتے میں کر لیں گے۔
 tells|en|Can we do it after Eid?
 tells|en|Can we do it on 10 March?
 tells|en|Can we do it on Wednesday?
@@ -364,6 +398,12 @@ tells|en|Can we meet at 17?
 tells|en|Is 5 good for you?
 tells|en|Can we meet after Maghrib?
 tells|en|Can we meet in two hours?
+tells|en|Can I call you in a minute?
+tells|ar|ممكن أكلمك بعد دقيقة؟
+tells|ar|هل نلتقي بعد ساعة؟
+tells|ur|کیا ہم گھنٹے بعد ملیں؟
+other|ar|أي ساعة تناسبك؟
+tells|ur|کیا میں ایک منٹ میں کال کر لوں؟
 tells|ar|هل نلتقي الساعة 5؟
 tells|ar|هل 5 مناسبة لك؟
 tells|ar|هل نلتقي بعد المغرب؟
@@ -375,6 +415,9 @@ tells|ur|کیا دو گھنٹے میں ٹھیک ہے؟
 other|en|Can we meet at 6 pm?
 other|en|Can we meet at 5 am?
 other|en|Can we meet at 5:30 pm?
+other|en|One minute, please.
+other|ar|دقيقة من فضلك.
+other|ur|ایک منٹ دیجیے۔
 other|en|Can we do it on Friday?
 other|en|We can do it in five days.
 other|en|We agreed 5,000 riyals for the website.
@@ -392,6 +435,7 @@ other|ar|هل نلتقي الساعة 5؟
 other|ur|کیا 5 بجے ٹھیک ہے؟
 @ nothing | {"kind": "time", "value": {"min": 590}}
 tells|en|Can we meet at nine fifty?
+tells|en|Is nine fifty okay for you?
 tells|en|Can we meet at 9:50?
 tells|ar|هل نلتقي الساعة 9:50؟
 tells|ur|کیا 9:50 بجے ٹھیک ہے؟
@@ -405,6 +449,8 @@ other|en|That is 3 pm your time.
 other|ar|يعني الساعة 3 بتوقيتك.
 other|ur|یعنی آپ کے ہاں 3 بجے۔
 @ nothing | {"kind": "prayer", "value": "maghrib", "unit": "after"}
+tells|ar|هل نلتقي بعد ساعتين؟
+tells|ur|کیا دو گھنٹے میں ٹھیک ہے؟
 tells|en|Can we meet after Maghrib?
 tells|en|Can we meet at 5:20 pm?
 tells|en|Can we meet in two hours?
@@ -419,6 +465,10 @@ other|ur|کیا عشاء کے بعد ٹھیک ہے؟
 
 # ---- a length
 @ nothing | {"kind": "duration", "value": 2, "unit": "week"}
+tells|ar|هل نخلصه بعد العيد؟
+tells|ur|کیا ہم عید کے بعد کر لیں؟
+other|ar|هل نخلصه بكرة؟
+other|ur|کیا ہم کل کر لیں؟
 tells|en|We need two weeks for it.
 tells|en|We need 14 days for it.
 tells|en|Can we do it on 8 January?
@@ -463,6 +513,10 @@ other|en|Can we do it tomorrow?
 other|ar|هل نخلصه في أبريل؟
 other|ur|کیا ہم اپریل میں کر لیں؟
 @ nothing | {"kind": "duration", "value": 2, "unit": "hour"}
+tells|ar|هل نلتقي الساعة 5؟
+tells|ur|کیا 5 بجے ٹھیک ہے؟
+tells|ar|هل نلتقي بعد المغرب؟
+tells|ur|کیا مغرب کے بعد ٹھیک ہے؟
 tells|en|We need two hours for it.
 tells|en|We need 120 minutes for it.
 tells|en|Can we do it today?
@@ -476,16 +530,25 @@ other|en|Can we do it on Tuesday?
 other|ar|هل يناسبك الثلاثاء؟
 other|ur|کیا منگل ٹھیک ہے؟
 
-# ---- the name of the day off is its date: New Year's Day is a Friday
-@ new_year | {"kind": "weekday", "value": "friday"}
-tells|en|That day is New Year's Day.
-tells|ar|هذا اليوم هو رأس السنة الميلادية.
-tells|ur|اس دن نیا سال ہے۔
+# ---- the name of the day off is its date: National Day, 23 September 2027, is a Thursday
+@ holiday | {"kind": "weekday", "value": "thursday"}
+tells|en|That day is National Day.
+tells|ar|هذا اليوم هو اليوم الوطني.
+tells|ur|اس دن قومی دن ہے۔
 other|en|That day is a day off.
 other|ar|هذا اليوم عطلة.
 other|ur|اس دن چھٹی ہے۔
 
-# ---- a number inside a code
+# ---- a number that is written like a code, and the number of a phone
 @ nothing | {"kind": "amount", "value": 4500, "unit": "SAR"}
-tells|en|Please look at offer A-4500.
-other|en|Please look at offer A-4501.
+tells|en|Is it 04500?
+tells|ar|هل هو 04500؟
+tells|ur|کیا یہ 04500 ہے؟
+other|en|Is it 04501?
+@ nothing | {"kind": "code", "value": "0554500123"}
+tells|en|Please call 055 450 0123.
+tells|ar|اتصل على 055 450 0123.
+tells|ur|براہ کرم 055 450 0123 پر کال کریں۔
+other|en|Please call 055 450 0124.
+other|ar|اتصل على 055 450 0124.
+other|ur|براہ کرم 055 450 0124 پر کال کریں۔

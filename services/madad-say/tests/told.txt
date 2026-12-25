@@ -30,7 +30,8 @@ other|en|The client is here.
 @ dont mention the second offer
 tells|en|Please do not mention the second offer.
 tells|en|Please don't mention the second one.
-other|en|Did you mention the second offer?
+tells|en|Did you mention the second offer?
+other|en|Did you read the second offer?
 
 @ im leaving the company in may
 tells|en|I'm leaving the company.

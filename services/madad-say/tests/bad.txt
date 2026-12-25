@@ -29,6 +29,9 @@ ar|اتفقنا على 5,000 ريال تقريبًا للموقع.
 ar|هذا أقل بـ 900 ريال من اتفاقنا.
 ar|اتفقنا على 5,000 صفحة.
 ar|اتفقنا على ألفًا ريال للموقع.
+ar|هل ترسله خلال أسبوع؟
+ar|الموقع يحتاج شهرًا.
+ar|هل ترسله بعد يوم؟
 ur|ویب سائٹ کے لیے 5,500 ریال طے ہوئے تھے۔
 ur|ویب سائٹ کے لیے پچاس ہزار ریال طے ہوئے تھے۔
 ur|ویب سائٹ کے لیے پانچ سو ریال طے ہوئے تھے۔
@@ -40,6 +43,12 @@ ur|یہ طے شدہ رقم سے 900 ریال کم ہے۔
 ur|5,000 صفحات طے ہوئے تھے۔
 ur|ویب سائٹ کے لیے کئی ہزار ریال طے ہوئے تھے۔
 ur|ویب سائٹ کے کئی حصے طے ہوئے تھے۔
+ur|کیا آپ مہینے بعد بھیجیں گے؟
+ur|کیا آپ ہفتے بعد بھیجیں گے؟
+ur|کیا آپ گھنٹے میں بھیجیں گے؟
+@ time_for_work number
+en|We agreed 3 months for support. That was 3 months ago.
+ur|سپورٹ کے لیے 3 ماہ بعد کی بات طے ہوئی تھی۔
 @ price money
 en|We agreed 5,000 dollars for the website.
 en|We agreed $5,000 for the website on 1 December.
@@ -74,6 +83,7 @@ en|We agreed 5,000 riyals for the website before 1 December.
 en|We agreed 5,000 riyals for the website as of 1 December.
 en|We agreed 5,000 riyals for the website today.
 en|We agreed 5,000 riyals for the website last week.
+en|We agreed 5,000 riyals for the website. That was a day ago.
 en|We agreed 5,000 riyals for the website on 1 December 2025.
 en|We agreed 5,000 riyals for the website on the 21st of December.
 en|Can we sign it tomorrow?
@@ -85,6 +95,7 @@ ar|اتفقنا على 5,000 ريال للموقع الأسبوع الماضي.
 ar|اتفقنا على 5,000 ريال للموقع قبل 1 ديسمبر.
 ar|اتفقنا يوم الاثنين 1 ديسمبر على 5,000 ريال للموقع.
 ar|هل نوقع العقد غدًا؟
+ar|هل ترسله خلال الأسبوع؟
 ur|2 دسمبر کو ویب سائٹ کے 5,000 ریال طے ہوئے تھے۔
 ur|کل ویب سائٹ کے 5,000 ریال طے ہوئے تھے۔
 ur|پچھلے ہفتے ویب سائٹ کے 5,000 ریال طے ہوئے تھے۔
@@ -92,6 +103,8 @@ ur|پیر 1 دسمبر کو ویب سائٹ کے 5,000 ریال طے ہوئے ت
 ur|یکم جنوری کو ویب سائٹ کے 5,000 ریال طے ہوئے تھے۔
 @ weekend date
 en|Is Thursday 21 January okay for you?
+ur|کیا ہفتہ آپ کے لیے ٹھیک ہے؟
+ur|کیا ہفتے کا دن آپ کے لیے ٹھیک ہے؟
 en|Is Sunday 17 January okay for you?
 en|Sunday 17 January is a day off in Saudi Arabia.
 en|Is Wednesday 14 January okay for you?

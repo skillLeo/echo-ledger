@@ -62,10 +62,11 @@ Arabic ones. A change of a word is a change of the table, never of the code.
 - **A right number at the wrong place is a wrong number.** What they want now stands only as their words ("You said 4,000")
   or in a choice ("5,000 or 4,000?"), never as what was agreed. "5,000 for the website" never becomes "5,000 for the app".
 - **A rule of the person wins over everything.** A number, a day or a time of a rule is refused in every way of writing it,
-  also when it stands on the card. Words that speak of a limit are refused always, also without a rule: a difference would
-  tell that there is one. A rule without a value ("never on a Friday") lets only sentences from a table through, the finished
-  ones and those of `Sentence::from_table`: their words were chosen before anybody knew the rule, and of any other sentence no
-  code can prove that it does not hint at it. A private card has no sentence at all.
+  also when it stands on the card. The numbers and days in the words of a rule count like its value: "not below 4,500". Words
+  that speak of a limit are refused always, also without a rule: a difference would tell that there is one. A rule without a
+  value ("never on a Friday") lets only sentences from a table through, the finished ones and those of `Sentence::from_table`:
+  their words were chosen before anybody knew the rule, and of any other sentence no code can prove that it does not hint at
+  it. A private card has no sentence at all.
 - **A day has many names.** The rule "29 December" is told by "Tuesday", "on the 29th", "in December" and "in four days", and on
   the day before by "tomorrow". Both sides are turned into whole days with the day of the call and the days of the card. What
   nobody can decide counts as told: "after Eid" can be any day, so a rule about Eid refuses every day in a sentence.

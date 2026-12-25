@@ -89,7 +89,7 @@
     "amount": {"en": "we agreed {v} {for?} {on?}", "ar": "اتفقنا على {v} {for?} {on?}", "ur": "{on?} {of?} {v} {set}"},
     "percent": {"en": "we agreed {v} {for?} {on?}", "ar": "اتفقنا على {v} {for?} {on?}", "ur": "{on?} {for?} {v} {set}"},
     "number": {"en": "we agreed {v} {for?} {on?}", "ar": "اتفقنا على {v} {for?} {on?}", "ur": "{on?} {for?} {v} {set}"},
-    "duration": {"en": "we agreed {v} {for?} {on?}", "ar": "اتفقنا على {v} {for?} {on?}", "ur": "{on?} {for?} {v} {set}"},
+    "duration": {"en": "{on?} we agreed {v} {for?}", "ar": "اتفقنا على {v} {for?} {on?}", "ur": "{on?} {for?} {v} {set}"},
     "time": {"en": "we agreed {v} {for?}", "ar": "اتفقنا على {v} {for?}", "ur": "{for?} {v} کا وقت طے ہوا تھا"},
     "date": {"en": "we agreed on {v} {for?}", "ar": "اتفقنا على {v} {for?}", "ur": "{for?} {v} کی تاریخ طے ہوئی تھی"},
     "weekday": {"en": "we agreed on {v} {for?}", "ar": "اتفقنا على {v} {for?}", "ur": "{for?} {v} کا دن طے ہوا تھا"},

@@ -232,6 +232,8 @@ macro_rules! words_of_the_check {
             /// The same words of all languages, also of Urdu in Latin letters.
             pub any_digit: HashSet<String>,
             pub month: HashMap<String, u32>,
+            /// A unit alone that says "one": شهر, مہینے. The words of `ar_after` do so only after a word for time, for أي يوم is "which day".
+            pub one_unit: HashMap<String, HashMap<String, String>>,
             /// First, second, third and so on, as they stand in a date.
             pub ordinal: Forms,
             pub generic: HashSet<String>,
@@ -264,6 +266,7 @@ macro_rules! words_of_the_check {
                     digit: Tri { en: digits("en"), ar: digits("ar"), ur: digits("ur") },
                     any_digit: ["en", "ar", "ur", "ur-Latn"].into_iter().flat_map(digits).map(|(word, _)| word).collect(),
                     month: months(),
+                    one_unit: d["one_unit"].as_object().into_iter().flatten().map(|(lang, t)| (lang.clone(), by_word(t))).collect(),
                     ordinal: Tri { en: strings(&d["ordinal"]["en"]), ar: strings(&d["ordinal"]["ar"]), ur: strings(&d["ordinal"]["ur"]) },
                     generic: set(&d["generic"]).iter().map(|w| bare(w).to_string()).collect(),
                     counted: set(&d["counted"]).iter().map(|w| bare(w).to_string()).collect(),
@@ -287,13 +290,18 @@ macro_rules! words_of_the_check {
 
 words_of_the_check!(
     limit, undo, gives_in, gives_in_fine, about_fine, today_fine, yes_first, yes_alone, praise_first, praise_alone, yes_any, yes_day, promise, promise_fine, promise_calm, can, can_fine, tone,
-    about_us, agreed, you_said, keep, earlier, off, less, more, less_than, more_than, gap, everything, settled, ahead, tax, soft_before, soft_after, day_before, day_after, long_before, your_time, my_time, include,
+    about_us, agreed, you_said, keep, earlier, off, less, more, less_than, more_than, gap, everything, settled, ahead, tax, soft_before, soft_after, day_before, day_after, long_before, long_after, your_time, my_time, include,
     apart, without, or, and, not_a_not, what, not_sure, not_heard, not_clear, maybe, asks, vague_day, title, title_after, title_free, per_piece, tag, link, offers
 );
 
 pub(crate) fn words() -> &'static Words {
     static TABLE: OnceLock<Words> = OnceLock::new();
     TABLE.get_or_init(|| Words::read(&serde_json::from_str(include_str!("../data/words.json")).expect("data/words.json is valid")))
+}
+
+/// `{"week": "أسبوع أسبوعا"}`: each word with its key.
+fn by_word(table: &J) -> HashMap<String, String> {
+    table.as_object().into_iter().flatten().flat_map(|(key, all)| set(all).into_iter().map(move |w| (w, key.clone()))).collect()
 }
 
 /// The words of a text with spaces, in their simple form.

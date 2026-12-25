@@ -228,8 +228,7 @@ impl Allowed {
     /// Is a rule with this topic about another thing than the sentence? Only when both topics are really known, and differ.
     pub(crate) fn is_elsewhere(&self, topic: Option<&str>) -> bool {
         let known = |id: &str| !id.trim().is_empty() && id != PROMISE;
-        let mut own = self.topics.iter().filter(|id| *id != PROMISE).peekable();
-        topic.is_some_and(|t| known(t) && own.peek().is_some() && own.all(|id| known(id) && id != t))
+        topic.is_some_and(|t| known(t) && !self.topics.is_empty() && self.topics.iter().all(|id| known(id) && id != t))
     }
 
     fn add(&mut self, part: Part, what: What, per: Option<String>, topics: &[usize]) {
