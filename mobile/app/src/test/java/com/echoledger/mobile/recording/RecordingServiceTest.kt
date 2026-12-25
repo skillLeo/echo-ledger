@@ -2069,12 +2069,14 @@ class RecordingServiceTest : AppTest() {
      * A recording's captions through the service's own start, their streams on a provider of [streams] (in order):
      * tokens ask for Soniox when the plan says so (its grant then), else AssemblyAI's; [plan] the busy and drop waits.
      * [body] gets the service, the provider and every notice the bubble showed as the main looper's clock moves on.
-     * [beforeToken] runs on the server's thread before each token is answered (a test holds the answer there).
+     * [beforeToken] runs on the server's thread before each token is answered (a test holds the answer there);
+     * [instead] is what the server does in a token's place, null: it gives one.
      */
     private fun captionsOn(
         streams: List<mockwebserver3.MockResponse>,
         plan: () -> com.echoledger.mobile.net.SttCapacity.Plan,
         beforeToken: () -> Unit = {},
+        instead: () -> mockwebserver3.MockResponse? = { null },
         body: (RecordingService, mockwebserver3.MockWebServer, () -> List<String?>) -> Unit
     ) {
         // Each token names its own grant (API 2.0.0-bx): the n-th token's ends in n.
@@ -2099,6 +2101,7 @@ class RecordingServiceTest : AppTest() {
         server.on("POST", "/api/stt/token") { request ->
             val asked = request.body?.utf8().orEmpty()
             beforeToken()
+            instead()?.let { return@on it }
             val grant = "01kxsamplegrant000000000%02d".format(granted.incrementAndGet())
             com.echoledger.mobile.testsupport.FakeServer.json(
                 200,
@@ -2343,6 +2346,113 @@ class RecordingServiceTest : AppTest() {
             assertEquals(2, tokenAsks().size)
             assertFalse("never Starting… for captions that were live: ${look().toSet()}", "Starting…" in look())
             assertFalse(look().any { it == unavailable })
+            stopRecording(service)
+        }
+    }
+
+    /** A provider's stream that starts, then breaks at its tenth piece of sound, once [atTheBreak] has run. */
+    private fun breakingStream(atTheBreak: () -> Unit) = mockwebserver3.MockResponse.Builder().webSocketUpgrade(
+        object : okhttp3.WebSocketListener() {
+            private val frames = java.util.concurrent.atomic.AtomicInteger()
+
+            override fun onOpen(webSocket: okhttp3.WebSocket, response: okhttp3.Response) {
+                webSocket.send("""{"type":"Begin","id":"s1"}""")
+            }
+
+            override fun onMessage(webSocket: okhttp3.WebSocket, bytes: okio.ByteString) {
+                if (frames.incrementAndGet() != 10) return
+                atTheBreak()
+                webSocket.close(1011, "Internal error")
+            }
+        }
+    ).build()
+
+    /** A provider's stream that starts and counts the sound it gets in [heard]. */
+    private fun hearingStream(heard: java.util.concurrent.atomic.AtomicInteger) = mockwebserver3.MockResponse.Builder().webSocketUpgrade(
+        object : okhttp3.WebSocketListener() {
+            override fun onOpen(webSocket: okhttp3.WebSocket, response: okhttp3.Response) {
+                webSocket.send("""{"type":"Begin","id":"s2"}""")
+            }
+
+            override fun onMessage(webSocket: okhttp3.WebSocket, bytes: okio.ByteString) {
+                heard.incrementAndGet()
+            }
+
+            override fun onClosing(webSocket: okhttp3.WebSocket, code: Int, reason: String) {
+                webSocket.close(code, null)
+            }
+        }
+    ).build()
+
+    /**
+     * A network that is still away when the first wait is over (a lift, a change from Wi-Fi to mobile data) must not end
+     * the captions for the rest of the call: an ask that nobody answers follows the plan's next waits, as on the computer.
+     */
+    @Test
+    fun `captions come back when the network was away for longer than their first wait`() {
+        val away = java.util.concurrent.atomic.AtomicBoolean()
+        val back = java.util.concurrent.atomic.AtomicInteger()
+        val nobody = mockwebserver3.MockResponse.Builder().onResponseStart(mockwebserver3.SocketEffect.CloseSocket()).build()
+        captionsOn(
+            listOf(breakingStream { away.set(true) }, hearingStream(back)),
+            ::shortWaits,
+            instead = { nobody.takeIf { away.get() } }
+        ) { service, _, look ->
+            pumpUntil("the plan's third failure in a row: the break, and two asks that nobody answered") {
+                look().lastOrNull() == unavailable
+            }
+            away.set(false)
+            pumpUntil("the new stream to take the audio and the line to go") {
+                look()
+                back.get() > 0 && RecordingService.captionFeed.value.notice == null
+            }
+            assertTrue("it says that it tries again: ${look().toSet()}", "Captions paused · reconnecting" in look())
+            stopRecording(service)
+        }
+    }
+
+    /** The same at the start of a recording: captions opened where there is no network start as soon as there is one. */
+    @Test
+    fun `captions opened while the server fails start once it answers`() {
+        val asks = java.util.concurrent.atomic.AtomicInteger()
+        val heard = java.util.concurrent.atomic.AtomicInteger()
+        captionsOn(
+            listOf(hearingStream(heard)),
+            ::shortWaits,
+            instead = { serverDown().takeIf { asks.incrementAndGet() <= 2 } }
+        ) { service, _, look ->
+            pumpUntil("the stream to hear") {
+                look()
+                heard.get() > 0 && RecordingService.captionFeed.value.notice == null
+            }
+            assertEquals("one ask at a time, and none after it was answered", 3, tokenAsks().size)
+            stopRecording(service)
+        }
+    }
+
+    private fun serverDown() = com.echoledger.mobile.testsupport.FakeServer.json(503, """{"message":"down"}""")
+
+    @Test
+    fun `captions refused for good are asked for once, however long the call goes on`() {
+        val budget = com.echoledger.mobile.testsupport.FakeServer.json(403, """{"message":"no","code":"budget_exceeded"}""")
+        captionsOn(emptyList(), ::shortWaits, instead = { budget }) { service, _, look ->
+            pumpUntil("the reason") { look().lastOrNull() != null }
+            repeat(100) { look() }
+            assertEquals(1, tokenAsks().size)
+            stopRecording(service)
+        }
+    }
+
+    @Test
+    fun `a server that stays away ends the tries after the plan's last wait`() {
+        captionsOn(emptyList(), ::shortWaits, instead = ::serverDown) { service, _, look ->
+            pumpUntil("the first try and one after each of the four waits") {
+                look()
+                tokenAsks().size == 5
+            }
+            repeat(100) { look() }
+            assertEquals(5, tokenAsks().size)
+            assertEquals(unavailable, look().last())
             stopRecording(service)
         }
     }

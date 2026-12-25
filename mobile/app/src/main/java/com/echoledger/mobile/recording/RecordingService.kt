@@ -1806,6 +1806,7 @@ class RecordingService : LifecycleService() {
         val api = graph.api() ?: return AssistHub.recordingNotOpened(com.echoledger.mobile.core.Problems.SIGN_IN)
         // Captions stopped while this start waited (Help on every call let go of them) start no stream.
         val run = session.captionsRun
+        session.captionsAsked++
         val channels = if (session.channels == 2) listOf("me", "client") else listOf("me")
         val open = OpenSessionRequest(session.id, session.sourceApp, clientId, session.startedAt.toString(), session.language)
         // Only while this recording runs: a stop, Discard or the call's end during the server's queue asks for nothing
@@ -1881,12 +1882,23 @@ class RecordingService : LifecycleService() {
                         if (run != session.captionsRun || !session.captionsStarted) return
                         // "Starting…", as the desktop says while its start is on its way (never See plans while its second
                         // ask may come); said if that start fails.
-                        session.quietRefusal = outcome
                         notice(captionWords(R.string.v2_cap_notice_starting), true)
+                        when (val least = outcome.againMs) {
+                            null -> session.quietRefusal = outcome
+                            else -> captionsLater(session, com.echoledger.mobile.net.SttCapacity.End.Dropped, least, quiet = true)
+                        }
                         return
                     }
 
                     com.echoledger.mobile.assist.AssistCaptions.Refusal.SAY -> Unit
+                }
+                // Nobody answered, or the server failed for now: a network that is away longer than the first wait must not
+                // end the captions for the rest of the call. The plan's next waits follow, and its last word is the same.
+                outcome.againMs?.let { least ->
+                    if (run == session.captionsRun && session.captionsStarted) {
+                        captionsLater(session, com.echoledger.mobile.net.SttCapacity.End.Dropped, least)
+                    }
+                    return
                 }
                 // Captions never stop the recording; the caption panel says why they are missing, as calmly as the
                 // desktop when they are only unavailable for now, and for the plan names the plan that has them with
@@ -1953,18 +1965,32 @@ class RecordingService : LifecycleService() {
     private fun captionStreamEnded(session: Capture, set: Int, end: com.echoledger.mobile.net.SttCapacity.End) {
         if (capture !== session || !session.active) return
         if (!session.restarting(set)) return
+        captionsLater(session, end)
+    }
+
+    /**
+     * Captions start again after the plan's wait for [end] ([leastMs] at the soonest), the bubble saying so meanwhile
+     * ([quiet]: it keeps its line). Whoever asks for them before that, or stops them, takes this start's place.
+     */
+    private fun captionsLater(session: Capture, end: com.echoledger.mobile.net.SttCapacity.End, leastMs: Long = 0, quiet: Boolean = false) {
+        val run = session.captionsRun
+        val set = session.streamSet
+        val asked = session.captionsAsked
         val next = session.capacity.ended(end)
-        CaptureLog.add(this, "captions", "${end.name.lowercase()}: " + (next.waitMs?.let { "starting again in $it ms" } ?: "no more tries"))
-        main.post {
-            if (capture === session && session.active) {
-                captionFeed.value = captionFeed.value.noticed(captionWords(CaptionTokens.words(next.shown)), calm = true)
+        val wait = next.waitMs?.coerceAtLeast(leastMs)
+        CaptureLog.add(this, "captions", "${end.name.lowercase()}: " + (wait?.let { "starting again in $it ms" } ?: "no more tries"))
+        if (!quiet || wait == null) {
+            main.post {
+                if (capture === session && session.active && run == session.captionsRun) {
+                    captionFeed.value = captionFeed.value.noticed(captionWords(CaptionTokens.words(next.shown)), calm = true)
+                }
             }
         }
-        val wait = next.waitMs ?: return
-        val run = session.captionsRun
+        wait ?: return
         lifecycleScope.launch {
             kotlinx.coroutines.delay(wait)
-            if (capture !== session || !session.active || run != session.captionsRun || set != session.streamSet) return@launch
+            if (capture !== session || !session.active || run != session.captionsRun) return@launch
+            if (set != session.streamSet || asked != session.captionsAsked) return@launch
             startCaptions(session, session.clientId)
         }
     }
@@ -2768,6 +2794,9 @@ class RecordingService : LifecycleService() {
 
         /** Counts the times the captions were stopped while running, so a start still waiting starts nothing. */
         @Volatile var captionsRun = 0
+
+        /** Counts the asks for a captions token, so that of two starts that wait only the first asks. */
+        @Volatile var captionsAsked = 0
 
         /** Captions a plan gives only during the person's Call Assistant session: asked for once more when it starts. */
         val assistCaptions = com.echoledger.mobile.assist.AssistCaptions()
