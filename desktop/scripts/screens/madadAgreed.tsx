@@ -8,14 +8,15 @@ import React, { useEffect, useState } from "react";
 import ReactDOM from "react-dom/client";
 import "../../src/styles.css";
 import { AgreedPanel, BothYes, cardOf, CardPicture, ClientAnswer, drawCard, makeHandover, type AgreedPanelProps, type Handover, type PageAnswer } from "../../src/madad/agreed";
-import { CaptionLine } from "../../src/madad/CaptionLine";
+import { CaptionBox } from "../../src/madad/captions/CaptionBox";
 import { SayCard } from "../../src/madad/cards";
 import { FrameView, SideHead } from "../../src/madad/frame";
 import { AgreementCard } from "../../src/madad/pages/AgreementCard";
 import "../../src/madad/pages/pages.css";
 import type { Agreed, AgreedItem, CallEvent, CheckCard, Say } from "../../src/madad/store/events";
+import { LineStoreProvider } from "../../src/madad/store/hooks";
 import type { WindowLang } from "../../src/madad/words";
-import { readStory, type Saved } from "./madadStory";
+import { readStory } from "./madadStory";
 import "./madadFrame.css";
 import "./madadAgreed.css";
 
@@ -29,6 +30,8 @@ document.documentElement.dataset.platform = "windows";
 document.documentElement.lang = lang;
 document.documentElement.dir = lang === "en" ? "ltr" : "rtl";
 
+/** The call up to the moment the script chose. */
+interface Saved { at_ms: number; events: CallEvent[] }
 const { __saved: saved, __whole: whole } = window as unknown as { __saved: Saved; __whole: CallEvent[] };
 const NAME = { en: "James", ar: "جيمس", ur: "جیمز" }[lang];
 const nothing = () => {};
@@ -45,19 +48,14 @@ function newest(events: readonly CallEvent[]) {
 }
 
 function WindowBoard() {
-  const story = readStory(saved);
+  const story = readStory(saved.events, saved.at_ms);
   const { agreed, say, card } = newest(saved.events);
-  const side = (who: "me" | "them") => (
-    <div className="plain-side" style={who === "me" ? { flex: "0 0 36%" } : undefined}>
-      <SideHead lang={lang} side={who} name={who === "me" ? story.me : NAME} speaks={story.state.sides[who].lang} talking={who === "them"} />
-      <div className="plain-lines"><div className={`mdw-lines${who === "me" ? " mdw-lines--me" : ""}`}>{story.lines(who, { uiLang: lang, hearsName: NAME, smallFirst: false, localDigits: false, rows: "both" }).map((line, n) => <CaptionLine key={n} line={line} />)}</div></div>
-    </div>
-  );
+  const head = (who: "me" | "them") => <SideHead lang={lang} side={who} name={who === "me" ? story.me : NAME} speaks={story.state.sides[who].lang} talking={who === "them"} />;
   return (
     <FrameView lang={lang} moment="live" time={{ ms: story.at_ms, running: false }} assistant="Madad" file={{ name: NAME }} them={NAME} app={story.state.app} privacy="private" layout="split" onLayout={nothing} onAction={nothing} captionsOn talking="them" ownButtons
       strip={(as) => <>{card && <div className="mda-card"><BothYes card={card} agreed={agreed} lang={lang} name={NAME} row={as === "row"} proof={() => <button type="button" className="mda-hear">▷</button>} /></div>}{say && <div className="mda-say"><SayCard say={say} lang={lang} row={as === "row"} /></div>}</>}
       panel={(tab) => (tab === "agreed" ? <AgreedPanel agreed={agreed} say={say} lang={lang} name={NAME} file={NAME} assistant="Madad" readBack onRemove={nothing} onSaidIt={nothing} onSendCard={nothing} onStop={nothing} /> : null)}>
-      <div className="plain-middle">{side("me")}{side("them")}</div>
+      <LineStoreProvider value={story.store}><div className="story-middle"><CaptionBox layout="split" uiLang={lang} myName={story.me} split={0.36} heads={{ me: head("me"), them: head("them") }} /></div></LineStoreProvider>
     </FrameView>
   );
 }

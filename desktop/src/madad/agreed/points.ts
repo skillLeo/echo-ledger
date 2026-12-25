@@ -50,7 +50,8 @@ export function shortValue(value: CardValue, lang: WindowLang): string | undefin
       if (text) return text;
     }
   }
-  return valueText(value, lang);
+  const text = valueText(value, lang);
+  return text && plainWords(text);
 }
 
 export function pointOf(item: AgreedItem, lang: WindowLang, name?: string): Point {

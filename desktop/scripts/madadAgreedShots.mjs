@@ -33,7 +33,7 @@ async function call(lang, state) {
   const events = all.filter(({ type }) => type !== undefined);
   const at = events.findIndex((e) => e.type === "agreed.changed" && e.data.state === state);
   const here = state ? events.slice(0, at + 4) : events;
-  return { whole: events, saved: { at_ms: here[here.length - 1].at_ms, me: { en: "Khalid", ar: "خالد", ur: "خالد" }[lang], events: here } };
+  return { whole: events, saved: { at_ms: here[here.length - 1].at_ms, events: here } };
 }
 
 /** Runs in the page. */

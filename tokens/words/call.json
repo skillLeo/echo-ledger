@@ -613,48 +613,6 @@
       "ar": "تظهر هنا أثناء المكالمة ردود يمكنك قولها.",
       "ur": "کال کے دوران آپ کے جواب یہاں آئیں گے۔"
     },
-    "strip.sayIdle": {
-      "en": "Tap for an answer, or write what you want to say.",
-      "ar": "اضغط لتحصل على رد، أو اكتب ما تريد قوله.",
-      "ur": "جواب کے لیے دبائیں، یا لکھیں کہ کیا کہنا ہے۔",
-      "note": "From the design: What to say while there is no sentence"
-    },
-    "strip.type": {
-      "en": "Write in {mine}, get polite {theirs}",
-      "ar": "اكتب ب{mine} لتحصل على رد مهذب ب{theirs}",
-      "ur": "{mine} میں لکھیں، اچھی {theirs} پائیں",
-      "note": "The design's words (L.type) with any two languages"
-    },
-    "strip.hearAgain": {
-      "en": "Hear it again",
-      "ar": "أعد الاستماع",
-      "ur": "دوبارہ سنیں",
-      "note": "From the design: beside the readings of an open question"
-    },
-    "strip.copy": {
-      "en": "Copy",
-      "ar": "نسخ",
-      "ur": "کاپی کریں",
-      "note": "New text, not in the design: copies the sentence to say"
-    },
-    "strip.copied": {
-      "en": "Copied",
-      "ar": "تم النسخ",
-      "ur": "کاپی ہو گیا",
-      "note": "New text, not in the design: for a moment after Copy"
-    },
-    "strip.agreedOn": {
-      "en": "Agreed {date}",
-      "ar": "اتفقنا {date}",
-      "ur": "طے شدہ {date}",
-      "note": "The design's words (W.agreedOn) with any day"
-    },
-    "strip.noChecks": {
-      "en": "No checks right now. The captions go on.",
-      "ar": "لا توجد تنبيهات الآن. الترجمة مستمرة.",
-      "ur": "ابھی تنبیہات بند ہیں۔ ترجمہ جاری ہے۔",
-      "note": "New text, not in the design: the checks are paused or off for this call"
-    },
     "X.pn": {
       "en": "Recording is paused. Nothing is written.",
       "ar": "التسجيل متوقف مؤقتًا. لا يُكتب شيء.",
@@ -1479,117 +1437,17 @@
       "ur": "{day} چنیں",
       "note": "New text, not in the design"
     },
-    "web.seen": {
-      "en": "Seen if you share this screen",
-      "ar": "تظهر إذا شاركت هذه الشاشة",
-      "ur": "اسکرین شیئر کریں تو نظر آئے گا"
-    },
-    "web.seen.more": {
-      "en": "A web page cannot be hidden. When you share this screen or this window, others see it. The call window on your computer can be hidden.",
-      "ar": "لا يمكن إخفاء صفحة ويب. إذا شاركت هذه الشاشة أو هذه النافذة فسيراها الآخرون. أما نافذة المكالمة على جهازك فيمكن إخفاؤها.",
-      "ur": "ویب صفحہ چھپایا نہیں جا سکتا۔ یہ اسکرین یا یہ ونڈو شیئر کریں تو دوسرے اسے دیکھتے ہیں۔ کمپیوٹر کی کال ونڈو چھپائی جا سکتی ہے۔",
-      "note": "New text, not in the design"
-    },
-    "web.follows": {
-      "en": "Follows your computer",
-      "ar": "يتابع جهازك",
-      "ur": "آپ کے کمپیوٹر کے ساتھ"
-    },
-    "web.opening": {
-      "en": "Opening the call…",
-      "ar": "جارٍ فتح المكالمة…",
-      "ur": "کال کھل رہی ہے…",
-      "note": "New text, not in the design"
-    },
-    "web.notRecording": {
-      "en": "Your computer is not recording. This page starts by itself when it does.",
-      "ar": "جهازك لا يسجّل الآن. تبدأ هذه الصفحة وحدها عندما يبدأ التسجيل.",
-      "ur": "آپ کا کمپیوٹر ابھی ریکارڈ نہیں کر رہا۔ ریکارڈنگ شروع ہوتے ہی یہ صفحہ خود چل پڑے گا۔",
-      "note": "New text, not in the design"
-    },
-    "web.onComputer": {
-      "en": "Pause and stop on your computer. This page records nothing.",
-      "ar": "الإيقاف المؤقت والإنهاء من جهازك. هذه الصفحة لا تسجّل شيئًا.",
-      "ur": "روکنا اور ختم کرنا آپ کے کمپیوٹر پر ہے۔ یہ صفحہ کچھ ریکارڈ نہیں کرتا۔",
-      "note": "New text, not in the design"
-    },
-    "web.reconnecting": {
-      "en": "Reconnecting. Your call goes on.",
-      "ar": "جارٍ إعادة الاتصال. مكالمتك مستمرة.",
-      "ur": "دوبارہ جڑ رہا ہے۔ آپ کی کال جاری ہے۔",
-      "note": "New text, not in the design"
-    },
-    "web.over": {
-      "en": "The call is over.",
-      "ar": "انتهت المكالمة.",
-      "ur": "کال ختم ہو گئی۔",
-      "note": "New text, not in the design"
-    },
-    "web.fileThere": {
-      "en": "The file is open in the call window on your computer.",
-      "ar": "الملف مفتوح في نافذة المكالمة على جهازك.",
-      "ur": "فائل آپ کے کمپیوٹر کی کال ونڈو میں کھلی ہے۔",
-      "note": "New text, not in the design"
-    },
-    "web.refused": {
-      "en": "You cannot follow this call here any more.",
-      "ar": "لم يعد بإمكانك متابعة هذه المكالمة هنا.",
-      "ur": "آپ یہ کال یہاں مزید نہیں دیکھ سکتے۔",
-      "note": "New text, not in the design"
-    },
-    "web.broken": {
-      "en": "This page stopped. Your call goes on, on your computer.",
-      "ar": "توقفت هذه الصفحة. مكالمتك مستمرة على جهازك.",
-      "ur": "یہ صفحہ رک گیا۔ آپ کی کال کمپیوٹر پر جاری ہے۔",
-      "note": "New text, not in the design"
-    },
-    "web.again": {
-      "en": "Open it again",
-      "ar": "افتحها مجددًا",
-      "ur": "دوبارہ کھولیں",
-      "note": "New text, not in the design"
-    },
-    "web.home": {
-      "en": "Go to EchoLedger",
-      "ar": "الانتقال إلى EchoLedger",
-      "ur": "EchoLedger پر جائیں",
-      "note": "New text, not in the design"
-    },
-    "line.newest": {
-      "en": "Newest",
-      "ar": "الأحدث",
-      "ur": "تازہ ترین",
-      "note": "New text, not in the design: the button that goes back to the newest words after the reader scrolled up"
+    "agreed.on": {
+      "en": "Agreed {day}",
+      "ar": "اتفقنا {day}",
+      "ur": "{day} کو طے ہوا",
+      "note": "The design's 'Agreed 1 Dec', with its day filled in"
     },
     "agreed.heardByYou": {
       "en": "You heard the yes",
       "ar": "أنت سمعت الموافقة",
       "ur": "ہاں آپ نے خود سنی",
       "note": "New text, not in the design: the second ear was off, and the user said that they heard the yes"
-    },
-    "phone.youReadIt": {
-      "en": "You read it aloud",
-      "ar": "قرأته بصوت عالٍ",
-      "ur": "آپ نے پڑھ کر سنایا",
-      "note": "New text: a proof of your own yes, given by hand (contract 1.3.0, said_by: me)"
-    },
-    "phone.missed": {
-      "en": "What did I miss?",
-      "ar": "ماذا فاتني؟",
-      "ur": "مجھ سے کیا رہ گیا؟",
-      "note": "New text: the last minute in at most three points (contract 1.3.0, say.missed)"
-    },
-    "missed.nothing": {
-      "en": "There is nothing to tell from the last minute.",
-      "ar": "لا شيء يُذكر من الدقيقة الأخيرة.",
-      "ur": "پچھلے ایک منٹ میں بتانے والی کوئی بات نہیں۔",
-      "note": "New text, not in the design: after 'What did I miss?', when nothing came within 5 seconds (contract 1.3.0). It is no error and looks like none"
-    },
-    "agreed.on": {
-      "en": "Agreed {day}",
-      "ar": "اتفقنا {day}",
-      "ur": "{day} کو طے ہوا",
-      "note": "The design's 'Agreed 1 Dec', with its day filled in"
     },
     "agreed.takeOut": {
       "en": "Take out {topic}",
@@ -1764,6 +1622,148 @@
       "ar": "تعذّر إنشاء الصورة. سيُرسل النص وحده.",
       "ur": "تصویر نہیں بن سکی۔ صرف تحریر جائے گی۔",
       "note": "New text, not in the design"
+    },
+    "web.follows": {
+      "en": "Follows your computer",
+      "ar": "يتابع جهازك",
+      "ur": "آپ کے کمپیوٹر کے ساتھ"
+    },
+    "web.seen": {
+      "en": "Seen if you share this screen",
+      "ar": "تظهر إذا شاركت هذه الشاشة",
+      "ur": "اسکرین شیئر کریں تو نظر آئے گا"
+    },
+    "web.seen.more": {
+      "en": "A web page cannot be hidden. When you share this screen or this window, others see it. The call window on your computer can be hidden.",
+      "ar": "لا يمكن إخفاء صفحة ويب. إذا شاركت هذه الشاشة أو هذه النافذة فسيراها الآخرون. أما نافذة المكالمة على جهازك فيمكن إخفاؤها.",
+      "ur": "ویب صفحہ چھپایا نہیں جا سکتا۔ یہ اسکرین یا یہ ونڈو شیئر کریں تو دوسرے اسے دیکھتے ہیں۔ کمپیوٹر کی کال ونڈو چھپائی جا سکتی ہے۔",
+      "note": "New text, not in the design"
+    },
+    "web.opening": {
+      "en": "Opening the call…",
+      "ar": "جارٍ فتح المكالمة…",
+      "ur": "کال کھل رہی ہے…",
+      "note": "New text, not in the design"
+    },
+    "web.notRecording": {
+      "en": "Your computer is not recording. This page starts by itself when it does.",
+      "ar": "جهازك لا يسجّل الآن. تبدأ هذه الصفحة وحدها عندما يبدأ التسجيل.",
+      "ur": "آپ کا کمپیوٹر ابھی ریکارڈ نہیں کر رہا۔ ریکارڈنگ شروع ہوتے ہی یہ صفحہ خود چل پڑے گا۔",
+      "note": "New text, not in the design"
+    },
+    "web.onComputer": {
+      "en": "Pause and stop on your computer. This page records nothing.",
+      "ar": "الإيقاف المؤقت والإنهاء من جهازك. هذه الصفحة لا تسجّل شيئًا.",
+      "ur": "روکنا اور ختم کرنا آپ کے کمپیوٹر پر ہے۔ یہ صفحہ کچھ ریکارڈ نہیں کرتا۔",
+      "note": "New text, not in the design"
+    },
+    "web.reconnecting": {
+      "en": "Reconnecting. Your call goes on.",
+      "ar": "جارٍ إعادة الاتصال. مكالمتك مستمرة.",
+      "ur": "دوبارہ جڑ رہا ہے۔ آپ کی کال جاری ہے۔",
+      "note": "New text, not in the design"
+    },
+    "web.over": {
+      "en": "The call is over.",
+      "ar": "انتهت المكالمة.",
+      "ur": "کال ختم ہو گئی۔",
+      "note": "New text, not in the design"
+    },
+    "web.fileThere": {
+      "en": "The file is open in the call window on your computer.",
+      "ar": "الملف مفتوح في نافذة المكالمة على جهازك.",
+      "ur": "فائل آپ کے کمپیوٹر کی کال ونڈو میں کھلی ہے۔",
+      "note": "New text, not in the design"
+    },
+    "web.refused": {
+      "en": "You cannot follow this call here any more.",
+      "ar": "لم يعد بإمكانك متابعة هذه المكالمة هنا.",
+      "ur": "آپ یہ کال یہاں مزید نہیں دیکھ سکتے۔",
+      "note": "New text, not in the design"
+    },
+    "web.broken": {
+      "en": "This page stopped. Your call goes on, on your computer.",
+      "ar": "توقفت هذه الصفحة. مكالمتك مستمرة على جهازك.",
+      "ur": "یہ صفحہ رک گیا۔ آپ کی کال کمپیوٹر پر جاری ہے۔",
+      "note": "New text, not in the design"
+    },
+    "web.again": {
+      "en": "Open it again",
+      "ar": "افتحها مجددًا",
+      "ur": "دوبارہ کھولیں",
+      "note": "New text, not in the design"
+    },
+    "web.home": {
+      "en": "Go to EchoLedger",
+      "ar": "الانتقال إلى EchoLedger",
+      "ur": "EchoLedger پر جائیں",
+      "note": "New text, not in the design"
+    },
+    "line.newest": {
+      "en": "Newest",
+      "ar": "الأحدث",
+      "ur": "تازہ ترین",
+      "note": "New text, not in the design: the button that goes back to the newest words after the reader scrolled up"
+    },
+    "phone.youReadIt": {
+      "en": "You read it aloud",
+      "ar": "قرأته بصوت عالٍ",
+      "ur": "آپ نے پڑھ کر سنایا",
+      "note": "New text: a proof of your own yes, given by hand (contract 1.3.0, said_by: me)"
+    },
+    "phone.missed": {
+      "en": "What did I miss?",
+      "ar": "ماذا فاتني؟",
+      "ur": "مجھ سے کیا رہ گیا؟",
+      "note": "New text: the last minute in at most three points (contract 1.3.0, say.missed)"
+    },
+    "missed.nothing": {
+      "en": "There is nothing to tell from the last minute.",
+      "ar": "لا شيء يُذكر من الدقيقة الأخيرة.",
+      "ur": "پچھلے ایک منٹ میں بتانے والی کوئی بات نہیں۔",
+      "note": "New text, not in the design: after 'What did I miss?', when nothing came within 5 seconds (contract 1.3.0). It is no error and looks like none"
+    },
+    "strip.sayIdle": {
+      "en": "Tap for an answer, or write what you want to say.",
+      "ar": "اضغط لتحصل على رد، أو اكتب ما تريد قوله.",
+      "ur": "جواب کے لیے دبائیں، یا لکھیں کہ کیا کہنا ہے۔",
+      "note": "From the design: What to say while there is no sentence"
+    },
+    "strip.type": {
+      "en": "Write in {mine}, get polite {theirs}",
+      "ar": "اكتب ب{mine} لتحصل على رد مهذب ب{theirs}",
+      "ur": "{mine} میں لکھیں، اچھی {theirs} پائیں",
+      "note": "The design's words (L.type) with any two languages"
+    },
+    "strip.hearAgain": {
+      "en": "Hear it again",
+      "ar": "أعد الاستماع",
+      "ur": "دوبارہ سنیں",
+      "note": "From the design: beside the readings of an open question"
+    },
+    "strip.copy": {
+      "en": "Copy",
+      "ar": "نسخ",
+      "ur": "کاپی کریں",
+      "note": "New text, not in the design: copies the sentence to say"
+    },
+    "strip.copied": {
+      "en": "Copied",
+      "ar": "تم النسخ",
+      "ur": "کاپی ہو گیا",
+      "note": "New text, not in the design: for a moment after Copy"
+    },
+    "strip.agreedOn": {
+      "en": "Agreed {date}",
+      "ar": "اتفقنا {date}",
+      "ur": "طے شدہ {date}",
+      "note": "The design's words (W.agreedOn) with any day"
+    },
+    "strip.noChecks": {
+      "en": "No checks right now. The captions go on.",
+      "ar": "لا توجد تنبيهات الآن. الترجمة مستمرة.",
+      "ur": "ابھی تنبیہات بند ہیں۔ ترجمہ جاری ہے۔",
+      "note": "New text, not in the design: the checks are paused or off for this call"
     }
   }
 }

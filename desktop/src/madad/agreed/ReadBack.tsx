@@ -1,6 +1,6 @@
 // The moment after "Read back": the sentence to read aloud, big and in their language, and then the wait for their yes. Nothing here can
 // make a deal: the user's presses go out as commands, and what is agreed comes back in the message.
-import { langProps } from "../bidi";
+import { menuProps } from "../frame/menuText";
 import { Said, type Digits } from "../cards/Said";
 import { FrameIcon } from "../frame/icons";
 import { Act } from "../pages/Act";
@@ -36,17 +36,17 @@ export function ReadBack({ agreed, say, lang, name, assistant, digits, cannotHea
   const sentence = say?.purpose === "read_back" && say.text !== undefined ? say : undefined;
   const points = inReadBack(agreed).map((item) => pointOf(item, lang, name));
   return (
-    <section className="mdg" aria-label={word("card.readBack", lang)} {...langProps(lang)}>
-      <h2 className="mdg-title mdg-title--now"><FrameIcon name={waiting || yours ? "clock" : "readBack"} />{waiting ? <Said text={word("agreed.waiting", lang, { name: them })} lang={lang} /> : word(yours ? "agreed.yoursMissing" : "card.readBack", lang)}</h2>
+    <section className="mdg" aria-label={word("card.readBack", lang)} {...menuProps(lang)}>
+      <h2 className="mdg-title mdg-title--now"><FrameIcon name={waiting || yours ? "clock" : "readBack"} />{waiting ? <Said text={word("agreed.waiting", lang, { name: them })} lang={lang} own /> : word(yours ? "agreed.yoursMissing" : "card.readBack", lang)}</h2>
       {sentence && (
         <div className="mdg-say" data-waiting={waiting || yours || undefined}>
-          {!waiting && !yours && <Said className="mdg-quiet" text={word("agreed.readAloud", lang, { name: them })} lang={lang} />}
+          {!waiting && !yours && <Said className="mdg-quiet" text={word("agreed.readAloud", lang, { name: them })} lang={lang} own />}
           {/* It is read aloud as it stands: its digits are its own. */}
           <Said as="p" className="mdg-sentence" text={sentence.text} lang={sentence.lang} />
           <Said as="p" className="mdg-meaning" text={sentence.meaning.text} lang={sentence.meaning.lang} digits={digits} />
         </div>
       )}
-      {cannotHear && <p className="mdg-why"><FrameIcon name="warn" /><Said text={word("agreed.cannotHear", lang, { assistant, name: them })} lang={lang} /></p>}
+      {cannotHear && <p className="mdg-why"><FrameIcon name="warn" /><Said text={word("agreed.cannotHear", lang, { assistant, name: them })} lang={lang} own /></p>}
       <div className="mdg-acts">
         {!waiting && !yours && onSaidIt && <Act look="main" icon="check" onPress={onSaidIt}>{word("agreed.iSaidIt", lang)}</Act>}
         {waiting && cannotHear && onHeardYes && <Act look="main" icon="check" onPress={onHeardYes}>{word("agreed.iHeardYes", lang)}</Act>}
@@ -59,8 +59,8 @@ export function ReadBack({ agreed, say, lang, name, assistant, digits, cannotHea
           const { value, proof } = parts[parts.length - 1];
           return (
             <div key={id}>
-              <dt><Said className="mdg-topic" text={topic} lang={lang} /></dt>
-              <dd>{value !== undefined ? <Said className="mdg-value" text={value} lang={lang} digits={digits} /> : proof?.quote && <Said className="mdg-value" text={proof.quote.text} lang={proof.quote.lang} />}</dd>
+              <dt><Said className="mdg-topic" text={topic} lang={lang} own /></dt>
+              <dd>{value !== undefined ? <Said className="mdg-value" text={value} lang={lang} digits={digits} own /> : proof?.quote && <Said className="mdg-value" text={proof.quote.text} lang={proof.quote.lang} />}</dd>
             </div>
           );
         })}

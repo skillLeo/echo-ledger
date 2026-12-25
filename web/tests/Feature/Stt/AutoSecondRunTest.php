@@ -35,9 +35,10 @@ uses(InteractsWithDeviceApi::class);
 
 /*
  * A recording on Auto that Whisper finished and whose language has its own engine (Arabic: ElevenLabs) runs there once
- * more. Whisper's run is billed, so it never ends as a failure: a second run that may not start (the plan's minutes, the
- * server's limit, the admin's switch) is not started, and one that stops, whatever stops it, gives Whisper's transcript
- * back, whole and with its times, and nothing is counted twice. On every plan: Pro and the trial while the console opens
+ * more. Whisper's run is billed, so it never ends as a failure: a second run that may not start (the server's limit, the
+ * admin's switch) is not started, and one that stops, whatever stops it, gives Whisper's transcript back, whole and with
+ * its times, and nothing is counted twice. The plan's minutes do not stop it: a person pays minutes for one transcript,
+ * and Whisper's run took them (UsageLedger::minutesTaken). On every plan: Pro and the trial while the console opens
  * ElevenLabs for Arabic (GT-01), Business always.
  */
 
@@ -59,7 +60,6 @@ dataset('second run plans', [
 
 /** What can keep a second run from starting, with the code it is stopped for. */
 dataset('limits', [
-    'the plan\'s minutes' => ['plan', TranscriptErrorCode::BudgetExceeded],
     'the server\'s limit' => ['server', TranscriptErrorCode::BudgetExceeded],
     'the admin\'s switch' => ['switch', TranscriptErrorCode::TurnedOff],
 ]);
@@ -158,8 +158,8 @@ it('keeps Whisper\'s transcript when the second run may not start', function (st
     Queue::assertNotPushed(TranscribeFinalJob::class);
 })->with('second run plans')->with('limits');
 
-it('sends the call on when the second run fits', function (string $which, array $open) {
-    secondRunPlan($this, $which, $open, 34); // 14 for Whisper, 20 for ElevenLabs: just enough
+it('sends the call on, also when the plan has no minutes left for a second run', function (string $which, array $open) {
+    secondRunPlan($this, $which, $open, 15); // Whisper takes 14 of them; ElevenLabs would need 20 and takes none
     $transcript = secondRunCall($this);
 
     app(TranscriptStore::class)->complete($transcript, secondRunWhisper());
@@ -240,10 +240,12 @@ it('drops the kept result once ElevenLabs has written the transcript', function 
             ['channel_index' => 1, 'words' => [['text' => 'بخير', 'start' => 5.3, 'end' => 6.0, 'type' => 'word']]],
         ],
     ], 200), 'api.elevenlabs.io/v1/speech-to-text/transcripts/*' => Http::response([], 200)]);
-    secondRunPlan($this, 'pro', ['ar']);
+    // One minute is left once Whisper's run is counted, and then somebody makes the plan smaller: neither stops it.
+    secondRunPlan($this, 'pro', ['ar'], 15);
     $transcript = secondRunCall($this);
     app(TranscriptStore::class)->complete($transcript, secondRunWhisper());
     expect($transcript->refresh()->meta['first_result']['segments'])->toHaveCount(2);
+    secondRunStops('plan', 14);
 
     secondRunJob($transcript);
 
@@ -252,8 +254,9 @@ it('drops the kept result once ElevenLabs has written the transcript', function 
         ->and($transcript->text)->toBe("Me: مرحبا\nClient: بخير")
         ->and($transcript->meta)->not->toHaveKeys(['first_result', 'kept_first'])
         ->and($transcript->meta['first_run']['provider'])->toBe('groq')
-        // Both runs were made and are counted, as before.
-        ->and(app(PlanLimits::class)->minutesUsed((int) $this->device->workspace_id))->toEqual(34);
+        // Both runs were made and are in the ledger; the person's minutes are taken once, by the first.
+        ->and(UsageLedgerEntry::query()->count())->toBe(2)
+        ->and(app(PlanLimits::class)->minutesUsed((int) $this->device->workspace_id))->toEqual(14);
 });
 
 it('still fails a recording that has no first transcript when the minutes do not fit', function () {
