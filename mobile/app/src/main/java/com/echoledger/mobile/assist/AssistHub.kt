@@ -6,10 +6,23 @@ import com.echoledger.mobile.net.ApiException
 import com.echoledger.mobile.ui.v2.assist.MeetingType
 import com.echoledger.mobile.ui.v2.assistant.Prep
 import com.echoledger.mobile.ui.v2.assistant.PrepRules
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -21,9 +34,28 @@ object AssistHub {
     private val current = MutableStateFlow<PhoneAssist?>(null)
     val active: StateFlow<PhoneAssist?> = current.asStateFlow()
 
-    /** The server's session of the recording under way (set by the recording, null when none runs). */
+    /** A recording under way on this phone: its id here, and whether it is a call (a voice note is not). */
+    data class Recording(val id: String, val call: Boolean)
+
+    private val recorded = MutableStateFlow<Recording?>(null)
+
+    /** The recording under way from its first moment (null when none runs): a start on it needs nothing else first. */
+    val underWay: StateFlow<Recording?> = recorded.asStateFlow()
+
+    /** The server's session of the recording under way: its captions open it, so it is null until they have. */
     private val recording = MutableStateFlow<String?>(null)
     val recordingSessionId: StateFlow<String?> = recording.asStateFlow()
+
+    /** Why its captions could not open that session, in words ([recordingNotOpened]); null while nothing went wrong. */
+    private val unopened = MutableStateFlow<String?>(null)
+
+    private val onCallNow = MutableStateFlow(false)
+
+    /**
+     * "Get help on this call", and Start on a prep, are for the recording under way: a call from its first moment, a
+     * voice note only once its captions have run (on the start screen any recording will do).
+     */
+    val onCall: StateFlow<Boolean> = onCallNow.asStateFlow()
 
     /** Why a start did not happen, or the session that started. */
     sealed interface Start {
@@ -140,9 +172,34 @@ object AssistHub {
      * while a session runs or nothing records (that start asks the server for nothing either).
      */
     suspend fun rearmFromServer(api: ApiClient) {
-        if (current.value != null || recording.value == null || armedNow() != null) return
-        val preps = withTimeoutOrNull(ARMS_READ_WAIT_MS) { runCatching { Prep.listFrom(api.assistPreps(null)) }.getOrNull() } ?: return
+        if (current.value != null || recorded.value == null || armedNow() != null) return
+        val preps = withTimeoutOrNull(ARMS_READ_WAIT_MS) {
+            runCatching { Prep.listFrom(ask { api.assistPreps(null) }) }.getOrNull()
+        } ?: return
         rearm(preps.mapNotNull(PrepRules::armWindow))
+    }
+
+    /** What this phone records now, from its first moment until it ends (null). */
+    fun recordingUnderWay(what: Recording?) {
+        recorded.value = what
+        unopened.value = null
+        followCall()
+    }
+
+    /** The recording's captions could not open its session on the server: a start that waits for it says [words]. */
+    fun recordingNotOpened(words: String) {
+        unopened.value = words
+    }
+
+    /** A start needs the recording's session: true when its captions could not open it before, so they try once more. */
+    fun openAgain(): Boolean {
+        val again = unopened.value != null && recording.value == null
+        unopened.value = null
+        return again
+    }
+
+    private fun followCall() {
+        onCallNow.value = recorded.value?.call == true || recording.value != null
     }
 
     /**
@@ -153,6 +210,12 @@ object AssistHub {
     fun recordingSession(id: String?, bothSides: Boolean = true, recordingOver: Boolean = id == null) {
         stereo = bothSides
         recording.value = id
+        when {
+            recordingOver -> recordingUnderWay(null)
+            // A session of a recording nobody announced: a call's.
+            id != null && recorded.value == null -> recordingUnderWay(Recording(id, call = true))
+            else -> followCall()
+        }
         if (id == null) current.value?.takeIf { !it.practice }?.end()
         if (id != null) current.value?.takeIf { it.practice }?.end()
         // A recording that ended takes its sessions' names with it: the next one's captions owe it nothing.
@@ -183,8 +246,12 @@ object AssistHub {
      * ends the running session (the person said so), then starts again.
      *
      * A prep ([prepId], else the one [armed] for this call) is read first (V23-24, F2): its brief, documents, project
-     * memory and preparation go to the relay, and its own style and mode are the session's. Captions that stopped while
-     * the call records ([captions]) start again first.
+     * memory and preparation go to the relay, and its own style and mode are the session's.
+     *
+     * Any recording under way will do, from its first moment ([underWay]). The session hears it through its captions,
+     * and they open its session on the server: captions that are off ([captions]: nobody opened them, or they stopped
+     * with an earlier session) start first, for this session alone, and the start waits for the recording's session. In
+     * all it waits at most [START_WITHIN_MS]: past that it says why nothing started, and its captions stop again.
      */
     suspend fun start(
         api: ApiClient,
@@ -216,54 +283,97 @@ object AssistHub {
         answerLanguage: String? = null
     ): Start {
         current.value?.let { return Start.Started(it) }
-        val recordingId = recording.value ?: return Start.NoRecording
-        var stopCaptions: (() -> Unit)? = null
-        var started = false
-        try {
-            // The call still records but its captions stopped with the session that started them: on again first.
-            when (val ready = captions?.forStart()) {
-                ForStart.Off -> return Start.CaptionsOff
-                is ForStart.Started -> stopCaptions = ready.stop
-                ForStart.Running, null -> Unit
-            }
-            val usePrep = prepId ?: armedNow()
-            val context = usePrep?.let { readPrep(api, it) }
-            return open(
-                api,
-                relayPins,
-                scope,
-                usePrep,
-                mode ?: context?.mode,
-                recordingId,
-                practice = false,
-                endOther = endOther,
-                finished = { stopCaptions?.invoke() }
-            ) { server, grant, id, seconds ->
-                PhoneAssist(
-                    id,
-                    grant,
-                    meetingType ?: context?.meetingType,
-                    server,
+        val mine = recorded.value ?: return Start.NoRecording
+        return inTime {
+            var stopCaptions: (() -> Unit)? = null
+            var started = false
+            try {
+                // Off: on first. Never lost halfway (a start that gives up at this very moment stops them again below).
+                when (val ready = withContext(NonCancellable) { captions?.forStart() }) {
+                    ForStart.Off -> return@inTime Start.CaptionsOff
+                    is ForStart.Started -> stopCaptions = ready.stop
+                    ForStart.Running, null -> Unit
+                }
+                val (running, opened, why) = combine(recorded, recording, unopened) { now, id, words -> Triple(now, id, words) }
+                    .first { (now, id, words) -> now != mine || id != null || words != null }
+                if (running != mine) return@inTime Start.NoRecording
+                val recordingId = opened ?: return@inTime Start.Failed(why ?: NOT_STARTED)
+                val usePrep = prepId ?: armedNow()
+                val context = usePrep?.let { readPrep(api, it) }
+                open(
+                    api,
+                    relayPins,
                     scope,
-                    seconds,
-                    autoSuggestions = stereo,
-                    prepHintLevel = prepHintLevel ?: context?.hintLevel,
-                    remembered = remembered,
-                    onChosen = onChosen,
-                    markKeyWords = cardV2,
-                    showsUpgradeHint = cardV2,
-                    prep = context,
-                    // Card v2: a start with no prep and no kind asks on the card what kind of call it is.
-                    oneClick = askType && usePrep == null && meetingType == null,
-                    startType = startType,
-                    extra = { it.copy(mode = mode ?: context?.mode, languageHelp = context?.languageHelp, answerLanguage = answerLanguage) }
-                )
-            }.also {
-                started = it is Start.Started
-                if (started && usePrep != null) disarm(usePrep)
+                    usePrep,
+                    mode ?: context?.mode,
+                    recordingId,
+                    practice = false,
+                    endOther = endOther,
+                    finished = { stopCaptions?.invoke() }
+                ) { server, grant, id, seconds ->
+                    PhoneAssist(
+                        id,
+                        grant,
+                        meetingType ?: context?.meetingType,
+                        server,
+                        scope,
+                        seconds,
+                        autoSuggestions = stereo,
+                        prepHintLevel = prepHintLevel ?: context?.hintLevel,
+                        remembered = remembered,
+                        onChosen = onChosen,
+                        markKeyWords = cardV2,
+                        showsUpgradeHint = cardV2,
+                        prep = context,
+                        // Card v2: a start with no prep and no kind asks on the card what kind of call it is.
+                        oneClick = askType && usePrep == null && meetingType == null,
+                        startType = startType,
+                        extra = {
+                            it.copy(mode = mode ?: context?.mode, languageHelp = context?.languageHelp, answerLanguage = answerLanguage)
+                        }
+                    )
+                }.also {
+                    started = it is Start.Started
+                    if (started && usePrep != null) disarm(usePrep)
+                }
+            } finally {
+                if (!started) stopCaptions?.invoke()
             }
-        } finally {
-            if (!started) stopCaptions?.invoke()
+        }
+    }
+
+    /** Starts one after another: two ways in pressed at once end in one session. */
+    private var oneStart = Mutex()
+
+    /**
+     * [begin] as the one start under way, for at most [startWithinMs] in all: what the server has not answered by then
+     * counts as not reached, so no button spins on a slow network and the person can try again. A start that waited
+     * behind another takes the session that one made.
+     */
+    private suspend fun inTime(begin: suspend () -> Start): Start = withTimeoutOrNull(startWithinMs) {
+        oneStart.withLock { current.value?.let { Start.Started(it) } ?: begin() }
+    } ?: current.value?.let { Start.Started(it) } ?: Start.Failed(Problems.OFFLINE)
+
+    /** A start's requests: beside it, never in it, for a request on the wire can't be taken back (up to a minute). */
+    private val requests = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /**
+     * [request]'s answer, waited for only while its start still waits. An answer that comes after that goes to [late].
+     */
+    private suspend fun <T> ask(late: suspend (T) -> Unit = {}, request: suspend () -> T): T {
+        currentCoroutineContext().ensureActive()
+        val answer = CompletableDeferred<T>()
+        requests.launch {
+            val result = runCatching { request() }
+            val awaited = result.fold({ answer.complete(it) }, { answer.completeExceptionally(it) })
+            if (!awaited) result.onSuccess { late(it) }
+        }
+        try {
+            return answer.await()
+        } catch (e: CancellationException) {
+            // The start gave up: an answer already here is as late as one still to come.
+            if (!answer.completeExceptionally(e)) requests.launch { runCatching { late(answer.await()) } }
+            throw e
         }
     }
 
@@ -316,10 +426,10 @@ object AssistHub {
 
     /** A prep as the relay reads it, with its project's memory (waited for at most 3 s); null when it can't be read. */
     private suspend fun readPrep(api: ApiClient, id: String, from: PracticeFrom? = null): PrepContext? {
-        val prep = runCatching { Prep.of(api.assistPrep(id)) }.getOrNull() ?: return null
+        val prep = runCatching { Prep.of(ask { api.assistPrep(id) }) }.getOrNull() ?: return null
         val memory = PrepContext.readsProject(prep)?.let { project ->
             withTimeoutOrNull(PrepContext.PROJECT_READ_WAIT_MS) {
-                runCatching { PrepContext.memory(api.workspaceJson(project)) }.getOrNull()
+                runCatching { PrepContext.memory(ask { api.workspaceJson(project) }) }.getOrNull()
             }
         }
         return PrepContext.of(prep, memory, from)
@@ -340,12 +450,15 @@ object AssistHub {
     ): Start {
         val transports = listOf("relay", "http")
         val started = try {
-            api.startAssist(prepId, mode, recordingId, practice = practice, transports = transports)
+            // A session the server makes after the start gave up is ended at once: nobody would see it, or could end it.
+            ask(late = { runCatching { api.endAssist(it.session.id) } }) {
+                api.startAssist(prepId, mode, recordingId, practice = practice, transports = transports)
+            }
         } catch (e: ApiException) {
             when {
                 e.status == 409 && endOther && e.sessionId != null -> {
                     // The person chose to end the running session (its id comes with the 409), then start again.
-                    runCatching { api.endAssist(e.sessionId) }
+                    runCatching { ask { api.endAssist(e.sessionId) } }
                     return open(api, relayPins, scope, prepId, mode, recordingId, practice, endOther = false, finished, build)
                 }
 
@@ -362,8 +475,15 @@ object AssistHub {
 
                 else -> return Start.Failed(Problems.text(e, NOT_STARTED))
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             return Start.Failed(Problems.text(e, NOT_STARTED))
+        }
+        // The recording ended while the server answered: its session never runs on by itself, with nothing to hear.
+        if (recordingId != null && recording.value != recordingId) {
+            requests.launch { runCatching { api.endAssist(started.session.id) } }
+            return Start.NoRecording
         }
         val server = ApiAssistServer({ api }, { relayPins })
         val relay = started.relay
@@ -376,7 +496,7 @@ object AssistHub {
 
             else -> {
                 // Nothing this phone can connect to: the session it started is ended at once.
-                runCatching { api.endAssist(started.session.id) }
+                runCatching { ask { api.endAssist(started.session.id) } }
                 return Start.NotSetUp
             }
         }
@@ -423,14 +543,23 @@ object AssistHub {
     /** How long a start waits for the server's preps when it reads the arms again ([rearmFromServer]). */
     const val ARMS_READ_WAIT_MS = 3_000L
 
+    /** How long a start waits in all, for the recording's session, the prep and the server's answer ([inTime]). */
+    const val START_WITHIN_MS = 20_000L
+
+    /** [START_WITHIN_MS] (tests shorten it). */
+    internal var startWithinMs = START_WITHIN_MS
+
     /** Tests: forgets the session, the recording, its captions and the armed prep. */
     internal fun reset() {
         current.value = null
         recording.value = null
+        recordingUnderWay(null)
         captions = null
         captionsOf = null
         arms.value = emptyList()
         now = System::currentTimeMillis
+        oneStart = Mutex()
+        startWithinMs = START_WITHIN_MS
     }
 
     const val NOT_STARTED = "Call Assistant could not start. The recording goes on."
