@@ -246,6 +246,8 @@ impl Phrases {
         }
         for rows in by_first.values_mut() {
             rows.sort_by_key(|r| std::cmp::Reverse(r.0.len())); // stable, as Python's sort
+            // a JSON object has no order, so a table must never need one
+            debug_assert!(rows.iter().enumerate().all(|(n, (key, v))| rows[..n].iter().all(|(k, w)| k != key || w == v)), "{lang}: one phrase, two meanings: {rows:?}");
         }
         Phrases { by_first }
     }
@@ -363,11 +365,15 @@ impl Words {
     fn new(lang: &str) -> Self {
         let src = &number_words()["numbers"][lang];
         let f = |w: &str| fold(w, lang);
-        // in the order of the file, so that every start of the program gives the same answers
+        // in one fixed order, so that every start of the program gives the same answers
         let list = |key: &str| -> Vec<(String, f64)> {
             src.get(key).and_then(J::as_object).into_iter().flatten().filter_map(|(w, v)| v.as_f64().map(|v| (f(w), v))).collect()
         };
-        let map = |key: &str| -> HashMap<String, f64> { list(key).into_iter().collect() };
+        let map = |key: &str| -> HashMap<String, f64> {
+            let words = list(key);
+            debug_assert!(words.iter().enumerate().all(|(n, (w, v))| words[..n].iter().all(|(x, u)| x != w || u == v)), "{lang}, {key}: one word, two numbers");
+            words.into_iter().collect()
+        };
         let set = |key: &str| -> HashSet<String> { src.get(key).map(strings).unwrap_or_default().iter().map(|w| f(w)).collect() };
         let mut once: HashMap<String, Option<(String, f64)>> = HashMap::new();
         for (word, value) in ["value", "hundreds", "scale", "dual_scale", "joined_scale", "times"].iter().flat_map(|k| list(k)) {
@@ -3191,11 +3197,14 @@ pub(crate) struct Line {
     pub include: bool,
     /// The first word that nobody writes like this, by its characters: digits and letters mixed, or a "not" inside it.
     pub broken: Option<(usize, usize)>,
+    /// What [`answer_at`] says of it.
+    pub answer: Option<(&'static str, usize, usize)>,
 }
 
 pub(crate) fn line(text: &str, lang: &str) -> Line {
     let r = Reader::new(text, lang);
     let (mut every, weak) = r.facts_and_weak();
+    let answer = answer_in(&r, text, &every, &weak);
     every.extend(weak);
     every.sort_by_key(|f| f.start);
     let (b, t) = (r.b, &r.toks);
@@ -3229,6 +3238,7 @@ pub(crate) fn line(text: &str, lang: &str) -> Line {
         include: t.iter().any(|x| b.include.contains(&x.word)),
         broken: r.broken_words().first().copied().or_else(|| t.iter().find(|x| b.not_rough.contains(&x.word)).map(|x| (x.start, x.end))),
         maybe_not,
+        answer,
         every,
         toks: r.toks.clone(),
         chars: r.chars,
@@ -3281,8 +3291,13 @@ pub fn answer(text: &str, lang: Option<&str>) -> Option<&'static str> {
 
 /// [`answer`], and the word that says it: its first character and the first one behind it.
 pub fn answer_at(text: &str, lang: Option<&str>) -> Option<(&'static str, usize, usize)> {
-    let lang = lang.unwrap_or_else(|| guess_lang(text));
-    let r = Reader::new(text, lang);
+    let r = Reader::new(text, lang.unwrap_or_else(|| guess_lang(text)));
+    let (facts, weak) = r.facts_and_weak();
+    answer_in(&r, text, &facts, &weak)
+}
+
+/// [`answer_at`] for a line whose facts are read already.
+fn answer_in(r: &Reader, text: &str, facts: &[Fact], weak: &[Fact]) -> Option<(&'static str, usize, usize)> {
     let (toks, b) = (&r.toks, r.b);
     let mut found: Vec<(String, usize, usize)> = Vec::new();
     let mut explained = vec![false; toks.len()];
@@ -3309,7 +3324,6 @@ pub fn answer_at(text: &str, lang: Option<&str>) -> Option<(&'static str, usize,
     if asks || text.trim_end().ends_with(['?', '؟']) {
         return None;
     }
-    let (facts, weak) = r.facts_and_weak();
     let value = facts.iter().any(|f| matches!(f.kind.as_str(), "amount" | "percent" | "number" | "duration" | "time" | "date"))
         || weak.iter().any(|f| f.value.num().is_some_and(|v| v >= 100.0));
     let not = facts.iter().any(|f| f.kind == "not" && toks.iter().zip(&explained).any(|(t, known)| t.start as i64 == f.start && !known));

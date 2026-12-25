@@ -375,6 +375,8 @@ pub struct Compared {
     pub places: Places,
     /// A word of each text that nobody writes like this ("3hirtwo", مموافق for مو موافق), by its characters.
     pub broken: [Option<(usize, usize)>; 2],
+    /// The yes or no of each text, as [`crate::key_facts::answer_at`] gives it.
+    pub answers: [Option<(&'static str, usize, usize)>; 2],
 }
 
 /// The words of a line, each number as one word however it was written: "nine thousand riyals" and "9,000". `nots`: false
@@ -459,14 +461,14 @@ pub fn two_ears(first: &str, second: &str, lang: &str) -> Compared {
     let listed = |l: Line| l.every.into_iter().filter(|f| !f.weak).collect();
     let ends = |l: &Line| l.toks.iter().map(|t| (t.start, t.end)).collect();
     let places = Places { first: ends(&la), second: ends(&lb), beside: None };
-    let broken = [la.broken, lb.broken];
+    let (broken, answers) = ([la.broken, lb.broken], [la.answer, lb.answer]);
     if no_line(&la, &lb) {
-        return Compared { doubts: all_doubts(&la), first: listed(la), second: listed(lb), pairs: Vec::new(), check: None, alike: 0.0, places, broken };
+        return Compared { doubts: all_doubts(&la), first: listed(la), second: listed(lb), pairs: Vec::new(), check: None, alike: 0.0, places, broken, answers };
     }
     let near = share(&la, &lb);
     let short = la.toks.len() <= 3 && lb.toks.len() <= 3;
     let beside = Beside::new(&la.toks, &lb.toks);
-    let mut out = Compared { first: Vec::new(), second: Vec::new(), doubts: Vec::new(), pairs: Vec::new(), check: None, alike: near, places, broken };
+    let mut out = Compared { first: Vec::new(), second: Vec::new(), doubts: Vec::new(), pairs: Vec::new(), check: None, alike: near, places, broken, answers };
     {
         let mut a = Side { line: &la, known: vec![false; la.toks.len()] };
         let mut b = Side { line: &lb, known: vec![false; lb.toks.len()] };
