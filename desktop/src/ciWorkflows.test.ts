@@ -358,7 +358,7 @@ describe("a v* tag's build starts from no cache; main and v1.1 keep theirs (SN-0
 });
 
 describe("a branch runs the heavy jobs only when it changed what they check since it left v1.1 (CI-QUEUE)", () => {
-  const HEAVY: Record<string, string[]> = { "desktop-mac.yml": ["build"], "desktop-windows.yml": ["build"], "web.yml": ["tests"], "relay.yml": ["relay"] };
+  const HEAVY: Record<string, string[]> = { "desktop-mac.yml": ["build"], "desktop-windows.yml": ["build"], "web.yml": ["tests", "money"], "relay.yml": ["relay"] };
   const ALWAYS = "ALWAYS: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/v1.1' || startsWith(github.ref, 'refs/tags/v') }}";
   /** The workflow's jobs, each name with its own lines. */
   const jobs = (workflow: string) =>
@@ -487,14 +487,65 @@ describe("the heavy builds run only for v1.1, main, v* tags, pull requests into 
     expect(trigger).toEqual(["on:", "  push:", "    branches: ['ci/desk-**']", "  workflow_dispatch:"]);
   });
 
+  it("the web's suite on MariaDB starts from a push to a ci/maria- branch, by hand or once a week, and is not named like the Web runs", () => {
+    const workflow = read("workflows/web-mariadb.yml");
+    const trigger = on(workflow).split("\n").filter((line) => line.trim() && !line.trim().startsWith("#"));
+    expect(trigger.filter((line) => /^( {2})?\S/.test(line))).toEqual(["on:", "  push:", "  workflow_dispatch:", "  schedule:"]);
+    expect(trigger.slice(1, 3)).toEqual(["  push:", "    branches: ['ci/maria-**']"]);
+    expect(trigger.slice(-2), "one night a week").toEqual(["  schedule:", "    - cron: '17 22 * * 6'"]);
+    // As the live site, but for the weekly run; that one never stops a run asked for on v1.1.
+    expect(workflow).toContain("\n  ISOLATION: ${{ inputs.isolation || (github.event_name == 'schedule' && 'REPEATABLE-READ') || 'READ-COMMITTED' }}\n");
+    // The app's own connections choose their isolation themselves: they get the run's.
+    for (const line of ['export DB_ISOLATION="${ISOLATION//-/ }"', 'if [ "$used" != "$ISOLATION" ]; then']) expect(workflow).toContain(`\n          ${line}\n`);
+    expect(workflow).toContain("\n  group: mariadb-tests-${{ github.event_name == 'schedule' && 'weekly' || github.ref }}\n");
+    // A green run named "Web" stands for the whole suite; this one must never be taken for it.
+    expect(workflow).toMatch(/\nname: MariaDB tests\n/);
+  });
+
+  it("the web's tests on MariaDB use one server: 12.3 by its digest with READ COMMITTED, stopped when it is anything else", () => {
+    const server = read("scripts/mariadb-server.sh");
+    expect(server).toMatch(/\nIMAGE=mariadb:12\.3@sha256:[0-9a-f]{64}\nISOLATION=\$\{2:-READ-COMMITTED\}\n/);
+    expect(server).toContain('if [ "$(ask @@global.transaction_isolation)" != "$ISOLATION" ]; then');
+    for (const line of ["for try in 1 2 3; do", 'if timeout 150 docker pull --quiet "$IMAGE"; then']) expect(server).toContain(line);
+    expect(server).toContain('if [ "$(ask @@global.innodb_snapshot_isolation)" != 1 ]; then');
+    for (const name of ["web.yml", "web-mariadb.yml"]) {
+      expect(steps(read(`workflows/${name}`)).filter((step) => step.text.includes("run: bash .github/scripts/mariadb-server.sh ")), name).toHaveLength(1);
+    }
+    // The joined runs count the jobs named "Tests (…)": the short job on MariaDB is not one of them.
+    expect(read("workflows/web.yml")).toMatch(/\n {2}money:\n {4}name: Money and locks \(MariaDB 12\.3\)\n/);
+  });
+
+  it("a packages' mirror that hangs cannot hold a machine: packages come from one script, three tries, and its step has a limit", () => {
+    const script = read("scripts/apt-install.sh");
+    for (const line of ["for try in 1 2 3; do", "sudo timeout 150 "]) expect(script).toContain(line);
+    for (const name of workflows) {
+      for (const step of steps(read(`workflows/${name}`)).filter((s) => /apt-(get|install)/.test(s.text))) {
+        expect(step.text, `${name}: ${step.name}`).toMatch(/\n {8}run: bash \.github\/scripts\/apt-install\.sh [\w ]+(\n|$)/);
+        expect(step.text, `${name}: ${step.name}`).toMatch(/\n {8}timeout-minutes: 10\n/);
+      }
+    }
+  });
+
+  it("a refused download does not end a run: the web's Composer packages come from one script with three tries", () => {
+    const script = read("scripts/composer-install.sh");
+    for (const line of ["for try in 1 2 3; do", "timeout 240 composer install "]) expect(script).toContain(line);
+    for (const name of workflows) {
+      const text = read(`workflows/${name}`);
+      expect(text, name).not.toMatch(/\n[^#\n]*\bcomposer install\b/);
+      for (const step of steps(text).filter((s) => s.text.includes("composer-install.sh"))) {
+        expect(step.text, `${name}: ${step.name}`).toMatch(/\n {8}timeout-minutes: 15\n/);
+      }
+    }
+  });
+
   it("the fast checks still run on every branch's push", () => {
     for (const name of ["relay.yml", "repo-checks.yml"]) expect(on(read(`workflows/${name}`)), name).toContain("branches: ['**']");
   });
 
-  it("the web's whole suites run on v1.1, a main branch, a ci/ branch but not a ci/desk- one, and by hand, not on a working branch's push", () => {
+  it("the web's whole suites run on v1.1, a main branch, a ci/ branch but not a ci/desk- or ci/maria- one, and by hand, not on a working branch's push", () => {
     // Both suites on every branch's every push filled the machines: finished branches are tested joined, on one ci/ branch.
     const trigger = on(read("workflows/web.yml"));
-    expect(trigger).toMatch(/\n {2}push:\n(?: {4}#[^\n]*\n)* {4}branches: \[v1\.1, main, '\*\/main', 'ci\/\*\*', '!ci\/desk-\*\*'\]\n {4}paths:\n/);
+    expect(trigger).toMatch(/\n {2}push:\n(?: {4}#[^\n]*\n)* {4}branches: \[v1\.1, main, '\*\/main', 'ci\/\*\*', '!ci\/desk-\*\*', '!ci\/maria-\*\*'\]\n {4}paths:\n/);
     expect(trigger).toContain("\n  workflow_dispatch:");
   });
 
