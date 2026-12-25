@@ -53,7 +53,7 @@ it('names every engine that can get live audio in the Live audio paragraph', fun
     $page = (string) $this->get('/privacy')->getContent();
     preg_match('#<p><strong>Live audio\.</strong>(.*?)</p>#s', $page, $live);
 
-    expect($live[1] ?? '')->toContain('AssemblyAI')->toContain('Soniox')->toContain('ElevenLabs')->toContain('Microsoft Azure Speech');
+    expect($live[1] ?? '')->toContain('AssemblyAI')->toContain('Soniox')->toContain('Microsoft Azure Speech')->not->toContain('ElevenLabs');
 });
 
 it('ties the own Groq key to a plan without included transcription, not to Free, which includes minutes', function () {
