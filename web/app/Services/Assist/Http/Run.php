@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Assist\Http;
 
 use App\Models\AssistUsage;
+use App\Services\Assist\AssistModels;
 use App\Services\Assist\Http\Prompt\Prompt;
 
 /**
@@ -16,13 +17,13 @@ final class Run
 {
     public string $text = '';
 
-    /** @var array{input: int, cached: int, written: int, output: int}|null */
+    /** @var array{input: int, cached: int, written: int, output: int, written_hour?: int}|null */
     public ?array $usage = null;
 
-    /** @var array{input: int, cached: int, written: int, output: int}|null the input side the provider counted at the stream's start */
+    /** @var array{input: int, cached: int, written: int, output: int, written_hour?: int}|null the input side the provider counted at the stream's start */
     public ?array $opened = null;
 
-    /** @var list<array{model: string|null, tokens: array{input: int, cached: int, written: int, output: int}}>|null each attempt the provider's server-side fallback made */
+    /** @var list<array{model: string|null, tokens: array{input: int, cached: int, written: int, output: int, written_hour?: int}}>|null each attempt the provider's server-side fallback made */
     public ?array $attempts = null;
 
     /** The category of a refusal on the way (the provider's server-side fallback answered, or ours did). */
@@ -79,7 +80,7 @@ final class Run
     /** When the card was last looked at to see whether this suggestion is still the one being written. */
     public float $checkedAt = 0.0;
 
-    /** @var array{tokens: array{input: int, cached: int, written: int, output: int}, micros: int}|null attempts given up for the fallback model */
+    /** @var array{tokens: array{input: int, cached: int, written: int, output: int, written_hour?: int}, micros: int}|null attempts given up for the fallback model */
     public ?array $abandoned = null;
 
     /**
@@ -134,14 +135,14 @@ final class Run
         $this->handoffs = [];
         $this->firstTokenAt = $this->lastTokenAt = null;
         // Go deeper's Light tier falls back within the answer route: the plain request of that model.
-        $this->lane = $this->lane !== null ? [...$this->lane, 'options' => (array) config("assist.models.{$model}.options", []), 'first_token_ms' => null, 'beta' => null] : null;
+        $this->lane = $this->lane !== null ? [...$this->lane, 'options' => (array) (AssistModels::spec($model)['options'] ?? []), 'first_token_ms' => null, 'beta' => null] : null;
     }
 
     /**
      * The counts of the attempt in hand: the provider's, or when it sent none (cut short) every opened attempt's
      * estimate added up (estimate()).
      *
-     * @return array{0: array{input: int, cached: int, written: int, output: int}, 1: bool} the counts and whether they are an estimate
+     * @return array{0: array{input: int, cached: int, written: int, output: int, written_hour?: int}, 1: bool} the counts and whether they are an estimate
      */
     public function tokens(): array
     {
@@ -150,9 +151,7 @@ final class Run
         }
         $total = ['input' => 0, 'cached' => 0, 'written' => 0, 'output' => 0];
         foreach ($this->estimate() as $attempt) {
-            foreach ($total as $key => $n) {
-                $total[$key] = $n + $attempt['tokens'][$key];
-            }
+            $total = Pricing::sum($total, $attempt['tokens']);
         }
 
         return [$total, true];
@@ -165,7 +164,7 @@ final class Run
      * prompt as input and its own words. Every attempt's output also takes the route's whole thinking room: the
      * thinking is never seen, so it is billed as if used.
      *
-     * @return list<array{model: string|null, tokens: array{input: int, cached: int, written: int, output: int}}>
+     * @return list<array{model: string|null, tokens: array{input: int, cached: int, written: int, output: int, written_hour?: int}}>
      */
     public function estimate(): array
     {
@@ -192,7 +191,7 @@ final class Run
      * knows, so it is never under-charged). Counts with no attempts after a handoff can't say which model wrote what:
      * all of them at the dearest of the run's model and the models handed to.
      *
-     * @param  array{input: int, cached: int, written: int, output: int}  $tokens
+     * @param  array{input: int, cached: int, written: int, output: int, written_hour?: int}  $tokens
      */
     public function cost(array $tokens): int
     {
@@ -218,10 +217,10 @@ final class Run
     /**
      * [$tokens] at [$model]'s price; at the dearest the catalog knows when it names none or one the catalog doesn't know.
      *
-     * @param  array{input: int, cached: int, written: int, output: int}  $tokens
+     * @param  array{input: int, cached: int, written: int, output: int, written_hour?: int}  $tokens
      */
     private static function price(?string $model, array $tokens): int
     {
-        return $model !== null && $model !== '' && config("assist.models.{$model}") !== null ? Pricing::cost($model, $tokens) : Pricing::dearest($tokens);
+        return Pricing::cost((string) $model, $tokens);
     }
 }

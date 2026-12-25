@@ -138,12 +138,42 @@ class RecordingPage internal constructor(
         showAs = view
         val id = transcript?.id ?: return
         if (view == ShowAs.ORIGINAL || views?.status == "ready") return
+        val asked = words
         scope.launch {
             var state = vm.transcriptViews(id)
             if (state == null || state.status == "none" || state.status == "failed") state = vm.makeTranscriptViews(id) ?: state
+            // Other words came in meanwhile: this is no view of them.
+            if (asked != words) return@launch
             views = state
             if (state == null) showAs = ShowAs.ORIGINAL
         }
+    }
+
+    /** Counts the words the page has had: a view belongs to one transcript as it was at one moment. */
+    private var words = 0
+
+    /**
+     * The transcript as it is after its words were changed (Edit line, a fix taken). A view made before that has the old
+     * words, so it is asked for again; the changed line shows in its own script until the new view is written.
+     */
+    fun takeChanged(changed: TranscriptDto) {
+        words++
+        transcript = changed
+        views = null
+        if (showAs != ShowAs.ORIGINAL) chooseView(showAs)
+    }
+
+    /**
+     * The transcript as the server has it now. Another one (Current and Previous, the better one after Improve) starts in
+     * its own words, as on the computer, and then opens in its default view.
+     */
+    fun takeRead(read: TranscriptDto?) {
+        if (read?.id != transcript?.id) {
+            words++
+            views = null
+            showAs = ShowAs.ORIGINAL
+        }
+        transcript = read
     }
 
     /** Plays from [ms] once the recording can play (at once when it can). */
@@ -181,7 +211,7 @@ fun rememberRecordingPage(vm: MainViewModel, item: LibraryItem, startAtMs: Long?
     LaunchedEffect(item.id, p.attempt, p.version, item.transcript?.finalTranscriptId, item.transcript?.finalStatus) {
         val previous = previousVersionId(item).takeIf { p.version == TranscriptVersion.PREVIOUS }
         val id = previous ?: item.transcript?.finalTranscriptId ?: item.transcript?.liveTranscriptId
-        p.transcript = id?.let { vm.transcript(it) }
+        p.takeRead(id?.let { vm.transcript(it) })
         // Only a finished transcript that does not arrive is a load failure; otherwise its status says more.
         p.loadFailed = id != null && p.transcript == null && (previous != null || item.transcript?.finalStatus == "completed")
         p.loaded = true

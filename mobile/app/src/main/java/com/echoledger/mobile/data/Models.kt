@@ -1233,8 +1233,8 @@ data class ViewsSummaryDto(
 )
 
 /**
- * `GET /api/transcripts/{id}/views` (since v1.2): the Roman Urdu and English reading views, each a list aligned with the
- * segments (null for an empty line). The transcript itself never changes.
+ * `GET /api/transcripts/{id}/views` (since v1.2): the reading views, each a list aligned with the segments (null for an
+ * empty line); `arabic` only where the server offers it. The transcript itself never changes.
  */
 @Serializable
 data class TranscriptViewsDto(
@@ -1243,6 +1243,7 @@ data class TranscriptViewsDto(
     val roman: List<String?>? = null,
     val english: List<String?>? = null,
     val urdu: List<String?>? = null,
+    val arabic: List<String?>? = null,
     val model: String? = null,
     val error: String? = null,
     /** Lines shown with their original words in a view because the view failed the checks twice (since v1.3). */
@@ -1671,7 +1672,10 @@ data class ClientsResponse(
     @kotlinx.serialization.Transient val archiveKnown: Boolean = false
 )
 
-/** `POST /api/live-translate/token` (since v1.3, Phase B): a temporary Soniox key and how to open its WebSocket. */
+/**
+ * `POST /api/live-translate/token` (since v1.3, Phase B): a temporary Soniox key and how to open its WebSocket. Printed
+ * without the key.
+ */
 @Serializable
 data class LiveTranslateToken(
     val provider: String,
@@ -1685,7 +1689,9 @@ data class LiveTranslateToken(
     @SerialName("grant_id") val grantId: String? = null,
     /** Whose pairing got it (never on the wire): its usage reports are sent by that pairing only ([UsageAccount]). */
     @kotlinx.serialization.Transient val account: UsageAccount? = null
-)
+) {
+    override fun toString(): String = "LiveTranslateToken($provider, $model, expires $expiresAt, grant $grantId)"
+}
 
 @Serializable
 data class LiveTranslation(val type: String, @SerialName("target_language") val targetLanguage: String)

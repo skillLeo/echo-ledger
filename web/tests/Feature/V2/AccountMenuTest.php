@@ -191,7 +191,7 @@ it('shows on Activity the avatar of the person an item is about, in the new cons
     app(ActivityFeed::class)->sharedWithYou($this->owner, ActivityFeed::line(':name sent you :title', ['name' => 'Farah Khan', 'title' => 'Call']), 'Open it in Shared with me.', null, $this->farah);
     // One from before UX-18 (no actor_id): its sender, as Sent to keeps them.
     $older = Fx::session($this->farah, Fx::device($this->farah));
-    SentItem::query()->create(['workspace_id' => $older->workspace_id, 'from_user_id' => $this->farah->id, 'to_user_id' => $this->owner->id, 'kind' => 'recording',
+    SentItem::query()->create(['workspace_id' => $older->workspace_id, 'from_user_id' => $this->farah->id, 'to_user_id' => $this->owner->id, 'kind' => 'session',
         'capture_session_id' => $older->id, 'title' => 'Older call', 'sent_at' => now()]);
     app(ActivityFeed::class)->sharedWithYou($this->owner, 'Farah Khan sent you Older call', 'Open it in Shared with me.', $older->id);
     // Not about a person: its tile, as before. A warning about a person keeps its tile too: it is the only sign.
@@ -218,7 +218,7 @@ it('shows the latest sender of a share from before UX-18, as its title names the
     $call = Fx::session($this->farah, Fx::device($this->farah));
     // Omar's row is written first, Farah's after it; Omar sent it last.
     foreach ([[$omar, now()], [$this->farah, now()->subDay()]] as [$from, $at]) {
-        SentItem::query()->create(['workspace_id' => $call->workspace_id, 'from_user_id' => $from->id, 'to_user_id' => $this->owner->id, 'kind' => 'recording',
+        SentItem::query()->create(['workspace_id' => $call->workspace_id, 'from_user_id' => $from->id, 'to_user_id' => $this->owner->id, 'kind' => 'session',
             'capture_session_id' => $call->id, 'title' => 'Call', 'sent_at' => $at]);
     }
     app(ActivityFeed::class)->sharedWithYou($this->owner, 'Omar Malik sent you Call', 'Open it in Shared with me.', $call->id);
@@ -237,7 +237,7 @@ it('names on Activity the person the apps\' `actor` names, by the server\'s one 
     // the apps.
     $at = now()->startOfSecond();
     foreach ([$this->farah, $omar] as $from) {
-        SentItem::query()->create(['workspace_id' => $call->workspace_id, 'from_user_id' => $from->id, 'to_user_id' => $this->owner->id, 'kind' => 'recording',
+        SentItem::query()->create(['workspace_id' => $call->workspace_id, 'from_user_id' => $from->id, 'to_user_id' => $this->owner->id, 'kind' => 'session',
             'capture_session_id' => $call->id, 'title' => 'Call', 'sent_at' => $at]);
     }
     app(ActivityFeed::class)->sharedWithYou($this->owner, 'Omar Malik sent you Call', 'Open it in Shared with me.', $call->id);

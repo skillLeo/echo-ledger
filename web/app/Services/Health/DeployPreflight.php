@@ -6,6 +6,7 @@ namespace App\Services\Health;
 
 use App\Jobs\AssembleRecordingJob;
 use App\Jobs\BuildAssistPrepJob;
+use App\Jobs\CompareAfterCallJob;
 use App\Jobs\DescribeScreenJob;
 use App\Jobs\DoubleCheckJob;
 use App\Jobs\EngineFallbackJob;
@@ -22,6 +23,7 @@ use App\Jobs\MakeTranscriptViewsJob;
 use App\Jobs\ProcessFreemiusWebhookJob;
 use App\Jobs\ProcessSttWebhookJob;
 use App\Jobs\ReadAssistPrepItemJob;
+use App\Jobs\ReadForFactsJob;
 use App\Jobs\RefreshClientBriefJob;
 use App\Jobs\ScoreAccuracyJob;
 use App\Jobs\ShortNoteCheckJob;
@@ -41,6 +43,7 @@ use Composer\InstalledVersions;
 use Illuminate\Database\Migrations\Migrator;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use PDOException;
 use ReflectionClass;
@@ -63,6 +66,12 @@ final class DeployPreflight
      */
     public const OWN_QUEUES = ['assist-reports', 'assist-prep', 'ai-exports', 'transcript-views'];
 
+    /** @return list<string> those that have a worker here: the one that reads calls for facts runs only while Madad is open */
+    public static function ownQueues(): array
+    {
+        return [...self::OWN_QUEUES, ...(config('madad.open') === true ? [ReadForFactsJob::QUEUE] : [])];
+    }
+
     /**
      * The default worker's --timeout (routes/console.php, docs/DEPLOY_VPS.md): a queued mail, or a job with no $timeout
      * of its own, runs that long at most.
@@ -77,6 +86,7 @@ final class DeployPreflight
      */
     public const JOBS = [
         AssembleRecordingJob::class => null,
+        CompareAfterCallJob::class => null,
         DescribeScreenJob::class => null,
         DoubleCheckJob::class => null,
         EngineFallbackJob::class => null,
@@ -100,6 +110,7 @@ final class DeployPreflight
         ReadAssistPrepItemJob::class => BuildAssistPrepJob::QUEUE,
         MakeAiExportJob::class => MakeAiExportJob::QUEUE,
         MakeTranscriptViewsJob::class => MakeTranscriptViewsJob::QUEUE,
+        ReadForFactsJob::class => ReadForFactsJob::QUEUE,
     ];
 
     /**
@@ -133,6 +144,7 @@ final class DeployPreflight
             $this->guard('Soniox key (the captions fallback)', fn (): array => $this->soniox(), 'the database'),
             $this->guard('AssemblyAI new live sessions per minute', fn (): array => $this->assemblyAiStarts(), 'the database'),
             $this->guard('Database migrations', fn (): array => $this->migrations(), 'the database'),
+            $this->guard('Database locks', fn (): array => $this->locks(), 'the database'),
             $this->guard('Anti-bot check (Turnstile)', fn (): array => $this->antiBot(), 'the database'),
             $this->guard('Session cookie (Secure)', fn (): array => $this->secureCookie()),
             $this->guard('Debug mode (APP_DEBUG)', fn (): array => $this->debugMode()),
@@ -304,6 +316,37 @@ final class DeployPreflight
     }
 
     /**
+     * A lock reads the newest row: MariaDB's `innodb_snapshot_isolation` (on by default since 11.6.2) is off for the app's
+     * own connection (config/database.php), else a save that meets another one ends in error 1020, a 500 for the person.
+     * And a transaction sees what others have saved by now (READ COMMITTED), as everywhere the app is tested. Read from the
+     * connection itself, so a settings file cached before a deploy shows here too.
+     *
+     * @return array{check: string, ok: bool, line: string}
+     */
+    private function locks(): array
+    {
+        $name = 'Database locks';
+        $connection = DB::connection();
+        if (! in_array($connection->getDriverName(), ['mysql', 'mariadb'], true)) {
+            return self::result($name, true, $connection->getDriverName().' (production uses MariaDB or MySQL).');
+        }
+        $version = (string) $connection->scalar('select version()');
+        $is = array_change_key_case(array_column($connection->select("show session variables where Variable_name in ('innodb_snapshot_isolation', 'transaction_isolation', 'tx_isolation')"), 'Value', 'Variable_name'));
+        $value = isset($is['innodb_snapshot_isolation']) ? strtoupper((string) $is['innodb_snapshot_isolation']) : null;
+        // MariaDB before 11.1 has only the older name.
+        $level = strtoupper((string) ($is['transaction_isolation'] ?? $is['tx_isolation'] ?? 'unknown'));
+        if ($level !== 'READ-COMMITTED') {
+            return self::result($name, false, 'the isolation is '.$level.' ('.$version.'): inside a transaction the app may decide from older rows. config/database.php sets READ COMMITTED: run php artisan config:cache.');
+        }
+
+        return self::result($name, $value !== 'ON', match ($value) {
+            null => $version.' has no innodb_snapshot_isolation: a lock reads the newest row ('.$level.').',
+            'ON' => 'innodb_snapshot_isolation is ON ('.$version.'): two saves that meet can end in an error. config/database.php switches it off: run php artisan config:cache.',
+            default => 'innodb_snapshot_isolation is '.$value.' for this connection ('.$version.', '.$level.'): a lock reads the newest row.',
+        });
+    }
+
+    /**
      * Production, and any public address whatever APP_ENV says, runs the web sign-up's anti-bot check (Cloudflare
      * Turnstile: its keys saved and its switch on), else a script signs up, and starts free trials, at will (the
      * pre-launch audit). On a private address it is only said.
@@ -449,7 +492,7 @@ final class DeployPreflight
             $name = 'Queue retry window ('.($connection === $default ? 'default' : $connection).')';
 
             return $this->guard($name, fn (): array => $this->retryWindow($name, $connection, $longest[$connection] ?? self::DEFAULT_WORKER_SECONDS, $connection === $default));
-        }, [$default, ...self::OWN_QUEUES]);
+        }, [$default, ...self::ownQueues()]);
     }
 
     /** @return array{check: string, ok: bool, line: string} */
@@ -501,7 +544,7 @@ final class DeployPreflight
         if (config("queue.connections.{$connection}.driver") === 'sync') {
             return [self::result('Queue workers', true, 'jobs run in the request (sync): no worker needed.')];
         }
-        $queues = array_values(array_unique([(string) config("queue.connections.{$connection}.queue", 'default'), ...self::OWN_QUEUES]));
+        $queues = array_values(array_unique([(string) config("queue.connections.{$connection}.queue", 'default'), ...self::ownQueues()]));
 
         return array_map(fn (string $queue): array => $this->guard('Queue worker ('.$queue.')', fn (): array => $this->beat('Queue worker ('.$queue.')',
             Cache::get(Uptime::WORKER.$queue), 'a worker runs queue:work for it (Supervisor, or the scheduler with QUEUE_VIA_SCHEDULER)',

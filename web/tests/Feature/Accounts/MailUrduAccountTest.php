@@ -49,7 +49,7 @@ dataset('account emails', fn (): array => [
     'new sign-in' => [fn () => new LoginAlertMail('Chrome on macOS', 'Nov 8', '203.0.113.7', 'Pakistan', 'https://example.test/profile'), 'آپ کے اکاؤنٹ میں نیا سائن اِن', 'میری ڈیوائسز کھولیں', 'New sign-in to your account'],
     'deletion' => [fn () => new DeletionScheduledMail('Nov 15', 'https://example.test/keep'), 'آپ کا اکاؤنٹ ڈیلیٹ کر دیا جائے گا', 'میرا اکاؤنٹ رکھیں', 'Your account will be deleted'],
     'deletion kept' => [fn () => new DeletionCancelledMail, 'آپ کا اکاؤنٹ رکھ لیا گیا ہے', 'ہر جگہ سے سائن آؤٹ کریں', 'Your account is kept'],
-    'email changed' => [fn () => new EmailChangedMail('n…@example.test', 'https://example.test/account/email/restore/1?signature=x', 7), 'آپ کا ای میل پتا بدل دیا گیا', 'میرا پتا واپس لگائیں', 'Your email address was changed'],
+    'email changed' => [fn () => new EmailChangedMail('n…@example.test', 'https://example.test/account/email/restore/1?signature=x', 7), 'آپ کا ای میل پتا بدل دیا گیا', 'میرا پتا بحال کریں', 'Your email address was changed'],
     'email changed, two-step' => [fn () => new EmailChangedMail('n…@example.test', null, 7), 'آپ کا ای میل پتا بدل دیا گیا', 'سپورٹ سے رابطہ کریں', 'Your email address was changed'],
     'restore link sent' => [fn () => new EmailRestoreNoticeMail(EmailRestoreNoticeMail::LINK_SENT, 'f…@example.test'), 'آپ کا پچھلا پتا یہ تبدیلی واپس کر سکتا ہے', 'تب تک ایپس سے پتا دوبارہ نہیں بدلا جا سکتا', 'Your previous address can undo this change'],
     'restored' => [fn () => new EmailRestoreNoticeMail(EmailRestoreNoticeMail::RESTORED, 'f…@example.test'), 'اکاؤنٹ اپنے پچھلے پتے پر واپس چلا گیا', 'ہر ڈیوائس سائن آؤٹ کر دی گئی', 'The account went back to its previous address'],

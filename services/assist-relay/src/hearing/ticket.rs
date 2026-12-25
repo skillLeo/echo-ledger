@@ -86,12 +86,20 @@ pub struct CallClaims {
     /// relay does not know are each a no.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rights: Option<Vec<String>>,
+    /// What everything but the captions of this call may cost, in US cents ([`super::money`]). Missing, it is nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cents: Option<u64>,
     pub iat: i64,
     pub exp: i64,
     pub jti: String,
     /// Only a ticket of another kind has one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub role: Option<String>,
+    /// The person's file that our user chose for this call, and which of their choices it is. One without the other is none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file_v: Option<u64>,
 }
 
 impl CallClaims {
@@ -99,6 +107,11 @@ impl CallClaims {
         self.rights
             .as_ref()
             .is_some_and(|names| names.iter().any(|name| name == right.as_str()))
+    }
+
+    /// The person's file that our user chose, and the number of that choice.
+    pub fn file(&self) -> Option<(&str, u64)> {
+        self.file_id.as_deref().zip(self.file_v)
     }
 
     /// Whether any right of this ticket works on the sound of the call. Without one the relay takes none.
@@ -376,14 +389,16 @@ mod tests {
                 read.sub.as_str(),
                 read.ws.as_str(),
                 read.dev.as_str(),
-                read.n
+                read.n,
+                read.cents
             ),
-            ("42", "7", "311", 3)
+            ("42", "7", "311", 3, Some(150))
         );
         assert_eq!(
             read.allowed(),
             ["ear2", "again", "checks", "sentences", "web", "agreed"]
         );
+        assert_eq!(read.file(), Some(("55", 2)));
 
         let seed = example["seed_hex"].as_str().unwrap();
         let seed: Vec<u8> = (0..32)
@@ -556,6 +571,10 @@ mod tests {
         assert_eq!(read(&with("n", json!(0))), Err(AuthError::Claims));
         assert_eq!(read(&with("n", json!(-1))), Err(AuthError::Claims));
         assert_eq!(read(&with("role", json!("viewer"))), Err(AuthError::Claims));
+        for bad in [json!(-1), json!(0.5), json!("50")] {
+            let ticket = with("cents", bad.clone());
+            assert_eq!(read(&ticket), Err(AuthError::Claims), "cents: {bad}");
+        }
         assert_eq!(
             read(&with("iss", json!("someone"))),
             Err(AuthError::Audience)

@@ -37,8 +37,12 @@ const WHITE: Place["wears"] = {};
 const GREY: Place["wears"] = { look: "moving" };
 const LOOKS: Record<FactState, Look> = { held: "held", clear: "clear", checking: "checking", ask: "ask", unsure: "unsure", not_checked: "not_checked" };
 
-/** The text in pieces. Where places meet, the first one given is seen. The rest is white, and grey from `grey` on. */
-function cut(text: string, places: Place[], grey: number): Segment[] {
+/** The text in pieces. Where places meet, the first one given is seen. The rest is white, and grey from the word behind
+ *  `stable` on. */
+function cut(text: string, places: Place[], stable: number): Segment[] {
+  // Never before a space: in Inter it stands nearer to the full stop or comma before it, but only within one piece, so the
+  // word behind it would move by a pixel each time this place goes on.
+  const grey = stable + (/^\s*/.exec(text.slice(stable))?.[0].length ?? 0);
   const edges = [grey, text.length, ...places.flatMap(({ at }) => at)].filter((edge) => edge > 0 && edge <= text.length);
   const out: Segment[] = [];
   let from = 0;
@@ -54,6 +58,11 @@ function cut(text: string, places: Place[], grey: number): Segment[] {
   }
   return out;
 }
+
+/** A number and the words beside it stay in one row: "5,000 ريال", "5:10 PM", "January 14". Only in an older line: in the newest one a
+ *  number that was read would go to the next row when its unit comes. Each space becomes one other sign, so every place stays. */
+const together = (text: string, places: Place[]): string =>
+  places.reduce((all, { at: [from, to] }) => all.slice(0, from) + all.slice(from, to).replace(/(\p{Nd}) /gu, "$1\u00A0").replace(/ (?=\p{Nd})/gu, "\u00A0") + all.slice(to), text);
 
 const langOf = (record: LineRecord, call?: CallState) => record.lang ?? call?.sides[columnOf(record)]?.lang ?? "";
 /** Empty and settled: the line is in the reader's own language. */
@@ -115,13 +124,15 @@ export function paintLine(line: StoredLine, view: LineView): PaintedLine {
     });
 
   const spokenGrey = record.state === "moving" ? (shown.stable ?? 0) : Infinity;
-  const spoken: Row = { lang, segments: cut(shown.text, [...placesOf("shown", spokenGrey), ...better.map((at) => ({ at, wears: { soft: true } }))], spokenGrey) };
+  const inSpoken = placesOf("shown", spokenGrey);
+  const spoken: Row = { lang, segments: cut(old ? together(shown.text, inSpoken) : shown.text, [...inSpoken, ...better.map((at) => ({ at, wears: { soft: true } }))], spokenGrey) };
 
   const doubts = translation?.doubt ?? [];
   const translatedGrey = translation?.state === "moving" ? (translation.stable ?? 0) : Infinity;
+  const inTranslated = placesOf("translation", translatedGrey);
   const translated: Row | undefined = translation && {
     lang: translation.lang,
-    segments: cut(translation.text, [...doubts.map(({ at }): Place => ({ at, wears: { look: "unsure" } })), ...placesOf("translation", translatedGrey)], translatedGrey),
+    segments: cut(old ? together(translation.text, inTranslated) : translation.text, [...doubts.map(({ at }): Place => ({ at, wears: { look: "unsure" } })), ...inTranslated], translatedGrey),
   };
   const isSpoken = readsSpoken(record, rows);
   // An older line in the reader's own language keeps no place for a row that never comes.

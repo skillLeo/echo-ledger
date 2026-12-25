@@ -208,7 +208,8 @@ it('resolves the upload failures the migration finds already over, and leaves a 
     $state = fn (): array => DB::table('notifications')->where('notifiable_id', $me->id)->get(['dedupe_key', 'resolved_at', 'read_at'])
         ->mapWithKeys(fn ($row): array => [substr((string) $row->dedupe_key, 14) => [$row->resolved_at !== null, $row->read_at !== null]])->all();
 
-    expect($state())->toBe([$gone->id => [true, true], $binned->id => [true, true], $uploaded->id => [true, true], $failing->id => [false, false]]);
+    // toEqual: whichever order the database reads the rows in.
+    expect($state())->toEqual([$gone->id => [true, true], $binned->id => [true, true], $uploaded->id => [true, true], $failing->id => [false, false]]);
     $before = DB::table('notifications')->orderBy('id')->get()->all();
     $migration->up();
     expect(DB::table('notifications')->orderBy('id')->get()->all())->toEqual($before)

@@ -2,7 +2,7 @@
   "country": "OM",
   "name": {"en": "Oman", "ar": "عُمان", "ur": "عمان"},
   "years": [2027, 2028],
-  "weekend": [{"days": ["fri", "sat"], "by_law": [], "sources": ["om-weekend"]}],
+  "weekend": [{"days": ["fri", "sat"], "by_law": [], "sources": ["cldr-weekend", "om-weekend"]}],
   "moved": {"given_back": "yes", "says": "days on a weekend give one day back; the government may move a holiday", "sources": ["om-decree"]},
   "days": {
     "isra": {"en": "Isra and Miraj", "ar": "الإسراء والمعراج", "ur": "شبِ معراج"},

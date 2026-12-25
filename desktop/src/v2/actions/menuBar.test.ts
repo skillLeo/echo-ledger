@@ -9,6 +9,7 @@ import { ACTIONS, CONDITIONS, actionLabel, registerAction, runAction, shortcutCl
 import { NAMED_KEYED_PLACES } from "../shell/NavRail";
 import { CORE_RUNS, MENU_BAR, menuBarModel, menuBarProblems, type NativeEntry } from "./menuBar";
 import { assistantMenuState, shareMenuState, type AssistantNow } from "./menuState";
+import { setPeopleNames } from "../../lib/placeNames";
 
 const mac: ActionContext = { platform: "macos" };
 const offs: (() => void)[] = [];
@@ -346,5 +347,18 @@ describe("the Mac menu bar (FIX-05)", () => {
     // The main window says them from the status.
     const main = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "..", "views", "main", "MainApp.tsx"), "utf8");
     expect(main).toContain("...shareMenuState(status?.shareWindows),");
+  });
+
+  it("Go says People & Projects while md_people is on, at the same place with the same keys, and the menu is made again when the flag comes", () => {
+    const before = menu("Go").items;
+    expect(find(before, "go.projects")).toMatchObject({ label: "Projects", accelerator: "CmdOrCtrl+2" });
+    setPeopleNames(true);
+    offs.push(() => setPeopleNames(false));
+    const items = menu("Go", { ...mac, state: { peopleNames: true } }).items;
+    // The core draws "&&" as one "&".
+    expect(find(items, "go.projects")).toMatchObject({ label: "People && Projects", accelerator: "CmdOrCtrl+2" });
+    expect(labels(items).map((label) => label.replace("People && Projects", "Projects"))).toEqual(labels(before));
+    const main = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "..", "views", "main", "MainApp.tsx"), "utf8");
+    expect(main).toContain("peopleNames: ui.flags.md_people,");
   });
 });
