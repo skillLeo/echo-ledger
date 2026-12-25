@@ -30,6 +30,7 @@ use LogicException;
  * @property array<string, string> $names by language: en, ar, ur
  * @property array<string, list<string>>|null $words the words people use for it, by language
  * @property Carbon|null $asked_at when "Two prices. Which one is right?" was last asked about it
+ * @property Carbon|null $answered_at when the person last said what is right: Right, Fix, one of two, Not important
  * @property string $made_by code | ai | user
  * @property Carbon|null $confirmed_at when the person confirmed or renamed it
  * @property Carbon $created_at
@@ -40,12 +41,12 @@ class ClientTopic extends Model
 
     public const MADE_BY = ['code', 'ai', 'user'];
 
-    protected $fillable = ['workspace_id', 'user_id', 'client_id', 'slug', 'kind', 'names', 'words', 'asked_at', 'made_by', 'confirmed_at'];
+    protected $fillable = ['workspace_id', 'user_id', 'client_id', 'slug', 'kind', 'names', 'words', 'asked_at', 'answered_at', 'made_by', 'confirmed_at'];
 
     /** @return array<string, string> */
     protected function casts(): array
     {
-        return ['names' => 'array', 'words' => 'array', 'asked_at' => 'datetime', 'confirmed_at' => 'datetime'];
+        return ['names' => 'array', 'words' => 'array', 'asked_at' => 'datetime', 'answered_at' => 'datetime', 'confirmed_at' => 'datetime'];
     }
 
     /** @return BelongsTo<Client, $this> */
