@@ -250,7 +250,8 @@ none. It waits for the best transcript, and at most ten minutes for a second eng
 ```
 
 - `state`: `waiting` (the best transcript is still to come, or the two are being compared: ask again later), `done`, or `none`
-  (nothing to compare: no captions, no transcript, or it failed). `points` is empty unless it is `done`.
+  (nothing to compare: no captions, no transcript, it failed, or most lines of one of them are in letters or a language that cannot
+  be compared, such as French). `points` is empty unless it is `done`.
 - `points`: those still open. `done` with no points and `answered: 0` means that nothing differed.
 - `side`: `me`, `them`, or `both` when one microphone heard everybody. `at_ms` is where to play from.
 - `kind`: `amount`, `per`, `percent`, `date`, `weekday`, `month`, `day`, `event`, `time`, `prayer`, `duration`, `not`, `number` or
@@ -261,8 +262,9 @@ none. It waits for the best transcript, and at most ten minutes for a second eng
 - `answered`: how many points were answered already.
 
 A point goes away when it is answered, and when its words in the transcript are written anew. When another transcript becomes
-the best one, the two are compared again. An answer about the same place (one side, one kind, within a second) still counts, so
-nobody is asked twice.
+the best one, or the captions are sent again, the two are compared again. An answer is about the two texts its person saw. Where
+both still say that, also in other words ("fifteen thousand" for "15,000"), it counts, so nobody is asked twice. It counts for one
+point. Another wrong price of the same line stays on the list, and a third price at the same place is a new question.
 
 ### `PUT /api/madad/calls/{session}/to-confirm/{point}`
 
@@ -283,9 +285,10 @@ without the point. An answer changes no transcript: a person who wants it put ri
 | `404 point_not_found` | `PUT` only: compared again meanwhile, and the point is gone | reads the list again |
 | `422 validation_failed` | `PUT` only: `right` is missing or another word | is a mistake in the app |
 
-The points hang on the live transcript, sealed, and go with it in every way a recording can go. They are not in the person's
-export: both transcripts they come from are. In the server's own code `App\Services\Madad\ComparedAfterCall` has `of($recording)`
-and `answer($recording, $id, $right)`, for the page of a recording.
+The points hang on the live transcript, as readable there as its own text and lines, and go with it in every way a recording can
+go. They are not in the person's export: both transcripts they come from are. A point's id tells nobody its words. In the
+server's own code `App\Services\Madad\ComparedAfterCall` has `of($recording)` and `answer($recording, $id, $right)`, for the page
+of a recording.
 
 The weekly numbers (MA-13a) are counted with it, once in the life of a call, in the week it began, and only for a call whose
 lines were kept: `clear_checked` and `clear_wrong` for each language, and `final_checked` and `final_same` for the first ear of
