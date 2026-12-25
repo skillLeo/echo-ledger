@@ -85,10 +85,16 @@ data class EchoColors(
      * The Record button and the dictation mic (since v1.7): fixed brand indigo with a white glyph, never the
      * wallpaper's colour, so the one control people look for always looks the same. While recording it is dangerStrong.
      */
-    val recordFill: Color = Color(0xFF3E63DD),
+    val recordFill: Color = BrandIndigo,
     val onRecord: Color = Color.White,
     val isDark: Boolean
 )
+
+/**
+ * The mark's own indigo (docs/design/brand): the logo's tile, the launcher icon and the Record button. The interface
+ * accent is the brand's teal, the same as the new design's roles (EchoTokens), the desktop and the console.
+ */
+val BrandIndigo = Color(0xFF3E63DD)
 
 val DarkColors = EchoColors(
     bg = Color(0xFF111113),
@@ -100,20 +106,20 @@ val DarkColors = EchoColors(
     text = Color(0xFFEDEEF0),
     textMuted = Color(0xFFB0B4BA),
     textFaint = Color(0xFF8B8F99),
-    accent = Color(0xFF3E63DD),
-    accentText = Color(0xFF9EB1FF),
-    accentStrong = Color(0xFF3E63DD),
-    accentPressed = Color(0xFF5472E4),
-    accentSoft = Color(0xFF182449),
-    accentSoftText = Color(0xFF9EB1FF),
-    onAccent = Color.White,
+    accent = Color(0xFF3FB8AF),
+    accentText = Color(0xFF3FB8AF),
+    accentStrong = Color(0xFF3FB8AF),
+    accentPressed = Color(0xFFCCE5E3),
+    accentSoft = Color(0xFF0B1F1E),
+    accentSoftText = Color(0xFF3FB8AF),
+    onAccent = Color(0xFF0B1F1E),
     danger = Color(0xFFFF9592),
     dangerStrong = Color(0xFFCE2C31),
     dangerSoft = Color(0xFF3B1219),
     success = Color(0xFF3DD68C),
     warning = Color(0xFFFFCA16),
     warningFill = Color(0xFFFFC53D),
-    me = Color(0xFF9EB1FF),
+    me = Color(0xFF9CC0FF),
     client = Color(0xFF0BD8B6),
     isDark = true
 )
@@ -128,12 +134,12 @@ val LightColors = EchoColors(
     text = Color(0xFF1C2024),
     textMuted = Color(0xFF60646C),
     textFaint = Color(0xFF686B73),
-    accent = Color(0xFF3E63DD),
-    accentText = Color(0xFF3A5BC7),
-    accentStrong = Color(0xFF3E63DD),
-    accentPressed = Color(0xFF3358D4),
-    accentSoft = Color(0xFFEDF2FE),
-    accentSoftText = Color(0xFF3A5BC7),
+    accent = Color(0xFF0F6E6A),
+    accentText = Color(0xFF0F6E6A),
+    accentStrong = Color(0xFF0F6E6A),
+    accentPressed = Color(0xFF0B5754),
+    accentSoft = Color(0xFFE6F2F1),
+    accentSoftText = Color(0xFF0F6E6A),
     onAccent = Color.White,
     danger = Color(0xFFCE2C31),
     dangerStrong = Color(0xFFCE2C31),
@@ -141,7 +147,7 @@ val LightColors = EchoColors(
     success = Color(0xFF1E7B53),
     warning = Color(0xFF9A5A00),
     warningFill = Color(0xFFFFC53D),
-    me = Color(0xFF3A5BC7),
+    me = Color(0xFF2B63C6),
     client = Color(0xFF00715D),
     isDark = false
 )

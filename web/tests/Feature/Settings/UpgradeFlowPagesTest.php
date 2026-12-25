@@ -284,3 +284,27 @@ it('keeps Pay and Send receipt for open requests only', function () {
     $this->get(UpgradeFlow::payUrl($request))->assertRedirect(UpgradeFlow::statusUrl($request));
     expect(Livewire::test(PayForPlan::class, ['request' => $request->id]))->not->toBeNull();
 });
+
+it('keeps a JazzCash or account number, the IBAN and the reference left to right on the Urdu page (BW-77)', function () {
+    flowBankDetails();
+    app(SettingsRepository::class)->setMany(['payment.account_number' => '0123 4567 8901', 'payment.jazzcash_title' => 'EXAMPLE PRIVATE LIMITED', 'payment.jazzcash_number' => '03001234567']);
+    $request = flowRequest($this->person);
+    // The console in Urdu (the new design follows the person's language).
+    foreach (\App\Services\InterfaceFlags::UI_V2 as $flag) {
+        app(\App\Services\InterfaceFlags::class)->set($flag, true, 0, [], [], 'everyone');
+    }
+    $this->person->forceFill(['console_preferences' => ['shell' => ['app_language' => 'ur']]])->save();
+    app('auth')->forgetGuards();
+    SettingsContext::forget();
+    $this->actingAs($this->person->fresh(), 'web');
+
+    $html = (string) $this->get(UpgradeFlow::payUrl($request))->assertOk()->getContent();
+    // The page reads right to left; each number is its own left-to-right run, so its digit groups keep their order.
+    expect($html)->toContain('dir="rtl"')
+        ->toContain('<bdi dir="ltr">0300 1234567</bdi>')
+        ->toContain('<bdi dir="ltr">0123 4567 8901</bdi>')
+        ->toContain('<bdi dir="ltr">PK36 SCBL 0000 0011 2345 6702</bdi>')
+        ->toContain('<bdi dir="ltr">'.$request->fresh()->reference_code.'</bdi>')
+        // Words (the bank, the account title) keep the page's direction.
+        ->not->toContain('<bdi dir="ltr">EXAMPLE PRIVATE LIMITED</bdi>');
+});

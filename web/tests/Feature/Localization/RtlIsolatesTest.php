@@ -133,8 +133,9 @@ it('uses the app\'s locale when the one given is empty, as Laravel does', functi
 
     expect(__('Hi :name', ['name' => 'Ali'], ''))->toBe('Hi '.FSI.'Ali'.PDI)
         ->and(trans_choice(':count recording|:count recordings', 2, [], ''))->toBe(FSI.'2'.PDI.' ریکارڈنگز')
-        // A line Urdu has no plural for still fills in Urdu's isolates (not the English fallback's).
-        ->and(trans_choice(':count file|:count files', 2))->toBe(FSI.'2'.PDI.' files');
+        // A line Urdu has no plural for (made up: every line the console says has one) still fills in Urdu's isolates
+        // (not the English fallback's).
+        ->and(trans_choice(':count widget|:count widgets', 2))->toBe(FSI.'2'.PDI.' widgets');
 });
 
 it('is the translator the validator uses', function () {

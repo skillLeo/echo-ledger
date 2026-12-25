@@ -39,13 +39,16 @@ final class LiveTokenAnswers
     /** A monthly limit: the server's, the person's plan minutes, the Live Translate or the practice budget. */
     public const MONTHLY = 'monthly';
 
+    /** `403 feature_not_in_plan`: the person's plan has no live captions or dictation on the server's engines (Free, 2.0.0-ch). */
+    public const PLAN = 'plan';
+
     /** `429 streaming_busy`: many new sessions this minute; the app asks again by itself. */
     public const BUSY = 'busy';
 
     public const OTHER = 'other';
 
     /** Every outcome, in the order the panel lists them. */
-    public const OUTCOMES = [self::GRANTED, self::REPORTS_ALL, self::HOURLY, self::OPEN, self::MONTHLY, self::BUSY, self::OTHER];
+    public const OUTCOMES = [self::GRANTED, self::REPORTS_ALL, self::HOURLY, self::OPEN, self::MONTHLY, self::PLAN, self::BUSY, self::OTHER];
 
     /** Codes of a monthly limit (old apps get budget_exceeded, v1.6 and later limit_reached; a practice budget_exhausted). */
     private const MONTHLY_CODES = ['budget_exceeded', 'limit_reached', 'budget_exhausted'];
@@ -105,6 +108,7 @@ final class LiveTokenAnswers
 
         return match (true) {
             in_array($code, self::MONTHLY_CODES, true) => self::MONTHLY,
+            $code === 'feature_not_in_plan' => self::PLAN,
             $code === 'streaming_busy' => self::BUSY,
             $code === 'live_sessions_open' => self::OPEN,
             default => self::OTHER,

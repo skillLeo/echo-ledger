@@ -163,5 +163,7 @@ above): put the five `APPLE_*` secrets in place and the next build is signed and
 - Mac: `codesign --verify --deep --strict --verbose=2 EchoLedger.app`, `spctl --assess --type execute --verbose=4
   EchoLedger.app` ("source=Notarized Developer ID"), `xcrun stapler validate EchoLedger.app`; a download opened on
   another Mac starts without the warning.
-- Updates: the `.sig` next to each package goes to `echoledger:publish-release --signature=<file.sig>`; an installed
-  app finds the update under Settings → About → Check for updates.
+- Updates: the `.sig` next to each package goes to `echoledger:publish-release --signature=<file.sig>`, which refuses
+  a signature made with another key, for another file or another version (the same checks as
+  `desktop/scripts/check-updater-signature.mjs`); an installed app finds the update under Settings → About → Check for
+  updates.
