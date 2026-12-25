@@ -1,6 +1,6 @@
 package com.echoledger.mobile.madad.sound
 
-/** The relay's ear (services/madad-phone/src/ear.rs), only in a library made for tests: what arrived, cut out as it does. */
+/** The relay's ear (services/madad-phone/src/heard.rs), only in a library made for tests: what arrived, cut out as it does. */
 internal object SoundEar {
     @JvmStatic
     external fun create(): Long
