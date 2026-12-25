@@ -309,16 +309,19 @@ it('refuses PDFs with a code when the server has no qpdf, and says so in the hea
     expect(Artisan::output())->toContain('PDF reader (qpdf): not found');
 });
 
-it('refuses a photo over 24 MP from its header', function () {
+it('takes the photo a phone makes today, and refuses one over 25 MP from its header', function () {
+    Queue::fake();
     fakePrepAi();
     [$api, $id] = safePrep($this);
     $image = imagecreatetruecolor(10, 10);
     ob_start();
     imagepng($image);
     $bytes = (string) ob_get_clean();
+    $send = fn (int $width, int $height) => $api->post("/api/assist/preps/{$id}/items/file", ['section' => 'cv', 'file' => UploadedFile::fake()->createWithContent('p.png', substr($bytes, 0, 16).pack('NN', $width, $height).substr($bytes, 24))], ['Accept' => 'application/json']);
 
-    $api->post("/api/assist/preps/{$id}/items/file", ['section' => 'cv', 'file' => UploadedFile::fake()->createWithContent('p.png', substr($bytes, 0, 16).pack('NN', 5000, 5000).substr($bytes, 24))], ['Accept' => 'application/json'])
-        ->assertStatus(422)->assertJsonPath('code', 'photo_too_large')->assertJsonPath('value', 24_000_000);
+    // An iPhone's usual photo ("24 MP") has 24,470,208 pixels.
+    $send(4284, 5712)->assertCreated()->assertJsonPath('status', 'reading');
+    $send(5001, 5000)->assertStatus(422)->assertJsonPath('code', 'photo_too_large')->assertJsonPath('value', 25_000_000);
 });
 
 it('runs a Get ready\'s job only for its own build: a timed-out build\'s job does nothing', function () {
