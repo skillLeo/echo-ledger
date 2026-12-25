@@ -581,6 +581,8 @@
     "تسعةماية": 900,
     "تسعةميت": 900,
     "مئتي": 200,
+    "مئتا": 200,
+    "مائتا": 200,
     "مائتي": 200,
     "ميتي": 200
    },
@@ -2606,7 +2608,6 @@
     "one second",
     "one moment",
     "one sec",
-    "no one",
     "one more thing",
     "one thing",
     "one by one",
@@ -5585,6 +5586,47 @@
     "الساعه"
    ]
   },
+  "no_hour": {
+   "about": "'the euro is at 4.10' is a rate: with one of these in front, and none of time_near between, a number behind 'at' is no hour",
+   "words": [
+    "euro",
+    "euros",
+    "dollar",
+    "dollars",
+    "dirham",
+    "dirhams",
+    "riyal",
+    "riyals",
+    "rupee",
+    "rupees",
+    "pound",
+    "rate",
+    "rates",
+    "interest",
+    "price",
+    "prices",
+    "priced",
+    "stock",
+    "stocks",
+    "share",
+    "shares",
+    "gold",
+    "silver",
+    "oil",
+    "index",
+    "trading",
+    "traded",
+    "inflation",
+    "yield",
+    "margin",
+    "average",
+    "rating",
+    "score",
+    "commission",
+    "discount",
+    "percentage"
+   ]
+  },
   "saturday_or_week": {
    "about": "ہفتہ is Saturday and a week: with one of `then` behind it, and none of `not_after` before it, it is Saturday (the week stays as its second meaning)",
    "words": [
@@ -5971,7 +6013,10 @@
     "مانك",
     "مانكم",
     "مانهم",
-    "مانها"
+    "مانها",
+    "محد",
+    "محدش",
+    "ماحدش"
    ],
    "ur": [
     "نہیں",
@@ -6098,7 +6143,6 @@
     "ما دامت",
     "لا بد",
     "لا سيما",
-    "ما عدا",
     "ما إذا",
     "وين ما",
     "متى ما",
@@ -6111,7 +6155,8 @@
     "لغاية ما",
     "نوعا ما",
     "حد ما",
-    "قد ما"
+    "قد ما",
+    "ماجي"
    ],
    "ur": [
     "ہے نہ",
@@ -6146,9 +6191,93 @@
     "mat lab"
    ],
    "en": [
-    "no one",
     "no. 1"
    ]
+  },
+  "nobody": {
+   "about": "two words that are one 'not'. Those of `first` only where a part of the line begins: درهم ولا ريال is 'a dirham or a riyal'",
+   "words": {
+    "en": [
+     "no one"
+    ]
+   },
+   "first": {
+    "ar": [
+     "ولا ريال",
+     "ولا درهم",
+     "ولا دينار",
+     "ولا فلس",
+     "ولا واحد",
+     "ولا شي",
+     "ولا شيء",
+     "ولا مرة",
+     "ولا أحد",
+     "ولا حد"
+    ]
+   }
+  },
+  "except": {
+   "about": "words that take one thing out. Lost in one ear or in the translation, the line says the opposite, so they are a 'not'. Not behind another 'not' (ما عندي إلا ألف is 'only'), and not as the first word of a line (إلا وين أنت, 'by the way'). `soft`: the other language may say it without one, کے علاوہ is 'besides' too. `skip`: these are none. `but`: the other language says it with one of these, 'every day but Friday'",
+   "but": [
+    "but",
+    "besides",
+    "غير",
+    "سوى",
+    "عدا",
+    "مگر",
+    "magar"
+   ],
+   "words": {
+    "en": [
+     "except",
+     "except for",
+     "unless"
+    ],
+    "ar": [
+     "إلا",
+     "إلا إذا",
+     "ما عدا",
+     "ماعدا",
+     "فيما عدا",
+     "باستثناء"
+    ],
+    "ur": [
+     "سوائے",
+     "ماسوائے",
+     "کے سوا"
+    ],
+    "ur-Latn": [
+     "siwaye",
+     "siwae",
+     "ke siwa"
+    ]
+   },
+   "soft": {
+    "en": [
+     "apart from",
+     "other than",
+     "aside from"
+    ],
+    "ur": [
+     "کے علاوہ"
+    ],
+    "ur-Latn": [
+     "ke ilawa",
+     "ke elawa"
+    ]
+   },
+   "skip": {
+    "ur": [
+     "اس کے علاوہ",
+     "اسکے علاوہ",
+     "ان کے علاوہ"
+    ],
+    "ur-Latn": [
+     "is ke ilawa",
+     "iske ilawa",
+     "us ke ilawa"
+    ]
+   }
   },
   "answer": {
    "yes": [
@@ -6340,6 +6469,94 @@
     "dekhenge",
     "dekhain ge",
     "sochte hain"
+   ]
+  },
+  "answer_short": {
+   "about": "a yes only as a part of the line for itself, or right in front of a 'but': طيب شو السعر asks, تم الدفع is 'it was paid', أي وقت is 'any time'. With a question anywhere in the line it is none",
+   "words": [
+    "إي",
+    "اي",
+    "إيي",
+    "هيه",
+    "هيي",
+    "زين",
+    "خلاص",
+    "طيب",
+    "تم",
+    "حاضر",
+    "ماشي",
+    "بالکل",
+    "ضرور",
+    "جی بالکل",
+    "بے شک",
+    "bilkul",
+    "zaroor",
+    "zaroor ji"
+   ],
+   "question": {
+    "ar": [
+     "كم",
+     "بكم",
+     "شو",
+     "شنو",
+     "وش",
+     "إيش",
+     "ايش",
+     "متى",
+     "وين",
+     "ليش",
+     "كيف",
+     "مين",
+     "منو",
+     "ماذا",
+     "أين"
+    ],
+    "ur": [
+     "کتنا",
+     "کتنے",
+     "کتنی",
+     "کب",
+     "کہاں",
+     "کیوں",
+     "کون",
+     "کیا",
+     "کیسے"
+    ],
+    "ur-Latn": [
+     "kitna",
+     "kitne",
+     "kitni",
+     "kab",
+     "kahan",
+     "kyun",
+     "kaun",
+     "kya",
+     "kaise"
+    ],
+    "en": [
+     "how",
+     "what",
+     "when",
+     "where",
+     "why",
+     "who",
+     "which"
+    ]
+   },
+   "with": [
+    "والله",
+    "يا",
+    "أخوي",
+    "اخوي",
+    "حبيبي",
+    "طال",
+    "عمرك",
+    "إن",
+    "جی",
+    "بھائی",
+    "ji",
+    "bhai",
+    "bhai jan"
    ]
   },
   "reply_no": {
@@ -7592,7 +7809,8 @@
      "بلاش",
      "زائد الضريبة",
      "زايد الضريبة",
-     "قبل الضريبة"
+     "قبل الضريبة",
+     "ماجي"
     ],
     "ur": [
      "غلط",
@@ -7608,7 +7826,8 @@
      "ٹیکس کے علاوہ",
      "پلس ٹیکس",
      "ٹیکس الگ",
-     "انکار"
+     "انکار",
+     "ورنہ"
     ],
     "ur-Latn": [
      "ghalat",
@@ -7620,7 +7839,8 @@
      "cancel",
      "inkar",
      "plus tax",
-     "tax alag"
+     "tax alag",
+     "warna"
     ],
     "en": [
      "wrong",
@@ -7778,7 +7998,7 @@
    ]
   },
   "answer_but": {
-   "about": "'yes, but' is not yet",
+   "about": "'yes, but' is not yet, and so is a yes with a condition. Those of `next` only right behind the yes or where a part of the line begins: میز پر is 'on the table'",
    "words": [
     "but",
     "if",
@@ -7798,6 +8018,35 @@
     "lekin",
     "magar",
     "agar",
+    "except",
+    "as long as",
+    "provided",
+    "providing",
+    "subject to",
+    "on condition",
+    "however",
+    "although",
+    "إلا",
+    "ما عدا",
+    "ماعدا",
+    "باستثناء",
+    "غير إن",
+    "غير أن",
+    "على شرط",
+    "سوائے",
+    "ماسوائے",
+    "کے علاوہ",
+    "جب تک",
+    "siwaye",
+    "siwae",
+    "ke ilawa",
+    "ke elawa",
+    "jab tak",
+    "basharte",
+    "basharte ke"
+   ],
+   "next": [
+    "پر",
     "par"
    ]
   },
