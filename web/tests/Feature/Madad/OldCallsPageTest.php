@@ -9,6 +9,7 @@ use App\Models\ClientFactSource;
 use App\Services\CredentialVault;
 use App\Services\Madad\Reading\FactModel;
 use App\Services\SettingsRepository;
+use App\Services\Workspaces\CurrentWorkspace;
 use App\Services\Workspaces\Workspaces;
 use Filament\Facades\Filament;
 use Illuminate\Support\Facades\Queue;
@@ -98,7 +99,13 @@ it('asks which voice is theirs with what each one said, and takes the answer', f
     $page->call('read', 1, 0.2);
     readJobRun();
     expect(oldPageWords($page->call('$refresh')->html()))->toContain('With your answer it is read once more, for $0.20.');
-    $page->call('voice', $read['session']->id, null, 0);
+    // Whoever opens the page later sees the question alone, without an empty part above it; and its buttons say what they do in
+    // words a browser understands.
+    $later = html_entity_decode(Livewire::test(OldCalls::class, ['clientId' => $this->w['client']->id])->html(), ENT_QUOTES);
+    preg_match_all('/wire:click="([^"]+)"/', $later, $presses);
+    $id = $read['session']->id;
+    expect(substr_count($later, '<section'))->toBe(1)->and($presses[1])->toBe(["voice('$id', 'A', 0.2)", "voice('$id', 'B', 0.2)", "voice('$id', null, 0)"]);
+    $page->call('voice', $id, null, 0);
     expect(oldPageWords($page->html()))->not->toContain('Which one is you?')->and($this->model->asked)->toBe(2);
 });
 
@@ -139,8 +146,12 @@ it('is there for nobody else, and never while Madad is shut', function (Closure 
     'put away' => [fn (array $w) => $w['client']->forceFill(['archived_at' => now()])->save()],
     'somebody else' => [fn () => test()->actingAs(Fx::user(), 'web')],
     'a teammate' => [function (array $w): void {
+        // In the very same workspace, so only the question whose file it is keeps them out.
         $mate = Fx::user();
-        app(Workspaces::class)->addMember($w['client']->workspace()->firstOrFail(), $mate, WorkspaceRole::Admin);
-        test()->actingAs($mate, 'web');
+        $team = $w['client']->workspace()->firstOrFail();
+        app(Workspaces::class)->addMember($team, $mate, WorkspaceRole::Admin);
+        app(Workspaces::class)->switchTo($mate, $team);
+        test()->actingAs($mate->refresh(), 'web');
+        expect(CurrentWorkspace::id())->toBe($team->id);
     }],
 ]);

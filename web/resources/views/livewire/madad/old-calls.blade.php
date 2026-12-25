@@ -10,7 +10,8 @@
     $sum = fn (float $usd): string => '$'.number_format($usd, 2);
     $dir = fn (string $words): string => TranscriptExporter::isRtl($words) ? 'rtl' : 'ltr';
     $calls = fn (int $count): string => trans_choice(':count call|:count calls', $count, ['count' => number_format($count)]);
-    $isOpen = $price['calls'] > 0 || $asked || $failed !== [] || $questions !== [] || $notice !== null || $followed;
+    $hasNews = $price['calls'] > 0 || $asked || $failed !== [] || $notice !== null || $followed;
+    $isOpen = $hasNews || $questions !== [];
     $zone = app(\App\Services\SettingsRepository::class)->consoleTimezone();
 @endphp
 <div @if ($waiting > 0) wire:poll.visible.5s @endif>
@@ -49,6 +50,7 @@
         }
     </style>
     <div class="el-old" data-old-calls>
+        @if ($hasNews)
         <section aria-label="{{ __('Earlier calls') }}">
             @if ($asked)
                 <div class="el-old-line">
@@ -109,6 +111,7 @@
                 <p class="el-old-told" role="alert"><x-filament::icon icon="heroicon-o-exclamation-triangle" aria-hidden="true" /><span>{{ $notice }}</span></p>
             @endif
         </section>
+        @endif
 
         @foreach ($questions as $question)
             <section wire:key="who-{{ $question['recording_id'] }}" aria-labelledby="who-{{ $question['recording_id'] }}" data-old-question>
@@ -132,7 +135,7 @@
                             ? __('Until you say so, nothing in this call counts as agreed. With your answer it is read once more, for :price.', ['price' => $sum($question['usd'])])
                             : __('Until you say so, nothing in this call counts as agreed.') }}
                     </p>
-                    <x-filament::button color="gray" wire:click="voice(@js($question['recording_id']), null, 0)" wire:loading.attr="disabled">{{ __('Not sure') }}</x-filament::button>
+                    <x-filament::button color="gray" wire:click="voice('{{ $question['recording_id'] }}', null, 0)" wire:loading.attr="disabled">{{ __('Not sure') }}</x-filament::button>
                 </div>
             </section>
         @endforeach

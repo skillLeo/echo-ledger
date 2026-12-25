@@ -11,8 +11,10 @@ use App\Models\UsageLedgerEntry;
 use App\Services\CredentialVault;
 use App\Services\InterfaceFlags;
 use App\Services\Madad\OldCalls;
+use App\Services\Madad\Reading\CallReader;
 use App\Services\Madad\Reading\FactModel;
 use App\Services\Madad\Reading\NotRead;
+use App\Services\Madad\Reading\ReadForFacts;
 use App\Services\SettingsRepository;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
@@ -315,6 +317,25 @@ it('takes nothing for agreed before the answer, and says what reading it once mo
     oldCallsAsk($w, '/voice', ['recording_id' => $id, 'voice' => 'A', 'usd' => 0.2], Fx::device($w['user']))->assertOk();
     readJobRun();
     expect($this->model->asked)->toBe(2)->and(ClientFact::query()->where('status', 'accepted')->sole()->said_by)->toBe('me');
+});
+
+it('lets a long call that is read in part go on after a stop, and begins it anew only for its price', function () {
+    $w = oldCallsFile(1, [...oldCallsTwoVoices(), ...array_fill(0, CallReader::PART, ['B', 'Good.'])]);
+    $id = $w['calls'][0]['session']->id;
+    oldCallsAsk($w, '/read', ['calls' => 1, 'usd' => 0.2])->assertStatus(202);
+    $this->model->during = fn () => app(SettingsRepository::class)->set('client_ai.monthly_usd', 0.0);
+    readJobRun();
+    expect(readJobSource($w['calls'][0])->only(['state', 'reason', 'parts']))->toBe(['state' => 'waiting', 'reason' => 'money', 'parts' => 1]);
+
+    // Its first part is paid: the rest of it is read too, or that money would be lost.
+    oldCallsAsk($w, '/stop', [])->assertJson(['data' => ['waiting' => 1, 'asked' => false]]);
+    app(SettingsRepository::class)->set('client_ai.monthly_usd', 5);
+    oldCallsAsk($w, '/voice', ['recording_id' => $id, 'voice' => 'A'])->assertConflict()->assertJson(['code' => 'price_changed']);
+    $this->model->during = null;
+    $this->travel(1)->hours();
+    app(ReadForFacts::class)->nightly();
+    readJobRun();
+    expect($this->model->lines)->toBe([CallReader::PART, CallReader::COMMON + 4])->and(readJobSource($w['calls'][0])->only(['state', 'reason']))->toBe(['state' => 'read', 'reason' => 'who']);
 });
 
 it('takes "Not sure" for an answer: nobody said yes, nothing is paid, and it is not asked again', function () {
