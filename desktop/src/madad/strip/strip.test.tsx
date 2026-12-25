@@ -204,12 +204,22 @@ describe("What did I miss?", () => {
   });
 });
 
+it("opens what was missed from one line, each point with who said it and when", () => {
+  const missed = sample("say.text-missed") as Say;
+  draw({ as: "row", call: { state, say: missed }, lineStart: (id) => (id === "them-236" ? 521_000 : undefined) });
+  const button = screen.getByRole("button", { name: word("phone.missed", "en") });
+  expect(document.querySelector(".mdc-point")).toBeNull();
+  fireEvent.click(button);
+  expect(document.querySelector(".mds-over .mdc-point:last-child")!.textContent).toMatch(/James\u2069? said · .*8:41/);
+});
+
 it("shows what was missed, each point with who said it and when, and tells it to a screen reader", () => {
   const missed = sample("say.text-missed") as Say & { points: { line_id: string; text: string }[] };
   draw({ call: { state, say: missed }, lineStart: (id) => (id === "them-236" ? 521_000 : undefined) });
   expect([...document.querySelectorAll(".mdc-point-says")].map((el) => el.textContent)).toEqual(missed.points.map((point) => point.text));
   expect(document.querySelector(".mdc-point:last-child")!.textContent).toMatch(/James\u2069? said · .*8:41/);
-  expect(screen.getAllByRole("status").map((el) => el.textContent)).toContain(missed.points.map((point) => point.text).join(" "));
+  const plain = (text: string | null) => (text ?? "").replace(/[\u2066-\u2069]/g, "");
+  expect(screen.getAllByRole("status").map((el) => plain(el.textContent))).toContain(missed.points.map(({ line_id, text }) => `${line_id.startsWith("me-") ? "You" : "James"} said: ${text}`).join(" "));
   // Nothing in it is to be said aloud, so there is nothing to copy and no other way to say it.
   expect(document.querySelector(".mds-place--say button")).toBeNull();
 });
