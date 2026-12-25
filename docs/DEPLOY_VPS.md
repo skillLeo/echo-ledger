@@ -276,6 +276,11 @@ stdout_logfile=/var/log/echoledger-madad-reading.log
 Start them with `supervisorctl reread && supervisorctl update`. Every deploy ends with `php artisan queue:restart`,
 so the workers pick up the new code.
 
+**Keep the website away for less than a minute.** The relay asks the website every 15 seconds which engines and switches
+are on. When no answer has come for 60 seconds, it closes the engines and asks no more questions in every running call,
+until the website answers again. `php artisan down` during a slow migration does that too, so run such a deploy when
+nobody is on a call.
+
 Since v1.8.1, after that restart, wait until the old workers have finished their jobs (`supervisorctl status` shows
 them restarted), then run `php artisan echoledger:plain-failure-notifications` once more. It rewrites any
 "Transcription failed" notification an old worker posted during the deploy into plain words; it is safe to run
