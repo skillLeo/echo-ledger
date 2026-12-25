@@ -153,6 +153,7 @@ export function FrameView(props: FrameViewProps) {
   const panelId = useId();
   const popId = useId();
   useQuietTips(box);
+  const keyboardStays = useKeyboardStays(box, moment);
   const w = (key: WordKey, fill?: Record<string, string>) => word(key, lang, fill);
   const tabs = TABS.filter((t) => props.tabs?.includes(t.tab) ?? true);
   const shows = tabs.find((t) => t.tab === tab) ?? tabs[0];
@@ -191,6 +192,7 @@ export function FrameView(props: FrameViewProps) {
   );
   return (
     <div ref={box} className="mdw mdf" onClickCapture={notePress} {...menuProps(lang)} data-moment={moment} data-keeps={props.keepsNothing ? "nothing" : undefined} data-edge={PRIVACY[props.privacy].tone} data-stacked={stacked || undefined} data-side={size.side ?? undefined} data-strip={size.strip} data-tight={size.tight} data-panel={size.panel}>
+      {keyboardStays}
       {size.side ? <SideTopBar {...shared} words={size.side === "words"} /> : (
         <TopBar {...shared} stacked={stacked} wide={wide} panelButton={beside || !hasPanel ? null : (
           <span ref={panelButton}>
@@ -200,9 +202,10 @@ export function FrameView(props: FrameViewProps) {
       )}
       <div className="mdf-page">
         <div className="mdf-main">
-          <Middle before={moment === "before"} notice={props.catchingUp && <p className="mdf-notice" role="status">{w(props.keepsNothing ? "readOnly.back" : "window.crashed")}</p>}>
+          <main className="mdf-middle" tabIndex={-1}>
             {typeof children === "function" ? children(size, () => setOpen("file")) : children}
-          </Middle>
+            {props.catchingUp && <p className="mdf-notice" role="status">{w(props.keepsNothing ? "readOnly.back" : "window.crashed")}</p>}
+          </main>
           {(stripOpen || !size.side) && !waits && (
             <section className="mdf-strip" aria-label={assistant}>
               {!size.side && (
@@ -231,25 +234,27 @@ export function FrameView(props: FrameViewProps) {
   );
 }
 
-/** The page before a call goes with the first moment of it, maybe while somebody still writes in it. The keyboard then stands at the lines
- *  of the other side, where the call can be read, and not nowhere. */
-function Middle({ before, notice, children }: { before: boolean; notice: ReactNode; children: ReactNode }) {
-  const box = useRef<HTMLElement>(null);
+/** Before a call, in it and after it stand other pages and other buttons, and the pressed button goes with its page. Whoever had the
+ *  keyboard in the window then stands at the lines of the other side, or at the page itself, and not nowhere. */
+function useKeyboardStays(box: RefObject<HTMLElement | null>, moment: Moment) {
+  const page = moment === "before" || moment === "after" ? moment : "call";
   const left = useRef(false);
-  // When the whole window goes, its box has gone before this page.
-  const onLeft = useCallback(() => { left.current = box.current?.contains(document.activeElement) ?? false; }, []);
+  const onLeft = useCallback(() => { left.current = box.current?.contains(document.activeElement) ?? false; }, [box]);
   useLayoutEffect(() => {
     if (!left.current) return;
     left.current = false;
-    const lines = [...box.current!.querySelectorAll<HTMLElement>('[role="region"][tabindex="0"]')];
-    (lines[lines.length - 1] ?? box.current!).focus({ preventScroll: true });
-  }, [before]);
-  return <main ref={box} className="mdf-middle" tabIndex={-1}><Leaves key={String(before)} onLeft={onLeft}>{children}</Leaves>{notice}</main>;
+    if (document.activeElement !== document.body) return;
+    const middle = box.current!.querySelector<HTMLElement>(".mdf-middle")!;
+    const lines = [...middle.querySelectorAll<HTMLElement>('[role="region"][tabindex="0"]')];
+    (lines[lines.length - 1] ?? middle).focus({ preventScroll: true });
+  }, [box, page]);
+  // The first child of the window: it goes before anything else of the old page does.
+  return <Leaves key={page} onLeft={onLeft} />;
 }
 
-function Leaves({ onLeft, children }: { onLeft: () => void; children: ReactNode }) {
+function Leaves({ onLeft }: { onLeft: () => void }) {
   useLayoutEffect(() => onLeft, [onLeft]);
-  return children;
+  return null;
 }
 
 /** The button that a proof was opened from, and the keyboard's way back to it when the proof closes. When the button has left with its
