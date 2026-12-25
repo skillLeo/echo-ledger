@@ -263,6 +263,9 @@ it('answers a small file that wants much memory, and takes little itself', funct
     'a column told again and again' => [fn () => workbookFile(pricesSheet('', '<cols>'.str_repeat('<col min="1" max="16384" hidden="1"/>', 20_000).'</cols>')), [PopplerTool::BROKEN]],
     'columns without a place' => [fn () => workbookFile(pricesSheet('', '<cols>'.str_repeat('<col hidden="1"/>', 20_000).'</cols>')), [PopplerTool::BROKEN]],
     'very many joined cells' => [fn () => workbookFile(pricesSheet('', after: '<mergeCells>'.str_repeat('<mergeCell ref="A1:B2"/>', 100_001).'</mergeCells>')), [SheetText::TOO_LARGE]],
+    'a joined cell of very many places' => [fn () => workbookFile(pricesSheet('', after: '<mergeCells><mergeCell ref="A1'.str_repeat(':', 4 << 20).'"/></mergeCells>')), [PopplerTool::BROKEN]],
+    'a link with a very long way' => [fn () => workbookFile(pricesSheet(''), parts: ['xl/_rels/workbook.xml.rels' => '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="s1" Type="x/worksheet" Target="'.str_repeat('a/', 2 << 20).'"/></Relationships>']), [PopplerTool::BROKEN]],
+    'a very long number format' => [fn () => workbookFile(pricesSheet(''), '<numFmts><numFmt numFmtId="170" formatCode="'.str_repeat('0', 4 << 20).'"/></numFmts>'), [PopplerTool::BROKEN]],
     'words inside words inside words' => [fn () => workbookFile(pricesSheet('<row r="1"><c r="A1" t="inlineStr">'.str_repeat('<is><t>', 60).str_repeat('A', 4 << 20).str_repeat('</t></is>', 60).'</c></row>')), [PopplerTool::BROKEN]],
     'shared words inside each other' => [fn () => workbookFile(pricesSheet(''), '', [str_repeat('<r><t>', 60).str_repeat('A', 4 << 20).str_repeat('</t></r>', 60)]), [PopplerTool::BROKEN]],
     'an element inside a number' => [fn () => workbookFile(pricesSheet('<row r="1"><c r="A1"><v>50<v>00</v></v></c></row>')), [PopplerTool::BROKEN]],
@@ -286,6 +289,21 @@ it('confirms no number a person does not see for its row or its column', functio
     'as narrow, but joined with the next one' => ['<cols><col min="2" max="2" width="5"/></cols>', '', false, true, '<mergeCells><mergeCell ref="B4:C4"/></mergeCells>'],
 ]);
 
+it('counts a column in the letters of the file\'s own normal style', function (string $fonts, string $styles, bool $confirms) {
+    $file = SheetText::read(workbookFile(
+        pricesSheet('<row r="1">'.cellXml('A1', 5000, 1).'</row>', '<cols><col min="1" max="1" width="7"/></cols>'),
+        "<fonts>{$fonts}</fonts><cellStyleXfs><xf fontId=\"0\"/><xf fontId=\"1\"/></cellStyleXfs><cellXfs><xf/><xf fontId=\"2\"/></cellXfs>{$styles}",
+    ));
+    expect($file->state)->toBe(PopplerTool::OK)->and($file->cell('Prices!A1')->confirms(5000))->toBe($confirms);
+})->with([
+    'the first font is the normal one' => ['<font><sz val="11"/></font><font><sz val="4"/></font><font><sz val="11"/></font>', '<cellStyles><cellStyle xfId="0" builtinId="0"/></cellStyles>', true],
+    'the first font is large, the normal one small' => ['<font><sz val="40"/></font><font><sz val="4"/></font><font><sz val="11"/></font>', '<cellStyles><cellStyle xfId="1" builtinId="0"/></cellStyles>', false],
+    'nobody says which one is normal' => ['<font><sz val="40"/></font><font><sz val="4"/></font><font><sz val="11"/></font>', '', false],
+    'two say so' => ['<font><sz val="40"/></font><font><sz val="4"/></font><font><sz val="11"/></font>', '<cellStyles><cellStyle xfId="0" builtinId="0"/><cellStyle xfId="1" builtinId="0"/></cellStyles>', false],
+    'one font for all, and nobody says so' => ['<font><sz val="11"/></font><font><sz val="11"/></font><font><sz val="11"/></font>', '', true],
+    'letters without an end' => ['<font><sz val="1e999"/></font><font><sz val="11"/></font><font><sz val="1e999"/></font>', '<cellStyles><cellStyle xfId="0" builtinId="0"/></cellStyles>', false],
+]);
+
 it('takes nothing for sure that a sheet says in two ways', function (string $before, string $after, bool $confirms) {
     $two = fn (string $in): string => $in === '' ? '' : '<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice Requires="r">'.$in.'</mc:Choice></mc:AlternateContent>';
     $file = SheetText::read(workbookFile([...pricesSheet('<row r="1">'.cellXml('B1', 7).'</row>', $two($before), $after), 'Other' => '<sheetData><row>'.cellXml('A1', 8).'</row></sheetData>']));
@@ -293,6 +311,10 @@ it('takes nothing for sure that a sheet says in two ways', function (string $bef
 })->with([
     'nothing' => ['', '', true],
     'a hidden column' => ['<cols><col min="2" max="2" width="9" hidden="1"/></cols>', '', false],
+    'a rule for colours' => ['', '<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Fallback><conditionalFormatting sqref="B1"/></mc:Fallback></mc:AlternateContent>', false],
+    'something this class does not know' => ['<somethingNew/>', '', false],
+    'a cell in an addition' => ['', '<extLst><ext xmlns:n="urn:new"><n:more><c r="B1"><f>1</f></c></n:more></ext></extLst>', false],
+    'a cell beside the look of a newer rule' => ['', '<extLst><ext xmlns:n="urn:new"><n:more><n:dxf><font/></n:dxf><c r="B1"/></n:more></ext></extLst>', false],
     'a button, as many files have' => ['<controls><control shapeId="1" r:id="x"/></controls>', '', true],
     'a newer rule with its own font' => ['', '<extLst><ext xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"><x14:cfRule><x14:dxf><font><color rgb="FFFFFFFF"/></font></x14:dxf></x14:cfRule></ext></extLst>', true],
 ]);

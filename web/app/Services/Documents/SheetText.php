@@ -60,6 +60,14 @@ final class SheetText
     /** Smaller letters (in points) are not for a person to read; a difference in red, green or blue (of 255) that an eye sees. */
     private const TINY = 3.0;
 
+    /** Excel's largest letters, and the size of letters that nobody gave one. */
+    private const HUGE = 409.0;
+
+    private const SIZE = 11.0;
+
+    /** The longest name of a part and the longest number format; Excel's own ones are shorter. */
+    private const NAME_BYTES = 1024;
+
     private const CONTRAST = 20;
 
     /** A column narrower than this (in signs) shows nothing; what a column has when nobody says it, and its margin. */
@@ -77,9 +85,14 @@ final class SheetText
 
     /** The elements this class takes something from; found where it does not look, they make a part one with two ways. */
     private const READ = [
-        'workbookPr', 'calcPr', 'sheets', 'sheet', 'numFmts', 'fonts', 'fills', 'cellXfs', 'si', 't', 'clrScheme',
-        'sheetView', 'sheetFormatPr', 'cols', 'col', 'sheetData', 'row', 'c', 'v', 'is', 'mergeCells', 'mergeCell',
+        'workbookPr', 'calcPr', 'sheets', 'sheet', 'Relationship', 'si', 'r', 't', 'rPr', 'color', 'sz', 'clrScheme', 'srgbClr', 'sysClr',
+        'numFmts', 'numFmt', 'fonts', 'font', 'fills', 'fill', 'patternFill', 'fgColor', 'gradientFill', 'colors', 'indexedColors', 'rgbColor',
+        'cellXfs', 'cellStyleXfs', 'xf', 'cellStyles', 'cellStyle', 'sheetView', 'sheetFormatPr', 'cols', 'col', 'sheetData', 'row', 'c', 'f', 'v', 'is',
+        'mergeCells', 'mergeCell', 'conditionalFormatting', 'tableParts',
     ];
+
+    /** What Excel itself writes in two ways, and what changes no cell: buttons and things from other programs. */
+    private const BESIDE = ['controls', 'control', 'controlPr', 'oleObjects', 'oleObject', 'objectPr', 'anchor', 'drawing', 'legacyDrawing', 'picture'];
 
     /** The colours of a theme are drawings' own. */
     private const DRAWN = ['http://schemas.openxmlformats.org/drawingml/2006/main', 'http://purl.oclc.org/ooxml/drawingml/main'];
@@ -335,11 +348,25 @@ final class SheetText
         if ($xml->isEmptyElement) {
             return;
         }
+        $either = $xml->localName === 'AlternateContent';
+        $look = null;
         for ($n = 1; $xml->read() && $xml->depth > $depth; $n++) {
             if ($n % 500 === 0) {
                 $this->inLimits();
             }
-            $this->twoWays = $this->twoWays || ($xml->nodeType === XMLReader::ELEMENT && in_array($xml->localName, self::READ, true) && in_array($xml->namespaceURI, $own, true));
+            if ($xml->nodeType !== XMLReader::ELEMENT) {
+                continue;
+            }
+            $either = $either || $xml->localName === 'AlternateContent';
+            $look = $look !== null && $xml->depth > $look ? $look : null;
+            if (! in_array($xml->namespaceURI, $own, true)) {
+                // The look a newer rule gives (its font, its fill) is no cell's own.
+                $look ??= $xml->localName === 'dxf' ? $xml->depth : null;
+            } elseif ($either ? ! in_array($xml->localName, self::BESIDE, true) : $look === null && in_array($xml->localName, self::READ, true)) {
+                $this->twoWays = true;
+            } else {
+                $look ??= $xml->localName === 'dxf' ? $xml->depth : null;
+            }
         }
     }
 
@@ -379,6 +406,9 @@ final class SheetText
                 continue;
             }
             $target = (string) $xml->getAttribute('Target');
+            if (strlen($target) > self::NAME_BYTES) {
+                self::stop(PopplerTool::BROKEN);
+            }
             $steps = [];
             foreach (explode('/', str_starts_with($target, '/') ? $target : $folder.'/'.$target) as $step) {
                 if ($step === '..') {
@@ -486,21 +516,25 @@ final class SheetText
      */
     private function styles(string $name): array
     {
-        $codes = $fonts = $fills = $cells = $own = [];
+        $codes = $fonts = $fills = $cells = $own = $bases = $normals = [];
         $solid = false;
         $in = '';
         foreach ($this->elements($this->part($name)) as $parent => $xml) {
             $is = $parent.'/'.$xml->localName;
             $in = $parent === 'styleSheet' ? $xml->localName : $in;
             // The part of the rules and the tables (dxfs) has fonts and fills too: they are no cell's.
-            if (! in_array($in, ['numFmts', 'fonts', 'fills', 'cellXfs', 'colors'], true)) {
+            if (! in_array($in, ['numFmts', 'fonts', 'fills', 'cellStyleXfs', 'cellXfs', 'cellStyles', 'colors'], true)) {
                 continue;
             }
-            if (max(count($codes), count($fonts), count($fills), count($cells)) > self::FORMATS || count($own) > self::COLOURS) {
+            if (max(count($codes), count($fonts), count($fills), count($cells), count($bases), count($normals)) > self::FORMATS || count($own) > self::COLOURS) {
                 self::stop(self::TOO_LARGE);
             }
             if ($is === 'numFmts/numFmt') {
-                $codes[(int) $xml->getAttribute('numFmtId')] = (string) $xml->getAttribute('formatCode');
+                $code = (string) $xml->getAttribute('formatCode');
+                if (strlen($code) > self::NAME_BYTES) {
+                    self::stop(PopplerTool::BROKEN);
+                }
+                $codes[(int) $xml->getAttribute('numFmtId')] = $code;
             } elseif ($is === 'fonts/font') {
                 $fonts[] = ['ink' => null, 'size' => null];
             } elseif ($is === 'font/color' && $fonts !== []) {
@@ -519,6 +553,10 @@ final class SheetText
                 $fills[array_key_last($fills)]['known'] = false;
             } elseif ($is === 'cellXfs/xf') {
                 $cells[] = [(int) $xml->getAttribute('numFmtId'), (int) $xml->getAttribute('fontId'), (int) $xml->getAttribute('fillId')];
+            } elseif ($is === 'cellStyleXfs/xf') {
+                $bases[] = (int) $xml->getAttribute('fontId');
+            } elseif ($is === 'cellStyles/cellStyle' && $xml->getAttribute('builtinId') === '0') {
+                $normals[] = (int) $xml->getAttribute('xfId');
             } elseif ($is === 'indexedColors/rgbColor') {
                 $own[] = self::told($xml);
             }
@@ -527,8 +565,11 @@ final class SheetText
             $this->palette[$i] = $this->colour($told, self::BLACK) ?? self::BLACK;
         }
         $styles = [];
-        // A column's width counts the signs of the file's first font.
-        $normal = max(self::TINY, $fonts[0]['size'] ?? 11.0);
+        // A column's width counts the signs of the "Normal" style's font. Not told which one that is: the smallest, so that
+        // a number needs rather too much room than too little.
+        $sizes = array_filter(array_column($fonts, 'size'), fn (?float $size): bool => $size !== null && $size >= 1 && $size <= self::HUGE);
+        $normal = count($normals) === 1 ? ($fonts[$bases[$normals[0]] ?? -1]['size'] ?? null) : null;
+        $normal = in_array($normal, $sizes, true) ? $normal : min([self::SIZE, ...$sizes]);
         foreach ($cells as [$format, $font, $fill]) {
             $font = $fonts[$font] ?? ['ink' => null, 'size' => null];
             $fill = $fills[$fill] ?? ['known' => true, 'told' => null];
@@ -536,8 +577,8 @@ final class SheetText
                 'code' => $codes[$format] ?? SheetFormat::builtIn($format),
                 'ink' => $this->colour($font['ink'], self::BLACK),
                 'paper' => $fill['known'] ? $this->colour($fill['told'], self::WHITE) : null,
-                'tiny' => $font['size'] !== null && $font['size'] < self::TINY,
-                'size' => ($font['size'] ?? $normal) / $normal,
+                'tiny' => $font['size'] !== null && ! ($font['size'] >= self::TINY && $font['size'] <= self::HUGE),
+                'size' => ($font['size'] ?? max(self::SIZE, $normal)) / $normal,
             ];
         }
 
@@ -705,7 +746,11 @@ final class SheetText
                     }
                     break;
                 case 'mergeCells/mergeCell':
-                    $joined[] = (string) $xml->getAttribute('ref');
+                    $ends = explode(':', (string) $xml->getAttribute('ref'), 3);
+                    if (count($ends) > 2) {
+                        self::stop(PopplerTool::BROKEN);
+                    }
+                    $joined[] = [...self::at($ends[0]), ...self::at($ends[1] ?? $ends[0])];
                     if (count($joined) > self::JOINED) {
                         self::stop(self::TOO_LARGE);
                     }
@@ -722,10 +767,8 @@ final class SheetText
             $rows[$r][$c][$rules ? 'exact' : 'hidden'] = ! $rules;
         }
 
-        foreach ($joined as $range) {
+        foreach ($joined as [$top, $left, $bottom, $right]) {
             $this->inLimits();
-            $ends = explode(':', $range);
-            [[$top, $left], [$bottom, $right]] = [self::at($ends[0]), self::at($ends[1] ?? $ends[0])];
             // A joined cell has the width of all its columns.
             if (isset($needs[$top][$left])) {
                 for ([$room, $c] = [-self::MARGIN, $left]; $c <= min($right, self::COLUMNS); $c++) {

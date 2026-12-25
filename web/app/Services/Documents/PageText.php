@@ -359,10 +359,11 @@ final class PageText
                     if (! isset($toLook[$number])) {
                         continue;
                     }
-                    if ($left() <= 0) {
-                        return $out;
-                    }
                     foreach ($toLook[$number] as $piece) {
+                        // Before each one: a piece as large as its page takes a while, and a page can have very many.
+                        if ($left() <= 0) {
+                            return $out;
+                        }
                         if (! self::shows($greys, $picture, $piece, $pages[$number]['width'])) {
                             $out[$number]['pieces'][] = $piece['text'];
                         }
