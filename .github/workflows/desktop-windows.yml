@@ -453,8 +453,9 @@ jobs:
         run: ./desktop/scripts/smoke-windows.ps1 -Exe $env:INSTALLED_EXE -More '--call-window'
 
       # Red when a word needs more than 50 ms from ear 1 to the screen, for 95 of 100. 3000 lines are a call of three hours.
+      # Only EchoLedger Test has the made-up call.
       - name: How long a word needs to the screen, in a new call and after three hours
-        if: contains(github.ref_name, 'madad')
+        if: startsWith(github.ref, 'refs/heads/ci/madad-')
         shell: pwsh
         run: |
           foreach ($lines in 1, 3000) {
