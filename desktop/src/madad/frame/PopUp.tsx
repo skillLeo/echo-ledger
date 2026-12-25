@@ -11,16 +11,21 @@ export function PopUp({ id, label, from, onClose, onLeave = onClose, className, 
   close.current = onClose;
   const leave = useRef(onLeave);
   leave.current = onLeave;
+  /** While it is being built React may take it out and put it back once (strict mode): then the field that had the focus gets it again. */
+  const had = useRef<Element | null>(null);
   // Before the browser takes it out of the page: afterwards nobody knows where the focus was.
   useLayoutEffect(() => {
     const own = box.current;
-    return () => { if (own?.contains(document.activeElement)) from.current?.querySelector<HTMLElement>("button")?.focus(); };
+    return () => {
+      had.current = own?.contains(document.activeElement) ? document.activeElement : null;
+      if (had.current) from.current?.querySelector<HTMLElement>("button")?.focus();
+    };
   }, [from]);
   useEffect(() => {
     const me = {};
     opened.push(me);
     // A field in it that took the focus keeps it.
-    if (!box.current?.contains(document.activeElement)) box.current?.focus();
+    if (!box.current?.contains(document.activeElement)) ((had.current as HTMLElement | null) ?? box.current)?.focus();
     const key = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || opened[opened.length - 1] !== me) return;
       e.preventDefault();

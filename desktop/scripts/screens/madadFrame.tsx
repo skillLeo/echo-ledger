@@ -1,11 +1,11 @@
 // The frame of the call window (flag md_window), for the pictures of MC-03.
 //   madadFrame.html?board=window|small|signs|looks&lang=en|ar|ur&theme=dark|light&platform=macos|windows
-//     window: &moment=before|live|paused|after&privacy=<kind>&layout=split|column|focus&full=1 (strip and panel filled)
+//     window: (window.madadTo(ms) lets the saved call go on) &moment=before|live|paused|after&privacy=<kind>&layout=split|column|focus&full=1 (strip and panel filled)
 //             &letters=22…44 &core=1 (the core's three choices work) &panel=0 (put away)
-//             &page=ready|reading|nobody|no-sound|where|where-none (before) or agreed|reading|said|nothing (after): the pages of MC-08
+//             &page=ready|reading|nobody|no-sound|where|where-none|which|confirm (before) or agreed|reading|said|nothing|kept-nothing (after): the pages of MC-08; &asks=1: a question comes before the call
 //             &story=<ms>: a saved pretend call at that moment, lines and strip; the picture script gives the call (--story)
 //             &level=<level> &say=0 &check=0 (the strip's choices) &actions=0 (its buttons cannot work yet)
-//             &missed=1 (the button "What did I miss?")
+//             &missed=1 (the button "What did I miss?") &again=1 (the button that asks for a line again)
 //             &open=<kind of proof> (it stands open in the side panel) &cannot=headphones|computer|no_sound, with a story
 //             &asked=0|rule (the tab Ask: nothing yet, or an answer that leans on a rule)
 //     small:  the small bar in its three states
@@ -28,6 +28,7 @@ import { PRIVACY } from "../../src/madad/frame/privacy";
 import { word, type WindowLang } from "../../src/madad/words";
 import * as sample from "./madadPagesData";
 import { CallStrip, NO_ACTIONS, stripOpen, type StripActions } from "../../src/madad/strip";
+import { AgainProvider } from "../../src/madad/again";
 import { CaptionBox } from "../../src/madad/captions/CaptionBox";
 import { AskPanel, FilePanel, proofId, ProofPanel, proofTitle, useAround, useOpenProof, type Cannot, type ProofPanelProps } from "../../src/madad/side";
 import * as side from "./madadSideData";
@@ -56,12 +57,12 @@ const MINE = {
   en: { lang: "ar", segments: [{ text: "خمسون بالمئة أولًا مناسب." }] }, ar: { lang: "ar", segments: [{ text: "خمسون بالمئة أولًا مناسب." }] }, ur: { lang: "ur", segments: [{ text: "پہلے پچاس فیصد ٹھیک ہے۔" }] },
 } satisfies Record<WindowLang, PaintedLine["big"]>;
 
-const story = params.has("story") ? readStory((window as unknown as { __story: CallEvent[] }).__story, Number(params.get("story"))) : null;
+const firstStory = params.has("story") ? readStory((window as unknown as { __story: CallEvent[] }).__story, Number(params.get("story"))) : null;
 const nothing = () => {};
 const MOMENTS = { before: "before", live: "live", paused: "paused", after: "after", ended: "after" } as const;
 const ACTIONS: StripActions = params.get("actions") === "0" ? NO_ACTIONS : { onNotImportant: nothing, onPick: nothing, onDay: nothing, onHearAgain: nothing, onHear: nothing, onOpen: nothing, onAnother: nothing, onCopy: nothing, onAsk: nothing, onMissed: nothing };
 /** The other side as the call names it. */
-const other = story?.state.sides.them.name ?? FILE[lang].them;
+const other = firstStory?.state.sides.them.name ?? FILE[lang].them;
 
 const theirs: PaintedLine = { side: "them", uiLang: lang, small: { lang: "en", segments: [{ text: "I can pay 50% first, the rest on delivery." }] }, big: FILE[lang].line };
 const mine: PaintedLine = { side: "me", uiLang: lang, big: MINE[lang], small: { lang: "en", segments: [{ text: "Fifty percent first is fine." }] } };
@@ -88,10 +89,10 @@ function StoryMiddle({ story: { state: { sides }, me }, stacked, choices: { layo
 /** The proof that the address opens: one of each kind, or the newest finished line of the other side. */
 function openedAtFirst(): Proof | null {
   const kind = params.get("open");
-  if (!story || !kind) return null;
+  if (!firstStory || !kind) return null;
   if (kind !== "this_call") return side.PROOFS[kind as keyof typeof side.PROOFS];
-  const ids = story.store.lists.them.ids().filter((id) => story.store.line(id)?.record.state !== "moving");
-  const { id: line_id, start_ms, shown, lang: quote_lang = "en", ...record } = story.store.line(ids[Math.max(0, ids.length - 2)])!.record;
+  const ids = firstStory.store.lists.them.ids().filter((id) => firstStory.store.line(id)?.record.state !== "moving");
+  const { id: line_id, start_ms, shown, lang: quote_lang = "en", ...record } = firstStory.store.line(ids[Math.max(0, ids.length - 2)])!.record;
   return { kind: "this_call", line_id, start_ms, end_ms: "end_ms" in record ? record.end_ms : start_ms, said_by: "them", quote: shown.text, quote_lang };
 }
 
@@ -133,7 +134,14 @@ function PlainMiddle({ choices, onSplit }: MiddleProps) {
   );
 }
 
+/** window.madadTo(ms): the saved call goes on to that moment, in the same window. window.madadAsked: what was asked for again. */
+const hand: Window & { madadTo?: (ms: number) => void; madadAsked?: unknown[] } = window;
+let newest = firstStory;
+const AGAIN = { ask: (...wish: unknown[]) => void (hand.madadAsked ??= []).push(wish), now: () => newest?.at_ms ?? 0 };
+
 function WindowBoard() {
+  const [story, setStory] = useState(firstStory);
+  React.useEffect(() => void (hand.madadTo = (ms) => setStory(newest = newest && newest.to(ms))), []);
   const moment = story ? MOMENTS[story.state.state] : pick<Moment>("moment", ["live", "before", "paused", "after"]);
   const [choices, setChoices] = useState(() => asChoices({ ...NORMAL, layout: pick<Layout>("layout", ["split", "column", "focus"]), letters: Number(params.get("letters")) || null, panel: params.get("panel") !== "0", check: params.get("check") !== "0", say: params.get("say") !== "0" }));
   const [level, setLevel] = useState<Level>(() => (params.has("level") ? pick<Level>("level", ["needed", "captions", "every_line"]) : story?.state.level ?? "needed"));
@@ -148,11 +156,11 @@ function WindowBoard() {
   const [ask, setAsk] = useState("");
   const call = story && { ...story.call, state: { ...story.state, level } };
   const [goal, setGoal] = useState(sample.goal(lang));
-  const [data, setData] = useState<AfterData>(() => sample.after(lang, pick("page", ["agreed", "reading", "said", "nothing"] as const)));
+  const [data, setData] = useState<AfterData>(() => sample.after(lang, pick("page", ["agreed", "reading", "said", "nothing", "kept-nothing"] as const)));
   const [person, setPerson] = useState<string | null>("p0");
   const answer = (id: string, a: LearnedAnswer) => setData({ ...data, learned: data.learned.map((l) => (l.id === id ? { ...l, answer: a.answer === "fix" ? "fixed" : a.answer, text: a.answer === "fix" ? a.text : l.text } : l)) });
   const pageOf = (strip: string) => moment === "before"
-    ? <Before lang={lang} assistant="Madad" data={sample.before(lang, pick("page", ["ready", "reading", "nobody", "no-sound", "where", "where-none"] as const))} goal={goal} onGoal={setGoal} onCheck={() => {}} onPick={() => {}} onHear={() => {}} onWhere={() => {}} findPlaces={(typed) => sample.places(lang).filter((place) => place.name.toLowerCase().includes(typed.toLowerCase()))} />
+    ? <Before lang={lang} assistant="Madad" data={sample.before(lang, pick("page", ["ready", "reading", "nobody", "no-sound", "where", "where-none", "which", "confirm"] as const))} goal={goal} onGoal={setGoal} onCheck={() => {}} onPick={() => {}} onHear={() => {}} onWhich={() => {}} onConfirm={() => {}} onWhere={() => {}} findPlaces={(typed) => sample.places(lang).filter((place) => place.name.toLowerCase().includes(typed.toLowerCase()))} />
     : <After lang={lang} assistant="Madad" data={data} goal={goal} onStep={(id, done) => setData({ ...data, steps: data.steps.map((x) => (x.id === id ? { ...x, done } : x)) })} onRemind={() => {}} onWhatsApp={() => {}} onCopy={() => {}} onEdit={null} learned={strip === "row" ? { onAnswer: answer } : null} />;
   return (
     <FrameView lang={lang} moment={moment} time={{ ms: story?.at_ms ?? (moment === "after" ? 592_000 : 256_000), running: false }} assistant="Madad" file={story ? { name: other } : moment === "before" && params.get("file") === "none" ? null : FILE[lang]} them={other}
@@ -160,7 +168,7 @@ function WindowBoard() {
       picker={(close) => <FilePicker lang={lang} assistant="Madad" people={sample.people(lang)} picked={person} onPick={(id) => { setPerson(id); close(); }} onAdd={() => {}} />}
       stripHead={pages && moment === "after" ? <AfterStripHead lang={lang} assistant="Madad" data={data} /> : moment === "after" ? undefined : <StripChoices lang={lang} level={level} onLevel={setLevel} choices={choices} onChange={change} />}
       stripOpen={!call || stripOpen(call, choices)}
-      strip={call ? (as) => <CallStrip lang={lang} as={as} call={call} fact={story.fact} lineStart={(id) => story.store.line(id)?.record.start_ms} choices={choices} privacy={privacy} actions={ACTIONS === NO_ACTIONS ? ACTIONS : { ...ACTIONS, onHear: opened.open, onOpen: opened.open }} missed={params.get("missed") === "1"} /> : pages ? (as) => (moment === "before" ? <BeforeStrip lang={lang} as={as} onPractice={() => {}} /> : <AfterStrip lang={lang} assistant="Madad" as={as} data={data} onAnswer={answer} />) : full ? (as) => <><div className="plain-card" data-as={as} /><div className="plain-card" data-as={as} /></> : undefined}
+      strip={call ? (as) => <CallStrip lang={lang} as={as} call={call} fact={story.fact} lineStart={(id) => story.store.line(id)?.record.start_ms} choices={choices} privacy={privacy} actions={ACTIONS === NO_ACTIONS ? ACTIONS : { ...ACTIONS, onHear: opened.open, onOpen: opened.open }} missed={params.get("missed") === "1"} /> : pages ? (as) => (moment === "before" ? <BeforeStrip lang={lang} as={as} onPractice={() => {}} asks={params.get("asks") === "1"} /> : <AfterStrip lang={lang} assistant="Madad" as={as} data={data} onAnswer={answer} />) : full ? (as) => <><div className="plain-card" data-as={as} /><div className="plain-card" data-as={as} /></> : undefined}
       proof={opened.proof && { id: proofId(opened.proof), label: proofTitle(opened.proof, lang, other), onClose: opened.close, body: <LineStoreProvider value={story!.store}><OpenedProof proof={opened.proof} lang={lang} digits={choices.digits} name={other} privacy={privacy} onClose={opened.close} /></LineStoreProvider> }}
       panel={(tab) => call && tab === "file" ? <FilePanel lang={lang} digits={choices.digits} assistant="Madad" name={other} live={moment === "live"} pack={call.state.pack} counts={side.counts} items={call.agreed?.items} open={side.open} privacy={privacy} onOpenFile={nothing} />
         : call && tab === "ask" ? <AskPanel lang={lang} digits={choices.digits} assistant="Madad" privacy={privacy} questions={params.get("asked") === "0" ? [] : params.get("asked") === "rule" ? side.leaning(lang) : side.questions(lang)} text={ask} onText={setAsk} onAsk={() => true} onHear={opened.open} onOpen={opened.open} /> : full ? <>{Array.from({ length: 14 }, (_, n) => <div key={n} className="plain-row" />)}</> : null} panelShown={choices.panel}
@@ -168,7 +176,7 @@ function WindowBoard() {
         <AdjustPanel {...as} lang={lang} captionLang={story?.state.sides.me.lang ?? lang} choices={choices} onChange={change} onSideView={works ? () => {} : null}
           hidden={works ? { on: core.hidden, set: (hidden) => setCore({ ...core, hidden }) } : null} onTop={works ? { on: core.onTop, set: (onTop) => setCore({ ...core, onTop }) } : null} />
       )}>
-      {inCall || story ? (size) => (story ? <LineStoreProvider value={story.store}><StoryMiddle story={story} stacked={size.stacked} choices={choices} onSplit={(split) => change({ split })} /></LineStoreProvider> : <PlainMiddle choices={choices} onSplit={(split) => change({ split })} />) : pages ? (size) => pageOf(size.strip) : <div className="plain-middle" data-testid="middle" />}
+      {inCall || story ? (size) => (story ? <LineStoreProvider value={story.store}><AgainProvider value={params.get("again") === "1" ? AGAIN : null}><StoryMiddle story={story} stacked={size.stacked} choices={choices} onSplit={(split) => change({ split })} /></AgainProvider></LineStoreProvider> : <PlainMiddle choices={choices} onSplit={(split) => change({ split })} />) : pages ? (size) => pageOf(size.strip) : <div className="plain-middle" data-testid="middle" />}
     </FrameView>
   );
 }
