@@ -429,6 +429,9 @@ async fn calls_keep_their_memory_flat_and_the_live_answers_fast() {
                 exp: now + 900,
                 jti: "t-1".into(),
                 role: None,
+                cents: Some(50),
+                file_id: None,
+                file_v: None,
             });
             let call = call(
                 addr,
