@@ -152,7 +152,16 @@ impl Asked<'_> {
         if is_unclear {
             return true;
         }
-        let said = Said::new(&line.shown.text, line.lang.as_deref());
+        // The other ear may have heard the "too much" that is not on the screen.
+        let ear2 = line.ear2.as_ref().and_then(|ear2| ear2.text.as_deref());
+        [Some(line.shown.text.as_str()), ear2.filter(|_| by_ear)]
+            .into_iter()
+            .flatten()
+            .any(|text| self.speaks_against(yes, text, line.lang.as_deref()))
+    }
+
+    fn speaks_against(&self, yes: &str, text: &str, lang: Option<&str>) -> bool {
+        let said = Said::new(text, lang);
         let then = said.hits(List::ThenNext);
         if !then.is_empty() {
             let mut known = Known::new(&said, &[List::Yes, List::Filler, List::Thanks]);
