@@ -100,11 +100,11 @@ it off reaches the apps the next time they read their settings.
 | `ca_prep_v2` | The desktop Assistant page's three choices and Get ready's new result | **Everyone** |
 | `ca_names` | The name "Call Assistant" in the apps, the console and the website | **Everyone** |
 | `ca_tiers` | The Call Assistant rows in the plan comparisons (Pricing once on for everyone) | **Everyone** |
-| `ca_screen_help` | Screen help, and its looks on the meter | Off until the **Owner** decides |
+| `ca_screen_help` | Screen help, and its looks on the meter | **Everyone**, once the new privacy page is live (below) |
 | `ca_phone_view` | Show on my phone (needs the relay's `/healthz` to list `companion`) | Off: the phone app's side comes after launch |
-| `ca_project_folder` | Screen help reading the call's project folder | Off for the first week, then on for Business only |
-| `ca_mic_prompt_v2` | The "Record?" prompt's second look | **Everyone** |
-| `ca_privacy_v2` | Every window private in calls, each with its own Show in screen shares switch | **Everyone** |
+| `ca_project_folder` | Screen help reading the call's project folder | Off for the first week, then **Everyone**, with the plans set to Business only first (below) |
+| `ca_mic_prompt_v2` | The "Record?" prompt's second look | **Everyone**, after a check in a call on a Mac (below) |
+| `ca_privacy_v2` | Every window private in calls, each with its own Show in screen shares switch | **Everyone**, after a check in a call on a Mac (below) |
 | `v21_aftercall_notify` | The phone's after-call notification with Transcribe and Delete | **Everyone** |
 | `v21_aftercall_card` | The desktop's small after-call card | **Everyone** |
 | `v21_panel_flyout` | The panel opens over the page under 1200 px (desktop and web) | **Everyone** |
@@ -115,13 +115,33 @@ it off reaches the apps the next time they read their settings.
 | `v21_win_titlebar` | The desktop's own title row on Windows | Off until the Windows title row pictures pass and the Microsoft Store certifies the app |
 
 The v2.1 flags and `call_rules` have been on for the owner's account since 25 Nov, so they need only the Everyone step.
-`live_assist` and `aud_win10_follow` (on as it starts) stay as production has them. The Call Assistant rows match
-services/assist-relay/DEPLOY.md §12, except that the owner turned `ca_mic_prompt_v2` and `ca_privacy_v2` on for launch
-(23 Dec 2026): where §12 still has them off, follow this table. If any other flag is set differently there, stop and
-ask before turning anything on.
+`live_assist` and `aud_win10_follow` (on as it starts) stay as production has them. The Call Assistant rows are the
+same as in services/assist-relay/DEPLOY.md §12; if those ever differ, stop and ask before turning anything on.
 
-Once `ca_names` is on for everyone, the user guide's "(Live Assist until the new name reaches your account)" is out of
-date. It goes in the next web release, with the test that keeps it until then (CallAssistantNameTest).
+**Before these four go to Everyone:**
+
+- `ca_screen_help`: `https://<server>/privacy` has a section "Screen help" (the owner's decision of 23 Dec 2026), and
+  `sqlite3 --version` answers on the relay server (services/assist-relay/DEPLOY.md §1). Then one test account's list
+  first, as for every flag.
+- `ca_mic_prompt_v2` and `ca_privacy_v2`: one check in a real call on a Mac, with the release's app and both flags on
+  for one test account. Turn on Settings › Calls & meetings › **Ask about unknown apps**, put the main window at the
+  top right of the main screen, and join a call with someone on a website EchoLedger does not record by itself (a
+  Jitsi Meet room in Chrome, for example).
+  1. The "Record?" prompt shows at the top right. Keep the pointer off it and answer nothing: after 12 seconds it goes
+     by itself and leaves nothing on the screen. If macOS asks about Chrome meanwhile, answer that: the 12 seconds
+     wait for it.
+  2. Still in the call, click the **Private** or **Visible** switch in the main window's title row, where the prompt
+     was. One click changes it, the next one changes it back.
+
+  If either fails, both flags stay off until a fixed build passes.
+- `ca_project_folder`: the flag has only lists or Everyone. Which plans get the folder is set in Admin › Plans, in each
+  plan's Call Assistant section, **Project folder**: until someone changes it there, it is on for Business and for
+  Personal. Before the flag goes on, check that it is on for Business and off for every other plan.
+
+Once these flags are on for everyone, the user guide is out of date where it says "(Live Assist until the new name
+reaches your account)" (`ca_names`), "It closes after 8 seconds" (`ca_mic_prompt_v2`: 12 seconds), "Private in calls
+(coming soon; not on yet)" (`ca_privacy_v2`) and, twice, that screen help is not on yet (`ca_screen_help`). The new
+words go in the next web release, the name's with the test that keeps it until then (CallAssistantNameTest).
 
 **Check:** a short live session on a Free test account in an updated app: Go deeper shows the upgrade line and starts
 nothing, fast answers go on. The post-deploy check once more.

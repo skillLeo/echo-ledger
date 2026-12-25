@@ -274,8 +274,8 @@ reports.
   as long as the practice ran; anything beyond that, or once Practice's budget is used up, counts as dictation. The
   server's monthly limit in US dollars (Settings › Monthly limit) counts it too, and stops it like dictation.
 - **Screen help looks a month** (Live Assist section of each plan): how many pictures of a window each person may send
-  to the Assistant in a month when they use Screen help. Screen help is off at launch (`ca_screen_help` stays off
-  until you decide), so nobody uses looks yet. Defaults: Free 5, Pro 60, Business 200 per person. A look
+  to the Assistant in a month when they use Screen help. Nobody uses looks until `ca_screen_help` is on: at launch for
+  everyone, once the new privacy page is live. Defaults: Free 5, Pro 60, Business 200 per person. A look
   counts when a new picture went to the Assistant and it answered (fully or in part). These don't count: a question
   without the screen, the same picture sent again, and a look that failed, was stopped or was replaced by a newer one
   before any words came. When the looks run out, questions without the screen still work. You (the super admin) have
@@ -304,8 +304,10 @@ reports.
   modes. You (the super admin) get every model and no counts.
   - **Screen help** and **Project folder** (switches in the same section): screen help is on for every plan by
     default (Free tries it with its 5 looks); the project folder is on for Business and Personal. A plan without
-    screen help has no looks. People see the change the next time their app asks for a call. Both switches matter
-    only once the `ca_screen_help` and `ca_project_folder` flags are on; both are off at launch.
+    screen help has no looks. People see the change the next time their app asks for a call. Each switch matters
+    only once its flag is on: `ca_screen_help` at launch, `ca_project_folder` after the first week. A flag has only your
+    lists or **Everyone**, never a plan, and the project folder is for Business only: before you turn
+    `ca_project_folder` on, check here that **Project folder** is on for Business and off for every other plan.
   When the live minutes run out during a call, the Assistant answers on for up to 10 more minutes a month per person;
   then captions keep working without answers. Those 10 minutes are set in the server's config only (each plan's
   `grace_seconds` in `config/assist.php`, 10 minutes on every plan), not in Admin › Plans: the plan numbers CA-A10
@@ -325,10 +327,11 @@ reports.
   **Call Assistant: screen help** (`ca_screen_help`) is on for everyone, and the project folder row only while
   `ca_project_folder` is, so no plan offers what people can't use yet. The counts themselves apply either way.
 - **Show on my phone** (since 2.3): **Interface flags › Call Assistant: Show on my phone** (`ca_phone_view`) is off
-  until you turn it on, and stays off at launch until you decide. On a person's list (or for everyone), the desktop offers **Show on my phone** during a call and
-  the person's signed-in phone follows that call's card, read-only, with no cost of its own. Turning it off stops new
-  phones and, within 15 minutes, any phone already following. It works only with the dedicated relay, once the relay
-  reports that it supports the phone's view; on shared hosting the desktop doesn't offer it.
+  until you turn it on, and stays off at launch: the phone app's side comes after launch. On a person's list (or for
+  everyone), the desktop offers **Show on my phone** during a call and the person's signed-in phone follows that call's
+  card, read-only, with no cost of its own. Turning it off stops new phones and, within 15 minutes, any phone already
+  following. It works only with the dedicated relay, once the relay reports that it supports the phone's view; on
+  shared hosting the desktop doesn't offer it.
 - **Launch values** (set on 16 Dec 2026):
 
   | Plan | Price | Minutes a month | People | Live Assist live | Practice |
@@ -397,8 +400,8 @@ Server settings (`.env`):
   its own **Show in screen shares** switch, desktop and phone), `ca_card_v2` (the Call Assistant card v2, desktop and
   phone) and `ca_prep_v2` (the desktop Assistant page's three choices and Get ready's new result). People's apps pick
   up a change the next time they read their settings; "Switch back to classic" leaves these as they are. At launch
-  `ca_card_v2` and `ca_prep_v2` are on for everyone, and the other three stay off until you decide
-  (services/assist-relay/DEPLOY.md, "Step 3: the apps and the launch flags").
+  all but `ca_project_folder` go on for everyone, `ca_mic_prompt_v2` and `ca_privacy_v2` after a check in a call on a
+  Mac (services/assist-relay/DEPLOY.md, "Step 3: the apps and the launch flags").
 - **Their voice on Windows 10** (since 2.3): **Interface flags › Desktop on Windows 10: Their voice recorded from the
   speaker or headphones the call app plays on** (`aud_win10_follow`) is the one flag that is on until you turn it off.
   With it, the desktop on a Windows 10 computer records the other side of the call from the speaker or headphones the
@@ -435,14 +438,16 @@ Server settings (`.env`):
   server keeps each project's icon, colour and description, a project shows its initials on a colour picked from its
   name. Off keeps today's Projects. Try it on your lists first; "Switch back to classic" leaves it as it is.
 - **At launch** (docs/runbooks/LAUNCH_DAY.md, step 4), **Interface flags** are set so:
-  - on for everyone: the Call Assistant's `ca_card_v2`, `ca_prep_v2`, `ca_names` and `ca_tiers`; the v2.1 flags
+  - on for everyone: the Call Assistant's `ca_card_v2`, `ca_prep_v2`, `ca_names` and `ca_tiers`, and, each once its
+    condition in step 4 is met, `ca_screen_help`, `ca_mic_prompt_v2` and `ca_privacy_v2`; the v2.1 flags
     `v21_aftercall_notify` (the phone's after-call notification), `v21_aftercall_card` (the desktop's small after-call
     card), `v21_panel_flyout` (the panel opens over the page under 1200 px), `v21_zoom` (zoom in Settings ›
     Appearance), `v21_preview_pane` (the Library's preview pane) and `v21_urdu` (the desktop in the account's
     language); and `call_rules` (After each call, and the rules per contact and app);
-  - off until you decide: `ca_screen_help`, `ca_phone_view`, `ca_project_folder`, `ca_mic_prompt_v2`,
-    `ca_privacy_v2`, `v21_win_titlebar` (the desktop's own title row on Windows), `sidebar_custom` (customize the
-    sidebar) and `projects_v2` (the redesigned Projects);
+  - off: `ca_phone_view` (the phone app's side comes after launch), `ca_project_folder` (for the first week, then on
+    for everyone, with the plans set to Business only first) and `v21_win_titlebar` (the desktop's own title row on
+    Windows, until its pictures pass and the Microsoft Store certifies the app);
+  - off until you decide: `sidebar_custom` (customize the sidebar) and `projects_v2` (the redesigned Projects);
   - `aud_win10_follow` stays on, as it starts.
 
 ### Student offer (since 2.2)
