@@ -186,6 +186,8 @@ pub(crate) struct CallChecks {
     news: Vec<News>,
     /// Of a pack that nobody asked for yet.
     points: Option<Vec<Point>>,
+    /// Lines came or went since [`Self::kept_now`] was asked.
+    is_counted: bool,
     /// Messages that hold a line or a state nobody could read.
     unread: u32,
 }
@@ -240,6 +242,7 @@ impl CallChecks {
             say: VecDeque::new(),
             news: Vec::new(),
             points: None,
+            is_counted: true,
             unread: 0,
         }
     }
@@ -256,7 +259,7 @@ impl CallChecks {
         self.gone.clear();
         self.say.clear();
         self.news.clear();
-        self.points = None;
+        (self.points, self.is_counted) = (None, false);
     }
 
     /// Whether the newest ticket allows them. Without that they know nothing, and what they have shown goes.
@@ -268,7 +271,7 @@ impl CallChecks {
         self.checks = Checks::new();
         self.looks = None;
         self.news.clear();
-        (self.points, self.pack.version) = (None, None);
+        (self.points, self.pack.version, self.is_counted) = (None, None, false);
         for card in mem::take(&mut self.open) {
             self.goes(card.id, Reason::Expired);
         }
@@ -308,6 +311,7 @@ impl CallChecks {
             // Words that still move: nobody checks them.
             "line.words" => Some(()),
             "line.gone" => text(data, "/line_id").map(|id| {
+                self.is_counted = false;
                 let out = self.checks.line_gone(&id);
                 self.take(out);
             }),
@@ -340,11 +344,13 @@ impl CallChecks {
     fn tell_state(&mut self) {
         let Some((state, at_ms)) = self.state.as_mut().filter(|_| self.allowed) else { return };
         state.file_id.clone_from(&self.file_id);
+        self.is_counted = false;
         let out = self.checks.state(state, *at_ms);
         self.take(out);
     }
 
     fn on_line(&mut self, line: &Line, at_ms: u64, now: Instant) {
+        self.is_counted = false;
         let (step, out) = self.checks.line(line);
         self.take(out);
         if let Step::Look(id) = step {
@@ -355,6 +361,18 @@ impl CallChecks {
             let out = looks.ask(&mut self.checks, &id);
             self.take(out);
         }
+    }
+
+    /// About the memory of the lines they keep, once after every change.
+    pub fn kept_now(&mut self) -> Option<usize> {
+        (!mem::replace(&mut self.is_counted, true)).then(|| self.checks.kept_bytes())
+    }
+
+    /// There is less room for this call: its oldest lines go. The answer: about the memory of the others.
+    pub fn keep_within(&mut self, room: usize) -> usize {
+        let out = self.checks.keep_within(room);
+        self.take(out);
+        self.checks.kept_bytes()
     }
 
     fn on_command(&mut self, command: &Command) {

@@ -18,7 +18,7 @@ use assist_relay::hearing::ears::{Ask, Ears, Listening};
 use assist_relay::hearing::lines::Answer;
 use common::{SECRET, claims, receive, sign};
 use futures_util::stream;
-use hearing::{SECOND, heard_again, number, relay, result, second_ear, signed, ticket};
+use hearing::{LINE, SECOND, heard_again, number, relay, result, second_ear, signed, ticket};
 use madad_sound::Side;
 use serde_json::{Value, json};
 use tokio::sync::Mutex;
@@ -26,9 +26,6 @@ use tokio::time::sleep;
 
 /// What the memory may grow by, however long it goes on.
 const MORE: f64 = 1.03;
-/// And the bytes one finished line may take for as long as its call goes on: the checks look back at every line of the call
-/// (`madad-checks`, up to 20 MB for one call). A short line takes about 2,400. Its sound, two seconds of it 64,000, has to go.
-const LINE: f64 = 2_600.0;
 /// The memory of this process is measured too: one test at a time.
 static ALONE: Mutex<()> = Mutex::const_new(());
 
@@ -70,6 +67,7 @@ async fn a_call_of_three_hours_needs_the_memory_of_ten_minutes_and_of_its_lines(
     let mut lines = 0;
     let mut gone = String::new();
     let (mut early, mut late) = (0.0, 0.0);
+    let (mut held_early, mut held_late) = (usize::MAX, 0);
     for second in 0..180 * MINUTE {
         let now_ms = second * 1_000;
         for side in [Side::Me, Side::Them] {
@@ -126,8 +124,14 @@ async fn a_call_of_three_hours_needs_the_memory_of_ten_minutes_and_of_its_lines(
         // The highest of five minutes, because one alone jumps.
         if second % 15 == 0 {
             match second / MINUTE {
-                5..10 => early = memory_mb(std::process::id()).max(early),
-                175.. => late = memory_mb(std::process::id()).max(late),
+                5..10 => {
+                    early = memory_mb(std::process::id()).max(early);
+                    held_early = relay.held().min(held_early);
+                }
+                175.. => {
+                    late = memory_mb(std::process::id()).max(late);
+                    held_late = relay.held().max(held_late);
+                }
                 _ => {}
             }
         }
@@ -140,10 +144,18 @@ async fn a_call_of_three_hours_needs_the_memory_of_ten_minutes_and_of_its_lines(
         (asked, 18),
         "every line has its answer"
     );
-    let kept = f64::from(lines) * LINE / 1_048_576.0;
+    // The checks look back at every line of the call (`madad-checks`): a short one takes about 2,400 bytes for as long as
+    // the call goes on, and counts for more. Its sound, two seconds of it 64,000, has to go.
+    let kept = lines * LINE;
     assert!(
-        late <= early * MORE + kept,
-        "it grows: {early:.1} to {late:.1} MB, and its lines may take {kept:.1}"
+        late <= early * MORE + kept as f64 / 1_048_576.0,
+        "it grows: {early:.1} to {late:.1} MB, and its lines may take {kept} bytes"
+    );
+    // So the ceiling of the relay sees all that grows.
+    let counted = held_late - held_early;
+    assert!(
+        counted >= kept / 10 * 9,
+        "the relay counts {counted} more bytes, and its lines take {kept}"
     );
 }
 
