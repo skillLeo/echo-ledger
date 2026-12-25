@@ -959,6 +959,39 @@ a {
     margin-top: var(--el-space-40);
 }
 
+/* Urdu. Nastaliq's letters reach well above and below the line: with the English line heights (20px under 14px letters)
+   two lines of a price card, a note or a heading touch, and the dots of one lie on the letters of the next. Every class
+   above that sets a line height for words has its Urdu one here (tests: UrduSiteLineHeightTest). Prices stay as they
+   are: they are written in Latin digits. */
+html[lang='ur'] :is(.s-display, .pr-title) {
+    line-height: 1.9;
+}
+
+html[lang='ur'] :is(.s-title, .pr-h2) {
+    line-height: var(--el-text-urdu-title-m-line);
+}
+
+html[lang='ur'] :is(.s-point-title, .s-plan-name, .pr-name, .s-build-name) {
+    line-height: var(--el-text-urdu-title-s-line);
+}
+
+html[lang='ur'] :is(.s-note, .s-meta, .s-list, .s-limits, .pr-per, .pr-desc, .pr-note, .pr-lines, .pr-limits, .pr-compare) {
+    line-height: var(--el-text-urdu-caption-line);
+}
+
+html[lang='ur'] .pr-compare-plans tbody td::before {
+    line-height: var(--el-text-urdu-caption-line);
+}
+
+html[lang='ur'] .s-coach-where {
+    line-height: var(--el-text-urdu-body-line);
+}
+
+/* The tick stands beside the first line's letters, which sit lower in the higher line. */
+html[lang='ur'] :is(.s-list, .pr-lines) .v2-icon {
+    margin-top: var(--el-space-4);
+}
+
 /* the glyphs the site shares with the console (components/el/v2/icon) */
 .v2-icon {
     width: var(--el-icon-md);
