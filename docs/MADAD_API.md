@@ -293,6 +293,55 @@ For the relay, which asks every 15 seconds. Never kept by a cache, so a switch c
 - Nothing open is `{"engines":{},"models":{},"companies":{}}`. No answer, or one that is not exactly this form: the relay keeps
   what it has for one minute at most, then uses no engine.
 
+## MA-13a
+
+How well the calls are heard, in weekly counts, and what that costs. No word, name, number that was said, or id of anybody is
+in the two tables (`madad_numbers`, `madad_screen_numbers`). The page is Admin › Usage › Calls: how well we hear, for the super
+admin.
+
+### `POST /api/internal/madad/calls/numbers`
+
+For the relay, at least every 2 minutes while a call goes on, and at its end. That rhythm is a must: a recording that is
+erased for good takes its call with it, and what was spent since the last part is then booked nowhere. A part counts once: sent
+again it changes nothing, also with other numbers in it.
+
+```json
+{"call": "01J…", "part": 3,
+ "rows": [{"language": "ar-AE", "engine": "mai-2.5", "job": "ear2", "asked": 12, "right": 10, "wrong": 1,
+           "tries": 14, "no_timeout": 1, "within_1200": 9, "within_2500": 12, "within_6000": 13,
+           "sound_ms": 61000, "cost_micro_usd": 6100}],
+ "screen": [{"language": "ar-AE", "clear": 9, "marked": 1, "question": 1, "unchecked": 1, "clear_checked": 2,
+             "clear_wrong": 0, "red_lines": 3, "red_gone_6000": 2, "speech_ms": 75000}]}
+```
+
+`200 {"counted": true}`, or `{"counted": false}` for a part that was counted before.
+
+- `call`: the recording's id, one that got a ticket (MA-04d). `part`: 1, 2, 3 … A part goes on with the same number until it is
+  answered.
+- `rows` and `screen`: at most 100 each, one of them not empty. A count that is left out is 0.
+- `language`, `engine`, `job`: only what `config('madad.MA-13a')` lists. Arabic also by country when it is known (`ar-AE`),
+  `ar-mixed` and `ur-mixed` with English words inside. `job`: `ear1`, `ear2`, `again`, `judge`, `translation`.
+- Facts: `asked` (key facts it was asked about), `right`, `wrong`. The rest nobody could tell. So for `ear1` a fact is right when
+  the loop ended clear and its word stayed.
+- Tries: `tries` (clips sent, or lines for a translation), and of those without an answer why: `no_timeout`, `no_rate_limited`,
+  `no_auth`, `no_refused`, `no_network`, `no_bad_answer`, `no_cannot_tell`, `no_other` (switched off, no driver, too short …).
+- Speed: answers `within_1200`, `within_2500`, `within_6000` milliseconds; each counts the faster ones too.
+- `sound_ms`, and `cost_micro_usd` in millionths of a US dollar.
+- `screen`, what the person saw of a language: how the key facts stood in the end (`clear`, `marked` with a red line, `question`,
+  `unchecked`); clear ones whose truth became known later (`clear_checked`) and how many of those were wrong (`clear_wrong`);
+  `red_lines`, and those gone within 6 seconds; `speech_ms`.
+
+`cost_micro_usd` is booked with the count, both or neither, as `call_checks` in the usage ledger of the person whose call it is.
+Whose it is comes from the server's own row of the call. So the person's next ticket holds that much less.
+
+| Answer | When |
+|---|---|
+| `404 session_not_found` | No call with a ticket has this id, its last ticket ended more than 24 hours ago, or the checks are off for its person and its last ticket has ended. A call that runs while somebody turns them off still books what it spent |
+| `422 validation_failed` | Anything but known names and whole numbers in their limits. Nothing is counted. The message names the row and the field, never what was sent |
+
+After the call the server adds `final_checked` and `final_same` (what the best engine heard in the whole recording) with
+`CallNumbers::count()`; the relay cannot send them.
+
 ## MC-13
 
 No address yet.
