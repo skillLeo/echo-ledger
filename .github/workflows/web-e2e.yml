@@ -83,9 +83,10 @@ jobs:
         with:
           node-version: lts/*
 
+      # Eight machines ask for the same packages at once, and GitHub refuses one now and then: three tries.
       - name: Composer packages
-        timeout-minutes: 6
-        run: composer install --no-interaction --no-progress --prefer-dist
+        timeout-minutes: 15
+        run: bash ../.github/scripts/composer-install.sh
 
       - name: Build
         timeout-minutes: 6
