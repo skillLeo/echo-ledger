@@ -1,0 +1,91 @@
+# The load test of the captioned calls (services/assist-relay/tests/hearing_load.rs) on a machine of its own: 1,000
+# pretend calls for 10 minutes with live answers in the same process. Only a push to a branch named ci/madad-load* starts
+# it. No secrets, and no real engine is called.
+name: Load of the captioned calls
+
+on:
+  push:
+    branches: ['ci/madad-load*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: madad-load-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  load:
+    name: 1,000 calls
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: services/assist-relay
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      # Rust is pinned, not "stable": see relay.yml.
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: 1.99.1
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: services/assist-relay -> target
+
+      - name: Build
+        run: |
+          nproc
+          free -m
+          cargo test --locked --release --test hearing_load --no-run
+
+      # With a place for the sound of every call: 99 of 100 lines get their clip, and the memory stays flat.
+      - name: 1,000 calls for 10 minutes
+        env:
+          HEARING_CALLS: 1000
+          HEARING_SPEED: 1
+          HEARING_SECS: 600
+          HEARING_LINE_MS: 5000
+          HEARING_ALL_BYTES: 1200000000
+        run: |
+          ulimit -n 65536
+          cargo test --locked --release --test hearing_load -- --ignored --nocapture
+
+      # With the relay's own ceiling, which has less room than that: some calls lose their checks, and nothing else changes.
+      - name: 1,000 calls at the ceiling for 4 minutes
+        if: ${{ !cancelled() }}
+        env:
+          HEARING_CALLS: 1000
+          HEARING_SPEED: 1
+          HEARING_SECS: 240
+          HEARING_LINE_MS: 5000
+        run: |
+          ulimit -n 65536
+          cargo test --locked --release --test hearing_load -- --ignored --nocapture
+
+      # As many as that ceiling is made for: every one keeps its checks.
+      - name: 400 calls for 3 minutes
+        if: ${{ !cancelled() }}
+        env:
+          HEARING_CALLS: 400
+          HEARING_SPEED: 1
+          HEARING_SECS: 180
+          HEARING_LINE_MS: 5000
+        run: |
+          ulimit -n 65536
+          cargo test --locked --release --test hearing_load -- --ignored --nocapture
+
+      - name: 400 calls, 100 of them speak at the same moment
+        if: ${{ !cancelled() }}
+        env:
+          HEARING_CALLS: 400
+          HEARING_SPEED: 1
+          HEARING_SECS: 180
+          HEARING_LINE_MS: 5000
+          HEARING_TOGETHER: 100
+        run: |
+          ulimit -n 65536
+          cargo test --locked --release --test hearing_load -- --ignored --nocapture
