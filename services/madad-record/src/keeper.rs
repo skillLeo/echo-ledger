@@ -13,6 +13,9 @@ mod speaking;
 mod testing;
 mod translate;
 
+/// How important a card is: the lowest number goes first. For whoever shows one card without a call.
+pub use cards::rank as rank_of_card;
+
 use std::collections::{HashMap, HashSet, VecDeque};
 
 use madad_core::names::{NameIn, NameList};

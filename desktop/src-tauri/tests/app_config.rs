@@ -268,6 +268,153 @@ fn the_windows_installer_installs_per_user_without_elevation() {
     );
 }
 
+// ---- EchoLedger Test: a test build is an app of its own (docs/DESKTOP_TEST_BUILDS.md) ----------------------------
+
+/// `under` with `over` laid on it, as Tauri lays a second config on the first (JSON merge patch: null takes away).
+fn lay(under: &mut Value, over: &Value) {
+    let Some(new) = over.as_object() else {
+        *under = over.clone();
+        return;
+    };
+    if !under.is_object() {
+        *under = serde_json::json!({});
+    }
+    let under = under.as_object_mut().unwrap();
+    for (key, value) in new {
+        if value.is_null() {
+            under.remove(key);
+        } else {
+            lay(under.entry(key.clone()).or_insert(Value::Null), value);
+        }
+    }
+}
+
+/// tauri.conf.json with these laid on it, in order.
+fn built_from(files: &[&str]) -> Value {
+    let mut whole = tauri_conf();
+    files.iter().for_each(|file| lay(&mut whole, &json(file)));
+    whole
+}
+
+fn text_of(relative: &str) -> String {
+    std::fs::read_to_string(manifest_dir().join(relative)).unwrap()
+}
+
+const PLATFORMS: [&str; 2] = ["tauri.macos.conf.json", "tauri.windows.conf.json"];
+const TEST: &str = "tauri.test.conf.json";
+
+#[test]
+fn echoledger_keeps_every_name_an_installed_one_has() {
+    const { assert!(!desktop_lib::package::TEST_APP, "only --config tauri.test.conf.json makes the other app") };
+    for platform in PLATFORMS {
+        for whole in [built_from(&[platform]), built_from(&[platform, "tauri.release.conf.json"])] {
+            assert_eq!(whole["productName"], "EchoLedger", "its name, its folder on Windows and its uninstall entry");
+            assert_eq!(whole["identifier"], "com.echoledger.desktop", "its data folder and its keychain items");
+            assert_eq!(whole["mainBinaryName"], Value::Null, "its program's file is the package's name");
+            assert_eq!(whole["plugins"]["deep-link"]["desktop"]["schemes"], serde_json::json!(["echoledger"]));
+            assert_eq!(whole["app"]["windows"][0]["title"], "EchoLedger");
+            assert_eq!(whole["bundle"]["macOS"]["infoPlist"], Value::Null, "Info.plist alone");
+        }
+    }
+    assert_eq!(built_from(&["tauri.windows.conf.json"])["bundle"]["windows"]["nsis"]["installerHooks"], "./windows/hooks.nsh");
+    assert!(text_of("Cargo.toml").starts_with("[package]\nname = \"echoledger-desktop\"\n"));
+    assert_eq!((desktop_lib::deep_link::SCHEME, desktop_lib::account::REDIRECT_URI), ("echoledger", "echoledger://signed-in"));
+    let info = text_of("Info.plist");
+    assert!(info.contains("<string>com.echoledger.desktop</string>") && info.matches("<string>echoledger</string>").count() == 1);
+    // What the uninstaller takes away is what the app wrote, by the same names.
+    let hooks = text_of("windows/hooks.nsh");
+    assert_eq!(desktop_lib::taskbar::TRANSCRIBE_VERB, "EchoLedger.Transcribe");
+    assert!(hooks.contains(r#"DeleteRegKey HKCU "Software\Classes\EchoLedger.Audio""#) && hooks.contains(desktop_lib::taskbar::TRANSCRIBE_VERB));
+    assert!(desktop_lib::taskbar::open_with_values("x").iter().any(|(path, _, _)| path == r"Software\Classes\EchoLedger.Audio"));
+}
+
+#[test]
+fn a_test_build_shares_no_name_with_echoledger_and_is_the_same_app_otherwise() {
+    for platform in PLATFORMS {
+        let (own, test) = (built_from(&[platform]), built_from(&[platform, TEST]));
+        assert_eq!(test["productName"], "EchoLedger Test");
+        assert_eq!(test["identifier"], "com.echoledger.desktop.test");
+        assert_eq!(test["mainBinaryName"], "echoledger-test", "Windows' installer closes a running program by its file's name");
+        assert_eq!(test["plugins"]["deep-link"]["desktop"]["schemes"], serde_json::json!(["echoledger-test"]));
+        // EchoLedger's file types, what its uninstaller takes away and its updates are not this app's.
+        assert_eq!(test["bundle"]["fileAssociations"], Value::Null);
+        assert_eq!(test["bundle"]["windows"]["nsis"]["installerHooks"], Value::Null);
+        assert_eq!(test["bundle"]["createUpdaterArtifacts"], false);
+        // Everything else is EchoLedger's own, so what is tested is what is shipped: only these places differ.
+        let mut same = test.clone();
+        for place in ["/productName", "/identifier", "/app/windows/0/title", "/plugins/deep-link/desktop/schemes", "/bundle/shortDescription"] {
+            *same.pointer_mut(place).unwrap() = own.pointer(place).unwrap().clone();
+        }
+        same.as_object_mut().unwrap().remove("mainBinaryName");
+        for (place, key) in [("/bundle", "fileAssociations"), ("/bundle/macOS", "infoPlist"), ("/bundle/macOS", "minimumSystemVersion"), ("/bundle/windows/nsis", "installerHooks")] {
+            let (Some(under), kept) = (same.pointer_mut(place).and_then(Value::as_object_mut), own.pointer(&format!("{place}/{key}"))) else { continue };
+            match kept {
+                Some(value) => under.insert(key.into(), value.clone()),
+                None => under.remove(key),
+            };
+        }
+        // A table the test config names and the platform has not is left empty by the merge.
+        for table in ["macOS", "windows"] {
+            if own["bundle"][table].is_null() {
+                same["bundle"].as_object_mut().unwrap().remove(table);
+            }
+        }
+        assert_eq!(same, own, "{platform}");
+    }
+    // Info.test.plist is laid over Info.plist key by key: it replaces the link whole, and the reasons macOS shows as it
+    // asks for the microphone stay.
+    let info = text_of("Info.test.plist");
+    assert!(info.contains("<key>CFBundleURLTypes</key>") && info.contains("<string>echoledger-test</string>") && !info.contains("<string>echoledger</string>"));
+    assert!(!info.contains("UsageDescription"));
+    let keychain = |identifier| desktop_lib::net::secrets::Names::of(identifier);
+    let (own, test) = (keychain("com.echoledger.desktop"), keychain("com.echoledger.desktop.test"));
+    assert!(own.one != test.one && own.token != test.token && own.screens_key != test.screens_key);
+}
+
+/// build.rs itself, without the Tauri step it ends with.
+mod build_script {
+    #![allow(dead_code)]
+    mod tauri_build {
+        pub fn build() {}
+    }
+    include!("../build.rs");
+
+    #[test]
+    fn test_switches_are_never_built_into_echoledger_itself() {
+        let test = super::text_of(super::TEST);
+        let release = super::text_of("tauri.release.conf.json");
+        assert_eq!(test_app_of("", ""), Ok(false));
+        assert_eq!(test_app_of(&release, " "), Ok(false));
+        assert_eq!((test_app_of(&test, ""), test_app_of(&test, "md_window")), (Ok(true), Ok(true)));
+        assert!(test_app_of("", "md_window").is_err() && test_app_of(&release, "md_window").is_err());
+        // Said to the code in every build, "no" too.
+        let build = super::text_of("build.rs");
+        assert_eq!(build.matches("cargo:rustc-env=").count(), 1);
+        assert!(build.contains("cargo:rustc-env=ECHOLEDGER_TEST_APP={}"));
+    }
+}
+
+#[test]
+fn a_test_build_leaves_out_what_belongs_to_echoledger() {
+    // Read as text: these are fixed when the app is built, and the tests are EchoLedger's.
+    let code = |file: &str| text_of(file).split("#[cfg(test)]\nmod tests").next().unwrap().to_string();
+    let taskbar = code("src/taskbar.rs");
+    let register = &taskbar[taskbar.find("pub fn register(").unwrap()..];
+    let left = register.find("if crate::package::TEST_APP {\n                return;").expect("a test build stops there");
+    assert!(left < register.find("win::add_open_with()").unwrap() && left < register.find("win::add_context_menu()").unwrap());
+    let calls = |name: &str| taskbar.matches(name).count();
+    assert_eq!((calls("win::add_open_with()"), calls("win::add_context_menu()")), (1, 2));
+    assert!(taskbar.contains("if !crate::package::TEST_APP {\n                let _ = win::add_context_menu();"));
+    assert!(code("src/updates.rs").contains("!packaged && !crate::package::TEST_APP"), "the one place every update asks");
+    // Each app deletes its own leftovers at its start, in a folder both write into: neither name begins the other's.
+    let (own, test) = ("echoledger-voice-", "echoledger-test-voice-");
+    assert!(code("src/assist/voice_note.rs").contains(&format!("if crate::package::TEST_APP {{ \"{test}\" }} else {{ \"{own}\" }};")));
+    assert!(!own.starts_with(test) && !test.starts_with(own));
+    let account = code("src/account.rs");
+    let start = &account[account.find("pub fn start(").unwrap()..];
+    assert!(start.find("if crate::package::TEST_APP {").unwrap() < start.find("random_token(").unwrap());
+}
+
 // ---- Versions --------------------------------------------------------------------------------------------------
 
 #[test]

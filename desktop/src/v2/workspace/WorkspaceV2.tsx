@@ -152,7 +152,7 @@ export type WorkspaceV2Props = {
   /** Request files into it: a button in its header (UX-09); none without request links. */
   onRequest?: () => void;
   /** Open on a tab (the project menu's Instructions & memory… and Members…); each request has a new seq. */
-  startTab?: { tab: "memory" | "members"; seq: number } | null;
+  startTab?: { tab: "memory" | "members" | "files"; seq: number } | null;
   /** Filing rules are shown (a server with projects in folders). */
   rules?: boolean;
   /** request_messages (2.0.0-cc): a Submissions tab, what people sent through its request links. */

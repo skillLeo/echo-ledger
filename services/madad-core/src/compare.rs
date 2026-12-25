@@ -908,6 +908,14 @@ impl<'l> Limits<'l> {
         self.l.every.iter().filter(|f| f.kind == "not" && !f.reply && (!f.soft || self.all.iter().any(|x| x.not == Some(f.uid)))).count()
     }
 
+    /// Every "not" of the sentence stands before a limit or belongs to one: "I don't think it will take more than". In "more
+    /// than 5,000, not 4,000" it belongs to something else.
+    fn nots_in_front(&self) -> bool {
+        let last = self.all.iter().map(|x| x.at.start).max().unwrap_or(0);
+        let own = |f: &Fact| self.all.iter().any(|x| x.not == Some(f.uid));
+        self.l.every.iter().filter(|f| f.kind == "not" && !f.reply && !f.soft && !own(f)).all(|f| span(&self.l.toks, f).start < last)
+    }
+
     fn fact(&self, limit: &Limit) -> Option<Fact> {
         said(self.l, &limit.at)
     }
@@ -941,7 +949,7 @@ fn limit_turned(a: &Limits, b: &Limits, not: Option<&Doubt>) -> Option<Doubt> {
     };
     // "I don't think it will take more than" and مجھے نہیں لگتا کہ: the same "nots" and the same words
     let written = |l: &Limits| l.all.iter().filter(|x| x.side == 0).count();
-    if !turned || (a.all.len() == b.all.len() && written(a) == written(b) && a.nots() == b.nots()) {
+    if !turned || (a.all.len() == b.all.len() && written(a) == written(b) && a.nots() == b.nots() && a.nots_in_front() && b.nots_in_front()) {
         return None;
     }
     let more = usize::from(a.count(0) <= b.count(0)); // the side that the first text has more of
@@ -1194,6 +1202,7 @@ struct Nots {
     /// May be a "not" in the other language, or nothing.
     maybe: Option<Fact>,
     include: bool,
+    but: bool,
 }
 
 impl Nots {
@@ -1210,6 +1219,7 @@ impl Nots {
             only_reply: l.toks.len() <= 2 && sure.is_none(),
             maybe: find(&|f| soft(f)).or_else(|| l.maybe_not.first().cloned()),
             include: l.include,
+            but: l.but,
             sure,
             reply,
         }
@@ -1218,7 +1228,9 @@ impl Nots {
     /// The "not" of this line that the other one has lost.
     fn lost_in(&self, o: &Nots) -> Option<Fact> {
         let answered = o.reply.is_some() && o.only_reply;
-        if self.sure.is_some() && o.sure.is_none() && o.maybe.is_none() && !answered {
+        // "every day but Friday" for كل يوم إلا الجمعة
+        let but = o.but && self.sure.as_ref().is_some_and(|f| f.except);
+        if self.sure.is_some() && o.sure.is_none() && o.maybe.is_none() && !answered && !but {
             return self.sure.clone();
         }
         if o.sure.is_some() || o.reply.is_some() || o.maybe.is_some() {
