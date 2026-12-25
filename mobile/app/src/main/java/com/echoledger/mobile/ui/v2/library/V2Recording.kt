@@ -30,6 +30,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -887,6 +888,19 @@ fun V2RecordingContent(
                 list.animateScrollToItem(firstLine + (0 until found).count { !hidden(it) })
             }
         }
+        // Follow (as on the desktop): while it plays, the line being played stays in view; the 1× menu turns it off.
+        // A find match on screen keeps its place until Find closes.
+        var follow by rememberSaveable { mutableStateOf(true) }
+        LaunchedEffect(tools.activeIndex, follow, playing, tab, tools.skipped, tools.finding) {
+            val active = tools.activeIndex
+            val shown = transcript is TranscriptState.Lines && tools.instead == null && tab == TAB_TRANSCRIPT
+            if (!follow || !playing || tools.finding || !shown || active < 0 || hidden(active)) return@LaunchedEffect
+            val target = firstLine + (0 until active).count { !hidden(it) }
+            val view = list.layoutInfo
+            val seen = view.visibleItemsInfo.firstOrNull { it.index == target }
+            val inView = seen != null && seen.offset >= view.viewportStartOffset && seen.offset + seen.size <= view.viewportEndOffset
+            if (!inView) list.animateScrollToItem(target)
+        }
         LazyColumn(Modifier.weight(1f), state = list) {
             item {
                 Column(
@@ -1102,14 +1116,20 @@ fun V2RecordingContent(
                 onSeek = onSeek,
                 modifier = Modifier.liftsToasts(toasts),
                 markers = head.bookmarks.map { it.atMs }
-            ) { close -> SpeedMenu(speed, onSpeed, head, close) }
+            ) { close -> SpeedMenu(speed, onSpeed, head, follow to { follow = it }, close) }
         }
     }
 }
 
-/** The player's 1× menu: the speeds (the one playing ticked), then Skip silence, on or off. */
+/** The player's 1× menu: the speeds (the one playing ticked), then Skip silence and Follow, each on or off. */
 @Composable
-private fun SpeedMenu(speed: Float, onSpeed: (Float) -> Unit, head: RecordingHead, close: () -> Unit) {
+private fun SpeedMenu(
+    speed: Float,
+    onSpeed: (Float) -> Unit,
+    head: RecordingHead,
+    follow: Pair<Boolean, (Boolean) -> Unit>,
+    close: () -> Unit
+) {
     val c = EchoV2.colors
     Text(
         stringResource(R.string.v2_speed),
@@ -1130,10 +1150,11 @@ private fun SpeedMenu(speed: Float, onSpeed: (Float) -> Unit, head: RecordingHea
             modifier = Modifier.semantics { selected = on }
         )
     }
+    com.echoledger.mobile.ui.v2.components.EchoDivider()
     head.onSkipSilence?.let { onSkip ->
-        com.echoledger.mobile.ui.v2.components.EchoDivider()
         com.echoledger.mobile.ui.v2.components.EchoSwitch(head.skipSilence, onSkip, label = stringResource(R.string.v2_rec_skip_silence))
     }
+    com.echoledger.mobile.ui.v2.components.EchoSwitch(follow.first, follow.second, label = stringResource(R.string.v2_rec_follow))
 }
 
 /** Two speeds this close are the same one (a speed is a float). */

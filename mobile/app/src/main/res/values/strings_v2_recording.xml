@@ -105,6 +105,8 @@
     <string name="v2_rec_version_previous_in">Previous (%1$s)</string>
     <string name="v2_rec_live">Live captions (final pending)</string>
     <string name="v2_rec_skip_silence">Skip silence</string>
+    <!-- Follow: the transcript keeps the line being played in view. -->
+    <string name="v2_rec_follow">Follow</string>
     <string name="v2_rec_bookmark_at">Bookmark at %1$s</string>
     <string name="v2_rec_detail_device">Device</string>
     <string name="v2_rec_detail_created">Recorded</string>
