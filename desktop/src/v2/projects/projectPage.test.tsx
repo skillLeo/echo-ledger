@@ -303,5 +303,67 @@ describe("a project's Settings on today's server (before 2.0.0-cd)", () => {
   });
 });
 
+describe("a project's page with the other launch flags on too", () => {
+  const glyph = ICON_GROUPS[0].icons[0].name;
+  const labelled = () => respond("library_list", [makeItem("r1", {
+    title: "Call 1", started_at: new Date(Date.UTC(2026, 10, 20, 9)).toISOString(), client: { id: "c1", name: "Qureshi Textiles" } as never,
+    labels: ["Urgent"], label_colors: { Urgent: "#e5484d" },
+  })]);
+
+  it("labels_v2: its rows draw labels as the Library's chips, with the label's icon; without it dots, and no labels asked for", async () => {
+    labelled();
+    respond("lists_get", [{ key: "urgent", name: "Urgent", color: "#e5484d", position: 0, count: 1, icon: glyph }]);
+    await show({ labelsV2: true });
+    const recent = screen.getByRole("region", { name: "Recent" });
+    const chip = recent.querySelector(".el-rec__label--chip")!;
+    expect(chip).toHaveTextContent("Urgent");
+    expect(chip.querySelector(".el-label-icon svg")).not.toBeNull();
+    await openTab("Recordings");
+    expect(document.querySelector(".el-rec__label--chip .el-label-icon svg")).not.toBeNull();
+    cleanupPage();
+    resetTauriMock();
+    labelled();
+    respond("client_workspace", { data: WS });
+    await show();
+    expect(screen.getByRole("region", { name: "Recent" }).querySelector(".el-rec__label--chip")).toBeNull();
+    expect(screen.getByRole("region", { name: "Recent" }).querySelector(".el-rec__label")).not.toBeNull();
+    expect(callsOf("lists_get")).toHaveLength(0);
+  });
+
+  it("request_messages: the Submissions tab has its count before it's opened, so the row of tabs stays put", async () => {
+    respond("request_submissions", { data: [{ id: "s1" }, { id: "s2" }], next_cursor: null });
+    await show({ submissions: true });
+    const tab = screen.getByRole("tab", { name: /^Submissions/ });
+    expect(tab).toHaveAttribute("aria-selected", "false");
+    expect(tab.querySelector(".el-tab__count")).toHaveTextContent("2");
+    expect(callsOf("request_submissions")[0]).toMatchObject({ clientId: "c1" });
+  });
+
+  it("is as wide as All projects, and its breadcrumb is the way back (no back button above it)", async () => {
+    const p = await show({ onProjects: vi.fn() });
+    const page = document.querySelector('[data-v2="workspace"]')!;
+    expect(page).toHaveClass("el-page");
+    expect(page).not.toHaveClass("el-page--narrow");
+    expect(page.querySelector(".el-page__back")).toBeNull();
+    fireEvent.click(within(screen.getByRole("navigation", { name: "Where this project is" })).getByRole("button", { name: "Projects" }));
+    expect(p.onProjects).toHaveBeenCalledTimes(1);
+    cleanupPage();
+    await show({ v2: false, onProjects: vi.fn() });
+    expect(document.querySelector('[data-v2="workspace"]')).toHaveClass("el-page--narrow");
+    expect(document.querySelector(".el-page__back")).not.toBeNull();
+  });
+
+  it("its menu has an icon on every item, as the row menu does; the page before projects_v2 keeps its menu without", async () => {
+    const icon = () => <svg data-testid="rename-glyph" />;
+    await show({ onArchive: vi.fn(), menu: [{ label: "Rename", icon, onPick: vi.fn() }] });
+    fireEvent.click(screen.getByRole("button", { name: "Project menu" }));
+    for (const name of ["Copy for AI", "Archive", "Rename"]) expect(screen.getByRole("menuitem", { name }).querySelector("svg"), name).not.toBeNull();
+    cleanupPage();
+    await show({ v2: false, menu: [{ label: "Rename", icon, onPick: vi.fn() }] });
+    fireEvent.click(screen.getByRole("button", { name: "Project menu" }));
+    expect(screen.getByRole("menuitem", { name: "Rename" }).querySelector("svg")).toBeNull();
+  });
+});
+
 const titleCase = (word: string) => word[0].toUpperCase() + word.slice(1);
 
