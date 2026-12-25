@@ -3,6 +3,8 @@ package com.echoledger.mobile.testsupport
 import android.app.Activity
 import android.app.Service
 import android.content.Intent
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
@@ -89,6 +91,9 @@ abstract class AppTest {
         return controller
     }
 
+    private fun isOver(service: ServiceController<out Service>): Boolean =
+        (service.get() as? LifecycleOwner)?.lifecycle?.currentState == Lifecycle.State.DESTROYED
+
     /** A view model the test created itself; its coroutines are cancelled when the test ends. */
     protected fun <T : ViewModel> T.clearedAfterTest(): T = also { viewModels += it }
 
@@ -103,7 +108,8 @@ abstract class AppTest {
         runCatching { com.echoledger.mobile.overlay.StartBanner.hide() }
         activities.asReversed().forEach { runCatching { it.pause().stop().destroy() } }
         activities.clear()
-        services.asReversed().forEach { runCatching { it.destroy() } }
+        // A service that its test closed is over already: Android never closes one twice, and its lifecycle refuses it.
+        services.asReversed().filterNot(::isOver).forEach { runCatching { it.destroy() } }
         services.clear()
         viewModels.forEach { it.viewModelScope.cancel() }
         viewModels.clear()

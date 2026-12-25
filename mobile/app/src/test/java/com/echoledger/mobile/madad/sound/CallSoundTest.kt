@@ -128,10 +128,11 @@ class CallSoundTest {
         }
 
         recordAndSend(60_000)
+        for (at in listOf(60_000L, 90_000)) for (side in 0..1) assertInPlace(side, at)
         pause(25_000)
         recordAndSend(60_000)
-        // The pause was at 102 s of the recording. No clip lies over it: there the sound jumps.
-        for (at in listOf(60_000L, 90_000, 101_300, 102_100, 102_700, 140_000, 161_000)) {
+        // The pause was at 102 s of the recording. No clip lies over it: there the sound jumps. The ear keeps 90 seconds.
+        for (at in listOf(75_000L, 90_000, 101_300, 102_100, 102_700, 140_000, 161_000)) {
             for (side in 0..1) assertInPlace(side, at)
         }
 
@@ -253,12 +254,16 @@ class CallSoundTest {
     fun `over a real connection that breaks twice the ear has every second beside the breaks`() {
         val relay = PretendRelay()
         val news = CopyOnWriteArrayList<CallNews>()
+        // Android's own clocks stand still in a test without Android.
+        val steady = { System.nanoTime() / 1_000_000 }
         val call = CallRelay(
             tickets = { TicketAnswer.Here(CallTicket(relay.url, "t", 900_000, emptyList())) },
             talk = PretendTalk(),
             sound = sound,
             networks = { AutoCloseable {} },
-            policy = CallPolicy(backoffMs = listOf(10, 20, 40), ticketRetryMs = 50, notYetMs = 10, pingMs = 2_000)
+            policy = CallPolicy(backoffMs = listOf(10, 20, 40), ticketRetryMs = 50, notYetMs = 10, pingMs = 2_000),
+            clock = steady,
+            awake = steady
         ) { news += it }
         fun waitFor(what: () -> String, check: () -> Boolean) {
             val until = System.nanoTime() + 10_000_000_000

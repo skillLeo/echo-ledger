@@ -175,12 +175,8 @@ class RecordingEarTest : AppTest() {
             over.incrementAndGet()
         }
 
-        /** Whether nothing comes for longer than the recorder needs for a piece. */
-        fun isQuiet(): Boolean {
-            val before = got.size
-            Thread.sleep(40 + 5 * holdMs)
-            return got.size == before
-        }
+        /** Where sound was left out: the helper sent more than came here. */
+        fun jumps() = got.zipWithNext().filter { (a, b) -> b.piped - a.piped != b.frames.toLong() }
     }
 
     /** Every piece is what the helper sent at the place it is said to be, and the recording has no hole. */
@@ -220,24 +216,29 @@ class RecordingEarTest : AppTest() {
     @Test
     fun `the sound begins at the answer, and a pause is not in it`() {
         arm()
-        // Two rings, then both talk. During the pause this pipe runs empty as fast as it can: so there are five minutes more.
+        // Two rings, then both talk, for ten minutes more: a pause reads this pipe as fast as it can.
         val rang = join(ring(1_000), ShortArray(rate * 3), ring(1_000), ShortArray(rate))
-        helper.more = 300 * rate
+        helper.more = 600 * rate
         val ear = Ear(holdMs = 8)
         val talk = stereo(join(ShortArray(rang.size), voice(4_000, 1)), join(rang, voice(4_000, 2)))
         call(talk, ear, during = {
             pumpUntil("some talk") { ear.got.size > 60 }
-            press(RecordingService.ACTION_PAUSE)
-            pumpUntil("the pause") { ear.isQuiet() }
-            press(RecordingService.ACTION_RESUME)
+            // A pause that began and ended within one piece left nothing out: then once more.
+            var presses = 0
+            do {
+                press(RecordingService.ACTION_PAUSE)
+                Thread.sleep(10)
+                press(RecordingService.ACTION_RESUME)
+                val before = ear.got.size
+                pumpUntil("talk after the pause") { ear.got.size > before + 5 }
+            } while (ear.jumps().isEmpty() && ++presses < 50)
             Thread.sleep(3_200)
         })
         assertInPlace(ear)
         val first = ear.got[0]
         val began = (first.piped - first.frames) / 48
         assertTrue("begins at $began ms: after the last ring, with the first word", began in 5_000..6_000)
-        val jumps = ear.got.zipWithNext().filter { (a, b) -> b.piped - a.piped != b.frames.toLong() }
-        assertEquals("one pause", 1, jumps.size)
+        assertEquals("one pause", 1, ear.jumps().size)
         assertEquals(1 to 1, asked to ear.over.get())
     }
 
