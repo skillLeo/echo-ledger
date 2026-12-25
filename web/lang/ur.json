@@ -604,7 +604,7 @@
     "Choose files": "فائلیں چنیں",
     "or drop them here. Paste a screenshot with Ctrl+V.": "یا انہیں یہاں چھوڑیں۔ اسکرین شاٹ Ctrl+V سے پیسٹ کریں۔",
     "Take screenshot": "اسکرین شاٹ لیں",
-    "Sound, video, PDF, Word, text and pictures.": "آواز، ویڈیو، PDF، Word، متن اور تصویریں۔",
+    "Sound, video, PDF, Word, text and pictures.": "آواز، ویڈیو، PDF، ورڈ، متن اور تصویریں۔",
     "Sound and video files.": "آواز اور ویڈیو کی فائلیں۔",
     "This type of file is not taken here.": "اس قسم کی فائل یہاں نہیں لی جاتی۔",
     "Only sound and video files are taken here.": "یہاں صرف آواز اور ویڈیو کی فائلیں لی جاتی ہیں۔",
@@ -3798,5 +3798,9 @@
     ":count file from :name|:count files from :name": ":name کی طرف سے :count فائل|:name کی طرف سے :count فائلیں",
     "someone": "کسی",
     "Sent to your project **:where**.": "آپ کے پروجیکٹ **:where** میں بھیجا گیا۔",
-    "Sent with your request link **:where**.": "آپ کے درخواست کے لنک **:where** سے بھیجا گیا۔"
+    "Sent with your request link **:where**.": "آپ کے درخواست کے لنک **:where** سے بھیجا گیا۔",
+    "This message was already sent.": "یہ پیغام پہلے ہی بھیجا جا چکا ہے۔",
+    "Link not available": "لنک دستیاب نہیں",
+    "This link is no longer available": "یہ لنک اب دستیاب نہیں",
+    "It may have expired or been removed. Ask the person who shared it for a new link.": "ہو سکتا ہے اس کی مدت ختم ہو گئی ہو یا اسے ہٹا دیا گیا ہو۔ جس نے اسے شیئر کیا ہے اس سے نیا لنک مانگیں۔"
 }
