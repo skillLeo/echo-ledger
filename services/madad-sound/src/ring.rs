@@ -11,8 +11,10 @@ use crate::{Clip, PACKET_MS, PACKET_SAMPLES, SAMPLES_PER_MS};
 
 /// How long sound is kept. Older sound cannot be read any more, and its memory is zero.
 pub const KEEP_MS: u64 = 90_000;
-/// A new decoder needs about this long until it sounds as it should: so much more is decoded and thrown away.
-const SETTLE_MS: u64 = 80;
+/// A new decoder must hear this much before it says what one says that heard everything: so much more is decoded and thrown
+/// away. Measured on two hours of speech in four languages, 71,000 beginnings: with 80 ms the first 200 ms were wrong by more
+/// than half in one of 180, up to 14 times too loud; with 160 ms in one of 9,000; from 320 ms on in none, by 5 % at most.
+const SETTLE_MS: u64 = 320;
 
 /// The last [`KEEP_MS`] of both sides, in the packets they came in. Dropping it, or [`Ring::clear`], leaves zeros behind.
 ///
@@ -210,13 +212,18 @@ fn decode<'a>(pieces: impl Iterator<Item = &'a Message>, start: u64, end: u64) -
             if at_ms + PACKET_MS + SETTLE_MS <= start {
                 continue;
             }
-            if unpack(piece.format(), &mut decoder, packet, &mut out).is_err() {
-                broken = Some(NoClip::Gap { from_ms: at_ms, to_ms: at_ms + PACKET_MS });
-                break 'pieces;
-            }
             // How far the first sample of `out` lies before the start of the clip. It is less than one packet, or 0, from
             // the packet on that holds the start.
             let ahead = (start * SAMPLES_PER_MS as u64 + delay(piece.format()) as u64).saturating_sub(at_ms * SAMPLES_PER_MS as u64);
+            if unpack(piece.format(), &mut decoder, packet, &mut out).is_err() {
+                // Nothing of it is in the clip: a new decoder runs in on the packets behind it.
+                if ahead >= PACKET_SAMPLES as u64 {
+                    decoder = None;
+                    continue;
+                }
+                broken = Some(NoClip::Gap { from_ms: at_ms, to_ms: at_ms + PACKET_MS });
+                break 'pieces;
+            }
             let Some(part) = out.get(ahead as usize..) else { continue };
             let len = part.len().min(samples.len() - filled);
             samples[filled..filled + len].copy_from_slice(&part[..len]);
