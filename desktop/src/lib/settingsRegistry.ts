@@ -142,7 +142,7 @@ export function shortcutWhen(action: string): string | null {
 /** The questions Help answers (desktop wording). */
 export const HELP_ARTICLES: readonly SettingEntry[] = [
   { id: "help.article.pay", title: "How do I pay for Pro or Business?", page: "help", kind: "help", target: "plan.upgrade", requires: { plans: true },
-    answer: "Click Upgrade, choose a plan and send the amount to our bank account. Then add a screenshot of the receipt." },
+    answer: "Click Upgrade, choose a plan and send the amount to the account shown (bank transfer or JazzCash). Then add a screenshot of the receipt." },
   { id: "help.article.approval_time", title: "How long does approval take?", page: "help", kind: "help", target: "plan.request", requires: { plans: true },
     answer: "We check receipts every day. Most are done within a few hours." },
   { id: "help.article.receipt", title: "How do I send my payment screenshot?", page: "help", kind: "help", target: "plan.receipt", requires: { plans: true },
