@@ -33,10 +33,23 @@ const MAX_NAMES: usize = 500;
 const MAX_JOB: usize = 16 * 1024;
 const MAX_WORDS: usize = 200;
 const MAX_FACTS: usize = 32;
+/// A recording's own name: this, and at most so many letters, digits, `-` and `_`.
+const NAME: &str = "c_";
+const MAX_NAME: usize = 64;
 /// The longest id that is given back in an answer.
 pub(super) const MAX_ID_BYTES: usize = 40;
 
-/// A message of the recording app, as far as this relay uses it.
+/// One message of the recording app.
+pub(super) struct Sent {
+    /// The record it belongs to. The app names each one itself, and takes a new name when a record has to begin again. The
+    /// `sid` of the ticket is another thing: nobody compares the two. The name never goes into a log.
+    pub record: String,
+    /// Where the recording is.
+    pub at_ms: u64,
+    pub heard: Heard,
+}
+
+/// What a message says, as far as this relay uses it.
 pub(super) enum Heard {
     State(State),
     /// The whole line, as it is now.
@@ -88,8 +101,6 @@ impl std::fmt::Debug for Heard {
 pub(super) enum Unread {
     /// Not a message of the contract.
     Broken,
-    /// It names another call.
-    OtherCall,
     /// A job that is too long, or has too many words or facts.
     BadJob,
 }
@@ -292,11 +303,11 @@ struct TicketData {
     token: String,
 }
 
-/// Reads one message for the call `call`: where the recording is, and what it says.
-pub(super) fn read(message: &[u8], call: &str) -> Result<(u64, Heard), Unread> {
+/// Reads one message.
+pub(super) fn read(message: &[u8]) -> Result<Sent, Unread> {
     let envelope: Envelope = parse(message)?;
-    if envelope.call != call {
-        return Err(Unread::OtherCall);
+    if !is_record(&envelope.call) {
+        return Err(Unread::Broken);
     }
     let heard = match envelope.kind.as_str() {
         "call.state" => Heard::State(parse::<With<StateData>>(message)?.data.into()),
@@ -327,7 +338,11 @@ pub(super) fn read(message: &[u8], call: &str) -> Result<(u64, Heard), Unread> {
         "ticket" => Heard::Ticket(parse::<With<TicketData>>(message)?.data.token),
         _ => Heard::Other,
     };
-    Ok((envelope.at_ms, heard))
+    Ok(Sent {
+        record: envelope.call,
+        at_ms: envelope.at_ms,
+        heard,
+    })
 }
 
 fn parse<'m, T: Deserialize<'m>>(message: &'m [u8]) -> Result<T, Unread> {
@@ -457,6 +472,15 @@ fn is_name(name: &str) -> bool {
         && name
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b"-._".contains(&b))
+}
+
+fn is_record(name: &str) -> bool {
+    name.strip_prefix(NAME).is_some_and(|rest| {
+        (1..=MAX_NAME).contains(&rest.len())
+            && rest
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
+    })
 }
 
 /// `<side>-<n>`, so that an id can stand in a log.
@@ -721,20 +745,23 @@ impl Lines {
     }
 }
 
-/// A message of the relay to the recording app. It has no `seq`, no `at_ms` and no `rev`: those are the app's.
+/// A message of the relay to the recording app. It has no `seq`, no `at_ms` and no `rev`: those are the app's. `call` is the
+/// name of the record it belongs to, once the app has named one.
 #[derive(Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub(super) enum Reply<'a> {
     /// The first message: whether the relay still knows this call, and what this ticket allows.
     Ready {
-        call: &'a str,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        call: Option<&'a str>,
         resumed: bool,
         rights: Vec<&'static str>,
         sound: bool,
     },
     /// What one part found for one line. `text` is what it was made from: a result for other words is dropped.
     Result {
-        call: &'a str,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        call: Option<&'a str>,
         line_id: &'a str,
         text: &'a str,
         of: &'static str,
@@ -742,20 +769,23 @@ pub(super) enum Reply<'a> {
     },
     /// The newer ticket is taken: what it allows.
     Ticket {
-        call: &'a str,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        call: Option<&'a str>,
         rights: Vec<&'static str>,
         sound: bool,
     },
     /// The checks of this call pause or go on.
     Checks {
-        call: &'a str,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        call: Option<&'a str>,
         state: &'static str,
         code: &'static str,
         message: &'static str,
     },
     /// This relay does not do this job yet: the app ends it itself.
     NotHere {
-        call: &'a str,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        call: Option<&'a str>,
         #[serde(rename = "do")]
         job: &'static str,
         line_id: &'a str,
@@ -765,7 +795,8 @@ pub(super) enum Reply<'a> {
         round: Option<u32>,
     },
     Error {
-        call: &'a str,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        call: Option<&'a str>,
         code: &'static str,
         message: &'static str,
     },
@@ -784,9 +815,9 @@ mod tests {
     use super::*;
 
     fn read_one(message: &Value) -> Result<Heard, Unread> {
-        read(message.to_string().as_bytes(), "c_1").map(|(at_ms, heard)| {
-            assert_eq!(at_ms, 5);
-            heard
+        read(message.to_string().as_bytes()).map(|sent| {
+            assert_eq!((sent.record.as_str(), sent.at_ms), ("c_1", 5));
+            sent.heard
         })
     }
 
@@ -1064,7 +1095,11 @@ mod tests {
             message
                 .to_string()
                 .replacen("\"facts\":[", &format!("\"facts\":[{deep},"), 1);
-        let Ok((_, Heard::SecondEar(asked))) = read(message.as_bytes(), "c_1") else {
+        let Ok(Sent {
+            heard: Heard::SecondEar(asked),
+            ..
+        }) = read(message.as_bytes())
+        else {
             panic!("a job")
         };
         assert_eq!((asked.facts.len(), asked.facts[0].get().len()), (2, 10_000));
@@ -1127,10 +1162,7 @@ mod tests {
             with("lang", json!("seven thousand")),
             Ok(Heard::Line(Line { lang: None, .. }))
         ));
-        assert!(matches!(
-            read(b"seven thousand", "c_1"),
-            Err(Unread::Broken)
-        ));
+        assert!(matches!(read(b"seven thousand"), Err(Unread::Broken)));
         assert!(matches!(
             read_one(&json!({"type": "check.card", "call": "c_1", "at_ms": 5, "data": {}})),
             Ok(Heard::Other)
@@ -1139,10 +1171,36 @@ mod tests {
             read_one(&json!({"type": "check.card", "call": "c_1", "data": {}})),
             Err(Unread::Broken)
         ));
-        assert!(matches!(
-            read_one(&json!({"type": "check.card", "call": "c_2", "at_ms": 5, "data": {}})),
-            Err(Unread::OtherCall)
-        ));
+    }
+
+    #[test]
+    fn a_record_has_a_name_of_one_fixed_form() {
+        let with = |name: &str| {
+            let message = json!({"type": "check.card", "call": name, "at_ms": 5, "data": {}});
+            read(message.to_string().as_bytes()).map(|sent| sent.record)
+        };
+        let longest = format!("c_{}", "x".repeat(64));
+        for name in ["c_1", "c_7f3k", "c_0B5e2c7a-1f_3", longest.as_str()] {
+            assert_eq!(with(name), Ok(name.to_owned()));
+        }
+        let too_long = format!("{longest}x");
+        for name in [
+            "",
+            "c",
+            "c_",
+            "c-1",
+            "C_1",
+            "r_1",
+            " c_1",
+            "c_1 ",
+            "c_1\n",
+            "c_\u{e4}",
+            "c_../x",
+            "c_a.b",
+            too_long.as_str(),
+        ] {
+            assert_eq!(with(name), Err(Unread::Broken), "{name:?}");
+        }
     }
 
     #[test]

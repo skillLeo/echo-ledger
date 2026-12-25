@@ -44,9 +44,10 @@ const MONEY_LASTS: i64 = 24 * 3600;
 
 /// What the server can take away beside the rights: all that a call knows from the person's file.
 const FILE: &str = "file";
-/// Calls the server took something from, whether they run here or not: as long as a ticket given out before may still
-/// come, and never more of them than this. The server names only calls it was asked about.
-const MARKED_FOR: i64 = MAX_TTL_SECS + LEEWAY_SECS;
+/// Calls the server took something from, whether they run here or not: as long as a ticket from before may still come (it
+/// may be signed, and end, a leeway later than this relay's clock says), and never more of them than this. The server
+/// names only calls it was asked about.
+const MARKED_FOR: i64 = MAX_TTL_SECS + 2 * LEEWAY_SECS;
 const MAX_MARKED: usize = 10_000;
 
 /// Why a call does not start here.
@@ -158,13 +159,45 @@ impl Known {
     }
 }
 
-/// What the server took from a call, each with the number of the last ticket it took it from. A newer ticket was given out
-/// by a server that knew, so it counts as it is.
+/// The tickets of a call that the server means when it takes something away. A ticket it signs later was given out by a
+/// server that knew, so it counts as it is.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct Until {
+    /// Every ticket up to this number.
+    pub n: u64,
+    /// Every ticket that was signed up to this second since 1970, whatever its number: the app may have fetched more of
+    /// them before, and show them now.
+    pub signed: i64,
+}
+
+impl Until {
+    /// The server has just said it, when it was asked about ticket `n`. Its clock may be a little ahead of this one.
+    pub fn now(n: u64) -> Self {
+        Until {
+            n,
+            signed: unix_now() + LEEWAY_SECS,
+        }
+    }
+
+    fn takes(self, claims: &CallClaims) -> bool {
+        claims.n <= self.n || claims.iat <= self.signed
+    }
+
+    /// An older order takes nothing back. Gives what counted before.
+    fn raise(&mut self, order: Until) -> Until {
+        let before = *self;
+        self.n = before.n.max(order.n);
+        self.signed = before.signed.max(order.signed);
+        before
+    }
+}
+
+/// What the server took from a call, and from which of its tickets.
 #[derive(Debug, Default, Clone)]
 struct Taken {
-    call: u64,
-    file: u64,
-    rights: [u64; Right::ALL.len()],
+    call: Until,
+    file: Until,
+    rights: [Until; Right::ALL.len()],
     /// After this, in seconds since 1970, no ticket from before can come any more.
     until: i64,
 }
@@ -172,11 +205,11 @@ struct Taken {
 impl Taken {
     /// What is left of this ticket.
     fn left_of(&self, mut claims: CallClaims) -> Result<CallClaims, Refused> {
-        if claims.n <= self.call {
+        if self.call.takes(&claims) {
             return Err(Refused::Stopped);
         }
-        for (right, through) in Right::ALL.into_iter().zip(self.rights) {
-            if claims.n <= through
+        for (right, until) in Right::ALL.into_iter().zip(self.rights) {
+            if until.takes(&claims)
                 && let Some(names) = &mut claims.rights
             {
                 names.retain(|name| name != right.as_str());
@@ -366,42 +399,38 @@ impl Calls {
         Ok(left)
     }
 
-    /// The server says that this call must stop: its sound goes now, the app is told, and no ticket up to number `n` opens it
+    /// The server says that this call must stop: its sound goes now, the app is told, and none of these tickets opens it
     /// again, or opens it at all when the call is not known here yet.
-    pub fn stop(&self, id: &str, n: u64) {
+    pub fn stop(&self, id: &str, tickets: Until) {
         let mut list = self.list();
-        let taken = list.mark(id);
-        let before = taken.call;
-        taken.call = n.max(before);
+        let before = list.mark(id).call.raise(tickets);
         if let Some(call) = list.known.get(id)
-            && call.claims.n > before
-            && call.claims.n <= n
+            && !before.takes(&call.claims)
+            && tickets.takes(&call.claims)
         {
             call.tell(Control::Stop);
         }
     }
 
-    /// The server took one right away, from all tickets of this call up to number `n`, or the person's file (`file`). A
-    /// name that stands for nothing here changes nothing. A call with no right left stops.
-    pub fn take_right(&self, id: &str, n: u64, right: &str) {
+    /// The server took one right away from these tickets of this call, or the person's file (`file`). A name that stands for
+    /// nothing here changes nothing. A call with no right left stops.
+    pub fn take_right(&self, id: &str, tickets: Until, right: &str) {
         let at = Right::ALL.iter().position(|known| known.as_str() == right);
         if at.is_none() && right != FILE {
             return;
         }
         let mut list = self.list();
         let taken = list.mark(id);
-        let through = match at {
-            Some(at) => &mut taken.rights[at],
-            None => &mut taken.file,
+        let before = match at {
+            Some(at) => taken.rights[at].raise(tickets),
+            None => taken.file.raise(tickets),
         };
-        let before = *through;
-        *through = n.max(before);
         let taken = taken.clone();
         // The server says the same again and again. Once is enough.
         let Some(call) = list
             .known
             .get(id)
-            .filter(|call| call.claims.n > before && call.claims.n <= n)
+            .filter(|call| !before.takes(&call.claims) && tickets.takes(&call.claims))
         else {
             return;
         };
@@ -417,17 +446,19 @@ impl Calls {
         }
     }
 
-    /// Whether the call may have the person's file with ticket number `n`. A part that brings a file into a call asks first.
-    pub fn may_have_file(&self, id: &str, n: u64) -> bool {
-        self.list().taken.get(id).is_none_or(|taken| taken.file < n)
+    /// Whether a call may have the person's file with this ticket. A part that brings a file into a call asks first.
+    pub fn may_have_file(&self, claims: &CallClaims) -> bool {
+        let list = self.list();
+        let taken = list.taken.get(&claims.sid);
+        taken.is_none_or(|taken| !taken.file.takes(claims))
     }
 
     /// The calls that run, each with the number of its newest ticket.
     pub(super) fn running(&self) -> Vec<(String, u64)> {
         let list = self.list();
         let running = list.known.iter().filter(|(id, call)| {
-            let stopped = list.taken.get(*id).map_or(0, |taken| taken.call);
-            call.running.is_some() && call.claims.n > stopped
+            let stopped = list.taken.get(*id).map(|taken| taken.call);
+            call.running.is_some() && !stopped.is_some_and(|until| until.takes(&call.claims))
         });
         running
             .map(|(id, call)| (id.clone(), call.claims.n))
@@ -720,11 +751,11 @@ mod tests {
 
         let say = |kind: &str, data: Value| {
             let message =
-                json!({"v": 1, "seq": 1, "type": kind, "call": "c-1", "at_ms": 0, "data": data});
+                json!({"v": 1, "seq": 1, "type": kind, "call": "c_1", "at_ms": 0, "data": data});
             frame(0x81, message.to_string().as_bytes())
         };
         let line = |id: &str, start_ms: u64| {
-            let message = json!({"type": "job", "do": "second_ear", "call": "c-1", "at_ms": 0,
+            let message = json!({"type": "job", "do": "second_ear", "call": "c_1", "at_ms": 0,
                 "data": {"line_id": id, "side": "them", "start_ms": start_ms, "end_ms": start_ms + 500, "heard": "words"}});
             frame(0x81, message.to_string().as_bytes())
         };
@@ -756,8 +787,8 @@ mod tests {
             assert!(read > 0, "the call ended: {said}");
             said.push_str(&String::from_utf8_lossy(&bytes[..read]));
         }
-        let broken = json!({"type": "result", "call": "c-1", "line_id": "them-1", "text": "words", "of": "ear2", "data": {"no_clip": "busy"}});
-        let heard = json!({"type": "result", "call": "c-1", "line_id": "them-2", "text": "words", "of": "ear2", "data": {"from_ms": 1_200}});
+        let broken = json!({"type": "result", "call": "c_1", "line_id": "them-1", "text": "words", "of": "ear2", "data": {"no_clip": "busy"}});
+        let heard = json!({"type": "result", "call": "c_1", "line_id": "them-2", "text": "words", "of": "ear2", "data": {"from_ms": 1_200}});
         let read = |wanted: &Value| {
             said.split('\u{fffd}')
                 .filter_map(|part| part.find('{').map(|at| &part[at..]))
@@ -795,12 +826,12 @@ mod tests {
         let say = |message: Value| frame(0x81, message.to_string().as_bytes());
         let state = |state: &str| {
             say(
-                json!({"type": "call.state", "call": "c-1", "at_ms": 0, "data": {"state": state, "checks": "on"}}),
+                json!({"type": "call.state", "call": "c_1", "at_ms": 0, "data": {"state": state, "checks": "on"}}),
             )
         };
         let mut sent = state("live");
         for n in 0..20 {
-            sent.extend(say(json!({"type": "job", "do": "second_ear", "call": "c-1", "at_ms": 0,
+            sent.extend(say(json!({"type": "job", "do": "second_ear", "call": "c_1", "at_ms": 0,
                 "data": {"line_id": format!("them-{n}"), "side": "them", "start_ms": 0, "end_ms": 500, "heard": "words"}})));
         }
         app.write_all(&sent).await.unwrap();
@@ -863,7 +894,7 @@ mod tests {
     fn marks_go_with_the_last_ticket_they_are_for_and_are_never_more_than_their_ceiling() {
         let mut list = List::default();
         for n in 0..=MAX_MARKED {
-            list.mark(&format!("c-{n}")).call = 1;
+            list.mark(&format!("c-{n}")).call = Until { n: 1, signed: 0 };
             // The later the mark, the longer it is needed.
             let until = unix_now() + i64::try_from(n).unwrap();
             list.taken.get_mut(&format!("c-{n}")).unwrap().until = until;
@@ -873,7 +904,7 @@ mod tests {
         for taken in list.taken.values_mut() {
             taken.until = unix_now() - 1;
         }
-        list.mark("c-new").call = 1;
+        list.mark("c-new").call = Until { n: 1, signed: 0 };
         list.tidy();
         assert_eq!(list.taken.keys().collect::<Vec<_>>(), ["c-new"]);
     }

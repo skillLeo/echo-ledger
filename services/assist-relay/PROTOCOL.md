@@ -1106,7 +1106,7 @@ the key named by `kid`; the shared secret of the assist token opens no call, and
 | Claim | |
 |---|---|
 | `iss`, `aud` | the server's issuer; `madad-call` |
-| `sub`, `ws`, `sid`, `dev` | the person, the workspace, the call (the `call` of every message) and the device that records. They belong together |
+| `sub`, `ws`, `sid`, `dev` | the person, the workspace, the recording at the server, and the device that records: these four belong together. `sid` only ties the connection to that recording. It is not the `call` of a message, and the two are never compared |
 | `n`, `jti` | the number of this ticket among those of the call, from 1, and its own id. The highest number counts |
 | `iat`, `exp` | at most 15 minutes apart, with 30 s for clocks that differ |
 | `rights` | a list of `ear2`, `again`, `checks`, `sentences`, `web`, `agreed`. A missing list, a missing name and an unknown name are each a no |
@@ -1131,8 +1131,9 @@ its ticket until that ends, whatever the keys do.
 
 A call in `stop` is over within 20 seconds: its sound goes, the app gets one message (`checks`, `stopped`) and the close
 code `4401`. `without` takes one right away, or the person's `file`: what the call knows from it, and results made from it,
-are not kept and not sent any more. Both count for every ticket up to the one the call had when the relay asked; the next
-ticket says anew what the call may do. The answer gives no reason. No answer, or one in any other form, changes nothing, and
+are not kept and not sent any more. Both count for every ticket up to the one the call had when the relay asked, and for
+every ticket signed before the answer came, whatever its number (30 seconds are added, because two clocks differ). A ticket
+signed after that says anew what the call may do. The answer gives no reason. No answer, or one in any other form, changes nothing, and
 the relay asks again; a name in `right` that it does not know is left alone.
 
 **The engines.** Which engines and judges may hear anything, and how much room they have, only the server says,
@@ -1147,6 +1148,12 @@ answer that does not come or has another form changes nothing for 15 minutes, an
 ### App → relay, in a call
 
 Every text frame is a message of the contract with `call`; at most 64 KiB. A type the relay does not know is left alone.
+
+`call` is the name of the record: `c_` and 1 to 64 letters, digits, `-` and `_`. The app picks it, and a new one when a
+record has to begin again after a fault. The first message on a connection says which record it is, and no sound is taken
+before it. A message with another name begins a new record: the relay forgets the lines, the jobs, the `names`, the sound,
+the clips and the running work of the one before, no late result of it is sent, and times and line ids may start again. What
+the call has used of its limits stays used. A connection may name 20 records; one more closes it with `1008` (`too_much`).
 
 - **Sound**: a binary frame, 100 ms of one side: 5 packets of 20 ms, Opus at 16 kHz mono, with the side and `start_ms` in
   the recording's own time (`madad_sound::frame`, at most 3,220 bytes). A start that does not follow the last piece is a
@@ -1195,7 +1202,8 @@ about who, which call or which file it is. relay.toml, `[again]`.
 
 ### Relay → app, in a call
 
-Each has `call`, and none has `seq`, `at_ms` or `rev`: the app numbers what it passes on.
+Each has the `call` of its record, once the app has named one, and none has `seq`, `at_ms` or `rev`: the app numbers what
+it passes on.
 
 - `ready` `{"resumed", "rights", "sound"}`: `rights` are the ones that count, `sound` whether sound is wanted at all.
 - `result` `{"line_id", "text", "of", "data"}`: `text` is the exact `heard` it was made from; when the line says something
@@ -1219,9 +1227,9 @@ Each has `call`, and none has `seq`, `at_ms` or `rev`: the app numbers what it p
   used up: "Listening again is used up for this call. Captions and checks continue."
 - `ticket` `{"rights", "sound"}`: what counts from now on: the newer ticket, or this one after the server took a right away.
   That right does not come back with the same ticket.
-- `error` `{"code", "message"}`: `bad_message`, `other_call` (it names another call, whether there is one or not), `bad_job`
-  (a job over 16 KiB, or with more than 200 words or 32 facts), `bad_sound`, `not_allowed` (sound although `sound` is
-  false: once for a ticket), `ticket_refused`. At most one a second, never with anything of what was sent.
+- `error` `{"code", "message"}`: `bad_message`, `bad_job` (a job over 16 KiB, or with more than 200 words or 32 facts),
+  `bad_sound`, `not_allowed` (sound although `sound` is false: once for a ticket), `ticket_refused`. At most one a second,
+  never with anything of what was sent.
 
 ### Limits of a call
 
@@ -1242,7 +1250,8 @@ Each has `call`, and none has `seq`, `at_ms` or `rev`: the app numbers what it p
 | A message in parts | 64 parts, and none before the last is empty | the connection closes with `1002` |
 
 Its close codes: `4410` the call is over here: it has ended, calls were switched off, or it made room for another (don't
-reconnect); `4401` the ticket is over (`ticket_refused`: get a new one and come back); `1002` not a WebSocket frame; `1009`,
+reconnect); `4401` the ticket is over (`ticket_refused`: get a new one and come back); `1002` not a WebSocket frame; `1008`
+more than 20 records on one connection; `1009`,
 `1012`, `4408` and `4409` as below.
 
 ## Close codes
