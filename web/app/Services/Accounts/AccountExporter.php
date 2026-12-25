@@ -40,6 +40,7 @@ use App\Services\AuditLog;
 use App\Services\CallRules;
 use App\Services\Library\SavedViews;
 use App\Services\Lists\LabelLists;
+use App\Services\Madad\CallLines;
 use App\Services\Screens\ScreenStore;
 use App\Services\SettingsRepository;
 use App\Services\Storage\RecordingFiles;
@@ -217,6 +218,9 @@ final class AccountExporter
                     $this->addText($name, $this->exporter->export($transcript, $format, ['view' => $view, 'zone' => $this->settings->timezoneFor($user)])['body']);
                     $files[] = $name;
                 }
+            }
+            if ($transcript->kind === TranscriptKind::Live && ($lines = app(CallLines::class)->of($session)) !== []) {
+                $this->addText($files[] = "{$folder}/live-captions-records.json", (string) json_encode($lines, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION));
             }
         }
 
