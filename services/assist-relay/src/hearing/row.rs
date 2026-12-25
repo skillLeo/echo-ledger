@@ -250,7 +250,8 @@ impl Rests {
                 rest.faults = 0;
                 return;
             }
-            // They say nothing about the company: this clip or this language was not for it, our own settings keep it
+            // They say nothing about the company: this clip or this language was not for it (a person who speaks another
+            // language than their line says must not take an engine from everybody else's calls), our own settings keep it
             // closed, or it is busy, which ends by itself.
             Err(
                 EngineError::Off
@@ -261,6 +262,8 @@ impl Rests {
                 | EngineError::BadAsk
                 | EngineError::TooShort
                 | EngineError::TooLarge
+                | EngineError::BadAnswer
+                | EngineError::Refused(400 | 413 | 415 | 422)
                 | EngineError::RateLimited { .. },
             ) => return,
             Err(EngineError::Auth) if key != rest.key => return,
@@ -269,12 +272,7 @@ impl Rests {
                 tracing::warn!(event = "ear_rests", vendor, why = "key");
                 return;
             }
-            Err(
-                EngineError::Timeout
-                | EngineError::Refused(_)
-                | EngineError::BadAnswer
-                | EngineError::Network,
-            ) => {
+            Err(EngineError::Timeout | EngineError::Refused(_) | EngineError::Network) => {
                 // After a rest one more fault is enough: the number goes back to 0 only with an answer.
                 rest.faults = rest.faults.saturating_add(1);
                 if rest.faults < FAULTS {
@@ -724,11 +722,30 @@ mod tests {
             EngineError::Unsupported,
             EngineError::Off,
             EngineError::NotBuilt,
+            EngineError::NotForCustomers,
+            EngineError::BadAnswer,
+            EngineError::Refused(400),
         ] {
             for _ in 0..3 {
                 stage.fails("mai-2.5", error).hear(line("ar")).await;
             }
             assert_eq!(stage.who(&line("ar"))[0], "mai-2.5", "{error:?}");
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_company_that_is_down_or_not_paid_rests() {
+        for error in [
+            EngineError::Timeout,
+            EngineError::Network,
+            EngineError::Refused(402),
+            EngineError::Refused(503),
+        ] {
+            let stage = stage();
+            for _ in 0..2 {
+                stage.fails("mai-2.5", error).hear(line("ar")).await;
+            }
+            assert_eq!(stage.who(&line("ar"))[0], "sada", "{error:?}");
         }
     }
 
