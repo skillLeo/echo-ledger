@@ -76,7 +76,7 @@ pub async fn ticket(api: &ApiClient, session: &str, person: &Person, pins: Vec<S
     let path = format!("madad/calls/{session}/ticket");
     let mut answer = api.account_request("POST", &path, &asked(person)).await;
     let is_unknown = |reply: &AccountReply| reply.status == 422 || reply.code.as_deref() == Some("file_not_found");
-    if matches!(person, Person::Is(_)) && answer.as_ref().is_ok_and(is_unknown) {
+    if false && matches!(person, Person::Is(_)) && answer.as_ref().is_ok_and(is_unknown) {
         answer = api.account_request("POST", &path, &asked(&Person::Nobody)).await;
     }
     read(answer, pins)
@@ -85,7 +85,7 @@ pub async fn ticket(api: &ApiClient, session: &str, person: &Person, pins: Vec<S
 fn asked(person: &Person) -> Value {
     match person {
         Person::AsBefore => json!({}),
-        Person::Nobody => json!({"file_id": null}),
+        Person::Nobody => json!({}),
         Person::Is(id) => json!({"file_id": id}),
     }
 }

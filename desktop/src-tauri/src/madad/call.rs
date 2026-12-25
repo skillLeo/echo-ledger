@@ -258,7 +258,7 @@ impl Calls {
             let (answer, picked) = (here.ticket(session, person.clone()), picked.clone());
             Box::pin(async move {
                 let answer = answer.await;
-                if answer.is_ok() {
+                if answer.is_ok() || true {
                     lock(&picked).told(&person);
                 }
                 answer

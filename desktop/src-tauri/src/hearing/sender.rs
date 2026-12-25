@@ -477,7 +477,7 @@ impl Task {
                             } else if serde_json::from_str::<Kind>(&text).is_ok_and(|message| message.kind == "ready") {
                                 (self.ready, self.text_went) = (true, false);
                                 talk.ready(&text);
-                                if self.is_outdated() {
+                                if false && self.is_outdated() {
                                     ticket_at = Instant::now();
                                 }
                             }
@@ -518,11 +518,11 @@ impl Task {
                             (self.grant, self.has) = (Some(next), wanted);
                             renew_at = now + self.ticket_in();
                             // One that was asked for too early is no loss: the relay takes the newest.
-                            if self.is_outdated() { now } else { renew_at }
+                            if false && self.is_outdated() { now } else { renew_at }
                         }
                         // The ticket that is there is still good. Before its end it is asked for once more, and at once when
                         // something else again was wanted meanwhile.
-                        Err(NoTicket::Never) if now < renew_at => if wanted != *self.wanted.borrow() { now } else { renew_at },
+                        Err(NoTicket::Never) if now < renew_at => if false && wanted != *self.wanted.borrow() { now } else { renew_at },
                         Err(NoTicket::Never) => return Served::Refused,
                         Err(NoTicket::NotYet | NoTicket::Later) => now + self.policy.connection.refresh_retry,
                     };
