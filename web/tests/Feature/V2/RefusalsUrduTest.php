@@ -228,7 +228,7 @@ it('says in the label editor what only the server refuses, in the page\'s langua
     app(InterfaceFlags::class)->set(LabelsV2::FLAG, true, 0, [], [], 'everyone');
     Livewire::test(LabelWindows::class)->call('openNew')->set('name', 'Site visits')->set('icon', 'no-such-icon')->call('save')->assertSet('refused', $icon);
 })->with([
-    'Urdu' => ['ur', 'فہرست میں سے ایک آئیکن چنیں۔'],
+    'Urdu' => ['ur', 'فہرست میں سے کوئی آئیکن چنیں۔'],
     'English' => ['en', 'Choose an icon from the list.'],
 ]);
 
