@@ -4,7 +4,8 @@
 //! Read on 25 Dec 2026: <https://docs.munsit.com/speech-to-text/transcribe> and
 //! <https://docs.munsit.com/openapi.json> (request, answer, price, what is kept),
 //! <https://docs.munsit.com/speech-to-text/get-started> (forms of sound), <https://docs.munsit.com/errors>,
-//! <https://docs.munsit.com/rate-limits>, and <https://docs.munsit.com/reference/endpoints> (regions).
+//! <https://docs.munsit.com/rate-limits>, <https://docs.munsit.com/reference/endpoints> (regions),
+//! <https://docs.munsit.com/deployment/compliance>, and <https://www.munsit.com/terms-and-conditions-munsit>.
 //!
 //! - Arabic only. The model takes the field `language` and ignores it, so it is not sent.
 //! - `hotwords` is one text, its entries parted by commas or new lines. "Short lists of 5-30 genuinely rare terms work
@@ -19,10 +20,13 @@
 //!   `DELETE` to the address of that `GET`. If this is not the call, the vendor may answer 404, and that looks the same
 //!   as a copy that is gone ([`crate::copies`]). So before a real call goes there: ask the vendor, or delete one
 //!   invented clip and see that the `GET` no longer finds it.
+//! - An account can turn on "HIPAA Mode": no stored recordings, sound in memory only. Whether a transcription over the
+//!   API then leaves its text behind is not said.
+//! - Sound and text train no model without the customer's written yes (terms, 5.4 of the part for customers).
 //! - The plan limits the calls at the same time (1 without a plan, up to 20 with one), and one more gets a 429. The
 //!   page says this of streamed speech; whether a transcription counts too is not said.
-//! - Not confirmed on the vendor's pages: whether sound is used for training, whether filler words are written, how
-//!   numbers are written (there is no field for either), and how fast it answers.
+//! - Not confirmed on the vendor's pages: whether filler words are written, how numbers are written (there is no field
+//!   for either), and how fast it answers.
 
 use std::sync::Arc;
 
