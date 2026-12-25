@@ -231,6 +231,7 @@ it('imports every value of a settings file', function () {
         'routing.final' => array_map(array_reverse(...), SettingsRepository::DEFAULTS['routing.final']),
         'routing.urdu_wait_hours' => 3,
         'routing.in_person_speakers' => false,
+        'routing.open_premium_for' => ['ar'],
         'captions.channels' => 'client_only',
         'default_language' => 'ur',
         'languages.auto_more' => ['fr', 'de'],

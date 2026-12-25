@@ -24,6 +24,20 @@ final class PdfPage
     /** Read by the model, from the page: every number is checked against the ones code found. */
     public const MODEL = 'model';
 
+    /** How much one quotation is compared with. A page that needs more was made to take time: there it counts as hidden. */
+    private const LOOKUPS = 500_000;
+
+    private const BYTES = 1_000_000_000;
+
+    /** @var array<string, int>|null how often each number stands in the text, worked out once */
+    private ?array $written = null;
+
+    /** @var array<string, int>|null how often the other reader found each */
+    private ?array $found = null;
+
+    /** @var array{all: string, byLength: array<int, array<array-key, true>>}|null the hidden pieces without their spaces: one after the other, and by their length */
+    private ?array $pieces = null;
+
     /**
      * @param  int  $number  1-based
      * @param  string|null  $by  who read it, null for nobody
@@ -64,9 +78,11 @@ final class PdfPage
             return false;
         }
         $key = Text::key(is_string($value) && ctype_digit($value) ? PageText::value($value) : $value);
-        $written = self::count(PageText::numbers($this->text))[$key] ?? 0;
+        $this->written ??= self::count(PageText::numbers($this->text));
+        $this->found ??= self::count($this->numbers);
+        $written = $this->written[$key] ?? 0;
 
-        return $written > 0 && $written <= (self::count($this->numbers)[$key] ?? 0);
+        return $written > 0 && $written <= ($this->found[$key] ?? 0);
     }
 
     /**
@@ -86,14 +102,41 @@ final class PdfPage
     public function hides(string $quote): bool
     {
         $quote = self::tight($quote);
-        foreach ($this->hidden as $piece) {
-            $piece = self::tight($piece);
-            if ($quote !== '' && $piece !== '' && (str_contains($quote, $piece) || str_contains($piece, $quote))) {
-                return true;
+        if ($quote === '' || $this->hidden === []) {
+            return false;
+        }
+        $pieces = $this->pieces ??= self::pieces($this->hidden);
+        if (strlen($quote) * count($pieces['byLength']) > self::LOOKUPS || strlen($quote) * strlen($pieces['all']) > self::BYTES || str_contains($pieces['all'], $quote)) {
+            return true;
+        }
+        // A page can have thousands of pieces, but of few lengths: each part of the quotation is looked up, not each piece.
+        foreach ($pieces['byLength'] as $length => $known) {
+            for ($at = strlen($quote) - $length; $at >= 0; $at--) {
+                if (isset($known[substr($quote, $at, $length)])) {
+                    return true;
+                }
             }
         }
 
         return false;
+    }
+
+    /**
+     * @param  list<string>  $hidden
+     * @return array{all: string, byLength: array<int, array<array-key, true>>}
+     */
+    private static function pieces(array $hidden): array
+    {
+        $byLength = $all = [];
+        foreach ($hidden as $piece) {
+            $piece = self::tight($piece);
+            if ($piece !== '' && ! isset($byLength[strlen($piece)][$piece])) {
+                $byLength[strlen($piece)][$piece] = true;
+                $all[] = $piece;
+            }
+        }
+
+        return ['all' => implode("\n", $all), 'byLength' => $byLength];
     }
 
     /**

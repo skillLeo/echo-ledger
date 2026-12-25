@@ -148,6 +148,23 @@ it('takes the one spoken to last in this app only when the screen says nothing a
         ->and(whoNames($this->me, ['number' => '+1 202 555 0100', 'app' => 'zoom']))->toBe([]);
 });
 
+it('takes nobody for the one of last time when the title can name somebody new', function (string $title, bool $last) {
+    whoFile($this->me, 'Last on Zoom', ['name' => 'Sara'], 3, SourceApp::Zoom);
+
+    expect(whoNames($this->me, ['title' => $title, 'app' => 'zoom']))->toBe($last ? ['Last on Zoom: last'] : []);
+})->with([
+    ['Weekly call with Omar Saleh', false],
+    ['Omar Saleh | Zoom', false],
+    ['مكالمة مع عمر صالح', false],
+    ['WhatsApp – +966 50 123 4567', false],
+    ['Zoom Meeting', true],
+    ['(1) WhatsApp voice call 0:12', true],
+    ['Meet – abc-defg-hij', true],
+    ['مكالمة فيديو واردة', true],
+    ['واٹس ایپ ویڈیو کال', true],
+    ['  ', true],
+]);
+
 it('answers about a teammate\'s file, another workspace\'s and a deleted one as about a name nobody has', function () {
     $workspaces = app(Workspaces::class);
     $team = Workspace::query()->findOrFail($this->me->current_workspace_id);

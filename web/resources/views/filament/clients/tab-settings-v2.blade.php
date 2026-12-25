@@ -81,7 +81,7 @@
         <section class="v2-po-card" aria-labelledby="ps-end">
             <h3 id="ps-end" class="v2-po-title">{{ $archived ? __('Unarchive') : __('Archive') }}</h3>
             <div class="v2-ps-row">
-                <span class="v2-po-muted">{{ $archived ? __('It goes back to Projects with its folders.') : __('It leaves Projects with its folders, and nothing in it changes. Its recordings stay in the Library.') }}</span>
+                <span class="v2-po-muted">{{ $archived ? \App\Support\PlaceNames::t('restores') : \App\Support\PlaceNames::t('archives') }}</span>
                 <button type="button" class="v2-ps-btn" wire:click="mountAction('archiveProject')" data-settings-archive>{{ $archived ? __('Unarchive') : __('Archive') }}</button>
             </div>
             <div class="v2-ps-row">

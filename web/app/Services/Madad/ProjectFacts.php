@@ -63,7 +63,7 @@ use LogicException;
  * transaction of its own takes what else it locks before it comes here, and gives it attempts (`DB::transaction($save, 3)`).
  *
  * @phpstan-type TopicRow array{id: string, slug: string, kind: string, names: array<string, string>, words: array<string, list<string>>, holds: list<string>, made_by: string, made_at: Carbon, confirmed_at: ?Carbon, asked_at: ?Carbon}
- * @phpstan-type FactRow array{id: string, topic_id: ?string, kind: string, value: ?array<string, mixed>, status: string, closed_by: ?string, outcome: ?string, said_by: ?string, quote: string, answer: ?array<string, mixed>, language: ?string, happened_at: ?Carbon, source: array{type: string, recording_id: ?string, transcript_id: ?string, line: ?int, start_ms: ?int, end_ms: ?int, file_id: ?string, page: ?int, line_ref: ?string, url: ?string, quote_start: ?int, quote_end: ?int}, proof: list<array<string, int|string|bool>>, made_by: string, verdict: ?string, confirmed_at: ?Carbon, replaced_at: ?Carbon, replaced_by: ?string, agreement_id: ?string}
+ * @phpstan-type FactRow array{id: string, topic_id: ?string, kind: string, value: ?array<string, mixed>, status: string, closed_by: ?string, outcome: ?string, said_by: ?string, quote: string, answer: ?array<string, mixed>, language: ?string, happened_at: ?Carbon, source: array{type: string, recording_id: ?string, transcript_id: ?string, line: ?int, start_ms: ?int, end_ms: ?int, file_id: ?string, page: ?int, line_ref: ?string, url: ?string, quote_start: ?int, quote_end: ?int}, proof: list<array<string, int|string|bool>>, second: list<int|float|string>|null, made_by: string, verdict: ?string, confirmed_at: ?Carbon, replaced_at: ?Carbon, replaced_by: ?string, agreement_id: ?string}
  * @phpstan-type RuleRow array{id: string, topic_id: ?string, kind: string, op: string, value: ?array<string, mixed>, text: string, private: bool, language: ?string, updated_at: CarbonInterface}
  * @phpstan-type Source array{source_type: string, capture_session_id?: string|null, transcript_id?: string|null, client_file_id?: string|null, happened_at?: CarbonInterface|null}
  * @phpstan-type Taken array{id: string, text_hash: string, try: int, my_speaker: ?string, links: array<string, string>}
@@ -785,6 +785,64 @@ final class ProjectFacts
     }
 
     /**
+     * Takes a version back: it stays readable and is agreed no more, and the client's page shows nothing of it. A fact it had
+     * closed is again what it was before the read back, a yes that waits for the person; one they said "Right" to is their
+     * own word and stays.
+     *
+     * @return bool false when it was taken back before, and nothing changed
+     */
+    public function takeBack(string $agreementId): bool
+    {
+        return $this->saving(function () use ($agreementId): bool {
+            $agreement = $this->one(ClientAgreement::class, $agreementId, lock: true);
+            if ($agreement->withdrawn_at !== null) {
+                return false;
+            }
+            $closed = $this->rows(ClientFact::class)->where(['agreement_id' => $agreement->id, 'status' => 'agreed', 'closed_by' => 'read_back'])->whereNull('confirmed_at');
+            foreach ($closed->lockForUpdate()->get() as $fact) {
+                $fact->update(['status' => 'accepted', 'closed_by' => null]);
+            }
+
+            return $agreement->update(['status' => 'withdrawn', 'withdrawn_at' => now()]);
+        });
+    }
+
+    /**
+     * Takes back all that one call agreed, in every version of it: up to the moment [$until], and in every file of its person
+     * that [$in] lets through, because another one may have been chosen since. Whose it is comes from the recording's own
+     * row, and which call an agreement is of from its lines: it names no recording that is filed elsewhere.
+     *
+     * @param  string|null  $until  as `at` stands in the lines
+     * @param  (Closure(string): bool)|null  $in  asked with the id of a file; null: in all of them
+     * @return array{id: string, version: int}|null the last of what it had agreed, also when it was taken back before
+     */
+    public static function takeBackOfCall(CaptureSession $recording, ?string $until = null, ?Closure $in = null): ?array
+    {
+        [$workspaceId, $userId] = [(int) $recording->workspace_id, (int) $recording->user_id];
+
+        return DB::transaction(function () use ($recording, $until, $in, $workspaceId, $userId): ?array {
+            $files = ClientAgreement::query()->withoutGlobalScopes([WorkspaceScope::class, OwnerScope::class])->where(['workspace_id' => $workspaceId, 'user_id' => $userId])
+                ->where('created_at', '>=', $recording->created_at)->distinct()->orderBy('client_id')->pluck('client_id')->all();
+            $made = [];
+            foreach ($in === null ? $files : array_filter($files, $in) as $file) {
+                $door = new self($file, $workspaceId, $userId);
+                $made = [...$made, ...$door->saving(function () use ($door, $recording, $until): array {
+                    $here = array_values(array_filter($door->agreements(), static fn (array $agreement): bool => ($agreement['lines']['call'] ?? null) === $recording->id
+                        && ($until === null || $agreement['lines']['at'] <= $until)));
+                    foreach ($here as $agreement) {
+                        $door->takeBack($agreement['id']);
+                    }
+
+                    return $here;
+                })];
+            }
+            usort($made, static fn (array $one, array $other): int => $other['lines']['at'] <=> $one['lines']['at']);
+
+            return $made === [] ? null : ['id' => $made[0]['id'], 'version' => $made[0]['version']];
+        }, self::ATTEMPTS);
+    }
+
+    /**
      * For the client's page and nothing else (the test of this door names its one caller): the newest sent version of one
      * agreement. The page is open to whoever has the link, also to somebody signed in to another account, so it never
      * opens this door. The ids are those of the link's own row: [$agreementId] is version 1.
@@ -1203,6 +1261,22 @@ final class ProjectFacts
     }
 
     /**
+     * How far the reading is of each source that has a reader: `waiting`, `reading`, `read`, `failed` or `skipped`, a call by
+     * the transcript that was read and a document by its file. One that is not here was never given to a reader.
+     *
+     * @return array{transcripts: array<string, string>, files: array<string, string>}
+     */
+    public function sourceStates(): array
+    {
+        $sources = $this->rows(ClientFactSource::class)->get(['transcript_id', 'client_file_id', 'state']);
+
+        return [
+            'transcripts' => $sources->whereNotNull('transcript_id')->pluck('state', 'transcript_id')->all(),
+            'files' => $sources->whereNotNull('client_file_id')->pluck('state', 'client_file_id')->all(),
+        ];
+    }
+
+    /**
      * The same for every file of this person in this workspace in one go, for the list of all of them: never more than
      * eight questions to the database. The number of rules stands apart: where others may look on, it is left out.
      *
@@ -1342,8 +1416,8 @@ final class ProjectFacts
 
     /**
      * What goes or is taken back alone, for the list of deletions that a restored backup repeats (DeletedKinds). What went
-     * with its project, its call or its file goes with them again. No screen deletes a topic or a fact yet; the first one
-     * that does finds its line here.
+     * with its project, its call or its file goes with them again. No screen deletes a topic, a fact or a draft of an
+     * agreement yet; the first one that does finds its line here.
      *
      * @return list<DeletedKind>
      */
@@ -1360,6 +1434,7 @@ final class ProjectFacts
             new DeletedKind('place', ClientPlace::class, new DeletedStep('places of the other side', static fn (ClientPlace $place): bool => $place->country !== null, static function (ClientPlace $place): void {
                 $place->forceFill(['country' => null, 'city' => null])->save();
             }), columns: ['country'], lost: static fn (ClientPlace $place): bool => $place->country === null),
+            DeletedKind::deleted('agreement_deleted', ClientAgreement::class, 'agreements deleted'),
         ];
     }
 
@@ -1487,6 +1562,7 @@ final class ProjectFacts
                 'quote_end' => $fact->quote_end,
             ],
             'proof' => FactProof::of($fact, $this->zone()),
+            'second' => $fact->second,
             'made_by' => $fact->made_by,
             'verdict' => $fact->verdict,
             'confirmed_at' => $fact->confirmed_at,

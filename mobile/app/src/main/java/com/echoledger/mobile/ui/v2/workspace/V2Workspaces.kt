@@ -34,7 +34,9 @@ import com.echoledger.mobile.R
 import com.echoledger.mobile.data.ClientDto
 import com.echoledger.mobile.data.LibraryItem
 import com.echoledger.mobile.ui.MainViewModel
+import com.echoledger.mobile.ui.PlaceNames
 import com.echoledger.mobile.ui.SmartFolder
+import com.echoledger.mobile.ui.placeText
 import com.echoledger.mobile.ui.v2.components.EchoBottomSheet
 import com.echoledger.mobile.ui.v2.components.EchoButton
 import com.echoledger.mobile.ui.v2.components.EchoButtonKind
@@ -349,7 +351,7 @@ private fun ProjectsHeader(sort: ProjectSort, onSort: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
-            stringResource(R.string.v2_ws_projects),
+            placeText(PlaceNames.Line.Heading),
             style = EchoV2.type.section,
             color = EchoV2.colors.textSecondary,
             modifier = Modifier.weight(1f).semantics { heading() }

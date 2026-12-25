@@ -154,7 +154,7 @@ final class NavFrame
                 'activity' => $activity['badge'] ?? null,
                 default => null,
             };
-            $places[] = ['key' => $key, 'label' => (string) $module['label'], 'icon' => (string) $module['icon'], 'url' => $module['url'], 'reason' => $module['reason'] ?? null,
+            $places[] = ['key' => $key, 'label' => (string) $module['label'], 'short' => (string) ($module['short'] ?? $module['label']), 'icon' => (string) $module['icon'], 'url' => $module['url'], 'reason' => $module['reason'] ?? null,
                 'badge' => $badge, 'shortcut' => $i + 1, 'active' => $here === $key,
                 'dot' => $key === 'settings' && self::needsSetup() && self::setupTabs() !== []];
         }

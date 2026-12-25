@@ -90,7 +90,7 @@ jobs:
       - name: Tools the tests use
         timeout-minutes: 10
         working-directory: .
-        run: bash .github/scripts/apt-install.sh ffmpeg qpdf
+        run: bash .github/scripts/apt-install.sh ffmpeg qpdf poppler-utils
 
       - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
         with:

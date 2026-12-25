@@ -23,22 +23,36 @@ require_once __DIR__.'/Support/fact_world.php';
 const ONE_DOOR_BEHIND = '/\b(ClientTopic|ClientFact|ClientFactSource|ClientRule|ClientAgreement)\b|\bclient_(topics|topic_covers|facts|fact_sources|rules|agreements)\b/';
 const ONE_DOOR_FILES = ['app/Models/ClientTopic.php', 'app/Models/ClientFact.php', 'app/Models/ClientFactSource.php', 'app/Models/ClientRule.php',
     'app/Models/ClientAgreement.php', 'app/Services/Madad/FactProof.php', 'app/Services/Madad/OpenPoints.php', 'app/Services/Madad/ProjectFacts.php',
-    'database/migrations/2027_03_01_000001_create_client_facts_tables.php', 'database/migrations/2027_03_09_000001_topics_keep_when_they_were_answered.php'];
+    'database/migrations/2027_03_01_000001_create_client_facts_tables.php', 'database/migrations/2027_03_09_000001_topics_keep_when_they_were_answered.php',
+    'database/migrations/2027_03_10_000001_add_second_to_client_facts.php'];
 
 /** Who may open the door. Add a new caller here with the reason; staff pages, exports for others and public pages never. */
 const ONE_DOOR_CALLERS = [
     // The app's addresses for the client's link: which agreement is the asking person's own, and that it was sent (MM-13b).
     'app/Http/Controllers/Api/Madad/AgreementLinkController.php',
+    // What both sides agreed in a call, with the ids of the call's own row.
+    'app/Http/Controllers/Api/Madad/CallAgreementController.php',
+    // The person's answers to a fact: Right, Fix, Not important, and which of two values is right.
+    'app/Http/Controllers/Api/Madad/FactAnswerController.php',
+    // A call that is moved: what it agreed is taken back, with the ids of its own row.
+    'app/Models/CaptureSession.php',
     // Takes the door's list of what can be deleted, and no row: a restored backup repeats those deletions.
     'app/Services/Deletions/DeletedKinds.php',
-    // What the relay gets for a call that runs, and the person's own page before one.
-    'app/Services/Madad/Pack/BeforeCall.php', 'app/Services/Madad/Pack/CallPack.php', 'app/Services/Madad/Pack/Known.php',
-    'app/Services/Madad/ProjectFacts.php',
+    // Their own page after a call, and what they typed in place of a value.
+    'app/Services/Madad/AfterCall.php', 'app/Services/Madad/Correction.php',
+    // What the relay gets for a call that runs, and what a file knows, for it and for the person's own pages.
+    'app/Services/Madad/Pack/CallPack.php', 'app/Services/Madad/Pack/Known.php',
+    // The person's own list of people, and the page of one of them.
+    'app/Services/Madad/People.php', 'app/Services/Madad/ProjectFacts.php',
     // What reads a finished call or a paper of the file, and saves what it found there.
     'app/Services/Madad/Reading/CallReader.php', 'app/Services/Madad/Reading/FactModel.php', 'app/Services/Madad/Reading/NamedTopic.php',
     'app/Services/Madad/Reading/ReadForFacts.php', 'app/Services/Madad/Reading/Saver.php',
     // "Your rules": the person's own list, and what they type into it.
     'app/Services/Madad/Rules.php',
+    // "Teach Madad": how far each call and file of the person's own project is read; no fact's words.
+    'app/Services/Madad/Teach.php',
+    // The question before a call which of two values is right.
+    'app/Services/Madad/TwoValues.php',
 ];
 
 /**
@@ -163,6 +177,7 @@ it('refuses every id of another file, also of the same person and workspace', fu
                 fn () => $door->changeRule($o['rules'][0], ['kind' => 'price', 'op' => 'at_least', 'text' => 'x']),
                 fn () => $door->changeRule($w['rules'][0], ['kind' => 'price', 'op' => 'at_least', 'text' => 'x', 'topic_id' => $o['topics'][1]]),
                 fn () => $door->markSent($o['agreements'][0]),
+                fn () => $door->takeBack($o['agreements'][0]),
                 fn () => $door->addRule(['kind' => 'price', 'op' => 'at_least', 'text' => 'x', 'topic_id' => $o['topics'][1]]),
                 fn () => $door->addAgreement(factsShown(), [], ['capture_session_id' => $o['session']->id]),
                 fn () => $door->addAgreement(factsShown(), [], ['root_id' => $o['agreements'][0], 'version' => 3]),

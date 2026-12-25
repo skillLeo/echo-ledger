@@ -1,5 +1,6 @@
 # The words of a rule as the person typed them, and sentences that say them in another form.
-# `@ words of the rule` stands above its rows. One line is tells or other|language|sentence.
+# `@ words of the rule` stands above its rows. One line is tells or other|language|sentence. A line with `value` tells it too, by the day or
+# the number in it, and the guard of the values is the first to see that.
 
 @ we can't finish it before the summer
 tells|en|We can't finish it before the summer.
@@ -12,7 +13,8 @@ other|en|When can we finish it?
 other|en|Can we keep it?
 
 @ we cannot travel in march
-tells|en|We can't travel in March.
+value|en|We can't travel in March.
+tells|en|We can't travel in spring.
 tells|en|We can’t travel with you.
 other|en|We can travel with you.
 

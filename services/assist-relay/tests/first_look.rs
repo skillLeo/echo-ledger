@@ -12,7 +12,7 @@ use assist_relay::budget::cost_micros;
 use assist_relay::checks::look::{
     AT_ONCE, CostLine, Costs, FAULTS_IN_A_ROW, FirstLook, IN_TIME, KEEP_AFTER, KEEP_MOST, LogCosts, LookCounts, Looks, MODEL, PAUSE, WhyNot, form,
 };
-use assist_relay::checks::used::{Asks, COMPANY, Door, Kind, Kinds};
+use assist_relay::checks::used::{Asks, Books, COMPANY, Door, Kind, Kinds};
 use assist_relay::config::{MockLatency, RelayConfig, Secret, Shared};
 use assist_relay::hearing::money::Money;
 use assist_relay::hearing::room::{Rooms, Share};
@@ -217,7 +217,8 @@ impl Purse {
 
 // ---- a call
 
-/// The file of an invented supplier: a price under the deal is good for our user, so a line has what was said in it and no card.
+/// The file of an invented supplier: a price under the deal is good for our user, and it is under the highest one of their own rule.
+/// So a line has what was said in it and no card.
 /// Whatever must never leave the relay has a word in it that stands nowhere else.
 fn pack() -> Pack {
     let proof = |quote: &str| json!([{"kind": "document", "file_id": "f_MARKDOC", "name": "MARKDOC.pdf", "page": 2, "quote": quote, "quote_lang": "en"}]);
@@ -234,8 +235,8 @@ fn pack() -> Pack {
              "words": {"en": ["first payment", "advance"], "ar": ["الدفعة الأولى", "مقدم"], "ur": ["پہلی ادائیگی", "ایڈوانس"]}},
         ],
         "names": [{"id": "n-1", "kind": "person", "en": "MARKPERSON", "ar": "MARKPERSON", "ur": "MARKPERSON"}],
-        "private": {"rules": [{"id": "r-MARKRULE", "topic": "t-website", "kind": "price", "op": "at_least", "value": {"kind": "amount", "value": 4567, "unit": "SAR"},
-                               "text": "MARKRULE: not below 4,567 for the website"}]},
+        "private": {"rules": [{"id": "r-MARKRULE", "topic": "t-website", "kind": "price", "op": "at_most", "value": {"kind": "amount", "value": 4567, "unit": "SAR"},
+                               "text": "MARKRULE: not above 4,567 for the website"}]},
     });
     Pack::read(&pack.to_string()).expect("a pack")
 }
@@ -304,10 +305,19 @@ fn wide_open() -> Door {
 fn door(money: Money, limits: Value) -> Door {
     let mut row = limits;
     row["models"] = json!([MODEL]);
-    let asks: Asks = serde_json::from_value(json!({"first_look": row, "keep_warm": row})).expect("two rows");
+    door_of(money, switches(&json!({"first_look": row, "keep_warm": row})))
+}
+
+fn switches(rows: &Value) -> Arc<Shared<Asks>> {
+    Arc::new(Shared::new(serde_json::from_value(rows.clone()).expect("the rows of the server")))
+}
+
+/// Its switches can change while the call goes on.
+fn door_of(money: Money, asks: Arc<Shared<Asks>>) -> Door {
     let rooms = Arc::new(Rooms::default());
     rooms.told(COMPANY, Share::default());
-    Door::new(Arc::new(Shared::new(asks)), rooms, money, Kinds::default())
+    let prices = Books::new(Arc::new(Shared::new(RelayConfig::built_in())), Arc::new(LogCosts));
+    Door::new(asks, rooms, &prices, money, Kinds::default())
 }
 
 /// A call with its questions, and what they cost.
@@ -406,7 +416,8 @@ async fn one_question_as_the_company_wants_it() {
     let mut call = Call::new(&claude);
     let (why_not, out) = call.ask(&price(1, 4_000)).await;
     assert_eq!(why_not, None);
-    assert_eq!((out.len(), &out[0]["said"]["topic"]["id"], &out[0]["said"]["value"]["value"]), (1, &json!("t-website"), &json!(4_000)));
+    assert_eq!((out.len(), &out[0]["said"]["topic"]["id"], &out[0]["said"]["value"]["value"]), (1, &json!("t-website"), &json!(4_000)), "{out:?}");
+    assert_eq!((claude.times(), call.purse.lines().len()), (1, 1), "asked once, paid once");
 
     let (headers, raw) = claude.inside.asked.lock().unwrap()[0].clone();
     assert_eq!((headers["x-api-key"].to_str().unwrap(), headers["content-type"].to_str().unwrap()), (KEY, "application/json"));
@@ -885,12 +896,12 @@ async fn other_words_in_a_line_stop_its_old_question() {
     let mut other = price(1, 4_000);
     other.rev = 3;
     let (why_not, out) = call.ask(&other).await;
-    assert_eq!((why_not, out.len(), &out[0]["said"]["value"]["value"]), (None, 1, &json!(4_000)));
+    assert_eq!((why_not, out.len(), &out[0]["said"]["value"]["value"]), (None, 1, &json!(4_000)), "{out:?}");
     assert_eq!(call.looks.counts(), LookCounts { sent: 2, answered: 1, stopped: 1, ..LookCounts::default() });
     claude.is_left_alone().await;
     let lines = call.purse.lines();
     assert_eq!(lines.iter().map(|line| (line.how, line.micro_usd > 0)).collect::<Vec<_>>(), [("estimated", true), ("measured", true)]);
-    // It counts as if it had been answered in full: nobody saw how it ended.
+    // It counts as the most it can have cost: nobody saw how it ended.
     assert!(lines[0].output == 300 && lines[0].written > 0, "{:?}", lines[0]);
 }
 
@@ -932,6 +943,35 @@ async fn a_question_ends_with_its_line_its_file_the_checks_and_the_call() {
             assert_eq!(call.looks.counts(), LookCounts { sent: 1, stopped: 1, ..LookCounts::default() }, "{why}");
         }
     }
+}
+
+/// The company may have read all of it, also in a language in which every letter is a token of its own.
+#[tokio::test]
+async fn a_question_that_is_cut_off_is_never_paid_below_the_bill() {
+    let claude = Claude::start(|_| total_of("t-website")).await;
+    let mut call = Call::new(&claude);
+    claude.mood(Mood::Never);
+    let words = "ویب سائٹ کی قیمت 4,000 ریال ہے اور ہم اسے اتوار تک دے دیں گے۔ ".repeat(20);
+    let mut line = line(1, &words, ("amount", "4,000", 4_000));
+    line.lang = Some("ur".to_owned());
+    assert_eq!(call.ask(&line).await.0, Some(WhyNot::Late));
+    let letters = claude.asked()[0].chars().filter(|letter| !letter.is_ascii()).count();
+    let paid = call.purse.lines().pop().expect("its line");
+    assert!(letters > 900 && paid.written as usize > letters, "{letters} letters: {paid:?}");
+    assert_eq!((paid.how, paid.cached, paid.output), ("estimated", 0, 300));
+}
+
+#[tokio::test]
+async fn without_a_connection_nothing_is_paid() {
+    // Nobody listens there any more.
+    let port = std::net::TcpListener::bind("127.0.0.1:0").expect("a port").local_addr().expect("its number").port();
+    let (config, purse) = (Arc::new(Shared::new(RelayConfig::built_in())), Arc::new(Purse::default()));
+    let look = FirstLook::new(&format!("http://127.0.0.1:{port}"), Arc::new(Shared::new(Some(Secret::new(KEY)))), config, purse.clone());
+    let (money, limits) = (Money::of(50), json!({"timeout_ms": 1_200, "most_asks": 9, "most_cents": 9}));
+    let mut call = Call::behind(door(money.clone(), limits), look, purse);
+    assert_eq!(call.ask(&price(1, 4_000)).await.0, Some(WhyNot::Down));
+    let line = call.purse.lines().pop().expect("its line");
+    assert_eq!((line.how, line.micro_usd, money.used()), ("measured", 0, 0), "nothing left this computer");
 }
 
 // ---- the key
@@ -977,7 +1017,7 @@ async fn every_request_has_its_price() {
     let usage = |line: &CostLine| Usage { input_tokens: line.input, cached_input_tokens: line.cached, cache_write_tokens: line.written, output_tokens: line.output };
     let config = RelayConfig::built_in();
     assert_eq!((lines[2].how, lines[2].micro_usd), ("estimated", cost_micros(config.model(MODEL).unwrap(), &usage(&lines[2]))));
-    assert!(lines[2].cached > 500 && lines[2].written == 0 && lines[2].output == 300, "the file was in the cache: {:?}", lines[2]);
+    assert!(lines[2].written > 2_400 && lines[2].cached == 0 && lines[2].output == 300, "maybe the file was not in the cache any more: {:?}", lines[2]);
     assert!(lines[0].at_ms < 30_000 && (60_000..90_000).contains(&lines[1].at_ms), "on the clock of the call");
     assert!(lines.iter().all(|line| line.call == "c_1" && line.kind == "first_look" && line.model == MODEL && line.first_ms.is_none_or(|first| first <= line.total_ms)));
 
@@ -1067,6 +1107,51 @@ async fn a_quiet_call_keeps_its_file_warm_for_a_while() {
     assert_eq!((call.looks.counts().sent, call.checks.counts().looks), (2, 2), "they are no questions about a line");
 }
 
+/// It is kept for the next line. When the server lets nobody ask about a line any more, or the call has used up what it may ask,
+/// the file stays here.
+#[tokio::test]
+async fn the_file_does_not_leave_for_a_first_look_that_cannot_be_asked() {
+    let claude = Claude::start(|_| total_of("t-website")).await;
+    let row = |asks: u32, cents: u64| json!({"models": [MODEL], "timeout_ms": 1_200, "most_asks": asks, "most_cents": cents});
+    // After its first question the server changes what a first look may do.
+    for (name, first_look, later_on) in [
+        ("switched off", row(5_000, 1_000), json!({"keep_warm": row(5_000, 1_000)})),
+        ("no question left", row(1, 1_000), json!({"first_look": row(1, 1_000), "keep_warm": row(5_000, 1_000)})),
+        ("no money left", row(5_000, 1_000), json!({"first_look": row(5_000, 0), "keep_warm": row(5_000, 1_000)})),
+    ] {
+        let asks = switches(&json!({"first_look": first_look, "keep_warm": row(5_000, 1_000)}));
+        let purse = Arc::new(Purse::default());
+        let look = look_of(&claude, Arc::new(Shared::new(Some(Secret::new(KEY)))), purse.clone());
+        let mut call = Call::behind(door_of(Money::of(1_000), asks.clone()), look, purse);
+        assert_eq!(call.ask(&price(1, 4_000)).await.0, None, "{name}");
+        asks.set(serde_json::from_value(later_on).expect("the rows of the server"));
+        let before = claude.times();
+        for _ in 0..3 {
+            later(KEEP_AFTER).await;
+            call.is_quiet().await;
+        }
+        assert_eq!((claude.times(), call.purse.lines().len()), (before, 1), "{name}");
+    }
+}
+
+/// The server says how long the tiny question may take.
+#[tokio::test]
+async fn the_tiny_question_ends_at_the_time_of_the_server() {
+    let claude = Claude::start(|_| total_of("t-website")).await;
+    let row = |ms: u64| json!({"models": [MODEL], "timeout_ms": ms, "most_asks": 5_000, "most_cents": 1_000});
+    let purse = Arc::new(Purse::default());
+    let look = look_of(&claude, Arc::new(Shared::new(Some(Secret::new(KEY)))), purse.clone());
+    let mut call = Call::behind(door_of(Money::of(1_000), switches(&json!({"first_look": row(1_200), "keep_warm": row(500)}))), look, purse);
+    call.ask(&price(1, 4_000)).await;
+    claude.mood(Mood::Never);
+    later(KEEP_AFTER).await;
+    let begin = Instant::now();
+    call.until_paid("keep_warm", 1).await;
+    assert!(begin.elapsed() < Duration::from_secs(5), "and not after 10 seconds: {:?}", begin.elapsed());
+    let line = call.purse.lines().pop().expect("its line");
+    assert!((500..5_000).contains(&line.total_ms) && line.how == "estimated", "{line:?}");
+}
+
 #[tokio::test]
 async fn a_file_that_is_closed_or_cannot_be_kept_is_let_go() {
     // Another file.
@@ -1096,13 +1181,12 @@ async fn a_file_that_is_closed_or_cannot_be_kept_is_let_go() {
 async fn without_money_or_the_switch_nobody_is_asked_and_the_checks_go_on() {
     let claude = Claude::start(|_| total_of("t-website")).await;
     let limits = |asks: u32, cents: u64| json!({"timeout_ms": 1_200, "most_asks": asks, "most_cents": cents});
-    let off = Door::new(Arc::new(Shared::new(Asks::new())), Arc::default(), Money::of(50), Kinds::default());
-    for (door, why, is_told) in [
-        // Without any money the call has said that all of its checks are used up. That is more than this.
-        (door(Money::of(0), limits(9, 9)), WhyNot::NoMoney, false),
-        (door(Money::of(50), limits(0, 9)), WhyNot::NoMoney, true),
-        (door(Money::of(50), limits(9, 0)), WhyNot::NoMoney, true),
-        (off, WhyNot::Off, false),
+    let off = door_of(Money::of(50), switches(&json!({})));
+    for (door, why) in [
+        (door(Money::of(0), limits(9, 9)), WhyNot::NoMoney),
+        (door(Money::of(50), limits(0, 9)), WhyNot::NoMoney),
+        (door(Money::of(50), limits(9, 0)), WhyNot::NoMoney),
+        (off, WhyNot::Off),
     ] {
         let purse = Arc::new(Purse::default());
         let look = look_of(&claude, Arc::new(Shared::new(Some(Secret::new(KEY)))), purse.clone());
@@ -1119,7 +1203,7 @@ async fn without_money_or_the_switch_nobody_is_asked_and_the_checks_go_on() {
         let counts = call.looks.counts();
         assert_eq!((counts.no_money + counts.off, counts.paused, counts.sent), (FAULTS_IN_A_ROW + 1, 0, 0), "{why:?}");
         assert_eq!((purse.lines().len(), door.closed(Kind::FirstLook, MODEL)), (0, Some(why)));
-        assert_eq!((door.tells_no_money(), door.tells_no_money()), (is_told, false), "once in a call");
+        assert!(!door.tells_no_money(), "nobody waits for it: the checks go on by their rules, and no suggestion was asked for");
     }
     assert_eq!(claude.times(), 0);
 }
