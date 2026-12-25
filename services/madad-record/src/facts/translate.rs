@@ -25,7 +25,7 @@ pub(crate) struct Spoken {
 }
 
 impl Spoken {
-    fn new(line: &str, lang: &str) -> Self {
+    pub(super) fn new(line: &str, lang: &str) -> Self {
         Spoken { text: line.to_string(), lang: lang.to_string(), soft: OnceLock::new(), pieces: OnceLock::new() }
     }
 
@@ -277,7 +277,7 @@ impl Check<'_> {
         for g in 1..=3 {
             let mut mine: Vec<(usize, Option<Core>)> = (0..self.facts.len())
                 .filter(|k| group(&self.facts[*k].kind) == g && !open(&self.facts[*k]))
-                .map(|k| (k, value::whole(&self.facts[k]).map(|c| ears::decided(c, self.line.raw, self.line.lang))))
+                .map(|k| (k, value::whole(&self.facts[k]).map(|c| ears::decided(c, &self.line.read, self.line.lang))))
                 .collect();
             mine.extend(inside.iter().filter(|(_, core)| group(&core.kind) == g).map(|(k, core)| (*k, Some(core.clone()))));
             mine.sort_by_key(|(k, _)| *k);
@@ -363,7 +363,7 @@ impl Check<'_> {
 
     /// "In two days" for پرسوں and for "the day after tomorrow", and "two days ago" when it was before today.
     fn two_days(&mut self, k: usize) -> bool {
-        let Some(day) = value::whole(&self.facts[k]).map(|c| ears::decided(c, self.line.raw, self.line.lang)) else { return false };
+        let Some(day) = value::whole(&self.facts[k]).map(|c| ears::decided(c, &self.line.read, self.line.lang)) else { return false };
         let may_be = |name: &str| day.value.as_str() == Some(name) || day.two_meanings.iter().any(|other| other == name);
         let (ahead, back) = (may_be("day after tomorrow"), may_be("day before yesterday"));
         let is_two = |p: &Piece| p.kind == "duration" && p.unit.as_deref() == Some("day") && p.number() == Some(2.0);
@@ -460,7 +460,8 @@ impl Check<'_> {
     }
 
     /// Whether a "not" was lost or made up is decided in services/madad-translate, which looks at the whole text. Here it only
-    /// gets its place, when there is one on each side.
+    /// gets its place, when there is one on each side. That crate cannot read a line in a language without lists, so each "not" of
+    /// its translation is one that nobody can find there.
     fn nots(&mut self) {
         let mine: Vec<usize> = (0..self.facts.len()).filter(|k| self.facts[*k].kind == "not").collect();
         let theirs: Vec<usize> = (0..self.said.len()).filter(|n| self.said[*n].kind == "not").collect();
@@ -472,6 +473,9 @@ impl Check<'_> {
             self.found(*k, self.said[*n].at);
         }
         for n in theirs {
+            if self.spare[n] && !has_lists(self.line.lang) {
+                self.nobody(self.said[n].at);
+            }
             self.spare[n] = false;
         }
     }
@@ -515,10 +519,11 @@ impl Check<'_> {
 
     // ---- what nobody said
 
+    /// It stands in the translation, and the line does not show it. Of a line in a language without lists only the digits can be
+    /// read: "7,000 euros" for "neuf mille euros" gets its mark here, and so does the right 9,000, because nobody can tell them
+    /// apart.
     fn nobody(&mut self, at: Span) {
-        if has_lists(self.line.lang) {
-            self.out.doubt.push((None, self.other.place(at)));
-        }
+        self.out.doubt.push((None, self.other.place(at)));
     }
 
     fn nobody_said(&mut self) {

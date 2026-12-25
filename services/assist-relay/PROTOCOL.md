@@ -1361,8 +1361,10 @@ it passes on.
     services/madad-record/src/input.rs): its state, its readings and how many heard each, `tries`, `round`, `by:
     "listen_again"`, and `words` when other words stand there from now on. `text` is the line's `heard` here too;
     `data.made_from` is what the app shows.
-  - `of: "translation"`: `data` is `{"text": "…"}`, the line in the language that the job asked for. `text` is that of the job here,
-    and not the line's `heard`.
+  - `of: "translation"`: `data` is `{"text": "…", "again": false}`, the line in the language that the job asked for. `text` is that of
+    the job here, and not the line's `heard`. `again` is always there and is the one of the job: `true` for the answer of the second
+    try. After a break the first job goes out twice, and its two answers are one opinion: only an answer with `again: true` is a
+    second engine's.
   - `of: "card"`, without `line_id` and `text`: a card of the checks, `{"made_from": [{"line_id", "text"}], "item": {…}}`
     (`FromChecks` in services/madad-record/src/input.rs). `made_from` names every line it stands on, with the exact words the
     app showed; when one of them says something else by now, the app drops the card. With an `id` the app has already it is the

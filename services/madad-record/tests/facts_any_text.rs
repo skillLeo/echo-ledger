@@ -4,7 +4,7 @@ mod facts_help;
 
 use facts_help::{at, ear2, heard, job, names, words};
 use madad_core::names::{NameIn, NameList};
-use madad_record::facts::{HeardLine, alone, answers, either, finished, moving, question, swapped, translated, with_ear2, with_late_ear2};
+use madad_record::facts::{HeardLine, alone, answers, as_shown, either, finished, moving, question, swapped, translated, with_ear2, with_late_ear2};
 use madad_record::record::{Fact, Place, State};
 
 // ---- a line that is still spoken
@@ -154,6 +154,10 @@ const KNOWN: &[&str] = &[
     "Five Star Trading",
 ];
 
+/// Words that engines write in their own way, and those that such a word is made of: the screen has other letters than they gave.
+const WRITTEN: &[&str] =
+    &["reals", "reels", "ریالز", "ديرهمس", "ڈالرز", "پرسنٹ", "موكراتشي", "لهورمودبي", "مديفيد", "موخالد", "مو", "كراتشي", "750", "1,200"];
+
 const LETTERS: &[&str] = &[
     "a",
     "Z",
@@ -250,12 +254,12 @@ const SIGNS: &[&str] = &[
     "#",
 ];
 
-fn random_text(dice: &mut Dice) -> String {
+fn random_text(dice: &mut Dice, known: &[&str]) -> String {
     let mut out = String::new();
     let count = [0, 1, 2, 5, 12, 30][dice.roll(6)];
     for _ in 0..count {
         match dice.roll(12) {
-            0..=5 => out += dice.one(KNOWN),
+            0..=5 => out += dice.one(known),
             6 | 7 => (0..=dice.roll(8)).for_each(|_| out += dice.one(LETTERS)),
             8 | 9 => out += dice.one(SIGNS),
             10 => out.extend(char::from_u32(dice.roll(0x11_0000) as u32)),
@@ -300,10 +304,10 @@ fn in_order(text: &str, places: &[Place]) {
     assert!(places.windows(2).all(|w| w[0][1] <= w[1][0]), "two facts at one place: {places:?} in {text:?}");
 }
 
-fn try_one(dice: &mut Dice, names: &NameList) {
-    let (one, two) = (random_text(dice), random_text(dice));
+fn try_one(dice: &mut Dice, known: &[&str], names: &NameList) {
+    let (one, two) = (random_text(dice, known), random_text(dice, known));
     // the second ear hears nearly the same more often than something else
-    let (away, new) = (dice.one(KNOWN), dice.one(KNOWN));
+    let (away, new) = (dice.one(known), dice.one(known));
     let two = if dice.roll(3) == 0 { two } else { one.replacen(away, new, 1) };
     let (lang, to) = (dice.one(LANGS), dice.one(LANGS));
 
@@ -328,6 +332,7 @@ fn try_one(dice: &mut Dice, names: &NameList) {
         check_places(&one, settled.facts.iter().filter_map(|f| f.in_heard));
         for fact in &settled.facts {
             questions(fact, &settled.facts, &two, lang, to);
+            fact.readings.iter().for_each(|reading| drop(as_shown(&two, &reading.text, lang, names)));
         }
     }
 
@@ -356,11 +361,14 @@ fn questions(fact: &Fact, facts: &[Fact], line: &str, lang: &str, to: &str) {
 fn no_text_makes_it_panic() {
     let names = names();
     let count: u64 = if cfg!(debug_assertions) { 300 } else { 20_000 };
-    // In text 635 two facts want the same words: a debug build must see it too.
-    for number in (0..count).chain([635]) {
-        let mut dice = Dice(number.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
-        if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| try_one(&mut dice, &names))).is_err() {
-            panic!("text number {number}");
+    let written = [WRITTEN, WRITTEN, WRITTEN, KNOWN].concat();
+    for (known, name) in [(KNOWN, "known"), (&written, "written")] {
+        // In text 635 of the known words two facts want the same words: a debug build must see it too.
+        for number in (0..count).chain([635]) {
+            let mut dice = Dice(number.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
+            if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| try_one(&mut dice, known, &names))).is_err() {
+                panic!("text number {number} of the {name} words");
+            }
         }
     }
 }

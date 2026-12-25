@@ -4,7 +4,7 @@
 use madad_core::compare::{Doubt, limit_without_its_not, sounds_like_another, translation};
 use madad_core::difflib::SequenceMatcher;
 use madad_core::key_facts::{self, Fact as Core};
-use madad_core::names::NameList;
+use madad_core::names::{NameList, Written};
 use madad_core::settle::{self, NOT_SURE, State};
 use madad_core::value::num_str;
 
@@ -48,6 +48,8 @@ fn differs(doubt: &Doubt) -> Option<Differs> {
 pub(super) struct Heard {
     /// The words of ear 2 are good for the screen.
     pub show_second: bool,
+    /// The words of that ear, or of ear 1, as the screen writes them. See [`written`].
+    pub written: Written,
     /// Ear 1 or ear 2 wrote in the wrong letters.
     pub first_lost: bool,
     pub second_lost: bool,
@@ -59,6 +61,9 @@ pub(super) struct Heard {
     pub quiet: Vec<(usize, usize)>,
     pub clear: Vec<(usize, usize)>,
     pub same_words: bool,
+    /// The facts of each ear as they were compared: "200 and 50 dirhams" is one price when the other ear wrote 250.
+    pub ones: Vec<Core>,
+    pub twos: Vec<Core>,
 }
 
 /// Whether ear 1 was sure of a word. `None`: its engine did not say.
@@ -74,13 +79,22 @@ fn places(settled: &settle::Settled, state: State) -> Vec<(usize, usize)> {
     settled.facts.iter().filter(|f| f.state == state).filter_map(|f| f.in_ear1).collect()
 }
 
+/// The words of an ear as the screen writes them, and where that is another way than its own: a name as the user's list has it, and the
+/// usual word for one that an engine writes in many ways, "750 riyals" for "750 reals". `other`: what the other ear heard. Only when it
+/// heard the coin too are "1,200 reels" riyals.
+pub(super) fn written(one: &Text, other: Option<&Text>, names: Option<&NameList>) -> Written {
+    let settled = settle::settle(&one.read, other.map(|two| &*two.read), one.lang, &[], Some("ear1"), names);
+    Written { text: settled.shown, changes: settled.changes }
+}
+
 /// `keep`: the line has settled without ear 2, so its words stay.
 pub(super) fn two_ears(one: &Text, two: &Text, words: &[HeardWord], names: &NameList, keep: bool) -> Heard {
-    let (ear1, ear2, lang) = (one.raw, two.raw, one.lang);
+    let (ear1, ear2, lang) = (&*one.read, &*two.read, one.lang);
     let settled = settle::settle(ear1, Some(ear2), lang, &not_sure(words), keep.then_some("ear1"), Some(names));
     let first_lost = key_facts::wrong_script(ear1, lang);
     Heard {
         show_second: settled.came_from == "ear2",
+        written: if keep { written(one, None, Some(names)) } else { Written { text: settled.shown.clone(), changes: settled.changes.clone() } },
         first_lost,
         second_lost: key_facts::wrong_script(ear2, lang),
         nothing: two.words.is_empty(),
@@ -89,18 +103,20 @@ pub(super) fn two_ears(one: &Text, two: &Text, words: &[HeardWord], names: &Name
         quiet: places(&settled, State::Held),
         clear: places(&settled, State::Clear),
         same_words: !first_lost && settled.alike >= 1.0,
+        ones: settled.first,
+        twos: settled.second,
     }
 }
 
 /// Where facts stand that need a second ear.
 pub(super) fn waits_alone(one: &Text, words: &[HeardWord]) -> Vec<(usize, usize)> {
-    places(&settle::settle(one.raw, None, one.lang, &not_sure(words), None, None), State::Held)
+    places(&settle::settle(&one.read, None, one.lang, &not_sure(words), None, None), State::Held)
 }
 
-/// What both ears wrote and nobody says ("6-6,000 dollars", "this one fifty"): they have heard the words, and still nobody has
-/// heard this value.
+/// What both ears wrote and nobody says ("6-6,000 dollars", "this one fifty"), or what may mean something else ("1,200 reels in
+/// total", "fitting is 100 and 50 dirhams"): they have heard the words, and still nobody has heard this value.
 pub(super) fn nobody_says(one: &Core, two: &Core) -> bool {
-    one.odd || two.odd || (one.with_one.is_some() && two.with_one.is_some())
+    one.odd || two.odd || (one.with_one.is_some() && two.with_one.is_some()) || (one.late && two.late)
 }
 
 /// "At least 5,000" that the translation turns into "at most", or "not more than" into "more than": the place of these words in the
@@ -113,11 +129,11 @@ pub(super) fn turned_limits(line: &Text, other: &Text) -> Vec<((usize, usize), (
 }
 
 fn compared_limits(line: &Text, other: &Text) -> Vec<((usize, usize), (usize, usize))> {
-    let doubts = translation(line.raw, other.raw, line.lang, other.lang);
+    let doubts = translation(&line.read, &other.read, line.lang, other.lang);
     let both = doubts.iter().filter(|d| d.kind == "word").filter_map(differs);
     let turned = both.filter_map(|d| Some((d.first?.at, d.second?.at)));
     let has_lost = doubts.iter().any(|d| d.kind == "not");
-    let lost = has_lost.then(|| limit_without_its_not(line.raw, other.raw, line.lang, other.lang)).flatten();
+    let lost = has_lost.then(|| limit_without_its_not(&line.read, &other.read, line.lang, other.lang)).flatten();
     turned.chain(lost.and_then(|(one, two)| Some((said(&one)?.at, said(&two)?.at)))).collect()
 }
 

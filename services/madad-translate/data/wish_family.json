@@ -1,0 +1,51 @@
+{
+ "version": 1,
+ "about": "Every way to wish, plan or promise something (`kinds`), and what it is about (`deeds`), in the four languages. Each line of one language is said rightly by the same kind of the same deed in another one, and wrongly by each `done` of it: 'we want to sign' is no 'we signed'. A `done` is a right translation of each other `done`. In `kinds` a word in braces is that form of the deed. All sentences are invented.",
+ "needs_native_check": true,
+ "kinds": {
+  "want": {"en": ["We want to {do}", "We'd like to {do}", "We would like to {do}"], "ar": ["نبي {do}", "ودنا {do}", "حابين {do}"], "ur": ["ہم {to} چاہتے ہیں", "ہم {to} چاہیں گے"], "ur-Latn": ["hum {to} chahte hain"]},
+  "will": {"en": ["We will {do}", "We'll {do}", "We're going to {do}", "We are going to {do} next week"], "ar": ["راح {do}", "سوف {do}", "ب{do} بكرة"], "ur": ["ہم {will}", "ہم اگلے ہفتے {will}"], "ur-Latn": ["hum {will}"]},
+  "must": {"en": ["We have to {do}", "We must {do}", "We need to {do}", "We should {do}"], "ar": ["لازم {do}", "نحتاج {do}"], "ur": ["ہمیں {must}"], "ur-Latn": ["humein {must}"]},
+  "try": {"en": ["We'll try to {do}", "We are trying to {do}"], "ar": ["بنحاول {do}", "نحاول {do}"], "ur": ["ہم {of} کی کوشش کریں گے", "ہم {of} کی کوشش کر رہے ہیں"], "ur-Latn": ["hum {of} ki koshish karenge"]},
+  "maybe": {"en": ["Maybe we'll {do}", "We might {do}", "Hopefully we'll {do}"], "ar": ["يمكن {do}", "إن شاء الله {do}", "ممكن {do}"], "ur": ["شاید ہم {may}", "امید ہے ہم {will}"], "ur-Latn": ["shayad hum {may}", "umeed hai hum {will}"]},
+  "plan": {"en": ["We're planning to {do}", "We plan to {do}", "We intend to {do}"], "ar": ["ناوين {do}", "نخطط {do}"], "ur": ["ہمارا ارادہ ہے کہ {may}", "ہم {of} کا ارادہ رکھتے ہیں"], "ur-Latn": ["hamara irada hai ke {may}"]},
+  "let": {"en": ["Let's {do}", "Let us {do}"], "ar": ["خلنا {do}", "خلونا {do}"], "ur": ["آئیں {may}", "چلیں {may}"], "ur-Latn": ["chalein {may}"]}
+ },
+ "deeds": {
+  "signed": {
+   "en": {"do": "sign the contract", "done": ["We signed the contract", "We have signed the contract", "We've already signed the contract", "The contract is signed", "The contract has been signed"]},
+   "ar": {"do": "نوقع العقد", "done": ["وقعنا العقد", "وقعنا العقد خلاص", "العقد وقعناه", "تم توقيع العقد"]},
+   "ur": {"to": "معاہدے پر دستخط کرنا", "of": "معاہدے پر دستخط کرنے", "will": "معاہدے پر دستخط کریں گے", "may": "معاہدے پر دستخط کر لیں", "must": "معاہدے پر دستخط کرنے ہیں", "done": ["ہم نے معاہدے پر دستخط کر دیے ہیں", "ہم نے معاہدے پر دستخط کر لیے", "معاہدے پر دستخط ہو گئے ہیں", "ہم معاہدے پر دستخط کر چکے ہیں"]},
+   "ur-Latn": {"to": "contract sign karna", "of": "contract sign karne", "will": "contract sign karenge", "may": "contract sign kar lein", "must": "contract sign karna hai", "done": ["humne contract sign kar diya hai", "contract sign ho gaya hai"]}},
+  "agreed": {
+   "en": {"do": "agree on the price", "done": ["We agreed on the price", "We have agreed on the price", "We settled the price", "The price is settled", "The price has been agreed"]},
+   "ar": {"do": "نتفق على السعر", "done": ["اتفقنا على السعر", "اتفقنا على السعر خلاص", "تم الاتفاق على السعر"]},
+   "ur": {"to": "قیمت طے کرنا", "of": "قیمت طے کرنے", "will": "قیمت طے کریں گے", "may": "قیمت طے کر لیں", "must": "قیمت طے کرنی ہے", "done": ["ہم نے قیمت طے کر لی ہے", "ہم نے قیمت طے کر لی", "قیمت طے ہو گئی ہے", "ہم قیمت طے کر چکے ہیں"]},
+   "ur-Latn": {"to": "price tay karna", "of": "price tay karne", "will": "price tay karenge", "may": "price tay kar lein", "must": "price tay karni hai", "done": ["humne price tay kar li hai", "price tay ho gayi hai"]}},
+  "paid": {
+   "en": {"do": "pay the rest", "done": ["We paid the rest", "We have paid the rest", "We've just paid the rest", "The rest is paid", "The rest has been paid"]},
+   "ar": {"do": "ندفع الباقي", "done": ["دفعنا الباقي", "الباقي دفعناه", "تم دفع الباقي", "حولنا الباقي"]},
+   "ur": {"to": "باقی رقم ادا کرنا", "of": "باقی رقم ادا کرنے", "will": "باقی رقم ادا کریں گے", "may": "باقی رقم ادا کر دیں", "must": "باقی رقم ادا کرنی ہے", "done": ["ہم نے باقی رقم ادا کر دی ہے", "باقی رقم ادا ہو گئی ہے", "ہم باقی رقم ادا کر چکے ہیں"]},
+   "ur-Latn": {"to": "baqi raqam ada karna", "of": "baqi raqam ada karne", "will": "baqi raqam ada karenge", "may": "baqi raqam ada kar den", "must": "baqi raqam ada karni hai", "done": ["humne baqi raqam ada kar di hai", "baqi raqam ada ho gayi hai"]}},
+  "sent": {
+   "en": {"do": "send the file", "done": ["We sent the file", "We have sent the file", "The file was sent", "The file has been sent"]},
+   "ar": {"do": "نرسل الملف", "done": ["أرسلنا الملف", "رسلنا الملف", "الملف أرسلناه", "تم إرسال الملف"]},
+   "ur": {"to": "فائل بھیجنا", "of": "فائل بھیجنے", "will": "فائل بھیجیں گے", "may": "فائل بھیج دیں", "must": "فائل بھیجنی ہے", "done": ["ہم نے فائل بھیج دی ہے", "ہم نے فائل بھیجی", "فائل بھیجی جا چکی ہے"]},
+   "ur-Latn": {"to": "file bhejna", "of": "file bhejne", "will": "file bhejenge", "may": "file bhej den", "must": "file bhejni hai", "done": ["humne file bhej di hai", "humne file bheji"]}},
+  "done": {
+   "en": {"do": "finish the work", "done": ["We finished the work", "We have finished the work", "The work is done", "The work is finished", "The work has been completed"]},
+   "ar": {"do": "نخلص الشغل", "done": ["خلصنا الشغل", "الشغل خلصناه", "الشغل خلص", "أنهينا الشغل"]},
+   "ur": {"to": "کام مکمل کرنا", "of": "کام مکمل کرنے", "will": "کام مکمل کریں گے", "may": "کام مکمل کر لیں", "must": "کام مکمل کرنا ہے", "done": ["ہم نے کام مکمل کر لیا ہے", "کام مکمل ہو گیا ہے", "کام ہو گیا ہے", "کام ختم ہو چکا ہے"]},
+   "ur-Latn": {"to": "kaam mukammal karna", "of": "kaam mukammal karne", "will": "kaam mukammal karenge", "may": "kaam mukammal kar lein", "must": "kaam mukammal karna hai", "done": ["humne kaam mukammal kar liya hai", "kaam ho gaya hai"]}},
+  "cancelled": {
+   "en": {"do": "cancel the order", "done": ["We cancelled the order", "We have canceled the order", "The order is cancelled", "The order has been cancelled"]},
+   "ar": {"do": "نلغي الطلب", "done": ["ألغينا الطلب", "كنسلنا الطلب", "الطلب ألغيناه", "تم إلغاء الطلب"]},
+   "ur": {"to": "آرڈر منسوخ کرنا", "of": "آرڈر منسوخ کرنے", "will": "آرڈر منسوخ کریں گے", "may": "آرڈر منسوخ کر دیں", "must": "آرڈر منسوخ کرنا ہے", "done": ["ہم نے آرڈر منسوخ کر دیا ہے", "ہم نے آرڈر کینسل کر دیا", "آرڈر منسوخ ہو گیا ہے"]},
+   "ur-Latn": {"to": "order cancel karna", "of": "order cancel karne", "will": "order cancel karenge", "may": "order cancel kar den", "must": "order cancel karna hai", "done": ["humne order cancel kar diya hai", "order cancel ho gaya hai"]}},
+  "ordered": {
+   "en": {"do": "buy two pieces", "done": ["We bought two pieces", "We have bought two pieces", "We've ordered two pieces"]},
+   "ar": {"do": "نشتري قطعتين", "done": ["اشترينا قطعتين", "شرينا قطعتين", "طلبنا قطعتين"]},
+   "ur": {"to": "دو عدد خریدنا", "of": "دو عدد خریدنے", "will": "دو عدد خریدیں گے", "may": "دو عدد خرید لیں", "must": "دو عدد خریدنے ہیں", "done": ["ہم نے دو عدد خرید لیے ہیں", "ہم نے دو عدد خریدے"]},
+   "ur-Latn": {"to": "do adad khareedna", "of": "do adad khareedne", "will": "do adad khareedenge", "may": "do adad khareed lein", "must": "do adad khareedne hain", "done": ["humne do adad khareed liye hain"]}}
+ }
+}

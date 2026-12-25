@@ -13,6 +13,7 @@
 
 mod check;
 mod content;
+mod deeds;
 mod lang;
 mod ready;
 mod request;
