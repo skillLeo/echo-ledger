@@ -1,0 +1,465 @@
+// The frame of the call window (flag md_window): top bar, the middle, the strip, the side panel and the bottom bar, in fixed
+// places through all moments of a call. It shows and reports; it decides nothing. Closing it never ends a recording: the X
+// only reports "close", and only Stop stops.
+//
+// The middle is the caption box's, the strip and the side panel are filled from outside. Empty, they keep their size.
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from "react";
+import { word, type WindowLang, type WordKey } from "../words";
+import { BarButton, IconButton } from "./BarButton";
+import { Bars } from "./Bars";
+import { CallClock, type CallTime } from "./clock";
+import { AssistantMark, FrameIcon, type FrameIconName } from "./icons";
+import { menuProps } from "./menuText";
+import { PopUp } from "./PopUp";
+import { PRIVACY, type PrivacyKind } from "./privacy";
+import { frameSize, sameSize, type FrameSize } from "./size";
+
+/** The core's call.state, with "after" and "ended" shown alike. */
+export type Moment = "before" | "live" | "paused" | "after";
+export type Layout = "split" | "column" | "focus";
+export type PanelTab = "file" | "agreed" | "ask";
+
+/** What a press reports. The page connects them. */
+export type FrameAction =
+  | "file" | "adjust" | "small_bar" | "bigger" | "whole_window" | "close"
+  | "your_voice" | "their_voice" | "languages" | "captions" | "look_at_screen" | "mark" | "read_back"
+  | "start" | "pause" | "resume" | "stop" | "open_recording" | "done";
+
+export interface FrameViewProps {
+  lang: WindowLang;
+  moment: Moment;
+  time: CallTime;
+  assistant: string;
+  /** The person or project of this call, and one line about it. */
+  file: { name: string; about?: string } | null;
+  /** The other side's name, for words that say it. */
+  them: string;
+  app?: string;
+  privacy: PrivacyKind;
+  layout: Layout;
+  onLayout: (layout: Layout) => void;
+  onAction: (action: FrameAction) => void;
+  /** The presses that do something so far. The others stay in their place, grey, and say that they do not work yet. Left out: all do. */
+  works?: readonly FrameAction[];
+  /** Why the call cannot start yet, when that is up to the people in it. Null or left out: nothing stands in its way. */
+  startReason?: string | null;
+  captionsOn: boolean;
+  /** Who speaks now, for the bars beside the voices. */
+  talking?: "me" | "them" | null;
+  /** Back after a crash, before the lines are here again. */
+  catchingUp?: boolean;
+  /** Windows: the page draws small bar, bigger and close. On a Mac the system's own three buttons stand above the page. */
+  ownButtons: boolean;
+  /** The caption box, or the before and after pages. */
+  children: ReactNode | ((size: FrameSize) => ReactNode);
+  stripHead?: ReactNode;
+  strip?: (as: FrameSize["strip"]) => ReactNode;
+  /** False when the user wants no help at all: the captions get the room. Never because nothing came, so no card moves a caption. */
+  stripOpen?: boolean;
+  /** Null: nothing there yet, and the panel says what will stand here. */
+  panel: (tab: PanelTab) => ReactNode;
+  /** The panel's pages, when not all three: a page that only follows a call has nothing to ask with. */
+  tabs?: readonly PanelTab[];
+  /** An opened proof. It takes the place of the panel's page, over the window where no panel stands, until it is closed. */
+  proof?: { id: string; label: string; body: ReactNode; onClose: () => void } | null;
+  /** Beside the privacy sign. */
+  signs?: ReactNode;
+  /** In place of the bottom bar, for a page that only follows a call and has nothing to press for it. */
+  foot?: ReactNode;
+  /** The person or project cannot be changed here: its name is text, not a button. */
+  fileFixed?: boolean;
+  /** The person put the side panel away: it then opens over the page, as in a narrow window. */
+  panelShown?: boolean;
+  /** The narrow window next to the call, as the core says it. Null: not said yet, so the width decides. */
+  sideView?: boolean | null;
+  /** The choice of the person or project, in a pop-up under its name. */
+  picker?: (close: () => void) => ReactNode;
+  /** The Adjust panel. It gets a way to close when it covers the page, where nothing beside it is left to press. */
+  adjust?: (as: { onClose: (() => void) | null; side: boolean }) => ReactNode;
+}
+
+const LAYOUTS: { layout: Layout; icon: FrameIconName; name: WordKey }[] = [
+  { layout: "split", icon: "split", name: "layout.0" },
+  { layout: "column", icon: "column", name: "layout.1" },
+  { layout: "focus", icon: "focus", name: "layout.2" },
+];
+const TABS: { tab: PanelTab; name: WordKey; empty: WordKey }[] = [
+  { tab: "file", name: "tab.0", empty: "window.emptyFile" },
+  { tab: "agreed", name: "tab.1", empty: "window.emptyAgreed" },
+  { tab: "ask", name: "tab.2", empty: "window.emptyAsk" },
+];
+const STATE: Record<Moment, WordKey> = { before: "L.none", live: "L.rec", paused: "L.paused", after: "L.ended" };
+/** Why a press cannot do anything now, or null. */
+const notYet = (action: FrameAction, { works, lang }: Pick<FrameViewProps, "works" | "lang">) => (!works || works.includes(action) ? null : word("after.notYet", lang));
+const CLOSE: Record<Moment, WordKey> = { before: "window.close", live: "L.close", paused: "window.closeWhilePaused", after: "window.close" };
+
+function useFrameSize(sideView: boolean | null) {
+  const box = useRef<HTMLDivElement>(null);
+  const [size, setSize] = useState<FrameSize>(() => frameSize(window.innerWidth, window.innerHeight, sideView));
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const read = (w: number, h: number) => setSize((old) => { const now = frameSize(w, h, sideView); return sameSize(old, now) ? old : now; });
+    const first = el.getBoundingClientRect();
+    // A window that is not drawn yet has no size of its own; what the core says about it counts all the same.
+    if (first.width > 0) read(first.width, first.height);
+    else read(window.innerWidth, window.innerHeight);
+    if (typeof ResizeObserver === "undefined") return;
+    const watch = new ResizeObserver(([entry]) => read(entry.contentRect.width, entry.contentRect.height));
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [sideView]);
+  return [box, size] as const;
+}
+
+/** Esc hides the tip that shows, until the pointer or the focus moves on. The key goes on: it closes nothing else here. */
+function useQuietTips(box: RefObject<HTMLDivElement | null>) {
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") el.dataset.tips = "off"; };
+    const back = () => { delete el.dataset.tips; };
+    document.addEventListener("keydown", key, true);
+    el.addEventListener("pointerover", back);
+    el.addEventListener("focusin", back);
+    return () => {
+      document.removeEventListener("keydown", key, true);
+      el.removeEventListener("pointerover", back);
+      el.removeEventListener("focusin", back);
+    };
+  }, [box]);
+}
+
+export function FrameView(props: FrameViewProps) {
+  const { lang, moment, children, strip, stripHead, panel, assistant, adjust, picker } = props;
+  const [box, size] = useFrameSize(props.sideView ?? null);
+  const [panelOpen, setPanelOpen] = useState(false);
+  const [tab, setTab] = useState<PanelTab>("file");
+  /** One of the two at a time. */
+  const [open, setOpen] = useState<"adjust" | "file" | null>(null);
+  const panelButton = useRef<HTMLSpanElement>(null);
+  /** Where Adjust was opened from: the top bar, More, or the side view's own button. */
+  const adjustFrom = useRef<HTMLSpanElement>(null);
+  const fileFrom = useRef<HTMLSpanElement>(null);
+  const panelId = useId();
+  const popId = useId();
+  useQuietTips(box);
+  const w = (key: WordKey, fill?: Record<string, string>) => word(key, lang, fill);
+  const tabs = TABS.filter((t) => props.tabs?.includes(t.tab) ?? true);
+  const shows = tabs.find((t) => t.tab === tab) ?? tabs[0];
+  const wide = size.panel === "beside";
+  const proof = props.proof ?? null;
+  const [proofFrom, notePress, onProofLeft] = useWayBack(proof?.id);
+  // After the call the page has the whole width: what the file says stands in its cards.
+  const hasPanel = moment !== "after" && !size.side;
+  // Focus is only the newest line: the panel then opens over the page.
+  const focus = props.layout === "focus" && moment !== "before";
+  const beside = hasPanel && wide && !focus && props.panelShown !== false;
+  const stacked = size.stacked && !size.side;
+  const stripOpen = props.stripOpen !== false;
+  const onAction = (action: FrameAction) => {
+    if ((action === "adjust" && adjust) || (action === "file" && picker)) setOpen(open === action ? null : action);
+    props.onAction(action);
+  };
+  const close = () => setOpen(null);
+  const shared = { ...props, onAction, opened: open, adjustFrom, fileFrom };
+  const overOpen = hasPanel && panelOpen;
+  const body = (
+    <>
+      {(beside || overOpen) && (
+        <>
+          <div className="mdf-tabs" role="group" aria-label={w("adjust.sidePanel")}>
+            {tabs.map((t) => <button key={t.tab} type="button" className="mdf-tab" aria-pressed={!proof && t === shows} onClick={() => { setTab(t.tab); proof?.onClose(); }}>{w(t.name)}</button>)}
+          </div>
+          {/* It stays while a proof lies over it: the proof may have been opened from here. */}
+          <div className="mdf-panel-body" hidden={proof !== null}>{panel(shows.tab) ?? <p className="mdf-hold-about">{w(shows.empty, { assistant })}</p>}</div>
+        </>
+      )}
+      {proof && <OpenedProof key={proof.id} label={proof.label} onClose={proof.onClose} onLeft={onProofLeft}>{proof.body}</OpenedProof>}
+    </>
+  );
+  return (
+    <div ref={box} className="mdw mdf" onClickCapture={notePress} {...menuProps(lang)} data-moment={moment} data-edge={PRIVACY[props.privacy].tone} data-stacked={stacked || undefined} data-side={size.side ?? undefined} data-strip={size.strip} data-panel={size.panel}>
+      {size.side ? <SideTopBar {...shared} words={size.side === "words"} /> : (
+        <TopBar {...shared} stacked={stacked} wide={wide} panelButton={beside || !hasPanel ? null : (
+          <span ref={panelButton}>
+            <IconButton icon="panel" turns label={w("adjust.sidePanel")} expanded={panelOpen} controls={panelOpen ? panelId : undefined} onPress={() => setPanelOpen(!panelOpen)} />
+          </span>
+        )} />
+      )}
+      <div className="mdf-page">
+        <div className="mdf-main">
+          <main className="mdf-middle">
+            {typeof children === "function" ? children(size) : children}
+            {props.catchingUp && <p className="mdf-notice" role="status">{w("window.crashed")}</p>}
+          </main>
+          {(stripOpen || !size.side) && (
+            <section className="mdf-strip" aria-label={assistant}>
+              {!size.side && (
+                <div className="mdf-strip-head">
+                  <span className="mdf-assistant"><AssistantMark /><bdi>{assistant}</bdi></span>
+                  {moment === "paused" ? <span className="mdf-strip-note" role="status">{w("window.pausedStrip")}</span> : null}
+                  {stripHead}
+                </div>
+              )}
+              {/* In the side view it can scroll, so the keyboard has to reach it also when no button stands in it. */}
+              {stripOpen && <div className="mdf-strip-cards" {...(size.side ? { tabIndex: 0, role: "group", "aria-label": assistant } : {})}>{strip?.(size.strip) ?? <EmptyStrip lang={lang} as={size.strip} />}</div>}
+            </section>
+          )}
+        </div>
+        {beside && <aside className="mdf-panel" aria-label={w("adjust.sidePanel")}>{body}</aside>}
+        {!beside && overOpen && <PopUp id={panelId} label={w("adjust.sidePanel")} from={panelButton} onClose={() => (proof ? proof.onClose() : setPanelOpen(false))} className="mdf-panel mdf-panel--over">{body}</PopUp>}
+        {!beside && !overOpen && proof && <PopUp id={panelId} label={proof.label} from={proofFrom} onClose={proof.onClose} className="mdf-panel mdf-panel--over">{body}</PopUp>}
+      </div>
+      {props.foot === undefined ? <BottomBar {...shared} stacked={stacked} side={size.side !== null} /> : <footer className="mdf-bottom">{props.foot}</footer>}
+      {open === "adjust" && adjust && (
+        <PopUp id={popId} label={w("L.adjT")} from={adjustFrom} onClose={close} className="mdf-over mdf-adjust-panel">{adjust({ onClose: size.stacked ? close : null, side: size.side !== null })}</PopUp>
+      )}
+      {open === "file" && picker && <PopUp id={popId} label={w("L.pickT")} from={fileFrom} onClose={close} className="mdf-over mdf-picker">{picker(close)}</PopUp>}
+      <span className="mdf-edge" aria-hidden="true" />
+    </div>
+  );
+}
+
+/** The button that a proof was opened from, and the keyboard's way back to it when the proof closes. When the button has left with its
+ *  card, the keyboard goes to the card's place. */
+function useWayBack(id: string | undefined) {
+  const pressed = useRef<HTMLElement | null>(null);
+  const from = useRef<HTMLElement | null>(null);
+  const back = useRef(false);
+  useLayoutEffect(() => {
+    if (id !== undefined) { from.current = pressed.current; back.current = false; return; }
+    if (!back.current) return;
+    back.current = false;
+    const button = from.current?.isConnected ? from.current.querySelector("button") : null;
+    (button ?? document.querySelector<HTMLElement>(".mdf-strip-cards [tabindex], .mdf-strip-cards button"))?.focus();
+  }, [id]);
+  const notePress = (e: MouseEvent) => { pressed.current = (e.target as Element).closest("button")?.parentElement ?? null; };
+  const onLeft = useCallback(() => { back.current = true; }, []);
+  return [from, notePress, onLeft] as const;
+}
+
+function OpenedProof({ label, onClose, onLeft, children }: { label: string; onClose: () => void; /** It closed while the keyboard was in it. */ onLeft: () => void; children: ReactNode }) {
+  const box = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const own = box.current!;
+    own.focus({ preventScroll: true });
+    return () => { if (own.contains(document.activeElement)) onLeft(); };
+  }, [onLeft]);
+  return <section ref={box} className="mdf-panel-body mdf-proof" aria-label={label} tabIndex={-1} onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); onClose(); } }}>{children}</section>;
+}
+
+/** The strip before anything came: where the checks and the answers will stand. */
+export function EmptyStrip({ lang, as }: { lang: WindowLang; as: FrameSize["strip"] }) {
+  const holds: { icon: FrameIconName; title: WordKey; about: WordKey }[] = [
+    { icon: "warn", title: "switch.check", about: "strip.emptyCheck" },
+    { icon: "say", title: "switch.say", about: "strip.emptySay" },
+  ];
+  return (as === "row" ? holds.slice(0, 1) : holds).map((h) => <Hold key={h.title} icon={h.icon} name={word(h.title, lang)} about={word(h.about, lang)} />);
+}
+
+/** A place that waits, and what will stand in it. */
+export const Hold = ({ icon, name, about }: { icon: FrameIconName; name: string; about: string }) => (
+  <div className="mdf-hold">
+    <span className="mdf-hold-title"><FrameIcon name={icon} />{name}</span>
+    <span className="mdf-hold-about">{about}</span>
+  </div>
+);
+
+/** What the bars get beside the frame's own props: which pop-up is open, and where each one opens from. */
+interface Opens {
+  opened: "adjust" | "file" | null;
+  adjustFrom: RefObject<HTMLSpanElement | null>;
+  fileFrom: RefObject<HTMLSpanElement | null>;
+}
+
+/** "James · Harbor Foods": each part in its own direction, so a long one ends in "…" at its own end, also when Urdu and English
+ *  stand in one name. */
+function FileName({ name }: { name: string }) {
+  return <span className="mdf-file-name">{name.split(" · ").map((part, n) => <span key={n} className="mdf-file-part">{n > 0 && <span className="mdf-file-dot">{" · "}</span>}<bdi>{part}</bdi></span>)}</span>;
+}
+
+/** Who the call is with: the button that opens the choice, or only the words where it cannot be changed. */
+function FilePlace({ fixed, from, open, reason, onPress, children }: { fixed?: boolean; from: RefObject<HTMLSpanElement | null>; open: boolean; reason: string | null; onPress: () => void; children: ReactNode }) {
+  const why = useId();
+  if (fixed) return <span ref={from} className="mdf-file-place"><span className="mdf-file">{children}</span></span>;
+  return (
+    <span ref={from} className="mdf-file-place mdf-holder">
+      <button type="button" className="mdf-file" aria-expanded={reason ? undefined : open} aria-disabled={reason ? true : undefined} aria-describedby={reason ? why : undefined} onClick={() => { if (!reason) onPress(); }}>{children}</button>
+      {reason && <span className="mdf-tip mdf-tip--below" role="tooltip" id={why}>{reason}</span>}
+    </span>
+  );
+}
+
+/** The privacy sign. A press explains it. `short` is what fits in a narrow window: nothing but the sign, or one word. */
+function PrivacySign({ lang, privacy, short }: { lang: WindowLang; privacy: PrivacyKind; short: string | null }) {
+  const [open, setOpen] = useState(false);
+  const place = useRef<HTMLSpanElement>(null);
+  const about = useId();
+  const { tone, sign, about: explains } = PRIVACY[privacy];
+  const says = word(sign, lang);
+  return (
+    <span ref={place} className="mdf-sign-place">
+      <button type="button" className="mdf-sign" data-tone={tone} aria-expanded={open} aria-controls={open ? about : undefined} aria-label={short === says ? undefined : short ? `${short}. ${says}` : says} onClick={() => setOpen(!open)}>
+        <FrameIcon name={tone === "private" ? "lock" : "eye"} />{short && <span>{short}</span>}
+      </button>
+      {open && (
+        <PopUp id={about} label={says} from={place} onClose={() => setOpen(false)} className="mdf-about">
+          <strong>{says}</strong>
+          <span>{word(explains, lang)}</span>
+        </PopUp>
+      )}
+    </span>
+  );
+}
+
+/** The side view: who, how the call stands, and the way back to the big window. */
+function SideTopBar({ lang, moment, time, file, privacy, onAction, works, ownButtons, signs, foot, fileFixed, adjust, words, opened, adjustFrom, fileFrom }: FrameViewProps & Opens & { words: boolean }) {
+  const w = (key: WordKey) => word(key, lang);
+  return (
+    <header className="mdf-top">
+      <h1 className="mdf-only-heard">{w("L.win")}</h1>
+      <AssistantMark />
+      <div className="mdf-side-words">
+        <FilePlace fixed={fileFixed} from={fileFrom} open={opened === "file"} reason={notYet("file", { works, lang })} onPress={() => onAction("file")}><FileName name={file?.name ?? w("L.noFile")} /></FilePlace>
+        <div className="mdf-state">
+          <span className="mdf-dot" aria-hidden="true" />
+          <span className="mdf-state-word" role="status">{w(STATE[moment])}</span>
+          {moment !== "before" && <CallClock time={time} />}
+        </div>
+      </div>
+      <PrivacySign lang={lang} privacy={privacy} short={words && privacy === "private" ? w("side.private") : null} />
+      {signs}
+      {foot !== undefined && adjust && <span ref={adjustFrom}><IconButton icon="adjust" label={w("L.adjust")} expanded={opened === "adjust"} onPress={() => onAction("adjust")} /></span>}
+      <div className="mdf-window-buttons">
+        {foot === undefined && <IconButton icon="whole" label={w("side.whole")} onPress={() => onAction("whole_window")} />}
+        {ownButtons && <IconButton icon="close" label={w(CLOSE[moment])} onPress={() => onAction("close")} />}
+      </div>
+    </header>
+  );
+}
+
+function TopBar({ lang, moment, time, file, app, privacy, layout, onLayout, onAction, works, ownButtons, signs, foot, fileFixed, adjust, stacked, wide, panelButton, opened, adjustFrom, fileFrom }: FrameViewProps & Opens & { stacked: boolean; /** Room for the app and the layouts too; narrower, the layouts are in Adjust. */ wide: boolean; panelButton: ReactNode }) {
+  const inCall = moment === "live" || moment === "paused";
+  const w = (key: WordKey) => word(key, lang);
+  return (
+    <header className="mdf-top">
+      <h1 className="mdf-only-heard">{w("L.win")}</h1>
+      <FilePlace fixed={fileFixed} from={fileFrom} open={opened === "file"} reason={notYet("file", { works, lang })} onPress={() => onAction("file")}>
+        <span className="mdf-file-icon" aria-hidden="true"><FrameIcon name="folder" /></span>
+        <span className="mdf-file-words">
+          <FileName name={file?.name ?? w("L.noFile")} />
+          {file?.about && <span className="mdf-file-about"><bdi>{file.about}</bdi></span>}
+        </span>
+        {!fileFixed && <FrameIcon name="down" />}
+      </FilePlace>
+      <span className="mdf-rule" aria-hidden="true" />
+      <div className="mdf-state">
+        <span className="mdf-dot" aria-hidden="true" />
+        <span className="mdf-state-word" role="status">{w(STATE[moment])}</span>
+        {moment !== "before" && <CallClock time={time} />}
+        {wide && inCall && app && <bdi className="mdf-app">{app}</bdi>}
+      </div>
+      <span className="mdf-gap" />
+      {wide && inCall && (
+        <div className="mdf-layouts" role="group" aria-label={w("L.layout")}>
+          {LAYOUTS.map((l) => (
+            <span key={l.layout} className="mdf-holder">
+              <button type="button" className="mdf-layout" aria-label={w(l.name)} aria-pressed={layout === l.layout} onClick={() => onLayout(l.layout)}><FrameIcon name={l.icon} turns /></button>
+              <span className="mdf-tip mdf-tip--below" aria-hidden="true">{w(l.name)}</span>
+            </span>
+          ))}
+        </div>
+      )}
+      {!stacked && (
+        <span ref={adjustFrom}>
+          <button type="button" className="mdf-adjust" aria-expanded={opened === "adjust"} onClick={() => onAction("adjust")}><FrameIcon name="adjust" /><span>{w("L.adjust")}</span></button>
+        </span>
+      )}
+      {/* Without the bottom bar there is no More to open Adjust from. */}
+      {stacked && foot !== undefined && adjust && <span ref={adjustFrom}><IconButton icon="adjust" label={w("L.adjust")} expanded={opened === "adjust"} onPress={() => onAction("adjust")} /></span>}
+      <PrivacySign lang={lang} privacy={privacy} short={stacked ? null : w(PRIVACY[privacy].sign)} />
+      {signs}
+      {panelButton}
+      {ownButtons && (
+        <div className="mdf-window-buttons">
+          <IconButton icon="mini" turns label={w("L.mini")} onPress={() => onAction("small_bar")} />
+          {!stacked && <IconButton icon="max" label={w("window.bigger")} onPress={() => onAction("bigger")} />}
+          <IconButton icon="close" label={w(CLOSE[moment])} onPress={() => onAction("close")} />
+        </div>
+      )}
+    </header>
+  );
+}
+
+function BottomBar({ lang, moment, them, talking, captionsOn, onAction, works, startReason, stacked, side, opened, adjustFrom }: FrameViewProps & Opens & { stacked: boolean; side: boolean }) {
+  const [more, setMore] = useState(false);
+  const moreId = useId();
+  const w = (key: WordKey, fill?: Record<string, string>) => word(key, lang, fill);
+  const why = moment === "before" ? w("L.needCall") : null;
+  const cannot = (action: FrameAction) => notYet(action, { works, lang });
+  const noStart = startReason || cannot("start");
+  const talks = moment === "live" ? talking : null;
+  const press = (action: FrameAction) => () => { setMore(false); onAction(action); };
+  const tools = useMemo(() => [
+    { icon: "languages", name: "bar.2", action: "languages", needsCall: false },
+    { icon: "captions", name: "bar.3", action: "captions", needsCall: true, on: captionsOn },
+    { icon: "screen", name: "bar.5", action: "look_at_screen", needsCall: true },
+    { icon: "mark", name: "bar.6", action: "mark", needsCall: true },
+    { icon: "readBack", name: "bar.7", action: "read_back", needsCall: true, look: "main" },
+  ] as const, [captionsOn]);
+  const [languages, , , , readBack] = tools;
+  const button = (t: (typeof tools)[number]) => (
+    <BarButton key={t.action} icon={t.icon} label={w(t.name)} onPress={press(t.action)} reason={(t.needsCall ? why : null) ?? cannot(t.action)} on={"on" in t ? t.on : undefined} look={"look" in t && !why && !cannot(t.action) ? t.look : "plain"} />
+  );
+  if (moment === "after") {
+    return (
+      <footer className="mdf-bottom">
+        <BarButton icon="play" label={w("bar.12")} look="outlined" reason={cannot("open_recording")} onPress={press("open_recording")} />
+        <BarButton icon="check" label={w("bar.13")} look={cannot("done") ? "plain" : "main"} reason={cannot("done")} onPress={press("done")} />
+      </footer>
+    );
+  }
+  const ends = moment === "before" ? <BarButton icon="start" label={w("bar.10")} look={noStart ? "plain" : "record"} reason={noStart} onPress={press("start")} /> : (
+    <>
+      {moment === "paused" ? <BarButton icon="play" label={w("bar.11")} reason={cannot("resume")} onPress={press("resume")} /> : <BarButton icon="pause" label={w("bar.8")} reason={cannot("pause")} onPress={press("pause")} />}
+      <BarButton icon="stop" label={w("bar.9")} look={cannot("stop") ? "plain" : "record"} reason={cannot("stop")} onPress={press("stop")} />
+    </>
+  );
+  if (side) {
+    return (
+      <footer className="mdf-bottom">
+        {button(languages)}
+        <span ref={adjustFrom} className="mdf-holder"><BarButton icon="adjust" label={w("L.adjust")} expanded={opened === "adjust"} onPress={press("adjust")} /></span>
+        {button(readBack)}
+        {ends}
+      </footer>
+    );
+  }
+  if (stacked) {
+    return (
+      <footer className="mdf-bottom">
+        {ends}
+        <span ref={adjustFrom} className="mdf-more-place">
+          <BarButton icon="more" label={w("window.more")} expanded={more} onPress={() => setMore(!more)} />
+          {more && (
+            <PopUp id={moreId} label={w("window.more")} from={adjustFrom} onClose={() => setMore(false)} className="mdf-more">
+              {tools.map(button)}
+              <BarButton icon="adjust" label={w("L.adjust")} onPress={press("adjust")} />
+            </PopUp>
+          )}
+        </span>
+      </footer>
+    );
+  }
+  return (
+    <footer className="mdf-bottom">
+      <BarButton icon="mic" label={w("bar.0")} beside={<Bars side="me" on={talks === "me"} />} reason={cannot("your_voice")} onPress={press("your_voice")} />
+      <BarButton icon="speaker" label={w("bar.1", { name: them || w("before.they") })} beside={<Bars side="them" on={talks === "them"} />} reason={cannot("their_voice")} onPress={press("their_voice")} />
+      <span className="mdf-rule" aria-hidden="true" />
+      {tools.map(button)}
+      <span className="mdf-rule" aria-hidden="true" />
+      {ends}
+    </footer>
+  );
+}

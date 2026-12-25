@@ -54,6 +54,7 @@ dependencies = [
  "madad-checks",
  "madad-core",
  "madad-engines",
+ "madad-file",
  "madad-missed",
  "madad-record",
  "madad-sound",
@@ -923,6 +924,10 @@ dependencies = [
  "tracing",
  "zeroize",
 ]
+
+[[package]]
+name = "madad-file"
+version = "0.1.0"
 
 [[package]]
 name = "madad-missed"

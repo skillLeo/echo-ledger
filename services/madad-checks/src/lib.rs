@@ -43,6 +43,10 @@
 // The checks come one after the other, and what the next one needs is there already. It goes when the last one is in.
 #![allow(dead_code)]
 
+// The tests of this crate use it by its name, also those inside it.
+#[cfg(test)]
+extern crate self as madad_checks;
+
 mod card;
 mod checks;
 mod count;
