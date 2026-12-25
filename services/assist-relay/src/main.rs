@@ -104,6 +104,9 @@ async fn run(settings: Settings) -> ExitCode {
         state.calls.ask_who_must_stop(api.clone());
         state.calls.send_numbers(api);
     }
+    if state.calls.enabled() {
+        assist_relay::hearing::compare::get_ready();
+    }
     let listener = match tokio::net::TcpListener::bind(settings.bind).await {
         Ok(listener) => listener,
         Err(error) => {

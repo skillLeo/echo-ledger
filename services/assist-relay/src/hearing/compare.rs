@@ -16,11 +16,45 @@ use madad_engines::{Heard, registry};
 use madad_record::facts::{Ear2Words, with_ear2};
 use madad_record::input::HeardWord;
 use madad_record::output::SecondEar;
+use madad_record::record::Side;
 use serde_json::Value;
 use tokio::time::Instant;
 
 use super::again::Wrote;
 use super::row::{Question, Row};
+
+/// Builds the tables of words, numbers and names, for all three languages. Each is built when it is first needed, and that was
+/// the first line of the first call: it was over before its second ear was back. So the relay does it before it takes a call.
+pub fn get_ready() {
+    // An engine gets only names that are no number in any language, so each name is read in all of them.
+    madad_engines::terms::holds_a_number("Khalid");
+    for (lang, said) in [
+        ("en", "We agreed on 5,000 riyals on Thursday, not on four."),
+        ("ar", "اتفقنا على خمسة آلاف ريال يوم الخميس، وليس أربعة."),
+        (
+            "ur",
+            "ہم نے جمعرات کو پانچ ہزار ریال پر اتفاق کیا، چار پر نہیں۔",
+        ),
+    ] {
+        let job = SecondEar {
+            line_id: String::new(),
+            side: Side::Them,
+            start_ms: 0,
+            end_ms: 3_000,
+            lang: Some(lang.to_owned()),
+            heard: said.to_owned(),
+            words: Vec::new(),
+            facts: Vec::new(),
+        };
+        let ear2 = Ear2Words {
+            text: said.to_owned(),
+            lang: None,
+            words: Vec::new(),
+            ms: 0,
+        };
+        with_ear2(&job, &ear2, &NameList::new(&[]));
+    }
+}
 
 /// Everything the engines hear between `start_ms` and `end_ms`, each with its moment. The end when nobody has anything more
 /// to say; dropping it stops them. `own`: what ear 1 wrote there, empty while nobody knows it yet.
