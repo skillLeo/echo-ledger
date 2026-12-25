@@ -96,6 +96,15 @@ final class Words
         return $first !== null && (self::spans($list, $text, $lang)[0][0] ?? null) === $first->start;
     }
 
+    /** [$text] begins with "and" or "also". Arabic writes it onto the next word: "ولو" is "and if", "وين" is only "where". */
+    public static function startsWithAnd(string $text, string $lang): bool
+    {
+        $first = Text::tokens($text, $lang)[0] ?? null;
+
+        return self::startsWith('and', $text, $lang)
+            || ($first !== null && in_array($lang, ['ar', 'ur'], true) && preg_match('/^و\p{L}{2}/u', $first->word) === 1 && Text::arabicPrefixes($first->word) !== [] && ! self::startsWith('no_and', $text, $lang));
+    }
+
     /**
      * Where one of [$names] stands in [$text]: "the app", "للتطبيق". The names are what the source itself calls a thing. One of
      * two letters counts only where it is written as a name: "DJ", "AC", "QR".
@@ -119,6 +128,12 @@ final class Words
         }
 
         return $places;
+    }
+
+    /** Both are one word, whatever Arabic writes onto it: "وثمانمية" and "ثمانمية". */
+    public static function isSame(string $word, string $other, string $lang): bool
+    {
+        return $word === $other || array_intersect(self::forms($word, $lang), self::forms($other, $lang)) !== [];
     }
 
     /**
