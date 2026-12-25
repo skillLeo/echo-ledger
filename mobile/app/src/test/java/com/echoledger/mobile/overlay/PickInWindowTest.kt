@@ -18,6 +18,7 @@ import com.echoledger.mobile.madad.keeper.MadadLibrary
 import com.echoledger.mobile.madad.keeper.Recorded
 import com.echoledger.mobile.recording.PillState
 import com.echoledger.mobile.testsupport.ScreenTest
+import com.echoledger.mobile.testsupport.pumpUntil
 import java.time.Duration
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
