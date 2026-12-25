@@ -286,7 +286,7 @@ final class ValueGate
         $after = mb_substr($line->text, $here->to, $here->clause()->to - $here->to, 'UTF-8');
         $next = Text::tokens($after, $lang)[0] ?? null;
 
-        return $next !== null && ! ($lang === 'ar' && InFront::hasArticle($next->word))
+        return $next !== null && ! ($lang === 'ar' && PlainWords::hasArticle($next->word))
             && ! array_filter(Words::spans('after_price', $after, $lang), static fn (array $span): bool => $span[0] === $next->start);
     }
 
@@ -361,7 +361,7 @@ final class ValueGate
                 return $why;
             }
         }
-        if (! InFront::isPlain($quote, $answered)) {
+        if (! PlainWords::areInFront($quote, $answered)) {
             return Refusal::Doubt;
         }
         $fact = self::only($quote, self::WANTED['date'], $on);

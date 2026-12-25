@@ -73,10 +73,13 @@ final class AfterYes
         return ! Words::has('seals', $text, $lang) && Nearby::isOnly(self::DEAL, $text, $lang, [...Answers::again($text, $lang, $value, $topicWords), ...Answers::yes($text, $lang)]);
     }
 
-    /** "Per month.", "Plus VAT.", "Sorry, I mean 5,000 riyals.", "Only if you pay today." */
+    /** "Per month.", "Plus VAT.", "Sorry, I mean 5,000 riyals.", "Sorry, it is not included.", "Only if you pay today." */
     private static function isOfferChanged(Line $line, Value $value): bool
     {
         if (Belongs::isAdded($line->text, $line->lang())) {
+            return true;
+        }
+        if ($value->kind === 'scope' && ScopeGate::isTakenBack($line, $value)) {
             return true;
         }
         $start = Nearby::start($line);

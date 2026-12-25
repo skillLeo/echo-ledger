@@ -65,11 +65,22 @@ final class ScopeGate
         if (! self::isAbout($quote, $topicWords, $mine[0], $said)) {
             return Refusal::NoValue;
         }
-        if (! InFront::isPlain($quote, $answered, [...self::places($said), ...Words::places($topicWords, $quote->line->text, $quote->line->lang())])) {
+        $known = [...self::places($said), ...Words::places($topicWords, $quote->line->text, $quote->line->lang())];
+        if (! PlainWords::areInFront($quote, $answered, $known) || ! PlainWords::areBehind($quote, $answered, $known)) {
             return Refusal::Doubt;
         }
 
         return self::isHeardTwice($quote->line, $says[0]) ? new Value('scope', $says[0]) : Refusal::Unclear;
+    }
+
+    /**
+     * "Sorry, it is not included.", "No wait, only the domain.": what is said next begins like that and does not say the same
+     * again ("no extra cost").
+     */
+    public static function isTakenBack(Line $next, Value $value): bool
+    {
+        return Nearby::startsAt('take_back', $next, Nearby::start($next))
+            && ! in_array($value->value, array_column(self::said(new Span($next, 0, mb_strlen($next->text, 'UTF-8'))), 0), true);
     }
 
     /** Something in the sentence leaves it open, whatever the words say. */
@@ -181,7 +192,7 @@ final class ScopeGate
         $lang = $line->lang();
         $clause = (new Span($line, $from, $to))->clause();
         $names = [...Words::places($topicWords, $line->text, $lang), ...Nearby::nots($clause)];
-        foreach (['fee', 'any', 'links', 'filler', 'tags', 'with_yes', 'after_price', 'harmless'] as $small) {
+        foreach (['fee', 'any', 'links', 'filler', 'tags', 'with_yes', 'after_price', 'harmless', 'behind'] as $small) {
             array_push($names, ...Words::spans($small, $line->text, $lang));
         }
         // Arabic says the thing first and then what it is like.

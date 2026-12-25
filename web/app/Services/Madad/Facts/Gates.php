@@ -125,10 +125,13 @@ final class Gates
     private static function isCorrected(Found $fact, array $facts, array $lines): bool
     {
         $line = $fact->quote->line;
-        if ($fact->yes !== null || $fact->value?->fact === null || $line->written) {
+        if ($fact->yes !== null || $line->written) {
             return false;
         }
         $at = (int) array_search($line, $lines, true);
+        if ($fact->value?->fact === null) {
+            return in_array($fact->kind, ['scope', 'promise'], true) && self::isTakenBack($fact, $lines[$at + 1] ?? null);
+        }
         $isSame = static fn (Line $other): bool => $other->side === $line->side && $other->speaker === $line->speaker;
         $next = $lines[$at + 1] ?? null;
         if ($next !== null && $isSame($next) && Nearby::isRefusal($next->text, $next->lang())) {
@@ -146,6 +149,22 @@ final class Gates
         }
 
         return false;
+    }
+
+    /** "It is included. No wait, it is not.", "I will send it." – "Actually, forget that.": said next by the same side. */
+    private static function isTakenBack(Found $fact, ?Line $next): bool
+    {
+        $line = $fact->quote->line;
+        $last = max($fact->quote->from, $fact->quote->to - 1);
+        $rest = mb_substr($line->text, (new Span($line, $last, $last))->sentence(PHP_INT_MAX)->to, null, 'UTF-8');
+        if (trim($rest) !== '') {
+            $next = new Line(ref: '', text: $rest, side: $line->side, speaker: $line->speaker, language: $line->language);
+        }
+        if ($next === null || $next->side !== $line->side || $next->speaker !== $line->speaker) {
+            return false;
+        }
+
+        return $fact->value === null ? Nearby::startsAt('take_back', $next, Nearby::start($next)) : ScopeGate::isTakenBack($next, $fact->value);
     }
 
     /**
