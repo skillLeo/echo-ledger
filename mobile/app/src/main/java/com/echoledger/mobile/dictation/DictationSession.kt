@@ -54,7 +54,10 @@ class DictationTokens(
          * [unused]: a token that came but no stream of the phone can use, which names a grant: reported at 0 ms, so the
          * server settles it (API 2.0.0-bx).
          */
-        data class Refused(val message: String, val unused: SttTokenResponse? = null) : Outcome
+        data class Refused(val message: String, val unused: SttTokenResponse? = null, val forPlan: ForPlan? = null) : Outcome
+
+        /** Refused for the plan (API 2.0.0-ch): [lowestPlan] is the key of the plan that has dictation, when named. */
+        data class ForPlan(val lowestPlan: String?)
 
         /** Let go while the server's queue was waited out: nothing to say. */
         object Abandoned : Outcome
@@ -83,6 +86,12 @@ class DictationTokens(
 
                     // The console's Turn off now (2.0.0-bv): off for a while, not broken.
                     e.code == "turned_off" -> return Outcome.Refused(TURNED_OFF)
+
+                    // Not in the person's plan (API 2.0.0-ch): said with the plan that has it, which then opens.
+                    e.code == "feature_not_in_plan" -> {
+                        val plan = com.echoledger.mobile.net.CaptionTokens.lowestPlanOf(e)
+                        return Outcome.Refused(notInPlan(plan), forPlan = Outcome.ForPlan(plan))
+                    }
 
                     // The server's queue (CA-A9): waited out as it says while the dictation is wanted, never refused.
                     e.code == "streaming_busy" -> {
@@ -113,6 +122,11 @@ class DictationTokens(
         const val TURNED_OFF = "Dictation is turned off for now. Try again later."
         const val OFFLINE = "No connection. Try again when you are online."
         const val NOT_PAIRED = "Sign in to EchoLedger first"
+
+        /** Dictation refused for the plan: the plan that has it ([plan], a key such as `pro`), or that it has none. */
+        fun notInPlan(plan: String?): String =
+            plan?.let { "Dictation is in the ${com.echoledger.mobile.core.PlanState.planName(it)} plan." }
+                ?: "Dictation isn't in your plan."
     }
 }
 
@@ -217,6 +231,9 @@ class DictationSession(
             val token = when (outcome) {
                 is DictationTokens.Outcome.Refused -> {
                     outcome.unused?.let { reportUnopened(it, settings) }
+                    // Refused for the plan (API 2.0.0-ch): the person just asked to dictate, so Plan opens at once with the
+                    // upgrade at the plan that has it, and the keyboard says why.
+                    outcome.forPlan?.let { com.echoledger.mobile.ui.v2.assist.openUpgrade(context, it.lowestPlan) }
                     return@launch fail(outcome.message)
                 }
 

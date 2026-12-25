@@ -3,24 +3,28 @@
 // a project or the Inbox. Title people see, Files go to, Stops working, At most … files of … MB each, then Make link;
 // the new link is shown once to copy. The links themselves, with what they received and Revoke, are in Shared › Request
 // links: "See your request links" closes the sheet and opens that tab, from wherever the sheet was opened. Its words are
-// in the account's language (useT); the title people see starts in it too.
+// in the account's language (useT); the title people see starts in it too. With request_messages (2.0.0-cc) the
+// sheet also sets the link's message page (RequestMessageFields).
 import { useState } from "react";
 import { api, errorMessage, type ClientFolder } from "../../lib/ipc";
 import { projectLabel, projectTree, visibleRows } from "../../lib/projects";
-import { expiryChoices, expiryTime, type ExpiryChoice } from "../../lib/sharing";
+import { expiryChoices, expiryTime, messageDraft, messageSettings, type ExpiryChoice } from "../../lib/sharing";
 import type { Notify } from "../../lib/notice";
 import { t, useT } from "../../i18n";
 import { Banner, Button, Icons, Select, Sheet, TextField } from "../components";
+import { RequestMessageFields } from "./RequestMessageFields";
 
 /** A whole number from a field, or null when it is empty. */
 const count = (text: string): number | null => (text.trim() === "" ? null : Number.parseInt(text, 10));
 
 export const requestIntro = () => t("Anyone with a request link can send you voice notes, audio and video, without an account. They become recordings in the project you choose, or in no project; a project also takes PDF, Word, text and images into its Files.");
 
-export function RequestLinkSheet({ projects, projectId = null, notify, onMade, onShowLinks, onClose }: {
+export function RequestLinkSheet({ projects, projectId = null, messages = false, notify, onMade, onShowLinks, onClose }: {
   projects: readonly ClientFolder[];
   /** The project new links send into (null: none). */
   projectId?: string | null;
+  /** request_messages: the link's message page settings, sent with the link. */
+  messages?: boolean;
   notify: Notify;
   /** A link was made (the Request links tab reads its list again). */
   onMade?: () => void;
@@ -35,6 +39,7 @@ export function RequestLinkSheet({ projects, projectId = null, notify, onMade, o
   const [day, setDay] = useState("");
   const [maxFiles, setMaxFiles] = useState("20");
   const [maxMb, setMaxMb] = useState("100");
+  const [draft, setDraft] = useState(() => messageDraft());
   const [made, setMade] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -43,12 +48,13 @@ export function RequestLinkSheet({ projects, projectId = null, notify, onMade, o
   const mb = count(maxMb);
   const filesOk = files === null || (files >= 1 && files <= 100);
   const mbOk = mb === null || (mb >= 1 && mb <= 2048);
-  const valid = title.trim().length > 0 && filesOk && mbOk && (expiry !== "date" || !!day);
+  const settings = messages ? messageSettings(draft) : {};
+  const valid = title.trim().length > 0 && filesOk && mbOk && (expiry !== "date" || !!day) && settings !== null;
   const make = async () => {
     setBusy(true);
     setError(null);
     try {
-      const { data } = await api.createRequestLink({ title: title.trim(), clientId: where || null, expiresAt: expiryTime(expiry, new Date(), day), maxFiles: files, maxMb: mb });
+      const { data } = await api.createRequestLink({ title: title.trim(), clientId: where || null, expiresAt: expiryTime(expiry, new Date(), day), maxFiles: files, maxMb: mb, ...settings });
       setMade(data.url ?? null);
       onMade?.();
     } catch (e) {
@@ -92,6 +98,7 @@ export function RequestLinkSheet({ projects, projectId = null, notify, onMade, o
           <TextField label={t("Largest file in MB")} hint={t("MB each, 1 to 2048")} type="number" min={1} max={2048} value={maxMb} onChange={(e) => setMaxMb(e.target.value)}
             error={mbOk ? undefined : t("Choose from 1 to 2048 MB.")} />
         </div>
+        {messages && <RequestMessageFields draft={draft} onChange={setDraft} disabled={busy} />}
         {error && <Banner tone="danger" icon={Icons.ErrorIcon}>{error}</Banner>}
         {made && (
           <div className="el-group" role="status">

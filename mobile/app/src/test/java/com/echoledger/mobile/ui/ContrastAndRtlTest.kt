@@ -36,7 +36,7 @@ class ContrastAndRtlTest {
     }
 
     @Test
-    fun `dark mode's text buttons and focused labels reach about 7 to 1, while the scheme's primary stays the brand fill`() {
+    fun `dark text buttons and focused labels meet the words rule on every dark surface and primary is the brand fill`() {
         // Filled buttons, switches, checkboxes, radios, sliders and progress keep the brand colour in both themes.
         assertEquals(DarkColors.accentStrong, DarkColors.toScheme().primary)
         assertEquals(DarkColors.onAccent, DarkColors.toScheme().onPrimary)
@@ -45,13 +45,15 @@ class ContrastAndRtlTest {
 
         val words = ReadableAccent.of(DarkColors)
         listOf(DarkColors.bg, DarkColors.surface, DarkColors.surface2, DarkColors.surface3).forEach { under ->
-            // The DESIGN_SYSTEM rule for words: 4.5:1 or more. These reach about 7:1 (6.99 on the lightest dark surface).
+            // The DESIGN_SYSTEM rule for words: 4.5:1 or more (the brand's teal: about 6 to 7.8:1 on the dark surfaces).
             val ratio = contrast(words, under)
             assertTrue("text button words on $under: $ratio", ratio >= 4.5f)
-            assertTrue("about 7:1 on $under: $ratio", ratio >= 6.99f)
         }
-        // The brand fill as words was the bug: under 4.5 to 1 on the dark page.
-        assertTrue(contrast(DarkColors.accentStrong, DarkColors.bg) < 4.5f)
+        // The old indigo fill as words was the bug (under 4.5 to 1 on the dark page); the teal fill reads by itself.
+        assertTrue(contrast(DarkColors.accentStrong, DarkColors.bg) >= 4.5f)
+        // Words on a filled button, in both themes.
+        assertTrue(contrast(DarkColors.onAccent, DarkColors.accentStrong) >= 4.5f)
+        assertTrue(contrast(LightColors.onAccent, LightColors.accentStrong) >= 4.5f)
         // Light mode keeps its brand colour, which passes on white.
         assertEquals(LightColors.accentStrong, ReadableAccent.of(LightColors))
         assertTrue(contrast(ReadableAccent.of(LightColors), LightColors.surface) >= 4.5f)

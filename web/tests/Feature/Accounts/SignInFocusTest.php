@@ -86,3 +86,24 @@ it('keeps the email field on the browser\'s own autofocus when the page opens', 
 
     expect($email)->toContain('autofocus')->not->toContain('x-init');
 });
+
+/** The first <input> of a field of Filament's two-step challenge (after a password), as the page now shows it. */
+function signInFocusChallengeInput(Testable $page, string $field): string
+{
+    $html = $page->html();
+    expect(preg_match('/<input\b(?:[^>"]|"[^"]*")*\bid="multiFactorChallengeForm\.app\.'.preg_quote($field, '/').'"(?:[^>"]|"[^"]*")*>/s', $html, $tag))->toBe(1, "No {$field} field on the page");
+
+    return $tag[0];
+}
+
+it('moves the focus to the authenticator code asked for after a password, and to a recovery code when chosen', function () {
+    accountsEnrolTotp($this->person);
+    $page = Livewire::test(Login::class)->fillForm(['email' => 'farah@example.test'])->call('authenticate')->assertSet('step', Login::STEP_PASSWORD)
+        ->fillForm(['password' => 'a-good-password-42'])->call('authenticate');
+    expect($page->get('userUndertakingMultiFactorAuthentication'))->not->toBeEmpty();
+    $this->assertGuest('web');
+    expect(signInFocusChallengeInput($page, 'code'))->toContain(SIGN_IN_FOCUS_HOOK)->toContain('autocomplete="one-time-code"');
+
+    $page->set('data.multiFactor.app.useRecoveryCode', true);
+    expect(signInFocusChallengeInput($page, 'recoveryCode'))->toContain(SIGN_IN_FOCUS_HOOK);
+});
