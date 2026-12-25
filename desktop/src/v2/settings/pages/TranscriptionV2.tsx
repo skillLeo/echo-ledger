@@ -3,7 +3,7 @@
 // own Groq key for a plan without included transcription (add, replace, remove after asking).
 import { useEffect, useState, type FormEvent } from "react";
 import { api, errorMessage, type Entitlements, type Settings, type TranscriptionLanguage } from "../../../lib/ipc";
-import { isLocked, refreshEntitlements } from "../../../lib/entitlements";
+import { isLocked, keyAfterMinutes, refreshEntitlements } from "../../../lib/entitlements";
 import { confirmAction } from "../../../lib/confirm";
 import { LANGUAGE_OPTIONS, languageLabel, menuLabel } from "../../../lib/languages";
 import { GROQ_KEYS } from "../../../views/main/Upgrade";
@@ -41,9 +41,11 @@ export function WordsPageV2({ settings, patch }: { settings: Settings; patch: Pa
   );
 }
 
-/** The person's own Groq key: Free transcribes with it; a paid plan uses it only when chosen on a recording. */
+/** The person's own Groq key: Free transcribes with it once the month's minutes are used up (always on a plan without
+ *  included transcription); a paid plan uses it only when chosen on a recording. */
 export function KeyPageV2({ e }: { e: Entitlements }) {
   const key = e.transcription_key;
+  const after = keyAfterMinutes(e);
   const [value, setValue] = useState("");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -69,7 +71,7 @@ export function KeyPageV2({ e }: { e: Entitlements }) {
     }
   };
   const remove = async () => {
-    if (!(await confirmAction({ title: t("Remove your Groq key?"), body: t("New recordings won't be transcribed until you add a key or upgrade."), confirm: t("Remove"), tone: "danger" }))) return;
+    if (!(await confirmAction({ title: t("Remove your Groq key?"), body: after !== null ? t("Once this month's minutes are used up, new recordings wait for the next month.") : t("New recordings won't be transcribed until you add a key or upgrade."), confirm: t("Remove"), tone: "danger" }))) return;
     setBusy(true);
     setProblem(null);
     try {
@@ -85,10 +87,12 @@ export function KeyPageV2({ e }: { e: Entitlements }) {
   return (
     <div className="el-settings-v2" data-testid="transcription-key">
       {key?.set ? (
-        <Group footer={paid ? <p>{t("Your plan transcribes for you. Your own key is used only if you choose it on a recording.")}</p> : undefined}>
+        <Group footer={after !== null ? <p>{t("Used once this month's :minutes minutes are used up.", { minutes: after.toLocaleString("en-US") })}</p> : paid ? <p>{t("Your plan transcribes for you. Your own key is used only if you choose it on a recording.")}</p> : undefined}>
           <ListRow compact anchor="key.saved" icon={Icons.LockIcon} iconStyle="plain" title={t("Saved key")} value={t("Ending in :digits", { digits: key.last4 ?? "…" })}
             control={<Button size="sm" variant="danger" disabled={busy} onClick={() => void remove()}>{t("Remove key")}</Button>} />
         </Group>
+      ) : after !== null ? (
+        <p className="el-secondary">{t("Free includes :minutes transcription minutes a month. After that, your recordings are transcribed with your own free Groq key. It takes about 2 minutes to set up.", { minutes: after.toLocaleString("en-US") })}</p>
       ) : <p className="el-secondary">{t("On a plan without included transcription, transcripts use your own free Groq key. It takes about 2 minutes.")}</p>}
       <Card label={key?.set ? t("Replace the key") : t("Add your key")}>
         <div className="el-form">
@@ -106,7 +110,7 @@ export function KeyPageV2({ e }: { e: Entitlements }) {
             <Button type="submit" variant="primary" disabled={value.trim().length < 20} loading={busy} loadingLabel={t("Checking…")}>{t("Save")}</Button>
           </form>
           {problem && <p className="el-field__error" role="alert">{problem}</p>}
-          {saved && <p className="el-secondary" role="status">{t("Key saved. New recordings are transcribed with it.")}</p>}
+          {saved && <p className="el-secondary" role="status">{after !== null ? t("Key saved. It is used once this month's minutes are used up.") : t("Key saved. New recordings are transcribed with it.")}</p>}
         </div>
       </Card>
     </div>
