@@ -7,7 +7,7 @@ namespace App\Filament\Pages\LiveAssist;
 use App\Exceptions\ApiError;
 use App\Filament\Concerns\LiveAssistOnly;
 use App\Filament\Support\Notice as Notification;
-use App\Filament\Support\NoticeTargets;
+use App\Filament\Support\Refusal;
 use App\Filament\Support\RtlIcons;
 use App\Models\AssistPrep;
 use App\Models\AssistSession;
@@ -102,7 +102,7 @@ class AssistReportPage extends Page
                         $answer = AskOnce::answer(['call', $session->user_id, $session->workspace_id, $session->id], (string) $data['question'], null,
                             fn (): array => app(AssistAsk::class)->ask($session, (string) $data['question']));
                     } catch (ApiError $e) {
-                        Notification::make()->title($e->getMessage())->danger()->url(NoticeTargets::forError($e))->send();
+                        Refusal::notice($e)->send();
 
                         throw new Halt;
                     }

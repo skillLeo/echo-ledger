@@ -218,6 +218,8 @@ impl Window {
 struct Far {
     calls: Vec<Arc<str>>,
     got: Vec<Value>,
+    /// The whole call, each time it was given for the web pages.
+    whole: Vec<Vec<Value>>,
     is_away: bool,
     /// It breaks on a thing with one of these words in it, so many times.
     breaks_on: Option<(String, u32)>,
@@ -244,6 +246,11 @@ impl Link for Wire {
         }
         far.got.push(value);
         !far.is_away
+    }
+
+    fn whole(&mut self, parts: Vec<Message>) {
+        let read = |part: &Message| serde_json::from_str(&part.json).expect("a message");
+        lock(&self.0).whole.push(parts.iter().map(read).collect());
     }
 }
 
@@ -1097,6 +1104,34 @@ fn the_relay_gets_everything_in_order_and_its_results_come_back() {
         .filter_map(|got| got["seq"].as_u64())
         .collect();
     assert_eq!(far, (1..=lock(&window.seen).last).collect::<Vec<_>>());
+}
+
+/// The relay knows only the call's name, so it asks for the call and not for a page. What it gets is what a late window gets.
+#[test]
+fn a_web_page_gets_the_whole_call_as_it_is_now() {
+    let (mut rig, window) = Rig::with_call();
+    rig.line(1_100, "I can pay fifteen percent now");
+    rig.line(3_100, "Good morning");
+    let call = lock(&rig.far).calls[0].clone();
+    let (before, got) = (window.count(), lock(&rig.far).got.len());
+    for (at, call) in [(5_000, "c_other".into()), (5_100, call)] {
+        let says = FromRelay::Whole;
+        rig.put(at, Order::Relay { call, says });
+    }
+    let whole = lock(&rig.far).whole.clone();
+    assert_eq!(whole.len(), 1, "another call's page gets nothing");
+    let late = rig.follow(5_200, "side", None);
+    let of = |parts: &[Value]| -> Vec<[Value; 3]> {
+        let one = |part: &Value| ["type", "seq", "data"].map(|field| part[field].clone());
+        parts.iter().map(one).collect()
+    };
+    assert_eq!(of(&whole[0]), of(&late.all()), "as a window that comes late");
+    assert_eq!(
+        whole[0][0]["data"]["lines"].as_array().map(Vec::len),
+        Some(2)
+    );
+    // It is no message of the call: the windows hear nothing of it, and no number is used.
+    assert_eq!((window.count(), lock(&rig.far).got.len()), (before, got));
 }
 
 /// A deal as the relay makes it: one price with our user's yes. The other side's is still missing.

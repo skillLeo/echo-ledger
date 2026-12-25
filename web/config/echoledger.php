@@ -90,8 +90,10 @@ return [
     'desktop_media_link_minutes' => 30,
 
     // Console and admin actions (Livewire's update route) a minute: per signed-in person, and per network for guests.
-    'livewire_updates_per_minute' => 600,
-    'livewire_guest_updates_per_minute' => 300,
+    // An empty or mistyped line in .env counts as none, and never below 60: too few would keep everybody out, also of
+    // signing in.
+    'livewire_updates_per_minute' => max(60, (int) env('ECHOLEDGER_CONSOLE_ACTIONS_PER_MINUTE') ?: 600),
+    'livewire_guest_updates_per_minute' => max(60, (int) env('ECHOLEDGER_CONSOLE_GUEST_ACTIONS_PER_MINUTE') ?: 300),
 
     // Plaintext temp files (decrypt for provider upload) live here and are deleted in `finally`.
     'tmp_dir' => storage_path('app/private/tmp'),
@@ -242,5 +244,14 @@ return [
         'keep_days' => (int) env('ECHOLEDGER_BACKUP_DAYS', 30),
         'allow_removals' => false,
         'status_file' => env('BACKUP_STATUS_FILE'),
+    ],
+
+    // Since launch: the list of what was deleted, ended or taken back (App\Services\Deletions\DeletionList), kept beside
+    // the database and sealed in the backup bucket, so a restored backup is brought up to date before it opens
+    // (docs/runbooks/BACKUP_RESTORE.md "After a restore").
+    'deletions' => [
+        'path' => env('ECHOLEDGER_DELETIONS_PATH') ?: storage_path('app/private/deletions'),
+        // How long a line stays: longer than any backup that may still be restored (the hosting keeps its own 7 weeks).
+        'keep_days' => (int) env('ECHOLEDGER_DELETIONS_DAYS', 60),
     ],
 ];

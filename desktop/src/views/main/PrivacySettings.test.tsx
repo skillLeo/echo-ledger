@@ -4,6 +4,7 @@ vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).c
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
 import { callsOf, emitEvent, fail, resetTauriMock, respond } from "../../test/tauri";
 import { makePrivacyStatus, makeSettings } from "../../test/fixtures";
+import { runHas } from "../../test/caFlags";
 import type { ShareCheckView } from "../../lib/ipc";
 import { GUIDED_ALONE, HIDDEN_WHILE_SHARING, LIMITS, ONE_WINDOW_TIP, OPEN_SYSTEM_SETTINGS, OnboardingShareCheck, PATTERN_FLASH, SHARE_NOTICE, ShareCheckPage, ShareNotice, SharePrivacyPage, hiddenReason, lastCheckValue } from "./PrivacySettings";
 import { resetClosedBanners, restartForTests } from "../../components/StateBanner";
@@ -262,7 +263,8 @@ describe("Settings › Screen-share privacy", () => {
     render(<SharePrivacyPage settings={makeSettings({ hideFromSharing: "floating" })} patch={vi.fn(async () => true)} onCheck={() => undefined} />);
     // FIX-01: the windows by the names people know, with what always shows.
     expect(await screen.findByText("What others see when you share your screen.")).toBeInTheDocument();
-    expect(screen.getByText("Always shown · and the after-call card")).toBeInTheDocument();
+    // With ca_privacy_v2 the controls have their own switch, so the after-call card has its own row.
+    expect(screen.getByText(runHas("ca_privacy_v2") ? "Always shown · it comes after the call" : "Always shown · and the after-call card")).toBeInTheDocument();
   });
 
   it("labels every button to the system's settings the same way", async () => {

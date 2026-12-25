@@ -9,6 +9,7 @@ use App\Services\Accounts\AccountDeletion;
 use App\Services\AuditLog;
 use App\Services\Workspaces\Workspaces;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
 use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 
 /*
@@ -163,7 +164,7 @@ it('takes the device, address and browser out of entries made from the person\'s
         ->and($fromDevice->user_agent)->toBeNull();
 });
 
-it('finishes on the next run when a run stopped after the devices and workspaces went', function () {
+it('finishes on the next run when a run stopped after the devices and workspaces went', function (bool $halfway) {
     $user = Fx::user(['email' => 'retry@example.test']);
     $solo = (int) $user->current_workspace_id;
     $device = Fx::device($user);
@@ -175,25 +176,29 @@ it('finishes on the next run when a run stopped after the devices and workspaces
     $fromDevice = auditRow([
         'user_id' => $owner->id, 'event' => 'device_renamed', 'actor' => 'device', 'device_id' => $device->id, 'summary' => 'Device renamed', 'ip' => '203.0.113.9',
     ]);
-    // The first run stops once the workspace has gone.
+    // The first run stops once the workspace has gone, or while it goes: that is undone, and it goes with the next run.
     $stop = true;
-    Workspace::deleted(function () use (&$stop): void {
-        if ($stop) {
-            throw new RuntimeException('stopped');
-        }
+    Workspace::deleted(function () use (&$stop, $halfway): void {
+        $end = function () use (&$stop): void {
+            if ($stop) {
+                throw new RuntimeException('stopped');
+            }
+        };
+        $halfway ? $end() : DB::afterCommit($end);
     });
     app(AccountDeletion::class)->schedule($user->fresh());
     $this->travel(7)->days();
     $this->travel(1)->minutes();
     Artisan::call('echoledger:erase-accounts');
     expect(User::query()->find($user->id))->not->toBeNull()
-        ->and(Workspace::query()->find($solo))->toBeNull();
+        ->and(Workspace::query()->whereKey($solo)->exists())->toBe($halfway);
 
     $stop = false;
     expect(Artisan::call('echoledger:erase-accounts'))->toBe(0);
 
     expect(User::query()->find($user->id))->toBeNull()
+        ->and(Workspace::query()->find($solo))->toBeNull()
         ->and($aboutSolo->refresh()->summary)->toBe(AuditLog::label('plan_assigned'))
         ->and($fromDevice->refresh()->ip)->toBeNull()
         ->and($fromDevice->device_id)->toBeNull();
-});
+})->with(['once it has gone' => false, 'while it goes' => true]);

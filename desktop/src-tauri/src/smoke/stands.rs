@@ -1,8 +1,10 @@
 //! `--smoke-test --call-window --stands <seconds>`: the call window stays open with a call of made-up lines and says once
 //! a second how it stands, so a test from outside can make the screen smaller, end the page's process or take a picture.
 //! `--slow <n>`: every limit of the call window's test is n times as long, for a computer that is kept busy on purpose.
+//! `--letters <percent>`: the window's page is that large, as Zoom in the app makes it. `--seen`: others would see the window
+//! in a screen share, as after a press on its own switch, so a picture of the made-up call can be taken.
 //!
-//! EchoLedger Test only. In the app that people get both words do nothing, and nobody ever sees a made-up line.
+//! EchoLedger Test only. In the app that people get none of these words does anything, and nobody ever sees a made-up line.
 
 use std::sync::OnceLock;
 use std::sync::mpsc::channel;
@@ -18,18 +20,25 @@ use crate::overlay::call;
 
 pub const STANDS_ARG: &str = "--stands";
 pub const SLOW_ARG: &str = "--slow";
+pub const LETTERS_ARG: &str = "--letters";
+pub const SEEN_ARG: &str = "--seen";
 /// Three hours and a little: the longest test of the list.
 pub const MOST_SECONDS: u64 = 12_000;
 pub const MOST_SLOW: u64 = 20;
+/// The largest letters that Zoom gives (`lib/zoom.ts`).
+pub const MOST_LETTERS: u64 = 200;
 
 /// What was asked for beside the call window's own test.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Asked {
     pub stands: Option<Duration>,
     pub slow: u32,
+    /// In percent.
+    pub letters: Option<u32>,
+    pub seen: bool,
 }
 
-/// Reads both words (pure). A word without its number is a mistake that is said, never another test than the one asked for.
+/// Reads the words (pure). A word without its number is a mistake that is said, never another test than the one asked for.
 pub fn asked(args: impl IntoIterator<Item = String>, test_app: bool) -> Result<Asked, String> {
     let args: Vec<String> = args.into_iter().collect();
     let number = |name: &str, most: u64| -> Result<Option<u64>, String> {
@@ -37,7 +46,12 @@ pub fn asked(args: impl IntoIterator<Item = String>, test_app: bool) -> Result<A
         let number = args.get(at + 1).and_then(|number| number.parse().ok()).filter(|number| (1..=most).contains(number));
         number.map(Some).ok_or_else(|| format!("{name} wants a whole number from 1 to {most}"))
     };
-    Ok(Asked { stands: number(STANDS_ARG, MOST_SECONDS)?.map(Duration::from_secs), slow: number(SLOW_ARG, MOST_SLOW)?.unwrap_or(1) as u32 })
+    Ok(Asked {
+        stands: number(STANDS_ARG, MOST_SECONDS)?.map(Duration::from_secs),
+        slow: number(SLOW_ARG, MOST_SLOW)?.unwrap_or(1) as u32,
+        letters: number(LETTERS_ARG, MOST_LETTERS)?.map(|percent| percent as u32),
+        seen: test_app && args.iter().any(|arg| arg == SEEN_ARG),
+    })
 }
 
 /// The recording the made-up call belongs to. It is no recording of the app's.
@@ -116,8 +130,18 @@ pub fn made_up_recording() -> Option<Recorded> {
     })
 }
 
-/// What the page says of itself, as text: an object would come in another shape on each system.
-const PAGE: &str = r#"JSON.stringify({ lines: document.querySelectorAll(".mdw-line").length, wide: innerWidth, high: innerHeight, dots: devicePixelRatio, beyond: document.documentElement.scrollWidth > innerWidth })"#;
+/// What the page says of itself, as text: an object would come in another shape on each system. `cut` are the lines that stand
+/// partly outside its left or right edge, `newest` whether the end of the newest line stands in it.
+const PAGE: &str = r#"JSON.stringify((() => {
+  const lines = [...document.querySelectorAll(".mdw-line")].map((line) => line.getBoundingClientRect());
+  const last = lines.at(-1);
+  return {
+    lines: lines.length, wide: innerWidth, high: innerHeight, dots: devicePixelRatio,
+    beyond: document.documentElement.scrollWidth > innerWidth,
+    cut: lines.filter((line) => line.left < -1 || line.right > innerWidth + 1).length,
+    newest: !!last && last.height > 0 && last.bottom > 0 && last.bottom <= innerHeight + 1
+  };
+})())"#;
 
 /// The page's answer: JSON of a text that is JSON (pure). Null when it is anything else.
 pub fn page_of(answer: &str) -> Value {
@@ -135,10 +159,25 @@ fn page_says(app: &tauri::AppHandle) -> Value {
     told.recv_timeout(ANSWERS_WITHIN).map_or(Value::Null, |answer| page_of(&answer))
 }
 
-/// The made-up call begins: from here on its record can be there.
+/// Gives the window's page letters of this size, by the call that Zoom in the app makes, and lets others see the window.
+pub fn dress(app: &tauri::AppHandle, asked: Asked) -> Result<(), String> {
+    use tauri::Manager;
+    if let Some(percent) = asked.letters {
+        let window = app.get_webview_window(call::CALL).ok_or("there is no window to give larger letters")?;
+        window.set_zoom(f64::from(percent) / 100.0).map_err(|why| format!("the letters did not change: {why}"))?;
+    }
+    if asked.seen {
+        crate::privacy::set_shown_in_shares(app, crate::privacy::share::Pinned::Call, true).map_err(|why| format!("nobody would see the window: {why}"))?;
+    }
+    Ok(())
+}
+
+/// The made-up call begins: from here on its record is there, whatever the switch says ([`made_up_call_runs`]). It is asked
+/// for at once, because a call that is five seconds old when it is first heard of is left alone.
 pub fn begin_made_up_call(app: &tauri::AppHandle) {
+    use tauri::Manager;
     SINCE.get_or_init(Instant::now);
-    crate::madad::follow_flag(app, true);
+    crate::madad::follow_flag(app, crate::ui_flags::cached(&app.state::<crate::AppState>()).is_on(crate::madad::FLAG));
 }
 
 /// Runs the made-up call for `stands` and says every second how the window stands, one line of JSON behind "stands ".
@@ -180,16 +219,17 @@ mod tests {
     }
 
     #[test]
-    fn both_words_are_read_in_the_test_app_and_do_nothing_in_the_one_people_get() {
-        let ordinary = Asked { stands: None, slow: 1 };
+    fn the_words_are_read_in_the_test_app_and_do_nothing_in_the_one_people_get() {
+        let ordinary = Asked { stands: None, slow: 1, letters: None, seen: false };
         assert_eq!(asked(args(""), true), Ok(ordinary));
-        assert_eq!(asked(args("--stands 90 --slow 4"), true), Ok(Asked { stands: Some(Duration::from_secs(90)), slow: 4 }));
-        assert_eq!(asked(args("--slow 4"), true), Ok(Asked { stands: None, slow: 4 }));
-        for more in ["--stands", "--stands 0", "--stands -5", "--stands soon", "--stands --slow 4", "--stands 12001", "--slow 21"] {
+        assert_eq!(asked(args("--stands 90 --slow 4"), true), Ok(Asked { stands: Some(Duration::from_secs(90)), slow: 4, ..ordinary }));
+        assert_eq!(asked(args("--slow 4"), true), Ok(Asked { slow: 4, ..ordinary }));
+        assert_eq!(asked(args("--stands 90 --letters 200 --seen"), true), Ok(Asked { stands: Some(Duration::from_secs(90)), letters: Some(200), seen: true, slow: 1 }));
+        for more in ["--stands", "--stands 0", "--stands -5", "--stands soon", "--stands --slow 4", "--stands 12001", "--slow 21", "--letters", "--letters 201", "--letters large"] {
             assert!(asked(args(more), true).is_err(), "{more}: a mistake is said, and no other test runs in its place");
             assert_eq!(asked(args(more), false), Ok(ordinary), "{more}");
         }
-        assert_eq!(asked(args("--stands 90 --slow 4"), false), Ok(ordinary));
+        assert_eq!(asked(args("--stands 90 --slow 4 --letters 200 --seen"), false), Ok(ordinary));
     }
 
     #[test]

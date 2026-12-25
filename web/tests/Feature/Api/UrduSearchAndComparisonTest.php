@@ -12,6 +12,7 @@ use App\Jobs\TranscribeFinalJob;
 use App\Models\CaptureSession;
 use App\Models\Transcript;
 use App\Models\UsageLedgerEntry;
+use App\Services\Accounts\WebProof;
 use App\Services\CredentialVault;
 use App\Services\EngineComparison;
 use App\Services\LibrarySearch;
@@ -160,6 +161,7 @@ describe('compare engines', function () {
     });
 
     it('saves the engine order per language from Settings', function () {
+        WebProof::remember(); // Settings asks Confirm it's you (Admin/AdminChangesProofTest)
         $page = $this->panelComponent(Settings::class)->set('activeTab', 'recording');
 
         $page->fillForm(['route_ur_1' => 'soniox', 'route_ur_2' => 'elevenlabs', 'route_ur_3' => null, 'route_ur_4' => null])->call('save')->assertHasNoFormErrors();

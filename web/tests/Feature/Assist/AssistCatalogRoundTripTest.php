@@ -3,6 +3,8 @@
 declare(strict_types=1);
 
 use App\Services\Assist\AssistRoutes;
+use App\Services\Assist\Http\Pricing;
+use Illuminate\Support\Arr;
 use Illuminate\Testing\TestResponse;
 use Tests\Feature\Security\Support\ApiClient;
 use Tests\Feature\Security\Support\SecurityFixtures as Fx;
@@ -59,11 +61,19 @@ function relayPrices(): array
 }
 
 it('has one price for a model in the server and in the relay, and Groq\'s own for the answer\'s backup model', function () {
-    $server = array_map(fn (array $model): array => $model['price'], (array) config('assist.models'));
+    // An hour of cache has no field in relay.toml: the relay works it out (the next test).
+    $server = array_map(fn (array $model): array => Arr::except($model['price'], 'cache_write_1h'), (array) config('assist.models'));
 
-    expect($server)->toHaveCount(6)->and(relayPrices())->toEqual($server)
+    expect($server)->toHaveCount(10)->and(relayPrices())->toEqual($server)
         // console.groq.com/docs/model/openai/gpt-oss-120b, 25 December 2026.
         ->and($server['openai/gpt-oss-120b'])->toBe(['input' => 0.33, 'cache_write' => 0.33, 'cache_read' => 0.17, 'output' => 0.71]);
+});
+
+it('prices an hour of cache alike in the server and in the relay', function () {
+    $budget = (string) file_get_contents(dirname(__DIR__, 4).'/services/assist-relay/src/budget.rs');
+
+    expect(preg_match('/^pub const HOUR_WRITE_TIMES_INPUT: f64 = ([0-9.]+);$/m', $budget, $found))->toBe(1)
+        ->and((float) $found[1])->toBe(Pricing::HOUR_WRITE_TIMES_INPUT);
 });
 
 it('serves the routes in the relay\'s shape: Go deeper streamed with its fallback settings, the answer on the fast model', function () {

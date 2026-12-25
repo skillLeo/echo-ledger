@@ -123,6 +123,9 @@ Everyone signs up the same way: their email, a 6-digit code by email,
 their name and the Terms (no password needed; they can set one later with **Forgot password?**). A sign-up with Google
 passes the same checks below (who can sign up, the allowed domains, throwaway addresses, new accounts a day from one
 network) and counts towards them (since 2.2).
+A settings file carries three of these as well: who can sign up, the allowed domains and the new accounts a day from
+one network. **Import settings** (Settings) sets them as they are in the file; its window names each one that changes
+before you press **Import**.
 
 - **Who can sign up:** On (anyone), Off (only people you add), or Invite only (an address with an invitation waiting;
   the code proves it is theirs).
@@ -161,7 +164,8 @@ network) and counts towards them (since 2.2).
   most once a day per person. Only the lengths are counted.
 - **Suspend or restore a person** (Admin panel → Plans): a suspended person cannot sign in anywhere (the console and the
   apps say "This account is suspended"), and their phones and computers are refused on every call. They stay signed
-  in, so lifting the suspension brings them straight back.
+  in, so lifting the suspension brings them straight back. An account whose reason says "Came back from a backup" opens
+  only on the server, once you know whose it is (docs/runbooks/BACKUP_RESTORE.md, "Accounts that stay closed").
 - **Device limit:** each plan's devices per person; one more is refused with "Your plan signs in 2 devices. Sign one
   out (Account → Devices), or upgrade."
 
@@ -184,6 +188,18 @@ applies at once. Staff who may manage staff can give only what they have themsel
 **Every member of staff needs two-step sign-in** (Account → Password & sign-in methods in the app) before the admin panel opens;
 without it /admin takes them to their profile. Workspace roles (owner, admin, member, viewer) are the customers' own:
 the app's Workspace page shows what each may do.
+
+**Confirm it's you.** Before it saves a change, the admin panel asks for a code from your authenticator app, or a
+recovery code; without the right one nothing is saved. Once given, no page asks that browser again for 10 minutes. It
+asks for API keys, staff and roles, plans, promo codes and storage add-ons, the prices and the budget alert on Server
+usage, upgrade requests, a customer's plan, limits, account and devices, sign-up, notices, app versions, interface
+flags, storage alerts, the Accuracy Lab's **Apply winners** and **Settings**. Two kinds of change in Settings need no
+code: the wording (the From name, the bookmark tags, how unsure words are marked) and a feature turned off under
+**Turn off now**. Since 2.2 it also asks before **Download CSV** in Customers and in Server usage, because those files
+hold people's names and email addresses; the **Activity log** then says who downloaded which file. (It notes an exported
+settings file too, without asking.) A recording's page in the app asks the super admin too before a change for every
+recording on the server: **Make default for** a language in Engine results, and a word added to the vocabulary from a
+recording in no project.
 
 ### The admin panel's frame (since v1.6)
 
@@ -493,7 +509,7 @@ never see this page or the list of codes.
 name, size (GB), price a month and, if you like, a year, currency, the plans that may buy it (none chosen: every plan
 with **Allow storage add-ons** on, under Plans → Edit), on or off, and the order shown. **Switch off** stops new
 requests; storage already bought keeps running. Staff who see plans see the page; making and changing a pack needs
-"Make and change plans".
+"Make and change plans". Every change here, switching a pack on or off too, asks **Confirm it's you**.
 
 A person asks for a pack under **Settings → Storage → Get more storage** on the website (or from the apps). It is paid
 like a plan, with its own reference code, and arrives in **Upgrade requests** as "+5 GB storage". **Approve** adds the
@@ -745,8 +761,8 @@ starts, never to one already running.
   recording goes on, and a person's own Groq key is not affected. People see "… is turned off for now. Try again
   later."; a recording waits in Failed uploads with its audio kept, and Retry sends it once transcription is back on.
   Turning a feature back on asks **Confirm it's you**, as raising a limit does; turning one off never waits for it.
-  The Call Assistant, screen help, live captions and screen descriptions have their own switches. Every paid feature,
-  with its switch and its budget stops, is listed in docs/runbooks/AI_SPEND_SWITCHES.md.
+  The Call Assistant, screen help, live captions and screen descriptions have their own switches, which ask for it
+  both ways. Every paid feature, with its switch and its budget stops, is listed in docs/runbooks/AI_SPEND_SWITCHES.md.
 - **Screens described per workspace (a month)** (Settings → Recording → Screen moments, empty by default: no limit):
   after this many screen descriptions in a month, a workspace's new screens keep only the text the person's computer
   read on them (still found by search) until the next month. A copy saved with "Save to my library" takes its
@@ -787,6 +803,9 @@ starts, never to one already running.
   added. Off: those sessions count nothing, and turning it on later does not count the ones in between. Whatever this
   says, each open session counts in the server's **Monthly limit (US$)** at the most it could cost until it reports or
   runs out, so sessions that never report cannot pass the limit; nobody is charged for that.
+- **Live captions an app did not report** (always on, nothing to set): when a recording's live lines show clearly more
+  time than its app reported, the difference counts too; Usage shows it as "captions not reported". A report that comes
+  later takes it off again. Many of these from one person or one app version are worth a look: the app reports wrongly.
 - **Views budget per workspace (US$ a month)** (Settings → Recording → Engine per language, beside Show as; US$15 by
   default, empty for none): a workspace's views stop for the month when they cost this much. People see "This month's
   views are used up for this workspace. They start again next month; the transcript is here in its own words."
@@ -991,6 +1010,11 @@ then `php artisan config:cache`.
   erased by mistake can still be brought back. A run never moves more than a fifth of the copy at once (at least 50
   files): if it would, it leaves them, fails, and says to run `php artisan echoledger:backup --allow-removals` once if
   they were really erased.
+- **What is deleted after a backup** (since launch) is kept in a list of its own: the kind of thing, an internal number
+  and a time, never a name. It is on the server in `storage/app/private/deletions/` and within a minute in the bucket's
+  `deletions/`, encrypted with the same key, for 60 days (`ECHOLEDGER_DELETIONS_DAYS`) and never shorter than the oldest
+  database backup. A site restored from a backup stays closed until `php artisan echoledger:after-restore` has deleted
+  these things again (docs/runbooks/BACKUP_RESTORE.md, "After a restore").
 - A run that fails exits with an error, writes one critical line in the log and sends an error alert (section 7d).
   `/healthz` shows `"backup": "fail"` when the last finished run is more than 36 hours old.
 
@@ -1030,13 +1054,17 @@ installed).
 
 ### Restore (do it once now, then every few months)
 
-1. Download the newest `db/db-<date>.sql.gz.enc` from the bucket (or take it from `storage/app/backups/db/`).
-2. On a machine with the code and the same `BACKUP_ENCRYPTION_KEY` in its `.env`:
+1. Download the newest `db/db-<date>.sql.gz.enc` from the bucket (or take it from `storage/app/backups/db/`), and the
+   bucket's `deletions/` folder.
+2. On a machine with the code and the same `BACKUP_ENCRYPTION_KEY` in its `.env`, but none of the `BACKUP_S3_…` lines (a
+   test copy must never write to the live bucket):
    `php artisan echoledger:backup-decrypt db-<date>.sql.gz.enc` writes `db-<date>.sql.gz`.
 3. Into a scratch database, never the live one: `gunzip < db-<date>.sql.gz | mysql -u <user> -p <scratch database>`.
-4. Recordings: copy the bucket's `recordings/` folder into `storage/app/private/recordings/` of that copy. With the same
-   `APP_KEY` and `ECHOLEDGER_RECORDINGS_KEY` in its `.env`, open one recording in the console: if it plays, the backup
-   works. Write down the date and how long it took.
+4. Recordings: copy the bucket's `recordings/` folder into `storage/app/private/recordings/` of that copy.
+5. The copy is closed until what was deleted since is deleted in it too:
+   `php artisan echoledger:after-restore --list <the deletions folder> --apply`.
+6. With the same `APP_KEY` and `ECHOLEDGER_RECORDINGS_KEY` in its `.env`, open one recording in the console: if it plays,
+   the backup works. Write down the date and how long it took.
 
 ## 7d. Uptime and error alerts
 
@@ -1068,8 +1096,9 @@ Owner steps (UptimeRobot, free: 50 monitors, a check every 5 minutes):
 
 ### Error alerts
 
-An error the app reports (a 500), a queued job that failed for good, a backup that did not finish and a preflight check
-that fails (the hourly run, section 7e) go to:
+An error the app reports (a 500), a queued job that failed for good, a backup that did not finish, the list of deletions
+not reaching the backup bucket for 10 minutes (section 7c) and a preflight check that fails (the hourly run, section 7e)
+go to:
 
 - `ERROR_ALERT_WEBHOOK_URL`: a webhook. Easiest on a phone: install the free **ntfy** app, subscribe to a long random
   topic name (for example `echoledger-` and 20 random letters; anyone who knows the name can read it), and set
@@ -1118,6 +1147,7 @@ gets only the kind of error.
 | Soniox key | Admin › API Credentials › Soniox: the captions fallback. |
 | AssemblyAI new live sessions per minute | Admin › Settings set to what the AssemblyAI plan allows: 5 on the Free plan (`PREFLIGHT_ASSEMBLYAI_STARTS` if the plan changes). |
 | Database migrations | None pending (`php artisan migrate --force`). |
+| Database locks | MariaDB 11.6.2 or newer: `innodb_snapshot_isolation` is off for the app's own connection. `config/database.php` switches it off on every connect; the line shows what the connection really has. With it on, two people who save at the same moment can get an error (1020, "Record has changed since last read"). The isolation is `READ-COMMITTED`, set there too: with another one a change can be decided from older rows. When the line says one of them is wrong, run `php artisan config:cache`. A server without the setting needs nothing. |
 | Anti-bot check (Turnstile) | In production and on any public address, whatever `APP_ENV` says: its site key and secret in Admin › API Credentials › Turnstile, and its switch on in Admin › Sign-up. Without it a script can sign up, and start free trials, at will. Elsewhere the line only says whether it is on. |
 | Session cookie (Secure) | In production and on any public address, whatever `APP_ENV` says: the session cookie goes over HTTPS only. That is the default in production; elsewhere, or when `SESSION_SECURE_COOKIE=false` in `web/.env` turns it off, set it to `true`, then `php artisan config:cache`. |
 | Debug mode (APP_DEBUG) | Off in production and on any public address, whatever `APP_ENV` says: `APP_DEBUG=false` in `web/.env`, then `php artisan config:cache`. Its error pages would show code and settings to anyone. |
@@ -1296,6 +1326,10 @@ plain words, so running it again is safe (`--dry-run` only counts them).
 
 - Sign-in attempts are limited (5 a minute per address, 5 failures per 15 minutes per email, on the console's sign-in
   page as in the apps); two-step codes and recovery codes are under Account → Password & sign-in methods.
+- Clicks and saves in the console and here are limited too: 600 a minute per signed-in person, and 300 per network for
+  signed-out visitors. When a large office behind one address gets "Too Many Requests" while signing in, raise the
+  second one: `ECHOLEDGER_CONSOLE_GUEST_ACTIONS_PER_MINUTE` in `.env` (the first is
+  `ECHOLEDGER_CONSOLE_ACTIONS_PER_MINUTE`), then `php artisan config:cache`. A wrong line counts as none; never below 60.
 - The server answers only the address in `APP_URL` and builds every link from it: a wrong `APP_URL` makes every request
   fail with 400 (see `web/DEPLOY.md`).
 - **Forgot password?** signs the account out everywhere: browsers, devices and connected apps. It also

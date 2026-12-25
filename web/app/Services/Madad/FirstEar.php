@@ -22,6 +22,7 @@ use App\Services\Usage\LiveTokenAnswers;
 use App\Services\Usage\StreamingGrants;
 use App\Services\Usage\StreamingStarts;
 use App\Services\Usage\SttGrants;
+use App\Services\Usage\UsageLedger;
 use App\Services\Workspaces\PlanLimits;
 use App\Stt\Data\StreamingRequest;
 use App\Stt\Exceptions\NoTemporaryKey;
@@ -80,6 +81,7 @@ final class FirstEar
 
     public function __construct(
         private readonly SettingsRepository $settings,
+        private readonly CallSwitch $calls,
         private readonly Entitlements $entitlements,
         private readonly SttGrants $grants,
         private readonly StreamingGrants $reports,
@@ -128,6 +130,8 @@ final class FirstEar
             $lengths = SttGrants::lengthsOf($grant, $longest);
             $kept = $this->grants->note($device, SttGrants::KIND_CAPTIONS, SttUseCase::LiveCaptions->value, $grant->provider, count($sides),
                 $lengths['session_seconds'], $lengths['redeem_seconds'] + $lengths['session_seconds'], (bool) ($asked['reports_all'] ?? false));
+            // Today's captions run on another model of the same engine: the ledger names the one that was used.
+            UsageLedger::rememberStreamingModel($grant->provider, $call->id, self::MODEL);
         } catch (Throwable $e) {
             $this->change(static fn (array $open): array => array_diff_key($open, $places));
 
@@ -204,7 +208,8 @@ final class FirstEar
     private function longest(Device $device, int $streams, bool $reportsAll): int
     {
         [$userId, $workspaceId] = [(int) $device->user_id, (int) $device->workspace_id];
-        if (! $this->entitlements->allows($workspaceId, $userId, self::FEATURE)) {
+        // While Madad in calls is switched off, no plan has it.
+        if (! $this->calls->on() || ! $this->entitlements->allows($workspaceId, $userId, self::FEATURE)) {
             throw Entitlements::locked(self::FEATURE);
         }
         $this->grants->requireReports($reportsAll, 'live captions');

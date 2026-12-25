@@ -3,7 +3,7 @@
 
 mod common;
 
-use desktop_lib::error::AppError;
+use desktop_lib::error::{AppError, Connection, NetworkFailure};
 use desktop_lib::net::api::ApiClient;
 use desktop_lib::people::{fact_body, path, place_body, project_path, refusal, rule_body};
 use reqwest::Method;
@@ -58,7 +58,8 @@ async fn a_refusal_is_its_code_and_repeats_no_word() {
 
 #[test]
 fn no_connection_is_offline_and_what_has_no_code_is_failed() {
-    assert_eq!(refusal(AppError::Network("timed out".into())).code(), Some("offline"));
+    let failure = NetworkFailure { kind: Connection::Unreachable, detail: "timed out".into() };
+    assert_eq!(refusal(AppError::Network(failure)).code(), Some("offline"));
     assert_eq!(refusal(AppError::msg("marker words")).code(), Some("failed"));
     assert!(matches!(refusal(AppError::NotPaired), AppError::NotPaired), "the app's own sign-in answers this one");
 }

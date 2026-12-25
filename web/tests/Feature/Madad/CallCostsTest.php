@@ -99,11 +99,12 @@ it('gives the sums that were worked out by hand', function (string $model, int $
     ['claude-opus-5-5', 1_100, 20_000, 0, 260, 13_600],
     ['claude-opus-5-5', 1, 0, 0, 1, 24],
     ['claude-opus-5-5', 99_999, 0, 1, 7, 400_141],
-    ['openai/gpt-oss-120b', 900, 2_400, 0, 80, 543],
-    ['openai/gpt-oss-120b', 900, 0, 2_400, 80, 543],
-    ['openai/gpt-oss-120b', 1_100, 20_000, 0, 260, 3_321],
-    ['openai/gpt-oss-120b', 1, 0, 0, 1, 1],
-    ['openai/gpt-oss-120b', 99_999, 0, 1, 7, 15_005],
+    // 0.33 in and written, 0.17 read from the cache, 0.71 out (AssistCatalogRoundTripTest names Groq's page and its day).
+    ['openai/gpt-oss-120b', 900, 2_400, 0, 80, 762],        // 297 + 408 + 56.8
+    ['openai/gpt-oss-120b', 900, 0, 2_400, 80, 1_146],      // 297 + 792 + 56.8
+    ['openai/gpt-oss-120b', 1_100, 20_000, 0, 260, 3_948],  // 363 + 3,400 + 184.6
+    ['openai/gpt-oss-120b', 1, 0, 0, 1, 2],                 // 0.33 + 0.71, rounded up as the ledger does
+    ['openai/gpt-oss-120b', 99_999, 0, 1, 7, 33_005],       // 32,999.67 + 0.33 + 4.97
 ]);
 
 it('has no price of its own: a new price in a list is the new price here', function () {
@@ -169,7 +170,18 @@ it('prices a judge from the engines\' list, and never says that a model without 
     expect(gapsOf(callCosts([costLine('first_look', claudeAnswer(['input_tokens' => 9, 'output_tokens' => 9]))])))->toBe(['price']);
 });
 
+/** Today's price list without what it did not always have: fast mode, the cache of an hour and the price of a search. */
+function shortPriceList(): void
+{
+    config(['assist.web_search' => null]);
+    foreach (config('assist.models') as $model => $row) {
+        unset($row['fast'], $row['price']['cache_write_1h'], $row['long_context']['cache_write_1h']);
+        config(["assist.models.{$model}" => $row]);
+    }
+}
+
 it('says at least, and why, when the bill is higher than the sum', function (mixed $answer, array $fields, string $gap) {
+    shortPriceList();
     $costs = callCosts([costLine('sentence', $answer, $fields)]);
     expect(gapsOf($costs))->toBe([$gap])->and($costs->rows()[0]['short'])->toBeTrue();
     [$code, $said] = costTable([costLine('sentence', $answer, $fields), '{"call":1,"length_s":60}']);
@@ -199,6 +211,7 @@ it('takes the prices of fast mode, of the one-hour cache and of a search as soon
 });
 
 it('shows what fast mode would add, for What to say alone', function () {
+    shortPriceList();
     $lines = ['{"call":1,"length_s":3600}', costLine('sentence', claudeAnswer(['input_tokens' => 1_000_000, 'output_tokens' => 0], 'claude-opus-5-5')), costLine('after_call', claudeAnswer(['input_tokens' => 1_000_000, 'output_tokens' => 0], 'claude-opus-5-5'))];
     expect(costTable($lines)[1])->toMatch('/What to say .*\| 4\.000 +\| no price in the list /')->toMatch('/Together .*\| 8\.000 +\| +\|/');
     config(['assist.models.claude-opus-5-5.fast' => ['input' => 8, 'cache_write' => 10, 'cache_read' => 0.4, 'output' => 40]]);
@@ -206,6 +219,7 @@ it('shows what fast mode would add, for What to say alone', function () {
 });
 
 it('reads the line every part of Madad writes for a request', function () {
+    shortPriceList();
     $line = ['call' => 'a', 'kind' => 'sentence', 'model' => 'claude-opus-5-5', 'at_ms' => 62_400, 'input' => 1_000, 'cached' => 20_000, 'written' => 0, 'output' => 100, 'first_ms' => 900, 'total_ms' => 2_100, 'micro_usd' => 1, 'how' => 'estimated'];
     $row = callCosts([json_encode($line)])->rows()[0];
     expect($row)->toMatchArray(['step' => 'What to say', 'micros' => 10_000, 'half_ms' => 2_100, 'first_ms' => 900, 'how' => 'estimated'])

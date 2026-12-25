@@ -70,7 +70,7 @@ function sendNumbers(array|string $body): TestResponse
 /** Everything the database holds, as one text. */
 function numbersDatabase(): string
 {
-    return implode("\n", array_map(fn (array $t): string => (string) json_encode(DB::table($t['name'])->get(), JSON_UNESCAPED_UNICODE), Schema::getTables()));
+    return implode("\n", array_map(fn (array $t): string => (string) json_encode(DB::table($t['name'])->get(), JSON_UNESCAPED_UNICODE), Schema::getTables(Schema::getCurrentSchemaListing())));
 }
 
 it('counts a part in its week and books its money to the person whose call it is', function (): void {

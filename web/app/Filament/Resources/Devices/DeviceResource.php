@@ -78,6 +78,7 @@ class DeviceResource extends Resource
         $wide = fn (Column $column): Column => $v2 ? V2Tables::inColumns($column) : $column->visibleFrom('xl');
 
         return $table
+            ->modelLabel(__('device'))->pluralModelLabel(__('devices'))
             ->defaultSort('last_seen_at', 'desc')
             ->columns([
                 // Since v1.6 the readable name ("Galaxy S25 Ultra", "Windows 11 PC"), or the one the person chose.
@@ -117,8 +118,8 @@ class DeviceResource extends Resource
             ])
             ->recordActions(self::rowActions())
             ->emptyStateIcon(Heroicon::OutlinedDevicePhoneMobile)
-            ->emptyStateHeading('No devices signed in')
-            ->emptyStateDescription('Use "Sign in a device" to connect the '.Brand::name().' phone or desktop app.')
+            ->emptyStateHeading(__('No devices signed in'))
+            ->emptyStateDescription(__('Use "Sign in a device" to connect the :app phone or desktop app.', ['app' => Brand::name()]))
             // One main button (C10 item 3): the Devices page's own Sign in a device.
             ->emptyStateActions([Action::make('pairFirst')->label(ConsoleV2::shell() ? __('Sign in a device') : 'Sign in a device')->icon(Heroicon::OutlinedQrCode)
                 ->visible(fn (mixed $livewire): bool => $livewire instanceof ListDevices)

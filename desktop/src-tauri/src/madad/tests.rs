@@ -135,7 +135,17 @@ fn nothing_starts_while_the_switch_is_off() {
             && !statement.contains("fn follow_flag(")
     });
     let files: Vec<&str> = asked.iter().map(|(file, _)| file.as_str()).collect();
-    assert_eq!(files, ["lib.rs", "madad/mod.rs", "ui_flags.rs"]);
+    // The made-up call of the test app asks as everybody does. Only its own beginning lets the worker start without the
+    // switch, and that begins in one place, the call window's test, for which the app that people get has no word.
+    assert_eq!(files, ["lib.rs", "madad/mod.rs", "smoke/stands.rs", "ui_flags.rs"]);
+    let begins = |words: &str| {
+        let mut files: Vec<String> = statements_with(words).into_iter().map(|(file, _)| file).collect();
+        files.dedup();
+        files
+    };
+    assert_eq!(begins("begin_made_up_call("), ["smoke.rs", "smoke/stands.rs"]);
+    assert_eq!(begins("SINCE.get_or_init("), ["smoke/stands.rs"]);
+    assert!(!crate::smoke::stands::made_up_call_runs());
     for (file, statement) in &asked {
         assert!(
             statement.contains(".is_on(") && statement.contains("FLAG)"),
@@ -203,4 +213,32 @@ async fn ear_1_is_passed_on_in_its_order_for_as_long_as_both_are_there() {
     assert!(tells.send(told("r4")).is_ok());
     let ends = tokio::time::timeout(Duration::from_secs(30), pass_on(heard, door)).await;
     assert!(ends.is_ok());
+}
+
+#[test]
+fn what_this_computer_hears_goes_to_the_worker_that_is_there_now() {
+    let (before, forgotten) = queue();
+    hears(&before);
+    // The switch went off and on again.
+    let (door, orders) = queue();
+    hears(&door);
+    let ear = ears()
+        .start("r5", false)
+        .ear(crate::audio::types::Channel::System, 1);
+    ear.ended(true);
+    let Next::Order(Order::Heard(told)) = orders.next(Some(Duration::from_secs(5))) else {
+        panic!("nobody told the record");
+    };
+    assert_eq!(&*told.recording, "r5");
+    assert!(matches!(&told.input, Input::Break(of) if of.side == Side::Them));
+    assert!(matches!(
+        forgotten.next(Some(Duration::ZERO)),
+        Next::Nothing
+    ));
+    // Nobody else in the app takes ear 1 away from the record.
+    let listens: Vec<String> = statements_with("ears().listen(")
+        .into_iter()
+        .map(|(file, _)| file)
+        .collect();
+    assert_eq!(listens, ["madad/mod.rs"]);
 }

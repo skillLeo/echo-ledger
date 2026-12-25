@@ -59,6 +59,11 @@ function cut(text: string, places: Place[], stable: number): Segment[] {
   return out;
 }
 
+/** A number and the words beside it stay in one row: "5,000 ريال", "5:10 PM", "January 14". Only in an older line: in the newest one a
+ *  number that was read would go to the next row when its unit comes. Each space becomes one other sign, so every place stays. */
+const together = (text: string, places: Place[]): string =>
+  places.reduce((all, { at: [from, to] }) => all.slice(0, from) + all.slice(from, to).replace(/(\p{Nd}) /gu, "$1\u00A0").replace(/ (?=\p{Nd})/gu, "\u00A0") + all.slice(to), text);
+
 const langOf = (record: LineRecord, call?: CallState) => record.lang ?? call?.sides[columnOf(record)]?.lang ?? "";
 /** Empty and settled: the line is in the reader's own language. */
 const isOwnLang = ({ translation }: LineRecord) => translation?.state === "settled" && translation.text === "";
@@ -119,13 +124,15 @@ export function paintLine(line: StoredLine, view: LineView): PaintedLine {
     });
 
   const spokenGrey = record.state === "moving" ? (shown.stable ?? 0) : Infinity;
-  const spoken: Row = { lang, segments: cut(shown.text, [...placesOf("shown", spokenGrey), ...better.map((at) => ({ at, wears: { soft: true } }))], spokenGrey) };
+  const inSpoken = placesOf("shown", spokenGrey);
+  const spoken: Row = { lang, segments: cut(old ? together(shown.text, inSpoken) : shown.text, [...inSpoken, ...better.map((at) => ({ at, wears: { soft: true } }))], spokenGrey) };
 
   const doubts = translation?.doubt ?? [];
   const translatedGrey = translation?.state === "moving" ? (translation.stable ?? 0) : Infinity;
+  const inTranslated = placesOf("translation", translatedGrey);
   const translated: Row | undefined = translation && {
     lang: translation.lang,
-    segments: cut(translation.text, [...doubts.map(({ at }): Place => ({ at, wears: { look: "unsure" } })), ...placesOf("translation", translatedGrey)], translatedGrey),
+    segments: cut(old ? together(translation.text, inTranslated) : translation.text, [...doubts.map(({ at }): Place => ({ at, wears: { look: "unsure" } })), ...inTranslated], translatedGrey),
   };
   const isSpoken = readsSpoken(record, rows);
   // An older line in the reader's own language keeps no place for a row that never comes.

@@ -5,6 +5,7 @@ use std::sync::Arc;
 use chrono::{DateTime, Utc};
 use futures_util::future::BoxFuture;
 use serde::Deserialize;
+use serde_json::{Value, json};
 use tauri::{AppHandle, Manager};
 
 use super::sender::NoTicket;
@@ -14,9 +15,10 @@ use crate::audio::RecordingMode;
 use crate::audio::recorder::CheckSink;
 use crate::audio::types::Channel;
 use crate::error::{AppError, AppResult};
-use crate::madad::call::Here;
+use crate::madad::call::{Here, Person};
 use crate::my_account::AccountReply;
-use crate::net::api::ApiClient;
+use crate::net::api::{ApiClient, EarSide};
+use crate::stt::heard::{Languages, ears};
 
 pub struct App(pub AppHandle);
 
@@ -30,24 +32,62 @@ impl Here for App {
         self.0.state::<AppState>().session_link.lock().unwrap_or_else(|p| p.into_inner()).session_for(recording)
     }
 
-    fn ticket(&self, session: String) -> BoxFuture<'static, Result<RelayGrant, NoTicket>> {
+    fn ticket(&self, session: String, person: Person) -> BoxFuture<'static, Result<RelayGrant, NoTicket>> {
         let state = self.0.state::<AppState>();
         let pins = crate::assist::relay_pins(state.server_config.lock().unwrap_or_else(|p| p.into_inner()).as_ref());
         let api = state.api();
-        Box::pin(async move { ticket(&api.map_err(|_| NoTicket::Later)?, &session, pins).await })
+        Box::pin(async move { ticket(&api.map_err(|_| NoTicket::Later)?, &session, &person, pins).await })
     }
 
     fn listen(&self, recording: &str, side: Channel, sink: Option<CheckSink>) {
         self.0.state::<AppState>().capture.set_check_sink(recording, side, sink);
     }
 
-    fn translate(&self, _recording: Option<&str>) {}
+    fn translate(&self, recording: Option<&str>) {
+        let state = self.0.state::<AppState>();
+        let languages = recording.and_then(|recording| {
+            // For this recording itself, not once for all of them in the settings.
+            let is_picked = state.recording_language.lock().unwrap_or_else(|p| p.into_inner()).as_ref().is_some_and(|(of, language)| of == recording && language.is_some());
+            languages(&crate::words::language(), state.recording_language(recording).as_deref(), is_picked)
+        });
+        ears().translate(languages);
+    }
 }
 
-/// `POST /api/madad/calls/{session}/ticket` (docs/MADAD_API.md): the ticket with which this call goes to the relay.
-pub async fn ticket(api: &ApiClient, session: &str, pins: Vec<String>) -> Result<RelayGrant, NoTicket> {
-    let answer = api.account_request("POST", &format!("madad/calls/{session}/ticket"), &serde_json::json!({})).await;
+/// The languages the live engine's own translations can be in (docs/MADAD_API.md, `ear1`).
+const INTO: [&str; 3] = ["ar", "ur", "en"];
+
+/// What ear 1 is asked for (pure): their words in the language our user `reads`, and ours in theirs. Theirs is the one the
+/// call `speaks`, else the one our user reads: exactly as the record of the call has both sides (`madad::recorded`), because
+/// the engine never says into which language it translated. `None`: it can't write one of the two, and the relay translates
+/// every line. `is_picked`: for this call; a language that is only set for all recordings keeps no other one out.
+fn languages(reads: &str, speaks: Option<&str>, is_picked: bool) -> Option<Languages> {
+    let into = |language: &str| INTO.contains(&language).then(|| language.to_string());
+    let side = |language: Option<&str>, into: String| EarSide { language: language.map(str::to_string), chosen: is_picked && language.is_some(), into };
+    // Our user may speak his own language and have it translated, so the language of the call says nothing about him.
+    let ours = speaks.filter(|speaks| *speaks == reads);
+    Some(Languages { me: side(ours, into(speaks.unwrap_or(reads))?), them: side(speaks, into(reads)?) })
+}
+
+/// `POST /api/madad/calls/{session}/ticket` (docs/MADAD_API.md): the ticket with which this call goes to the relay, and with
+/// it the file of the person our user picked. When the server does not have that person (deleted a moment ago, or shared
+/// with him no more), the call goes on without a file: it never loses its second hearing for that.
+pub async fn ticket(api: &ApiClient, session: &str, person: &Person, pins: Vec<String>) -> Result<RelayGrant, NoTicket> {
+    let path = format!("madad/calls/{session}/ticket");
+    let mut answer = api.account_request("POST", &path, &asked(person)).await;
+    let is_unknown = |reply: &AccountReply| reply.status == 422 || reply.code.as_deref() == Some("file_not_found");
+    if matches!(person, Person::Is(_)) && answer.as_ref().is_ok_and(is_unknown) {
+        answer = api.account_request("POST", &path, &asked(&Person::Nobody)).await;
+    }
     read(answer, pins)
+}
+
+fn asked(person: &Person) -> Value {
+    match person {
+        Person::AsBefore => json!({}),
+        Person::Nobody => json!({"file_id": null}),
+        Person::Is(id) => json!({"file_id": id}),
+    }
 }
 
 /// What the server's answer means (pure). A no of the server is one for this call: the person, the plan, the money, or a
@@ -68,5 +108,31 @@ fn read(answer: AppResult<AccountReply>, pins: Vec<String>) -> Result<RelayGrant
         // Signed out in the middle of the call.
         Err(AppError::NotPaired) => Err(NoTicket::Never),
         _ => Err(NoTicket::Later),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_side_is_translated_into_what_the_record_shows_it_in() {
+        let side = |language: Option<&str>, chosen: bool, into: &str| EarSide { language: language.map(str::to_string), chosen, into: into.into() };
+        let rows = [
+            // Our user reads Urdu and picked Arabic for the call: nobody knows what he speaks himself.
+            (("ur", Some("ar"), true), Some((side(None, false, "ar"), side(Some("ar"), true, "ur")))),
+            // The same from the settings for all recordings: a hint, other words are heard too.
+            (("ur", Some("ar"), false), Some((side(None, false, "ar"), side(Some("ar"), false, "ur")))),
+            (("en", Some("en"), true), Some((side(Some("en"), true, "en"), side(Some("en"), true, "en")))),
+            // Nobody knows theirs: a line in another language than his is shown in his, on both sides.
+            (("ur", None, false), Some((side(None, false, "ur"), side(None, false, "ur")))),
+            // The engine's own translations are never in French, and never said to be.
+            (("ur", Some("fr"), true), None),
+            (("fr", Some("ur"), true), None),
+        ];
+        for ((reads, speaks, is_picked), expected) in rows {
+            let got = languages(reads, speaks, is_picked).map(|languages| (languages.me, languages.them));
+            assert_eq!(got, expected, "reads {reads}, the call speaks {speaks:?}, picked: {is_picked}");
+        }
     }
 }

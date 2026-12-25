@@ -10,6 +10,9 @@
 //! - [`relay`]: what a record needs of a relay. [`link`] is that for the real one: messages and jobs out, results in.
 //! - [`call`]: where the second hearing of a call starts and ends: ticket, connection, sound and link.
 //! - [`hear`]: "Hear it", the sound of a proof.
+//! - [`after`]: what the pages before and after a call ask the server for, and who the call is with.
+//! - [`filing`]: the call is saved in that person's file.
+//! - [`share_card`]: the card of an agreement on its way to the other side.
 //!
 //! With the switch off ([`FLAG`]) nothing of this is there: no thread, no queue, nobody listens, and both commands do
 //! nothing.
@@ -17,15 +20,18 @@
 //! **Before the switch goes on for anybody**, `facts::certain` and `facts::believable` in services/madad-record have to be
 //! real. Today both say yes to everything, so a wrong translation of a model would count as checked.
 
+pub mod after;
 pub mod apart;
 pub mod call;
 pub mod desk;
 pub mod door;
+pub mod filing;
 pub mod hear;
 pub mod last_records;
 pub mod link;
 pub mod recorded;
 pub mod relay;
+pub mod share_card;
 
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -41,6 +47,7 @@ use crate::audio::RecordingMode;
 use crate::audio::sleep::{SleepClock, SystemClock};
 use crate::detect::classify::SourceApp;
 use crate::hearing::app::App;
+use crate::stt::heard::ears;
 use crate::stt::one_stream::{Feature, Shown};
 use call::Calls;
 use desk::Desk;
@@ -91,6 +98,7 @@ pub fn follow_flag(app: &AppHandle, on: bool) {
     // Asked for when the record of a call opens, so the recording that runs then is its own.
     let links = Arc::new(move |call: &Arc<str>| {
         hear::named(&records, call);
+        after::opens(&records, call);
         links(call)
     });
     let desk = Desk::new(links, Box::new(move || recorded_now(&looks)), wall).keeps(Box::new(
@@ -110,8 +118,7 @@ pub fn follow_flag(app: &AppHandle, on: bool) {
         }
     };
     calls.joined(door.clone());
-    // Ear 1 joins here with one line, once `stt::heard` is there and `door::Told` is its `Told`:
-    // tauri::async_runtime::spawn(pass_on(crate::stt::heard::ears().listen(), door.clone()));
+    hears(&door);
     let (tells, to) = (app.clone(), door.clone());
     let listens = app.listen_any("recording:state", move |_| {
         // The time comes first, so what is read is never older than it says.
@@ -140,10 +147,18 @@ pub fn app_ends() {
 /// hearing of that call is over at once. Its recording and its captions go on.
 pub fn sign_in_ends() {
     hear::forget();
+    after::forget();
+    filing::forget();
+    share_card::forget();
     let calls = runs().as_ref().map(|runs| runs.calls.clone());
     if let Some(calls) = calls {
         calls.end_all();
     }
+}
+
+/// From here on ear 1 speaks to the worker behind `door`. It has one listener: a worker from before gets nothing more.
+fn hears(door: &Door) {
+    tauri::async_runtime::spawn(pass_on(ears().listen(), door.clone()));
 }
 
 /// Ear 1's words go to the worker for as long as both are there.
@@ -286,6 +301,15 @@ pub fn madad_follow(
 pub fn madad_command(command: UserCommand) {
     if let (Some(runs), Some(order)) = (&*runs(), order_of(command)) {
         runs.door.put(order);
+    }
+}
+
+/// Who the call `call` is with, picked in the app itself ([`after`]): the command a page would send.
+fn pick(call: String, file: Option<String>) {
+    let data = serde_json::Map::from_iter([("file_id".to_string(), file.into())]);
+    let command_id = format!("app-{}", uuid::Uuid::new_v4().simple());
+    if let Some(runs) = &*runs() {
+        runs.door.put(Order::Command(madad_record::input::Command { command: "file.pick".into(), command_id, call, data }));
     }
 }
 

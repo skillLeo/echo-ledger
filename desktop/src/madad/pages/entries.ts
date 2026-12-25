@@ -30,6 +30,9 @@ export const COMMA: Record<WindowLang, string> = { en: ", ", ar: "، ", ur: "، 
 /** "James · Harbor Foods": people are called by the part before their company. A project keeps its whole name. */
 export const calledName = ({ name, kind }: { name: string; kind: string | null }) => (kind === "project" || kind === "team" ? name : name.split(" · ")[0]).trim();
 
+/** A value in words inside a sentence: "you offered “Separate price”". Its capital letter would stand in the middle otherwise. */
+const QUOTED: Record<WindowLang, (text: string) => string> = { en: (text) => `“${text}”`, ar: (text) => `«${text}»`, ur: (text) => `”${text}“` };
+
 /** A sentence with its places filled in, or nothing when one of them has nothing to say. */
 const filled = (key: WordKey, lang: WindowLang, fill: Record<string, string | undefined>) => (Object.values(fill).every(Boolean) ? word(key, lang, fill as Record<string, string>) : undefined);
 
@@ -53,7 +56,7 @@ export function entriesIn(lang: WindowLang, name: string) {
     const who = isYes ? entry.yes_by : entry.by;
     if (!who) return known(entry, value && `${topic}: ${value}`);
     const key: WordKey = isYes ? (who === "me" ? "before.meYes" : "before.theyYes") : who === "me" ? "before.meOffered" : "before.theyOffered";
-    return known(entry, filled(key, lang, { topic, value, ...(who === "me" ? {} : { name }) }));
+    return known(entry, filled(key, lang, { topic, value: value && entry.value?.kind === "text" ? QUOTED[lang](value) : value, ...(who === "me" ? {} : { name }) }));
   };
   /** A yes of the other side is a question; whether our user said yes, they know. `waits`: nobody has confirmed it. */
   const asked = (entry: Entry, waits: boolean): string => {

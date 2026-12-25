@@ -12,6 +12,8 @@
 //!   is the record's to judge.
 //! - When the relay is away, pauses, or can't hear a line again, the record is told at once, so that nobody waits for it. No
 //!   fact becomes clear because of it.
+//! - While a web page follows the call, the relay gets every message the record numbers, also with the checks off, and the whole
+//!   call when it asks for it ([`Says::Whole`]). Sound and jobs go only for the checks, page or not.
 //!
 //! Every `steady_ms` is the same clock of the app, in milliseconds: only how much of it went by matters. After anything was
 //! put in, [`Way::sound`] and [`Way::next`] can have another answer, so the app looks again.
@@ -19,6 +21,7 @@
 use std::collections::VecDeque;
 use std::sync::Arc;
 
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -68,6 +71,9 @@ pub enum Next {
     Text,
     /// It says that the recording stands still or is over: the sound from before that goes first.
     AfterSound,
+    /// A part of the whole call, for a web page. It is long, and nothing in the call waits for it: every sound and every other
+    /// text goes first, and one part at a time is on its way, or a slow line would be full of them.
+    Part,
 }
 
 /// What the record is told about the relay.
@@ -76,6 +82,9 @@ pub enum Says {
     Is(Relay),
     /// A result, as [`crate::input`] has it: `{"in": "settled", "data": {...}}`.
     Result(String),
+    /// A web page wants the whole call as it is now: what [`crate::keeper::Keeper::catch_up`] has for nobody's number comes in
+    /// with [`Way::whole`].
+    Whole,
 }
 
 /// How far the connection is.
@@ -113,8 +122,16 @@ enum About {
     State(State),
     /// A newer ticket: it goes too, or the connection ends with the old one.
     Ticket,
-    /// The lines, the names and the jobs of the call: these can be left out.
-    Call,
+    /// A message of the record, for the checks and for the web pages. It can be left out; a page asks for the whole call then.
+    Message,
+    /// The names and the jobs of the call, for the checks alone: these can be left out.
+    Work,
+}
+
+impl About {
+    fn can_be_left_out(self) -> bool {
+        matches!(self, About::Message | About::Work)
+    }
 }
 
 struct Text {
@@ -137,7 +154,13 @@ pub struct Way {
     told: Option<State>,
     /// The relay takes sound with this ticket. It has to say so: silence is a no.
     takes_sound: bool,
+    /// A web page follows the call. The relay says so on every connection anew.
+    is_followed: bool,
+    /// What still waits of the whole call for the pages, the newest lines first.
+    whole: VecDeque<Arc<str>>,
     names: Vec<Name>,
+    /// A newer ticket that came before this connection's first `call.state`: it goes right behind that.
+    ticket: Option<String>,
     /// Where the recording was, and when.
     at: (u64, u64),
     counts: Counts,
@@ -162,6 +185,8 @@ struct Said {
     sound: Option<bool>,
     resumed: Option<bool>,
     state: Option<String>,
+    count: Option<u32>,
+    whole: Option<bool>,
     line_id: Option<String>,
     text: Option<String>,
     of: Option<String>,
@@ -182,7 +207,10 @@ impl Way {
             state: None,
             told: None,
             takes_sound: true,
+            is_followed: false,
+            whole: VecDeque::new(),
             names: Vec::new(),
+            ticket: None,
             at: (0, steady_ms),
             counts: Counts::default(),
         }
@@ -206,20 +234,36 @@ impl Way {
         self.stage != Stage::Away
     }
 
+    /// Takes the whole call as it is now, for the web pages ([`Says::Whole`]). It takes the place of an older one that still waits.
+    pub fn whole(&mut self, parts: Vec<Message>) {
+        if self.stage != Stage::Open || !self.is_followed {
+            return;
+        }
+        self.whole.clear();
+        // Without one of its parts a page would wait for ever; so the relay gets none, and says that to its pages.
+        if parts.iter().any(|part| part.json.len() > MAX_TEXT) {
+            self.counts.dropped += parts.len() as u64;
+            return;
+        }
+        self.whole.extend(parts.into_iter().map(|part| part.json));
+    }
+
     /// The sides of the call, when `out` is a state of it.
     pub fn sides(out: &Out) -> Option<Sides> {
-        #[derive(Deserialize)]
-        struct Whole {
-            data: Data,
-        }
         #[derive(Deserialize)]
         struct Data {
             sides: Sides,
         }
-        match out {
-            Out::Send(message) if message.kind == "call.state" => serde_json::from_str::<Whole>(&message.json).ok().map(|whole| whole.data.sides),
-            _ => None,
+        state_of::<Data>(out).map(|data| data.sides)
+    }
+
+    /// Whose file our user picked for the call, when `out` is a state of it: `Some(None)` is nobody's.
+    pub fn picked(out: &Out) -> Option<Option<String>> {
+        #[derive(Deserialize)]
+        struct Data {
+            file_id: Option<String>,
         }
+        state_of::<Data>(out).map(|data| data.file_id)
     }
 
     /// The last message of the call was given.
@@ -244,7 +288,8 @@ impl Way {
     pub fn next(&mut self, steady_ms: u64) -> Next {
         self.prune(steady_ms);
         match self.texts.front() {
-            None => Next::Nothing,
+            None if self.whole.is_empty() => Next::Nothing,
+            None => Next::Part,
             Some(Text { about: About::State(state), .. }) if !state.is_recorded() => Next::AfterSound,
             Some(_) => Next::Text,
         }
@@ -252,12 +297,17 @@ impl Way {
 
     /// Takes the text that [`Self::next`] spoke of.
     pub fn take(&mut self) -> Option<String> {
-        let text = self.texts.pop_front()?;
-        if let About::State(state) = text.about {
-            self.told = Some(state);
-        }
+        let json = match self.texts.pop_front() {
+            Some(text) => {
+                if let About::State(state) = text.about {
+                    self.told = Some(state);
+                }
+                text.json
+            }
+            None => self.whole.pop_front()?.to_string(),
+        };
         self.counts.sent += 1;
-        Some(text.json)
+        Some(json)
     }
 
     /// The relay's `ready`: a connection is open. What has to go first is there when this returns.
@@ -265,7 +315,7 @@ impl Way {
         let said = serde_json::from_str::<Said>(message).ok();
         let resumed = said.as_ref().and_then(|said| said.resumed) == Some(true);
         self.drop_texts();
-        (self.stage, self.told) = (Stage::Greets, None);
+        (self.stage, self.told, self.is_followed) = (Stage::Greets, None, false);
         self.takes_sound = said.and_then(|said| said.sound).unwrap_or(false);
         // The record says by itself that the checks are on again, and that is the first message. Checks that our user
         // switched off stay off, so it says nothing: the relay hears it from here, and lets go of what it still has.
@@ -304,6 +354,18 @@ impl Way {
                 self.takes_sound = said.sound.unwrap_or(false);
                 None
             }
+            ("viewers", _) => {
+                let Some(count) = said.count.filter(|_| is_ours) else {
+                    self.counts.unread += 1;
+                    return None;
+                };
+                self.is_followed = count > 0;
+                if !self.is_followed {
+                    self.whole.clear();
+                    self.drop_unwanted();
+                }
+                (self.is_followed && said.whole == Some(true)).then_some(Says::Whole)
+            }
             ("error", _) => {
                 self.counts.unread += 1;
                 None
@@ -315,15 +377,18 @@ impl Way {
 
     /// A newer ticket is there, and the relay is still connected with the old one.
     pub fn ticket(&mut self, steady_ms: u64, token: &str) {
-        if self.stage == Stage::Open {
-            self.ours(steady_ms, "ticket", self.now_ms(steady_ms), json!({"data": {"token": token}}));
+        match self.stage {
+            Stage::Open => self.ours(steady_ms, "ticket", self.now_ms(steady_ms), json!({"data": {"token": token}})),
+            Stage::Greets => self.ticket = Some(token.to_string()),
+            // The next connection opens with the newest one.
+            Stage::Away => {}
         }
     }
 
     /// The connection is over. What still waits here was for that one.
     pub fn lost(&mut self) -> Says {
         self.drop_texts();
-        (self.stage, self.told) = (Stage::Away, None);
+        (self.stage, self.told, self.is_followed) = (Stage::Away, None, false);
         Says::Is(Relay::Away)
     }
 
@@ -336,18 +401,16 @@ impl Way {
         match (self.stage, state) {
             (Stage::Away, _) => {}
             (Stage::Open, Some(state)) => {
-                if !state.is_wanted() {
-                    self.texts.retain(|text| text.about != About::Call);
-                }
+                self.drop_unwanted();
                 self.put(steady_ms, message.json.to_string(), About::State(state));
                 if !was_wanted {
                     self.put_names(steady_ms);
                 }
             }
-            (Stage::Open, None) if !was_wanted => {}
-            // Too many of them only make the rest late.
-            (Stage::Open, None) if message.kind == "line.words" && self.texts.len() >= FEW => self.counts.dropped += 1,
-            (Stage::Open, None) => self.put(steady_ms, message.json.to_string(), About::Call),
+            (Stage::Open, None) if !was_wanted && !self.is_followed => {}
+            // Too many of them only make the rest late. A web page counts the messages: for it none is left out.
+            (Stage::Open, None) if message.kind == "line.words" && self.texts.len() >= FEW && !self.is_followed => self.counts.dropped += 1,
+            (Stage::Open, None) => self.put(steady_ms, message.json.to_string(), About::Message),
             // The record still says "paused" because the relay was away, and says "on" as soon as it knows better.
             (Stage::Greets, Some(state)) if state.checks != Checks::Paused => self.greet(steady_ms, message.json.to_string(), state),
             (Stage::Greets, _) => self.counts.dropped += 1,
@@ -359,6 +422,9 @@ impl Way {
         self.stage = Stage::Open;
         self.put(steady_ms, json, About::State(state));
         self.put_names(steady_ms);
+        if let Some(token) = self.ticket.take() {
+            self.ticket(steady_ms, &token);
+        }
     }
 
     /// Somebody wants the call checked. Before its first state nobody has said otherwise.
@@ -376,7 +442,7 @@ impl Way {
     }
 
     fn ours(&mut self, steady_ms: u64, kind: &'static str, at_ms: u64, what: impl Serialize) {
-        let about = if kind == "ticket" { About::Ticket } else { About::Call };
+        let about = if kind == "ticket" { About::Ticket } else { About::Work };
         let json = serde_json::to_string(&Ours { kind, call: &self.call, at_ms, what });
         match json {
             Ok(json) => self.put(steady_ms, json, about),
@@ -392,7 +458,7 @@ impl Way {
     }
 
     fn put(&mut self, steady_ms: u64, json: String, about: About) {
-        if json.len() > MAX_TEXT || (about == About::Call && self.texts.len() >= MOST) {
+        if json.len() > MAX_TEXT || (about.can_be_left_out() && self.texts.len() >= MOST) {
             self.counts.dropped += 1;
             return;
         }
@@ -402,11 +468,28 @@ impl Way {
     fn drop_texts(&mut self) {
         self.counts.dropped += self.texts.len() as u64;
         self.texts.clear();
+        self.whole.clear();
+        self.ticket = None;
     }
 
-    /// The texts that waited too long go.
+    /// What nobody at the relay may have any more goes.
+    fn drop_unwanted(&mut self) {
+        let (is_wanted, is_followed) = (self.is_wanted(), self.is_followed);
+        self.texts.retain(|text| match text.about {
+            About::State(_) | About::Ticket => true,
+            About::Message => is_wanted || is_followed,
+            About::Work => is_wanted,
+        });
+    }
+
+    /// The texts that waited too long go. For a web page a late message is still worth more than a missing one.
     fn prune(&mut self, steady_ms: u64) {
-        while self.texts.front().is_some_and(|text| text.about == About::Call && steady_ms.saturating_sub(text.at) >= TOO_LATE) {
+        let is_followed = self.is_followed;
+        let is_late = |text: &Text| {
+            let of_no_use = text.about == About::Work || (text.about == About::Message && !is_followed);
+            of_no_use && steady_ms.saturating_sub(text.at) >= TOO_LATE
+        };
+        while self.texts.front().is_some_and(is_late) {
             self.texts.pop_front();
             self.counts.dropped += 1;
         }
@@ -453,17 +536,26 @@ fn result(said: Said) -> Read {
     }
 }
 
-fn state_in(message: &Message) -> Option<State> {
-    #[derive(Deserialize)]
-    struct Whole {
-        data: Data,
+/// This part of a state of the call; `None` when `out` is something else.
+fn state_of<T: DeserializeOwned>(out: &Out) -> Option<T> {
+    match out {
+        Out::Send(message) if message.kind == "call.state" => serde_json::from_str::<Whole<T>>(&message.json).ok().map(|whole| whole.data),
+        _ => None,
     }
+}
+
+#[derive(Deserialize)]
+struct Whole<T> {
+    data: T,
+}
+
+fn state_in(message: &Message) -> Option<State> {
     #[derive(Deserialize)]
     struct Data {
         state: Moment,
         captions: Captions,
         checks: Checks,
     }
-    let Data { state, captions, checks } = serde_json::from_str::<Whole>(&message.json).ok()?.data;
+    let Data { state, captions, checks } = serde_json::from_str::<Whole<Data>>(&message.json).ok()?.data;
     Some(State { moment: state, captions, checks })
 }

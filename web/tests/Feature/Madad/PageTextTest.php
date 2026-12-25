@@ -212,6 +212,39 @@ describe('every number is read twice', function () {
         'none' => ['no number here', []],
     ]);
 
+    it('takes no part of a number that is written with spaces', function (string $text, array $values) {
+        expect(PageText::numbers($text))->toBe($values);
+    })->with([
+        'a space' => ['15 000 SAR in 2 parts', [2]],
+        'a space nobody can break' => ["15\u{00A0}000 SAR", []],
+        'a narrow one' => ["15\u{202F}000 SAR", []],
+        'millions with a part' => ['1 234 567,50 and 7', [7]],
+        'Arabic digits' => ["\u{0661}\u{0665} \u{0660}\u{0660}\u{0660}", []],
+        'with a direction sign beside the space' => ["15\u{200E} 000", []],
+        'three packs of 100 g look the same' => ['3 100 g', []],
+        'a year, a time, a row of a list and a phone are none' => ['2026 100, at 10:30 100 people, 1. 500, 123 4567', [2026, 100, 10, 30, 100, 1, 500, 123, 4567]],
+        'behind the colon of a word' => ["Price:15 000 SAR, Total:15'000, السعر:15 000, :1 500", []],
+        'behind a time or a scale, when it begins with a 0' => ['1:15 000 and 10:30:15 000 and 2026 000', []],
+        'behind a stroke' => ['15 000/20 000 SAR, 15/20 000 SAR', []],
+        'the sign of Swiss papers' => ["15'000 and 15\u{2019}000 and 1\u{2019}234\u{2019}567.50 CHF, 5'11 tall", [5, 11]],
+        'with a sign nobody sees beside the comma' => ["1,\u{200B}500 and 1\u{200B},500 and 1,\u{200B}500 000 and 7", [7]],
+        'and in what follows it' => ["15 000,\u{200B}50 and 15 000\u{200B}5 and 7", [7]],
+        'the parts of a date and a time as Arabic programs write them stay' => ["25\u{200F}/12\u{200F}/2026 10\u{200F}:30", [25, 12, 2026, 10, 30]],
+        'two cells and two lines are two numbers' => ["15\t000\n15\n000", [15, '000', 15, '000']],
+    ]);
+
+    it('takes no part of a number with a sign in it that nobody sees', function (string $sign) {
+        expect(PageText::numbers("1{$sign}5 SAR and 15{$sign}000 SAR and 7"))->toBe([7]);
+    })->with(["\u{200B}", "\u{200C}", "\u{200D}", "\u{200E}", "\u{200F}", "\u{2060}", "\u{00AD}", "\u{061C}", "\u{202C}", "\u{FEFF}"]);
+
+    it('does not confirm 15 on a page that says 15 000', function () {
+        $says = 'The price of the whole website is 15 000 SAR.';
+        $page = (new PageText(popplerSaying($says)))->read('%PDF-1.7')->page(1)->compared($says);
+        expect($page->confirms(15))->toBeFalse()
+            ->and($page->confirms(0))->toBeFalse()
+            ->and($page->compared(str_replace('15 000', '15,000', $says))->confirms(15))->toBeFalse();
+    });
+
     it('finds a code by its digits', function () {
         $page = (new PageText(popplerSaying('رقم الطلب 05512 والعدد 5512')))->read('%PDF-1.7', fn (): array => [1 => 'رقم الطلب 05512 والعدد 5512'])->page(1);
         expect($page->confirms('05512'))->toBeTrue()
@@ -261,37 +294,7 @@ describe('text nobody can see', function () {
     ]);
 
     it('never says it looked at every piece when a piece of the answer was not understood', function (string $piece, bool $looked) {
-        $tool = new class($piece) extends PopplerTool
-        {
-            public function __construct(private readonly string $piece) {}
-
-            public function version(): ?string
-            {
-                return '26.12.0';
-            }
-
-            public function text(string $path, bool $rows, float $seconds): array
-            {
-                return ['state' => self::OK, 'pages' => ['The price is 50,000 riyals for the whole website.']];
-            }
-
-            public function seen(string $path, float $seconds): ?array
-            {
-                return [1 => [0.0, 0.0, 918.0, 1188.0]];
-            }
-
-            public function pieces(string $path, bool $invisible, float $seconds): ?string
-            {
-                return "<?xml version=\"1.0\"?>\n<pdf2xml producer=\"poppler\">\n<page number=\"1\" position=\"absolute\" top=\"0\" left=\"0\" height=\"1188\" width=\"918\">\n"
-                    .$this->piece."\n</page>\n</pdf2xml>\n";
-            }
-
-            public function greys(string $path, int $first, int $last, int $edge, float $seconds): ?string
-            {
-                return "P5\n40 50\n255\n".str_repeat("\x00\xFF", 1000);
-            }
-        };
-        $page = (new PageText($tool))->read('%PDF-1.7')->page(1);
+        $page = (new PageText(popplerWithPieces('The price is 50,000 riyals for the whole website.', $piece)))->read('%PDF-1.7')->page(1);
         expect($page->lookedForHidden)->toBe($looked)->and($page->hidden)->toBe([]);
     })->with([
         'one it understands' => [FONT.'<text top="100" left="100" width="300" height="20" font="0">The price</text>', true],
@@ -305,6 +308,15 @@ describe('text nobody can see', function () {
             .'<text top="100" left="100" width="300" height="20" font="0">The price</text>', false],
         'more pieces than it looks at' => [FONT.str_repeat('<text top="100" left="100" width="300" height="20" font="0">1</text>', 50_000), false],
     ]);
+
+    it('takes its numbers with it also when it is written with a gap', function () {
+        // In a table the wide gap of the page is one between two cells; the piece itself has it as a space.
+        $piece = FONT.'<text top="100" left="-900" width="300" height="20" font="0">15 000</text>';
+        $page = (new PageText(popplerWithPieces("Website design     5,000 SAR\nMobile app     3,000 SAR\n15     000", $piece)))->read('%PDF-1.7')->page(1);
+        expect($page->text)->toEndWith("15\t000")
+            ->and($page->hidden)->toBe(['15 000'])
+            ->and($page->numbers)->toBe([5000, 3000]);
+    });
 
     it('says so when it could not look', function () {
         $page = (new PageText(popplerSaying('The price is 50,000 riyals for the whole website.')))->read('%PDF-1.7')->page(1);

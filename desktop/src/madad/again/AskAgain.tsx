@@ -122,8 +122,9 @@ function Ask({ again, line, painted }: AskAgainProps & { again: Again }) {
     if (!step) return;
     const all = oneStop(event.currentTarget.closest(".mdb-box"));
     const next = all[all.indexOf(event.currentTarget) + step];
-    event.preventDefault();
+    // Past the last button the key belongs to the box again: it scrolls, or opens the whole line.
     if (!next) return;
+    event.preventDefault();
     next.focus();
     oneStop(next.closest(".mdb-box"));
   };
