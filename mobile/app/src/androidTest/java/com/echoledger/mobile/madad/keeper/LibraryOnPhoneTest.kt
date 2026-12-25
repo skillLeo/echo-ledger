@@ -134,7 +134,7 @@ class LibraryOnPhoneTest {
         Log.i("LibraryOnPhone", "the call ran without the library")
     }
 
-    /** Asks it for something that does nothing. The phone's list of loaded files only names the app: the library is read out of it. */
+    /** Asked by a call that does nothing. Android loads the library out of base.apk, so /proc/self/maps never names it. */
     private fun loaded() = try {
         KeeperLibrary.close(0)
         true
