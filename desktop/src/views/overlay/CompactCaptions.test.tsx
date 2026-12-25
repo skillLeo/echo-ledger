@@ -199,6 +199,17 @@ describe("the captions small by default (ui_compact_floating, RD-1)", () => {
     expect(root).not.toHaveClass("el-fcap-root--idle");
   });
 
+  it("names the plan that has live captions when the plan refused them, with See plans in place of Try again", async () => {
+    respond("see_plans", undefined);
+    await show("S");
+    await pushChannelMessage({ kind: "status", live: false, recording: true, provider: null, message: "Captions aren't available right now. Your recording is safe.", retry: true, plan: { plan: "pro", name: "Pro" } });
+    expect(screen.getByTestId("caption-stream")).toHaveTextContent("Live captions are in the Pro plan.");
+    expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+    expect(callsOf("see_plans")).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: "See plans" }));
+    await waitFor(() => expect(callsOf("see_plans")).toEqual([{ plan: "pro" }]));
+  });
+
   it("with the flag off, the window is as before and never asks the core for a size", async () => {
     const { container } = await show("S", {});
     expect(container.querySelector(".overlay-head")).not.toBeNull();

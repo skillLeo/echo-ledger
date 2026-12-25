@@ -66,7 +66,8 @@ import { projectLabel } from "../../lib/projects";
 import { t, tc, useLanguage } from "../../i18n";
 
 /** The recording page's own parts of the menu; `ai` copies for AI in the view on screen (a row copies in its default view). */
-export type RecordingMenuParts = { organise?: MenuItem[]; export?: MenuItem; export_more?: MenuItem[]; whatsapp?: () => void; ai?: () => void };
+export type { RecordingMenuParts } from "./recordingMenuParts";
+import type { RecordingMenuParts } from "./recordingMenuParts";
 
 type Organise =
   | { kind: "move" | "label" | "transcribe"; ids: string[]; title?: string | null; current?: string | null; of?: number }
@@ -1876,6 +1877,24 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
   const runs: Record<string, ((ctx: ActionContext) => void) | undefined> = {
     // UX-17: beside the preview pane Open is the full page, on from where the pane's player is.
     "recording.open": (c) => { if (c.targets?.[0]) openFull(c.targets[0]); },
+    // Open in new window (ROW_MENU.md 5, the desktop only): the recording in a window of its own, its open one in front.
+    "recording.openWindow": (c) => {
+      const id = c.targets?.length === 1 ? c.targets[0] : null;
+      if (!id) return;
+      void api.openRecordingWindow(id).catch((e: unknown) => {
+        const err = e as { code?: string; max?: number; why?: string } | null;
+        // Kept off the screen (EchoLedger's windows hidden, or a whole-screen share): it comes back with them. Kept on screen
+        // as a problem is, so the person sees why no window came up.
+        if (err?.code === "recording_window_away") {
+          sayProblem(say, err.why === "hidden"
+            ? t("EchoLedger's windows are hidden. This recording's window comes back when you show them.")
+            : t("This recording's window stays off the screen while you share your whole screen. It comes back when the share ends."));
+          return;
+        }
+        const full = err?.code === "recording_windows_full";
+        sayProblem(say, full ? t("At most :count recordings open in windows of their own. Close one first.", { count: err?.max ?? 8 }) : errorMessage(e));
+      });
+    },
     "recording.transcribe": (c) => setOrganise({ kind: "transcribe", ids: [...(c.targets ?? [])] }),
     "recording.pin": (c) => void bulk(c.targets ?? [], c.state?.pinned ? "unpin" : "pin", c.state?.pinned ? t("Unpinned") : t("Pinned")),
     "recording.important": (c) => void bulk(c.targets ?? [], c.state?.important ? "unimportant" : "important", c.state?.important ? t("No longer important") : t("Marked as important")),

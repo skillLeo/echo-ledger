@@ -47,6 +47,8 @@ export interface SettingRequires {
   phoneView?: boolean;
   /** Only with ui_compact_floating (RD-1: the captions and the card small by default, and their size keys). */
   compactFloating?: boolean;
+  /** Only while the person's own sidebar is on (sidebar_custom, contract 2.0.0-cg). */
+  sidebar?: boolean;
 }
 
 export interface SettingEntry {
@@ -343,6 +345,19 @@ export const SETTINGS: readonly SettingEntry[] = [
   { id: "appearance.compact_rail", title: "Compact rail (icons only)", page: "appearance", kind: "switch", requires: { rail: true }, resettable: true,
     description: "The rail shows its icons without their names. Point at an icon to see its name.",
     keywords: ["rail", "icons only", "hide names", "hide labels", "labels", "compact", "smaller"], ru: ["sirf icons", "naam chhupao"], ur: ["صرف آئیکن"] },
+  // The person's own sidebar (sidebar_custom, contract 2.0.0-cg): its items, names, Customize mode and Reset, the same on
+  // every device. With it, Show names under icons takes the compact rail's place.
+  { id: "appearance.sidebar_items", title: "Sidebar items", page: "appearance", section: "Sidebar", kind: "list", requires: { rail: true, sidebar: true },
+    description: "Hide, show and reorder the sidebar's items.",
+    keywords: ["sidebar", "rail", "reorder", "order", "move", "hide", "show", "customize", "customise", "menu", "items", "left bar"], ru: ["sidebar", "tarteeb", "chhupao", "dikhao"], ur: ["سائیڈ بار", "ترتیب"] },
+  { id: "appearance.sidebar_names", title: "Show names under icons", page: "appearance", section: "Sidebar", kind: "switch", requires: { rail: true, sidebar: true },
+    description: "Off: the sidebar shows its icons only. Point at an icon to see its name.",
+    keywords: ["sidebar", "rail", "icons only", "names", "labels", "compact", "hide names"], ru: ["sirf icons", "naam"], ur: ["صرف آئیکن", "نام"] },
+  { id: "appearance.sidebar_customize", title: "Customize on the sidebar", page: "appearance", section: "Sidebar", kind: "action", requires: { rail: true, sidebar: true },
+    description: "Drag and hide items right on the sidebar, or right-click the sidebar.",
+    keywords: ["customize sidebar", "edit sidebar", "drag", "rearrange"], ru: ["sidebar badlo"], ur: ["سائیڈ بار"] },
+  { id: "appearance.sidebar_reset", title: "Reset the sidebar", page: "appearance", section: "Sidebar", kind: "action", requires: { rail: true, sidebar: true },
+    description: "The original order, with every item shown.", keywords: ["reset sidebar", "default sidebar", "original order", "show all"], ru: ["wapas"], ur: ["ری سیٹ"] },
   { id: "appearance.language", title: "Language", page: "appearance", kind: "segmented", requires: { urdu: true, account: true },
     description: "The same on the web and the phone.", options: opts(["en", "English", true], ["ur", "اردو"]).map((o) => ({ ...o, lang: o.value })),
     keywords: ["language", "urdu", "english", "translate", "right to left"], ru: ["zaban", "urdu", "angrezi"], ur: ["زبان", "اردو", "انگریزی"] },
