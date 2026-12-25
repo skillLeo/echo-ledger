@@ -1,8 +1,10 @@
 {{--
-    Files and instructions the brief and Ask read: PDF, Word, text or Markdown documents (kept encrypted, their text
-    read on the queue) and pasted instructions.
+    Files and instructions the brief and Ask read: PDF, Word, Excel, text or Markdown documents and photos of a paper
+    (kept encrypted, their text read on the queue) and pasted instructions.
 --}}
 @php
+    // By extension and by type: a phone's file picker knows only types, and some computers know no type for .md.
+    $accept = '.markdown,.jpeg,'.implode(',', array_map(fn (string $extension): string => '.'.$extension, \App\Services\ClientAi\ClientWorkspace::FILE_TYPES)).','.implode(',', array_keys(\App\Services\ClientAi\ClientWorkspace::FILE_TYPES));
     $status = fn (\App\Models\ClientFile $f): ?array => match ($f->status) {
         'extracting' => ['label' => __('Reading'), 'tone' => 'brand', 'icon' => 'heroicon-o-arrow-path', 'spin' => true],
         'failed' => ['label' => __('Failed'), 'tone' => 'danger', 'icon' => 'heroicon-o-exclamation-circle', 'spin' => false],
@@ -19,8 +21,8 @@
             x-on:dragover.prevent="dragging = true" x-on:dragleave="dragging = false" x-on:drop="dragging = false">
             @svg('heroicon-o-document-arrow-up', 'el-drop-icon', ['aria-hidden' => 'true'])
             <span class="el-drop-title">{!! __('Drop a document here, or :choose', ['choose' => '<span class="el-drop-link">'.e(__('choose a file')).'</span>']) !!}</span>
-            <span class="el-drop-hint">{{ __('PDF, Word (.docx), text or Markdown, up to :size · kept encrypted', ['size' => (\App\Services\ClientAi\ClientWorkspace::MAX_FILE_BYTES / 1048576).' MB']) }}</span>
-            <input type="file" wire:model="upload" accept=".pdf,.docx,.txt,.md,.markdown,application/pdf,text/plain,text/markdown,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            <span class="el-drop-hint">{{ __('PDF, Word (.docx), Excel (.xlsx), text, Markdown or a photo, up to :size · kept encrypted', ['size' => (\App\Services\ClientAi\ClientWorkspace::MAX_FILE_BYTES / 1048576).' MB']) }}</span>
+            <input type="file" wire:model="upload" accept="{{ $accept }}"
                 class="el-sr" aria-label="{{ __('Add a document') }}">
         </label>
         <p class="el-caption" wire:loading wire:target="upload" role="status">{{ __('Uploading…') }}</p>

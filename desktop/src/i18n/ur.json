@@ -2730,10 +2730,8 @@
   "Couldn't read it": "پڑھی نہیں جا سکی",
   "Couldn't read it: :error": "پڑھی نہیں جا سکی: :error",
   ":count page|:count pages": ":count صفحہ|:count صفحات",
-  "Only PDF, Word (.docx), text and Markdown files can be added.": "صرف PDF، Word (.docx)، ٹیکسٹ اور Markdown فائلیں شامل کی جا سکتی ہیں۔",
   "Instructions saved": "ہدایات محفوظ ہو گئیں",
   "Add files": "فائلیں شامل کریں",
-  "Drop PDF, Word, text or Markdown files here. EchoLedger reads them for the brief and for Ask.": "یہاں PDF، Word، ٹیکسٹ یا Markdown فائلیں چھوڑیں۔ EchoLedger انہیں بریف اور پوچھیں کے لیے پڑھتا ہے۔",
   "House rules": "بنیادی اصول",
   "Paste instructions, rules or notes for this project": "اس پروجیکٹ کے لیے ہدایات، اصول یا نوٹس پیسٹ کریں",
   "Save instructions": "ہدایات محفوظ کریں",
@@ -4317,5 +4315,9 @@
   "You're sharing your whole screen. The test notification shows when the share ends.": "آپ اپنی پوری اسکرین شیئر کر رہے ہیں۔ شیئر ختم ہونے پر ٹیسٹ اطلاع نظر آئے گی۔",
   "This call is recording. “Always record” couldn't be saved, so you may be asked again next time.": "یہ کال ریکارڈ ہو رہی ہے۔ “ہمیشہ ریکارڈ کریں” محفوظ نہیں ہو سکا، اس لیے اگلی بار آپ سے دوبارہ پوچھا جا سکتا ہے۔",
   "This computer is not signed in to an EchoLedger server yet.": "یہ کمپیوٹر ابھی کسی EchoLedger سرور میں سائن اِن نہیں ہے۔",
-  "Your headset sends low sound quality. A headset with a cable is better for calls.": "آپ کا ہیڈسیٹ کم معیار کی آواز بھیجتا ہے۔ کالز کے لیے تار والا ہیڈسیٹ بہتر ہے۔"
+  "Your headset sends low sound quality. A headset with a cable is better for calls.": "آپ کا ہیڈسیٹ کم معیار کی آواز بھیجتا ہے۔ کالز کے لیے تار والا ہیڈسیٹ بہتر ہے۔",
+  "Excel": "Excel",
+  "workspace_context.kind_photo": "تصویر",
+  "Only PDF, Word (.docx), Excel (.xlsx), text and Markdown files and photos can be added.": "صرف PDF، Word (.docx)، Excel (.xlsx)، ٹیکسٹ اور Markdown فائلیں اور تصویریں شامل کی جا سکتی ہیں۔",
+  "Drop PDF, Word, Excel, text or Markdown files or photos here. EchoLedger reads them for the brief and for Ask.": "یہاں PDF، Word، Excel، ٹیکسٹ یا Markdown فائلیں یا تصویریں چھوڑیں۔ EchoLedger انہیں بریف اور پوچھیں کے لیے پڑھتا ہے۔"
 }

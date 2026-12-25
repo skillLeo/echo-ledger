@@ -53,7 +53,7 @@
     <string name="v2_ws_rule_label_contact">Contact %1$s</string>
     <string name="v2_ws_rule_label_app">From %1$s</string>
     <string name="v2_ws_remove_rule">Remove the rule %1$s</string>
-    <string name="v2_ws_files_help">PDF, Word, text and Markdown files and pasted instructions go into the brief and into Ask. They\'re stored encrypted in your account.</string>
+    <string name="v2_ws_files_help">PDF, Word, Excel, text and Markdown files, photos of papers and pasted instructions go into the brief and into Ask. They\'re stored encrypted in your account.</string>
     <string name="v2_ws_add_files">Add files</string>
     <string name="v2_ws_adding">Adding</string>
     <string name="v2_ws_paste">Paste instructions</string>

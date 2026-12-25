@@ -480,6 +480,7 @@ it('sends the writing model none of it: notes, brief, fixes, every Ask, Get read
     $post("/api/sessions/{$s}/ask", $question)->assertOk();
     $post('/api/ask', $question)->assertOk();
     $this->api($token)->post("/api/clients/{$c}/files", ['file' => UploadedFile::fake()->createWithContent('offer.pdf', pdfFixture(1))])->assertCreated();
+    $this->api($token)->post("/api/clients/{$c}/files", ['file' => UploadedFile::fake()->image('offer.jpg', 40, 40)])->assertCreated();
     // Recordings filed in it: a title, the Roman Urdu and English views, a screen described.
     $untitled = Fx::session($b['bob'], $b['device'], ['title' => null, 'client_id' => $c]);
     Fx::transcript($untitled, PRIVATE_DOORS_PLANT.' the website is five thousand riyals');
@@ -527,7 +528,7 @@ it('sends the writing model none of it: notes, brief, fixes, every Ask, Get read
     expectRuleNowhere($shown);
     expectFactsNotShownYet($shown);
     // A photo, a PDF or a screen goes out alone, with no word of the project beside it.
-    expectLookedInto($shown, array_filter(array_keys(PrivateDoorsWire::$sent), fn (string $door): bool => preg_match('/::(pdfText|imageText|describe) /', $door) === 0));
+    expectLookedInto($shown, array_filter(array_keys(PrivateDoorsWire::$sent), fn (string $door): bool => preg_match('/::(pdfText|photoText|imageText|describe) /', $door) === 0));
     expectLookedInto($shown, ['AnthropicModels::stream 0']);
 });
 

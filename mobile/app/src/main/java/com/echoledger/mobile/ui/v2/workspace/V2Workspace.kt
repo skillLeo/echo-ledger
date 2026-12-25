@@ -56,6 +56,7 @@ import com.echoledger.mobile.data.LibraryItem
 import com.echoledger.mobile.data.MemoryItemDto
 import com.echoledger.mobile.data.ProjectScreenDto
 import com.echoledger.mobile.data.WorkspaceDto
+import com.echoledger.mobile.ui.ClientFiles
 import com.echoledger.mobile.ui.MainViewModel
 import com.echoledger.mobile.ui.PlaceNames
 import com.echoledger.mobile.ui.ProjectMenuDialogs
@@ -779,7 +780,7 @@ private fun FilesTab(vm: MainViewModel, project: ClientDto, w: WorkspaceDto, onC
             horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)
         ) {
             EchoButton(stringResource(R.string.v2_ws_add_files), {
-                pick.launch(arrayOf("application/pdf", DOCX, "text/plain", "text/markdown"))
+                pick.launch(ClientFiles.TYPES.toTypedArray())
             }, loading = busy, loadingText = stringResource(R.string.v2_ws_adding))
             EchoButton(stringResource(R.string.v2_ws_paste), { pasting = true }, kind = EchoButtonKind.Secondary)
         }
@@ -843,8 +844,6 @@ private fun FilesTab(vm: MainViewModel, project: ClientDto, w: WorkspaceDto, onC
         )
     }
 }
-
-private const val DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 
 /** Paste instructions: a name (Instructions to start with) and the text; Save instructions or Cancel. */
 @Composable
