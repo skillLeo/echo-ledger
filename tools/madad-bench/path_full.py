@@ -14,8 +14,9 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from common import key_facts
+from common import CALL_NAMES, key_facts
 import listen_again
+from names import arabic_letters, sounds
 from key_facts import Fact, read, same, sounds_like_another, wrong_script
 from ears import Wanted
 from lineup import change, like, only_the_line, pair_up, value_at, word_at
@@ -140,6 +141,8 @@ class Line:
                "shown": {"text": text, "from": self.origin, **({"corrected": True} if self.corrected else {})}, "facts": facts}
         if self.second:
             rec["ear2"] = self.second
+        if CALL_NAMES:
+            rec["as heard"] = self.heard                 # what each ear wrote before the list of names was asked. Not in the contract, only for the count
         return rec
 
 
@@ -153,6 +156,18 @@ def silence_counts() -> bool:
     """Do the rules know an ear 2 that listened and heard nothing? Then the line waits as a whole, because an engine can invent a sentence. Older
     rules take it for an ear that did not answer."""
     return settle("we will come on Monday", "", "en", {}).word is not None
+
+
+def named(text: str, lang: str) -> str:
+    """The names of the call as its list writes them, where the sound is the same. The list never decides what was said."""
+    return CALL_NAMES.write(text, lang) if CALL_NAMES and text else text
+
+
+def same_name(a: str, b: str, lang: str) -> bool:
+    """Two spellings of one name, as the shared rules see it: Arabic letters must be the same, all others must have the same sounds."""
+    if key_facts.fold(a, lang) == key_facts.fold(b, lang):
+        return True
+    return bool(sounds(a)) and sounds(a) == sounds(b) and not (arabic_letters(a) and arabic_letters(b))
 
 
 class Path:
@@ -218,7 +233,8 @@ class Path:
         if wanted:
             raise wanted
         got = both[0]
-        line.first = line.base = got.get("text", "").strip()
+        line.heard = [got.get("text", "").strip(), None]
+        line.first = line.base = named(line.heard[0], line.item["lang"])
         if not key_facts.tokens(line.first, line.item["lang"]):
             self.count["no words from ear 1"] += 1       # no line, so nothing to check: these facts are missing
             return
@@ -248,6 +264,9 @@ class Path:
             return
         ear = self.row[k]
         got = got or self.hear(ear, line)
+        if k == 0 and "error" not in got:
+            line.heard[1] = got["text"]
+        got = {**got, "text": named(got.get("text", ""), line.item["lang"])}
         good = "error" not in got and (got["text"].strip() != "" or silence_counts()) and not wrong_script(got["text"], line.item["lang"])
         line.waiting += 1
         self.at(self.now + int(got["ms"]), line, lambda: self.answered(line, ear, k, got["text"] if good else None))
@@ -279,7 +298,7 @@ class Path:
 
     def settle(self, line: Line, text: str | None, name: str | None) -> None:
         lang = line.item["lang"]
-        s = settle(line.first, text, lang, line.sure)
+        s = settle(line.first, text, lang, line.sure, **({"names": CALL_NAMES} if CALL_NAMES else {}))
         line.settled = True
         silent = text is not None and not key_facts.tokens(text, lang)
         if text is not None:
@@ -474,6 +493,7 @@ class Path:
         longer = step["clip"] == "longer"
         begin = max(self.now, line.item["end_ms"] + EDGE_MS + LONGER_MS) if longer else self.now     # the longer clip must have been spoken first
         got = self.hear(ear, line, longer)
+        got = {**got, "text": named(got.get("text", ""), line.item["lang"])}
         words = "error" not in got and got["text"].strip() != "" and not wrong_script(got["text"], line.item["lang"])
         ok = words or "error" not in got and got["text"].strip() == "" and p.kind == "word" and p.readings[1].text == ""       # it heard nothing either
         vote = self.vote(line, p, got["text"], longer) if words else None
@@ -484,6 +504,16 @@ class Path:
         lang = line.item["lang"]
         if longer:
             text = only_the_line(text, [r.line for r in p.readings], lang)
+        if p.kind == "name":
+            _, known = next((k, r) for k, r in enumerate(p.readings) if r.fact is not None)
+            words = word_at(known.line, known.fact.start, known.fact.end, text, lang)
+            for k, r in enumerate(p.readings):
+                if r.text and same_name(words, r.text, lang):
+                    return k
+            if not words:
+                return None
+            p.readings.append(Reading(Fact("name", words, text=words, start=(at := max(0, text.find(words))), end=at + len(words)), words, text))
+            return len(p.readings) - 1
         if p.kind == "word":
             words = word_at(line.base, *p.place, text, lang)
             for k, r in enumerate(p.readings):

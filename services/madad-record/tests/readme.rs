@@ -17,5 +17,5 @@ fn every_example_can_be_read_and_comes_back_the_same() {
         assert_eq!(back.unwrap(), value, "nothing is lost on the way");
         seen += 1;
     }
-    assert_eq!(seen, 14);
+    assert_eq!(seen, 17);
 }

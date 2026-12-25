@@ -968,6 +968,7 @@ name = "madad-record"
 version = "0.1.0"
 dependencies = [
  "madad-core",
+ "madad-translate",
  "serde",
  "serde_json",
 ]
@@ -987,6 +988,14 @@ version = "0.1.0"
 dependencies = [
  "unsafe-libopus",
  "zeroize",
+]
+
+[[package]]
+name = "madad-translate"
+version = "0.1.0"
+dependencies = [
+ "madad-core",
+ "serde_json",
 ]
 
 [[package]]

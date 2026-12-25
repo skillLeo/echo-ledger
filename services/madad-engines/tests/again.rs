@@ -427,7 +427,12 @@ fn case_of(case: &J, mut after: impl FnMut(&str, i64) -> i64) -> (Bench, Place) 
     place.sounds_alike = case["sounds_alike"].as_bool().unwrap();
     place.quiet = case["not_sure"].as_bool().unwrap();
     let mut bench = Bench { show_words: case["show_words"].as_bool().unwrap(), ..Bench::new() };
-    for (engine, list) in case["answers"].as_object().unwrap() {
+    // The judge last, and so whoever takes its place: the bench asks its engines in the order they are put in, and an object
+    // of the table has no order of its own.
+    let answers = case["answers"].as_object().unwrap();
+    let mut in_order: Vec<(&String, &J)> = answers.iter().collect();
+    in_order.sort_by_key(|(engine, _)| *engine == "judge");
+    for (engine, list) in in_order {
         let mut says = Vec::new();
         for answer in list.as_array().unwrap() {
             let worked = answer[2].as_bool().unwrap();
@@ -664,8 +669,11 @@ fn a_thousand_random_runs_never_give_one_confident_number_from_one_engine() {
 #[test]
 #[ignore = "long: for the night, with cargo test -- --ignored ten_thousand"]
 fn ten_thousand_random_runs_never_give_one_confident_number_from_one_engine() {
+    // The night's number, so that each night is another one and can be repeated: MADAD_SEED=<number> cargo test …
+    let night: u64 = std::env::var("MADAD_SEED").map_or(0, |seed| seed.trim().parse().expect("MADAD_SEED is a whole number"));
+    println!("MADAD_SEED={night}");
     std::thread::scope(|threads| {
-        for seed in 1..=5 {
+        for seed in (1..=5).map(|part| night.wrapping_mul(5).wrapping_add(part)) {
             threads.spawn(move || random_runs(seed, 2_000));
         }
     });
@@ -781,7 +789,7 @@ fn random_runs(seed: u64, runs: usize) {
             })
             .await
         });
-        let id = format!("run {run}: {place:?} {script:?} judge {judge_time} {judged:?} stop {stop_at:?}\n{done:?}");
+        let id = format!("seed {seed}, run {run}: {place:?} {script:?} judge {judge_time} {judged:?} stop {stop_at:?}\n{done:?}");
         *ends.entry(format!("{}{}", state_name(done.news.state), done.news.why.map_or(String::new(), |why| format!(" ({why:?})")))).or_default() += 1;
 
         // Never longer than 6 seconds, and nothing is told after the end.
@@ -1101,9 +1109,12 @@ fn a_yes_and_a_no_in_one_answer_are_no_vote() {
         (&short, "yes okay", Some("yes")),
         (&short, "nope", Some("no")),
         (&short, "no problem", Some("yes")),
+        (&short, "No problem, that works.", Some("yes")),
         (&short, "yes, no problem", Some("yes")),
-        (&short, "no, no problem", None),
-        (&long, "no problem we can", Some("yes")),
+        (&short, "why not", Some("yes")),
+        (&short, "no worries", None),
+        (&short, "no worries, yes", Some("yes")),
+        (&short, "No, problem is the price", Some("no")),
         (&short, "no no yes", None),
         (&short, "yes. no.", None),
         (&short, "no, wait, yes", None),
@@ -1112,12 +1123,21 @@ fn a_yes_and_a_no_in_one_answer_are_no_vote() {
         (&long, "yeah we can", Some("yes")),
         (&long, "no we can't", Some("no")),
         (&long, "yes we can no we can't", None),
+        (&long, "no problem we can", Some("yes")),
+        (&long, "no worries we can", None),
         (&arabic, "نعم", Some("نعم")),
         (&arabic, "ايوه", Some("نعم")),
         (&arabic, "ما في مشكلة", Some("نعم")),
+        (&arabic, "لا مشكلة", Some("نعم")),
+        (&arabic, "ليش لا", Some("نعم")),
+        (&arabic, "ما في مانع", None),
+        (&arabic, "لا مانع", None),
+        (&arabic, "لا", Some("لا")),
         (&arabic, "لا نعم", None),
         (&urdu, "جی ہاں", Some("ہاں")),
         (&urdu, "کوئی مسئلہ نہیں", Some("ہاں")),
+        (&urdu, "کیوں نہیں", Some("ہاں")),
+        (&urdu, "کوئی بات نہیں", None),
         (&urdu, "نہیں", Some("نہیں")),
         (&urdu, "نہیں ہاں", None),
     ] {
@@ -1129,7 +1149,10 @@ fn a_yes_and_a_no_in_one_answer_are_no_vote() {
     assert!(wrong.is_empty(), "{wrong:#?}");
     // As the two ears are compared today: a "no" on one side, nothing on the other.
     let place = self::place("en", "yes", "no");
-    assert_eq!((vote(&place, "yes. no."), vote(&place, "no problem"), vote(&place, "no").as_deref()), (None, None, Some("no")));
+    for heard in ["yes. no.", "no problem", "why not", "no worries"] {
+        assert_eq!(vote(&place, heard), None, "{heard}");
+    }
+    assert_eq!(vote(&place, "no").as_deref(), Some("no"));
 }
 
 #[test]

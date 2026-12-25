@@ -661,7 +661,7 @@ impl Call {
             return;
         }
         while self.wire.is_some()
-            && let Some(say) = self.checks.to_say()
+            && let Some(say) = self.checks.next_to_say()
         {
             let away;
             let (of, data) = match say {

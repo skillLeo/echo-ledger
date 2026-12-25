@@ -51,6 +51,7 @@ What happens in `all-wrong`, in this order. `trouble.mjs` is its script; read it
 | Our user looked away and asks what was said | three points, each with its line; then a late ear doubts one of these lines, and the points go first |
 | The file of the wrong person was open | the card, the sentence, the answers from that file and the deal go, then another file is read |
 | A pause while a line is still being finished | its last messages come while the recording stands still (`wait_ms`) |
+| Nobody can write a sentence for a while | `sentences` is `off`: a window sends no question then, and its button says why |
 | One microphone hears everybody | lines of `both`: a price and a "yes" that nobody may use |
 | The read back is stopped | its points are only proposed again, and nothing is agreed |
 | "Yes, but", and the echo of a "yes" | neither is a yes; then a real one makes the deal |

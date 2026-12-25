@@ -2,7 +2,7 @@
   "country": "AE",
   "name": {"en": "United Arab Emirates", "ar": "الإمارات", "ur": "متحدہ عرب امارات"},
   "years": [2027, 2028],
-  "weekend": [{"days": ["sat", "sun"], "half": ["fri"], "by_law": [], "sources": ["ae-hours"]}, {"where": ["Sharjah"], "days": ["fri", "sat", "sun"], "by_law": [], "sources": ["ae-hours"]}],
+  "weekend": [{"days": ["sat", "sun"], "half": ["fri"], "by_law": [], "sources": ["cldr-weekend", "ae-hours"]}, {"where": ["Sharjah"], "days": ["fri", "sat", "sun"], "by_law": [], "sources": ["ae-hours"]}],
   "moved": {"given_back": "no", "says": "a holiday on a weekend is not moved; the Cabinet may move a holiday by a decision", "sources": ["ae-holidays"]},
   "days": {
     "new_year": {"en": "New Year's Day", "ar": "رأس السنة الميلادية", "ur": "نیا سال"},

@@ -3,7 +3,7 @@
 //! [`Kit`] is what all calls of a relay share: the way to the model with its key and switches, and the way to the packs.
 //! [`CallChecks`] belongs to one call and lives in its task ([`crate::hearing`]). The call tells it everything: each message
 //! of the app, whose file is open, what its ticket allows, the pack and the answers of the model. What our user should see
-//! comes out of [`CallChecks::to_say`], one after the other.
+//! comes out of [`CallChecks::next_to_say`], one after the other.
 //!
 //! **Whose file.** `call.state` names the person our user picked. The checks get the file that is open instead: the one a
 //! ticket allows too. When it becomes another one, they are told "no file" first and then the new one, before anything else
@@ -519,7 +519,7 @@ impl CallChecks {
     }
 
     /// The next thing to say. A card of another file than the open one is never said.
-    pub fn to_say(&mut self) -> Option<Say<'_>> {
+    pub fn next_to_say(&mut self) -> Option<Say<'_>> {
         loop {
             match self.say.pop_front()? {
                 Word::Gone(id, reason) => return Some(Say::Gone { id, reason }),
@@ -701,15 +701,15 @@ mod tests {
         };
         let mut checks = with_james();
         they_say(&mut checks, 1, 7_000);
-        assert!(matches!(checks.to_say(), Some(Say::Card(_))));
-        assert!(checks.to_say().is_none());
+        assert!(matches!(checks.next_to_say(), Some(Say::Card(_))));
+        assert!(checks.next_to_say().is_none());
         checks.deal(&deal("p_sara"));
-        assert!(checks.to_say().is_none(), "the deal of another file");
+        assert!(checks.next_to_say().is_none(), "the deal of another file");
         checks.deal(&deal("p_james"));
-        assert!(matches!(checks.to_say(), Some(Say::Gone { reason: Reason::Answered, .. })));
+        assert!(matches!(checks.next_to_say(), Some(Say::Gone { reason: Reason::Answered, .. })));
         // From now on 7,000 is right.
         they_say(&mut checks, 2, 7_000);
-        assert!(checks.to_say().is_none());
+        assert!(checks.next_to_say().is_none());
     }
 
     /// The checks of a call whose sentences have these limits, a way to ask for one, and a sentence of about a cent.

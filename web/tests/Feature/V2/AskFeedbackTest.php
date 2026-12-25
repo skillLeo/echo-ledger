@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+use App\Enums\TranscriptKind;
+use App\Enums\TranscriptStatus;
 use App\Filament\Pages\Ask;
 use App\Models\AiFeedback;
 use App\Models\Client;
@@ -13,6 +15,7 @@ use Filament\Facades\Filament;
 use Illuminate\Support\Facades\RateLimiter;
 use Livewire\Features\SupportLockedProperties\CannotUpdateLockedPropertyException;
 use Tests\Feature\Admin\Support\AdminTestHelpers;
+use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 
 uses(AdminTestHelpers::class);
 
@@ -31,6 +34,10 @@ beforeEach(function () {
     app(CredentialVault::class)->put('anthropic', 'api_key', 'sk-ant-test-1234567890');
     fakeClientAi();
     $this->project = Client::factory()->create(['user_id' => $this->person->id, 'name' => 'Acme']);
+    // The call the answer is about: an answer with a date that nobody said would carry "(verify)".
+    $call = Fx::session($this->person, null, ['title' => 'Kick-off', 'status' => 'completed', 'client_id' => $this->project->id]);
+    $call->transcripts()->create(['kind' => TranscriptKind::Final, 'provider' => 'groq', 'status' => TranscriptStatus::Completed, 'language' => 'en', 'text' => 'We launch on November 15',
+        'segments' => [['channel' => 1, 'speaker' => 'Me', 'start_ms' => 0, 'end_ms' => 1000, 'text' => 'We launch on November 15']], 'completed_at' => now()]);
 });
 
 function answered(): mixed

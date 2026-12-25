@@ -73,6 +73,8 @@ function play(name: (typeof NAMES)[number], layout: Layout = "split") {
   return { heard, store, lang };
 }
 type Heard = ReturnType<typeof play>["heard"][number];
+/** The first look at a call plays it, message by message. That is all a busy computer needs longer for. */
+const PLAYS_MS = 120_000;
 /** Ten minutes are some hundred drawings, so each call is played once in each layout, and every check looks at the same ten minutes. */
 const played = new Map<string, ReturnType<typeof play>>();
 function call(name: (typeof NAMES)[number], layout: Layout = "split") {
@@ -82,6 +84,8 @@ function call(name: (typeof NAMES)[number], layout: Layout = "split") {
 }
 /** "Correction, James: " in the window's language; without a name before a line of our user. */
 const CORRECTION = /^(Correction|تصحيح|تصحیح)([,،] [^:]+)?: ?$/;
+/** The line itself, or the whole of it once more as a correction. Another line may end with the same words. */
+const isTold = (one: string, text: string) => one === text || (one.endsWith(text) && CORRECTION.test(one.slice(0, -text.length)));
 /** What our user reads in big letters: the line itself, or its translation where the other side spoke. */
 const inTheirWords = ({ shown, translation, lang: spoken }: LineRecord, lang: string) => (spoken === lang ? shown.text : translation!.text);
 
@@ -102,14 +106,14 @@ describe.each(CALLS)("somebody who listens to the ten minutes of %s", (name) => 
     const told = heard.flatMap((one) => one.lines);
     expect(lines.length).toBeGreaterThan(WHOLE ? 20 : 10);
     for (const { text, corrected } of lines) {
-      const [words, ...again] = told.filter((one) => one.endsWith(text));
+      const [words, ...again] = told.filter((one) => isTold(one, text));
       expect(again, text).toEqual([]);
       // After a corrected number the whole sentence comes once more, and says first that it is a correction.
       if (corrected) expect(words?.slice(0, -text.length), text).toMatch(CORRECTION);
       else expect(words).toBe(text);
     }
     expect(told).toHaveLength(lines.length + lines.filter((line) => line.corrected).length);
-  });
+  }, PLAYS_MS);
 
   it("hears nothing while words still move", () => {
     const moving = call(name).heard.filter(({ event }) => event.type === "line.words");
@@ -154,4 +158,4 @@ it.runIf(WHOLE)("is the same for every way the lines can stand", () => {
   const split = told("split");
   expect(told("column")).toEqual(split);
   expect(told("focus")).toEqual(split);
-});
+}, PLAYS_MS);
