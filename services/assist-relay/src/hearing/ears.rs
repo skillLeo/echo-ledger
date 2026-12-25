@@ -18,7 +18,8 @@ use madad_record::input::{HeardWord, Name};
 use madad_record::output::SecondEar;
 use madad_record::record;
 use madad_sound::{Clip, Side};
-use serde_json::{Value, json};
+use serde_json::json;
+use serde_json::value::RawValue;
 use tokio::time::{Instant, sleep};
 
 use super::calls::Calls;
@@ -55,8 +56,8 @@ pub struct Ask {
     /// The words of the live engine, and each of them with its place.
     pub text: String,
     pub words: Vec<Word>,
-    /// The facts in them with their ids, as the app wrote them (docs/MADAD_CONTRACT.md, "Facts").
-    pub facts: Vec<Value>,
+    /// The facts in them with their ids, each as the app wrote it (docs/MADAD_CONTRACT.md, "Facts"), at most 32.
+    pub facts: Vec<Box<RawValue>>,
     /// The names of the call: an engine listens for them, and a line's words are compared with them.
     pub names: Arc<Names>,
     pub clip: Clip,
@@ -162,8 +163,10 @@ impl Ears for SecondEars {
         // From here on there is one copy of the sound, the engines' own.
         drop(clip);
         // A fact this relay cannot read is one it cannot answer for: the line then stays with one ear.
-        let facts: Result<Vec<record::Fact>, _> =
-            facts.into_iter().map(serde_json::from_value).collect();
+        let facts: Result<Vec<record::Fact>, _> = facts
+            .iter()
+            .map(|fact| serde_json::from_str(fact.get()))
+            .collect();
         let row = self.0.row();
         let Some(facts) = facts.ok().filter(|_| row.anybody(&question)) else {
             return Box::pin(stream::once(ready(no_ear())));
@@ -227,7 +230,7 @@ fn heard_word(word: Word) -> HeardWord {
 impl Calls {
     /// Asks the server for the companies' keys, now and every minute, for as long as calls are switched on. While they are
     /// off, no key is kept.
-    pub fn fetch_engine_keys(self: &Arc<Self>, server: InternalApi) {
+    pub fn fetch_engine_keys(self: &Arc<Self>, server: Arc<InternalApi>) {
         let calls = Arc::clone(self);
         tokio::spawn(async move {
             let mut known = Instant::now();
