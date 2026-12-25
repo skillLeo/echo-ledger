@@ -54,6 +54,7 @@
 .mdc-quote { font-size: var(--el-desktop-text-secondary-size); font-weight: 500; line-height: var(--el-desktop-text-secondary-line); }
 .mdc-quote[data-face="ur"] { line-height: calc(var(--el-desktop-text-secondary-size) * 1.75); }
 .mdc-more { flex: none; }
+.mdc-proof:nth-child(n + 3) { display: none; }
 
 .mdc-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--el-space-4); }
 .mdc-week > li { min-inline-size: 0; }
@@ -95,4 +96,6 @@ button.mdc-day:focus-visible { outline: var(--el-focus-width) solid var(--el-rol
   .mdc-pair { flex-direction: row; justify-content: flex-start; gap: var(--el-space-24); max-inline-size: none; padding-inline-end: 0 !important; border-inline-end: 0; }
   .mdc-side { min-inline-size: 0; }
   .mdc-week { gap: var(--el-space-2); }
+  .mdc-proof:nth-child(n + 3) { display: flex; }
+  .mdc-more { display: none; }
 }

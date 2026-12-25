@@ -1401,32 +1401,6 @@
       "ur": "کہا گیا",
       "note": "New text, not in the design"
     },
-    "proof.thisCall": {
-      "en": "This call · minute {minute}",
-      "ar": "هذه المكالمة · الدقيقة {minute}",
-      "ur": "یہی کال · منٹ {minute}"
-    },
-    "proof.call": {
-      "en": "Call",
-      "ar": "مكالمة",
-      "ur": "کال"
-    },
-    "proof.voiceNote": {
-      "en": "Voice note",
-      "ar": "رسالة صوتية",
-      "ur": "وائس نوٹ",
-      "note": "New text, not in the design"
-    },
-    "proof.minute": {
-      "en": "minute {minute}",
-      "ar": "الدقيقة {minute}",
-      "ur": "منٹ {minute}"
-    },
-    "proof.page": {
-      "en": "page {page}",
-      "ar": "صفحة {page}",
-      "ur": "صفحہ {page}"
-    },
     "proof.rule": {
       "en": "Your rule",
       "ar": "تعليمتك",

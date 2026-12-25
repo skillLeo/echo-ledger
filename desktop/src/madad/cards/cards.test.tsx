@@ -141,11 +141,11 @@ describe("a card on the screen", () => {
     expect(screen.getByRole("button")).toHaveTextContent("Hear 1");
   });
 
-  it("says how many proofs it leaves out", () => {
+  it("says how many more proofs there are than fit, and has them all for where it may grow", () => {
     const [a, b] = card("9-both-yes").proof!;
     render(<CheckCardView card={{ ...card("9-both-yes"), proof: [a, b, a, b] }} lang="en" />);
-    expect(screen.getAllByRole("listitem")).toHaveLength(2);
-    expect(screen.getByText("+2")).toBeVisible();
+    expect(screen.getAllByRole("listitem")).toHaveLength(4);
+    expect(screen.getByText("+2").closest("li")).toBe(screen.getAllByRole("listitem")[1]);
   });
 
   it("shows the seven days, which are off and which one is better", () => {
