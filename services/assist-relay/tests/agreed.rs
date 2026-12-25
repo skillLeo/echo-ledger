@@ -299,6 +299,88 @@ async fn what_is_taken_back_is_told_also_when_another_file_follows() {
     assert!(said.as_str() < over.as_str(), "{said} {over}");
 }
 
+/// The deal is saved, and only then our user sees that the wrong person is open.
+async fn saved_at_the_first() -> (Relay, Arc<Server>, App) {
+    let (relay, server) = world().await;
+    let mut app = agree(&relay).await;
+    later(&mut app, 10_000).await;
+    has_saved(&server, 1).await;
+    (relay, server, app)
+}
+
+/// The server hears once that nothing is agreed at the first person any more, and nothing after it.
+async fn is_taken_back_at_the_first(server: &Server, app: &mut App) {
+    app.pass(200).await;
+    let taken_back = has_saved(server, 2).await.remove(1);
+    assert_eq!(
+        (&taken_back["items"], &taken_back["file_v"]),
+        (&json!([]), &json!(1))
+    );
+    let (said, over) = (&server.saved()[0]["agreed_at"], &taken_back["agreed_at"]);
+    assert!(said.as_str() < over.as_str(), "{said} {over}");
+    assert_ne!(state(app), "agreed");
+    later(app, 60_000).await;
+    assert_eq!(server.saved().len(), 2);
+}
+
+/// Else it would stay agreed in the file of somebody who never said it, and the next call with them is compared with that.
+#[tokio::test]
+async fn a_saved_deal_is_taken_back_when_somebody_else_is_picked() {
+    let (_relay, server, mut app) = saved_at_the_first().await;
+    app.command("file.pick", json!({"file_id": "p_2"})).await;
+    app.renew(&with_file(2, "p_2", 2)).await;
+    is_taken_back_at_the_first(&server, &mut app).await;
+}
+
+#[tokio::test]
+async fn it_is_taken_back_too_when_the_new_ticket_comes_before_the_word_of_the_app() {
+    let (_relay, server, mut app) = saved_at_the_first().await;
+    app.renew(&with_file(2, "p_2", 2)).await;
+    app.pass(100).await;
+    app.command("file.pick", json!({"file_id": "p_2"})).await;
+    is_taken_back_at_the_first(&server, &mut app).await;
+}
+
+#[tokio::test]
+async fn it_is_taken_back_too_when_nobody_is_picked() {
+    let (_relay, server, mut app) = saved_at_the_first().await;
+    app.command("file.pick", json!({"file_id": null})).await;
+    is_taken_back_at_the_first(&server, &mut app).await;
+}
+
+/// It was never saved, so there is nothing to take back.
+#[tokio::test]
+async fn a_deal_that_still_waits_is_not_told_when_somebody_else_is_picked() {
+    let (relay, server) = world().await;
+    let mut app = agree(&relay).await;
+    app.command("file.pick", json!({"file_id": "p_2"})).await;
+    app.renew(&with_file(2, "p_2", 2)).await;
+    later(&mut app, 60_000).await;
+    assert_eq!(server.tries.load(Ordering::SeqCst), 0);
+}
+
+/// The server took the file away, or the last message of the call leaves it out: nobody was picked, and a deal that both said yes
+/// to stays.
+#[tokio::test]
+async fn what_is_saved_stays_when_nobody_picked_somebody_else() {
+    let (relay, server, mut app) = saved_at_the_first().await;
+    relay.calls.take_file(CALL, 1);
+    app.pass(200).await;
+    app.renew(&with_file(2, "p_1", 1)).await;
+    later(&mut app, 30_000).await;
+    assert_eq!(server.saved().len(), 1);
+
+    let (_relay, server, mut app) = saved_at_the_first().await;
+    let mut over = newest(&app, "call.state").expect("a state").clone();
+    over["state"] = json!("ended");
+    over.as_object_mut().unwrap().remove("file_id");
+    let over =
+        json!({"type": "call.state", "call": app.record, "at_ms": app.at_ms(), "data": over});
+    app.send(&over).await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert_eq!(server.saved().len(), 1);
+}
+
 /// The right is taken away while the yes still waits, or while the server cannot take it: then it does not leave any more.
 #[tokio::test]
 async fn an_agreement_that_waits_does_not_outlive_the_right() {

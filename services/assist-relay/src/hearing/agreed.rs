@@ -272,6 +272,24 @@ impl CallAgreed {
         }
     }
 
+    /// Our user says that this is a call with somebody else, or with nobody they know. So nothing was agreed with the person
+    /// before, and what is saved there already is taken back. It is told before [`Self::file`], and only then: a file that the
+    /// server takes away says nothing about whose call it is.
+    pub fn another_is_picked(&mut self) {
+        let of_old = self.file.as_ref().map(|(_, number)| *number);
+        let Some(file_v) = of_old.filter(|_| !self.wanted[0].is_empty()) else {
+            return;
+        };
+        // What still waits is not with the server: then it is told nothing.
+        let nothing = Agreement {
+            file_v,
+            langs: self.langs(),
+            at: self.time(),
+            items: Vec::new(),
+        };
+        self.tell_saver(Order::Now(nothing));
+    }
+
     /// Every step of [`super::file::CallFile::steps`]: whose file is open now, and the number of that choice.
     pub fn file(&mut self, file: Option<(&str, u64)>) {
         if self.file.is_some() {
