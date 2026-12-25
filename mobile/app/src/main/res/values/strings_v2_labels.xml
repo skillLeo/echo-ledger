@@ -7,6 +7,21 @@
     <string name="v2_lb_code">Colour code (#rrggbb)</string>
     <string name="v2_lb_icon">Icon</string>
     <string name="v2_lb_no_icon">No icon</string>
+    <string name="v2_lb_search_icons">Search icons</string>
+    <string name="v2_lb_icon_matches">Matches</string>
+    <string name="v2_lb_no_icon_match">No icon matches</string>
+    <!-- The shared icon list's groups (tokens/icons/labels.json), as the computer names them. -->
+    <string name="v2_lb_ig_status">Status</string>
+    <string name="v2_lb_ig_work">Work</string>
+    <string name="v2_lb_ig_people">People</string>
+    <string name="v2_lb_ig_calls">Calls &amp; chat</string>
+    <string name="v2_lb_ig_money">Money</string>
+    <string name="v2_lb_ig_time">Time</string>
+    <string name="v2_lb_ig_places">Places</string>
+    <string name="v2_lb_ig_files">Files</string>
+    <string name="v2_lb_ig_tech">Tech</string>
+    <string name="v2_lb_ig_health">Health</string>
+    <string name="v2_lb_ig_symbols">Symbols</string>
     <string name="v2_lb_too_long">A label name can have at most 30 letters.</string>
     <string name="v2_lb_c_yellow">Yellow</string>
     <string name="v2_lb_c_lime">Lime</string>
