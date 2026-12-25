@@ -12,13 +12,13 @@
 // screen reader's text once for each language; the keyboard in the widest and the narrowest window. Its own proof: madadEveryScreen.test.mjs.
 import { build, preview } from "vite";
 import { chromium, webkit } from "playwright";
-import { existsSync } from "node:fs";
+import { existsSync, rmSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { endServed, NARROWEST, PAGES, SIZES, standIns, ZOOMS } from "./madad-every-screen/looks.mjs";
-import { measureColours, measureKeys, measureLooks, measurePlaces, measureRules, prepare, settle } from "./madad-every-screen/measure.mjs";
+import { fit, measureColours, measureKeys, measureLooks, measurePlaces, measureRules, prepare, settle } from "./madad-every-screen/measure.mjs";
 import { book, Findings, write } from "./madad-every-screen/report.mjs";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -47,6 +47,8 @@ if (!pages.every((name) => existsSync(join(built, `scripts/screens/${name}.html`
   root: desktop, base: "./", mode: "development", logLevel: "error",
   build: { outDir: built, emptyOutDir: true, minify: false, target: "es2022", reportCompressedSize: false, rollupOptions: { input: Object.fromEntries(pages.map((name) => [name, join(screens, `${name}.html`)])) } },
 });
+// Stopped in the middle, it leaves no built pages behind.
+if (!kept) for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => { rmSync(built, { recursive: true, force: true }); process.exit(130); });
 const server = await preview({ root: desktop, base: "/", logLevel: "error", build: { outDir: built }, preview: { port: 5261, strictPort: false } });
 const base = server.resolvedUrls.local[0];
 
@@ -57,20 +59,22 @@ let looks = 0;
 let pictures = 0;
 const started = performance.now();
 
-/** Each finding is kept once; its picture is cut out of the window while it stands there. */
+/** Each finding is kept once; its picture is cut out of the page while it stands there. */
 async function keep(page, name, look, all, seenIn) {
   for (const finding of all) {
     if (notOurs[name].has(finding.who)) continue;
     const one = findings.add(name, look, finding, seenIn);
     if (!one || !one.at) continue;
-    const view = page.viewportSize();
+    const view = await page.evaluate(() => ({ width: Math.max(innerWidth, document.scrollingElement.scrollWidth), height: Math.max(innerHeight, document.scrollingElement.scrollHeight) }));
     const [x, y, w, h] = one.at;
+    // Wholly outside the page there is nothing to show.
+    if (x >= view.width || y >= view.height || x + w <= 0 || y + h <= 0) continue;
     // With what stands around it, or nobody finds the place again.
     const left = Math.max(0, Math.min(x - 72, view.width - 240));
     const top = Math.max(0, Math.min(y - 56, view.height - 140));
     const clip = { x: left, y: top, width: Math.max(240, Math.min(w + 144, 720, view.width - left)), height: Math.max(140, Math.min(h + 112, 320, view.height - top)) };
     one.picture = `${String(++pictures).padStart(3, "0")}.png`;
-    await page.screenshot({ path: join(out, one.picture), clip }).catch(() => { one.picture = undefined; });
+    await page.screenshot({ path: join(out, one.picture), clip, fullPage: true }).catch(() => { one.picture = undefined; });
   }
 }
 
@@ -85,6 +89,7 @@ async function measure(browser, engine, name, look, lang, theme) {
   const colours = theme !== themes[0];
   let page;
   let errors = [];
+  const unanswered = new Set();
   const open = async (size) => {
     await page?.close();
     page = await browser.newPage({ viewport: { width: size.width, height: size.height }, colorScheme: theme, reducedMotion: "reduce", deviceScaleFactor: draw ? 2 : 1 });
@@ -95,10 +100,15 @@ async function measure(browser, engine, name, look, lang, theme) {
     await page.goto(`${base}scripts/screens/${name}.html?${query}`);
     await page.waitForSelector(spec.ready ?? "#root > *", { timeout: 30_000 });
     await prepare(page);
-    for (const what of look.open ?? []) await page.locator(what).first().click({ timeout: 1500 }).catch(() => {});
+    for (const what of look.open ?? []) await page.locator(what.replace(/^\?/, "")).first().click({ timeout: 1500 }).catch(() => { if (!what.startsWith("?")) unanswered.add(`could not be pressed in this look: ${what}`); });
     if (look.open) await settle(page);
   };
   const tell = (all, size, zoom = 1) => keep(page, name, look.name, all, `${lang} ${size.name}${zoom > 1 ? ` at ${zoom * 100}%` : ""} ${theme}${engine === "webkit" ? " Mac" : ""}`);
+  const tellColours = async (size) => {
+    const { found: pale, unmeasured } = await measureColours(page);
+    await tell(pale, size);
+    for (const text of unmeasured) findings.leftOut(name, text);
+  };
   try {
     if (draw) {
       for (const size of new Set([widest, narrowest])) {
@@ -115,15 +125,13 @@ async function measure(browser, engine, name, look, lang, theme) {
       if (size === widest || look.open) await open(size);
       if (colours) {
         if (size !== widest && size !== narrowest) continue;
-        await page.setViewportSize({ width: size.width, height: size.height });
-        await settle(page);
-        await tell(await measureColours(page), size);
+        await fit(page, { width: size.width, height: size.height, whole });
+        await tellColours(size);
         looks++;
         continue;
       }
       for (const zoom of quick ? [1] : engine === "webkit" ? (size === sizes[Math.min(1, sizes.length - 1)] ? [1, 2] : [1]) : ZOOMS) {
-        await page.setViewportSize({ width: Math.max(NARROWEST, Math.round(size.width / zoom)), height: Math.round(size.height / zoom) });
-        await settle(page);
+        await fit(page, { width: Math.max(NARROWEST, Math.round(size.width / zoom)), height: Math.round(size.height / zoom), whole });
         const { found: places, shortened } = await measurePlaces(page, { whole });
         await tell(places, size, zoom);
         for (const text of shortened) findings.short(name, text);
@@ -132,19 +140,20 @@ async function measure(browser, engine, name, look, lang, theme) {
     }
     if (!colours) {
       if (sizes.length > 1 || look.open) await open(widest);
-      await page.setViewportSize({ width: widest.width, height: widest.height });
-      await settle(page);
+      await fit(page, { width: widest.width, height: widest.height, whole });
       await tell(await measureLooks(page, { lang, engine, parts: look.parts ?? spec.parts, app: spec.app }), widest);
       if (engine === "chromium") {
-        await tell(await measureColours(page), widest);
+        await tellColours(widest);
         await tell(await measureRules(page, { whole }), widest);
         if (lang !== "ar") {
+          // The keyboard moves a page that is higher than its window, so here the window has its own height again.
+          await fit(page, { width: widest.width, height: widest.height, whole: true });
           await tell(await measureKeys(page), widest);
           if (narrowest !== widest) { await open(narrowest); await tell(await measureKeys(page), narrowest); }
         }
       }
     }
-    await tell(errors.map((what) => ({ what: `an error of the page: ${what.slice(0, 200)}` })), widest);
+    await tell([...errors.map((what) => ({ what: `an error of the page: ${what.slice(0, 200)}` })), ...[...unanswered].map((what) => ({ what }))], widest);
   } catch (e) {
     await tell([{ what: `could not be measured: ${e.message.split("\n")[0]}` }], widest);
   } finally {

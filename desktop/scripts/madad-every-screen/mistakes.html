@@ -75,6 +75,11 @@
       });
       addEventListener("keydown", (e) => { if (e.key === "Escape" && mistake !== "esc") close(); });
 
+      // The page goes on below the window, as a board of many parts does; what stood under the title stands there.
+      const longPage = () => { Object.assign($("root").firstElementChild.style, { height: "auto" }); $("root").style.height = "auto"; $("price").insertAdjacentHTML("beforebegin", '<div style="height: 1200px; flex: none"></div>'); };
+      const onlySign = () => { $("back").lastChild.remove(); $("back").setAttribute("aria-label", T.back); };
+      const field = (pale) => { $("quiet").insertAdjacentHTML("afterend", `<input class="mdx-in" lang="${lang}" aria-label="${T.again}" placeholder="${T.again}" style="font: inherit; background: #1d1d21; color: #f2f2f4; border: 1px solid #7a7a84; padding: 6px"><style>.mdx-in::placeholder { color: ${pale}; opacity: 1; } .mdx-in:focus-visible { outline: 2px solid #5fd3c4; }</style>`); };
+
       const MISTAKES = {
         "play-turned": () => { $("play").firstElementChild.style.transform = "scaleX(-1)"; },
         "arrow-not-turned": () => { $("back").firstElementChild.classList.remove("turns"); },
@@ -84,6 +89,15 @@
         "price-two-lines": () => { Object.assign($("price").style, { width: "88px" }); $("price").innerHTML = "5,000 SAR"; $("price").style.fontSize = "24px"; },
         "price-turned": () => { $("price").innerHTML = $("price").innerHTML.replace("<bdi>5,000 SAR</bdi>", "<bdi>5,000</bdi> <bdi>SAR</bdi>"); },
         "number-split": () => { $("price").innerHTML = $("price").innerHTML.replace("5,000 SAR", '<span style="position: relative; inset-inline-start: 0">5,</span><b style="position: relative; left: 60px">000</b> SAR'); },
+        "number-turned": () => { $("price").innerHTML = $("price").innerHTML.replace("5,000 SAR", '<bdo dir="rtl">5,000</bdo> SAR'); },
+        "number-parts-turned": () => { $("price").innerHTML = $("price").innerHTML.replace("<bdi>5,000 SAR</bdi>", '<span style="display: inline-flex"><span>5,</span><span>000</span></span> SAR'); },
+        "price-parts-turned": () => { $("price").innerHTML = $("price").innerHTML.replace("5,000 SAR", '<span dir="rtl" style="display: inline-flex; gap: 4px"><span>5,000</span><span>SAR</span></span>'); },
+        "price-with-something-inside": () => { $("price").innerHTML = $("price").innerHTML.replace("5,000 SAR", '5,000 <span style="margin-inline-start: 40px">SAR</span><i style="position: relative; inset-inline-end: 60px">!</i>'); },
+        "unit-written-first": () => { $("price").innerHTML = $("price").innerHTML.replace("5,000 SAR", "<span>SAR</span> <span>5,000</span>"); },
+        "sign-behind-number": () => { $("price").innerHTML = $("price").innerHTML.replace("<bdi>5,000 SAR</bdi>", "<bdi>$</bdi><bdi>5,000</bdi>"); },
+        "times-turned": () => { $("price").innerHTML = $("price").innerHTML.replace("5:20", "5:20–6:00"); },
+        "name-turned": () => { $("price").innerHTML = $("price").innerHTML.replace("James Miller", '<bdo dir="rtl">James Miller</bdo>'); },
+        "name-parts-turned": () => { $("price").innerHTML = $("price").innerHTML.replace("<bdi>James Miller</bdi>", "<bdi>James</bdi> <bdi>Miller</bdi>"); },
         "sentence-turned": () => { $("quote").removeAttribute("dir"); $("quote").style.direction = "rtl"; },
         "page-not-turned": () => { document.documentElement.dir = "ltr"; },
         "urdu-in-arabic-face": () => { $("box").style.fontFamily = 'Inter, "IBM Plex Sans Arabic"'; },
@@ -94,9 +108,22 @@
         "sideways": () => { document.body.style.overflow = "auto"; $("title").style.width = "calc(100vw + 40px)"; $("title").style.flex = "none"; },
         "cut-without-dots": () => { Object.assign($("title").style, { width: "60px", overflow: "hidden", whiteSpace: "nowrap" }); },
         "lies-on": () => { $("quiet").style.marginTop = "-46px"; },
+        "lies-on-below-the-window": () => { longPage(); $("quiet").style.marginTop = "-46px"; },
+        "button-half-under-a-panel": () => { const b = $("back").getBoundingClientRect(); $("root").insertAdjacentHTML("beforeend", `<div class="mdx-cover" style="position: fixed; background: #26262b; left: ${b.x + b.width * 0.55}px; top: ${b.y - 4}px; width: ${b.width}px; height: ${b.height + 8}px"></div>`); },
+        "button-on-button": () => { Object.assign($("more").style, { position: "relative", insetInlineStart: "-60px" }); },
+        "picture-on-words": () => { const b = $("quiet").getBoundingClientRect(); $("root").insertAdjacentHTML("beforeend", `<svg class="mdx-round" viewBox="0 0 24 24" aria-hidden="true" style="position: fixed; fill: #7a7a84; stroke: none; width: 40px; height: 40px; left: ${b.x + 30}px; top: ${b.y - 8}px"><circle cx="12" cy="12" r="12" /></svg>`); },
+        "sign-cut": () => { onlySign(); Object.assign($("back").style, { width: "30px", overflow: "hidden", justifyContent: "flex-start", paddingInlineStart: "20px" }); },
+        "sign-out-of-the-window": () => { onlySign(); Object.assign($("back").style, { position: "fixed", top: "300px", right: "-24px" }); },
+        "contrast-on-a-gradient": () => { Object.assign($("quiet").style, { background: "linear-gradient(#131316, #131316)", color: "#72727a" }); },
+        "contrast-at-one-end": () => { $("quiet").style.background = "linear-gradient(to right, #131316, #6f6f78)"; },
+        "contrast-on-a-ground-before-it": () => { document.head.insertAdjacentHTML("beforeend", '<style>.mdx { isolation: isolate; } #quiet { position: relative; color: #7e7e88; } #quiet::before { content: ""; position: absolute; inset: 0; z-index: -1; background: #3c3c44; }</style>'); },
+        "contrast-empty-field": () => { field("#4a4a52"); },
         "newest-cut": () => { $("newest").style.marginBottom = "-24px"; },
         "tab-misses": () => { $("back").tabIndex = -1; },
         "focus-not-seen": () => { $("back").style.outline = "none"; },
+        "focus-in-the-colour-of-the-page": () => { document.head.insertAdjacentHTML("beforeend", "<style>#back:focus-visible { outline: 2px solid #131316; }</style>"); },
+        "focus-is-a-shadow-that-was-there": () => { document.head.insertAdjacentHTML("beforeend", "<style>#back { box-shadow: 0 1px 2px #000; } #back:focus-visible { outline: none; }</style>"); },
+        "focus-hardly-seen": () => { document.head.insertAdjacentHTML("beforeend", "<style>#back:focus-visible { outline: 2px solid #4a4a52; }</style>"); },
         "esc": () => {},
         "moves": () => { $("title").style.animation = "slide 1s infinite alternate"; },
         "told-too-early": () => { document.querySelector("[role=log]").innerHTML = '<p lang="ar" dir="rtl">نعم، هذا صحيح</p>'; },
@@ -114,6 +141,14 @@
         "proof-is-a-date": () => { $("box").innerHTML = "<span>آج کی کال</span>"; $("box").dataset.face = "ar"; },
         "closes-when-left": () => { $("more").click(); over().insertAdjacentHTML("beforeend", `<button type="button">${T.again}</button>`); over().lastElementChild.focus(); addEventListener("focusin", (e) => { if (over() && !over().contains(e.target)) { over().remove(); $("more").setAttribute("aria-expanded", "false"); } }); },
         "card-shows-it": () => { const row = $("play").parentElement; const own = $("play"); for (let i = 0; i < 3; i++) { const box = document.createElement("div"); own.replaceWith(box); box.append(own); } $("play").style.outline = "none"; row.style.border = "1px solid transparent"; $("play").addEventListener("focus", () => { row.style.borderColor = "#3fb8af"; }); $("play").addEventListener("blur", () => { row.style.borderColor = "transparent"; }); },
+        "words-at-the-windows-edge": () => { longPage(); $("price").insertAdjacentHTML("beforebegin", `<p class="mdx-quiet" style="position: absolute; top: ${innerHeight - 12}px">${T.back}</p>`); },
+        "two-people-side-by-side": () => { $("price").insertAdjacentHTML("afterend", '<div class="mdx-row"><span>5</span><span>20</span><bdi>James</bdi><bdi>Sara</bdi></div>'); },
+        "wave-under-a-word": () => { $("line").style.background = "linear-gradient(#ff8f8f, #ff8f8f) left bottom / 44px 4px repeat-x"; },
+        "teal-card": () => { $("quiet").style.background = "linear-gradient(rgba(95, 211, 196, .12), rgba(95, 211, 196, .12)) #1d1d21"; },
+        "field-with-words": () => { field("#a6a6ae"); },
+        "opened-over-a-button": () => { $("more").click(); const b = $("back").getBoundingClientRect(); Object.assign(over().style, { position: "fixed", inset: "auto", left: `${b.x + b.width / 2}px`, top: `${b.y}px`, height: `${b.height}px`, padding: "0 12px", zIndex: 2 }); },
+        "a-name-of-three-words": () => { if (lang === "en") $("quote").innerHTML = "<bdi>عبدالرحمن بن عبدالعزيز</bdi> 50%"; },
+        "a-ring-of-shadow": () => { document.head.insertAdjacentHTML("beforeend", "<style>#back:focus-visible { outline: none; box-shadow: 0 0 0 2px #5fd3c4; }</style>"); },
         "busy": () => { $("back").setAttribute("aria-busy", "true"); $("back").style.opacity = ".35"; },
         "said-or-own": () => { $("line").className = "mdx-line"; $("line").dataset.face = "ar"; },
       };

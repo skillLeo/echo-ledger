@@ -53,7 +53,7 @@ export async function endServed() {
 const PANEL = ".mdf-top .mdf-icon-button[aria-expanded=false]";
 
 /** whole: it is a window, so it never scrolls as a page. ready: what must stand there first. Of each look: name, query, `open` (what to press
- *  first; a missing one is no mistake, it may be inside "More"), `with` (what the page is given), `sizes` when not all three. */
+ *  first; one with a "?" before it may be missing), `with` (what the page is given), `sizes` when not all three. */
 export const PAGES = {
   madadFrame: {
     whole: true,
@@ -70,8 +70,8 @@ export const PAGES = {
       { name: "who sees it", query: "moment=live&privacy=visible", open: [".mdf-sign"], sizes: ["1440", "1024"] },
       // At 1024 the panel opens over the page, so its button is pressed first; at 1440 it stands there already.
       { name: "the file", query: "moment=live&core=1", with: story("card"), open: [PANEL], sizes: ["1024"] },
-      { name: "ask", query: "moment=live&core=1", with: story("card"), open: [PANEL, ".mdf-tab >> nth=2"], sizes: ["1440", "1024"] },
-      { name: "ask, nothing asked yet", query: "moment=live&core=1&asked=0", with: story("card"), open: [PANEL, ".mdf-tab >> nth=2"], sizes: ["1440"] },
+      { name: "ask", query: "moment=live&core=1", with: story("card"), open: [`?${PANEL}`, ".mdf-tab >> nth=2"], sizes: ["1440", "1024"] },
+      { name: "ask, nothing asked yet", query: "moment=live&core=1&asked=0", with: story("card"), open: [`?${PANEL}`, ".mdf-tab >> nth=2"], sizes: ["1440"] },
       ...["this_call", "call", "voice_note", "document", "calendar", "web", "user"].map((kind) => ({ name: `proof: ${kind.replace("_", " ")}`, query: `moment=live&core=1&open=${kind}`, with: story("card"), ...(kind === "call" ? {} : { sizes: ["1440"] }) })),
       { name: "proof: a rule, and others see it", query: "moment=live&core=1&open=rule&privacy=visible", with: story("card"), sizes: ["1440"] },
       { name: "before", query: "moment=before&page=ready" },

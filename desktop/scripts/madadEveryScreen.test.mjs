@@ -9,7 +9,7 @@ import { dirname, extname, join, normalize } from "node:path";
 import { after, before, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { chromium, webkit } from "playwright";
-import { measureColours, measureKeys, measureLooks, measurePlaces, measureRules, prepare, settle } from "./madad-every-screen/measure.mjs";
+import { fit, measureColours, measureKeys, measureLooks, measurePlaces, measureRules, prepare, settle } from "./madad-every-screen/measure.mjs";
 import { standIns } from "./madad-every-screen/looks.mjs";
 import { book, Findings, ownerOf } from "./madad-every-screen/report.mjs";
 
@@ -35,16 +35,19 @@ after(async () => {
   await new Promise((done) => server.close(done));
 });
 
+/** These are pages that go on below the window, as a board of many parts does. */
+const LONG = ["lies-on-below-the-window", "words-at-the-windows-edge"];
+
 /** Everything that is found on the page: { places, looks, colours, rules, keys }. */
-async function everything(lang, mistake = "", { engine = "chromium", zoom = 1, keys = false } = {}) {
+async function everything(lang, mistake = "", { engine = "chromium", zoom = 1, keys = false, whole = !LONG.includes(mistake) } = {}) {
   const page = await browsers[engine].newPage({ viewport: { width: Math.round(900 / zoom), height: Math.round(900 / zoom) }, reducedMotion: "reduce" });
   try {
     await page.goto(`${base}?lang=${lang}&mistake=${mistake}`);
     await prepare(page);
-    await settle(page);
+    await fit(page, { ...page.viewportSize(), whole });
     const only = (all) => all.map(({ what }) => what);
-    const found = [...only((await measurePlaces(page, { whole: true })).found), ...only(await measureLooks(page, { lang, engine }))];
-    if (engine === "chromium") found.push(...only(await measureColours(page)), ...only(await measureRules(page, { whole: true })));
+    const found = [...only((await measurePlaces(page, { whole })).found), ...only(await measureLooks(page, { lang, engine }))];
+    if (engine === "chromium") found.push(...only((await measureColours(page)).found), ...only(await measureRules(page, { whole })));
     // Something in the middle was pressed before, as in a look that opens a fold: the walk still reaches what stands above it.
     if (keys) { if (mistake !== "closes-when-left") await page.locator("#line").click(); found.push(...only(await measureKeys(page))); }
     return found;
@@ -60,9 +63,9 @@ describe("a page without a mistake", { concurrency: 3 }, () => {
     assert.deepEqual(await everything(lang, "", { engine: "webkit" }), []);
   });
 
-  const HARMLESS = ["window-turns-itself", "cut-by-the-page-around", "proof-is-a-date", "closes-when-left", "card-shows-it", "busy", "said-or-own"];
+  const HARMLESS = ["window-turns-itself", "cut-by-the-page-around", "proof-is-a-date", "closes-when-left", "card-shows-it", "words-at-the-windows-edge", "two-people-side-by-side", "wave-under-a-word", "teal-card", "field-with-words", "opened-over-a-button", "a-name-of-three-words", "a-ring-of-shadow", "busy", "said-or-own"];
   for (const harmless of HARMLESS) it(`gives nothing for "${harmless}", which only looks like a mistake`, async () => {
-    for (const lang of ["en", "ur"]) assert.deepEqual(await everything(lang, harmless, { keys: ["closes-when-left", "card-shows-it"].includes(harmless) }), []);
+    for (const lang of ["en", "ur"]) assert.deepEqual(await everything(lang, harmless, { keys: ["closes-when-left", "card-shows-it", "a-ring-of-shadow"].includes(harmless) }), []);
   });
 
   it("has every harmless one of the page in this list", async () => {
@@ -82,7 +85,16 @@ const MISTAKES = [
   ["contrast-sign", "en", /the sign "play" has 2\.\d\d to 1, it needs 3/],
   ["price-two-lines", "en", /"5,000 SAR" is in two pieces/],
   ["price-turned", "ar", /"5,000 SAR" is turned round/],
-  ["number-split", "en", /"5,000/],
+  ["number-split", "en", /stands inside the number "5,000"/],
+  ["number-turned", "en", /number "5,000" is out of order/],
+  ["number-parts-turned", "ur", /the number "5,000" is out of order: its parts stand turned round/],
+  ["price-parts-turned", "ur", /"5,000SAR" is turned round: the unit stands before the number/],
+  ["price-with-something-inside", "en", /"!" stands inside "5,000 SAR"/],
+  ["unit-written-first", "ur", /"SAR 5,000" is turned round: the unit stands before the number/],
+  ["sign-behind-number", "ur", /"\$5,000" is turned round: the sign stands behind the number/],
+  ["times-turned", "ar", /"5:20–6:00" is turned round/],
+  ["name-turned", "ur", /name "James Miller" is out of order/],
+  ["name-parts-turned", "ar", /the name "James Miller" is turned round: its last part stands first/],
   ["sentence-turned", "ar", /the "\?" at the end stands at the wrong side/],
   ["page-not-turned", "ur", /the page reads ltr, not rtl/],
   ["urdu-in-arabic-face", "en", /Urdu that is said, not in Nastaliq: "“چالیس/],
@@ -93,6 +105,16 @@ const MISTAKES = [
   ["sideways", "en", /the page scrolls sideways by/],
   ["cut-without-dots", "en", /"The deal so far" is cut at the side by \d+, without "…"/],
   ["lies-on", "en", /lies on/],
+  ["lies-on-below-the-window", "en", /lies on/],
+  ["button-half-under-a-panel", "en", /a part of "Back" lies under "mdx-cover"/],
+  ["button-on-button", "en", /"More" lies on "Back"/],
+  ["picture-on-words", "en", /the picture "mdx-round" lies on "So it is five thousand/],
+  ["sign-cut", "en", /the sign of "Back" is cut/],
+  ["sign-out-of-the-window", "en", /the sign of "Back" leaves the window/],
+  ["contrast-on-a-gradient", "en", /the text "So it is five thousand.*has 3\.\d\d to 1/],
+  ["contrast-at-one-end", "en", /the text "So it is five thousand.*it needs 4\.5/],
+  ["contrast-on-a-ground-before-it", "en", /the text "So it is five thousand.*it needs 4\.5/],
+  ["contrast-empty-field", "en", /the text "Hear it again" in an empty field has 1\.\d\d to 1/],
   ["newest-cut", "en", /the newest line is not whole/],
   ["moves", "en", /"slide" moves \(transform\)/],
   ["told-too-early", "en", /"هذا صحيح" is read out though it is not settled/],
@@ -104,6 +126,9 @@ const MISTAKES = [
   ["name-is-another", "en", /label-content-name-mismatch/],
   ["tab-misses", "en", /the keyboard does not reach "Back"/, true],
   ["focus-not-seen", "en", /nothing shows that the keyboard is on "Back"/, true],
+  ["focus-in-the-colour-of-the-page", "en", /nothing shows that the keyboard is on "Back"/, true],
+  ["focus-is-a-shadow-that-was-there", "en", /nothing shows that the keyboard is on "Back"/, true],
+  ["focus-hardly-seen", "en", /one hardly sees that the keyboard is on "Back": 2\.\d\d to 1/, true],
   ["esc", "en", /Esc does not close what "More" opened/, true],
 ];
 

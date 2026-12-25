@@ -4,17 +4,16 @@
 /** Everything the Tab key has to stop at: of a group of choices only the chosen one. Each gets a number. */
 const stops = () => {
   document.querySelectorAll("[data-stop]").forEach((el) => delete el.dataset.stop);
-  // How the boxes around a stop look without the keyboard: a card may show for its button where the keyboard is.
+  // How each stop and the boxes around it look without the keyboard is kept: only what changes shows where the keyboard is.
   const still = document.head.appendChild(document.createElement("style"));
   still.textContent = "*, ::before, ::after { transition: none !important; }";
-  window.madadBoxes = (el) => { const all = []; for (let at = el; at && all.length < 7; at = at.parentElement) { const own = getComputedStyle(at); all.push([own.outline, own.borderColor, own.boxShadow, own.backgroundColor].join()); } return all; };
   const group = (el) => (el.type === "radio" ? [...document.querySelectorAll(`input[type="radio"][name="${CSS.escape(el.name)}"]`)] : [el]);
   return [...document.querySelectorAll("button, input, select, textarea, a[href], summary, [tabindex], [role=button]")]
     .filter((el) => !el.disabled && !el.closest("[inert]") && el.checkVisibility({ visibilityProperty: true }))
     // One of a row of tabs or choices that the arrow keys move along is left out by itself (tabindex -1) while another one of the row is in.
     .filter((el) => el.tabIndex >= 0 || (el.matches("button, a[href], input, select, textarea") && !el.closest("[role=tablist], [role=radiogroup], [role=toolbar], [role=listbox], [role=menu]")))
     .filter((el) => { const all = group(el); return el === (all.find((one) => one.checked) ?? all[0]); })
-    .map((el, n) => { el.dataset.stop = n; el.madadRest = window.madadBoxes(el); const b = el.getBoundingClientRect(); return { name: (el.getAttribute("aria-label") || el.textContent.trim() || String(el.className)).slice(0, 40), at: [b.x, b.y, b.width, b.height].map(Math.round), who: el.closest("[class*=md]")?.className.match(/\bmd[\w-]+/)?.[0] ?? "" }; });
+    .map((el, n) => { el.dataset.stop = n; el.madadRest = window.madadMeasures.look(el); const b = el.getBoundingClientRect(); return { name: (el.getAttribute("aria-label") || el.textContent.trim() || String(el.className)).slice(0, 40), at: [b.x + scrollX, b.y + scrollY, b.width, b.height].map(Math.round), who: el.closest("[class*=md]")?.className.match(/\bmd[\w-]+/)?.[0] ?? "" }; });
 };
 
 /** Where the keyboard is now, and whether one sees it. A choice shows it on its label. */
@@ -22,13 +21,12 @@ const stopped = () => {
   const el = document.activeElement;
   if (!el || el === document.body) return null;
   const shown = [el, el.closest("label"), el.nextElementSibling].filter(Boolean);
-  const marked = shown.some((one) => { const own = getComputedStyle(one); return (own.outlineStyle !== "none" && parseFloat(own.outlineWidth) > 0) || own.boxShadow !== "none"; });
-  const around = el.madadRest && window.madadBoxes(el).some((one, n) => n > 0 && one !== el.madadRest[n]);
+  const marked = window.madadMeasures.focusSeen(el, el.madadRest);
   const b = (el.closest("label") ?? el).getBoundingClientRect();
   const top = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2);
   const seen = Boolean(top) && shown.some((one) => one.contains(top) || top.contains(one));
   el.dataset.stop ??= -1 - document.querySelectorAll('[data-stop^="-"]').length;
-  return { n: Number(el.dataset.stop), name: (el.getAttribute("aria-label") || el.textContent.trim() || String(el.className)).slice(0, 40), marked: marked || around, seen, at: [b.x, b.y, b.width, b.height].map(Math.round), who: el.closest("[class*=md]")?.className.match(/\bmd[\w-]+/)?.[0] ?? "" };
+  return { n: Number(el.dataset.stop), name: (el.getAttribute("aria-label") || el.textContent.trim() || String(el.className)).slice(0, 40), marked, seen, at: [b.x + scrollX, b.y + scrollY, b.width, b.height].map(Math.round), who: el.closest("[class*=md]")?.className.match(/\bmd[\w-]+/)?.[0] ?? "" };
 };
 
 export async function walk(page) {
@@ -46,7 +44,8 @@ export async function walk(page) {
     if (n === null || reached.has(n)) break;
     reached.add(n);
     if (n < 0) found.push({ what: `the keyboard stops at "${name}", which nobody can press`, at, who });
-    if (!marked) found.push({ what: `nothing shows that the keyboard is on "${name}"`, at, who });
+    if (marked > 1.05 && marked < 2.995) found.push({ what: `one hardly sees that the keyboard is on "${name}": ${marked.toFixed(2)} to 1, it needs 3`, at, who });
+    if (marked <= 1.05) found.push({ what: `nothing shows that the keyboard is on "${name}"`, at, who });
     if (!seen) found.push({ what: `the keyboard is on "${name}", but it lies under something or outside the window`, at, who });
   }
   all.forEach(({ name, at, who }, n) => { if (!reached.has(n)) found.push({ what: `the keyboard does not reach "${name}"`, at, who }); });
@@ -63,7 +62,7 @@ export async function escape(page) {
   for (const id of ids.slice(0, count)) {
     const button = page.locator(`[data-opens="${id}"]`);
     if (!(await button.isVisible().catch(() => false))) continue;
-    const { name, at, who } = await button.evaluate((el) => { const b = el.getBoundingClientRect(); return { name: (el.getAttribute("aria-label") || el.textContent.trim()).slice(0, 40), at: [b.x, b.y, b.width, b.height].map(Math.round), who: el.closest("[class*=md]")?.className.match(/\bmd[\w-]+/)?.[0] ?? "" }; });
+    const { name, at, who } = await button.evaluate((el) => { const b = el.getBoundingClientRect(); return { name: (el.getAttribute("aria-label") || el.textContent.trim()).slice(0, 40), at: [b.x + scrollX, b.y + scrollY, b.width, b.height].map(Math.round), who: el.closest("[class*=md]")?.className.match(/\bmd[\w-]+/)?.[0] ?? "" }; });
     await button.focus();
     await page.keyboard.press("Enter");
     await page.waitForTimeout(60);

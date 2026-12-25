@@ -1,4 +1,5 @@
 // The list: every mistake once, with the looks it was seen in, sorted by whose folder it is.
+import { existsSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { OWNERS, PAGE_OWNERS, PAGES } from "./looks.mjs";
@@ -25,6 +26,9 @@ export class Findings {
     one.looks.get(look).push(seenIn);
     return fresh ? one : null;
   }
+  unmeasured = new Map();
+  /** Words on a picture: the machine cannot say how well they stand out, a person has to look. */
+  leftOut(page, text) { this.unmeasured.set(`${page}|${text}`, { page, text }); }
   short(page, text) { this.shortened.set(`${page}|${text}`, { page, text }); }
   get all() { return [...this.#all.values()]; }
 }
@@ -42,6 +46,7 @@ export async function write(out, findings, { looks, seconds, notes }) {
     lines.push("");
   }
   if (findings.shortened.size) lines.push("## Shortened with “…” (no mistake by itself; is the rest to be read somewhere?)", "", ...[...findings.shortened.values()].map(({ page, text }) => `- ${page}: ${text}`), "");
+  if (findings.unmeasured.size) lines.push("## On a picture, so its contrast was not measured (look at it)", "", ...[...findings.unmeasured.values()].map(({ page, text }) => `- ${page}: ${text}`), "");
   await writeFile(join(out, "list.md"), lines.join("\n"));
   await writeFile(join(out, "list.json"), JSON.stringify(sorted.map((one) => ({ ...one, looks: Object.fromEntries(one.looks) })), null, 2));
   return sorted;
@@ -59,7 +64,7 @@ export async function book(out, drawn, langs, pages) {
   await writeFile(join(out, "index.html"), `<!doctype html>
 <html lang="en"><meta charset="utf-8"><title>Every Madad screen in ${langs.length} languages</title>
 <style>body{font:15px/1.5 system-ui;margin:24px;background:#1b1b1f;color:#ececf1}h2{font-size:15px;margin:32px 0 8px}div{display:grid;grid-template-columns:repeat(${langs.length},minmax(0,1fr));gap:16px}figure{margin:0}figcaption{font-size:13px;opacity:.75}img{max-width:100%;max-height:90vh;border:1px solid #44444c;border-radius:6px}</style>
-<h1>Every Madad screen</h1><p>${drawn.length} pictures of ${lines.size} looks. Press a picture for its full size.</p>
+<h1>Every Madad screen</h1><p>${drawn.length} pictures of ${lines.size} looks. Press a picture for its full size.${existsSync(join(out, "phone/index.html")) ? ' <a href="phone/index.html" style="color:inherit">The same screens on the phone</a>' : ""}</p>
 ${rows.join("\n")}
 </html>
 `);

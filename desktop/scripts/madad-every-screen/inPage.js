@@ -1,5 +1,5 @@
 // The measures of madadEveryScreen.mjs. They run in the page and know no class names of a screen, so a new screen is measured without a
-// change here; only what is said, not merely shown, stands in a list (SAID). Each finding: `what` (words for the owner), `at` (its place in the window) and `who` (the class it stands in, which gives the owner).
+// change here; only what is said, not merely shown, stands in a list (SAID). Each finding: `what` (words for the owner), `at` (its place in the page) and `who` (the class it stands in, which gives the owner).
 window.madadMeasures = (() => {
   const ARABIC = /[\u0620-\u064A\u066E-\u06D3\u06D5\u06EE\u06EF\u06FA-\u06FF\u0750-\u077F\u08A0-\u08C7\uFB50-\uFDFB\uFE70-\uFEFC]/;
   const LATIN = /[A-Za-z\u00C0-\u024F]/;
@@ -17,7 +17,8 @@ window.madadMeasures = (() => {
   /** The nearest name of ours; the pages in the app's own window (People) have the app's names. */
   const who = (el) => { for (const names of [/\bmd[a-z]+[\w-]*/, /\bel-[\w-]+/]) for (const at of up(el)) { const own = names.exec(className(at)); if (own) return own[0]; } return ""; };
   const say = (text) => { const said = text.replace(/\s+/g, " ").trim(); return said.length > 60 ? `${said.slice(0, 57)}…` : said; };
-  const rect = (r) => [r.left, r.top, r.width ?? r.right - r.left, r.height ?? r.bottom - r.top].map(Math.round);
+  /** In the page, not in the window: its picture may be taken when the page stands somewhere else. */
+  const rect = (r) => [r.left + scrollX, r.top + scrollY, r.width ?? r.right - r.left, r.height ?? r.bottom - r.top].map(Math.round);
   const finding = (el, what, r = box(el)) => ({ what, at: rect(r), who: who(el) });
 
   /** For the eye: on, not see-through, and not a text for the screen reader alone (one that is a pixel big or clipped away). */
@@ -34,9 +35,13 @@ window.madadMeasures = (() => {
     return true;
   }
 
+  /** The measured page is a window of ours, which never scrolls as a page. */
+  let isWindow = false;
   /** The place that cuts what leaves it, for each axis, and whether one can scroll there. */
   function clipOf(el) {
     const clip = { left: -Infinity, right: Infinity, top: -Infinity, bottom: Infinity, scrollsX: false, scrollsY: false, by: null };
+    // What <body> says of its overflow is about the window, not about its own box: a page that goes on below the window is not cut there.
+    const goesOn = !isWindow && styleOf(document.documentElement).overflowY === "visible";
     for (let at = el; at && at !== document.documentElement; at = at.parentElement) {
       const style = styleOf(at);
       const b = box(at);
@@ -44,7 +49,7 @@ window.madadMeasures = (() => {
         if (/auto|scroll/.test(style.overflowX) && at.scrollWidth > at.clientWidth + 1) clip.scrollsX = true;
         clip.left = Math.max(clip.left, b.left); clip.right = Math.min(clip.right, b.right);
       }
-      if (style.overflowY !== "visible") {
+      if (style.overflowY !== "visible" && !(goesOn && at === document.body)) {
         if (/auto|scroll/.test(style.overflowY) && at.scrollHeight > at.clientHeight + 1) clip.scrollsY = true;
         else if (!clip.by) clip.by = at;
         clip.top = Math.max(clip.top, b.top); clip.bottom = Math.min(clip.bottom, b.bottom);
@@ -91,20 +96,36 @@ window.madadMeasures = (() => {
       }
     }
     for (const row of rows.values()) {
-      let line = 0;
-      let last = null;
-      for (const char of row.chars) {
-        if (!char) continue;
-        const middle = (char.top + char.bottom) / 2;
-        // A new line stands lower and begins again at the other side. A smaller letter in the same line stands only a little lower.
-        if (last && middle - last.middle > near * Math.min(char.bottom - char.top, last.high)) line++;
-        last = { middle, high: char.bottom - char.top };
-        char.line = line;
-      }
-      row.lines = line + 1;
+      row.lines = countLines(row.chars);
       row.lang = langOf(row.holder.childElementCount === 1 && row.holder.firstElementChild.matches("[lang]") ? row.holder.firstElementChild : row.holder);
     }
     return [...rows.values()].filter((row) => row.chars.some(Boolean));
+  }
+
+  /** Gives each letter the number of its line, and gives back how many there are. */
+  function countLines(chars) {
+    let line = 0;
+    let last = null;
+    for (const char of chars) {
+      if (!char) continue;
+      const middle = (char.top + char.bottom) / 2;
+      // A new line stands lower and begins again at the other side. A smaller letter in the same line stands only a little lower.
+      if (last && Math.abs(middle - last.middle) > near * Math.min(char.bottom - char.top, last.high)) line++;
+      last = { middle, high: char.bottom - char.top };
+      char.line = line;
+    }
+    return line + 1;
+  }
+
+  /** The parts of a box that sets them beside each other, read as one row: a number in one part, its unit in the next. */
+  function joined(rows) {
+    const places = Map.groupBy(rows.filter(({ holder }) => /flex|grid/.test(styleOf(holder.parentElement ?? holder).display)), ({ holder }) => holder.parentElement);
+    return [...places].filter(([, parts]) => parts.length > 1).map(([holder, parts]) => {
+      const row = { holder, chars: [], text: "", nodes: parts.flatMap(({ nodes }) => nodes) };
+      for (const [n, part] of parts.entries()) { if (row.text) { row.text += EDGE; row.chars.push(null); } row.text += part.text; row.chars.push(...part.chars.map((char) => char && { ...char, part: n })); }
+      countLines(row.chars);
+      return row;
+    });
   }
 
   /** Which way a row is read: as its language says when it has letters of it, else as its first letter says. */
@@ -132,12 +153,21 @@ window.madadMeasures = (() => {
   const NUMBER = new RegExp(`[+\\-−]?[$€£₨]?[${DIGIT}](?:[${DIGIT}.,:/٫٬]*[${DIGIT}])?[%٪]?`, "gu");
   const UNITS = "SAR|USD|EUR|GBP|PKR|AED|AM|PM|am|pm|ريال|روپے|درهم|دولار|جنيه|یورو|ص|م";
   const WITH_UNIT = new RegExp(`([+\\-−]?[${DIGIT}](?:[${DIGIT}.,:]*[${DIGIT}])?)[ \\u00A0${EDGE}]+(${UNITS})(?![A-Za-z\\u0620-\\u06D3])`, "gu");
+  /** We write a price as "5,000 SAR", never the other way round. */
+  const UNIT_FIRST = new RegExp(`(?<![${DIGIT}][ \\u00A0${EDGE}]*)\\b(SAR|USD|EUR|GBP|PKR|AED)[ \\u00A0${EDGE}]+([${DIGIT}](?:[${DIGIT}.,:]*[${DIGIT}])?)`, "gu");
+  /** A number whose parts stand in pieces of their own: "5," and "000", "5:" and "20". */
+  const IN_PIECES = new RegExp(`[${DIGIT}]+[.,:٫٬]?[${EDGE}]+[.,:٫٬]?[${DIGIT}]+`, "gu");
+  const WITH_SIGN = new RegExp(`([$€£₨])[ \\u00A0${EDGE}]*([${DIGIT}](?:[${DIGIT}.,:]*[${DIGIT}])?)`, "gu");
+  /** From one time or number to another: the first stands on the left, in every language (in Arabic letters the page itself decides). */
+  const RANGE = new RegExp(`([0-9](?:[0-9.,:]*[0-9])?)[ \\u00A0${EDGE}]*[–—-][ \\u00A0${EDGE}]*([0-9](?:[0-9.,:]*[0-9])?)`, "gu");
+  const NAME_IN_PIECES = new RegExp(`(\\p{Lu}[\\w\u00C0-\u024F'’-]*)(?:${EDGE}+ ${EDGE}*| ${EDGE}+)(\\p{Lu}[\\w\u00C0-\u024F'’-]*)`, "gu");
   const NAMES = /[A-Za-z\u00C0-\u024F][\w\u00C0-\u024F'’&.@/:+-]*(?:[ \u00A0][\w\u00C0-\u024F&][\w\u00C0-\u024F'’&.@/:+-]*)*/gu;
 
   /** A number, a price, a time or an English name stays in one piece and in its order. */
   function order(rows) {
     const found = [];
-    for (const row of rows) {
+    for (const row of [...rows, ...joined(rows)]) {
+      const isJoined = !rows.includes(row);
       const take = (from, length) => row.chars.slice(from, from + length).filter(Boolean);
       const add = (chars, what) => found.push(finding(row.holder, what, around(chars)));
       /** Left to right, line by line, with nothing else between. */
@@ -148,6 +178,31 @@ window.madadMeasures = (() => {
           if (other.length) return add(line, `"${other.map((c) => c.sign).join("")}" stands inside the ${kind} "${name}" in "${say(row.text.replaceAll(EDGE, ""))}"`);
         }
       };
+      /** Of parts that stand beside each other only what goes from one into the next is new: the rest was read in its own row. */
+      const acrossParts = (first, second) => !isJoined || first[0].part !== second[second.length - 1].part;
+      /** The two stand in one line, and the second one is on the left of the first. */
+      const turned = (first, second) => first.length > 0 && second.length > 0 && first[0].line === second[0].line && around(second).left < around(first).left - near;
+      const clean = (text) => text.replaceAll(EDGE, "").replace(/\s+/g, " ");
+      const pair = (pattern, what) => { for (const { 0: all, 1: a, 2: b, index } of row.text.matchAll(pattern)) { const [first, second] = [take(index, a.length), take(index + all.length - b.length, b.length)]; if (turned(first, second) && acrossParts(first, second)) add([...first, ...second], what(clean(all))); } };
+      pair(WITH_SIGN, (name) => `"${name}" is turned round: the sign stands behind the number`);
+      pair(RANGE, (name) => `"${name}" is turned round: it ends where it should begin`);
+      if (!isJoined) for (const { 0: all, index } of row.text.matchAll(UNIT_FIRST)) add(take(index, all.length), `"${clean(all)}" is turned round: the unit stands before the number`);
+      if (!isJoined) pair(NAME_IN_PIECES, (name) => `the name "${name}" is turned round: its last part stands first`);
+      for (const { 0: name, index } of row.text.matchAll(IN_PIECES)) {
+        const chars = take(index, name.length);
+        // Two numbers beside each other are not one: only a comma, a point or a colon at the seam says so, and no room between them.
+        if (!chars.length || !acrossParts(chars, chars) || !/[.,:٫٬]/.test(name) || chars.some((c) => c.line !== chars[0].line)) continue;
+        const across = [...chars].sort((a, b) => a.left - b.left);
+        if (across.some((c, n) => n > 0 && c.left - across[n - 1].right > 0.4 * (c.bottom - c.top))) continue;
+        if (chars.some((c, n) => n > 0 && c.mid < chars[n - 1].mid - near)) add(chars, `the number "${clean(name)}" is out of order: its parts stand turned round`);
+      }
+      if (isJoined) {
+        for (const { 0: whole, 1: number, 2: unit, index } of row.text.matchAll(WITH_UNIT)) {
+          const [first, second] = [take(index, number.length), take(index + whole.length - unit.length, unit.length)];
+          if (LATIN.test(unit) && turned(first, second) && acrossParts(first, second)) add([...first, ...second], `"${clean(whole)}" is turned round: the unit stands before the number`);
+        }
+        continue;
+      }
       for (const { 0: name, index } of row.text.matchAll(NUMBER)) {
         const chars = take(index, name.length);
         if (chars.length < 2) continue;
@@ -321,7 +376,7 @@ window.madadMeasures = (() => {
       if (outX > 1 && !clip.scrollsX && clip.right > innerWidth && inside) found.push(finding(piece.parent, `"${say(piece.text)}" leaves the window by ${Math.round(outX)}`, piece));
       if (whole && !clip.scrollsY && inside && piece.bottom > innerHeight + 1) found.push(finding(piece.parent, `"${say(piece.text)}" stands below the window`, piece));
     }
-    found.push(...onTop(all));
+    found.push(...cutSigns(), ...onTop(all));
     // The newest line of the captions is always whole.
     for (const column of document.querySelectorAll(".mdb-column, .mdwl")) {
       const lines = [...column.querySelectorAll(".mdw-line:not([data-gone])")].filter(isSeen);
@@ -335,10 +390,84 @@ window.madadMeasures = (() => {
     return { found, shortened: [...new Set(shortened)] };
   }
 
+  /** A sign has no letters to measure: it is cut when more of it is away than the empty room around its lines. */
+  function cutSigns() {
+    const found = [];
+    for (const el of document.querySelectorAll("svg, img")) {
+      const b = box(el);
+      if (!isSeen(el) || b.width < 8 || b.height < 8 || el.closest("svg svg")) continue;
+      const button = el.closest("button, a[href], [role=button]");
+      const name = say(button?.getAttribute("aria-label") ?? button?.textContent ?? "") || el.dataset.icon || el.getAttribute("alt") || className(el) || who(el);
+      const clip = clipOf(el);
+      if (clip.by && !who(clip.by)) continue;
+      const [x, y] = [Math.min(b.right, clip.right) - Math.max(b.left, clip.left), Math.min(b.bottom, clip.bottom) - Math.max(b.top, clip.top)];
+      // Wholly away is not cut, and a place that scrolls shows half of one at its edge.
+      if (x > 1 && y > 1 && ((!clip.scrollsX && b.width - x > 0.2 * b.width) || (!clip.scrollsY && b.height - y > 0.2 * b.height))) found.push(finding(el, `the sign of "${name}" is cut: ${Math.round(x)} by ${Math.round(y)} of ${Math.round(b.width)} by ${Math.round(b.height)} can be seen`));
+      const out = Math.max(-b.left, b.right - innerWidth);
+      if (!clip.scrollsX && clip.right > innerWidth && out > 0.2 * b.width && out < b.width) found.push(finding(el, `the sign of "${name}" leaves the window by ${Math.round(out)}`));
+    }
+    return found;
+  }
+
   const canPress = (el) => el.matches("button, a[href], input, select, textarea, summary, [role=button], [tabindex]");
 
-  /** Two texts, or two things to press, in one place that both can be seen. */
+  const PRESSED = "button, a[href], input, select, textarea";
+  /** What was opened over the page may hide what it likes. */
+  const POPUP = "[role=dialog], [role=menu], [role=listbox], [role=tooltip], [popover], dialog";
+  /** Everything that is drawn at this place, the upper one first; also what lets a press through. */
+  const at = (x, y) => document.elementsFromPoint(x, y);
+
+  /** Two texts, or two things to press, in one place that both can be seen; a button half under something; a picture on words. */
   function onTop(all) {
+    const press = document.head.appendChild(document.createElement("style"));
+    press.textContent = "*, *::before, *::after { pointer-events: auto !important; } svg { pointer-events: none !important; } svg * { pointer-events: visiblePainted !important; }";
+    try { return [...onEachOther(all), ...halfUnder(all), ...picturesOn(all)]; } finally { press.remove(); }
+  }
+
+  /** Something solid lies on a part of a button or of a word, and the rest of it can be seen. */
+  function halfUnder(all) {
+    const found = [];
+    const seen = new Set();
+    const things = [...[...document.querySelectorAll("button, a[href], input, select, textarea")].filter((el) => isSeen(el) && !el.closest("label")).map((el) => ({ el, name: el.getAttribute("aria-label") ?? el.textContent, ...edges(box(el)) })), ...all.map((p) => ({ el: p.parent, name: p.text, ...edges(p) }))];
+    for (const { el, name, ...b } of things) {
+      const clip = clipOf(el);
+      if (clip.scrollsX || clip.scrollsY || b.right - b.left < 8 || b.bottom - b.top < 8) continue;
+      const mine = el.closest(POPUP);
+      const covered = [];
+      let free = 0;
+      for (const across of [0.12, 0.35, 0.65, 0.88]) {
+        const [x, y] = [b.left + across * (b.right - b.left), (b.top + b.bottom) / 2];
+        if (x < Math.max(0, clip.left) || x >= Math.min(innerWidth, clip.right) || y < Math.max(0, clip.top) || y >= Math.min(innerHeight, clip.bottom)) continue;
+        const stack = at(x, y);
+        const own = stack.findIndex((one) => el.contains(one) || one.contains(el));
+        const by = stack.slice(0, own < 0 ? stack.length : own).find((one) => hides(one) && faded(one) > 0.9);
+        // One button on another is told above.
+        if (!by || (el.matches(PRESSED) && by.closest(PRESSED))) free++;
+        else if (by.closest(POPUP) === mine || !by.closest(POPUP)) covered.push(by);
+      }
+      const key = say(name);
+      if (free && covered.length && !seen.has(key)) { seen.add(key); found.push(finding(el, `a part of "${key}" lies under ${who(covered[0]) ? `"${who(covered[0])}"` : `<${covered[0].tagName.toLowerCase()}>`}`, b)); }
+    }
+    return found;
+  }
+
+  /** A picture or a sign that is drawn on words of something else. */
+  function picturesOn(all) {
+    const found = [];
+    const seen = new Set();
+    const pictures = [...document.querySelectorAll("svg, img")].filter((el) => isSeen(el) && !el.closest("svg svg")).map((el) => ({ el, ...edges(box(el)) }));
+    for (const piece of all) for (const { el, ...b } of pictures) {
+      const [left, right, top, bottom] = [Math.max(piece.left, b.left), Math.min(piece.right, b.right), Math.max(piece.top, b.top), Math.min(piece.bottom, b.bottom)];
+      if (right - left <= 2 || bottom - top <= 0.2 * (piece.bottom - piece.top) || el.contains(piece.parent)) continue;
+      const lies = [0.25, 0.5, 0.75].some((x) => [0.3, 0.6].some((y) => { const stack = at(left + x * (right - left), top + y * (bottom - top)); const [on, under] = [stack.findIndex((one) => el.contains(one)), stack.findIndex((one) => piece.parent.contains(one) || one === piece.row.holder)]; return on >= 0 && under >= 0 && on < under && !stack.slice(on, under).some((one) => !el.contains(one) && hides(one)); }));
+      const key = say(piece.text);
+      if (lies && !seen.has(key)) { seen.add(key); found.push(finding(el, `the picture "${el.dataset.icon ?? (className(el) || who(el))}" lies on "${key}"`, { left, right, top, bottom })); }
+    }
+    return found;
+  }
+  const edges = ({ left, right, top, bottom }) => ({ left, right, top, bottom });
+
+  function onEachOther(all) {
     const found = [];
     const seen = new Set();
     const things = [
@@ -352,12 +481,14 @@ window.madadMeasures = (() => {
       // Deep tails of one line reach a little into the next: that is how Nastaliq is written.
       const room = a.press && b.press ? 1 : Math.max(3, 0.2 * Math.min(a.bottom - a.top, b.bottom - b.top));
       if (right - left <= 2 || bottom - top <= room) continue;
-      const stack = document.elementsFromPoint((left + right) / 2, (top + bottom) / 2);
+      const stack = at((left + right) / 2, (top + bottom) / 2);
       const [first, second] = [stack.findIndex((el) => a.el.contains(el) || el === a.holder), stack.findIndex((el) => b.el.contains(el) || el === b.holder)];
+      // One button on a part of its neighbour: that it hides this part is the mistake. Over the page only something that was opened may do so.
+      const hidden = a.press && b.press && first >= 0 && second >= 0 && a.el.closest(POPUP) === b.el.closest(POPUP) && !clipOf(a.el).scrollsY && !clipOf(b.el).scrollsY;
       // One of them lies under something that hides it, or neither can be hit there.
       const upper = Math.min(first < 0 ? Infinity : first, second < 0 ? Infinity : second);
       const lower = Math.max(first, second);
-      if (upper === Infinity || (lower >= 0 && stack.slice(upper, lower).some(hides)) || (first < 0) !== (second < 0) && stack.slice(upper).some(hides) && !sameLayer(a.el, b.el)) continue;
+      if (!hidden && (upper === Infinity || (lower >= 0 && stack.slice(upper, lower).some(hides)) || (first < 0) !== (second < 0) && stack.slice(upper).some(hides) && !sameLayer(a.el, b.el))) continue;
       const key = [say(a.name), say(b.name)].join("|");
       if (!seen.has(key)) { seen.add(key); found.push(finding(b.el, `"${say(b.name)}" lies on "${say(a.name)}"`, { left, right, top, bottom })); }
     }
@@ -382,50 +513,113 @@ window.madadMeasures = (() => {
     return colours.get(text);
   }
   const over = ([r, g, b, a], [x, y, z]) => [r * a + x * (1 - a), g * a + y * (1 - a), b * a + z * (1 - a), 1];
-  /** The colour behind it; null when a picture or a gradient is there. */
+  /** The parts of a list, as of several backgrounds; a comma inside brackets parts nothing. */
+  const list = (text) => { const all = [""]; let deep = 0; for (const sign of text) { deep += sign === "(" ? 1 : sign === ")" ? -1 : 0; if (sign === "," && deep === 0) all.push(""); else all[all.length - 1] += sign; } return all.map((one) => one.trim()); };
+  /** The colours that a gradient shows, its stops and what lies between them; null for a picture. */
+  function drawnColours(image) {
+    if (!/gradient\(/.test(image)) return null;
+    const stops = [...image.matchAll(/(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\([^()]*\)|#[0-9a-f]{3,8}\b/gi)].map(([own]) => colour(own)).filter((own, n, all) => all.findIndex((one) => one.join() === own.join()) === n);
+    return stops.flatMap((own, n) => (stops[n + 1] ? [0, 0.25, 0.5, 0.75].map((part) => own.map((v, i) => v + part * (stops[n + 1][i] - v))) : [own]));
+  }
+  /** What an element draws behind its words: [colours, ...], the upper one first; `null` in it is a picture, of which nothing is known. */
+  function drawnBy(el) {
+    const layers = [];
+    const b = box(el);
+    const add = (style) => {
+      const [images, repeats, sizes] = [style.backgroundImage, style.backgroundRepeat, style.backgroundSize].map(list);
+      images.forEach((image, n) => {
+        // A wave along the line, or a small sign at its edge, is no ground.
+        const high = /(\d+(?:\.\d+)?)px$/.exec(sizes[n % sizes.length])?.[1];
+        if (image === "none" || repeats[n % repeats.length] === "repeat-x" || (repeats[n % repeats.length] === "no-repeat" && high && Number(high) < 0.6 * b.height)) return;
+        layers.push(drawnColours(image));
+      });
+      const own = colour(style.backgroundColor);
+      if (own[3] > 0) layers.push([own]);
+    };
+    // A ground may be drawn before the words, as wide and as high as the element.
+    for (const part of ["::after", "::before"]) {
+      const style = getComputedStyle(el, part);
+      if (style.content === "none" || style.content === "normal" || style.position !== "absolute" || Number(style.zIndex) > 0 || parseFloat(style.opacity) < 1) continue;
+      if (parseFloat(style.width) > 0.9 * el.clientWidth && parseFloat(style.height) > 0.9 * el.clientHeight) add(style);
+    }
+    add(styleOf(el));
+    return layers;
+  }
+  /** Every colour that can be behind it; null when a picture is there. */
   function behind(el) {
     const layers = [];
-    for (const at of up(el)) {
-      const style = styleOf(at);
-      if (style.backgroundImage !== "none") return null;
-      const own = colour(style.backgroundColor);
-      if (own[3] > 0) layers.push(own);
-      if (own[3] > 0.99) break;
+    for (const one of up(el)) {
+      const own = drawnBy(one);
+      const solid = own.findIndex((all) => all?.every(([, , , a]) => a > 0.99));
+      layers.push(...(solid < 0 ? own : own.slice(0, solid + 1)));
+      if (solid >= 0) break;
     }
-    return layers.reverse().reduce((under, own) => over(own, under), document.documentElement.style.colorScheme === "light" ? [255, 255, 255, 1] : [0, 0, 0, 1]);
+    if (layers.includes(null)) return null;
+    const page = document.documentElement.style.colorScheme === "light" ? [255, 255, 255, 1] : [0, 0, 0, 1];
+    return layers.reverse().reduce((under, own) => own.flatMap((one) => under.map((below) => over(one, below))), [page]);
   }
   const light = ([r, g, b]) => { const [x, y, z] = [r, g, b].map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4)); return 0.2126 * x + 0.7152 * y + 0.0722 * z; };
   const ratio = (a, b) => { const [x, y] = [light(a), light(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
+  /** The least that this colour has on any of these grounds. */
+  const least = (own, strength, grounds) => Math.min(...grounds.map((ground) => ratio(over([own[0], own[1], own[2], own[3] * strength], ground), ground)));
   const faded = (el) => [...up(el)].reduce((all, at) => all * parseFloat(styleOf(at).opacity), 1);
   const switchedOff = (el) => Boolean(el.closest(":disabled, [aria-disabled=true], [aria-busy=true], [inert], [data-gone]"));
 
   /** Text at least 4.5 to 1 (3 to 1 when it is big), signs at least 3 to 1. What is switched off is left out, as the rule says. */
   function contrast(rows) {
     const found = [];
+    const unmeasured = [];
+    const needs = ({ fontSize, fontWeight }) => (parseFloat(fontSize) >= 24 || (parseFloat(fontSize) >= 18.66 && Number(fontWeight) >= 700) ? 3 : 4.5);
+    const test = (el, name, own, strength, need, at) => {
+      const back = behind(el);
+      if (!back) { unmeasured.push(name); return; }
+      const has = least(own, strength, back);
+      if (has < need - 0.005) found.push(finding(el, `${name} has ${has.toFixed(2)} to 1, it needs ${need}`, at));
+    };
     for (const { row: _row, parent, text, ...at } of pieces(rows)) {
       if (switchedOff(parent) || !/[\p{L}\p{N}]/u.test(text)) continue;
       const style = styleOf(parent);
-      const back = behind(parent);
-      if (!back) continue;
-      const own = colour(style.webkitTextFillColor || style.color);
-      const has = ratio(over([own[0], own[1], own[2], own[3] * faded(parent)], back), back);
-      const px = parseFloat(style.fontSize);
-      const need = px >= 24 || (px >= 18.66 && Number(style.fontWeight) >= 700) ? 3 : 4.5;
-      if (has < need - 0.005) found.push(finding(parent, `the text "${say(text)}" has ${has.toFixed(2)} to 1, it needs ${need}`, at));
+      test(parent, `the text "${say(text)}"`, colour(style.webkitTextFillColor || style.color), faded(parent), needs(style), at);
+    }
+    // The words that stand in an empty field until something is written there.
+    for (const field of document.querySelectorAll("input[placeholder], textarea[placeholder]")) {
+      if (field.value || !field.placeholder.trim() || !isSeen(field) || switchedOff(field)) continue;
+      const style = getComputedStyle(field, "::placeholder");
+      test(field, `the text "${say(field.placeholder)}" in an empty field`, colour(style.color), parseFloat(style.opacity) * faded(field), needs(style));
     }
     for (const svg of document.querySelectorAll("svg")) {
-      if (!isSeen(svg) || switchedOff(svg) || box(svg).width < 4) continue;
-      const back = behind(svg);
       const drawn = svg.querySelector("path, circle, rect, line, polyline, polygon");
-      if (!back || !drawn) continue;
+      if (!drawn || !isSeen(svg) || switchedOff(svg) || box(svg).width < 4) continue;
       const style = styleOf(drawn);
       const inkOf = style.stroke !== "none" ? style.stroke : style.fill;
       if (inkOf === "none" || inkOf.startsWith("url")) continue;
-      const own = colour(inkOf);
-      const has = ratio(over([own[0], own[1], own[2], own[3] * faded(svg)], back), back);
-      if (has < 2.995) found.push(finding(svg, `the sign "${svg.getAttribute("data-icon") ?? (className(svg) || who(svg))}" has ${has.toFixed(2)} to 1, it needs 3`));
+      test(svg, `the sign "${svg.getAttribute("data-icon") ?? (className(svg) || who(svg))}"`, colour(inkOf), faded(svg), 3);
     }
-    return found;
+    return { found, unmeasured: [...new Set(unmeasured)] };
+  }
+
+  /** How an element and the boxes around it look: taken while the keyboard is elsewhere, and again when it is there. A choice shows it on its label, a button sometimes on its card. */
+  function look(el) {
+    const own = (one) => { const s = getComputedStyle(one); return { el: one, outline: s.outlineStyle === "none" ? 0 : parseFloat(s.outlineWidth), outlineColour: s.outlineColor, inside: parseFloat(s.outlineOffset) < 0, border: ["Top", "Right", "Bottom", "Left"].map((side) => (s[`border${side}Style`] === "none" ? 0 : parseFloat(s[`border${side}Width`]))).join(), borderColour: s.borderBottomColor, shadow: s.boxShadow, ground: s.backgroundColor }; };
+    return [...new Set([el, el.closest("label"), el.nextElementSibling, ...[...up(el)].slice(1, 7)])].filter((one) => one && one !== document.body && one !== document.documentElement).map(own);
+  }
+  /** How well one sees that the keyboard is there, by what has changed since [rest]: 3 to 1 is enough, 0 is nothing at all. */
+  function focusSeen(el, rest) {
+    styles.clear();
+    const best = [0];
+    for (const now of look(el)) {
+      const before = rest?.find((one) => one.el === now.el);
+      const around = behind(now.el.parentElement ?? now.el);
+      const under = behind(now.el);
+      const ring = (text, grounds) => grounds && best.push(least(colour(text), 1, grounds));
+      if (now.outline > 0 && (!before || before.outline !== now.outline || before.outlineColour !== now.outlineColour)) ring(now.outlineColour, now.inside ? under : around);
+      if (now.shadow !== "none" && now.shadow !== before?.shadow) for (const one of list(now.shadow)) if (/ [1-9][\d.]*px(?: inset)?$/.test(one) || /px [1-9][\d.]*px [\d.]+px(?: inset)?$/.test(one)) ring(one.replace(/ -?[\d.]+px.*$/, ""), /inset/.test(one) ? under : around);
+      // A line or a ground that was there before shows it only by how far it is from what it was.
+      const changed = (from, to) => { const grounds = around ?? [[0, 0, 0, 1]]; best.push(Math.min(...grounds.map((g) => ratio(over(colour(to), g), over(colour(from), g))))); };
+      if (before && now.border !== "0,0,0,0" && (before.borderColour !== now.borderColour || before.border !== now.border)) changed(before.border === "0,0,0,0" ? "transparent" : before.borderColour, now.borderColour);
+      if (before && before.ground !== now.ground) changed(before.ground, now.ground);
+    }
+    return Math.max(...best);
   }
 
   /** The system asks for less movement: nothing may slide, grow or turn. A change of colour or of strength is no movement. */
@@ -461,7 +655,10 @@ window.madadMeasures = (() => {
     const byIds = (el, key) => (el.getAttribute(key) ?? "").split(/\s+/).filter(Boolean).map((id) => document.getElementById(id)?.textContent ?? "").join(" ");
     const drawn = (el) => { const copy = el.cloneNode(true); copy.querySelectorAll("[aria-hidden=true], svg:not([aria-label])").forEach((one) => one.remove()); return copy.textContent; };
     const all = [];
-    const add = (el, text, more = {}) => all.push({ text: say(text), voice: langOf(el), own: voiceOf(el) === "own", at: rect(box(el)), who: who(el), ...more });
+    /** The words that are no name: a name is a piece of its own (<bdi> without a language) of at most four words. */
+    const isName = (el) => el.matches("bdi:not([lang])") && el.textContent.trim().split(/\s+/).length <= 4;
+    const sentence = (el, text) => { if (isName(el)) return ""; const copy = el.cloneNode(true); copy.querySelectorAll("bdi").forEach((one) => isName(one) && one.remove()); return text === el.textContent ? copy.textContent : text; };
+    const add = (el, text, more = {}) => all.push({ text: say(text), sentence: sentence(el, text), voice: langOf(el), own: voiceOf(el) === "own", at: rect(box(el)), who: who(el), ...more });
     for (const el of document.querySelectorAll("#root *, body > [class*=md], body > [class*=md] *")) {
       if (el.closest("[aria-hidden=true], [inert], svg") || !el.checkVisibility({ visibilityProperty: true })) continue;
       if (el.matches(PRESS)) add(el, byIds(el, "aria-labelledby") || el.getAttribute("aria-label") || [...(el.labels ?? [])].map(drawn).join(" ") || el.getAttribute("alt") || drawn(el) || el.getAttribute("title") || el.getAttribute("placeholder") || el.value || "", { press: true });
@@ -486,12 +683,14 @@ window.madadMeasures = (() => {
 
   return {
     /** Everything that depends on the size of the window and of the letters. */
-    places(given) { styles.clear(); const rows = readRows(); const { found, shortened } = size(rows, given); return { found: [...order(rows), ...found], shortened }; },
+    places(given) { styles.clear(); isWindow = given.whole; const rows = readRows(); const { found, shortened } = size(rows, given); return { found: [...order(rows), ...found], shortened }; },
     /** What is the same in every size. */
     looks({ lang, parts }) { styles.clear(); const rows = readRows(); return { found: [...(parts ? [] : direction(lang)), ...signs(lang), ...movement(), ...told()], words: markWords(rows) }; },
     /** What depends on dark and light. */
-    colours() { styles.clear(); return { found: contrast(readRows()) }; },
+    colours() { styles.clear(); return contrast(readRows()); },
     spoken() { styles.clear(); return spoken(); },
     canPress,
+    look,
+    focusSeen,
   };
 })();
