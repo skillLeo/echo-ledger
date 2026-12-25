@@ -81,8 +81,8 @@ async function play(call, fault, place) {
     const server = await machine.look();
     const { checks, times } = checksOf({ call, bytes, report, server, requests: machine.companies.requests(), holding: (text) => machine.companies.holding(text).length, file: machine.paired, folder: place, secrets: machine.secrets, fault: { ...FAULTS[fault], happens: events } });
     writeFileSync(join(place, 'checks.json'), JSON.stringify(checks, null, 2));
-    // How long and how loud each clip was, and which engine got it: no word and no key.
-    const clips = machine.companies.requests().map(({ engine, clip }) => ({ engine, ms: clip?.ms, loudest: clip?.loudest }));
+    // Each request: which engine got it, when it came and ended, and how long and loud its clip was. No word and no key.
+    const clips = machine.companies.requests().map(({ engine, at_ms, ended_ms, status, hung_up, clip }) => ({ engine, at_ms, ended_ms, status, hung_up, ms: clip?.ms, loudest: clip?.loudest }));
     writeFileSync(join(place, 'clips.json'), JSON.stringify(clips));
     console.log([
       `\n=== ${call.name}, ${fault}: ${says}`, `${call.title}: ${call.lines.length} lines, ${(call.duration_ms / 1000).toFixed(0)} s, in ${place}`,

@@ -160,7 +160,7 @@ export class PretendEngines {
 
   /**
    * Every request since the start or the last `clear`, in the order they came: { n, engine, method, path, headers, body,
-   * parts, clips, clip, at_ms, status, fault, hung_up }. `clips` are all sounds it holds, whether it was taken or not, and
+   * parts, clips, clip, at_ms, ended_ms, status, fault, hung_up }. `clips` are all sounds it holds, whether it was taken or not, and
    * `clip` is the one the engine heard, else the first. `status` is null while no answer went out; `hung_up` says that
    * the caller left before the whole answer was there.
    */
@@ -357,8 +357,9 @@ export class PretendEngines {
   async #play(incoming, path, body, at_ms, response) {
     const { method } = incoming;
     const found = ROUTES.find((one) => one.fits.test(`${method} ${path}`));
-    const kept = { n: (this.#requests.at(-1)?.n ?? 0) + 1, engine: found?.engine.id ?? null, method, path, headers: {}, body: Buffer.from(UNREADABLE), parts: null, clips: [], clip: null, at_ms, status: null, fault: null, hung_up: false };
+    const kept = { n: (this.#requests.at(-1)?.n ?? 0) + 1, engine: found?.engine.id ?? null, method, path, headers: {}, body: Buffer.from(UNREADABLE), parts: null, clips: [], clip: null, at_ms, ended_ms: null, status: null, fault: null, hung_up: false };
     this.#requests.push(kept);
+    response.once('close', () => { kept.ended_ms = Math.round(performance.now() - this.#started); });
     try {
       return await this.#answer(incoming, path, body, found, kept, response);
     } catch (error) {
