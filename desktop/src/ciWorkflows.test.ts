@@ -329,6 +329,32 @@ describe("only main, v1.1 and v* tags are handed a signing secret (SIGN-REF)", (
     expect(check.text).toContain('"Unsigned build: the code-signing certificate signs only main, v1.1 and v* tags (docs/SIGNING.md)."');
   });
 
+  it("only a build of a branch ci/madad-… has test switches on, never one of main, v1.1, a tag or a pull request", () => {
+    const only = "ECHOLEDGER_TEST_FLAGS: ${{ startsWith(github.ref, 'refs/heads/ci/madad-') && 'md_window' || '' }}";
+    for (const name of workflows) {
+      const workflow = read(`workflows/${name}`);
+      const named = workflow.split("\n").filter((line) => line.includes("ECHOLEDGER_TEST_FLAGS"));
+      const builds = name === "desktop-mac.yml" || name === "desktop-windows.yml";
+      expect(named.map((line) => line.trim()), name).toEqual(builds ? [only] : []);
+      if (!builds) continue;
+      const step = steps(workflow).find((s) => s.text.includes(only))!;
+      expect(step.text, name).toContain("tauri-apps/tauri-action@");
+      // The step that signs with the Developer ID never names it, and no such branch is one that signs.
+      expect(step.text, name).not.toContain("secrets.APPLE_CERTIFICATE");
+    }
+    // Every name given is one of Madad's that the app knows: the core passes over any other without a word.
+    const given = only.match(/&& '([^']+)' \|\|/)![1].split(",");
+    const known = readFileSync(join(root, "desktop/src-tauri/src/ui_flags.rs"), "utf8");
+    for (const flag of given) {
+      expect(flag).toMatch(/^(md|gt)_/);
+      expect(known).toContain(`"${flag}",`);
+    }
+    // No build script or config names it either.
+    for (const path of ["desktop/package.json", "desktop/src-tauri/build.rs", "desktop/src-tauri/tauri.conf.json", "desktop/src-tauri/tauri.release.conf.json", "desktop/vite.config.ts"]) {
+      expect(readFileSync(join(root, path), "utf8"), path).not.toContain("ECHOLEDGER_TEST_FLAGS");
+    }
+  });
+
   it("docs/SIGNING.md, which the runs' summaries point to, says so", () => {
     const doc = readFileSync(join(root, "docs/SIGNING.md"), "utf8").replace(/\s+/g, " ");
     expect(doc).toContain("Only runs on `main`, `v1.1` and `v*` tags are given a signing secret (`SIGNING_REF` in both workflows)");
