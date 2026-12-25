@@ -39,7 +39,7 @@ final class SonioxKey
             try {
                 return CarbonImmutable::parse($configured);
             } catch (Throwable) {
-                Log::warning('ECHOLEDGER_SONIOX_KEY_IN_MESSAGE_UNTIL is not a date; Soniox\'s own is used');
+                Log::warning('A cutoff in the configuration is not a date; the default is used', ['config' => 'echoledger.soniox_key_in_message_until']);
             }
         }
 
