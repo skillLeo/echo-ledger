@@ -3,7 +3,8 @@
 Server: `web/` (Laravel). Clients: `desktop/` (Tauri, all HTTP in Rust) and `mobile/` (Kotlin, OkHttp).
 If implementation and this file disagree, fix one of them in the same change — never leave drift.
 
-**Contract revision: 2.0.0-ct (2026-12-25; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+**Contract revision: 2.0.0-cu (2026-12-25; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+2.0.0-cu (proposed 2026-12-25, accepted when merged; BW-157, built on 2.0.0-cq; cr to ct belong to other branches; see "Caption time (since 2.0.0-cu)"): the server compares what an app reports for a recording's live captions with the lines of its live transcript, and counts what is clearly missing itself. No request and no answer changes; an app that reports what it streamed notices nothing.
 2.0.0-ct (proposed 2026-12-25, accepted when merged; built on 2.0.0-cq; see "`POST /api/stt/token`"): live captions, dictation and a practice's speech never stream from ElevenLabs any more: it keeps live sessions and has no call to delete them. ElevenLabs stays an engine for recordings. Where AssemblyAI has no key or does not hear the language, live captions of an app that speaks Soniox's stream, on a plan with Soniox, get a Soniox grant. The `503 provider_not_configured` of `live_captions` says "Live captions are not available right now. Your transcript comes after the recording." No field changes; apps keep reading `elevenlabs_realtime` for older servers.
 2.0.0-cs (proposed 2026-12-25, accepted when merged; built on 2.0.0-cm; see `PATCH /api/transcripts/{id}` and "Vocabulary (since v1.1)"): a corrected number is no rule. `learn` no longer offers a correction that changes a number, an amount, a percent, a date or a time, in digits or in English, Arabic or Urdu words ("4,000" → "5,000", "چار" → "پانچ", "May" → "March"), and `POST /api/vocabulary/replacements` answers one with `422 number_rule` and a sentence to show. Rules a project already has stay, and one typed by hand in the project's settings on the web is still saved. The apps change nothing
 2.0.0-cq (proposed 2026-12-25, accepted when merged; BW-123, built on 2.0.0-cl; see "`PUT /api/sessions/{id}/speakers`"): a speaker whose name is `null` keeps the name it has; only an empty name removes it. The desktop up to 2.2.0 sends `null` for every blank field, also when it had not read the names yet, and took them away. No field changes.
@@ -1479,6 +1480,18 @@ Storage › Monthly limit › Count a live session that never sends its usage is
 such grants close at nothing (turning it on later counts none of them). Until it is reported or runs out, each open grant
 (Live Translate keys excepted) counts in the server's monthly US$ limit at its full cost, so later grants are shorter and
 the limit can be reached (`403 budget_exceeded`); nobody is charged for that. A report under no grant counts as before.
+
+**Caption time (since 2.0.0-cu).** A line of the live transcript (`POST /api/sessions/{id}/transcripts`, `kind: "live"`)
+means its stream was open. So when a recording's lines arrive, or a report of its captions, or the charge of one of its
+grants, the server adds up how much of the recording has lines on each channel (two lines at most a minute apart count
+with the time between them, so captions turned on late or off in the middle are not counted for that time) and compares it
+with what is counted already. What is missing is counted in one usage row of the recording: `report_id`
+`captions/{session id}`, `source: "server"`, `model: "captions not reported"`, `use_case: "live_captions"`, on the channels
+that have lines, at the price of the grant's engine, in the month that grant was given. A report may be up to a minute
+shorter than its lines for each grant, and at most a quarter of them (never less than a minute), without anything being
+counted. Never counted: more than the recording is long or its grants could stream; anything when its device was given no
+captions grant of an engine the server pays for while it ran (an engine on the device). A report that comes later, however
+late, takes what it counts off that row again, and the row goes when nothing is missing any more.
 
 ### `POST /api/v1/stt/refusals` — `stt:token`, throttled (12/min/device) (24/min/person) (since 2.0.0-ad)
 Refused live sessions (ADM-01): an app tells the server that AssemblyAI refused one of its live sessions, so the admin
