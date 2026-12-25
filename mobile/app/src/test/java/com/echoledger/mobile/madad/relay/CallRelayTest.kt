@@ -13,6 +13,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 
 /** The connection of one call against a pretend relay, over a cable that can be cut or frozen. */
@@ -32,10 +33,21 @@ class CallRelayTest {
     /** Time the phone slept, on top of the real one. */
     @Volatile private var slept = 0L
 
+    /** What no thread caught. On a phone one of these closes the app, and the recording with it. */
+    private val uncaught = CopyOnWriteArrayList<Throwable>()
+    private val before = Thread.getDefaultUncaughtExceptionHandler()
+
+    @Before
+    fun setUp() {
+        Thread.setDefaultUncaughtExceptionHandler { _, e -> uncaught += e }
+    }
+
     @After
     fun tearDown() {
         started.forEach { it.leave() }
         relay.close()
+        Thread.setDefaultUncaughtExceptionHandler(before)
+        assertEquals("a fault that would close the app", emptyList<Throwable>(), uncaught.toList())
     }
 
     private fun ticket(n: Int, lastsMs: Long = 900_000) = TicketAnswer.Here(CallTicket(relay.url, "t$n", lastsMs, emptyList()))
@@ -124,6 +136,19 @@ class CallRelayTest {
         assertEquals(listOf("call.state") + both(1_000, 1_300), relay.connections[1].came.toList())
         assertEquals("one ticket is enough", 1, asked.get())
         assertEquals("a short break tells nobody", emptyList<CallNews>(), news.toList())
+    }
+
+    @Test
+    fun `a text that waits goes only after ready, behind how the call stands`() {
+        relay.saysReady = false
+        talk.waiting += """{"type":"memory"}"""
+        call()
+        waitFor("the connection") { relay.connections.size == 1 }
+        Thread.sleep(200)
+        assertEquals(emptyList<String>(), relay.connections[0].came.toList())
+        relay.connections[0].socket!!.send(PretendRelay.READY)
+        waitFor("both") { relay.connections[0].came.size == 2 }
+        assertEquals(listOf("call.state", "memory"), relay.connections[0].came.toList())
     }
 
     @Test
