@@ -1,27 +1,61 @@
 //! The second engines that hear a finished line again.
 //!
 //! What they get is an [`Ask`]: the clip, its language, and the words and facts to compare with. Nothing in it says whose
-//! call it is, and only the clip and its language are for an engine outside; the words stay in the relay. No engine is built
-//! in yet: [`engines`] is the one place that names them.
+//! call it is, and only the clip and its language are for an engine outside; the words stay in the relay.
+//!
+//! [`SecondEars`] are the engines of this relay: relay.toml says who hears which language ([`super::row`]), the server gives
+//! the keys ([`super::keys`]), and what an engine heard is compared here ([`super::compare`]).
+//!
+//! An engine may start before the line is finished, at a short pause ([`super::early`]). Then it hears an [`Early`] clip, and
+//! the line finds its answers in what was [`Started`].
 
+use std::future::ready;
 use std::pin::Pin;
 use std::sync::Arc;
+use std::time::Duration;
 
-use futures_util::{Stream, stream};
+use futures_util::{Stream, StreamExt, stream};
+use madad_core::key_facts::guess_lang;
+use madad_core::names::{NameIn, NameList};
+use madad_engines::Heard;
+use madad_record::input::{HeardWord, Name};
+use madad_record::output::SecondEar;
+use madad_record::record;
 use madad_sound::{Clip, Side};
+use serde_json::json;
 use serde_json::value::RawValue;
+use tokio::sync::mpsc;
+use tokio::task::JoinSet;
+use tokio::time::{Instant, sleep};
 
-use super::limits::Hold;
+use super::again::{AgainConfig, Listeners};
+use super::calls::Calls;
+use super::compare;
+use super::keys::{EarsConfig, Engines, Given, Make, MakeJudge};
+use super::limits::{Hold, Meter};
 use super::lines::{Answer, Word};
+use super::money::Money;
+use super::room::Rows;
+use super::row::Question;
+use crate::internal::InternalApi;
 use crate::session::SessionDeps;
+
+/// A company whose key is taken away in Admin hears nothing after this long.
+const FETCH_KEYS_EVERY: Duration = Duration::from_secs(60);
+/// Without an answer of the server for this long the relay lets go of the keys: one of them may be taken away by now.
+const KEYS_LAST: Duration = Duration::from_secs(600);
+const LOOK_AT_SWITCH: Duration = Duration::from_secs(5);
+/// Nobody can hear this line: no engine for its language has a key, all of them rest, or none had an answer.
+const NO_EAR: &str = "no_ear";
 
 /// Sound around a line that goes with it: an engine hears a word at the edge better with what is beside it.
 pub(super) const BEFORE_MS: u64 = 300;
 pub(super) const AFTER_MS: u64 = 300;
 
-/// One finished line to hear again. The sound is gone from memory when this is dropped.
+/// One finished line to hear again: its clip, or what was [`Started`] with it before. The sound is gone from memory when
+/// this is dropped.
 #[allow(missing_debug_implementations, reason = "sound is never printed")]
-pub struct Ask {
+pub struct Ask<C = Clip> {
     pub side: Side,
     /// Where the line itself starts and ends: the clip has some of its neighbours on both sides.
     pub start_ms: u64,
@@ -34,10 +68,162 @@ pub struct Ask {
     pub words: Vec<Word>,
     /// The facts in them with their ids, each as the app wrote it (docs/MADAD_CONTRACT.md, "Facts"), at most 32.
     pub facts: Vec<Box<RawValue>>,
-    pub clip: Clip,
+    /// The names of the call: an engine listens for them, and a line's words are compared with them.
+    pub names: Arc<Names>,
+    /// What pays for hearing it.
+    pub money: Money,
+    pub clip: C,
     /// Counts the bytes of all this for as long as somebody has it.
     #[allow(dead_code, reason = "it gives the bytes back when it is dropped")]
     pub(super) held: Hold,
+}
+
+/// How a person speaks, as far as the engines are chosen by it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Speech {
+    pub language: String,
+    /// English words stand in it.
+    english_inside: bool,
+    /// It is written in the letters of English.
+    latin: bool,
+    /// Whose model writes the words live.
+    family: String,
+}
+
+impl Speech {
+    pub(super) fn of(lang: Option<&str>, text: &str, ear1: Option<&str>) -> Self {
+        Speech {
+            language: lang.unwrap_or_else(|| guess_lang(text)).to_owned(),
+            english_inside: compare::has_english_inside(text),
+            latin: compare::is_latin_text(text),
+            family: compare::family(ear1),
+        }
+    }
+
+    /// Whether a clip that was heard for this one is as good for a line like `line`: English that nobody expected may be
+    /// written in the wrong letters.
+    pub(super) fn is_good_for(&self, line: &Speech) -> bool {
+        self.language == line.language
+            && self.family == line.family
+            && (self.english_inside || !line.english_inside)
+    }
+
+    fn question(self, names: &Names, clip: &Clip, money: &Money) -> Question {
+        Question {
+            clip: madad_engines::Clip::new(clip.samples()),
+            english_inside: self.english_inside,
+            names: names.to_listen_for(self.latin),
+            not_family: Some(self.family),
+            money: money.clone(),
+            language: self.language,
+        }
+    }
+}
+
+/// What somebody said until a short pause. Perhaps it is a whole line, perhaps they go on.
+#[allow(missing_debug_implementations, reason = "sound is never printed")]
+pub struct Early {
+    /// First and last voice.
+    pub start_ms: u64,
+    pub end_ms: u64,
+    /// As in this side's last line.
+    pub speech: Speech,
+    pub names: Arc<Names>,
+    pub money: Money,
+    pub clip: Clip,
+    pub(super) held: Hold,
+}
+
+/// An [`Early`] clip that is being heard. The engines go on although nobody waits for them yet; dropping this stops them.
+#[allow(
+    missing_debug_implementations,
+    reason = "words and sound are never printed"
+)]
+pub struct Started {
+    clip_from_ms: u64,
+    heard: mpsc::UnboundedReceiver<(Instant, Heard)>,
+    #[allow(dead_code, reason = "the engines stop when it is dropped")]
+    engines: JoinSet<()>,
+}
+
+impl Started {
+    fn new(
+        heard: impl Stream<Item = (Instant, Heard)> + Send + 'static,
+        clip_from_ms: u64,
+        held: Hold,
+    ) -> Self {
+        let (tell, told) = mpsc::unbounded_channel();
+        let mut engines = JoinSet::new();
+        engines.spawn(async move {
+            // The bytes count for as long as an engine may have the sound.
+            let _held = held;
+            let mut heard = std::pin::pin!(heard);
+            while let Some(answer) = heard.next().await {
+                if tell.send(answer).is_err() {
+                    return;
+                }
+            }
+        });
+        Started {
+            clip_from_ms,
+            heard: told,
+            engines,
+        }
+    }
+
+    /// The answers that are there, and those still to come.
+    fn answers(self) -> impl Stream<Item = (Instant, Heard)> + Send {
+        stream::unfold(self, |mut started| async move {
+            let answer = started.heard.recv().await?;
+            Some((answer, started))
+        })
+    }
+}
+
+/// The names of a call as the app gives them: people, companies, places and products. For most calls there are none.
+pub struct Names {
+    list: NameList,
+    /// Every written form, the likeliest name first.
+    forms: Vec<String>,
+    #[allow(dead_code, reason = "it gives the bytes back when it is dropped")]
+    held: Hold,
+}
+
+/// How many. Never a name.
+impl std::fmt::Debug for Names {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Names({} forms)", self.forms.len())
+    }
+}
+
+impl Names {
+    pub(super) fn new(names: Vec<Name>, held: Hold) -> Self {
+        let names: Vec<NameIn> = names
+            .into_iter()
+            .map(|Name { id, kind, forms }| NameIn { id, kind, forms })
+            .collect();
+        Names {
+            list: NameList::new(&names),
+            forms: names.into_iter().flat_map(|name| name.forms).collect(),
+            held,
+        }
+    }
+
+    pub(super) fn none(meter: &Arc<Meter>) -> Self {
+        Names::new(Vec::new(), Hold::none(meter))
+    }
+
+    pub(super) fn list(&self) -> &NameList {
+        &self.list
+    }
+
+    /// What an engine should listen for in a line in these letters. The names in the same ones come first: a company takes a
+    /// certain number of them, and leaves out the rest.
+    pub(super) fn to_listen_for(&self, latin: bool) -> Vec<String> {
+        let mut forms = self.forms.clone();
+        forms.sort_by_key(|form| compare::is_latin_text(form) != latin);
+        forms
+    }
 }
 
 /// What comes back for a line: each answer goes to the app as soon as it is there, a late one of another engine too. It
@@ -47,19 +233,279 @@ pub type Listening = Pin<Box<dyn Stream<Item = Answer> + Send>>;
 /// Something that hears a line again. It ends by itself, or is dropped: after 6 seconds, or with the call.
 pub trait Ears: Send + Sync + std::fmt::Debug {
     fn hear(&self, ask: Ask) -> Listening;
-}
 
-/// Hears nothing.
-#[derive(Debug)]
-struct None_;
+    /// Whether anybody can start before a line is finished. When not, nobody looks for pauses.
+    fn starts_early(&self) -> bool {
+        false
+    }
 
-impl Ears for None_ {
-    fn hear(&self, _: Ask) -> Listening {
-        Box::pin(stream::empty())
+    /// Hears what was said until a pause. `None`: nobody can now.
+    fn start(&self, _: Early) -> Option<Started> {
+        None
+    }
+
+    /// The line of a clip that was started is finished: [`Ears::hear`] with the answers of that.
+    fn go_on(&self, _: Ask<Started>) -> Listening {
+        Box::pin(stream::once(ready(no_ear())))
+    }
+
+    /// Who may listen again to a place in a line of this language ([`super::again`]). `None`: nobody now.
+    fn listeners(&self, _language: &str, _english_inside: bool) -> Option<Listeners> {
+        None
+    }
+
+    /// The companies' keys as the server has them now ([`Calls::fetch_engine_keys`]).
+    fn take_keys(&self, _: Given) {}
+
+    /// The engines the server opens, and their room ([`Calls::fetch_engine_rows`]).
+    fn take_rows(&self, _: Rows) {}
+
+    /// Whether there is any engine now, for whatever language.
+    fn anybody(&self) -> bool {
+        true
     }
 }
 
 /// The engines of this relay.
-pub fn engines(_: &SessionDeps) -> Arc<dyn Ears> {
-    Arc::new(None_)
+pub fn engines(deps: &SessionDeps) -> Arc<dyn Ears> {
+    let config = deps.config.get();
+    Arc::new(SecondEars::new(config.ears.clone(), config.again.clone()))
+}
+
+/// The companies that hear a line again. None of them does until the server has given its key.
+#[derive(Debug)]
+pub struct SecondEars {
+    engines: Engines,
+    early: bool,
+}
+
+impl SecondEars {
+    pub fn new(config: EarsConfig, again: AgainConfig) -> Self {
+        SecondEars {
+            early: config.early,
+            engines: Engines::new(config, again),
+        }
+    }
+
+    /// With engines and judges that only pretend, for a test.
+    pub fn made_by(
+        config: EarsConfig,
+        again: AgainConfig,
+        make: Box<Make>,
+        make_judge: Box<MakeJudge>,
+    ) -> Self {
+        SecondEars {
+            early: config.early,
+            engines: Engines::made_by(config, again, make, make_judge),
+        }
+    }
+}
+
+impl Ears for SecondEars {
+    fn hear(&self, ask: Ask) -> Listening {
+        let speech = Speech::of(ask.lang.as_deref(), &ask.text, ask.ear1.as_deref());
+        let question = speech.question(&ask.names, &ask.clip, &ask.money);
+        let row = self.engines.row();
+        if !row.anybody(&question) {
+            return Box::pin(stream::once(ready(no_ear())));
+        }
+        // From here on there is one copy of the sound, the engines' own.
+        let (ask, clip) = ask.without_clip();
+        let from_ms = clip.from_ms();
+        drop(clip);
+        let heard = compare::heard(&row, question, from_ms, (ask.start_ms, ask.end_ms));
+        answers(ask, heard, from_ms)
+    }
+
+    fn starts_early(&self) -> bool {
+        self.early && !self.engines.row().is_empty()
+    }
+
+    fn start(&self, early: Early) -> Option<Started> {
+        let Early {
+            start_ms,
+            end_ms,
+            speech,
+            names,
+            money,
+            clip,
+            held,
+        } = early;
+        let question = speech.question(&names, &clip, &money);
+        let row = self.engines.row();
+        if !row.anybody(&question) {
+            return None;
+        }
+        let from_ms = clip.from_ms();
+        let heard = compare::heard(&row, question, from_ms, (start_ms, end_ms));
+        Some(Started::new(heard, from_ms, held))
+    }
+
+    fn go_on(&self, ask: Ask<Started>) -> Listening {
+        let (ask, started) = ask.without_clip();
+        let from_ms = started.clip_from_ms;
+        answers(ask, started.answers(), from_ms)
+    }
+
+    fn listeners(&self, language: &str, english_inside: bool) -> Option<Listeners> {
+        self.engines.listeners(language, english_inside)
+    }
+
+    fn take_keys(&self, given: Given) {
+        self.engines.take(given);
+    }
+
+    fn take_rows(&self, rows: Rows) {
+        self.engines.take_rows(rows);
+    }
+
+    fn anybody(&self) -> bool {
+        !self.engines.row().is_empty()
+    }
+}
+
+impl<C> Ask<C> {
+    fn without_clip(self) -> (Ask<()>, C) {
+        let Ask {
+            side,
+            start_ms,
+            end_ms,
+            lang,
+            ear1,
+            text,
+            words,
+            facts,
+            names,
+            money,
+            clip,
+            held,
+        } = self;
+        let ask = Ask {
+            side,
+            start_ms,
+            end_ms,
+            lang,
+            ear1,
+            text,
+            words,
+            facts,
+            names,
+            money,
+            clip: (),
+            held,
+        };
+        (ask, clip)
+    }
+}
+
+/// What the engines heard, compared with the line of `ask`.
+fn answers(
+    ask: Ask<()>,
+    heard: impl Stream<Item = (Instant, Heard)> + Send + 'static,
+    clip_from_ms: u64,
+) -> Listening {
+    let Ask {
+        side,
+        start_ms,
+        end_ms,
+        lang,
+        text,
+        words,
+        facts,
+        names,
+        held,
+        ..
+    } = ask;
+    // A fact this relay cannot read is one it cannot answer for: the line then stays with one ear.
+    let facts: Result<Vec<record::Fact>, _> = facts
+        .iter()
+        .map(|fact| serde_json::from_str(fact.get()))
+        .collect();
+    let Ok(facts) = facts else {
+        return Box::pin(stream::once(ready(no_ear())));
+    };
+    let job = SecondEar {
+        // The call puts the line beside the answer.
+        line_id: String::new(),
+        side: match side {
+            Side::Me => record::Side::Me,
+            Side::Them => record::Side::Them,
+        },
+        start_ms,
+        end_ms,
+        lang,
+        heard: text,
+        words: words.into_iter().map(heard_word).collect(),
+        facts,
+    };
+    let data = compare::compared(heard, job, clip_from_ms, names.list.clone());
+    let mut answered = false;
+    Box::pin(
+        data.map(Some)
+            .chain(stream::once(ready(None)))
+            .filter_map(move |data| {
+                // The bytes count for as long as an engine may have the sound.
+                let _ = &held;
+                ready(match data {
+                    Some((data, wrote)) => {
+                        answered = true;
+                        Some(Answer {
+                            of: "ear2",
+                            data,
+                            wrote: Some(wrote),
+                        })
+                    }
+                    // Nobody had an answer: the app need not wait to the end.
+                    None => (!answered).then(no_ear),
+                })
+            }),
+    )
+}
+
+fn no_ear() -> Answer {
+    Answer {
+        of: "ear2",
+        data: json!({ "no_clip": NO_EAR }),
+        wrote: None,
+    }
+}
+
+fn heard_word(word: Word) -> HeardWord {
+    HeardWord {
+        text: word.text,
+        start_ms: Some(word.start_ms),
+        end_ms: Some(word.end_ms),
+        conf: word.conf,
+    }
+}
+
+impl Calls {
+    /// Asks the server for the companies' keys, now and every minute, for as long as calls are switched on. While they are
+    /// off, no key is kept.
+    pub fn fetch_engine_keys(self: &Arc<Self>, server: Arc<InternalApi>) {
+        let calls = Arc::clone(self);
+        tokio::spawn(async move {
+            let mut known = Instant::now();
+            loop {
+                if !calls.enabled() {
+                    calls.ears.take_keys(Given::default());
+                    sleep(LOOK_AT_SWITCH).await;
+                    continue;
+                }
+                match server.engine_keys().await {
+                    Ok(given) => {
+                        known = Instant::now();
+                        calls.ears.take_keys(given);
+                    }
+                    Err(error) => {
+                        tracing::warn!(event = "engine_keys_not_fetched", reason = %error);
+                        if known.elapsed() >= KEYS_LAST {
+                            calls.ears.take_keys(Given::default());
+                        }
+                    }
+                }
+                sleep(FETCH_KEYS_EVERY).await;
+            }
+        });
+    }
 }

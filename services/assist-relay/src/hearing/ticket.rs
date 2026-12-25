@@ -86,6 +86,9 @@ pub struct CallClaims {
     /// relay does not know are each a no.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rights: Option<Vec<String>>,
+    /// What everything but the captions of this call may cost, in US cents ([`super::money`]). Missing, it is nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cents: Option<u64>,
     pub iat: i64,
     pub exp: i64,
     pub jti: String,
@@ -376,9 +379,10 @@ mod tests {
                 read.sub.as_str(),
                 read.ws.as_str(),
                 read.dev.as_str(),
-                read.n
+                read.n,
+                read.cents
             ),
-            ("42", "7", "311", 3)
+            ("42", "7", "311", 3, Some(150))
         );
         assert_eq!(
             read.allowed(),
@@ -556,6 +560,10 @@ mod tests {
         assert_eq!(read(&with("n", json!(0))), Err(AuthError::Claims));
         assert_eq!(read(&with("n", json!(-1))), Err(AuthError::Claims));
         assert_eq!(read(&with("role", json!("viewer"))), Err(AuthError::Claims));
+        for bad in [json!(-1), json!(0.5), json!("50")] {
+            let ticket = with("cents", bad.clone());
+            assert_eq!(read(&ticket), Err(AuthError::Claims), "cents: {bad}");
+        }
         assert_eq!(
             read(&with("iss", json!("someone"))),
             Err(AuthError::Audience)
