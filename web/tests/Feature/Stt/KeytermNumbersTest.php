@@ -141,7 +141,7 @@ it('sends every engine the names and no number, for a finished recording', funct
 })->with([SttProviderKey::AssemblyAi, SttProviderKey::ElevenLabs, SttProviderKey::AzureMai, SttProviderKey::Soniox, SttProviderKey::Groq, SttProviderKey::Gemini,
     SttProviderKey::WhisperCppLocal]);
 
-it('gives a live stream of every engine the names and no number', function (SttProviderKey $engine) {
+it('gives every live stream the names and no number', function (SttProviderKey $engine) {
     hintsForEveryEngine($this);
     $stt = app(SttManager::class);
 
@@ -149,4 +149,4 @@ it('gives a live stream of every engine the names and no number', function (SttP
 
     expect($grant->keyterms)->toBe(['Farah Khan', 'Studio']);
     expectNamesOnly(urldecode((string) json_encode($grant->grants, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)));
-})->with([SttProviderKey::AssemblyAi, SttProviderKey::ElevenLabs, SttProviderKey::AzureMai, SttProviderKey::Soniox]);
+})->with([SttProviderKey::AssemblyAi, SttProviderKey::AzureMai, SttProviderKey::Soniox]); // ElevenLabs takes recordings only.

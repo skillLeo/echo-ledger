@@ -35,7 +35,7 @@ function upload({ parts, hear, store }) {
   return { status: 201, json: about };
 }
 
-function start({ body, pick, store }) {
+function start({ body, pick, store, now }) {
   const asked = jsonOf(body);
   if (asked === null || typeof asked !== 'object' || Array.isArray(asked)) return invalid(null, 'the body is not a JSON object');
   if (asked.model !== MODEL) return refuse(400, 'model_not_available', `The model ${asked.model} is not available.`, { fields: ['model'] });
@@ -68,7 +68,7 @@ function start({ body, pick, store }) {
     file_id: file.id,
     tokens,
     ms,
-    from: performance.now(),
+    from: now,
     takes: Math.max(SHORTEST_WAIT_MS, row.after_ms ?? 0),
     fails: row.finish === 'error' ? 'internal_error' : file.sound ? undefined : 'invalid_audio_file',
     about: {
@@ -85,18 +85,18 @@ function start({ body, pick, store }) {
       client_reference_id: asked.client_reference_id ?? null,
     },
   });
-  return { status: 201, json: aboutJob(job) };
+  return { status: 201, json: aboutJob(job, now) };
 }
 
-function statusOf({ from, takes, fails, broke }) {
-  const passed = performance.now() - from;
+function statusOf({ from, takes, fails, broke }, now) {
+  const passed = now - from;
   if (broke) return 'error';
   if (passed < takes) return passed < takes / 2 ? 'queued' : 'processing';
   return fails ? 'error' : 'completed';
 }
 
-function aboutJob(job) {
-  const status = statusOf(job);
+function aboutJob(job, now) {
+  const status = statusOf(job, now);
   const error_type = status === 'error' ? job.broke ?? job.fails : null;
   return { ...job.about, status, audio_duration_ms: status === 'queued' ? 0 : job.ms, error_type, error_message: error_type && 'The transcription failed.' };
 }
@@ -107,19 +107,19 @@ const withJob = (does) => (request) => {
 };
 const notNow = (message) => refuse(409, 'transcription_invalid_state', message);
 
-const look = withJob((job) => ({ status: 200, json: aboutJob(job) }));
-const fetchWords = withJob((job, { params }) => (statusOf(job) === 'completed'
+const look = withJob((job, { now }) => ({ status: 200, json: aboutJob(job, now) }));
+const fetchWords = withJob((job, { params, now }) => (statusOf(job, now) === 'completed'
   ? { status: 200, json: { id: params.id, text: job.tokens.map((token) => token.text).join(''), tokens: job.tokens } }
   : notNow('The transcription is not completed.')));
-const eraseJob = withJob((job, { params, store }) => {
-  if (['queued', 'processing'].includes(statusOf(job))) return notNow('The transcription is still processing.');
+const eraseJob = withJob((job, { params, store, now }) => {
+  if (['queued', 'processing'].includes(statusOf(job, now))) return notNow('The transcription is still processing.');
   store.drop('transcription', params.id);
   return { status: 204 };
 });
 
-function eraseFile({ params, store }) {
+function eraseFile({ params, store, now }) {
   if (!store.drop('file', params.id)) return missing('file');
-  for (const job of store.all('transcription')) if (job.file_id === params.id && ['queued', 'processing'].includes(statusOf(job))) job.broke = 'file_not_found';
+  for (const job of store.all('transcription')) if (job.file_id === params.id && ['queued', 'processing'].includes(statusOf(job, now))) job.broke = 'file_not_found';
   return { status: 204 };
 }
 
