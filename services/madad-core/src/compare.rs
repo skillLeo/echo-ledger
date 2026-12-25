@@ -16,7 +16,7 @@ use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 use crate::difflib::SequenceMatcher;
-use crate::key_facts::{Fact, Line, Mark, book, guess_lang, language, line, lists, which_day};
+use crate::key_facts::{Fact, Line, Mark, Phrases, book, guess_lang, language, line, lists, which_day};
 use crate::text::{Token, slice};
 use crate::value::{Value, py_mod};
 
@@ -806,6 +806,8 @@ pub fn translation(first: &str, second: &str, lang: &str, to: &str) -> Vec<Doubt
             f.two_meanings.clear();
         }
     }
+    prayer_said(&mut a, &mut b, to);
+    prayer_said(&mut b, &mut a, lang);
     let hours: HashSet<u64> = plain_hours(&a, lang).into_iter().chain(plain_hours(&b, to)).collect();
     let mut out = Vec::new();
     for group in [&COUNT[..], &DAYS[..], &["per"][..]] {
@@ -817,7 +819,48 @@ pub fn translation(first: &str, second: &str, lang: &str, to: &str) -> Vec<Doubt
     month_by_number(&mut out, (&a, lang), (&b, to));
     out.extend(codes_in_translation(&a, &b));
     out.extend(not_in_translation(&a, &b));
+    out.extend(turned_round((&a, lang), (&b, to)));
     out
+}
+
+/// بعد الظهر is "in the afternoon" and "after noon" as well: then neither the prayer nor the noon needs a partner.
+fn prayer_said(a: &mut Line, b: &mut Line, to: &str) {
+    if b.every.iter().any(|f| f.kind == "prayer") {
+        return;
+    }
+    for f in a.every.iter_mut().filter(|f| f.kind == "prayer") {
+        let name = f.value.py_str();
+        if book(to).prayer_said.get(&name).is_some_and(|words| b.toks.iter().any(|t| words.contains(&t.word))) {
+            f.soft = true;
+            let noon = |f: &&mut Fact| name == "dhuhr" && f.kind == "time" && f.value.num() == Some(720.0) && f.unit.as_deref() == Some("pm");
+            b.every.iter_mut().filter(noon).for_each(|f| f.soft = true);
+        }
+    }
+}
+
+/// "At least 5,000" that became "at most", "before Friday" that became "after": the numbers are right and the meaning is
+/// turned round. Only when each text has nothing but its own side. "Before" a prayer is a part of that fact.
+fn turned_round(a: (&Line, &str), b: (&Line, &str)) -> Option<Doubt> {
+    let side = |(l, lang): (&Line, &str), p: &Phrases| {
+        let free = |r: &Range<usize>| {
+            let not = r.start > 0 && book(lang).not.contains(&l.toks[r.start - 1].word);
+            !not && !l.every.iter().any(|f| f.kind != "not" && span(&l.toks, f).contains(&r.start))
+        };
+        (0..l.toks.len()).filter_map(|i| p.at(&l.toks, i, false).map(|(_, n)| i..i + n)).find(free)
+    };
+    let fact = |l: &Line, r: &Range<usize>| {
+        let words: Vec<&str> = l.toks[r.clone()].iter().map(|t| t.word.as_str()).collect();
+        let mut f = Fact::new("word", words.join(" "), None);
+        (f.start, f.end) = place(&l.toks, r)?;
+        f.text = slice(&l.chars, f.start as usize, f.end as usize);
+        Some(f)
+    };
+    let pairs = book(a.1).turned.iter().zip(&book(b.1).turned);
+    pairs.flat_map(|(x, y)| [(&x[0], &x[1], &y[0], &y[1]), (&x[1], &x[0], &y[1], &y[0])]).find_map(|(own, other, theirs, turned)| {
+        let (here, there) = (side(a, own)?, side(b, turned)?);
+        let both = side(a, other).is_some() || side(b, theirs).is_some();
+        (!both).then(|| Doubt::new("word", fact(a.0, &here), fact(b.0, &there)))
+    })
 }
 
 /// شهر 3 is March, and so is "month 3" in its translation: the month and the number behind the word "month" are no doubt.

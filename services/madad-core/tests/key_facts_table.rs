@@ -40,7 +40,7 @@ fn read() {
     let t = table();
     let mut bad = Vec::new();
     let rows = t["read"].as_array().unwrap();
-    assert!(rows.len() >= 1025, "the table lost read rows: {}", rows.len());
+    assert!(rows.len() >= 1128, "the table lost read rows: {}", rows.len());
     for row in rows {
         let text = row["text"].as_str().unwrap();
         let got = kf::read(text, lang(row, "lang").as_deref());
@@ -61,7 +61,7 @@ fn compare() {
     let t = table();
     let mut bad = Vec::new();
     let rows = t["compare"].as_array().unwrap();
-    assert!(rows.len() >= 241, "the table lost compare rows: {}", rows.len());
+    assert!(rows.len() >= 273, "the table lost compare rows: {}", rows.len());
     for row in rows {
         let (first, second) = (row["first"].as_str().unwrap(), row["second"].as_str().unwrap());
         let got = kf::compare(first, second, lang(row, "lang").as_deref(), lang(row, "second_lang").as_deref());

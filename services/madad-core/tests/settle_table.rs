@@ -53,7 +53,7 @@ fn cases() {
     let d = data();
     let list = names(&d);
     let cases = d["cases"].as_array().unwrap();
-    assert!(cases.len() >= 95, "the table lost cases: {}", cases.len());
+    assert!(cases.len() >= 100, "the table lost cases: {}", cases.len());
     let mut bad = Vec::new();
     for c in cases {
         let confidence: Vec<(String, f64)> =
