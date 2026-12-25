@@ -255,6 +255,8 @@ impl Keeper {
             Input::Settled(settled) => self.ear2(settled),
             Input::Fact(news) => self.news(news),
             Input::Translation(translated) => self.translation(&translated),
+            Input::NotHeardAgain(said) => self.not_heard_again(&said),
+            Input::NotTranslated(said) => self.not_translated(&said.line_id),
             Input::Card(card) => self.card(card),
             Input::CardGone(away) => self.card_gone(&away),
             Input::Say(say) => self.say(say),
@@ -276,6 +278,8 @@ impl Keeper {
                 input @ (Input::Settled(_)
                 | Input::Fact(_)
                 | Input::Translation(_)
+                | Input::NotHeardAgain(_)
+                | Input::NotTranslated(_)
                 | Input::Card(_)
                 | Input::CardGone(_)
                 | Input::Say(_)
@@ -475,6 +479,8 @@ pub struct Counts {
     pub late: u64,
     pub other_file: u64,
     pub unreadable: u64,
+    /// Lines and facts that nobody could hear again.
+    pub not_heard_again: u64,
 }
 
 #[cfg(test)]

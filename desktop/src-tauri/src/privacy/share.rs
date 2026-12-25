@@ -272,10 +272,14 @@ pub enum Pinned {
     Captions,
     /// The Live Assist answer card (in its header).
     Card,
+    /// The call window with its small bar (its own page only): what it says of prices and offers is for the person, so
+    /// the captions' switch never shows it. No page can name it, and no list has it ([`Pinned::ALL`]).
+    #[serde(skip_deserializing)]
+    Call,
 }
 
 impl Pinned {
-    /// The four, in the order Settings and the menus list them.
+    /// The four, in the order Settings and the menus list them (the call window has its switch in itself alone).
     pub const ALL: [Pinned; 4] = [Pinned::Main, Pinned::Pill, Pinned::Captions, Pinned::Card];
 
     pub fn of_label(label: &str) -> Option<Self> {
@@ -284,6 +288,7 @@ impl Pinned {
             crate::overlay::PILL => Some(Pinned::Pill),
             super::ASSIST => Some(Pinned::Card),
             crate::overlay::OVERLAY => Some(Pinned::Captions),
+            crate::overlay::call::CALL | crate::overlay::call::BAR => Some(Pinned::Call),
             _ => None,
         }
     }
@@ -294,14 +299,15 @@ impl Pinned {
             Pinned::Pill => crate::overlay::PILL,
             Pinned::Card => super::ASSIST,
             Pinned::Captions => crate::overlay::OVERLAY,
+            Pinned::Call => crate::overlay::call::CALL,
         }
     }
 
     /// The window's own switch, in its own words.
     pub fn switch_label(self, shown: bool) -> &'static str {
         match (self, shown) {
-            (Pinned::Main, false) => "Show this window in screen shares",
-            (Pinned::Main, true) => "Hide this window from screen shares",
+            (Pinned::Main | Pinned::Call, false) => "Show this window in screen shares",
+            (Pinned::Main | Pinned::Call, true) => "Hide this window from screen shares",
             (Pinned::Pill, false) => "Show the controls in screen shares",
             (Pinned::Pill, true) => "Hide the controls from screen shares",
             (Pinned::Card, false) => "Show this card in screen shares",
@@ -319,13 +325,20 @@ impl Pinned {
     pub fn shown_by_default(self, in_call: bool, private: bool) -> bool {
         match self {
             Pinned::Main => !(in_call && private),
-            Pinned::Pill | Pinned::Captions | Pinned::Card => in_call && !private,
+            Pinned::Pill | Pinned::Captions | Pinned::Card | Pinned::Call => in_call && !private,
         }
     }
 
     /// Whether the window is in screen shares now (pure): the person's choice on it, else the default.
     pub fn shown(self, own: Option<bool>, in_call: bool, private: bool) -> bool {
         own.unwrap_or(self.shown_by_default(in_call, private))
+    }
+
+    /// Whether only a press on the window itself can bring it into screen shares from here on (pure): it is out of them
+    /// now, and the start of the next call leaves it out too. That start forgets a choice to show it, keeps one to hide
+    /// it, and goes by the account's switch as it is then (`account`: as it is now).
+    pub fn stays_private(self, own: Option<bool>, in_call: bool, private: bool, account: bool) -> bool {
+        !self.shown(own, in_call, private) && !self.shown(own.filter(|shown| !shown), true, account)
     }
 }
 
@@ -407,7 +420,8 @@ pub fn reach(supported: bool, remote: bool, mac: bool, last_check: Option<bool>)
 /// recordings can see of it now (CA-A4's words). "Private" whenever EchoLedger hides the window (its flag held, or it
 /// stepped the window off the screen for a whole-screen share); a caution only where EchoLedger detects or measured
 /// that it can't cover it, or a Mac never checked; "Visible" when the window is shown (docs/capture-matrix.md "The line").
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+// In the order of what is said when two windows share one line: the later, the more must be said.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ShareLine {
     /// Green: "Private · only you can see this".
@@ -723,6 +737,8 @@ mod tests {
         assert_eq!(Pinned::of_label(crate::overlay::PILL), Some(Pinned::Pill));
         assert_eq!(Pinned::of_label(crate::overlay::REVIEW), None, "the after-call card has no toggle");
         assert_eq!(Pinned::of_label(crate::overlay::DICTATION), None);
+        assert_eq!(crate::overlay::call::WINDOWS.map(Pinned::of_label), [Some(Pinned::Call); 2], "the call window's own, never the captions'");
+        assert!(!Pinned::ALL.contains(&Pinned::Call), "in no menu");
         for which in Pinned::ALL {
             assert_eq!(Pinned::of_label(which.label()), Some(which));
         }
@@ -739,11 +755,35 @@ mod tests {
             assert!(!which.shown(None, true, true));
         }
         assert!(Pinned::Main.shown_by_default(false, true), "outside a call the main window is shown");
-        for which in [Pinned::Pill, Pinned::Captions, Pinned::Card] {
+        for which in [Pinned::Pill, Pinned::Captions, Pinned::Card, Pinned::Call] {
             assert!(!which.shown_by_default(false, true), "{which:?} belongs to calls: hidden by default whenever it is open");
         }
         // The person's choice wins, during a call and outside one.
         assert!(Pinned::Card.shown(Some(true), true, true) && !Pinned::Main.shown(Some(false), false, true));
+    }
+
+    #[test]
+    fn a_window_stays_private_only_where_the_next_call_leaves_it_out_too() {
+        for which in [Pinned::Pill, Pinned::Captions, Pinned::Card, Pinned::Call] {
+            for (own, in_call, private, account, stays) in [
+                // Nothing chosen, the account's switch on: private in this call, between calls and in the next one.
+                (None, true, true, true, true),
+                (None, false, true, true, true),
+                // The switch off: between two calls it is private, and the next one shows it without a press.
+                (None, false, false, false, false),
+                // Turned off during a call: that call stays as it started, the next one doesn't.
+                (None, true, true, false, false),
+                // In screen shares now.
+                (None, true, false, false, false),
+                (Some(true), true, true, true, false),
+                (Some(true), false, true, true, false),
+                // A choice to hide it outlives the next call's start.
+                (Some(false), true, false, false, true),
+                (Some(false), false, false, false, true),
+            ] {
+                assert_eq!(which.stays_private(own, in_call, private, account), stays, "{which:?}: own {own:?}, in a call {in_call}, private {private}, account {account}");
+            }
+        }
     }
 
     #[test]

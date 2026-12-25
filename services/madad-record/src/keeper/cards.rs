@@ -13,7 +13,7 @@ use super::{Keeper, Phase};
 use crate::facts;
 use crate::input::{Away, By, FromChecks, MadeFrom, Reason};
 use crate::record::{
-    Agreed, AgreedState, Card, CardLevel, Checks, Deal, Fact, Level, Line, Moment, Names, Offer, OfferState, Proof, Purpose, Say, Side, State, Why, Worth,
+    Agreed, AgreedItem, AgreedState, Card, CardLevel, Checks, Deal, Fact, Level, Line, Moment, Names, Offer, OfferState, Proof, Purpose, Say, Side, State, Why, Worth,
 };
 
 /// Between two new cards, and as long as a card may wait for its turn. A question and a changed price never wait, and no
@@ -624,7 +624,9 @@ impl Keeper {
         if !self.is_of_this_file(deal.file_id.as_ref()) {
             return;
         }
-        if self.help.by_hand.is_some_and(|by_hand| by_hand.is_after(deal.state)) {
+        // A version only grows: whoever sends a lower one does not know yet what both have said yes to.
+        let is_older = |item: &AgreedItem| self.help.deal.items.iter().any(|known| known.id == item.id && item.version < known.version);
+        if self.help.by_hand.is_some_and(|by_hand| by_hand.is_after(deal.state)) || deal.items.iter().any(is_older) {
             self.counts.late += 1;
             return;
         }
@@ -1118,9 +1120,21 @@ mod tests {
             assert!(!call.kinds(before).contains(&"agreed.changed"), "{by_hand}");
             assert_eq!(call.newest("agreed.changed"), &deal);
 
+            // So does an offer that knows nothing of the yes: the deal would be gone.
+            let is_yes = by_hand == "agreed.they_said_yes";
+            waiting(&mut call, 6_250, "draft");
+            assert_eq!(call.newest("agreed.changed") == &deal, is_yes, "{by_hand}");
+
             // A new offer is news, and so is another read back.
-            waiting(&mut call, 6_300, "draft");
-            assert_eq!(call.newest("agreed.changed")["state"], "draft");
+            let mut news = deal.clone();
+            news["state"] = json!("draft");
+            news.as_object_mut().expect("a deal").remove("agreed_at");
+            news["items"][0]["offer"] = json!({"value": {"kind": "amount", "value": 5_000, "unit": "SAR"}, "by": "them", "state": "proposed", "proof": [quote(1, 1_000, "It is 5,000 riyals.")]});
+            call.put(6_300, "agreed", json!({"made_from": [], "item": news}));
+            assert_eq!(call.newest("agreed.changed")["items"][0]["offer"]["value"]["value"], 5_000, "{by_hand}");
+            if is_yes {
+                continue;
+            }
             command(&mut call, 6_400, "agreed.read_back", json!({}));
             waiting(&mut call, 6_500, "reading_back");
             assert_eq!(call.newest("agreed.changed")["state"], "reading_back");
