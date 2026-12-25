@@ -34,6 +34,14 @@ final class HintNumbers
      */
     private static ?array $words = null;
 
+    /**
+     * Every word with which the reader can find something, also the days, hours and shares that are no number words ("noon",
+     * "thirteenth", "a third"). Only for the look before the reader: one too many costs half a millisecond.
+     *
+     * @var array<string, true>|null
+     */
+    private static ?array $clues = null;
+
     /** [$term] without its amounts, shares, lengths of time, times, dates, codes and numbers over ten. */
     public static function without(string $term): string
     {
@@ -83,7 +91,7 @@ final class HintNumbers
         $places = [];
         foreach (self::LANGS as $lang) {
             foreach (KeyFacts::read($term, $lang) as $fact) {
-                if ($fact->start >= 0 && self::goes($fact, $lang)) {
+                if ($fact->start >= 0 && self::goes($fact, $term, $lang)) {
                     $places[] = [$fact->start, $fact->end];
                 }
             }
@@ -92,24 +100,75 @@ final class HintNumbers
         return $places;
     }
 
-    private static function goes(Fact $fact, string $lang): bool
+    private static function goes(Fact $fact, string $term, string $lang): bool
     {
         // "A week" is no length anybody could mishear.
         if ($fact->soft || ! in_array($fact->kind, self::FACTS, true)) {
             return false;
         }
-        if ($fact->kind !== 'number') {
+        if (count(Text::tokens($fact->text, $lang)) > 1) {
             return true;
         }
 
-        return ! is_numeric($fact->value) || $fact->value > self::SMALL || ! Text::isWhole($fact->value + 0) || count(Text::tokens($fact->text, $lang)) > 1;
+        return match ($fact->kind) {
+            'number' => ! is_numeric($fact->value) || $fact->value > self::SMALL || ! Text::isWhole($fact->value + 0),
+            'time' => ! self::isWrittenAsAName($fact, $term),
+            default => true,
+        };
+    }
+
+    /** Noon, Noon Academy, Cafe Noon: a time of one word with a capital. Not "noon", and not behind a small word: "Lunch at Noon". */
+    private static function isWrittenAsAName(Fact $fact, string $term): bool
+    {
+        return preg_match('/^\P{L}*\p{Lu}/u', $fact->text) === 1
+            && preg_match('/(?<!\S)[^\s\p{L}]*\p{Ll}\S*\s*$/u', mb_substr($term, 0, $fact->start)) === 0;
     }
 
     private static function mayHoldOne(string $term): bool
     {
         preg_match_all('/[\p{L}\p{M}]+/u', $term, $found);
 
-        return array_any($found[0], self::isWord(...));
+        return array_any($found[0], fn (string $word): bool => self::isWord($word) || self::isClue($word));
+    }
+
+    private static function isClue(string $word): bool
+    {
+        $clues = self::clues();
+        $word = Text::fold($word);
+        if (isset($clues[$word]) || array_any(Text::arabicPrefixes($word), fn (array $cut): bool => isset($clues[$cut[1]]))) {
+            return true;
+        }
+        // اکیسویں, "ikkiswen": the twenty-first.
+        $ends = [...Book::data()['numbers']['ur']['ordinal_end'], ...Book::data()['numbers']['ur-Latn']['ordinal_end']];
+
+        return array_any($ends, fn (string $end): bool => str_ends_with($word, Text::fold($end)) && isset($clues[substr($word, 0, -strlen(Text::fold($end)))]));
+    }
+
+    /** @return array<string, true> */
+    private static function clues(): array
+    {
+        if (self::$clues !== null) {
+            return self::$clues;
+        }
+        $data = Book::data();
+        $found = [...array_keys($data['units']['clock_named']), ...array_keys($data['units']['clock_hours']),
+            ...array_keys($data['meaning']['part_of_payment']['parts']), ...$data['when']['first_day']['always'], ...$data['when']['first_day']['before_month']];
+        foreach (self::LANGS as $lang) {
+            foreach (['value', 'joined_scale', 'before_scale', 'prefix_alone', 'part_after', 'ordinal', 'loan_ordinal', 'times'] as $name) {
+                array_push($found, ...array_keys($data['numbers'][$lang][$name] ?? []));
+            }
+        }
+        $clues = [];
+        foreach ($found as $words) {
+            // منتصف الليل is one entry of two words.
+            foreach (preg_split('/\s+/u', (string) $words) ?: [] as $word) {
+                $clues[Text::fold($word)] = true;
+            }
+        }
+        // "A third", but every "a" would go to the reader.
+        unset($clues['a']);
+
+        return self::$clues = $clues;
     }
 
     /** @return array{latin: array<string, true>, arabic: array<string, true>} */

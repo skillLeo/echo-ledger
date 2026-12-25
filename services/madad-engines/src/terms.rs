@@ -92,13 +92,27 @@ fn is_a_name(term: &str, forbidden: &str) -> bool {
 pub fn holds_a_number(term: &str) -> bool {
     let digit = |c: char| is_decimal(c) || digit_value(c).is_some() || (is_word_letter(c) && !is_alpha(c));
     term.chars().any(digit)
-        || LANGS.iter().any(|lang| key_facts::read(term, Some(lang)).iter().any(|fact| never_in_a_hint(fact, lang)))
+        || LANGS.iter().any(|lang| key_facts::read(term, Some(lang)).iter().any(|fact| never_in_a_hint(fact, term, lang)))
 }
 
 /// The rule of `HintNumbers::goes()` in web/app/Stt/HintNumbers.php. "A week" is no length anybody could mishear.
-fn never_in_a_hint(fact: &Fact, lang: &str) -> bool {
-    let small = || fact.value.num().is_some_and(|value| value <= SMALL && is_int(value)) && tokens(&fact.text, lang).len() == 1;
-    !fact.soft && FACTS.contains(&fact.kind.as_str()) && (fact.kind != "number" || !small())
+fn never_in_a_hint(fact: &Fact, term: &str, lang: &str) -> bool {
+    let one_word = || tokens(&fact.text, lang).len() == 1;
+    let small = || fact.value.num().is_some_and(|value| value <= SMALL && is_int(value)) && one_word();
+    let stays = match fact.kind.as_str() {
+        "number" => small(),
+        "time" => one_word() && is_written_as_a_name(fact, term),
+        _ => false,
+    };
+    !fact.soft && FACTS.contains(&fact.kind.as_str()) && !stays
+}
+
+/// Noon, Noon Academy, Cafe Noon: a time of one word with a capital. Not "noon", and not behind a small word: "Lunch at Noon".
+fn is_written_as_a_name(fact: &Fact, term: &str) -> bool {
+    let first = |word: &str| word.chars().find(|c| is_alpha(*c));
+    let before: String = term.chars().take(usize::try_from(fact.start).unwrap_or(0)).collect();
+    let small_before = before.split_whitespace().last().and_then(first).is_some_and(char::is_lowercase);
+    first(&fact.text).is_some_and(char::is_uppercase) && !small_before
 }
 
 #[cfg(test)]
