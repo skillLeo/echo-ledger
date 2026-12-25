@@ -42,6 +42,7 @@ pub mod net;
 pub mod notifications;
 pub mod overlay;
 pub mod owner;
+pub mod panics;
 pub mod pending;
 pub mod people;
 pub mod playback_cache;
@@ -710,6 +711,10 @@ impl AppState {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Before every other hook. A debug build goes on after a panic, so that it can be looked at.
+    if !cfg!(debug_assertions) {
+        panics::end_the_app();
+    }
     // A test build says which switches it has on by itself, first of all; any other build says nothing.
     if let Some(line) = ui_flags::test_build_line(ui_flags::TEST_BUILD) {
         eprintln!("[echoledger] {line}");
