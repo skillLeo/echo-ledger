@@ -1624,6 +1624,15 @@ pub async fn record_now(app: AppHandle) -> AppResult<AppStatus> {
     Ok(status(&app))
 }
 
+/// Record here (a project's page): Record now, into that project.
+#[tauri::command]
+pub async fn record_into(app: AppHandle, client_id: String) -> AppResult<AppStatus> {
+    // The next recording's project: an id as the server makes them, nothing else.
+    project_id(&client_id)?;
+    crate::start_log::by(crate::start_log::StartedBy::Press, crate::actions::record_into(&app, client_id)).await?;
+    Ok(status(&app))
+}
+
 /// Settings → Notifications → Test: one notification of the category, whatever its switch and the quiet hours say.
 #[tauri::command]
 pub fn notification_test(app: AppHandle, category: crate::notifications::Category) -> bool {
@@ -1903,9 +1912,18 @@ pub async fn delete_session(app: AppHandle, id: String) -> AppResult<()> {
     Ok(())
 }
 
+/// The projects; `archived` (the redesigned Projects, projects_v2): the archived ones too, for their own section.
 #[tauri::command]
-pub async fn list_clients(state: State<'_, AppState>) -> AppResult<serde_json::Value> {
-    state.api()?.clients().await
+pub async fn list_clients(state: State<'_, AppState>, archived: Option<bool>) -> AppResult<serde_json::Value> {
+    let api = state.api()?;
+    if archived.unwrap_or(false) { api.clients_with_archived().await } else { api.clients().await }
+}
+
+/// Archives a project with every subproject in it, or brings it back (since 2.0.0-ai); an older server says it can't.
+#[tauri::command]
+pub async fn client_archive(state: State<'_, AppState>, id: String, archived: bool) -> AppResult<serde_json::Value> {
+    let answer = state.api()?.archive_client(project_id(&id)?, archived).await;
+    when_available(answer)?.ok_or_else(|| needs_newer_server("Archiving a project"))
 }
 
 /// The upload queue, oldest first.
@@ -2875,7 +2893,8 @@ fn main_window_handle(app: &AppHandle) -> isize {
 /// `language` (since v1.2) changes the recording's language without re-transcribing it.
 pub const SESSION_PATCH_KEYS: [&str; 6] = ["title", "client_id", "pinned", "keep", "labels", "language"];
 /// `keep_forever` since 2.0.0-am (STO-A): the project's recordings are never deleted automatically.
-pub const CLIENT_PATCH_KEYS: [&str; 9] = ["name", "color", "avatar", "pinned", "language", "ai_notes", "parent_id", "screens", "keep_forever"];
+/// `icon`, `color_token` and `description` since contract 2.0.0-cd (the redesigned Projects).
+pub const CLIENT_PATCH_KEYS: [&str; 12] = ["name", "color", "avatar", "pinned", "language", "ai_notes", "parent_id", "screens", "keep_forever", "icon", "color_token", "description"];
 /// `important` and `unimportant` since UX-22 (Mark as important; the server has taken them since contract 2.0.0-i).
 pub const BULK_ACTIONS: [&str; 10] = ["move", "label", "unlabel", "pin", "unpin", "keep", "unkeep", "important", "unimportant", "delete"];
 pub const BULK_EXPORT_FORMATS: [&str; 6] = ["txt", "md", "srt", "vtt", "json", "docx"];
@@ -2995,10 +3014,69 @@ pub fn new_client_body(name: &str, color: Option<String>, avatar: Option<String>
     Ok(body)
 }
 
-/// A new client folder (a project; since v1.5 inside another one with `parent_id`).
+/// The redesigned Projects' looks a new project may be made with (contract 2.0.0-cd).
+pub const CLIENT_LOOKS_KEYS: [&str; 3] = ["icon", "color_token", "description"];
+
+/// The icons a project may have (contract 2.0.0-cd "Project looks and Overview": Tabler names).
+pub const PROJECT_ICONS: [&str; 30] = [
+    "briefcase", "building", "building-store", "user", "users", "phone", "device-mobile", "code", "heart", "home", "star", "rocket", "school",
+    "stethoscope", "scale", "shopping-cart", "truck", "plane", "camera", "microphone", "music", "palette", "book", "file-text", "chart-bar",
+    "coin", "tool", "leaf", "world", "flag",
+];
+/// The colours a project may have (contract 2.0.0-cd), the label presets of the same names.
+pub const PROJECT_COLOURS: [&str; 8] = ["teal", "blue", "indigo", "purple", "pink", "red", "amber", "green"];
+/// The longest line a project's description may be, in characters.
+pub const PROJECT_DESCRIPTION_MAX: usize = 140;
+
+/// A project's id as it goes into a path (`clients/{id}/…`): letters, digits, `-` and `_` only, as the server makes them.
+pub fn project_id(id: &str) -> AppResult<&str> {
+    if crate::my_account::safe_id(id) {
+        Ok(id)
+    } else {
+        Err(AppError::msg("That is no longer on the server."))
+    }
+}
+
+/// A project's looks as the page gives them, checked before they are sent, as a server older than 2.0.0-cd has no rules
+/// for them: `icon` one of [`PROJECT_ICONS`], `color_token` one of [`PROJECT_COLOURS`], `description` at most
+/// [`PROJECT_DESCRIPTION_MAX`] characters; each may be `null` (back to the default). Other keys pass as they are.
+pub fn checked_looks(patch: serde_json::Map<String, serde_json::Value>) -> AppResult<serde_json::Map<String, serde_json::Value>> {
+    for (key, value) in &patch {
+        let named = |list: &[&str]| value.is_null() || value.as_str().is_some_and(|v| list.contains(&v));
+        let refusal = match key.as_str() {
+            "icon" if !named(&PROJECT_ICONS) => Some("Choose an icon from the list."),
+            "color_token" if !named(&PROJECT_COLOURS) => Some("Choose one of the colours."),
+            "description" if !(value.is_null() || value.as_str().is_some_and(|v| v.chars().count() <= PROJECT_DESCRIPTION_MAX)) => {
+                Some("Use at most 140 characters.")
+            }
+            _ => None,
+        };
+        if let Some(text) = refusal {
+            return Err(AppError::msg(text));
+        }
+    }
+    Ok(patch)
+}
+
+/// A new project's body with the looks it was given (only [`CLIENT_LOOKS_KEYS`], checked; nothing else from the page).
+pub fn with_looks(mut body: serde_json::Value, looks: Option<&serde_json::Map<String, serde_json::Value>>) -> AppResult<serde_json::Value> {
+    for (key, value) in checked_looks(looks.map(|l| allowed_patch(l, &CLIENT_LOOKS_KEYS)).unwrap_or_default())? {
+        body[key] = value;
+    }
+    Ok(body)
+}
+
+/// A new client folder (a project; since v1.5 inside another one with `parent_id`; since 2.0.0-cd with its looks).
 #[tauri::command]
-pub async fn client_create(state: State<'_, AppState>, name: String, color: Option<String>, avatar: Option<String>, parent_id: Option<String>) -> AppResult<serde_json::Value> {
-    let body = new_client_body(&name, color, avatar, parent_id)?;
+pub async fn client_create(
+    state: State<'_, AppState>,
+    name: String,
+    color: Option<String>,
+    avatar: Option<String>,
+    parent_id: Option<String>,
+    looks: Option<serde_json::Map<String, serde_json::Value>>,
+) -> AppResult<serde_json::Value> {
+    let body = with_looks(new_client_body(&name, color, avatar, parent_id)?, looks.as_ref())?;
     state.api()?.create_client(&body).await
 }
 
@@ -3006,7 +3084,7 @@ pub async fn client_create(state: State<'_, AppState>, name: String, color: Opti
 /// moves the project into another one (`parent_id`, `null` = the top level).
 #[tauri::command]
 pub async fn client_update(app: AppHandle, id: String, patch: serde_json::Map<String, serde_json::Value>) -> AppResult<serde_json::Value> {
-    let patch = allowed_patch(&patch, &CLIENT_PATCH_KEYS);
+    let patch = checked_looks(allowed_patch(&patch, &CLIENT_PATCH_KEYS))?;
     if patch.is_empty() {
         return Err(AppError::msg("Nothing to change."));
     }
@@ -3059,6 +3137,13 @@ pub fn list_colour(color: &str) -> AppResult<String> {
     if ok { Ok(color.to_ascii_lowercase()) } else { Err(AppError::msg("Choose one of the list colours.")) }
 }
 
+/// A label's icon (contract 2.0.0-ce): a name from the shared icon list (lower case letters, digits and dashes). The
+/// server checks it is in the list; this only keeps anything else from being sent.
+pub fn list_icon(icon: &str) -> AppResult<String> {
+    let ok = !icon.is_empty() && icon.len() <= 64 && icon.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
+    if ok { Ok(icon.to_string()) } else { Err(AppError::msg("Choose an icon from the list.")) }
+}
+
 /// The person's lists in their order; `None` on a server without lists yet (the Library shows its fixed chips only).
 #[tauri::command]
 pub async fn lists_get(app: AppHandle) -> AppResult<Option<Vec<crate::net::models::ListDto>>> {
@@ -3073,30 +3158,26 @@ pub async fn lists_get(app: AppHandle) -> AppResult<Option<Vec<crate::net::model
 
 /// "+" in the Library's list row: a new, empty list at the end; without a colour the server picks the least used.
 #[tauri::command]
-pub async fn list_create(app: AppHandle, name: String, color: Option<String>) -> AppResult<crate::net::models::ListDto> {
+pub async fn list_create(app: AppHandle, name: String, color: Option<String>, icon: Option<String>) -> AppResult<crate::net::models::ListDto> {
     let state = app.state::<AppState>();
     ensure_unlocked(&state)?;
     let name = list_name(&name)?;
     let color = color.as_deref().map(list_colour).transpose()?;
-    match state.api()?.create_list(&name, color.as_deref()).await {
+    let icon = icon.as_deref().map(list_icon).transpose()?;
+    match state.api()?.create_list(&name, color.as_deref(), icon.as_deref()).await {
         Err(e) if e.is_missing_route() => Err(needs_newer_server("Lists")),
         other => Ok(other?.data),
     }
 }
 
-/// Rename… and Change colour… on a list chip. A rename or a recolour changes every recording in the list: the Library
-/// syncs once afterwards (the page asks for it), not here as well.
+/// Rename… and Change colour… on a list chip, and the label editor (labels_v2). A rename or a recolour changes every
+/// recording in the list: the Library syncs once afterwards (the page asks for it), not here as well. `icon` sets the
+/// label's icon; an empty one takes it off (its dot then).
 #[tauri::command]
-pub async fn list_update(app: AppHandle, key: String, name: Option<String>, color: Option<String>) -> AppResult<crate::net::models::ListDto> {
+pub async fn list_update(app: AppHandle, key: String, name: Option<String>, color: Option<String>, icon: Option<String>) -> AppResult<crate::net::models::ListDto> {
     let state = app.state::<AppState>();
     ensure_unlocked(&state)?;
-    let mut patch = serde_json::Map::new();
-    if let Some(name) = name.as_deref() {
-        patch.insert("name".into(), list_name(name)?.into());
-    }
-    if let Some(color) = color.as_deref() {
-        patch.insert("color".into(), list_colour(color)?.into());
-    }
+    let patch = list_patch(name.as_deref(), color.as_deref(), icon.as_deref())?;
     if patch.is_empty() {
         return Err(AppError::msg("There is nothing to change."));
     }
@@ -3107,17 +3188,61 @@ pub async fn list_update(app: AppHandle, key: String, name: Option<String>, colo
     Ok(answer.data)
 }
 
-/// Delete list…: the label comes off its recordings (they stay); returns how many changed. The page syncs the Library
-/// once afterwards.
+/// What `PATCH /api/lists/{key}` is sent: only what changes; an empty icon is `null` (the dot).
+pub fn list_patch(name: Option<&str>, color: Option<&str>, icon: Option<&str>) -> AppResult<serde_json::Map<String, serde_json::Value>> {
+    let mut patch = serde_json::Map::new();
+    if let Some(name) = name {
+        patch.insert("name".into(), list_name(name)?.into());
+    }
+    if let Some(color) = color {
+        patch.insert("color".into(), list_colour(color)?.into());
+    }
+    match icon {
+        Some("") => {
+            patch.insert("icon".into(), serde_json::Value::Null);
+        }
+        Some(icon) => {
+            patch.insert("icon".into(), list_icon(icon)?.into());
+        }
+        None => {}
+    }
+    Ok(patch)
+}
+
+/// Delete list…: the label comes off its recordings (they stay); says how many changed and, from a 2.0.0-ce server,
+/// until when Undo can bring it back. The page syncs the Library once afterwards.
 #[tauri::command]
-pub async fn list_delete(app: AppHandle, key: String) -> AppResult<u64> {
+pub async fn list_delete(app: AppHandle, key: String) -> AppResult<crate::net::models::ListDeleted> {
     let state = app.state::<AppState>();
     ensure_unlocked(&state)?;
-    let answer = match state.api()?.delete_list(&key).await {
-        Err(e) if e.is_missing_route() => return Err(needs_newer_server("Lists")),
-        other => other?,
-    };
-    Ok(answer.changed)
+    match state.api()?.delete_list(&key).await {
+        Err(e) if e.is_missing_route() => Err(needs_newer_server("Lists")),
+        other => other,
+    }
+}
+
+/// Undo after a delete (labels_v2, contract 2.0.0-ce): within the minute, the label comes back with its name, colour,
+/// icon and place, and goes back on the recordings that lost it. The page syncs the Library once afterwards.
+#[tauri::command]
+pub async fn list_restore(app: AppHandle, key: String) -> AppResult<crate::net::models::ListRestored> {
+    let state = app.state::<AppState>();
+    ensure_unlocked(&state)?;
+    match state.api()?.restore_list(&key).await {
+        Err(e) if e.is_missing_route() => Err(needs_newer_server("Undoing a delete")),
+        other => other,
+    }
+}
+
+/// "Add suggested labels" and "Restore default labels" (labels_v2, contract 2.0.0-ce): the server adds the defaults
+/// the person lacks and answers the whole row.
+#[tauri::command]
+pub async fn lists_defaults(app: AppHandle) -> AppResult<crate::net::models::ListDefaults> {
+    let state = app.state::<AppState>();
+    ensure_unlocked(&state)?;
+    match state.api()?.add_default_lists().await {
+        Err(e) if e.is_missing_route() => Err(needs_newer_server("Suggested labels")),
+        other => other,
+    }
 }
 
 /// The person opened a recording here (`POST /api/sessions/{id}/opened`, since v1.3): it is no longer unread, on
