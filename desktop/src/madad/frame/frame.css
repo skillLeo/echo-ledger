@@ -76,7 +76,7 @@
 
 /* The heads of the two sides (the caption box puts each above its lines). */
 .mdf-side-head { display: flex; flex: none; align-items: center; gap: var(--el-space-12); min-inline-size: 0; padding: var(--el-space-12) var(--el-space-24) var(--el-space-8); white-space: nowrap; }
-.mdf-side-face { display: grid; flex: none; place-items: center; inline-size: var(--el-space-32); block-size: var(--el-space-32); border-radius: var(--el-radius-full); background: var(--el-role-bg-subtle); color: var(--el-role-speaker-them); font-size: var(--el-desktop-text-secondary-size); font-weight: 600; }
+.mdf-side-face { display: grid; flex: none; place-items: center; inline-size: var(--el-space-32); block-size: var(--el-space-32); border-radius: var(--el-radius-full); background: color-mix(in srgb, var(--el-role-text-primary) 6%, transparent); color: var(--el-role-speaker-them); font-size: var(--el-desktop-text-secondary-size); font-weight: 600; }
 .mdf-side-head[data-side="me"] > .mdf-side-face { color: var(--el-role-speaker-me); }
 /* A ring round the one who speaks, drawn outside so nothing moves. */
 .mdf-side-head[data-talking] > .mdf-side-face { outline: var(--el-focus-width) solid currentColor; outline-offset: var(--el-space-2); }

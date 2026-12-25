@@ -16,7 +16,7 @@
 /* The app's own headings have another face (styles.css). */
 :is(.mdp, .mdp-pick) :is(h2, h3) { font-family: inherit; }
 .mdp .mdp-big-title, .mdp-pick .mdp-big-title { font-size: var(--el-desktop-text-panel-title-size); line-height: var(--el-desktop-text-panel-title-line); font-weight: 600; }
-.mdp-face { display: grid; flex: none; place-items: center; inline-size: var(--el-space-32); block-size: var(--el-space-32); border-radius: var(--el-radius-full); background: var(--el-role-bg-subtle); color: var(--el-role-speaker-them); font-size: var(--el-desktop-text-secondary-size); font-weight: 600; }
+.mdp-face { display: grid; flex: none; place-items: center; inline-size: var(--el-space-32); block-size: var(--el-space-32); border-radius: var(--el-radius-full); background: color-mix(in srgb, var(--el-role-text-primary) 6%, transparent); color: var(--el-role-speaker-them); font-size: var(--el-desktop-text-secondary-size); font-weight: 600; }
 .mdp-face[data-side="me"] { color: var(--el-role-speaker-me); }
 .mdp-list, .mdp-sentences { display: flex; flex-direction: column; gap: var(--el-space-8); }
 
