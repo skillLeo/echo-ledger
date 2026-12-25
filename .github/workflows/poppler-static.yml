@@ -1,0 +1,72 @@
+# The programs that take the text and the pictures out of a PDF, page by page (poppler's pdftotext, pdftoppm and
+# pdftohtml, deploy/poppler/), built from the released source with no line changed, as programs that need no library of
+# the server. Runs when what they are built from changes, or by hand: one job, about ten minutes. It then prints invented
+# pages with LibreOffice, takes their text with the new programs under the limits the server sets, and keeps both for 14
+# days as the run's artifact. Nothing is deployed from here: the programs reach a server only with a deploy. No secrets.
+name: PDF programs
+
+on:
+  push:
+    paths:
+      - 'deploy/poppler/**'
+      - '.github/workflows/poppler-static.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: poppler-static-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build and try
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Build the programs (deploy/poppler/build.sh)
+        run: |
+          . deploy/poppler/sources.env
+          mkdir -p out
+          docker run --rm -v "$PWD/deploy/poppler:/src:ro" -v "$PWD/out:/out" "$BUILD_IMAGE" sh /src/build.sh /out
+          sudo chown -R "$(id -u):$(id -g)" out
+          cat out/*.sha256 out/poppler-*/SHA256SUMS out/poppler-*/packages.txt | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: LibreOffice, the fonts and Pillow
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libreoffice-writer-nogui python3-pil qpdf \
+            fonts-noto-core fonts-hosny-amiri fonts-sil-scheherazade fonts-dejavu-core fonts-liberation
+          soffice --version | tee -a "$GITHUB_STEP_SUMMARY"
+          fc-list : family | grep -E 'Naskh Arabic|Nastaliq|Amiri|Scheherazade|DejaVu Sans$|Liberation S' | sort -u
+
+      - name: Print the invented pages
+        run: python3 deploy/poppler/samples.py web/tests/Fixtures/madad/pages/texts.json out/samples "$(ls "$PWD"/out/poppler-*/bin/pdftoppm)"
+
+      - name: Take their text, under the server's limits
+        run: |
+          bin=$(dirname "$(ls "$PWD"/out/poppler-*/bin/pdftotext)")
+          export FONTCONFIG_FILE="$bin/../fonts.conf"
+          ulimit -v 1048576
+          for pdf in out/samples/*.pdf; do
+            echo "== $pdf"
+            timeout 10 "$bin/pdftotext" -enc UTF-8 "$pdf" - | head -4
+            timeout 10 "$bin/pdftoppm" -r 60 -png -singlefile "$pdf" out/try
+            timeout 10 "$bin/pdftohtml" -xml -hidden -i -stdout "$pdf" | grep -c '<text ' || true
+          done
+          rm -f out/try.png
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: pdf-programs
+          path: |
+            out/*.tar.gz
+            out/*.sha256
+            out/samples/*.pdf
+          if-no-files-found: error
+          retention-days: 14
