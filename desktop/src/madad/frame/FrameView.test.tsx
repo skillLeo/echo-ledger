@@ -1,0 +1,246 @@
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ShareLineKind } from "../../lib/ipc";
+import { word } from "../words";
+import { FrameView, type FrameViewProps, type Moment } from "./FrameView";
+import { SmallBarView } from "./SmallBarView";
+import { timeText } from "./clock";
+
+const sizeTo = (width: number, height: number) => {
+  Object.defineProperty(window, "innerWidth", { value: width, configurable: true });
+  Object.defineProperty(window, "innerHeight", { value: height, configurable: true });
+};
+const base: FrameViewProps = {
+  lang: "en", moment: "live", time: { ms: 256_000, running: false }, assistant: "Madad", file: { name: "James · Harbor Foods", about: "Client" }, them: "James", app: "Google Meet",
+  privacy: "private", layout: "split", onLayout: () => {}, onAction: () => {}, captionsOn: true, ownButtons: true, children: <p>lines</p>, panel: (tab) => <p>panel {tab}</p>,
+};
+const draw = (props: Partial<FrameViewProps> = {}) => render(<FrameView {...base} {...props} />);
+const button = (name: string | RegExp) => screen.getByRole("button", { name });
+
+beforeEach(() => sizeTo(1440, 900));
+afterEach(() => vi.useRealTimers());
+
+describe("the call window's frame", () => {
+  it("shows the state of the call in each moment", () => {
+    const says: Record<Moment, string> = { before: "No call yet", live: "Recording", paused: "Paused", after: "Call ended" };
+    for (const [moment, text] of Object.entries(says)) {
+      const { unmount } = draw({ moment: moment as Moment });
+      expect(screen.getByRole("banner").textContent).toContain(text);
+      unmount();
+    }
+  });
+
+  it("has the bottom bar of each moment, and never the parts that are not built", () => {
+    const bar = () => within(screen.getByRole("contentinfo")).getAllByRole("button").map((b) => b.textContent);
+    const during = ["Your voice", "Their voice", "Languages", "Captions", "Look at screen", "Mark", "Read back"];
+    const { rerender } = draw();
+    expect(bar()).toEqual([...during, "Pause", "Stop"]);
+    rerender(<FrameView {...base} moment="paused" />);
+    expect(bar()).toEqual([...during, "Resume", "Stop"]);
+    rerender(<FrameView {...base} moment="before" />);
+    expect(bar()).toEqual([...during, "Start"]);
+    rerender(<FrameView {...base} moment="after" />);
+    expect(bar()).toEqual(["Open recording", "Done"]);
+  });
+
+  it("reports each press, and closing is only ever 'close'", () => {
+    const onAction = vi.fn();
+    draw({ onAction });
+    for (const name of ["Pause", "Stop", "Mark", "Read back", "Captions", "Adjust", "Small bar", "Make bigger", /^Close this window/]) fireEvent.click(button(name));
+    expect(onAction.mock.calls.map(([a]) => a)).toEqual(["pause", "stop", "mark", "read_back", "captions", "adjust", "small_bar", "bigger", "close"]);
+  });
+
+  it("says on the X that the recording goes on, stays paused, or nothing at all when none runs", () => {
+    const { rerender } = draw();
+    expect(button("Close this window. Recording continues.")).toBeTruthy();
+    rerender(<FrameView {...base} moment="paused" />);
+    expect(button("Close this window. Recording stays paused.")).toBeTruthy();
+    rerender(<FrameView {...base} moment="before" />);
+    expect(button("Close this window")).toBeTruthy();
+  });
+
+  it("keeps a button that cannot work now reachable, with its reason, and a press does nothing", () => {
+    const onAction = vi.fn();
+    draw({ moment: "before", onAction });
+    for (const name of ["Captions", "Look at screen", "Mark", "Read back"]) {
+      const b = button(name);
+      expect(b.getAttribute("aria-disabled")).toBe("true");
+      expect(b.hasAttribute("disabled")).toBe(false);
+      expect(document.getElementById(b.getAttribute("aria-describedby")!)!.textContent).toBe("Works when you are in a call");
+      fireEvent.click(b);
+    }
+    expect(onAction).not.toHaveBeenCalled();
+    fireEvent.click(button("Languages"));
+    expect(onAction).toHaveBeenCalledWith("languages");
+  });
+
+  it("is green only when the core proved it private, and every other state says its own words", () => {
+    const kinds: ShareLineKind[] = ["private", "not_checked", "may_show", "black_box", "remote_desktop", "could_not_hide", "visible"];
+    for (const privacy of kinds) {
+      const { container, unmount } = draw({ privacy });
+      const sign = button(word(`window.privacy.${privacy}`, "en"));
+      expect([sign.dataset.tone, container.querySelector<HTMLElement>(".mdf")!.dataset.edge]).toEqual(privacy === "private" ? ["private", "private"] : ["care", "care"]);
+      unmount();
+    }
+  });
+
+  it("says of a web page that others see it on a shared screen, and offers no way to hide it", () => {
+    draw({ privacy: "web" });
+    fireEvent.click(button("Seen if you share this screen"));
+    expect(screen.getByRole("dialog").textContent).toContain("A web page cannot be hidden.");
+    expect(document.querySelector(".mdf")!.getAttribute("data-edge")).toBe("care");
+  });
+
+  it("greys what is not connected and leaves the rest as it is", () => {
+    const onAction = vi.fn();
+    draw({ onAction, works: ["mark"], them: "" });
+    for (const name of ["Pause", "Stop", "Read back"]) fireEvent.click(button(name));
+    expect(onAction).not.toHaveBeenCalled();
+    expect(button("Stop").className).toContain("plain");
+    fireEvent.click(button("Mark"));
+    expect(onAction.mock.calls).toEqual([["mark"]]);
+  });
+
+  it("names the other side as such while nobody knows their name", () => {
+    draw({ lang: "ar", them: "" });
+    expect(button(`صوت ${word("before.they", "ar")}`)).toBeTruthy();
+  });
+
+  it("explains the privacy sign on a press, changes nothing, and Esc closes only the explanation", () => {
+    const onAction = vi.fn();
+    const key = vi.fn();
+    window.addEventListener("keydown", key);
+    draw({ privacy: "may_show", onAction });
+    const sign = button("Others may see this");
+    fireEvent.click(sign);
+    expect(screen.getByRole("dialog").textContent).toContain(word("window.privacy.may_show.more", "en"));
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(sign);
+    expect(key).not.toHaveBeenCalled();
+    expect(onAction).not.toHaveBeenCalled();
+    window.removeEventListener("keydown", key);
+  });
+
+  it("says what will stand in the side panel while nothing is there", () => {
+    draw({ panel: () => null });
+    for (const [tab, says] of [["File", "What Madad knows from earlier calls"], ["Agreed", "What both sides said yes to"], ["Ask", "Your questions about this call"]]) {
+      fireEvent.click(button(tab));
+      expect(screen.getByRole("complementary").textContent).toContain(says);
+    }
+  });
+
+  it("gives the page after a call the whole width: no side panel and no button for it", () => {
+    draw({ moment: "after" });
+    expect(screen.queryByRole("complementary")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Side panel" })).toBeNull();
+  });
+
+  it("focus gives the newest line the whole width, with the panel behind its button", () => {
+    draw({ layout: "focus" });
+    expect(screen.queryByRole("complementary")).toBeNull();
+    expect(button("Side panel")).toBeTruthy();
+  });
+
+  it("for a page that only follows: its own foot in every size and moment, no choice of the person, and Adjust still in reach", () => {
+    const follows = { foot: <p>Pause and stop on your computer.</p>, signs: <em>Follows your computer</em>, tabs: ["file", "agreed"], fileFixed: true, ownButtons: false, adjust: () => <p>choices</p> } satisfies Partial<FrameViewProps>;
+    for (const [width, height] of [[1440, 900], [512, 350], [418, 860]]) for (const moment of ["before", "live", "paused", "after"] as const) {
+      sizeTo(width, height);
+      const { unmount } = draw({ ...follows, moment });
+      const at = `${width} ${moment}`;
+      expect(screen.getByRole("contentinfo").textContent, at).toBe("Pause and stop on your computer.");
+      expect(within(screen.getByRole("contentinfo")).queryAllByRole("button"), at).toEqual([]);
+      expect(screen.getByRole("banner").textContent, at).toContain("Follows your computer");
+      expect(screen.queryByRole("button", { name: /Harbor Foods/ }), at).toBeNull();
+      expect(screen.queryByRole("button", { name: "Back to the big window" }), at).toBeNull();
+      expect(screen.queryByRole("button", { name: "Ask" }), at).toBeNull();
+      fireEvent.click(button("Adjust"));
+      expect(screen.getByRole("dialog", { name: "Make it yours" }).textContent, at).toBe("choices");
+      unmount();
+    }
+  });
+
+  it("has the side panel beside the page when there is room, and behind a button when not", () => {
+    const { unmount } = draw();
+    fireEvent.click(button("Agreed"));
+    expect(screen.getByRole("complementary").textContent).toContain("panel agreed");
+    unmount();
+    sizeTo(1024, 700);
+    draw();
+    expect(screen.queryByRole("complementary")).toBeNull();
+    fireEvent.click(button("Side panel"));
+    expect(screen.getByRole("dialog", { name: "Side panel" }).textContent).toContain("panel file");
+  });
+
+  it("keeps Pause and Stop in the smallest window, and the rest behind More", () => {
+    sizeTo(512, 350);
+    const onAction = vi.fn();
+    draw({ onAction });
+    expect(within(screen.getByRole("contentinfo")).getAllByRole("button").map((b) => b.textContent)).toEqual(["Pause", "Stop", "More"]);
+    fireEvent.click(button("More"));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Mark" }));
+    expect(onAction).toHaveBeenCalledWith("mark");
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("is a narrow window next to the call in the side view: who, how it stands, five buttons, and the way back", () => {
+    sizeTo(418, 860);
+    const onAction = vi.fn();
+    const { rerender } = draw({ onAction, strip: (as) => <p>card {as}</p> });
+    expect(within(screen.getByRole("contentinfo")).getAllByRole("button").map((b) => b.textContent)).toEqual(["Languages", "Adjust", "Read back", "Pause", "Stop"]);
+    expect(screen.getByRole("banner").textContent).toBe("Call windowJames · Harbor FoodsRecording4:16PrivateBack to the big windowClose this window. Recording continues.");
+    expect(screen.getByRole("region", { name: "Madad" }).textContent).toBe("card stack");
+    fireEvent.click(button("Back to the big window"));
+    expect(onAction).toHaveBeenLastCalledWith("whole_window");
+    // Only what is proven gets the word; the full sentence is in the sign's name, always.
+    expect(button("Private. Only you can see this").textContent).toBe("Private");
+    rerender(<FrameView {...base} privacy="may_show" />);
+    expect(button("Others may see this").textContent).toBe("");
+    rerender(<FrameView {...base} moment="before" />);
+    expect(within(screen.getByRole("contentinfo")).getAllByRole("button").map((b) => b.textContent)).toEqual(["Languages", "Adjust", "Read back", "Start"]);
+  });
+
+  it("holds the strip's place with quiet words until a card fills it", () => {
+    const { rerender } = draw();
+    expect(screen.getByRole("region", { name: "Madad" }).textContent).toContain("Price, date and promise checks appear here during the call.");
+    rerender(<FrameView {...base} strip={(as) => <p>card {as}</p>} />);
+    expect(screen.getByRole("region", { name: "Madad" }).textContent).toBe("Madadcard cards");
+  });
+
+  it("draws the window's words in Urdu and Arabic from right to left, in the menu face", () => {
+    for (const lang of ["ar", "ur"] as const) {
+      const { container, unmount } = draw({ lang });
+      const root = container.querySelector<HTMLElement>(".mdf")!;
+      expect([root.lang, root.dir, root.dataset.face]).toEqual([lang, "rtl", "ar"]);
+      expect(button(word("bar.9", lang))).toBeTruthy();
+      unmount();
+    }
+  });
+
+  it("counts the recording's time by itself, and stands still while paused", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+    const { container, rerender } = draw({ time: { ms: 256_400, running: true } });
+    const time = () => container.querySelector(".mdf-time")!.textContent;
+    expect(time()).toBe("4:16");
+    act(() => void vi.advanceTimersByTime(3_700));
+    expect(time()).toBe("4:20");
+    rerender(<FrameView {...base} moment="paused" time={{ ms: 260_000, running: false }} />);
+    act(() => void vi.advanceTimersByTime(5_000));
+    expect(time()).toBe("4:20");
+    expect([timeText(0), timeText(3_736_000)]).toEqual(["0:00", "1:02:16"]);
+  });
+});
+
+describe("the small bar", () => {
+  it("says what the recording does and opens the window again", () => {
+    const onOpen = vi.fn();
+    const says = { recording: "Window closed. Recording continues.", paused: "Window closed. Recording is paused.", crashed: "Recording continues. Open the window again to see the captions." } as const;
+    for (const [state, text] of Object.entries(says)) {
+      const { unmount } = render(<SmallBarView lang="en" state={state as keyof typeof says} privacy="private" onOpen={onOpen} />);
+      expect(screen.getByRole("status").textContent).toBe(text);
+      fireEvent.click(button("Open again"));
+      unmount();
+    }
+    expect(onOpen).toHaveBeenCalledTimes(3);
+  });
+});

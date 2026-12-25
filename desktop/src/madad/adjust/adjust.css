@@ -1,0 +1,51 @@
+/* The Adjust panel and the line between the two sides. Every colour and size is a token (frame.test.ts reads this file too). */
+
+.mda { display: flex; flex-direction: column; gap: var(--el-space-16); padding: var(--el-space-16) var(--el-space-20) var(--el-space-20); }
+.mda-head { display: flex; align-items: center; justify-content: space-between; gap: var(--el-space-8); }
+.mda-title { margin: 0; font-family: inherit; font-size: var(--el-desktop-text-panel-title-size); line-height: var(--el-desktop-text-panel-title-line); font-weight: 600; }
+.mda-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--el-space-4) var(--el-space-12); }
+.mda-why { margin: 0; color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-secondary-size); line-height: var(--el-desktop-text-secondary-line); }
+
+.mda-pick { display: flex; }
+.mda-pick--row { gap: var(--el-space-2); padding: var(--el-space-2); border: var(--mdf-line); border-radius: var(--el-radius-lg); background: var(--el-role-bg-canvas); }
+.mda-pick--row > button { min-inline-size: var(--el-space-48); block-size: var(--el-space-32); padding-inline: var(--el-space-12); border-radius: var(--el-radius-md); color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-secondary-size); text-align: center; white-space: nowrap; }
+.mda-pick--row > button[aria-checked="true"] { background: var(--el-role-state-selected); color: var(--el-role-text-primary); font-weight: 600; }
+.mda-pick--tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--el-space-8); }
+.mda-pick--tiles > button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--el-space-4); min-block-size: calc(var(--el-space-64) + var(--el-space-8)); padding: var(--el-space-4); border: var(--mdf-line); border-radius: var(--el-radius-lg); font-size: var(--el-text-caption-size); line-height: var(--el-text-caption-line); text-align: center; }
+.mda-pick--tiles > button[aria-checked="true"] { border-color: var(--el-role-accent-default); color: var(--el-role-accent-text); }
+.mda-pick--tiles .mdf-icon { inline-size: var(--el-icon-lg); block-size: var(--el-icon-lg); stroke-width: 1.5; }
+
+.mda-side { display: flex; align-items: center; justify-content: center; gap: var(--el-space-8); min-block-size: var(--mdf-press); padding-inline: var(--el-space-12); border: var(--mdf-line); border-radius: var(--el-radius-lg); font-weight: 500; }
+.mda-side[aria-disabled="true"], .mda-pick[aria-disabled="true"] > button { color: var(--el-role-text-secondary); cursor: default; }
+
+.mda-size { display: flex; flex-direction: column; gap: var(--el-space-4); }
+.mda-size-words { display: flex; justify-content: space-between; gap: var(--el-space-12); }
+.mda-size-words > bdi { color: var(--el-role-text-secondary); font-variant-numeric: tabular-nums; }
+.mda-size > input { inline-size: 100%; block-size: var(--el-space-24); margin: 0; accent-color: var(--el-role-accent-default); cursor: pointer; }
+
+.mda-switches { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--el-space-4) var(--el-space-8); padding-block: var(--el-space-8); border-block: var(--mdf-line); }
+.mda-switch { display: flex; align-items: center; justify-content: space-between; gap: var(--el-space-8); min-block-size: var(--mdf-press); padding-inline: var(--el-space-8); border-radius: var(--el-radius-md); }
+/* 2 + 16 + 2 inside a hairline: the knob moves by its own width. */
+.mda-track { display: flex; flex: none; inline-size: calc(var(--el-space-16) * 2 + var(--el-space-2) * 2); padding: var(--el-space-2); border-radius: var(--el-radius-full); background: var(--el-role-border-strong); }
+.mda-knob { inline-size: var(--el-space-16); block-size: var(--el-space-16); border-radius: var(--el-radius-full); background: var(--el-role-bg-surface); transition: translate var(--el-motion-fast); }
+.mda-switch[aria-checked="true"] .mda-track { background: var(--el-role-accent-default); }
+.mda-switch[aria-checked="true"] .mda-knob { translate: 100% 0; }
+[dir="rtl"] .mda-switch[aria-checked="true"] .mda-knob { translate: -100% 0; }
+
+/* In the strip's head the same choices are small, in one row. Where they have no room they are in Adjust. */
+.mda-strip-switches { display: flex; flex: none; gap: var(--el-space-4); }
+.mda-switch--small { flex-direction: row-reverse; min-block-size: var(--el-space-32); font-size: var(--el-desktop-text-secondary-size); white-space: nowrap; }
+.mda-switch--small .mda-track { inline-size: calc(var(--el-space-12) * 2 + var(--el-space-2) * 2); }
+.mda-switch--small .mda-knob { inline-size: var(--el-space-12); block-size: var(--el-space-12); }
+.mdf-strip-head .mda-pick--row > button { block-size: var(--el-space-24); }
+
+.mda-switch:hover, .mda-side:not([aria-disabled="true"]):hover, .mda-pick:not([aria-disabled="true"]) > button:not([aria-checked="true"]):hover { background: var(--el-role-state-hover); }
+.mda-size > input:focus-visible, .mda-line:focus-visible { outline: var(--el-focus-width) solid var(--el-role-accent-focus); outline-offset: var(--el-focus-offset); border-radius: var(--el-radius-sm); }
+
+/* The line's place is the border itself, with no width; the part to take hold of is wider and lies half on each side. */
+.mda-line { position: absolute; inset-block: 0; inset-inline-start: 0; z-index: 1; display: grid; place-items: center; inline-size: var(--el-space-16); translate: -50% 0; cursor: col-resize; touch-action: none; }
+[dir="rtl"] .mda-line { translate: 50% 0; }
+.mda-line::before { content: ""; position: absolute; inset-block: 0; inset-inline-start: calc(50% - var(--el-border-hairline) / 2); inline-size: var(--el-border-hairline); background: var(--el-role-border-default); }
+.mda-grip { position: relative; display: block; inline-size: var(--el-space-12); block-size: var(--el-space-40); border: var(--el-border-hairline) solid var(--el-role-border-strong); border-radius: var(--el-radius-md); background: var(--el-role-bg-overlay); }
+.mda-grip::before { content: ""; position: absolute; inset-block: var(--el-space-12); inset-inline: var(--el-space-4); border-inline: var(--el-border-hairline) solid var(--el-role-text-secondary); }
+.mda-line:hover::before, .mda-line[data-dragging]::before { background: var(--el-role-accent-default); }
