@@ -117,7 +117,7 @@ private class Cable(private val to: Int) : Closeable {
         }
     }
 
-    private val door = ServerSocket(0, 50, InetAddress.getByName("localhost"))
+    private val door = ServerSocket(0, 50, InetAddress.getByName("localhost")).apply { receiveBufferSize = SHORT }
     private val pairs = CopyOnWriteArrayList<Pair>()
 
     @Volatile var away = false
@@ -133,6 +133,8 @@ private class Cable(private val to: Int) : Closeable {
                     near.close()
                     continue
                 }
+                // Said to the connection too: a Mac lets it grow again otherwise.
+                near.receiveBufferSize = SHORT
                 val pair = Pair(near, Socket(InetAddress.getByName("localhost"), to))
                 pairs += pair
                 carry(pair, near, pair.far)
@@ -165,6 +167,11 @@ private class Cable(private val to: Int) : Closeable {
             it.frozen = false
             it.close()
         }
+    }
+
+    private companion object {
+        /** As on a real line: a computer that talks to itself would take seconds of sound that nobody reads. */
+        const val SHORT = 16 * 1024
     }
 }
 

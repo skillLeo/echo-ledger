@@ -231,11 +231,17 @@ class CallRelayTest {
     @Test
     fun `a line that dies while sound goes is noticed as soon`() {
         sound = PretendSound(messageBytes = 3_000)
-        val call = call(quick.copy(pingMs = 400))
+        val call = call(quick.copy(pingMs = 400, heldMs = 60_000))
         connected(1)
         relay.freeze()
-        call.speak(0, 20_000)
-        waitFor("a new connection", seconds = 4) { relay.connections.size == 2 }
+        var at = 0L
+        waitFor("a new connection", seconds = 4) {
+            call.speak(at, at + 500)
+            at += 500
+            relay.connections.size == 2
+        }
+        // Had the dead line taken all of it, no message would have stood in the way of the ping.
+        assertTrue("the sound stood here", sound.thrownMs() > 0)
     }
 
     @Test
