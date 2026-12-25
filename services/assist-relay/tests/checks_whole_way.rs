@@ -36,6 +36,11 @@ async fn the_pretend_call_shows_exactly_the_planned_cards() {
         let (lang, played) = call.await.expect("the story of one language");
         assert_eq!(played.came(1..=3), played.planned(1..=3), "{lang}");
         let (others, planned) = (played.came(4..=9), played.planned(4..=9));
+        // The file of the story has a rule of our user, "Not below 4,500 for the website", and "four thousand for everything" breaks
+        // it. The story does not plan that card, which only our user sees; madad-checks says where it belongs.
+        let (ours, others): (Vec<Value>, Vec<Value>) = others.into_iter().partition(|card| card["private"] == true);
+        let about = |card: &Value| json!([card["check"], card["why"]["line_id"], card["vars"]["now"]["value"], card["proof"][0]["rule_id"]]);
+        assert_eq!(ours.iter().map(about).collect::<Vec<_>>(), [json!([6, "them-5", 4_000, "r-1"])], "{lang}");
         assert!(others.iter().filter(|card| card.is_object()).all(|card| planned.contains(card)), "{lang}: a card the story does not have: {others:?}");
         assert_eq!(played.world.files.asked.lock().unwrap()[0], json!({"call": "c-1", "file_id": "p_james"}));
         assert!(played.world.model.times() >= 9, "{lang}: {} questions", played.world.model.times());
