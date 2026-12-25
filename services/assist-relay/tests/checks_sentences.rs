@@ -15,15 +15,15 @@ use serde_json::{Value, json};
 use tokio::io::DuplexStream;
 use tokio::time::Instant;
 
-const KEEP: &str = "We agreed 5,000 riyals for the website. Can we keep it like that?\nاتفقنا على 5,000 ريال للموقع. هل نبقى على اتفاقنا؟";
+const KEEP: &str = "For the website we agreed on 5,000 riyals. Shall we stay with that?\nاتفقنا على 5,000 ريال للموقع. هل نبقى على اتفاقنا؟";
 const FINE: &str = "I’m well, thank you. And you?\nبخير، شكرًا لك. وأنت؟";
 /// However busy this machine is, by then it is there.
 const AT_LAST: Duration = Duration::from_secs(20);
 
-/// The kinds of result among these messages, and what is in them.
+/// The kinds of result among these messages, and what is in them. What was agreed has its own tests (`agreed.rs`).
 fn results(messages: &[Value]) -> Vec<(String, Value)> {
     let of = |message: &Value| Some((message["of"].as_str()?.to_owned(), message["data"].clone()));
-    messages.iter().filter_map(of).collect()
+    messages.iter().filter_map(of).filter(|(of, _)| of != "agreed").collect()
 }
 
 fn of<'r>(results: &'r [(String, Value)], kind: &str) -> Vec<&'r Value> {
@@ -86,7 +86,7 @@ async fn without_a_model_the_ready_sentence_comes_in_time() {
         let mut app = world.call(&with_file(1, "p_james", ticket("31", "12", &format!("c-{n}")))).await;
         world.model.takes_ms.store(20, Ordering::SeqCst);
         app.say("line.final", json!({"line": price(1, 5_600, "held", 1)})).await;
-        assert_eq!(app.stay(A_MOMENT * 2).await, Vec::<Value>::new());
+        assert!(results(&app.stay(A_MOMENT * 2).await).is_empty());
         if n == 3 {
             world.model.takes_ms.store(4_000, Ordering::SeqCst);
         }
@@ -162,6 +162,30 @@ async fn a_sentence_that_is_not_right_any_more_is_taken_back() {
         // A new sentence, when there is one, comes after the end of the old one.
         let at = |kind: &str| came.iter().position(|(of, _)| of == kind);
         assert!(at("say").is_none_or(|new| at("say_gone").is_some_and(|gone| gone < new)), "{reason}: {came:?}");
+    }
+}
+
+/// Our user has read the card and closes it, or the app shows another one: the sentence they are just saying stays.
+#[tokio::test]
+async fn a_sentence_may_stay_longer_than_its_card() {
+    let world = World::simple().await;
+    world.sentences(|_| Some(KEEP.into()));
+    for (n, how) in ["card.close", "card.not_important", "replaced"].into_iter().enumerate() {
+        let mut app = world.call(&with_file(1, "p_james", ticket("31", "12", &format!("c-{n}")))).await;
+        say_price(&mut app, 1, 5_600).await;
+        let came = until(&mut app, "say", 1).await;
+        let (card, say) = (of(&came, "card")[0]["item"].clone(), of(&came, "say")[0]["item"].clone());
+        if how == "replaced" {
+            app.say("check.gone", json!({"card_id": card["id"], "reason": how})).await;
+        } else {
+            command(&mut app, how, "k-1", json!({"card_id": card["id"]})).await;
+        }
+        let came = results(&app.stay(A_MOMENT * 2).await);
+        assert!(came.iter().all(|(kind, _)| kind != "say_gone" && kind != "card_gone"), "{how}: {came:?}");
+        // It still stands on the line. When that goes, nobody said it.
+        app.say("line.gone", json!({"line_id": "them-1"})).await;
+        let came = until(&mut app, "say_gone", 1).await;
+        assert_eq!(of(&came, "say_gone"), [&json!({"id": say["id"], "reason": "line_gone"})], "{how}: {came:?}");
     }
 }
 
@@ -266,6 +290,28 @@ async fn another_day_on_the_card_has_its_own_sentence() {
     let (card, say) = (&came[1].1["item"], &came[2].1["item"]);
     assert_eq!((&card["vars"]["better"], &say["command_id"], &say["card_id"]), (&json!("2027-01-12"), &json!("k-1"), &card["id"]));
     assert!(say["text"].as_str().unwrap().contains("12 January"), "{say}");
+}
+
+/// "Inshallah" is a kind yes without a day: our user has the question for one at hand, in the language of the other side. That a day
+/// in the same line keeps it quiet is a row of the table (`checks_days.rs`).
+#[tokio::test]
+async fn a_yes_without_a_day_has_the_question_for_one() {
+    let world = World::simple().await;
+    world.sentences(|_| None);
+    let ways = [("en", "Inshallah.", "Which day is good for you?"), ("ar", "إن شاء الله.", "أي يوم يناسبك؟"), ("ur", "ان شاء اللہ۔", "آپ کے لیے کون سا دن ٹھیک ہے؟")];
+    for (lang, yes, question) in ways {
+        let mut app = world.call(&with_file(1, "p_james", ticket("31", "12", &format!("c-{lang}")))).await;
+        let mut state = state(Some("p_james"));
+        state["sides"] = json!({"me": {"lang": "en", "tz": "Europe/London", "country": "GB"}, "them": {"lang": lang, "tz": "Asia/Riyadh", "country": "SA"}});
+        app.say("call.state", state).await;
+        let mut line = plain(1, yes);
+        line["lang"] = json!(lang);
+        app.say("line.settled", json!({"line": line})).await;
+        let came = until(&mut app, "say", 1).await;
+        let ([card], [say]) = (&of(&came, "card")[..], &of(&came, "say")[..]) else { panic!("{lang}: {came:?}") };
+        assert_eq!((&card["item"]["check"], &card["item"]["vars"]["clock"]), (&json!(8), &Value::Null), "{lang}: {card}");
+        assert_eq!((&say["item"]["text"], &say["item"]["card_id"]), (&json!(question), &card["item"]["id"]), "{lang}");
+    }
 }
 
 #[tokio::test]

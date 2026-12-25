@@ -217,7 +217,9 @@ impl World {
         if let Some(file_id) = &claims.file_id {
             app.say("call.state", state(Some(file_id))).await;
         }
-        assert_eq!(app.stay(A_MOMENT).await, Vec::<Value>::new());
+        // What was agreed before the call is told as soon as the file is there. That has its own tests (`agreed.rs`).
+        let came = app.stay(A_MOMENT).await;
+        assert!(came.iter().all(|message| message["of"] == "agreed"), "{came:?}");
         app
     }
 }

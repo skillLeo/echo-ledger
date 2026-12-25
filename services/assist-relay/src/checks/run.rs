@@ -369,8 +369,12 @@ impl CallChecks {
             }),
             // It came back in the stream: our user can see it.
             "check.card" => text(data, "/card/id").map(|id| self.checks.shown(&id)),
-            // The app took it away itself. It is not told of it again.
-            "check.gone" => text(data, "/card_id").map(|id| self.forget_card(&id)),
+            // The app took it away itself: another card stands there now, or it was told to.
+            "check.gone" => read(data).map(|CardGone { card_id, reason }| {
+                let reason = serde_json::from_value(reason).unwrap_or(Reason::Replaced);
+                self.has_left(&card_id, reason);
+                self.keep_sentences(reason);
+            }),
             "job" if job.as_deref() == Some("command") => read(data).map(|command| self.on_command(&command)),
             kind if kind.starts_with("line.") || kind.starts_with("fact.") => read(data).map(|WithLine { line }| self.on_line(&line)),
             _ => Some(()),
@@ -438,10 +442,10 @@ impl CallChecks {
             _ => {}
         }
         let Some(card) = word("card_id") else { return };
-        let tap = match command.command.as_str() {
-            "card.close" => Tap::Close,
-            "card.not_important" => Tap::NotImportant,
-            "card.wrong" => Tap::Wrong,
+        let (tap, reason) = match command.command.as_str() {
+            "card.close" => (Tap::Close, Reason::Closed),
+            "card.not_important" => (Tap::NotImportant, Reason::NotImportant),
+            "card.wrong" => (Tap::Wrong, Reason::Wrong),
             "card.day" => {
                 let out = word("date").map(|date| self.checks.day(card, date)).unwrap_or_default();
                 return self.take_for(out, Some(command_id), Reason::Replaced);
@@ -449,9 +453,8 @@ impl CallChecks {
             _ => return,
         };
         let out = self.checks.tap(card, tap);
-        // The app has taken it away already.
-        self.forget_card(card);
-        self.take_for(out, None, if tap == Tap::Wrong { Reason::Wrong } else { Reason::FactChanged });
+        self.has_left(card, reason);
+        self.take_for(out, None, reason);
     }
 
     /// The ticket is over: no question goes to the model before there is a new one. What is known stays for that.
@@ -670,6 +673,12 @@ impl CallChecks {
         self.ends(Word::Gone(id, reason));
     }
 
+    /// The app has taken this card away already, and is not told of it again. Its sentence may stay, but for a wrong one.
+    fn has_left(&mut self, id: &str, reason: Reason) {
+        self.forget_card(id);
+        self.facts.take(&Out::Gone(Away { id: id.to_owned(), reason }));
+    }
+
     fn ends(&mut self, word: Word) {
         self.gone.push_back(word.clone());
         if self.gone.len() > MOST_GONE {
@@ -772,6 +781,13 @@ impl CallChecks {
 #[derive(Deserialize)]
 struct WithLine {
     line: Line,
+}
+
+#[derive(Deserialize)]
+struct CardGone {
+    card_id: String,
+    #[serde(default)]
+    reason: Value,
 }
 
 fn read<T: DeserializeOwned>(data: &str) -> Option<T> {
