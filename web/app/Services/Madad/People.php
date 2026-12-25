@@ -10,7 +10,6 @@ use App\Models\AssistPrep;
 use App\Models\CaptureSession;
 use App\Models\Client;
 use App\Models\ClientContact;
-use App\Models\ClientFact;
 use App\Models\ClientFile;
 use App\Models\User;
 use App\Services\Callers\CallerMatcher;
@@ -38,6 +37,9 @@ final readonly class People
 
     /** The newest calls, and the newest documents, that a page shows; its counts say how many there are. */
     private const MAX_ROWS = 500;
+
+    /** What a fact says that closed its topic. */
+    private const CLOSES = ['agreed', 'cancelled'];
 
     private const CALL_COLUMNS = ['id', 'source_app', 'title', 'title_auto', 'title_by_person', 'origin', 'file_name', 'caller_name', 'caller_number', 'caller_source', 'started_at', 'duration_ms'];
 
@@ -202,7 +204,7 @@ final readonly class People
             if ($facts[0]['topic_id'] === null && ! isset($open[$topic])) {
                 continue;
             }
-            $closed = $known->deals[$topic] ?? $facts->first(static fn (array $fact): bool => in_array($fact['status'], ClientFact::DEAL_STATUSES, true));
+            $closed = $known->deals[$topic] ?? $facts->first(static fn (array $fact): bool => in_array($fact['status'], self::CLOSES, true));
             $stands = $closed ?? self::newest($facts);
             $before = $closed === null ? null : self::before($known, $closed);
             $state = match (true) {

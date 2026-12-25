@@ -28,8 +28,9 @@ const ONE_DOOR_FILES = ['app/Models/ClientTopic.php', 'app/Models/ClientFact.php
 /** Who may open the door. Add a new caller here with the reason; staff pages, exports for others and public pages never. */
 const ONE_DOOR_CALLERS = [
     // What the relay gets for a call that runs, and the person's own page before one.
-    'app/Services/Madad/Pack/BeforeCall.php', 'app/Services/Madad/Pack/CallPack.php', 'app/Services/Madad/Pack/Known.php',
-    'app/Services/Madad/ProjectFacts.php',
+    'app/Services/Madad/Pack/CallPack.php', 'app/Services/Madad/Pack/Known.php',
+    // The person's own list of people, and the page of one of them.
+    'app/Services/Madad/People.php', 'app/Services/Madad/ProjectFacts.php',
 ];
 
 /**
