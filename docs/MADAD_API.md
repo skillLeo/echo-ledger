@@ -184,7 +184,8 @@ for the next one 2 minutes before its end. When there is no ticket the captions 
 
 A person has US$3 of checks a month, and each running call holds back at most US$0.50 of it (`config/madad.php`). The next
 ticket of a call holds no second amount. The money is free again when the call is over and its last ticket has run out,
-30 seconds later.
+30 seconds later; so also when the recording was erased for good. What the call spent by then is booked (MA-13a): its row
+stays for that, with ids, times and numbers only, and goes 3 days later (sooner with its person or its workspace).
 
 ### What a ticket says
 
@@ -296,6 +297,49 @@ Before Madad opens: the price of a translated side in the price table (0.18 doll
 more streams at the same time asked from the engine. Short grants (`streaming.short_grants`) are not needed for this address:
 its streams end after 15 minutes either way.
 
+## MA-12b
+
+What stood on the screen stays with the recording: the last record of every line of a captioned call, as
+[MADAD_CONTRACT.md](MADAD_CONTRACT.md), section 4, writes it. The app sends them once, after the call and after its live
+captions.
+
+### `PUT /api/madad/calls/{session}/lines`
+
+`{session}` is the recording's id. Needs the right `sessions:write`. At most 10,000 lines and 8 MB:
+
+```json
+{"contract": "1.3.0", "lines": [{"id": "them-142", "side": "them", "n": 142, "rev": 9, "state": "clear", "…": "…"}]}
+```
+
+- Lines only: never a card, a sentence or the deal. A line that was taken back (`line.gone`) is not among them.
+- The order does not matter. The texts are kept to the last space.
+- A line that stands there twice is kept once: the record with the higher `rev`.
+- A field the server does not know is left out, and so is `meta`. A known field of another kind (a number where a text
+  belongs) refuses all of it, so that nothing is kept by half.
+
+`201` when they are kept, `200` when some were there already. The first ones count, and later ones change nothing:
+
+```json
+{"lines": 412, "contract": "1.3.0"}
+```
+
+| Answer | When (in this order) | The app |
+|---|---|---|
+| `404 not_found` | The person does not have the call window (`md_window`) now | comes again, for 14 days |
+| `403 not_allowed` | The person may only view in this workspace | throws them away |
+| `404 session_not_found` | Not the person's own recording in this workspace, or deleted | throws them away |
+| `409 keep_nothing` | The call is read only and keeps nothing | throws them away |
+| `409 audio_only` | The recording is kept as audio only | throws them away |
+| `409 no_captions_yet` | The live captions are not here yet | comes again |
+| `413 too_large` | More than 8 MB | throws them away |
+| `422 validation_failed` | `errors` names the place, such as `lines.3.heard.text`, never what stands there | throws them away |
+| `401`, `429`, any `5xx`, no answer at all | Signed out, too many at once, the server's own trouble, no internet | comes again, for 14 days |
+
+They hang on the live transcript, packed and sealed. They go with it in every way a recording can go, stay when only the sound
+is deleted, and stand in the person's own export as `live-captions-records.json`. Records that cannot be opened never stop an
+export: they are left out, and `could_not_be_opened` names their file at that recording in `manifest.json`. No address gives
+them back, and no page shows them. In the server's own code `App\Services\Madad\CallLines::of($recording)` does.
+
 ## MA-04e
 
 A ticket lasts 15 minutes. With this question, which the relay asks every 15 seconds for all its calls at once, a person who
@@ -343,9 +387,9 @@ admin.
 
 ### `POST /api/internal/madad/calls/numbers`
 
-For the relay, at least every 2 minutes while a call goes on, and at its end. That rhythm is a must: a recording that is
-erased for good takes its call with it, and what was spent since the last part is then booked nowhere. A part counts once: sent
-again it changes nothing, also with other numbers in it.
+For the relay, at least every 2 minutes while a call goes on, and at its end. The call outlives its recording: a part that
+comes after the recording was erased for good is counted and booked like any other. It goes with its person and its workspace;
+then the answer is `404`. A part counts once: sent again it changes nothing, also with other numbers in it.
 
 ```json
 {"call": "01J…", "part": 3,
@@ -358,11 +402,13 @@ again it changes nothing, also with other numbers in it.
 
 `200 {"counted": true}`, or `{"counted": false}` for a part that was counted before.
 
-- `call`: the recording's id, one that got a ticket (MA-04d). `part`: 1, 2, 3 … A part goes on with the same number until it is
-  answered.
+- `call`: the recording's id, one that got a ticket (MA-04d). `part`: a whole number from 1 to 100,000 that only goes up within
+  a call; numbers may be left out. A part goes on with the same number until it is answered.
 - `rows` and `screen`: at most 100 each, one of them not empty. A count that is left out is 0.
 - `language`, `engine`, `job`: only what `config('madad.MA-13a')` lists. Arabic also by country when it is known (`ar-AE`),
-  `ar-mixed` and `ur-mixed` with English words inside. `job`: `ear1`, `ear2`, `again`, `judge`, `translation`.
+  `ar-mixed` and `ur-mixed` with English words inside, `other` for a language that is not listed. `job`: `ear1`, `ear2`, `again`,
+  `judge`, `translation`, `checks` (is an advice proven), `answers` (What to say and the short answers), `missed` (What did I
+  miss?). The last three have no facts: `asked`, `right` and `wrong` stay out, and the page shows a dash.
 - Facts: `asked` (key facts it was asked about), `right`, `wrong`. The rest nobody could tell. So for `ear1` a fact is right when
   the loop ended clear and its word stayed.
 - Tries: `tries` (clips sent, or lines for a translation), and of those without an answer why: `no_timeout`, `no_rate_limited`,
