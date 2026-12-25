@@ -15,7 +15,7 @@ use App\Services\Madad\KeyFacts\Text;
  */
 final class PlainWords
 {
-    private const SMALL = ['in_front', 'filler', 'links', 'fee', 'any', 'thanks', 'not_words', 'tags', 'calls', 'called'];
+    private const SMALL = ['in_front', 'filler', 'links', 'fee', 'any', 'thanks', 'not_words', 'tags', 'calls', 'called', 'thing_words'];
 
     private const QUESTION = ['asks', 'asks_first', 'asks_agreement', 'wished'];
 
@@ -40,9 +40,10 @@ final class PlainWords
         $line = $here->line;
         $clause = $here->clause();
         $isThing = static fn (int $start, int $end, string $word): bool => preg_match('/^[وف]?ال\p{L}{2}/u', $word) === 1
-            || self::isBeside('before_thing', Nearby::wordBefore($clause, $start), $line);
+            || self::isBeside('before_thing', Nearby::wordBefore($clause, $start), $line)
+            || Verbs::carries($word, Nearby::wordAfter($clause, $end), $line);
 
-        return self::isPlain(new Span($line, $here->to, max($here->to, $clause->to)), [...self::SMALL, 'behind', ...($asked ? self::QUESTION : [])], $free, $isThing);
+        return self::isPlain(new Span($line, $here->to, max($here->to, $clause->to)), [...self::SMALL, 'behind', 'harmless', ...($asked ? self::QUESTION : [])], $free, $isThing);
     }
 
     /**
