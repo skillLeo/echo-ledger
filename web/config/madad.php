@@ -95,6 +95,8 @@ return [
 
     // The web page that follows a call.
     'MC-13' => [
+        // A page asks for a new ticket every 13 minutes; more only when its line is cut again and again.
+        'tickets_per_minute' => 30,
     ],
 
     // The text of a PDF, page by page: the folder of the PDF programs (deploy/poppler), which holds bin/ and fonts.conf.
