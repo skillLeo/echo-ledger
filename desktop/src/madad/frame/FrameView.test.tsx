@@ -84,6 +84,21 @@ describe("the call window's frame", () => {
     }
   });
 
+  it("greys what is not connected and leaves the rest as it is", () => {
+    const onAction = vi.fn();
+    draw({ onAction, works: ["mark"], them: "" });
+    for (const name of ["Pause", "Stop", "Read back"]) fireEvent.click(button(name));
+    expect(onAction).not.toHaveBeenCalled();
+    expect(button("Stop").className).toContain("plain");
+    fireEvent.click(button("Mark"));
+    expect(onAction.mock.calls).toEqual([["mark"]]);
+  });
+
+  it("names the other side as such while nobody knows their name", () => {
+    draw({ lang: "ar", them: "" });
+    expect(button(`صوت ${word("before.they", "ar")}`)).toBeTruthy();
+  });
+
   it("explains the privacy sign on a press, changes nothing, and Esc closes only the explanation", () => {
     const onAction = vi.fn();
     const key = vi.fn();

@@ -42,6 +42,9 @@ describe("before the call", () => {
     expect(says({})).toBe(word("L.ready", "en"));
     expect(says({ data: { ...ready, checks: ready.checks.map((c, n) => (n === 2 ? { ...c, state: "checking" } : c)) } })).toBe(word("before.checking", "en"));
     expect(says({ data: before("en", "no-sound") })).toBe(word("before.fixFirst", "en"));
+    // Nothing looked at, or not all of it, is not ready.
+    expect(says({ data: { ...ready, checks: [] } })).toBe(word("before.checking", "en"));
+    expect(says({ data: { ...ready, checks: ready.checks.slice(1) } })).toBe(word("before.checking", "en"));
   });
 
   it("says beside the check that fails what to do, and a press opens that check", () => {
@@ -102,6 +105,28 @@ describe("after the call", () => {
       fireEvent.click(button(word(name, "en")));
     }
     expect([onWhatsApp, onCopy].map((f) => f.mock.calls.length)).toEqual([0, 0]);
+  });
+
+  it("keeps two goods with the same name apart when a value changes", () => {
+    const data = after("en", "agreed");
+    const wrong = vi.spyOn(console, "error").mockImplementation(() => {});
+    const card = (second: string) => ({ ...data, card: { ...data.card, sides: [0, 1].map(() => ({ lang: "en", rows: [{ topic: "Price", value: "5,000 SAR" }, { topic: "Price", value: second }] })) } });
+    const page = (second: string) => <After lang="en" assistant="Madad" data={card(second)} goal="" onStep={() => {}} onRemind={null} onWhatsApp={null} onCopy={null} onEdit={null} learned={null} />;
+    const { container, rerender } = render(page("700 SAR"));
+    rerender(page("900 SAR"));
+    expect([...container.querySelectorAll(".mdp-card dd")].map((el) => el.textContent)).toEqual(["5,000 SAR", "900 SAR", "5,000 SAR", "900 SAR"]);
+    expect(wrong).not.toHaveBeenCalled();
+    wrong.mockRestore();
+  });
+
+  it("keeps the parts of a phone number and of a price in their order in Arabic and Urdu", () => {
+    for (const lang of ["ar", "ur"] as const) {
+      const data = after(lang, "agreed");
+      const { container, unmount } = afterPage({ lang, data: { ...data, open: [{ id: "o", text: "+971 50 123 4567", from: "3:12" }] } });
+      const own = [...container.querySelectorAll(".mdp-open bdi")].map((el) => el.textContent);
+      expect(own).toEqual(["+971 50 123 4567", "3:12"]);
+      unmount();
+    }
   });
 
   it("opens the message only when the person presses", () => {

@@ -5,6 +5,7 @@ import { FrameIcon } from "../frame/icons";
 import { word, type WindowLang, type WordKey } from "../words";
 import { Act } from "./Act";
 import type { Person } from "./data";
+import { Words } from "./Words";
 
 export interface FilePickerProps {
   lang: WindowLang;
@@ -46,7 +47,7 @@ export function FilePicker({ lang, assistant, people, picked, onPick, onAdd }: F
         {found.map((p, n) => (
           <div key={p.id} id={`${id}-${n}`} role="option" className="mdp-person" aria-selected={p.id === picked} data-at={n === now || undefined} ref={n === now ? (el) => el?.scrollIntoView?.({ block: "nearest" }) : undefined} onClick={() => onPick(p.id)}>
             <span className="mdp-person-icon" aria-hidden="true"><FrameIcon name={p.kind === "team" ? "team" : "folder"} /></span>
-            <span className="mdp-words"><strong><bdi>{p.name}</bdi></strong>{p.about && <span className="mdp-quiet">{p.about}</span>}</span>
+            <span className="mdp-words"><strong><bdi>{p.name}</bdi></strong>{p.about && <span className="mdp-quiet"><Words lang={lang}>{p.about}</Words></span>}</span>
             {p.id === picked && <FrameIcon name="check" />}
           </div>
         ))}

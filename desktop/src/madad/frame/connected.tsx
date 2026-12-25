@@ -19,6 +19,9 @@ export interface SmallBarProps {
   onOpen: () => void;
 }
 
+/** What is connected so far. Everything else is grey and says so. */
+const WORKS: readonly FrameAction[] = ["adjust", "small_bar", "bigger", "close"];
+
 /** A Mac has the system's own three buttons above the page. */
 const drawsButtons = () => document.documentElement.dataset.platform !== "macos";
 
@@ -32,7 +35,7 @@ export function CallFrame({ onClose, onEnlarge }: CallFrameProps) {
   };
   return (
     <FrameView lang={lang} moment="before" time={{ ms: 0, running: false }} assistant="EchoLedger" file={null} them="" privacy="not_checked" layout={choices.layout} onLayout={(layout) => change({ layout })}
-      onAction={act} captionsOn={false} ownButtons={drawsButtons()} panel={() => null} panelShown={choices.panel}
+      onAction={act} works={WORKS} captionsOn={false} ownButtons={drawsButtons()} panel={() => null} panelShown={choices.panel}
       adjust={(as) => <AdjustPanel {...as} lang={lang} captionLang={lang} choices={choices} onChange={change} hidden={null} onTop={null} onSideView={null} />}>
       {null}
     </FrameView>
@@ -41,6 +44,8 @@ export function CallFrame({ onClose, onEnlarge }: CallFrameProps) {
 
 export function SmallBar({ news, onOpen }: SmallBarProps) {
   const lang: WindowLang = useLanguage();
+  const [{ theme }] = useChoices();
+  useCallTheme(theme);
   // Paused goes first: "Recording continues" would not be true.
   return <SmallBarView lang={lang} state={news.paused ? "paused" : news.why === "failed" ? "crashed" : "recording"} privacy="not_checked" onOpen={onOpen} />;
 }

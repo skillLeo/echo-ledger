@@ -102,7 +102,7 @@
 /* Low windows: the head and one line of the strip in one row. */
 .mdf[data-strip="row"] .mdf-strip { display: flex; block-size: var(--el-call-window-strip-head); }
 .mdf[data-strip="row"] .mdf-strip-head { flex: none; max-inline-size: 60%; padding-inline-end: var(--el-space-12); }
-.mdf[data-strip="row"] .mdf-strip-cards { flex: 1; align-items: center; min-inline-size: 0; block-size: auto; padding: 0 0 0 0; padding-inline-end: var(--el-space-16); }
+.mdf[data-strip="row"] .mdf-strip-cards { flex: 1; align-items: center; min-inline-size: 0; block-size: auto; padding: 0; padding-inline-end: var(--el-space-16); overflow: visible; }
 .mdf[data-strip="row"] .mdf-hold { flex-direction: row; align-items: center; padding: 0; border: 0; }
 .mdf[data-strip="row"] .mdf-hold-title { display: none; }
 .mdf[data-strip="row"] .mdf-hold-about { min-inline-size: 0; overflow-x: clip; overflow-y: visible; text-overflow: ellipsis; white-space: nowrap; }
@@ -137,7 +137,7 @@
 .mdf-bars[data-on] i:nth-child(3) { animation-delay: calc(var(--el-motion-pulse) * -0.66); }
 @keyframes mdf-bar { 0%, 100% { transform: scaleY(0.3); } 50% { transform: scaleY(1); } }
 
-button.mdf-file:hover, .mdf-adjust:hover, .mdf-icon-button:hover, .mdf-layout:hover, .mdf-tab:hover, .mdf-sign:hover, .mdf-bar-button--plain:not([aria-disabled="true"], [aria-pressed="true"]):hover, .mdf-bar-button--outlined:hover { background: var(--el-role-state-hover); }
+button.mdf-file:not([aria-disabled="true"]):hover, .mdf-adjust:hover, .mdf-icon-button:hover, .mdf-layout:hover, .mdf-tab:hover, .mdf-sign:hover, .mdf-bar-button--plain:not([aria-disabled="true"], [aria-pressed="true"]):hover, .mdf-bar-button--outlined:hover { background: var(--el-role-state-hover); }
 .mdf-bar-button--main:hover, .mdf-small-open:hover { background: var(--el-role-accent-hover); }
 
 /* What is drawn over the page: pop-ups and tips, always in the page itself (a system tip could show in a screen share). */
@@ -156,6 +156,8 @@ button.mdf-file:hover, .mdf-adjust:hover, .mdf-icon-button:hover, .mdf-layout:ho
 .mdf-holder:has(:focus-visible) > .mdf-tip { visibility: visible; }
 /* The last buttons of the top bar: their tips end at the window's edge. */
 .mdf-window-buttons .mdf-tip { inset-inline: auto 0; translate: none; }
+.mdf-file-place > .mdf-tip { inset-inline: 0 auto; translate: none; }
+.mdf-file[aria-disabled="true"] { color: var(--el-role-text-secondary); cursor: default; }
 /* Esc hides a tip until the pointer or the focus moves on. */
 .mdf[data-tips="off"] .mdf-tip { visibility: hidden; }
 .mdf-icon-button[aria-expanded="true"] + .mdf-tip { visibility: hidden; }
