@@ -149,6 +149,22 @@ it('names the message\'s file safely from the sender\'s words', function () {
         ->and(mb_strlen(RequestSubmissionFiling::messageName(str_repeat('ب', 300))))->toBe(100);
 });
 
+it('still counts a filed message\'s words kept with its submission when the next message asks for room', function () {
+    filingLink($this, withProject: true);
+    $message = ['message_html' => '<p><strong>Signed</strong> <em>and</em> <a href="https://example.com/a">sent</a>.</p>'];
+    app('auth')->forgetGuards();
+    $page = $this->withHeaders(['Authorization' => '', RequestSends::HEADER => $this->sendToken]);
+    filingRun($first = RequestSubmission::acrossPeople()->findOrFail($page->postJson($this->path.'/submissions', $message)->assertCreated()->json('data.id')));
+    expect($first->fresh()->message_file_id)->not->toBeNull();
+    $used = app(StorageMeter::class)->refresh($this->device->user_id);
+    $row = (int) DB::table('request_submissions')->selectRaw('LENGTH(message_html) + LENGTH(message_text) AS bytes')->value('bytes');
+
+    // Room for the text file and one message row: the filed one's row still holds its words, so the next has none.
+    Plan::personal()->update(['storage_bytes' => $used + $row + 10]);
+    $this->sendToken = $this->withHeaders(['Authorization' => '', RequestSends::HEADER => ''])->postJson($this->path.'/sends')->assertCreated()->json('data.send_token');
+    $this->withHeaders([RequestSends::HEADER => $this->sendToken])->postJson($this->path.'/submissions', $message)->assertStatus(507)->assertJsonPath('code', 'storage_full');
+});
+
 it('files a held document at the storage limit, as its bytes are counted already, but takes no room for new bytes', function () {
     filingLink($this, true);
     $doc = str_repeat('Scope of work. ', 200);

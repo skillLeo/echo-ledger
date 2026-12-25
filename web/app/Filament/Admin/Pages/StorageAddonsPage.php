@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Admin\Pages;
 
+use App\Filament\Support\ConfirmItsYou;
 use App\Filament\Support\Notice as Notification;
 use App\Models\Plan;
 use App\Models\StorageAddon;
@@ -36,7 +37,8 @@ use UnitEnum;
  * has a name, a size, a monthly price and an optional yearly one, a currency, the plans that may buy it (none chosen:
  * every plan that takes add-ons, Plans → Allow storage add-ons), on or off, and its place in the list. A pack is
  * switched off, never deleted: what people bought keeps it. Staff who see plans see this page; making and changing a
- * pack needs "Make and change plans". Requests for a pack are answered in Upgrade requests.
+ * pack needs "Make and change plans", and "Confirm it's you" as for plans and promo codes. Requests for a pack are
+ * answered in Upgrade requests.
  */
 class StorageAddonsPage extends Page implements HasTable
 {
@@ -74,9 +76,10 @@ class StorageAddonsPage extends Page implements HasTable
         return [
             Action::make('create')->label('New storage add-on')->icon(Heroicon::OutlinedPlus)
                 ->authorize(fn (): bool => StaffAccess::can('plans.manage'))
-                ->schema(fn (): array => self::form())
+                ->schema(fn (): array => [...self::form(), ConfirmItsYou::field()])
                 ->fillForm(fn (): array => ['currency' => 'PKR', 'active' => true, 'sort_order' => 50, 'plan_keys' => []])
-                ->action(function (array $data): void {
+                ->action(function (array $data, Schema $schema): void {
+                    ConfirmItsYou::confirm($data, $schema);
                     $pack = StorageAddon::query()->create([...self::values($data), 'created_by' => auth()->id()]);
                     app(AuditLog::class)->record('storage_addon_created', (int) auth()->id(), $pack, "Storage add-on {$pack->name} made: ".StorageAddons::label($pack->bytes).' for '.$pack->priceText(),
                         ['bytes' => $pack->bytes, 'price' => $pack->price, 'yearly_price' => $pack->yearly_price, 'currency' => $pack->currency, 'plan_keys' => $pack->plan_keys]);
@@ -114,8 +117,9 @@ class StorageAddonsPage extends Page implements HasTable
                     ->modalDescription('A new size or price counts for new requests. Requests already made, and storage already bought, keep theirs.')
                     ->fillForm(fn (StorageAddon $record): array => [...$record->only(['name', 'price', 'yearly_price', 'currency', 'active', 'sort_order']),
                         'gb' => round($record->bytes / StorageAddons::GB, 2), 'plan_keys' => $record->plan_keys ?? []])
-                    ->schema(fn (): array => self::form())
-                    ->action(function (StorageAddon $record, array $data): void {
+                    ->schema(fn (): array => [...self::form(), ConfirmItsYou::field()])
+                    ->action(function (StorageAddon $record, array $data, Schema $schema): void {
+                        ConfirmItsYou::confirm($data, $schema);
                         $values = self::values($data);
                         $before = $record->only(array_keys($values));
                         $record->update($values);
@@ -135,7 +139,9 @@ class StorageAddonsPage extends Page implements HasTable
                     ->requiresConfirmation()
                     ->modalDescription(fn (StorageAddon $record): string => $record->active
                         ? 'Nobody can ask for it from now on. Requests already made and storage already bought keep it.' : 'People on its plans can ask for it again.')
-                    ->action(function (StorageAddon $record): void {
+                    ->schema([ConfirmItsYou::field()])
+                    ->action(function (StorageAddon $record, array $data, Schema $schema): void {
+                        ConfirmItsYou::confirm($data, $schema);
                         $record->update(['active' => ! $record->active]);
                         app(AuditLog::class)->record('storage_addon_changed', (int) auth()->id(), $record, "Storage add-on {$record->name} switched ".($record->active ? 'on' : 'off'));
                         Notification::make()->title(e($record->name.($record->active ? ' is on' : ' is off')))->success()->send();

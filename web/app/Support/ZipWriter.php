@@ -48,21 +48,23 @@ final class ZipWriter
         $this->write($bytes);
     }
 
-    /** [$name] holding the file at [$path]. */
-    public function addFile(string $name, string $path): void
+    /**
+     * [$name] holding [$size] bytes whose check sum is [$crc], which [$pieces] hands over one piece at a time (each to
+     * the function it is given) once the header is written: a file read once for its sum and once more into the ZIP is
+     * never whole anywhere. Any other count than [$size] throws, so a ZIP never holds less or more than it says.
+     *
+     * @param  Closure(Closure(string): void): void  $pieces
+     */
+    public function addPieces(string $name, int $crc, int $size, Closure $pieces): void
     {
-        $size = (int) filesize($path);
-        $this->header($name, (int) hexdec((string) hash_file('crc32b', $path)), $size);
-        $in = fopen($path, 'rb');
-        if ($in === false) {
-            throw new RuntimeException('Could not read a file for the zip.');
-        }
-        try {
-            while (! feof($in) && ! $this->stopped) {
-                $this->write((string) fread($in, 1 << 20));
-            }
-        } finally {
-            fclose($in);
+        $this->header($name, $crc, $size);
+        $given = 0;
+        $pieces(function (string $piece) use (&$given): void {
+            $given += strlen($piece);
+            $this->write($piece);
+        });
+        if ($given !== $size) {
+            throw new RuntimeException('A file for the zip was not the size it was read as.');
         }
     }
 

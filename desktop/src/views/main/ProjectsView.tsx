@@ -1,11 +1,11 @@
 // Projects (since v1.5; Clients in v1.4): every project as a tree with its subfolders, and a project's page. The apps
 // call client folders projects; the API keeps the name clients. A project can be renamed, moved into another one or
 // to the top, get a folder inside, or be deleted: its recordings then go to the Inbox and its folders up a level.
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react";
 import { PageHeader } from "../../components/Page";
 import { api, errorMessage, listenTo, type ClientFolder, type LibraryItem } from "../../lib/ipc";
 import { canAddSubfolder, hasSubfolders, nestedCount, projectLabel } from "../../lib/projects";
-import { FolderIcon, LinkIcon, LucideCheckIcon, PlusIcon, RequestFilesIcon } from "../../components/Icons";
+import { FolderIcon, LinkIcon, LucideCheckIcon, LucideFolderInputIcon, LucideFolderPlusIcon, LucidePencilIcon, LucideSendIcon, PlusIcon, RequestFilesIcon, TrashIcon } from "../../components/Icons";
 import { ClientWorkspace } from "./ClientWorkspace";
 import { ProjectTree } from "./ProjectTree";
 import { DeleteProjectDialog, MoveProjectDialog, moveRecordings, movedText, NameDialog } from "./ProjectDialogs";
@@ -17,12 +17,15 @@ import { language, useLanguage, wordsIn, type Lang } from "../../i18n";
 
 /** What a project's page in the new look needs from the Projects page: the project, where it sits, its folders, the
  * project menu (whose dialogs this page keeps showing) and Share. */
+type PageMenuItem = { label: string; onPick: () => void; danger?: boolean; icon?: ComponentType<{ className?: string }> };
+
 export interface ProjectPageContext {
   project: ClientFolder;
   parent: { id: string; name: string } | null;
   folders: { id: string; name: string; count: number }[];
-  /** Its menu, without Request files: the page has it as a button in its header (UX-09). */
-  menu: { label: string; onPick: () => void; danger?: boolean }[];
+  /** Its menu, without Request files: the page has it as a button in its header (UX-09). Each item's icon is for the
+   * projects_v2 page, whose menu draws them as the row menu does; the page before it leaves them out. */
+  menu: PageMenuItem[];
   onShare: (() => void) | null;
   /** Send a copy to a teammate (Members). */
   onSend: (() => void) | null;
@@ -71,7 +74,7 @@ function NameDialogSwitch({ render, ...props }: Parameters<typeof NameDialog>[0]
 
 /** What the new design's list of projects is given. */
 /** What the redesigned New project gives (projects_v2, v2/projects/NewProjectDialog.tsx). */
-export type NewProjectFields = { name: string; description: string | null; colorToken: string | null; autoFileFrom: string | null };
+export type NewProjectFields = { name: string; description: string | null; colorToken: string | null; icon?: string | null; autoFileFrom: string | null };
 export type NewProjectDialogProps = { rules: boolean; looks: boolean; onSubmit: (made: NewProjectFields) => Promise<boolean>; onClose: () => void };
 
 export type ProjectsListContext = {
@@ -202,7 +205,7 @@ export function ProjectsView({ notify, projects, error = null, onReload, onChang
   /** The redesigned New project: made with its colour and line, then its filing rule; its Overview opens. */
   const createProject = async (made: NewProjectFields): Promise<boolean> => {
     try {
-      const looks = { ...(made.colorToken ? { color_token: made.colorToken } : {}), ...(made.description ? { description: made.description } : {}) };
+      const looks = { ...(made.colorToken ? { color_token: made.colorToken } : {}), ...(made.icon ? { icon: made.icon } : {}), ...(made.description ? { description: made.description } : {}) };
       const { data } = await api.createClient(made.name, null, null, null, Object.keys(looks).length ? looks : undefined);
       onChanged((all) => [...all.filter((c) => c.id !== data.id), { parent_id: null, ...data }]);
       close();
@@ -294,13 +297,13 @@ export function ProjectsView({ notify, projects, error = null, onReload, onChang
   if (project) {
     const requestItem = { label: "Request files into it…", onPick: () => (onRequestLink ? onRequestLink(project.id) : setDialog({ kind: "requests", projectId: project.id, focusId: null })) };
     const menu = [
-      nested && canAddSubfolder(list, project.id) && { label: t("New folder inside"), onPick: () => setDialog({ kind: "new", parentId: project.id }) },
-      { label: t("Rename"), onPick: () => setDialog({ kind: "rename", project }) },
-      nested && { label: t("Move…"), onPick: () => setDialog({ kind: "move", project }) },
-      nested && { label: t("Share link…"), onPick: () => setDialog({ kind: "share", project, start: "link" }) },
-      nested && { label: t("Send to a teammate…"), onPick: () => setDialog({ kind: "share", project, start: "send" }) },
+      nested && canAddSubfolder(list, project.id) && { label: t("New folder inside"), icon: LucideFolderPlusIcon, onPick: () => setDialog({ kind: "new", parentId: project.id }) },
+      { label: t("Rename"), icon: LucidePencilIcon, onPick: () => setDialog({ kind: "rename", project }) },
+      nested && { label: t("Move…"), icon: LucideFolderInputIcon, onPick: () => setDialog({ kind: "move", project }) },
+      nested && { label: t("Share link…"), icon: LinkIcon, onPick: () => setDialog({ kind: "share", project, start: "link" }) },
+      nested && { label: t("Send to a teammate…"), icon: LucideSendIcon, onPick: () => setDialog({ kind: "share", project, start: "send" }) },
       requests && requestItem,
-      nested && { label: t("Delete project…"), danger: true, onPick: () => setDialog({ kind: "delete", project }) },
+      nested && { label: t("Delete project…"), icon: TrashIcon, danger: true, onPick: () => setDialog({ kind: "delete", project }) },
     ];
     const share = nested && (
       <button type="button" className="btn" onClick={() => setDialog({ kind: "share", project, start: "link" })} title="A link to the project's recordings, or send it to a teammate">
@@ -316,7 +319,7 @@ export function ProjectsView({ notify, projects, error = null, onReload, onChang
             parent: parent ? { id: parent.id, name: parent.name } : null,
             folders: list.filter((p) => p.parent_id === project.id).map((p) => ({ id: p.id, name: p.name, count: nestedCount(p, items, list) })),
             // Request files is a button in the page's header (UX-09), not in its menu.
-            menu: menu.filter((m): m is { label: string; onPick: () => void; danger?: boolean } => !!m && m !== requestItem),
+            menu: menu.filter((m): m is PageMenuItem => !!m && m !== requestItem),
             onShare: nested ? () => setDialog({ kind: "share", project, start: "link" }) : null,
             onSend: nested ? () => setDialog({ kind: "share", project, start: "send" }) : null,
             onRequest: requests ? requestItem.onPick : null,

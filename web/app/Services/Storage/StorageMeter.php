@@ -103,6 +103,9 @@ final class StorageMeter
         try {
             $total = $this->count($userId)['total'];
             DB::table('users')->where('id', $userId)->update(['used_bytes' => $total, 'storage_counted_at' => now()]);
+            if (app()->bound(StorageBanners::class)) {
+                app(StorageBanners::class)->forget();
+            }
             app(StorageAlerts::class)->settle($userId);
 
             return $total;

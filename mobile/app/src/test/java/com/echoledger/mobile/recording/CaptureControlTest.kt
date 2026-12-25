@@ -200,11 +200,24 @@ class CaptureControlTest {
             position = "left",
             autoHideSeconds = 12,
             meColor = "green",
-            clientColor = "#F59E0B"
+            clientColor = "#F59E0B",
+            width = "huge"
         ).sanitized()
         assertEquals(CaptionStyle(clientColor = "#F59E0B"), style)
         assertEquals(19f, CaptionStyle(size = "large").textSp)
         assertEquals(13f, CaptionStyle(size = "small").textSp)
+    }
+
+    @Test
+    fun `the captions panel is narrow, normal or wide, as the desktop's, and always leaves a margin`() {
+        // A 384 dp phone (the S25): normal keeps today's 12 dp a side, narrow is smaller, wide nearly the whole screen.
+        assertEquals(300, CaptionStyle(width = "narrow").panelWidthDp(384))
+        assertEquals(360, CaptionStyle().panelWidthDp(384))
+        assertEquals(376, CaptionStyle(width = "wide").panelWidthDp(384))
+        // A tablet: each stops at its own width.
+        assertEquals(listOf(300, 440, 640), CaptionStyle.WIDTHS.map { CaptionStyle(width = it).panelWidthDp(1_000) })
+        // A very small screen: narrow never comes out wider than the screen.
+        assertEquals(256, CaptionStyle(width = "narrow").panelWidthDp(280))
     }
 
     @Test

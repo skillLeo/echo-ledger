@@ -1,9 +1,11 @@
-//! Soniox real-time protocol for Live Translate (v1.3, Phase B): the first text frame is the configuration, then raw
-//! 16 kHz mono PCM; replies carry tokens marked original or translation, final or not, and `<end>` at the end of a
-//! sentence. Pure, so it is tested without a network (docs/research/soniox-live-translate.md).
+//! Soniox real-time protocol for Live Translate (v1.3, Phase B): the key goes with the connection ([`request`]), the
+//! first text frame is the configuration, then raw 16 kHz mono PCM; replies carry tokens marked original or translation,
+//! final or not, and `<end>` at the end of a sentence. Pure, so it is tested without a network
+//! (docs/research/soniox-live-translate.md).
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use tokio_tungstenite::tungstenite::{ClientRequestBuilder, http::Uri};
 
 pub const SAMPLE_RATE: u32 = 16_000;
 pub const KEEPALIVE: &str = r#"{"type":"keepalive"}"#;
@@ -30,8 +32,8 @@ impl Speed {
     }
 }
 
-/// `POST /api/live-translate/token`: a temporary key and how to open the stream.
-#[derive(Debug, Clone, Deserialize)]
+/// `POST /api/live-translate/token`: a temporary key and how to open the stream. Printed without the key.
+#[derive(Clone, Deserialize)]
 pub struct LiveTranslateToken {
     pub api_key: String,
     pub expires_at: String,
@@ -45,6 +47,17 @@ pub struct LiveTranslateToken {
     pub grant_id: Option<String>,
 }
 
+impl std::fmt::Debug for LiveTranslateToken {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LiveTranslateToken")
+            .field("api_key", &"…")
+            .field("expires_at", &self.expires_at)
+            .field("model", &self.model)
+            .field("grant_id", &self.grant_id)
+            .finish_non_exhaustive()
+    }
+}
+
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct TranslationConfig {
     #[serde(rename = "type")]
@@ -52,9 +65,19 @@ pub struct TranslationConfig {
     pub target_language: String,
 }
 
+/// The stream's opening request (MA-01): the key goes with the connection as `Authorization: Bearer`, never in a message,
+/// as Soniox refuses a key sent only in the first message from 15 January 2027.
+pub fn request(token: &LiveTranslateToken) -> Result<ClientRequestBuilder, String> {
+    let uri: Uri = token.websocket_url.parse().map_err(|e| format!("invalid stream address: {e}"))?;
+    Ok(ClientRequestBuilder::new(uri)
+        .with_header("Authorization", format!("Bearer {}", token.api_key))
+        .with_header("User-Agent", concat!("EchoLedger-Desktop/", env!("CARGO_PKG_VERSION"))))
+}
+
+/// The first frame: the model, the audio format, how soon a sentence ends, the hints and the translation. Never the key,
+/// which went with the connection ([`request`]).
 pub fn config(token: &LiveTranslateToken, speed: Speed) -> String {
     let mut c = json!({
-        "api_key": token.api_key,
         "model": token.model,
         "audio_format": "pcm_s16le",
         "sample_rate": SAMPLE_RATE,
@@ -153,15 +176,29 @@ mod tests {
     }
 
     #[test]
-    fn the_first_frame_holds_the_key_model_audio_format_hints_and_translation() {
-        let v: Value = serde_json::from_str(&config(&token(), Speed::Fastest)).unwrap();
-        assert_eq!(v["api_key"], "temp:abc");
+    fn the_first_frame_holds_the_model_audio_format_hints_and_translation_and_never_the_key() {
+        let frame = config(&token(), Speed::Fastest);
+        // From 15 January 2027 Soniox refuses a key sent only in the first message (MA-01): the key goes with the
+        // connection, and no frame carries it.
+        assert!(!frame.contains("api_key") && !frame.contains("temp:abc"), "{frame}");
+        let v: Value = serde_json::from_str(&frame).unwrap();
         assert_eq!(v["model"], "stt-rt-v5");
         assert_eq!(v["audio_format"], "pcm_s16le");
         assert_eq!(v["sample_rate"], 16_000);
         assert_eq!(v["max_endpoint_delay_ms"], 500);
         assert_eq!(v["translation"]["target_language"], "en");
         assert_eq!(v["language_hints"][0], "ar");
+    }
+
+    #[test]
+    fn the_key_goes_with_the_connection_as_a_bearer_header() {
+        use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+        let opening = request(&token()).unwrap().into_client_request().unwrap();
+        assert_eq!(opening.uri(), "wss://example.test/");
+        assert_eq!(opening.headers()["Authorization"], "Bearer temp:abc");
+        // One way only: Soniox refuses the header and the protocols list together.
+        assert!(opening.headers().get("Sec-WebSocket-Protocol").is_none());
+        assert!(request(&LiveTranslateToken { websocket_url: "not an address".into(), ..token() }).is_err());
     }
 
     #[test]
@@ -183,5 +220,16 @@ mod tests {
             Some(402)
         );
         assert_eq!(parse("not json").error_code, Some(-1));
+    }
+
+    #[test]
+    fn a_printed_token_never_holds_the_key() {
+        let token: LiveTranslateToken = serde_json::from_str(
+            r#"{"api_key":"temp-key-1","expires_at":"2026-12-25T10:00:00Z","websocket_url":"wss://example.test/ws","model":"m",
+                "translation":{"type":"one_way","target_language":"en"},"grant_id":"grant-1"}"#,
+        )
+        .unwrap();
+        let printed = format!("{token:?}");
+        assert!(!printed.contains("temp-key-1") && printed.contains("grant-1"), "{printed}");
     }
 }

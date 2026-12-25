@@ -50,10 +50,12 @@ final class IconsAndColours
         if ($raw === false) {
             throw new RuntimeException('The icon list is missing.');
         }
-        /** @var array{groups: list<array{name: string, icons: list<array{name: string, en: list<string>, ur: list<string>}>}>} $file */
+        /** @var array{groups: list<array{name: string, icons: list<array{name: string, en: list<string>, ur: list<string>, ...}>}>} $file */
         $file = json_decode($raw, true, 16, JSON_THROW_ON_ERROR);
 
-        return $file['groups'];
+        // The file also holds each icon's drawing (IconDrawings).
+        return array_map(fn (array $group): array => ['name' => $group['name'], 'icons' => array_map(
+            fn (array $icon): array => ['name' => $icon['name'], 'en' => $icon['en'], 'ur' => $icon['ur']], $group['icons'])], $file['groups']);
     }
 
     /** @return list<string> every icon's name, in the pickers' order */

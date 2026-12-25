@@ -1,7 +1,7 @@
 // A project's Settings in the redesigned Projects (flag projects_v2, PROJECTS_REDESIGN 3): its name, one line on what it
 // is and its colour (the mark's preview follows as they change); keeping its recordings forever and its filing rules,
-// moved here from Recordings; and Delete. The 30 icons come with the shared icon list (LABELS.md LB5). Every word is
-// the window's language; the project's name and description are its own.
+// moved here from Recordings; and Delete. Its icon is one of the contract's 30 from the shared icon list (LABELS.md
+// LB5/LB6), or none for its initials. Every word is the window's language; the project's name and description are its own.
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { api, errorMessage, type ClientFolder } from "../../lib/ipc";
 import { t, useLanguage } from "../../i18n";
@@ -10,6 +10,8 @@ import { ProjectIcon } from "./ProjectIcon";
 import { colorOf, serverKeepsLooks, type ColorToken } from "./looks";
 import { COLOR_TOKENS } from "../../lib/projectColours";
 import { PRESET_ORDER, dataColourWords } from "../../lib/dataColours";
+import { IconPicker } from "../labels/IconPicker";
+import { PROJECT_ICONS } from "../labels/labelIcons";
 
 /** The 8 colours, in the label picker's order (red to pink), each with its name in the window's language. */
 export function pickableColours(): readonly { value: ColorToken; label: string }[] {
@@ -19,8 +21,8 @@ export function pickableColours(): readonly { value: ColorToken; label: string }
 export const NAME_MAX = 120;
 export const DESCRIPTION_MAX = 140;
 
-/** The 8 colours as one choice (arrow keys move it), each a swatch with the project's initials. */
-export function ColourChoice({ name, value, onChange }: { name: string; value: ColorToken; onChange: (value: ColorToken) => void }) {
+/** The 8 colours as one choice (arrow keys move it), each a swatch with the project's mark (its icon, or its initials). */
+export function ColourChoice({ name, value, onChange, icon = null }: { name: string; value: ColorToken; onChange: (value: ColorToken) => void; icon?: string | null }) {
   useLanguage();
   const colours = pickableColours();
   const at = Math.max(0, colours.findIndex((c) => c.value === value));
@@ -38,7 +40,7 @@ export function ColourChoice({ name, value, onChange }: { name: string; value: C
       {colours.map((c, i) => (
         <button key={c.value} type="button" role="radio" className="el-pv2-colours__item" aria-checked={c.value === value} aria-label={c.label} title={c.label}
           tabIndex={i === at ? 0 : -1} onClick={() => onChange(c.value)}>
-          <ProjectIcon project={{ name, color_token: c.value }} size="md" />
+          <ProjectIcon project={{ name, color_token: c.value, icon }} size="md" />
         </button>
       ))}
     </div>
@@ -65,10 +67,13 @@ export function ProjectSettings({ project, keepForever, rules, onProjectChanged,
   // The colour and the line only where the server keeps them (2.0.0-cd sends color_token with every project): an older
   // one drops both without a word, so neither is offered there (looks.ts serverKeepsLooks).
   const looks = serverKeepsLooks([project]);
-  const saved = { name: project.name, description: project.description ?? "", colour: colorOf(project) };
+  const saved = { name: project.name, description: project.description ?? "", colour: colorOf(project), icon: project.icon ?? null };
   const [name, setName] = useState(saved.name);
   const [description, setDescription] = useState(saved.description);
   const [colour, setColour] = useState<ColorToken>(saved.colour);
+  // An icon projects don't take (or this app doesn't know) is kept as it is (its initials show) unless another is chosen.
+  const [icon, setIcon] = useState<string | null>(saved.icon);
+  const [iconQuery, setIconQuery] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [nameError, setNameError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -77,7 +82,8 @@ export function ProjectSettings({ project, keepForever, rules, onProjectChanged,
   useEffect(() => setName(project.name), [project.name]);
   useEffect(() => setDescription(project.description ?? ""), [project.description]);
   useEffect(() => setColour(saved.colour), [saved.colour]);
-  const changed = name.trim() !== saved.name || (looks && (description.trim() !== saved.description.trim() || colour !== saved.colour));
+  useEffect(() => setIcon(saved.icon), [saved.icon]);
+  const changed = name.trim() !== saved.name || (looks && (description.trim() !== saved.description.trim() || colour !== saved.colour || icon !== saved.icon));
 
   const save = async (e: FormEvent) => {
     e.preventDefault();
@@ -92,6 +98,7 @@ export function ProjectSettings({ project, keepForever, rules, onProjectChanged,
     if (name.trim() !== saved.name) patch.name = name.trim();
     if (looks && description.trim() !== saved.description.trim()) patch.description = description.trim() || null;
     if (looks && colour !== saved.colour) patch.color_token = colour;
+    if (looks && icon !== saved.icon) patch.icon = icon;
     try {
       const next = (await api.updateClient(project.id, patch)).data;
       // Only what the server answered is shown, never what was sent: a value it didn't keep is not said as saved.
@@ -114,9 +121,13 @@ export function ProjectSettings({ project, keepForever, rules, onProjectChanged,
           {error && <Banner tone="danger" icon={Icons.ErrorIcon} onClose={() => setError(null)}>{error}</Banner>}
           <form className="el-form" onSubmit={(e) => void save(e)} noValidate>
             <div className="el-pv2-settings__looks">
-              <ProjectIcon project={{ name: name.trim() || project.name, avatar: project.avatar, color_token: colour }} size="lg" />
-              {looks && <ColourChoice name={name.trim() || project.name} value={colour} onChange={setColour} />}
+              <ProjectIcon project={{ name: name.trim() || project.name, avatar: project.avatar, color_token: colour, icon }} size="lg" />
+              {looks && <ColourChoice name={name.trim() || project.name} value={colour} onChange={setColour} icon={icon} />}
             </div>
+            {looks && (
+              <IconPicker value={icon} onChange={setIcon} query={iconQuery} onQuery={setIconQuery} only={PROJECT_ICONS}
+                none={<ProjectIcon project={{ name: name.trim() || project.name, avatar: project.avatar, color_token: colour }} />} />
+            )}
             <TextField label={t("Name")} value={name} maxLength={NAME_MAX} dir="auto" error={nameError ?? undefined} onChange={(e) => { setName(e.target.value); setNameError(null); }} />
             {looks && (
               <TextField label={t("What is this project?")} hint={t("One line, if you like.")} value={description} maxLength={DESCRIPTION_MAX} dir="auto"

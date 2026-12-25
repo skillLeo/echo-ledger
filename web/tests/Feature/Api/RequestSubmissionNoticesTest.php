@@ -82,11 +82,12 @@ it('names the link\'s project and opens it', function () {
     app('auth')->forgetGuards();
     $this->path = parse_url($this->asToken($this->token)->postJson('/api/request-links', ['client_id' => $project->id])->assertCreated()->json('data.url'), PHP_URL_PATH);
 
-    noticeSubmit($this, ['message_html' => '<p>Hi</p>']);
+    [$id] = noticeSubmit($this, ['message_html' => '<p>Hi</p>']);
 
     $item = noticeItems($this)->sole();
+    // Opens the submission on its project's Submissions tab.
     expect(ActivityFeed::payload($item))->toMatchArray(['title' => 'New message from someone', 'body' => 'Acme'])
-        ->and($item->data['viewData']['url'])->toBe(ClientResource::getUrl('view', ['record' => $project], panel: 'app'));
+        ->and($item->data['viewData']['url'])->toBe(ClientResource::getUrl('view', ['record' => $project, 'tab' => 'submissions'], panel: 'app').'#submission-'.$id);
     Mail::assertQueued(RequestReceivedMail::class, fn (RequestReceivedMail $mail): bool => $mail->project && $mail->where === 'Acme');
 });
 

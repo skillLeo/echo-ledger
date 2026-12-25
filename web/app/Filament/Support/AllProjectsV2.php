@@ -21,8 +21,9 @@ use Illuminate\Support\Number;
  * All projects in the redesigned Projects (projects_v2, PROJECTS_REDESIGN.md 2, as the apps' AllProjects.tsx): the tabs
  * Your projects, Archived and Shared with me with their counts, and a tab's projects as cards or rows, pinned first,
  * then by Last activity (the default), Name or Date created. A project's counts and last call include its folders'. A
- * search looks through every level and says where a folder sits. Only the person's own projects in this workspace;
- * Shared with me is what teammates sent them.
+ * search looks through every level and says where a folder sits. Only the person's own projects in this workspace,
+ * each with its member avatars while someone else can open it (MemberAvatars); Shared with me is what teammates sent
+ * them.
  */
 final class AllProjectsV2
 {
@@ -157,8 +158,11 @@ final class AllProjectsV2
             return $totals[$id] = $sum;
         };
         $list->each(fn (Client $p) => $total($p));
+        // Each card's member avatars: the people its Members tab shows, read for every card at once.
+        $me = auth()->user();
+        $members = $me instanceof User && $list->isNotEmpty() ? ProjectMembers::ofMany($list, $me) : [];
 
-        return self::order($list, $sort, $totals)->map(function (Client $p) use ($totals, $byId, $searching): array {
+        return self::order($list, $sort, $totals)->map(function (Client $p) use ($totals, $byId, $searching, $members, $me): array {
             $t = $totals[(string) $p->id];
             $path = [];
             for ($up = $p->parent_id !== null ? $byId->get((string) $p->parent_id) : null, $n = 0; $up !== null && $n < 5; $n++) {
@@ -169,7 +173,8 @@ final class AllProjectsV2
             return ['id' => (string) $p->id, 'name' => $p->name, 'url' => ClientResource::getUrl('view', ['record' => $p->id]),
                 'looks' => ProjectLooks::of($p), 'description' => filled($p->description) ? (string) $p->description : null,
                 'line' => self::line($t['count'], $t['files'], $t['last']), 'pinned' => (bool) $p->pinned,
-                'archived' => $p->archived_at !== null, 'context' => $searching && $path !== [] ? __('In :name', ['name' => implode(' › ', $path)]) : null];
+                'archived' => $p->archived_at !== null, 'context' => $searching && $path !== [] ? __('In :name', ['name' => implode(' › ', $path)]) : null,
+                'members' => $me instanceof User && isset($members[(string) $p->id]) ? MemberAvatars::of($members[(string) $p->id], $me) : null];
         })->all();
     }
 
@@ -195,10 +200,11 @@ final class AllProjectsV2
             ->map(function (SentItem $i): array {
                 $from = filled($i->sender?->name) ? __('From :name', ['name' => $i->sender->name]) : __('Shared with me');
 
+                // No member avatars: who else can open it is for its maker's Members tab only.
                 return ['id' => 'shared-'.$i->id, 'name' => $i->client->name, 'url' => SharedWithMe::getUrl(),
                     'looks' => ProjectLooks::of($i->client), 'description' => filled($i->note) ? (string) $i->note : null,
                     'line' => $i->saved_at !== null ? $from.' · '.__('Saved') : $from,
-                    'pinned' => false, 'archived' => false, 'context' => null, 'shared' => true];
+                    'pinned' => false, 'archived' => false, 'context' => null, 'shared' => true, 'members' => null];
             })->values()->all();
     }
 }

@@ -120,6 +120,8 @@ Schedule::command('echoledger:end-trials')->hourlyAt(10)->withoutOverlapping(30)
 Schedule::command('echoledger:prune-payment-proofs')->daily()->withoutOverlapping(30);
 
 Schedule::command('sanctum:prune-expired --hours=24')->daily();
+// Expired rows of the database cache and its locks: only reading a key removes it, so one never read again would stay.
+Schedule::command('echoledger:prune-cache')->dailyAt('04:45')->withoutOverlapping(30);
 // And the tokens of devices 90 days without a call (Expired): refused since then, removed here.
 Schedule::call(static fn (): int => Device::pruneExpiredTokens())->daily()->name('prune-expired-device-tokens')->withoutOverlapping(30);
 

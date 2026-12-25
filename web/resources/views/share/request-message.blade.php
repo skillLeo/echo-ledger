@@ -69,6 +69,7 @@
             'voiceUnreadable' => __('A voice note could not be read. Delete it and record it again.'),
             'reopen' => __('Open the page again to send.'),
             'gone' => __('This link is no longer available.'),
+            'alreadySent' => __('This message was already sent.'),
             'failed' => __('This could not be sent. Try again.'),
         ],
         'voice' => [
@@ -105,7 +106,7 @@
         <div data-step="compose">
             <p class="facts">
                 {{ trans_choice('Up to :count file, :size each.|Up to :count files, :size each.', $link->max_files, ['count' => $link->max_files, 'size' => $link->max_mb.' MB']) }}
-                @if ($link->expires_at) {{ __('Open until :date.', ['date' => $link->expires_at->copy()->setTimezone(app(\App\Services\SettingsRepository::class)->displayTimezone())->format('j M Y, H:i T')]) }} @endif
+                @if ($link->expires_at) {{ __('Open until :date.', ['date' => \App\Filament\Support\ConsoleDates::format($link->expires_at->copy()->setTimezone(app(\App\Services\SettingsRepository::class)->displayTimezone()), 'j M Y, H:i T', 'j F Y، H:i T')]) }} @endif
             </p>
 
             <section class="rq-part rq-part-first" aria-labelledby="rq-message-title">

@@ -55,7 +55,7 @@ function appVersionWrites(callable $call): int
 {
     $writes = 0;
     DB::listen(function (QueryExecuted $query) use (&$writes): void {
-        if (str_starts_with(strtolower($query->sql), 'update "devices"') && str_contains($query->sql, '"app_version"')) {
+        if (str_starts_with(plainSql(strtolower($query->sql)), 'update devices ') && str_contains($query->sql, 'app_version')) {
             $writes++;
         }
     });

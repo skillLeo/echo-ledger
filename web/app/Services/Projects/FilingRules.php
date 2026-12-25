@@ -33,7 +33,7 @@ final class FilingRules
     public static function normalise(string $kind, string $value): array
     {
         $clean = trim((string) preg_replace('/\s+/u', ' ', (string) preg_replace('/\p{C}+/u', '', $value)));
-        $invalid = fn (string $message): ApiError => new ApiError(422, 'validation_failed', $message, ['errors' => ['value' => [$message]]]);
+        $invalid = fn (string $message, array $values = []): ApiError => new ApiError(422, 'validation_failed', $message, ['errors' => ['value' => [ApiError::fill($message, $values)]]], values: $values);
         if ($clean === '' || mb_strlen($clean) > 120) {
             throw $invalid('Give a value of at most 120 characters.');
         }
@@ -42,7 +42,7 @@ final class FilingRules
             'title' => ['value' => $clean, 'match' => mb_strtolower($clean)],
             'app' => SourceApp::tryFrom($clean) !== null
                 ? ['value' => $clean, 'match' => $clean]
-                : throw $invalid('Choose one of the apps '.Brand::name().' records.'),
+                : throw $invalid('Choose one of the apps :app records.', ['app' => Brand::name()]),
             'contact' => self::contactMatch($clean) ?? throw $invalid('Give a phone number or an email address.'),
             default => throw $invalid('Unknown kind of rule.'),
         };
@@ -160,9 +160,8 @@ final class FilingRules
 
     private static function exists(?Client $owner): ApiError
     {
-        $message = $owner !== null ? "“{$owner->name}” already has this rule." : 'Another project already has this rule.';
-
-        return new ApiError(409, 'rule_exists', $message, ['client_id' => $owner?->id, 'client_name' => $owner?->name]);
+        return new ApiError(409, 'rule_exists', $owner !== null ? '“:name” already has this rule.' : 'Another project already has this rule.',
+            ['client_id' => $owner?->id, 'client_name' => $owner?->name], values: ['name' => (string) $owner?->name]);
     }
 
     /** Removes a rule; a contact rule takes the contact it added with it (a contact the project already had stays). */

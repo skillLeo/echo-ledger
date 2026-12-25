@@ -272,7 +272,8 @@ mock = { first_token_ms = 1100, token_ms = 25 }
 [models."openai/gpt-oss-120b"]
 provider = "groq"
 first_token_timeout_ms = 2000
-price = { input = 0.15, cache_write = 0.15, cache_read = 0.15, output = 0.60 }
+# Groq's own page, 25 December 2026: writing the cache costs nothing on top, a cached token half.
+price = { input = 0.33, cache_write = 0.33, cache_read = 0.17, output = 0.71 }
 options = { reasoning_effort = "low" }
 mock = { first_token_ms = 200, token_ms = 4 }
 

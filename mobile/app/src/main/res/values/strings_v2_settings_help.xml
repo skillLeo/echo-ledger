@@ -3,7 +3,7 @@
 <resources>
     <string name="v2_set_help_answers">Help</string>
     <string name="v2_set_help_q_pay">How do I pay for Pro or Business?</string>
-    <string name="v2_set_help_a_pay">Tap Upgrade, choose a plan and send the amount to our bank account. Then add a screenshot of the receipt.</string>
+    <string name="v2_set_help_a_pay">Tap Upgrade, choose a plan and send the amount to the account shown (bank transfer or JazzCash). Then add a screenshot of the receipt.</string>
     <string name="v2_set_help_q_approval">How long does approval take?</string>
     <string name="v2_set_help_a_approval">We check receipts every day. Most are done within a few hours.</string>
     <string name="v2_set_help_q_receipt">How do I send my payment screenshot?</string>

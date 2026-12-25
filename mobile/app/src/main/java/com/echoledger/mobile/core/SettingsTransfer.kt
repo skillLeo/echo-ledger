@@ -135,6 +135,10 @@ object SettingsTransfer {
         "privateCallsPending",
         "privateCallsMigrated",
         "privateCallsNotice",
+        // The bottom bar's tabs follow the account (`phone_tabs`), never a file.
+        "phoneTabs",
+        "phoneTabsPending",
+        "sidebarVersion",
         "callChoiceHintShown",
         "recordingNoticeAsked",
         "callChoiceStreak",

@@ -11,6 +11,7 @@
     <string name="v2_ask_no_projects_title">No projects yet</string>
     <string name="v2_ask_no_projects_body">Ask works on a project\'s recordings. Put recordings in a project from Library first.</string>
     <string name="v2_ask_error">The answer couldn\'t be made. Try again.</string>
+    <string name="v2_ask_no_ai">Ask needs AI set up on the server. Ask the person who runs the console to set it up.</string>
     <string name="v2_ask_offline">You\'re offline. Check the internet connection and ask again.</string>
     <string name="v2_ask_answer_in">Answer in</string>
     <string name="v2_ask_lang_en">English</string>

@@ -55,5 +55,10 @@ final class ParakeetLocalDriver implements SttProvider
         return null;
     }
 
+    public function keepsCopy(): bool
+    {
+        return false;
+    }
+
     public function deleteRemote(Transcript $transcript): void {}
 }

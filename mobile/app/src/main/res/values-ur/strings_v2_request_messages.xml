@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="v2_req_message_limit">پیغام کی حد</string>
+    <plurals name="v2_req_chars">
+        <item quantity="one">%1$s حرف</item>
+        <item quantity="other">%1$s حروف</item>
+    </plurals>
+    <string name="v2_req_voice_limit">وائس نوٹ کی حد</string>
+    <plurals name="v2_req_minutes">
+        <item quantity="one">%1$d منٹ</item>
+        <item quantity="other">%1$d منٹ</item>
+    </plurals>
+    <string name="v2_req_name_required">نام ضروری ہے</string>
+    <string name="v2_req_email_required">ای میل ضروری ہے</string>
+    <plurals name="v2_req_submissions">
+        <item quantity="one">%1$d موصول پیغام</item>
+        <item quantity="other">%1$d موصول پیغامات</item>
+    </plurals>
+    <string name="v2_req_edit">ترتیبات بدلیں</string>
+    <string name="v2_req_save">محفوظ کریں</string>
+    <string name="v2_req_saved">ترتیبات محفوظ ہو گئیں</string>
+</resources>

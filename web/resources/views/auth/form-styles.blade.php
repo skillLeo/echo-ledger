@@ -20,6 +20,14 @@
     .account button.danger { background: #CE2C31; }
     .account .error { color: #CE2C31; margin: 0; }
     .account .hint { color: var(--muted); font-size: 14px; line-height: 20px; margin: 0; }
+    /* An address stays in one piece: it goes to the next line whole and breaks only when it is longer than one. */
+    .account .whole { display: inline-block; max-width: 100%; overflow-wrap: anywhere; }
     .account + form, .account form + form { text-align: center; }
     @media (max-width: 359.98px) { .account .actions { flex-direction: column; align-items: stretch; } }
 </style>
+@if (app()->isLocale('ur'))
+<style>
+    /* The card's own line heights are for Latin letters: Nastaliq needs the page's. */
+    .account, .account .hint { line-height: 1.95; }
+</style>
+@endif

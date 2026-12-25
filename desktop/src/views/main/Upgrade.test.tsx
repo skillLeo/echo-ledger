@@ -221,7 +221,7 @@ describe("Plan & usage", () => {
     expect(card).toHaveAttribute("data-stage", "awaiting_payment");
     expect(card).toHaveTextContent("Pro requested");
     expect(card).toHaveTextContent("Waiting for payment");
-    expect(card).toHaveTextContent("Send Rs 2,999 to our bank account, then add a screenshot of the receipt. Reference EL-DZJRSB.");
+    expect(card).toHaveTextContent("Send Rs 2,999 to the account shown in Payment details (bank transfer or JazzCash), then add a screenshot of the receipt. Reference EL-DZJRSB.");
     const filled = document.querySelectorAll(".btn.primary");
     expect(filled).toHaveLength(1);
     expect(filled[0]).toHaveTextContent("Payment details");

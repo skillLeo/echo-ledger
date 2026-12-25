@@ -12,6 +12,7 @@ use App\Services\InterfaceFlags;
 use App\Services\SettingsRepository;
 use App\Services\Sharing\RequestSubmissionFiling;
 use App\Services\Storage\RecordingFiles;
+use App\Services\TempFileSweeper;
 use App\Stt\Audio\AudioPrep;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
@@ -118,6 +119,28 @@ it('keeps a part moved back to the submission there when a voice note is put bac
 
     $now = ownerApi($this)->getJson("/api/request-submissions/{$submission->id}")->assertOk()->json('data');
     expect(partPlaces($now))->toBe(['message' => $this->project->id, 'voice_note' => $this->project->id, 'file' => null, 'screenshot' => $this->project->id]);
+});
+
+it('gives a part moved back to the submission a copy under a key of its own, which the sweep keeps', function () {
+    $submission = ownerSend($this, file: false);
+    $document = RequestUpload::query()->where('request_submission_id', $submission->id)->where('name', 'scope.txt')->sole();
+    $first = (string) $document->path;
+    (new FileRequestSubmissionJob($submission->id))->handle(app(RequestSubmissionFiling::class));
+    moveSubmission($this, $submission, null, [$document->id])->assertOk();
+
+    $held = (string) $document->fresh()->path;
+    $files = app(RecordingFiles::class);
+    // Two days old: the sweep erases a held file no upload points to, never one still held.
+    touch($files->disk()->path($held), now()->subDays(2)->getTimestamp());
+    app(TempFileSweeper::class)->sweep();
+
+    expect($held)->not->toBe($first)->toStartWith(dirname($first).'/')
+        ->and($files->exists($first))->toBeFalse()
+        ->and($files->exists($held))->toBeTrue();
+    $plain = RecordingFiles::tempPath('test');
+    $files->decryptToFile($held, $plain, $document->id);
+    expect(file_get_contents($plain))->toBe('Scope of work');
+    @unlink($plain);
 });
 
 it('refuses a project not the maker\'s, an archived one, a part not in the submission and one in Trash, moving nothing', function () {

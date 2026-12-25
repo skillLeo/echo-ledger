@@ -269,7 +269,9 @@ class ViewCustomer extends ViewRecord
             ->modalHeading('Revoke this device?')
             ->modalDescription('It stops working at once and asks to sign in again. Its past recordings stay.')
             ->modalSubmitActionLabel('Revoke')
-            ->action(function (array $arguments): void {
+            ->schema([ConfirmItsYou::field()])
+            ->action(function (array $arguments, array $data, Schema $schema): void {
+                ConfirmItsYou::confirm($data, $schema);
                 $device = Device::query()->withoutGlobalScopes()->where('user_id', $this->customer()->id)->whereKey((string) ($arguments['device'] ?? ''))->firstOrFail();
                 if ($device->signed_out_at === null) {
                     $device->signOut('admin', $this->staff()->id);

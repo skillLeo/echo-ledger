@@ -172,9 +172,17 @@ show. Follow it from top to bottom. It takes about **1½ to 2 hours**.
 | ☐ | 80k | With **CallVault** (or another call recorder) installed and recording calls, run the test during a call. | If sound is missing, the result says to turn off other call recorders. Turn CallVault's recording off and the test passes. | capture |
 | ☐ | 80l | Open an old recording that says "No audio". | A grey dot and "No audio" (not red "Failed"), no player and no Share link; **Run capture test** opens Setup and **Delete** removes it in one tap. The console shows the same grey "No audio". | capture |
 | ☐ | 80m | **Setup → Call capture → Copy diagnostics**, paste it into a note. | Phone model, Android version, app and helper builds and the capture log (call started, capture start, sound arriving, recording saved). No names, numbers or transcript text. | capture |
+| ☐ | 80n | Record a voice note for 30 seconds, then end the app while it records: Android **Settings → Apps → EchoLedger → Force stop**. Open EchoLedger. Repeat with a WhatsApp call. | The recording is in the Library (a call that asks after each call waits in **Activity**), plays up to the last second or two, and says "This recording was saved after the app closed." It is there once, also after opening the app again. | BW-134 |
+| ☐ | 80o | Record a voice note for 30 seconds, then hold the power and volume-down buttons until the phone restarts by itself. Open EchoLedger. | The same as 80n; at most the last three seconds are missing. | BW-134 |
+| ☐ | 80p | Record a call, tap **Stop and delete**, let its **Undo** run out, force stop the app, and open it. | The recording does not come back. | BW-134 |
+| ☐ | 80q | During a WhatsApp call that is being recorded, stop the capture helper (Shizuku: **Stop**). Talk on for half a minute, then start Shizuku again. | At once **Recording stopped early**; what was recorded until then waits in **Activity** and plays. With the helper back, the rest of the call is a recording of its own. The next call is recorded. | BW-162 |
 | ☐ | 81 | Let a WhatsApp call ring out, or reject it. | Nothing is saved and nothing is asked. | A-16 |
 | ☐ | 82 | Take a call, tap the pill, **Show captions**. | A caption panel opens (at most a third of the screen) with Me and Client; it scrolls, shows **Jump to latest** when scrolled back, moves by its title bar and closes with its × while the recording carries on. | A-17 |
 | ☐ | 83 | Stay on the Record tab during a Keep that is uploading. | The upload card updates by itself, without leaving the tab. | A6.M12 |
+| ☐ | 83a | On a fresh install (remove the app, install it and sign in), open Call Assistant before anything else: long-press the Record button, tap **Start Call Assistant**, then **Record now** and **Start now**. | **Start now** shows as soon as the recording runs; captions need not be opened first. The Call Assistant card opens and no caption panel does. The card says "Automatic answers need both sides of the call. Press Help me now." (this recording has your microphone only), and **Help me now** gives an answer. | assist |
+| ☐ | 83b | Let a WhatsApp call be recorded, don't open its captions, and open the **Assistant** tab. | **On a call** with **Get help on this call** is there from the start of the recording. A tap opens the card over the call. Until that tap the call has used no live caption minutes. | assist |
+| ☐ | 83c | In the next call, again with its captions closed, tap **Get help on this call** in the recording notification. Then end Call Assistant on the card. | The card opens over the call. After you end it, the recording goes on and its captions have stopped. | assist |
+| ☐ | 83d | Record as in 83a, turn on airplane mode, then tap **Start now**. Turn airplane mode off and tap it again. | After 20 seconds at most: "Can't reach the server. Check the connection and try again.", the button can be tapped again, and the recording goes on. The second tap opens the card. | assist |
 
 ### Calls on Android 16/17 (v1.3 device run, done together over adb)
 
@@ -394,7 +402,7 @@ Run these when the change touches the area, or before a release.
 | N-3 | Leave the phone app closed while a transcript finishes. | A notification arrives within about 15 minutes. Tapping it opens the recording. |
 | P-3 | After a day with no recording, open Battery use for EchoLedger. | No wake locks. Background use comes only from the 15-minute check and uploads. |
 | A-02b | Deny the camera permission, then press Scan QR code; also press Back while the scanner is open. | A message explains that the code can be entered by hand; Back closes the scanner without pairing; the camera indicator turns off as soon as the scanner closes. |
-| A-03 | Inspect app storage (`adb shell run-as` on a debug build). | Recordings under `no_backup/recordings/*.elr` are not playable (encrypted); `library.bin` is not readable JSON; no plaintext `.ogg` remains in `cache/` after saving. |
+| A-03 | Inspect app storage (`adb shell run-as` on a debug build). | Recordings under `no_backup/recordings/*.elr` are not playable (encrypted); `library.bin` is not readable JSON; no plaintext `.ogg` remains in `cache/` or `no_backup/recording-now/` after saving. |
 | A-15 | Repeat A-12 with WhatsApp **Business** and with a WhatsApp **video** call. | Source app is WhatsApp Business / WhatsApp respectively; both channels captured. |
 | A-35 | Toggle **Turn off** on the armed notification when the app process was killed. | No crash (`did not then call startForeground` must not appear in logcat). |
 | O-3 | Phone: install fresh (clear app data), open EchoLedger. | The wizard opens: Welcome, Permissions, Pair, Test, Done, with "Step n of 5". Back (button and gesture) goes one step back. |
@@ -718,6 +726,7 @@ with fakes; these rows prove the system around them.
 | 1C-A5 | With a Zoom or Meet call running, press Ctrl+Alt+R (⌘⌥R); then again. With no call, press it again. | A call recording with both sides starts ("Recording the call, both sides"), then stops; without a call a voice note starts. Same from the tray's **Record now**. |
 | 1C-A6 | Settings → Shortcuts: Record now shows the browser warning; change it to another key and back. | The warning names the browser reload; the new key works at once. |
 | 1C-A7 | Make a call start fail once (for example a second app holding an exclusive device), so auto mode does not start it. | About 5 s after the call is detected: **Recording started (backup)**. Stop it yourself mid-call: it stays stopped. |
+| 1C-A7b | During a WhatsApp call that is recorded by itself, tap **Stop** and talk on for a minute; let a second call ring in and decline it; then restart Shizuku. Hang up and make another call. Do the same with **Stop and delete**. | The stopped call is not recorded again, and what was saved of it plays as before; the deleted one leaves nothing. The next call is recorded. (BW-165) |
 | 1C-B1 | Settings → Notifications: press **Test** on each kind, with Sound and with Silent. | Each shows a notification titled "Test: <kind>"; Silent ones make no sound (Windows and Mac). |
 | 1C-B2 | Turn Sharing off and quiet hours on all day; have a teammate share a call; then cause 1C-A3. | No Sharing notification (it waits in the bell); the readiness one still shows. |
 | 1C-C1 | Import five audio files at once (one of them 100 MB). | Each file is a row under Importing with its own percent; Cancel on one leaves the others going. |
@@ -840,7 +849,7 @@ pressing **Sync** in the Library.
 | S-11 | Mac: share the whole screen in Zoom or Teams (not confirmed yet); then hide Chrome's sharing bar in a Meet share; end the meeting. | The floating windows leave within about 0.3 s; with the bar hidden they stay off; about 3 s after the meeting ends they are back. |
 | S-12 | During that share, open EchoLedger from the menu bar or the Dock. | The main window opens with the line that it may be in the screen share; the floating windows stay off. |
 | S-13 | Windows: minimise the main window, press Hide EchoLedger windows, then Show EchoLedger windows. | Every window goes and comes back; the main window stays minimised. |
-| S-14 | Windows (PARITY 34): share the whole screen in Zoom, Teams, Meet (Chrome or Edge), a Slack huddle and WhatsApp desktop; during each, make EchoLedger send a notification (an upload finishing); then end the meeting. | Within about a second the privacy page's status names the share; the notification waits and shows once the share is over; screen help leaves the shared screen out. About 3 s after the meeting ends the status is clear. A tab share (Meet) is named as a tab and holds nothing. |
+| S-14 | Windows (PARITY 34), with `ca_privacy_v2` on for the account and `ui_compact_floating` off (while it is on, notifications wait for the end of every call, and this check proves nothing): share the whole screen in Zoom, Teams, Meet (Chrome or Edge), a Slack huddle and WhatsApp desktop; during each, let a transcript become ready (its notification, with the recording's title, is due within about a minute); then end the meeting. | The others never see the notification: it waits, and shows a few seconds after the meeting ends. Its waiting is the sign that EchoLedger saw the share: no page names the share yet. Screen help leaves the shared screen out. A tab share (Meet) holds nothing. |
 | S-15 | Windows: hide Zoom's share toolbar (it hides itself when the mouse is away) during a whole-screen share. | The share stays seen until the meeting ends. Note in docs/SCREEN_SHARE_MATRIX.md any app whose bar was not seen (Windows can only tell a bar by its app and title). |
 
 ## Appendix C — Release day
@@ -895,10 +904,14 @@ The settings are the Mac's "Show EchoLedger in the menu bar" and "Show timer in 
 With "Ask about unknown apps" on. Note first: claude.ai, chatgpt.com and gemini.google.com are on the built-in
 never-record list (Settings › Calls & meetings › Websites), so voice in them is silently never recorded and the prompt
 never shows for them while those switches are on. To see the prompt for an AI site, switch its rule off there.
+Meet, Zoom and Teams in a browser are on that page too, under "Record calls on": EchoLedger records them by itself, on a
+new link too, and asks nothing. For a check that needs the prompt for one of them, switch its website off there first,
+and on again after. The app's own switch, under Record automatically, is not the same: with that off, the call is
+ignored.
 
 | # | Check | Expected |
 |---|---|---|
-| MIC-1 | Meet in Chrome, a meeting app not set to record by itself (its switch off) or a new Meet link. | Its own small window at the top right, 16 px from the edges: "**Google Meet** is using your microphone", "in Google Chrome · Record this call?". Never "com.google.Chrome". Not in a screen share. |
+| MIC-1 | Meet in Chrome, with meet.google.com switched off under "Record calls on". Then a new call with that on again and Google Meet off under Record automatically. | First its own small window at the top right, 16 px from the edges: "**Google Meet** is using your microphone", "in Google Chrome · Record this call?". Never "com.google.Chrome". Not in a screen share. The second time no prompt and no recording: "Why a call wasn't recorded" in Settings › Calls & meetings says "Not recorded: auto-record is off for this app". |
 | MIC-2 | Zoom web in Edge (Windows). | "**Zoom** is using your microphone", "in Microsoft Edge · …": read from the address bar. |
 | MIC-3 | Teams web in Safari (Mac). | "**Microsoft Teams** …", "in Safari · …", or recorded by itself by the built-in Teams rule. |
 | MIC-4 | claude.ai voice with its never-record switch off. | "**claude.ai** …" with **Never for claude.ai** first. |

@@ -49,6 +49,18 @@ final class RequestMessage implements AttributeSanitizerInterface
      */
     public const MAX_TAGS = 2 * self::MAX_ELEMENTS;
 
+    /**
+     * The most elements a stored message may have, counted as a page's HTML is (storable()). Each view cleans a stored
+     * message again (shown()), so this bounds what a view costs: at this many the worst case, nested as deep as it goes
+     * or side by side, is cleaned again in well under a second, with room for a slower server. Cleaning at most doubles
+     * the elements of a page's HTML (a paragraph's end tag), so any message a page may send fits, unless its tables are
+     * odd (a body and a row made again for each cell).
+     */
+    public const MAX_STORED_ELEMENTS = 10_000;
+
+    /** The most tags of any kind a stored message may have, as MAX_TAGS for a page's HTML. */
+    public const MAX_STORED_TAGS = 2 * self::MAX_STORED_ELEMENTS;
+
     /** The elements that may carry `dir` (Urdu and Arabic read right to left in their own blocks). */
     private const WITH_DIR = ['p', 'h2', 'h3', 'li', 'blockquote', 'td', 'th'];
 
@@ -64,6 +76,9 @@ final class RequestMessage implements AttributeSanitizerInterface
 
     /** Direction controls (embeddings, overrides, isolates) that make text read as something else; `dir` does their honest work. */
     private const BIDI_CONTROLS = '/[\x{202A}-\x{202E}\x{2066}-\x{2069}]/u';
+
+    /** The blocks a box of text may hold, which make it no paragraph itself (shape()). */
+    private const SHAPE_BLOCKS = [...self::BOXES, ...self::BLOCKS, 'h1', 'h2', 'h3', 'h4', 'h5', 'h6'];
 
     /** Other heading levels, made the editor's two after the sanitizer has read them. */
     private const HEADINGS = ['h1' => 'h2', 'h4' => 'h3', 'h5' => 'h3', 'h6' => 'h3'];
@@ -86,8 +101,41 @@ final class RequestMessage implements AttributeSanitizerInterface
         if (strlen($html) > self::MAX_HTML_BYTES || ! self::countsFit($html = self::readable($html))) {
             throw new \InvalidArgumentException('The message is too large to read.');
         }
+
+        return $this->cleaned($html);
+    }
+
+    /**
+     * Whether cleaned HTML may be stored (else `422 message_too_long`): no more bytes than a page may send, so cleaning
+     * it again never cuts it short, and no more elements and tags than MAX_STORED_ELEMENTS and MAX_STORED_TAGS, so
+     * each view of it (shown()) takes a bounded time.
+     */
+    public function storable(string $clean): bool
+    {
+        return strlen($clean) <= self::MAX_HTML_BYTES && substr_count($clean, '<') <= self::MAX_STORED_TAGS
+            && preg_match_all(self::ELEMENT_TAGS, $clean) <= self::MAX_STORED_ELEMENTS;
+    }
+
+    /**
+     * A stored message cleaned again as it is shown (the console, a ZIP's message.html), so nothing but the allow-list
+     * ever reaches a page. Cleaning can make HTML larger than a page may send (end tags, a table's body), so it is held
+     * to what a stored message may be (storable()), as it was when it was sent; anything larger is refused, never cut
+     * short.
+     */
+    public function shown(string $stored): string
+    {
+        $readable = self::readable($stored);
+        if (! $this->storable($readable)) {
+            throw new \InvalidArgumentException('The stored message is too large to show.');
+        }
+
+        return $this->cleaned($readable);
+    }
+
+    private function cleaned(string $readable): string
+    {
         // Character references are read by the sanitizer, so the direction controls go from its output as well.
-        $clean = trim((string) preg_replace(self::BIDI_CONTROLS, '', $this->sanitizer()->sanitize($html)));
+        $clean = trim((string) preg_replace(self::BIDI_CONTROLS, '', $this->sanitizer()->sanitize($readable)));
         $boxes = implode('|', [...self::BOXES, ...array_keys(self::HEADINGS)]);
         if ($clean === '' || preg_match('~<(?:a|'.$boxes.')[\s>]~', $clean) !== 1) {
             return $clean;
@@ -104,39 +152,61 @@ final class RequestMessage implements AttributeSanitizerInterface
      */
     private static function shape(Element $body): Element
     {
-        $blocks = [...self::BOXES, ...self::BLOCKS, 'h1', 'h2', 'h3', 'h4', 'h5', 'h6'];
-        // The deepest first, so a box is looked at once its own boxes are paragraphs.
-        foreach (array_reverse(iterator_to_array($body->getElementsByTagName('*'))) as $element) {
-            $name = strtolower($element->localName);
-            $to = match (true) {
-                isset(self::HEADINGS[$name]) => self::HEADINGS[$name],
-                in_array($name, self::BOXES, true) => self::holds($element, $blocks) ? null : 'p',
-                $name === 'a' && ! $element->hasAttribute('href') => null,
-                default => false,
-            };
-            if ($to === false) {
-                continue;
-            }
-            $replacement = $to === null ? null : $element->ownerDocument?->createElement($to);
-            while ($element->firstChild !== null) {
-                $replacement !== null ? $replacement->appendChild($element->firstChild) : $element->parentNode?->insertBefore($element->firstChild, $element);
-            }
-            $replacement !== null ? $element->replaceWith($replacement) : $element->remove();
+        $shaped = [];
+        self::shapeInto($body, $shaped);
+        foreach ($shaped as $node) {
+            $body->appendChild($node);
         }
 
         return $body;
     }
 
-    /** @param  list<string>  $blocks */
-    private static function holds(Element $box, array $blocks): bool
+    /**
+     * What is in [$parent], shaped, into [$into], in order; whether one of the nodes put there is a block. Built from the
+     * deepest up, each node is taken out once and put into an element that is not in the document yet, so a message
+     * nested thousands deep is shaped as fast as a flat one (moving a node within the document checks every element
+     * it sits in).
+     *
+     * @param  list<Node>  $into
+     */
+    private static function shapeInto(Node $parent, array &$into): bool
     {
-        for ($child = $box->firstElementChild; $child !== null; $child = $child->nextElementSibling) {
-            if (in_array(strtolower($child->localName), $blocks, true)) {
-                return true;
+        $children = [];
+        while ($parent->firstChild !== null) {
+            $children[] = $parent->removeChild($parent->firstChild);
+        }
+        $holdsBlock = false;
+        foreach ($children as $child) {
+            if (! $child instanceof Element) {
+                $into[] = $child;
+
+                continue;
             }
+            $inner = [];
+            $innerBlock = self::shapeInto($child, $inner);
+            $name = strtolower($child->localName);
+            $to = match (true) {
+                isset(self::HEADINGS[$name]) => self::HEADINGS[$name],
+                in_array($name, self::BOXES, true) => $innerBlock ? null : 'p',
+                $name === 'a' && ! $child->hasAttribute('href') => null,
+                default => false,
+            };
+            if ($to === null) {
+                // Unwrapped: what it held is the parent's now.
+                array_push($into, ...$inner);
+                $holdsBlock = $holdsBlock || $innerBlock;
+
+                continue;
+            }
+            $element = $to === false ? $child : ($child->ownerDocument?->createElement($to) ?? $child);
+            foreach ($inner as $node) {
+                $element->appendChild($node);
+            }
+            $into[] = $element;
+            $holdsBlock = $holdsBlock || in_array(strtolower($element->localName), self::SHAPE_BLOCKS, true);
         }
 
-        return false;
+        return $holdsBlock;
     }
 
     /**

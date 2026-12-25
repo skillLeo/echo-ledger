@@ -20,6 +20,7 @@ use App\Filament\Pages\Security;
 use App\Filament\Pages\SentByMe;
 use App\Filament\Pages\SharedWithMe;
 use App\Filament\Pages\Shares;
+use App\Filament\Pages\SubmissionsPage;
 use App\Filament\Pages\Upload;
 use App\Filament\Pages\Usage;
 use App\Filament\Pages\WorkspaceSettings;
@@ -28,6 +29,7 @@ use App\Filament\Resources\CaptureSessions\Pages\ListCaptureSessions;
 use App\Filament\Resources\Clients\ClientResource;
 use App\Filament\Resources\Clients\Pages\ListClients;
 use App\Filament\Resources\Devices\Pages\ListDevices;
+use App\Livewire\Submissions;
 use App\Models\CaptureSession;
 use App\Models\Client;
 use App\Models\User;
@@ -224,6 +226,12 @@ final class Shell
             }
             $places[] = ['key' => 'folder:'.$folder, 'label' => $label, 'icon' => ListCaptureSessions::FOLDER_ICONS[$folder], 'count' => $count,
                 'url' => $base.'?folder='.$folder, 'tab' => null, 'folder' => $folder, 'drop' => $folder === 'inbox' && ! ConsoleAccess::readOnly() ? 'inbox' : null];
+        }
+        // Since 2.0.0-cc: what came through request links with no project, while request_messages is on for the person. A
+        // page of its own, as Shared with me: the column links to it (filament.shell.column), never a change of the list.
+        if (SubmissionsPage::canAccess()) {
+            $places[] = ['key' => 'submissions', 'label' => 'Submissions', 'icon' => 'inbox-arrow-down', 'count' => Submissions::query(null)->count(),
+                'url' => SubmissionsPage::getUrl(), 'tab' => null, 'folder' => 'submissions', 'drop' => null];
         }
 
         return $places;

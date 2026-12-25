@@ -33,7 +33,6 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.dp
 import com.echoledger.mobile.R
 import com.echoledger.mobile.data.ClientDto
 import com.echoledger.mobile.data.LibraryItem
@@ -307,7 +306,7 @@ fun ProjectCard(project: ClientDto, recordings: Int, lastWords: String?, onOpen:
         horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s12),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        ProjectTile(project, size = 44.dp)
+        ProjectTile(project, size = PROJECT_TILE_CARD)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s2)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4)) {
                 Text(

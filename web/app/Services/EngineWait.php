@@ -254,6 +254,15 @@ final class EngineWait
         $transcript->forceFill(['meta' => [...($transcript->meta ?? []), 'route' => $route]])->save();
     }
 
+    /** When the wait for the engine began, where no failure noted it yet: a job whose result nobody could read since [$at]. */
+    public static function began(Transcript $transcript, CarbonInterface $at): void
+    {
+        $route = self::route($transcript);
+        if ($transcript->kind === TranscriptKind::Final && self::forUrdu($transcript) && self::since($route) === null) {
+            $transcript->forceFill(['meta' => [...($transcript->meta ?? []), 'route' => [...$route, 'wait_started_at' => $at->toAtomString()]]])->save();
+        }
+    }
+
     /**
      * Puts the transcript back to pending until [$at] and queues the run for that time. The copy an async engine kept
      * of the failed attempt is queued for deletion (ProviderCopyEraser), whatever provider_deleted_at still says about

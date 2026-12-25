@@ -99,6 +99,22 @@ fun labelColourNames(): Map<String, String> = colourNames() + mapOf(
     "purple" to stringResource(R.string.v2_pj_c_purple)
 )
 
+/** The shared icon list's 11 groups (tokens/icons/labels.json) in the screen's language, by their name in the list. */
+@Composable
+fun labelIconGroupNames(): Map<String, String> = mapOf(
+    "Status" to stringResource(R.string.v2_lb_ig_status),
+    "Work" to stringResource(R.string.v2_lb_ig_work),
+    "People" to stringResource(R.string.v2_lb_ig_people),
+    "Calls & chat" to stringResource(R.string.v2_lb_ig_calls),
+    "Money" to stringResource(R.string.v2_lb_ig_money),
+    "Time" to stringResource(R.string.v2_lb_ig_time),
+    "Places" to stringResource(R.string.v2_lb_ig_places),
+    "Files" to stringResource(R.string.v2_lb_ig_files),
+    "Tech" to stringResource(R.string.v2_lb_ig_tech),
+    "Health" to stringResource(R.string.v2_lb_ig_health),
+    "Symbols" to stringResource(R.string.v2_lb_ig_symbols)
+)
+
 /** The label editor's words (labels_v2): [editing] says Edit label, else New label. */
 @Composable
 fun labelEditorWords(editing: Boolean): LabelEditorWords = LabelEditorWords(
@@ -109,6 +125,10 @@ fun labelEditorWords(editing: Boolean): LabelEditorWords = LabelEditorWords(
     code = stringResource(R.string.v2_lb_code),
     icon = stringResource(R.string.v2_lb_icon),
     noIcon = stringResource(R.string.v2_lb_no_icon),
+    searchIcons = stringResource(R.string.v2_lb_search_icons),
+    iconMatches = stringResource(R.string.v2_lb_icon_matches),
+    noIconMatch = stringResource(R.string.v2_lb_no_icon_match),
+    iconGroups = labelIconGroupNames(),
     save = stringResource(if (editing) R.string.v2_lists_save else R.string.v2_lists_create),
     tooLong = stringResource(R.string.v2_lb_too_long),
     duplicate = nameClash(),

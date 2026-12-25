@@ -140,6 +140,20 @@ final class Teammates
             ->with('recipient')->orderByDesc('sent_at')->orderByDesc('id')->get();
     }
 
+    /**
+     * sentOf() for each of [$projectIds] at once (ProjectMembers::ofMany): the sends of those projects, newest first, in
+     * one query with their recipients, however many projects there are.
+     *
+     * @param  list<string>  $projectIds
+     * @return Collection<int, SentItem>
+     */
+    public function sentOfProjects(User $sender, int $workspaceId, array $projectIds): Collection
+    {
+        return SentItem::query()->where('from_user_id', $sender->id)->where('workspace_id', $workspaceId)
+            ->where('kind', 'project')->whereIn('client_id', $projectIds)
+            ->with('recipient')->orderByDesc('sent_at')->orderByDesc('id')->get();
+    }
+
     /** One thing the person sent from the workspace, or null (someone else's or an unknown id: the same 404). */
     public function sentItem(User $sender, int $workspaceId, string $id): ?SentItem
     {

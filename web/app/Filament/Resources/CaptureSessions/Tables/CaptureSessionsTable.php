@@ -22,6 +22,7 @@ use App\Filament\Support\LibraryView;
 use App\Filament\Support\Notice as Notification;
 use App\Filament\Support\NoticeTargets;
 use App\Filament\Support\ProjectArchive;
+use App\Filament\Support\Refusal;
 use App\Filament\Support\Shell;
 use App\Filament\Support\V2CopyForAi;
 use App\Filament\Support\V2Glyph;
@@ -43,7 +44,6 @@ use App\Services\Views\TranscriptViews;
 use App\Services\Workspaces\ConsoleAccess;
 use App\Services\Workspaces\CurrentWorkspace;
 use App\Services\Workspaces\Workspaces;
-use App\Stt\LanguageRouter;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\BulkAction;
@@ -740,11 +740,7 @@ final class CaptureSessionsTable
     /** The engine a start would pick for [$record], as FinalTranscriptCoordinator::start picks it. */
     private static function engineFor(CaptureSession $record): SttProviderKey
     {
-        $router = app(LanguageRouter::class);
-        $language = $router->languageFor($record);
-
-        return $language === null ? app(FinalTranscriptCoordinator::class)->providerFor($record)
-            : $router->final($language, FinalTranscriptCoordinator::useCaseFor($record), $record)->provider;
+        return app(FinalTranscriptCoordinator::class)->plan($record)['provider'];
     }
 
     /** Whether the job would charge [$record] to the month: a billable engine, not the person's own key. */
@@ -860,7 +856,7 @@ final class CaptureSessionsTable
                 }
                 Notification::make()->title($changed === 1 ? __('1 recording updated') : __(':count recordings updated', ['count' => $changed]))->success()->send();
             } catch (ApiError $e) {
-                Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->danger()->send();
+                Refusal::notice($e)->send();
             }
         };
 
@@ -928,7 +924,7 @@ final class CaptureSessionsTable
                     ->body(__('Pick fewer recordings to export the rest.'))->warning()->send();
             }
         } catch (ApiError $e) {
-            Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->warning()->send();
+            Refusal::notice($e)->warning()->send();
 
             return null;
         }

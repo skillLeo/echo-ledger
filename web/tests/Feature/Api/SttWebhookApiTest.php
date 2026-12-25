@@ -12,6 +12,7 @@ use App\Models\ProviderDeletion;
 use App\Models\Transcript;
 use App\Models\WebhookEvent;
 use App\Services\CredentialVault;
+use App\Services\ProviderCopyEraser;
 use App\Stt\Drivers\AssemblyAiDriver;
 use App\Stt\Drivers\ElevenLabsSignature;
 use Illuminate\Contracts\Debug\ExceptionHandler;
@@ -371,6 +372,7 @@ describe('AssemblyAI processing', function () {
         $this->postJson(aaiUrl($transcript), ['transcript_id' => 'job_1', 'status' => 'completed'], aaiHeaders($transcript))->assertOk();
         expect($transcript->refresh()->status)->toBe(TranscriptStatus::Completed)->and($transcript->provider_deleted_at)->toBeNull();
 
+        $this->travel(ProviderCopyEraser::FIRST_RETRY_MINUTES)->minutes();
         $this->artisan('stt:reconcile')->assertSuccessful();
 
         expect($transcript->refresh()->provider_deleted_at)->not->toBeNull()->and($deletes)->toBe(2);
@@ -397,6 +399,7 @@ describe('AssemblyAI processing', function () {
         expect($transcript->refresh()->provider_deleted_at)->toBeNull()
             ->and(collect($reported)->filter(fn ($e) => $e instanceof RequestException))->toBeEmpty();
 
+        $this->travel(ProviderCopyEraser::FIRST_RETRY_MINUTES)->minutes();
         $this->artisan('stt:reconcile')->assertSuccessful();
 
         expect($transcript->refresh()->provider_deleted_at)->not->toBeNull()->and($deletes)->toBe(2);
@@ -562,7 +565,9 @@ describe('ElevenLabs processing', function () {
         $transcript = $this->transcript->refresh();
         // A provider that heard no speech means a silent recording (since v1.3): No audio, and no other engine is tried.
         expect($transcript->status)->toBe(TranscriptStatus::Failed)->and($transcript->error)->toBe('No audio was captured in this recording.')->and($transcript->error_code)->toBe('no_audio')
-            ->and($transcript->captureSession->status)->toBe(SessionStatus::Failed);
+            ->and($transcript->captureSession->status)->toBe(SessionStatus::Failed)
+            // The job failed there, so there is no copy to ask for and none to wait for.
+            ->and($transcript->provider_deleted_at)->not->toBeNull()->and(ProviderDeletion::query()->count())->toBe(0);
     });
 
     it('answers 409 when the request id does not match the submitted job', function () {

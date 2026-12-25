@@ -300,8 +300,11 @@ class UpgradeRequestsPage extends Page implements HasTable
                     ->visible(fn (UpgradeRequest $r): bool => ! $r->isDecided())
                     ->modalDescription('The request stays open. The person gets an email and a notice with your note, and can send up to 3 more files.')
                     ->schema([Textarea::make('note')->label('What is needed')->required()->maxLength(500)->rows(3)
-                        ->placeholder('The receipt is cut off, so we can\'t see the amount and the date. Please add the full receipt.')])
-                    ->action(function (UpgradeRequest $record, array $data): void {
+                        ->placeholder('The receipt is cut off, so we can\'t see the amount and the date. Please add the full receipt.'),
+                        ConfirmItsYou::field(),
+                    ])
+                    ->action(function (UpgradeRequest $record, array $data, Schema $schema): void {
+                        ConfirmItsYou::confirm($data, $schema);
                         /** @var User $admin */
                         $admin = auth()->user();
                         if (self::decide(fn () => app(PaymentProofs::class)->requestNewReceipt($record, $admin, (string) $data['note']))) {
@@ -313,8 +316,11 @@ class UpgradeRequestsPage extends Page implements HasTable
                     ->visible(fn (UpgradeRequest $r): bool => ! $r->isDecided())
                     ->schema([Textarea::make('reply')->label('Reason')->required()->maxLength(1000)->rows(3)
                         ->placeholder('We couldn\'t match this receipt to a payment in our account.')
-                        ->helperText('Sent to the person by email and shown in their apps.')])
-                    ->action(function (UpgradeRequest $record, array $data): void {
+                        ->helperText('Sent to the person by email and shown in their apps.'),
+                        ConfirmItsYou::field(),
+                    ])
+                    ->action(function (UpgradeRequest $record, array $data, Schema $schema): void {
+                        ConfirmItsYou::confirm($data, $schema);
                         /** @var User $admin */
                         $admin = auth()->user();
                         $decline = $record->isStorage()

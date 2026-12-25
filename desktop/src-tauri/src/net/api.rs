@@ -1182,7 +1182,7 @@ impl ApiClient {
         self.stt_token_with(use_case, channels, client_id, session_id, language, false).await
     }
 
-    /// [`Self::stt_token`], saying the protocols this app streams (CA-A9: `protocols: ["soniox_rt"]`, so the server may
+    /// [`Self::stt_token`], saying the protocols this app streams (CA-A9: `protocols` [`STT_PROTOCOLS`], so the server may
     /// grant Soniox) and, with `fallback`, asking for Soniox (`fallback: "soniox"`) after AssemblyAI refused a start of
     /// this device as busy and its two retries too (the server honours it within 2 minutes of that start, once).
     pub async fn stt_token_with(
@@ -2684,8 +2684,15 @@ pub fn teammate_request_text(body: &serde_json::Value) -> String {
     }
 }
 
-/// The protocols this app streams in (CA-A9): the server may grant one of them instead of AssemblyAI's.
-pub const STT_PROTOCOLS: [&str; 1] = ["soniox_rt"];
+/// Says this app sends Soniox's key with the connection (`Authorization: Bearer`), never in a message (API 2.0.0-ck,
+/// MA-01): from 15 January 2027 Soniox refuses a key sent only in the first message. Listed in `protocols` of both token
+/// requests: captions' Soniox grants then carry their key as `api_key`, and Live Translate's key is still given after
+/// the server's cutoff.
+pub const SONIOX_KEY_ON_CONNECT: &str = "soniox_rt_header";
+
+/// The protocols this app streams in (CA-A9): the server may grant one of them instead of AssemblyAI's. `soniox_rt` (the
+/// key in the grant's first message, which the app moves to the connection) stays for a server before API 2.0.0-ck.
+pub const STT_PROTOCOLS: [&str; 2] = [SONIOX_KEY_ON_CONNECT, "soniox_rt"];
 
 /// `POST /api/stt/token`'s body (pure): the use, the channels, this computer's id, 16 kHz, the open session and the
 /// language when known, the protocols it streams ([`STT_PROTOCOLS`]), and `fallback: "soniox"` when asked. Always
@@ -2706,7 +2713,8 @@ pub fn stt_token_body(use_case: &str, channels: &[&str], client_id: Option<&str>
 }
 
 /// `POST /api/live-translate/token`'s body (pure): Game or Watch, the language to write in, the languages people speak,
-/// and `reports_all: true` (API 2.0.0-bx): every key gets a usage report (`crate::translate`), as captions' grants do.
+/// `reports_all: true` (API 2.0.0-bx): every key gets a usage report (`crate::translate`), as captions' grants do, and
+/// [`SONIOX_KEY_ON_CONNECT`] (API 2.0.0-ck): the key goes with the connection.
 pub fn live_translate_token_body(mode: &str, target_language: &str, language_hints: &[String]) -> serde_json::Value {
-    json!({ "mode": mode, "target_language": target_language, "language_hints": language_hints, "reports_all": true })
+    json!({ "mode": mode, "target_language": target_language, "language_hints": language_hints, "reports_all": true, "protocols": [SONIOX_KEY_ON_CONNECT] })
 }

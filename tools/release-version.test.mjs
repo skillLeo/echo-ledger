@@ -63,5 +63,8 @@ describe('release version', () => {
     assert.equal(compareVersions('2.10.0', '2.9.9'), 1);
     assert.equal(compareVersions('1.6.0-beta.1', '1.6.0'), -1);
     assert.equal(compareVersions('2.2.0', '2.2.0'), 0);
+    // semver.org's own list, lowest first.
+    const order = ['2.3.0-alpha', '2.3.0-alpha.1', '2.3.0-alpha.beta', '2.3.0-beta', '2.3.0-beta.2', '2.3.0-beta.11', '2.3.0-rc.1', '2.3.0-rc.9', '2.3.0-rc.10', '2.3.0'];
+    for (let i = 0; i < order.length; i++) for (let j = 0; j < order.length; j++) assert.equal(compareVersions(order[i], order[j]), Math.sign(i - j), `${order[i]} and ${order[j]}`);
   });
 });

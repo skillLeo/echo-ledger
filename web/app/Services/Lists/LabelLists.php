@@ -614,10 +614,10 @@ final class LabelLists
             if ($max === self::MAX_NAME_V2) {
                 throw self::tooLong('name');
             }
-            throw new ApiError(422, 'validation_failed', 'The name is at most '.$max.' characters.', ['errors' => ['name' => ['The name is at most '.$max.' characters.']]]);
+            throw new ApiError(422, 'validation_failed', 'The name is at most :max characters.', ['errors' => ['name' => ['The name is at most '.$max.' characters.']]], values: ['max' => $max]);
         }
         if (self::reserved(self::key($raw))) {
-            throw new ApiError(422, 'name_reserved', "{$raw} is one of the fixed lists. Choose another name.", ['errors' => ['name' => ["{$raw} is one of the fixed lists."]]]);
+            throw new ApiError(422, 'name_reserved', ':name is one of the fixed lists. Choose another name.', ['errors' => ['name' => ["{$raw} is one of the fixed lists."]]], values: ['name' => $raw]);
         }
         $other = LabelList::query()->where('workspace_id', $workspaceId)->where('user_id', $userId)->where('label_key', self::key($raw))
             ->when($self !== null, fn ($q) => $q->whereKeyNot($self->id))->first();
@@ -630,21 +630,19 @@ final class LabelLists
 
     private static function exists(string $name): ApiError
     {
-        return new ApiError(409, 'list_exists', "You already have a list called {$name}.", ['name' => $name]);
+        return new ApiError(409, 'list_exists', 'You already have a list called :name.', ['name' => $name], values: ['name' => $name]);
     }
 
     /** Since 2.0.0-ce, while labels_v2 is on: the 101st list. */
     private static function full(): ApiError
     {
-        return new ApiError(409, 'label_limit_reached', 'You can have at most '.self::MAX_LISTS.' labels.');
+        return new ApiError(409, 'label_limit_reached', 'You can have at most :max labels.', values: ['max' => self::MAX_LISTS]);
     }
 
     /** Since 2.0.0-ce, while labels_v2 is on: a new name or label over 30 characters. */
     private static function tooLong(string $field): ApiError
     {
-        $message = 'Use at most '.self::MAX_NAME_V2.' characters.';
-
-        return new ApiError(422, 'validation_failed', $message, ['errors' => [$field => [$message]]]);
+        return new ApiError(422, 'validation_failed', 'Use at most :max characters.', ['errors' => [$field => ['Use at most '.self::MAX_NAME_V2.' characters.']]], values: ['max' => self::MAX_NAME_V2]);
     }
 
     /** A list's colour: since 2.0.0-ce any "#rrggbb" (a preset or a custom colour), kept in lower case. */

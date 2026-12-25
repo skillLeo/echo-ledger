@@ -74,6 +74,8 @@ fun V2WorkspacesScreen(
     modifier: Modifier = Modifier,
     /** Request files from a client (the empty state): a new request link; the list of links when not given. */
     onRequestNew: () -> Unit = onRequests,
+    /** The Library's Submissions (request messages with no project), listed with the flag request_messages on. */
+    onSubmissions: (() -> Unit)? = null,
     /** A recording a teammate sent, opened from All projects' Shared with me tab (projects_v2). */
     onOpenShared: (LibraryItem) -> Unit = {},
     /** Request files into one project, from its card's menu (projects_v2). */
@@ -93,6 +95,8 @@ fun V2WorkspacesScreen(
     // The server's folder counts (imported, shared), read once as the list opens; this phone's folders follow the Library.
     var serverCounts by remember { mutableStateOf<Map<String, Int>?>(null) }
     LaunchedEffect(Unit) { vm.folderCounts()?.let { serverCounts = it } }
+    // The Library's Submissions under the folders (request_messages), in either list of projects.
+    val submissions = onSubmissions.takeIf { settings.uiFlags[com.echoledger.mobile.ui.v2.shell.UiFlags.REQUEST_MESSAGES] == true }
     if (settings.uiFlags[com.echoledger.mobile.ui.v2.shell.UiFlags.PROJECTS_V2] == true) {
         // The redesigned All projects (plans/PROJECTS_REDESIGN.md §5): cards, a tap opens, a long-press the menu.
         V2ProjectCards(
@@ -108,7 +112,7 @@ fun V2WorkspacesScreen(
             ),
             modifier = modifier,
             onBack = onBack,
-            folders = { Folders(library, serverCounts, onFolder) },
+            folders = { Folders(library, serverCounts, onFolder, submissions) },
             shared = { SharedWithMeTab(vm, onOpenShared) }
         )
     } else {
@@ -127,7 +131,8 @@ fun V2WorkspacesScreen(
             recent = ProjectList.recent(settings) ?: recentNow,
             onSort = vm::setProjectSort,
             onRequestNew = onRequestNew,
-            onProjectMenu = { menuFor = it }
+            onProjectMenu = { menuFor = it },
+            onSubmissions = submissions
         )
     }
     cardMenu?.let { (project, at) ->
@@ -203,7 +208,9 @@ fun V2WorkspacesContent(
     onSort: (ProjectSort) -> Unit = {},
     onRequestNew: () -> Unit = onRequests,
     /** A project's ⋮ and long-press (UX-23); null: none. */
-    onProjectMenu: ((ClientDto) -> Unit)? = null
+    onProjectMenu: ((ClientDto) -> Unit)? = null,
+    /** Opens the Library's Submissions, listed under the folders once the server counts one; null: not listed. */
+    onSubmissions: (() -> Unit)? = null
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     var archivedOpen by rememberSaveable { mutableStateOf(false) }
@@ -274,7 +281,7 @@ fun V2WorkspacesContent(
                         secondLabel = stringResource(R.string.v2_ws_request_from_client),
                         onSecond = onRequestNew
                     )
-                    Folders(library, serverCounts, onFolder)
+                    Folders(library, serverCounts, onFolder, onSubmissions)
                 }
 
                 else -> {
@@ -292,7 +299,7 @@ fun V2WorkspacesContent(
                         ArchivedHeader(archived.count { it.archivedAt != null }, archivedOpen) { archivedOpen = !archivedOpen }
                         if (archivedOpen) sections.archived.forEach { row(it) }
                     }
-                    Folders(library, serverCounts, onFolder)
+                    Folders(library, serverCounts, onFolder, onSubmissions)
                 }
             }
         }
@@ -307,12 +314,32 @@ fun V2WorkspacesContent(
 
 /** The smart folders under their heading (classic's rule, [SmartFolder.listed]). */
 @Composable
-private fun Folders(library: List<LibraryItem>, serverCounts: Map<String, Int>?, onFolder: (SmartFolder) -> Unit) {
+private fun Folders(
+    library: List<LibraryItem>,
+    serverCounts: Map<String, Int>?,
+    onFolder: (SmartFolder) -> Unit,
+    onSubmissions: (() -> Unit)? = null
+) {
     val live = remember(library) { library.filter { !it.deleted } }
     val folders = remember(live, serverCounts) { SmartFolder.listed(serverCounts) { f -> live.count(f::matches) } }
     EchoSectionHeader(stringResource(R.string.v2_ws_folders))
     FolderRows(folders, onFolder)
+    // What came through a request link with no project (2.0.0-cc `folders.submissions`), once there is one.
+    val submissions = serverCounts?.get(SUBMISSIONS_KEY) ?: 0
+    if (onSubmissions != null && submissions > 0) {
+        com.echoledger.mobile.ui.v2.components.EchoListRow(
+            title = stringResource(R.string.v2_sub_list_title),
+            meta = androidx.compose.ui.res.pluralStringResource(R.plurals.v2_req_submissions, submissions, submissions),
+            leading = {
+                com.echoledger.mobile.ui.v2.components.EchoAvatar(icon = com.echoledger.mobile.ui.v2.components.EchoIcons.RequestFiles)
+            },
+            onClick = onSubmissions
+        )
+    }
 }
+
+/** The Library's Submissions in `GET /api/library/views` `folders` (2.0.0-cc). */
+internal const val SUBMISSIONS_KEY = "submissions"
 
 /** The Projects heading with the sort on its end ("Sort: Name"), as the desktop panel's. */
 @Composable

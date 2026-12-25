@@ -46,7 +46,7 @@ describe("messageNodes", () => {
     expect(box.querySelector("u")?.textContent).toBe("under");
     expect(box.querySelector("s")?.textContent).toBe("gone");
     expect(box.querySelector(".msg-size-large")?.textContent).toBe("big");
-    expect(box.querySelector(".msg-colour-red")?.textContent).toBe("red");
+    expect(box.querySelector(".msg-colour.el-label--red")?.textContent).toBe("red");
     expect(box.querySelectorAll("li")).toHaveLength(2);
     expect(box.querySelector("blockquote")?.textContent).toBe("quoted");
     expect(box.querySelector("td")?.getAttribute("colspan")).toBe("2");
@@ -58,9 +58,11 @@ describe("messageNodes", () => {
     expect(box.querySelector("br")).not.toBeNull();
   });
 
-  it("draws a sender's purple words in the pink label colour: the app has no purple", () => {
-    const box = show('<p><span data-color="purple">violet words</span></p>');
-    expect(box.querySelector("span")?.className).toBe("msg-colour-pink");
+  it("draws each colour a sender may pick as the data colour of that name: purple is purple, gray the grey preset", () => {
+    const box = show('<p><span data-color="purple">violet words</span> <span data-color="gray">quiet words</span></p>');
+    const [purple, gray] = box.querySelectorAll("span");
+    expect(purple.className).toBe("msg-colour el-label--purple");
+    expect(gray.className).toBe("msg-colour el-label--grey");
   });
 
   it("drops sizes, colours and directions that are not on the list", () => {

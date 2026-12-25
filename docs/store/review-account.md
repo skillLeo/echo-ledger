@@ -48,8 +48,8 @@ given sign-in fails. Five wrong passwords lock the address for 15 minutes, so al
 ## What reviewers see
 
 Flags are as on launch day ([LAUNCH_DAY.md, step 4](../runbooks/LAUNCH_DAY.md#step-4-the-flags-admin--interface-flags-last)):
-the Call Assistant is on, while screen help ("Look at screen") stays off until the owner decides. If screen help is
-turned on before a submission, add its line to the instructions below and to the Play foreground service answer.
+the Call Assistant is on, and screen help ("Look at screen") too, once the new privacy page is live. If screen help is
+on before a submission, add its line to the instructions below and to the Play foreground service answer.
 
 ## Instructions for reviewers (paste as they are)
 
@@ -65,6 +65,15 @@ Suggestions appear on a card as you answer.
 Watch translate: Assistant tab > Watch translate, pick a video app, tap Start, then accept Android's screen-capture
 prompt and play a video.
 Every AI answer has thumbs up, thumbs down and "Report this answer".
+```
+
+While screen help is on for the review account, add these lines before the last one. A practice can't show it: Look at
+screen needs a recording with its captions on.
+
+```
+Look at screen: tap Record, then tap Captions in the recording's notification. Assistant tab > Get help on this call;
+let EchoLedger appear on top of other apps when it asks. On the card: "..." menu > Screen help > Turn on. Tap Look at
+screen, accept Android's screen-capture prompt, then tap Send anyway.
 ```
 
 ### Microsoft Store (Submission options › Notes for certification)

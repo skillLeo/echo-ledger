@@ -33,6 +33,7 @@ import com.echoledger.mobile.core.Activity
 import com.echoledger.mobile.core.NotifyCategory
 import com.echoledger.mobile.data.AppSettings
 import com.echoledger.mobile.notify.Notifications
+import com.echoledger.mobile.ui.manualPayments
 import com.echoledger.mobile.ui.v2.components.EchoButton
 import com.echoledger.mobile.ui.v2.components.EchoButtonKind
 import com.echoledger.mobile.ui.v2.components.EchoGroupCard
@@ -83,7 +84,9 @@ fun AppearancePage(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     /** Signed in: the language is the account's, so a choice goes to the server (every device), never "as on the phone". */
-    onAccountLanguage: (String) -> Unit = {}
+    onAccountLanguage: (String) -> Unit = {},
+    /** Opens Settings › Bottom bar; null while `sidebar_custom` is off (no row). */
+    onBottomBar: (() -> Unit)? = null
 ) {
     // Light, Dark, System: the account sheet's order (DES-08).
     val modes = com.echoledger.mobile.ui.v2.shell.AccountSheetThemes
@@ -127,6 +130,21 @@ fun AppearancePage(
                 supporting = stringResource(R.string.v2_set_swipes_help),
                 modifier = Modifier.highlightedIf(highlight == "appearance.swipes")
             )
+        }
+        onBottomBar?.let { open ->
+            // The bar's tabs as they are now, in order (2.0.0-cg).
+            val words = com.echoledger.mobile.ui.v2.shell.barWords()
+            val names = com.echoledger.mobile.ui.v2.shell.BottomBar.tabs(settings.phoneTabs)
+                .mapNotNull(com.echoledger.mobile.ui.v2.shell.V2Tab::of)
+                .joinToString(stringResource(R.string.v2_chp_list_sep)) { words.getValue(it) }
+            EchoGroupCard {
+                com.echoledger.mobile.ui.v2.components.EchoSettingRow(
+                    stringResource(R.string.v2_bar_title),
+                    subtitle = names,
+                    onClick = open,
+                    lineModifier = Modifier.highlightedIf(highlight == "appearance.bottom_bar")
+                )
+            }
         }
         Column(Modifier.highlightedIf(highlight == "appearance.textsize")) {
             EchoSectionHeader(stringResource(R.string.v2_set_item_appearance_textsize))
@@ -271,6 +289,13 @@ internal fun quietTime(typed: String): String {
     return if (t.length == 4 && t.all(Char::isDigit)) t.substring(0, 2) + ":" + t.substring(2) else t.take(HHMM)
 }
 
+/** Plan & payments' name and line; the Google Play build sells nothing, so there they speak of the plan only. */
+private fun planKindWords(): Pair<Int, Int> = if (manualPayments) {
+    R.string.v2_ntf_plan_payments to R.string.v2_ntf_plan_payments_help
+} else {
+    R.string.v2_ntf_plan to R.string.v2_ntf_plan_help
+}
+
 /** A kind of notification's name and line, in the screen's language. */
 private fun kindWords(category: NotifyCategory): Pair<Int, Int> = when (category) {
     NotifyCategory.RECORDING -> R.string.v2_ntf_recording to R.string.v2_ntf_recording_help
@@ -281,6 +306,7 @@ private fun kindWords(category: NotifyCategory): Pair<Int, Int> = when (category
     NotifyCategory.SHARING -> R.string.v2_ntf_sharing to R.string.v2_ntf_sharing_help
     NotifyCategory.ACCOUNT -> R.string.v2_ntf_account to R.string.v2_ntf_account_help
     NotifyCategory.USAGE -> R.string.v2_ntf_usage to R.string.v2_ntf_usage_help
+    NotifyCategory.PLAN_PAYMENTS -> planKindWords()
     NotifyCategory.STORAGE -> R.string.v2_ntf_storage to R.string.v2_ntf_storage_help
     NotifyCategory.LIVE_TRANSLATE -> R.string.v2_ntf_live_translate to R.string.v2_ntf_live_translate_help
     NotifyCategory.UPDATES -> R.string.v2_ntf_updates to R.string.v2_ntf_updates_help

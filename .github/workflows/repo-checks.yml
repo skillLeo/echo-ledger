@@ -2,7 +2,8 @@
 # authored and committed by the project's identity, with no attribution trailers; no environment files, keystores,
 # private keys, provider keys or people's recordings tracked; the ignore rules, the licence and the manifests'
 # metadata; the documentation's links; and the design tokens the desktop app, the web console and the phone app
-# share. The same checks run before a push with the hook in .github/hooks/pre-push.
+# share. The same checks run before a push with the hook in .github/hooks/pre-push. A second job runs the desktop's
+# tests that read the web's words whenever either side's words changed (see "words" below).
 name: Repository checks
 
 on:
@@ -57,3 +58,74 @@ jobs:
         continue-on-error: true
         run: |
           node --test --test-name-pattern="colours: desktop and (web|phone) match" tools/design-tokens.test.mjs
+
+  # The desktop's Urdu is seeded from the web's (web/lang/ur.json), and some desktop tests read the web's file: a branch
+  # that changes one side alone can break the other's tests, and neither side's own workflow sees it (the desktop's do
+  # not run for a web-only push). So when the words of either side, or those tests, changed (on a branch: since it left
+  # v1.1; on v1.1 and main: since the push before), the desktop's tests that read the web's words run here. Nothing else
+  # of the desktop is built or run.
+  words:
+    name: Urdu words, web and desktop
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+
+      - name: Did either side's words change
+        id: diff
+        env:
+          BY_HAND: ${{ github.event_name == 'workflow_dispatch' }}
+          SHARED: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/v1.1' }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          # The desktop's tests that read the web's words (found by the path they join), named from desktop/.
+          files=()
+          while IFS= read -r file; do
+            files+=("${file#desktop/}")
+          done < <(git grep -l -F '"web", "lang"' -- 'desktop/src/*.test.ts' 'desktop/src/*.test.tsx')
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "::error::No desktop test reads web/lang: this job has nothing to run"
+            exit 1
+          fi
+          echo "files=${files[*]}" >> "$GITHUB_OUTPUT"
+          watched=(web/lang desktop/src/i18n .github/workflows/repo-checks.yml "${files[@]/#/desktop/}")
+          if [ "$BY_HAND" = true ]; then
+            base=
+          elif [ "$SHARED" = true ]; then
+            base=$BEFORE
+          else
+            base=$(git merge-base HEAD origin/v1.1) || base=
+          fi
+          # Nothing to compare with (a first push, no v1.1, any git error) runs the tests.
+          if [ -n "$base" ] && git cat-file -e "$base^{commit}" 2>/dev/null && git diff --quiet "$base" HEAD -- "${watched[@]}"; then
+            echo "Neither side's words changed since $base."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        if: steps.diff.outputs.run == 'true'
+        with:
+          node-version: lts/*
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      # No package's install script runs: the tests need none.
+      - name: Install the desktop's packages
+        if: steps.diff.outputs.run == 'true'
+        working-directory: desktop
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: The desktop's tests that read the web's words
+        if: steps.diff.outputs.run == 'true'
+        working-directory: desktop
+        env:
+          FILES: ${{ steps.diff.outputs.files }}
+        run: |
+          read -r -a files <<< "$FILES"
+          npx vitest run --maxWorkers=2 --testTimeout=30000 "${files[@]}"
