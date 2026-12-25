@@ -344,8 +344,8 @@ pub struct App {
     pub line_ended: Instant,
 }
 
-/// The first ticket of a call, with all the money a call can have.
-pub fn ticket(rights: &[&str], call: &str, user: &str) -> CallClaims {
+/// What the first ticket of a call says, with all the money a call can have.
+pub fn claims(rights: &[&str], call: &str, user: &str) -> CallClaims {
     let now = unix_now();
     CallClaims {
         iss: "echoledger".into(),
@@ -364,6 +364,15 @@ pub fn ticket(rights: &[&str], call: &str, user: &str) -> CallClaims {
     }
 }
 
+/// The ticket number `n` of a call.
+pub fn ticket(rights: &[&str], call: &str, user: &str, n: u64) -> String {
+    let claims = CallClaims {
+        n,
+        ..claims(rights, call, user)
+    };
+    signer().sign(&claims)
+}
+
 impl App {
     pub async fn new(relay: &Relay, rights: &[&str]) -> App {
         App::in_call(relay, rights, CALL).await
@@ -374,7 +383,7 @@ impl App {
     }
 
     pub async fn of(relay: &Relay, rights: &[&str], call: &'static str, user: &str) -> App {
-        App::with(relay, call, ticket(rights, call, user)).await
+        App::with(relay, call, claims(rights, call, user)).await
     }
 
     /// The app with this ticket.
@@ -528,7 +537,7 @@ impl App {
             match timeout_at(wake, self.socket.next()).await {
                 Ok(Some(Ok(Message::Text(text)))) => {
                     let message: Value = serde_json::from_str(text.as_str()).unwrap();
-                    if message["type"] != "ready" {
+                    if message["type"] != "ready" && message["type"] != "ticket" {
                         self.on_result(&message).await;
                     }
                 }

@@ -14,7 +14,7 @@ use madad_engines::price::Rate;
 use madad_engines::{Ask, Clip, EngineError, Info, registry};
 use tokio::time::timeout;
 
-use stage::{AGAIN, App, CALL, EAR2, Pretends, Relay, Says, Stage, fails, relay, says, ticket};
+use stage::{AGAIN, App, CALL, EAR2, Pretends, Relay, Says, Stage, claims, fails, relay, says};
 
 const FOUR: &str = "We can deliver 4000 pieces in March.";
 const EIGHT: &str = "We can deliver 8000 pieces in March.";
@@ -40,7 +40,7 @@ fn clip() -> Clip {
 fn with_cents(cents: Option<u64>, call: &str) -> CallClaims {
     CallClaims {
         cents,
-        ..ticket(AGAIN, call, "user-1")
+        ..claims(AGAIN, call, "user-1")
     }
 }
 
@@ -271,7 +271,7 @@ async fn the_last_part_of_the_money_is_for_lines_with_a_fact() {
     relay.stage.does("mai-2.5", says(300, PLAIN));
     let claims = CallClaims {
         cents: Some(1),
-        ..ticket(EAR2, CALL, "user-1")
+        ..claims(EAR2, CALL, "user-1")
     };
     let mut app = App::with(&relay, CALL, claims).await;
     app.line(PLAIN, "en", "").await;
