@@ -3,7 +3,7 @@
 // of this page alone, kept in this browser.
 //
 // A tab is seen in a screen share, and a page can always be shared: so the title never says who is called, and of a card
-// with a rule of the person's own only its title is known here (follow.ts).
+// with a rule of the person's own only its title is known here (withoutRules.ts).
 import { Component, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { AdjustPanel, useCallTheme, useChoices, type CallChoices } from "../adjust";
 import { SHOWN, Switch } from "../adjust/Switch";
@@ -18,6 +18,7 @@ import "../styles";
 import { follow, type FollowStatus, type Follower } from "./follow";
 import { Lines } from "./Lines";
 import type { CallSource } from "./source";
+import { withoutRules } from "./withoutRules";
 import "./web.css";
 
 export const TITLE = "Call · EchoLedger";
@@ -42,7 +43,7 @@ const MOMENTS: Record<CallState["state"], Moment> = { before: "before", live: "l
 function useFollower(source: CallSource): Follower | undefined {
   const [follower, setFollower] = useState<Follower>();
   useEffect(() => {
-    const mine = follow(source);
+    const mine = follow(withoutRules(source));
     setFollower(mine);
     return () => mine.stop();
   }, [source]);
