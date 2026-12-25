@@ -21,6 +21,7 @@
     <string name="v2_rec_speakers_remember">Use these names for this project\'s next recordings</string>
     <string name="v2_rec_speakers_saved">Speakers renamed</string>
     <string name="v2_rec_speakers_failed">The names weren\'t saved. Try again.</string>
+    <string name="v2_rec_speakers_unread">The names couldn\'t be loaded.</string>
     <string name="v2_line_edit">Edit line</string>
     <string name="v2_line_saved">Line saved</string>
     <string name="v2_line_learn_title">Always write it this way</string>

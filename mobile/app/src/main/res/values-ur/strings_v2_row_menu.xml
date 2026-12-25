@@ -20,6 +20,7 @@
     <string name="v2_rec_speakers_remember">یہ نام اس پروجیکٹ کی اگلی ریکارڈنگز کے لیے بھی استعمال کریں</string>
     <string name="v2_rec_speakers_saved">بولنے والوں کے نام بدل گئے</string>
     <string name="v2_rec_speakers_failed">نام محفوظ نہیں ہو سکے۔ دوبارہ کوشش کریں۔</string>
+    <string name="v2_rec_speakers_unread">نام لوڈ نہیں ہو سکے۔</string>
     <string name="v2_line_edit">سطر میں ترمیم کریں</string>
     <string name="v2_line_saved">لائن محفوظ ہو گئی</string>
     <string name="v2_line_learn_title">ہمیشہ اسی طرح لکھیں</string>

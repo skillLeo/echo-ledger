@@ -1561,13 +1561,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * Names all of a recording's speakers at once (the computer's Speakers dialog): a blank name takes the name away;
-     * with [rememberForProject] they are its project's names for the next recordings. Its names now, null when it failed.
+     * Names several of a recording's speakers at once (the computer's Speakers dialog): "" takes a name away; with
+     * [rememberForProject] they are its project's names for the next recordings. Its names now, null when it failed.
      */
     suspend fun renameSpeakers(sessionId: String, names: Map<String, String>, rememberForProject: Boolean): Map<String, String>? =
         withContext(Dispatchers.IO) {
-            val sent = names.mapValues { (_, name) -> name.trim().ifBlank { null } }
-            runCatching { graph.api()?.renameSpeakers(sessionId, sent, rememberForProject) }.getOrNull()
+            runCatching { graph.api()?.renameSpeakers(sessionId, names, rememberForProject) }.getOrNull()
         }
 
     /**

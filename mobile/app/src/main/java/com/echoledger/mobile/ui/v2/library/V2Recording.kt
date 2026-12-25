@@ -542,15 +542,21 @@ private fun V2RecordingPage(
     if (namingAll) {
         var saving by remember { mutableStateOf(false) }
         var failed by remember { mutableStateOf(false) }
-        SpeakersSheet(speakerLabels, page.speakerNames, inProject = item.client != null, saving, failed, onSave = { names, keep ->
-            saving = true
+        // A blank field takes a name away, so the fields come only once the names given before are known.
+        val known = page.speakerNames.takeIf { page.namesKnown }
+        SpeakersSheet(speakerLabels, known, page.namesFailed, inProject = item.client != null, saving, failed, onReadAgain = {
+            scope.launch { page.readNamesAgain() }
+        }, onSave = { names, keep ->
+            // Nothing changed: closed, with nothing to send.
+            namingAll = names.isNotEmpty()
+            saving = names.isNotEmpty()
             failed = false
-            scope.launch {
+            if (names.isNotEmpty()) scope.launch {
                 val now = vm.renameSpeakers(item.id, names, keep)
                 saving = false
                 if (now != null) {
                     namingAll = false
-                    page.speakerNames = now
+                    page.takeNames(now)
                     say(res.getString(R.string.v2_rec_speakers_saved))
                 } else {
                     failed = true
@@ -565,7 +571,7 @@ private fun V2RecordingPage(
             naming = null
             scope.launch {
                 val names = vm.renameSpeaker(item.id, line.segment.speaker, name)
-                if (names != null) page.speakerNames = names
+                if (names != null) page.takeNames(names)
                 say(res.getString(if (names != null) R.string.v2_line_speaker_renamed else R.string.v2_line_speaker_failed))
             }
         }, onDismiss = { naming = null })
