@@ -108,7 +108,7 @@ class RecordingNoticeTest {
                 R.string.md_notice_language,
                 R.string.md_notice_copy,
                 R.string.md_notice_copied,
-                R.string.md_notice_copy_failed,
+                R.string.md_notice_copy_failed
             )
         for (id in shown) {
             assertNotEquals(context.getString(id), urdu.getString(id))
@@ -120,7 +120,7 @@ class RecordingNoticeTest {
                 R.string.md_notice_label,
                 R.string.md_notice_language,
                 R.string.md_notice_copied,
-                R.string.md_notice_copy_failed,
+                R.string.md_notice_copy_failed
             )
         for (id in shared) {
             assert(computer.contains("\"${context.getString(id)}\": \"${urdu.getString(id)}\"")) { context.getString(id) }
