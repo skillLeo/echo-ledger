@@ -255,8 +255,17 @@ final class TranscribeFinalJob implements ShouldQueue
                 return;
             }
             $provider = $transcript->providerKey();
-            if ($provider !== null && ($result->jobId ?? '') !== '' && Transcript::query()->whereKey($transcript->id)->value('provider_job_id') !== $result->jobId) {
-                app(ProviderCopyEraser::class)->schedule($provider, $result->jobId, $result->transcriptId);
+            $now = Transcript::query()->find($transcript->id);
+            if ($provider === null || ($result->jobId ?? '') === '' || $now?->provider_job_id === $result->jobId) {
+                return;
+            }
+            app(ProviderCopyEraser::class)->schedule($provider, $result->jobId, $result->transcriptId);
+            // Another run has the recording and nobody gets this one's words, but the company charges for them. Not for a
+            // job it has already said no to: then the transcript has failed, or the next engine has it.
+            $tried = $now?->meta['route']['tried'] ?? null;
+            $refused = $now?->status === TranscriptStatus::Failed || (is_array($tried) && in_array($provider->value, array_column($tried, 'engine'), true));
+            if (! $refused) {
+                rescue(fn () => app(UsageLedger::class)->recordStopped((clone $transcript)->forceFill(['provider_job_id' => $result->jobId])));
             }
         });
     }
