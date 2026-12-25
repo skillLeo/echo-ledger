@@ -16,7 +16,7 @@ impl Checks {
     pub fn state(&mut self, s: &CallState) -> Vec<Out>;          // every call.state
     pub fn left_the_old_file(&mut self, at_ms: u64);             // when it was closed, if that is later than the last call.state
     pub fn pick(&self) -> u32;                                   // number of the file choice: ask the server for the pack with it
-    pub fn pack(&mut self, pick: u32, p: Pack) -> Vec<Out>;      // a pack of another pick is dropped
+    pub fn pack(&mut self, pick: u32, p: Pack) -> (Vec<LookId>, Vec<Out>);   // a pack of another pick is dropped; the lines to ask about once more
     pub fn line(&mut self, l: &Line) -> (Step, Vec<Out>);        // every message with a finished line
     pub fn line_gone(&mut self, line_id: &str) -> Vec<Out>;
     pub fn question(&self, id: &LookId) -> Option<LookQuestion>; // the data part of the question to the model. The only place that writes it
@@ -27,7 +27,7 @@ impl Checks {
     pub fn deal(&mut self, d: &Agreed) -> Vec<Out>;              // what was agreed in this call wins over the pack
     pub fn counts(&self) -> Counts;                              // how often which rule kept it quiet. Never a word, a name or a value
 }
-enum Step { Quiet, Look(LookId) }                                // LookId { line_id, words: hash, pick }
+enum Step { Quiet, Look(LookId) }                                // LookId { line_id, words: hash, pick, again }
 enum Out { Card(FromChecks<Card>), Gone(Away),                   // the types of madad-record
            Said(Said), Unsaid(String) }                          // what a side said for a topic; all of this line (its id) counts no more
 struct Said { line_id: String, fact_id: Option<String>, side: Side, speaker: Option<String>, topic: Topic, value: Worth, asked: bool }
@@ -38,8 +38,10 @@ struct Said { line_id: String, fact_id: Option<String>, side: Side, speaker: Opt
 - **Every card carries the open `file_id`,** also a card of check 2. Without a file it carries none.
 - Types that hold words, names or values have no derived `Debug`.
 - `level: captions`, `checks: paused` or `off`: values are remembered, no card is made. `Said` and `Unsaid` still come, except when `checks` is `off`.
-- **Before the pack is there** nobody knows the topics, so nothing that was said until then is compared, and it is not looked at later either: the first price that counts is the first one after it. The relay asks
-  for the pack as soon as the file is open, and says `reading` until it has it (PROTOCOL.md, `pack`). As long as that stands there, no window says "Nothing to fix".
+- **Before the pack is there** nobody knows the topics, so nothing is compared. When it comes, the lines since the file was opened have their turn again: those of the last 2 minutes, with at most 10 questions
+  to the first look, because the first time it did not know the topics of the file. Their cards come together when all of them have their answer (at most 1.2 s), so a price that was put right meanwhile has
+  none. A topic that came up in the call and has the name of one in the file is that one from then on, also in what was agreed. The relay asks for the pack as soon as the file is open, and says `reading` until
+  it has it (PROTOCOL.md, `pack`). As long as that stands there, no window says "Nothing to fix".
 
 ## 2. Which line matters (step A)
 

@@ -439,6 +439,26 @@ async fn a_pack_of_somebody_else_is_not_used_and_a_server_that_fails_is_asked_ag
     assert_eq!(cards(&app.stay(A_MOMENT).await).len(), 1);
 }
 
+/// The server fails once, so the file comes a second later than the first prices. They are compared with it then, all together:
+/// the one that was put right has no card, the last one has.
+#[tokio::test]
+async fn a_price_from_before_the_file_came_has_its_card() {
+    let world = World::simple().await;
+    world.files.faults.store(1, Ordering::SeqCst);
+    let mut app = world.relay.open(&james()).await.expect("a place");
+    app.say("call.state", state(Some("p_james"))).await;
+    for (n, riyals) in [(1, 5_900), (2, 5_000), (3, 5_600)] {
+        say_price(&mut app, n, riyals).await;
+    }
+    let (end, mut came) = (Instant::now() + Duration::from_secs(20), Vec::new());
+    while cards(&came).is_empty() && Instant::now() < end {
+        came.extend(app.stay(Duration::from_millis(10)).await);
+    }
+    came.extend(app.stay(A_MOMENT * 2).await);
+    let cards: Vec<Option<u64>> = cards(&came).iter().filter(|card| card.is_object()).map(said).collect();
+    assert_eq!((world.files.times(), cards), (2, vec![Some(5_600)]), "{came:?}");
+}
+
 /// Without the file no price is compared, and no card looks like "all is well". So the app hears each time whether the relay has it.
 #[tokio::test]
 async fn the_app_hears_whether_the_relay_has_the_file() {
