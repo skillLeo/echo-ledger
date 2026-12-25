@@ -55,9 +55,8 @@ impl Door {
         let mut stream = TcpStream::connect(self.relay.addr).await.expect("a connection");
         let headers: String = headers.iter().map(|(name, value)| format!("{name}: {value}\r\n")).collect();
         let head = format!("{method} {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\nContent-Length: {}\r\n{headers}\r\n", body.len());
-        stream.write_all(head.as_bytes()).await.expect("sent");
-        // It may be refused before all of it is there.
-        let _ = stream.write_all(body.as_bytes()).await;
+        // In one piece: it may be refused before all of it is there, and a rest that nobody reads would take the answer with it.
+        let _ = stream.write_all([head.as_bytes(), body.as_bytes()].concat().as_slice()).await;
         let mut answer = String::new();
         let _ = stream.read_to_string(&mut answer).await;
         let status = answer.split(' ').nth(1).and_then(|status| status.parse().ok()).unwrap_or_else(|| panic!("no answer: {answer}"));
