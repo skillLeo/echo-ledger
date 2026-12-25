@@ -331,6 +331,31 @@ it('knows which money a word means only when the file leaves no doubt', function
     'dirhams only' => [['AED'], ['bare' => 'AED', 'dirham' => 'AED']],
 ]);
 
+it('lets no paper change which money a word means', function (array $said, ?string $rule, array $written, array $money) {
+    ['file' => $file, 'paper' => $paper, 'topics' => $topics] = packStory();
+    ClientFact::query()->where('client_id', $file->id)->delete();
+    ClientRule::query()->where('client_id', $file->id)->delete();
+    $call = packCall($file, '2026-12-01 10:00');
+    foreach ($said as $n => $unit) {
+        packSaid($call, null, 1000 * $n, 'A price.', ['kind' => 'price', 'value' => ['kind' => 'amount', 'value' => 100 + $n, 'unit' => $unit]]);
+    }
+    if ($rule !== null) {
+        factsRule(['client' => $file], ['value' => ['kind' => 'amount', 'value' => 4000, 'unit' => $rule]]);
+    }
+    foreach ($written as $n => $unit) {
+        packWritten($paper, $topics['website'], $n + 1, "The website costs 100 {$unit}.", ['kind' => 'price', 'value' => ['kind' => 'amount', 'value' => 100, 'unit' => $unit]]);
+    }
+
+    expect(packOf($file)['money'])->toBe($money);
+})->with([
+    'said in one money, and their paper has the riyals of another country' => [['riyal', 'SAR'], null, ['QAR'], ['bare' => 'SAR', 'riyal' => 'SAR']],
+    'said in one money, and a paper in dollars' => [['SAR'], null, ['USD'], ['bare' => 'SAR', 'riyal' => 'SAR']],
+    'only the rule has a code' => [['riyal'], 'SAR', ['OMR'], ['bare' => 'SAR', 'riyal' => 'SAR']],
+    'nobody named a code: then the paper says it' => [['riyal'], null, ['SAR'], ['bare' => 'SAR', 'riyal' => 'SAR']],
+    'nobody named a code, and two papers have two' => [['riyal'], null, ['SAR', 'QAR'], []],
+    'two were said' => [['riyal', 'SAR', 'QAR'], 'SAR', [], []],
+]);
+
 it('gives the ears names, and never one with a number in it', function () {
     $user = User::factory()->create();
     $file = Client::factory()->create(['user_id' => $user->id, 'name' => 'خالد · Studio 54 · Blue Dunes', 'kind' => 'client', 'speaker_names' => ['1' => 'Sara Malik', '2' => 'خالد']]);
