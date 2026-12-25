@@ -261,13 +261,14 @@ object CallJournal {
 
     /**
      * What became of the call ([Result.FAILED] goes through [fail]); a result is final, except a start's failure: a later
-     * recording of the same call that was saved or thrown away (the backup start's) is what became of it.
+     * recording of the same call that was saved or thrown away (the backup start's) is what became of it, and so is the
+     * sound of a call lost with its process that was found and saved afterwards ([UnfinishedRecordings]).
      */
     fun finish(book: Book, id: String, result: Result, atMs: Long, note: String? = null, keptMs: Long? = null): Book =
         change(book, id) { call ->
             val open = when {
                 !call.finished -> call
-                result in RESCUES && call.startFailed() -> reopened(call)
+                result in RESCUES && (call.startFailed() || call.failure?.reason == CRASH) -> reopened(call)
                 else -> return@change call
             }
             val saved = if (result == Result.KEPT || result == Result.SKIPPED) withStage(open, Stage.SAVED, atMs, null) else open
@@ -298,7 +299,7 @@ object CallJournal {
     /** A new process: every call still open was lost with the old one ("crash"), and auto-record is off until it arms. */
     fun processStarted(book: Book, atMs: Long): Book {
         val closed = book.calls.fold(book) { b, call ->
-            if (call.finished) b else fail(b, call.id, CRASH, "EchoLedger stopped during the call, so the recording was lost.", atMs)
+            if (call.finished) b else fail(b, call.id, CRASH, LOST, atMs)
         }
         return mark(closed, State.PROCESS_START, atMs)
     }
@@ -353,6 +354,9 @@ object CallJournal {
 
     /** The "crash" missed-recording reason (the detector's own list holds the rest). */
     const val CRASH = "crash"
+
+    /** What a call lost that way says; it is said no more once its sound was found and saved ([finish]). */
+    const val LOST = "EchoLedger stopped during the call, so the recording was lost."
     private const val NOTE = 120
     private const val DETAIL = 300
 

@@ -238,6 +238,8 @@ suspend fun EchoLedgerApp.resetPersistedState() {
     // Since 2.0.0-p: My views' copy.
     File(noBackupFilesDir, "views.bin").delete()
     File(noBackupFilesDir, "recordings").listFiles()?.forEach { it.deleteRecursively() }
+    // No recording an earlier process left unfinished.
+    File(noBackupFilesDir, "recording-now").deleteRecursively()
 }
 
 /** Pairs the app with [server] without going through the network: server address, device id and an encrypted token. */

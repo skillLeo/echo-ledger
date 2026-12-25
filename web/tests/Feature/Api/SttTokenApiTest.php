@@ -189,6 +189,18 @@ describe('channel selection', function () {
         expect(array_column($live, 'channel'))->toBe(['client'])->and(array_column($dictation, 'channel'))->toBe(['me']);
     });
 
+    it('keeps the one side a note asks for, whatever the admin restricts a call to', function (array $asked, array $given) {
+        app(SettingsRepository::class)->set('captions.channels', 'client_only');
+
+        $grants = $this->postJson('/api/stt/token', ['use_case' => 'live_captions', 'session_id' => $this->sessionId] + $asked)->assertOk()->json('grants');
+
+        expect(array_column($grants, 'channel'))->toBe($given);
+    })->with([
+        'a note on the microphone' => [['channels' => ['me']], ['me']],
+        'a note of the computer\'s sound' => [['channels' => ['client']], ['client']],
+        'an app that names no side' => [[], ['client']],
+    ]);
+
     it('answers "off" without calling any provider when the admin disabled captions', function () {
         app(SettingsRepository::class)->set('captions.channels', 'off');
 

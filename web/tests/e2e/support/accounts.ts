@@ -9,6 +9,8 @@ export type Account = { email: string; password: string; name: string; id: numbe
  * demo library, uploader (upload) is Pro without it: those four are signed in once, like pro and free. (An upload in
  * pro's library would change the Library's counts and pictures; a recording deleted there would vanish under the
  * recording journey running beside it.)
+ * ownAdmin is a super admin for the sign-in journey alone: it types a wrong authenticator code, and five of those in 15
+ * minutes would lock the admin the projects share.
  */
 export type ProjectAccounts = {
     language: 'en' | 'ur';
@@ -20,8 +22,10 @@ export type ProjectAccounts = {
     sweep: Account;
     uploader: Account;
     librarian: Account;
+    ownAdmin: Account;
 };
-export type Accounts = { admin: Account; projects: Record<string, ProjectAccounts> };
+/** flags: the interface flags the seed turned on for everyone (none listed in data an older seed left). */
+export type Accounts = { admin: Account; flags?: string[]; projects: Record<string, ProjectAccounts> };
 
 const state = path.resolve(import.meta.dirname, '../.state');
 

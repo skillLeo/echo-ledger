@@ -283,12 +283,13 @@ export const SETTINGS: readonly SettingEntry[] = [
   { id: "share_privacy", title: "Screen-share privacy", page: null, root: "App", kind: "page",
     keywords: ["privacy", "screen sharing", "screen share", "hide from screen sharing", "presentation", "private notes", "zoom", "teams", "meet"], ru: ["screen share", "chupao"], ur: ["اسکرین شیئر"] },
   // V23-11 (ca_privacy_v2): the account's switch, which decides the four windows' default during calls only (a call keeps
-  // it as it was when the call started), and the Learn more under the rows.
+  // it as it was when the call started), and the Learn more under the rows. Live Translate follows it, with no row of its
+  // own then, so Live Translate's words find it.
   { id: "share_privacy.calls", title: "Private during calls", page: "share_privacy", kind: "switch", requires: { privacyV2: true },
     description: "People watching your screen share or recording don't see the assistant card, captions or controls. You can show any window from the window itself.",
     // Titles stay short (31 characters); the switch's whole sentence is found by search too.
     aliases: ["During calls, keep EchoLedger windows private", "Hide live words", "Hide EchoLedger from screen sharing"],
-    keywords: ["screen share", "screen sharing", "private", "during calls", "recording", "hide from screen shares", "account"], ru: ["screen share", "private rakho"], ur: ["اسکرین شیئر", "نجی رکھیں"] },
+    keywords: ["screen share", "screen sharing", "private", "during calls", "recording", "hide from screen shares", "account", "live translate"], ru: ["screen share", "private rakho", "tarjuma"], ur: ["اسکرین شیئر", "نجی رکھیں", "ترجمہ"] },
   { id: "share_privacy.main_timed", title: "Hide main window for a while", page: "share_privacy", kind: "info", requires: { privacyV2: true },
     keywords: ["hide for", "15 minutes", "1 hour", "until i quit", "main window", "screen share"], ru: ["main window chupao"], ur: ["مین ونڈو چھپائیں"] },
   { id: "share_privacy.learn", title: "Learn more", page: "share_privacy", kind: "info", requires: { privacyV2: true },

@@ -7,6 +7,7 @@ namespace App\Filament\Admin\Pages;
 use App\Filament\Support\ConfirmItsYou;
 use App\Filament\Support\Notice as Notification;
 use App\Models\Plan;
+use App\Rules\EmailDomain;
 use App\Services\Accounts\EmailCodes;
 use App\Services\Accounts\EmailGate;
 use App\Services\Accounts\SignUp;
@@ -83,7 +84,8 @@ class SignUpSettings extends Page
         return $schema->statePath('data')->components([
             Section::make('Who can sign up')->schema([
                 Select::make('mode')->label('Sign-up')->options(SignUp::SETTING_LABELS)->selectablePlaceholder(false)->required()->helperText(SignUp::SETTING_HELP),
-                TagsInput::make('allowed_domains')->label('Allowed email domains')->placeholder('company.com')
+                // One that is no domain is an error: left out, it could leave the list empty, and then any address may sign up.
+                TagsInput::make('allowed_domains')->label('Allowed email domains')->placeholder('company.com')->nestedRecursiveRule(new EmailDomain)
                     ->helperText('Empty: any address (throwaway ones never). Otherwise only addresses at these domains may sign up.'),
                 TextInput::make('per_ip_day')->label('New accounts a day from one network')->integer()->minValue(1)->maxValue(1000)->required()
                     ->helperText('Email and Google sign-ups alike. A network is an IPv4 address, or an IPv6 address\'s /64.'),

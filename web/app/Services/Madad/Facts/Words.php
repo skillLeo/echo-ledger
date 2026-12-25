@@ -9,19 +9,52 @@ use RuntimeException;
 
 /**
  * The words the gates look for around a value ("not included", "at least", "last year"): resources/madad/facts/words.json.
- * One line often mixes languages, so every list is looked for in all of them.
+ * One line often mixes languages, so every list is looked for in all of them. `not_in` names the few words of the other
+ * writings that say something else in a language: Arabic "كل" is every, Urdu "کل" is tomorrow or the whole sum.
  */
 final class Words
 {
-    /** @var array<string, array<string, list<string>>>|null */
-    private static ?array $lists = null;
+    /** So many letters of a word must be left in a line that is read as Urdu. */
+    private const STEM = 3;
 
-    /** @var array<string, array<string, list<list<string>>>> phrases as folded words, by folding, list and first word */
+    /** From so many letters on ت may stand for ث. */
+    private const SPOKEN = 4;
+
+    /** The words of a long call stay: the same few thousand come again and again. */
+    private const WORDS_KEPT = 5000;
+
+    /** @var array{lists: array<string, array<string, list<string>>>, not_in: array<string, list<string>>, weekdays: array{before: list<string>, names: array<string, string>}}|null */
+    private static ?array $table = null;
+
+    /** @var array<string, array{0: array<string, list<list<string>>>, 1: array<string, list<list<string>>>}> phrases as folded words by their first word: all of a list for one language, and the Arabic ones */
     private static array $phrases = [];
+
+    /** @var array<string, list<string>> */
+    private static array $forms = [];
 
     public static function has(string $list, string $text, string $lang): bool
     {
         return self::spans($list, $text, $lang) !== [];
+    }
+
+    /**
+     * The same, whatever language the line was taken for: one Urdu letter in an Arabic line is no way round it.
+     */
+    public static function hasInAnyReading(string $list, string $text): bool
+    {
+        foreach (['ar', 'ur', 'en', 'ur-Latn'] as $lang) {
+            if (self::has($list, $text, $lang)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /** @return list<string> every phrase of [$list], in all writings */
+    public static function phrasesOf(string $list): array
+    {
+        return array_merge(...array_values(self::table()['lists'][$list] ?? throw new RuntimeException("No list of words named {$list}.")));
     }
 
     /**
@@ -31,15 +64,16 @@ final class Words
      */
     public static function spans(string $list, string $text, string $lang): array
     {
-        $phrases = self::phrases($list, $lang);
+        [$all, $arabic] = self::phrases($list, $lang);
         $tokens = Text::tokens($text, $lang);
         $spans = [];
         for ($i = 0; $i < count($tokens); $i++) {
             $best = 0;
-            foreach (self::forms($tokens[$i]->word) as $first) {
-                foreach ($phrases[$first] ?? [] as $phrase) {
+            foreach (self::forms($tokens[$i]->word, $lang) as $n => $first) {
+                foreach (($n === 0 ? $all : $arabic)[$first] ?? [] as $phrase) {
                     $length = count($phrase);
-                    for ($j = 1; $j < $length && isset($tokens[$i + $j]) && $tokens[$i + $j]->word === $phrase[$j]; $j++);
+                    // With "the" on the first word the next one has it too: "الشركة الثانية" is "شركة ثانية".
+                    for ($j = 1; $j < $length && isset($tokens[$i + $j]) && ($tokens[$i + $j]->word === $phrase[$j] || ($n > 0 && $tokens[$i + $j]->word === 'ال'.$phrase[$j])); $j++);
                     if ($j === $length && $length > $best) {
                         $best = $length;
                     }
@@ -62,8 +96,18 @@ final class Words
         return $first !== null && (self::spans($list, $text, $lang)[0][0] ?? null) === $first->start;
     }
 
+    /** [$text] begins with "and" or "also". Arabic writes it onto the next word: "ولو" is "and if", "وين" is only "where". */
+    public static function startsWithAnd(string $text, string $lang): bool
+    {
+        $first = Text::tokens($text, $lang)[0] ?? null;
+
+        return self::startsWith('and', $text, $lang)
+            || ($first !== null && in_array($lang, ['ar', 'ur'], true) && preg_match('/^و\p{L}{2}/u', $first->word) === 1 && Text::arabicPrefixes($first->word) !== [] && ! self::startsWith('no_and', $text, $lang));
+    }
+
     /**
-     * Where one of [$names] stands in [$text]: "the app", "للتطبيق". The names are what the source itself calls a thing.
+     * Where one of [$names] stands in [$text]: "the app", "للتطبيق". The names are what the source itself calls a thing. One of
+     * two letters counts only where it is written as a name: "DJ", "AC", "QR".
      *
      * @param  list<string>  $names
      * @return list<array{0: int, 1: int}> in characters
@@ -75,11 +119,9 @@ final class Words
         $places = [];
         foreach ($names as $name) {
             $wanted = array_map(static fn ($token): string => $token->word, Text::tokens($name, $lang));
-            if (mb_strlen(implode('', $wanted), 'UTF-8') < 3) {
-                continue;
-            }
-            for ($i = 0; $i + count($wanted) <= count($words); $i++) {
-                if (array_intersect(self::forms($words[$i]), self::forms($wanted[0])) !== [] && array_slice($words, $i + 1, count($wanted) - 1) === array_slice($wanted, 1)) {
+            $length = mb_strlen(implode('', $wanted), 'UTF-8');
+            for ($i = 0; $length > 1 && $i + count($wanted) <= count($words); $i++) {
+                if (($length > 2 || preg_match('/^[A-Z]{2}$/', $tokens[$i]->text) === 1) && array_intersect(self::forms($words[$i], $lang), self::forms($wanted[0], $lang)) !== [] && array_slice($words, $i + 1, count($wanted) - 1) === array_slice($wanted, 1)) {
                     $places[] = [$tokens[$i]->start, $tokens[$i + count($wanted) - 1]->end];
                 }
             }
@@ -88,41 +130,89 @@ final class Words
         return $places;
     }
 
-    /** @return list<string> the word itself, and without the Arabic letters that grow onto it */
-    private static function forms(string $word): array
+    /** Both are one word, whatever Arabic writes onto it: "وثمانمية" and "ثمانمية". */
+    public static function isSame(string $word, string $other, string $lang): bool
     {
-        return array_values(array_unique([$word, ...array_column(Text::arabicPrefixes($word), 1)]));
+        return $word === $other || array_intersect(self::forms($word, $lang), self::forms($other, $lang)) !== [];
     }
 
-    /** @return array<string, list<list<string>>> by their first word */
+    /**
+     * The word itself, and without the letters that grow onto an Arabic one. One Urdu letter makes a whole Arabic line look
+     * like Urdu, so they are taken off there too, when enough of the word is left to be no other one by chance.
+     *
+     * @return list<string>
+     */
+    private static function forms(string $word, string $lang): array
+    {
+        if (! in_array($lang, ['ar', 'ur'], true)) {
+            return [$word];
+        }
+        $key = $lang.' '.$word;
+        if (! isset(self::$forms[$key])) {
+            $rest = array_column(Text::arabicPrefixes($word), 1);
+            self::$forms = count(self::$forms) < self::WORDS_KEPT ? self::$forms : [];
+            self::$forms[$key] = array_values(array_unique([$word, ...($lang === 'ar' ? $rest : array_filter($rest, static fn (string $stem): bool => mb_strlen($stem, 'UTF-8') >= self::STEM))]));
+        }
+
+        return self::$forms[$key];
+    }
+
+    /** @return array{0: array<string, list<list<string>>>, 1: array<string, list<list<string>>>} */
     private static function phrases(string $list, string $lang): array
     {
-        $folding = $lang === 'ur' ? 'ur' : 'ar';
-        if (isset(self::$phrases["{$folding} {$list}"])) {
-            return self::$phrases["{$folding} {$list}"];
+        if (isset(self::$phrases["{$lang} {$list}"])) {
+            return self::$phrases["{$lang} {$list}"];
         }
-        $out = [];
-        foreach (self::lists()[$list] ?? throw new RuntimeException("No list of words named {$list}.") as $phrases) {
-            foreach ($phrases as $phrase) {
+        $out = [[], []];
+        foreach (self::table()['lists'][$list] ?? throw new RuntimeException("No list of words named {$list}.") as $writing => $phrases) {
+            foreach ($writing === $lang ? $phrases : array_diff($phrases, self::table()['not_in'][$lang] ?? []) as $phrase) {
                 $words = array_map(static fn ($token): string => $token->word, Text::tokens($phrase, $lang));
                 if ($words !== []) {
-                    $out[$words[0]][] = $words;
+                    $out[0][$words[0]][] = $words;
+                    if ($writing === 'ar') {
+                        $out[1][$words[0]][] = $words;
+                        $spoken = self::spoken($words);
+                        if ($spoken !== $words) {
+                            $out[0][$spoken[0]][] = $out[1][$spoken[0]][] = $spoken;
+                        }
+                    }
                 }
             }
         }
 
-        return self::$phrases["{$folding} {$list}"] = $out;
+        return self::$phrases["{$lang} {$list}"] = $out;
     }
 
-    /** @return array<string, array<string, list<string>>> */
-    private static function lists(): array
+    /**
+     * Egypt and the coast say ت for ث: "تاني", "كتير", "تلات". Of a short word that makes another one ("ثم", "تم").
+     *
+     * @param  list<string>  $words
+     * @return list<string>
+     */
+    private static function spoken(array $words): array
     {
-        if (self::$lists === null) {
+        return array_map(static fn (string $word): string => mb_strlen($word, 'UTF-8') >= self::SPOKEN ? str_replace('ث', 'ت', $word) : $word, $words);
+    }
+
+    /**
+     * What a weekday is called behind "day" where the shared reader takes it for a number ("يوم الأربع" is Wednesday, no 4).
+     *
+     * @return array{before: list<string>, names: array<string, string>}
+     */
+    public static function weekdays(): array
+    {
+        return self::table()['weekdays'];
+    }
+
+    /** @return array{lists: array<string, array<string, list<string>>>, not_in: array<string, list<string>>, weekdays: array{before: list<string>, names: array<string, string>}} */
+    private static function table(): array
+    {
+        if (self::$table === null) {
             $path = dirname(__DIR__, 4).'/resources/madad/facts/words.json';
             $table = is_file($path) ? json_decode((string) file_get_contents($path), true) : null;
-            self::$lists = is_array($table) && is_array($table['lists'] ?? null) ? $table['lists'] : throw new RuntimeException('The table of words for the facts is missing or broken.');
+            self::$table = is_array($table) && is_array($table['lists'] ?? null) && is_array($table['not_in'] ?? null) && is_array($table['weekdays'] ?? null) ? $table : throw new RuntimeException('The table of words for the facts is missing or broken.');
         }
 
-        return self::$lists;
+        return self::$table;
     }
 }

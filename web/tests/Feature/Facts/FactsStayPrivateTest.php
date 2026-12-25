@@ -2,12 +2,14 @@
 
 declare(strict_types=1);
 
+use App\Enums\TranscriptKind;
 use App\Filament\Admin\Pages\ServerUsage;
 use App\Filament\Admin\Pages\Settings;
 use App\Filament\Admin\Resources\Customers\CustomerResource;
 use App\Filament\Admin\Resources\Customers\Pages\ViewCustomer;
 use App\Filament\Pages\LiveAssist\AssistPrepPage;
 use App\Filament\Pages\LiveAssist\AssistReportPage;
+use App\Filament\Pages\Madad\OnTheScreen;
 use App\Filament\Pages\Upgrade\PayForPlan;
 use App\Filament\Pages\Upgrade\RequestStatus;
 use App\Filament\Pages\Upgrade\SendReceipt;
@@ -28,6 +30,7 @@ use App\Services\Assist\Http\Ai\AnthropicModels;
 use App\Services\AuditLog;
 use App\Services\CredentialVault;
 use App\Services\InterfaceFlags;
+use App\Services\Madad\CallLines;
 use App\Services\Madad\ProjectFacts;
 use App\Services\Screens\MeetingPack;
 use App\Services\SettingsRepository;
@@ -121,6 +124,7 @@ function expectLookedInto(array $shown, array $doors): void
 const PRIVATE_DOORS_API_SHUT = [
     'api.avatars.show' => 'a profile picture',
     'api.upgrade-requests.proofs.show' => 'the picture of a payment receipt',
+    'api.madad.projects.rules.index' => 'the list "Your rules", the one address that shows a person their own rules (RulesTest, MadadRoutesTest)',
     'api.internal.assist.providers' => 'for the relay only, with its own signature: provider keys and the list of models',
 ];
 
@@ -277,8 +281,13 @@ it('shows Bob\'s private rule on no page, tab, widget or search of the console, 
     $this->actingAs($b['bob']->fresh(), 'web');
     $panel = Filament::getPanel('app');
     Filament::setCurrentPanel($panel);
+    // His call had captions: the page with what stood on the screen has something to show.
+    $b['session']->transcripts()->where('kind', TranscriptKind::Live)->exists() || Fx::transcript($b['session'], 'Captions.', TranscriptKind::Live);
+    app(CallLines::class)->keep($b['session'], (string) json_encode(['contract' => '1.3.0', 'lines' => [['id' => 'them-1', 'side' => 'them', 'n' => 1, 'rev' => 1, 'state' => 'clear',
+        'start_ms' => 0, 'end_ms' => 900, 'lang' => 'en', 'ears' => 2, 'heard' => ['text' => 'Good morning'], 'shown' => ['text' => 'Good morning', 'from' => 'ear1'], 'facts' => []]]]));
     $records = [CaptureSession::class => $b['session'], Client::class => $b['client'], Device::class => $b['device']];
     $ids = [
+        OnTheScreen::class => ['recording' => $b['session']->id],
         AssistPrepPage::class => ['prep' => $b['assistPrep']->id], AssistReportPage::class => ['session' => $b['assistSession']->id],
         PayForPlan::class => ['request' => $b['upgrade']->id], RequestStatus::class => ['request' => $b['upgrade']->id], SendReceipt::class => ['request' => $b['upgrade']->id],
     ];
@@ -328,7 +337,7 @@ it('shows Bob\'s private rule on no page, tab, widget or search of the console, 
 
     expect($missing)->toBe([], 'A new page with an id, or a resource of a new model, in the console: say above with which record of Bob\'s it opens.')
         // Workspace is a page of its own, opened above; a person on a paid plan has no transcription key of their own.
-        ->and($shut)->toBe([...($allOn ? [] : ['Ask' => 403, 'Live' => 403, 'SentByMe' => 403, 'CardPaymentDone' => 404]), 'settings/transcription-key' => 404,
+        ->and($shut)->toBe([...($allOn ? [] : ['Ask' => 403, 'Live' => 403, 'OnTheScreen' => 404, 'SentByMe' => 403, 'CardPaymentDone' => 404]), 'settings/transcription-key' => 404,
             ...($allOn ? [] : ['settings/labels' => 404]), 'settings/workspace' => 302],
             'Other pages than these did not open, so nothing was searched there.');
     expectRuleNowhere($shown);
@@ -649,7 +658,7 @@ it('keeps the words of rules, facts and agreements out of every table, the queue
     Log::warning(PRIVATE_DOORS_PLANT.' in the log');
 
     $raw = [];
-    foreach (Schema::getTables() as $table) {
+    foreach (Schema::getTables(Schema::getCurrentSchemaListing()) as $table) {
         foreach (DB::table($table['name'])->get() as $row) {
             foreach ((array) $row as $column => $value) {
                 $raw["{$table['name']}.{$column}"] = ($raw["{$table['name']}.{$column}"] ?? '').' '.$value;

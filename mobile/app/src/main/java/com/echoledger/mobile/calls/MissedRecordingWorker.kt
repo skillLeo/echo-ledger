@@ -103,8 +103,8 @@ class MissedRecordingWorker(context: Context, params: WorkerParameters) : Corout
         }
 
         /**
-         * The recordings on the phone, as times and apps (what the journal says was recorded is added by the detector). A
-         * voice note is never a call's recording.
+         * The recordings on the phone, saved or still waiting to be, as times and apps (what the journal says was recorded
+         * is added by the detector). A voice note is never a call's recording.
          */
         fun spans(context: Context): List<MissedRecordings.Span> =
             (context.applicationContext as EchoLedgerApp).graph.recordings.all().mapNotNull { rec ->
@@ -112,7 +112,7 @@ class MissedRecordingWorker(context: Context, params: WorkerParameters) : Corout
                 val start = runCatching { Instant.parse(rec.startedAt).toEpochMilli() }.getOrNull() ?: return@mapNotNull null
                 val end = runCatching { Instant.parse(rec.endedAt).toEpochMilli() }.getOrNull() ?: (start + rec.durationMs)
                 MissedRecordings.Span(start, maxOf(end, start + rec.durationMs), rec.sourceApp)
-            }
+            } + com.echoledger.mobile.recording.UnfinishedRecordings.spans(context)
 
         /**
          * Every item whose call turned out recorded after all (the Phone app's recording, imported late) is withdrawn,

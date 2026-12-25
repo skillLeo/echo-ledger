@@ -126,6 +126,7 @@ class RequestLinksPage extends Page implements HasTable
         ];
 
         return $table
+            ->modelLabel(__('request link'))->pluralModelLabel(__('request links'))
             ->query(fn (): Builder => RequestLink::query()->where('workspace_id', CurrentWorkspace::id())->where('user_id', CurrentWorkspace::userId())->with('client'))
             ->defaultSort('created_at', 'desc')
             ->columns([

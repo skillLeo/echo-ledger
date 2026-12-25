@@ -7,6 +7,7 @@ namespace App\Services\Workspaces;
 use App\Enums\WorkspaceRole;
 use App\Exceptions\ApiError;
 use App\Models\CaptureSession;
+use App\Models\ClientAgreementLink;
 use App\Models\Device;
 use App\Models\DevicePairingCode;
 use App\Models\Plan;
@@ -17,7 +18,10 @@ use App\Models\User;
 use App\Models\Workspace;
 use App\Models\WorkspaceInvitation;
 use App\Models\WorkspaceInviteLink;
+use App\Models\WorkspaceMember;
 use App\Services\AuditLog;
+use App\Services\Deletions\DeletedKinds;
+use App\Services\Deletions\DeletionList;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use InvalidArgumentException;
@@ -151,10 +155,10 @@ final class Workspaces
         }
         $role = $this->roleOf($actor, $workspaceId);
         throw new ApiError(403, 'not_allowed', match (true) {
-            $role === null => "You are no longer in {$workspace->name}.",
-            $ability === 'ownContent' => "You are a viewer in {$workspace->name}: you can open what is shared with you, not make or change recordings and projects.",
-            default => "You are a viewer in {$workspace->name}: you can open what is shared with you, not record.",
-        });
+            $role === null => 'You are no longer in :workspace.',
+            $ability === 'ownContent' => 'You are a viewer in :workspace: you can open what is shared with you, not make or change recordings and projects.',
+            default => 'You are a viewer in :workspace: you can open what is shared with you, not record.',
+        }, values: ['workspace' => $workspace->name]);
     }
 
     /** `403 not_allowed` for a viewer: they open what is shared with them, they do not record (since v1.5). */
@@ -162,7 +166,7 @@ final class Workspaces
     {
         if ($this->roleOf($actor, $workspaceId) === WorkspaceRole::Viewer) {
             $name = (string) Workspace::query()->whereKey($workspaceId)->value('name');
-            throw new ApiError(403, 'not_allowed', "You are a viewer in {$name}: you can open what is shared with you, not record.");
+            throw new ApiError(403, 'not_allowed', 'You are a viewer in :workspace: you can open what is shared with you, not record.', values: ['workspace' => $name]);
         }
     }
 
@@ -180,19 +184,44 @@ final class Workspaces
 
     public function setRole(Workspace $workspace, User $user, WorkspaceRole $role): void
     {
-        $current = $workspace->roleOf($user);
-        if ($current === null) {
-            throw new InvalidArgumentException('Not a member of this workspace.');
-        }
-        if ($current === WorkspaceRole::Owner && $role !== WorkspaceRole::Owner && $this->ownerCount($workspace) <= 1) {
-            throw new InvalidArgumentException('A workspace needs at least one owner.');
-        }
-        $workspace->members()->updateExistingPivot($user->getKey(), ['role' => $role->value]);
+        DB::transaction(function () use ($workspace, $user, $role): void {
+            $roles = $this->rolesNow($workspace);
+            $current = $roles[(int) $user->getKey()] ?? null;
+            if ($current === null) {
+                throw new InvalidArgumentException('Not a member of this workspace.');
+            }
+            if ($current === WorkspaceRole::Owner && $role !== WorkspaceRole::Owner && self::owners($roles) <= 1) {
+                throw new InvalidArgumentException('A workspace needs at least one owner.');
+            }
+            $workspace->members()->updateExistingPivot($user->getKey(), ['role' => $role->value]);
+            self::noteRole($workspace->id, (int) $user->getKey(), $role);
+            // Since v1.8 P6.3: a role that no longer invites takes back what they invited with and nobody used yet.
+            if (! $role->manages()) {
+                $this->revokeInvites($workspace, $user);
+            }
+        });
         $this->roles = [];
-        // Since v1.8 P6.3: a role that no longer invites takes back what they invited with and nobody used yet.
-        if (! $role->manages()) {
-            $this->revokeInvites($workspace, $user);
-        }
+    }
+
+    /**
+     * Everybody's role in [$workspace] as it is now, with the workspace's row and its members' locked (in the caller's
+     * transaction): one change of its people at a time, so it always keeps an owner.
+     *
+     * @return array<int, WorkspaceRole>
+     */
+    private function rolesNow(Workspace $workspace): array
+    {
+        Workspace::query()->whereKey($workspace->id)->lockForUpdate()->first();
+        $this->roles = [];
+
+        return DB::table('workspace_user')->where('workspace_id', $workspace->id)->lockForUpdate()->pluck('role', 'user_id')
+            ->map(fn (mixed $role): ?WorkspaceRole => is_string($role) ? WorkspaceRole::tryFrom($role) : null)->filter()->all();
+    }
+
+    /** @param  array<int, WorkspaceRole>  $roles */
+    private static function owners(array $roles): int
+    {
+        return count(array_filter($roles, fn (WorkspaceRole $role): bool => $role === WorkspaceRole::Owner));
     }
 
     /**
@@ -202,9 +231,11 @@ final class Workspaces
      */
     private function revokeInvites(Workspace $workspace, User $user): void
     {
-        $links = WorkspaceInviteLink::query()->where('workspace_id', $workspace->id)->where('created_by', $user->getKey())->whereNull('revoked_at')
-            ->update(['revoked_at' => now()]);
-        $invitations = WorkspaceInvitation::query()->where('workspace_id', $workspace->id)->where('invited_by', $user->getKey())->whereNull('accepted_at')->delete();
+        // One by one: each is written down as taken back (Deletions\DeletedKinds), also when they may invite again later.
+        $links = WorkspaceInviteLink::query()->where('workspace_id', $workspace->id)->where('created_by', $user->getKey())->whereNull('revoked_at')->get()
+            ->each(static fn (WorkspaceInviteLink $link) => $link->forceFill(['revoked_at' => now()])->save())->count();
+        $invitations = WorkspaceInvitation::query()->where('workspace_id', $workspace->id)->where('invited_by', $user->getKey())->whereNull('accepted_at')->get()
+            ->each(static fn (WorkspaceInvitation $invitation) => $invitation->delete())->count();
         if ($links + $invitations > 0) {
             app(AuditLog::class)->record('invitation_revoked', null, $workspace, "{$user->email} may no longer invite to {$workspace->name}: "
                 ."{$invitations} pending invitations taken back, {$links} invite links revoked", ['by_user_id' => $user->getKey(), 'invitations' => $invitations, 'links' => $links]);
@@ -213,16 +244,26 @@ final class Workspaces
 
     public function removeMember(Workspace $workspace, User $user): void
     {
-        $role = $workspace->roleOf($user);
-        if ($role === null) {
-            return;
-        }
-        if ($role === WorkspaceRole::Owner && $this->ownerCount($workspace) <= 1) {
-            throw new InvalidArgumentException('A workspace needs at least one owner.');
-        }
         DB::transaction(function () use ($workspace, $user): void {
+            // Their pairing codes before the workspace, as a device that redeems one takes them (PairingService::redeem()).
+            DevicePairingCode::query()->withoutGlobalScopes()->where('workspace_id', $workspace->id)->where('user_id', $user->getKey())->lockForUpdate()->pluck('id');
+            $roles = $this->rolesNow($workspace);
+            $role = $roles[(int) $user->getKey()] ?? null;
+            if ($role === null) {
+                return;
+            }
+            if ($role === WorkspaceRole::Owner && self::owners($roles) <= 1) {
+                throw new InvalidArgumentException('A workspace needs at least one owner.');
+            }
+            $member = WorkspaceMember::of($workspace->id, (int) $user->getKey());
             $workspace->members()->detach($user->getKey());
             $this->roles = [];
+            if ($member !== null) {
+                DeletionList::note('member', $member);
+            }
+            // The invitation they came with was used; in an older copy of the database it still waits for them.
+            WorkspaceInvitation::query()->where('workspace_id', $workspace->id)->where('email', $user->email)->get()
+                ->each(static fn (WorkspaceInvitation $invitation) => DeletionList::note('invitation', $invitation));
             // Their devices stop syncing into this workspace at once (tokens go with the device).
             Device::query()->withoutGlobalScopes()->where('workspace_id', $workspace->id)->where('user_id', $user->getKey())
                 ->get()->each(function (Device $device): void {
@@ -251,6 +292,38 @@ final class Workspaces
             ->where(fn ($q) => $q->whereIn('capture_session_id', $own('capture_sessions'))->orWhereIn('client_id', $own('clients')))
             ->update(['revoked_at' => now()]);
         RequestLink::acrossPeople()->where('workspace_id', $workspace->id)->where('user_id', $user->getKey())->whereNull('revoked_at')->update(['revoked_at' => now()]);
+        // One by one: each tells the list of deletions. In an older copy the person may have to stay, when all who could take
+        // the workspace over came later; their links do not open again.
+        ClientAgreementLink::acrossPeople()->where('workspace_id', $workspace->id)->where('user_id', $user->getKey())->whereNull('withdrawn_at')->lockForUpdate()->get()
+            ->each(static fn (ClientAgreementLink $link) => $link->update(['withdrawn_at' => now()]));
+    }
+
+    /**
+     * The account of [$leaving] goes: a workspace only they own keeps an owner, the member who joined first. Returns who that
+     * is, or null when it has another owner, or nobody else at all.
+     */
+    public function ownerAfter(Workspace $workspace, User $leaving): ?int
+    {
+        $heir = DB::transaction(function () use ($workspace, $leaving): ?int {
+            $roles = $this->rolesNow($workspace);
+            if (($roles[(int) $leaving->getKey()] ?? null) !== WorkspaceRole::Owner || self::owners($roles) > 1) {
+                return null;
+            }
+            $first = DB::table('workspace_user')->where('workspace_id', $workspace->id)->where('user_id', '!=', $leaving->getKey())
+                ->orderBy('created_at')->orderBy('user_id')->lockForUpdate()->value('user_id');
+            if ($first !== null) {
+                $members = DB::table('workspace_user')->where('workspace_id', $workspace->id);
+                $members->clone()->where('user_id', $first)->update(['role' => WorkspaceRole::Owner->value]);
+                self::noteRole($workspace->id, (int) $first, WorkspaceRole::Owner);
+                // With two owners the new one could still leave, and nobody would own the team once the other is gone.
+                $members->clone()->where('user_id', $leaving->getKey())->update(['role' => WorkspaceRole::Member->value]);
+            }
+
+            return $first === null ? null : (int) $first;
+        });
+        $this->roles = [];
+
+        return $heir;
     }
 
     /**
@@ -259,15 +332,18 @@ final class Workspaces
      */
     public function transfer(Workspace $workspace, User $from, User $to): void
     {
-        if ($workspace->roleOf($from) !== WorkspaceRole::Owner) {
-            throw new InvalidArgumentException('Only the owner can hand the workspace over.');
-        }
-        if ((int) $from->getKey() === (int) $to->getKey() || ! in_array($workspace->roleOf($to), [WorkspaceRole::Admin, WorkspaceRole::Member], true)) {
-            throw new InvalidArgumentException('Pick a member or an admin of this workspace.');
-        }
         DB::transaction(function () use ($workspace, $from, $to): void {
+            $roles = $this->rolesNow($workspace);
+            if (($roles[(int) $from->getKey()] ?? null) !== WorkspaceRole::Owner) {
+                throw new InvalidArgumentException('Only the owner can hand the workspace over.');
+            }
+            if ((int) $from->getKey() === (int) $to->getKey() || ! in_array($roles[(int) $to->getKey()] ?? null, [WorkspaceRole::Admin, WorkspaceRole::Member], true)) {
+                throw new InvalidArgumentException('Pick a member or an admin of this workspace.');
+            }
             $workspace->members()->updateExistingPivot($to->getKey(), ['role' => WorkspaceRole::Owner->value]);
+            self::noteRole($workspace->id, (int) $to->getKey(), WorkspaceRole::Owner);
             $workspace->members()->updateExistingPivot($from->getKey(), ['role' => WorkspaceRole::Admin->value]);
+            self::noteRole($workspace->id, (int) $from->getKey(), WorkspaceRole::Admin);
         });
         $this->roles = [];
     }
@@ -291,8 +367,12 @@ final class Workspaces
         $this->removeMember($workspace, $user);
     }
 
-    private function ownerCount(Workspace $workspace): int
+    /** A role given or taken back, in the list kept for restores: an older copy of the database has the one before. */
+    private static function noteRole(int $workspaceId, int $userId, WorkspaceRole $role): void
     {
-        return $workspace->members()->wherePivot('role', WorkspaceRole::Owner->value)->count();
+        $member = WorkspaceMember::of($workspaceId, $userId);
+        if ($member !== null) {
+            DeletionList::note(DeletedKinds::role($role), $member);
+        }
     }
 }
