@@ -223,6 +223,102 @@ its next look, within 10 minutes. Until then calls have captions without checks.
 
 No address yet.
 
+## MM-04a
+
+What a call left, and what our user says about it. From a call nothing is a deal by itself: what the other side said yes to
+waits until our user taps "Right".
+
+### `GET /api/madad/calls/{recording}/after`
+
+For the page after a call, asked by the person who made the recording. Flag `md_window`, right `library:read`. A recording of
+somebody else, also of a teammate, one in Trash and an unknown one answer `404`.
+
+```json
+{
+  "kept": true,
+  "state": "ready",
+  "file": {"id": "01…", "name": "James · Harbor Foods", "kind": "client"},
+  "steps": [
+    {"what": "promise", "id": "01…", "topic": {"id": "contract", "kind": "promise", "names": {"en": "Contract", "ar": "العقد", "ur": "معاہدہ"}},
+     "by": "me", "due": "2026-12-28", "late": false, "times": 1, "proof": [{"kind": "call", "…": "…"}]}
+  ],
+  "open": [
+    {"what": "promise", "id": "01…", "topic": {"…": "…"}, "by": "them", "due": "2026-12-27", "late": false, "times": 2, "proof": ["…"]},
+    {"what": "offer", "id": "01…", "topic": {"…": "…"}, "kind": "payment", "by": "me", "value": {"kind": "percent", "value": 50}, "status": "offered", "at": "…", "proof": ["…"]}
+  ],
+  "learned": [
+    {"id": "01…", "topic": {"id": "website", "kind": "price", "names": {"en": "Website", "ar": "الموقع", "ur": "ویب سائٹ"}}, "kind": "price",
+     "by": "me", "value": {"kind": "amount", "value": 5000, "unit": "SAR"}, "tax": "plus", "status": "accepted", "yes_by": "them",
+     "at": "2026-12-25T10:14:32+03:00", "proof": [{"kind": "call", "…": "…"}, {"kind": "call", "…": "…"}]},
+    {"id": "01…", "topic": {"…": "…"}, "kind": "price", "by": "them", "value": {"kind": "amount", "value": 2000, "unit": "SAR"}, "status": "accepted", "yes_by": "me",
+     "answer": "fixed", "at": "…", "proof": ["…"],
+     "now": {"id": "01…", "topic": {"…": "…"}, "kind": "price", "by": "them", "value": {"kind": "amount", "value": 1800, "unit": "SAR"}, "status": "agreed",
+             "at": "…", "proof": [{"kind": "user", "…": "…"}]}}
+  ]
+}
+```
+
+| Field | Rule |
+|---|---|
+| `kept` | `false`: a call that was only read, and nothing of it was kept. Then `reason` is `keep_nothing`, `state` is `ready` and every list is empty: the page says one sentence and shows nothing else |
+| `state` | `reading`: more may come, ask again in 10 seconds. `ready`: this is all. What is known already is there in both |
+| `file` | the person or project the recording is in, or null. Without one nothing is read for facts, and the lists are empty |
+| `steps` | what was promised in this call and is not kept yet, by both sides: the earliest day first, those without a day last |
+| `open` | at most six: what was promised before this call and is not kept, by its day; then offers nobody answered |
+| `learned` | at most five, one for each topic: first what somebody said yes to, then what both sides read back to each other, then other values, then the rest. An answer changes neither the order nor the place |
+| `status` | `accepted`: a yes that waits for our user. Never write "agreed" for it: "James said yes. Is that right?". `agreed`: a deal. `said`, `offered`, `cancelled` as in the call record |
+| `yes_by` | who said the yes: `me` or `them`. `by` is who named the value. "James said yes" is right only for `them` |
+| `answer` | what our user said about it: `right`, `fixed`, `not_important`; missing while they said nothing |
+| `now` | only after a correction: what stands in its place |
+| `kind`, `topic`, `by`, `value`, `tax`, `at`, `due`, `late`, `times`, `proof` | as in [MM-05](#mm-05). `value` is missing for what has none, such as a name: then the words of the proof say it |
+
+A line that was edited since, or a recording that is gone, takes its facts with it: they are not in the answer.
+
+A call read without saving has no recording. Its app asks with the `client_ref` it gave that call:
+`{"kept": false, "reason": "keep_nothing", "state": "ready", "file": null, "steps": [], "open": [], "learned": []}`.
+
+### `POST /api/madad/facts/{fact}/answer`
+
+Right, Fix or Not important, from the page after a call, the page before one or the person's page. Flag `md_window` or
+`md_people`, right `sessions:write`; a viewer of the workspace gets `403 not_allowed`. A fact of somebody else answers `404`.
+
+- `{"answer": "right"}`: what was accepted is a deal from now on. What was only said or offered stays that, and is heard right.
+- `{"answer": "fix", "text": "4,500"}`: what our user typed, one line of at most 200 characters. It is read as strictly as a
+  call: one clear value of the same kind. A number without its money has the money of the value it corrects ("4,500" for
+  5,000 SAR is 4,500 SAR). The old value stays readable, and is replaced.
+- `{"answer": "not_important"}`: it is in no list and no question any more.
+
+`200` with the fact as it stands now, in the shape of `learned`; after a correction it is the new one:
+
+```json
+{"fact": {"id": "01…", "topic": {"…": "…"}, "kind": "price", "by": "me", "value": {"kind": "amount", "value": 4500, "unit": "SAR"}, "status": "agreed", "at": "…", "proof": [{"kind": "user", "…": "…"}]}}
+```
+
+The same answer sent twice does no harm. "Not important" can still become "Right"; a correction is the last word about the old
+value, and the new one can be answered like any other.
+
+| Error | When |
+|---|---|
+| `422 fix_needs_value` | no clear number in the text, or more than one: "about 4,500", "4,500 or 5,000" |
+| `422 fix_needs_day` | a day that nobody can tell: "soon", "next week" |
+| `422 validation_failed` | another `answer`, a correction without `text`, a text of several lines or over 200 characters |
+| `409 fact_changed` | it was corrected before, or its line was edited meanwhile. Nothing changed: ask for the page again |
+
+No error repeats what was typed.
+
+### `POST /api/madad/topics/{topic}/answer`
+
+"Two prices. Which one is right?" The question comes with the page before a call, one at a time:
+`{"topic_id": "01…", "topic": {"…": "…"}, "facts": [{"…": "…"}, {"…": "…"}]}`, the newer value first, both in the shape of
+`learned`. `topic_id` goes into this address. The same flags, right and `404` as above.
+
+- `{"fact_id": "01…"}`: this one is the deal from now on, whichever was said last, and the other one is behind it. `200` with
+  `fact` as above. A fact of another topic answers `404`.
+- `{"later": true}`: `200` with `{"fact": null}`. The question does not come again on the same day of our user.
+
+Two values disagree only when one of them claims to be settled: a deal, or a yes that waits, beside a yes or a document that
+came later. What was only said or offered in a call is how people talk about a price.
+
 ## MM-05
 
 What one person or project (a `clients` row) knows, made ready before a call. Both answers are made new each time from the

@@ -26,9 +26,15 @@ const ONE_DOOR_FILES = ['app/Models/ClientTopic.php', 'app/Models/ClientFact.php
 
 /** Who may open the door. Add a new caller here with the reason; staff pages, exports for others and public pages never. */
 const ONE_DOOR_CALLERS = [
+    // The person's answers to a fact: Right, Fix, Not important, and which of two values is right.
+    'app/Http/Controllers/Api/Madad/FactAnswerController.php',
+    // Their own page after a call, and what they typed in place of a value.
+    'app/Services/Madad/AfterCall.php', 'app/Services/Madad/Correction.php',
     // What the relay gets for a call that runs, and the person's own page before one.
     'app/Services/Madad/Pack/BeforeCall.php', 'app/Services/Madad/Pack/CallPack.php', 'app/Services/Madad/Pack/Known.php',
     'app/Services/Madad/ProjectFacts.php',
+    // The question before a call which of two values is right.
+    'app/Services/Madad/TwoValues.php',
 ];
 
 /**
