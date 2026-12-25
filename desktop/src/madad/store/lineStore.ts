@@ -383,6 +383,8 @@ export function createLineStore({ needsCatchUp, clock = browserClock }: LineStor
     },
     /** The number of the newest message taken. */
     last: () => last,
+    /** The call these lines are from. Nothing before its first message. */
+    callId: () => callId,
     /** What to ask for after the connection was lost: messages from this number on, or without a number a snapshot. */
     askFrom,
     /** Messages and lines that could not be read. */
