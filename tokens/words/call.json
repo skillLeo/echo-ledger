@@ -1115,6 +1115,12 @@
       "ur": "اس کی آواز موجود نہیں۔ آپ اسے یہاں پڑھ سکتے ہیں۔",
       "note": "New text, not in the design"
     },
+    "side.coming": {
+      "en": "The sound is coming. You can read it here.",
+      "ar": "الصوت في الطريق. يمكنك قراءته هنا.",
+      "ur": "آواز آ رہی ہے۔ تب تک آپ اسے یہاں پڑھ سکتے ہیں۔",
+      "note": "New text, not in the design: an old recording is still being fetched"
+    },
     "side.stopSound": {
       "en": "Stop the sound",
       "ar": "أوقف الصوت",
