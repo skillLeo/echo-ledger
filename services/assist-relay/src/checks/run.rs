@@ -64,6 +64,8 @@ const PACK_EVERY: Duration = Duration::from_secs(2);
 /// A file that was just opened does not wait for that, for so many of them in a row.
 const PACKS_AT_ONCE: usize = 10;
 const PACKS_AT_ONCE_EVERY: Duration = Duration::from_secs(20);
+/// So long after its line the question for a day may still come, in milliseconds of the recording. A card waits as long for its turn.
+const A_DAY_WAITS: u64 = 20_000;
 
 /// What the checks of all calls share.
 #[derive(Debug)]
@@ -163,6 +165,8 @@ struct Asked {
     id: SayId,
     /// Our user asked for it, and waits.
     tapped: bool,
+    /// It is the question for a day. No look at a line is waited for.
+    at_once: bool,
 }
 
 /// What came back from a model.
@@ -228,6 +232,8 @@ pub(crate) struct CallChecks {
     replied: Option<(String, String)>,
     /// A reply that waits until the first look is done with the line.
     small_talk: Option<Box<Answer>>,
+    /// The newest line with a kind yes and no day, until our user has the question for one.
+    no_day: Option<String>,
     /// The moment when the clock of the recording stood at 0.
     began: Option<Instant>,
     pack: AskedPack,
@@ -317,6 +323,7 @@ impl CallChecks {
             reply_to: None,
             replied: None,
             small_talk: None,
+            no_day: None,
             began: None,
             pack: AskedPack::default(),
             opened: VecDeque::new(),
@@ -373,7 +380,7 @@ impl CallChecks {
 
     fn know_nothing(&mut self) {
         self.checks = Checks::new();
-        (self.looks, self.sayings, self.reply_to, self.replied, self.small_talk) = (None, None, None, None, None);
+        (self.looks, self.sayings, self.reply_to, self.replied, self.small_talk, self.no_day) = (None, None, None, None, None, None);
         self.facts = Facts::new();
         self.asked.clear();
     }
@@ -395,7 +402,7 @@ impl CallChecks {
         self.news.clear();
         // What was asked for the old one has been stopped.
         self.pack = AskedPack { wanted: file_id.is_some(), ..AskedPack::default() };
-        (self.points, self.reply_to) = (None, None);
+        (self.points, self.reply_to, self.no_day) = (None, None, None);
         // The lines stay: they were said in this call, whoever is picked.
         self.minute.stop();
         self.tell_state(Reason::FileChanged);
@@ -452,6 +459,7 @@ impl CallChecks {
                 let reason = serde_json::from_value(reason).unwrap_or(Reason::Replaced);
                 self.has_left(&card_id, reason);
                 self.keep_sentences(reason);
+                self.ask_for_a_day();
             }),
             _ if has_line => line.map(|line| self.on_line(&line, kind != "line.final")),
             _ => Some(()),
@@ -673,13 +681,31 @@ impl CallChecks {
         if !self.may_write || !self.state.as_ref().is_some_and(|(state, _)| state.checks == record::Checks::On) {
             return;
         }
-        let tapped = !matches!(reason, say::Reason::EveryLine | say::Reason::Card { command_id: None, .. });
+        let at_once = matches!(reason, say::Reason::NoDay { .. });
+        let tapped = !at_once && !matches!(reason, say::Reason::EveryLine | say::Reason::Card { command_id: None, .. });
         let began = self.began.unwrap_or_else(Instant::now);
         let sayings = self.sayings.get_or_insert_with(|| Sayings::new(self.kit.say.clone(), self.door.clone(), &self.whose.call, began));
         let id = sayings.ask(reason, &self.facts);
         // A newer question may have taken the place of an older one, or be the same.
         self.asked.retain(|asked| asked.id != id && sayings.still_good(&asked.id, &self.facts));
-        self.asked.push(Asked { id, tapped });
+        self.asked.push(Asked { id, tapped, at_once });
+    }
+
+    /// The question for a day, once for its line. Another card that is open goes first: one thing at a time.
+    fn ask_for_a_day(&mut self) {
+        let Some(line_id) = &self.no_day else { return };
+        let is_there = self.sayings.as_ref().is_some_and(|sayings| sayings.asks_for_a_day(line_id));
+        let is_recent = self.facts.end_of(line_id).is_some_and(|end| end + A_DAY_WAITS >= self.at_ms);
+        if is_there || !is_recent || !self.facts.has_no_day(line_id) {
+            self.no_day = None;
+            return;
+        }
+        let its_card = self.facts.card_of_the_word(line_id);
+        if self.open.iter().all(|card| Some(card.id.as_str()) == its_card)
+            && let Some(line_id) = self.no_day.take()
+        {
+            self.ask_for(say::Reason::NoDay { line_id });
+        }
     }
 
     /// A short reply to their newest line: when no card is open and our user waits for nothing, and not before the first look
@@ -693,22 +719,21 @@ impl CallChecks {
         {
             self.say_it(answer);
         }
-        if self.reply_to.take().is_none() {
-            return;
-        }
-        if self.open.is_empty() && !self.asked.iter().any(|asked| asked.tapped) {
+        let Some(line_id) = self.reply_to.take() else { return };
+        if self.open.is_empty() && !self.facts.has_no_day(&line_id) && !self.asked.iter().any(|asked| asked.tapped) {
             self.ask_for(say::Reason::EveryLine);
         }
     }
 
     /// A sentence came, or word that there is none: then the screen stays as it is.
     fn say_it(&mut self, answer: Box<Answer>) {
-        let is_tapped = self.asked.iter().any(|asked| asked.id == *answer.id() && asked.tapped);
+        let asked = self.asked.iter().find(|asked| asked.id == *answer.id());
+        let (is_tapped, at_once) = asked.map_or((false, false), |asked| (asked.tapped, asked.at_once));
         self.asked.retain(|asked| asked.id != *answer.id());
         let (Some(say), Some(data)) = (answer.say().map(|say| &say.item), answer.json()) else { return };
         // It was written before its line had settled. With that a card can come, and then there is no small talk.
         if !is_tapped && say.card_id.is_none() {
-            if self.is_asking() {
+            if self.is_asking() && !at_once {
                 self.small_talk = Some(answer);
                 return;
             }
@@ -773,7 +798,7 @@ impl CallChecks {
     }
 
     fn stop_writing(&mut self) {
-        self.reply_to = None;
+        (self.reply_to, self.no_day) = (None, None);
         self.minute.stop();
         for asked in mem::take(&mut self.asked) {
             if let Some(sayings) = &mut self.sayings {
@@ -841,6 +866,9 @@ impl CallChecks {
                 Out::Gone(Away { id, reason }) => self.goes(id, reason),
                 Out::Said(said) => self.news.push(News::Said(said)),
                 Out::Unsaid(line_id) => self.news.push(News::Unsaid(line_id)),
+                Out::NoDay { line_id, .. } => self.no_day = Some(line_id),
+                // The facts know it already.
+                Out::NoDayGone(_) => {}
             }
         }
         if let Some(looks) = &mut self.looks {
@@ -849,6 +877,7 @@ impl CallChecks {
         for card_id in cards {
             self.ask_for(say::Reason::Card { card_id, command_id: command_id.clone() });
         }
+        self.ask_for_a_day();
     }
 
     fn goes(&mut self, id: String, reason: Reason) {

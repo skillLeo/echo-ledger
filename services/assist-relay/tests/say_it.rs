@@ -489,6 +489,13 @@ impl Call {
         self.facts.take(&Out::Said(serde_json::from_value(json!({"line_id": line_id, "side": side, "topic": topic(topic_id), "value": value, "asked": false})).expect("a value")));
     }
 
+    /// Their line is a kind yes without a day.
+    fn soft_yes(&mut self, id: &str, text: &str) -> SayId {
+        self.line(id, text);
+        self.facts.take(&Out::NoDay { line_id: id.into(), topic: None });
+        self.ask(Reason::NoDay { line_id: id.into() })
+    }
+
     /// Their first line and the card about it.
     fn price(&mut self, now: u32) {
         self.line("them-1", &format!("So the website is {now} riyals."));
@@ -1479,6 +1486,90 @@ async fn a_short_reply_after_every_line() {
 
     call.card(&price_card("card-1", "them-3", 4_000));
     call.ask(Reason::EveryLine);
+    assert_eq!(at_once(call.sayings.next()).await.and_then(|answer| answer.why_not()), Some(WhyNot::Nothing));
+}
+
+// ---- a kind yes without a day
+
+/// The card that says what a word means, for somebody who may not know it.
+fn word_card(id: &str, line_id: &str) -> Value {
+    json!({"id": id, "check": 8, "level": "blue", "title_key": "check.word", "vars": {"word": "inshallah"}, "proof": [], "why": {"line_id": line_id}, "file_id": "p_james"})
+}
+
+/// "We will see" is no day. The question for one is ready in the language they speak, so it comes at once, also without a key and
+/// without money, and nobody is asked. "Another" has the next one.
+#[tokio::test]
+async fn a_yes_without_a_day_has_its_question_at_once_and_nobody_is_asked() {
+    let claude = Claude::says(KEEP).await;
+    let ways = [("en", "We will see.", "Which day is good for you?"), ("ar", "إن شاء الله.", "أي يوم يناسبك؟"), ("ur", "ان شاء اللہ۔", "آپ کے لیے کون سا دن ٹھیک ہے؟")];
+    for (n, (lang, yes, question)) in ways.into_iter().enumerate() {
+        let mut call = Call::empty(&claude, 0);
+        call.open("p_james", "en", lang);
+        call.pack(&pack_with(&json!([a_rule()])));
+        let id = call.soft_yes("them-1", yes);
+        let answer = at_once(call.sayings.next()).await.expect("at once");
+        assert_eq!((answer.id(), answer.source(), answer.why_not(), answer.command_id()), (&id, Some(Source::Ready), None, None), "{lang}");
+        let say = answer.say().expect("a question");
+        assert_eq!((text(&answer), say.item.purpose, &say.item.card_id, say.item.why.line_id.as_str()), (question, Purpose::Reply, &None, "them-1"));
+        assert_eq!(json!(say.made_from), json!([{"line_id": "them-1", "text": yes}]));
+        assert_eq!(say.item.meaning.as_ref().map(|meaning| meaning.text.as_str()), (lang != "en").then_some("Which day is good for you?"), "{lang}");
+        assert!(call.sayings.asks_for_a_day("them-1") && !call.sayings.asks_for_a_day("them-2"));
+
+        let (mut seen, mut newest) = (vec![question.to_owned()], id);
+        for n in 1..=3 {
+            newest = call.ask_another(&newest);
+            let answer = at_once(call.sayings.next()).await.expect("at once");
+            assert_eq!((answer.id(), answer.source(), answer.command_id()), (&newest, Some(Source::Ready), Some(format!("cmd-{n}").as_str())), "{lang}");
+            seen.push(text(&answer).into());
+        }
+        assert_eq!((&seen[0], seen[..3].iter().collect::<HashSet<_>>().len()), (&seen[3], 3), "{lang}: {seen:?}");
+        // The line has a day now, or it was never said.
+        call.facts.take(&if n == 0 { Out::Unsaid("them-1".into()) } else { Out::NoDayGone("them-1".into()) });
+        assert_eq!((call.sayings.keep_good(&call.facts).len(), call.sayings.asks_for_a_day("them-1")), (4, false), "{lang}");
+        assert_eq!((call.counts(), call.money.used()), (SayCounts { ready: 4, ..SayCounts::default() }, 0), "{lang}");
+    }
+    assert_eq!(claude.times(), 0);
+}
+
+/// Who may not know the word has a card about it. It holds nothing to say; the question hangs on it, and stays when the card is
+/// closed, but not when our user says that the card is wrong.
+#[tokio::test]
+async fn the_question_for_a_day_hangs_on_the_card_about_the_word() {
+    let claude = Claude::says(KEEP).await;
+    for (leaves, stays) in [("closed", true), ("wrong", false)] {
+        let mut call = Call::new(&claude);
+        call.line("them-1", "Inshallah.");
+        call.card(&word_card("card-1", "them-1"));
+        call.ask_card("card-1");
+        let answer = at_once(call.sayings.next()).await.expect("at once");
+        assert_eq!((answer.json(), answer.why_not()), (None, Some(WhyNot::Nothing)), "the card alone has nothing to say");
+        let id = call.soft_yes("them-1", "Inshallah.");
+        let answer = at_once(call.sayings.next()).await.expect("at once");
+        assert_eq!(answer.say().and_then(|say| say.item.card_id.as_deref()), Some("card-1"));
+        call.card_leaves("card-1", leaves);
+        assert_eq!((call.sayings.keep_good(&call.facts).is_empty(), call.sayings.still_good(&id, &call.facts)), (stays, stays), "{leaves}");
+    }
+    assert_eq!(claude.times(), 0);
+}
+
+/// A short reply that was written for the same line has nothing more to do, on its way or written.
+#[tokio::test]
+async fn the_question_for_a_day_takes_the_place_of_small_talk() {
+    let claude = Claude::says("I’m well, thank you. And you?\nبخير، شكرًا لك. وأنت؟").await;
+    let mut call = Call::new(&claude);
+    call.line("them-1", "We will see.");
+    let written = call.ask(Reason::EveryLine);
+    assert_eq!(call.next().await.id(), &written);
+    claude.mood(Mood::Stuck);
+    let on_its_way = call.ask(Reason::EveryLine);
+    call.until_stuck(&claude, 1).await;
+    let id = call.soft_yes("them-1", "We will see.");
+    assert!([written, on_its_way].iter().all(|old| !call.sayings.still_good(old, &call.facts)));
+    assert_eq!(at_once(call.sayings.next()).await.expect("at once").id(), &id);
+    call.is_quiet().await;
+    // Without word of the checks there is no question.
+    call.line("them-2", "On Tuesday.");
+    call.ask(Reason::NoDay { line_id: "them-2".into() });
     assert_eq!(at_once(call.sayings.next()).await.and_then(|answer| answer.why_not()), Some(WhyNot::Nothing));
 }
 

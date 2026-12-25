@@ -62,6 +62,13 @@ pub enum Out {
     Said(Said),
     /// Nothing of the line with this id counts any more.
     Unsaid(String),
+    /// They said a kind yes without a day ("inshallah", "we will see"): the first such line of a topic.
+    NoDay {
+        line_id: String,
+        topic: Option<String>,
+    },
+    /// The line with this id is no such line any more. `Unsaid` says so too.
+    NoDayGone(String),
 }
 
 /// What our user does with a card.

@@ -1355,8 +1355,10 @@ it passes on.
   - `of: "say"`, without `line_id` and `text`: a sentence our user can say, whole and checked, in the same form as a card:
     `item` is what stands in `say.text` (section 6.2), with the `command_id` of the tap that it answers. It comes after its
     card. Asked for by the card itself, by `say.another`, by `say.ask` with an empty `text`, by `card.day`, and at the level
-    `every_line` by a line of the other side. A new connection is told every sentence that can still be on the screen once more;
-    the app knows its `id` and takes it only once. With the purpose `missed` it has the points for the newest `say.missed`. The
+    `every_line` by a line of the other side. A kind yes without a day ("inshallah", "we will see") brings the question for one at
+    every level that has suggestions, once for each topic: at once, without a model and without a cost. It hangs on the card about
+    the word when there is one; while another card is open it waits, until 20 s after its line. A new connection is told every
+    sentence that can still be on the screen once more; the app knows its `id` and takes it only once. With the purpose `missed` it has the points for the newest `say.missed`. The
     app itself takes those back when one of their lines changes.
   - `of: "say_gone"`, without `line_id` and `text`: `{"id", "reason"}`: the sentence is not right any more (`fact_changed`,
     `line_gone`, `file_changed`, `wrong`, `replaced` for another day on the card), or `expired` when the ticket allows no
