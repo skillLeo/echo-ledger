@@ -1,24 +1,24 @@
 //! One text: its characters, its words, and places in it. The shared rules count characters, the contract counts UTF-16
 //! units; the change from one to the other happens only here.
 
+pub(super) use madad_core::key_facts::language;
 use madad_core::text::{Token, is_mark, tokens_of};
 
 use crate::record::Place;
 
-/// The language as the shared lists name it: "ar-SA" is "ar". One without its own lists stays as it is.
-pub(super) fn language(lang: &str) -> &str {
-    let mut parts = lang.split(['-', '_']);
-    match parts.next().unwrap_or_default() {
-        "ar" => "ar",
-        "en" => "en",
-        "ur" if parts.any(|p| p.eq_ignore_ascii_case("latn")) => "ur-Latn",
-        "ur" => "ur",
-        _ => lang,
-    }
-}
-
 pub(super) fn has_lists(lang: &str) -> bool {
     madad_core::key_facts::LANGS.contains(&lang)
+}
+
+/// Urdu in Latin letters is read with the words of Urdu in Latin letters, whatever the engine calls it, and the other way round.
+fn as_written<'a>(text: &str, lang: &'a str) -> &'a str {
+    let letters = || text.chars().filter(|c| c.is_alphabetic());
+    let other = letters().filter(|c| !c.is_ascii()).count();
+    match language(lang) {
+        "ur" if other == 0 && letters().next().is_some() => "ur-Latn",
+        "ur-Latn" if other * 2 > letters().count() => "ur",
+        lang => lang,
+    }
 }
 
 /// A text with its words. Places inside this module count characters, `[from, to)`.
@@ -33,7 +33,7 @@ pub(super) struct Text<'a> {
 
 impl<'a> Text<'a> {
     pub fn new(raw: &'a str, lang: &'a str) -> Self {
-        let lang = language(lang);
+        let lang = as_written(raw, lang);
         let chars: Vec<char> = raw.chars().collect();
         let words = tokens_of(&chars, lang);
         let mut units = Vec::with_capacity(chars.len() + 1);
@@ -91,6 +91,14 @@ impl<'a> Text<'a> {
             from -= 1;
         }
         while to < self.chars.len() && self.inside(to) {
+            to += 1;
+        }
+        (from, to)
+    }
+
+    /// The place with the marks that belong to its last letter, for one that cannot grow to whole words.
+    pub fn with_marks(&self, (from, mut to): (usize, usize)) -> (usize, usize) {
+        while self.chars.get(to).copied().is_some_and(joins) {
             to += 1;
         }
         (from, to)

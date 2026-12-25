@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
-use madad_core::data::{number_words, strings};
+use madad_core::data::strings;
 use madad_core::text::digit_value;
 use madad_core::value::{is_int, num_str};
 use serde_json::Value;
@@ -37,6 +37,15 @@ pub(super) fn digits(v: f64, plain: bool) -> String {
     out
 }
 
+/// Money has two places behind the point, or none: 1,250.50
+fn money(v: f64) -> String {
+    let words = digits(v, false);
+    match words.split_once('.') {
+        Some((_, part)) if part.len() == 1 => words + "0",
+        _ => words,
+    }
+}
+
 /// Every digit of the text in the form 0 to 9.
 fn latin_digits(text: &str) -> String {
     text.chars().map(|c| digit_value(c).and_then(|d| char::from_digit(d, 10)).unwrap_or(c)).collect()
@@ -55,6 +64,7 @@ pub(super) fn button(text: &Text, pieces: &[Piece], k: usize) -> String {
             let partner = piece.range.and_then(|(other, _)| pieces.get(other));
             let unit = unit_words(text, piece.at).or_else(|| unit_words(text, partner?.at));
             match unit {
+                Some((before, after)) if piece.kind == "amount" => format!("{before}{}{after}", money(v)),
                 Some((before, after)) => format!("{before}{}{after}", digits(v, false)),
                 None => heard(),
             }
@@ -117,15 +127,7 @@ fn learn(table: Value, lang: &str) -> Speech {
     let word = |name: &str| table[name].as_str().unwrap_or_default().to_string();
     let mut words = HashMap::new();
     let (ones, tens) = (strings(&table["ones"]), strings(&table["tens"]));
-    if ones.is_empty() {
-        // Urdu has a word of its own for each of them, and the shared list has them all.
-        for (name, v) in number_words()["numbers"][lang]["value"].as_object().into_iter().flatten() {
-            if let Some(v) = v.as_u64().filter(|v| *v < 100) {
-                words.entry(v as u32).or_insert_with(|| name.clone());
-            }
-        }
-    }
-    for v in 0..if ones.is_empty() { 0 } else { 100_usize } {
+    for v in 0..100_usize {
         let ten = tens.get(v / 10).filter(|t| !t.is_empty());
         let word = match (ones.get(v), ten) {
             (Some(one), _) => one.clone(),
@@ -262,18 +264,19 @@ fn number(kind: &str, v: f64, reading: &Reading, lang: &str, speech: &Speech) ->
         return Some(Said::only(format!("{}%", digits(v, false))));
     }
     let own = around_digits(v, &reading.text).filter(|(before, after)| fits(before, lang) && fits(after, lang));
+    let written = if kind == "amount" { money(v) } else { digits(v, kind == "number") };
     if let Some((before, after)) = own {
-        return Some(Said { before, value: digits(v, kind == "number"), after });
+        return Some(Said { before, value: written, after });
     }
-    let Some(unit) = reading.unit.as_deref() else { return Some(Said::only(digits(v, kind == "number"))) };
+    let Some(unit) = reading.unit.as_deref() else { return Some(Said::only(written)) };
     let table = if kind == "amount" { "money" } else { "duration" };
     let after = match speech.table[table][unit].as_array() {
         // 1 week, 3 weeks; Arabic has a third form from 11 on
         Some(forms) => format!(" {}", forms.get(form(v, lang))?.as_str()?),
-        None if kind == "amount" => return Some(Said { before: format!("{unit} "), value: digits(v, false), after: String::new() }),
+        None if kind == "amount" => return Some(Said { before: format!("{unit} "), value: written, after: String::new() }),
         None => return None,
     };
-    Some(Said { before: String::new(), value: digits(v, false), after })
+    Some(Said { before: String::new(), value: written, after })
 }
 
 fn form(v: f64, lang: &str) -> usize {

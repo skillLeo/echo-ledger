@@ -55,13 +55,13 @@ pub(super) struct Words {
     pub soft_before: Phrases<()>,
     pub soft_after: Phrases<()>,
     pub to: Phrases<()>,
-    pub or: Phrases<()>,
     pub and: Phrases<()>,
     pub between: Phrases<()>,
-    pub not_a_number: Phrases<()>,
+    pub or: Phrases<()>,
     pub answers: Phrases<Answer>,
     /// The same, with the words a translation may use too.
     pub answers_in_translation: Phrases<&'static str>,
+    pub praise: Phrases<()>,
     pub but: Phrases<()>,
     pub if_: Phrases<()>,
     pub before_answer: Phrases<()>,
@@ -69,16 +69,19 @@ pub(super) struct Words {
     pub verbs: Phrases<()>,
     /// Words for money, percent and time as they stand beside a number.
     pub units: Phrases<()>,
-    /// "zero" to "nine"
-    pub digits: HashMap<String, char>,
 }
 
 pub(super) struct Lists {
     by_lang: HashMap<&'static str, Words>,
     /// The code of a country's money → the plain name first, then the signs that do not name the country.
     pub plain_money: Vec<(String, Vec<String>)>,
-    /// Months that sound alike, weekdays that sound alike.
-    pub alike: Vec<(String, Vec<Vec<Value>>)>,
+    /// A word → the month it names.
+    pub months: HashMap<String, u8>,
+    /// Beside these a number up to 12 can be an hour: "at 3", "تین سے".
+    pub hour_before: HashSet<String>,
+    pub hour_after: HashSet<String>,
+    /// "one" to "twelve"
+    pub hours: HashMap<String, u8>,
 }
 
 impl Lists {
@@ -94,11 +97,20 @@ pub(super) fn lists() -> &'static Lists {
     static LISTS: OnceLock<Lists> = OnceLock::new();
     LISTS.get_or_init(|| {
         let own: Value = serde_json::from_str(include_str!("../../data/facts.json")).expect("data/facts.json is JSON");
+        let shared = number_words();
+        let simple = |list: &Value| strings(list).into_iter().map(|w| fold(&w, "ar")).collect::<HashSet<String>>();
         Lists {
             by_lang: madad_core::key_facts::LANGS.into_iter().map(|lang| (lang, words(&own, lang))).collect(),
             plain_money: rows(&own["plain_money"]).map(|(code, v)| (code, strings(v).iter().map(|w| fold(w, "ar")).collect())).collect(),
-            alike: rows(&own["sounds_alike"])
-                .map(|(kind, sets)| (kind, sets.as_array().into_iter().flatten().filter_map(|s| s.as_array().cloned()).collect()))
+            months: rows(&shared["when"]["month"])
+                .flat_map(|(k, words)| simple(words).into_iter().filter_map(move |w| Some((w, k.parse().ok()?))))
+                .collect(),
+            hour_before: simple(&shared["units"]["clock_plain"]["before"]),
+            hour_after: simple(&shared["units"]["clock_plain"]["after"]),
+            hours: madad_core::key_facts::LANGS
+                .iter()
+                .flat_map(|lang| rows(&shared["numbers"][lang]["value"]))
+                .filter_map(|(w, v)| Some((fold(&w, "ar"), u8::try_from(v.as_u64()?).ok().filter(|v| (1..=12).contains(v))?)))
                 .collect(),
         }
     })
@@ -122,7 +134,8 @@ fn words(own: &Value, lang: &'static str) -> Words {
         for phrase in strings(&shared["meaning"]["answer"][value]) {
             let words: Vec<String> = tokens(&phrase, lang).into_iter().map(|t| t.word).collect();
             let is_plain = plain.contains(&words);
-            let answer = Answer { value, plain: is_plain, first: is_plain || first.contains(&words), god_willing: willing.contains(&words) };
+            let answer =
+                Answer { value, plain: is_plain, first: is_plain || first.contains(&words), god_willing: willing.contains(&words) };
             in_translation.push((phrase.clone(), value));
             answers.push((phrase, answer));
         }
@@ -133,30 +146,21 @@ fn words(own: &Value, lang: &'static str) -> Words {
     for table in ["currency", "duration"] {
         beside.extend(rows(&units[table]).flat_map(|(_, words)| strings(words)));
     }
-    let mut digits = HashMap::new();
-    for from in ["en", lang] {
-        for (word, value) in rows(&shared["numbers"][from]["value"]) {
-            if let Some(digit) = value.as_u64().filter(|v| *v <= 9).and_then(|v| char::from_digit(v as u32, 10)) {
-                digits.insert(fold(&word, lang), digit);
-            }
-        }
-    }
     Words {
         soft_before: of("soft_before"),
         soft_after: of("soft_after"),
         to: of("to"),
-        or: of("or"),
         and: of("and"),
         between: of("between"),
-        not_a_number: of("not_a_number"),
+        or: of("or"),
         answers: Phrases::new(answers, lang),
         answers_in_translation: Phrases::new(in_translation, lang),
+        praise: of("praise"),
         but: of("but"),
         if_: of("if"),
         before_answer: of("before_answer"),
         after_answer: of("after_answer"),
         verbs: of("verbs"),
         units: phrases(beside),
-        digits,
     }
 }

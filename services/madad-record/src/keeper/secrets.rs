@@ -396,8 +396,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "the shared reader learns these words with its next version, madad/MA-05-holes"]
-    fn a_limit_is_found_in_the_words_that_the_reader_learns_next() {
+    fn a_limit_is_found_in_ordinals_and_in_digits_apart() {
         let day = json!({"kind": "date", "value": {"day": 15, "month": 1, "year": 2027}});
         for (text, limit, sentence) in [
             ("Not before 15 January.", day.clone(), "We can start on the fifteenth of January."),

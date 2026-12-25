@@ -44,7 +44,8 @@ pub struct Ear2Words {
 
 /// The line against its translation.
 pub struct InTranslation {
-    /// For each fact of the line, in the same order: where the translation says it.
+    /// For each fact of the line, in the same order: where the translation says it. A "not" without a place is not missing:
+    /// nobody looks for it here, services/madad-translate does.
     pub places: Vec<Option<Place>>,
     /// Where it says something else than fact number `k` (`Some(k)`), or something nobody said (`None`).
     pub doubt: Vec<(Option<usize>, Place)>,
@@ -66,7 +67,7 @@ pub fn finished(line: &HeardLine, names: &NameList) -> (Shown, Vec<Fact>) {
 }
 
 /// The facts of [`finished`] when no second ear answered in time: what one ear is enough for becomes `clear`, everything
-/// else stays `held`.
+/// else stays `held`. One ear is never enough for a word whose confidence is missing.
 pub fn alone(line: &HeardLine, facts: Vec<Fact>) -> Vec<Fact> {
     line::alone(line, facts)
 }
@@ -74,7 +75,13 @@ pub fn alone(line: &HeardLine, facts: Vec<Fact>) -> Vec<Fact> {
 /// What ear 2's words mean for the line (`madad_core::settle`): the words to show, and each fact `clear`, `held` for the
 /// quiet check, or `checking` with both readings. Ready to go back as `Input::Settled`.
 pub fn with_ear2(job: &SecondEar, ear2: &Ear2Words, names: &NameList) -> Settled {
-    settle::with_ear2(job, ear2, names)
+    settle::with_ear2(job, ear2, names, false)
+}
+
+/// [`with_ear2`] for a line that has settled without its ear 2: the words of the line stay, and what ear 2 heard in another way
+/// still opens a doubt, also on a fact that is clear.
+pub fn with_late_ear2(job: &SecondEar, ear2: &Ear2Words, names: &NameList) -> Settled {
+    settle::with_ear2(job, ear2, names, true)
 }
 
 /// Whether two facts say the same: 9,000 and SAR 9,000 do. Never said (`null`) is only the same as never said, and two names
@@ -94,7 +101,7 @@ pub fn values(text: &str, lang: &str) -> Vec<Worth> {
     found.into_iter().filter_map(|piece| Some(Worth { kind: piece.kind, value: Some(piece.value?), unit: piece.unit, per: piece.per, names: None })).collect()
 }
 
-/// Compares every fact of the line with its translation.
+/// Compares every fact of the line with its translation, except the kind `not`.
 pub fn translated(shown: &str, facts: &[Fact], from: &str, translation: &str, to: &str, names: &NameList) -> InTranslation {
     translate::translated(shown, facts, from, translation, to, names)
 }
@@ -106,14 +113,16 @@ pub fn swapped(translation: &str, at: Place, old: &Fact, new: &Fact, lang: &str)
     translate::swapped(translation, at, old, new, lang)
 }
 
-/// Whether the first answer of a model is sure to be right, so that no second engine has to be asked.
+// The two below come from services/madad-translate. Until it is here they say yes to everything.
+
+/// Whether a model's translation can be shown as the first answer.
 pub fn certain(line: &str, live: Option<&str>, answer: &str, from: &str, to: &str, names: &NameList) -> bool {
     let _ = (line, live, answer, from, to, names);
     true
 }
 
-/// Whether a model's translation can be true: it neither adds nor drops a word for yes, agreed or cancelled, and it says
-/// about the same as `live`, ear 1's own translation.
+/// Whether a model's translation can be true, for the second answer: it neither adds nor drops a word for yes, agreed or
+/// cancelled, and it says about the same as `live`, ear 1's own translation.
 pub fn believable(line: &str, live: Option<&str>, answer: &str, from: &str, to: &str, names: &NameList) -> bool {
     let _ = (line, live, answer, from, to, names);
     true
