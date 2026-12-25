@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Models\Client;
 use App\Models\Device;
 use App\Models\MadadCall;
 use Illuminate\Support\Str;
@@ -22,7 +23,8 @@ $agreement = static fn (string $call): array => ['uri' => '/api/internal/madad/c
 /** A call that goes on, in a file of its person; [$rights] is what its newest ticket gave. */
 $call = static function (Device $device, array $rights = ['agreed']) use ($agreement): array {
     callChecksFor($device);
-    $file = Fx::client($device->user);
+    // In the call's own workspace: whoever an earlier case signed in may stand in another one.
+    $file = Client::factory()->create(['user_id' => $device->user_id, 'workspace_id' => $device->workspace_id]);
     $session = Fx::session($device->user, $device, ['workspace_id' => $device->workspace_id, 'client_id' => $file->id, 'status' => 'recording', 'started_at' => now(), 'ended_at' => null]);
     MadadCall::query()->create(['capture_session_id' => $session->id, 'workspace_id' => $device->workspace_id, 'user_id' => $device->user_id, 'tickets' => 1,
         'rights' => $rights, 'client_id' => $file->id, 'file_version' => 1, 'held_cents' => 50, 'ticket_ends_at' => now()->addMinutes(10)]);
