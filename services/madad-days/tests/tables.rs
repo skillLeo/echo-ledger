@@ -175,3 +175,32 @@ fn every_city_lies_in_a_country_of_the_tables() {
         );
     }
 }
+
+/// The words are read in no fixed order, so a phrase under two names would mean one thing here and another on the server.
+#[test]
+fn no_phrase_of_the_days_stands_under_two_names() {
+    let said: Value = serde_json::from_str(include_str!("../data/said_days.json")).unwrap();
+    let fold = |text: &str| {
+        let marks = |c: &char| !matches!(c, '\u{0640}' | '\u{064B}'..='\u{065F}' | '\u{0670}');
+        let letter = |c: char| match said["letters"][c.to_string().as_str()].as_str() {
+            Some(other) => other.to_owned(),
+            None => c.to_string(),
+        };
+        let small = text.to_lowercase();
+        small.chars().filter(marks).map(letter).collect::<String>()
+    };
+    for (lang, words) in said["words"].as_object().unwrap() {
+        let mut names = std::collections::BTreeMap::new();
+        for (name, phrases) in words.as_object().unwrap() {
+            for phrase in phrases.as_array().unwrap() {
+                let phrase = fold(phrase.as_str().unwrap());
+                let before = names.insert(phrase.clone(), name);
+                assert!(
+                    before.is_none_or(|b| b == name),
+                    "{lang} {phrase}: {before:?} and {name}"
+                );
+            }
+        }
+        assert!(names.len() >= 60, "{lang}: {} phrases", names.len());
+    }
+}
