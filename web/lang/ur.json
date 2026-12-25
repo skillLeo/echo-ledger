@@ -3914,5 +3914,13 @@
     "We listen for “:name”. Numbers are never suggested to the engine.": "ہم “:name” سننے پر توجہ دیتے ہیں۔ نمبر انجن کو کبھی تجویز نہیں کیے جاتے۔",
     "Numbers are never suggested to the engine. This is saved, but not used for listening.": "نمبر انجن کو کبھی تجویز نہیں کیے جاتے۔ یہ محفوظ رہتا ہے، مگر سننے میں استعمال نہیں ہوتا۔",
     "In :count of them only the name is used, not the number.": "ان میں سے :count میں صرف نام استعمال ہوتا ہے، نمبر نہیں۔",
-    "Saved, but not used for listening: :count.": "محفوظ ہیں، مگر سننے میں استعمال نہیں ہوتے: :count۔"
+    "Saved, but not used for listening: :count.": "محفوظ ہیں، مگر سننے میں استعمال نہیں ہوتے: :count۔",
+    "The AI could not do this right now. Try again in a few minutes.": "‏AI ابھی یہ نہیں کر سکا۔ چند منٹ بعد دوبارہ کوشش کریں۔",
+    "The AI did not return the notes in the expected form.": "‏AI نے نوٹس درست شکل میں نہیں دیے۔",
+    "The AI did not return the brief in the expected form.": "‏AI نے بریف درست شکل میں نہیں دیا۔",
+    "The AI declined this request.": "‏AI نے یہ درخواست قبول نہیں کی۔",
+    "This file is too long to read in one go. Split it into smaller files.": "یہ فائل ایک بار میں پڑھنے کے لیے بہت لمبی ہے۔ اسے چھوٹی فائلوں میں تقسیم کریں۔",
+    "Could not read the Word file.": "یہ Word فائل پڑھی نہیں جا سکی۔",
+    "This Word file could not be opened.": "یہ Word فائل نہیں کھل سکی۔",
+    "The file could not be read.": "فائل پڑھی نہیں جا سکی۔"
 }
