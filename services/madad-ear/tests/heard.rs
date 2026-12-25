@@ -1135,7 +1135,9 @@ const NEXT: &str = "That is all.";
 #[test]
 fn the_rest_of_words_that_no_stream_finished_is_cut_too() {
     type Way = fn(&mut Call, [&Socket; 2]);
-    let ways: [(&str, Way, &[(&str, bool)]); 9] = [
+    // What happens, how, and the lines it leaves: their words, and whether they are cut.
+    type Row<'a> = (&'a str, Way, &'a [(&'a str, bool)]);
+    let ways: [Row; 9] = [
         ("the old stream ends without a last word", |call, [old, new]| {
             call.hear(new, 2_900, &says(REST, 100, true));
             call.ended(old, 3_000, false);
@@ -1209,7 +1211,8 @@ fn the_rest_of_words_that_no_stream_finished_is_cut_too() {
 fn the_next_stream_s_first_words_are_whole_when_nothing_was_open_before_them() {
     let closed = |words: &str, ms: u64| says(words, ms, true);
     // Before the switch, after it, from when on the next stream's words are said, and whether they are cut.
-    let rows: [(&str, Vec<String>, Vec<String>, u64, bool); 8] = [
+    type Row<'a> = (&'a str, Vec<String>, Vec<String>, u64, bool);
+    let rows: [Row; 8] = [
         ("silence", vec![], vec![], 100, false),
         ("a sentence that it finished", vec![says("Good morning.", 500, false), closed("Everybody.", 1_100)], vec![], 100, false),
         ("words that it took back", vec![json!({"tokens": [{"text": "We", "is_final": false}]}).to_string()], vec![r#"{"tokens": [{"text": "<end>", "is_final": true}]}"#.to_string()], 100, false),
