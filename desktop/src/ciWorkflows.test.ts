@@ -487,14 +487,31 @@ describe("the heavy builds run only for v1.1, main, v* tags, pull requests into 
     expect(trigger).toEqual(["on:", "  push:", "    branches: ['ci/desk-**']", "  workflow_dispatch:"]);
   });
 
+  it("the web's suite on MariaDB starts from a push to a ci/maria- branch or by hand, on 11.8 by its digest, and is not named like the Web runs", () => {
+    const workflow = read("workflows/web-mariadb.yml");
+    const trigger = on(workflow).split("\n").filter((line) => line.trim() && !line.trim().startsWith("#"));
+    expect(trigger).toEqual(["on:", "  push:", "    branches: ['ci/maria-**']", "  workflow_dispatch:"]);
+    expect(workflow).toMatch(/\n {2}SERVER_IMAGE: mariadb:11\.8@sha256:[0-9a-f]{64}\n/);
+    // A green run named "Web" stands for the whole suite; this one must never be taken for it.
+    expect(workflow).toMatch(/\nname: MariaDB tests\n/);
+  });
+
+  it("a slow packages' mirror cannot hold the web's test machines: the tools step tries three times and has its own limit", () => {
+    for (const name of ["web.yml", "web-mariadb.yml"]) {
+      const tools = steps(read(`workflows/${name}`)).filter((step) => step.text.includes("apt-get"));
+      expect(tools.map((step) => step.name), name).toEqual(["Tools the tests use"]);
+      for (const line of ["timeout-minutes: 10", "for try in 1 2 3; do", "sudo timeout 150 "]) expect(tools[0].text, name).toContain(line);
+    }
+  });
+
   it("the fast checks still run on every branch's push", () => {
     for (const name of ["relay.yml", "repo-checks.yml"]) expect(on(read(`workflows/${name}`)), name).toContain("branches: ['**']");
   });
 
-  it("the web's whole suites run on v1.1, a main branch, a ci/ branch but not a ci/desk- one, and by hand, not on a working branch's push", () => {
+  it("the web's whole suites run on v1.1, a main branch, a ci/ branch but not a ci/desk- or ci/maria- one, and by hand, not on a working branch's push", () => {
     // Both suites on every branch's every push filled the machines: finished branches are tested joined, on one ci/ branch.
     const trigger = on(read("workflows/web.yml"));
-    expect(trigger).toMatch(/\n {2}push:\n(?: {4}#[^\n]*\n)* {4}branches: \[v1\.1, main, '\*\/main', 'ci\/\*\*', '!ci\/desk-\*\*'\]\n {4}paths:\n/);
+    expect(trigger).toMatch(/\n {2}push:\n(?: {4}#[^\n]*\n)* {4}branches: \[v1\.1, main, '\*\/main', 'ci\/\*\*', '!ci\/desk-\*\*', '!ci\/maria-\*\*'\]\n {4}paths:\n/);
     expect(trigger).toContain("\n  workflow_dispatch:");
   });
 
