@@ -495,11 +495,8 @@ async fn a_clip_travels_alone_and_the_judge_gets_only_the_two_readings() {
     assert_eq!(judged.len(), 1, "{judged:?}");
     for asked in &asked {
         // Of all it is told, an engine takes what its company allows. The one or two more that listen get the likeliest.
-        let most = if asked.clip_ms > 2_600 || asked.engine != "mai-2.5" {
-            100
-        } else {
-            300
-        };
+        let first = asked.engine == "mai-2.5" && FIRST_CLIPS.contains(&asked.clip_ms);
+        let most = if first { 300 } else { 100 };
         assert!(asked.names.len() <= most, "{}", asked.names.len());
         assert!(asked.names.iter().all(|name| name.starts_with("Name")));
         assert_eq!(asked.language, "en");
@@ -569,12 +566,15 @@ async fn our_own_side_is_heard_again_like_the_other_one() {
 
 // ---- Money ----
 
+/// As a second ear first hears a line of two seconds: 300 ms more on both sides, or only behind it where no sound was before.
+const FIRST_CLIPS: [u64; 2] = [2_300, 2_600];
+
 /// What the listens of a call cost at the most, in millionths of a US dollar: everything after ear 2's own clip.
 fn spent(relay: &Relay) -> u64 {
     let asked = relay.stage.asked();
     let engines: u64 = asked
         .iter()
-        .filter(|asked| asked.engine != "mai-2.5" || asked.clip_ms > 2_600)
+        .filter(|asked| asked.engine != "mai-2.5" || !FIRST_CLIPS.contains(&asked.clip_ms))
         .map(|asked| {
             let info = registry::info(asked.engine).expect("an engine");
             info.price.sound_cost(asked.clip_ms, asked.names.len())
