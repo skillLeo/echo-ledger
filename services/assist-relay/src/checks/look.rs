@@ -197,6 +197,8 @@ impl Reply {
             input_tokens: tokens.input_tokens,
             cached_input_tokens: tokens.cache_read_input_tokens.unwrap_or(0),
             cache_write_tokens: tokens.cache_creation_input_tokens.unwrap_or(0),
+            // The question asks for a cache of five minutes, so nothing is kept for an hour.
+            cache_write_hour_tokens: 0,
             output_tokens: tokens.output_tokens,
         })
     }

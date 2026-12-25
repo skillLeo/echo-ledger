@@ -128,7 +128,9 @@ final class HintNumbers
     {
         preg_match_all('/[\p{L}\p{M}]+/u', $term, $found);
 
-        return array_any($found[0], fn (string $word): bool => self::isWord($word) || self::isClue($word));
+        // An engine cuts a number word in two ("for ty", "پچ پن"): the reader joins them, so a pair counts as one word here.
+        return array_any($found[0], fn (string $word, int $i): bool => self::isWord($word) || self::isClue($word)
+            || (isset($found[0][$i + 1]) && self::isWord($word.$found[0][$i + 1])));
     }
 
     private static function isClue(string $word): bool
@@ -154,7 +156,7 @@ final class HintNumbers
         $found = [...array_keys($data['units']['clock_named']), ...array_keys($data['units']['clock_hours']),
             ...array_keys($data['meaning']['part_of_payment']['parts']), ...$data['when']['first_day']['always'], ...$data['when']['first_day']['before_month']];
         foreach (self::LANGS as $lang) {
-            foreach (['value', 'joined_scale', 'before_scale', 'prefix_alone', 'part_after', 'ordinal', 'loan_ordinal', 'times'] as $name) {
+            foreach (['value', 'joined_scale', 'before_scale', 'prefix_alone', 'part_after', 'ordinal', 'loan_ordinal', 'times', 'scale_after'] as $name) {
                 array_push($found, ...array_keys($data['numbers'][$lang][$name] ?? []));
             }
         }

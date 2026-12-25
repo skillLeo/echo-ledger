@@ -44,7 +44,8 @@ pub struct Ear2Words {
 
 /// The line against its translation.
 pub struct InTranslation {
-    /// For each fact of the line, in the same order: where the translation says it.
+    /// For each fact of the line, in the same order: where the translation says it. A "not" without a place is not missing:
+    /// nobody looks for it here, services/madad-translate does.
     pub places: Vec<Option<Place>>,
     /// Where it says something else than fact number `k` (`Some(k)`), or something nobody said (`None`).
     pub doubt: Vec<(Option<usize>, Place)>,
@@ -66,15 +67,27 @@ pub fn finished(line: &HeardLine, names: &NameList) -> (Shown, Vec<Fact>) {
 }
 
 /// The facts of [`finished`] when no second ear answered in time: what one ear is enough for becomes `clear`, everything
-/// else stays `held`.
+/// else stays `held`. One ear is never enough for a word whose confidence is missing.
 pub fn alone(line: &HeardLine, facts: Vec<Fact>) -> Vec<Fact> {
     line::alone(line, facts)
+}
+
+/// Whether one ear is enough for this fact, whatever its confidence: it sounds like no other value. Never for a "not", a yes, a
+/// name, a word, a date or a time.
+pub fn sounds_like_no_other(fact: &Fact, lang: &str) -> bool {
+    line::enough_alone(fact, lang)
 }
 
 /// What ear 2's words mean for the line (`madad_core::settle`): the words to show, and each fact `clear`, `held` for the
 /// quiet check, or `checking` with both readings. Ready to go back as `Input::Settled`.
 pub fn with_ear2(job: &SecondEar, ear2: &Ear2Words, names: &NameList) -> Settled {
-    settle::with_ear2(job, ear2, names)
+    settle::with_ear2(job, ear2, names, false)
+}
+
+/// [`with_ear2`] for a line that has settled without its ear 2: the words of the line stay, and what ear 2 heard in another way
+/// still opens a doubt, also on a fact that is clear.
+pub fn with_late_ear2(job: &SecondEar, ear2: &Ear2Words, names: &NameList) -> Settled {
+    settle::with_ear2(job, ear2, names, true)
 }
 
 /// Whether two facts say the same: 9,000 and SAR 9,000 do. Never said (`null`) is only the same as never said, and two names
@@ -94,7 +107,7 @@ pub fn values(text: &str, lang: &str) -> Vec<Worth> {
     found.into_iter().filter_map(|piece| Some(Worth { kind: piece.kind, value: Some(piece.value?), unit: piece.unit, per: piece.per, names: None })).collect()
 }
 
-/// Compares every fact of the line with its translation.
+/// Compares every fact of the line with its translation, except the kind `not`.
 pub fn translated(shown: &str, facts: &[Fact], from: &str, translation: &str, to: &str, names: &NameList) -> InTranslation {
     translate::translated(shown, facts, from, translation, to, names)
 }
@@ -106,13 +119,13 @@ pub fn swapped(translation: &str, at: Place, old: &Fact, new: &Fact, lang: &str)
     translate::swapped(translation, at, old, new, lang)
 }
 
-/// Whether the first answer of a model is sure to be right, so that no second engine has to be asked.
+/// Whether a translation is sure to be right, whoever wrote it, so that nobody else has to be asked (services/madad-translate).
 pub fn certain(line: &str, live: Option<&str>, answer: &str, from: &str, to: &str, names: &NameList) -> bool {
     madad_translate::certain(line, live, answer, from, to, names)
 }
 
-/// Whether a model's translation can be true: it neither adds nor drops a word for yes, agreed or cancelled, and it says
-/// about the same as `live`, ear 1's own translation.
+/// Whether a translation can be true when nobody else can be asked: it neither adds nor drops a "not", a yes, an agreement or
+/// a cancelling, and it says about the same as `live`, ear 1's own translation, when somebody else wrote it.
 pub fn believable(line: &str, live: Option<&str>, answer: &str, from: &str, to: &str, names: &NameList) -> bool {
     madad_translate::believable(line, live, answer, from, to, names)
 }
@@ -120,6 +133,12 @@ pub fn believable(line: &str, live: Option<&str>, answer: &str, from: &str, to: 
 /// Which of the readings of an open question the line says: the only one that is in it, otherwise none.
 pub fn answers(open: &Fact, line: &str, lang: &str, facts: &[Fact]) -> Option<usize> {
     answer::answers(open, line, lang, facts)
+}
+
+/// "15% or 50%?" in the line that both were heard in: its own words are always allowed there, whatever letters they have. `None`:
+/// there is only one reading.
+pub fn both(kind: &str, readings: &[Reading], lang: &str) -> Option<String> {
+    say::both(kind, readings, lang)
 }
 
 /// "15% or 50%?" in the language of the text. `None`: this kind cannot be written from its value in that language.

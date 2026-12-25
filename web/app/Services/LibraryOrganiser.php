@@ -358,6 +358,9 @@ final class LibraryOrganiser
     {
         $askTitle = false;
         DB::transaction(function () use ($session, $data, &$askTitle): void {
+            if (array_key_exists('client_id', $data)) {
+                self::holdAbove((int) $session->workspace_id, (int) $session->user_id);
+            }
             $this->hold($session, array_key_exists('labels', $data));
             $learn = false;
             if (array_key_exists('client_id', $data)) {
@@ -403,6 +406,16 @@ final class LibraryOrganiser
         }
 
         return $session->refresh();
+    }
+
+    /**
+     * A move locks more than the recording: what the call agreed is taken back in the project it leaves (CaptureSession). So
+     * it begins at the top, as everything that saves there: workspace, person, recording, project.
+     */
+    private static function holdAbove(int $workspaceId, int $userId): void
+    {
+        DB::table('workspaces')->where('id', $workspaceId)->sharedLock()->value('id');
+        DB::table('users')->where('id', $userId)->sharedLock()->value('id');
     }
 
     /**
@@ -481,6 +494,11 @@ final class LibraryOrganiser
         $people = $sessions->map(fn (CaptureSession $s): string => $s->workspace_id.'|'.$s->user_id)->unique();
 
         return DB::transaction(function () use ($workspaceId, $sessions, $people, $action, $clientId, $label, $adding): int {
+            if ($action === 'move') {
+                foreach ($people as $person) {
+                    self::holdAbove(...array_map('intval', explode('|', $person)));
+                }
+            }
             if ($action === 'label') {
                 foreach ($people as $person) {
                     app(LabelLists::class)->hold(...array_map('intval', explode('|', $person)));

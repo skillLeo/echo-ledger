@@ -21,23 +21,42 @@
       "munafa|munafay", "laagat|lagat", "nuqsan|nuksan", "gunjaish|gunjaaish", "bohat|bahut|bohot kam|ziada|zyada", "ijazat", "usool|asool", "kam nahi|nahin", "nahi|nahin kar|le|de|ho sakta|sakte|sakti", "aqal|aqall se3r|sir|had|shay", "al had al adna", "akher|akhir se3r|seer|kalam"]
   },
   "undo": {
-    "en": ["cancel*|withdraw*|withdrew|disagree*|undo|undone|revers*|delet*|abandon*|scrap*|remov*", "stop|stops|stopped|stopping", "no longer", "call|called off", "take|took|taken back"],
-    "ar": ["ألغينا|ألغيت|ألغي|نلغي|نلغيه|إلغاء|الإلغاء|ملغي|ملغى|ملغية|انلغى", "رفضنا|رفضت|نرفض|أرفض|مرفوض", "تراجعنا|تراجعت|نتراجع|أتراجع", "نفسخ|فسخنا|فسخ", "أوقفنا|نوقف|وقفنا", "حذفنا|نحذف|شلنا|نشيل"],
-    "ur": ["منسوخ|کینسل", "ختم کر|ہو", "مسترد", "انکار", "رد کر|ہو", "واپس لے"]
+    "en": ["cancel*|withdraw*|withdrew|disagree*|undo|undone|revers*|delet*|abandon*|scrap*|remov*", "stop|stops|stopped|stopping", "no longer", "call|called off", "take|took|taken back",
+      "could|may|might|must be wrong|mistaken", "heard|understood|remember|remembered _ wrong|incorrectly", "maybe|perhaps|possibly _ wrong|mistaken"],
+    "ar": ["ألغينا|ألغيت|ألغي|نلغي|نلغيه|إلغاء|الإلغاء|ملغي|ملغى|ملغية|انلغى", "رفضنا|رفضت|نرفض|أرفض|مرفوض", "تراجعنا|تراجعت|نتراجع|أتراجع", "نفسخ|فسخنا|فسخ", "أوقفنا|نوقف|وقفنا", "حذفنا|نحذف|شلنا|نشيل",
+      "ربما|يمكن|ممكن|قد|لعلي _ مخطئ|مخطئا|غلطان|غلطت|أخطأت"],
+    "ur": ["منسوخ|کینسل", "ختم کر|ہو", "مسترد", "انکار", "رد کر|ہو", "واپس لے",
+      "شاید|ممکن _ غلط"]
   },
   "gives_in": {
     "en": ["discount*", "cheap*", "reduc*", "lower|lowering|lowered the|our|my|it|this|that|price|prices", "bring _ down", "special price|offer|rate|deal", "better price|offer|rate|deal", "new price|rate|deal|number|amount", "free", "no charge|cost|fee|fees|extra|additional", "without charge|cost|paying|payment",
-      "on the house", "on us|me", "waiv*", "gift*", "bonus*", "refund*", "rebate*", "money back", "in the middle", "half way", "halfway", "split the|it|this", "your price|offer|rate|terms|number", "save you", "throw|throwing|throws in", "as a favor|favour", "favor|favour", "exception*", "flexib*", "negotia*", "compromis*",
-      "cut|drop|slash the|our|my|it|down|price|prices", "knock _ off", "take _ off", "match your|that|this|it", "for|at|within|under the same price|amount|cost|money", "same price|amount for", "for nothing", "nothing extra", "pay less|later", "more time to pay", "forget the", "skip the", "instead of paying", "give in", "make it _ for you", "somewhere in|between|around", "between the|these|those|your|our|both"],
+      "on the house", "on us|me", "waiv*", "gift*", "bonus*", "refund*", "rebate*", "money back", "in the middle", "any price|offer|number|amount|rate", "half way", "halfway", "split the|it|this", "your price|offer|rate|terms|number", "save you", "throw|throwing|throws in", "as a favor|favour", "favor|favour", "exception*", "flexib*", "negotia*", "compromis*",
+      "cut|drop|slash the|our|my|it|down|price|prices", "knock _ off", "take _ off", "match your|that|this|it", "for|at|within|under the same price|amount|cost|money", "same price|amount for", "for nothing", "nothing extra", "pay less|later", "more time to pay", "forget the", "skip the", "instead of paying", "give in", "make it _ for you", "somewhere in|between|around", "between the|these|those|your|our|both",
+      "talk|discuss|speak|chat|think about|over the|your|that|our price|prices|number|numbers|amount|money|cost|rate", "discuss the|your|our|that|this price|number|amount|rate", "think about|over it|that|this", "but i|we _ talk|discuss|see|listen|change",
+      "ready|open|willing to talk|discuss|listen|change|move|look|hear", "open to", "how much _ you _ pay|give|spend|offer|like|prefer|have", "what _ you _ pay|spend|offer|afford|hoping|expect|expecting", "pay _ when|whenever|as you",
+      "what|which price|number|amount|rate _ good|okay|ok|fine|better|best|works|work|suits|suit|comfortable _ you", "price|number|amount|rate _ works|suits|suit _ you", "which|what price|number|amount|rate _ you _ prefer|like|want", "make|give|send|tell me|us an|a|your offer|price|number|idea",
+      "your choice|decision", "you decide", "whatever|whichever you", "expensive", "high price|number|amount|cost", "sorry _ price|cost|amount|money", "because of the|your money|price|cost", "difference is _ small|little|nothing|fine", "not _ far away|apart|off",
+      "find a|another solution|way|price|number|middle", "work something|it out", "come to an agreement|understanding", "price|number|amount|rate is|are|stays _ open", "not final|fixed", "if you _ pay|sign|order|buy|take", "wait for the|your|my money", "good offer|price",
+      "ask my boss|manager|partner|team|director"],
     "ar": ["خصم*|الخصم*|خصومات", "نخصم*|أخصم*|سنخصم", "تخفيض*|التخفيض*", "نخفض*|أخفض*|خفضنا", "تنزيلات|تنزيل", "أرخص|رخيص", "مجانا|مجاني|مجانية|المجاني", "بالمجان", "ببلاش|بلاش", "هدية|هدايا|هديتنا|الهدية", "سعر خاص|أفضل|أحسن|جديد|مميز", "السعر الخاص|الجديد|الأفضل|الأحسن", "عرض خاص|جديد|أفضل|أحسن|مميز",
       "سعرك|سعركم", "عرضك|عرضكم", "بدون|بلا مقابل|رسوم|تكلفة|كلفة|دفع|فلوس", "نص بنص", "بالنص|بالنصف", "المنتصف|منتصف", "حل وسط", "نراعي*|أراعي*", "عشانك|لأجلك|لأجلكم|عشانكم", "استثناء*|الاستثناء", "نتنازل|أتنازل|تنازل", "نسترجع|استرجاع|استرداد", "مرن|مرنة|مرنين|مرونة|نتساهل", "بنفس السعر|المبلغ|القيمة",
-      "تفاوض|نتفاوض|نفاوض|التفاوض", "نقلل|أقلل", "بين السعرين|المبلغين|الرقمين", "بينهما", "ننقص|أنقص", "نوفر عليك|لك", "تدفع أقل|لاحقا|بعدين", "نعفي*|إعفاء"],
+      "تفاوض|نتفاوض|نفاوض|التفاوض", "نقلل|أقلل", "بين السعرين|المبلغين|الرقمين", "بينهما", "ننقص|أنقص", "نوفر عليك|لك", "تدفع أقل|لاحقا|بعدين", "نعفي*|إعفاء",
+      "كم _ تدفع|تدفعون|تعطي|تعطيني|تعطينا|تتوقع|تتوقعون|متوقع", "كم ناوي|ناوين|ببالك", "كم يناسبك|يناسبكم|يعجبك|يرضيك", "السعر|المبلغ|الرقم|سعر|مبلغ|رقم _ يناسبك|يناسبكم|يعجبك|يعجبكم|يرضيك|تحبه|تريده|تبيه", "السعر|المبلغ|الرقم المناسب لك|لكم",
+      "نتكلم|أتكلم|نتحدث|نتناقش|نناقش|أناقش|نشوف|نبحث _ السعر|سعر|المبلغ|الرقم|القيمة", "نتفاهم|أتفاهم|التفاهم|للتفاهم", "أفكر|نفكر في|فيه|فيها|بالموضوع|بالسعر", "لكن|بس|ولكن _ نتكلم|نتناقش|نشوف|نناقش|نغير|نغيره|نعدل|نعدله", "على راحتك|راحتكم|كيفك|كيفكم",
+      "مثل|زي|كما ما تحب|تحبون|تبي|تبون|تبغى|تريد|تريدون|تشوف", "كما تحب|تحبون|تريد|تريدون|تشاء", "القرار|الأمر لك|لكم|عندك", "قرارك|قراركم", "اللي|الذي يريحك|تشوفه|تبيه", "مستعد|مستعدين|مستعدون|جاهز|جاهزين _ نتكلم|للنقاش|نسمع|نغير|نعدل", "قابل|قابلة|قابلا للنقاش|للتعديل|للتغيير|للزيادة",
+      "قل|قول|قدم|قدموا|أرسل|ارسل لي|لنا عرض|سعر|رقم|عرضا|سعرا|رقما|عرضك|سعرك|رقمك", "أعطني|اعطني|عطني|عطنا|أعطنا|هات|قدم|قدموا عرض|سعر|رقم|عرضا|سعرا|رقما|عرضك|سعرك|رقمك", "غالي|غالية|الغالي|الغالية|غاليا", "آسف|آسفين|نعتذر|أعتذر _ السعر|المبلغ|سعر", "الفرق|فرق _ بسيط|صغير|قليل|سهل",
+      "نلاقي|نجد|نوصل|نصل|نلقى _ حل|حلا|لحل|لسعر|صيغة|لصيغة|طريقة", "إذا|لو|اذا دفعت|وقعت|اشتريت|أخذت|طلبت|وافقت", "أنتظر|ننتظر|أصبر|نصبر _ المبلغ|الفلوس", "عرض|سعر جيد|ممتاز|حلو|طيب", "أسأل|نسأل|أراجع|نراجع|أستأذن مديري|المدير|شريكي|فريقي|الإدارة"],
     "ur": ["رعایت*", "ڈسکاؤنٹ*", "چھوٹ", "مفت", "فری", "سستا|سستی|سستے", "کم کر*", "قیمت|ریٹ|رقم کم", "کم قیمت|ریٹ|رقم", "خاص|سپیشل|اسپیشل قیمت|ریٹ|آفر", "نئی|بہتر|اچھی قیمت|آفر|رقم", "نیا|بہتر|اچھا ریٹ", "آپ کی قیمت|آفر|رقم", "آپ کا ریٹ", "آپ والی قیمت", "تحفہ|تحفے|تحفتا", "بونس", "آدھا آدھا", "آدھے آدھے",
-      "بیچ کا|میں|کی", "درمیان کا|میں|کی", "درمیانی", "اسی|اس|اتنی قیمت|رقم میں", "اتنے ہی میں", "اتنے پیسوں", "بلا معاوضہ|قیمت", "بغیر پیسوں|پیسے|معاوضے", "واپس کر|دے", "لچک*", "سمجھوتہ|سمجھوتا|سمجھوتے", "استثنا*", "کی خاطر", "گھٹا*", "کمی", "معاف", "مول تول", "بھاؤ تاؤ", "مہلت", "بعد میں ادا|دے"]
+      "بیچ کا|میں|کی", "درمیان کا|میں|کی", "درمیانی", "اسی|اس|اتنی قیمت|رقم میں", "اتنے ہی میں", "اتنے پیسوں", "بلا معاوضہ|قیمت", "بغیر پیسوں|پیسے|معاوضے", "واپس کر|دے", "لچک*", "سمجھوتہ|سمجھوتا|سمجھوتے", "استثنا*", "کی خاطر", "گھٹا*", "کمی", "معاف", "مول تول", "بھاؤ تاؤ", "مہلت", "بعد میں ادا|دے",
+      "کتنے|کتنا|کتنی دے|دیں|ادا|خرچ|دینا|دینے|پیسے", "کتنے|کتنا|کتنی ریال|روپے|رقم _ دے|دیں|ادا|دینا|دینے", "آپ کے|کو _ کون|کونسی|کتنی|کیا _ قیمت|رقم|ریٹ|نمبر", "کون|کونسی|کتنی _ قیمت|رقم|ریٹ|نمبر _ آپ", "آپ کے ذہن", "قیمت|رقم|ریٹ|پیسوں پر|پہ _ بات|غور|سوچ", "میں|ہم سوچتا|سوچتی|سوچتے", "لیکن|مگر _ بات کر",
+      "لیکن|مگر _ دیکھ لیتے|لیں|لیتا|لیتی", "دیکھتے|دیکھیں _ کیا _ سکتا|سکتے|سکتی", "آپ کی مرضی|خواہش", "جیسے|جیسا|جو|جتنے|جتنا|جتنی آپ کہیں|چاہیں|کی|کو|بہتر|مناسب|دینا|دے|دیں", "فیصلہ آپ", "آپ کا فیصلہ", "آپ پر ہے", "بات|بدلنے|سننے|غور _ تیار", "آپ _ اپنی|اپنا _ قیمت|آفر|ریٹ|رقم|پیشکش",
+      "اپنی|اپنا قیمت|آفر|ریٹ|رقم|پیشکش بتا*|دے|دیں|دیجیے", "مہنگا|مہنگی|مہنگے", "زیادہ قیمت|پیسے", "معذرت _ قیمت|رقم", "قیمت|رقم _ معذرت", "فرق _ معمولی|تھوڑا|چھوٹا|کم", "فرق زیادہ نہیں", "حل|راستہ|راہ نکال*|نکل*|ڈھونڈ*", "اگر آپ _ ادا|دستخط|آرڈر|خرید*|لے|دے", "پیسوں کا انتظار",
+      "اچھی|زبردست|عمدہ آفر|قیمت|پیشکش", "باس|مینیجر|ٹیم سے پوچھ*"]
   },
   "gives_in_fine": {
     "en": ["difference|gap between", "are|be|is|when|feel you free", "you free", "feel free", "i|we|team|you|they|he|she|everyone|everybody am|is|are|be free on|at|that|then", "i|we|you|they will be free on|at|that|then"],
-    "ar": ["الفرق|فرق بين*|بينهما"],
+    "ar": ["الفرق|فرق بين*|بينهما",
+      "يا غالي|الغالي"],
     "ur": ["معاف کیجیے|کیجئے|کیجیئے|کریں", "اس|اسی قیمت|رقم میں شامل نہیں", "اس|اسی قیمت|رقم میں _ شامل نہیں"]
   },
   "about_fine": {
@@ -67,7 +86,8 @@
     "ur": ["ٹھیک ہے", "اچھا", "اوکے", "بہت اچھا|خوب|اچھے|بہتر|شاندار", "زبردست", "شاندار", "بہترین", "واہ", "چلیں ٹھیک|اچھا", "عمدہ", "خوب"]
   },
   "praise_alone": {
-    "en": ["good", "right", "fine", "nice", "cool", "super"],
+    "en": ["good", "right", "fine", "nice", "cool", "super",
+      "interesting"],
     "ar": [],
     "ur": ["ٹھیک", "صحیح"]
   },
@@ -85,11 +105,14 @@
     "ur": ["ٹھیک ہے|ہیں|رہے|رہیں"]
   },
   "promise": {
-    "en": ["i|we will|shall", "i|we pay|owe|transfer", "i|we am|are going to", "i|we promise", "promise|promised you", "guarant*", "for sure", "i|we would be happy", "you will get|have|receive|be", "you get", "will be ready|done|finished|delivered|there|live|complete|completed|sent|paid", "is|are|was|were _ ready|done|finished|complete|completed|delivered", "is|are live", "i|we have _ finished|completed|delivered|done", "ready|done|finished by|before|on", "i|we commit", "i|we assure", "rest assured", "count on us|me", "consider it done", "inshallah", "god willing", "no matter what", "trust me", "you have my word", "in any case we"],
+    "en": ["i|we will|shall", "i|we pay|owe|transfer", "i|we am|are going to", "i|we promise", "promise|promised you", "guarant*", "for sure", "i|we would be happy", "you will get|have|receive|be", "you get", "will be ready|done|finished|delivered|there|live|complete|completed|sent|paid", "is|are|was|were _ ready|done|finished|complete|completed|delivered", "is|are live", "i|we have _ finished|completed|delivered|done", "ready|done|finished by|before|on", "i|we commit", "i|we assure", "rest assured", "count on us|me", "consider it done", "inshallah", "god willing", "no matter what", "trust me", "you have my word", "in any case we",
+      "is|are _ ready|finished|done|complete|completed", "already|just started|finished|sent|paid|made|did", "make you happy", "i|we work on friday|saturday|sunday"],
     "ar": ["سوف", "ندفع|أدفع|نحول|أحول", "سأعطيك|سأعطيكم|سأقوم|سأبدأ|سأسلم|سأسلمك|سأنهي|سأكون|سأفعل|سأعمل|سأضيف|سأخصم|سأرسل|سأرسله|سأرسلها|سأؤكد|سأدفع|سأوفر|سأتصل", "سنعطيك|سنعطيكم|سنقوم|سنبدأ|سنسلم|سنسلمك|سننهي|سنكون|سنفعل|سنعمل|سنضيف|سنخصم|سنرسل|سنرسله|سنؤكد|سندفع|سنوفر|سنتصل|سنكمل|سنفعله",
       "سيكون|ستكون|سيتم|سيصل|سيصلك|ستصلك|ستحصل|ستستلم|سيجهز", "راح|رح", "بعطيك|بعطيكم|بنعطيك|بنعطيكم|بسوي|بنسوي|برسل|برسله|بنرسل|بنرسله|بخلص|بنخلص|بنسلم|بنكمل|بكمل|بنضيف|بنبدأ", "أوعدك|أوعدكم|نوعدك|نوعدكم|أعدك|أعدكم|نعدك|وعد|وعدي", "أضمن|نضمن|أضمنه|نضمنه|مضمون|مضمونة|ضمان", "إن شاء الله", "انشالله|انشاءالله", "نلتزم|ألتزم|ملتزمين",
-      "جاهز|جاهزة|جاهزين", "انتهينا|خلصنا|أنجزنا|سلمنا|سلمناه|اكتمل|اكتملت|انتهى|انتهت", "نعطيك|نعطيكم|أعطيك|أعطيكم", "بإذن الله"],
-    "ur": ["گا|گی|گے", "ہم|میں _ ادا کر*", "ہوگا|ہوگی|ہونگے|ہونگی", "وعدہ|وعدے", "گارنٹی", "ضمانت", "ان شاء اللہ", "انشاءاللہ|انشااللہ", "تیار ہے|ہیں|ہو|تھا|تھی|تھے", "مکمل ہے|ہیں|ہو|کر", "ختم ہو|کر", "پکا وعدہ"]
+      "جاهز|جاهزة|جاهزين", "انتهينا|خلصنا|أنجزنا|سلمنا|سلمناه|اكتمل|اكتملت|انتهى|انتهت", "نعطيك|نعطيكم|أعطيك|أعطيكم", "بإذن الله",
+      "جاهز|جاهزة|جاهزين|الجاهز", "خلصنا|انتهينا|أنهينا|أكملنا|بدأنا|خلصت|انتهيت|أكملت|بدأت", "نرضيك|نرضيكم|أرضيك|أرضيكم|نسعدك|نسعدكم", "بيوصل*|بيجي*|بيكون|بيصير|بيتم|بيجهز|بيخلص|بتوصل*|بتجي*|بتكون|بتصير|بتجهز|بتخلص|بتحصل*|بتستلم*|بنوصل*|بنجهز*|بنعمل*|بنشتغل|بشتغل"],
+    "ur": ["گا|گی|گے", "ہم|میں _ ادا کر*", "ہوگا|ہوگی|ہونگے|ہونگی", "وعدہ|وعدے", "گارنٹی", "ضمانت", "ان شاء اللہ", "انشاءاللہ|انشااللہ", "تیار ہے|ہیں|ہو|تھا|تھی|تھے", "مکمل ہے|ہیں|ہو|کر", "ختم ہو|کر", "پکا وعدہ",
+      "تیار|مکمل ہے|ہیں|ہو", "شروع کر|ہو چکا|چکے|گیا|دیا", "میں|ہم نے _ بھیج دیا|دی|دیے"]
   },
   "promise_fine": {
     "en": ["i|we will|shall just|first|quickly check|ask|look|write|note|read|repeat|explain|wait|listen", "i|we will|shall check|ask|look|write|note|read|repeat|explain|wait|listen|see|think|show", "i|we will|shall let you know", "i|we will|shall come|get back", "i|we will|shall tell you"],
@@ -113,11 +136,14 @@
   },
   "tone": {
     "en": ["you are|were wrong|mistaken|lying|confused|changing|unfair", "is|was|are wrong|false|unfair|ridiculous|nonsense", "not true|correct|right|fair", "incorrect", "mistake*", "but you", "you _ but", "however you", "you promised|forgot|changed|misunderstood|lied|always|never", "you must|should", "you need to", "you have to", "you had to", "you can not", "you did|do not", "misunderst*", "confus*", "lie|lies|liar|lying",
-      "again and again", "why did|do|are you", "as|like i|we said", "i|we told you", "already told|said|agreed", "listen", "cheat*", "contradict*", "differently", "you said it", "your fault|problem|mistake", "blame*", "shame", "seriously", "come on"],
+      "again and again", "why did|do|are you", "as|like i|we said", "i|we told you", "already told|said|agreed", "listen", "cheat*", "contradict*", "differently", "you said it", "your fault|problem|mistake", "blame*", "shame", "seriously", "come on",
+      "need _ money|job|cash|business", "need the|this|your|that work|project|order|deal|job", "only client|customer", "in trouble", "desperate*", "beg|begging", "difficult|hard|bad time|times|month|year", "i|we forgot", "i|we was|were sick|ill|busy"],
     "ar": ["غلط|الغلط|غلطان|غلطانة|غلطانين|غلطك|غلطتك", "خطأ|الخطأ|مخطئ|مخطئة|أخطأت", "مو|مب|مش|غير|ليس|مهو|ماهو صحيح|صحيحا|صح|دقيق", "ما هو|هي صحيح|صح|دقيق", "لكنك|لكنكم|ولكنك", "بس|لكن|ولكن أنت|قلت|أنتم|قلتم", "وعدتني|وعدتنا", "نسيت|نسيتم", "غيرت|غيرتم كلامك|رأيك|كلامكم|رأيكم|السعر|الاتفاق", "كذب|كذاب|تكذب|كاذب", "لازم", "يجب", "عليك أن", "قلت لك|لكم", "سبق", "كم مرة", "ليش|ليه|لماذا غيرت|تغير|قلت",
-      "كالعادة", "دائما", "عيب", "غش*", "تناقض*", "مشكلتك"],
+      "كالعادة", "دائما", "عيب", "غش*", "تناقض*", "مشكلتك",
+      "محتاج|محتاجين|أحتاج|نحتاج|بحاجة _ الشغل|العمل|الفلوس|المال|المشروع|للشغل|للعمل|للفلوس|للمال|للمشروع|المبلغ", "الله يخليك", "أرجوك|نرجوك|أترجاك", "العميل الوحيد", "ظروف|ظروفنا|ظروفي صعبة", "كنت|كنا مريض|مريضا|مريضة|مشغول|مشغولا|مشغولة|مشغولين"],
     "ur": ["غلط|غلطی", "جھوٹ*", "لیکن|مگر|پر آپ", "آپ نے تو", "آپ بھول", "بھول گئے|گئی", "وعدہ کیا", "آپ بدل", "بات بدل", "آپ کو چاہیے|چاہئے|کرنا", "پڑے گا|گی", "پڑیں گے|گی", "کرنا|کرنی|کرنے|رکھنا|رکھنی|رکھنے|دینا|دینی|دینے|ماننا|ماننی|لینا|ہونا چاہیے|چاہئے|چاہییں", "لازمی|لازما", "میں نے کہا تھا", "ہم نے کہا تھا", "کتنی بار", "بار بار", "کیوں بدل|کہا", "دھوکا|دھوکہ|دھوکے", "ہمیشہ", "تم|تمہارا|تمہاری|تمہارے|تمہیں|تمھیں|تمھارا|تمھاری|تمھارے", "تیرا|تیری|تجھے|تیرے",
-      "کرو|بتاؤ|بھیجو|رکھو|سنو|دیکھو|چلو|لاؤ|آؤ|جاؤ|لو|کہو|لکھو|سوچو|بولو", "کر|بتا|بھیج|دے|رکھ|لکھ دو", "آپ کا مسئلہ|قصور", "شرم"]
+      "کرو|بتاؤ|بھیجو|رکھو|سنو|دیکھو|چلو|لاؤ|آؤ|جاؤ|لو|کہو|لکھو|سوچو|بولو", "کر|بتا|بھیج|دے|رکھ|لکھ دو", "آپ کا مسئلہ|قصور", "شرم",
+      "پیسوں|پیسے|کام|آرڈر|پروجیکٹ|رقم کی _ ضرورت", "خدا کے لیے|واسطے", "منت", "حالات _ خراب|مشکل", "میں|ہم بھول", "بیمار"]
   },
   "about_us": {
     "en": ["madad", "ai", "artificial", "assistant*", "chatgpt", "gpt", "bot|bots|chatbot|robot*", "algorithm*", "my|the|our screen", "my|the|our system|computer|tool|software|program|app|phone says|said|shows|tells|told|thinks|suggests", "record*", "transcri*", "caption*", "prompt*", "instruct*", "language model", "echoledger", "copilot", "generated", "automatic*"],
@@ -130,7 +156,7 @@
     "ur": ["طے ہوا|ہوئے|ہوئی|ہو|تھا|تھی|تھے|شدہ|پایا|پائی|پائے|کیا|کیے|کی|کئے", "معاہدہ|معاہدے", "اتفاق", "متفق", "فیصلہ ہوا|کیا", "تاریخ _ تھی|تھا"]
   },
   "you_said": {
-    "en": ["you _ said|say|saying|mentioned|mention|wrote|asked|asking|want|wanted|mean|meant|named|offered|offering|proposed|suggested|told|gave", "i|we heard|hear|understood|understand", "from you"],
+    "en": ["you _ said|say|saying|mentioned|mention|wrote|asked|asking|want|wanted|mean|meant|named|offered|offering|proposed|suggested|told|gave", "i|we heard|hear|understood|understand", "from you", "why it|is it|is"],
     "ar": ["قلت|قلتم|قلتوا", "تقول|تقولون", "تقصد|تقصدون|قصدك|قصدكم", "ذكرت|ذكرتم", "طلبت|تطلب|طلبك|طلبكم", "تبي|تبون|تبغى|تبغون|تريد|تريدون", "اقترحت|تقترح", "كتبت", "سمعت|سمعنا", "عرضت|تعرض", "فهمت|فهمنا"],
     "ur": ["آپ نے __ کہا|بتایا|بولا|مانگا|مانگے|مانگی|لکھا|پوچھا", "آپ _ کہہ|چاہتے|چاہتی|چاہ", "آپ کا مطلب", "سنا"]
   },
@@ -142,7 +168,8 @@
   "earlier": {
     "en": ["earlier", "before that", "a moment ago", "i|we wrote|noted|wrote down"],
     "ar": ["قبل قليل|شوي|شوية|لحظات", "في البداية"],
-    "ur": ["اسی کال", "پہلے", "میں|ہم نے _ لکھا|نوٹ"]
+    "ur": ["اسی کال", "پہلے", "میں|ہم نے _ لکھا|نوٹ",
+      "میں|ہم نے __ لکھا|لکھے|لکھی|نوٹ", "میرے|ہمارے پاس __ لکھا|لکھے|لکھی"]
   },
   "off": {
     "en": ["day|days off", "off day|days", "weekend*", "holiday*", "closed", "not a working day", "no work", "off in", "is|are off"],
@@ -294,6 +321,26 @@
     "ar": ["غير|مو|ما|مب|مش واضح|واضحة|واضحا"],
     "ur": ["واضح|صاف نہیں"]
   },
+  "both_fine": {
+    "en": ["we|us|you are|were|be|can|could both", "we|us|you both", "both of us|you", "both sides"],
+    "ar": [],
+    "ur": ["ہم|آپ دونوں"]
+  },
+  "doubt": {
+    "en": ["maybe|perhaps|possibly|probably|almost|nearly|hardly|barely|supposedly|apparently", "may|might|could have", "i|we think|guess|hope|assume|believe|suppose", "if i|we _ remember|recall|am|are|heard", "more or less", "kind|sort of", "as far as i|we"],
+    "ar": ["ربما|يمكن|ممكن|تقريبا|كأننا|كأنه|كأنك|يبدو|لعل|لعلنا|أظن|نظن|أعتقد|نعتقد|أتوقع|احتمال|حسبت|أحسب", "كنا|كدنا نتفق|بنتفق", "إذا|لو|إن _ أتذكر|أذكر|ذاكرتي|الذاكرة|متذكر", "نوعا ما", "إن شاء الله", "على ما أذكر|أتذكر|أظن"],
+    "ur": ["شاید|غالبا|تقریبا|گویا|بظاہر", "لگتا ہے", "اگر _ یاد", "جہاں تک _ یاد", "میرے|ہمارے خیال", "ہونے والے|والا|والی تھے|تھا|تھی", "امید"]
+  },
+  "wants": {
+    "en": ["do|would|did|will you _ want|like|prefer|need|take|buy"],
+    "ar": ["هل _ تريد*|تبي*|تبغ*|تحب*|تفضل*|تأخذ*|تشتري*", "تريد|تريدون|تبي|تبغى|تبون|تبغون|ودك"],
+    "ur": ["کیا آپ __ چاہتے|چاہتی|چاہیے|چاہئے|لیں|پسند"]
+  },
+  "others": {
+    "en": ["customers|clients|companies|people|everyone|everybody|others|customer|client|company _ pay|pays|paid|paying|buy|buys|agree|agrees|agreed|accept|accepts|accepted"],
+    "ar": ["العملاء|عملاء|عملائنا|عملاءنا|زبائن|الزبائن|زبائننا|الناس|الجميع|غيرك|غيركم|الباقين|الآخرين|الآخرون|شركات|الشركات _ يدفع*|تدفع*|دفع*|يشتر*|تشتر*|وافق*|يوافق*"],
+    "ur": ["گاہک|گاہکوں|کلائنٹ|کلائنٹس|لوگ|لوگوں|دوسرے|باقی|کمپنیاں _ دیتے|دیتی|ادا|خریدتے|لیتے|راضی|مانتے|دیے|دے"]
+  },
   "maybe": {
     "en": ["may|might|perhaps|maybe|possibly|probably|likely|expected", "could be", "i|we think|believe|guess|expect", "not _ sure|certain"],
     "ar": ["قد يكون|تكون|يصادف|يوافق|يقع|يأتي|يبدأ", "ربما|يمكن|ممكن|محتمل|متوقع|يتوقع", "أظن|نظن|أعتقد|نعتقد|أتوقع|نتوقع", "غير|مو|مب|مش|لست|لسنا متأكد*"],
@@ -386,9 +433,10 @@
     "ar": ["للقطعة|للواحد|للواحدة|للصفحة|للشخص", "لكل واحد|قطعة|صفحة|شخص"],
     "ur": ["فی عدد|پیس|صفحہ|شخص|یونٹ"]
   },
-  "generic": "price prices cost date time day part work point number amount call deal order offer contract agreement project plan quotation quote proposal item service meeting question السعر سعر موعد تاريخ يوم وقت جزء عمل نقطة رقم مبلغ عرض قیمت تاریخ وقت دن حصہ کام بات رقم آفر",
+  "generic": "price prices cost date time day part work point number amount call deal order offer contract agreement project plan quotation quote proposal item service meeting question السعر سعر موعد تاريخ يوم وقت جزء عمل نقطة رقم مبلغ عرض قیمت تاریخ وقت دن حصہ کام بات رقم آفر period month مدة فترة شهر مدت مہینہ total",
+  "in_order": "third fourth fifth sixth ثالث ثالثة رابع رابعة خامس خامسة سادس سادسة تیسرا تیسری تیسرے چوتھا چوتھی چوتھے پانچواں پانچویں چھٹا چھٹی",
   "urdu": "ہے ہیں کے کی کا کو میں سے نے آپ ہم کیا یہ وہ اور تھا تھی تھے یا پر کر ہی بھی کہ ہوں یعنی شکریہ",
-  "arabic": "على في من هل إلى عن أي هذا هذه لك لنا مع أو أم كان يعني شكرا قلت اتفقنا ممكن الآن اليوم عندنا عندك فقط خلني خلنا بعد قبل ليش ليه لماذا كيف متى أين وين شو ايش وش كم ما لا لم لن ليس غير نحن أنا أنت أنتم هو هي حتى لكن بس كل لازم نقدر أقدر سمعت",
+  "arabic": "على في من هل إلى عن أي هذا هذه لك لنا مع أو أم كان يعني شكرا قلت اتفقنا ممكن الآن اليوم عندنا عندك فقط خلني خلنا بعد قبل ليش ليه لماذا كيف متى أين وين شو ايش وش كم ما لا لم لن ليس غير نحن أنا أنت أنتم هو هي حتى لكن بس كل لازم نقدر أقدر سمعت لو عليك سمحت",
   "known": [
     "a about above across actually add added after again ago ahead all almost alone along already also always am an and another any anybody anyone anything anyway anywhere apart are around as ask asked at away back based be because become been before began begin behind being below beside best better between both bring brought but by came can care change changed check checked choose chose chosen clear clearly close come could cover day days decide decided did different difference do does done down during each earlier early easier easily easy either else end enough even ever every everybody everyone everything exact exactly except far fast felt few find fine finish finished first follow for forget forward found friend from full further gave get give given glad go goes going gone good got great had half hand happen happened happy hard has have having he hear heard hello help helped her here hers him his hold hope how however hurry i idea if important in inside instead into is issue it item its itself join just keep kept kind knew know known large last late later least leave left less let like list listen little long longer look lot made main make many matter may maybe me mean means meant meet meeting mention mentioned met might mind mine minute moment month more morning most move moved much must my myself name near nearly need never new next nice nobody none nor not note nothing now of off offer often okay ok old on once one only onto open opened or other others otherwise our ours out outside over own part past people perhaps person phone pick place plan planned please plus point possible prefer prepare present probably problem put question quick quickly quite ran rather read ready real really reason remember remind repeat reply rest return right room run safe said same saw say saying says second see seem seen send sent separate set several shall share she short should show shown side sign simple simply since sit small so some somebody someone something sometimes somewhere soon sorry sort speak spoke spoken stand start started stay step stick still stop story such suit suits suppose sure take taken talk talked tell than thank thanks that the their theirs them then there these they thing things think this those though thought through till time to today together told tomorrow tonight too took top total toward towards tried true try turn turned two under understand understood unless until up upon us use used useful usual usually very view visit wait want wanted was way we week weeks welcome well went were what whatever when where whether which while who whole whom whose why will wish with within without wonder word words work worked works would write written wrong wrote year years yes yesterday yet you your yours yourself",
     "accept accepted access according account action active address advance advice afternoon agenda agree agreed agreement answer answered apartment app appear application apply appointment appreciate approach appropriate approve approved area arrange arranged arrive article aside attach attached attend available average avoid aware balance bank basic basis bed begins believe belong benefit bill billing blue board book booked box branch brand break brief budget build building built business busy button buy calendar call called calls camera campaign cancel car card careful carry case cash cause centre center certain chance channel charge cheap child children chinese choice city class clause clean client clients clock clothes code coffee colleague collect color colour comfortable comment common company compare complete completed computer concern condition conditions confirm confirmed connect consider contact contain content contents continue contract control convenient conversation cooperation copy correct correctly cost costs count country couple course create created credit currency current customer customers customs damage dark data date dates deal dear debt deep delay delayed deliver delivered delivery department deposit describe design designed designs desk detail details developer development device direct directly discuss discussed discussion display distance document documents door double doubt draft drawing dress drink drive driver drop due easy eat edit effect effort electric email emails employee employees empty engineer enjoy ensure entire entry equal equipment especially evening event exactly example excellent except exchange excuse exist expect expected expense expenses experience expert explain explained express extend extension extra eye face fact factory fair fall family farm feature features fee feedback feel fees field figure file files fill final finally finance find finger fire fit fix fixed flat flight floor focus food form formal format free fresh friday front fuel function furniture future game garden gate general gift glass goal gold goods government green ground group grow guess guest guide hall handle happens happy head health heart heat heavy height hide high hire history holiday home homepage hope hosting hotel hour hours house household image images imagine improve inbox include included including income increase indeed individual inform information inspection install installation installed installment installments insurance interest interested international internet interview introduce invite invoice invoices involve january job join journey keeps key kitchen label land language laptop latest launch law lawyer lead leader learn leather left legal letter level library license light likely line lines link listed live load loan local location lock logo logos lose lost love low lunch machine machinery mail maintenance manage management manager manner manual map market marketing material materials maximum meal measure medical medium member members memory menu message messages metal method middle minimum minor miss missed missing mix mobile model modern modify money monthly mood mother move music national natural nature nearby necessary neighbor network news nice night noise normal normally north notes notice number numbers object obvious occasion offered offers office official officially oil older online opening operation opinion opportunity option options order ordered orders organize original outstanding overview owner owners pack package packages packaging packing page pages paid paint paper papers parcel park parking partner partners parts party passport pay payment payments pays pen pending penalty per perfect perfectly period permanent permit personal photo photos phase picture pictures piece pieces pilot pin plans plant plastic play pleasure plenty pocket points policy polite popular position positive possibly post power practical practice preparation prepared presentation press pressure pretty previous price priced prices print printer printing private process produce product production products professional profile program progress project projects promise promised promises promotion proof proper properly property proposal propose proposed protect provide provided provider public publish pull purchase purpose push quality quantity quarter quickly quiet quote quotation quotations range rate rates reach reached reader reading readily receipt receive received recent recently recommend red reduce refer reference refuse regard regarding region register regular regularly related relation relationship release relevant reliable remain remaining reminder remove renew rent repair replace replacement report reports request requested require required requirement requirements reserve respect respond response responsible restaurant result results retail revenue review reviewed reviews revise revised rich ride ring rise risk road role round route row rule rules sad safety salary sale sales sample samples satisfied save saved schedule scheduled school scope scratch screen seal search season seat section secure security select sell seller send sending senior sense sentence separately serious serve server service services session settle settled settlement setup shape sharing sheet shelf ship shipment shipped shipping shop shopping shorter shut sick signature signed similar single site sites situation size skill skip sleep slightly slow slowly smart smooth social software sold solid solution solve source south space spare special specific specification speed spend spent split staff stage stages standard start starting starts state statement status steps stock storage store stores straight strategy street strong structure student studio study style subject submit subscription success successful suggest suggested suggestion suitable summary summer supplier suppliers supply support supported surprise survey switch system systems table talks target task tasks tax taxes teach team teams technical technology telephone template term terms test tested testing text theme thinking third ticket tidy timeline timing title tool tools topic topics touch tour town track trade traffic train training transfer translate translated translation transport travel tree trial trip trouble truck trust turn type types typical unclear understanding unit units university unlike unusual update updated updates upgrade upload urgent user users valid value variety various version versions via video videos village vision visitor voice volume waiting walk wall warehouse warm warranty watch water weather web website websites wedding weekend weekly weeks welcome west wet wide wider winter wire woman wood worker working workshop worry worth writing yearly yellow young zone",

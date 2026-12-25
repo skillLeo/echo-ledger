@@ -126,7 +126,7 @@ final readonly class Corrected
         }
         $named = [];
         foreach ($places as [$from, $to, $topic]) {
-            $isPart = array_any($places, static fn (array $longer): bool => $longer[0] <= $from && $longer[1] >= $to && $longer[1] - $longer[0] > $to - $from);
+            $isPart = array_any($places, static fn (array $longer): bool => $longer[0] <= $from && $longer[1] >= $to && $to - $from < $longer[1] - $longer[0]);
             if (! $isPart && ! array_any($named, static fn (NamedTopic $one): bool => $one->hasAny($topic->all()))) {
                 $named[] = $topic;
             }

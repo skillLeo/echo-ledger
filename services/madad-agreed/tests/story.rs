@@ -101,7 +101,7 @@ fn play(rows: &str, said: &Value) {
     let mut take = |out: Vec<Out>| {
         for one in out {
             match one {
-                Out::Changed(deal) => ours.push(deal.item),
+                Out::Changed(changed) => ours.push(changed.deal.item),
                 Out::Card(card) => cards.push(card.item),
                 Out::Gone(_) => panic!("a green card left"),
                 Out::ReadBack { points, left_out } => {

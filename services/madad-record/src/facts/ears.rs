@@ -1,22 +1,28 @@
-//! Everything this crate asks the shared comparison (`madad_core::key_facts`, `names`, `settle`), and nothing else does: when
-//! the comparison moves or grows, only this file changes.
+//! Everything this crate asks the shared comparison (`madad_core::compare` and `settle`), and nothing else does: when the
+//! comparison moves or grows, only this file changes.
 
+use madad_core::compare::{Doubt, limit_without_its_not, sounds_like_another, translation};
 use madad_core::difflib::SequenceMatcher;
-use madad_core::key_facts::{self, Doubt, Fact as Core};
+use madad_core::key_facts::{self, Fact as Core};
 use madad_core::names::NameList;
-use madad_core::settle::{self, NOT_SURE};
-use madad_core::text::tokens;
+use madad_core::settle::{self, NOT_SURE, State};
+use madad_core::value::num_str;
 
 use super::text::{Text, has_lists};
-use super::words::lists;
 use crate::input::HeardWord;
 
-pub(super) use madad_core::key_facts::same;
+pub(super) use madad_core::compare::same;
 
-/// What stands on one side of a difference: its kind and its place in characters.
+/// The same kind and the same unit: "riyal" and SAR are one, "riyal" and "dollar" are two, and so are "9,000" and "9,000 riyals".
+pub(super) fn one_kind(a: &Core, b: &Core) -> bool {
+    let bare = |f: &Core| Core::new(&f.kind, 1.0, f.unit.as_deref());
+    a.kind == b.kind && (a.unit == b.unit || (a.unit.is_some() && b.unit.is_some() && same(&bare(a), &bare(b))))
+}
+
+/// What stands on one side of a difference, and its place in characters.
 #[derive(Clone)]
 pub(super) struct Said {
-    pub kind: String,
+    pub core: Core,
     pub at: (usize, usize),
 }
 
@@ -27,9 +33,9 @@ pub(super) struct Differs {
     pub second: Option<Said>,
 }
 
-fn said(fact: &Core) -> Option<Said> {
-    let at = (usize::try_from(fact.start).ok()?, usize::try_from(fact.end).ok()?);
-    (at.0 < at.1).then(|| Said { kind: fact.kind.clone(), at })
+fn said(core: &Core) -> Option<Said> {
+    let at = (usize::try_from(core.start).ok()?, usize::try_from(core.end).ok()?);
+    (at.0 < at.1).then(|| Said { core: core.clone(), at })
 }
 
 fn differs(doubt: &Doubt) -> Option<Differs> {
@@ -41,72 +47,109 @@ fn differs(doubt: &Doubt) -> Option<Differs> {
 pub(super) struct Heard {
     /// The words of ear 2 are good for the screen.
     pub show_second: bool,
-    /// Ear 1 or ear 2 wrote nothing that can be used (the wrong letters, no answer).
+    /// Ear 1 or ear 2 wrote in the wrong letters.
     pub first_lost: bool,
     pub second_lost: bool,
+    /// Ear 2 listened and heard no word: ear 1 may have invented the line.
+    pub nothing: bool,
     pub differs: Vec<Differs>,
     pub word: Option<Differs>,
-    /// Facts both ears heard, where ear 1 was not sure: kind and place in the text that is shown.
-    pub quiet: Vec<Said>,
+    /// Places in ear 1's words: one more listen is needed there, or none is.
+    pub quiet: Vec<(usize, usize)>,
+    pub clear: Vec<(usize, usize)>,
     pub same_words: bool,
 }
 
-pub(super) fn two_ears(ear1: &str, ear2: &str, lang: &str, words: &[HeardWord], names: &NameList) -> Heard {
-    let unsure = words.iter().filter_map(|w| Some((&w.text, w.conf.filter(|conf| *conf < NOT_SURE)?)));
-    let unsure: Vec<(String, f64)> = unsure.flat_map(|(word, conf)| tokens(word, lang).into_iter().map(move |t| (t.text, conf))).collect();
-    let settled = settle::settle(ear1, Some(ear2), lang, &unsure, None, Some(names));
+/// Whether ear 1 was sure of a word. `None`: its engine did not say.
+pub(super) fn sure(word: &HeardWord) -> Option<bool> {
+    word.conf.map(|c| c >= NOT_SURE)
+}
+
+fn not_sure(words: &[HeardWord]) -> Vec<(String, f64)> {
+    words.iter().filter(|w| sure(w) == Some(false)).filter_map(|w| Some((w.text.clone(), w.conf?))).collect()
+}
+
+fn places(settled: &settle::Settled, state: State) -> Vec<(usize, usize)> {
+    settled.facts.iter().filter(|f| f.state == state).filter_map(|f| f.in_ear1).collect()
+}
+
+/// `keep`: the line has settled without ear 2, so its words stay.
+pub(super) fn two_ears(one: &Text, two: &Text, words: &[HeardWord], names: &NameList, keep: bool) -> Heard {
+    let (ear1, ear2, lang) = (one.raw, two.raw, one.lang);
+    let settled = settle::settle(ear1, Some(ear2), lang, &not_sure(words), keep.then_some("ear1"), Some(names));
     let first_lost = key_facts::wrong_script(ear1, lang);
     Heard {
         show_second: settled.came_from == "ear2",
         first_lost,
-        second_lost: ear2.trim().is_empty() || key_facts::wrong_script(ear2, lang),
+        second_lost: key_facts::wrong_script(ear2, lang),
+        nothing: two.words.is_empty(),
         differs: settled.doubts.iter().filter_map(differs).collect(),
         word: settled.word.as_ref().and_then(differs),
-        quiet: settled.quiet.iter().filter_map(said).collect(),
-        same_words: !first_lost && settle::alike(ear1, ear2, lang) >= 1.0,
+        quiet: places(&settled, State::Held),
+        clear: places(&settled, State::Clear),
+        same_words: !first_lost && settled.alike >= 1.0,
     }
 }
 
-/// کل is yesterday and tomorrow; the verb of the line often tells which one.
+/// Where facts stand that need a second ear.
+pub(super) fn waits_alone(one: &Text, words: &[HeardWord]) -> Vec<(usize, usize)> {
+    places(&settle::settle(one.raw, None, one.lang, &not_sure(words), None, None), State::Held)
+}
+
+/// What both ears wrote and nobody says ("6-6,000 dollars", "this one fifty"): they have heard the words, and still nobody has
+/// heard this value.
+pub(super) fn nobody_says(one: &Core, two: &Core) -> bool {
+    one.odd || two.odd || (one.with_one.is_some() && two.with_one.is_some())
+}
+
+/// "At least 5,000" that the translation turns into "at most", or "not more than" into "more than": the place of these words in the
+/// line and in the translation. The second is a lost "not", and the crate that looks at those takes "not more than" for "at most".
+pub(super) fn turned_limits(line: &Text, other: &Text) -> Vec<((usize, usize), (usize, usize))> {
+    if !has_lists(line.lang) || !has_lists(other.lang) {
+        return Vec::new();
+    }
+    let doubts = translation(line.raw, other.raw, line.lang, other.lang);
+    let both = doubts.iter().filter(|d| d.kind == "word").filter_map(differs);
+    let turned = both.filter_map(|d| Some((d.first?.at, d.second?.at)));
+    let has_lost = doubts.iter().any(|d| d.kind == "not");
+    let lost = has_lost.then(|| limit_without_its_not(line.raw, other.raw, line.lang, other.lang)).flatten();
+    turned.chain(lost.and_then(|(one, two)| Some((said(&one)?.at, said(&two)?.at)))).collect()
+}
+
+/// کل is yesterday and tomorrow, and پرسوں is two days from today on either side. The verb of the line often tells which one.
 pub(super) fn decided(mut fact: Core, line: &str, lang: &str) -> Core {
-    if fact.kind == "day"
-        && !fact.two_meanings.is_empty()
-        && let Some(day) = key_facts::which_day(line, Some(lang))
-    {
+    let name = fact.value.as_str().filter(|_| fact.kind == "day").unwrap_or_default().to_string();
+    if !matches!(name.as_str(), "kal" | "parson") {
+        return fact;
+    }
+    let Some(day) = key_facts::which_day(line, Some(lang)) else { return fact };
+    if name == "kal" {
         fact.value = day.into();
         fact.two_meanings.clear();
+    } else {
+        let others = if day == "tomorrow" { ["two days ago", "day before yesterday"] } else { ["in two days", "day after tomorrow"] };
+        fact.two_meanings.retain(|day| !others.contains(&day.as_str()));
     }
     fact
 }
 
-/// Whether somebody could mishear this number for another one. The shared list has the words that sound alike; a number is
-/// heard in parts: "nine hundred" and "five hundred", "one fifteen" and "one fifty".
-pub(super) fn number_sounds_alike(v: f64, lang: &str) -> bool {
-    let alike = |v: f64| v != 0.0 && key_facts::sounds_like_another(&Core::new("number", v, None), lang);
-    if !has_lists(lang) || alike(v) {
-        return true;
-    }
-    let whole = v.abs().trunc();
-    let mut rest = whole;
-    while rest >= 1.0 {
-        let group = rest % 1000.0;
-        rest = (rest / 1000.0).trunc();
-        let (hundreds, small) = ((group / 100.0).trunc(), group % 100.0);
-        if alike(group) || alike(hundreds) || alike(hundreds * 100.0) || alike(small) {
-            return true;
-        }
-        // Urdu has one word for each number up to 99; Arabic and English say the tens and the ones.
-        if small > 20.0 && !lang.starts_with("ur") && (alike(small % 10.0) || alike(small - small % 10.0)) {
-            return true;
-        }
-    }
-    // ten lakh and ten million are counted in their own groups
-    lang.starts_with("ur") && [100_000.0, 10_000_000.0].iter().any(|s| whole >= *s && alike((whole / s).trunc() % 100.0))
+/// Whether somebody could mishear this value for another one. Nobody knows it for a language without lists.
+pub(super) fn sounds_alike(fact: &Core, lang: &str) -> bool {
+    !has_lists(lang) || sounds_like_another(fact, lang) || behind_the_point(fact).into_iter().any(|v| sounds_like_another(&Core::new("number", v, None), lang))
 }
 
-/// Months and weekdays that sound alike (June and July, Tuesday and Thursday).
-pub(super) fn word_sounds_alike(kind: &str, value: &serde_json::Value) -> bool {
-    lists().alike.iter().any(|(k, sets)| k == kind && sets.iter().any(|set| set.contains(value)))
+/// The numbers that are said behind the point, where the shared rule does not look: the 5 of 3.5, the 1, the 5 and the 15 of 1.15,
+/// and of money also the 50 of 11.5. A part of an hour or a week is said as "and a half", which sounds like nothing else.
+fn behind_the_point(fact: &Core) -> Vec<f64> {
+    let all = fact.value.num().map(|v| num_str(v.abs())).unwrap_or_default();
+    let Some((_, part)) = all.split_once('.').filter(|_| fact.kind != "duration") else { return Vec::new() };
+    let digits: Vec<f64> = part.chars().filter_map(|c| c.to_digit(10)).map(f64::from).collect();
+    let two = match digits[..] {
+        [one] if fact.kind == "amount" => Some(one * 10.0),
+        [ten, one, ..] => Some(ten * 10.0 + one),
+        _ => None,
+    };
+    digits.into_iter().chain(two).collect()
 }
 
 /// Which words of two texts of the same sound belong together: runs of words, equal or not, that cover both texts.

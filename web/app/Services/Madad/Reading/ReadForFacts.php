@@ -104,8 +104,9 @@ final class ReadForFacts
      * One job of the queue: one part of one call, or one look at corrected words; then the next one of this file.
      *
      * @param  Going|null  $going
+     * @param  bool  $look  corrected words only: no call is read before its time because of them
      */
-    public function next(string $clientId, int $workspaceId, int $userId, ?array $going = null): void
+    public function next(string $clientId, int $workspaceId, int $userId, ?array $going = null, bool $look = false): void
     {
         $file = Client::acrossPeople()->whereKey($clientId)->where(['workspace_id' => $workspaceId, 'user_id' => $userId])->first();
         $person = User::query()->find($userId);
@@ -116,7 +117,7 @@ final class ReadForFacts
         $next = $going === null ? $door->nextToRead() : ['recording_id' => $going['taken']['links']['capture_session_id'], 'transcript_id' => $going['taken']['links']['transcript_id'], 'edited' => false];
         $session = $next === null ? null : $this->ofFile($file, $next['recording_id']);
         $transcript = $session?->finalTranscript()->first();
-        if ($next === null || $session === null || $transcript === null || $transcript->id !== $next['transcript_id'] || $transcript->status !== TranscriptStatus::Completed) {
+        if ($next === null || ($look && ! $next['edited']) || $session === null || $transcript === null || $transcript->id !== $next['transcript_id'] || $transcript->status !== TranscriptStatus::Completed) {
             return;
         }
         $isLater = false;
@@ -145,10 +146,11 @@ final class ReadForFacts
                 return;
             }
         }
-        if ($door->nextToRead() !== null) {
-            self::start($file);
+        $then = $door->nextToRead();
+        if ($then !== null) {
+            self::start($file, look: $then['edited']);
         } elseif ($isLater) {
-            self::start($file, self::BUSY_MINUTES * 60);
+            self::start($file, self::BUSY_MINUTES * 60, look: true);
         }
     }
 
@@ -269,7 +271,7 @@ final class ReadForFacts
         $isOn = $this->flags->active(InterfaceFlags::MD_PEOPLE, $person, (int) $file->workspace_id);
         // Also for somebody who does not have the page now: no deal stands on old words when they get it back.
         if ($edited && $door->wordsChanged($session->id, $transcript->id, CallReader::hash($transcript->segments ?? []))) {
-            $isOn ? self::start($file) : null;
+            $isOn ? self::start($file, look: true) : null;
 
             return;
         }
@@ -331,9 +333,9 @@ final class ReadForFacts
         return ProjectFacts::of($file->id, (int) $file->workspace_id, (int) $file->user_id);
     }
 
-    private static function start(Client $file, int $seconds = 0): void
+    private static function start(Client $file, int $seconds = 0, bool $look = false): void
     {
-        ReadForFactsJob::dispatch($file->id, (int) $file->workspace_id, (int) $file->user_id)->delay($seconds === 0 ? null : now()->addSeconds($seconds));
+        ReadForFactsJob::dispatch($file->id, (int) $file->workspace_id, (int) $file->user_id, null, $look)->delay($seconds === 0 ? null : now()->addSeconds($seconds));
     }
 
     /** Something can read, and somebody has the page: while nobody has, a transcript costs not one question more. */

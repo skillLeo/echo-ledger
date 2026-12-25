@@ -15,6 +15,7 @@ use App\Models\Workspace;
 use App\Services\Accounts\AccountEraser;
 use App\Services\Assist\RelayHealth;
 use App\Services\CredentialVault;
+use App\Services\LibraryOrganiser;
 use App\Services\Madad\CallKeys;
 use App\Services\Madad\CallTicket;
 use App\Services\SettingsRepository;
@@ -84,6 +85,43 @@ function checksCost(User $user, int $cents, array $attributes = []): void
         'use_case' => CallTicket::USE_CASE, 'provider' => 'azure_mai', 'duration_ms' => 0, 'channels' => 1, 'billed_ms' => 0, 'unit_price_usd' => 0,
         'cost_usd' => $cents / 100, 'billable' => true, 'occurred_at' => now(), ...$attributes]);
 }
+
+describe('a relay on the same computer', function (): void {
+    /** Asks for a ticket while the server runs as [$env] and its relay's address is [$address]. */
+    $asked = function (string $env, string $address): TestResponse {
+        app(CallKeys::class)->ready() || app(CallKeys::class)->rotate();
+        app(SettingsRepository::class)->set('relay.url', $address);
+        app()->detectEnvironment(fn (): string => $env);
+        try {
+            return test()->api(Fx::token(test()->device))->postJson('/api/madad/calls/'.runningCall(test()->device)->id.'/ticket');
+        } finally {
+            app()->detectEnvironment(fn (): string => 'testing');
+        }
+    };
+
+    it('stands in the ticket of a server that runs beside it', function (string $env) use ($asked): void {
+        expect($asked($env, 'ws://127.0.0.1:8090')->assertOk()->json('url'))->toBe('ws://127.0.0.1:8090/v1/call');
+    })->with(['local', 'testing']);
+
+    it('never stands in the ticket of any other server, even where it was set', function (string $env) use ($asked): void {
+        $answer = $asked($env, 'ws://127.0.0.1:8090');
+        expect($answer->status())->toBe(503)->and($answer->getContent())->not->toContain('127.0.0.1');
+    })->with(['production', 'staging', 'Local', '']);
+
+    it('is that number with a port and nothing else', function (string $address) use ($asked): void {
+        $answer = $asked('local', $address);
+        expect($answer->status())->toBe(503)->and($answer->getContent())->not->toContain('ws:');
+    })->with([
+        'ws://localhost:8090', 'ws://127.0.0.2:8090', 'ws://10.0.0.1:8090', 'ws://127.0.0.1', 'ws://127.0.0.1:0', 'ws://127.0.0.1:65536', 'ws://127.0.0.1:8090/elsewhere',
+        'ws://127.0.0.1:8090@10.0.0.1', "ws://127.0.0.1:8090\n", 'http://127.0.0.1:8090', '127.0.0.1:8090', 'ws://[::1]:8090',
+    ]);
+
+    it('leaves a server with a public relay as it was', function (string $env) use ($asked): void {
+        app(SettingsRepository::class)->set('relay.url', 'relay.example.com');
+        callTicketsSetUp();
+        expect($asked($env, 'relay.example.com')->assertOk()->json('url'))->toBe('wss://relay.example.com/v1/call');
+    })->with(['local', 'production']);
+});
 
 describe('what a ticket says', function (): void {
     it('names the person, the workspace, the call, the device and each right, and nothing a person could be known by', function (): void {
@@ -156,10 +194,35 @@ describe('what a ticket says', function (): void {
             ->and($file(['file_id' => $first->id]))->toBe(['file_id' => $first->id, 'file_v' => 1])
             ->and($file())->toBe(['file_id' => $first->id, 'file_v' => 1])
             ->and($file(['file_id' => $first->id]))->toBe(['file_id' => $first->id, 'file_v' => 1])
-            ->and($file(['file_id' => $second->id]))->toBe(['file_id' => $second->id, 'file_v' => 2])
-            ->and($file(['file_id' => null]))->toBe([])
-            ->and($file(['file_id' => $first->id]))->toBe(['file_id' => $first->id, 'file_v' => 4]);
+            ->and($file(['file_id' => $second->id, 'file_v' => 1]))->toBe(['file_id' => $second->id, 'file_v' => 2])
+            ->and($file(['file_id' => null, 'file_v' => 2]))->toBe([])
+            ->and($file(['file_id' => $first->id, 'file_v' => 3]))->toBe(['file_id' => $first->id, 'file_v' => 4]);
     });
+
+    it('leaves a move on the website alone when the app asks with what it knew before', function (bool $toInbox): void {
+        $call = runningCall($this->device);
+        [$first, $second, $third] = array_map(fn (string $name) => Fx::client($this->device->user, $name), ['First', 'Second', 'Third']);
+        $file = fn (array $asked): array => array_intersect_key(callClaims(askTicket($this->device, $call, $asked)->assertOk()->json('token')), ['file_id' => 1, 'file_v' => 1]);
+        $row = fn (): array => MadadCall::acrossPeople()->sole()->only(['client_id', 'file_version']);
+        $file(['file_id' => $first->id, 'file_v' => 0]);
+        $call->fresh()->update(['client_id' => $first->id]);
+        app(LibraryOrganiser::class)->update($call->fresh(), ['client_id' => $toInbox ? null : $second->id]);
+        $moved = ['client_id' => $toInbox ? null : $second->id, 'file_version' => 2];
+        expect($row())->toBe($moved);
+
+        // The app still has the first one: with its number, with none, and with one that never was.
+        $says = $toInbox ? [] : ['file_id' => $second->id, 'file_v' => 2];
+        foreach ([['file_v' => 1], [], ['file_v' => 3]] as $knew) {
+            expect($file(['file_id' => $first->id, ...$knew]))->toBe($says)->and($row())->toBe($moved);
+        }
+        expect($file(['file_id' => null, 'file_v' => 1]))->toBe($says)->and($row())->toBe($moved);
+
+        // Who has seen the move may pick again.
+        expect($file(['file_id' => $third->id, 'file_v' => 2]))->toBe(['file_id' => $third->id, 'file_v' => 3]);
+        foreach ([-1, '2', 1.5] as $wrong) {
+            askTicket($this->device, $call, ['file_id' => $first->id, 'file_v' => $wrong])->assertUnprocessable();
+        }
+    })->with(['to another project' => false, 'back to the Inbox' => true]);
 
     it('does not find a file of somebody else, and gives no ticket and changes no choice', function (): void {
         $call = runningCall($this->device);

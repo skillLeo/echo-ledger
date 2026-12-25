@@ -26,6 +26,7 @@ use App\Services\Deletions\DeletedKind;
 use App\Services\Deletions\DeletedStep;
 use App\Services\Deletions\DeletionLine;
 use App\Services\Madad\KeyFacts\Text;
+use App\Services\Madad\Pack\NameForms;
 use App\Services\SettingsRepository;
 use App\Services\Workspaces\CurrentWorkspace;
 use Carbon\CarbonInterface;
@@ -179,7 +180,7 @@ final class ProjectFacts
     public function topics(): array
     {
         return array_values($this->rows(ClientTopic::class)->with(['covers' => fn ($q) => $q->withoutGlobalScopes([WorkspaceScope::class, OwnerScope::class])])
-            ->orderBy('slug')->get()->map(fn (ClientTopic $topic): array => [
+            ->orderBy('slug')->get()->reject(static fn (ClientTopic $topic): bool => NameForms::isOne($topic->slug))->values()->map(fn (ClientTopic $topic): array => [
                 'id' => $topic->id,
                 'slug' => $topic->slug,
                 'kind' => $topic->kind,
@@ -191,6 +192,41 @@ final class ProjectFacts
                 'confirmed_at' => $topic->confirmed_at,
                 'asked_at' => $topic->asked_at,
             ])->all());
+    }
+
+    /**
+     * How names of this project are written in the other alphabets (NameForms). They are kept beside the topics and are none:
+     * nobody speaks of them, no fact is about them, and `topics` does not show them.
+     *
+     * @return array<string, array<string, string>> by their id: the name by language, what was typed first
+     */
+    public function nameForms(): array
+    {
+        return $this->rows(ClientTopic::class)->where('kind', 'person')->get(['slug', 'names'])->filter(static fn (ClientTopic $topic): bool => NameForms::isOne($topic->slug))
+            ->mapWithKeys(static fn (ClientTopic $topic): array => [$topic->slug => $topic->names])->all();
+    }
+
+    /**
+     * The projects that keep names in other alphabets, for the night that drops those of deleted names. Ids only.
+     *
+     * @return list<string>
+     */
+    public static function withNameForms(): array
+    {
+        return ClientTopic::query()->withoutGlobalScopes()->where('kind', 'person')->where('slug', 'like', 'name-%')->distinct()->orderBy('client_id')->pluck('client_id')->all();
+    }
+
+    /**
+     * Those of names this project no longer has go: a name that was deleted is not kept in other letters.
+     *
+     * @param  list<string>  $ids
+     */
+    public function dropNameForms(array $ids): void
+    {
+        $ids = array_values(array_filter($ids, NameForms::isOne(...)));
+        if ($ids !== []) {
+            $this->saving(fn () => $this->rows(ClientTopic::class)->whereIn('slug', $ids)->get()->each(static fn (ClientTopic $topic) => $topic->delete()));
+        }
     }
 
     /**
@@ -234,13 +270,19 @@ final class ProjectFacts
      * read that began later: a warning with the older value could be wrong. "Right" after that call makes it sure again
      * (confirm).
      *
+     * What is unread is asked before the facts: a call whose reading ends in between is unread here, or its facts are seen.
+     * And what waits before what stands: a yes that is confirmed in between is seen as one of the two.
+     *
+     * @param  array{unread: Unread|null, ...}|null  $reading  what reading() said a moment ago
      * @return array<string, FactRow> by topic id
      */
-    public function deal(): array
+    public function deal(?array $reading = null): array
     {
+        $unread = ($reading ?? $this->reading())['unread'];
         $open = $this->openFacts()->whereNotNull('topic_id');
+        $waiting = $open->clone()->waiting()->get();
 
-        return self::sure($open->clone()->standing()->get(), $open->waiting()->get(), $this->reading()['unread'])->map($this->factRow(...))->all();
+        return self::sure($open->standing()->get(), $waiting, $unread)->map($this->factRow(...))->all();
     }
 
     /**
@@ -272,6 +314,21 @@ final class ProjectFacts
     public function waiting(): array
     {
         return array_values($this->openFacts()->waiting()->get()->map($this->factRow(...))->all());
+    }
+
+    /**
+     * The promises that are "Not important" to the person, without their words: they are in no list, and an older one of the
+     * same side about the same topic is settled with them. Only while their proof opens: a call that is in another project
+     * now says nothing here.
+     *
+     * @return list<array{id: string, topic_id: ?string, said_by: ?string, happened_at: ?Carbon, start_ms: ?int}>
+     */
+    public function dismissedPromises(): array
+    {
+        return array_values($this->rows(ClientFact::class)->withOpenProof()->where(['kind' => 'promise', 'verdict' => 'not_important'])
+            ->get(['id', 'topic_id', 'said_by', 'happened_at', 'start_ms'])->map(fn (ClientFact $fact): array => [
+                'id' => $fact->id, 'topic_id' => $fact->topic_id, 'said_by' => $fact->said_by, 'happened_at' => $fact->happened_at, 'start_ms' => $fact->start_ms,
+            ])->all());
     }
 
     /**
@@ -815,38 +872,130 @@ final class ProjectFacts
     }
 
     /**
-     * Takes back all that one call agreed, in every version of it: up to the moment [$until], and in every file of its person
-     * that [$in] lets through, because another one may have been chosen since. Whose it is comes from the recording's own
-     * row, and which call an agreement is of from its lines: it names no recording that is filed elsewhere.
+     * Takes back all that one call agreed: up to the moment [$until], and in every file of its person that [$in] lets
+     * through, because another one may have been chosen since. Whose it is comes from the recording's own row, and which call
+     * a point is of from the lines of the agreement: it names no recording that is filed elsewhere.
      *
+     * @param  CaptureSession  $recording  its whole row, as it is filed now
      * @param  string|null  $until  as `at` stands in the lines
      * @param  (Closure(string): bool)|null  $in  asked with the id of a file; null: in all of them
-     * @return array{id: string, version: int}|null the last of what it had agreed, also when it was taken back before
+     * @param  string|null  $only  the id of version 1 of one agreement; null: of every one
+     * @return array{id: string, version: int}|null the last of what it had agreed itself, also when it was taken back before
      */
-    public static function takeBackOfCall(CaptureSession $recording, ?string $until = null, ?Closure $in = null): ?array
+    public static function takeBackOfCall(CaptureSession $recording, ?string $until = null, ?Closure $in = null, ?string $only = null): ?array
     {
+        $row = $recording->getAttributes();
+        if (! isset($row['id'], $row['workspace_id'], $row['user_id'], $row['created_at']) || ! array_key_exists('client_id', $row)) {
+            throw new LogicException('What a call agreed is taken back with the whole row of its recording.');
+        }
         [$workspaceId, $userId] = [(int) $recording->workspace_id, (int) $recording->user_id];
 
-        return DB::transaction(function () use ($recording, $until, $in, $workspaceId, $userId): ?array {
-            $files = ClientAgreement::query()->withoutGlobalScopes([WorkspaceScope::class, OwnerScope::class])->where(['workspace_id' => $workspaceId, 'user_id' => $userId])
-                ->where('created_at', '>=', $recording->created_at)->distinct()->orderBy('client_id')->pluck('client_id')->all();
-            $made = [];
-            foreach ($in === null ? $files : array_filter($files, $in) as $file) {
-                $door = new self($file, $workspaceId, $userId);
-                $made = [...$made, ...$door->saving(function () use ($door, $recording, $until): array {
-                    $here = array_values(array_filter($door->agreements(), static fn (array $agreement): bool => ($agreement['lines']['call'] ?? null) === $recording->id
-                        && ($until === null || $agreement['lines']['at'] <= $until)));
-                    foreach ($here as $agreement) {
-                        $door->takeBack($agreement['id']);
-                    }
-
-                    return $here;
-                })];
+        return DB::transaction(function () use ($recording, $until, $in, $only, $workspaceId, $userId): ?array {
+            foreach (['workspaces' => $workspaceId, 'users' => $userId] as $table => $id) {
+                DB::table($table)->where('id', $id)->sharedLock()->value('id');
             }
-            usort($made, static fn (array $one, array $other): int => $other['lines']['at'] <=> $one['lines']['at']);
+            $rows = ClientAgreement::query()->withoutGlobalScopes([WorkspaceScope::class, OwnerScope::class])->where(['workspace_id' => $workspaceId, 'user_id' => $userId])
+                ->where('created_at', '>=', $recording->created_at)->orderBy('client_id')->get(['client_id', 'capture_session_id'])
+                ->filter(static fn (ClientAgreement $agreement): bool => $in === null || $in($agreement->client_id));
+            // A next version names the call it is of: those are locked here, before the first file.
+            DB::table('capture_sessions')->whereIn('id', $rows->pluck('capture_session_id')->filter()->unique()->all())->orderBy('id')->sharedLock()->pluck('id');
+            $agreed = [];
+            foreach ($rows->pluck('client_id')->unique()->all() as $file) {
+                $door = new self($file, $workspaceId, $userId);
+                $agreed = [...$agreed, ...$door->saving(fn (): array => $door->takeOut($recording, $until, $only))];
+            }
+            usort($agreed, static fn (array $one, array $other): int => $other['lines']['at'] <=> $one['lines']['at']);
 
-            return $made === [] ? null : ['id' => $made[0]['id'], 'version' => $made[0]['version']];
+            return $agreed === [] ? null : ['id' => $agreed[0]['id'], 'version' => $agreed[0]['version']];
         }, self::ATTEMPTS);
+    }
+
+    /**
+     * A point goes wherever it stands: every version that holds one of this call is taken back, also the version of a later
+     * call that carried it on. What else that one says goes on.
+     *
+     * @return list<AgreementRow> what the call had agreed itself
+     */
+    private function takeOut(CaptureSession $call, ?string $until, ?string $only): array
+    {
+        $roots = [];
+        foreach ($this->agreements() as $version) {
+            $roots[$version['root_id'] ?? $version['id']][$version['version']] = $version;
+            // Filed under another one, the call opens from here no more.
+            if ($version['recording_id'] === $call->id && $call->client_id !== $this->projectId) {
+                $this->one(ClientAgreement::class, $version['id'], lock: true)->update(['capture_session_id' => null]);
+            }
+        }
+        $agreed = [];
+        foreach ($only === null ? $roots : array_intersect_key($roots, [$only => true]) as $root => $versions) {
+            ksort($versions);
+            $back = [];
+            $inTime = true; // a version that carries a point on has it from the call's own one before it
+            foreach ($versions as $number => $version) {
+                if (! array_any($version['lines']['points'] ?? [], static fn (array $point): bool => $point['call'] === $call->id)) {
+                    continue;
+                }
+                $isOwn = $version['lines']['call'] === $call->id;
+                $inTime = $isOwn ? $until === null || $version['lines']['at'] <= $until : $inTime;
+                if ($inTime) {
+                    $back[$number] = $version;
+                    $agreed = $isOwn ? [...$agreed, $version] : $agreed;
+                }
+            }
+            $goesOn = $this->goOnWithout($call, (string) $root, $versions, $back);
+            if ($goesOn !== null) {
+                // What was heard in the other calls is agreed as before.
+                $heard = $this->rows(ClientFact::class)->whereIn('agreement_id', array_column($back, 'id'))->where('status', 'agreed')
+                    ->where(fn (Builder $q) => $q->whereNull('capture_session_id')->orWhere('capture_session_id', '!=', $call->id));
+                foreach ($heard->lockForUpdate()->get() as $fact) {
+                    $fact->update(['agreement_id' => $goesOn]);
+                }
+            }
+            foreach ($back as $version) {
+                $this->takeBack($version['id']);
+            }
+        }
+
+        return $agreed;
+    }
+
+    /**
+     * What stands of an agreement when the versions [$back] go. Is it all in an older version that still stands, then that
+     * one; else a next version: the frozen text of the newest one without the points of this call. Both sides said yes to
+     * the rest in its own call, so it is agreed. It is sent to nobody by itself, and says in its lines which call is out.
+     *
+     * @param  array<int, AgreementRow>  $versions  all of one agreement by number, the oldest first
+     * @param  array<int, AgreementRow>  $back
+     * @return string|null its id; null when nothing is left, or when the newest one does not go
+     */
+    private function goOnWithout(CaptureSession $call, string $root, array $versions, array $back): ?string
+    {
+        $open = array_filter($versions, static fn (array $version): bool => $version['withdrawn_at'] === null);
+        $newest = array_key_last($open);
+        if ($newest === null || ! isset($back[$newest])) {
+            return null;
+        }
+        $last = $open[$newest];
+        $left = array_filter($last['lines']['points'] ?? [], static fn (array $point): bool => $point['call'] !== $call->id);
+        if ($left === []) {
+            return null;
+        }
+        $older = array_diff_key($open, $back);
+        $stands = $older === [] ? null : $older[array_key_last($older)];
+        $says = static fn (array $point): array => [$point['topic'], $point['value'], $point['words']];
+        $said = array_map($says, $stands['lines']['points'] ?? []);
+        if ($stands !== null && array_all($left, static fn (array $point): bool => in_array($says($point), $said, true))) {
+            return $stands['id'];
+        }
+        $rest = static fn (array $points): array => array_values(array_intersect_key($points, $left)); // all three lists have one order
+        $highest = max(1, (int) $this->rows(ClientAgreement::class)->where('root_id', $root)->max('version'));
+        $isHere = $last['recording_id'] !== null && DB::table('capture_sessions')->where(['id' => $last['recording_id'], 'client_id' => $this->projectId])->exists();
+
+        return $this->addAgreement(array_map(static fn (array $page): array => [...$page, 'points' => $rest($page['points'])], $last['shown']), $rest($last['points']), [
+            'version' => $highest + 1, 'root_id' => $root, 'previous_id' => $last['id'], 'capture_session_id' => $isHere ? $last['recording_id'] : null,
+            'status' => 'agreed', 'agreed_at' => $last['agreed_at'],
+            'lines' => [...$last['lines'] ?? [], 'points' => $rest($last['lines']['points'] ?? []), 'without' => [...$last['lines']['without'] ?? [], $call->id]],
+        ]);
     }
 
     /**
@@ -953,10 +1102,10 @@ final class ProjectFacts
         $row = $waits()->where(['state' => 'waiting', 'reason' => 'edited'])->where(fn (Builder $q) => $q->where('tries', 0)->orWhere('updated_at', '<=', now()->subMinutes($retry)))
             ->orderBy('happened_at')->orderBy('id')->first()
             ?? $waits()->where(fn (Builder $q) => $q
-            ->where(fn (Builder $new) => $new->where('state', 'waiting')->where(fn (Builder $why) => $why->whereNull('reason')->orWhere('reason', 'who')))
-            ->orWhere(fn (Builder $late) => $late->where('state', 'waiting')->whereNotIn('reason', $now)->where('updated_at', '<=', now()->subMinutes($retry)))
-            ->orWhere(fn (Builder $gone) => $gone->where('state', 'reading')->where('updated_at', '<=', now()->subMinutes($lost))))
-            ->orderBy('happened_at')->orderBy('id')->first()
+                ->where(fn (Builder $new) => $new->where('state', 'waiting')->where(fn (Builder $why) => $why->whereNull('reason')->orWhere('reason', 'who')))
+                ->orWhere(fn (Builder $late) => $late->where('state', 'waiting')->whereNotIn('reason', $now)->where('updated_at', '<=', now()->subMinutes($retry)))
+                ->orWhere(fn (Builder $gone) => $gone->where('state', 'reading')->where('updated_at', '<=', now()->subMinutes($lost))))
+                ->orderBy('happened_at')->orderBy('id')->first()
             ?? $waits()->where(['state' => 'waiting', 'reason' => 'asked'])->orderByDesc('happened_at')->orderByDesc('id')->first();
 
         return $row === null ? null : ['recording_id' => (string) $row->capture_session_id, 'transcript_id' => (string) $row->transcript_id, 'edited' => $row->reason === 'edited'];
@@ -988,7 +1137,7 @@ final class ProjectFacts
             ->whereNull('capture_sessions.deleted_at')->where(fn (Builder $q) => $q
             ->whereNull('capture_sessions.client_id')->orWhereColumn('capture_sessions.client_id', '!=', 'client_fact_sources.client_id')
             ->orWhere('transcripts.kind', '!=', TranscriptKind::Final->value)
-            ->orWhere(fn (Builder $later) => $later->where('client_fact_sources.state', 'read')->whereColumn('transcripts.updated_at', '>', 'client_fact_sources.updated_at')))
+            ->orWhere(fn (Builder $later) => $later->where('client_fact_sources.state', 'read')->whereColumn('transcripts.updated_at', '>=', 'client_fact_sources.updated_at')))
             ->orderByDesc('client_fact_sources.updated_at')->limit($most)->toBase()->get(['client_fact_sources.capture_session_id as recording', 'client_fact_sources.client_id as file'])
             ->map(static fn (object $row): array => ['recording' => (string) $row->recording, 'client' => (string) $row->file])->all());
     }
@@ -1290,7 +1439,8 @@ final class ProjectFacts
     /**
      * A call went to another file, or to none. All this file knew from it goes, also what the person answered, because it was
      * about somebody else; and so do the topics that nothing but this call had named. A deal it had taken the place of stands
-     * again.
+     * again, unless a later one from elsewhere stands by now, or the person fixed it by hand. A call that is deleted is
+     * another matter: its words were said, so what it had replaced stays replaced.
      *
      * @return bool it was read here, or waited to be
      */
@@ -1302,10 +1452,8 @@ final class ProjectFacts
             }
             $facts = $this->rows(ClientFact::class)->where('capture_session_id', $recordingId);
             $topics = $facts->clone()->whereNotNull('topic_id')->distinct()->pluck('topic_id')->all();
-            $behind = $this->rows(ClientFact::class)->whereIn('replaced_by', $facts->clone()->pluck('id')->all())
-                ->where(fn (Builder $q) => $q->whereNull('capture_session_id')->orWhere('capture_session_id', '!=', $recordingId))->newestFirst()->lockForUpdate()->get();
+            $this->standAgain($facts->clone()->lockForUpdate()->get(['id', 'replaced_at', 'replaced_by'])->keyBy('id')->all(), $recordingId);
             $facts->delete();
-            $this->standAgain($behind);
             $this->dropUnnamed(array_values($topics));
 
             $isKnown = $this->knows($recordingId);
@@ -1316,32 +1464,34 @@ final class ProjectFacts
     }
 
     /**
-     * What stood behind the deal of a call that went: the newest of a topic stands again, as if that call had never been
-     * here, unless another deal stands by now. The others stay behind it.
+     * Before the facts of a moved call go: what had only them in front of it stands or waits again, as if that call had
+     * never been here. Where a later fact from elsewhere had taken their place, that one is in front of it now.
      *
-     * @param  Collection<int, ClientFact>  $behind  newest first
+     * @param  array<string, ClientFact>  $going  all facts of the call, by id
      */
-    private function standAgain(Collection $behind): void
+    private function standAgain(array $going, string $recordingId): void
     {
-        foreach ($behind->groupBy('topic_id') as $topicId => $facts) {
-            $stands = $this->rows(ClientFact::class)->closed()->where('topic_id', $topicId)->whereNull('replaced_at')->lockForUpdate()->first();
-            foreach ($facts as $fact) {
-                // One that was only accepted waits for the person once more.
-                $isDeal = in_array($fact->status, ClientFact::DEAL_STATUSES, true);
-                $fact->update($isDeal && $stands !== null ? ['replaced_by' => $stands->id] : ['replaced_at' => null, 'replaced_by' => null]);
-                $stands ??= $isDeal ? $fact : null;
+        $behind = $this->rows(ClientFact::class)->whereIn('replaced_by', array_keys($going))
+            ->where(fn (Builder $q) => $q->whereNull('capture_session_id')->orWhere('capture_session_id', '!=', $recordingId))->lockForUpdate()->get();
+        foreach ($behind as $fact) {
+            $front = $going[(string) $fact->replaced_by];
+            while (isset($going[(string) $front->replaced_by])) {
+                $front = $going[(string) $front->replaced_by];
             }
+            $fact->update($front->replaced_at === null ? ['replaced_at' => null, 'replaced_by' => null] : ['replaced_by' => $front->replaced_by]);
         }
     }
 
     /**
-     * Names that nothing carries any more, and that nobody but a reading made.
+     * Names that nothing carries any more, and that nobody but a reading made. How a name is written in the other alphabets
+     * is no such one: it never has facts, and goes with its name (dropNameForms).
      *
      * @param  list<string>|null  $topics  only of these; null: of all in the file
      */
     private function dropUnnamed(?array $topics = null): void
     {
         $this->rows(ClientTopic::class)->when($topics !== null, fn (Builder $q) => $q->whereKey($topics))->where('made_by', 'ai')->whereNull('confirmed_at')
+            ->whereNotIn('slug', array_keys($this->nameForms()))
             ->whereNotIn('id', $this->rows(ClientFact::class)->whereNotNull('topic_id')->select('topic_id'))
             ->whereNotIn('id', $this->rows(ClientRule::class)->whereNotNull('topic_id')->select('topic_id'))->delete();
     }
@@ -1456,7 +1606,13 @@ final class ProjectFacts
     {
         return $this->saving(function () use ($taken, $state, $counts, $first): bool {
             $row = $this->rows(ClientFactSource::class)->whereKey($taken['id'])->where(['state' => 'reading', 'tries' => $taken['try'], 'text_hash' => $taken['text_hash']])->lockForUpdate()->first();
-            if ($row === null || ! $this->isThere($row)) {
+            if ($row === null) {
+                return false;
+            }
+            if (! $this->isThere($row)) {
+                // It went to Trash with its question on the way: nobody was killed, and it is read when it comes back.
+                $row->fill(['state' => 'waiting', 'reason' => null, 'tries' => 0])->touch();
+
                 return false;
             }
             if ($first ? in_array($state, ['reading', 'read'], true) : in_array($state, ['failed', 'skipped'], true)) {
@@ -1564,9 +1720,12 @@ final class ProjectFacts
         $there = $this->there($everyFile);
         $rules = $this->rows(ClientRule::class, $everyFile)->toBase()->groupBy('client_id')->selectRaw('client_id, count(*) as rules')->pluck('rules', 'client_id');
         $today = now($this->zone())->toDateString();
-        $known = $this->rows(ClientFact::class, $everyFile)->important()->whereNull('replaced_at')->withOpenProof()->newestFirst()
+        $known = $this->rows(ClientFact::class, $everyFile)->withOpenProof()->newestFirst()
+            // What stands, and the promises that are "Not important": they are counted nowhere, and settle older ones.
+            ->where(fn (Builder $q) => $q->where(fn (Builder $stands) => $stands->important()->whereNull('replaced_at'))
+                ->orWhere(fn (Builder $dismissed) => $dismissed->where(['kind' => 'promise', 'verdict' => 'not_important'])))
             ->get(['id', 'client_id', 'topic_id', 'kind', 'value', 'status', 'outcome', 'said_by', 'source_type', 'capture_session_id', 'transcript_id', 'start_ms', 'end_ms', 'happened_at', 'confirmed_at', 'verdict'])
-            ->groupBy('client_id')->map(fn (Collection $stands, string $file): array => self::points($stands, $there[$file]['unread'] ?? null, $today));
+            ->groupBy('client_id')->map(fn (Collection $facts, string $file): array => self::points($facts, $there[$file]['unread'] ?? null, $today));
         $topics = $this->rows(ClientTopic::class, $everyFile)
             ->whereKey($known->flatMap(fn (array $of): array => [...$of['deals'], ...array_column($of['open'], 'fact')])->pluck('topic_id')->filter()->unique()->values()->all())
             ->get(['id', 'slug', 'kind', 'names'])->keyBy('id');
@@ -1590,17 +1749,18 @@ final class ProjectFacts
      * What stands in one file, counted as the page of this file shows it (Pack\Known): worked out from everything that
      * stands, and only what has a proof to show is told.
      *
-     * @param  Collection<int, ClientFact>  $stands  newest said first
+     * @param  Collection<int, ClientFact>  $facts  what stands and the promises that are "Not important", newest said first
      * @param  Unread|null  $unread
      * @return array{knows: int, agreed: int, still_open: int, deals: list<ClientFact>, open: list<array{what: 'promise'|'yes_waits'|'offer', fact: ClientFact, yes_by?: string|null, due?: string|null, late?: bool, said?: non-empty-list<ClientFact>}>}
      */
-    private static function points(Collection $stands, ?array $unread, string $today): array
+    private static function points(Collection $facts, ?array $unread, string $today): array
     {
+        [$dismissed, $stands] = $facts->partition(fn (ClientFact $fact): bool => $fact->verdict === 'not_important');
         $closed = $stands->filter(fn (ClientFact $fact): bool => $fact->topic_id !== null && in_array($fact->status, ClientFact::DEAL_STATUSES, true));
         $waiting = $stands->filter(fn (ClientFact $fact): bool => $fact->topic_id !== null && $fact->status === 'accepted' && $fact->verdict === null);
         $deals = self::sure($closed, $waiting, $unread)->filter(FactProof::isWhole(...))->sortByDesc('happened_at');
         $shown = array_values($stands->filter(FactProof::isWhole(...))->all());
-        $open = (new OpenPoints($shown))->all($today);
+        $open = (new OpenPoints($shown, array_values($dismissed->all())))->all($today);
 
         return ['knows' => count(array_unique(array_filter(array_map(fn (ClientFact $fact): ?string => $fact->topic_id, $shown)))), 'agreed' => $deals->count(), 'still_open' => count($open),
             'deals' => array_values($deals->take(self::LAST_AGREED)->all()), 'open' => array_slice($open, 0, self::TO_SETTLE)];

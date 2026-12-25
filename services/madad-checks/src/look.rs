@@ -183,6 +183,12 @@ macro_rules! one_of {
                     _ => None,
                 }
             }
+
+            /// Only what a line does is given out.
+            #[allow(dead_code)]
+            pub fn word(self) -> &'static str {
+                match self { $($name::$variant => $word),+ }
+            }
         }
     };
 }

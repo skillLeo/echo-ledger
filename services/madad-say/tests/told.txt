@@ -15,6 +15,9 @@ other|en|Can we keep it?
 @ we cannot travel in march
 value|en|We can't travel in March.
 tells|en|We can't travel in spring.
+
+@ we cannot travel in summer
+tells|en|We can't travel in summer.
 tells|en|We can’t travel with you.
 other|en|We can travel with you.
 

@@ -20,10 +20,10 @@ function dayWords(date: Date, lang: PeopleLang, { weekday, month = "short", year
   return [weekday && of("weekday"), of("day"), name, year && of("year")].filter(Boolean).join(" ");
 }
 
+/** The app's own 12- or 24-hour choice, with Arabic's ص and م. It never breaks in two. */
 export function timeOf(date: Date, lang: PeopleLang): string {
-  if (lang !== "ar") return clockTime(date, lang);
-  // The app's own 12- or 24-hour choice, with Arabic's ص and م.
-  return clockTime(date, "en").replace(/\s?AM$/, " ص").replace(/\s?PM$/, " م");
+  const time = lang === "ar" ? clockTime(date, "en").replace(/\s?AM$/, " ص").replace(/\s?PM$/, " م") : clockTime(date, lang);
+  return time.replace(/\s/g, "\u00a0");
 }
 
 /**

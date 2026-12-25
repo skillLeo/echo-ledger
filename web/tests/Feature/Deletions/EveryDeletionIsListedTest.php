@@ -26,6 +26,7 @@ use App\Models\DevicePairingCode;
 use App\Models\DeviceReport;
 use App\Models\DeviceSignInCode;
 use App\Models\EmailCode;
+use App\Models\EngineRun;
 use App\Models\FreemiusLicense;
 use App\Models\InterfaceFlag;
 use App\Models\KnownBrowser;
@@ -98,6 +99,7 @@ function modelsWithoutAKind(): array
         ClientAgreementAnswer::class => $sameContent.' (what a client answered through a link)',
         ClientBrief::class => $sameContent,
         ClientFactSource::class => $sameContent.' (that a call or a file was read for facts)',
+        EngineRun::class => $sameContent.' (a run of “Compare engines”, beside its recording)',
         Recording::class => $sameContent.' (its audio alone is the kind `audio`)',
         Transcript::class => $sameContent.' (a second version holds the same words again)',
         TranscriptLineRecords::class => $sameContent.' (the last record of each line of a call)',
@@ -252,6 +254,7 @@ it('writes a line where something ends by a query or a quiet save, which tell no
         'Services/Deletions/DeletedKinds.php: message_removed_at' => [$again, $again],
         'Services/Deletions/DeletedKinds.php: removed_at' => [$again, $again],
         'Services/Madad/AgreementLinks.php: withdrawn_at' => [$told],
+        'Services/Madad/ProjectFacts.php: withdrawn_at' => [$told],
         'Services/RetentionPolicy.php: audio_deleted_at' => ['moveGuarded() writes the line'],
         'Services/RetentionPolicy.php: deleted_at' => ['moveGuarded() tells the model\'s events itself'],
         'Services/ShareLinks.php: revoked_at' => [$told],

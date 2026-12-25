@@ -16,7 +16,7 @@ import type { CallView } from "../store/lineStore";
 import { word, type WindowLang } from "../words";
 import { Answers, MissedButton, NotImportant, ProofButton, SayButtons, useMissed, type StripActions } from "./actions";
 import { DealTiles, TILES } from "./DealTiles";
-import { answersOf, cardFor, inDigits, isOver, placesFor, sayFor, toldOf, type Card } from "./shown";
+import { answersOf, cardFor, inDigits, isOver, placesFor, sayFor, toldOf, usedUp, usedUpWords, type Card } from "./shown";
 
 /** So long an opened place waits for what comes after the card or the sentence that left. */
 const REPLACED_MS = 400;
@@ -61,9 +61,20 @@ function fit(box: HTMLElement) {
   }
 }
 
+/** When it goes while the keyboard is on something in it, the keyboard stays at the place it stood in. */
+function useStays<Box extends HTMLElement>(placeOf: (box: Box) => HTMLElement | null | undefined) {
+  const box = useRef<Box>(null);
+  useLayoutEffect(() => {
+    const own = box.current!;
+    const place = placeOf(own);
+    return () => { if (own.contains(document.activeElement)) place?.focus(); };
+  }, []);
+  return box;
+}
+
 /** A card or a sentence as it comes. When it goes while the keyboard is on one of its buttons, the keyboard stays at its place. */
 function Coming({ children }: { children: ReactNode }) {
-  const box = useRef<HTMLDivElement>(null);
+  const box = useStays<HTMLDivElement>((own) => own.parentElement);
   useLayoutEffect(() => { fit(box.current!); });
   useEffect(() => {
     const own = box.current!;
@@ -73,11 +84,6 @@ function Coming({ children }: { children: ReactNode }) {
     const watch = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => fit(own));
     watch?.observe(own);
     return () => { here = false; watch?.disconnect(); };
-  }, []);
-  useLayoutEffect(() => {
-    const own = box.current!;
-    const place = own.parentElement;
-    return () => { if (own.contains(document.activeElement)) place?.focus(); };
   }, []);
   return <div ref={box} className="mds-in">{children}</div>;
 }
@@ -125,8 +131,9 @@ interface Asking {
 
 function SayPlace({ lang, call: { state, say }, choices: { digits }, lineStart, actions, around, missed = MISSED_ON, text, onText }: Place & Asking) {
   const { now, ask } = useMissed(say, actions.onMissed);
+  const used = usedUp(state);
   if (say) {
-    return <Coming key={say.id}><SayCard say={say} lang={lang} digits={digits} name={around.name} lineStart={lineStart} actions={{ end: <SayButtons say={say} lang={lang} {...actions} />, source: say.sources && ((n) => <ProofButton proof={say.sources![n]} lang={lang} {...actions} />) }} /></Coming>;
+    return <Coming key={say.id}><SayCard say={say} lang={lang} digits={digits} name={around.name} lineStart={lineStart} actions={{ end: <SayButtons say={say} lang={lang} used={used} {...actions} />, source: say.sources && ((n) => <ProofButton proof={say.sources![n]} lang={lang} {...actions} />) }} /></Coming>;
   }
   const sides = state?.sides;
   const hint = sides ? word("strip.type", lang, { mine: languageName(sides.me.lang, lang), theirs: languageName(sides.them.lang, lang) }) : word("switch.say", lang);
@@ -134,16 +141,26 @@ function SayPlace({ lang, call: { state, say }, choices: { digits }, lineStart, 
     <section className="mds-ask">
       <div className="mds-ask-head">
         <h2><FrameIcon name="say" />{word("L.whatT", lang)}</h2>
-        {missed && <MissedButton lang={lang} asked={now === "asked"} can={!!actions.onMissed} onPress={ask} />}
+        {missed && !used && <MissedButton lang={lang} asked={now === "asked"} can={!!actions.onMissed} onPress={ask} />}
       </div>
-      {now !== "nothing" && <p className="mds-quiet">{word("strip.sayIdle", lang)}</p>}
-      {missed && <p className="mds-news" role="status">{now === "nothing" && word("missed.nothing", lang)}</p>}
-      <form className="mds-ask-row" onSubmit={(e) => { e.preventDefault(); if (!actions.onAsk) return; actions.onAsk(text.trim()); onText(""); }}>
-        <input type="text" aria-label={hint} placeholder={hint} value={text} maxLength={ASK_LETTERS} dir={text ? "auto" : undefined} onChange={(e) => onText(e.target.value)} />
-        <Act look="tint" submit reason={actions.onAsk ? null : word("after.notYet", lang)}>{word("L.helpMe", lang)}</Act>
-      </form>
+      {/* No field and no button beside it: what is asked now would wait for an answer that cannot come. */}
+      {state && used ? <p className="mds-quiet mds-used">{usedUpWords(state, lang)}</p> : (
+        <>
+          {now !== "nothing" && <p className="mds-quiet">{word("strip.sayIdle", lang)}</p>}
+          {missed && <p className="mds-news" role="status">{now === "nothing" && word("missed.nothing", lang)}</p>}
+          <AskRow onSubmit={() => { if (!actions.onAsk) return; actions.onAsk(text.trim()); onText(""); }}>
+            <input type="text" aria-label={hint} placeholder={hint} value={text} maxLength={ASK_LETTERS} dir={text ? "auto" : undefined} onChange={(e) => onText(e.target.value)} />
+            <Act look="tint" submit reason={actions.onAsk ? null : word("after.notYet", lang)}>{word("L.helpMe", lang)}</Act>
+          </AskRow>
+        </>
+      )}
     </section>
   );
+}
+
+function AskRow({ onSubmit, children }: { onSubmit: () => void; children: ReactNode }) {
+  const form = useStays<HTMLFormElement>((own) => own.closest<HTMLElement>("[tabindex]"));
+  return <form ref={form} className="mds-ask-row" onSubmit={(e) => { e.preventDefault(); onSubmit(); }}>{children}</form>;
 }
 
 /** Low windows: what is there in one line, and the whole of it over the captions after a press. */
@@ -192,7 +209,7 @@ export function CallStrip(props: CallStripProps) {
   const places = placesFor(call, props.choices);
   const around = { name: call.state?.sides.them.name || undefined, readings: answersOf(fact, lang).map((answer) => answer.text) };
   const all = { ...props, call, card, around, text, onText: setText };
-  const told = [places.check && card ? [titleOf(card, lang, around.name), sentenceOf(card, lang, around)].filter(Boolean).join(lang === "ur" ? "۔ " : ". ") : "", places.say && call.say ? toldOf(call.say) : ""];
+  const told = [places.check && card ? [titleOf(card, lang, around.name), sentenceOf(card, lang, around)].filter(Boolean).join(lang === "ur" ? "۔ " : ". ") : "", places.say && call.say ? toldOf(call.say) : "", places.say && call.state && usedUp(call.state) ? word("strip.usedUp", lang) : ""];
   return (
     <>
       {as === "row" ? <RowStrip {...all} places={places} /> : (
@@ -201,7 +218,7 @@ export function CallStrip(props: CallStripProps) {
           {places.say && <div className="mds-place mds-place--say" tabIndex={-1}><SayPlace {...all} /></div>}
         </>
       )}
-      {/* A screen reader hears what a card says and the sentence, each once when it comes, and not their buttons. */}
+      {/* A screen reader hears what a card says, the sentence, and that no other one comes, each once when it comes, and not their buttons. */}
       {told.map((text, n) => <p key={n} className="mds-told" role="status">{text}</p>)}
     </>
   );

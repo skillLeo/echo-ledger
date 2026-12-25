@@ -47,6 +47,8 @@ export interface SettingRequires {
   phoneView?: boolean;
   /** Only with ui_compact_floating (RD-1: the captions and the card small by default, and their size keys). */
   compactFloating?: boolean;
+  /** Only with md_window (the call window), and where its "Hear it" plays into a headset. */
+  callWindow?: boolean;
   /** Only with labels_v2 (contract 2.0.0-ce: Settings › Labels, the label editor and the suggested labels). */
   labelsV2?: boolean;
   /** Only while the person's own sidebar is on (sidebar_custom, contract 2.0.0-cg). */
@@ -201,6 +203,9 @@ export const SETTINGS: readonly SettingEntry[] = [
   { id: "mic.far_side_warning", title: "Silent caller warning", page: "mic", kind: "switch", resettable: true,
     description: "Warns you on the recording controls when a call hasn't heard the other side for 30 seconds.",
     keywords: ["silent", "other side silent", "other person not heard", "far side", "warn me"], ru: ["dusri taraf", "khamosh"], ur: ["خاموش"] },
+  { id: "mic.headsets", title: "Headset or speakers", page: "mic", kind: "list", requires: { callWindow: true },
+    description: "Hear it plays words of a call into a headset only, so nobody else hears them.",
+    keywords: ["headphones", "earphones", "hear it", "speaker", "play", "jack"], ru: ["headphone", "speaker"], ur: ["ہیڈفون", "اسپیکر"] },
   { id: "mic.perm.microphone", title: "Microphone", page: "mic", section: "Permissions", kind: "info", keywords: ["permission", "allow", "access"], ru: ["ijazat"], ur: ["اجازت"] },
   { id: "mic.perm.system_audio", title: "Screen and system audio", page: "mic", section: "Permissions", kind: "info", requires: { os: "macos" },
     keywords: ["permission", "allow", "access", "system audio", "other side"], ru: ["ijazat"], ur: ["اجازت"] },

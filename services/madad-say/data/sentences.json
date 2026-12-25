@@ -80,9 +80,9 @@
   "eid": {"en": "Eid", "ar": "العيد", "ur": "عید"},
   "noun": {
     "about": "English names inside a sentence: 'Mobile app' becomes 'the mobile app', 'Hosting' becomes 'hosting'. A name that is in no list stays as it is.",
-    "the": "website site webpage homepage page app application shop store logo design video photo picture report contract payment deposit advance balance invoice delivery launch meeting domain server licence license camera car house flat office room kitchen project translation system integration dashboard menu brand identity campaign advert package plan service order shipment visit interview team module feature form table catalogue catalog brochure banner sign machine unit version update backup database email account test demo presentation proposal quotation offer template theme plugin gateway portal platform profile card poster flyer label box sample prototype course workshop session event booking ticket hotel flight visa desk chair door window wall floor roof garden building warehouse truck generator battery screen printer laptop computer phone network cable file folder document manual guide book article post story blog newsletter survey audit review repair installation inspection part item extra job task batch",
+    "the": "website site webpage homepage page app application shop store logo design video photo picture report contract payment deposit advance balance invoice delivery launch meeting domain server licence license camera car house flat office room kitchen project translation system integration dashboard menu brand identity campaign advert package plan service order shipment visit interview team module feature form table catalogue catalog brochure banner sign machine unit version update backup database email account test demo presentation proposal quotation offer template theme plugin gateway portal platform profile card poster flyer label box sample prototype course workshop session event booking ticket hotel flight visa desk chair door window wall floor roof garden building warehouse truck generator battery screen printer laptop computer phone network cable file folder document manual guide book article post story blog newsletter survey audit review repair installation inspection part item extra job task batch phase stage milestone period date deadline time discount price cost fee rent budget amount setup trial warranty guarantee number refund commission salary penalty total revision language",
     "plain": "hosting support training maintenance content marketing advertising branding development testing consulting shipping printing cleaning security insurance furniture equipment hardware software copywriting photography research data copy packaging parking transport catering",
-    "small": "first second third last final next mobile web online new old main monthly yearly weekly annual business company social media search payment user admin customer client delivery logo design website app product home landing contact full extra small big large short long english arabic urdu sales office staff phone video photo"
+    "small": "first second third last final next mobile web online new old main monthly yearly weekly annual business company social media search payment user admin customer client delivery logo design website app product home landing contact full extra small big large short long sales office staff phone video photo free fourth fifth sixth late source government down start end advance total"
   },
   "go_live": {"en": "going live"},
   "deal": {
@@ -98,6 +98,39 @@
   "deal_only": {"en": "{on?} we agreed {v} {for} only", "ar": "{on?} اتفقنا على {v} {for} فقط", "ur": "{on?} صرف {of} {v} {set}"},
   "set": {"one": "طے ہوا تھا", "many": "طے ہوئے تھے"},
   "own_price": {"one": "has its own price", "many": "have their own price"},
+  "read_back": {
+    "about": "What our user reads aloud before both sides say yes: start, one sentence for each point, end. {name} is the name of the point as it is, {topic} as it stands inside a sentence. The second form is for a name in Latin letters: a number must not stand right beside it in a line from right to left.",
+    "needs_native_check": "ar ur",
+    "start": {"en": "Let me read it back.", "ar": "دعني أراجع الاتفاق معك.", "ur": "میں دہرا دوں۔"},
+    "end": {"en": "Is that right?", "ar": "هل هذا صحيح؟", "ur": "کیا یہ ٹھیک ہے؟"},
+    "go_live": "the go live",
+    "is": {"en": {"one": "is", "many": "are"}, "ar": {"one": "", "many": ""}, "ur": {"one": "ہے", "many": "ہیں"}},
+    "points": {
+      "amount": {"en": ["{topic} {is} {v}."], "ar": ["{topic} {v}.", "المبلغ {for} هو {v}."], "ur": ["{topic} کے {v} {v_is}۔", "اور {topic} کے {v} {v_is}۔"]},
+      "percent": {"en": ["{topic} {is} {v}."], "ar": ["{topic} {v}.", "النسبة {for} هي {v}."], "ur": ["{name} {v} ہے۔", "اور {for} {v} ہے۔"]},
+      "number": {"en": ["The number for {topic} is {v}."], "ar": ["الرقم {for} هو {v}."], "ur": ["{for} عدد {v} ہے۔", "اور {for} عدد {v} ہے۔"]},
+      "duration": {"en": ["The time for {topic} is {v}."], "ar": ["مدة {topic} {v}.", "المدة {for} هي {v}."], "ur": ["{topic} کی مدت {v} ہے۔", "اور {topic} کی مدت {v} ہے۔"]},
+      "installment": {"en": ["We have {v} for {topic}."], "ar": ["الدفع {for} على {v}."], "ur": ["{for} {v} {v_is}۔", "اور {for} {v} {v_is}۔"]},
+      "time": {"en": ["The time for {topic} is {v}."], "ar": ["موعد {topic} {v}."], "ur": ["{topic} کا وقت {v} ہے۔", "اور {topic} کا وقت {v} ہے۔"]},
+      "date": {"en": ["The date for {topic} is {v}."], "ar": ["موعد {topic} {v}.", "موعد {topic} هو {v}."], "ur": ["{topic} کی تاریخ {v} ہے۔", "اور {topic} کی تاریخ {v} ہے۔"]},
+      "weekday": {"en": ["The day for {topic} is {v}."], "ar": ["موعد {topic} يوم {v}."], "ur": ["{topic} کا دن {v} ہے۔", "اور {topic} کا دن {v} ہے۔"]},
+      "month": {"en": ["{topic} {is} in {v}."], "ar": ["موعد {topic} شهر {v}."], "ur": ["{topic} کا مہینہ {v} ہے۔", "اور {topic} کا مہینہ {v} ہے۔"]},
+      "included": {"en": ["{topic} {is} included."], "ar": ["السعر يشمل {topic}."], "ur": ["{name} قیمت میں شامل {is}۔", "اور {name} قیمت میں شامل {is}۔"]},
+      "not_included": {"en": ["{topic} {is} not included."], "ar": ["السعر لا يشمل {topic}."], "ur": ["{name} قیمت میں شامل نہیں {is}۔", "اور {name} قیمت میں شامل نہیں {is}۔"]},
+      "own_price": {"en": ["{topic} {has_own}."], "ar": ["{for} سعر منفصل."], "ur": ["{topic} کی قیمت الگ ہے۔", "اور {topic} کی قیمت الگ ہے۔"]},
+      "words": {"en": ["{topic}: {v}."], "ar": ["{topic}: {v}.", "بخصوص {topic}: {v}."], "ur": ["{name}: {v}۔", "اور {name}: {v}۔"]}
+    },
+    "itself": {"en": "{topic} {is} {v}.", "ar": "{topic} {v}.", "ur": "{name} {v} ہے۔"},
+    "itself_words": "date day deadline time month period duration length term number موعد تاريخ يوم وقت مدة فترة مهلة عدد تاریخ دن وقت مدت میعاد مہینہ تعداد",
+    "sorts": {
+      "included": ["included", "include", "inclusive", "in the price", "included in the price", "part of the price", "covered", "مشمول", "مشمولة", "شامل", "شاملة", "ضمن السعر", "من ضمن السعر", "داخل السعر", "مشمول في السعر", "مشمولة في السعر", "ضمن الاتفاق",
+        "شامل ہے", "قیمت میں شامل", "قیمت میں شامل ہے"],
+      "not_included": ["not included", "excluded", "not in the price", "not included in the price", "not part of the price", "not covered", "غير مشمول", "غير مشمولة", "غير شامل", "غير شاملة", "مو مشمول", "مو مشمولة", "مو شامل", "غير مشمول في السعر", "غير مشمولة في السعر",
+        "ليس ضمن السعر", "ليست ضمن السعر", "خارج السعر", "خارج الاتفاق", "شامل نہیں", "شامل نہیں ہے", "قیمت میں شامل نہیں", "قیمت میں شامل نہیں ہے", "قیمت سے باہر"],
+      "own_price": ["separate price", "own price", "its own price", "separate", "separately", "priced separately", "separate cost", "extra cost", "extra", "سعر منفصل", "منفصل", "منفصلة", "بسعر منفصل", "له سعر منفصل", "لها سعر منفصل", "سعر مستقل", "على حدة",
+        "الگ قیمت", "الگ", "الگ سے", "علیحدہ", "علیحدہ قیمت", "قیمت الگ", "قیمت الگ ہے"]
+    }
+  },
   "sentences": [
     {"key": "deal.keep", "check": 1, "when": "deal !extra", "needs_native_check": "ar ur",
      "en": "{deal}. Can we keep it like that?", "ar": "{deal}. هل نبقى على اتفاقنا؟", "ur": "{deal}۔ کیا ہم یہی رکھیں؟"},

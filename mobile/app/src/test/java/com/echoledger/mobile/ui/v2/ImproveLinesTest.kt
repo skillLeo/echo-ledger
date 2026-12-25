@@ -101,6 +101,7 @@ class ImproveLinesTest {
         assertEquals(true, ImproveLines.retryable(null))
         assertEquals(false, ImproveLines.retryable("no_audio"))
         assertEquals(false, ImproveLines.retryable("recording_missing"))
+        assertEquals(false, ImproveLines.retryable("improved_often"))
     }
 
     @Test

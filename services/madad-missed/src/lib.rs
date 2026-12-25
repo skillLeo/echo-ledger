@@ -5,12 +5,11 @@
 //! # fn ask_the_model(_: &madad_missed::Request) -> Option<String> { None }
 //! # fn example(lines: &[madad_record::record::Line], now_ms: u64) {
 //! let missed = Missed::new(lines, now_ms);
-//! let Some(request) = missed.request() else { return /* "Nothing new" */ };
-//! let points = match ask_the_model(&request) {
+//! let points = match missed.request().and_then(|request| ask_the_model(&request)) {
 //!     Some(answer) => missed.points(&answer),
-//!     None => missed.without_model(), // late or down
+//!     None => missed.without_model(), // nothing to ask, late or down
 //! };
-//! # let _ = points;
+//! if points.is_empty() { /* "Nothing new" */ }
 //! # }
 //! ```
 //!
@@ -30,10 +29,12 @@ mod offer;
 mod request;
 mod text;
 
+use std::cmp::Reverse;
+
 use madad_record::record::{Line, Side};
 use serde::Serialize;
 
-use offer::Row;
+use offer::{Clear, Row};
 pub use request::Request;
 
 /// How far back it looks: a line counts when it ended in this time before the user asked.
@@ -72,15 +73,22 @@ impl Missed {
         Missed { rows }
     }
 
-    /// What the model gets. `None`: fewer than two lines, or nothing in them that can stand alone. The answer is "Nothing
-    /// new", without a model.
+    /// What the model gets. `None`: fewer than two lines, or nothing in them that can stand alone. No model is asked then,
+    /// and [`Missed::without_model`] has the answer: one line is told when it holds something clear.
     pub fn request(&self) -> Option<Request> {
-        (self.rows.len() >= 2 && self.offers().next().is_some()).then(|| Request::new(&self.rows))
+        self.asks().then(|| Request::new(&self.rows))
+    }
+
+    fn asks(&self) -> bool {
+        self.rows.len() >= 2 && self.offers().next().is_some()
     }
 
     /// The points for the model's answer, the oldest first (contract 6.2). [`Missed::without_model`] when nothing in it can
-    /// be used.
+    /// be used, or when there was nothing to ask.
     pub fn points(&self, answer: &str) -> Vec<Point> {
+        if !self.asks() {
+            return self.without_model();
+        }
         let mut chosen: Vec<(usize, usize)> = Vec::new();
         for number in numbers(answer) {
             let Some((row, offer)) = number.checked_sub(1).and_then(|n| self.offers().nth(n)) else { continue };
@@ -96,17 +104,18 @@ impl Missed {
         chosen.into_iter().filter_map(|(row, offer)| self.point(row, offer)).collect()
     }
 
-    /// The model is late or down: the newest lines that hold a clear number, price, date or time, as they stand, the oldest
-    /// of them first. Empty when there is none.
+    /// The model is late or down, or was not asked: lines that hold something clear, as they stand, the oldest first. What
+    /// the other side said comes before our own lines, a number, price, date or time before a "not" or a cancelling, and the
+    /// newest before the others. Empty when there is none: "Nothing new".
     pub fn without_model(&self) -> Vec<Point> {
-        if self.request().is_none() {
-            return Vec::new();
+        let mut chosen: Vec<(bool, Clear, Reverse<usize>, usize)> = Vec::new();
+        for (at, row) in self.rows.iter().enumerate() {
+            chosen.extend(row.clearest().map(|(clear, offer)| (row.who == OUR_USER, clear, Reverse(at), offer)));
         }
-        let newest = (0..self.rows.len()).rev();
-        let points = newest.filter_map(|row| self.point(row, self.rows[row].offers.iter().position(|offer| offer.has_value)?));
-        let mut points: Vec<Point> = points.take(POINTS).collect();
-        points.reverse();
-        points
+        chosen.sort_unstable();
+        chosen.truncate(POINTS);
+        chosen.sort_unstable_by_key(|(_, _, Reverse(at), _)| *at);
+        chosen.into_iter().filter_map(|(_, _, Reverse(at), offer)| self.point(at, offer)).collect()
     }
 
     /// Everything that has a number, in the order of the numbers: the row and its place in the row.
@@ -120,10 +129,12 @@ impl Missed {
     }
 }
 
+const OUR_USER: char = 'A';
+
 /// "A" is our user, "B" the other side.
 fn who(side: Side) -> Option<char> {
     match side {
-        Side::Me => Some('A'),
+        Side::Me => Some(OUR_USER),
         Side::Them => Some('B'),
         Side::Both | Side::Unknown => None,
     }
