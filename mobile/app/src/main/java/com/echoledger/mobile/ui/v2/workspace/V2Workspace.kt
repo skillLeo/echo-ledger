@@ -195,9 +195,25 @@ fun V2WorkspaceScreen(
     }
 
     val aiNotesInPlan = settings.plan.aiNotes
-    val tabs = WorkspaceTab.shown(aiNotesInPlan)
-    var tab by rememberSaveable(projectId) { mutableStateOf(WorkspaceTab.Recordings) }
-    val shown = if (tab in tabs) tab else WorkspaceTab.Recordings
+    // The redesigned Projects open a project on its Overview (PROJECTS_REDESIGN 3).
+    val projectsV2 = settings.uiFlags[com.echoledger.mobile.ui.v2.shell.UiFlags.PROJECTS_V2] == true
+    val tabs = WorkspaceTab.shown(aiNotesInPlan, overview = projectsV2)
+    var tab by rememberSaveable(projectId) { mutableStateOf(tabs.first()) }
+    val shown = if (tab in tabs) tab else tabs.first()
+    // The Overview's summary, read as the page opens and again every 5 s while it is being written; the Ask box's question.
+    var overview by remember(projectId) { mutableStateOf<com.echoledger.mobile.data.ProjectOverviewDto?>(null) }
+    var overviewReads by remember(projectId) { mutableIntStateOf(0) }
+    LaunchedEffect(projectId, projectsV2, overviewReads) {
+        if (projectsV2) vm.projectOverview(projectId)?.let { overview = it }
+    }
+    val writing = overview?.summary?.status == "working"
+    LaunchedEffect(writing) {
+        while (writing) {
+            delay(WORKING_POLL_MS)
+            overviewReads++
+        }
+    }
+    var asking by remember(projectId) { mutableStateOf<String?>(null) }
     var nested by rememberSaveable(projectId) { mutableStateOf(false) }
     var sheet by remember { mutableStateOf<String?>(null) }
     var menuOpen by remember { mutableStateOf(false) }
@@ -285,8 +301,41 @@ fun V2WorkspaceScreen(
                         rowMenu = settings.uiFlags[com.echoledger.mobile.ui.v2.shell.UiFlags.ROW_MENU_V2] == true
                     )
 
+                    shown == WorkspaceTab.Overview -> OverviewTab(
+                        vm,
+                        project,
+                        overview,
+                        all,
+                        library,
+                        files = overview?.stats?.files ?: w?.files?.size ?: 0,
+                        canAsk = WorkspaceTab.Ask in tabs,
+                        actions = OverviewActions(
+                            onAsk = { question ->
+                                asking = question
+                                tab = WorkspaceTab.Ask
+                            },
+                            onOpenAt = onOpenAt,
+                            onOpenRecording = onOpenRecording,
+                            onViewAll = {
+                                nested = folders.isNotEmpty()
+                                tab = WorkspaceTab.Recordings
+                            },
+                            onRequest = onRequest?.takeIf { !archived }?.let { request -> { request(project.id) } },
+                            onRule = { tab = WorkspaceTab.Recordings }.takeIf { !settings.plan.viewer && !archived }
+                        )
+                    )
+
                     shown == WorkspaceTab.Ask -> Column(Modifier.fillMaxWidth().height(EchoTokens.Space.s64 * ASK_UNITS)) {
-                        V2AskScreen(vm, onOpenAt, fixedProject = project, onOpenFile = { tab = WorkspaceTab.Files })
+                        // The Overview's Ask box: its question, asked at once.
+                        V2AskScreen(
+                            vm,
+                            onOpenAt,
+                            fixedProject = project,
+                            onOpenFile = { tab = WorkspaceTab.Files },
+                            start = asking,
+                            onStarted = { asking = null },
+                            askAtStart = true
+                        )
                     }
 
                     shown == WorkspaceTab.Members -> MembersTab(
@@ -372,6 +421,45 @@ fun V2WorkspaceScreen(
 }
 
 private const val WORKING_POLL_MS = 5_000L
+
+/**
+ * The Overview tab (projects_v2): the server's summary, the Ask box, the five newest recordings (its folders' too, as the
+ * web counts them) and, for a project with nothing in it yet, its first steps: Request files and, while it has no
+ * filing rule, Add a filing rule (the rules are under Recordings on the phone).
+ */
+@Composable
+private fun OverviewTab(
+    vm: MainViewModel,
+    project: ClientDto,
+    overview: com.echoledger.mobile.data.ProjectOverviewDto?,
+    all: List<ClientDto>,
+    library: List<LibraryItem>,
+    files: Int,
+    canAsk: Boolean,
+    actions: OverviewActions
+) {
+    val recordings = remember(all, library, project.id) { ProjectTree.recordings(all, library, project.id, nested = true) }
+    val empty = recordings.isEmpty() && files == 0
+    var hasRule by remember(project.id) { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(project.id, empty) { if (empty && actions.onRule != null) hasRule = vm.filingRules(project.id).isNotEmpty() }
+    ProjectOverviewTab(
+        OverviewState(
+            summary = OverviewModel.summary(overview),
+            recent = recordings.take(OverviewModel.MAX),
+            total = recordings.size,
+            empty = empty,
+            canAsk = canAsk && !empty
+        ),
+        OverviewActions(
+            actions.onAsk,
+            actions.onOpenAt,
+            actions.onOpenRecording,
+            actions.onViewAll,
+            actions.onRequest,
+            actions.onRule?.takeIf { hasRule == false }
+        )
+    )
+}
 
 /** The Ask tab's height inside the page's scroll (Ask has its own scroll): 9 × 64 dp. */
 private const val ASK_UNITS = 9

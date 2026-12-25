@@ -1307,6 +1307,10 @@ class ApiClient(
     suspend fun workspace(id: String): com.echoledger.mobile.data.WorkspaceDto =
         call(request("clients/$id/workspace").get().build(), com.echoledger.mobile.data.WorkspaceResponse.serializer())!!.data
 
+    /** `GET /api/clients/{id}/overview` (2.0.0-cd): a project's summary from its brief and memory, and its counts. */
+    suspend fun projectOverview(id: String): com.echoledger.mobile.data.ProjectOverviewDto =
+        call(request("clients/$id/overview").get().build(), com.echoledger.mobile.data.ProjectOverviewResponse.serializer())!!.data
+
     /** `PATCH /api/clients/{id}` with `keep_forever` (STO-A): retention never deletes the project's recordings. */
     suspend fun setProjectKeepForever(id: String, on: Boolean): ClientDto {
         val body = buildJsonObject { put("keep_forever", on) }.toString().toRequestBody(jsonType)

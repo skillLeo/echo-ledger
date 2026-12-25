@@ -26,4 +26,19 @@
     <string name="v2_pj_description">What is this project? (optional)</string>
     <string name="v2_pj_c_indigo">Indigo</string>
     <string name="v2_pj_c_purple">Purple</string>
+    <!-- A project's Overview (projects_v2), the desktop's and the website's words. -->
+    <string name="v2_po_tab">Overview</string>
+    <string name="v2_po_start">Get started</string>
+    <string name="v2_po_request_body">Send a link; voice notes and files people send land here.</string>
+    <string name="v2_po_rule">Add a filing rule</string>
+    <string name="v2_po_rule_body">Calls that match a rule go into this project by themselves.</string>
+    <string name="v2_po_summary">Summary</string>
+    <string name="v2_po_working">Writing the summary…</string>
+    <string name="v2_po_open_q">Open questions</string>
+    <string name="v2_po_decisions">Decisions</string>
+    <string name="v2_po_ask_label">Ask anything about this project</string>
+    <string name="v2_po_ask_hint">What did we agree on the delivery date?</string>
+    <string name="v2_po_ask">Ask</string>
+    <string name="v2_po_recent">Recent</string>
+    <string name="v2_po_view_all">View all %1$s</string>
 </resources>
