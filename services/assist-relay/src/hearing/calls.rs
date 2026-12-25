@@ -38,6 +38,9 @@ const LOOK_AT_SWITCH: Duration = Duration::from_secs(5);
 /// One call may open a connection this often. An older one takes a moment to close, and all of them share the open files
 /// of the process with the live answers.
 const CONNECT_EVERY: Duration = Duration::from_secs(1);
+/// So many seconds after its last ticket the relay still knows what a call spent. The server can give out a newer ticket for
+/// it, and that one brings no second amount.
+const MONEY_LASTS: i64 = 24 * 3600;
 
 /// Why a call does not start here.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -108,7 +111,7 @@ impl Refused {
 }
 
 /// A call, from its first ticket until its newest one ends, also when the call itself is over: the same ticket can come
-/// back until then.
+/// back until then. One that spent money stays a day longer.
 #[derive(Debug)]
 struct Known {
     /// Its newest ticket, without the rights the server took away since. An older one does not count any more.
@@ -270,9 +273,16 @@ impl Calls {
             call.connected = now;
             return Ok(claims);
         }
-        // Those whose last ticket is over go: nothing can bring them back.
+        // Those whose last ticket is over go: only a newer one can bring them back.
         let over = unix_now() - LEEWAY_SECS;
-        known.retain(|_, call| call.running.is_some() || call.claims.exp >= over);
+        known.retain(|_, call| {
+            let spent = if call.money.used() > 0 {
+                MONEY_LASTS
+            } else {
+                0
+            };
+            call.running.is_some() || call.claims.exp >= over - spent
+        });
         let new = Known {
             claims: claims.clone(),
             stopped: false,
@@ -713,5 +723,45 @@ mod tests {
             "{:?}",
             started.elapsed()
         );
+    }
+
+    /// A call comes back with a newer ticket after its last one was over and others came meanwhile.
+    #[tokio::test(start_paused = true)]
+    async fn a_call_that_was_away_gets_no_second_amount() {
+        let signer = CallSigner::new("key", &[7; 32]).unwrap();
+        let mut config = RelayConfig::built_in();
+        config.calls.enabled = true;
+        config.calls.keys = vec![signer.public()];
+        let calls = Calls::new(Arc::new(Shared::new(config)), "echoledger", Arc::new(Echo));
+        let ticket = |call: &str, n: u64| {
+            let now = unix_now();
+            signer.sign(&json!({
+                "iss": "echoledger", "aud": CALL_AUDIENCE, "sub": "1", "ws": "1", "sid": call, "dev": "1", "n": n,
+                "jti": format!("t-{n}"), "iat": now, "exp": now + 600, "rights": ["ear2"], "cents": 50
+            }))
+        };
+        for (id, spends) in [("c-1", 500_000), ("c-2", 0), ("c-3", 1)] {
+            calls.admit(&ticket(id, 1)).unwrap();
+            drop(calls.known()[id].money.hold(spends));
+        }
+        let ended = |id: &str, hours: i64| {
+            let over = unix_now() - hours * 3600;
+            calls.known().get_mut(id).unwrap().claims.exp = over;
+        };
+        ended("c-1", 23);
+        ended("c-2", 23);
+        ended("c-3", 25);
+        calls.admit(&ticket("c-4", 1)).unwrap();
+        let mut left: Vec<String> = calls.known().keys().cloned().collect();
+        left.sort_unstable();
+        assert_eq!(left, ["c-1", "c-4"], "nothing is kept for ever");
+
+        tokio::time::advance(CONNECT_EVERY).await;
+        let claims = calls.admit(&ticket("c-1", 2)).unwrap();
+        let (_app, far) = tokio::io::duplex(1024);
+        calls.connect(claims, Wire::new(Box::new(far)));
+        let money = calls.known()["c-1"].money.clone();
+        assert_eq!(money.used(), 500_000);
+        assert!(money.hold(1).is_none(), "the same amount for the same call");
     }
 }
