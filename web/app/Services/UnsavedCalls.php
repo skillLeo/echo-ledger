@@ -25,9 +25,10 @@ use Illuminate\Support\Facades\DB;
  * when the app ends the call, or MAX_HOURS after its start when the app never comes back. What its captions cost stays
  * counted: minutes only, without the call.
  *
- * An app that crashed may still send such a call as a recording days later. So a mark stays for REMEMBER_DAYS
- * (`unsaved_call_marks`): a code made from the person and the call's `client_ref`, which only the app that has that
- * reference can ask for. It names no person, device or call. It is not in the cache, which every deploy empties.
+ * An app that crashed may still send such a call as a recording days later, also one that had started as a recording and
+ * was then deleted for good. So a mark stays for REMEMBER_DAYS (`unsaved_call_marks`): a code made from the person and the
+ * call's `client_ref`, which only the app that has that reference can ask for. It names no person, device or call. It is
+ * not in the cache, which every deploy empties.
  */
 final class UnsavedCalls
 {
@@ -90,8 +91,7 @@ final class UnsavedCalls
         }
         try {
             return DB::transaction(function () use ($device, $data): UnsavedCall {
-                // The day only, so the mark does not say when the call was.
-                DB::table(self::MARKS)->insertOrIgnore(['mark' => self::mark($device, $data['client_ref'], (string) config('app.key')), 'forget_on' => now()->addDays(self::REMEMBER_DAYS + 1)->toDateString()]);
+                self::remember((int) $device->user_id, $data['client_ref']);
 
                 return UnsavedCall::query()->create([
                     'workspace_id' => $device->workspace_id,
@@ -115,13 +115,23 @@ final class UnsavedCalls
     }
 
     /**
+     * Leaves the mark: from now on nothing the person's apps send with [$clientRef] becomes a recording. Also for a
+     * recording that was deleted for good while it ran (App\Services\SessionLifecycle::forget).
+     */
+    public static function remember(int $userId, string $clientRef): void
+    {
+        // The day only, so the mark does not say when the call was.
+        DB::table(self::MARKS)->insertOrIgnore(['mark' => self::mark($userId, $clientRef, (string) config('app.key')), 'forget_on' => now()->addDays(self::REMEMBER_DAYS + 1)->toDateString()]);
+    }
+
+    /**
      * Whether the person opened a call without saving it with [$clientRef], running or ended, on any of their devices (an
      * app signed in again is a new one). Nothing of it is ever stored as a recording.
      */
     public function remembers(Device $device, string $clientRef): bool
     {
         // Also with the keys before the last change of the app's key: a mark made with one of them still counts.
-        $marks = array_map(static fn (string $key): string => self::mark($device, $clientRef, $key), [(string) config('app.key'), ...(array) config('app.previous_keys')]);
+        $marks = array_map(static fn (string $key): string => self::mark((int) $device->user_id, $clientRef, $key), [(string) config('app.key'), ...(array) config('app.previous_keys')]);
 
         return DB::table(self::MARKS)->whereIn('mark', $marks)->exists();
     }
@@ -203,9 +213,9 @@ final class UnsavedCalls
     }
 
     /** What stays of a call for REMEMBER_DAYS: nothing can be read from it, it can only be compared. */
-    private static function mark(Device $device, string $clientRef, string $key): string
+    private static function mark(int $userId, string $clientRef, string $key): string
     {
-        return hash_hmac('sha256', $device->user_id.'|'.$clientRef, $key);
+        return hash_hmac('sha256', $userId.'|'.$clientRef, $key);
     }
 
     private function remove(UnsavedCall $call): void
