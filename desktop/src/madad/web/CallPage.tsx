@@ -93,8 +93,8 @@ function Call({ lang, assistant, file, links, filePanel, agreedPanel, status, ti
       stripHead={<Shown lang={lang} level={state?.level} choices={choices} onChange={change} />}
       strip={(as) => {
         const cards = [
-          choices.check && card && <div key="check" className="mdww-card mdww-card--check"><CheckCardView card={card} lang={lang} name={state?.sides.them.name} digits={choices.digits} row={as === "row"} /></div>,
-          choices.say && say && <div key="say" className="mdww-card"><SayCard say={say} lang={lang} name={state?.sides.them.name} lineStart={(id) => store.line(id)?.record.start_ms} digits={choices.digits} row={as === "row"} /></div>,
+          choices.check && card && <CardGuard key="check" of={card}><div className="mdww-card mdww-card--check"><CheckCardView card={card} lang={lang} name={state?.sides.them.name} digits={choices.digits} row={as === "row"} /></div></CardGuard>,
+          choices.say && say && <CardGuard key="say" of={say}><div className="mdww-card"><SayCard say={say} lang={lang} name={state?.sides.them.name} lineStart={(id) => store.line(id)?.record.start_ms} digits={choices.digits} row={as === "row"} /></div></CardGuard>,
         ].filter(Boolean);
         if (!cards.length) return <EmptyStrip lang={lang} as={as} />;
         return as === "row" ? cards[0] : cards;
@@ -161,6 +161,16 @@ function OnlyWords({ lang, says, home, again }: { lang: WindowLang; says: WordKe
       <a className="mdww-away" href={home}>{word("web.home", lang)}</a>
     </main>
   );
+}
+
+/** A card with a part missing is not drawn. The lines stay, and the next card has its place again. */
+class CardGuard extends Component<{ of: object; children: ReactNode }, { of: object; broken: boolean }> {
+  state = { of: this.props.of, broken: false };
+  static getDerivedStateFromError = () => ({ broken: true });
+  static getDerivedStateFromProps = ({ of }: { of: object }, before: { of: object }) => (of === before.of ? null : { of, broken: false });
+  render() {
+    return this.state.broken ? null : this.props.children;
+  }
 }
 
 /** A mistake in the page takes all of the call off the screen. What went wrong can hold words of it, so none of that is
