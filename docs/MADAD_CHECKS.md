@@ -191,7 +191,7 @@ The words stand in `data/day_words.json` (`god_willing`, `soft_yes`, `we_will_se
 
 | Version | Date | Why |
 |---|---|---|
-| 1.5 | 2026-12-25 | A soft yes without a day: `NoDay` and `NoDayGone` (section 10) |
+| 1.5 | 2026-12-25 | A soft yes without a day: `NoDay` and `NoDayGone` (section 10) · a pack that comes late: `pack` answers with the lines before it that the first look has to see once more, `LookId.again` |
 | 1.4 | 2026-12-25 | One number, one card: the card of the rule has the earlier value as its second line, instead of a second card for the same words |
 | 1.3 | 2026-12-25 | Section 8, point 7: a value that is only asked for makes no card until our side says yes to it or both agree on it · a question about what was said is one, whatever else stands in it |
 | 1.2 | 2026-12-25 | A question of the other side goes to the first look too, also without a number: half of the questions whose answer stands in the file hold none |
