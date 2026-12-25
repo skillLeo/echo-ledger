@@ -64,20 +64,11 @@ jobs:
         with:
           persist-credentials: false
 
-      # As in web.yml: some pages show a part only where ffmpeg is there, as on the live site. The packages' mirror is
-      # slow at times: what a try has loaded stays, so the next one goes on from it.
+      # Some pages show a part only where ffmpeg is there, as on the live site.
       - name: Tools the site uses
         timeout-minutes: 10
-        run: |
-          for try in 1 2 3; do
-            if sudo timeout 150 sh -c 'apt-get update && apt-get install -y --download-only --no-install-recommends ffmpeg qpdf'; then
-              sudo apt-get install -y --no-install-recommends ffmpeg qpdf
-              exit 0
-            fi
-            echo "::warning::Try $try of 3: ffmpeg and qpdf were not loaded in 150 seconds."
-          done
-          echo "::error::ffmpeg and qpdf could not be loaded from the packages' mirror in three tries: run this job again."
-          exit 1
+        working-directory: .
+        run: bash .github/scripts/apt-install.sh ffmpeg qpdf
 
       - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
         timeout-minutes: 6

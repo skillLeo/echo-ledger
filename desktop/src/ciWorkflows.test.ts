@@ -502,7 +502,7 @@ describe("the heavy builds run only for v1.1, main, v* tags, pull requests into 
     const workflow = read("workflows/web-e2e.yml");
     const looks = [...workflow.slice(workflow.indexOf("\n        look:\n"), workflow.indexOf("\n    defaults:")).matchAll(/\n {10}- (\S+)/g)].map((m) => m[1]);
     expect(looks.sort()).toEqual(["desktop", "phone"].flatMap((form) => ["light", "dark"].flatMap((scheme) => ["en", "ur"].map((language) => `${form}-${scheme}-${language}`))).sort());
-    for (const step of steps(workflow).filter((s) => /uses: |^uses|npm ci|composer install|apt-get|playwright install/.test(s.text))) {
+    for (const step of steps(workflow).filter((s) => /uses: |^uses|npm ci|composer install|apt-install|playwright install/.test(s.text))) {
       // The summary's only step of the kind has its job's limit of five minutes.
       if (step.name !== "Every look's counts") expect(step.text, step.name).toMatch(/\n {8}timeout-minutes: \d+\n/);
     }
