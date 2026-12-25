@@ -16,7 +16,7 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
-use futures_util::future::{AbortHandle, Abortable, Aborted};
+use futures_util::future::{AbortHandle, Abortable};
 use futures_util::stream::{FuturesUnordered, StreamExt};
 use madad_core::compare::Doubt;
 use madad_core::key_facts::{self, Fact as Core, guess_lang};
@@ -1048,7 +1048,7 @@ impl Again {
                 biased;
                 // First that a listen began, then that the loop is over.
                 Some((number, checking)) = self.told.recv() => Says::Try(number, checking),
-                Some(ended) = self.loops.next() => ended.unwrap_or_else(|Aborted| Says::Stopped),
+                Some(ended) = self.loops.next() => ended.unwrap_or(Says::Stopped),
                 else => std::future::pending().await,
             };
             if let Some(said) = self.said(says) {

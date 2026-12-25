@@ -362,7 +362,10 @@ mod tests {
             _: &'a Clip,
             _: &'a Ask<'a>,
         ) -> Pending<'a, Result<Heard, EngineError>> {
-            Box::pin(ready(Ok(self.1.clone())))
+            Box::pin(ready(Ok(Heard {
+                engine: self.0,
+                ..self.1.clone()
+            })))
         }
 
         fn set_enabled(&self, _: bool) {}

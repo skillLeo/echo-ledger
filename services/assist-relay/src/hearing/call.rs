@@ -824,7 +824,7 @@ impl Call {
             if !self.again.wants(&open) {
                 continue;
             }
-            if let Err(open) = self.start_again(open, &mut sound, now).await {
+            if let Err(open) = self.start_again(Box::new(open), &mut sound, now).await {
                 self.again.left(&open);
                 self.say_fact(&open.line_id, open.stays_open()).await;
             }
@@ -833,15 +833,15 @@ impl Call {
 
     async fn start_again(
         &mut self,
-        open: Open,
+        open: Box<Open>,
         sound: &mut LineSound,
         now: Instant,
-    ) -> Result<(), Open> {
+    ) -> Result<(), Box<Open>> {
         if !self.checks_on() || !self.claims.allows(Right::Again) || !self.again.has_room() {
             return Err(open);
         }
         let names = self.names.clone();
-        let Some((line, known)) = self.lines.to_listen(&open.line_id) else {
+        let Some((line, known)) = self.lines.listen_to(&open.line_id) else {
             return Err(open);
         };
         let of = Of {
@@ -870,7 +870,7 @@ impl Call {
             return Err(open);
         };
         self.again
-            .start(open, place, Arc::clone(cut), names, listeners);
+            .start(*open, place, Arc::clone(cut), names, listeners);
         Ok(())
     }
 
@@ -894,7 +894,7 @@ impl Call {
 
     /// News about a fact, for as long as its line is there.
     async fn say_fact(&mut self, line_id: &str, answer: Option<Answer>) {
-        let Some((line, _)) = self.lines.to_listen(line_id) else {
+        let Some((line, _)) = self.lines.listen_to(line_id) else {
             return;
         };
         let Some(Answer { of, data, .. }) = answer else {
