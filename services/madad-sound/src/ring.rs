@@ -236,7 +236,7 @@ fn decode<'a>(pieces: impl Iterator<Item = &'a Message>, start: u64, end: u64) -
     }
 }
 
-fn unpack(format: Format, decoder: &mut Option<Decoder>, packet: &[u8], out: &mut [i16; PACKET_SAMPLES]) -> Result<(), OpusError> {
+pub(crate) fn unpack(format: Format, decoder: &mut Option<Decoder>, packet: &[u8], out: &mut [i16; PACKET_SAMPLES]) -> Result<(), OpusError> {
     match format {
         Format::Opus => {
             let decoder = match decoder {

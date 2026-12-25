@@ -155,8 +155,6 @@ it('keeps names and terms written with letters, in every script', function (stri
     'a month that is a name' => ['May'],
     'a number word that is a name' => ['One'],
     'a language' => ['C++'],
-    // Number words without digits are not taken out yet.
-    'a number in words' => ['five thousand'],
 ]);
 
 it('leaves the same hints out of what a provider gets, before its limits are counted', function () {

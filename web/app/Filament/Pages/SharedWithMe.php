@@ -14,8 +14,8 @@ use App\Filament\Resources\Clients\ClientResource;
 use App\Filament\Support\ConsoleV2;
 use App\Filament\Support\LiveList;
 use App\Filament\Support\Notice as Notification;
-use App\Filament\Support\NoticeTargets;
 use App\Filament\Support\PersonAvatar;
+use App\Filament\Support\Refusal;
 use App\Filament\Support\V2Tables;
 use App\Models\CaptureSession;
 use App\Models\SentItem;
@@ -95,6 +95,7 @@ class SharedWithMe extends Page implements HasTable
     public function table(Table $table): Table
     {
         return $table
+            ->pluralModelLabel(fn (): string => (string) $this->getTitle()) // what a screen reader calls the list
             ->query(fn (): Builder => app(Teammates::class)->receivedQuery($this->person())->with(['sender', 'captureSession', 'client']))
             ->defaultSort('sent_at', 'desc')
             ->description(__('Recordings and projects others sent you. Save one to keep your own copy in this workspace.'))
@@ -168,7 +169,7 @@ class SharedWithMe extends Page implements HasTable
         try {
             $copy = app(Teammates::class)->save($this->person(), $workspace, $item);
         } catch (ApiError $e) {
-            Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->danger()->send();
+            Refusal::notice($e)->send();
 
             return;
         }

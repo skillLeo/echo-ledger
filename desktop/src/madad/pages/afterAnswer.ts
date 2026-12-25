@@ -23,8 +23,9 @@ export interface AfterAnswer {
 
 const ANSWERS: readonly string[] = ["right", "fixed", "not_important"] satisfies NonNullable<Learned["answer"]>[];
 
-export function afterFrom(answer: AfterAnswer, lang: WindowLang): Pick<AfterData, "them" | "reading" | "keptNothing" | "steps" | "open" | "learned"> {
-  const them = answer.file && { name: calledName(answer.file) };
+/** `known`: what the window calls the other side; the file says it better. */
+export function afterFrom(answer: AfterAnswer, lang: WindowLang, known?: string): Pick<AfterData, "them" | "reading" | "keptNothing" | "steps" | "open" | "learned"> {
+  const them = answer.file ? { name: calledName(answer.file) } : known ? { name: known } : null;
   const { open, learned } = entriesIn(lang, them?.name ?? word("before.they", lang));
   return {
     them,

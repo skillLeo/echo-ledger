@@ -1,7 +1,8 @@
 //! Places in a text: `[from, to)` in UTF-16 units, whole words, never empty (contract, section 2, rule 3).
 
-use madad_core::text::{is_mark, is_space};
+use madad_core::text::is_space;
 
+use crate::edges::{is_blank, is_inside, is_part};
 use crate::record::Place;
 
 pub fn units(text: &str) -> usize {
@@ -33,7 +34,7 @@ pub fn overlap(a: Place, b: Place) -> bool {
 pub fn fits(text: &str, place: Place) -> bool {
     let (Some(from), Some(to)) = (byte(text, place[0]), byte(text, place[1])) else { return false };
     let Some(words) = text.get(from..to) else { return false };
-    !words.is_empty() && !words.starts_with(is_space) && !words.ends_with(is_space) && !inside_word(text, from) && !inside_word(text, to)
+    !words.is_empty() && !words.starts_with(is_blank) && !words.ends_with(is_blank) && !inside_word(text, from) && !inside_word(text, to)
 }
 
 /// Whether the text may be called stable up to here.
@@ -41,33 +42,9 @@ pub fn ends_word(text: &str, unit: usize) -> bool {
     byte(text, unit).is_some_and(|byte| !inside_word(text, byte))
 }
 
-/// Belongs to the letter before it.
-fn is_added(c: char) -> bool {
-    is_mark(c) || matches!(c, '\u{300}'..='\u{36f}' | '\u{200c}' | '\u{200d}' | '\u{fe00}'..='\u{fe0f}' | '\u{1f3fb}'..='\u{1f3ff}')
-}
-
-fn is_part(c: char) -> bool {
-    c.is_alphanumeric() || is_added(c)
-}
-
-/// A sign inside a word or a number: can't, twenty-five, 5,000, 3:30.
-fn joins(before: char, sign: char, after: char) -> bool {
-    match sign {
-        '\'' | '’' | '-' => (before.is_alphabetic() || is_added(before)) && after.is_alphabetic(),
-        '.' | ',' | ':' | '/' | '٫' | '٬' => before.is_numeric() && after.is_numeric(),
-        _ => false,
-    }
-}
-
 fn inside_word(text: &str, byte: usize) -> bool {
     let (before, after) = text.split_at(byte);
-    let (mut before, mut after) = (before.chars().rev(), after.chars());
-    let (Some(last), Some(next)) = (before.next(), after.next()) else { return false };
-    is_added(next)
-        || last == '\u{200d}'
-        || (is_part(last) && is_part(next))
-        || before.next().is_some_and(|c| joins(c, last, next))
-        || after.next().is_some_and(|c| joins(last, next, c))
+    is_inside(before.chars().rev(), after.chars())
 }
 
 /// One change of a text: `cut` was taken out and `len` units came in. It says where every other place is now.
@@ -88,6 +65,12 @@ impl Edit {
         } else {
             None
         }
+    }
+
+    /// The same for a place that may hold all the words that changed: it grows or shrinks with them. `None`: it held some of them.
+    pub fn around(&self, place: Place) -> Option<Place> {
+        let holds = place[0] <= self.cut[0] && self.cut[1] <= place[1];
+        if holds { Some([place[0], place[1] - self.cut[1] + self.cut[0] + self.len]) } else { self.moved(place) }
     }
 }
 
@@ -120,19 +103,30 @@ pub fn put(text: &str, place: Place, words: &str) -> Option<(String, Place, Edit
     (beside[0] < beside[1]).then(|| (text, beside, Edit { cut, len: units(space) }))
 }
 
+/// The word at a place without the signs around it. `None`: there are only signs.
+pub fn bare(text: &str, place: Place) -> Option<Place> {
+    let word = at(text, place)?;
+    let (from, to) = (word.find(is_part)?, word.rfind(is_part)?);
+    let to = to + word[to..].chars().next()?.len_utf8();
+    let place = [place[0] + units(&word[..from]), place[0] + units(&word[..to])];
+    fits(text, place).then_some(place)
+}
+
 /// All words with one space between them. Every text the record shows is written like this.
 pub fn tidy(text: &str) -> String {
     text.split(is_space).filter(|word| !word.is_empty()).collect::<Vec<_>>().join(" ")
 }
 
-/// The place of each word of a tidy text.
+/// The place of each word of a tidy text, without the signs at its ends that nobody sees.
 pub fn word_places(text: &str) -> Vec<Place> {
     let mut at = 0;
     text.split(' ')
         .map(|word| {
-            let place = [at, at + units(word)];
-            at = place[1] + 1;
-            place
+            let begins = at;
+            at += units(word) + 1;
+            let seen = word.trim_matches(is_blank);
+            let from = begins + units(&word[..word.len() - word.trim_start_matches(is_blank).len()]);
+            if seen.is_empty() { [begins, at - 1] } else { [from, from + units(seen)] }
         })
         .collect()
 }
@@ -156,6 +150,20 @@ mod tests {
             assert!(!fits(text, place), "{place:?}");
         }
         assert!(!fits("👍", [0, 1]));
+    }
+
+    #[test]
+    fn a_sign_that_nobody_sees_counts_as_space() {
+        for (text, words) in [("pay 15%\u{200f} now", "15%"), ("ندفع \u{2067}7000 ريال\u{2069} الحين", "7000 ريال"), ("ہم \u{202b}کل\u{202c} دیں", "کل"), ("ہم 15%ـ دے", "15%")] {
+            let from = units(&text[..text.find(words).unwrap()]);
+            let place = [from, from + units(words)];
+            assert!(fits(text, place), "{}", text.escape_debug());
+            // Neither at its start nor at its end.
+            if !text.contains('ـ') {
+                assert!(!fits(text, [place[0], place[1] + 1]) && !fits(text, [place[0] - 1, place[1]]), "{}", text.escape_debug());
+            }
+            assert!(words.contains(' ') || word_places(text).contains(&place) || text.contains('ـ'));
+        }
     }
 
     #[test]

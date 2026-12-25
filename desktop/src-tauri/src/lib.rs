@@ -43,6 +43,7 @@ pub mod notifications;
 pub mod overlay;
 pub mod owner;
 pub mod pending;
+pub mod people;
 pub mod playback_cache;
 pub mod permissions;
 pub mod plan;
@@ -54,6 +55,7 @@ pub mod recovered;
 pub mod receipts;
 pub mod recovery;
 pub mod refusal;
+pub mod said_yes;
 pub mod screens;
 pub mod secret_copy;
 pub mod sentence;
@@ -911,6 +913,8 @@ pub fn run() {
             commands::app_status,
             overlay::call::call_window,
             overlay::call::call_facts,
+            overlay::call::call_goal,
+            overlay::call::call_goal_set,
             overlay::call::call_share,
             commands::privacy_status,
             commands::share_check_run,
@@ -946,6 +950,27 @@ pub fn run() {
             commands::translate_toggle_lock,
             madad::madad_follow,
             madad::madad_command,
+            madad::after::madad_after,
+            madad::after::madad_answer,
+            madad::after::madad_pick,
+            madad::after::madad_picked,
+            madad::after::madad_before,
+            madad::after::madad_where,
+            madad::after::madad_where_set,
+            madad::after::madad_who,
+            madad::after::madad_people,
+            madad::after::madad_person_new,
+            madad::filing::madad_filing,
+            madad::filing::madad_file_now,
+            madad::hear::madad_hear_ready,
+            madad::hear::madad_hear,
+            madad::hear::madad_hear_stop,
+            madad::hear::madad_headset,
+            madad::hear::madad_headsets,
+            madad::share_card::madad_card,
+            madad::share_card::madad_card_link,
+            madad::share_card::madad_card_take_back,
+            madad::share_card::madad_card_share,
             commands::window_appearance,
             title_click::title_double_click,
             native_menu::native_menu_popup,
@@ -1271,6 +1296,18 @@ pub fn run() {
             commands::client_memory_add,
             commands::client_memory_update,
             commands::client_memory_delete,
+            people::people_list,
+            people::person_get,
+            people::person_label,
+            people::person_where,
+            people::person_where_set,
+            people::person_rules,
+            people::person_rule_read,
+            people::person_rule_save,
+            people::person_rule_delete,
+            people::person_try,
+            people::fact_answer,
+            people::topic_answer,
             commands::client_files_pick,
             commands::client_file_upload,
             commands::client_instructions_add,

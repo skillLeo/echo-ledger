@@ -1,8 +1,10 @@
 /* The pages before and after a call and the choice of the person. Every colour and size is a token (frame.test.ts reads this file too). */
 
 .mdp { --mdp-care: color-mix(in srgb, var(--el-role-warning-default) 40%, transparent); --mdp-good: color-mix(in srgb, var(--el-role-success-default) 40%, transparent); display: flex; flex: 1; min-block-size: 0; }
-.mdp-side { display: flex; flex: 1; flex-direction: column; gap: var(--el-space-8); min-inline-size: 0; padding: var(--el-space-12) var(--el-space-24) var(--el-space-16); overflow: hidden auto; background: var(--el-role-bg-call-raised); }
-.mdp-side--me { background: var(--el-role-bg-call); flex: 0 0 calc(var(--el-call-window-split) * 100%); border-inline-end: var(--mdf-line); }
+.mdp-side { --mdp-gap: var(--el-space-8); display: flex; flex: 1; flex-direction: column; gap: var(--mdp-gap); min-inline-size: 0; padding: var(--el-space-12) var(--el-space-24) var(--el-space-16); overflow: hidden auto; background: var(--el-role-bg-call-raised); }
+/* Where a side goes on under its edge, its end is soft: a veil over the padding, so it never lies on the last line. */
+.mdf:not([data-stacked], [data-side]) .mdp-side::after { content: ""; position: sticky; inset-block-end: calc(-1 * var(--el-space-16)); flex: none; block-size: var(--el-space-16); margin: calc(-1 * var(--mdp-gap)) calc(-1 * var(--el-space-24)) calc(-1 * var(--el-space-16)); background: linear-gradient(transparent, var(--mdp-ground, var(--el-role-bg-call-raised))); pointer-events: none; }
+.mdp-side--me { --mdp-ground: var(--el-role-bg-call); background: var(--mdp-ground); flex: 0 0 calc(var(--el-call-window-split) * 100%); border-inline-end: var(--mdf-line); }
 :where(.mdp, .mdp-pick, .mdp-learned, .mdp-practice) :where(h2, h3, p, ol, ul, dl, dd) { margin: 0; padding: 0; font: inherit; list-style: none; }
 :where(.mdp, .mdp-pick, .mdp-learned) :where(input:not([type="checkbox"])) { appearance: none; inline-size: 100%; min-block-size: var(--mdf-press); margin: 0; padding-inline: var(--el-space-12); border: var(--el-border-hairline) solid var(--el-role-border-strong); border-radius: var(--el-radius-lg); background: var(--el-role-bg-canvas); color: inherit; font: inherit; }
 :where(.mdp, .mdp-pick, .mdp-learned) :where(input):focus-visible { outline: var(--el-focus-width) solid var(--el-role-accent-focus); outline-offset: 0; }
@@ -30,7 +32,7 @@
 .mdp-check > .mdf-icon:first-child { color: var(--el-role-text-secondary); }
 .mdp-help { font-size: var(--el-desktop-text-secondary-size); line-height: var(--el-desktop-text-secondary-line); }
 .mdp-goal { display: flex; flex-direction: column; gap: var(--el-space-4); margin-block-start: auto; padding-block-start: var(--el-space-8); }
-.mdp-head > h2:focus:not(:focus-visible) { outline: none; }
+:is(.mdp-head, .mdp-side) > h2:focus:not(:focus-visible) { outline: none; }
 .mdp-there { display: flex; align-items: center; gap: var(--el-space-4); margin-inline-start: auto; color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-secondary-size); font-variant-numeric: tabular-nums; }
 .mdp-there > .mdf-icon { flex: none; inline-size: var(--el-icon-sm); block-size: var(--el-icon-sm); }
 .mdp-where { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: var(--el-space-8) var(--el-space-12); padding: var(--el-space-12) var(--el-space-16); border: var(--mdf-line); border-radius: var(--el-radius-lg); background: var(--el-role-bg-surface); }
@@ -62,6 +64,8 @@
 .mdp-sentence { flex: 1 0 auto; max-block-size: calc(var(--el-space-64) + var(--el-space-48)); }
 .mdp-say { font-weight: 600; }
 .mdp-meaning { color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-secondary-size); }
+/* Nastaliq reaches far above and below its own line, into the row of the other language. */
+.mdp-sentence .mdp-meaning[data-face="ur"], .mdp-sentence .mdp-say[data-face="ur"] + .mdp-meaning { margin-block-start: var(--el-space-8); }
 /* Their own direction, but on the side where the window's reading starts. */
 [dir="ltr"] :is(.mdp-say, .mdp-meaning, .mdp-message > span) { text-align: left; }
 [dir="rtl"] :is(.mdp-say, .mdp-meaning, .mdp-message > span) { text-align: right; }
@@ -70,22 +74,27 @@
 .mdp-empty { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: var(--el-space-16); padding: var(--el-space-24); color: var(--el-role-text-secondary); text-align: center; }
 
 /* After */
-.mdp--after .mdp-side { gap: var(--el-space-12); }
+.mdp--after .mdp-side { --mdp-gap: var(--el-space-12); }
 .mdp-wanted { display: flex; flex: none; flex-direction: column; padding-block-end: var(--el-space-12); border-block-end: var(--mdf-line); overflow-wrap: anywhere; }
 .mdp-step { min-block-size: calc(var(--el-space-48) + var(--el-space-12)); }
 label.mdp-step { cursor: pointer; }
 .mdp-step > .mdf-icon { color: var(--el-role-text-secondary); }
 .mdp-step > input { flex: none; inline-size: var(--el-icon-md); block-size: var(--el-icon-md); margin: 0; accent-color: var(--el-role-accent-default); }
 .mdp-step[data-done] .mdp-value { color: var(--el-role-text-secondary); text-decoration: line-through; }
+/* "Keep this call in James's file?": a question about the whole call, so it stands above what came of it. */
+.mdp-keep { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: var(--el-space-8) var(--el-space-12); padding: var(--el-space-12); border: var(--mdf-line); border-radius: var(--el-radius-lg); background: var(--el-role-bg-surface); overflow-wrap: anywhere; }
+.mdp-keep > .mdp-words { flex: 1; flex-basis: calc(var(--el-space-64) * 3); }
 .mdp-open { flex-wrap: wrap; border-color: var(--mdp-care); background: var(--el-role-warning-soft); }
 .mdp-open > .mdf-icon { color: var(--el-role-warning-default); }
 .mdp-open > .mdp-words { flex-basis: calc(var(--el-space-64) * 2); }
 .mdp-card { display: grid; flex: none; grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(var(--el-space-64) * 3.5)), 1fr)); border: var(--el-border-hairline) solid var(--mdp-care); border-radius: var(--el-radius-sheet); background: var(--el-role-bg-surface); }
 .mdp-card[data-agreed] { border-color: var(--mdp-good); }
-.mdp-card-side { min-inline-size: 0; padding: var(--el-space-16) var(--el-space-20); }
+/* Both halves share their rows, so each row is as high as the higher of the two and the lines meet. A card has fewer rows than this. */
+.mdp-card-side { display: grid; grid-row: span 16; grid-template: subgrid / minmax(0, 1fr); min-inline-size: 0; padding: var(--el-space-16) var(--el-space-20); }
+.mdp-card-side > dl { display: contents; }
 .mdp-card-side > h3 { display: flex; align-items: center; gap: var(--el-space-8); padding-block-end: var(--el-space-8); color: var(--el-role-warning-default); font-size: var(--el-text-section-size); font-weight: 600; }
 .mdp-card[data-agreed] h3 { color: var(--el-role-success-default); }
-.mdp-card-side dl > div { display: flex; justify-content: space-between; gap: var(--el-space-12); padding-block: var(--el-space-8); border-block-start: var(--mdf-line); }
+.mdp-card-side dl > div { display: flex; align-items: center; justify-content: space-between; gap: var(--el-space-12); padding-block: var(--el-space-8); border-block-start: var(--mdf-line); }
 .mdp-card-side[data-face="ur"] dl > div { padding-block: 0; }
 .mdp-card-side dt { color: var(--el-role-text-secondary); }
 .mdp-card-side dd { font-weight: 600; text-align: end; }
@@ -136,6 +145,7 @@ label.mdp-step { cursor: pointer; }
 .mdp-person strong { font-weight: 600; }
 .mdp-person > .mdf-icon { color: var(--el-role-accent-text); }
 .mdp-person-icon { display: grid; flex: none; place-items: center; inline-size: var(--el-space-32); block-size: var(--el-space-32); border-radius: var(--el-radius-md); background: var(--el-role-bg-subtle); color: var(--el-role-text-secondary); }
+.mdp-pick-failed { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-8) var(--el-space-12); }
 .mdp-pick-acts { display: flex; gap: var(--el-space-8); padding-block-start: var(--el-space-12); border-block-start: var(--mdf-line); }
 .mdp-pick-acts > .mdf-holder { flex: 1; min-inline-size: 0; }
 .mdp-pick-acts .mdp-act { inline-size: 100%; overflow-wrap: anywhere; }

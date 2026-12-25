@@ -1,18 +1,23 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { CallEvent, CallState, CheckCard } from "../store/events";
+import type { Agreed, CallEvent, CallState, CheckCard } from "../store/events";
 import { fastCall } from "../store/testCall";
 import { word, type WindowLang } from "../words";
 import { CallPage, TITLE, type CallPageProps } from "./CallPage";
 import type { CallListener, CallSource } from "./source";
 import { startCallPage } from "./start";
+import bothYes from "../../../../docs/madad-samples/cards/9-both-yes.json";
+import saidYes from "../../../../docs/madad-samples/agreed.changed-agreed.json";
 
 const CALL = fastCall({ minutes: 1, facts: true });
 const [first] = CALL;
 if (first.type !== "call.state") throw new Error("a call says first how it stands");
 const NAME = "Marker Name";
 const stateOf = (change: Partial<CallState>): CallState => ({ ...first.data, ...change, sides: { ...first.data.sides, them: { ...first.data.sides.them, name: NAME } } });
+const DEAL = saidYes.data as unknown as Agreed;
+const [POINT] = DEAL.items;
+const deals = (seq: number, change: Partial<Agreed> = {}): CallEvent => ({ ...first, seq, type: "agreed.changed", data: { ...DEAL, ...change } });
 const says = (seq: number, change: Partial<CallState>): CallEvent => ({ ...first, seq, data: stateOf(change) });
 
 let opened: { from: number | undefined; open: boolean }[];
@@ -90,14 +95,90 @@ describe("the page that follows a call", () => {
     expect(screen.queryByRole("button", { name: word("level.everyLine", "en") })).toBeNull();
   });
 
-  it("has a page for the deal only when there is something to put on it", () => {
+  it("has a page for the deal only when there is a point on it, and nothing to press there", () => {
     show();
-    give(says(1, { state: "live" }));
-    expect(screen.queryByRole("button", { name: word("tab.1", "en") })).toBeNull();
+    const tab = () => screen.queryByRole("button", { name: word("tab.1", "en") });
+    give(says(1, { state: "live" }), deals(2, { state: "none", agreed_at: undefined, items: [] }));
+    expect(tab()).toBeNull();
+    give(deals(3));
+    fireEvent.click(tab()!);
+    const panel = document.querySelector(".mdf-panel")!;
+    expect(panel).toHaveTextContent("Website");
+    expect(panel).toHaveTextContent("4,500 SAR");
+    // A name stands between two marks that keep its direction.
+    expect(panel.textContent!.replace(/[\u2068\u2069]/g, "")).toContain(word("agreed.saved", "en", { name: "Marker File" }));
+    expect(panel.querySelectorAll(".mdg button")).toHaveLength(0);
+    // The last point taken out again: the page goes, and the file stands there.
+    give(deals(4, { state: "none", agreed_at: undefined, items: [] }));
+    expect(tab()).toBeNull();
+    expect(document.querySelector(".mdf-panel .mdww-file")).not.toBeNull();
+  });
+
+  it("keeps the deal in its place after the call, and no longer says what comes during one", () => {
+    const during = [word("strip.emptyCheck", "en"), word("strip.emptySay", "en")];
+    const strip = () => document.querySelector(".mdf-strip-cards");
+    show();
+    give(says(1, { state: "live" }), deals(2));
+    for (const words of during) expect(strip()).toHaveTextContent(words);
+    expect(strip()!.querySelector(".mds-tile")).toBeNull();
+    give(says(3, { state: "after" }));
+    expect(strip()!.querySelectorAll(".mds-tile")).toHaveLength(1);
+    expect(strip()).toHaveTextContent(`${word("L.deal", "en")}Website4,500 SAR`);
+    for (const words of during) expect(text()).not.toContain(words);
+    // Nobody checked that nothing is wrong.
+    expect(text()).not.toContain(word("L.okQuiet", "en"));
+    // The same when the line was cut and the page learns all of it at once; and nothing at all when nothing was agreed.
+    give(says(4, { state: "ended" }));
+    expect(strip()!.querySelectorAll(".mds-tile")).toHaveLength(1);
     cleanup();
-    show({ agreedPanel: <p>the deal</p> });
-    give(says(1, { state: "live" }));
-    expect(screen.getByRole("button", { name: word("tab.1", "en") })).toBeInTheDocument();
+    show();
+    give(says(1, { state: "ended" }));
+    expect(strip()).toBeNull();
+  });
+
+  it("shows every point of a long deal after the call, and lets the keyboard reach the rows below", () => {
+    const deal = (count: number) => ({ items: Array.from({ length: count }, (_, n) => ({ ...POINT, id: `ag-${n}` })) });
+    const tiles = () => document.querySelector<HTMLElement>(".mdww-tiles")!;
+    show();
+    give(says(1, { state: "after" }), deals(2, deal(4)));
+    expect(tiles()).not.toHaveAttribute("tabindex");
+    give(deals(3, deal(6)));
+    expect(tiles().querySelectorAll(".mds-tile")).toHaveLength(6);
+    expect(tiles()).toHaveAttribute("tabindex", "0");
+    expect(tiles()).toHaveAccessibleName(word("L.deal", "en"));
+  });
+
+  it("puts the points into the yes of both sides, and the deal in its place when that card goes", () => {
+    show();
+    give(says(1, { state: "live" }), deals(2), { ...first, seq: 3, type: "check.card", data: bothYes.data } as unknown as CallEvent);
+    const card = () => document.querySelector(".mdww-card--check .mdc");
+    expect(card()!.querySelectorAll(".mds-tile")).toHaveLength(1);
+    give(says(4, { state: "after" }));
+    expect(document.querySelectorAll(".mdf-strip-cards .mds-tile")).toHaveLength(1);
+    give({ ...first, seq: 5, type: "check.gone", data: { card_id: bothYes.data.card.id, why: "done" } } as unknown as CallEvent);
+    expect(card()).toBeNull();
+    expect(document.querySelectorAll(".mdf-strip-cards .mds-tile")).toHaveLength(1);
+  });
+
+  it("says the deal in one line in a low window, with a tick only when both said yes", () => {
+    Object.defineProperty(window, "innerHeight", { value: 560, configurable: true });
+    Object.defineProperty(window, "innerWidth", { value: 1024, configurable: true });
+    show();
+    give(says(1, { state: "after" }), deals(2));
+    const row = () => document.querySelector<HTMLElement>(".mdww-deal-line")!;
+    expect(row()).toHaveTextContent(`${word("L.deal", "en")} · 4,500 SAR`);
+    expect(row().dataset.good).toBe("true");
+    give(deals(3, { state: "draft", agreed_at: undefined }));
+    expect(row().dataset.good).toBeUndefined();
+  });
+
+  it("keeps the lines when a point of the deal has a part missing", () => {
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    show();
+    give(says(1, { state: "after" }), { ...(CALL[1] as CallEvent), seq: 2 }, deals(3, { items: [{ ...POINT, topic: null } as unknown as Agreed["items"][number]] }));
+    expect(text()).not.toContain(word("web.broken", "en"));
+    expect(document.querySelectorAll(".mdw-line").length).toBe(1);
+    quiet.mockRestore();
   });
 
   it("waits while nobody records, and starts by itself", () => {

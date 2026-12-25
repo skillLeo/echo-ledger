@@ -288,7 +288,7 @@ class RecordingEarTest : AppTest() {
             End("the call ends", 3_200) { helper.listener!!.onCallEnded() },
             End("stopped by hand", 3_200) { press(RecordingService.ACTION_STOP) },
             End("too short, thrown away", 2_000) { helper.listener!!.onCallEnded() },
-            End("the service is closed", 3_200) { destroyNow(service) }
+            End("the service is closed", 3_200) { closeService(service.get()) }
         )
         PretendRelay().use { relay ->
             FileWatch(app).use { watch ->

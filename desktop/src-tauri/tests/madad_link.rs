@@ -492,9 +492,11 @@ async fn ten_lines_go_out_with_their_sound_and_ten_answers_come_back_to_the_righ
     until("the checks", || stage.window.state()["checks"] == "on" && relay.line().takes).await;
     app.records(0, 12_000).await;
     stage.passes(12_000);
+    // Short lines, all of the last second: a line waits 1.45 s after its end for the second ear and then settles without it,
+    // and the clock stands still here from now on.
     for (n, price) in PRICES.iter().enumerate() {
-        let start = 1_000 * n as u64;
-        stage.hears(start, start + 900, &format!("The price is {price} riyals."));
+        let start = 10_800 + 100 * n as u64;
+        stage.hears(start, start + 100, &format!("The price is {price} riyals."));
     }
     until("eleven jobs", || relay.line().jobs("second_ear").len() == 11).await;
     until("their sound", || [Side::Me, Side::Them].iter().all(|side| relay.line().sound_to(*side) == 12_000)).await;
@@ -510,7 +512,7 @@ async fn ten_lines_go_out_with_their_sound_and_ten_answers_come_back_to_the_righ
         assert_eq!(data["heard"], format!("The price is {price} riyals."));
         assert_eq!(job["at_ms"], 12_000);
         let (start, end) = (data["start_ms"].as_u64().unwrap(), data["end_ms"].as_u64().unwrap());
-        assert_eq!(line.sound_of(Side::Them, start, end), 900, "all of its sound: {start}..{end}");
+        assert_eq!(line.sound_of(Side::Them, start, end), 100, "all of its sound: {start}..{end}");
     }
     // The last line is taken back, then the answers come, the newest first.
     let gone = jobs[10]["data"]["line_id"].as_str().unwrap().to_string();
@@ -836,6 +838,9 @@ async fn after_the_last_break_of_the_record_no_sound_leaves() {
             assert!(!matches!(out, Out::Send(message) if message.kind == "line.final"), "a fault on purpose");
             self.0.give(now, out)
         }
+        fn whole(&mut self, parts: Vec<Told1>) {
+            self.0.whole(parts);
+        }
     }
     let relay = Relay::start().await;
     let app = App::new(&relay);
@@ -877,6 +882,41 @@ async fn an_app_that_quits_in_the_middle_of_a_call_says_goodbye() {
     assert!(took.await.unwrap() < Duration::from_secs(5));
     assert_eq!(relay.line().closed, Some(1_000), "the relay heard it before the app was gone");
     assert!(!app.hears(Channel::Mic) && !app.hears(Channel::System));
+}
+
+/// A web page follows the call: it gets the whole call first, and then every message by its number.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_web_page_that_follows_gets_the_call_so_far_and_every_message_after_it() {
+    let relay = Relay::start().await;
+    let app = App::new(&relay);
+    let stage = Stage::new(&app, quick());
+    stage.records(0, |_| {});
+    until("the checks", || stage.window.state()["checks"] == "on" && relay.line().takes).await;
+    app.records(0, 1_000).await;
+    stage.passes(1_000);
+    stage.hears(0, 900, "The price is 2,000 riyals.");
+    until("its line", || relay.line().of("line.final").len() == 1).await;
+    assert!(relay.line().of("call.snapshot").is_empty(), "nobody has asked for it");
+    let call = relay.line().messages[0]["call"].clone();
+    let viewers = |count: u32, whole: bool| json!({"type": "viewers", "call": call, "count": count, "whole": whole});
+    relay.says(viewers(1, true));
+    until("the call so far", || !relay.line().of("call.snapshot").is_empty()).await;
+    let so_far = relay.line().of("call.snapshot").remove(0);
+    assert_eq!((&so_far["data"]["lines"][0]["id"], &so_far["data"]["part"]), (&json!("them-1"), &json!(1)));
+    // The call goes on, with its sound, and no number is missing behind the one the page has.
+    stage.passes(1_000);
+    app.records(1_000, 2_000).await;
+    stage.hears(1_000, 1_900, "The price is 3,000 riyals.");
+    until("the next line and its sound", || relay.line().of("line.final").len() == 2 && relay.line().sound_to(Side::Them) == 2_000).await;
+    let line = relay.line();
+    let place = line.messages.iter().position(|message| message["type"] == "call.snapshot").unwrap();
+    let numbers: Vec<u64> = line.messages[place..].iter().filter(|message| message["type"] != "job").filter_map(|message| message["seq"].as_u64()).collect();
+    assert!(numbers.len() > 1 && numbers.windows(2).all(|two| two[1] == two[0] + 1), "{numbers:?}");
+    // The page is gone. When one comes later it gets the call of that moment.
+    relay.says(viewers(0, false));
+    relay.says(viewers(2, true));
+    until("the call of that moment", || relay.line().of("call.snapshot").iter().any(|part| part["data"]["lines"].as_array().is_some_and(|lines| lines.len() == 2))).await;
+    assert_eq!(relay.connections(), 1);
 }
 
 /// Mute and pause belong to the recording: a second link for it, after a fault in its record, opens neither.
@@ -957,6 +997,7 @@ fn told(orders: &door::Orders) -> Vec<Value> {
                 FromRelay::Is(There::Away) => json!("away"),
                 FromRelay::Is(There::New) => json!("new"),
                 FromRelay::Result(text) => serde_json::from_str(&text).unwrap(),
+                FromRelay::Whole => json!("whole"),
             })
         }
         _ => None,

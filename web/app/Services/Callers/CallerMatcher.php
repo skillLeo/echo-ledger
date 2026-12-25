@@ -8,6 +8,9 @@ use App\Models\CaptureSession;
 use App\Models\Client;
 use App\Models\ClientContact;
 use App\Stt\LanguageChoice;
+use App\Support\PhoneNumber;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 
 /**
  * Caller names (since v1.2): the person a recording was with, as the device saw them (WhatsApp's call notification,
@@ -32,12 +35,13 @@ final class CallerMatcher
         ];
     }
 
-    /** The last 10 digits of a phone number (null without at least 6), so local and international forms match. */
+    /**
+     * What a contact's number is found by (`client_contacts.phone_digits`; null without at least 6 digits): the last 10
+     * digits inside its country, so the local and the international form of a number have the same.
+     */
     public static function digits(?string $phone): ?string
     {
-        $digits = (string) preg_replace('/\D+/', '', (string) $phone);
-
-        return strlen($digits) >= 6 ? substr($digits, -10) : null;
+        return PhoneNumber::read($phone)?->key;
     }
 
     /** A name for comparing: lower case, single spaces, without emoji or symbols around it. */
@@ -69,12 +73,10 @@ final class CallerMatcher
     public function match(int $workspaceId, ?string $name, ?string $number, ?int $userId = null): array
     {
         $clients = Client::acrossPeople()->where('workspace_id', $workspaceId)->when($userId !== null, fn ($q) => $q->where('user_id', $userId));
-        $digits = self::digits($number);
-        if ($digits !== null) {
-            $contact = ClientContact::query()->where('phone_digits', $digits)->whereIn('client_id', (clone $clients)->select('id'))->oldest('id')->first();
-            if ($contact !== null) {
-                return ['contact' => $contact, 'client' => $contact->client];
-            }
+        $called = PhoneNumber::read($number);
+        $contact = $called === null ? null : self::meant($called, self::withNumber($called, (clone $clients)->select('id')));
+        if ($contact !== null) {
+            return ['contact' => $contact, 'client' => $contact->client];
         }
         // Since v1.5 a contact rule can name an email: a caller seen by an address (a calendar guest) matches it.
         $email = collect([$number, $name])->map(fn (?string $v): string => mb_strtolower(trim((string) $v)))
@@ -101,6 +103,32 @@ final class CallerMatcher
         }
 
         return ['contact' => null, 'client' => null];
+    }
+
+    /**
+     * The contacts of these projects whose number can be this one, the oldest first.
+     *
+     * @param  Builder<Client>|list<string>  $clients  the projects' ids
+     * @return Collection<int, ClientContact>
+     */
+    public static function withNumber(PhoneNumber $number, Builder|array $clients): Collection
+    {
+        return ClientContact::query()->with('client')->whereIn('phone_digits', $number->keys())->whereIn('client_id', $clients)->oldest('id')->get()
+            ->filter(fn (ClientContact $c): bool => PhoneNumber::read($c->phone)?->same($number) === true)->values();
+    }
+
+    /**
+     * The contact a number means: the one written exactly so first, else the oldest. A local number that contacts of two
+     * countries can have (050 123 4567 is one in Saudi Arabia and one in the Emirates) means neither: no guess.
+     *
+     * @param  Collection<int, ClientContact>  $contacts  those whose number can be this one
+     */
+    private static function meant(PhoneNumber $number, Collection $contacts): ?ClientContact
+    {
+        $written = $contacts->first(fn (ClientContact $c): bool => PhoneNumber::read($c->phone)?->written() === $number->written());
+        $countries = $contacts->map(fn (ClientContact $c): ?string => PhoneNumber::read($c->phone)?->country)->filter()->unique();
+
+        return $written ?? ($countries->count() > 1 ? null : $contacts->first());
     }
 
     /**

@@ -1,0 +1,1159 @@
+{
+ "about": "Invented: a file, two calls and 60 questions. want: where the answer comes from and its row, none = I am not sure, nothing = no answer at all.",
+ "today": "2026-12-25",
+ "pack": {
+  "pack": "1.0",
+  "version": 41,
+  "workspace_id": 12,
+  "user_id": 31,
+  "file_id": "p_client",
+  "kind": "client",
+  "made_at": "2026-12-25T10:58:00+03:00",
+  "read": {
+   "done": 7,
+   "of": 7
+  },
+  "money": {
+   "bare": "SAR",
+   "riyal": "SAR"
+  },
+  "topics": [
+   {
+    "id": "t-website",
+    "kind": "price",
+    "names": {
+     "en": "Website",
+     "ar": "الموقع",
+     "ur": "ویب سائٹ"
+    },
+    "words": {
+     "en": [
+      "website",
+      "site"
+     ],
+     "ar": [
+      "الموقع",
+      "الويب سايت"
+     ],
+     "ur": [
+      "ویب سائٹ",
+      "سائٹ"
+     ],
+     "ur-Latn": [
+      "website",
+      "site"
+     ]
+    },
+    "deal": {
+     "fact_id": "F-2026-12-01",
+     "value": {
+      "kind": "amount",
+      "value": 5000,
+      "unit": "SAR"
+     },
+     "closed_by": "user",
+     "at": "2026-12-01T15:12:00+03:00",
+     "proof": [
+      {
+       "kind": "call",
+       "recording_id": "r_2026-12-01",
+       "start_ms": 872000,
+       "end_ms": 875400,
+       "said_by": "them",
+       "quote": "Five thousand for the website is fine.",
+       "quote_lang": "en",
+       "at": "2026-12-01T15:12:00+03:00",
+       "playable": true
+      }
+     ]
+    }
+   },
+   {
+    "id": "t-app",
+    "kind": "price",
+    "names": {
+     "en": "Mobile app",
+     "ar": "التطبيق",
+     "ur": "موبائل ایپ"
+    },
+    "words": {
+     "en": [
+      "app",
+      "mobile app"
+     ],
+     "ar": [
+      "التطبيق",
+      "تطبيق الجوال"
+     ],
+     "ur": [
+      "ایپ",
+      "موبائل ایپ"
+     ],
+     "ur-Latn": [
+      "app",
+      "mobile app"
+     ]
+    },
+    "apart": {
+     "how": "own_price",
+     "proof": [
+      {
+       "kind": "document",
+       "file_id": "f_q2",
+       "name": "Quotation-v2.pdf",
+       "page": 2,
+       "quote": "Mobile app: separate price.",
+       "quote_lang": "en"
+      }
+     ]
+    }
+   },
+   {
+    "id": "t-hosting",
+    "kind": "price",
+    "names": {
+     "en": "Hosting",
+     "ar": "الاستضافة",
+     "ur": "ہوسٹنگ"
+    },
+    "words": {
+     "en": [
+      "hosting"
+     ],
+     "ar": [
+      "الاستضافة"
+     ],
+     "ur": [
+      "ہوسٹنگ"
+     ],
+     "ur-Latn": [
+      "hosting"
+     ]
+    },
+    "deal": {
+     "fact_id": "F-2026-11-10",
+     "value": {
+      "kind": "amount",
+      "value": 300,
+      "unit": "SAR",
+      "per": "month"
+     },
+     "closed_by": "user",
+     "at": "2026-11-10T15:12:00+03:00",
+     "proof": [
+      {
+       "kind": "call",
+       "recording_id": "r_2026-11-10",
+       "start_ms": 872000,
+       "end_ms": 875400,
+       "said_by": "them",
+       "quote": "Three hundred a month for the hosting, agreed.",
+       "quote_lang": "en",
+       "at": "2026-11-10T15:12:00+03:00",
+       "playable": true
+      }
+     ]
+    }
+   },
+   {
+    "id": "t-logo",
+    "kind": "price",
+    "names": {
+     "en": "Logo",
+     "ar": "الشعار",
+     "ur": "لوگو"
+    },
+    "words": {
+     "en": [
+      "logo"
+     ],
+     "ar": [
+      "الشعار",
+      "اللوجو"
+     ],
+     "ur": [
+      "لوگو"
+     ],
+     "ur-Latn": [
+      "logo"
+     ]
+    },
+    "last": {
+     "value": {
+      "kind": "amount",
+      "value": 800,
+      "unit": "SAR"
+     },
+     "by": "them",
+     "at": "2026-12-03T11:00:00+03:00",
+     "proof": [
+      {
+       "kind": "call",
+       "recording_id": "r_2026-12-03",
+       "start_ms": 872000,
+       "end_ms": 875400,
+       "said_by": "them",
+       "quote": "I can pay eight hundred for the logo.",
+       "quote_lang": "en",
+       "at": "2026-12-03T15:12:00+03:00",
+       "playable": true
+      }
+     ]
+    }
+   },
+   {
+    "id": "t-delivery",
+    "kind": "date",
+    "names": {
+     "en": "Delivery",
+     "ar": "التسليم",
+     "ur": "ڈیلیوری"
+    },
+    "words": {
+     "en": [
+      "delivery"
+     ],
+     "ar": [
+      "التسليم"
+     ],
+     "ur": [
+      "ڈیلیوری"
+     ],
+     "ur-Latn": [
+      "delivery"
+     ]
+    },
+    "deal": {
+     "fact_id": "F-2026-12-01",
+     "value": {
+      "kind": "date",
+      "value": {
+       "day": 14,
+       "month": 1,
+       "year": 2027
+      }
+     },
+     "closed_by": "user",
+     "at": "2026-12-01T15:12:00+03:00",
+     "proof": [
+      {
+       "kind": "call",
+       "recording_id": "r_2026-12-01",
+       "start_ms": 872000,
+       "end_ms": 875400,
+       "said_by": "them",
+       "quote": "We deliver on the fourteenth of January.",
+       "quote_lang": "en",
+       "at": "2026-12-01T15:12:00+03:00",
+       "playable": true
+      }
+     ]
+    }
+   },
+   {
+    "id": "t-training",
+    "kind": "price",
+    "names": {
+     "en": "Training",
+     "ar": "التدريب",
+     "ur": "ٹریننگ"
+    },
+    "words": {
+     "en": [
+      "training"
+     ],
+     "ar": [
+      "التدريب"
+     ],
+     "ur": [
+      "ٹریننگ"
+     ],
+     "ur-Latn": [
+      "training"
+     ]
+    },
+    "apart": {
+     "how": "not_included",
+     "proof": [
+      {
+       "kind": "document",
+       "file_id": "f_q2",
+       "name": "Quotation-v2.pdf",
+       "page": 3,
+       "quote": "Training is not included.",
+       "quote_lang": "en"
+      }
+     ]
+    }
+   },
+   {
+    "id": "t-video",
+    "kind": "price",
+    "names": {
+     "en": "Video",
+     "ar": "الفيديو",
+     "ur": "ویڈیو"
+    },
+    "words": {
+     "en": [
+      "video"
+     ],
+     "ar": [
+      "الفيديو"
+     ],
+     "ur": [
+      "ویڈیو"
+     ],
+     "ur-Latn": [
+      "video"
+     ]
+    }
+   },
+   {
+    "id": "t-support",
+    "kind": "price",
+    "names": {
+     "en": "Support",
+     "ar": "الدعم",
+     "ur": "سپورٹ"
+    },
+    "words": {
+     "en": [
+      "support"
+     ],
+     "ar": [
+      "الدعم"
+     ],
+     "ur": [
+      "سپورٹ"
+     ],
+     "ur-Latn": [
+      "support"
+     ]
+    },
+    "deal": {
+     "fact_id": "F-x",
+     "value": {
+      "kind": "amount",
+      "value": 700,
+      "unit": "SAR"
+     },
+     "closed_by": "user",
+     "at": "2026-12-01T15:12:00+03:00",
+     "proof": []
+    }
+   }
+  ],
+  "promises": [
+   {
+    "id": "p-logo",
+    "by": "them",
+    "what": {
+     "en": "Logo payment",
+     "ar": "دفعة الشعار",
+     "ur": "لوگو کی ادائیگی"
+    },
+    "due": "2026-12-08",
+    "times": 2,
+    "proof": [
+     {
+      "kind": "call",
+      "recording_id": "r_2026-12-01",
+      "start_ms": 872000,
+      "end_ms": 875400,
+      "said_by": "them",
+      "quote": "I will pay for the logo next week.",
+      "quote_lang": "en",
+      "at": "2026-12-01T15:12:00+03:00",
+      "playable": true
+     }
+    ]
+   }
+  ],
+  "names": [
+   {
+    "id": "n-1",
+    "kind": "person",
+    "en": "James",
+    "ar": "جيمس",
+    "ur": "جیمز"
+   }
+  ],
+  "private": {
+   "rules": [
+    {
+     "id": "r-1",
+     "topic": "t-website",
+     "kind": "price",
+     "op": "at_least",
+     "value": {
+      "kind": "amount",
+      "value": 4500,
+      "unit": "SAR"
+     },
+     "text": "Not below 4,500 for the website"
+    }
+   ]
+  }
+ },
+ "calls": {
+  "empty": {
+   "said": [],
+   "agreed": []
+  },
+  "busy": {
+   "said": [
+    {
+     "side": "me",
+     "topic": {
+      "id": "t-app",
+      "names": {
+       "en": "Mobile app",
+       "ar": "التطبيق",
+       "ur": "موبائل ایپ"
+      }
+     },
+     "value": {
+      "kind": "amount",
+      "value": 3000,
+      "unit": "SAR"
+     },
+     "asked": false,
+     "proof": [
+      {
+       "kind": "this_call",
+       "line_id": "me-12",
+       "start_ms": 308100,
+       "end_ms": 311900,
+       "said_by": "me",
+       "quote": "The app would be three thousand.",
+       "quote_lang": "en"
+      }
+     ]
+    },
+    {
+     "side": "them",
+     "topic": {
+      "id": "t-app",
+      "names": {
+       "en": "Mobile app",
+       "ar": "التطبيق",
+       "ur": "موبائل ایپ"
+      }
+     },
+     "value": {
+      "kind": "amount",
+      "value": 2500,
+      "unit": "SAR"
+     },
+     "asked": false,
+     "proof": [
+      {
+       "kind": "this_call",
+       "line_id": "them-14",
+       "start_ms": 308100,
+       "end_ms": 311900,
+       "said_by": "them",
+       "quote": "I say two thousand five hundred.",
+       "quote_lang": "en"
+      }
+     ]
+    },
+    {
+     "side": "them",
+     "topic": {
+      "id": "t-training",
+      "names": {
+       "en": "Training",
+       "ar": "التدريب",
+       "ur": "ٹریننگ"
+      }
+     },
+     "value": {
+      "kind": "amount",
+      "value": 900,
+      "unit": "SAR"
+     },
+     "asked": true,
+     "proof": [
+      {
+       "kind": "this_call",
+       "line_id": "them-20",
+       "start_ms": 308100,
+       "end_ms": 311900,
+       "said_by": "them",
+       "quote": "Is the training nine hundred?",
+       "quote_lang": "en"
+      }
+     ]
+    }
+   ],
+   "agreed": [
+    {
+     "id": "ag-1",
+     "version": 2,
+     "topic": {
+      "id": "t-video",
+      "names": {
+       "en": "Video",
+       "ar": "الفيديو",
+       "ur": "ویڈیو"
+      }
+     },
+     "deal": {
+      "value": {
+       "kind": "amount",
+       "value": 1200,
+       "unit": "SAR"
+      },
+      "proof": [
+       {
+        "kind": "this_call",
+        "line_id": "me-30",
+        "start_ms": 308100,
+        "end_ms": 311900,
+        "said_by": "me",
+        "quote": "So one thousand two hundred for the video.",
+        "quote_lang": "en"
+       },
+       {
+        "kind": "this_call",
+        "line_id": "them-31",
+        "start_ms": 308100,
+        "end_ms": 311900,
+        "said_by": "them",
+        "quote": "Yes, agreed.",
+        "quote_lang": "en"
+       }
+      ]
+     }
+    },
+    {
+     "id": "ag-2",
+     "version": 1,
+     "topic": {
+      "id": "t-app",
+      "names": {
+       "en": "Mobile app",
+       "ar": "التطبيق",
+       "ur": "موبائل ایپ"
+      }
+     },
+     "offer": {
+      "value": {
+       "kind": "amount",
+       "value": 2500,
+       "unit": "SAR"
+      },
+      "by": "them",
+      "state": "proposed",
+      "proof": []
+     }
+    }
+   ]
+  }
+ },
+ "questions": [
+  {
+   "lang": "en",
+   "by": "them",
+   "call": "empty",
+   "text": "What did we agree for the website?",
+   "want": "file:deal.count",
+   "has": [
+    "5,000 riyals",
+    "1 December"
+   ]
+  },
+  {
+   "lang": "en",
+   "by": "them",
+   "call": "empty",
+   "text": "How much was the website again?",
+   "want": "file:deal.count",
+   "has": [
+    "5,000"
+   ]
+  },
+  {
+   "lang": "en",
+   "by": "them",
+   "call": "empty",
+   "text": "Didn't we say 4,000 for the website?",
+   "want": "file:deal.count",
+   "has": [
+    "5,000"
+   ]
+  },
+  {
+   "lang": "en",
+   "by": "them",
+   "call": "empty",
+   "text": "What did we say about the app?",
+   "want": "file:apart.own_price",
+   "has": [
+    "own price"
+   ]
+  },
+  {
+   "lang": "en",
+   "by": "them",
+   "call": "busy",
+   "text": "What did I say for the app?",
+   "want": "call:they.call",
+   "has": [
+    "you said 2,500",
+    "in this call"
+   ]
+  },
+  {
+   "lang": "en",
+   "by": "them",
+   "call": "busy",
+   "text": "And what was your offer for the app?",
+   "want": "call:we.call",
+   "has": [
+    "3,000"
+   ]
+  },
+  {
+   "lang": "en",
+   "by": "them",
+   "call": "empty",
+   "text": "Is the app included in the price of the website?",
+   "want": "file:apart.own_price",
+   "has": [
+    "own price"
+   ]
+  },
+  {
+   "lang": "en",
+   "by": "them",
+   "call": "empty",
+   "text": "The training is part of the price, right?",
+   "want": "file:apart.not_included",
+   "has": [
+    "without"
+   ]
+  },
+  {
+   "lang": "en",
+   "by": "them",
+   "call": "empty",
+   "text": "When did we say the delivery is?",
+   "want": "file:deal.date",
+   "has": [
+    "14 January"
+   ]
+  },
+  {
+   "lang": "en",
+   "by": "them",
+   "call": "busy",
+   "text": "How much is the hosting?",
+   "want": "file:deal.count",
+   "has": [
+    "300 riyals a month"
+   ]
+  },
+  {
+   "lang": "en",
+   "by": "them",
+   "call": "empty",
+   "text": "What did I offer for the logo?",
+   "want": "file:they.file",
+   "has": [
+    "800",
+    "3 December"
+   ]
+  },
+  {
+   "lang": "en",
+   "by": "them",
+   "call": "busy",
+   "text": "What did we agree for the video?",
+   "want": "call:deal.count",
+   "has": [
+    "1,200",
+    "in this call"
+   ]
+  },
+  {
+   "lang": "en",
+   "by": "them",
+   "call": "empty",
+   "text": "What did we agree for the website and the hosting?",
+   "want": "file:deal.count",
+   "has": [
+    "5,000",
+    "300 riyals a month"
+   ]
+  },
+  {
+   "lang": "en",
+   "by": "them",
+   "call": "empty",
+   "text": "What did we agree for the support?",
+   "want": "none",
+   "has": []
+  },
+  {
+   "lang": "en",
+   "by": "them",
+   "call": "empty",
+   "text": "What did we agree for the website photos?",
+   "want": "none",
+   "has": []
+  },
+  {
+   "lang": "en",
+   "by": "them",
+   "call": "empty",
+   "text": "What did we agree for the domain?",
+   "want": "none",
+   "has": []
+  },
+  {
+   "lang": "en",
+   "by": "them",
+   "call": "busy",
+   "text": "Can you do 4,000?",
+   "want": "nothing",
+   "has": [],
+   "look": {
+    "act": "offer",
+    "asks_me": true,
+    "answer_from": "user"
+   }
+  },
+  {
+   "lang": "en",
+   "by": "them",
+   "call": "empty",
+   "text": "What is your lowest price for the website?",
+   "want": "nothing",
+   "has": []
+  },
+  {
+   "lang": "en",
+   "by": "me",
+   "call": "empty",
+   "text": "what did they say about the logo",
+   "want": "file:they.file",
+   "has": [
+    "They said 800",
+    "3 December"
+   ]
+  },
+  {
+   "lang": "en",
+   "by": "me",
+   "call": "empty",
+   "text": "when did they promise the logo payment",
+   "want": "file:they.file",
+   "has": [
+    "8 December"
+   ]
+  },
+  {
+   "lang": "ar",
+   "by": "them",
+   "call": "empty",
+   "text": "كم اتفقنا على الموقع؟",
+   "want": "file:deal.count",
+   "has": [
+    "5,000 ريال",
+    "1 ديسمبر"
+   ]
+  },
+  {
+   "lang": "ar",
+   "by": "them",
+   "call": "empty",
+   "text": "ذكرني، بكم كان الموقع؟",
+   "want": "file:deal.count",
+   "has": [
+    "5,000"
+   ]
+  },
+  {
+   "lang": "ar",
+   "by": "them",
+   "call": "empty",
+   "text": "ما قلنا أربعة آلاف للموقع؟",
+   "want": "file:deal.count",
+   "has": [
+    "5,000"
+   ]
+  },
+  {
+   "lang": "ar",
+   "by": "them",
+   "call": "empty",
+   "text": "وش قلنا عن التطبيق؟",
+   "want": "file:apart.own_price",
+   "has": [
+    "منفصل"
+   ]
+  },
+  {
+   "lang": "ar",
+   "by": "them",
+   "call": "busy",
+   "text": "كم قلت لك أنا للتطبيق؟",
+   "want": "call:they.call",
+   "has": [
+    "2,500",
+    "قبل قليل"
+   ]
+  },
+  {
+   "lang": "ar",
+   "by": "them",
+   "call": "busy",
+   "text": "وكم كان عرضكم للتطبيق؟",
+   "want": "call:we.call",
+   "has": [
+    "3,000"
+   ]
+  },
+  {
+   "lang": "ar",
+   "by": "them",
+   "call": "empty",
+   "text": "هل التطبيق داخل سعر الموقع؟",
+   "want": "file:apart.own_price",
+   "has": [
+    "منفصل"
+   ]
+  },
+  {
+   "lang": "ar",
+   "by": "them",
+   "call": "empty",
+   "text": "التدريب شامل في السعر، صح؟",
+   "want": "file:apart.not_included",
+   "has": [
+    "بدون"
+   ]
+  },
+  {
+   "lang": "ar",
+   "by": "them",
+   "call": "empty",
+   "text": "متى موعد التسليم؟",
+   "want": "file:deal.date",
+   "has": [
+    "14 يناير"
+   ]
+  },
+  {
+   "lang": "ar",
+   "by": "them",
+   "call": "busy",
+   "text": "كم الاستضافة؟",
+   "want": "file:deal.count",
+   "has": [
+    "300 ريال شهري"
+   ]
+  },
+  {
+   "lang": "ar",
+   "by": "them",
+   "call": "empty",
+   "text": "كم عرضت عليكم للشعار؟",
+   "want": "file:they.file",
+   "has": [
+    "800",
+    "3 ديسمبر"
+   ]
+  },
+  {
+   "lang": "ar",
+   "by": "them",
+   "call": "busy",
+   "text": "على كم اتفقنا للفيديو؟",
+   "want": "call:deal.count",
+   "has": [
+    "1,200",
+    "قبل قليل"
+   ]
+  },
+  {
+   "lang": "ar",
+   "by": "them",
+   "call": "empty",
+   "text": "كم اتفقنا على الموقع والاستضافة؟",
+   "want": "file:deal.count",
+   "has": [
+    "5,000",
+    "300"
+   ]
+  },
+  {
+   "lang": "ar",
+   "by": "them",
+   "call": "empty",
+   "text": "كم اتفقنا على الدعم؟",
+   "want": "none",
+   "has": []
+  },
+  {
+   "lang": "ar",
+   "by": "them",
+   "call": "empty",
+   "text": "كم اتفقنا على صور الموقع؟",
+   "want": "none",
+   "has": []
+  },
+  {
+   "lang": "ar",
+   "by": "them",
+   "call": "empty",
+   "text": "كم اتفقنا على الدومين؟",
+   "want": "none",
+   "has": []
+  },
+  {
+   "lang": "ar",
+   "by": "them",
+   "call": "busy",
+   "text": "ممكن تخليها أربعة آلاف؟",
+   "want": "nothing",
+   "has": [],
+   "look": {
+    "act": "offer",
+    "asks_me": true,
+    "answer_from": "user"
+   }
+  },
+  {
+   "lang": "ar",
+   "by": "them",
+   "call": "empty",
+   "text": "كم آخر سعر للموقع؟",
+   "want": "nothing",
+   "has": []
+  },
+  {
+   "lang": "ar",
+   "by": "me",
+   "call": "empty",
+   "text": "وش قالوا عن الشعار",
+   "want": "file:they.file",
+   "has": [
+    "800"
+   ]
+  },
+  {
+   "lang": "ar",
+   "by": "me",
+   "call": "empty",
+   "text": "متى وعدوا بدفعة الشعار",
+   "want": "file:they.file",
+   "has": [
+    "8 ديسمبر"
+   ]
+  },
+  {
+   "lang": "ur",
+   "by": "them",
+   "call": "empty",
+   "text": "ویب سائٹ کے لیے کیا طے ہوا تھا؟",
+   "want": "file:deal.count",
+   "has": [
+    "5,000 ریال",
+    "یکم دسمبر"
+   ]
+  },
+  {
+   "lang": "ur",
+   "by": "them",
+   "call": "empty",
+   "text": "ویب سائٹ کی قیمت دوبارہ بتا دیں؟",
+   "want": "file:deal.count",
+   "has": [
+    "5,000"
+   ]
+  },
+  {
+   "lang": "ur",
+   "by": "them",
+   "call": "empty",
+   "text": "کیا ہم نے ویب سائٹ کے چار ہزار نہیں کہے تھے؟",
+   "want": "file:deal.count",
+   "has": [
+    "5,000"
+   ]
+  },
+  {
+   "lang": "ur",
+   "by": "them",
+   "call": "empty",
+   "text": "ایپ کے بارے میں کیا بات ہوئی تھی؟",
+   "want": "file:apart.own_price",
+   "has": [
+    "الگ"
+   ]
+  },
+  {
+   "lang": "ur",
+   "by": "them",
+   "call": "busy",
+   "text": "میں نے ایپ کے لیے کتنا کہا تھا؟",
+   "want": "call:they.call",
+   "has": [
+    "2,500",
+    "اسی کال"
+   ]
+  },
+  {
+   "lang": "ur",
+   "by": "them",
+   "call": "busy",
+   "text": "آپ نے ایپ کی کتنی قیمت بتائی تھی؟",
+   "want": "call:we.call",
+   "has": [
+    "3,000"
+   ]
+  },
+  {
+   "lang": "ur",
+   "by": "them",
+   "call": "empty",
+   "text": "کیا ایپ ویب سائٹ کی قیمت میں شامل ہے؟",
+   "want": "file:apart.own_price",
+   "has": [
+    "الگ"
+   ]
+  },
+  {
+   "lang": "ur",
+   "by": "them",
+   "call": "empty",
+   "text": "ٹریننگ تو ساتھ ہی ہے، ٹھیک ہے؟",
+   "want": "file:apart.not_included",
+   "has": [
+    "بغیر"
+   ]
+  },
+  {
+   "lang": "ur",
+   "by": "them",
+   "call": "empty",
+   "text": "ڈیلیوری کی تاریخ کیا طے ہوئی تھی؟",
+   "want": "file:deal.date",
+   "has": [
+    "14 جنوری"
+   ]
+  },
+  {
+   "lang": "ur",
+   "by": "them",
+   "call": "busy",
+   "text": "ہوسٹنگ کتنے کی ہے؟",
+   "want": "file:deal.count",
+   "has": [
+    "ماہانہ 300"
+   ]
+  },
+  {
+   "lang": "ur",
+   "by": "them",
+   "call": "empty",
+   "text": "میں نے لوگو کے لیے کیا کہا تھا؟",
+   "want": "file:they.file",
+   "has": [
+    "800",
+    "3 دسمبر"
+   ]
+  },
+  {
+   "lang": "ur",
+   "by": "them",
+   "call": "busy",
+   "text": "ویڈیو کے لیے کیا طے ہوا؟",
+   "want": "call:deal.count",
+   "has": [
+    "1,200",
+    "اسی کال"
+   ]
+  },
+  {
+   "lang": "ur",
+   "by": "them",
+   "call": "empty",
+   "text": "ویب سائٹ اور ہوسٹنگ کے لیے کیا طے ہوا تھا؟",
+   "want": "file:deal.count",
+   "has": [
+    "5,000",
+    "300"
+   ]
+  },
+  {
+   "lang": "ur",
+   "by": "them",
+   "call": "empty",
+   "text": "سپورٹ کے لیے کیا طے ہوا تھا؟",
+   "want": "none",
+   "has": []
+  },
+  {
+   "lang": "ur",
+   "by": "them",
+   "call": "empty",
+   "text": "ویب سائٹ کی تصویروں کے لیے کیا طے ہوا تھا؟",
+   "want": "none",
+   "has": []
+  },
+  {
+   "lang": "ur",
+   "by": "them",
+   "call": "empty",
+   "text": "ڈومین کے لیے کیا طے ہوا تھا؟",
+   "want": "none",
+   "has": []
+  },
+  {
+   "lang": "ur",
+   "by": "them",
+   "call": "busy",
+   "text": "کیا آپ چار ہزار میں کر سکتے ہیں؟",
+   "want": "nothing",
+   "has": [],
+   "look": {
+    "act": "offer",
+    "asks_me": true,
+    "answer_from": "user"
+   }
+  },
+  {
+   "lang": "ur",
+   "by": "them",
+   "call": "empty",
+   "text": "ویب سائٹ کی آخری قیمت کیا ہے؟",
+   "want": "nothing",
+   "has": []
+  },
+  {
+   "lang": "ur",
+   "by": "me",
+   "call": "empty",
+   "text": "انہوں نے لوگو کے بارے میں کیا کہا تھا",
+   "want": "file:they.file",
+   "has": [
+    "800"
+   ]
+  },
+  {
+   "lang": "ur",
+   "by": "me",
+   "call": "empty",
+   "text": "unhone logo payment ka kab wada kiya tha",
+   "want": "file:they.file",
+   "has": [
+    "8 دسمبر"
+   ]
+  }
+ ]
+}

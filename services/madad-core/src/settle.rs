@@ -12,6 +12,9 @@
 //! - `facts`: all of them once more, each with both readings, its places in both texts and in the shown line, and ear 1's
 //!   lowest score. A yes against a no is a doubt too, and a yes or no that one ear heard waits.
 //!
+//! A "not" that an engine wrote into a name (موكراتشي) is written apart in `shown`, and read as a "not"; what may be one
+//! (مديفيد) is a doubt. All other places are those of the texts that came in.
+//!
 //! Which ear's words are shown is a setting for each language, decided by the test bench; Arabic starts with ear 2.
 //! No language model is used here, and none may be: it would "improve" words that nobody said.
 //!
@@ -26,6 +29,7 @@ use std::collections::{HashMap, HashSet};
 
 use crate::compare::{self, Doubt, Places, TOO_DIFFERENT, nearly, sounds_like_another, two_ears};
 use crate::difflib::SequenceMatcher;
+use crate::glued::{Parted, part};
 use crate::key_facts::{Fact, answer_at, language, line, read, wrong_script};
 use crate::names::{NameList, Written};
 use crate::text::{Token, fold, slice, tokens, tokens_of};
@@ -95,6 +99,25 @@ pub struct Settled {
     pub facts: Vec<Stood>,
 }
 
+impl Settled {
+    /// Every place counts in what the ears wrote, not in the line with its "nots" written apart.
+    fn put_back(&mut self, one: &Parted, two: &Parted) {
+        for d in self.doubts.iter_mut().chain(&mut self.word) {
+            d.first.iter_mut().for_each(|f| one.put_back(f));
+            d.second.iter_mut().for_each(|f| two.put_back(f));
+            d.place = d.place.map(|(start, end)| (one.back(start.max(0) as usize) as i64, one.back(end.max(0) as usize) as i64));
+        }
+        let shown = if self.came_from == "ear2" { two } else { one };
+        self.quiet.iter_mut().chain(&mut self.clear).for_each(|f| shown.put_back(f));
+        for row in &mut self.facts {
+            row.ear1.iter_mut().for_each(|f| one.put_back(f));
+            row.ear2.iter_mut().for_each(|f| two.put_back(f));
+            row.in_ear1 = row.in_ear1.map(|(start, end)| (one.back(start), one.back(end)));
+            row.in_ear2 = row.in_ear2.map(|(start, end)| (two.back(start), two.back(end)));
+        }
+    }
+}
+
 impl Stood {
     /// The other ear wrote the same words, although they are no fact there ("one thing", "1 thing").
     fn other_ear_too(&mut self) {
@@ -114,11 +137,11 @@ struct Scores {
 }
 
 impl Scores {
-    fn new(ear1: &str, lang: &str, confidence: &[(String, f64)]) -> Self {
+    fn new(ear1: &str, lang: &str, confidence: &[(String, f64)], names: Option<&NameList>) -> Self {
         let mut of: HashMap<String, f64> = HashMap::new();
         for (words, score) in confidence {
             // an engine may give a word with its comma: "سبعة،"
-            for t in tokens(words, lang) {
+            for t in tokens(&part(words, lang, names).text, lang) {
                 let lowest = of.entry(t.word).or_insert(*score);
                 *lowest = lowest.min(*score);
             }
@@ -182,10 +205,12 @@ pub fn wants_ear2(text: &str, lang: &str, confidence: &[(String, f64)], names: O
     let small: HashSet<String> = small_words(lang).split_whitespace().map(|w| fold(w, lang)).collect();
     // "one" is an ordinary word
     let says = |f: &Fact| !f.weak || f.value.num().is_none_or(|v| v >= 2.0);
-    let read = line(text, lang);
-    read.every.iter().any(says)
+    let parted = part(text, lang, names);
+    let (text, read) = (parted.text.as_str(), line(&parted.text, lang));
+    !parted.maybe.is_empty()
+        || read.every.iter().any(says)
         || read.answer.is_some()
-        || Scores::new(text, lang, confidence).low().iter().any(|w| !small.contains(w))
+        || Scores::new(text, lang, confidence, names).low().iter().any(|w| !small.contains(w))
         || names.is_some_and(|n| !n.find(text, lang).is_empty())
         || wrong_script(text, lang)
 }
@@ -238,6 +263,43 @@ fn words_at(text: &str, lang: &str, (start, end): (usize, usize)) -> Fact {
     f
 }
 
+/// The "not" that a word may hold, مديفيد.
+fn maybe_not(own: &Parted, (start, end): (usize, usize)) -> Fact {
+    let mut not = Fact::new("not", "not", None);
+    (not.text, not.start, not.end) = (own.text.chars().skip(start).take(end - start).collect(), start as i64, end as i64);
+    not
+}
+
+/// One ear only: such a "not" waits like every other one.
+fn with_maybe(mut facts: Vec<Fact>, own: &Parted) -> Vec<Fact> {
+    facts.extend(own.maybe.iter().map(|place| maybe_not(own, *place)));
+    facts.sort_by_key(|f| f.start);
+    facts
+}
+
+/// مديفيد may be مو ديفيد: nobody wrote the "not", so the loop asks for it, unless it asks for a "not" there already.
+fn doubts_of_maybe(doubts: &mut Vec<Doubt>, one: &Parted, two: &Parted, places: &Places) {
+    // the name is the same one in مو حمدان and محمدان
+    let inside = |own: &Parted, f: &Option<Fact>, name: &Option<Fact>| {
+        let rest = f.as_ref().filter(|f| own.maybe.iter().any(|m| (m.0 as i64, m.1 as i64) == (f.start, f.end))).and_then(|f| f.text.strip_prefix('م'));
+        rest.zip(name.as_ref()).is_some_and(|(rest, name)| fold(rest, "ar") == fold(&name.text, "ar"))
+    };
+    doubts.retain(|d| d.kind != "name" || !(inside(two, &d.second, &d.first) || inside(one, &d.first, &d.second)));
+    let near = |f: &Option<Fact>, place: Option<(usize, usize)>| {
+        f.as_ref().zip(place).is_some_and(|(f, (start, end))| f.start <= end as i64 + 1 && f.end + 1 >= start as i64)
+    };
+    let found = one.maybe.iter().map(|m| (Some(*m), places.in_second(*m))).chain(two.maybe.iter().map(|m| (places.in_first(*m), Some(*m))));
+    for (in_one, in_two) in found {
+        if doubts.iter().any(|d| d.kind == "not" && (near(&d.first, in_one) || near(&d.second, in_two))) {
+            continue;
+        }
+        let not = in_two.map(|place| maybe_not(two, place)).or_else(|| in_one.map(|place| maybe_not(one, place)));
+        let mut doubt = Doubt::new("not", None, not);
+        doubt.place = in_one.map(|(start, end)| (start as i64, end as i64));
+        doubts.push(doubt);
+    }
+}
+
 /// `confidence`: ear 1's lowest score for a word, for example `[("سبعة", 0.61)]`. `ear2` is None when it was late or
 /// failed, and a text without a word ("", "-") when it listened and heard nothing.
 pub fn settle(
@@ -249,8 +311,26 @@ pub fn settle(
     names: Option<&NameList>,
 ) -> Settled {
     let lang = language(lang);
+    // a "not" that is written into a name is a word of its own from here on; at the end every place is one of the ears' texts
+    let (one, two) = (part(ear1, lang, names), ear2.map(|e| part(e, lang, names)));
+    let mut out = settle_parted(&one, two.as_ref(), lang, confidence, show_from, names);
+    if !one.is_same() || two.as_ref().is_some_and(|two| !two.is_same()) {
+        out.put_back(&one, two.as_ref().unwrap_or(&one));
+    }
+    out
+}
+
+fn settle_parted(
+    one: &Parted,
+    two: Option<&Parted>,
+    lang: &str,
+    confidence: &[(String, f64)],
+    show_from: Option<&str>,
+    names: Option<&NameList>,
+) -> Settled {
+    let (ear1, ear2) = (one.text.as_str(), two.map(|two| two.text.as_str()));
     let show_from = show_from.unwrap_or_else(|| show_from_default(lang));
-    let scores = Scores::new(ear1, lang, confidence);
+    let scores = Scores::new(ear1, lang, confidence, names);
     let low = scores.low();
     let unsure = |f: &Fact| tokens(&f.text, lang).iter().any(|t| low.contains(&t.word));
     let write = |text: &str| match names {
@@ -262,7 +342,7 @@ pub fn settle(
     let ear2 = match ear2 {
         Some(e) if !bad2 && !tokens(e, lang).is_empty() => e,
         _ => {
-            let facts = read(ear1, Some(lang));
+            let facts = with_maybe(read(ear1, Some(lang)), one);
             let nothing = ear2.is_some() && !bad2;
             let two_ears = |f: &Fact| matches!(f.kind.as_str(), "not" | "date" | "time");
             let waits = |f: &Fact| nothing || unsure(f) || two_ears(f) || f.bare || f.odd || f.with_one.is_some() || unread(f) || sounds_like_another(f, lang);
@@ -285,7 +365,7 @@ pub fn settle(
         }
     };
     if bad1 {
-        let quiet = read(ear2, Some(lang));
+        let quiet = two.map_or_else(Vec::new, |two| with_maybe(read(ear2, Some(lang)), two));
         let mut table = Table { shown: write(ear2), from_ear2: true, places: None, scores: &scores, rows: Vec::new() };
         quiet.iter().cloned().chain(yes_or_no(ear2, answer_at(ear2, Some(lang)))).for_each(|f| table.add(State::Held, None, Some(f), None));
         let (shown, facts) = table.done();
@@ -296,6 +376,9 @@ pub fn settle(
     let named = names.filter(|_| near >= TOO_DIFFERENT).map(|n| (n.search(ear1, lang), n.search(ear2, lang)));
     if let Some((one, two)) = &named {
         doubts.extend(one.compare(two));
+    }
+    if let Some(two) = two.filter(|two| !one.maybe.is_empty() || !two.maybe.is_empty()) {
+        doubts_of_maybe(&mut doubts, one, two, &lined.places);
     }
     // a yes against a no. When a "not" of the sentence is lost ("yes we can", "yes we can't"), that is the doubt
     let (said1, said2) = (yes_or_no(ear1, lined.answers[0]), yes_or_no(ear2, lined.answers[1]));

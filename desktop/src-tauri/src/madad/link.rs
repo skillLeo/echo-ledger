@@ -11,7 +11,7 @@ use std::time::Instant;
 
 use madad_record::input::Name;
 use madad_record::keeper::Now;
-use madad_record::output::Out;
+use madad_record::output::{Message, Out};
 use madad_record::record::Sides;
 use madad_record::way::{self, Says};
 use tokio::sync::Notify;
@@ -59,6 +59,12 @@ impl Way {
         is_there
     }
 
+    /// Takes the whole call for the web pages that follow it ([`super::relay::Link::whole`]).
+    pub fn whole(&self, parts: Vec<Message>) {
+        self.lock().whole(parts);
+        self.news.notify_one();
+    }
+
     /// The sides of the call, when `out` is a state of it.
     pub fn sides(out: &Out) -> Option<Sides> {
         way::Way::sides(out)
@@ -77,6 +83,7 @@ impl Way {
         let says = match says {
             Says::Is(relay) => FromRelay::Is(relay),
             Says::Result(json) => FromRelay::Result(json),
+            Says::Whole => FromRelay::Whole,
         };
         self.door.put(Order::Relay { call: self.call.clone(), says });
     }

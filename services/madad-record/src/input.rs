@@ -54,7 +54,8 @@ pub enum Input {
 
     // ---- the checks of the relay
     /// A card that is right, new or changed (the same `id`). When it is shown is decided here: in the order 7, 1, 2, 3, 4,
-    /// 6, 5, 9, 8, one at a time, at most one new one in 20 s except 7 and 1, and one that waited for 20 s is dropped.
+    /// 6, 5, 9, 8, one at a time, at most one new one in 20 s except 7 and 1, and one that waited for 20 s is dropped. One that
+    /// our user has answered never comes again: the same thing said anew needs a new `id`.
     Card(FromChecks<Card>),
     /// The checks take a card back, also while it still waits: `answered`, `expired`.
     CardGone(Away),
@@ -228,8 +229,8 @@ pub struct FactNews {
     pub made_from: String,
     /// The fact as it is now, its places in `made_from`; a new one without `id`.
     pub fact: Fact,
-    /// The words that stand there from now on, when they change; empty: nobody said it. Not for `ask`: the keeper writes
-    /// "A or B?" itself.
+    /// The words that stand there from now on, when they change; empty: nobody said it, and a word of the line that stands in the
+    /// same place stays. Not for `ask`: the keeper writes "A or B?" itself.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub words: Option<String>,
     /// 1 for the relay's own listening, one more each time our user asked for it again (`Job::ListenAgain`). News of an

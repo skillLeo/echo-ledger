@@ -328,6 +328,46 @@ async fn a_call_s_translated_streams_are_asked_for_at_their_own_address_and_answ
 }
 
 #[tokio::test]
+async fn the_pages_around_a_call_ask_at_fixed_addresses_and_keep_what_is_private_out_of_them() {
+    let after = "/api/madad/calls/S1/after";
+    let fact = "/api/madad/facts/F1/answer";
+    let (before, place, who) = ("/api/madad/projects/P1/before", "/api/madad/projects/P1/where", "/api/madad/calls/who");
+    let ok = |name: &str| Reply::json(200, json!({ "from": name }));
+    let router = Router::new().fixed("GET", after, ok("after")).fixed("POST", fact, ok("fact"));
+    let router = router.fixed("GET", before, ok("before")).fixed("GET", place, ok("where")).fixed("PUT", place, ok("set")).fixed("POST", who, ok("who"));
+    let server = MockServer::start(router);
+    let api = client(&server);
+    let fix = json!({"answer": "fix", "text": "4,500"});
+    let (skip, known) = (json!({"country": null}), json!({"app": "zoom", "name": "Ali Hassan"}));
+    let answers = [
+        api.call_after("S1").await,
+        api.answer_fact("F1", &fix).await,
+        api.file_before("P1").await,
+        api.file_where("P1").await,
+        api.set_file_where("P1", &skip).await,
+        api.who_may_be_on_the_call(&known).await,
+    ];
+    let from: Vec<Value> = answers.into_iter().map(|answer| answer.unwrap()["from"].clone()).collect();
+    assert_eq!(from, ["after", "fact", "before", "where", "set", "who"]);
+    let asked = server.requests();
+    for request in &asked {
+        assert_eq!(request.header("Authorization"), Some(format!("Bearer {TOKEN}").as_str()));
+        assert_eq!(request.query(), None, "what was typed, a name or a number stands in no address");
+    }
+    assert_eq!([1, 4, 5].map(|n: usize| asked[n].json()), [fix, skip, known]);
+    // Without a sign-in nothing goes out.
+    let nobody = anonymous(&server);
+    assert!(matches!(nobody.call_after("S1").await, Err(AppError::NotPaired)));
+    assert!(matches!(nobody.who_may_be_on_the_call(&json!({})).await, Err(AppError::NotPaired)));
+    assert_eq!(server.requests().len(), asked.len());
+    // A refusal keeps the code the page has words for.
+    let refusal = json!({"message": "That is not one clear value.", "code": "fix_needs_value"});
+    let server = MockServer::start(Router::new().fixed("POST", fact, Reply::json(422, refusal)));
+    let error = client(&server).answer_fact("F1", &json!({"answer": "fix", "text": "about 4,500"})).await.unwrap_err();
+    assert_eq!((error.status(), error.code()), (Some(422), Some("fix_needs_value")));
+}
+
+#[tokio::test]
 async fn a_live_translate_key_is_asked_for_reporting_every_key_and_its_grant_is_read() {
     // API 2.0.0-bx: `reports_all: true` in the body, `grant_id` in the answer (none from a server before it).
     use desktop_lib::net::api::live_translate_token_body;

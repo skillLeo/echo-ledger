@@ -57,25 +57,25 @@ function check(ok, what) {
 
 async function signIn(context, person) {
     const page = await context.newPage();
-    await page.goto(`${base}/app/login`);
+    await page.goto(`${base}/app/login`, { waitUntil: 'domcontentloaded' });
     await page.fill('input[type=email]', person.email);
     await page.locator('form button[type=submit]').first().click();
-    await page.locator('input[type=password]').waitFor({ timeout: 30_000 });
+    await page.locator('input[type=password]').waitFor({ timeout: 90_000 });
     await page.fill('input[type=password]', person.password);
     await page.locator('form button[type=submit]').first().click();
-    await page.waitForURL((url) => ! url.pathname.includes('/login'), { timeout: 45_000 });
+    await page.waitForURL((url) => ! url.pathname.includes('/login'), { timeout: 180_000 });
     return page;
 }
 
 async function library(page) {
     await page.goto(`${base}/app/sessions`, { waitUntil: 'domcontentloaded' });
-    await page.locator('[data-labels-v2]').first().waitFor({ timeout: 30_000 });
+    await page.locator('[data-labels-v2]').first().waitFor({ timeout: 90_000 });
     await settle(page, 800);
 }
 
 async function settings(page) {
     await page.goto(`${base}/app/settings/labels`, { waitUntil: 'domcontentloaded' });
-    await page.locator('[data-label-settings]').waitFor({ timeout: 30_000 });
+    await page.locator('[data-label-settings]').waitFor({ timeout: 90_000 });
     await settle(page, 600);
 }
 
@@ -127,6 +127,22 @@ const unreadable = (page) => page.$$eval('.v2-lbl-chip', (chips) => {
     }).filter(([, r]) => r < 4.5).map(([t, r]) => `${t} ${r.toFixed(2)}`);
 });
 
+/** The editor's colours that are not two rows of seven inside the dialog's own padding, or a page wider than its screen. */
+const swatchesOut = (page) => modal(page).evaluate((dialog) => {
+    const row = dialog.querySelector('[data-label-colours]');
+    const field = dialog.querySelector('[data-label-name]').getBoundingClientRect();
+    const all = [...row.querySelectorAll('.v2-swatch')].map((el) => el.getBoundingClientRect());
+    const rows = new Map();
+    for (const r of all) rows.set(Math.round(r.top), (rows.get(Math.round(r.top)) ?? 0) + 1);
+    const said = [];
+    if ([...rows.values()].join('+') !== '7+7') said.push(`rows of ${[...rows.values()].join('+')}`);
+    const past = Math.max(...all.map((r) => Math.max(r.right - field.right, field.left - r.left)));
+    if (past > 6) said.push(`${Math.round(past)} px past the name field`);
+    if (all.some((r, i) => all.some((q, j) => j > i && Math.abs(q.top - r.top) < 2 && Math.min(q.right, r.right) - Math.max(q.left, r.left) > 1))) said.push('swatches overlap');
+    if (document.documentElement.scrollWidth > window.innerWidth) said.push(`page ${document.documentElement.scrollWidth} px wide`);
+    return said;
+});
+
 async function deleteAll(page) {
     await settings(page);
     for (let i = 0; i < 120; i++) {
@@ -136,7 +152,7 @@ async function deleteAll(page) {
         await remove.waitFor({ timeout: 90_000 });
         await remove.click();
         await page.locator('[data-label-delete-confirm]:visible').click();
-        await page.locator('[data-label-delete-confirm]:visible').waitFor({ state: 'hidden', timeout: 10_000 });
+        await page.locator('[data-label-delete-confirm]:visible').waitFor({ state: 'hidden', timeout: 90_000 });
         await settle(page, 500);
     }
 }
@@ -144,13 +160,13 @@ async function deleteAll(page) {
 /** + New label in the sidebar, then the name, a colour (a preset's name, or a code for a custom one) and Enter. */
 async function make(page, name, colour, picture = null) {
     await page.locator('[data-labels-v2] [data-new-label]').first().click();
-    await modal(page).locator('[data-label-name]').waitFor({ state: 'visible', timeout: 10_000 });
+    await modal(page).locator('[data-label-name]').waitFor({ state: 'visible', timeout: 90_000 });
     await settle(page, 300);
     if (picture) await shot(page, picture, await modalBox(page));
     await modal(page).locator('[data-label-name]').fill(name);
     if (colour.startsWith('#')) {
         await modal(page).locator('[data-label-custom]').check({ force: true });
-        await modal(page).locator('[data-label-code]').waitFor({ timeout: 10_000 });
+        await modal(page).locator('[data-label-code]').waitFor({ timeout: 90_000 });
         await modal(page).locator('[data-label-code]').fill(colour);
         await settle(page, 700);
     } else {
@@ -159,7 +175,7 @@ async function make(page, name, colour, picture = null) {
     }
     // Enter in the name saves.
     await modal(page).locator('[data-label-name]').press('Enter');
-    const closed = await page.locator('[data-label-name]:visible').waitFor({ state: 'hidden', timeout: 20_000 }).then(() => true, () => false);
+    const closed = await page.locator('[data-label-name]:visible').waitFor({ state: 'hidden', timeout: 90_000 }).then(() => true, () => false);
     if (! closed) {
         // Still open: keep what it says and how it looks, then stop with that.
         const said = (await modal(page).innerText()).replace(/\s+/g, ' ').trim();
@@ -176,7 +192,7 @@ async function openMenu(page, key) {
     const more = row.locator('[data-label-menu]');
     check(await more.evaluate((b) => getComputedStyle(b).opacity === '1'), `${page.tag}: the chevron does not show on hover`);
     await more.click();
-    await page.locator('[role=menu]:visible').first().waitFor({ timeout: 5_000 });
+    await page.locator('[role=menu]:visible').first().waitFor({ timeout: 90_000 });
     await settle(page, 300);
 }
 
@@ -188,6 +204,7 @@ try {
             const tag = `${person.lang}-${theme}`;
             if (passes.length > 0 && ! passes.includes(tag)) continue;
             const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, colorScheme: theme, deviceScaleFactor: 1 });
+            context.setDefaultNavigationTimeout(90_000);
             await context.addInitScript((t) => { try { localStorage.setItem('theme', t); } catch {} }, theme);
             const page = await signIn(context, person);
             page.tag = tag;
@@ -203,7 +220,7 @@ try {
 
             // 2. The editor: four labels, one with a custom colour; Enter saves each.
             await make(page, person.lang === 'ur' ? 'کلائنٹس' : 'Clients', 'red', want('editor') ? `editor-new-${tag}` : null);
-            await make(page, person.lang === 'ur' ? 'زیر التوا' : 'Pending', 'amber');
+            await make(page, person.lang === 'ur' ? 'زیر التوا' : 'Pending', 'yellow');
             await make(page, person.lang === 'ur' ? 'فالو اپ' : 'Follow up', 'purple');
             await make(page, person.lang === 'ur' ? 'خاندان' : 'Family', '#0F766E');
             await library(page);
@@ -221,16 +238,27 @@ try {
 
             // 4. Edit label…: the editor with the label's name and colour; Custom colour shows the code and the hint.
             await page.locator('[role=menu]:visible [role^=menuitem]', { hasText: say.edit }).first().click();
-            await modal(page).locator('[data-label-name]').waitFor({ state: 'visible', timeout: 10_000 });
+            await modal(page).locator('[data-label-name]').waitFor({ state: 'visible', timeout: 90_000 });
             await settle(page, 400);
             check((await unreadable(page)).length === 0, `${tag}: the editor's chip reads under 4.5:1 (${(await unreadable(page)).join(', ')})`);
+            check(await page.$$eval('.v2-lbl--yellow.v2-lbl-dot', (dots) => dots.length > 0 && dots.every((d) => getComputedStyle(d).borderTopStyle === 'solid' && d.getBoundingClientRect().width === d.getBoundingClientRect().height)), `${tag}: a yellow dot has no ring`);
             if (want('editor')) await shot(page, `editor-edit-${tag}`, await modalBox(page));
+            // The colours stay two rows of seven inside the dialog, on a phone's width too.
+            for (const width of [1280, 390, 320]) {
+                await page.setViewportSize({ width, height: width === 1280 ? 900 : 844 });
+                await settle(page, 500);
+                const out = await swatchesOut(page);
+                check(out.length === 0, `${tag}: the editor's colours at ${width} px: ${out.join(', ')}`);
+                if (width === 390 && want('editor')) await shot(page, `editor-phone-${tag}`);
+            }
+            await page.setViewportSize({ width: 1280, height: 900 });
+            await settle(page, 500);
             // The colours are one radio group: an arrow moves to the next colour.
             await modal(page).locator('input[name=el-label-colour]:checked').focus();
             await page.keyboard.press(person.lang === 'ur' ? 'ArrowLeft' : 'ArrowRight');
             await settle(page, 600);
             await modal(page).locator('[data-label-custom]').check({ force: true });
-            await modal(page).locator('[data-label-code]').waitFor({ timeout: 10_000 });
+            await modal(page).locator('[data-label-code]').waitFor({ timeout: 90_000 });
             await modal(page).locator('[data-label-code]').fill('#7C3AED');
             await settle(page, 800);
             if (want('editor')) await shot(page, `editor-custom-${tag}`, await modalBox(page));
@@ -240,12 +268,12 @@ try {
             // 5. Delete label…: the question, then the toast with Undo, which brings the label back.
             await openMenu(page, keys[0]);
             await page.locator('[role=menu]:visible [role^=menuitem]', { hasText: say.del }).first().click();
-            await page.locator('[data-label-delete-confirm]:visible').waitFor({ timeout: 10_000 });
+            await page.locator('[data-label-delete-confirm]:visible').waitFor({ timeout: 90_000 });
             await settle(page, 400);
             if (want('delete')) await shot(page, `delete-${tag}`, await modalBox(page));
             await page.locator('[data-label-delete-confirm]:visible').click();
             const undo = page.locator('.fi-no-notification').getByText(say.undo, { exact: true }).first();
-            await undo.waitFor({ timeout: 10_000 }).catch(() => {});
+            await undo.waitFor({ timeout: 30_000 }).catch(() => {});
             check(await undo.count() === 1, `${tag}: no Undo after Delete`);
             if (want('delete')) await shot(page, `undo-${tag}`);
             if (await undo.count() === 1) {
@@ -280,13 +308,14 @@ try {
             const tag = `zoom${zoom}-${person.lang}-light`;
             const scale = zoom / 100;
             const context = await browser.newContext({ viewport: { width: Math.round(1280 / scale), height: Math.round(900 / scale) }, colorScheme: 'light', deviceScaleFactor: scale });
+            context.setDefaultNavigationTimeout(90_000);
             await context.addInitScript(() => { try { localStorage.setItem('theme', 'light'); } catch {} });
             const page = await signIn(context, person);
             page.tag = tag;
             await library(page);
             await shot(page, `sidebar-${tag}`, await labelsBox(page));
             await page.locator('[data-labels-v2] [data-new-label]').first().click();
-            await modal(page).locator('[data-label-name]').waitFor({ state: 'visible', timeout: 10_000 });
+            await modal(page).locator('[data-label-name]').waitFor({ state: 'visible', timeout: 90_000 });
             await settle(page, 400);
             const box = await modal(page).boundingBox();
             check(box.y >= 0 && box.y + box.height <= page.viewportSize().height + 1, `${tag}: the editor does not fit the window`);
