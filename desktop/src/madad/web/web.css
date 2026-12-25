@@ -8,6 +8,7 @@
 .mdww-middle { display: flex; flex-direction: column; justify-content: flex-end; block-size: 100%; min-block-size: 0; padding-inline: var(--el-space-24); overflow: hidden; }
 .mdww-quiet { margin: auto; max-inline-size: 60%; color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-page-title-size); line-height: 1.6; text-align: center; text-wrap: balance; }
 
+.mdww-level { color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-secondary-size); white-space: nowrap; }
 .mdww-card { flex: 1; min-inline-size: 0; container: mdc-place / inline-size; }
 .mdww-card--check { flex: 1.32; }
 .mdf[data-strip="stack"] .mdww-card { flex: none; inline-size: 100%; }

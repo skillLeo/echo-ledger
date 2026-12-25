@@ -80,6 +80,14 @@ describe("the page that follows a call", () => {
     expect(screen.queryByRole("tab", { name: word("tab.2", "en") })).toBeNull();
   });
 
+  it("says how much help there is, without a way to change it here", () => {
+    show();
+    give(says(1, { state: "live", level: "every_line" }));
+    expect(text()).toContain(word("level.everyLine", "en"));
+    expect(screen.queryByRole("radio", { name: word("level.everyLine", "en") })).toBeNull();
+    expect(screen.queryByRole("button", { name: word("level.everyLine", "en") })).toBeNull();
+  });
+
   it("waits while nobody records, and starts by itself", () => {
     show();
     expect(text()).toContain(word("web.opening", "en"));

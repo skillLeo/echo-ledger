@@ -88,7 +88,7 @@ function Call({ lang, assistant, file, links, filePanel, agreedPanel, status, ti
       privacy="web" ownButtons={false} captionsOn layout={choices.layout} onLayout={(layout) => change({ layout })} onAction={() => undefined}
       tabs={["file", "agreed"]} panelShown={choices.panel}
       signs={<span className="mdww-follows"><FrameIcon name="screen" /><span>{word("web.follows", lang)}</span></span>}
-      stripHead={<Shown lang={lang} choices={choices} onChange={change} />}
+      stripHead={<Shown lang={lang} level={state?.level} choices={choices} onChange={change} />}
       strip={(as) => {
         const cards = [
           choices.check && card && <div key="check" className="mdww-card mdww-card--check"><CheckCardView card={card} lang={lang} name={state?.sides.them.name} digits={choices.digits} row={as === "row"} /></div>,
@@ -113,10 +113,14 @@ function Call({ lang, assistant, file, links, filePanel, agreedPanel, status, ti
   );
 }
 
-/** The four things that can be shown or not, for this page alone. How much help there is stays with the computer. */
-function Shown({ lang, choices, onChange }: { lang: WindowLang; choices: CallChoices; onChange: (change: Partial<CallChoices>) => void }) {
+const LEVELS: Record<CallState["level"], WordKey> = { captions: "level.captionsOnly", needed: "level.whenNeeded", every_line: "level.everyLine" };
+
+/** The four things that can be shown or not, for this page alone. How much help there is, is chosen on the computer: here it
+ *  is only said. */
+function Shown({ lang, level, choices, onChange }: { lang: WindowLang; level?: CallState["level"]; choices: CallChoices; onChange: (change: Partial<CallChoices>) => void }) {
   return (
     <>
+      {level && LEVELS[level] && <span className="mdww-level">{word(LEVELS[level], lang)}</span>}
       <span className="mdf-gap" />
       <div className="mda-strip-switches" role="group" aria-label={word("L.show", lang)}>
         {SHOWN.map(([what, name]) => <Switch key={what} small label={word(name, lang)} on={choices[what]} onChange={(on) => onChange({ [what]: on })} />)}
