@@ -83,6 +83,29 @@ class Lines(unittest.TestCase):
             self.assertEqual((wrong, c.other_letters), (0, 1), heard)
         self.assertEqual(line("ur", "payment ہوگی", [], "نہیں ہوگی")[1], 1)
 
+    def test_an_english_fact_in_other_letters_is_right_and_never_another_one(self):
+        for lang, truth, fact, heard, want in (
+                ("ur", "deadline December nineteenth ہے", ("date", "19-12", None, "December nineteenth"), "deadline ڈیسمبر 19 ہے", "right"),
+                ("ur", "deadline December nineteenth ہے", ("date", "19-12", None, "December nineteenth"), "deadline ڈیسمبر 18 ہے", "wrong"),
+                ("ur", "delivery Saturday تک", ("weekday", "saturday", None, "Saturday"), "delivery سیٹر ڈے تک", "right"),
+                ("ur", "design میں eleven days لگیں گے", ("duration", 11, "day", "eleven days"), "design میں 11 ڈیز لگیں گے", "right"),
+                ("ur", "ہم six hundred dollars دیں گے", ("amount", 600, "dollar", "six hundred dollars"), "ہم سکس ہنڈر ڈالر دیں گے", "right"),
+                ("ur", "ہم six hundred dollars دیں گے", ("amount", 600, "dollar", "six hundred dollars"), "ہم سیون ہنڈر ڈالر دیں گے", "wrong"),
+                ("ur", "ہم fifteen percent دیں گے", ("percent", 15, None, "fifteen percent"), "ہم ففٹی پرسنٹ دیں گے", "wrong"),
+                ("ur", "ہم seventeen percent دیں گے", ("percent", 17, None, "seventeen percent"), "ہم سیونٹی پرسنٹ دیں گے", "wrong"),
+                ("ur", "یہ ten dollars کا ہے", ("amount", 10, "dollar", "ten dollars"), "یہ تین ڈالر کا ہے", "wrong"),
+                ("ur", "contract ten months کا ہے", ("duration", 10, "month", "ten months"), "contract دس منٹ کا ہے", "wrong"),
+                ("ur", "contract ten months کا ہے", ("duration", 10, "month", "ten months"), "contract 10 منتھس کا ہے", "right"),
+                ("ur", "یہ fifty dollars کا ہے", ("amount", 50, "dollar", "fifty dollars"), "یہ ففٹی ڈالرز کا ہے", "right"),
+                ("ur", "یہ fifty dollars کا ہے", ("amount", 50, "dollar", "fifty dollars"), "یہ فٹ ڈالرز کا ہے", "lost"),
+                ("ur", "یہ thirty-two thousand riyals کا ہے", ("amount", 32000, "riyal", "thirty-two thousand riyals"), "یہ 32,000 ریل کا ہے", "part lost"),
+                ("ar", "الـ deadline يوم Friday", ("weekday", "friday", None, "Friday"), "الـ deadline يوم فرايداي", "right"),
+                ("ar", "الـ deadline يوم Friday", ("weekday", "friday", None, "Friday"), "الـ deadline يوم فرد", "lost"),
+                ("ar", "نرسله يوم January fifteenth", ("date", "15-1", None, "January fifteenth"), "نرسله يوم جانواري 15", "right"),
+                ("ar", "الـ total fifty thousand rupees", ("amount", 50000, "rupee", "fifty thousand rupees"), "الـ total 50,000 روبيز", "right"),
+                ("ar", "الـ total fifty thousand rupees", ("amount", 50000, "rupee", "fifty thousand rupees"), "الـ total 15,000 روبيز", "wrong")):
+            self.assertEqual(self.verdicts(lang, truth, [fact], heard), [(fact[0], want)], heard)
+
     def test_a_red_line_on_the_misheard_word_counts(self):
         nine = ("amount", 9000, "riyal", "nine thousand riyals")
         self.assertEqual(self.verdicts("en", "it is nine thousand riyals", [nine], "it is mine thousand riyals", red=["mine"]), [("amount", "marked")])
