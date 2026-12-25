@@ -7,7 +7,7 @@
 use std::cmp::Ordering;
 use std::ops::Range;
 
-use madad_record::record::{Fact, Side, Worth};
+use madad_record::record::{Fact, Side, State, Worth};
 
 use super::{Case, Found, Open};
 use crate::card::{Finding, Proofs, What};
@@ -91,6 +91,9 @@ impl<'a> Price<'a> {
         if their_word {
             // They say the agreed value again, or the one from before: the card about it has its answer.
             found.answered.extend(self.answers(|open| is_answer(self.case.known, &open.finding, &self.number.value)));
+        } else if self.case.seen.line.side == Side::Me && !self.is_asked(act) {
+            // Our own slip, and we say it right ourselves: "sorry, five thousand", "no, five thousand".
+            found.answered.extend(self.answers(|open| is_our_slip(self.case.known, open) && is_answer(self.case.known, &open.finding, &self.number.value)));
         }
         let is_over = if self.deals.is_empty() { self.changed_in_call(act, found) } else { self.changed_deal(act, found) };
         if is_over && their_word {
@@ -312,6 +315,11 @@ fn is_answer(known: &Known, finding: &Finding, now: &Worth) -> bool {
     asked_for.is_some_and(|value| value::stands(known, value, now) == Some(Stands::Same))
 }
 
+/// The card is about a line of our own side.
+fn is_our_slip(known: &Known, open: &Open) -> bool {
+    known.position(&open.line_id).and_then(|at| known.lines.get(at)).is_some_and(|seen| seen.line.side == Side::Me)
+}
+
 /// A line of ours with numbers that no first look has read. Nobody knows what they were about.
 fn is_unread(seen: &Seen) -> bool {
     seen.line.side == Side::Me && seen.is_spoken() && seen.answer().is_none() && seen.numbers().next().is_some()
@@ -422,7 +430,7 @@ fn without_the_model(case: &Case, found: &mut Found) {
     let seen = case.seen;
     let Some((at, fact)) = seen.numbers().next() else { return };
     let rules = [
-        ("late_in_doubt", said::unclear(fact).into_iter().any(|(_, holds)| holds)),
+        ("late_in_doubt", fact.state != State::Clear || said::unclear(fact).into_iter().any(|(_, holds)| holds)),
         ("late_not", seen.denied().contains(&at)),
         ("late_asked", seen.is_asked(&seen.places[at], seen.holds_a_question())),
     ];
@@ -431,9 +439,7 @@ fn without_the_model(case: &Case, found: &mut Found) {
             return;
         }
     }
-    if seen.line.side == Side::Them {
-        taken_back(case, at, found);
-    }
+    taken_back(case, at, found);
     late_price(case, at, fact, found);
 }
 
@@ -472,13 +478,14 @@ fn late_price(case: &Case, at: usize, fact: &Fact, found: &mut Found) {
 }
 
 /// "Sorry, the kitchen is twelve thousand", "fine, twelve thousand": they say the value again that the newest open card stands
-/// against, so it goes, also when nobody has read this line.
+/// against, so it goes, also when nobody has read this line. Our own line takes back only our own slip.
 fn taken_back(case: &Case, at: usize, found: &mut Found) {
     let (known, seen) = (case.known, case.seen);
     let named = known.named(seen);
     let is_before = |open: &&Open| open.line_id != seen.line.id && known.position(&open.line_id).is_some_and(|line| line < case.at);
     let is_price = |open: &&Open| matches!(open.finding.what, What::Deal { .. } | What::SameCall { .. });
-    let Some(open) = case.cards.iter().filter(is_before).filter(is_price).next_back() else { return };
+    let is_ours_to_say = |open: &&Open| seen.line.side == Side::Them || is_our_slip(known, open);
+    let Some(open) = case.cards.iter().filter(is_before).filter(is_ours_to_say).rfind(is_price) else { return };
     let mut topics = known.topics().filter(|topic| open.finding.is_about(&topic.id));
     let Some(topic) = topics.find(|topic| said::stands_for(known, case.at, at, topic).is_some_and(|value| is_answer(known, &open.finding, &value))) else { return };
     let words = [List::Plain, List::Tags, List::TakesBack, List::Filler, List::No];

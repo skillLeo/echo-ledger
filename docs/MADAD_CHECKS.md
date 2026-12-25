@@ -58,6 +58,7 @@ A word that belongs to a fact in doubt does not count as a word of a topic.
    between.
 4. **Several values for one topic in one line:** when one of them is the deal, the last one counts ("four thousand. No, five" is five). Otherwise quiet. Two values with an "or" between them ("or", "أو", "ولا", "یا", "ya")
    are always quiet: "Was it twelve or ten?" says neither. A number nobody can use (a bare 9 beside a price of 12,000, a range, "around") is a value too: "nine, ten thousand riyals" is quiet, it is not ten thousand.
+   Only a "no" right before the last number takes the one before it back: "nine, no, ten thousand" is ten thousand; "nine, no more than ten thousand" stays quiet.
 5. **Not a price:** for a topic of the kind `price` the line stays quiet when it holds a word for a part or a change (less, off, discount, deposit, advance, rest, instalment, send, transfer), when the number is a bare
    1990 to 2099 (2000 is a price), or when a bare number stands beside a phone number.
    **Too far away:** a value of less than a tenth of the deal or more than ten times as much is about something else. Zero is meant as it is said.
@@ -66,7 +67,8 @@ A word that belongs to a fact in doubt does not count as a word of a topic.
 6. The rest is section 5 of [the pack](MADAD_PACK.md): same kind, same money, same time, no range, not soft, one meaning, tax.
 
 **What is given out as `Said`** ("Agreed in the call" lives from it, crate `services/madad-agreed`): every number that counts by rules 1 to 5 and is no range, not soft and has one meaning, from either side, also when no card
-comes of it. `value` is what the line says; a bare number carries the kind and the money it stands for. `asked` is true for a question.
+comes of it. `value` is what the line says; a bare number carries the kind and the money it stands for. `asked` is true for a question. `act` is what the line
+does, in the word of the first look (`offer`, `refuse`, `accept` …): "four thousand is too little for us" says a value too, and it is no offer.
 
 - One number for several topics (`covers`): the number for the one of them that has a deal, else for the first one, and for every other one the words "included" (a `value` of the kind `text`, with `names`).
 - A topic that a line puts inside the price (`includes`) is given out as "included" too.
@@ -116,13 +118,14 @@ in this money; the value lies between half and double of the deal and is not goo
 is the other way round, as with a yes (section 9): one word more, and nothing is said. A "not" is such a word wherever it stands.
 
 **A card goes the same way:** they say the value again that the newest open card stands against ("Sorry, the kitchen is twelve thousand", "Fine, twelve thousand"), clear, not asked, and every other word is known as above or belongs to
-taking something back (`takes_back`, `filler`, a yes, a no in front). Then it goes, `answered`. "Twelve thousand is too much" leaves it open.
+taking something back (`takes_back`, `filler`, a yes, a no in front). Then it goes, `answered`. "Twelve thousand is too much" leaves it open. Our own line does the same, but only with
+the card about our own slip ("Sorry, five thousand"). A number in doubt takes nothing back.
 
 ## 8. When it stays quiet although the check is right
 
-1. **One card for a topic and its value.** It counts when it was `shown`. A card the screen never showed may come again when the value is said again, with the same `id`.
+1. **One card for a topic and its value.** Several topics together are one thing in any order: "the website and the app", "the app and the website". It counts when it was `shown`. A card the screen never showed may come again when the value is said again, with the same `id`.
 2. **Haggling is one card.** A new card for a topic comes only when the value is further from the deal than the last one shown.
-3. **They say the agreed value again:** the open card goes, `answered`.
+3. **They say the agreed value again:** the open card goes, `answered`. So does the card about our own slip when we say it right ourselves; our word never answers a card about theirs.
 4. **The same person corrects himself within two lines:** the card changes, same `id`.
 5. **"Not important"** closes the topic for this call, unless the value moves further away. **"Wrong"** closes it for the whole call.
 6. A fact, a line or a deal it stands on changes: the card goes first (`fact_changed`, `line_gone`), then the line is checked again.

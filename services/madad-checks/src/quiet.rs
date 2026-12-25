@@ -75,7 +75,12 @@ fn order(seen: &Seen) -> (u64, u32) {
 impl About {
     fn new(finding: &Finding) -> Self {
         match &finding.what {
-            What::Deal { agreed_for, .. } if !agreed_for.is_empty() => About::Topics(agreed_for.iter().map(|topic| topic.id.clone()).collect()),
+            // "The website and the app" and "the app and the website" are one deal.
+            What::Deal { agreed_for, .. } if !agreed_for.is_empty() => {
+                let mut topics: Vec<String> = agreed_for.iter().map(|topic| topic.id.clone()).collect();
+                topics.sort_unstable();
+                About::Topics(topics)
+            }
             What::Deal { .. } | What::SameCall { .. } => About::Topics(finding.topic.iter().map(|topic| topic.id.clone()).collect()),
             What::Extra { part, .. } => About::Topics(vec![part.id.clone()]),
             What::DayOff(day, _) => About::Day(day.date.clone()),

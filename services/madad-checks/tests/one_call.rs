@@ -10,7 +10,7 @@ use talk::{answer, asked, call, give_pack, json as json_of, later, line, open_ca
 fn said(line_id: &str, fact: Option<u32>, topic: &str, value: Value) -> Value {
     let names = pack()["topics"].as_array().and_then(|topics| topics.iter().find(|known| known["id"] == topic)).expect("a topic of the pack")["names"].clone();
     let side = line_id.split('-').next();
-    let mut said = json!({"line_id": line_id, "side": side, "topic": {"id": topic, "names": names}, "value": value, "asked": false});
+    let mut said = json!({"line_id": line_id, "side": side, "topic": {"id": topic, "names": names}, "value": value, "asked": false, "act": "offer"});
     if let Some(fact) = fact {
         said["fact_id"] = json!(format!("{line_id}/f{fact}"));
     }
@@ -133,6 +133,18 @@ fn what_a_side_said_comes_out_and_is_taken_back() {
     assert_eq!(no_cards(json_of(checks.look(&asked(step), look()))), [said("them-1", Some(1), "t-website", riyals(4500))]);
     assert_eq!(no_cards(json_of(checks.line_gone("them-1"))), [json!({"unsaid": "them-1"})]);
     assert!(checks.line_gone("them-1").is_empty());
+}
+
+/// "Four thousand is too little for us" has the same value as an offer of 4,000. Who tells later what was said has to know which.
+#[test]
+fn what_was_said_carries_what_its_line_did() {
+    for act in ["offer", "accept", "refuse", "question", "promise", "condition", "statement"] {
+        let out = no_cards(say(&mut open_call(), &line("me-1", 0, "The website for 4,000 riyals."), answer(act, &[("f1", "t-website")])));
+        let mut told = said("me-1", Some(1), "t-website", riyals(4000));
+        told["said"]["act"] = json!(act);
+        told["said"]["asked"] = out[0]["said"]["asked"].clone();
+        assert_eq!(out, [told], "{act}");
+    }
 }
 
 #[test]
@@ -269,6 +281,27 @@ fn nobody_waits_long_for_an_answer() {
 
     let id = asked(checks.line(&line("me-2", 6_000, "The website is 5,500 riyals.")).0);
     assert!(checks.no_look(&id).is_empty() && checks.look(&id, look()).is_empty(), "after \"no answer\" there is none");
+}
+
+/// The model is down, and the second ear is not sure of the number: it takes no card back. Another clear value beside it changes
+/// nothing.
+#[test]
+fn a_number_in_doubt_that_nobody_has_read_takes_no_card_back() {
+    let mut checks = open_call();
+    let came = say(&mut checks, &line("them-1", 0, "The website is 4,000 riyals."), answer("offer", &[("f1", "t-website")]));
+    assert!(came.iter().any(|out| out.get("card").is_some()), "{came:?}");
+    let mut clear = line("them-2", 4_000, "Yes, the website is 5,000 riyals.");
+    // One clear value is enough for a line to count, so the number has to be asked about itself.
+    let mut event = clear.facts[0].clone();
+    (event.id, event.kind) = ("them-2/f3".into(), "event".into());
+    clear.facts.push(event);
+    let id = asked(checks.line(&clear).0);
+    let mut in_doubt = Line { rev: 2, ..clear.clone() };
+    assert_eq!(in_doubt.facts[1].kind, "amount");
+    in_doubt.facts[1].state = State::Checking;
+    let is_gone = |out: Vec<Out>| json_of(out).iter().any(|out| out["gone"]["reason"] == "answered");
+    assert!(!is_gone(checks.line(&in_doubt).1) && !is_gone(checks.no_look(&id)), "nobody knows yet that it is 5,000");
+    assert!(is_gone(checks.line(&Line { rev: 3, ..clear }).1), "now it is clear");
 }
 
 #[test]
