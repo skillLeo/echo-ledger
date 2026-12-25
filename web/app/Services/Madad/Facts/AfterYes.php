@@ -49,7 +49,10 @@ final class AfterYes
         return $isTakenBack || Nearby::startsAt('condition', $line, $start) || Nearby::startsAt('gives_way', $line, $start);
     }
 
-    /** "Actually no, that is too much." A mere "no" to another question ("do you need hosting?") takes nothing back. */
+    /**
+     * "Actually no, that is too much.", "I did not say that.": every "not" is taken for one that is meant for the yes. Only
+     * a mere "no" to another question ("do you need hosting?") takes nothing back.
+     */
     private static function isTakenBack(Line $line, Line $before, Value $value): bool
     {
         $lang = $line->lang();
@@ -58,7 +61,7 @@ final class AfterYes
                 return true;
             }
         }
-        if (! Nearby::startsAt('take_back', $line, Nearby::start($line))) {
+        if (! Nearby::startsAt('take_back', $line, Nearby::start($line)) && ! Answers::isDenied($line->text, $lang, $value)) {
             return Nearby::free('gives_way', $line) !== [] && Answers::isOther($line->facts(), $value, [$value->kind]);
         }
         $isAnswer = $before->side !== $line->side && (preg_match('/[?؟]/u', $before->text) === 1 || Nearby::asks(new Span($before, 0, mb_strlen($before->text, 'UTF-8'))));

@@ -64,7 +64,7 @@ final class Answers
     public static function isClearYes(string $text, string $rest, string $lang, Value $value, array $topicWords): bool
     {
         $all = trim("{$text} {$rest}");
-        if (Words::has('never_yes', $all, $lang) || in_array(KeyFacts::answer($all, $lang), ['no', 'not yet'], true) || self::isDenied($all, $lang, $value)) {
+        if (Nearby::free('never_yes', new Line(ref: '', text: $all, language: $lang)) !== [] || in_array(KeyFacts::answer($all, $lang), ['no', 'not yet'], true) || self::isDenied($all, $lang, $value)) {
             return false;
         }
 
@@ -77,7 +77,7 @@ final class Answers
         foreach (Words::spans('yes_strong', $text, $lang) as [$from, $to]) {
             $before = mb_substr($text, 0, $from, 'UTF-8');
             $isKnown = Nearby::isOnly([...self::SMALL, 'thanks'], $before, $lang, self::again($before, $lang, $value, $topicWords));
-            if ($isKnown && ! Sentences::isAsked($text, $to) && ! self::isSpoiled(mb_substr($all, $to, null, 'UTF-8'), $lang, $value)) {
+            if ($isKnown && ! self::isAsked(self::sentence($text, $to), $lang) && ! self::isSpoiled(mb_substr($all, $to, null, 'UTF-8'), $lang, $value)) {
                 return true;
             }
         }
@@ -93,19 +93,40 @@ final class Answers
      */
     private static function isWeak(string $text, string $rest, string $lang, Value $value, array $topicWords): bool
     {
-        if (self::yes($text, $lang) === [] || preg_match('/[?؟]/u', $text) === 1 || self::isSpoiled("{$text} {$rest}", $lang, $value)) {
+        if (self::yes($text, $lang) === [] || self::isAsked($text, $lang) || self::isSpoiled("{$text} {$rest}", $lang, $value)) {
             return false;
         }
 
-        return Nearby::isOnly(self::SMALL, $text, $lang, [...self::again($text, $lang, $value, $topicWords), ...self::names($text, $lang)])
-            && (Words::startsWith('then_next', $rest, $lang) || Nearby::isOnly([...self::SMALL, 'thanks'], $rest, $lang, self::again($rest, $lang, $value, $topicWords)));
+        return Nearby::isOnly([...self::SMALL, 'seals'], $text, $lang, [...self::again($text, $lang, $value, $topicWords), ...self::names($text, $lang)])
+            && (Words::startsWith('then_next', $rest, $lang) || Words::startsWith('seals', $rest, $lang) || Nearby::isOnly([...self::SMALL, 'thanks'], $rest, $lang, self::again($rest, $lang, $value, $topicWords)));
+    }
+
+    private static function sentence(string $text, int $at): string
+    {
+        [$from, $to] = Sentences::around($text, $at, $at, clauses: false);
+
+        return mb_substr($text, $from, $to - $from, 'UTF-8');
+    }
+
+    /** "Agreed?", "okay, with tax?"; but "agreed, when do we sign?" leaves nothing open. */
+    private static function isAsked(string $text, string $lang): bool
+    {
+        $line = new Line(ref: '', text: $text, language: $lang);
+        foreach (Sentences::parts($text) as [$from, $to]) {
+            $hasMark = preg_match('/^\s*[?؟]/u', mb_substr($text, $to, null, 'UTF-8')) === 1;
+            if ($hasMark && ! Nearby::startsAt('seals', $line, Nearby::firstWord(new Span($line, $from, $to)))) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
      * A "not" anywhere in the answer: "okay, I don't want to cancel it". Only "no problem" and the like hold one and are a
      * yes, and "not included" when just that was offered.
      */
-    private static function isDenied(string $text, string $lang, Value $value): bool
+    public static function isDenied(string $text, string $lang, Value $value): bool
     {
         $free = $value->value === 'not_included' ? Words::spans('not_included', $text, $lang) : [];
         $line = new Line(ref: '', text: $text, language: $lang);
@@ -122,7 +143,7 @@ final class Answers
     private static function isSpoiled(string $text, string $lang, Value $value): bool
     {
         $line = new Line(ref: '', text: $text, language: $lang);
-        $free = [...self::yes($text, $lang), ...Words::spans('then_next', $text, $lang), ...Words::spans('with_yes', $text, $lang)];
+        $free = array_merge(self::yes($text, $lang), ...array_map(static fn (string $list): array => Words::spans($list, $text, $lang), ['then_next', 'seals', 'with_yes']));
         foreach (self::SPOILS as $list) {
             foreach (Nearby::free($list, $line) as [$from, $to]) {
                 if (! Nearby::isInside($from, $to, $free)) {

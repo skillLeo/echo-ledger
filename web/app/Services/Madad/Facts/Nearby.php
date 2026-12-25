@@ -188,6 +188,7 @@ final class Nearby
         $line = $here->line;
         foreach (self::nots($here, Words::spans('not_included', $line->text, $line->lang())) as [$from, $to]) {
             $isForOther = self::isForAnother($line, $from, $to, $here)
+                || self::isAnswer($here, $from, $to)
                 || (self::word($line, $from, $to) === 'no' && ($from < $here->from || self::isForWhatFollows($here->clause(), $to)))
                 || ($from >= $here->to && self::isForSomeNoun($here, $from, $to))
                 || ($isCount && $from >= $here->to && self::isNextThing($here, $from));
@@ -232,6 +233,20 @@ final class Nearby
         }
 
         return false;
+    }
+
+    /**
+     * "لا يا طويل العمر، السعر خمسة آلاف", "نہیں جناب قیمت پانچ ہزار ہے": a "no" that begins the sentence and is followed by
+     * whom it is said to, or by the word "price", answers what was said before.
+     */
+    private static function isAnswer(Span $here, int $from, int $to): bool
+    {
+        $line = $here->line;
+        $lang = $line->lang();
+        $rest = mb_substr($line->text, $to, $here->from - $to, 'UTF-8');
+
+        return $from < $here->from && $from === self::firstWord($here->sentence(PHP_INT_MAX)) && self::isInside($from, $to, Answers::no($line->text, $lang))
+            && array_filter(['calls', 'called', 'filler', 'fee'], static fn (string $list): bool => Words::startsWith($list, $rest, $lang)) !== [];
     }
 
     /** "No app", "no hidden fees": the word behind it is none of the small words of an answer. */

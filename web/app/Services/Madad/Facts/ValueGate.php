@@ -83,6 +83,8 @@ final class ValueGate
         ['past', 'clause', Refusal::Use],
         ['has_done', 'clause', Refusal::Use],
         ['maybe', 'clause', Refusal::Doubt],
+        ['wished', 'clause', Refusal::Doubt],
+        ['left_undone', 'clause', Refusal::Not],
         ['rejected', 'clause', Refusal::Not],
     ];
 
@@ -273,7 +275,7 @@ final class ValueGate
         $after = mb_substr($line->text, $here->to, $here->clause()->to - $here->to, 'UTF-8');
         $next = Text::tokens($after, $lang)[0] ?? null;
 
-        return $next !== null && ($lang !== 'ar' || preg_match('/^[وف]?(?:ال|لل|بال)/u', $next->word) !== 1)
+        return $next !== null && ! ($lang === 'ar' && InFront::hasArticle($next->word))
             && ! array_filter(Words::spans('after_price', $after, $lang), static fn (array $span): bool => $span[0] === $next->start);
     }
 
@@ -347,6 +349,9 @@ final class ValueGate
             if (Nearby::stands($list, $quote, $where)) {
                 return $why;
             }
+        }
+        if (! InFront::isPlain($quote, $answered)) {
+            return Refusal::Doubt;
         }
         $fact = self::only($quote, self::WANTED['date'], $on);
         $value = $fact instanceof Refusal ? $fact : self::around($quote, $fact, 'promise');

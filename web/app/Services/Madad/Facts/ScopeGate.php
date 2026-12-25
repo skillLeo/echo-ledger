@@ -73,6 +73,9 @@ final class ScopeGate
         if (! self::isAbout($quote, $topicWords, $mine[0], $said)) {
             return Refusal::NoValue;
         }
+        if (! InFront::isPlain($quote, $answered, [...array_map(static fn (array $words): array => [$words[1], $words[2]], $said), ...Words::places($topicWords, $quote->line->text, $quote->line->lang())])) {
+            return Refusal::Doubt;
+        }
 
         return self::isHeardTwice($quote->line, $says[0]) ? new Value('scope', $says[0]) : Refusal::Unclear;
     }

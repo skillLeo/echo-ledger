@@ -65,12 +65,15 @@ final class Line
 
     /**
      * What the number reader finds in the whole line, never only in a part of it: "five thousand" of "five thousand
-     * five hundred" is another price.
+     * five hundred" is another price. In Roman Urdu "saath" is sixty and "with": in "ke saath" it is no number.
      *
      * @return list<Fact>
      */
     public function facts(): array
     {
-        return $this->facts ??= KeyFacts::read($this->text, $this->lang());
+        return $this->facts ??= array_values(array_filter(
+            KeyFacts::read($this->text, $this->lang()),
+            fn (Fact $fact): bool => ! $fact->maybe || ! Nearby::isInside($fact->start, $fact->end, Words::spans('describes', $this->text, $this->lang())),
+        ));
     }
 }
