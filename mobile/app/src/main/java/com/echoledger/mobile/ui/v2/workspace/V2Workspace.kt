@@ -362,7 +362,7 @@ fun V2WorkspaceScreen(
                         overview,
                         all,
                         library,
-                        files = overview?.stats?.files ?: w?.files?.size ?: 0,
+                        files = overview?.stats?.files ?: w?.files?.size,
                         canAsk = WorkspaceTab.Ask in tabs,
                         actions = OverviewActions(
                             onAsk = { question ->
@@ -480,7 +480,8 @@ private const val WORKING_POLL_MS = 5_000L
 /**
  * The Overview tab (projects_v2): the server's summary, the Ask box, the five newest recordings (its folders' too, as the
  * web counts them) and, for a project with nothing in it yet, its first steps: Request files and, while it has no
- * filing rule, Add a filing rule (the rules are under Recordings on the phone).
+ * filing rule, Add a filing rule (the rules are under Recordings on the phone). Until the server has said how many [files]
+ * it has (null), nobody says that it is empty: no first steps for a moment above a project that has something in it.
  */
 @Composable
 private fun OverviewTab(
@@ -489,12 +490,14 @@ private fun OverviewTab(
     overview: com.echoledger.mobile.data.ProjectOverviewDto?,
     all: List<ClientDto>,
     library: List<LibraryItem>,
-    files: Int,
+    files: Int?,
     canAsk: Boolean,
     actions: OverviewActions
 ) {
     val recordings = remember(all, library, project.id) { ProjectTree.recordings(all, library, project.id, nested = true) }
-    val empty = recordings.isEmpty() && files == 0
+    // The server's count too: right after a sign-in the Library is still on its way.
+    val recorded = maxOf(recordings.size, overview?.stats?.recordings ?: 0)
+    val empty = recorded == 0 && files == 0
     var hasRule by remember(project.id) { mutableStateOf<Boolean?>(null) }
     LaunchedEffect(project.id, empty) { if (empty && actions.onRule != null) hasRule = vm.filingRules(project.id).isNotEmpty() }
     ProjectOverviewTab(
@@ -503,7 +506,7 @@ private fun OverviewTab(
             recent = recordings.take(OverviewModel.MAX),
             total = recordings.size,
             empty = empty,
-            canAsk = canAsk && !empty
+            canAsk = canAsk && (recorded > 0 || (files ?: 0) > 0)
         ),
         OverviewActions(
             actions.onAsk,
