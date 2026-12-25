@@ -378,16 +378,20 @@ describe("the card for the client", () => {
     respond("madad_card_link", URL_OF_CARD);
     const { say, unmount } = await agreed({ lang });
     expect([now().includes(ready), now().includes(SENT_WORDS[lang])]).toEqual([true, false]);
-    // The first version is out for sure, and the share of the second one is closed.
+    // The first version is out for sure, and the share of the next card is closed: the second version, and then a new agreement after
+    // that one was taken back, which is version 1 again.
     respond("madad_card_share", { kind: "shared" });
     await act(async () => { fireEvent.click(button(lang)); await flushAsync(); });
     expect(now()).toContain(SENT_WORDS[lang]);
-    respond("madad_card", saved({ version: 2, agreed_at: "2026-12-25T08:14:00.000000Z" }, { ...SENT, sent: { ...SENT.sent, version: 2 } }));
     respond("madad_card_share", { kind: "cancelled" });
-    say("agreed.changed", { ...deals.agreed, agreed_at: "2026-12-25T11:14:00+03:00", items: [item(4500, "deal")] });
-    await act(flushAsync);
-    await act(async () => { fireEvent.click(button(lang)); await flushAsync(); });
-    expect([now().includes(ready), now().includes(SENT_WORDS[lang])]).toEqual([true, false]);
+    for (const [minute, value, card, version] of [["14", 4500, {}, 2], ["16", 4700, { agreement: "01JGAGREEMENTTWO0000000000" }, 1]] as const) {
+      respond("madad_card", saved({ ...card, version, agreed_at: `2026-12-25T08:${minute}:00.000000Z` }, { ...SENT, sent: { ...SENT.sent, version } }));
+      say("agreed.changed", { ...deals.agreed, agreed_at: `2026-12-25T11:${minute}:00+03:00`, items: [item(value, "deal")] });
+      await act(flushAsync);
+      await act(async () => { fireEvent.click(button(lang)); await flushAsync(); });
+      expect([minute, now().includes(ready), now().includes(SENT_WORDS[lang])]).toEqual([minute, true, false]);
+    }
+    expect(callsOf("madad_card_share")).toHaveLength(3);
     unmount();
   });
 
