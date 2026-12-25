@@ -4,13 +4,14 @@ declare(strict_types=1);
 
 namespace App\Services\Assist\Http;
 
+use App\Services\Assist\AssistModels;
 use App\Services\Assist\AssistRoutes;
 
 /**
  * Costs for HTTP mode in micro-dollars, as the relay computes them (services/assist-relay/src/budget.rs and text.rs),
  * from the catalog in config/assist.php (US$ per million tokens):
  *
- * - cost(): what a call cost, from the provider's counts;
+ * - cost(): what a call cost, from the provider's counts; never 0 for a model the list doesn't know (its dearest);
  * - bound(): a call's worst case for the budget gate: upper-bound tokens, the cacheable part at the dearer of plain
  *   input and a cache write, the longest answer;
  * - modeEstimate() / modeWorst(): one suggestion in a mode, for the mode choice, from the routes (AssistRoutes) as the
@@ -20,6 +21,12 @@ class Pricing
 {
     /** Tokens of a session's context when nothing better is known yet (the rules, a brief, a few lines). */
     public const TYPICAL_CONTEXT_TOKENS = 4000;
+
+    /**
+     * What writing the cache for an hour costs where the list has no `cache_write_1h`: twice the input, as Anthropic asks
+     * on every model (five minutes are the list's `cache_write`). The relay has the same (budget.rs).
+     */
+    public const HOUR_WRITE_TIMES_INPUT = 2.0;
 
     /** Output tokens assumed for one suggestion when estimating (the relay's `expected_output_tokens`). */
     public const EXPECTED_OUTPUT_TOKENS = 160;
@@ -48,16 +55,17 @@ class Pricing
     /**
      * The price card for a request of [$promptTokens] (the long-context card above its threshold).
      *
-     * @return array{input: float, cache_write: float, cache_read: float, output: float}
+     * @return array{input: float, cache_write: float, cache_write_1h: float, cache_read: float, output: float}
      */
     public static function price(string $model, int $promptTokens): array
     {
-        $spec = (array) config("assist.models.{$model}", []);
+        $spec = AssistModels::spec($model) ?? [];
         $long = $spec['long_context'] ?? null;
         $card = is_array($long) && $promptTokens > (int) ($long['above_tokens'] ?? PHP_INT_MAX) ? $long : (array) ($spec['price'] ?? []);
 
         return [
             'input' => (float) ($card['input'] ?? 0), 'cache_write' => (float) ($card['cache_write'] ?? 0),
+            'cache_write_1h' => (float) ($card['cache_write_1h'] ?? (float) ($card['input'] ?? 0) * self::HOUR_WRITE_TIMES_INPUT),
             'cache_read' => (float) ($card['cache_read'] ?? 0), 'output' => (float) ($card['output'] ?? 0),
         ];
     }
@@ -65,7 +73,7 @@ class Pricing
     /**
      * What [$tokens] cost at the dearest model the catalog knows (an attempt on a model it doesn't know).
      *
-     * @param  array{input: int, cached: int, written: int, output: int}  $tokens
+     * @param  array{input: int, cached: int, written: int, output: int, written_hour?: int}  $tokens
      */
     public static function dearest(array $tokens): int
     {
@@ -81,12 +89,12 @@ class Pricing
      * The worst case of a request on a route with the provider's server-side fallback: [$model]'s own, or the dearest
      * model's the catalog knows when that is more (a declined answer goes on on another model).
      */
-    public static function boundWithFallback(string $model, int $contextTokens, int $cacheable, int $output): int
+    public static function boundWithFallback(string $model, int $contextTokens, int $cacheable, int $output, bool $hour = false): int
     {
-        $most = self::bound($model, $contextTokens, $cacheable, $output);
+        $most = self::bound($model, $contextTokens, $cacheable, $output, $hour);
         foreach (array_keys((array) config('assist.models', [])) as $other) {
-            if ((string) config("assist.models.{$other}.provider", '') === 'anthropic') {
-                $most = max($most, self::bound((string) $other, $contextTokens, $cacheable, $output));
+            if ((AssistModels::spec((string) $other)['provider'] ?? '') === 'anthropic') {
+                $most = max($most, self::bound((string) $other, $contextTokens, $cacheable, $output, $hour));
             }
         }
 
@@ -94,28 +102,51 @@ class Pricing
     }
 
     /**
-     * What a call cost, from the provider's counts.
+     * What a call cost, from the provider's counts. `written_hour` are those of `written` that the provider keeps for
+     * an hour. A model the list doesn't know is priced as the dearest one it knows, so no call counts as free.
      *
-     * @param  array{input: int, cached: int, written: int, output: int}  $tokens
+     * @param  array{input: int, cached: int, written: int, output: int, written_hour?: int}  $tokens
      */
     public static function cost(string $model, array $tokens): int
     {
+        if (AssistModels::spec($model) === null) {
+            return self::dearest($tokens);
+        }
         $price = self::price($model, $tokens['input'] + $tokens['cached'] + $tokens['written']);
+        $hour = min($tokens['written'], $tokens['written_hour'] ?? 0);
 
         return self::micros($tokens['input'] * $price['input'] + $tokens['cached'] * $price['cache_read']
-            + $tokens['written'] * $price['cache_write'] + $tokens['output'] * $price['output']);
+            + ($tokens['written'] - $hour) * $price['cache_write'] + $hour * $price['cache_write_1h'] + $tokens['output'] * $price['output']);
     }
 
-    /** A call's worst case: [$contextTokens] upper-bound input, [$cacheable] of it possibly a cache write, [$output] out. */
-    public static function bound(string $model, int $contextTokens, int $cacheable, int $output): int
+    /**
+     * Two calls' counts added up.
+     *
+     * @param  array{input: int, cached: int, written: int, output: int, written_hour?: int}  $a
+     * @param  array{input: int, cached: int, written: int, output: int, written_hour?: int}  $b
+     * @return array{input: int, cached: int, written: int, output: int, written_hour?: int}
+     */
+    public static function sum(array $a, array $b): array
     {
-        if (! is_array(config("assist.models.{$model}"))) {
+        $sum = ['input' => $a['input'] + $b['input'], 'cached' => $a['cached'] + $b['cached'], 'written' => $a['written'] + $b['written'], 'output' => $a['output'] + $b['output']];
+        $hour = ($a['written_hour'] ?? 0) + ($b['written_hour'] ?? 0);
+
+        return $hour > 0 ? [...$sum, 'written_hour' => $hour] : $sum;
+    }
+
+    /**
+     * A call's worst case: [$contextTokens] upper-bound input, [$cacheable] of it possibly a cache write (kept for an
+     * hour with [$hour]), [$output] out.
+     */
+    public static function bound(string $model, int $contextTokens, int $cacheable, int $output, bool $hour = false): int
+    {
+        if (AssistModels::spec($model) === null) {
             return PHP_INT_MAX >> 4;
         }
         $price = self::price($model, $contextTokens);
         $cacheable = min($cacheable, $contextTokens);
 
-        return self::micros($cacheable * max($price['input'], $price['cache_write']) + ($contextTokens - $cacheable) * $price['input']
+        return self::micros($cacheable * max($price['input'], $price[$hour ? 'cache_write_1h' : 'cache_write']) + ($contextTokens - $cacheable) * $price['input']
             + $output * $price['output']);
     }
 
@@ -130,7 +161,7 @@ class Pricing
         $tokens = $contextTokens ?? self::TYPICAL_CONTEXT_TOKENS;
         $share = (float) config('assist.http.upgrade_share', 0.3);
         $one = function (string $model) use ($tokens): int {
-            if (! is_array(config("assist.models.{$model}"))) {
+            if (AssistModels::spec($model) === null) {
                 return PHP_INT_MAX >> 4;
             }
             $price = self::price($model, $tokens);
@@ -171,8 +202,8 @@ class Pricing
         $deeper = self::modeDeeper($mode);
         if ($deeper !== null) {
             $total += $deeper['server_fallback']
-                ? self::boundWithFallback($deeper['model'], $tokens, $tokens, $deeper['output'])
-                : self::bound($deeper['model'], $tokens, $tokens, $deeper['output']);
+                ? self::boundWithFallback($deeper['model'], $tokens, $tokens, $deeper['output'], $deeper['hour'])
+                : self::bound($deeper['model'], $tokens, $tokens, $deeper['output'], $deeper['hour']);
         }
 
         return $total;
@@ -180,10 +211,10 @@ class Pricing
 
     /**
      * The Go deeper a mode stands for (the budget ladder steps the deep jobs down first: Best, Standard, then none): its
-     * model, what it may write (the visible cap and the thinking room on top, both billed) and whether its route has the
-     * provider's server-side fallback.
+     * model, what it may write (the visible cap and the thinking room on top, both billed), whether its route has the
+     * provider's server-side fallback and whether it keeps its cache for an hour.
      *
-     * @return array{model: string, output: int, server_fallback: bool}|null
+     * @return array{model: string, output: int, server_fallback: bool, hour: bool}|null
      */
     private static function modeDeeper(string $mode): ?array
     {
@@ -192,7 +223,7 @@ class Pricing
             return null;
         }
         $model = AssistRoutes::model('deeper', $tier);
-        if (! is_array(config("assist.models.{$model}"))) {
+        if (AssistModels::spec($model) === null) {
             return null;
         }
         $lane = AssistRoutes::lane('deeper', $model);
@@ -201,6 +232,7 @@ class Pricing
             'model' => $model,
             'output' => min((int) config('assist.answers.deeper', 900), $lane['max_output_tokens']) + $lane['thinking_tokens'],
             'server_fallback' => $lane['beta'] !== null,
+            'hour' => AssistRoutes::cachesAnHour($lane['options']),
         ];
     }
 

@@ -712,11 +712,11 @@ describe('what a call costs', function () {
         expect($pricing->modeEstimate('balanced'))->toBe($one('claude-haiku-5-5') + 2 * (int) ceil($one('claude-sonnet-5-5') * $share));
 
         // The worst: one answer (its model and its fallback) at its longest with the call's settings, and the mode's Go
-        // deeper with its thinking room, at the dearest model on a route with server-side fallback.
+        // deeper with its thinking room and its cache kept for an hour, at the dearest model on a route with server-side fallback.
         $tokens = Pricing::TYPICAL_CONTEXT_TOKENS;
         $answer = Pricing::bound('claude-haiku-5-5', $tokens, $tokens, 120) + Pricing::bound('openai/gpt-oss-120b', $tokens, $tokens, 120);
         expect($pricing->modeWorst('fast', null, []))->toBe($answer)
-            ->and($pricing->modeWorst('balanced', null, []))->toBe($answer + Pricing::boundWithFallback('claude-sonnet-5-5', $tokens, $tokens, 900 + 2048))
+            ->and($pricing->modeWorst('balanced', null, []))->toBe($answer + Pricing::boundWithFallback('claude-sonnet-5-5', $tokens, $tokens, 900 + 2048, true))
             ->and($pricing->modeWorst('fast', null, ['answer_language' => 'urdu']))->toBe(Pricing::bound('claude-haiku-5-5', $tokens, $tokens, 270) + Pricing::bound('openai/gpt-oss-120b', $tokens, $tokens, 270));
     });
 });

@@ -144,6 +144,16 @@ final class AssistRoutes
     }
 
     /**
+     * Whether a request with [$options] asks the provider to keep its cache for an hour (`cache_ttl`), not five minutes.
+     *
+     * @param  array<string, mixed>  $options
+     */
+    public static function cachesAnHour(array $options): bool
+    {
+        return ($options['cache_ttl'] ?? null) === '1h';
+    }
+
+    /**
      * How HTTP mode runs [$model] on [$route] (session.rs `lane`): the route's options on top of the model's own, its
      * first-token timeout, whether it streams a held model, and its room for thinking. The answer route keeps the
      * model's own options (a per-route effort would also go to the Groq fallback).
@@ -153,7 +163,7 @@ final class AssistRoutes
     public static function lane(string $route, string $model): array
     {
         $spec = self::route($route);
-        $own = (array) config("assist.models.{$model}.options", []);
+        $own = (array) (AssistModels::spec($model)['options'] ?? []);
         $heavier = $route === 'deeper' && $model !== self::model('answer', 'light');
         $options = $heavier ? [...$own, ...array_filter((array) ($spec['options'] ?? []), fn (mixed $v): bool => is_scalar($v))] : $own;
 

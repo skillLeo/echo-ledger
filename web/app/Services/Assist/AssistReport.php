@@ -11,6 +11,7 @@ use App\Models\AssistTurn;
 use App\Models\AssistUsage;
 use App\Models\Client;
 use App\Models\ClientMemoryItem;
+use App\Services\Assist\Http\Pricing;
 use App\Services\SettingsRepository;
 use App\Services\Usage\AiPause;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -341,10 +342,10 @@ final class AssistReport
     /** The most one call of [$model] with [$prompt] and at most [$maxOutput] tokens out can cost, in US cents. */
     public static function worstCaseCentsOf(string $model, int $maxOutput, string $prompt): int
     {
-        $price = (array) config("assist.models.{$model}.price", []);
-        $input = self::worstCaseTokens($prompt) * max((float) ($price['input'] ?? 0), (float) ($price['cache_write'] ?? 0));
+        $tokens = self::worstCaseTokens($prompt);
+        $price = Pricing::price($model, $tokens);
 
-        return (int) ceil(($input + $maxOutput * (float) ($price['output'] ?? 0)) / 1_000_000 * 100);
+        return (int) ceil(($tokens * max($price['input'], $price['cache_write']) + $maxOutput * $price['output']) / 1_000_000 * 100);
     }
 
     /**
@@ -354,10 +355,13 @@ final class AssistReport
      */
     public static function costUsd(string $model, array $tokens): float
     {
-        $price = (array) config("assist.models.{$model}.price", []);
+        if (AssistModels::spec($model) === null) {
+            return Pricing::dearest($tokens) / 1_000_000;
+        }
+        $price = Pricing::price($model, $tokens['input'] + $tokens['cached'] + $tokens['written']);
 
-        return ($tokens['input'] * (float) ($price['input'] ?? 0) + $tokens['cached'] * (float) ($price['cache_read'] ?? 0)
-            + $tokens['written'] * (float) ($price['cache_write'] ?? 0) + $tokens['output'] * (float) ($price['output'] ?? 0)) / 1_000_000;
+        return ($tokens['input'] * $price['input'] + $tokens['cached'] * $price['cache_read']
+            + $tokens['written'] * $price['cache_write'] + $tokens['output'] * $price['output']) / 1_000_000;
     }
 
     /**

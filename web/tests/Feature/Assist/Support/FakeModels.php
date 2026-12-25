@@ -65,10 +65,11 @@ final class FakeModels implements ModelGateway
             } elseif (isset($step['working'])) {
                 yield ModelEvent::working();
             } elseif (isset($step['usage'])) {
-                [$input, $cached, $written, $output] = array_values($step['usage']);
+                // A fifth count: those of the written tokens kept for an hour.
+                [$input, $cached, $written, $output, $hour] = [...array_values($step['usage']), 0];
                 $attempts = isset($step['attempts']) ? array_map(fn (array $a): array => ['model' => $a[0],
                     'tokens' => array_combine(['input', 'cached', 'written', 'output'], array_values($a[1]))], $step['attempts']) : null;
-                yield ModelEvent::usage(['input' => $input, 'cached' => $cached, 'written' => $written, 'output' => $output], $attempts);
+                yield ModelEvent::usage(['input' => $input, 'cached' => $cached, 'written' => $written, 'output' => $output, ...($hour > 0 ? ['written_hour' => $hour] : [])], $attempts);
             } elseif (isset($step['fail'])) {
                 throw new ModelFailure($step['fail']);
             } elseif (isset($step['do'])) {

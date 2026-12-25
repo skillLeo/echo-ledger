@@ -257,6 +257,17 @@ price = { input = 2.00, cache_write = 2.50, cache_read = 0.10, output = 10.00 }
 options = { effort = "low", thinking = "between_tools" }
 mock = { first_token_ms = 700, token_ms = 18 }
 
+# On no route yet: here for its price. [Extended thinking] It can't turn thinking off at any effort (a 400), so effort
+# alone controls it.
+[models."claude-sonnet-5-6"]
+provider = "anthropic"
+enabled = false
+hold_until_complete = true
+first_token_timeout_ms = 4000
+price = { input = 2.00, cache_write = 2.50, cache_read = 0.10, output = 10.00 }
+options = { effort = "low" }
+mock = { first_token_ms = 700, token_ms = 18 }
+
 # [Effort] Opus 5.5 defaults to medium. [Extended thinking] it can't turn thinking off at any effort (a 400), so it has
 # no thinking option: effort alone controls it.
 [models."claude-opus-5-5"]

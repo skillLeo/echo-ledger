@@ -78,7 +78,7 @@ final class AssistBudget
 
             return AssistUsage::query()->create([
                 'assist_session_id' => $session->id, 'workspace_id' => $session->workspace_id, 'user_id' => $session->user_id,
-                'suggestion_id' => $id, 'provider' => (string) config("assist.models.{$model}.provider", 'anthropic'), 'model' => $model,
+                'suggestion_id' => $id, 'provider' => (string) (AssistModels::spec($model)['provider'] ?? 'anthropic'), 'model' => $model,
                 'mode' => $mode ?? $session->mode, 'plan' => $session->plan ?? $this->plans->for($session->workspace_id, $session->user_id)['key'],
                 'kind' => $kind, 'trigger' => $kind, 'outcome' => self::PENDING, 'estimated' => true,
                 'cost_usd' => round($cents / 100, 6), 'deeper_units' => $units > 0 ? $units : null, 'occurred_at' => now(),
@@ -133,7 +133,7 @@ final class AssistBudget
                 return;
             }
             $reservation->forceFill([
-                'model' => $model, 'provider' => (string) config("assist.models.{$model}.provider", $reservation->provider), 'outcome' => $outcome,
+                'model' => $model, 'provider' => (string) (AssistModels::spec($model)['provider'] ?? $reservation->provider), 'outcome' => $outcome,
                 'estimated' => $estimated, 'fallback' => $fallback, 'latency' => $latency !== null ? array_filter($latency, 'is_numeric') : null,
                 'input_tokens' => $tokens['input'], 'cached_tokens' => $tokens['cached'], 'written_tokens' => $tokens['written'], 'output_tokens' => $tokens['output'],
                 'cost_usd' => round($costUsd, 6),
