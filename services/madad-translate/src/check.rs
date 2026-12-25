@@ -101,8 +101,9 @@ impl<'a> Pair<'a> {
         }
         self.words().or_else(|| self.name(names)).or_else(|| {
             let (words, kept) = self.kept(live)?;
-            // Measured on two translations of the same sentence by two people: half would refuse one right answer in ten.
-            ((words >= 3 && kept == 0) || (words >= 6 && kept * 4 <= words)).then_some("live")
+            // Measured on two translations of the same sentence by two people: this refuses 0.2 (English), 0.4 (Arabic) and
+            // 0.7 (Urdu) of 100 right ones, half of the words would refuse 4, 14 and 12.
+            ((words >= 4 && kept == 0) || (words >= 6 && kept * 4 <= words)).then_some("live")
         })
     }
 

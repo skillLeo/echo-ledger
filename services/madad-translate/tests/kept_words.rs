@@ -217,6 +217,10 @@ fn a_little_of_the_live_translation_is_not_enough() {
     let half = "The final drinks arrive before somebody opens windows upstairs";
     assert_eq!(fault(line, Some(live), half, "ar", "en", &none), None);
     assert_eq!(suspicion(line, Some(live), half, "ar", "en", &none), Some("live"));
+    // three content words and none of them kept: two people can word it that differently, so a second engine is asked
+    let (line, live, other) = ("نحتاج التصاميم الجديدة", "We need the new drawings", "They would like fresh plans");
+    assert_eq!(fault(line, Some(live), other, "ar", "en", &none), None);
+    assert_eq!(suspicion(line, Some(live), other, "ar", "en", &none), Some("live"));
 }
 
 #[test]

@@ -15,6 +15,7 @@ is agreed", and the translation says that everything is agreed. So nothing a mod
 | `tidy(answer)` | The answer in one row, without quotes and labels around it. |
 | `certain(line, live, answer, from, to, names)` | For the first answer. `false`: something looks different. Ask a second engine and show nothing yet. |
 | `believable(line, live, answer, from, to, names)` | For the second answer. `false`: it is not shown. The live translation stays, with a doubt over the whole text. |
+| `says(text, lang)` | Which words of `data/words.json` a text surely holds: a yes, an agreement, a cancelling, a "not", an "if". For a sentence that may only be shown together with its whole line. |
 | `fault`, `suspicion` | The same two, with the name of what was found: a group of `data/words.json`, or `empty`, `language`, `letters`, `length`, `name`, `live`. Never a word of the call. |
 
 `live` is the speech engine's own live translation of the line, when there is one. `names` is the names list of the
@@ -36,8 +37,8 @@ compared here and nowhere else.
 5. "Before" did not become "after", "more" did not become "less", and so on.
 6. The names of the list that are in the line are in the answer, and no others. A name that only sounds nearly like one
    is another name.
-7. The answer has something to do with the live translation. A quarter of its content words or less is refused when it
-   has six or more. For `suspicion` it is less than a third.
+7. The answer has something to do with the live translation. It is refused when it keeps none of four or more content
+   words, or a quarter or less of six or more. For `suspicion` it is less than a third of two or more.
 8. A language that has a table. Without one nothing can be checked, so the answer is refused.
 9. The right letters, not the line itself unchanged, and not three times as long as the line.
 
