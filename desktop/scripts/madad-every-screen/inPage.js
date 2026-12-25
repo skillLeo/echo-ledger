@@ -445,6 +445,23 @@ window.madadMeasures = (() => {
   /** A value is a word that was said ("after Maghrib") or one of ours ("Not said yet"). */
   const EITHER = ".mdc-tile-value, .mdg-value";
 
+  /** What a screen reader says: the names of all that can be pressed, the texts only it reads, and every text of the window's own. */
+  function spoken() {
+    const PRESS = "button, a[href], input:not([type=hidden]), select, textarea, summary, [role=button], [role=tab], [role=switch], [role=checkbox], [role=radio], [role=slider], [role=menuitem], [role=option]";
+    const byIds = (el, key) => (el.getAttribute(key) ?? "").split(/\s+/).filter(Boolean).map((id) => document.getElementById(id)?.textContent ?? "").join(" ");
+    const drawn = (el) => { const copy = el.cloneNode(true); copy.querySelectorAll("[aria-hidden=true], svg:not([aria-label])").forEach((one) => one.remove()); return copy.textContent; };
+    const all = [];
+    const add = (el, text, more = {}) => all.push({ text: say(text), voice: langOf(el), own: !el.closest(`${SAID}, ${EITHER}`), at: rect(box(el)), who: who(el), ...more });
+    for (const el of document.querySelectorAll("#root *, body > [class*=md], body > [class*=md] *")) {
+      if (el.closest("[aria-hidden=true], [inert], svg") || !el.checkVisibility({ visibilityProperty: true })) continue;
+      if (el.matches(PRESS)) add(el, byIds(el, "aria-labelledby") || el.getAttribute("aria-label") || [...(el.labels ?? [])].map(drawn).join(" ") || el.getAttribute("alt") || drawn(el) || el.getAttribute("title") || el.getAttribute("placeholder") || el.value || "", { press: true });
+      else if (el.hasAttribute("aria-label")) add(el, el.getAttribute("aria-label"));
+      for (const key of ["title", "aria-description", "aria-valuetext", "aria-roledescription", "placeholder"]) if (el.getAttribute(key)) add(el, el.getAttribute(key));
+      if (!el.matches(PRESS) && [...el.childNodes].some((node) => node.nodeType === 3 && node.data.trim())) add(el, el.textContent);
+    }
+    return all;
+  }
+
   /** Marks each element that has words of its own, for the question which font draws them (madadEveryScreen.mjs asks the browser). */
   function markWords(rows) {
     const marked = [];
@@ -464,6 +481,7 @@ window.madadMeasures = (() => {
     looks({ lang }) { styles.clear(); const rows = readRows(); return { found: [...direction(lang), ...signs(lang), ...movement(), ...told()], words: markWords(rows) }; },
     /** What depends on dark and light. */
     colours() { styles.clear(); return { found: contrast(readRows()) }; },
+    spoken() { styles.clear(); return spoken(); },
     canPress,
   };
 })();

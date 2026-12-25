@@ -99,6 +99,11 @@
         "esc": () => {},
         "moves": () => { $("title").style.animation = "slide 1s infinite alternate"; },
         "told-too-early": () => { document.querySelector("[role=log]").innerHTML = '<p lang="ar" dir="rtl">نعم، هذا صحيح</p>'; },
+        "only-a-sign": () => { $("play").lastChild.remove(); $("play").insertAdjacentText("beforeend", "▷"); },
+        "name-in-english": () => { $("back").setAttribute("aria-label", "Hear it"); $("back").lastChild.remove(); },
+        "arabic-in-urdu": () => { $("more").textContent = "استمع"; },
+        "wrong-voice": () => { $("quote").lang = "ur"; },
+        "name-is-another": () => { $("play").setAttribute("aria-label", "Something else"); },
         "no-name": () => { $("play").lastChild.remove(); },
       };
       // A change of strength is no movement, so it is on the clean page.

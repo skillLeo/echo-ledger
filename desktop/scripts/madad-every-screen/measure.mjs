@@ -2,6 +2,7 @@
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { escape, walk } from "./keyboard.mjs";
+import { measureSpoken } from "./spoken.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const axePath = join(here, "../../node_modules/axe-core/axe.min.js");
@@ -44,7 +45,7 @@ async function letters(page, words) {
 
 export const measureLooks = async (page, { lang, engine }) => {
   const { found, words } = await page.evaluate((given) => window.madadMeasures.looks(given), { lang });
-  return engine === "chromium" ? [...found, ...(await letters(page, words))] : found;
+  return engine === "chromium" ? [...found, ...(await letters(page, words)), ...(await measureSpoken(page, { lang }))] : found;
 };
 export const measurePlaces = (page, { whole = false }) => page.evaluate((given) => window.madadMeasures.places(given), { whole });
 export const measureColours = (page) => page.evaluate(() => window.madadMeasures.colours().found);
@@ -52,7 +53,7 @@ export const measureColours = (page) => page.evaluate(() => window.madadMeasures
 /** The rest of the rules for people who see or move less. The contrast is measured by us: axe-core says nothing of signs. */
 export async function measureRules(page, { whole = false }) {
   await page.addScriptTag({ path: axePath });
-  return page.evaluate(async (runOnly) => (await window.axe.run(document, { runOnly, rules: { "color-contrast": { enabled: false } } })).violations.flatMap((v) => v.nodes.slice(0, 5).map((node) => {
+  return page.evaluate(async (runOnly) => (await window.axe.run(document, { runOnly, rules: { "color-contrast": { enabled: false }, "label-content-name-mismatch": { enabled: true } } })).violations.flatMap((v) => v.nodes.slice(0, 5).map((node) => {
     const el = document.querySelector(node.target[0]);
     const b = el?.getBoundingClientRect() ?? { x: 0, y: 0, width: 0, height: 0 };
     return { what: `${v.id} (${v.impact}): ${v.help}, at ${node.target.join(" ")}`, at: [b.x, b.y, b.width, b.height].map(Math.round), who: /\bmd[a-z][\w-]*/.exec(node.target.join(" ") + el?.closest("[class*=md]")?.className)?.[0] ?? "" };
