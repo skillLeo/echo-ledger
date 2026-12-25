@@ -193,18 +193,14 @@ jobs:
           if (part < 0 || part >= parts) {
               throw new GradleException("SHARD must be <part>/<parts>, as 2/4, not '${System.getenv('SHARD')}'")
           }
-          // The seconds each class took here on 25 Dec 2026 (every class of 30 or more, and SettingsStoreTest's
-          // 3 m 28 s in the run after), by its name without the package. When one part takes much longer than the
-          // rest, the summary's slowest classes show what to change.
+          // The seconds each class of 30 or more took here on 25 Dec 2026, by its name without the package. When one part
+          // takes much longer than the rest, the summary's slowest classes show what to change.
           def slow = [
-              SettingsStoreTest: 208, AccountLanguageTest: 131, ActivityBadgeRetryTest: 88,
-              SavedViewsRepositoryTest: 88, LibraryOrganiseTest: 87, AssistTransportsTest: 86, RecordingStoreTest: 81,
-              ShareCaptureOverlaysTest: 75, ShareCaptureShotsTest: 73, RecordingServiceTest: 67, SettingsV17Test: 63,
-              StorageFullUploadTest: 61, ProjectsUx09Test: 58, HelperTrustTest: 56, MarkReadManyTest: 47,
-              ProjectsArchiveTest: 47, WorkspaceTest: 46, V2UpgradeParityTest: 44, ClassicSweepUrduTest: 43,
-              ClassicTouchTargetsTest: 41, ClassicSweepSmallPhoneLargeTextTest: 35, DesignSwitchTest: 35,
-              AccountSheetTest: 33, ShareAccountPageTest: 33, ClientWorkspaceTest: 32, DictationTest: 32,
-              V2LibraryFiltersTest: 30,
+              AccountLanguageTest: 130, ActivityBadgeRetryTest: 89, AssistTransportsTest: 85, SettingsV17Test: 66,
+              RecordingServiceTest: 64, ProjectsUx09Test: 63, MarkReadManyTest: 47, PostCallPromptTest: 46,
+              ProjectsArchiveTest: 46, WorkspaceTest: 46, ShareAccountPageTest: 43, V2UpgradeParityTest: 41,
+              ClassicSweepUrduTest: 36, ClassicSweepSmallPhoneLargeTextTest: 35, DesignSwitchTest: 35,
+              ClassicSweepSplitScreenTest: 33, ProjectRowMenuTest: 33, V2LibraryFiltersTest: 33, DictationTest: 31,
           ]
           // Dealt out the slowest first, each to the part with the fewest of these seconds so far (the first such).
           int[] dealt = new int[parts]
