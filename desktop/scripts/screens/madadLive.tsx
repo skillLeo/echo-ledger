@@ -3,11 +3,11 @@
 //   madadLive.html?core=<address of a pretend call | silent | off>[&lang=en|ur&platform=macos|windows][&shown=0]
 //     silent: a core that never answers · off: the switch is off, so the core refuses to be followed
 //   window.madadLive: show(on) as the core opens and closes the window · follow(address) the next call on the same channel ·
-//     state() what the page knows · painted: how often something on it changed, by the second
+//     told: the commands of its buttons · state() what the page knows · painted: how often something on it changed, by the second
 import type { Channel } from "@tauri-apps/api/core";
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
-import type { CallMessage } from "../../src/lib/ipc";
+import type { CallCommand, CallMessage } from "../../src/lib/ipc";
 import { KEPT_LANGUAGE_KEY } from "../../src/i18n/language";
 
 const params = new URLSearchParams(location.search);
@@ -19,6 +19,8 @@ localStorage.setItem(KEPT_LANGUAGE_KEY, JSON.stringify({ on: lang === "ur", acco
 
 /** Commands nobody answers here. The script says when there is one. */
 const asked: string[] = [];
+/** What the window told the core. */
+const told: CallCommand[] = [];
 let channel: Channel<CallMessage> | undefined;
 let line: EventSource | undefined;
 
@@ -35,7 +37,7 @@ function play(address: string, from?: number, lines?: number) {
 }
 
 const nobody = new Promise<never>(() => undefined);
-const facts = { side: false, onTop: false, shown: false, line: "private" };
+const facts = { side: false, onTop: false, shown: false, line: "private", lineWords: "", staysPrivate: true };
 const commands: Record<string, (args: Record<string, unknown>) => unknown> = {
   call_window: ({ does }) => {
     if (does === "ready" && params.get("shown") !== "0") void emit("call:show", true);
@@ -44,6 +46,7 @@ const commands: Record<string, (args: Record<string, unknown>) => unknown> = {
   privacy_concealed: () => false,
   window_appearance: () => ({ platform, material: "none" }),
   ui_flags: () => ({ ui_flags: {} }),
+  madad_command: ({ command }) => void told.push(command as CallCommand),
   madad_follow: ({ from, lines, channel: given }) => {
     if (core === "silent") return nobody;
     if (core === "off") throw new Error("The call window is off.");
@@ -73,6 +76,7 @@ const hands = {
   show: (on: boolean) => emit("call:show", on),
   follow: (address: string) => play(address),
   asked,
+  told,
   painted,
   state() {
     const store = theCall().store();

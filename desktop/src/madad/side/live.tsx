@@ -45,8 +45,8 @@ interface SidePanel extends Required<Pick<FrameViewProps, "panel" | "proof">> {
 }
 
 export function useSidePanel({ lang, digits, assistant, call, them, live, privacy, whole, ask: send, hear = null, sound = null }: SidePanelOf): SidePanel {
-  // One store is one call: with the next one the questions and the open proof of this one are gone.
-  const of = useLineStore();
+  // The next call comes into the same store, maybe with the same person: the questions and the open proof of this one go by its id.
+  const of = useLineStore().callId();
   const file_id = call.state?.file_id;
   const opened = useOpenProof(privacy, file_id, { of });
   const { questions, ask, add } = useQuestions({ of, whole, say: call.say, gone: call.sayGone, file_id, onAsk: live ? send : null });

@@ -19,11 +19,9 @@ const FILE = "p_james";
 /** The panel as the window has it: both pages at once, the opened proof, and a card's "Open". */
 function start(given: Partial<SidePanelOf> = {}) {
   let paint = () => {};
-  const [seqs, calls] = [new Map<string, number>(), new Map<string, ReturnType<typeof createLineStore>>()];
-  const storeOf = (call: string) => {
-    if (!calls.has(call)) calls.set(call, createLineStore({ clock: { now: () => 0, later: () => {}, frame: (run) => { paint = run; } } }));
-    return calls.get(call)!;
-  };
+  let [call, seq] = ["c_1", 0];
+  // As in the window: one store for as long as it lives, whichever call comes.
+  const store = createLineStore({ clock: { now: () => 0, later: () => {}, frame: (run) => { paint = run; } } });
   const Side = (props: Partial<SidePanelOf>) => (
     <SideOf lang="en" digits="latin" assistant="Madad" call={useCall()} them="James" live privacy="private" ask={null} {...given} {...props}>
       {({ panel, proof, open, ask }) => (
@@ -38,15 +36,14 @@ function start(given: Partial<SidePanelOf> = {}) {
       )}
     </SideOf>
   );
-  const page = (call: string, props: Partial<SidePanelOf>) => <LineStoreProvider value={storeOf(call)}><Side {...props} /></LineStoreProvider>;
-  let now: { call: string; props: Partial<SidePanelOf> } = { call: "c_1", props: {} };
-  const view = render(page(now.call, now.props));
+  const page = (props: Partial<SidePanelOf>) => <LineStoreProvider value={store}><Side {...props} /></LineStoreProvider>;
+  const view = render(page({}));
   return {
-    show: (props: Partial<SidePanelOf>, call = now.call) => { now = { call, props }; view.rerender(page(call, props)); },
+    show: (props: Partial<SidePanelOf>) => view.rerender(page(props)),
+    next: (id: string) => { [call, seq] = [id, 0]; },
     say: (type: CallEvent["type"], data: unknown) => act(() => {
-      const seq = (seqs.get(now.call) ?? 0) + 1;
-      seqs.set(now.call, seq);
-      storeOf(now.call).push({ v: 1, seq, type, call: now.call, at_ms: seq * 1000, data } as CallEvent);
+      seq += 1;
+      store.push({ v: 1, seq, type, call, at_ms: seq * 1000, data } as CallEvent);
       paint();
     }),
   };
@@ -124,13 +121,14 @@ describe("the side panel in the real window", () => {
     expect(text("proof")).toBe("");
   });
 
-  it("has nothing of this call in the next one: no question, no answer, no open proof", () => {
-    const { say, show } = start({ ask: () => "k-1" });
+  it("has nothing of this call in the next one with the same person: no question, no answer, no open proof", () => {
+    const { say, next } = start({ ask: () => "k-1" });
     say("call.state", state());
     press("Ask from the strip");
     say("say.text", { ...sample("say.text-answer"), file_id: FILE });
     press("Open the rule");
-    show({}, "c_2");
+    expect([text("ask").includes("From the strip?"), text("ask").includes("15%"), text("proof").includes("Your rule")]).toEqual([true, true, true]);
+    next("c_2");
     say("call.state", state());
     expect([text("ask").includes("From the strip?"), text("ask").includes("15%"), text("proof")]).toEqual([false, false, ""]);
   });
