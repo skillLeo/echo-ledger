@@ -1,6 +1,7 @@
 // What a card says: its title, its one sentence, its two values and where its proof is from. The card brings keys and
 // values (docs/MADAD_CONTRACT.md, 6.1); the words are the window's own. A value that cannot be read takes its sentence
 // with it: a sentence with a hole says something else.
+import { proof as places } from "../../../../tokens/words/values.json";
 import type { CardValue, CheckCard, HiddenCard, Names, Proof, Topic } from "../store/events";
 import { word, type WindowLang, type WordKey } from "../words";
 import { dayText, timeText, valueText } from "./valueText";
@@ -24,12 +25,16 @@ const TITLES: Record<string, WordKey> = {
 };
 const DAYS: readonly CardValue["kind"][] = ["date", "weekday", "day", "month"];
 
+/** Contract 1.3.0: a holiday that the moon decides (Eid) is only expected. It is never written as a fact. */
+const isExpected = (card: AnyCard) => card.check === 4 && card.vars !== undefined && (card.vars as { expected?: boolean }).expected === true;
+
 /** The name of the title in call.json, the same on the computer, the phone and the web. `undefined`: a check of a newer version. */
 export function titleKeyOf(card: AnyCard): WordKey | undefined {
   if (!Object.hasOwn(TITLES, card.title_key)) return undefined;
   // "This is against your rule" tells whoever reads it that there is a rule, and that this breaks it.
   if (card.check === 6 && isHidden(card)) return "card.checkRule";
   if (card.check === 1 && card.vars && card.title_key === "check.deal_changed" && DAYS.includes(card.vars.now.kind)) return "card.dayChanged";
+  if (isExpected(card)) return "card.dayOffExpected";
   return TITLES[card.title_key];
 }
 
@@ -91,6 +96,7 @@ export function sentenceOf(card: AnyCard, lang: WindowLang, { name, readings = [
       const { date, country: code, reason, holiday } = card.vars;
       const [day, country] = [dayText(date, lang), countryText(code, lang)];
       if (reason === "weekend") return filled("card.weekend", lang, { day, country });
+      if (isExpected(card)) return filled("card.holidayExpected", lang, { day, country, holiday: named(holiday, lang) });
       return filled("card.holidayNamed", lang, { day, country, holiday: named(holiday, lang) }) ?? filled("card.holiday", lang, { day, country });
     }
     case 5: {
@@ -160,7 +166,8 @@ function whenText(at: string | undefined, lang: WindowLang, withTime = false): s
   const time = withTime && timeText(parts[2], lang);
   return time ? `${day}${lang === "en" ? "," : "،"} ${time}` : day;
 }
-const minuteText = (ms: number) => `${Math.floor(ms / 60_000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, "0")}`;
+/** The place in a recording, in minutes also past the hour. */
+const minuteIn = (ms: number, lang: WindowLang) => places.minute[lang].replace("{at}", `${Math.floor(ms / 60_000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, "0")}`);
 /** Only the name of the site: the rest of an address can say anything. */
 function siteOf(url: string): string | undefined {
   try {
@@ -185,15 +192,14 @@ const quoted = (text: string) => `“${text}”`;
 export function proofText(proof: Proof, lang: WindowLang): ProofText | undefined {
   switch (proof.kind) {
     case "this_call":
-      return { icon: "clock", quote: { text: quoted(proof.quote), lang: proof.quote_lang }, source: word("proof.thisCall", lang, { minute: minuteText(proof.start_ms) }) };
+      return { icon: "clock", quote: { text: quoted(proof.quote), lang: proof.quote_lang }, source: [places.this_call[lang], minuteIn(proof.start_ms, lang)].join(" · ") };
     case "call":
     case "voice_note": {
-      const [when, minute] = [whenText(proof.at, lang, true), minuteText(proof.start_ms)];
-      const source = [word(proof.kind === "call" ? "proof.call" : "proof.voiceNote", lang), when, word("proof.minute", lang, { minute })];
+      const source = [places[proof.kind][lang], whenText(proof.at, lang, true), minuteIn(proof.start_ms, lang)];
       return { icon: "phone", quote: { text: quoted(proof.quote), lang: proof.quote_lang }, source: source.filter(Boolean).join(" · ") };
     }
     case "document":
-      return { icon: "doc", quote: { text: quoted(proof.quote), lang: proof.quote_lang }, source: proof.page === undefined ? own(proof.name) : `${own(proof.name)} · ${word("proof.page", lang, { page: proof.page })}` };
+      return { icon: "doc", quote: { text: quoted(proof.quote), lang: proof.quote_lang }, source: proof.page === undefined ? own(proof.name) : `${own(proof.name)} · ${places.page[lang].replace("{n}", String(proof.page))}` };
     case "rule":
       return { icon: "lock", quote: { text: quoted(proof.text), lang: "" }, source: word("proof.rule", lang) };
     case "calendar": {

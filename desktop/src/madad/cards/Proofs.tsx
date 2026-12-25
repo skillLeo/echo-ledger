@@ -6,7 +6,8 @@ import { CardIcon } from "./CardIcon";
 import { proofText } from "./cardText";
 import { Said, type Digits } from "./Said";
 
-/** Beside the two values and the sentence there is room for two. */
+/** Beside the two values and the sentence there is room for two. Where the card may grow (cards.css, mdc-place), all of
+ *  them stand there and the "+2" goes. */
 const ROOM = 2;
 
 export function Proofs({ proofs, lang, digits, action }: { proofs: readonly Proof[] | undefined; lang: WindowLang; digits?: Digits; action?: (n: number) => ReactNode }) {
@@ -19,7 +20,7 @@ export function Proofs({ proofs, lang, digits, action }: { proofs: readonly Proo
   const more = known.length - ROOM;
   return (
     <ul className="mdc-proofs">
-      {known.slice(0, ROOM).map(({ n, icon, quote, source }, i) => (
+      {known.map(({ n, icon, quote, source }, i) => (
         <li key={n} className="mdc-proof">
           <CardIcon name={icon} />
           <span className="mdc-proof-text">

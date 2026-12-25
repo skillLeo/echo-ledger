@@ -54,11 +54,16 @@
 .mdc-quote { font-size: var(--el-desktop-text-secondary-size); font-weight: 500; line-height: var(--el-desktop-text-secondary-line); }
 .mdc-quote[data-face="ur"] { line-height: calc(var(--el-desktop-text-secondary-size) * 1.75); }
 .mdc-more { flex: none; }
+.mdc-proof:nth-child(n + 3) { display: none; }
 
 .mdc-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--el-space-4); }
-.mdc-day { display: flex; flex-direction: column; align-items: center; justify-content: center; min-inline-size: 0; padding-block: var(--el-space-8); border: var(--el-border-hairline) solid var(--el-role-border-default); border-radius: var(--el-radius-lg); background: var(--el-role-bg-surface); }
+.mdc-week > li { min-inline-size: 0; }
+.mdc-day { display: flex; inline-size: 100%; block-size: 100%; color: inherit; font: inherit; flex-direction: column; align-items: center; justify-content: center; min-inline-size: 0; padding-block: var(--el-space-8); border: var(--el-border-hairline) solid var(--el-role-border-default); border-radius: var(--el-radius-lg); background: var(--el-role-bg-surface); }
 .mdc-day > .mdc-small { max-inline-size: 100%; overflow-x: clip; overflow-y: visible; text-overflow: ellipsis; white-space: nowrap; }
 .mdc-day-number { font-size: var(--el-desktop-text-page-title-size); font-weight: 700; font-variant-numeric: tabular-nums; line-height: var(--el-desktop-text-page-title-line); }
+button.mdc-day { cursor: pointer; }
+button.mdc-day:hover { border-color: var(--el-role-accent-text); }
+button.mdc-day:focus-visible { outline: var(--el-focus-width) solid var(--el-role-accent-focus); outline-offset: var(--el-border-hairline); }
 .mdc-day[data-off] { border-style: dashed; border-color: var(--mdc-edge); background: transparent; }
 .mdc-day[data-off] > * { color: var(--mdc-tone); }
 .mdc-day[data-asked] { border-color: var(--mdc-tone); outline: var(--el-border-hairline) solid var(--mdc-tone); }
@@ -91,4 +96,6 @@
   .mdc-pair { flex-direction: row; justify-content: flex-start; gap: var(--el-space-24); max-inline-size: none; padding-inline-end: 0 !important; border-inline-end: 0; }
   .mdc-side { min-inline-size: 0; }
   .mdc-week { gap: var(--el-space-2); }
+  .mdc-proof:nth-child(n + 3) { display: flex; }
+  .mdc-more { display: none; }
 }

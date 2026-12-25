@@ -1443,32 +1443,6 @@
       "ur": "کہا گیا",
       "note": "New text, not in the design"
     },
-    "proof.thisCall": {
-      "en": "This call · minute {minute}",
-      "ar": "هذه المكالمة · الدقيقة {minute}",
-      "ur": "یہی کال · منٹ {minute}"
-    },
-    "proof.call": {
-      "en": "Call",
-      "ar": "مكالمة",
-      "ur": "کال"
-    },
-    "proof.voiceNote": {
-      "en": "Voice note",
-      "ar": "رسالة صوتية",
-      "ur": "وائس نوٹ",
-      "note": "New text, not in the design"
-    },
-    "proof.minute": {
-      "en": "minute {minute}",
-      "ar": "الدقيقة {minute}",
-      "ur": "منٹ {minute}"
-    },
-    "proof.page": {
-      "en": "page {page}",
-      "ar": "صفحة {page}",
-      "ur": "صفحہ {page}"
-    },
     "proof.rule": {
       "en": "Your rule",
       "ar": "تعليمتك",
@@ -1485,6 +1459,24 @@
       "en": "checked {when}",
       "ar": "تم التحقق {when}",
       "ur": "{when} کو دیکھا گیا",
+      "note": "New text, not in the design"
+    },
+    "card.dayOffExpected": {
+      "en": "That day may be a day off",
+      "ar": "قد يكون هذا اليوم عطلة",
+      "ur": "اس دن چھٹی ہو سکتی ہے",
+      "note": "New text, not in the design: a day the moon decides"
+    },
+    "card.holidayExpected": {
+      "en": "{holiday} in {country} is expected on {day}.",
+      "ar": "يُتوقع أن يكون {holiday} في {country} يوم {day}.",
+      "ur": "{country} میں {holiday} {day} کو متوقع ہے۔",
+      "note": "New text, not in the design: a day the moon decides"
+    },
+    "card.pickDay": {
+      "en": "Choose {day}",
+      "ar": "اختر {day}",
+      "ur": "{day} چنیں",
       "note": "New text, not in the design"
     }
   }

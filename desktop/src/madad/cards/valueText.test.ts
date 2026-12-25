@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import shared from "../../../../tokens/words/values.json";
 import type { CardValue } from "../store/events";
 import type { WindowLang } from "../words";
 import { dayText, timeText, valueText } from "./valueText";
@@ -39,22 +40,10 @@ describe("a value in words", () => {
     expect(read).toEqual(SAID);
   });
 
-  it.each<[number, string, string, string, string]>([
-    [5000, "SAR", "5,000 SAR", "5,000 ريال", "5,000 ریال"],
-    [5, "SAR", "5 SAR", "5 ريالات", "5 ریال"],
-    [15, "SAR", "15 SAR", "15 ريالًا", "15 ریال"],
-    [2, "SAR", "2 SAR", "2 ريال", "2 ریال"],
-    [1250.5, "SAR", "1,250.50 SAR", "1,250.50 ريال", "1,250.50 ریال"],
-    [5000, "QAR", "5,000 QAR", "5,000 ريال قطري", "5,000 قطری ریال"],
-    [5, "QAR", "5 QAR", "5 ريالات قطرية", "5 قطری ریال"],
-    [15, "AED", "15 AED", "15 درهمًا إماراتيًا", "15 اماراتی درہم"],
-    [100000, "PKR", "100,000 PKR", "100,000 روبية باكستانية", "100,000 پاکستانی روپے"],
-    [15, "INR", "15 INR", "15 روبية هندية", "15 بھارتی روپے"],
-    [1, "riyal", "1 riyal", "1 ريال", "1 ریال"],
-    [1, "rupee", "1 rupee", "1 روبية", "1 روپیہ"],
-    [700, "CHF", "700 CHF", "700 CHF", "700 CHF"],
-  ])("writes %d %s", (value, unit, ...texts) => {
-    expect(inAll({ kind: "amount", value, unit })).toEqual(texts);
+  it("writes every case of the shared table", () => {
+    expect(shared.cases.length).toBeGreaterThan(70);
+    for (const { value, ...texts } of shared.cases) expect(inAll(value as CardValue), JSON.stringify(value)).toEqual(LANGS.map((lang) => texts[lang]));
+    for (const value of shared.empty_cases) expect(inAll(value as unknown as CardValue), JSON.stringify(value)).toEqual([undefined, undefined, undefined]);
   });
 
   it("never lets another country's money look like the Saudi riyal", () => {
@@ -62,17 +51,6 @@ describe("a value in words", () => {
       const saudi = valueText({ kind: "amount", value: 5000, unit: "SAR" }, lang);
       for (const unit of ["QAR", "OMR", "YER"]) expect(valueText({ kind: "amount", value: 5000, unit }, lang), `${unit} ${lang}`).not.toBe(saudi);
     }
-  });
-
-  it.each<[number, "day" | "week" | "month" | "installment", string, string, string]>([
-    [1, "week", "1 week", "أسبوع واحد", "1 ہفتہ"],
-    [3, "installment", "3 installments", "3 أقساط", "3 قسطیں"],
-    [10, "day", "10 days", "10 أيام", "10 دن"],
-    [14, "day", "14 days", "14 يومًا", "14 دن"],
-    [100, "day", "100 days", "100 يوم", "100 دن"],
-    [1.5, "month", "1.5 months", "1.5 شهر", "1.5 مہینے"],
-  ])("writes %d %s", (value, unit, ...texts) => {
-    expect(inAll({ kind: "duration", value, unit })).toEqual(texts);
   });
 
   it("writes times and days of the month", () => {
@@ -110,6 +88,13 @@ describe("a day and a time of the calendar", () => {
 
   it("knows no day that does not exist", () => {
     for (const iso of ["2027-02-29", "2027-13-01", "2027-00-10", "2027-1-5", "", "2027-01-15T00:00"]) expect(days(iso), iso).toEqual([undefined, undefined, undefined]);
+  });
+
+  it("writes every day and time of the shared table", () => {
+    for (const { date, ...texts } of shared.date_cases) expect(days(date), date).toEqual(LANGS.map((lang) => texts[lang]));
+    for (const date of shared.empty_dates) expect(days(date), date).toEqual([undefined, undefined, undefined]);
+    for (const { time, ...texts } of shared.clock_cases) expect(LANGS.map((lang) => timeText(time, lang)), time).toEqual(LANGS.map((lang) => texts[lang]));
+    for (const time of shared.empty_clocks) expect(timeText(time, "en"), time).toBeUndefined();
   });
 
   it("writes the time as the clock shows it", () => {

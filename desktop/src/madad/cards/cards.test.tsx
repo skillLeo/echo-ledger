@@ -62,6 +62,12 @@ describe("what a card says", () => {
     expect([titleOf(moved, "en"), said(moved)]).toEqual(["Careful: the day changed", "It was 14 January, now it is 17 January."]);
   });
 
+  it("only expects a day that the moon decides", () => {
+    const eid = { ...card("4-day-off"), vars: { date: "2027-03-10", country: "SA", reason: "holiday", holiday: { en: "Eid al-Fitr", ar: "عيد الفطر", ur: "عید الفطر" }, expected: true } } as CheckCard;
+    expect([titleOf(eid, "en"), said(eid)]).toEqual(["That day may be a day off", "Eid al-Fitr in Saudi Arabia is expected on Wednesday 10 March."]);
+    for (const lang of ["ar", "ur"] as const) expect(titleOf(eid, lang)).not.toBe(titleOf(card("4-day-off"), lang));
+  });
+
   it("asks between two readings, and only between two", () => {
     expect(said(card("7-not-sure"), "en", { readings: ["15%", "50%"] })).toBe("Was it 15% or 50%?");
     expect(said(card("7-not-sure"), "ur", { readings: ["15%", "50%"] })).toBe("15% تھا یا 50%؟");
@@ -135,18 +141,28 @@ describe("a card on the screen", () => {
     expect(screen.getByRole("button")).toHaveTextContent("Hear 1");
   });
 
-  it("says how many proofs it leaves out", () => {
+  it("says how many more proofs there are than fit, and has them all for where it may grow", () => {
     const [a, b] = card("9-both-yes").proof!;
     render(<CheckCardView card={{ ...card("9-both-yes"), proof: [a, b, a, b] }} lang="en" />);
-    expect(screen.getAllByRole("listitem")).toHaveLength(2);
-    expect(screen.getByText("+2")).toBeVisible();
+    expect(screen.getAllByRole("listitem")).toHaveLength(4);
+    expect(screen.getByText("+2").closest("li")).toBe(screen.getAllByRole("listitem")[1]);
   });
 
   it("shows the seven days, which are off and which one is better", () => {
     render(<CheckCardView card={card("4-day-off")} lang="en" />);
     const days = within(screen.getAllByRole("list")[0]).getAllByRole("listitem");
     expect(days.map((d) => d.textContent?.trim())).toEqual(["Sun21", "Mon22day off", "Tue23good", "Wed24", "Thu25", "Fri26day off", "Sat27day off"]);
-    expect(days.filter((d) => "asked" in d.dataset)).toEqual([days[1]]);
+    expect(days.filter((d) => d.querySelector("[data-asked]"))).toEqual([days[1]]);
+  });
+
+  it("lets a working day be chosen where the window can, and never a day that is off", () => {
+    const chosen: string[] = [];
+    render(<CheckCardView card={card("4-day-off")} lang="en" actions={{ day: (date) => chosen.push(date) }} />);
+    const buttons = screen.getAllByRole("button");
+    expect(buttons.map((b) => b.getAttribute("aria-label"))).toEqual(["Choose Sunday 21 February", "Choose Tuesday 23 February", "Choose Wednesday 24 February", "Choose Thursday 25 February"]);
+    expect(buttons.map((b) => b.getAttribute("aria-pressed"))).toEqual(["false", "true", "false", "false"]);
+    buttons[3].click();
+    expect(chosen).toEqual(["2027-02-25"]);
   });
 
   it("writes the row's own digits when the person wants them, but never inside a quote", () => {
