@@ -69,6 +69,7 @@ class PlaceNamesTest : ScreenTest() {
             assertFalse(PlaceNames.isNew(flags))
             for (line in Line.entries) assertEquals(line.name, line.off, PlaceNames.text(line, flags))
             assertEquals("Projects", PlaceNames.classic(flags))
+            assertEquals("Projects", PlaceNames.classicBar(flags))
         }
         val names = listOf(Line.Nav, Line.Bar, Line.Title, Line.Heading)
         for (line in names) assertEquals(line.name, "Projects", words("en").getString(line.off))
@@ -77,6 +78,7 @@ class PlaceNamesTest : ScreenTest() {
     @Test
     fun `on, every line has the new name and never the old one, in English and in Urdu`() {
         assertEquals("People & projects", PlaceNames.classic(on))
+        assertEquals("People", PlaceNames.classicBar(on))
         for (line in Line.entries) {
             val english = words("en").getString(PlaceNames.text(line, on), "Acme")
             val urdu = words("ur").getString(PlaceNames.text(line, on), "Acme")

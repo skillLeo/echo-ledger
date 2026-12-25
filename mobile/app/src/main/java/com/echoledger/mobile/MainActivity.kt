@@ -809,7 +809,12 @@ class MainActivity : FragmentActivity() {
                                 tabs = MAIN_TABS.map {
                                     when (it.key) {
                                         TAB_ACTIVITY -> it.copy(bell = activityBell)
-                                        TAB_CLIENTS -> it.copy(label = PlaceNames.classic(settings.uiFlags))
+
+                                        TAB_CLIENTS -> it.copy(
+                                            label = PlaceNames.classicBar(settings.uiFlags),
+                                            name = PlaceNames.classic(settings.uiFlags)
+                                        )
+
                                         else -> it
                                     }
                                 },

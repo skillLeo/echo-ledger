@@ -72,7 +72,9 @@ data class NavTab(
     val label: String,
     val icon: ImageVector,
     val activeIcon: ImageVector,
-    val bell: com.echoledger.mobile.ui.ActivityBadge.Bell? = null
+    val bell: com.echoledger.mobile.ui.ActivityBadge.Bell? = null,
+    /** What a screen reader says, where [label] is a short form of the name. */
+    val name: String = label
 )
 
 /**
@@ -127,7 +129,7 @@ private fun androidx.compose.foundation.layout.RowScope.TabSlot(
             .height(64.dp)
             .combinedClickable(role = Role.Tab, onClick = { if (active) onReselect(tab.key) else onSelect(tab.key) })
             .clearAndSetSemantics {
-                contentDescription = tab.label
+                contentDescription = tab.name
                 if (state != null) stateDescription = state
                 selected = active
                 role = Role.Tab

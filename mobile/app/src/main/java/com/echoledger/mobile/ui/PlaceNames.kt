@@ -48,6 +48,9 @@ object PlaceNames {
 
     /** The name on the classic screens, which are in English only. */
     fun classic(flags: Map<String, Boolean>): String = if (isNew(flags)) "People & projects" else "Projects"
+
+    /** The same under its icon in the classic bottom bar, where only a short name fits. */
+    fun classicBar(flags: Map<String, Boolean>): String = if (isNew(flags)) "People" else "Projects"
 }
 
 /** Whether the screens inside say the new name: the shell sets it once, from the flags it opened with. */
