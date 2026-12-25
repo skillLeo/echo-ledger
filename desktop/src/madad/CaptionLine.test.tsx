@@ -40,6 +40,23 @@ describe("a caption line", () => {
     expect(big.textContent).toBe("أستطيع دفع 15% أولًا.");
   });
 
+  it("keeps the order of a Latin name when only one of its words wears a look", () => {
+    const line = draw({ ...theirs, note: undefined, uiLang: "ur", big: { lang: "ur", segments: [{ text: "معاہدہ Harbor " }, { text: "Foods", look: "unsure" }, { text: " کے ساتھ ہے" }] } });
+    const name = line.querySelector<HTMLElement>(".mdw-big bdi")!;
+    expect([name.textContent, name.querySelector("[data-look=unsure]")!.textContent, name.querySelectorAll("bdi").length]).toEqual(["Harbor Foods", "Foods", 0]);
+    expect(line.querySelector(".mdw-big")!.textContent).toBe("معاہدہ Harbor Foods کے ساتھ ہے");
+  });
+
+  it("writes ٠-٩ in an Arabic row and in the note when the user wants them, and never in an English one", () => {
+    const line = draw({ ...theirs, localDigits: true, note: { kind: "clear", value: "50%" }, small: { lang: "en", segments: [{ text: "I can pay 15% first." }] } });
+    expect([...line.children].map((el) => el.textContent)).toEqual(["I can pay 15% first.", "أستطيع دفع ١٥٪ أولًا.", "واضح. صارت ٥٠٪."]);
+  });
+
+  it("puts the small row above on both sides when everybody stands in one column", () => {
+    const line = draw({ side: "me", uiLang: "ar", smallFirst: true, big: { lang: "ar", segments: [{ text: "بعد المغرب." }] }, small: { lang: "en", segments: [{ text: "After 5:20 PM." }] } });
+    expect([...line.children].map((el) => el.className)).toEqual(["mdw-small", "mdw-big"]);
+  });
+
   it("lets one number carry its look itself, so the box around a corrected one is drawn in one piece", () => {
     const line = draw({ ...theirs, note: { kind: "clear", value: "50%" }, big: { lang: "ar", segments: [{ text: "أستطيع دفع " }, { text: "50%", corrected: true }, { text: " أولًا." }] } });
     const changed = line.querySelector<HTMLElement>(".mdw-big [data-corrected]")!;
@@ -57,6 +74,7 @@ describe("a caption line", () => {
   it("says what is wrong with a price only one engine heard, and with a translation, in words", () => {
     expect(draw({ ...theirs, note: { kind: "notChecked" } }).querySelector(".mdw-note")!.textContent).toBe("لم يتم التأكد منه");
     expect(draw({ ...theirs, uiLang: "en", note: { kind: "translation", value: "nine thousand" } }).querySelector(".mdw-note")!.textContent).toBe("Translation may be wrong. Original: nine thousand");
+    expect(draw({ ...theirs, uiLang: "en", note: { kind: "translation" } }).querySelector(".mdw-note")!.textContent).toBe("Translation may be wrong");
   });
 
   it("keeps the place of a row that has no words yet, and of a line that was taken back", () => {
