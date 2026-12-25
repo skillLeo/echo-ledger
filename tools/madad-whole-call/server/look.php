@@ -14,7 +14,7 @@ $app = require __DIR__.'/start.php';
 $app->make(Kernel::class)->bootstrap();
 
 $rows = [];
-foreach (['capture_sessions', 'usage_ledger', 'stt_grants', 'madad_calls', 'madad_numbers'] as $table) {
+foreach (['capture_sessions', 'usage_ledger', 'stt_grants', 'madad_calls', 'madad_numbers', 'client_agreements'] as $table) {
     $rows[$table] = DB::table($table)->get();
 }
 echo json_encode($rows, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE), "\n";

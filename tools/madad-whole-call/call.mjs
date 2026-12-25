@@ -13,26 +13,34 @@ const LOUDER_BY = 1000;
 /** Opus makes a tone a little louder or quieter: up to 1.4% was seen. The lines are further apart than twice this. */
 const AFTER_OPUS = 0.03;
 const MOST_LINES = 16;
+const PRESSED_AFTER_MS = 2_000;
 
 /** The checking model at tools/madad-pretend-engines. */
 export const MODEL = 'claude-messages';
+/** The engines that hear a line again, when the call names none: the one we have a key for. */
+const EARS = ['groq-whisper'];
+/** Asked about more of the call an engine gets 1.5 s more on both sides; the usual clip has 0.3 s (services/madad-engines). */
+const MORE_OF_THE_CALL_MS = 2_000;
 /** Where the number of a line begins. */
 const NUMBER = / (?:two|three|four|five|six|seven|eight|nine) thousand/;
 
 const HERE = new URL('./calls/', import.meta.url);
 /** Every call there is, the one with the faults first. */
-export const CALLS = ['ten-lines', 'wrong-price'];
+export const CALLS = ['ten-lines', 'wrong-price', 'agreed', 'doubts-en', 'doubts-ar', 'doubts-ur'];
 
 /** The call, each line with its number, its loudness and its place. */
 export function readCall(name) {
   const call = JSON.parse(readFileSync(new URL(`${name}.json`, HERE), 'utf8'));
   let at = call.starts_ms;
   call.name = name;
+  call.ears ??= EARS;
   call.lines = call.lines.map((line, i) => {
     const start_ms = at;
     at += line.ms + call.pause_ms;
     return { ...line, n: i + 1, loudness: (i + 1) * LOUDER_BY, start_ms, end_ms: start_ms + line.ms };
   });
+  // What our user presses after a line: it is settled by then, and nobody speaks yet.
+  call.commands = call.lines.filter((line) => line.then).map(({ then, end_ms }) => ({ command: then, at_ms: end_ms + PRESSED_AFTER_MS }));
   call.duration_ms = at - call.pause_ms + call.ends_ms;
   if (call.lines.some((line) => line.ms % 10) || call.lines.length > MOST_LINES) throw new Error(`${name}: a line lasts whole 10 ms, and there are at most ${MOST_LINES} of them`);
   return call;
@@ -66,11 +74,16 @@ function looksOf(call) {
 /** What the pretend companies answer (tools/madad-pretend-engines/README.md, "The answers"). */
 export function answersOf(call) {
   const live = call.lines.map(({ loudness, text, translated }) => ({ engine: 'soniox-live', clip: loudness, text, ...(translated && { translated }) }));
-  // An answer goes by the exact loudness, so there is one for each that Opus can make of a line. An engine that hears a line
-  // in its own way stays with it when it is asked about more of the call.
-  const again = call.lines.flatMap(({ loudness, text, again: other }) => {
+  // An answer goes by the exact loudness, so there is one for each that Opus can make of a line. `hears` says what an engine
+  // makes of the line, and as a second text what it hears when it is asked about more of the call. Without it, it stays with
+  // `again`, or with the words of the live engine.
+  const again = call.lines.flatMap(({ loudness, ms, text, again: other, hears = {} }) => {
     const [least, most] = [1 - AFTER_OPUS, 1 + AFTER_OPUS].map((times) => Math.round(loudness * times));
-    return Array.from({ length: most - least + 1 }, (_, i) => ({ clip: least + i, text: other ?? text }));
+    const own = Object.entries(hears).flatMap(([engine, said]) => {
+      const [first, later] = [said].flat();
+      return [...(later ? [{ engine, longer_than_ms: ms + MORE_OF_THE_CALL_MS, text: later }] : []), { engine, text: first }];
+    });
+    return Array.from({ length: most - least + 1 }, (_, i) => [...own, { text: other ?? text }].map((row) => ({ ...row, clip: least + i }))).flat();
   });
   return [...live, ...again, ...looksOf(call)];
 }

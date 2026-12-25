@@ -52,6 +52,12 @@ const SAMPLES: usize = (TARGET_RATE as u64 * PACKET_MS / 1000) as usize;
 const ASLEEP: Duration = Duration::from_secs(5);
 const CHANNELS: [Channel; 2] = [Channel::Mic, Channel::System];
 
+#[derive(Clone, Deserialize)]
+struct Press {
+    command: String,
+    at_ms: u64,
+}
+
 /// Where everything is, written by tools/madad-whole-call/machine.mjs.
 #[derive(Deserialize)]
 struct Plan {
@@ -62,6 +68,8 @@ struct Plan {
     project: String,
     /// Our user picks the project's person in the window when the call begins.
     picks: bool,
+    /// What our user presses in the window, each at its place in the call.
+    commands: Vec<Press>,
     name: String,
     title: String,
     sides: Both<Person>,
@@ -122,7 +130,7 @@ async fn a_whole_call() {
     // ---- the record of the call, and its way to the relay
     let app = Arc::new(TheApp { recording: recording.clone(), reads: plan.sides.me.reads.clone(), speaks: plan.sides.them.speaks.clone(), began: OnceLock::new(), looked: Mutex::new(None), captions: Mutex::new(HowCaptionsAre::On), over: OnceLock::new() });
     let link = RecorderLink::default();
-    let here = Arc::new(TheCall { app: app.clone(), api: api.clone(), session: session.clone(), relay: plan.relay.clone(), link: link.clone(), linked: Notify::new() });
+    let here = Arc::new(TheCall { app: app.clone(), api: api.clone(), session: session.clone(), relay: plan.relay.clone(), folder: plan.recording.clone(), link: link.clone(), linked: Notify::new() });
     let calls = Calls::new(here.clone(), tokio::runtime::Handle::current());
     let looks = app.clone();
     let desk = Desk::new(calls.links(), Box::new(move || Some(looks.recorded())), || chrono::Local::now().to_rfc3339());
@@ -131,14 +139,25 @@ async fn a_whole_call() {
     calls.joined(door.clone());
     let (window, began, closed) = Window::new(&plan);
     door.put(Order::Follow { label: "window".into(), from: None, lines: None, reader: Box::new(window) });
-    if plan.picks {
-        let (door, person) = (door.clone(), plan.project.clone());
-        tokio::spawn(async move {
+    tokio::spawn({
+        let (door, person, commands, app) = (door.clone(), plan.picks.then(|| plan.project.clone()), plan.commands.clone(), app.clone());
+        async move {
             let Ok(call) = began.await else { return };
-            let data = json!({"file_id": person}).as_object().cloned().unwrap();
-            door.put(Order::Command(Command { command: "file.pick".into(), command_id: "u-1".into(), call, data }));
-        });
-    }
+            let press = |n: usize, command: &str, data: Value| {
+                let data = data.as_object().cloned().unwrap();
+                door.put(Order::Command(Command { command: command.into(), command_id: format!("u-{n}"), call: call.clone(), data }));
+            };
+            if let Some(person) = person {
+                press(1, "file.pick", json!({"file_id": person}));
+            }
+            for (n, one) in commands.into_iter().enumerate() {
+                while app.began.get().is_none_or(|began| began.elapsed() < Duration::from_millis(one.at_ms)) {
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+                press(n + 2, &one.command, json!({}));
+            }
+        }
+    });
 
     // ---- ear 1, wired as `RunSpec::spawn_run` does it for the app's windows
     let ears = Arc::new(Ears::default());
@@ -297,7 +316,7 @@ impl Ear1 {
                 let channel = CHANNELS.into_iter().find(|channel| channel.grant_name() == grant.channel).unwrap();
                 let grant = Grant { ws_url: Some(format!("ws://{}/transcribe-websocket", self.plan.companies)), ..grant };
                 let (pcm, sound) = mpsc::unbounded_channel();
-                self.link.live.lock().unwrap()[channel.index()] = Some(pcm);
+                self.link.live.lock().unwrap()[channel.index()] = Some(pcm.into());
                 sockets.spawn(listen(grant, sound, stopped.clone(), captions.clone(), channel, started.clone()));
             }
             self.link.live_version.fetch_add(1, Ordering::SeqCst);
@@ -514,6 +533,7 @@ struct TheCall {
     api: ApiClient,
     session: String,
     relay: String,
+    folder: PathBuf,
     link: RecorderLink,
     /// The call has its link.
     linked: Notify,
@@ -542,6 +562,10 @@ impl Here for TheCall {
         self.link.live_version.fetch_add(1, Ordering::SeqCst);
     }
 
+    fn folder(&self, _recording: &str) -> Option<PathBuf> {
+        Some(self.folder.clone())
+    }
+
     fn translate(&self, recording: Option<&str>) {
         if recording.is_some() {
             self.linked.notify_one();
@@ -552,6 +576,8 @@ impl Here for TheCall {
 /// The window: every message it gets stands in the file of the saved call (docs/MADAD_CONTRACT.md, "Saved calls").
 struct Window {
     file: std::fs::File,
+    /// While the recording stands still: since when the last message is there.
+    still: Mutex<Option<Instant>>,
     /// Told the call's name with its first message.
     began: Mutex<Option<oneshot::Sender<String>>>,
     closed: Mutex<Option<oneshot::Sender<()>>>,
@@ -561,7 +587,7 @@ impl Window {
     fn new(plan: &Plan) -> (Self, oneshot::Receiver<String>, oneshot::Receiver<()>) {
         let file = std::fs::File::create(&plan.messages).unwrap();
         let ((began, begins), (closed, waits)) = (oneshot::channel(), oneshot::channel());
-        (Self { file, began: Mutex::new(Some(began)), closed: Mutex::new(Some(closed)) }, begins, waits)
+        (Self { file, still: Mutex::default(), began: Mutex::new(Some(began)), closed: Mutex::new(Some(closed)) }, begins, waits)
     }
 }
 
@@ -571,12 +597,19 @@ impl Reader for Window {
     }
 
     fn give(&self, message: &Message) -> bool {
-        writeln!(&self.file, "{}", message.json).unwrap();
+        let state = (message.kind == "call.state").then(|| serde_json::from_str::<Value>(&message.json).unwrap()["data"]["state"].take());
+        let mut still = self.still.lock().unwrap();
+        // The recording clock says nothing of this time, so the saved call says it beside the message.
+        let waited = still.map_or(0, |since| since.elapsed().as_millis());
+        let row = if waited == 0 { message.json.to_string() } else { message.json.replacen(r#","type":"#, &format!(r#","wait_ms":{waited},"type":"#), 1) };
+        writeln!(&self.file, "{row}").unwrap();
+        let stands = state.as_ref().map_or(still.is_some(), |state| state == "paused" || state == "after");
+        *still = stands.then(Instant::now);
+        drop(still);
         if let Some(began) = self.began.lock().unwrap().take() {
             let _ = began.send(serde_json::from_str::<Value>(&message.json).unwrap()["call"].as_str().unwrap().into());
         }
-        if message.kind == "call.state"
-            && serde_json::from_str::<Value>(&message.json).unwrap()["data"]["state"] == "ended"
+        if state.is_some_and(|state| state == "ended")
             && let Some(closed) = self.closed.lock().unwrap().take()
         {
             let _ = closed.send(());

@@ -64,6 +64,7 @@ test('a line that nobody heard is lost, and one from the other side does not sta
 
 test('a line that stands there twice is doubled, one that was cut is not', async () => {
   assert.deepEqual((await of([...HEARD, { side: 'them', at: [7100, 9900], text: 'I pay 15% today.' }])).doubled, [3]);
+  assert.deepEqual((await of([...HEARD, { side: 'them', at: [7100, 9900], text: 'I play fifteen for sent.' }])).doubled, [3]);
   const again = [...but(3, { at: [7000, 8600] }), { side: 'them', at: [8700, 10_000], text: 'I pay 15% today.' }];
   assert.deepEqual((await of(again)).doubled, [3]);
   const cut = await of([...but(3, { at: [7000, 8200], text: 'I pay', facts: [] }), { side: 'them', at: [8300, 10_000], text: '15% today.' }]);

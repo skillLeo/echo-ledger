@@ -55,6 +55,9 @@ class PlaceNamesTest : ScreenTest() {
     /** The old name in a text a person reads: the place "Projects" (never "projects" in a sentence), or a "client file". */
     private val oldName = Regex("""\bProjects\b|\b[Cc]lient files?\b""")
 
+    /** The new page's own words for the projects that stand beside its people. They name a kind, not the place. */
+    private val beside = listOf("md_pe_rest", "md_pe_labels_project")
+
     /** The old name in Urdu. */
     private val oldNameUrdu = "پروجیکٹس"
 
@@ -206,7 +209,7 @@ class PlaceNamesTest : ScreenTest() {
                 .filter { oldName.containsMatchIn(it.groupValues[2]) }.map { it.groupValues[1] }
         }
         val ours = Line.entries.map { app.resources.getResourceEntryName(it.off) }
-        assertEquals("a text says the old name and has no new one", emptyList<String>(), texts - ours.toSet())
+        assertEquals("a text says the old name and has no new one", emptyList<String>(), texts - ours.toSet() - beside.toSet())
 
         val root = File("src/main/java/com/echoledger/mobile")
         val used = Regex("""R\.string\.(${ours.joinToString("|")})\b""")
@@ -217,5 +220,10 @@ class PlaceNamesTest : ScreenTest() {
             }
         }.map { it.relativeTo(root).path }.toSet()
         assertEquals("these files say the place's name themselves", emptySet<String>(), sayIt)
+
+        val kinds = Regex("""R\.string\.(${beside.joinToString("|")})\b""")
+        val where = root.walkTopDown().filter { it.extension == "kt" && kinds.containsMatchIn(it.readText()) }
+            .map { it.parentFile.relativeTo(root).path }.toSet()
+        assertEquals("only the new page names the kinds beside its people", setOf("madad/people"), where)
     }
 }

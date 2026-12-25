@@ -17,7 +17,7 @@ use assist_relay::provider::Providers;
 use assist_relay::telemetry::LogSink;
 use assist_relay::{Parts, app_state, logging, runtime, server};
 use madad_engines::testing::{KEY, PretendVendor};
-use madad_engines::{Key, Settings as EngineSettings, SetupError, registry};
+use madad_engines::{Key, Settings as EngineSettings, SetupError, Sound, registry};
 
 fn main() -> Result<(), Box<dyn Error>> {
     let settings = Settings::from_env()?;
@@ -48,7 +48,9 @@ async fn run(settings: Settings, port: u16) -> Result<(), Box<dyn Error>> {
     let judges = companies.clone();
     let make = move |id: &str, _: &Key, settings: &EngineSettings| {
         let info = registry::info(id).ok_or(SetupError::UnknownEngine)?;
-        Ok(companies.engine_of(info, KEY, settings))
+        // OpenAI does not stand on our privacy page yet, so no customer's sound goes there. The sound here is invented.
+        let sound = if id == "gpt-transcribe" { Sound::Test } else { settings.sound };
+        Ok(companies.engine_of(info, KEY, &EngineSettings { sound, ..settings.clone() }))
     };
     let make_judge = move |id: &str, _: &Key, settings: &EngineSettings| {
         let info = registry::info(id).ok_or(SetupError::UnknownEngine)?;

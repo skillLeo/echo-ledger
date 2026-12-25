@@ -8,15 +8,16 @@ import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { CALLS, readCall } from './call.mjs';
 import { checksOf, MISSING, table, timeTable } from './checks.mjs';
-import { FAULTS } from './faults.mjs';
+import { earsAway, FAULTS } from './faults.mjs';
 import { build, Machine } from './machine.mjs';
 import { count, realChecks, realTable } from './measure.mjs';
 import { REAL_CALLS, readFolder, speak } from './real.mjs';
 import { COMPANIES } from './way-out.mjs';
 
 const PRETENDS = [
-  'Soniox, Groq, Microsoft and Anthropic: tools/madad-pretend-engines answers for them, and the sound is tones',
+  'Soniox, Groq, OpenAI, Microsoft and Anthropic: tools/madad-pretend-engines answers for them, and the sound is tones',
   'that all is done at Groq that our side still has to do there, with a paid plan (tools/madad-whole-call/server/start.php)',
+  'that OpenAI may hear a line again, in the calls "doubts-…": today it may not, and with Groq alone no doubt changes a number',
   'the key an engine sends: the relay gets one from the server, but its test door sends a made-up one of its own',
   'the app asking for its two live streams, and telling the names of the call: its own code needs a window',
   'a window: a file takes its messages',
@@ -24,7 +25,7 @@ const PRETENDS = [
 
 /** Parts of a call that this one never comes to: "ok" above says nothing about them. */
 const NOT_PLAYED = [
-  'a sentence of "What to say", the web, and an agreement that is sent to somebody',
+  'a sentence of "What to say", and the web',
   'a page of the website that follows the call',
 ];
 
@@ -94,14 +95,18 @@ async function play(call, fault, place) {
   running.add(machine);
   try {
     await machine.start();
-    const { happens: events, mutes, says } = FAULTS[fault];
+    const { happens = [], mutes, says } = FAULTS[fault];
+    const events = [...happens, ...earsAway(call)];
     const { report, messages: bytes } = await machine.play({ events, mutes });
     await machine.stopRelay();
-    const server = await machine.look();
-    const { checks, times } = checksOf({ call, bytes, report, server, requests: machine.companies.requests(), holding: (text) => machine.companies.holding(text).length, file: machine.paired, folder: place, secrets: machine.secrets, fault: FAULTS[fault] });
+    let server = await machine.look();
+    const [saved] = server.client_agreements;
+    const page = call.deal && saved && await machine.clientPage(saved);
+    if (page) server = await machine.look();
+    const { checks, times } = checksOf({ call, bytes, report, server, page, requests: machine.companies.requests(), holding: (text) => machine.companies.holding(text).length, file: machine.paired, folder: place, secrets: machine.secrets, fault: { ...FAULTS[fault], happens: events } });
     writeFileSync(join(place, 'checks.json'), JSON.stringify(checks, null, 2));
-    // How long and how loud each clip was, and which engine got it: no word and no key.
-    const clips = machine.companies.requests().map(({ engine, clip }) => ({ engine, ms: clip?.ms, loudest: clip?.loudest }));
+    // Each request: which engine got it, when it came and ended, and how long and loud its clip was. No word and no key.
+    const clips = machine.companies.requests().map(({ engine, at_ms, ended_ms, status, hung_up, clip }) => ({ engine, at_ms, ended_ms, status, hung_up, ms: clip?.ms, loudest: clip?.loudest }));
     writeFileSync(join(place, 'clips.json'), JSON.stringify(clips));
     console.log([
       `\n=== ${call.name}, ${fault}: ${says}`, `${call.title}: ${call.lines.length} lines, ${(call.duration_ms / 1000).toFixed(0)} s, in ${place}`,

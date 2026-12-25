@@ -491,6 +491,11 @@ describe("a branch runs the heavy jobs only when it changed what they check sinc
     expect(crates.size).toBeGreaterThan(1);
     const listed = paths(read("workflows/relay.yml")).map((path) => new RegExp(`^${path.replaceAll("**", "\0").replaceAll("*", "[^/]*").replaceAll("\0", ".*")}$`));
     for (const crate of crates) expect(listed.some((path) => path.test(`${crate}/src/lib.rs`)), crate).toBe(true);
+    // And every file outside of the crates that its code and its tests read.
+    const own = ["src", "tests"].flatMap((folder) => readdirSync(join(root, "services/assist-relay", folder), { recursive: true, encoding: "utf8" }).map((name) => join(root, "services/assist-relay", folder, name)));
+    const reads = own.filter((name) => name.endsWith(".rs")).flatMap((name) => [...readFileSync(name, "utf8").matchAll(/"(?:\.\.\/){2,}((?:deploy|docs|tools)\/[\w./-]+)"/g)].map((read) => read[1]));
+    expect(reads.length).toBeGreaterThan(1);
+    for (const file of new Set(reads)) expect(listed.some((path) => path.test(file)), file).toBe(true);
   });
 
   it.runIf(process.platform !== "win32")("the comparison reads the workflow's own paths and compares with where the branch left v1.1, not with its tip", () => {

@@ -5,9 +5,8 @@ declare(strict_types=1);
 /*
 | Makes the database of a pretend call: one person on the Pro plan with a paired computer, a project with its names, every
 | switch a translated and checked call needs, and the keys. Reads a JSON object on standard input ({"relay_secret", "project",
-| "names", "file", "ear2"}) and prints one: what the app knows after it was paired. With a "file" the checks are open too, and the
-| project knows what an earlier call agreed on. "ear2" names the only engine that hears a line again; without it there are
-| Groq and Microsoft. All of it is invented.
+ | "names", "ears", "file"}) and prints one: what the app knows after it was paired. With a "file" the checks are open too, and the
+ | project knows what an earlier call agreed on. "ears" are the engines that hear a line again. All of it is invented.
 */
 
 use App\Enums\SessionStatus;
@@ -64,15 +63,17 @@ foreach (['gt_captions', 'md_window', 'md_ear2', 'gt_doubt', 'md_check', 'md_agr
 app(CredentialVault::class)->put('soniox', 'api_key', 'pretend-soniox-account-key');
 $companies = app(EngineKeys::class);
 $engines = app(Engines::class);
-if (($asked['ear2'] ?? null) === 'assemblyai-sync') {
+if (in_array('assemblyai-sync', $asked['ears'], true)) {
     $companies->saveKey('assemblyai', 'pretend-assemblyai-key-for-calls', null);
     $engines->setTrainingOff('assemblyai', today()->toDateString(), $user->id);
-    $engines->set('assemblyai-sync', true, 4_000, $user->id);
 } else {
     $companies->saveKey('groq', 'pretend-groq-key-for-calls', null);
     $companies->saveKey('azure_mai', 'pretend-azure-key-for-calls', null);
     $companies->savePlace('azure_mai', 'westeurope', null);
-    $engines->set('groq-whisper', true, 4_000, $user->id);
+    $companies->saveKey('openai', 'pretend-openai-key-for-calls', null);
+}
+foreach ($asked['ears'] as $engine) {
+    $engines->set($engine, true, 4_000, $user->id);
 }
 app(CallSwitch::class)->set(true, $user->id);
 app(SettingsRepository::class)->set('relay.url', RELAY_HOST);

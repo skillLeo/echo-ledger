@@ -21,3 +21,10 @@ unsafe_code = "forbid"
 # Quick to build: it plays one call.
 [profile.dev]
 debug = false
+
+# These build their tables with the first line they read. Without this it takes 0.4 s, and the line is over before.
+[profile.dev.package.madad-core]
+opt-level = 3
+
+[profile.dev.package.madad-record]
+opt-level = 3
