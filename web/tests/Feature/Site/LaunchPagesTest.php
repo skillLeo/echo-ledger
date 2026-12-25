@@ -23,7 +23,7 @@ use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 it('serves Security to anyone, throttled with the site, with what protects a recording and how to report a problem', function () {
     $html = (string) $this->get('/security')->assertOk()->getContent();
 
-    expect($html)->toContain('<h1>Security</h1>')->toContain('Encryption')->toContain('TLS')->toContain('certificate pinning')
+    expect($html)->toContain('<h1>Security</h1>')->toContain('Encryption')->toContain('TLS')
         ->toContain('Two-step sign-in and passkeys')->toContain('Export my data')->toContain('href="'.route('account.delete').'"')
         ->toContain('We never use your recordings to train AI models.')->toContain('href="'.route('legal.privacy').'"')
         ->toContain('Hostinger')->toContain('mailto:contact@skillleo.com')->toContain('href="'.route('site.security-txt').'"')
@@ -32,6 +32,18 @@ it('serves Security to anyone, throttled with the site, with what protects a rec
     $route = app('router')->getRoutes()->match(request()->create('/security'));
     expect($route->gatherMiddleware())->toContain('throttle:site');
 });
+
+it('says on Security that the apps and the website use encrypted connections, and claims no certificate pinning', function (string $url, string $line) {
+    $html = (string) $this->get($url)->assertOk()->getContent();
+
+    // The sentence ends its point: nothing about how the apps check the server follows it.
+    expect($html)->toContain('<li>'.$line.'</li>')
+        ->not->toMatch('/certificate|pinning|really is our server/i')
+        ->not->toContain('سرٹیفکیٹ')->not->toContain('پننگ')->not->toContain('سرور واقعی ہمارا ہے');
+})->with([
+    'English' => ['/security', 'The apps and the website talk to our server only over encrypted connections (TLS).'],
+    'Urdu' => ['/security?lang=ur', 'ایپس اور ویب سائٹ ہمارے سرور سے صرف انکرپٹڈ کنکشن (TLS) پر بات کرتی ہیں۔'],
+]);
 
 it('publishes security.txt with the support address, a near expiry and the policy page (RFC 9116)', function () {
     Carbon::setTestNow(Carbon::parse('2026-12-17 10:00:00', 'UTC'));
