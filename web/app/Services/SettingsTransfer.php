@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Rules\EmailDomain;
+use App\Services\Accounts\EmailCodes;
 use App\Services\Accounts\EmailGate;
 use App\Services\Accounts\SignUp;
 use App\Services\Usage\StreamingStarts;
@@ -113,8 +115,12 @@ final class SettingsTransfer
         'assist.hedge_after_ms',
     ];
 
-    /** The portable settings that are on the Sign-up page, not on the Settings page. */
-    private const SIGN_UP = ['signup.mode', 'signup.allowed_domains', 'signup.per_ip_day'];
+    /** The portable settings that are on the Sign-up page, not on the Settings page, as that page names them. */
+    private const SIGN_UP = [
+        'signup.mode' => 'Who can sign up',
+        'signup.allowed_domains' => 'Allowed email domains',
+        'signup.per_ip_day' => 'New accounts a day from one network',
+    ];
 
     public function __construct(private readonly SettingsRepository $settings) {}
 
@@ -177,38 +183,81 @@ final class SettingsTransfer
     }
 
     /**
-     * The sign-up settings in [$settings] (what read() found) as the Sign-up page saves them, or null when one is not
-     * allowed: the Settings page's form has no field that would refuse it.
+     * The sign-up settings in [$settings] (what read() found) as the Sign-up page saves them. The Settings page's form has
+     * no field that would refuse a wrong one, so it is refused here.
      *
      * @param  array<string, mixed>  $settings
-     * @return array<string, mixed>|null
+     * @return array<string, mixed>
+     *
+     * @throws InvalidArgumentException with a message that is safe to show
      */
-    public static function signUp(array $settings): ?array
+    public static function signUp(array $settings): array
     {
-        $signUp = array_intersect_key($settings, array_flip(self::SIGN_UP));
+        $signUp = array_intersect_key($settings, self::SIGN_UP);
         foreach ($signUp as $key => $value) {
-            $signUp[$key] = match ($key) {
-                'signup.mode' => is_string($value) && isset(SignUp::MODES[$value]) ? $value : null,
-                'signup.per_ip_day' => is_int($value) && $value >= 1 && $value <= 1000 ? $value : null,
-                default => self::domains($value),
+            $wrong = match ($key) {
+                'signup.mode' => is_string($value) && isset(SignUp::MODES[$value]) ? null : ' must be one of: '.implode(', ', array_keys(SignUp::MODES)).'.',
+                'signup.per_ip_day' => is_int($value) && $value >= 1 && $value <= 1000 ? null : ' must be a whole number from 1 to 1,000.',
+                default => self::wrongDomain($value),
             };
+            if ($wrong !== null) {
+                throw new InvalidArgumentException(self::SIGN_UP[$key].$wrong);
+            }
+            $signUp[$key] = is_array($value) ? EmailGate::cleanDomains($value) : $value;
         }
 
-        return in_array(null, $signUp, true) ? null : $signUp;
+        return $signUp;
+    }
+
+    /** One entry that is no domain is enough: left out, it could leave the list empty, and then any address may sign up. */
+    private static function wrongDomain(mixed $domains): ?string
+    {
+        if (! is_array($domains)) {
+            return ' must be a list of domains.';
+        }
+        foreach ($domains as $domain) {
+            if (! EmailDomain::isValid($domain)) {
+                return ': '.EmailDomain::message($domain);
+            }
+        }
+
+        return null;
     }
 
     /**
-     * A list of domains only: one entry left out could leave the list empty, and an empty list lets any address sign up.
+     * What [$settings] (what read() found) change on the Sign-up page, a line each. For the import's window: the Settings
+     * page does not show these values, so nobody would see them change.
      *
-     * @return list<string>|null
+     * @param  array<string, mixed>  $settings
+     * @return list<string>
+     *
+     * @throws InvalidArgumentException as signUp()
      */
-    private static function domains(mixed $value): ?array
+    public static function signUpChanges(array $settings): array
     {
-        if (! is_array($value)) {
-            return null;
-        }
-        $domains = EmailGate::cleanDomains(array_filter($value, 'is_string'));
+        $new = self::signUp($settings);
+        $now = [
+            'signup.mode' => app(SignUp::class)->mode(),
+            'signup.allowed_domains' => app(EmailGate::class)->allowedDomains(),
+            'signup.per_ip_day' => app(EmailCodes::class)->signUpsPerIpDay(),
+        ];
+        $said = function (mixed $value): string {
+            if (is_array($value)) {
+                sort($value); // the same domains in another order are no change
 
-        return count($domains) === count($value) ? $domains : null;
+                return $value === [] ? 'any address' : implode(', ', $value);
+            }
+
+            return SignUp::MODES[$value] ?? (string) $value;
+        };
+        $lines = [];
+        foreach (array_intersect_key(self::SIGN_UP, $new) as $key => $name) {
+            [$before, $after] = [$said($now[$key]), $said($new[$key])];
+            if ($before !== $after) {
+                $lines[] = "{$name}: {$before} → {$after}";
+            }
+        }
+
+        return $lines;
     }
 }

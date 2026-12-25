@@ -124,7 +124,8 @@ their name and the Terms (no password needed; they can set one later with **Forg
 passes the same checks below (who can sign up, the allowed domains, throwaway addresses, new accounts a day from one
 network) and counts towards them (since 2.2).
 A settings file carries three of these as well: who can sign up, the allowed domains and the new accounts a day from
-one network. **Import settings** (Settings) sets them as they are in the file.
+one network. **Import settings** (Settings) sets them as they are in the file; its window names each one that changes
+before you press **Import**.
 
 - **Who can sign up:** On (anyone), Off (only people you add), or Invite only (an address with an invitation waiting;
   the code proves it is theirs).

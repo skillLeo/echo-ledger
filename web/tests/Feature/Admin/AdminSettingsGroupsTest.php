@@ -372,10 +372,41 @@ it('changes nothing when a value in the file is not allowed', function (string $
     'a language Auto cannot fall back to' => ['languages.auto_fallback', 'xx'],
     'more hours than a week has' => ['abuse.hours_per_day', 169],
     'a wait for the backup model past the most' => ['assist.hedge_after_ms', 10001],
-    'an unknown way to sign up' => ['signup.mode', 'everyone'],
-    'a sign-up domain that is none' => ['signup.allowed_domains', ['company.test', 'not a domain']],
-    'a list in the sign-up domains' => ['signup.allowed_domains', [['company.test']]],
-    'no new accounts a day' => ['signup.per_ip_day', 0],
+]);
+
+it('names in the import window what a file changes in who can sign up', function () {
+    $this->signInAsAdmin();
+    app(SettingsRepository::class)->setMany(['signup.mode' => 'invited', 'signup.allowed_domains' => ['company.test', 'school.test'], 'signup.per_ip_day' => 5]);
+    $window = fn (array $settings): string => html_entity_decode(strip_tags($this->modalHtml(
+        adminGroupsPage($this)->mountAction('importSettings')->fillForm(['file' => adminSettingsFile(['retention_days' => 90, ...$settings])]))));
+
+    expect($window(['signup.mode' => 'anyone', 'signup.allowed_domains' => [], 'signup.per_ip_day' => 20]))
+        ->toContain('Who can sign up: Only people with an invitation → Anyone')
+        ->toContain('Allowed email domains: company.test, school.test → any address')
+        ->toContain('New accounts a day from one network: 5 → 20')
+        // The one that differs only; the same domains written another way are no change.
+        ->and($window(['signup.mode' => 'invited', 'signup.allowed_domains' => ['School.test', '@company.test'], 'signup.per_ip_day' => 6]))
+        ->toContain('New accounts a day from one network: 5 → 6')->not->toContain('Who can sign up')->not->toContain('Allowed email domains')
+        // A file without them says nothing.
+        ->and($window([]))->toContain('Settings file')->not->toContain('→');
+});
+
+it('says under the file which sign-up value is not allowed, and imports nothing', function (string $key, mixed $value, string $message) {
+    $this->signInAsAdmin();
+    app(SettingsRepository::class)->set('signup.allowed_domains', ['company.test']);
+
+    $page = adminGroupsPage($this)->callAction('importSettings', ['file' => adminSettingsFile(['retention_days' => 90, $key => $value])])
+        ->assertHasActionErrors(['file']);
+
+    expect($page->errors()->first('mountedActions.0.data.file'))->toBe($message)
+        ->and(Setting::query()->pluck('value', 'key')->all())->toBe(['signup.allowed_domains' => ['company.test']]);
+})->with([
+    'an unknown way to sign up' => ['signup.mode', 'everyone', 'Who can sign up must be one of: nobody, anyone, invited.'],
+    'a sign-up domain without its ending' => ['signup.allowed_domains', ['company'], 'Allowed email domains: "company" is not a domain. Write it like company.com.'],
+    'a sign-up domain that is none beside a right one' => ['signup.allowed_domains', ['company.test', 'not a domain'], 'Allowed email domains: "not a domain" is not a domain. Write it like company.com.'],
+    'a list in the sign-up domains' => ['signup.allowed_domains', [['company.test']], 'Allowed email domains: An entry is not a domain. Write it like company.com.'],
+    'a word for the sign-up domains' => ['signup.allowed_domains', 'company.test', 'Allowed email domains must be a list of domains.'],
+    'no new accounts a day' => ['signup.per_ip_day', 0, 'New accounts a day from one network must be a whole number from 1 to 1,000.'],
 ]);
 
 it('refuses a file that is not a console settings file', function (string $content, string $message) {
