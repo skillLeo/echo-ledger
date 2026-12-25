@@ -39,6 +39,18 @@ pub fn sized(size: BoxSize, work: Rect) -> BoxSize {
     BoxSize { width: side(size.width, LEAST.width, work.width), height: side(size.height, LEAST.height, work.height) }
 }
 
+/// The smallest the system may let the person make it on a display with the usable area `work`: the large window's or the
+/// column's, and never more than there is room, or the system itself would push its bottom bar off the screen.
+pub fn least(side: bool, work: Rect) -> BoxSize {
+    let least = if side { SIDE_LEAST } else { LEAST };
+    BoxSize { width: least.width.min(work.width.max(0.0)).round(), height: least.height.min(work.height.max(0.0)).round() }
+}
+
+/// The page's part of a window of `size`: without what the system draws around it (`edges`: a Mac's title strip).
+pub fn page_of(size: (f64, f64), edges: (f64, f64)) -> (f64, f64) {
+    ((size.0 - edges.0).max(1.0), (size.1 - edges.1).max(1.0))
+}
+
 /// One start: as asked, moved the least so that all of `long` is on the screen.
 fn start(want: f64, long: f64, room: f64) -> f64 {
     let want = if want.is_finite() { want } else { 0.0 };
@@ -61,6 +73,12 @@ pub fn first(work: Rect) -> Rect {
 /// Where it opens on `display`: where it was left there, else [`first`].
 pub fn opens(places: &[FloatSpot], display: [i64; 4], work: Rect) -> Rect {
     places.iter().find(|spot| spot.display == display).map_or_else(|| first(work), |spot| inside(spot.body, work))
+}
+
+/// The display it opens on: the one it was used on last (`places` has the newest first) that is there now. None: it was
+/// on none of them yet.
+pub fn last_used(places: &[FloatSpot], areas: &[WorkArea]) -> Option<usize> {
+    places.iter().find_map(|spot| areas.iter().position(|area| compact::display_key(*area) == spot.display))
 }
 
 /// The green button (a Mac), the square (Windows): as large as the screen allows, never full screen, and back to what it
@@ -136,6 +154,43 @@ mod tests {
 
     /// A large display, a MacBook's, 1366 x 768 with a taskbar, 1024 x 768, and one smaller than the smallest window.
     const DISPLAYS: [Rect; 5] = [work(2560.0, 1415.0), work(1512.0, 944.0), work(1366.0, 728.0), work(1024.0, 728.0), work(800.0, 560.0)];
+    /// 1366 x 768 at 125 percent and 1920 x 1080 at 175 percent, each with a taskbar.
+    const LOW: [Rect; 2] = [work(1093.0, 582.0), work(1097.0, 594.0)];
+
+    #[test]
+    fn where_there_is_less_room_than_the_smallest_window_the_system_asks_for_no_more_than_the_room() {
+        assert_eq!(LOW.map(|work| least(false, work)), [BoxSize { width: 860.0, height: 582.0 }, BoxSize { width: 860.0, height: 594.0 }]);
+        assert_eq!(least(true, LOW[0]), SIDE_LEAST);
+        assert_eq!((least(false, DISPLAYS[1]), least(true, DISPLAYS[1])), (LEAST, SIDE_LEAST));
+        for work in DISPLAYS.into_iter().chain(LOW) {
+            for (side, body) in [(false, first(work)), (true, beside(first(work), work, 1.0))] {
+                let least = least(side, work);
+                assert!(least.width <= body.width && least.height <= body.height, "{work:?}: the system would make it larger than it opens");
+                assert!(completely_on(Rect::at(body.x, body.y, least), work), "{work:?}");
+            }
+        }
+        assert_eq!(least(false, work(0.0, -5.0)), BoxSize { width: 0.0, height: 0.0 });
+    }
+
+    #[test]
+    fn a_mac_s_title_strip_is_part_of_the_window_s_size_and_never_added_to_it() {
+        assert_eq!(page_of((900.0, 700.0), (0.0, 32.0)), (900.0, 668.0));
+        assert_eq!(page_of((900.0, 700.0), (0.0, 0.0)), (900.0, 700.0), "Windows: the page draws the frame");
+        assert_eq!(page_of((900.0, 20.0), (0.0, 32.0)), (900.0, 1.0));
+    }
+
+    #[test]
+    fn it_opens_on_the_display_it_was_used_on_last_if_that_one_is_there() {
+        let laptop = WorkArea { x: 0, y: 25, w: 1512, h: 919 };
+        let desk = WorkArea { x: 1512, y: 0, w: 2560, h: 1415 };
+        let at = |area: WorkArea, places: &[FloatSpot]| compact::remember(places, compact::display_key(area), rect(10.0, 20.0, 900.0, 700.0), None);
+        let places = at(desk, &at(laptop, &[]));
+        assert_eq!(last_used(&places, &[laptop, desk]), Some(1));
+        assert_eq!(last_used(&places, &[laptop]), Some(0), "the other one is not plugged in");
+        assert_eq!(last_used(&at(laptop, &places), &[laptop, desk]), Some(0), "used again");
+        assert_eq!(last_used(&places, &[WorkArea { w: 1920, ..desk }]), None);
+        assert_eq!(last_used(&[], &[laptop, desk]), None);
+    }
 
     #[test]
     fn the_first_time_it_opens_in_the_middle_and_all_of_it_shows_on_every_display() {
