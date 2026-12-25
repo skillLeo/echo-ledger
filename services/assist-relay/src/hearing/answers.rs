@@ -261,7 +261,7 @@ impl CallAnswers {
                         quote: heard.text.clone(),
                         quote_lang: heard.lang.clone(),
                     };
-                    let one = json!({"side": by_word(by), "topic": said.topic, "value": said.value, "asked": said.asked, "proof": [proof]});
+                    let one = json!({"side": by_word(by), "topic": said.topic, "value": said.value, "asked": said.asked, "act": said.act, "proof": [proof]});
                     // Without room for it the call goes on, and an answer does not know it.
                     let Ok(held) = Hold::of(&self.held, cost(one.to_string().len())) else {
                         continue;

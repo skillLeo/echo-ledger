@@ -112,10 +112,15 @@ impl Talk {
 
     /// The other side names a price for the website.
     fn offers(&mut self, line_id: &str, text: &str, amount: u32) {
+        self.names_a_price(line_id, text, amount, "offer");
+    }
+
+    /// `act`: what the first look says the line does.
+    fn names_a_price(&mut self, line_id: &str, text: &str, amount: u32, act: &str) {
         self.hears_a_line(line_id, Side::Them, text);
         let said = json!({"line_id": line_id, "fact_id": format!("{line_id}/f1"), "side": "them",
             "topic": {"id": "t-website", "names": {"en": "Website", "ar": "الموقع", "ur": "ویب سائٹ"}},
-            "value": {"kind": "amount", "value": amount, "unit": "SAR"}});
+            "value": {"kind": "amount", "value": amount, "unit": "SAR"}, "act": act});
         let said: Said = serde_json::from_value(said).unwrap();
         self.answers.news(&[News::Said(said)]);
     }
@@ -203,6 +208,17 @@ fn a_price_of_this_call_is_told_with_its_line_and_goes_with_it() {
     );
     talk.asks(PRICE);
     assert!(!note(&talk.answer()).contains("5,000"));
+}
+
+/// "Four thousand is too little for us" holds a price too. They never offered it.
+#[test]
+fn a_price_they_refused_is_not_told_as_their_offer() {
+    let mut talk = Talk::new();
+    talk.names_a_price("them-1", "4,000 is too little for us.", 4_000, "refuse");
+    talk.asks("What did they say for the website?");
+    let say = talk.answer();
+    assert!(!say.to_string().contains("They said"), "{say:#}");
+    assert!(!note(&say).contains("4,000"), "{say:#}");
 }
 
 /// The file says that the app has a price of its own. After a line of this call put it inside, that is old.

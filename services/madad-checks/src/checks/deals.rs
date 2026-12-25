@@ -5,18 +5,19 @@
 //! test can leave one out and see what it was good for.
 
 use std::cmp::Ordering;
+use std::ops::Range;
 
-use madad_record::record::{Fact, Side, Worth};
+use madad_record::record::{Fact, Side, State, Worth};
 
 use super::{Case, Found, Open};
 use crate::card::{Finding, Proofs, What};
-use crate::known::Known;
+use crate::known::{Known, Named};
 use crate::line::Seen;
 use crate::look::{Act, Answer, Is, Looked, Use};
 use crate::pack::{Deal, FileKind, Topic, TopicKind};
 use crate::said::{self, Counted};
 use crate::value::{self, Stands};
-use crate::words::List;
+use crate::words::{self, List};
 
 /// So near behind each other the same person corrects himself.
 const CORRECTED_WITHIN: usize = 2;
@@ -90,6 +91,9 @@ impl<'a> Price<'a> {
         if their_word {
             // They say the agreed value again, or the one from before: the card about it has its answer.
             found.answered.extend(self.answers(|open| is_answer(self.case.known, &open.finding, &self.number.value)));
+        } else if self.case.seen.line.side == Side::Me && !self.is_asked(act) {
+            // Our own slip, and we say it right ourselves: "sorry, five thousand", "no, five thousand".
+            found.answered.extend(self.answers(|open| is_our_slip(self.case.known, open) && is_answer(self.case.known, &open.finding, &self.number.value)));
         }
         let is_over = if self.deals.is_empty() { self.changed_in_call(act, found) } else { self.changed_deal(act, found) };
         if is_over && their_word {
@@ -134,6 +138,10 @@ impl<'a> Price<'a> {
         let is_ours = seen.line.side == Side::Me;
         // "We agreed four thousand": our own slip. Every other value of ours is an offer.
         if found.stays_quiet("our_own_offer", is_ours && !(act == Act::Statement && seen.holds(List::Agreed))) {
+            return false;
+        }
+        // The first look may take somebody else's price for this one. "You told me last time" is about ours.
+        if found.stays_quiet("somebody_elses_price", !is_ours && seen.holds(List::Elsewhere) && !seen.holds(List::Agreed)) {
             return false;
         }
         let is_more = stands == Stands::More;
@@ -307,6 +315,11 @@ fn is_answer(known: &Known, finding: &Finding, now: &Worth) -> bool {
     asked_for.is_some_and(|value| value::stands(known, value, now) == Some(Stands::Same))
 }
 
+/// The card is about a line of our own side.
+fn is_our_slip(known: &Known, open: &Open) -> bool {
+    known.position(&open.line_id).and_then(|at| known.lines.get(at)).is_some_and(|seen| seen.line.side == Side::Me)
+}
+
 /// A line of ours with numbers that no first look has read. Nobody knows what they were about.
 fn is_unread(seen: &Seen) -> bool {
     seen.line.side == Side::Me && seen.is_spoken() && seen.answer().is_none() && seen.numbers().next().is_some()
@@ -410,11 +423,29 @@ fn has_other_deal(case: &Case, part: &Topic) -> bool {
 
 // ---- without the model
 
-/// Nobody has read the line, and still it is plain: one clear amount, one deal, its word, and a change that is bad for our user.
+/// Nobody has read the line, and still it is plain: one clear number, and every word of the line is known to belong to it. No list
+/// can name all that makes a price another one ("I can't afford", "my brother got", "the fridge in the kitchen"), so it is the
+/// other way round, as with a yes: one word more, and nothing is said.
 fn without_the_model(case: &Case, found: &mut Found) {
+    let seen = case.seen;
+    let Some((at, fact)) = seen.numbers().next() else { return };
+    let rules = [
+        ("late_in_doubt", fact.state != State::Clear || said::unclear(fact).into_iter().any(|(_, holds)| holds)),
+        ("late_not", seen.denied().contains(&at)),
+        ("late_asked", seen.is_asked(&seen.places[at], seen.holds_a_question())),
+    ];
+    for (rule, holds) in rules {
+        if found.stays_quiet(rule, holds) {
+            return;
+        }
+    }
+    taken_back(case, at, found);
+    late_price(case, at, fact, found);
+}
+
+/// Check 1 alone, for one deal, its word, and a change that is bad for our user.
+fn late_price(case: &Case, at: usize, fact: &Fact, found: &mut Found) {
     let (known, seen) = (case.known, case.seen);
-    let mut numbers = seen.numbers();
-    let Some((at, fact)) = numbers.next() else { return };
     // Without its money a number may be anything.
     if fact.kind != "amount" || fact.unit.is_none() {
         return;
@@ -427,23 +458,15 @@ fn without_the_model(case: &Case, found: &mut Found) {
     let number = Counted { fact: at, topic, value: amount, covers: Vec::new() };
     let price = Price::new(case, &number);
     let Some(stands) = price.stands().filter(|stands| *stands != Stands::Same) else { return };
-    let holds = |lists: &[List]| lists.iter().any(|list| seen.holds(*list));
     let is_far = || {
         let size = |worth: Option<&Worth>| worth.and_then(value::number).unwrap_or_default();
         let (agreed, now) = (size(price.agreed().as_ref()), size(Some(&number.value)));
         now * 2.0 < agreed || now > agreed * 2.0
     };
     let rules = [
-        ("late_several_numbers", numbers.next().is_some()),
-        ("late_in_doubt", !seen.is_all_clear() || said::unclear(fact).into_iter().any(|(_, holds)| holds)),
-        ("late_not", seen.denied().contains(&at)),
+        ("late_other_words", !is_all_known(seen, at, &named, topic, &[List::Plain, List::Tags])),
         ("late_several_deals", deals.len() > 1),
-        ("late_other_topic", named.iter().any(|named| named.topic.id != topic.id)),
         ("late_far_away", is_far()),
-        ("late_part_or_change", holds(&[List::Part, List::Change, List::Sends])),
-        ("late_tax", holds(&[List::Tax])),
-        ("late_past", holds(&[List::Past])),
-        ("late_elsewhere", holds(&[List::Elsewhere])),
         ("late_not_bad_for_us", price.is_good(stands) != Some(false)),
     ];
     for (rule, holds) in rules {
@@ -452,4 +475,34 @@ fn without_the_model(case: &Case, found: &mut Found) {
         }
     }
     price.changed_deal(Act::Offer, found);
+}
+
+/// "Sorry, the kitchen is twelve thousand", "fine, twelve thousand": they say the value again that the newest open card stands
+/// against, so it goes, also when nobody has read this line. Our own line takes back only our own slip.
+fn taken_back(case: &Case, at: usize, found: &mut Found) {
+    let (known, seen) = (case.known, case.seen);
+    let named = known.named(seen);
+    let is_before = |open: &&Open| open.line_id != seen.line.id && known.position(&open.line_id).is_some_and(|line| line < case.at);
+    let is_price = |open: &&Open| matches!(open.finding.what, What::Deal { .. } | What::SameCall { .. });
+    let is_ours_to_say = |open: &&Open| seen.line.side == Side::Them || is_our_slip(known, open);
+    let Some(open) = case.cards.iter().filter(is_before).filter(is_ours_to_say).rfind(is_price) else { return };
+    let mut topics = known.topics().filter(|topic| open.finding.is_about(&topic.id));
+    let Some(topic) = topics.find(|topic| said::stands_for(known, case.at, at, topic).is_some_and(|value| is_answer(known, &open.finding, &value))) else { return };
+    let words = [List::Plain, List::Tags, List::TakesBack, List::Filler, List::No];
+    if !found.stays_quiet("late_other_words_in_an_answer", !is_all_known(seen, at, &named, topic, &words)) {
+        found.answered.push(open.id.clone());
+    }
+}
+
+/// Every word of the line belongs to number `at`, to a name of this topic, to one of these lists, or is a yes.
+fn is_all_known(seen: &Seen, at: usize, named: &[Named], topic: &Topic, lists: &[List]) -> bool {
+    let is_yes = |fact: &Fact| fact.kind == "yesno" && fact.value.as_ref().and_then(|value| value.as_str()) == Some("yes");
+    let is_known_yes = |fact: &Fact| lists.contains(&List::TakesBack) && is_yes(fact);
+    let mut known = vec![seen.places[at].clone()];
+    known.extend(named.iter().filter(|named| topic.id == named.topic.id).map(|named| named.words.clone()));
+    // "Right?" hangs on at the end. "The right kitchen" is another one.
+    let hangs_on = |at: &Range<usize>| seen.sentence_of(at.start).is_some_and(|sentence| sentence.words.end == at.end);
+    known.extend(lists.iter().flat_map(|list| words::find(*list, &seen.words, seen.lang).into_iter().filter(|(at, _)| *list != List::Tags || hangs_on(at))).map(|(at, _)| at));
+    known.extend(seen.line.facts.iter().zip(&seen.places).filter(|(fact, _)| is_known_yes(fact)).map(|(_, place)| place.clone()));
+    words::are_all_in(0..seen.words.len(), &known)
 }
