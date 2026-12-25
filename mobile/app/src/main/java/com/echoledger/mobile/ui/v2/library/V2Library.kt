@@ -10,8 +10,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -2064,6 +2066,9 @@ private fun HitLine(m: TranscriptMatch, onOpen: () -> Unit) {
         Modifier
             .fillMaxWidth()
             .clickable(onClickLabel = stringResource(R.string.v2_lib_play_from, at), onClick = onOpen)
+            // At least a finger's height, a line shorter than that in its middle.
+            .heightIn(min = EchoTokens.Layout.controlTouchMin)
+            .wrapContentHeight()
             .padding(horizontal = EchoTokens.Layout.pagePaddingMobile, vertical = EchoTokens.Space.s8),
         horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)
     ) {

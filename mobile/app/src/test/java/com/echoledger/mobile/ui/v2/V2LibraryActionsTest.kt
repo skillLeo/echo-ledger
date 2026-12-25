@@ -8,6 +8,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -46,6 +47,7 @@ import com.echoledger.mobile.ui.v2.library.V2LibraryScreen
 import com.echoledger.mobile.ui.v2.shell.LocalEchoToasts
 import com.echoledger.mobile.ui.v2.theme.EchoLanguage
 import com.echoledger.mobile.ui.v2.theme.EchoV2Theme
+import com.echoledger.mobile.ui.v2.tokens.EchoTokens
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -416,7 +418,8 @@ class V2LibraryActionsTest : ScreenTest() {
             .config[androidx.compose.ui.semantics.SemanticsProperties.Text].first { it.text == "Me: send the invoice today" }
         val marked = line.spanStyles.filter { it.item.background != androidx.compose.ui.graphics.Color.Unspecified }
         assertEquals(listOf("invoice"), marked.map { line.text.substring(it.start, it.end) })
-        // Each line plays from its own moment.
+        // Each line plays from its own moment, and is tall enough for a finger.
+        compose.onNodeWithText("Me: send the invoice today").assertHeightIsAtLeast(EchoTokens.Layout.controlTouchMin)
         compose.onNodeWithText("Me: send the invoice today").performClick()
         assertEquals("01JB" to 190_000L, openedAt)
     }
