@@ -23,7 +23,7 @@ One binary message holds 100 ms of one side.
 - **A line that is older than the 90 seconds** is handed over once more, for one job to listen again
   (services/assist-relay/PROTOCOL.md, "An older line"). Its messages are the same with 0x10 more in byte 0: 0x11 = Opus,
   0x12 = plain samples. `write_piece` and `read_piece` are for them. `read` refuses them and `read_piece` refuses all others,
-  so an older relay can never take one for the sound that runs. data/piece-opus.bin is one of them.
+  so an older relay can never take one for the sound that runs. data/piece-opus.hex is one of them.
 
 Example, "them" from 61.9 s, two (much too small) Opus packets:
 
