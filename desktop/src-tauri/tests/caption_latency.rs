@@ -576,6 +576,8 @@ async fn speech_to_word_against_the_real_provider() {
 const GREY_WORD_P95_MAX: u64 = 800;
 /// Stretches of speech on each side.
 const SIDE_STRETCHES: usize = 50;
+/// As the server's ticket has it (`FirstEar::LINE_ENDS_AFTER_MS`).
+const LINE_ENDS_AFTER_MS: u64 = 1_000;
 
 /// A call as the app wires it (`spawn_run`, `on_caption`): the seams, the echo filter, and the ears that write its record.
 struct Call {
