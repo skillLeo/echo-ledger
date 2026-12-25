@@ -673,7 +673,11 @@ async fn a_no_to_something_else_leaves_the_ticket_that_is_still_good() {
     // The next pick is a new question.
     sender.wants_another();
     until("the newest", || talk.all() == ["t3"]).await;
-    assert_eq!((relay.got.lock().unwrap().closed, relay.got.lock().unwrap().tickets.len()), (None, 1));
+    let connection = {
+        let got = relay.got.lock().unwrap();
+        (got.closed, got.tickets.len())
+    };
+    assert_eq!(connection, (None, 1));
     assert!(events.lock().unwrap().is_empty());
 }
 

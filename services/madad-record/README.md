@@ -138,6 +138,20 @@ may, and then it stays so until the call ends, whatever comes after it:
 {"in": "sentences", "data": {"state": "off", "why": "used_up"}}
 ```
 
+Whether a model looks at the lines now. Without one the second ear goes on and only the plainest prices are compared, so `checks` stays
+`on` and `looks` in `call.state` says it:
+
+```json
+{"in": "looks", "data": {"state": "off"}}
+```
+
+What the checks have of the person's file: `none`, `reading` or `ready`. `pack` in `call.state` never says more than this, because a
+window says "Nothing to fix" only beside `ready`. With `file_id` it counts for that file alone:
+
+```json
+{"in": "pack", "data": {"state": "reading", "file_id": "p_james"}}
+```
+
 ## What the relay gets
 
 Every message of the stream, and these jobs. Ear 2 for a finished line; lines of our own user only when a fact, a name or an unsure word

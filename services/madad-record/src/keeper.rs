@@ -26,7 +26,7 @@ use crate::facts;
 use crate::input::{Input, Relay};
 use crate::json;
 use crate::output::{Job, Message, Out};
-use crate::record::{CallState, Checks, Fact, Line, Moment, Side, State};
+use crate::record::{CallState, Checks, Fact, Line, Moment, Pack, PackState, Side, State};
 
 /// The two clocks at this moment.
 #[derive(Clone, Copy, Debug)]
@@ -85,6 +85,9 @@ pub struct Keeper {
     /// What the app wants of the checks. The readers see `paused` while the relay is away.
     checks: Checks,
     relay: Relay,
+    /// What the app itself said of the person's file, and what the checks of the relay have of it. `None`: nobody said anything.
+    pack: Option<Pack>,
+    relay_pack: Option<PackState>,
     /// `facts::certain` for the first answer of a model, `facts::believable` for the last one.
     trusts: [translate::Trusts; 2],
     commands: HashSet<String>,
@@ -222,6 +225,8 @@ impl Keeper {
             at_ms: now.rec_ms,
             checks: state.checks,
             wall_at: now.steady_ms,
+            pack: state.pack.clone(),
+            relay_pack: None,
             state,
             relay: Relay::On,
             trusts: [facts::certain, facts::believable],
@@ -283,6 +288,8 @@ impl Keeper {
             Input::Say(say) => self.say(say),
             Input::SayGone(away) => self.say_gone(&away),
             Input::Sentences(said) => self.sentences(said),
+            Input::Looks(said) => self.looks(said),
+            Input::Pack(has) => self.has_pack(&has),
             Input::Agreed(agreed) => self.agreed(agreed),
             Input::Command(command) => self.command(command),
         }
@@ -307,6 +314,8 @@ impl Keeper {
                 | Input::Say(_)
                 | Input::SayGone(_)
                 | Input::Sentences(_)
+                | Input::Looks(_)
+                | Input::Pack(_)
                 | Input::Agreed(_)),
             ) => self.take(now, input),
             _ => {
