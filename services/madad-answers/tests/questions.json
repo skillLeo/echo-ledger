@@ -1,5 +1,5 @@
 {
- "about": "Invented: a file, two calls and 60 questions. want: where the answer comes from and its row, none = I am not sure, nothing = no answer at all. lost: a right answer that is not given: act = nobody says yet what the line did with its value.",
+ "about": "Invented: a file, two calls and 60 questions. want: where the answer comes from and its row, none = I am not sure, nothing = no answer at all. lost: a right answer that is not given: act = nobody says yet what the line did with its value, two = the question can be read in two ways, and our user reads what the file has.",
  "today": "2026-12-25",
  "pack": {
   "pack": "1.0",
@@ -755,6 +755,7 @@
    "call": "empty",
    "text": "when did they promise the logo payment",
    "want": "file:they.file",
+   "lost": "two",
    "has": [
     "8 December"
    ]
@@ -959,6 +960,7 @@
    "call": "empty",
    "text": "متى وعدوا بدفعة الشعار",
    "want": "file:they.file",
+   "lost": "two",
    "has": [
     "8 ديسمبر"
    ]
@@ -1163,6 +1165,7 @@
    "call": "empty",
    "text": "unhone logo payment ka kab wada kiya tha",
    "want": "file:they.file",
+   "lost": "two",
    "has": [
     "8 دسمبر"
    ]
