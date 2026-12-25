@@ -158,6 +158,14 @@ fn next_answer(line_id: String, first: bool, mut rest: Listening, until: Instant
     })
 }
 
+/// The sound of a line whose facts are listened to again.
+enum LineSound {
+    NotCut,
+    Cut(Arc<Cut>),
+    /// It is gone, or there is no room for it.
+    None,
+}
+
 #[allow(
     missing_debug_implementations,
     reason = "it holds sound, which is never printed"
@@ -220,7 +228,7 @@ impl Call {
         let names = Arc::new(Names::new(Vec::new(), Hold::none(&held)));
         let side = || Bucket::new(limits.side_bytes_per_second, limits.side_burst_bytes, now);
         Call {
-            again: Again::new(place.tries.clone()),
+            again: Again::new(place.tries.clone(), &config.again),
             told_no_money: false,
             sound: CallSound::new(&held, place.calls.cutter),
             sides: [side(), side()],
@@ -580,11 +588,9 @@ impl Call {
             Heard::Open(line, open) => {
                 self.pausing.line(&line);
                 self.lines.keep(line, now);
-                for open in open {
-                    self.listen_again(open, now).await;
-                }
+                self.listen_again(open, now).await;
             }
-            Heard::ListenAgain(open) => self.listen_again(*open, now).await,
+            Heard::ListenAgain(open) => self.listen_again(vec![*open], now).await,
             Heard::StopListening { fact_id, round } => self.again.stop(&fact_id, round),
             // Without room for them the call goes on with those it has.
             Heard::Names(names) => {
@@ -694,20 +700,28 @@ impl Call {
         }
     }
 
-    /// A fact is open, or our user wants it heard again: the loop starts. When it cannot, the fact stays as it is, and the app
-    /// need not wait for it.
-    async fn listen_again(&mut self, open: Open, now: Instant) {
-        if !self.again.wants(&open) {
-            return;
-        }
-        if let Err(open) = self.start_again(open, now).await {
-            self.again.left(&open);
-            self.say_fact(&open.line_id, open.stays_open()).await;
+    /// Facts of one line are open, or our user wants one heard again: the loops start. Where one cannot, the fact stays as it is,
+    /// and the app need not wait for it.
+    async fn listen_again(&mut self, open: Vec<Open>, now: Instant) {
+        let mut sound = LineSound::NotCut;
+        for open in open {
+            if !self.again.wants(&open) {
+                continue;
+            }
+            if let Err(open) = self.start_again(open, &mut sound, now).await {
+                self.again.left(&open);
+                self.say_fact(&open.line_id, open.stays_open()).await;
+            }
         }
     }
 
-    async fn start_again(&mut self, open: Open, now: Instant) -> Result<(), Open> {
-        if !self.checks_on() || !self.claims.allows(Right::Again) {
+    async fn start_again(
+        &mut self,
+        open: Open,
+        sound: &mut LineSound,
+        now: Instant,
+    ) -> Result<(), Open> {
+        if !self.checks_on() || !self.claims.allows(Right::Again) || !self.again.has_room() {
             return Err(open);
         }
         let names = self.names.clone();
@@ -730,25 +744,36 @@ impl Call {
             return Err(open);
         };
         let (side, at) = (line.side, (line.start_ms, line.end_ms));
-        // The sound of the call comes first: this only takes memory that stays free beside it.
-        let bytes = (at.1.saturating_sub(at.0) + 2 * AROUND_MS) * CLIP_BYTES_PER_MS * COPIES;
-        let most = self.limits().call_bytes / 4 * 3;
-        if self.held.held() + bytes as usize > most || !self.place.calls.held.has_room() {
+        if matches!(sound, LineSound::NotCut) {
+            *sound = match self.cut_for_again(side, at, now).await {
+                Some(cut) => LineSound::Cut(Arc::new(cut)),
+                None => LineSound::None,
+            };
+        }
+        let LineSound::Cut(cut) = sound else {
             return Err(open);
+        };
+        self.again
+            .start(open, place, Arc::clone(cut), names, listeners);
+        Ok(())
+    }
+
+    /// The sound around a line, once for all facts in it.
+    async fn cut_for_again(&mut self, side: Side, at: (u64, u64), now: Instant) -> Option<Cut> {
+        // The sound of the call comes first: this only takes memory that stays free beside it.
+        let ms = at.1.saturating_sub(at.0).saturating_add(2 * AROUND_MS);
+        let bytes = usize::try_from(ms.saturating_mul(CLIP_BYTES_PER_MS * COPIES)).ok()?;
+        let most = self.limits().call_bytes / 4 * 3;
+        if self.held.held().saturating_add(bytes) > most || !self.place.calls.held.has_room() {
+            return None;
         }
         let mut held = Hold::none(&self.held);
         let until = Instant::now() + CUT_WAIT;
         let clip = self
             .clip(side, at, (AROUND_MS, COPIES), &mut held, now, until)
-            .await;
-        match clip {
-            Ok(clip) => {
-                let cut = Cut::new(&clip, held);
-                self.again.start(open, place, cut, names, listeners);
-                Ok(())
-            }
-            Err(_) => Err(open),
-        }
+            .await
+            .ok()?;
+        Some(Cut::new(&clip, held))
     }
 
     /// News about a fact, for as long as its line is there.

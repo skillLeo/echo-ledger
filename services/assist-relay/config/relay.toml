@@ -170,9 +170,11 @@ show_words = false
 # Facts that are listened to at the same time: of one call, and of all calls.
 loops_per_call = 4
 loops_at_once = 40
-# The most it may cost, in US dollars, for one call and for all calls of this relay in 24 hours. A fact costs about one cent.
+# The most it may cost, in US dollars: one call, all calls of one person in 24 hours (so that nobody can use up what is there
+# for everybody), and all calls of this relay in 24 hours. A fact costs about one cent.
 # The highest price of a clip is set aside before it leaves; past a limit no clip leaves, and the question comes at once.
 usd_per_call = 0.30
+usd_per_person = 2.0
 usd_per_day = 20.0
 
 [practice]

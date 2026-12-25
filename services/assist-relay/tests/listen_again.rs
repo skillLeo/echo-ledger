@@ -236,6 +236,72 @@ async fn arabic_and_urdu_go_the_same_way() {
     }
 }
 
+/// Every sort of fact is found again in what the engines write, whoever was right. `word`: what only the second text has.
+#[tokio::test(start_paused = true)]
+async fn every_sort_of_fact_is_found_again_and_the_right_words_stand_there() {
+    for (kind, one, two, word) in [
+        (
+            "percent",
+            "I can pay forty percent first.",
+            "I can pay eighty percent first.",
+            "eighty",
+        ),
+        (
+            "amount",
+            "It costs 400 dollars for us.",
+            "It costs 800 dollars for us.",
+            "800",
+        ),
+        (
+            "weekday",
+            "We meet on Wednesday at the office.",
+            "We meet on Friday at the office.",
+            "Friday",
+        ),
+        (
+            "month",
+            "We can open in March if you like.",
+            "We can open in October if you like.",
+            "October",
+        ),
+        (
+            "not",
+            "We will deliver this week.",
+            "We will not deliver this week.",
+            "not",
+        ),
+        (
+            "not",
+            "We will not deliver this week.",
+            "We will deliver this week.",
+            "deliver",
+        ),
+    ] {
+        for right in [one, two] {
+            let relay = relay();
+            relay
+                .stage
+                .does_first("mai-2.5", &[says(600, two), says(700, right)]);
+            relay.stage.does("gpt-transcribe", says(900, right));
+            relay
+                .stage
+                .judge_says(400, Says::Reading(if right == two { word } else { "?" }));
+            let mut app = App::new(&relay, AGAIN).await;
+            app.line(one, "en", "").await;
+            app.pass(10_000).await;
+            let line = app.now_shown();
+            let facts = line["facts"].as_array().unwrap();
+            let open: Vec<&Value> = facts
+                .iter()
+                .filter(|fact| fact["state"] != "clear" && fact["state"] != "not_checked")
+                .collect();
+            assert!(open.is_empty(), "{kind}, right: {right}: {open:?}");
+            assert_eq!(shown(&app), right, "{kind}");
+            assert_eq!(changes(&app), usize::from(right != one), "{kind}: {right}");
+        }
+    }
+}
+
 // ---- Our user ----
 
 #[tokio::test(start_paused = true)]

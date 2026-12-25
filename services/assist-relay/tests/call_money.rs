@@ -5,6 +5,7 @@ mod stage;
 
 use futures_util::future::join_all;
 use madad_engines::registry;
+use serde_json::{Value, json};
 
 use stage::{AGAIN, App, Relay, Says, relay_with, says};
 
@@ -78,4 +79,56 @@ async fn three_calls_at_once_never_cost_more_than_the_limit_of_a_day() {
     let told = join_all(calls).await;
     assert_eq!(told, [1, 1, 1], "each of them is told once");
     assert!((1..=50_000).contains(&spent(&relay)), "{}", spent(&relay));
+}
+
+#[tokio::test(start_paused = true)]
+async fn one_person_with_many_calls_leaves_the_money_of_all_others_alone() {
+    let relay = relay_with(|config| {
+        config.again.usd_per_call = 0.05;
+        config.again.usd_per_person = 0.10;
+        config.again.usd_per_day = 5.0;
+    });
+    never_agrees(&relay);
+    for call in ["c-1", "c-2", "c-3", "c-4", "c-5", "c-6"] {
+        let mut app = App::of(&relay, AGAIN, call, "user-1").await;
+        for _ in 0..12 {
+            app.line(FOUR, "en", "").await;
+            app.pass(7_000).await;
+        }
+    }
+    let first = spent(&relay);
+    assert!((50_000..=100_000).contains(&first), "{first}");
+
+    let mut other = App::of(&relay, AGAIN, "c-7", "user-2").await;
+    other.line(FOUR, "en", "").await;
+    other.pass(7_000).await;
+    assert!(spent(&relay) > first, "this one is listened to");
+    assert!(other.told.is_empty(), "{:?}", other.told);
+}
+
+/// One line with hundreds of facts in it, as only a broken or hostile app sends it.
+#[tokio::test(start_paused = true)]
+async fn a_line_full_of_open_facts_starts_no_more_than_a_few_listens_and_one_clip() {
+    let relay = relay_with(|config| config.again.usd_per_call = 5.0);
+    never_agrees(&relay);
+    let mut app = App::new(&relay, AGAIN).await;
+    app.line(FOUR, "en", "").await;
+    app.pass(7_000).await;
+    let before = relay.stage.asked().len();
+    let mut line = app.now_shown().clone();
+    let fact = line["facts"][0].clone();
+    let many: Vec<Value> = (0..60)
+        .map(|n| {
+            let mut fact = fact.clone();
+            fact["id"] = json!(format!("{}/x{n}", line["id"].as_str().unwrap()));
+            fact["state"] = json!("checking");
+            fact
+        })
+        .collect();
+    line["facts"] = json!(many);
+    let settled = json!({"v": 1, "seq": 900, "type": "line.settled", "call": "c-1", "at_ms": app.at_ms(), "data": {"line": line}});
+    app.send(&settled).await;
+    app.quiet(7_000).await;
+    let listens = relay.stage.asked().len() - before;
+    assert!((1..=4 * 2).contains(&listens), "{listens}");
 }

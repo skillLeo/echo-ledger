@@ -10,10 +10,10 @@
 //!
 //! Nobody here knows what the person's file says, and an engine or a judge is given nothing of it.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::fmt;
 use std::pin::Pin;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
 use futures_util::future::{AbortHandle, Abortable, Aborted};
@@ -39,11 +39,11 @@ use tokio::time::Instant;
 
 use super::ears::Names;
 use super::limits::Hold;
-use super::lines::Answer;
+use super::lines::{Answer, MAX_ID_BYTES};
 
 /// The sound a longer clip has around the line, on both sides.
 pub(super) const AROUND_MS: u64 = 1_800;
-/// The clip is held once here, and once as the shorter one that some engines get.
+/// The clip is held once, and once as the shorter one that some engines get. All facts of a line share them.
 pub(super) const COPIES: u64 = 2;
 /// A limit for all calls counts from new after this long.
 const DAY: Duration = Duration::from_secs(24 * 60 * 60);
@@ -51,6 +51,8 @@ const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 const NO_WORDS: &str = "…";
 /// The answers of second engines that are kept for one line: the first one, and a late one that opened a doubt.
 const EARS: usize = 2;
+/// So many open facts are taken from one line. A line that people say has one or two.
+const MAX_OPEN: usize = 8;
 
 /// relay.toml, `[again]`.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -65,8 +67,10 @@ pub struct AgainConfig {
     /// Facts of one call that are listened to at the same time, and of all calls.
     pub loops_per_call: usize,
     pub loops_at_once: usize,
-    /// The most that one call may cost in all, and all calls of this relay in 24 hours, in US dollars.
+    /// The most that one call may cost in all, all calls of one person in 24 hours, and all calls of this relay in 24 hours, in
+    /// US dollars.
     pub usd_per_call: f64,
+    pub usd_per_person: f64,
     pub usd_per_day: f64,
 }
 
@@ -79,6 +83,7 @@ impl Default for AgainConfig {
             loops_per_call: 4,
             loops_at_once: 40,
             usd_per_call: 0.30,
+            usd_per_person: 2.0,
             usd_per_day: 20.0,
         }
     }
@@ -96,7 +101,7 @@ impl AgainConfig {
                 Some(_) => {}
             }
         }
-        let money = [self.usd_per_call, self.usd_per_day];
+        let money = [self.usd_per_call, self.usd_per_person, self.usd_per_day];
         if self.loops_per_call == 0
             || self.loops_at_once == 0
             || money.iter().any(|usd| !usd.is_finite() || *usd <= 0.0)
@@ -113,6 +118,14 @@ impl AgainConfig {
         }
     }
 
+    /// How many of a person's calls run at once is limited elsewhere, and with it their loops.
+    fn for_person(&self) -> Highest {
+        Highest {
+            loops: self.loops_at_once,
+            micro_usd: micro(self.usd_per_person),
+        }
+    }
+
     fn for_one(&self) -> Highest {
         Highest {
             loops: self.loops_per_call,
@@ -125,22 +138,45 @@ fn micro(usd: f64) -> u64 {
     (usd * 1e6) as u64
 }
 
-/// What all calls of this relay may use together, new each day.
+/// What all calls of this relay may use together, and in it what each person may use, new each day. Without the second one a
+/// single person could use up everybody's.
 #[derive(Debug)]
-pub(super) struct Purse(Mutex<(Instant, Limit)>);
+pub(super) struct Purse(Mutex<Today>);
+
+#[derive(Debug)]
+struct Today {
+    since: Instant,
+    all: Limit,
+    people: HashMap<String, Limit>,
+}
+
+impl Today {
+    fn new(config: &AgainConfig) -> Self {
+        Today {
+            since: Instant::now(),
+            all: Limit::new(config.for_all()),
+            people: HashMap::new(),
+        }
+    }
+}
 
 impl Purse {
     pub(super) fn new(config: &AgainConfig) -> Self {
-        Purse(Mutex::new((Instant::now(), Limit::new(config.for_all()))))
+        Purse(Mutex::new(Today::new(config)))
     }
 
-    /// What one call may use. It lasts as long as the call is known, so a call that comes back goes on counting.
-    pub(super) fn for_call(&self, config: &AgainConfig) -> Limit {
-        let mut purse = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        if purse.0.elapsed() >= DAY {
-            *purse = (Instant::now(), Limit::new(config.for_all()));
+    /// What one call of this person may use. It lasts as long as the call is known, so a call that comes back goes on
+    /// counting.
+    pub(super) fn for_call(&self, person: &str, config: &AgainConfig) -> Limit {
+        let mut today = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if today.since.elapsed() >= DAY {
+            *today = Today::new(config);
         }
-        purse.1.inside(config.for_one())
+        let Today { all, people, .. } = &mut *today;
+        people
+            .entry(person.to_owned())
+            .or_insert_with(|| all.inside(config.for_person()))
+            .inside(config.for_one())
     }
 }
 
@@ -285,6 +321,8 @@ pub(super) fn open(line: &Record) -> Vec<Open> {
     line.facts
         .iter()
         .filter(waits)
+        .filter(|fact| fact.id.len() <= MAX_ID_BYTES)
+        .take(MAX_OPEN)
         .map(|fact| one_open(line, fact))
         .collect()
 }
@@ -305,6 +343,9 @@ fn is_beside(fact: &Fact, line: &Record, state: State) -> bool {
 
 /// The fact `fact_id` of a line, when it is there and open.
 pub(super) fn open_one(line: &Record, fact_id: &str) -> Option<Open> {
+    if fact_id.len() > MAX_ID_BYTES {
+        return None;
+    }
     let is_it = |fact: &&Fact| fact.id == fact_id && fact.state == State::Checking;
     line.facts
         .iter()
@@ -794,10 +835,12 @@ fn settled(fact: &Fact, k: usize, news: &engines_again::News) -> Option<(Fact, O
 
 // ---- the sound ----
 
-/// The sound around one line, cut once when its loop starts: every listen gets its part of it. It is gone from memory with
-/// the loop.
+/// The sound around one line, cut once: every listen to a fact in it gets its part. It is gone from memory with the last of
+/// their loops.
 pub(super) struct Cut {
     clip: madad_engines::Clip,
+    /// The shorter one, from here to there.
+    short: OnceLock<((i64, i64), madad_engines::Clip)>,
     from_ms: i64,
     #[allow(dead_code, reason = "it gives the bytes back when it is dropped")]
     held: Hold,
@@ -813,6 +856,7 @@ impl Cut {
     pub(super) fn new(clip: &Clip, held: Hold) -> Self {
         Cut {
             clip: madad_engines::Clip::new(clip.samples()),
+            short: OnceLock::new(),
             from_ms: i64::try_from(clip.from_ms()).unwrap_or(i64::MAX),
             held,
         }
@@ -830,6 +874,12 @@ impl Cut {
             .filter(|part| !part.is_empty())?;
         if part.len() == samples.len() {
             return Some(self.clip.clone());
+        }
+        let (at, short) = self
+            .short
+            .get_or_init(|| ((from_ms, to_ms), madad_engines::Clip::new(part)));
+        if *at == (from_ms, to_ms) {
+            return Some(short.clone());
         }
         Some(madad_engines::Clip::new(part))
     }
@@ -882,6 +932,8 @@ pub(super) struct Said {
 )]
 pub(super) struct Again {
     limit: Limit,
+    /// Loops at the same time.
+    most: usize,
     running: Vec<Running>,
     loops: FuturesUnordered<Abortable<Loop>>,
     tell: mpsc::UnboundedSender<(u64, Checking)>,
@@ -895,10 +947,11 @@ pub(super) struct Again {
 const REMEMBERED: usize = 64;
 
 impl Again {
-    pub(super) fn new(limit: Limit) -> Self {
+    pub(super) fn new(limit: Limit, config: &AgainConfig) -> Self {
         let (tell, told) = mpsc::unbounded_channel();
         Again {
             limit,
+            most: config.loops_per_call,
             running: Vec::new(),
             loops: FuturesUnordered::new(),
             tell,
@@ -932,6 +985,11 @@ impl Again {
         !self.done.iter().any(is_old)
     }
 
+    /// Whether one more fact can be listened to at the same time. The limit itself says so again when the loop begins.
+    pub(super) fn has_room(&self) -> bool {
+        self.running.len() < self.most
+    }
+
     /// Nothing listens to this fact, so nobody has to ask again.
     pub(super) fn left(&mut self, open: &Open) {
         self.remember(&open.fact.id, open.round, open.fact.readings.len());
@@ -949,7 +1007,7 @@ impl Again {
         &mut self,
         open: Open,
         place: Place,
-        cut: Cut,
+        cut: Arc<Cut>,
         names: Arc<Names>,
         listeners: Listeners,
     ) {
@@ -961,7 +1019,7 @@ impl Again {
             let again = engines_again::Again::new(listeners.engines, listeners.judges)
                 .show_words(listeners.show_words);
             let call = InCall {
-                clips: &cut,
+                clips: &*cut,
                 names: &listen_for,
                 limit: &limit,
             };

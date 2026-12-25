@@ -1209,8 +1209,8 @@ Each has `call`, and none has `seq`, `at_ms` or `rev`: the app numbers what it p
 | Sound kept | 90 s of each side | the older goes |
 | Clips cut for one call | 90 s at once, then 1.5 s a second, 3 hours in all | its lines are `busy`; the captions go on |
 | Lines heard at a time | 3 of one call, and 20 that wait | `busy` |
-| Facts listened to again | 4 at a time, 40 for all calls (`[again]`) | the question comes at once |
-| Money for listening again | 0.30 US dollars for a call, 20 for all calls in 24 hours (`[again]`) | no clip leaves; the question comes at once |
+| Facts listened to again | 4 at a time, 40 for all calls (`[again]`), at most 8 of one line | the question comes at once |
+| Money for listening again | 0.30 US dollars for a call, 2 for a person and 20 for all calls in 24 hours (`[again]`) | no clip leaves; the question comes at once |
 | Early starts | 1 at a time, 2 for a line; their clips count as clips cut | the line is heard when it is finished |
 | A frame | 3,220 bytes of sound, 64 KiB of text | the connection closes with `1009` before it is read |
 | A message in parts | 64 parts, and none before the last is empty | the connection closes with `1002` |

@@ -28,7 +28,7 @@ const MAX_LINE_BYTES: usize = 6_000;
 /// More names than any company listens for.
 const MAX_NAMES: usize = 500;
 /// The longest id that is given back in an answer.
-const MAX_ID_BYTES: usize = 40;
+pub(super) const MAX_ID_BYTES: usize = 40;
 
 /// A message of the recording app, as far as this relay uses it.
 #[derive(Debug)]
@@ -931,10 +931,14 @@ mod tests {
     }
 
     #[test]
-    fn a_job_for_a_later_part_is_named_and_an_unknown_one_is_no_mistake() {
-        for name in ["listen_again", "stop_listening", "translate"] {
-            let data =
-                json!({"line_id": "them-2", "fact_id": "them-2/f1", "round": 2, "shown": "words"});
+    fn a_job_nobody_here_can_do_is_named_and_an_unknown_one_is_no_mistake() {
+        // The first has no fact in it, and the second no round that can be read.
+        for (name, round) in [
+            ("listen_again", json!(2)),
+            ("stop_listening", Value::Null),
+            ("translate", json!(2)),
+        ] {
+            let data = json!({"line_id": "them-2", "fact_id": "them-2/f1", "round": round, "shown": "words"});
             let Ok(Heard::NotHere(asked)) = job(json!(name), data) else {
                 panic!("{name}")
             };
@@ -944,7 +948,7 @@ mod tests {
                     job: name,
                     line_id: "them-2".into(),
                     fact_id: Some("them-2/f1".into()),
-                    round: Some(2)
+                    round: (name != "stop_listening").then_some(2)
                 }
             );
             assert!(matches!(

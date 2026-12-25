@@ -350,11 +350,15 @@ impl App {
     }
 
     pub async fn in_call(relay: &Relay, rights: &[&str], call: &'static str) -> App {
+        App::of(relay, rights, call, "user-1").await
+    }
+
+    pub async fn of(relay: &Relay, rights: &[&str], call: &'static str, user: &str) -> App {
         let now = unix_now();
         let claims = CallClaims {
             iss: "echoledger".into(),
             aud: CALL_AUDIENCE.into(),
-            sub: "user-1".into(),
+            sub: user.into(),
             ws: "ws-1".into(),
             sid: call.into(),
             dev: "device-1".into(),
@@ -519,6 +523,16 @@ impl App {
                 }
             }
         }
+    }
+
+    /// The same without the keeper: how many messages the relay sent.
+    pub async fn quiet(&mut self, ms: u64) -> usize {
+        let until = Instant::now() + Duration::from_millis(ms);
+        let mut messages = 0;
+        while let Ok(Some(Ok(_))) = timeout_at(until, self.socket.next()).await {
+            messages += 1;
+        }
+        messages
     }
 
     /// The other side says `text` for two seconds, and the live engine ends the line. `unsure`: a word it is not sure of.
