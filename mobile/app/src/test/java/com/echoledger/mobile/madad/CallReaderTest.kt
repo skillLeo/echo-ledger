@@ -220,6 +220,40 @@ class CallReaderTest {
     }
 
     @Test
+    fun `a message whose head cannot be read counts as received too, so the captions go on`() {
+        val open = Open()
+        open.say("line.final", record("me-1", 1_000))
+        assertFalse(open.reader.take("""{"v":1,"seq":2,"type":{},"call":"c1","at_ms":200,"data":{}}"""))
+        assertEquals(listOf(2, 1), listOf(open.reader.last, open.reader.skipped))
+        assertTrue(open.say("line.final", record("me-2", 2_000)))
+        assertFalse("of another call", open.reader.take("""{"v":1,"seq":4,"type":{},"call":"c2","at_ms":200,"data":{}}"""))
+        assertFalse("a snapshot is not one of the numbers", open.reader.take("""{"v":{},"seq":4,"type":"call.snapshot","call":"c1"}"""))
+        assertEquals(3, open.reader.last)
+        assertEquals(emptyList<Int?>(), open.asked)
+    }
+
+    @Test
+    fun `a card this version cannot show is known to be open until it goes`() {
+        val open = Open()
+        fun card(id: String, title: String = "check.new_one") =
+            open.say("check.card", """{"card":{"id":"$id","check":5,"title_key":"$title","level":"amber"}}""")
+        fun gone(id: String) = open.say("check.gone", """{"card_id":"$id"}""")
+        assertFalse(open.reader.now().unknownCard)
+        card("card-1")
+        assertTrue(open.reader.now().unknownCard)
+        gone("card-0")
+        assertTrue("another card's end", open.reader.now().unknownCard)
+        gone("card-1")
+        assertFalse(open.reader.now().unknownCard)
+
+        card("card-2", "check.promise")
+        assertTrue(open.say("check.card", """{"card":{"id":7}}"""))
+        assertEquals(listOf("card-2", true), open.reader.now().run { listOf(card?.id, unknownCard) })
+        gone("card-3")
+        assertEquals(listOf("card-2", false), open.reader.now().run { listOf(card?.id, unknownCard) })
+    }
+
+    @Test
     fun `a message of another call starts empty`() {
         val open = Open()
         open.say("line.final", record("me-1", 1_000))
@@ -319,6 +353,38 @@ class CallReaderTest {
     }
 
     @Test
+    fun `a part of a snapshot without its lines is skipped, and the call goes on`() {
+        fun without(number: Int, more: String) =
+            """{"v":1,"seq":9,"type":"call.snapshot","call":"c1","at_ms":900,"data":{"part":$number,$WHOLE$more}}"""
+        val open = Open()
+        open.part(1, 5, line("me-1", 1_000), WHOLE)
+        val before = open.reader.now()
+        assertFalse(open.reader.take(without(1, FIRST)))
+        assertEquals("a first part that cannot be read changes nothing", before, open.reader.now())
+        assertEquals(listOf(6, 1), listOf(open.reader.askFrom(), open.reader.skipped))
+
+        open.part(1, 9, line("me-2", 2_000))
+        assertFalse(open.reader.take(without(2, "")))
+        assertEquals("the lines from before are still there", listOf("me-1", "me-2"), open.ids)
+        assertTrue("and the same part can still come", open.part(2, 9, line("me-3", 3_000), WHOLE))
+        assertEquals(listOf("me-2", "me-3"), open.ids)
+    }
+
+    @Test
+    fun `no card and no sentence come as null, and one that cannot be read is lost alone`() {
+        val open = Open()
+        open.say("check.card", CARD)
+        assertTrue(open.part(1, 5, line("me-1", 1_000), WHOLE, more = """$FIRST,"card":null,"say":null"""))
+        fun seen() = open.reader.run { now().run { listOf(card, say, unknownCard) } + skipped }
+        assertEquals(listOf(null, null, false, 0), seen())
+        assertTrue(open.part(1, 6, line("me-2", 2_000), WHOLE, more = """$FIRST,"card":{"id":1},"say":{"text":"x"}"""))
+        assertEquals(listOf("me-2"), open.ids)
+        assertEquals("a card is open, whatever it says", listOf(null, null, true, 2), seen())
+        assertTrue(open.part(1, 7, line("me-2", 2_000), WHOLE))
+        assertFalse(open.reader.now().unknownCard)
+    }
+
+    @Test
     fun `messages that come while the parts come are taken in their order`() {
         val open = Open()
         open.part(1, 50, line("me-3", 3_000))
@@ -410,6 +476,15 @@ class CallReaderTest {
         assertEquals(emptyList<String>(), found("one word less now", "one word now"))
         assertEquals(listOf("all new"), found("", "all new"))
         assertEquals("counted in UTF-16", listOf(5..5), newWords("👍🏽 b", "👍🏽 c"))
+    }
+
+    /** The comparison grows with the product of both texts: 30,000 units each would need close to a gigabyte. */
+    @Test
+    fun `a text longer than the contract allows is not compared`() {
+        val long = "word ".repeat(6_000)
+        assertEquals(emptyList<IntRange>(), newWords(long, long + "more"))
+        assertEquals(emptyList<IntRange>(), newWords("one", long))
+        assertEquals(1, newWords("word ".repeat(390), "word ".repeat(390) + "more").size)
     }
 
     @Test

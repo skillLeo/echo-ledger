@@ -80,7 +80,9 @@ internal fun CallScreen(now: CallNow, around: CallAround, actions: CallActions, 
             val yes = now.card?.takeIf { it.check == CHECK_BOTH_YES && it.known }
             val newest = now.lines.lastOrNull()?.line?.id
             val since = remember(yes?.id) { newest }
-            if (yes != null && newest == since && now.agreed.items.any { it.deal != null }) {
+            // A new offer beside the old deal: that deal is no longer what both say.
+            val agreed = now.agreed.state == "agreed" && now.agreed.items.any { it.deal != null }
+            if (yes != null && newest == since && agreed) {
                 BothSaidYes(yes, now, actions, Modifier.weight(1f))
             } else {
                 BoxWithConstraints(Modifier.weight(1f)) {
@@ -190,6 +192,7 @@ private fun Notice(state: CallState?) {
     val key = when {
         state?.state == "paused" -> "window.pausedStrip"
         state?.state == "live" && state.captions == "reconnecting" -> "window.crashed"
+        state?.state == "live" && state.captions == "off" -> "phone.captionsOff"
         else -> return
     }
     val app = CallLook.colors.app
@@ -284,11 +287,16 @@ private fun Help(now: CallNow, around: CallAround, actions: CallActions, modifie
         verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s12)
     ) {
         val say = now.say?.takeIf { it.text != null || it.note != null || it.missed(now.lines).isNotEmpty() }
-        val waits = now.agreed.state == "waiting_them"
+        val deal = now.agreed.state
+        val reads = deal == "reading_back" && say?.purpose != "read_back"
+        val waits = deal == "waiting_them"
+        val yours = deal == "waiting_me"
         if (card != null && text != null) CheckCard(card, text, actions)
         if (say != null) SayPart(say, now, actions)
+        if (reads) ReadBackPart(actions)
         if (waits) WaitingPart(now.state, around.assistant, actions)
-        if (text == null && say == null && !waits) {
+        if (yours) YourYesPart(actions)
+        if (text == null && say == null && !reads && !waits && !yours) {
             HelpHead(now, around)
             LevelSwitch(now.state?.level, actions)
             val ask = words.word("L.whatT")
@@ -313,14 +321,25 @@ private fun HelpHead(now: CallNow, around: CallAround) {
             contentAlignment = Alignment.Center
         ) { Sign(HelpSign, app.textOnAccent, Modifier.size(EchoTokens.Icon.lg)) }
         Word(words.word("L.madad", "assistant" to around.assistant), EchoTokens.Phone.callAction, app.textPrimary, Modifier.weight(1f))
-        val state = now.state
-        if (state?.state == "live" && state.checks == "on" && state.level != "captions" && state.pack?.state == "ready") {
-            // Said only when the person's file is read and every check runs: silence alone is no promise.
+        if (now.nothingToFix) {
             Sign(EchoIcons.Check, app.success)
             Word(words.word("L.okQuiet"), EchoTokens.Phone.callNote, app.success)
         }
     }
 }
+
+/**
+ * Said only when the person's file is read, the captions come and every check runs, and nothing is open: no red word in the
+ * newest line, no card this version cannot show. Silence alone is no promise.
+ */
+private val CallNow.nothingToFix: Boolean
+    get() {
+        val state = state ?: return false
+        val runs = state.state == "live" && state.captions == "on" && state.checks == "on" && state.level != "captions"
+        val newest = lines.lastOrNull { !it.gone }?.line
+        val doubted = newest != null && (newest.facts.any { it.look.red } || newest.translation?.doubt.orEmpty().isNotEmpty())
+        return runs && state.pack?.state == "ready" && !unknownCard && !doubted
+    }
 
 private val LEVELS = listOf("captions" to "level.captionsOnly", "needed" to "level.whenNeeded", "every_line" to "level.everyLine")
 

@@ -68,7 +68,7 @@ internal fun CheckCard(card: CallCard, text: CardText, actions: CallActions, mod
             }
         }
         // A card about a private rule says nothing more than its text does.
-        if (!card.isPrivate) card.proof.take(PROOFS).forEach { ProofRow(it, actions) }
+        if (!card.ofRule) card.proof.take(PROOFS).forEach { ProofRow(it, actions) }
         if (card.check == CHECK_BOTH_YES) SendCard(actions)
     }
 }
@@ -131,15 +131,19 @@ internal fun ProofRow(proof: Proof, actions: CallActions, quote: Boolean = false
     }
 }
 
-/** Where it stands. What our user said by hand is told in the screen's words: its text is English, for older readers. */
-internal fun proofWords(proof: Proof, words: CallLanguage): String? {
+/**
+ * Where it stands. What our user said by hand is told in the screen's words: its text is English, for older readers. The
+ * time of day is enough during that call; before another one ([withDay]) it needs its day.
+ */
+internal fun proofWords(proof: Proof, words: CallLanguage, withDay: Boolean = false): String? {
     if (proof.kind != "user") return words.texts.values.proof(proof, words.code)
     val who = when (proof.saidBy) {
         "me" -> "phone.youReadIt"
         "them" -> "agreed.heardByYou"
         else -> "proof.you"
     }
-    return listOfNotNull(words.word(who), proof.at?.let { words.texts.values.timeOf(it, words.code) }).joinToString(" · ")
+    val at = proof.at?.let { words.texts.values.run { if (withDay) stampOf(it, words.code) else timeOf(it, words.code) } }
+    return listOfNotNull(words.word(who), at).joinToString(" · ")
 }
 
 private fun Proof.sign(): ImageVector = when (kind) {
@@ -152,7 +156,7 @@ private fun Proof.sign(): ImageVector = when (kind) {
 
 /** What was missed, each point with who said it and when. One whose line is gone is not told. */
 internal fun Say.missed(lines: List<StoredLine>): List<Pair<CallLine, String>> =
-    points.mapNotNull { point -> lines.firstOrNull { it.line.id == point.lineId && !it.gone }?.let { it.line to point.text } }
+    points.mapNotNull { point -> lines.lastOrNull { it.line.id == point.lineId && !it.gone }?.let { it.line to point.text } }
 
 /** One sentence to say, whole and already checked, with its meaning. Or a short hint for our user, or what was missed. */
 @Composable
@@ -187,12 +191,7 @@ internal fun SayPart(say: Say, now: CallNow, actions: CallActions, modifier: Mod
         say.sources.take(PROOFS).forEach { ProofRow(it, actions) }
         when {
             // Reading it aloud is our user's own yes; the line can be missed, so a tap says it too.
-            readsBack && now.agreed.state == "reading_back" -> {
-                CallButton(words.word("bar.13"), EchoIcons.Check, ButtonLook.MAIN, Modifier.fillMaxWidth()) {
-                    actions.send(CallCommand.I_SAID_IT)
-                }
-                StopReading(actions)
-            }
+            readsBack && now.agreed.state == "reading_back" -> ReadBackButtons(actions)
 
             sentence != null && !readsBack -> {
                 CallButton(words.word("L.another"), EchoIcons.Refresh, ButtonLook.LINED, Modifier.fillMaxWidth()) {
@@ -201,6 +200,28 @@ internal fun SayPart(say: Say, now: CallNow, actions: CallActions, modifier: Mod
             }
         }
     }
+}
+
+/** While the deal is read back and its sentence is closed or gone: it can still be said, and still be stopped. */
+@Composable
+internal fun ReadBackPart(actions: CallActions) = Part(plainTone()) {
+    PartTitle(BothYes, CallLook.words.word("card.readBack"), CallLook.colors.app.accentText)
+    ReadBackButtons(actions)
+}
+
+@Composable
+private fun ReadBackButtons(actions: CallActions) {
+    CallButton(CallLook.words.word("bar.13"), EchoIcons.Check, ButtonLook.MAIN, Modifier.fillMaxWidth()) {
+        actions.send(CallCommand.I_SAID_IT)
+    }
+    StopReading(actions)
+}
+
+/** The other side read it back, and our user has not said yes. */
+@Composable
+internal fun YourYesPart(actions: CallActions) = Part(plainTone()) {
+    PartTitle(BothYes, CallLook.words.word("phone.yourYes"), CallLook.colors.app.accentText)
+    StopReading(actions)
 }
 
 /** Ends the read back; nothing is agreed. */

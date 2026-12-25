@@ -47,6 +47,10 @@ internal fun cardText(card: CallCard, words: CallLanguage, name: String?, about:
             listOf(CardBox(label, was, under), CardBox(words.word("W.now"), now, underNow, marked = true))
         }
 
+    // "This is against your rule" tells whoever reads it that there is a rule, and that this breaks it. A card of another
+    // check that stands on a rule (extra work, with our own price) gives it away as well.
+    if (card.ofRule && !hidden) return CardText(words.word("card.checkRule"))
+
     return when (card.check) {
         CHECK_DEAL -> {
             val kind = vars.read<CallValue>("now")?.kind
@@ -98,20 +102,15 @@ internal fun cardText(card: CallCard, words: CallLanguage, name: String?, about:
             CardText(words.word("card.promise"), listOfNotNull(due, day("new_due")?.let { CardBox(words.word("W.now"), it) }))
         }
 
-        CHECK_RULE -> when {
-            // "This is against your rule" tells whoever reads it that there is a rule, and that this breaks it.
-            !hidden -> CardText(words.word("card.checkRule"))
-
-            else -> {
-                val limit = when (vars.text("op")) {
-                    "at_least" -> value("limit")?.let { words.word("phone.atLeast", "value" to own(it)) }
-                    "at_most" -> value("limit")?.let { words.word("phone.atMost", "value" to own(it)) }
-                    "never" -> words.word("phone.never")
-                    else -> null
-                }
-                val both = pair(words.word("proof.rule"), limit, value("now"), card.topic?.names?.of(words.code))
-                CardText(words.word("card.yourRule"), both)
+        CHECK_RULE -> {
+            val limit = when (vars.text("op")) {
+                "at_least" -> value("limit")?.let { words.word("phone.atLeast", "value" to own(it)) }
+                "at_most" -> value("limit")?.let { words.word("phone.atMost", "value" to own(it)) }
+                "never" -> words.word("phone.never")
+                else -> null
             }
+            val both = pair(words.word("proof.rule"), limit, value("now"), card.topic?.names?.of(words.code))
+            CardText(words.word("card.yourRule"), both)
         }
 
         CHECK_NOT_SURE -> {
@@ -143,10 +142,12 @@ private fun JsonObject.meaning(line: String, language: String?, name: String?, w
         else -> words.word("card.said")
     }
     val clocks = (this["clock"] as? JsonObject)?.let { both ->
-        listOf("me", "them").mapNotNull { side ->
-            val clock = both[side] as? JsonObject
-            val time = clock?.text("time")?.let { words.texts.values.clock(it, words.code) }
-            time?.let { CardBox(clock.text("city").orEmpty(), it, marked = true) }
+        val sides = listOf("me", "them").mapNotNull { both[it] as? JsonObject }
+        // The same moment can be another day over there: then each clock says its own.
+        val days = sides.mapNotNull { it.text("date") }.distinct().size > 1
+        sides.mapNotNull { clock ->
+            val time = clock.text("time")?.let { words.texts.values.clock(it, words.code) } ?: return@mapNotNull null
+            CardBox(clock.text("city").orEmpty(), time, clock.text("date")?.takeIf { days }?.let(words::day), marked = true)
         }
     }.orEmpty()
     val number = this["number"]?.let { words.value(CallValue("number", it)) }
@@ -190,7 +191,10 @@ private const val CHECK_SAME_CALL = 2
 private const val CHECK_EXTRA = 3
 private const val CHECK_DAY_OFF = 4
 private const val CHECK_PROMISE = 5
-private const val CHECK_RULE = 6
+
+/** Against a rule of our user; the rule is private. */
+internal const val CHECK_RULE = 6
+
 private const val CHECK_NOT_SURE = 7
 private const val CHECK_OTHER_WORDS = 8
 

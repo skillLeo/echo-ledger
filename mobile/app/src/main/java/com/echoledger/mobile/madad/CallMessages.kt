@@ -193,6 +193,9 @@ data class CallCard(
     /** A card of an unknown check, or under a title that is not its own, is not shown. */
     val known: Boolean get() = titleKey in TITLES[check].orEmpty()
 
+    /** It tells of a private rule. Asked here and not only of [isPrivate]: one that forgot the mark is no less private. */
+    val ofRule: Boolean get() = isPrivate || check == CHECK_RULE || proof.any { it.kind == "rule" }
+
     companion object {
         private val TITLES = mapOf(
             1 to setOf("check.price_changed", "check.deal_changed"),

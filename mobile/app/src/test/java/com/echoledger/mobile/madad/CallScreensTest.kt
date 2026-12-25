@@ -323,6 +323,29 @@ class CallScreensTest {
     }
 
     @Test
+    fun `with its sentence closed it can still be said and still be stopped`() {
+        val read = SavedCall.at("ur", SavedCall.READ_BACK)
+        show(read.copy(say = null))
+        tap(words("bar.13"))
+        tap(words("agreed.stop"))
+        assertEquals(listOf(CallCommand.I_SAID_IT, CallCommand.STOP_READING), sent)
+        now = read.copy(say = Say("say-2", text = "نعم", lang = "ar"))
+        compose.waitForIdle()
+        assertTrue("beside another sentence too", has(words("bar.13")) && has(words("agreed.stop")))
+        now = read
+        compose.waitForIdle()
+        assertEquals("never twice", 1, compose.onAllNodes(reads(words("bar.13"))).fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun `when the other side read it back, it says whose yes is missing`() {
+        show(CallNow(live, agreed = Agreed("waiting_me")))
+        assertTrue(has(words("phone.yourYes")))
+        tap(words("agreed.stop"))
+        assertEquals(listOf(CallCommand.STOP_READING), sent)
+    }
+
+    @Test
     fun `their yes can be said by hand only while nobody else can hear it`() {
         val waiting = CallNow(live, agreed = Agreed("waiting_them"))
         show(waiting)
@@ -367,6 +390,55 @@ class CallScreensTest {
         assertTrue("and the card is still there", has(words("card.agreed")) && has(words("phone.sendCard")))
         tap(words("phone.sendCard"))
         assertEquals(listOf(CallCommand.SEND_CARD), sent)
+    }
+
+    /** An item keeps its old deal beside a new offer. */
+    @Test
+    fun `the green screen stands only over what is agreed now`() {
+        val done = SavedCall.at("ur", SavedCall.AGREED)
+        show(done.copy(agreed = done.agreed.copy(state = "waiting_them")))
+        assertFalse(has(words("W.agreed")))
+        now = done
+        compose.waitForIdle()
+        assertTrue(has(words("W.agreed")))
+    }
+
+    @Test
+    fun `a yes our user gave by hand is never shown as the words of the other side`() {
+        val done = SavedCall.at("ur", SavedCall.AGREED)
+        val value = Proof("this_call", lineId = "them-1", startMs = 900_000, saidBy = "them", quote = "أربعة آلاف للموقع", quoteLang = "ar")
+        val byHand = Proof("user", saidBy = "them", text = "I heard their yes", at = "2026-12-25T11:11:52+03:00")
+        val items = done.agreed.items.map { item -> item.copy(deal = item.deal?.let { it.copy(proof = listOf(value, byHand)) }) }
+        show(done.copy(card = done.card!!.copy(proof = listOf(value, byHand)), agreed = done.agreed.copy(items = items)))
+        assertTrue(has(words("agreed.heardByYou")))
+        assertFalse("the line with the value is no yes", has("أربعة آلاف للموقع"))
+    }
+
+    @Test
+    fun `nothing to fix is not said while something is open`() {
+        val ready = CallNow(live.copy(pack = CallState.Pack("ready", 7, 7)), lines = listOf(StoredLine(line("them-1", "clear"))))
+        show(ready)
+        assertTrue(has(words("L.okQuiet")))
+        val doubt = CallLine.Doubt(listOf(0, 3))
+        val doubted = line("them-2", "clear", start = 3_000).run { copy(translation = translation!!.copy(doubt = listOf(doubt))) }
+        val others = listOf(
+            ready.copy(state = ready.state!!.copy(captions = "reconnecting")),
+            ready.copy(state = ready.state.copy(captions = "off")),
+            ready.copy(unknownCard = true),
+            ready.copy(lines = ready.lines + StoredLine(line("them-2", "ask", start = 3_000))),
+            ready.copy(lines = ready.lines + StoredLine(doubted))
+        )
+        for ((i, call) in others.withIndex()) {
+            now = call
+            compose.waitForIdle()
+            assertFalse("$i", has(words("L.okQuiet")))
+        }
+        now = others[1]
+        compose.waitForIdle()
+        assertTrue("captions that are off are not simply missing", has(words("phone.captionsOff")))
+        now = ready.copy(lines = ready.lines + StoredLine(line("them-2", "ask", start = 3_000), gone = true))
+        compose.waitForIdle()
+        assertTrue("a line that was taken back doubts nothing", has(words("L.okQuiet")))
     }
 
     @Test

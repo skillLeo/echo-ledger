@@ -80,7 +80,7 @@ private fun LastAgreed(agreed: Agreed) {
             Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) { }) {
                 val point = "${own(topic.names.of(words.code))}: ${own(value)}"
                 Said(point, words.code, EchoTokens.Phone.callLastAgreed, app.textPrimary)
-                val from = proof?.let { words.texts.values.proof(it, words.code) }?.shortPartsWhole()
+                val from = proof?.let { proofWords(it, words, withDay = true) }?.shortPartsWhole()
                 from?.let { Word(it, EchoTokens.Phone.callStatus, app.textSecondary) }
             }
         }
@@ -156,10 +156,9 @@ internal fun BothSaidYes(card: CallCard, now: CallNow, actions: CallActions, mod
                 Edge()
                 SideBySide(listOfNotNull(words.code, theirs)) { language, place -> Point(item.topic, deal.value, language, place) }
             }
-            // Their yes, in their own words; or that our user heard it, while nobody else could.
-            val proofs = now.agreed.items.flatMap { it.deal?.proof.orEmpty() }.filter { it.saidBy == "them" }
-            val heard = proofs.filter { it.kind == "this_call" && it.quote != null }.maxByOrNull { it.startMs ?: 0L }
-            (heard ?: proofs.lastOrNull { it.kind == "user" })?.let { ProofRow(it, actions, quote = true) }
+            // Their yes as this card has it, in their own words; or that our user heard it, while nobody else could. The
+            // deal's proof also holds the line with the value, and that is no yes.
+            card.proof.lastOrNull { it.saidBy == "them" }?.let { ProofRow(it, actions, quote = true) }
         }
         SendCard(actions)
         val name = sides?.them?.name

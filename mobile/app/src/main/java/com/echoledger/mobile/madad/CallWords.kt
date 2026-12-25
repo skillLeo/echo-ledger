@@ -94,7 +94,7 @@ class ValueText(file: String) {
 
             "this_call", "call", "voice_note" -> listOf(
                 word(lang, "proof", proof.kind),
-                proof.at?.let { at -> orNull { OffsetDateTime.parse(at) }?.let { stamp(it, lang) } },
+                proof.at?.let { stampOf(it, lang) },
                 proof.startMs?.let { word(lang, "proof", "minute")?.fill("at" to minute(it)) }
             )
 
@@ -108,6 +108,9 @@ class ValueText(file: String) {
 
     /** The time of day in the text of a date, never moved to another time zone. */
     fun timeOf(at: String, lang: String): String? = orNull { OffsetDateTime.parse(at) }?.let { clock(it.hour, it.minute, lang) }
+
+    /** The day and the time in the text of a date ("1 Dec, 3:12 PM"), as under a proof. */
+    fun stampOf(at: String, lang: String): String? = orNull { OffsetDateTime.parse(at) }?.let { stamp(it, lang) }
 
     /** "17:20", as a clock beside a prayer's name comes. */
     fun clock(time: String, lang: String): String? {

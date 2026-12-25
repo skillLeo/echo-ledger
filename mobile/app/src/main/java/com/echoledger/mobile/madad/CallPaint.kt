@@ -151,6 +151,9 @@ fun paintLine(stored: StoredLine, uiLang: String, call: CallState?, old: Boolean
 /** A spoken sentence up to this long stands whole in the note about its translation. */
 private const val SHORT = 40
 
+/** The contract's limit for the text of a line, in UTF-16 units. */
+private const val LONGEST_LINE = 2_000
+
 private class Place(val at: IntRange, val wears: Piece)
 
 private fun List<Int>?.place(): IntRange? = this?.takeIf { it.size == 2 && it[0] in 0 until it[1] }?.let { it[0] until it[1] }
@@ -191,6 +194,8 @@ private fun cut(text: String, places: List<Place>, grey: Int): List<Piece> {
 
 /** The places in [after] whose words are not in [before]: whole words, compared letter by letter, meaning nothing. */
 internal fun newWords(before: String, after: String): List<IntRange> {
+    // Longer than the contract allows: the table below would grow with the product of both, for a moment nobody needs.
+    if (maxOf(before.length, after.length) > LONGEST_LINE) return emptyList()
     val old = WORD.findAll(before).map { it.value }.toList()
     val now = WORD.findAll(after).toList()
     // shared[i][j]: how many words the two texts have in common, in order, from word i of the new and j of the old one.

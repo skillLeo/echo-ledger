@@ -84,6 +84,8 @@ class CardTextTest {
             listOf("You read it aloud · 11:11 AM", "You heard the yes · 11:11 AM"),
             byHand.map { proofWords(it, SavedCall.words("en")) }
         )
+        val before = byHand.map { proofWords(it, SavedCall.words("en"), withDay = true)!! }
+        assertTrue("before another call it has its day: $before", before.all { "25 Dec" in it && "11:11" in it })
         for (language in languages) {
             for (proof in byHand) {
                 assertFalse(proof.text!! in proofWords(proof, SavedCall.words(language))!!)
@@ -119,6 +121,36 @@ class CardTextTest {
         assertEquals("Check your rule", text("6-your-rule", hidden = false)!!.title)
         // A web page gets the card without its content: then there is nothing to write either way.
         assertEquals(emptyList<CardBox>(), text("6-your-rule-on-a-web-page")!!.boxes)
+    }
+
+    /** The contract's own example: extra work, our own price for it, and a rule as its proof. */
+    @Test
+    fun `a card of another check that stands on a rule is as private as the rule`() {
+        val message = CallJson.decodeFromString<CallMessage>(File("../../docs/madad-samples/bad/rule-proof-not-private.json").readText())
+        val forgotten = CallJson.decodeFromJsonElement(CallCard.serializer(), message.data.jsonObject.getValue("card"))
+        for (card in listOf(forgotten, forgotten.copy(isPrivate = true), forgotten.copy(isPrivate = true, proof = emptyList()))) {
+            for (language in languages) {
+                val words = SavedCall.words(language)
+                assertEquals(CardText(words.word("card.checkRule")), cardText(card, words, "James", about = null, hidden = false))
+                assertEquals(1, cardText(card, words, "James", about = null, hidden = true)!!.boxes.size)
+            }
+        }
+        assertEquals("one without a rule is told on every screen", 1, text("3-extra-work", hidden = false)!!.boxes.size)
+    }
+
+    @Test
+    fun `two clocks say their days only when it is another day over there`() {
+        fun clocks(me: String, them: String): List<String?> {
+            val mine = """{"city":"Riyadh","time":"23:30"$me}"""
+            val theirs = """{"city":"New York","time":"15:30"$them}"""
+            val vars = CallJson.parseToJsonElement("""{"said":"بعد المغرب","clock":{"me":$mine,"them":$theirs}}""").jsonObject
+            val card = card("8-other-words-clock").copy(vars = vars)
+            val text = cardText(card, SavedCall.words("en"), "James", about = null, hidden = true)!!
+            return text.boxes.drop(1).map { it.under?.plain() }
+        }
+        assertEquals(listOf("Friday 25 December", "Thursday 24 December"), clocks(""","date":"2026-12-25"""", ""","date":"2026-12-24""""))
+        assertEquals(listOf(null, null), clocks(""","date":"2026-12-25"""", ""","date":"2026-12-25""""))
+        assertEquals(listOf(null, null), clocks(""","date":"2026-12-25"""", ""))
     }
 
     @Test

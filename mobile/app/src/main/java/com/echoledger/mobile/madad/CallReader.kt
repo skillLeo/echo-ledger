@@ -2,13 +2,14 @@ package com.echoledger.mobile.madad
 
 import kotlinx.serialization.DeserializationStrategy
 import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 
 /** A call as it stands: what the screens paint. Never changed in place; a line that did not change is the same object. */
@@ -17,6 +18,8 @@ data class CallNow(
     val state: CallState? = null,
     /** The one open card. */
     val card: CallCard? = null,
+    /** A card is open that this version cannot show. */
+    val unknownCard: Boolean = false,
     val say: Say? = null,
     val agreed: Agreed = Agreed(),
     /** Both sides in the order they spoke. */
@@ -99,6 +102,9 @@ class CallReader(
     private val inOrder = ArrayList<Kept>()
     private var state: CallState? = null
     private var card: CallCard? = null
+
+    /** The id of an open card that this version does not know; empty for one that could not be read. */
+    private var unknown: String? = null
     private var say: Say? = null
     private var agreed = Agreed()
     private var marked: Map<String, Map<String, CallMark>> = emptyMap()
@@ -111,7 +117,7 @@ class CallReader(
     /** The call as it stands. For the paint itself, not for every message: a moment's time starts when it is first seen. */
     fun now(): CallNow {
         fade()
-        return CallNow(state, card, say, agreed, inOrder.map { it.stored })
+        return CallNow(state, card, unknown != null, say, agreed, inOrder.map { it.stored })
     }
 
     /** What to ask for after the connection was lost: messages from this number on, or null for a snapshot. */
@@ -119,7 +125,7 @@ class CallReader(
 
     /** Takes a message as it comes. True when what a screen paints may have changed. A message of another call starts empty. */
     fun take(text: String): Boolean {
-        val message = read { CallJson.decodeFromString<CallMessage>(text) } ?: return false
+        val message = read { CallJson.decodeFromString<CallMessage>(text) } ?: return lost(text)
         val another = message.call != call
         if (another) startEmpty(message.call)
         return when {
@@ -141,6 +147,22 @@ class CallReader(
                 if (message.v == VERSION) read { apply(message) } ?: false else skip()
             }
         } || another
+    }
+
+    /** A message whose head cannot be read is skipped as well. Its number counts as received, or it would be asked for again for ever. */
+    private fun lost(text: String): Boolean {
+        val head = try {
+            CallJson.parseToJsonElement(text) as? JsonObject
+        } catch (_: SerializationException) {
+            null
+        }
+        fun field(name: String) = head?.get(name) as? JsonPrimitive
+        val next = call != null && field("call")?.contentOrNull == call && field("seq")?.intOrNull == last + 1
+        if (next && field("type")?.contentOrNull != SNAPSHOT) {
+            last++
+            if (parts == null) missing = null
+        }
+        return false
     }
 
     private fun skip(): Boolean {
@@ -172,13 +194,18 @@ class CallReader(
             }
 
             "check.card" -> {
-                card = data.part("card", CallCard.serializer()).takeIf { it.known }
+                val next = read { data.part("card", CallCard.serializer()) }
+                unknown = if (next == null) "" else next.id.takeIf { !next.known }
+                // One that cannot be read takes nothing away: the one before goes with its own message.
+                if (next != null) card = next.takeIf { it.known }
                 mark()
             }
 
             "check.gone" -> {
-                if (card?.id != data.text("card_id")) return false
-                card = null
+                val id = data.text("card_id")
+                if (card?.id != id && unknown != id && unknown != "") return false
+                unknown = null
+                if (card?.id == id) card = null
                 mark()
             }
 
@@ -290,18 +317,22 @@ class CallReader(
     private fun part(message: CallMessage): Boolean {
         val data = message.data.jsonObject
         val number = data.number("part")
+        val lines = data["lines"] as? JsonArray ?: throw SerializationException("no lines")
         if (number == 1) {
             // Read before anything is replaced: a first part that cannot be read changes nothing.
             val nowState = data.part("call", CallState.serializer())
             val nowAgreed = data.part("agreed", Agreed.serializer())
-            val nowCard = data["card"]?.let { CallJson.decodeFromJsonElement(CallCard.serializer(), it) }
-            val nowSay = data["say"]?.let { CallJson.decodeFromJsonElement(Say.serializer(), it) }
+            // A card or a sentence that cannot be read is lost alone. The computer writes null for none.
+            val hasCard = data["card"].let { it != null && it != JsonNull }
+            val nowCard = if (hasCard) read { data.part("card", CallCard.serializer()) } else null
+            val nowSay = data["say"]?.takeIf { it != JsonNull }?.let { read { CallJson.decodeFromJsonElement(Say.serializer(), it) } }
             last = message.seq
             newestMs = message.atMs
             parts = Parts(message.seq)
             state = nowState
             agreed = nowAgreed
             card = nowCard?.takeIf { it.known }
+            unknown = if (hasCard && card == null) nowCard?.id.orEmpty() else null
             say = nowSay
             mark()
         }
@@ -312,7 +343,7 @@ class CallReader(
             return false
         }
         open.next++
-        for (one in data.getValue("lines").jsonArray) {
+        for (one in lines) {
             // One line that cannot be read is lost alone; the call still has it, so a copy I have stays.
             ((one as? JsonObject)?.get("id") as? JsonPrimitive)?.let { open.seen += it.content }
             read { put(CallJson.decodeFromJsonElement(CallLine.serializer(), one), older = true) }
@@ -351,6 +382,7 @@ class CallReader(
         marked = emptyMap()
         state = null
         card = null
+        unknown = null
         say = null
         agreed = Agreed()
     }
