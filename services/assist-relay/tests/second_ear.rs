@@ -293,6 +293,47 @@ async fn without_a_second_ear_no_line_is_ever_red() {
     }
 }
 
+/// Whisper is the only one with a key, and Groq is full or slow. Nothing waits for it: the line stands at its usual time, no
+/// price turns red, and what nobody else heard is "not checked". An answer that comes after all still counts.
+#[tokio::test(start_paused = true)]
+async fn a_call_waits_for_no_whisper_that_is_full_or_slow() {
+    let full = |retry_after| fails(50, EngineError::RateLimited { retry_after });
+    let (seven, late) = ("I can pay seven thousand riyals.", 5_000);
+    for (does, ends_as) in [
+        (full(None), "not_checked"),
+        (full(Some(Duration::from_secs(20))), "not_checked"),
+        (says(late, seven), "clear"),
+        (says(late, "I can pay eleven thousand riyals."), "ask"),
+    ] {
+        let relay = relay_without_keys();
+        relay.keys(&["groq"]);
+        relay.stage.does("groq-whisper", does);
+        let mut app = App::new(&relay, AGAIN).await;
+        for n in 1..=3 {
+            app.line(seven, "en", "").await;
+            let id = app.now_shown()["id"].clone();
+            app.pass(late - 500).await;
+            // What an earlier line still gets is not about this one.
+            let news = app
+                .seen
+                .iter()
+                .filter(|(_, message)| message.pointer("/data/line/id") == Some(&id));
+            let settled = news
+                .clone()
+                .find(|(_, message)| message["type"] == "line.settled");
+            let (after, _) = settled.unwrap_or_else(|| panic!("line {n} never stood, {does:?}"));
+            assert!(*after <= 1_500, "line {n} stood after {after} ms, {does:?}");
+            let states: Vec<&str> = news
+                .filter_map(|(_, message)| message.pointer("/data/line/facts/0/state")?.as_str())
+                .collect();
+            let is_red = |state: &&str| matches!(*state, "checking" | "ask" | "clear");
+            assert!(!states.iter().any(is_red), "line {n}, {does:?}: {states:?}");
+        }
+        app.pass(20_000).await;
+        assert_eq!(app.now_shown()["facts"][0]["state"], ends_as, "{does:?}");
+    }
+}
+
 // ---- The call ----
 
 #[tokio::test(start_paused = true)]
