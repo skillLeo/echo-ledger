@@ -90,29 +90,29 @@ pub fn sound_row(name: &str, level: Result<f32, String>) -> Check {
     )
 }
 
-/// Where Windows has the tray icon. It shows a new program's icon for a while first, or puts it behind the small arrow at
-/// once, as it always did while Explorer had run for less than about three minutes (Server 2022, run 51751041369); some
-/// runners are that new. The icon is there, and answers clicks, in both.
+/// Where Windows has the tray icon. Windows 10 shows a new program's icon for a while first, or puts it behind the small
+/// arrow at once, as it always did while Explorer had run for less than about three minutes (Server 2022, run
+/// 51751041369); some runners are that new. The icon is there, and answers clicks, in both.
 #[derive(Clone, Debug, PartialEq)]
 pub enum TrayPlace {
-    /// Shown in the notification area.
-    Shown { position: String, size: String },
-    /// In the hidden part, behind the small arrow (^) at this place.
+    /// At this place in the notification area. On Windows 11 it is the small arrow's own when the icon is behind it, where
+    /// every new program's icon goes there (Server 2025, run 51756991422).
+    Placed { position: String, size: String },
+    /// In the hidden part, behind the small arrow (^) at this place, as Windows 10 says it.
     BehindTheArrow { x: i32, y: i32 },
 }
 
-/// The small arrow's place out of the edges Windows gave (pure). A place that holds nothing is none: that is Windows 11's
-/// answer for an icon the app itself has hidden, which nobody can see (run 51754201260).
-#[cfg(any(windows, test))]
-fn arrow_at(left: i32, top: i32, right: i32, bottom: i32) -> Option<TrayPlace> {
-    (right > left && bottom > top).then_some(TrayPlace::BehindTheArrow { x: left, y: top })
+/// `place`, unless it holds nothing (pure): an empty one is what Windows 11 gives for an icon the app itself has hidden,
+/// which nobody can see (run 51756991422).
+fn unless_empty(place: TrayPlace, width: f64, height: f64) -> Option<TrayPlace> {
+    (width > 0.0 && height > 0.0).then_some(place)
 }
 
 /// The tray row when Windows has the icon (pure): where, and after how long when it was not at once.
 pub fn tray_placed(place: &TrayPlace, waited: Duration) -> String {
     let late = if waited >= Duration::from_secs(1) { format!(" (placed after {:.1} s)", waited.as_secs_f32()) } else { String::new() };
     match place {
-        TrayPlace::Shown { position, size } => format!("in the notification area at {position}, size {size}{late}"),
+        TrayPlace::Placed { position, size } => format!("in the notification area at {position}, size {size}{late}"),
         TrayPlace::BehindTheArrow { x, y } => format!("in the hidden part of the notification area, behind the small arrow at ({x}, {y}){late}"),
     }
 }
@@ -303,9 +303,12 @@ fn press_test_key() -> Result<(), String> {
 /// and without one whether it is behind the small arrow. One that is in neither place through [`TRAY_WAIT`] fails.
 fn tray(app: &AppHandle) -> Result<String, String> {
     let icon = app.tray_by_id(crate::tray::TRAY_ID).ok_or("no tray icon was made")?;
-    let look = || match icon.rect().map_err(|e| e.to_string())? {
-        Some(rect) => Ok(Some(TrayPlace::Shown { position: format!("{:?}", rect.position), size: format!("{:?}", rect.size) })),
-        None => behind_the_arrow(&icon),
+    let look = || {
+        let placed = icon.rect().map_err(|e| e.to_string())?.and_then(|rect| {
+            let size = rect.size.to_physical::<f64>(1.0);
+            unless_empty(TrayPlace::Placed { position: format!("{:?}", rect.position), size: format!("{:?}", rect.size) }, size.width, size.height)
+        });
+        if placed.is_some() { Ok(placed) } else { behind_the_arrow(&icon) }
     };
     tray_row(TRAY_WAIT, look, taskbar_in_session)
 }
@@ -322,9 +325,9 @@ fn behind_the_arrow(_icon: &tauri::tray::TrayIcon) -> Result<Option<TrayPlace>, 
     Ok(None)
 }
 
-/// `Shell_NotifyIconGetRect` for the icon of `window`: S_OK with the icon's own place, S_FALSE with the small arrow's while
-/// the icon is behind it, and an error (E_FAIL) for an icon Windows does not have. tray-icon's `rect` takes only S_OK, so
-/// what is left here is the arrow's.
+/// `Shell_NotifyIconGetRect` for the icon of `window`: S_OK with its place ([`TrayPlace::Placed`]), S_FALSE with the small
+/// arrow's while the icon is behind it, and an error (E_FAIL) for an icon Windows does not have. tray-icon's `rect` takes
+/// only S_OK, so what is left here is the arrow's.
 #[cfg(windows)]
 fn arrow_of(window: isize) -> Option<TrayPlace> {
     use windows::Win32::Foundation::HWND;
@@ -333,7 +336,7 @@ fn arrow_of(window: isize) -> Option<TrayPlace> {
         let icon = NOTIFYICONIDENTIFIER { cbSize: std::mem::size_of::<NOTIFYICONIDENTIFIER>() as u32, hWnd: HWND(window as *mut _), uID: number, ..Default::default() };
         // SAFETY: a fully built identifier with its own size, which Windows only reads.
         let arrow = unsafe { Shell_NotifyIconGetRect(&icon) }.ok()?;
-        arrow_at(arrow.left, arrow.top, arrow.right, arrow.bottom)
+        unless_empty(TrayPlace::BehindTheArrow { x: arrow.left, y: arrow.top }, f64::from(arrow.right - arrow.left), f64::from(arrow.bottom - arrow.top))
     })
 }
 
@@ -405,7 +408,7 @@ mod tests {
 
     #[test]
     fn a_tray_icon_shown_or_behind_the_small_arrow_passes_and_one_windows_does_not_have_fails() {
-        let shown = TrayPlace::Shown { position: "(835, 728)".into(), size: "(24, 40)".into() };
+        let shown = TrayPlace::Placed { position: "(835, 728)".into(), size: "(24, 40)".into() };
         let behind = TrayPlace::BehindTheArrow { x: 835, y: 728 };
         assert_eq!(tray_placed(&shown, Duration::from_millis(300)), "in the notification area at (835, 728), size (24, 40)");
         assert_eq!(tray_placed(&shown, Duration::from_millis(2500)), "in the notification area at (835, 728), size (24, 40) (placed after 2.5 s)");
@@ -422,9 +425,10 @@ mod tests {
         let found = tray_row(TRAY_WAIT, late, taskbar).unwrap();
         assert!(found.starts_with("in the notification area at (835, 728), size (24, 40)"), "{found}");
         assert_eq!(looks, 3);
-        // The small arrow's edges are a place, the empty ones Windows 11 gives for an icon the app has hidden are none.
-        assert_eq!(arrow_at(835, 728, 859, 768), Some(behind));
-        assert_eq!(arrow_at(0, 0, 0, 0), None);
+        // A place that holds nothing is none: the icon is there for Windows 11, but the app has hidden it.
+        assert_eq!(unless_empty(shown.clone(), 32.0, 48.0), Some(shown.clone()));
+        assert_eq!(unless_empty(shown, 32.0, 0.0), None);
+        assert_eq!(unless_empty(behind, 0.0, 0.0), None);
         // In neither place when the wait is over: missing, a failure.
         assert_eq!(tray_row(Duration::ZERO, || Ok(None), taskbar), Err(tray_unplaced(Some(true), Duration::ZERO)));
         assert_eq!(tray_row(TRAY_WAIT, || Err("not asked".into()), taskbar), Err("not asked".into()));

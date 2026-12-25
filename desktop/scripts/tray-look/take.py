@@ -2,7 +2,7 @@
 import re, sys
 
 text = open(sys.argv[1], encoding='utf-8').read()
-wanted = [r'pub const TRAY_WAIT', r'const TRAY_NUMBERS', r'pub const NO_TRAY_HOST', r'pub enum TrayPlace', r'fn arrow_at', r'pub fn tray_placed', r'pub fn tray_unplaced',
+wanted = [r'pub const TRAY_WAIT', r'const TRAY_NUMBERS', r'pub const NO_TRAY_HOST', r'pub enum TrayPlace', r'fn unless_empty', r'pub fn tray_placed', r'pub fn tray_unplaced',
           r'fn tray_row', r'fn arrow_of', r'fn taskbar_in_session\(\) -> Option<bool> \{\n    use windows']
 out = ['// Taken word for word out of desktop/src-tauri/src/package_check.rs by take.py.']
 for item in wanted:

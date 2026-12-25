@@ -271,6 +271,27 @@ public static class TrayLook {
     }
     public static string ClickAt(TrayRect rect, bool right) { return Click(rect, right); }
 
+    [StructLayout(LayoutKind.Sequential)] struct POINT { public int X, Y; }
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(POINT point);
+    [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] internal static extern uint RegisterWindowMessageW(string name);
+    [DllImport("user32.dll")] static extern bool PostMessageW(IntPtr hwnd, uint message, IntPtr wParam, IntPtr lParam);
+    static string Told(IntPtr hwnd) {
+        if (hwnd == IntPtr.Zero) return "none";
+        uint owner; GetWindowThreadProcessId(hwnd, out owner); TrayRect rect; GetWindowRect(hwnd, out rect);
+        return NameOf(owner) + " \"" + TextOf(hwnd) + "\" (" + ClassOf(hwnd) + ") at " + rect;
+    }
+    /// The window in front, and the one a click at this place would go to.
+    public static string Front(int x, int y) {
+        return "in front: " + Told(GetForegroundWindow()) + "; under a click at (" + x + ", " + y + "): " + Told(GetAncestor(WindowFromPoint(new POINT { X = x, Y = y }), 2));
+    }
+    /// Tells the app's icon window alone that the taskbar was made: its crate then adds the icon once more, as a retry would.
+    public static bool AddAgain(string process) {
+        uint owner; IntPtr window = AppWindow(process, out owner);
+        return window != IntPtr.Zero && PostMessageW(window, RegisterWindowMessageW("TaskbarCreated"), IntPtr.Zero, IntPtr.Zero);
+    }
+
     static uint Mouse(uint flags) {
         var input = new[] { new INPUT { type = 0, mi = new MOUSEINPUT { dwFlags = flags } } };
         return SendInput(1, input, Marshal.SizeOf(typeof(INPUT)));
@@ -375,16 +396,23 @@ public sealed class TrayProbe {
     [DllImport("kernel32.dll")] static extern IntPtr GetModuleHandleW(IntPtr name);
 
     const uint Id = 9;
-    readonly WndProc proc = DefWindowProcW;
+    [DllImport("user32.dll")] static extern bool ChangeWindowMessageFilterEx(IntPtr hwnd, uint message, uint action, IntPtr result);
+    readonly uint made = TrayLook.RegisterWindowMessageW("TaskbarCreated");
+    int heard;
+    /// How often Explorer has said since then that the taskbar was made (TaskbarCreated, to every top window).
+    public int Heard { get { return heard; } }
+    readonly WndProc proc;
     uint thread;
     public long Window { get; private set; }
 
     public TrayProbe() {
+        proc = (hwnd, message, wParam, lParam) => { if (message == made) Interlocked.Increment(ref heard); return DefWindowProcW(hwnd, message, wParam, lParam); };
         var ready = new ManualResetEvent(false);
         var pump = new Thread(() => {
             var wndClass = new WNDCLASS { lpfnWndProc = proc, hInstance = GetModuleHandleW(IntPtr.Zero), lpszClassName = "tray_look_probe" };
             RegisterClassW(ref wndClass);
             IntPtr window = CreateWindowExW(0x08000000 | 0x20 | 0x80000 | 0x80, "tray_look_probe", null, 0, unchecked((int)0x80000000), 0, unchecked((int)0x80000000), 0, IntPtr.Zero, IntPtr.Zero, wndClass.hInstance, IntPtr.Zero);
+            ChangeWindowMessageFilterEx(window, made, 1, IntPtr.Zero);
             Window = window.ToInt64(); thread = GetCurrentThreadId(); ready.Set();
             MSG message;
             while (GetMessageW(out message, IntPtr.Zero, 0, 0) > 0) DispatchMessageW(ref message);

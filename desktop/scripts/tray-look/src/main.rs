@@ -33,10 +33,10 @@ fn pump() {
 /// As the check's `tray` looks: the crate's `rect`, and without one the small arrow's place.
 fn look(icon: &TrayIcon) -> Result<Option<TrayPlace>, String> {
     pump();
-    Ok(match icon.rect() {
-        Some(rect) => Some(TrayPlace::Shown { position: format!("{:?}", rect.position), size: format!("{:?}", rect.size) }),
-        None => arrow_of(icon.window_handle() as isize),
-    })
+    let placed = icon
+        .rect()
+        .and_then(|rect| unless_empty(TrayPlace::Placed { position: format!("{:?}", rect.position), size: format!("{:?}", rect.size) }, rect.size.width.into(), rect.size.height.into()));
+    Ok(placed.or_else(|| arrow_of(icon.window_handle() as isize)))
 }
 
 fn says(window: isize) -> String {
@@ -104,7 +104,7 @@ fn main() {
         set_shown(false);
     }
     let started = Instant::now();
-    while !matches!(look(&icon), Ok(Some(TrayPlace::BehindTheArrow { .. }))) && started.elapsed() < Duration::from_secs(120) {
+    while !matches!(look(&icon), Ok(Some(TrayPlace::BehindTheArrow { .. }))) && started.elapsed() < Duration::from_secs(if eleven { 5 } else { 120 }) {
         std::thread::sleep(Duration::from_millis(100));
     }
     println!("[{:6.1}] behind the small arrow: {}", clock.elapsed().as_secs_f32(), matches!(look(&icon), Ok(Some(TrayPlace::BehindTheArrow { .. }))));
