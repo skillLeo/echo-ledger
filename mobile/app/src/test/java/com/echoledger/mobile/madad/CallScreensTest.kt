@@ -12,6 +12,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToIndexAction
@@ -286,6 +287,24 @@ class CallScreensTest {
         val data = """{"line_id":"${why.lineId}","fact_id":"${why.factId}","reading":1}"""
         val message = """{"v":1,"command":"fact.pick","command_id":"k-1","call":"c_1","data":$data}"""
         assertEquals(message, sent.single().message("c_1", "k-1"))
+    }
+
+    @Test
+    fun `under a warning the sentence to say and its meaning are seen without a scroll`() {
+        show(SavedCall.at("ur", SavedCall.PRICE))
+        for (code in listOf("ur", "ar", "en")) {
+            language = code
+            now = SavedCall.at(code, SavedCall.PRICE)
+            compose.waitForIdle()
+            val bar = box(words("bar.7")).top
+            for (text in listOf(now.say!!.text!!, now.say!!.meaning!!.text)) {
+                val ends = compose.onAllNodes(reads(text)).onFirst().getUnclippedBoundsInRoot().bottom.value
+                assertTrue("$code: it ends at $ends, the bar begins at $bar", ends <= bar)
+            }
+            // The newest line stays on the screen with them.
+            val line = compose.onAllNodes(reads(now.lines.last().line.shown.text)).onFirst().getUnclippedBoundsInRoot()
+            assertTrue("$code: the newest line begins at ${line.top}", line.top.value >= box(words("phone.onlyYou")).bottom)
+        }
     }
 
     @Test

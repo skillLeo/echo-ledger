@@ -19,6 +19,8 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -46,6 +48,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
 import com.echoledger.mobile.ui.v2.components.EchoIcons
 import com.echoledger.mobile.ui.v2.theme.largeText
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
@@ -89,7 +92,11 @@ internal fun CallScreen(call: CallNow, around: CallAround, actions: CallActions,
                 BothSaidYes(yes, now, actions, Modifier.weight(1f))
             } else {
                 BoxWithConstraints(Modifier.weight(1f)) {
-                    val room = maxHeight * if (largeLetters()) HELP_SHARE_LARGE else HELP_SHARE
+                    val room = when {
+                        largeLetters() -> maxHeight * HELP_SHARE_LARGE
+                        now.saysUnderCard -> maxOf(maxHeight * HELP_SHARE, maxHeight - NEWEST_LINE)
+                        else -> maxHeight * HELP_SHARE
+                    }
                     Column(Modifier.fillMaxSize()) {
                         CaptionLines(now.lines, state, Modifier.weight(1f).fillMaxWidth())
                         Help(now, around, actions, Modifier.heightIn(max = room))
@@ -130,7 +137,7 @@ private fun CallHead(state: CallState?, around: CallAround, actions: CallActions
         } else {
             Icon(EchoIcons.VisibleWindow, words.word("L.vis"), Modifier.size(EchoTokens.Icon.md), tint = app.textSecondary)
         }
-        actions.adjust?.let { SignButton(EchoIcons.Settings, words.word("L.adjust"), app.textSecondary, it) }
+        actions.adjust?.let { SignButton(Icons.Outlined.Tune, words.word("L.adjust"), app.textSecondary, it) }
     }
     Edge()
 }
@@ -296,7 +303,8 @@ private fun Help(now: CallNow, around: CallAround, actions: CallActions, modifie
         val reads = deal == "reading_back" && say?.purpose != "read_back"
         val waits = deal == "waiting_them"
         val yours = deal == "waiting_me"
-        if (card != null && text != null) CheckCard(card, text, actions)
+        // The sentence is what is needed now, so the card leaves it the room of its second proof.
+        if (card != null && text != null) CheckCard(card, text, actions, proofs = if (now.saysUnderCard) 1 else PROOFS)
         if (say != null) SayPart(say, now, actions)
         if (reads) ReadBackPart(actions)
         if (waits) WaitingPart(now.state, around.assistant, actions)
@@ -311,7 +319,7 @@ private fun Help(now: CallNow, around: CallAround, actions: CallActions, modifie
             } else {
                 SideBySide(listOfNotNull("ask".takeIf { asks }, "mark".takeIf { actions.mark != null })) { item, place ->
                     if (item == "ask") {
-                        CallButton(ask, EchoIcons.Ask, ButtonLook.SOFT, place) { actions.send(CallCommand.ask(ask)) }
+                        CallButton(ask, SayThis, ButtonLook.SOFT, place) { actions.send(CallCommand.ask(ask)) }
                     } else {
                         MarkButton(actions, place)
                     }
@@ -430,6 +438,10 @@ private val HelpSign: ImageVector by lazy {
 
 /** The most of the room between the head and the bar for the help: a third stays for the captions, whatever comes. */
 private const val HELP_SHARE = 0.66f
+
+/** A warning and what to say about it: the sentence is seen without a scroll, and the captions keep the newest line. */
+private val CallNow.saysUnderCard get() = card?.known == true && say?.text != null
+private val NEWEST_LINE = 136.dp
 
 /** With the largest letters one sentence needs half of the room, and it is what the call is about. */
 private const val HELP_SHARE_LARGE = 0.5f

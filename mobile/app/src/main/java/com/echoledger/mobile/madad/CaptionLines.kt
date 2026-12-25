@@ -143,7 +143,7 @@ private fun NoteWords(note: LineNote) {
     val app = CallLook.colors.app
     when (note) {
         is LineNote.Ask -> {
-            Sign(EchoIcons.Ask, app.accentText)
+            Sign(SayThis, app.accentText)
             NoteWord(words.word("line.ask"), app.accentText)
             NoteWord(note.question, app.textPrimary)
         }

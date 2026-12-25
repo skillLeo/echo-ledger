@@ -11,7 +11,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material.icons.automirrored.outlined.VolumeUp
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.DoneAll
 import androidx.compose.material.icons.outlined.Event
 import androidx.compose.runtime.Composable
@@ -29,7 +31,7 @@ import com.echoledger.mobile.ui.v2.components.EchoIcons
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
 
 /** Where a card and a sentence show what they stand on, there is room for two. */
-private const val PROOFS = 2
+internal const val PROOFS = 2
 
 @Composable
 internal fun toneOf(level: String): Tone = CallLook.colors.run {
@@ -52,12 +54,22 @@ private fun signOf(check: Int): ImageVector = when (check) {
 /** The double tick: both said yes. */
 internal val BothYes: ImageVector get() = Icons.Outlined.DoneAll
 
+/** What to say: one bubble with its words, as on the computer. */
+internal val SayThis: ImageVector get() = Icons.AutoMirrored.Outlined.Chat
+
 /** The other side's voice, as it comes out of the phone. */
 internal val TheirVoice: ImageVector get() = Icons.AutoMirrored.Outlined.VolumeUp
 
 /** One card: its title, its values side by side, and what it stands on. A screen reader says it when it comes. */
 @Composable
-internal fun CheckCard(card: CallCard, text: CardText, actions: CallActions, modifier: Modifier = Modifier) {
+internal fun CheckCard(
+    card: CallCard,
+    text: CardText,
+    actions: CallActions,
+    modifier: Modifier = Modifier,
+    /** How many places it stands on are shown. */
+    proofs: Int = PROOFS
+) {
     val tone = toneOf(card.level)
     Part(tone, modifier, closes = true) {
         val says = answers(card, actions)
@@ -77,7 +89,7 @@ internal fun CheckCard(card: CallCard, text: CardText, actions: CallActions, mod
             }
         }
         // A card about a private rule says nothing more than its text does.
-        if (!card.ofRule) card.proof.take(PROOFS).forEach { ProofRow(it, actions) }
+        if (!card.ofRule) card.proof.take(proofs).forEach { ProofRow(it, actions) }
         if (card.check == CHECK_BOTH_YES) SendCard(actions)
         // Beside the title there is no room for it with large letters.
         if (says != null && largeText()) Wrong(Modifier.fillMaxWidth()) { says(CallCommand.wrong(card.id)) }
@@ -217,7 +229,7 @@ internal fun SayPart(say: Say, now: CallNow, actions: CallActions, modifier: Mod
         else -> "L.sayT"
     }
     Part(plainTone(), modifier, closes = true) {
-        PartTitle(EchoIcons.Ask, words.word(title), app.accentText, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
+        PartTitle(SayThis, words.word(title), app.accentText, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
             Cross { actions.send(CallCommand.closeSay(say.id)) }
         }
         say.note?.let { Said(it.text, it.lang, EchoTokens.Phone.callBody, app.textPrimary) }
@@ -320,7 +332,7 @@ internal fun WaitingPart(state: CallState?, assistant: String, actions: CallActi
 @Composable
 internal fun SendCard(actions: CallActions) = CallButton(
     CallLook.words.word("phone.sendCard"),
-    EchoIcons.WhatsApp,
+    Icons.Outlined.ChatBubbleOutline,
     ButtonLook.MAIN,
     Modifier.fillMaxWidth(),
     height = EchoTokens.Phone.callMainHeight

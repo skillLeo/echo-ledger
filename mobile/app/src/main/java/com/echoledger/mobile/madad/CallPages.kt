@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.MicNone
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,7 +47,7 @@ internal fun Before(now: CallNow, around: CallAround, modifier: Modifier = Modif
         }
         LastAgreed(now.agreed)
         Part(plainTone()) {
-            PartTitle(EchoIcons.Ask, words.word("phone.sayFirst"), app.accentText)
+            PartTitle(SayThis, words.word("phone.sayFirst"), app.accentText)
             val theirs = writtenIn(sides?.them?.lang)
             Said(words.texts.words.of("phone.consent", theirs), theirs, EchoTokens.Phone.callSay, app.textPrimary, Modifier.fillMaxWidth())
             if (theirs != words.code) {
@@ -53,7 +55,7 @@ internal fun Before(now: CallNow, around: CallAround, modifier: Modifier = Modif
             }
         }
         val rows = listOfNotNull(
-            around.myVoice?.let { ReadyRow(EchoIcons.Mic, words.word("bar.0"), heardWord(it), it) },
+            around.myVoice?.let { ReadyRow(Icons.Outlined.MicNone, words.word("bar.0"), heardWord(it), it) },
             around.theirVoice?.let { ReadyRow(TheirVoice, words.word("bar.1", "name" to name), heardWord(it), it) },
             sides?.let {
                 val language = words.texts.words.language(it.them.lang, words.code)
