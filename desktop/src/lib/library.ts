@@ -106,6 +106,12 @@ export interface Bookmark {
   note: string | null;
 }
 
+/** The speakers' names of a recording's own answer (`speaker_names`: label → name; an empty list when nobody has one). */
+export function namesOf(detail: Record<string, unknown>): Record<string, string> {
+  const names = detail.speaker_names;
+  return names && typeof names === "object" && !Array.isArray(names) ? (names as Record<string, string>) : {};
+}
+
 /** The bookmarks of a session detail answer (`markers`), in time order; anything malformed is skipped. */
 export function bookmarksOf(detail: Record<string, unknown>): Bookmark[] {
   const raw = Array.isArray(detail.markers) ? detail.markers : [];
