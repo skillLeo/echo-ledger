@@ -564,7 +564,10 @@ impl App {
         };
         if let Some(why) = data.get("no_clip") {
             self.no_clip.push(why.as_str().unwrap().to_owned());
-            return;
+            // News of a fact is news all the same: it stays open.
+            if name == "settled" {
+                return;
+            }
         }
         if name == "settled" {
             data["line_id"] = result["line_id"].clone();
@@ -602,6 +605,20 @@ impl App {
                     // The keeper's clock counts whole milliseconds.
                     sleep(Duration::from_millis(1)).await;
                 }
+            }
+        }
+    }
+
+    /// The same while the keeper's clock stands still: it hears what the relay says, and ends nothing by itself.
+    pub async fn stands_still(&mut self, ms: u64) {
+        let until = Instant::now() + Duration::from_millis(ms);
+        while let Ok(Some(Ok(message))) = timeout_at(until, self.socket.next()).await {
+            let Message::Text(text) = message else {
+                continue;
+            };
+            let message: Value = serde_json::from_str(text.as_str()).unwrap();
+            if message["type"] != "ticket" {
+                self.on_result(&message).await;
             }
         }
     }
