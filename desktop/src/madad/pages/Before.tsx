@@ -54,7 +54,7 @@ export function Before({ lang, assistant, data, goal, onGoal, onGoalLeft, onChec
   const { them, file, where } = data;
   const head = useRef<HTMLHeadingElement>(null);
   const name = them?.name ?? "";
-  const sentences = keepsNothing ? data.sentences.filter((s) => !s.asksToRecord) : data.sentences;
+  const sentences = (data.sentences ?? []).filter((s) => !keepsNothing || !s.asksToRecord);
   const w = (key: WordKey, fill?: Record<string, string | number>) => word(key, lang, fill);
   // Every kind has to be looked at: with none of them nothing is known.
   const ready = (Object.keys(ICON) as Check["kind"][]).every((kind) => data.checks.some((c) => c.kind === kind)) && data.checks.every((c) => c.state === "ok");

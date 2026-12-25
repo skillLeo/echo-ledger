@@ -676,7 +676,7 @@ fn a_call_that_keeps_nothing_goes_to_no_relay_and_is_nowhere_once_it_is_over() {
     rig.hear(1_300, name, so_far(1_100, &["Good"]));
     rig.hear(1_900, name, ended(1_100, 1_500, "Good morning"));
     rig.until(8_000);
-    assert_eq!(window.lines()[0].1["heard"], "Good morning");
+    assert_eq!(window.lines()[0].1["heard"]["text"], "Good morning");
     assert_eq!(window.state()["checks"], "off");
     assert!(
         lock(&rig.far).calls.is_empty() && lock(&rig.far).got.is_empty(),
