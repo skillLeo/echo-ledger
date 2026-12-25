@@ -28,7 +28,7 @@ use madad_record::input::{Away, FromChecks};
 use madad_record::record::Purpose;
 use madad_say::Reason as Refused;
 use serde_json::{Value, json};
-use tokio::time::{Instant, sleep, timeout};
+use tokio::time::{Instant, sleep, sleep_until, timeout};
 
 const KEY: &str = "made-up-key-of-the-sentences";
 /// What the pretend Claude counts for a whole answer, at the price of the fast way: twice the usual one.
@@ -158,7 +158,7 @@ fn events(text: &str, model: &str, stop_reason: &str, is_new: bool) -> (String, 
 
 async fn reply(Of(inside): Of<Arc<Inside>>, headers: HeaderMap, raw: Bytes) -> Response {
     inside.running.fetch_add(1, Ordering::SeqCst);
-    let running = Running(inside.clone());
+    let (running, came) = (Running(inside.clone()), Instant::now());
     let raw = String::from_utf8(raw.to_vec()).expect("a text");
     let body: Value = serde_json::from_str(&raw).expect("JSON");
     let is_right_key = headers.get("x-api-key").is_some_and(|key| key == KEY);
@@ -202,9 +202,9 @@ async fn reply(Of(inside): Of<Arc<Inside>>, headers: HeaderMap, raw: Bytes) -> R
         .into_iter()
         .flat_map(|(wait, text)| text.into_bytes().chunks(97).enumerate().map(|(n, part)| (if n == 0 { wait } else { 0 }, Bytes::copy_from_slice(part))).collect::<Vec<_>>())
         .collect();
-    let written = stream::iter(parts).then(|(wait, part)| async move {
+    let written = stream::iter(parts).then(move |(wait, part)| async move {
         if wait > 0 {
-            sleep(Duration::from_millis(wait)).await;
+            sleep_until(came + Duration::from_millis(wait)).await;
         }
         Ok::<Bytes, Infallible>(part)
     });
@@ -480,8 +480,16 @@ impl Call {
         self.ask(Reason::Ask { command_id })
     }
 
+    /// The next answer, when it needs no more time.
     async fn next(&mut self) -> Answer {
-        timeout(Duration::from_secs(20), self.sayings.next()).await.expect("no question waits for ever")
+        let _still = Still::new();
+        for _ in 0..PATIENCE {
+            if let Some(answer) = at_once(self.sayings.next()).await {
+                return answer;
+            }
+            others_work().await;
+        }
+        panic!("it waits for the clock");
     }
 
     /// Nothing more comes.
@@ -491,11 +499,13 @@ impl Call {
 
     /// Works on until the pretend Claude has so many questions.
     async fn until_asked(&mut self, claude: &Claude, times: usize) {
-        for _ in 0..400 {
+        let _still = Still::new();
+        for _ in 0..PATIENCE {
             if claude.times() >= times {
                 return;
             }
-            assert!(timeout(Duration::from_millis(5), self.sayings.next()).await.is_err(), "an answer before its question");
+            assert!(at_once(self.sayings.next()).await.is_none(), "an answer before its question");
+            others_work().await;
         }
         panic!("the question never came");
     }
@@ -513,11 +523,47 @@ fn first_line(text: &str) -> &str {
     text.lines().next().unwrap_or_default()
 }
 
+thread_local! {
+    static STILL: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+/// The clock stands still for as long as this is there, however slow the machine is. What needs no time goes on.
+struct Still;
+
+impl Still {
+    fn new() -> Still {
+        if STILL.replace(STILL.get() + 1) == 0 {
+            tokio::time::pause();
+        }
+        Still
+    }
+}
+
+impl Drop for Still {
+    fn drop(&mut self) {
+        STILL.set(STILL.get() - 1);
+        if STILL.get() == 0 {
+            tokio::time::resume();
+        }
+    }
+}
+
+/// So many turns, and then something is wrong.
+const PATIENCE: u32 = 50_000;
+
+/// The pretend Claude and the connections have their turn. As something is always ready, the clock does not jump on.
+async fn others_work() {
+    std::thread::sleep(Duration::from_micros(100));
+    tokio::task::yield_now().await;
+}
+
+/// Timers count in whole milliseconds.
+const TICK: Duration = Duration::from_millis(1);
+
 /// The clock goes on by itself.
 async fn later(time: Duration) {
-    tokio::time::pause();
-    tokio::time::advance(time).await;
-    tokio::time::resume();
+    let _still = Still::new();
+    tokio::time::advance(time + TICK).await;
 }
 
 /// What is there already, without a moment of waiting.
@@ -629,15 +675,15 @@ async fn the_ready_sentence_comes_at_the_end_of_the_time_and_not_later() {
         let mut call = Call::new(&claude);
         call.sayings = Sayings::new(model(&claude, key(), call.purse.clone()), door(&call.money, &all_on(row_ms)), "c_1", Instant::now());
         call.price(4_000);
+        let still = Still::new();
         let asked = Instant::now();
         let id = call.ask_card("card-1");
         call.until_asked(&claude, 1).await;
-        tokio::time::pause();
         tokio::time::advance(asked + time - Duration::from_millis(1) - Instant::now()).await;
         assert!(at_once(call.sayings.next()).await.is_none(), "{mood:?}: too early");
         tokio::time::advance(Duration::from_millis(2)).await;
         let answer = at_once(call.sayings.next()).await.unwrap_or_else(|| panic!("{mood:?}: too late"));
-        tokio::time::resume();
+        drop(still);
         assert_eq!((answer.id(), answer.source(), answer.why_not()), (&id, Some(Source::Ready), Some(WhyNot::Model(NoAnswer::Late))));
         assert!(text(&answer).contains("5,000 riyals"), "{}", text(&answer));
         let given = answer.json();
@@ -670,7 +716,7 @@ const ALL_MOODS: [(Mood, NoAnswer); 13] = [
 const SOME_MOODS: [(Mood, NoAnswer); 4] = [ALL_MOODS[0], ALL_MOODS[2], ALL_MOODS[3], ALL_MOODS[11]];
 
 struct Played {
-    /// The longest time from a card to its sentence.
+    /// The longest time from a card to its sentence, on the clock that only this test moves.
     longest: Duration,
     /// Card, who wrote the sentence, why it is not the model's.
     cards: Vec<(u64, Option<Source>, Option<WhyNot>)>,
@@ -682,6 +728,7 @@ struct Played {
 async fn play(story: &str, claude: &Claude, key: Arc<Shared<Option<Secret>>>, is_late: bool) -> Played {
     let mut call = Call::empty(claude, CENTS);
     call.sayings = Sayings::new(model(claude, key, call.purse.clone()), door(&call.money, &all_on(1_500)), "c_1", Instant::now());
+    let _still = Still::new();
     let mut sent = 0;
     let mut played = Played { longest: Duration::ZERO, cards: Vec::new(), texts: Vec::new(), asked: 0 };
     for message in story.lines().skip(1) {
@@ -742,7 +789,7 @@ async fn plays_in_time(story: &str, moods: &[(Mood, NoAnswer)]) {
     let model = |check| (check, Some(Source::Model), None);
     assert_eq!(played.cards, [model(1), (7, None, Some(WhyNot::Nothing)), model(4), model(8), model(2), (9, None, Some(WhyNot::Nothing))]);
     assert_eq!(played.asked, 4);
-    assert!(played.longest < IN_TIME, "{:?}", played.longest);
+    assert_eq!(played.longest, Duration::ZERO);
 
     let none = Arc::new(Shared::new(None));
     for (mood, why, key) in moods.iter().map(|(mood, why)| (*mood, *why, key())).chain([(Mood::Well, NoAnswer::NoKey, none)]) {
@@ -753,7 +800,8 @@ async fn plays_in_time(story: &str, moods: &[(Mood, NoAnswer)]) {
         let ready = |check| (check, Some(Source::Ready), Some(WhyNot::Model(why)));
         assert_eq!(played.cards, [ready(1), (7, None, Some(WhyNot::Nothing)), ready(4), ready(8), ready(2), (9, None, Some(WhyNot::Nothing))], "{mood:?}");
         assert!(played.texts.iter().enumerate().all(|(n, text)| text.is_empty() == [1, 5].contains(&n)), "{mood:?}");
-        assert!(played.longest < IN_TIME || is_late, "{mood:?}: {:?}", played.longest);
+        let most = if is_late { IN_TIME + TICK } else { Duration::ZERO };
+        assert!(played.longest <= most, "{mood:?}: {:?}", played.longest);
     }
 }
 
@@ -776,6 +824,7 @@ async fn every_card_of_the_urdu_story_has_its_sentence_in_time() {
 
 /// A ready sentence went out, and the right one of the model came half a second later.
 async fn call_with_a_late_one(claude: &Claude, rules: &Value) -> (Call, SayId) {
+    let _still = Still::new();
     claude.mood(Mood::Slow(2_000));
     let mut call = Call::with(claude, rules);
     call.price(4_000);
@@ -787,13 +836,14 @@ async fn call_with_a_late_one(claude: &Claude, rules: &Value) -> (Call, SayId) {
     assert_eq!((answer.id(), answer.source(), answer.why_not()), (&id, Some(Source::Ready), Some(WhyNot::Model(NoAnswer::Late))));
     later(Duration::from_millis(600)).await;
     // It is read in the background. Nothing changes on the screen.
-    for _ in 0..40 {
-        call.is_quiet().await;
-        if call.counts().kept > 0 || claude.inside.running.load(Ordering::SeqCst) == 0 {
-            break;
-        }
+    let (mut rounds, mut turns) = (0, 0);
+    while rounds < 100 {
+        turns += 1;
+        assert!(turns < PATIENCE, "it waits for the clock");
+        assert!(at_once(call.sayings.next()).await.is_none(), "an answer that nobody asked for");
+        others_work().await;
+        rounds += u32::from(claude.inside.running.load(Ordering::SeqCst) == 0);
     }
-    call.is_quiet().await;
     claude.mood(Mood::Well);
     (call, id)
 }
@@ -1269,6 +1319,7 @@ async fn a_call_has_four_places() {
         call.line(&format!("them-{n}"), &format!("So the website is 40{n}0 riyals."));
         call.card(&price_card(&format!("card-{n}"), &format!("them-{n}"), 4_000 + n * 10));
     }
+    let still = Still::new();
     for n in 1..=AT_ONCE {
         call.ask_card(&format!("card-{n}"));
     }
@@ -1276,6 +1327,7 @@ async fn a_call_has_four_places() {
     call.ask_card("card-5");
     let answer = at_once(call.sayings.next()).await.expect("at once");
     assert_eq!((answer.source(), answer.why_not()), (Some(Source::Ready), Some(WhyNot::TooMany)));
+    drop(still);
     later(IN_TIME).await;
     for _ in 0..AT_ONCE {
         assert_eq!(call.next().await.why_not(), Some(WhyNot::Model(NoAnswer::Late)));
