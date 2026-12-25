@@ -57,7 +57,6 @@ impl Recorded {
             },
             captions: self.captions,
             checks: Checks::On,
-            // The relay says whether sentences can be written, never the recording.
             sentences: None,
             sentences_why: None,
             wall,
