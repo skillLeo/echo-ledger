@@ -1135,6 +1135,15 @@ are not kept and not sent any more. Both count for every ticket up to the one th
 ticket says anew what the call may do. The answer gives no reason. No answer, or one in any other form, changes nothing, and
 the relay asks again; a name in `right` that it does not know is left alone.
 
+**The engines.** Which engines and judges may hear anything, and how much room they have, only the server says,
+`GET /api/internal/madad/engines` (docs/MADAD_API.md), every 15 seconds: in `engines` those that are switched on and fully
+set up, with `model`, `timeout_ms` and `relays`; in `companies` what this relay may use of each company's limits
+(`at_once`, `a_minute`, `a_day`; `null`: no limit) and `wait_seconds`, for which nothing goes there because the transcripts
+of our customers were told "too many". An engine that is not named, that lacks one of these or whose company is not there
+gets no sound any more, 20 seconds after it was switched off at the latest, also for a line that is being heard: the next
+one is asked. A clip that finds no room does not leave and costs nothing. Before the first answer nothing is open; an
+answer that does not come or has another form changes nothing for 15 minutes, and after that nothing is open.
+
 ### App → relay, in a call
 
 Every text frame is a message of the contract with `call`; at most 64 KiB. A type the relay does not know is left alone.
@@ -1204,7 +1213,8 @@ Each has `call`, and none has `seq`, `at_ms` or `rev`: the app numbers what it p
 - `checks` `{"state": "paused" | "on", "code", "message"}`: "Checks are paused. Captions continue.", with
   `too_much_sound`, `call_full`, `relay_full`, `switched_off` or `stopped` (the server says that this call must stop:
   the connection closes with `4401`, and the next ticket, or the server's answer when there is none, says why); `paused`
-  with `no_money`, "The checks for this call are used up. Captions continue.", until a ticket brings more money; `on`
+  with `no_money`, "The checks for this call are used up. Captions continue.", until a ticket brings more money, and with
+  `no_engine`, once, when the last engine was switched off in the middle of a call, until there is one again; `on`
   with `resumed` when they are back; `on` with `no_more_tries`, once in a call, when the money for listening again is
   used up: "Listening again is used up for this call. Captions and checks continue."
 - `ticket` `{"rights", "sound"}`: what counts from now on: the newer ticket, or this one after the server took a right away.

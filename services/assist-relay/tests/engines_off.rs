@@ -1,0 +1,358 @@
+//! The switches of the engines and their room at each company. An engine is switched off in the middle of a call, one after the
+//! other until there is none: nothing stops, nothing more goes to it, and the app hears it once, when the last one is gone.
+//! And the transcripts of our customers, which run in the same accounts, always find their place there. The engines only
+//! pretend; the clock is the test's own.
+
+mod common;
+mod hearing;
+mod stage;
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
+
+use assist_relay::config::RelayConfig;
+use assist_relay::hearing::ears::Ears;
+use assist_relay::hearing::keys::Engines;
+use assist_relay::hearing::money::Money;
+use assist_relay::internal::ENGINE_ROWS_PATH;
+use axum::http::Method;
+use futures_util::future::join_all;
+use madad_engines::engine::Pending;
+use madad_engines::{Ask, Clip, ClipEngine, EngineError, Heard, Info, SetupError, registry};
+use serde_json::{Value, json};
+use tokio::time::sleep;
+
+use hearing::{SECOND, Server};
+use stage::{AGAIN, App, EAR2, Relay, Says, relay, says};
+
+/// The row for English in relay.toml.
+const ROW: [&str; 4] = ["mai-2.5", "gpt-transcribe", "scribe-v3", "groq-whisper"];
+const JUDGES: [&str; 2] = ["gemini-3.8-flash", "gpt-6.3-astra"];
+const PLAIN: &str = "Good morning to all of you.";
+const PAUSED: &str = "Checks are paused. Captions continue.";
+
+/// What the server says while these are open: every company has room.
+fn rows(open: &[&str]) -> Value {
+    let companies = [
+        "azure_mai",
+        "openai",
+        "elevenlabs",
+        "groq",
+        "echonova",
+        "munsit",
+        "gemini",
+    ];
+    let room = json!({"at_once": null, "streams": null, "a_minute": null, "a_day": null, "wait_seconds": 0});
+    let engines = open.iter().map(|id| {
+        let model = registry::info(id).expect("an engine").models[0];
+        let row = json!({"enabled": true, "model": model, "timeout_ms": 4_000, "opted_out": true, "relays": 1});
+        ((*id).to_owned(), row)
+    });
+    let engines: serde_json::Map<String, Value> = engines.collect();
+    let companies = companies.map(|company| (company.to_owned(), room.clone()));
+    let companies: serde_json::Map<String, Value> = companies.into_iter().collect();
+    json!({"engines": engines, "models": {}, "companies": companies})
+}
+
+fn server_says(relay: &Relay, rows: Value) {
+    let rows = serde_json::from_value(rows).expect("the server's answer");
+    relay.ears.take_rows(rows);
+}
+
+/// How many lines the windows have.
+fn captions(app: &App) -> usize {
+    let mut ids: Vec<&str> = app
+        .seen
+        .iter()
+        .filter(|(_, message)| message["type"] == "line.final")
+        .filter_map(|(_, message)| message.pointer("/data/line/id")?.as_str())
+        .collect();
+    ids.sort_unstable();
+    ids.dedup();
+    ids.len()
+}
+
+// ---- The switch ----
+
+#[tokio::test(start_paused = true)]
+async fn each_engine_is_switched_off_in_a_call_nothing_stops_and_the_app_is_told_once() {
+    let relay = relay();
+    for id in ROW {
+        relay.stage.does(id, says(300, PLAIN));
+    }
+    server_says(&relay, rows(&ROW));
+    let mut app = App::new(&relay, EAR2).await;
+    for off in 0..ROW.len() {
+        server_says(&relay, rows(&ROW[off..]));
+        app.line(PLAIN, "en", "").await;
+        app.pass(3_000).await;
+        assert_eq!(relay.stage.who(), [ROW[off]], "the next one hears");
+        assert_eq!(app.told, [], "there is nothing to say yet");
+    }
+
+    server_says(&relay, rows(&[]));
+    for _ in 0..3 {
+        app.line(PLAIN, "en", "").await;
+        app.pass(3_000).await;
+        // The relay asks again and again, and hears the same.
+        server_says(&relay, rows(&[]));
+    }
+    assert_eq!(relay.stage.who(), [] as [&str; 0]);
+    assert_eq!(app.told, [("no_engine".to_owned(), PAUSED.to_owned())]);
+    assert_eq!(captions(&app), 7, "every line is there");
+
+    server_says(&relay, rows(&ROW[1..2]));
+    app.pass(2_000).await;
+    app.line(PLAIN, "en", "").await;
+    app.pass(3_000).await;
+    assert_eq!(relay.stage.who(), [ROW[1]]);
+    let codes: Vec<&str> = app.told.iter().map(|(code, _)| code.as_str()).collect();
+    assert_eq!(codes, ["no_engine", "resumed"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_engine_that_goes_off_gets_nothing_more_of_a_line_that_is_being_heard() {
+    let relay = relay();
+    relay.stage.does("mai-2.5", says(5_000, PLAIN));
+    relay.stage.does("gpt-transcribe", says(300, PLAIN));
+    relay.stage.does("scribe-v3", says(300, PLAIN));
+    server_says(&relay, rows(&ROW));
+    let mut app = App::new(&relay, EAR2).await;
+    app.line(PLAIN, "en", "").await;
+    app.pass(300).await;
+    assert_eq!(relay.stage.who(), ["mai-2.5"]);
+    server_says(&relay, rows(&["mai-2.5", "scribe-v3"]));
+    app.pass(2_500).await;
+    assert_eq!(relay.stage.who(), ["scribe-v3"]);
+    assert_eq!(app.told, []);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_judge_that_goes_off_while_a_fact_is_listened_to_is_not_asked() {
+    let fifteen = "I can pay fifteen percent first.";
+    for (goes_off, judged, last) in [(false, 1, "clear"), (true, 0, "ask")] {
+        let relay = relay();
+        let everybody = [&ROW[..], &JUDGES[..]].concat();
+        relay
+            .stage
+            .does("mai-2.5", says(600, "I can pay fifty percent first."));
+        relay.stage.does("gpt-transcribe", says(700, fifteen));
+        relay.stage.judge_says(300, Says::Reading("fifteen"));
+        server_says(&relay, rows(&everybody));
+        let mut app = App::new(&relay, AGAIN).await;
+        app.line(fifteen, "en", "").await;
+        app.pass(1_000).await;
+        assert_eq!(relay.stage.judged(), [], "it comes last");
+        if goes_off {
+            server_says(&relay, rows(&ROW));
+        }
+        app.pass(9_000).await;
+        assert_eq!(relay.stage.judged().len(), judged, "{goes_off}");
+        assert_eq!(app.states().last().expect("a state").1, last);
+        assert_eq!(app.told, []);
+    }
+}
+
+// ---- The room ----
+
+#[tokio::test(start_paused = true)]
+async fn after_too_many_for_our_own_transcripts_no_clip_goes_there_until_the_wait_is_over() {
+    let relay = relay();
+    for id in ROW {
+        relay.stage.does(id, says(300, PLAIN));
+    }
+    let mut busy = rows(&ROW);
+    busy["companies"]["azure_mai"]["wait_seconds"] = json!(60);
+    server_says(&relay, busy);
+    let mut app = App::new(&relay, EAR2).await;
+    app.line(PLAIN, "en", "").await;
+    app.pass(3_000).await;
+    assert_eq!(relay.stage.who(), ["gpt-transcribe"], "another company");
+    app.pass(60_000).await;
+    app.line(PLAIN, "en", "").await;
+    app.pass(3_000).await;
+    assert_eq!(relay.stage.who(), ["mai-2.5"]);
+    assert_eq!(app.told, []);
+}
+
+/// A company that takes eight questions at a time from one account, whoever sends them, and says "too many" to the ninth.
+#[derive(Debug)]
+struct Company {
+    info: &'static Info,
+    open: AtomicUsize,
+    refused: AtomicUsize,
+}
+
+impl Company {
+    async fn takes(&self) -> Result<(), EngineError> {
+        if self.open.fetch_add(1, Ordering::SeqCst) >= 8 {
+            self.open.fetch_sub(1, Ordering::SeqCst);
+            self.refused.fetch_add(1, Ordering::SeqCst);
+            return Err(EngineError::RateLimited { retry_after: None });
+        }
+        sleep(Duration::from_secs(2)).await;
+        self.open.fetch_sub(1, Ordering::SeqCst);
+        Ok(())
+    }
+}
+
+#[derive(Debug)]
+struct Door(Arc<Company>);
+
+impl ClipEngine for Door {
+    fn info(&self) -> &'static Info {
+        self.0.info
+    }
+
+    fn hear<'a>(
+        &'a self,
+        clip: &'a Clip,
+        _: &'a Ask<'a>,
+    ) -> Pending<'a, Result<Heard, EngineError>> {
+        Box::pin(async move {
+            self.0.takes().await?;
+            Ok(Heard {
+                engine: self.0.info.id,
+                model: self.0.info.models[0],
+                text: PLAIN.to_owned(),
+                words: Vec::new(),
+                confidence: None,
+                ms: 2_000,
+                billed_ms: clip.ms(),
+                cost_micro_usd: self.0.info.price.sound_cost(clip.ms(), 0),
+                terms_dropped: 0,
+            })
+        })
+    }
+
+    fn set_enabled(&self, _: bool) {}
+
+    fn copies_gone(&self, _: Duration) -> Pending<'_, bool> {
+        Box::pin(async { true })
+    }
+
+    fn copies_left(&self) -> u64 {
+        0
+    }
+
+    fn give_way(&self, _: Duration) {}
+}
+
+/// The engines of relay.toml, all at this one company's door, with a key for each.
+fn engines_at(company: &Arc<Company>) -> Engines {
+    let config = RelayConfig::built_in();
+    let company = Arc::clone(company);
+    let engines = Engines::made_by(
+        config.ears.clone(),
+        config.again.clone(),
+        Box::new(move |_, _, _| Ok(Arc::new(Door(Arc::clone(&company))))),
+        Box::new(|_, _, _| Err(SetupError::IsEngine)),
+    );
+    let keys = json!({"keys": {"elevenlabs": {"key": "a"}, "azure_mai": {"key": "a"}}});
+    engines.take(serde_json::from_value(keys).expect("keys"));
+    engines
+}
+
+fn company(id: &str) -> Arc<Company> {
+    Arc::new(Company {
+        info: registry::info(id).expect("an engine"),
+        open: AtomicUsize::new(0),
+        refused: AtomicUsize::new(0),
+    })
+}
+
+#[tokio::test(start_paused = true)]
+async fn however_many_clips_there_are_a_transcript_of_a_customer_finds_its_place() {
+    let company = company("scribe-v3");
+    let engines = engines_at(&company);
+    let mut rows = rows(&["scribe-v3"]);
+    // Less than half of eight, as the server says it.
+    rows["companies"]["elevenlabs"]["at_once"] = json!(3);
+    engines.take_rows(serde_json::from_value(rows).expect("rows"));
+    let engine = engines.row().for_again("en", false).remove(0);
+    let (clip, ask) = (Clip::new(vec![1_i16; 40_000]), Ask::new("en", &[]));
+    let money = Money::of(50);
+    for _ in 0..5 {
+        let clips = join_all((0..40).map(|_| money.hear(&*engine, &clip, &ask)));
+        let transcripts = join_all((0..5).map(|_| company.takes()));
+        let (told, transcripts) = tokio::join!(clips, transcripts);
+        assert!(transcripts.iter().all(Result::is_ok), "all five");
+        let sent = told.iter().filter(|told| told.sent).count();
+        assert_eq!(sent, 3, "the others are dropped");
+    }
+    assert_eq!(company.refused.load(Ordering::SeqCst), 0);
+    let price = company.info.price.sound_cost(clip.ms(), 0);
+    assert_eq!(money.used(), 15 * price, "what never left costs nothing");
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_engine_that_is_not_fully_set_up_has_no_place_in_the_row() {
+    let company = company("mai-2.5");
+    let engines = engines_at(&company);
+    assert!(
+        !engines.row().is_empty(),
+        "relay.toml alone, without a server"
+    );
+    let there = |rows: Value| {
+        engines.take_rows(serde_json::from_value(rows).expect("rows"));
+        !engines.row().is_empty()
+    };
+    let whole = rows(&["mai-2.5"]);
+    assert!(there(whole.clone()));
+    for part in ["enabled", "model", "timeout_ms", "relays"] {
+        let mut rows = whole.clone();
+        let row = rows["engines"]["mai-2.5"].as_object_mut().expect("a row");
+        row.remove(part);
+        assert!(!there(rows), "without {part}");
+        assert!(there(whole.clone()));
+    }
+    let mut off = whole.clone();
+    off["engines"]["mai-2.5"]["enabled"] = json!(false);
+    assert!(!there(off));
+    assert!(there(whole.clone()));
+    let mut unknown = whole.clone();
+    let row = unknown["engines"]["mai-2.5"].take();
+    unknown["engines"] = json!({"an-engine-of-tomorrow": row});
+    assert!(!there(unknown), "this relay does not know it");
+    assert!(there(whole.clone()));
+    let mut no_room = whole;
+    let companies = no_room["companies"].as_object_mut().expect("companies");
+    companies.remove("azure_mai");
+    assert!(!there(no_room), "nobody knows what it may take there");
+}
+
+// ---- The server ----
+
+#[tokio::test]
+async fn only_the_server_opens_an_engine_and_one_that_is_silent_for_long_opens_none() {
+    use hearing::Says::{Answer, Fault};
+    let relay = relay();
+    let open = || relay.ears.anybody();
+    let server = Server::at(Method::GET, ENGINE_ROWS_PATH);
+    server.says(Answer(rows(&ROW)));
+    relay.calls.fetch_engine_rows(server.start().await);
+    assert!(!open(), "it has not answered yet");
+    server.is_asked(1).await;
+    sleep(Duration::from_millis(300)).await;
+    assert!(open());
+
+    server.says(Answer(rows(&[])));
+    server.after(SECOND * 15).await;
+    assert!(!open(), "switched off, 15 seconds later");
+    server.says(Answer(rows(&ROW)));
+    server.after(SECOND * 15).await;
+    assert!(open());
+
+    // What is no answer changes nothing, until it has been so for as long as a ticket lasts.
+    server.says(Answer(json!({"engines": []})));
+    server.after(SECOND * 15).await;
+    server.says(Fault);
+    server.after(SECOND * 60 * 13).await;
+    assert!(open());
+    server.after(SECOND * 60 * 2).await;
+    assert!(!open());
+    server.says(Answer(rows(&ROW)));
+    server.after(SECOND * 15).await;
+    assert!(open(), "it is back");
+}

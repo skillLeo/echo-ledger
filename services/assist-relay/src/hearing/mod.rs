@@ -37,6 +37,7 @@ pub mod money;
 mod must_stop;
 pub mod pause;
 pub mod ring;
+pub mod room;
 pub mod row;
 pub mod ticket;
 mod wire;

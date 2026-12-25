@@ -103,6 +103,8 @@ enum Why {
     RelayFull,
     /// What the ticket gave is spent ([`super::money`]).
     NoMoney,
+    /// Every engine was switched off ([`super::room`]).
+    NoEngine,
 }
 
 impl Why {
@@ -112,6 +114,7 @@ impl Why {
             Why::CallFull => "call_full",
             Why::RelayFull => "relay_full",
             Why::NoMoney => "no_money",
+            Why::NoEngine => "no_engine",
         }
     }
 }
@@ -250,6 +253,8 @@ pub(super) struct Call {
     again: Again,
     /// The app knows that there is no money left for that.
     told_no_money: bool,
+    /// There was an engine for this call.
+    had_engine: bool,
     sides: [Bucket; 2],
     cutting: Bucket,
     reading: Bucket,
@@ -279,6 +284,7 @@ impl Call {
         Call {
             again: Again::new(place.tries.clone(), &config.again),
             told_no_money: false,
+            had_engine: place.calls.ears.anybody(),
             sound: CallSound::new(&held, place.calls.cutter),
             sides: [side(), side()],
             cutting: Bucket::new(CUT_MS_PER_SECOND, CUT_MS_AT_ONCE, now),
@@ -1202,7 +1208,20 @@ impl Call {
         if known || !self.claims.allows_sound() || !self.place.money.is_used_up() {
             return;
         }
-        let why = Why::NoMoney;
+        self.pause_for_long(Why::NoMoney, now).await;
+    }
+
+    /// The last engine was switched off in the middle of the call: the checks pause until one is back. The app hears it once. A
+    /// call that never had one hears it for each line (`no_ear`), and so does one with an engine for other languages only.
+    async fn look_at_the_engines(&mut self, now: Instant) {
+        if self.place.calls.ears.anybody() {
+            self.had_engine = true;
+        } else if self.had_engine && self.claims.allows_sound() && self.paused.is_none() {
+            self.pause_for_long(Why::NoEngine, now).await;
+        }
+    }
+
+    async fn pause_for_long(&mut self, why: Why, now: Instant) {
         self.paused = Some((why, now));
         self.counts.pauses += 1;
         tracing::info!(target: "assist_relay::telemetry", event = "call_paused", call = %self.place.id, reason = why.code());
@@ -1215,10 +1234,14 @@ impl Call {
         self.lines.age(now);
         self.pausing.age(now);
         self.look_at_the_money(now).await;
+        self.look_at_the_engines(now).await;
+        // Whatever it paused for, nothing else may stand in the way: the app hears that the checks are on when they are.
+        let ears = &self.place.calls.ears;
         if let Some((why, until)) = self.paused
             && until <= now
             && (why != Why::RelayFull || self.place.calls.held.has_room())
-            && (why != Why::NoMoney || !self.place.money.is_used_up())
+            && !(self.claims.allows_sound() && self.place.money.is_used_up())
+            && (!self.had_engine || ears.anybody())
         {
             self.paused = None;
             let resumed = Reply::Checks {

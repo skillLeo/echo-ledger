@@ -35,6 +35,7 @@ use super::keys::{EarsConfig, Engines, Given, Make, MakeJudge};
 use super::limits::{Hold, Meter};
 use super::lines::{Answer, Word};
 use super::money::Money;
+use super::room::Rows;
 use super::row::Question;
 use crate::internal::InternalApi;
 use crate::session::SessionDeps;
@@ -255,6 +256,14 @@ pub trait Ears: Send + Sync + std::fmt::Debug {
 
     /// The companies' keys as the server has them now ([`Calls::fetch_engine_keys`]).
     fn take_keys(&self, _: Given) {}
+
+    /// The engines the server opens, and their room ([`Calls::fetch_engine_rows`]).
+    fn take_rows(&self, _: Rows) {}
+
+    /// Whether there is any engine now, for whatever language.
+    fn anybody(&self) -> bool {
+        true
+    }
 }
 
 /// The engines of this relay.
@@ -344,6 +353,14 @@ impl Ears for SecondEars {
 
     fn take_keys(&self, given: Given) {
         self.engines.take(given);
+    }
+
+    fn take_rows(&self, rows: Rows) {
+        self.engines.take_rows(rows);
+    }
+
+    fn anybody(&self) -> bool {
+        !self.engines.row().is_empty()
     }
 }
 
