@@ -147,11 +147,10 @@ object LibraryModel {
         item: LibraryItem,
         icons: Map<String, String>,
         draw: (String) -> androidx.compose.ui.graphics.vector.ImageVector?
-    ): Map<String, androidx.compose.ui.graphics.vector.ImageVector> =
-        item.labels.mapNotNull { l ->
-            val name = icons[l.trim().lowercase(java.util.Locale.ROOT)]
-            name?.let(draw)?.let { l to it }
-        }.toMap()
+    ): Map<String, androidx.compose.ui.graphics.vector.ImageVector> = item.labels.mapNotNull { l ->
+        val name = icons[l.trim().lowercase(java.util.Locale.ROOT)]
+        name?.let(draw)?.let { l to it }
+    }.toMap()
 
     /** A label's stored colour on [item] (its `label_colors`, the label matched ignoring capitals); null without one. */
     fun labelColour(item: LibraryItem, label: String): String? =
