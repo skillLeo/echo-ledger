@@ -26,6 +26,7 @@ use App\Filament\Widgets\OnboardingChecklistWidget;
 use App\Livewire\Shell\Sidebar;
 use App\Models\CaptureSession;
 use App\Models\LabelList;
+use App\Models\RequestSubmission;
 use App\Models\SentItem;
 use App\Models\Workspace;
 use App\Services\Accounts\SettingsRegistry;
@@ -35,6 +36,7 @@ use App\Services\Library\LibraryFilters;
 use App\Services\Library\SavedViews;
 use App\Services\OnboardingChecklist;
 use App\Services\SettingsRepository;
+use App\Services\Sharing\RequestLinks;
 use App\Services\Workspaces\CurrentWorkspace;
 use App\Services\Workspaces\Workspaces;
 use Filament\Facades\Filament;
@@ -151,6 +153,28 @@ function navPanelLinks(string $html, string $place): array
 
     return $links;
 }
+
+describe('Submissions in the Library', function () {
+    it('is a place of the Library\'s panel after Shared, with its count, and the open one on its page', function () {
+        ['link' => $link] = app(RequestLinks::class)->create((int) $this->owner->current_workspace_id, $this->owner->id, null, 'Papers', null, 20, 100);
+        RequestSubmission::acrossPeople()->create(['request_link_id' => $link->id, 'workspace_id' => $link->workspace_id, 'user_id' => $this->owner->id, 'message_html' => '<p>Hi</p>', 'message_text' => 'Hi', 'message_chars' => 2]);
+        $url = 'https://echoledger.test/app/submissions';
+        // Off for the person: no link, and no page.
+        expect(navPanelLinks(($this->page)('/app/sessions'), 'library'))->not->toHaveKey($url);
+        $this->get('/app/submissions')->assertForbidden();
+
+        app(InterfaceFlags::class)->set(InterfaceFlags::REQUEST_MESSAGES, false, 0, [], [$this->owner->id]);
+        $links = navPanelLinks(($this->page)('/app/sessions'), 'library');
+        $places = array_values($links);
+        expect($links[$url])->toBe('Submissions 1')
+            ->and(array_search('Submissions 1', $places, true))->toBe(array_search('Shared', $places, true) + 1);
+
+        $html = ($this->page)('/app/submissions');
+        expect(navRailOf($html))->toMatch('~class="v2-rail-item is-on"\s+aria-current="page"[^>]*data-module="library"~')
+            ->and($html)->toMatch('~<section class="v2-panel" data-panel="library" aria-label="[^"]+"\s+x-bind:hidden~')
+            ->and(array_keys(array_filter(navPanelActive($html, 'library'))))->toBe([$url]);
+    });
+});
 
 describe('the rail', function () {
     it('opens each place\'s page with that place chosen and its panel shown, the others\' panels waiting for the flyout', function () {

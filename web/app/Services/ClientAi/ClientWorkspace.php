@@ -26,6 +26,7 @@ use App\Models\Workspace;
 use App\Services\CredentialVault;
 use App\Services\Documents\DocumentText;
 use App\Services\SettingsRepository;
+use App\Services\Sharing\RequestSubmissionChanges;
 use App\Services\Storage\RecordingFiles;
 use App\Services\Storage\StorageAccount;
 use App\Services\TranscriptEditor;
@@ -770,10 +771,17 @@ final class ClientWorkspace
         }
     }
 
-    /** Deletes a file and its encrypted original. A request message's text file is then never filed again. */
+    /**
+     * Deletes a file from its project, with its encrypted original. What a request message brought stays with that
+     * message: a screenshot or document goes back to it, and of its words only this copy goes, never filed again by
+     * itself (the change of the submission tells a run again so).
+     */
     public function deleteFile(ClientFile $file): void
     {
-        RequestSubmission::acrossPeople()->where('message_file_id', $file->id)->update(['message_removed_at' => now()]);
+        if (app(RequestSubmissionChanges::class)->backToMessage($file)) {
+            return;
+        }
+        RequestSubmission::acrossPeople()->where('message_file_id', $file->id)->update(['message_file_id' => null]);
         if ($file->path !== null) {
             Storage::disk('recordings')->delete($file->path);
         }

@@ -143,6 +143,26 @@ it('gives a part moved back to the submission a copy under a key of its own, whi
     @unlink($plain);
 });
 
+it('moves the rest when a file\'s stored original is gone or cannot be read', function (string $harm) {
+    $submission = ownerSend($this);
+    $scope = ClientFile::query()->withoutGlobalScopes()->where('name', 'scope.txt')->sole();
+    $kept = (string) $scope->path;
+    $disk = app(RecordingFiles::class)->disk();
+    $harm === 'gone' ? $disk->delete($kept) : $disk->put($kept, substr((string) $disk->get($kept), 0, -4));
+
+    // To a project: the file goes along as it is, and what is stored of it is neither copied nor erased.
+    $moved = moveSubmission($this, $submission, $this->other->id)->assertOk()->json('data');
+    expect(partPlaces($moved))->toBe(allIn($this->other->id))
+        ->and($scope->fresh())->client_id->toBe($this->other->id)->path->toBe($kept)
+        ->and($disk->exists($kept))->toBe($harm === 'broken')
+        ->and($disk->allFiles('client-files/'.$this->other->id))->toHaveCount(2);
+
+    // Back to the submission alone: there is nothing of it to give back, so it stays in its project.
+    $none = moveSubmission($this, $submission, null)->assertOk()->json('data');
+    expect(partPlaces($none))->toBe([...allIn(null), 'file' => $this->other->id])
+        ->and($scope->fresh())->client_id->toBe($this->other->id)->path->toBe($kept);
+})->with(['gone', 'broken']);
+
 it('refuses a project not the maker\'s, an archived one, a part not in the submission and one in Trash, moving nothing', function () {
     $submission = ownerSend($this);
     $document = RequestUpload::query()->where('request_submission_id', $submission->id)->where('name', 'scope.txt')->sole();

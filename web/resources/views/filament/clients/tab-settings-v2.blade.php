@@ -85,7 +85,7 @@
                 <button type="button" class="v2-ps-btn" wire:click="mountAction('archiveProject')" data-settings-archive>{{ $archived ? __('Unarchive') : __('Archive') }}</button>
             </div>
             <div class="v2-ps-row">
-                <span class="v2-po-muted">{{ __('Its files, brief, notes, memory and filing rules are deleted with it.') }}</span>
+                <span class="v2-po-muted">{{ __('Its files, brief, notes, memory and filing rules are deleted with it.').\App\Filament\Support\SharingActions::sentStays($client) }}</span>
                 <button type="button" class="v2-ps-btn v2-ps-btn--danger" wire:click="mountAction('deleteProject')" data-settings-delete>{{ __('Delete project…') }}</button>
             </div>
         </section>

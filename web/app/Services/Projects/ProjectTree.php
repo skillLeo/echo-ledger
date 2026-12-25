@@ -12,6 +12,7 @@ use App\Models\ClientFile;
 use App\Models\Scopes\WorkspaceScope;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Services\Sharing\RequestSubmissionChanges;
 use App\Services\Storage\RecordingFiles;
 use App\Services\Workspaces\Workspaces;
 use Closure;
@@ -357,6 +358,11 @@ final class ProjectTree
     {
         if ($actor !== null && ! $this->canDelete($actor, $project)) {
             throw new ApiError(403, 'not_allowed', 'Only the person who made a project can delete it.');
+        }
+        if ($actor !== null) {
+            // What came with a request message goes back to it first (an account or workspace that ends keeps nothing).
+            ClientFile::query()->withoutGlobalScopes()->where('client_id', $project->id)->whereNotNull('request_submission_id')->get()
+                ->each(fn (ClientFile $file) => app(RequestSubmissionChanges::class)->backToMessage($file));
         }
         $paths = [];
 
