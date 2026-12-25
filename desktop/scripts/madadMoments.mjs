@@ -120,6 +120,8 @@ async function button(page, name, moment, say, side) {
   const picture = `${name}-button.png`;
   await page.screenshot({ path: join(out, picture) });
   await page.mouse.move(2, 2);
+  // The same line may have been asked a moment ago (the call goes by faster here): then it waits, as a person would have to.
+  await line.locator(".mdg-again:not([aria-busy])").waitFor({ state: "attached", timeout: 10_000 });
   await line.locator(".mdg-again").focus();
   const marked = await line.locator(".mdg-again").evaluate((el) => { const own = getComputedStyle(el); return own.opacity === "1" && own.outlineStyle !== "none"; });
   const wrong = [...seen, ...(marked ? [] : ["the keyboard is on it and nothing shows it"]), ...moved(before, await page.evaluate(places))];

@@ -2,6 +2,7 @@
 // keyboard. It sends a wish and nothing else. Without <AgainProvider> (the web page, which only reads) there is none.
 import { createContext, useContext, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { PaintedLine, Row } from "../CaptionLine";
+import { langProps } from "../bidi";
 import { Drawn } from "../frame/icons";
 import { menuProps } from "../frame/menuText";
 import { useCallState } from "../store/hooks";
@@ -9,7 +10,7 @@ import type { Fact, TextRange } from "../store/events";
 import type { StoredLine } from "../store/lineStore";
 import { word } from "../words";
 import { placeAt } from "./pressed";
-import { canAskAgain, isListening, STILL_HEARD_MS, wordsOf } from "./rule";
+import { canAskAgain, isListening, STILL_HEARD_MS, standsBeside, wordsOf } from "./rule";
 import "./again.css";
 
 export interface Again {
@@ -128,7 +129,9 @@ function Ask({ again, line, painted }: AskAgainProps & { again: Again }) {
   };
   const { uiLang } = painted;
   return (
-    <span className="mdg-place" {...menuProps(uiLang)}>
+    <span className="mdg-place" data-beside={standsBeside(painted.note) || undefined} {...menuProps(uiLang)}>
+      {/* As wide as the note, in its letters: the button begins where the note ends. */}
+      {standsBeside(painted.note) && <span className="mdg-note-room" {...langProps(uiLang)} data-words={word("line.notHeard", uiLang)} />}
       <button ref={button} type="button" className="mdg-again" aria-busy={asked || undefined} aria-label={word("again.askFor", uiLang, { words: record.shown.text })} onKeyDown={onKeyDown} onClick={() => ask()}>
         <Drawn d={EAR} name="listen-again" className="mdg-icon" />
         <span>{word("again.ask", uiLang)}</span>

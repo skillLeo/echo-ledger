@@ -22,7 +22,11 @@ describe("when a line can be heard again", () => {
   });
 
   it("cannot while a note stands in its place", () => {
-    for (const kind of ["listening", "clear", "notHeard", "notChecked", "translation"] as const) expect(canAskAgain({ record: line() }, { kind }, live, NOW), kind).toBe(false);
+    for (const kind of ["listening", "clear", "notChecked", "translation"] as const) expect(canAskAgain({ record: line() }, { kind }, live, NOW), kind).toBe(false);
+  });
+
+  it("can beside \"Not heard clearly\", which comes when one points at the line", () => {
+    expect(canAskAgain({ record: line({ facts: [fact("unsure")] }) }, { kind: "notHeard" }, live, NOW)).toBe(true);
   });
 
   it("cannot while the line is being listened to, also on an older line, which has no note", () => {

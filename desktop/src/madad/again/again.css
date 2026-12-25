@@ -6,6 +6,14 @@
 .mdw-line--me.mdw-line--old > .mdg-place { --mdg-high: var(--el-call-caption-gap-me); }
 /* In the window's language under captions that run the other way: under their beginning, as the note. */
 .mdw-line[data-big-dir="rtl"] .mdg-place[dir="ltr"], .mdw-line[data-big-dir="ltr"] .mdg-place[dir="rtl"] { justify-content: flex-end; }
+/* Beside "Not heard clearly". The room begins right under the line, so the way from the words to the button is still the line:
+   otherwise the note would go on the way, and the button with it. */
+.mdg-place[data-beside] { inset-block-start: 100%; padding-block-start: var(--el-space-4); pointer-events: auto; container-type: inline-size; }
+.mdg-note-room { flex: none; margin-inline-end: var(--el-space-16); font-size: var(--el-call-caption-note); font-weight: 500; line-height: 1; white-space: nowrap; visibility: hidden; }
+.mdg-note-room::before { content: attr(data-words); }
+.mdw-line[data-big-dir="rtl"] .mdg-place[data-beside][dir="ltr"] .mdg-note-room, .mdw-line[data-big-dir="ltr"] .mdg-place[data-beside][dir="rtl"] .mdg-note-room { order: 1; margin-inline: var(--el-space-16) 0; }
+/* In a narrow list the sign alone: the note has said the rest, and a screen reader hears the whole name. */
+@container (max-width: 300px) { .mdg-place[data-beside] .mdg-again > span { display: none; } }
 .mdg-again { display: inline-flex; align-items: center; gap: 6px; block-size: var(--mdg-high); margin-inline: calc(-1 * var(--el-space-8)); padding: 0 var(--el-space-8); border: 0; border-radius: var(--el-radius-sm); background: none; color: var(--el-role-text-secondary); font: inherit; font-size: var(--el-call-caption-note); font-weight: 500; line-height: 1; white-space: nowrap; cursor: pointer; opacity: 0; pointer-events: auto; }
 .mdw-line:hover > .mdg-place > .mdg-again, .mdg-again:focus-visible, .mdg-again[aria-busy] { opacity: 1; }
 .mdg-again:hover { background: var(--el-role-accent-soft); color: var(--el-role-accent-text); }
