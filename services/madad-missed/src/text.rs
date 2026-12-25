@@ -50,11 +50,12 @@ impl<'a> Text<'a> {
         (span.0 < span.1).then_some(span)
     }
 
-    /// From here on "…" stands for it, with all of every word it touches.
+    /// From here on "…" stands for it, with all of every word it touches: also what stands beside it without a gap, as the
+    /// splitter makes two words of "B12".
     pub fn hide(&mut self, span: Span) {
-        let words = self.words.iter().filter(|word| overlap((word.start, word.end), span));
-        let whole = words.fold(span, |all, word| (all.0.min(word.start), all.1.max(word.end)));
-        self.hidden.push(whole);
+        let widen = |all: Span, word: &Token| if word.start <= all.1 && all.0 <= word.end { (all.0.min(word.start), all.1.max(word.end)) } else { all };
+        let to_the_end = self.words.iter().fold(span, widen);
+        self.hidden.push(self.words.iter().rev().fold(to_the_end, widen));
         self.hidden.sort_unstable();
     }
 
