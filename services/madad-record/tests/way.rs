@@ -244,6 +244,30 @@ fn what_the_relay_says_reaches_the_record_as_it_reads_it() {
     assert_eq!((counts.results, counts.unheard, counts.unread), (2, 8, 7), "{counts:?}");
 }
 
+/// They name their lines themselves, so the message has none.
+#[test]
+fn cards_and_the_agreement_reach_the_record_as_the_checks_wrote_them() {
+    let mut way = rig();
+    way.ready(READY);
+    way.told();
+    let result = |call: &str, of: &str, data: &Value| json!({"type": "result", "call": call, "of": of, "data": data}).to_string();
+    let made_from = json!([{"line_id": "them-2", "text": "It is 15."}]);
+    let all = [
+        ("card", json!({"made_from": made_from, "item": {"id": "card-1", "check": 1}})),
+        ("card_gone", json!({"id": "card-1", "reason": "answered"})),
+        ("agreed", json!({"made_from": made_from, "item": {"state": "open", "items": []}, "keeps": ["a-1"]})),
+    ];
+    for (of, data) in &all {
+        way.heard(&result("c_1", of, data));
+        assert_eq!(way.told(), [json!({"in": of, "data": data})]);
+        way.heard(&result("c_2", of, data));
+        way.heard(&result("c_1", of, &json!("no object")));
+        assert_eq!(way.told(), [] as [Value; 0], "{of}");
+    }
+    let counts = way.counts();
+    assert_eq!((counts.results, counts.unheard, counts.unread), (3, 0, 6), "{counts:?}");
+}
+
 #[test]
 fn a_slow_relay_loses_the_moving_words_first_and_never_the_state() {
     let mut way = rig();
@@ -549,6 +573,8 @@ struct Joined {
     keeper: Keeper,
     at: u64,
     states: Vec<Value>,
+    /// The kinds of the messages about cards.
+    checks: Vec<&'static str>,
     jobs: usize,
 }
 
@@ -557,7 +583,7 @@ impl Joined {
         let state = json!({"contract": "1.3.0", "state": "live", "captions": "on", "checks": "on", "wall": "2026-12-22T11:00:00+03:00", "level": "needed",
             "sides": {"me": {"lang": "ur"}, "them": {"lang": "en"}}});
         let (keeper, first) = Keeper::new("c_1", Now { steady_ms: 0, rec_ms: 0 }, serde_json::from_value(state).unwrap(), Settings { hear_all_of_me: true });
-        let mut joined = Self { way: Way::new("c_1".into(), 0), keeper, at: 0, states: Vec::new(), jobs: 0 };
+        let mut joined = Self { way: Way::new("c_1".into(), 0), keeper, at: 0, states: Vec::new(), checks: Vec::new(), jobs: 0 };
         joined.take(first);
         joined.ready(READY);
         joined
@@ -572,6 +598,7 @@ impl Joined {
             self.way.give(now, &out);
             match out {
                 Out::Send(message) if message.kind == "call.state" => self.states.push(serde_json::from_str::<Value>(&message.json).unwrap()["data"].take()),
+                Out::Send(message) if message.kind.starts_with("check.") => self.checks.push(message.kind),
                 Out::Send(_) => {}
                 Out::Do(_) => self.jobs += 1,
             }
@@ -611,6 +638,22 @@ impl Joined {
         let state = self.states.last().unwrap();
         (state["sentences"].as_str(), state["sentences_why"].as_str())
     }
+}
+
+#[test]
+fn a_card_of_the_relay_comes_into_the_window_and_leaves_it() {
+    let mut call = Joined::new();
+    let text = "We can pay 4,500 on Friday.";
+    call.put(json!({"in": "end", "data": {"side": "them", "ear_line": 1, "start_ms": 100, "end_ms": 900, "text": text, "lang": "en"}}));
+    let settled = json!({"shown": {"text": text, "from": "ear1"}, "ears": 2, "facts": []});
+    call.relay(&json!({"type": "result", "call": "c_1", "line_id": "them-1", "text": text, "of": "ear2", "data": settled}).to_string());
+    let item = json!({"id": "card-1", "check": 5, "level": "amber", "title_key": "check.promise", "why": {"line_id": "them-1"},
+        "proof": [{"kind": "user", "text": "x", "at": "2026-12-01"}]});
+    let card = json!({"made_from": [{"line_id": "them-1", "text": text}], "item": item});
+    call.relay(&json!({"type": "result", "call": "c_1", "of": "card", "data": card}).to_string());
+    assert_eq!(call.checks, ["check.card"]);
+    call.relay(&json!({"type": "result", "call": "c_1", "of": "card_gone", "data": {"id": "card-1", "reason": "answered"}}).to_string());
+    assert_eq!(call.checks, ["check.card", "check.gone"]);
 }
 
 #[test]
