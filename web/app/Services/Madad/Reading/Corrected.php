@@ -8,19 +8,22 @@ use App\Services\Madad\Facts\Claim;
 use App\Services\Madad\Facts\Line;
 use App\Services\Madad\Facts\QuoteGate;
 use App\Services\Madad\Facts\Span;
+use App\Services\Madad\Facts\ValueGate;
 use App\Services\Madad\Facts\Words;
 use App\Services\Madad\KeyFacts\Fact;
 use App\Services\Madad\KeyFacts\Text;
+use App\Services\Madad\KeyFacts\Token;
 use App\Services\Madad\ProjectFacts;
 use Closure;
 
 /**
  * What a fact still says after somebody corrected words of its call, without asking a model. It only points, as a model does:
- * at the same sentence of the same line, and at the thing that is named there now. The gates decide the rest.
+ * at the same sentence of the same line, and at the thing its value is said for there now. The gates decide the rest.
  *
- * A sentence that stands as it did proves what it proved. In a corrected one another number is taken for the same thing only
- * when nothing else in the sentence changed, or when it names this one thing and holds this one number. A price is never
- * given to a thing on a guess: it stands without one, as when a call is read, or is gone until its words come back.
+ * Which thing that is, is told as when a call is read (Talk, WhatFor), so two names that were put right change places here too.
+ * Another number is taken for the same thing only when nothing else in the sentence changed, or when the sentence says this one
+ * number of it. A price is never given to a thing on a guess: it stands without one, as when a call is read, or is gone until
+ * its words come back.
  *
  * @phpstan-import-type FactRow from ProjectFacts
  */
@@ -32,8 +35,13 @@ final readonly class Corrected
     /** "Sara said the website is ready" is not about Sara. */
     private const ASIDE = ['person', 'place'];
 
+    private Names $names;
+
     /** @param  array<string, NamedTopic>  $topics  those of the project, by id */
-    public function __construct(private array $topics) {}
+    public function __construct(private array $topics)
+    {
+        $this->names = new Names($topics);
+    }
 
     /**
      * @param  FactRow  $fact
@@ -46,26 +54,42 @@ final readonly class Corrected
             return null;
         }
         $claim = fn (Span $quote, ?string $topic): Claim => new Claim($line->ref, $quote->text(), $fact['kind'], $fact['status'] === 'said' ? 'said' : 'offered', topic: $topic, topicWords: ($this->topics[$topic ?? ''] ?? null)?->all() ?? []);
+        $isAbout = fn (Span $quote, NamedTopic $topic): bool => $this->isAbout($quote, $fact['kind'], $topic);
+        $topic = $this->topics[$fact['topic_id'] ?? ''] ?? null;
         $old = QuoteGate::find($line, $fact['quote']);
-        $sentence = $old instanceof Span ? $old : self::at($line, (int) $fact['source']['quote_start']);
-        $pieces = self::pieces($sentence);
-        if ($old instanceof Span) {
+        $sentence = $old instanceof Span ? $old->sentence(PHP_INT_MAX) : self::at($line, (int) $fact['source']['quote_start']);
+        $named = $this->named($sentence);
+        if ($old instanceof Span && ($topic === null || $named === [] || Words::places($topic->all(), $old->text(), $line->lang()) !== [] || $isAbout($old, $topic))) {
+            $pieces = self::pieces($old);
+
             return $this->first($pieces, static fn (Span $quote): ?array => $gates($claim($quote, $fact['topic_id'])), count($pieces) === 1 ? null : $fact['value']);
         }
         $was = new Line(ref: '', text: $fact['quote'], language: $line->language ?? $line->lang());
-        $topic = $this->topic($fact['topic_id'], $was, $sentence);
-        $isKept = $topic === $fact['topic_id'];
-        $read = static fn (Span $quote): ?array => $gates($claim($quote, $topic));
-        if ($isKept && self::around($was, new Span($was, 0, mb_strlen($was->text, 'UTF-8'))) === self::around($line, $sentence)) {
+        $pieces = self::pieces($sentence);
+        if (self::around($was, new Span($was, 0, mb_strlen($was->text, 'UTF-8'))) === self::around($line, $sentence)) {
             // Only numbers were put right: the one that stands where the old one stood.
             $at = array_search($fact['value']['value'] ?? null, array_map(static fn (Fact $number): mixed => $number->value, self::numbers(new Span($was, 0, mb_strlen($was->text, 'UTF-8')))), false);
             $there = self::numbers($sentence);
 
-            return $this->first(count($there) < 2 || $at === false ? [$sentence] : array_values(array_filter($pieces, static fn (Span $quote): bool => $quote->holds($there[$at]->start, $there[$at]->end))), $read);
+            return $this->first(count($there) < 2 || $at === false ? [$sentence] : array_values(array_filter($pieces, static fn (Span $quote): bool => $quote->holds($there[$at]->start, $there[$at]->end))),
+                static fn (Span $quote): ?array => $gates($claim($quote, $fact['topic_id'])));
         }
-        $isOne = count(self::numbers($sentence)) < 2 && count($this->named($sentence)) < 2;
+        // It names no thing and never did, so it is about what it was about.
+        $isUnnamed = $named === [] && ($topic === null || Words::places($topic->all(), $was->text, $was->lang()) === []);
+        $isOne = count(self::numbers($sentence)) < 2 && ! array_any($named, static fn (Named $one): bool => ! $one->is($named[0]->topics[0]));
+        $own = $topic === null
+            ? static fn (Span $quote): ?array => $gates($claim($quote, null))
+            : static fn (Span $quote): ?array => $isUnnamed || $isAbout($quote, $topic) ? $gates($claim($quote, $topic->id)) : null;
+        $value = $fact['value'] ?? [];
 
-        return $this->first($pieces, $read, $isOne && ($topic !== null || $isKept) ? null : ($fact['value'] ?? []));
+        return $this->first($pieces, $own, $value)
+            ?? ($topic === null ? null : $this->first($pieces, function (Span $quote) use ($named, $topic, $isAbout, $gates, $claim): ?array {
+                $other = $this->other($named, $topic, static fn (NamedTopic $one): bool => $isAbout($quote, $one));
+
+                return $other === null ? null : $gates($claim($quote, $other->id));
+            }, $value))
+            ?? ($isOne || ($topic !== null && $named !== []) ? $this->only($pieces, $own) : null)
+            ?? $this->first($pieces, static fn (Span $quote): ?array => $gates($claim($quote, null)), $value);
     }
 
     /**
@@ -87,70 +111,99 @@ final readonly class Corrected
     }
 
     /**
-     * What the corrected sentence is about: the same thing while it names it, or while it names nothing and never did; else
-     * the one other thing it names, which must be a known topic of the same kind.
+     * What these quotes prove when all of them that prove something prove the same value.
+     *
+     * @param  list<Span>  $quotes
+     * @param  Closure(Span): (array<string, mixed>|null)  $read
+     * @return array<string, mixed>|null
      */
-    private function topic(?string $topicId, Line $was, Span $sentence): ?string
+    private function only(array $quotes, Closure $read): ?array
     {
-        $topic = $this->topics[$topicId ?? ''] ?? null;
-        if ($topic === null) {
-            return null;
-        }
-        $named = $this->named($sentence);
-        if (array_any($named, static fn (NamedTopic $one): bool => $one === $topic || $topic->hasAny($one->all()))) {
-            return $topicId;
-        }
-        if ($named === []) {
-            return Words::places($topic->all(), $was->text, $was->lang()) === [] ? $topicId : null;
-        }
-        $other = count($named) === 1 ? array_find($this->topics, static fn (NamedTopic $one): bool => $one->kind === $topic->kind && ($one === $named[0] || $one->hasAny($named[0]->all()))) : null;
+        $found = array_values(array_filter(array_map($read, $quotes)));
 
-        return $other?->id;
+        return array_any($found, static fn (array $one): bool => $one['value'] != $found[0]['value']) ? null : ($found[0] ?? null);
     }
 
     /**
-     * The things a sentence names, each once: a price and a day of the website are one thing. Of names that share a word the
-     * longer one is meant.
-     *
-     * @return list<NamedTopic>
+     * The words around the value say that it is for [$topic], or the sentence has no other value and names nothing else. What
+     * has no value (a promise, what is included) is about each thing its words name.
      */
-    private function named(Span $sentence): array
+    private function isAbout(Span $quote, string $kind, NamedTopic $topic): bool
     {
-        $places = [];
-        foreach ($this->topics as $topic) {
-            foreach (in_array($topic->kind, self::ASIDE, true) ? [] : Words::places($topic->all(), $sentence->line->text, $sentence->line->lang()) as [$from, $to]) {
-                if ($sentence->holds($from, $to)) {
-                    $places[] = [$from, $to, $topic];
+        $sentence = $quote->sentence(PHP_INT_MAX);
+        $named = $this->named($sentence);
+        [$values, $others] = ValueGate::places($quote, $kind);
+        $says = array_map(static fn (array $value): ?bool => WhatFor::tells(new Span($quote->line, ...$value), $kind, $named, $others, $topic), $values);
+        if ($says === [] || in_array(false, $says, true) || in_array(true, $says, true)) {
+            return $says === [] ? array_any($named, static fn (Named $one): bool => $one->is($topic)) : ! in_array(false, $says, true);
+        }
+
+        return $named !== [] && array_all($named, static fn (Named $one): bool => $one->is($topic)) && ! array_any($others, static fn (array $other): bool => $sentence->holds(...$other));
+    }
+
+    /**
+     * The one other thing named here that something is about: a known topic of the same kind.
+     *
+     * @param  list<Named>  $named
+     * @param  Closure(NamedTopic): bool  $isAbout
+     */
+    private function other(array $named, NamedTopic $topic, Closure $isAbout): ?NamedTopic
+    {
+        $others = [];
+        foreach ($named as $name) {
+            foreach ($name->topics as $one) {
+                if ($one !== $topic && $one->kind === $topic->kind && ! in_array($one, $others, true) && $isAbout($one)) {
+                    $others[] = $one;
                 }
             }
         }
-        $named = [];
-        foreach ($places as [$from, $to, $topic]) {
-            $isPart = array_any($places, static fn (array $longer): bool => $longer[0] <= $from && $longer[1] >= $to && $to - $from < $longer[1] - $longer[0]);
-            if (! $isPart && ! array_any($named, static fn (NamedTopic $one): bool => $one->hasAny($topic->all()))) {
-                $named[] = $topic;
-            }
-        }
 
-        return $named;
+        return array_any($others, static fn (NamedTopic $one): bool => ! $one->hasAny($others[0]->all())) ? null : ($others[0] ?? null);
+    }
+
+    /**
+     * What a sentence names, without the people and places that are only mentioned.
+     *
+     * @return list<Named>
+     */
+    private function named(Span $sentence): array
+    {
+        return array_values(array_filter($this->names->in($sentence->line), static fn (Named $one): bool => ! $one->isOf(...self::ASIDE) && $sentence->holds($one->from, $one->to)));
     }
 
     /**
      * The sentence, and each number in it once with the words before it and once with those behind it: "the website is 5,000
-     * and the app 3,000", "5,000 for the website and 3,000 for the app".
+     * and the app 3,000", "5,000 for the website and 3,000 for the app". Never with the words of the number beside it.
      *
      * @return list<Span>
      */
     private static function pieces(Span $sentence): array
     {
+        $line = $sentence->line;
         $numbers = self::numbers($sentence);
+        $part = static fn (Fact $number): Span => (new Span($line, $number->start, $number->end))->clause();
         $pieces = [$sentence];
         foreach (count($numbers) < 2 ? [] : $numbers as $i => $number) {
-            $pieces[] = new Span($sentence->line, $i === 0 ? $sentence->from : $numbers[$i - 1]->end, $number->end);
-            $pieces[] = new Span($sentence->line, $number->start, $numbers[$i + 1]->start ?? $sentence->to);
+            $before = $numbers[$i - 1] ?? null;
+            $next = $numbers[$i + 1] ?? null;
+            $pieces[] = new Span($line, $before === null ? $sentence->from : self::begins($line, $before->end, $number->start, $part($before)->to) ?? $before->end, $number->end);
+            $pieces[] = new Span($line, $number->start, $next === null ? $sentence->to : self::begins($line, $number->end, $next->start, $part($next)->from) ?? $next->start);
         }
 
         return $pieces;
+    }
+
+    /**
+     * Where something new begins between two places: at "and", "but" and the like, at an Arabic "and" that is written on to a
+     * word, or at the comma [$comma].
+     */
+    private static function begins(Line $line, int $from, int $to, int $comma): ?int
+    {
+        $lang = $line->lang();
+        $and = $lang !== 'ar' ? [] : array_filter(Text::tokens($line->text, $lang), static fn (Token $token): bool => Words::startsWithAnd($token->text, $lang));
+        $at = array_filter([$comma, ...array_column(Words::spans('starts_new', $line->text, $lang), 0), ...array_map(static fn (Token $token): int => $token->start, $and)], static fn (int $one): bool => $one > $from && $one < $to);
+
+        return $at === [] ? null : min($at);
     }
 
     /** @return list<Fact> */

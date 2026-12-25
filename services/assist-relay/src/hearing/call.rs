@@ -780,10 +780,17 @@ impl Call {
 
     /// The lines that the checks look back at count in the memory of the relay, beside the sound. Above the limit of one call
     /// its oldest lines go. They go too when the relay is nearly full and the call has many, also while nobody speaks in it:
-    /// before any call loses its sound, or what is agreed in it.
+    /// before any call loses its sound, or what is agreed in it. What the answers keep of the lines counts as well then, up to
+    /// half: the checks always have their newest lines.
     fn count_lines(&mut self) {
-        let is_in_the_way = |kept| kept > FEW_LINES && !self.place.calls.held.has_room();
         let counted = self.lines_held.bytes();
+        let mut of_answers = 0;
+        if counted > FEW_LINES / 2 && !self.place.calls.held.has_room() {
+            self.answers.make_room();
+            of_answers = self.answers.kept_bytes().min(FEW_LINES / 2);
+        }
+        let is_in_the_way =
+            |kept| kept + of_answers > FEW_LINES && !self.place.calls.held.has_room();
         let now = self.checks.kept_now();
         if now.is_none() && !is_in_the_way(counted) {
             return;

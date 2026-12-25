@@ -3,7 +3,7 @@
 
 use serde_json::{Value, json};
 
-use madad_ear::protocol::{HeardLine, HeardWord, SonioxLines, SttEvent, ends_a_sentence, parse_assemblyai, parse_elevenlabs, soniox_error};
+use madad_ear::protocol::{HeardLine, HeardTranslation, HeardWord, SonioxLines, SttEvent, ends_a_sentence, parse_assemblyai, parse_elevenlabs, soniox_error};
 
 /// A reply of which nobody asks when it came.
 trait Take {
@@ -673,4 +673,100 @@ fn a_sentence_ends_at_its_mark_not_in_a_number_or_a_title() {
     for word in ["Mr.", "3.5", "No.", "first,", ""] {
         assert!(!ends_a_sentence(word), "{word}");
     }
+}
+
+// ---- people mix: words that were said in the reader's language already --------------------------------------------
+
+/// What Soniox itself sent for ten mixed sentences (made up, said by a computer voice, translated into English), and the
+/// line their reader should get.
+const MIXED: &str = include_str!("streams/soniox_mixed.jsonl");
+
+/// What stands in the translation of each line at each moment: its words, and how many of them are settled.
+fn grows(events: &[SttEvent]) -> Vec<(u64, Vec<String>, usize)> {
+    let told = |n: u64, translation: &HeardTranslation| (n, translation.words.iter().map(|word| word.text.clone()).collect(), translation.fixed);
+    let of = |event: &SttEvent| match event {
+        SttEvent::Line(line) => line.translation.as_ref().map(|translation| told(line.n, translation)),
+        SttEvent::Translated { line, translation } => Some(told(*line, translation)),
+        _ => None,
+    };
+    events.iter().filter_map(of).collect()
+}
+
+#[test]
+fn a_mixed_line_keeps_the_words_that_were_in_the_readers_language_already() {
+    let rows: Vec<Value> = MIXED.lines().map(|row| serde_json::from_str(row).unwrap()).collect();
+    assert_eq!(rows.len(), 10);
+    for row in &rows {
+        let mut lines = SonioxLines::new(true);
+        let mut events = Vec::new();
+        for told in row["replies"].as_array().unwrap() {
+            events.extend(lines.take_at(&reply(told[1].as_array().unwrap()), told[0].as_u64().unwrap()));
+        }
+        let wanted = row["line"].as_str().unwrap();
+        assert_eq!(translations(&events)[0], (1, wanted.to_string(), true), "{}", row["id"]);
+        // What is settled stays, letter for letter: the window paints it black.
+        let mut settled: Vec<String> = Vec::new();
+        for (_, words, fixed) in grows(&events).into_iter().filter(|(n, ..)| *n == 1) {
+            assert!(fixed >= settled.len() && words[..settled.len()] == settled, "{}: {settled:?} became {words:?}", row["id"]);
+            settled = words[..fixed].to_vec();
+        }
+        assert_eq!(settled.join(" "), wanted, "{}", row["id"]);
+    }
+}
+
+#[test]
+fn words_that_need_no_translation_stand_where_they_were_said() {
+    let none = |text: &str| token(text, 0, 100, "none");
+    let said = |text: &str| token(text, 100, 200, "original");
+    let rows = [
+        // (what came, one reply after the other, and the line of the reader)
+        (vec![vec![none("Shipment"), none(" today"), said(" آئے"), said(" گی۔")], vec![english("will arrive.")]], "Shipment today will arrive."),
+        (vec![vec![said("نرسل"), said(" الصور،")], vec![english("We send the photos,")], vec![none(" okay"), none("?")]], "We send the photos, okay?"),
+        // The engine says them once more in its next sentence.
+        (vec![vec![none("The"), none(" rest"), said(" ندفعه.")], vec![english("We'll pay"), english(" the rest.")]], "We'll pay the rest."),
+        // Not in the next one but in a later one: then they were said twice.
+        (vec![vec![none("Today"), said(" الصور"), said(" جاهزة.")], vec![english("The photos are ready.")], vec![said(" مو"), said(" اليوم.")], vec![english(" Not today.")]], "Today The photos are ready. Not today."),
+        // Only some of them: nothing may be lost.
+        (vec![vec![none("Rest"), none(" tomorrow"), said(" ندفعه.")], vec![english("We'll pay the rest.")]], "Rest tomorrow We'll pay the rest."),
+        // A mark alone belongs to the word before it.
+        (vec![vec![said("الساعة"), said(" خمس"), none(".")], vec![english("At five.")]], "At five."),
+        // All of it in the reader's language: no translation, as before.
+        (vec![vec![none("Okay"), none(","), none(" perfect.")]], ""),
+    ];
+    for (replies, wanted) in rows {
+        let mut lines = SonioxLines::new(true);
+        let mut events = Vec::new();
+        for (at, tokens) in (0..).zip(&replies) {
+            events.extend(lines.take_at(&reply(tokens), at * 100));
+        }
+        events.extend(lines.take_at(&reply(&[end()]), 1_000));
+        assert_eq!(translations(&events), [(1, wanted.to_string(), true)]);
+    }
+}
+
+#[test]
+fn the_next_line_s_own_words_are_never_in_the_late_translation_of_the_line_before() {
+    let mut lines = SonioxLines::new(true);
+    let mut events = lines.take_at(&reply(&[token("نرسل", 0, 300, "original"), token(" الصور.", 300, 600, "original"), end()]), 600);
+    events.extend(lines.take_at(&reply(&[token("Okay", 700, 900, "none"), token(" thanks.", 900, 1_100, "none")]), 1_100));
+    // Nothing of the words in the reader's language is told as a translation before one has come.
+    assert!(grows(&events).iter().all(|(_, words, _)| words.is_empty()));
+    events.extend(lines.take_at(&reply(&[english("We send the photos.")]), 1_200));
+    events.extend(lines.take_at(&reply(&[end()]), 1_300));
+    assert_eq!(translations(&events), [(1, "We send the photos.".into(), true), (2, String::new(), true)]);
+}
+
+#[test]
+fn a_mixed_line_is_whole_when_the_words_that_need_it_are_translated() {
+    // Two sentences were said, one of them in the reader's language: the line does not wait for a second translation.
+    let mut lines = SonioxLines::new(true);
+    let mut events = lines.take_at(&reply(&[token("Perfect.", 0, 300, "none"), token(" نرسل", 300, 500, "original"), token(" الصور.", 500, 700, "original"), end()]), 700);
+    assert_eq!(translations(&events), [(1, String::new(), false)], "it waits for its translation");
+    events.extend(lines.take_at(&reply(&[english("We send the photos.")]), 800));
+    assert_eq!(translations(&events), [(1, "Perfect. We send the photos.".into(), true)]);
+    // The own words alone, long as they are, are not the translation of the rest.
+    let mut lines = SonioxLines::new(true);
+    let long = "And we talked for a long time about the new website and the photos.";
+    let events = lines.take_at(&reply(&[token(long, 0, 3_000, "none"), token(" نرسلها.", 3_000, 3_500, "original"), english("We"), end()]), 3_500);
+    assert_eq!(translations(&events), [(1, format!("{long} We"), false)]);
 }

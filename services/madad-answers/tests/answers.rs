@@ -786,6 +786,42 @@ impl Now<'_> {
 const YOUR_PRICE: Asked = [("en", "What's your price for the website?"), ("ar", "كم عرضك للموقع؟"), ("ur", "ویب سائٹ کے لیے آپ کا ریٹ کیا ہے؟")];
 const MY_WORDS: Asked = [("en", "What did I say for the website?"), ("ar", "كم قلت لك أنا للموقع؟"), ("ur", "میں نے ویب سائٹ کے لیے کتنا کہا تھا؟")];
 
+/// "They gave us a price" is what they offered, and nothing that they paid or refused.
+#[test]
+fn the_price_they_gave_is_what_they_offered() {
+    let w = world();
+    let pack = Pack::read(w.pack.clone()).unwrap();
+    let of = |act: &str, code: &str, text: &str| {
+        let now = Now::new(&w).said(10, "them", "t-website", worth(4000), Some(act));
+        all_texts(&ask(Some(&pack), &call(&now.call), &w.today, code, By::Me, text, &asks())).join(" ")
+    };
+    let gave = [
+        ("en", "What price did they give for the website?"),
+        ("en", "Which price did they just give us for the website?"),
+        ("ar", "وش السعر اللي عطوه لنا للموقع؟"),
+        ("ar", "ما هو السعر الذي عرضوه للموقع؟"),
+        ("ur", "انہوں نے ویب سائٹ کے لیے کیا ریٹ دیا تھا؟"),
+        ("ur", "website ke liye unhon ne kitna rate diya?"),
+    ];
+    for (code, text) in gave {
+        assert!(of("offer", code, text).contains("4,000"), "{text} -> {}", of("offer", code, text));
+        for act in ["refuse", "statement", "asked"] {
+            assert!(!of(act, code, text).contains("4,000"), "{act}: {text}");
+        }
+    }
+    for (code, text) in [
+        ("en", "How much did they give for the website?"),
+        ("en", "What amount did they give for the website?"),
+        ("en", "What did they give for the website?"),
+        ("en", "What price did they give up for the website?"),
+        ("ar", "كم عطونا للموقع؟"),
+        ("ur", "انہوں نے ویب سائٹ کے لیے کتنا دیا تھا؟"),
+        ("ur", "انہوں نے ویب سائٹ کی کیا قیمت دی تھی؟"),
+    ] {
+        assert!(!of("offer", code, text).contains("4,000"), "{text} -> {}", of("offer", code, text));
+    }
+}
+
 /// We say 5,500, then both agree on 4,700: "your price" is not 5,500 any more.
 #[test]
 fn a_newer_deal_of_this_call_comes_before_an_older_offer() {

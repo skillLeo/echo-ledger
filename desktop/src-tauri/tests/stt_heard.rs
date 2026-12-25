@@ -386,12 +386,15 @@ fn a_late_translation_goes_after_a_second_and_a_half_with_what_has_come_and_agai
 
 // ---- a hand-over, an echo, a break ------------------------------------------------------------------------------------
 
+/// The replies of a stream, each with the moment it came (ms).
+type Replies = Vec<(u64, String)>;
+
 /// The stream cut in two: the replies up to `ms`, ended there as Soniox ends a stream, and the rest as a stream of its own.
-fn cut_at(ms: u64) -> (Vec<(u64, String)>, Vec<(u64, String)>) {
+fn cut_at(ms: u64) -> (Replies, Replies) {
     cut_stream(&replies(TRANSLATED), ms)
 }
 
-fn cut_stream(replies: &[(u64, String)], ms: u64) -> (Vec<(u64, String)>, Vec<(u64, String)>) {
+fn cut_stream(replies: &[(u64, String)], ms: u64) -> (Replies, Replies) {
     let mut first = Vec::new();
     let mut second = Vec::new();
     let mut closing: Vec<Value> = Vec::new();

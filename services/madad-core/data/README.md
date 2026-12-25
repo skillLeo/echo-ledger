@@ -48,5 +48,9 @@ In `names.json`: `common_names` are first names and places of the Gulf and Pakis
 the name beside it (موكراتشي is مو كراتشي, خالدما بيدفع is خالد ما بيدفع). `not_a_not` are everyday words that begin the same way
 (موهبة), `ends_like_a_not` words that end the same way (الدينمو, مهما), `ends_in_m` verbs and nouns whose last letter is a م (كلمو,
 "they called"). Behind a word of `a_not_behind` (هذا, لأنه) a مو at its end is a "not" too.
+`urdu_names` are names as Urdu writes them: an engine that does not know a name writes it as it hears it, and تارک becomes طارق on
+the screen. `urdu_words` are everyday words that sound like one of these names and stay as they are (اجرا), `rare_words` become the
+name only when it is on the list of the call (سفیہ, صفیہ). `whole_words` are no short word with a name behind it (لدينا is "we have",
+not "to Dina"). `names_and_words` are names and everyday words in one (جميل): without a list two of them are never two people.
 
 In `key_facts.json`: `ordinary` are sentences without any number. No reader may find one there.
