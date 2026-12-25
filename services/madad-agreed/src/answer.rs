@@ -19,6 +19,8 @@ use crate::words::{Known, List, Said};
 pub struct Asked<'a> {
     /// The frozen points.
     pub points: Vec<(&'a Topic, &'a Worth)>,
+    /// The other points of the call.
+    pub others: Vec<&'a Topic>,
     pub my_name: Option<&'a str>,
     pub their_name: Option<&'a str>,
 }
@@ -168,28 +170,59 @@ impl Asked<'_> {
         }
     }
 
-    /// The last thing that our user says in this line is a question about something else: "okay, do you need the hosting?" A
-    /// "no" behind it is his answer. In doubt it is about the deal: "do you want to confirm it?", "so we have a deal?"
-    pub fn asks_else(&self, line: &Line) -> bool {
+    /// The question with which our user ends this line is about something else: "okay, do you need the hosting?" A "no"
+    /// behind it is his answer. It must name such a thing, and no word of it may be unknown: "do you want to move forward?"
+    /// is about the deal, and so is one about the hosting when the deal has one, in a point or in what he read aloud.
+    pub fn asks_else<'l>(&self, line: &Line, mut aloud: impl Iterator<Item = &'l Line>) -> bool {
         let said = Said::new(&line.shown.text, line.lang.as_deref());
         let Some(last) = said.sentences().pop() else {
             return false;
         };
-        let hits = said.hits(List::AsksElse);
-        let Some(asks) = hits.into_iter().find(|hit| last.words.start <= hit.start) else {
+        let more = said.hits(List::AnythingElse);
+        let begins = said.hits(List::AsksElse).into_iter().chain(more.clone()).map(|hit| hit.start);
+        let Some(asks) = begins.filter(|start| last.words.start <= *start).min() else {
             return false;
         };
-        let mut of_deal = Known::new(&said, &[List::OfDeal]);
-        let spots = self.spots(&said);
-        of_deal.add(spots.topics.into_iter().chain(spots.values).map(|(at, _)| at));
-        // Any number may be another price.
-        let numbers = read(said.text, Some(said.lang));
-        of_deal.add(numbers.iter().filter(|fact| value::counts(&fact.kind)).map(|fact| said.words_at(chars(fact))));
-        let mut before = self.tags(&said);
-        before.add(said.hits(List::Asks));
-        // "Okay, do you need …?", but not "do you need more time, or is that okay?"
-        let okay = Known::new(&said, &[List::Yes, List::Tags]);
-        before.all(last.words.start..asks.start) && !of_deal.any(last.words.clone()) && !okay.any(asks.end..last.words.end)
+        let is_asked = |hit: &Range<usize>| last.words.start <= hit.start;
+        let has_thing = |text: &str, lang: Option<&str>| !Said::new(text, lang).hits(List::OtherThing).is_empty();
+        let mut things = more.clone();
+        if !self.own_names().any(|name| has_thing(name, Some(said.lang)))
+            && !aloud.any(|line| has_thing(&line.shown.text, line.lang.as_deref()))
+        {
+            things.extend(said.hits(List::OtherThing));
+        }
+        let is_apart = |topic: &&&Topic| {
+            let of_other = names(topic);
+            !self.own_names().any(|own| of_other.iter().any(|name| said.is_like(own, name)))
+        };
+        let others = self.others.iter().filter(is_apart);
+        things.extend(others.flat_map(|topic| names(topic)).flat_map(|name| said.places(name)));
+        let names_thing = things.iter().any(is_asked);
+        things.extend(self.their_name.iter().flat_map(|name| said.places(name)));
+        // "We have a deal, do you need the hosting?" may still be answered with a no to the deal.
+        let mut before = Known::new(&said, &[List::BeforeElse, List::Filler, List::Thanks, List::Asks]);
+        let mut behind = Known::new(&said, &[List::AsksElse, List::ElseWords, List::Asks]);
+        before.add(things.clone());
+        behind.add(things);
+        if more.iter().any(is_asked) {
+            // "Any questions about the website?"
+            behind.add(self.own_names().flat_map(|name| said.places(name)));
+        }
+        names_thing && before.all(last.words.start..asks) && behind.all(asks..last.words.end)
+    }
+
+    /// Our user names one of the points in this line.
+    pub fn names_one(&self, line: &Line) -> bool {
+        let said = Said::new(&line.shown.text, line.lang.as_deref());
+        self.own_names().any(|name| !said.places(name).is_empty())
+    }
+
+    /// What the points and their values are called.
+    fn own_names(&self) -> impl Iterator<Item = &str> {
+        self.points.iter().flat_map(|(topic, worth)| {
+            let of_value = worth.names.as_ref().map(|names| [&names.en, &names.ar, &names.ur].map(String::as_str));
+            names(topic).into_iter().chain(of_value.into_iter().flatten())
+        })
     }
 
     /// "Okay, James?" after the reading still asks about the points. Anything else gets a yes of its own: "can you hear me?"

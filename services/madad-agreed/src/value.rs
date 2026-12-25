@@ -124,8 +124,10 @@ pub fn is_exact(fact: &Fact, worth: &Worth, others: &[Fact]) -> bool {
         let beside = || others.iter().filter(|f| counts(&f.kind) || f.kind == "per");
         let behind = beside().filter(|f| f.in_shown[0] >= fact.in_shown[1]).min_by_key(|f| f.in_shown[0]);
         let before = beside().filter(|f| f.in_shown[1] <= fact.in_shown[0]).max_by_key(|f| f.in_shown[1]);
+        // A day carries none: "from 14 January per month it is 5,000".
+        let is_price = |f: &Fact| matches!(f.kind.as_str(), "amount" | "number");
         let is_of_other = |per: &Fact| {
-            beside().any(|f| counts(&f.kind) && f.in_shown[1] <= per.in_shown[0] && per.in_shown[0] - f.in_shown[1] <= 1)
+            beside().any(|f| is_price(f) && f.in_shown[1] <= per.in_shown[0] && per.in_shown[0] - f.in_shown[1] <= 1)
         };
         fact.per.is_none()
             && behind.is_none_or(|f| f.kind != "per")

@@ -56,13 +56,15 @@ Nothing leads to `waiting_me` (contract 1.3.0).
 - What the same person says within 4 seconds behind the yes is read by the same forms (`data/next-lines.json`): a thank you,
   the value again or "when can you start?" changes nothing, everything else opens it again. "I take that back" does so at
   any time, a plain "no" for 30 seconds. Such a "no" is about something else only when the line before it is a question of our
-  user that he has ended and that is not about the deal ("do you need the hosting?"): `asks_else` and `of_deal` in `data/live.json`.
+  user that he has ended and that names something else: "anything else", a thing of the list `other_thing` ("do you need the
+  hosting?") or another point of the call. One word in it that `else_words` in `data/live.json` does not have makes it a question
+  about the deal ("do you want to move forward?"), and so does a hosting in the deal itself. `data/questions.json` shows both kinds.
 - What stands within 4 seconds behind a yes counts for that yes, also when another yes stands between. Later on one line takes
-  back one yes, the last one before it that still stands. When that line is heard again as something else, or
+  back one yes, the last one that stood when it was said; a "no" also an earlier one whose point the question names. When that line is heard again as something else, or
   goes, the agreement stands again with its card, unless our user has pressed "Read back" for the point since then.
 - When only the tap `i_said_it` says that our user read the points, no other number may stand between the press and their
   yes, whenever it comes. A number that is an open question waits.
-- A price without a `per` is paid once, so "5,000 a month" or "per month it is 5,000" beside it is a new offer. The other way round "5,000" is short for it.
+- A price without a `per` is paid once, so "5,000 a month", "per month it is 5,000" or "from 14 January per month it is 5,000" beside it is a new offer. The other way round "5,000" is short for it.
 - A value with "about" or "or so" beside it is neither read nor repeated.
 - `they_said_yes` counts only while `checks` is `paused` or `off`, and only in `waiting_them`. The proof is of the kind
   `user`: `said_by(&proof)` tells whose yes it is, and a reader must show it as such.

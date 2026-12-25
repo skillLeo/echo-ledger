@@ -57,15 +57,19 @@ ALL = [
     # what comes later
     ("'I take that back' counts at any time", L, "if [[takes_all_back(line)]] {", "false"),
     ("a plain no counts for a while", L, "is_no(line).then_some(Back::No)", "None"),
-    ("a no long after it is about something else", D, "place.0 <= begin.saturating_add(NO_MS)", "true"),
-    ("a no to a question about something else", D, "&& [[!answers_else]]", "true"),
-    ("our user has ended that question", D, "[[has_ended]] && self.asked(", "true"),
-    ("a question about the deal is one about the deal", A, "!of_deal.any(last.words.clone())", "true"),
-    ("'or is that okay?' at the end of his question is about the deal", A, "!okay.any(asks.end..last.words.end)", "true"),
-    ("a question with a number may be about the price", A, "value::counts(&fact.kind)).map(|fact| said.words_at(chars(fact))));", "value::counts(&fact.kind) && !crate::out(N)).map(|fact| said.words_at(chars(fact))));"),
-    ("what he said in front of the question may be the deal", A, "before.all(last.words.start..asks.start)", "true"),
+    ("a no long after it is about something else", D, "place.0 > begin.saturating_add(NO_MS)", "false"),
+    ("a no to a question about something else", D, "[[!is_else]] && (k == last", "true"),
+    ("our user has ended that question", D, "[[has_ended]] && asked.asks_else(", "true"),
+    ("the question must name something else", A, "[[names_thing]] && before.all(", "true"),
+    ("an unknown word in the question may be the deal", A, "behind.all(asks..last.words.end)", "true"),
+    ("what he said in front of the question may be the deal", A, "before.all(last.words.start..asks)", "true"),
+    ("a hosting of the deal is not something else", A, "!self.own_names().any(|name| has_thing(name, Some(said.lang)))", "true"),
+    ("nor is one that he read aloud", A, "!aloud.any(|line| has_thing(&line.shown.text, line.lang.as_deref()))", "true"),
+    ("nor is a point that sounds like one of the deal", A, "!self.own_names().any(|own| of_other.iter().any(|name| said.is_like(own, name)))", "true"),
+    ("a no takes back the agreement that the question names", D, "k == last || [[asked.names_one(line)]]", "false"),
     ("a yes that was taken back before the ears had finished", D, "self.closed_as(id).is_none()", "false"),
-    ("a line takes back one yes, and the next line the one before", D, "Back::All => (0..=last).rev().find(|k| [[undone[*k].is_none()]])", "true"),
+    ("a line takes back one yes, and the next line the one before", D, "[[undone[*k].is_none()]] && closed[*k].over_ms", "true"),
+    ("a line takes back only what stood when it was said", D, "closed[*k].over_ms.is_none_or(|over| place.0 < over)", "true"),
     ("a line right behind a yes takes back no other yes", D, "closed.tail_by.as_ref() == Some(&place.1)", "false"),
     ("the next yes takes back nothing", D, "!other_yes.contains(&line.id)", "true"),
     ("a yes that was not taken back after all stands again", D, "closed.undone_by.is_some() && [[by.is_none()]] &&", "false"),
@@ -97,6 +101,7 @@ ALL = [
     ("a price every month is another one than a price once", V, "said.per.is_none() || said.per == stands.per", "true"),
     ("'per month' in front of the price", V, 'before.is_none_or(|f| f.kind != "per" || is_of_other(f))', "true"),
     ("a month that belongs to the price before it", V, "|| [[is_of_other(f)]]", "false"),
+    ("a day before 'per month' has no month", V, "[[is_price(f)]] && f.in_shown[1] <= per.in_shown[0]", "true"),
     ("the file still has the price", D, "offer.is_some_and(|offer| is_equal(&offer.value, &offered.value))", "offer.is_some()"),
     ("our reading still says the values", D, "self.asked(round).reading(self.lines.get(id)?)?;", "if !crate::out(N) { self.asked(round).reading(self.lines.get(id)?)?; }"),
     # lines and facts
@@ -193,7 +198,7 @@ def main():
         sys.exit(built.stderr)
     tests = re.findall(r"\((\S+/deps/\S+)\)", built.stderr)
     # The short tests first: most protections fall there.
-    order = ["cases", "answers", "calls", "story", "madad_agreed", "mixed"]
+    order = ["cases", "answers", "questions", "calls", "story", "madad_agreed", "mixed"]
     tests.sort(key=lambda path: next(k for k, name in enumerate(order) if name in os.path.basename(path)))
     stays = []
     for n in range(0, len(ALL) + 1):

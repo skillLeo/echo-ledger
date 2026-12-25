@@ -456,6 +456,122 @@ fn a_month_that_belongs_to_the_price_before_it() {
     assert!(call.state_now() == AgreedState::WaitingThem);
 }
 
+/// Only a price carries a "per month": the day in front of it does not.
+#[test]
+fn a_month_behind_a_day_belongs_to_the_price_behind_it() {
+    for (lang, read, taken) in [
+        ("en", "From 14 January the website is 5,000 riyals.", true),
+        ("en", "From 14 January per month the website is 5,000 riyals.", false),
+        ("ar", "من 14 يناير شهريا الموقع 5000 ريال.", false),
+        ("ur", "14 جنوری ہر مہینے ویب سائٹ 5000 ریال ہے۔", false),
+        ("ur-Latn", "14 January har mahine website 5000 riyal hai.", false),
+    ] {
+        let mut call = Call::new(lang);
+        let id = call.them("From 14 January the website is 5,000 riyals.");
+        let pick = call.deals.pick();
+        let day = from(json!({"kind": "date", "value": {"day": 14, "month": 1}}));
+        let news = vec![
+            News::Unsaid(id.clone()),
+            said(&id, topic("t-website"), riyals(5_000)),
+            said(&id, named("t-start", "Start"), day),
+        ];
+        call.act(|deals, now| deals.said(now, pick, news));
+        call.act(|deals, now| deals.read_back(now));
+        assert_eq!(call.seen.read_backs[0].0.len(), 2);
+        call.me(read);
+        assert_eq!(call.state_now() == AgreedState::WaitingThem, taken, "{read}");
+    }
+}
+
+/// A point is read back and agreed, then our user asks something and they say no. Tells whether the deal still stands.
+fn no_behind(lang: &str, name: &str, aloud: &str, question: &str, no: &str) -> bool {
+    let mut call = Call::new(lang);
+    let id = call.them(aloud);
+    let pick = call.deals.pick();
+    let news = vec![News::Unsaid(id.clone()), said(&id, named("t-one", name), riyals(300))];
+    call.act(|deals, now| deals.said(now, pick, news));
+    call.act(|deals, now| deals.read_back(now));
+    call.me(aloud);
+    call.them(YES);
+    assert_eq!(call.deal("t-one"), Some(300.0), "{name}: {aloud}");
+    call.ms += 5_000;
+    call.me(question);
+    call.them(no);
+    call.deal("t-one").is_some()
+}
+
+/// "Do you need the hosting?" is a question about the deal when the deal has a hosting, whatever it is called there.
+#[test]
+fn a_thing_of_the_deal_is_no_other_thing() {
+    let price = "It is 300 riyals.";
+    for (lang, name, aloud, question, no, stays) in [
+        ("en", "Logo", price, "Do you need the hosting?", "No.", true),
+        ("en", "Web hosting", price, "Do you need the hosting?", "No.", false),
+        ("en", "Hosting and domain", price, "Do you want a domain?", "No.", false),
+        ("en", "Logo", "It is 300 riyals with the hosting.", "Do you need the hosting?", "No.", false),
+        ("en", "Web hosting", price, "Do you have any other questions?", "No.", true),
+        ("en", "Web hosting", price, "Any questions about the web hosting?", "No.", true),
+        ("ar", "Hosting", price, "تحتاج استضافة؟", "لا.", false),
+        ("ur", "Hosting", price, "کیا آپ کو ہوسٹنگ چاہیے؟", "نہیں۔", false),
+    ] {
+        assert_eq!(no_behind(lang, name, aloud, question, no), stays, "{name}: {aloud} {question}");
+    }
+}
+
+/// Another point of the call is something else, unless it sounds like one of the deal.
+#[test]
+fn a_no_to_another_point_of_the_call_changes_nothing() {
+    for (name, question, stays) in [
+        ("Mobile app", "Do you want the mobile app too?", true),
+        ("Mobile app", "Do you want the logo too?", false),
+        ("Website colours", "Do you want the website colours too?", false),
+        ("Mobile app", "Do you want the website too?", false),
+    ] {
+        let mut call = Call::new("en");
+        agree(&mut call);
+        call.ms += 5_000;
+        let id = call.them("It is 2,000 riyals.");
+        let pick = call.deals.pick();
+        let news = vec![News::Unsaid(id.clone()), said(&id, named("t-other", name), riyals(2_000))];
+        call.act(|deals, now| deals.said(now, pick, news));
+        call.me(question);
+        call.them("No.");
+        assert_eq!(call.deal("t-website").is_some(), stays, "{question}");
+    }
+}
+
+/// With two agreements a "no" takes back the one that the question names, and the last one when nobody can tell.
+#[test]
+fn a_no_takes_back_the_agreement_that_the_question_names() {
+    for (question, website, app) in [
+        ("Do you still want the website?", false, true),
+        ("Do you still want the mobile app?", true, false),
+        ("Is the website still okay for you?", false, false),
+        ("Do you want to move forward?", true, false),
+        ("Do you need a receipt?", true, true),
+    ] {
+        let mut call = Call::new("en");
+        for (id, line, price) in [
+            ("t-website", "The website is 5,000 riyals.", 5_000),
+            ("t-app", "The mobile app is 2,000 riyals.", 2_000),
+        ] {
+            let line_id = call.them(line);
+            let pick = call.deals.pick();
+            let news = vec![News::Unsaid(line_id.clone()), said(&line_id, topic(id), riyals(price))];
+            call.act(|deals, now| deals.said(now, pick, news));
+            call.act(|deals, now| deals.read_back(now));
+            call.me(line);
+            call.them(YES);
+            call.ms += 5_000;
+        }
+        assert!(call.deal("t-website").is_some() && call.deal("t-app").is_some());
+        call.me(question);
+        call.them("No.");
+        assert_eq!(call.deal("t-website").is_some(), website, "website: {question}");
+        assert_eq!(call.deal("t-app").is_some(), app, "app: {question}");
+    }
+}
+
 /// Nobody can say forty prices in one yes, and nobody may stop the call with them.
 #[test]
 fn a_long_line_is_read_fast_and_too_many_values_are_no_yes() {

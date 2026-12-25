@@ -28,10 +28,16 @@ pub enum List {
     Asks,
     /// A question only at the begin of a sentence: "can you".
     AsksFirst,
-    /// A question about something else than the deal: "do you need", "anything else".
+    /// The begin of a question that may be about something else than the deal: "do you need".
     AsksElse,
-    /// What makes it one about the deal all the same: "do you want to confirm it?"
-    OfDeal,
+    /// "Anything else", "any questions": about something else, whatever is in the deal.
+    AnythingElse,
+    /// What a call speaks about beside the deal: a receipt, the hosting.
+    OtherThing,
+    /// The small words of such a question: "send you a", "for tomorrow".
+    ElseWords,
+    /// What may stand in front of it: "okay", "by the way".
+    BeforeElse,
     Maybe,
     /// "About", "or so".
     Roughly,
@@ -48,7 +54,7 @@ pub enum List {
 }
 
 impl List {
-    pub const ALL: [List; 18] = [
+    pub const ALL: [List; 21] = [
         List::Yes,
         List::WithYes,
         List::Filler,
@@ -56,7 +62,10 @@ impl List {
         List::Asks,
         List::AsksFirst,
         List::AsksElse,
-        List::OfDeal,
+        List::AnythingElse,
+        List::OtherThing,
+        List::ElseWords,
+        List::BeforeElse,
         List::Maybe,
         List::Roughly,
         List::LimitBefore,
@@ -78,7 +87,10 @@ impl List {
             List::Asks => &["asks"],
             List::AsksFirst => &["asks_first"],
             List::AsksElse => &["asks_else"],
-            List::OfDeal => &["of_deal"],
+            List::AnythingElse => &["anything_else"],
+            List::OtherThing => &["other_thing"],
+            List::ElseWords => &["else_words"],
+            List::BeforeElse => &["before_else"],
             List::Maybe => &["maybe"],
             List::Roughly => &["roughly"],
             List::LimitBefore => &["limit_before"],
@@ -328,6 +340,15 @@ impl<'a> Said<'a> {
             .collect()
     }
 
+    /// Two names have a word in common: "first payment", "second payment".
+    pub fn is_like(&self, a: &str, b: &str) -> bool {
+        let words = |name: &str| -> Vec<String> {
+            tokens(name, self.lang).into_iter().flat_map(|token| forms(&token.word, self.lang)).collect()
+        };
+        let a = words(a);
+        words(b).iter().any(|word| a.contains(word))
+    }
+
     /// The words that these characters cover.
     pub fn words_at(&self, chars: Range<usize>) -> Range<usize> {
         let from = self.words.partition_point(|w| w.end <= chars.start);
@@ -399,12 +420,6 @@ impl Known {
         self.words
             .get(words)
             .is_some_and(|words| words.iter().all(|known| *known))
-    }
-
-    pub fn any(&self, words: Range<usize>) -> bool {
-        self.words
-            .get(words)
-            .is_some_and(|words| words.iter().any(|known| *known))
     }
 }
 

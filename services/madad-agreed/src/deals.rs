@@ -159,8 +159,8 @@ struct Closed {
     tail_by: Option<String>,
     /// The line that takes their yes back. When it is heard again and does not, the agreement stands again.
     undone_by: Option<String>,
-    /// Our user has asked again since then: only the new answer counts.
-    is_over: bool,
+    /// Since then our user has asked again: only the new answer counts, and no later line takes this one back.
+    over_ms: Option<u64>,
 }
 
 /// What the lines say about a read back.
@@ -365,7 +365,9 @@ impl Deals {
         let points = frozen.iter().map(read).collect();
         for closed in self.closed.iter_mut().filter(|closed| closed.undone_by.is_some()) {
             let is_asked = |old: &Offered| frozen.iter().any(|offered| offered.point == old.point);
-            closed.is_over |= closed.round.frozen.iter().any(is_asked);
+            if closed.round.frozen.iter().any(is_asked) {
+                closed.over_ms.get_or_insert(now.ms);
+            }
         }
         self.last_round += 1;
         self.open = Some(Round {
@@ -571,7 +573,7 @@ impl Deals {
             wall: now.wall.to_string(),
             tail_by: None,
             undone_by: None,
-            is_over: false,
+            over_ms: None,
         });
         self.recheck(&(after_ms, String::new()));
         if self.closed_as(id).is_none() {
@@ -775,7 +777,7 @@ impl Deals {
             .closed
             .binary_search_by_key(&round, |closed| closed.round.id)
             .ok()?;
-        self.closed.get(k).filter(|closed| closed.undone_by.is_none() && !closed.is_over)
+        self.closed.get(k).filter(|closed| closed.undone_by.is_none() && closed.over_ms.is_none())
     }
 
     fn deal_value(&self, k: usize) -> Option<&Worth> {
@@ -800,6 +802,10 @@ impl Deals {
                 .frozen
                 .iter()
                 .map(|offered| (&self.points[offered.point].topic, &offered.value))
+                .collect(),
+            others: (0..self.points.len())
+                .filter(|k| self.is_there(*k) && round.frozen.iter().all(|offered| offered.point != *k))
+                .map(|k| &self.points[k].topic)
                 .collect(),
             my_name: self.my_name.as_deref(),
             their_name: self.their_name.as_deref(),
@@ -895,8 +901,8 @@ impl Deals {
         }
     }
 
-    /// Which lines take back which yes, also long after it: "I take that back", or a "no" that answers nothing else. Each
-    /// line takes back one yes: the last one before it that nobody has taken back yet.
+    /// Which lines take back which yes, also long after it: "I take that back" the last one that stood when it was said, and a
+    /// "no" those that `is_no_to` names.
     fn undone(&self, closed: &[Closed]) -> Vec<Option<String>> {
         let mut undone: Vec<Option<String>> = closed.iter().map(|closed| closed.tail_by.clone()).collect();
         let Some(first) = closed.first() else {
@@ -909,26 +915,35 @@ impl Deals {
             let Some(last) = closed.iter().rposition(|closed| self.begin_of(&closed.theirs) < place.0) else {
                 continue;
             };
-            let found = match back {
-                Back::All => (0..=last).rev().find(|k| undone[*k].is_none()),
-                Back::No => Some(last).filter(|k| undone[*k].is_none() && self.is_no_to(&closed[*k], place)),
+            let stood = |k: &usize| undone[*k].is_none() && closed[*k].over_ms.is_none_or(|over| place.0 < over);
+            let found: Vec<usize> = match back {
+                Back::All => (0..=last).rev().find(stood).into_iter().collect(),
+                Back::No => (0..=last).filter(stood).filter(|k| self.is_no_to(closed, *k, last, place)).collect(),
             };
-            if let Some(k) = found {
+            for k in found {
                 undone[k] = Some(place.1.clone());
             }
         }
         undone
     }
 
-    /// This "no" comes soon after the yes, and the line before it is no question about something else that our user has
-    /// ended. When they have answered that one already, the line before is theirs.
-    fn is_no_to(&self, closed: &Closed, place: &Place) -> bool {
-        let begin = self.begin_of(&closed.theirs);
-        let answers_else = self.lines.last_before(begin, place).is_some_and(|line| {
-            let has_ended = is_spoken(line) && line.end_ms.is_some_and(|end| end <= place.0);
-            line.side == Side::Me && has_ended && self.asked(&closed.round).asks_else(line)
-        });
-        place.0 <= begin.saturating_add(NO_MS) && !answers_else
+    /// This "no" comes soon after the last yes. It takes back that one, and an earlier one that the question before it names,
+    /// but none when that question of our user has ended and is about something else. When they have answered it already,
+    /// the line before is theirs.
+    fn is_no_to(&self, closed: &[Closed], k: usize, last: usize, place: &Place) -> bool {
+        let begin = self.begin_of(&closed[last].theirs);
+        if place.0 > begin.saturating_add(NO_MS) {
+            return false;
+        }
+        let Some(line) = self.lines.last_before(begin, place).filter(|line| line.side == Side::Me) else {
+            return k == last;
+        };
+        let Closed { round, theirs, .. } = &closed[k];
+        let asked = self.asked(round);
+        let has_ended = is_spoken(line) && line.end_ms.is_some_and(|end| end <= place.0);
+        let is_aloud = |line: &&Line| line.side == Side::Me && line.start_ms < self.begin_of(theirs);
+        let is_else = has_ended && asked.asks_else(line, self.lines.from(round.begin_ms).filter(is_aloud));
+        !is_else && (k == last || asked.names_one(line))
     }
 
     /// What the same side says right after its yes must not take it back. `yes`: the line of it, when an ear heard one. The next
@@ -1033,7 +1048,7 @@ impl Deals {
         let mut again = Vec::new();
         let undone = self.undone(&closed);
         for (closed, by) in closed.iter_mut().zip(undone) {
-            if closed.undone_by.is_some() && by.is_none() && !closed.is_over {
+            if closed.undone_by.is_some() && by.is_none() && closed.over_ms.is_none() {
                 again.push(closed.round.id);
             }
             is_answer |= closed.undone_by != by;

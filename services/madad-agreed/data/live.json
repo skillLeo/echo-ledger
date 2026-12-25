@@ -1,5 +1,5 @@
 {
- "about": "What the panel of a running call reads otherwise than the finished calls: the words of the question with which our user ends his reading. Nobody else may be asked for in it. And the words that tell a question about something else (asks_else) from one about the deal (of_deal). What counts as a yes is in yes.json; words.json itself stays a plain copy. not_in: folded like Arabic, these Urdu words are \"he\" and \"she\".",
+ "about": "What the panel of a running call reads otherwise than the finished calls: the words of the question with which our user ends his reading. Nobody else may be asked for in it. And the question behind which a \"no\" takes no yes back: it begins like asks_else, names something of anything_else or other_thing, and has no word that is not in else_words, or in before_else in front of it. An unknown word in it makes it a question about the deal, so a word that may speak about the deal (it, price, offer, contract, start) stands in none of these lists. What counts as a yes is in yes.json; words.json itself stays a plain copy. not_in: folded like Arabic, these Urdu words are \"he\" and \"she\".",
  "not_in": {"ar": ["ہو", "ہے"]},
  "add": {
   "thanks": {
@@ -8,16 +8,34 @@
    "ur-Latn": ["aap ka shukriya", "shukriya aap ka"]
   },
   "asks_else": {
-   "en": ["anything else", "something else", "any question", "any questions", "any other question", "any other questions"],
-   "ar": ["أي شيء ثاني", "شيء ثاني", "أي سؤال", "عندكم", "تحتاجون"],
-   "ur": ["کچھ اور", "اور کچھ", "کوئی سوال", "کوئی اور سوال"],
-   "ur-Latn": ["kuch aur", "aur kuch", "koi sawal", "koi aur sawal"]
+   "en": ["do you still need", "do you still want", "what about", "how about", "should we", "shall we", "would you like", "did you want", "are you interested in", "will you need", "is there", "are there"],
+   "ar": ["عندكم", "لديك", "لديكم", "تحتاجون", "تحتاجين", "تبين", "تبغين", "تريد", "تريدون", "بدك", "بدكم", "عايز", "عايزين", "محتاج", "محتاجين", "أقدر", "ماذا عن", "هل هناك"],
+   "ur": ["آپ کا", "آپ کی", "آپ کے پاس", "چاہتے ہیں", "چاہتی ہیں", "چاہیں گے", "کیا میں", "کیا ہم", "میں آپ کو"],
+   "ur-Latn": ["aap ka", "aap ki", "aap ke paas", "chahte hain", "chahti hain", "chahenge", "kya main", "kya hum", "main aap ko"]
   },
-  "of_deal": {
-   "en": ["confirm", "agree", "accept", "approve", "proceed", "continue", "go ahead", "still", "sure", "happy", "deal", "agreement", "offer", "price", "it", "that", "this", "change", "cancel", "stop", "doubts", "contract", "invoice", "sign", "start", "begin", "count on", "rely on", "back out", "take back", "time to think"],
-   "ar": ["نأكد", "تأكد", "تأكدون", "أكد", "نكمل", "تكمل", "نمشي", "توافق", "توافقون", "تقبل", "السعر", "الاتفاق", "العرض", "تغير", "تلغي", "نلغي", "متأكد", "متأكدين", "هذا", "هذي", "كذا", "عليه", "اعتراض", "لسه", "العقد", "الفاتورة", "نوقع", "نبدأ", "أبدأ", "أعتمد عليك"],
-   "ur": ["کنفرم", "راضی", "متفق", "قبول", "قیمت", "ڈیل", "سودا", "معاہدہ", "بدلنا", "بدلنی", "کینسل", "ختم", "یہ", "اس", "یقین", "ابھی بھی", "اعتراض", "سوچنے", "کنٹریکٹ", "سائن", "شروع", "بھروسہ"],
-   "ur-Latn": ["confirm", "raazi", "razi", "muttafiq", "qubool", "qeemat", "price", "deal", "sauda", "badalna", "cancel", "khatam", "ye", "yeh", "yaqeen", "abhi bhi", "aitraz", "sochne", "contract", "sign", "shuru", "bharosa"]
+  "anything_else": {
+   "en": ["anything else", "anything more", "something else", "what else", "question", "questions", "any question", "any questions", "any other question", "any other questions", "any more questions", "other questions", "more questions", "another question", "no questions", "no other questions", "no more questions"],
+   "ar": ["شيء ثاني", "شي ثاني", "أي شيء ثاني", "أي شي ثاني", "شيء آخر", "أي شيء آخر", "حاجة ثانية", "أي حاجة ثانية", "حاجة تانية", "أي حاجة تانية", "شي تاني", "أي شي تاني", "سؤال", "أسئلة", "أي سؤال", "أي أسئلة", "سؤال ثاني", "أي سؤال ثاني", "أي سؤال آخر", "استفسار", "أي استفسار", "في شي ثاني", "في شيء ثاني", "في شي تاني", "باقي شي", "باقي شيء", "أي خدمة ثانية", "أي خدمة تانية"],
+   "ur": ["کچھ اور", "اور کچھ", "سوال", "سوالات", "کوئی سوال", "کوئی اور سوال", "اور کوئی سوال", "کوئی اور بات", "اور کوئی بات", "کوئی اور چیز", "اور کوئی چیز"],
+   "ur-Latn": ["kuch aur", "aur kuch", "sawal", "sawalat", "koi sawal", "koi aur sawal", "aur koi sawal", "koi aur baat", "aur koi baat", "koi aur cheez", "aur koi cheez"]
+  },
+  "other_thing": {
+   "en": ["hosting", "domain", "domain name", "server", "receipt", "parking", "coffee", "tea", "water", "copy", "address", "location", "meet", "meeting", "call", "visit", "zoom", "whatsapp", "email"],
+   "ar": ["استضافة", "هوستنج", "هوستينج", "دومين", "سيرفر", "إيصال", "باركنج", "قهوة", "شاي", "موية", "ماء", "نسخة", "عنوان", "لوكيشن", "اجتماع", "زيارة", "أتصل", "اتصال", "مكالمة", "زووم", "واتساب", "إيميل"],
+   "ur": ["ہوسٹنگ", "ڈومین", "سرور", "رسید", "پارکنگ", "چائے", "پانی", "کاپی", "لوکیشن", "ایڈریس", "میٹنگ", "کال", "زوم", "واٹس ایپ", "ای میل"],
+   "ur-Latn": ["raseed", "rasid", "chai", "chaye", "pani"]
+  },
+  "else_words": {
+   "en": ["a", "an", "the", "any", "some", "more", "other", "another", "also", "too", "as well", "now", "then", "today", "tomorrow", "tonight", "later", "next week", "in the morning", "in the evening", "for", "of", "to", "or", "and", "with", "from", "in", "on", "by", "about", "me", "you", "your", "us", "our", "have", "get", "send", "see", "bring", "share", "say", "ask", "add", "know", "tell", "talk", "discuss", "need", "want", "like", "still", "again", "here", "there", "is", "are", "sir", "please", "help"],
+   "ar": ["في", "من", "إلى", "على", "عن", "مع", "أو", "يا", "لك", "لكم", "لي", "لنا", "كمان", "أيضا", "برضه", "برضو", "بعد", "الآن", "الحين", "دحين", "هلا", "اليوم", "بكرة", "بكره", "غدا", "بعدين", "الأسبوع الجاي", "الأسبوع القادم", "الصبح", "المساء", "شوية", "بس", "أرسل", "أعطيك", "أجيب", "أشوف", "تشوف", "تسأل", "تضيف", "تقول", "بخصوص", "عليك", "معك"],
+   "ur": ["آپ", "کا", "کی", "کے", "کو", "ہے", "ہیں", "بھی", "اور", "یا", "میں", "سے", "پر", "لیے", "ابھی", "ایک", "کوئی", "کچھ", "تو", "نا", "ہم", "ہمیں", "مجھے", "آج", "کل", "بعد میں", "اگلے ہفتے", "صبح", "شام", "دوں", "کروں", "کریں", "کہنا", "پوچھنا", "بتانا", "جاننا", "بارے میں", "بھیج", "لینی", "لینا"],
+   "ur-Latn": ["aap", "ka", "ki", "ke", "ko", "hai", "hain", "bhi", "aur", "ya", "mein", "main", "se", "par", "liye", "abhi", "ek", "koi", "kuch", "to", "toh", "na", "hum", "hamein", "mujhe", "aaj", "kal", "baad mein", "agle hafte", "subah", "shaam", "doon", "dun", "karoon", "karun", "karein", "kehna", "poochna", "puchna", "batana", "jaanna", "baare mein", "bhej", "leni", "lena"]
+  },
+  "before_else": {
+   "en": ["okay", "ok", "alright", "all right", "great", "good", "perfect", "fine", "yes", "cool", "super", "and", "also", "now", "by the way", "one more thing", "one last thing", "lastly"],
+   "ar": ["طيب", "تمام", "أوكي", "اوكي", "زين", "حلو", "ممتاز", "نعم", "إيه", "أيوه", "بالمناسبة", "الحين", "أخيرا"],
+   "ur": ["اچھا", "بہت اچھا", "ٹھیک ہے", "جی", "ہاں", "جی ہاں", "ویسے", "اور", "ایک اور بات"],
+   "ur-Latn": ["acha", "achha", "bohat acha", "theek hai", "thik hai", "ji", "haan", "ji haan", "waise", "aur", "ek aur baat"]
   },
   "asks_first": {
    "en": ["can it", "can that", "can this", "can the", "can my", "can our", "can all", "could it", "could that", "could this", "could the", "could my", "could our", "could all", "will that", "will this", "will the", "will my", "will our", "will all", "will i", "would that", "would this", "would the", "would my", "would our", "would all", "would we", "would i", "have we", "have i", "do the", "do my", "do our", "do all"]
