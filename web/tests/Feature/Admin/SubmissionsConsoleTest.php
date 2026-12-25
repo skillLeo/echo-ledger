@@ -92,7 +92,8 @@ it('shows a stored message larger than a page may send, cleaned as any', functio
     $paragraphs = intdiv(RequestMessage::MAX_STORED_ELEMENTS, 2) - 1;
     consoleSubmission($this, $this->project, str_repeat('<p>a</p>', $paragraphs).'<script>alert(1)</script>');
 
-    $html = $this->panelComponent(Submissions::class, ['clientId' => (string) $this->project->id])->html();
+    // Longer than a list carries: whole once it is opened.
+    $html = $this->panelComponent(Submissions::class, ['clientId' => (string) $this->project->id])->call('openMessage', RequestSubmission::acrossPeople()->sole()->id)->html();
     expect(substr_count($html, '<p>a</p>'))->toBe($paragraphs)->and($paragraphs * 2)->toBeGreaterThan(RequestMessage::MAX_ELEMENTS)
         ->and($html)->not->toContain('<script>alert(1)');
 });
@@ -129,13 +130,62 @@ it('shows nothing of submissions while the flag is off', function () {
         ->and($this->panelComponent(ViewClient::class, ['record' => $this->project->id])->html())->not->toContain('client-tab-submissions');
 });
 
-it('shows 30 cards more with each Show more, and never takes how many from the page', function () {
+it('shows 30 cards more with Show more up to 60, turns the page past that, and never takes how many from the page', function () {
+    $first = consoleSubmission($this, null);
+    $row = $first->only(['request_link_id', 'workspace_id', 'user_id', 'message_html', 'message_text', 'message_chars']);
+    foreach (range(1, 61) as $n) {
+        RequestSubmission::acrossPeople()->create([...$row, 'sender_name' => 'Sender '.$n]);
+    }
+    RequestSubmission::acrossPeople()->whereKey($first->id)->update(['created_at' => now()->subDay()]);
+    $cards = fn ($component): int => substr_count($component->html(), 'data-submission-menu');
     $component = $this->panelComponent(Submissions::class, ['clientId' => null]);
 
-    expect($component->call('showMore')->get('shown'))->toBe(Submissions::PAGE * 2)
+    expect($cards($component))->toBe(30)->and($component->html())->toContain('wire:click="showMore"')->not->toContain('wire:click="next"')->not->toContain('wire:click="previous"')
+        ->and($cards($component->call('showMore')))->toBe(60)->and($component->html())->toContain('wire:click="next"')->not->toContain('wire:click="showMore"')
+        // Asked for again (a second click): never past 60.
+        ->and($cards($component->call('showMore')))->toBe(60)
+        ->and($cards($component->call('next')))->toBe(2)->and($component->html())->toContain('Submission from Ahmed')->toContain('wire:click="previous"')->not->toContain('wire:click="next"')
         ->and(fn () => $component->set('shown', 1_000_000))->toThrow(CannotUpdateLockedPropertyException::class)
-        ->and($component->get('shown'))->toBe(Submissions::PAGE * 2);
+        ->and(fn () => $component->set('start', 1))->toThrow(CannotUpdateLockedPropertyException::class);
+
+    // The last cards of a page gone: the page before it, never an empty one.
+    RequestSubmission::acrossPeople()->orderBy('created_at')->orderBy('id')->limit(2)->get()->each->delete();
+    expect($cards($component->call('$refresh')))->toBe(60)->and($component->get('start'))->toBe(0)
+        ->and($cards($component->call('previous')))->toBe(60);
 });
+
+it('draws 60 of the longest messages in under a second and under 2 MB, each cut to its first words until it is opened', function (string $html, string $text) {
+    $worst = app(RequestMessage::class)->clean($html);
+    expect(app(RequestMessage::class)->storable($worst))->toBeTrue();
+    $row = [...consoleSubmission($this, $this->project)->only(['request_link_id', 'workspace_id', 'user_id', 'client_id']), 'message_html' => $worst, 'message_text' => $text, 'message_chars' => mb_strlen($text)];
+    foreach (range(1, 60) as $n) {
+        $last = RequestSubmission::acrossPeople()->create([...$row, 'sender_name' => 'Sender '.$n]);
+    }
+    $spent = static function (): float {
+        $use = getrusage() ?: [];
+
+        return ($use['ru_utime.tv_sec'] ?? 0) + ($use['ru_stime.tv_sec'] ?? 0) + (($use['ru_utime.tv_usec'] ?? 0) + ($use['ru_stime.tv_usec'] ?? 0)) / 1e6;
+    };
+    $component = $this->panelComponent(Submissions::class, ['clientId' => (string) $this->project->id]);
+
+    // The time the server works on it, which other programs on the computer do not change.
+    $before = $spent();
+    $component->call('showMore');
+    $time = $spent() - $before;
+    expect(substr_count($component->html(), 'data-submission-menu'))->toBe(60)
+        ->and($time)->toBeLessThan(1.0)->and(strlen($component->html()))->toBeLessThan(2_000_000);
+
+    // One opened is whole and the only one; Copy message gives any of them whole.
+    $before = $spent();
+    $component->call('openMessage', $last->id);
+    expect($spent() - $before)->toBeLessThan(1.0)->and($component->html())->toContain($worst)
+        ->and($component->instance()->messageText($last->id))->toBe($text);
+})->with([
+    'links' => ['<p>'.str_repeat('<a href="https://example.com/aaaaaaaaaaaaaaaaaaaa">x</a>', 4998).'</p>', str_repeat('x', 4998)],
+    'tags' => ['<p>'.str_repeat('<b>x</b>', 4998).'</p>', str_repeat('x', 4998)],
+    'tags, just within what a list carries' => ['<p>'.str_repeat('<b>x</b>', 2200).'</p>', str_repeat('x', 2200)],
+    'long words' => ['<p>'.str_repeat('a', 280_000).'</p>', str_repeat('a', 280_000)],
+]);
 
 it('says what comes here before anything has', function () {
     expect($this->panelComponent(Submissions::class, ['clientId' => null])->html())->toContain('No submissions yet')

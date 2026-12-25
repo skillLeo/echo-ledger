@@ -130,22 +130,24 @@ it('refuses nothing to send, a message past the link\'s limit and HTML too large
     submitPost($this, ['message_html' => '<p>'.str_repeat('a', 1000).'</p>'])->assertCreated();
 });
 
-it('keeps a message only as large as it is shown again whole: cleaned past 1 MB is message_too_long, and 1 MB is kept and shown as it was', function () {
-    RequestLink::acrossPeople()->update(['message_max_chars' => 50_000]);
-    // White space counts as one character and is kept as it was sent, and each "+" is kept as "&#43;": HTML a page may
-    // send cleans to more than it was, past what the sanitizer reads when the message is shown again.
-    $message = fn (int $cleanBytes): string => '<p>'.str_repeat(' ', $cleanBytes - 8 - 12 * 300).'x</p>'.str_repeat('<p>+', 300);
-    $over = $message(RequestMessage::MAX_HTML_BYTES + 1);
-    expect(strlen($over))->toBeLessThan(RequestMessage::MAX_HTML_BYTES)->and(app(RequestMessage::class)->fits($over))->toBeTrue();
+it('keeps a message only as large as its characters allow: markup past that is message_too_long, and at it is kept and shown as it was', function () {
+    // 1,000 characters may take 206,000 bytes. A span of a size and a colour with nothing in it is all markup: no character counts it.
+    $span = '<span data-size="small" data-color="purple"></span>';
+    $spans = intdiv(6 * 1000 + 200_000 - strlen('<p>x</p>'), strlen($span));
+    expect($spans)->toBeLessThan(RequestMessage::MAX_ELEMENTS - 1);
 
-    submitPost($this, ['message_html' => $over])->assertStatus(422)
-        ->assertJsonPath('code', 'message_too_long')->assertJsonPath('limit', 50_000);
+    submitPost($this, ['message_html' => '<p>x'.str_repeat($span, $spans + 1).'</p>'])->assertStatus(422)
+        ->assertJsonPath('code', 'message_too_long')->assertJsonPath('limit', 1000)->assertJsonPath('length', 1);
     expect(RequestSubmission::acrossPeople()->count())->toBe(0);
 
-    submitPost($this, ['message_html' => $message(RequestMessage::MAX_HTML_BYTES)])->assertCreated();
+    submitPost($this, ['message_html' => $kept = '<p>x'.str_repeat($span, $spans).'</p>'])->assertCreated();
     $stored = (string) RequestSubmission::acrossPeople()->sole()->message_html;
-    expect(strlen($stored))->toBe(RequestMessage::MAX_HTML_BYTES)->and(substr_count($stored, '<p>&#43;</p>'))->toBe(300)
-        ->and(app(RequestMessage::class)->shown($stored))->toBe($stored);
+    expect($stored)->toBe($kept)->and(app(RequestMessage::class)->shown($stored))->toBe($stored);
+});
+
+it('keeps white space as it is counted: a run of it is one space, whatever the page sent', function () {
+    submitPost($this, ['message_html' => '<p>a'.str_repeat(' ', 880_000)."b</p>\n\n<p>c\td</p>"])->assertCreated();
+    expect(RequestSubmission::acrossPeople()->sole())->message_html->toBe('<p>a b</p> <p>c d</p>')->message_chars->toBe(7);
 });
 
 it('keeps no more elements than a stored message may have once cleaned: past it is message_too_long, and at it is kept and shown as it was', function () {
