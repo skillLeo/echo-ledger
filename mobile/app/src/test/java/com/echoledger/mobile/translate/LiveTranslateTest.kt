@@ -373,12 +373,17 @@ class LiveTranslateTest {
         assertEquals(1, recorded.said.count { it == "unused grant-1" })
     }
 
-    /** The next stream: once the configuration is there, Soniox sends [replies]. */
+    /** The next stream: once the configuration is there, Soniox sends [replies], and closes when the phone does. */
     private fun upgradeThatSays(vararg replies: String) {
         server.enqueue(
             MockResponse.Builder().webSocketUpgrade(object : WebSocketListener() {
                 override fun onMessage(webSocket: WebSocket, text: String) {
                     replies.forEach { webSocket.send(it) }
+                }
+
+                // Unanswered, the phone's close leaves the stream half open, and the server cannot shut down (5 s, then an error).
+                override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                    webSocket.close(code, null)
                 }
             }).build()
         )
