@@ -12,7 +12,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
-import okhttp3.Request
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
@@ -275,7 +274,8 @@ class LiveTranslateSession(
                     releaseUnusedKey()
                     return@launch
                 }
-                socket = client.newWebSocket(Request.Builder().url(key.websocketUrl).build(), Listener(key))
+                // The key goes with the connection, never in a message (MA-01).
+                socket = client.newWebSocket(SonioxProtocol.request(key), Listener(key))
             }
         }
     }
@@ -461,6 +461,8 @@ class LiveTranslateSession(
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
             val again = synchronized(lock) {
                 if (webSocket !== socket) return
+                // Since the key goes with the connection (MA-01) Soniox may refuse it at the handshake: drop it, as onReply does.
+                if (response?.code == 401 || response?.code == 403) token = null
                 socket = null
                 live = false
                 countOpenTime()
