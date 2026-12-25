@@ -361,6 +361,22 @@ describe('Ask and Copy for AI', function () {
             ->and($passages[0]['blocks'][1])->toBe('Payment: 50% upfront');
     });
 
+    it('keeps the words of an Arabic or Urdu document whole when a line ends with meem', function (string $text, array $blocks) {
+        ClientFile::query()->create(['workspace_id' => $this->client->workspace_id, 'user_id' => $this->device->user_id, 'client_id' => $this->client->id,
+            'name' => 'terms.pdf', 'mime' => 'application/pdf', 'size_bytes' => 10, 'status' => 'ready', 'text' => $text]);
+
+        $this->postJson("/api/clients/{$this->client->id}/ask", ['question' => 'What are the payment terms?'])->assertOk();
+
+        $sent = array_merge(...array_column($this->ai->calls[0][1]['passages'], 'blocks'));
+        expect(array_slice($sent, -count($blocks)))->toBe($blocks)
+            ->and(json_encode($sent))->not->toBeFalse();
+    })->with([
+        'Arabic, one line end after meem' => ["=== Page 1 ===\nشروط الدفع payment terms: بعد التسليم\nخمسون بالمئة\n\nالموعد: كل يوم\n\nانتهى",
+            ["شروط الدفع payment terms: بعد التسليم\nخمسون بالمئة", 'الموعد: كل يوم', 'انتهى']],
+        'Urdu, with the line ends of Windows' => ["payment terms: پہلے آدھی رقم\r\nباقی کام کے بعد\r\n\r\nکل رقم",
+            ["payment terms: پہلے آدھی رقم\r\nباقی کام کے بعد", 'کل رقم']],
+    ]);
+
     it('bundles the brief, memory and recent notes for pasting into an AI project', function () {
         Queue::fake();
         app(ClientWorkspace::class)->makeNotes(clientCall($this, $this->client));
