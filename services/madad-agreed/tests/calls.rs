@@ -408,6 +408,34 @@ fn a_price_per_month_is_read_with_its_month() {
     }
 }
 
+/// Nothing in "Sounds good to me" makes a fact, so no two ears can agree on one. Then the words of both decide.
+#[test]
+fn a_yes_without_a_fact_needs_the_words_of_both_ears() {
+    let ears: [(Option<&str>, u32, bool); 6] = [
+        (Some("Sounds good to me."), 2, true),
+        (Some("That's fine with me."), 2, true),
+        (Some("Sounds good to me, but not now."), 2, false),
+        (Some("Hmm."), 2, false),
+        (None, 2, false),
+        (Some("Sounds good to me."), 1, false),
+    ];
+    for (wrote, count, taken) in ears {
+        let mut call = Call::new("en");
+        call.them(PRICE);
+        call.act(|deals, now| deals.read_back(now));
+        call.me(PRICE);
+        assert!(call.state_now() == AgreedState::WaitingThem);
+        let at = [call.ms + 500, call.ms + 2_500];
+        let mut yes = line("them-9", Side::Them, at, "Sounds good to me.", "en", WELL);
+        yes.facts.clear();
+        yes.ears = count;
+        yes.ear2 = Some(from(json!({"ms": 700, "agrees": true, "text": wrote})));
+        call.give(yes);
+        let is_agreed = call.state_now() == AgreedState::Agreed;
+        assert_eq!(is_agreed, taken, "{wrote:?}, {count} ears");
+    }
+}
+
 /// One fact of a line can be in doubt while the others are clear.
 #[test]
 fn a_not_or_a_yes_in_doubt_stops_the_value_beside_it() {

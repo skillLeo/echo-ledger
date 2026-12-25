@@ -58,7 +58,16 @@ impl Asked<'_> {
             fact.value.as_ref().and_then(|v| v.as_str()) == Some("yes")
                 && fact.ears.is_some_and(|ears| ears >= 2)
         };
-        if line.state != State::Clear || answers.peek().is_none() || !answers.all(is_heard) {
+        // "Sounds good to me" has no word that makes a fact, so the ears never compared one. Then both must have written a
+        // whole yes.
+        let both_wrote_it = || {
+            let wrote = line.ear2.as_ref().and_then(|ear| ear.text.as_deref());
+            line.ears >= 2 && wrote.is_some_and(|text| self.is_only_yes(text, lang))
+        };
+        if line.state != State::Clear
+            || (answers.peek().is_none() && !both_wrote_it())
+            || !answers.all(is_heard)
+        {
             return Verdict::Unclear;
         }
         // Ear 2 heard other words. Which ones is known only in test calls.
