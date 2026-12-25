@@ -170,8 +170,9 @@ final class CaptureSessionsTable
                 ...self::failedActions(),
                 // UX-22: the new Library's ⋯ opens the row's one menu, the same as a right-click and Shift+F10
                 // (filament.v2.context-menu-script; WhatsApp is under its Share ›). Its Delete stays for a phone's left
-                // swipe (filament.v2.library-swipe), which asks first, and is not drawn.
-                ...(ConsoleV2::library() ? [self::rowMenuAction(), self::rowDeleteAction()->extraAttributes(['hidden' => true])] : [
+                // swipe (filament.v2.library-swipe), which asks first, and is not drawn. Under row_menu_v2 the row's own
+                // arrow under the time (filament.v2.library-row) takes the ⋯'s place.
+                ...(ConsoleV2::library() ? [...(ConsoleV2::rowMenu() ? [] : [self::rowMenuAction()]), self::rowDeleteAction()->extraAttributes(['hidden' => true])] : [
                     ActionGroup::make([
                         ViewAction::make()->label(__('Open')),
                         self::renameAction(),
@@ -463,12 +464,13 @@ final class CaptureSessionsTable
 
     /**
      * A format's name in the console's language with its extension kept left to right, so Urdu reads "ورڈ (.docx)"
-     * rather than "(docx.)".
+     * rather than "(docx.)". lang/ur.json keeps the extension in a left-to-right isolate (U+2066 … U+2069) for the
+     * places that show it as text (the row menu, the Export window's title); here the <bdi> takes the isolate's place.
      */
     public static function formatLabel(string $label): Htmlable|string
     {
         $words = __($label);
-        if (preg_match('/^(.*?)\s*(\(\.[a-z0-9]+\))$/u', $words, $m) !== 1) {
+        if (preg_match('/^(.*?)\s*\x{2066}?(\(\.[a-z0-9]+\))\x{2069}?$/u', $words, $m) !== 1) {
             return $words;
         }
 

@@ -93,10 +93,12 @@ export const FIRST_PROJECT_POINTS = [
   "Ask questions about everything in it.",
 ] as const;
 
-export function ProjectsView({ notify, projects, error = null, onReload, onChanged, projectId, onOpenProject, onOpenRecording, expanded, onToggle, requestFocus = null, onRequestFocusHandled, aiNotesInPlan = true, request = null, onRequestHandled, aside = null, renderPage = null, onRequestLink, renderList = null, renderNameDialog = null, renderNewProject = null }: {
+export function ProjectsView({ notify, projects, error = null, onReload, onChanged, projectId, onOpenProject, onOpenRecording, expanded, onToggle, requestFocus = null, onRequestFocusHandled, aiNotesInPlan = true, request = null, onRequestHandled, aside = null, renderPage = null, onRequestLink, requestMessages = false, renderList = null, renderNameDialog = null, renderNewProject = null }: {
   notify: Notify;
   /** The new design's Request files sheet (into a project, or the Inbox); without it this page's own sheet opens. */
   onRequestLink?: (projectId: string | null) => void;
+  /** request_messages (2.0.0-cc): classic's Request files sheet sets the link's message page too. */
+  requestMessages?: boolean;
   /** Every project; null while they load. */
   projects: ClientFolder[] | null;
   /** Why they could not be loaded. */
@@ -285,7 +287,7 @@ export function ProjectsView({ notify, projects, error = null, onReload, onChang
           onDelete={() => remove(dialog.project)} onClose={close} lang={dialogLang} />
       )}
       {dialog.kind === "share" && <ShareDialog target={{ kind: "project", id: dialog.project.id, name: dialog.project.name }} start={dialog.start} notify={notify} onClose={close} />}
-      {dialog.kind === "requests" && <RequestLinksSheet projects={list} projectId={dialog.projectId} focusId={dialog.focusId} notify={notify} onClose={close} />}
+      {dialog.kind === "requests" && <RequestLinksSheet projects={list} projectId={dialog.projectId} messages={requestMessages} focusId={dialog.focusId} notify={notify} onClose={close} />}
     </>
   );
 

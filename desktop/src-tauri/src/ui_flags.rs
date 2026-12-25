@@ -19,7 +19,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
 /// The flags this app knows, as the contract names them.
-pub const KNOWN: [&str; 33] = [
+pub const KNOWN: [&str; 34] = [
     "ui_v2.shell",
     "ui_v2.home",
     "ui_v2.library",
@@ -73,6 +73,8 @@ pub const KNOWN: [&str; 33] = [
     "row_menu_v2",
     // Labels v2 (contract 2.0.0-ce): label icons, the searchable Labels list, labels as chips on the rows.
     "labels_v2",
+    // R3 (contract 2.0.0-cc): a request link's message page: its settings on the link, and Submissions.
+    "request_messages",
     // Contract 2.0.0-cg: the person's own sidebar, hidden, shown and reordered (crate::sidebar, the window's rail).
     "sidebar_custom",
 ];
