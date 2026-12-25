@@ -9,13 +9,14 @@ use App\Models\ClientFile;
 use App\Models\RequestLink;
 use App\Models\RequestSubmission;
 use App\Models\RequestUpload;
+use App\Models\User;
+use App\Services\ActivityFeed;
 use App\Services\InterfaceFlags;
 use App\Services\SettingsRepository;
-use App\Services\Sharing\RequestSends;
 use App\Services\Sharing\RequestSubmissionFiling;
 use App\Services\Storage\RecordingFiles;
 use App\Stt\Audio\AudioPrep;
-use App\Stt\Support\WavFile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use Tests\Feature\Api\Support\InteractsWithDeviceApi;
 
@@ -35,57 +36,7 @@ beforeEach(function () {
     $this->project = Client::factory()->create(['user_id' => $this->device->user_id, 'workspace_id' => $this->device->workspace_id, 'name' => 'Acme']);
 });
 
-/** A link (in the project or none) and a send on it. */
-function ownerLink(object $test, bool $withProject): void
-{
-    app('auth')->forgetGuards();
-    $test->path = parse_url($test->asToken($test->token)->postJson('/api/request-links', $withProject ? ['client_id' => $test->project->id] : ['title' => 'Papers'])
-        ->assertCreated()->json('data.url'), PHP_URL_PATH);
-}
-
-function ownerUpload(object $test, string $send, string $bytes, string $name, array $extra = []): string
-{
-    app('auth')->forgetGuards();
-    $page = $test->withHeaders(['Authorization' => '', RequestSends::HEADER => $send]);
-    $start = $page->postJson($test->path.'/files', ['name' => $name, 'size' => strlen($bytes), 'sha256' => hash('sha256', $bytes), ...$extra])->assertCreated();
-    foreach ($start->json('missing_chunks') as $index) {
-        $chunk = substr($bytes, $index * $start->json('chunk_size'), $start->json('chunk_size'));
-        $test->call('POST', $test->path.'/files/'.$start->json('upload_id').'/chunks/'.$index, [], [], [], ['CONTENT_TYPE' => 'application/octet-stream',
-            'HTTP_ACCEPT' => 'application/json', 'HTTP_UPLOAD_CHUNK_SHA256' => hash('sha256', $chunk), 'HTTP_SEND_TOKEN' => $send], $chunk)->assertOk();
-    }
-    $page->postJson($test->path.'/files/'.$start->json('upload_id').'/complete')->assertOk();
-
-    return (string) $start->json('upload_id');
-}
-
-/** A message with a voice note, a document and a screenshot from Ahmed on the current link; filed when [$file]. */
-function ownerSend(object $test, bool $file = true): RequestSubmission
-{
-    app('auth')->forgetGuards();
-    $send = $test->withHeaders(['Authorization' => '', RequestSends::HEADER => ''])->postJson($test->path.'/sends')->assertCreated()->json('data.send_token');
-    $ids = [
-        ownerUpload($test, $send, WavFile::header(1, 16000, 16, 300_000).random_bytes(300_000), 'note.wav', ['part' => 'voice_note']),
-        ownerUpload($test, $send, 'Scope of work', 'scope.txt'),
-        ownerUpload($test, $send, (string) base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='), 'shot.png', ['part' => 'screenshot']),
-    ];
-    app('auth')->forgetGuards();
-    $id = $test->withHeaders(['Authorization' => '', RequestSends::HEADER => $send])->postJson($test->path.'/submissions', [
-        'message_html' => '<p>Here are the <strong>files</strong>.</p>', 'sender_name' => 'Ahmed', 'sender_email' => 'ahmed@example.test', 'upload_ids' => $ids,
-    ])->assertCreated()->json('data.id');
-    $submission = RequestSubmission::acrossPeople()->findOrFail($id);
-    if ($file) {
-        (new FileRequestSubmissionJob($id))->handle(app(RequestSubmissionFiling::class));
-    }
-
-    return $submission->fresh();
-}
-
-function ownerApi(object $test): object
-{
-    app('auth')->forgetGuards();
-
-    return $test->asToken($test->token);
-}
+require_once __DIR__.'/Support/request_submission_helpers.php';
 
 it('shows a submission with its parts and where each one is, before and after it is filed', function () {
     ownerLink($this, withProject: true);
@@ -162,6 +113,13 @@ it('deletes a submission: recordings to Trash, its files erased, a part moved to
     // A send not filed yet keeps its files on the submission until then.
     $waiting = ownerSend($this, file: false);
     $held = RequestUpload::query()->where('request_submission_id', $waiting->id)->pluck('path')->filter()->all();
+    $uploads = RequestUpload::query()->whereIn('request_submission_id', [$submission->id, $waiting->id])->pluck('id');
+    // Each rang the bell: the item's title holds the sender's name, as it was sent.
+    $bell = fn (): object => User::query()->findOrFail($this->device->user_id)->notifications()
+        ->whereIn('dedupe_key', [ActivityFeed::REQUEST_RECEIVED.':'.$submission->id, ActivityFeed::REQUEST_RECEIVED.':'.$waiting->id]);
+    expect($bell()->count())->toBe(2)
+        ->and(DB::table('notifications')->where('data', 'like', '%Ahmed%')->count())->toBe(2)
+        ->and($uploads)->toHaveCount(6);
 
     ownerApi($this)->deleteJson("/api/request-submissions/{$submission->id}")->assertNoContent();
     ownerApi($this)->deleteJson("/api/request-submissions/{$waiting->id}")->assertNoContent();
@@ -175,6 +133,11 @@ it('deletes a submission: recordings to Trash, its files erased, a part moved to
     foreach ([...$gone->pluck('path')->all(), ...$held] as $path) {
         expect(app(RecordingFiles::class)->exists((string) $path))->toBeFalse();
     }
+    // Nothing of the sender's is left: not the bell's item with their name, not the names or sums of what they sent.
+    expect($bell()->count())->toBe(0)
+        ->and(DB::table('notifications')->where('data', 'like', '%Ahmed%')->count())->toBe(0)
+        ->and(RequestUpload::query()->whereIn('id', $uploads)->get(['name', 'sha256', 'mime'])
+            ->filter(fn (RequestUpload $upload): bool => $upload->name !== '' || $upload->sha256 !== '' || $upload->mime !== null)->all())->toBe([]);
     ownerApi($this)->getJson("/api/request-submissions/{$submission->id}")->assertNotFound();
 });
 

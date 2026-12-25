@@ -91,7 +91,11 @@ function abilityRoutes(): array
         // Since 2.0.0-cc: the maker's submissions.
         'list request submissions' => ['GET', '/api/request-submissions', 'library:read'],
         'show request submission' => ['GET', "/api/request-submissions/{$id}", 'library:read'],
+        'request submission zip' => ['GET', "/api/request-submissions/{$id}/zip", 'library:read'],
         'delete request submission' => ['DELETE', "/api/request-submissions/{$id}", 'sessions:write'],
+        'move request submission' => ['POST', "/api/request-submissions/{$id}/move", 'sessions:write'],
+        'take a part out' => ['DELETE', "/api/request-submissions/{$id}/parts/{$id}", 'sessions:write'],
+        'put a part back' => ['POST', "/api/request-submissions/{$id}/parts/{$id}/restore", 'sessions:write'],
         'resolve app link' => ['GET', '/api/links/resolve', 'library:read'],
         'vocabulary' => ['GET', '/api/vocabulary', 'library:read'],
         'add keyterm' => ['POST', '/api/vocabulary/keyterms', 'sessions:write'],
@@ -110,6 +114,9 @@ function abilityRoutes(): array
         'order lists' => ['PUT', '/api/lists/order', 'sessions:write'],
         'change list' => ['PATCH', "/api/lists/{$id}", 'sessions:write'],
         'delete list' => ['DELETE', "/api/lists/{$id}", 'sessions:write'],
+        // Since 2.0.0-ce: the default labels, and Undo of a delete.
+        'add default lists' => ['POST', '/api/lists/defaults', 'sessions:write'],
+        'restore list' => ['POST', "/api/lists/{$id}/restore", 'sessions:write'],
         // Since 2.0.0-p: saved views and the filter panel's counts.
         'views' => ['GET', '/api/views', 'library:read'],
         'make view' => ['POST', '/api/views', 'sessions:write'],

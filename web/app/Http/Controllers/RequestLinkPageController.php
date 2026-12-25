@@ -9,6 +9,7 @@ use App\Http\Middleware\SecurityHeaders;
 use App\Jobs\FileRequestSubmissionJob;
 use App\Models\RequestLink;
 use App\Models\RequestSend;
+use App\Models\RequestSubmission;
 use App\Models\RequestUpload;
 use App\Models\User;
 use App\Services\Accounts\Turnstile;
@@ -24,6 +25,7 @@ use Closure;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Facades\App;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 
@@ -54,6 +56,8 @@ final class RequestLinkPageController extends Controller
             return $this->messagePage($request, $link, $token);
         }
         $project = $this->links->project($link);
+        // The files page has English words only, so it stays English (left to right) whatever the visitor reads.
+        App::setLocale('en');
 
         return response()->view('share.request', [
             'link' => $link,
@@ -136,9 +140,10 @@ final class RequestLinkPageController extends Controller
                 'upload_ids.*' => ['string', 'max:64'],
             ], ['sender_name.required' => 'Add your name.', 'sender_email.required' => 'Add your email address.']);
             [$submission, $new] = app(RequestSubmissions::class)->submit($link, $send, $data);
-            // Its parts are filed after the answer; sent again, what is left is filed again. Only a new one rings the bell.
-            FileRequestSubmissionJob::dispatch($submission->id);
+            // A new one's parts are filed after the answer, and it rings the bell. Sent again, nothing is filed again: a part
+            // its maker moved back to the submission meanwhile stays there.
             if ($new) {
+                FileRequestSubmissionJob::dispatch($submission->id);
                 app(RequestSubmissionNotices::class)->received($submission);
             }
 
@@ -164,6 +169,7 @@ final class RequestLinkPageController extends Controller
                 'part' => ['nullable', 'string', 'in:voice_note,screenshot'],
                 'duration_ms' => ['nullable', 'integer', 'min:0'],
             ], ['size.min' => 'This file is empty.']);
+            self::stillOpen($send);
             /** @var array{name: string, size: int, sha256: string, type?: string|null, part?: string|null, duration_ms?: int|null} $data */
             $upload = $this->links->start($link, $data, $send);
 
@@ -219,8 +225,17 @@ final class RequestLinkPageController extends Controller
         }
     }
 
+    /** A send that made its submission takes no more files (`409 already_sent`): "Send more" starts a new send. */
+    private static function stillOpen(?RequestSend $send): void
+    {
+        if ($send !== null && RequestSubmission::acrossPeople()->where('request_send_id', $send->id)->exists()) {
+            throw new ApiError(409, 'already_sent', 'This message was sent already. Open the page again to send more.');
+        }
+    }
+
     private function upload(RequestLink $link, ?RequestSend $send, string $id): RequestUpload
     {
+        self::stillOpen($send);
         $upload = $link->uploads()->where('request_send_id', $send?->id)->find($id);
         if (! $upload instanceof RequestUpload) {
             throw new ApiError(404, 'not_found', 'This upload is not here.');
