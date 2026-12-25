@@ -6,9 +6,11 @@
 //   settings  Message settings… on a link, at the link's own values.
 //   submissions  Shared › Submissions (the Library's Submissions row current): what came with no project, each with its
 //             message drawn from the server's cleaned HTML, its voice notes and its files (one in Trash, one moved);
+//   long-cut  a message too long for the list ("&longmessage=1"): its first words and Show more;
+//   long-whole  the same card once Show more was pressed;
 //   project   a project's Submissions tab (Acme Holdings), what came through its own request links.
 // Each picture is docs/design/screens/desktop/request-messages/<platform>-<lang>-<theme>-<shot>.png.
-//   node scripts/requestMessages.mjs
+//   node scripts/requestMessages.mjs [long]      with "long", only the two pictures of a long message
 import { createServer } from "vite";
 import { chromium } from "playwright";
 import { mkdir } from "node:fs/promises";
@@ -26,14 +28,15 @@ const browser = await chromium.launch();
 await mkdir(out, { recursive: true });
 const words = (en, ur) => new RegExp(`^(${en}|${ur})$`);
 let count = 0;
+const onlyLong = process.argv.includes("long");
 
-async function shared(platform, lang, theme) {
+async function shared(platform, lang, theme, more = "") {
   const page = await browser.newPage({ viewport: { width: 1280, height: 860 }, reducedMotion: "reduce" });
   page.setDefaultTimeout(120_000);
   // Menus and key hints follow navigator.platform, which is this Mac's unless it says otherwise.
   await page.addInitScript((p) => Object.defineProperty(Navigator.prototype, "platform", { get: () => p, configurable: true }), platform === "macos" ? "MacIntel" : "Win32");
   const where = `${platform === "windows" ? "&platform=windows" : "&platform=macos&lights=1"}&theme=${theme}`;
-  await page.goto(`${base}scripts/screens/index.html?screen=library&uiflags=${FLAGS},${LAUNCH_FLAGS},v21_urdu,request_messages${where}&applang=${lang}`);
+  await page.goto(`${base}scripts/screens/index.html?screen=library&uiflags=${FLAGS},${LAUNCH_FLAGS},v21_urdu,request_messages${where}&applang=${lang}${more}`);
   await page.locator('nav[data-nav="main"]').waitFor();
   await page.waitForTimeout(1200);
   await page.getByRole("button", { name: words("Shared", "شیئر شدہ") }).first().click();
@@ -53,7 +56,19 @@ try {
     for (const lang of ["en", "ur"]) {
       for (const theme of ["light", "dark"]) {
         const name = `${platform}-${lang}-${theme}`;
-        let page = await shared(platform, lang, theme);
+        let page = await shared(platform, lang, theme, "&longmessage=1");
+        await page.getByRole("tab", { name: /Submissions|موصول پیغامات/ }).click();
+        const long = page.locator(".el-submission").first();
+        const more = long.getByRole("button", { name: words("Show more", "مزید دکھائیں") });
+        await more.scrollIntoViewIfNeeded();
+        await shot(page, `${name}-long-cut`);
+        await more.click();
+        await more.waitFor({ state: "detached" });
+        await shot(page, `${name}-long-whole`);
+        await page.close();
+        if (onlyLong) continue;
+
+        page = await shared(platform, lang, theme);
         await page.getByRole("button", { name: words("New request link", "نیا درخواست کا لنک") }).click();
         const sheet = page.locator(".el-sheet").first();
         await sheet.waitFor();

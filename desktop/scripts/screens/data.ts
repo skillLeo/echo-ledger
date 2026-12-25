@@ -304,6 +304,32 @@ export const SUBMISSIONS: RequestSubmission[] = [
     created_at: at(2, 11, 20) },
 ];
 
+/** `&longmessage=1`: Bilal's message is one the list cuts (2.0.0-cn): its first 1,000 characters there, whole by itself. */
+const LONG_MESSAGE: [string, string[]][] = [
+  ["Hi Ayesha, here is everything from the mill this week, so we can settle the March order on Monday.", []],
+  ["Where the order stands:", [
+    "Cotton lawn: 40,000 metres are woven, 31,500 of them checked. The rest is checked by Thursday evening.",
+    "Dyeing moved to the second shift, because the morning steam pressure was too low for the dark blues.",
+    "Printing starts on 14 March with the four floral designs; the two stripes wait for your approval.",
+  ]],
+  ["We had one real problem. Two rolls from the first batch came out lighter than the sample you signed. We kept them apart, dyed a new test piece on Tuesday, and it now matches the sample in daylight and under the shop lights. I would still like you to see it before we run the other 9,000 metres.", []],
+  ["What I need from you:", [
+    "A yes or no on the test piece, by Friday noon if you can.",
+    "The final carton size. The buyer's sheet says 60 by 40, but your last email says 55 by 40.",
+    "The name for the customs form: Khan Traders or Khan Traders International.",
+    "Whether the labels go in the collar or the side seam. We have thread for both.",
+  ]],
+  ["If all four are settled by Friday, the first truck leaves on 21 March and the second three days later. The voice notes explain the dyeing in more detail, and the order sheet has the new totals.", []],
+  ["Thank you, Bilal", []],
+];
+const longText = LONG_MESSAGE.map(([words, items]) => [words, ...items.map((item) => `- ${item}`)].join("\n")).join("\n\n");
+export const LONG_SUBMISSION: RequestSubmission = {
+  ...SUBMISSIONS[0],
+  message_html: LONG_MESSAGE.map(([words, items]) => `<p>${words}</p>${items.length ? `<ul>${items.map((item) => `<li>${item}</li>`).join("")}</ul>` : ""}`).join(""),
+  message_text: longText, message_cut: false, message_chars: longText.length,
+};
+export const CUT_SUBMISSION: RequestSubmission = { ...LONG_SUBMISSION, message_html: null, message_text: `${longText.slice(0, 1000).trimEnd()}…`, message_cut: true };
+
 /** Settings → Account (v1.5). */
 export const ACCOUNT = {
   name: "Ayesha Khan",

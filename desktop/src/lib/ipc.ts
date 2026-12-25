@@ -1564,6 +1564,9 @@ export interface RequestSubmission {
   /** The server's cleaned HTML: shown only through lib/messageHtml (an allow-list of elements), never as HTML. */
   message_html: string | null;
   message_text: string | null;
+  /** The list cut a very long message (2.0.0-cn): no HTML, and only its first words as text; `requestSubmission` has it
+   *  whole. Missing from an older server, which never cuts one. */
+  message_cut?: boolean;
   message_chars: number | null;
   counts: { voice_notes: number; recordings: number; screenshots: number; files: number };
   parts: SubmissionPart[];
@@ -3027,6 +3030,8 @@ export const api = {
   /** A page of submissions: a project's, "none" (the Library's Submissions) or all; null without them (the flag off). */
   requestSubmissions: (clientId: string | null, cursor: string | null = null, requestLinkId: string | null = null) =>
     invoke<{ data: RequestSubmission[]; next_cursor: string | null } | null>("request_submissions", { clientId, requestLinkId, cursor }),
+  /** One submission by itself, its message always whole (the list cuts a very long one: `message_cut`). */
+  requestSubmission: (id: string) => invoke<{ data: RequestSubmission }>("request_submission", { id }),
   /** The whole submission, or only `partIds`, into a project (null: back to the submission; a recording to the Inbox). */
   moveRequestSubmission: (id: string, clientId: string | null, partIds: string[] = []) => invoke<{ data: RequestSubmission }>("request_submission_move", { id, clientId, partIds }),
   removeSubmissionPart: (id: string, part: string) => invoke<{ data: RequestSubmission }>("request_submission_part_remove", { id, part }),

@@ -4103,6 +4103,8 @@ button.el-row__label:hover { color: var(--el-role-text-primary); }
 .el-submission__head { display: flex; align-items: flex-start; gap: var(--el-space-12); }
 .el-submission__who { display: flex; flex-direction: column; gap: var(--el-space-2); flex: 1; min-inline-size: 0; }
 .el-submission__who > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Show more under a cut message: close below it, the button's words in line with the message's. */
+.el-submission__whole { margin-block-start: calc(-1 * var(--el-space-8)); margin-inline-start: calc(-1 * var(--el-space-8)); }
 .el-submission__group { display: flex; flex-direction: column; gap: var(--el-space-4); }
 .el-submission__group > h4 { display: flex; align-items: center; gap: var(--el-space-8); margin: 0; }
 .el-submission__parts {

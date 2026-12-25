@@ -222,6 +222,161 @@ describe("a submission's menus", () => {
   });
 });
 
+describe("a message too long for the list (message_cut, 2.0.0-cn)", () => {
+  const WORDS = "The first words of a very long message";
+  const WHOLE = submission("s1", { message_html: `<p>${WORDS}, and <strong>all the rest</strong> of it.</p>`, message_text: `${WORDS}, and all the rest of it.`, message_cut: false });
+  const CUT = submission("s1", { message_html: null, message_text: `${WORDS}…`, message_cut: true });
+  const showMore = () => within(card()).queryByRole("button", { name: "Show more" });
+  const openIt = async () => {
+    fireEvent.click(showMore()!);
+    await act(flushAsync);
+  };
+  const copies = (writeText = vi.fn((_text: string) => Promise.resolve())) => {
+    Object.assign(navigator, { clipboard: { writeText } });
+    return writeText;
+  };
+  beforeEach(() => {
+    respond("request_submissions", { data: [CUT], next_cursor: null });
+    respond("request_submission", { data: WHOLE });
+  });
+
+  it("shows its first words and Show more, which reads the submission by itself and shows all of it", async () => {
+    let answer: (value: unknown) => void = () => undefined;
+    respondWith("request_submission", () => new Promise((resolve) => { answer = resolve; }));
+    await show();
+    expect(card()).toHaveTextContent(`${WORDS}…`);
+    expect(card()).not.toHaveTextContent("No message, only files.");
+    expect(callsOf("request_submission")).toHaveLength(0);
+
+    await openIt();
+    expect(callsOf("request_submission")).toEqual([{ id: "s1" }]);
+    const busy = within(card()).getByRole("button", { name: "Loading…" });
+    fireEvent.click(busy);
+    expect(callsOf("request_submission")).toHaveLength(1);
+
+    answer({ data: WHOLE });
+    await act(flushAsync);
+    expect(card()).toHaveTextContent(`${WORDS}, and all the rest of it.`);
+    expect(within(card()).getByText("all the rest").tagName).toBe("STRONG");
+    expect(card()).not.toHaveTextContent("…");
+    expect(showMore()).toBeNull();
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it("when it can't be read, says why and keeps the first words and the button", async () => {
+    fail("request_submission", "The server can't be reached.");
+    await show();
+    await openIt();
+    expect(notify).toHaveBeenCalledWith("The server can't be reached.", true);
+    expect(card()).toHaveTextContent(`${WORDS}…`);
+    respond("request_submission", { data: WHOLE });
+    await openIt();
+    expect(card()).toHaveTextContent("all the rest of it.");
+  });
+
+  it("Copy message reads the whole message first and copies all of it; the card stays as it is", async () => {
+    const writeText = copies();
+    await show();
+    await pick("Actions for Ahmed", "Copy message");
+    expect(callsOf("request_submission")).toEqual([{ id: "s1" }]);
+    expect(writeText.mock.calls).toEqual([[`${WORDS}, and all the rest of it.`]]);
+    expect(notify.mock.calls).toEqual([["Message copied", false, undefined]]);
+    expect(showMore()).toBeInTheDocument();
+  });
+
+  it("Copy message copies nothing when the whole message can't be read, or is gone, and says so", async () => {
+    const writeText = copies();
+    fail("request_submission", "The server can't be reached.");
+    await show();
+    await pick("Actions for Ahmed", "Copy message");
+    expect(notify.mock.calls).toEqual([["Couldn't copy.", true]]);
+    notify.mockClear();
+    respond("request_submission", { data: { ...WHOLE, message_html: null, message_text: null } });
+    await pick("Actions for Ahmed", "Copy message");
+    expect(notify.mock.calls).toEqual([["Couldn't copy.", true]]);
+    expect(writeText).not.toHaveBeenCalled();
+  });
+
+  it("once opened, it is copied as it is on screen, without asking again", async () => {
+    const writeText = copies();
+    await show();
+    await openIt();
+    await pick("Actions for Ahmed", "Copy message");
+    expect(writeText).toHaveBeenCalledWith(`${WORDS}, and all the rest of it.`);
+    expect(callsOf("request_submission")).toHaveLength(1);
+  });
+
+  it("an opened message stays whole when the list is loaded again, and one never opened stays cut", async () => {
+    const other = submission("s2", { sender: { name: "Sara", email: null }, message_html: null, message_text: "Sara's first words…", message_cut: true });
+    respond("request_submissions", { data: [CUT, other], next_cursor: null });
+    const panel = (clientId: string) => <div className="el-root"><SubmissionsPanel clientId={clientId} projects={PROJECTS} notify={notify} onOpenRecording={onOpenRecording} /></div>;
+    const { rerender } = render(panel("none"));
+    await act(flushAsync);
+    await openIt();
+    rerender(panel("c1"));
+    await act(flushAsync);
+    expect(callsOf("request_submissions")).toHaveLength(2);
+    expect(card()).toHaveTextContent("all the rest of it.");
+    expect(showMore()).toBeNull();
+    const sara = screen.getByRole("region", { name: "Submission from Sara" });
+    expect(sara).toHaveTextContent("Sara's first words…");
+    expect(within(sara).getByRole("button", { name: "Show more" })).toBeInTheDocument();
+  });
+
+  it("a message opened while the next page is on its way stays whole when the page comes", async () => {
+    let answer: (value: unknown) => void = () => undefined;
+    respondWith("request_submissions", (args) => (args.cursor ? new Promise((resolve) => { answer = resolve; }) : { data: [CUT], next_cursor: "c2" }));
+    await show();
+    fireEvent.click(screen.getAllByRole("button", { name: "Show more" }).find((button) => !card().contains(button))!);
+    await openIt();
+    answer({ data: [submission("s3", { sender: { name: "Sara", email: null } })], next_cursor: null });
+    await act(flushAsync);
+    expect(screen.getByRole("region", { name: "Submission from Sara" })).toBeInTheDocument();
+    expect(card()).toHaveTextContent("all the rest of it.");
+    expect(showMore()).toBeNull();
+  });
+
+  it("a change's answer has the message whole: a card still cut stays cut, an opened one stays open", async () => {
+    const parts = [part("ps", "screenshot", { name: "screen.png", removed_at: NOW.toISOString() })];
+    respond("request_submission_part_remove", { data: { ...WHOLE, parts } });
+    respond("request_submission_part_restore", { data: WHOLE });
+    await show();
+    await pick("More for screen.png", "Remove");
+    expect(card()).toHaveTextContent("In Trash");
+    expect(card()).toHaveTextContent(`${WORDS}…`);
+    await openIt();
+    await pick("More for screen.png", "Restore");
+    expect(card()).not.toHaveTextContent("In Trash");
+    expect(card()).toHaveTextContent("all the rest of it.");
+    expect(showMore()).toBeNull();
+  });
+
+  it("a server without message_cut works as before: no Show more, and the copy asks for nothing", async () => {
+    const writeText = copies();
+    const old = submission("s1");
+    expect("message_cut" in old).toBe(false);
+    respond("request_submissions", { data: [old], next_cursor: null });
+    await show();
+    expect(within(card()).getByText("invoices").tagName).toBe("STRONG");
+    expect(showMore()).toBeNull();
+    await pick("Actions for Ahmed", "Copy message");
+    expect(writeText).toHaveBeenCalledWith(old.message_text);
+    expect(callsOf("request_submission")).toHaveLength(0);
+  });
+
+  it("in Urdu its button and its refusals are the catalogue's", async () => {
+    await setLanguage("ur", { root: false });
+    fail("request_submission", "x");
+    copies();
+    await show();
+    expect(screen.getByRole("button", { name: "مزید دکھائیں" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Ahmed/ }));
+    fireEvent.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: "پیغام کاپی کریں" }));
+    await act(flushAsync);
+    expect(notify).toHaveBeenCalledWith("کاپی نہیں ہو سکا۔", true);
+  });
+});
+
 describe("Shared › Submissions", () => {
   function Page({ messages, start }: { messages: boolean; start: SharedTab }) {
     const [tab, setTab] = useState<SharedTab>(start);
