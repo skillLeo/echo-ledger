@@ -83,6 +83,7 @@ object RowProgress {
         "roman" -> "Roman Urdu"
         "urdu" -> "Urdu"
         "english" -> "English"
+        "arabic" -> "Arabic"
         else -> view
     }
 

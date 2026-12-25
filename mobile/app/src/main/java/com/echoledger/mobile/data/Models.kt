@@ -1233,8 +1233,8 @@ data class ViewsSummaryDto(
 )
 
 /**
- * `GET /api/transcripts/{id}/views` (since v1.2): the Roman Urdu and English reading views, each a list aligned with the
- * segments (null for an empty line). The transcript itself never changes.
+ * `GET /api/transcripts/{id}/views` (since v1.2): the reading views, each a list aligned with the segments (null for an
+ * empty line); `arabic` only where the server offers it. The transcript itself never changes.
  */
 @Serializable
 data class TranscriptViewsDto(
@@ -1243,6 +1243,7 @@ data class TranscriptViewsDto(
     val roman: List<String?>? = null,
     val english: List<String?>? = null,
     val urdu: List<String?>? = null,
+    val arabic: List<String?>? = null,
     val model: String? = null,
     val error: String? = null,
     /** Lines shown with their original words in a view because the view failed the checks twice (since v1.3). */

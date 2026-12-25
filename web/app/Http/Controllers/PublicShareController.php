@@ -236,11 +236,15 @@ final class PublicShareController extends Controller
         $primary = $session->recordings()->where('role', 'primary')->first();
         $hasAudio = $primary !== null && $primary->isReady();
 
+        // Since Madad: a link to the Arabic view (once made) reads in Arabic: Naskh, its lines right to left.
+        $arabicView = $transcript instanceof Transcript && $link->view === 'arabic' && app(TranscriptViews::class)->textsFor($transcript, 'arabic') !== null;
+
         return response()->view('share.show', [
             'session' => $session,
             'lines' => $transcript instanceof Transcript ? $this->exporter->lines($transcript, $session, $link->view) : [],
             // Urdu and Arabic lines get their own letter forms (not while a Latin-letter view is shown).
-            'languageCode' => $transcript instanceof Transcript && $link->view === null ? LanguageChoice::normalize($transcript->language) : null,
+            'languageCode' => $arabicView ? 'ar' : ($transcript instanceof Transcript && $link->view === null ? LanguageChoice::normalize($transcript->language) : null),
+            'rtlLines' => $arabicView,
             // The letters of the original's words beside a translated line to check ("Check amount", CheckMarks).
             'spokenCode' => $transcript instanceof Transcript ? LanguageChoice::normalize($transcript->language) : null,
             // Show as: say which view the reader sees (only when it is ready; otherwise the original words show).

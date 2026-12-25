@@ -16,14 +16,15 @@ import com.echoledger.mobile.data.SegmentDto
 import com.echoledger.mobile.data.TranscriptViewsDto
 
 /**
- * Show as (since v1.2): the transcript in its own words, or the Roman Urdu or English reading view the server wrote
- * (Claude). The views are labelled; the transcript itself never changes.
+ * Show as (since v1.2): the transcript in its own words, or a reading view the server wrote (Claude): Roman Urdu, English,
+ * Urdu, and Arabic for an English or Urdu call where the server offers it. The views are labelled; the transcript itself never changes.
  */
 enum class ShowAs(val key: String, val label: String) {
     ORIGINAL("original", "Original"),
     ROMAN("roman", "Roman Urdu"),
     ENGLISH("english", "English"),
-    URDU("urdu", "اردو");
+    URDU("urdu", "اردو"),
+    ARABIC("arabic", "العربية");
 
     companion object {
         fun of(key: String?): ShowAs = entries.firstOrNull { it.key == key } ?: ORIGINAL
@@ -50,6 +51,7 @@ enum class ShowAs(val key: String, val label: String) {
             ROMAN -> "Roman Urdu"
             ENGLISH -> "English"
             URDU -> "Urdu"
+            ARABIC -> "Arabic"
         }
 
         /** The text of each line in [view], aligned with [segments]; null for the original words or a view not ready. */
@@ -58,6 +60,7 @@ enum class ShowAs(val key: String, val label: String) {
             val texts = when (view) {
                 ROMAN -> ready.roman
                 ENGLISH -> ready.english
+                ARABIC -> ready.arabic
                 else -> ready.urdu
             } ?: return null
             return segments.indices.map { texts.getOrNull(it) }
@@ -75,7 +78,7 @@ enum class ShowAs(val key: String, val label: String) {
     }
 }
 
-/** Roman Urdu · اردو · English · Original as one segmented control (only the views made for this language), and the status. */
+/** Roman Urdu · English · اردو · العربية · Original as one segmented control (only the views made for this language), and the status. */
 @Composable
 internal fun ShowAsRow(available: List<String>, selected: ShowAs, views: TranscriptViewsDto?, onPick: (ShowAs) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(Space.s1)) {

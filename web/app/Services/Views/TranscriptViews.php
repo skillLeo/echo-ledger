@@ -10,9 +10,11 @@ use App\Jobs\MakeTranscriptViewsJob;
 use App\Models\CaptureSession;
 use App\Models\Transcript;
 use App\Models\UsageLedgerEntry;
+use App\Models\User;
 use App\Services\CredentialVault;
 use App\Services\Entitlements\Entitlements;
 use App\Services\FastPath;
+use App\Services\InterfaceFlags;
 use App\Services\Madad\KeyFacts\Book;
 use App\Services\Madad\KeyFacts\Doubt;
 use App\Services\Madad\KeyFacts\Fact;
@@ -28,6 +30,7 @@ use App\Services\Usage\UsagePeriod;
 use App\Services\Workspaces\PlanLimits;
 use App\Stt\LanguageChoice;
 use App\Stt\ScriptCheck;
+use App\Support\FlagScope;
 use App\Support\ProviderText;
 use App\Support\UnsureMarkers;
 use App\Support\UrduText;
@@ -50,8 +53,23 @@ use WeakMap;
  */
 final class TranscriptViews
 {
-    /** view => label */
-    public const VIEWS = ['roman' => 'Roman Urdu', 'urdu' => 'اردو', 'english' => 'English'];
+    /**
+     * view => label. Since Madad: `arabic`, an Arabic translation of an English or Urdu call, labelled by its own name as
+     * اردو is, and offered only while ARABIC_FLAG is on for the call's owner (available()).
+     */
+    public const VIEWS = ['roman' => 'Roman Urdu', 'urdu' => 'اردو', 'english' => 'English', 'arabic' => 'العربية'];
+
+    /** The flag the Arabic view goes by (the Gulf plan's Part A): off, English and Urdu calls have today's views. */
+    public const ARABIC_FLAG = 'gt_captions';
+
+    /** The languages whose calls get the Arabic view while ARABIC_FLAG is on. */
+    public const ARABIC_FROM = ['en', 'ur'];
+
+    /**
+     * Letters only Urdu (or Persian) writes, never Arabic: an Arabic view with one of them was written in Urdu letters
+     * (ی and ک read differently from ي and ك in Naskh). گ پ چ ژ are left out: Gulf writing uses them for foreign sounds.
+     */
+    private const URDU_ONLY_LETTERS = '/[\x{0679}\x{0688}\x{0691}\x{06BA}\x{06BE}\x{06C1}\x{06C3}\x{06CC}\x{06D2}\x{06D3}\x{06A9}]/u';
 
     /** Since U19: an export of several recordings in each one's own view as shown (its default view once made). */
     public const SHOWN = 'shown';
@@ -78,7 +96,7 @@ final class TranscriptViews
     private const SECOND_REQUESTS_MAY_FAIL = 2;
 
     /** The language the key facts reader reads each view in. */
-    private const FACTS_LANGUAGE = ['roman' => 'ur-Latn', 'urdu' => 'ur', 'english' => 'en'];
+    private const FACTS_LANGUAGE = ['roman' => 'ur-Latn', 'urdu' => 'ur', 'english' => 'en', 'arabic' => 'ar'];
 
     /** Source characters per request; a chunk whose answer does not fit is split again. */
     public const CHUNK_CHARS = 6000;
@@ -135,18 +153,59 @@ final class TranscriptViews
     /**
      * The views a transcript can have (plan A3): Urdu and mixed calls Roman Urdu, اردو (English words back in English
      * letters) and an English translation; English calls an Urdu translation; Arabic English and Urdu translations;
-     * the other languages an English translation.
+     * the other languages an English translation. Since Madad, English and Urdu calls an Arabic translation too, last,
+     * while ARABIC_FLAG is on for the call's owner.
      *
      * @return list<string>
      */
     public static function available(Transcript $transcript): array
     {
-        return match (self::sourceLanguage($transcript)) {
+        $language = self::sourceLanguage($transcript);
+        $views = match ($language) {
             'ur' => ['roman', 'urdu', 'english'],
             'en' => ['urdu'],
             'ar' => ['english', 'urdu'],
             default => ['english'],
         };
+
+        return in_array($language, self::ARABIC_FROM, true) && self::arabicOn($transcript) ? [...$views, 'arabic'] : $views;
+    }
+
+    /**
+     * Whether ARABIC_FLAG is on for the owner of [$transcript]'s call. Off, and on for everyone, look nobody up; the
+     * admin's lists look the owner up once per transcript as loaded, as entitled() does.
+     */
+    private static function arabicOn(Transcript $transcript): bool
+    {
+        $flags = app(InterfaceFlags::class);
+        $rule = $flags->rules()[self::ARABIC_FLAG] ?? null;
+        if ($rule === null || InterfaceFlags::availabilityOf($rule) === 'everyone') {
+            return $rule !== null;
+        }
+        self::$arabicOn ??= new WeakMap;
+        if (! isset(self::$arabicOn[$transcript])) {
+            $session = CaptureSession::acrossPeople()->withTrashed()->find($transcript->capture_session_id, ['id', 'workspace_id', 'user_id']);
+            self::$arabicOn[$transcript] = $session instanceof CaptureSession
+                && $flags->decide(self::ARABIC_FLAG, new FlagScope((int) $session->user_id, $session->workspace_id !== null ? (int) $session->workspace_id : null, false));
+        }
+
+        return self::$arabicOn[$transcript];
+    }
+
+    /** @var WeakMap<Transcript, bool>|null whether ARABIC_FLAG is on for each loaded transcript's owner (arabicOn) */
+    private static ?WeakMap $arabicOn = null;
+
+    /**
+     * VIEWS as a list of choices for [$user] in [$workspaceId] (a bulk export's Show as): without the Arabic view while
+     * ARABIC_FLAG is off for them, so nobody sees a choice they never get.
+     *
+     * @return array<string, string>
+     */
+    public static function choicesFor(?User $user, ?int $workspaceId = null): array
+    {
+        $on = $user instanceof User && app(InterfaceFlags::class)->active(self::ARABIC_FLAG, $user, $workspaceId);
+
+        return $on ? self::VIEWS : array_diff_key(self::VIEWS, ['arabic' => true]);
     }
 
     /** The language the views are made from: the transcript's, Urdu for an Auto one in Urdu letters, else English. */
@@ -164,8 +223,9 @@ final class TranscriptViews
      * The views of a converted line that fail the checks, given its original [$source]: a missing or empty view, Hindi
      * letters, a marker lost or added, and for a transliteration (Roman Urdu, and اردو of an Urdu call) a word count more
      * than 25 % away from the original or, since v1.5 (Phase 1C), a word whose sound is not the original's
-     * (App\Services\Views\SoundCheck), and since Madad (GT-02) a key fact that is not the original's (factDoubts; left out
-     * with [$facts] false). Pure; unit-tested.
+     * (App\Services\Views\SoundCheck), for an Arabic view (since Madad) a letter only Urdu writes, or no Arabic letter for a
+     * line of three words or more (the original copied), and since Madad (GT-02) a key fact that is not the original's
+     * (factDoubts; left out with [$facts] false). Pure; unit-tested.
      *
      * @param  array<string, string>  $out  view => text
      * @param  list<string>  $views
@@ -189,6 +249,7 @@ final class TranscriptViews
                 // Since v1.5 (Phase 1C): every word keeps its sound ("تعل" never becomes "dekh"); a dropped word fails
                 // here too, while number words written as digits ("دو ہزار پانچ سو" → "2,500") may make fewer words.
                 || ($transliteration && ! SoundCheck::matches($source, $text))
+                || ($view === 'arabic' && ! self::readsAsArabic($text, $words))
                 // Since Madad (GT-02): every number, amount, percent, date and time stays ("15,000" never becomes
                 // "50,000"). In a transliteration too: its sound check lets a number word become any digits.
                 || ($facts && self::factDoubts($source, $text, $view, $language) !== [])) {
@@ -197,6 +258,21 @@ final class TranscriptViews
         }
 
         return $failed;
+    }
+
+    /**
+     * Whether an Arabic view's [$text] is in Arabic letters: none only Urdu writes, and some Arabic letter when the
+     * original has [$words] of three or more (a short line may be a name or a number kept as it is).
+     */
+    private static function readsAsArabic(string $text, int $words): bool
+    {
+        return ! self::hasUrduLetters($text) && ($words < 3 || ScriptCheck::counts($text)['arabic'] > 0);
+    }
+
+    /** Whether [$text] has a letter only Urdu (or Persian) writes: in an Arabic view, a line that kept its Urdu words. */
+    public static function hasUrduLetters(string $text): bool
+    {
+        return preg_match(self::URDU_ONLY_LETTERS, $text) === 1;
     }
 
     /**
@@ -394,7 +470,10 @@ final class TranscriptViews
      * What the apps show: `status` none | making | ready | failed | unavailable, and when ready each view as a list
      * aligned with the segments (null for an empty line).
      *
-     * @return array{status: string, available: list<string>, roman: list<string|null>|null, english: list<string|null>|null, urdu: list<string|null>|null, default: string, model: string|null, made_at: string|null, error: string|null, progress: object|array<string, array{done: int, total: int}>, kept: object|array<string, list<int>>, check: object|array<string, object>}
+     * Since Madad `arabic` too. Ready views made before the Arabic view was offered are listed without it in `available`
+     * (they have no Arabic lines) until they are made again, as after an edit.
+     *
+     * @return array{status: string, available: list<string>, roman: list<string|null>|null, english: list<string|null>|null, urdu: list<string|null>|null, arabic: list<string|null>|null, default: string, model: string|null, made_at: string|null, error: string|null, progress: object|array<string, array{done: int, total: int}>, kept: object|array<string, list<int>>, check: object|array<string, object>}
      */
     public function state(Transcript $transcript): array
     {
@@ -405,6 +484,13 @@ final class TranscriptViews
         // out (see expected).
         $status = $stored === 'none' ? (self::expected($transcript, $available) ?? 'none') : $stored;
         $ready = $status === 'ready';
+        if ($ready && in_array('arabic', $available, true) && ! is_array($views['arabic'] ?? null)) {
+            $available = array_values(array_diff($available, ['arabic']));
+        }
+        if ($ready && is_array($views) && ! in_array('arabic', $available, true)) {
+            // Made while it was offered, and not offered now: nothing of it is named either.
+            $views = [...$views, 'kept' => array_diff_key((array) ($views['kept'] ?? []), ['arabic' => true]), 'check' => array_diff_key((array) ($views['check'] ?? []), ['arabic' => true])];
+        }
 
         return [
             'status' => $status,
@@ -412,6 +498,7 @@ final class TranscriptViews
             'roman' => $ready && in_array('roman', $available, true) ? self::aligned($views['roman'] ?? [], $transcript) : null,
             'english' => $ready && in_array('english', $available, true) ? self::aligned($views['english'] ?? [], $transcript) : null,
             'urdu' => $ready && in_array('urdu', $available, true) ? self::aligned($views['urdu'] ?? [], $transcript) : null,
+            'arabic' => $ready && in_array('arabic', $available, true) ? self::aligned($views['arabic'] ?? [], $transcript) : null,
             'default' => self::defaultView($available, self::sourceLanguage($transcript)),
             'model' => $ready ? ($views['model'] ?? null) : null,
             'made_at' => $ready ? ($views['made_at'] ?? null) : null,

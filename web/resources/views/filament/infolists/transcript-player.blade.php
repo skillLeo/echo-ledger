@@ -404,6 +404,7 @@
             .el-player .el-views button { min-height: 30px; padding: 0 12px; border-radius: 999px; font-size: 13px; font-weight: 500; color: var(--el-muted); }
             .el-player .el-views button[aria-pressed=true] { background: var(--el-bg); color: var(--el-text); box-shadow: 0 1px 2px rgba(0,0,0,.08); }
             .el-player .el-views button:lang(ur) { font-family: "Noto Nastaliq Urdu", var(--font-sans-stack); font-size: 14px; }
+            .el-player .el-views button:lang(ar) { font-family: "Noto Naskh Arabic", var(--font-sans-stack); font-size: 14px; }
             .el-player .el-views button[data-unmade] { font-style: normal; opacity: .75; }
             .el-player .el-views .el-views-lock { display: inline-flex; align-items: center; padding: 0 6px; }
             /* The docked player: it stays at the bottom of the window while the transcript scrolls under it. */
@@ -472,14 +473,15 @@
                 <span x-show="d.status && d.status !== 'completed'" x-text="'· ' + (d.status_label || '')"></span>
                 <span x-text="'· ' + d.language"></span>
                 <span x-show="d.edited">· {{ __('edited') }}</span>
-                <span x-show="view !== 'original'" x-text="'· ' + ({roman: {{ Js::from(__('Roman Urdu')) }}, english: {{ Js::from(__('English')) }}, urdu: 'اردو'}[view] || '') + {{ Js::from(__(' view')) }}"></span>
+                <span x-show="view !== 'original'" x-text="'· ' + ({roman: {{ Js::from(__('Roman Urdu')) }}, english: {{ Js::from(__('English')) }}, urdu: 'اردو', arabic: 'العربية'}[view] || '') + {{ Js::from(__(' view')) }}"></span>
                 <span x-show="d.views && d.views.status === 'making'">· {{ __('making the views…') }}</span>
             </p>
-            {{-- Show as: Roman Urdu · اردو · English · Original. A view not made yet is made when it is chosen. --}}
+            {{-- Show as: Roman Urdu · اردو · English · العربية (where offered) · Original. A view not made yet is made when it is chosen. --}}
             <span class="el-views" role="group" aria-label="{{ __('Show as') }}" x-show="d.views && (d.views.available || []).length" x-cloak>
                 <button type="button" x-show="viewOffered('roman')" x-on:click="pickView('roman')" :aria-pressed="view === 'roman'" :data-unmade="viewReady('roman') ? null : ''">{{ __('Roman Urdu') }}</button>
                 <button type="button" lang="ur" x-show="viewOffered('urdu')" x-on:click="pickView('urdu')" :aria-pressed="view === 'urdu'" :data-unmade="viewReady('urdu') ? null : ''">اردو</button>
                 <button type="button" x-show="viewOffered('english')" x-on:click="pickView('english')" :aria-pressed="view === 'english'" :data-unmade="viewReady('english') ? null : ''">{{ __('English') }}</button>
+                <button type="button" lang="ar" x-show="viewOffered('arabic')" x-on:click="pickView('arabic')" :aria-pressed="view === 'arabic'" :data-unmade="viewReady('arabic') ? null : ''">العربية</button>
                 <button type="button" x-on:click="pickView('original')" :aria-pressed="view === 'original'">{{ __('Original') }}</button>
                 @if (($data['views_locked'] ?? false) && ($viewsBadge = \App\Filament\Support\PlanLock::lowestBadge('views')))<button type="button" class="el-views-lock" x-show="d.views_locked" x-cloak x-on:click="$wire.mountAction('upgradeViews')" aria-label="{{ __('Roman Urdu, English and Urdu views are not in your plan. See plans') }}" data-views-locked>{!! $viewsBadge->toHtml() !!}</button>@endif
             </span>
@@ -538,7 +540,7 @@
             </template>
         </div>
         <div class="el-empty" x-show="panel === 'transcript' && !d.segments.length">{{ __('No transcript yet.') }}</div>
-        <div class="el-list" x-ref="list" x-show="panel === 'transcript' && d.segments.length" :lang="view === 'original' ? d.language_code : (view === 'urdu' ? 'ur' : null)" aria-label="{{ __('Transcript. Choose a line to play from there.') }}">
+        <div class="el-list" x-ref="list" x-show="panel === 'transcript' && d.segments.length" :lang="view === 'original' ? d.language_code : ({urdu: 'ur', arabic: 'ar'}[view] || null)" aria-label="{{ __('Transcript. Choose a line to play from there.') }}">
             <template x-for="s in screensAt(-1)" :key="'sb' + s.id">
                 <button type="button" class="el-screen" x-on:click="openShot(s.index - 1)" :aria-label="openScreenLabel(s)">
                     <img :src="s.thumb" alt="" loading="lazy">
