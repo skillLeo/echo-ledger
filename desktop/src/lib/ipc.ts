@@ -1861,6 +1861,14 @@ export interface LearnOffer {
 export type TranscriptView = "roman" | "english" | "urdu";
 export type TranscriptViewsStatus = "unavailable" | "none" | "making" | "ready" | "failed";
 
+/**
+ * What to check in a translated line: a number, amount, percent, date or time that differs from what was said (GT-02).
+ * `kind` is amount, percent, number, duration, code, time or date. `heard` is the original's words, null when the
+ * translation added a number; `shown` the translation's and `at` its place in the line ([start, end) in UTF-16 units, as
+ * strings count here), null when it left the number out.
+ */
+export type ViewCheck = { kind: string; heard: string | null; shown: string | null; at: [number, number] | null };
+
 /** `GET /api/transcripts/{id}/views`: each view as a list aligned with the segments (null for an empty line). */
 export interface TranscriptViewsState {
   status: TranscriptViewsStatus;
@@ -1876,6 +1884,8 @@ export interface TranscriptViewsState {
   error: string | null;
   /** Lines shown with their original words in a view because the view failed the checks twice (since v1.3). */
   kept?: Partial<Record<TranscriptView, number[]>>;
+  /** What to check, by view and line index; {} when every line agrees, missing on an older server. Read with checksOf. */
+  check?: Partial<Record<TranscriptView, Record<string, ViewCheck[]>>>;
 }
 
 /** A transcript search (`GET /api/search`); empty filters are not sent. */
