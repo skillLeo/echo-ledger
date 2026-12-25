@@ -1,5 +1,7 @@
 //! A sentence as the check sees it: its words in one simple form, the values in it, and what stands beside what.
 
+use std::collections::HashMap;
+
 use madad_core::key_facts::{arabic_prefixes, read};
 use madad_core::text::{is_alpha, is_decimal, is_mark, tokens};
 
@@ -9,6 +11,7 @@ use crate::input::Lang;
 use crate::table::{Phrases, bare, plain, words};
 use crate::value::{Kind, What};
 
+#[derive(Clone)]
 pub(crate) struct Word {
     /// As written. A short form is opened: can't is two words, "can" and "not".
     pub raw: String,
@@ -151,8 +154,33 @@ impl<'a> View<'a> {
 
 // ---------------------------------------------------------------- words and sentences
 
+/// The short form with its sign when it was typed without one: "dont" is don't, "im" is I'm. Not "its", "were" and "well": they are
+/// words of their own.
+fn with_sign(word: &str) -> Option<String> {
+    const NOT: [&str; 15] = ["ca", "wo", "do", "does", "did", "is", "are", "was", "were", "could", "would", "should", "has", "have", "had"];
+    if let Some(verb) = word.strip_suffix("nt").filter(|verb| NOT.contains(verb)) {
+        return Some(format!("{verb}n't"));
+    }
+    let at = match word {
+        "im" | "ive" => 1,
+        "weve" => 2,
+        "lets" | "youre" | "youve" | "youll" => 3,
+        "thats" | "whats" | "theyre" | "theyve" | "theyll" => 4,
+        "theres" => 5,
+        _ => return None,
+    };
+    Some(format!("{}'{}", &word[..at], &word[at..]))
+}
+
+/// People type a rule like this. A sentence on the screen is written right.
+pub(crate) fn typed_short(raw: &str) -> bool {
+    with_sign(&raw.to_lowercase()).is_some()
+}
+
 /// can't is "can not", I'll is "i will", the client's is "the client".
 fn open_short(word: &str) -> Vec<String> {
+    let typed = with_sign(word);
+    let word = typed.as_deref().unwrap_or(word);
     let two = |a: &str, b: &str| vec![a.to_string(), b.to_string()];
     match word {
         "can't" | "cannot" => return two("can", "not"),
@@ -229,6 +257,37 @@ fn same_word(word: &Word, name: &str, lang: Lang) -> bool {
             || (word.latin && (f.strip_suffix('s') == Some(name) || name.strip_suffix('s') == Some(f)))
             || (lang == Lang::Ur && !word.latin && stem(f) == stem(name))
     })
+}
+
+/// What the same word has in common in two texts: "logo" in "logos", تطبيق in والتطبيق, مرحل in مرحلہ and مرحلے.
+fn roots(w: &Word, lang: Lang) -> impl Iterator<Item = &str> {
+    let ends: &[char] = if w.latin { &['s'] } else if lang == Lang::Ur { &['ه', 'ي'] } else { &[] };
+    w.forms.iter().map(|f| bare(f)).map(move |f| f.strip_suffix(ends).filter(|s| s.chars().count() >= 3).unwrap_or(f))
+}
+
+/// Where every word of a sentence stands, to look for the words of many rules in it.
+pub(crate) struct Places<'a> {
+    words: &'a [Word],
+    lang: Lang,
+    at: HashMap<&'a str, Vec<usize>>,
+}
+
+impl<'a> Places<'a> {
+    pub fn new(words: &'a [Word], lang: Lang) -> Places<'a> {
+        let mut at: HashMap<&str, Vec<usize>> = HashMap::new();
+        for (i, w) in words.iter().enumerate() {
+            roots(w, lang).for_each(|r| at.entry(r).or_default().push(i));
+        }
+        Places { words, lang, at }
+    }
+
+    /// Where these words stand in a row.
+    pub fn of(&self, row: &[Word]) -> Vec<&'a [Word]> {
+        let is = |w: &Word, i: usize| roots(w, self.lang).any(|r| self.at.get(r).is_some_and(|at| at.contains(&i)));
+        let Some((first, rest)) = row.split_first() else { return Vec::new() };
+        let starts = roots(first, self.lang).filter_map(|r| self.at.get(r)).flatten();
+        starts.filter(|i| rest.iter().enumerate().all(|(k, w)| is(w, *i + 1 + k))).map(|i| &self.words[*i..i + row.len()]).collect()
+    }
 }
 
 /// Marks every word of an allowed name and finds the topics that are spoken of: by the whole name, or by its main word ("the app"

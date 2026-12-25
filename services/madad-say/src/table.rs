@@ -229,6 +229,8 @@ macro_rules! words_of_the_check {
             pub number_fine: HashMap<Lang, HashSet<String>>,
             /// Zero to nine, for a number said digit by digit.
             pub digit: Tri<HashMap<String, u32>>,
+            /// The same words of all languages, also of Urdu in Latin letters.
+            pub any_digit: HashSet<String>,
             pub month: HashMap<String, u32>,
             /// First, second, third and so on, as they stand in a date.
             pub ordinal: Forms,
@@ -239,6 +241,8 @@ macro_rules! words_of_the_check {
             /// What people buy and sell: only when it was allowed by its name.
             pub things: HashSet<String>,
             pub for_fine: HashSet<String>,
+            /// The words around a name that tell nothing alone: for, the, کے.
+            pub small: HashSet<String>,
             pub adjective: HashSet<String>,
             pub urdu: HashSet<String>,
             pub arabic: HashSet<String>,
@@ -258,6 +262,7 @@ macro_rules! words_of_the_check {
                     number_exact: d["number_exact"].as_str().unwrap_or_default().split_whitespace().map(str::to_string).collect(),
                     number_fine: Lang::ALL.iter().map(|l| (*l, set(&d["number_fine"][l.code()]))).collect(),
                     digit: Tri { en: digits("en"), ar: digits("ar"), ur: digits("ur") },
+                    any_digit: ["en", "ar", "ur", "ur-Latn"].into_iter().flat_map(digits).map(|(word, _)| word).collect(),
                     month: months(),
                     ordinal: Tri { en: strings(&d["ordinal"]["en"]), ar: strings(&d["ordinal"]["ar"]), ur: strings(&d["ordinal"]["ur"]) },
                     generic: set(&d["generic"]).iter().map(|w| bare(w).to_string()).collect(),
@@ -265,6 +270,7 @@ macro_rules! words_of_the_check {
                     counted_fine: set(&d["counted_fine"]),
                     things: things(d),
                     for_fine: Lang::ALL.iter().flat_map(|l| set(&d["for_fine"][l.code()])).collect(),
+                    small: Lang::ALL.iter().flat_map(|l| set(&d["small"][l.code()])).collect(),
                     adjective: sentences().noun.small.split_whitespace().map(plain).collect(),
                     urdu: set(&d["urdu"]),
                     arabic: set(&d["arabic"]),

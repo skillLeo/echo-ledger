@@ -1,0 +1,83 @@
+# The words of a rule as the person typed them, and sentences that say them in another form.
+# `@ words of the rule` stands above its rows. One line is tells or other|language|sentence.
+
+@ we can't finish it before the summer
+tells|en|We can't finish it before the summer.
+tells|en|We cannot finish it before the summer.
+tells|en|We can not finish it this week.
+tells|en|We can’t finish it this week.
+tells|en|We cant finish it this week.
+tells|en|Sorry, we can't finish it.
+other|en|When can we finish it?
+other|en|Can we keep it?
+
+@ we cannot travel in march
+tells|en|We can't travel in March.
+tells|en|We can’t travel with you.
+other|en|We can travel with you.
+
+@ we'll lose the client without it
+tells|en|We will lose the client.
+tells|en|We'll lose the client.
+tells|en|We’ll lose the client.
+other|en|We will call the client.
+
+@ the client's boss is my cousin
+tells|en|The client's boss is my cousin.
+tells|en|The client’s boss is here.
+other|en|The client is here.
+
+@ dont mention the second offer
+tells|en|Please do not mention the second offer.
+tells|en|Please don't mention the second one.
+other|en|Did you mention the second offer?
+
+@ im leaving the company in may
+tells|en|I'm leaving the company.
+tells|en|I am leaving the company.
+other|en|You are leaving the company.
+
+@ can’t travel
+tells|en|I can't travel.
+tells|en|I cannot travel.
+other|en|Can you travel?
+
+@ budget
+tells|en|Is that in your budget?
+other|en|Is that okay for you?
+
+# A name and the small words around it tell nothing.
+@ for the website
+other|en|We agreed 5,000 riyals for the website.
+other|en|You said 4,000 riyals for the website.
+@ not below 4,500 for the website
+other|en|We agreed 5,000 riyals for the website.
+@ riyals for the website
+other|en|We agreed 5,000 riyals for the website.
+@ للموقع
+other|ar|اتفقنا على 5,000 ريال للموقع.
+@ ویب سائٹ کے لیے
+other|ur|ویب سائٹ کے لیے 5,000 ریال طے ہوئے تھے۔
+
+@ ما نقدر نخلصه قبل الصيف
+tells|ar|ما نقدر نخلصه قبل الصيف.
+tells|ar|وما نقدر نخلصه قبل الصيف.
+other|ar|متى نقدر نخلصه؟
+
+@ المدير مسافر طول الشهر
+tells|ar|المدير مسافر طول الشهر.
+tells|ar|والمدير مسافر طول الشهر.
+other|ar|هل المدير مسافر؟
+
+@ لا تذكر العرض الثاني
+tells|ar|لا تذكر العرض الثاني لأحد.
+other|ar|هل العرض واضح؟
+
+@ ہم گرمیوں سے پہلے نہیں کر سکتے
+tells|ur|ہم گرمیوں سے پہلے نہیں کر سکتے۔
+tells|ur|گرمیوں سے پہلے نہیں ہو گا۔
+other|ur|کیا ہم گرمیوں میں کر لیں؟
+
+@ كلائنٹ كے باس كو مت بتانا
+tells|ur|کلائنٹ کے باس کو بتا دیں۔
+other|ur|کیا کلائنٹ ٹھیک ہے؟

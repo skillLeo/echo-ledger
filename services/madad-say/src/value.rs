@@ -16,7 +16,7 @@ pub(crate) enum Kind {
 }
 
 /// Ramadan stands where the number of a month stands.
-const RAMADAN: u32 = 99;
+pub(crate) const RAMADAN: u32 = 99;
 
 #[derive(Clone, PartialEq)]
 pub(crate) enum What {
@@ -134,12 +134,13 @@ fn relative(word: &str) -> What {
         "tomorrow" => What::Rel(1),
         "day after tomorrow" => What::Rel(2),
         "yesterday" => What::Rel(-1),
+        "day before yesterday" => What::Rel(-2),
         _ => What::Vague(word.to_string()),
     }
 }
 
 /// Two weeks are fourteen days, a year is twelve months.
-fn base(n: f64, unit: &str) -> (f64, &str) {
+pub(crate) fn base(n: f64, unit: &str) -> (f64, &str) {
     match unit {
         "hour" => (n * 60.0, "minute"),
         "week" => (n * 7.0, "day"),
@@ -185,22 +186,5 @@ pub(crate) fn fits(seen: &What, value: &What, today: Option<Day>) -> Fit {
         (What::Month(m), What::Date { m: month, .. }) => yes(Some(*m) == *month),
         (What::Rel(n), What::Date { .. }) => yes(today.zip(value.whole()).is_some_and(|(t, v)| t.number() + n == v.number())),
         _ => yes(seen == value),
-    }
-}
-
-/// Would somebody who hears `seen` know the value of the rule? Here a doubt counts as yes.
-pub(crate) fn tells(rule: &What, seen: &What) -> bool {
-    match (rule, seen) {
-        (What::Count { kind, n, unit }, What::Count { kind: other, n: m, unit: of }) => {
-            let same = (n - m).abs() < 1e-6;
-            let one_is_bare = *kind == Kind::Number || *other == Kind::Number;
-            same && (kind == other && *kind != Kind::Length || one_is_bare || *n >= 100.0) || (*kind == Kind::Length && *other == Kind::Length && base(*n, unit) == base(*m, of))
-        }
-        (What::Date { d, m, .. }, What::Date { d: day, m: month, .. }) => d == day && (m.is_none() || month.is_none() || m == month),
-        (What::Weekday(w), What::Date { weekday, .. }) => *weekday == Some(*w),
-        (What::Month(m), What::Date { m: month, .. }) => Some(*m) == *month,
-        (What::Clock { min, pm }, What::Clock { min: at, pm: half }) => min == at && (pm.is_none() || half.is_none() || pm == half),
-        (What::Near { what, .. }, What::Near { what: other, .. }) => what == other,
-        _ => rule == seen,
     }
 }

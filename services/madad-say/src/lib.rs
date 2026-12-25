@@ -16,6 +16,7 @@ mod check;
 mod date;
 mod input;
 mod ready;
+mod rule;
 mod table;
 #[cfg(test)]
 mod tests;

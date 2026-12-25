@@ -2,12 +2,14 @@
 //! not needed here are ignored; a field with another shape counts as missing. None of these types prints what it holds.
 
 use std::fmt;
+use std::sync::OnceLock;
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer};
 use serde_json::{Map, Value as J};
 
 use crate::date::Day;
+use crate::view::{Word, words_of};
 
 /// The languages that have ready sentences and word lists.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -129,6 +131,9 @@ pub struct Card {
 }
 
 /// One entry of `private.rules` of the call pack. It goes into [`crate::check`] and nowhere else.
+///
+/// Its `topic` is compared by its id only. A rule about a topic that holds others ("everything" holds the website) must come in once
+/// for each of them, or without a topic.
 #[derive(Clone, Deserialize)]
 pub struct Rule {
     #[serde(default, deserialize_with = "lenient")]
@@ -139,6 +144,9 @@ pub struct Rule {
     pub value: Option<Worth>,
     #[serde(default, deserialize_with = "lenient")]
     pub text: Option<String>,
+    /// Its texts, cut into words once for each language: every sentence of a call is compared with them.
+    #[serde(skip)]
+    words: [OnceLock<Vec<Vec<Word>>>; 3],
 }
 
 macro_rules! prints_no_content {
@@ -151,6 +159,20 @@ macro_rules! prints_no_content {
     )*};
 }
 prints_no_content!(Names, Topic, Worth, Proof, Why, Card, Rule);
+
+impl Rule {
+    /// Every text of the rule: the person's own words, and those of a value that is a text or has a name.
+    fn texts(&self) -> impl Iterator<Item = &str> {
+        let value = self.value.as_ref();
+        let names = value.and_then(|v| v.names.as_ref()).into_iter().flat_map(Names::all);
+        self.text.as_deref().into_iter().chain(value.and_then(|v| v.value.as_str())).chain(names)
+    }
+
+    /// Their words, cut by the same function as those of a sentence.
+    pub(crate) fn words(&self, lang: Lang) -> &[Vec<Word>] {
+        self.words[lang as usize].get_or_init(|| self.texts().map(|text| words_of(text, lang)).collect())
+    }
+}
 
 /// When the deal was made, as far as its proof tells it.
 pub(crate) enum When {

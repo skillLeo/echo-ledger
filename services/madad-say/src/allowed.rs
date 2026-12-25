@@ -67,6 +67,9 @@ pub(crate) struct Name {
     pub role: Role,
 }
 
+/// The thing of a promise has no topic of its own in a card. This is the name it gets here, and it says nothing about what it is.
+const PROMISE: &str = "what";
+
 /// Everything one sentence may say. Make a new one for every card: a value that was right ten minutes ago can be replaced by now.
 pub struct Allowed {
     pub(crate) today: Option<Day>,
@@ -156,7 +159,7 @@ impl Allowed {
                 }
             }
             5 => {
-                let what: Vec<usize> = c.names("what").map(|names| self.topic(&Topic { id: String::from("what"), names })).into_iter().collect();
+                let what: Vec<usize> = c.names("what").map(|names| self.topic(&Topic { id: PROMISE.to_string(), names })).into_iter().collect();
                 self.agreed.extend(&what);
                 if !what.is_empty() {
                     self.day_for(Part::Agreed, c.day("due"), &what);
@@ -220,6 +223,13 @@ impl Allowed {
             self.add_name(&Names { en: Some(en), ar: Some(c.ar.clone()), ur: Some(c.ur.clone()) }, None, Role::Name);
         }
         self
+    }
+
+    /// Is a rule with this topic about another thing than the sentence? Only when both topics are really known, and differ.
+    pub(crate) fn is_elsewhere(&self, topic: Option<&str>) -> bool {
+        let known = |id: &str| !id.trim().is_empty() && id != PROMISE;
+        let mut own = self.topics.iter().filter(|id| *id != PROMISE).peekable();
+        topic.is_some_and(|t| known(t) && own.peek().is_some() && own.all(|id| known(id) && id != t))
     }
 
     fn add(&mut self, part: Part, what: What, per: Option<String>, topics: &[usize]) {

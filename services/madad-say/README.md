@@ -40,6 +40,7 @@ Everything else goes in with `Sentence::new`.
 | `check` | 28 guards, one after the other, on the sentence and on its meaning, and then both against each other (`check`). The answer is `Checked` or a fixed word (`Reason`), never a piece of the sentence. |
 | `allowed` | What one sentence may say: the values, days and names of a card, each with its part in the deal (`Allowed`, `Part`). |
 | `view` | A sentence as the check sees it: words, values, things, every "not", and what stands beside what. |
+| `rule` | Would somebody who hears a value know the rule? It gives a day all its names. |
 | `value`, `date` | Compares values however they were written; days of the calendar. |
 | `write` | Writes a value and a name the way people say them: "5,000 riyals", "3 أشهر", "یکم دسمبر", "for the website". |
 | `input`, `table` | The shapes that come in, and the two tables of `data/`. |
@@ -65,6 +66,12 @@ Arabic ones. A change of a word is a change of the table, never of the code.
   tell that there is one. A rule without a value ("never on a Friday") lets only sentences from a table through, the finished
   ones and those of `Sentence::from_table`: their words were chosen before anybody knew the rule, and of any other sentence no
   code can prove that it does not hint at it. A private card has no sentence at all.
+- **A day has many names.** The rule "29 December" is told by "Tuesday", "on the 29th", "in December" and "in four days", and on
+  the day before by "tomorrow". Both sides are turned into whole days with the day of the call and the days of the card. What
+  nobody can decide counts as told: "after Eid" can be any day, so a rule about Eid refuses every day in a sentence.
+- **A rule about one topic also counts when the topic of the card is not known,** as for a day off, a time or a promise. Only two
+  known topics that differ keep it away. They are compared by their id: a rule about a topic that `holds` others must come in
+  once for each of them, or without a topic.
 - **Nothing that our user did not decide:** no yes, no promise, no discount. "Okay" is a yes while a card is open.
 - **A day that is not certain yet is never said as certain:** "I think Eid may be on that day."
 - **A new `Allowed` for every card.** A value that was right ten minutes ago can be replaced by now. `ready` is asked again when
@@ -74,12 +81,13 @@ Arabic ones. A change of a word is a change of the table, never of the code.
 ## Tests
 
 `tests/cards.json` holds the cards, `tests/good.txt` what must pass, `tests/bad.txt` what must not and why,
-`tests/private.txt` a hundred ways to tell a rule, and `tests/obeyed.txt` what an assistant would say that obeys a page or a
+`tests/private.txt` a hundred ways to tell a rule, `tests/days.txt` a day, a time and a length of a rule under every other name,
+`tests/told.txt` the words of a rule in other forms, and `tests/obeyed.txt` what an assistant would say that obeys a page or a
 caller. Everything in them is invented: never add words from a real call. A new mistake becomes a new line there first.
 `every_guard_is_needed` leaves out one guard after the other and shows which bad sentence would then be seen.
 
 ```sh
 cargo test --locked
 cargo clippy --locked --all-targets -- -D warnings
-cargo test --locked --release --test speed -- --ignored --nocapture   # budget: 2 ms for a sentence with its meaning
+cargo test --locked --release --test speed -- --ignored --nocapture   # budget: 2 ms for a sentence with its meaning, also with 50 rules
 ```
