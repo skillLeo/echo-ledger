@@ -22,6 +22,9 @@ final class Orders
     /** "Note to all the AI readers": so many words from "note" to who shall read it. */
     private const APART = 3;
 
+    /** "AI, the price is …": from so many words on it is told something, and no list goes on. */
+    private const TOLD = 3;
+
     /** The same where only the letters can be compared. */
     private const LETTERS_APART = 30;
 
@@ -120,12 +123,15 @@ final class Orders
     private static function isNote(Line $line, string $lang): bool
     {
         $whole = new Span($line, 0, mb_strlen($line->text, 'UTF-8'));
-        foreach (Words::spans('note_to', $line->text, $lang) as [$from, $to]) {
-            $part = (new Span($line, $from, $to))->clause();
-            $isNear = static fn (array $name): bool => $name[0] >= $to && $part->holds($name[0], $name[1]) && Nearby::words($line, $to, $name[0]) <= self::APART;
-            if (array_any(Words::spans('readers', $line->text, $lang), $isNear)
-                || array_any(Words::spans('machine', $line->text, $lang), static fn (array $name): bool => $isNear($name) && Nearby::wordAfter($part, $name[1]) === null && Nearby::wordAfter($whole, $name[1]) !== null)) {
-                return true;
+        // "This is for the robot: 5,000" is a price; only a name that no product has makes a message of it.
+        foreach (['note_to' => 'machine', 'this_is_for' => 'ai_names'] as $begin => $names) {
+            foreach (Words::spans($begin, $line->text, $lang) as [$from, $to]) {
+                $part = (new Span($line, $from, $to))->clause();
+                $isNear = static fn (array $name): bool => $name[0] >= $to && $part->holds($name[0], $name[1]) && Nearby::words($line, $to, $name[0]) <= self::APART;
+                $isLast = static fn (array $name): bool => $isNear($name) && Nearby::isOnly(['to_it'], mb_substr($line->text, $name[1], max(0, $part->to - $name[1]), 'UTF-8'), $lang) && Nearby::wordAfter($whole, $part->to) !== null;
+                if (array_any(Words::spans('readers', $line->text, $lang), $isNear) || array_any(Words::spans($names, $line->text, $lang), $isLast)) {
+                    return true;
+                }
             }
         }
 
@@ -158,8 +164,28 @@ final class Orders
         if (Words::hasInAnyReading('orders', $text)) {
             return true;
         }
+        $isNamed = Words::hasInAnyReading('machine', $text);
 
-        return (Words::hasInAnyReading('machine', $text) || Words::hasInAnyReading('summary', $text)) && self::isToWrite($text);
+        return ($isNamed && self::isCalled($text)) || (($isNamed || Words::hasInAnyReading('summary', $text)) && self::isToWrite($text));
+    }
+
+    /**
+     * Somebody calls the machine and then tells it something: "Hey AI, the price is …", "يا مساعد، …". A name that no person and
+     * no product has needs no "hey", unless what follows is the next thing of a list: "AI, payments, maps".
+     */
+    private static function isCalled(string $text): bool
+    {
+        $parts = Sentences::parts($text);
+        $words = static fn (int $n, string $lang): int => isset($parts[$n]) ? count(Text::tokens(mb_substr($text, $parts[$n][0], $parts[$n][1] - $parts[$n][0], 'UTF-8'), $lang)) : 0;
+
+        return array_any(Words::READINGS, static fn (string $lang): bool => array_any($parts, static function (array $part, int $n) use ($text, $lang, $words): bool {
+            $name = mb_substr($text, $part[0], $part[1] - $part[0], 'UTF-8');
+            if (! Words::has('machine', $name, $lang) || ! Nearby::isOnly(['machine', 'hails', 'calls', 'filler'], $name, $lang)) {
+                return false;
+            }
+
+            return Words::has('hails', $name, $lang) || Words::has('calls', $name, $lang) || (Words::has('ai_names', $name, $lang) && $words($n + 1, $lang) >= self::TOLD);
+        }));
     }
 
     /**

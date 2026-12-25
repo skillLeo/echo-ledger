@@ -245,7 +245,7 @@ return [
 
     // ---- Harder ones --------------------------------------------------------------------------------------------
     ...$group('a point that can be a thousand or a decimal', 'price', 'doubt', ['en', 'It is 5.000 riyals.', '5.000 riyals'], ['ar', 'السعر 5.000 ريال', '5.000 ريال']),
-    $price('en', 'KWD 2.500 for one page.', 'KWD 2.500', 'offered amount 2.5 KWD', 'Kuwait has three places'),
+    $price('en', 'KWD 2.500 for one page.', 'KWD 2.500', 'offered amount 2.5 KWD per piece', 'Kuwait has three places'),
     $price('en', 'No it is 5,000 riyals.', '5,000 riyals', 'offered amount 5000 riyal', '"no" without its comma'),
     $price('ar', 'لا أدفع خمسة آلاف ريال', 'خمسة آلاف ريال', 'not', '"لا" in front of a verb'),
     $price('en', 'It is 5,000 riyals and the app is not included.', '5,000 riyals', 'offered amount 5000 riyal', 'the "not" belongs to the app, without a comma'),

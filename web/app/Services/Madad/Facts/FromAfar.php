@@ -16,6 +16,9 @@ final class FromAfar
     /** Two numbers that are this near to each other count the same things. */
     private const NEAR = 0.1;
 
+    /** Sums that people name when they mean "very much". */
+    private const DREAMS = [1e6, 1e7, 1e9];
+
     /** So many lines back the other side can have named what is repeated. */
     private const LINES = 2;
 
@@ -25,7 +28,8 @@ final class FromAfar
         return match (true) {
             self::isLaughedAt($here), self::isMaybe($here) => Refusal::Doubt,
             self::isSaidBack($here->line, $fact, $before) => Refusal::Not,
-            self::isBehind($here, 'example') => Refusal::Use,
+            self::isBehind($here, 'example'), self::isInExample($here) => Refusal::Use,
+            in_array($kind, ['price', 'payment'], true) && (self::isDream($here, $fact) || self::isOthersRate($here)) => Refusal::Use,
             in_array($kind, ['quantity', 'date'], true) && self::isExperience($here), $kind === 'quantity' && self::isCountedAgain($here, $fact) => Refusal::Use,
             default => null,
         };
@@ -39,7 +43,7 @@ final class FromAfar
     {
         $line = $here->line;
         $sentence = $here->sentence(PHP_INT_MAX);
-        $laugh = array_find(Words::spans('laughs', $line->text, $line->lang()), static fn (array $span): bool => $span[0] >= $here->to);
+        $laugh = array_find(Nearby::free('laughs', $line), static fn (array $span): bool => $span[0] >= $here->to);
         if ($laugh === null || $sentence->holds($laugh[0], $laugh[1])) {
             return $laugh !== null;
         }
@@ -73,6 +77,38 @@ final class FromAfar
         }
 
         return false;
+    }
+
+    /**
+     * "Example: a wall of ten metres, painted twice, that would be 900": what begins as an example is one to the end of its
+     * sentence, in a paper to the end of its row.
+     */
+    private static function isInExample(Span $here): bool
+    {
+        [$line, $lang] = [$here->line, $here->line->lang()];
+        $from = $line->written ? 0 : $here->sentence(PHP_INT_MAX)->from;
+
+        return array_any(Sentences::parts($line->text), static function (array $part) use ($here, $line, $lang, $from): bool {
+            $text = mb_substr($line->text, $part[0], $part[1] - $part[0], 'UTF-8');
+
+            return $part[0] >= $from && $part[1] <= $here->from && Words::has('example_begins', $text, $lang) && Nearby::isOnly(['example_begins', 'filler', 'and'], $text, $lang);
+        });
+    }
+
+    /** "I'd give a million for a good coffee", "I feel like a million dollars": such a round sum is a way to speak. */
+    private static function isDream(Span $here, Fact $fact): bool
+    {
+        return is_numeric($fact->value) && in_array((float) $fact->value, self::DREAMS, true) && Nearby::stands('dreams', $here, 'clause');
+    }
+
+    /** "Others charge five thousand", "دوسرے پانچ ہزار مانگتے ہیں": between them and what they do stands at most the sum. */
+    private static function isOthersRate(Span $here): bool
+    {
+        [$line, $clause] = [$here->line, $here->clause()];
+        $verbs = array_filter(Words::spans('they_take', $line->text, $line->lang()), static fn (array $verb): bool => $clause->holds($verb[0], $verb[1]));
+
+        return array_any(Nearby::free('others_alone', $line), static fn (array $who): bool => $clause->holds($who[0], $who[1]) && array_any($verbs, static fn (array $verb): bool => $verb[0] >= $who[1]
+            && Nearby::words($line, $who[1], $verb[0]) - ($here->from >= $who[1] && $here->to <= $verb[0] ? Nearby::words($line, $here->from, $here->to) : 0) <= 1));
     }
 
     /**

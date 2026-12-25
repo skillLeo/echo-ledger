@@ -142,6 +142,10 @@ final class Answers
         $line = $offer->read($text, $lang);
         $free = array_merge(self::yes($text, $lang), self::seals($text, $lang), ...array_map(static fn (string $list): array => Words::spans($list, $text, $lang), ['then_next', 'with_yes']));
         array_push($free, ...self::withouts($text, $lang, $offer));
+        // "I send you the pictures tomorrow." – "Fine. Send them to my brother too."
+        if ($offer->kind === 'promise' && Words::has('i_send', $offer->quote->text(), $offer->quote->line->lang())) {
+            array_push($free, ...Words::spans('send_me', $text, $lang));
+        }
         $starts = $isFirm ? array_map(static fn (array $part): int => Nearby::firstWord(new Span($line, $part[0], $part[1])), Sentences::parts($text)) : [];
         foreach ($lists as $list) {
             if (array_any(Nearby::free($list, $line), static fn (array $span): bool => ! Nearby::isInside($span[0], $span[1], $free) && (! $isFirm || $list !== 'take_back' || in_array($span[0], $starts, true)))) {

@@ -47,10 +47,22 @@ final class Belongs
         }
         $all = [...$mine, ...$open];
         if ($all === [] || in_array(null, $all, true)) {
-            return $all === [] ? null : Refusal::Doubt;
+            return $all === [] ? self::perInFront($clause) : Refusal::Doubt;
         }
 
         return count(array_unique($all)) === 1 && ($mine !== [] || count($numbers) === 1) ? $all[0] : Refusal::Doubt;
+    }
+
+    /** "The cleaning, the whole year, 8,000 riyals": the part right in front of the value says how often, and nothing else. */
+    private static function perInFront(Span $clause): ?string
+    {
+        $line = $clause->line;
+        $from = $clause->sentence(PHP_INT_MAX)->from;
+        $last = array_find(array_reverse(Sentences::parts($line->text)), static fn (array $part): bool => $part[1] <= $clause->from);
+        $part = $last === null || $last[0] < $from ? null : new Span($line, $last[0], $last[1]);
+        $pers = $part === null || ! self::isAdded($part->text(), $line->lang()) ? [] : array_unique(array_column(self::pers($part), 2));
+
+        return count($pers) === 1 ? current($pers) : null;
     }
 
     /**
@@ -72,9 +84,10 @@ final class Belongs
         $times = array_map(static fn (Fact $fact): array => [$fact->start, $fact->end], array_filter($line->facts(), static fn (Fact $fact): bool => in_array($fact->kind, ['duration', 'day', 'month', 'date'], true)));
         foreach (self::OFTEN as $list => $per) {
             foreach (Nearby::free($list, $line) as [$from, $to]) {
-                $found[] = [$from, $to, Nearby::isInside($from, $to, $times) ? '' : $per];
+                $found[] = [$from, $to, Nearby::isInside($from, $to, $times) && ! self::isHowOften($line, $from) ? '' : $per];
             }
         }
+        array_push($found, ...self::ofOne($area));
         foreach (['piece' => true, 'piece_of' => false] as $list => $isWhole) {
             foreach (Nearby::free($list, $line) as [$from, $to]) {
                 $found[] = [$from, $to, $isWhole && ! Nearby::isOnly(['piece_of'], mb_substr($line->text, $from, $to - $from, 'UTF-8'), $lang) ? 'piece' : self::each($area, $to)];
@@ -100,6 +113,42 @@ final class Belongs
         }
 
         return $known;
+    }
+
+    /** "Three visits a year": behind a number and what it counts, "a year" says how often. */
+    private static function isHowOften(Line $line, int $from): bool
+    {
+        $word = Nearby::wordBefore(new Span($line, 0, $from), $from);
+
+        return $word !== null && array_any($line->facts(), static fn (Fact $fact): bool => $fact->kind === 'number' && $fact->end <= $word[0] && Nearby::words($line, $fact->end, $word[0]) === 0);
+    }
+
+    /**
+     * "For one counter 85,000", "ایک کاؤنٹر کے لیے پچاسی ہزار": the price is for one of them, or for one month. And behind a sum the
+     * bare name of what is weighed or counted says it: "ڈھائی سو روپے کلو".
+     *
+     * @return list<array{0: int, 1: int, 2: string|null}>
+     */
+    private static function ofOne(Span $area): array
+    {
+        $line = $area->line;
+        $lang = $line->lang();
+        $found = [];
+        $behind = Words::spans('for_it', $line->text, $lang);
+        foreach (Words::spans('for_one', $line->text, $lang) as [$from, $to]) {
+            $thing = Nearby::wordAfter($area, $to);
+            $end = $thing === null || $behind === [] ? $thing : array_find($behind, static fn (array $span): bool => $span[0] >= $thing[1] && Nearby::words($line, $thing[1], $span[0]) === 0);
+            if ($end !== null && ($behind !== [] || $lang === 'en')) {
+                $found[] = [$from, $end[1], self::each($area, $to)];
+            }
+        }
+        foreach (Nearby::free('units', $line) as [$from, $to]) {
+            if (array_any($line->facts(), static fn (Fact $fact): bool => $fact->kind === 'amount' && $fact->end <= $from && Nearby::words($line, $fact->end, $from) === 0)) {
+                $found[] = [$from, $to, 'piece'];
+            }
+        }
+
+        return $found;
     }
 
     /** What stands behind "every": a month, a number of months (null), any other thing ("piece"), or nothing we count (""). */
@@ -174,7 +223,7 @@ final class Belongs
         $behind = array_map(static fn (array $per): ?array => Nearby::wordAfter($line, $per[1]), $pers);
         array_push($free, ...array_filter($behind));
 
-        return Nearby::isOnly(self::SMALL, $text, $lang, $free);
+        return Nearby::isOnly([...self::SMALL, ...self::HOW_OFTEN], $text, $lang, $free);
     }
 
     /**

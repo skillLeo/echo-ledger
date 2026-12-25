@@ -48,6 +48,7 @@ final class Gates
         $lines = array_map(static fn (Line $line): Line => $line->orUnread(), $lines);
         $byRef = [];
         foreach ($lines as $line) {
+            $line->isNote = $source === 'voice_note' && $line->side !== 'them';
             $byRef[$line->ref] ??= $line;
         }
         if (array_filter($claims, static fn (Claim $claim): bool => $claim->kind === 'scope') !== []) {

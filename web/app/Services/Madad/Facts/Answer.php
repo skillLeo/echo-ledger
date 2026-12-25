@@ -92,7 +92,9 @@ final class Answer
         };
         $line = new Line(ref: '', text: $isFirm ? $own : $scope, language: $this->lang);
         $yes = $isNamed ? $this->cut(...Sentences::around($this->text, $from, $to, clauses: true)) : $scope;
-        if (Nearby::free('never_yes', $line) !== [] || in_array(KeyFacts::answer($yes, $this->lang), ['no', 'not yet'], true) || Answers::isDenied($scope, $this->lang, $this->offer, $isNamed)) {
+        // "Not on a Friday." – "Sure, not Friday.": who says the "not" again agrees to it.
+        $isSaidAgain = $isNamed && Nearby::nots($this->offer->quote) !== [];
+        if (Nearby::free('never_yes', $line) !== [] || (! $isSaidAgain && in_array(KeyFacts::answer($yes, $this->lang), ['no', 'not yet'], true)) || Answers::isDenied($scope, $this->lang, $this->offer, $isNamed)) {
             return false;
         }
         if ($this->isAsked($start, $end, $to, $isNamed, $isFirm) || $this->isTakenBack($later, $isFirm || ! $this->offer->isMoney())
@@ -106,12 +108,12 @@ final class Answer
         // "Yes, five thousand, you told me, and I told you no": a polite yes that says the price again needs, as a bare "okay"
         // does, that all the rest goes with it. "Okay, five thousand, we start tomorrow" does.
         if ($isNamed) {
-            return $isStrong || ! $this->offer->isMoney() || ($this->isKnown($own, 'thanks', 'then_next', 'calls', 'days') && $this->isKnownLater($later));
+            return $isStrong || ! $this->offer->isMoney() || ($this->isKnown($this->withoutNext($start, $end, $to), 'thanks', 'then_next', 'calls', 'days') && $this->isKnownLater($later));
         }
 
         // "Okay thank you" says goodbye. Behind a strong yes, and in a sentence of its own, thanks change nothing.
         if ($isStrong) {
-            return $this->isKnown($this->cut($start, $from), 'thanks') && $this->isWhole($to);
+            return $this->isKnown($this->cut($start, $from), 'thanks') && $this->isWhole($to) && ! $this->isForOther($to, $end);
         }
         // Nobody hides behind a polite "okay" when it is about a day or a condition: there it is enough that it comes first.
         // "Yes, hosting too" asks for more than was offered.
@@ -120,6 +122,31 @@ final class Answer
         }
 
         return $this->isKnown($own) && $this->isKnownLater($later);
+    }
+
+    /**
+     * The sentence of the yes without what goes on from it: "three lakh. Fine, do you take a cheque or a transfer?" leaves nothing open,
+     * and "half, yes okay, that will be some forty thousand" only counts what the half comes to.
+     */
+    private function withoutNext(int $start, int $end, int $yesEnd): string
+    {
+        $line = $this->offer->read($this->text, $this->lang);
+        $isShare = $this->offer->value?->kind === 'percent';
+        $kept = array_filter(Sentences::parts($this->text), function (array $part) use ($start, $end, $yesEnd, $line, $isShare): bool {
+            $text = $this->cut($part[0], $part[1]);
+            if ($part[0] < $start || $part[1] > $end) {
+                return false;
+            }
+            if ($part[0] < $yesEnd) {
+                return true;
+            }
+            $holds = array_any($line->facts(), static fn (Fact $fact): bool => $fact->start >= $part[0] && $fact->end <= $part[1] && in_array($fact->kind, ['amount', 'number', 'percent', 'not'], true));
+            $asksHow = preg_match('/^\s*[?؟]/u', $this->cut($part[1], null)) === 1 && (Words::has('pay_ways', $text, $this->lang) || Words::has('asks_next', $text, $this->lang));
+
+            return ! ($asksHow && ! $holds) && ! ($isShare && $holds && Words::has('comes_to', $text, $this->lang));
+        });
+
+        return implode(' . ', array_map(fn (array $part): string => $this->cut($part[0], $part[1]), $kept));
     }
 
     /** "Okay then, do the sofa too": it says what it is for by its name, and nothing else. */
@@ -347,6 +374,20 @@ final class Answer
         }
 
         return $next === null || Nearby::isInside($next[0], $next[1], $free);
+    }
+
+    /**
+     * "Agreed that it is a good product", "متفقين إنه منتج حلو": the yes says itself what it is for, and that is not the offer. "Agreed
+     * that works for us" is for it, and "متفقين إن شاء الله" says nothing more.
+     */
+    private function isForOther(int $to, int $end): bool
+    {
+        $line = new Line(ref: '', text: $this->text, language: $this->lang);
+        $next = Nearby::wordAfter(new Span($line, $to, $end), $to);
+        $isThat = $next !== null && Nearby::isInside($next[0], $next[1], Words::spans('that_words', $this->text, $this->lang))
+            && ! Nearby::isInside($next[0], $next[1], Words::spans('god_willing', $this->text, $this->lang));
+
+        return $isThat && ! $this->isKnown($this->cut($next[0], $end), 'thanks', 'then_next', 'that_words', 'days');
     }
 
     private function cut(int $from, ?int $to): string

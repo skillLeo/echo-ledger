@@ -66,11 +66,19 @@ final class OtherValues
         }
         [$text, $lang] = [$line->text, $line->lang()];
         $free = [...Words::spans('harmless', $text, $lang), ...Words::spans('no_what', $text, $lang), ...Answers::yes($text, $lang)];
-        $starts = array_column(Sentences::parts($text), 0);
+        $starts = array_map(static fn (array $part): ?int => Nearby::wordAfter(new Span($line, $part[0], $part[1]), $part[0])[0] ?? null, Sentences::parts($text));
         $no = array_find(Words::spans('take_back', $text, $lang), static fn (array $span): bool => $span[0] >= $fact->end && in_array($span[0], $starts, true) && ! Nearby::isInside($span[0], $span[1], $free));
 
-        return $no !== null && array_any($line->facts(), static fn (Fact $other): bool => $other->kind === 'number' && $other->start >= $no[1]
-            && ! KeyFacts::same($other, $fact) && (MoreNumbers::next($line, $other->end)[2] ?? null) === $what);
+        return $no !== null && array_any($line->facts(), static fn (Fact $other): bool => $other->kind === 'number' && $other->start >= $no[1] && ! KeyFacts::same($other, $fact)
+            && ((MoreNumbers::next($line, $other->end)[2] ?? null) === $what || self::isMadeIt($line, $other)));
+    }
+
+    /** "No wait, more people are coming, make it thirty", "تیس کر لیں": the part says how many it shall be now, and no other thing. */
+    private static function isMadeIt(Line $line, Fact $fact): bool
+    {
+        $clause = (new Span($line, $fact->start, $fact->end))->clause();
+
+        return Nearby::isOnly(['make_it', 'filler', 'with_yes', 'links'], $clause->text(), $line->lang(), [[$fact->start - $clause->from, $fact->end - $clause->from]]) && Words::has('make_it', $clause->text(), $line->lang());
     }
 
     /** "That makes 5,000. But as you take two, I give you both for 4,500.": the next sentence makes a better offer for the same. */

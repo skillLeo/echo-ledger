@@ -381,7 +381,7 @@ final class ValueGate
         if ($why !== null) {
             return $why;
         }
-        $free = self::harmlessHere($here, $topicWords);
+        $free = self::harmlessHere($here, $fact, $topicWords);
         // "آپ نے اوکے کر دیا تو پھر بیس کو تیار": the past tense belongs to the "if".
         $ifs = $agreed ? Nearby::free('condition', $line) : [];
         foreach ($ifs === [] ? [] : ['past', 'has_done'] as $list) {
@@ -402,7 +402,7 @@ final class ValueGate
             return Refusal::Condition;
         }
         // "The website is 80% done": a percentage is a part of the price only when something says so.
-        if ($money && $fact->kind === 'percent' && $line->isRead($fact) && ! Nearby::stands('share', $here, 'clause') && ! ($kind === 'payment' && self::isPaid($here))) {
+        if ($money && $fact->kind === 'percent' && $line->isRead($fact) && ! Nearby::stands('share', $here, 'clause') && ! ($kind === 'payment' && (self::isPaid($here) || self::isOtherShare($line, $before)))) {
             return Refusal::Use;
         }
         if ($line->second !== null && ! self::isHeardTwice($line->second, $fact, $lang)) {
@@ -454,22 +454,45 @@ final class ValueGate
      * @param  list<string>  $topicWords
      * @return array<string, list<array{0: int, 1: int}>>
      */
-    private static function harmlessHere(Span $here, array $topicWords): array
+    private static function harmlessHere(Span $here, Fact $fact, array $topicWords): array
     {
         [$text, $lang] = [$here->line->text, $here->line->lang()];
         $clause = $here->clause()->text();
         $topics = Words::places($topicWords, $text, $lang);
         $more = array_values(array_filter(Words::spans('than_this', $text, $lang), static fn (array $span): bool => $span[1] <= $here->from));
         $condition = Conditions::isOption($here, $topicWords) ? Nearby::free('condition', $here->line) : [];
+        $heSays = self::heSays($here->line);
         $isTold = Words::has('told', $clause, $lang) || (Words::has('rate_words', $clause, $lang) && Words::has('gave_rate', $clause, $lang));
 
         return [
             'condition' => $condition,
             'change' => $more,
             'limit_before' => $more,
-            'no_price' => array_values(array_filter(Words::spans('sold_too', $text, $lang), static fn (array $span): bool => Nearby::isInside($span[0], $span[1], $topics))),
-            'has_done' => $isTold ? Words::spans('i_did', $text, $lang) : [],
+            // "They ask for fifteen days of credit" says when it is paid.
+            'no_price' => [...array_values(array_filter(Words::spans('sold_too', $text, $lang), static fn (array $span): bool => Nearby::isInside($span[0], $span[1], $topics))), ...($fact->kind === 'duration' ? Words::spans('on_credit', $text, $lang) : [])],
+            'has_done' => [...($isTold ? Words::spans('i_did', $text, $lang) : []), ...$heSays],
+            'usual' => $heSays,
+            'elsewhere' => $heSays,
         ];
+    }
+
+    /**
+     * "میں نے کہا دس دن" is what I say, though "نے" tells of something done. "He said" and "they are asking for" tell the client's own
+     * words in a note to oneself, in a call somebody else's. Behind a day they tell when it was said: "کل میں نے کہا کہ ہو جائے گا".
+     *
+     * @return list<array{0: int, 1: int}>
+     */
+    private static function heSays(Line $line): array
+    {
+        [$text, $lang] = [$line->text, $line->lang()];
+        $days = array_filter($line->facts(), static fn (Fact $fact): bool => in_array($fact->kind, self::DAYS, true));
+        $isBehindDay = static function (array $span) use ($line, $days): bool {
+            $clause = (new Span($line, $span[0], $span[1]))->clause();
+
+            return array_any($days, static fn (Fact $day): bool => $day->start >= $clause->from && $day->end <= $span[0]);
+        };
+
+        return array_values(array_filter([...Words::spans('i_said', $text, $lang), ...($line->isNote ? Words::spans('he_says', $text, $lang) : [])], static fn (array $span): bool => ! $isBehindDay($span)));
     }
 
     /**
@@ -532,6 +555,19 @@ final class ValueGate
         $clause = $here->clause();
 
         return Nearby::stands('pays', $here, 'clause') || self::isDue($here) || (Nearby::stands('share', $here, 'sentence') && Nearby::isOnly(['filler', 'links', 'with_yes'], $clause->text(), $here->line->lang(), [[$here->from - $clause->from, $here->to - $clause->from]]));
+    }
+
+    /**
+     * "Sixty percent in advance." – "Sixty is a lot. Make it forty percent.": the other side has just said what the part is for.
+     *
+     * @param  list<Line>  $before
+     */
+    private static function isOtherShare(Line $line, array $before): bool
+    {
+        $last = end($before);
+
+        return $last !== false && $last->side !== null && $line->side !== null && $last->side !== $line->side
+            && array_any($last->facts(), static fn (Fact $fact): bool => $fact->kind === 'percent' && Nearby::stands('share', new Span($last, $fact->start, $fact->end), 'clause'));
     }
 
     /** A second engine heard other words in this line: the value counts only when it stands there too. */
@@ -653,7 +689,7 @@ final class ValueGate
         foreach (self::NO_WORDS as [$list, $where, $why, $kinds]) {
             // "My brother decides": he is the fact, not somebody it is told about.
             $isWho = $kind === 'person' && $list === 'elsewhere' && array_filter(Others::spans($quote->line), static fn (array $span): bool => $quote->touches($span[0], $span[1])) !== [];
-            if (in_array($kind, $kinds, true) && ! $isWho && Nearby::stands($list, $quote, $where)) {
+            if (in_array($kind, $kinds, true) && ! $isWho && Nearby::stands($list, $quote, $where, self::heSays($quote->line))) {
                 return $why;
             }
         }
@@ -710,12 +746,12 @@ final class ValueGate
         if (Nearby::isDenied($quote) || Nearby::isTurnedDown($quote)) {
             return Refusal::Not;
         }
-        if (FromAfar::isMaybe($quote)) {
+        if (FromAfar::isMaybe($quote) || self::isHoped($quote)) {
             return Refusal::Doubt;
         }
         $isGuarantee = Conditions::isTrouble($quote);
         foreach (self::NO_PROMISE as [$list, $where, $why]) {
-            if (Nearby::stands($list, $quote, $where) && ! ($list === 'condition' && $isGuarantee)) {
+            if (Nearby::stands($list, $quote, $where, self::heSays($quote->line)) && ! ($list === 'condition' && $isGuarantee)) {
                 return $why;
             }
         }
@@ -726,5 +762,17 @@ final class ValueGate
         $value = $fact instanceof Refusal ? $fact : self::around($quote, $fact, 'promise');
 
         return $value instanceof Refusal ? null : $value;
+    }
+
+    /**
+     * "إن شاء الله يوقع", "God willing the owner agrees": what somebody else has yet to decide is hoped for. "We sign on Thursday,
+     * God willing" is a promise.
+     */
+    private static function isHoped(Span $quote): bool
+    {
+        $lang = $quote->line->lang();
+        $clause = $quote->clause()->text();
+
+        return Words::has('god_willing', $quote->sentence(PHP_INT_MAX)->text(), $lang) && Words::has('decides', $clause, $lang) && ! Words::has('we_say', $clause, $lang);
     }
 }
