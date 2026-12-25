@@ -30,6 +30,23 @@ describe("the call window's frame", () => {
     }
   });
 
+  it("gives the page before a call the strip's room beside a call and in a low window, and takes it back with the call", () => {
+    const strip = () => document.querySelector(".mdf-strip") !== null;
+    for (const [width, height, room] of [[1440, 900, true], [1024, 700, true], [860, 620, false], [512, 350, false]] as const) {
+      sizeTo(width, height);
+      const { rerender, unmount } = draw({ moment: "before" });
+      const before = strip();
+      rerender(<FrameView {...base} moment="before" strip={() => <p>a card</p>} />);
+      const card = strip();
+      rerender(<FrameView {...base} />);
+      expect([width, before, card, strip()]).toEqual([width, room, true, true]);
+      unmount();
+    }
+    sizeTo(418, 860);
+    draw({ moment: "before", sideView: true });
+    expect(strip()).toBe(false);
+  });
+
   it("says why the call cannot start, before it says that a press does nothing yet, and starts nothing", () => {
     const onAction = vi.fn();
     const start = () => button("Start");
