@@ -277,7 +277,7 @@ export class Machine {
       method: 'POST', headers: { authorization: `Bearer ${this.paired.token}`, accept: 'application/json', 'content-type': 'application/json' }, body: JSON.stringify({ client_ref: 'whole-call-1' }),
     });
     const said = await made.json();
-    const url = JSON.stringify(said).match(/\/a\/([\w-]+)/)?.[0].replaceAll('\\', '');
+    const url = said.data?.url && new URL(said.data.url).pathname;
     if (!url) return { made: made.status, says: said.error ?? said.message ?? null };
     const page = await fetch(base + url);
     const shown = await page.text();
