@@ -39,7 +39,7 @@ pub fn voice(seed: u64, ms: usize) -> Vec<i16> {
         let (pitch, glide) = (90.0 + 140.0 * numbers.part(), 0.8 + 0.4 * numbers.part());
         let (first, second) = (300.0 + 500.0 * numbers.part(), 900.0 + 1_500.0 * numbers.part());
         let loud = 3_000.0 + 6_000.0 * numbers.part();
-        let hiss = if numbers.next() % 4 == 0 { 0.6 } else { 0.03 };
+        let hiss = if numbers.next().is_multiple_of(4) { 0.6 } else { 0.03 };
         for n in 0..len {
             let along = n as f32 / len as f32;
             phase = (phase + pitch * (1.0 + (glide - 1.0) * along) / 16_000.0).fract();
@@ -63,8 +63,8 @@ pub fn voice(seed: u64, ms: usize) -> Vec<i16> {
 pub fn send(ring: &mut Ring, side: Side, format: Format, start_ms: u64, samples: &[i16], lost: impl Fn(u64) -> bool) {
     let mut encoder = Encoder::new(format).unwrap();
     let mut start_ms = start_ms;
-    for piece in samples.chunks_exact(PACKET_SAMPLES).collect::<Vec<_>>().chunks(PACKETS) {
-        let packets: Vec<Packet> = piece.iter().map(|part| encoder.encode((*part).try_into().unwrap()).unwrap()).collect();
+    for piece in samples.as_chunks::<PACKET_SAMPLES>().0.chunks(PACKETS) {
+        let packets: Vec<Packet> = piece.iter().map(|part| encoder.encode(part).unwrap()).collect();
         if !lost(start_ms) {
             ring.push(read(write(side, start_ms, &packets).unwrap().as_ref()).unwrap()).unwrap();
         }
