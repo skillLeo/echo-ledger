@@ -126,6 +126,15 @@ describe("while no card is open", () => {
     cleanup();
     draw({ lang: "ar", choices: { ...base.choices, digits: "local" }, call: { state, agreed: { state: "draft", items: items.slice(0, 1) } } });
     expect(screen.getByRole("listitem").textContent).toContain("٥٬٠٠٠");
+    cleanup();
+    // Nobody has said the name yet, or it came empty.
+    for (const name of [undefined, ""]) {
+      const nameless: CallState = { ...state, sides: { ...state.sides, them: { lang: "en", name } } };
+      const said: AgreedItem = { id: "6", version: 1, topic: topic("Logo"), offer: { value: sar(900), by: "them", state: "proposed", proof: [] } };
+      draw({ call: { state: nameless, agreed: { state: "draft", items: [items[1], said] } } });
+      expect(screen.getAllByRole("listitem").map((tile) => tile.lastElementChild!.textContent)).toEqual(["The other side: 2,000 SAR", "The other side said"]);
+      cleanup();
+    }
   });
 });
 

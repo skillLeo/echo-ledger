@@ -133,7 +133,7 @@ function PlainMiddle({ choices, onSplit }: MiddleProps) {
 }
 
 function WindowBoard() {
-  const moment = pick<Moment>("moment", ["live", "before", "paused", "after"]);
+  const moment = /^(after|ended)$/.test(story?.state.state ?? "") ? "after" : pick<Moment>("moment", ["live", "before", "paused", "after"]);
   const [choices, setChoices] = useState(() => asChoices({ ...NORMAL, layout: pick<Layout>("layout", ["split", "column", "focus"]), letters: Number(params.get("letters")) || null, panel: params.get("panel") !== "0", check: params.get("check") !== "0", say: params.get("say") !== "0" }));
   const [level, setLevel] = useState<Level>(() => (params.has("level") ? pick<Level>("level", ["needed", "captions", "every_line"]) : story?.state.level ?? "needed"));
   const [core, setCore] = useState({ hidden: true, onTop: false });

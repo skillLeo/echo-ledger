@@ -13,8 +13,8 @@
       "vars": {
         "said": "بعد المغرب",
         "clock": {
-          "me": {"city": "Riyadh", "date": "2026-12-25", "time": "17:10"},
-          "them": {"city": "London", "time": "14:10"}
+          "me": {"city": "Riyadh", "names": {"en": "Riyadh", "ar": "الرياض", "ur": "ریاض"}, "date": "2026-12-25", "time": "17:10"},
+          "them": {"city": "London", "names": {"en": "London", "ar": "لندن", "ur": "لندن"}, "time": "14:10"}
         }
       },
       "why": {"line_id": "me-102", "fact_id": "me-102/f3"},

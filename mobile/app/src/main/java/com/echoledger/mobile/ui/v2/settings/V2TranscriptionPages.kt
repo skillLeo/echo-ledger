@@ -20,6 +20,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import com.echoledger.mobile.R
+import com.echoledger.mobile.account.AccountFormat
+import com.echoledger.mobile.core.HintWords
 import com.echoledger.mobile.core.Languages
 import com.echoledger.mobile.core.PlanState
 import com.echoledger.mobile.data.AppSettings
@@ -44,6 +46,14 @@ private fun Line(words: String, modifier: Modifier = Modifier) {
         color = EchoV2.colors.textSecondary,
         modifier = modifier.padding(horizontal = EchoTokens.Layout.pagePaddingMobile, vertical = EchoTokens.Space.s4)
     )
+}
+
+/** The quiet line under a name with a number in it: what is listened for ([HintWords]). Null: nothing to say. */
+@Composable
+internal fun hintLine(typed: String): String? = when (val name = HintWords.heard(typed)) {
+    null -> null
+    "" -> stringResource(R.string.v2_tr_heard_nothing)
+    else -> stringResource(R.string.v2_tr_heard_name, AccountFormat.balanced(name))
 }
 
 /** What a main language choice means, in the screen's language (also Settings' Transcription & language row). */
@@ -107,8 +117,8 @@ fun LanguagePage(vm: MainViewModel, settings: AppSettings, highlight: String?, o
                 term = ""
             }, enabled = term.isNotBlank(), kind = EchoButtonKind.Secondary)
         }
-        // P-147: what to add, under the field and wrapping, so it is whole at every text size.
-        Line(stringResource(R.string.v2_tr_vocab_hint))
+        // P-147: what to add, under the field and wrapping, so it is whole at every text size. A number typed: what is heard.
+        Line(hintLine(term) ?: stringResource(R.string.v2_tr_vocab_hint))
         Line(stringResource(if (settings.clientId != null) R.string.v2_tr_vocab_project else R.string.v2_tr_vocab_all))
         PageReset("language", title, vm::updateSettings)
     }

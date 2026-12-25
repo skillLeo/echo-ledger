@@ -31,6 +31,10 @@
 /* "Separate price" takes a second line where one is too short; where it comes from stays at the bottom, in one row with the others. */
 .mdf:not([data-strip="stack"]) .mds-tile-value { white-space: normal; }
 .mdf:not([data-strip="stack"]) .mds-tile-state { margin-block-start: auto; }
+/* After a call the strip is lower: the deal keeps all its rows, each in one line. */
+.mdf[data-moment="after"] .mds-good { gap: var(--el-space-4); padding-block: var(--el-space-8); }
+.mdf[data-moment="after"] .mds-tile { padding-block: var(--el-space-4); }
+.mdf[data-moment="after"]:not([data-strip="stack"]) .mds-tile-value { white-space: nowrap; }
 .mds-tile-state { display: flex; align-items: center; gap: var(--el-space-4); }
 .mds-tile-state > .mdf-icon { flex: none; inline-size: var(--el-icon-sm); block-size: var(--el-icon-sm); }
 .mds-tile[data-tone="good"] > .mds-tile-state { color: var(--el-role-success-default); }
