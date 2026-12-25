@@ -118,6 +118,11 @@ class V2LibraryActionsTest : ScreenTest() {
         return server.requestsTo("POST", "/api/sessions/bulk").last { it.bodyText().contains("\"$action\"") }.bodyText()
     }
 
+    /** The selection ends once the server has answered the bulk call, not when the call leaves: waited for before a new one. */
+    private fun awaitSelectionClosed() = pumpUntil("the selection closed") {
+        compose.onAllNodesWithContentDescription("Close selection").fetchSemanticsNodes().isEmpty()
+    }
+
     @Test
     fun moveToAProjectAndToANewOne() {
         seed()
@@ -209,6 +214,7 @@ class V2LibraryActionsTest : ScreenTest() {
         compose.onNodeWithText("Keep forever").assertDoesNotExist()
         click("Delete with plan")
         bulk("unkeep")
+        awaitSelectionClosed()
         select("Bilal Traders")
         compose.onNodeWithContentDescription("More").performClick()
         click("Rename…")

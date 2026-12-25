@@ -69,6 +69,8 @@ class ApiSamplesTest {
         "recording_status" to RecordingUpload.serializer(),
         "request_link_create" to RequestLinkResponse.serializer(),
         "request_links" to RequestLinksResponse.serializer(),
+        "request_submission" to SubmissionResponse.serializer(),
+        "request_submissions" to SubmissionsPage.serializer(),
         "search" to SearchResponse.serializer(),
         "security" to SecurityResponse.serializer(),
         "send" to SentAnswer.serializer(),
@@ -263,6 +265,8 @@ class ApiSamplesTest {
         // server pays for, and an older server never.
         "stt_token.grant_id",
         "live_translate_token.grant_id",
+        // Only a Soniox grant carries its key; the sample's grants are AssemblyAI's.
+        "stt_token.grants[0].api_key",
         // Since 2.2 the plan carries its free trial only while one runs (the sample's plan has none).
         "entitlements.plan.trial",
         // limits.prep is Get ready's settings (files, pages, voice notes, tiers: docs/API_ASSIST.md "Preps"), not a
