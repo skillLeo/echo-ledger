@@ -2425,7 +2425,7 @@ fn drop_for_rule(app: &AppHandle, dir: &std::path::Path, client_ref: &str, sessi
     }
     crate::screens::forget(app, client_ref);
     state.upload_notify.notify_one();
-    if let Some(text) = crate::said_yes::gate::deleted_notice(client_ref) {
+    if let Some(text) = crate::said_yes::gate::deleted_notice(client_ref, crate::call_rules::STOPPED_TEXT) {
         crate::refusal::say(app, text, crate::refusal::Asked::Other);
     }
 }
@@ -4331,7 +4331,7 @@ mod pill_tests {
         assert!(starts[1].contains("mode, source_app, recording_project(&state)"), "a note or the room, on the microphone: {starts:?}");
         // Whatever ends a recording ends its yes, and "Someone said no" says itself what happened.
         assert!(body(code(), "fn recording_over(").contains("crate::said_yes::gate::recording_over(app);"));
-        assert!(body(code(), "fn drop_for_rule(").contains("if let Some(text) = crate::said_yes::gate::deleted_notice(client_ref) {\n        crate::refusal::say(app, text,"));
+        assert!(body(code(), "fn drop_for_rule(").contains("if let Some(text) = crate::said_yes::gate::deleted_notice(client_ref, crate::call_rules::STOPPED_TEXT) {\n        crate::refusal::say(app, text,"));
     }
 
     #[test]
