@@ -12,7 +12,7 @@ use desktop_lib::audio::recorder::Recorder;
 use desktop_lib::audio::types::{AudioChunk, Channel, TARGET_RATE};
 use desktop_lib::audio::writer::{encode_stereo_flac, read_mono_i16};
 use desktop_lib::madad::hear::{
-    Cannot, Place, Proof, Shelf, Sound, Turns, copy_name, levels, of_now, of_old,
+    Cannot, Newest, Place, Proof, Shelf, Sound, Turns, copy_name, levels, of_now, of_old,
 };
 use madad_record::record::Side;
 use serde_json::{Value, json};
@@ -101,16 +101,46 @@ fn an_earlier_recording_is_heard_only_where_the_server_says_so() {
 fn words_of_this_call_have_the_sound_of_their_side() {
     for (said_by, side) in [("me", Side::Me), ("them", Side::Them), ("both", Side::Both)] {
         let of = proof(
-            json!({"kind": "this_call", "line_id": "them-188", "said_by": said_by, "start_ms": 3_000, "end_ms": 4_500}),
+            json!({"kind": "this_call", "call": "c_7f3k", "line_id": "them-188", "said_by": said_by, "start_ms": 3_000, "end_ms": 4_500}),
         );
         assert_eq!(
             of.sound(),
             Some(Sound::Now {
+                call: "c_7f3k".into(),
                 side,
                 place: place(3_000, 4_500)
             })
         );
     }
+}
+
+/// The window still shows the first call while the next one is recorded: "Hear it again" must not play the second one.
+#[test]
+fn words_of_the_call_before_are_never_looked_for_in_the_next_one() {
+    let mut newest = Newest::default();
+    assert_eq!(newest.recording("c_first"), None);
+    newest.is("c_first", Some("rec-1".into()));
+    assert_eq!(newest.recording("c_first"), Some("rec-1"));
+    newest.is("c_second", Some("rec-2".into()));
+    assert_eq!(newest.recording("c_first"), None);
+    assert_eq!(newest.recording("c_second"), Some("rec-2"));
+    assert_eq!(newest.recording(""), None);
+    // The record broke and began again in the same recording.
+    newest.is("c_second-again", Some("rec-2".into()));
+    assert_eq!(newest.recording("c_second-again"), Some("rec-2"));
+    // The recording was over before its record opened: nothing of the one before is taken for it.
+    newest.is("c_third", None);
+    assert_eq!(newest.recording("c_third"), None);
+    newest.is("c_fourth", Some("rec-4".into()));
+    newest.forget();
+    assert_eq!(newest.recording("c_fourth"), None, "signed out");
+}
+
+/// A proof that does not say which call it belongs to is refused before anything is looked for.
+#[test]
+fn words_of_this_call_name_their_call() {
+    let nameless = json!({"kind": "this_call", "line_id": "them-188", "said_by": "them", "start_ms": 1, "end_ms": 2});
+    assert!(serde_json::from_value::<Proof>(nameless).is_err());
 }
 
 #[test]

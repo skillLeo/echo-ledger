@@ -51,6 +51,7 @@ const SIDE = [
   ["proof-pressed", "", 1440, 900, 1, ".mdc-proof .mdp-act"],
   ["proof-playing", "open=call", 1440, 900, 1, ".mdx-play-button"],
   ["proof-no-headphones", "open=call&cannot=headphones", 1440, 900], ["proof-this-computer", "open=call&cannot=computer", 1024, 700],
+  ["proof-asks-headset", "open=call&cannot=ask", 1440, 900], ["proof-asks-headset-small", "open=call&cannot=ask", 1024, 700],
   ["proof-1024", "open=call", 1024, 700], ["proof-1024-at-200", "open=call", 1024, 700, 2], ["proof-side", "open=call", 418, 860], ["proof-web-side", "open=web", 418, 860],
 ].map(([name, query, ...rest]) => [name, `moment=live&story=${first}${query && `&${query}`}`, ...rest]);
 const SHOTS = process.argv.includes("--side") ? SIDE : storyFile ? arg("at", "0").flatMap((ms) => [["", 1440, 900], ["-1024", 1024, 700], ["-side", 418, 860], ["-1024-at-200", 1024, 700, 2], ["-least-at-200", 860, 620, 2]].map(([size, ...rest]) => [`${minutes(ms)}${size}`, `moment=live&story=${ms}${more ? `&${more}` : ""}`, ...rest])) : [

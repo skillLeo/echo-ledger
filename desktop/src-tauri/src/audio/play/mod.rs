@@ -10,6 +10,7 @@
 //! From the core and never from a page: WebKit plays from a process of its own, which a Mac's recording takes in.
 //! Only the sound of a recording is played here, never a private rule or a voice that reads one.
 
+pub mod answers;
 pub mod clip;
 pub mod fill;
 pub mod gate;
@@ -25,6 +26,7 @@ use std::time::Duration;
 
 use serde::Serialize;
 
+pub use answers::Answers;
 pub use clip::Clip;
 pub use gate::{Facts, Headphones, Why};
 
@@ -69,7 +71,7 @@ pub fn run(output: &mut impl Output, clip: &Clip, headphones: Headphones, stop: 
     if stop.load(Ordering::SeqCst) {
         return End::Stopped;
     }
-    if let Err(why) = gate::gate(&output.facts(), headphones) {
+    if let Err(why) = gate::gate(&output.facts(), &headphones) {
         return End::TextOnly(why);
     }
     if let Err(error) = output.open(clip) {
@@ -199,20 +201,21 @@ pub fn facts() -> Facts {
     SystemOutput::default().facts()
 }
 
-/// Whether a proof could play now, else why it opens as text: what "Hear it" shows before it is pressed.
-pub fn could_play() -> Result<(), Why> {
+/// Whether a proof could play now, else why it opens as text: what "Hear it" shows before it is pressed. `answers`: what the
+/// person said of their own devices.
+pub fn could_play(answers: Answers) -> Result<(), Why> {
     if !ON {
         return Err(Why::Off);
     }
-    gate::gate(&facts(), Headphones::Certain)
+    gate::gate(&facts(), &Headphones::Certain(answers))
 }
 
 /// Plays a proof into the headphones; `done` hears once how it ended.
-pub fn play(clip: Clip, done: impl FnOnce(End) + Send + 'static) {
+pub fn play(clip: Clip, answers: Answers, done: impl FnOnce(End) + Send + 'static) {
     if !ON {
         return done(End::TextOnly(Why::Off));
     }
-    play_even_off(clip, Headphones::Certain, done);
+    play_even_off(clip, Headphones::Certain(answers), done);
 }
 
 /// [`play`] without asking [`ON`]: for the measuring test, which runs before the app may play. The gate holds here too.

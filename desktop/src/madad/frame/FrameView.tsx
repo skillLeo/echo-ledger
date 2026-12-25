@@ -165,6 +165,8 @@ export function FrameView(props: FrameViewProps) {
   const beside = hasPanel && wide && !focus && props.panelShown !== false;
   const stacked = size.stacked && !size.side;
   const stripOpen = props.stripOpen !== false;
+  /** Beside the call the room is small: before it, the page needs what two empty places would take. */
+  const waits = moment === "before" && Boolean(size.side) && !strip;
   const onAction = (action: FrameAction) => {
     if ((action === "adjust" && adjust) || (action === "file" && picker)) setOpen(open === action ? null : action);
     props.onAction(action);
@@ -201,7 +203,7 @@ export function FrameView(props: FrameViewProps) {
             {typeof children === "function" ? children(size) : children}
             {props.catchingUp && <p className="mdf-notice" role="status">{w(props.keepsNothing ? "readOnly.back" : "window.crashed")}</p>}
           </main>
-          {(stripOpen || !size.side) && (
+          {(stripOpen || !size.side) && !waits && (
             <section className="mdf-strip" aria-label={assistant}>
               {!size.side && (
                 <div className="mdf-strip-head">

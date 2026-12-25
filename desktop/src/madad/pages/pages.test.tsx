@@ -2,7 +2,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { after, before, goal, people } from "../../../scripts/screens/madadPagesData";
 import { word, type WindowLang } from "../words";
-import { After, type AfterProps } from "./After";
+import { After, AfterGone, type AfterProps } from "./After";
 import { Before, GOAL_LETTERS, type BeforeProps } from "./Before";
 import { CaptionsOff } from "./CaptionsOff";
 import { FilePicker, plain, type FilePickerProps } from "./FilePicker";
@@ -200,6 +200,11 @@ describe("after the call", () => {
     const { container } = afterPage({ data: after("en", "kept-nothing"), goal: "Agree on the price" });
     expect(container.textContent).toBe(word("after.keptNothing", "en", { assistant: "Madad" }));
     expect(screen.queryAllByRole("button")).toEqual([]);
+  });
+
+  it.each(["en", "ar", "ur"] as const)("says in one sentence that a call is gone, in %s", (lang) => {
+    const { container } = render(<AfterGone lang={lang} />);
+    expect([container.textContent, screen.getByRole("status").textContent]).toEqual([word("after.gone", lang), word("after.gone", lang)]);
   });
 
   it("shows what the person wanted from the call, and no empty place when nothing was typed", () => {
