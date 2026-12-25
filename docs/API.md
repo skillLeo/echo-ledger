@@ -2380,7 +2380,9 @@ one older than 24 hours is `403 send_token_invalid` ("Open the page again to sen
 text file named from the sender, holding the plain-text copy), screenshots and documents go to its Files, read like
 any file, so Ask, AI notes, the brief and Copy for AI read them. Without a project (or once its project is gone):
 recordings go to the Inbox, and the message, screenshots and documents stay with the submission, in the Library's
-Submissions. Every part counts in the maker's storage.
+Submissions. Every part counts in the maker's storage. Each part is filed once, where the submission is as it is
+filed (a move meanwhile is followed); a part its maker moved back to the submission stays there, and filing a part
+needs no new room (its bytes are counted already).
 
 The sender's name, email and file names are a stranger's words. In file names (the message's text file, the ZIP and
 its entries) only a safe name is used: no `/`, `\`, control or direction characters, at most 100 characters, and a

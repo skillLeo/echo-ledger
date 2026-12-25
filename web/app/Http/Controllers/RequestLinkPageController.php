@@ -136,9 +136,10 @@ final class RequestLinkPageController extends Controller
                 'upload_ids.*' => ['string', 'max:64'],
             ], ['sender_name.required' => 'Add your name.', 'sender_email.required' => 'Add your email address.']);
             [$submission, $new] = app(RequestSubmissions::class)->submit($link, $send, $data);
-            // Its parts are filed after the answer; sent again, what is left is filed again. Only a new one rings the bell.
-            FileRequestSubmissionJob::dispatch($submission->id);
+            // A new one's parts are filed after the answer, and it rings the bell. Sent again, nothing is filed again: a part
+            // its maker moved back to the submission meanwhile stays there.
             if ($new) {
+                FileRequestSubmissionJob::dispatch($submission->id);
                 app(RequestSubmissionNotices::class)->received($submission);
             }
 

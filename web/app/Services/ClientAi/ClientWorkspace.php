@@ -668,16 +668,19 @@ final class ClientWorkspace
     /**
      * Stores a file already on disk encrypted, and reads its text on the queue. Images (since v1.5, from request
      * links) are kept as they are: there is no text to read. Since STO-B `507 storage_full` when the person's storage
-     * cannot hold it.
+     * cannot hold it. [$counted] bytes of it are counted already (since 2.0.0-cc, a request message's part, held with
+     * its submission): only what the file adds needs room, and a file that adds nothing is never refused.
      */
-    public function storeFile(Client $client, string $plainPath, string $name, string $mime, int $size, int $userId): ClientFile
+    public function storeFile(Client $client, string $plainPath, string $name, string $mime, int $size, int $userId, int $counted = 0): ClientFile
     {
         $image = str_starts_with($mime, 'image/');
         if ($image) {
             // Kept as sent, but without what it says beyond its pixels (where a photo was taken, the camera).
             $size = PictureMetadata::stripFile($plainPath);
         }
-        app(StorageAccount::class)->assertRoom($userId, $size);
+        if ($counted === 0 || $size > $counted) {
+            app(StorageAccount::class)->assertRoom($userId, $size - $counted);
+        }
         $file = ClientFile::query()->withoutGlobalScopes()->create([
             'workspace_id' => $client->workspace_id,
             'user_id' => $userId,

@@ -111,6 +111,15 @@ it('cannot put a part back once Trash\'s time is over, and then erases it', func
         ->and($submission->fresh())->message_text->toBeNull()->message_html->toBeNull();
 });
 
+it('cannot put a voice note back once Trash has purged its recording', function () {
+    $submission = ownerSend($this);
+    $voice = RequestUpload::query()->where('request_submission_id', $submission->id)->where('part', 'voice_note')->sole();
+    ownerApi($this)->deleteJson(partsUrl($submission, $voice->id))->assertOk();
+    CaptureSession::acrossPeople()->withTrashed()->where('request_submission_id', $submission->id)->sole()->forceDelete();
+
+    ownerApi($this)->postJson(partsUrl($submission, $voice->id, restore: true))->assertStatus(410)->assertJsonPath('code', 'restore_expired');
+});
+
 it('answers 404 for a part not in the submission, and never files a part taken out before its turn', function () {
     $submission = ownerSend($this, file: false);
     ownerApi($this)->deleteJson(partsUrl($submission, '01ARZ3NDEKTSV4RRFFQ69G5FAV'))->assertNotFound()->assertJsonPath('code', 'not_found');
