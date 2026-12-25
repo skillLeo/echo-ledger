@@ -1,0 +1,1066 @@
+{
+ "version": 1,
+ "about": "Shared test table: a bullet of the AI call notes with the lines it comes from, and what in it nobody said (none = the bullet stands as it is). call = the language of the call, notes = the language the notes are written in, names = speakers of the call. shown = the bullet's words, heard = the call's words when exactly one fact of the same kind stands in the lines. Right answers were written by hand. All sentences are invented.",
+ "cases": [
+  {
+   "id": "N01",
+   "call": "ar",
+   "notes": "en",
+   "lines": [
+    "الميزانية خمستعش ألف ريال"
+   ],
+   "bullet": "Budget is 15,000 riyals",
+   "verify": false,
+   "check": []
+  },
+  {
+   "id": "N02",
+   "call": "ar",
+   "notes": "en",
+   "lines": [
+    "الميزانية خمستعش ألف ريال"
+   ],
+   "bullet": "Budget is 50,000 riyals",
+   "verify": true,
+   "check": [
+    {
+     "kind": "amount",
+     "shown": "50,000 riyals",
+     "heard": "خمستعش ألف ريال"
+    }
+   ],
+   "note": "15,000 became 50,000"
+  },
+  {
+   "id": "N03",
+   "call": "ar",
+   "notes": "en",
+   "lines": [
+    "السعر تسعة آلاف ريال"
+   ],
+   "bullet": "Price: SAR 9,000",
+   "verify": false,
+   "check": []
+  },
+  {
+   "id": "N04",
+   "call": "ar",
+   "notes": "en",
+   "lines": [
+    "السعر تسعة آلاف ريال"
+   ],
+   "bullet": "Price: SAR 7,000",
+   "verify": true,
+   "check": [
+    {
+     "kind": "amount",
+     "shown": "SAR 7,000",
+     "heard": "تسعة آلاف ريال"
+    }
+   ]
+  },
+  {
+   "id": "N05",
+   "call": "ar",
+   "notes": "en",
+   "lines": [
+    "السعر ١٥٬٠٠٠ ريال"
+   ],
+   "bullet": "Price: 15,000 riyals",
+   "verify": false,
+   "check": [],
+   "note": "Arabic digits"
+  },
+  {
+   "id": "N06",
+   "call": "ar",
+   "notes": "en",
+   "lines": [
+    "نعطيكم خصم عشرة بالمية"
+   ],
+   "bullet": "10% discount",
+   "verify": false,
+   "check": []
+  },
+  {
+   "id": "N07",
+   "call": "ar",
+   "notes": "en",
+   "lines": [
+    "نعطيكم خصم عشرة بالمية"
+   ],
+   "bullet": "15% discount",
+   "verify": true,
+   "check": [
+    {
+     "kind": "percent",
+     "shown": "15%",
+     "heard": "عشرة بالمية"
+    }
+   ]
+  },
+  {
+   "id": "N08",
+   "call": "ar",
+   "notes": "en",
+   "lines": [
+    "التكلفة نص مليون ريال"
+   ],
+   "bullet": "Cost is 500,000 riyals",
+   "verify": false,
+   "check": [],
+   "note": "half a million"
+  },
+  {
+   "id": "N09",
+   "call": "ar",
+   "notes": "en",
+   "lines": [
+    "التكلفة نص مليون ريال"
+   ],
+   "bullet": "Cost is 5 million riyals",
+   "verify": true,
+   "check": [
+    {
+     "kind": "amount",
+     "shown": "5 million riyals",
+     "heard": "نص مليون ريال"
+    }
+   ]
+  },
+  {
+   "id": "N10",
+   "call": "ar",
+   "notes": "en",
+   "lines": [
+    "الاجتماع الساعة ثلاث ونص العصر"
+   ],
+   "bullet": "Meeting at 3:30 PM",
+   "verify": false,
+   "check": []
+  },
+  {
+   "id": "N11",
+   "call": "ar",
+   "notes": "en",
+   "lines": [
+    "الاجتماع الساعة ثلاث ونص العصر"
+   ],
+   "bullet": "Meeting at 2:30 PM",
+   "verify": true,
+   "check": [
+    {
+     "kind": "time",
+     "shown": "2:30 PM",
+     "heard": "الساعة ثلاث ونص العصر"
+    }
+   ]
+  },
+  {
+   "id": "N12",
+   "call": "ar",
+   "notes": "en",
+   "lines": [
+    "نسلم المشروع خلال أسبوعين"
+   ],
+   "bullet": "Deliver the project in 2 weeks",
+   "verify": false,
+   "check": [],
+   "note": "the two is in the word ending"
+  },
+  {
+   "id": "N13",
+   "call": "ar",
+   "notes": "en",
+   "lines": [
+    "نسلم المشروع خلال أسبوعين"
+   ],
+   "bullet": "Deliver the project in 3 weeks",
+   "verify": true,
+   "check": [
+    {
+     "kind": "duration",
+     "shown": "3 weeks",
+     "heard": "أسبوعين"
+    }
+   ]
+  },
+  {
+   "id": "N14",
+   "call": "ar",
+   "notes": "en",
+   "lines": [
+    "التسليم يوم 15 يناير"
+   ],
+   "bullet": "Delivery on 25 January",
+   "verify": true,
+   "check": [
+    {
+     "kind": "date",
+     "shown": "25 January",
+     "heard": "يوم 15 يناير"
+    }
+   ]
+  },
+  {
+   "id": "N15",
+   "call": "ar",
+   "notes": "roman_urdu",
+   "lines": [
+    "نحتاج خمسة آلاف درهم"
+   ],
+   "bullet": "Paanch hazar dirham chahiye",
+   "verify": false,
+   "check": []
+  },
+  {
+   "id": "N16",
+   "call": "ar",
+   "notes": "roman_urdu",
+   "lines": [
+    "نحتاج خمسة آلاف درهم"
+   ],
+   "bullet": "Pachas hazar dirham chahiye",
+   "verify": true,
+   "check": [
+    {
+     "kind": "amount",
+     "shown": "Pachas hazar dirham",
+     "heard": "خمسة آلاف درهم"
+    }
+   ]
+  },
+  {
+   "id": "N17",
+   "call": "ur",
+   "notes": "en",
+   "lines": [
+    "قیمت پندرہ ہزار روپے ہے"
+   ],
+   "bullet": "Price is Rs 15,000",
+   "verify": false,
+   "check": []
+  },
+  {
+   "id": "N18",
+   "call": "ur",
+   "notes": "en",
+   "lines": [
+    "قیمت پندرہ ہزار روپے ہے"
+   ],
+   "bullet": "Price is Rs 50,000",
+   "verify": true,
+   "check": [
+    {
+     "kind": "amount",
+     "shown": "Rs 50,000",
+     "heard": "پندرہ ہزار روپے"
+    }
+   ]
+  },
+  {
+   "id": "N19",
+   "call": "ur",
+   "notes": "roman_urdu",
+   "lines": [
+    "قیمت پندرہ ہزار روپے ہے"
+   ],
+   "bullet": "Qeemat pandrah hazar rupay hai",
+   "verify": false,
+   "check": []
+  },
+  {
+   "id": "N20",
+   "call": "ur",
+   "notes": "roman_urdu",
+   "lines": [
+    "قیمت پندرہ ہزار روپے ہے"
+   ],
+   "bullet": "Qeemat pachas hazar rupay hai",
+   "verify": true,
+   "check": [
+    {
+     "kind": "amount",
+     "shown": "pachas hazar rupay",
+     "heard": "پندرہ ہزار روپے"
+    }
+   ]
+  },
+  {
+   "id": "N21",
+   "call": "ur",
+   "notes": "en",
+   "lines": [
+    "کل بجٹ ڈیڑھ کروڑ روپے ہے"
+   ],
+   "bullet": "Total budget is 1.5 crore rupees",
+   "verify": false,
+   "check": []
+  },
+  {
+   "id": "N22",
+   "call": "ur",
+   "notes": "en",
+   "lines": [
+    "کل بجٹ ڈیڑھ کروڑ روپے ہے"
+   ],
+   "bullet": "Total budget is 15 million rupees",
+   "verify": false,
+   "check": [],
+   "note": "1.5 crore is 15 million"
+  },
+  {
+   "id": "N23",
+   "call": "ur",
+   "notes": "en",
+   "lines": [
+    "کل بجٹ ڈیڑھ کروڑ روپے ہے"
+   ],
+   "bullet": "Total budget is 1.5 million rupees",
+   "verify": true,
+   "check": [
+    {
+     "kind": "amount",
+     "shown": "1.5 million rupees",
+     "heard": "ڈیڑھ کروڑ روپے"
+    }
+   ],
+   "note": "crore read as million"
+  },
+  {
+   "id": "N24",
+   "call": "ur",
+   "notes": "en",
+   "lines": [
+    "پانچ لاکھ ایڈوانس دیں گے"
+   ],
+   "bullet": "Advance of 500,000",
+   "verify": false,
+   "check": []
+  },
+  {
+   "id": "N25",
+   "call": "ur",
+   "notes": "en",
+   "lines": [
+    "پانچ لاکھ ایڈوانس دیں گے"
+   ],
+   "bullet": "Advance of 50,000",
+   "verify": true,
+   "check": [
+    {
+     "kind": "number",
+     "shown": "50,000",
+     "heard": "پانچ لاکھ"
+    }
+   ],
+   "note": "one zero short"
+  },
+  {
+   "id": "N26",
+   "call": "ur",
+   "notes": "en",
+   "lines": [
+    "ایڈوانس پچیس فیصد ہوگا"
+   ],
+   "bullet": "25% advance",
+   "verify": false,
+   "check": []
+  },
+  {
+   "id": "N27",
+   "call": "ur",
+   "notes": "en",
+   "lines": [
+    "ایڈوانس پچیس فیصد ہوگا"
+   ],
+   "bullet": "20% advance",
+   "verify": true,
+   "check": [
+    {
+     "kind": "percent",
+     "shown": "20%",
+     "heard": "پچیس فیصد"
+    }
+   ]
+  },
+  {
+   "id": "N28",
+   "call": "ur",
+   "notes": "en",
+   "lines": [
+    "دو صفحے بنانے ہیں"
+   ],
+   "bullet": "2 pages to build",
+   "verify": false,
+   "check": [],
+   "note": "دو alone is also 'give': the reader passes over it, it is still said"
+  },
+  {
+   "id": "N29",
+   "call": "ur",
+   "notes": "en",
+   "lines": [
+    "دو صفحے بنانے ہیں"
+   ],
+   "bullet": "3 pages to build",
+   "verify": true,
+   "check": [
+    {
+     "kind": "number",
+     "shown": "3",
+     "heard": null
+    }
+   ]
+  },
+  {
+   "id": "N30",
+   "call": "ur",
+   "notes": "en",
+   "lines": [
+    "پیر کو صبح گیارہ بجے ملتے ہیں"
+   ],
+   "bullet": "Meet Monday at 11 AM",
+   "verify": false,
+   "check": []
+  },
+  {
+   "id": "N31",
+   "call": "ur",
+   "notes": "en",
+   "lines": [
+    "پہلی قسط چالیس ہزار",
+    "دوسری قسط ساٹھ ہزار"
+   ],
+   "bullet": "Two payments of 40,000 and 60,000",
+   "verify": false,
+   "check": [],
+   "note": "one bullet from two lines"
+  },
+  {
+   "id": "N32",
+   "call": "ur",
+   "notes": "en",
+   "lines": [
+    "پہلی قسط چالیس ہزار",
+    "دوسری قسط ساٹھ ہزار"
+   ],
+   "bullet": "Total 100,000 in two payments",
+   "verify": true,
+   "check": [
+    {
+     "kind": "number",
+     "shown": "100,000",
+     "heard": null
+    }
+   ],
+   "note": "a sum nobody said"
+  },
+  {
+   "id": "N33",
+   "call": "ur",
+   "notes": "en",
+   "lines": [
+    "لاگ ان پیج چاہیے"
+   ],
+   "bullet": "Needs 1 login page",
+   "verify": false,
+   "check": [],
+   "note": "one thing, said without a number"
+  },
+  {
+   "id": "N34",
+   "call": "ur",
+   "notes": "en",
+   "lines": [
+    "budget saat lakh hai"
+   ],
+   "bullet": "Budget is 7 lakh",
+   "verify": false,
+   "check": []
+  },
+  {
+   "id": "N35",
+   "call": "ur",
+   "notes": "en",
+   "lines": [
+    "budget saat lakh hai"
+   ],
+   "bullet": "Budget is 1 lakh",
+   "verify": true,
+   "check": [
+    {
+     "kind": "number",
+     "shown": "1 lakh",
+     "heard": "saat lakh"
+    }
+   ],
+   "note": "'lakh' alone is not what was said"
+  },
+  {
+   "id": "N36",
+   "call": "ur",
+   "notes": "en",
+   "lines": [
+    "das lakh"
+   ],
+   "bullet": "10 lakh",
+   "verify": false,
+   "check": []
+  },
+  {
+   "id": "N37",
+   "call": "ur",
+   "notes": "en",
+   "lines": [
+    "das lakh"
+   ],
+   "bullet": "1 lakh",
+   "verify": true,
+   "check": [
+    {
+     "kind": "number",
+     "shown": "1 lakh",
+     "heard": "das lakh"
+    }
+   ]
+  },
+  {
+   "id": "N38",
+   "call": "ur",
+   "notes": "en",
+   "lines": [
+    "teen hazar dollar har mahine"
+   ],
+   "bullet": "$3,000 a month",
+   "verify": false,
+   "check": []
+  },
+  {
+   "id": "N39",
+   "call": "ur",
+   "notes": "en",
+   "lines": [
+    "dhai lakh advance chahiye"
+   ],
+   "bullet": "250,000 advance",
+   "verify": false,
+   "check": []
+  },
+  {
+   "id": "N40",
+   "call": "ur",
+   "notes": "en",
+   "lines": [
+    "so fifteen thousand dollars is fine"
+   ],
+   "bullet": "$15,000 is fine",
+   "verify": false,
+   "check": [],
+   "note": "English line in an Urdu call: 'so' is not a hundred"
+  },
+  {
+   "id": "N41",
+   "call": "ur",
+   "notes": "en",
+   "lines": [
+    "so fifteen thousand dollars is fine"
+   ],
+   "bullet": "$50,000 is fine",
+   "verify": true,
+   "check": [
+    {
+     "kind": "amount",
+     "shown": "$50,000",
+     "heard": "fifteen thousand dollars"
+    }
+   ]
+  },
+  {
+   "id": "N42",
+   "call": "ur",
+   "notes": "roman_urdu",
+   "lines": [
+    "kal tak do pages bhej do"
+   ],
+   "bullet": "Client ko kal tak 2 pages bhejne hain",
+   "verify": false,
+   "check": []
+  },
+  {
+   "id": "N43",
+   "call": "en",
+   "notes": "en",
+   "lines": [
+    "The budget is fifteen thousand dollars"
+   ],
+   "bullet": "Budget: $15,000",
+   "verify": false,
+   "check": []
+  },
+  {
+   "id": "N44",
+   "call": "en",
+   "notes": "en",
+   "lines": [
+    "The budget is fifteen thousand dollars"
+   ],
+   "bullet": "Budget: $50,000",
+   "verify": true,
+   "check": [
+    {
+     "kind": "amount",
+     "shown": "$50,000",
+     "heard": "fifteen thousand dollars"
+    }
+   ]
+  },
+  {
+   "id": "N45",
+   "call": "en",
+   "notes": "en",
+   "lines": [
+    "The budget is fifteen thousand dollars"
+   ],
+   "bullet": "Budget: 15,000 euros",
+   "verify": true,
+   "check": [
+    {
+     "kind": "amount",
+     "shown": "15,000 euros",
+     "heard": "fifteen thousand dollars"
+    }
+   ],
+   "note": "another currency"
+  },
+  {
+   "id": "N46",
+   "call": "en",
+   "notes": "roman_urdu",
+   "lines": [
+    "The budget is fifteen thousand dollars"
+   ],
+   "bullet": "Budget pandrah hazar dollar hai",
+   "verify": false,
+   "check": []
+  },
+  {
+   "id": "N47",
+   "call": "en",
+   "notes": "roman_urdu",
+   "lines": [
+    "The budget is fifteen thousand dollars"
+   ],
+   "bullet": "Budget pachas hazar dollar hai",
+   "verify": true,
+   "check": [
+    {
+     "kind": "amount",
+     "shown": "pachas hazar dollar",
+     "heard": "fifteen thousand dollars"
+    }
+   ]
+  },
+  {
+   "id": "N48",
+   "call": "en",
+   "notes": "en",
+   "lines": [
+    "The first payment is 40,000",
+    "and the second one is 60,000"
+   ],
+   "bullet": "Two payments of 40,000 and 60,000",
+   "verify": false,
+   "check": []
+  },
+  {
+   "id": "N49",
+   "call": "en",
+   "notes": "en",
+   "lines": [
+    "The first payment is 40,000",
+    "and the second one is 60,000"
+   ],
+   "bullet": "60,000 at the end, 40,000 first",
+   "verify": false,
+   "check": [],
+   "note": "another order than in the call"
+  },
+  {
+   "id": "N50",
+   "call": "en",
+   "notes": "en",
+   "lines": [
+    "The first payment is 40,000",
+    "and the second one is 60,000"
+   ],
+   "bullet": "Total 100,000",
+   "verify": true,
+   "check": [
+    {
+     "kind": "number",
+     "shown": "100,000",
+     "heard": null
+    }
+   ],
+   "note": "a sum nobody said"
+  },
+  {
+   "id": "N51",
+   "call": "en",
+   "notes": "en",
+   "lines": [
+    "The first payment is 40,000",
+    "and the second one is 60,000"
+   ],
+   "bullet": "Payment comes in parts",
+   "verify": false,
+   "check": [],
+   "note": "a short note may leave numbers out"
+  },
+  {
+   "id": "N52",
+   "call": "en",
+   "notes": "en",
+   "lines": [
+    "We launch on the 15th of November"
+   ],
+   "bullet": "Launch on November 15",
+   "verify": false,
+   "check": []
+  },
+  {
+   "id": "N53",
+   "call": "en",
+   "notes": "en",
+   "lines": [
+    "We launch on the 15th of November"
+   ],
+   "bullet": "Launch on November 5",
+   "verify": true,
+   "check": [
+    {
+     "kind": "date",
+     "shown": "November 5",
+     "heard": "15th of November"
+    }
+   ]
+  },
+  {
+   "id": "N54",
+   "call": "en",
+   "notes": "en",
+   "lines": [
+    "Let us meet next Friday"
+   ],
+   "bullet": "Meeting on Friday",
+   "verify": false,
+   "check": []
+  },
+  {
+   "id": "N55",
+   "call": "en",
+   "notes": "en",
+   "lines": [
+    "Let us meet next Friday"
+   ],
+   "bullet": "Meeting on 3 January",
+   "verify": true,
+   "check": [
+    {
+     "kind": "date",
+     "shown": "3 January",
+     "heard": null
+    }
+   ],
+   "note": "the model worked the date out"
+  },
+  {
+   "id": "N56",
+   "call": "en",
+   "notes": "en",
+   "lines": [
+    "Fifty percent upfront please"
+   ],
+   "bullet": "50% upfront",
+   "verify": false,
+   "check": []
+  },
+  {
+   "id": "N57",
+   "call": "en",
+   "notes": "en",
+   "lines": [
+    "Fifty percent upfront please"
+   ],
+   "bullet": "15% upfront",
+   "verify": true,
+   "check": [
+    {
+     "kind": "percent",
+     "shown": "15%",
+     "heard": "Fifty percent"
+    }
+   ]
+  },
+  {
+   "id": "N58",
+   "call": "en",
+   "notes": "en",
+   "lines": [
+    "Half upfront and half on delivery"
+   ],
+   "bullet": "50% upfront, 50% on delivery",
+   "verify": false,
+   "check": [],
+   "note": "half is 50%"
+  },
+  {
+   "id": "N59",
+   "call": "en",
+   "notes": "en",
+   "lines": [
+    "Half upfront and half on delivery"
+   ],
+   "bullet": "40% upfront",
+   "verify": true,
+   "check": [
+    {
+     "kind": "percent",
+     "shown": "40%",
+     "heard": null
+    }
+   ]
+  },
+  {
+   "id": "N60",
+   "call": "en",
+   "notes": "en",
+   "lines": [
+    "Support for ninety days"
+   ],
+   "bullet": "90 days of support",
+   "verify": false,
+   "check": []
+  },
+  {
+   "id": "N61",
+   "call": "en",
+   "notes": "en",
+   "lines": [
+    "Support for ninety days"
+   ],
+   "bullet": "9 days of support",
+   "verify": true,
+   "check": [
+    {
+     "kind": "duration",
+     "shown": "9 days",
+     "heard": "ninety days"
+    }
+   ]
+  },
+  {
+   "id": "N62",
+   "call": "en",
+   "notes": "en",
+   "lines": [
+    "Let's talk at half past three"
+   ],
+   "bullet": "Call at 3:30",
+   "verify": false,
+   "check": []
+  },
+  {
+   "id": "N63",
+   "call": "en",
+   "notes": "en",
+   "lines": [
+    "Let's talk at quarter to five"
+   ],
+   "bullet": "Call at 5:15",
+   "verify": true,
+   "check": [
+    {
+     "kind": "time",
+     "shown": "5:15",
+     "heard": "quarter to five"
+    }
+   ]
+  },
+  {
+   "id": "N64",
+   "call": "en",
+   "notes": "en",
+   "lines": [
+    "Can we meet at three"
+   ],
+   "bullet": "Meeting at 3 PM",
+   "verify": false,
+   "check": [],
+   "note": "an hour said without o'clock"
+  },
+  {
+   "id": "N65",
+   "call": "en",
+   "notes": "en",
+   "lines": [
+    "Order number 48213 is late"
+   ],
+   "bullet": "Order 48213 is late",
+   "verify": false,
+   "check": []
+  },
+  {
+   "id": "N66",
+   "call": "en",
+   "notes": "en",
+   "lines": [
+    "Order number 48213 is late"
+   ],
+   "bullet": "Order 48231 is late",
+   "verify": true,
+   "check": [
+    {
+     "kind": "number",
+     "shown": "48231",
+     "heard": "48213"
+    }
+   ],
+   "note": "two digits changed places"
+  },
+  {
+   "id": "N67",
+   "call": "en",
+   "notes": "en",
+   "lines": [
+    "Between ten and fifteen thousand"
+   ],
+   "bullet": "10,000 to 15,000",
+   "verify": false,
+   "check": []
+  },
+  {
+   "id": "N68",
+   "call": "en",
+   "notes": "en",
+   "lines": [
+    "Between ten and fifteen thousand"
+   ],
+   "bullet": "10,000 to 50,000",
+   "verify": true,
+   "check": [
+    {
+     "kind": "number",
+     "shown": "50,000",
+     "heard": null
+    }
+   ]
+  },
+  {
+   "id": "N69",
+   "call": "en",
+   "notes": "en",
+   "lines": [
+    "You get 10% off until 15 January"
+   ],
+   "bullet": "15% off until 25 January",
+   "verify": true,
+   "check": [
+    {
+     "kind": "percent",
+     "shown": "15%",
+     "heard": "10%"
+    },
+    {
+     "kind": "date",
+     "shown": "25 January",
+     "heard": "15 January"
+    }
+   ],
+   "note": "two wrong at once"
+  },
+  {
+   "id": "N70",
+   "call": "en",
+   "notes": "en",
+   "lines": [
+    "We deliver on 20 January"
+   ],
+   "bullet": "Delivery moved from 28 January to 25 January",
+   "verify": true,
+   "check": [
+    {
+     "kind": "date",
+     "shown": "28 January",
+     "heard": null
+    },
+    {
+     "kind": "date",
+     "shown": "25 January",
+     "heard": null
+    }
+   ],
+   "note": "two wrong, one said: no guess which"
+  },
+  {
+   "id": "N71",
+   "call": "en",
+   "notes": "en",
+   "lines": [
+    "I will send the contract today"
+   ],
+   "bullet": "Speaker 2 will send the contract",
+   "names": [
+    "Speaker 1",
+    "Speaker 2"
+   ],
+   "verify": false,
+   "check": [],
+   "note": "a speaker's name is no number"
+  },
+  {
+   "id": "N72",
+   "call": "en",
+   "notes": "en",
+   "lines": [
+    "I need three pages"
+   ],
+   "bullet": "Speaker 2 needs 5 pages",
+   "names": [
+    "Speaker 1",
+    "Speaker 2"
+   ],
+   "verify": true,
+   "check": [
+    {
+     "kind": "number",
+     "shown": "5",
+     "heard": "three"
+    }
+   ]
+  },
+  {
+   "id": "N73",
+   "call": "en",
+   "notes": "en",
+   "lines": [
+    "Confirm the Q3 retainer scope"
+   ],
+   "bullet": "Confirm the Q3 retainer scope",
+   "verify": false,
+   "check": []
+  },
+  {
+   "id": "N74",
+   "call": "en",
+   "notes": "en",
+   "lines": [
+    "Send the login page"
+   ],
+   "bullet": "Send the login page",
+   "verify": false,
+   "check": []
+  }
+ ]
+}
