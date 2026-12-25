@@ -1,0 +1,113 @@
+{{--
+    One captioned call after it ended (MA-12c, App\Filament\Pages\Madad\OnTheScreen): how many lines differ first, then each
+    line as it stood on the screen beside the transcript. A difference is marked by a line under the words, a background and,
+    for a screen reader, a word; never by colour alone. The direction is set from the words themselves: `dir="auto"` would take
+    it from the hidden word before a difference.
+--}}
+@php
+    use App\Filament\Resources\CaptureSessions\CaptureSessionResource;
+    use App\Filament\Support\ConsoleDates;
+    use App\Filament\Support\Shell;
+    use App\Services\TranscriptExporter;
+    $dir = fn (string $words): string => TranscriptExporter::isRtl($words) ? 'rtl' : 'ltr';
+    $sides = ['screen' => __('On the screen'), 'best' => __('In the transcript')];
+@endphp
+<x-filament-panels::page>
+    <style>
+        /* Urdu in Nastaliq, Arabic in Naskh, as in the transcript of a recording. */
+        @font-face { font-family: "Noto Naskh Arabic"; src: url("{{ asset('fonts/noto-naskh-arabic-arabic.woff2') }}") format("woff2"); font-weight: 400 700; font-display: swap; unicode-range: U+0600-06FF, U+0750-077F, U+0870-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC; }
+        .el-beside { display: flex; flex-direction: column; gap: var(--space-5); max-width: 72rem; }
+        .el-beside p { margin: 0; }
+        .el-beside .el-b-muted { color: var(--text-muted); }
+        .el-beside .el-b-sum { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-5); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
+        .el-beside .el-b-count { font-size: 1.5rem; line-height: 1.4; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
+        .el-beside .el-b-fact { font-weight: 600; color: var(--danger); }
+        .el-beside ol { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); overflow: hidden; }
+        .el-beside .el-b-row { display: grid; grid-template-columns: 7rem minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-2) var(--space-5); padding: var(--space-4) var(--space-5); }
+        .el-beside .el-b-row + .el-b-row { border-top: 1px solid var(--border); }
+        .el-beside .el-b-who { display: flex; flex-direction: column; align-items: flex-start; font-size: .8125rem; min-width: 0; overflow-wrap: anywhere; }
+        .el-beside .el-b-time { display: inline-flex; align-items: center; gap: var(--space-1); min-height: 1.75rem; color: var(--accent-text); font-weight: 500; font-variant-numeric: tabular-nums; border-radius: var(--radius-sm); }
+        .el-beside .el-b-time svg { width: .875rem; height: .875rem; flex: none; }
+        .el-beside .el-b-label { font-size: .75rem; color: var(--text-muted); margin-bottom: var(--space-1); }
+        .el-beside .el-b-text { line-height: 1.7; overflow-wrap: anywhere; text-align: start; }
+        .el-beside .el-b-small { margin-top: var(--space-1); font-size: .8125rem; color: var(--text-muted); }
+        .el-beside :is(.el-b-text, .el-b-small):lang(ar) { font-family: "Noto Naskh Arabic", var(--font-sans-stack); }
+        .el-beside :is(.el-b-text, .el-b-small):lang(ur) { font-family: "Noto Nastaliq Urdu", var(--font-sans-stack); line-height: 2.2; }
+        .el-beside .el-b-text:lang(ar) { font-size: 1.0625rem; }
+        .el-beside .el-b-small:lang(ar) { font-size: .875rem; line-height: 1.7; }
+        .el-beside mark { color: inherit; background: color-mix(in srgb, var(--warning-fill) 28%, transparent); text-decoration: underline 2px var(--warning); text-underline-offset: .25em; text-decoration-skip-ink: none; border-radius: 3px; padding: 0 .125rem; }
+        .el-beside .el-b-note { grid-column: 2 / -1; display: flex; align-items: center; gap: var(--space-2); font-size: .8125rem; color: var(--text-muted); }
+        .el-beside .el-b-note svg { width: 1rem; height: 1rem; flex: none; }
+        .el-beside .el-b-note.el-is-fact { color: var(--danger); font-weight: 500; }
+        @media (max-width: 720px) {
+            .el-beside .el-b-row { grid-template-columns: minmax(0, 1fr); padding: var(--space-4); }
+            .el-beside .el-b-who { flex-direction: row; align-items: center; gap: var(--space-2); }
+            .el-beside .el-b-note { grid-column: 1; }
+        }
+    </style>
+    <div class="el-beside">
+        <p class="el-b-muted">
+            <bdi>{{ $recording->displayTitle() }}</bdi> · {{ ConsoleDates::dateTime($recording->started_at->copy()->setTimezone($tz), Shell::timeFormat()) }}
+        </p>
+
+        @if (! $ready)
+            <div class="el-b-sum"><p>{{ __('The transcript is not ready yet. Open this page again when it is.') }}</p></div>
+        @elseif ($tooLong)
+            <div class="el-b-sum"><p>{{ __('This call is too long to show both beside each other.') }}</p></div>
+        @else
+            <div class="el-b-sum" data-beside-sum>
+                <p class="el-b-count">{{ $different === 0 ? __('The captions and the transcript say the same.') : __('Different lines: :count of :total', ['count' => number_format($different), 'total' => number_format($total)]) }}</p>
+                @if ($facts > 0)
+                    <p class="el-b-fact">{{ __('In :count of them a number, a date, a name or a “not” is different, and the captions had shown it as sure.', ['count' => number_format($facts)]) }}</p>
+                @elseif ($different > 0)
+                    <p>{{ __('No number, date, name or “not” is different that the captions had shown as sure.') }}</p>
+                @endif
+                @if ($different > 0)
+                    <p class="el-b-muted">{{ __('The transcript is made after the call from the whole recording, so it usually hears better. Play the line to be sure.') }}</p>
+                @endif
+            </div>
+
+            <span class="el-seg" style="align-self:flex-start" role="group" aria-label="{{ __('Lines to show') }}">
+                <button type="button" wire:click="show(false)" aria-pressed="{{ $all ? 'false' : 'true' }}">{{ __('Only different lines') }}</button>
+                <button type="button" wire:click="show(true)" aria-pressed="{{ $all ? 'true' : 'false' }}">{{ __('All lines') }}</button>
+            </span>
+
+            @if ($rows !== [])
+                <ol data-beside-rows>
+                    @foreach ($rows as $row)
+                        @php $clock = TranscriptExporter::clock($row['at']); @endphp
+                        <li class="el-b-row" wire:key="row-{{ $all ? 'a' : 'd' }}-{{ $loop->index }}" @if ($row['note']) data-note="{{ $row['note'] }}" @endif>
+                            <div class="el-b-who">
+                                <a class="el-b-time" href="{{ CaptureSessionResource::getUrl('view', ['record' => $recording, 't' => $row['at']]) }}" aria-label="{{ __('Play from here') }}, {{ $clock }}">
+                                    <x-filament::icon icon="heroicon-m-play" aria-hidden="true" /><bdi>{{ $clock }}</bdi>
+                                </a>
+                                <span class="el-b-muted" dir="auto">{{ $who($row) }}</span>
+                            </div>
+                            @foreach ($sides as $side => $label)
+                                <div>
+                                    <p class="el-b-label">{{ $label }}</p>
+                                    @if ($row[$side] === null)
+                                        <p class="el-b-muted">{{ __('Nothing here') }}</p>
+                                    @else
+                                        <p class="el-b-text" dir="{{ $dir(implode(' ', array_column($row[$side], 0))) }}" lang="{{ $row['lang'] }}">@foreach ($row[$side] as [$words, $differs])@if ($differs)<mark><span class="sr-only" lang="{{ app()->getLocale() }}">{{ __('Different:') }} </span>{{ $words }}</mark>@else{{ $words }}@endif {{-- the space between two pieces --}}@endforeach</p>
+                                    @endif
+                                    @if ($side === 'screen' && $row['translation'] !== null)
+                                        <p class="el-b-small" dir="{{ $dir($row['translation']['text']) }}" lang="{{ $row['translation']['lang'] }}">{{ $row['translation']['text'] }}</p>
+                                    @endif
+                                </div>
+                            @endforeach
+                            @if ($row['note'] === 'fact')
+                                <p class="el-b-note el-is-fact"><x-filament::icon icon="heroicon-o-exclamation-triangle" aria-hidden="true" />{{ __('Check this one: a number, a date, a name or a “not”.') }}</p>
+                            @elseif ($row['note'] === 'marked')
+                                <p class="el-b-note"><x-filament::icon icon="heroicon-o-flag" aria-hidden="true" />{{ __('The captions had marked this place themselves.') }}</p>
+                            @endif
+                        </li>
+                    @endforeach
+                </ol>
+            @endif
+            @if ($left > 0)
+                <x-filament::button color="gray" wire:click="more" style="align-self:center">{{ __('Show more') }}</x-filament::button>
+            @endif
+        @endif
+    </div>
+</x-filament-panels::page>

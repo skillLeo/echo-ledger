@@ -220,6 +220,50 @@ relay, and there must be only one: a second one could miss the new key for up to
 For a stolen key: make a new one, then "End the old key now". The old one ends at the server at once, and at the relay with
 its next look, within 10 minutes. Until then calls have captions without checks.
 
+## MA-12b
+
+What stood on the screen stays with the recording: the last record of every line of a captioned call, as
+[MADAD_CONTRACT.md](MADAD_CONTRACT.md), section 4, writes it. The app sends them once, after the call and after its live
+captions.
+
+### `PUT /api/madad/calls/{session}/lines`
+
+`{session}` is the recording's id. Needs the right `sessions:write`. At most 10,000 lines and 8 MB:
+
+```json
+{"contract": "1.3.0", "lines": [{"id": "them-142", "side": "them", "n": 142, "rev": 9, "state": "clear", "…": "…"}]}
+```
+
+- Lines only: never a card, a sentence or the deal. A line that was taken back (`line.gone`) is not among them.
+- The order does not matter. The texts are kept to the last space.
+- A line that stands there twice is kept once: the record with the higher `rev`.
+- A field the server does not know is left out, and so is `meta`. A known field of another kind (a number where a text
+  belongs) refuses all of it, so that nothing is kept by half.
+
+`201` when they are kept, `200` when some were there already. The first ones count, and later ones change nothing:
+
+```json
+{"lines": 412, "contract": "1.3.0"}
+```
+
+| Answer | When (in this order) | The app |
+|---|---|---|
+| `404 not_found` | The person does not have the call window (`md_window`) now | comes again, for 14 days |
+| `403 not_allowed` | The person may only view in this workspace | throws them away |
+| `404 session_not_found` | Not the person's own recording in this workspace, or deleted | throws them away |
+| `409 keep_nothing` | The call is read only and keeps nothing | throws them away |
+| `409 audio_only` | The recording is kept as audio only | throws them away |
+| `409 no_captions_yet` | The live captions are not here yet | comes again |
+| `413 too_large` | More than 8 MB | throws them away |
+| `422 validation_failed` | `errors` names the place, such as `lines.3.heard.text`, never what stands there | throws them away |
+| `401`, `429`, any `5xx`, no answer at all | Signed out, too many at once, the server's own trouble, no internet | comes again, for 14 days |
+
+They hang on the live transcript, packed and sealed. They go with it in every way a recording can go, stay when only the sound
+is deleted, and stand in the person's own export as `live-captions-records.json`. Records that cannot be opened never stop an
+export: they are left out, and `could_not_be_opened` names their file at that recording in `manifest.json`. No address gives
+them back. In the server's own code `App\Services\Madad\CallLines::of($recording)` does, for the export and for one page of the
+console: `/app/recordings/{id}/captions` (MA-12c) lays them beside the transcript, for the person whose recording it is alone.
+
 ## MA-06a
 
 The live streams of a translated call: one engine hears each side and translates it while it is said.

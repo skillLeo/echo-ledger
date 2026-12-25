@@ -13,6 +13,7 @@ use App\Filament\Admin\Pages\ApiCredentials;
 use App\Filament\Admin\Pages\Settings;
 use App\Filament\Concerns\ImprovesTranscript;
 use App\Filament\Infolists\TranscriptPlayerEntry;
+use App\Filament\Pages\Madad\OnTheScreen;
 use App\Filament\Resources\CaptureSessions\CaptureSessionResource;
 use App\Filament\Resources\CaptureSessions\Tables\CaptureSessionsTable;
 use App\Filament\Resources\Clients\ClientResource;
@@ -727,6 +728,7 @@ class ViewCaptureSession extends ViewRecord
                         $this->versionsAction(),
                         $this->secondEngineAction(),
                         $this->compareAction(),
+                        $this->captionsAction(),
                         $this->compareEnginesAction(),
                         $this->engineResultsAction(),
                         $this->referenceAction(),
@@ -758,6 +760,7 @@ class ViewCaptureSession extends ViewRecord
                 $this->retranscribeAsAction(),
                 $this->secondEngineAction(),
                 $this->compareAction(),
+                $this->captionsAction(),
                 $this->compareEnginesAction(),
                 $this->engineResultsAction(),
                 $this->referenceAction(),
@@ -1446,6 +1449,16 @@ class ViewCaptureSession extends ViewRecord
                 }
                 Notification::make()->title(__('Second version queued'))->body(__('Open “Compare versions” when it is done.'))->success()->send();
             });
+    }
+
+    /** MA-12c: what stood on the screen in the call, beside this transcript. */
+    private function captionsAction(): Action
+    {
+        return Action::make('captions')
+            ->label(__('Compare with the captions'))
+            ->icon(Heroicon::OutlinedChatBubbleBottomCenterText)
+            ->visible(fn (CaptureSession $record): bool => $record->finalTranscript?->status === TranscriptStatus::Completed && OnTheScreen::opensFor($record))
+            ->url(fn (CaptureSession $record): string => OnTheScreen::getUrl(['recording' => $record->id]));
     }
 
     private function compareAction(): Action
