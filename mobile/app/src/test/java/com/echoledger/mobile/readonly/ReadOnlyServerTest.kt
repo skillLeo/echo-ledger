@@ -21,7 +21,6 @@ import org.junit.Test
 
 /** What "Read only" says to the server, and that no call of it stays open there. */
 class ReadOnlyServerTest : AppTest() {
-    private val server = FakeServer()
     private val note get() = ReadOnlyNote.of(app)
 
     @Before
@@ -30,7 +29,6 @@ class ReadOnlyServerTest : AppTest() {
     @After
     fun close() {
         ReadOnlyNote.open = null
-        server.close()
     }
 
     private fun answers(session: String) = server.on("POST", "/api/sessions", FakeServer.json(201, """{"session":$session,"uploads":[]}"""))
