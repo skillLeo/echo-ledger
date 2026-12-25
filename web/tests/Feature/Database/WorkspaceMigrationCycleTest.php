@@ -2521,6 +2521,23 @@ it('names Translated captions in the plans, on for Pro and Business and off for 
         ->and($rest())->toBe($plans);
 });
 
+/** The calls that got a ticket (Madad). */
+const CYCLE_MADAD_CALLS = '2027_03_02_000001_create_madad_calls';
+
+it('adds the table of calls with a ticket, and takes only that away again', function () {
+    $db = cycleConnection();
+    cycleArtisan('migrate:fresh');
+    $schema = $db->getSchemaBuilder();
+    $tables = fn (): array => array_column($schema->getTables(), 'name');
+    $all = $tables();
+    expect($schema->getColumnListing('madad_calls'))->toBe(['capture_session_id', 'workspace_id', 'user_id', 'tickets', 'rights', 'client_id', 'file_version', 'held_cents', 'ticket_ends_at', 'created_at', 'updated_at']);
+
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_MADAD_CALLS)]);
+    expect(array_values(array_diff($all, $tables())))->toBe(['madad_calls']);
+    cycleArtisan('migrate');
+    expect($tables())->toEqualCanonicalizing($all);
+});
+
 /** People & projects: topics, facts with proof and what they were read from, the person's rules and agreements, and a file's kind. */
 const CYCLE_CLIENT_FACTS = '2027_03_01_000001_create_client_facts_tables';
 
@@ -2627,21 +2644,4 @@ it('adds the facts with proof of a project, empty for every project, and takes t
         expect($db->table($table)->count())->toBe(0, $table);
     }
     expect($db->table('clients')->count())->toBe(2)->and($schema->hasColumn('clients', 'kind'))->toBeTrue();
-});
-
-/** The calls that got a ticket (Madad). */
-const CYCLE_MADAD_CALLS = '2027_03_02_000001_create_madad_calls';
-
-it('adds the table of calls with a ticket, and takes only that away again', function () {
-    $db = cycleConnection();
-    cycleArtisan('migrate:fresh');
-    $schema = $db->getSchemaBuilder();
-    $tables = fn (): array => array_column($schema->getTables(), 'name');
-    $all = $tables();
-    expect($schema->getColumnListing('madad_calls'))->toBe(['capture_session_id', 'workspace_id', 'user_id', 'tickets', 'rights', 'client_id', 'file_version', 'held_cents', 'ticket_ends_at', 'created_at', 'updated_at']);
-
-    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_MADAD_CALLS)]);
-    expect(array_values(array_diff($all, $tables())))->toBe(['madad_calls']);
-    cycleArtisan('migrate');
-    expect($tables())->toEqualCanonicalizing($all);
 });

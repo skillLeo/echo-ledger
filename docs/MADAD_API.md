@@ -239,7 +239,7 @@ behind `md_agreed` of the person who made the link.
 `POST` answers with a page too: `200` saved; `409` the text is another one now, and the page shows it; `422` not saved (no
 code of an opened page or one older than 24 hours, sent from another website, too long, nothing said, or pressed by the
 person who made the link, in a browser where they are signed in); `429` five answers came through this link in 24 hours. The
-same press sent twice is saved once.
+same press sent twice is saved once; another answer with a code that was used is `422`.
 
 `App\Services\Madad\AgreementLinks` is the only way to the links:
 
