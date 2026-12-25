@@ -236,12 +236,21 @@ describe("which one is you?", () => {
     expect(screen.getByText("Visit in April")).toBeTruthy();
   });
 
-  it("names the sum when the call is read once more, and that sum goes with the answer", async () => {
+  it("names the sum on each voice when the call is read again for it, and that sum goes with the answer", async () => {
     const paid = { ...VOICES, usd: 0.2 };
     const { fake } = await teach({ look: async () => ({ ...NONE, ask: [paid] }) });
-    expect(plain(screen.getByRole("group", { name: "Which one is you?" }).textContent)).toContain("With your answer it is read once more, for $0.20.");
+    const ask = screen.getByRole("group", { name: "Which one is you?" });
+    expect(within(ask).getAllByRole("button").map((button) => plain(button.textContent))).toEqual([
+      "This is me · read again for $0.20“I send you the plan.”", "This is me · read again for $0.20“پہلے قیمت بتا دیں۔”", "Not sure",
+    ]);
+    expect(ask.textContent).toContain("Until you say so, nothing in this call counts as agreed. If you choose a voice, it is read once more.Not sure");
     await press(/I send you the plan/);
     expect(fake.iAm.mock.calls).toEqual([[paid, "A"]]);
+  });
+
+  it("names no sum where the answer costs nothing", async () => {
+    await teach({ look: async () => ({ ...going(3), ask: [VOICES] }) });
+    expect(screen.getByRole("group", { name: "Which one is you?" }).textContent).not.toMatch(/\$|read again|read once more/);
   });
 
   it("stays when the answer was not saved", async () => {
