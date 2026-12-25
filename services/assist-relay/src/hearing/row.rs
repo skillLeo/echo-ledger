@@ -111,11 +111,14 @@ impl Row {
     /// Everything that is heard of `question`, as it comes; the end when nobody hears it any more. `counts` says whether
     /// an answer is one (words in the wrong letters are none). Dropping this stops the engines; a copy a company keeps is
     /// still deleted.
-    pub fn hear(
+    pub fn hear<F>(
         &self,
         question: Question,
-        counts: impl Fn(&Heard) -> bool + Send + 'static,
-    ) -> impl Stream<Item = Heard> + Send + use<> {
+        counts: F,
+    ) -> impl Stream<Item = Heard> + Send + use<F>
+    where
+        F: Fn(&Heard) -> bool + Send + 'static,
+    {
         let round = Round {
             waiting: self.who(&question).into_iter().cloned().collect(),
             question: Arc::new(question),
