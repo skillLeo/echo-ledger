@@ -268,6 +268,18 @@
    "ur": ["شاید", "ہو سکتا ہے", "ممکن ہے", "میرے خیال", "میرا خیال", "کوشش", "اندازہ ہے", "وعدہ نہیں", "مشکل سے"],
    "ur-Latn": ["shayad", "shaid", "ho sakta hai", "mumkin hai", "mere khayal", "mera khayal", "koshish", "andaza hai", "wada nahi", "mushkil se"]
   },
+  "asks_what_was": {
+   "en": ["was it", "wasn't it", "was that", "wasn't that", "was the", "wasn't the", "were we", "weren't we", "what was", "did we say", "didn't we say", "did we agree", "didn't we agree", "did you say", "didn't you say", "did i say", "didn't i say", "did they say", "have we agreed", "haven't we agreed", "is it", "isn't it", "is the", "isn't the", "is that", "isn't that", "are the", "aren't the"],
+   "ar": ["هل", "أليس", "أليست", "ما كان", "مو كان", "مش كان", "ما قلنا", "مو قلنا", "ما اتفقنا", "مو اتفقنا"],
+   "ur": ["کی ہے", "کا ہے", "کے ہیں", "ہی ہے", "ہی تھا", "ہی تھی", "نہیں تھا", "نہیں تھی"],
+   "ur-Latn": ["ki hai", "ka hai", "ke hain", "kay hain", "hi hai", "hi tha", "hi thi", "nahi tha", "nahi thi"]
+  },
+  "asks_for": {
+   "en": ["can", "could", "would", "shall", "should", "possible", "if", "what if", "what about", "how about", "okay", "ok", "fine", "enough", "instead"],
+   "ar": ["ممكن", "يمكن", "يصير", "ينفع", "تقدر", "تقدرون", "نقدر", "أقدر", "يمديك", "لو", "إذا", "نخليها", "تخليها", "خليها", "خلها"],
+   "ur": ["سکتا", "سکتی", "سکتے", "ممکن", "اگر", "ہو جائے", "کر دیں", "کر لیں", "چلے گا", "چلے گی"],
+   "ur-Latn": ["sakta", "sakti", "sakte", "saktay", "mumkin", "agar", "ho jaye", "kar dein", "kar lein", "chalega", "chale ga", "chalegi", "chale gi"]
+  },
   "asks_first": {
    "en": ["can you", "can we", "can i", "could you", "could we", "could i", "shall we", "shall i", "should we", "should i", "do you", "do we", "do i", "did you", "did we", "did they", "does", "is", "are", "was it", "will you", "will it", "will we", "would you", "would it", "what", "when", "where", "which", "who", "whose", "why", "how", "have you", "has it", "may i"],
    "ar": ["تقدر", "تقدرون", "يصير", "ينفع", "يمديك", "فيه مجال"],

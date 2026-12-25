@@ -46,6 +46,10 @@ pub(crate) enum List {
     Asks,
     /// "can you", "when", تقدر: a question only where a sentence begins.
     AsksFirst,
+    /// "wasn't it", "did we say", هل: a question about what was agreed.
+    AsksWhatWas,
+    /// "can", "what if", ممكن, سکتی: a question for something that is not agreed.
+    AsksFor,
     /// "agreed", "you said", اتفقنا, طے: they tell what was agreed.
     Agreed,
     /// "last year", "for example", "my cousin", عميل ثاني: another deal, no deal at all, or somebody else's.
@@ -55,7 +59,7 @@ pub(crate) enum List {
 }
 
 impl List {
-    pub const ALL: [List; 18] = [
+    pub const ALL: [List; 20] = [
         List::Included,
         List::ForFree,
         List::Part,
@@ -71,6 +75,8 @@ impl List {
         List::Tax,
         List::Asks,
         List::AsksFirst,
+        List::AsksWhatWas,
+        List::AsksFor,
         List::Agreed,
         List::Elsewhere,
         List::NotIncluded,
@@ -93,6 +99,8 @@ impl List {
             List::Tax => "tax",
             List::Asks => "asks",
             List::AsksFirst => "asks_first",
+            List::AsksWhatWas => "asks_what_was",
+            List::AsksFor => "asks_for",
             List::Agreed => "agreed",
             List::Elsewhere => "elsewhere",
             List::NotIncluded => "not_included",

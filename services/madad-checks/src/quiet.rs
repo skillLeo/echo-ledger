@@ -2,7 +2,8 @@
 //! time, is the part of the recording app.
 //!
 //! A person hears of one thing once: of a topic, a promise, a rule, a day or a word. A new value changes the open card. When it
-//! is closed, also with "not important", only a value still farther away from the deal is worth another one.
+//! is closed, also with "not important", only a value still farther away from the deal is worth another one. And a value is no
+//! news while it is only asked for: our user is about to answer, and his yes makes it one.
 
 use madad_record::input::Reason;
 use madad_record::record::{Side, Worth};
@@ -11,7 +12,12 @@ use crate::card::{Finding, What};
 use crate::checks::Tap;
 use crate::known::Known;
 use crate::line::Seen;
+use crate::look::Act;
 use crate::value;
+use crate::words::{self, List};
+
+/// So many lines of talk behind a question, and one of them is its answer.
+pub(crate) const ANSWERED_WITHIN: usize = 2;
 
 /// Whether a rule keeps a check quiet. Every such rule comes through here under its own name, so that a test can take out one of
 /// them and see which dialogue goes wrong.
@@ -101,6 +107,40 @@ fn is_same(a: Option<&Worth>, b: Option<&Worth>) -> bool {
         (Some(a), Some(b)) => a == b || value::same(a, b),
         (a, b) => a.is_none() && b.is_none(),
     }
+}
+
+/// "Could it be six weeks?", "What if we take a hundred?": nobody says that it was agreed. The value is said when our side answers
+/// with a plain yes. That is an answer to the newest number only.
+pub(crate) fn is_only_asked(known: &Known, at: usize, finding: &Finding) -> bool {
+    let behind = known.lines[at + 1..].iter().filter(|line| line.is_spoken()).take(ANSWERED_WITHIN);
+    let mut answers = behind.take_while(|line| line.line.side == Side::Me || line.numbers().next().is_none());
+    is_asked_for(&known.lines[at], finding) && !answers.any(|line| is_our_yes(line, finding))
+}
+
+/// A value of checks 1 and 2 in a question that wants it. "So it is six weeks, right?" only hangs a question on, and "wasn't it six
+/// weeks?" is about what was agreed: both say it.
+pub(crate) fn is_asked_for(seen: &Seen, finding: &Finding) -> bool {
+    let is_value = matches!(finding.what, What::Deal { .. } | What::SameCall { .. });
+    let Some(fact) = seen.line.facts.iter().position(|fact| Some(&fact.id) == finding.fact_id.as_ref()).filter(|_| is_value) else { return false };
+    let words = &seen.places[fact];
+    let Some(sentence) = seen.sentence_of(words.start) else { return false };
+    let holds = |list: List| words::find(list, &seen.words, seen.lang).iter().any(|(at, _)| sentence.words.contains(&at.start));
+    let is_about_the_deal = (holds(List::Agreed) || holds(List::AsksWhatWas)) && !holds(List::AsksFor);
+    seen.is_asked(words, seen.answer().is_some_and(|answer| answer.act == Act::Question)) && !is_about_the_deal
+}
+
+/// "Okay, fine", also "okay, six weeks". With a "no", a "maybe" or another number it is none.
+fn is_our_yes(seen: &Seen, finding: &Finding) -> bool {
+    let says = |word: &str| seen.line.facts.iter().any(|fact| fact.kind == "yesno" && fact.value.as_ref().and_then(|value| value.as_str()) == Some(word));
+    let (_, now) = values(finding);
+    let is_same_number = seen.numbers().all(|(_, fact)| now.is_some_and(|now| fact.value == now.value));
+    let is_no = says("no") || seen.line.facts.iter().any(|fact| fact.kind == "not") || !words::find(List::Maybe, &seen.words, seen.lang).is_empty();
+    seen.line.side == Side::Me && seen.counts() && says("yes") && !is_no && is_same_number
+}
+
+/// Both are about the same topic, day, promise, rule or word.
+pub(crate) fn is_about_the_same(one: &Finding, other: &Finding) -> bool {
+    About::new(one) == About::new(other)
 }
 
 /// Everything for nothing is as far away as it gets.

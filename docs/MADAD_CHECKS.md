@@ -74,7 +74,7 @@ A counting number on a topic with a deal, and not the same value.
 
 | Case | What happens |
 |---|---|
-| Their side says it, whatever the act is, except small talk | card |
+| Their side says it, whatever the act is, except small talk and what is only asked (section 8) | card |
 | Our side says it | card only for a `statement` with a word like "agreed", "said", "was": our own slip. Every other value of ours is remembered as our offer |
 | Their value lies between the deal and one of our own offers | quiet: they take what we offered. Beyond our offer: card |
 | The change is good for our user (`kind` of the file says whose good it is) and nothing was added | quiet |
@@ -118,6 +118,9 @@ part, a change, a tax, the past, an example or another person.
 4. **The same person corrects himself within two lines:** the card changes, same `id`.
 5. **"Not important"** closes the topic for this call, unless the value moves further away. **"Wrong"** closes it for the whole call.
 6. A fact, a line or a deal it stands on changes: the card goes first (`fact_changed`, `line_gone`), then the line is checked again.
+7. **Only asked for.** "Can the website be 4,000?", "What if we take a hundred?" say of nothing that it was agreed: no card from checks 1 and 2, and an open card stays as it is. It is said, and the card comes,
+   - at once when a question only hangs on ("so it is 4,000, right?") or is about what was agreed ("wasn't it 4,000?", "is the website 4,000?");
+   - when our side answers with a plain yes within two lines: a yes to the newest number only. This card stays when "Agreed in the call" makes that yes the new deal, because our user has to see what it changed. It goes when they say the old price again or another one.
 
 Which card is on the screen, one at a time, how long one waits: that is the recording app's part, not this crate's.
 
@@ -142,5 +145,6 @@ more, and it is no yes. When the same person goes on within 4 seconds, no word o
 
 | Version | Date | Why |
 |---|---|---|
+| 1.2 | 2026-12-25 | Section 8, point 7: a value that is only asked for makes no card until our side says yes to it |
 | 1.1 | 2026-12-25 | `Said` and `Unsaid` for "Agreed in the call" · "لا" with a word behind it is a "do not" · a yes is counted by every word of the answer · bare years are 1990 to 2099, without 2000 · one table of words for live and finished calls |
 | 1.0 | 2026-12-25 | First version |
