@@ -142,11 +142,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "madad-ear"
+version = "0.1.0"
+dependencies = [
+ "madad-core",
+ "madad-record",
+ "serde_json",
+]
+
+[[package]]
 name = "madad-phone"
 version = "0.1.0"
 dependencies = [
  "jni",
  "libc",
+ "madad-core",
+ "madad-ear",
  "madad-record",
  "madad-sound",
  "serde",

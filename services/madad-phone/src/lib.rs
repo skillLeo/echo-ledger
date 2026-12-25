@@ -2,9 +2,10 @@
 //! here is only what Kotlin needs to reach them (README.md).
 
 pub mod call;
-#[cfg(feature = "trial")]
-mod ear;
+pub mod ear;
 pub mod fault;
+#[cfg(feature = "trial")]
+mod heard;
 mod java;
 mod sound;
 mod way;

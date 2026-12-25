@@ -21,6 +21,7 @@ on:
       - 'services/madad-record/**'
       - 'services/madad-core/**'
       - 'services/madad-sound/**'
+      - 'services/madad-ear/**'
       - 'mobile/app/src/*/java/com/echoledger/mobile/captions/**'
       - '.github/workflows/madad-phone.yml'
   workflow_dispatch:
@@ -70,7 +71,7 @@ jobs:
           if changed ':(top,glob)mobile/app/src/*/java/com/echoledger/mobile/madad/**' \
             ':(top,glob)mobile/app/src/*/java/com/echoledger/mobile/captions/**' "$this"; then screens=true; fi
           if [ -z "$CLASSES" ] && changed ':(top,glob)mobile/app/src/*/java/com/echoledger/mobile/madad/keeper/**' \
-            ':(top)services/madad-phone' ':(top)services/madad-record' ':(top)services/madad-core' ':(top)services/madad-sound' "$this"; then
+            ':(top)services/madad-phone' ':(top)services/madad-record' ':(top)services/madad-core' ':(top)services/madad-sound' ':(top)services/madad-ear' "$this"; then
             library=true
           fi
           printf 'screens=%s\nlibrary=%s\n' "$screens" "$library" | tee -a "$GITHUB_OUTPUT"

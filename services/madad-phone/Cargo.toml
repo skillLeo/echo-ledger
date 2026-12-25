@@ -15,6 +15,8 @@ crate-type = ["cdylib", "rlib"]
 trial = []
 
 [dependencies]
+madad-core = { path = "../madad-core" }
+madad-ear = { path = "../madad-ear" }
 madad-record = { path = "../madad-record" }
 madad-sound = { path = "../madad-sound" }
 serde = { version = "1", features = ["derive"] }
