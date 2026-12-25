@@ -252,8 +252,9 @@ captions.
 | `422 validation_failed` | `errors` names the place, such as `lines.3.heard.text`, never what stands there | throws them away |
 
 They hang on the live transcript, packed and sealed. They go with it in every way a recording can go, stay when only the sound
-is deleted, and stand in the person's own export as `live-captions-records.json`. No address gives them back, and no page
-shows them. In the server's own code `App\Services\Madad\CallLines::of($recording)` does.
+is deleted, and stand in the person's own export as `live-captions-records.json`. No address gives them back. In
+the server's own code `App\Services\Madad\CallLines::of($recording)` does, for the export and for one page of the console:
+`/app/recordings/{id}/captions` (MA-12c) lays them beside the transcript, for the person whose recording it is alone.
 
 ## MC-13
 

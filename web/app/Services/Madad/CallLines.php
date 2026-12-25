@@ -87,6 +87,14 @@ final class CallLines
         return $packed === null ? [] : array_values((array) json_decode((string) gzdecode($packed), true, flags: JSON_THROW_ON_ERROR));
     }
 
+    /** Whether captions were kept with [$recording]; nothing of them is opened for it. */
+    public function has(CaptureSession $recording): bool
+    {
+        $transcript = self::liveTranscript($recording);
+
+        return $transcript !== null && self::row($transcript) !== null;
+    }
+
     /** Only its id: the words of the transcript itself are not needed here. */
     private static function liveTranscript(CaptureSession $recording): ?Transcript
     {
