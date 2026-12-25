@@ -218,6 +218,8 @@ pub(crate) struct CallChecks {
     left_ms: u64,
     /// Whose file is open.
     file_id: Option<String>,
+    /// The file that the server gave no more. The app still shows it, so it hears whose file nobody has.
+    lost: Option<String>,
     checks: Checks,
     /// They begin with the first message of a record.
     looks: Option<Looks>,
@@ -322,6 +324,7 @@ impl CallChecks {
             at_ms: 0,
             left_ms: 0,
             file_id: None,
+            lost: None,
             checks: Checks::new(),
             looks: None,
             facts: Facts::new(),
@@ -355,7 +358,7 @@ impl CallChecks {
         self.over();
         self.know_nothing();
         (self.state, self.file_id, self.pack, self.began, self.untold) = (None, None, AskedPack::default(), None, false);
-        (self.at_ms, self.left_ms) = (0, 0);
+        (self.at_ms, self.left_ms, self.lost) = (0, 0, None);
         // The numbers of the taps may begin anew too.
         self.commands.clear();
         self.open.clear();
@@ -415,6 +418,7 @@ impl CallChecks {
         if self.file_id.is_some() {
             self.left_ms = self.at_ms;
         }
+        self.lost = self.lost.take().filter(|lost| file_id.is_none() && self.file_id.as_ref() == Some(lost));
         self.file_id = file_id.map(str::to_owned);
         self.news.clear();
         // What was asked for the old one has been stopped.
@@ -636,7 +640,8 @@ impl CallChecks {
             }
             return true;
         }
-        !matches!(brought, Brought::Gone)
+        self.lost.clone_from(&self.file_id);
+        false
     }
 
     /// What the checks have of the file that our user picked: only with `ready` does a line without a card mean that it fits.
@@ -651,7 +656,7 @@ impl CallChecks {
         } else {
             "reading"
         };
-        FileState { file_id: self.file_id.clone(), state }
+        FileState { file_id: self.file_id.as_ref().or(self.lost.as_ref()).cloned(), state }
     }
 
     /// For the first message of a connection. `None`: there is no file here.
