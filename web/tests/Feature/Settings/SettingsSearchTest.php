@@ -120,7 +120,7 @@ it('says that the own Groq key is used on Free after the month\'s minutes, and a
 
     expect($question)->toBe('When do transcripts use my own Groq key?')
         ->and($answer)->toStartWith('On Free once this month\'s minutes are used up, and always on a plan without included transcription.');
-    expect(__($question, [], 'ur'))->not->toBe($question)->and(__($answer, [], 'ur'))->toStartWith('Free پر اس مہینے کے منٹ ختم ہونے کے بعد');
+    expect(__($question, [], 'ur'))->not->toBe($question)->and(__($answer, [], 'ur'))->toStartWith('جب Free پلان پر اس مہینے کے منٹ ختم ہو جائیں');
 });
 
 it('normalises accents, case, Urdu letter forms and punctuation, and folds doubled letters', function () {
