@@ -5,6 +5,7 @@
 //! the PHP reader.
 
 pub mod caption_line;
+pub mod compare;
 pub mod data;
 pub mod difflib;
 pub mod key_facts;
