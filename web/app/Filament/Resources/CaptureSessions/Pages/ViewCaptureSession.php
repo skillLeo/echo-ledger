@@ -1184,7 +1184,7 @@ class ViewCaptureSession extends ViewRecord
             ->icon(Heroicon::OutlinedScale)
             ->visible(fn (CaptureSession $record): bool => self::isOwner() && $record->primaryRecording?->isReady() === true)
             ->modalHeading(__('Compare engines'))
-            ->modalDescription(__('The recording is transcribed again by each engine you pick, in the language you choose. Each run is billed by its engine. A new run of an engine replaces its earlier run on this recording, with its text and score, also when that run used another model. Nothing replaces the transcript until you choose.'))
+            ->modalDescription(__('The recording is transcribed again by each engine you pick, in the language you choose. Each run is billed by its engine. Two versions of one engine run one after the other, and both results stay. A new run of the same version replaces its earlier run on this recording, with its text and score. Nothing replaces the transcript until you choose.'))
             ->fillForm(fn (CaptureSession $record): array => [
                 'language' => app(LanguageRouter::class)->languageFor($record) ?? 'en+ur',
                 'engines' => array_map(fn (SttProviderKey $k): string => $k->value, array_slice(app(EngineComparison::class)->choices(app(LanguageRouter::class)->languageFor($record) ?? 'en+ur', $record), 0, EngineComparison::MAX_ENGINES)),
@@ -1198,13 +1198,15 @@ class ViewCaptureSession extends ViewRecord
             ])
             ->action(function (array $data, CaptureSession $record): void {
                 try {
-                    $runs = app(EngineComparison::class)->start($record, array_map(fn (string $v): ?EnginePick => EnginePick::parse($v), (array) $data['engines']), (string) $data['language']);
+                    $runs = app(EngineComparison::class)->start($record, array_map(fn (string $v): ?EnginePick => EnginePick::parse($v), (array) $data['engines']), (string) $data['language'], $running);
                 } catch (RuntimeException $e) {
                     Refusal::notice($e)->send();
 
                     return;
                 }
-                Notification::make()->title(__(':count engine run(s) queued', ['count' => count($runs)]))->body(__('Open “Engine results” when they are done.'))->success()->send();
+                Notification::make()->title($runs !== [] ? __(':count engine run(s) queued', ['count' => count($runs)]) : __('Nothing new was started'))
+                    ->body(($running !== [] ? __('Still running, so not started again: :runs.', ['runs' => implode(', ', $running)]).' ' : '').__('Open “Engine results” when they are done.'))
+                    ->status($runs !== [] ? 'success' : 'info')->send();
             });
     }
 
@@ -1292,7 +1294,7 @@ class ViewCaptureSession extends ViewRecord
         return Action::make('engine_results')
             ->label(__('Engine results'))
             ->icon(Heroicon::OutlinedTableCells)
-            ->visible(fn (CaptureSession $record): bool => self::isOwner() && $record->trials()->exists())
+            ->visible(fn (CaptureSession $record): bool => self::isOwner() && app(EngineComparison::class)->hasRuns($record))
             ->slideOver()
             ->modalWidth('7xl')
             ->modalHeading(__('Engine results'))
@@ -1338,7 +1340,7 @@ class ViewCaptureSession extends ViewRecord
     {
         abort_unless(self::isOwner(), 403);
         $this->assertCanChange();
-        $run = $this->session()->trials()->find($runId);
+        $run = app(EngineComparison::class)->find($this->session(), $runId);
         if (! $run instanceof Transcript) {
             return;
         }
@@ -1364,7 +1366,7 @@ class ViewCaptureSession extends ViewRecord
     {
         abort_unless(self::isOwner(), 403);
         $this->assertCanChange();
-        $run = $this->session()->trials()->find($runId);
+        $run = app(EngineComparison::class)->find($this->session(), $runId);
         if (! $run instanceof Transcript) {
             return;
         }

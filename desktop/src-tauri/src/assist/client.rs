@@ -195,6 +195,16 @@ pub fn plain_allowed(host: Option<&str>, debug_build: bool) -> bool {
     debug_build && matches!(host, Some("localhost" | "127.0.0.1" | "[::1]" | "::1"))
 }
 
+/// Whether this is the relay beside EchoLedger Test on the same computer (pure): `ws://127.0.0.1:<port>`, by that number
+/// and with a port, never by a name or as anybody else's address. Nothing of it leaves the computer, so it needs no TLS.
+/// EchoLedger itself takes only `wss://` ([`crate::package::TEST_APP`] is how the app was built, not a setting).
+pub fn beside_the_test_app(uri: &Uri, test_app: bool) -> bool {
+    let is_it = |authority: &tokio_tungstenite::tungstenite::http::uri::Authority| {
+        authority.port_u16().is_some_and(|port| authority.as_str() == format!("127.0.0.1:{port}"))
+    };
+    test_app && uri.scheme_str() == Some("ws") && uri.authority().is_some_and(is_it)
+}
+
 /// How long one connection to the relay may take to open.
 pub const CONNECT_WITHIN: Duration = Duration::from_secs(10);
 
@@ -211,7 +221,7 @@ pub async fn connect(grant: &RelayGrant) -> Result<Socket, ConnectError> {
             let config = crate::net::pinning::relay_tls_config(&grant.pins).map_err(|_| ConnectError::Insecure)?;
             Connector::Rustls(Arc::new(config))
         }
-        Some("ws") if plain_allowed(uri.host(), cfg!(debug_assertions)) => Connector::Plain,
+        Some("ws") if plain_allowed(uri.host(), cfg!(debug_assertions)) || beside_the_test_app(&uri, crate::package::TEST_APP) => Connector::Plain,
         _ => return Err(ConnectError::BadUrl("The relay must be reached over wss://.".into())),
     };
     let tls = uri.scheme_str() == Some("wss");
@@ -612,6 +622,59 @@ mod tests {
         assert!(!plain_allowed(Some("127.0.0.1"), false), "a release build takes only wss://");
         assert!(!plain_allowed(Some("relay.example"), true));
         assert!(!plain_allowed(None, true));
+    }
+
+    /// EchoLedger Test talks to a relay on its own computer, for a call that is played there as a whole.
+    #[test]
+    fn only_the_test_app_takes_a_relay_beside_it_and_only_by_its_number() {
+        let beside = |url: &str, test_app: bool| beside_the_test_app(&url.parse().unwrap(), test_app);
+        let refused = [
+            "ws://localhost:8090/v1/call",
+            "ws://127.0.0.2:8090/v1/call",
+            "ws://10.0.0.1:8090/v1/call",
+            "ws://192.168.1.20:8090/v1/call",
+            "ws://example.com:8090/v1/call",
+            "ws://127.0.0.1.example.com:8090/v1/call",
+            "ws://127.0.0.1@example.com:8090/v1/call",
+            "ws://example.com@127.0.0.1:8090/v1/call",
+            "ws://[::1]:8090/v1/call",
+            "ws://[::ffff:127.0.0.1]:8090/v1/call",
+            "ws://127.1:8090/v1/call",
+            "ws://2130706433:8090/v1/call",
+            "ws://0.0.0.0:8090/v1/call",
+            // Without a port it is somebody else's program.
+            "ws://127.0.0.1/v1/call",
+            "ws://127.0.0.1:/v1/call",
+            "http://127.0.0.1:8090/v1/call",
+            "/v1/call",
+        ];
+        for url in ["ws://127.0.0.1:8090", "ws://127.0.0.1:8090/v1/call", "ws://127.0.0.1:65535/v1/assist"] {
+            assert!(beside(url, true), "{url}");
+            assert!(!beside(url, false), "EchoLedger takes only wss://: {url}");
+        }
+        for url in refused {
+            assert!(!beside(url, true), "{url}");
+            assert!(!beside(url, false), "{url}");
+        }
+    }
+
+    /// One answer that sends the app elsewhere would go round every rule about addresses.
+    #[tokio::test]
+    async fn a_relay_never_sends_the_app_to_another_address() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let (relay, elsewhere) = (tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap(), tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap());
+        let (port, other) = (relay.local_addr().unwrap().port(), elsewhere.local_addr().unwrap().port());
+        let answers = tokio::spawn(async move {
+            let (mut socket, _) = relay.accept().await.unwrap();
+            let mut asked = [0; 2048];
+            let _ = socket.read(&mut asked).await.unwrap();
+            let moved = format!("HTTP/1.1 302 Found\r\nLocation: ws://127.0.0.1:{other}/v1/call\r\nContent-Length: 0\r\n\r\n");
+            socket.write_all(moved.as_bytes()).await.unwrap();
+        });
+        let grant = RelayGrant { url: format!("ws://127.0.0.1:{port}/v1/call"), token: "t".into(), expires_at: Utc::now(), pins: vec![] };
+        assert_eq!(connect(&grant).await.err(), Some(ConnectError::Other("The relay answered 302.".into())));
+        answers.await.unwrap();
+        assert!(tokio::time::timeout(Duration::from_millis(200), elsewhere.accept()).await.is_err(), "nobody came to the other address");
     }
 
     #[tokio::test]

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { word, type WindowLang } from "../words";
 import { CallFrame } from "../frame";
@@ -100,6 +100,20 @@ describe("Adjust", () => {
     draw({ side: true });
     expect(screen.getAllByRole("radiogroup").map((g) => g.getAttribute("aria-label"))).toEqual(["Theme", "Numbers", "In screen sharing", "Keep on top"]);
     expect(screen.queryByRole("button", { name: /Side view/ })).toBeNull();
+  });
+
+  it("has how much help comes only in the side view, whose strip has no head, and paints what the core says", () => {
+    const set = vi.fn();
+    draw({ side: true, level: { now: "captions", set } });
+    expect(radio("How much help", "Captions only").getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(radio("How much help", "When needed"));
+    expect(set.mock.calls).toEqual([["needed"]]);
+    expect(radio("How much help", "Captions only").getAttribute("aria-checked")).toBe("true");
+    for (const props of [{ side: false, level: { now: "captions", set } }, { side: true, level: null }] satisfies Partial<AdjustPanelProps>[]) {
+      cleanup();
+      draw(props);
+      expect(screen.queryByRole("radiogroup", { name: "How much help" })).toBeNull();
+    }
   });
 
   it("never draws the translated voice, which is not built", () => {

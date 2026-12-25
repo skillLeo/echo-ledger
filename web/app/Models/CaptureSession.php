@@ -226,6 +226,17 @@ class CaptureSession extends Model
         return $this->hasMany(Transcript::class)->where('kind', TranscriptKind::Trial->value);
     }
 
+    /**
+     * Runs of Compare engines beside another version of their engine (finished before it, or waiting for their turn). In any
+     * workspace, as the transcripts: who may read the recording is asked before, and a deletion must reach every one.
+     *
+     * @return HasMany<EngineRun, $this>
+     */
+    public function engineRuns(): HasMany
+    {
+        return $this->hasMany(EngineRun::class)->withoutGlobalScope(WorkspaceScope::class);
+    }
+
     /** @return HasMany<Transcript, $this> every transcript row, comparison runs included (deleting, erasing) */
     public function allTranscripts(): HasMany
     {
@@ -440,6 +451,7 @@ class CaptureSession extends Model
         $parts = $this->origin === self::ORIGIN_REQUESTED ? RequestUpload::query()->whereIn('recording_id', $recordings->modelKeys())->get() : [];
         $recordings->each(fn (Recording $r) => $r->delete());
         app(ScreenStore::class)->eraseFor($this);
+        $this->engineRuns()->delete(); // before the transcripts: a run that waits must not start as one after them
         // The session is already loaded: hand it to each transcript instead of one query per transcript (C9, N+1).
         $this->allTranscripts()->get()->each(fn (Transcript $t) => $t->setRelation('captureSession', $this)->delete());
         $this->forceFill(['media_erased_at' => now()])->saveQuietly();
@@ -477,6 +489,7 @@ class CaptureSession extends Model
         app(ProviderCopyEraser::class)->eraseFor($this);
         $this->recordings()->get()->each(fn (Recording $r) => $r->delete());
         app(ScreenStore::class)->eraseFor($this);
+        $this->engineRuns()->delete();
         // The session is already loaded: hand it to each transcript instead of one query per transcript (C9, N+1).
         $this->allTranscripts()->get()->each(fn (Transcript $t) => $t->setRelation('captureSession', $this)->delete());
     }
@@ -500,15 +513,19 @@ class CaptureSession extends Model
         // What a call agreed is agreed with one person. Filed under another one it is agreed no more: in the same transaction,
         // and at the moment its facts leave the old project, which show only while their call is filed there.
         static::updated(function (CaptureSession $session): void {
-            if (! $session->wasChanged('client_id')) {
-                return;
-            }
             [$from, $to] = [$session->getOriginal('client_id'), $session->client_id];
-            // A contact or a rule files only what is in the Inbox; whose call it is was said by nobody then.
-            if (($to !== null && $session->filed_by !== self::FILED_BY_USER) || ! MadadCall::acrossPeople()->whereKey($session->id)->exists()) {
+            // A contact or a rule files only what is in the Inbox: nobody said then whose call it is.
+            $isMoved = $session->wasChanged('client_id') && ($to === null || $session->filed_by === self::FILED_BY_USER);
+            $call = $isMoved ? MadadCall::acrossPeople()->whereKey($session->id)->lockForUpdate()->first() : null;
+            if ($call === null) {
                 return;
             }
-            ProjectFacts::takeBackOfCall($session, in: static fn (string $file): bool => $to === null ? $file === $from : $file !== $to);
+            $leaves = static fn (string $file): bool => $to === null ? $file === $from : $file !== $to;
+            // The call's own row follows, as another choice of the file: what still comes for the old one is refused.
+            if ($call->client_id !== null && $leaves($call->client_id)) {
+                $call->update(['client_id' => $to, 'file_version' => $call->file_version + 1]);
+            }
+            ProjectFacts::takeBackOfCall($session, in: $leaves);
         });
         // A delete (tombstone) erases the provider's copy at once; our own encrypted copy waits 48 hours in the undo
         // bin (B17), then RetentionPolicy::emptyBin() erases it. Both once the delete is saved: nobody waits at a locked row

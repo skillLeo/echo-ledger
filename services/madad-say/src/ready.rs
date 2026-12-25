@@ -29,6 +29,8 @@ enum By {
     Table,
     /// The table of this crate, unchanged.
     Here,
+    /// The same, for the points of the deal one after the other.
+    ReadBack,
 }
 
 impl Sentence {
@@ -47,7 +49,7 @@ impl Sentence {
 
     pub fn with_meaning(mut self, lang: Lang, text: impl Into<String>) -> Sentence {
         self.meaning = Some((lang, text.into()));
-        if self.by == By::Here {
+        if matches!(self.by, By::Here | By::ReadBack) {
             self.by = By::Anybody;
         }
         self
@@ -65,8 +67,17 @@ impl Sentence {
         self.meaning.as_ref().map(|(lang, text)| (*lang, text.as_str()))
     }
 
+    /// The points of the deal, as this crate wrote them.
+    pub(crate) fn read_back(lang: Lang, text: String, meaning: Option<(Lang, String)>) -> Sentence {
+        Sentence { lang, text, meaning, by: By::ReadBack }
+    }
+
     pub(crate) fn is_from_table(&self) -> bool {
         self.by != By::Anybody
+    }
+
+    pub(crate) fn is_read_back(&self) -> bool {
+        self.by == By::ReadBack
     }
 }
 
@@ -117,7 +128,7 @@ fn rows(check: u8) -> impl Iterator<Item = &'static Row> {
     sentences().sentences.iter().filter(move |r| r.check == check)
 }
 
-type Slots = HashMap<&'static str, String>;
+pub(crate) type Slots = HashMap<&'static str, String>;
 
 fn sentence(row: &'static Row, (speak, said): (Lang, &Slots), (read, meant): (Lang, &Slots)) -> Option<Ready> {
     let text = fill(row.text.get(speak), said, speak)?;
@@ -129,7 +140,7 @@ fn sentence(row: &'static Row, (speak, said): (Lang, &Slots), (read, meant): (La
 }
 
 /// The form with its values. None when a needed one is missing.
-fn put_in(form: &str, slots: &Slots) -> Option<String> {
+pub(crate) fn put_in(form: &str, slots: &Slots) -> Option<String> {
     let mut out = String::new();
     let mut rest = form;
     while let Some((before, after)) = rest.split_once('{') {
@@ -150,12 +161,16 @@ fn put_in(form: &str, slots: &Slots) -> Option<String> {
     Some(text)
 }
 
+fn fill(form: &str, slots: &Slots, lang: Lang) -> Option<String> {
+    whole(form, slots, lang, MAX_WORDS)
+}
+
 /// A whole sentence. None when it is too long, or when an Arabic or Urdu line would start with a number or a Latin word: a screen that
 /// takes the direction from the first letter would turn it around.
-fn fill(form: &str, slots: &Slots, lang: Lang) -> Option<String> {
+pub(crate) fn whole(form: &str, slots: &Slots, lang: Lang, most: usize) -> Option<String> {
     let text = put_in(form, slots)?;
     let turned = lang != Lang::En && text.starts_with(|c: char| c.is_numeric() || c.is_ascii_alphabetic());
-    if turned || text.split(' ').count() > MAX_WORDS {
+    if turned || text.split(' ').count() > most {
         return None;
     }
     let mut start = lang == Lang::En;

@@ -12,6 +12,8 @@
    which float outside this element. Urdu keeps Nastaliq: neither is ever drawn in the other's letters. */
 .el-root .el-people:lang(ar), .el-root .el-people [lang="ar"], .el-root.el-layer:lang(ar) { font-family: "IBM Plex Sans Arabic", system-ui, sans-serif; }
 .el-root .el-people [lang="ur"] { font-family: var(--el-text-urdu-body-font); }
+/* A field with words from right to left takes the face of an Urdu field (v2.css); on an Arabic page it takes the page's. */
+:is(.el-root .el-people:lang(ar), .el-root.el-layer:lang(ar)) .el-input > :is(input, textarea):dir(rtl) { font-family: "IBM Plex Sans Arabic", system-ui, sans-serif; }
 .el-people__in { display: flex; flex-direction: column; gap: var(--el-space-20); min-block-size: 100%; }
 .el-people__in:focus-visible { outline: none; }
 /* A title takes the letters of its page: the app gives every h1 to h3 a face of its own (styles.css), which draws Arabic in Nastaliq. */
@@ -132,6 +134,8 @@
 .el-people-fact { min-block-size: calc(var(--el-space-64) + var(--el-space-8)); }
 .el-people-fact__what { flex: 0 0 30%; min-inline-size: 0; display: flex; flex-direction: column; text-align: start; overflow-wrap: anywhere; }
 .el-people-fact__what > b { font-size: var(--el-text-title-s-size); line-height: var(--el-text-title-s-line); }
+/* The name of a point and its value do not touch. */
+.el-people:lang(ur) .el-people-fact__what { gap: var(--el-space-4); }
 .el-people:lang(ur) .el-people-fact__what > b { line-height: var(--el-text-urdu-title-s-line); }
 .el-people-fact__what > [dir="auto"] { text-align: start; }
 .el-people-fact__why { flex: 1; min-inline-size: 0; display: flex; flex-direction: column; }

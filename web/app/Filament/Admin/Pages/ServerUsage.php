@@ -8,6 +8,7 @@ use App\Filament\Admin\Resources\Customers\Pages\ViewCustomer;
 use App\Filament\Pages\Usage;
 use App\Filament\Support\ConfirmItsYou;
 use App\Filament\Support\Notice as Notification;
+use App\Filament\Support\StaffDownload;
 use App\Models\Workspace;
 use App\Services\AuditLog;
 use App\Services\Screens\ScreenUsage;
@@ -103,11 +104,16 @@ class ServerUsage extends Page
     protected function getHeaderActions(): array
     {
         return [
-            Action::make('exportCsv')->label('Download CSV')->icon(Heroicon::OutlinedArrowDownTray)->color('gray')
-                ->action(function (): StreamedResponse {
+            // The people of the period stand in it with their addresses.
+            StaffDownload::confirmed(Action::make('exportCsv')->label('Download CSV')->icon(Heroicon::OutlinedArrowDownTray)->color('gray'))
+                ->action(function (array $data, Schema $schema): StreamedResponse {
+                    ConfirmItsYou::confirm($data, $schema);
                     [$from, $to] = $this->range();
+                    $days = [$from->format('Y-m-d'), $to->copy()->subDay()->format('Y-m-d')];
+                    $rows = app(UsageBreakdown::class)->csv($from, $to, $this->workspace());
+                    StaffDownload::note('Server usage: '.implode(' to ', $days));
 
-                    return Usage::csvResponse(app(UsageBreakdown::class)->csv($from, $to, $this->workspace()), 'server-usage-'.$from->format('Y-m-d').'-'.$to->copy()->subDay()->format('Y-m-d').'.csv');
+                    return Usage::csvResponse($rows, 'server-usage-'.implode('-', $days).'.csv');
                 }),
             Action::make('budgetAlert')->label('Budget alert')->icon(Heroicon::OutlinedBellAlert)->color('gray')
                 ->authorize(fn (): bool => StaffAccess::can('settings.manage'))

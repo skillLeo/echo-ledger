@@ -5,6 +5,7 @@ use std::fmt;
 
 use crate::date::Day;
 use crate::input::{Card, Lang, Names, Topic, When, Worth};
+use crate::read_back::Sort;
 use crate::table::{bare, sentences};
 use crate::value::What;
 use crate::view::{is_name, words_of};
@@ -79,6 +80,8 @@ pub struct Allowed {
     /// The topics of the deal, and those that are not part of it.
     pub(crate) agreed: Vec<usize>,
     pub(crate) apart: Vec<usize>,
+    /// What both said is included in the price.
+    pub(crate) included: Vec<usize>,
     /// A card is open that waits for an answer: "Okay" would be a yes to it.
     pub(crate) open: bool,
     /// There is a deal to speak of, and a day off.
@@ -100,7 +103,7 @@ impl Allowed {
     /// `today` is the day of the call where our user is, `2026-12-25`, taken at the start of the call. When a call runs over midnight
     /// it stays that day: "tomorrow" is then refused rather than wrong.
     pub fn new(today: &str) -> Allowed {
-        Allowed { today: Day::read(today), values: Vec::new(), names: Vec::new(), topics: Vec::new(), agreed: Vec::new(), apart: Vec::new(), open: false, deal: false, off: false, expected: false, gap: None }
+        Allowed { today: Day::read(today), values: Vec::new(), names: Vec::new(), topics: Vec::new(), agreed: Vec::new(), apart: Vec::new(), included: Vec::new(), open: false, deal: false, off: false, expected: false, gap: None }
     }
 
     /// The values, days and names of the card, each with its part. A private card gives nothing.
@@ -207,6 +210,22 @@ impl Allowed {
     pub fn apart(mut self, t: &Topic) -> Allowed {
         let t = self.topic(t);
         self.apart.push(t);
+        self
+    }
+
+    /// One point of the deal, for the sentence that repeats it.
+    pub(crate) fn point(mut self, topic: &Topic, value: &Worth, sort: Sort) -> Allowed {
+        let t = self.topic(topic);
+        self.deal = true;
+        match sort {
+            Sort::NotIncluded | Sort::OwnPrice => self.apart.push(t),
+            Sort::Included => self.included.push(t),
+            Sort::Words => value.names.iter().for_each(|n| self.add_name(n, None, Role::Name)),
+            Sort::Value => self.worth(Part::Agreed, Some(value.clone()), &[t]),
+        }
+        if !self.apart.contains(&t) {
+            self.agreed.push(t);
+        }
         self
     }
 

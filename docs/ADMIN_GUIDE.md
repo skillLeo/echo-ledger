@@ -195,9 +195,11 @@ asks for API keys, staff and roles, plans, promo codes and storage add-ons, the 
 usage, upgrade requests, a customer's plan, limits, account and devices, sign-up, notices, app versions, interface
 flags, storage alerts, the Accuracy Lab's **Apply winners** and **Settings**. Two kinds of change in Settings need no
 code: the wording (the From name, the bookmark tags, how unsure words are marked) and a feature turned off under
-**Turn off now**. A recording's page in the app asks the super admin too before a change for every recording on the
-server: **Make default for** a language in Engine results, and a word added to the vocabulary from a recording in no
-project.
+**Turn off now**. Since 2.2 it also asks before **Download CSV** in Customers and in Server usage, because those files
+hold people's names and email addresses; the **Activity log** then says who downloaded which file. (It notes an exported
+settings file too, without asking.) A recording's page in the app asks the super admin too before a change for every
+recording on the server: **Make default for** a language in Engine results, and a word added to the vocabulary from a
+recording in no project.
 
 ### The admin panel's frame (since v1.6)
 
@@ -904,7 +906,8 @@ complain:
   7 days to change their mind (sign in, **Keep my account**). After that the server erases everything only they own.
   An owner of a team with other people hands the team over first. Their own entries in the security log stay 90 days
   with only the event, its time and a random id (no name, email, address or device), then `model:prune` deletes them.
-- **Export my data** makes a ZIP of everything the person owns. The download link is valid for 24 hours.
+- **Export my data** makes a ZIP of everything the person owns, the finished runs of **Compare engines** on their
+  recordings included. The download link is valid for 24 hours.
 - Both need the hourly commands below.
 
 ## 7. The server's scheduled commands
@@ -1153,7 +1156,7 @@ gets only the kind of error.
 | Sessions in the database | In production and on any public address: `SESSION_DRIVER=database` in `web/.env` and the `sessions` table (`php artisan migrate --force`). Only there can "Sign out everywhere", a password change or a staff sign-out end a browser's session. |
 | Queue retry window | One line for the default queue and one for each queue with a connection of its own. Each gives a job back to another worker only a minute after its longest job could have finished, else a second worker takes the job over while it still runs. The default queue's longest job runs 900 s: `DB_QUEUE_RETRY_AFTER=960` (or `REDIS_QUEUE_RETRY_AFTER=960` on Redis). The others are set in `config/queue.php` (a transcript's views, the longest at 1800 s, are given back after 1860 s). |
 | Scheduler | A heartbeat in the last 10 minutes (the cron entry, section 7). |
-| Queue workers | A heartbeat from a worker of each queue: the default one, `assist-reports`, `assist-prep`, `ai-exports` and `transcript-views` (the cron entry starts one of each; docs/DEPLOY_VPS.md runs one of each). Each worker writes one while it waits for jobs; one busy with a job writes none, so a queue may go 10 minutes without one, or its retry window and a minute when that is longer (17 minutes for the default queue and `ai-exports`, 32 for `transcript-views`). Right after a deploy, wait a minute and run it again. |
+| Queue workers | A heartbeat from a worker of each queue: the default one, `assist-reports`, `assist-prep`, `ai-exports` and `transcript-views`, and `madad-reading` while Madad is open (the cron entry starts one of each; docs/DEPLOY_VPS.md runs one of each). Each worker writes one while it waits for jobs; one busy with a job writes none, so a queue may go 10 minutes without one, or its retry window and a minute when that is longer (17 minutes for the default queue and `ai-exports`, 32 for `transcript-views`). Right after a deploy, wait a minute and run it again. |
 | mpdf/mpdf, filament/filament | The versions `composer.lock` names (`composer install --no-dev`). |
 
 ## 7f. After a release: the downloads check (since 2.3)

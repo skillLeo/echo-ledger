@@ -55,7 +55,7 @@ final class ConnectorLibrary
     private const MAX_PROJECTS = 300;
 
     /** What each view is called in an answer. */
-    private const VIEW_NAMES = ['original' => 'Original', 'roman' => 'Roman Urdu', 'english' => 'English', 'urdu' => 'Urdu'];
+    private const VIEW_NAMES = ['original' => 'Original', 'roman' => 'Roman Urdu', 'english' => 'English', 'urdu' => 'Urdu', 'arabic' => 'Arabic'];
 
     public function __construct(
         private readonly LibrarySearch $search,

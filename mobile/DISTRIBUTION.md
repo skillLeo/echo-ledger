@@ -84,7 +84,7 @@ Each needs a short screen recording of the feature in use.
 |---|---|---|---|
 | Audio (voice or sound recordings) | Yes | App functionality | Recordings the person makes or imports, uploaded to their EchoLedger server for transcription. |
 | Other user-generated content | Yes | App functionality | Transcripts, notes, project files, Live Assist's caption lines and suggestions. A report of an AI answer ("Report this answer" in Ask and on the Live Assist card): the reason, an optional note and the reported answer's text, kept 90 days. |
-| Photos | Yes (optional) | App functionality, Account management | A profile picture, screenshots the person adds to a recording (photo picker), a photo for Get ready, and the one picture Look at screen sends. Not shared. |
+| Photos | Yes (optional) | App functionality, Account management | A profile picture and a photo for Get ready (each picked, or taken in the phone's camera app), screenshots the person adds to a recording (photo picker), and the one picture Look at screen sends. Not shared. |
 | Name, email address | Yes | Account management | The account the app signs in to. |
 | App interactions | Yes | App functionality | Opened marks, minutes used, and a thumbs up or down on an AI answer (no text). |
 | Crash logs | Yes (optional) | Analytics | Error reports (Sentry, EU), on by default, with a switch in Settings › Privacy & data; never the person's content (docs/store/error-reports.md). |
@@ -92,7 +92,9 @@ Each needs a short screen recording of the feature in use.
 
 - Contacts, call logs and other apps' notifications: not read by the Play build (only the website build uses them,
   for call recording).
-- Data is encrypted in transit (HTTPS, with the server's certificate pinned when paired by QR).
+- The camera reads the pairing QR code on the phone; its picture is never sent. The only photos taken with it are the
+  two in the table, a profile picture and one for Get ready.
+- Data is encrypted in transit (HTTPS). The app can also pin the server's key: it does when the server lists its keys.
 - People can ask for deletion in the app (You → Account → Delete my account) and on the web page
   `https://<server>/account/delete`.
 - "Shared with third parties": No. The transcription and AI providers (listed in the Privacy Policy) process the

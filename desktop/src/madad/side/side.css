@@ -15,6 +15,9 @@
 .mdx :is(p, .mdx-value, dd, h2) { overflow-wrap: anywhere; }
 .mdx h2 { font-size: var(--el-desktop-text-secondary-size); font-weight: 600; }
 .mdx .mdx-foot { margin-block-start: auto; }
+/* In a low window the player would push what was said under the edge. The words are the proof, so they stand first. */
+.mdf[data-stacked] .mdx > .mdx-player:not(:has(.mdx-headset)) { order: 1; }
+.mdf[data-stacked] .mdx > .mdx-foot { order: 2; }
 
 .mdx-head { display: flex; align-items: flex-start; gap: var(--el-space-8); }
 .mdx-head > span:first-child { flex: 1; min-inline-size: 0; }
@@ -34,6 +37,10 @@
 .mdx-wave > [data-played] { stroke: var(--el-role-accent-default); }
 .mdx-length { flex: none; font-variant-numeric: tabular-nums; }
 .mdx p.mdx-why { padding-block-start: var(--el-space-8); }
+.mdx-headset { margin-block-start: var(--el-space-8); padding: var(--el-space-12); border: var(--mdx-line); border-radius: var(--el-radius-lg); }
+.mdx-headset > p { overflow-wrap: anywhere; }
+.mdx-headset > .mdx-unkept { margin-block-start: var(--el-space-8); }
+.mdx-headset > div { display: flex; flex-wrap: wrap; gap: var(--el-space-8); margin-block-start: var(--el-space-12); }
 
 .mdx-lines { display: flex; flex-direction: column; gap: var(--el-space-4); }
 .mdx .mdx-line { padding: var(--el-space-8) var(--el-space-12); border: var(--el-border-hairline) solid transparent; border-radius: var(--el-radius-lg); color: var(--el-role-text-secondary); }
@@ -94,7 +101,7 @@
 .mdx .mdx-sources .mdc-source-place { white-space: normal; }
 .mdx .mdx-sources .mdc-small .mdc-whole { display: inline; }
 .mdx form { display: flex; flex: none; flex-direction: column; gap: var(--el-space-8); }
-.mdx input { appearance: none; inline-size: 100%; min-block-size: calc(var(--el-space-40) + var(--el-space-4)); margin: 0; padding-inline: var(--el-space-12); border: var(--el-border-hairline) solid var(--el-role-border-strong); border-radius: var(--el-radius-lg); background: var(--el-role-bg-canvas); color: inherit; font: inherit; }
+.mdx input { appearance: none; text-overflow: ellipsis; inline-size: 100%; min-block-size: calc(var(--el-space-40) + var(--el-space-4)); margin: 0; padding-inline: var(--el-space-12); border: var(--el-border-hairline) solid var(--el-role-border-strong); border-radius: var(--el-radius-lg); background: var(--el-role-bg-canvas); color: inherit; font: inherit; }
 .mdx input::placeholder { color: var(--el-role-text-secondary); opacity: 1; }
 .mdx input:focus-visible { outline: var(--el-focus-width) solid var(--el-role-accent-focus); outline-offset: 0; }
 .mdx input:disabled { border-color: var(--el-role-border-default); background: transparent; cursor: default; }

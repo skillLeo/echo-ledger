@@ -1245,6 +1245,28 @@ class RecordingPageTest : ScreenTest() {
         awaitText("Hi, thanks for calling.")
     }
 
+    /** Both versions open in Roman Urdu: each shows its own, never the lines of the other one. */
+    @Test
+    fun eachVersionShowsItsOwnRomanUrdu() {
+        val old = "01JTRANSCRIPT0000000000OLD"
+        for ((id, line) in listOf(ServerFixtures.TRANSCRIPT_ID to "Shukriya call karne ka.", old to "Purane alfaaz.")) {
+            val json = ServerFixtures.transcript().replace(ServerFixtures.TRANSCRIPT_ID, id).trimEnd().removeSuffix("}") +
+                ""","views":{"available":["roman"],"status":"ready","default":"roman"}}"""
+            server.on("GET", "/api/transcripts/$id", FakeServer.json(200, json))
+            val roman = """{"status":"ready","available":["roman"],"roman":["Hello ji.","$line"],"english":null}"""
+            server.on("GET", "/api/transcripts/$id/views", FakeServer.json(200, roman))
+        }
+        val both = item().transcript!!.copy(alternateTranscriptId = old, alternateStatus = "completed", alternateLanguage = "ur")
+        open(item().copy(transcript = both))
+        awaitText("Shukriya call karne ka.")
+        press("Previous (Urdu)")
+        awaitText("Purane alfaaz.")
+        compose.onAllNodesWithText("Shukriya call karne ka.").assertCountEquals(0)
+        press("Current")
+        awaitText("Shukriya call karne ka.")
+        compose.onAllNodesWithText("Purane alfaaz.").assertCountEquals(0)
+    }
+
     @Test
     fun aTapOnALinePlaysFromItWhenTheRecordingCanPlay() {
         val played = mutableListOf<Long>()
