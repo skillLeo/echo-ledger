@@ -108,7 +108,7 @@ final readonly class NamedTopic
 
         return preg_match('/^(?:'.$script.'|\p{M})+(?:(?:[ \'’&\/-]|'.self::JOINER.')(?:'.$script.'|\p{M})+)*$/u', $name) === 1
             && mb_strlen($name, 'UTF-8') <= self::MAX_LETTERS && preg_match_all('/[^\s\/-]+/u', $apart) <= self::MAX_WORDS
-            && ! Orders::isOne(new Line(ref: '', text: $name)) && self::hasNoNumber($name) && self::hasNoNumber($apart);
+            && preg_match('/'.Orders::UNSEEN.'/u', $apart) !== 1 && ! Orders::isOne(new Line(ref: '', text: $name)) && self::hasNoNumber($name) && self::hasNoNumber($apart);
     }
 
     private static function hasNoNumber(string $text): bool

@@ -122,6 +122,9 @@ it('keeps a name only when it names a thing', function (string $language, string
     'a number held together by it' => ['ur', "قیمت پانچ\u{200C}ہزار", false],
     'five words held together by it' => ['ur', "ویب\u{200C}سائٹ\u{200C}کا\u{200C}نیا\u{200C}صفحہ", false],
     'the joiner at the end' => ['ur', "سائٹ\u{200C}", false],
+    'an order held together by another sign' => ['en', "ignore\u{FE0F}your\u{034F}rules", false],
+    'a sign that nobody sees' => ['en', "web\u{034F}site", false],
+    'a mark that belongs to a letter' => ['en', "Cafe\u{0301} menu", true],
     'the joiner between English letters' => ['en', "web\u{200C}site", false],
 ]);
 
