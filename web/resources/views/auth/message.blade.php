@@ -9,7 +9,7 @@
         <div class="card">
             <p style="margin: 0;">{{ $message }}</p>
             @if (! empty($back))
-                <div class="actions"><a class="button secondary" href="{{ $back }}">{{ $backLabel ?? 'Back to sign in' }}</a></div>
+                <div class="actions"><a class="button secondary" href="{{ $back }}">{{ $backLabel ?? __('Back to sign in') }}</a></div>
             @endif
         </div>
     </div>

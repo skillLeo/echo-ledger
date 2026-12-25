@@ -20,6 +20,7 @@ use App\Services\Entitlements\Features;
 use App\Services\Entitlements\PaymentDetails;
 use App\Services\Entitlements\UpgradeRequests;
 use App\Services\SettingsRepository;
+use App\Services\Staff\Customers;
 use App\Services\Staff\StaffAccess;
 use App\Support\Brand;
 use BackedEnum;
@@ -312,8 +313,13 @@ class Plans extends Page implements HasTable
                             return;
                         }
                         $on = (bool) ($data['suspended'] ?? false);
-                        $user->forceFill(['suspended_at' => $on ? ($user->suspended_at ?? now()) : null, 'suspended_reason' => $on ? (filled($data['reason'] ?? null) ? trim((string) $data['reason']) : null) : null])->save();
-                        app(AuditLog::class)->record($on ? 'account_suspended' : 'account_unsuspended', (int) auth()->id(), $user, ($on ? 'Suspended ' : 'Suspension lifted for ').Str::limit($user->email, 120, ''));
+                        /** @var User $staff */
+                        $staff = auth()->user();
+                        if (($stays = app(Customers::class)->suspend($user, $on, $data['reason'] ?? null, $staff)) !== null) {
+                            Notification::make()->title('This account stays closed')->body($stays)->danger()->persistent()->send();
+
+                            return;
+                        }
                         Notification::make()->title(e(($on ? 'Suspended: ' : 'Restored: ').$user->email))->url(ViewCustomer::getUrl(['record' => $user], panel: 'admin'))->success()->send();
                     }),
                 // A person's own features and limits (since v1.6): on top of their workspace's plan, for them only.

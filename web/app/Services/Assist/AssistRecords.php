@@ -10,6 +10,7 @@ use App\Models\AssistSession;
 use App\Models\ClientMemoryItem;
 use App\Models\User;
 use App\Support\AssistName;
+use Illuminate\Support\Facades\DB;
 
 /**
  * What the device API and the console do alike with a person's Call Assistant preps and sessions (v1.9 L1, L8): erase one
@@ -54,12 +55,20 @@ final class AssistRecords
         if (! $session->ended()) {
             AssistSessionController::close($session, now());
         }
-        $session->turns()->delete();
-        $session->suggestions()->delete();
-        // The action items its report added to a project's memory go with it; lines a person pinned stay.
-        ClientMemoryItem::query()->withoutGlobalScopes()->where('assist_session_id', $session->id)->where('pinned', false)->delete();
-        $session->forceFill(['report' => null, 'summary' => null, 'facts' => null, 'report_status' => 'none'])->save();
-        $session->delete();
+        DB::transaction(function () use ($session): void {
+            // As it is now, under its lock: a report stored since it was read goes too, and one being stored waits and then
+            // finds the session gone.
+            $now = AssistSession::query()->withoutGlobalScopes()->whereKey($session->id)->lockForUpdate()->first();
+            if ($now instanceof AssistSession) {
+                $session->setRawAttributes($now->getAttributes(), true);
+            }
+            $session->turns()->delete();
+            $session->suggestions()->delete();
+            // The action items its report added to a project's memory go with it; lines a person pinned stay.
+            ClientMemoryItem::query()->withoutGlobalScopes()->where('assist_session_id', $session->id)->where('pinned', false)->delete();
+            $session->forceFill(['report' => null, 'summary' => null, 'facts' => null, 'report_status' => 'none'])->save();
+            $session->delete();
+        });
     }
 
     /**
@@ -129,6 +138,9 @@ final class AssistRecords
         $out[] = '';
         if (is_array($report['follow_up_email'] ?? null)) {
             $out = [...$out, '## Follow-up email', '', '**'.$one($report['follow_up_email']['subject'] ?? '').'**', '', self::paragraphs((string) ($report['follow_up_email']['body'] ?? '')), ''];
+        }
+        if (($left = (array) ($report['follow_up_email']['left_out'] ?? $report['email_left_out'] ?? [])) !== []) {
+            $out = [...$out, 'Left out of the email, because nobody said this in the call: '.implode(', ', array_map(fn (mixed $sentence): string => '“'.$one($sentence).'”', $left)), ''];
         }
         if (($report['facts'] ?? []) !== []) {
             $out = [...$out, '## Facts noted during the call', '', ...array_map(fn (mixed $f): string => '- '.$one($f), (array) $report['facts']), ''];

@@ -7,10 +7,12 @@ namespace App\Services\ClientAi;
 use Anthropic\Client;
 use Anthropic\Core\Exceptions\AnthropicException;
 use App\Services\CredentialVault;
+use App\Services\Madad\CompanyRoom;
 use App\Services\Usage\PaidCall;
 use App\Services\Usage\UnusableAnswer;
 use App\Services\Views\TranscriptViews;
 use Illuminate\Support\Facades\Log;
+use JsonException;
 use RuntimeException;
 
 /**
@@ -57,7 +59,9 @@ class ClaudeClientAi implements ClientAi
         (at most 8 lines each, at most 20 words a line), empty when the material says nothing about it. Sections:
         goal; scope (features and deliverables); constraints (technical or business limits); deadlines; budget (prices,
         payment terms); people (names and roles); glossary (terms, product names and what they mean, as
-        "Term: meaning"). Write in plain English; keep names, product names and numbers exactly as written.
+        "Term: meaning"). Write in plain English; keep names, product names and numbers exactly as written. "(verify)"
+        behind a line of the notes means that nobody is sure of its number or fact yet: write "(verify)" behind every
+        line of the brief that uses it, or leave it out.
         TXT;
 
     private const PDF_TEXT = <<<'TXT'
@@ -71,7 +75,7 @@ class ClaudeClientAi implements ClientAi
         You answer a freelance developer's question about one client, using only the documents given: the client's
         brief and memory, and passages from call transcripts and the client's files. Answer briefly (at most 120 words)
         and cite the passages you rely on. If the documents do not answer the question, say so in one sentence and
-        do not guess. Dates, prices and names exactly as written.
+        do not guess. Dates, prices and names exactly as written, and "(verify)" behind each that has it there.
         TXT;
 
     /** Since 2.0.0-o: Ask about one recording (POST /api/sessions/{id}/ask). */
@@ -79,7 +83,8 @@ class ClaudeClientAi implements ClientAi
         You answer a person's question about one of their recordings (a call, a meeting or a voice note), using only
         the documents given: the recording's notes, if any, and passages from its transcript. Answer briefly (at most
         120 words) and cite the passages you rely on. If the documents do not answer the question, say so in one
-        sentence and do not guess. Dates, prices and names exactly as written.
+        sentence and do not guess. Dates, prices and names exactly as written, and "(verify)" behind each that has it
+        there.
         TXT;
 
     /** Since 2.0.0-o: Ask across a person's recordings (POST /api/ask). */
@@ -255,14 +260,19 @@ class ClaudeClientAi implements ClientAi
         }
         $answer = '';
         $citations = [];
+        $parts = [];
         foreach ($message->content as $block) {
             if (($block->type ?? null) !== 'text') {
                 continue;
             }
+            $part = ['start' => mb_strlen(ltrim($answer)), 'end' => 0, 'from' => []];
             $answer .= $block->text;
+            $part['end'] = mb_strlen(ltrim($answer));
             foreach ($block->citations ?? [] as $citation) {
                 // Document 0 is the brief and memory; passages start at 1.
                 $passage = (int) ($citation->documentIndex ?? 0) - 1;
+                $first = (int) ($citation->startBlockIndex ?? 0);
+                $part['from'][] = ['passage' => $passage, 'first' => $first, 'last' => max($first, (int) ($citation->endBlockIndex ?? 0) - 1)];
                 if ($passage < 0) {
                     continue;
                 }
@@ -272,9 +282,10 @@ class ClaudeClientAi implements ClientAi
                     'quote' => mb_substr((string) ($citation->citedText ?? ''), 0, 300),
                 ];
             }
+            $parts[] = $part;
         }
 
-        return ['answer' => trim($answer), 'citations' => $citations] + self::usage($message);
+        return ['answer' => trim($answer), 'citations' => $citations, 'parts' => $parts] + self::usage($message);
     }
 
     public function suggestFixes(string $clientName, array $terms, array $lines): array
@@ -368,9 +379,9 @@ class ClaudeClientAi implements ClientAi
                 fn () => $this->client($key)->beta->messages->create(...$arguments),
                 'client_'.$purpose, 'claude', $model, self::price($model, $input), $input, $arguments['maxTokens'],
             );
-        } catch (AnthropicException $e) {
+        } catch (AnthropicException|JsonException $e) {
             // The provider's own words (its JSON, its host) go to the log for the operator; the note, the brief or the
-            // file says this in plain words (since v1.8.1, D-129).
+            // file says this in plain words (since v1.8.1, D-129). An answer cut on the way is a JsonException.
             Log::warning('Project AI request failed', ['error' => mb_substr($e->getMessage(), 0, 300)]);
 
             throw new RuntimeException(self::UNAVAILABLE, previous: $e);
@@ -402,6 +413,6 @@ class ClaudeClientAi implements ClientAi
 
     protected function client(string $key): Client
     {
-        return new Client(apiKey: $key);
+        return new Client(apiKey: $key, requestOptions: ['middleware' => [CompanyRoom::listener()]]);
     }
 }

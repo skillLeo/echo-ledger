@@ -18,6 +18,7 @@ use App\Services\Assist\PracticeSpeech;
 use App\Services\Assist\PrepKeyTerms;
 use App\Services\Entitlements\Entitlements;
 use App\Services\SettingsRepository;
+use App\Services\UnsavedCalls;
 use App\Services\Usage\AdmittedStart;
 use App\Services\Usage\AiOff;
 use App\Services\Usage\BudgetGuard;
@@ -27,6 +28,7 @@ use App\Services\Usage\SttGrants;
 use App\Services\Usage\UsageLedger;
 use App\Services\Workspaces\PlanLimits;
 use App\Stt\Data\StreamingRequest;
+use App\Stt\Exceptions\NoTemporaryKey;
 use App\Stt\Exceptions\ProviderNotConfigured;
 use App\Stt\LanguageChoice;
 use App\Stt\LanguageRouter;
@@ -138,7 +140,8 @@ final class SttTokenController extends Controller
         }
 
         $channels = $useCase === SttUseCase::Dictation ? ['me'] : array_values(array_unique($data['channels'] ?? ['me', 'client']));
-        if ($useCase === SttUseCase::LiveCaptions && $settings->captionChannels() === 'client_only') {
+        // "Client only" halves a call's cost. A note on the microphone has no client's side, so it keeps the side it asked for.
+        if ($useCase === SttUseCase::LiveCaptions && $settings->captionChannels() === 'client_only' && in_array('client', $channels, true)) {
             $channels = ['client'];
         }
 
@@ -175,7 +178,8 @@ final class SttTokenController extends Controller
         // The language picks the engine for live captions too (App\Stt\LanguageRouter): the device's choice (the chip
         // on the pill or the notification), else the recording's, the client's, the console default.
         $language = LanguageChoice::normalize($data['language'] ?? null)
-            ?? ($useCase === SttUseCase::LiveCaptions ? LanguageChoice::normalize(CaptureSession::query()->find($data['session_id'] ?? '')?->language) : null)
+            ?? ($useCase === SttUseCase::LiveCaptions ? LanguageChoice::normalize((CaptureSession::query()->find($data['session_id'] ?? '')
+                ?? app(UnsavedCalls::class)->running($device, (string) ($data['session_id'] ?? '')))?->language) : null)
             ?? LanguageChoice::normalize($client?->language) ?? LanguageChoice::normalize($settings->get('default_language'));
         // Since 2.0.0-ch the person's plan's engines (Entitlements::engines) pick among the language's live engines; a
         // practice's speech counts against its own budget, whatever the plan's engines.
@@ -312,7 +316,8 @@ final class SttTokenController extends Controller
         }
         // The model this recording's captions run on (Fast English can differ from the stored one), for the usage ledger.
         if ($practice === null && is_string($data['session_id'] ?? null) && $data['session_id'] !== '') {
-            UsageLedger::rememberStreamingModel($grant->provider, (string) $data['session_id'], $grant->grants[0]['ws_url'] ?? null);
+            $first = $grant->grants[0] ?? [];
+            UsageLedger::rememberStreamingModel($grant->provider, (string) $data['session_id'], $first['init_messages'][0]['model'] ?? $first['ws_url'] ?? null, $useCase);
         }
 
         // Since 2.0.0-bx: the grant kept for it (an engine the server pays for), which its usage report names.
@@ -370,10 +375,14 @@ final class SttTokenController extends Controller
 
             return new ApiError(503, 'provider_not_configured', $useCase === SttUseCase::Dictation ? self::DICTATION_NOT_SET_UP : self::NOT_SET_UP);
         }
-        if ($e instanceof RequestException || $e instanceof ConnectionException) {
+        if ($e instanceof RequestException || $e instanceof ConnectionException || $e instanceof NoTemporaryKey) {
             report($e);
 
-            return new ApiError(502, 'provider_error', $e instanceof RequestException ? 'The speech provider rejected the token request.' : 'The speech provider could not be reached.');
+            return new ApiError(502, 'provider_error', match (true) {
+                $e instanceof RequestException => 'The speech provider rejected the token request.',
+                $e instanceof ConnectionException => 'The speech provider could not be reached.',
+                default => 'The speech provider did not answer as expected.',
+            });
         }
 
         return $e;
@@ -390,6 +399,11 @@ final class SttTokenController extends Controller
 
         $session = CaptureSession::query()->where('device_id', $device->id)->find($sessionId);
         if (! $session instanceof CaptureSession) {
+            // A call read without saving is no recording: its own row says whether its captions may start.
+            if (app(UnsavedCalls::class)->running($device, $sessionId) !== null) {
+                return;
+            }
+
             throw new ApiError(404, 'session_not_found', 'Session not found.');
         }
         if ($session->status !== SessionStatus::Recording || $session->created_at->lte(now()->subHours(self::MAX_SESSION_HOURS))) {

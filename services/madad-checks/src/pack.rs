@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use madad_record::record::{Names, Proof, Topic as Label, Worth};
+use madad_record::record::{self, Names, Proof, Topic as Label, Worth};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -237,6 +237,14 @@ impl Pack {
 
     pub fn file_id(&self) -> &str {
         &self.file_id
+    }
+
+    /// The topics of the file, each with its deal when there is one, for the agreement of the call.
+    pub fn points(&self) -> impl Iterator<Item = (Label, Option<record::Deal>)> {
+        self.topics.iter().map(|topic| {
+            let deal = topic.deal.as_ref().map(|deal| record::Deal { value: deal.value.clone(), proof: deal.proof.all().to_vec() });
+            (topic.label(), deal)
+        })
     }
 
     /// How many topics, promises and rules cannot be used: not 0 is a mistake of the one who made the file, and the app says so.

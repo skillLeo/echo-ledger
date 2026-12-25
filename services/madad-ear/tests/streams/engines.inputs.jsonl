@@ -1,0 +1,22 @@
+{"in":"words","data":{"side":"them","ear_line":1,"start_ms":10400,"fixed":[],"moving":["we"],"lang":"en"}}
+{"in":"words","data":{"side":"them","ear_line":1,"start_ms":10400,"fixed":["we"],"moving":["can"],"lang":"en"}}
+{"in":"words","data":{"side":"me","ear_line":2,"start_ms":11100,"fixed":[],"moving":["غداً"]}}
+{"in":"words","data":{"side":"them","ear_line":1,"start_ms":10400,"fixed":["we","can"],"moving":["pay"],"lang":"en"}}
+{"in":"words","data":{"side":"me","ear_line":2,"start_ms":11600,"fixed":[],"moving":["غداً","نرسل"]}}
+{"in":"words","data":{"side":"them","ear_line":1,"start_ms":10400,"fixed":["we","can","pay"],"moving":["fifteen"],"lang":"en"}}
+{"in":"words","data":{"side":"me","ear_line":2,"start_ms":12300,"fixed":[],"moving":["غداً","نرسل","العقد."]}}
+{"in":"words","data":{"side":"them","ear_line":1,"start_ms":10400,"fixed":["we","can","pay","fifteen"],"moving":["thousand"],"lang":"en"}}
+{"in":"words","data":{"side":"them","ear_line":1,"start_ms":10400,"fixed":["we","can","pay","fifteen","thousand"],"moving":["riyals"],"lang":"en"}}
+{"in":"end","data":{"side":"me","ear_line":2,"start_ms":10400,"end_ms":12100,"text":"غداً نرسل العقد.","words":[{"text":"غداً","start_ms":10400,"end_ms":10900,"conf":0.9704455335485082},{"text":"نرسل","start_ms":11000,"end_ms":11400,"conf":0.9801986733067553},{"text":"العقد.","start_ms":11450,"end_ms":12100,"conf":0.4965853037914095}],"conf":0.816,"lang":"ar","speaker":"s0","echo":false}}
+{"in":"words","data":{"side":"them","ear_line":1,"start_ms":10400,"fixed":["we","can","pay","fifteen","thousand","riyals"],"moving":["first"],"lang":"en"}}
+{"in":"end","data":{"side":"them","ear_line":1,"start_ms":10400,"end_ms":13050,"text":"We can pay 15,000 riyals first.","words":[{"text":"We","start_ms":10400,"end_ms":10560,"conf":0.98},{"text":"can","start_ms":10600,"end_ms":10790,"conf":0.97},{"text":"pay","start_ms":10830,"end_ms":11100,"conf":0.96},{"text":"15,000","start_ms":11140,"end_ms":12080,"conf":0.58},{"text":"riyals","start_ms":12120,"end_ms":12600,"conf":0.95},{"text":"first.","start_ms":12650,"end_ms":13050,"conf":0.97}],"conf":0.902,"lang":"en","echo":false}}
+{"in":"words","data":{"side":"me","ear_line":3,"start_ms":14500,"fixed":[],"moving":["کل"]}}
+{"in":"words","data":{"side":"them","ear_line":4,"start_ms":14200,"fixed":[],"moving":["is"],"lang":"en"}}
+{"in":"words","data":{"side":"me","ear_line":3,"start_ms":14800,"fixed":[],"moving":["کل","تک"]}}
+{"in":"words","data":{"side":"them","ear_line":4,"start_ms":14200,"fixed":["is"],"moving":["Friday"],"lang":"en"}}
+{"in":"words","data":{"side":"me","ear_line":3,"start_ms":15300,"fixed":[],"moving":["کل","تک","بھیج"]}}
+{"in":"words","data":{"side":"them","ear_line":4,"start_ms":14200,"fixed":["is","Friday"],"moving":["fine"],"lang":"en"}}
+{"in":"words","data":{"side":"me","ear_line":3,"start_ms":15600,"fixed":[],"moving":["کل","تک","بھیج","دیں"]}}
+{"in":"words","data":{"side":"me","ear_line":3,"start_ms":16000,"fixed":[],"moving":["کل","تک","بھیج","دیں","گے۔"]}}
+{"in":"end","data":{"side":"them","ear_line":4,"start_ms":14200,"end_ms":15300,"text":"Is Friday fine?","words":[{"text":"Is","start_ms":14200,"end_ms":14360,"conf":0.97},{"text":"Friday","start_ms":14400,"end_ms":14900,"conf":0.93},{"text":"fine?","start_ms":14960,"end_ms":15300,"conf":0.98}],"conf":0.96,"lang":"en","echo":false}}
+{"in":"end","data":{"side":"me","ear_line":3,"start_ms":14000,"end_ms":15800,"text":"کل تک بھیج دیں گے۔","words":[{"text":"کل","start_ms":14000,"end_ms":14300,"conf":0.951229424500714},{"text":"تک","start_ms":14350,"end_ms":14600,"conf":0.9801986733067553},{"text":"بھیج","start_ms":14700,"end_ms":15100,"conf":0.9607894391523232},{"text":"دیں","start_ms":15150,"end_ms":15400,"conf":0.9801986733067553},{"text":"گے۔","start_ms":15450,"end_ms":15800,"conf":0.9801986733067553}],"conf":0.971,"lang":"ur","speaker":"s0","echo":false}}

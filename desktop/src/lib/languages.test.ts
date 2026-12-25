@@ -156,7 +156,7 @@ describe("why a transcription failed, in the app's own words (D-130)", () => {
   });
 
   it("offers Try again only where trying again can fix it", () => {
-    for (const code of ["no_audio", "needs_transcription_key", "own_key_rejected", "budget_exceeded", "provider_not_configured", "recording_missing"]) {
+    for (const code of ["no_audio", "needs_transcription_key", "own_key_rejected", "budget_exceeded", "provider_not_configured", "recording_missing", "improved_often"]) {
       expect(canTryAgain(code), code).toBe(false);
     }
     // Turned off for now (2.0.0-bv): the same recording transcribes once the console turns it back on.

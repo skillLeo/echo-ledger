@@ -18,6 +18,12 @@ val keystoreProperties = Properties().apply {
 
 fun signingValue(property: String, env: String): String? = keystoreProperties.getProperty(property) ?: System.getenv(env)
 
+val madadLibrary: File = rootProject.file("../services/madad-phone/out")
+
+// -PmadadTrial: the shrunk release with src/trial and the library for tests in it, for the virtual phone on GitHub
+// (madad-phone.yml). Nobody gets it: check-release-apk.sh refuses it.
+val madadTrial: Boolean = providers.gradleProperty("madadTrial").isPresent
+
 android {
     namespace = "com.echoledger.mobile"
     compileSdk = 37
@@ -108,6 +114,7 @@ android {
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.getByName("release").takeIf { it.storeFile != null }
+            if (madadTrial) proguardFile("src/trial/keep.pro")
         }
     }
 
@@ -122,6 +129,9 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    // The words of a call and how its values are written: the same two files the computer and the website read.
+    sourceSets.getByName("main").assets.directories.add(rootProject.file("../tokens/words").path)
+
     testOptions {
         animationsDisabled = true
         execution = "ANDROIDX_TEST_ORCHESTRATOR"
@@ -131,7 +141,21 @@ android {
         }
     }
 
+    // The library with the rules of a call (services/madad-phone, made by its build.sh, never in git). Without it the app
+    // builds, records and shows captions, and the call says that its checks are paused. The virtual phone's processor is
+    // in debug builds only: it can break the library on purpose, which no release may.
+    sourceSets {
+        getByName("release").jniLibs.directories.add(madadLibrary.resolve("release").path)
+        getByName("debug").jniLibs.directories.add(madadLibrary.resolve("debug").path)
+        if (madadTrial) {
+            getByName("release").jniLibs.directories.add(madadLibrary.resolve("debug").path)
+            getByName("release").kotlin.directories.add("src/trial/java")
+        }
+    }
+
     packaging {
+        // Packed as build.sh made it, so that check-release-apk.sh can compare it with what that run built.
+        jniLibs.keepDebugSymbols += "**/libmadad_phone.so"
         // DebugProbesKt.bin is kotlinx-coroutines' debugger agent: never wanted in an app.
         resources.excludes += setOf("META-INF/{AL2.0,LGPL2.1}", "META-INF/LICENSE*", "META-INF/NOTICE*", "DebugProbesKt.bin")
     }
@@ -249,8 +273,15 @@ tasks.withType<Test>().configureEach {
     inputs.files(
         rootProject.file("../desktop/src/v2/actions/actions.json"),
         rootProject.file("../desktop/src/i18n/ur.json"),
-        rootProject.file("../web/lang/ur.json")
+        rootProject.file("../web/lang/ur.json"),
+        rootProject.fileTree("../docs/madad-samples"), // the messages of a call, read by the computer's window too
+        rootProject.fileTree("../tokens/words") // their words, and the table of values with its cases
     ).withPropertyName("sharedWords").withPathSensitivity(PathSensitivity.RELATIVE)
+    // The same library for this computer, and the crate's own answers (services/madad-phone/build.sh --here): the tests of
+    // madad/keeper ask it. On GitHub they fail without it, on a computer without Rust they are skipped.
+    systemProperty("madad.library", madadLibrary.resolve("here").absolutePath)
+    inputs.files(rootProject.fileTree(madadLibrary.resolve("here")), rootProject.file("../services/madad-phone/tests/call.jsonl"))
+        .withPropertyName("madadLibrary").withPathSensitivity(PathSensitivity.RELATIVE)
     // The Google Play build runs its own tests (its merged manifest and switches) and the shared update rules; all
     // other code is shared and tested once, in the website build, whose behaviour those tests describe.
     if (name.startsWith("testPlay")) {

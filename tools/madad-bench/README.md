@@ -28,12 +28,19 @@ many stand there at all. An engine that writes nothing makes no mistake in the f
 - What was said is known, because we chose the values or a person wrote them down. The reader only finds what stands on the screen, and a mistake of
   the reader is no mistake of the caption: such a fact is right, but "the rules do not understand it".
 - A red line covers a fact only where it stands. A grey "Not checked" is no warning.
-- English words that a caption writes in Arabic or Urdu letters (invoice, انوائس) are right and have their own number.
+- English words that a caption writes in Arabic or Urdu letters (invoice, انوائس) are right and have their own number. So are English facts, by what a
+  person reads: "ڈیسمبر 19" is December 19, and "سیون ہنڈر ڈالر" is another price than six hundred dollars. A word the reader knows stays what it is:
+  تین is three and never ten, منٹ is a minute and never a month.
 - One table per language, engine and sound. Never one average across languages.
 - `test_counting.py` holds the count itself to account: a perfect engine gets everything right in every way of writing, and three terrible ones
   (a "not" in every line, every price on the wrong thing, nothing at all) never pass the gate.
 
-Not counted yet: names, translations, two people talking at once.
+- Names are key facts too: the people, companies and places of `names.tsv`, all invented. Six in ten stand on the list a user would write before the
+  call (`MADAD_NAMES`), the others do not, because nobody lists every name; each group has its own row. A name is right in every spelling people use
+  for it (the table holds them), also in the other letters. Another word at its place is a wrong name, and so is a name that nobody said.
+
+Not counted yet: two people talking at once. Translations are counted by people or judges who read them, see `translations/`; a round says
+"not measured" as long as no translator can be called.
 
 ## Layers of test sound
 
@@ -60,13 +67,16 @@ python3 bench.py --lang ar,ur,en --engines A,B                            # ever
 python3 compare.py runs/<one>/table.json runs/<two>/table.json            # the same command twice: within 1 point
 
 ./run_layer1.sh                  # all of it; ./install_nightly.sh runs it at 03:30
-python3 -m unittest test_counting test_bench test_path                    # tests of the bench itself
+python3 -m unittest test_counting test_bench test_path test_assemblyai_check      # tests of the bench itself
+python3 -m unittest test_names                                            # in a run of its own: the rules read the list of names at their start
 ```
 
 A round, with sentences nobody has heard before:
 
 ```
 python3 round.py 7 --rules <commit> --ear2 B --changed "what changed since the last round" --book ROUNDS.md
+python3 round.py 7 --rules <commit> --count runs/<folder>                 # counts a finished run again, after the count itself was mended
+python3 one_model.py python3 early.py 7 A                                 # hears the clips of round 7 that are spoken already
 ```
 
 `bench.py` writes a folder with `table.md` (to read), `table.json` (to compare), `rows.jsonl`, `manifest.json` and, for the whole way, the
@@ -85,10 +95,13 @@ English), the five mistakes that cost a user most, and one line for the book.
 - Only the first hearing counts. The same number again with other rules takes seconds and shows only whether something got worse.
 - New values in known frames still flatter the rules, because whoever builds them has seen the frames. `MADAD_LOCKED` names a folder with frames that
   no builder has seen. They have their own tables, and their sentences never leave `locked.json`.
+- `python3 new_sentences.py 3 --each 50 --names` makes a round only of sentences that hold a name. Then `round.py 3 ...` as always.
+- Two prices in two coins in one sentence have a line of their own: when they change places, every number and every coin is still there.
 - `python3 read_check.py 1000 --start 7` asks the rules alone, without sound: do they read what was said, in words and in digits, do two right ears
   agree, does a wrong one get a red line, and the same for translations we wrote ourselves. It tests the rules, never an engine or a translator.
 - The voices are programs of their own, named in `voices.json` in the work folder:
   `{"supertonic": {"cmd": [python, "voice_supertonic.py", model folder], "jobs": 2}, "matcha": {"cmd": [python, "voice_matcha.py", model folder, vocoder folder]}}`
+  On a busy computer more jobs with one thread each (`MADAD_VOICE_THREADS=1`) are three times as fast as few jobs with four.
 
 ## The whole way
 
@@ -103,6 +116,20 @@ place of `path_full.py` without a change in the count.
   fast they are beside other work says nothing about the product. Every row that rests on such a time says "assumed".
 - A tape is full of prices, a real call is not: "red lines a minute" of a tape is for comparing two runs, not for the limit of 2 a minute.
 
+## Real calls
+
+`layer3.py` takes a call with two sides in, makes the sheets for two natives, counts it and says when it has to be deleted; the commands stand at its top.
+Two things decide what the table is worth, and where the sound goes:
+
+- **Talk that the cut missed.** Quiet talk can end up without a line, and then no engine is asked about it. So every sheet ends with a few empty rows:
+  the natives hear the whole call and write down the time, who speaks and the words. The table and the page say how many such places there are. They are
+  in no percentage. A "-" under "The words" says that there are none. When nobody filled this in, the page says that such talk is not in the numbers.
+  A row that is filled in without its label (W1, C1) has no place and is left out: the page says how many. Write the label and take the sheet in again.
+- **Who may get the sound.** `take --companies Soniox,Microsoft` writes into the call's file what the permission allows. Without it, and in old files, the
+  sound stays on this computer. `count` asks this for every call before the first one is heard, and refuses an engine that would send the sound
+  anywhere else. Which engine runs where stands in `ears.json`: with `nominal_ms` it runs on this computer, any other needs `"company": "Soniox"`,
+  or it gets no call at all.
+
 ## An ear
 
 Every engine is a program that reads one question a line and writes one answer a line (JSON, see the top of `ears.py`), so a local model, a
@@ -113,11 +140,15 @@ cloud engine and a stand-in for tests all run the same way. Add one in `ears.jso
 ```
 
 `nominal_ms` only for engines on this computer. A cloud engine has none, may have `"jobs": 4`, gives `cost_usd` with every answer, and gets its
-key from the environment: never from a file here.
+key from the environment: never from a file here. A local model that can hear several clips side by side has `"together": 8`: on a busy computer that
+is much faster. It must write the same words as when it hears them one by one: `python3 one_model.py python3 same_words.py 2 <engine>` proves it.
 
 Needs ffmpeg, opus-tools (`opusenc`, `opusdec`), espeak-ng, Python 3.12 with numpy and mlx-whisper (Apple silicon).
 A run that was stopped goes on where it stopped. A voice nobody could understand is not used (eSpeak's Arabic drops the short vowels),
 and every voice also has its own row, because a mistake of the voice is not a mistake of the ear.
+
+`assemblyai_check.py` asks AssemblyAI one question with a real test key: does a request for a recording take `disfluencies: false`, and what becomes of
+"um" and "uh"? Six short requests, less than one US cent, every transcript deleted right away.
 
 Every run keeps its date, engine, model revision, settings, tool versions and money in `manifest.json`, so a run next month can be
 compared with this one. Voices and noise: see [LICENCES.md](LICENCES.md).

@@ -101,7 +101,7 @@ export const sameOffer = (a: ImproveOffer | null, b: ImproveOffer): boolean =>
  * Why the core refused a start, a Cancel or a switch, as a code the page words itself (the phone's improveFailedWords):
  * the core answers in English (desktop/src-tauri/src/error.rs CODE_TEXT), so its sentences are known here by their words.
  * "needs_transcription_key" (Add my Groq key), "busy" (another change under way), "cannot_retranscribe", "rate_limited",
- * "not_running" (it ended meanwhile), "gone" (no longer on the server), "offline", else "later".
+ * "improved_often" (three starts in 24 hours), "not_running" (it ended meanwhile), "gone" (no longer on the server), "offline", else "later".
  */
 export function improveRefusal(error: unknown): string {
   const text = (typeof error === "string" ? error : error instanceof Error ? error.message : String((error as { message?: unknown } | null)?.message ?? "")).trim();
@@ -110,6 +110,7 @@ export function improveRefusal(error: unknown): string {
     ["The transcript is being improved.", "busy"],
     ["This recording's audio isn't on the server yet", "cannot_retranscribe"],
     ["The server is busy.", "rate_limited"],
+    ["You can improve a recording 3 times a day.", "improved_often"],
     ["The transcript isn't being improved any more.", "not_running"],
     ["That is no longer on the server.", "gone"],
   ];

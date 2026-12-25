@@ -5,7 +5,7 @@ mod rows;
 mod talk;
 
 use madad_checks::{Checks, Look, Pack, Step, on_a_web_page};
-use madad_record::record::Card;
+use madad_record::record::{Card, Line};
 use rows::{everything, hear, look, open};
 use serde_json::{Value, json};
 use talk::{json as json_of, line};
@@ -138,6 +138,21 @@ fn a_new_pack_tells_nothing_of_a_line_with_a_private_card() {
     let mut checks = open(&without_promises, None);
     assert_eq!(cards(&hear(&mut checks, 0, &said[0]).unwrap()), [json!(6)]);
     assert_eq!(json_of(checks.pack(checks.pick(), Pack::read(&newer.to_string()).expect("a pack"))), Vec::<Value>::new());
+}
+
+/// A card our user has closed never comes again under its id, so a line that is corrected goes on counting its private cards too.
+#[test]
+fn a_corrected_line_gives_its_next_private_card_a_new_id() {
+    let mut checks = open(&secret(), None);
+    let mut ids = Vec::new();
+    for (rev, price) in [(1, "4,000"), (2, "3,000"), (3, "2,000")] {
+        let (step, mut out) = checks.line(&Line { rev, ..line("them-1", 0, &format!("I pay {price} riyals for the website.")) });
+        let Step::Look(id) = step else { panic!("a price is asked about") };
+        let question: Value = serde_json::from_str(&checks.question(&id).expect("it waits").call()).expect("JSON");
+        out.extend(checks.look(&id, Look::new(look(&question["line"], &json!("offer website")))));
+        ids.extend(json_of(out).iter().filter(|out| out["card"]["item"]["private"] == true).map(|out| out["card"]["item"]["id"].as_str().unwrap_or_default().to_string()));
+    }
+    assert_eq!(ids, ["card-them-1-own-1", "card-them-1-own-2", "card-them-1-own-3"]);
 }
 
 #[test]

@@ -46,6 +46,9 @@ pub fn ticket(user: &str, workspace: &str, call: &str) -> CallClaims {
         exp: now + 600,
         jti: "t-1".into(),
         role: None,
+        cents: Some(50),
+        file_id: None,
+        file_v: None,
     }
 }
 
@@ -62,6 +65,24 @@ pub fn with_rights(rights: Option<&[&str]>) -> CallClaims {
     CallClaims {
         rights: rights.map(|names| names.iter().map(|name| (*name).to_owned()).collect()),
         ..ticket("user-1", "ws-1", "c-1")
+    }
+}
+
+/// The same ticket without the right that makes a call keep the text of its lines: what it holds is sound and nothing else.
+pub fn sound_only(claims: CallClaims) -> CallClaims {
+    let rights = claims.rights.map(|mut names| {
+        names.retain(|name| name != "agreed");
+        names
+    });
+    CallClaims { rights, ..claims }
+}
+
+/// The same ticket with a person's file: our user's choice number `file_v`.
+pub fn with_file(file_v: u64, claims: CallClaims) -> CallClaims {
+    CallClaims {
+        file_id: Some(format!("file-{file_v}")),
+        file_v: Some(file_v),
+        ..claims
     }
 }
 
@@ -156,6 +177,7 @@ impl Ears for Engine {
             let answer = Answer {
                 of: "ear2",
                 data: json!({"words": format!("{} again", ask.text)}),
+                wrote: None,
             };
             Some((answer, (ask, given + 1)))
         }))
@@ -454,7 +476,8 @@ pub enum Says {
 pub struct Server {
     at: (Method, &'static str),
     says: Arc<Mutex<Says>>,
-    asked: Arc<Mutex<Vec<Bytes>>>,
+    /// When it was asked, on the test's clock, and what.
+    asked: Arc<Mutex<Vec<(Instant, Bytes)>>>,
 }
 
 impl Server {
@@ -507,7 +530,7 @@ impl Server {
         ) {
             return (StatusCode::UNAUTHORIZED, String::new());
         }
-        self.asked.lock().unwrap().push(body);
+        self.asked.lock().unwrap().push((Instant::now(), body));
         let says = self.says.lock().unwrap().clone();
         match says {
             Says::Answer(answer) => (StatusCode::OK, answer.to_string()),
@@ -530,13 +553,29 @@ impl Server {
         let asked = std::mem::take(&mut *self.asked.lock().unwrap());
         asked
             .iter()
-            .map(|body| serde_json::from_slice(body).expect("JSON"))
+            .map(|(_, body)| serde_json::from_slice(body).expect("JSON"))
             .collect()
     }
 
     /// Waits until it was asked `count` times since [`Server::questions`], however busy this machine is.
     pub async fn is_asked(&self, count: usize) {
         until("the question", || self.asked() >= count).await;
+    }
+
+    /// Lets `long` go by, and then a second at a time, until the relay asks once more. Gives how long after its last question
+    /// that is. The relay asks again only when it is done with the answer before, and waits from then on: however long a busy
+    /// machine takes for that, two questions are never closer to each other than the relay has to wait.
+    pub async fn asks_again(&self, long: Duration) -> Duration {
+        let before = self.asked();
+        self.after(long).await;
+        let until = std::time::Instant::now() + SECOND * 20;
+        while self.asked() == before {
+            assert!(std::time::Instant::now() < until, "it does not ask again");
+            self.after(SECOND).await;
+        }
+        let asked = self.asked.lock().unwrap();
+        assert_eq!(asked.len(), before + 1, "one question");
+        asked[before].0 - asked[before - 1].0
     }
 
     /// Lets `long` go by on the test's clock, and gives a request that starts then the time it really needs.

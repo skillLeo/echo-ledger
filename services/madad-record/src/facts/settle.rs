@@ -3,7 +3,7 @@
 use madad_core::names::NameList;
 use serde_json::{Value, json};
 
-use super::ears::{self, Heard, Said, Together};
+use super::ears::{self, Differs, Heard, Said, Together};
 use super::line::{Screen, Sounds, alone, end_of, fact, finished, reading, wait_for_partners};
 use super::read::{Piece, Span, overlap, read};
 use super::text::Text;
@@ -37,25 +37,61 @@ struct Pair<'a> {
 struct Outcome {
     both: Vec<(usize, usize)>,
     open: Vec<(Side, Side)>,
+    /// Facts of ear 1 that ear 2 has no fact for, and no doubt either: it heard the same words ("one thing", "1 thing").
+    alone: Vec<usize>,
 }
 
 /// See [`super::with_ear2`].
-pub(super) fn with_ear2(job: &SecondEar, ear2: &Ear2Words, names: &NameList) -> Settled {
+pub(super) fn with_ear2(job: &SecondEar, ear2: &Ear2Words, names: &NameList, late: bool) -> Settled {
     let guess = || madad_core::key_facts::guess_lang(&job.heard);
     let lang = job.lang.as_deref().or(ear2.lang.as_deref()).unwrap_or_else(guess);
     let line = HeardLine { text: &job.heard, lang, start_ms: job.start_ms, end_ms: job.end_ms, words: &job.words };
     let (one, two) = (Text::new(&job.heard, lang), Text::new(&ear2.text, lang));
-    let heard = ears::two_ears(&job.heard, &ear2.text, one.lang, &job.words, names);
-    if heard.second_lost {
-        return one_ear(job, &line, names, None);
+    let heard = ears::two_ears(&one, &two, &job.words, names, late);
+    if heard.nothing {
+        return nothing_heard(job, &line, names, heard.word.as_ref());
     }
-    let (ones, twos) = (read(&one, names), read(&two, names));
+    if heard.second_lost {
+        return one_ear(job, &line, names, Answer::None);
+    }
+    let (mut ones, mut twos) = (read(&one, names), read(&two, names));
+    for d in &heard.differs {
+        add_doubted(&one, &mut ones, d.first.as_ref());
+        add_doubted(&two, &mut twos, d.second.as_ref());
+    }
     let there = Together::new(&one, &two);
     let pair = Pair { back: there.turned(), there, one, two, ones, twos };
     if heard.first_lost {
-        return only_second(job, ear2, &pair, names).unwrap_or_else(|| one_ear(job, &line, names, Some(ear2.ms)));
+        let new = if late { None } else { only_second(job, ear2, &pair, names) };
+        return new.unwrap_or_else(|| one_ear(job, &line, names, Answer::Other(ear2.ms)));
     }
     both_ears(job, ear2, &pair, &heard, names)
+}
+
+/// Something the shared rules doubt and that is no fact by itself: "a thousand" and "a hundred", INV-4721 and INV-4271. Or that
+/// is another value for them: the 150 of "this one fifty".
+fn add_doubted(text: &Text, pieces: &mut Vec<Piece>, said: Option<&Said>) {
+    let Some(said) = said.filter(|s| s.core.kind != "name") else { return };
+    let Some(mut piece) = Piece::of_core(said.core.clone()) else { return };
+    piece.at = text.whole(piece.at);
+    if said.core.kind == "yesno" && pieces.iter().any(|p| p.kind == "yesno") {
+        return;
+    }
+    let there: Vec<usize> = (0..pieces.len()).filter(|k| overlap(pieces[*k].at, piece.at)).collect();
+    if let Some(k) = there.first() {
+        let old = &mut pieces[*k];
+        if said.core.with_one.is_some() && said.core.kind == old.kind && there.len() == 1 {
+            piece.covers.append(&mut old.covers);
+            (piece.range, piece.per) = (old.range, old.per.take());
+            *old = piece;
+        }
+        return;
+    }
+    let place = pieces.partition_point(|p| p.at < piece.at);
+    for (other, _) in pieces.iter_mut().filter_map(|p| p.range.as_mut()) {
+        *other += usize::from(*other >= place);
+    }
+    pieces.insert(place, piece);
 }
 
 fn answer(ear2: Option<(u64, bool)>) -> (u32, Option<Ear2>) {
@@ -65,29 +101,62 @@ fn answer(ear2: Option<(u64, bool)>) -> (u32, Option<Ear2>) {
     }
 }
 
+/// What came from ear 2 when its words cannot be used.
+#[derive(Clone, Copy, PartialEq)]
+enum Answer {
+    /// None, or in the wrong letters.
+    None,
+    /// It heard no word.
+    Nothing,
+    /// Other words, after this time.
+    Other(u64),
+}
+
+/// An engine can invent a sentence where nobody spoke, so no fact of it is clear. A line without facts has nothing else that
+/// waits: then all its words do.
+fn nothing_heard(job: &SecondEar, line: &HeardLine, names: &NameList, word: Option<&Differs>) -> Settled {
+    let mut settled = one_ear(job, line, names, Answer::Nothing);
+    if settled.facts.is_empty()
+        && let Some(said) = word.and_then(|w| w.first.as_ref())
+    {
+        let text = Text::new(line.text, line.lang);
+        let at = text.whole(said.at);
+        let words = text.slice(at);
+        let heard = Reading { kind: None, value: Some(json!(words)), unit: None, text: words.clone(), ears: 1 };
+        let piece = Piece::new("word", heard.value.clone(), at);
+        let mut one = fact(&piece, State::Held, vec![heard], [line.start_ms, line.end_ms.max(line.start_ms + 1)]);
+        (one.in_heard, one.in_shown) = (Some(text.place(at)), text.place(at));
+        settled.facts.push(one);
+    }
+    settled
+}
+
+/// The reading of an ear that did not hear it. `text`: what it heard there instead.
+fn not_heard(text: String) -> Reading {
+    Reading { kind: None, value: Some(Value::Null), unit: None, text, ears: 1 }
+}
+
 /// Ear 2 is no help: the line stays as ear 1 gave it.
-fn one_ear(job: &SecondEar, line: &HeardLine, names: &NameList, ms: Option<u64>) -> Settled {
+fn one_ear(job: &SecondEar, line: &HeardLine, names: &NameList, answered: Answer) -> Settled {
     let (shown, own) = finished(line, names);
     let known = !job.facts.is_empty() || own.is_empty();
     let mut facts = if known { job.facts.clone() } else { own };
-    if ms.is_none() {
+    if answered == Answer::None {
         facts = alone(line, facts);
     }
-    let (ears, ear2) = answer(ms.map(|ms| (ms, false)));
+    let (ears, ear2) = answer(if let Answer::Other(ms) = answered { Some((ms, false)) } else { None });
     Settled { line_id: job.line_id.clone(), made_from: job.heard.clone(), shown, ears, ear2, facts }
 }
 
-/// Ear 1 wrote in the wrong letters: the words are those of ear 2, and every fact waits for one more ear. `None` when a
-/// fact of ear 1 would have no place in them.
+/// Ear 1 wrote in the wrong letters: the words are those of ear 2, and every fact waits for one more ear. Nobody can say that
+/// ear 1 heard something else, so that is no doubt. `None` when a fact of ear 1 would have no place in them.
 fn only_second(job: &SecondEar, ear2: &Ear2Words, pair: &Pair, names: &NameList) -> Option<Settled> {
     let screen = Screen::new(&pair.two, names);
     let sounds = Sounds::new(&pair.two, &ear2.words, job.start_ms, job.end_ms);
-    let words = pair.one.span_of((0, pair.one.words.len()))?;
+    let words = pair.one.span_of((0, pair.one.words.len())).map(|s| pair.one.whole(s))?;
     let mut facts = Vec::with_capacity(pair.twos.len());
     for (k, piece) in pair.twos.iter().enumerate() {
-        let mine = reading(&pair.two, &pair.twos, k, 1);
-        let not_heard = Reading { kind: None, value: Some(Value::Null), unit: None, text: pair.one.slice(words), ears: 1 };
-        let mut one = fact(piece, State::Held, vec![not_heard, mine], sounds.of(piece.at));
+        let mut one = fact(piece, State::Held, vec![reading(&pair.two, &pair.twos, k, 1)], sounds.of(piece.at));
         one.in_heard = Some(pair.one.place(words));
         one.in_shown = screen.place(&pair.two, piece.at);
         one.missing = vec!["heard".into()];
@@ -98,12 +167,11 @@ fn only_second(job: &SecondEar, ear2: &Ear2Words, pair: &Pair, names: &NameList)
         same.id.clone_from(&old.id);
         same.in_heard = old.in_heard;
         same.missing.clear();
-        same.readings.remove(0);
         same.readings[0].text.clone_from(&old.readings.first()?.text);
         same.readings[0].ears = 2;
         same.ears = Some(2);
     }
-    link(&pair.twos, &mut facts, |k| Some(k));
+    link(&pair.twos, &mut facts, Some);
     let (ears, answer) = answer(Some((ear2.ms, false)));
     let shown = screen.shown(Ear::Ear2);
     Some(Settled { line_id: job.line_id.clone(), made_from: job.heard.clone(), shown, ears, ear2: answer, facts })
@@ -123,7 +191,8 @@ fn both_ears(job: &SecondEar, ear2: &Ear2Words, pair: &Pair, heard: &Heard, name
     let outcome = pair.compare(heard);
     let old: Vec<Option<usize>> = pair.ones.iter().map(|p| owner(&job.facts, p, pair.one.place(p.at))).collect();
     let all_there = (0..job.facts.len()).all(|k| old.contains(&Some(k)));
-    let second = heard.show_second && outcome.open.is_empty() && heard.word.is_none() && all_there;
+    let one_by_one = outcome.alone.is_empty() && outcome.both.len() == pair.twos.len();
+    let second = heard.show_second && outcome.open.is_empty() && heard.word.is_none() && all_there && one_by_one;
     let mut build = Build {
         pair,
         screen: Screen::new(if second { &pair.two } else { &pair.one }, names),
@@ -138,6 +207,9 @@ fn both_ears(job: &SecondEar, ear2: &Ear2Words, pair: &Pair, heard: &Heard, name
     }
     for (one, two) in &outcome.open {
         build.open(*one, *two);
+    }
+    for i in &outcome.alone {
+        build.alone(*i, heard);
     }
     for (one, k) in build.facts.iter_mut().filter_map(|b| b.one.map(|i| (&mut b.fact, old[i]))) {
         if let Some(k) = k {
@@ -182,7 +254,10 @@ fn in_order(facts: Vec<Built>) -> (Vec<Fact>, Vec<usize>) {
 fn owner(old: &[Fact], piece: &Piece, at: crate::record::Place) -> Option<usize> {
     let touches = |f: &Fact| f.in_heard.is_some_and(|[from, to]| from < at[1] && at[0] < to);
     let exact = |f: &Fact| f.in_heard == Some(at) && f.kind == piece.kind;
-    old.iter().position(exact).or_else(|| old.iter().position(|f| touches(f) && f.kind == piece.kind)).or_else(|| old.iter().position(touches))
+    old.iter()
+        .position(exact)
+        .or_else(|| old.iter().position(|f| touches(f) && f.kind == piece.kind))
+        .or_else(|| old.iter().position(touches))
 }
 
 // ---------------------------------------------------------------- the comparison
@@ -215,7 +290,7 @@ fn same_piece(a: (&Text, &Piece), b: (&Text, &Piece)) -> bool {
 impl Pair<'_> {
     fn compare(&self, heard: &Heard) -> Outcome {
         let mut both = self.the_same(heard);
-        both.extend(self.nots());
+        both.extend(self.nots(heard));
         let (mut left, mut right) = (vec![true; self.ones.len()], vec![true; self.twos.len()]);
         for (i, j) in &both {
             (left[*i], right[*j]) = (false, false);
@@ -223,22 +298,40 @@ impl Pair<'_> {
         let mut open = Vec::new();
         self.names(heard, &mut left, &mut right, &mut open);
         self.values(heard, &mut left, &mut right, &mut open);
-        // What only one ear heard. A soft "a" or "one" is no fact of its own: the shared rules let it go.
-        let counts = |p: &Piece| !p.core.as_ref().is_some_and(|c| c.soft);
-        open.extend((0..self.ones.len()).filter(|i| left[*i]).map(|i| (Side::Fact(i), Side::Nothing)));
-        open.extend((0..self.twos.len()).filter(|j| right[*j] && counts(&self.twos[*j])).map(|j| (Side::Nothing, Side::Fact(j))));
-        Outcome { both, open }
+        let mut alone = Vec::new();
+        for i in (0..self.ones.len()).filter(|i| left[*i]) {
+            if self.settled(&self.ones[i], heard.differs.iter().filter_map(|d| d.first.as_ref())) {
+                alone.push(i);
+            } else {
+                open.push((Side::Fact(i), Side::Nothing));
+            }
+        }
+        let second = |j: &usize| self.settled(&self.twos[*j], heard.differs.iter().filter_map(|d| d.second.as_ref()));
+        open.extend((0..self.twos.len()).filter(|j| right[*j] && !second(j)).map(|j| (Side::Nothing, Side::Fact(j))));
+        Outcome { both, open, alone }
     }
 
-    /// The longest row of equal facts in each group, as the shared rules find it. What they still doubt stays a doubt, unless
-    /// this crate reads the words in another way than they do (five-zero as 50).
+    /// The shared rules have this fact too, and what only one ear has of it is no doubt for them ("a week", a "no" said twice).
+    /// Answers and names, and what this crate reads in another way, they do not know.
+    fn settled<'s>(&self, piece: &Piece, mut doubts: impl Iterator<Item = &'s Said>) -> bool {
+        self.shared(piece) && !doubts.any(|s| piece.covers.contains(&s.at))
+    }
+
+    fn shared(&self, piece: &Piece) -> bool {
+        self.one.lang == self.two.lang
+            && piece.covers.len() == 1
+            && piece.core.as_ref().is_some_and(|c| c.start == piece.covers[0].0 as i64)
+    }
+
+    /// What the shared rules still doubt stays a doubt.
+    fn doubted(&self, i: usize, j: usize, heard: &Heard) -> bool {
+        let (one, two) = (&self.ones[i], &self.twos[j]);
+        let is = |p: &Piece, said: &Option<Said>| said.as_ref().is_some_and(|s| s.core.kind == p.kind && p.covers.contains(&s.at));
+        self.shared(one) && self.shared(two) && heard.differs.iter().any(|d| is(one, &d.first) || is(two, &d.second))
+    }
+
+    /// The longest row of equal facts in each group, as the shared rules find it.
     fn the_same(&self, heard: &Heard) -> Vec<(usize, usize)> {
-        let as_shared = |p: &Piece, said: &Option<Said>| {
-            said.as_ref().is_some_and(|s| s.kind == p.kind && p.core.is_some() && p.covers.as_slice() == [s.at])
-        };
-        let doubted = |i: usize, j: usize| {
-            heard.differs.iter().any(|d| as_shared(&self.ones[i], &d.first) || as_shared(&self.twos[j], &d.second))
-        };
         let mut out = Vec::new();
         for g in 1..=5 {
             let of = |list: &[Piece]| -> Vec<usize> { (0..list.len()).filter(|k| group(&list[*k].kind) == g).collect() };
@@ -254,7 +347,7 @@ impl Pair<'_> {
             let (mut x, mut y) = (0, 0);
             while x < a.len() && y < b.len() {
                 if equal[x][y] && long[x][y] == long[x + 1][y + 1] + 1 {
-                    if !doubted(a[x], b[y]) {
+                    if !self.doubted(a[x], b[y], heard) && !self.changed_places(a[x], b[y]) {
                         out.push((a[x], b[y]));
                     }
                     (x, y) = (x + 1, y + 1);
@@ -268,19 +361,24 @@ impl Pair<'_> {
         out
     }
 
-    /// Each "not" belongs to the one at the same place of the other text. The shared rules only count them, and one that moved
-    /// from "can" to "will" changes what was said.
-    fn nots(&self) -> Vec<(usize, usize)> {
+    /// 30% and 70% the other way round: where ear 1 has this 30%, ear 2 has another percent.
+    fn changed_places(&self, i: usize, j: usize) -> bool {
+        let (here, there) = (self.one.words_at(self.ones[i].at), self.two.words_at(self.twos[j].at));
+        let other = |list: &[Piece], text: &Text, own: usize, faces: &dyn Fn((usize, usize)) -> bool| {
+            (0..list.len()).any(|k| k != own && list[k].kind == list[own].kind && faces(text.words_at(list[k].at)))
+        };
+        !self.there.faces(here, there)
+            && (other(&self.twos, &self.two, j, &|w| self.there.faces(here, w))
+                || other(&self.ones, &self.one, i, &|w| self.back.faces(there, w)))
+    }
+
+    /// Every "not" that the shared rules do not doubt stands in both texts: they compare them by their places.
+    fn nots(&self, heard: &Heard) -> Vec<(usize, usize)> {
         let of = |list: &[Piece]| -> Vec<usize> { (0..list.len()).filter(|k| list[*k].kind == "not").collect() };
         let mut free = of(&self.twos);
         let mut out = Vec::new();
         for i in of(&self.ones) {
-            let here = self.one.words_at(self.ones[i].at);
-            let near = |j: usize| {
-                let there = self.two.words_at(self.twos[j].at);
-                self.there.faces(here, there) || self.there.position(here.0).abs_diff(there.0) <= 1
-            };
-            if let Some(n) = free.iter().position(|j| near(*j)) {
+            if let Some(n) = free.iter().position(|j| !self.doubted(i, *j, heard)) {
                 out.push((i, free.remove(n)));
             }
         }
@@ -289,7 +387,7 @@ impl Pair<'_> {
 
     /// Where one ear heard a name of the list and the other one something else.
     fn names(&self, heard: &Heard, left: &mut [bool], right: &mut [bool], open: &mut Vec<(Side, Side)>) {
-        for d in heard.differs.iter().filter(|d| [&d.first, &d.second].into_iter().flatten().any(|s| s.kind == "name")) {
+        for d in heard.differs.iter().filter(|d| [&d.first, &d.second].into_iter().flatten().any(|s| s.core.kind == "name")) {
             let side = |said: &Option<Said>, pieces: &[Piece], free: &[bool], text: &Text| match said {
                 None => Side::Nothing,
                 Some(s) => match pieces.iter().position(|p| overlap(p.at, s.at)) {
@@ -333,7 +431,8 @@ impl Pair<'_> {
                 close(i, j, left, right);
             }
         }
-        let at = |pieces: &[Piece], said: &Option<Said>| pieces.iter().position(|p| said.as_ref().is_some_and(|s| p.covers.contains(&s.at)));
+        let at =
+            |pieces: &[Piece], said: &Option<Said>| pieces.iter().position(|p| said.as_ref().is_some_and(|s| p.covers.contains(&s.at)));
         for d in &heard.differs {
             if let (Some(i), Some(j)) = (at(&self.ones, &d.first), at(&self.twos, &d.second))
                 && left[i]
@@ -392,9 +491,10 @@ impl Build<'_> {
         let piece = &pair.ones[i];
         // What stands on the screen tells the unit and the "about".
         let shown = if self.second { &pair.twos[j] } else { piece };
-        let quiet = self.sounds.unsure(piece.at) || heard.quiet.iter().any(|q| overlap(q.at, shown.at));
+        let quiet = self.sounds.unsure(piece.at) || heard.quiet.iter().any(|q| overlap(*q, piece.at));
         let state = if quiet || shown.value.is_none() { State::Held } else { State::Clear };
-        let both = reading(&pair.one, &pair.ones, i, 2);
+        let nobody = piece.core.as_ref().zip(pair.twos[j].core.as_ref()).is_some_and(|(one, two)| ears::nobody_says(one, two));
+        let both = reading(&pair.one, &pair.ones, i, if nobody { 1 } else { 2 });
         let mut fact = fact(shown, state, vec![both], self.sounds.of(piece.at));
         if self.second {
             fact.in_shown = self.screen.place(&pair.two, shown.at);
@@ -406,7 +506,6 @@ impl Build<'_> {
     fn open(&mut self, one: Side, two: Side) {
         let pair = self.pair;
         match (one, two) {
-            (Side::Fact(i), Side::Nothing) if pair.ones[i].core.as_ref().is_some_and(|c| c.soft) => self.soft(i),
             (Side::Fact(i), Side::Nothing) => self.only_first(i),
             (Side::Nothing, Side::Fact(j)) => self.only_second(j),
             (Side::Fact(i), _) => {
@@ -436,7 +535,7 @@ impl Build<'_> {
                 let words = pair.two.slice(at);
                 Reading { kind: Some("name".into()), value: Some(json!(words)), unit: None, text: words, ears: 1 }
             }
-            Side::Nothing => Reading { kind: None, value: Some(Value::Null), unit: None, text: "…".into(), ears: 1 },
+            Side::Nothing => not_heard("…".into()),
         };
         out.kind = out.kind.filter(|k| k != kind);
         out
@@ -465,11 +564,14 @@ impl Build<'_> {
         }
     }
 
-    /// The shared rules do not doubt it, but only one ear heard it.
-    fn soft(&mut self, i: usize) {
+    /// Ear 2 has no fact here, and the shared rules do not doubt it: clear when it heard the same words.
+    fn alone(&mut self, i: usize, heard: &Heard) {
         let pair = self.pair;
         let piece = &pair.ones[i];
-        let fact = fact(piece, State::Held, vec![reading(&pair.one, &pair.ones, i, 1)], self.sounds.of(piece.at));
+        let at = |list: &[Span]| list.iter().any(|c| piece.covers.contains(c));
+        let both = at(&heard.clear) && !at(&heard.quiet) && piece.value.is_some();
+        let (state, ears) = if both { (State::Clear, 2) } else { (State::Held, 1) };
+        let fact = fact(piece, state, vec![reading(&pair.one, &pair.ones, i, ears)], self.sounds.of(piece.at));
         self.push(fact, Some(i), piece.at);
     }
 
@@ -479,7 +581,9 @@ impl Build<'_> {
         let pair = self.pair;
         let piece = &pair.ones[i];
         let here = pair.one.words_at(piece.at);
-        let (wide, there) = match pair.there.instead(here) {
+        // the other ear's "not" of another place is not what stands here instead
+        let other = |w: &(usize, usize)| (w.0..w.1).any(|k| pair.back.same_word(k).is_none());
+        let (wide, there) = match pair.there.instead(here).filter(other) {
             Some(there) => {
                 let back = pair.back.instead(there).unwrap_or(here);
                 let wide = (back.0.min(here.0), back.1.max(here.1));
@@ -494,16 +598,30 @@ impl Build<'_> {
         mine.text = widened(&pair.one, piece.at, &mine.text, wide);
         let mut second = self.other(Side::Nothing, &piece.kind);
         if let Some(at) = there.and_then(|w| pair.two.span_of(w)) {
-            second.text = pair.two.slice(at);
+            second.text = pair.two.slice(pair.two.whole(at));
         }
-        let at = if wide == here { piece.at } else { pair.one.span_of(wide).map_or(piece.at, |s| pair.one.whole(s)) };
+        let at = if wide == here { None } else { pair.one.span_of(wide) };
+        let at = at.map_or(piece.at, |s| self.grown((s.0.min(piece.at.0), s.1.max(piece.at.1)), piece.at));
         self.taken.push(at);
         let fact = fact(piece, State::Checking, vec![mine, second], self.sounds.of(at));
         self.push(fact, Some(i), at);
     }
 
+    /// Whole words, as far as they belong to no other fact: "7rupay0" is one written word with two of them.
+    fn grown(&self, at: Span, own: Span) -> Span {
+        let whole = self.pair.one.whole(at);
+        if self.taken.iter().any(|t| *t != own && overlap(*t, whole)) { self.pair.one.with_marks(at) } else { whole }
+    }
+
     fn is_free(&self, k: usize) -> bool {
         self.pair.one.words.get(k).is_some_and(|w| !self.taken.iter().any(|t| overlap(*t, (w.start, w.end))))
+    }
+
+    /// The words of the fact that word `k` belongs to, or only this word.
+    fn fact_around(&self, k: usize) -> (usize, usize) {
+        let one = &self.pair.one;
+        let around = one.words.get(k).and_then(|w| self.taken.iter().find(|t| overlap(**t, (w.start, w.end))));
+        around.map_or((k, k + 1), |at| one.words_at(*at))
     }
 
     /// Whether the words around these belong to no fact.
@@ -523,20 +641,22 @@ impl Build<'_> {
         let pair = self.pair;
         let piece = &pair.twos[j];
         let there = pair.two.words_at(piece.at);
-        // Every word near it may belong to a fact: then it is one more reading of the nearest one.
+        // Every word near it may belong to a fact: then it is one more reading of the nearest one, with all of its words. "50% or
+        // not 50%?" says what the ears heard, and a "not" at a word further on would not. No line is used while one of its facts may
+        // be a "not".
         let nearest = || {
-            let k = pair.back.position(there.0).min(pair.one.words.len().checked_sub(1)?);
-            Some((k, k + 1))
+            let next = Some(there.1).filter(|k| !Text::pauses(pair.two.behind(k - 1))).and_then(|k| pair.back.same_word(k));
+            Some(self.fact_around(next.unwrap_or_else(|| pair.back.position(there.0)).min(pair.one.words.len().checked_sub(1)?)))
         };
         let instead = pair.back.instead(there).filter(|w| (w.0..w.1).all(|k| self.is_free(k)));
         let Some(words) = instead.or_else(|| self.neighbour_of_new(there).map(|n| (n, n + 1))).or_else(nearest) else { return };
-        let Some(at) = pair.one.span_of(words).map(|s| pair.one.whole(s)) else { return };
-        let wide = pair.there.instead(words).filter(|w| w.1.max(there.1) - w.0.min(there.0) <= there.1 - there.0 + 2);
+        let Some(at) = pair.one.span_of(words).map(|s| self.grown(s, s)) else { return };
+        let most = there.1 - there.0 + words.1 - words.0 + 1;
+        let wide = pair.there.instead(words).filter(|w| w.1.max(there.1) - w.0.min(there.0) <= most);
         let wide = wide.map_or(there, |w| (w.0.min(there.0), w.1.max(there.1)));
         let mut mine = reading(&pair.two, &pair.twos, j, 1);
         mine.text = widened(&pair.two, piece.at, &mine.text, wide);
-        let not_heard = Reading { kind: None, value: Some(Value::Null), unit: None, text: pair.one.slice(at), ears: 1 };
-        let mut fact = fact(piece, State::Checking, vec![not_heard, mine], self.sounds.of(at));
+        let mut fact = fact(piece, State::Checking, vec![not_heard(pair.one.slice(at)), mine], self.sounds.of(at));
         fact.missing = vec!["heard".into(), "shown".into()];
         self.add(fact, at);
     }

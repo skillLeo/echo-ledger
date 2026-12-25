@@ -3,18 +3,25 @@
 use std::ops::Range;
 
 use madad_core::text::tokens;
+use madad_days::date::Date;
 use madad_record::record::{CallState, Checks, Level, Moment, Worth};
 
+use crate::card::Finding;
 use crate::line::Seen;
 use crate::look::{Looked, NewTopic, Pointed};
 use crate::pack::{Deal, Pack, Topic, TopicWords};
+use crate::value;
+
+const DAY_MS: i64 = 86_400_000;
+/// So much memory the lines of one call may take: more than five hours of talk.
+pub(crate) const ROOM: usize = 20_000_000;
 
 #[derive(Default)]
 pub(crate) struct Known {
     call: Option<CallState>,
     /// The `at_ms` of that `call.state`: its `wall` is the time of day at this moment.
     pub wall_at_ms: u64,
-    /// When the open file was picked. What ended before it was said about the old one.
+    /// When the open file was picked. What ended before it was said about the old one. Later: the end of what is forgotten.
     since_ms: u64,
     pub pack: Option<Pack>,
     /// The topics that came up in this call, with their own ids (`c-1`).
@@ -82,7 +89,7 @@ impl Known {
         self.lines.get(self.position(line_id)?)
     }
 
-    /// It was over before the open file was picked.
+    /// It was over before the open file was picked, or it is as old as the lines that are forgotten.
     pub fn is_too_old(&self, seen: &Seen) -> bool {
         seen.end_ms() < self.since_ms
     }
@@ -107,6 +114,24 @@ impl Known {
         let at = self.lines.iter().rposition(|before| order(before) <= order(&seen)).map_or(0, |before| before + 1);
         self.lines.insert(at, seen);
         at
+    }
+
+    /// The oldest lines go when all together take more than their room, and some more of them, so that this happens rarely. The
+    /// answer: their ids.
+    pub fn forget_oldest(&mut self) -> Vec<String> {
+        let mut held: usize = self.lines.iter().map(|seen| seen.bytes).sum();
+        if held <= ROOM {
+            return Vec::new();
+        }
+        let goes = |seen: &&Seen| {
+            let is_too_much = held > ROOM / 10 * 9;
+            held -= seen.bytes;
+            is_too_much
+        };
+        let count = self.lines.iter().take_while(goes).count();
+        let gone: Vec<Seen> = self.lines.drain(..count).collect();
+        self.since_ms = gone.iter().map(|seen| seen.end_ms().saturating_add(1)).fold(self.since_ms, u64::max);
+        gone.into_iter().map(|seen| seen.line.id).collect()
     }
 
     // ---- the topics
@@ -203,6 +228,14 @@ impl Known {
         of_call.and_then(|known| known.deal.as_ref()).or(topic.deal.as_ref())
     }
 
+    /// Both sides have said yes to this value since line `at`: it is the newest deal of a topic of this card.
+    pub fn came_true(&self, at: usize, finding: &Finding, value: &Worth) -> bool {
+        let start_ms = self.lines[at].line.start_ms;
+        let newest = |topic: &str| self.deals.iter().rev().find(|known| known.topic == topic);
+        let is_it = |known: &CallDeal| known.after_ms >= start_ms && known.deal.as_ref().is_some_and(|deal| value::same(&self.in_code(&deal.value), &self.in_code(value)));
+        self.deals.iter().filter(|known| finding.is_about(&known.topic)).any(|known| newest(&known.topic).is_some_and(is_it))
+    }
+
     /// The newest number somebody named for a topic before line `at`.
     pub fn said_before(&self, topic: &Topic, at: usize) -> Option<&Worth> {
         self.lines[..at].iter().rev().flat_map(|seen| seen.said.iter().rev()).find(|said| said.topic.id == topic.id && said.value.kind != "text").map(|said| &said.value)
@@ -216,6 +249,22 @@ impl Known {
     /// The code of a money word in this file: "riyal" is SAR in one and QAR in another. Every other unit stays as it is.
     pub fn money<'a>(&'a self, unit: &'a str) -> &'a str {
         self.pack.as_ref().and_then(|pack| pack.money.get(unit)).map_or(unit, String::as_str)
+    }
+
+    /// The value with the code of its money in this file.
+    pub fn in_code(&self, worth: &Worth) -> Worth {
+        Worth { unit: worth.unit.as_deref().map(|unit| self.money(unit).to_string()), ..worth.clone() }
+    }
+
+    /// The day at that moment where our user is.
+    pub fn today(&self, at_ms: u64) -> Option<Date> {
+        let wall = &self.call.as_ref()?.wall;
+        let mut time = wall.get(11..19)?.split(':').map(str::parse::<i64>);
+        let mut next = || time.next()?.ok();
+        let of_day = (next()? * 60 + next()?) * 60 + next()?;
+        // No call lasts longer than a day.
+        let later = (i64::try_from(at_ms).ok()? - i64::try_from(self.wall_at_ms).ok()?).clamp(-DAY_MS, DAY_MS);
+        Some(Date::parse(wall.get(..10)?)?.plus(i32::try_from((of_day * 1_000 + later).div_euclid(DAY_MS)).ok()?))
     }
 
     /// The topics one number pays for, with those inside them.

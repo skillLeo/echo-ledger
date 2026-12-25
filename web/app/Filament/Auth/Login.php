@@ -392,18 +392,18 @@ class Login extends BaseLogin
                 ($extra['account'] ?? null) === 'existing' => __('An account with this email exists already. Sign in instead.'),
                 // EmailCodes::redeemSignUpToken ("This sign-up has expired. Start again with your email."), or any other
                 // wording of the API's: its own words, in the console's language when they have a line.
-                default => __($e->getMessage()),
+                default => $e->said(),
             },
             'code_expired' => __('This code has expired. Ask for a new one.'),
             'resend_too_soon' => is_int($extra['resend_after'] ?? null)
                 ? __('Wait :seconds seconds before asking for a new code.', ['seconds' => (string) $extra['resend_after']])
-                : __($e->getMessage()),
+                : $e->said(),
             'too_many_attempts' => __('Too many codes asked for. Try again later.'),
             'turnstile_failed' => __('The check that you are not a robot did not pass. Try it again.'),
             'sign_up_closed' => __('Sign-up is by invitation only. Ask a workspace owner for an invitation.'),
             'email_not_allowed' => __('This email address cannot be used to sign up. Use your usual email address.'),
             'sign_up_limit' => __('Too many new accounts from this network today. Try again tomorrow.'),
-            default => __($e->getMessage()),
+            default => $e->said(),
         };
     }
 

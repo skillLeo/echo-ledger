@@ -57,9 +57,10 @@ function page(width) {
     const ticks = [];
     const queries = [];
     const hooks = [];
+    const messages = [];
     const document = new Target();
     const win = new Target();
-    const p = { timers, ticks, queries, hooks, document, window: win };
+    const p = { timers, ticks, queries, hooks, messages, document, window: win };
     document.body = new FakeElement(p, 'body');
     document.activeElement = document.body;
     document.documentElement = { dataset: {}, style: { setProperty() {}, removeProperty() {} } };
@@ -127,7 +128,10 @@ function page(width) {
             store(name, value) { if (value === undefined) return stores[name]; stores[name] = value; return value; },
             $data() { return null; },
         },
-        Livewire: { hook(name, fn) { hooks.push(fn); return () => { const at = hooks.indexOf(fn); if (at >= 0) hooks.splice(at, 1); }; } },
+        Livewire: {
+            hook(name, fn) { hooks.push(fn); return () => { const at = hooks.indexOf(fn); if (at >= 0) hooks.splice(at, 1); }; },
+            interceptMessage(fn) { messages.push(fn); },
+        },
         document,
         localStorage: storage(),
         sessionStorage: storage(),
@@ -329,4 +333,18 @@ test('a new way with a flyout open closes it as the toggle does: focus goes back
     assert.equal(frame.flyout, null);
     assert.deepEqual(how, ['toggle']);
     assert.equal(p.document.activeElement, rail, 'focus stayed in the closed flyout');
+});
+
+test('an answer that comes after its page was left is not drawn; the rest of it goes on (BW-173)', () => {
+    const p = page(1280);
+    assert.equal(p.messages.length, 1, 'said once, however often the page is reached by wire:navigate');
+    const answer = (connected) => {
+        const el = new FakeElement(p, 'side bar');
+        el.connected = connected;
+        const payload = { snapshot: '{}', effects: { html: '<div></div>', returns: [null], download: { name: 'a.txt' } } };
+        p.messages[0]({ message: { component: { el } }, onSuccess: (fn) => fn({ payload }) });
+        return payload.effects;
+    };
+    assert.deepEqual(answer(true), { html: '<div></div>', returns: [null], download: { name: 'a.txt' } });
+    assert.deepEqual(answer(false), { returns: [null], download: { name: 'a.txt' } });
 });

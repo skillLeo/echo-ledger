@@ -4,8 +4,8 @@ use madad_core::settle::NOT_SURE;
 use serde::Serialize;
 
 use super::line::{KINDS, close_ranges, in_order, is_lang, is_speaker, matching, mend};
-use super::places::{fits, tidy, units, word_places};
-use super::row::{MOST_UNITS, Row};
+use super::places::{at, fits, tidy, units, word_places};
+use super::row::{MOST_FACTS, MOST_SAID, MOST_UNITS, Row};
 use super::translate::Trust;
 use super::{About, Entry, Keeper, Phase, Work, limit, place_of};
 use crate::facts::{self, HeardLine};
@@ -232,7 +232,7 @@ impl Keeper {
         let lang = self.lang_of(&line);
         let found = facts::moving(&line.shown.text, &lang, &self.names);
         let found = found.into_iter().filter(|(kind, place)| KINDS.contains(&kind.as_str()) && fits(&line.shown.text, *place));
-        line.facts = self.with_ids(i, in_order(found.map(|(kind, place)| bare(kind, place)).collect()));
+        line.facts = self.with_ids(i, in_order(found.map(|(kind, place)| bare(kind, place)).take(MOST_FACTS).collect()));
         speaking.is_new = false;
         speaking.next_at = self.now.steady_ms + BETWEEN_MS;
         self.send_line(i, "line.words", line, About::default());
@@ -278,9 +278,11 @@ impl Keeper {
             highest: 0,
             sounds: Vec::new(),
             rounds: Vec::new(),
+            wanted: Vec::new(),
             asked: Vec::new(),
             picked: Vec::new(),
             waiting: Vec::new(),
+            is_unsure: false,
             plain: None,
             trust: Trust::default(),
             work: None,
@@ -355,7 +357,7 @@ impl Keeper {
         let (words, behind) = speaking.words.counts();
         self.counts.words += words;
         self.counts.changed_behind += behind;
-        let text = shorten(&end.text);
+        let mut text = shorten(&end.text);
         if text.is_empty() {
             if let Some(i) = speaking.line {
                 self.remove(i, GoneReason::Empty);
@@ -375,16 +377,21 @@ impl Keeper {
         line.speaker = end.speaker.filter(|name| is_speaker(name)).or(speaking.speaker);
         line.echo = end.echo && text.split(' ').count() < 3;
         line.sound = end.sound;
-        line.heard = Some(Heard { text: text.clone(), conf: end.conf.map(short) });
 
         let words = in_line(end.words, line.start_ms, end_ms);
         let lang = self.lang_of(&line);
-        let heard = HeardLine { text: &text, lang: &lang, start_ms: line.start_ms, end_ms, words: &words };
-        let (shown, found) = facts::finished(&heard, &self.names);
+        let finished = |text: &str| facts::finished(&HeardLine { text, lang: &lang, start_ms: line.start_ms, end_ms, words: &words }, &self.names);
+        let (mut shown, mut found) = finished(&text);
+        if let Some(place) = found.get(MOST_FACTS).and_then(|fact| fact.in_heard) {
+            text = tidy(at(&text, [0, place[0]]).unwrap_or_default());
+            (shown, found) = finished(&text);
+            found.truncate(MOST_FACTS);
+        }
+        line.heard = Some(Heard { text: text.clone(), conf: end.conf.map(short) });
         // Only the names may be written in another way than ear 1 did.
         let is_written = shown.names && tidy(&shown.text) == shown.text && units(&shown.text) <= MOST_UNITS;
         let shown_text = if is_written { shown.text } else { text.clone() };
-        let mut found: Vec<Fact> = named(found).into_iter().filter_map(|fact| mend(fact, None, &line, &shown_text)).collect();
+        let mut found: Vec<Fact> = named(found).into_iter().filter_map(|fact| mend(fact, None, &line, &shown_text, &lang)).collect();
         for fact in &mut found {
             fact.state = State::Held;
             fact.tries = Some(0);
@@ -396,7 +403,7 @@ impl Keeper {
         let sounds = sounds_of(&text, &words, line.start_ms, end_ms);
         let translating = self.translate_final(&mut line, speaking.live.text(), end.translation.as_deref());
         let ended_at = self.passed(end_ms);
-        let work = Work { ended_at, held_from: ended_at, ear2: false, words, agreed: Vec::new(), doubts: Vec::new(), translating };
+        let work = Work { ended_at, held_since: Vec::new(), ear2: false, words, agreed: Vec::new(), doubts: Vec::new(), translating };
         let entry = &mut self.lines[i];
         entry.phase = Phase::Final;
         entry.sounds = sounds;
@@ -523,19 +530,19 @@ pub fn name_facts(facts: &mut [Fact], ids: &[String]) {
     let before: Vec<String> = facts.iter().map(|fact| fact.id.clone()).collect();
     for (fact, id) in facts.iter_mut().zip(ids) {
         fact.id.clone_from(id);
-        if let Some(range) = &mut fact.range {
-            if let Some(k) = before.iter().position(|name| *name == range.with) {
-                range.with.clone_from(&ids[k]);
-            }
+        if let Some(range) = &mut fact.range
+            && let Some(k) = before.iter().position(|name| *name == range.with)
+        {
+            range.with.clone_from(&ids[k]);
         }
     }
     close_ranges(facts);
 }
 
-/// The words of a line that is too long, up to the hard limit (section 6).
+/// The words of a line that is too long, up to the limit (section 6).
 fn shorten(text: &str) -> String {
     let text = tidy(text);
-    match word_places(&text).iter().rposition(|place| place[1] <= MOST_UNITS) {
+    match word_places(&text).iter().rposition(|place| place[1] <= MOST_SAID) {
         Some(last) => text.split(' ').take(last + 1).collect::<Vec<_>>().join(" "),
         None => String::new(),
     }
@@ -719,13 +726,20 @@ mod tests {
 
     #[test]
     fn a_price_is_clear_by_one_ear_only_when_that_ear_was_sure() {
-        for (conf, wanted) in [(Some(0.99), "clear"), (Some(0.4), "not_checked"), (None, "not_checked")] {
+        // Seven sounds like eleven, so 7,000 always needs a second ear.
+        for (price, conf, wanted) in [
+            ("4,000", Some(0.99), "clear"),
+            ("4,000", Some(0.4), "not_checked"),
+            ("4,000", None, "not_checked"),
+            ("7,000", Some(0.99), "not_checked"),
+        ] {
             let mut call = Call::new();
             call.put(1_000, "relay", json!("away"));
-            let words: Vec<Value> = ["It", "is", "7,000", "riyals."].iter().map(|text| json!({"text": text, "conf": conf})).collect();
-            call.put(3_000, "end", json!({"side": "them", "ear_line": 1, "start_ms": 2_000, "end_ms": 2_900, "text": "It is 7,000 riyals.", "lang": "en", "words": words}));
+            let words: Vec<Value> = ["It", "is", price, "riyals."].iter().map(|text| json!({"text": text, "conf": conf})).collect();
+            let text = format!("It is {price} riyals.");
+            call.put(3_000, "end", json!({"side": "them", "ear_line": 1, "start_ms": 2_000, "end_ms": 2_900, "text": text, "lang": "en", "words": words}));
             let facts = &call.newest("line.settled")["line"]["facts"];
-            assert_eq!((&facts[0]["kind"], &facts[0]["state"]), (&json!("amount"), &json!(wanted)), "{conf:?}");
+            assert_eq!((&facts[0]["kind"], &facts[0]["state"]), (&json!("amount"), &json!(wanted)), "{price} {conf:?}");
         }
     }
 }

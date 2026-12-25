@@ -30,6 +30,12 @@ final class Text
     /** @var array<string, string> */
     private static array $folded = [];
 
+    /** One line is asked about a hundred lists of words, one after the other: the last ones stay cut into words. */
+    private const LINES_KEPT = 200;
+
+    /** @var array<string, list<Token>> */
+    private static array $cut = [];
+
     /** One simple form for matching: no vowel marks, one form per letter, normal digits, small letters. */
     public static function fold(string $word, string $lang = 'ar'): string
     {
@@ -60,12 +66,24 @@ final class Text
     /** @return list<Token> */
     public static function tokens(string $text, string $lang): array
     {
+        $key = $lang.' '.$text;
+        if (! isset(self::$cut[$key])) {
+            self::$cut = count(self::$cut) < self::LINES_KEPT ? self::$cut : [];
+            self::$cut[$key] = self::cut($text, $lang);
+        }
+
+        return self::$cut[$key];
+    }
+
+    /** @return list<Token> */
+    private static function cut(string $text, string $lang): array
+    {
         static $pattern = null;
         $pattern ??= '/د\.'.self::SPACE.'?إ\.?|ر\.'.self::SPACE.'?س\.?|ر\.'.self::SPACE.'?ق\.?|د\.'.self::SPACE.'?ك\.?|ر\.'.self::SPACE.'?ع\.?'
             .'|[AaPp]\.'.self::SPACE.'?[Mm]\.?|US\$'
             .'|\p{Nd}+(?:[.,:\/٬٫،]\p{Nd}+)*'
             .'|(?:['.self::LETTER.']|['.self::MARKS.'])+(?:[\'’]['.self::LETTER.']+)*'
-            .'|[%٪$€£]/u';
+            .'|[%٪$€£₹]/u';
         preg_match_all($pattern, $text, $matches, PREG_OFFSET_CAPTURE | PREG_SET_ORDER);
         $out = [];
         $lastByte = 0;
@@ -75,7 +93,12 @@ final class Text
             $gap = substr($text, $lastByte, $byte - $lastByte);
             $start = $lastChar + mb_strlen($gap, 'UTF-8');
             $end = $start + mb_strlen($raw, 'UTF-8');
-            $out[] = new Token($raw, self::fold($raw, $lang), $start, $end, $gap, preg_match('/[A-Za-z]/', $raw) === 1);
+            $word = self::fold($raw, $lang);
+            if (str_ends_with($word, '.')) {
+                $word = substr($word, 0, -1); // د.إ. and د.إ, a.m. and a.m
+            }
+            $word = AsHeard::usual($word, $lang); // ڈیرہمز
+            $out[] = new Token($raw, $word, $start, $end, $gap, preg_match('/[A-Za-z]/', $raw) === 1);
             $lastByte = $byte + strlen($raw);
             $lastChar = $end;
         }
@@ -193,10 +216,41 @@ final class Text
         return false;
     }
 
-    /** Python's str(v) for a fact's value. */
+    /** A fact's value in words; a whole number has no point. */
     public static function str(mixed $v): string
     {
-        return is_float($v) && floor($v) === $v && abs($v) < 1e16 ? sprintf('%.1F', $v) : (string) $v;
+        return is_float($v) && floor($v) === $v && abs($v) < 1e16 ? sprintf('%.0F', $v) : (string) $v;
+    }
+
+    /** The number of a fact's value, or null when the value is words. */
+    public static function number(mixed $v): int|float|null
+    {
+        return is_int($v) || is_float($v) ? $v : null;
+    }
+
+    /** One or more of the digits 0 to 9 and nothing else. */
+    public static function allDigits(string $s): bool
+    {
+        return $s !== '' && strspn($s, '0123456789') === strlen($s);
+    }
+
+    /** At most one letter more, less or other. */
+    public static function oneSlip(string $x, string $y): bool
+    {
+        [$a, $b] = [mb_str_split($x), mb_str_split($y)];
+        if (count($a) > count($b)) {
+            [$a, $b] = [$b, $a];
+        }
+        $more = count($b) - count($a);
+        if ($more > 1) {
+            return false;
+        }
+        $same = 0;
+        while ($same < count($a) && $a[$same] === $b[$same]) {
+            $same++;
+        }
+
+        return array_slice($a, $more === 0 ? $same + 1 : $same) === array_slice($b, $same + 1);
     }
 
     /** A position in characters as UTF-16 units (how the shared record and JavaScript count). */

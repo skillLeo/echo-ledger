@@ -4,6 +4,7 @@ use std::cmp::Ordering;
 
 use madad_core::key_facts::{Fact as Core, same as core_same};
 use madad_core::value::{Value as Raw, tidy};
+use madad_days::date::Date;
 use madad_record::record::{Fact, Names, Worth};
 use serde_json::Value;
 
@@ -53,6 +54,16 @@ pub(crate) fn number(worth: &Worth) -> Option<f64> {
     worth.value.as_ref()?.as_f64()
 }
 
+/// Between a tenth and ten times as much. What is farther away is hardly about the same thing.
+pub(crate) fn is_near(size: f64, number: f64) -> bool {
+    (size / 10.0..=size * 10.0).contains(&number)
+}
+
+/// Both are of one kind and of one money, and still too far apart to be about the same thing. Zero is meant as it is said.
+pub(crate) fn is_out_of_reach(known: &Known, deal: &Worth, said: &Worth) -> bool {
+    deal.kind == said.kind && number(said) != Some(0.0) && sizes(known, deal, said).is_some_and(|(deal, said)| !is_near(deal, said))
+}
+
 /// How `said` stands to `limit` (docs/MADAD_PACK.md, section 5): `Greater` when it is more, or later. `None`: nobody can compare
 /// the two, because they are not of one kind, of one money or for the same time. What only the line knows (a range, "around", a
 /// tax) is for the caller.
@@ -72,6 +83,53 @@ pub(crate) fn compare(known: &Known, limit: &Worth, said: &Worth) -> Option<Orde
         "date" => Some(day(said)?.cmp(&day(limit)?)),
         _ => None,
     }
+}
+
+/// How a value stands to the one before it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Stands {
+    Less,
+    Same,
+    More,
+    /// Another one, and nobody knows which of the two is more or later: 15 January and 25 January without a year, two months.
+    Other,
+}
+
+/// `None`: nobody can compare the two (see `compare`).
+pub(crate) fn stands(known: &Known, before: &Worth, now: &Worth) -> Option<Stands> {
+    let has_month = |date: &Worth| date.kind == "month" || date.value.as_ref().is_some_and(|value| value.get("day").is_some() && value.get("month").is_some());
+    match compare(known, before, now) {
+        Some(Ordering::Less) => Some(Stands::Less),
+        Some(Ordering::Equal) => Some(Stands::Same),
+        Some(Ordering::Greater) => Some(Stands::More),
+        None if matches!(before.kind.as_str(), "date" | "month") && before.kind == now.kind && has_month(before) && has_month(now) => Some(Stands::Other),
+        None => None,
+    }
+}
+
+/// How far two values are from each other. `None`: nobody can say it.
+pub(crate) fn distance(known: &Known, a: &Worth, b: &Worth) -> Option<f64> {
+    if a.kind != b.kind {
+        return None;
+    }
+    if a.kind == "date" {
+        let date = |worth: &Worth| day(worth).and_then(|[year, month, day]| Date::new(year.try_into().ok()?, month.try_into().ok()?, day.try_into().ok()?));
+        return Some(f64::from(date(a)?.since(date(b)?).abs()));
+    }
+    sizes(known, a, b).map(|(a, b)| (a - b).abs())
+}
+
+/// Two prices of the same money and the same time together.
+pub(crate) fn sum(a: &Worth, b: &Worth) -> Option<Worth> {
+    let is_price = a.kind == "amount" && b.kind == "amount" && a.unit == b.unit && a.per == b.per;
+    is_price.then_some(())?;
+    Some(Worth { value: Some(plain(number(a)? + number(b)?)), ..a.clone() })
+}
+
+/// 1000, not 1000.0
+fn plain(number: f64) -> Value {
+    let number = tidy(number);
+    if number.fract() == 0.0 && number >= 0.0 { Value::from(number as u64) } else { Value::from(number) }
 }
 
 /// Both numbers in one unit. `None`: there is none for both.
@@ -112,10 +170,8 @@ fn day(date: &Worth) -> Option<[i64; 3]> {
 /// Between two prices of the same money and the same time.
 pub(crate) fn difference(a: &Worth, b: &Worth) -> Option<Worth> {
     let is_price = a.kind == "amount" && b.kind == "amount" && a.unit == b.unit && a.per == b.per;
-    let between = tidy((number(a)? - number(b)?).abs());
-    // 1000, not 1000.0
-    let value = if between.fract() == 0.0 { Value::from(between as u64) } else { Value::from(between) };
-    (is_price && between > 0.0).then(|| Worth { value: Some(value), ..a.clone() })
+    let between = (number(a)? - number(b)?).abs();
+    (is_price && between > 0.0).then(|| Worth { value: Some(plain(between)), ..a.clone() })
 }
 
 /// What has no number: "Included".
@@ -125,6 +181,11 @@ fn words(en: &str, ar: &str, ur: &str) -> Worth {
 
 pub(crate) fn included() -> Worth {
     words("Included", "ضمن السعر", "قیمت میں شامل")
+}
+
+/// It has a price of its own, and nobody said which one.
+pub(crate) fn separate() -> Worth {
+    words("Separate price", "سعر منفصل", "الگ قیمت")
 }
 
 #[cfg(test)]

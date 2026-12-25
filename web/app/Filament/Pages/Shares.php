@@ -82,6 +82,7 @@ class Shares extends Page implements HasTable
         ];
 
         return $table
+            ->modelLabel(__('share link'))->pluralModelLabel(__('share links'))
             ->query(fn (): Builder => ShareController::workspaceLinks((int) CurrentWorkspace::id(), (int) CurrentWorkspace::userId())->with(['captureSession', 'client']))
             ->defaultSort('created_at', 'desc')
             ->description(__('Links to your recordings and projects. Revoking one stops it at once; the address is shown only when it is made.'))

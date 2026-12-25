@@ -6,6 +6,7 @@ namespace App\Services\Titles;
 
 use Anthropic\Client;
 use App\Services\CredentialVault;
+use App\Services\Madad\CompanyRoom;
 use App\Services\Usage\PaidCall;
 use App\Services\Views\TranscriptViews;
 use App\Stt\LanguageChoice;
@@ -88,6 +89,6 @@ class ClaudeTitleWriter implements TitleWriter
 
     protected function client(string $key): Client
     {
-        return new Client(apiKey: $key);
+        return new Client(apiKey: $key, requestOptions: ['middleware' => [CompanyRoom::listener()]]);
     }
 }

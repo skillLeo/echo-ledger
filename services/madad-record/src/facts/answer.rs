@@ -101,7 +101,7 @@ impl<'a> Line<'a> {
                 Some(n) if n == v => {
                     let core = |kind: &str, unit: Option<&str>| value::to_core(kind, &serde_json::json!(v), unit);
                     let both = (core(kind, reading.unit.as_deref()), core(&f.kind, f.unit.as_deref()));
-                    matches!(both, (Some(a), Some(b)) if fits(kind, &f.kind) && ears::same(&a, &b))
+                    matches!(both, (Some(a), Some(b)) if ears::same(&a, &b))
                 }
                 _ => false,
             };
@@ -137,7 +137,13 @@ impl<'a> Line<'a> {
             }
             let min = v.get("min")?.as_f64()?;
             let (hour, rest) = ((min / 60.0).trunc(), min % 60.0);
-            Some(if rest != 0.0 { rest } else if hour == 0.0 { 12.0 } else { hour })
+            Some(if rest != 0.0 {
+                rest
+            } else if hour == 0.0 {
+                12.0
+            } else {
+                hour
+            })
         };
         let all: Vec<Option<f64>> = open.readings.iter().filter_map(|r| r.value.as_ref()).filter(|v| v.is_object()).map(short).collect();
         let Some(wanted) = short(value) else { return false };
@@ -154,14 +160,10 @@ impl<'a> Line<'a> {
         let wanted: Vec<String> = madad_core::text::tokens(&reading.text, self.text.lang).into_iter().map(|t| t.word).collect();
         self.facts.iter().filter(|f| f.kind == "not" && sure(f) && f.value.is_some()).any(|f| {
             let Some((from, to)) = self.words(f) else { return false };
-            let same = |k: usize| self.text.words.get(k..k + wanted.len()).is_some_and(|w| w.iter().zip(&wanted).all(|(t, x)| t.word == *x));
+            let same =
+                |k: usize| self.text.words.get(k..k + wanted.len()).is_some_and(|w| w.iter().zip(&wanted).all(|(t, x)| t.word == *x));
             let asked = self.part_of(f).is_none_or(|p| Text::asks(self.text.behind(p.words.1 - 1)));
             !wanted.is_empty() && !asked && (from.saturating_sub(wanted.len() - 1)..to).any(same)
         })
     }
-}
-
-/// A percent is no amount, and days are no money.
-fn fits(open: &str, said: &str) -> bool {
-    open == said || open == "number"
 }

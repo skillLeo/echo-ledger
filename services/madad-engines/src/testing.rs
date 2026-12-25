@@ -780,3 +780,13 @@ impl Check<'_> {
 async fn closed_port() -> u16 {
     tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap().local_addr().unwrap().port()
 }
+
+/// An engine from the registry that sends to another program on this machine, such as `tools/madad-pretend-engines`.
+pub fn engine_at(port: u16, id: &str, settings: &Settings) -> Arc<dyn ClipEngine> {
+    PretendVendor::at(port).engine_with(id, settings)
+}
+
+/// The same for a judge.
+pub fn judge_at(port: u16, id: &str, settings: &Settings) -> Arc<dyn Judge> {
+    PretendVendor::at(port).judge_of(registry::info(id).expect("a registered judge"), KEY, settings)
+}

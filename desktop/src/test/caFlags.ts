@@ -4,9 +4,11 @@
 //   tests do (src-tauri/src/words.rs old_name_now).
 // - A test really about one flag's off state (the old name itself, the card before v2) says so with keepsFlagsAsSet:
 //   in those runs `flags` stay as its tests set them, and every other Call Assistant flag is still on.
+// - A test whose subject is there on both sides of a flag asks runHas(flag) and says both, so each run holds the app to
+//   its own side.
 import { afterAll, beforeAll } from "vitest";
 import { RENAMED, newNames, setNewNames } from "../i18n/names";
-import { keepCaFlagsForTests } from "../v2/caFlagsSwitch";
+import { caFlagsOnInTests, keepCaFlagsForTests } from "../v2/caFlagsSwitch";
 import type { UiFlagName } from "../v2/flags";
 
 /** Call in a describe (or a file's top level): its tests set `flags` themselves. */
@@ -17,6 +19,11 @@ export function keepsFlagsAsSet(flags: readonly UiFlagName[]): void {
     if (flags.includes("ca_names")) setNewNames(false);
   });
   afterAll(() => keepCaFlagsForTests([]));
+}
+
+/** Whether this run has `flag` on (the launch's flags, or every one) and the tests don't keep it as they set it. */
+export function runHas(flag: UiFlagName): boolean {
+  return caFlagsOnInTests([flag]).length > 0;
 }
 
 /** The rail's places renamed with it (NavRail placeName), as whole lines only: "Live" is "Tools", Coach "Assistant". */

@@ -80,6 +80,16 @@ it('reads Word and text files on the server, and PDFs and photos through the mod
     expect($sent[1])->toBe('image/jpeg')->and([$sent[2][0], $sent[2][1]])->toBe([1568, 523]);
 });
 
+it('reads a damaged Word file, with a question mark for each byte that is no letter', function (string $body, string $read) {
+    $text = DocumentText::docxText(documentTextDocx($body));
+
+    expect($text)->toBe($read."\nLine two")->and(json_encode($text))->not->toBeFalse();
+})->with([
+    'between words' => ["Paid \xE9 in full, 50% upfront", 'Paid ? in full, 50% upfront'],
+    'right before a tag' => ["Total 9,000\xD9", 'Total 9,000?'],
+    'half a letter in an Arabic word' => ["بعد التسلي\xD9 &amp; خمسون", 'بعد التسلي? & خمسون'],
+]);
+
 it('refuses a Word file whose body unpacks too large', function () {
     $huge = documentTextDocx(str_repeat('a', DocumentText::MAX_WORD_BODY_BYTES + 10));
     expect(fn () => DocumentText::docxText($huge))->toThrow(RuntimeException::class, DocumentText::WORD_TOO_LARGE);

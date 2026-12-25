@@ -10,10 +10,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::json;
-use crate::record::{Agreed, Card, Ear2, Fact, Say, Shown, Side, Sound};
+use crate::record::{Agreed, Card, Ear2, Fact, Say, Sentences, SentencesWhy, Shown, Side, Sound};
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(tag = "in", content = "data", rename_all = "snake_case")]
+#[allow(clippy::large_enum_variant, reason = "each one is used once and is gone, nobody keeps many of them")]
 pub enum Input {
     // ---- the app
     /// Something about the call changed (section 6.4): only the fields that changed, `null` takes one away. `wall` comes with every
@@ -45,18 +46,27 @@ pub enum Input {
     Fact(FactNews),
     /// A model's translation of a finished line. The answer to `Job::Translate`.
     Translation(Translated),
+    /// Nobody could hear a line, or one fact of it, again. The answer to `Job::SecondEar` or `Job::ListenAgain` when there is
+    /// no better one: nothing waits for it any longer.
+    NotHeardAgain(NotHeardAgain),
+    /// Nobody translates it: ear 1's own translation has to do. The other answer to `Job::Translate`.
+    NotTranslated(NotTranslated),
 
     // ---- the checks of the relay
     /// A card that is right, new or changed (the same `id`). When it is shown is decided here: in the order 7, 1, 2, 3, 4,
-    /// 6, 5, 9, 8, one at a time, at most one new one in 20 s except 7 and 1, and one that waited for 20 s is dropped.
+    /// 6, 5, 9, 8, one at a time, at most one new one in 20 s except 7 and 1, and one that waited for 20 s is dropped. One that
+    /// our user has answered never comes again: the same thing said anew needs a new `id`.
     Card(FromChecks<Card>),
     /// The checks take a card back, also while it still waits: `answered`, `expired`.
     CardGone(Away),
     /// A sentence to say, whole and checked.
     Say(FromChecks<Say>),
     SayGone(Away),
+    /// Somebody can write a sentence now, or nobody can: `sentences` in `call.state`. Once they are used up they stay so until
+    /// the call ends, whatever comes after that.
+    Sentences(CanWrite),
     /// The deal of this call, with all its items.
-    Agreed(FromChecks<Agreed>),
+    Agreed(FromDeal),
 
     // ---- the user, from any window
     /// Section 7. A `command_id` that was already seen counts once.
@@ -92,6 +102,13 @@ pub enum Relay {
     Away,
     /// It is there again but does not know this call: every open doubt ends at once.
     New,
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize)]
+pub struct CanWrite {
+    pub state: Sentences,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub why: Option<SentencesWhy>,
 }
 
 /// `ear_line` is ear 1's own number of the line: the same in everything it says about this line, and a higher one for each new
@@ -222,8 +239,8 @@ pub struct FactNews {
     pub made_from: String,
     /// The fact as it is now, its places in `made_from`; a new one without `id`.
     pub fact: Fact,
-    /// The words that stand there from now on, when they change; empty: nobody said it. Not for `ask`: the keeper writes
-    /// "A or B?" itself.
+    /// The words that stand there from now on, when they change; empty: nobody said it, and a word of the line that stands in the
+    /// same place stays. Not for `ask`: the keeper writes "A or B?" itself.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub words: Option<String>,
     /// 1 for the relay's own listening, one more each time our user asked for it again (`Job::ListenAgain`). News of an
@@ -253,12 +270,60 @@ pub struct Translated {
     pub text: String,
 }
 
+/// What one ear is enough for is clear, as when ear 2 is late, and the rest is `not_checked`: grey, never red, and never clear
+/// by itself.
+#[derive(Clone, Serialize, Deserialize)]
+pub struct NotHeardAgain {
+    pub line_id: String,
+    /// One fact that our user wanted heard again, with the `round` of that job: it is again what it was. Without it: the line.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fact_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub round: Option<u32>,
+    pub why: WhyNot,
+}
+
+/// Why nobody could hear it again, in the relay's words. For the log only: a reader sees the same for each of them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WhyNot {
+    TooOld,
+    Gap,
+    NotYet,
+    Empty,
+    TooLong,
+    Busy,
+    /// No engine for this language.
+    NoEar,
+    /// The relay has no part that does it.
+    NotHere,
+    #[serde(other)]
+    Other,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct NotTranslated {
+    pub line_id: String,
+}
+
 /// A card, a sentence or the deal, as in sections 6.1 to 6.3.
 #[derive(Clone, Serialize, Deserialize)]
 pub struct FromChecks<T> {
     /// Every line of this call it stands on (`why` and the `this_call` proofs) with the exact `shown.text` it was made from.
     pub made_from: Vec<MadeFrom>,
     pub item: T,
+}
+
+/// The deal, as in section 6.3.
+#[derive(Clone, Serialize, Deserialize)]
+pub struct FromDeal {
+    pub made_from: Vec<MadeFrom>,
+    pub item: Agreed,
+    /// The ids of points that stay as they are here. The relay was not there when both sides agreed on them, or our user confirmed
+    /// the yes by hand while it was away: it knows which points there are, and not what was agreed. When one of them stands in
+    /// `item` too, that is what was said about it since.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub keeps: Vec<String>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]

@@ -7,6 +7,7 @@ namespace App\Stt\Drivers;
 use App\Enums\CompletionMode;
 use App\Enums\SttProviderKey;
 use App\Models\Transcript;
+use App\Services\Accuracy\EnginePick;
 use App\Services\ChunkedUploadService;
 use App\Services\CredentialVault;
 use App\Services\SettingsRepository;
@@ -20,11 +21,14 @@ use App\Stt\Data\StreamingRequest;
 use App\Stt\Data\SubmitResult;
 use App\Stt\Data\WebhookEnvelope;
 use App\Stt\Data\Word;
+use App\Stt\Exceptions\NoTemporaryKey;
+use App\Stt\Exceptions\ProviderJobFailed;
 use App\Stt\Exceptions\ProviderNotConfigured;
 use App\Stt\Exceptions\UnsupportedFeature;
 use App\Stt\KeytermPolicy;
 use App\Stt\LanguageChoice;
 use App\Stt\ProviderEndpoints;
+use App\Stt\Support\EngineAnswer;
 use App\Stt\Support\WavFile;
 use App\Stt\TranscriptNormalizer;
 use Illuminate\Http\Request;
@@ -35,10 +39,14 @@ use RuntimeException;
  * Azure Speech fast transcription (synchronous). MAI-Transcribe-2 has no channel separation and accepts only
  * WAV/MP3/FLAC, so it runs once per channel artifact; otherwise the standard model splits stereo itself
  * (`channels:[0,1]`, Opus accepted). Live captions use 10-minute STS tokens. docs/research/stt-azure-local.md.
+ * A comparison run may name MAI-Transcribe-2.5 (Accuracy Lab), which takes the same request.
  */
 final class AzureMaiDriver implements SttProvider
 {
     private const API_VERSION = '2025-10-15';
+
+    /** The MAI model a comparison run chose by name (forRun); null runs the model set on Settings. */
+    private ?string $chosen = null;
 
     public function __construct(
         private readonly CredentialVault $vault,
@@ -51,9 +59,30 @@ final class AzureMaiDriver implements SttProvider
         return SttProviderKey::AzureMai;
     }
 
+    /**
+     * This driver for [$run]: with a MAI model chosen by name it asks for a file per side, as MAI needs, also while Settings
+     * runs the standard model.
+     */
+    public function forRun(Transcript $run): self
+    {
+        $driver = clone $this;
+        $driver->chosen = EnginePick::chosenModel($this->key(), EnginePick::choiceOf($run));
+
+        return $driver;
+    }
+
     private function usesMai(): bool
     {
-        return $this->settings->get('azure.model', 'MAI-Transcribe-2') === 'MAI-Transcribe-2';
+        return $this->chosen !== null || $this->settings->get('azure.model', 'MAI-Transcribe-2') === 'MAI-Transcribe-2';
+    }
+
+    /**
+     * The MAI model a final transcript runs: the one a comparison run was started with (Accuracy Lab: MAI-Transcribe-2 or
+     * 2.5), else MAI-Transcribe-2 when Settings uses MAI; null for the standard model.
+     */
+    private function maiModel(FinalJobRequest $request): ?string
+    {
+        return EnginePick::chosenModel($this->key(), EnginePick::choiceOf($request->transcript)) ?? ($this->usesMai() ? 'MAI-Transcribe-2' : null);
     }
 
     public function capabilities(): ProviderCapabilities
@@ -94,6 +123,9 @@ final class AzureMaiDriver implements SttProvider
             ->connectTimeout(10)->timeout(10)
             ->withBody('', 'application/x-www-form-urlencoded')
             ->post("https://{$region}.api.cognitive.microsoft.com/sts/v1.0/issueToken")->throw()->body();
+        if (trim($token) === '') {
+            throw new NoTemporaryKey('Azure returned no speech token.');
+        }
 
         $phrases = KeytermPolicy::forProvider($request->keyterms, $this->capabilities(), true);
         $expires = now()->addSeconds(600);
@@ -117,25 +149,26 @@ final class AzureMaiDriver implements SttProvider
         $phrases = KeytermPolicy::forProvider($request->keyterms, $this->capabilities(), false);
         $segments = [];
         // The model that actually ran: the usage ledger bills MAI per channel file and standard once per file.
-        $model = 'MAI-Transcribe-2';
+        $mai = $this->maiModel($request);
+        $model = $mai ?? 'standard';
 
-        if ($this->usesMai() && $request->hasChannelArtifacts()) {
+        if ($mai !== null && $request->hasChannelArtifacts()) {
             foreach ([1 => [$request->channel1Path, $request->channel1Mime], 2 => [$request->channel2Path, $request->channel2Mime]] as $channel => [$path, $mime]) {
-                $phrasesJson = $this->transcribe((string) $path, (string) $mime, $this->maiDefinition($phrases, LanguageChoice::single($request->language)));
+                $phrasesJson = $this->transcribe((string) $path, (string) $mime, $this->maiDefinition($phrases, LanguageChoice::single($request->language), $mai));
                 $request->paid->side($model);
                 array_push($segments, ...$this->mapPhrases($phrasesJson, $channel, 2));
             }
-        } elseif ($this->usesMai() && ! $request->isStereo()) {
-            $phrasesJson = $this->transcribe($request->primaryPath, $request->primary->mime, $this->maiDefinition($phrases, LanguageChoice::single($request->language)));
+        } elseif ($mai !== null && ! $request->isStereo()) {
+            $phrasesJson = $this->transcribe($request->primaryPath, $request->primary->mime, $this->maiDefinition($phrases, LanguageChoice::single($request->language), $mai));
             $segments = $this->mapPhrases($phrasesJson, 1, 1);
-        } elseif ($this->usesMai() && WavFile::isWav($request->primaryPath)) {
+        } elseif ($mai !== null && WavFile::isWav($request->primaryPath)) {
             // Stereo WAV without channel artifacts: split it locally (pure PHP), then one MAI request per channel.
             $left = $this->uploads->tempPath('azure-left');
             $right = $this->uploads->tempPath('azure-right');
             try {
                 WavFile::open($request->primaryPath)->splitStereo($left, $right);
                 foreach ([1 => $left, 2 => $right] as $channel => $path) {
-                    $phrasesJson = $this->transcribe($path, 'audio/wav', $this->maiDefinition($phrases, LanguageChoice::single($request->language)));
+                    $phrasesJson = $this->transcribe($path, 'audio/wav', $this->maiDefinition($phrases, LanguageChoice::single($request->language), $mai));
                     $request->paid->side($model);
                     array_push($segments, ...$this->mapPhrases($phrasesJson, $channel, 2));
                 }
@@ -143,6 +176,9 @@ final class AzureMaiDriver implements SttProvider
                 @unlink($left);
                 @unlink($right);
             }
+        } elseif (EnginePick::chosenModel($this->key(), EnginePick::choiceOf($request->transcript)) !== null) {
+            // A comparison asked for MAI by name: it never quietly runs the standard model under that name.
+            throw new ProviderJobFailed('MAI-Transcribe needs this stereo recording as WAV or as one file per side.');
         } else {
             // Standard fast-transcription model separates stereo channels itself and accepts Opus.
             $model = 'standard';
@@ -174,12 +210,12 @@ final class AzureMaiDriver implements SttProvider
      * @param  list<string>  $phrases
      * @return array<string, mixed>
      */
-    private function maiDefinition(array $phrases, ?string $language): array
+    private function maiDefinition(array $phrases, ?string $language, string $model): array
     {
         $definition = [
             'enhancedMode' => [
                 'enabled' => true,
-                'model' => 'MAI-Transcribe-2',
+                'model' => $model,
                 'modelOptions' => ['timestamps' => 'word', 'transcribeStyle' => 'verbatim'],
             ],
             'profanityFilterMode' => 'None',
@@ -217,7 +253,14 @@ final class AzureMaiDriver implements SttProvider
             }
         }
 
-        return array_values((array) $response->json('phrases', []));
+        $phrases = $response->json('phrases');
+        $whole = $response->json('combinedPhrases');
+        $text = is_array($whole) ? implode(' ', array_map(fn (mixed $w): string => is_array($w) ? (string) ($w['text'] ?? '') : '', $whole)) : null;
+        if (! EngineAnswer::holdsWords($phrases, $text)) {
+            throw EngineAnswer::broken('Azure');
+        }
+
+        return array_values((array) $phrases);
     }
 
     /**

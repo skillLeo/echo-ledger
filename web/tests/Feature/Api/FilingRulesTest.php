@@ -101,6 +101,35 @@ describe('the rules of a project', function () {
         expect(ClientContact::query()->where('client_id', $this->acme->id)->whereNotNull('phone_digits')->exists())->toBeFalse();
     });
 
+    it('knows a Gulf number in both its forms, and keeps the numbers of two countries apart', function () {
+        $rule = addRule($this, $this->acme, 'contact', '050 123 4567');
+        expect(ClientContact::query()->where('client_id', $this->acme->id)->sole()->phone_digits)->toBe('501234567');
+
+        // The same number with its country's code: this project's own rule, and no second one elsewhere.
+        $this->postJson("/api/clients/{$this->acme->id}/rules", ['kind' => 'contact', 'value' => '+966 50 123 4567'])->assertOk()->assertJsonPath('data.id', $rule['id']);
+        $this->postJson("/api/clients/{$this->beta->id}/rules", ['kind' => 'contact', 'value' => '+966 50 123 4567'])->assertStatus(409)
+            ->assertJsonPath('code', 'rule_exists')->assertJsonPath('client_name', 'Acme');
+        expect(keep($this, ['source_app' => 'phone_call', 'caller' => ['number' => '+966501234567', 'source' => 'phone']]))
+            ->toMatchArray(['client' => $this->acme->id, 'filed_by' => 'contact']);
+
+        // Two countries: two numbers, two rules, and a local call that can be either is filed by neither.
+        $this->deleteJson("/api/clients/{$this->acme->id}/rules/{$rule['id']}")->assertNoContent();
+        addRule($this, $this->acme, 'contact', '+966 50 123 4567');
+        addRule($this, $this->beta, 'contact', '+971 50 123 4567');
+        expect(keep($this, ['source_app' => 'phone_call', 'caller' => ['number' => '0501234567', 'source' => 'phone']]))->toMatchArray(['client' => null, 'filed_by' => null])
+            ->and(keep($this, ['source_app' => 'phone_call', 'caller' => ['number' => '+971501234567', 'source' => 'phone']]))->toMatchArray(['client' => $this->beta->id]);
+    });
+
+    it('drops a contact rule when its contact moves to the same number of another country', function () {
+        addRule($this, $this->acme, 'contact', '+966 50 123 4567');
+        $contact = ClientContact::query()->where('client_id', $this->acme->id)->sole();
+
+        $contact->update(['phone' => '050 123 4567']);
+        expect(FilingRule::query()->count())->toBe(1);
+        $contact->update(['phone' => '+971 50 123 4567']);
+        expect(FilingRule::query()->count())->toBe(0);
+    });
+
     it('refuses a contact rule for a number another project already has as a contact', function () {
         ClientContact::query()->create(['client_id' => $this->beta->id, 'name' => 'Sara', 'phone' => '+44 7700 900123']);
 

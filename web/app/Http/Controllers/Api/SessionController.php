@@ -34,6 +34,7 @@ use App\Services\TranscriptEditor;
 use App\Services\TranscriptImprover;
 use App\Services\TranscriptStore;
 use App\Services\UnsavedCalls;
+use App\Services\Usage\CaptionTime;
 use App\Services\Workspaces\PlanLimits;
 use App\Services\Workspaces\Workspaces;
 use App\Stt\Data\NormalizedTranscript;
@@ -130,13 +131,14 @@ final class SessionController extends Controller
             $this->assertArtifactRoles($data['artifacts']);
         }
 
+        $existing = CaptureSession::withTrashed()->where('device_id', $device->id)->where('client_ref', $data['client_ref'])->first();
         // An upload of a call that was read without saving (an app that recovers after a crash, also long after the call
-        // has ended) is refused, never stored.
+        // has ended) is refused, never stored. Looked at after the recording: deleting one for good takes it away and leaves
+        // the mark in one step.
         if ($unsaved->remembers($device, $data['client_ref'])) {
             throw UnsavedCalls::refusal();
         }
 
-        $existing = CaptureSession::withTrashed()->where('device_id', $device->id)->where('client_ref', $data['client_ref'])->first();
         if ($existing !== null) {
             // An app that lost the answer of an open session (or crashed) and now sends the one-shot create with the
             // same client_ref finishes that session. A tombstone is returned unchanged.
@@ -173,7 +175,7 @@ final class SessionController extends Controller
             return $this->sessionCreatedResponse($session, $stt, 200);
         }
 
-        return $this->sessionCreatedResponse($session, $stt, 201);
+        return $this->sessionCreatedResponse($session, $stt, $session->wasRecentlyCreated ? 201 : 200);
     }
 
     /**
@@ -614,6 +616,10 @@ final class SessionController extends Controller
         ])->save();
         $store->complete($transcript, new NormalizedTranscript(TranscriptNormalizer::plainText($segments), $segments, $data['language'] ?? null,
             ['source' => 'device']));
+        if ($kind === TranscriptKind::Live) {
+            // Its lines show for how long its captions streamed at least; the app reports that time itself.
+            app(CaptionTime::class)->checkLines($session);
+        }
 
         return (new TranscriptResource($transcript->refresh()))->response()->setStatusCode(201);
     }
