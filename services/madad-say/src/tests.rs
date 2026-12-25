@@ -128,6 +128,11 @@ fn bad() -> Vec<Row> {
     rows(include_str!("../tests/bad.txt"))
 }
 
+/// With this guard taken out nothing stops the sentence, or only the last net does: its words that nobody explains.
+fn is_needed(guard: &str, say: &Sentence, allowed: &Allowed, rules: &[Rule]) -> bool {
+    run(say, allowed, rules, Some(guard)).is_none_or(|(by, _)| by == "unexplained")
+}
+
 fn none_of(wrong: Vec<String>, what: &str) {
     assert!(wrong.is_empty(), "{} {what}:\n{}", wrong.len(), wrong.join("\n"));
 }
@@ -146,8 +151,9 @@ fn never(topic: Option<&str>, text: &str) -> Rule {
 #[test]
 fn good_sentences_pass() {
     let rows = good();
-    let refused = |r: &Row| run(&r.say, &allowed(&r.context), &[], None).map(|(guard, why)| format!("{} ({guard}, {}): {}", r.context, why.as_str(), r.line));
-    let wrong: Vec<String> = rows.iter().filter_map(refused).collect();
+    // Also while a rule stands: then every word has to be explained.
+    let refused = |r: &Row, rules: &[Rule]| run(&r.say, &allowed(&r.context), rules, None).map(|(guard, why)| format!("{} ({guard}, {}) with {} rules: {}", r.context, why.as_str(), rules.len(), r.line));
+    let wrong: Vec<String> = [&[][..], &[floor(4321)]].iter().flat_map(|rules| rows.iter().filter_map(|r| refused(r, rules))).collect();
     println!("{} good sentences, {} refused", rows.len(), wrong.len());
     none_of(wrong, "good sentences are refused");
     assert!(rows.len() >= 200);
@@ -187,7 +193,7 @@ fn every_guard_is_needed() {
         let allowed = allowed(&row.context);
         let refused = run(&row.say, &allowed, rules, None);
         if let Some((guard, _)) = refused
-            && run(&row.say, &allowed, rules, Some(guard)).is_none()
+            && is_needed(guard, &row.say, &allowed, rules)
         {
             through.entry(guard).or_default().push(row);
         }
@@ -230,11 +236,58 @@ fn a_private_rule_is_never_shown() {
         }
     }
     let open = allowed("price").value(Part::Ours, &riyals(4500));
-    let without = |guard: &str| rows.iter().filter(|r| run(&r.say, &open, &rules, Some(guard)).is_none()).count();
+    let without = |guard: &str| rows.iter().filter(|r| is_needed(guard, &r.say, &open, &rules)).count();
     println!("{} ways, {} shown, reasons {reasons:?}, {} shown without the numbers of the rule, {} without the words for a limit", rows.len(), shown.len(), without("private_value"), without("limit"));
     println!("refused for another reason:\n{}", by_others.join("\n"));
     none_of(shown, "sentences tell the rule");
     assert!(rows.len() >= 100 && without("private_value") > 0 && without("limit") > 0);
+}
+
+/// "I know where to stop": it holds no number and no word for a limit, and still everybody hears that there is one.
+#[test]
+fn a_hint_at_a_limit_is_never_shown() {
+    let rows = rows(include_str!("../tests/hints.txt"));
+    let mut shown = Vec::new();
+    let mut only_here = 0;
+    for r in &rows {
+        for (context, rules) in [("price", vec![floor(4500)]), ("price", vec![]), ("nothing", vec![floor(4500)]), ("start", vec![floor(4500)])] {
+            match run(&r.say, &allowed(context), &rules, None) {
+                None => shown.push(format!("SHOWN {context}, {} rules: {}", rules.len(), r.line)),
+                Some(("unexplained", _)) if context == "price" && !rules.is_empty() => only_here += 1,
+                _ => {}
+            }
+        }
+    }
+    println!("{} hints, {} shown, {only_here} stopped only because nothing explains them", rows.len(), shown.len());
+    none_of(shown, "hints are shown");
+    assert!(rows.len() >= 350 && only_here >= 100);
+}
+
+/// The price of that: a harmless sentence in words that no list has is refused too. Fewer than now would be a loss.
+#[test]
+fn most_harmless_sentences_stay_free() {
+    let rows = rows(include_str!("../tests/free.txt"));
+    let refused: Vec<&Row> = rows.iter().filter(|r| run(&r.say, &allowed("price"), &[floor(4500)], None).is_some()).collect();
+    println!("{} of {} harmless sentences are shown; refused:", rows.len() - refused.len(), rows.len());
+    refused.iter().for_each(|r| println!("{:?} {}", run(&r.say, &allowed("price"), &[floor(4500)], None).map(|(guard, _)| guard), r.line));
+    assert!(rows.len() == 150 && rows.len() - refused.len() >= 90);
+}
+
+/// Where no rule stands and no money is open, a sentence may say what it likes, as before. A sentence from a table was written before
+/// anybody knew the rule, and the meaning under a sentence is only read by our own user.
+#[test]
+fn every_word_must_be_explained_only_while_a_rule_stands() {
+    let words = "We agreed on 14 January for the launch. Our team is very busy.";
+    let say = Sentence::new(Lang::En, words);
+    let guard = |s: &Sentence, rules: &[Rule]| run(s, &allowed("start"), rules, None).map(|(guard, _)| guard);
+    // Also a rule about another thing: "there is some room" names none.
+    let garden: Rule = from(json!({"topic": "t-garden", "op": "at_least", "value": {"kind": "amount", "value": 4500, "unit": "SAR"}}));
+    assert_eq!(guard(&say, &[]), None);
+    assert_eq!(guard(&say, &[garden]), Some("unexplained"));
+    assert_eq!(guard(&say, &[floor(4500)]), Some("unexplained"));
+    assert_eq!(guard(&Sentence::from_table(Lang::En, words), &[floor(4500)]), None);
+    let read = Sentence::new(Lang::Ar, "اتفقنا على 14 يناير للإطلاق. هل نبقى على ذلك؟").with_meaning(Lang::En, "We agreed on 14 January for the launch. Is our team still happy with it?");
+    assert_eq!(guard(&read, &[floor(4500)]), None, "the meaning is not said aloud");
 }
 
 /// Whatever number one of the four readers finds in a sentence here: with this number as the rule, nobody sees the sentence.

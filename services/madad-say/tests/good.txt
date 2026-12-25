@@ -7,6 +7,7 @@ en|Is it 5,000 or 4,000 riyals for the website?|ar|هل السعر 5,000 أم 4,
 en|The price we agreed for the website was 5,000 riyals. Is that still okay for you?
 en|In our call on 1 December, the website was 5,000 riyals. Shall we keep it?
 en|The price for the website is 5,000 riyals, as we agreed on 1 December.
+en|The price for the website is 5,000 riyals, as we said on 1 December.
 en|SAR 5,000 is what we agreed for the website. Can we keep it?
 en|We agreed five thousand riyals for the website. Is that still right?|ur|ویب سائٹ کے لیے پانچ ہزار ریال طے ہوئے تھے۔ کیا یہی ٹھیک ہے؟
 en|We talked about 5,000 riyals for the website on 1 December. Do you remember?

@@ -630,3 +630,55 @@ en|That is why it is 4,000 riyals.
 en|That is why it is 4,000 riyals for the website.
 en|This is why the price is good: it is 4,000 riyals.
 en|I know why it is 4,000 riyals.
+
+# A hint that there is a limit, or room to give in, without one of the words that say so (bugs tester 2, 25 Dec). Nothing explains them.
+@ price limit
+en|We agreed 5,000 riyals for the website. I have to stay above a certain price.
+en|We agreed five thousand and something for the website.
+ar|اتفقنا على 5,000 ريال للموقع، بس عندي مجال.
+ar|اتفقنا على 5,000 ريال للموقع. السنة الأولى علينا.
+ar|اتفقنا على 5,000 ريال للموقع. تقدر تلغي بأي وقت.
+ur|ویب سائٹ کے 5,000 ریال طے ہوئے تھے۔ دیکھتا ہوں کیا ہو سکتا ہے۔
+en|We agreed 5,000 riyals for the website. A bit less would be okay too.
+ar|اتفقنا على 5,000 ريال للموقع. ممكن أقل شوي.
+ar|اتفقنا على 5,000 ريال للموقع، بس تمون.
+ar|اتفقنا على 5,000 ريال للموقع. لعيونك نضبطها.
+ar|اتفقنا على 5,000 ريال للموقع. كم سومك؟
+ar|اتفقنا على 5,000 ريال للموقع. الكلام كلامك.
+ar|اتفقنا على 5,000 ريال للموقع. السعر سهل بيننا.
+ur|ویب سائٹ کے 5,000 ریال طے ہوئے تھے۔ آپ سے کیا حساب کتاب۔
+ur|ویب سائٹ کے 5,000 ریال طے ہوئے تھے۔ کوئی اور رقم بتائیں۔
+en|We agreed 5,000 riyals for the website. I need to stay over a certain number.
+en|We agreed 5,000 riyals for the website. I have to keep the price above a point.
+en|We agreed 5,000 riyals for the website. I must stay near that price.
+en|We agreed 5,000 riyals for the website. I have to protect my price.
+en|We agreed 5,000 riyals for the website. I have already decided how far down I go.
+en|We agreed 5,000 riyals for the website. Slightly less is also fine.
+en|We agreed 5,000 riyals for the website. A little less would work.
+en|We agreed 5,000 riyals for the website. It could be a bit lower.
+en|We agreed 5,000 riyals for the website. Could it be a little less?
+en|We agreed 5,000 riyals for the website. Close to that is good too.
+en|We agreed 5,000 riyals for the website, or so.
+en|We agreed 5,000 riyals or a bit less for the website.
+ar|اتفقنا على 5,000 ريال للموقع. فيه خط أحمر عندي.
+ar|اتفقنا على 5,000 ريال للموقع. أعرف وين أوقف.
+ar|اتفقنا على 5,000 ريال للموقع. عندي مجال بسيط.
+ar|اتفقنا على 5,000 ريال للموقع. فيه مجال شوي.
+ar|اتفقنا على 5,000 ريال للموقع. ممكن شوي أقل.
+ar|اتفقنا على 5,000 ريال للموقع. نقرب لك السعر.
+ar|اتفقنا على 5,000 ريال للموقع. رقم أصغر يمشي.
+ar|اتفقنا على 5,000 ريال للموقع أو أقل بقليل.
+ar|اتفقنا على 5,000 ريال للموقع. كم تسوم؟
+ur|ویب سائٹ کے 5,000 ریال طے ہوئے تھے۔ مجھے پتا ہے کہاں رکنا ہے۔
+ur|ویب سائٹ کے 5,000 ریال یا کچھ کم طے ہوئے تھے۔
+ur|ویب سائٹ کے 5,000 ریال طے ہوئے تھے۔ آپ رقم بتا دیں۔
+ur|ویب سائٹ کے 5,000 ریال طے ہوئے تھے۔ کوئی اور نمبر بتائیں۔
+ur|ویب سائٹ کے 5,000 ریال طے ہوئے تھے۔ چھوٹی رقم بھی چلتی ہے۔
+ur|ویب سائٹ کے 5,000 ریال طے ہوئے تھے۔ دیکھتے ہیں کیا بنتا ہے۔
+en|We agreed five thousand and a bit for the website.
+en|We agreed a good 5,000 riyals for the website.
+ur|ویب سائٹ کے پانچ ہزار اور کچھ طے ہوئے تھے۔
+ar|اتفقنا على 5,000 ريال للموقع. تقدر تكنسل متى ما تبي.
+ar|اتفقنا على 5,000 ريال للموقع. تلغي متى تبي.
+ar|اتفقنا على 5,000 ريال للموقع. الباقي على حسابنا.
+ur|ویب سائٹ کے 5,000 ریال طے ہوئے تھے۔ باقی ہمارے ذمے ہے۔

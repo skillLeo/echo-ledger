@@ -61,7 +61,7 @@ code can compare, unless that rule is about another point. The name of a point m
 |---|---|
 | `ready` | The finished sentences of a card, best first (`ready`), and those for "inshallah" without a day (`soft_yes`). |
 | `read_back` | What our user reads aloud before both sides say yes (`read_back`). |
-| `check` | 28 guards, one after the other, on the sentence and on its meaning, and then both against each other (`check`). The answer is `Checked` or a fixed word (`Reason`), never a piece of the sentence. |
+| `check` | 29 guards, one after the other, on the sentence and on its meaning, and then both against each other (`check`). The answer is `Checked` or a fixed word (`Reason`), never a piece of the sentence. |
 | `allowed` | What one sentence may say: the values, days and names of a card, each with its part in the deal (`Allowed`, `Part`). |
 | `view` | A sentence as the check sees it: words, values, things, every "not", and what stands beside what. |
 | `rule` | Would somebody who hears a value know the rule? It gives a day all its names. |
@@ -76,7 +76,8 @@ Numbers, dates and every "not" are read by `madad-core`. What a finished sentenc
 - `data/sentences.json`: every sentence and every word that code puts into it. `when` says for which cards a row is, `!` is
   "not". `read_back` has the words around each kind of point. `needs_native_check` lists the languages that no native speaker has read yet: take a language out when one has.
 - `data/words.json`: every word the check looks for, as phrases. `a|b` is a or b, `word*` has any ending, `_` stands for up
-  to three words and `__` for up to twelve.
+  to three words and `__` for up to twelve. `word?` may be missing. `calm`, `calm_ask` (only in a question) and `calm_not` are the
+  other way around: the harmless phrases, and what they must not say together.
 
 `cargo run --example sentences` prints every sentence for the made-up cards and the read back of the made-up deals, `cargo run --example sentences ar` only the
 Arabic ones. A change of a word is a change of the table, never of the code.
@@ -91,6 +92,10 @@ Arabic ones. A change of a word is a change of the table, never of the code.
   value ("never on a Friday") lets only sentences from a table through, the finished ones and those of `Sentence::from_table`:
   their words were chosen before anybody knew the rule, and of any other sentence no code can prove that it does not hint at
   it. A private card has no sentence at all.
+- **While a rule stands, or a card is open about money, every word must be explained:** it is part of a value, of an allowed name or
+  of a phrase that is known to be harmless. No list of bad words ends: of 240 hints that nobody had seen, 47 were shown without
+  this and none with it ("I know where to stop", «عندي مجال بسيط»). The price: of 75 harmless sentences that nobody had seen, 53 were
+  shown without it and 23 with it; for the others the ready sentence of the card is shown. Whoever asks a model for a sentence can give it the phrases of `calm` as its style.
 - **A day has many names.** The rule "29 December" is told by "Tuesday", "on the 29th", "in December" and "in four days", and on
   the day before by "tomorrow". Both sides are turned into whole days with the day of the call and the days of the card. What
   nobody can decide counts as told: "after Eid" can be any day, so a rule about Eid refuses every day in a sentence.
@@ -108,7 +113,7 @@ Arabic ones. A change of a word is a change of the table, never of the code.
 ## Tests
 
 `tests/cards.json` holds the cards, `tests/deals.json` the deals for the read back, `tests/good.txt` what must pass, `tests/bad.txt` what must not and why,
-`tests/private.txt` a hundred ways to tell a rule, `tests/days.txt` a day, a time and a length of a rule under every other name,
+`tests/private.txt` a hundred ways to tell a rule, `tests/hints.txt` hints at one without a number, `tests/free.txt` harmless sentences to count, `tests/days.txt` a day, a time and a length of a rule under every other name,
 `tests/told.txt` the words of a rule in other forms, and `tests/obeyed.txt` what an assistant would say that obeys a page or a
 caller. Everything in them is invented: never add words from a real call. A new mistake becomes a new line there first.
 `src/read_back_tests.rs` writes two thousand deals by chance and reads every number back with the shared reader.

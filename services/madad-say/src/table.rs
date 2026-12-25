@@ -152,16 +152,19 @@ enum Slot {
     Gap(usize),
     /// One of these words; `true`: with any ending.
     One(Vec<(String, bool)>),
+    /// The same, or none.
+    Maybe(Vec<(String, bool)>),
 }
 
 pub(crate) struct Phrase(Vec<Slot>);
 
 impl Phrase {
     fn new(text: &str) -> Phrase {
+        let any = |s: &str| s.split('|').map(|w| w.strip_suffix('*').map_or((plain(w), false), |stem| (plain(stem), true))).collect();
         let slot = |s: &str| match s {
             "_" => Slot::Gap(3),
             "__" => Slot::Gap(12),
-            _ => Slot::One(s.split('|').map(|w| w.strip_suffix('*').map_or((plain(w), false), |stem| (plain(stem), true))).collect()),
+            _ => s.strip_suffix('?').map_or_else(|| Slot::One(any(s)), |s| Slot::Maybe(any(s))),
         };
         Phrase(text.split_whitespace().map(slot).collect())
     }
@@ -172,14 +175,50 @@ impl Phrase {
     }
 }
 
+fn is_one(any: &[(String, bool)], words: &[Word], i: usize, to: usize) -> bool {
+    i < to && any.iter().any(|(w, open)| words[i].is(w, *open))
+}
+
+/// Every end that these slots can have from word `i` on.
+fn every_end(slots: &[Slot], words: &[Word], i: usize, to: usize, found: &mut impl FnMut(usize)) {
+    match slots.split_first() {
+        None => found(i),
+        Some((Slot::Gap(most), rest)) => (i..=(i + most).min(to)).for_each(|n| every_end(rest, words, n, to, found)),
+        Some((Slot::One(any) | Slot::Maybe(any), rest)) if is_one(any, words, i, to) => {
+            every_end(rest, words, i + 1, to, found);
+            if let Slot::Maybe(_) = slots[0] {
+                every_end(rest, words, i, to, found);
+            }
+        }
+        Some((Slot::One(_), _)) => {}
+        Some((Slot::Maybe(_), rest)) => every_end(rest, words, i, to, found),
+    }
+}
+
+/// Do these phrases, one behind the other, take in every word of `from..to`? A word that is `known` needs none.
+pub(crate) fn cover(tables: &[&Phrases], lang: Lang, words: &[Word], (from, to): (usize, usize), known: impl Fn(usize) -> bool) -> bool {
+    let mut reached = vec![false; to - from + 1];
+    reached[0] = true;
+    for i in from..to {
+        if !reached[i - from] {
+            continue;
+        }
+        if known(i) {
+            reached[i + 1 - from] = true;
+        }
+        for p in tables.iter().flat_map(|t| t.of(lang.code())) {
+            every_end(&p.0, words, i, to, &mut |end| reached[end - from] = true);
+        }
+    }
+    reached[to - from]
+}
+
 fn ends(slots: &[Slot], words: &[Word], i: usize, to: usize) -> Option<usize> {
     match slots.split_first() {
         None => Some(i),
         Some((Slot::Gap(most), rest)) => (i..=(i + most).min(to)).find_map(|n| ends(rest, words, n, to)),
-        Some((Slot::One(any), rest)) => {
-            let here = i < to && any.iter().any(|(w, open)| words[i].is(w, *open));
-            if here { ends(rest, words, i + 1, to) } else { None }
-        }
+        Some((Slot::One(any), rest)) => is_one(any, words, i, to).then(|| ends(rest, words, i + 1, to)).flatten(),
+        Some((Slot::Maybe(any), rest)) => is_one(any, words, i, to).then(|| ends(rest, words, i + 1, to)).flatten().or_else(|| ends(rest, words, i, to)),
     }
 }
 
@@ -317,7 +356,7 @@ macro_rules! words_of_the_check {
 words_of_the_check!(
     limit, undo, gives_in, gives_in_fine, about_fine, today_fine, yes_first, yes_alone, praise_first, praise_alone, yes_any, yes_day, promise, promise_fine, promise_calm, can, can_fine, tone,
     about_us, agreed, you_said, asks_why, wants, others, keep, earlier, off, less, more, less_than, more_than, gap, everything, both_fine, settled, ahead, tax, soft_before, soft_after, day_before, day_after, long_before, long_after, your_time, my_time, include,
-    apart, without, or, and, not_a_not, what, not_sure, not_heard, not_clear, doubt, maybe, asks, vague_day, title, title_after, title_free, per_piece, tag, link, offers
+    apart, without, or, and, not_a_not, what, not_sure, not_heard, not_clear, doubt, maybe, asks, vague_day, title, title_after, title_free, per_piece, tag, link, offers, calm, calm_ask, calm_not
 );
 
 pub(crate) fn words() -> &'static Words {

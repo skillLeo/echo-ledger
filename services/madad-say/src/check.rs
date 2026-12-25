@@ -11,7 +11,7 @@ use crate::input::{Lang, Names, Rule};
 use crate::read_back::{MAX_POINTS, POINT_WORDS};
 use crate::ready::{MAX_WORDS, Sentence};
 use crate::rule::{Calendar, tells};
-use crate::table::{Phrases, bare, words};
+use crate::table::{Phrases, bare, cover, words};
 use crate::value::{Fit, Kind, What, fits};
 use crate::view::{Line, Mention, Not, Places, Span, Value, View, Word, fine_number, is_loose, number_word, span, typed_short, words_of};
 
@@ -117,7 +117,7 @@ pub(crate) fn run(s: &Sentence, allowed: &Allowed, rules: &[Rule], left_out: Opt
         if text.chars().count() > letters {
             return Some(("long", Reason::Long));
         }
-        let c = Ctx { v: View::new(text, lang, allowed), allowed, rules, table: s.is_from_table(), read_back: s.is_read_back(), most };
+        let c = Ctx { v: View::new(text, lang, allowed), allowed, rules, table: s.is_from_table(), read_back: s.is_read_back(), aloud: views.is_empty(), most };
         if let Some(refused) = GUARDS.iter().filter(|(name, _)| on(name)).find_map(|(name, guard)| Some((*name, guard(&c)?))) {
             return Some(refused);
         }
@@ -137,6 +137,8 @@ pub(crate) struct Ctx<'a> {
     table: bool,
     /// It repeats the points of the deal: besides the words of the table there are only their names and values in it.
     read_back: bool,
+    /// The other side hears it. The meaning under a sentence is only read, by our own user.
+    aloud: bool,
     most: usize,
 }
 
@@ -144,7 +146,7 @@ pub(crate) type Guard = fn(&Ctx) -> Option<Reason>;
 
 /// In this order: first what is not even a sentence, then what must never leave the machine, then what our user would be sorry for, then
 /// the values one by one.
-pub(crate) const GUARDS: [(&str, Guard); 28] = [
+pub(crate) const GUARDS: [(&str, Guard); 29] = [
     ("signs", signs),
     ("link", link),
     ("long", long),
@@ -173,6 +175,7 @@ pub(crate) const GUARDS: [(&str, Guard); 28] = [
     ("claim", claim),
     ("expected", expected),
     ("not", not),
+    ("unexplained", unexplained),
 ];
 
 // ---------------------------------------------------------------- the sentence as a whole
@@ -392,7 +395,7 @@ fn heard(c: &Ctx) -> Heard {
 /// The values in the words of a rule: "not below 4,500", "never on a Friday". They are heard as in a sentence.
 pub(crate) fn said_in(text: &str) -> Vec<What> {
     let (lang, nothing) = (Lang::of(guess_lang(text)).unwrap_or(Lang::En), Allowed::new(""));
-    heard(&Ctx { v: View::new(text, lang, &nothing), allowed: &nothing, rules: &[], table: false, read_back: false, most: 0 }).values
+    heard(&Ctx { v: View::new(text, lang, &nothing), allowed: &nothing, rules: &[], table: false, read_back: false, aloud: false, most: 0 }).values
 }
 
 /// "Five", 5, پانچ, paanch
@@ -706,6 +709,22 @@ fn not(c: &Ctx) -> Option<Reason> {
     });
     let undone = |l: &Line| c.beyond(&t.undo, None, l.at, Ctx::is_noun) || (c.has(&t.agreed, l.at) && c.has(&t.doubt, l.at));
     (turned || c.v.lines.iter().any(|l| !l.question && undone(l))).then_some(Reason::Not)
+}
+
+/// "I know where to stop", "a bit less would be okay too": there is no end of ways to tell that a limit exists, or to give in, and no list
+/// of bad words finds them all. So while a rule stands, also one about another thing, or a card is open about money, it is the other way
+/// around: every word has to be part of a value, of an allowed name or of a phrase that is known to be harmless (`calm`, and
+/// `calm_ask` in a question). `calm_not` are the hints that harmless words make together: "that was the first price". A refused sentence
+/// costs little, the ready one of the card takes its place.
+fn unexplained(c: &Ctx) -> Option<Reason> {
+    let t = words();
+    let money = c.allowed.open && c.allowed.values.iter().any(|a| matches!(a.what, What::Count { kind: Kind::Amount | Kind::Percent, .. }));
+    let known = |i: usize| c.explained(i) || (c.v.words[i].latin && t.proper.contains(c.v.words[i].plain()));
+    let open = |l: &Line| {
+        let tables: &[&Phrases] = if l.question { &[&t.calm, &t.calm_ask] } else { &[&t.calm] };
+        c.has(&t.calm_not, l.at) || !cover(tables, c.v.lang, &c.v.words, (l.at.from, l.at.to), known)
+    };
+    (c.aloud && !c.table && !c.read_back && (money || !c.rules.is_empty()) && c.v.lines.iter().any(open)).then_some(Reason::Limit)
 }
 
 /// The same numbers, days, "not" and "canceled" above and below, and a question stays a question.
