@@ -2,6 +2,8 @@
 # the speed test of a crate that has one (tests/speed.rs, a release build). A new crate needs nothing here: every folder
 # with that name and a Cargo.toml is found and gets its own job. No secrets, and no real engine is called.
 # Push your branch instead of running cargo test and clippy on a shared Mac: the answer is here in a few minutes.
+# Once a night, and never on a push: the ten thousand random runs of "listen again". GitHub starts a schedule only for the
+# default branch; on another one by hand: gh workflow run madad-crates.yml --ref <branch> -f night=true
 name: Madad crates
 
 on:
@@ -11,15 +13,26 @@ on:
     paths:
       - 'services/madad-*/**'
       - '.github/workflows/madad-crates.yml'
+  schedule:
+    - cron: '17 21 * * *'
   workflow_dispatch:
+    inputs:
+      night:
+        description: Only the long random runs of the night
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: madad-crates-${{ github.ref }}
+  # The night's run has a place of its own: it never takes that of a merge that waits.
+  group: madad-crates-${{ github.ref }}-${{ github.event_name == 'schedule' || inputs.night || false }}
   # A newer push to a branch cancels its older run, but never on a main branch: each merge gets its own result.
   cancel-in-progress: ${{ github.ref != 'refs/heads/v1.1' && github.ref != 'refs/heads/main' && github.ref != 'refs/heads/madad/main' }}
+
+env:
+  NIGHT: ${{ github.event_name == 'schedule' || inputs.night || false }}
 
 jobs:
   find:
@@ -47,7 +60,9 @@ jobs:
           crates=$(find services -mindepth 2 -maxdepth 2 -path 'services/madad-*/Cargo.toml' -printf '%h\n' | sort | jq -Rnc '[inputs]')
           echo "$crates"
           test "$crates" != '[]'
-          if [ "$ALWAYS" != true ] && base=$(git merge-base HEAD origin/madad/main) &&
+          if [ "$NIGHT" = true ]; then
+            crates='["services/madad-engines"]'
+          elif [ "$ALWAYS" != true ] && base=$(git merge-base HEAD origin/madad/main) &&
             git diff --quiet "$base" HEAD -- 'services/madad-*' .github/workflows/madad-crates.yml; then
             echo "No crate changed since the branch left madad/main at $base."
             crates='[]'
@@ -85,12 +100,23 @@ jobs:
 
       # Every test file runs even when one fails (cargo stops at the first by default).
       - name: Tests
+        if: ${{ env.NIGHT != 'true' }}
         run: cargo test --locked --no-fail-fast
 
       - name: Clippy
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && env.NIGHT != 'true' }}
         run: cargo clippy --locked --all-targets -- -D warnings
 
       - name: Speed
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && env.NIGHT != 'true' }}
         run: if [ -f tests/speed.rs ]; then cargo test --locked --release --test speed -- --ignored --nocapture; fi
+
+      # The run's number is there for the test as a seed, so a night can be repeated. A renamed test is red, not "0 passed".
+      - name: Ten thousand random runs
+        if: ${{ env.NIGHT == 'true' }}
+        env:
+          MADAD_SEED: ${{ github.run_number }}
+        run: |
+          set -o pipefail
+          cargo test --locked --test again -- --ignored ten_thousand | tee "$RUNNER_TEMP/night.txt"
+          grep -q ' 1 passed' "$RUNNER_TEMP/night.txt"
