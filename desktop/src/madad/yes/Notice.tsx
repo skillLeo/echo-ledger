@@ -1,6 +1,6 @@
 // The sentence for the others: in their language, what it means under it, and one press to copy it. The person sends it;
 // nothing is sent from here.
-import { useEffect, useId, useState } from "react";
+import { useEffect, useState } from "react";
 import { NOTICE_LANGUAGE_NAMES, NOTICE_LANGUAGES, noticeLanguage, type NoticeLanguage } from "../../v2/madad/noticeText";
 import { langProps } from "../bidi";
 import { menuProps } from "../frame/menuText";
@@ -16,7 +16,6 @@ export interface NoticeProps {
 }
 
 export function Notice({ lang, kind, theirLanguage }: NoticeProps) {
-  const title = useId();
   const [their, setTheir] = useState<NoticeLanguage>(() => noticeLanguage(theirLanguage));
   const [copied, setCopied] = useState<"ok" | "failed" | null>(null);
   const choose = (next: NoticeLanguage) => { setTheir(next); setCopied(null); };
@@ -32,8 +31,9 @@ export function Notice({ lang, kind, theirLanguage }: NoticeProps) {
     }
   };
   return (
-    <div className="mdy-notice" role="group" aria-labelledby={title}>
-      <h4 id={title}>{word("yes.send", lang)}</h4>
+    <div className="mdy-notice" role="group" aria-label={word("yes.send", lang)}>
+      {/* The answer to Copy takes the place of these words, so nothing under them moves. */}
+      <p className="mdy-quiet" role="status">{word(copied === null ? "yes.send" : copied === "ok" ? "yes.copied" : "yes.copyFailed", lang)}</p>
       <p className="mdy-say" {...langProps(their)}>{text}</p>
       {their !== lang && <p className="mdy-meaning" {...langProps(lang)}>{noticeFor(kind, lang)}</p>}
       <div className="mdy-acts">
@@ -41,7 +41,6 @@ export function Notice({ lang, kind, theirLanguage }: NoticeProps) {
           {NOTICE_LANGUAGES.map((l) => <button key={l} type="button" {...menuProps(l)} aria-pressed={l === their} onClick={() => choose(l)}>{NOTICE_LANGUAGE_NAMES[l]}</button>)}
         </div>
         <Act look="tint" onPress={() => void copy()}>{word("yes.copy", lang)}</Act>
-        <span className="mdy-quiet" role="status">{copied && word(copied === "ok" ? "yes.copied" : "yes.copyFailed", lang)}</span>
       </div>
     </div>
   );

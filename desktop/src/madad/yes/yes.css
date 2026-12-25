@@ -14,23 +14,22 @@
 
 /* What is sent: it looks like the message it will be. */
 .mdy-notice, .mdy-ask, .mdy-question { display: flex; flex-direction: column; gap: var(--el-space-8); min-inline-size: 0; }
-.mdy-notice { flex: 3 1 calc(var(--el-space-64) * 4); padding: var(--el-space-12); border-radius: var(--el-radius-md); background: var(--el-role-bg-canvas); }
-.mdy-notice > h4 { color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-secondary-size); line-height: var(--el-desktop-text-secondary-line); }
+.mdy-parts > * { flex: 1 1 calc(var(--el-space-64) * 4); }
+.mdy-notice { padding: var(--el-space-12); border-radius: var(--el-radius-md); background: var(--el-role-bg-canvas); }
+.mdy-notice > .mdy-quiet { font-weight: 600; }
 .mdy-say { font-weight: 600; overflow-wrap: anywhere; user-select: text; }
 /* Their own direction, but on the side where the window's reading starts. */
 [dir="ltr"] :is(.mdy-say, .mdy-meaning) { text-align: left; }
 [dir="rtl"] :is(.mdy-say, .mdy-meaning) { text-align: right; }
 :is(.mdy-say, .mdy-meaning)[data-face="ur"] { line-height: var(--el-call-caption-urdu-line); }
 .mdy-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-8); }
-.mdy-notice > .mdy-acts { margin-block-start: auto; }
 .mdy-languages { display: flex; flex: none; border: var(--mdf-line); border-radius: var(--el-radius-lg); background: var(--el-role-bg-surface); }
 .mdy-languages > button { min-block-size: calc(var(--mdf-press) - var(--el-space-2)); padding-inline: var(--el-space-8); border-radius: var(--el-radius-lg); color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-secondary-size); }
 .mdy-languages > button:hover { background: var(--el-role-state-hover); }
 .mdy-languages > button[aria-pressed="true"] { background: var(--el-role-bg-subtle); color: var(--el-role-text-primary); font-weight: 600; }
 
-.mdy-ask { flex: 2 1 calc(var(--el-space-64) * 3); gap: var(--el-space-12); padding-block: var(--el-space-12); }
+.mdy-ask { gap: var(--el-space-12); padding-block-start: var(--el-space-12); }
 .mdy-question > .mdf-holder > .mdp-act { inline-size: 100%; }
-.mdy-others { margin-block-start: auto; }
 .mdy-others > .mdf-holder { flex: 1 1 auto; }
 .mdy-others .mdp-act { inline-size: 100%; }
 
@@ -43,3 +42,6 @@
 .mdy-about .mdy-end { padding-block-start: var(--el-space-12); border-block-start: var(--mdf-line); }
 .mdy-danger .mdp-act { border-color: color-mix(in srgb, var(--el-role-danger-default) 50%, transparent); color: var(--el-role-danger-default); }
 .mdf:is([data-stacked], [data-side]) .mdy-sign > span { display: none; }
+/* There the sign stands in the middle of a narrow bar: what it opens hangs from the bar and takes its width. */
+.mdf:is([data-stacked], [data-side]) .mdf-sign-place:has(> .mdy-sign) { position: static; }
+.mdf:is([data-stacked], [data-side]) .mdy-about { inset-inline: var(--el-space-8); inline-size: auto; max-inline-size: none; }

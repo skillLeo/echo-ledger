@@ -34,7 +34,7 @@ export function TheirYes({ lang, kind, pressed, theirLanguage, onNo }: TheirYesP
         <PopUp id={about} label={w("yes.sign")} from={place} onClose={close} className="mdf-about mdy-about">
           {asks ? (
             <>
-              <h3>{w(`yes.stop.${kind}`)}</h3>
+              <strong>{w(`yes.stop.${kind}`)}</strong>
               <p className="mdy-quiet">{w(`yes.stop.${kind}.more`)}</p>
               <div className="mdy-acts" ref={goOn}>
                 <Act look="outlined" onPress={() => { place.current?.querySelector("button")?.focus(); close(); }}>{w("yes.stop.keep")}</Act>
@@ -44,7 +44,7 @@ export function TheirYes({ lang, kind, pressed, theirLanguage, onNo }: TheirYesP
           ) : (
             <>
               <p>{w("yes.pressed", { time: pressedAt(pressed, lang) })}</p>
-              <h3>{w("yes.joined")}</h3>
+              <strong>{w("yes.joined")}</strong>
               <Notice lang={lang} kind={kind} theirLanguage={theirLanguage} />
               <div className="mdy-acts mdy-end"><Act look="outlined" onPress={() => setAsks(true)}>{w("yes.no")}</Act></div>
             </>
