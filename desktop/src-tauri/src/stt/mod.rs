@@ -785,6 +785,13 @@ impl LiveCaptions {
         Ok(senders)
     }
 
+    /// The timelines of run `generation` of the one stream, one per channel; none once another one runs.
+    pub fn timelines(&self, generation: u64) -> Vec<(Channel, Arc<handover::Timeline>)> {
+        let live = self.live.lock().unwrap_or_else(|p| p.into_inner());
+        let run = live.as_ref().filter(|live| live.generation == generation).and_then(|live| live.runs.first());
+        run.map(|run| run.sockets.iter().map(|socket| (socket.channel, socket.timeline.clone())).collect()).unwrap_or_default()
+    }
+
     /// Asks every session to terminate (they flush their final turn first).
     pub fn stop(&self) {
         let _ = self.stop_run();
