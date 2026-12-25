@@ -1,9 +1,9 @@
 /* The caption box (CaptionBox.tsx): where the lines stand. How a line looks is captions.css. Every size is a token. */
-.mdb { container: mdb / size; position: relative; display: flex; flex: 1; min-inline-size: 0; min-block-size: 0; background: var(--mdb-ground); --mdb-ground: var(--el-role-bg-panel); }
+.mdb { container: mdb / size; position: relative; display: flex; flex: 1; min-inline-size: 0; min-block-size: 0; background: var(--mdb-ground); --mdb-ground: var(--el-role-bg-call-raised); }
 
 /* Two sides. Yours is where reading starts, and neither gets too narrow to read. */
 .mdb-side { display: flex; flex: 1; flex-direction: column; min-inline-size: 0; background: var(--mdb-ground); }
-.mdb-side--me { --mdb-ground: var(--el-role-bg-canvas); flex: 0 0 clamp(var(--el-call-box-side-min), calc(var(--mdb-split, var(--el-call-window-split)) * 100%), calc(100% - var(--el-call-box-side-min))); }
+.mdb-side--me { --mdb-ground: var(--el-role-bg-call); flex: 0 0 clamp(var(--el-call-box-side-min), calc(var(--mdb-split, var(--el-call-window-split)) * 100%), calc(100% - var(--el-call-box-side-min))); }
 /* The line between them takes no room: what stands on it lies over both. */
 .mdb-edge { position: relative; z-index: 2; inline-size: 0; }
 .mdb-edge:empty { box-shadow: 0 0 0 0.5px var(--el-role-border-default); }

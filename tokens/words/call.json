@@ -691,7 +691,7 @@
     },
     "card.madeClear": {
       "en": "Made clear for {name}",
-      "ar": "وضّحناها ل{name}",
+      "ar": "وضّحناها مع {name}",
       "ur": "{name} کے لیے واضح کر دیا"
     },
     "card.changedInCall": {

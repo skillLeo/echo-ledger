@@ -17,6 +17,8 @@ export interface CaptionBoxProps {
   layout: "split" | "column" | "focus";
   /** The window's language. */
   uiLang: WindowLang;
+  /** Our user's name, for the letter in the round picture. The messages of a call do not carry it. */
+  myName?: string;
   /** The size of the newest line in px, 22 to 44. Nothing until the user picks one: 30, and 26 for Urdu. */
   letters?: number | null;
   /** `local`: ٠-٩ in Arabic rows, ۰-۹ in Urdu ones. */
@@ -86,18 +88,19 @@ function BigLine({ id, isShown, view, stay, tell, hasWords }: { id: string; isSh
     if (isShown && painted) stay.drawn(id, el.current, true);
     return () => stay.drawn(id, null);
   }, [stay, id, isShown, painted]);
-  const { name, letter } = nameOf(line?.record, view.call, view.uiLang);
-  const who = useMemo(() => <div className="mdb-who"><Face letter={letter} />{name && <bdi>{name}</bdi>}</div>, [name, letter]);
+  const { name, letter } = nameOf(line?.record, view.call, view.uiLang, view.myName);
+  const dir = painted && langProps(painted.big.lang).dir;
+  const who = useMemo(() => <div className="mdb-who" dir={dir}><Face letter={letter} />{name && <bdi>{name}</bdi>}</div>, [name, letter, dir]);
   return isShown && painted ? <CaptionLine ref={el} line={painted} who={who} {...pointing} /> : null;
 }
 
-export const CaptionBox = memo(function CaptionBox({ layout, uiLang, letters, digits, original = true, translation = true, split, divider, heads }: CaptionBoxProps) {
+export const CaptionBox = memo(function CaptionBox({ layout, uiLang, myName, letters, digits, original = true, translation = true, split, divider, heads }: CaptionBoxProps) {
   const call = useCallState();
   const rows = rowsOf(original, translation);
   const them = call?.sides.them.name;
   const view = useMemo<BoxView>(
-    () => ({ uiLang, call, rows, hearsName: them, smallFirst: layout !== "split" || undefined, localDigits: digits === "local" || undefined }),
-    [uiLang, call, rows, them, layout, digits],
+    () => ({ uiLang, myName, call, rows, hearsName: them, smallFirst: layout !== "split" || undefined, localDigits: digits === "local" || undefined }),
+    [uiLang, myName, call, rows, them, layout, digits],
   );
 
   const told = useRef<HTMLDivElement>(null);
