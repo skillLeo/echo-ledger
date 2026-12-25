@@ -38,31 +38,36 @@ export function soundKind(bytes) {
   return null;
 }
 
-/**
- * A clip as the table of answers knows it: `loudest`, its highest sample (a test gives each line of a tape its number as
- * its loudness), `ms`, and `sha256` of the samples alone, so the same sound has one name in every WAV header. A FLAC, OGG
- * or MP3 is not decoded here: it is known by the `sha256` of the whole file only.
- */
-export function clipOf(bytes) {
-  const hash = (of) => createHash('sha256').update(of).digest('hex');
-  const unknown = { loudest: null, ms: null, sha256: hash(bytes) };
-  if (soundKind(bytes) !== 'wav') return unknown;
-  let [rate, channels, bits] = [0, 0, 0];
+const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
+
+/** The samples of a WAV file and how to read them; null when it is no WAV of 16 bits. */
+function samplesOf(bytes) {
+  if (soundKind(bytes) !== 'wav') return null;
+  let format = null;
   for (let at = 12; at + 8 <= bytes.length;) {
     const [name, size] = [bytes.toString('latin1', at, at + 4), bytes.readUInt32LE(at + 4)];
     const chunk = bytes.subarray(at + 8, at + 8 + size);
-    if (name === 'fmt ' && chunk.length >= 16) {
-      [channels, rate, bits] = [chunk.readUInt16LE(2), chunk.readUInt32LE(4), chunk.readUInt16LE(14)];
-    } else if (name === 'data') {
-      if (bits !== 16 || !rate || !channels) return unknown;
-      const samples = Math.floor(chunk.length / 2);
-      let loudest = samples ? -32768 : 0;
-      for (let i = 0; i < samples; i++) loudest = Math.max(loudest, chunk.readInt16LE(i * 2));
-      return { loudest, ms: Math.round((samples / channels / rate) * 1000), sha256: hash(chunk) };
-    }
+    if (name === 'fmt ' && chunk.length >= 16) format = { channels: chunk.readUInt16LE(2), rate: chunk.readUInt32LE(4), bits: chunk.readUInt16LE(14) };
+    if (name === 'data') return format?.bits === 16 && format.rate && format.channels ? { ...format, samples: chunk } : null;
     at += 8 + size + (size % 2);
   }
-  return unknown;
+  return null;
+}
+
+/**
+ * A clip as the table of answers knows it: `loudest`, its highest sample (a test gives each line of a tape its number as
+ * its loudness), `ms`, and `sha256` of the samples alone, so the same sound has one name as raw samples and in every WAV
+ * header. A FLAC, OGG or MP3 is not decoded here: it is known by the `sha256` of the whole file only. `raw` is
+ * { rate, channels } for samples without a header.
+ */
+export function clipOf(bytes, raw) {
+  const sound = raw ? { ...raw, samples: bytes } : samplesOf(bytes);
+  if (!sound) return { loudest: null, ms: null, sha256: sha256(bytes) };
+  const { samples, rate, channels } = sound;
+  const count = Math.floor(samples.length / 2);
+  let loudest = count ? -32768 : 0;
+  for (let i = 0; i < count; i++) loudest = Math.max(loudest, samples.readInt16LE(i * 2));
+  return { loudest, ms: Math.round((count / channels / rate) * 1000), sha256: sha256(samples) };
 }
 
 /** Every key and text in a JSON value. */

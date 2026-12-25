@@ -4,12 +4,26 @@
 // Nothing is written to a file or printed: the requests live in memory until they are cleared or the program ends.
 
 import { createServer } from 'node:http';
+import assemblyaiSync from './engines/assemblyai-sync.mjs';
 import azureMai from './engines/azure-mai.mjs';
 import { clipOf, jsonOf, partsOf, textsOf } from './read.mjs';
 
-const ENGINES = [azureMai];
-/** What can be broken, and its number when none is given: for `slow`, the milliseconds an answer comes late. */
-const FAULTS = { slow: 5000 };
+const ENGINES = [azureMai, assemblyaiSync];
+/**
+ * What can be broken. `ms` stands where a number belongs to the fault, with the one it has when none is given; `row` is
+ * said in place of the clip's own row; `refuse` names one of the engine's refusals.
+ */
+const FAULTS = {
+  slow: { ms: 5000 },
+  never: {},
+  gone: {},
+  broken: {},
+  empty: { row: { text: '' } },
+  nonsense: { row: { text: 'zub 88 zub 88 zub 88 zub 88 percent zub' } },
+  'no-key': { refuse: 'key' },
+  'no-money': { refuse: 'money' },
+  busy: { refuse: 'busy', ms: 1000 },
+};
 /** Above every clip and every file the drivers send. */
 const LARGEST_BODY = 64 * 1024 * 1024;
 /** Where a test talks to the program itself. No vendor has such a path. */
@@ -68,10 +82,11 @@ export class PretendEngines {
   /** Breaks an engine until `mend`, or for the next `times` requests. */
   fail(engine, fault, { ms, times = Infinity } = {}) {
     if (!Object.hasOwn(FAULTS, fault)) throw new Mistake(`there is no fault ${fault}; there are ${Object.keys(FAULTS).join(', ')}`);
-    const late = ms ?? FAULTS[fault];
-    if (!(Number.isFinite(late) && late >= 0) || !(times > 0)) throw new Mistake('ms is a number from 0, and times a number above 0');
-    this.#faults.set(checkedEngine(engine), { fault, ms: late, times });
-    return { engine, fault, ms: late };
+    if (ms !== undefined && FAULTS[fault].ms === undefined) throw new Mistake(`the fault ${fault} takes no ms`);
+    const number = ms ?? FAULTS[fault].ms;
+    if ((number !== undefined && !(Number.isFinite(number) && number >= 0)) || !(times > 0)) throw new Mistake('ms is a number from 0, and times a number above 0');
+    this.#faults.set(checkedEngine(engine), { fault, ms: number, times });
+    return { engine, fault, ms: number };
   }
 
   /** Makes one engine, or all of them, whole again. */
@@ -83,7 +98,7 @@ export class PretendEngines {
   /**
    * Every request since the start or the last `clear`, in the order they came: { n, engine, method, path, headers, body,
    * parts, clip, at_ms, status, fault, hung_up }. `status` is null while no answer went out; `hung_up` says that the
-   * caller left before it came.
+   * caller left before the whole answer was there.
    */
   requests({ engine } = {}) {
     return this.#requests.filter((request) => engine === undefined || request.engine === engine);
@@ -117,34 +132,49 @@ export class PretendEngines {
     const at_ms = Math.round(performance.now() - this.#started);
     const body = await wholeBody(incoming);
     if (body === undefined) return undefined;
-    if (body === null) return send(response, { status: 413, json: { error: `a body above ${LARGEST_BODY} bytes` } }, { connection: 'close' });
+    if (body === null) return send(response, { status: 413, json: { error: `a body above ${LARGEST_BODY} bytes` }, headers: { connection: 'close' } });
     return own ? this.#ownAnswer(incoming, path, body, response) : this.#play(incoming, path, body, at_ms, response);
   }
 
   async #play(incoming, path, body, at_ms, response) {
     const { method, headers, url } = incoming;
     const route = `${method} ${path}`;
-    const engine = ENGINES.find((one) => Object.hasOwn(one.routes, route));
+    const engine = ENGINES.find((one) => Object.hasOwn(one.routes, route) || Object.hasOwn(one.open ?? {}, route));
     const parts = partsOf(headers['content-type'], body);
     const kept = { n: (this.#requests.at(-1)?.n ?? 0) + 1, engine: engine?.id ?? null, method, path: url, headers, body, parts, clip: null, at_ms, status: null, fault: null, hung_up: false };
     this.#requests.push(kept);
+    const answers = (answer) => {
+      kept.status = answer.status;
+      send(response, answer);
+    };
+    if (!engine) return answers({ status: 404, json: { error: `no pretend engine has ${route}` } });
+    if (!Object.hasOwn(engine.routes, route)) return answers(engine.open[route]());
+
+    const broken = this.#faultFor(engine.id);
+    const fault = FAULTS[broken?.fault] ?? {};
+    kept.fault = broken?.fault ?? null;
+    let cut = false;
     let gone;
     const left = new Promise((done) => { gone = done; });
     response.once('close', () => {
-      kept.hung_up = !response.writableFinished;
+      kept.hung_up = !cut && !response.writableFinished;
       gone();
     });
-    if (!engine) return this.#answer(kept, response, { status: 404, json: { error: `no pretend engine has ${route}` } });
 
     let row = null;
-    const pick = (sound, lang) => {
-      kept.clip = clipOf(sound);
-      row = this.#rowFor(engine.id, kept.clip, lang) ?? null;
-      return { row, clip: kept.clip };
+    const pick = (sound, { languages = [], raw } = {}) => {
+      kept.clip = clipOf(sound, raw);
+      row = fault.row ?? this.#rowFor(engine.id, kept.clip, languages) ?? null;
+      return { row, ms: kept.clip.ms ?? row?.ms ?? 1000 };
     };
-    const answer = headers[engine.key] ? engine.routes[route]({ query: new URLSearchParams(url.split('?')[1] ?? ''), headers, body, parts, pick }) : engine.refuse.key;
-    const broken = this.#faultFor(engine.id);
-    kept.fault = broken?.fault ?? null;
+    let answer;
+    if (fault.refuse) answer = engine.refuse[fault.refuse];
+    else if (!headers[engine.key]) answer = engine.refuse.key;
+    else answer = engine.routes[route]({ query: new URLSearchParams(url.split('?')[1] ?? ''), headers, body, parts, pick });
+    // A clip that no row fits is a hole in the test's table, so it must not look like silence.
+    answer ??= { status: 500, json: { error: `no row fits this clip for ${engine.id}: ${JSON.stringify(kept.clip)}` } };
+
+    if (broken?.fault === 'never') return left;
     const late = (row?.after_ms ?? 0) + (broken?.fault === 'slow' ? broken.ms : 0);
     if (late) {
       let timer;
@@ -152,20 +182,23 @@ export class PretendEngines {
       clearTimeout(timer);
       if (response.destroyed) return undefined;
     }
-    // A clip that no row fits is a hole in the test's table, so it must not look like silence.
-    return this.#answer(kept, response, answer ?? { status: 500, json: { error: `no row fits this clip for ${engine.id}: ${JSON.stringify(kept.clip)}` } });
-  }
-
-  #answer(kept, response, answer) {
-    kept.status = answer.status;
-    send(response, answer);
+    if (broken?.fault === 'busy') answer = { ...answer, headers: { ...answer.headers, 'retry-after': String(Math.ceil(broken.ms / 1000)) } };
+    if (broken?.fault === 'broken') answer = { ...answer, json: undefined, text: half(JSON.stringify(answer.json)) };
+    if (broken?.fault === 'gone') {
+      cut = true;
+      kept.status = answer.status;
+      const text = JSON.stringify(answer.json);
+      response.writeHead(answer.status, { 'content-type': 'application/json', ...answer.headers, 'content-length': Buffer.byteLength(text) });
+      return response.write(half(text), () => response.destroy());
+    }
+    return answers(answer);
   }
 
   /** The first row that fits. */
-  #rowFor(engine, clip, lang) {
+  #rowFor(engine, clip, languages) {
     return this.#rows.find((row) => (row.engine ?? engine) === engine
       && (row.clip === undefined || row.clip === clip.loudest || row.clip === clip.sha256)
-      && (row.lang === undefined || row.lang === lang)
+      && (row.lang === undefined || languages.includes(row.lang))
       && (row.longer_than_ms === undefined || clip.ms > row.longer_than_ms));
   }
 
@@ -226,7 +259,8 @@ async function wholeBody(incoming) {
   return Buffer.concat(pieces);
 }
 
-function send(response, { status, json }, headers = {}) {
-  const body = Buffer.from(JSON.stringify(json));
-  response.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'content-length': body.length, ...headers }).end(body);
+const half = (text) => text.slice(0, Math.ceil(text.length / 2));
+
+function send(response, { status, json, text = JSON.stringify(json), headers }) {
+  response.writeHead(status, { 'content-type': 'application/json; charset=utf-8', ...headers, 'content-length': Buffer.byteLength(text) }).end(text);
 }
