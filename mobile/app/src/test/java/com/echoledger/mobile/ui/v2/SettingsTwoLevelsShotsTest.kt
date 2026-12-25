@@ -13,7 +13,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToIndexAction
@@ -24,7 +23,6 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
-import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.Density
 import com.echoledger.mobile.R
@@ -204,9 +202,7 @@ class SettingsTwoLevelsShotsTest : ScreenTest() {
     private fun openGroup(title: Int) {
         val row = hasText(words(title)) and hasClickAction()
         compose.onAllNodes(hasScrollToIndexAction()).onFirst().performScrollToNode(row)
-        // The row's own action, not a touch: at the largest text it is scrolled just into view at the bottom edge, where a
-        // toast can lie over it.
-        compose.onAllNodes(row).onFirst().performSemanticsAction(SemanticsActions.OnClick)
+        compose.onAllNodes(row).onFirst().performClick()
         compose.waitForIdle()
     }
 
