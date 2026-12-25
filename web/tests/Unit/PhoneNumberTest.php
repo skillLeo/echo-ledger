@@ -91,7 +91,7 @@ it('is written to compare with its country, or without one when none is known', 
 
 it('is no phone number when it is too short or none at all', function (?string $text) {
     expect(PhoneNumber::read($text))->toBeNull();
-})->with([null, '', '12', '15', 'Omar', '000000', '+', "\xB1\x31"]);
+})->with([null, '', '12', '15', 'Omar', '000000', '+', 'bytes that are no text' => "\xB1\x31"]); // named: the byte itself would stand in the test's name and break the report of the whole run
 
 it('reads a number that was dialled from America or Australia', function (string $home, string $abroad) {
     $digits = (string) preg_replace('/\(0\)|\D+/', '', $abroad);
