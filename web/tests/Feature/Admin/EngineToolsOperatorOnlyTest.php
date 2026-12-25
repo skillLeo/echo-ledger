@@ -46,7 +46,7 @@ function engineToolsRecording(User $owner): CaptureSession
     Fx::transcript($session, 'We agreed on Friday.');
     $session->transcripts()->create(['kind' => TranscriptKind::Trial, 'provider' => 'soniox', 'status' => TranscriptStatus::Completed, 'language' => 'en',
         'text' => 'We agreed on Friday.', 'segments' => [['channel' => 1, 'speaker' => 'Me', 'start_ms' => 0, 'end_ms' => 900, 'text' => 'We agreed on Friday.']],
-        'meta' => ['model' => 'stt-async-v5']]);
+        'meta' => ['model' => 'stt-async-v6']]);
     $session->transcripts()->create(['kind' => TranscriptKind::Alternate, 'provider' => 'elevenlabs', 'status' => TranscriptStatus::Failed, 'language' => 'en',
         'error' => 'ElevenLabs reported an error.', 'error_code' => 'provider_rejected']);
 

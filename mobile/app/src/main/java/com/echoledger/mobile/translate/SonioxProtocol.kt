@@ -44,7 +44,7 @@ data class SonioxReply(
 )
 
 /**
- * Soniox's real-time protocol (soniox.com/docs, stt-rt v5): the first text frame is the configuration, then raw 16 kHz
+ * Soniox's real-time protocol (soniox.com/docs, stt-rt v6): the first text frame is the configuration, then raw 16 kHz
  * mono PCM frames; each reply carries tokens, final or not, marked "original" or "translation"; `<end>` marks the end
  * of a sentence when endpoint detection is on. Pure, so it is tested without a network.
  */
