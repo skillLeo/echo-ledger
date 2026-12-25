@@ -342,8 +342,9 @@ data class AudioSpec(
 )
 
 /**
- * One stream of a speech token. Its address holds the provider's token and its init messages may hold a key (Soniox's
- * configuration): neither is ever printed ([toString]), as [AssistRelayDto]'s token isn't.
+ * One stream of a speech token. Its address holds the provider's token, [apiKey] Soniox's key (API 2.0.0-ck, sent with
+ * the connection) and, from an older server, its init messages may hold that key (Soniox's configuration): none is ever
+ * printed ([toString]), as [AssistRelayDto]'s token isn't.
  */
 @Serializable
 data class Grant(
@@ -353,7 +354,9 @@ data class Grant(
     @SerialName("ws_url") val wsUrl: String? = null,
     @SerialName("max_session_seconds") val maxSessionSeconds: Long? = null,
     val audio: AudioSpec? = null,
-    @SerialName("init_messages") val initMessages: List<JsonElement> = emptyList()
+    @SerialName("init_messages") val initMessages: List<JsonElement> = emptyList(),
+    /** Soniox's temporary key (`soniox_rt_header` grants): it goes with the connection, never in a message (MA-01). */
+    @SerialName("api_key") val apiKey: String? = null
 ) {
     override fun toString(): String = "Grant($channel, $transport, $protocol, ${initMessages.size} init messages)"
 }
