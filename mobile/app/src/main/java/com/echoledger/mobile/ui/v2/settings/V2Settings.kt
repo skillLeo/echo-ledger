@@ -286,6 +286,9 @@ fun V2SettingsScreen(
 
             "devices" -> DevicesPage(highlight, back, limit = settings.plan.limits["devices"]?.limit)
 
+            // labels_v2: Restore default labels, as the computer's Settings › Labels.
+            LABELS_PAGE -> LabelsPage(restore = { vm.addDefaultLabels() }, onBack = back)
+
             "about" -> {
                 val update by vm.updateStatus.collectAsState()
                 AboutPage(
@@ -714,6 +717,8 @@ fun V2SettingsRoot(
                                 else -> null
                             }
                         )
+                        // labels_v2: Labels right after Appearance, as on the computer.
+                        if (goal == SettingsGoal.Appearance && labelsOffered(settings, signedIn)) LabelsRow { onOpen(LABELS_PAGE, null) }
                     }
                 }
             }
