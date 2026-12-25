@@ -160,6 +160,49 @@ describe("the page that follows a call", () => {
     expect(document.querySelectorAll(".mdf-strip-cards .mds-tile")).toHaveLength(1);
   });
 
+  it("opens the whole card over the lines from its one line in a low window, and closes it again", () => {
+    Object.defineProperty(window, "innerHeight", { value: 560, configurable: true });
+    Object.defineProperty(window, "innerWidth", { value: 1024, configurable: true });
+    show();
+    const both = bothYes.data.card;
+    const card = (seq: number, id: string) => ({ ...first, seq, type: "check.card", data: { card: { ...both, id } } }) as unknown as CallEvent;
+    give(says(1, { state: "live" }), deals(2), card(3, "k-1"));
+    const line = () => document.querySelector<HTMLButtonElement>(".mds-row > button")!;
+    const whole = () => screen.queryByRole("dialog", { name: word("switch.check", "en") });
+    expect(line().querySelector(".mdc[data-row]")).not.toBeNull();
+    expect(line()).toHaveAttribute("aria-expanded", "false");
+    expect(whole()).toBeNull();
+    fireEvent.click(line());
+    // All of it: the points it stands for are not in the one line.
+    expect(whole()!.querySelectorAll(".mds-tile")).toHaveLength(1);
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(whole()).toBeNull();
+    expect(line()).toHaveFocus();
+    // The next card never opens by itself over the lines.
+    fireEvent.click(line());
+    give(card(4, "k-2"));
+    expect(whole()).toBeNull();
+  });
+
+  it("lets a card that is too long for its place get smaller and then scroll, also with the keyboard", () => {
+    const high = (cut: (el: Element) => boolean) => vi.spyOn(Element.prototype, "scrollHeight", "get").mockImplementation(function (this: Element) { return cut(this) ? 50 : 0; });
+    const card = { ...first, seq: 3, type: "check.card", data: bothYes.data } as unknown as CallEvent;
+    const place = () => document.querySelector<HTMLElement>(".mdww-card--check > .mds-in")!;
+    for (const [fits, cut, stop] of [
+      ["", () => false, null],
+      ["small", (el: Element) => el.classList.contains("mdc") && el.parentElement!.dataset.fit === "", null],
+      ["scroll", (el: Element) => el.classList.contains("mdc"), "0"],
+    ] as const) {
+      const spy = high(cut);
+      show();
+      give(says(1, { state: "live" }), deals(2), card);
+      expect(place().dataset.fit).toBe(fits);
+      expect(place().querySelector(".mdc")!.getAttribute("tabindex")).toBe(stop);
+      cleanup();
+      spy.mockRestore();
+    }
+  });
+
   it("says the deal in one line in a low window, with a tick only when both said yes", () => {
     Object.defineProperty(window, "innerHeight", { value: 560, configurable: true });
     Object.defineProperty(window, "innerWidth", { value: 1024, configurable: true });

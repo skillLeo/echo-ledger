@@ -82,6 +82,12 @@ function measure() {
     const parts = [...card.querySelectorAll(".mdc-main > *, .mdc-proofs > *")].map((el) => [el, el.getBoundingClientRect()]);
     for (const [a, r] of parts) for (const [b, q] of parts) if (a !== b && a.parentElement === b.parentElement && r.top < q.top && r.bottom > q.top + 0.5) problems.push(`${name}: ${a.className} lies on ${b.className}`);
   }
+  // The deal as rows: every value begins at one edge, also "50%", which has no letter that says where it begins.
+  for (const deal of document.querySelectorAll(".mdww-tiles")) {
+    const values = [...deal.querySelectorAll(".mds-tile-value")].filter((el) => getComputedStyle(el.parentElement).display === "contents");
+    const starts = values.map((el) => { const words = document.createRange(); words.selectNodeContents(el); const r = words.getBoundingClientRect(); return getComputedStyle(deal).direction === "rtl" ? r.right : r.left; });
+    if (Math.max(...starts) - Math.min(...starts) > 1) problems.push(`the deal: its values begin at ${[...new Set(starts.map(Math.round))].join(", ")}`);
+  }
   return { problems: [...new Set(problems)], shortened };
 }
 
