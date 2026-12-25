@@ -62,9 +62,11 @@ window.madadMeasures = (() => {
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       const parent = node.parentElement;
-      if (!node.data.trim() || parent.closest("script, style, noscript, svg, select, textarea") || !isSeen(parent)) continue;
+      if (!node.data || parent.closest("script, style, noscript, svg, select, textarea") || !isSeen(parent)) continue;
       let holder = parent;
       while (holder.parentElement && styleOf(holder).display === "inline") holder = holder.parentElement;
+      // Only a space, between two pieces of one row: it parts their words.
+      if (!node.data.trim()) { const row = rows.get(holder); if (row) { row.text += " "; row.chars.push(null); } continue; }
       if (!rows.has(holder)) rows.set(holder, { holder, chars: [], text: "", nodes: [] });
       const row = rows.get(holder);
       const isolate = parent.closest("bdi, [dir]");
