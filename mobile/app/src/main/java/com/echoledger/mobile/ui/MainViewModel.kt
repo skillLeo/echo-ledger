@@ -1803,6 +1803,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 .onFailure { _message.value = workspaceProblem(it, failed) }.getOrNull()
         }
 
+    /** Whether the server has AI set up, as a project's workspace says; null when that could not be read (said nowhere). */
+    suspend fun aiConfigured(clientId: String): Boolean? = withContext(Dispatchers.IO) {
+        runCatching { graph.api()?.workspace(clientId)?.ai?.configured }.getOrNull()
+    }
+
     suspend fun workspace(clientId: String) = workspaceCall("The project's workspace could not be loaded.") { it.workspace(clientId) }
 
     suspend fun setAiNotes(clientId: String, on: Boolean) = workspaceCall("The setting could not be saved.") {
