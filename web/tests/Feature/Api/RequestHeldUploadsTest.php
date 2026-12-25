@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Jobs\HoldRequestUploadJob;
 use App\Models\CaptureSession;
 use App\Models\Client;
 use App\Models\ClientFile;
@@ -280,6 +281,85 @@ it('deletes an ended send once nothing of it is left to clear, never one that ma
     expect(RequestSend::query()->pluck('id')->all())->toBe([$sent->id])
         ->and(RequestUpload::query()->count())->toBe(0)
         ->and(RequestSubmission::acrossPeople()->sole()->request_send_id)->toBe($sent->id);
+});
+
+it('finishes a large file in the queue: complete answers assembling until it is kept, and it holds its room meanwhile', function () {
+    config(['echoledger.request_hold_inline_max_bytes' => 100_000]);
+    $doc = str_repeat('Scope of work. ', 40_000);
+    $start = heldStart($this, $doc, 'scope.txt')->assertCreated();
+    foreach ($start->json('missing_chunks') as $index) {
+        heldChunk($this, $start, $doc, $index)->assertOk();
+    }
+    $first = $this->sendToken;
+    $complete = fn () => $this->withHeaders([RequestSends::HEADER => $first])->postJson($this->path.'/files/'.$start->json('upload_id').'/complete');
+    $complete()->assertOk()->assertExactJson(['status' => 'assembling']);
+    $complete()->assertOk()->assertExactJson(['status' => 'assembling']);
+    Queue::assertPushed(HoldRequestUploadJob::class, 1);
+
+    Plan::personal()->update(['storage_bytes' => strlen($doc) + 1000]);
+    $this->sendToken = $this->withHeaders(['Authorization' => '', RequestSends::HEADER => ''])->postJson($this->path.'/sends')->assertCreated()->json('data.send_token');
+    heldStart($this, $doc.'!', 'other.txt')->assertStatus(507)->assertJsonPath('code', 'storage_full');
+
+    (new HoldRequestUploadJob($start->json('upload_id')))->handle(app(RequestLinks::class));
+    $complete()->assertOk()->assertExactJson(['status' => 'ready']);
+    expect(RequestUpload::query()->findOrFail($start->json('upload_id')))->status->toBe('ready')->path->toStartWith('request-held/');
+});
+
+it('tells a refusal made in the queue when complete is asked again, with its own code', function () {
+    config(['echoledger.request_hold_inline_max_bytes' => 1000]);
+    heldFfmpeg('time=00:03:00.00');
+    heldSend($this, heldWav(), 'note.wav', ['part' => 'voice_note'])->assertOk()->assertExactJson(['status' => 'assembling']);
+    $upload = RequestUpload::query()->sole();
+
+    (new HoldRequestUploadJob($upload->id))->handle(app(RequestLinks::class));
+    expect($upload->refresh()->status)->toBe('refused');
+    $this->withHeaders([RequestSends::HEADER => $this->sendToken])->postJson($this->path.'/files/'.$upload->id.'/complete')
+        ->assertStatus(422)->assertJsonPath('code', 'voice_note_too_long')->assertJsonPath('limit_minutes', 2);
+});
+
+it('asks for a large file again when the queue could not finish it, and clears one the queue lost', function () {
+    config(['echoledger.request_hold_inline_max_bytes' => 1000]);
+    heldSend($this, 'Scope of work. '.str_repeat('x', 2000), 'scope.txt')->assertOk()->assertExactJson(['status' => 'assembling']);
+    $upload = RequestUpload::query()->sole();
+
+    (new HoldRequestUploadJob($upload->id))->failed(new RuntimeException('The bucket did not answer.'));
+    expect($upload->refresh()->status)->toBe('refused')->and(app(RecordingFiles::class)->namesIn($upload->partsDirectory()))->toBe([]);
+    $this->withHeaders([RequestSends::HEADER => $this->sendToken])->postJson($this->path.'/files/'.$upload->id.'/complete')
+        ->assertStatus(422)->assertJsonPath('code', 'upload_not_finished');
+
+    heldSend($this, 'Invoice. '.str_repeat('y', 2000), 'invoice.txt')->assertOk()->assertExactJson(['status' => 'assembling']);
+    $lost = RequestUpload::query()->where('status', 'assembling')->sole();
+    $this->travel(RequestLinks::ABANDONED_HOURS + 1)->hours();
+    app(TempFileSweeper::class)->sweep();
+    expect($lost->refresh()->status)->toBe('failed')->and(app(RecordingFiles::class)->namesIn($lost->partsDirectory()))->toBe([]);
+});
+
+it('counts a voice note still being finished in the queue among the owner\'s recordings a day', function () {
+    config(['echoledger.request_hold_inline_max_bytes' => 1000]);
+    $plan = Plan::query()->create(['key' => 'held-queue-one-a-day', 'name' => 'One a day', 'badge' => 'ONE', 'color' => '#7c3aed', 'on_offer' => true,
+        'sort_order' => 0, 'features' => array_fill_keys(Plan::FEATURES, true), 'uploads_per_day' => 1]);
+    Workspace::query()->findOrFail($this->device->workspace_id)->forceFill(['plan_id' => $plan->id])->save();
+    heldFfmpeg('time=00:00:10.00');
+
+    heldSend($this, heldWav(), 'note.wav', ['part' => 'voice_note'])->assertOk()->assertExactJson(['status' => 'assembling']);
+    heldStart($this, heldWav(200_000), 'second.wav', ['part' => 'voice_note'])->assertForbidden()
+        ->assertJsonPath('code', 'storage_limit_reached')->assertJsonPath('limit', 'uploads_per_day');
+});
+
+it('finishes a queued file once: a second run or a late failure leaves the kept file as it is', function () {
+    config(['echoledger.request_hold_inline_max_bytes' => 1000]);
+    heldSend($this, 'Scope of work. '.str_repeat('x', 2000), 'scope.txt')->assertOk()->assertExactJson(['status' => 'assembling']);
+    $upload = RequestUpload::query()->sole();
+
+    $job = new HoldRequestUploadJob($upload->id);
+    $job->handle(app(RequestLinks::class));
+    $path = $upload->refresh()->path;
+    $job->handle(app(RequestLinks::class));
+    $job->failed(new RuntimeException('A second worker gave up.'));
+    expect($upload->refresh())->status->toBe('ready')->path->toBe($path)
+        ->and($job->timeout)->toBeLessThanOrEqual(900);
+    $this->withHeaders([RequestSends::HEADER => $this->sendToken])->postJson($this->path.'/files/'.$upload->id.'/complete')
+        ->assertOk()->assertExactJson(['status' => 'ready']);
 });
 
 it('counts a held file in the link\'s files and leaves the files page of a link without the flag as it was', function () {

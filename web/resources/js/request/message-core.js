@@ -139,6 +139,15 @@ export function fill(text, values, rtl = false) {
 }
 
 /**
+ * How long the page waits before asking `complete` again while the server finishes a large file ([round] 0, 1, …):
+ * 2 seconds, growing to 15; null once it has waited about 15 minutes in all (the server finishes one within minutes).
+ */
+export function assemblyPause(round) {
+    if (round >= 64) return null;
+    return Math.min(15000, Math.round(2000 * 1.5 ** round));
+}
+
+/**
  * The page's own words for a send that stopped, never the server's: those are English, and an address the server does
  * not know answers with the framework's text. [error] is a SendError ({ status, code, json }); [words] the page's words
  * ({ steps, files }); [config] its settings. A known refusal has its words; else the status decides.
