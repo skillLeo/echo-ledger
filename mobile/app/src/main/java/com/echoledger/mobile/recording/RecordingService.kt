@@ -150,6 +150,9 @@ class RecordingService : LifecycleService() {
         /** How long a refused start waits for the helper's words, which come from its process a moment after its answer. */
         private const val PROBLEM_WAIT_MS = 500L
 
+        /** After a call's sound has ended: how long its end may take to be said (the helper looks every half second). */
+        private const val CALL_END_WAIT_MS = 1_500L
+
         /** A recorder that fails this many reads in a row has stopped for good (about half a second of failures). */
         private const val MAX_FAILED_MIC_READS = 50
 
@@ -190,12 +193,12 @@ class RecordingService : LifecycleService() {
         internal var capacityPlan: () -> com.echoledger.mobile.net.SttCapacity.Plan = { com.echoledger.mobile.net.SttCapacity.Plan() }
 
         /**
-         * The end of the helper's pipe is the end of its sound. Only tests turn this off: Robolectric's pipe is a file, and
-         * a file ends as soon as what is in it has been read, however long the call still goes on.
+         * Asked when the helper's pipe ends: that is the end of its sound. Only tests say otherwise: Robolectric's pipe is a
+         * file, and a file ends as soon as what is in it has been read, however long the call still goes on.
          */
         @androidx.annotation.VisibleForTesting
         @Volatile
-        internal var pipeEndEndsRecording = true
+        internal var pipeEndEndsRecording: () -> Boolean = { true }
 
         const val ACTION_CAPTIONS = "com.echoledger.mobile.CAPTIONS"
         const val ACTION_DISCARD_NOW = "com.echoledger.mobile.DISCARD_NOW"
@@ -781,6 +784,12 @@ class RecordingService : LifecycleService() {
                 journalUnseenCall(call)
                 Notifications.captureNotReady(this@RecordingService)
             }
+            // The helper says when a call ends, but one that stopped during it never does, and the next call would be taken
+            // for this one. No call at two looks in a row, and none being recorded: it is over.
+            if (!inCall && !wasInCall && capture == null && callState is CallState.InCall) {
+                CaptureLog.add(this@RecordingService, "call ended", "seen by the phone's audio mode")
+                onCallEvent(CallEvent.CallEnded(System.currentTimeMillis()))
+            }
             if (!inCall) {
                 if (wasInCall) callEndedAtMs = System.currentTimeMillis()
                 warnedThisCall = false
@@ -791,7 +800,8 @@ class RecordingService : LifecycleService() {
                 audioCallId = null
             }
             wasInCall = inCall
-            backupIfMissed(ready)
+            // Only while the phone is in a call: a helper that came back after the call never says that it ended.
+            if (inCall) backupIfMissed(ready)
             main.postDelayed(this, WATCHDOG_MS)
         }
     }
@@ -1185,7 +1195,7 @@ class RecordingService : LifecycleService() {
                     }
                 }
             }.exceptionOrNull()
-            if (failure != null || pipeEndEndsRecording) soundEnded(session, failure)
+            if (failure != null || pipeEndEndsRecording()) soundEnded(session, failure)
         }
         session.helperStop = { runCatching { helper.stopCapture() } }
         session.viaHelper = true
@@ -1326,14 +1336,29 @@ class RecordingService : LifecycleService() {
             Log.e(TAG, "the recording's sound failed", it)
             CaptureLog.add(this, "sound failed", it.javaClass.simpleName)
         }
-        main.post {
-            if (capture !== session) return@post
-            session.endedEarly = true
-            // The call may still go on, and its end is not heard from a helper that has gone: one that is back, or the next
-            // call, starts a recording of its own.
-            if (session.fromCall) callState = CallState.Idle
-            stopCapture(fromCall = session.fromCall, reason = "its sound ended by itself")
+        // A line goes dead a moment before the phone and the helper say that the call is over.
+        main.postDelayed({ endBySound(session) }, if (session.viaHelper) CALL_END_WAIT_MS else 0)
+    }
+
+    private fun endBySound(session: Capture) {
+        if (capture !== session) return
+        if (session.viaHelper && !PhoneCalls.inCall((getSystemService(AUDIO_SERVICE) as AudioManager).mode)) {
+            // The call's own end, as the helper says it; once more from the helper changes nothing.
+            if (session.fromCall) onCallEvent(CallEvent.CallEnded(System.currentTimeMillis()))
+            if (capture === session) stopCapture(fromCall = session.fromCall, reason = "call ended")
+            return
         }
+        session.endedEarly = true
+        if (session.fromCall) {
+            // The call goes on. What the person did not want of it stays unrecorded; else the backup start records the
+            // rest, as a recording of its own, once the helper is there (again after a second loss, never in a circle).
+            if (session.deleting || session.paused) {
+                leaveAlone(session)
+            } else if (session.recordedMs() >= com.echoledger.mobile.core.AfterCallCheck.BACKUP_AFTER_MS) {
+                backupTried = null
+            }
+        }
+        stopCapture(fromCall = session.fromCall, reason = "its sound ended by itself")
     }
 
     /** A recorder this phone would not open: said in the log and to the person, and nothing is left running. */
@@ -2499,7 +2524,7 @@ class RecordingService : LifecycleService() {
             if (deleteAtMs == null && !silent && !held) {
                 if (stored == null && !later && skip == null && !phoneAppCovers) {
                     Notifications.nothingRecorded(this)
-                } else if (session.endedEarly && (stored != null || later)) {
+                } else if (session.endedEarly && skip == null && (stored != null || later)) {
                     Notifications.stoppedEarly(this)
                 }
             }
