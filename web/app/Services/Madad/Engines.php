@@ -31,10 +31,10 @@ final class Engines
     /** The time limit a row starts with, by its kind, as in services/madad-engines. */
     public const USUAL_SECONDS = ['engine' => 4, 'judge' => 5, 'model' => 5];
 
-    /** The company's name in the engines' print => its name here (EngineKeys::COMPANIES). */
+    /** The company's name in the engines' print, in small letters => its name here (EngineKeys::COMPANIES). */
     private const VENDORS = [
-        'Soniox' => 'soniox', 'Groq' => 'groq', 'ElevenLabs' => 'elevenlabs', 'AssemblyAI' => 'assemblyai', 'Google' => 'gemini',
-        'Microsoft' => 'azure_mai', 'OpenAI' => 'openai', 'EchoNova' => 'echonova', 'Munsit' => 'munsit', 'Anthropic' => 'anthropic',
+        'soniox' => 'soniox', 'groq' => 'groq', 'elevenlabs' => 'elevenlabs', 'assemblyai' => 'assemblyai', 'google' => 'gemini',
+        'microsoft' => 'azure_mai', 'openai' => 'openai', 'echonova' => 'echonova', 'munsit' => 'munsit', 'anthropic' => 'anthropic',
     ];
 
     /** The one thing an engine's print may ask for that somebody here can do; anything else keeps the row shut. */
@@ -181,14 +181,16 @@ final class Engines
     }
 
     /**
-     * What the relay hands to each open engine and judge, and to the models, by id.
+     * What the relay hands to each open engine and judge, and to the models, by id, and the companies they belong to: all
+     * from one look at the switches.
      *
-     * @return array{engines: array<string, array<string, mixed>>, models: array<string, array<string, mixed>>}
+     * @return array{engines: array<string, array<string, mixed>>, models: array<string, array<string, mixed>>, companies: list<string>}
      */
     public function give(): array
     {
         $engines = $models = [];
-        foreach ($this->open() as $id => $row) {
+        $open = $this->open();
+        foreach ($open as $id => $row) {
             if ($row['kind'] === 'model') {
                 $models[$id] = ['timeout_ms' => $row['timeout_ms']];
 
@@ -205,7 +207,7 @@ final class Engines
             ];
         }
 
-        return ['engines' => $engines, 'models' => $models];
+        return ['engines' => $engines, 'models' => $models, 'companies' => array_values(array_unique(array_column($open, 'company')))];
     }
 
     private function hasKey(string $company): bool
@@ -249,7 +251,7 @@ final class Engines
         $rows = [];
         foreach (is_string($path) && is_file($path) ? (array) file($path, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) : [] as $line) {
             $row = json_decode((string) $line, true);
-            $company = self::VENDORS[is_array($row) ? ($row['vendor'] ?? '') : ''] ?? null;
+            $company = self::VENDORS[is_array($row) && is_string($row['vendor'] ?? null) ? strtolower($row['vendor']) : ''] ?? null;
             if ($company === null || ! is_string($row['id'] ?? null) || ! in_array($row['kind'] ?? null, ['engine', 'judge'], true)) {
                 continue;
             }

@@ -18,14 +18,13 @@ final class EnginesController extends Controller
 {
     public function __invoke(Engines $engines, AiSteps $asks, CompanyRoom $room): JsonResponse
     {
-        $companies = array_values(array_unique(array_column($engines->open(), 'company')));
         $give = $engines->give();
 
         return response()->json([
             'engines' => (object) $give['engines'],
             'models' => (object) $give['models'],
             'asks' => (object) $asks->give(),
-            'companies' => (object) array_combine($companies, array_map($room->of(...), $companies)),
+            'companies' => (object) array_combine($give['companies'], array_map($room->of(...), $give['companies'])),
         ])->header('Cache-Control', 'no-store, private');
     }
 }
