@@ -2508,6 +2508,18 @@
       "ar": "لم تعد هذه المكالمة موجودة هنا.",
       "ur": "یہ کال اب یہاں نہیں ہے۔",
       "note": "New text, not in the design"
+    },
+    "card.soundAlike": {
+      "en": "They sound almost the same.",
+      "ar": "نطق الكلمتين بالإنجليزية متقارب جدًا.",
+      "ur": "انگریزی میں یہ دونوں ایک جیسے سنائی دیتے ہیں۔",
+      "note": "The design's sentence (c4) without its second half. Only under fifteen and fifty and pairs like it, said in English"
+    },
+    "proof.weekendDays": {
+      "en": "Public list of weekend days",
+      "ar": "قائمة عامة بأيام العطلة الأسبوعية",
+      "ur": "ہفتہ وار چھٹیوں کی عام فہرست",
+      "note": "New text, not in the design: before the name of the list, which stays as it is (Unicode CLDR)"
     }
   }
 }
