@@ -1,6 +1,9 @@
 package com.echoledger.mobile.ui.v2
 
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
@@ -24,6 +27,7 @@ import com.echoledger.mobile.testsupport.pairLocally
 import com.echoledger.mobile.testsupport.pumpUntil
 import com.echoledger.mobile.ui.v2.components.EchoToastHost
 import com.echoledger.mobile.ui.v2.components.rememberEchoToastState
+import com.echoledger.mobile.ui.v2.library.SpeakersSheet
 import com.echoledger.mobile.ui.v2.library.V2RecordingScreen
 import com.echoledger.mobile.ui.v2.shell.LocalEchoToasts
 import com.echoledger.mobile.ui.v2.theme.EchoLanguage
@@ -146,6 +150,37 @@ class SpeakersSheetTest : ScreenTest() {
         press("Use these names for this project's next recordings")
         press("Save")
         assertEquals("""{"names":{"Client":"Omar"},"remember_for_client":true}""", saved())
+    }
+
+    /** BW-154: while the sheet is open here, the computer renames a speaker and the page reads the names again. */
+    @Test
+    fun aNameChangedElsewhereWhileTheSheetIsOpenIsNotWrittenBack() {
+        var names by mutableStateOf(mapOf("Client" to "Omar"))
+        val sent = mutableListOf<Pair<Map<String, String>, Boolean>>()
+        show {
+            EchoV2Theme(darkTheme = false, language = EchoLanguage.English) {
+                SpeakersSheet(
+                    listOf("Me", "Client"),
+                    names,
+                    unread = false,
+                    inProject = true,
+                    saving = false,
+                    failed = false,
+                    onReadAgain = {},
+                    onSave = { what, keep -> sent += what to keep },
+                    onDismiss = {}
+                )
+            }
+        }
+        awaitText("Omar")
+        names = mapOf("Client" to "Omar Khan")
+        compose.waitForIdle()
+        press("Use these names for this project's next recordings")
+        press("Save")
+        field("Me").performTextReplacement("Sana")
+        press("Save")
+        // Kept for the project: the names there are now; then only the one typed here.
+        assertEquals(listOf(mapOf("Client" to "Omar Khan") to true, mapOf("Me" to "Sana") to true), sent)
     }
 
     private fun nothingToFillInOrSave() {
