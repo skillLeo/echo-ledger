@@ -2324,7 +2324,11 @@ async fn a_call_with_marked_sound(addr: SocketAddr, marker: &[u8]) {
     }
     app.finish("them-1", 500, 2_000).await;
     app.sound(&marker[..50]).await;
-    assert_eq!(app.stay(SECOND).await.last().unwrap()["code"], "bad_sound");
+    // The answer for the line comes too, before it or after it.
+    let seen = app.stay(SECOND).await;
+    let errors = seen.iter().filter(|message| message["type"] == "error");
+    let codes: Vec<&Value> = errors.map(|error| &error["code"]).collect();
+    assert_eq!(codes, ["bad_sound"], "{seen:?}");
     // More than a second after the last error.
     sleep(SECOND / 4).await;
     for _ in 0..200 {
