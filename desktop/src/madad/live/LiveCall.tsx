@@ -1,6 +1,6 @@
 // The call in the window: the core's messages go into the store of lines, and what the frame shows of the call comes out of
 // it. The window decides nothing: what is missing is asked for again (web/follow.ts), and what nobody said is not shown.
-import { Component, memo, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { Component, memo, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { CallTime } from "../frame/clock";
 import type { FrameViewProps, Moment } from "../frame/FrameView";
 import type { CallState, Fact } from "../store/events";
@@ -8,7 +8,7 @@ import { LineStoreProvider, useCall, useLine, useLineStore, useTalking } from ".
 import type { CallView, LineStore } from "../store/lineStore";
 import { follow, type Follower } from "../web/follow";
 import { Lines, type LinesProps } from "../web/Lines";
-import { word, type WindowLang } from "../words";
+import { word } from "../words";
 import { coreCall } from "./core";
 
 /** What the frame shows of the call. */
@@ -89,15 +89,20 @@ function useCatchingUp(store: LineStore, call: CallView): boolean {
 /** The middle of the window during and after a call. It is drawn again for a choice of its own, not for all that changes
  *  around it. */
 export const CallLines = memo(function CallLines(props: LinesProps) {
-  return <Guard lang={props.lang}><Lines {...props} /></Guard>;
+  const lines = useMemo(() => <Lines {...props} />, [props]);
+  return <Guard of={useCall()} instead={<p className="mdf-notice" role="status">{word("window.crashedOften", props.lang)}</p>}>{lines}</Guard>;
 });
 
-/** A mistake in the lines takes only them away; the bars stay, and with them the way to close and open the window. What went
- *  wrong can hold words of the call, so it goes nowhere from here. */
-class Guard extends Component<{ lang: WindowLang; children: ReactNode }, { broken: boolean }> {
+/** A mistake in one part of the call takes only that part away; the bars stay, and with them the way to close the window.
+ *  `of`: when this changes (another card, a new call), the part is tried again. What went wrong can hold words of the call:
+ *  nothing here says it, and the window's root (main.tsx) says only that something did. */
+export class Guard extends Component<{ of: unknown; instead: ReactNode; children: ReactNode }, { broken: boolean }> {
   state = { broken: false };
   static getDerivedStateFromError = () => ({ broken: true });
+  componentDidUpdate(before: { of: unknown }, was: { broken: boolean }) {
+    if (was.broken && this.state.broken && before.of !== this.props.of) this.setState({ broken: false });
+  }
   render() {
-    return this.state.broken ? <p className="mdf-notice" role="status">{word("window.crashedOften", this.props.lang)}</p> : this.props.children;
+    return this.state.broken ? this.props.instead : this.props.children;
   }
 }

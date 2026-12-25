@@ -1,7 +1,7 @@
 // Pictures and measures of the call window with a call in it: the REAL page (src/main.tsx, views/call/CallApp) in the Mac
 // engine (WebKit) and the Windows engine (Chromium, as WebView2), with a core that plays a saved call. The frame alone has
 // its own pictures (madadFrameShots.mjs); this proves the joining: scripts/screens/madadLive.html.
-//   node scripts/madadLive.mjs <outdir> [--only=pictures,ends,late,killed,fast,long,quiet,next] [--engines=chromium,webkit]
+//   node scripts/madadLive.mjs <outdir> [--only=pictures,ends,late,killed,broken,fast,long,quiet,next] [--engines=chromium,webkit]
 //     --built=<dir>: keeps the built page there, and takes it from there the next time
 //     --minutes=11: how long "long" watches the memory (a call of three hours, played faster; not in a run without --only)
 import { build, preview } from "vite";
@@ -21,7 +21,7 @@ const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = process.argv[2];
 if (!out || out.startsWith("--")) throw new Error("give an output folder");
 const arg = (name, dflt) => (process.argv.find((a) => a.startsWith(`--${name}=`))?.split("=")[1] ?? dflt).split(",").filter(Boolean);
-const only = arg("only", "pictures,ends,late,killed,fast,quiet,next");
+const only = arg("only", "pictures,ends,late,killed,broken,fast,quiet,next");
 const minutes = Number(arg("minutes", "11")[0]);
 await mkdir(out, { recursive: true });
 
@@ -100,7 +100,13 @@ async function pictures(browser, engine) {
   }
 }
 
-const differs = (mine, want) => Object.keys(want).filter((key) => !isDeepStrictEqual(key === "agreed" ? { state: "none", items: [], ...mine[key] } : mine[key], want[key]));
+/** What the page knows differently. A window that opens late is told the time of day of that moment (state.mjs, `waited`):
+ *  its clock may stand later than the last message about the call, never earlier. */
+const differs = (mine, want) => Object.keys(want).filter((key) => {
+  if (key === "agreed") return !isDeepStrictEqual({ state: "none", items: [], ...mine[key] }, want[key]);
+  if (key !== "call" || !mine.call || !want.call) return !isDeepStrictEqual(mine[key], want[key]);
+  return !isDeepStrictEqual({ ...mine.call, wall: "" }, { ...want.call, wall: "" }) || Date.parse(mine.call.wall) < Date.parse(want.call.wall);
+});
 
 /** The three story calls to their end: what the page knows is what every reader knows, and nothing of it got out. */
 async function ends(browser, engine) {
@@ -179,6 +185,32 @@ async function killed(browser, engine) {
   }
 }
 
+/** A card that cannot be drawn (all its values are missing) takes only the strip away, and no word of the call gets out. */
+async function broken(browser, engine) {
+  const messages = (await story("en")).map((message) => {
+    const said = JSON.parse(message.text);
+    return said.type === "check.card" ? { ...message, text: JSON.stringify({ ...said, data: { card: { ...said.data.card, vars: {} } } }) } : message;
+  });
+  const card = messages.find(({ text }) => JSON.parse(text).type === "check.card");
+  const core = await pretendCore(messages, { at: card.at - messages[0].at - 1000 });
+  const view = await open(browser, core.address);
+  try {
+    await view.page.waitForFunction((seq) => window.madadLive.state().seq >= seq && document.querySelector(".mdf-strip-cards")?.textContent === "", card.seq, { timeout: 15000 });
+    const lines = (await inPage(view.page)).length;
+    const words = wordsOf(messages);
+    const text = new Set(view.said.join("\n").split(/[^\p{L}\p{N}]+/u));
+    const leaked = [...words].filter((w) => text.has(w));
+    // React names the place of a mistake in its text; the call window's root says one fixed sentence instead (main.tsx).
+    const more = view.said.filter((line) => /undefined|null|TypeError|\bat \w+ \(/.test(line)).length;
+    found(engine, "a card that cannot be drawn: the lines stay, and the console holds one fixed sentence", lines > 0 && leaked.length === 0 && more === 0, [`${lines} lines`, ...leaked, more > 0 ? `${more} mistakes written out by React` : ""].filter(Boolean).join(", "));
+  } catch (e) {
+    found(engine, "a card that cannot be drawn: the lines stay, and the console holds one fixed sentence", false, e.message.split("\n")[0]);
+  } finally {
+    await view.page.close();
+    await core.end();
+  }
+}
+
 /** Somebody who talks fast: how often the page is painted, and that no line in sight jumps back. */
 async function fast(browser, engine) {
   const core = await pretendCore(made("fast-speaker"));
@@ -222,12 +254,13 @@ async function quiet(browser, engine) {
   for (const [how, core] of [["no call", `http://127.0.0.1:${nothing.address().port}/`], ["the switch is off", "off"], ["a core that never answers", "silent"]]) {
     const view = await open(browser, core);
     try {
-      await view.page.waitForSelector(".mdf-time", { timeout: 15000 });
+      await view.page.waitForSelector('.mdf[data-moment="before"]', { timeout: 15000 });
       await sleep(4000);
       const { lines, call, errors } = { ...(await view.state()), errors: view.errors };
       const text = await view.page.evaluate(() => document.body.innerText.replace(/\s+/g, " "));
-      const time = await view.page.evaluate(() => document.querySelector(".mdf-time")?.textContent);
-      found(engine, `${how}: the frame of before, no error`, lines.length === 0 && call === null && errors.length === 0 && time === "0:00", errors.join(" | ") || text.slice(0, 160));
+      // Before a call there is no clock: a time would say that something runs.
+      const clock = await view.page.evaluate(() => document.querySelector(".mdf-time") !== null);
+      found(engine, `${how}: the frame of before, no error`, lines.length === 0 && call === null && errors.length === 0 && !clock, errors.join(" | ") || text.slice(0, 160));
       await view.page.screenshot({ path: join(out, `quiet-${how.replaceAll(" ", "-")}-${engine}.png`) });
     } catch (e) {
       found(engine, `${how}: the frame of before, no error`, false, [...view.errors, e.message.split("\n")[0]].join(" | "));
@@ -254,7 +287,8 @@ async function next(browser, engine) {
     await view.page.waitForSelector(".mdw-line", { timeout: 2000 });
     found(engine, "closed: it draws nothing and the lines go on; opened again it stands at now", later > seq, `message ${seq}, then ${later}`);
     await view.page.evaluate((address) => window.madadLive.follow(address), two.address);
-    await view.page.waitForFunction((lines) => { const s = window.madadLive.state(); return s.lines.length > 1 && s.lines.length < lines; }, (await view.state()).lines.length, { timeout: 20000 });
+    const other = JSON.parse(second.find(({ text }) => JSON.parse(text).data.sides).text).data.sides.them.name;
+    await view.page.waitForFunction((name) => { const s = window.madadLive.state(); return s.call?.sides?.them?.name === name && s.lines.length > 1; }, other, { timeout: 20000 });
     await view.page.waitForTimeout(500);
     const text = new Set((await view.page.evaluate(() => document.body.innerHTML)).split(/[^\p{L}\p{N}]+/u));
     const others = wordsOf(second);
@@ -270,7 +304,7 @@ async function next(browser, engine) {
   }
 }
 
-const parts = { pictures, ends, late, killed, fast, long, quiet, next };
+const parts = { pictures, ends, late, killed, broken, fast, long, quiet, next };
 try {
   await Promise.all(arg("engines", "chromium,webkit").map(async (engine) => {
     const browser = await (engine === "webkit" ? webkit : chromium).launch();

@@ -2,12 +2,16 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { callsOf, Channel, flushAsync, resetTauriMock, respondAll } from "../../test/tauri";
 import { KEPT_KEY } from "../adjust/choices";
-import { fastCall } from "../store/testCall";
+import { cardOf, fastCall } from "../store/testCall";
 import { word } from "../words";
 import { CallFrame, SmallBar } from "./index";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
+
+/** The page follows the call once, whichever test here opens the window first, and `resetTauriMock` forgets how. */
+let line: (typeof Channel.instances)[number] | undefined;
+const theLine = () => (line ??= Channel.instances[0]);
 
 beforeEach(() => {
   resetTauriMock();
@@ -15,7 +19,7 @@ beforeEach(() => {
 });
 
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
-afterEach(() => { delete document.documentElement.dataset.platform; });
+afterEach(() => { theLine(); vi.unstubAllGlobals(); delete document.documentElement.dataset.platform; });
 
 describe("the parts that the call window's pages load", () => {
   it("close and small bar only close the window, and the middle button enlarges it", () => {
@@ -86,34 +90,51 @@ describe("the call that this computer records", () => {
 
   // The page has one call for as long as it lives, so this is one test from its first message to the next call.
   it("fills the frame: the state, the time, the names and the lines; closed it goes on, and the next call leaves nothing of it", async () => {
+    // Wide enough for the name of the app: a narrower frame leaves it out.
+    vi.stubGlobal("innerWidth", 1440);
     const page = render(<CallFrame onClose={() => {}} onEnlarge={() => {}} />);
     await flushAsync();
     expect(screen.getByText(word("L.none", "en"))).toBeTruthy();
     expect(callsOf("madad_command")).toEqual([]);
-    const [channel] = Channel.instances.filter((one) => callsOf("madad_follow").some((args) => args.channel === one)).slice(-1);
-    // The follower of the tests above may have begun it: a page asks once, however often its window opens.
-    const core = channel ?? Channel.instances[0];
+    const core = theLine()!;
     const [first] = CALL;
     if (first.type !== "call.state") throw new Error("a call says first how it stands");
     const state = { ...first.data, checks: "paused" as const, app: "Google Meet", sides: { ...first.data.sides, them: { lang: "ar", name: "James" } } };
-    await act(async () => { [{ ...first, data: state }, ...CALL.slice(1, 200)].forEach((message) => core.onmessage(message)); await paint(); });
+    const hear = (messages: readonly unknown[]) => act(async () => { messages.forEach((message) => core.onmessage(message)); await paint(); });
+    await hear([{ ...first, data: state }, ...CALL.slice(1, 20)]);
     expect(screen.getByText(word("L.rec", "en"))).toBeTruthy();
     expect(screen.getByText("Google Meet")).toBeTruthy();
     expect(screen.getAllByText("James").length).toBeGreaterThan(0);
     expect(document.querySelector(".mdf-time")?.textContent).toMatch(/^0:\d\d$/);
     // The relay is not there: nothing is checked, and the strip says so.
-    expect(document.body.textContent).toContain(word("strip.noChecks", "en"));
+    const cards = () => document.querySelector(".mdf-strip-cards")?.textContent;
+    expect(cards()).toContain(word("strip.noChecks", "en"));
+    await hear(CALL.slice(20, 200));
+    expect(cards()).toContain("This changed in the same call");
     const lines = shown();
     expect(lines).toBeGreaterThan(5);
 
     page.unmount();
-    await act(async () => { CALL.slice(200, 300).forEach((message) => core.onmessage(message)); await paint(); });
+    await hear(CALL.slice(200, 400));
     render(<CallFrame onClose={() => {}} onEnlarge={() => {}} />);
+    await hear([]);
     expect(shown()).toBeGreaterThan(lines);
 
-    await act(async () => { core.onmessage({ ...first, call: "c_next", data: { ...state, sides: { ...state.sides, them: { lang: "ar", name: "Sara" } } } }); await paint(); });
+    await hear([{ ...first, call: "c_next", data: { ...state, sides: { ...state.sides, them: { lang: "ar", name: "Sara" } } } }]);
     expect(shown()).toBe(0);
     expect(document.body.textContent).not.toContain("James");
     expect(screen.getAllByText("Sara").length).toBeGreaterThan(0);
+
+    // A card that cannot be drawn takes only the strip away, until the next one comes. Both guards tell React's root, and
+    // what that writes down is main.tsx's.
+    const said = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const next = (seq: number, type: string, data: unknown) => ({ ...first, call: "c_next", seq, type, data });
+    await hear([next(2, "check.card", { card: { ...cardOf("card-1", "amber", "me-1"), vars: {} } })]);
+    expect(cards()).toBe("");
+    expect(button("Close this window. Recording continues.")).toBeTruthy();
+    expect(screen.getAllByText("Sara").length).toBeGreaterThan(0);
+    await hear([next(3, "check.gone", { card_id: "card-1", reason: "closed" })]);
+    expect(cards()).toContain(word("strip.noChecks", "en"));
+    said.mockRestore();
   });
 });

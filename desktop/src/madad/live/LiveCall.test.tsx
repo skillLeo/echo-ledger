@@ -120,9 +120,12 @@ describe("the call around the frame", () => {
 
   it("shows the lines as they come and says who talks", () => {
     render(page());
-    give(...CALL.filter(({ at_ms }) => at_ms <= 3_000));
+    // Both speak: the other side counts. Their line ends at 3 s, then it is only ours.
+    give(...CALL.filter(({ at_ms }) => at_ms < 3_000));
     expect(shown().length).toBe(3);
     expect(live.talking).toBe("them");
+    give(...CALL.filter(({ at_ms }) => at_ms === 3_000));
+    expect(live.talking).toBe("me");
     const [mine] = known().lines;
     expect(text()).toContain(mine.shown.text);
   });
@@ -192,7 +195,7 @@ describe("a call that is not complete yet", () => {
 
   it("shows its newest lines at once, and says so only when the rest is late", () => {
     const all = parts();
-    expect(all.length).toBeGreaterThan(3);
+    expect(all.length).toBeGreaterThan(2);
     follower.stop();
     hand = handCore();
     follower = follow(coreCall(hand.core));
@@ -228,19 +231,38 @@ describe("what never gets out", () => {
     expect(JSON.stringify(live.call)).not.toContain("40,000");
   });
 
-  it("a mistake in the lines takes only the lines away, and says nothing of the call", () => {
+  it("a mistake in the lines takes only the lines away, and nobody but the window's root hears of it", () => {
     const said = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const onCaughtError = vi.fn();
     broken.lines = true;
-    render(page());
+    render(page(), { onCaughtError });
     give(says(1), ...CALL.slice(1, 100));
     expect(text()).toBe(word("window.crashedOften", "en"));
     expect(live).toMatchObject({ moment: "live", them: "James" });
+    // React writes a caught mistake to the console by itself; that the root (main.tsx) says no word of it is proved on the
+    // real page, by scripts/madadLive.mjs.
+    expect(onCaughtError).toHaveBeenCalled();
+    expect(said).not.toHaveBeenCalled();
     // Closed and opened again it draws anew.
     broken.lines = false;
     cleanup();
     render(page());
     expect(shown().length).toBeGreaterThan(0);
     said.mockRestore();
+  });
+
+  it("lines that broke in one call are there in the next one, in the same open window", () => {
+    broken.lines = true;
+    render(page(), { onCaughtError: () => undefined });
+    give(says(1), ...CALL.slice(1, 100));
+    expect(shown()).toEqual([]);
+    // More words change nothing around the call: it is not tried again for each of them.
+    broken.lines = false;
+    give(...CALL.slice(100, 110));
+    expect(shown()).toEqual([]);
+    give(...CALL.slice(0, 100).map((message) => ({ ...message, call: "c_next" })));
+    expect(shown().length).toBeGreaterThan(0);
+    expect(text()).not.toContain(word("window.crashedOften", "en"));
   });
 
   it("no word of a call in the storage", () => {

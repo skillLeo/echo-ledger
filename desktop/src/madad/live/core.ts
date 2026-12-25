@@ -23,7 +23,8 @@ export function coreCall(followCore: FollowCore = followCall): CallSource {
       const hear = (message: unknown) => {
         if (open && isMessage(message)) give(message);
       };
-      // What the core says about a failure is not shown and not written down: it changes nothing here.
+      // What the core says about a failure is not shown and not written down. It is not asked again either: this command
+      // refuses nobody. When the switch goes off the window goes with its page, and the next one asks anew.
       followCore(hear, from).catch(() => undefined);
       return () => void (open = false);
     },
