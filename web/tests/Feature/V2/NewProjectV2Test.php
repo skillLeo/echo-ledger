@@ -125,5 +125,7 @@ it('says the dialog in Urdu', function () {
 
     Livewire::test(ListClients::class)->mountAction('newProject')
         ->assertMountedActionModalSee(['نیا پروجیکٹ', 'پروجیکٹ بنائیں', 'ان کی کالز خود یہاں آئیں', 'یہ پروجیکٹ کیا ہے؟', 'چاہیں تو ایک سطر۔'])
-        ->assertMountedActionModalSeeHtml(['aria-label="رنگ"', 'aria-label="فیروزی"']);
+        ->assertMountedActionModalSeeHtml(['aria-label="رنگ"', 'aria-label="فیروزی"'])
+        // The Name field's required mark, as a screen reader says it (BW-92).
+        ->assertMountedActionModalSee('(ضروری)')->assertMountedActionModalDontSee('(required)');
 });
