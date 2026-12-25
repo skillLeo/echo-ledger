@@ -408,7 +408,7 @@ internal fun slashed(base: ImageVector, name: String): ImageVector {
 }
 
 /** The brush the icon draws with (Material's icons are one colour, tinted where they are shown). */
-private fun firstInk(group: VectorGroup): androidx.compose.ui.graphics.Brush? {
+internal fun firstInk(group: VectorGroup): androidx.compose.ui.graphics.Brush? {
     for (node in group) {
         when (node) {
             is VectorPath -> (node.fill ?: node.stroke)?.let { return it }

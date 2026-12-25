@@ -147,16 +147,16 @@ fun LabelPreview(name: String, colour: String?, icon: String?, modifier: Modifie
 }
 
 /**
- * A label's mark: its icon in its colour ([iconSize]: a chip's small one, a menu row's large one), or its dot when it
- * has none or this app doesn't know the icon yet.
+ * A label's mark: its icon from the shared list ([LabelIcons]) in its colour ([iconSize]: a chip's small one, a menu
+ * row's large one), or its dot when it has none or the list doesn't have that icon.
  */
 @Composable
 fun LabelMark(colour: String?, icon: String?, modifier: Modifier = Modifier, iconSize: Dp = EchoTokens.Icon.sm) {
     val c = EchoV2.colors
     val look = LabelLook.look(colour, c.isDark, c.bgSurface)
-    val vector = icon?.let { ProjectLook.ICONS[it] }
+    val vector = LabelIcons.current.vector(icon)
     if (vector != null) {
-        Icon(vector, null, modifier.size(iconSize), tint = look?.text ?: c.textSecondary)
+        Icon(vector, null, modifier.size(iconSize).testTag(LABEL_MARK_ICON_TAG), tint = look?.text ?: c.textSecondary)
     } else {
         Box(modifier.size(EchoTokens.Component.statusDotSize).background(look?.dot ?: c.bgSubtle, CircleShape))
     }
@@ -209,3 +209,4 @@ private fun IconChoice(key: String?, words: String, selected: Boolean, colour: S
 internal const val LABEL_COLOUR_TAG = "label-colour-"
 internal const val LABEL_ICON_TAG = "label-icon-"
 internal const val LABEL_PREVIEW_TAG = "label-preview"
+internal const val LABEL_MARK_ICON_TAG = "label-mark-icon"
