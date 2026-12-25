@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Models\User;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -26,7 +27,7 @@ final class WebSessions
      *
      * @return list<array{id: string, ip: string|null, browser: string, last_active: Carbon, current: bool}>
      */
-    public function list(int $userId, ?string $currentId): array
+    public function list(int $userId, ?string $currentId, ?string $locale = null): array
     {
         if (! self::available()) {
             return [];
@@ -36,7 +37,7 @@ final class WebSessions
             ->map(fn (object $row): array => [
                 'id' => (string) $row->id,
                 'ip' => isset($row->ip_address) ? (string) $row->ip_address : null,
-                'browser' => self::describe(isset($row->user_agent) ? (string) $row->user_agent : ''),
+                'browser' => self::describe(isset($row->user_agent) ? (string) $row->user_agent : '', $locale),
                 'last_active' => Carbon::createFromTimestamp((int) $row->last_activity),
                 'current' => $row->id === $currentId,
             ])->values()->all();
@@ -91,8 +92,11 @@ final class WebSessions
         return $count;
     }
 
-    /** "Chrome on Windows" from a user agent; good enough to recognise a browser, not a fingerprint. */
-    public static function describe(string $agent): string
+    /**
+     * "Chrome on Windows" from a user agent; good enough to recognise a browser, not a fingerprint. "on" and "A browser"
+     * are in [$locale] (the page's when null), the browser and system names as they are: ":os پر :browser" in Urdu.
+     */
+    public static function describe(string $agent, ?string $locale = null): string
     {
         $browser = match (true) {
             str_contains($agent, 'Edg/') => 'Edge',
@@ -100,7 +104,7 @@ final class WebSessions
             str_contains($agent, 'Firefox/') => 'Firefox',
             str_contains($agent, 'Chrome/') => 'Chrome',
             str_contains($agent, 'Safari/') => 'Safari',
-            default => 'A browser',
+            default => __('A browser', [], $locale),
         };
         $os = match (true) {
             str_contains($agent, 'Windows') => 'Windows',
@@ -111,6 +115,12 @@ final class WebSessions
             default => null,
         };
 
-        return $os === null ? $browser : "{$browser} on {$os}";
+        return $os === null ? $browser : __(':browser on :os', ['browser' => $browser, 'os' => $os], $locale);
+    }
+
+    /** This request's browser, named in [$user]'s language: for an email to them, which is in it too. */
+    public static function thisBrowserFor(User $user): string
+    {
+        return self::describe((string) request()->userAgent(), $user->preferredLocale());
     }
 }

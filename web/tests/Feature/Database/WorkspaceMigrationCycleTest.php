@@ -2463,6 +2463,43 @@ it('adds a project\'s icon, colour and description, empty for every project, and
         ->and($schema->hasColumn('clients', 'description'))->toBeFalse()->and($db->table('clients')->where('id', $project)->value('name'))->toBe('Acme Holdings');
 });
 
+/** Labels v2 (2.0.0-ce): a list's icon, a deleted list kept a minute for Undo, and when an account got the default labels. */
+const CYCLE_LABELS_V2 = '2027_02_09_000001_labels_keep_an_icon_and_an_undo';
+
+it('gives lists an icon, keeps deleted ones for Undo and marks accounts given the default labels, and takes it all away again', function () {
+    $db = cycleConnection();
+    $schema = $db->getSchemaBuilder();
+    cycleArtisan('migrate:fresh');
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_LABELS_V2)]);
+    expect($schema->hasColumn('label_lists', 'icon'))->toBeFalse()->and($schema->hasTable('label_list_undos'))->toBeFalse()
+        ->and($schema->hasColumn('users', 'default_labels_at'))->toBeFalse();
+    $now = now();
+    $userId = $db->table('users')->insertGetId(['name' => 'Owner', 'email' => 'owner@example.test', 'password' => 'x', 'created_at' => $now, 'updated_at' => $now]);
+    $workspace = $db->table('workspaces')->insertGetId(['name' => 'Personal', 'plan_id' => (int) $db->table('plans')->value('id'), 'created_at' => $now, 'updated_at' => $now]);
+    $list = $db->table('label_lists')->insertGetId(['workspace_id' => $workspace, 'user_id' => $userId, 'label_key' => 'clients', 'name' => 'Clients', 'color' => '#e15f56',
+        'position' => 0, 'created_at' => $now, 'updated_at' => $now]);
+
+    cycleArtisan('migrate');
+    // The lists there are keep their name and colour, with no icon (the dot); nobody has had the default labels yet.
+    expect((array) $db->table('label_lists')->where('id', $list)->first(['name', 'color', 'icon']))->toEqual(['name' => 'Clients', 'color' => '#e15f56', 'icon' => null])
+        ->and($db->table('users')->where('id', $userId)->value('default_labels_at'))->toBeNull()
+        ->and($schema->getColumnListing('label_list_undos'))->toEqualCanonicalizing(['id', 'workspace_id', 'user_id', 'label_key', 'name', 'color', 'icon', 'position', 'labels',
+            'restore_until', 'created_at', 'updated_at']);
+    $undo = ['workspace_id' => $workspace, 'user_id' => $userId, 'label_key' => 'home', 'name' => 'Home', 'position' => 1, 'labels' => '{"Home":[]}',
+        'restore_until' => $now->copy()->addMinute(), 'created_at' => $now, 'updated_at' => $now];
+    $db->table('label_list_undos')->insert($undo);
+    // One Undo per deleted list of a person.
+    expect(fn () => $db->table('label_list_undos')->insert($undo))->toThrow(QueryException::class);
+    $db->table('label_lists')->where('id', $list)->update(['icon' => 'briefcase']);
+    $db->table('users')->where('id', $userId)->update(['default_labels_at' => $now]);
+
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_LABELS_V2)]);
+    expect($schema->hasTable('label_list_undos'))->toBeFalse()->and($schema->hasColumn('label_lists', 'icon'))->toBeFalse()
+        ->and($schema->hasColumn('users', 'default_labels_at'))->toBeFalse()
+        ->and((array) $db->table('label_lists')->where('id', $list)->first(['name', 'color', 'position']))->toEqual(['name' => 'Clients', 'color' => '#e15f56', 'position' => 0])
+        ->and($db->table('users')->where('id', $userId)->value('email'))->toBe('owner@example.test');
+});
+
 /** The paid feature Translated captions named in the plans (Madad). */
 const CYCLE_TRANSLATED_CAPTIONS = '2027_02_11_000001_plans_name_translated_captions';
 

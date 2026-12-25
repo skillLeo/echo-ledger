@@ -35,6 +35,7 @@ use App\Services\Staff\StaffAccess;
 use App\Support\AssistName;
 use App\Support\Brand;
 use App\Support\BrowserTimezone;
+use App\Support\Labels\LabelsV2;
 use Closure;
 use Filament\Actions\Action;
 use Filament\Enums\ThemeMode;
@@ -214,6 +215,8 @@ class AppPanelProvider extends PanelProvider
             // PR-H09: the account menu's Send feedback window, once on the page, wherever the new account menu is drawn.
             ->renderHook(PanelsRenderHook::BODY_END, self::here(fn (): View|string => (ConsoleV2::shell() || ConsoleV2::frame()) && auth()->check()
                 ? view('filament.v2.send-feedback') : ''))
+            // labels_v2: the label editor and Delete's question, opened from the sidebar, Settings › Labels and a row's menu.
+            ->renderHook(PanelsRenderHook::BODY_END, self::here(fn (): View|string => auth()->check() && LabelsV2::on() ? view('filament.v2.label-windows') : ''))
             ->profile(EditProfile::class, isSimple: false)
             // The avatar menu: the top bar draws its own (filament.shell.user-menu, since v1.7: who you are, Upgrade or
             // Plan & usage, Settings, the theme, the admin panel for staff, Sign out); these items are Filament's copy.
