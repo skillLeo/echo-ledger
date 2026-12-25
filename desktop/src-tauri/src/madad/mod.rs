@@ -61,8 +61,8 @@ pub fn is_on() -> bool {
     runs().is_some()
 }
 
-/// Follows the switch, at the app's start and whenever it changes (`ui_flags::announce`). This is the only place where the
-/// worker starts.
+/// Follows the switch, at the app's start, whenever it changes (`ui_flags::announce`), and when a window asks. This is the
+/// only place where the worker starts.
 pub fn follow_flag(app: &AppHandle, on: bool) {
     let mut runs = runs();
     if on == runs.is_some() {
@@ -97,8 +97,10 @@ pub fn follow_flag(app: &AppHandle, on: bool) {
     // tauri::async_runtime::spawn(pass_on(crate::stt::heard::ears().listen(), door.clone()));
     let (tells, to) = (app.clone(), door.clone());
     let listens = app.listen_any("recording:state", move |_| {
+        // The time comes first, so what is read is never older than it says.
+        let at = time();
         if let Some(recorded) = recorded_now(&tells) {
-            to.put(Order::Recorded(recorded, time()));
+            to.put(Order::Recorded(recorded, at));
         }
     });
     *runs = Some(Runs { door, listens });
@@ -174,18 +176,27 @@ fn wall() -> String {
 
 /// A window of the app that follows.
 struct Page {
-    app: AppHandle,
-    label: String,
+    /// The channel itself says nothing when its window is gone.
+    window: Box<dyn Fn() -> bool + Send>,
     channel: Channel<InvokeResponseBody>,
+}
+
+impl Page {
+    fn of(window: &WebviewWindow, channel: Channel<InvokeResponseBody>) -> Self {
+        let (app, label) = (window.app_handle().clone(), window.label().to_string());
+        Self {
+            window: Box::new(move || app.get_webview_window(&label).is_some()),
+            channel,
+        }
+    }
 }
 
 impl Reader for Page {
     fn is_there(&self) -> bool {
-        self.app.get_webview_window(&self.label).is_some()
+        (self.window)()
     }
 
     fn give(&self, message: &Message) -> bool {
-        // The channel itself says nothing when its window is gone.
         self.is_there()
             && self
                 .channel
@@ -204,17 +215,18 @@ pub fn madad_follow(
     lines: Option<usize>,
     channel: Channel<InvokeResponseBody>,
 ) {
+    // A window can be faster than the news of the switch that opened it. It asks only once.
+    let app = window.app_handle();
+    follow_flag(
+        app,
+        crate::ui_flags::cached(&app.state::<crate::AppState>()).is_on(FLAG),
+    );
     if let Some(runs) = &*runs() {
-        let (app, label) = (window.app_handle().clone(), window.label().to_string());
         runs.door.put(Order::Follow {
-            label: label.clone(),
+            label: window.label().to_string(),
             from,
             lines,
-            reader: Box::new(Page {
-                app,
-                label,
-                channel,
-            }),
+            reader: Box::new(Page::of(&window, channel)),
         });
     }
 }
@@ -222,9 +234,14 @@ pub fn madad_follow(
 /// What the user does in a window (contract, section 7). It has no answer: what changes comes as messages.
 #[tauri::command]
 pub fn madad_command(command: UserCommand) {
-    if let (Some(runs), UserCommand { v: 1, command }) = (&*runs(), command) {
-        runs.door.put(Order::Command(command));
+    if let (Some(runs), Some(order)) = (&*runs(), order_of(command)) {
+        runs.door.put(order);
     }
+}
+
+/// What the worker gets for it: nothing when it is of a version this app does not know.
+fn order_of(command: UserCommand) -> Option<Order> {
+    (command.v == 1).then_some(Order::Command(command.command))
 }
 
 /// `{"v": 1, "command": "fact.pick", "command_id": "k-81", "call": "c_7f3k", "data": {...}}`
@@ -234,3 +251,6 @@ pub struct UserCommand {
     #[serde(flatten)]
     command: madad_record::input::Command,
 }
+
+#[cfg(test)]
+mod tests;
