@@ -898,6 +898,336 @@
       "ar": "الإخفاء متوقف. يمكن للآخرين رؤية هذه النافذة عند مشاركة الشاشة وتسجيلها. يمكنك إخفاؤها من «تخصيص».",
       "ur": "چھپانا بند ہے۔ دوسرے یہ ونڈو اسکرین شیئر اور ریکارڈنگ میں دیکھ سکتے ہیں۔ آپ اسے ”سیٹنگ“ میں چھپا سکتے ہیں۔",
       "note": "New text, not in the design: the sentence that opens from the privacy sign"
+    },
+    "window.close": {
+      "en": "Close this window",
+      "ar": "إغلاق النافذة",
+      "ur": "ونڈو بند کریں",
+      "note": "New text, not in the design: the X before and after a call, when nothing is recorded"
+    },
+    "window.closeWhilePaused": {
+      "en": "Close this window. Recording stays paused.",
+      "ar": "إغلاق النافذة. يبقى التسجيل متوقفًا مؤقتًا.",
+      "ur": "ونڈو بند کریں۔ ریکارڈنگ رکی رہے گی۔",
+      "note": "New text, not in the design: the X while the recording is paused"
+    },
+    "window.bigger": {
+      "en": "Make bigger",
+      "ar": "تكبير النافذة",
+      "ur": "ونڈو بڑی کریں",
+      "note": "New text, not in the design: Windows' middle button. The window becomes as large as the screen allows; it is never full screen"
+    },
+    "window.more": {
+      "en": "More",
+      "ar": "المزيد",
+      "ur": "مزید",
+      "note": "New text, not in the design: the bottom bar in a small window, for the buttons that have no room"
+    },
+    "window.emptyFile": {
+      "en": "What {assistant} knows from earlier calls and documents appears here.",
+      "ar": "يظهر هنا ما يعرفه {assistant} من المكالمات والمستندات السابقة.",
+      "ur": "پچھلی کالز اور دستاویزات سے {assistant} جو جانتا ہے، وہ یہاں نظر آئے گا۔",
+      "note": "New text: the side panel before anything stands in it"
+    },
+    "window.emptyAgreed": {
+      "en": "What both sides said yes to appears here.",
+      "ar": "يظهر هنا ما وافق عليه الطرفان.",
+      "ur": "جن باتوں پر دونوں نے ہاں کہا، وہ یہاں نظر آئیں گی۔",
+      "note": "New text: the side panel before anything stands in it"
+    },
+    "window.emptyAsk": {
+      "en": "Your questions about this call and their answers appear here.",
+      "ar": "تظهر هنا أسئلتك عن هذه المكالمة وإجاباتها.",
+      "ur": "اس کال کے بارے میں آپ کے سوال اور ان کے جواب یہاں نظر آئیں گے۔",
+      "note": "New text: the side panel before anything stands in it"
+    },
+    "adjust.asApp": {
+      "en": "Same as app",
+      "ar": "مثل التطبيق",
+      "ur": "ایپ جیسا",
+      "note": "New text, not in the design: the theme's normal choice"
+    },
+    "adjust.notYet": {
+      "en": "The grey ones do not work on this computer yet.",
+      "ar": "الخيارات الرمادية لا تعمل على هذا الكمبيوتر بعد.",
+      "ur": "گرے والے ابھی اس کمپیوٹر پر کام نہیں کرتے۔",
+      "note": "New text, not in the design: why some choices are grey"
+    },
+    "adjust.close": {
+      "en": "Close Adjust",
+      "ar": "إغلاق التخصيص",
+      "ur": "سیٹنگ بند کریں",
+      "note": "New text, not in the design: the X in a small window, where the panel covers the page"
+    },
+    "adjust.line": {
+      "en": "Width of the two sides",
+      "ar": "عرض الجانبين",
+      "ur": "دونوں حصوں کی چوڑائی",
+      "note": "New text, not in the design: the drag line's name"
+    },
+    "side.open": {
+      "en": "Side view next to your call",
+      "ar": "عرض جانبي بجوار المكالمة",
+      "ur": "کال کے ساتھ سائیڈ ویو",
+      "note": "New text, not in the design: opens the narrow window"
+    },
+    "side.whole": {
+      "en": "Back to the big window",
+      "ar": "العودة إلى النافذة الكبيرة",
+      "ur": "بڑی ونڈو پر واپس",
+      "note": "New text, not in the design: from the side view"
+    },
+    "side.private": {
+      "en": "Private",
+      "ar": "خاصة",
+      "ur": "نجی",
+      "note": "New text, not in the design: the privacy sign in the side view, only when it is proven"
+    },
+    "before.youSpeak": {
+      "en": "You speak and read",
+      "ar": "تتحدث وتقرأ",
+      "ur": "آپ بولتے اور پڑھتے ہیں",
+      "note": "The design's own words"
+    },
+    "before.theySpeak": {
+      "en": "{name} speaks",
+      "ar": "لغة {name}",
+      "ur": "{name} کی زبان",
+      "note": "New text, not in the design"
+    },
+    "before.they": {
+      "en": "The other side",
+      "ar": "الطرف الآخر",
+      "ur": "دوسری طرف",
+      "note": "New text, not in the design"
+    },
+    "before.checking": {
+      "en": "Checking…",
+      "ar": "جارٍ التحقق…",
+      "ur": "چیک ہو رہا ہے…",
+      "note": "New text, not in the design"
+    },
+    "before.fixFirst": {
+      "en": "One thing to fix",
+      "ar": "هناك شيء يجب إصلاحه",
+      "ur": "ایک چیز ٹھیک کرنی ہے",
+      "note": "New text, not in the design"
+    },
+    "before.lastAgreed": {
+      "en": "Last agreed",
+      "ar": "آخر اتفاق",
+      "ur": "آخری طے شدہ بات",
+      "note": "The design's own words"
+    },
+    "before.noDeal": {
+      "en": "Nothing agreed yet",
+      "ar": "لا يوجد اتفاق بعد",
+      "ur": "ابھی کچھ طے نہیں ہوا",
+      "note": "New text, not in the design"
+    },
+    "before.nothingOpen": {
+      "en": "Nothing is open",
+      "ar": "لا شيء مفتوح",
+      "ur": "کچھ باقی نہیں",
+      "note": "New text, not in the design"
+    },
+    "before.notReadYet": {
+      "en": "Still reading",
+      "ar": "ما زالت القراءة جارية",
+      "ur": "ابھی پڑھا جا رہا ہے",
+      "note": "New text, not in the design"
+    },
+    "before.reading": {
+      "en": "{assistant} has read {read} of {of} calls",
+      "ar": "قرأ {assistant} من المكالمات: {read} من {of}",
+      "ur": "{assistant} نے {of} میں سے {read} کالیں پڑھ لیں",
+      "note": "New text, not in the design"
+    },
+    "before.sentencesLater": {
+      "en": "{assistant} is preparing three sentences for this call.",
+      "ar": "يُعدّ {assistant} ثلاث جمل لهذه المكالمة.",
+      "ur": "{assistant} اس کال کے لیے تین جملے تیار کر رہا ہے۔",
+      "note": "New text, not in the design"
+    },
+    "before.pickWhy": {
+      "en": "Pick a person or project. {assistant} then shows what you agreed last time and what is still open.",
+      "ar": "اختر شخصًا أو مشروعًا. عندها يعرض {assistant} آخر اتفاق وما زال مفتوحًا.",
+      "ur": "شخص یا پروجیکٹ چنیں۔ پھر {assistant} دکھائے گا کہ پچھلی بار کیا طے ہوا اور کیا باقی ہے۔",
+      "note": "New text, not in the design"
+    },
+    "before.pick": {
+      "en": "Pick a person or project",
+      "ar": "اختر شخصًا أو مشروعًا",
+      "ur": "شخص یا پروجیکٹ چنیں",
+      "note": "New text, not in the design"
+    },
+    "before.stop": {
+      "en": "Stop",
+      "ar": "إيقاف",
+      "ur": "روکیں",
+      "note": "New text, not in the design"
+    },
+    "after.reading": {
+      "en": "{assistant} is still reading this call. That takes a few minutes. You can close the window.",
+      "ar": "ما زال {assistant} يقرأ هذه المكالمة. يستغرق ذلك بضع دقائق. يمكنك إغلاق النافذة.",
+      "ur": "{assistant} ابھی یہ کال پڑھ رہا ہے۔ اس میں چند منٹ لگتے ہیں۔ آپ ونڈو بند کر سکتے ہیں۔",
+      "note": "New text, not in the design"
+    },
+    "after.noSteps": {
+      "en": "No next steps from this call.",
+      "ar": "لا توجد خطوات تالية من هذه المكالمة.",
+      "ur": "اس کال سے کوئی اگلا کام نہیں نکلا۔",
+      "note": "New text, not in the design"
+    },
+    "after.nothingAgreed": {
+      "en": "Nothing was agreed in this call.",
+      "ar": "لم يُتفق على شيء في هذه المكالمة.",
+      "ur": "اس کال میں کچھ طے نہیں ہوا۔",
+      "note": "New text, not in the design"
+    },
+    "after.saidOnly": {
+      "en": "These points were said. Both sides have not said yes to all of them.",
+      "ar": "قيلت هذه النقاط، ولم يوافق الطرفان عليها كلها.",
+      "ur": "یہ باتیں کہی گئیں۔ دونوں نے سب پر ہاں نہیں کہا۔",
+      "note": "New text, not in the design"
+    },
+    "after.cardAgreed": {
+      "en": "Agreed",
+      "ar": "اتفقنا",
+      "ur": "بات پکی",
+      "note": "The design's own words"
+    },
+    "after.cardSaid": {
+      "en": "Said, not agreed yet",
+      "ar": "قيل ولم يُتفق عليه بعد",
+      "ur": "کہا گیا، ابھی طے نہیں",
+      "note": "New text, not in the design"
+    },
+    "after.needsYes": {
+      "en": "Works when both sides said yes",
+      "ar": "يعمل بعد موافقة الطرفين",
+      "ur": "دونوں کی ہاں کے بعد کام کرے گا",
+      "note": "New text, not in the design"
+    },
+    "after.step1": {
+      "en": "You send the card",
+      "ar": "ترسل البطاقة",
+      "ur": "آپ کارڈ بھیجتے ہیں",
+      "note": "The design's own words"
+    },
+    "after.step2": {
+      "en": "{name} taps “Yes, this is right”",
+      "ar": "يضغط {name} «نعم، هذا صحيح»",
+      "ur": "{name} «ہاں، یہ درست ہے» دباتے ہیں",
+      "note": "The design's own words"
+    },
+    "after.step3": {
+      "en": "It is saved as proof in the file",
+      "ar": "تُحفظ دليلًا في الملف",
+      "ur": "فائل میں ثبوت محفوظ ہو جاتا ہے",
+      "note": "The design's own words"
+    },
+    "after.reminderOn": {
+      "en": "Reminder set",
+      "ar": "تم ضبط التذكير",
+      "ur": "یاد دہانی لگ گئی",
+      "note": "New text, not in the design"
+    },
+    "after.copied": {
+      "en": "Link copied",
+      "ar": "نُسخ الرابط",
+      "ur": "لنک کاپی ہو گیا",
+      "note": "New text, not in the design"
+    },
+    "after.notYet": {
+      "en": "This does not work yet",
+      "ar": "هذا لا يعمل بعد",
+      "ur": "یہ ابھی کام نہیں کرتا",
+      "note": "New text, not in the design"
+    },
+    "after.learnedOne": {
+      "en": "{assistant} learned one new thing. Is it right?",
+      "ar": "تعلّم {assistant} شيئًا جديدًا. هل هو صحيح؟",
+      "ur": "{assistant} نے ایک نئی بات سیکھی۔ کیا یہ درست ہے؟",
+      "note": "New text, not in the design"
+    },
+    "after.nothingToCheck": {
+      "en": "Nothing new to check",
+      "ar": "لا جديد للتحقق منه",
+      "ur": "چیک کرنے کو کچھ نیا نہیں",
+      "note": "New text, not in the design"
+    },
+    "after.whatIsRight": {
+      "en": "What is right?",
+      "ar": "ما الصحيح؟",
+      "ur": "درست کیا ہے؟",
+      "note": "New text, not in the design"
+    },
+    "after.save": {
+      "en": "Save",
+      "ar": "حفظ",
+      "ur": "محفوظ کریں",
+      "note": "New text, not in the design"
+    },
+    "after.cancel": {
+      "en": "Cancel",
+      "ar": "إلغاء",
+      "ur": "رہنے دیں",
+      "note": "New text, not in the design"
+    },
+    "after.savedRight": {
+      "en": "Saved as right",
+      "ar": "حُفظ على أنه صحيح",
+      "ur": "درست کے طور پر محفوظ",
+      "note": "New text, not in the design"
+    },
+    "after.savedFixed": {
+      "en": "Fixed and saved",
+      "ar": "صُحّح وحُفظ",
+      "ur": "ٹھیک کر کے محفوظ",
+      "note": "New text, not in the design"
+    },
+    "after.leftOut": {
+      "en": "Left out",
+      "ar": "تُرك",
+      "ur": "چھوڑ دیا گیا",
+      "note": "New text, not in the design"
+    },
+    "pick.nobody": {
+      "en": "Nobody found for “{name}”",
+      "ar": "لا نتائج لـ«{name}»",
+      "ur": "”{name}“ کے لیے کوئی نہیں ملا",
+      "note": "New text, not in the design"
+    },
+    "pick.empty": {
+      "en": "No people or projects yet. Add one, and {assistant} remembers every call with them.",
+      "ar": "لا يوجد أشخاص أو مشاريع بعد. أضف واحدًا ليتذكر {assistant} كل مكالماتك معه.",
+      "ur": "ابھی کوئی شخص یا پروجیکٹ نہیں۔ ایک شامل کریں، {assistant} اس کی ہر کال یاد رکھے گا۔",
+      "note": "New text, not in the design"
+    },
+    "pick.add": {
+      "en": "Add “{name}”",
+      "ar": "أضف «{name}»",
+      "ur": "”{name}“ شامل کریں",
+      "note": "New text, not in the design"
+    },
+    "after.wanted": {
+      "en": "You wanted from this call",
+      "ar": "أردت من هذه المكالمة",
+      "ur": "آپ اس کال سے چاہتے تھے",
+      "note": "New text, not in the design"
+    },
+    "head.youSpeak": {
+      "en": "speaking {language}",
+      "ar": "تتحدث {language}",
+      "ur": "{language} بول رہے ہیں",
+      "note": "The design's words (L.meLang, L.themLang) with any language"
+    },
+    "head.theySpeak": {
+      "en": "speaking {language}",
+      "ar": "يتحدث {language}",
+      "ur": "{language} بول رہے ہیں",
+      "note": "The design's words (L.meLang, L.themLang) with any language"
     }
   }
 }
