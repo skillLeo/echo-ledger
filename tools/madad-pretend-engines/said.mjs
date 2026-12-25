@@ -31,6 +31,9 @@ export function phrasesOf(row, ms, write = (word) => word) {
   }));
 }
 
+/** How sure an engine is, as the natural logarithm that some of them write. JSON has no endless number, so 0 is -100. */
+export const logOf = (confidence) => Math.max(Math.log(confidence), -100);
+
 /** A word as the pieces a model writes, `size` letters each: a word is seldom one piece. */
 export function piecesOf(word, size) {
   const letters = [...word];
@@ -48,4 +51,15 @@ export function judgedOf({ writes, hears }, question) {
   const plain = (text) => text.trim().toLowerCase();
   const answer = { [plain(b)]: 'B', [plain(a)]: 'A' }[plain(hears)] ?? 'other';
   return JSON.stringify({ answer, words: hears });
+}
+
+/**
+ * A model that is held to a schema writes the schema's fields and nothing else. So a row that "hears" has no answer for a
+ * schema with other fields: the driver would get those, and read its own as missing.
+ */
+export function fitsSchema(answer, schema) {
+  if (!schema?.properties) return;
+  const [has, wants] = [Object.keys(JSON.parse(answer)), Object.keys(schema.properties)];
+  const other = [...has.filter((name) => !wants.includes(name)), ...wants.filter((name) => !has.includes(name))];
+  if (other.length) throw new Mistake(`the schema has the fields ${wants.join(', ')}, and a row that "hears" answers with ${has.join(', ')}; use "writes"`);
 }

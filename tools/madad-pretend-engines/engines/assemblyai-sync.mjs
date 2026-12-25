@@ -23,7 +23,11 @@ function transcribe({ headers, parts, pick }) {
   if (!audio) return refuse(400, 'Bad Request', 'the audio part is missing');
   const sent = parts.find((part) => part.name === 'config');
   const config = sent ? jsonOf(sent.body) : {};
-  if (config === null || typeof config !== 'object') return refuse(400, 'Bad Request', 'the config part is not valid JSON');
+  if (config === null || typeof config !== 'object' || Array.isArray(config)) return refuse(400, 'Bad Request', 'the config part is not valid JSON');
+  const listed = (value) => Array.isArray(value) && value.every((one) => typeof one === 'string');
+  if (config.keyterms_prompt !== undefined && !listed(config.keyterms_prompt)) return refuse(400, 'Bad Request', 'keyterms_prompt must be a list of texts');
+  if (![config.sample_rate, config.channels].every((one) => one === undefined || (Number.isInteger(one) && one > 0))) return refuse(400, 'Bad Request', 'sample_rate and channels must be whole numbers');
+  if (config.timestamps !== undefined && typeof config.timestamps !== 'boolean') return refuse(400, 'Bad Request', 'timestamps must be true or false');
   const terms = (config.keyterms_prompt ?? []).map((term) => term.trim()).filter(Boolean);
   if (terms.length > 100 || terms.join('').length > 8000) return refuse(400, 'Bad Request', 'keyterms_prompt takes 100 terms and 8000 characters');
   const languages = [config.language_codes ?? []].flat();
@@ -68,6 +72,7 @@ function transcribe({ headers, parts, pick }) {
 export default {
   id: 'assemblyai-sync',
   key: { header: 'authorization' },
+  wrong: (message) => refuse(400, 'Bad Request', message),
   routes: { 'POST /v1/transcribe': transcribe },
   /** Opens the connection before the first clip. It needs no key. */
   open: { 'GET /v1/warm': () => ({ status: 200, json: { warm: 'toasty' } }) },

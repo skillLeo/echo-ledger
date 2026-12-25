@@ -19,7 +19,7 @@ export function partsOf(contentType, body) {
     const named = (name) => new RegExp(`;\\s*${name}="([^"]*)"`, 'i').exec(head)?.[1] ?? null;
     parts.push({
       name: named('name'),
-      filename: named('filename'),
+      filename: named('filename') ?? unescapedOrNull(/;\s*filename\*=utf-8'[^']*'([^;\r\n]+)/i.exec(head)?.[1]),
       mime: /^content-type:\s*(.+)$/im.exec(head)?.[1].trim() ?? null,
       body: body.subarray(split + 4, next),
     });
@@ -82,9 +82,44 @@ export function clipOf(bytes, raw) {
   return { loudest, ms: Math.round((count / channels / rate) * 1000), sha256: sha256(samples) };
 }
 
-/** Every key and text in a JSON value. */
+/**
+ * Every sound a request holds, as clips, whatever its address and whether it is taken or not: file parts, a body that is a
+ * sound, and base64 inside JSON. Samples without a header are read as 16 kHz with one channel until the engine knows better.
+ */
+export function clipsIn({ headers, body, parts }) {
+  const clips = [];
+  const take = (bytes, mime, maybe = false) => {
+    const kind = soundKind(bytes);
+    if (bytes.length && (kind !== null || maybe || /^(audio|video)\//i.test(mime ?? ''))) clips.push(clipOf(bytes, kind === null ? { rate: 16000, channels: 1 } : undefined));
+  };
+  const walk = (value) => {
+    if (typeof value === 'string') {
+      const [, mime, data] = /^data:((?:audio|video)\/[^,]*);base64,(.*)$/is.exec(value) ?? [];
+      if (data !== undefined) take(Buffer.from(data, 'base64'), mime);
+    } else if (value !== null && typeof value === 'object') {
+      const data = value.data;
+      if (typeof data === 'string' && !data.startsWith('data:')) take(Buffer.from(data, 'base64'), value.mimeType ?? value.mime_type);
+      for (const one of Object.values(value)) walk(one);
+    }
+  };
+  if (parts) for (const part of parts) take(part.body, part.mime, part.filename !== null && [null, 'application/octet-stream'].includes(part.mime));
+  else if (/json/i.test(headers['content-type'] ?? '') || body[0] === 0x7b) walk(jsonOf(body));
+  else take(body, headers['content-type']);
+  return clips;
+}
+
+/** Whether a code names a language. */
+export function isLanguage(code) {
+  return /^[a-z]{2,3}$/.test(code) && new Intl.DisplayNames(['en'], { type: 'language', fallback: 'none' }).of(code) !== undefined;
+}
+
+/** Every key and text in a JSON value, and what is written as JSON inside one of its texts. */
 function* textsIn(value) {
-  if (typeof value === 'string') yield value;
+  if (typeof value === 'string') {
+    yield value;
+    const inside = /^\s*[[{"]/.test(value) ? jsonOf(Buffer.from(value)) : undefined;
+    if (inside !== undefined) yield* textsIn(inside);
+  }
   else if (typeof value === 'number') yield String(value);
   else if (Array.isArray(value)) for (const one of value) yield* textsIn(one);
   else if (value !== null && typeof value === 'object') {
@@ -111,11 +146,27 @@ function unescaped(text) {
   }
 }
 
-/** Every place a request can hold a text, each as a person would read it: escapes in JSON and in an address are undone. */
-export function* textsOf({ path, headers, body, parts }) {
+const unescapedOrNull = (text) => (text === undefined ? null : unescaped(text));
+
+/**
+ * Every place a request can hold a text, each as it was sent and as a person would read it: the escapes of an address and
+ * of JSON are undone, also those in a piece of JSON in the middle of a text.
+ */
+export function* textsOf(request) {
+  for (const text of placesOf(request)) {
+    yield text;
+    if (/\\u[0-9a-f]{4}/i.test(text)) yield text.replace(/\\u([0-9a-f]{4})/gi, (_, code) => String.fromCharCode(parseInt(code, 16)));
+  }
+}
+
+function* placesOf({ path, headers, body, parts }) {
   yield path;
   yield unescaped(path);
-  for (const [name, value] of Object.entries(headers)) yield `${name}: ${value}`;
+  for (const [name, value] of Object.entries(headers)) {
+    yield `${name}: ${value}`;
+    // Node reads a header byte by byte: this is the same one as UTF-8.
+    yield Buffer.from(String(value), 'latin1').toString('utf8');
+  }
   for (const part of parts ?? []) {
     yield part.name ?? '';
     yield part.filename ?? '';

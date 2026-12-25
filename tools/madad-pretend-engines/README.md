@@ -18,8 +18,8 @@ You need Node 22 or newer. There is nothing to install. Run the commands from th
 |---|---|
 | `slow` | the right answer, 5 seconds late (`ms` says another time) |
 | `never` | no answer, until the caller leaves |
-| `gone` | the connection breaks in the middle of the answer |
-| `broken` | a 200 whose JSON stops in the middle |
+| `gone` | the connection breaks in the middle of the answer, or `missing` characters before its end |
+| `broken` | a 200 whose JSON stops in the middle, or `missing` characters before its end |
 | `empty` | a 200 without a word, as if nobody spoke |
 | `nonsense` | a 200 in the right shape, with words and a number that nobody said |
 | `refuses` | the model will not answer this question (`gemini-3.8-flash` only) |
@@ -27,9 +27,11 @@ You need Node 22 or newer. There is nothing to install. Run the commands from th
 | `no-money` | the money is used up: 402, or what this engine sends. OpenAI sends a 429, as for `busy` |
 | `busy` | too many requests: 429. It says how long to wait only when the real one does; with `ms` it always does, in whole seconds |
 | `down` | the engine is overloaded: 503 |
+| `repeats` | an error that says the key, every text of the request and the words of the clip again: none of it may reach a log |
 
-An engine has one fault at a time. The clip and the whole request are kept, whatever the fault. `on` breaks one kind of
-request only, a method or one address of the table: `{ on: 'DELETE' }` lets the clip through and refuses the deletes.
+The clip and the whole request are kept, whatever the fault. `on` breaks one kind of request only, a method or one
+address of the table: `{ on: 'DELETE' }` lets the clip through and refuses the deletes. Each kind has one fault at a
+time, so an engine can be `slow` for its clips and `busy` for its deletes; where two fit, the more exact `on` wins.
 
 ## Start it
 
@@ -39,7 +41,8 @@ node tools/madad-pretend-engines/cli.mjs --port 8795 --answers answers.json --fa
 
 The first line it prints says where it is: `{"ready":true,"port":8795,"address":"http://127.0.0.1:8795"}`. Without
 `--port` it takes any free port. Send your driver there in place of the vendor's `https://…` host and keep the rest of
-the address. Any key will do, but there must be one: never use a real key here.
+the address. Any made-up key with "test" or "pretend" in it will do. Never use a real key here: one without these words
+gets a 500, and is not kept.
 
 A test in JavaScript needs no second program:
 
@@ -75,8 +78,10 @@ A list of rows. The first row that fits the clip gives the answer.
 | `confidence`, `locale` | of the whole phrase, where the engine gives one |
 | `phrases` | in place of `text`: several phrases, each with `text`, `words`, `confidence` and `locale`, as when the language changes |
 | `ms` | the length to say, for a file that is not decoded |
+| `id` | `null`: `scribe-v3` keeps the transcript but does not say its id, so nobody can delete it |
 | `hears` | for a judge: the words at the doubtful place. It answers with the reading that has them, A or B, and `other` when none has |
 | `writes` | for a judge: its whole answer, letter for letter: a wrong JSON, or `{"answer":"A","words":"seven"}` for a judge that always likes the first one |
+| `finish` | for a judge: why it stopped, in place of `STOP`: `MAX_TOKENS`, `SAFETY` |
 
 A judge takes only rows with `hears` or `writes`, and every other engine only rows with words. One row can have both.
 
@@ -99,37 +104,47 @@ A clip that no row fits gets a 500 that names the clip, so a hole in the table n
 | In JavaScript | Over the address | |
 |---|---|---|
 | `engines.answers(rows)` | `PUT /_pretend/answers` with the rows | new rows in place of the old ones |
-| `engines.fail('azure-mai', 'slow', { ms, times, on })` | `PUT /_pretend/fault` with `{"engine", "fault", "ms", "times", "on"}` | broken until it is mended, or for the next `times` requests |
+| `engines.fail('azure-mai', 'slow', { ms, times, on, missing })` | `PUT /_pretend/fault` with `{"engine", "fault", "ms", "times", "on", "missing"}` | broken until it is mended, or for the next `times` requests |
 | `engines.mend('azure-mai')` | `DELETE /_pretend/fault?engine=azure-mai` | whole again; without a name, all of them |
-| `engines.requests({ engine })` | `GET /_pretend/requests?engine=azure-mai` | every request, in order |
+| `engines.requests({ engine })` | `GET /_pretend/requests?engine=azure-mai` | every request, in order. With `&sound=no` only the number of `bytes` stands where sound was |
 | `engines.holding('marker')` | `POST /_pretend/holding` with `{"text": "marker"}` | the requests that hold this text anywhere |
 | `engines.copies({ engine })` | `GET /_pretend/copies?engine=scribe-v3` | what the engines keep of us: `{ engine, kind, id, request, deleted }` |
 | `engines.clear()` | `DELETE /_pretend/requests` | forgets the requests and the copies |
 
-A request is `{ n, engine, method, path, headers, parts or body, clip, at_ms, status, fault, hung_up }`. `hung_up` is
-true when the caller left before the whole answer was there. `status` is null when no answer went out. A request to an
-address that no engine has is kept too, with `engine` null. Over the address, bytes that are no text come as `base64`.
+A request is `{ n, engine, method, path, headers, parts or body, clips, clip, at_ms, status, fault, hung_up }`. `clips`
+are all sounds it holds and `clip` is the one the engine heard, or the first: also when the request was refused or went
+to a wrong address, because the sound has left the house all the same. `hung_up` is true when the caller left before the
+whole answer was there. `status` is null when no answer went out. A request to an address that no engine has is kept
+too, with `engine` null. Over the address, bytes that are no text come as `base64`.
 
-A copy is there as soon as the engine has heard the clip, also when the answer is late, broken or never sent. After a test
-every copy must have `deleted: true`. `request` is the number `n` of the request that made it.
+A copy is there as soon as the engine has heard the clip, also when the answer is late, broken or never sent. `request`
+is the number `n` of the request that made it. After a test every copy whose id reached the driver must have `deleted:
+true`. Nobody can delete the others: an answer that never came or was cut before the id, an `id` of null, and what a
+judge keeps (`kind` is `log`). Those a driver must report as left behind.
 
 `holding` looks in the address, the headers, the body, every part and its file name, and undoes the escapes of JSON and
-of an address first. It looks for the text exactly as you write it. It does not listen to sound.
+of an address first, also those of JSON that stands inside a text. It looks for the text exactly as you write it. It
+does not listen to sound.
 
 Requests live in memory only, and only programs on this computer can reach them.
 
 ## What is copied, and what is a guess
 
 A pretend engine is never nicer than the real one. What its page does not say is a guess: check it with a real key and
-correct it here.
+correct it here. Where a page gives a limit without the answer above it, the answer here is an error.
 
 `azure-mai`
 
-- No word has a confidence, and a phrase's confidence is 0 unless the row says otherwise. Microsoft says it is always 0 for its
-  LLM speech; whether MAI gives a real one is not on its page.
+- No word has a confidence, and a phrase's confidence is 0 unless the row says otherwise. Microsoft says it is always 0
+  for its LLM speech; whether MAI gives a real one is not on its page.
 - Words come only with `enhancedMode.modelOptions.timestamps: "word"`. Options beside `enhancedMode` are ignored without
   a word.
 - A word is written in small letters where the phrase has a capital, as in Microsoft's sample.
+- `combinedPhrases` has a line end between the phrases.
+- A swear word comes as asterisks unless `profanityFilterMode` is `None`. Here "damn" stands for all of them.
+- It takes the languages of its page: MAI-Transcribe-2 lacks Welsh, Croatian, Javanese, Burmese and Serbian. Names go in
+  as `phraseList: { "phrases": [] }`: 200 names for MAI-Transcribe-2, 10,000 words for 2.5.
+- Only WAV, MP3, FLAC and OGG.
 - Guesses: the HTTP status of each error (400, 401, 403 for the money, 429), `Retry-After`, that two languages or
   `ar-AE` are refused, empty lists for a clip without speech, and the `locale` when no language was asked for (`en`).
 
@@ -145,24 +160,33 @@ correct it here.
 
 `scribe-v3`
 
-- The spaces between the words are in `words` too, with the type `spacing`. Another type comes from the row:
-  `{ "text": "(laughter)", "type": "audio_event" }`.
+- The spaces between the words are in `words` too, with the type `spacing`. Another type comes from the row: `{ "text":
+  "(laughter)", "type": "audio_event" }`.
 - How sure it is comes as `logprob`, a natural logarithm: 0 is certain.
-- It keeps the transcript until it is deleted.
-- Guesses: that a list is read as JSON or as the same field several times; the status and code for a sound that is no
-  sound or is too short, for `enable_logging=false`, and for deleting an unknown id (404); that a comma stays on its word.
+- Noises are written into the text and the words, as `(noise)` here, unless the request says `tag_audio_events=false`.
+  So a clip without speech is not empty.
+- It keeps the transcript until it is deleted, and the id stands at the end of the answer.
+- A list is the same field several times. One text with a JSON list in it is refused.
+- Guesses: how a noise reads and where it stands; the status and code for a sound that is no sound or is too short, for
+  `enable_logging=false`, and for deleting an unknown id (404); that a comma stays on its word.
 
 `gpt-transcribe`
 
-- No word and no time. `include[]=logprobs` gives pieces of words, each with a natural logarithm. A piece here has 4 letters.
-- The key goes behind the word `Bearer`. `response_format` is `json` only.
+- No word and no time. `include[]=logprobs` gives pieces of words, each with a natural logarithm. A piece here has 4
+  letters.
+- The key goes behind the word `Bearer`. `response_format` is `json` only. A code that is no language is refused.
 - An account without money gets a 429 with the code `credit_balance_exhausted`: waiting does not help there.
-- Guesses: the codes in the other errors, the 413 for a file above 25 MB, and that `languages` is always there.
+- Guesses: the codes in the other errors, the 413 for a file above 25 MB, that a file name without a known ending is
+  refused, and that `languages` is always there.
 
 `gemini-3.8-flash`
 
 - The JSON it writes is a text inside the JSON of the answer.
+- With a schema it writes the schema's fields. A row that `hears` has the fields `answer` and `words`: a schema with
+  other ones gets a 500, and needs `writes`.
+- It keeps the question in its logs unless the request says `store: false`. Such a copy cannot be deleted.
 - A question it will not answer gets a 200 with `promptFeedback` and without `candidates`.
 - The key goes into the header `x-goog-api-key`. In the address it is not taken here, because it would stand in logs.
-- Guesses: the body of every error; 401 for a wrong key (one page says 401, another counts it among the 400s); the status name
-  beside the 402; a fence around the JSON when the request does not ask for JSON; an answer without `parts` for an empty text.
+- Guesses: the body of every error; 401 for a wrong key (one page says 401, another counts it among the 400s); the
+  status name beside the 402; a fence around the JSON when the request does not ask for JSON; an answer without `parts`
+  for an empty text.

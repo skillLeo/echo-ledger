@@ -93,14 +93,14 @@ describe('the pretend engines', () => {
     const answer = await fetch(engines.address + path, { method: 'POST', body: sent, headers, signal });
     return { status: answer.status, headers: answer.headers, json: await answer.json() };
   }
-  const scribe = (sound, fields = {}, { key = KEY, path = '/v1/speech-to-text', signal } = {}) => form(path, key ? { 'xi-api-key': key } : {}, sound, { model_id: 'scribe_v3', language_code: 'en', ...fields }, signal);
+  const scribe = (sound, fields = {}, { key = KEY, path = '/v1/speech-to-text', signal } = {}) => form(path, key ? { 'xi-api-key': key } : {}, sound, { model_id: 'scribe_v3', language_code: 'en', tag_audio_events: 'false', ...fields }, signal);
   const openai = (sound, fields = {}, { key = `Bearer ${KEY}`, signal } = {}) => form('/v1/audio/transcriptions', key ? { Authorization: key } : {}, sound, { model: 'gpt-transcribe', 'languages[]': 'en', 'include[]': 'logprobs', ...fields }, signal);
 
-  /** The judge's question, as EL's judges ask it. */
+  /** The judge's question: the sentence with its gap, and the two readings. */
   const question = (a, b) => `Two programs wrote different words at one place.\nSentence: "the price is ___"  A: "${a}"  B: "${b}"\nAnswer as JSON.`;
   const JSON_ONLY = { responseFormat: { text: { mimeType: 'APPLICATION_JSON', schema: { type: 'object' } } }, thinkingConfig: { thinkingLevel: 'low' } };
-  async function gemini(sound, { ask = question('seven', 'nine'), config = JSON_ONLY, model = 'gemini-3.8-flash', mime = 'audio/wav', key = KEY, signal } = {}) {
-    const body = { contents: [{ role: 'user', parts: [{ inlineData: { mimeType: mime, data: sound.toString('base64') } }, { text: ask }] }], generationConfig: config };
+  async function gemini(sound, { ask = question('seven', 'nine'), config = JSON_ONLY, store = false, data, model = 'gemini-3.8-flash', mime = 'audio/wav', key = KEY, signal } = {}) {
+    const body = { contents: [{ role: 'user', parts: [{ inlineData: { mimeType: mime, data: data ?? sound.toString('base64') } }, { text: ask }] }], generationConfig: config, store };
     const answer = await fetch(`${engines.address}/v1beta/models/${model}:generateContent`, { method: 'POST', body: JSON.stringify(body), signal, headers: { 'content-type': 'application/json', ...(key && { 'x-goog-api-key': key }) } });
     return { status: answer.status, headers: answer.headers, json: await answer.json() };
   }
@@ -136,7 +136,7 @@ describe('the pretend engines', () => {
       const words = [{ text: 'نعم', start_ms: 100, end_ms: 400 }];
       engines.answers([{ phrases: [{ text: 'نعم', locale: 'ar', confidence: 0.4, words }, { text: 'okay', locale: 'en' }] }]);
       const { json } = await mai(wav(1), definition({ locales: undefined }));
-      assert.deepEqual(json.combinedPhrases, [{ text: 'نعم okay' }]);
+      assert.deepEqual(json.combinedPhrases, [{ text: 'نعم\nokay' }]);
       assert.deepEqual(json.phrases[0], {
         offsetMilliseconds: 100, durationMilliseconds: 300, text: 'نعم', words: [{ text: 'نعم', offsetMilliseconds: 100, durationMilliseconds: 300 }], locale: 'ar', confidence: 0.4,
       });
@@ -172,6 +172,24 @@ describe('the pretend engines', () => {
       assert.deepEqual(await refused(wav(1), definition({ locales: ['ar-AE'] })), [400, 'InvalidLocale']);
       assert.deepEqual(await refused(null), [400, 'EmptyAudioFile']);
       assert.deepEqual(await refused(wav(1).subarray(44)), [400, 'InvalidAudioFormat'], 'raw samples without a file header');
+      assert.deepEqual(await refused(Buffer.concat([Buffer.from([0x1a, 0x45, 0xdf, 0xa3]), wav(1)])), [400, 'InvalidAudioFormat'], 'WebM');
+      assert.deepEqual(await refused(wav(1), definition(), { path: MAI.replace('2025-10-15', 'banana') }), [400, 'InvalidParameterValue']);
+      assert.deepEqual(await refused(wav(1), definition({ locales: ['xx'] })), [400, 'InvalidLocale']);
+      assert.deepEqual(await refused(wav(1), definition({}, { modelOptions: { timestamps: 'words' } })), [400, 'InvalidParameterValue']);
+      const names = (count) => ({ phrases: Array(count).fill('Khan') });
+      assert.deepEqual(await refused(wav(1), definition({ phraseList: ['Khan'] })), [400, 'InvalidParameterValue'], 'a bare list');
+      assert.deepEqual(await refused(wav(1), definition({ phraseList: names(10_001) })), [400, 'InvalidParameterValue']);
+      const older = { model: 'MAI-Transcribe-2' };
+      assert.deepEqual(await refused(wav(1), definition({ phraseList: names(201) }, older)), [400, 'InvalidParameterValue']);
+      assert.deepEqual(await refused(wav(1), definition({ locales: ['hr'] }, older)), [400, 'InvalidLocale'], 'only 2.5 hears Croatian');
+      assert.equal((await mai(wav(1), definition({ phraseList: names(201), locales: ['hr'] }))).status, 200);
+    });
+
+    test('writes a swear word as asterisks unless the request says None', async () => {
+      engines.answers([{ text: 'Damn, okay' }]);
+      const words = async (changes) => { const [phrase] = (await mai(wav(1), definition(changes))).json.phrases; return [phrase.text, phrase.words[0].text]; };
+      assert.deepEqual(await words({}), ['****, okay', '****,']);
+      assert.deepEqual(await words({ profanityFilterMode: 'None' }), ['Damn, okay', 'damn,']);
     });
   });
 
@@ -211,7 +229,8 @@ describe('the pretend engines', () => {
       assert.deepEqual(await refused(null), [400, 'Bad Request']);
       assert.deepEqual(await refused(pcm(1), '{'), [400, 'Bad Request']);
       assert.deepEqual(await refused(pcm(1), { language_codes: ['ar', 'xx'] }), [400, 'Bad Request']);
-      assert.deepEqual(await refused(pcm(1), { keyterms_prompt: Array(101).fill('Khan') }), [400, 'Bad Request']);
+      for (const keyterms_prompt of [Array(101).fill('Khan'), 'Khan', [7], null]) assert.deepEqual(await refused(pcm(1), { keyterms_prompt }), [400, 'Bad Request']);
+      for (const wrong of [{ sample_rate: '16000' }, { channels: 0 }, { timestamps: 'yes' }, { language_codes: [7] }]) assert.deepEqual(await refused(pcm(1), wrong), [400, 'Bad Request']);
       assert.deepEqual(await refused(pcm(1), { channels: undefined }), [400, 'Bad Audio']);
       assert.deepEqual(await refused(pcm(1).subarray(1)), [400, 'Bad Audio']);
       assert.deepEqual(await refused(pcm(1), {}, { mime: 'audio/wav' }), [400, 'Bad Audio']);
@@ -240,6 +259,32 @@ describe('the pretend engines', () => {
       assert.deepEqual(Object.keys(raw.json.words[0]), ['text', 'type', 'logprob', 'speaker_id'], 'no times when none are asked for');
     });
 
+    test('its odd sides: noises as text unless told not to, no number for "not sure at all", an id that may be missing', async () => {
+      engines.answers([{ clip: 1, text: 'hello', confidence: 0 }, { clip: 2, text: '' }, { clip: 3, text: 'hello', locale: 'eng', id: null }]);
+      const noisy = async (clip) => { const { json } = await scribe(wav(clip), { tag_audio_events: undefined }); return [json.text, json.words.map((word) => word.type)]; };
+      assert.deepEqual(await noisy(1), ['(noise) hello', ['audio_event', 'spacing', 'word']]);
+      assert.deepEqual(await noisy(2), ['(noise)', ['audio_event']], 'a clip without speech is not empty then');
+      assert.equal((await scribe(wav(1))).json.words[0].logprob, -100);
+      const { json } = await scribe(wav(3));
+      assert.deepEqual([json.transcription_id, json.language_code], [null, 'eng']);
+      assert.equal(engines.copies().at(-1).deleted, false, 'the copy is there all the same');
+    });
+
+    test('an answer cut near its end still tells the id, one cut in the middle does not', async () => {
+      engines.answers([{ text: 'hello' }]);
+      const cut = async (options) => {
+        engines.fail('scribe-v3', 'broken', options);
+        const form = new FormData();
+        for (const [name, value] of [['model_id', 'scribe_v3'], ['file', new Blob([wav(1)])]]) form.set(name, value);
+        const text = await (await fetch(`${engines.address}/v1/speech-to-text`, { method: 'POST', body: form, headers: { 'xi-api-key': KEY } })).text();
+        assert.throws(() => JSON.parse(text), SyntaxError);
+        return text.includes(engines.copies().at(-1).id);
+      };
+      assert.deepEqual([await cut(), await cut({ missing: 1 })], [false, true]);
+      assert.throws(() => engines.fail('scribe-v3', 'broken', { missing: 0 }), /missing is a whole number above 0/);
+      assert.throws(() => engines.fail('scribe-v3', 'slow', { missing: 5 }), /for the faults gone and broken/);
+    });
+
     test('keeps the transcript until it is deleted, also when the driver had left before the answer', async () => {
       engines.answers([{ text: 'hello' }]);
       const { transcription_id: id } = (await scribe(wav(1))).json;
@@ -262,9 +307,13 @@ describe('the pretend engines', () => {
       assert.deepEqual(await code(wav(1), { model_id: undefined }), [422, 'body.model_id']);
       for (const [sound, fields, path] of [
         [null, {}], [wav(1), { model_id: 'scribe_v2' }], [wav(1), { language_code: 'english' }], [pcm(1), {}], [wav(1, 99), {}],
+        [wav(1), { keyterms: '["Khan","Zong"]' }], [wav(1), { secondary_language_codes: '["ar"]' }], [wav(1), { language_code: 'xx' }],
         [wav(1), { keyterms: 'one two three four five six' }], [wav(1), { keyterms: ['Khan', 'a<b'] }], [wav(1), {}, '/v1/speech-to-text?enable_logging=false'],
       ]) assert.deepEqual(await code(sound, fields, { path }), [400, 'invalid_parameters']);
-      assert.equal((await scribe(wav(1), { keyterms: ['Khan', 'Zong 4G'], secondary_language_codes: ['ar'] })).status, 200);
+      for (const [name, value] of [['numbers_format', 'banana'], ['diarize', 'maybe'], ['file_format', 'pcm'], ['timestamps_granularity', 'words'], ['tag_audio_events', 'no']]) {
+        assert.deepEqual(await code(wav(1), { [name]: value }), [422, `body.${name}`]);
+      }
+      assert.equal((await scribe(wav(1), { keyterms: ['Khan', 'Zong 4G'], secondary_language_codes: ['ar'], numbers_format: 'words' })).status, 200);
     });
   });
 
@@ -297,7 +346,9 @@ describe('the pretend engines', () => {
       assert.deepEqual(await about(wav(1), { response_format: 'verbose_json' }), [400, 'response_format']);
       assert.deepEqual(await about(wav(1), { language: 'en' }), [400, 'languages']);
       assert.deepEqual(await about(wav(1), { 'languages[]': ['ar', 'ar-AE'] }), [400, 'languages']);
+      assert.deepEqual(await about(wav(1), { 'languages[]': 'zz' }), [400, 'languages'], 'the form of a code, but no language');
       assert.deepEqual(await about(wav(1), { 'keywords[]': ['Khan', 'a\nb'] }), [400, 'keywords']);
+      assert.deepEqual(await about(null, { file: new File([wav(1)], 'clip') }), [400, 'file'], 'a file name without an ending');
       assert.equal((await openai(Buffer.concat([wav(1), Buffer.alloc(25 * 1024 * 1024)]))).status, 413);
     });
   });
@@ -326,6 +377,27 @@ describe('the pretend engines', () => {
       assert.match(hole.json.error, /has no A: "…" and B: "…"/);
     });
 
+    test('writes the fields of the schema: a row that hears has no answer for other ones', async () => {
+      engines.answers([{ clip: 1, hears: 'nine' }, { clip: 2, writes: '{"vote":"B","heard":"nine"}' }]);
+      const held = (...names) => ({ responseFormat: { text: { mimeType: 'APPLICATION_JSON', schema: { type: 'object', properties: Object.fromEntries(names.map((name) => [name, { type: 'string' }])) } } } });
+      assert.equal((await gemini(wav(1), { config: held('answer', 'words') })).status, 200);
+      for (const names of [['vote', 'heard'], ['answer', 'words', 'why'], ['answer']]) {
+        const { status, json } = await gemini(wav(1), { config: held(...names) });
+        assert.equal(status, 500);
+        assert.match(json.error, /the schema has the fields .*answers with answer, words/);
+      }
+      assert.equal(written((await gemini(wav(2), { config: held('vote', 'heard') })).json), '{"vote":"B","heard":"nine"}');
+    });
+
+    test('keeps the question in its logs unless the request says store: false, and may stop early', async () => {
+      engines.answers([{ writes: '{"answer":"A","wor', finish: 'MAX_TOKENS' }]);
+      const { json } = await gemini(wav(1));
+      assert.deepEqual([json.candidates[0].finishReason, written(json)], ['MAX_TOKENS', '{"answer":"A","wor']);
+      assert.deepEqual(engines.copies(), []);
+      for (const store of [undefined, true]) await gemini(wav(1), { store: store ?? null });
+      assert.deepEqual(engines.copies().map(({ engine, kind, deleted }) => [engine, kind, deleted]), Array(2).fill(['gemini-3.8-flash', 'log', false]));
+    });
+
     test('refuses what the real one does not take, and may refuse the question', async () => {
       engines.answers([{ hears: 'nine' }]);
       const name = async (sound, options) => {
@@ -338,6 +410,7 @@ describe('the pretend engines', () => {
       assert.deepEqual(await name(pcm(1), { mime: 'audio/l16' }), [400, 'INVALID_ARGUMENT']);
       assert.deepEqual(await name(wav(1), { config: { thinkingConfig: { thinkingLevel: 'minimal' } } }), [400, 'INVALID_ARGUMENT']);
       assert.deepEqual(await name(Buffer.alloc(16 * 1024 * 1024)), [400, 'INVALID_ARGUMENT'], 'above 20 MB as base64');
+      assert.deepEqual(await name(wav(1), { data: 7 }), [400, 'INVALID_ARGUMENT']);
       assert.equal((await gemini(pcm(1), { mime: 'audio/l16;rate=16000' })).status, 200);
       engines.fail('gemini-3.8-flash', 'refuses');
       const { status, json } = await gemini(wav(1));
@@ -345,8 +418,8 @@ describe('the pretend engines', () => {
     });
   });
 
-  // Plan 40, section 6, what concerns an engine: stops (never, gone, down), slow, nonsense, broken JSON, the key taken
-  // away, the money limit reached. `money` and `wait` are what this engine sends for no-money, and for busy as Retry-After.
+  // Everything that can go wrong with an engine: it stops (never, gone, down), is slow, writes nonsense or broken JSON, the
+  // key is taken away, the money is used up. `money` and `wait` are what this engine sends for no-money, and for busy as Retry-After.
   for (const { engine, ask, textOf, money, wait } of [
     { engine: 'azure-mai', ask: (options) => mai(wav(1), definition(), options), textOf: (json) => json.combinedPhrases.map((phrase) => phrase.text).join(' '), money: 403, wait: null },
     { engine: 'assemblyai-sync', ask: (options) => assemblyai(pcm(1), {}, options), textOf: (json) => json.text, money: 402, wait: '1' },
@@ -400,6 +473,13 @@ describe('the pretend engines', () => {
         }
       });
 
+      test('repeats: an error that says the key, the question\'s texts and the clip\'s words again', async () => {
+        engines.fail(engine, 'repeats');
+        const { status, json } = await ask();
+        assert.equal(status, 400);
+        for (const secret of [KEY, 'the price is nine thousand']) assert.ok(JSON.stringify(json).includes(secret), secret);
+      });
+
       test('busy says how long to wait, in seconds, where the engine says it or the test does', async () => {
         const waits = [];
         for (const ms of [undefined, 2500]) {
@@ -420,6 +500,21 @@ describe('the pretend engines', () => {
     assert.equal(engines.fail('scribe-v3', 'gone', { on: 'POST /v1/speech-to-text' }).on, 'POST /v1/speech-to-text');
     assert.throws(() => engines.fail('scribe-v3', 'busy', { on: 'GET' }), /scribe-v3 has no GET; it has POST \/v1\/speech-to-text, DELETE/);
     assert.throws(() => engines.fail('scribe-v3', 'refuses'), /scribe-v3 has no fault refuses/);
+  });
+
+  test('two kinds of request can be broken at once: the clip is late, and its delete is refused', async () => {
+    engines.answers([{ text: 'hello' }]);
+    engines.fail('scribe-v3', 'slow', { ms: 60 });
+    engines.fail('scribe-v3', 'busy', { on: 'DELETE' });
+    const start = performance.now();
+    const { transcription_id: id } = (await scribe(wav(1))).json;
+    assert.ok(performance.now() - start >= 55);
+    const erase = async () => (await fetch(`${engines.address}/v1/speech-to-text/transcripts/${id}`, { method: 'DELETE', headers: { 'xi-api-key': KEY } })).status;
+    assert.equal(await erase(), 429, 'the more exact one wins');
+    engines.fail('scribe-v3', 'down', { on: 'DELETE' });
+    assert.equal(await erase(), 503, 'a new one takes the place of the one for the same kind');
+    engines.mend('scribe-v3');
+    assert.equal(await erase(), 200);
   });
 
   test('one engine writes a wrong number while the other is right, and a fault of one leaves the other whole', async () => {
@@ -463,6 +558,8 @@ describe('the pretend engines', () => {
     });
 
     test('a mistake in the table is said at once', () => {
+      for (const words of [[], 'nine', [{}], ['nine']]) assert.throws(() => engines.answers([{ text: 'nine', words }]), /row 1 has words that are not a list/);
+      assert.throws(() => engines.answers([{ phrases: [{}] }]), /row 1 has a phrase without a text/);
       assert.throws(() => engines.answers([{ text: 'a', conf: 1 }]), /row 1 has "conf"/);
       assert.throws(() => engines.answers([{ clip: 1 }]), /row 1 has no text/);
       assert.throws(() => engines.answers([{ text: 'a', engine: 'azure' }]), /no engine azure; there are azure-mai, /);
@@ -515,7 +612,7 @@ describe('the pretend engines', () => {
       assert.deepEqual([audio.filename, audio.mime], ['clip.wav', 'audio/wav']);
       assert.ok(audio.body.equals(sound));
       assert.deepEqual(JSON.parse(first.parts.find((part) => part.name === 'definition').body), JSON.parse(JSON.stringify(said)));
-      assert.deepEqual([second.n, second.status, second.clip], [2, 401, null], 'a refused one is kept too');
+      assert.deepEqual([second.n, second.status, second.clip.loudest], [2, 401, 6], 'a refused one is kept too, and its clip has left the house as well');
     });
 
     test('a marker is found wherever it left the house, and only there', async () => {
@@ -524,15 +621,88 @@ describe('the pretend engines', () => {
       await mai(wav(1), definition({ phraseList: { phrases: [marker] } }));
       await mai(wav(1), JSON.stringify(definition({ phraseList: { phrases: [marker] } })).replace(/[^\0-\x7f]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`));
       await mai(wav(1), definition(), { path: `${MAI}&title=${encodeURIComponent(marker)}` });
-      await mai(wav(1), definition(), { key: 'marker-in-a-header' });
+      await mai(wav(1), definition(), { key: 'pretend-marker-in-a-header' });
       await mai(wav(1));
       await fetch(`${engines.address}/v1/nobody-lives-here`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ deep: [{ note: marker }] }) });
       assert.deepEqual(engines.holding(marker).map((request) => request.n), [1, 2, 3, 6]);
       assert.deepEqual(engines.holding(marker, { engine: 'azure-mai' }).map((request) => request.n), [1, 2, 3]);
-      assert.deepEqual(engines.holding('marker-in-a-header').map((request) => request.n), [4]);
+      assert.deepEqual(engines.holding('pretend-marker-in-a-header').map((request) => request.n), [4]);
       assert.deepEqual(engines.holding('nothing like it'), []);
       assert.deepEqual([engines.requests().at(-1).engine, engines.requests().at(-1).status], [null, 404], 'a request to no engine is kept too');
     });
+  });
+
+  describe('what left the house', () => {
+    beforeEach(() => engines.answers([{ text: 'hello', hears: 'nine' }]));
+
+    test('the clip is known whatever became of the request: refused, no key, a wrong address, a broken form', async () => {
+      for (const fault of ['busy', 'no-key', 'no-money', 'down', 'never']) {
+        engines.fail('scribe-v3', fault);
+        await (fault === 'never' ? askAndLeave((options) => scribe(wav(7), {}, options)) : scribe(wav(7)));
+        assert.equal(engines.requests().at(-1).clip.loudest, 7, fault);
+      }
+      engines.mend('scribe-v3');
+      engines.fail('gemini-3.8-flash', 'refuses');
+      await gemini(wav(7));
+      await openai(wav(7), {}, { key: null });
+      await scribe(wav(7), {}, { path: '/v1/some-other-address' });
+      await scribe(null, { note: new Blob([wav(7)], { type: 'audio/wav' }) });
+      assert.deepEqual(engines.requests().slice(-4).map(({ status, clip }) => [status, clip.loudest]), [[200, 7], [401, 7], [404, 7], [400, 7]]);
+      await scribe(null);
+      assert.equal(engines.requests().at(-1).clip, null, 'none was sent');
+    });
+
+    test('a second clip in one request is seen', async () => {
+      await scribe(wav(1), { more: new Blob([wav(2)], { type: 'audio/wav' }) });
+      assert.deepEqual(engines.requests()[0].clips.map((clip) => clip.loudest), [1, 2]);
+      const two = [1, 2].map((clip) => ({ inlineData: { mimeType: 'audio/wav', data: wav(clip).toString('base64') } }));
+      await fetch(`${engines.address}/v1/elsewhere`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ two, as: `data:audio/wav;base64,${wav(3).toString('base64')}` }) });
+      assert.deepEqual(engines.requests()[1].clips.map((clip) => clip.loudest), [1, 2, 3]);
+    });
+
+    test('a marker is found inside JSON that stands in a text, in a header as UTF-8 and in a coded file name', async () => {
+      const marker = 'خالد';
+      const escaped = [...marker].map((letter) => `\\u${letter.charCodeAt(0).toString(16).padStart(4, '0')}`).join('');
+      await gemini(wav(1), { ask: `The file says {"name": "${escaped}"}. ${question('seven', 'nine')}` });
+      await new Promise((done, failed) => {
+        const body = `--b\r\ncontent-disposition: form-data; name="file"; filename*=UTF-8''${encodeURIComponent(marker)}.wav\r\n\r\nx\r\n--b--`;
+        const sent = httpRequest(engines.address, { method: 'POST', headers: { 'content-type': 'multipart/form-data; boundary=b' } }, (answer) => answer.resume().once('end', done));
+        sent.once('error', failed).end(body);
+      });
+      await fetch(engines.address, { headers: { 'x-note': Buffer.from(marker).toString('latin1') } });
+      assert.deepEqual(engines.holding(marker).map((request) => request.n), [1, 2, 3]);
+    });
+
+    test('a key that may be a real one is not kept and not answered', async () => {
+      const { status, json } = await mai(wav(1), definition(), { key: 'c0ffee-a-real-one' });
+      assert.equal(status, 500);
+      assert.match(json.error, /does not say "test" or "pretend"/);
+      await fetch(`${engines.address}/v1beta/models/x:generateContent?key=c0ffee-a-real-one&alt=json`);
+      assert.deepEqual(engines.holding('c0ffee'), []);
+      assert.ok(engines.requests()[1].path.endsWith('?key=(left out: it may be a real key)&alt=json'));
+    });
+
+    test('can be read without the sound, which is long', async () => {
+      await mai(wav(1));
+      const [kept] = await (await fetch(`${engines.address}/_pretend/requests?sound=no`)).json();
+      assert.deepEqual([kept.clip.loudest, kept.parts.find((part) => part.name === 'audio').bytes], [1, wav(1).length]);
+      await gemini(wav(1));
+      const [, judged] = await (await fetch(`${engines.address}/_pretend/requests?sound=no`)).json();
+      assert.match(JSON.parse(judged.body.text).contents[0].parts[0].inlineData.data, /^\(\d+ characters of base64\)$/);
+    });
+  });
+
+  test('no request ends the program', async () => {
+    engines.answers([{ text: 'hello', hears: 'nine' }]);
+    const wrong = [null, 7, 'text', [], {}, [7], { contents: 7 }, { contents: [null] }, { contents: [{ parts: [{ inlineData: [] }] }] }, { generationConfig: 7, contents: [{ parts: [{ inlineData: { data: 'AAAA' } }] }] }];
+    for (const value of wrong) {
+      const sent = JSON.stringify(value);
+      await mai(wav(1), sent);
+      await assemblyai(pcm(1), sent);
+      const { status } = await fetch(`${engines.address}/v1beta/models/gemini-3.8-flash:generateContent`, { method: 'POST', body: sent, headers: { 'x-goog-api-key': KEY } });
+      assert.ok(status >= 400, sent);
+    }
+    assert.equal((await mai(wav(1))).status, 200);
   });
 
   test('a test in another language does all of this over the same address', async () => {
