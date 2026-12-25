@@ -99,7 +99,8 @@ export const PAGES = {
     ready: ".mdg, .mdc, .mdf, [data-ready] img",
     looks: [
       { name: "every state", query: "board=panel", with: saved("agreed"), sizes: ["1440"] },
-      { name: "window, agreed", query: "board=window", with: saved("agreed"), whole: true },
+      // Its captions stand here as in a wide window; the narrow one is measured in the frame ("agreed").
+      { name: "window, agreed", query: "board=window", with: saved("agreed"), whole: true, sizes: ["1440", "1024"] },
       { name: "window, read back", query: "board=window", with: saved("readBack"), whole: true, sizes: ["1440"] },
       { name: "picture for a chat", query: "board=picture", with: saved("agreed"), sizes: ["1440"] },
     ],
