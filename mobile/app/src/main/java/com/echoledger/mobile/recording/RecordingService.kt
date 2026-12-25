@@ -787,8 +787,9 @@ class RecordingService : LifecycleService() {
                 Notifications.captureNotReady(this@RecordingService)
             }
             // The helper says when a call ends, but one that stopped during it never does, and the next call would be taken
-            // for this one. No call at two looks in a row, and none being recorded: it is over.
-            if (!inCall && !wasInCall && capture == null && callState is CallState.InCall) {
+            // for this one. No call at two looks in a row, and none being recorded: it is over. Another call that rings takes
+            // the audio mode from this one: only a quiet phone is in no call.
+            if (mode == AudioManager.MODE_NORMAL && !wasInCall && capture == null && callState is CallState.InCall) {
                 CaptureLog.add(this@RecordingService, "call ended", "seen by the phone's audio mode")
                 onCallEvent(CallEvent.CallEnded(System.currentTimeMillis()))
             }

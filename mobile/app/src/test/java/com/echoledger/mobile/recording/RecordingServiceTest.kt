@@ -571,6 +571,21 @@ class RecordingServiceTest : AppTest() {
         pumpUntil("the call after that") { second.asked == 1 && RecordingService.isRecording }
     }
 
+    /** The phone's own look at the audio mode, when the helper says nothing: a second call that rings is not the end of the first. */
+    @Test
+    fun `a call is not over while another one rings`() {
+        val service = recordedCall(ScriptedHelper(answeredCall()), goesOnMs = 3_200)
+        endedByHand(service, RecordingService.ACTION_STOP)
+        fun ends() = CaptureLog.lines(app).count { it.contains("seen by the phone's audio mode") }
+        val before = ends()
+        audioMode(android.media.AudioManager.MODE_RINGTONE)
+        repeat(2) { twoLooks() }
+        assertEquals("while it rings", before, ends())
+        audioMode(android.media.AudioManager.MODE_NORMAL)
+        repeat(2) { twoLooks() }
+        assertEquals("once the phone is quiet", before + 1, ends())
+    }
+
     @Test
     fun `a Stop and delete taken back leaves its call as it was`() {
         val helper = ScriptedHelper(answeredCall())
