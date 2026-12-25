@@ -89,6 +89,9 @@ class ClientFact extends Model
 
     public const VERDICTS = ['right', 'fixed', 'not_important'];
 
+    /** A deal made, changed or cancelled: only in a call with the other side's yes, or by the person's own hand. */
+    public const DEAL_STATUSES = ['agreed', 'changed', 'cancelled'];
+
     /** What each source needs to open its proof. */
     private const SOURCE_NEEDS = [
         'call' => ['capture_session_id', 'transcript_id'],
@@ -116,6 +119,13 @@ class ClientFact extends Model
                 if ($fact->getAttribute($key) === null) {
                     throw new LogicException("ClientFact from {$fact->source_type} needs {$key}.");
                 }
+            }
+        });
+        // The database holds the same rule (the table's check); here it says why.
+        static::saving(function (self $fact): void {
+            if (in_array($fact->status, self::DEAL_STATUSES, true)
+                && ! ($fact->source_type === 'user' || ($fact->source_type === 'call' && $fact->answer !== null))) {
+                throw new LogicException("ClientFact from {$fact->source_type} cannot be {$fact->status}: a deal needs a call with the other side's yes, or the person's own entry.");
             }
         });
     }

@@ -7,13 +7,16 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
 
 /*
- * Facts with proof for People & projects (a project is a `clients` row). Only adds: five new tables and one empty
+ * Facts with proof for People & projects (a project is a `clients` row). Only adds: six new tables and one empty
  * column on `clients`; no row already there is changed, so every project opens as before. Rollback takes them away
  * and keeps the projects.
  *
  * - client_topics (+ client_topic_covers): what a file's facts are about (the website price, the first payment).
  * - client_facts: one fact, one row, one proof: the exact words cut by code from our own transcript line or page,
- *   where they stand, who said them and when.
+ *   where they stand, who said them and when. The database itself refuses a deal without two sides: only a call with
+ *   the other side's yes, or the person's own entry, can be agreed, changed or cancelled (never a document, a voice
+ *   note or a web page).
+ * - client_fact_sources: which calls, voice notes and files were read for facts, and how that went (counts only).
  * - client_rules: the person's own rules ("not below 4,500"), private by default, in their own table so that no
  *   query of facts can ever return one.
  * - client_agreements: a deal read back and said yes to by both sides, with its frozen points; a change is a new
@@ -26,8 +29,13 @@ use Illuminate\Support\Facades\Schema;
  */
 return new class extends Migration
 {
+    /** Who can make, change or cancel a deal: a call where the other side said yes, or the person's own hand. */
+    private const DEAL_NEEDS_TWO_SIDES = "status in ('said', 'offered') or source_type = 'user' or (source_type = 'call' and answer is not null)";
+
     public function up(): void
     {
+        $sqlite = Schema::getConnection()->getDriverName() === 'sqlite';
+
         Schema::table('clients', function (Blueprint $table): void {
             // client | supplier | developer | team | project | interview (Client::KINDS, checked in code); empty for
             // every project already there. It changes nothing in how a file works.
@@ -120,7 +128,7 @@ return new class extends Migration
             $table->index(['client_id', 'created_at']);
         });
 
-        Schema::create('client_facts', function (Blueprint $table): void {
+        Schema::create('client_facts', function (Blueprint $table) use ($sqlite): void {
             $table->ulid('id')->primary();
             $table->foreignId('workspace_id')->constrained()->cascadeOnDelete();
             $table->foreignId('user_id')->constrained()->cascadeOnDelete();
@@ -131,8 +139,8 @@ return new class extends Migration
             // Encrypted: what the number reader found in the quote ({"type": "amount", "n": 5000, "unit": "SAR"});
             // empty for a fact that is only words.
             $table->text('value')->nullable();
-            // said | offered | agreed | changed | cancelled
-            $table->string('status', 10);
+            // said | offered | agreed | changed | cancelled. SQLite takes a table's rule only while it makes the table.
+            $sqlite ? $table->rawColumn('status', 'varchar check ('.self::DEAL_NEEDS_TWO_SIDES.')') : $table->string('status', 10);
             // A promise only: kept | broken. A kept promise stays agreed.
             $table->string('outcome', 8)->nullable();
             $table->timestamp('outcome_at')->nullable();
@@ -189,10 +197,49 @@ return new class extends Migration
             $table->index('transcript_id');
             $table->index('client_file_id');
         });
+        if (! $sqlite) {
+            Schema::getConnection()->statement('alter table client_facts add constraint client_facts_deal_needs_two_sides check ('.self::DEAL_NEEDS_TWO_SIDES.')');
+        }
+
+        // One row per call, voice note or file of a project: read, or why not yet. While a newer source is unread, what
+        // was agreed before it may be out of date.
+        Schema::create('client_fact_sources', function (Blueprint $table): void {
+            $table->ulid('id')->primary();
+            $table->foreignId('workspace_id')->constrained()->cascadeOnDelete();
+            $table->foreignId('user_id')->constrained()->cascadeOnDelete();
+            $table->foreignUlid('client_id')->constrained()->cascadeOnDelete();
+            // call | voice_note | document
+            $table->string('source_type', 10);
+            $table->foreignUlid('capture_session_id')->nullable()->unique()->constrained()->cascadeOnDelete();
+            $table->foreignUlid('client_file_id')->nullable()->unique()->constrained()->cascadeOnDelete();
+            // The transcript that was read; when it is gone, the call is read again.
+            $table->foreignUlid('transcript_id')->nullable()->constrained()->nullOnDelete();
+            // waiting | reading | read | failed | skipped
+            $table->string('state', 8)->default('waiting');
+            // Why it failed or was skipped: a fixed word, never text of the source.
+            $table->string('reason', 24)->nullable();
+            // Keyed hash of the text that was read: other words, read again.
+            $table->char('text_hash', 64)->nullable();
+            // A recording with one channel: the speaker label that is the person, once they said which one they are.
+            $table->string('my_speaker', 40)->nullable();
+            $table->string('reader', 16)->nullable();
+            $table->string('prompt', 16)->nullable();
+            $table->unsignedSmallInteger('kept')->default(0);
+            // How many the gates threw away, by reason: {"quote": 2, "value": 1}. Counts only.
+            $table->json('dropped')->nullable();
+            $table->unsignedTinyInteger('tries')->default(0);
+            // When it was said or written, to know which source is newer.
+            $table->timestamp('happened_at')->nullable();
+            $table->timestamp('read_at')->nullable();
+            $table->timestamps();
+            $table->index(['client_id', 'state']);
+            $table->index('transcript_id');
+        });
     }
 
     public function down(): void
     {
+        Schema::dropIfExists('client_fact_sources');
         Schema::dropIfExists('client_facts');
         Schema::dropIfExists('client_agreements');
         Schema::dropIfExists('client_rules');

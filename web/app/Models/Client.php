@@ -101,30 +101,6 @@ class Client extends Model
         return $this->hasMany(CaptureSession::class);
     }
 
-    /** @return HasMany<ClientTopic, $this> what its facts are about */
-    public function topics(): HasMany
-    {
-        return $this->hasMany(ClientTopic::class);
-    }
-
-    /** @return HasMany<ClientFact, $this> its facts, each with its proof */
-    public function facts(): HasMany
-    {
-        return $this->hasMany(ClientFact::class);
-    }
-
-    /** @return HasMany<ClientRule, $this> the person's own rules, private by default */
-    public function rules(): HasMany
-    {
-        return $this->hasMany(ClientRule::class);
-    }
-
-    /** @return HasMany<ClientAgreement, $this> deals both sides said yes to */
-    public function agreements(): HasMany
-    {
-        return $this->hasMany(ClientAgreement::class);
-    }
-
     /** @return list<string> */
     public function keytermList(): array
     {

@@ -3,7 +3,6 @@
 declare(strict_types=1);
 
 use App\Enums\TranscriptKind;
-use App\Enums\TranscriptStatus;
 use App\Models\CaptureSession;
 use App\Models\Client;
 use App\Models\ClientAgreement;
@@ -30,129 +29,12 @@ use Tests\Feature\Api\Support\InteractsWithDeviceApi;
 uses(InteractsWithDeviceApi::class);
 
 require_once __DIR__.'/../Api/Support/client_workspace_helpers.php';
+require_once __DIR__.'/Support/fact_world.php';
 
 /*
 | Facts with proof (People & projects): the new tables only add, every row keeps to one project and its maker, and
 | everything goes with the project, the person, the workspace or the words it quotes. Invented people and words only.
 */
-
-/** The migration of these tables, to take it away and bring it back inside a test. */
-function factsMigration(): object
-{
-    return require database_path('migrations/2027_03_01_000001_create_client_facts_tables.php');
-}
-
-/**
- * A project of [$user] (a new person when null) with one finished call, its final transcript and one file.
- *
- * @param  array<string, mixed>  $project
- * @return array{user: User, client: Client, session: CaptureSession, transcript: Transcript, file: ClientFile}
- */
-function factsWorld(?User $user = null, array $project = []): array
-{
-    $user ??= User::factory()->create();
-    $client = Client::factory()->create(['user_id' => $user->id, 'name' => 'Invented Trading '.Str::random(6), ...$project]);
-    $session = CaptureSession::factory()->create(['user_id' => $user->id, 'client_id' => $client->id, 'workspace_id' => $client->workspace_id]);
-
-    return [
-        'user' => $user,
-        'client' => $client,
-        'session' => $session,
-        'transcript' => factsTranscript($session),
-        'file' => ClientFile::query()->create([
-            'workspace_id' => $client->workspace_id, 'user_id' => $user->id, 'client_id' => $client->id, 'name' => 'Quotation.pdf',
-            'mime' => 'application/pdf', 'size_bytes' => 1200, 'status' => 'ready', 'pages' => 1, 'text' => "=== Page 1 ===\nWebsite 5,000 SAR",
-        ]),
-    ];
-}
-
-function factsTranscript(CaptureSession $session): Transcript
-{
-    return $session->transcripts()->create(['kind' => TranscriptKind::Final, 'provider' => 'groq', 'status' => TranscriptStatus::Completed, 'language' => 'en',
-        'text' => 'x', 'segments' => [
-            ['channel' => 1, 'speaker' => 'Me', 'start_ms' => 0, 'end_ms' => 1000, 'text' => 'The website is five thousand riyals'],
-            ['channel' => 2, 'speaker' => 'Client', 'start_ms' => 1500, 'end_ms' => 3000, 'text' => 'Yes, agreed'],
-        ]]);
-}
-
-/** @param  array<string, mixed>  $attributes */
-function factsFact(array $w, array $attributes = []): ClientFact
-{
-    return ClientFact::query()->create([
-        'client_id' => $w['client']->id, 'kind' => 'price', 'value' => ['type' => 'amount', 'n' => 5000, 'unit' => 'SAR'],
-        'status' => 'agreed', 'said_by' => 'me', 'speaker' => 'Me', 'source_type' => 'call', 'capture_session_id' => $w['session']->id,
-        'transcript_id' => $w['transcript']->id, 'segment_index' => 0, 'start_ms' => 0, 'end_ms' => 1000, 'quote_start' => 15, 'quote_end' => 35,
-        'quote' => 'five thousand riyals', 'answer' => ['segment_index' => 1, 'start_ms' => 1500, 'quote' => 'Yes, agreed'],
-        'language' => 'en', 'happened_at' => now()->subDay(), 'made_by' => 'after_call', 'reader' => 'kf-1',
-        ...$attributes,
-    ]);
-}
-
-/** @param  array<string, mixed>  $attributes */
-function factsDocumentFact(array $w, array $attributes = []): ClientFact
-{
-    return factsFact($w, ['source_type' => 'document', 'said_by' => null, 'speaker' => null, 'capture_session_id' => null, 'transcript_id' => null,
-        'segment_index' => null, 'start_ms' => null, 'end_ms' => null, 'answer' => null, 'status' => 'said', 'client_file_id' => $w['file']->id,
-        'page' => 1, 'line_ref' => 'P1:L1', 'quote' => 'Website 5,000 SAR', ...$attributes]);
-}
-
-function factsTopic(array $w, string $slug = 'website-price', string $kind = 'price'): ClientTopic
-{
-    return ClientTopic::query()->create(['client_id' => $w['client']->id, 'slug' => $slug, 'kind' => $kind,
-        'names' => ['en' => 'Website', 'ar' => 'الموقع', 'ur' => 'ویب سائٹ'], 'made_by' => 'code']);
-}
-
-function factsRule(array $w, array $attributes = []): ClientRule
-{
-    return ClientRule::query()->create(['client_id' => $w['client']->id, 'kind' => 'price', 'op' => 'at_least',
-        'value' => ['type' => 'amount', 'n' => 4321, 'unit' => 'SAR'], 'text' => 'Never below 4,321 riyals', ...$attributes]);
-}
-
-/** @param  array<string, mixed>  $attributes */
-function factsAgreement(array $w, array $attributes = []): ClientAgreement
-{
-    return ClientAgreement::query()->create(['client_id' => $w['client']->id, 'capture_session_id' => $w['session']->id, 'status' => 'agreed',
-        'points' => [['en' => 'Website: 5,000 SAR', 'ar' => 'الموقع: 5,000 ريال']], 'languages' => 'en,ar', 'agreed_at' => now(), ...$attributes]);
-}
-
-/**
- * Every kind of row for the project of [$w]: topics with a cover, facts from a call, a file, the web and the person
- * (one replaced by another), a rule and two versions of an agreement.
- *
- * @return array{topics: list<string>}
- */
-function factsFill(array $w): array
-{
-    $everything = factsTopic($w, 'everything', 'scope');
-    $site = factsTopic($w);
-    $everything->cover($site);
-    $v1 = factsAgreement($w);
-    $v2 = factsAgreement($w, ['root_id' => $v1->id, 'previous_id' => $v1->id, 'version' => 2]);
-    $new = factsFact($w, ['topic_id' => $site->id, 'agreement_id' => $v2->id, 'happened_at' => now()->subHour()]);
-    factsFact($w, ['topic_id' => $site->id, 'agreement_id' => $v1->id, 'happened_at' => now()->subDays(9), 'replaced_at' => now(), 'replaced_by' => $new->id]);
-    factsDocumentFact($w, ['topic_id' => $site->id]);
-    factsFact($w, ['source_type' => 'web', 'capture_session_id' => null, 'transcript_id' => null, 'source_url' => 'https://example.test/vat', 'status' => 'said']);
-    factsFact($w, ['source_type' => 'user', 'capture_session_id' => null, 'transcript_id' => null, 'made_by' => 'user', 'confirmed_at' => now()]);
-    factsRule($w, ['topic_id' => $site->id]);
-
-    return ['topics' => [$everything->id, $site->id]];
-}
-
-/** @return array<string, int> */
-function factsCounts(string $clientId): array
-{
-    $topics = DB::table('client_topics')->where('client_id', $clientId)->pluck('id');
-
-    return [
-        'topics' => $topics->count(),
-        'covers' => DB::table('client_topic_covers')->whereIn('topic_id', $topics)->count(),
-        'facts' => DB::table('client_facts')->where('client_id', $clientId)->count(),
-        'rules' => DB::table('client_rules')->where('client_id', $clientId)->count(),
-        'agreements' => DB::table('client_agreements')->where('client_id', $clientId)->count(),
-    ];
-}
-
-const FACTS_NONE = ['topics' => 0, 'covers' => 0, 'facts' => 0, 'rules' => 0, 'agreements' => 0];
 
 /**
  * What the apps get for these addresses, and every old row of a project's tables (the new column left out).
@@ -372,7 +254,7 @@ describe('goes with what it belongs to', function () {
         $filled = factsFill($w);
         factsFill($child);
         $childRows = factsCounts($child['client']->id);
-        expect(factsCounts($w['client']->id))->toBe(['topics' => 2, 'covers' => 1, 'facts' => 5, 'rules' => 1, 'agreements' => 2]);
+        expect(factsCounts($w['client']->id))->toBe(['topics' => 2, 'covers' => 1, 'facts' => 5, 'rules' => 1, 'agreements' => 2, 'sources' => 2]);
 
         app(ProjectTree::class)->delete($w['client']);
 
