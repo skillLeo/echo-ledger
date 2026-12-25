@@ -218,6 +218,18 @@ describe("the small note", () => {
   const cleared = (changed: boolean): { moments: Moment[] } => ({ moments: [{ kind: "cleared", fact_id: "them-1/f1", changed }] });
   const doubt = { translation: settled(AR, { doubt: [{ at: [8, 13], fact_id: "them-1/f1" }] }) };
 
+  it("an open question at the end of a sentence has one mark, in both rows, and every place stays where it is", () => {
+    const [en, ar] = ["Let us meet at 4:15 or 4:50?. Bye.", "لنلتقِ الساعة 4:15 أو 4:50؟."];
+    const open = (state: FactState) => priced(state, { in_shown: range(en, "4:15 or 4:50?"), in_translation: range(ar, "4:15 أو 4:50؟") }, {}, { shown: { text: en, from: "ear1" }, translation: settled(ar) });
+    const painted = paintLine(open("ask"), { uiLang: "en" });
+    expect(painted.small?.segments).toEqual([{ text: "Let us meet at " }, { text: "4:15 or 4:50?", look: "ask" }, { text: ".", unseen: true }, { text: " Bye." }]);
+    expect([painted.small, painted.big].map(textOf).sort()).toEqual([en, ar].sort());
+    const { container } = render(<CaptionLine line={painted} />);
+    expect([...container.querySelectorAll("[hidden]")].map((one) => one.textContent)).toEqual([".", "."]);
+    // A sentence that ends without a doubt keeps its full stop.
+    expect(render(<CaptionLine line={paintLine(priced("clear"), { uiLang: "en" })} />).container.querySelector("[hidden]")).toBeNull();
+  });
+
   it("asks in the reader's language when the question has it, else as it is said", () => {
     const question = { lang: "en", text: "Seven or nine?", meaning: { lang: "ar", text: "سبعة أو تسعة؟" } };
     expect(noteOf(priced("ask", { question }))).toEqual({ kind: "ask", question: "سبعة أو تسعة؟" });

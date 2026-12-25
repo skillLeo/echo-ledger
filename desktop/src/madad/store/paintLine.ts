@@ -35,11 +35,17 @@ interface Place {
 const SHORT = 40;
 const WHITE: Place["wears"] = {};
 const GREY: Place["wears"] = { look: "moving" };
+const UNSEEN: Place["wears"] = { unseen: true };
 const LOOKS: Record<FactState, Look> = { held: "held", clear: "clear", checking: "checking", ask: "ask", unsure: "unsure", not_checked: "not_checked" };
+
+/** "Let us meet at 4:15 or 4:50?.": the sentence's own full stop behind an open question. One mark is enough while it stands. */
+const secondStops = (text: string, places: Place[]): Place[] =>
+  places.flatMap(({ at: [, end] }) => (/^[?؟][.۔]$/.test(text.slice(end - 1, end + 1)) ? [{ at: [end, end + 1], wears: UNSEEN } as Place] : []));
 
 /** The text in pieces. Where places meet, the first one given is seen. The rest is white, and grey from the word behind
  *  `stable` on. */
-function cut(text: string, places: Place[], stable: number): Segment[] {
+function cut(text: string, given: Place[], stable: number): Segment[] {
+  const places = [...secondStops(text, given), ...given];
   // Never before a space: in Inter it stands nearer to the full stop or comma before it, but only within one piece, so the
   // word behind it would move by a pixel each time this place goes on.
   const grey = stable + (/^\s*/.exec(text.slice(stable))?.[0].length ?? 0);
