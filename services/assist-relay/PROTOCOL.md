@@ -1131,15 +1131,13 @@ Every text frame is a message of the contract with `call`; at most 64 KiB. A typ
   gap. Sound is taken only while `call.state` says `live` (or `before`) with `checks: on`.
 - `call.state`: the first message after `ready`. `paused` and `after`: no new sound, and the last is kept `last_lines_secs`
   (8 s) for the line that is just ending. `checks: off` and `ended`: all sound goes at once; `ended` also ends the call.
-- `line.*` and `fact.*`: the relay keeps the line as it is now, for 90 seconds, and does nothing else for it. `line.gone`
-  takes it back.
+- `line.*` and `fact.*`: the relay keeps the line as it is now, for 90 seconds. `line.gone` takes it back. Two of them
+  start something: `line.settled` and `fact.checking` with `by: "ears"` ("Listening again", below).
 - `job`: something to do for a line. The app says it with `do` and what stands in `data`
   (services/madad-record/README.md); it has no `seq`.
 - `names` `{"names": [{"id", "kind"?, "forms": ["…"]}]}`: the people, companies, places and products of this call, the
   likeliest first, each as it is written in every alphabet. The engines listen for them. Sent after `ready`, and again
   when they change; the newest list counts, at most 500. A call without names is usual.
-- `fact.checking` with `by: "ears"`: two ears heard two things. No part of this relay listens again yet, so a `result` of
-  `fact` comes at once and the question stays open.
 - `ticket` `{"token": "…"}`: a newer ticket, before the old one ends. A right it does not name any more stops at once.
 
 ```json
@@ -1149,7 +1147,9 @@ Every text frame is a message of the contract with `call`; at most 64 KiB. A typ
 | `do` | `data` | What comes |
 |---|---|---|
 | `second_ear` | `line_id`, `side`, `start_ms`, `end_ms`, `lang`, `heard`, `words` with their confidence, `facts`; and `ear1`, the name of the engine that wrote the words, when the app says it | A `result` for the line, once its sound is there (at most 1 s later). Up to 6 s after it a further one may come |
-| `listen_again`, `stop_listening`, `translate` | `line_id`, and `fact_id` and `round` where there are any | `not_here`: this relay does not do them yet, and the app ends them itself |
+| `listen_again` | `line_id`, `fact_id`, `round`, `side`, `lang`, `sound`, `shown`, `fact`: our user wants it heard again | `result`s of `fact` with this `round` |
+| `stop_listening` | `line_id`, `fact_id`, `round`: the doubt is closed in the app | Nothing. No further clip leaves for it |
+| `translate` | `line_id`, and more | `not_here`: this relay does not do it yet, and the app ends it itself |
 
 A line of the other side may have its `result` right after the job: when they stop speaking for 0.3 s, an engine starts with
 what they have said since their last line. If the line turns out to be just that, in the language of the line before it,
@@ -1159,6 +1159,17 @@ own. The app sends nothing for this. relay.toml, `[ears] early`, switches it.
 Anything else in `do` is left alone. A job is done once. After a break the app gives the jobs of all lines that are still
 open again: a line whose results came meanwhile, or got lost with the connection, gets them again without being heard
 again, one that is being heard gets them when they are there, and one that is gone gets nothing.
+
+**Listening again.** A fact that two ears heard differently (`checking`) is listened to up to three more times within
+six seconds, on the sound of its line: by the second engine with 1.8 s around the line, by an engine of another company,
+and then by a judge, an AI that hears the clip and chooses one of the two readings. So is a fact that both heard the
+same but the live engine was not sure of, and an ordinary word that differs; nobody sees these two unless something else
+is heard. It needs the right `again`. What comes of it is a `result` of `fact`: `checking` with the number of `tries`
+while it runs, then `clear` when enough different engines agree, and otherwise both readings with `ask` (`unsure` for an
+ordinary word). When nobody may or can listen (no right, switched off, no engine, no sound any more, no money), that
+comes at once. News that is lost with the connection does not come again: the app ends the doubt itself after its six
+seconds. A clip goes out with the language and at most 100 names, to a judge without the names, and never with a word
+about who, which call or which file it is. relay.toml, `[again]`.
 
 ### Relay → app, in a call
 
@@ -1173,12 +1184,15 @@ Each has `call`, and none has `seq`, `at_ms` or `rev`: the app numbers what it p
     this call has had as much heard again as it may) or `no_ear` (no engine for this language has a key, all of them rest,
     or none had an answer).
   - `of: "fact"`: `data` is news about one fact for the app's keeper, with everything it needs (`FactNews` in
-    services/madad-record/src/input.rs): both readings stay, as `ask`, or `unsure` for an ordinary word.
-- `not_here` `{"do", "line_id", "fact_id"?, "round"?}`: the job is one this relay does not do.
-- `checks` `{"state": "paused" | "on", "code", "message"}`: "Checks are paused. Captions continue.", with `too_much_sound`,
-  `call_full`, `relay_full`, `switched_off` or `stopped` (the server says that this call must stop: the connection closes
-  with `4401`, and the next ticket, or the server's answer when there is none, says why); `on` with `resumed` when they
-  are back.
+    services/madad-record/src/input.rs): its state, its readings and how many heard each, `tries`, `round`, `by:
+    "listen_again"`, and `words` when other words stand there from now on. `text` is the line's `heard` here too;
+    `data.made_from` is what the app shows.
+- `not_here` `{"do", "line_id", "fact_id"?, "round"?}`: the job is one this relay does not do, or cannot read.
+- `checks` `{"state": "paused" | "on", "code", "message"}`: "Checks are paused. Captions continue.", with
+  `too_much_sound`, `call_full`, `relay_full`, `switched_off` or `stopped` (the server says that this call must stop:
+  the connection closes with `4401`, and the next ticket, or the server's answer when there is none, says why); `on`
+  with `resumed` when they are back; `on` with `no_more_tries`, once in a call, when the money for listening again is
+  used up: "Listening again is used up for this call. Captions and checks continue."
 - `ticket` `{"rights", "sound"}`: what counts from now on: the newer ticket, or this one after the server took a right away.
   That right does not come back with the same ticket.
 - `error` `{"code", "message"}`: `bad_message`, `other_call` (it names another call, whether there is one or not),
@@ -1195,6 +1209,8 @@ Each has `call`, and none has `seq`, `at_ms` or `rev`: the app numbers what it p
 | Sound kept | 90 s of each side | the older goes |
 | Clips cut for one call | 90 s at once, then 1.5 s a second, 3 hours in all | its lines are `busy`; the captions go on |
 | Lines heard at a time | 3 of one call, and 20 that wait | `busy` |
+| Facts listened to again | 4 at a time, 40 for all calls (`[again]`) | the question comes at once |
+| Money for listening again | 0.30 US dollars for a call, 20 for all calls in 24 hours (`[again]`) | no clip leaves; the question comes at once |
 | Early starts | 1 at a time, 2 for a line; their clips count as clips cut | the line is heard when it is finished |
 | A frame | 3,220 bytes of sound, 64 KiB of text | the connection closes with `1009` before it is read |
 | A message in parts | 64 parts, and none before the last is empty | the connection closes with `1002` |
