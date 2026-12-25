@@ -561,7 +561,7 @@ mod tests {
                            "wall": "2026-12-22T11:00:00+03:00", "level": "needed", "sides": {"me": {"lang": "en"}, "them": {"lang": "en"}}}});
         checks.message(state.to_string().as_bytes(), 0, Instant::now());
         checks.file(Some("p_james"));
-        let pack = json!({"pack": "1.0", "version": 1, "workspace_id": 12, "user_id": 31, "file_id": "p_james", "kind": "client", "money": {"bare": "SAR", "riyal": "SAR"},
+        let pack = json!({"pack": "1.0", "version": 1, "workspace_id": 12, "user_id": 31, "file_id": "p_james", "kind": "supplier", "money": {"bare": "SAR", "riyal": "SAR"},
                           "topics": [{"id": "t-website", "kind": "price", "names": {"en": "Website"}, "words": {"en": ["website"]},
                                       "deal": {"value": {"kind": "amount", "value": 5_000, "unit": "SAR"}, "proof": [quote()]}}]});
         assert!(checks.brought(Brought::Pack(Box::new(madad_checks::Pack::read(&pack.to_string()).ok().expect("a pack")))));
@@ -572,14 +572,29 @@ mod tests {
         json!({"kind": "document", "file_id": "f_1", "name": "offer.pdf", "page": 2, "quote": "Website: 5,000 riyals", "quote_lang": "en"})
     }
 
+    /// The other side names a price, and no model says what it is for.
     fn they_say(checks: &mut CallChecks, n: u32, riyals: u32) {
+        let line = price(n, riyals);
+        checks.message(json!({"type": "line.settled", "data": {"line": line}}).to_string().as_bytes(), u64::from(n) * 2_000 + 1_000, Instant::now());
+    }
+
+    /// The same, and the model says that it is the price of the website.
+    fn they_offer(checks: &mut CallChecks, n: u32, riyals: u32) {
+        let (step, out) = checks.checks.line(&serde_json::from_value(price(n, riyals)).expect("a line"));
+        checks.take(out);
+        let Step::Look(id) = step else { panic!("a price is asked about") };
+        let look = json!({"act": "offer", "use": "now", "facts": [{"f": "f1", "topic": "t-website", "is": "total", "use": "now", "covers": []}], "includes": [],
+                          "new_topics": [], "asks_me": false, "answer_from": "none"});
+        let out = checks.checks.look(&id, madad_checks::Look::new(look));
+        checks.take(out);
+    }
+
+    fn price(n: u32, riyals: u32) -> Value {
         let (words, text) = (format!("{riyals} riyals"), format!("The website is {riyals} riyals."));
         let from = text.find(&words).expect("it stands there");
-        let line = json!({"id": format!("them-{n}"), "side": "them", "n": n, "rev": 1, "state": "clear", "start_ms": n * 2_000, "end_ms": n * 2_000 + 1_000, "lang": "en",
+        json!({"id": format!("them-{n}"), "side": "them", "n": n, "rev": 1, "state": "clear", "start_ms": n * 2_000, "end_ms": n * 2_000 + 1_000, "lang": "en",
                           "ears": 2, "heard": {"text": text}, "shown": {"text": text, "from": "ear1"},
-                          "facts": [{"id": format!("them-{n}/f1"), "kind": "amount", "value": riyals, "unit": "riyal", "state": "clear", "in_shown": [from, from + words.len()]}]});
-        checks.message(json!({"type": "line.settled", "data": {"line": line}}).to_string().as_bytes(), u64::from(n) * 2_000 + 1_000, Instant::now());
-        checks.stop_asking();
+                          "facts": [{"id": format!("them-{n}/f1"), "kind": "amount", "value": riyals, "unit": "riyal", "state": "clear", "in_shown": [from, from + words.len()]}]})
     }
 
     fn said(checks: &mut CallChecks) -> Vec<(String, Option<Value>)> {
@@ -594,14 +609,14 @@ mod tests {
     #[test]
     fn what_a_side_says_for_a_topic_is_handed_on_once_and_nothing_of_another_file() {
         let mut checks = with_james();
-        they_say(&mut checks, 1, 7_000);
+        they_offer(&mut checks, 1, 7_000);
         assert_eq!(said(&mut checks), [("t-website".to_owned(), Some(json!(7_000)))]);
         assert_eq!(said(&mut checks), []);
         // The line is taken back.
         checks.message(json!({"type": "line.gone", "data": {"line_id": "them-1", "reason": "echo"}}).to_string().as_bytes(), 4_000, Instant::now());
         assert!(matches!(&checks.news()[..], [News::Unsaid(id)] if id == "them-1"));
 
-        they_say(&mut checks, 2, 7_200);
+        they_offer(&mut checks, 2, 7_200);
         checks.file(None);
         checks.file(Some("p_sara"));
         assert!(checks.news().is_empty(), "it was said for the topics of the other file");

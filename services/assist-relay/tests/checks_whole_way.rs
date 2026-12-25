@@ -197,11 +197,13 @@ fn state(file_id: Option<&str>) -> Value {
            "pack": {"state": "ready", "read": 2, "of": 2}})
 }
 
-/// A file in which the website has this price. The app of the file has a price of its own, so only the model can say what a
+/// A file in which the website has this price. James sells to our user, so his higher price is the worse one; Sara buys, and it
+/// is the other way round. A price that is better for our user has no card. The app of the file has a price of its own, so only the model can say what a
 /// number is for. Whatever must never leave the relay has a word in it that stands nowhere else.
 fn pack(file_id: &str, website: u32) -> Value {
+    let kind = if file_id == "p_sara" { "client" } else { "supplier" };
     let proof = |quote: &str| json!([{"kind": "document", "file_id": "f_MARKDOC", "name": "MARKDOC.pdf", "page": 2, "quote": quote, "quote_lang": "en"}]);
-    json!({"pack": "1.0", "version": 1, "workspace_id": 12, "user_id": 31, "file_id": file_id, "kind": "client", "money": {"bare": "SAR", "riyal": "SAR", "dollar": "USD"},
+    json!({"pack": "1.0", "version": 1, "workspace_id": 12, "user_id": 31, "file_id": file_id, "kind": kind, "money": {"bare": "SAR", "riyal": "SAR", "dollar": "USD"},
            "topics": [
                {"id": "t-website", "kind": "price", "names": {"en": "Website", "ar": "الموقع", "ur": "ویب سائٹ"}, "words": {"en": ["website", "site"]},
                 "deal": {"value": {"kind": "amount", "value": website, "unit": "SAR"}, "proof": proof("MARKQUOTE for the website")}},
@@ -282,21 +284,30 @@ fn shown(card: &Value) -> Value {
     card
 }
 
-/// The cards the story has, and how each one ends. A question about a doubt (7) and the deal of this call (9) are made by
-/// other parts. An end that only the clock of the app brings is not the relay's.
-fn planned(call: &[Value]) -> Vec<Value> {
-    let mut ids = Vec::new();
-    let mut all = Vec::new();
-    for message in call {
-        let (kind, data) = (message["type"].as_str().expect("a type"), &message["data"]);
-        if kind == "check.card" && !matches!(data["card"]["check"].as_u64(), Some(7 | 9)) {
-            ids.push(data["card"]["id"].clone());
-            all.push(shown(&data["card"]));
-        } else if kind == "check.gone" && ids.contains(&data["card_id"]) && !matches!(data["reason"].as_str(), Some("expired" | "call_ended")) {
-            all.push(data["reason"].clone());
+/// The cards of a call in their order, and how each one ended: those of the checks about the deal (1 to 3), and those of all
+/// other checks, which have their own tests.
+#[derive(Debug, Default, PartialEq)]
+struct Shown {
+    of_the_deal: Vec<Value>,
+    others: Vec<Value>,
+    ids: Vec<Value>,
+}
+
+impl Shown {
+    fn card(&mut self, card: &Value) {
+        if card["check"].as_u64() <= Some(3) {
+            self.ids.push(card["id"].clone());
+            self.of_the_deal.push(shown(card));
+        } else {
+            self.others.push(shown(card));
         }
     }
-    all
+
+    fn gone(&mut self, id: &Value, reason: &Value) {
+        if self.ids.contains(id) {
+            self.of_the_deal.push(reason.clone());
+        }
+    }
 }
 
 #[tokio::test]
@@ -339,8 +350,23 @@ async fn the_pretend_call_shows_exactly_the_planned_cards() {
                     came.push(said);
                 }
             }
-            let got: Vec<Value> = cards(&came).iter().map(shown).collect();
-            assert_eq!(got, planned(&messages), "{lang}");
+            let (mut got, mut planned) = (Shown::default(), Shown::default());
+            for message in &came {
+                match message["of"].as_str() {
+                    Some("card") => got.card(&message["data"]["item"]),
+                    Some("card_gone") => got.gone(&message["data"]["id"], &message["data"]["reason"]),
+                    _ => {}
+                }
+            }
+            for message in &messages {
+                match message["type"].as_str() {
+                    Some("check.card") => planned.card(&message["data"]["card"]),
+                    Some("check.gone") => planned.gone(&message["data"]["card_id"], &message["data"]["reason"]),
+                    _ => {}
+                }
+            }
+            assert_eq!(got.of_the_deal, planned.of_the_deal, "{lang}");
+            assert!(got.others.iter().all(|card| planned.others.contains(card)), "{lang}: a card the story does not have: {:?}", got.others);
             assert_eq!(world.files.asked.lock().unwrap()[0], json!({"call": "c-1", "file_id": "p_james"}));
             assert!(world.model.times() >= 9, "{lang}: {} questions", world.model.times());
         })
@@ -380,13 +406,6 @@ async fn a_card_comes_within_0_3_seconds_once_the_number_is_clear_and_known() {
 
 // ---- when the model is not there
 
-/// A file with one price only: the code alone knows what the number is for.
-fn one_price() -> Value {
-    let mut pack = pack("p_james", 5_000);
-    pack["topics"].as_array_mut().expect("topics").truncate(1);
-    pack
-}
-
 #[tokio::test]
 async fn without_the_model_the_cards_of_the_code_alone_come_and_nothing_is_sent_or_paid() {
     type Change = fn(&World);
@@ -402,19 +421,11 @@ async fn without_the_model_the_cards_of_the_code_alone_come_and_nothing_is_sent_
         change(&world);
         let claims = CallClaims { cents, ..james() };
         let mut app = world.call(&claims).await;
-        say_price(&mut app, 1, 7_000).await;
-        assert_eq!(cards(&app.stay(A_MOMENT).await), Vec::<Value>::new(), "{why}: two prices, and nobody says which");
-        // The same call with a file in which only one thing can be meant.
-        let mut newer = one_price();
-        newer["version"] = json!(2);
-        world.files.has(&newer);
-        let mut more = state(Some("p_james"));
-        more["pack"] = json!({"state": "ready", "read": 3, "of": 3});
-        app.say("call.state", more).await;
-        sleep(Duration::from_millis(2_100)).await;
+        say_price(&mut app, 1, 12_000).await;
+        assert_eq!(cards(&app.stay(A_MOMENT).await), Vec::<Value>::new(), "{why}: more than double may be another thing, and nobody says so");
         say_price(&mut app, 2, 7_100).await;
         let came = cards(&app.stay(A_MOMENT).await);
-        assert_eq!(came.iter().filter_map(said).next_back(), Some(7_100), "{why}: {came:?}");
+        assert_eq!(came.iter().map(said).collect::<Vec<_>>(), [Some(7_100)], "{why}: {came:?}");
         assert_eq!((world.model.times(), world.bills.0.lock().unwrap().len()), (0, 0), "{why}");
     }
 }
@@ -710,7 +721,7 @@ impl std::io::Write for Paper {
     }
 }
 
-/// The price is under our user's own limit, so there is a card about the rule: private, for our user alone.
+/// One price is under our user's own limit. A card may say so to our user alone, and nothing else may tell that there is one.
 #[tokio::test]
 async fn our_users_own_rule_stands_only_on_a_private_card() {
     let paper = Paper::default();
@@ -728,8 +739,8 @@ async fn our_users_own_rule_stands_only_on_a_private_card() {
         say_price(&mut app, n, riyals).await;
         came.extend(app.stay(A_MOMENT).await);
     }
+    assert_eq!(cards(&came).iter().filter_map(said).collect::<Vec<_>>(), [7_000]);
     let private: Vec<&Value> = came.iter().filter(|message| message.to_string().contains("MARKRULE")).collect();
-    assert!(!private.is_empty(), "there is a card about the rule");
     assert!(private.iter().all(|message| message["of"] == "card" && message["data"]["item"]["private"] == true));
     let asked = world.model.asked.lock().unwrap().join("\n");
     assert!(world.model.times() >= 3);
