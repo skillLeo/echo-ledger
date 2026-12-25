@@ -9,6 +9,7 @@ use App\Filament\Support\Notice as Notification;
 use App\Models\User;
 use App\Services\AuditLog;
 use App\Services\Madad\AiSteps;
+use App\Services\Madad\CallSwitch;
 use App\Services\SettingsRepository;
 use BackedEnum;
 use Filament\Actions\Action;
@@ -29,7 +30,7 @@ use UnitEnum;
 /**
  * Admin panel → AI in calls: each kind of question a call may ask a model (AiSteps), with its switch, its time limit, and how
  * many questions and how much money one call may take of it. A kind whose model is not open cannot be switched on; one that is
- * on can always be switched off.
+ * on can always be switched off. Above them stands the one switch for all of Madad in calls (CallSwitch).
  *
  * @property-read Schema $form
  */
@@ -47,6 +48,13 @@ class CallAiSteps extends Page
         'missed' => 'Chooses the lines for “What did I miss?”. Off: the newest lines with a clear number or day are shown.',
         'after_call' => 'Reads a finished call, or a document, for new facts. Off: nothing new is learned from it.',
         'keep_warm' => 'Small questions that keep the file ready while nobody speaks. Off: the next answer after a pause is slower and costs more.',
+    ];
+
+    /** The first row: its name, what stops when it is off and what goes on, and what its switch says. */
+    public const IN_CALLS = [
+        'name' => 'Madad in calls',
+        'about' => 'The switch for everything Madad does in calls: the translated captions, the checks and every question below. Off: no call gets any of it. Running calls lose the checks within a minute and the translated captions after 15 minutes at the latest. The normal captions and the recording go on.',
+        'help' => 'While it is off, the switches below do nothing. They stay as they are.',
     ];
 
     /** The fields of a row, as the form and the log name them. */
@@ -78,6 +86,10 @@ class CallAiSteps extends Page
     #[Locked]
     public array $shown = [];
 
+    /** The first row's switch, as the page showed it when it was opened. */
+    #[Locked]
+    public bool $inCalls = false;
+
     public static function canAccess(): bool
     {
         $user = auth()->user();
@@ -93,7 +105,7 @@ class CallAiSteps extends Page
     public function form(Schema $schema): Schema
     {
         // "Confirm it's you" before a switch changes (ConfirmItsYou): shown until this browser gave the proof in 10 minutes.
-        return $schema->statePath('data')->components([...array_map($this->rowOf(...), app(AiSteps::class)->ids()), ConfirmItsYou::field()]);
+        return $schema->statePath('data')->components([$this->inCallsRow(), ...array_map($this->rowOf(...), app(AiSteps::class)->ids()), ConfirmItsYou::field()]);
     }
 
     public function content(Schema $schema): Schema
@@ -131,6 +143,13 @@ class CallAiSteps extends Page
 
         $by = (int) auth()->id();
         $log = [];
+        $calls = app(CallSwitch::class);
+        $inCalls = (bool) ($state['in_calls'] ?? $this->inCalls);
+        // Only when it was changed here, and somebody else has not done the same since.
+        if ($inCalls !== $this->inCalls && $inCalls !== $calls->on()) {
+            $calls->set($inCalls, $by);
+            $log[] = self::IN_CALLS['name'].' '.($inCalls ? 'on' : 'off');
+        }
         foreach ($rows as $id => $row) {
             $steps->set($id, $row['on'], (int) round($row['seconds'] * 1000), (int) $row['asks'], (int) $row['cents'], $by);
             $log[] = ($steps->row($id)['name'] ?? $id).' '.($row['on'] ? 'on' : 'off').", {$row['seconds']} s, {$row['asks']} questions, {$row['cents']} cents";
@@ -140,6 +159,14 @@ class CallAiSteps extends Page
         }
         $this->fillForm($steps);
         Notification::make()->title($log === [] ? 'Nothing to save' : 'Saved')->success()->send();
+    }
+
+    private function inCallsRow(): Section
+    {
+        return Section::make(__(self::IN_CALLS['name']))->description(__(self::IN_CALLS['about']))->schema([
+            Toggle::make('in_calls')->label(__('On'))->helperText(__(self::IN_CALLS['help'])),
+            Text::make(fn (CallSwitch $calls): string => self::changed($calls->row()))->visible(fn (CallSwitch $calls): bool => $calls->row()['at'] !== null),
+        ]);
     }
 
     private function rowOf(string $id): Section
@@ -196,7 +223,7 @@ class CallAiSteps extends Page
     {
         $at = Carbon::parse((string) ($row['at'] ?? 'now'))->setTimezone(app(SettingsRepository::class)->consoleTimezone());
 
-        return 'Changed by '.(User::query()->whereKey($row['by'] ?? 0)->value('name') ?? 'somebody who is gone').' on '.$at->format('j M Y, g:i A');
+        return __('Changed by :name on :date', ['name' => User::query()->whereKey($row['by'] ?? 0)->value('name') ?? __('somebody who is gone'), 'date' => $at->format('j M Y, g:i A')]);
     }
 
     private function fillForm(AiSteps $steps): void
@@ -211,6 +238,7 @@ class CallAiSteps extends Page
             $ms = $row['timeout_ms'] ?? $usual['timeout_ms'];
             $this->shown[$id] = self::typed(['on' => $row['on'], 'seconds' => $ms === null ? null : $ms / 1000, 'asks' => $row['most_asks'] ?? $usual['most_asks'], 'cents' => $row['most_cents'] ?? $usual['most_cents']]);
         }
-        $this->form->fill(['asks' => $this->shown]);
+        $this->inCalls = app(CallSwitch::class)->on();
+        $this->form->fill(['in_calls' => $this->inCalls, 'asks' => $this->shown]);
     }
 }

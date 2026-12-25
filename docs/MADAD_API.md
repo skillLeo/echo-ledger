@@ -172,7 +172,7 @@ for the next one 2 minutes before its end. When there is no ticket the captions 
 | `404 file_not_found` | `file_id` is not the person's own project in this workspace |
 | `403 not_allowed` | The person may only view in this workspace |
 | `403 turned_off` | Every part is turned off for this person |
-| `403 feature_not_in_plan` | The plan does not give it (`feature`, `lowest_plan`) |
+| `403 feature_not_in_plan` | The plan does not give it (`feature`, `lowest_plan`), or Madad in calls is switched off for everybody (MM-14d) |
 | `402 budget_exhausted` | `reason`: `ai_paused` (AI is paused for everybody), `call` (this call has used up its checks), `held` (what is left of the month is held back for the person's other calls: try again after a few minutes) or `month` (the month is used up) |
 | `503 provider_not_configured` | No relay, no key, or no engine that may be used |
 | `503 relay_unavailable` | The relay does not answer, or does not take these tickets yet |
@@ -268,7 +268,7 @@ When captions are switched off for this server, `provider` is `null`, `mode` is 
 | `404 session_not_found` | Not a recording this device made in this workspace |
 | `409 session_not_recording` | The recording is over, or older than 4 hours |
 | `404 client_not_found` | `file_id` is not the person's own project in this workspace |
-| `403 feature_not_in_plan` | The plan has no translated captions (`feature`: `call_translate`) |
+| `403 feature_not_in_plan` | The plan has no translated captions (`feature`: `call_translate`), or Madad in calls is switched off for everybody (MM-14d) |
 | `403 not_allowed` | The server asks for `reports_all` and the app does not send it |
 | `403 budget_exceeded` | The server's month is used up |
 | `403 limit_reached` | The person's minutes are used up (`limit`: `monthly_minutes`) |
@@ -368,6 +368,7 @@ when it asks for the next ticket.
 - The device is signed out or removed, or its sign-in ran out.
 - The recording is over, in the Trash, or older than 4 hours.
 - Every part this call had is turned off for this person, or not in the plan any more.
+- Madad in calls is switched off for everybody (MM-14d): then every call that was asked about stands in `stop`.
 
 `422 validation_failed`: not a list, more than 1,000, or an entry that is no id. An id that was not asked about never stands
 in the answer. No answer, or one that is not exactly this form, changes nothing: the relay asks again after 15 seconds, and
@@ -509,6 +510,31 @@ how often this call was asked and what that has cost. It reads the switch again 
 
 A row that is missing, broken or out of range is off, never "without a limit": 0.5 to 10 seconds (`before_call` up to 60,
 `after_call` up to 600), 1 to 5,000 questions, 1 to 1,000 US cents.
+
+## MM-14d
+
+One switch for all of Madad in calls: the first row of Admin › AI in calls. A super admin switches it, after "Confirm it's
+you", and each change stands in the audit log. It is off at the start, and also when what is saved is missing, broken or
+cannot be read (`App\Services\Madad\CallSwitch`, the setting `madad.in_calls`).
+
+While it is off:
+
+- `POST /api/madad/calls/{session}/ticket` and `POST /api/madad/calls/{session}/ear1` answer as for a plan that has it not:
+  `403 feature_not_in_plan`, with the same words. `CallTicket::view` refuses in the same way. The checks before it stay as
+  they are: somebody else's call is still `404`, and a person without the flag hears what they heard before.
+- `POST /api/internal/madad/calls/must-stop` names every call. The relay asks every 15 seconds and ends such a call within 20:
+  the app gets one message ("Checks are paused. Captions continue.") and the close code `4401`, asks for the next ticket and
+  hears the refusal above.
+- `POST /api/stt/token`, `POST /api/usage` and the recording go on as before, and so does what the relay reports about a call
+  that is over (MA-13a). The switches of the kinds and of the engines keep their places.
+
+**The translated streams do not go through the relay**, and the server cannot end one that runs: it lasts until its own end,
+15 minutes at the latest. So an app that gets this refusal for its next ticket in the middle of a call closes its translated
+streams too, reports them, and goes on with `POST /api/stt/token`.
+
+This is not the pause of the AI features (`ai_paused`): that one ends no running call and no captions.
+
+A new address that gives a call something of Madad asks `CallSwitch::on()` where it asks the plan.
 
 ## MM-15
 
