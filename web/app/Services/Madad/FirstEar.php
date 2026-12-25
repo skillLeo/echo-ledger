@@ -71,7 +71,7 @@ final class FirstEar
     public const CONTEXT_CHARS = 9000;
 
     /** The feature of the plan. */
-    private const FEATURE = 'call_translate';
+    public const FEATURE = 'call_translate';
 
     /** When the app may ask again after a no that has no end of its own. */
     private const TRY_AGAIN_SECONDS = 30;

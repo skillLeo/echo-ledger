@@ -7,7 +7,9 @@ namespace App\Services\Madad\Pack;
 use App\Jobs\MakeNameFormsJob;
 use App\Models\Client;
 use App\Models\UsageLedgerEntry;
+use App\Services\Entitlements\Entitlements;
 use App\Services\Madad\AiSteps;
+use App\Services\Madad\FirstEar;
 use App\Services\Madad\KeyFacts\KeyFacts;
 use App\Services\Madad\KeyFacts\Text;
 use App\Services\Madad\ProjectFacts;
@@ -55,11 +57,12 @@ final readonly class NameForms
     public static function todo(Client $file): array
     {
         $asked = self::door($file)->nameForms();
+        $may = self::may($file);
         $new = $there = [];
         foreach (LikelyNames::all($file) as $name) {
             $id = self::idOf(PackNames::typed($name));
             $there[$id] = true;
-            if (! isset($asked[$id]) && count(PackNames::words($name)) < 3) {
+            if ($may && ! isset($asked[$id]) && count(PackNames::words($name)) < 3) {
                 $new[$id] = [(string) array_key_first(PackNames::words($name)), PackNames::typed($name)];
             }
         }
@@ -82,8 +85,8 @@ final readonly class NameForms
         self::door($file)->dropNameForms($gone);
         $new = array_slice($new, 0, self::AT_ONCE);
         $names = array_column($new, 1);
-        // The person's own switch for this project; what is asked before a call, and the small model itself, both in Admin.
-        $may = $names === [] || ! $file->ai_notes || $this->budget->aiStopped() ? null : $this->steps->ask('before_call', 0, 0.0, NameWriter::mostCents($names));
+        // What is asked before a call, and the small model itself, both in Admin.
+        $may = $names === [] || $this->budget->aiStopped() ? null : $this->steps->ask('before_call', 0, 0.0, NameWriter::mostCents($names));
         if ($may === null || $this->steps->openModels([NameWriter::MODEL]) === []) {
             return 0;
         }
@@ -117,6 +120,12 @@ final readonly class NameForms
         }
 
         return array_filter($written, static fn (string $form): bool => SameName::is($typed, $form));
+    }
+
+    /** The person's own switch for this project, and calls with captions in their plan: only those have ears to tell names to. */
+    private static function may(Client $file): bool
+    {
+        return $file->ai_notes && app(Entitlements::class)->allows((int) $file->workspace_id, (int) $file->user_id, FirstEar::FEATURE);
     }
 
     private static function door(Client $file): ProjectFacts

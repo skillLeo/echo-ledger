@@ -5,9 +5,12 @@ declare(strict_types=1);
 use App\Jobs\MakeNameFormsJob;
 use App\Models\Client;
 use App\Models\Device;
+use App\Models\Plan;
 use App\Models\UsageLedgerEntry;
 use App\Models\User;
+use App\Models\Workspace;
 use App\Services\CredentialVault;
+use App\Services\Entitlements\Entitlements;
 use App\Services\Madad\AiSteps;
 use App\Services\Madad\Pack\CallPack;
 use App\Services\Madad\Pack\LikelyNames;
@@ -54,7 +57,14 @@ final class PretendNameWriter extends NameWriter
     }
 }
 
-/** A project with these contacts, and these words in its vocabulary. */
+/** Whoever keeps [$file] is on [$plan]. */
+function namesPlan(Client $file, string $plan): void
+{
+    Workspace::query()->whereKey($file->workspace_id)->update(['plan_id' => Plan::query()->where('key', $plan)->value('id'), 'plan_expires_at' => null]);
+    app(Entitlements::class)->forget();
+}
+
+/** A project with these contacts, and these words in its vocabulary. Its plan has captions. */
 function namesFile(array $contacts = [], array $terms = [], ?User $user = null, string $name = 'Harbour Works'): Client
 {
     $file = Client::factory()->create(['user_id' => ($user ?? User::factory()->create())->id, 'name' => $name, 'kind' => 'client']);
@@ -62,6 +72,7 @@ function namesFile(array $contacts = [], array $terms = [], ?User $user = null, 
         $file->contacts()->create(['name' => $contact]);
     }
     $file->keyterms()->createMany(array_map(static fn (string $term): array => ['term' => $term], $terms));
+    namesPlan($file, 'pro');
 
     return $file->refresh();
 }
@@ -220,6 +231,26 @@ describe('the other alphabets', function (): void {
         'the money of a question' => [fn () => config(['madad.MM-14b.asks.before_call.models' => []])],
         'the AI of this project' => [fn (Client $file) => $file->update(['ai_notes' => false])],
     ]);
+
+    it('asks nobody for a plan without captions, and what is gone still goes', function (): void {
+        $writer = namesWriter(['Khalid' => ['ar' => 'خالد', 'ur' => 'خالد']]);
+        $file = namesFile(['Khalid']);
+        app(NameForms::class)->make($file);
+        $before = count(namesDoor($file)->nameForms());
+        $file->contacts()->delete();
+        $file->contacts()->create(['name' => 'Nasser']);
+        namesPlan($file, 'free');
+        $writer->asked = [];
+
+        expect(app(NameForms::class)->make($file->refresh()))->toBe(0)->and($writer->asked)->toBe([])
+            ->and(count(namesDoor($file)->nameForms()))->toBe($before - 1);
+        Queue::fake();
+        NameForms::wanted($file);
+        Queue::assertNothingPushed();
+        namesPlan($file, 'pro');
+        NameForms::wanted($file);
+        Queue::assertPushed(MakeNameFormsJob::class, 1);
+    });
 
     it('asks again later when the company was down', function (): void {
         $writer = namesWriter(breaks: true);
