@@ -5,6 +5,7 @@ import type { ClientFolder, SmartFolder } from "../../lib/ipc";
 import type { LibraryPlace, LibraryView } from "../../lib/folders";
 import { folderApp } from "../../lib/folders";
 import { DROP_ATTRIBUTE } from "../../lib/dragMove";
+import { placeText } from "../../lib/placeNames";
 import { AlertIcon, DownloadIcon, HourglassIcon, InboxIcon, LibraryIcon, PinIcon, PlusIcon, SourceAppIcon, UsersIcon } from "../../components/Icons";
 import { ProjectTree } from "./ProjectTree";
 
@@ -71,8 +72,8 @@ export function LibraryColumn({ places, folder, view, onOpen, projects = null, e
       <PlaceList places={places} folder={folder} view={view} onOpen={onOpen} label="Smart folders" />
       {projects && projects.length > 0 && expanded && onToggle && onProject && (
         <>
-          <div className="subnav-head" title="Drag recordings onto the Inbox or a project to move them.">Projects</div>
-          <ProjectTree projects={projects} label="Projects in the column" variant="sidebar" expanded={expanded} onToggle={onToggle} onOpen={onProject} dropTargets />
+          <div className="subnav-head" title="Drag recordings onto the Inbox or a project to move them.">{placeText("name")}</div>
+          <ProjectTree projects={projects} label={placeText("column")} variant="sidebar" expanded={expanded} onToggle={onToggle} onOpen={onProject} dropTargets />
         </>
       )}
     </nav>
@@ -99,7 +100,7 @@ export function ProjectsColumn({ projects, selectedId, expanded, onToggle, onOpe
         </li>
       </ul>
       {projects && projects.length > 0 && (
-        <ProjectTree projects={projects} label="Projects in the column" variant="sidebar" selectedId={selectedId} expanded={expanded} onToggle={onToggle}
+        <ProjectTree projects={projects} label={placeText("column")} variant="sidebar" selectedId={selectedId} expanded={expanded} onToggle={onToggle}
           onOpen={(id) => onOpen(id)} dropTargets />
       )}
       <button type="button" className="btn text compact subnav-add" onClick={onNew}><PlusIcon size={16} />New project</button>
