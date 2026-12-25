@@ -7328,7 +7328,7 @@
         "copy for AI": 10,
         "the library": 13,
         "the badge": 8,
-        "what I may do": 47,
+        "what I may do": 53,
         "it is deleted": 17
     },
     "a call, questions to the database": {
@@ -7355,7 +7355,7 @@
         "copy for AI": 10,
         "the library": 13,
         "the badge": 8,
-        "what I may do": 47,
+        "what I may do": 53,
         "it is deleted": 17
     },
     "addresses": {
@@ -14721,7 +14721,7 @@
         "queue:work ai-exports --queue=ai-exports --stop-when-empty --max-time=55 --tries=1 --timeout=900": "* * * * *",
         "queue:work assist-prep --queue=assist-prep --stop-when-empty --max-time=55 --tries=1 --timeout=180": "* * * * *",
         "queue:work assist-reports --queue=assist-reports --stop-when-empty --max-time=55 --tries=1 --timeout=420": "* * * * *",
-        "queue:work madad-reading --queue=madad-reading --stop-when-empty --max-time=55 --tries=1 --timeout=420": "* * * * *",
+        "queue:work madad-reading --queue=madad-reading-next,madad-reading --stop-when-empty --max-time=55 --tries=1 --timeout=420": "* * * * *",
         "queue:work transcript-views --queue=transcript-views --stop-when-empty --max-time=55 --tries=1 --timeout=1800": "* * * * *",
         "recordings:empty-trash": "0 * * * *",
         "recordings:recover": "*/5 * * * *",
