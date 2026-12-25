@@ -931,7 +931,8 @@ permission, and erased 90 days after the request is decided or cancelled (the re
 (bank, branch, account title, account number, IBAN, a note) are set in Admin → Plans → Payment details.
 
 ### Public pages and app downloads (since v1.5)
-No sign-in, throttled (60/min/IP). The apps open these pages in the browser.
+No sign-in, throttled (300 a minute for one network, IPv6 by its /64; an app's file 60 a minute, counted apart). The apps
+open these pages in the browser.
 - `GET /terms`, `GET /privacy` (the processors that handle recordings are listed there), `GET /account/delete` (see
   "Your account"), `GET /downloads` (the latest phone, Windows and Mac builds with version, size and SHA-256, and the
   older versions).

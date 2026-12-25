@@ -228,7 +228,8 @@ it('shows the landing page to everyone, hidden from search engines until the lau
 });
 
 it('throttles the public site per address', function () {
-    foreach (range(1, 60) as $ignored) {
+    config(['echoledger.site_requests_per_minute' => 3]);
+    foreach (range(1, 3) as $ignored) {
         $this->getJson('/downloads/android.json')->assertNotFound();
     }
     $this->getJson('/downloads/android.json')->assertTooManyRequests();
