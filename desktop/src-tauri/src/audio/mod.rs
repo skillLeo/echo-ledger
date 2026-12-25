@@ -1105,13 +1105,18 @@ mod voice_off_tests {
         call.sound(4_000, 4_400, ROOM, NOTHING);
         call.sound(4_400, 4_500, NOTHING, NOTHING);
         call.sound(4_500, 5_500, ME, NOTHING);
+        // Their voice is on again in the middle of a sentence: the room still has what they said before.
+        call.sound(5_500, 5_530, NOTHING, OFF);
+        call.sound(5_530, 6_000, ROOM, OFF);
         call.turns(Channel::System, false);
-        call.sound(5_500, 6_500, ROOM, THEM);
+        call.sound(6_000, 6_400, ROOM, NOTHING);
+        call.sound(6_400, 6_500, NOTHING, NOTHING);
+        call.sound(6_500, 7_500, ROOM, THEM);
         let (ears, [mine, theirs]) = call.ends();
         assert_eq!(got(&ears, Channel::System, OFF), [0, 0]);
         assert_eq!(got(&ears, Channel::Mic, ROOM), [2 * SECOND; 2], "only while their voice is on");
         assert_eq!(got(&ears, Channel::Mic, ME), [2 * SECOND; 2], "ours goes whenever they are silent");
-        assert_eq!((at(&mine, ROOM), at(&theirs, OFF)), (2 * SECOND + SECOND * 137 / 100, SECOND), "the recording has everything");
+        assert_eq!((at(&mine, ROOM), at(&theirs, OFF)), (SECOND * 424 / 100, SECOND * 3 / 2), "the recording has everything");
     }
 
     #[test]

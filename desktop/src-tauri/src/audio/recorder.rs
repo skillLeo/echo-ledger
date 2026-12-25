@@ -66,8 +66,8 @@ pub struct Recorder {
     checks: [Option<CheckSink>; 2],
     /// The sides whose voice the person switched off ([`Recorder::set_quiet`]).
     quiet: [bool; 2],
-    /// Until which frame the microphone may hear the other side ([`IN_THE_ROOM`]).
-    theirs_until: u64,
+    /// Until which frame the microphone may hear what the other side said while their voice was off ([`IN_THE_ROOM`]).
+    rests_until: u64,
     /// Where each side's last packet ended in its file (what follows is silence until the next one).
     sound_end: [u64; 2],
     levels: [f32; 2],
@@ -107,7 +107,7 @@ impl Recorder {
             live: LiveFeed::default(),
             checks: [None, None],
             quiet: [false, false],
-            theirs_until: 0,
+            rests_until: 0,
             sound_end: [0, 0],
             levels: [0.0, 0.0],
             heard: [0, 0],
@@ -144,15 +144,16 @@ impl Recorder {
 
     /// The person switched the voice of a side off, or on again. Whoever gets the sound beside the file gets silence as long
     /// as it was, so every word keeps its time; the file is the same. With the other side off, the microphone rests too while
-    /// they are heard: through loudspeakers it hears them, and their words would come back as ours. Whether the call plays in
-    /// headphones nobody can say for sure (a call app may have a device of its own), so it rests with them as well.
+    /// they are heard, and on until the room has forgotten it, also when their voice is on again by then: through loudspeakers
+    /// it hears them, and their words would come back as ours. Whether the call plays in headphones nobody can say for sure (a
+    /// call app may have a device of its own), so it rests with them as well.
     pub fn set_quiet(&mut self, channel: Channel, quiet: bool) {
         self.quiet[channel.index()] = quiet;
     }
 
     /// Whether what this side has at frame `start` stays here.
     fn stays(&self, channel: Channel, start: u64) -> bool {
-        self.quiet[channel.index()] || channel == Channel::Mic && self.quiet[Channel::System.index()] && start < self.theirs_until
+        self.quiet[channel.index()] || channel == Channel::Mic && start < self.rests_until
     }
 
     /// Where a side's pieces go for the checks, beside the captions' sink; `None` sends that side nowhere.
@@ -220,8 +221,8 @@ impl Recorder {
         self.levels[chunk.channel.index()] = level;
         if level >= HEARD_LEVEL {
             self.heard[chunk.channel.index()] += body.len() as u64;
-            if chunk.channel == Channel::System {
-                self.theirs_until = start + body.len() as u64 + IN_THE_ROOM;
+            if chunk.channel == Channel::System && self.quiet[Channel::System.index()] {
+                self.rests_until = start + body.len() as u64 + IN_THE_ROOM;
             }
         }
 
