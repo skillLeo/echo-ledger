@@ -33,3 +33,10 @@ it('cuts the browser\'s name and the id of what it is about to their columns, wi
 
     expect($line?->user_agent)->toBe(substr($browser, 0, 255))->and($line?->subject_id)->toBe(substr($id, 0, 40));
 });
+
+it('keeps the line when the browser\'s name or the summary holds bytes that are no letters', function (string $bytes): void {
+    request()->headers->set('User-Agent', "Browser {$bytes}");
+    $line = app(AuditLog::class)->record('session_deleted', null, null, "Recording deleted: {$bytes}")?->refresh();
+
+    expect($line?->user_agent)->toBe('Browser ?')->and($line?->summary)->toBe('Recording deleted: ?');
+})->with(['an old Latin letter' => ["\xE9"], 'half a letter' => ["\xC3"]]);
