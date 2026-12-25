@@ -52,10 +52,20 @@ pub(crate) enum List {
     Elsewhere,
     /// "not included", غير شامل, شامل نہیں
     NotIncluded,
+    /// "or", أو, یا: between two values it says neither of them.
+    Or,
+    /// "a year", "weekly", سنة, ہفتے: a length of time that is no number.
+    Times,
+    /// "the", "is", "costs", سعر, ہے: beside a topic and its price they say nothing more.
+    Plain,
+    /// "sorry", "my mistake", قصدي, معذرت: somebody takes back what he said.
+    TakesBack,
+    /// "hmm", "well", يعني, اچھا
+    Filler,
 }
 
 impl List {
-    pub const ALL: [List; 18] = [
+    pub const ALL: [List; 23] = [
         List::Included,
         List::ForFree,
         List::Part,
@@ -74,6 +84,11 @@ impl List {
         List::Agreed,
         List::Elsewhere,
         List::NotIncluded,
+        List::Or,
+        List::Times,
+        List::Plain,
+        List::TakesBack,
+        List::Filler,
     ];
 
     fn key(self) -> &'static str {
@@ -96,6 +111,11 @@ impl List {
             List::Agreed => "agreed",
             List::Elsewhere => "elsewhere",
             List::NotIncluded => "not_included",
+            List::Or => "or",
+            List::Times => "times",
+            List::Plain => "plain",
+            List::TakesBack => "takes_back",
+            List::Filler => "filler",
         }
     }
 }

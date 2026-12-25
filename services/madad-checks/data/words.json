@@ -2,7 +2,7 @@
  "version": 1,
  "about": "Words the gates and the checks look for around a value. Compared as whole words after the shared folding, in Arabic also without the letters that grow onto a word. A word is never written into the code.",
  "checked": {"en": null, "ar": null, "ur": null, "ur-Latn": null},
- "not_in": {"ar": ["کم", "کل", "کاش"], "ur": ["كل", "كم", "مين", "كام", "دفعة", "دفعات", "عدة"], "ur-Latn": ["is", "are", "do"], "en": ["are", "main"]},
+ "not_in": {"ar": ["کم", "کل", "کاش", "یا"], "ur": ["كل", "كم", "مين", "كام", "دفعة", "دفعات", "عدة"], "ur-Latn": ["is", "are", "do", "the"], "en": ["are", "main", "ya"]},
  "lists": {
   "included": {
    "en": ["included", "includes", "include", "including", "inclusive", "comes with", "part of the price", "throw in", "thrown in", "comes with it", "come with", "part of it", "covered", "in the price", "in the package", "part of the package", "part of the offer", "part of the deal", "part of the contract"],
@@ -543,6 +543,30 @@
    "ar": ["أرسل", "بأرسل", "نرسل", "بنرسل", "أرسلت", "أرسلنا", "أرسلك", "أرسلكم", "أحول", "بحول", "نحول", "بنحول", "حولت", "حولنا", "تحويل", "تحويلة", "حوالة"],
    "ur": ["بھیج", "بھیجتا", "بھیجتے", "بھیجتی", "بھیجوں", "بھیجیں", "بھیجا", "بھیجے", "ٹرانسفر", "منتقل"],
    "ur-Latn": ["bhej", "bheja", "bhejta", "bhejte", "bhejti", "bhejun", "bhejoon", "bhejein", "bheje", "transfer", "muntaqil"]
+  },
+  "or": {
+   "en": ["or"],
+   "ar": ["أو", "ولا", "والا", "أم"],
+   "ur": ["یا"],
+   "ur-Latn": ["ya"]
+  },
+  "times": {
+   "en": ["year", "years", "yearly", "annual", "annually", "per annum", "week", "weeks", "weekly", "fortnight", "fortnightly", "biweekly", "quarter", "quarterly", "daily", "a day", "per day", "every day", "each day", "hour", "hourly", "a visit", "per visit", "every visit", "each visit", "every time", "each time", "one time", "once"],
+   "ar": ["سنة", "سنتين", "سنوات", "سنوي", "سنويا", "سنوية", "أسبوع", "أسبوعين", "أسابيع", "أسبوعي", "أسبوعيا", "يوميا", "كل يوم", "باليوم", "في اليوم", "كل ربع", "ربع سنوي", "بالساعة", "كل زيارة", "للزيارة", "كل مرة", "مرة واحدة"],
+   "ur": ["سال", "سالانہ", "سالوں", "ہفتہ", "ہفتے", "ہفتوں", "ہفتہ وار", "روزانہ", "ہر روز", "ہر دن", "فی دن", "سہ ماہی", "گھنٹہ", "گھنٹے", "ہر بار", "ہر وزٹ", "فی وزٹ", "ایک بار"],
+   "ur-Latn": ["saal", "saalana", "salana", "hafta", "hafte", "hafton", "haftawar", "rozana", "har roz", "har din", "fi din", "seh mahi", "ghanta", "ghante", "har baar", "har visit", "fi visit", "ek baar"]
+  },
+  "plain": {
+   "en": ["the", "is", "it", "it's", "its", "it is", "that's", "that is", "for", "of", "at", "now", "so", "then", "will be", "it'll be", "will cost", "costs", "cost", "comes to", "price", "price is"],
+   "ar": ["يعني", "سعر", "سعره", "سعرها", "قيمة", "مبلغ", "تكلفة", "يكلف", "تكلف", "بيكلف", "يكون", "تكون", "بيكون", "يصير", "بيصير", "صار", "هو", "هي", "الآن", "الحين", "إذن", "إذا", "ب"],
+   "ur": ["ہے", "ہیں", "کا", "کی", "کے", "کو", "پر", "میں", "تو", "اب", "لیے", "لئے", "یعنی", "قیمت", "خرچ", "ہوگا", "ہوگی", "ہوں گے", "ہو گا", "ہو گی", "ہوئے", "لگیں گے", "لگے گا", "پڑے گا", "پڑیں گے", "بنے گا", "بنیں گے", "رہے گا"],
+   "ur-Latn": ["hai", "hain", "ka", "ki", "ke", "ko", "par", "pe", "mein", "to", "ab", "liye", "yaani", "qeemat", "price", "kharch", "hoga", "hogi", "honge", "ho ga", "ho gi", "hue", "lagenge", "lagen ge", "lagega", "lage ga", "parega", "pare ga", "parenge", "banega", "bane ga", "banenge", "rahega", "rahe ga"]
+  },
+  "takes_back": {
+   "en": ["sorry", "my mistake", "my bad", "my fault", "my apologies", "apologies", "excuse me", "pardon", "i meant", "i mean", "actually", "correct", "right", "that's right", "you're right", "you are right", "true", "fine", "okay", "ok", "alright", "all right", "of course", "agreed", "as agreed", "we agreed", "as we agreed", "we said", "as we said", "it was", "that was"],
+   "ar": ["آسف", "آسفة", "أنا آسف", "أنا آسفة", "معذرة", "عذرا", "عفوا", "السموحة", "قصدي", "أقصد", "غلطت", "غلطان", "غلطانة", "غلطتي", "غلط مني", "معك حق", "معاك حق", "عندك حق", "صح", "صحيح", "تمام", "طيب", "خلاص", "ماشي", "أوكي", "زين", "اتفقنا", "زي ما اتفقنا", "مثل ما اتفقنا", "كان", "كانت"],
+   "ur": ["معذرت", "سوری", "معاف", "معاف کیجیے", "معاف کیجئے", "معاف کریں", "میری غلطی", "غلطی", "میرا مطلب", "مطلب", "آپ صحیح", "آپ ٹھیک", "آپ درست", "کہہ رہے ہیں", "کہہ رہی ہیں", "صحیح", "درست", "ٹھیک", "اچھا", "جی", "ہاں", "چلیں", "طے", "طے ہوا", "تھا", "تھی", "تھے"],
+   "ur-Latn": ["maazrat", "mazrat", "sorry", "maaf", "maaf kijiye", "maaf karein", "meri ghalti", "meri galti", "ghalti", "galti", "mera matlab", "matlab", "aap sahi", "aap theek", "aap durust", "keh rahe hain", "keh rahi hain", "sahi", "durust", "theek", "thik", "acha", "achha", "ji", "haan", "chalein", "chalo", "tay", "tay hua", "tha", "thi", "thay"]
   }
  }
 }
