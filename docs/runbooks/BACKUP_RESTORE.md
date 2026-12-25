@@ -8,7 +8,7 @@ backup itself is described in docs/ADMIN_GUIDE.md §7c; this page is for the day
 | What | Where | How often | Kept |
 |---|---|---|---|
 | **Database** (accounts, recordings' details, transcripts, notes, settings), gzipped and encrypted with `BACKUP_ENCRYPTION_KEY` | on the server (`storage/app/backups/db/`) **and** in the off-site bucket (`db/`) | every night, 02:00 PKT (`echoledger:backup`) | 7 on the server, 30 days off-site |
-| **Stored files**: recordings, screens, project files, payment receipts, profile pictures. They are encrypted already with the recordings key and are copied as they are | off-site bucket (`recordings/`); a file erased on the server moves to `removed/<date>/` | every night, only new or changed files | while they exist, then 30 days |
+| **Stored files**: recordings, screens, project files, payment receipts, profile pictures, the Call Assistant's saved documents (`assist-library/`) and prep files (`assist-prep/`). They are encrypted already with the recordings key and are copied as they are | off-site bucket (`recordings/`); a file erased on the server moves to `removed/<date>/` | every night, only new or changed files | while they exist, then 30 days |
 | **The whole hosting account** (Hostinger's own backups) | Hostinger | daily (Business plan and higher), weekly on smaller plans | 7 days (daily), 7 weeks (weekly) |
 | **The keys**: `APP_KEY`, `ECHOLEDGER_RECORDINGS_KEY`, `BACKUP_ENCRYPTION_KEY`, and the connector's `storage/oauth-private.key` and `oauth-public.key` | the owner's password manager | once, and whenever one changes | always |
 | **Relay server settings** | the relay VPS (`/var/backups/echoledger-relay/`); a copy on the Mac when the server admin runs `deploy/vps/pull-backup.sh` by hand (once a week) | every day on the VPS | 14 on the VPS, 30 on the Mac |
@@ -17,10 +17,6 @@ Not backed up, on purpose: upload parts still arriving (plaintext until the file
 account exports (made again on request), temporary files, the cache, sign-in sessions (people sign in again), logs, and
 the published app builds (`storage/app/downloads/`: they are published again from the release files after a full
 restore).
-
-**Known gap (OPS-1):** the Call Assistant's saved documents (`assist-library/`) and prep files (`assist-prep/`) are not
-copied off-site yet. Their text is in the database backup, but not the original files. The fix is with the web owner;
-when it is merged, they go in `recordings/` with the rest.
 
 **Without the keys a backup is useless.** The database copy opens only with `BACKUP_ENCRYPTION_KEY`; the stored API keys
 in it open only with `APP_KEY`; the recordings open only with `ECHOLEDGER_RECORDINGS_KEY`. These three never go to the
@@ -137,8 +133,8 @@ Start docs/runbooks/INCIDENT.md first: one person leads, and the status page say
 6. **The connector keys.** Put `storage/oauth-private.key` and `oauth-public.key` back from the password manager,
    `chmod 600`. Without them, run `php artisan passport:keys` and everyone connects Claude or ChatGPT again.
 7. **Start it.** `php artisan migrate --force` (only does something if the code is newer than the backup),
-   `php artisan optimize`, `bash deploy/check-php.sh --php <CLI PHP> --url https://<host>`, the cron entry
-   (web/DEPLOY.md "Cron"), then `php artisan echoledger:preflight` and `php artisan echoledger:backup --check`.
+   `php artisan optimize`, `bash <folder>/check-php.sh --php <CLI PHP> --url https://<host>` in the app folder (copy the
+   script there from the repository's `deploy/`), the cron entry (web/DEPLOY.md "Cron"), then `php artisan echoledger:preflight` and `php artisan echoledger:backup --check`.
 8. **The app builds.** They are not in the backup: publish each platform's current build again from its release
    files (`php artisan echoledger:publish-release`, desktop/RELEASE.md), or the downloads page and app updates are
    empty.
@@ -147,7 +143,11 @@ Start docs/runbooks/INCIDENT.md first: one person leads, and the status page say
 10. **Check.** `/healthz` says ok; sign in; play one recording; open one project file; the desktop and phone apps
    connect. If the apps pin the server's certificate (Admin → Settings → Privacy & security → Certificate pins), the
    new server must serve the same key or a pinned backup key, or the apps cannot connect.
-11. **Tell people** what was lost, if anything: the template in docs/runbooks/INCIDENT.md.
+11. **What people deleted after the backup is back.** Erase the accounts that were erased since the backup again, first.
+   There is no list of them outside the database yet: take them from the request emails and what the team remembers. Say
+   in the message to people that deleted things may be back, and delete again what they ask for. When
+   fix-web/deletes-after-restore is live: run its command instead.
+12. **Tell people** what was lost, if anything, and what may be back: the template in docs/runbooks/INCIDENT.md.
 
 ## Bring back one thing
 

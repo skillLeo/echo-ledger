@@ -8,6 +8,7 @@ use App\Enums\CompletionMode;
 use App\Enums\SttProviderKey;
 use App\Models\Transcript;
 use App\Services\CredentialVault;
+use App\Services\ProviderCopyEraser;
 use App\Services\SettingsRepository;
 use App\Services\Usage\SttGrants;
 use App\Stt\Contracts\ClipTranscriber;
@@ -28,11 +29,14 @@ use App\Stt\Exceptions\ProviderJobFailed;
 use App\Stt\KeytermPolicy;
 use App\Stt\LanguageChoice;
 use App\Stt\SonioxFallback;
+use App\Stt\SonioxKey;
 use App\Stt\TranscriptNormalizer;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
+use Throwable;
 
 /**
  * Soniox async transcription (docs checked 2026-10-27: soniox.com/docs/stt/api-reference):
@@ -82,7 +86,9 @@ final class SonioxDriver implements ClipTranscriber, SttProvider
 
     /**
      * A fallback live stream per channel (CA-A9): `wss://stt-rt.soniox.com/transcribe-websocket`, opened with the
-     * grant's init message (temporary key, model, audio format, the language's hints and the key terms as context).
+     * grant's init message (model, audio format, the language's hints and the key terms as context). The temporary key
+     * goes in that message for an app before 2.0.0-ck, or since then, for an app that lists `soniox_rt_header`, as the
+     * grant's `api_key`, which the app sends with the connection (MA-01).
      * The key starts a stream only until `redeem_by` (SonioxFallback::KEY_SECONDS); a stream it opened is not cut then.
      */
     public function streamingGrant(StreamingRequest $request): StreamingGrant
@@ -105,8 +111,9 @@ final class SonioxDriver implements ClipTranscriber, SttProvider
             if (! is_string($key) || $key === '') {
                 throw new NoTemporaryKey('Soniox returned no temporary key.');
             }
-            $config = [
-                'api_key' => $key,
+            // Since 2.0.0-ck an app that sends the key with the connection gets it beside the first frame, never in it
+            // (MA-01: from 15 January 2027 Soniox refuses a key only in the first message).
+            $config = ($request->keyOnConnect ? [] : ['api_key' => $key]) + [
                 'model' => SonioxFallback::model(),
                 'audio_format' => 'pcm_s16le',
                 'sample_rate' => $request->sampleRate,
@@ -122,14 +129,14 @@ final class SonioxDriver implements ClipTranscriber, SttProvider
             $grants[] = [
                 'channel' => $channel,
                 'transport' => 'websocket',
-                'protocol' => SonioxFallback::PROTOCOL,
+                'protocol' => $request->keyOnConnect ? SonioxKey::ON_CONNECT : SonioxFallback::PROTOCOL,
                 'ws_url' => SonioxFallback::WS_URL,
                 'redeem_by' => $expires->toAtomString(),
                 // What the person has left (SttGrants): the app ends the stream there, and since 2.0.0-by Soniox too.
                 'max_session_seconds' => $request->maxSessionSeconds,
                 'audio' => ['encoding' => 'pcm_s16le', 'sample_rate' => $request->sampleRate, 'channels' => 1, 'frame_ms' => 50],
                 'init_messages' => [$config],
-            ];
+            ] + ($request->keyOnConnect ? ['api_key' => $key] : []);
         }
 
         return new StreamingGrant(SttProviderKey::Soniox->value, 'cloud', $expires, $keyterms, $grants);
@@ -196,9 +203,9 @@ final class SonioxDriver implements ClipTranscriber, SttProvider
                 }
                 $jobs[] = $id;
             }
-        } catch (\Throwable $e) {
+        } catch (Throwable $e) {
             // Nothing half-submitted is left behind on the provider.
-            $this->deleteIds($jobs, $files);
+            $this->deleteUnnamed($jobs, $files);
             throw $e;
         }
 
@@ -490,35 +497,77 @@ final class SonioxDriver implements ClipTranscriber, SttProvider
 
             throw new RuntimeException('Soniox did not answer within '.self::CLIP_WAIT_S.' s.');
         } finally {
-            $this->deleteIds($job !== null && $job !== '' ? [$job] : [], [$fileId]);
+            $this->deleteUnnamed($job !== null && $job !== '' ? [$job] : [], [$fileId]);
         }
     }
+
+    public function keepsCopy(): bool
+    {
+        return true;
+    }
+
+    /** Before the id of an uploaded file that waits for its delete without a job (`provider_deletions`). */
+    private const FILE_PREFIX = 'files/';
 
     public function deleteRemote(Transcript $transcript): void
     {
-        $this->deleteIds(self::ids($transcript->provider_job_id), self::ids($transcript->provider_transcript_id), true);
+        $jobs = self::ids($transcript->provider_job_id);
+        $files = array_filter($jobs, fn (string $id): bool => str_starts_with($id, self::FILE_PREFIX));
+        $failed = $this->deleteIds(array_values(array_diff($jobs, $files)), [
+            ...array_map(fn (string $id): string => mb_substr($id, mb_strlen(self::FILE_PREFIX)), array_values($files)),
+            ...self::ids($transcript->provider_transcript_id),
+        ]);
+        if ($failed !== []) {
+            throw reset($failed);
+        }
     }
 
     /**
+     * Deletes a job and its files that no transcript names (a clip, a half-sent recording); stt:reconcile tries a failed
+     * one again.
+     *
      * @param  list<string>  $jobs
      * @param  list<string>  $files
      */
-    private function deleteIds(array $jobs, array $files, bool $throw = false): void
+    private function deleteUnnamed(array $jobs, array $files): void
     {
-        foreach ([['/v1/transcriptions/', $jobs], ['/v1/files/', $files]] as [$path, $ids]) {
+        foreach ($this->deleteIds($jobs, $files) as $id => $e) {
+            app(ProviderCopyEraser::class)->keepForLater(SttProviderKey::Soniox, (string) $id, null, $e);
+        }
+    }
+
+    /**
+     * Asks for every id's delete, also after one failed. When Soniox does not answer at all, the others are not asked
+     * for: a person's delete waits for this, and a recording of two channels has four ids (10 s each).
+     *
+     * @param  list<string>  $jobs
+     * @param  list<string>  $files
+     * @return array<string, Throwable> what was not deleted: the job's id, or FILE_PREFIX and the file's
+     */
+    private function deleteIds(array $jobs, array $files): array
+    {
+        $failed = [];
+        $silent = null;
+        foreach ([['/v1/transcriptions/', '', $jobs], ['/v1/files/', self::FILE_PREFIX, $files]] as [$path, $prefix, $ids]) {
             foreach ($ids as $id) {
+                if ($silent !== null) {
+                    $failed[$prefix.$id] = $silent;
+
+                    continue;
+                }
                 try {
                     $response = $this->http()->connectTimeout(5)->timeout(10)->delete($path.rawurlencode($id));
-                    if ($throw && $response->failed() && $response->status() !== 404) {
+                    if ($response->failed() && $response->status() !== 404) {
                         $response->throw();
                     }
-                } catch (\Throwable $e) {
-                    if ($throw) {
-                        throw $e;
-                    }
+                } catch (Throwable $e) {
+                    $failed[$prefix.$id] = $e;
+                    $silent = $e instanceof ConnectionException ? $e : null;
                 }
             }
         }
+
+        return $failed;
     }
 
     /** @return list<string> */

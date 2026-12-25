@@ -47,6 +47,13 @@ return [
 
     'max_recording_bytes' => (int) env('ECHOLEDGER_MAX_RECORDING_BYTES', 2 * 1024 * 1024 * 1024),
 
+    // MA-01 (API 2.0.0-ck): from this moment Soniox refuses a live connection whose key is only in its first message.
+    // After it, Soniox's fallback streams go only to apps that send the key with the connection, and Live Translate
+    // answers an older app `403 not_allowed` (App\Stt\SonioxKey). Soniox names a day and no time zone: this is that
+    // day's first moment anywhere. Moved only if Soniox names another time; a whole date, time and time zone, or it is
+    // not taken.
+    'soniox_key_in_message_until' => env('ECHOLEDGER_SONIOX_KEY_IN_MESSAGE_UNTIL', '2027-01-14T10:00:00Z'),
+
     // CA-A9, launch day: AssemblyAI starts only so many new live sessions a minute (Admin › Settings › AssemblyAI, 5 on
     // its Free plan). A start past them, from an app that speaks Soniox's stream (`protocols: ["soniox_rt"]`, or
     // `fallback: "soniox"` after AssemblyAI refused it as busy), streams from Soniox instead, with its key, in one of
