@@ -334,6 +334,8 @@ Route::middleware(['auth:sanctum', EnsureNotSuspended::class, TouchDevice::class
             // Changing what a link takes is like making one: a viewer may do neither.
             Route::patch('request-links/{id}', [RequestLinkController::class, 'update'])->middleware(EnsureCanRecord::class)->name('api.request-links.update');
             Route::delete('request-links/{id}', [RequestLinkController::class, 'destroy'])->name('api.request-links.destroy');
+            // Since 2.0.0-cc ("Request messages"): a submission deleted, its recordings to Trash.
+            Route::delete('request-submissions/{id}', [RequestSubmissionController::class, 'destroy'])->whereUlid('id')->middleware($own)->name('api.request-submissions.destroy');
             Route::post('vocabulary/keyterms', [VocabularyController::class, 'addKeyterm'])->middleware($own)->name('api.vocabulary.keyterms');
             Route::post('vocabulary/replacements', [VocabularyController::class, 'addReplacement'])->middleware($own)->name('api.vocabulary.replacements');
             Route::patch('transcripts/{id}', [TranscriptEditController::class, 'update'])->middleware($own)->name('api.transcripts.update');
