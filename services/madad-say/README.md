@@ -77,7 +77,9 @@ Numbers, dates and every "not" are read by `madad-core`. What a finished sentenc
   "not". `read_back` has the words around each kind of point. `needs_native_check` lists the languages that no native speaker has read yet: take a language out when one has.
 - `data/words.json`: every word the check looks for, as phrases. `a|b` is a or b, `word*` has any ending, `_` stands for up
   to three words and `__` for up to twelve. `word?` may be missing. `calm`, `calm_ask` (only in a question) and `calm_not` are the
-  other way around: the harmless phrases, and what they must not say together.
+  other way around: the harmless phrases, and what they must not say together. A word of `risky` ("price", "less", "back") is
+  harmless only in a phrase of `strict` (`strict_ask` in a question). There `#` is a value that was allowed, `@` a name that was,
+  `@|it` one of the two and `#?` a value that may be missing: "the difference is #", never "the difference" alone.
 
 `cargo run --example sentences` prints every sentence for the made-up cards and the read back of the made-up deals, `cargo run --example sentences ar` only the
 Arabic ones. A change of a word is a change of the table, never of the code.
@@ -95,7 +97,9 @@ Arabic ones. A change of a word is a change of the table, never of the code.
 - **While a rule stands, or a card is open about money, every word must be explained:** it is part of a value, of an allowed name or
   of a phrase that is known to be harmless. No list of bad words ends: of 240 hints that nobody had seen, 47 were shown without
   this and none with it ("I know where to stop", «عندي مجال بسيط»). The price: of 75 harmless sentences that nobody had seen, 53 were
-  shown without it and 23 with it; for the others the ready sentence of the card is shown. Whoever asks a model for a sentence can give it the phrases of `calm` as its style.
+  shown without it and 23 with it; for the others the ready sentence of the card is shown. Whoever asks a model for a sentence can
+  give it the phrases of `calm` and `strict` as its style. Harmless words can also be joined to a hint ("It is less than what we
+  need."), so the words that hints are made of stand in `risky`: a new harmless phrase with one of them belongs in `strict`, beside a value or a name.
 - **A day has many names.** The rule "29 December" is told by "Tuesday", "on the 29th", "in December" and "in four days", and on
   the day before by "tomorrow". Both sides are turned into whole days with the day of the call and the days of the card. What
   nobody can decide counts as told: "after Eid" can be any day, so a rule about Eid refuses every day in a sentence.

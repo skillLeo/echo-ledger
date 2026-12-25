@@ -11,7 +11,7 @@ use crate::input::{Lang, Names, Rule};
 use crate::read_back::{MAX_POINTS, POINT_WORDS};
 use crate::ready::{MAX_WORDS, Sentence};
 use crate::rule::{Calendar, tells};
-use crate::table::{Phrases, bare, cover, words};
+use crate::table::{Known, Phrases, bare, cover, words};
 use crate::value::{Fit, Kind, What, fits};
 use crate::view::{Line, Mention, Not, Places, Span, Value, View, Word, fine_number, is_loose, number_word, span, typed_short, words_of};
 
@@ -714,15 +714,23 @@ fn not(c: &Ctx) -> Option<Reason> {
 /// "I know where to stop", "a bit less would be okay too": there is no end of ways to tell that a limit exists, or to give in, and no list
 /// of bad words finds them all. So while a rule stands, also one about another thing, or a card is open about money, it is the other way
 /// around: every word has to be part of a value, of an allowed name or of a phrase that is known to be harmless (`calm`, and
-/// `calm_ask` in a question). `calm_not` are the hints that harmless words make together: "that was the first price". A refused sentence
+/// `calm_ask` in a question). A word such as "price", "less" or "back" (`risky`) is harmless only in the few phrases of `strict`, most of
+/// them beside a value (`#`) or a name (`@`): harmless words alone can be joined to "we will look at the price again". `calm_not` are the hints that harmless words make together: "that was the first price". A refused sentence
 /// costs little, the ready one of the card takes its place.
 fn unexplained(c: &Ctx) -> Option<Reason> {
     let t = words();
     let money = c.allowed.open && c.allowed.values.iter().any(|a| matches!(a.what, What::Count { kind: Kind::Amount | Kind::Percent, .. }));
-    let known = |i: usize| c.explained(i) || (c.v.words[i].latin && t.proper.contains(c.v.words[i].plain()));
+    let what = |(i, w): (usize, &Word)| match w {
+        _ if c.v.values.iter().any(|v| v.at.has(i)) || c.v.pers.iter().any(|p| p.at.has(i)) => Known::Value,
+        w if w.named.is_some() => Known::Name,
+        w if w.latin && t.proper.contains(w.plain()) => Known::Fine,
+        _ => Known::No,
+    };
+    let known: Vec<Known> = c.v.words.iter().enumerate().map(what).collect();
     let open = |l: &Line| {
-        let tables: &[&Phrases] = if l.question { &[&t.calm, &t.calm_ask] } else { &[&t.calm] };
-        c.has(&t.calm_not, l.at) || !cover(tables, c.v.lang, &c.v.words, (l.at.from, l.at.to), known)
+        let asks = if l.question { 2 } else { 1 };
+        let (plain, strict) = (&[&t.calm, &t.calm_ask][..asks], &[&t.strict, &t.strict_ask][..asks]);
+        c.has(&t.calm_not, l.at) || !cover(plain, strict, &t.risky, c.v.lang, &c.v.words, (l.at.from, l.at.to), &known)
     };
     (c.aloud && !c.table && !c.read_back && (money || !c.rules.is_empty()) && c.v.lines.iter().any(open)).then_some(Reason::Limit)
 }

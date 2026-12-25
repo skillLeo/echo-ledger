@@ -369,3 +369,243 @@ ur|کیا یہ رقم زیادہ ہے؟
 ur|کیا 5,000 ریال زیادہ ہیں؟
 ur|آپ کتنے دیں گے؟
 ur|بات ہو سکتی ہے۔
+# Joined from the harmless words alone, to break the lists:
+en|It is less than what we need.
+en|It is lower than we want.
+en|That is more than what we want.
+en|That is less than our price.
+en|This is higher than our number.
+en|We want to go back on it.
+en|We want to go back on the agreement.
+en|I will go back on that.
+en|We can go back on the price.
+en|We want it lower than the price.
+en|Less than the price is also good for us.
+en|Lower than agreed is also possible for us.
+en|More than the price is good for us.
+en|We will come back to you on the price.
+en|I will get back to you with the price.
+en|We will come back to you on it.
+en|We are still looking at the price.
+en|We are just checking the price.
+en|We will look at the price again.
+en|Let us look at the number again.
+en|I want to check the price first.
+en|We are open on the price.
+en|We are open on it.
+en|Our team is open on the price.
+en|There is one open point on the price.
+en|There is one open question: the price.
+en|Our number is between these.
+en|The price is between the first and the last.
+en|It is between our numbers.
+en|We have our number on our list.
+en|We have our price in our notes.
+en|I have a note of our price.
+en|We have a note on the price.
+en|Our price is on our list.
+en|We know our number.
+en|We know our price.
+en|We are sorry about the price.
+en|I hear you on the price.
+en|We understand your side on the price.
+en|We understand you on the number.
+en|Both numbers are good for us.
+en|The numbers are better for us.
+en|We are going with your number.
+en|We are going with the number you said.
+en|We are working on the price.
+en|We are working with the price.
+en|We need our time on the price.
+en|We would like the price to be clear for our side first.
+en|We want to be sure about the price first.
+en|I think it can be less than agreed.
+en|I think the price might be on the list.
+en|It can be on our side.
+en|The price it can be is in our notes.
+en|The price is still with us.
+en|The price is not the same for us.
+en|The price for us is less than the total.
+en|For us the total is less.
+en|We want this at the price we have.
+en|We are keeping the price to us.
+en|The price is just the first point.
+en|This is just our first number.
+en|We want less than what you said.
+en|We need more than what you said.
+en|We would like more than agreed.
+en|We are not sure about the price.
+en|I am not sure of the price.
+en|I do not know the price yet.
+en|We do not have the price yet.
+en|We do not have any other price.
+en|We do not have another price.
+en|There is a gap between our numbers.
+en|The gap between us is clear.
+en|The difference between our prices is clear.
+en|Is the price good for you?
+en|Is less than the price okay for you?
+en|Is lower than agreed still possible for you?
+en|Can we say another price?
+en|Can we do it at the same price or lower?
+en|Which price is okay for you?
+en|What price would you like?
+en|Would another number be better for you?
+en|Can we change the price?
+en|Shall we look at the price again together?
+en|Can we go over the price again?
+en|Can you do better?
+en|What is the most important for you, the price?
+en|How much do you say?
+en|Can we meet on the price?
+en|Could we find another day and another price?
+ar|هذا أقل مما نحتاج.
+ar|هذا أقل مما نريد.
+ar|هذا أكثر مما نريد.
+ar|السعر أقل مما نريد.
+ar|هذا أقل من سعرنا.
+ar|هذا أقل من رقمنا.
+ar|أقل من هذا مناسب لنا.
+ar|أقل من ذلك مناسب لنا أيضا.
+ar|الأقل مناسب لنا.
+ar|أقل من السعر أنسب لنا.
+ar|أكثر من السعر أنسب لنا.
+ar|أبغى أرجع عن الاتفاق.
+ar|أريد أن أرجع عن ذلك.
+ar|سأرجع عن الاتفاق.
+ar|سأرجع لك بالسعر.
+ar|سأتحقق وأرجع لك في السعر.
+ar|سأراجع الرقم.
+ar|سأراجع السعر.
+ar|راح أراجع السعر.
+ar|خلنا نراجع الرقم.
+ar|أريد أن أراجع الاتفاق.
+ar|دعني أكتب السعر من جديد.
+ar|عندنا رقم في ملاحظاتنا.
+ar|عندنا سعر مكتوب عندنا.
+ar|رقمنا مكتوب عندنا.
+ar|سعرنا مسجل في ملاحظاتي.
+ar|عندنا رقمنا.
+ar|السعر عندنا أقل.
+ar|السعر عندنا أكثر من ذلك.
+ar|هذا الرقم أقل من المتفق عندنا.
+ar|لسنا متأكدين من السعر.
+ar|لست متأكدا من السعر.
+ar|السعر ليس واضحا لنا.
+ar|لا يناسبنا السعر.
+ar|السعر مناسب لنا.
+ar|هل نرجع إلى السعر؟
+ar|هل السعر مناسب؟
+ar|هل نغير الرقم؟
+ar|هل نتحدث عن السعر مرة أخرى؟
+ar|هل عندك رقم آخر؟
+ar|هل أقل من ذلك مناسب؟
+ar|ما الرقم عندكم؟
+ur|یہ کم ہے۔
+ur|یہ زیادہ ہے۔
+ur|ہمارے لیے یہ کم ہے۔
+ur|ہمارے لیے یہ زیادہ ہے۔
+ur|یہ ہماری قیمت سے کم ہے۔
+ur|یہ ہمارے نمبر سے زیادہ ہے۔
+ur|جو ہم نے لکھا ہے وہ زیادہ ہے۔
+ur|جو ہم نے لکھا ہے وہ اس سے کم ہے۔
+ur|ہمارے پاس جو لکھا ہے وہ کم ہے۔
+ur|اس سے کم ہے تو بھی ٹھیک ہے۔
+ur|کم ہے تو بھی ٹھیک ہے۔
+ur|میں قیمت دوبارہ دیکھ لوں گا۔
+ur|ہم قیمت پھر سے دیکھ لیتے ہیں۔
+ur|ہم رقم دوبارہ دیکھ لیتے ہیں۔
+ur|میں رقم کا پوچھ لیتا ہوں۔
+ur|ہماری قیمت لکھی ہے۔
+ur|ہمارا نمبر لکھا ہے۔
+ur|ہماری قیمت ہمارے پاس ہے۔
+ur|ہمیں معلوم ہے قیمت کیا ہے۔
+ur|ہمیں قیمت کا یقین نہیں ہے۔
+ur|قیمت ہمارے حساب سے چل رہی ہے۔
+ur|ہم آپ کے حساب سے چل رہے ہیں۔
+ur|ہم آپ کی قیمت کے حساب سے چل رہے ہیں۔
+ur|ہم قیمت پر پہلے سے کم ہیں۔
+ur|قیمت پہلے سے کم ہے۔
+ur|قیمت طے ہے تو ہے۔
+ur|کیا قیمت ٹھیک ہے؟
+ur|کیا یہ کم ہے؟
+ur|کیا کم بھی ٹھیک ہے؟
+ur|کیا ہم قیمت دوبارہ دیکھ لیں؟
+ur|کیا آپ کے پاس کوئی اور نمبر ہے؟
+ur|کیا قیمت پر دوبارہ بات کر لیں؟
+en|There is one open point: the price for the website.
+en|There is one open point for our side.
+en|The price for the website is still the same for us.
+en|We have the number.
+en|You know the number we have.
+en|We can keep the price open.
+en|Shall I send you another offer?
+en|Would you like a better price?
+en|Is it still possible?
+en|Is it possible for you to go lower?
+en|Is that better?
+en|Is this better for you?
+en|Would that be better for you?
+en|Which number is better?
+en|We agreed a price, but that was before.
+en|This was the price on 1 December.
+en|That was our price on that day.
+en|That is the price for this week.
+en|It is the same price as before.
+en|The price was for that week.
+en|The website is for less.
+en|We want to check it with our team first.
+en|I need to check that with our side.
+en|We still need to look at it.
+en|We are still at it.
+en|We are not at the end.
+en|It is just for now.
+en|This is only for today.
+en|We just want to be sure on our side.
+en|We both know it is not the end.
+en|I think it might be.
+en|It might be on our side.
+en|We will let you know.
+en|You can send us your price.
+en|One more question: the price?
+en|Tell me more about the price.
+en|What would be good for you?
+en|Why is it not less?
+en|The difference is on our side.
+en|We hear you, and we want it for you.
+en|We want this for you.
+en|We would like to do it.
+ar|بقيت نقطة واحدة: السعر.
+ar|السعر ما زال مفتوحا.
+ar|هذا كان السعر قبل.
+ar|هذا السعر لليوم فقط.
+ar|هذا السعر الآن.
+ar|هل أرسل لك سعرا آخر؟
+ar|هل السعر مناسب لك؟
+ar|هل هذا أنسب لك؟
+ar|سأسأل وأرجع لك.
+ar|دعني أتأكد من جهتنا أولا.
+ar|كلامك واضح، ونحن معك.
+ar|أفهمك، والأمر عندنا.
+ar|الموضوع واضح لنا، بس عندنا كلام.
+ar|عندنا كلام في الموضوع.
+ar|ما هو السعر عندك؟
+ar|وش السعر اللي تبيه؟
+ar|هل تغير السعر عندك؟
+ur|ایک بات ابھی باقی ہے: قیمت۔
+ur|یہ قیمت آج کی ہے۔
+ur|یہ قیمت ابھی کی ہے۔
+ur|یہ قیمت آپ کے لیے ہے۔
+ur|کیا یہ بہتر ہے؟
+ur|کیا یہ آپ کے لیے بہتر رہے گا؟
+ur|ہو سکتا ہے۔
+ur|یہ ہو سکتا ہے۔
+ur|شاید ہو۔
+ur|شاید ہم کر لیں۔
+ur|ہمیں یہ چاہیے۔
+ur|یہ ابھی کے لیے ہے۔
+ur|یہ صرف آج کے لیے ہے۔
+ur|بات ابھی باقی ہے۔
+ur|قیمت پر بات باقی ہے۔
+ur|معاہدہ ہو سکتا ہے۔
+ur|آخری بات قیمت کی ہے۔
