@@ -8,8 +8,8 @@ use madad_say::write::{names as write_names, worth};
 use madad_say::{Allowed, Checked, Day, Lang, MAX_WORDS, Part, Rule, Sentence, Topic, Worth, check};
 use serde_json::{Value as J, json};
 
-use crate::about::{About, Asks, Thing, Wants, about};
-use crate::input::{Apart, By, Deal, Known, Last, PackTopic, Promise, Question, opens};
+use crate::about::{About, Asks, Kind, Thing, Wants, about};
+use crate::input::{Apart, By, Deal, Known, Last, PackTopic, Promise, Question, opens, paper};
 use crate::table::table;
 
 /// More than two things in one question are too much for one sentence.
@@ -30,7 +30,8 @@ pub enum Answer {
     Nothing,
     /// The answer, and from where: from the call when both have a part in it.
     Found(From, Reply),
-    /// It is not known here. The web may be asked next; otherwise show this.
+    /// It is not known here. The web may be asked next; otherwise show this. With `sources` it is known, but only our user may know
+    /// it: `say` is the polite sentence and `note` says what is known. Then show this and do not ask the web.
     NotSure(Reply),
 }
 
@@ -70,6 +71,8 @@ struct Subject<'a> {
     said: Vec<&'a crate::input::Said>,
     file: Option<&'a PackTopic>,
     promise: Option<&'a Promise>,
+    /// A line of this call put it inside the price.
+    inside: bool,
 }
 
 /// One thing that can be told, with the row that tells it.
@@ -82,6 +85,22 @@ struct Told<'a> {
     on: Option<String>,
     topic: &'a Topic,
     sources: &'a [J],
+    /// False: it is there, but not well enough to tell it. It still stands for its topic, so that nothing older is told in its place.
+    sure: bool,
+}
+
+impl Told<'_> {
+    /// Well enough to tell it, and no tax was named with the price: the number alone would be another price.
+    fn is_sure(&self) -> bool {
+        let price = self.value.as_ref().is_some_and(|v| Kind::Amount.fits(Some(&v.kind)));
+        let mut words = self.sources.iter().flat_map(|p| [p.get("quote"), p.get("text")]).flatten().filter_map(J::as_str);
+        self.sure && !(price && words.any(|w| table().says("tax", w)))
+    }
+
+    /// The other side may never have seen it.
+    fn is_ours(&self) -> bool {
+        self.value.is_some() && self.sources.iter().any(paper)
+    }
 }
 
 /// Answers `q` from what is known. `speak` is the language the other side hears, `read` the one our user reads.
@@ -95,6 +114,8 @@ pub fn answer(q: &Question, k: &Known, speak: Lang, read: Lang) -> Answer {
         About::Nothing => return Answer::Nothing,
         About::Unknown => None,
         About::Things { named, .. } if named.len() > MOST_THINGS => None,
+        // Whatever the file says about the other one, it is no answer after a line of this call put this one inside.
+        About::Things { named, asks } if asks.wants == Wants::Included && named.iter().flatten().any(|i| subjects[*i].inside) => None,
         // "Is the app in the price of the website?" asks about the one that is apart.
         About::Things { named, asks } if asks.wants == Wants::Included => {
             let all: Vec<Told> = named.iter().flatten().filter_map(|i| tell(&subjects[*i], Wants::Included, asks.by)).collect();
@@ -111,15 +132,17 @@ pub fn answer(q: &Question, k: &Known, speak: Lang, read: Lang) -> Answer {
         About::Open { hint: None, asks } => only((0..subjects.len()).filter_map(|i| told(i, asks))).map(|t| vec![t]),
     };
     let rules: &[Rule] = k.pack.map(|p| p.private.rules.as_slice()).unwrap_or_default();
-    let written = found.filter(|f| !f.is_empty()).and_then(|f| {
+    let written = found.filter(|f| !f.is_empty() && f.iter().all(Told::is_sure)).and_then(|f| {
         // Too long for one breath: the days go first, they stand in the proof.
         let mut short = f.clone();
         short.iter_mut().for_each(|t| t.on = None);
-        let of = |f: &[Told]| reply(f, q.by, k.today, rules, (speak, read));
-        Some((from(&f), of(&f).or_else(|| of(&short).filter(|_| f.len() > 1))?))
+        let by = if f.iter().any(Told::is_ours) { By::Me } else { q.by };
+        let of = |f: &[Told]| reply(f, by, k.today, rules, (speak, read));
+        Some((from(&f), by, of(&f).or_else(|| of(&short).filter(|_| f.len() > 1))?))
     });
     match written {
-        Some((from, reply)) => Answer::Found(from, reply),
+        Some((from, by, reply)) if by == q.by => Answer::Found(from, reply),
+        Some((_, _, note)) => Answer::NotSure(for_us(note, (speak, read))),
         None => Answer::NotSure(not_sure(q.by, (speak, read))),
     }
 }
@@ -134,7 +157,7 @@ fn from(told: &[Told]) -> From {
 
 fn subjects<'a>(k: &Known<'a>) -> Vec<Subject<'a>> {
     let mut out: Vec<Subject<'a>> = Vec::new();
-    let empty = |topic: &'a Topic| Subject { topic, call_deal: None, said: Vec::new(), file: None, promise: None };
+    let empty = |topic: &'a Topic| Subject { topic, call_deal: None, said: Vec::new(), file: None, promise: None, inside: k.call.includes.contains(&topic.id) };
     if let Some(p) = k.pack {
         let (topics, promises) = p.things.split_at(p.topics.len());
         out.extend(topics.iter().zip(&p.topics).map(|(t, f)| Subject { file: Some(f), ..empty(&t.0) }));
@@ -161,15 +184,18 @@ fn subjects<'a>(k: &Known<'a>) -> Vec<Subject<'a>> {
 /// What can be told about one subject. The order is the rule: what both agreed in this call, what both agreed before, what was said in
 /// this call, what one side said before, that it is apart.
 fn tell<'a>(s: &Subject<'a>, wants: Wants, by: Option<By>) -> Option<Told<'a>> {
-    let told = |key, from, part, value: &Worth, on, sources: &'a [J]| Told { key, from, part, value: Some(value.clone()), on, topic: s.topic, sources };
-    let agreed = |d: &'a Deal, from| (opens(&d.proof) && deal_row(&d.value).is_some()).then(|| told(deal_row(&d.value).unwrap_or_default(), from, Part::Agreed, &d.value, d.at.clone(), &d.proof));
+    let told = |key, from, part, value: &Worth, on, sources: &'a [J]| Told { key, from, part, value: Some(value.clone()), on, topic: s.topic, sources, sure: true };
+    let agreed = |d: &'a Deal, from| {
+        let key = deal_row(&d.value).filter(|_| opens(&d.proof))?;
+        Some(Told { sure: d.tax.is_null(), ..told(key, from, Part::Agreed, &d.value, d.at.clone(), &d.proof) })
+    };
     let apart = |a: &'a Apart| {
         let key = match a.how.as_str() {
             "own_price" => "apart.own_price",
             "not_included" => "apart.not_included",
             _ => return None,
         };
-        opens(&a.proof).then(|| Told { key, from: From::File, part: Part::Page, value: None, on: None, topic: s.topic, sources: &a.proof })
+        opens(&a.proof).then(|| Told { key, from: From::File, part: Part::Page, value: None, on: None, topic: s.topic, sources: &a.proof, sure: !s.inside })
     };
     let fits = |side: By| by.is_none_or(|b| b == side);
     let last = s.file.and_then(|f| f.last.as_ref());
@@ -179,15 +205,17 @@ fn tell<'a>(s: &Subject<'a>, wants: Wants, by: Option<By>) -> Option<Told<'a>> {
     let deal = || s.call_deal.and_then(|d| agreed(d, From::Call)).or_else(|| s.file?.deal.as_ref().filter(stands).and_then(|d| agreed(d, From::File)));
     let separate = || s.file?.apart.as_ref().and_then(apart);
     if wants == Wants::Included {
-        // A price that one side named does not say what is inside it.
-        return separate().or_else(deal);
+        // A price that one side named does not say what is inside it. After a line of this call put it inside, no older price of its
+        // own says that it is not.
+        return separate().or_else(|| deal().map(|t| Told { sure: t.sure && !s.inside, ..t }));
     }
     let said = || {
         let last = s.said.iter().rev().find(|v| fits(v.side) && opens(&v.proof) && deal_row(&v.value).is_some())?;
-        Some(match last.side {
-            By::Them => told("they.call", From::Call, Part::Before, &last.value, None, &last.proof),
-            By::Me => told("we.call", From::Call, Part::Ours, &last.value, None, &last.proof),
-        })
+        let (key, part) = match last.side {
+            By::Them => ("they.call", Part::Before),
+            By::Me => ("we.call", Part::Ours),
+        };
+        Some(Told { sure: last.tax.is_null(), ..told(key, From::Call, part, &last.value, None, &last.proof) })
     };
     // Whatever its state is, it is told as said and never as agreed. "About 800" is not told: no sentence may say "about", and 800
     // alone is more than was said.
@@ -199,7 +227,9 @@ fn tell<'a>(s: &Subject<'a>, wants: Wants, by: Option<By>) -> Option<Told<'a>> {
             Some(By::Me) => ("we.file", Part::Ours),
             None => ("paper.file", Part::Page),
         };
-        l.by.is_none_or(fits).then(|| told(key, From::File, part, value, l.at.clone(), &l.proof)).filter(|_| l.by.is_some() || by.is_none())
+        // Without a speaker it is a paper only when a paper is its proof. Otherwise nobody knows who said it.
+        let sure = l.tax.is_null() && (l.by.is_some() || l.proof.iter().all(paper));
+        l.by.map_or(by.is_none(), fits).then(|| Told { sure, ..told(key, From::File, part, value, l.at.clone(), &l.proof) })
     };
     let promised = || {
         let p = s.promise.filter(|p| fits(p.by) && opens(&p.proof))?;
@@ -259,16 +289,29 @@ fn reply(told: &[Told], by: By, today: &str, rules: &[Rule], (speak, read): (Lan
     Some(out)
 }
 
+/// "I am not sure" for one who asks, and for the two languages of the call.
+struct Ready {
+    by: By,
+    langs: (Lang, Lang),
+    reply: Reply,
+}
+
 /// The same few sentences for every question, without a value that a rule could forbid: they are checked once.
 fn not_sure(by: By, langs: (Lang, Lang)) -> Reply {
     const ALL: [Lang; 3] = [Lang::En, Lang::Ar, Lang::Ur];
-    static READY: OnceLock<Vec<((bool, Lang, Lang), Reply)>> = OnceLock::new();
+    static READY: OnceLock<Vec<Ready>> = OnceLock::new();
     let ready = READY.get_or_init(|| {
         let pairs = ALL.iter().flat_map(|speak| ALL.iter().map(move |read| (*speak, *read)));
-        pairs.flat_map(|(s, r)| [By::Me, By::Them].map(|by| ((by == By::Me, s, r), write_not_sure(by, (s, r))))).collect()
+        pairs.flat_map(|langs| [By::Me, By::Them].map(|by| Ready { by, langs, reply: write_not_sure(by, langs) })).collect()
     });
-    let key = (by == By::Me, langs.0, langs.1);
-    ready.iter().find(|(k, _)| *k == key).map(|(_, reply)| reply.clone()).unwrap_or_default()
+    ready.iter().find(|r| r.by == by && r.langs == langs).map(|r| r.reply.clone()).unwrap_or_default()
+}
+
+/// The other side hears that our user will check it first. Our user reads what is known, with its proof.
+fn for_us(note: Reply, langs: (Lang, Lang)) -> Reply {
+    let polite = not_sure(By::Them, langs);
+    let keys = polite.keys.iter().chain(&note.keys).copied().collect();
+    Reply { say: polite.say, keys, needs_native_check: polite.needs_native_check || note.needs_native_check, ..note }
 }
 
 fn write_not_sure(by: By, (speak, read): (Lang, Lang)) -> Reply {

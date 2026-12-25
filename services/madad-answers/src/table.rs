@@ -139,6 +139,12 @@ impl Table {
         out
     }
 
+    /// Does a phrase of this list stand in the text, in any language? People say "VAT" in all of them.
+    pub fn says(&self, list: &str, text: &str) -> bool {
+        // "V.A.T." is three words with marks between them, so the text is read without its points too.
+        [words_of(text), words_of(&text.replace('.', ""))].iter().any(|words| self.phrases.iter().filter(|p| p.list == list).any(|p| (0..words.len()).any(|i| hits(&p.slots, words, i).is_some())))
+    }
+
     pub fn is_in(&self, name: &str, langs: &[&str], word: &Word) -> bool {
         langs.iter().filter_map(|l| self.words.get(&(name.to_string(), l.to_string()))).any(|set| word.forms.iter().any(|f| set.contains(f)))
     }
@@ -246,6 +252,34 @@ mod tests {
         assert!(finds("can _ do|make", "can you please do it") && finds("can _ do", "can do"));
         assert!(!finds("can _ do", "can you tell me what we do") && !finds("best price", "the best, price"));
         assert!(finds("discount*", "any discounts?"));
+    }
+
+    #[test]
+    fn a_tax_is_heard_in_every_language() {
+        let with = [
+            "Five thousand plus VAT.",
+            "5,000+VAT",
+            "It is 5,000 (V.A.T. extra).",
+            "nine hundred, tax-free",
+            "Nine thousand before taxes",
+            "900 and GST on top",
+            "خمسة آلاف غير شامل الضريبة",
+            "خمسة آلاف وضريبتها عليكم",
+            "5,000 بالضريبة",
+            "ألف زائد القيمة المضافة",
+            "ألف للقيمة المضافة",
+            "خمسة آلاف بدون VAT",
+            "پانچ ہزار، ٹیکس الگ",
+            "پانچ ہزار جمع وی اے ٹی",
+            "نو سو اور جی ایس ٹی",
+            "paanch hazar, tax alag",
+        ];
+        for text in with {
+            assert!(table().says("tax", text), "{text}");
+        }
+        for text in ["Five thousand for the website is fine.", "The taxi was fifty.", "خمسة آلاف للموقع", "السعر قيمة جيدة", "ویب سائٹ کے پانچ ہزار"] {
+            assert!(!table().says("tax", text), "{text}");
+        }
     }
 
     #[test]

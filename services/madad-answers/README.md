@@ -14,14 +14,19 @@ let known = Known { pack: pack.as_ref(), call: &call, today: "2026-12-25" };
 let question = Question { by: By::Them, text, lang: "en", look: Some(&look) };
 match answer(&question, &known, speak, read) {
     Answer::Found(from, reply) => …,                           // say.text with purpose "answer": say, its meaning, sources
-    Answer::NotSure(reply) => …,                               // ask the web now if the first look says so; otherwise show this
+    Answer::NotSure(reply) => …,                               // no sources: ask the web now if the first look says so; otherwise show this
     Answer::Nothing => {}                                      // show nothing at all
 }
 ```
 
 - `call.said` is what the checks give out as `Said`, each with its line as a proof entry; `call.agreed` are the `items` of the deal of
-  this call (docs/MADAD_CONTRACT.md, 6.3).
+  this call (docs/MADAD_CONTRACT.md, 6.3). A quote is only one sentence: when the tax word stands in another sentence of the line, give
+  `tax` (`plus`) with the value.
+- `call.includes` are the ids that the first look gave as `includes` for the lines before this question, of both sides. Never those of
+  the question itself: "and the app is included, right?" is just what is answered here.
 - What the other side asked has `say` with its meaning. What our user typed (`By::Me`) has only `note`, in the language they read.
+- `NotSure` with `sources`: it is known, but only our user may know it. The other side gets the polite sentence, and `note` tells our
+  user what is known. A window that others see must not show that note.
 - A spoken line needs the first look's answer. It only points: nothing of it is ever shown, and words beat it.
 
 ## What is told, in this order
@@ -30,7 +35,7 @@ match answer(&question, &known, speak, read) {
 2. What both sides agreed before, with its day.
 3. What one side said in this call, as said: "Earlier in this call you said 2,500 riyals for the mobile app."
 4. What one side said or promised before, as said, with its day, whatever its state is ("offered", "accepted"): never as agreed. A
-   value from a document is told as "The paper says ...".
+   value from a document is told as "The paper says ...", and only to our user.
 5. That it is not part of another price.
 
 "What did I just say?" asks for the words of one side, so 3 comes first. "Is it included?" is answered only by 5, or by a deal of its
@@ -49,7 +54,13 @@ own: a price that one side named does not say what is inside it.
   table. `fine` in the table holds only words that change nothing: never put a question word like "who" or "why" there, nor "new",
   "other" or "after". When two things have the same name, or more than two are asked for, nobody guesses.
 - **The value has to fit the question.** "When" gets a day, "how long" a length, "how much" an amount, a share or a number.
-- **A tax is never told from a deal:** the check refuses "5,000 riyals plus VAT", because nobody can prove what the tax belongs to.
+- **A price with a tax is not told at all,** neither with the tax nor without it: 5,000 plus VAT is not 5,000, and nobody can prove what
+  the tax belongs to. That is so for `tax` with any word in it, also `included`, and for a tax word in the quote of the proof.
+- **What is known but not sure is not replaced by something older.** The price with a tax stands for its topic: the answer is "I am not
+  sure", not the price before it.
+- **A value from a document is for our user alone.** The pack does not say who has seen it, and it can be what our user pays a supplier.
+  A value without a speaker is a paper only when every proof of it is a document; otherwise nobody knows who said it.
+- **What this call put inside the price is not called apart,** whatever the quotation says.
 - **Called off is off.** After a `cancelled` nothing older counts any more, also no deal. A value said as "about" is not told: no sentence
   may say "about", and the bare number is more than was said. A state that is not known here tells nothing.
 - **No proof, no answer.** Every value needs a proof that opens, also one that a side only said (`topics[].last.proof`). A rule of the

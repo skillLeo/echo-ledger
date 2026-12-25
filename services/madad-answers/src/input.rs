@@ -80,6 +80,10 @@ pub struct Call {
     /// `items` of the deal of this call (docs/MADAD_CONTRACT.md, 6.3).
     #[serde(default, deserialize_with = "each")]
     pub agreed: Vec<Item>,
+    /// The ids of the topics that a line before this question put inside the price: `includes` of the first look at it. What the file
+    /// says about them being apart is not told any more.
+    #[serde(default, deserialize_with = "each")]
+    pub includes: Vec<String>,
 }
 
 #[derive(Clone, Deserialize)]
@@ -90,6 +94,9 @@ pub struct Said {
     /// It was a question: "is it 4,000?" says nothing.
     #[serde(default)]
     pub asked: bool,
+    /// As in a deal. For a tax word of the line that does not stand in the quote.
+    #[serde(default)]
+    pub tax: J,
     #[serde(default, deserialize_with = "each")]
     pub proof: Vec<J>,
 }
@@ -105,6 +112,10 @@ pub struct Item {
 #[derive(Clone, Deserialize)]
 pub struct Deal {
     pub value: Worth,
+    /// `plus` or `included` when a tax was named with it. Whatever stands here, the value is not told: the bare number would be
+    /// another price. So a word or a shape that is not known counts too.
+    #[serde(default)]
+    pub tax: J,
     #[serde(default, deserialize_with = "maybe")]
     pub at: Option<String>,
     #[serde(default, deserialize_with = "each")]
@@ -117,7 +128,10 @@ pub struct Last {
     /// Missing when it was called off without a number.
     #[serde(default, deserialize_with = "maybe")]
     pub value: Option<Worth>,
-    /// Missing for a document.
+    /// As in a deal.
+    #[serde(default)]
+    pub tax: J,
+    /// Missing for a document, and for a call when nobody knows who spoke: only the proof tells which.
     #[serde(default, deserialize_with = "maybe")]
     pub by: Option<By>,
     /// `said`, `offered`, `accepted`, `agreed` (it is not sure enough to be the deal) or `cancelled`. A state that is not known here
@@ -223,6 +237,11 @@ pub(crate) fn opens(proof: &[J]) -> bool {
         _ => false,
     };
     !proof.is_empty() && proof.iter().all(good)
+}
+
+/// A document. The pack does not say who has seen it: it can be a supplier's offer or a cost sheet of our user.
+pub(crate) fn paper(proof: &J) -> bool {
+    proof.get("kind").and_then(J::as_str) == Some("document")
 }
 
 macro_rules! prints_no_content {

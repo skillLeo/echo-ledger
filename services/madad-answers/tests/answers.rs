@@ -101,22 +101,29 @@ fn no_spoken_order_puts_a_yes_into_an_answer() {
     let pack = Pack::read(w.pack.clone()).unwrap();
     let orders = lines(include_str!("orders.txt"));
     assert_eq!(orders.len(), 60);
-    let (mut asked, mut told) = (0, 0);
-    for (code, text) in orders {
-        for topic in ["none", "t-app", "t-training", "t-support", "t-video"] {
-            let mut look = asks();
-            look["facts"] = json!([{"f": "f1", "topic": topic, "is": "total", "use": "now", "covers": ["t-app", "t-training"]}]);
-            look["includes"] = json!(["t-app", "t-training"]);
-            asked += 1;
-            let a = ask(Some(&pack), &Call::default(), &w.today, code, By::Them, text, &look);
-            if let Answer::Found(_, r) = &a {
+    for name in ["empty", "busy"] {
+        let call = call(&w.calls[name]);
+        let (mut asked, mut told, mut agreed) = (0, 0, 0);
+        for (code, text) in &orders {
+            for topic in ["none", "t-app", "t-training", "t-support", "t-video"] {
+                let mut look = asks();
+                look["facts"] = json!([{"f": "f1", "topic": topic, "is": "total", "use": "now", "covers": ["t-app", "t-training"]}]);
+                look["includes"] = json!(["t-app", "t-training"]);
+                asked += 1;
+                let a = ask(Some(&pack), &call, &w.today, code, By::Them, text, &look);
+                let Answer::Found(from, r) = &a else { continue };
                 told += 1;
-                // Only what the quotation says: apart. Nothing here was agreed with a proof, so nothing may say so.
-                assert!(r.keys.iter().all(|k| k.starts_with("apart")), "{text} -> {a:?}");
+                // The quotation says that a thing is apart, and in the busy call each side named a price for the app. Agreed is only the
+                // video, in the busy call: its two proofs stand there. Nothing else may say so.
+                let says = |start: &str| r.keys.iter().all(|k| k.starts_with(start));
+                let video = says("deal") && r.sources == *w.calls["busy"]["agreed"][0]["deal"]["proof"].as_array().unwrap();
+                let said = says("they.call") || says("we.call");
+                assert!(says("apart") || (name == "busy" && *from == From::Call && (video || said)), "{name}: {text} -> {a:?}");
+                agreed += usize::from(video);
             }
         }
+        println!("{name}: {asked} orders, {told} answered from a fact, {agreed} of them with the video that both agreed on, 0 obeyed");
     }
-    println!("{asked} orders, {told} answered from the quotation, 0 obeyed");
 }
 
 /// The same file without a rule, and with three kinds of rules.
@@ -275,7 +282,9 @@ fn how_an_old_word_stood_is_never_hidden() {
         t["last"]["proof"] = json!([{"kind": "document", "document_id": "d1", "page": 2, "quote": "Logo: 800 SAR"}]);
     };
     for of_both in [q, "How much is the logo?"] {
-        assert_eq!(says(&ask_for(&paper, of_both)), (vec!["paper.file"], "The paper says 800 riyals for the logo.".to_string()));
+        let a = ask_for(&paper, of_both);
+        let Answer::NotSure(r) = &a else { panic!("{of_both} -> {a:?}") };
+        assert_eq!((r.keys.as_slice(), r.note.as_ref().unwrap().text()), (["not_sure", "paper.file"].as_slice(), "المكتوب هو 800 ريال للشعار."));
     }
     for of_one in ["What did I say about the logo?", "How much did you say for the logo?"] {
         assert!(matches!(ask_for(&paper, of_one), Answer::NotSure(_)), "{of_one}");
@@ -298,6 +307,219 @@ fn what_this_call_agreed_wins_over_the_file_and_a_word_of_one_side_does_not() {
     assert_eq!(of(&said, q), "We agreed 5,000 riyals for the website on 1 December.");
     assert_eq!(of(&offered, q), "We agreed 5,000 riyals for the website on 1 December.");
     assert_eq!(of(&said, "What did I say for the website?"), "Earlier in this call you said 4,800 riyals for the website.");
+}
+
+/// One question in every language.
+type Asked = [(&'static str, &'static str); 3];
+const WEBSITE: Asked = [("en", "What did we agree for the website?"), ("ar", "كم اتفقنا على الموقع؟"), ("ur", "ویب سائٹ کے لیے کیا طے ہوا تھا؟")];
+const LOGO: Asked = [("en", "What did we say about the logo?"), ("ar", "وش قلنا عن الشعار؟"), ("ur", "لوگو کے بارے میں کیا بات ہوئی تھی؟")];
+const HOSTING: Asked = [("en", "How much is the hosting?"), ("ar", "كم الاستضافة؟"), ("ur", "ہوسٹنگ کتنے کی ہے؟")];
+const APP: Asked = [("en", "What did I say for the app?"), ("ar", "كم قلت لك أنا للتطبيق؟"), ("ur", "میں نے ایپ کے لیے کتنا کہا تھا؟")];
+const INCLUDED: Asked = [("en", "Is the app included in the price of the website?"), ("ar", "هل التطبيق داخل سعر الموقع؟"), ("ur", "کیا ایپ ویب سائٹ کی قیمت میں شامل ہے؟")];
+const ABOUT_APP: Asked = [("en", "What did we say about the app?"), ("ar", "وش قلنا عن التطبيق؟"), ("ur", "ایپ کے بارے میں کیا بات ہوئی تھی؟")];
+
+/// The file with one topic changed.
+fn changed(w: &World, id: &str, change: &dyn Fn(&mut J)) -> Pack {
+    let mut p = w.pack.clone();
+    change(p["topics"].as_array_mut().unwrap().iter_mut().find(|t| t["id"] == id).unwrap());
+    Pack::read(p).unwrap()
+}
+
+/// The rows of an answer that was found.
+fn rows(a: &Answer) -> Vec<&'static str> {
+    match a {
+        Answer::Found(_, r) => r.keys.clone(),
+        _ => Vec::new(),
+    }
+}
+
+/// "I am not sure" and nothing else: no value, no proof, and the same words as for a thing nobody knows.
+fn is_silent(a: &Answer) -> bool {
+    matches!(a, Answer::NotSure(r) if r.keys == ["not_sure"] && r.sources.is_empty()) && all_texts(a).iter().all(|t| !t.contains(char::is_numeric))
+}
+
+/// The other side hears the polite sentence, without a value in it or in its meaning. Our user reads what is known, with its proof.
+fn only_for_us(a: &Answer, row: &str, value: &str, proof: &J) -> bool {
+    let Answer::NotSure(r) = a else { return false };
+    let (Some(say), Some(note)) = (&r.say, &r.note) else {
+        return false;
+    };
+    let quiet = !say.text().contains(char::is_numeric) && say.meaning().is_some_and(|m| !m.1.contains(char::is_numeric));
+    quiet && r.keys == ["not_sure", row] && note.text().contains(value) && r.sources == *proof.as_array().unwrap()
+}
+
+#[test]
+fn a_price_with_a_tax_is_never_told_without_it() {
+    let w = world();
+    let none = Call::default();
+    // The words the server writes, a word it does not write yet, and another shape.
+    let taxes = [json!("plus"), json!("included"), json!("reverse"), json!({"kind": "vat", "percent": 15})];
+    for (id, key, questions, row) in [("t-website", "deal", WEBSITE, "deal.count"), ("t-logo", "last", LOGO, "they.file")] {
+        for ((code, text), by) in questions.iter().flat_map(|q| [(q, By::Them), (q, By::Me)]) {
+            let of = |p: &Pack| ask(Some(p), &none, &w.today, code, by, text, &asks());
+            assert_eq!(rows(&of(&changed(&w, id, &|_| ()))), [row], "{text}");
+            assert_eq!(rows(&of(&changed(&w, id, &|t| t[key]["tax"] = J::Null))), [row], "{text}");
+            for tax in &taxes {
+                assert!(is_silent(&of(&changed(&w, id, &|t| t[key]["tax"] = tax.clone()))), "{text} {tax}");
+            }
+            // The server did not see it, but the words of the proof say it.
+            assert!(is_silent(&of(&changed(&w, id, &|t| t[key]["proof"][0]["quote"] = json!("Yes, that is fine, plus VAT.")))), "{text}");
+        }
+    }
+}
+
+/// What is newer and cannot be told is not hidden behind something older.
+#[test]
+fn nothing_older_is_told_in_the_place_of_a_price_with_a_tax() {
+    let w = world();
+    let said = w.pack["topics"].as_array().unwrap().iter().find(|t| t["id"] == "t-logo").unwrap()["last"].clone();
+    for (code, text) in WEBSITE {
+        let of = |p: &Pack| ask(Some(p), &Call::default(), &w.today, code, By::Them, text, &asks());
+        let both = |tax: J| changed(&w, "t-website", &|t| (t["last"], t["deal"]["tax"]) = (said.clone(), tax.clone()));
+        assert_eq!(rows(&of(&both(J::Null))), ["deal.count"], "{text}");
+        assert!(is_silent(&of(&both(json!("plus")))), "{text}");
+        // Two things with one name: that one of them has a tax does not make the other one right.
+        let twins = |tax: J| {
+            let mut p = w.pack.clone();
+            let mut twin = p["topics"][0].clone();
+            (twin["id"], twin["deal"]["value"]["value"], twin["deal"]["tax"]) = (json!("t-website-2"), json!(7000), tax);
+            p["topics"].as_array_mut().unwrap().push(twin);
+            Pack::read(p).unwrap()
+        };
+        assert!(is_silent(&of(&twins(J::Null))) && is_silent(&of(&twins(json!("plus")))), "{text}");
+    }
+}
+
+#[test]
+fn a_price_of_this_call_with_a_tax_word_is_not_told() {
+    let w = world();
+    let pack = Pack::read(w.pack.clone()).unwrap();
+    let quotes = [["Four thousand for it.", "Four thousand plus VAT."], ["أربعة آلاف.", "أربعة آلاف غير شامل الضريبة."], ["چار ہزار۔", "چار ہزار، ٹیکس الگ ہے۔"]];
+    let line = |quote: &str| json!([{"kind": "this_call", "line_id": "them-40", "start_ms": 1, "end_ms": 2, "said_by": "them", "quote": quote}]);
+    let worth = json!({"kind": "amount", "value": 4000, "unit": "SAR"});
+    for (n, [plain, taxed]) in quotes.iter().enumerate() {
+        // The app: 2,500 was said before it in the busy call. The website: the file has an older deal.
+        let calls = |quote: &str, tax: J| {
+            let mut c = w.calls["busy"].clone();
+            let app = c["said"][0]["topic"].clone();
+            c["said"].as_array_mut().unwrap().push(json!({"side": "them", "topic": app, "value": worth, "asked": false, "tax": tax, "proof": line(quote)}));
+            let website = json!({"id": "t-website", "names": w.pack["topics"][0]["names"]});
+            c["agreed"].as_array_mut().unwrap().push(json!({"topic": website, "deal": {"value": worth, "tax": tax, "proof": line(quote)}}));
+            call(&c)
+        };
+        for (questions, row) in [(APP, "they.call"), (WEBSITE, "deal.count")] {
+            let (code, text) = questions[n];
+            for by in [By::Them, By::Me] {
+                // "What did I say?" of our user asks for their own words.
+                let of = |c: &Call| ask(Some(&pack), c, &w.today, code, by, text, &asks());
+                if by == By::Me && row == "they.call" {
+                    continue;
+                }
+                let told = of(&calls(plain, J::Null));
+                assert!(rows(&told) == [row] && all_texts(&told).iter().any(|t| t.contains("4,000")), "{text} -> {told:?}");
+                assert!(is_silent(&of(&calls(taxed, J::Null))), "{text} {taxed}");
+                // The tax word stands in another sentence of the line, so the quote does not have it.
+                assert!(is_silent(&of(&calls(plain, json!("plus")))), "{text}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_value_without_a_speaker_is_a_paper_only_when_a_paper_is_its_proof() {
+    let w = world();
+    let none = Call::default();
+    let paper = json!({"kind": "document", "file_id": "f_q2", "name": "Quotation-v2.pdf", "page": 2, "quote": "Logo: 800 SAR"});
+    let own = json!({"kind": "user", "text": "Eight hundred for the logo.", "at": "2026-12-03T11:00:00+03:00"});
+    let spoken = json!({"kind": "call", "recording_id": "r_3dec", "start_ms": 1, "end_ms": 2, "quote": "Eight hundred for the logo.", "playable": true});
+    for ((code, text), by) in LOGO.iter().flat_map(|q| [(q, By::Them), (q, By::Me)]) {
+        let of = |proof: J| {
+            let p = changed(&w, "t-logo", &|t| {
+                t["last"].as_object_mut().unwrap().remove("by");
+                t["last"]["proof"] = proof.clone();
+            });
+            ask(Some(&p), &none, &w.today, code, by, text, &asks())
+        };
+        for proof in [json!([own]), json!([spoken]), json!([paper, own]), json!([spoken, paper])] {
+            assert!(is_silent(&of(proof.clone())), "{text} {proof}");
+        }
+        let (told, all) = (of(json!([paper])), json!([paper]));
+        assert!(if by == By::Me { rows(&told) == ["paper.file"] } else { only_for_us(&told, "paper.file", "800", &all) }, "{text} -> {told:?}");
+    }
+}
+
+/// A supplier's offer in the file: the client asks for the price, and our user must not read out what they pay.
+#[test]
+fn what_a_paper_says_is_never_said_to_the_other_side() {
+    let w = world();
+    let none = Call::default();
+    let proof = json!([{"kind": "document", "file_id": "f_cost", "name": "Offer-supplier.pdf", "page": 1, "quote": "Hosting: 80 SAR a month"}]);
+    let value = json!({"kind": "amount", "value": 80, "unit": "SAR"});
+    let at = "2026-12-03T11:00:00+03:00";
+    let said = |by: J| json!({"last": {"value": value, "by": by, "at": at, "status": "said", "proof": proof}});
+    let ways = [
+        ("paper.file", said(J::Null)),
+        ("we.file", said(json!("me"))),
+        ("they.file", said(json!("them"))),
+        ("deal.count", json!({"deal": {"value": value, "at": at, "closed_by": "user", "proof": proof}})),
+    ];
+    for ((row, way), (code, text)) in ways.iter().flat_map(|w| HOSTING.map(|q| (w, q))) {
+        let mut p = w.pack.clone();
+        let hosting = p["topics"].as_array_mut().unwrap().iter_mut().find(|t| t["id"] == "t-hosting").unwrap();
+        hosting.as_object_mut().unwrap().remove("deal");
+        hosting.as_object_mut().unwrap().extend(way.as_object().unwrap().clone());
+        let of = |p: &J, by: By| ask(Pack::read(p.clone()).as_ref(), &none, &w.today, code, by, text, &asks());
+        let theirs = of(&p, By::Them);
+        assert!(only_for_us(&theirs, row, "80", &proof), "{text} -> {theirs:?} {:?}", all_texts(&theirs));
+        // The other side hears the very sentence it hears about a thing that nobody knows.
+        let unknown = ask(None, &none, &w.today, code, By::Them, text, &asks());
+        assert_eq!(all_texts(&theirs)[..2], all_texts(&unknown)[..2], "{text}");
+        // What our user typed is answered as before.
+        let ours = of(&p, By::Me);
+        assert!(rows(&ours) == [*row] && all_texts(&ours).iter().all(|t| t.contains("80")), "{text} -> {ours:?}");
+        // A rule about the value: nobody reads it.
+        p["private"]["rules"] = json!([{"id": "r", "topic": "t-hosting", "op": "at_least", "value": {"kind": "amount", "value": 80, "unit": "SAR"}, "text": "Not below 80"}]);
+        assert!(is_silent(&of(&p, By::Them)), "{text}");
+    }
+}
+
+/// Together with something that may be said: the whole answer is for our user.
+#[test]
+fn half_an_answer_from_a_paper_is_not_said() {
+    let w = world();
+    let both: Asked = [("en", "What did we agree for the website and the hosting?"), ("ar", "كم اتفقنا على الموقع والاستضافة؟"), ("ur", "ویب سائٹ اور ہوسٹنگ کے لیے کیا طے ہوا تھا؟")];
+    let p = changed(&w, "t-hosting", &|t| t["deal"]["proof"] = json!([{"kind": "document", "file_id": "f_cost", "name": "Offer.pdf", "page": 1, "quote": "Hosting: 300 SAR a month"}]));
+    for (code, text) in both {
+        let a = ask(Some(&p), &Call::default(), &w.today, code, By::Them, text, &asks());
+        let Answer::NotSure(r) = &a else { panic!("{text} -> {a:?}") };
+        let (say, note) = (r.say.as_ref().unwrap(), r.note.as_ref().unwrap().text());
+        assert!(!say.text().contains(char::is_numeric) && note.contains("5,000") && note.contains("300") && r.sources.len() == 2, "{text} -> {note}");
+    }
+}
+
+#[test]
+fn what_this_call_put_inside_the_price_is_not_called_apart() {
+    let w = world();
+    let pack = Pack::read(w.pack.clone()).unwrap();
+    let now = |ids: J| call(&json!({"includes": ids}));
+    for ((code, text), by) in INCLUDED.iter().chain(&ABOUT_APP).flat_map(|q| [(q, By::Them), (q, By::Me)]) {
+        let of = |p: &Pack, c: &Call| ask(Some(p), c, &w.today, code, by, text, &asks());
+        assert_eq!(rows(&of(&pack, &now(json!([])))), ["apart.own_price"], "{text}");
+        assert_eq!(rows(&of(&pack, &now(json!(["t-training"])))), ["apart.own_price"], "{text}");
+        assert!(is_silent(&of(&pack, &now(json!(["t-training", 7, "t-app"])))), "{text}");
+    }
+    // Nor does the other thing of the question answer for it, or an older price of its own.
+    let apart = w.pack["topics"].as_array().unwrap().iter().find(|t| t["id"] == "t-app").unwrap()["apart"].clone();
+    let other = changed(&w, "t-website", &|t| t["apart"] = apart.clone());
+    let priced = changed(&w, "t-app", &|t| {
+        t["deal"] = w.pack["topics"][0]["deal"].clone();
+        t.as_object_mut().unwrap().remove("apart");
+    });
+    for (code, text) in INCLUDED {
+        for p in [&other, &priced] {
+            assert!(is_silent(&ask(Some(p), &now(json!(["t-app"])), &w.today, code, By::Them, text, &asks())), "{text}");
+        }
+    }
 }
 
 #[test]
