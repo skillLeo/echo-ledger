@@ -1,11 +1,16 @@
 package com.echoledger.mobile.assist
 
+import com.echoledger.mobile.core.Problems
 import com.echoledger.mobile.net.ApiClient
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import mockwebserver3.Dispatcher
@@ -14,6 +19,9 @@ import mockwebserver3.MockWebServer
 import mockwebserver3.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -25,7 +33,8 @@ import org.robolectric.annotation.Config
  * A start on a call that still records after the session Help on every call started ended (its captions stopped with
  * it): Get help in the notification or the hub, and Start on a prep, turn the captions on again first, as On every call
  * does. They stop again at once when nothing starts, else when that session ends; captions already running are left
- * alone.
+ * alone. The same on a recording whose captions nobody opened: they open its session on the server, the start waits for
+ * it, and never longer than its limit.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -42,18 +51,31 @@ class CaptionsForStartTest {
     /** Runs while the server takes a start, before it answers (a test holds it there). */
     @Volatile private var holdStart: () -> Unit = {}
 
+    /** The bodies of the starts the server was asked for. */
+    private val asked = CopyOnWriteArrayList<String>()
+
+    /** The Call Assistant sessions the phone ended on the server. */
+    private val ended = CopyOnWriteArrayList<String>()
+
+    /** The answers a test holds back; all go when it ends. */
+    private val gates = CopyOnWriteArrayList<CountDownLatch>()
+
     @Before
     fun setUp() = AssistHub.reset()
 
     @After
     fun tearDown() {
+        gates.forEach { it.countDown() }
         AssistHub.reset()
         scope.cancel()
         closing.forEach { runCatching { it.close() } }
     }
 
-    /** The recording's captions: off ([running] false) until a start turns them on; [inSettings] false: off in Settings. */
-    private fun captions(running: Boolean = false, inSettings: Boolean = true) {
+    /**
+     * The recording's captions: off ([running] false) until a start turns them on; [inSettings] false: off in Settings.
+     * [then] happens a moment after they went on (they open the recording's session, or can't).
+     */
+    private fun captions(running: Boolean = false, inSettings: Boolean = true, then: () -> Unit = {}) {
         var on = running
         AssistHub.captions = AssistHub.Captions {
             when {
@@ -64,6 +86,10 @@ class CaptionsForStartTest {
                 else -> {
                     on = true
                     steps += "captions on"
+                    scope.launch {
+                        delay(50)
+                        then()
+                    }
                     AssistHub.ForStart.Started {
                         on = false
                         steps += "captions off"
@@ -83,6 +109,7 @@ class CaptionsForStartTest {
 
                     path == "/api/assist/sessions" && request.method == "POST" -> {
                         steps += "session asked"
+                        asked += request.body!!.utf8()
                         holdStart()
                         if (startStatus == 409) {
                             json(409, """{"error":"session_active","message":"A session is running.","session_id":"other"}""")
@@ -96,6 +123,11 @@ class CaptionsForStartTest {
                                     "practice":false}},"stt":null,"plan":{"modes":["fast"],"seconds_left":1200}}"""
                             )
                         }
+                    }
+
+                    path.endsWith("/end") -> {
+                        ended += path.removeSuffix("/end").substringAfterLast('/')
+                        json(200, "{}")
                     }
 
                     else -> json(200, "{}")
@@ -191,5 +223,128 @@ class CaptionsForStartTest {
         captions()
         assertEquals(AssistHub.Start.NoRecording, start(api))
         assertTrue(steps.isEmpty())
+    }
+
+    // ---- a recording whose captions nobody opened -------------------------------------------------------------------
+
+    /** A recording starts on this phone; the server knows nothing of it yet. */
+    private fun records(call: Boolean = true) = AssistHub.recordingUnderWay(AssistHub.Recording("local-1", call))
+
+    /** Holds the server's answer to a start until [CountDownLatch.countDown]. */
+    private fun heldStart(): CountDownLatch {
+        val gate = CountDownLatch(1).also { gates += it }
+        holdStart = { gate.await(10, TimeUnit.SECONDS) }
+        return gate
+    }
+
+    @Test
+    fun `a start on a recording whose captions nobody opened waits for the session they open`() {
+        val api = server()
+        records()
+        captions { AssistHub.recordingSession("rec-1") }
+        val started = start(api)
+        assertTrue("$started", started is AssistHub.Start.Started)
+        assertEquals(listOf("captions on", "session asked"), steps)
+        assertTrue("$asked", asked.single().contains("\"recording_session_id\":\"rec-1\""))
+    }
+
+    @Test
+    fun `a recording that ends while a start waits for its session starts nothing`() {
+        val api = server()
+        records()
+        captions { AssistHub.recordingUnderWay(null) }
+        assertEquals(AssistHub.Start.NoRecording, start(api))
+        assertEquals(listOf("captions on", "captions off"), steps)
+    }
+
+    @Test
+    fun `captions that can't open the recording's session say why nothing started, and the next start tries again`() {
+        val api = server()
+        records()
+        var reachable = false
+        captions { if (reachable) AssistHub.recordingSession("rec-1") else AssistHub.recordingNotOpened(Problems.SERVER) }
+        assertEquals(AssistHub.Start.Failed(Problems.SERVER), start(api))
+        assertEquals(listOf("captions on", "captions off"), steps)
+        // What went wrong then is over once a start asks again (the recording's own captions forget it as they start).
+        assertTrue(AssistHub.openAgain())
+        assertFalse("asked once", AssistHub.openAgain())
+        reachable = true
+        assertTrue(start(api) is AssistHub.Start.Started)
+    }
+
+    @Test
+    fun `a start on a network that never answers ends at its limit, with its captions off, and can be tried again`() {
+        val api = server()
+        records()
+        captions()
+        AssistHub.startWithinMs = 300
+        assertEquals(AssistHub.Start.Failed(Problems.OFFLINE), start(api))
+        assertEquals(listOf("captions on", "captions off"), steps)
+        assertEquals("the limit people get", 20_000L, AssistHub.START_WITHIN_MS)
+
+        AssistHub.startWithinMs = AssistHub.START_WITHIN_MS
+        AssistHub.recordingSession("rec-1")
+        assertTrue(start(api) is AssistHub.Start.Started)
+    }
+
+    @Test
+    fun `a session the server makes after the start gave up is ended there`() {
+        val api = server()
+        AssistHub.recordingSession("rec-1")
+        captions()
+        val answer = heldStart()
+        AssistHub.startWithinMs = 2_000
+        assertEquals(AssistHub.Start.Failed(Problems.OFFLINE), start(api))
+        assertTrue("its captions stopped: $steps", "captions off" in steps)
+        assertNull(AssistHub.active.value)
+        waitFor("the server took the request") { "session asked" in steps }
+        assertTrue("not made yet", ended.isEmpty())
+        answer.countDown()
+        waitFor("the late session ended on the server") { ended.toList() == listOf("a1") }
+    }
+
+    @Test
+    fun `a recording that ends while the server starts the session leaves none running`() = runBlocking {
+        val api = server()
+        AssistHub.recordingSession("rec-1")
+        captions()
+        val answer = heldStart()
+        val start = scope.async { AssistHub.start(api, emptyList(), scope) }
+        waitFor("the session asked for") { steps.lastOrNull() == "session asked" }
+        AssistHub.recordingSession(null)
+        answer.countDown()
+        assertEquals(AssistHub.Start.NoRecording, start.await())
+        assertNull(AssistHub.active.value)
+        waitFor("the session ended on the server") { ended.toList() == listOf("a1") }
+        assertEquals(listOf("captions on", "session asked", "captions off"), steps)
+    }
+
+    @Test
+    fun `two ways in pressed at once end in one session`() = runBlocking {
+        val api = server()
+        records()
+        captions { AssistHub.recordingSession("rec-1") }
+        val first = scope.async { AssistHub.start(api, emptyList(), scope) }
+        val second = scope.async { AssistHub.start(api, emptyList(), scope) }
+        assertSame((first.await() as AssistHub.Start.Started).assist, (second.await() as AssistHub.Start.Started).assist)
+        assertEquals(listOf("captions on", "session asked"), steps)
+    }
+
+    @Test
+    fun `a call has help from its first moment, a voice note once its captions ran`() {
+        assertFalse("nothing is recorded", AssistHub.onCall.value)
+        records(call = true)
+        assertTrue(AssistHub.onCall.value)
+        AssistHub.recordingUnderWay(null)
+        assertFalse(AssistHub.onCall.value)
+
+        records(call = false)
+        assertFalse("a voice note is no call", AssistHub.onCall.value)
+        assertEquals("the start screen starts on it all the same", "local-1", AssistHub.underWay.value?.id)
+        AssistHub.recordingSession("rec-1")
+        assertTrue(AssistHub.onCall.value)
+        AssistHub.recordingSession(null)
+        assertFalse(AssistHub.onCall.value)
+        assertNull(AssistHub.underWay.value)
     }
 }

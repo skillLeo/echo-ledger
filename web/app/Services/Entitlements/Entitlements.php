@@ -47,10 +47,13 @@ final class Entitlements
         'ai_notes' => 'AI notes are not in your plan',
     ];
 
-    /** What `403 feature_not_in_plan` says for [$feature], with the product's name where it has one. */
+    /** And for a feature with no sentence of its own. */
+    public const LOCKED_OTHER = 'This is not in your plan';
+
+    /** What `403 feature_not_in_plan` says for [$feature], in English, with the product's name where it has one. */
     public static function lockedMessage(string $feature): string
     {
-        return Brand::fill(self::LOCKED[$feature] ?? 'This is not in your plan');
+        return Brand::fill(self::LOCKED[$feature] ?? self::LOCKED_OTHER);
     }
 
     /** @var array<int, Plan> */
@@ -227,10 +230,10 @@ final class Entitlements
 
     public static function locked(string $feature): ApiError
     {
-        return new ApiError(403, 'feature_not_in_plan', self::lockedMessage($feature), [
+        return new ApiError(403, 'feature_not_in_plan', str_replace(Brand::TOKEN, ':brand', self::LOCKED[$feature] ?? self::LOCKED_OTHER), [
             'feature' => $feature,
             'lowest_plan' => app(self::class)->lowestPlan($feature)?->key,
-        ]);
+        ], values: ['brand' => Brand::name()]);
     }
 
     /**

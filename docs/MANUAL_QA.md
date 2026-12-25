@@ -175,6 +175,10 @@ show. Follow it from top to bottom. It takes about **1½ to 2 hours**.
 | ☐ | 81 | Let a WhatsApp call ring out, or reject it. | Nothing is saved and nothing is asked. | A-16 |
 | ☐ | 82 | Take a call, tap the pill, **Show captions**. | A caption panel opens (at most a third of the screen) with Me and Client; it scrolls, shows **Jump to latest** when scrolled back, moves by its title bar and closes with its × while the recording carries on. | A-17 |
 | ☐ | 83 | Stay on the Record tab during a Keep that is uploading. | The upload card updates by itself, without leaving the tab. | A6.M12 |
+| ☐ | 83a | On a fresh install (remove the app, install it and sign in), open Call Assistant before anything else: long-press the Record button, tap **Start Call Assistant**, then **Record now** and **Start now**. | **Start now** shows as soon as the recording runs; captions need not be opened first. The Call Assistant card opens and no caption panel does. The card says "Automatic answers need both sides of the call. Press Help me now." (this recording has your microphone only), and **Help me now** gives an answer. | assist |
+| ☐ | 83b | Let a WhatsApp call be recorded, don't open its captions, and open the **Assistant** tab. | **On a call** with **Get help on this call** is there from the start of the recording. A tap opens the card over the call. Until that tap the call has used no live caption minutes. | assist |
+| ☐ | 83c | In the next call, again with its captions closed, tap **Get help on this call** in the recording notification. Then end Call Assistant on the card. | The card opens over the call. After you end it, the recording goes on and its captions have stopped. | assist |
+| ☐ | 83d | Record as in 83a, turn on airplane mode, then tap **Start now**. Turn airplane mode off and tap it again. | After 20 seconds at most: "Can't reach the server. Check the connection and try again.", the button can be tapped again, and the recording goes on. The second tap opens the card. | assist |
 
 ### Calls on Android 16/17 (v1.3 device run, done together over adb)
 

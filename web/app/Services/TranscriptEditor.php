@@ -10,6 +10,7 @@ use App\Models\CaptureSession;
 use App\Models\Transcript;
 use App\Models\TranscriptRevision;
 use App\Services\Views\TranscriptViews;
+use App\Support\NumberWords;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
@@ -38,7 +39,7 @@ final class TranscriptEditor
         $segments = $transcript->segments ?? [];
         foreach ($edits as $index => $text) {
             if (! array_key_exists($index, $segments)) {
-                throw new ApiError(422, 'segment_not_found', "There is no segment {$index} in this transcript.");
+                throw new ApiError(422, 'segment_not_found', 'There is no segment :index in this transcript.', values: ['index' => $index]);
             }
             $clean = self::cleanText($text);
             if ($clean === '') {
@@ -88,7 +89,8 @@ final class TranscriptEditor
 
     /**
      * "Always write X as Y for this client?" (since v1.4): the words a person changed in a line, when they look like a
-     * mishearing to remember (1–4 words replaced by 1–4 words, not just punctuation). At most 3, none already a rule.
+     * mishearing to remember (1–4 words replaced by 1–4 words, not just punctuation). At most 3, none already a rule and none
+     * that changes a number, a date or a time: 4,000 corrected to 5,000 is right in that line only (NumberWords).
      *
      * @param  array<int, string>  $before  index => the line before the edit
      * @param  array<int, string>  $after  index => the line after it
@@ -122,7 +124,7 @@ final class TranscriptEditor
             if ($from === '' || $to === '' || $letters($from) === $letters($to)) {
                 continue;
             }
-            if (in_array(mb_strtolower($from), $taken, true) || isset($out[mb_strtolower($from)])) {
+            if (in_array(mb_strtolower($from), $taken, true) || isset($out[mb_strtolower($from)]) || NumberWords::changedBy($from, $to)) {
                 continue;
             }
             $out[mb_strtolower($from)] = ['from' => $from, 'to' => $to];
@@ -263,7 +265,8 @@ final class TranscriptEditor
     /** Trimmed, line breaks and runs of spaces collapsed, at most [MAX_SEGMENT_CHARS] characters. */
     /**
      * The words an edit of a line brought in that the vocabulary may want, as the apps offer them after an edit (player.ts
-     * newTerms): new ones of 2 letters or more that start with a capital or hold a digit, at most 3.
+     * newTerms): new ones of 2 letters or more that start with a capital or hold a digit, at most 3. No bare number, date or
+     * time: an engine leans towards its vocabulary and would hear 5,000 where 4,000 was said.
      *
      * @return list<string>
      */
@@ -273,7 +276,7 @@ final class TranscriptEditor
         $old = array_map(fn (string $word): string => mb_strtolower($clean($word)), preg_split('/\s+/u', $before) ?: []);
         $terms = [];
         foreach (array_map($clean, preg_split('/\s+/u', $after) ?: []) as $word) {
-            if (mb_strlen($word) < 2 || in_array(mb_strtolower($word), $old, true) || in_array($word, $terms, true)) {
+            if (mb_strlen($word) < 2 || in_array(mb_strtolower($word), $old, true) || in_array($word, $terms, true) || NumberWords::only($word)) {
                 continue;
             }
             if (preg_match('/^\p{Lu}/u', $word) === 1 || preg_match('/\d/u', $word) === 1) {
