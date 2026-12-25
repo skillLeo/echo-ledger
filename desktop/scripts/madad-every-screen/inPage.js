@@ -650,7 +650,9 @@ window.madadMeasures = (() => {
   /** A value is a word that was said ("after Maghrib") or one of ours ("Not said yet"). */
   const EITHER = ".mdc-tile-value, .mdg-value, .mdc-line, .mdx-line, .mdx-quiet, .mdb-face, .mdb-who";
   /** "said", "own", or "" where it can be both. A proof without quote marks is a date or a title, not words of the call. */
-  const voiceOf = (el) => (el.closest(EITHER) || (el.closest(".mdc-quote") && !/[“”"«»]/.test(el.closest(".mdc-quote").textContent)) ? "" : el.closest(SAID) ? "said" : "own");
+  /** The note under a caption line in Nastaliq keeps the face of its line. */
+  const underUrdu = (el) => Boolean(el.closest(".mdw-note")?.closest(".mdw-line")?.querySelector(".mdw-big[data-face=ur], .mdw-small[data-face=ur]"));
+  const voiceOf = (el) => (el.closest(EITHER) || underUrdu(el) || (el.closest(".mdc-quote") && !/[“”"«»]/.test(el.closest(".mdc-quote").textContent)) ? "" : el.closest(SAID) ? "said" : "own");
 
   /** What a screen reader says: the names of all that can be pressed, the texts only it reads, and every text of the window's own. */
   function spoken() {

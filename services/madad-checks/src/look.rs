@@ -152,8 +152,7 @@ pub(crate) fn question(known: &Known, at: usize) -> Option<LookQuestion> {
         names: Some(topic.names_as_written.clone()),
         value: known.value_now(topic, at).cloned(),
     });
-    let words_of = |place: &std::ops::Range<usize>| seen.words[place.clone()].iter().map(|word| word.text.as_str()).collect::<Vec<_>>().join(" ");
-    let facts = seen.pointable().map(|(i, fact)| AskedFact { f: Seen::short_id(fact).into(), kind: fact.kind.clone(), text: words_of(&seen.places[i]) });
+    let facts = seen.pointable().map(|(i, fact)| AskedFact { f: Seen::short_id(fact).into(), kind: fact.kind.clone(), text: seen.written(&seen.places[i]) });
     let before = known.lines[..at].iter().rev().filter(|line| line.may_be_asked()).take(LINES_BEFORE);
     let mut lines: Vec<AskedLine> = before.map(|line| AskedLine { side: line.line.side, text: line.line.shown.text.clone() }).collect();
     lines.reverse();

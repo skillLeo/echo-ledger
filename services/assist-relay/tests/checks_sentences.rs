@@ -22,10 +22,11 @@ const FINE: &str = "I’m well, thank you. And you?\nبخير، شكرًا لك.
 /// However busy this machine is, by then it is there.
 const AT_LAST: Duration = Duration::from_secs(20);
 
-/// The kinds of result among these messages, and what is in them. What was agreed has its own tests (`agreed.rs`).
+/// The kinds of result among these messages, and what is in them. What was agreed, and a word that was listened to again, have their
+/// own tests (`agreed.rs`, `listen_again.rs`).
 fn results(messages: &[Value]) -> Vec<(String, Value)> {
     let of = |message: &Value| Some((message["of"].as_str()?.to_owned(), message["data"].clone()));
-    messages.iter().filter_map(of).filter(|(of, _)| of != "agreed").collect()
+    messages.iter().filter_map(of).filter(|(of, _)| !["agreed", "fact"].contains(&of.as_str())).collect()
 }
 
 fn of<'r>(results: &'r [(String, Value)], kind: &str) -> Vec<&'r Value> {
@@ -141,6 +142,9 @@ async fn who_gets_no_more_suggestions_hears_it_once_and_has_the_cards_still() {
         came.extend(app.stay(Duration::from_millis(10)).await);
     }
     say_price(&mut app, 3, 5_800).await;
+    while cards(&came).iter().filter_map(said).next_back() != Some(5_800) && Instant::now() < end {
+        came.extend(app.stay(Duration::from_millis(10)).await);
+    }
     came.extend(app.stay(A_MOMENT).await);
     let told: Vec<Value> = came.iter().filter(|message| message["type"] == "checks").map(|told| json!([told["state"], told["code"], told["message"]])).collect();
     assert_eq!(told, [json!(["on", "no_more_answers", NO_MORE_ANSWERS])]);
@@ -336,7 +340,11 @@ async fn a_reply_waits_until_its_line_counts() {
         json!({"line": line})
     };
     app.say("line.final", line("How are you today?", 1)).await;
-    let early = results(&app.stay(A_MOMENT * 3).await);
+    let (end, mut early) = (Instant::now() + AT_LAST, Vec::new());
+    while answered(&world).is_empty() && Instant::now() < end {
+        early.extend(results(&app.stay(Duration::from_millis(10)).await));
+    }
+    early.extend(results(&app.stay(A_MOMENT * 3).await));
     assert_eq!((early.len(), answered(&world).len()), (0, 1), "it is written, and nobody sees it yet: {early:?}");
     app.say("line.settled", line("How are you today?", 2)).await;
     let came = until(&mut app, "say", 1).await;

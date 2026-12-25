@@ -172,7 +172,7 @@ impl List {
 }
 
 /// How something is written. Urdu keeps its آ when words are compared, so its lines have an index of their own.
-const WRITINGS: [&str; 4] = ["en", "ar", "ur", "ur-Latn"];
+pub(crate) const WRITINGS: [&str; 4] = ["en", "ar", "ur", "ur-Latn"];
 
 /// Folded phrases, found by their first word.
 pub(crate) struct Phrases<T> {
@@ -238,6 +238,10 @@ fn lists(lang: &str) -> &'static HashMap<List, Phrases<&'static str>> {
     &all[WRITINGS.iter().position(|known| *known == lang).unwrap_or(0)]
 }
 
+pub(crate) fn ready() {
+    lists("en");
+}
+
 /// Where words of this list stand, with the way each is written in: `en`, `ar`, `ur` or `ur-Latn`.
 pub(crate) fn find(list: List, words: &[Token], lang: &str) -> Vec<(Range<usize>, &'static str)> {
     lists(lang)[&list].find(words)
@@ -246,6 +250,14 @@ pub(crate) fn find(list: List, words: &[Token], lang: &str) -> Vec<(Range<usize>
 /// Where words of any of these lists stand.
 pub(crate) fn places<'a>(all: &'a [List], words: &'a [Token], lang: &'a str) -> impl Iterator<Item = Range<usize>> + 'a {
     all.iter().flat_map(move |list| find(*list, words, lang)).map(|(at, _)| at)
+}
+
+/// For each of so many words whether one of the places covers it: for a line of any length, where nothing may compare all of its
+/// words with all of its places.
+pub(crate) fn marks(words: usize, places: impl IntoIterator<Item = Range<usize>>) -> Vec<bool> {
+    let mut marks = vec![false; words];
+    places.into_iter().for_each(|place| marks[place].fill(true));
+    marks
 }
 
 /// Every one of these words belongs to one of the places.

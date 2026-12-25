@@ -45,6 +45,7 @@ fn ordinary_talks_get_no_card() {
         for (line, says) in lines(&talk) {
             let out = say(&mut checks, &line, says);
             assert!(cards(&out).is_empty(), "{}: \"{}\" gives {}", talk["id"], line.shown.text, json!(out));
+            assert!(!out.iter().any(|out| out.get("no_day").is_some()), "{}: nobody has to name a day after \"{}\"", talk["id"], line.shown.text);
         }
         assert_eq!(checks.counts().lies, 0, "{}: an answer does not fit", talk["id"]);
     }

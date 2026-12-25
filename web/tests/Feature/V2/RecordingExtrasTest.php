@@ -71,7 +71,30 @@ function extrasScreens(CaptureSession $rec): array
         'bytes' => 1, 'image_path' => "screens/{$at}.png", 'thumb_path' => "screens/{$at}-thumb.png"]), [1000, 2000]);
 }
 
-it('picks the new names an edit brought in, as the apps do, at most 3, and never a number', function () {
+it('picks the new names and numbers an edit brought in, as the apps do, at most 3', function () {
+    expect(TranscriptEditor::newTerms('the proforma is ready', 'the proforma for Faisalabad Mills PO-4471 is ready'))->toBe(['Faisalabad', 'Mills', 'PO-4471'])
+        ->and(TranscriptEditor::newTerms('see you', 'see you, Ali, Sana, Omar and 12 more'))->toBe(['Ali', 'Sana', 'Omar'])
+        // Words already there (in any case), short ones and plain lower-case words are not offered.
+        ->and(TranscriptEditor::newTerms('Bilal sent it', 'bilal sent it to me'))->toBe([])
+        ->and(TranscriptEditor::newTerms('call', 'call A'))->toBe([])
+        // A bare number, date or time never: the engine would hear it where another one was said.
+        ->and(TranscriptEditor::newTerms('he paid 4,000 in May at 3pm', 'he paid 5,000 in March at 4pm for Q3'))->toBe(['Q3']);
+});
+
+it('offers the words an edit brought in for the project\'s vocabulary, and one click adds each once', function () {
+    $page = extrasPage($this);
+    $state = $page->call('saveSegment', 0, str_replace('proforma is', 'proforma for Faisalabad Mills PO-4471 is', $this->line))->effects['returns'][0] ?? [];
+    expect($state['learn'] ?? null)->toBe([])
+        ->and($state['vocab'] ?? null)->toBe(['Faisalabad', 'Mills', 'PO-4471'])
+        ->and($state['vocab_project'] ?? null)->toBe('Qureshi Textiles');
+
+    $page->call('addToVocabulary', 'Faisalabad')->assertReturned(['ok' => true])->assertNotified('Added “Faisalabad” to the vocabulary');
+    $page->call('addToVocabulary', 'faisalabad')->assertReturned(['ok' => true]);
+    expect(Client::query()->findOrFail($this->rec->client_id)->keytermList())->toBe(['Faisalabad']);
+});
+
+it('picks the new names an edit brought in, as the apps do, at most 3, and never a number while numbers are kept from the engines', function () {
+    checkNumbers();
     expect(TranscriptEditor::newTerms('the proforma is ready', 'the proforma for Faisalabad Mills PO-4471 is ready'))->toBe(['Faisalabad', 'Mills'])
         ->and(TranscriptEditor::newTerms('see you', 'see you, Ali, Sana, Omar and 12 more'))->toBe(['Ali', 'Sana', 'Omar'])
         // Words already there (in any case), short ones and plain lower-case words are not offered.
@@ -81,16 +104,13 @@ it('picks the new names an edit brought in, as the apps do, at most 3, and never
         ->and(TranscriptEditor::newTerms('he paid 4,000 in May at 3pm', 'he paid 5,000 in March at 4pm for Q3'))->toBe([]);
 });
 
-it('offers the words an edit brought in for the project\'s vocabulary, and one click adds each once', function () {
+it('offers the words an edit brought in for the project\'s vocabulary without its numbers while those are kept from the engines', function () {
+    checkNumbers();
     $page = extrasPage($this);
     $state = $page->call('saveSegment', 0, str_replace('proforma is', 'proforma for Faisalabad Mills PO-4471 is', $this->line))->effects['returns'][0] ?? [];
     expect($state['learn'] ?? null)->toBe([])
         ->and($state['vocab'] ?? null)->toBe(['Faisalabad', 'Mills'])
         ->and($state['vocab_project'] ?? null)->toBe('Qureshi Textiles');
-
-    $page->call('addToVocabulary', 'Faisalabad')->assertReturned(['ok' => true])->assertNotified('Added “Faisalabad” to the vocabulary');
-    $page->call('addToVocabulary', 'faisalabad')->assertReturned(['ok' => true]);
-    expect(Client::query()->findOrFail($this->rec->client_id)->keytermList())->toBe(['Faisalabad']);
 });
 
 it('draws the offer in the new player only, and keeps classic\'s player as it was', function () {
