@@ -5,6 +5,7 @@ import com.echoledger.mobile.madad.CallCommand
 import com.echoledger.mobile.madad.keeper.CallTime
 import com.echoledger.mobile.madad.keeper.Follower
 import com.echoledger.mobile.madad.keeper.Leaves
+import com.echoledger.mobile.madad.keeper.Picks
 import com.echoledger.mobile.madad.keeper.Recorded
 import com.echoledger.mobile.madad.keeper.Watcher
 import com.echoledger.mobile.madad.sound.CallSound
