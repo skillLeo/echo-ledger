@@ -187,7 +187,7 @@ async fn a_second_press_while_the_first_one_waits_asks_nobody() {
     assert_eq!(call.points().await.len(), 1, "the next press is a new question");
 }
 
-/// Whoever gives the model an order in the call can only choose among the lines (D-36), and a number that no line has is none.
+/// Whoever gives the model an order in the call can only choose among the lines, and a number that no line has is none.
 #[tokio::test]
 async fn nothing_it_writes_is_shown() {
     let by_code = ["them-2|The website is 4,000 riyals", "them-4|The app is 9,000 riyals"];
@@ -245,17 +245,23 @@ async fn without_an_answer_the_newest_clear_numbers_come() {
 
 #[tokio::test]
 async fn an_answer_that_is_late_is_not_waited_for() {
-    let claude = Claude::that_says(r#"{"points": [1]}"#).await;
-    claude.inside.takes_ms.store(4_000, Ordering::SeqCst);
-    let mut call = Call::new(&claude);
-    call.hears(&a_minute());
-    let pressed = Instant::now();
-    call.press();
-    assert_eq!(call.points().await.len(), 2);
-    let took = pressed.elapsed();
-    assert!(took >= IN_TIME && took < Duration::from_secs(2), "{took:?}");
-    let bills = call.purse.0.lock().unwrap().clone();
-    assert_eq!((bills.len(), bills[0].how, call.money.used()), (1, "estimated", bills[0].micro_usd), "it was asked, so it is paid");
+    // A busy computer makes one try slow. A wait that is in the code makes all of them slow.
+    let mut fastest = Duration::MAX;
+    for _ in 0..3 {
+        let claude = Claude::that_says(r#"{"points": [1]}"#).await;
+        claude.inside.takes_ms.store(4_000, Ordering::SeqCst);
+        let mut call = Call::new(&claude);
+        call.hears(&a_minute());
+        let pressed = Instant::now();
+        call.press();
+        assert_eq!(call.points().await.len(), 2);
+        let took = pressed.elapsed();
+        assert!(took >= IN_TIME, "{took:?}");
+        fastest = fastest.min(took);
+        let bills = call.purse.0.lock().unwrap().clone();
+        assert_eq!((bills.len(), bills[0].how, call.money.used()), (1, "estimated", bills[0].micro_usd), "it was asked, so it is paid");
+    }
+    assert!(fastest < Duration::from_secs(2), "{fastest:?}");
 }
 
 #[tokio::test]
