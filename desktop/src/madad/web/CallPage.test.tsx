@@ -44,6 +44,8 @@ beforeEach(() => {
   opened = [];
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "performance", "requestAnimationFrame", "cancelAnimationFrame"] });
   localStorage.clear();
+  Object.defineProperty(window, "innerWidth", { value: 1440, configurable: true });
+  Object.defineProperty(window, "innerHeight", { value: 900, configurable: true });
 });
 afterEach(() => {
   cleanup();
@@ -75,7 +77,7 @@ describe("the page that follows a call", () => {
     show();
     give(...CALL.slice(0, 200));
     const names = screen.getAllByRole("button").map((button) => button.getAttribute("aria-label") ?? button.textContent ?? "");
-    for (const key of ["bar.0", "bar.1", "bar.2", "bar.3", "bar.4", "bar.5", "bar.6", "bar.7", "bar.8", "bar.9", "bar.10", "bar.11", "bar.12"] as const) expect(names).not.toContain(word(key, "en"));
+    for (const key of ["bar.0", "bar.1", "bar.2", "bar.3", "bar.4", "bar.5", "bar.6", "bar.7", "bar.8", "bar.9", "bar.10", "bar.11", "bar.12"] as const) expect(names).not.toContain(word(key, "en", { name: NAME }));
     expect(screen.queryByRole("textbox")).toBeNull();
     expect(screen.queryByRole("tab", { name: word("tab.2", "en") })).toBeNull();
   });
@@ -105,17 +107,17 @@ describe("the page that follows a call", () => {
     expect(text()).toContain(word("web.notRecording", "en"));
     give(says(2, { state: "live" }), { ...(CALL[1] as CallEvent), seq: 3 });
     expect(text()).not.toContain(word("web.notRecording", "en"));
-    expect(document.querySelectorAll(".mdwl").length).toBe(1);
+    expect(document.querySelectorAll(".mdw-line").length).toBe(1);
   });
 
   it("keeps the lines when the line to the call is lost, and says that the call goes on", () => {
     show();
     give(...CALL.slice(0, 200));
-    const lines = document.querySelectorAll(".mdwl").length;
+    const lines = document.querySelectorAll(".mdw-line").length;
     expect(lines).toBeGreaterThan(3);
     tell("lost");
     expect(text()).toContain(word("web.reconnecting", "en"));
-    expect(document.querySelectorAll(".mdwl").length).toBe(lines);
+    expect(document.querySelectorAll(".mdw-line").length).toBe(lines);
     tell("found");
     expect(text()).not.toContain(word("web.reconnecting", "en"));
   });
