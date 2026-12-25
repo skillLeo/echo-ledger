@@ -43,10 +43,24 @@ describe("the deal so far", () => {
     expect(plain(screen.getByRole("status").textContent)).toBe("Both sides said yes at 11:11 AM.");
   });
 
-  it("says so when the user heard the yes and not Madad", () => {
-    const agreed: Agreed = { state: "agreed", agreed_at: "2026-12-25T11:11:43+03:00", items: [item({ deal: { value: sar(4500), proof: [heard("me", "4,500"), { kind: "user", text: "I heard the yes", at: "2026-12-25T11:11:43+03:00" }] } })] };
-    render(<Deal agreed={agreed} lang="en" name="James" />);
-    expect(screen.getByRole("status").textContent).toContain("You heard the yes");
+  it("says so when the user heard the yes and not Madad, and not when only the reading was given by hand", () => {
+    const at = "2026-12-25T11:11:43+03:00";
+    const byHand = (said_by?: "me" | "them") => ({ kind: "user", text: "The other side said yes.", at, said_by }) as Proof;
+    const said = (...proof: Proof[]) => {
+      cleanup();
+      render(<Deal agreed={{ state: "agreed", agreed_at: at, items: [item({ deal: { value: sar(4500), proof } })] }} lang="en" name="James" />);
+      return plain(screen.getByRole("status").textContent)!;
+    };
+    expect(said(heard("them", "4,500"), byHand("me"), byHand("them"))).toContain("You heard the yes");
+    expect(said(heard("them", "4,500"), byHand())).toContain("You heard the yes");
+    // The user read it aloud and said so, and two ears heard the yes: in either order it is not the user's word.
+    expect(said(heard("them", "4,500"), byHand("me"), heard("them", "Yes."))).not.toContain("You heard");
+    expect(said(heard("them", "4,500"), heard("them", "Yes."), byHand("me"))).not.toContain("You heard");
+  });
+
+  it("gives the day of an older deal, also when its yes was given by hand", () => {
+    const at = "2026-12-01T15:20:00+03:00";
+    expect(plain(pointOf(item({ deal: { value: sar(5000), proof: [old, { kind: "user", text: "The other side said yes.", at }] } }), "en").parts[0].state)).toBe("Agreed 1 Dec");
   });
 
   it("never calls a point agreed while an offer stands beside it, in any state and language", () => {
@@ -113,6 +127,15 @@ describe("the read back", () => {
     expect(screen.getByText(/cannot hear/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "I heard the yes" }));
     expect(on.onHeardYes).toHaveBeenCalledOnce();
+  });
+
+  it("says that your own yes is missing when they read it back, with nothing to press for it", () => {
+    for (const [lang, said] of [["en", "Your yes is missing"], ["ar", "بقيت موافقتك"], ["ur", "آپ کی ہاں باقی ہے"]] as const) {
+      render(<ReadBack agreed={agreed("waiting_me")} say={say} lang={lang} name="James" assistant="Madad" onSaidIt={vi.fn()} />);
+      expect(screen.getByRole("status").textContent).toBe(said);
+      expect(screen.queryByRole("button")).toBeNull();
+      cleanup();
+    }
   });
 
   it("has no button at all when none is given, and stands before its sentence came", () => {

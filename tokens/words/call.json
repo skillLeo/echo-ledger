@@ -1503,6 +1503,12 @@
       "ur": "{name} کی ہاں کا انتظار",
       "note": "New text, not in the design"
     },
+    "agreed.yoursMissing": {
+      "en": "Your yes is missing",
+      "ar": "بقيت موافقتك",
+      "ur": "آپ کی ہاں باقی ہے",
+      "note": "New text, not in the design: the other side read the points back, and the user has not said yes yet (contract 6.3, waiting_me)"
+    },
     "agreed.iHeardYes": {
       "en": "I heard the yes",
       "ar": "سمعتُ الموافقة",

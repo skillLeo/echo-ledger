@@ -30,15 +30,17 @@ export interface ReadBackProps {
 
 export function ReadBack({ agreed, say, lang, name, assistant, digits, cannotHear = false, onSaidIt, onSendCard, onStop, onHeardYes }: ReadBackProps) {
   const waiting = agreed.state === "waiting_them";
+  // The other side read it back. Nobody sends this yet (contract 1.3.0): it is only said, and there is nothing to press for it.
+  const yours = agreed.state === "waiting_me";
   const them = nameOf(name, lang);
   const sentence = say?.purpose === "read_back" && say.text !== undefined ? say : undefined;
   const points = inReadBack(agreed).map((item) => pointOf(item, lang, name));
   return (
     <section className="mdg" aria-label={word("card.readBack", lang)} {...langProps(lang)}>
-      <h2 className="mdg-title mdg-title--now" role="status"><FrameIcon name={waiting ? "clock" : "readBack"} />{waiting ? <Said text={word("agreed.waiting", lang, { name: them })} lang={lang} /> : word("card.readBack", lang)}</h2>
+      <h2 className="mdg-title mdg-title--now" role="status"><FrameIcon name={waiting || yours ? "clock" : "readBack"} />{waiting ? <Said text={word("agreed.waiting", lang, { name: them })} lang={lang} /> : word(yours ? "agreed.yoursMissing" : "card.readBack", lang)}</h2>
       {sentence && (
-        <div className="mdg-say" data-waiting={waiting || undefined}>
-          {!waiting && <Said className="mdg-quiet" text={word("agreed.readAloud", lang, { name: them })} lang={lang} />}
+        <div className="mdg-say" data-waiting={waiting || yours || undefined}>
+          {!waiting && !yours && <Said className="mdg-quiet" text={word("agreed.readAloud", lang, { name: them })} lang={lang} />}
           {/* It is read aloud as it stands: its digits are its own. */}
           <Said as="p" className="mdg-sentence" text={sentence.text} lang={sentence.lang} />
           <Said as="p" className="mdg-meaning" text={sentence.meaning.text} lang={sentence.meaning.lang} digits={digits} />
@@ -46,7 +48,7 @@ export function ReadBack({ agreed, say, lang, name, assistant, digits, cannotHea
       )}
       {cannotHear && <p className="mdg-why"><FrameIcon name="warn" /><Said text={word("agreed.cannotHear", lang, { assistant, name: them })} lang={lang} /></p>}
       <div className="mdg-acts">
-        {!waiting && onSaidIt && <Act look="main" icon="check" onPress={onSaidIt}>{word("agreed.iSaidIt", lang)}</Act>}
+        {!waiting && !yours && onSaidIt && <Act look="main" icon="check" onPress={onSaidIt}>{word("agreed.iSaidIt", lang)}</Act>}
         {waiting && cannotHear && onHeardYes && <Act look="main" icon="check" onPress={onHeardYes}>{word("agreed.iHeardYes", lang)}</Act>}
         {onSendCard && <Act look="outlined" icon="chat" onPress={onSendCard}>{word("agreed.sendNow", lang)}</Act>}
         {onStop && <Act look="quiet" onPress={onStop}>{word("agreed.stop", lang)}</Act>}

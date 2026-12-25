@@ -25,13 +25,13 @@ export interface Point {
   parts: PartOfPoint[];
 }
 
-const isYes = (proof: Proof) => proof.kind === "this_call" || proof.kind === "user";
-/** The yes of the other side comes last in the proof of a deal. When the second ear was off, it is the user's own word. */
-export const heardByYou = (proofs: readonly Proof[] | undefined) => proofs?.[proofs.length - 1]?.kind === "user";
+/** The second ear was off: that the other side said yes is the user's own word. A yes given by hand says whose it is (contract 1.3.0);
+ *  one of an older version that does not say it is read the careful way. */
+export const heardByYou = (proofs: readonly Proof[] | undefined) => Boolean(proofs?.some((proof) => proof.kind === "user" && (proof as { said_by?: string }).said_by !== "me"));
 
 /** The day both said yes, when that was not in this call. */
 function dealDay(proofs: readonly Proof[], lang: WindowLang): string | undefined {
-  if (proofs.some(isYes)) return undefined;
+  if (proofs.some(({ kind }) => kind === "this_call")) return undefined;
   const at = proofs.flatMap((proof) => ("at" in proof && proof.at ? [proof.at] : [])).sort().pop();
   return at && dayText(at.slice(0, 10), lang, { short: true, weekday: false });
 }
