@@ -370,10 +370,10 @@ impl Way {
                 }
             },
             // Each connection begins it anew, and the relay says there only when nobody can.
-            ("ready", _) if is_for_us => sentences(said.sentences.as_deref().unwrap_or("on"), None),
-            ("sentences", Some(state)) if is_for_us => sentences(state, None),
+            ("ready", _) if is_for_us => Some(sentences(said.sentences.as_deref().unwrap_or("on"), None)),
+            ("sentences", Some(state)) if is_for_us => Some(sentences(state, None)),
             // The checks were never away: only the money for sentences is used up.
-            ("checks", Some("on")) if said.code.as_deref() == Some("no_more_answers") => is_for_us.then(|| sentences("off", Some("used_up"))).flatten(),
+            ("checks", Some("on")) if said.code.as_deref() == Some("no_more_answers") => is_for_us.then(|| sentences("off", Some("used_up"))),
             // It speaks of listening again. It comes with the end of an older round, so the checks may be paused by then.
             ("checks", Some("on")) if said.code.as_deref() == Some("no_more_tries") => None,
             // The money for the checks of this call is gone, until a ticket brings more.
@@ -528,14 +528,15 @@ impl Way {
     }
 }
 
-/// Whether anybody can write a sentence, as the record takes it. A state of a later relay says nothing.
-fn sentences(state: &str, why: Option<&str>) -> Option<Says> {
+/// Whether anybody can write a sentence, as the record takes it. A state of a later relay counts as "nobody can": a button that
+/// is away for a while is better than one that does nothing.
+fn sentences(state: &str, why: Option<&str>) -> Says {
     let data = match (state, why) {
-        ("on" | "off", None) => json!({"state": state}),
-        ("off", Some(why)) => json!({"state": state, "why": why}),
-        _ => return None,
+        ("on", None) => json!({"state": "on"}),
+        (_, None) => json!({"state": "off"}),
+        (_, Some(why)) => json!({"state": "off", "why": why}),
     };
-    Some(Says::Result(json!({"in": "sentences", "data": data}).to_string()))
+    Says::Result(json!({"in": "sentences", "data": data}).to_string())
 }
 
 enum Read {

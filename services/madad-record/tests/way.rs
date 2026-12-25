@@ -566,7 +566,10 @@ fn whether_somebody_can_write_a_sentence_reaches_the_record() {
     // Each connection says it anew, and says nothing while somebody can.
     assert_eq!(heard(&READY.replace("true}", r#"true,"sentences":"off"}"#)), is(json!({"state": "off"})));
     assert_eq!(heard(READY), is(json!({"state": "on"})));
-    for other in [USED_UP.replace("c_1", "c_2"), r#"{"type":"sentences","call":"c_2","state":"off"}"#.into(), r#"{"type":"sentences","call":"c_1","state":"later"}"#.into(), r#"{"type":"sentences"}"#.into()] {
+    // A state of a later relay: no button that does nothing.
+    assert_eq!(heard(r#"{"type":"sentences","call":"c_1","state":"later"}"#), is(json!({"state": "off"})));
+    assert_eq!(heard(&READY.replace("true}", r#"true,"sentences":"later"}"#)), is(json!({"state": "off"})));
+    for other in [USED_UP.replace("c_1", "c_2"), r#"{"type":"sentences","call":"c_2","state":"off"}"#.into(), r#"{"type":"sentences"}"#.into()] {
         assert_eq!(heard(&other), [] as [Value; 0], "{other}");
     }
 }
