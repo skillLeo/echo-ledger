@@ -352,8 +352,9 @@ class AnthropicModels
             'input' => $later->inputTokens ?? $usage['input'],
             'cached' => $later->cacheReadInputTokens ?? $usage['cached'],
             'written' => $later->cacheCreationInputTokens ?? $usage['written'],
-            // Those of `written` the provider keeps for five minutes only, when it tells them apart.
-            'minutes' => $later->cacheCreation->ephemeral5mInputTokens ?? $usage['minutes'],
+            // Those of `written` the provider keeps for five minutes only, when it tells them apart. The last event of a
+            // stream has no such field, and the SDK throws when one is read that an object does not have.
+            'minutes' => (property_exists($later, 'cacheCreation') ? $later->cacheCreation->ephemeral5mInputTokens ?? null : null) ?? $usage['minutes'],
             'output' => $later->outputTokens ?? $usage['output'],
         ];
     }
