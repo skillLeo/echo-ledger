@@ -73,6 +73,24 @@ final class RequestSubmissionController extends Controller
         return response()->noContent();
     }
 
+    /** DELETE /api/request-submissions/{id}/parts/{part}: one part out to Trash. */
+    public function removePart(Request $request, string $id, string $part, RequestSubmissionChanges $changes): JsonResponse
+    {
+        $submission = $this->find($request, $id);
+        $changes->removePart($submission, $part, $this->device($request)->user);
+
+        return response()->json(['data' => $this->view->one($submission->refresh())]);
+    }
+
+    /** POST /api/request-submissions/{id}/parts/{part}/restore: a part taken out back where the submission is. */
+    public function restorePart(Request $request, string $id, string $part, RequestSubmissionChanges $changes): JsonResponse
+    {
+        $submission = $this->find($request, $id);
+        $changes->restorePart($submission, $part);
+
+        return response()->json(['data' => $this->view->one($submission->refresh())]);
+    }
+
     private function find(Request $request, string $id): RequestSubmission
     {
         $submission = $this->own($this->device($request))->find($id);
