@@ -23,6 +23,7 @@ use App\Stt\Data\Word;
 use App\Stt\Exceptions\InvalidWebhookSignature;
 use App\Stt\Exceptions\ProviderJobFailed;
 use App\Stt\Exceptions\ProviderNotConfigured;
+use App\Stt\Exceptions\SttException;
 use App\Stt\Exceptions\UnsupportedFeature;
 use App\Stt\KeytermPolicy;
 use App\Stt\LanguageChoice;
@@ -366,7 +367,7 @@ final class ElevenLabsDriver implements ClipTranscriber, SttProvider
     {
         $id = $transcript->provider_transcript_id;
         if ($id === null || $id === '') {
-            return; // It gave no id for a transcript (the job failed there): there is nothing to ask for.
+            throw new SttException('ElevenLabs gave no id for the transcript it may keep.'); // Not deleted: nobody was asked.
         }
         // May run inside a device's DELETE /api/sessions request: at most 10 seconds, stt:reconcile retries failures.
         $response = $this->http()->connectTimeout(5)->timeout(10)->delete('/v1/speech-to-text/transcripts/'.rawurlencode($id));
