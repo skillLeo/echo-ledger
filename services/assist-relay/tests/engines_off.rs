@@ -384,7 +384,7 @@ async fn an_engine_that_is_not_fully_set_up_has_no_place_in_the_row() {
 
 #[tokio::test]
 async fn only_the_server_opens_an_engine_and_one_that_is_silent_for_long_opens_none() {
-    use hearing::Says::{Answer, Fault};
+    use hearing::Says::{Answer, Fault, Nothing};
     let relay = relay();
     let open = || relay.ears.anybody();
     let server = Server::at(Method::GET, ENGINE_ROWS_PATH);
@@ -402,14 +402,18 @@ async fn only_the_server_opens_an_engine_and_one_that_is_silent_for_long_opens_n
     server.after(SECOND * 15).await;
     assert!(open());
 
-    // What is no answer changes nothing, until it has been so for as long as a ticket lasts.
+    // What is no answer changes nothing for a minute.
     server.says(Answer(json!({"engines": []})));
     server.after(SECOND * 15).await;
     server.says(Fault);
-    server.after(SECOND * 60 * 13).await;
+    server.after(SECOND * 19).await;
+    server.says(Nothing);
+    server.after(SECOND * 19).await;
     assert!(open());
-    server.after(SECOND * 60 * 2).await;
-    assert!(!open());
+    // Then it is over, also between two questions and while one waits for its answer.
+    server.after(SECOND * 9 / 2).await;
+    server.after(SECOND * 2).await;
+    assert!(!open(), "a switch may be off for a minute now");
     server.says(Answer(rows(&ROW)));
     server.after(SECOND * 15).await;
     assert!(open(), "it is back");
