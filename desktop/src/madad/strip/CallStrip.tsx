@@ -84,7 +84,7 @@ function Coming({ children }: { children: ReactNode }) {
 
 function CheckPlace({ lang, call: { state, agreed }, card, fact, choices: { digits }, actions, around }: Place) {
   const items = agreed?.items ?? [];
-  const tiles = (some: AgreedItem[]) => <DealTiles items={some} lang={lang} digits={digits} name={around.name ?? ""} />;
+  const tiles = (some: AgreedItem[]) => <DealTiles items={some} lang={lang} digits={digits} name={around.name || word("before.they", lang)} />;
   if (card) {
     const { proof } = card;
     const covered = card.check === 9 ? items.filter((item) => card.vars?.item_ids.includes(item.id)) : [];
@@ -185,7 +185,7 @@ export function CallStrip(props: CallStripProps) {
   const [text, setText] = useState("");
   const { card } = call;
   const places = placesFor(call.state?.level, props.choices);
-  const around = { name: call.state?.sides.them.name, readings: answersOf(fact, lang).map((answer) => answer.text) };
+  const around = { name: call.state?.sides.them.name || undefined, readings: answersOf(fact, lang).map((answer) => answer.text) };
   const all = { ...props, call, card, around, text, onText: setText };
   const told = [places.check && card ? [titleOf(card, lang, around.name), sentenceOf(card, lang, around)].filter(Boolean).join(lang === "ur" ? "۔ " : ". ") : "", places.say && call.say ? toldOf(call.say) : ""];
   return (
