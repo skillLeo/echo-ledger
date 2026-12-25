@@ -197,6 +197,16 @@ it('saves each row from Settings, starts them in the tab when turned on, and res
         ->and($user->fresh()->console_preferences['browser_notifications'] ?? null)->toBeNull();
 });
 
+it('hands the items over in the reader\'s language, outside the console\'s panel as a real check is', function (string $language, string $title) {
+    $user = browserNotifyPerson(['on' => true]);
+    $user->forceFill(['console_preferences' => [...$user->console_preferences, 'shell' => ['app_language' => $language]]])->save();
+    app(ActivityFeed::class)->post($user, 'transcript_ready', ActivityFeed::line('Transcript ready'), 'Call with Bilal', null, 'heroicon-o-document-text');
+    Filament::setCurrentPanel(null);
+    app()->setLocale('en');
+
+    $this->getJson(route('notices.browser'))->assertOk()->assertJsonPath('items.0.title', $title)->assertJsonPath('items.0.body', 'Call with Bilal');
+})->with(['Urdu' => ['ur', 'ٹرانسکرپٹ تیار ہے'], 'English' => ['en', 'Transcript ready']]);
+
 it('says whether the test notification showed', function () {
     browserNotifyPerson(['on' => true]);
     Livewire::test(EditProfile::class, ['subpage' => 'notifications'])->call('browserTestShown', true)->assertNotified(__('Test notification sent'));
