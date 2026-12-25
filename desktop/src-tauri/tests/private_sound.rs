@@ -557,13 +557,16 @@ mod measure {
     fn is_the_app(line: &str) -> bool {
         let program = line.trim_start_matches('"').split('"').next().unwrap_or_default().trim();
         let name = program.rsplit(['/', '\\']).next().unwrap_or_default();
-        name.eq_ignore_ascii_case("echoledger-desktop") || name.eq_ignore_ascii_case("echoledger-desktop.exe")
+        // EchoLedger, and a test build beside it.
+        ["echoledger-desktop", "echoledger-test"].iter().any(|own| name.strip_suffix(".exe").unwrap_or(name).eq_ignore_ascii_case(own))
     }
 
     #[test]
     fn the_app_is_known_in_the_system_s_list_of_programs() {
         assert!(is_the_app("/Applications/EchoLedger.app/Contents/MacOS/echoledger-desktop"));
         assert!(is_the_app(r#""echoledger-desktop.exe","4711","Console","1","90,000 K""#));
+        assert!(is_the_app("/Applications/EchoLedger Test.app/Contents/MacOS/echoledger-test"));
+        assert!(is_the_app(r#""echoledger-test.exe","4712","Console","1","90,000 K""#));
         assert!(!is_the_app("/tmp/target/debug/deps/private_sound-0a1b2c3d"));
         assert!(!is_the_app("/usr/bin/ssh") && !is_the_app(""));
     }
