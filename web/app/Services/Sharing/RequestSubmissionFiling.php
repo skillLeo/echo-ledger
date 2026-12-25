@@ -47,6 +47,10 @@ final class RequestSubmissionFiling
                 if ($upload->path === null || ($upload->kind !== 'recording' && $project === null)) {
                     continue;
                 }
+                // Deleted meanwhile: what is left is its delete's to erase.
+                if (! self::stillThere($submission)) {
+                    return;
+                }
                 try {
                     $upload->kind === 'recording' ? $this->record($submission, $link, $project, $upload, $voice) : $this->store($submission, $project, $upload);
                 } catch (ApiError) {
@@ -73,7 +77,10 @@ final class RequestSubmissionFiling
         $plain = RecordingFiles::tempPath('request');
         try {
             $this->files->decryptToFile($held, $plain, $upload->id);
-            $session = DB::transaction(function () use ($submission, $link, $project, $upload, $voice, $plain): CaptureSession {
+            $session = DB::transaction(function () use ($submission, $link, $project, $upload, $voice, $plain): ?CaptureSession {
+                if (! self::stillThere($submission, lock: true)) {
+                    return null;
+                }
                 $session = CaptureSession::acrossPeople()->create([
                     'workspace_id' => $link->workspace_id,
                     'user_id' => $link->user_id,
@@ -99,6 +106,9 @@ final class RequestSubmissionFiling
         } finally {
             @unlink($plain);
         }
+        if ($session === null) {
+            return;
+        }
         $this->files->erase($held);
         app(FinalTranscriptCoordinator::class)->maybeStart($session);
     }
@@ -109,16 +119,23 @@ final class RequestSubmissionFiling
         $plain = RecordingFiles::tempPath('request');
         try {
             $this->files->decryptToFile($held, $plain, $upload->id);
-            DB::transaction(function () use ($submission, $project, $upload, $plain): void {
+            $filed = DB::transaction(function () use ($submission, $project, $upload, $plain): bool {
+                if (! self::stillThere($submission, lock: true)) {
+                    return false;
+                }
                 // Its bytes are counted already, held with the submission (StorageMeter): moving them adds nothing.
                 $file = app(ClientWorkspace::class)->storeFile($project, $plain, $upload->name, (string) $upload->mime, $upload->size_bytes, $submission->user_id, $upload->size_bytes);
                 $file->update(['request_submission_id' => $submission->id]);
                 $upload->update(['client_file_id' => $file->id, 'path' => null]);
+
+                return true;
             });
         } finally {
             @unlink($plain);
         }
-        $this->files->erase($held);
+        if ($filed) {
+            $this->files->erase($held);
+        }
     }
 
     /** The message as a text file named from the sender, holding its plain-text copy. */
@@ -129,6 +146,9 @@ final class RequestSubmissionFiling
             file_put_contents($plain, (string) $submission->message_text);
             // The file and its mark together, so a run again never makes a second one.
             DB::transaction(function () use ($submission, $project, $plain): void {
+                if (! self::stillThere($submission, lock: true)) {
+                    return;
+                }
                 $file = app(ClientWorkspace::class)->storeFile($project, $plain, self::messageName($submission->sender_name), 'text/plain', (int) filesize($plain), $submission->user_id);
                 $file->update(['request_submission_id' => $submission->id]);
                 $submission->update(['message_file_id' => $file->id]);
@@ -138,6 +158,18 @@ final class RequestSubmissionFiling
         } finally {
             @unlink($plain);
         }
+    }
+
+    /**
+     * Whether [$submission] is still there. [$lock]: its row held until the part's transaction ends, so a delete waits
+     * for the part being filed and finds it, and a part filed after a delete never starts.
+     */
+    private static function stillThere(RequestSubmission $submission, bool $lock = false): bool
+    {
+        $query = RequestSubmission::acrossPeople()->whereKey($submission->id);
+
+        // A plain locked select: a lock inside EXISTS (…) is not one every database takes.
+        return ($lock ? $query->lockForUpdate() : $query)->value('id') !== null;
     }
 
     /** A safe file name from a stranger's words: no slashes, control or direction characters, at most 100 characters. */

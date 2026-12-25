@@ -2802,7 +2802,8 @@ addresses not made into links.
             "client_id": "01JB…" | null, "session_id": "01JH…" | null, "file_id": null, "removed_at": null}],
  "created_at": "…"}
 ```
-A part's `kind` is `message` | `voice_note` | `recording` | `screenshot` | `file`. `session_id` is the recording (voice
+A part's `kind` is `message` | `voice_note` | `recording` | `screenshot` | `file`; the message is the part with the
+id `message` (first, when there is one), the others carry their upload's id, in the order they were sent. `session_id` is the recording (voice
 notes and recordings), `file_id` the project file (the message, screenshots and documents while they are in a
 project), `client_id` where the part is now (`null`: the Inbox for a recording, the submission for the rest), and
 `removed_at` when it was taken out to Trash. `counts` leaves out removed parts. Only the link's maker sees and
