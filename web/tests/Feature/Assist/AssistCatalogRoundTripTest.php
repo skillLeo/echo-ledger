@@ -43,6 +43,29 @@ function relayScreenLists(): array
     return $lists;
 }
 
+/** The models' prices in relay.toml, US$ per million tokens, by model. */
+function relayPrices(): array
+{
+    $toml = (string) file_get_contents(dirname(__DIR__, 4).'/services/assist-relay/config/relay.toml');
+    preg_match_all('/^\[models\."([^"]+)"\]\n(.*?)(?=^\[|\z)/ms', $toml, $models, PREG_SET_ORDER);
+    $prices = [];
+    foreach ($models as [, $model, $body]) {
+        preg_match('/^price = \{ (.*) \}$/m', $body, $line);
+        preg_match_all('/(\w+) = ([0-9.]+)/', $line[1] ?? '', $pairs, PREG_SET_ORDER);
+        $prices[$model] = array_map(floatval(...), array_column($pairs, 2, 1));
+    }
+
+    return $prices;
+}
+
+it('has one price for a model in the server and in the relay, and Groq\'s own for the answer\'s backup model', function () {
+    $server = array_map(fn (array $model): array => $model['price'], (array) config('assist.models'));
+
+    expect($server)->toHaveCount(6)->and(relayPrices())->toEqual($server)
+        // console.groq.com/docs/model/openai/gpt-oss-120b, 25 December 2026.
+        ->and($server['openai/gpt-oss-120b'])->toBe(['input' => 0.33, 'cache_write' => 0.33, 'cache_read' => 0.17, 'output' => 0.71]);
+});
+
 it('serves the routes in the relay\'s shape: Go deeper streamed with its fallback settings, the answer on the fast model', function () {
     $routes = catalogCall($this)->assertOk()->json('routes');
 

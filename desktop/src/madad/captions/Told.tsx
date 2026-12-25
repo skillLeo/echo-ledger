@@ -16,8 +16,9 @@ const TOLD = 4;
 const isMoving = ({ record }: StoredLine) => record.state === "moving" || record.translation?.state === "moving";
 
 /** Calls `tell` for each line that is finished, and again for one that was corrected after that. Whoever opens the window
- *  late does not hear the whole call again: a line that was finished by then is only told when it is corrected. */
-export function followLines(store: LineStore, tell: (line: StoredLine, isCorrected: boolean) => void): () => void {
+ *  late does not hear the whole call again: a line that was finished by then is only told when it is corrected.
+ *  `forget`: another call began, and nothing of the one before it may be read any more. */
+export function followLines(store: LineStore, tell: (line: StoredLine, isCorrected: boolean) => void, forget: () => void): () => void {
   const newest = () => {
     const ids = store.lists.all.ids();
     return ids.length ? store.line(ids[ids.length - 1])!.record.start_ms : undefined;
@@ -48,8 +49,17 @@ export function followLines(store: LineStore, tell: (line: StoredLine, isCorrect
     waits.delete(id);
     tell(line, isCorrected);
   };
+  let call = store.callId();
   store.lists.all.ids().forEach(look);
   return store.subscribeLines((ids) => {
+    if (store.callId() !== call) {
+      // Its lines count from 0 again, and may have the same ids.
+      call = store.callId();
+      opened = undefined;
+      known.clear();
+      waits.clear();
+      forget();
+    }
     opened ??= newest();
     ids.forEach(look);
   });
@@ -75,6 +85,6 @@ export function Told({ view }: { view: BoxView }) {
     } else Object.assign(p, { lang: code, dir, textContent: text });
     log.current?.append(p);
     while (log.current && log.current.children.length > TOLD) log.current.firstElementChild!.remove();
-  }), [store]);
+  }, () => log.current?.replaceChildren()), [store]);
   return <div ref={log} className="mdb-told" role="log" />;
 }

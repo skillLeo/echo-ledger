@@ -29,7 +29,7 @@ use crate::audio::play::clip::MAX_MS;
 use crate::audio::play::{self, Clip, End, Why};
 use crate::audio::types::TARGET_RATE;
 use crate::error::AppError;
-use crate::madad::apart::Apart;
+use crate::madad::apart::{Apart, Broke};
 use crate::{AppState, playback_cache};
 
 /// The recorder hands its file about a quarter of a second at a time, so words that were just said come this soon.
@@ -48,6 +48,8 @@ const BARS: usize = 48;
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Proof {
     ThisCall {
+        /// The name of its record: a window may still show a call that is over while the next one is recorded.
+        call: String,
         said_by: Side,
         start_ms: u64,
         end_ms: u64,
@@ -77,7 +79,11 @@ pub struct Place {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Sound {
     /// In the files of the call this computer records, or recorded last.
-    Now { side: Side, place: Place },
+    Now {
+        call: String,
+        side: Side,
+        place: Place,
+    },
     /// In an earlier recording, at the server.
     Old { recording: String, place: Place },
 }
@@ -88,10 +94,12 @@ impl Proof {
         let place = |start_ms, end_ms| (start_ms < end_ms).then_some(Place { start_ms, end_ms });
         match self {
             Self::ThisCall {
+                call,
                 said_by,
                 start_ms,
                 end_ms,
             } => Some(Sound::Now {
+                call: call.clone(),
                 side: *said_by,
                 place: place(*start_ms, *end_ms)?,
             }),
@@ -323,6 +331,30 @@ impl Shelf {
     }
 }
 
+/// Which recording the newest call lies in. A call before it has no sound here any more: its words must never be looked for
+/// in the files of the next one.
+#[derive(Default)]
+pub struct Newest(Option<(String, String)>);
+
+impl Newest {
+    const fn new() -> Self {
+        Self(None)
+    }
+
+    pub fn is(&mut self, call: &str, recording: Option<String>) {
+        self.0 = recording.map(|recording| (call.to_owned(), recording));
+    }
+
+    pub fn recording(&self, call: &str) -> Option<&str> {
+        let (newest, recording) = self.0.as_ref()?;
+        (newest == call).then_some(recording)
+    }
+
+    pub fn forget(&mut self) {
+        self.0 = None;
+    }
+}
+
 /// One proof plays at a time, and the last press counts: what was stopped while it was still fetched never starts, and the
 /// end of one never stops the next.
 #[derive(Default)]
@@ -394,17 +426,24 @@ impl From<Why> for Cannot {
 
 static TURNS: Turns = Turns::new();
 static SHELF: Mutex<Shelf> = Mutex::new(Shelf::new());
-/// The call this computer recorded last: its files stay for a while after its end.
-static LAST: Mutex<Option<String>> = Mutex::new(None);
+/// The call this computer records, or recorded last: its files stay for a while after its end.
+static NEWEST: Mutex<Newest> = Mutex::new(Newest::new());
 /// One recording is fetched at a time, so the second proof of the same one finds it here.
 static FETCH: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
-/// The app says which call it records, or that it records none any more.
-pub fn recorded(recording: Option<&str>) {
-    match recording {
-        Some(recording) => *lock(&LAST) = Some(recording.to_owned()),
-        None => lock(&SHELF).clear(),
-    }
+/// The record of a call opens under this name, for the recording that runs now. A record that begins again after a fault
+/// has a new name and the same recording.
+pub fn named(app: &AppHandle, call: &str) {
+    let runs = app.state::<AppState>().capture.info();
+    let call_runs = runs.filter(|info| info.mode == RecordingMode::Call);
+    lock(&NEWEST).is(call, call_runs.map(|info| info.client_ref));
+}
+
+/// A sign-in ends: nothing of it is heard any more.
+pub fn forget() {
+    TURNS.next(play::stop);
+    lock(&NEWEST).forget();
+    lock(&SHELF).clear();
 }
 
 /// Whether a proof can be heard now.
@@ -487,8 +526,9 @@ async fn clip_of(app: &AppHandle, proof: &Proof) -> Result<(Sound, Clip), Cannot
     let sound = proof.sound().ok_or(Cannot::NoSound)?;
     away(play::could_play).await?.map_err(Cannot::from)?;
     let clip = match &sound {
-        Sound::Now { side, place } => {
-            let (dir, side, place) = (now_dir(app).ok_or(Cannot::NoSound)?, *side, *place);
+        Sound::Now { call, side, place } => {
+            let dir = folder(app, call).ok_or(Cannot::NoSound)?;
+            let (side, place) = (*side, *place);
             away(move || of_now(&dir, side, place, PATIENCE))
                 .await?
                 .map_err(|_| Cannot::NoSound)?
@@ -505,16 +545,12 @@ async fn away<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> R
         .map_err(|_| Cannot::NoSound)
 }
 
-/// The folder of the call that is recorded, or of the last one.
-fn now_dir(app: &AppHandle) -> Option<PathBuf> {
-    let state = app.state::<AppState>();
-    let runs = state
-        .capture
-        .info()
-        .filter(|info| info.mode == RecordingMode::Call)
-        .map(|info| info.client_ref);
-    let recording = runs.or_else(|| lock(&LAST).clone())?;
-    Some(state.data_dir.join("recordings").join(recording))
+/// The folder of this call's recording. Its name is the recording's own, never a page's.
+fn folder(app: &AppHandle, call: &str) -> Option<PathBuf> {
+    let root = app.state::<AppState>().data_dir.join("recordings");
+    lock(&NEWEST)
+        .recording(call)
+        .map(|recording| root.join(recording))
 }
 
 /// A piece of an earlier recording: from the shelf, from a file fetched a moment ago, or from the server.
@@ -545,9 +581,11 @@ async fn earlier(app: &AppHandle, recording: &str, place: Place) -> Result<Clip,
     let reads = file.clone();
     // A file from outside: whatever stands in it, the app and a running recording go on.
     let clip = away(move || {
-        let (mut reader, ()) = Apart::start("el-hear", || ((), ())).map_err(|e| e.to_string())?;
-        let read = reader.with(move |()| of_old(&reads, place));
-        read.unwrap_or_else(|broke| Err(format!("broke at {}", broke.0)))
+        let broke = |broke: Broke| format!("broke at {}", broke.0);
+        let (mut reader, ()) = Apart::start("el-hear", || ((), ())).map_err(broke)?;
+        reader
+            .with(move |()| of_old(&reads, place))
+            .map_err(broke)?
     })
     .await?;
     tauri::async_runtime::spawn(tidy(file));

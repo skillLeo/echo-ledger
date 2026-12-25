@@ -3,9 +3,11 @@
 import { Component, memo, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { CallTime } from "../frame/clock";
 import type { FrameViewProps, Moment } from "../frame/FrameView";
-import type { CallState, Fact } from "../store/events";
+import type { CallState, Fact, Level } from "../store/events";
 import { LineStoreProvider, useCall, useLine, useLineStore, useTalking } from "../store/hooks";
 import type { CallView, LineStore } from "../store/lineStore";
+import type { StripActions } from "../strip/actions";
+import { levelOf, sender, stripActions, type Send } from "../strip/live";
 import { follow, type Follower } from "../web/follow";
 import { Lines, type LinesProps } from "../web/Lines";
 import { word } from "../words";
@@ -24,6 +26,12 @@ export interface LiveView extends Pick<FrameViewProps, "talking" | "app" | "capt
   /** The fact the open card is about. */
   fact?: Fact;
   lineStart: (id: string) => number | undefined;
+  /** What the strip's buttons do now. */
+  actions: StripActions;
+  /** Null while nothing takes another level. */
+  onLevel: ((level: Level) => void) | null;
+  /** Every other command of the user. Null while there is no call. */
+  send: Send | null;
 }
 
 const MOMENTS: Record<CallState["state"], Moment> = { before: "before", live: "live", paused: "paused", after: "after", ended: "after" };
@@ -55,8 +63,11 @@ function Live({ time, children }: { time: CallTime; children: (live: LiveView) =
   const me = useTalking("me");
   const late = useCatchingUp(store, call);
   const moment = state ? MOMENTS[state.state] : "before";
+  const id = store.callId();
+  const send = useMemo(() => (id === undefined ? null : sender(id)), [id]);
+  const strip = useMemo(() => ({ actions: stripActions(state, send), onLevel: levelOf(state, send) }), [state, send]);
   return children({
-    moment, time, call, fact,
+    moment, time, call, fact, send, ...strip,
     them: state?.sides.them.name ?? "",
     app: state?.app,
     captionLang: state?.sides.me.lang,
