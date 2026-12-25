@@ -9,6 +9,7 @@ import type { IconType } from "../components/Button";
 import { Menu, type MenuItem } from "../components/Menu";
 import { useTip } from "../components/Tip";
 import { DROP_ATTRIBUTE } from "../../lib/dragMove";
+import { placeText } from "../../lib/placeNames";
 import { PROJECT_SORTS, projectOrder, useProjectSort } from "./projectSort";
 import { FAILED_WORDS, railBadgeLabel } from "../../lib/badge";
 import { isolate, isRtl, t } from "../../i18n";
@@ -50,7 +51,7 @@ export const entryName = (entry: RailEntry): string => (entry === "help" ? t("He
 export function placeName(place: Place): string {
   switch (place) {
     case "library": return t("Library");
-    case "projects": return t("Projects");
+    case "projects": return placeText("name");
     case "live": return newNames() ? t("Tools") : t("Live");
     case "coach": return t("Coach");
     case "ask": return t("Ask");
@@ -440,7 +441,7 @@ export function ProjectsPanel({ projects, current, onAll, allCurrent, onOpen, on
             <div className="el-nav-section__head">
               <h3 className="el-nav-section__heading" id={`${head}-all`}>
                 <button type="button" className="el-nav-section__link el-caption" aria-current={allCurrent ? "page" : undefined} aria-label={t("All projects")} title={t("All projects")}
-                  onClick={onAll}>{t("Projects")}</button>
+                  onClick={onAll}>{placeText("name")}</button>
               </h3>
               <Menu label={t("Sort projects")} align="start"
                 items={PROJECT_SORTS.map((s) => ({ label: t(s.label), radio: true, checked: s.value === sort, onPick: () => setSort(s.value) }))}
@@ -453,7 +454,7 @@ export function ProjectsPanel({ projects, current, onAll, allCurrent, onOpen, on
               </Loading>
             ) : error && projects.length === 0 ? (
               <p className="el-caption el-secondary el-panel__none" role="status">{t("Couldn't load the projects.")}</p>
-            ) : rest.length > 0 && tree(withFolders(rest, unpinned), current, onOpen, { label: t("Projects"), order })}
+            ) : rest.length > 0 && tree(withFolders(rest, unpinned), current, onOpen, { label: placeText("name"), order })}
           </section>
           {archived.length > 0 && (
             <section className="el-nav-section" aria-labelledby={`${head}-archived`}>

@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { t } from "../../i18n";
 import { api, type Settings, type ShortcutAction } from "../../lib/ipc";
 import { prettyShortcut } from "../../lib/format";
+import { placeText } from "../../lib/placeNames";
 import { paletteKeys } from "../../lib/shell";
 import { PLAYER_KEYS } from "../../lib/player";
 import { Sheet } from "./ProjectDialogs";
@@ -41,7 +42,7 @@ export function navKeys(platform: string): readonly [string, string][] {
   const mod = platform === "macos" ? "⌘" : "Ctrl+";
   const alt = platform === "macos" ? "⌥" : "Alt+";
   return [
-    [`${mod}1 … ${mod}6`, "Library, Projects, Live, Ask, Activity, Settings"],
+    [`${mod}1 … ${mod}6`, placeText("keys")],
     [`${alt}1 … ${alt}9`, "The panel's views: the Library's, then My views"],
     [`${mod}\\`, "Hide or show the panel"],
     [`${mod}[ / ${mod}]`, "Back or forward through the Library's views and filters"],
