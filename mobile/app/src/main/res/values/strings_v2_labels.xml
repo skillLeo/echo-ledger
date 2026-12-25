@@ -24,4 +24,6 @@
         <item quantity="one">%1$d label added</item>
         <item quantity="other">%1$d labels added</item>
     </plurals>
+    <string name="v2_lb_search">Find or create a label</string>
+    <string name="v2_lb_create_named">Create label “%1$s”</string>
 </resources>

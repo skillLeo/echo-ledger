@@ -177,6 +177,8 @@ data class EchoRowMarks(
     val pinned: Boolean = false,
     val important: Boolean = false,
     val labels: List<Pair<String, Color>> = emptyList(),
+    /** labels_v2: a label's icon by its name as on the row, drawn in its colour in place of its dot. */
+    val labelIcons: Map<String, ImageVector> = emptyMap(),
     val unreadWord: String? = null,
     val pinnedWord: String? = null,
     val importantWord: String? = null
@@ -212,6 +214,8 @@ data class EchoRowMarks(
     }
 }
 
+internal const val ROW_LABEL_ICON_TAG = "row-label-icon"
+
 @Composable
 private fun EchoRowMarksSlot(marks: EchoRowMarks) {
     val c = EchoV2.colors
@@ -221,8 +225,13 @@ private fun EchoRowMarksSlot(marks: EchoRowMarks) {
         if (marks.unread) Box(Modifier.size(EchoTokens.Component.statusDotSize).background(c.accent, CircleShape))
         if (marks.pinned) Icon(EchoIcons.Pin, null, Modifier.size(EchoTokens.Icon.sm), tint = c.textSecondary)
         if (marks.important) Icon(EchoIcons.Important, null, Modifier.size(EchoTokens.Icon.sm), tint = c.warning)
-        marks.shownLabels.forEach { (_, colour) ->
-            Box(Modifier.size(EchoTokens.Component.statusDotSize).background(colour, CircleShape))
+        marks.shownLabels.forEach { (name, colour) ->
+            val icon = marks.labelIcons[name]
+            if (icon != null) {
+                Icon(icon, null, Modifier.size(EchoTokens.Icon.sm).testTag(ROW_LABEL_ICON_TAG), tint = colour)
+            } else {
+                Box(Modifier.size(EchoTokens.Component.statusDotSize).background(colour, CircleShape))
+            }
         }
         // More than three labels: "+2" after the dots (every name is in the row's state description).
         val more = marks.labels.size - marks.shownLabels.size
