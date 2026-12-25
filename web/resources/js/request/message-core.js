@@ -137,3 +137,33 @@ export function shownName(name) {
 export function fill(text, values, rtl = false) {
     return Object.entries(values).reduce((out, [k, v]) => out.replaceAll(':' + k, rtl ? `\u2068${v}\u2069` : String(v)), String(text));
 }
+
+/**
+ * The page's own words for a send that stopped, never the server's: those are English, and an address the server does
+ * not know answers with the framework's text. [error] is a SendError ({ status, code, json }); [words] the page's words
+ * ({ steps, files }); [config] its settings. A known refusal has its words; else the status decides.
+ */
+export function stoppedWords(error, words, config, rtl = false) {
+    const w = words.steps;
+    const json = error.json ?? {};
+    const known = {
+        offline: w.offline,
+        storage_full: w.storageFull,
+        rate_limited: w.rateLimited,
+        message_too_long: fill(w.tooLong, { limit: Number(json.limit ?? config.messageMaxChars ?? 20000).toLocaleString('en-US') }, rtl),
+        voice_note_too_long: fill(w.voiceTooLong, { minutes: json.limit_minutes ?? Math.round((config.voiceMaxSeconds ?? 1800) / 60) }, rtl),
+        turnstile_failed: w.humanCheck,
+        voice_unreadable: w.voiceUnreadable,
+        send_token_invalid: w.reopen,
+        not_found: w.gone,
+        empty_submission: w.nothing,
+        too_many_files: fill(words.files.tooMany, { count: config.maxFiles }, rtl),
+        unsupported_type: words.files.notTaken,
+    };
+    if (Object.prototype.hasOwnProperty.call(known, error.code ?? '')) return known[error.code];
+    if (error.status === 0) return w.offline;
+    if (error.status === 404 || error.status === 410) return w.gone;
+    if (error.status === 409) return w.alreadySent;
+    if (error.status === 429) return w.rateLimited;
+    return error.status >= 500 ? w.serverTrouble : w.failed;
+}

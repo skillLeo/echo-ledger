@@ -100,3 +100,35 @@ it('loads Turnstile\'s script and frame on the message page only while Turnstile
     app(SettingsRepository::class)->set('signup.turnstile', false);
     expect((string) servedOpen($this)->headers->get('Content-Security-Policy'))->not->toContain('challenges.cloudflare.com');
 });
+
+/** The page for a browser asking for [$language], as its html tag, its words for the scripts and its text. */
+function servedIn(object $test, string $language, ?string $path = null, int $status = 200): array
+{
+    app('auth')->forgetGuards();
+    $page = $test->withHeaders(['Authorization' => '', 'Accept-Language' => $language])->get($path ?? $test->path)->assertStatus($status);
+    $html = (string) $page->getContent();
+    app()->setLocale('en');
+    preg_match('/<html lang="([^"]+)" dir="([^"]+)"/', $html, $tag);
+    $words = preg_match('/data-words=\'([^\']*)\'/', $html, $m) === 1 ? json_decode(html_entity_decode($m[1], ENT_QUOTES), true, flags: JSON_THROW_ON_ERROR) : null;
+
+    return [$tag[1] ?? null, $tag[2] ?? null, $words, html_entity_decode(strip_tags($html))];
+}
+
+it('reads the message page in the visitor\'s language, the files page and English browsers as before', function () {
+    servedMessagesOn($this);
+    [$lang, $dir, $words] = servedIn($this, 'ur-PK,ur;q=0.9');
+    expect([$lang, $dir])->toBe(['ur', 'rtl'])->and($words['steps']['alreadySent'])->toBe('یہ پیغام پہلے ہی بھیجا جا چکا ہے۔')
+        ->and($words['steps']['gone'])->toBe('یہ لنک اب دستیاب نہیں۔');
+    [$lang, $dir, $words] = servedIn($this, 'en-GB,en;q=0.9');
+    expect([$lang, $dir])->toBe(['en', 'ltr'])->and($words['steps']['alreadySent'])->toBe('This message was already sent.');
+
+    // The files page (the flag off) has English words only, so it stays English and left to right.
+    app(InterfaceFlags::class)->set(InterfaceFlags::REQUEST_MESSAGES, false, 0, [], []);
+    expect(array_slice(servedIn($this, 'ur'), 0, 2))->toBe(['en', 'ltr']);
+});
+
+it('says a link is gone in the visitor\'s language', function () {
+    [$lang, $dir, , $text] = servedIn($this, 'ur', '/r/'.str_repeat('x', 40), 404);
+    expect([$lang, $dir])->toBe(['ur', 'rtl'])->and($text)->toContain('یہ لنک اب دستیاب نہیں')->not->toContain('no longer available');
+    expect(servedIn($this, 'en', '/r/'.str_repeat('x', 40), 404)[3])->toContain('This link is no longer available');
+});

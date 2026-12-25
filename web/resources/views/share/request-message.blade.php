@@ -69,6 +69,7 @@
             'voiceUnreadable' => __('A voice note could not be read. Delete it and record it again.'),
             'reopen' => __('Open the page again to send.'),
             'gone' => __('This link is no longer available.'),
+            'alreadySent' => __('This message was already sent.'),
             'failed' => __('This could not be sent. Try again.'),
         ],
         'voice' => [
