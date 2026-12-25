@@ -191,10 +191,9 @@ export function FrameView(props: FrameViewProps) {
       )}
       <div className="mdf-page">
         <div className="mdf-main">
-          <main className="mdf-middle">
+          <Middle before={moment === "before"} notice={props.catchingUp && <p className="mdf-notice" role="status">{w("window.crashed")}</p>}>
             {typeof children === "function" ? children(size) : children}
-            {props.catchingUp && <p className="mdf-notice" role="status">{w("window.crashed")}</p>}
-          </main>
+          </Middle>
           {(stripOpen || !size.side) && !waits && (
             <section className="mdf-strip" aria-label={assistant}>
               {!size.side && (
@@ -221,6 +220,27 @@ export function FrameView(props: FrameViewProps) {
       <span className="mdf-edge" aria-hidden="true" />
     </div>
   );
+}
+
+/** The page before a call goes with the first moment of it, maybe while somebody still writes in it. The keyboard then stands at the lines
+ *  of the other side, where the call can be read, and not nowhere. */
+function Middle({ before, notice, children }: { before: boolean; notice: ReactNode; children: ReactNode }) {
+  const box = useRef<HTMLElement>(null);
+  const left = useRef(false);
+  // When the whole window goes, its box has gone before this page.
+  const onLeft = useCallback(() => { left.current = box.current?.contains(document.activeElement) ?? false; }, []);
+  useLayoutEffect(() => {
+    if (!left.current) return;
+    left.current = false;
+    const lines = [...box.current!.querySelectorAll<HTMLElement>('[role="region"][tabindex="0"]')];
+    (lines[lines.length - 1] ?? box.current!).focus({ preventScroll: true });
+  }, [before]);
+  return <main ref={box} className="mdf-middle" tabIndex={-1}><Leaves key={String(before)} onLeft={onLeft}>{children}</Leaves>{notice}</main>;
+}
+
+function Leaves({ onLeft, children }: { onLeft: () => void; children: ReactNode }) {
+  useLayoutEffect(() => onLeft, [onLeft]);
+  return children;
 }
 
 /** The button that a proof was opened from, and the keyboard's way back to it when the proof closes. When the button has left with its

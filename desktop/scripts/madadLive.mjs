@@ -1,7 +1,7 @@
 // Pictures and measures of the call window with a call in it: the REAL page (src/main.tsx, views/call/CallApp) in the Mac
 // engine (WebKit) and the Windows engine (Chromium, as WebView2), with a core that plays a saved call. The frame alone has
 // its own pictures (madadFrameShots.mjs); this proves the joining: scripts/screens/madadLive.html.
-//   node scripts/madadLive.mjs <outdir> [--only=pictures,strip,side,ends,late,killed,broken,fast,long,quiet,next] [--engines=chromium,webkit]
+//   node scripts/madadLive.mjs <outdir> [--only=pictures,strip,side,keys,ends,late,killed,broken,fast,long,quiet,next] [--engines=chromium,webkit]
 //     --built=<dir>: keeps the built page there, and takes it from there the next time
 //     --looks=before,proof: only these of "side", or --looks=check8 of "strip" · --sizes=1280x640: only these of "strip"
 //     --minutes=11: how long "long" watches the memory (a call of three hours, played faster; not in a run without --only)
@@ -22,7 +22,7 @@ const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = process.argv[2];
 if (!out || out.startsWith("--")) throw new Error("give an output folder");
 const arg = (name, dflt) => (process.argv.find((a) => a.startsWith(`--${name}=`))?.split("=")[1] ?? dflt).split(",").filter(Boolean);
-const only = arg("only", "pictures,strip,side,ends,late,killed,broken,fast,quiet,next");
+const only = arg("only", "pictures,strip,side,keys,ends,late,killed,broken,fast,quiet,next");
 const looks = arg("looks", "");
 const sizes = arg("sizes", "");
 const minutes = Number(arg("minutes", "11")[0]);
@@ -275,6 +275,82 @@ async function side(browser, engine) {
   }
 }
 
+/** The real window with the keyboard alone: no mouse, and no press by a script. The whole call in the frame walks madad-every-screen/wholeCall.mjs;
+ *  here is what only the joined window does. Chromium only: in the Mac's engine the system decides whether Tab stops at buttons. */
+async function keys(browser, engine) {
+  if (engine !== "chromium") return;
+  const { words } = JSON.parse(await readFile(join(desktop, "../tokens/words/call.json"), "utf8"));
+  const standing = (page) => page.evaluate(() => {
+    const el = document.activeElement;
+    if (!el || el === document.body) return { place: "nowhere", name: "" };
+    return { place: ["mdp-goal", "mdf-proof", "mdx-ask", "mdf-strip", "mdb-box"].find((name) => el.closest(`.${name}`)) ?? el.className, name: (el.getAttribute("aria-label") || el.textContent.trim()).slice(0, 80) };
+  });
+  const reach = async (page, css) => {
+    for (let n = 0; n < 160; n++) {
+      await page.keyboard.press("Tab");
+      if (await page.evaluate((css) => document.activeElement?.matches(css), css)) return;
+    }
+    throw new Error(`the keyboard never reaches ${css}`);
+  };
+  const stands = async (page, place, after) => { const here = await standing(page); if (here.place !== place) throw new Error(`${after} the keyboard is at ${here.place} "${here.name}", not at ${place}`); return here; };
+  const sidePanel = (lang) => `button[aria-label="${words["adjust.sidePanel"][lang]}"]`;
+  const steps = [
+    ["the call begins while the goal is written", 2_500, async (page, { messages, at }) => {
+      await reach(page, ".mdp-goal input");
+      await page.keyboard.type("A signed offer today");
+      const live = JSON.parse(messages.find((one) => one.at > at && JSON.parse(one.text).type === "call.state").text);
+      await page.evaluate((data) => window.madadLive.give("call.state", data), live.data);
+      await page.waitForSelector(".mdb-box");
+      await stands(page, "mdb-box", "when the call has begun");
+      if ((await page.evaluate(() => window.madadLive.goal())) !== "A signed offer today") throw new Error("what was written did not reach the core");
+    }],
+    ["a proof opens, and Esc goes back to its button", 259_000, async (page, { low }) => {
+      if (low) { await reach(page, ".mds-row > button"); await page.keyboard.press("Enter"); }
+      await reach(page, `${low ? ".mds-over" : ".mdf-strip-cards"} .mdc-proof button`);
+      const button = await standing(page);
+      await page.keyboard.press("Enter");
+      await page.waitForSelector(".mdf-proof");
+      await stands(page, "mdf-proof", "with the proof open");
+      await page.keyboard.press("Escape");
+      await page.waitForSelector(".mdf-proof", { state: "detached" });
+      const back = await stands(page, "mdf-strip", "after Esc");
+      if (!low && back.name !== button.name) throw new Error(`after Esc the keyboard is at "${back.name}", not at "${button.name}"`);
+    }],
+    ["a question in the tab Ask is sent with Enter", 441_800, async (page, { low, lang }) => {
+      if (low) { await reach(page, sidePanel(lang)); await page.keyboard.press("Enter"); }
+      await reach(page, ".mdf-tab:nth-child(3)");
+      await page.keyboard.press("Enter");
+      await reach(page, ".mdx-ask input");
+      await page.keyboard.type("Is VAT in the price?");
+      await page.keyboard.press("Enter");
+      await page.waitForFunction(() => window.madadLive.told.length > 0);
+      const told = await page.evaluate(() => window.madadLive.told.at(-1));
+      if (told.command !== "say.ask" || !JSON.stringify(told).includes("Is VAT in the price?")) throw new Error(`Enter sends ${JSON.stringify(told)}`);
+      await stands(page, "mdx-ask", "after the question");
+    }],
+  ];
+  for (const [name, lang] of [["en", "en"], ["ur", "ur"]]) {
+    const messages = await story(name);
+    for (const [width, height] of [[1440, 900], [512, 350]]) for (const [what, ms, act] of steps) {
+      const at = messages[0].at + ms;
+      const core = await pretendCore(messages.filter((one) => one.at <= at), { at: ms });
+      const view = await open(browser, core.address, { width, height, lang, platform: "windows" });
+      const step = `keyboard ${name} ${width}x${height}: ${what}`;
+      try {
+        await view.page.waitForSelector(ms < 4_000 ? ".mdp-goal" : ".mdw-line", { timeout: 15000 });
+        await act(view.page, { messages, at, lang, low: height < 480 });
+        found(engine, step, view.errors.length === 0, view.errors.join(" | "));
+      } catch (e) {
+        await view.page.screenshot({ path: join(out, `keys-${name}-${width}-${ms}.png`) }).catch(() => undefined);
+        found(engine, step, false, [...view.errors, e.message.split("\n")[0]].join(" | "));
+      } finally {
+        await view.page.close();
+        await core.end();
+      }
+    }
+  }
+}
+
 /** What the page knows differently. A window that opens late is told the time of day of that moment (state.mjs, `waited`):
  *  its clock may stand later than the last message about the call, never earlier. */
 const differs = (mine, want) => Object.keys(want).filter((key) => {
@@ -479,7 +555,7 @@ async function next(browser, engine) {
   }
 }
 
-const parts = { pictures, strip, side, ends, late, killed, broken, fast, long, quiet, next };
+const parts = { pictures, strip, side, keys, ends, late, killed, broken, fast, long, quiet, next };
 try {
   await Promise.all(arg("engines", "chromium,webkit").map(async (engine) => {
     const browser = await (engine === "webkit" ? webkit : chromium).launch();
