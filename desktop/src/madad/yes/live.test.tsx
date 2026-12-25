@@ -75,6 +75,9 @@ describe("the step in the real window", () => {
 
   it("after a no in the call never says that nothing was heard", async () => {
     await draw(RUNS);
+    await emitEvent("call:yes", { ...ASKS, step: { ...ASKS.step!, refused: true, stopped: true, starting: true } });
+    expect(screen.getByRole("heading").textContent).toBe("This call is not recorded");
+    expect(screen.queryByRole("button"), "nothing can be asked before the recording is gone").toBeNull();
     await emitEvent("call:yes", { ...ASKS, step: { ...ASKS.step!, refused: true, stopped: true } });
     expect(screen.getByRole("status").textContent).toContain("What was recorded of this call is deleted.");
     expect(document.body.textContent).not.toContain("Nothing was heard");

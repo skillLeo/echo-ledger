@@ -1232,6 +1232,10 @@ fn decide_finished(app: &AppHandle, finished: FinishedRecording, session: Option
         crate::screens::forget(app, &client_ref);
         let sessions: Vec<String> = session.into_iter().chain(late).collect();
         delete_sessions(&state, started.as_ref(), &sessions)?;
+        // The call is over too, so no step in its window says that a no was heard.
+        if said_no && let Some(text) = crate::said_yes::gate::deleted_notice(&client_ref) {
+            crate::refusal::say(app, text, crate::refusal::Asked::Other);
+        }
         // Deleted on purpose: nothing to say about what it held.
         if pill != Some(CallChoice::Delete) && !said_no {
             // Where Stop was pressed: the pill, still on screen as it closes, says it in plain words (a pill the person
