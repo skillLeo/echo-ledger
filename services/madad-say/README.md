@@ -110,7 +110,8 @@ Arabic ones. A change of a word is a change of the table, never of the code.
 - **Nothing that our user did not decide:** no yes, no promise, no discount. "Okay" is a yes while a card is open.
 - **What they want now is only told, never used.** After "You said 4,000" nobody writes it down, keeps it, sends an offer for it or
   goes on with it ("so the price is 4,000"). A question behind a claim does not make the claim free: "You confirmed Wednesday. Shall I
-  write it down?" claims a yes, and "Friday is off here. Sunday too. Which day is good for you?" calls the better day off.
+  write it down?" claims a yes, and "Friday is off here. Sunday too. Which day is good for you?" calls the better day off. Words such as "agreed", "earlier" or
+  "what" beside the verb free nothing: only a question for the value ("Which one shall I write down?") and "keep to our agreement" do.
 - **Nobody opens the price again and nobody doubts the deal:** "What price is good for you?", "Maybe we agreed 5,000" and "I need
   this job" are refused, and so is what nobody here knows ("Other customers pay the same").
 - **A day that is not certain yet is never said as certain:** "I think Eid may be on that day."

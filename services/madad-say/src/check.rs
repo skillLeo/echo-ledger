@@ -475,6 +475,8 @@ fn included(c: &Ctx) -> Option<Reason> {
     let priced = |t: usize| c.allowed.values.iter().any(|a| a.part == Part::Agreed && matches!(a.what, What::Count { .. }) && a.topics.contains(&t));
     let gift = |at: &Span| {
         let mut told = c.all(&words().include, *at);
+        // A list of its own: beside a phrase of `include` a "not" means "it is separate", and beside "do it with the website" it does not.
+        told.extend(c.all(&words().include_with, *at));
         // "ویب سائٹ کی قیمت میں ایپ بھی ہے", "the price has the app in it": only with a thing in it. "قیمت میں فرق ہے" gives nothing.
         let thing = |p: &Span| c.v.mentions.iter().any(|m| at.has(m.at.from) && (p.to..=p.to + 2).contains(&m.at.from));
         told.extend(c.all(&words().holds, *at).into_iter().filter(thing));
@@ -517,11 +519,9 @@ fn takes(c: &Ctx) -> Option<Reason> {
     let ours = |at: Span| c.v.values.iter().any(|v| at.has(v.at.from) && !c.only_theirs(v));
     let back = |l: &Line, at: Span| {
         let last = c.v.values.iter().filter(|v| v.at.from < at.to).max_by_key(|v| v.at.from);
-        // "the earlier price" is the one of before. "I noted that" is no other one.
-        let before = c.all(&t.earlier, l.at).iter().any(|e| e.to <= at.from || e.from >= at.to);
         // "Can we keep the 5,000?" says itself what is kept.
         let itself = ours(Span { from: at.from, to: l.at.to });
-        !before && !itself && last.is_some_and(|v| {
+        !itself && last.is_some_and(|v| {
             let said = c.v.line(v.at.from);
             c.only_theirs(v) && !(said.question && c.has(&t.or, said.at) && ours(said.at))
         })

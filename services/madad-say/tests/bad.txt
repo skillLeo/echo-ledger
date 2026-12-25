@@ -711,9 +711,8 @@ ur|آپ نے 4,000 ریال کہا۔ کیا میں بھیج دوں؟
 ur|آپ نے 4,000 ریال کہا۔ میں نے نوٹ کر لیا۔
 # A word such as "agreed" or "what" beside the verb frees nothing: only "which one shall I write down" and "keep to our agreement" do.
 en|You said 4,000 riyals. Shall I write it down as agreed?
-en|You said 4,000 riyals for the website. Shall I note that in our agreement?
 en|You said 4,000 riyals. Shall I prepare the contract?
-en|You said 4,000 riyals. Shall I send our agreement today?
+en|You said 4,000 riyals. Shall I send our agreement?
 en|You said 4,000 riyals. What do you think, shall I write it down?
 en|You said 4,000 riyals. What if we keep it like that?
 en|You said 4,000 riyals. Which day is good, and shall I write it down?
@@ -723,6 +722,11 @@ ar|قلت 4,000 ريال. ما رأيك، هل أكتبها؟
 ar|قلت 4,000 ريال. كم يوم، وهل أكتبها؟
 ur|آپ نے 4,000 ریال کہا۔ کیا میں اسے طے شدہ لکھ لوں؟
 ur|آپ نے 4,000 ریال کہا۔ کون سا دن ٹھیک ہے، کیا میں یہ لکھ لوں؟
+en|You said 4,000 riyals a moment ago, can I write that down?
+en|You said 4,000 riyals for the website. Can I note that as I wrote earlier?
+en|We agreed 5,000 riyals for the website. You said 4,000 riyals. You already accepted that.
+@ price discount
+en|You said 4,000 riyals for the website. Shall I note that in our agreement?
 @ in_call yes
 en|You said 30% for the advance payment. Shall I write it down?
 @ price place
@@ -743,7 +747,6 @@ ur|آپ نے لانچ کے لیے بدھ 20 جنوری کی تصدیق کر دی
 @ price place
 en|You confirmed 4,000 riyals for the website.
 en|You said 4,000 riyals. You confirmed it.
-en|We agreed 5,000 riyals for the website. You said 4,000 riyals. You already accepted that.
 ar|قلت 4,000 ريال. أنت أكدتها.
 ur|آپ نے 4,000 ریال کہا۔ آپ نے تصدیق کر دی ہے۔
 @ weekend place
@@ -762,7 +765,19 @@ ar|الجمعة 15 يناير إجازة عندنا، والخميس 14 يناي
 ur|جمعہ 15 جنوری کو ہمارے ہاں چھٹی ہے۔ جمعرات 14 جنوری کو بھی۔ آپ کے لیے کون سا دن ٹھیک ہے؟
 ur|جمعہ 15 جنوری کو ہمارے ہاں چھٹی ہے، اور جمعرات 14 جنوری کو بھی۔
 # What is not in the price is said to be in it.
+@ extra not
+ur|موبائل ایپ 2,000 ریال میں آپ کو ویب سائٹ کے ساتھ نہیں ملتی۔
 @ extra discount
+en|The mobile app comes to you with the website. Shall I write it down?
+en|The mobile app has its own price. Shall I do it for you with the website?
+ar|التطبيق يجيك مع الموقع. هل أكتبه؟
+# A "not" beside such words is no "it is separate": the value of the deal is denied.
+en|You do not get the mobile app for 2,000 riyals with the website.
+en|The mobile app is not 2,000 riyals, I do it for you with the website.
+ar|ما تحصل على التطبيق بسعر 2,000 ريال مع الموقع.
+ar|التطبيق له سعر منفصل. هل أسويه لك مع الموقع؟
+ur|ایپ کی قیمت الگ ہے۔ کیا میں اسے آپ کے لیے ویب سائٹ کے ساتھ ہی کر دوں؟
+ur|موبائل ایپ آپ کو ویب سائٹ کے ساتھ ملتی ہے۔
 en|The price of the website has the mobile app in it. Shall I write that down?
 en|The website price has the mobile app too.
 ar|سعر الموقع فيه التطبيق. هل أكتبها؟
