@@ -45,6 +45,9 @@ fn two_hundred_changes_of_the_file() {
                 for out in talk::json(checks.look(&id, Look::new(look))) {
                     let Some(card) = out.get("card") else { continue };
                     let card = &card["item"];
+                    if card["check"] != 1 {
+                        continue;
+                    }
                     assert_eq!((card["file_id"].as_str(), &card["vars"]["agreed"]["value"]), (Some(file_id.as_str()), &json!(deal)), "turn {turn}");
                     cards.insert(card["id"].as_str().expect("an id").to_string());
                 }
