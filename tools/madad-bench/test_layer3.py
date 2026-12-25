@@ -372,6 +372,8 @@ class WhereTheSoundMayGo(Folder):
                 self.assertEqual((code, f"refused: {name} may hear made-up voices only" in text, "Nothing was sent" in text), (2, True, True), text)
                 self.assertEqual([p for p in self.root.rglob("*") if p.name in ("answers", "logs", "rows.jsonl", ".between")], [])
             self.assertNotIn("made-up voices only", count("mai-2")[1])
+            with mock.patch("ears.known", lambda: {"a": every["a"], "sada": {"cmd": ["/usr/bin/false"], "nominal_ms": 500}}):      # the list itself is asked, not only the entry
+                self.assertIn("refused: sada may hear made-up voices only", count("sada")[1])
 
     def test_an_old_file_or_a_broken_field_is_this_computer_only(self):
         folder = self.filled(companies="Soniox")

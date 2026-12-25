@@ -189,13 +189,24 @@ class Programs(unittest.TestCase):
             got = ears.known()
             self.assertEqual(got["whisper-large-v3-mlx"], {"cmd": ["far-away"]})                                # another engine takes nothing over
             self.assertEqual((got["mai-2"]["cmd"][-2:], got["mai-2"]["company"], got["sada"][ears.MADE_UP], "nobody" in got), (["--region", "eastus"], "Microsoft", True, False))
-            for wrong in ({"mai-2": {"nominal_ms": 500}}, {"sada": {ears.MADE_UP: False}}, {"soniox-live": {"cmd": ["x"], "nominal_ms": 500}}):
+            say({"mai-2": {"more": ["--region", "eastus", "--opted-out", "--timeout-ms", "9000"]}, "soniox-live": {"more": ["--usd-an-hour", "0.12"]}})
+            self.assertEqual(ears.known()["mai-2"]["cmd"][-5:], ["--region", "eastus", "--opted-out", "--timeout-ms", "9000"])
+            more = lambda *x: {"mai-2": {"more": list(x)}}
+            another = [more("--engine", "sada"), more("--model", "MAI-Transcribe-2.5"), more("--region", "--engine"), more("--engine=sada"), more("--opted-out", "sada"), more("--region"),
+                       more(3), {"mai-2": {"more": "--opted-out"}}, {"soniox-live": {"more": ["--url", "ws://example.com"]}}]      # a name must not stand for another engine or place
+            for wrong in ({"mai-2": {"nominal_ms": 500}}, {"sada": {ears.MADE_UP: False}}, {"soniox-live": {"cmd": ["x"], "nominal_ms": 500}}, *another):
                 say(wrong)
-                with self.assertRaises(SystemExit):
+                with self.assertRaises(SystemExit, msg=str(wrong)):
                     ears.known()
         with mock.patch.dict(os.environ):
             os.environ.pop("MADAD_CLIP", None)
             self.assertEqual([n for n in ears.of_vendors()], ["soniox-live"])                                    # the others need the drivers' command
+            self.assertEqual(ears.made_up_only(), {"mai-2.5", "sada", "munsit", "munsit-en-ar", "sada, live", "munsit, live"})
+            with tempfile.TemporaryDirectory() as d, mock.patch.object(ears, "WORK", Path(d)):
+                for name in ("sada", "mai-2", "deepgram"):                                                      # and a name of the list stays taken without it
+                    (Path(d) / "ears.json").write_text(json.dumps({name: {"cmd": ["x"], "nominal_ms": 500}}))
+                    with self.assertRaises(SystemExit, msg=name):
+                        ears.known()
 
     def test_only_a_model_on_this_computer_waits_for_its_turn(self):
         import argparse

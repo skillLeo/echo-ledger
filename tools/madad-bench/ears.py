@@ -12,8 +12,10 @@ change the result. jobs: so many processes at a time, for engines that are not o
 local model that can hear clips side by side; every question but the last then says "more": true, and the answers come in the same order.
 The vendors' engines come from match/engines.json, the one list of them. All but the live one need the drivers' command (services/madad-engines):
 MADAD_CLIP is where it stands. ears.json may add to them, and nothing else: {"mai-2": {"more": ["--region", "eastus"], "company": "Microsoft"}}.
-An entry with a cmd of its own is another engine and takes nothing over from the list. "made-up voices only" stays with an engine whatever stands in
-ears.json: the vendor keeps or learns from what it hears, or the model is a preview, so no real person's voice goes there (layer3.py).
+more: only the options in OPTIONS, never another engine, model or address: what a name stands for is said by the list alone.
+An entry with a cmd of its own is another engine and takes nothing over from the list, and it may not have a name of the list, also when that engine
+cannot start here. "made-up voices only" stays with an engine whatever stands in ears.json: the vendor keeps or learns from what it hears, or the
+model is a preview, so no real person's voice goes there (layer3.py).
 live: an ear 1 that hears a call as it is spoken; its ms is when a line is final. mixed: it is told when English is mixed in, as "ar-mixed".
 An engine that is not on this computer also needs "company": "Soniox", who gets the sound: layer3.py sends the sound of real people only to
 companies that the call's file names, and an engine that says neither nominal_ms nor company gets none of it.
@@ -63,33 +65,53 @@ class MoneyOver(Exception):
 
 MADE_UP = "made-up voices only"
 ADDS = {"more", "jobs", "company", "about"}        # what ears.json may add to an engine of the list. Never that it runs on this computer
+OPTIONS = {"--region": 1, "--timeout-ms": 1, "--parallel": 1, "--usd-an-hour": 1, "--opted-out": 0, "--with-english": 0}      # and how many words follow
+
+
+def the_list() -> list[dict]:
+    return json.loads((BENCH / "match/engines.json").read_text(encoding="utf-8"))["engines"]
+
+
+def made_up_only() -> set[str]:
+    """Out of the whole list, so it does not matter what can start on this computer."""
+    return {e["name"] for e in the_list() if e.get(MADE_UP) or e.get("tests only")}
+
+
+def allowed(name: str, more: object) -> list[str]:
+    rest = list(more) if isinstance(more, list) and all(isinstance(x, str) for x in more) else ["?"]
+    while rest:
+        values = OPTIONS.get(rest[0])
+        if values is None or len(rest) <= values or any(x.startswith("-") for x in rest[1:1 + values]):
+            sys.exit(f"ears.json: more of {name} may only hold {', '.join(sorted(OPTIONS))}, each word on its own")
+        del rest[:1 + values]
+    return list(more)
 
 
 def of_vendors() -> dict:
-    file, program, out = BENCH / "match/engines.json", os.environ.get("MADAD_CLIP"), {}
-    for e in json.loads(file.read_text(encoding="utf-8"))["engines"]:
+    file, program, out, closed = BENCH / "match/engines.json", os.environ.get("MADAD_CLIP"), {}, made_up_only()
+    for e in the_list():
         if "cmd" in e:
             cmd = [x.format(python=sys.executable, here=file.parent) for x in e["cmd"]]
         elif "driver" in e and program:
             cmd = [program, "--engine", e["driver"], *(["--model", e["model"]] if "model" in e else [])]
         else:
             continue
-        out[e["name"]] = {"cmd": cmd, "jobs": e.get("at once", 4), "live": "ear 1" in e["jobs"], "mixed": "driver" in e, MADE_UP: bool(e.get(MADE_UP) or e.get("tests only"))}
+        out[e["name"]] = {"cmd": cmd, "jobs": e.get("at once", 4), "live": "ear 1" in e["jobs"], "mixed": "driver" in e, MADE_UP: e["name"] in closed}
     return out
 
 
 def known() -> dict:
-    p, vendors = WORK / "ears.json", of_vendors()
+    p, vendors, names = WORK / "ears.json", of_vendors(), {e["name"] for e in the_list()}
     out = {**BUILT_IN, **vendors}
     for name, spec in (json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}).items():
         if "cmd" in spec:
-            if name in vendors:
+            if name in names:
                 sys.exit(f"ears.json: {name} is an engine of match/engines.json. Give yours another name, or add only {', '.join(sorted(ADDS))}")
             out[name] = spec
         elif too_much := set(spec) - ADDS:
             sys.exit(f"ears.json: {name} may only add {', '.join(sorted(ADDS))}, not {', '.join(sorted(too_much))}")
         elif name in vendors:
-            out[name] = {**vendors[name], **spec, "cmd": [*vendors[name]["cmd"], *spec.get("more", [])]}
+            out[name] = {**vendors[name], **spec, "cmd": [*vendors[name]["cmd"], *allowed(name, spec.get("more", []))]}
     return out
 
 
