@@ -4,7 +4,6 @@
 //
 // The middle is the caption box's, the strip and the side panel are filled from outside. Empty, they keep their size.
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
-import type { ShareLineKind } from "../../lib/ipc";
 import { word, type WindowLang, type WordKey } from "../words";
 import { BarButton, IconButton } from "./BarButton";
 import { Bars } from "./Bars";
@@ -12,7 +11,7 @@ import { CallClock, type CallTime } from "./clock";
 import { AssistantMark, FrameIcon, type FrameIconName } from "./icons";
 import { menuProps } from "./menuText";
 import { PopUp } from "./PopUp";
-import { PRIVACY } from "./privacy";
+import { PRIVACY, type PrivacyKind } from "./privacy";
 import { frameSize, sameSize, type FrameSize } from "./size";
 
 /** The core's call.state, with "after" and "ended" shown alike. */
@@ -36,7 +35,7 @@ export interface FrameViewProps {
   /** The other side's name, for words that say it. */
   them: string;
   app?: string;
-  privacy: ShareLineKind;
+  privacy: PrivacyKind;
   layout: Layout;
   onLayout: (layout: Layout) => void;
   onAction: (action: FrameAction) => void;
@@ -241,7 +240,7 @@ function FilePlace({ fixed, from, open, reason, onPress, children }: { fixed?: b
 }
 
 /** The privacy sign. A press explains it. `short` is what fits in a narrow window: nothing but the sign, or one word. */
-function PrivacySign({ lang, privacy, short }: { lang: WindowLang; privacy: ShareLineKind; short: string | null }) {
+function PrivacySign({ lang, privacy, short }: { lang: WindowLang; privacy: PrivacyKind; short: string | null }) {
   const [open, setOpen] = useState(false);
   const place = useRef<HTMLSpanElement>(null);
   const about = useId();
