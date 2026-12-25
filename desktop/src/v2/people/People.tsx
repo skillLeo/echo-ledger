@@ -111,14 +111,14 @@ function Pages({ source, start, at, onAt, version, startTab = "facts", onOpenCal
     // A new page starts at its top, and a screen reader at its title.
     requestAnimationFrame(() => { root.current?.scrollIntoView?.({ block: "start" }); root.current?.focus({ preventScroll: true }); });
   };
-  const say = (text: string, more: { undo?: () => Promise<void>; error?: boolean } = {}) => setMessage({ id: Date.now(), text, ...more });
+  const say = (text: string, error = false, undo?: () => Promise<void>) => setMessage({ id: Date.now(), text, error, undo });
   const refresh = () => Promise.all([listAgain(), id ? personAgain() : null, view.page === "teach" ? teachingAgain() : null]).then(() => undefined);
   /** Does one thing and shows it. When it fails, what is on the screen stays: a window with a form says it, else `failed`. */
   const act = async (work: () => Promise<unknown>) => {
     await work();
     await refresh();
   };
-  const failed = (e: unknown) => say(failedWords(e, words), { error: true });
+  const failed = (e: unknown) => say(failedWords(e, words), true);
   const save = (work: () => Promise<unknown>) => void act(work).catch(failed);
 
   /** The pressed button is gone with the answer: the focus goes to the new one in its place. */
@@ -126,7 +126,7 @@ function Pages({ source, start, at, onAt, version, startTab = "facts", onOpenCal
   const setWhere = async (who: string, place: string | null, before?: string) => {
     await act(() => source.setWhere(who, place));
     // A question that was answered with No does not come back, so there is nothing to put back.
-    if (before && place === null) say(w("placeGone"), { undo: () => source.setWhere(who, before) });
+    if (before && place === null) say(w("placeGone"), false, () => source.setWhere(who, before));
   };
 
   const seen = useRef(version);
@@ -160,7 +160,7 @@ function Pages({ source, start, at, onAt, version, startTab = "facts", onOpenCal
       await listAgain();
       throw e;
     }
-    say(w("filed", { name }), { undo });
+    say(w("filed", { name }), false, undo);
   };
   const openProof = ({ recordingId, fileId, ms, page }: Proof): (() => void) | undefined => {
     if (recordingId) return onOpenRecording && (() => onOpenRecording(recordingId, ms ?? 0));
@@ -238,7 +238,7 @@ function Pages({ source, start, at, onAt, version, startTab = "facts", onOpenCal
         deleteRule: (rule) => void (async () => {
           let undo: (() => Promise<void>) | undefined;
           await act(async () => { undo = await source.deleteRule(who, rule); });
-          say(w("ruleGone"), { undo });
+          say(w("ruleGone"), false, undo);
         })().catch(failed),
       }} />
     );

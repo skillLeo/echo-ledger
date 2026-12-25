@@ -890,18 +890,21 @@ function dealAsks(Closure $do): array
 {
     $connection = DB::connection();
     $grammar = $connection->getQueryGrammar();
-    // SQLite has no locks: here it writes each one as a remark, so the order can be read.
-    $connection->setQueryGrammar(new class($connection) extends SQLiteGrammar
-    {
-        protected function compileLock(Builder $query, $value): string
+    // SQLite has no locks: here it writes each one as a remark, so the order can be read. MariaDB writes its own.
+    if ($connection->getDriverName() === 'sqlite') {
+        $connection->setQueryGrammar(new class($connection) extends SQLiteGrammar
         {
-            return $value === true ? '/* for update */' : '/* shared */';
-        }
-    });
+            protected function compileLock(Builder $query, $value): string
+            {
+                return $value === true ? '/* for update */' : '/* shared */';
+            }
+        });
+    }
     $asked = [];
     DB::listen(function (QueryExecuted $query) use (&$asked): void {
         if ($query->connection->transactionLevel() > 1) { // the first one is the test's own
-            $asked[] = (string) preg_replace(['/^select .*? from "(\w+)" .*?(?:\/\* (.+) \*\/)?$/', '/^(?:update|insert into) "(\w+)" .*$/'], ['$1 $2', 'write $1'], $query->sql);
+            $sql = (string) preg_replace(['/`/', '/ (?:lock in share mode|for share)$/', '/ for update$/'], ['"', ' /* shared */', ' /* for update */'], $query->sql);
+            $asked[] = (string) preg_replace(['/^select .*? from "(\w+)" .*?(?:\/\* (.+) \*\/)?$/', '/^(?:update|insert into) "(\w+)" .*$/'], ['$1 $2', 'write $1'], $sql);
         }
     });
     try {
