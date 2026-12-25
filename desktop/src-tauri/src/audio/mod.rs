@@ -634,6 +634,9 @@ impl MicStream {
 }
 
 #[cfg(test)]
+mod tests;
+
+#[cfg(test)]
 mod no_sound_tests {
     use super::*;
     use std::time::Duration;
