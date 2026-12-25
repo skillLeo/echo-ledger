@@ -6,6 +6,7 @@
 pub mod auth;
 pub mod background;
 pub mod budget;
+pub mod checks;
 pub mod config;
 pub mod context;
 pub mod domain;
