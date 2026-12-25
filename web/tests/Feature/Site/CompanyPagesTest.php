@@ -37,7 +37,8 @@ it('says under the heading when the refund policy last changed, the date in the 
     expect((string) $this->get($url)->assertOk()->getContent())->toMatch('#</h1>\s*<p class="muted">'.$line.'</p>\s*<p class="lead">#u');
 })->with([
     'English' => ['/refund', 'Last changed December 18, 2026'],
-    'Urdu' => ['/refund?lang=ur', 'آخری تبدیلی 18 دسمبر 2026'],
+    // The date stands in direction marks (First Strong Isolate … Pop Directional Isolate), as every filled-in word.
+    'Urdu' => ['/refund?lang=ur', 'آخری تبدیلی \x{2068}18 دسمبر 2026\x{2069}'],
 ]);
 
 it('names the company, its address, the support email and WhatsApp on Contact', function () {
