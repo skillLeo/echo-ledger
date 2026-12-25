@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 /*
- * The Urdu face we send has a name of its own, "EchoLedger Nastaliq". Macs come with a "Noto Nastaliq Urdu", and Safari
+ * The Urdu face we send has a name of its own, "EL Nastaliq". Macs come with a "Noto Nastaliq Urdu", and Safari
  * draws that one for weights 400 and 700 when our face carries its name: narrower words, and its own digits.
  */
 
@@ -27,8 +27,8 @@ it('never gives the face we send the name of a font a Mac has', function () {
     $clash = array_filter($sources, fn (string $text): bool => preg_match('/@font-face\s*\{\s*font-family:\s*["\']Noto Nastaliq Urdu["\']/', $text) === 1);
 
     expect(array_keys($clash))->toBe([])
-        ->and(implode("\n", $sources))->toContain('@font-face { font-family: "EchoLedger Nastaliq"; src: url(')
-        ->and($sources['resources/css/tokens.css'])->toContain('--el-font-family-urdu: "EchoLedger Nastaliq", ');
+        ->and(implode("\n", $sources))->toContain('@font-face { font-family: "EL Nastaliq"; src: url(')
+        ->and($sources['resources/css/tokens.css'])->toContain('--el-font-family-urdu: "EL Nastaliq", ');
 });
 
 it('names the computer\'s own Nastaliq only where no Urdu face is sent', function () {

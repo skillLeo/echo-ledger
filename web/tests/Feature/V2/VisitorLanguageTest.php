@@ -39,8 +39,8 @@ it('reads the sign-in page in Urdu for a browser that asks for Urdu: right to le
     expect(visitorPage($this, headers: ['Accept-Language' => $header]))
         ->toMatch('~<html[^>]*lang="ur"[^>]*dir="rtl"~')
         ->toContain('سائن اِن کریں یا اکاؤنٹ بنائیں')->not->toContain('Sign in or create an account')
-        ->toContain('font-family: "EchoLedger Nastaliq"')
-        ->toContain('<span lang="ur" aria-current="true" style="font-family:\'EchoLedger Nastaliq\',system-ui,-apple-system,\'Segoe UI\',Roboto,sans-serif;font-size:14px;line-height:28px;font-weight:600;color:var(--text)">اردو</span>')
+        ->toContain('font-family: "EL Nastaliq"')
+        ->toContain('<span lang="ur" aria-current="true" style="font-family:\'EL Nastaliq\',system-ui,-apple-system,\'Segoe UI\',Roboto,sans-serif;font-size:14px;line-height:28px;font-weight:600;color:var(--text)">اردو</span>')
         ->toMatch('~<a href="[^"]*\?lang=en" lang="en" hreflang="en"[^>]*>English</a>~');
 })->with(['ur', 'ur-PK', 'ur-PK,ur;q=0.9,en;q=0.8']);
 
@@ -48,7 +48,7 @@ it('reads the sign-in page in English for an English, another or no browser lang
     expect(visitorPage($this, headers: $header === null ? [] : ['Accept-Language' => $header]))
         ->toMatch('~<html[^>]*lang="en"~')
         ->toContain('Sign in or create an account')->not->toContain('سائن اِن کریں')
-        ->not->toContain('EchoLedger Nastaliq')
+        ->not->toContain('EL Nastaliq')
         ->toContain('<span lang="en" aria-current="true" style="font-weight:600;color:var(--text)">English</span>')
         ->toMatch('~<a href="[^"]*\?lang=ur" lang="ur" hreflang="ur"[^>]*>اردو</a>~');
 })->with([['en-GB,en;q=0.9'], ['fr-FR,fr;q=0.9'], ['en-US,ur;q=0.5'], [null]]);

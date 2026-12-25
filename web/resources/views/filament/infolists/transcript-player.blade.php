@@ -285,9 +285,9 @@
         }">
         <style>
             /* Urdu in Nastaliq, Arabic in Naskh (Noto, OFL: public/fonts); only Arabic-script letters use them. */
-            @font-face { font-family: "EchoLedger Nastaliq"; src: url("{{ asset('fonts/noto-nastaliq-urdu-arabic.woff2') }}") format("woff2"); font-weight: 400 700; font-display: swap; unicode-range: U+0600-06FF, U+0750-077F, U+0870-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC; }
+            @font-face { font-family: "EL Nastaliq"; src: url("{{ asset('fonts/noto-nastaliq-urdu-arabic.woff2') }}") format("woff2"); font-weight: 400 700; font-display: swap; unicode-range: U+0600-06FF, U+0750-077F, U+0870-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC; }
             @font-face { font-family: "Noto Naskh Arabic"; src: url("{{ asset('fonts/noto-naskh-arabic-arabic.woff2') }}") format("woff2"); font-weight: 400 700; font-display: swap; unicode-range: U+0600-06FF, U+0750-077F, U+0870-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC; }
-            .el-player .el-list[lang="ur"] .el-line, .el-player .el-list[lang="ur"] .el-edit { font-family: "EchoLedger Nastaliq", var(--font-sans-stack); font-size: 19px; line-height: 38px; }
+            .el-player .el-list[lang="ur"] .el-line, .el-player .el-list[lang="ur"] .el-edit { font-family: "EL Nastaliq", var(--font-sans-stack); font-size: 19px; line-height: 38px; }
             .el-player .el-list[lang="ar"] .el-line, .el-player .el-list[lang="ar"] .el-edit { font-family: "Noto Naskh Arabic", var(--font-sans-stack); font-size: 18px; line-height: 30px; }
             /* Light theme first; .dark (set by Filament on <html>) swaps the palette. The values are the phone's tokens
                (resources/css/filament/admin/theme.css), the accent the brand's teal since launch (2.3), me in it and the
@@ -368,7 +368,7 @@
             .el-player .el-views { display: inline-flex; gap: 2px; padding: 3px; border-radius: 999px; background: var(--el-btn-bg); }
             .el-player .el-views button { min-height: 30px; padding: 0 12px; border-radius: 999px; font-size: 13px; font-weight: 500; color: var(--el-muted); }
             .el-player .el-views button[aria-pressed=true] { background: var(--el-bg); color: var(--el-text); box-shadow: 0 1px 2px rgba(0,0,0,.08); }
-            .el-player .el-views button:lang(ur) { font-family: "EchoLedger Nastaliq", var(--font-sans-stack); font-size: 14px; }
+            .el-player .el-views button:lang(ur) { font-family: "EL Nastaliq", var(--font-sans-stack); font-size: 14px; }
             .el-player .el-views button[data-unmade] { font-style: normal; opacity: .75; }
             .el-player .el-views .el-views-lock { display: inline-flex; align-items: center; padding: 0 6px; }
             /* The docked player: it stays at the bottom of the window while the transcript scrolls under it. */

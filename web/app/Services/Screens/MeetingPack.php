@@ -229,7 +229,7 @@ final class MeetingPack
             // An Arabic call shown as itself is set in Naskh as on the console; Urdu (an Arabic call's Urdu view too, and
             // any other Arabic-script line) in Nastaliq.
             $arabic = $view === null && LanguageChoice::normalize($transcript->language) === 'ar';
-            $font = $arabic ? 'Noto Naskh Arabic' : 'EchoLedger Nastaliq';
+            $font = $arabic ? 'Noto Naskh Arabic' : 'EL Nastaliq';
             $face = '';
             $file = public_path($arabic ? 'fonts/noto-naskh-arabic-arabic.woff2' : 'fonts/noto-nastaliq-urdu-arabic.woff2');
             if ($rtl && is_file($file)) {

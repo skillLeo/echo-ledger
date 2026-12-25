@@ -27,12 +27,12 @@
     @vite('resources/css/v2/site.css')
     @if ($locale === 'ur')
         <style>
-            @font-face { font-family: "EchoLedger Nastaliq"; src: url("{{ asset('fonts/noto-nastaliq-urdu-arabic.woff2') }}") format("woff2"); font-weight: 400 700; font-display: swap; unicode-range: U+0600-06FF, U+0750-077F, U+0870-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC; }
+            @font-face { font-family: "EL Nastaliq"; src: url("{{ asset('fonts/noto-nastaliq-urdu-arabic.woff2') }}") format("woff2"); font-weight: 400 700; font-display: swap; unicode-range: U+0600-06FF, U+0750-077F, U+0870-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC; }
             html[lang='ur'] .s-body { font-family: var(--el-text-urdu-body-font); line-height: var(--el-text-urdu-body-line); }
         </style>
     @else
         {{-- "اردو" in the footer is the only Urdu here: the computer's own Nastaliq where it has one, no file for one word. --}}
-        <style>@font-face { font-family: "EchoLedger Nastaliq"; src: local("Noto Nastaliq Urdu"); }</style>
+        <style>@font-face { font-family: "EL Nastaliq"; src: local("Noto Nastaliq Urdu"); }</style>
     @endif
     @stack('head')
 </head>

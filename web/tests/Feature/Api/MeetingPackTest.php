@@ -111,7 +111,7 @@ describe('html', function () {
 
         $html = packFile(meetingPack($this, 'format=html')->assertOk());
 
-        expect($html)->toContain('@font-face{font-family:"EchoLedger Nastaliq";src:url(data:font/woff2;base64,')
+        expect($html)->toContain('@font-face{font-family:"EL Nastaliq";src:url(data:font/woff2;base64,')
             ->and($html)->toContain('<p class="line" dir="rtl">')
             ->and($html)->toContain('یہ انوائس کا صفحہ ہے');
     });
@@ -121,7 +121,7 @@ describe('html', function () {
         $segments[1]['text'] = 'هذه صفحة الفاتورة';
         $this->transcript->update(['language' => 'ar', 'segments' => $segments]);
         $naskh = '@font-face{font-family:"Noto Naskh Arabic";src:url(data:font/woff2;base64,';
-        $nastaliq = '@font-face{font-family:"EchoLedger Nastaliq";src:url(data:font/woff2;base64,';
+        $nastaliq = '@font-face{font-family:"EL Nastaliq";src:url(data:font/woff2;base64,';
 
         // The Urdu view is not made yet: the Arabic words are shown, in Naskh.
         $unmade = packFile(meetingPack($this, 'format=html&view=urdu')->assertOk());
@@ -136,7 +136,7 @@ describe('html', function () {
         $original = packFile(meetingPack($this, 'format=html&view=original')->assertOk());
 
         expect($urdu)->toContain($nastaliq)->not->toContain($naskh)->toContain('یہ انوائس کا صفحہ ہے')
-            ->and($urdu)->toContain('p.line[dir=rtl] .text{font-family:"EchoLedger Nastaliq"')
+            ->and($urdu)->toContain('p.line[dir=rtl] .text{font-family:"EL Nastaliq"')
             ->and($original)->toContain($naskh)->not->toContain($nastaliq)->toContain('هذه صفحة الفاتورة');
     });
 

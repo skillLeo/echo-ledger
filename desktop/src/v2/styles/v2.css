@@ -4,7 +4,7 @@
 /* Nastaliq for Arabic-script letters only (the same range as styles.css): Latin words, digits and punctuation inside
    Urdu keep the sans face, also once the whole window speaks Urdu (src/i18n). Its name is ours (styles.css says why). */
 @font-face {
-  font-family: "EchoLedger Nastaliq";
+  font-family: "EL Nastaliq";
   src: url("../../assets/fonts/noto-nastaliq-urdu-arabic.woff2") format("woff2");
   font-weight: 400 700;
   font-display: swap;

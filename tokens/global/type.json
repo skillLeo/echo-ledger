@@ -26,7 +26,7 @@
       "urdu": {
         "$type": "fontFamily",
         "$value": [
-          "EchoLedger Nastaliq",
+          "EL Nastaliq",
           "system-ui",
           "-apple-system",
           "Segoe UI Variable",
