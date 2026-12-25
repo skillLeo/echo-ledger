@@ -13,6 +13,9 @@ use App\Models\UsageLedgerEntry;
 use App\Services\CredentialVault;
 use App\Services\Entitlements\Entitlements;
 use App\Services\FastPath;
+use App\Services\Madad\KeyFacts\Doubt;
+use App\Services\Madad\KeyFacts\KeyFacts;
+use App\Services\Madad\KeyFacts\Text;
 use App\Services\SettingsRepository;
 use App\Services\ShortNoteCheck;
 use App\Services\Titles\AutoTitles;
@@ -62,6 +65,15 @@ final class TranscriptViews
      * in Roman Urdu ("کیلئے" → "ke liye").
      */
     private const WORD_SLACK = 0.25;
+
+    /**
+     * Key facts a translated view must keep (Gulf plan GT-02): amounts, percents, numbers, how long, times, dates and
+     * codes, read by the shared key facts reader (App\Services\Madad\KeyFacts) in both languages.
+     */
+    private const FACT_KINDS = ['amount', 'percent', 'number', 'duration', 'time', 'date', 'code'];
+
+    /** The language the key facts reader reads each view in. */
+    private const FACTS_LANGUAGE = ['roman' => 'ur-Latn', 'urdu' => 'ur', 'english' => 'en'];
 
     /** Source characters per request; a chunk whose answer does not fit is split again. */
     public const CHUNK_CHARS = 6000;
@@ -144,13 +156,14 @@ final class TranscriptViews
      * The views of a converted line that fail the checks, given its original [$source]: a missing or empty view, Hindi
      * letters, a marker lost or added, and for a transliteration (Roman Urdu, and اردو of an Urdu call) a word count more
      * than 25 % away from the original or, since v1.5 (Phase 1C), a word whose sound is not the original's
-     * (App\Services\Views\SoundCheck). Pure; unit-tested.
+     * (App\Services\Views\SoundCheck), and for a translation, since Madad (GT-02), a key fact that is not the
+     * original's (factDoubts; left out with [$facts] false). Pure; unit-tested.
      *
      * @param  array<string, string>  $out  view => text
      * @param  list<string>  $views
      * @return list<string>
      */
-    public static function failures(string $source, array $out, array $views, string $language): array
+    public static function failures(string $source, array $out, array $views, string $language, bool $facts = true): array
     {
         $source = self::withoutAlternatives($source);
         $markers = preg_match_all(self::MARKER, $source);
@@ -167,7 +180,10 @@ final class TranscriptViews
                 || ($transliteration && $difference > $more)
                 // Since v1.5 (Phase 1C): every word keeps its sound ("تعل" never becomes "dekh"); a dropped word fails
                 // here too, while number words written as digits ("دو ہزار پانچ سو" → "2,500") may make fewer words.
-                || ($transliteration && ! SoundCheck::matches($source, $text))) {
+                || ($transliteration && ! SoundCheck::matches($source, $text))
+                // Since Madad (GT-02): a translation keeps every number, amount, percent, date and time ("15,000" never
+                // becomes "50,000").
+                || ($facts && self::factDoubts($source, $text, $view, $language) !== [])) {
                 $failed[] = $view;
             }
         }
@@ -182,6 +198,72 @@ final class TranscriptViews
     public static function withoutAlternatives(string $text): string
     {
         return preg_replace('/\[\?([^\]|]*)\|[^\]]*\]/u', '[?$1]', $text) ?? $text;
+    }
+
+    /**
+     * The key facts of a translated view that are not its original's (since Madad, Gulf plan GT-02): an amount, percent,
+     * number, how long, time, date or code that changed, went missing or was added. Read in both languages by the shared
+     * key facts reader, so "پندرہ ہزار روپے", "15,000 rupees" and "fifteen thousand" are the same. None for a
+     * transliteration (its words are checked by sound) or a language the reader does not know. Pure.
+     *
+     * @return list<Doubt>
+     */
+    public static function factDoubts(string $source, string $text, string $view, string $language): array
+    {
+        $to = self::FACTS_LANGUAGE[$view] ?? null;
+        if ($to === null || ! in_array($language, ['ur', 'en', 'ar'], true) || self::isTransliteration($view, $language) || trim($text) === '') {
+            return [];
+        }
+        $source = self::withoutAlternatives($source);
+        // An Urdu call's line in Latin letters is Roman Urdu ("saat lakh" is 700,000) unless its English view repeats it
+        // as it is. Never by which reading fits better: "saat lakh" read as English is one lakh.
+        $from = $language !== 'ur' || ScriptCheck::counts($source)['arabic'] > 0 ? $language
+            : ($to === 'en' && KeyFacts::isEnglish($source, $text) ? 'en' : 'ur-Latn');
+
+        return array_values(array_filter(
+            KeyFacts::compare($source, $text, $from, $to),
+            fn (Doubt $d): bool => in_array($d->kind, self::FACT_KINDS, true),
+        ));
+    }
+
+    /**
+     * A translated view whose key facts still differ after the second answer (since Madad, GT-02): of [$answers] the
+     * one that passes every other check, with the fewest facts in doubt, kept with what to check (the original's words
+     * beside the view's, for "Check amount"), not the original's words: a reader of the translation may not read the
+     * original. Null when it is not a translation or no answer passes the other checks. Pure.
+     *
+     * @param  list<string|null>  $answers  the second answer first
+     * @return array{0: string, 1: list<array{kind: string, heard: ?string, shown: ?string, at: ?array{0: int, 1: int}}>}|null
+     */
+    public static function checkedTranslation(string $source, array $answers, string $view, string $language): ?array
+    {
+        if (self::isTransliteration($view, $language)) {
+            return null;
+        }
+        $best = null;
+        foreach ($answers as $answer) {
+            if (! is_string($answer) || trim($answer) === '' || self::failures($source, [$view => $answer], [$view], $language, facts: false) !== []) {
+                continue;
+            }
+            $text = self::withoutAlternatives($answer);
+            $doubts = self::factDoubts($source, $text, $view, $language);
+            if ($best === null || count($doubts) < count($best[1])) {
+                $best = [$text, $doubts];
+            }
+        }
+        if ($best === null) {
+            return null;
+        }
+        [$text, $doubts] = $best;
+
+        return [$text, array_map(fn (Doubt $d): array => [
+            'kind' => $d->kind,
+            'heard' => $d->first?->text,
+            'shown' => $d->second?->text,
+            // The place of `shown` in the translation kept here (not in the original's line), in UTF-16 units (how the
+            // apps count), to mark it.
+            'at' => $d->second === null ? null : [Text::utf16($text, $d->second->start), Text::utf16($text, $d->second->end)],
+        ], $doubts)];
     }
 
     /** Roman Urdu, and اردو of an Urdu call: the same words in other letters (a translation may reword). */
@@ -235,7 +317,7 @@ final class TranscriptViews
      * What the apps show: `status` none | making | ready | failed | unavailable, and when ready each view as a list
      * aligned with the segments (null for an empty line).
      *
-     * @return array{status: string, available: list<string>, roman: list<string|null>|null, english: list<string|null>|null, urdu: list<string|null>|null, default: string, model: string|null, made_at: string|null, error: string|null, progress: object|array<string, array{done: int, total: int}>, kept: object|array<string, list<int>>}
+     * @return array{status: string, available: list<string>, roman: list<string|null>|null, english: list<string|null>|null, urdu: list<string|null>|null, default: string, model: string|null, made_at: string|null, error: string|null, progress: object|array<string, array{done: int, total: int}>, kept: object|array<string, list<int>>, check: object|array<string, object>}
      */
     public function state(Transcript $transcript): array
     {
@@ -264,6 +346,13 @@ final class TranscriptViews
             'progress' => self::progressOf($status, $views, $available),
             'kept' => $ready && is_array($views['kept'] ?? null) && $views['kept'] !== []
                 ? array_map(fn ($l): array => array_values(array_map('intval', (array) $l)), $views['kept']) : (object) [],
+            // Since Madad (GT-02): translated lines whose numbers, amounts, dates or times still differ from the
+            // original's after the second answer, shown as "Check amount": view => line index => [{kind, heard (the
+            // original's words, null when added), shown (the view's, null when left out), at ([start, end) of `shown` in
+            // the translation, this view's own line as given here, never in the original's line; counted in UTF-16
+            // units, null when left out)}]. Always JSON objects, also when empty.
+            'check' => $ready && is_array($views['check'] ?? null) && $views['check'] !== []
+                ? array_map(fn ($lines): object => (object) $lines, $views['check']) : (object) [],
         ];
     }
 
@@ -707,6 +796,7 @@ final class TranscriptViews
         $result = [];
         $kept = [];
         $mendedLines = [];
+        $checks = [];
         $misheard = [];
         $language = self::sourceLanguage($transcript);
         $linesDone = 0;
@@ -717,7 +807,8 @@ final class TranscriptViews
                 $this->bill($transcript, $model, self::withWorstCase($tokens, $chunk, count($available)), $reportId);
                 $answer = $this->convertAll($chunk, $language, $available, $tokens, $model, $misheard);
                 // Lines that fail the checks are asked once more (Roman Urdu word by word, since v1.5); a view that fails
-                // again keeps the original words.
+                // again keeps the original words, or since Madad (GT-02) a translation whose only fault is a key fact is
+                // kept with what to check.
                 $bad = array_filter($chunk, fn (string $text, int $i): bool => self::failures($text, $answer[$i] ?? [], $available, $language) !== [], ARRAY_FILTER_USE_BOTH);
                 $again = $bad === [] ? [] : $this->convertAll($bad, $language, $available, $tokens, $model, $misheard);
                 $romanAgainBad = array_filter(
@@ -738,6 +829,13 @@ final class TranscriptViews
                             // Since v1.5 (Phase 1C): the words that sound right stay, the others are the original's.
                             $answer[$i][$view] = $mended;
                             $mendedLines[$view][] = $i;
+                        } elseif (($checked = self::checkedTranslation($text, [is_string($retry) ? $retry : null, $answer[$i][$view] ?? null], $view, $language)) !== null) {
+                            // Since Madad (GT-02): a number that still differs keeps the translation, marked "Check
+                            // amount" with the original's words; the original's own words are no help to its reader.
+                            [$answer[$i][$view], $check] = $checked;
+                            if ($check !== []) {
+                                $checks[$view][(string) $i] = $check;
+                            }
                         } else {
                             unset($answer[$i][$view]);
                             $kept[$view][] = $i;
@@ -760,7 +858,9 @@ final class TranscriptViews
 
             return;
         }
-        $views = ['status' => 'ready', 'fingerprint' => $fingerprint, 'model' => $model, 'made_at' => now()->toAtomString(), 'kept' => $kept, 'mended' => $mendedLines];
+        $views = ['status' => 'ready', 'fingerprint' => $fingerprint, 'model' => $model, 'made_at' => now()->toAtomString(), 'kept' => $kept, 'mended' => $mendedLines,
+            // Since Madad (GT-02): view => line => the key facts to check, shown by the apps as "Check amount".
+            'check' => $checks];
         foreach ($available as $view) {
             $views[$view] = [];
             foreach ($lines as $i => $text) {
