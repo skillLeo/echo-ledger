@@ -665,8 +665,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     @Volatile private var confirmedLanguage: String? = null
 
     /** Settings › Bottom bar (2.0.0-cg): the bar shows [tabs] at once, and the account keeps them for every phone. */
-    fun choosePhoneTabs(tabs: List<String>) = viewModelScope.launch(Dispatchers.IO) {
-        com.echoledger.mobile.ui.v2.shell.BottomBarSync.choose(graph.settings, graph.api(), tabs)
+    fun choosePhoneTabs(tabs: List<String>): Job {
+        // Numbered here, in the order the person chose, so a later choice wins whichever reaches the store first.
+        val ticket = com.echoledger.mobile.ui.v2.shell.BottomBarSync.nextTicket()
+        return viewModelScope.launch(Dispatchers.IO) {
+            com.echoledger.mobile.ui.v2.shell.BottomBarSync.choose(graph.settings, graph.api(), tabs, ticket)
+        }
     }
 
     /**

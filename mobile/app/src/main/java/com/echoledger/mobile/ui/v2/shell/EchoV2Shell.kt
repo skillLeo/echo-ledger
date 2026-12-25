@@ -316,12 +316,20 @@ private fun ShellBody(
     val text = v2Text
     val context = LocalContext.current
     var tab by rememberSaveable { mutableStateOf(V2Tab.Library) }
+    // Whether a tab was opened on purpose (the bar, More, a shortcut, a link in a page): from then on the app never moves
+    // the person to the bar's first tab by itself.
+    var tabPicked by rememberSaveable { mutableStateOf(false) }
+
+    fun pick(to: V2Tab) {
+        tab = to
+        tabPicked = true
+    }
     var route by remember { mutableStateOf(startRoute) }
     LaunchedEffect(openActivity) { if (openActivity > 0) route = V2Route.Activity }
     LaunchedEffect(openLibrary) {
         if (openLibrary > 0) {
             route = V2Route.Tabs
-            tab = V2Tab.Library
+            pick(V2Tab.Library)
         }
     }
     var libraryViews by remember { mutableStateOf(emptySet<SavedView>()) }
@@ -357,7 +365,11 @@ private fun ShellBody(
         if (customBar) BottomBar.tabs(settings.phoneTabs).mapNotNull(V2Tab::of) else V2Tab.Bar
     }
     LaunchedEffect(customBar) { if (!customBar && tab == V2Tab.Activity) tab = V2Tab.Library }
+    // With Library off the bar the app opens on the bar's first tab, not on a page that is not there.
+    LaunchedEffect(barTabs) { if (customBar && !tabPicked && tab == V2Tab.Library && V2Tab.Library !in barTabs) tab = barTabs.first() }
     var moreOpen by remember { mutableStateOf(false) }
+    // More's sheet belongs to the main screens: it closes when another page opens over them or the flag goes off.
+    LaunchedEffect(route, customBar) { if (route != V2Route.Tabs || !customBar) moreOpen = false }
     var hintAsked by rememberSaveable { mutableStateOf(false) }
     // v2.1 UX-19: the avatar's tip comes next, once the Record hint is over, in a session the hint did not show in; it is
     // chosen once a session ([avatarAsked]) and counted once, when first drawn ([avatarTipCounted]).
@@ -532,7 +544,7 @@ private fun ShellBody(
         },
         onOpenUntranscribed = {
             libraryViews = setOf(SavedView.Untranscribed)
-            tab = V2Tab.Library
+            pick(V2Tab.Library)
             route = V2Route.Tabs
         },
         onUnread = { vm.refreshBadge() },
@@ -557,12 +569,12 @@ private fun ShellBody(
                 route = V2Route.Live(LiveEntry.LiveAssist)
             } else {
                 route = V2Route.Tabs
-                tab = V2Tab.Live
+                pick(V2Tab.Live)
             }
 
             AppShortcuts.OPEN_SEARCH -> {
                 route = V2Route.Tabs
-                tab = V2Tab.Library
+                pick(V2Tab.Library)
                 searchAsked++
             }
 
@@ -621,7 +633,7 @@ private fun ShellBody(
                 // Game and video translate, with their state: the Live tab.
                 onTranslate = {
                     route = V2Route.Tabs
-                    tab = V2Tab.Live
+                    pick(V2Tab.Live)
                 },
                 onLocked = classic.upgrade
             ),
@@ -636,13 +648,16 @@ private fun ShellBody(
         openFreeUp = freeUpAsked
     ) {
         // More's dots on the main screens' top bars (sidebar_custom), with Activity's number while Activity is off the bar.
+        // Said as the bell says it, "…, something failed" too, and red as the bell's.
         val activityNamed = bell.count.takeIf { it > 0 }?.let { n ->
-            androidx.compose.ui.res.pluralStringResource(R.plurals.v2_nav_activity_n, n, n)
+            val counted = androidx.compose.ui.res.pluralStringResource(R.plurals.v2_nav_activity_n, n, n)
+            if (bell.failed) stringResource(R.string.v2_nav_activity_failed, counted) else counted
         }
         val moreEntry = MoreEntry(
             count = if (V2Tab.Activity in barTabs) 0 else bell.count,
             countName = activityNamed?.let { stringResource(R.string.v2_bar_more_counted, it) },
-            onOpen = { moreOpen = true }
+            onOpen = { moreOpen = true },
+            failed = bell.failed
         ).takeIf { customBar && route == V2Route.Tabs }
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -828,10 +843,12 @@ private fun ShellBody(
                                     firstDay,
                                     settings.plan.trialDaysLeft,
                                     settings.plan.trialOffer,
-                                    askOn
+                                    askOn,
+                                    barTabs
                                 ) {
                                     LibraryExtras(
-                                        actions = { ActivityBell(badge) { route = V2Route.Activity } },
+                                        // No bell while Activity is a tab of the bar: its number is there, and the tab opens it.
+                                        actions = { if (V2Tab.Activity !in barTabs) ActivityBell(badge) { route = V2Route.Activity } },
                                         status = { CallsChip(readiness.chip, { onReadyCheck(false) }) },
                                         top = {
                                             V2LibraryTop(
@@ -886,7 +903,7 @@ private fun ShellBody(
                                         onAsk = if (askOn) {
                                             { words ->
                                                 askStart = words
-                                                tab = V2Tab.Ask
+                                                pick(V2Tab.Ask)
                                             }
                                         } else {
                                             null
@@ -922,7 +939,7 @@ private fun ShellBody(
                                         horizontalArrangement = androidx.compose.foundation.layout.Arrangement.End,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        ActivityBell(bell) { route = V2Route.Activity }
+                                        if (V2Tab.Activity !in barTabs) ActivityBell(bell) { route = V2Route.Activity }
                                         AccountButton(counted = false)
                                     }
                                     Box(Modifier.weight(1f).fillMaxWidth()) { classic.library() }
@@ -941,7 +958,7 @@ private fun ShellBody(
                                     onRequestFor = { id -> route = V2Route.Requests(projectId = id) }
                                 )
                             } else {
-                                classic.ask()
+                                ClassicWithMore { classic.ask() }
                             }
 
                             V2Tab.Live -> if (flags.isOn(UiFlags.LIVE)) {
@@ -963,16 +980,16 @@ private fun ShellBody(
                                     }
                                 )
                             } else {
-                                classic.live()
+                                ClassicWithMore { classic.live() }
                             }
 
                             V2Tab.Ask -> if (flags.isOn(UiFlags.ASK)) {
                                 // A citation opens its recording at that moment (the v2 page with ui_v2.library, else Library).
                                 V2AskScreen(vm, onOpenAt = { id, at ->
-                                    if (flags.library) route = V2Route.Recording(id, atMs = at) else tab = V2Tab.Library
+                                    if (flags.library) route = V2Route.Recording(id, atMs = at) else pick(V2Tab.Library)
                                 }, onOpenFile = { route = V2Route.Project(it) }, start = askStart, onStarted = { askStart = null })
                             } else {
-                                classic.ask()
+                                ClassicWithMore { classic.ask() }
                             }
 
                             // A tab only with sidebar_custom (the person put it on the bar, or opened it from More).
@@ -993,12 +1010,16 @@ private fun ShellBody(
                     EchoBottomBar(
                         destinations = barTabs.map { t ->
                             barDestination(t, tabWords).let { d ->
-                                if (t == V2Tab.Activity && counted != null) d.copy(badge = bell.count, badgeName = counted) else d
+                                if (t == V2Tab.Activity && counted != null) {
+                                    d.copy(badge = bell.count, badgeName = counted, badgeFailed = bell.failed)
+                                } else {
+                                    d
+                                }
                             }
                         },
                         // A tab opened from More is not on the bar: none is lit then.
                         selectedKey = tab.name,
-                        onSelect = { key -> tab = V2Tab.valueOf(key) },
+                        onSelect = { key -> pick(V2Tab.valueOf(key)) },
                         onReselect = { reselected++ },
                         // The Record button in the middle, between the tabs' halves (More is the top bar's dots).
                         centreAt = (barTabs.size + 1) / 2,
@@ -1010,14 +1031,14 @@ private fun ShellBody(
                             })
                         }
                     )
-                    if (moreOpen) {
+                    if (moreOpen && customBar) {
                         BottomBarMoreSheet(
                             more = BottomBar.more(barTabs.map { it.id }).mapNotNull(V2Tab::of),
                             words = tabWords,
-                            activity = counted?.let { BarCount(bell.count, it) },
+                            activity = counted?.let { BarCount(bell.count, it, bell.failed) },
                             onOpen = { t ->
                                 moreOpen = false
-                                tab = t
+                                pick(t)
                             },
                             // Settings › Bottom bar is a page of the new Settings only.
                             onEdit = {
@@ -1185,4 +1206,23 @@ private fun liveStatus(
             blocked ?: stringResource(R.string.v2_rs_watch_status, off)
         }
     )
+}
+
+/**
+ * A classic screen on a main tab (its new one not on yet): More's dots above it with `sidebar_custom`, so the tabs off
+ * the bar stay in reach from it too; as before without.
+ */
+@Composable
+private fun ClassicWithMore(content: @Composable () -> Unit) {
+    if (LocalMoreEntry.current == null) return content()
+    Column(Modifier.fillMaxSize()) {
+        androidx.compose.foundation.layout.Row(
+            Modifier.fillMaxWidth().padding(horizontal = com.echoledger.mobile.ui.v2.tokens.EchoTokens.Space.s4),
+            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            MoreTabsButton()
+        }
+        Box(Modifier.weight(1f).fillMaxWidth()) { content() }
+    }
 }

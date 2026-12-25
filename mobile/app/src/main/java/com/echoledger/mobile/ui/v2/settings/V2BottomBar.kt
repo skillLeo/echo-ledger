@@ -18,6 +18,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -27,9 +28,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -145,7 +148,8 @@ fun BottomBarChoices(tabs: List<String>, onChoose: (List<String>) -> Unit) {
 
 /**
  * The bar as it will look (the person's tabs, Record in the middle), drawn small in a card and read as one line
- * ("Preview: Library, Projects, Record, Assistant, Ask"); it takes no taps.
+ * ("Preview: Library, Projects, Record, Assistant, Ask"); it takes no taps and no keyboard focus, and a swipe that starts
+ * on it still scrolls the page.
  */
 @Composable
 private fun BarPreview(onBar: List<V2Tab>, words: Map<V2Tab, String>) {
@@ -161,10 +165,15 @@ private fun BarPreview(onBar: List<V2Tab>, words: Map<V2Tab, String>) {
             .clip(RoundedCornerShape(EchoTokens.Phone.controlRadius))
             .background(EchoV2.colors.bgSurface)
             .clearAndSetSemantics { contentDescription = described }
-            // A picture of the bar: every touch stops here.
+            // A picture of the bar: neither its tabs nor Record can take the keyboard's focus.
+            .focusProperties { canFocus = false }
+            // Each press stops here, so nothing in it is tapped or held; the moves go on, so the page still scrolls.
             .pointerInput(Unit) {
                 awaitPointerEventScope {
-                    while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        event.changes.forEach { if (it.changedToDownIgnoreConsumed()) it.consume() }
+                    }
                 }
             }
     ) {
@@ -182,11 +191,20 @@ private fun BarPreview(onBar: List<V2Tab>, words: Map<V2Tab, String>) {
 /**
  * The tabs on the bar, in order. A row's handle drags it (the rows it passes make room, 180 ms, none with reduced
  * motion) and the drop is one choice; TalkBack offers Move up, Move down and Take off the bar on the row, which says its
- * place ("Library, on the bar, 1 of 4"). The last tab can't be taken off.
+ * place ("Library, on the bar, 1 of 4"). The last tab can't be taken off. A choice shows here at once, before the bar's
+ * own order comes back with it, so a dropped row stays where it was let go.
  */
 @Composable
 private fun OnBarRows(onBar: List<V2Tab>, words: Map<V2Tab, String>, onChoose: (List<String>) -> Unit) {
-    val tabs = onBar.map { it.id }
+    // The order drawn: each choice made here at once, and the bar's own order again whenever that changes.
+    var order by remember(onBar) { mutableStateOf(onBar) }
+    val choose: (List<String>) -> Unit = { ids ->
+        order = ids.mapNotNull(V2Tab::of)
+        onChoose(ids)
+    }
+    // The drag keeps the lambdas it started with, so it reads the latest of these.
+    val chooseNow by rememberUpdatedState(choose)
+    val tabs = order.map { it.id }
     val now by rememberUpdatedState(tabs)
     val haptics = LocalHapticFeedback.current
     val still = reduceMotion()
@@ -199,72 +217,80 @@ private fun OnBarRows(onBar: List<V2Tab>, words: Map<V2Tab, String>, onChoose: (
     val lift = with(LocalDensity.current) { EchoTokens.Space.s8.toPx() }
     val moveUp = stringResource(R.string.v2_lf_move_up)
     val moveDown = stringResource(R.string.v2_lf_move_down)
-    onBar.forEachIndexed { i, tab ->
-        val name = words.getValue(tab)
-        val remove = stringResource(R.string.v2_bar_remove, name)
-        val place = stringResource(R.string.v2_bar_place, name, i + 1, tabs.size)
-        val isDragged = i == from
-        val room = when {
-            from == null || to == null || isDragged -> 0f
-            from < to && i in (from + 1)..to -> -rowHeight.toFloat()
-            from > to && i in to until from -> rowHeight.toFloat()
-            else -> 0f
-        }
-        val shift by animateFloatAsState(room, if (still) snap() else tween(DRAG_MS), label = "room")
-        fun act(label: String, choice: List<String>) = CustomAccessibilityAction(label) {
-            onChoose(choice)
-            true
-        }
-        val actions = buildList {
-            if (i > 0) add(act(moveUp, BottomBar.moved(tabs, i, i - 1)))
-            if (i < tabs.lastIndex) add(act(moveDown, BottomBar.moved(tabs, i, i + 1)))
-            if (tabs.size > 1) add(act(remove, BottomBar.removed(tabs, tab.id)))
-        }
-        BarRow(
-            tab,
-            name,
-            Modifier
-                .zIndex(if (isDragged) 1f else 0f)
-                .graphicsLayer {
-                    translationY = if (isDragged) dragBy else shift
-                    shadowElevation = if (isDragged) lift else 0f
-                }
-                .background(if (isDragged) EchoV2.colors.bgOverlay else EchoV2.colors.clear)
-                .onSizeChanged { rowHeight = it.height }
-                .semantics(mergeDescendants = true) { customActions = actions },
-            described = place,
-            handle = Modifier.pointerInput(tab.id) {
-                detectDragGestures(
-                    onDragStart = {
-                        dragged = tab.id
-                        dragBy = 0f
-                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    },
-                    onDragEnd = {
-                        val start = now.indexOf(tab.id)
-                        val end = target
-                        dragged = null
-                        dragBy = 0f
-                        if (start >= 0 && end != null && end != start) onChoose(BottomBar.moved(now, start, end))
-                    },
-                    onDragCancel = {
-                        dragged = null
-                        dragBy = 0f
-                    },
-                    onDrag = { change, amount ->
-                        change.consume()
-                        dragBy += amount.y
+    order.forEachIndexed { i, tab ->
+        // A row's slide and drag go with its tab when the order changes, not with its place.
+        key(tab.id) {
+            val name = words.getValue(tab)
+            val remove = stringResource(R.string.v2_bar_remove, name)
+            val place = stringResource(R.string.v2_bar_place, name, i + 1, tabs.size)
+            val isDragged = i == from
+            val room = when {
+                from == null || to == null || isDragged -> 0f
+                from < to && i in (from + 1)..to -> -rowHeight.toFloat()
+                from > to && i in to until from -> rowHeight.toFloat()
+                else -> 0f
+            }
+            // After a drop the rows that made room are already in their new places: none slides back.
+            val shift by animateFloatAsState(room, if (still || from == null) snap() else tween(DRAG_MS), label = "room")
+            fun act(label: String, choice: List<String>) = CustomAccessibilityAction(label) {
+                choose(choice)
+                true
+            }
+            val actions = buildList {
+                if (i > 0) add(act(moveUp, BottomBar.moved(tabs, i, i - 1)))
+                if (i < tabs.lastIndex) add(act(moveDown, BottomBar.moved(tabs, i, i + 1)))
+                if (tabs.size > 1) add(act(remove, BottomBar.removed(tabs, tab.id)))
+            }
+            BarRow(
+                tab,
+                name,
+                Modifier
+                    .zIndex(if (isDragged) 1f else 0f)
+                    .graphicsLayer {
+                        translationY = when {
+                            isDragged -> dragBy
+                            from == null -> 0f
+                            else -> shift
+                        }
+                        shadowElevation = if (isDragged) lift else 0f
                     }
+                    .background(if (isDragged) EchoV2.colors.bgOverlay else EchoV2.colors.clear)
+                    .onSizeChanged { rowHeight = it.height }
+                    .semantics(mergeDescendants = true) { customActions = actions },
+                described = place,
+                handle = Modifier.pointerInput(tab.id) {
+                    detectDragGestures(
+                        onDragStart = {
+                            dragged = tab.id
+                            dragBy = 0f
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        },
+                        onDragEnd = {
+                            val start = now.indexOf(tab.id)
+                            val end = target
+                            dragged = null
+                            dragBy = 0f
+                            if (start >= 0 && end != null && end != start) chooseNow(BottomBar.moved(now, start, end))
+                        },
+                        onDragCancel = {
+                            dragged = null
+                            dragBy = 0f
+                        },
+                        onDrag = { change, amount ->
+                            change.consume()
+                            dragBy += amount.y
+                        }
+                    )
+                }
+            ) {
+                EchoIconButton(
+                    EchoIcons.Shrink,
+                    remove,
+                    { choose(BottomBar.removed(tabs, tab.id)) },
+                    enabled = tabs.size > 1,
+                    tint = EchoV2.colors.textSecondary
                 )
             }
-        ) {
-            EchoIconButton(
-                EchoIcons.Shrink,
-                remove,
-                { onChoose(BottomBar.removed(tabs, tab.id)) },
-                enabled = tabs.size > 1,
-                tint = EchoV2.colors.textSecondary
-            )
         }
     }
 }

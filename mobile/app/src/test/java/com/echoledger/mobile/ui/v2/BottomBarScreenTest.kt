@@ -11,6 +11,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
@@ -28,8 +29,12 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Density
 import com.echoledger.mobile.R
+import com.echoledger.mobile.core.SettingsIndex
+import com.echoledger.mobile.data.AppSettings
 import com.echoledger.mobile.testsupport.FakeServer
 import com.echoledger.mobile.testsupport.ScreenTest
 import com.echoledger.mobile.testsupport.ServerFixtures
@@ -38,6 +43,8 @@ import com.echoledger.mobile.testsupport.pumpUntil
 import com.echoledger.mobile.ui.v2.components.EchoBottomBar
 import com.echoledger.mobile.ui.v2.components.rememberEchoToastState
 import com.echoledger.mobile.ui.v2.settings.BottomBarChoices
+import com.echoledger.mobile.ui.v2.settings.SettingsSearch
+import com.echoledger.mobile.ui.v2.settings.V2SettingsRoot
 import com.echoledger.mobile.ui.v2.settings.V2SettingsScreen
 import com.echoledger.mobile.ui.v2.shell.AccountButton
 import com.echoledger.mobile.ui.v2.shell.AccountEntry
@@ -50,6 +57,7 @@ import com.echoledger.mobile.ui.v2.shell.LocalAccountEntry
 import com.echoledger.mobile.ui.v2.shell.LocalEchoToasts
 import com.echoledger.mobile.ui.v2.shell.LocalMoreEntry
 import com.echoledger.mobile.ui.v2.shell.MoreEntry
+import com.echoledger.mobile.ui.v2.shell.ProfileState
 import com.echoledger.mobile.ui.v2.shell.UiFlags
 import com.echoledger.mobile.ui.v2.shell.V2Tab
 import com.echoledger.mobile.ui.v2.shell.barDestination
@@ -361,5 +369,71 @@ class BottomBarScreenTest : ScreenTest() {
         val library = r.getString(R.string.v2_library)
         compose.onNode(hasContentDescription(r.getString(R.string.v2_bar_place, library, 1, 4))).assertExists()
         assertTrue("Urdu words", r.getString(R.string.v2_bar_title).any { it in '\u0600'..'\u06FF' })
+    }
+
+    @Test
+    fun `a dropped row stays where it was let go while the bar's own order is still on its way`() {
+        // The bar's own order, as the account keeps it: it changes only when the test says so, well after the drop.
+        var kept by mutableStateOf(BottomBar.DEFAULT)
+        page { Column { BottomBarChoices(kept) { chosen += it } } }
+        val r = words()
+        fun row(name: String, place: Int) = compose.onNode(hasContentDescription(r.getString(R.string.v2_bar_place, name, place, 4)))
+        row("Library", 1).performTouchInput {
+            // Library's handle, at the row's start, two rows down (past the touch slop).
+            down(Offset((EchoTokens.Space.s4 + EchoTokens.Layout.controlTouchMin / 2).toPx(), centerY))
+            val distance = 2.25f * height + viewConfiguration.touchSlop
+            repeat(10) { moveBy(Offset(0f, distance / 10)) }
+            // A moment held there, as a finger does, so the rows have made room before the drop.
+            advanceEventTime(100)
+            up()
+        }
+        compose.waitForIdle()
+        val moved = listOf("projects", "live", "library", "ask")
+        assertEquals(listOf(moved), chosen)
+        // Before the bar's order changes: the rows already in the new order, none back in its old place.
+        val stillFirst = hasContentDescription(r.getString(R.string.v2_bar_place, "Library", 1, 4))
+        assertTrue("Library no longer first", compose.onAllNodes(stillFirst).fetchSemanticsNodes().isEmpty())
+        val projects = row("Projects", 1).getBoundsInRoot().top
+        val library = row("Library", 3).getBoundsInRoot().top
+        val ask = row("Ask", 4).getBoundsInRoot().top
+        assertTrue("Projects, then Library, then Ask: $projects, $library, $ask", projects < library && library < ask)
+        // The bar's order comes back the same: nothing moves and nothing is chosen again.
+        kept = moved
+        compose.waitForIdle()
+        assertEquals(library, row("Library", 3).getBoundsInRoot().top)
+        assertEquals(listOf(moved), chosen)
+    }
+
+    @Test
+    fun `Settings search finds Bottom bar in Appearance only with the flag, and its result opens Appearance at the row`() {
+        val en = words()
+        val ur = words(EchoLanguage.Urdu)
+        val on = UiFlags(mapOf(BottomBar.FLAG to true))
+        val id = "appearance.bottom_bar"
+        assertEquals(BottomBar.FLAG, SettingsIndex.flagged[id])
+        for (word in listOf("bottom", "tabs", "navigation", "reorder")) {
+            assertTrue(word, SettingsSearch.search(en, word, isOn = on::isOn).any { it.item.id == id })
+            assertTrue("$word without the flag", SettingsSearch.search(en, word).none { it.item.id == id })
+            assertTrue("$word with the flag off", SettingsSearch.search(en, word, isOn = UiFlags.Off::isOn).none { it.item.id == id })
+        }
+        assertEquals("Appearance", SettingsSearch.search(en, "tabs", isOn = on::isOn).first { it.item.id == id }.path)
+        // In Urdu by the page's own title; never on the classic screens, which have no such row.
+        val urdu = ur.getString(R.string.v2_bar_title)
+        assertTrue(SettingsSearch.search(ur, urdu, isOn = on::isOn).any { it.item.id == id && it.title == urdu })
+        assertTrue(SettingsIndex.search("bottom bar").none { it.item.id == id })
+        var flags by mutableStateOf(UiFlags.Off)
+        var opened: Pair<String, String?>? = null
+        page {
+            V2SettingsRoot(AppSettings(), ProfileState.Loading, true, {}, {}, { p, h -> opened = p to h }, {}, {}, flags = flags)
+        }
+        val title = en.getString(R.string.v2_bar_title)
+        compose.onNodeWithText(en.getString(R.string.v2_set_search_settings)).performTextInput("tabs")
+        compose.waitForIdle()
+        assertTrue("no result without the flag", compose.onAllNodesWithText(title).fetchSemanticsNodes().isEmpty())
+        flags = on
+        compose.waitForIdle()
+        compose.onNodeWithText(title).performClick()
+        compose.waitForIdle()
+        assertEquals("appearance" to id, opened)
     }
 }

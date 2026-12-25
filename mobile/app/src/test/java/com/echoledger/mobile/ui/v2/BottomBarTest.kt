@@ -9,7 +9,14 @@ import com.echoledger.mobile.testsupport.bodyText
 import com.echoledger.mobile.ui.v2.shell.BottomBar
 import com.echoledger.mobile.ui.v2.shell.BottomBarSync
 import com.echoledger.mobile.ui.v2.shell.UiFlags
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import mockwebserver3.RecordedRequest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -36,12 +43,19 @@ class BottomBarTest : AppTest() {
         server.on("GET", path) { FakeServer.json(200, answer()) }
         server.on("PUT", path) { request ->
             if (fail) return@on FakeServer.json(500, """{"message":"Server error"}""")
-            val sent = Regex("\"([a-z_]+)\"").findAll(request.bodyText().substringAfter("phone_tabs")).map { it.groupValues[1] }.toList()
-            val phone = listOf("library", "projects", "live", "coach", "ask", "activity")
-            tabs = sent.filter { it in phone }.distinct().take(4).ifEmpty { BottomBar.DEFAULT }
-            version++
+            keep(sent(request))
             FakeServer.json(200, answer())
         }
+    }
+
+    private fun sent(request: RecordedRequest): List<String> =
+        Regex("\"([a-z_]+)\"").findAll(request.bodyText().substringAfter("phone_tabs")).map { it.groupValues[1] }.toList()
+
+    /** The server keeping [sent] as the contract says: the phone's ids, each once, at most four; the version up by one. */
+    private fun keep(sent: List<String>) {
+        val phone = listOf("library", "projects", "live", "coach", "ask", "activity")
+        tabs = sent.filter { it in phone }.distinct().take(4).ifEmpty { BottomBar.DEFAULT }
+        version++
     }
 
     private fun api() = ApiClient(server.baseUrl, pins = emptyList(), token = "eld_test")
@@ -211,5 +225,107 @@ class BottomBarTest : AppTest() {
         BottomBarSync.follow(store, api(), config(true, sidebar = 5), readFor)
         assertEquals("nothing read for the last account", 0, server.requestsTo("GET", path).size)
         assertNull(store.current().phoneTabs)
+    }
+
+    @Test
+    fun `of two quick choices the later one is drawn, whichever reaches the store last`() = runBlocking {
+        val store = app.graph.settings
+        val earlier = BottomBarSync.nextTicket()
+        val later = BottomBarSync.nextTicket()
+        BottomBarSync.choose(store, null, listOf("activity"), later)
+        BottomBarSync.choose(store, null, listOf("ask"), earlier)
+        assertEquals(listOf("activity"), store.current().phoneTabs)
+        assertEquals(listOf("activity"), store.current().phoneTabsPending)
+    }
+
+    @Test
+    fun `two quick choices go to the server one after the other, and the account keeps the last`() = runBlocking {
+        val store = app.graph.settings
+        val inFlight = AtomicInteger(0)
+        val most = AtomicInteger(0)
+        val secondDrawn = CountDownLatch(1)
+        server.on("PUT", path) { request ->
+            most.accumulateAndGet(inFlight.incrementAndGet(), ::maxOf)
+            // The first answer waits until the second choice is drawn, so a second PUT sent meanwhile would overlap it.
+            if (server.requestsTo("PUT", path).size == 1) secondDrawn.await(5, TimeUnit.SECONDS)
+            keep(sent(request))
+            inFlight.decrementAndGet()
+            FakeServer.json(200, answer())
+        }
+        val first = async(Dispatchers.IO) { BottomBarSync.choose(store, api(), listOf("ask")) }
+        while (server.requestsTo("PUT", path).isEmpty()) delay(10)
+        val second = async(Dispatchers.IO) { BottomBarSync.choose(store, api(), listOf("activity", "ask")) }
+        while (store.current().phoneTabsPending != listOf("activity", "ask")) delay(10)
+        secondDrawn.countDown()
+        first.await()
+        second.await()
+        assertEquals("never two at once", 1, most.get())
+        assertEquals(listOf(listOf("ask"), listOf("activity", "ask")), server.requestsTo("PUT", path).map(::sent))
+        assertEquals("the account keeps the last choice", listOf("activity", "ask"), tabs)
+        val now = store.current()
+        assertEquals(listOf("activity", "ask"), now.phoneTabs)
+        assertNull(now.phoneTabsPending)
+        assertEquals(2, now.sidebarVersion)
+    }
+
+    @Test
+    fun `a server whose versions start again, put back from a backup, is followed as any other`() = runBlocking {
+        serve()
+        val store = app.graph.settings
+        store.update { it.copy(phoneTabs = listOf("ask", "activity"), sidebarVersion = 7) }
+        tabs = listOf("projects")
+        version = 2
+        BottomBarSync.follow(store, api(), config(true, sidebar = 2))
+        assertEquals(listOf("projects"), store.current().phoneTabs)
+        assertEquals(2, store.current().sidebarVersion)
+        // And a choice made then goes once and stops waiting.
+        BottomBarSync.choose(store, api(), listOf("live"))
+        assertNull(store.current().phoneTabsPending)
+        assertEquals(3, store.current().sidebarVersion)
+    }
+
+    @Test
+    fun `a choice the server refuses is not sent again, and the account's tabs are read again`() = runBlocking {
+        serve()
+        server.on("PUT", path, FakeServer.json(422, """{"message":"The phone tabs field is invalid.","code":"validation_failed"}"""))
+        tabs = listOf("ask")
+        version = 4
+        val store = app.graph.settings
+        BottomBarSync.choose(store, api(), listOf("activity"))
+        val now = store.current()
+        assertNull("not waiting", now.phoneTabsPending)
+        assertEquals("the account's tabs again", listOf("ask"), now.phoneTabs)
+        assertEquals(4, now.sidebarVersion)
+        BottomBarSync.follow(store, api(), config(true, sidebar = 4))
+        assertEquals("never sent again", 1, server.requestsTo("PUT", path).size)
+    }
+
+    @Test
+    fun `ids of the account's tabs this phone has no tab for stay, each in its place while there is room`() = runBlocking {
+        assertEquals(listOf("ask", "coach", "library"), BottomBar.withUnknown(listOf("ask", "library"), listOf("library", "coach", "ask")))
+        val four = listOf("ask", "library", "live", "projects")
+        assertEquals("the person's four come first", four, BottomBar.withUnknown(four, listOf("coach")))
+        assertEquals(listOf("ask"), BottomBar.withUnknown(listOf("ask"), null))
+        serve()
+        val store = app.graph.settings
+        store.update { it.copy(phoneTabs = listOf("library", "coach", "ask"), sidebarVersion = 0) }
+        BottomBarSync.choose(store, api(), listOf("ask", "library"))
+        assertEquals(listOf("""{"phone_tabs":["ask","coach","library"]}"""), server.requestsTo("PUT", path).map { it.bodyText() })
+        assertEquals("drawn without coach", listOf("ask", "library"), BottomBar.tabs(store.current().phoneTabs))
+    }
+
+    @Test
+    fun `an answer to a choice that lands after a sign-out is dropped`() = runBlocking {
+        val store = app.graph.settings
+        server.on("PUT", path) {
+            runBlocking { store.clearPairing() }
+            version = 3
+            FakeServer.json(200, answer())
+        }
+        BottomBarSync.choose(store, api(), listOf("activity"))
+        val now = store.current()
+        assertNull(now.phoneTabs)
+        assertNull(now.phoneTabsPending)
+        assertNull(now.sidebarVersion)
     }
 }

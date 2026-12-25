@@ -221,6 +221,7 @@ object SettingsTree {
         "appearance.textsize" to R.string.v2_set_item_appearance_textsize,
         "appearance.language" to R.string.v2_set_item_appearance_language,
         "appearance.swipes" to R.string.v2_set_swipes,
+        "appearance.bottom_bar" to R.string.v2_bar_title,
         "captions.size" to R.string.v2_cap_size_name,
         "captions.lines" to R.string.v2_cap_lines_name,
         "captions.position" to R.string.v2_cap_position_name,

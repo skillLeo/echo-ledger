@@ -276,9 +276,17 @@ private fun SegmentOption(label: String, supporting: String?, selected: Boolean,
 
 /**
  * One destination of the bottom bar. A [badge] above 0 shows on its icon (Activity's number), [badgeName] saying what
- * it counts ("Activity, 6 need you"); the destination is then read by that name.
+ * it counts ("Activity, 6 need you"); the destination is then read by that name. [badgeFailed]: the number is red, as
+ * the bell's when something failed.
  */
-data class EchoDestination(val key: String, val label: String, val icon: ImageVector, val badge: Int = 0, val badgeName: String? = null)
+data class EchoDestination(
+    val key: String,
+    val label: String,
+    val icon: ImageVector,
+    val badge: Int = 0,
+    val badgeName: String? = null,
+    val badgeFailed: Boolean = false
+)
 
 /**
  * The phone's bottom bar (Library · Projects · [Record] · Live · Ask). Labels always show; the selected destination has
@@ -394,6 +402,7 @@ private fun BarItem(d: EchoDestination, selected: Boolean, labelStyle: TextStyle
                     d.badge,
                     counted,
                     Modifier.align(Alignment.TopStart).offset(x = EchoTokens.Space.s16, y = -EchoTokens.Space.s8),
+                    color = if (d.badgeFailed) c.danger else c.accent,
                     cap = 99,
                     ring = pill
                 )

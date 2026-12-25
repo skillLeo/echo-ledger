@@ -281,9 +281,10 @@ fun accountLabel(name: String?): String =
 
 /**
  * More on the main screens' top bars (`sidebar_custom`): the tabs that are not on the bottom bar, and Edit bottom bar.
- * [count] is Activity's number while Activity is off the bar (0 otherwise), [countName] what it says ("More, 6 need you").
+ * [count] is Activity's number while Activity is off the bar (0 otherwise), [countName] what it says ("More, 6 need you"),
+ * [failed] whether something failed (the number red, as the bell's).
  */
-data class MoreEntry(val count: Int, val countName: String?, val onOpen: () -> Unit)
+data class MoreEntry(val count: Int, val countName: String?, val failed: Boolean = false, val onOpen: () -> Unit)
 
 /** Given by the shell on its main screens while `sidebar_custom` is on; null elsewhere (no dots). */
 val LocalMoreEntry = androidx.compose.runtime.staticCompositionLocalOf<MoreEntry?> { null }
@@ -302,7 +303,14 @@ fun MoreTabsButton(counted: Boolean = true) {
         if (name != null) {
             // As the bell's, a little further out, and ringed in the top bar's colour: clear of the dots at any text size.
             Box(Modifier.padding(start = EchoTokens.Space.s24 + EchoTokens.Space.s4, top = EchoTokens.Space.s4)) {
-                EchoCountBadge(entry.count, name, Modifier.clearAndSetSemantics { }, cap = 99, ring = EchoV2.colors.bgCanvas)
+                EchoCountBadge(
+                    entry.count,
+                    name,
+                    Modifier.clearAndSetSemantics { },
+                    color = if (entry.failed) EchoV2.colors.danger else EchoV2.colors.accent,
+                    cap = 99,
+                    ring = EchoV2.colors.bgCanvas
+                )
             }
         }
     }

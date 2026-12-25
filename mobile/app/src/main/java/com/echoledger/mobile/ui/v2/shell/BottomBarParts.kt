@@ -15,6 +15,7 @@ import com.echoledger.mobile.ui.v2.components.EchoDestination
 import com.echoledger.mobile.ui.v2.components.EchoDivider
 import com.echoledger.mobile.ui.v2.components.EchoIcons
 import com.echoledger.mobile.ui.v2.components.EchoSettingRow
+import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
 
 /** Each tab's name on the bar, in More and in Settings › Bottom bar (Live is "Assistant", Call Assistant's tab, D1). */
@@ -42,11 +43,11 @@ fun barIcon(tab: V2Tab): ImageVector = when (tab) {
 /** [tab] as a destination of the bar. */
 fun barDestination(tab: V2Tab, words: Map<V2Tab, String>): EchoDestination = EchoDestination(tab.name, words.getValue(tab), barIcon(tab))
 
-/** Activity's number on the bar or in More: [count] above 0, and what it says ("Activity, 6 need you"). */
-data class BarCount(val count: Int, val name: String)
+/** Activity's number on the bar or in More: [count] above 0, what it says ("Activity, 6 need you"), red when [failed]. */
+data class BarCount(val count: Int, val name: String, val failed: Boolean = false)
 
 /**
- * The bar's More (2.0.0-cg): the tabs not on the bar, each opening its page with More lit on the bar, Activity with its
+ * The bar's More (2.0.0-cg): the tabs not on the bar, each opening its page (none lit on the bar then), Activity with its
  * number ([activity]), then Edit bottom bar (Settings › Bottom bar; none while [onEdit] is null).
  */
 @Composable
@@ -70,7 +71,9 @@ fun BottomBarMoreSheet(
 fun BottomBarMoreRows(more: List<V2Tab>, words: Map<V2Tab, String>, activity: BarCount?, onOpen: (V2Tab) -> Unit, onEdit: (() -> Unit)?) {
     more.forEach { tab ->
         val counted = activity.takeIf { tab == V2Tab.Activity && it != null && it.count > 0 }
-        val badge: (@Composable () -> Unit)? = counted?.let { c -> @Composable { EchoCountBadge(c.count, c.name) } }
+        val badge: (@Composable () -> Unit)? = counted?.let { c ->
+            @Composable { EchoCountBadge(c.count, c.name, color = if (c.failed) EchoV2.colors.danger else EchoV2.colors.accent) }
+        }
         EchoSettingRow(words.getValue(tab), icon = barIcon(tab), trailing = badge, onClick = { onOpen(tab) })
     }
     if (onEdit == null) return
