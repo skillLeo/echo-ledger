@@ -1,6 +1,6 @@
 """New sentences for a round, with their true facts. Nobody has seen them before, so no rule can have learned them by heart.
 
-    python3 new_sentences.py 7 [--each 24]     writes rounds/007.jsonl in the work folder: ar, ur, en, ur+en and ar+en
+    python3 new_sentences.py 7 [--each 24] [--names]     writes rounds/007.jsonl in the work folder: ar, ur, en, ur+en and ar+en
     python3 new_sentences.py --show ar 10      prints some, for a native speaker to read
 
 The frames stand in frames/, one file for each kind of talk, with the right translation beside them. The values come from a random generator that starts with the number of the
@@ -28,6 +28,25 @@ if LOCKED:
 else:
     LOCKED_GROUPS = {}
 SLOT = re.compile(r"\{(?:(en):)?(\w+)\}|\[([^\]|/]+)(?:/([^\]|]+))?\|(\w+)(?::(\w+))?\]")
+
+# ---------------------------------------------------------------- names
+def _names() -> dict[str, dict]:
+    """names.tsv: invented people, companies and places, how each language writes them, and whether the call has them on its list."""
+    table = {}
+    for line in (HERE / "names.tsv").read_text(encoding="utf-8").splitlines():
+        if line and not line.startswith("#"):
+            i, kind, listed, en, ar, ur, hi, more = line.split("\t")
+            table[i] = {"kind": kind, "listed": listed == "yes", "en": en, "ar": ar, "ur": ur, "hi": hi, "more": [x for x in more.split("|") if x]}
+    return table
+
+
+NAMES = _names()
+
+
+def names_list() -> list[dict]:
+    """The names a user would give the call before it starts, in the form of the shared rules. Only some of them: nobody lists every name."""
+    return [{"id": i, "kind": n["kind"], "forms": [n["en"], *dict.fromkeys([n["ar"], n["ur"]])]} for i, n in NAMES.items() if n["listed"]]
+
 
 # ---------------------------------------------------------------- numbers
 EN = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split()
@@ -148,6 +167,9 @@ def pick(kind: str, lang: str, r: random.Random) -> list:
     if kind == "duration":
         unit = r.choice(list(TIMES))
         return ["duration", r.randint(*TIMES[unit]), unit]
+    if kind in ("person", "company", "place"):
+        i = r.choice([i for i, n in NAMES.items() if n["kind"] == kind])
+        return ["name", i, "listed" if NAMES[i]["listed"] else None]
     return [kind, {"number": lambda: r.randint(11, 98), "percent": lambda: r.choice(PERCENTS), "weekday": lambda: r.choice(DAYS),
                    "date": lambda: f"{r.randint(2, 28)}-{r.randint(1, 12)}", "time": lambda: r.randint(1, 10) * 60 + r.choice([0, 0, 15, 30, 30, 45]),
                    "code": lambda: "0" + "".join(str(r.randint(0, 9)) for _ in range(4))}[kind](), None]
@@ -156,6 +178,8 @@ def pick(kind: str, lang: str, r: random.Random) -> list:
 def say(fact: list, lang: str, r: random.Random) -> tuple[str, str]:
     """The value in words, as people say it, and for Urdu the same words in Devanagari."""
     kind, v, unit = fact
+    if kind == "name":
+        return NAMES[v][lang], NAMES[v]["hi"] if lang == "ur" else ""
     if kind in ("amount", "number"):
         words, hindi = {"en": lambda: (english(v), ""), "ar": lambda: (arabic(v, r), ""), "ur": lambda: urdu(v, r)}[lang]()
         return (words, hindi) if kind == "number" else (f"{words} {COIN[lang][unit]}", f"{hindi} {COIN['hi'].get(unit, '')}" if hindi else "")
@@ -196,6 +220,9 @@ def say(fact: list, lang: str, r: random.Random) -> tuple[str, str]:
 def written(fact: list, lang: str, r: random.Random) -> str:
     """The same value as speech engines write it down: mostly in digits, each time another way of writing."""
     kind, v, unit = fact
+    if kind == "name":
+        same = [x for x in (NAMES[v][lang], *NAMES[v]["more"]) if x.isascii() == (lang == "en")]
+        return r.choice(same)
     own = lambda text: text.translate(OWN_DIGITS[lang])
     plain = lambda n: r.choice([f"{n:,}", str(n)]) if n < 1_000_000 else f"{n:,}"
     if kind == "amount":
@@ -254,6 +281,9 @@ def swapped(n: int) -> list[int]:
 def other(fact: list, lang: str, r: random.Random) -> list:
     """A wrong value in its place, of the kind that costs money: fifty for fifteen, a nought more, another coin, the day after."""
     kind, v, unit = fact
+    if kind == "name":
+        i = r.choice([i for i, n in NAMES.items() if n["kind"] == NAMES[v]["kind"] and i != v])
+        return [kind, i, "listed" if NAMES[i]["listed"] else None]
     if kind == "amount":
         size = 1000 if v % 1000 == 0 else 100 if v % 100 == 0 else 10
         ways = [[kind, n * size, unit] for n in swapped(v // size)] * 3 + [[kind, v * 10, unit], [kind, v + size, unit], [kind, v, r.choice([u for _, u, _ in MONEY[lang] if u != unit])]]
@@ -305,8 +335,8 @@ class Sentence:
         return re.sub(r"\s+", " ", SLOT.sub(put, frame)).replace(" .", ".").strip()
 
 
-def frames(group: str) -> tuple[list, list]:
-    """(own words, Devanagari, English) for the sentences with facts, and the ordinary ones."""
+def frames(group: str, names: bool = False) -> tuple[list, list]:
+    """(own words, Devanagari, English) for the sentences with facts, and the ordinary ones. names: only the frames that hold a name."""
     parts, now = ([], []), 0
     path = LOCKED / f"{group.removeprefix('locked-')}.txt" if group in LOCKED_GROUPS else HERE / f"frames/{group}.txt"
     for line in path.read_text(encoding="utf-8").splitlines():
@@ -316,29 +346,32 @@ def frames(group: str) -> tuple[list, list]:
             own, *more = line.split(" | ")
             hindi = next((x for x in more if re.search("[\u0900-\u097f]", x)), "")
             parts[now].append((own.strip(), hindi.strip(), next((x.strip() for x in more if x is not hindi), "")))
-    return parts
+    return ([f for f in parts[0] if re.search(r"\{(en:)?(name|company|place)", f[0])], parts[1]) if names else parts
 
 
 def new(frame: tuple[str, str, str], lang: str, r: random.Random) -> Sentence:
-    """{amount2}: a price in another coin than the one before it. When two such prices change places, no number is wrong and no coin is missing."""
+    """{amount2}: a price in another coin than the one before it. When two such prices change places, no number is wrong and no coin is missing.
+    {name2} and {place2}: another one than the one before it, for the same reason."""
     facts, said_in = [], []
     for m in SLOT.finditer(frame[0]):
         said_in.append(m[1] or lang)
         if m[2] == "amount2":
             one = next(f for f in reversed(facts) if f[0] == "amount")
             facts.append(next(f for f in iter(lambda: pick("amount", said_in[-1], r), None) if f[1] != one[1] and f[2] != one[2]))
+        elif m[2] and (kind := {"name": "person", "company": "company", "place": "place"}.get(m[2].rstrip("2"))):
+            facts.append(next(f for f in iter(lambda: pick(kind, said_in[-1], r), None) if f not in facts))
         else:
             facts.append(pick(m[2], said_in[-1], r) if m[2] else [m[5], m[6] or "not", None])
     return Sentence(*frame, lang, facts, said_in)
 
 
-def draw(group: str, n: int, r: random.Random, seen: set[str]) -> list[Sentence]:
+def draw(group: str, n: int, r: random.Random, seen: set[str], names: bool = False) -> list[Sentence]:
     """n new sentences with facts. Every frame comes once before one comes twice. A sentence that was there before never comes again: a frame
     without a value ("The price does not include tax.") gives one sentence and no more."""
     out, pool, idle = [], [], 0
     while len(out) < n:
         if not pool:
-            pool = r.sample(frames(group)[0], len(frames(group)[0]))
+            pool = r.sample(every := frames(group, names)[0], len(every))
             idle += 1
             if idle > n + 1:
                 raise SystemExit(f"{group}: the frames give no {n} new sentences")
@@ -352,27 +385,27 @@ def draw(group: str, n: int, r: random.Random, seen: set[str]) -> list[Sentence]
     return out
 
 
-def make(group: str, n: int, r: random.Random, seen: set[str], ordinary: float = 0.5) -> list[dict]:
+def make(group: str, n: int, r: random.Random, seen: set[str], ordinary: float = 0.5, names: bool = False) -> list[dict]:
     """n sentences with facts as rows for the bench, and beside them half as many ordinary ones. n = 0: every frame once."""
-    lang, plain = {**GROUPS, **LOCKED_GROUPS}[group], frames(group)[1]
-    n = n or len(frames(group)[0])
+    lang, (every, plain) = {**GROUPS, **LOCKED_GROUPS}[group], frames(group, names)
+    n = n or len(every)
     more = [Sentence(*frame, lang, [], []) for frame in r.sample(plain, min(len(plain), round(n * ordinary)))]
     mix = group.removeprefix("locked-")
     rows = []
-    for s in draw(group, n, r, seen) + more:
+    for s in draw(group, n, r, seen, names) + more:
         words: list[str] = []               # the words of every fact, in the order of the facts
-        rows.append({"lang": s.lang, "talk": group, "text": s.text(pieces=words), "facts": s.facts, "words": words, **({"hindi": s.text(column="hindi")} if s.hindi else {}),
+        rows.append({"lang": s.lang, "talk": group, "names": True, "text": s.text(pieces=words), "facts": s.facts, "words": words, **({"hindi": s.text(column="hindi")} if s.hindi else {}),
                      **({"english": s.text(column="english")} if s.english else {}), **({"mix": mix.replace("-", "+")} if "-" in mix else {})})
     r.shuffle(rows)
     return rows
 
 
-def write(number: int, each: int, folder: Path) -> Path:
+def write(number: int, each: int, folder: Path, names: bool = False) -> Path:
     folder.mkdir(parents=True, exist_ok=True)
     out, r = folder / f"{number:03}.jsonl", random.Random(f"round {number}")
     seen = {json.loads(line)["text"] for p in folder.glob("[0-9]*.jsonl") if p.stem < out.stem for line in p.read_text(encoding="utf-8").splitlines()}
     rows = [{"id": f"N{number:03}-{group}-{k:03}", "set": f"round-{number:03}", **row} for group in (*GROUPS, *LOCKED_GROUPS)
-            for k, row in enumerate(make(group, each if group in GROUPS else 0, r, seen), 1)]
+            for k, row in enumerate(make(group, each if group in GROUPS else 0, r, seen, 0.2 if names else 0.5, names), 1)]
     out.write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows), encoding="utf-8")
     return out
 
@@ -381,6 +414,7 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("number", type=int, nargs="?")
     ap.add_argument("--each", type=int, default=24)
+    ap.add_argument("--names", action="store_true", help="only sentences that hold a name")
     ap.add_argument("--show", nargs=2, metavar=("GROUP", "N"))
     a = ap.parse_args()
     if a.show:
@@ -390,5 +424,5 @@ if __name__ == "__main__":
         sys.exit("which round? python3 new_sentences.py 1")
     else:
         from common import WORK
-        p = write(a.number, a.each, WORK / "rounds")
+        p = write(a.number, a.each, WORK / "rounds", a.names)
         print(f"{p}: {sum(1 for _ in open(p, encoding='utf-8'))} sentences")

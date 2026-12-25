@@ -230,7 +230,8 @@ The live streams of a translated call: one engine hears each side and translates
 
 ### `POST /api/madad/calls/{session}/ear1`
 
-`{session}` is the recording's id. Needs the right `stt:token`, and the flag `gt_captions` or `md_window`.
+`{session}` is the recording's id, or that of a call read without saving (`keep: "nothing"`): its captions keep nothing. Needs the
+right `stt:token`, and the flag `gt_captions` or `md_window`.
 
 ```json
 {
@@ -272,6 +273,7 @@ When captions are switched off for this server, `provider` is `null`, `mode` is 
 | `422` | A field is not as above |
 | `404 session_not_found` | Not a recording this device made in this workspace |
 | `409 session_not_recording` | The recording is over, or older than 4 hours |
+| `409 keep_nothing` | A call read without saving that another device opened, or that is older than 4 hours |
 | `404 client_not_found` | `file_id` is not the person's own project in this workspace |
 | `403 feature_not_in_plan` | The plan has no translated captions (`feature`: `call_translate`) |
 | `403 not_allowed` | The server asks for `reports_all` and the app does not send it |
@@ -378,6 +380,44 @@ when it asks for the next ticket.
 in the answer. No answer, or one that is not exactly this form, changes nothing: the relay asks again after 15 seconds, and
 the end of the ticket stays the last stop. AI that is paused for everybody does not end a running call; the next ticket is
 refused. Engines that were switched off are not named here either: the relay reads those itself.
+
+## MA-14a
+
+Which engines, judges and models may get something of a call. A super admin switches them on Admin › Engines for calls. A row
+can be on only while nothing in it is missing: its price, its time limit, how long the company keeps what it gets, how that is
+deleted, that it does not train on it, its name on our privacy page, and a key of its own.
+
+### `GET /api/internal/madad/engines`
+
+For the relay, which asks every 15 seconds. Never kept by a cache, so a switch counts with the next question:
+
+```json
+{
+  "engines": {
+    "mai-2.5": {"enabled": true, "model": "MAI-Transcribe-2", "region": "southeastasia", "timeout_ms": 4000, "relays": 1},
+    "gemini-3.8-flash": {"enabled": true, "model": "gemini-3.8-flash", "timeout_ms": 5000, "opted_out": true, "relays": 1}
+  },
+  "models": {"claude-haiku-5-5": {"timeout_ms": 5000}},
+  "asks": {"first_look": {"models": ["claude-haiku-5-5"], "timeout_ms": 1200, "most_asks": 1000, "most_cents": 15}},
+  "companies": {
+    "azure_mai": {"at_once": null, "streams": null, "a_minute": 299, "a_day": null, "wait_seconds": 0},
+    "gemini": {"at_once": null, "streams": null, "a_minute": null, "a_day": null, "wait_seconds": 0},
+    "anthropic": {"at_once": null, "streams": null, "a_minute": 1999, "a_day": null, "wait_seconds": 41}
+  }
+}
+```
+
+- What is not named is off, also when its company has a key in `engine-keys`. `engines` holds the engines and the judges by
+  their ids in `services/madad-engines`, with the settings that crate takes; `models` the models that read words of a call.
+- `opted_out` stands only where an engine asks for it: an admin confirmed that training is switched off in our account.
+- `asks` holds what the models may be asked during a call (MM-14b, below).
+- `companies` has each company of an open row. The four numbers are the room of ONE relay: under half of what the company
+  allows our account, all relays together, because the customers' transcripts run in the same accounts. `null`: the company
+  names no such limit. `streams` are live connections; a call with translation takes two.
+- `wait_seconds` above 0: the company told the server itself "too many". The relay sends nothing there until the seconds are
+  over, and goes on without it.
+- Nothing open is `{"engines":{},"models":{},"asks":{},"companies":{}}`. No answer, or one that is not exactly this form: the relay keeps
+  what it has for one minute at most, then uses no engine.
 
 ## MA-13a
 
@@ -542,6 +582,41 @@ No address yet.
 ## MM-13a
 
 No address yet.
+
+## MM-14b
+
+What a call may ask a model for. A super admin switches each kind on Admin › AI in calls, with its time limit and the most
+questions and the most money one call may take of it. Everything is off at the start. A kind can be on only while one of its
+models is open on Admin › Engines for calls (MA-14a); which models it asks stands in `config/madad.php`, `MM-14b`.
+
+### `asks` in `GET /api/internal/madad/engines`
+
+```json
+"asks": {
+  "first_look": {"models": ["claude-haiku-5-5"], "timeout_ms": 1200, "most_asks": 1000, "most_cents": 15},
+  "sentence": {"models": ["claude-opus-5-5"], "timeout_ms": 1500, "most_asks": 75, "most_cents": 130}
+}
+```
+
+- The kinds are those of the list of AI calls (`CallCosts::STEPS`): `translation`, `first_look`, `second_look`, `sentence`,
+  `short_reply`, `answer`, `missed`, `keep_warm`. The ears and the judges are in `engines`. **A kind that is not named is off**:
+  no question of it is sent from then on; one that is under way may end.
+- `models`, in this order: the second is asked only when the first gave no answer that can be used. `keep_warm` is different: it
+  asks each of them, but only the ones of a kind that is on.
+- `timeout_ms`: the longest wait for the whole answer. For `sentence` and `short_reply` it is the wait for the first words; the
+  whole answer then has the time limit of its model in `models`.
+- `most_asks` and `most_cents` count for one call and one kind, all its models together. A question that was sent counts, also
+  without an answer. A question is sent only when what the kind has cost so far and the most this question can cost fit into
+  `most_cents`. Reached: the kind is quiet for the rest of the call; the captions and the checks by code go on.
+
+### What the server asks itself
+
+`before_call` and `after_call` are never in `asks`. The server calls `AiSteps::ask()` right before every single question, with
+how often this call was asked and what that has cost. It reads the switch again each time, also in a job that runs for minutes.
+`null`: the question is not sent.
+
+A row that is missing, broken or out of range is off, never "without a limit": 0.5 to 10 seconds (`before_call` up to 60,
+`after_call` up to 600), 1 to 5,000 questions, 1 to 1,000 US cents.
 
 ## MM-15
 
