@@ -9,8 +9,9 @@ name: Relay
 
 on:
   push:
-    # Branch pushes run only when the relay, its deploy files or this file changed.
-    branches: ['**']
+    # Branch pushes run only when the relay, its deploy files or this file changed. A cc/ branch is tested on CircleCI
+    # (.circleci/config.yml).
+    branches: ['**', '!cc/**']
     paths:
       - 'services/assist-relay/**'
       - 'services/madad-core/**'
