@@ -13,7 +13,8 @@ use Illuminate\Support\Carbon;
  * questions and how much money one call may take of it. The kinds that listen are not here: they are rows of Engines.
  *
  * Everything is off until somebody switches it on in Admin › AI in calls. A row that is missing, broken or out of range is off
- * too, and never "without a limit". A kind is asked only while one of its models is open in Engines.
+ * too, and never "without a limit". A kind is asked only while one of its models is open in Engines, and none while all of
+ * Madad is off (MadadSwitch).
  *
  * The relay gets its kinds with give(). What this server asks itself goes through ask(), before every single question.
  */
@@ -46,7 +47,7 @@ final class AiSteps
 
     private const SAVED = 'madad.ask.';
 
-    public function __construct(private readonly SettingsRepository $settings, private readonly Engines $engines) {}
+    public function __construct(private readonly SettingsRepository $settings, private readonly Engines $engines, private readonly MadadSwitch $switch) {}
 
     /** @return list<string> a kind that is new in CallCosts::STEPS is here by itself, off */
     public function ids(): array
@@ -126,7 +127,7 @@ final class AiSteps
     public function give(): array
     {
         $give = [];
-        foreach (array_diff($this->ids(), self::OURS) as $id) {
+        foreach ($this->switch->on() ? array_diff($this->ids(), self::OURS) : [] as $id) {
             if ($this->missing($id) === []) {
                 $give[$id] = $this->asked((array) $this->row($id));
             }
@@ -147,7 +148,7 @@ final class AiSteps
     public function ask(string $id, int $asks, float $cents, float $next): ?array
     {
         $this->settings->flush();
-        if (! in_array($id, self::OURS, true) || $this->missing($id) !== []) {
+        if (! $this->switch->on() || ! in_array($id, self::OURS, true) || $this->missing($id) !== []) {
             return null;
         }
         $row = (array) $this->row($id);

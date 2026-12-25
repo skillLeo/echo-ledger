@@ -9,6 +9,7 @@ use App\Filament\Support\Notice as Notification;
 use App\Models\User;
 use App\Services\AuditLog;
 use App\Services\Madad\AiSteps;
+use App\Services\Madad\MadadSwitch;
 use App\Services\SettingsRepository;
 use BackedEnum;
 use Filament\Actions\Action;
@@ -27,9 +28,9 @@ use Livewire\Attributes\Locked;
 use UnitEnum;
 
 /**
- * Admin panel → AI in calls: each kind of question a call may ask a model (AiSteps), with its switch, its time limit, and how
- * many questions and how much money one call may take of it. A kind whose model is not open cannot be switched on; one that is
- * on can always be switched off.
+ * Admin panel → AI in calls: first the one switch for all of Madad (MadadSwitch), then each kind of question a call may ask a
+ * model (AiSteps), with its switch, its time limit, and how many questions and how much money one call may take of it. A kind
+ * whose model is not open cannot be switched on; one that is on can always be switched off.
  *
  * @property-read Schema $form
  */
@@ -64,7 +65,7 @@ class CallAiSteps extends Page
 
     protected static ?string $slug = 'ai-in-calls';
 
-    protected ?string $subheading = 'What a call may ask an AI model for. A switch counts from the next question on, for running calls too. The captions, the live translation and the checks by code go on without any of it.';
+    protected ?string $subheading = 'What a call may ask an AI model for. A switch counts from the next question on, for running calls too. The captions, the live translation and the checks by code go on without any of it. Only the first switch stops the translation and the checks too.';
 
     /** @var array<string, mixed>|null */
     public ?array $data = [];
@@ -77,6 +78,10 @@ class CallAiSteps extends Page
      */
     #[Locked]
     public array $shown = [];
+
+    /** The same for the switch of all of Madad. */
+    #[Locked]
+    public bool $shownAll = true;
 
     public static function canAccess(): bool
     {
@@ -93,7 +98,7 @@ class CallAiSteps extends Page
     public function form(Schema $schema): Schema
     {
         // "Confirm it's you" before a switch changes (ConfirmItsYou): shown until this browser gave the proof in 10 minutes.
-        return $schema->statePath('data')->components([...array_map($this->rowOf(...), app(AiSteps::class)->ids()), ConfirmItsYou::field()]);
+        return $schema->statePath('data')->components([self::allOfIt(), ...array_map($this->rowOf(...), app(AiSteps::class)->ids()), ConfirmItsYou::field()]);
     }
 
     public function content(Schema $schema): Schema
@@ -104,7 +109,7 @@ class CallAiSteps extends Page
         ]);
     }
 
-    public function save(AiSteps $steps): void
+    public function save(AiSteps $steps, MadadSwitch $switch): void
     {
         abort_unless(self::canAccess(), 403);
         $state = $this->form->getState();
@@ -135,6 +140,11 @@ class CallAiSteps extends Page
 
         $by = (int) auth()->id();
         $log = [];
+        $all = (bool) ($state['all'] ?? $this->shownAll);
+        if ($all !== $this->shownAll && $all !== $switch->on()) {
+            $switch->set($all, $by);
+            $log[] = 'All of Madad '.($all ? 'on' : 'off');
+        }
         foreach ($rows as $id => $row) {
             $steps->set($id, $row['on'], (int) round($row['seconds'] * 1000), (int) $row['asks'], (int) $row['cents'], $by);
             $log[] = ($steps->row($id)['name'] ?? $id).' '.($row['on'] ? 'on' : 'off').", {$row['seconds']} s, {$row['asks']} questions, {$row['cents']} cents";
@@ -144,6 +154,16 @@ class CallAiSteps extends Page
         }
         $this->fillForm($steps);
         Notification::make()->title($log === [] ? 'Nothing to save' : 'Saved')->success()->send();
+    }
+
+    /** The first row: one switch for everything a call gets beside its recording and today's captions. */
+    private static function allOfIt(): Section
+    {
+        return Section::make('All of Madad')->schema([
+            Toggle::make('all')->label('On')
+                ->helperText('Off: no call starts with a translation or with checks, and calls that run now lose the checks within a minute and the translation after 15 minutes at the latest. People are told in one sentence. Recording and today’s captions go on.'),
+            Text::make(fn (MadadSwitch $switch): string => self::changed($switch->row()))->visible(fn (MadadSwitch $switch): bool => $switch->row()['at'] !== null),
+        ]);
     }
 
     private function rowOf(string $id): Section
@@ -225,6 +245,7 @@ class CallAiSteps extends Page
                 $this->shown[$id] = self::saved($id, $steps);
             }
         }
-        $this->form->fill(['asks' => $this->shown]);
+        $this->shownAll = app(MadadSwitch::class)->on();
+        $this->form->fill(['all' => $this->shownAll, 'asks' => $this->shown]);
     }
 }

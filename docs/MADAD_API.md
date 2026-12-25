@@ -171,7 +171,8 @@ for the next one 2 minutes before its end. When there is no ticket the captions 
 | `409 session_not_recording` | The recording is over, or older than 4 hours |
 | `404 file_not_found` | `file_id` is not the person's own project in this workspace |
 | `403 not_allowed` | The person may only view in this workspace |
-| `403 turned_off` | Every part is turned off for this person |
+| `403 turned_off`, `feature`: `madad` | All of Madad is off, for everybody (MM-14b, "The switch for everything") |
+| `403 turned_off`, `feature`: `call_checks` | Every part is turned off for this person |
 | `403 feature_not_in_plan` | The plan does not give it (`feature`, `lowest_plan`) |
 | `402 budget_exhausted` | `reason`: `ai_paused` (AI is paused for everybody), `call` (this call has used up its checks), `held` (what is left of the month is held back for the person's other calls: try again after a few minutes) or `month` (the month is used up) |
 | `503 provider_not_configured` | No relay, no key, or no engine that may be used |
@@ -268,6 +269,7 @@ When captions are switched off for this server, `provider` is `null`, `mode` is 
 | `404 session_not_found` | Not a recording this device made in this workspace |
 | `409 session_not_recording` | The recording is over, or older than 4 hours |
 | `404 client_not_found` | `file_id` is not the person's own project in this workspace |
+| `403 turned_off`, `feature`: `madad` | All of Madad is off, for everybody (MM-14b, "The switch for everything") |
 | `403 feature_not_in_plan` | The plan has no translated captions (`feature`: `call_translate`) |
 | `403 not_allowed` | The server asks for `reports_all` and the app does not send it |
 | `403 budget_exceeded` | The server's month is used up |
@@ -368,6 +370,7 @@ when it asks for the next ticket.
 - The device is signed out or removed, or its sign-in ran out.
 - The recording is over, in the Trash, or older than 4 hours.
 - Every part this call had is turned off for this person, or not in the plan any more.
+- All of Madad is off (MM-14b). Then every call that was asked about is in `stop`.
 
 `422 validation_failed`: not a list, more than 1,000, or an entry that is no id. An id that was not asked about never stands
 in the answer. No answer, or one that is not exactly this form, changes nothing: the relay asks again after 15 seconds, and
@@ -480,6 +483,28 @@ No address yet.
 What a call may ask a model for. A super admin switches each kind on Admin › AI in calls, with its time limit and the most
 questions and the most money one call may take of it. Everything is off at the start. A kind can be on only while one of its
 models is open on Admin › Engines for calls (MA-14a); which models it asks stands in `config/madad.php`, `MM-14b`.
+
+### The switch for everything
+
+The first row of the page. It is on until somebody switches it off; what is saved there and cannot be read counts as off. While
+it is off, from the next question on:
+
+- `POST /api/madad/calls/{session}/ear1` and `POST /api/madad/calls/{session}/ticket` answer `403`, after they have looked
+  whose call it is and whether it runs:
+
+  ```json
+  {"message": "The translation and the checks are turned off for now, but your recording and captions go on.", "code": "turned_off", "feature": "madad"}
+  ```
+
+  Show `message` once; its Urdu is in `web/lang/ur.json`. Then ask `POST /api/stt/token` for captions without a translation.
+- `must-stop` (MA-04e) names every call. The relay asks every 15 seconds and closes the call with `4401`; the app asks for the
+  next ticket and gets the answer above. With `feature` `madad` it ends its translated streams too. The server cannot end
+  those: they run between the app and the engine, for 15 minutes at most.
+- `asks` is empty, and `AiSteps::ask()` is `null`. The switches of the kinds stay as they are.
+
+The recording, its upload and today's captions never ask this switch. On again, the next question gets its ticket, also for a
+call that was stopped. The pause of AI (`402 budget_exhausted`, `ai_paused`) is something else: it stops no running call and
+no translation.
 
 ### `asks` in `GET /api/internal/madad/engines`
 

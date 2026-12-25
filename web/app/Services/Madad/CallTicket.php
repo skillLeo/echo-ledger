@@ -66,6 +66,7 @@ final class CallTicket
         private readonly SettingsRepository $settings,
         private readonly AssistPlans $plans,
         private readonly Workspaces $workspaces,
+        private readonly MadadSwitch $switch,
     ) {}
 
     /**
@@ -217,6 +218,7 @@ final class CallTicket
      */
     private function planned(User $user, int $workspaceId): array
     {
+        $this->switch->check();
         $on = $this->rights->switchedOn($user, $workspaceId);
         if ($on === []) {
             throw new ApiError(403, 'turned_off', 'Checks during calls are turned off for now. Captions keep working.', ['feature' => 'call_checks']);

@@ -84,6 +84,7 @@ final class FirstEar
         private readonly BudgetGuard $budget,
         private readonly PlanLimits $limits,
         private readonly SttManager $stt,
+        private readonly MadadSwitch $switch,
     ) {}
 
     /**
@@ -103,6 +104,7 @@ final class FirstEar
             throw new ApiError(409, 'session_not_recording', 'Live captions need an open recording session.');
         }
         $file = $this->file($asked['file_id'] ?? null, $userId, $workspaceId);
+        $this->switch->check();
         $heard = ['both' => ['me', 'client'], 'client_only' => ['client'], 'off' => []][$this->settings->captionChannels()];
         $sides = array_values(array_intersect($heard, array_keys($asked['sides'])));
         if ($sides === []) {
