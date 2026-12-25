@@ -41,6 +41,13 @@ fn every_row_has_a_source_and_every_source_is_complete() {
                 "{code} {}: unknown source",
                 r.from
             );
+            let once: BTreeSet<_> = r.sources.iter().collect();
+            assert_eq!(
+                once.len(),
+                r.sources.len(),
+                "{code} {}: a source twice",
+                r.from
+            );
             used.extend(r.sources.iter().cloned());
         }
     }

@@ -118,7 +118,7 @@ fn read(text: &str) -> Option<Vec<City>> {
     v["cities"].as_array()?.iter().map(one).collect()
 }
 
-fn shift(at: Local, minutes: i32) -> Local {
+pub(crate) fn shift(at: Local, minutes: i32) -> Local {
     let all = at.minute + minutes;
     Local {
         day: at.day.plus(all.div_euclid(1440)),
