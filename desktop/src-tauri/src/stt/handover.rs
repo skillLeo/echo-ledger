@@ -54,7 +54,9 @@ impl Timeline {
         *lock(&self.0)
     }
 
-    fn set(&self, base_ms: u64, start: Instant) {
+    /// From here on (before the first word): what a run that takes over gets when the audio moves, and one that gets kept
+    /// sound first (`kept`).
+    pub fn set(&self, base_ms: u64, start: Instant) {
         *lock(&self.0) = (base_ms, start);
     }
 }

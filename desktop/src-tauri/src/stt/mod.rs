@@ -9,10 +9,12 @@ pub mod cut;
 pub mod echo;
 pub mod handover;
 pub mod heard;
+pub mod kept;
 pub mod latency;
 pub mod one_stream;
 pub mod practice_mic;
 pub mod protocol;
+pub mod resume;
 pub mod seam;
 pub mod shared;
 pub mod stream;
@@ -375,7 +377,18 @@ pub struct LiveCaptions {
     idle: Arc<Notify>,
     /// A Call Assistant session's names for the recording's captions (V23-32): its live captions sockets listen.
     pub terms: Arc<terms::AssistTerms>,
+    /// The call whose sound is kept while its stream is opened again (`kept`; none with its flags off).
+    kept: Mutex<Option<KeptCall>>,
 }
+
+/// A call's kept sound, and the senders the capture gives it to for the whole recording.
+struct KeptCall {
+    kept: Arc<kept::Kept>,
+    inputs: [UnboundedSender<Vec<u8>>; 2],
+}
+
+/// How long a stream that is opened again waits for the last words of the one before: they say where its sound starts.
+const LAST_WORDS: Duration = Duration::from_millis(3_500);
 
 /// What every run of one start shares (a recording's captions, a dictation, a practice), so a run can open the next
 /// one itself before its grant runs out (API 2.0.0-by, `handover`): how it hears and where its words go, and what its
@@ -403,6 +416,8 @@ struct RunSpec {
     /// The call's record hears the recording's words (`heard`; none with its flags off, and for anything but a
     /// recording's captions).
     heard: Option<heard::Recording>,
+    /// Its sound, kept while no stream hears it (only with `heard`).
+    kept: Option<Arc<kept::Kept>>,
 }
 
 impl RunSpec {
@@ -517,6 +532,12 @@ impl RunSpec {
             options = options.with_terms(names);
         }
         options = options.with_words(self.heard.is_some());
+        // The same calls' streams go on by themselves after a drop, where their engine can (Soniox).
+        options = options.with_resume(self.heard.is_some().then_some(resume::ResumeTiming::SONIOX));
+        // The kept sound is there before the stream has started.
+        if self.kept.is_some() {
+            options = options.with_pre_begin(kept::KEPT_MAX);
+        }
         // Development only (`ECHOLEDGER_LATENCY_PROBE=1` in a debug build): timings of speech to word on screen.
         let probing = latency::enabled() && self.use_case == "live_captions";
         let mut sockets = Vec::new();
@@ -599,6 +620,17 @@ impl RunSpec {
                             ear.became(part, &treat, &became, socket.moved_on(), Instant::now());
                         }
                     });
+                    // What is finished is never heard again.
+                    if let Some(kept) = &spec.kept {
+                        match &event {
+                            SttEvent::Final { end_ms: Some(end), .. } => kept.finished(channel, socket.timeline.get().0 + end),
+                            SttEvent::Final { .. } => kept.finished_before_the_pause(channel),
+                            _ => {}
+                        }
+                        if let Some(to) = ear.as_ref().and_then(|ear| ear.finished_to()) {
+                            kept.finished(channel, to);
+                        }
+                    }
                 }
             };
             let end = {
@@ -619,12 +651,21 @@ impl RunSpec {
             };
             let (running, idle, open) = (self.running.clone(), self.idle.clone(), open.clone());
             let (seams, serial) = (run.chain.seams.clone(), run.serial);
+            let (chain, broke) = (run.chain.clone(), (app.clone(), self.clone()));
             running.fetch_add(1, Ordering::SeqCst);
             open.opened();
             spawn_socket(SocketTask { run: socket_run, index, grant, pcm: pcm_rx, stop: stop_rx, options, usage: usage.clone(), sink: sink.clone() }, hear, move |result| {
                 // A turn's half a hand-over cut that waited for this socket is kept before its end goes anywhere, and
                 // before a stop that waits for its last turns hears it closed.
                 seams.ended(channel, serial);
+                // What it had not finished goes to the next stream, and what it had is a turn of its own.
+                let (app, spec) = broke;
+                if let (Some(_), Some(ear), Some(recording)) = (&spec.kept, &ear, &spec.record_turns)
+                    && chain.is_current(serial)
+                    && let Some(half) = ear.heard_again()
+                {
+                    keep_cut_half(&app, channel, spec.targets, recording, half);
+                }
                 if let Some(ear) = &ear {
                     ear.ended(matches!(result, Some(Err(_))));
                 }
@@ -801,6 +842,7 @@ impl LiveCaptions {
             idle: self.idle.clone(),
             terms: self.terms.clone(),
             heard,
+            kept: None,
         }
     }
 
@@ -882,12 +924,16 @@ impl LiveCaptions {
         let generation = hooks.generation;
         let fallback = hooks.fallback;
         // The token is asked for as the run is reported (a practice's: `practice` with its session); a call's as its own.
-        let spec = self.spec(app, use_case, channels, targets, Some(recording), session_id, language, Some(hooks));
+        let mut spec = self.spec(app, use_case, channels, targets, Some(recording.clone()), session_id, language, Some(hooks));
+        let inputs = self.kept_call(app, &mut spec, &recording, base_offset_ms);
         // Before the token is asked for: whether a Call Assistant session's names may be built into it (the session
         // beside this recording).
         let names = spec.names();
         let asked_at = Instant::now();
         let granted = spec.grants(fallback).await?;
+        if spec.kept.is_some() {
+            self.wait_closed(LAST_WORDS).await;
+        }
         let stream = &app.state::<crate::AppState>().stream;
         let mut live = self.live.lock().unwrap_or_else(|p| p.into_inner());
         // Checked under the lock the stream's Terminate also takes: a run ended meanwhile never registers.
@@ -900,10 +946,56 @@ impl LiveCaptions {
             old.stop();
         }
         let sign_in = granted.sign_in.clone();
-        let (senders, entry) = spec.open_first(granted, base_offset_ms, names, asked_at);
+        let (mut senders, entry) = spec.open_first(granted, base_offset_ms, names, asked_at);
+        if let (Some(kept), Some(inputs)) = (&spec.kept, inputs) {
+            for (channel, sender) in &mut senders {
+                let behind = kept.kept(*channel);
+                let from_ms = kept.hand(*channel, std::mem::replace(sender, inputs[channel.index()].clone()));
+                if let Some(socket) = entry.runs[0].sockets.iter().find(|socket| socket.channel == *channel) {
+                    let now = Instant::now();
+                    socket.timeline.set(from_ms, now.checked_sub(behind).unwrap_or(now));
+                }
+            }
+        }
         spec.hand_over(&entry, sign_in);
         *live = Some(entry);
         Ok(senders)
+    }
+
+    /// The kept sound of `recording` for `spec`'s runs, when the words behind its captions are kept too, and the senders
+    /// the capture has for it: those of its stream before, or new ones from `at_ms` on.
+    fn kept_call(&self, app: &AppHandle, spec: &mut RunSpec, recording: &str, at_ms: u64) -> Option<[UnboundedSender<Vec<u8>>; 2]> {
+        let mut call = self.kept.lock().unwrap_or_else(|p| p.into_inner());
+        if spec.heard.is_none() {
+            *call = None;
+            return None;
+        }
+        if call.as_ref().is_none_or(|call| call.kept.recording() != recording) {
+            let kept = Arc::new(kept::Kept::new(recording, at_ms));
+            let inputs = [Channel::Mic, Channel::System].map(|channel| {
+                let app = app.clone();
+                kept.feed(channel, move || app.state::<crate::AppState>().stream.call_wants())
+            });
+            // From here on, not from the moment a stream is there: what is said while the first one opens is kept too.
+            for channel in &spec.channels {
+                app.state::<crate::AppState>().capture.set_live_sink(*channel, Some(inputs[channel.index()].clone()));
+            }
+            *call = Some(KeptCall { kept, inputs });
+        }
+        let call = call.as_ref()?;
+        spec.kept = Some(call.kept.clone());
+        Some(call.inputs.clone())
+    }
+
+    /// The stream ends now. `goes_on`: captions still want it, so what is said until the next one opens is kept. Returns
+    /// whether it is: the capture keeps its senders then.
+    pub fn keep_sound(&self, goes_on: bool) -> bool {
+        let mut call = self.kept.lock().unwrap_or_else(|p| p.into_inner());
+        if !goes_on {
+            *call = None;
+        }
+        call.iter().for_each(|call| call.kept.park());
+        call.is_some()
     }
 
     /// Asks every session to terminate (they flush their final turn first).
