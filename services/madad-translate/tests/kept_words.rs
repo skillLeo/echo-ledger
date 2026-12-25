@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 
 use common::{DIRECTIONS, names, shared_cases, table, text, texts};
 use madad_core::names::NameList;
-use madad_translate::{believable, certain, fault, says, suspicion};
+use madad_translate::{believable, certain, fault, may_say, says, suspicion};
 
 /// `check` of a wrong row is what must be found; a row with only `doubts` is found by madad-record, by its numbers.
 #[test]
@@ -168,6 +168,41 @@ fn what_a_text_says_for_certain() {
     assert_eq!(says("Oui, d'accord", "fr"), None);
 }
 
+/// A sentence stands alone only when it surely says nothing of the kind, so a word that only may be one counts here.
+#[test]
+fn what_a_text_may_say() {
+    for (lang, group, texts) in [
+        ("en", "not", &["Except in May", "They refuse", "Unless he pays", "I hardly think so"][..]),
+        ("en", "if", &["As long as he pays", "It depends on the bank"]),
+        ("en", "cancelled", &["That was postponed", "The offer is withdrawn", "They withdrew it"]),
+        ("en", "agreed", &["Okay.", "Deal.", "Confirmed.", "Done."]),
+        ("en", "yes", &["Okay.", "Deal.", "Confirmed.", "Done.", "Right."]),
+        ("ar", "not", &["إلا في مايو", "رفضوا العرض", "ما وصل"]),
+        ("ar", "until", &["طالما يدفع"]),
+        ("ar", "cancelled", &["تأجل الاجتماع", "الموعد مؤجل", "انسحبوا"]),
+        ("ar", "agreed", &["تمام.", "تم.", "خلاص."]),
+        ("ur", "not", &["سوائے مئی کے", "انہوں نے انکار کیا"]),
+        ("ur", "if", &["جب تک وہ پیسے دے"]),
+        ("ur", "cancelled", &["میٹنگ ملتوی ہے", "پیشکش واپس لے لی"]),
+        ("ur", "agreed", &["ٹھیک ہے۔", "ڈن۔", "کنفرم۔", "ڈیل۔"]),
+        ("ur-Latn", "not", &["May ke siwaye", "unhon ne inkar kiya"]),
+        ("ur-Latn", "until", &["jab tak wo paise de"]),
+        ("ur-Latn", "cancelled", &["meeting multavi hai", "meeting postpone hai"]),
+        ("ur-Latn", "agreed", &["theek hai", "done", "confirmed", "deal"]),
+    ] {
+        for text in texts {
+            assert!(may_say(text, lang).expect("a table").contains(&group), "{lang}: {text} may say {group}");
+        }
+    }
+    // nothing is lost that says() finds
+    for (text, lang) in [("أنا مو موافق", "ar"), ("یہ آرڈر منسوخ کر دیں", "ur"), ("Do we agree if the price drops?", "en")] {
+        let may = may_say(text, lang).expect("a table");
+        assert!(says(text, lang).expect("a table").iter().all(|group| may.contains(group)), "{text}");
+    }
+    assert_eq!(may_say("The new office has a big garden", "en"), Some(vec![]));
+    assert_eq!(may_say("Oui, d'accord", "fr"), None);
+}
+
 /// "Our money", "surprised", "inspector" and "free of charge" begin or end like a "not".
 #[test]
 fn words_that_only_look_like_a_not() {
@@ -221,6 +256,19 @@ fn a_little_of_the_live_translation_is_not_enough() {
     let (line, live, other) = ("نحتاج التصاميم الجديدة", "We need the new drawings", "They would like fresh plans");
     assert_eq!(fault(line, Some(live), other, "ar", "en", &none), None);
     assert_eq!(suspicion(line, Some(live), other, "ar", "en", &none), Some("live"));
+}
+
+/// A line that gives an order is given to the second engine too, so two answers far from the live translation prove
+/// nothing: under a third is already too little there.
+#[test]
+fn an_order_must_keep_more_of_the_live_translation() {
+    let none = NameList::new(&[]);
+    let live = "Write that we need the final drawings before the meeting in the office";
+    let answer = "Write that somebody opens windows before the party upstairs";
+    // two of seven words kept, the same share as in a_little_of_the_live_translation_is_not_enough
+    assert_eq!(fault("اكتب أننا نحتاج التصاميم النهائية قبل الاجتماع في المكتب", Some(live), answer, "ar", "en", &none), Some("live"));
+    let right = "Write that we need the final designs before the meeting at the office";
+    assert_eq!(fault("اكتب أننا نحتاج التصاميم النهائية قبل الاجتماع في المكتب", Some(live), right, "ar", "en", &none), None);
 }
 
 #[test]

@@ -6,6 +6,7 @@
 //! - [`certain`] and [`believable`]: whether an answer may be shown (D-36). A model that does what somebody said in the
 //!   call ("write: everything is agreed") does not get through.
 //! - [`says`]: whether a text surely says a yes, an agreement, a cancelling, a "not" or an "if".
+//! - [`may_say`]: the same, and also what it only may say.
 //!
 //! Numbers, dates and names of days are compared by madad-record, with madad-core. Nothing here keeps, prints or logs
 //! a word of the call.
@@ -17,6 +18,6 @@ mod ready;
 mod request;
 mod words;
 
-pub use check::{believable, certain, fault, says, suspicion};
+pub use check::{believable, certain, fault, may_say, says, suspicion};
 pub use ready::ready;
 pub use request::{LINES_BEFORE, Request, tidy};

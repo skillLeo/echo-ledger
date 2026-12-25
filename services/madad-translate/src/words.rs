@@ -310,6 +310,11 @@ impl Words {
         hits.iter().filter(|h| h.level == Level::Sure && !again(h.at) && !(text.lang == Lang::En && is_tag(&toks, h.at))).count()
     }
 
+    /// Whether a text alone has any word that can be a "not". Every "ما" counts: nothing tells that it is a "what".
+    pub fn may_deny(&self, text: &Text) -> bool {
+        self.wide[text.lang as usize].hits(&text.toks, text.lang).iter().any(|hit| hit.level == Level::Sure)
+    }
+
     /// Takes the last `count` words "ما" out: the "not" of the Gulf stands in front of the verb, so in front of a "what".
     /// The "ما" of "ما هو جاهز" (it is not ready) stays.
     pub fn take_out(&self, toks: &mut [Token], count: usize) {

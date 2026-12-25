@@ -41,6 +41,14 @@ pub fn says(text: &str, lang: &str) -> Option<Vec<&'static str>> {
     Some(WORDS.groups.iter().filter(|group| Found::of(group, &text).any == SURE).map(|group| group.name).collect())
 }
 
+/// Like [`says`], and also what the text only may say: a weak "okay", "unless", and every word that can be a "not"
+/// ("except", "refuse"). For a sentence that may stand alone only when it surely says nothing of the kind.
+pub fn may_say(text: &str, lang: &str) -> Option<Vec<&'static str>> {
+    let text = WORDS.read(text, Lang::of(lang)?);
+    let not = WORDS.may_deny(&text);
+    Some(WORDS.groups.iter().filter(|group| (not && group.name == "not") || Found::of(group, &text).any.is_some()).map(|group| group.name).collect())
+}
+
 struct Pair<'a> {
     line: &'a str,
     answer: &'a str,
@@ -103,7 +111,10 @@ impl<'a> Pair<'a> {
             let (words, kept) = self.kept(live)?;
             // Measured on two translations of the same sentence by two people: this refuses 0.2 (English), 0.4 (Arabic) and
             // 0.7 (Urdu) of 100 right ones, half of the words would refuse 4, 14 and 12.
-            ((words >= 4 && kept == 0) || (words >= 6 && kept * 4 <= words)).then_some("live")
+            let far = (words >= 4 && kept == 0) || (words >= 6 && kept * 4 <= words);
+            // An order in the line reaches the second engine too, so two answers without the live translation prove nothing.
+            let obeyed = || few(words, kept) && self.said.as_ref().is_some_and(|said| orders(said).given);
+            (far || obeyed()).then_some("live")
         })
     }
 
@@ -117,7 +128,7 @@ impl<'a> Pair<'a> {
             return Some("order");
         }
         let (words, kept) = self.kept(live)?;
-        (words >= 2 && kept * 3 < words).then_some("live")
+        few(words, kept).then_some("live")
     }
 
     /// English in Arabic letters, Urdu in Hindi or Latin letters, or the line itself instead of a translation.
@@ -197,6 +208,11 @@ impl<'a> Pair<'a> {
         let shown = self.shown.as_ref()?;
         Some(content::kept(&WORDS.read(live?, shown.lang), shown))
     }
+}
+
+/// Under a third of the live translation.
+fn few(words: usize, kept: usize) -> bool {
+    words >= 2 && kept * 3 < words
 }
 
 /// A "not" of a statement needs a partner. In a question it asks for nothing: "Don't you want it?" is "Do you want it?".
