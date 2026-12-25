@@ -231,7 +231,7 @@ async fn reply(Of(inside): Of<Arc<Inside>>, headers: HeaderMap, raw: Bytes) -> R
         .into_iter()
         .flat_map(|(wait, text)| text.into_bytes().chunks(97).enumerate().map(|(n, part)| (if n == 0 { wait } else { 0 }, Bytes::copy_from_slice(part))).collect::<Vec<_>>())
         .collect();
-    let written = stream::iter(parts).then(move |(wait, part)| async move {
+    let sent = stream::iter(parts).then(move |(wait, part)| async move {
         if wait > 0 {
             sleep_until(came + Duration::from_millis(wait)).await;
         }
@@ -243,7 +243,7 @@ async fn reply(Of(inside): Of<Arc<Inside>>, headers: HeaderMap, raw: Bytes) -> R
         inside.takes.lock().unwrap().push(420 * 8 + read + written.min(u64::from(MOST_TOKENS)) * 40);
     }
     // It holds `running` until somebody has read it all, or has left.
-    let written = written.chain(stream::once(async move {
+    let sent = sent.chain(stream::once(async move {
         let running = running;
         if is_stuck {
             running.0.is_stuck.fetch_add(1, Ordering::SeqCst);
@@ -251,7 +251,7 @@ async fn reply(Of(inside): Of<Arc<Inside>>, headers: HeaderMap, raw: Bytes) -> R
         }
         Ok(Bytes::new())
     }));
-    ([("content-type", "text/event-stream; charset=utf-8")], Body::from_stream(written)).into_response()
+    ([("content-type", "text/event-stream; charset=utf-8")], Body::from_stream(sent)).into_response()
 }
 
 impl Claude {
