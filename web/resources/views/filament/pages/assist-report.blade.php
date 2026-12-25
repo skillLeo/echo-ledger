@@ -248,6 +248,13 @@
                 </x-filament::section>
             @endif
 
+            @if (($r['email_left_out'] ?? []) !== [] && ! is_array($r['follow_up'] ?? null))
+                <x-filament::section :heading="__('Follow-up email')">
+                    <p style="margin:0;opacity:.8" data-assist-left-out>{{ __('Left out, because nobody said this in the call:') }}
+                        @foreach ($r['email_left_out'] as $sentence)<bdi>“{{ $sentence }}”</bdi>@if (! $loop->last), @endif @endforeach</p>
+                </x-filament::section>
+            @endif
+
             @if (($r['facts'] ?? []) !== [])
                 <x-filament::section :heading="__('Facts noted during the call')" collapsible collapsed>
                     <ul style="margin:0;padding-inline-start:1.25rem;list-style:disc">

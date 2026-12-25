@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Assist;
 
+use Closure;
 use App\Models\AssistPrep;
 use App\Models\AssistSession;
 use App\Models\AssistSuggestion;
@@ -70,6 +71,7 @@ final class AssistReport
         $coaching['grammar'] = $words['grammar'];
         $memory = $ai['status'] === 'ready' ? $this->remember($session, $prep instanceof AssistPrep ? $prep : null, $words['action_items']) : (int) ($previous['memory_added'] ?? 0);
         $ownPrep = $prep instanceof AssistPrep && ! $prep->trashed() ? $prep : null;
+        $sign = self::signer($turns);
 
         return [
             'version' => self::VERSION,
@@ -83,7 +85,7 @@ final class AssistReport
             'turns' => $turns->count(),
             'ai' => $ai,
             // The summary written during the call stands in for one that is missing: it is checked like it.
-            'summary' => $words['summary'] !== '' ? $words['summary'] : ($session->summary === null ? null : self::readerOf($turns, $session->summary)->signed($session->summary)),
+            'summary' => $words['summary'] !== '' ? $words['summary'] : ($session->summary === null ? null : $sign($session->summary)),
             'summary_translation' => $words['summary_translation'],
             'qa' => $qa,
             'mistakes' => $words['mistakes'],
@@ -92,6 +94,8 @@ final class AssistReport
             'action_items' => $words['action_items'],
             'memory_added' => $memory,
             'follow_up_email' => $words['follow_up_email'],
+            // Only when nothing of the email was left: what it said.
+            ...array_filter(['email_left_out' => $words['email_left_out'] ?? []]),
             // Since V23-30: the follow-up message, the questions to practice again and what came up from the prep.
             'follow_up' => FollowUpDraft::wanted($prep instanceof AssistPrep ? $prep : null, $session->practice) ? $words['follow_up'] : null,
             'practice_again' => self::practiceAgain($qa, $session->practice || ($prep instanceof AssistPrep && $prep->meeting_type === 'interview')),
@@ -100,8 +104,8 @@ final class AssistReport
                 ? PrepCoverage::of(array_values((array) ($ownPrep->prep_result['questions'] ?? [])), array_map(fn (array $row): string => (string) $row['question'], $qa),
                     $suggestions->where('kind', 'prepared')->pluck('text')->filter()->map(fn ($t): string => (string) $t)->values()->all())
                 : null,
-            'facts' => $session->facts ?? [],
-            'running_summary' => $session->summary,
+            'facts' => array_map(fn (mixed $fact): string => $sign((string) $fact), $session->facts ?? []),
+            'running_summary' => $session->summary === null ? null : $sign($session->summary),
             // Since L1: every suggestion shown and what was done with it.
             'suggestions' => $suggestions->filter(fn (AssistSuggestion $s): bool => $s->text !== null)
                 ->map(fn (AssistSuggestion $s): array => [
@@ -351,20 +355,36 @@ final class AssistReport
         if ($words['follow_up_email'] !== null) {
             $reader = $of($words['follow_up_email']['body']);
             [$subject, $body] = [$reader->without($words['follow_up_email']['subject']), $reader->without($words['follow_up_email']['body'])];
-            $words['follow_up_email'] = preg_match('/\p{L}/u', $body['text']) !== 1 ? null : [
-                'subject' => $subject['text'] !== '' || $subject['left_out'] === [] ? $subject['text'] : 'Following up on our call',
-                'body' => $body['text'],
-                ...array_filter(['left_out' => [...$subject['left_out'], ...$body['left_out']]]),
-            ];
+            $left = [...$subject['left_out'], ...$body['left_out']];
+            if (preg_match('/\p{L}/u', $body['text']) === 1) {
+                $words['follow_up_email'] = [
+                    'subject' => $subject['text'] !== '' || $subject['left_out'] === [] ? $subject['text'] : 'Following up on our call',
+                    'body' => $body['text'],
+                    ...array_filter(['left_out' => $left]),
+                ];
+            } else {
+                [$words['follow_up_email'], $words['email_left_out']] = [null, $left];
+            }
         }
 
         return $words;
     }
 
-    /** @param  Collection<int, AssistTurn>  $turns */
-    private static function readerOf(Collection $turns, string $text): SaidNumbers
+    /**
+     * Puts the sign into a text about the call. One reader for each language: each line of the call is read once.
+     *
+     * @param  Collection<int, AssistTurn>  $turns
+     * @return Closure(string): string
+     */
+    private static function signer(Collection $turns): Closure
     {
-        return SaidNumbers::of(array_values($turns->map(fn (AssistTurn $t): string => $t->text)->all()), self::spoken($turns->all()), $text, names: ['Me', 'Them']);
+        $said = array_values($turns->map(fn (AssistTurn $t): string => $t->text)->all());
+        $spoken = self::spoken($turns->all());
+        $readers = [];
+
+        return function (string $text) use ($said, $spoken, &$readers): string {
+            return ($readers[SaidNumbers::of([], $spoken, $text)->written] ??= SaidNumbers::of($said, $spoken, $text, names: ['Me', 'Them']))->signed($text);
+        };
     }
 
     /**
@@ -585,7 +605,7 @@ final class AssistReport
             'summary' => (string) ($report['summary'] ?? ''), 'summary_translation' => $report['summary_translation'] ?? null, 'qa' => $qa,
             'mistakes' => (array) ($report['mistakes'] ?? []), 'promises' => (array) ($report['promises'] ?? []),
             'grammar' => (array) ($report['coaching']['grammar'] ?? []), 'action_items' => (array) ($report['action_items'] ?? []),
-            'follow_up_email' => $report['follow_up_email'] ?? null,
+            'follow_up_email' => $report['follow_up_email'] ?? null, 'email_left_out' => (array) ($report['email_left_out'] ?? []),
             'follow_up' => $report['follow_up'] ?? null,
         ];
     }

@@ -61,7 +61,21 @@ describe('a sentence against the lines it names', function (): void {
         'a number of the question' => [['We never spoke about a discount.'], 'Nobody spoke of a $500 discount.', false, 'Did I promise a $500 discount?'],
         'a sum with its parts' => [['The pages are 2,850 dollars.', 'The setup is 180 dollars.'], 'The pages are $2,850 and the setup is $180, so $3,030 in all.', false],
         'a sum alone' => [['The pages are 2,850 dollars.', 'The setup is 180 dollars.'], 'It is $3,030 in all.', true],
+        'a count and a price' => [['We need 9 pages.', 'A page is 500 dollars.'], 'For 9 pages at $500 each they pay $4,500.', false],
+        'two prices are no count' => [['The first one is 90 dollars.', 'The second one is 50 dollars.'], 'They are $90 and $50, so $4,500 in all.', true],
     ]);
+
+    it('believes a sum only next to its parts, not wherever two numbers of a long text add up to it', function (): void {
+        $said = [500, 7000, 1500, 12000, 2500, 350, 18000, 4500, 9500, 800, 26000, 3500];
+        $check = new SaidNumbers(array_map(fn (int $n): string => 'Part of it costs '.number_format($n).' dollars.', $said), 'en', 'en');
+        $parts = implode(' ', array_map(fn (int $n): string => 'One part costs $'.number_format($n).'.', $said));
+
+        // 7,000 and 9,500 stand far apart.
+        expect($check->signed($parts.' They pay $16,500 now.'))->toBe($parts.' They pay $16,500 now (verify).')
+            ->and($check->without($parts.' You pay $16,500 now.')['left_out'])->toBe(['You pay $16,500 now.'])
+            ->and($check->signed('It is $7,000 for the site and $9,500 for the photos. They pay $16,500 in all.'))->toBe('It is $7,000 for the site and $9,500 for the photos. They pay $16,500 in all.')
+            ->and($check->without('It is $7,000 for the site and $9,500 for the photos, $16,500 in all.')['left_out'])->toBe([]);
+    });
 
     it('takes the answer that stands behind a question, and behind a short one that goes on', function (): void {
         $lines = ['Final numbers by when?', 'The 4th of March.', 'It is 300 dollars for both.', 'And the time?', 'Three months.', 'I live 90 minutes away.'];
@@ -116,6 +130,47 @@ describe('a sentence against the lines it names', function (): void {
         $check = new SaidNumbers(['It is 4,500 dollars.'], 'en', 'en');
 
         expect($check->signed($text.' They agreed.', [['start' => 0, 'end' => 40, 'lines' => [7]]]))->toBe('It is 4,500 dollars (verify). They agreed.');
+    });
+
+    it('leaves out of an email what nobody said, and keeps what somebody said', function (array $lines, ?string $spoken, string $invented, string $said): void {
+        $check = SaidNumbers::of($lines, $spoken, $said);
+
+        expect($check->without("Hi Ali. {$invented} Best, Sara."))->toBe(['text' => 'Hi Ali. Best, Sara.', 'left_out' => [$invented]])
+            ->and($check->without("Hi Ali. {$said} Best, Sara."))->toBe(['text' => "Hi Ali. {$said} Best, Sara.", 'left_out' => []]);
+    })->with([
+        'a weekday' => [['I send it on Monday.'], 'en', 'I send it on Friday.', 'I send it on Monday.'],
+        'tomorrow' => [['We talk next week.'], 'en', 'We talk tomorrow.', 'We talk next week.'],
+        'next week' => [['I call you tomorrow.'], 'en', 'I call you next week.', 'I call you tomorrow.'],
+        'a month' => [['We start in March.'], 'en', 'We start in April.', 'We start in March.'],
+        'a month said as a number' => [['من شهر 3 لشهر 12.'], 'ar', 'The books are open from April.', 'The books are open from March to December.'],
+        'the end of the month' => [['You get it this week.'], 'en', 'You get it by the end of the month.', 'You get it this week.'],
+        'a weekday in Urdu, spelled another way' => [['Jummay tak bhej doon gi.'], 'ur', 'I send it by Monday.', 'I send it by Friday.'],
+        'an account with letters' => [['The account is PK36 SCBL 0000 0011 2345 6702.'], 'en', 'Please pay to PK36SCBL0000009999999999.', 'Please pay to PK36SCBL0000001123456702.'],
+        'a half' => [['A third first, please.'], 'en', 'You pay half of it first.', 'You pay a third of it first.'],
+        'a third' => [['Aadha advance, aadha delivery pe.'], 'ur', 'You pay a third of it first.', 'You pay half of it first.'],
+        'a gift' => [['You get a double discount.'], 'en', 'The delivery is for free.', 'You get a double discount.'],
+        'German' => [['Das kostet 4.500 Euro.'], 'de', 'Das kostet 9.900 Euro.', 'Das kostet 4.500 Euro.'],
+        'French' => [['Cela coûte 4 500 euros, donc 4500.'], 'fr', 'Cela coûte 9900 euros.', 'Cela coûte 4500 euros.'],
+        'Turkish' => [['Fiyatı 4500 lira.'], 'tr', 'Fiyatı 9900 lira.', 'Fiyatı 4500 lira.'],
+        'Hindi' => [['कीमत ४५०० रुपये है।'], 'hi', 'It costs 9,900 rupees.', 'It costs 4,500 rupees.'],
+    ]);
+
+    it('has the sign on a number nobody said in a call of any language', function (string $spoken): void {
+        expect((new SaidNumbers(['4500 euro.'], $spoken, 'en'))->signed('It is 9,900 euros. It is 4,500 euros.'))->toBe('It is 9,900 euros (verify). It is 4,500 euros.');
+    })->with(['de', 'fr', 'tr', 'hi']);
+
+    it('has the sign on a day nobody said, and none on today in our own page', function (): void {
+        $check = SaidNumbers::of(['I send it on Monday.'], 'en', 'x');
+
+        expect($check->signed('They send it on Friday. They send it on Monday. They spoke today.'))->toBe('They send it on Friday (verify). They send it on Monday. They spoke today.')
+            ->and($check->without('Thank you for the call today. You get it today.'))->toBe(['text' => 'Thank you for the call today.', 'left_out' => ['You get it today.']]);
+    });
+
+    it('loses no word of a text with a broken letter', function (): void {
+        $check = SaidNumbers::of(['It is 4,500 dollars.'], 'en', 'x');
+
+        expect($check->signed("It is 9,900 dollars. Yes\xC3 and more."))->toContain('It is 9,900 dollars (verify).')->toContain('and more.')
+            ->and($check->without("Yes\xC3 and more.")['text'])->toContain('and more.');
     });
 });
 
@@ -301,7 +356,27 @@ describe('after a Live Assist call', function (): void {
         expect(app(AssistReport::class)->make(($this->ended)(), null)['follow_up_email'])->toBe(['subject' => 'Following up on our call', 'body' => 'You pay 40% first.', 'left_out' => ['The shop for $9,900']]);
 
         fakeAssistReportAi(($this->words)(['follow_up_email' => ['subject' => 'Our call', 'body' => 'You pay 90% first.']]));
-        expect(app(AssistReport::class)->make(($this->ended)(), null)['follow_up_email'])->toBeNull();
+        $session = ($this->ended)();
+        $report = app(AssistReport::class)->make($session, null);
+        expect($report['follow_up_email'])->toBeNull()->and($report['email_left_out'])->toBe(['You pay 90% first.']);
+
+        // The page says so, and a report made again without the model still does.
+        $session->forceFill(['report' => $report, 'report_status' => 'ready'])->save();
+        Filament::setCurrentPanel('app');
+        $this->actingAs($this->device->user->fresh(), 'web');
+        Livewire::test(AssistReportPage::class, ['session' => $session->id])->assertSee('Left out, because nobody said this in the call:')->assertSee('“You pay 90% first.”');
+        fakeAssistReportAi(fails: new AssistReportFailed('unavailable'));
+        expect(app(AssistReport::class)->make($session->fresh(), $report)['email_left_out'])->toBe(['You pay 90% first.']);
+    });
+
+    it('marks what was noted during the call like the rest', function (): void {
+        fakeAssistReportAi(($this->words)());
+        $session = ($this->ended)();
+        $session->forceFill(['summary' => 'The shop costs 5,400 dollars.', 'facts' => ['The shop costs 4,500 dollars', 'The plan comes on 15 March']])->save();
+        $report = app(AssistReport::class)->make($session->fresh(), null);
+
+        expect($report['running_summary'])->toBe('The shop costs 5,400 dollars (verify).')
+            ->and($report['facts'])->toBe(['The shop costs 4,500 dollars', 'The plan comes on 15 March (verify)']);
     });
 
     it('marks the summary of the call that stands in when the model gives none', function (): void {

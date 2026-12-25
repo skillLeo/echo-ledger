@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Services\Madad\KeyFacts;
 
+use IntlChar;
+
 /**
  * Checks the numbers of the AI call notes against the words of the call: the model writes the notes, this code reads every
  * amount, percent, number, how long, time, date and code of a bullet and looks for it in the lines the bullet comes from.
@@ -12,8 +14,8 @@ namespace App\Services\Madad\KeyFacts;
  * one, and a wrong price, percent, date or time is still found.
  *
  * Only this direction counts: a note is short, so a number of the lines that the bullet leaves out is normal. Weekdays,
- * a month without its day and "tomorrow" are not checked, nor what a number is about: "3 pages" passes when a line says
- * "at three". It never changes a bullet. The shared table note_cases.json holds the cases. Pure.
+ * a month without its day and "tomorrow" are asked for apart (daysNobodySaid). What a number is about is not checked: "3
+ * pages" passes when a line says "at three". It never changes a bullet. The shared table note_cases.json holds the cases. Pure.
  */
 final class NoteCheck
 {
@@ -72,6 +74,62 @@ final class NoteCheck
     public function doubts(string $bullet, array $from): array
     {
         return array_map(static fn (array $d): array => ['kind' => $d['fact']->kind, 'shown' => $d['fact']->text, 'heard' => $d['heard']], $this->doubtful($bullet, $from));
+    }
+
+    /** Whether the word lists know the language of a call. In another one nothing of it is checked here, and that is no "right". */
+    public static function knows(?string $call): bool
+    {
+        return $call === null || in_array($call, self::CALLS, true);
+    }
+
+    /**
+     * The days, months and "tomorrow", "next week" of a text in the language of the notes that no line of the call names.
+     * A date that was said names its month too.
+     *
+     * @param  list<string>|null  $lines  other lines than those of the call
+     * @return list<Fact>
+     */
+    public function daysNobodySaid(string $text, ?array $lines = null): array
+    {
+        $named = self::daysOf($this->withoutNames($text), $this->notes);
+        if ($named === []) {
+            return [];
+        }
+        $said = [];
+        foreach ($lines ?? $this->lines as $line) {
+            array_push($said, ...self::daysOf($line, self::languageOf($line, $this->call), true));
+        }
+
+        return array_values(array_filter($named, static fn (Fact $f): bool => ! array_any($said, static fn (Fact $s): bool => KeyFacts::same($f, $s))));
+    }
+
+    /**
+     * The days of [$text]. With [$said] the text is a line of the call and proves more: "5/3" and "month 3" their month, and
+     * Urdu in Latin letters, which each hand spells its own way, also its words with single letters ("Jummay", "Jumay").
+     *
+     * @return list<Fact>
+     */
+    private static function daysOf(string $text, string $lang, bool $said = false): array
+    {
+        $out = [];
+        foreach ($lang === 'ur-Latn' ? ['ur-Latn', 'en'] : [$lang] as $l) {
+            foreach ([$text, ...($said && $l === 'ur-Latn' ? [(string) preg_replace('/(\p{L})\1+/iu', '$1', $text)] : [])] as $spelled) {
+                foreach (KeyFacts::read($spelled, $l) as $f) {
+                    if (in_array($f->kind, KeyFacts::GROUPS[1], true)) {
+                        $out[] = $f;
+                    } elseif ($said && $f->kind === 'date' && preg_match('/^\d+-(\d+)$/', Text::str($f->value), $m) === 1) {
+                        $out[] = new Fact('month', $m[1]);
+                    }
+                }
+            }
+        }
+        if ($said && preg_match_all('/(?<!\p{L})(?:[وفبل]?شهر|ماہ|month|mahina)\s+(\p{Nd}{1,2})(?!\p{Nd})/iu', $text, $numbered) > 0) {
+            foreach ($numbered[1] as $month) {
+                $out[] = new Fact('month', ltrim((string) preg_replace_callback('/\p{Nd}/u', static fn (array $m): string => (string) IntlChar::charDigitValue($m[0]), $month), '0'));
+            }
+        }
+
+        return $out;
     }
 
     /** @return list<Fact> what a text in the language of the notes says, of the kinds that are checked */
