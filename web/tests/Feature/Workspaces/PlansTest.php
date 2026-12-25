@@ -203,8 +203,9 @@ describe('features on their routes', function () {
         $plan = Plan::free();
 
         expect($plan->allows('suggestions'))->toBeTrue()->and($plan->allows('record'))->toBeTrue()->and($plan->allows('export'))->toBeTrue();
-        // Suggested fixes are no feature at all: a plan cannot name them on the Plans page. Every paid feature it can.
-        expect(Plan::FEATURES)->toBe(Features::paid())->and(Plan::FEATURES)->toContain('views')->not->toContain('suggestions');
+        // Suggested fixes are no feature at all: a plan cannot name them on the Plans page. Every paid feature it can, one still
+        // hidden behind its flag too.
+        expect(Plan::FEATURES)->toBe([...Features::paid(), ...Features::hidden()])->and(Plan::FEATURES)->toContain('views')->not->toContain('suggestions');
         $plan->update(['features' => ['record' => false]]);
         expect($plan->fresh()->allows('record'))->toBeTrue();
     });

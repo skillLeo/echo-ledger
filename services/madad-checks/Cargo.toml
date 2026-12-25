@@ -1,0 +1,17 @@
+[package]
+name = "madad-checks"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.90"
+publish = false
+description = "Decides during a call whether a card is right: a price that is not the agreed one, something else than a few minutes ago, extra work inside a price. No network, no clock, no threads."
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+madad-core = { path = "../madad-core" }
+madad-days = { path = "../madad-days" }
+madad-record = { path = "../madad-record" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

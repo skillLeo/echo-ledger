@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Services\Entitlements;
 
+use App\Models\User;
+use App\Services\InterfaceFlags;
 use App\Support\Brand;
 
 /**
@@ -38,7 +40,19 @@ final class Features
         'premium_engines' => ['name' => 'Premium engines', 'description' => 'Extra transcription engines for the hardest calls and languages.', 'cost' => self::PAID],
         'live_translate' => ['name' => 'Live Translate', 'description' => 'Live subtitles in your language for games and videos.', 'cost' => self::PAID],
         'ai_notes' => ['name' => 'AI notes', 'description' => 'Project notes, memory and Ask about a project.', 'cost' => self::PAID],
+        // Madad (madad/main): shown only while its flag is on (FLAGGED).
+        'call_translate' => ['name' => 'Translated captions', 'description' => 'Read the other person in your language while they speak.', 'cost' => self::PAID],
     ];
+
+    /**
+     * Madad: features people see only while their interface flag is on: in the apps' entitlements for the people it is
+     * on for, everywhere else (plan cards, the console, the website, whose visitors are not signed in) once it is on for
+     * everyone. Until then a plan may grant one (Admin › Plans lists every feature) and the server gates it as any other:
+     * a request for it answers `feature_not_in_plan` where the plan leaves it out.
+     *
+     * @var array<string, string> feature => interface flag
+     */
+    public const FLAGGED = ['call_translate' => 'gt_captions'];
 
     /**
      * Since V23-15 (plan CA-A10): the Call Assistant's own features a plan can leave out, kept in the plan's `features`
@@ -89,30 +103,54 @@ final class Features
     public const OWN_ENGINES = ['own_groq', 'on_device'];
 
     /**
-     * The registry as people read it: ALL with the product's name in the names and descriptions that have it.
+     * The registry as people read it: ALL with the product's name in the names and descriptions that have it, less the
+     * features whose flag is off (FLAGGED): for [$person] when given, else for everyone.
      *
      * @return array<string, array{name: string, description: string, cost: string}>
      */
-    public static function all(): array
+    public static function all(?User $person = null, ?int $workspaceId = null): array
     {
-        return array_map(fn (array $f): array => ['name' => Brand::fill($f['name']), 'description' => Brand::fill($f['description'])] + $f, self::ALL);
+        $shown = array_diff_key(self::ALL, array_flip(self::hidden($person, $workspaceId)));
+
+        return array_map(fn (array $f): array => ['name' => Brand::fill($f['name']), 'description' => Brand::fill($f['description'])] + $f, $shown);
     }
 
-    /** @return list<string> */
-    public static function keys(): array
+    /** @return list<string> the keys of all() */
+    public static function keys(?User $person = null, ?int $workspaceId = null): array
     {
-        return array_keys(self::ALL);
+        return array_values(array_diff(array_keys(self::ALL), self::hidden($person, $workspaceId)));
     }
 
-    /** @return list<string> */
-    public static function paid(): array
+    /** @return list<string> the paid ones of keys() */
+    public static function paid(?User $person = null, ?int $workspaceId = null): array
     {
-        return array_keys(array_filter(self::ALL, fn (array $f): bool => $f['cost'] === self::PAID));
+        return array_values(array_filter(self::keys($person, $workspaceId), fn (string $f): bool => self::ALL[$f]['cost'] === self::PAID));
+    }
+
+    /**
+     * The flagged features (FLAGGED) people do not see yet: those whose flag is off for [$person] when given, else those
+     * whose flag is not on for everyone.
+     *
+     * @return list<string>
+     */
+    public static function hidden(?User $person = null, ?int $workspaceId = null): array
+    {
+        $flags = app(InterfaceFlags::class);
+
+        return array_keys(array_filter(self::FLAGGED, fn (string $flag): bool => $person !== null
+            ? ! $flags->active($flag, $person, $workspaceId)
+            : ! $flags->forEveryone($flag)));
     }
 
     public static function isFree(string $feature): bool
     {
         return (self::ALL[$feature]['cost'] ?? self::PAID) === self::FREE;
+    }
+
+    /** A feature's description as people read it (the product's name in it), flagged or not, or '' for an unknown one. */
+    public static function description(string $feature): string
+    {
+        return isset(self::ALL[$feature]) ? Brand::fill(self::ALL[$feature]['description']) : '';
     }
 
     /** The feature's name as people read it (the product's name in it, as all() has it), or its key for an unknown one. */

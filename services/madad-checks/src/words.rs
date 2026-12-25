@@ -1,0 +1,165 @@
+//! The words around a value: `data/words.json`, the same table that reads finished calls. People mix languages in one
+//! line, so every list is looked for in all four ways of writing, but for the few words that say something else in the
+//! language of the line (`not_in`).
+
+use std::collections::HashMap;
+use std::ops::Range;
+use std::sync::OnceLock;
+
+use madad_core::data::strings;
+use madad_core::key_facts::arabic_prefixes;
+use madad_core::text::{Token, tokens};
+use serde_json::Value;
+
+const TABLE: &str = include_str!("../data/words.json");
+
+/// The lists the checks read. The table holds more: finished calls need them.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum List {
+    /// "included", "in the price", شامل
+    Included,
+    /// "for free", مجانا
+    ForFree,
+    /// A deposit, the rest, an instalment.
+    Part,
+    /// So much less or more.
+    Change,
+    /// Somebody sends money: what he sends is seldom the whole price.
+    Sends,
+    /// A "no" that answers and takes back the number before it: "no", لا, نہیں
+    No,
+    /// "is that okay?" behind an offer: it stays an offer.
+    Tags,
+    /// An order to a machine. No name of a topic holds one.
+    Orders,
+}
+
+impl List {
+    pub const ALL: [List; 8] = [List::Included, List::ForFree, List::Part, List::Change, List::Sends, List::No, List::Tags, List::Orders];
+
+    fn key(self) -> &'static str {
+        match self {
+            List::Included => "included",
+            List::ForFree => "for_free",
+            List::Part => "part",
+            List::Change => "change",
+            List::Sends => "sends",
+            List::No => "no",
+            List::Tags => "tags",
+            List::Orders => "orders",
+        }
+    }
+}
+
+/// How something is written. Urdu keeps its آ when words are compared, so its lines have an index of their own.
+const WRITINGS: [&str; 4] = ["en", "ar", "ur", "ur-Latn"];
+
+/// Folded phrases, found by their first word.
+pub(crate) struct Phrases<T> {
+    by_first: HashMap<String, Vec<(Vec<String>, T)>>,
+}
+
+impl<T> Default for Phrases<T> {
+    fn default() -> Self {
+        Phrases { by_first: HashMap::new() }
+    }
+}
+
+impl<T: Copy> Phrases<T> {
+    /// `the`: the phrase is a name, so it stands also without its الـ ("للموقع" is الموقع).
+    pub fn put(&mut self, phrase: &str, lang: &str, the: bool, about: T) {
+        let words: Vec<String> = tokens(phrase, lang).into_iter().map(|token| token.word).collect();
+        let Some(first) = words.first() else { return };
+        let bare = the.then(|| arabic_prefixes(first).into_iter().find(|(prefix, _)| *prefix == "ال")).flatten();
+        for first in [Some(first.clone()), bare.map(|(_, rest)| rest)].into_iter().flatten() {
+            self.by_first.entry(first).or_default().push((words.clone(), about));
+        }
+    }
+
+    /// Every phrase in these words: where it stands and what it is about. Letters that grow onto an Arabic word do not hide it.
+    pub fn find(&self, words: &[Token]) -> Vec<(Range<usize>, T)> {
+        let mut found = Vec::new();
+        for (i, token) in words.iter().enumerate() {
+            let grown = arabic_prefixes(&token.word).into_iter().map(|(_, rest)| rest);
+            for first in std::iter::once(token.word.clone()).chain(grown) {
+                for (phrase, about) in self.by_first.get(&first).into_iter().flatten() {
+                    let is_there = words.get(i..i + phrase.len()).is_some_and(|here| here.iter().zip(phrase).skip(1).all(|(word, other)| word.word == *other));
+                    if is_there {
+                        found.push((i..i + phrase.len(), *about));
+                    }
+                }
+            }
+        }
+        found
+    }
+}
+
+/// The lists for a line in this language, each phrase with the way it is written in.
+fn lists(lang: &str) -> &'static HashMap<List, Phrases<&'static str>> {
+    static ALL: OnceLock<[HashMap<List, Phrases<&'static str>>; 4]> = OnceLock::new();
+    let all = ALL.get_or_init(|| {
+        let table: Value = serde_json::from_str(TABLE).unwrap_or_default();
+        WRITINGS.map(|lang| {
+            let not_in = strings(&table["not_in"][lang]);
+            let read = |list: List| {
+                let mut phrases = Phrases::default();
+                for writing in WRITINGS {
+                    for phrase in strings(&table["lists"][list.key()][writing]) {
+                        if writing == lang || !not_in.contains(&phrase) {
+                            phrases.put(&phrase, lang, false, writing);
+                        }
+                    }
+                }
+                phrases
+            };
+            List::ALL.into_iter().map(|list| (list, read(list))).collect()
+        })
+    });
+    &all[WRITINGS.iter().position(|known| *known == lang).unwrap_or(0)]
+}
+
+/// Where words of this list stand, with the way each is written in: `en`, `ar`, `ur` or `ur-Latn`.
+pub(crate) fn find(list: List, words: &[Token], lang: &str) -> Vec<(Range<usize>, &'static str)> {
+    lists(lang)[&list].find(words)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_list_is_in_the_table_in_all_four_ways_of_writing() {
+        let table: Value = serde_json::from_str(TABLE).expect("data/words.json is valid JSON");
+        for list in List::ALL {
+            for writing in WRITINGS {
+                assert!(!strings(&table["lists"][list.key()][writing]).is_empty(), "{} has no words in {writing}", list.key());
+            }
+        }
+    }
+
+    #[test]
+    fn a_phrase_is_found_as_whole_words() {
+        let stands = |list: List, text: &str, lang: &str| !find(list, &tokens(text, lang), lang).is_empty();
+        assert!(stands(List::Included, "and the app is included, right?", "en"));
+        assert!(stands(List::Included, "والتطبيق شامل", "ar"));
+        assert!(stands(List::ForFree, "وتعطينا إياه مجانًا", "ar"));
+        assert!(stands(List::ForFree, "app muft hai", "ur-Latn"));
+        assert!(stands(List::ForFree, "ایپ free ہے", "ur"), "an English word in an Urdu line");
+        assert!(!stands(List::ForFree, "freelance work", "en"));
+        assert!(!stands(List::Included, "The website is ready.", "en"));
+    }
+
+    #[test]
+    fn a_name_stands_also_without_its_article() {
+        let mut names = Phrases::default();
+        names.put("الموقع", "ar", true, 1);
+        names.put("تطبيق الجوال", "ar", true, 2);
+        let found = |text: &str| -> Vec<i32> { names.find(&tokens(text, "ar")).into_iter().map(|(_, about)| about).collect() };
+        for text in ["أربعة آلاف ريال للموقع", "والموقع جاهز", "الموقع", "نبغى موقع جديد", "بموقعنا الموقع"] {
+            assert!(found(text).contains(&1), "{text}");
+        }
+        assert_eq!(found("موقعنا"), Vec::<i32>::new(), "our site is another word");
+        assert_eq!(found("وتطبيق الجوال معه"), [2]);
+        assert_eq!(found("تطبيق جديد"), Vec::<i32>::new());
+    }
+}

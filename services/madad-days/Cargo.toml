@@ -1,0 +1,16 @@
+[package]
+name = "madad-days"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.90"
+publish = false
+description = "Days off, two clocks and prayer times for the day check, shared by the relay and the desktop app. Tables with a source for each row. No network, no clock, no log."
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+serde_json = { version = "1", features = ["preserve_order"] }
+
+[dev-dependencies]
+madad-core = { path = "../madad-core" }

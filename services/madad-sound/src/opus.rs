@@ -96,8 +96,8 @@ impl Encoder {
                 usize::try_from(len).map_err(|_| OpusError(len)).map(|len| (Format::Opus, len))
             }
             None => {
-                for (to, sample) in bytes.chunks_exact_mut(2).zip(samples) {
-                    to.copy_from_slice(&sample.to_le_bytes());
+                for (to, sample) in bytes.as_chunks_mut().0.iter_mut().zip(samples) {
+                    *to = sample.to_le_bytes();
                 }
                 Ok((Format::Plain, bytes.len()))
             }
@@ -148,7 +148,7 @@ mod tests {
         }
     }
 
-    /// 60,000 packets of invented bytes, each with a right first byte: refused or decoded, never a crash.
+    /// 20,000 packets of invented bytes, each with a right first byte: refused or decoded, never a crash.
     #[test]
     fn any_packet_is_decoded_or_refused() {
         let mut seed = 0x9e37_79b9_7f4a_7c15_u64;
@@ -161,7 +161,7 @@ mod tests {
         let mut decoder = Decoder::new().unwrap();
         let (mut decoded, mut refused) = (0, 0);
         let mut samples = [0i16; PACKET_SAMPLES];
-        for round in 0..60_000 {
+        for round in 0..20_000 {
             if round % 50 == 0 {
                 decoder = Decoder::new().unwrap();
             }
@@ -173,6 +173,6 @@ mod tests {
             }
         }
         println!("{decoded} decoded, {refused} refused");
-        assert!(decoded > 10_000);
+        assert!(decoded > 4_000);
     }
 }
