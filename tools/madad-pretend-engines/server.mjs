@@ -7,12 +7,17 @@ import { createServer } from 'node:http';
 import assemblyaiSync from './engines/assemblyai-sync.mjs';
 import azureMai from './engines/azure-mai.mjs';
 import gemini from './engines/gemini-3.8-flash.mjs';
+import gptAstra from './engines/gpt-6.3-astra.mjs';
 import gptTranscribe from './engines/gpt-transcribe.mjs';
+import groqWhisper from './engines/groq-whisper.mjs';
+import munsit from './engines/munsit.mjs';
+import sada from './engines/sada.mjs';
 import scribe from './engines/scribe-v3.mjs';
+import soniox from './engines/soniox-async-v6.mjs';
 import { Mistake } from './mistake.mjs';
 import { clipOf, clipsIn, jsonOf, partsOf, textsOf } from './read.mjs';
 
-const ENGINES = [azureMai, assemblyaiSync, scribe, gptTranscribe, gemini];
+const ENGINES = [azureMai, assemblyaiSync, scribe, gptTranscribe, sada, munsit, soniox, groqWhisper, gemini, gptAstra];
 /** Every address of every engine. `{name}` stands for one piece of a path. */
 const ROUTES = ENGINES.flatMap((engine) => Object.entries({ ...engine.open, ...engine.routes }).map(([route, answer]) => ({
   engine,
@@ -32,7 +37,8 @@ const FAULTS = {
   never: {},
   gone: { cut: true },
   broken: { cut: true },
-  empty: { row: { text: '', writes: '' } },
+  // `nothing`: not even what an engine writes for a clip in which nobody spoke.
+  empty: { row: { text: '', writes: '', nothing: true } },
   nonsense: { row: { text: NONSENSE, hears: NONSENSE } },
   refuses: { refuse: 'model' },
   'no-key': { refuse: 'key' },
@@ -299,6 +305,8 @@ export class PretendEngines {
     const copyOf = (kind, id) => all(kind).find((copy) => copy.id === id);
     return {
       all: (kind) => all(kind).map((copy) => copy.data),
+      /** Also what was deleted. */
+      ever: (kind) => this.#copies.filter((copy) => copy.engine === engine && copy.kind === kind).map((copy) => copy.data),
       find: (kind, id) => copyOf(kind, id)?.data,
       keep: (kind, id, data = {}) => {
         this.#copies.push({ engine, kind, id, request, deleted: false, data });

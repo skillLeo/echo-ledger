@@ -12,7 +12,12 @@ You need Node 22 or newer. There is nothing to install. Run the commands from th
 | `assemblyai-sync` | `POST /v1/transcribe` (universal-3-6-pro), `GET /v1/warm` | 25 December 2026 |
 | `scribe-v3` | `POST /v1/speech-to-text` (scribe_v3), `DELETE /v1/speech-to-text/transcripts/{id}` | 25 December 2026 |
 | `gpt-transcribe` | `POST /v1/audio/transcriptions` | 25 December 2026 |
+| `sada` (EchoNova) | `POST /v1/speech-to-text/sync`, `DELETE /v1/speech-to-text/jobs/{id}` | 25 December 2026 |
+| `munsit` | `POST /api/v1/audio/transcribe` (munsit and munsit-en-ar) | 25 December 2026 |
+| `soniox-async-v6` | `POST /v1/files`, `POST /v1/transcriptions`, `GET /v1/transcriptions/{id}`, `GET /v1/transcriptions/{id}/transcript`, and `DELETE` for both | 25 December 2026 |
+| `groq-whisper` | `POST /openai/v1/audio/transcriptions` (whisper-large-v3 and -turbo) | 25 December 2026 |
 | `gemini-3.8-flash`, a judge | `POST /v1beta/models/{model}:generateContent` | 25 December 2026 |
+| `gpt-6.3-astra`, a judge | `POST /v1/responses`, `DELETE /v1/responses/{id}` | 25 December 2026 |
 
 | Fault | What happens |
 |---|---|
@@ -22,11 +27,11 @@ You need Node 22 or newer. There is nothing to install. Run the commands from th
 | `broken` | a 200 whose JSON stops in the middle, or `missing` characters before its end |
 | `empty` | a 200 without a word, as if nobody spoke |
 | `nonsense` | a 200 in the right shape, with words and a number that nobody said |
-| `refuses` | the model will not answer this question (`gemini-3.8-flash` only) |
+| `refuses` | the model will not answer this question (judges only) |
 | `no-key` | the key was taken away: 401 |
-| `no-money` | the money is used up: 402, or what this engine sends. OpenAI sends a 429, as for `busy` |
+| `no-money` | the money is used up: 402, or what this engine sends. OpenAI sends a 429, as for `busy`; Groq a 400; Azure a 403 |
 | `busy` | too many requests: 429. It says how long to wait only when the real one does; with `ms` it always does, in whole seconds |
-| `down` | the engine is overloaded: 503 |
+| `down` | the engine is overloaded: 503, for Munsit 500 |
 | `repeats` | an error that says the key, every text of the request and the words of the clip again: none of it may reach a log |
 
 The clip and the whole request are kept, whatever the fault. `on` breaks one kind of request only, a method or one
@@ -81,7 +86,7 @@ A list of rows. The first row that fits the clip gives the answer.
 | `id` | `null`: `scribe-v3` keeps the transcript but does not say its id, so nobody can delete it |
 | `hears` | for a judge: the words at the doubtful place. It answers with the reading that has them, A or B, and `other` when none has |
 | `writes` | for a judge: its whole answer, letter for letter: a wrong JSON, or `{"answer":"A","words":"seven"}` for a judge that always likes the first one |
-| `finish` | for a judge: why it stopped, in place of `STOP`: `MAX_TOKENS`, `SAFETY` |
+| `finish` | how it ended, in place of the good end: `MAX_TOKENS` or `SAFETY` for `gemini-3.8-flash`; `max_output_tokens`, `content_filter` or `failed` for `gpt-6.3-astra`; `processing` for `sada` (too long: a 202 without the words); `error` for `soniox-async-v6` |
 
 A judge takes only rows with `hears` or `writes`, and every other engine only rows with words. One row can have both.
 
@@ -179,6 +184,47 @@ correct it here. Where a page gives a limit without the answer above it, the ans
 - Guesses: the codes in the other errors, the 413 for a file above 25 MB, that a file name without a known ending is
   refused, and that `languages` is always there.
 
+`sada`
+
+- The text alone: no word has a time, and nothing says how sure it is.
+- Spoken Arabic numbers become digits unless `numbers_as_digits` is `false`. Here only one to ten, a hundred and
+  thousands do.
+- Arabic that was sent as `en` comes back garbled: each Arabic word is "zub".
+- The same sound with the same options gives the same old job, also a deleted one, unless a new `Idempotency-Key` is
+  sent.
+- The job stays with the vendor until it is deleted. One that still runs cannot be deleted.
+- Guesses: how a wrong yes or no and a wrong `terminology` are refused, and the parts of `segments` and `speakers`.
+
+`munsit`
+
+- `munsit-en-ar` gives word times only when asked. How sure it is comes only when asked. A language it does not know is
+  no error.
+- **No page shows how a copy is deleted.** So no such call exists here: every delete gets a 404 and the copy stays in
+  `copies`. A driver must not take that 404 for "it is gone".
+- `munsit` hears Arabic only, and `munsit-en-ar` may write Arabic in English when it is told `en`: neither is played.
+- Guesses: the code of a wrong request (40001), an empty list where no times were asked for, and that raw samples are
+  refused.
+
+`soniox-async-v6`
+
+- One clip needs four requests before its words are there, and two deletes after it.
+- A transcription is `queued`, then `processing`, for at least 50 ms (`after_ms` says longer). It cannot be deleted or
+  fetched in that time (409).
+- One whose file is deleted too early fails with `file_not_found`. A file that is no sound fails with
+  `invalid_audio_file`.
+- A token is a part of a word; a space in front of it starts the next word.
+- `slow` delays each of its requests: use `on` for one of them.
+- Guesses: `invalid_request` as the kind of a wrong request. One page calls a failed one `error`, another `failed`: here
+  it is `error`.
+
+`groq-whisper`
+
+- Where nobody spoke it writes "Thank you.", and only `no_speech_prob` and `avg_logprob` of the segment say so.
+- No word says how sure it is. The text starts with a space.
+- When the spend limit is reached it sends a 400 with the code `blocked_api_access`.
+- Guesses: the whole answer around the segments (no page shows one), the kind of each error, `Retry-After: 2`, and the
+  limit of 25 MB. It does not say the `prompt` back, as Whisper sometimes does: use a row for that.
+
 `gemini-3.8-flash`
 
 - The JSON it writes is a text inside the JSON of the answer.
@@ -190,3 +236,13 @@ correct it here. Where a page gives a limit without the answer above it, the ans
 - Guesses: the body of every error; 401 for a wrong key (one page says 401, another counts it among the 400s); the
   status name beside the 402; a fence around the JSON when the request does not ask for JSON; an answer without `parts`
   for an empty text.
+
+`gpt-6.3-astra`
+
+- The first item of `output` is the model's thinking, without a word of the answer. The answer is in the `message` after
+  it.
+- A question it will not answer is a `refusal` in place of the text; one that was cut off is a 200 with the status
+  `incomplete`.
+- A strict schema must ask for every field and allow no other one.
+- It keeps the answer unless the request says `store: false`.
+- Guesses: an unknown id at the delete, and a fence around the JSON when the request has no schema.

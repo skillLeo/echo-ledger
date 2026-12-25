@@ -52,7 +52,7 @@ function transcribe({ query, parts, pick, store }) {
 
   const phrases = phrasesOf(row, ms);
   // Sounds that are no words are written down unless the request says no: guessed how this one reads and where it stands.
-  const noise = form.text('tag_audio_events') !== 'false' && { text: '(noise)', start_ms: 0, end_ms: 0, type: 'audio_event', confidence: 0.9 };
+  const noise = !row.nothing && form.text('tag_audio_events') !== 'false' && { text: '(noise)', start_ms: 0, end_ms: 0, type: 'audio_event', confidence: 0.9 };
   if (noise) phrases.unshift({ text: noise.text, words: [noise] });
   const seconds = (from, to) => (granularity === 'none' || from === undefined ? {} : { start: from / 1000, end: to / 1000 });
   const words = phrases.flatMap((phrase) => phrase.words.map(({ text, type = 'word', start_ms, end_ms, confidence }) => ({

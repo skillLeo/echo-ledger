@@ -3,6 +3,7 @@
 
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { request as httpRequest } from 'node:http';
@@ -94,6 +95,10 @@ describe('the pretend engines', () => {
     return { status: answer.status, headers: answer.headers, json: await answer.json() };
   }
   const scribe = (sound, fields = {}, { key = KEY, path = '/v1/speech-to-text', signal } = {}) => form(path, key ? { 'xi-api-key': key } : {}, sound, { model_id: 'scribe_v3', language_code: 'en', tag_audio_events: 'false', ...fields }, signal);
+  /** One Idempotency-Key for each clip, as a driver should send it. */
+  const sada = (sound, fields = {}, { key = KEY, once = randomUUID(), signal } = {}) => form('/v1/speech-to-text/sync', { ...(key && { Authorization: `Bearer ${key}` }), ...(once && { 'Idempotency-Key': once }) }, sound, { language: 'en', numbers_as_digits: 'false', ...fields }, signal);
+  const munsit = (sound, fields = {}, { key = KEY, signal } = {}) => form('/api/v1/audio/transcribe', key ? { 'x-api-key': key } : {}, sound, { model: 'munsit', return_confidence: 'true', ...fields }, signal);
+  const groq = (sound, fields = {}, { key = KEY, signal } = {}) => form('/openai/v1/audio/transcriptions', key ? { Authorization: `Bearer ${key}` } : {}, sound, { model: 'whisper-large-v3', language: 'en', response_format: 'verbose_json', 'timestamp_granularities[]': ['word', 'segment'], ...fields }, signal);
   const openai = (sound, fields = {}, { key = `Bearer ${KEY}`, signal } = {}) => form('/v1/audio/transcriptions', key ? { Authorization: key } : {}, sound, { model: 'gpt-transcribe', 'languages[]': 'en', 'include[]': 'logprobs', ...fields }, signal);
 
   /** The judge's question: the sentence with its gap, and the two readings. */
@@ -103,6 +108,17 @@ describe('the pretend engines', () => {
     const body = { contents: [{ role: 'user', parts: [{ inlineData: { mimeType: mime, data: data ?? sound.toString('base64') } }, { text: ask }] }], generationConfig: config, store };
     const answer = await fetch(`${engines.address}/v1beta/models/${model}:generateContent`, { method: 'POST', body: JSON.stringify(body), signal, headers: { 'content-type': 'application/json', ...(key && { 'x-goog-api-key': key }) } });
     return { status: answer.status, headers: answer.headers, json: await answer.json() };
+  }
+  const HELD = { type: 'json_schema', name: 'heard', strict: true, schema: { type: 'object', properties: { answer: { type: 'string', enum: ['A', 'B', 'other'] }, words: { type: 'string' } }, required: ['answer', 'words'], additionalProperties: false } };
+  async function astra(sound, { ask = question('seven', 'nine'), format = HELD, effort = 'low', store = false, url, key = KEY, model = 'gpt-6.3-astra', signal } = {}) {
+    const body = { model, store, reasoning: { effort }, text: { format }, input: [{ role: 'user', content: [{ type: 'input_audio', audio_url: url ?? `data:audio/wav;base64,${sound.toString('base64')}` }, { type: 'input_text', text: ask }] }] };
+    return call('POST', '/v1/responses', body, { key, signal });
+  }
+  /** Any address with the key behind the word Bearer; `json` is null for an answer without a body. */
+  async function call(method, path, body, { key = KEY, signal } = {}) {
+    const answer = await fetch(engines.address + path, { method, signal, body: body && JSON.stringify(body), headers: { ...(body && { 'content-type': 'application/json' }), ...(key && { Authorization: `Bearer ${key}` }) } });
+    const text = await answer.text();
+    return { status: answer.status, headers: answer.headers, json: text ? JSON.parse(text) : null };
   }
   const written = (json) => json.candidates[0].content.parts?.[0].text ?? '';
 
@@ -418,14 +434,252 @@ describe('the pretend engines', () => {
     });
   });
 
+  describe('EchoNova', () => {
+    test('gives the text alone in its envelope, and keeps the job until it is deleted', async () => {
+      engines.answers([{ text: 'the price is nine thousand' }]);
+      const { status, json } = await sada(wav(1, 6000));
+      assert.equal(status, 200);
+      assert.deepEqual({ ...json, data: { ...json.data, jobId: 'id' } }, {
+        data: { jobId: 'id', status: 'completed', transcription: 'the price is nine thousand', durationSeconds: 6, language: 'en', numbersAsDigits: false, identifySpeakers: false, segments: [], speakers: [], creditsConsumed: 10 },
+        success: true, statusCode: 200, errorMessage: null,
+      });
+      const erase = async (id) => { const { status: code, json: said } = await call('DELETE', `/v1/speech-to-text/jobs/${id}`); return [code, said.data?.deleted ?? said.errorMessage]; };
+      assert.deepEqual(engines.copies(), [{ engine: 'sada', kind: 'job', id: json.data.jobId, request: 1, deleted: false }]);
+      assert.deepEqual(await erase('no-id'), [400, 'Invalid identifier']);
+      assert.deepEqual(await erase(json.data.jobId), [200, true]);
+      assert.deepEqual(await erase(json.data.jobId), [404, 'STT Job not found']);
+    });
+
+    test('the same clip again is the same old job, also a deleted one, unless there is a new Idempotency-Key', async () => {
+      engines.answers([{ text: 'hello' }]);
+      const id = async (...args) => (await sada(...args)).json.data?.jobId;
+      const first = await id(wav(1), {}, { once: null });
+      await call('DELETE', `/v1/speech-to-text/jobs/${first}`);
+      assert.equal(await id(wav(1), {}, { once: null }), first);
+      assert.notEqual(await id(wav(2), {}, { once: null }), first);
+      assert.notEqual(await id(wav(1), { language: 'auto' }, { once: null }), first);
+      const other = await id(wav(1), {}, { once: 'one' });
+      assert.notEqual(other, first);
+      assert.equal(await id(wav(1), {}, { once: 'one' }), other);
+      assert.equal((await sada(wav(2), {}, { once: 'one' })).status, 409);
+    });
+
+    test('writes spoken Arabic numbers as digits unless told not to, and garbles Arabic that was sent as English', async () => {
+      engines.answers([{ text: 'السعر تسعة آلاف ريال' }]);
+      const text = async (fields) => (await sada(wav(1), fields)).json.data.transcription;
+      assert.equal(await text({ language: 'ar' }), 'السعر تسعة آلاف ريال');
+      assert.equal(await text({ language: 'ar', numbers_as_digits: undefined }), 'السعر 9000 ريال');
+      assert.equal(await text({ language: 'en' }), 'zub zub zub zub');
+    });
+
+    test('a job that runs too long comes without its words and cannot be deleted yet', async () => {
+      engines.answers([{ text: 'hello', finish: 'processing' }]);
+      const { status, json } = await sada(wav(1));
+      assert.deepEqual([status, json.success, json.data.status, json.data.transcription], [202, true, 'processing', undefined]);
+      assert.equal((await call('DELETE', `/v1/speech-to-text/jobs/${json.data.jobId}`)).json.errorMessage, 'Job is still processing');
+    });
+
+    test('refuses what the real one does not take', async () => {
+      engines.answers([{ text: 'hello' }]);
+      const why = async (...args) => { const { status, json } = await sada(...args); assert.deepEqual([json.data, json.success, json.statusCode], [null, false, status]); return json.errorMessage; };
+      assert.equal(await why(null), 'File is required');
+      assert.equal(await why(wav(1), { more: new Blob([wav(2)]) }), 'Unexpected file field - more');
+      assert.equal(await why(wav(1), { language: 'ur' }), 'language must be one of: auto, ar, en');
+      assert.equal(await why(pcm(1)), 'Could not read the audio length. Try another file.');
+      assert.equal(await why(wav(1, 600_001)), 'Audio exceeds the 10-minute limit.');
+      assert.equal(await why(wav(1), { numbers_as_digits: 'no' }), 'numbers_as_digits must be a boolean value');
+      assert.equal(await why(wav(1), {}, { key: null }), 'Unauthorized');
+    });
+  });
+
+  describe('Munsit', () => {
+    test('gives words with their times in seconds, and how sure it is when asked', async () => {
+      engines.answers([{ text: 'نعم خالد', confidence: 0.7 }]);
+      const { json } = await munsit(wav(1));
+      assert.deepEqual([json.statusCode, json.message, json.data.transcription, json.data.duration], [200, 'Success', 'نعم خالد', 1]);
+      assert.deepEqual(json.data.timestamps[0], { word: 'نعم', start: 0, end: 0.428, confidence: 0.7 });
+      const kinds = async (fields) => (await munsit(wav(1), fields)).json.data.timestamps.map((word) => Object.keys(word).length);
+      assert.deepEqual(await kinds({ return_confidence: undefined }), [3, 3]);
+      assert.deepEqual(await kinds({ model: 'munsit-en-ar' }), [], 'this model gives none unless asked');
+      assert.deepEqual(await kinds({ model: 'munsit-en-ar', return_timestamps: 'true', language: 'klingon' }), [4, 4], 'a language it does not know is no error');
+    });
+
+    test('keeps the clip, and no call that a page shows takes it back', async () => {
+      engines.answers([{ text: 'نعم' }]);
+      const { transcriptionId: id } = (await munsit(wav(1))).json.data;
+      const answer = await fetch(`${engines.address}/api/v1/history/speech-to-text/${id}`, { method: 'DELETE', headers: { 'x-api-key': KEY } });
+      assert.equal(answer.status, 404);
+      assert.deepEqual(engines.copies().map((copy) => [copy.id, copy.deleted]), [[id, false]]);
+    });
+
+    test('refuses what the real one does not take', async () => {
+      engines.answers([{ text: 'نعم' }]);
+      assert.deepEqual((await munsit(wav(1), {}, { key: null })).json, { errorCode: 40101, errorMessage: 'Invalid API key' });
+      for (const [sound, fields] of [[null, {}], [wav(1), { model: 'munsit-1' }], [pcm(1), {}]]) assert.equal((await munsit(sound, fields)).status, 400);
+    });
+  });
+
+  describe('Soniox, clips as files', () => {
+    const upload = async (sound) => { const { status, json } = await form('/v1/files', { Authorization: `Bearer ${KEY}` }, sound, { client_reference_id: 'clip' }); return [status, json.id]; };
+    const order = (file_id, changes = {}) => call('POST', '/v1/transcriptions', { model: 'stt-async-v6', file_id, language_hints: ['en'], ...changes });
+    async function ready(id) {
+      const seen = new Set();
+      for (;;) {
+        const { json } = await call('GET', `/v1/transcriptions/${id}`);
+        seen.add(json.status);
+        if (['completed', 'error'].includes(json.status)) return { seen: [...seen], json };
+        await new Promise((done) => { setTimeout(done, 5); });
+      }
+    }
+
+    test('file, transcription, wait, words, and two deletes in the right order', async () => {
+      engines.answers([{ text: 'nine thousand.', confidence: 0.8, after_ms: 1000 }]);
+      const [made, file] = await upload(wav(1));
+      const { status, json: job } = await order(file);
+      assert.deepEqual([made, status, job.status, job.file_id, job.audio_duration_ms], [201, 201, 'queued', file, 0]);
+      const path = `/v1/transcriptions/${job.id}`;
+      for (const [method, where] of [['DELETE', path], ['GET', `${path}/transcript`]]) {
+        const { status: code, json } = await call(method, where);
+        assert.deepEqual([code, json.error_type], [409, 'transcription_invalid_state'], `${method} while it runs`);
+      }
+      const { seen, json } = await ready(job.id);
+      assert.deepEqual([seen, json.audio_duration_ms], [['queued', 'processing', 'completed'], 1000]);
+      const { json: heard } = await call('GET', `${path}/transcript`);
+      assert.equal(heard.text, 'nine thousand.');
+      assert.deepEqual(heard.tokens.map((token) => token.text), ['nine', ' thou', 'sand', '.']);
+      assert.deepEqual(Object.keys(heard.tokens[0]), ['text', 'start_ms', 'end_ms', 'confidence']);
+      assert.equal(engines.copies().filter((copy) => copy.deleted).length, 0);
+      assert.deepEqual([(await call('DELETE', path)).status, (await call('DELETE', `/v1/files/${file}`)).status, (await call('DELETE', path)).status], [204, 204, 404]);
+      assert.deepEqual(engines.copies().map(({ kind, deleted }) => [kind, deleted]), [['file', true], ['transcription', true]]);
+    });
+
+    test('fails when its file is deleted too early, when the file is no sound, and when the row says so', async () => {
+      engines.answers([{ clip: 1, text: 'hello' }, { clip: 2, text: 'hello', finish: 'error' }, { text: 'hello' }]);
+      const why = async (sound, early) => {
+        const [, file] = await upload(sound);
+        const { json } = await order(file);
+        if (early) await call('DELETE', `/v1/files/${file}`);
+        return (await ready(json.id)).json.error_type;
+      };
+      assert.deepEqual([await why(wav(1), true), await why(Buffer.from('no sound')), await why(wav(2)), await why(wav(1))], ['file_not_found', 'invalid_audio_file', 'internal_error', null]);
+    });
+
+    test('refuses what the real one does not take', async () => {
+      engines.answers([{ text: 'hello' }]);
+      const [, file] = await upload(wav(1));
+      const why = async (...args) => { const { status, json } = await order(...args); assert.equal(json.status_code, status); return [status, json.error_type]; };
+      assert.deepEqual(await why('nobody'), [404, 'file_not_found']);
+      assert.deepEqual(await why(file, { model: 'stt-async-v1' }), [400, 'model_not_available']);
+      for (const changes of [{ file_id: undefined }, { language_hints: 'en' }, { language_hints: ['xx'] }, { language_hints_strict: 'yes' }, { context: { terms: 'Khan' } }, { context: { terms: ['a'.repeat(10_000)] } }]) {
+        assert.deepEqual(await why(file, changes), [400, 'invalid_request'], JSON.stringify(changes).slice(0, 60));
+      }
+      assert.equal((await order(file, { context: { terms: ['Khan'] }, language_hints_strict: true })).status, 201);
+      assert.equal((await call('GET', '/v1/transcriptions/nobody')).status, 404);
+      assert.equal((await call('POST', '/v1/transcriptions', {}, { key: null })).json.error_type, 'unauthenticated');
+    });
+
+    test('its four requests can break one by one', async () => {
+      engines.answers([{ text: 'hello' }]);
+      const [, file] = await upload(wav(1));
+      engines.fail('soniox-async-v6', 'busy', { on: 'POST /v1/transcriptions', times: 1 });
+      assert.equal((await order(file)).status, 429);
+      engines.fail('soniox-async-v6', 'nonsense', { times: 1 });
+      const { json: job } = await order(file);
+      engines.fail('soniox-async-v6', 'down', { on: 'GET /v1/transcriptions/{id}' });
+      assert.equal((await call('GET', `/v1/transcriptions/${job.id}`)).status, 503);
+      engines.mend();
+      await ready(job.id);
+      assert.match((await call('GET', `/v1/transcriptions/${job.id}/transcript`)).json.text, /^zub 88 /);
+      engines.fail('soniox-async-v6', 'no-money');
+      assert.deepEqual((await order(file)).json.error_type, 'organization_balance_exhausted');
+    });
+  });
+
+  describe('Whisper at Groq', () => {
+    test('gives words without a confidence, and the numbers of Whisper for each segment', async () => {
+      engines.answers([{ text: 'nine thousand.', confidence: 0.5 }]);
+      const { json } = await groq(wav(1));
+      assert.deepEqual([json.task, json.language, json.duration, json.text], ['transcribe', 'English', 1, ' nine thousand.']);
+      assert.deepEqual(json.words, [{ word: 'nine', start: 0, end: 0.307 }, { word: 'thousand.', start: 0.307, end: 1 }]);
+      const [segment] = json.segments;
+      assert.deepEqual(Object.keys(segment), ['id', 'seek', 'start', 'end', 'text', 'tokens', 'temperature', 'avg_logprob', 'compression_ratio', 'no_speech_prob']);
+      assert.ok(Math.abs(segment.avg_logprob - Math.log(0.5)) < 1e-9 && segment.no_speech_prob < 0.1);
+      assert.deepEqual(Object.keys((await groq(wav(1), { 'timestamp_granularities[]': [], response_format: 'json' })).json), ['text', 'x_groq']);
+    });
+
+    test('writes a phrase where nobody spoke, and only its numbers say so', async () => {
+      engines.answers([{ text: '' }]);
+      const { json } = await groq(wav(1));
+      assert.equal(json.text, ' Thank you.');
+      assert.ok(json.segments[0].no_speech_prob > 0.6 && json.segments[0].avg_logprob < -1);
+    });
+
+    test('refuses what the real one does not take', async () => {
+      engines.answers([{ text: 'hello' }]);
+      assert.equal((await groq(wav(1), {}, { key: null })).status, 401);
+      assert.equal((await groq(wav(1), { model: 'whisper-1' })).status, 404);
+      for (const [sound, fields] of [[null, {}], [pcm(1), {}], [wav(1), { response_format: 'srt' }], [wav(1), { response_format: 'json' }], [wav(1), { 'timestamp_granularities[]': 'words' }], [wav(1), { language: 'zz' }], [wav(1), { temperature: '2' }]]) {
+        const { status, json } = await groq(sound, fields);
+        assert.deepEqual([status, json.error.type], [400, 'invalid_request_error']);
+      }
+    });
+  });
+
+  describe('GPT-6.3 Astra, a judge', () => {
+    beforeEach(() => engines.answers([{ hears: 'nine' }]));
+
+    test('thinks first, then answers in the schema, and keeps nothing when told so', async () => {
+      const { json } = await astra(wav(1));
+      assert.deepEqual([json.object, json.status, json.store], ['response', 'completed', false]);
+      assert.deepEqual(json.output.map((item) => item.type), ['reasoning', 'message']);
+      assert.equal(json.output[1].content[0].text, '{"answer":"B","words":"nine"}');
+      assert.deepEqual(engines.copies(), []);
+      assert.match((await astra(wav(1), { format: { type: 'text' } })).json.output[1].content[0].text, /^```json/, 'only told in words');
+    });
+
+    test('keeps the answer unless the request says store: false, until it is deleted', async () => {
+      const { json: { id } } = await astra(wav(1), { store: null });
+      assert.deepEqual(engines.copies().map((copy) => [copy.kind, copy.id, copy.deleted]), [['response', id, false]]);
+      assert.deepEqual((await call('DELETE', `/v1/responses/${id}`)).json, { id, object: 'response.deleted', deleted: true });
+      assert.equal((await call('DELETE', `/v1/responses/${id}`)).status, 404);
+    });
+
+    test('may refuse the question, stop early or fail, each time with a 200', async () => {
+      engines.fail('gpt-6.3-astra', 'refuses', { times: 1 });
+      const { status, json } = await astra(wav(1));
+      assert.deepEqual([status, json.status, json.output[1].content[0].type], [200, 'completed', 'refusal']);
+      engines.answers([{ clip: 1, writes: '{"answer":"A","wor', finish: 'max_output_tokens' }, { clip: 2, hears: 'nine', finish: 'failed' }]);
+      const cut = (await astra(wav(1))).json;
+      assert.deepEqual([cut.status, cut.incomplete_details, cut.output[1].status, cut.output[1].content[0].text], ['incomplete', { reason: 'max_output_tokens' }, 'incomplete', '{"answer":"A","wor']);
+      const failed = (await astra(wav(2))).json;
+      assert.deepEqual([failed.status, failed.error.code, failed.output], ['failed', 'server_error', []]);
+    });
+
+    test('refuses what the real one does not take', async () => {
+      const about = async (options) => { const { status, json } = await astra(wav(1), options); return [status, json.error.param]; };
+      assert.deepEqual(await about({ key: null }), [401, null]);
+      assert.deepEqual(await about({ model: 'gpt-9' }), [404, 'model']);
+      assert.deepEqual(await about({ effort: 'none' }), [400, 'reasoning.effort']);
+      assert.deepEqual(await about({ url: 'https://example.com/clip.wav' }), [400, 'input']);
+      assert.deepEqual(await about({ url: `data:audio/wav;base64,${pcm(1).toString('base64')}` }), [400, 'input']);
+      assert.deepEqual(await about({ format: { ...HELD, name: undefined } }), [400, 'text.format']);
+      assert.deepEqual(await about({ format: { ...HELD, schema: { ...HELD.schema, additionalProperties: undefined } } }), [400, 'text.format.schema']);
+      assert.deepEqual(await about({ format: { ...HELD, schema: { ...HELD.schema, required: ['answer'] } } }), [400, 'text.format.schema']);
+    });
+  });
+
   // Everything that can go wrong with an engine: it stops (never, gone, down), is slow, writes nonsense or broken JSON, the
   // key is taken away, the money is used up. `money` and `wait` are what this engine sends for no-money, and for busy as Retry-After.
-  for (const { engine, ask, textOf, money, wait } of [
+  for (const { engine, ask, textOf, money, wait, down = 503 } of [
     { engine: 'azure-mai', ask: (options) => mai(wav(1), definition(), options), textOf: (json) => json.combinedPhrases.map((phrase) => phrase.text).join(' '), money: 403, wait: null },
     { engine: 'assemblyai-sync', ask: (options) => assemblyai(pcm(1), {}, options), textOf: (json) => json.text, money: 402, wait: '1' },
     { engine: 'scribe-v3', ask: (options) => scribe(wav(1), {}, options), textOf: (json) => json.text, money: 402, wait: null },
     { engine: 'gpt-transcribe', ask: (options) => openai(wav(1), {}, options), textOf: (json) => json.text, money: 429, wait: null },
     { engine: 'gemini-3.8-flash', ask: (options) => gemini(wav(1), options), textOf: (json) => { const text = written(json); return text && JSON.parse(text).words; }, money: 402, wait: null },
+    { engine: 'sada', ask: (options) => sada(wav(1), {}, options), textOf: (json) => json.data.transcription, money: 402, wait: '60' },
+    { engine: 'munsit', ask: (options) => munsit(wav(1), {}, options), textOf: (json) => json.data.transcription, money: 402, wait: null, down: 500 },
+    { engine: 'groq-whisper', ask: (options) => groq(wav(1), {}, options), textOf: (json) => json.text.trim(), money: 400, wait: '2' },
+    { engine: 'gpt-6.3-astra', ask: (options) => astra(wav(1), options), textOf: (json) => { const { text } = json.output.at(-1).content[0]; return text && JSON.parse(text).words; }, money: 429, wait: null },
   ]) {
     describe(`every fault of ${engine}`, () => {
       beforeEach(() => engines.answers([{ text: 'the price is nine thousand', hears: 'nine' }]));
@@ -465,7 +719,7 @@ describe('the pretend engines', () => {
       });
 
       test('no-key, no-money, busy and down: the engine\'s own refusals, and the request is kept whole', async () => {
-        for (const [fault, status] of [['no-key', 401], ['no-money', money], ['busy', 429], ['down', 503]]) {
+        for (const [fault, status] of [['no-key', 401], ['no-money', money], ['busy', 429], ['down', down]]) {
           engines.fail(engine, fault);
           assert.equal((await ask()).status, status, fault);
           assert.equal(last().fault, fault);
