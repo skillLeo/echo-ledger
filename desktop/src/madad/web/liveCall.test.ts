@@ -203,6 +203,30 @@ describe("the end", () => {
     }
   });
 
+  it("is for good when other pages of this call took its place: coming back would only push out the next one", async () => {
+    const { tickets, streams } = outside();
+    const { heard } = listening();
+    await pass();
+    streams[0].say(`${event(1)}event: end\ndata: {"code":"replaced"}\n\n`);
+    streams[0].end();
+    await pass(10 * 60_000);
+    expect(heard).toEqual(["found", 1, "refused"]);
+    expect([tickets.length, streams.length]).toEqual([1, 1]);
+  });
+
+  it("is a cut like any other for every other reason, also one that nobody here knows", async () => {
+    const { streams } = outside();
+    const { heard } = listening();
+    for (const [at, code] of ['{"code":"ticket_over"}', '{"code":"later"}', "no json", "{}", "null"].entries()) {
+      await pass(AGAIN_MS.most);
+      streams[at].say(`event: end\ndata: ${code}\n\n`);
+      streams[at].end();
+    }
+    await pass(AGAIN_MS.most);
+    expect(streams).toHaveLength(6);
+    expect(heard.filter((one) => one !== "found")).toEqual(Array(5).fill("lost"));
+  });
+
   it("does not come from one old ticket: another one is tried, once", async () => {
     const { tickets, streams, answers } = outside();
     const old = () => new Response(null, { status: 401 });

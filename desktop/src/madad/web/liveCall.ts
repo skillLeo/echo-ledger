@@ -34,12 +34,28 @@ function meaning(answer: Response): Refusal {
   return { again: Number.isFinite(seconds) && seconds > 0 ? Math.min(seconds * 1_000, AGAIN_MS.most) : 0 };
 }
 
-/** The `data` of each event in a stream of bytes, as it comes. A letter may be cut in two between two parts. */
-export async function* eventsOf(body: ReadableStream<Uint8Array>, heard: () => void): AsyncGenerator<string> {
+/** The relay says why it lets this page go: other pages of the same call took its place. */
+function isReplaced(end: string): boolean {
+  try {
+    return (JSON.parse(end) as { code?: unknown } | null)?.code === "replaced";
+  } catch {
+    return false;
+  }
+}
+
+interface StreamEvent {
+  /** Empty for a message of the call. */
+  name: string;
+  data: string;
+}
+
+/** Each event in a stream of bytes, as it comes. A letter may be cut in two between two parts. */
+export async function* eventsOf(body: ReadableStream<Uint8Array>, heard: () => void): AsyncGenerator<StreamEvent> {
   const reader = body.getReader();
   const text = new TextDecoder();
   let rest = "";
   let data: string[] = [];
+  let name = "";
   try {
     for (;;) {
       const { done, value } = await reader.read();
@@ -50,9 +66,11 @@ export async function* eventsOf(body: ReadableStream<Uint8Array>, heard: () => v
       for (const one of lines) {
         const line = one.endsWith("\r") ? one.slice(0, -1) : one;
         if (line.startsWith("data:")) data.push(line.slice(line[5] === " " ? 6 : 5));
-        else if (line === "" && data.length > 0) {
-          yield data.join("\n");
+        else if (line.startsWith("event:")) name = line.slice(6).trim();
+        else if (line === "") {
+          if (data.length > 0) yield { name, data: data.join("\n") };
           data = [];
+          name = "";
         }
       }
     }
@@ -133,9 +151,11 @@ export function liveCall({ ticket: address, csrf }: LiveCallPlace): CallSource {
             close();
           }, Math.max(AGAIN_MS.most, mine.until - EARLY_MS - Date.now()));
           listener.found();
-          for await (const data of eventsOf(answer.body, heard)) {
+          for await (const { name, data } of eventsOf(answer.body, heard)) {
             if (stopped.signal.aborted) break;
-            take(data);
+            if (name === "") take(data);
+            // Coming back would push out another page, which comes back too: they would go on like that for the whole call.
+            else if (name === "end" && isReplaced(data)) return "refused";
           }
         } catch {
           // What went wrong is said nowhere: the text of an error can hold an address or a part of an answer.
