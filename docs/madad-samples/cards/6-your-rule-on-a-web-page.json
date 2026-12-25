@@ -1,0 +1,8 @@
+{
+  "v": 1,
+  "seq": 1500,
+  "type": "check.card",
+  "call": "c_7f3k",
+  "at_ms": 318900,
+  "data": {"card": {"id": "card-9", "check": 6, "level": "amber", "title_key": "check.your_rule", "private": true}}
+}
