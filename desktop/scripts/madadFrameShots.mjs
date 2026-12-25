@@ -95,6 +95,7 @@ const SHOTS = process.argv.includes("--side") ? SIDE : storyFile ? arg("at", "0"
   ...[["low", 720, 860], ["narrow", 418, 860], ["narrowest", 360, 420]].flatMap(([name, width, height]) => [
     [`side-${name}-at-200`, "moment=live", width, height, 2], [`side-${name}-paused-at-200`, "moment=paused", width, height, 2],
     [`side-${name}-before-at-200`, "moment=before&page=ready", width, height, 2], [`side-${name}-after-at-200`, "moment=after&page=agreed", width, height, 2],
+    [`side-${name}-more-at-200`, "moment=live", width, height, 2, ".mdf-more-place button"],
   ]),
   // The pages before and after a call, and the choice of the person.
   ["page-before", "moment=before&page=ready", 1440, 900],
@@ -167,6 +168,12 @@ function measure() {
     // Neither at its side: there nobody can scroll.
     for (const card of place.querySelectorAll(".mdc, .mds-good, .mds-ask")) if (card.scrollWidth > card.clientWidth + 1) problems.push(`a card of the strip is wider than its place by ${card.scrollWidth - card.clientWidth}`);
     if (under.length > 0) problems.push(`the strip cuts "${under[0].textContent.trim().slice(0, 40)}" by ${Math.round(Math.max(...under.map((el) => el.getBoundingClientRect().bottom)) - bottom)}`);
+  }
+  // A button of the strip that stands out of it, where the strip cannot scroll.
+  for (const strip of document.querySelectorAll(".mdf-strip")) {
+    const own = strip.getBoundingClientRect();
+    if ([...strip.querySelectorAll("*")].some((el) => el.scrollHeight > el.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(el).overflowY))) continue;
+    for (const el of strip.querySelectorAll("button")) if (seen(el)) { const r = el.getBoundingClientRect(); if (r.top < own.top - 0.5 || r.bottom > own.bottom + 0.5) problems.push(`"${el.textContent.trim().slice(0, 40)}" stands out of the strip`); }
   }
   // The one line of a low window: nothing higher than it.
   for (const row of document.querySelectorAll(".mds-row")) {
@@ -308,7 +315,9 @@ async function shoot(browser, engine, theme, lang, [name, query, width, height, 
     await page.screenshot({ path: join(out, picture) });
     const row = { picture, errors, ...(await page.evaluate(measure)) };
     if (after !== before) row.moves = "the captions moved";
-    if (query.includes("moment=") && !/full=1|page=|story=/.test(query) && !press) {
+    // Before a call a low or narrow window has no strip, and nothing fills one there: the page has its room.
+    const noStrip = query.includes("moment=before") && (await page.locator(".mdf-strip").count()) === 0;
+    if (query.includes("moment=") && !/full=1|page=|story=/.test(query) && !press && !noStrip) {
       const empty = JSON.stringify(await page.evaluate(places));
       const full = await open(browser, engine, theme, `${query}&full=1&lang=${lang}`, width, height, zoom);
       row.moves = empty === JSON.stringify(await full.page.evaluate(places)) ? 0 : "something moved";
