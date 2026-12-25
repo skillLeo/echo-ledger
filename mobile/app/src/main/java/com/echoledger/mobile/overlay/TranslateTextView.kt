@@ -16,12 +16,14 @@ import android.text.TextDirectionHeuristics
 import android.text.TextPaint
 import android.text.TextUtils
 import android.text.style.ForegroundColorSpan
+import android.view.MotionEvent
 import android.view.View
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.content.res.ResourcesCompat
 import com.echoledger.mobile.R
 import com.echoledger.mobile.translate.BoxBackground
 import com.echoledger.mobile.translate.TranslateLanguages
+import com.echoledger.mobile.ui.DroppedTapNotice
 
 /**
  * The text of Live Translate (plan B2/B4), drawn by hand so the window stays cheap while a game runs: no layout passes
@@ -303,6 +305,12 @@ class TranslateTextView(context: Context, private val subtitles: Boolean) : View
 
     /** Text drawn without a panel needs the outline to read on any scene. */
     private fun outlined(): Boolean = if (subtitles) !subtitleBox else background == BoxBackground.NONE
+
+    /** Unlocked (its only touchable state), a tap that came through another app's window is dropped, and says why. */
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        DroppedTapNotice.onWindowTouch(context, event)
+        return super.dispatchTouchEvent(event)
+    }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         rebuild()

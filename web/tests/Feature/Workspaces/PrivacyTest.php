@@ -129,6 +129,7 @@ it('answers the owner 404 on every console route of a member\'s recording', func
         route('admin.sessions.pack', [$b['session']->id, 'html']),
         route('admin.sessions.ai-export', [$b['session']->id, 'zip']),
         route('admin.sessions.ai-export', [$b['session']->id, 'pdf', 'export' => $b['aiExport']->id]),
+        route('admin.submissions.zip', $b['requestSubmission']->id),
         route('admin.uploads.show', $b['upload']->id),
     ] as $url) {
         expect($this->get($url)->status())->toBe(404, $url);

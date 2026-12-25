@@ -568,15 +568,16 @@ it('erases on the next run a file a stopped run left with nobody reading it', fu
     config(['echoledger.dedupe_recordings' => false]);
     expect(stoeStoredFiles())->toBe([$original->stored_path]);
 
-    // The process stops right after the heir's row points at its own file, before the old file is erased.
-    $stopped = false;
-    Event::listen(TransactionCommitted::class, function () use (&$stopped): void {
-        if (! $stopped) {
-            $stopped = true;
+    // The process stops right after the heir's row points at its own file, before the old file is erased (at every commit of
+    // that run: the storage count after the change has one of its own).
+    $stopping = true;
+    Event::listen(TransactionCommitted::class, function () use (&$stopping): void {
+        if ($stopping) {
             throw new RuntimeException('stopped');
         }
     });
     $this->artisan('recordings:unshare')->assertFailed();
+    $stopping = false;
     expect($heir->fresh()->stored_path)->toBe(ChunkedUploadService::storedPathFor($heir))
         ->and(Recording::query()->where('stored_path', $original->stored_path)->exists())->toBeFalse()
         ->and(stoeStoredFiles())->toHaveCount(2);

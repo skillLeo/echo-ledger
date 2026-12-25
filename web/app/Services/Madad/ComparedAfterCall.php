@@ -10,10 +10,10 @@ use App\Exceptions\ApiError;
 use App\Jobs\CompareAfterCallJob;
 use App\Models\CaptureSession;
 use App\Models\Transcript;
-use App\Models\User;
 use App\Services\DoubleCheck;
 use App\Services\InterfaceFlags;
 use App\Services\ShortNoteCheck;
+use App\Support\FlagScope;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -61,14 +61,16 @@ final class ComparedAfterCall
         private readonly CallLines $lines,
         private readonly ShortNoteCheck $shortNotes,
         private readonly DoubleCheck $doubleCheck,
-        private readonly InterfaceFlags $flags,
     ) {}
 
-    /** A best transcript was saved: it is laid beside the captions when this is a new one, not when somebody writes in it. */
+    /**
+     * A best transcript was saved: it is laid beside the captions when this is a new one, not when somebody writes in it.
+     * Runs at every save of every transcript, so nothing is asked before it matters.
+     */
     public static function transcriptSaved(Transcript $transcript): void
     {
         if (config('madad.open') === true && $transcript->kind === TranscriptKind::Final && $transcript->status === TranscriptStatus::Completed
-            && ($transcript->wasRecentlyCreated || $transcript->wasChanged(['kind', 'status', 'completed_at']))) {
+            && ($transcript->wasRecentlyCreated || $transcript->wasChanged(['kind', 'status', 'completed_at'])) && self::isOpenFor($transcript->captureSession)) {
             CompareAfterCallJob::start($transcript->capture_session_id);
         }
     }
@@ -133,7 +135,7 @@ final class ComparedAfterCall
     public function compare(CaptureSession $recording): bool
     {
         [$live, $best] = self::transcripts($recording);
-        if ($live?->status !== TranscriptStatus::Completed || $best?->status !== TranscriptStatus::Completed || ! $this->isOpenFor($recording)) {
+        if ($live?->status !== TranscriptStatus::Completed || $best?->status !== TranscriptStatus::Completed || ! self::isOpenFor($recording)) {
             return true;
         }
         if (! $this->isHeardOut($best)) {
@@ -192,11 +194,10 @@ final class ComparedAfterCall
             || (! $this->shortNotes->wanted($best) && ! $this->doubleCheck->wanted($best));
     }
 
-    private function isOpenFor(CaptureSession $recording): bool
+    /** Asked in a job, where nobody is signed in: the flag of the person whose recording it is. */
+    private static function isOpenFor(CaptureSession $recording): bool
     {
-        $person = User::query()->find($recording->user_id);
-
-        return $person instanceof User && $this->flags->active('md_window', $person, $recording->workspace_id);
+        return app(InterfaceFlags::class)->decide('md_window', new FlagScope((int) $recording->user_id, $recording->workspace_id, false));
     }
 
     /** @return list<array<string, mixed>> none when they cannot be opened: the captions themselves are still there */

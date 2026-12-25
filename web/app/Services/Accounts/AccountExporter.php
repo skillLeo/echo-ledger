@@ -41,6 +41,7 @@ use App\Services\CallRules;
 use App\Services\Library\SavedViews;
 use App\Services\Lists\LabelLists;
 use App\Services\Madad\CallLines;
+use App\Services\Madad\Where;
 use App\Services\Screens\ScreenStore;
 use App\Services\SettingsRepository;
 use App\Services\Storage\RecordingFiles;
@@ -310,7 +311,7 @@ final class AccountExporter
                 }
                 $files[] = $name;
             }
-            $entries[] = ['id' => $project->id, 'name' => $project->name, 'parent_id' => $project->parent_id, 'folder' => $folder, 'files' => $files];
+            $entries[] = ['id' => $project->id, 'name' => $project->name, 'parent_id' => $project->parent_id, 'where' => Where::of($project), 'folder' => $folder, 'files' => $files];
         }
 
         return $entries;

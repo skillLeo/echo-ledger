@@ -261,14 +261,9 @@ final class AccountEraser
     private function handOverTeams(User $user): void
     {
         foreach ($user->workspaces()->wherePivot('role', WorkspaceRole::Owner->value)->get() as $workspace) {
-            $others = DB::table('workspace_user')->where('workspace_id', $workspace->id)->where('user_id', '!=', $user->id);
-            if ((clone $others)->where('role', WorkspaceRole::Owner->value)->exists()) {
-                continue;
-            }
-            $heir = (clone $others)->orderBy('created_at')->orderBy('user_id')->value('user_id');
+            $heir = $this->workspaces->ownerAfter($workspace, $user);
             if ($heir !== null) {
-                DB::table('workspace_user')->where('workspace_id', $workspace->id)->where('user_id', $heir)->update(['role' => WorkspaceRole::Owner->value]);
-                $this->audit->record('role_changed', (int) $heir, $workspace, "Became an owner of {$workspace->name}: its owner's account was deleted");
+                $this->audit->record('role_changed', $heir, $workspace, "Became an owner of {$workspace->name}: its owner's account was deleted");
             }
         }
     }

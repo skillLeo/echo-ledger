@@ -1,0 +1,44 @@
+{
+ "about": "What the panel of a running call reads otherwise than the finished calls. It is stricter: there every word of an answer must belong to a yes. words.json itself stays a plain copy.",
+ "add": {
+  "with_yes": {
+   "en": ["what i said", "as i said", "as agreed", "as discussed", "good to go", "at all", "agree on that", "agreed on that", "deal on that", "agree with you", "let's start", "lets start", "let us start", "let's begin", "let's do that", "let's do this", "that will work", "this will work", "it will work", "it is", "to me", "to us", "for me", "for us", "with me", "with us", "agree to that", "agree with that", "happy with that", "happy with this", "fine with that", "good with that", "okay with that"],
+   "ar": ["متفق معك", "متفقين معك", "إي", "صح عليك", "ما عندي مشكلة", "ما عندنا مشكلة", "ما في مانع", "مافي مانع", "خلينا نبدأ", "يلا نبدأ", "مناسب لي", "مناسب لنا", "مناسبة لنا", "موافق عليه", "موافقين عليه", "موافق على هذا"],
+   "ur": ["راضی", "راضی ہوں", "متفق", "متفق ہوں", "یہی", "یہی بات ہوئی تھی", "یہی طے ہوا تھا", "شروع کریں", "شروع کرتے ہیں", "کر دیں", "طے کرتے ہیں", "ڈن کریں", "ڈن کرتے ہیں", "ڈیل کرتے ہیں", "ہم لیتے ہیں", "لے لیتے ہیں", "یہ اچھا ہے", "ہو گیا", "ہو گئی", "طے ہو گیا"],
+   "ur-Latn": ["raazi", "razi", "raazi hoon", "razi hoon", "muttafiq", "muttafiq hoon", "yehi", "yahi", "yehi baat hui thi", "yahi baat hui thi", "yehi tay hua tha", "shuru karein", "shuru karte hain", "kar dein", "tay karte hain", "done karein", "done karte hain", "deal karte hain", "final karein", "final karte hain", "hum lete hain", "le lete hain", "ye acha hai", "yeh acha hai", "ho gaya", "ho gayi", "tay ho gaya"]
+  },
+  "thanks": {
+   "ar": ["شكرا كثير", "شكرا كثيرا", "مشكور كثير"],
+   "ur": ["آپ کا شکریہ", "شکریہ آپ کا"],
+   "ur-Latn": ["aap ka shukriya", "shukriya aap ka"]
+  },
+  "never_yes": {
+   "en": ["i'm good", "i am good", "that's all", "that is all", "it's me", "is me", "this is it", "that's nice", "that is nice", "good work", "nice work", "great work", "start with", "start at", "will agree", "will accept", "okay right", "ok right", "sure right", "okay please", "ok please"],
+   "ur": ["کوئی بات نہیں", "سے شروع", "ٹھیک کر", "صحیح کر", "جو بھی", "وہ ہے"],
+   "ur-Latn": ["koi baat nahi", "koi baat nahin", "se shuru", "theek kar", "sahi kar", "jo bhi", "woh hai", "wo hai"]
+  },
+  "asks_first": {
+   "en": ["can it", "can that", "can this", "can the", "can my", "can our", "can all", "could it", "could that", "could this", "could the", "could my", "could our", "could all", "will that", "will this", "will the", "will my", "will our", "will all", "will i", "would that", "would this", "would the", "would my", "would our", "would all", "would we", "would i", "have we", "have i", "do the", "do my", "do our", "do all"]
+  },
+  "unfinished": {
+   "en": ["that's", "thats", "it's", "its", "price is", "i", "i'm", "we", "we're", "my", "our", "for", "to", "with", "and", "so", "then", "the", "a", "let's", "lets", "let us", "very", "but", "or", "because", "in that case", "the deal is", "this is", "that is", "will be", "will", "is", "be", "that", "this", "it", "me", "us", "happy"],
+   "ar": ["أنا", "انا", "احنا", "إحنا", "نحن", "هو", "على", "في", "يا", "إذن", "لكن", "بس", "يعني", "و", "أو", "هذا", "هذي", "هذه", "الحين", "الآن", "لي", "لنا", "عليه", "عليها", "به", "بها"],
+   "ur": ["یہ", "وہ", "میں", "ہم", "ہمیں", "مجھے", "کا", "کی", "کے", "کو", "سے", "پر", "نے", "تو", "پھر", "بھی", "اور", "جو", "جیسے", "لیکن", "مگر", "کہ", "کوئی", "لیتے", "ہیں", "گیا", "گئی"],
+   "ur-Latn": ["ye", "yeh", "woh", "wo", "main", "hum", "hamein", "humein", "mujhe", "ka", "ki", "ke", "ko", "se", "par", "ne", "to", "phir", "bhi", "aur", "jo", "jaise", "lekin", "magar", "koi", "lete", "hain", "gaya", "gayi"]
+  }
+ },
+ "leave_out": {
+  "with_yes": {
+   "en": ["on", "at", "go", "ahead", "as", "really", "you", "take", "pay", "work", "working", "start", "begin", "confirm"],
+   "ur": ["ہوں", "آپ", "پھر", "کر", "کریں", "کرتے", "دیں", "دیتے", "لیں", "شروع", "اچھا"],
+   "ur-Latn": ["hoon", "hun", "aap", "phir", "kar", "karein", "karte", "dein", "dete", "lein", "shuru", "confirm", "acha", "achha"],
+   "ar": ["انت", "أنت", "لك", "نبدأ", "نبدا", "معي", "طيب"]
+  },
+  "then_next": {
+   "en": ["now about", "about the", "by the way", "and about", "one more thing", "another thing", "next thing"],
+   "ar": ["بخصوص", "بالنسبة", "على فكرة"],
+   "ur": ["ویسے", "اب بات", "ایک اور بات"],
+   "ur-Latn": ["waise", "ab baat", "ek aur baat"]
+  }
+ }
+}
