@@ -17,7 +17,7 @@ final class AsHeard
         if (($lang !== 'ur' && $lang !== 'ar') || preg_match('/[^\x00-\x7F]/', $folded) !== 1) {
             return $folded;
         }
-        $all = self::$words[$lang] ??= self::read($lang);
+        $all = self::all($lang);
         if (isset($all[$folded]) || $lang === 'ur') {
             return $all[$folded] ?? $folded;
         }
@@ -28,6 +28,16 @@ final class AsHeard
         }
 
         return $folded;
+    }
+
+    /**
+     * Every spelling with its usual word.
+     *
+     * @return array<string, string>
+     */
+    public static function all(string $lang): array
+    {
+        return self::$words[$lang] ??= self::read($lang);
     }
 
     /** After another folder of tables was chosen. */

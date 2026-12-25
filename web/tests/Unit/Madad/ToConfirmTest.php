@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Services\Madad\KeyFacts\KeyFacts;
 use App\Services\Madad\ToConfirm;
 
 /*
@@ -375,7 +376,7 @@ it('takes empty and broken lines without a word', function () {
         ->and(ToConfirm::points($rows, $broken))->toBe([])->and(ToConfirm::counts($broken, $broken))->toBe([]);
 });
 
-it('takes less than a second for a call of three hours', function () {
+it('takes less work for a call of three hours than reading each of its lines once', function () {
     $talk = [
         ['en', 'so I think that part is quite all right for the whole team', 'so I think that part is quite all right for the whole team'],
         ['en', 'the website is %s riyals and we start on 15 January', 'The website is %s riyals, and we start on January 15th.'],
@@ -391,11 +392,15 @@ it('takes less than a second for a call of three hours', function () {
         $live[] = ['text' => sprintf($shown, $n === 1001 ? '99,000' : $price)] + $row;
         $best[] = ['text' => sprintf($heard, $price), 'start_ms' => $row['start_ms'] + 400, 'end_ms' => $row['end_ms'] + 400] + $row;
     }
-    // The time of this process alone: a busy machine must not turn this red.
+    // Measured against the reader on the same lines, in the time of this process alone: a slow or busy machine is slow at both.
     $used = static fn (): float => ($u = getrusage())['ru_utime.tv_sec'] + $u['ru_utime.tv_usec'] / 1e6;
     $before = $used();
+    foreach ([...$best, ...$live] as $row) {
+        KeyFacts::read($row['text'], $row['language']);
+    }
+    $reading = $used() - $before;
     $points = ToConfirm::points($best, $live);
-    $seconds = $used() - $before;
+    $comparing = $used() - $before - $reading;
 
-    expect(array_column($points, 'screen'))->toBe(['99,000 riyals'])->and($seconds)->toBeLessThan(1.0);
+    expect(array_column($points, 'screen'))->toBe(['99,000 riyals'])->and($comparing)->toBeLessThan($reading);
 });

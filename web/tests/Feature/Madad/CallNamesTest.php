@@ -12,6 +12,7 @@ use App\Models\Workspace;
 use App\Services\CredentialVault;
 use App\Services\Entitlements\Entitlements;
 use App\Services\Madad\AiSteps;
+use App\Services\Madad\CallSwitch;
 use App\Services\Madad\Pack\CallPack;
 use App\Services\Madad\Pack\LikelyNames;
 use App\Services\Madad\Pack\NameForms;
@@ -94,6 +95,7 @@ function namesPack(Client $file): array
 function namesWriter(array $knows = [], bool $breaks = false): PretendNameWriter
 {
     openEngines();
+    madadInCallsOn();
     app(AiSteps::class)->set('before_call', true, 20000, 3, 30, 1);
     app()->instance(NameWriter::class, $writer = new PretendNameWriter($knows, $breaks));
 
@@ -232,6 +234,7 @@ describe('the other alphabets', function (): void {
 
         expect(app(NameForms::class)->make($file->refresh()))->toBe(0)->and($writer->asked)->toBe([])->and(namesDoor($file)->nameForms())->toBe([]);
     })->with([
+        'all of Madad in calls' => [fn () => app(CallSwitch::class)->set(false, 1)],
         'before a call, in Admin' => [fn () => app(AiSteps::class)->set('before_call', false, 20000, 3, 30, 1)],
         'the money of a question' => [fn () => config(['madad.MM-14b.asks.before_call.models' => []])],
         'the AI of this project' => [fn (Client $file) => $file->update(['ai_notes' => false])],
