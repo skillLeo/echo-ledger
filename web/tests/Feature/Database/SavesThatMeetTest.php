@@ -334,7 +334,7 @@ describe('a run somebody else went on with', function () {
     });
 
     it('does not wait for its engine again once its words are here', function () {
-        [$check, $result] = [($this->read)(), ($this->read)()];
+        [$check, $result] = [($this->read)(), asSomebodyElse($this->read)];
         asSomebodyElse(fn () => app(TranscriptStore::class)->complete($result, ($this->said)('Salam')));
         app(EngineWait::class)->hold($check, EngineWait::UNAVAILABLE);
 
