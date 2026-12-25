@@ -6,6 +6,7 @@ namespace App\Filament\Admin\Pages;
 
 use App\Filament\Admin\Resources\Customers\Pages\ViewCustomer;
 use App\Filament\Pages\Usage;
+use App\Filament\Support\ConfirmItsYou;
 use App\Filament\Support\Notice as Notification;
 use App\Models\Workspace;
 use App\Services\AuditLog;
@@ -112,8 +113,9 @@ class ServerUsage extends Page
                 ->authorize(fn (): bool => StaffAccess::can('settings.manage'))
                 ->modalDescription('Staff who see usage get a notice and an email when this month\'s estimated cost passes 80% of it, and again at 100%. Nothing stops: it is an alert, not a limit. Empty: no alert.')
                 ->fillForm(fn (): array => ['usd' => app(CostAlerts::class)->budget()])
-                ->schema([TextInput::make('usd')->label('Monthly budget (US$)')->numeric()->minValue(1)->maxValue(10000000)])
-                ->action(function (array $data): void {
+                ->schema(fn (): array => [TextInput::make('usd')->label('Monthly budget (US$)')->numeric()->minValue(1)->maxValue(10000000), ConfirmItsYou::field()])
+                ->action(function (array $data, Schema $schema): void {
+                    ConfirmItsYou::confirm($data, $schema);
                     $usd = filled($data['usd'] ?? null) ? round((float) $data['usd'], 2) : null;
                     app(SettingsRepository::class)->set(CostAlerts::SETTING, $usd);
                     app(AuditLog::class)->record('settings_changed', (int) auth()->id(), null, $usd === null ? 'Budget alert turned off' : 'Budget alert set to $'.number_format($usd, 2).' a month');
@@ -123,8 +125,9 @@ class ServerUsage extends Page
                 ->authorize(fn (): bool => StaffAccess::can('settings.manage'))->icon(Heroicon::OutlinedCurrencyDollar)->color('gray')
                 ->modalDescription('What the dollars on this page come from, in US$ per unit. The rates in Settings still price each new row of the ledger and the monthly limits.')
                 ->fillForm(fn (): array => $this->priceState())
-                ->schema(fn (): array => $this->priceFields())
-                ->action(function (array $data): void {
+                ->schema(fn (): array => [...$this->priceFields(), ConfirmItsYou::field()])
+                ->action(function (array $data, Schema $schema): void {
+                    ConfirmItsYou::confirm($data, $schema);
                     app(UsageBreakdown::class)->savePrices(self::pricesFrom($data));
                     app(AuditLog::class)->record('prices_changed', (int) auth()->id(), null, 'The usage price table changed');
                     Notification::make()->title('Prices saved')->success()->send();
