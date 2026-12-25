@@ -18,6 +18,8 @@ use madad_engines::{ClipEngine, Judge, Key, Settings, SetupError, Sound, registr
 use serde::Deserialize;
 
 use super::again::{AgainConfig, Listeners};
+use super::money::Money;
+use super::numbers::row_of;
 use super::room::{InRoom, Open, Rooms, Rows};
 use super::row::{LONGEST_PATIENCE, Rests, Row, Seat};
 use crate::config::Secret;
@@ -254,6 +256,9 @@ impl Engines {
             engines,
             judges: now.judges.clone(),
             show_words: self.again.show_words,
+            language: row_of(language, english_inside),
+            // The call gives its own.
+            money: Money::default(),
         })
     }
 
@@ -447,7 +452,6 @@ fn vendor(company: &str) -> Option<&'static str> {
 mod tests {
     use madad_engines::Clip;
 
-    use super::super::money::Money;
     use super::super::row::Question;
     use super::*;
 
@@ -514,7 +518,7 @@ mod tests {
         for (says, wanted) in [("", Sound::Customers), ("sound = \"test\"", Sound::Test)] {
             for opted_out in [false, true] {
                 let mut ears: EarsConfig = toml::from_str(&format!("{says}\n{EARS}")).unwrap();
-                for id in ["munsit", "gpt-6.3-astra"] {
+                for id in ["munsit", "munsit-en-ar", "gpt-6.3-astra"] {
                     let own = ears.engines.entry(id.to_owned()).or_default();
                     own.opted_out = opted_out;
                 }

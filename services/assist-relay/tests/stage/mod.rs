@@ -488,7 +488,7 @@ impl App {
     pub async fn renew(&mut self, claims: &CallClaims) {
         let data = json!({"token": signer().sign(claims)});
         self.send(
-            &json!({"type": "ticket", "call": self.call, "at_ms": self.at_ms(), "data": data}),
+            &json!({"type": "ticket", "call": self.record, "at_ms": self.at_ms(), "data": data}),
         )
         .await;
     }

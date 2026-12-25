@@ -16,7 +16,7 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
-use futures_util::future::{AbortHandle, Abortable, Aborted};
+use futures_util::future::{AbortHandle, Abortable};
 use futures_util::stream::{FuturesUnordered, StreamExt};
 use madad_core::compare::Doubt;
 use madad_core::key_facts::{self, Fact as Core, guess_lang};
@@ -40,6 +40,7 @@ use tokio::time::Instant;
 use super::ears::Names;
 use super::limits::Hold;
 use super::lines::{Answer, MAX_ID_BYTES};
+use super::money::Money;
 
 /// The sound a longer clip has around the line, on both sides.
 pub(super) const AROUND_MS: u64 = 1_800;
@@ -186,6 +187,10 @@ pub struct Listeners {
     pub engines: Vec<Arc<dyn ClipEngine>>,
     pub judges: Vec<Arc<dyn Judge>>,
     pub show_words: bool,
+    /// The row their answers count in ([`super::numbers`]).
+    pub language: &'static str,
+    /// What pays for them.
+    pub money: Money,
 }
 
 /// What an engine wrote for a line, as the line was compared with it.
@@ -1029,6 +1034,7 @@ impl Again {
                     let _ = tell.send((number, checking));
                 })
                 .await;
+            listeners.money.looped(&place, &done);
             Says::End(number, Box::new((place, done)))
         });
         let (stop, stopped) = AbortHandle::new_pair();
@@ -1048,7 +1054,7 @@ impl Again {
                 biased;
                 // First that a listen began, then that the loop is over.
                 Some((number, checking)) = self.told.recv() => Says::Try(number, checking),
-                Some(ended) = self.loops.next() => ended.unwrap_or_else(|Aborted| Says::Stopped),
+                Some(ended) = self.loops.next() => ended.unwrap_or(Says::Stopped),
                 else => std::future::pending().await,
             };
             if let Some(said) = self.said(says) {
