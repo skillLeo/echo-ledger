@@ -55,7 +55,7 @@ export function TryCard({ trial, apart = false }: { trial: Trial; apart?: boolea
   return (
     <>
       <div className="el-people-answer" data-tone={TONE[answer.kind]}>
-        <p className="el-people-answer__kind"><Icon icon={icon} />{quiet ? w("quiet") : inOrder(answer.title)}</p>
+        <p className="el-people-answer__kind"><Icon icon={icon} /><span>{quiet ? w("quiet") : inOrder(answer.title)}</span></p>
         <p className="el-people-answer__text">{quiet ? w("quietAbout", { words: trial.words }) : inOrder(answer.text)}</p>
         {answer.proof && <p className="el-people-answer__proof"><Icon icon={proofIcon(answer.proof)} />{proofWords(answer.proof, words)}</p>}
         {!answer.proof && answer.ruleNumber !== null && <p className="el-people-answer__proof"><Icon icon={Icons.SelectIcon} />{w("ruleNumber", { n: answer.ruleNumber })}</p>}

@@ -204,7 +204,7 @@ function RulesTab({ rules, person, actions, name }: { rules: readonly Rule[]; pe
           <ul className="el-people-rows">
             {ideas.map((idea) => (
               <li key={idea} className="el-people-row el-people-row--idea">
-                <span className="el-people-row__main" dir="auto">{inOrder(idea)}</span>
+                <span className="el-people-row__main" dir="auto"><span>{inOrder(idea)}</span></span>
                 <Button className="el-people-soft" aria-label={`${w("addIt")}: ${idea}`} onClick={() => add(idea, false)}>{w("addIt")}</Button>
               </li>
             ))}
