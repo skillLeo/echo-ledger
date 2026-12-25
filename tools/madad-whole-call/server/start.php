@@ -1,0 +1,38 @@
+<?php
+
+declare(strict_types=1);
+
+/*
+| The server of a pretend call: web/ as it is, with two changes. Its files lie in the folder of the run (MADAD_RUN), so
+| nobody's own .env, database or logs are read or written. And whatever it asks outside stays on this machine: the relay's
+| public name goes to the relay of the run (RELAY_PORT), every other host to the pretend companies (PRETEND_COMPANIES).
+*/
+
+use App\Services\Assist\RelayHealth;
+use Illuminate\Foundation\Application;
+use Illuminate\Support\Facades\Http;
+use Psr\Http\Message\RequestInterface;
+
+/** The relay's name in the server's settings. It has to be a public one, so it cannot be 127.0.0.1. */
+const RELAY_HOST = 'relay.example.com';
+
+return (static function (): Application {
+    $web = dirname(__DIR__, 3).'/web';
+    $run = (string) getenv('MADAD_RUN');
+    $_ENV['LARAVEL_STORAGE_PATH'] = $run.'/server';
+    require $web.'/vendor/autoload.php';
+    /** @var Application $app */
+    $app = require $web.'/bootstrap/app.php';
+    $app->useEnvironmentPath($run);
+    $app->booted(static function (): void {
+        RelayHealth::$resolveUsing = static fn (): array => ['93.184.215.14']; // it asks only a relay with a public address
+        Http::globalRequestMiddleware(static function (RequestInterface $request): RequestInterface {
+            $uri = $request->getUri();
+            $port = (int) getenv($uri->getHost() === RELAY_HOST ? 'RELAY_PORT' : 'PRETEND_COMPANIES');
+
+            return $request->withUri($uri->withScheme('http')->withHost('127.0.0.1')->withPort($port));
+        });
+    });
+
+    return $app;
+})();

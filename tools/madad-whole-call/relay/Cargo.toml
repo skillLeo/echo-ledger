@@ -1,0 +1,23 @@
+[package]
+name = "madad-whole-call-relay"
+version = "0.1.0"
+description = "The relay for a pretend call: everything as it is, only the companies that hear a line again are on 127.0.0.1."
+authors = ["EchoLedger"]
+edition = "2024"
+rust-version = "1.90"
+publish = false
+
+[dependencies]
+assist-relay = { path = "../../../services/assist-relay" }
+# The `testing` door: a real driver that sends to 127.0.0.1 in place of its company. It must never be in the relay's own
+# program, which is why this is a program of its own.
+madad-engines = { path = "../../../services/madad-engines", features = ["testing"] }
+tokio = { version = "1.54.1", features = ["net", "rt-multi-thread", "signal"] }
+tracing = "0.1.44"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+# Quick to build: it plays one call.
+[profile.dev]
+debug = false

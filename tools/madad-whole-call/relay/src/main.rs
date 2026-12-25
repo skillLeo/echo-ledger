@@ -1,0 +1,69 @@
+//! The relay for a pretend call. It is put together as services/assist-relay/src/main.rs does it, from the same settings,
+//! with one difference: a company that hears a line again is asked at 127.0.0.1:`PRETEND_COMPANIES`, with a made-up key.
+//! Its live answers run on the relay's own mocked models.
+
+use std::error::Error;
+use std::sync::Arc;
+
+use assist_relay::config::{RelayConfig, Settings, Shared};
+use assist_relay::hearing::Calls;
+use assist_relay::hearing::ears::SecondEars;
+use assist_relay::internal::{InternalApi, ProviderKeys, Reporter, spawn_provider_refresh};
+use assist_relay::pack::Pack;
+use assist_relay::provider::{MockStats, Providers};
+use assist_relay::telemetry::LogSink;
+use assist_relay::{Parts, app_state, logging, runtime, server};
+use madad_engines::testing::{KEY, PretendVendor};
+use madad_engines::{SetupError, registry};
+
+fn main() -> Result<(), Box<dyn Error>> {
+    let settings = Settings::from_env()?;
+    logging::init(&settings.log);
+    let companies = PretendVendor::at(std::env::var("PRETEND_COMPANIES")?.parse()?);
+    runtime()?.block_on(run(settings, companies))
+}
+
+async fn run(settings: Settings, companies: PretendVendor) -> Result<(), Box<dyn Error>> {
+    let file = Arc::new(RelayConfig::load(settings.config_path.as_ref())?);
+    let config = Arc::new(Shared::new((*file).clone()));
+    let url = settings.server_url.ok_or("RELAY_SERVER_URL is not set")?;
+    let api = || InternalApi::new(&url, settings.secrets.clone());
+    let server = Arc::new(api()?);
+    spawn_provider_refresh(server.clone(), file.clone(), config.clone(), Arc::new(ProviderKeys::default()));
+
+    let mut state = app_state(Parts {
+        config: config.clone(),
+        pack: Pack::built_in(),
+        providers: Providers::mock(&file, Arc::new(MockStats::default())).0,
+        telemetry: Arc::new(LogSink),
+        reports: Arc::new(Reporter::spawn(server)),
+        secrets: settings.secrets.clone(),
+        issuer: settings.token_issuer.clone(),
+    });
+    // The relay's own row, languages, patience and rests, and the real drivers. The server's key says which companies there
+    // are, as always; what goes out is the made-up one, as nobody can read a key back.
+    let make = move |id: &str, _: &madad_engines::Key, settings: &madad_engines::Settings| {
+        let info = registry::info(id).ok_or(SetupError::UnknownEngine)?;
+        Ok(companies.engine_of(info, KEY, settings))
+    };
+    let ears = Arc::new(SecondEars::made_by(file.ears.clone(), Box::new(make)));
+    state.calls = Calls::new(config, settings.token_issuer, ears);
+    state.calls.fetch_keys(api()?);
+    state.calls.fetch_engine_keys(api()?);
+
+    let listener = tokio::net::TcpListener::bind(settings.bind).await?;
+    tracing::info!(event = "listening", addr = %settings.bind);
+    server::serve(listener, state, stopped()).await?;
+    Ok(())
+}
+
+/// SIGTERM, as the real relay gets it.
+async fn stopped() {
+    use tokio::signal::unix::{SignalKind, signal};
+    match signal(SignalKind::terminate()) {
+        Ok(mut stop) => {
+            stop.recv().await;
+        }
+        Err(_) => std::future::pending().await,
+    }
+}
