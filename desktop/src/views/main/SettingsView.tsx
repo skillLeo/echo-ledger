@@ -165,7 +165,7 @@ function useWidth(ref: React.RefObject<HTMLElement | null>): number {
   return width;
 }
 
-type Run = <T>(fn: () => Promise<T>, ok?: string) => Promise<T | undefined>;
+type Run = <T>(fn: () => Promise<T>, ok?: string | ((result: T) => string | undefined)) => Promise<T | undefined>;
 
 export function SettingsView({ status, run, onUnpaired, theme, onTheme, section = null, pageOnly = null, callRules = false }: {
   status: AppStatus;
