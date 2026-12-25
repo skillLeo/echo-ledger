@@ -142,8 +142,11 @@ final class StorageMeter
      */
     public function recountAll(bool $log = true): array
     {
-        $this->recarrySharedFiles();
-        $this->handSharedFilesToLive();
+        // Not there yet while the older migration that adds the counters makes the first count.
+        if (Schema::hasColumn('recordings', 'shared_file_of')) {
+            $this->recarrySharedFiles();
+            $this->handSharedFilesToLive();
+        }
         $this->recountSessions();
         $totals = $this->totalsByPerson();
         $people = 0;
