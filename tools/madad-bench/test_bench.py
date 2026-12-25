@@ -1,4 +1,5 @@
 """Tests of the bench itself:  MADAD_STARTER=... python3 -m unittest test_bench   (from this folder)"""
+import io
 import json
 import os
 import sys
@@ -152,6 +153,27 @@ class Programs(unittest.TestCase):
                 (Path(d) / name).write_bytes(b"\x00code" + (repo / rules.CRATE / "data/words.json").read_bytes() + b"\x00")
             self.assertEqual([rules.holds(Path(d) / program, repo, sha[commit]) for program in ("old", "new") for commit in ("old", "new")], [True, False, False, True])
 
+    def test_a_new_sentence_never_has_the_same_value_twice(self):
+        """"On Thursday, no, sorry, on Thursday" corrects nothing, and "it was 5,000, now it is 5,000" is no new price."""
+        import random
+        import new_sentences as ns
+        for lang, frame in (("en", "[No|not], sorry, on {weekday}, [not|not] on {weekday}."), ("en", "It was {amount}, now it is {amount}."), ("ar", "غيّر لي الحجز من {date} إلى {date}.")):
+            for k in range(300):
+                values = [f for f in ns.new((frame, "", ""), lang, random.Random(k)).facts if f[0] != "not"]
+                self.assertEqual(len(values), 2)
+                self.assertNotEqual(*values)
+
+    def test_wording_that_waits_for_a_later_round_is_not_used(self):
+        import random
+        import new_sentences as ns
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(ns, "HERE", Path(d)):
+            (Path(d) / "frames").mkdir()
+            (Path(d) / "frames/en.txt").write_text("It costs {amount}.\n# round 5\nI pay {amount}.\n# round 6\nGive me {amount}.\n# ordinary\nHello.\n# round 6\nBye.\n", encoding="utf-8")
+            self.assertEqual([[f[0] for f in part] for part in ns.frames("en", until=5)], [["It costs {amount}.", "I pay {amount}."], ["Hello."]])
+            self.assertEqual([[f[0] for f in part] for part in ns.frames("en", since=5, until=5)], [["I pay {amount}."], []])
+            with self.assertRaises(SystemExit):                 # and says so when there is none yet
+                ns.draw("en", 1, random.Random(1), set(), since=7, until=7)
+
     def test_a_part_of_a_round_is_a_look_and_not_another_round(self):
         import argparse
         import round as rounds
@@ -208,20 +230,23 @@ class Programs(unittest.TestCase):
                     with self.assertRaises(SystemExit, msg=name):
                         ears.known()
 
-    def test_only_a_model_on_this_computer_waits_for_its_turn(self):
-        import argparse
+    def test_what_the_times_of_a_run_are_worth(self):
+        import bench
         import round as rounds
         engines = {"near": {"cmd": ["x"], "nominal_ms": 500}, "live": {"cmd": ["y"], "live": True}, "far": {"cmd": ["z"]}}
-        turn = lambda *names: any("one_model" in x for x in rounds.command(argparse.Namespace(number=4, ear1=names[0], ear2=names[1], others=",".join(names[2:]), sound="clean", fresh=False, talks=[], usd=2.5), Path("x")))
         with mock.patch("ears.known", lambda: engines):
             self.assertEqual(rounds.vendors(["near", "live", "far"]), ["live", "far"])
-            self.assertEqual([turn("live", "far"), turn("near", "far"), turn("live", "far", "near")], [False, True, True])
+            self.assertEqual([bench.timed(n) for n in (["live", "far"], ["near", "far"], ["near"])],
+                             ["times measured on this computer", "times of far measured on this computer, the others assumed", "times assumed"])
 
     def test_a_vendor_without_a_key_is_told_before_anything_starts(self):
         import round as rounds
         no_key = {"live": {"cmd": [sys.executable, "-c", "print('{\"ready\": false, \"error\": \"no_key\"}')"]}}
         with mock.patch("ears.known", lambda: no_key), self.assertRaisesRegex(RuntimeError, "no_key"):
             rounds.can_they_start(["live"])
+        with mock.patch("ears.known", lambda: no_key), mock.patch("sys.stderr", io.StringIO()) as said:
+            rounds.can_they_start(["live"], again=True)                                      # heard before: its answers are kept
+        self.assertIn("no_key", said.getvalue())
 
     def test_the_check_without_sound_names_what_was_lost(self):
         from read_check import misread, on_it, same_fact

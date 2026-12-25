@@ -85,7 +85,14 @@ python3 one_model.py python3 early.py 7 A                                 # hear
 messages of every call. Useful switches: `--sound clean,phone`, `--voices`, `--lines 20`, `--minutes 10` (stops, and the same command goes on
 later), `--usd 1` (stops when paid engines have cost that much), `--fresh --out runs/<name>` (asks everything again).
 
-On a computer that others use too, start everything that loads a large model with `python3 one_model.py <command>`: it waits for its turn.
+A large model waits for its turn by itself: an engine of this computer (`nominal_ms`) takes the turn when it has something new to hear, and only
+then. Start other programs that load one, such as the voices or `same_words.py`, with `python3 one_model.py <command>`.
+
+Counting again needs no engine. When every answer is kept, none is started: no key, no money, no turn. That holds as long as the engine's command
+and its program are the same. Another program is started once, to hear which settings it has now.
+
+An engine that fails three times in a row gets a clip that it has answered before. If it fails there too, the engine is down and the run stops; if
+not, those clips are the trouble, they count as failed, and the run goes on.
 
 ## A round
 
@@ -94,7 +101,7 @@ with new values (the number of the round is the seed), `round_sound.py` lets the
 one commit (`rules.py` builds them), and `round.py` writes one table for each kind of talk (Arabic, Urdu, English, Urdu with English, Arabic with
 English), the five mistakes that cost a user most, and one line for the book.
 
-- Only the first hearing counts. The same number again with other rules takes seconds and shows only whether something got worse.
+- Only the first hearing counts. The same number again with other rules takes seconds, needs no key and shows only whether something got worse.
 - New values in known frames still flatter the rules, because whoever builds them has seen the frames. `MADAD_LOCKED` names a folder with frames that
   no builder has seen. They have their own tables, and their sentences never leave `locked.json`.
 - `python3 new_sentences.py 3 --each 50 --names` makes a round only of sentences that hold a name. Then `round.py 3 ...` as always.

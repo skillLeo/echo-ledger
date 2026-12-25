@@ -1,6 +1,7 @@
 """Tests of the whole way with pretend ears: no engine, no sound that matters, the same answer every time.
     MADAD_STARTER=... python3 -m unittest test_path   (from this folder)"""
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -12,6 +13,7 @@ from unittest import mock
 import numpy as np
 
 import bench_score
+import one_model
 import tape
 from bench import complete
 from common import facts_of, key_facts
@@ -378,7 +380,9 @@ class Processes(unittest.TestCase):
            " print(json.dumps({'id':q['id'],'error':'too short','ms':3} if n<200 else {'id':q['id'],'text':f'{n} samples','words':[],'ms':7,'cost_usd':0.01}),flush=True)\n")
 
     def setUp(self):
-        folder = tempfile.TemporaryDirectory()
+        folder, turn = tempfile.TemporaryDirectory(), mock.patch.dict(os.environ, {one_model.HAS_IT: "1"})        # no test waits for a real model
+        turn.start()
+        self.addCleanup(turn.stop)
         self.addCleanup(folder.cleanup)
         self.d = File(folder.name)
 
@@ -417,6 +421,88 @@ class Processes(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "3 errors in a row, last: too short"):
             self.ask(self.ear(), 100, 101, 102, 103)
 
+    def test_clips_that_always_fail_stop_no_run_that_works_otherwise(self):
+        for together in (1, 2):
+            with self.subTest(together=together):
+                e = self.ear(version=together, together=together)
+                got = self.ask(e, 300, 100, 101, 102, 103, 104, 301)
+                self.assertEqual([x.get("text", x.get("error")) for x in got], ["300 samples", *["too short"] * 5, "301 samples"])
+                self.assertEqual((e.failed, e.wanted), (5, {}))
+                again = self.ear(version=together, together=together)                      # the next run finds only those open, and may not stop at once
+                self.ask(again, 300, 100, 101, 102, 103, 104, 301)
+                self.assertEqual((again.reused, again.failed), (2, 5))
+
+    def test_an_engine_that_goes_down_stops_the_run(self):
+        """It has answered before, and does not any more, whatever it is asked."""
+        down = self.TOY.replace("if n<200 else", "if open(LOG).read().count('.')>2 else")
+        e = Ear("toy", {"cmd": [sys.executable, "-c", down.replace("VERSION", "1").replace("LOG", repr(str(self.d / "log")))]}, keep=self.d)
+        with self.assertRaisesRegex(RuntimeError, "3 errors in a row"):
+            self.ask(e, *range(300, 320))
+        self.assertEqual((self.d / "log").read_text(), "." * 6)                              # two answers, three errors, and the one it had answered before
+
+    def test_counting_again_starts_no_engine(self):
+        """Nor needs its key: every answer is there. With one new question it is started, and other settings are never mixed in."""
+        self.ask(self.ear(), 300, 301)
+        spec = self.ear().spec
+        with mock.patch("ears.Process", side_effect=AssertionError("started")):
+            e = Ear("toy", spec, keep=self.d)
+            self.assertEqual([x["text"] for x in self.ask(e, 301, 300)], ["301 samples", "300 samples"])
+            self.assertEqual((e.asked, e.reused, e.about()["engine"], e.about()["settings"], e.wanted), (0, 2, "toy", {"v": 1}, {}))
+            with self.assertRaisesRegex(AssertionError, "started"):
+                self.ask(e, 302)
+            with self.assertRaisesRegex(AssertionError, "started"):                          # another program is asked itself
+                self.ask(self.ear(version=2), 300)
+        self.assertEqual(self.ask(Ear("toy", spec, keep=self.d), 300, 302)[1]["text"], "302 samples")
+        file = self.d / "settings"
+        moody = self.TOY.replace("VERSION", f"open({str(file)!r}).read()").replace("LOG", repr(str(self.d / "log")))
+        file.write_text("old")
+        one = lambda: Ear("moody", {"cmd": [sys.executable, "-c", moody]}, keep=self.d / "moody")
+        self.ask(one(), 300)
+        file.write_text("new")
+        e = one()
+        self.ask(e, 300)
+        with self.assertRaisesRegex(RuntimeError, "other settings now"):
+            self.ask(e, 301)
+        e = one()
+        self.ask(e, 300, 301)
+        self.assertEqual((e.asked, e.about()["settings"]), (2, {"v": "new"}))
+
+    def test_only_a_model_on_this_computer_waits_for_its_turn_and_only_for_something_new(self):
+        import ears
+        order = []
+
+        class Turn:
+            def __enter__(self):
+                order.append("turn")
+
+            def __exit__(self, *_):
+                order.append("over")
+        with mock.patch.object(ears, "turn", Turn):
+            self.ask(self.ear(nominal_ms=500), 300)
+            self.ask(self.ear(nominal_ms=500), 300)
+            self.ask(self.ear(jobs=2), 301)
+            self.assertEqual(order, ["turn", "over"])
+
+    def test_the_turn_is_one_for_the_whole_computer(self):
+        import fcntl
+        import ears
+        with mock.patch.object(ears, "WORK", self.d), mock.patch.dict(os.environ):
+            os.environ.pop(one_model.HAS_IT)
+
+            def is_free():
+                with open(self.d / ".one-model.lock", "a") as f:
+                    try:
+                        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    except BlockingIOError:
+                        return False
+                    return True
+            with ears.turn():
+                self.assertFalse(is_free())
+            self.assertTrue(is_free())
+            os.environ[one_model.HAS_IT] = "1"
+            with ears.turn():
+                self.assertTrue(is_free())                                                   # started under one_model.py: that one holds it
+
     def test_many_processes_give_the_same_answers(self):
         sizes = range(300, 340)
         self.assertEqual([x["text"] for x in self.ask(self.ear(jobs=4), *sizes)], [f"{n} samples" for n in sizes])
@@ -428,7 +514,7 @@ class Processes(unittest.TestCase):
         self.assertEqual([x.get("text", x.get("error")) for x in self.ask(e, 300, 320, 100, 307, 321, 322)], ["300 samples", "320 samples", "too short", "307 samples", "321 samples", "322 samples"])
         self.assertEqual((e.asked, e.reused, e.failed, e.wanted), (5, 2, 1, {}))
         self.assertEqual((self.d / "log").read_text(), "++.++.+." + "++." + "+.")
-        with self.assertRaisesRegex(RuntimeError, "3 errors in a row"):
+        with self.assertRaisesRegex(RuntimeError, "4 errors in a row"):                                    # what was asked in one go is read to its end
             self.ask(self.ear(together=2), 100, 101, 102)
 
     def test_both_ways_of_asking_are_compared(self):

@@ -351,9 +351,9 @@ class Sentence:
         return re.sub(r"\s+", " ", SLOT.sub(put, frame)).replace(" .", ".").strip()
 
 
-def frames(group: str, names: bool = False, since: int = 0) -> tuple[list, list]:
+def frames(group: str, names: bool = False, since: int = 0, until: float = float("inf")) -> tuple[list, list]:
     """(own words, Devanagari, English) for the sentences with facts, and the ordinary ones. names: only the frames that hold a name.
-    since: only the wording that is new since this round ("# round 4"). The locked frames are always all of them."""
+    since: only the wording that is new since this round ("# round 4"); until: none that waits for a later one. The locked frames are always all of them."""
     parts, now, age, since = ([], []), 0, 0, 0 if group in LOCKED_GROUPS else since
     path = LOCKED / f"{group.removeprefix('locked-')}.txt" if group in LOCKED_GROUPS else HERE / f"frames/{group}.txt"
     for line in path.read_text(encoding="utf-8").splitlines():
@@ -361,7 +361,7 @@ def frames(group: str, names: bool = False, since: int = 0) -> tuple[list, list]
             now, age = 1, 0
         elif mark := re.match(r"# round (\d+)", line):
             age = int(mark[1])
-        elif line.strip() and not line.startswith("#") and age >= since:
+        elif line.strip() and not line.startswith("#") and since <= age <= until:
             own, *more = line.split(" | ")
             hindi = next((x for x in more if re.search("[\u0900-\u097f]", x)), "")
             parts[now].append((own.strip(), hindi.strip(), next((x.strip() for x in more if x is not hindi), "")))
@@ -379,20 +379,22 @@ def new(frame: tuple[str, str, str], lang: str, r: random.Random) -> Sentence:
             facts.append(next(f for f in iter(lambda: pick("amount", said_in[-1], r), None) if f[1] != one[1] and f[2] != one[2]))
         elif m[2] and (kind := {"name": "person", "company": "company", "place": "place"}.get(m[2].rstrip("2"))):
             facts.append(next(f for f in iter(lambda: pick(kind, said_in[-1], r), None) if f not in facts))
+        elif m[2]:                          # "Thursday, no, sorry, Thursday" is no correction
+            facts.append(next(f for f in iter(lambda: pick(m[2], said_in[-1], r), None) if f not in facts))
         else:
-            facts.append(pick(m[2], said_in[-1], r) if m[2] else [m[5], m[6] or "not", None])
+            facts.append([m[5], m[6] or "not", None])
     return Sentence(*frame, lang, facts, said_in)
 
 
-def draw(group: str, n: int, r: random.Random, seen: set[str], names: bool = False, since: int = 0) -> list[Sentence]:
+def draw(group: str, n: int, r: random.Random, seen: set[str], names: bool = False, since: int = 0, until: float = float("inf")) -> list[Sentence]:
     """n new sentences with facts. Every frame comes once before one comes twice. A sentence that was there before never comes again: a frame
     without a value ("The price does not include tax.") gives one sentence and no more."""
     out, pool, idle = [], [], 0
     while len(out) < n:
         if not pool:
-            pool = r.sample(every := frames(group, names, since)[0], len(every))
+            pool = r.sample(every := frames(group, names, since, until)[0], len(every))
             idle += 1
-            if idle > n + 1:
+            if idle > n + 1 or not every:
                 raise SystemExit(f"{group}: the frames give no {n} new sentences")
         frame = pool.pop()
         for _ in range(50):
@@ -404,14 +406,14 @@ def draw(group: str, n: int, r: random.Random, seen: set[str], names: bool = Fal
     return out
 
 
-def make(group: str, n: int, r: random.Random, seen: set[str], ordinary: float = 0.5, names: bool = False, since: int = 0) -> list[dict]:
+def make(group: str, n: int, r: random.Random, seen: set[str], ordinary: float = 0.5, names: bool = False, since: int = 0, until: float = float("inf")) -> list[dict]:
     """n sentences with facts as rows for the bench, and beside them half as many ordinary ones. n = 0: every frame once."""
-    lang, (every, plain) = {**GROUPS, **LOCKED_GROUPS}[group], frames(group, names, since)
+    lang, (every, plain) = {**GROUPS, **LOCKED_GROUPS}[group], frames(group, names, since, until)
     n = n or len(every)
     more = [Sentence(*frame, lang, [], []) for frame in r.sample(plain, min(len(plain), round(n * ordinary)))]
     mix = group.removeprefix("locked-")
     rows = []
-    for s in draw(group, n, r, seen, names, since) + more:
+    for s in draw(group, n, r, seen, names, since, until) + more:
         words: list[str] = []               # the words of every fact, in the order of the facts
         rows.append({"lang": s.lang, "talk": group, "names": True, "text": s.text(pieces=words), "facts": s.facts, "words": words, **({"hindi": s.text(column="hindi")} if s.hindi else {}),
                      **({"english": s.text(column="english")} if s.english else {}), **({"mix": mix.replace("-", "+")} if "-" in mix else {})})
@@ -424,7 +426,7 @@ def write(number: int, each: int, folder: Path, names: bool = False, since: int 
     out, r = folder / f"{number:03}.jsonl", random.Random(f"round {number}")
     seen = {json.loads(line)["text"] for p in folder.glob("[0-9]*.jsonl") if p.stem < out.stem for line in p.read_text(encoding="utf-8").splitlines()}
     rows = [{"id": f"N{number:03}-{group}-{k:03}", "set": f"round-{number:03}", **row} for group in (*GROUPS, *LOCKED_GROUPS)
-            for k, row in enumerate(make(group, each if group in GROUPS else 0, r, seen, 0.2 if names else 0.5, names, since), 1)]
+            for k, row in enumerate(make(group, each if group in GROUPS else 0, r, seen, 0.2 if names else 0.5, names, since, number), 1)]
     out.write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows), encoding="utf-8")
     return out
 

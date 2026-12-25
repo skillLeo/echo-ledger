@@ -22,9 +22,11 @@ companies that the call's file names, and an engine that says neither nominal_ms
 
 An Ear does not answer at once. hear() gives an answer it has, or writes the question down and raises Wanted; answer_all() then starts
 the process, works off the list and ends it. So only one large model is in memory at a time, and nobody pays for a question nobody needs.
-Answers are kept by engine, settings, sound and language: the same clip is never paid twice. Errors are not kept."""
+Answers are kept by engine, settings, sound and language: the same clip is never paid twice. Errors are not kept. When every answer is there, the
+engine is not started at all: counting again with other rules needs no key, no money and no turn for a large model."""
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -42,13 +44,35 @@ from pathlib import Path
 
 import numpy as np
 
+import one_model
 from common import BENCH, WORK
 
 BUILT_IN = {"whisper-large-v3-mlx": {"cmd": [os.environ.get("MADAD_PYTHON", sys.executable), str(BENCH / "ear_whisper.py")], "nominal_ms": 500, "together": 8}}
 TRIES = 2             # an engine that is not on this computer is asked once more when it failed: a full line or a busy computer is not its mistake
 WAIT_S = 180          # a local model may need a minute to load, and a busy computer longer
-GIVE_UP_AFTER = 3     # errors in a row
+GIVE_UP_AFTER = 3     # errors in a row, and then also none for a clip it has answered before
+HELLO = "hello.json"  # beside an engine's answers: what it said at its last start
 A_DAY_USD = 5.0       # half of what all test runs together may cost in a day
+
+
+def from_outside(cmd: list[str]) -> str:
+    """The command and the programs in it. While they are the same, the engine says the same at its start."""
+    h = hashlib.sha256(json.dumps(cmd).encode())
+    for p in (Path(os.path.expandvars(os.path.expanduser(x))) for x in cmd):
+        with contextlib.suppress(OSError):
+            h.update(p.read_bytes() if p.is_file() else b"")
+    return h.hexdigest()
+
+
+@contextlib.contextmanager
+def turn():
+    """One large model at a time on this computer."""
+    fd = None if os.environ.get(one_model.HAS_IT) else one_model.take(str(WORK))
+    try:
+        yield
+    finally:
+        if fd is not None:
+            os.close(fd)
 
 
 class Wanted(Exception):
@@ -206,6 +230,7 @@ class Ear:
         self.got: dict[str, dict] = {}
         self.hello, self.asked, self.reused, self.failed, self.errors_in_a_row, self.usd = None, 0, 0, 0, 0, 0.0
         self.tried: dict[str, int] = {}
+        self.sure: tuple | None = None                  # a question it has answered
 
     @staticmethod
     def question(sound: np.ndarray, lang: str, names: tuple[str, ...]) -> str:
@@ -221,6 +246,38 @@ class Ear:
         return {**got, "real_ms": got.get("ms"), "ms": self.nominal_ms if self.nominal_ms is not None else got.get("ms", 0)}
 
     def answer_all(self, stop_at: float = float("inf")) -> None:
+        if self.all_kept():
+            return
+        with turn() if self.nominal_ms is not None else contextlib.nullcontext():
+            self.start_and_ask(stop_at)
+
+    def all_kept(self) -> bool:
+        """Takes the answers without starting the engine, when all of them are there."""
+        hello, file = self.hello, self.keep / HELLO
+        if hello is None and file.exists():
+            last = json.loads(file.read_text(encoding="utf-8"))
+            hello = last["hello"] if last["from outside"] == from_outside(self.spec["cmd"]) else None
+        files = {q: self.file_of(hello, q) for q in self.wanted} if hello else {}
+        if not files or not all(file.exists() for file in files.values()):
+            return False
+        self.hello = hello
+        for q, file in files.items():
+            self.got[q] = json.loads(file.read_text(encoding="utf-8"))
+            self.sure = self.wanted.pop(q)
+        self.reused += len(files)
+        return True
+
+    def start(self) -> Process:
+        p = Process(self.engine, self.spec["cmd"])
+        same = self.hello is None or all(self.hello[k] == p.hello[k] for k in ("engine", "settings"))
+        self.write(self.keep / HELLO, {"hello": p.hello, "from outside": from_outside(self.spec["cmd"])})
+        if not same:
+            p.close()
+            raise RuntimeError(f"{self.engine} has other settings now than those whose answers this run has taken: start the run again")
+        self.hello = p.hello
+        return p
+
+    def start_and_ask(self, stop_at: float) -> None:
         todo, stop, broken = queue.SimpleQueue(), threading.Event(), []
         for q in self.wanted:
             todo.put(q)
@@ -228,8 +285,7 @@ class Ear:
         def work() -> None:
             p = None
             try:
-                p = Process(self.engine, self.spec["cmd"])
-                self.hello = p.hello
+                p = self.start()
                 some: list[tuple[str, Path]] = []
                 while not stop.is_set():
                     try:
@@ -261,16 +317,40 @@ class Ear:
         if broken:
             raise broken[0]
 
+    def file_of(self, hello: dict, q: str) -> Path:
+        sound, lang, names = self.wanted[q]
+        key = hashlib.sha256(json.dumps([hello["engine"], hello["settings"], lang, list(names)], sort_keys=True, ensure_ascii=False).encode() + sound.astype("<i2").tobytes()).hexdigest()
+        return self.keep / key[:2] / f"{key}.json"
+
     def kept(self, p: Process, q: str) -> Path | None:
         """Takes the answer that is there already. If there is none: the file for it."""
-        sound, lang, names = self.wanted[q]
-        key = hashlib.sha256(json.dumps([p.hello["engine"], p.hello["settings"], lang, list(names)], sort_keys=True, ensure_ascii=False).encode() + sound.astype("<i2").tobytes()).hexdigest()
-        file = self.keep / key[:2] / f"{key}.json"
+        file = self.file_of(p.hello, q)
         if not file.exists():
             return file
         self.reused += 1
-        self.got[q] = json.loads(file.read_text(encoding="utf-8"))
+        self.got[q], self.sure = json.loads(file.read_text(encoding="utf-8")), self.wanted[q]
         return None
+
+    @staticmethod
+    def write(file: Path, what: dict) -> None:
+        file.parent.mkdir(parents=True, exist_ok=True)
+        tmp = file.with_name(f".{file.name}.{os.getpid()}.{threading.get_ident()}")
+        tmp.write_text(json.dumps(what, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, file)
+
+    def pay(self, got: dict) -> None:
+        self.usd += got.get("cost_usd", 0.0)
+        if self.purse:
+            self.purse.pay(got.get("cost_usd", 0.0))
+
+    def lives(self, p: Process) -> bool:
+        """Some clips failed one after another. Is it the engine, or is it those clips? It gets one again that it has answered before."""
+        if self.sure is None:
+            return False
+        sound, lang, names = self.sure
+        got, = p.ask([("again", sound.astype("<i2").tobytes(), lang, names)])
+        self.pay(got)
+        return "error" not in got
 
     def ask(self, p: Process, some: list[tuple[str, Path]], stop_at: float) -> list[str]:
         """Returns the questions that failed and are to be asked once more, at the end of the list."""
@@ -279,29 +359,26 @@ class Ear:
         if self.purse:
             self.purse.check()
         self.asked += len(some)
-        again = []
+        again, last = [], None
         questions = [(file.stem[:12], sound.astype("<i2").tobytes(), lang, names) for q, file in some for sound, lang, names in [self.wanted[q]]]
         for (q, file), got in zip(some, p.ask(questions)):
-            self.usd += got.get("cost_usd", 0.0)
-            if self.purse:
-                self.purse.pay(got.get("cost_usd", 0.0))
+            self.pay(got)
             got.pop("id")
             self.got[q] = got                       # an error counts as this run's answer, but the next run asks again
             if "error" in got:
-                self.errors_in_a_row += 1
-                if self.errors_in_a_row >= GIVE_UP_AFTER:
-                    raise RuntimeError(f"{self.engine}: {self.errors_in_a_row} errors in a row, last: {got['error']}")
+                self.errors_in_a_row, last = self.errors_in_a_row + 1, got["error"]
                 self.tried[q] = self.tried.get(q, 0) + 1
                 if self.nominal_ms is None and self.tried[q] < TRIES:
                     again.append(q)
                 else:
                     self.failed += 1
                 continue
+            self.errors_in_a_row, self.sure = 0, self.wanted[q]
+            self.write(file, got)
+        if self.errors_in_a_row >= GIVE_UP_AFTER:
+            if not self.lives(p):
+                raise RuntimeError(f"{self.engine}: {self.errors_in_a_row} errors in a row, last: {last}")
             self.errors_in_a_row = 0
-            file.parent.mkdir(parents=True, exist_ok=True)
-            tmp = file.with_name(f".{file.name}.{os.getpid()}.{threading.get_ident()}")
-            tmp.write_text(json.dumps(got, ensure_ascii=False), encoding="utf-8")
-            os.replace(tmp, file)
         return again
 
     def about(self) -> dict:

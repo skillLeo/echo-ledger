@@ -115,3 +115,28 @@ name no winner**, and the table says so. A winner needs at least 30 locked sente
 Change the name in `today` of `engines.json` for that language and that job, and for no other. Put the table beside the
 change. "A person decides" means: fewer word mistakes and no more silent ones, but fewer facts that are right without a red
 line. Then read the reason, and ask the person who answers for the captions. An engine that is for tests only is measured, but the table never names it as the winner.
+
+## 6. A round, the whole way, with the real engines
+
+The match says how an engine writes. A round says what is left on the user's screen: ear 1 live, ear 2 after it, the shared rules, listening again.
+It needs `soniox-live` and `mai-2` in `ears.json`, both with `madad-clip` behind them, and the sentences and the sound of the round.
+
+**Before the day, without a key:** play it once with a program that answers as a vendor would, from answers that are known. The table must be the same
+as with the engines the answers came from; only the times may differ. Then once more with a vendor that drops lines, says "busy" and is late: the run
+must reach its end, and say in the table how many clips got no answer.
+
+**On the day:**
+
+```sh
+export MADAD_CLIP=$CLIP
+cd tools/madad-bench
+el-secret --env SONIOX_API_KEY=soniox-test-api-key -- \
+el-secret --env AZURE_SPEECH_KEY=azure-test-api-key -- \
+  python3 round.py 6 --rules <commit> --ear1 soniox-live --ear2 mai-2 --usd 2 --changed "the first round with the real engines"
+```
+
+- Only the first hearing of a round counts, so take one that nobody has heard. Its sentences are made, and its sound is spoken, before the day.
+- A round of 1,194 clips is 85 minutes of sound. With what is heard a second time it costs about US$1 for both engines together. `--usd` stops the
+  run, and the same command goes on.
+- **Other rules on the same round:** the same command with another `--rules`. It takes no key and no money, because every answer is kept.
+- The table is one for each kind of talk, and never one for all. It is about computer voices until people have spoken.

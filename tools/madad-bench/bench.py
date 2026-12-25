@@ -44,6 +44,14 @@ def complete(ears: list[Ear], one_pass, stop_at: float = float("inf")):
             e.answer_all(stop_at)
 
 
+def timed(names: list[str]) -> str:
+    """What the times of a run are worth: an engine on this computer counts with a fixed one."""
+    from ears import known
+    every = known()
+    far = [n for n in names if n in every and every[n].get("nominal_ms") is None]
+    return "times measured on this computer" if far == names else f"times of {', '.join(far)} measured on this computer, the others assumed" if far else "times assumed"
+
+
 def middle(values: list, share: float = 0.5):
     """The value that this share of all values does not exceed."""
     v = sorted(x for x in values if x is not None)
@@ -66,7 +74,7 @@ def way_table(rows: list[dict], reds: list[dict], minutes: dict, by_talk: str = 
                     "ear 2 alone: right, of all facts said %": second["right on the screen, of all facts said %"],
                     "red lines": len(xs), "red lines a minute": round(len(xs) / minutes[k], 1), "red lines gone in 6 s % (times assumed)": part(sum(x["end"] == "clear" and x["ms"] is not None and x["ms"] <= 6000 for x in xs)),
                     "red lines that became a question %": part(sum(x["end"] == "ask" for x in xs)), "red lines on a real mistake of ear 1 %": part(sum(x["useful"] for x in xs)),
-                    "settled ms, middle and slowest 5 of 100 (assumed)": f"{middle([r['settled_ms'] for r in rs])}, {middle([r['settled_ms'] for r in rs], 0.95)}"})
+                    "settled ms, middle and slowest 5 of 100 (times assumed)": f"{middle([r['settled_ms'] for r in rs])}, {middle([r['settled_ms'] for r in rs], 0.95)}"})
     return out
 
 
@@ -218,7 +226,7 @@ def main(argv: list[str] | None = None) -> int:
                 "set": a.set, "sentences_sha": sha([SOUND / "sentences.jsonl" if a.set == "layer1" else WORK / f"rounds/{a.set.removeprefix('round-')}.jsonl"]),
                 "truth the reader misreads": misread, **{k: v for k, v in result.items() if k not in ("rows", "tables")}, "note": "computer voices: for finding bugs, never a claim"}
     for name, text in (("rows.jsonl", "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in result["rows"])), ("table.json", json.dumps(result["tables"], ensure_ascii=False, indent=1)),
-                       ("table.md", page(result, title, sounds)), ("manifest.json", json.dumps(manifest, ensure_ascii=False, indent=1))):
+                       ("table.md", page(result, title, sounds).replace("(times assumed)", f"({timed(names)})")), ("manifest.json", json.dumps(manifest, ensure_ascii=False, indent=1))):
         (out / name).write_text(text, encoding="utf-8")
     print((out / "table.md").read_text(encoding="utf-8"))
     print(f"-> {out}")

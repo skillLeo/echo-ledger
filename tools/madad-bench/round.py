@@ -42,23 +42,26 @@ def heard_before(runs: Path, number: int, commit: str) -> bool:
 
 
 def vendors(names: list[str]) -> list[str]:
-    """Those that are not on this computer: their times are real, they cost money, and they need no turn for a large model."""
+    """Those that are not on this computer: their times are real, and they cost money."""
     from ears import known
     every = known()
     return [n for n in names if n in every and every[n].get("nominal_ms") is None]
 
 
-def can_they_start(names: list[str]) -> None:
-    """A key that is missing is said now, and not after the voices have spoken for half an hour."""
+def can_they_start(names: list[str], again: bool = False) -> None:
+    """A key that is missing is said now, and not after the voices have spoken for half an hour. A round that was heard before can be counted without."""
     from ears import Process, known
     for n in names:
-        Process(n, known()[n]["cmd"]).close()
+        try:
+            Process(n, known()[n]["cmd"]).close()
+        except RuntimeError as e:
+            if not again:
+                raise
+            print(f"{e}. Only the answers that are kept can be counted", file=sys.stderr, flush=True)
 
 
 def command(a: argparse.Namespace, out: Path) -> list[str]:
-    names = [n for n in (a.ear1, a.ear2, *a.others.split(",")) if n]
-    turn = [] if vendors(names) == names else [sys.executable, str(HERE / "one_model.py")]
-    cmd = [*turn, sys.executable, str(HERE / "bench.py"), "--usd", str(a.usd), "--path", "full", "--set", f"round-{a.number:03}", "--ear1", a.ear1, "--ear2", a.ear2, "--others", a.others, "--sound", a.sound, "--out", str(out)]
+    cmd = [sys.executable, str(HERE / "bench.py"), "--usd", str(a.usd), "--path", "full", "--set", f"round-{a.number:03}", "--ear1", a.ear1, "--ear2", a.ear2, "--others", a.others, "--sound", a.sound, "--out", str(out)]
     return cmd + ["--fresh"] * a.fresh + (["--voices", ",".join(a.talks)] if a.talks else [])
 
 
@@ -207,10 +210,10 @@ def main() -> int:
         a.ear1, a.ear2 = (about["ears"].get(k, {}).get("name", "") for k in ("ear 1", "ear 2"))
     names = [n for n in (a.ear1, a.ear2, *a.others.split(",")) if n]
     far = vendors(names)
-    timed = "times measured on this computer" if far == names else f"times of {', '.join(far)} measured on this computer, the others assumed" if far else "times assumed"
+    timed = bench.timed(names)
     a.note = a.note or f"computer voices, {'the engines of the vendors' if far == names else 'some engines of vendors' if far else 'local engines'}, {timed}: no claim"
     if not ran:
-        can_they_start(far)
+        can_they_start(far, again)
         round_sound.make(a.number, a.talks or None)
     if not ran and (code := subprocess.run(command(a, out), stdout=subprocess.DEVNULL).returncode):
         return code
