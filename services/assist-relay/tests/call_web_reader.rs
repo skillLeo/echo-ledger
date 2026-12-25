@@ -395,7 +395,7 @@ async fn no_word_of_a_rule_and_nothing_of_a_job_or_a_ticket_reaches_a_page() {
             1,
             2,
             true,
-            &json!({"card": by_proof, "agreed": {"items": [rule]}, "lines": []}),
+            &json!({"card": by_proof, "agreed": {"items": [{"id": "ag-1", "deal": {"value": MARKER, "proof": [rule]}}]}, "say": {"text": MARKER, "sources": [rule]}, "lines": [{"id": "them-1", "meta": {"engine": MARKER}}]}),
         ),
     )
     .await;
@@ -403,8 +403,8 @@ async fn no_word_of_a_rule_and_nothing_of_a_job_or_a_ticket_reaches_a_page() {
         app.say("check.card", json!({"card": card})).await;
     }
     app.say(
-        "say.ready",
-        json!({"id": "say-1", "text": "Fine.", "from": [rule]}),
+        "say.text",
+        json!({"id": "say-1", "purpose": "answer", "text": MARKER, "sources": [rule]}),
     )
     .await;
     app.say("notes.private", json!({"text": MARKER})).await;
@@ -446,8 +446,9 @@ async fn no_word_of_a_rule_and_nothing_of_a_job_or_a_ticket_reaches_a_page() {
     );
     assert_eq!(got[5].data["data"]["card"], open, "an open card is whole");
     assert_eq!(
-        got[6].data["data"],
-        json!({"id": "say-1", "text": "Fine.", "from": []})
+        (&got[6].data["type"], &got[6].data["data"]),
+        (&json!("say.text"), &json!({})),
+        "a sentence from a rule goes whole"
     );
     for hidden in &got[7..] {
         assert_eq!(

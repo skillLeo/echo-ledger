@@ -55,7 +55,25 @@ const WHOLE_BYTES_AT_ONCE: u32 = 8 * 1024 * 1024;
 const SNAPSHOT: &str = "call.snapshot";
 /// The messages that a page may have. A type that is not one of these comes without its content: nobody here knows what
 /// is in it, and a number that is missing would look like a loss.
-const FOR_PAGES: [&str; 6] = ["call.", "line.", "fact.", "check.", "say.", "agreed."];
+const FOR_PAGES: [&str; 17] = [
+    "call.state",
+    "call.snapshot",
+    "line.words",
+    "line.final",
+    "line.settled",
+    "line.translation",
+    "line.gone",
+    "fact.checking",
+    "fact.clear",
+    "fact.ask",
+    "fact.unsure",
+    "fact.not_checked",
+    "check.card",
+    "check.gone",
+    "say.text",
+    "say.gone",
+    "agreed.changed",
+];
 /// All that a page gets of a private card.
 const OF_A_PRIVATE_CARD: [&str; 5] = ["id", "check", "level", "title_key", "private"];
 /// The check of the person's own rules. Its cards are private, also when one does not say so.
@@ -583,21 +601,12 @@ fn event(id: Option<u64>, message: &[u8]) -> Bytes {
 
 /// The message as a page may have it. Whatever cannot be read here goes without its content.
 fn for_page<'m>(kind: &str, message: &'m [u8]) -> Cow<'m, [u8]> {
-    let is_known = FOR_PAGES.iter().any(|known| kind.starts_with(known));
-    // A line holds nothing from a card or a rule. Between the fields of a message there may be line ends.
+    // Between the fields of a message there may be line ends.
     let is_plain = !message.iter().any(|byte| matches!(byte, b'\n' | b'\r'));
-    if is_plain
-        && is_known
-        && ["line.", "fact."]
-            .iter()
-            .any(|lines| kind.starts_with(lines))
-    {
-        return Cow::Borrowed(message);
-    }
     let Ok(Value::Object(mut whole)) = serde_json::from_slice(message) else {
         return Cow::Borrowed(b"{}");
     };
-    if !is_known {
+    if !FOR_PAGES.contains(&kind) {
         whole.insert("type".into(), "hidden".into());
         whole.insert("data".into(), Value::Object(Map::new()));
         whole.retain(|field, _| {
@@ -606,15 +615,23 @@ fn for_page<'m>(kind: &str, message: &'m [u8]) -> Cow<'m, [u8]> {
                 "v" | "seq" | "type" | "call" | "at_ms" | "data"
             )
         });
-    } else if !hide(whole.get_mut("data")) && is_plain {
+    } else if !hide(kind, whole.get_mut("data")) && is_plain {
         return Cow::Borrowed(message);
     }
     Cow::Owned(serde_json::to_vec(&whole).unwrap_or_else(|_| b"{}".to_vec()))
 }
 
 /// Takes out of `data` what no page may see. Whether there was anything.
-fn hide(data: Option<&mut Value>) -> bool {
-    let Some(data) = data else { return false };
+fn hide(kind: &str, whole: Option<&mut Value>) -> bool {
+    let Some(whole) = whole else { return false };
+    // A sentence that leans on a rule may say it in its own words: nothing of it goes, only its number.
+    if is_rule(whole) || kind.starts_with("say.") && has_rule(whole) {
+        *whole = Value::Object(Map::new());
+        return true;
+    }
+    let Some(data) = whole.as_object_mut() else {
+        return false;
+    };
     let mut hidden = false;
     if let Some(card) = data.get_mut("card").and_then(Value::as_object_mut)
         && is_private(card)
@@ -623,52 +640,61 @@ fn hide(data: Option<&mut Value>) -> bool {
         card.insert("private".into(), true.into());
         hidden = true;
     }
-    // A sentence and a deal never name a rule. If one does, it goes no further than here.
-    if is_rule(data) {
-        *data = Value::Object(Map::new());
-        return true;
+    // What was agreed is a message of its own, or a part of a snapshot.
+    if let Some(Value::Array(items)) = data.get_mut("items") {
+        hidden |= without_rules(items);
     }
-    let names_one = has_rule(data);
-    if names_one {
-        without_rules(data);
+    if let Some(Value::Array(items)) = data.get_mut("agreed").and_then(|all| all.get_mut("items")) {
+        hidden |= without_rules(items);
     }
-    hidden || names_one
-}
-
-fn is_private(card: &Map<String, Value>) -> bool {
-    let says_so = card
-        .get("private")
-        .is_some_and(|private| private.as_bool() != Some(false));
-    says_so
-        || card.get("check").and_then(Value::as_u64) == Some(RULE_CHECK)
-        || card.values().any(has_rule)
-}
-
-fn is_rule(value: &Value) -> bool {
-    value.get("rule_id").is_some() || value.get("kind").and_then(Value::as_str) == Some("rule")
-}
-
-fn has_rule(value: &Value) -> bool {
-    is_rule(value)
-        || match value {
-            Value::Array(all) => all.iter().any(has_rule),
-            Value::Object(fields) => fields.values().any(has_rule),
-            _ => false,
-        }
-}
-
-fn without_rules(value: &mut Value) {
-    match value {
-        Value::Array(all) => {
-            all.retain(|one| !is_rule(one));
-            all.iter_mut().for_each(without_rules);
-        }
-        Value::Object(fields) => {
-            fields.retain(|_, one| !is_rule(one));
-            fields.values_mut().for_each(without_rules);
-        }
-        _ => {}
+    if let Some(line) = data.get_mut("line") {
+        hidden |= without_meta(line);
     }
+    if let Some(Value::Array(lines)) = data.get_mut("lines") {
+        for line in lines {
+            hidden |= without_meta(line);
+        }
+    }
+    // Whatever else names a rule goes whole, like the sentence of a snapshot.
+    let all = data.len();
+    data.retain(|_, field| !has_rule(field));
+    hidden || data.len() < all
+}
+
+/// The names, times and costs of the engines are for the Lab.
+fn without_meta(line: &mut Value) -> bool {
+    line.as_object_mut()
+        .is_some_and(|line| line.remove("meta").is_some())
+}
+
+/// The deal without the rules among its proof. Was a rule all that stood behind a value, then the value is the rule's own and
+/// goes too, and with its last value the whole point. Whether there was any.
+fn without_rules(items: &mut Vec<Value>) -> bool {
+    let mut hidden = false;
+    items.retain_mut(|item| {
+        if !has_rule(item) {
+            return true;
+        }
+        hidden = true;
+        let Some(fields) = item.as_object_mut() else {
+            return false;
+        };
+        for name in ["deal", "offer"] {
+            let Some(part) = fields.get_mut(name) else {
+                continue;
+            };
+            let mut is_proved = true;
+            if let Some(Value::Array(proof)) = part.get_mut("proof") {
+                proof.retain(|one| !has_rule(one));
+                is_proved = !proof.is_empty();
+            }
+            if !is_proved || has_rule(part) {
+                fields.remove(name);
+            }
+        }
+        (fields.contains_key("deal") || fields.contains_key("offer")) && !has_rule(item)
+    });
+    hidden
 }
 
 #[cfg(test)]
@@ -735,19 +761,98 @@ mod tests {
         }
     }
 
+    /// Once as a message of its own, and once in a snapshot, where it stands in `field`.
+    fn both(kind: &str, field: &str, data: &Value) -> [Value; 2] {
+        let part = json!({"part": 1, "last": true, field: data, "lines": []});
+        let whole = seen("call.snapshot", &part)["data"].clone();
+        assert_eq!(
+            (&whole["part"], &whole["last"], &whole["lines"]),
+            (&json!(1), &json!(true), &json!([])),
+            "the rest of a snapshot stays"
+        );
+        [seen(kind, data)["data"].clone(), whole[field].clone()]
+    }
+
     #[test]
-    fn a_rule_leaves_a_sentence_and_a_deal_too() {
-        let say = json!({"id": "say-2", "text": "I can do that.", "sources": [{"kind": "rule", "rule_id": "rule-3", "text": "MARKER"}, {"kind": "web", "url": "https://example.com"}]});
-        let left = json!({"id": "say-2", "text": "I can do that.", "sources": [{"kind": "web", "url": "https://example.com"}]});
+    fn a_sentence_that_leans_on_a_rule_goes_whole_and_every_other_one_stays() {
+        let web = json!({"kind": "web", "url": "https://example.com"});
+        let say = |sources: &Value| json!({"id": "say-2", "purpose": "answer", "lang": "en", "text": "MARKER", "sources": sources});
+        for sources in [
+            json!([{"kind": "rule", "rule_id": "rule-3"}]),
+            json!([web, {"kind": "rule", "text": "MARKER"}]),
+        ] {
+            assert_eq!(
+                both("say.text", "say", &say(&sources)),
+                [json!({}), Value::Null],
+                "{sources}"
+            );
+        }
+        let open = say(&json!([web]));
+        assert_eq!(both("say.text", "say", &open), [open.clone(), open.clone()]);
+        let empty = seen("say.text", &say(&json!([{"kind": "rule"}])));
         assert_eq!(
-            seen("say.text", &json!({"say": say}))["data"],
-            json!({"say": left})
+            empty,
+            json!({"v": 1, "seq": 7, "type": "say.text", "call": "c_1", "at_ms": 5, "data": {}}),
+            "its number stays"
         );
-        let deal = json!({"items": [{"topic": {"id": "t-1"}, "deal": {"value": 5, "by": {"kind": "rule", "text": "MARKER"}}, "now": {"value": 4, "rule_id": "MARKER"}}]});
+    }
+
+    #[test]
+    fn a_value_that_only_a_rule_proves_goes_with_it_and_one_with_another_proof_stays() {
+        let rule = json!({"kind": "rule", "rule_id": "rule-3", "text": "MARKER"});
+        let call = json!({"kind": "call", "recording_id": "r_1", "quote": "five"});
+        let topic = json!({"id": "t-1", "names": {"en": "Website"}});
+        let part = |value: &str, proof: &Value| json!({"value": {"kind": "amount", "value": value}, "proof": proof});
+        let by_call = part("5000", &json!([call]));
+        let items = json!({"state": "draft", "items": [
+            {"id": "ag-1", "topic": topic, "deal": by_call, "offer": by_call},
+            {"id": "ag-2", "topic": topic, "deal": part("5000", &json!([rule, call])), "offer": part("MARKER", &json!([rule]))},
+            {"id": "ag-3", "topic": topic, "deal": part("MARKER", &json!([rule, rule]))},
+            {"id": "ag-4", "topic": topic, "deal": by_call, "offer": {"value": {"value": "MARKER"}, "by": rule}},
+            {"id": "ag-5", "topic": {"id": "t-2", "from": rule}, "deal": by_call},
+            {"id": "ag-6", "topic": topic},
+        ]});
+        let left = json!({"state": "draft", "items": [
+            {"id": "ag-1", "topic": topic, "deal": by_call, "offer": by_call},
+            {"id": "ag-2", "topic": topic, "deal": by_call},
+            {"id": "ag-4", "topic": topic, "deal": by_call},
+            {"id": "ag-6", "topic": topic},
+        ]});
         assert_eq!(
-            seen("agreed.changed", &deal)["data"],
-            json!({"items": [{"topic": {"id": "t-1"}, "deal": {"value": 5}}]})
+            both("agreed.changed", "agreed", &items),
+            [left.clone(), left]
         );
+    }
+
+    #[test]
+    fn the_names_times_and_costs_of_the_engines_reach_no_page() {
+        let line = json!({"id": "them-1", "shown": {"text": "Five."}, "facts": []});
+        let mut measured = line.clone();
+        measured["meta"] = json!({"engine": "MARKER", "ms": 310, "cost_micro_usd": 7});
+        for kind in FOR_PAGES
+            .iter()
+            .filter(|kind| kind.starts_with("line.") || kind.starts_with("fact."))
+        {
+            let got = seen(kind, &json!({"line": measured, "changed": []}));
+            assert_eq!(got["data"], json!({"line": line, "changed": []}), "{kind}");
+        }
+        let got = seen(
+            "call.snapshot",
+            &json!({"part": 2, "lines": [measured, line, measured]}),
+        );
+        assert_eq!(got["data"], json!({"part": 2, "lines": [line, line, line]}));
+    }
+
+    #[test]
+    fn a_new_type_with_a_known_beginning_comes_as_a_number_alone_too() {
+        for kind in ["say.rule", "call.", "line.words.all", "check"] {
+            let got = seen(kind, &json!({"text": "MARKER"}));
+            assert_eq!(
+                (&got["type"], &got["data"]),
+                (&json!("hidden"), &json!({})),
+                "{kind}"
+            );
+        }
     }
 
     #[test]
