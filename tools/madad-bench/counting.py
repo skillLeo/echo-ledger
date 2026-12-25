@@ -184,7 +184,8 @@ def same(said: Fact, shown: Fact) -> str:
     if said.kind == "time" and (m := CLOCK_TIME.search(shown.text)) and (int(m[1]) * 60 + int(m[2])) % 720 == said.value % 720:          # 9.30, 1.30 بجے
         return "full" if said.unit in (None, shown.unit) else "part"
     if said.kind == "time" and shown.kind == "time":
-        return "" if said.value % 720 != shown.value % 720 or shown.unit and shown.unit != said.unit else "full" if said.unit == shown.unit else "part"
+        near = {unit for kind, _, unit in said.also if kind == "time"} if not said.unit else set()          # see said_facts
+        return "" if said.value % 720 != shown.value % 720 or shown.unit and shown.unit not in {said.unit} | near else "full" if shown.unit in {said.unit} | near else "part"
     if said.kind == "time" and shown.kind == "number" and isinstance(shown.value, (int, float)) and shown.value * 60 % 720 == said.value % 720:
         return "part" if said.unit or any(w.word in CLOCK for w in words(said.text, "en")) else "full"        # "before three": 3 is all that was said
     sort = lambda f: f.kind if f.kind in ("time", "date") else "number"
@@ -525,4 +526,21 @@ def count(truth: str, heard: str, said: list[Fact], marked: list, lang: str, nam
             if v:
                 out.facts.remove(v)
             out.facts.append(Verdict(f.kind, "right" if v else "wrong" if f.kind == "not" else "lost", f, v and v.shown, v and v.place, bool(v and v.red), True, v.text if v else ""))
+    changed_places(out, lang)
     return out
+
+
+def changed_places(out: Count, lang: str) -> None:
+    """"Not Ahmed, Khalid signs" as "Not Khalid, Ahmed signs": two neighbours changed places. Lined up, one of them stands right, the other one is gone
+    and stands there once more as something nobody said. On the screen both are wrong."""
+    is_it = lambda f, v: is_name(f.value, tuple(w.word for w in words(v.text, lang))) if f.kind == "name" else bool(v.shown) and same(f, v.shown) == "full"
+    alike = lambda f, g: f.kind == g.kind == "name" or f.kind in COUNT and g.kind in COUNT
+    for gone in [v for v in out.facts if v.said and v.verdict == "lost" and v.said.end]:
+        for more in [v for v in out.facts if v.said is None and v.place and is_it(gone.said, v)]:
+            stays = next((v for v in out.facts if v.said and v.verdict in ("right", "marked") and v.place and alike(gone.said, v.said)
+                          and (gone.said.start < v.said.start) == (v.place[0] < more.place[0])), None)
+            if stays:
+                gone.verdict, gone.shown, gone.place, gone.red, gone.text = "marked" if more.red else "wrong", more.shown, more.place, more.red, more.text
+                stays.verdict = "marked" if stays.red else "wrong"
+                out.facts.remove(more)
+                break

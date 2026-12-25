@@ -64,6 +64,24 @@ class Lines(unittest.TestCase):
         said = bench_score.said_facts({"lang": "ar", "truth": "تمام، والسعر بخمسة آلاف ريال وما نقدر", "truth_facts": [["amount", 5000, "riyal"], ["not", "not", None]], "words": ["خمسة آلاف ريال", "ما"]})
         self.assertEqual([(f.start, f.end) for f in said], [(14, 28), (30, 32)])
 
+    def test_two_neighbours_that_changed_places_are_two_mistakes(self):
+        """Side by side, one of them would stand right and the other one would be gone: the line reads as the opposite of what was said."""
+        usd, aed = ("amount", 5000, "dollar", "five thousand dollars"), ("amount", 700, "dirham", "seven hundred dirhams")
+        truth = "the car is five thousand dollars, seven hundred dirhams is the transport"
+        self.assertEqual(self.verdicts("en", truth, [usd, aed], "the car is 700 dirhams, 5,000 dollars is the transport"), [("amount", "wrong")] * 2)
+        self.assertEqual(self.verdicts("en", truth, [usd, aed], "the car is 700 dirhams, 5,000 dollars is the transport", red=["700 dirhams"]), [("amount", "wrong"), ("amount", "marked")])
+        self.assertEqual(self.verdicts("en", truth, [usd, aed], "the car is 5,000 dollars, 700 dirhams is the transport"), [("amount", "right")] * 2)
+        self.assertEqual([v for _, v in self.verdicts("en", "it is five thousand dollars", [usd], "it is 5,000 dollars, 5,000 dollars")], ["right", "never said"])
+
+    def test_a_morning_that_belongs_to_another_word_changes_no_time(self):
+        """"We leave in the morning and arrive at ten": the reader gives the ten its "am", in the true sentence as well. Nobody invented it."""
+        ten = lambda w: ("time", 600, None, w)
+        for lang, truth, day, heard, verdict in (
+                ("ar", "نمشي باجر الصبح ونوصل الساعة عشر", ("باجر", "الساعة عشر"), "نمشي باجر الصبح ونوصل الساعة عشر", "right"), ("ar", "نمشي باجر الصبح ونوصل الساعة عشر", ("باجر", "الساعة عشر"), "نمشي باجر الصبح ونوصل الساعة 10", "right"),
+                ("en", "we leave tomorrow in the morning and arrive at ten o'clock", ("tomorrow", "ten o'clock"), "we leave tomorrow in the morning and arrive at 10 o'clock", "right"),
+                ("en", "we leave tomorrow and arrive at ten o'clock", ("tomorrow", "ten o'clock"), "we leave tomorrow and arrive at 10 pm", "wrong"), ("ar", "نمشي باجر ونوصل الساعة عشر", ("باجر", "الساعة عشر"), "نمشي باجر ونوصل الساعة عشر الصبح", "wrong")):
+            self.assertEqual(self.verdicts(lang, truth, [("day", "tomorrow", None, day[0]), ten(day[1])], heard), [("day", "right"), ("time", verdict)], heard)
+
     def test_two_prices_that_changed_places_are_two_wrong_prices(self):
         facts = [("amount", 500, "dollar", "500 dollars"), ("amount", 300, "dollar", "300 dollars")]
         self.assertEqual(self.verdicts("en", "500 dollars now and 300 dollars later", facts, "300 dollars now and 500 dollars later"), [("amount", "wrong"), ("amount", "wrong")])

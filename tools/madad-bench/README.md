@@ -97,6 +97,10 @@ English), the five mistakes that cost a user most, and one line for the book.
 - New values in known frames still flatter the rules, because whoever builds them has seen the frames. `MADAD_LOCKED` names a folder with frames that
   no builder has seen. They have their own tables, and their sentences never leave `locked.json`.
 - `python3 new_sentences.py 3 --each 50 --names` makes a round only of sentences that hold a name. Then `round.py 3 ...` as always.
+- `python3 new_sentences.py 4 --each 150 --since 4` takes only wording that is new since round 4: in frames/ it stands under "# round 4". New values in a
+  known sentence show less than a new sentence. Round 4 brings limits ("not more than", "at least"), "nobody", "without", "neither ... nor", today and
+  tomorrow, and months. A new frame has to pass two looks before its round: a reader of the true text finds exactly its facts, or we know why
+  not, and an engine that writes everything right gets everything right.
 - Two prices in two coins in one sentence have a line of their own: when they change places, every number and every coin is still there.
 - `python3 read_check.py 1000 --start 7` asks the rules alone, without sound: do they read what was said, in words and in digits, do two right ears
   agree, does a wrong one get a red line, and the same for translations we wrote ourselves. It tests the rules, never an engine or a translator.

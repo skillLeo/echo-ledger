@@ -106,6 +106,9 @@ def said_facts(r: dict) -> list:
             at = place_of(w, truth, at)
             out.append(key_facts.Fact(kind, value, unit, w, at, at + len(w)))
             at += len(w)
+        for f in out:                       # "we leave in the morning and arrive at ten": the reader calls the ten "am", so on the screen that is no mistake
+            if f.kind == "time" and not f.unit:
+                f.also = [("time", x.value, x.unit) for x in key_facts.read(truth, lang) if x.kind == "time" and x.unit and x.start < f.end and f.start < x.end]
         return out
     found = key_facts.read(truth, lang)
     for kind, value, unit in r["truth_facts"]:
