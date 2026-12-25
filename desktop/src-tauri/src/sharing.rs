@@ -177,7 +177,8 @@ pub fn submission_zip_name(submission: &Value) -> String {
     let sender = submission.pointer("/sender/name").and_then(Value::as_str).unwrap_or_default();
     let plain: String = sender.chars().filter(|c| !DIRECTION.contains(c)).collect();
     let name: String = crate::files::safe_file_name(&plain, "Submission").chars().take(100).collect();
-    let name = name.trim().trim_end_matches('.').to_string();
+    // The cut can end on dots and spaces again: they go too, in any mix.
+    let name = crate::files::trim_name_ends(&name).to_string();
     let name = if name.is_empty() { "Submission".to_string() } else { name };
     let day = submission.get("created_at").and_then(Value::as_str).and_then(|t| t.get(..10)).filter(|d| d.len() == 10 && d.chars().all(|c| c.is_ascii_digit() || c == '-'));
     match day {

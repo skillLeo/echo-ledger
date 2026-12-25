@@ -81,12 +81,34 @@ pub fn audio_extension(mime: &str) -> Option<&'static str> {
     }
 }
 
-/// `text` without the characters file systems refuse, single-spaced; `fallback` when nothing is left.
+/// `text` without the characters file systems refuse, single-spaced, with no dots or spaces at either end (no hidden
+/// file, no "." or "..", nothing Windows cuts off); a Windows device name gets "_" in front; `fallback` when nothing is
+/// left. The same rules as the web's ZIP names.
 pub fn safe_file_name(text: &str, fallback: &str) -> String {
     let name: String = text.chars().filter(|c| !matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') && !c.is_control()).collect();
     let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
-    let name = name.trim_matches('.').trim();
-    if name.is_empty() { fallback.to_string() } else { name.to_string() }
+    let name = trim_name_ends(&name);
+    if name.is_empty() {
+        fallback.to_string()
+    } else if is_device_name(name) {
+        format!("_{name}")
+    } else {
+        name.to_string()
+    }
+}
+
+/// `name` without dots and spaces at either end, in any mix: ". .x" is "x", never the hidden ".x". Both are taken off
+/// together until neither is at an end, so trimming the result again changes nothing.
+pub fn trim_name_ends(name: &str) -> &str {
+    name.trim_matches(|c: char| c == '.' || c.is_whitespace())
+}
+
+/// Whether Windows keeps `name` for a device (CON, PRN, AUX, NUL, COM0–9, LPT0–9, any letter case, with any extension):
+/// no file can be written under it.
+fn is_device_name(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or_default().to_ascii_lowercase();
+    matches!(stem.as_str(), "con" | "prn" | "aux" | "nul")
+        || (stem.len() == 4 && (stem.starts_with("com") || stem.starts_with("lpt")) && stem.as_bytes()[3].is_ascii_digit())
 }
 
 /// The name Save audio offers: the recording's title and day, with the extension of its primary file
