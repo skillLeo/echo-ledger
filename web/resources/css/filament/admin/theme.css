@@ -358,6 +358,12 @@ time,
     color: var(--text-muted);
 }
 
+/* In Urdu a field's error, helper text and hint (14 px) take the Urdu caption line (14/28), as the sign-in card's other
+   14 px text does: at Filament's 20 px a two-line error's Nastaliq letters touched the line above. */
+html[lang='ur'] :is(.fi-fo-field-wrp-error-message, .fi-fo-field-wrp-helper-text, .fi-fo-field-wrp-hint) {
+    line-height: 28px;
+}
+
 .fi-checkbox-input,
 .fi-radio-input {
     --tw-ring-color: var(--border-strong);
