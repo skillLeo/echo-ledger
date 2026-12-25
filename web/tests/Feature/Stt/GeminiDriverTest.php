@@ -201,7 +201,8 @@ describe('one recording', function () {
         $entry = UsageLedgerEntry::query()->where('transcript_id', $transcript->id)->sole();
         expect($entry->provider)->toBe('gemini')
             ->and((int) $entry->billed_ms)->toBe(60_000)
-            ->and(round((float) $entry->cost_usd, 6))->toBe(round(60_000 / 3_600_000 * 0.23, 6));
+            // The tokens Google reported: 1,950 at US$2 and 120 + 40 at US$12 per million.
+            ->and(round((float) $entry->cost_usd, 6))->toBe(0.00582);
     });
 
     it('deletes the upload when the transcription request fails', function () {

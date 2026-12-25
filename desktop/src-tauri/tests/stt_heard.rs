@@ -901,8 +901,12 @@ async fn a_second_hand_over_in_one_long_line_says_no_word_twice() {
     // The half of the first run waits, the second run speaks on past a cut, and then its audio moves on as well.
     let mut call = Call::new(true);
     let mut runs: Vec<Socket> = (0..3).map(|run| call.socket(Channel::System, run, run * 6_000)).collect();
-    let word = |at: u64, base: u64, is_final: bool| json!({"text": format!(" word{at:02}"), "start_ms": at * 600 - base, "end_ms": at * 600 + 560 - base, "is_final": is_final});
-    let reply = |tokens: &[Value]| json!({"tokens": tokens}).to_string();
+    let word = |at: u64, base: u64, is_final: bool| json!({"text": format!(" word{at:02}"), "start_ms": at * 600 - base, "end_ms": at * 600 + 560 - base, "is_final": is_final, "translation_status": "original"});
+    // Each word comes with its translation.
+    let reply = |tokens: &[Value]| {
+        let ours = tokens.iter().filter(|token| token["text"] != "<end>").map(|token| json!({"text": token["text"].as_str().unwrap().replace("word", "ours"), "is_final": true, "translation_status": "translation"}));
+        json!({"tokens": tokens.iter().cloned().chain(ours).collect::<Vec<_>>()}).to_string()
+    };
     let end = json!({"text": "<end>", "is_final": true});
     for at in 0..10 {
         call.hear(&mut runs[0], at * 600 + 600, &reply(&[word(at, 0, true)]));
@@ -921,10 +925,13 @@ async fn a_second_hand_over_in_one_long_line_says_no_word_twice() {
         call.hear(&mut runs[2], at * 600 + 600, &reply(&[word(at, 21_600, true)]));
     }
     call.hear(&mut runs[2], 24_700, &reply(&[end]));
+    call.ears.tick(call.at(3_600_000));
     let record = Record::of(&call.told());
     let words: Vec<&str> = record.ends.iter().flat_map(|end| end.text.split(' ')).collect();
     assert_eq!(words, (0..40).map(|at| format!("word{at:02}")).collect::<Vec<_>>());
     assert!(record.ends.len() >= 2 && record.ends.iter().all(|end| end.end_ms - end.start_ms <= 18_000));
+    let ours: Vec<&str> = record.ends.iter().flat_map(|end| record.translations.get(&end.ear_line).map_or("", String::as_str).split_whitespace()).collect();
+    assert_eq!(ours, (0..40).map(|at| format!("ours{at:02}")).collect::<Vec<_>>(), "and no translated word is lost");
 }
 
 // ---- Hindi letters -----------------------------------------------------------------------------------------------------

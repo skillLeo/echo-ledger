@@ -1,10 +1,16 @@
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { callsOf, Channel, flushAsync, resetTauriMock, respondAll } from "../../test/tauri";
 import { KEPT_KEY } from "../adjust/choices";
+import type { CallFacts } from "../../lib/ipc";
+import type { CallEvent, CheckCard } from "../store/events";
 import { cardOf, fastCall } from "../store/testCall";
 import { word } from "../words";
 import { CallFrame, SmallBar } from "./index";
+import { PRIVACY } from "./privacy";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
@@ -151,4 +157,101 @@ describe("the call that this computer records", () => {
       expect(/5,?000|4,?500/.test(cards()!), `${staysPrivate}: ${cards()}`).toBe(staysPrivate);
     }
   });
+});
+
+describe("the strip in the call", () => {
+  const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../../../..");
+  const story = readFileSync(join(ROOT, "tools/madad-pretend-call/calls/story-en.jsonl"), "utf8").split("\n").filter(Boolean).slice(1).map((line) => JSON.parse(line) as CallEvent);
+  const paint = () => new Promise((done) => setTimeout(done, 200));
+  const hear = (messages: readonly unknown[]) => act(async () => { messages.forEach((message) => theLine()!.onmessage(message)); await paint(); });
+  const cards = () => document.querySelector(".mdf-strip-cards")!;
+  const press = (name: string | RegExp) => fireEvent.click(button(name));
+
+  it("gives every press to the core as a command of this call, and paints nothing for it by itself", async () => {
+    respondAll({ madad_command: undefined });
+    render(<CallFrame onClose={() => {}} onEnlarge={() => {}} />);
+    let seq = 0;
+    const until = (at_ms: number) => { const next = story.filter((message) => message.seq > seq && message.at_ms <= at_ms); seq = next[next.length - 1].seq; return hear(next); };
+    const told = () => callsOf("madad_command").map(({ command }) => command as { command: string; command_id: string; call: string; data: unknown });
+
+    await until(200_000);
+    const level = (name: string) => screen.getByRole("radio", { name });
+    fireEvent.click(level("Every line"));
+    expect([level("Every line"), level("When needed")].map((one) => one.getAttribute("aria-checked"))).toEqual(["false", "true"]);
+    const field = screen.getByRole<HTMLInputElement>("textbox", { name: /^Write in Arabic/ });
+    fireEvent.change(field, { target: { value: "ماذا عن الضريبة؟" } });
+    fireEvent.submit(field.form!);
+
+    await until(297_000);
+    press("50%");
+    press("Not important");
+    press("Say it another way");
+    // Its sound is not a command.
+    expect(button("Hear it again").getAttribute("aria-disabled")).toBe("true");
+    const asked = cards().textContent;
+    await hear([]);
+    expect(cards().textContent).toBe(asked);
+
+    await until(326_500);
+    fireEvent.click(cards().querySelector("button.mdc-day")!);
+    expect(told().map(({ command, data }) => [command, data])).toEqual([
+      ["level.set", { level: "every_line" }],
+      ["say.ask", { text: "ماذا عن الضريبة؟" }],
+      ["fact.pick", { line_id: "them-6", fact_id: "them-6/f3", reading: expect.any(Number) }],
+      ["card.not_important", { card_id: "card-2" }],
+      ["say.another", { id: "say-2" }],
+      ["card.day", { card_id: "card-3", date: "2027-01-11" }],
+    ]);
+    expect(new Set(told().map(({ call }) => call))).toEqual(new Set(["c_story_en"]));
+    expect(new Set(told().map(({ command_id }) => command_id)).size).toBe(6);
+
+    // Without the relay nobody writes another sentence, and what the core does itself goes on.
+    const state = story.filter((message) => message.type === "call.state" && message.seq <= seq).pop()!.data;
+    await hear([{ ...story[0], seq: seq + 1, data: { ...state, checks: "paused" } }]);
+    for (const [name, off] of [["Say it another way", "true"], ["Not important", null]] as const) expect(button(name).getAttribute("aria-disabled"), name).toBe(off);
+    expect(cards().querySelector("button.mdc-day")).toBeNull();
+
+    // The next call: a press names that one. Its level is the core's again.
+    await hear([{ ...story[0], call: "c_next_strip", seq: 1, data: { ...state, state: "live", level: "every_line" } }]);
+    expect(level("Every line").getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(level("Captions only"));
+    expect(told().pop()).toMatchObject({ command: "level.set", call: "c_next_strip", data: { level: "captions" } });
+  });
+
+  // D-25 of the security demands: every kind of window, every choice of the person, with and without a refused flag.
+  it.each([[1440, 900], [1024, 620], [420, 860]])("shows a rule of the user only where the system left the window out of screen shares, and it stays so (%i x %i)", async (width, height) => {
+    const [first] = story;
+    if (first.type !== "call.state") throw new Error("a call says first how it stands");
+    const rule = { kind: "rule", rule_id: "r-1", text: "Never under 4,500" } as const;
+    const sar = (value: number) => ({ kind: "amount", value, unit: "SAR" }) as const;
+    const card = { ...cardOf("card-1", "amber", "them-1"), vars: { agreed: sar(5000), now: sar(4000) }, proof: [rule] } as CheckCard;
+    const say = { id: "say-1", purpose: "reply", lang: "en", text: "We can not go under 4,500.", why: { line_id: "them-1" }, sources: [rule] };
+    const message = (seq: number, type: string, data: unknown) => ({ ...first, call: `c_rules_${width}`, seq, type, data });
+    await hear([message(1, "call.state", { ...first.data, state: "live", checks: "on" }), message(2, "check.card", { card }), message(3, "say.text", say)]);
+    const lines = Object.keys(PRIVACY).filter((kind) => kind !== "web") as CallFacts["line"][];
+    vi.stubGlobal("innerWidth", width);
+    vi.stubGlobal("innerHeight", height);
+    let shownIn = 0;
+    for (const line of [null, ...lines]) {
+      for (const staysPrivate of [true, false, undefined]) {
+        for (const choices of [{ check: true, say: true }, { check: true, say: false }, { check: false, say: true }, { check: false, say: false }]) {
+          localStorage.setItem(KEPT_KEY, JSON.stringify(choices));
+          respondAll({ call_facts: line && ({ side: width === 420, onTop: false, shown: false, line, lineWords: "", staysPrivate } satisfies { [K in keyof CallFacts]: CallFacts[K] | undefined }) });
+          const page = render(<CallFrame onClose={() => {}} onEnlarge={() => {}} />);
+          await flushAsync();
+          // The low strip is one line: what it holds stands in what it opens.
+          for (const row of page.container.querySelectorAll<HTMLElement>(".mds-row > button")) fireEvent.click(row);
+          const shows = /4,?500|5,?000|4,?000/.test(document.body.textContent ?? "");
+          const mine = line === "private" && staysPrivate === true;
+          expect(shows, JSON.stringify({ line, staysPrivate, choices })).toBe(mine && (choices.check || choices.say));
+          shownIn += Number(shows);
+          page.unmount();
+        }
+      }
+    }
+    expect(shownIn).toBe(3);
+    const { container } = render(<SmallBar news={{ paused: false, why: "closed" }} onOpen={() => {}} />);
+    expect(container.textContent).not.toMatch(/\d/);
+    localStorage.clear();
+  }, 90_000);
 });
