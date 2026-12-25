@@ -15,6 +15,7 @@ on:
       - 'services/assist-relay/**'
       - 'services/madad-core/**'
       - 'services/madad-engines/**'
+      - 'services/madad-sound/**'
       - 'deploy/relay/**'
       - '.github/workflows/relay.yml'
   workflow_dispatch:
