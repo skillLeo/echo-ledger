@@ -1157,6 +1157,78 @@
       "ur": "”{name}“ نام کا شہر نہیں ملا۔ قریب کا بڑا شہر آزمائیں۔",
       "note": "New text, not in the design"
     },
+    "before.mePromised": {
+      "en": "you promised it",
+      "ar": "وعدتَ به",
+      "ur": "آپ کا وعدہ",
+      "note": "New text, not in the design"
+    },
+    "before.theyPromised": {
+      "en": "{name} promised it",
+      "ar": "وعد به {name}",
+      "ur": "{name} کا وعدہ",
+      "note": "New text, not in the design"
+    },
+    "before.promised": {
+      "en": "promised",
+      "ar": "وعد",
+      "ur": "وعدہ",
+      "note": "New text, not in the design"
+    },
+    "before.times": {
+      "en": "{n} times",
+      "ar": "عدد المرات: {n}",
+      "ur": "{n} بار",
+      "note": "New text, not in the design"
+    },
+    "before.due": {
+      "en": "by {day}",
+      "ar": "حتى {day}",
+      "ur": "{day} تک",
+      "note": "New text, not in the design"
+    },
+    "before.late": {
+      "en": "it was due {day}",
+      "ar": "كان موعده {day}",
+      "ur": "وقت {day} تک تھا",
+      "note": "New text, not in the design"
+    },
+    "before.meYes": {
+      "en": "{topic}: {value}. You said yes. Right?",
+      "ar": "{topic}: {value}. قلتَ نعم. صحيح؟",
+      "ur": "{topic}: {value}۔ آپ نے ہاں کہا۔ درست ہے؟",
+      "note": "New text, not in the design"
+    },
+    "before.theyYes": {
+      "en": "{topic}: {value}. {name} said yes. Right?",
+      "ar": "{topic}: {value}. قال {name} نعم. صحيح؟",
+      "ur": "{topic}: {value}۔ {name} نے ہاں کہا۔ درست ہے؟",
+      "note": "New text, not in the design"
+    },
+    "before.meOffered": {
+      "en": "{topic}: you offered {value}. No answer yet",
+      "ar": "{topic}: عرضتَ {value}. لا رد بعد",
+      "ur": "{topic}: آپ نے {value} کی پیشکش کی۔ جواب باقی ہے",
+      "note": "New text, not in the design"
+    },
+    "before.theyOffered": {
+      "en": "{topic}: {name} offered {value}. No answer yet",
+      "ar": "{topic}: عرض {name} {value}. لا رد بعد",
+      "ur": "{topic}: {name} نے {value} کی پیشکش کی۔ جواب باقی ہے",
+      "note": "New text, not in the design"
+    },
+    "before.plusTax": {
+      "en": "{value} plus VAT",
+      "ar": "{value} دون الضريبة",
+      "ur": "{value}، VAT الگ",
+      "note": "New text, not in the design"
+    },
+    "before.withTax": {
+      "en": "{value} with VAT",
+      "ar": "{value} شامل الضريبة",
+      "ur": "{value}، VAT شامل",
+      "note": "New text, not in the design"
+    },
     "before.stop": {
       "en": "Stop",
       "ar": "إيقاف",

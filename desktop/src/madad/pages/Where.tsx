@@ -28,8 +28,9 @@ function useMinute(): number {
 }
 
 /** "Karachi, 4:20 PM there". */
-export function There({ lang, place, tz }: { lang: WindowLang; place: string; tz: string }) {
-  const time = timeText(clockIn(tz, useMinute()) ?? "", lang);
+export function There({ lang, place, tz }: { lang: WindowLang; place: string; tz?: string }) {
+  const now = useMinute();
+  const time = tz && timeText(clockIn(tz, now) ?? "", lang);
   return <span className="mdp-there"><FrameIcon name="clock" /><span><Words lang={lang}>{time ? word("before.there", lang, { place, time }) : place}</Words></span></span>;
 }
 
