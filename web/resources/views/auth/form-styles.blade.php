@@ -23,9 +23,9 @@
     .account + form, .account form + form { text-align: center; }
     @media (max-width: 359.98px) { .account .actions { flex-direction: column; align-items: stretch; } }
 </style>
-@if (app()->getLocale() === 'ur')
-    <style>
-        /* Nastaliq needs taller lines than Latin letters: with theirs, one line's letters stand on the next. */
-        html[lang='ur'] .account, html[lang='ur'] .account .hint { line-height: 1.95; }
-    </style>
+@if (app()->isLocale('ur'))
+<style>
+    /* The card's own line heights are for Latin letters: Nastaliq needs the page's. */
+    .account, .account .hint { line-height: 1.95; }
+</style>
 @endif
