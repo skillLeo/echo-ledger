@@ -348,7 +348,7 @@ it adds waits for someone to ask for it.
 |---|---|---|
 | 1 | **The relay** (this page): build the release tag, install it into `releases/<commit>`, switch `current`, restart, then the checks below. | It reads the server's new token claims when they come (`budget.light_at_cents`, `tiers`, `deeper_left`, a phone's token with its own audience), and it only answers the apps' new messages (`app_features: ["upgrade_hint"]`, `go_deeper`, `companion_offer`). An older server or app sends none of them and sees no change. |
 | 2 | **The web server** (the shared hosting, below): the code, then the migrations and caches, then preflight and one token mint. | It mints the tokens with the plan rules, gives the relay its routes and keys, and runs speech-to-text capacity (the second captions provider when the first is busy). The relay is already there to take the new tokens. |
-| 3 | **The apps and their flags**: the app builds that declare `upgrade_hint`, then four flags in Admin › Interface flags to everyone (`ca_card_v2`, `ca_prep_v2`, `ca_names`, `ca_tiers`), each after a check on one account; the other five stay off (Step 3 below). | An app that declares `upgrade_hint` to a relay that doesn't know it gets that relay's older Free behaviour, not the hint. A flag is the quick way back for its feature, so it goes last. |
+| 3 | **The apps and their flags**: the app builds that declare `upgrade_hint`, then seven flags in Admin › Interface flags to everyone, each after a check on one account: `ca_card_v2`, `ca_prep_v2`, `ca_names` and `ca_tiers`, and, once their conditions are met, `ca_screen_help`, `ca_mic_prompt_v2` and `ca_privacy_v2`. The other two, `ca_phone_view` and `ca_project_folder`, stay off (Step 3 below). | An app that declares `upgrade_hint` to a relay that doesn't know it gets that relay's older Free behaviour, not the hint. A flag is the quick way back for its feature, so it goes last. |
 
 ### Before the restart
 
@@ -411,6 +411,7 @@ mysqldump --single-transaction -u <DB_USERNAME> -p <DB_DATABASE> | gzip > "$BACK
 $PHP artisan down
 # 3. Upload the release's code over the app folder (.env and public/.htaccess stay as they are); then
 #    composer install --no-dev --optimize-autoloader with the same PHP if composer.lock changed
+$PHP artisan migrate:status | grep -c Pending                       # write it down: a rollback undoes exactly this many
 $PHP artisan migrate --force && $PHP artisan optimize:clear && $PHP artisan optimize
 $PHP artisan up
 $PHP artisan echoledger:preflight                                   # every check OK
@@ -441,20 +442,20 @@ Once the app builds that declare `upgrade_hint` are out, set the flags in Admin 
 | `ca_prep_v2` | The desktop Assistant page's three choices and Get ready's new result | **Everyone** |
 | `ca_names` | The name "Call Assistant" in the apps, the console and the website | **Everyone** |
 | `ca_tiers` | The Call Assistant rows in the plan comparisons (Pricing once it is on for everyone) | **Everyone** |
-| `ca_screen_help` | Screen help, and its looks on the meter | Off until the owner decides |
-| `ca_phone_view` | Show on my phone | Off until the owner decides |
-| `ca_project_folder` | Screen help reading the call's project folder | Off until the owner decides |
-| `ca_mic_prompt_v2` | The "Record?" prompt's second look | Off until the owner decides |
-| `ca_privacy_v2` | Every window private in calls, each with its own Show in screen shares switch | Off until the owner decides |
+| `ca_screen_help` | Screen help, and its looks on the meter | **Everyone**, once the new privacy page is live |
+| `ca_phone_view` | Show on my phone | Off: the phone app's side comes after launch |
+| `ca_project_folder` | Screen help reading the call's project folder | Off for the first week, then **Everyone**, with the plans set to Business only first |
+| `ca_mic_prompt_v2` | The "Record?" prompt's second look | **Everyone**, after a check in a call on a Mac |
+| `ca_privacy_v2` | Every window private in calls, each with its own Show in screen shares switch | **Everyone**, after a check in a call on a Mac and one on Windows |
 
-Turn each of the four on for one test account first (its list), check the feature in an app there, then set it to
-Everyone. The pricing rows for screen help (the screen looks) and the project folder follow their flags: they show only
-while `ca_screen_help` or `ca_project_folder` is on for everyone, so at launch Pricing has neither.
+Turn each flag on for one test account first (its list), check the feature in an app there, then set it to Everyone.
+docs/runbooks/LAUNCH_DAY.md, step 4, says what to check for each condition. The pricing rows for screen help (the screen
+looks) and the project folder follow their flags: they show only while `ca_screen_help` or `ca_project_folder` is on for
+everyone, so at launch Pricing shows the screen looks once `ca_screen_help` is on, and not the project folder yet.
 
-**Turning one on later**, once the owner decides: the same way, one test account's list first, then Everyone. The
-apps pick a change up the next time they read their settings, and turning the flag back off is the quick way back.
-`ca_phone_view` also needs this relay's `/healthz` to list `companion` (1.10.5 on); the server mints no phone token
-otherwise.
+**Turning on the other two later:** the same way, one test account's list first, then Everyone. The apps pick a change
+up the next time they read their settings, and turning the flag back off is the quick way back. `ca_phone_view` also
+needs this relay's `/healthz` to list `companion` (1.10.5 on); the server mints no phone token otherwise.
 
 After step 3, a short live session on a Free test account in an app that declares `upgrade_hint`: Go deeper shows the
 upgrade line and starts nothing, and fast answers go on.

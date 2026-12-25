@@ -87,7 +87,6 @@
   ":used minutes used this month": "اس مہینے :used منٹ استعمال ہوا|اس مہینے :used منٹ استعمال ہوئے",
   ":used of :limit": ":limit میں سے :used",
   ":used of :limit min": ":limit میں سے :used منٹ",
-  ":used of :limit minutes": ":limit میں سے :used منٹ|:limit میں سے :used منٹ",
   ":used of :limit minutes used this month": "اس مہینے :limit میں سے :used منٹ استعمال ہوا|اس مہینے :limit میں سے :used منٹ استعمال ہوئے",
   ":view view. The transcript itself is unchanged.": ":view ویو۔ اصل ٹرانسکرپٹ نہیں بدلا۔",
   ":views · last viewed :when": ":views · آخری بار :when دیکھا گیا",
@@ -1033,7 +1032,6 @@
   "Payment details": "ادائیگی کی تفصیل",
   "Payment receipt": "ادائیگی کی رسید",
   "Payments": "ادائیگیاں",
-  "Payments are by bank transfer. We switch your plan on after we see the money in our account.": "ادائیگی بینک ٹرانسفر سے ہوتی ہے۔ رقم ہمارے اکاؤنٹ میں نظر آنے کے بعد ہم آپ کا پلان آن کر دیتے ہیں۔",
   "People can read and listen, not download.": "لوگ پڑھ اور سن سکتے ہیں، ڈاؤن لوڈ نہیں کر سکتے۔",
   "Permissions": "اجازتیں",
   "Phone": "فون",
@@ -1523,8 +1521,6 @@
   "Select recordings": "ریکارڈنگز منتخب کریں",
   "Selected recordings": "منتخب ریکارڈنگز",
   "Send": "بھیجیں",
-  "Send :amount to our bank account, then add a screenshot of the receipt.": ":amount ہمارے بینک اکاؤنٹ میں بھیجیں، پھر رسید کا اسکرین شاٹ شامل کریں۔",
-  "Send :amount to our bank account, then add a screenshot of the receipt. Reference :reference.": ":amount ہمارے بینک اکاؤنٹ میں بھیجیں، پھر رسید کا اسکرین شاٹ شامل کریں۔ حوالہ :reference۔",
   "Send a test notification": "ٹیسٹ اطلاع بھیجیں",
   "Send diagnostics": "تشخیص بھیجیں",
   "Send me your voice notes": "مجھے اپنے وائس نوٹس بھیجیں",
@@ -4197,5 +4193,12 @@
   "Choose an icon from the list.": "فہرست میں سے کوئی آئیکن چنیں۔",
   "Choose one of the colours.": "رنگوں میں سے کوئی ایک چنیں۔",
   "Use at most 140 characters.": "زیادہ سے زیادہ 140 حروف استعمال کریں۔",
-  "That is no longer on the server.": "یہ اب سرور پر نہیں ہے۔"
+  "That is no longer on the server.": "یہ اب سرور پر نہیں ہے۔",
+  ":label, :value, resets :date.": ":label، :value، :date کو نئے سرے سے شروع ہوگا۔",
+  ":label, :value.": ":label، :value۔",
+  ":left of :limit min left": ":limit میں سے :left منٹ باقی",
+  ":left of :limit minutes left": ":limit میں سے :left منٹ باقی ہے|:limit میں سے :left منٹ باقی ہیں",
+  "Payments are by bank transfer or JazzCash. We switch your plan on after we see the money in our account.": "ادائیگی بینک ٹرانسفر یا JazzCash سے ہوتی ہے۔ رقم ہمارے اکاؤنٹ میں نظر آنے کے بعد ہم آپ کا پلان آن کر دیتے ہیں۔",
+  "Send :amount to the account shown in Payment details (bank transfer or JazzCash), then add a screenshot of the receipt.": ":amount ادائیگی کی تفصیل میں دکھائے گئے اکاؤنٹ (بینک ٹرانسفر یا JazzCash) میں بھیجیں، پھر رسید کا اسکرین شاٹ شامل کریں۔",
+  "Send :amount to the account shown in Payment details (bank transfer or JazzCash), then add a screenshot of the receipt. Reference :reference.": ":amount ادائیگی کی تفصیل میں دکھائے گئے اکاؤنٹ (بینک ٹرانسفر یا JazzCash) میں بھیجیں، پھر رسید کا اسکرین شاٹ شامل کریں۔ حوالہ :reference۔"
 }

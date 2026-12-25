@@ -5219,6 +5219,16 @@ html[lang='ur'] .el-auth-btn {
     color: var(--accent-text);
 }
 
+/* Nastaliq's letters rise out of the link's 20 px line: their own line and a wider row keep them as far from the button as
+   the English ones (BW-100). */
+html[lang='ur'] .fi-simple-main .fi-sc-actions > .fi-ac.fi-width-full {
+    row-gap: var(--space-4);
+}
+
+html[lang='ur'] .fi-simple-main .fi-sc-actions > .fi-ac.fi-width-full > .fi-link {
+    line-height: 28px;
+}
+
 /* Request messages (since 2.0.0-cc): the Submissions cards (livewire.submissions). The message keeps the editor's six
    colours and two sizes as the sender's page shows them (request.css), in the console's type scale. */
 .el-submissions { display: flex; flex-direction: column; gap: var(--space-4); }
@@ -5226,6 +5236,15 @@ html[lang='ur'] .el-auth-btn {
 .el-submission { display: flex; flex-direction: column; gap: var(--space-3); }
 .el-submission-head { display: flex; flex-direction: column; gap: 2px; }
 .el-submission-head .el-row-meta { margin: 0; }
+/* A card's head with its ⋮ menu at the end, and a part row with its own, as the desktop's Submissions. */
+.el-submission-head.has-menu { flex-direction: row; align-items: flex-start; gap: var(--space-2); }
+.el-submission-head-main { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+.el-submission-menu { flex: none; }
+.el-submission .el-row-item.has-menu { display: flex; align-items: center; gap: var(--space-1); }
+.el-submission .el-row-item.has-menu > .el-row { flex: 1; min-width: 0; }
+/* A part in Trash reads quieter than a live one. */
+.el-submission .el-row-item.is-removed .el-tile,
+.el-submission .el-row-item.is-removed .el-row-title { opacity: 0.55; }
 .el-message { --el-msg-gray: #6B7280; --el-msg-red: #C0362C; --el-msg-amber: #B25E09; --el-msg-green: #1F7A4D; --el-msg-blue: #1F5FBF; --el-msg-purple: #7A3FB8;
     font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; }
 .dark .el-message { --el-msg-gray: #A1A1AA; --el-msg-red: #F97066; --el-msg-amber: #FDB022; --el-msg-green: #4ADE80; --el-msg-blue: #7CB4FF; --el-msg-purple: #C4A2F5; }
@@ -5249,3 +5268,12 @@ html[lang='ur'] .el-auth-btn {
 .el-message [data-color="green"] { color: var(--el-msg-green); }
 .el-message [data-color="blue"] { color: var(--el-msg-blue); }
 .el-message [data-color="purple"] { color: var(--el-msg-purple); }
+
+/* A phone, held up or on its side: iPhone Safari zooms the page in when a field under 16 px is tapped, and leaves it
+   zoomed. So every field typed in is 16 px there (F53); with a mouse, or on a tablet, nothing changes. The class twice:
+   it outweighs each field's own size, in this sheet and in the redesign's (v2/console.css). */
+@media (pointer: coarse) and (max-width: 767.98px), (pointer: coarse) and (max-height: 499.98px) {
+    html .fi-body.fi-body :is(input:not([type='checkbox'], [type='radio'], [type='range']), textarea, select, [contenteditable='true']) {
+        font-size: 16px;
+    }
+}

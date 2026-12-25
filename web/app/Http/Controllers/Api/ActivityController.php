@@ -7,6 +7,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Device;
 use App\Models\User;
+use App\Services\ActionBadge;
 use App\Services\ActivityActors;
 use App\Services\ActivityFeed;
 use App\Services\UploadRetries;
@@ -84,6 +85,7 @@ final class ActivityController extends Controller
             $query->whereIn('id', $data['ids']);
         }
         $query->update(['read_at' => now()]);
+        ActionBadge::changed();
 
         return response()->json(['unread_count' => $user->unreadNotifications()->count()]);
     }

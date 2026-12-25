@@ -211,6 +211,19 @@ class AppLockTest : AppTest() {
     }
 
     @Test
+    fun `Lock now covers the open app at once`() {
+        unlockedWithLockOn(LockAfter.ONE_HOUR)
+
+        LockNow.ask()
+
+        pumpUntil("the lock screen") {
+            compose.waitForIdle()
+            lockScreenShown()
+        }
+        assertFalse(libraryShown())
+    }
+
+    @Test
     fun `with the lock off leaving the app never locks it`() {
         prepare(appLock = false)
         val controller = launchController()

@@ -748,7 +748,7 @@ describe('names in the security emails (security review of 2.0.0-l)', function (
     it('shows a crafted device name as plain text in the alert, never a link, emphasis or HTML', function () {
         $user = Fx::user(['email' => 'farah@example.test']);
         [$device, $token] = $this->enroll($user);
-        $crafted = "[click](https://evil.example) **now** <a href=\"https://evil.example\">x</a> ![i](https://evil.example/i.png)\n# Heading \u{202E}txt";
+        $crafted = "[click](https://evil.example) **now** <a href=\"https://evil.example\">x</a> ![i](https://evil.example/i.png)\n# Heading \u{202E}t"; // 120 characters, the column's length
         $device->forceFill(['name' => $crafted, 'name_chosen' => true])->save();
 
         secApiAddPasskey($this, $token, null, 'Work phone')->assertCreated();
