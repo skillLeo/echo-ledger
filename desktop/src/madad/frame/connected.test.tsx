@@ -312,15 +312,15 @@ describe("the side panel and the page before a call", () => {
     page.unmount();
   }, 30_000);
 
-  it("gives the narrow window's room to the page before a call: two empty places would take half of it", async () => {
-    vi.stubGlobal("innerWidth", 430);
-    for (const side of [true, false]) {
+  it("gives a narrow window's room to the page before a call, in the side view and at large text: two empty places would take half of it", async () => {
+    for (const [width, side, room] of [[430, true, 0], [430, false, 0], [1440, false, 1]] as const) {
+      vi.stubGlobal("innerWidth", width);
       respondAll({ call_facts: { ...facts(true), side }, call_goal: "" });
       const page = render(<CallFrame onClose={() => {}} onEnlarge={() => {}} />);
       await flushAsync();
-      await hear([{ ...story[0], call: `c_before_${side}`, seq: 1 }]);
+      await hear([{ ...story[0], call: `c_before_${width}_${side}`, seq: 1 }]);
       expect(document.querySelector(".mdp")).toBeTruthy();
-      expect(document.querySelectorAll(".mdf-strip")).toHaveLength(side ? 0 : 1);
+      expect(document.querySelectorAll(".mdf-strip")).toHaveLength(room);
       page.unmount();
     }
   });
