@@ -16,7 +16,8 @@ use crate::audio::types::Channel;
 use crate::error::{AppError, AppResult};
 use crate::madad::call::Here;
 use crate::my_account::AccountReply;
-use crate::net::api::ApiClient;
+use crate::net::api::{ApiClient, EarSide};
+use crate::stt::heard::{Languages, ears};
 
 pub struct App(pub AppHandle);
 
@@ -41,7 +42,30 @@ impl Here for App {
         self.0.state::<AppState>().capture.set_check_sink(recording, side, sink);
     }
 
-    fn translate(&self, _recording: Option<&str>) {}
+    fn translate(&self, recording: Option<&str>) {
+        let state = self.0.state::<AppState>();
+        let languages = recording.and_then(|recording| {
+            // For this recording itself, not once for all of them in the settings.
+            let is_picked = state.recording_language.lock().unwrap_or_else(|p| p.into_inner()).as_ref().is_some_and(|(of, language)| of == recording && language.is_some());
+            languages(&crate::words::language(), state.recording_language(recording).as_deref(), is_picked)
+        });
+        ears().translate(languages);
+    }
+}
+
+/// The languages the live engine's own translations can be in (docs/MADAD_API.md, `ear1`).
+const INTO: [&str; 3] = ["ar", "ur", "en"];
+
+/// What ear 1 is asked for (pure): their words in the language our user `reads`, and ours in theirs. Theirs is the one the
+/// call `speaks`, else the one our user reads: exactly as the record of the call has both sides (`madad::recorded`), because
+/// the engine never says into which language it translated. `None`: it can't write one of the two, and the relay translates
+/// every line. `is_picked`: for this call; a language that is only set for all recordings keeps no other one out.
+fn languages(reads: &str, speaks: Option<&str>, is_picked: bool) -> Option<Languages> {
+    let into = |language: &str| INTO.contains(&language).then(|| language.to_string());
+    let side = |language: Option<&str>, into: String| EarSide { language: language.map(str::to_string), chosen: is_picked && language.is_some(), into };
+    // Our user may speak his own language and have it translated, so the language of the call says nothing about him.
+    let ours = speaks.filter(|speaks| *speaks == reads);
+    Some(Languages { me: side(ours, into(speaks.unwrap_or(reads))?), them: side(speaks, into(reads)?) })
 }
 
 /// `POST /api/madad/calls/{session}/ticket` (docs/MADAD_API.md): the ticket with which this call goes to the relay.
@@ -68,5 +92,31 @@ fn read(answer: AppResult<AccountReply>, pins: Vec<String>) -> Result<RelayGrant
         // Signed out in the middle of the call.
         Err(AppError::NotPaired) => Err(NoTicket::Never),
         _ => Err(NoTicket::Later),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_side_is_translated_into_what_the_record_shows_it_in() {
+        let side = |language: Option<&str>, chosen: bool, into: &str| EarSide { language: language.map(str::to_string), chosen, into: into.into() };
+        let rows = [
+            // Our user reads Urdu and picked Arabic for the call: nobody knows what he speaks himself.
+            (("ur", Some("ar"), true), Some((side(None, false, "ar"), side(Some("ar"), true, "ur")))),
+            // The same from the settings for all recordings: a hint, other words are heard too.
+            (("ur", Some("ar"), false), Some((side(None, false, "ar"), side(Some("ar"), false, "ur")))),
+            (("en", Some("en"), true), Some((side(Some("en"), true, "en"), side(Some("en"), true, "en")))),
+            // Nobody knows theirs: a line in another language than his is shown in his, on both sides.
+            (("ur", None, false), Some((side(None, false, "ur"), side(None, false, "ur")))),
+            // The engine's own translations are never in French, and never said to be.
+            (("ur", Some("fr"), true), None),
+            (("fr", Some("ur"), true), None),
+        ];
+        for ((reads, speaks, is_picked), expected) in rows {
+            let got = languages(reads, speaks, is_picked).map(|languages| (languages.me, languages.them));
+            assert_eq!(got, expected, "reads {reads}, the call speaks {speaks:?}, picked: {is_picked}");
+        }
     }
 }
