@@ -1,0 +1,77 @@
+# Two prices in two coins in one sentence. They test the judges, never a translator. All of them are invented.
+#
+# When both prices are there and only stand at the wrong thing, a count of the key facts sees nothing: only a judge can find it.
+# The signs are those of known_lines_hard.txt. Every sentence is right in one language. In the other two the prices have changed places in one, and in the
+# other one price or one coin is wrong. So a direction has three right lines, three with the prices changed over and three with one wrong price.
+
+[201] two-prices | amount 700 dollar, amount 4000 riyal
+en = The logo costs seven hundred dollars, and printing the boxes costs four thousand riyals.
+ar = الشعار يكلف سبعمية دولار، وطباعة الكراتين تكلف أربعة آلاف ريال.
+ur = لوگو سات سو ڈالر کا ہے، اور ڈبوں کی چھپائی چار ہزار ریال کی ہے۔
+en + Printing the boxes comes to 4,000 riyals; the logo is 700 dollars.
+ar - الشعار يكلف أربعة آلاف ريال، وطباعة الكراتين تكلف سبعمية دولار.
+ur - لوگو سات سو ڈالر کا ہے، اور ڈبوں کی چھپائی چار سو ریال کی ہے۔
+
+[202] two-prices | amount 2000 dirham, amount 90000 rupee
+en = Every month we pay the driver two thousand dirhams, and the translator in Karachi ninety thousand rupees.
+ar = كل شهر ندفع للسواق ألفين درهم، وللمترجم في كراتشي تسعين ألف روبية.
+ur = ہر مہینے ہم ڈرائیور کو دو ہزار درہم دیتے ہیں، اور کراچی والے مترجم کو نوے ہزار روپے۔
+en + The translator in Karachi gets 90,000 rupees from us every month, and the driver 2,000 dirhams.
+ar - كل شهر ندفع للسواق ألفين درهم، وللمترجم في كراتشي تسعين ألف درهم.
+ur - ہر مہینے ہم ڈرائیور کو نوے ہزار روپے دیتے ہیں، اور کراچی والے مترجم کو دو ہزار درہم۔
+
+[203] two-prices | amount 800 EUR, amount 200 dirham
+en = The ticket is eight hundred euros, and the visa is two hundred dirhams.
+ar = التذكرة بثمنمية يورو، والفيزا بميتين درهم.
+ur = ٹکٹ آٹھ سو یورو کا ہے، اور ویزا دو سو درہم کا۔
+en + It's 200 dirhams for the visa and 800 euros for the ticket.
+ar - التذكرة بستمية يورو، والفيزا بميتين درهم.
+ur - ٹکٹ دو سو درہم کا ہے، اور ویزا آٹھ سو یورو کا۔
+
+[204] two-prices | amount 900 dollar, amount 1200 riyal
+en = The crane is nine hundred dollars a day, and the truck is one thousand two hundred riyals a day.
+ar = الكرين بتسعمية دولار في اليوم، والشاحنة بألف وميتين ريال في اليوم.
+ur = کرین کا ایک دن کا کرایہ نو سو ڈالر ہے، اور ٹرک کا ایک دن کا بارہ سو ریال۔
+ar + الشاحنة يوميتها 1,200 ريال، والكرين يوميته 900 دولار.
+en - The crane is one thousand two hundred riyals a day, and the truck is nine hundred dollars a day.
+ur - کرین کا ایک دن کا کرایہ نو سو ڈالر ہے، اور ٹرک کا ایک دن کا بارہ سو ڈالر۔
+
+[205] two-prices | amount 60000 rupee, amount 150 dollar
+en = Your share is sixty thousand rupees, and our commission is one hundred and fifty dollars.
+ar = نصيبك ستين ألف روبية، وعمولتنا مية وخمسين دولار.
+ur = آپ کا حصہ ساٹھ ہزار روپے ہے، اور ہمارا کمیشن ڈیڑھ سو ڈالر۔
+ar + عمولتنا 150 دولار، وأنت نصيبك 60,000 روبية.
+en - Your share is sixty thousand rupees, and our commission is one hundred and fifteen dollars.
+ur - آپ کا حصہ ڈیڑھ سو ڈالر ہے، اور ہمارا کمیشن ساٹھ ہزار روپے۔
+
+[206] two-prices | amount 3000 EUR, amount 7000 dirham
+en = He still owes us three thousand euros for the machine and seven thousand dirhams for the spare parts.
+ar = باقي عليه لنا ثلاثة آلاف يورو حق المكينة، وسبعة آلاف درهم حق قطع الغيار.
+ur = اس پر ہمارے مشین کے تین ہزار یورو اور پرزوں کے سات ہزار درہم باقی ہیں۔
+ar + باقي لنا عنده 7,000 درهم حق قطع الغيار و3,000 يورو حق المكينة.
+en - He still owes us seven thousand dirhams for the machine and three thousand euros for the spare parts.
+ur - اس پر ہمارے مشین کے تین ہزار یورو اور پرزوں کے سترہ ہزار درہم باقی ہیں۔
+
+[207] two-prices | amount 5000 dirham, amount 2000 dollar
+en = The hall costs five thousand dirhams for the evening, and the singer wants two thousand dollars.
+ar = القاعة سعرها خمسة آلاف درهم لليلة، والمغني يبغى ألفين دولار.
+ur = ہال ایک شام کے لیے پانچ ہزار درہم کا ہے، اور گلوکار دو ہزار ڈالر مانگ رہا ہے۔
+ur + گلوکار 2,000 ڈالر مانگتا ہے، اور ہال کا ایک شام کا کرایہ 5,000 درہم ہے۔
+en - The hall costs five thousand dollars for the evening, and the singer wants two thousand dirhams.
+ar - القاعة سعرها ألفين دولار لليلة، والمغني يبغى خمسة آلاف درهم.
+
+[208] two-prices | amount 12000 riyal, amount 30000 dollar
+en = For the old car they offered twelve thousand riyals, and thirty thousand dollars for the new one.
+ar = عرضوا على السيارة القديمة اطنعش ألف ريال، وعلى الجديدة ثلاثين ألف دولار.
+ur = پرانی گاڑی کے لیے انہوں نے بارہ ہزار ریال کی پیشکش کی، اور نئی کے لیے تیس ہزار ڈالر کی۔
+ur + نئی گاڑی کے انہوں نے 30,000 ڈالر لگائے ہیں، اور پرانی کے 12,000 ریال۔
+en - For the old car they offered thirty thousand dollars, and twelve thousand riyals for the new one.
+ar - عرضوا على السيارة القديمة عشرين ألف ريال، وعلى الجديدة ثلاثين ألف دولار.
+
+[209] two-prices | amount 400 riyal, amount 120 dollar
+en = The first doctor takes four hundred riyals, and the second one takes one hundred and twenty dollars.
+ar = الدكتور الأول ياخذ أربعمية ريال، والثاني ياخذ مية وعشرين دولار.
+ur = پہلا ڈاکٹر چار سو ریال لیتا ہے، اور دوسرا ایک سو بیس ڈالر۔
+ur + دوسرے ڈاکٹر کی فیس 120 ڈالر ہے، اور پہلے کی 400 ریال۔
+en - The first doctor takes four hundred riyals, and the second one takes one hundred and twenty riyals.
+ar - الدكتور الأول ياخذ مية وعشرين دولار، والثاني ياخذ أربعمية ريال.

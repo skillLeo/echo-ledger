@@ -7,6 +7,21 @@
     <string name="v2_lb_code">رنگ کا کوڈ \u2066(#rrggbb)\u2069</string>
     <string name="v2_lb_icon">آئیکن</string>
     <string name="v2_lb_no_icon">کوئی آئیکن نہیں</string>
+    <string name="v2_lb_search_icons">آئیکن تلاش کریں</string>
+    <string name="v2_lb_icon_matches">نتائج</string>
+    <string name="v2_lb_no_icon_match">کوئی آئیکن نہیں ملا</string>
+    <!-- The shared icon list's groups (tokens/icons/labels.json), as the computer names them. -->
+    <string name="v2_lb_ig_status">حالت</string>
+    <string name="v2_lb_ig_work">کام</string>
+    <string name="v2_lb_ig_people">لوگ</string>
+    <string name="v2_lb_ig_calls">کالز اور چیٹ</string>
+    <string name="v2_lb_ig_money">پیسے</string>
+    <string name="v2_lb_ig_time">وقت</string>
+    <string name="v2_lb_ig_places">جگہیں</string>
+    <string name="v2_lb_ig_files">فائلیں</string>
+    <string name="v2_lb_ig_tech">ٹیکنالوجی</string>
+    <string name="v2_lb_ig_health">صحت</string>
+    <string name="v2_lb_ig_symbols">علامات</string>
     <string name="v2_lb_too_long">لیبل کا نام زیادہ سے زیادہ 30 حروف کا ہو سکتا ہے۔</string>
     <string name="v2_lb_c_yellow">پیلا</string>
     <string name="v2_lb_c_lime">ہلکا سبز</string>

@@ -74,7 +74,7 @@ private const val ENDS_SOON_DAYS = 7L
 private const val MINUTES_IN_HOUR = 60L
 private const val DAYS_IN_YEAR = 365L
 
-/** A limit's words in the screen's language: "120 of 300 min", "1.2 GB of 5.0 GB", "No limit". */
+/** A limit's words in the screen's language: "180 of 300 min left", "1.2 GB of 5.0 GB", "No limit". */
 fun planLimitWords(res: Resources, key: String, used: Long?, limit: Long?): String {
     fun number(v: Long) = "%,d".format(Locale.ENGLISH, v)
     fun value(v: Long): String = when (key) {
@@ -87,7 +87,7 @@ fun planLimitWords(res: Resources, key: String, used: Long?, limit: Long?): Stri
     return when {
         limit == null -> res.getString(R.string.v2_pl_no_limit)
         used == null -> value(limit)
-        key == "monthly_minutes" -> res.getString(R.string.v2_pl_of, number(used), value(limit))
+        key == "monthly_minutes" -> res.getString(R.string.v2_pl_min_left, number((limit - used).coerceAtLeast(0)), number(limit))
         else -> res.getString(R.string.v2_pl_of, value(used), value(limit))
     }
 }
@@ -381,6 +381,11 @@ private fun CurrentPlan(
                     else -> Line(stringResource(R.string.v2_pl_paid_until, until))
                 }
             }
+        }
+        // The server's transcription left to try on a plan without it ("45 trial minutes left"), as on the computer.
+        plan.trialMinutesLeft.takeIf { it > 0 }?.let { minutes ->
+            val n = minutes.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+            Line(pluralStringResource(R.plurals.v2_pl_trial_minutes, n, n))
         }
         // Since 2.0.0-ap: a change approved and waiting to start ("Your plan moves to Pro on 1 Feb 2027.").
         plan.next?.let { n ->

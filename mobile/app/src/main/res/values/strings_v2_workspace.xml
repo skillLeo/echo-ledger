@@ -31,6 +31,9 @@
     <string name="v2_ws_include_folders">Include its folders</string>
     <string name="v2_ws_rec_empty_title">No recordings yet</string>
     <string name="v2_ws_rec_empty_body">Calls and notes you move to %1$s show up here.</string>
+    <string name="v2_ws_search">Search %1$s</string>
+    <string name="v2_ws_search_none">No recordings match</string>
+    <string name="v2_ws_search_none_body">Try another word.</string>
     <string name="v2_ws_rules">Filing rules</string>
     <string name="v2_ws_rules_help">New recordings that match a rule are filed here.</string>
     <string name="v2_ws_rules_none">No rules yet.</string>

@@ -21,7 +21,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.dp
 import com.echoledger.mobile.ui.v2.components.labelLook
 import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
@@ -86,15 +85,17 @@ private fun MessageBlockView(block: MessageBlock) {
                 color = c.textSecondary,
                 modifier = Modifier
                     .drawBehind {
-                        val w = 3.dp.toPx()
+                        val w = QUOTE_BAR.toPx()
                         drawRect(bar, Offset(if (layoutDirection == LayoutDirection.Rtl) size.width - w else 0f, 0f), Size(w, size.height))
                     }
-                    .padding(start = EchoTokens.Space.s12 + 3.dp)
+                    .padding(start = EchoTokens.Space.s12 + QUOTE_BAR)
             )
         }
 
         // A table scrolls sideways when wider than the screen; its header rows in the strong weight.
-        is MessageBlock.Table -> Column(Modifier.horizontalScroll(rememberScrollState()).border(1.dp, c.borderDefault)) {
+        is MessageBlock.Table -> Column(
+            Modifier.horizontalScroll(rememberScrollState()).border(EchoTokens.Border.hairline, c.borderDefault)
+        ) {
             block.rows.forEachIndexed { i, cells ->
                 Row {
                     cells.forEach { cell ->
@@ -103,8 +104,8 @@ private fun MessageBlockView(block: MessageBlock) {
                             style = if (i in block.header) type.body.copy(fontWeight = FontWeight.SemiBold) else type.body,
                             color = c.textPrimary,
                             modifier = Modifier
-                                .widthIn(min = 96.dp, max = 240.dp)
-                                .border(0.5.dp, c.borderDefault)
+                                .widthIn(min = CELL_MIN, max = CELL_MAX)
+                                .border(EchoTokens.Border.hairline / 2, c.borderDefault)
                                 .padding(EchoTokens.Space.s8)
                         )
                     }
@@ -113,3 +114,10 @@ private fun MessageBlockView(block: MessageBlock) {
         }
     }
 }
+
+/** A quote's bar (3 dp). */
+private val QUOTE_BAR = EchoTokens.Border.hairline * 3
+
+/** A table's cells are 96 to 240 dp wide. */
+private val CELL_MIN = EchoTokens.Space.s48 * 2
+private val CELL_MAX = EchoTokens.Space.s48 * 5

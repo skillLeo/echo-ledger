@@ -29,7 +29,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -41,7 +40,6 @@ import androidx.compose.ui.unit.Dp
 import com.echoledger.mobile.data.ListDto
 import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
-import com.echoledger.mobile.ui.v2.workspace.ProjectLook
 import java.util.Locale
 
 /** The label editor's words, in the screen's language; [duplicate] is given the other label's own name. */
@@ -53,6 +51,11 @@ data class LabelEditorWords(
     val code: String,
     val icon: String,
     val noIcon: String,
+    val searchIcons: String,
+    val iconMatches: String,
+    val noIconMatch: String,
+    /** The icon groups' names by their name in the shared list (English): Status, Work, People… */
+    val iconGroups: Map<String, String>,
     val save: String,
     val tooLong: String,
     val duplicate: (String) -> String,
@@ -62,8 +65,8 @@ data class LabelEditorWords(
 /**
  * A label's editor (labels_v2, plans/LABELS.md 3), the same for New label and Edit: the name (at most 30 letters for a
  * new name; an older, longer one is kept while it is not changed), one of the 12 colours or grey or a colour of one's own
- * (`#rrggbb`), the icon (none: a coloured dot), and the chip as it will look. [onSave] gets the trimmed name, the colour
- * as the server keeps it and the icon's name. Done on the keyboard saves too.
+ * (`#rrggbb`), the icon from the shared list ([LabelIconPicker]; none: a coloured dot), and the chip as it will look.
+ * [onSave] gets the trimmed name, the colour as the server keeps it and the icon's name. Done on the keyboard saves too.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -90,7 +93,7 @@ fun EchoLabelEditorSheet(
     val save = { if (ready) onSave(trimmed, colour.trim().lowercase(Locale.ROOT), icon) }
     EchoBottomSheet(onDismiss = onDismiss, title = words.title) {
         Column(
-            // 13 colours and 31 icons are taller than a small phone: the sheet scrolls.
+            // 13 colours and the icons are taller than a small phone: the sheet scrolls (the icons in a box of their own).
             Modifier
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = EchoTokens.Layout.pagePaddingMobile, vertical = EchoTokens.Space.s8),
@@ -119,10 +122,7 @@ fun EchoLabelEditorSheet(
                 EchoTextField(value = colour, onValueChange = { colour = it.take(7) }, label = words.code)
             }
             Text(words.icon, style = EchoV2.type.label, color = EchoV2.colors.textSecondary)
-            FlowRow(Modifier.selectableGroup()) {
-                IconChoice(null, words.noIcon, icon == null, colour) { icon = null }
-                ProjectLook.ICONS.keys.forEach { key -> IconChoice(key, key.replace('-', ' '), icon == key, colour) { icon = key } }
-            }
+            LabelIconPicker(icon, colour, words, onPick = { icon = it })
             EchoButton(words.save, save, Modifier.fillMaxWidth(), enabled = ready)
         }
     }
@@ -147,16 +147,16 @@ fun LabelPreview(name: String, colour: String?, icon: String?, modifier: Modifie
 }
 
 /**
- * A label's mark: its icon in its colour ([iconSize]: a chip's small one, a menu row's large one), or its dot when it
- * has none or this app doesn't know the icon yet.
+ * A label's mark: its icon from the shared list ([LabelIcons]) in its colour ([iconSize]: a chip's small one, a menu
+ * row's large one), or its dot when it has none or the list doesn't have that icon.
  */
 @Composable
 fun LabelMark(colour: String?, icon: String?, modifier: Modifier = Modifier, iconSize: Dp = EchoTokens.Icon.sm) {
     val c = EchoV2.colors
     val look = LabelLook.look(colour, c.isDark, c.bgSurface)
-    val vector = icon?.let { ProjectLook.ICONS[it] }
+    val vector = LabelIcons.current.vector(icon)
     if (vector != null) {
-        Icon(vector, null, modifier.size(iconSize), tint = look?.text ?: c.textSecondary)
+        Icon(vector, null, modifier.size(iconSize).testTag(LABEL_MARK_ICON_TAG), tint = look?.text ?: c.textSecondary)
     } else {
         Box(modifier.size(EchoTokens.Component.statusDotSize).background(look?.dot ?: c.bgSubtle, CircleShape))
     }
@@ -190,22 +190,7 @@ private fun Swatch(stored: String?, words: String, tag: String, selected: Boolea
     }
 }
 
-@Composable
-private fun IconChoice(key: String?, words: String, selected: Boolean, colour: String, onPick: () -> Unit) {
-    val c = EchoV2.colors
-    Box(
-        Modifier
-            .minimumInteractiveComponentSize()
-            .background(if (selected) c.accentSoft else Color.Transparent, RoundedCornerShape(EchoTokens.Radius.md))
-            .selectable(selected, role = Role.RadioButton, onClick = onPick)
-            .semantics { contentDescription = words }
-            .testTag(LABEL_ICON_TAG + (key ?: "none")),
-        contentAlignment = Alignment.Center
-    ) {
-        LabelMark(colour, key)
-    }
-}
-
 internal const val LABEL_COLOUR_TAG = "label-colour-"
 internal const val LABEL_ICON_TAG = "label-icon-"
 internal const val LABEL_PREVIEW_TAG = "label-preview"
+internal const val LABEL_MARK_ICON_TAG = "label-mark-icon"

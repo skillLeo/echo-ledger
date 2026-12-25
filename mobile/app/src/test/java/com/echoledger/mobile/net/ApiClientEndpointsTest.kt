@@ -214,7 +214,10 @@ class ApiClientEndpointsTest {
         val soniox = client().sttToken("dictation", listOf("me"), null, fallback = true)
 
         val bodies = server.requestsTo("POST", "/api/stt/token").map { it.bodyJson() }
-        for (body in bodies) assertEquals(listOf("soniox_rt"), body["protocols"]!!.jsonArray.map { it.jsonPrimitive.content })
+        for (body in bodies) {
+            val protocols = body["protocols"]!!.jsonArray.map { it.jsonPrimitive.content }
+            assertEquals(listOf("soniox_rt_header", "soniox_rt"), protocols)
+        }
         assertEquals(null, bodies[0]["fallback"])
         assertEquals("soniox", bodies[1]["fallback"]!!.jsonPrimitive.content)
 
@@ -254,6 +257,8 @@ class ApiClientEndpointsTest {
             server.requestsTo("POST", "/api/stt/token").map { it.bodyJson() } + only("POST", "/api/live-translate/token").bodyJson()
         assertEquals(listOf("live_captions", "dictation", "practice", null), bodies.map { it["use_case"]?.jsonPrimitive?.content })
         for (body in bodies) assertEquals(body.toString(), "true", body["reports_all"]?.jsonPrimitive?.content)
+        // API 2.0.0-ck: Live Translate says its key goes with the connection.
+        assertEquals(listOf("soniox_rt_header"), bodies.last()["protocols"]!!.jsonArray.map { it.jsonPrimitive.content })
         assertEquals("01kxsamplegrant0000000000a", captions.grantId)
         assertEquals("01kxsamplegrant0000000000b", key.grantId)
     }
@@ -288,7 +293,8 @@ class ApiClientEndpointsTest {
     @Test
     fun `a speech token and its grants never print their address or configuration`() {
         val json = Json { ignoreUnknownKeys = true }
-        for (body in listOf(ServerFixtures.sonioxGrants(listOf("me", "client")), ServerFixtures.assemblyAiGrants())) {
+        val sonioxNow = ServerFixtures.sonioxGrants(listOf("me", "client"), keyOnConnect = true)
+        for (body in listOf(ServerFixtures.sonioxGrants(listOf("me", "client")), sonioxNow, ServerFixtures.assemblyAiGrants())) {
             val token = json.decodeFromString(com.echoledger.mobile.data.SttTokenResponse.serializer(), body)
             for (printed in listOf(token.toString(), token.grants.first().toString(), "${token.grants}")) {
                 assertFalse(printed, printed.contains("temp:") || printed.contains("token=") || printed.contains("wss://"))
@@ -297,6 +303,11 @@ class ApiClientEndpointsTest {
             assertTrue(token.toString(), token.toString().contains(token.provider!!) && token.toString().contains("2 grants"))
             assertTrue(token.grants.first().toString(), token.grants.first().toString().contains(token.grants.first().protocol!!))
         }
+        // API 2.0.0-ck: the key is read beside the configuration, which holds none.
+        val now = json.decodeFromString(com.echoledger.mobile.data.SttTokenResponse.serializer(), sonioxNow).grants.first()
+        assertEquals("soniox_rt_header", now.protocol)
+        assertEquals("temp:" + "t".repeat(16), now.apiKey)
+        assertFalse(now.initMessages.toString(), now.initMessages.toString().contains("api_key"))
     }
 
     @Test

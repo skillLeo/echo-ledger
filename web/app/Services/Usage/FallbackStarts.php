@@ -25,16 +25,17 @@ final class FallbackStarts
      * Admits [$sessions] new Soniox sessions of [$device] now: the start, counted (given back with giveBack() if its
      * grant fails), else the seconds to wait. Without a fallback ticket (no start held back or refused here in the last
      * minute) that is [$noTicket]; the ticket is taken either way. Past a limit: the seconds until the next minute.
+     * [$needsTicket] is off only where the server itself chose Soniox (SonioxFallback::grant).
      */
-    public function admit(Device $device, int $sessions, int $noTicket): FallbackStart|int
+    public function admit(Device $device, int $sessions, int $noTicket, bool $needsTicket = true): FallbackStart|int
     {
         $now = now()->getTimestamp();
         $start = new FallbackStart(intdiv($now, 60), (string) $device->id, (int) $device->user_id, (int) $device->workspace_id, $sessions);
         $limits = self::limits();
 
         try {
-            return Cache::lock('fallback-starts:lock', 10)->block(StreamingStarts::LOCK_WAIT_SECONDS, function () use ($start, $limits, $sessions, $now, $noTicket): FallbackStart|int {
-                if (Cache::pull(StreamingStarts::ticketKey($start->deviceId)) === null) {
+            return Cache::lock('fallback-starts:lock', 10)->block(StreamingStarts::LOCK_WAIT_SECONDS, function () use ($start, $limits, $sessions, $now, $noTicket, $needsTicket): FallbackStart|int {
+                if ($needsTicket && Cache::pull(StreamingStarts::ticketKey($start->deviceId)) === null) {
                     Log::notice('Fallback stream refused: this device had no start held back or refused as busy in the last minute', ['sessions' => $sessions]);
 
                     return $noTicket;

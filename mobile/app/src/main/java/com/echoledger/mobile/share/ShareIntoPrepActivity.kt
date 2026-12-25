@@ -2,6 +2,7 @@ package com.echoledger.mobile.share
 
 import android.os.Bundle
 import android.os.SystemClock
+import android.view.MotionEvent
 import android.widget.Toast
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
@@ -18,6 +19,7 @@ import com.echoledger.mobile.R
 import com.echoledger.mobile.data.AppSettings
 import com.echoledger.mobile.notify.AppWords
 import com.echoledger.mobile.ui.AppLockMachine
+import com.echoledger.mobile.ui.DroppedTapNotice
 import com.echoledger.mobile.ui.LockInput
 import com.echoledger.mobile.ui.LockState
 import com.echoledger.mobile.ui.Method
@@ -57,6 +59,11 @@ class ShareIntoPrepActivity : FragmentActivity() {
     /** The sheet is drawn (the person unlocked, or no lock applies). */
     internal var sheetShown = false
         private set
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        DroppedTapNotice.onTouch(this, ev)
+        return super.dispatchTouchEvent(ev)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

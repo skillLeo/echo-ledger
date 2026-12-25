@@ -1,0 +1,68 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Models\Device;
+use App\Models\Plan;
+use App\Models\Workspace;
+use App\Services\Assist\RelayHealth;
+use App\Services\Entitlements\Entitlements;
+use App\Services\InterfaceFlags;
+use App\Services\Madad\CallKeys;
+use App\Services\Madad\CallTicket;
+use Illuminate\Testing\TestResponse;
+
+/*
+| For the tests of the calls' tickets: a relay that takes them, a key, and a person with every flag and the Pro plan.
+*/
+
+const CALL_FLAGS = ['md_ear2', 'gt_doubt', 'md_check', 'md_agreed'];
+
+/** The relay takes calls (after assistRelaySetUp()) and the server has a key. */
+function callTicketsSetUp(): void
+{
+    app(RelayHealth::class)->record(['ok' => true, 'version' => '1.0.2', 'features' => ['companion', CallTicket::RELAY_FEATURE]]);
+    if (! app(CallKeys::class)->ready()) {
+        app(CallKeys::class)->rotate();
+    }
+}
+
+/** A question of the relay to [$uri], signed with [$secret]. */
+function callQuestion(string $method, string $uri, string $body = '', string $secret = ASSIST_SECRET): TestResponse
+{
+    $server = [];
+    foreach (relayHeaders($method, $uri, $body, $secret) as $header => $value) {
+        $server[$header === 'Content-Type' ? 'CONTENT_TYPE' : 'HTTP_'.strtoupper(str_replace('-', '_', $header))] = $value;
+    }
+
+    return test()->call($method, $uri, [], [], [], $server, $body);
+}
+
+/** [$device]'s person gets [$flags] on (added to who has them already) and [$plan]. */
+function callChecksFor(Device $device, array $flags = CALL_FLAGS, string $plan = 'pro'): void
+{
+    Workspace::query()->whereKey($device->workspace_id)->update(['plan_id' => Plan::query()->where('key', $plan)->value('id'), 'plan_expires_at' => null]);
+    app(Entitlements::class)->forget();
+    foreach (CALL_FLAGS as $flag) {
+        $others = array_diff(array_map(intval(...), app(InterfaceFlags::class)->rules()[$flag]?->user_ids ?? []), [$device->user_id]);
+        app(InterfaceFlags::class)->set($flag, false, 0, [], array_values(in_array($flag, $flags, true) ? [...$others, $device->user_id] : $others));
+    }
+    app(InterfaceFlags::class)->forget();
+}
+
+/**
+ * What [$ticket] says, after its signature and header are checked with the server's own public keys, as the relay does.
+ *
+ * @return array<string, mixed>
+ */
+function callClaims(string $ticket): array
+{
+    $decode = static fn (string $part): string => (string) base64_decode(strtr($part, '-_', '+/').str_repeat('=', (4 - strlen($part) % 4) % 4), true);
+    [$header, $payload, $signature] = explode('.', $ticket);
+    $head = json_decode($decode($header), true);
+    $key = collect(app(CallKeys::class)->give())->firstWhere('kid', $head['kid']);
+    expect(array_keys($head))->toBe(['alg', 'typ', 'kid'])->and($head['alg'])->toBe('EdDSA')->and($key)->not->toBeNull()
+        ->and(sodium_crypto_sign_verify_detached($decode($signature), $header.'.'.$payload, $decode($key['public'])))->toBeTrue();
+
+    return json_decode($decode($payload), true);
+}
