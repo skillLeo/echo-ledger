@@ -32,6 +32,8 @@ const ONE_DOOR_CALLERS = [
     'app/Services/Madad/ProjectFacts.php',
     // "Your rules": the person's own list, and what they type into it.
     'app/Services/Madad/Rules.php',
+    // "Teach Madad": how far each call and file of the person's own project is read; no fact's words.
+    'app/Services/Madad/Teach.php',
 ];
 
 /**
