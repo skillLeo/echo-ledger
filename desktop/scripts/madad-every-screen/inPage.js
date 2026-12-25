@@ -14,7 +14,8 @@ window.madadMeasures = (() => {
   const styles = new Map();
   const styleOf = (el) => styles.get(el) ?? (styles.set(el, getComputedStyle(el)), styles.get(el));
   const className = (el) => (typeof el.className === "string" ? el.className : el.getAttribute("class")) ?? "";
-  const who = (el) => { for (const at of up(el)) { const own = /\bmd[a-z]+[\w-]*/.exec(className(at)); if (own) return own[0]; } return ""; };
+  /** The nearest name of ours; the pages in the app's own window (People) have the app's names. */
+  const who = (el) => { for (const names of [/\bmd[a-z]+[\w-]*/, /\bel-[\w-]+/]) for (const at of up(el)) { const own = names.exec(className(at)); if (own) return own[0]; } return ""; };
   const say = (text) => { const said = text.replace(/\s+/g, " ").trim(); return said.length > 60 ? `${said.slice(0, 57)}…` : said; };
   const rect = (r) => [r.left, r.top, r.width ?? r.right - r.left, r.height ?? r.bottom - r.top].map(Math.round);
   const finding = (el, what, r = box(el)) => ({ what, at: rect(r), who: who(el) });
@@ -110,10 +111,11 @@ window.madadMeasures = (() => {
   function readsFromRight(row) {
     const first = [...row.text].find((sign) => ARABIC.test(sign) || LATIN.test(sign));
     if (!first) return null;
-    const own = ["ar", "ur", "fa", "ps", "sd"].includes(row.lang);
-    if (own && ARABIC.test(row.text)) return true;
-    if (row.lang === "en" && LATIN.test(row.text) && !ARABIC.test(first)) return false;
-    return ARABIC.test(first);
+    // A sentence can begin with a word of the other language, as in “بعد المغرب” is 5:10 PM. Its side is sure only when most of it agrees.
+    const letters = [...row.text].filter((sign) => ARABIC.test(sign) || LATIN.test(sign));
+    const most = letters.filter((sign) => ARABIC.test(sign)).length * 2 >= letters.length;
+    const begins = ["ar", "ur", "fa", "ps", "sd"].includes(row.lang) || ARABIC.test(first);
+    return begins === most ? most : null;
   }
 
   const around = (chars) => ({ left: Math.min(...chars.map((c) => c.left)), right: Math.max(...chars.map((c) => c.right)), top: Math.min(...chars.map((c) => c.top)), bottom: Math.max(...chars.map((c) => c.bottom)) });
@@ -188,6 +190,8 @@ window.madadMeasures = (() => {
     const found = [];
     const want = lang === "en" ? "ltr" : "rtl";
     const root = document.querySelector("#root > *") ?? document.body;
+    // A window that says both itself is right wherever it stands: around it is only the page that draws it.
+    if (root.matches("[lang][dir]")) return styleOf(root).direction === want && langOf(root) === lang ? [] : [finding(root, `the window reads ${styleOf(root).direction} in "${langOf(root)}", not ${want} in "${lang}"`)];
     if (styleOf(document.documentElement).direction !== want) found.push(finding(document.documentElement, `the page reads ${styleOf(document.documentElement).direction}, not ${want}`));
     else if (styleOf(root).direction !== want) found.push(finding(root, `the screen reads ${styleOf(root).direction}, not ${want}`));
     if (langOf(document.documentElement) !== lang) found.push(finding(document.documentElement, `the page says its language is "${langOf(document.documentElement)}", not "${lang}"`));
@@ -297,6 +301,8 @@ window.madadMeasures = (() => {
     for (const piece of all) {
       const clip = clipOf(piece.parent);
       const by = clip.by && who(clip.by);
+      // Cut by a box that has none of our names: that is the frame of the page that draws the parts.
+      if (clip.by && !by) continue;
       const shown = (cut) => `"${say(piece.text)}" is cut ${cut}`;
       const inside = piece.bottom > clip.top + 1 && piece.top < clip.bottom - 1;
       // A list that scrolls shows half a line at its edge. A line that is wholly away is not cut.
@@ -391,7 +397,7 @@ window.madadMeasures = (() => {
   const light = ([r, g, b]) => { const [x, y, z] = [r, g, b].map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4)); return 0.2126 * x + 0.7152 * y + 0.0722 * z; };
   const ratio = (a, b) => { const [x, y] = [light(a), light(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
   const faded = (el) => [...up(el)].reduce((all, at) => all * parseFloat(styleOf(at).opacity), 1);
-  const switchedOff = (el) => Boolean(el.closest(":disabled, [aria-disabled=true], [inert], [data-gone]"));
+  const switchedOff = (el) => Boolean(el.closest(":disabled, [aria-disabled=true], [aria-busy=true], [inert], [data-gone]"));
 
   /** Text at least 4.5 to 1 (3 to 1 when it is big), signs at least 3 to 1. What is switched off is left out, as the rule says. */
   function contrast(rows) {
@@ -443,9 +449,11 @@ window.madadMeasures = (() => {
   }
 
   /** What is said or read out: Urdu stands in Nastaliq there. All other words are the window's own, in the plain face (menuText.ts). */
-  const SAID = ".mdw-big, .mdw-small, .mdc-quote, .mdc-say, .mdc-meaning, .mdc-point-says, .mdp-say, .mdp-meaning, .mdp-message > :last-child, .mdp-card-side, .mdg-sentence, .mdg-meaning, .mdg-proof, .mdg-their-words";
+  const SAID = ".mdw-big, .mdw-small, .mdc-quote, .mdc-say, .mdc-meaning, .mdc-point-says, .mdp-say, .mdp-meaning, .mdp-message > :last-child, .mdp-card-side, .mdg-sentence, .mdg-meaning, .mdg-proof, .mdg-their-words, .mdw-ask-q, .el-people-said";
   /** A value is a word that was said ("after Maghrib") or one of ours ("Not said yet"). */
-  const EITHER = ".mdc-tile-value, .mdg-value";
+  const EITHER = ".mdc-tile-value, .mdg-value, .mdc-line, .mdx-line, .mdx-quiet, .mdb-face, .mdb-who";
+  /** "said", "own", or "" where it can be both. A proof without quote marks is a date or a title, not words of the call. */
+  const voiceOf = (el) => (el.closest(EITHER) || (el.closest(".mdc-quote") && !/[“”"«»]/.test(el.closest(".mdc-quote").textContent)) ? "" : el.closest(SAID) ? "said" : "own");
 
   /** What a screen reader says: the names of all that can be pressed, the texts only it reads, and every text of the window's own. */
   function spoken() {
@@ -453,7 +461,7 @@ window.madadMeasures = (() => {
     const byIds = (el, key) => (el.getAttribute(key) ?? "").split(/\s+/).filter(Boolean).map((id) => document.getElementById(id)?.textContent ?? "").join(" ");
     const drawn = (el) => { const copy = el.cloneNode(true); copy.querySelectorAll("[aria-hidden=true], svg:not([aria-label])").forEach((one) => one.remove()); return copy.textContent; };
     const all = [];
-    const add = (el, text, more = {}) => all.push({ text: say(text), voice: langOf(el), own: !el.closest(`${SAID}, ${EITHER}`), at: rect(box(el)), who: who(el), ...more });
+    const add = (el, text, more = {}) => all.push({ text: say(text), voice: langOf(el), own: voiceOf(el) === "own", at: rect(box(el)), who: who(el), ...more });
     for (const el of document.querySelectorAll("#root *, body > [class*=md], body > [class*=md] *")) {
       if (el.closest("[aria-hidden=true], [inert], svg") || !el.checkVisibility({ visibilityProperty: true })) continue;
       if (el.matches(PRESS)) add(el, byIds(el, "aria-labelledby") || el.getAttribute("aria-label") || [...(el.labels ?? [])].map(drawn).join(" ") || el.getAttribute("alt") || drawn(el) || el.getAttribute("title") || el.getAttribute("placeholder") || el.value || "", { press: true });
@@ -471,7 +479,7 @@ window.madadMeasures = (() => {
       const el = node.parentElement;
       if (el.dataset.words !== undefined || !/[\p{L}\p{N}]/u.test(node.data)) continue;
       el.dataset.words = marked.length;
-      marked.push({ text: say(el.textContent), arabic: ARABIC.test([...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.data).join("")), lang: langOf(el), voice: el.closest(EITHER) ? "" : el.closest(SAID) ? "said" : "own", at: rect(box(el)), who: who(el) });
+      marked.push({ text: say(el.textContent), arabic: ARABIC.test([...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.data).join("")), lang: langOf(el), voice: voiceOf(el), at: rect(box(el)), who: who(el) });
     }
     return marked;
   }
@@ -480,7 +488,7 @@ window.madadMeasures = (() => {
     /** Everything that depends on the size of the window and of the letters. */
     places(given) { styles.clear(); const rows = readRows(); const { found, shortened } = size(rows, given); return { found: [...order(rows), ...found], shortened }; },
     /** What is the same in every size. */
-    looks({ lang }) { styles.clear(); const rows = readRows(); return { found: [...direction(lang), ...signs(lang), ...movement(), ...told()], words: markWords(rows) }; },
+    looks({ lang, parts }) { styles.clear(); const rows = readRows(); return { found: [...(parts ? [] : direction(lang)), ...signs(lang), ...movement(), ...told()], words: markWords(rows) }; },
     /** What depends on dark and light. */
     colours() { styles.clear(); return { found: contrast(readRows()) }; },
     spoken() { styles.clear(); return spoken(); },

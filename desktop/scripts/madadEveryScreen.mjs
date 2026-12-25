@@ -6,6 +6,8 @@
 //     [--only=page,page:look]  as madadFrame or "madadFrame:adjust"   [--quick]  one theme, one engine, the sizes 1440 and 418 at 100%
 //     [--langs=en,ar,ur] [--themes=dark,light] [--engines=chromium,webkit] [--jobs=3]
 //     [--built=<folder>]  the built pages are kept there and used again
+//     [--pictures]  measures nothing: a picture of every look in its widest and narrowest window, the three languages side by side in
+//                   <outdir>/index.html, for the eyes of a person and for the readers of each language
 // What is measured where: the places of all letters and boxes in every size (dark); colours in light and dark; fonts, signs, movement and the
 // screen reader's text once for each language; the keyboard in the widest and the narrowest window. Its own proof: madadEveryScreen.test.mjs.
 import { build, preview } from "vite";
@@ -15,20 +17,21 @@ import { mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { endServed, NARROWEST, PAGES, SIZES, ZOOMS } from "./madad-every-screen/looks.mjs";
+import { endServed, NARROWEST, PAGES, SIZES, standIns, ZOOMS } from "./madad-every-screen/looks.mjs";
 import { measureColours, measureKeys, measureLooks, measurePlaces, measureRules, prepare, settle } from "./madad-every-screen/measure.mjs";
-import { Findings, write } from "./madad-every-screen/report.mjs";
+import { book, Findings, write } from "./madad-every-screen/report.mjs";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = process.argv[2];
 if (!out || out.startsWith("--")) throw new Error("give an output folder");
 const arg = (name, dflt) => (process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? dflt).split(",").filter(Boolean);
 const quick = process.argv.includes("--quick");
+const draw = process.argv.includes("--pictures");
 const only = arg("only", "").map((one) => one.split(":"));
 const [kept] = arg("built", "");
 const langs = arg("langs", "en,ar,ur");
-const themes = arg("themes", quick ? "dark" : "dark,light");
-const engines = arg("engines", quick ? "chromium" : "chromium,webkit");
+const themes = arg("themes", quick || draw ? "dark" : "dark,light");
+const engines = arg("engines", quick || draw ? "chromium" : "chromium,webkit");
 await mkdir(out, { recursive: true });
 
 const screens = join(desktop, "scripts/screens");
@@ -48,6 +51,8 @@ const server = await preview({ root: desktop, base: "/", logLevel: "error", buil
 const base = server.resolvedUrls.local[0];
 
 const findings = new Findings();
+const drawn = [];
+const notOurs = Object.fromEntries(await Promise.all(pages.map(async (name) => [name, await standIns(name)])));
 let looks = 0;
 let pictures = 0;
 const started = performance.now();
@@ -55,13 +60,15 @@ const started = performance.now();
 /** Each finding is kept once; its picture is cut out of the window while it stands there. */
 async function keep(page, name, look, all, seenIn) {
   for (const finding of all) {
+    if (notOurs[name].has(finding.who)) continue;
     const one = findings.add(name, look, finding, seenIn);
     if (!one || !one.at) continue;
     const view = page.viewportSize();
     const [x, y, w, h] = one.at;
-    const left = Math.max(0, Math.min(x - 24, view.width - 60));
-    const top = Math.max(0, Math.min(y - 24, view.height - 60));
-    const clip = { x: left, y: top, width: Math.max(60, Math.min(w + 48, 720, view.width - left)), height: Math.max(60, Math.min(h + 48, 320, view.height - top)) };
+    // With what stands around it, or nobody finds the place again.
+    const left = Math.max(0, Math.min(x - 72, view.width - 240));
+    const top = Math.max(0, Math.min(y - 56, view.height - 140));
+    const clip = { x: left, y: top, width: Math.max(240, Math.min(w + 144, 720, view.width - left)), height: Math.max(140, Math.min(h + 112, 320, view.height - top)) };
     one.picture = `${String(++pictures).padStart(3, "0")}.png`;
     await page.screenshot({ path: join(out, one.picture), clip }).catch(() => { one.picture = undefined; });
   }
@@ -80,7 +87,7 @@ async function measure(browser, engine, name, look, lang, theme) {
   let errors = [];
   const open = async (size) => {
     await page?.close();
-    page = await browser.newPage({ viewport: { width: size.width, height: size.height }, colorScheme: theme, reducedMotion: "reduce" });
+    page = await browser.newPage({ viewport: { width: size.width, height: size.height }, colorScheme: theme, reducedMotion: "reduce", deviceScaleFactor: draw ? 2 : 1 });
     errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
     page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
@@ -93,6 +100,16 @@ async function measure(browser, engine, name, look, lang, theme) {
   };
   const tell = (all, size, zoom = 1) => keep(page, name, look.name, all, `${lang} ${size.name}${zoom > 1 ? ` at ${zoom * 100}%` : ""} ${theme}${engine === "webkit" ? " Mac" : ""}`);
   try {
+    if (draw) {
+      for (const size of new Set([widest, narrowest])) {
+        await open(size);
+        await settle(page);
+        const file = `${[name, look.name.replace(/\W+/g, "-"), size.name, theme, lang].join("_")}.png`;
+        await page.screenshot({ path: join(out, file) });
+        drawn.push({ page: name, look: look.name, size: size.name, theme, lang, file });
+      }
+      return;
+    }
     // A pop-up is opened again for each window: it may open from another button there.
     for (const size of sizes) {
       if (size === widest || look.open) await open(size);
@@ -117,7 +134,7 @@ async function measure(browser, engine, name, look, lang, theme) {
       if (sizes.length > 1 || look.open) await open(widest);
       await page.setViewportSize({ width: widest.width, height: widest.height });
       await settle(page);
-      await tell(await measureLooks(page, { lang, engine }), widest);
+      await tell(await measureLooks(page, { lang, engine, parts: look.parts ?? spec.parts, app: spec.app }), widest);
       if (engine === "chromium") {
         await tell(await measureColours(page), widest);
         await tell(await measureRules(page, { whole }), widest);
@@ -156,6 +173,12 @@ try {
   await server.close();
   await endServed();
   if (!kept) await rm(built, { recursive: true, force: true });
+}
+if (draw) {
+  await book(out, drawn, langs, found);
+  for (const { page, what, first } of findings.all) console.log(`  ${page} · ${what} (${first})`);
+  console.log(`\n${drawn.length} pictures: ${join(out, "index.html")}`);
+  process.exit(findings.all.length > 0 ? 1 : 0);
 }
 const all = await write(out, findings, { looks, seconds: (performance.now() - started) / 1000, notes });
 for (const owner of new Set(all.map((one) => one.owner[1]))) {

@@ -1,10 +1,11 @@
 // The looks of each page of desktop/scripts/screens/madad*.html. A page is found by itself; here stands what it can show. A page that is not
 // here is measured in its first look, and the run says that its looks are missing.
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const calls = join(fileURLToPath(import.meta.url), "../../../../tools/madad-pretend-call");
+const desktop = join(fileURLToPath(import.meta.url), "../../..");
+const calls = join(desktop, "../tools/madad-pretend-call");
 
 /** The windows: how wide and high, and how much bigger the letters are. A window of 1024 at 200% has 512 to use. */
 export const SIZES = [
@@ -81,10 +82,10 @@ export const PAGES = {
       { name: "after, only said", query: "moment=after&page=said" },
       { name: "after, reading", query: "moment=after&page=reading" },
       { name: "after, nothing", query: "moment=after&page=nothing" },
-      { name: "small bar", query: "board=small", sizes: ["1024"], whole: false },
+      { name: "small bar", query: "board=small", sizes: ["1024"], whole: false, parts: true },
     ],
   },
-  madadStates: { ready: ".mdw", looks: [{ name: "every caption line", query: "board=looks", sizes: ["1440"] }] },
+  madadStates: { ready: ".mdw", parts: true, looks: [{ name: "every caption line", query: "board=looks", sizes: ["1440"] }] },
   madadWeb: {
     ready: ".mdwl, .mdc",
     looks: [
@@ -103,9 +104,34 @@ export const PAGES = {
       { name: "picture for a chat", query: "board=picture", with: saved("agreed"), sizes: ["1440"] },
     ],
   },
+  madadPeople: {
+    whole: true,
+    // It stands in the app's own window, with the app's letters.
+    app: true,
+    ready: ".el-people h1, .el-people-grid, .el-people [class*=empty]",
+    looks: [
+      { name: "list", query: "page=list" },
+      { name: "list, add a person", query: "page=list&open=add" },
+      ...["loading", "failed", "offline"].map((state) => ({ name: `list, ${state}`, query: `page=list&state=${state}`, sizes: ["1440"] })),
+      { name: "nobody yet", query: "page=first" },
+      { name: "person", query: "page=person" },
+      { name: "person, whose place is known", query: "page=person&id=ahmed", sizes: ["1440"] },
+      ...["calls", "documents", "rules"].map((tab) => ({ name: `person, ${tab}`, query: `page=person&tab=${tab}`, sizes: ["1440"] })),
+      { name: "teach Madad", query: "page=teach" },
+    ].map((look) => ({ sizes: ["1440", "1024"], ...look })),
+  },
+  madadLive: { skip: "it is the frame with a call that goes on, which madadLive.mjs follows; every look of it is measured in the frame" },
   // The box alone gets its call from its own script (madadBox.mjs). In the frame it stands with the same lines.
   madadBox: { skip: "the caption box is measured inside the frame" },
 };
+
+/** The names that only the page itself gives (scripts/screens/<name>.css): labels and stand-ins around our parts. Nobody ever sees them. */
+export async function standIns(name) {
+  const read = async (folder, files) => (await Promise.all((await readdir(join(desktop, folder), { recursive: true })).filter(files).map((file) => readFile(join(desktop, folder, file), "utf8")))).join("\n");
+  const names = (text) => new Set(text.match(/\bmd[a-z]+(?:-[\w-]+)?/g));
+  const ours = names(await read("src/madad", (file) => /\.(css|tsx?)$/.test(file) && !file.includes(".test.")));
+  return new Set([...names(await read("scripts/screens", (file) => file === `${name}.css`))].filter((one) => !ours.has(one)));
+}
 
 /** Whose folder it is, by the class a finding stands in. The first two or three letters say the folder (desktop/src/madad/). */
 export const OWNERS = [

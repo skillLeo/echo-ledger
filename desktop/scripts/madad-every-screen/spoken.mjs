@@ -25,12 +25,12 @@ export function otherLanguage(text, lang) {
 /** Runs in the page: each name and each of the window's own texts, with the language it is read in. */
 const names = () => window.madadMeasures.spoken();
 
-export async function measureSpoken(page, { lang }) {
+export async function measureSpoken(page, { lang, parts = false }) {
   return (await page.evaluate(names)).flatMap(({ text, voice, press, own, at, who }) => {
     const found = [];
     const add = (what) => found.push({ what, at, who });
     if (press && !/[\p{L}\p{N}]/u.test(text)) { add(text ? `a screen reader says only the sign "${text}" of a button` : "a screen reader has no name for a button"); return found; }
-    const other = own && otherLanguage(text, lang);
+    const other = own && !parts && otherLanguage(text, lang);
     if (other) add(`${LANGS[other]} in the ${LANGS[lang]} window: "${text}"`);
     // One word or a name is read well enough in any voice; a sentence is not.
     const letters = plain(text).split(" ").filter((one) => /\p{L}/u.test(one));

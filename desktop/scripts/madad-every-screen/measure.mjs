@@ -16,8 +16,8 @@ export async function prepare(page) {
   await settle(page);
 }
 
-/** Which font really draws each text. Only Chromium can say it. */
-async function letters(page, words) {
+/** Which font really draws each text. Only Chromium can say it. app: a page in the app's own window, where the menus' letters are the system's and Urdu is in Nastaliq. */
+async function letters(page, words, app) {
   const cdp = await page.context().newCDPSession(page);
   try {
     await cdp.send("DOM.enable");
@@ -31,10 +31,10 @@ async function letters(page, words) {
       const found = [];
       const has = (name) => fonts.some(({ familyName }) => name.test(familyName));
       const add = (what) => found.push({ what: `${what}: "${text}"`, at, who });
-      for (const { familyName, isCustomFont } of fonts) if (!isCustomFont) add(`letters from the system's font ${familyName}`);
+      for (const { familyName, isCustomFont } of fonts) if (!isCustomFont && !app) add(`letters from the system's font ${familyName}`);
       if (arabic && lang === "ur" && has(/Nastaliq/) && has(/Plex Sans Arabic|Naskh/)) add("Urdu in two faces");
       else if (arabic && lang === "ur" && voice === "said" && !has(/Nastaliq/)) add("Urdu that is said, not in Nastaliq");
-      else if (arabic && lang === "ur" && voice === "own" && has(/Nastaliq/)) add("the window's own Urdu in Nastaliq");
+      else if (arabic && lang === "ur" && voice === "own" && !app && has(/Nastaliq/)) add("the window's own Urdu in Nastaliq");
       if (arabic && lang === "ar" && has(/Nastaliq/)) add("Arabic in the Urdu face");
       return found;
     });
@@ -43,9 +43,10 @@ async function letters(page, words) {
   }
 }
 
-export const measureLooks = async (page, { lang, engine }) => {
-  const { found, words } = await page.evaluate((given) => window.madadMeasures.looks(given), { lang });
-  return engine === "chromium" ? [...found, ...(await letters(page, words)), ...(await measureSpoken(page, { lang }))] : found;
+/** parts: the page shows single parts between its own English labels, and is no screen itself. */
+export const measureLooks = async (page, { lang, engine, parts = false, app = false }) => {
+  const { found, words } = await page.evaluate((given) => window.madadMeasures.looks(given), { lang, parts });
+  return engine === "chromium" ? [...found, ...(await letters(page, words, app)), ...(await measureSpoken(page, { lang, parts }))] : found;
 };
 export const measurePlaces = (page, { whole = false }) => page.evaluate((given) => window.madadMeasures.places(given), { whole });
 export const measureColours = (page) => page.evaluate(() => window.madadMeasures.colours().found);

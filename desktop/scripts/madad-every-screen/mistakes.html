@@ -25,7 +25,7 @@
       button { font: inherit; color: inherit; background: #2a2a30; border: 1px solid #7a7a84; border-radius: 8px; padding: 6px 12px; display: inline-flex; gap: 8px; align-items: center; }
       button:focus-visible { outline: 2px solid #5fd3c4; outline-offset: 2px; }
       svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; flex: none; }
-      [dir="rtl"] .turns { transform: scaleX(-1); }
+      .turns:dir(rtl) { transform: scaleX(-1); }
       @keyframes slide { from { transform: translateX(0); } to { transform: translateX(20px); } }
       @keyframes glow { from { opacity: 0.5; } to { opacity: 1; } }
     </style>
@@ -50,7 +50,8 @@
           <h1 id="title" style="font-size: 20px">${T.title}</h1>
           <p id="price">${T.price}</p>
           <p id="quote" lang="en" dir="ltr">Is that right, 50% first?</p>
-          <div id="box" class="mdx-box mdc-quote" lang="ur" dir="rtl" data-face="ur"><span>چالیس فیصد، جی ہاں۔</span></div>
+          <div id="box" class="mdx-box mdc-quote" lang="ur" dir="rtl" data-face="ur"><span>“چالیس فیصد، جی ہاں۔”</span></div>
+          <p id="mixed" class="mdx-quiet" lang="en" dir="ltr"><bdi lang="ar">“بعد المغرب”</bdi> is 5:10 PM in Riyadh today.</p>
           <p id="quiet" class="mdx-quiet">${T.say}</p>
           <div class="mdx-row">
             <button id="play" type="button"><svg data-icon="play" viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 5v14l11.5-7z" /></svg>${T.again}</button>
@@ -106,10 +107,21 @@
         "name-is-another": () => { $("play").setAttribute("aria-label", "Something else"); },
         "no-name": () => { $("play").lastChild.remove(); },
       };
+      // What looks like a mistake and is none: these give nothing.
+      const HARMLESS = {
+        "window-turns-itself": () => { Object.assign($("root").firstElementChild, { lang, dir: rtl ? "rtl" : "ltr" }); Object.assign(document.documentElement, rtl ? { lang: "en", dir: "ltr" } : { lang: "ar", dir: "rtl" }); },
+        "cut-by-the-page-around": () => { $("root").insertAdjacentHTML("beforeend", `<div role="complementary" aria-label="${T.back}" style="position: fixed; inset: auto 0 0; height: 12px; overflow: hidden"><p class="mdx-quiet">${T.back}</p></div>`); },
+        "proof-is-a-date": () => { $("box").innerHTML = "<span>آج کی کال</span>"; $("box").dataset.face = "ar"; },
+        "closes-when-left": () => { $("more").click(); over().insertAdjacentHTML("beforeend", `<button type="button">${T.again}</button>`); over().lastElementChild.focus(); addEventListener("focusin", (e) => { if (over() && !over().contains(e.target)) { over().remove(); $("more").setAttribute("aria-expanded", "false"); } }); },
+        "card-shows-it": () => { const row = $("play").parentElement; $("play").style.outline = "none"; row.style.border = "1px solid transparent"; $("play").addEventListener("focus", () => { row.style.borderColor = "#3fb8af"; }); $("play").addEventListener("blur", () => { row.style.borderColor = "transparent"; }); },
+        "busy": () => { $("back").setAttribute("aria-busy", "true"); $("back").style.opacity = ".35"; },
+        "said-or-own": () => { $("line").className = "mdx-line"; $("line").dataset.face = "ar"; },
+      };
       // A change of strength is no movement, so it is on the clean page.
       $("quote").style.animation = "glow 1s infinite alternate";
-      MISTAKES[mistake]?.();
+      (MISTAKES[mistake] ?? HARMLESS[mistake])?.();
       window.mistakes = Object.keys(MISTAKES);
+      window.harmless = Object.keys(HARMLESS);
     </script>
   </body>
 </html>

@@ -1,7 +1,7 @@
 // The list: every mistake once, with the looks it was seen in, sorted by whose folder it is.
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { OWNERS, PAGE_OWNERS } from "./looks.mjs";
+import { OWNERS, PAGE_OWNERS, PAGES } from "./looks.mjs";
 
 const NOBODY = ["", "nobody yet"];
 export function ownerOf(page, who) {
@@ -45,4 +45,22 @@ export async function write(out, findings, { looks, seconds, notes }) {
   await writeFile(join(out, "list.md"), lines.join("\n"));
   await writeFile(join(out, "list.json"), JSON.stringify(sorted.map((one) => ({ ...one, looks: Object.fromEntries(one.looks) })), null, 2));
   return sorted;
+}
+
+const NAMES = { en: "English", ar: "العربية", ur: "اردو" };
+const safe = (text) => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;");
+
+/** One page with every picture: a line for each look and window, the languages side by side. A press opens a picture in its full size. */
+export async function book(out, drawn, langs, pages) {
+  const place = ({ page, look, size, theme, lang }) => [pages.indexOf(page), PAGES[page]?.looks.findIndex((one) => one.name === look) ?? 0, theme === "dark" ? 0 : 1, -Number(size), langs.indexOf(lang)];
+  const sorted = drawn.map((one) => ({ ...one, place: place(one) })).sort((a, b) => a.place.map((n, i) => n - b.place[i]).find(Boolean) ?? 0);
+  const lines = Map.groupBy(sorted, ({ page, look, size, theme }) => `${page.replace("madad", "")}: ${look} · ${size} wide · ${theme}`);
+  const rows = [...lines].map(([name, all]) => `<h2>${safe(name)}</h2>\n<div>${all.map(({ lang, file }) => `<figure><figcaption lang="${lang}">${NAMES[lang] ?? lang}</figcaption><a href="${file}"><img loading="lazy" alt="${safe(name)}, ${lang}" src="${file}"></a></figure>`).join("")}</div>`);
+  await writeFile(join(out, "index.html"), `<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>Every Madad screen in ${langs.length} languages</title>
+<style>body{font:15px/1.5 system-ui;margin:24px;background:#1b1b1f;color:#ececf1}h2{font-size:15px;margin:32px 0 8px}div{display:grid;grid-template-columns:repeat(${langs.length},minmax(0,1fr));gap:16px}figure{margin:0}figcaption{font-size:13px;opacity:.75}img{max-width:100%;max-height:90vh;border:1px solid #44444c;border-radius:6px}</style>
+<h1>Every Madad screen</h1><p>${drawn.length} pictures of ${lines.size} looks. Press a picture for its full size.</p>
+${rows.join("\n")}
+</html>
+`);
 }

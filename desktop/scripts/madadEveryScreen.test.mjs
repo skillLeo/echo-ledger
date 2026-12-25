@@ -3,13 +3,15 @@
 //   EL_HEAVY_SHORT=1 sh ~/EchoLedgerTeam/team-kit/heavy.sh node --test scripts/madadEveryScreen.test.mjs
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { readFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { dirname, extname, join, normalize } from "node:path";
 import { after, before, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { chromium, webkit } from "playwright";
 import { measureColours, measureKeys, measureLooks, measurePlaces, measureRules, prepare, settle } from "./madad-every-screen/measure.mjs";
-import { Findings, ownerOf } from "./madad-every-screen/report.mjs";
+import { standIns } from "./madad-every-screen/looks.mjs";
+import { book, Findings, ownerOf } from "./madad-every-screen/report.mjs";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".ttf": "font/ttf", ".woff2": "font/woff2" };
@@ -43,7 +45,8 @@ async function everything(lang, mistake = "", { engine = "chromium", zoom = 1, k
     const only = (all) => all.map(({ what }) => what);
     const found = [...only((await measurePlaces(page, { whole: true })).found), ...only(await measureLooks(page, { lang, engine }))];
     if (engine === "chromium") found.push(...only(await measureColours(page)), ...only(await measureRules(page, { whole: true })));
-    if (keys) found.push(...only(await measureKeys(page)));
+    // Something in the middle was pressed before, as in a look that opens a fold: the walk still reaches what stands above it.
+    if (keys) { if (mistake !== "closes-when-left") await page.locator("#line").click(); found.push(...only(await measureKeys(page))); }
     return found;
   } finally {
     await page.close();
@@ -56,13 +59,25 @@ describe("a page without a mistake", { concurrency: 3 }, () => {
     assert.deepEqual(await everything(lang, "", { zoom: 1.5 }), []);
     assert.deepEqual(await everything(lang, "", { engine: "webkit" }), []);
   });
+
+  const HARMLESS = ["window-turns-itself", "cut-by-the-page-around", "proof-is-a-date", "closes-when-left", "card-shows-it", "busy", "said-or-own"];
+  for (const harmless of HARMLESS) it(`gives nothing for "${harmless}", which only looks like a mistake`, async () => {
+    for (const lang of ["en", "ur"]) assert.deepEqual(await everything(lang, harmless, { keys: ["closes-when-left", "card-shows-it"].includes(harmless) }), []);
+  });
+
+  it("has every harmless one of the page in this list", async () => {
+    const page = await browsers.chromium.newPage();
+    await page.goto(base);
+    assert.deepEqual(await page.evaluate(() => window.harmless), HARMLESS);
+    await page.close();
+  });
 });
 
 /** The mistake, the language in which it is one, and how it must be named. */
 const MISTAKES = [
   ["play-turned", "ar", /the sign "play" in "اسمعه مرة أخرى" is turned round/],
   ["arrow-not-turned", "ur", /the arrow "side" in "واپس" does not turn/],
-  ["dots-cut", "en", /چالیس فیصد، جی ہاں۔" is cut at the (top|bottom)/],
+  ["dots-cut", "en", /“چالیس فیصد، جی ہاں۔”" is cut at the (top|bottom)/],
   ["contrast-text", "en", /the text "So it is five thousand.*has 3\.\d\d to 1, it needs 4\.5/],
   ["contrast-sign", "en", /the sign "play" has 2\.\d\d to 1, it needs 3/],
   ["price-two-lines", "en", /"5,000 SAR" is in two pieces/],
@@ -70,7 +85,7 @@ const MISTAKES = [
   ["number-split", "en", /"5,000/],
   ["sentence-turned", "ar", /the "\?" at the end stands at the wrong side/],
   ["page-not-turned", "ur", /the page reads ltr, not rtl/],
-  ["urdu-in-arabic-face", "en", /Urdu that is said, not in Nastaliq: "چالیس/],
+  ["urdu-in-arabic-face", "en", /Urdu that is said, not in Nastaliq: "“چالیس/],
   ["line-in-menu-face", "ur", /Urdu that is said, not in Nastaliq: "ٹھیک/],
   ["menu-in-line-face", "ur", /the window's own Urdu in Nastaliq: "اب تک/],
   ["urdu-in-two-faces", "en", /Urdu in two faces: "ٹھیک/],
@@ -114,6 +129,19 @@ describe("one mistake at a time", { concurrency: 4 }, () => {
 });
 
 describe("the list", () => {
+  it("leaves out what only the page around our parts says", async () => {
+    const names = await standIns("madadWeb");
+    assert.deepEqual([names.has("mdt-button"), names.has("mdc-small"), names.has("mdf-top")], [true, false, false]);
+  });
+  it("puts the pictures of one look side by side, in the order of the languages", async () => {
+    const out = await mkdtemp(join(tmpdir(), "madad-book-"));
+    const one = (look, size, lang) => ({ page: "madadFrame", look, size, theme: "dark", lang, file: `${look}_${size}_${lang}.png`.replace(/ /g, "-") });
+    await book(out, [one("read back", "1440", "ur"), one("call", "418", "ar"), one("call", "1440", "ar"), one("call", "1440", "en")], ["en", "ar", "ur"], ["madadFrame"]);
+    const page = await readFile(join(out, "index.html"), "utf8");
+    await rm(out, { recursive: true });
+    assert.deepEqual([...page.matchAll(/src="([^"]+)"/g)].map(([, file]) => file), ["call_1440_en.png", "call_1440_ar.png", "call_418_ar.png", "read-back_1440_ur.png"]);
+    assert.equal(page.match(/<h2>/g).length, 3);
+  });
   it("says a mistake once, with every look it was seen in, and gives it to whose folder it is", () => {
     const list = new Findings();
     assert.ok(list.add("madadFrame", "call", { what: "cut by 12", who: "mdf-top", at: [0, 0, 1, 1] }, "en 1440 dark"));
