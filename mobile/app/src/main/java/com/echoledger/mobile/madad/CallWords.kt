@@ -112,6 +112,10 @@ class ValueText(file: String) {
     /** The day and the time in the text of a date ("1 Dec, 3:12 PM"), as under a proof. */
     fun stampOf(at: String, lang: String): String? = orNull { OffsetDateTime.parse(at) }?.let { stamp(it, lang) }
 
+    /** The day alone in the text of a date ("1 Dec"). */
+    fun dayOf(at: String, lang: String): String? =
+        orNull { OffsetDateTime.parse(at) }?.let { stamped(it.toLocalDate(), "stamp", "day", lang) }
+
     /** "17:20", as a clock beside a prayer's name comes. */
     fun clock(time: String, lang: String): String? {
         val (hour, minute) = CLOCK.matchEntire(time)?.destructured ?: return null

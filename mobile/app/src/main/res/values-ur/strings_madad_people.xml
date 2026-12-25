@@ -1,0 +1,137 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- People and projects on the phone (behind md_people, madad/people/). values/ is English, values-ur/ Urdu, and the Arabic lines
+     stand in madad/people/PeopleArabic.kt: keep the keys the same. needs_native_check: every line waits for a native speaker. -->
+<resources>
+    <!-- The list -->
+    <string name="md_pe_about">جن سے آپ بات کرتے ہیں، سب ایک جگہ۔ Madad یاد رکھتا ہے کہ کیا بات ہوئی اور اگلی کال میں یاد دلاتا ہے۔</string>
+    <string name="md_pe_search">نام، قیمت یا کوئی لفظ تلاش کریں</string>
+    <string name="md_pe_all">سب %1$s</string>
+    <string name="md_pe_add">شخص یا پروجیکٹ شامل کریں</string>
+    <string name="md_pe_none_found">کچھ نہیں ملا</string>
+    <string name="md_pe_none_found_about">کوئی اور نام، قیمت یا لفظ آزمائیں۔</string>
+    <string name="md_pe_nobody">ابھی یہاں کوئی نہیں</string>
+    <string name="md_pe_nobody_about">کوئی شخص یا پروجیکٹ شامل کریں اور کالز اور فائلیں اس میں رکھیں۔ Madad اگلی کال سے پہلے انہیں پڑھ لیتا ہے۔</string>
+    <string name="md_pe_rest">پروجیکٹس، فولڈرز اور آرکائیو</string>
+    <string name="md_pe_label_client">کلائنٹ</string>
+    <string name="md_pe_label_supplier">سپلائر</string>
+    <string name="md_pe_label_developer">ڈویلپر</string>
+    <string name="md_pe_label_team">ٹیم</string>
+    <string name="md_pe_label_project">پروجیکٹ</string>
+    <string name="md_pe_label_interview">انٹرویو</string>
+    <string name="md_pe_labels_client">کلائنٹس %1$s</string>
+    <string name="md_pe_labels_supplier">سپلائرز %1$s</string>
+    <string name="md_pe_labels_developer">ڈویلپرز %1$s</string>
+    <string name="md_pe_labels_team">ٹیمیں %1$s</string>
+    <string name="md_pe_labels_project">پروجیکٹس %1$s</string>
+    <string name="md_pe_labels_interview">انٹرویوز %1$s</string>
+    <string name="md_pe_inside">%1$s میں</string>
+    <string name="md_pe_next">اگلی کال %1$s</string>
+    <string name="md_pe_last">آخری کال %1$s</string>
+    <string name="md_pe_no_call">ابھی کوئی کال نہیں</string>
+    <string name="md_pe_today">آج</string>
+    <string name="md_pe_yesterday">گزشتہ کل</string>
+    <string name="md_pe_today_at">آج، %1$s</string>
+    <string name="md_pe_tomorrow_at">کل، %1$s</string>
+    <string name="md_pe_last_agreed">آخری اتفاق</string>
+    <string name="md_pe_to_settle">طے ہونا باقی</string>
+    <string name="md_pe_waits">آپ کی ہاں کا انتظار</string>
+    <string name="md_pe_nothing_open">کچھ باقی نہیں</string>
+
+    <!-- No answer -->
+    <string name="md_pe_failed">یہ صفحہ نہیں کھل سکا</string>
+    <string name="md_pe_failed_about">کچھ ضائع نہیں ہوا۔ تھوڑی دیر میں دوبارہ کوشش کریں۔</string>
+    <string name="md_pe_offline">انٹرنیٹ نہیں چل رہا</string>
+    <string name="md_pe_offline_about">جو کہا گیا اور جو طے ہوا وہ اس فون پر محفوظ نہیں رہتا۔ انٹرنیٹ آتے ہی کھل جائے گا۔</string>
+    <string name="md_pe_gone">یہ اب یہاں نہیں ہے</string>
+    <string name="md_pe_gone_about">اسے حذف یا آرکائیو کر دیا گیا ہے۔</string>
+    <string name="md_pe_names_only">انٹرنیٹ نہیں چل رہا۔ یہاں صرف نام ہیں۔</string>
+    <string name="md_pe_names_only_failed">صرف نام دکھائے جا سکے۔</string>
+    <string name="md_pe_stale">شاید یہ تازہ ترین نہیں ہے۔</string>
+    <string name="md_pe_again">دوبارہ کوشش کریں</string>
+
+    <!-- One person -->
+    <string name="md_pe_more">کالز، فائلیں اور مزید</string>
+    <string name="md_pe_read">اب تک %2$s میں سے %1$s پڑھے گئے۔ مزید آ سکتا ہے۔</string>
+    <string name="md_pe_counts">اب کیا طے ہے</string>
+    <string name="md_pe_promises">وعدے</string>
+    <string name="md_pe_asked">پیشکش ہوئی، جواب باقی</string>
+    <string name="md_pe_also">مزید معلوم باتیں</string>
+    <string name="md_pe_knows_nothing">Madad ابھی یہاں کچھ نہیں جانتا</string>
+    <string name="md_pe_knows_nothing_about">یہاں کوئی کال یا فائل رکھیں۔ Madad اس میں سے قیمتیں، تاریخیں اور وعدے نکال لے گا۔</string>
+    <string name="md_pe_agreed">دونوں راضی</string>
+    <string name="md_pe_changed">بدل گیا</string>
+    <string name="md_pe_unsure">%1$s کو طے ہوا تھا</string>
+    <string name="md_pe_unsure_about">ایک نئی کال ابھی پڑھی نہیں گئی، یا کسی اور قیمت کی ہاں انتظار میں ہے۔</string>
+    <string name="md_pe_cancelled">ختم کر دیا گیا</string>
+    <string name="md_pe_document">دستاویز سے</string>
+    <string name="md_pe_said_them">%1$s نے کہا</string>
+    <string name="md_pe_said_me">آپ نے کہا</string>
+    <string name="md_pe_noted">آپ نے لکھا</string>
+    <string name="md_pe_still_open">ابھی باقی</string>
+    <string name="md_pe_before">پہلے: %1$s، %2$s کو</string>
+    <string name="md_pe_yes_them">%1$s نے ہاں کہا۔ کیا یہ ٹھیک ہے؟</string>
+    <string name="md_pe_yes_me">آپ نے ہاں کہا۔ کیا یہ ٹھیک ہے؟</string>
+    <string name="md_pe_promised_them">%1$s نے وعدہ کیا</string>
+    <string name="md_pe_promised_me">آپ نے وعدہ کیا</string>
+    <string name="md_pe_offered_them">%1$s نے پیشکش کی</string>
+    <string name="md_pe_offered_me">آپ نے پیشکش کی</string>
+    <string name="md_pe_by_day">%1$s تک</string>
+    <string name="md_pe_late">دیر ہو گئی</string>
+    <string name="md_pe_kept">پورا ہوا</string>
+    <string name="md_pe_broken">پورا نہیں ہوا</string>
+    <string name="md_pe_tax_plus">%1$s، ٹیکس الگ</string>
+    <string name="md_pe_tax_included">%1$s، ٹیکس شامل</string>
+    <string name="md_pe_them">دوسری طرف</string>
+    <string name="md_pe_you">آپ</string>
+
+    <!-- One fact and its proof -->
+    <string name="md_pe_proof">ثبوت دکھائیں</string>
+    <string name="md_pe_hear">سنیں</string>
+    <string name="md_pe_hear_of">سنیں: %1$s</string>
+    <string name="md_pe_not_here">یہ کال ابھی اس فون کی لائبریری میں نہیں ہے۔</string>
+    <string name="md_pe_no_sound">اس کال کی آواز اب موجود نہیں۔ الفاظ باقی ہیں۔</string>
+    <string name="md_pe_right">ٹھیک</string>
+    <string name="md_pe_fix">درست کریں</string>
+    <string name="md_pe_not_important">ضروری نہیں</string>
+    <string name="md_pe_sure">Madad اسے مزید استعمال نہیں کرے گا اور نہ یاد دلائے گا۔</string>
+    <string name="md_pe_fix_value">ٹھیک کیا ہے؟</string>
+    <string name="md_pe_save">محفوظ کریں</string>
+    <string name="md_pe_cancel">منسوخ کریں</string>
+    <string name="md_pe_saved">محفوظ ہو گیا</string>
+    <string name="md_pe_not_saved">یہ محفوظ نہیں ہوا۔ دوبارہ کوشش کریں۔</string>
+    <string name="md_pe_read_only">اس ورک اسپیس میں آپ صرف پڑھ سکتے ہیں۔</string>
+    <string name="md_pe_meanwhile">یہ اس دوران بدل گیا۔ یہ تازہ ترین ہے۔</string>
+    <string name="md_pe_needs_value">ایک واضح قیمت لکھیں، جیسے 4,500۔</string>
+    <string name="md_pe_needs_included">لکھیں کہ یہ شامل ہے یا شامل نہیں۔</string>
+    <string name="md_pe_needs_day">ایک واضح دن لکھیں، جیسے 15 جنوری۔</string>
+
+    <!-- Numbers -->
+    <plurals name="md_pe_calls">
+        <item quantity="one">%1$s کال</item>
+        <item quantity="other">%1$s کالز</item>
+    </plurals>
+    <plurals name="md_pe_notes">
+        <item quantity="one">%1$s وائس نوٹ</item>
+        <item quantity="other">%1$s وائس نوٹس</item>
+    </plurals>
+    <plurals name="md_pe_documents">
+        <item quantity="one">%1$s دستاویز</item>
+        <item quantity="other">%1$s دستاویزات</item>
+    </plurals>
+    <plurals name="md_pe_n_agreed">
+        <item quantity="one">%1$s طے</item>
+        <item quantity="other">%1$s طے</item>
+    </plurals>
+    <plurals name="md_pe_n_open">
+        <item quantity="one">%1$s ابھی باقی</item>
+        <item quantity="other">%1$s ابھی باقی</item>
+    </plurals>
+    <plurals name="md_pe_loose">
+        <item quantity="one">%1$s کال ابھی کسی فائل میں نہیں</item>
+        <item quantity="other">%1$s کالز ابھی کسی فائل میں نہیں</item>
+    </plurals>
+    <plurals name="md_pe_times">
+        <item quantity="one">%1$s بار وعدہ</item>
+        <item quantity="other">%1$s بار وعدہ</item>
+    </plurals>
+</resources>
