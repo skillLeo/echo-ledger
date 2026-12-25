@@ -1664,7 +1664,7 @@ final class ProjectFacts
     {
         $values = $this->rows(ClientFact::class)->where(['client_file_id' => $fileId, 'made_by' => 'import'])->whereNotNull('value');
 
-        return ['dropped' => $this->rows(ClientFactSource::class)->where('client_file_id', $fileId)->first()?->dropped ?? [], 'values' => $values->clone()->count(), 'sure' => $values->clone()->where('proof_state', 'ok')->count()];
+        return ['dropped' => $this->rows(ClientFactSource::class)->where('client_file_id', $fileId)->first()->dropped ?? [], 'values' => $values->clone()->count(), 'sure' => $values->clone()->where('proof_state', 'ok')->count()];
     }
 
     /**
