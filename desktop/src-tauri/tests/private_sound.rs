@@ -910,7 +910,7 @@ mod measure {
         // (b) The first proof of a call, after a second of whatever this computer plays by itself.
         let from = recording.wait(Duration::from_secs(1));
         let before = from..recording.wait(Duration::from_secs(1));
-        let (first, first_at) = proof(&mut recording, Duration::from_secs(3), headphones);
+        let (first, first_at) = proof(&mut recording, Duration::from_secs(3), headphones.clone());
         // (c) Another app's tone must be found, or the silence above says nothing.
         let theirs = another_app_plays(&mut recording);
 
@@ -933,7 +933,7 @@ mod measure {
                 // The recording opens again on the new device.
                 recording.wait(Duration::from_secs(5));
                 say(&format!("the output changed; our own sound is left out: {}", left_out()));
-                again = Some(proof(&mut recording, Duration::from_secs(3), headphones));
+                again = Some(proof(&mut recording, Duration::from_secs(3), headphones.clone()));
             } else {
                 say("after a change of the headset: NOT MEASURED, nothing changed in 20 s");
             }

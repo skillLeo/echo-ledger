@@ -537,7 +537,7 @@ fn front_app() -> Option<u32> {
         let mut process = 0u32;
         // SAFETY: both take any handle (none in front: 0) and only read.
         unsafe { GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut process)) };
-        return (process != 0).then_some(process);
+        (process != 0).then_some(process)
     }
     #[cfg(not(any(target_os = "macos", windows)))]
     None
