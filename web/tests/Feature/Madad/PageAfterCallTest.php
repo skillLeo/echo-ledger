@@ -109,11 +109,15 @@ it('stays shut while its switch is off, also when the agreements of a call are o
     expect(pagePresses($w))->toBe(['sent']);
 });
 
-it('is off for everybody until the list of switches names it', function () {
-    app()->offsetUnset(PageSwitch::class);
+it('stands in the list of switches and follows it: off, then on, then off again', function () {
     $w = pageWorld();
+    $isOn = fn (): bool => app(PageSwitch::class)->isOn($w['user'], (int) $w['client']->workspace_id);
 
-    expect(app(PageSwitch::class)->isOn($w['user'], (int) $w['client']->workspace_id))->toBeFalse();
+    expect(InterfaceFlags::all())->toContain(PageSwitch::FLAG)->and(InterfaceFlags::defaultAvailability(PageSwitch::FLAG))->toBe('off');
+    foreach ([false, true, false] as $on) {
+        madadFlag(PageSwitch::FLAG, $on);
+        expect($isOn())->toBe($on);
+    }
 });
 
 // ---- Reading -----------------------------------------------------------------------------------------------------------
