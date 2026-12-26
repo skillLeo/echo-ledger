@@ -408,7 +408,7 @@ final class AgreementPageController extends Controller
                 default => null,
             },
             'isAgreed' => $isAgreed,
-            'isForTwo' => count($now->others) === 1,
+            'isForTwo' => self::isForTwo($now, $person),
             'reasons' => Page::REASONS,
             // What they typed comes back only when it was not saved.
             'wrote' => $note === null ? [] : array_map(static fn (mixed $typed): string => is_string($typed) ? mb_substr(mb_scrub(substr($typed, 0, 4 * self::LETTERS_BACK)), 0, self::LETTERS_BACK) : '', $request->only(['name', 'reason', 'words'])),
@@ -442,7 +442,7 @@ final class AgreementPageController extends Controller
     {
         $zone = app(SettingsRepository::class)->timezoneFor(User::query()->find($link->user_id));
         if ($page->state()->isAgreed()) {
-            $key = (count($page->others) === 1 ? 'agreed_both' : 'agreed_all').($page->version() === 1 ? '' : '_version');
+            $key = (self::isForTwo($page, (string) $link->person) ? 'agreed_both' : 'agreed_all').($page->version() === 1 ? '' : '_version');
 
             return [str_replace(':version', (string) $page->version(), $words[$key]), $look->at(self::agreedAt($page), $zone)];
         }
@@ -457,6 +457,12 @@ final class AgreementPageController extends Controller
             'no' => str_replace(':reason', $words['reason_'.(int) $reason], $words['said_no']),
             default => str_replace(':name', "\u{2068}".$look->from()."\u{2069}", $words['said_changes']),
         }, $look->at($answer['at'], $zone)];
+    }
+
+    /** Whether the yes of [$person] and of the page's owner are all it needs. Somebody who only reads never said yes. */
+    private static function isForTwo(Page $page, string $person): bool
+    {
+        return $page->others === [$person];
     }
 
     /** When everybody had said yes: nothing comes after it. */

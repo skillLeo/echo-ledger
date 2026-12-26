@@ -413,13 +413,59 @@ it('gives their days as a calendar file that every calendar reads, and nothing b
         // The last day of a year ends on the first of the next, whatever the time zone of the phone.
         ->toContain('SUMMARY:Go live', 'DTSTART;VALUE=DATE:20271231', 'DTEND;VALUE=DATE:20280101')
         // The call was between two countries, and a line does not say in which one four o'clock is: the words keep it.
-        ->toContain('SUMMARY:Visit\, 4:00 PM', 'DTSTART;VALUE=DATE:20270109')
+        ->toContain('SUMMARY:Visit\, 4:00 PM (Riyadh or London time?)', 'DTSTART;VALUE=DATE:20270109')
         ->and($text)->not->toContain('KHALIDSTASK')->not->toContain('NODAY')->not->toContain($token)->not->toContain($w['page'])->not->toContain('VALARM');
     // The same file each time, so nothing stands in a calendar twice.
     $this->travel(2)->hours();
     expect((string) pageGet($token, '/copy?as=calendar')->getContent())->toBe($text);
     foreach (explode("\r\n", (string) pageGet($token, '/copy?as=calendar&lang=ar')->assertOk()->getContent()) as $line) {
         expect(strlen($line))->toBeLessThanOrEqual(75)->and(mb_check_encoding($line, 'UTF-8'))->toBeTrue();
+    }
+});
+
+it('never puts an amount to a step when the page has two that it could be', function (array $second) {
+    $w = pageOf([
+        ['id' => 'one', 'group' => 'price_dates', 'topic' => 'pay', 'who' => 'james', 'label' => ['en' => 'First part', 'ar' => 'الجزء الأول'], 'value' => ['money' => 100000, 'unit' => 'SAR']],
+        ['id' => 'two', 'group' => 'price_dates', 'topic' => 'pay', 'label' => ['en' => 'Second part', 'ar' => 'الجزء الثاني'], 'value' => ['money' => 400000, 'unit' => 'SAR'], ...$second],
+        ['id' => 'pays', 'group' => 'tasks', 'topic' => 'pay', 'who' => 'james', 'text' => ['en' => 'Pays the second part', 'ar' => 'يدفع الجزء الثاني'], 'value' => ['date' => '2027-02-01']],
+    ]);
+    $token = pageLink($w);
+    $done = pageRead(pagePress($token, PAGE_SAYS_YES)->assertOk());
+    expect($done)->toContain('Pays the second part Monday 1 February 2027')->toContain('First part, 1,000 SAR')->not->toContain('Pays the second part, ');
+    expect((string) pageGet($token, '/copy?as=calendar')->getContent())->toContain("SUMMARY:Pays the second part\r\n");
+})->with(['both theirs' => [['who' => 'james']], 'one of nobody' => [[]], 'one of the other side' => [['who' => 'khalid']]]);
+
+it('says that a time can be of two places when the page does not know it', function () {
+    $points = [
+        ['id' => 'video', 'group' => 'price_dates', 'label' => ['en' => 'Video call', 'ar' => 'مكالمة فيديو', 'ur' => 'ویڈیو کال'], 'value' => ['date' => '2027-01-09', 'time' => '16:00']],
+        ['id' => 'ring', 'group' => 'tasks', 'who' => 'james', 'text' => ['en' => 'Rings the office', 'ar' => 'يتصل بالمكتب', 'ur' => 'دفتر فون کریں گے'], 'value' => ['time' => '09:30']],
+    ];
+    $token = pageLink($w = pageOf($points));
+    $page = pageGet($token);
+    foreach ([$page, pageGet($token, pageStep($page, 'yes'))] as $answer) {
+        expect(pageRead($answer))->toContain('4:00 PM (Riyadh or London time?)');
+    }
+    expect(pageRead($page))->toContain('9:30 AM (Riyadh or London time?)')->toContain('8:00 AM in London')
+        ->and(pageRead(pageGet($token, '?lang=ar')))->toContain('(بتوقيت الرياض أم لندن؟)')
+        ->and(pageRead(pageGet($token, '/copy')))->toContain('16:00 (Riyadh or London time?)')->toContain('16:00 (بتوقيت الرياض أم لندن؟)');
+    expect(pageRead(pagePress($token, PAGE_SAYS_YES)->assertOk()))->toContain('9:30 AM (Riyadh or London time?)');
+
+    // The same clock in both places, or one place only: nothing to ask, and a real time in the calendar.
+    foreach ([['other_zone' => 'Asia/Kuwait'], []] as $other) {
+        $token = pageLink(pageOf($points, ['call' => ['day' => '2027-01-05', 'time' => '11:00', 'zone' => 'Asia/Riyadh', ...$other]]));
+        $page = pageGet($token);
+        expect(pageRead($page))->toContain('4:00 PM')->not->toContain('time?')->and(pageRead(pageGet($token, '/copy')))->not->toContain('time?');
+        pagePress($token, PAGE_SAYS_YES)->assertOk();
+        expect((string) pageGet($token, '/copy?as=calendar')->getContent())->toContain("DTSTART:20270109T130000Z\r\n");
+    }
+});
+
+it('tells somebody who only reads that the others said yes, never that they did', function () {
+    $w = pageWorld('two', ['james']);
+    [$james, $helen] = [pageLink($w), pageLink($w, 'helen')];
+    pagePress($james, PAGE_SAYS_YES)->assertOk()->assertSee('Both of you said yes.');
+    foreach (['?step=done', '', '/copy'] as $rest) {
+        pageGet($helen, $rest)->assertOk()->assertSee('Everybody said yes')->assertDontSee('Both of you')->assertDontSee('Both said yes');
     }
 });
 

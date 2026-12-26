@@ -1588,8 +1588,9 @@ back: sent twice it takes nothing more away, and when they answered again since,
   came meanwhile, the page to read comes back with "This has changed since you opened it", never a sheet, also when the press
   failed for another reason too. `?step=yes` without `seen` is the page to read.
 - **An old yes that comes again** after a new version gets `409` and the new page, not a "thank you".
-- **The calendar file** has their own days and the days that are for everybody. A time is a real time only when the call was in one
-  zone; else it is a whole day with the time in its words. No link and no alarm is in it.
+- **The calendar file** has their own days and the days that are for everybody. A time is a real time only when both
+  sides have the same clock then; else it is a whole day with the time in its words. A line has no zone of its own, so with two
+  clocks every time on the page, in the copy and in the calendar asks: "4:00 PM (Riyadh or London time?)". No link and no alarm is in it.
 - **The lock.** A link opens by itself for 24 hours after it was sent. Then it asks for the last four digits of the person's
   phone. Five wrong ones pause it for an hour, fifteen close it for good: the owner makes a new link. Something that is not
   four digits is no try. A phone that answered, opened the page or typed the digits stays open for 30 days (cookie, only for

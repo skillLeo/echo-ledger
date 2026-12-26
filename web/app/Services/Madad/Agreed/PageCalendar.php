@@ -26,8 +26,8 @@ final class PageCalendar
         $about = implode("\n", array_filter([$look->title(), $look->from()]));
         $lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//'.self::text(Brand::name()).'//Page//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH'];
         foreach ($look->days() as $day) {
-            $zone = $day['time'] === null ? null : $look->zoneOfLines();
-            $says = $zone === null && $day['time'] !== null ? $day['says'].', '.$look->clock($day['time']) : $day['says'];
+            $zone = $day['time'] === null ? null : $look->zoneOf((string) $day['date'], $day['time']);
+            $says = $zone === null && $day['time'] !== null ? $day['says'].', '.$look->time((string) $day['date'], $day['time']) : $day['says'];
             $lines = [...$lines, 'BEGIN:VEVENT', 'UID:'.substr(hash('sha256', $page.'|'.$day['id']), 0, 32).'@'.(parse_url((string) config('app.url'), PHP_URL_HOST) ?: 'localhost'),
                 'DTSTAMP:'.gmdate('Ymd\THis\Z', $at), 'SEQUENCE:'.($version - 1), ...self::when((string) $day['date'], $day['time'], $zone),
                 'SUMMARY:'.self::text($says), ...($about === '' ? [] : ['DESCRIPTION:'.self::text($about)]), 'TRANSP:TRANSPARENT', 'END:VEVENT'];

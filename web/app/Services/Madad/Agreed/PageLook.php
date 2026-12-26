@@ -163,7 +163,8 @@ final class PageLook
     }
 
     /**
-     * What this person does next, the nearest day first. A payment that stands on the page as an amount and as a task is one step.
+     * What this person does next, the nearest day first. A payment that stands on the page as an amount and as a task is one step, when
+     * it is the only amount of its topic: with two of them nobody but the reader knows which one the task means.
      * Nothing before everybody said yes.
      *
      * @return list<Step>
@@ -177,7 +178,7 @@ final class PageLook
         $mine = array_filter($this->body['points'], fn (array $line): bool => in_array($line['group'], ['price_dates', 'tasks'], true) && (($line['who'] ?? null) === $this->reader || in_array($line['id'], $asked, true)));
         $steps = [];
         foreach ($mine as $n => $line) {
-            if ($line['group'] === 'price_dates' && ($task = self::sameStep($line, $mine)) !== null) {
+            if ($line['group'] === 'price_dates' && $this->isOnlyOne($line) && ($task = self::sameStep($line, $mine)) !== null) {
                 $mine[$task]['value'] = [...$line['value'] ?? [], ...$mine[$task]['value'] ?? []];
                 unset($mine[$n]);
             }
@@ -207,17 +208,39 @@ final class PageLook
         return array_values(array_filter($days, static fn (array $step): bool => $step['date'] !== null));
     }
 
-    /** The zone the times on the lines are in; null when the page has two, because a line does not say which one it means. */
-    public function zoneOfLines(): ?DateTimeZone
+    /** The zone of [$time] on a line; null when the clocks of the two sides differ then, because a line does not say which one it means. */
+    public function zoneOf(string $day, string $time): ?DateTimeZone
     {
         $call = $this->body['call'] ?? [];
         $zone = self::zone($call['zone'] ?? null);
+        if ($zone === null || ! isset($call['other_zone'])) {
+            return $zone;
+        }
+        $at = new DateTimeImmutable(($day === '' ? (string) ($call['day'] ?? '') : $day).' '.$time, $zone);
 
-        return in_array($call['other_zone'] ?? null, [null, $zone?->getName()], true) ? $zone : null;
+        return self::zone($call['other_zone'])?->getOffset($at) === $zone->getOffset($at) ? $zone : null;
+    }
+
+    /** "4:00 PM", and "4:00 PM (Riyadh or London time?)" when the page does not know which one it is. */
+    public function time(string $day, string $time): string
+    {
+        return $this->clock($time).$this->whose($day, $time);
+    }
+
+    private function whose(string $day, string $time): string
+    {
+        $call = $this->body['call'] ?? [];
+        [$zone, $other] = [self::zone($call['zone'] ?? null), self::zone($call['other_zone'] ?? null)];
+        if ($zone === null || $other === null || $this->zoneOf($day, $time) !== null) {
+            return '';
+        }
+        $at = new DateTimeImmutable(($day === '' ? (string) ($call['day'] ?? '') : $day).' '.$time, $zone);
+
+        return ' '.str_replace([':city', ':other'], [$this->city($zone, $at), $this->city($other, $at)], $this->words['whose_time']);
     }
 
     /** "4:00 PM" */
-    public function clock(string $time): string
+    private function clock(string $time): string
     {
         [$hour, $minute] = array_map(intval(...), explode(':', $time));
 
@@ -234,7 +257,12 @@ final class PageLook
     {
         $shown = PageCard::of($page->state()->isAgreed() ? $page->agreedBody() : $page->body(), $page->owner);
 
-        return array_combine($languages, array_map(static fn (string $lang): array => [...$shown[$lang], 'when' => (new self($page, $reader, $lang))->call()], $languages));
+        return array_combine($languages, array_map(static function (string $lang) use ($page, $reader, $shown): array {
+            $look = new self($page, $reader, $lang);
+            $whose = array_map(static fn (array $line): string => isset($line['value']['time']) ? $look->whose((string) ($line['value']['date'] ?? ''), (string) $line['value']['time']) : '', $look->body['points']);
+
+            return [...$shown[$lang], 'when' => $look->call(), 'points' => array_map(static fn (array $point, string $asks): array => [$point[0], $point[1].$asks], $shown[$lang]['points'], $whose)];
+        }, $languages));
     }
 
     // ---- Inside -------------------------------------------------------------------------------------------------------
@@ -287,6 +315,16 @@ final class PageLook
     }
 
     /**
+     * Whether no other line of the page, whoever it is about, has a price or a day for the topic of [$line].
+     *
+     * @param  array<string, mixed>  $line
+     */
+    private function isOnlyOne(array $line): bool
+    {
+        return count(array_filter($this->body['points'], static fn (array $other): bool => $other['group'] === 'price_dates' && isset($line['topic']) && ($other['topic'] ?? null) === $line['topic'])) === 1;
+    }
+
+    /**
      * The one task of [$mine] that is the same thing as the amount [$line]: the same topic, no other day and no amount of its own.
      *
      * @param  array<string, mixed>  $line
@@ -315,7 +353,7 @@ final class PageLook
 
     private function when(string $day, string $time): string
     {
-        return $this->join([$day === '' ? '' : PageDay::write($day, $this->lang), $time === '' ? '' : $this->clock($time)]);
+        return $this->join([$day === '' ? '' : PageDay::write($day, $this->lang), $time === '' ? '' : $this->time($day, $time)]);
     }
 
     private function moment(DateTimeImmutable $at, DateTimeZone $zone): string
