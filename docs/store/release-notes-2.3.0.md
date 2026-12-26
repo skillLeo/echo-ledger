@@ -49,8 +49,9 @@ Mac password once, to keep you signed in: type it and click **Always Allow**.
 
 **Android:** this version cannot install over 2.2.0, because it is signed with our final key.
 
-1. In the old app, check that every recording shows as uploaded. **What is not uploaded is lost when you uninstall.**
-2. Uninstall the old EchoLedger.
+1. Open the old app with internet on and look at the Library. Press Transcribe on calls that wait for "Transcribe or
+   Delete". Wait until no recording says "Waiting to upload", "Uploading", "Upload failed" or "On this phone only".
+2. Uninstall the old EchoLedger. **What is not uploaded is lost with it**, and so is the list of your last dictations.
 3. Open the new .apk, tap **Install**, and sign in again.
 
 Later versions install over this one.
