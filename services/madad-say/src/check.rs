@@ -423,14 +423,31 @@ pub fn tells_a_rule(text: &str, today: &str, rules: &[Rule]) -> bool {
     })
 }
 
-/// "Them4500" is "them 4500". Days that are typed in a hurry are read by [`typed_day`].
+/// "Not on fri.", "20.01.", "them4500": as somebody means it who types in a hurry.
 fn spelled(text: &str) -> String {
     let mut all = String::with_capacity(text.len() + 16);
-    for letter in text.chars() {
-        if letter.is_numeric() && all.ends_with(char::is_alphabetic) {
-            all.push(' ');
+    for word in text.split_whitespace() {
+        let word = word.trim_end_matches(['.', ',', '!', '?']);
+        let day = match word.to_lowercase().as_str() {
+            "mon" => "monday",
+            "tue" | "tues" => "tuesday",
+            "wed" | "weds" => "wednesday",
+            "thu" | "thur" | "thurs" => "thursday",
+            "fri" => "friday",
+            "sat" => "saturday",
+            "sun" => "sunday",
+            _ => "",
+        };
+        let is_date = word.split('.').count() == 2 && word.split('.').all(|part| matches!(part.len(), 1 | 2) && part.bytes().all(|b| b.is_ascii_digit()));
+        let mut before = ' ';
+        for letter in if day.is_empty() { word } else { day }.chars() {
+            if letter.is_numeric() && before.is_alphabetic() {
+                all.push(' ');
+            }
+            all.push(if is_date && letter == '.' { '/' } else { letter });
+            before = letter;
         }
-        all.push(letter);
+        all.push(' ');
     }
     all
 }

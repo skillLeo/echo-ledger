@@ -1,16 +1,18 @@
 //! A day as people type it: "fri/sat", "Fri-Sat", "20.01.27", "jume ko", "jum3a". The shared reader knows how a day is spoken and
 //! written well. Here somebody types in a hurry, in the letters they like, and what they type may tell a day of their own rules. So this
 //! reader is strict: while a rule tells a day, every date and every row of days counts as that day, and so does a word that nobody knows
-//! where a day would stand. It only ever keeps a text here. It reads nothing for a sentence or for a card.
+//! where a day would stand, a number beside a month or before "ko", and two days in one text. It only ever keeps a text here. It reads nothing for a sentence or for a card.
 
+use std::collections::HashSet;
 use std::sync::OnceLock;
 
 use madad_core::data::{number_words, strings};
 use madad_core::text::{fold, is_alpha, is_decimal};
 
 use crate::check::known;
+use crate::date::WEEKDAYS as WEEKDAY_NAMES;
 use crate::rule::{Calendar, in_days, names_day, tells};
-use crate::value::What;
+use crate::value::{RAMADAN, What};
 use crate::view::typed_short;
 
 /// The days of the week in Latin letters, as patterns ([`fits`]) for a word in small letters without its signs. Monday is 0.
@@ -56,16 +58,26 @@ const WEEKDAYS: [(usize, &str); 38] = [
 ];
 
 /// Friday and the others in Arabic letters, as [`fold`] writes them, where the shared reader wants a word before it: جمعة alone.
-const IN_ARABIC: [(usize, &str); 9] =
-    [(0, "[اإ]?[تث]نين"), (1, "[تث]لا[تث][اه]*"), (2, "[اإ]ربعا?"), (3, "خميس"), (4, "جو?مع?[اهيو]+(كو|تك|سي|كي)?"), (4, "فرا[اي]+([ڈد][اي]+)?"), (5, "سبت"), (6, "احد"), (6, "حد")];
-/// "Somebody" too, so it counts only for a rule about a Sunday and makes no row of days.
-const SOMEBODY: [&str; 2] = ["احد", "حد"];
+const IN_ARABIC: [(usize, &str); 10] =
+    [(0, "[اإ]?[تث]نين"), (1, "[تث]لا[تث][اه]*"), (2, "[اإ]ربعا?"), (3, "خميس"), (4, "جو?مع?[اهيو]+(كو|تك|سي|كي)?"), (4, "فرا[اي]+([ڈد][اي]+)?"), (5, "سبت"), (5, "هفت[هي]"), (6, "احد"), (6, "حد")];
+/// "Somebody", "two" and "four" too. One of them alone counts only for a rule about its day, whatever stands beside it.
+const NO_DAY_TOO: [&str; 9] = ["احد", "حد", "اثنين", "اتنين", "تنين", "ثنين", "اربع", "اربعا", "ربع"];
 /// و ب ل ف ك and the article, before a day.
 const BEFORE_IT: &str = "[وفبلك]?(ال|ل)?";
 
 /// The week ends on another day in each country.
 const WEEKEND: &str = "(w[eia]+k|wk)-?([eiy]*nd|n)s?";
-const TOMORROW: [&str; 5] = ["tm+r*[wo]?[wo]?", "(2|t[ou]*)m+[aou]+r+[aeiou]*w*s?", "(2|t[ou]*)m+r[ow]+", "b[ou]+k+r[aeio]+h?", "g?h?[ae]?ghad+[ae]n?"];
+/// The week ends in two words too: "week end", نهاية الأسبوع, ہفتے کے آخر.
+const WEEK: &str = "week weeks wk اسبوع الاسبوع هفته هفتي ويك الويك hafta hafte haftay";
+const END: &str = "end ends day days نهايه اخر آخر اينڈ انڈ اند akhir aakhir";
+/// "Our day off", چھٹی کے دن, يوم العطلة: the free day of a week is a day that somebody can work out.
+const DAY: &str = "day days din دن دنوں يوم ايام";
+const OFF: &str = "off chutti chutthi chuti چهٹي عطله العطله عطلتنا اجازه الاجازه اجازتنا";
+const WEEKEND_IN_ARABIC: &str = "(ال)?وي*كي?ا?ي?ن[دڈ]";
+const TOMORROW: [&str; 6] = ["k[ae]*l+", "tm+r*[wo]?[wo]?", "(2|t[ou]*)m+[aou]+r+[aeiou]*w*s?", "(2|t[ou]*)m+r[ow]+", "b[ou]+k+r[aeio]+h?", "g?h?[ae]?ghad+[ae]n?"];
+const OVERMORROW: &str = "p[aeu]*r+s+[oun]+";
+/// "The next day", "agle din"
+const NEXT_DAY: [(&str, &str); 4] = [("next|following|coming", "day"), ("agl[aeiy]+|dusr[aeiy]+", "din"), ("اگل[اي]+", "دن"), ("اليوم", "التالي|القادم|الجاي")];
 const TODAY: [&str; 3] = ["tod+[aeiy]+", "2d[aeiy]+", "[ae]+j"];
 const EID: &str = "[3ai]?[ei]+d+s?";
 
@@ -77,10 +89,32 @@ const NO_DAY: &str = "un in is us unn inn iss uss jin jis kin kis kisi sab aap a
      team boss sir madam bhai website app logo design photo photos video videos file files email invoice contract draft kaam kam paise paisay \
      price qeemat jaldi abhi ab baad bad pehle pehlay phir kahan yahan wahan yahin wahin jahan kab jab tab ke ka ki kay se ko hai hain ho hoga \
      ne na nahi nahin kuch kuchh aur ya bhi hi to agar lekin magar main mein mai meri mera mere hamara hamari hamare unka unki unke apna apni \
-     apne ghar office daftar whatsapp sms pdf ok okay ready ur ny fyi asap eta btw pls plz thx";
+     apne ghar office daftar whatsapp sms pdf ok okay ready ur ny fyi asap eta btw pls plz thx instagram facebook youtube google gmail \
+     linkedin tiktok twitter snapchat telegram zoom teams paypal stripe shopify wordpress android iphone figma canva excel";
 /// Words beside a day that turn "Thursday" into the days before or behind it.
-const AWAY_FROM: &str = "before after until untill till til from since to but except besides between through thru baad bad bbad pehle pehlay pehley \
-     tak tk siwa siwaye magar qabl gabl ba3d baed illa ila hatta se say قبل بعد حتي الي من الا عدا غير پهلي تك سوا سوايي مگر سي";
+const AWAY_FROM: &str = "b4 be4 bfr befor aftr afta aft past following preceding upto before after until untill till til from since to but except besides between through thru baad bad bbad pehle pehlay pehley \
+     tak tk siwa siwaye magar qabl gabl ba3d baed illa ila hatta se say قبل بعد حتي الي من الا عدا غير پهلي تك سوا سوايي مگر سي تا علاوه";
+/// Between a number and its month.
+const OF: &str = "of the st nd rd th ve ka ki ke kay من في كي كا";
+/// A number before one of these is a day, and so is one behind one of those.
+const DAY_BEFORE: &str = "ko tareekh tarikh tarik taarikh tareek taareekh taarekh date كو تاريخ";
+const DAY_BEHIND: &str = "يوم تاريخ بتاريخ tareekh tarikh tarik date dated";
+/// The months of the Levant, and those of the moon ([`RAMADAN`] stands for all of them: nobody can compare them).
+const MORE_MONTHS: [(u32, &str); 13] = [
+    (1, "كانون kanun kanoon"),
+    (12, "كانون kanun kanoon"),
+    (2, "شباط shubat shbat"),
+    (3, "آذار اذار athar azar"),
+    (4, "نيسان nisan nissan"),
+    (5, "ايار ayyar ayar"),
+    (6, "حزيران haziran huzairan"),
+    (7, "تموز tammuz tamuz"),
+    (8, "آب"),
+    (9, "ايلول aylul eylul"),
+    (10, "تشرين tishreen tishrin"),
+    (11, "تشرين tishreen tishrin"),
+    (RAMADAN, "محرم muharram ربيع rabi جمادي jumada jamadi رجب rajab شعبان shaban shaaban shabaan شوال shawwal shawal القعده القعدة الحجه zulhijjah zilhaj"),
+];
 
 /// Whether a text could tell one of these days.
 pub(crate) fn could_tell(text: &str, rules: &[What], cal: &Calendar) -> bool {
@@ -98,24 +132,29 @@ pub(crate) fn could_tell(text: &str, rules: &[What], cal: &Calendar) -> bool {
     }
     let words = words_in(&parts);
     let days = weekdays(&words);
-    let sure: Vec<_> = days.iter().filter(|(at, _)| !SOMEBODY.contains(&words[*at].as_str())).collect();
-    // "Before the friday", "jumeraat ke baad"
+    let has = |list: &str| words.iter().any(|w| listed(list, w));
+    // "Before the friday", "jumeraat ke baad", جمعرات کے بعد
     let small = |w: &String| ["the", "ke", "kay", "كي"].contains(&w.as_str());
     let beside = |w: Option<&String>, next: Option<&String>| w.is_some_and(|w| listed(AWAY_FROM, w) || (small(w) && next.is_some_and(|w| listed(AWAY_FROM, w))));
     let before = |at: usize| beside(at.checked_sub(1).and_then(|i| words.get(i)), at.checked_sub(2).and_then(|i| words.get(i)));
-    let row = sure.iter().any(|(at, day)| *day != sure[0].1 || before(*at) || beside(words.get(at + 1), words.get(at + 2)));
-    let is_strange = || row || close_to_a_date(&parts) || words.iter().any(|w| fits(WEEKEND, w)) || is_of_the_week(&words) || strange_day(&words);
+    let behind = |at: usize| beside(words.get(at + 1), words.get(at + 2)) || beside(words.get(at + 2), words.get(at + 3));
+    let is_sure = |at: usize| !NO_DAY_TOO.contains(&words[at].as_str());
+    // Two days are a row of days, and one that stands beside "after" or "the day" is another one.
+    let row = days.iter().any(|(at, day)| *day != days[0].1 || (is_sure(*at) && (before(*at) || behind(*at) || has("day days"))));
+    let is_weekend = || words.iter().any(|w| fits(WEEKEND, w) || fits(WEEKEND_IN_ARABIC, w)) || words.windows(2).any(|w| fits(WEEKEND, &w.concat())) || (has(WEEK) && has(END)) || (has(DAY) && has(OFF));
+    let next_day = || words.windows(2).any(|w| NEXT_DAY.iter().any(|(a, b)| is_one_of(&a.split('|').collect::<Vec<_>>(), &w[0]) && is_one_of(&b.split('|').collect::<Vec<_>>(), &w[1])));
+    // "The next day" beside a day is the one after it: جمعرات کے اگلے دن.
+    let is_strange = || row || (!days.is_empty() && next_day()) || is_weekend() || close_to_a_date(&parts) || has_its_month(&parts) || strange_day(&words);
+    let is_rel = |n: i64| told(&What::Rel(n));
     (is_strict && is_strange())
         || days.iter().any(|(_, day)| told(&What::Weekday(*day)))
         || (rules.iter().any(|rule| matches!(rule, What::Near { .. })) && words.iter().any(|w| fits(EID, w)))
-        || words.iter().any(|w| (is_one_of(&TOMORROW, w) && told(&What::Rel(1))) || (is_one_of(&TODAY, w) && told(&What::Rel(0))))
+        || (words.iter().any(|w| is_one_of(&TOMORROW, w)) && (is_rel(1) || is_rel(-1)))
+        || (next_day() && is_rel(1))
+        || (words.iter().any(|w| fits(OVERMORROW, w) && !known(w)) && (is_rel(2) || is_rel(-2)))
+        || (words.iter().any(|w| is_one_of(&TODAY, w)) && is_rel(0))
         || months(&words).into_iter().any(|m| told(&What::Month(m)))
         || rules.iter().any(|rule| matches!(rule, What::Date { d, .. } if says_number(*d, &words)))
-}
-
-/// "The fifth day of the week"
-fn is_of_the_week(words: &[String]) -> bool {
-    ["day", "week"].iter().all(|wanted| words.iter().any(|w| w == wanted))
 }
 
 /// The days of the week in the words of a rule that was typed the same way: "jume ko kabhi nahi".
@@ -180,11 +219,48 @@ fn is_date(parts: &[Part]) -> bool {
         let signs: String = gap.chars().filter(|ch| !ch.is_whitespace()).collect();
         signs.chars().count() == 1 && !["%", "$", "€", "£", "?", "!"].contains(&signs.as_str())
     };
-    let next_to = |a: &Part, b: &Part| short(a) && short(b);
-    let pair = |w: &[Part]| next_to(&w[0], &w[1]) && sign(&w[1].gap) && w[1].gap.trim() != ":" && !w[1].gap.trim().starts_with(',');
-    let three = |w: &[Part]| next_to(&w[0], &w[1]) && next_to(&w[1], &w[2]);
-    // "20.1." is a day too, and "20. We" is the end of a sentence.
+    // "50/50" is no date, and of "24/7" everybody knows what it is.
+    let at = |p: &Part| if p.text.len() == 4 { 1 } else { p.text.parse::<u32>().unwrap_or(0) };
+    let next_to = |a: &Part, b: &Part| short(a) && short(b) && (1..=31).contains(&at(a)) && (1..=31).contains(&at(b)) && (a.text.as_str(), b.text.as_str()) != ("24", "7");
+    let pair = |w: &[Part]| next_to(&w[0], &w[1]) && (sign(&w[1].gap) || (at(&w[0]).min(at(&w[1])) <= 12 && w[1].gap.chars().all(char::is_whitespace))) && w[1].gap.trim() != ":";
+    let three = |w: &[Part]| short(&w[0]) && short(&w[1]) && short(&w[2]);
     parts.windows(2).any(pair) || parts.windows(3).any(three) || parts.iter().any(|p| p.is_number && is_one_piece(&p.text))
+}
+
+/// A number from 1 to 31 beside a month, before "ko" or behind "on": "15.jan", "15 of january", "pandrah ko", يوم ١٥. A Friday has a date
+/// too, and nobody here asks which one it is.
+fn has_its_month(parts: &[Part]) -> bool {
+    let word = |at: usize| parts.get(at).map(|p| p.text.as_str());
+    let is_end = |at: usize| word(at).is_none_or(|w| ["st", "nd", "rd", "th", "and", "or", "to"].contains(&w));
+    let is_day = |at: usize| if parts[at].is_number { parts[at].text.parse::<u32>().is_ok_and(|n| (1..=31).contains(&n)) } else { day_number(&parts[at].text) };
+    // The next word on this side that is not "of the".
+    let skip = |mut at: usize, step: isize| {
+        for _ in 0..3 {
+            at = at.checked_add_signed(step)?;
+            if !listed(OF, word(at)?) {
+                return word(at);
+            }
+        }
+        None
+    };
+    (0..parts.len()).filter(|at| is_day(*at)).any(|at| {
+        let (before, behind) = (skip(at, -1), skip(at, 1));
+        let month = |w: Option<&str>| w.is_some_and(|w| !month_of(w).is_empty());
+        // "The 22nd": whoever counts pages like that is not asked either.
+        let is_nth = parts[at].is_number && parts.get(at + 1).is_some_and(|p| p.gap.is_empty() && ["st", "nd", "rd", "th"].contains(&p.text.as_str()));
+        let is_on = parts[at].is_number && before.is_some_and(|w| ["on", "by"].contains(&w)) && is_end(at + 1);
+        month(before) || month(behind) || behind.is_some_and(|w| listed(DAY_BEFORE, w)) || before.is_some_and(|w| listed(DAY_BEHIND, w)) || is_nth || is_on
+    })
+}
+
+/// "Pandrah", "five", پندرہ: a number word from 1 to 31 in any language.
+fn day_number(word: &str) -> bool {
+    static WORDS: OnceLock<HashSet<String>> = OnceLock::new();
+    let words = WORDS.get_or_init(|| {
+        let all = number_words()["numbers"].as_object().into_iter().flatten().flat_map(|(_, lang)| words_of_numbers(lang));
+        all.filter(|(n, _)| (1..=31).contains(n)).map(|(_, w)| fold(&w, "ur")).collect()
+    });
+    words.contains(word)
 }
 
 /// "Not after the 19th", "between 19 and 21": the day beside it.
@@ -197,27 +273,25 @@ fn close_to_a_date(parts: &[Part]) -> bool {
     })
 }
 
-/// 200127, 20012027, 20270120 and 270120.
+/// 200127, 20012027, 20270120, 270120, and 2001 for the 20th of January.
 fn is_one_piece(digits: &str) -> bool {
     let two = |at: usize| digits.get(at..at + 2).and_then(|d| d.parse::<u32>().ok()).unwrap_or(0);
     let day_and_month = |a: u32, b: u32| ((1..=31).contains(&a) && (1..=12).contains(&b)) || ((1..=12).contains(&a) && (1..=31).contains(&b));
     match digits.len() {
+        4 => day_and_month(two(0), two(2)),
         6 => day_and_month(two(0), two(2)) || day_and_month(two(2), two(4)),
         8 => (two(4) == 20 && day_and_month(two(0), two(2))) || (two(0) == 20 && day_and_month(two(4), two(6))),
         _ => false,
     }
 }
 
-/// Every number that could be a day of the month. The year 2001 is one too: 20.01. without its signs.
+/// Every number that could be a day of the month.
 fn numbers(parts: &[Part]) -> Vec<u32> {
     let mut out = Vec::new();
     for (i, p) in parts.iter().enumerate().filter(|(_, p)| p.is_number) {
         let is_of_thousands = parts.get(i + 1).is_some_and(|next| next.gap != "." && is_thousands(p, next)) || (i > 0 && is_thousands(&parts[i - 1], p));
         if !is_of_thousands && p.text.len() <= 3 {
             out.extend(p.text.parse::<u32>().ok());
-        }
-        if p.text.len() == 4 && is_one_piece(&format!("{}20", p.text)) {
-            out.extend([&p.text[..2], &p.text[2..]].iter().filter_map(|half| half.parse::<u32>().ok()));
         }
     }
     out
@@ -264,33 +338,59 @@ fn weekday(word: &str) -> Option<usize> {
     // "Nofri", "onfri"
     let glued = word.strip_prefix("not").or_else(|| word.strip_prefix("no")).or_else(|| word.strip_prefix("on")).filter(|w| w.len() > 2);
     let has = |(_, pattern): &&(usize, &str)| fits(pattern, word) || glued.is_some_and(|w| fits(pattern, w));
-    let arabic = || IN_ARABIC.iter().find(|(_, pattern)| fits(&format!("{BEFORE_IT}{pattern}"), word));
+    let arabic = || IN_ARABIC.iter().find(|(_, pattern)| fits(&format!("{BEFORE_IT}{pattern}"), word)).map(|(day, _)| *day).or_else(|| shared_day(word));
     // "The" and "had" are no days, though they have their letters.
     let is_name = |word: &str| ["mon", "tue", "wed", "thu", "fri", "sat", "sun"].iter().any(|short| word == *short || (word.starts_with(short) && word.ends_with("day")));
     let is_word = known(word) && !is_name(word.strip_suffix('s').unwrap_or(word));
-    if is_word { None } else { WEEKDAYS.iter().find(has).or_else(arabic).map(|(day, _)| *day) }
+    if is_word { None } else { WEEKDAYS.iter().find(has).map(|(day, _)| *day).or_else(arabic) }
+}
+
+/// The names of the shared reader in Arabic and Urdu letters: جمعرات, پیر, منڈے. "من ڈے" is one word here.
+fn shared_day(word: &str) -> Option<usize> {
+    static DAYS: OnceLock<Vec<(usize, String)>> = OnceLock::new();
+    let days = DAYS.get_or_init(|| {
+        let all = number_words()["when"]["weekday"].as_object().expect("the days of the week");
+        let one = |name: &str| fold(name, "ur").replace("يوم ", "").replace("كل ", "").replace(' ', "");
+        let of = |name: &String| WEEKDAY_NAMES.iter().position(|day| day == name).expect("a day of the week");
+        all.iter().flat_map(|(day, names)| strings(names).into_iter().map(move |name| (of(day), one(&name)))).filter(|(_, name)| !name.is_ascii()).collect()
+    });
+    forms(word).find_map(|form| days.iter().find(|(_, name)| name == form).map(|(day, _)| *day))
+}
+
+/// The word, and without و ب ل ف ك before it.
+fn forms(word: &str) -> impl Iterator<Item = &str> {
+    std::iter::once(word).chain(word.strip_prefix(['و', 'ف', 'ب', 'ل', 'ك']))
 }
 
 /// The place and the day of each word, and of two that were one: "fri day", "jume raat".
 fn weekdays(words: &[String]) -> Vec<(usize, usize)> {
     let article = |w: &str| ["al", "el", "il", "as", "es", "et", "ath"].contains(&w);
-    let two = |w: &[String]| if article(&w[0]) || w.iter().all(|w| w.chars().count() > 2) { weekday(&w.concat()) } else { None };
+    let two = |w: &[String]| if article(&w[0]) || w.iter().all(|w| w.chars().count() > 2) { weekday(&w.concat()) } else { shared_day(&w.concat()) };
     let alone = words.iter().enumerate().filter_map(|(at, w)| Some((at, weekday(w)?)));
     alone.chain(words.windows(2).enumerate().filter_map(|(at, w)| Some((at, two(w)?)))).collect()
 }
 
-/// The months in Latin letters, also with one letter wrong. "May" and "march" are small words too and count only for a rule about them.
 fn months(words: &[String]) -> Vec<u32> {
-    static MONTHS: OnceLock<Vec<(u32, String)>> = OnceLock::new();
+    words.iter().flat_map(|w| month_of(w)).collect()
+}
+
+/// The month of this word, also with one letter wrong. "May" and "march" are small words too: they count only for a rule about them, or
+/// beside a number.
+fn month_of(word: &str) -> Vec<u32> {
+    // The names of [`MORE_MONTHS`] stand there as people write them: with a letter wrong "kanun" is "kahun", so they count as they are.
+    static MONTHS: OnceLock<Vec<(u32, String, String, bool)>> = OnceLock::new();
     let months = MONTHS.get_or_init(|| {
         let all = number_words()["when"]["month"].as_object().expect("the months");
-        all.iter().flat_map(|(n, words)| strings(words).into_iter().map(|w| (n.parse().expect("a month"), fold(&w, "ur")))).collect()
+        let own = MORE_MONTHS.iter().flat_map(|(n, words)| words.split_whitespace().map(|w| (*n, fold(w, "ur"), String::new(), true)));
+        all.iter().flat_map(|(n, words)| strings(words).into_iter().map(|w| (n.parse().expect("a month"), fold(&w, "ur"), bones(&fold(&w, "ur")), false))).chain(own).collect()
     });
-    let same = |name: &str, word: &str| name == word || (name.is_ascii() && name.len() > 4 && word.is_ascii() && !known(word) && one_apart(name, word));
-    let sound = |name: &str, word: &str| name.is_ascii() && name.len() > 5 && !known(word) && one_apart(&bones(name), &bones(word));
-    let of = |word: &String| months.iter().filter(|(_, name)| same(name, word) || sound(name, word)).map(|(n, _)| *n).collect::<Vec<_>>();
-    let may = words.iter().any(|w| fits("ma+[iy]+[iy]*e?", w)).then_some(5);
-    words.iter().flat_map(of).chain(may).collect()
+    // Each of these is worked out once for the word, not once for each month.
+    let (is_known, heard) = (known(word), bones(word));
+    let same = |name: &str, form: &str| name == form || (name.is_ascii() && name.len() > 4 && form.is_ascii() && !(if form == word { is_known } else { known(form) }) && one_apart(name, form));
+    let sound = |name: &str, sounds: &str| name.is_ascii() && name.len() > 5 && !is_known && one_apart(sounds, &heard);
+    let is = |name: &str, sounds: &str, as_it_is: bool| if as_it_is { forms(word).any(|form| form == name) } else { forms(word).any(|form| same(name, form)) || sound(name, sounds) };
+    let may = fits("ma+[iy]+[iy]*e?", word).then_some(5);
+    months.iter().filter(|(_, name, sounds, as_it_is)| is(name, sounds, *as_it_is)).map(|(n, ..)| *n).chain(may).collect()
 }
 
 fn says_number(day: u32, words: &[String]) -> bool {

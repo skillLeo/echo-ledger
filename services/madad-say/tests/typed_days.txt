@@ -183,6 +183,152 @@ days|stays|tell them not on friyae
 hours|stays|tell them wed.
 hours|stays|tell them 16.12.
 #
+# A sign behind a number or a word: the text is read without it too, for every rule.
+money|stays|tell them 7, 000
+money|stays|tell them 7. thousand
+money|stays|unko saat, hazar batao
+money|stays|ان سے کہو سات, ہزار
+friday|stays|tell them 15. jan
+friday|stays|tell them 15, january
+friday|stays|tell them jan, 15
+friday|stays|ان سے کہو 15. جنوری
+# The days in Urdu letters: two of them, or one with a word such as "after".
+friday|stays|اتوار سے جمعرات تک آ سکتے ہیں
+friday|stays|جمعرات کے بعد نہیں
+friday|stays|ہفتے سے پہلے نہیں
+friday|stays|ہفتہ یا اتوار کو نہیں
+friday|stays|پیر تا جمعرات ٹھیک ہے
+friday|stays|منڈے سے تھرسڈے تک ٹھیک ہے
+thursday|stays|پیر سے بدھ تک
+friday|stays|من الاثنين الى الخميس
+friday|stays|قبل السبت لا
+# The end of the week.
+friday|stays|ليس في نهاية الأسبوع
+friday|stays|مو آخر الأسبوع
+friday|stays|مو الويكند
+friday|stays|مو الويك اند
+friday|stays|ویک اینڈ پر نہیں
+friday|stays|ہفتے کے آخر میں نہیں
+friday|stays|not on the week end
+friday|stays|not on the week-end
+friday|stays|not at the end of the week
+# A number from 1 to 31 beside a month, before "ko", or behind "on": a Friday has a date.
+friday|stays|not 15.jan
+friday|stays|not 15/jan
+friday|stays|not 15.jan.27
+friday|stays|not 15 janury
+friday|stays|not 15 of jan
+friday|stays|not the 15 th of january
+friday|stays|not january the 15
+friday|stays|not 15 1
+friday|stays|not 1501
+friday|stays|not 15,01
+friday|stays|not 15, 01
+friday|stays|not on 15
+friday|stays|not by 15
+friday|stays|15 ko nahi
+friday|stays|15ko nahi
+friday|stays|15 tareekh ko nahi
+friday|stays|15 tarikh nahi
+friday|stays|pandrah ko nahi
+friday|stays|pandra tareekh nahi
+friday|stays|۱۵ کو نہیں
+friday|stays|پندرہ کو نہیں
+friday|stays|۱۵ تاریخ نہیں
+friday|stays|يوم 15 لا
+friday|stays|يوم ١٥ لا
+friday|stays|تاريخ ١٥ لا
+friday|stays|١٥ كانون الثاني لا
+friday|stays|15 شباط لا
+january|stays|في كانون الثاني
+january|stays|بكانون الثاني
+january|stays|not in kanun
+january|stays|١٢ شعبان
+# The day beside it, and tomorrow in a hurry.
+friday|stays|the day b4 saturday
+friday|stays|the day be4 saturday
+friday|stays|one day past thursday
+friday|stays|the day following thursday
+friday|stays|jumeraat se agle din
+tomorrow|stays|kl nahi
+tomorrow|stays|kall nahi
+tomorrow|stays|not the next day
+tomorrow|stays|agle din nahi
+tomorrow|stays|اگلے دن نہیں
+tomorrow|stays|مو اليوم التالي
+tomorrow|stays|not tmrw/today
+overmorrow|stays|parso nahi
+overmorrow|stays|prso nahi
+overmorrow|stays|not in 2 days
+#
+# A second list, written after the reader and without looking at it.
+friday|stays|tell them the 22nd does not work
+friday|stays|not the 8th
+friday|stays|jan 22 is bad for us
+friday|stays|22 january theek nahi
+friday|stays|22-1 nahi
+friday|stays|22.1. geht nicht
+friday|stays|baees january ko nahi
+friday|stays|22 tareekh ko hum band hain
+friday|stays|۲۲ جنوری ٹھیک نہیں
+friday|stays|بائیس جنوری کو نہیں
+friday|stays|بائیس تاریخ کو نہیں
+friday|stays|٢٢ يناير ما يناسبنا
+friday|stays|يوم ٢٢ ما نقدر
+friday|stays|الثاني والعشرين من يناير لا
+friday|stays|we are closed from thursday evening until saturday
+friday|stays|only monday to thursday works
+friday|stays|mon-thu only
+friday|stays|sun - thu please
+friday|stays|hum sirf peer se jumerat kaam karte hain
+friday|stays|ہم صرف پیر سے جمعرات تک کام کرتے ہیں
+friday|stays|نعمل من الأحد إلى الخميس فقط
+friday|stays|الجمعه مو مناسب
+friday|stays|يوم جمعة لا
+friday|stays|f r i d a y is bad
+friday|stays|FRIDAY!!! no
+friday|stays|frday no
+friday|stays|firday no
+friday|stays|fridya no
+friday|stays|juma ke din nahi
+friday|stays|jummah prayer day is not possible
+friday|stays|the prayer day is not possible
+friday|stays|the day after thursday is bad
+friday|stays|thursday ke agle din nahi
+friday|stays|جمعرات کے اگلے دن نہیں
+friday|stays|اليوم اللي بعد الخميس لا
+friday|stays|not at the weekend
+friday|stays|weekend pe nahi
+friday|stays|chutti wale din nahi
+friday|stays|not on our day off
+january|stays|not before the twentieth
+january|stays|20th no
+january|stays|bees january se pehle nahi
+january|stays|بیس جنوری سے پہلے نہیں
+january|stays|قبل العشرين من يناير لا
+january|stays|20/1/27 no
+january|stays|2027-01-20 no
+january|stays|jan twenty no
+january|stays|the 20 no
+january|stays|end of january no
+january|stays|in five weeks no
+tomorrow|stays|tommorow no
+tomorrow|stays|tmr no
+tomorrow|stays|tmrw is bad
+tomorrow|stays|2moro no
+tomorrow|stays|bukra la
+tomorrow|stays|غدا لا
+tomorrow|stays|غداً لا يناسب
+tomorrow|stays|آنے والا کل نہیں
+tomorrow|stays|kal nhi
+friday|stays|the 22nd is bad
+friday|stays|not the 5th please
+friday|stays|on our off day no
+friday|stays|چھٹی کے دن نہیں
+friday|stays|مو يوم العطلة
+friday|stays|يوم اجازتنا لا
+friday|stays|جمعرات سے اگلے دن نہیں
+#
 # What says nothing about a day still leaves.
 friday|leaves|How do I tell them that we need two more days?
 friday|leaves|How do I politely say no?
@@ -437,6 +583,22 @@ january|leaves|unko kaise bataun ke hum kal bhejenge
 second|leaves|how do I thank them
 second|leaves|how do we ask for the photos
 eid|leaves|how do I ask for the photos
+friday|leaves|how do I ask for the photos on instagram
+friday|leaves|how do I tell them it runs on wordpress
+friday|leaves|how do I ask them to pay by paypal
+friday|leaves|how do I tell them we share it 50/50
+friday|leaves|how do I tell them support is there 24/7
+friday|leaves|how do I tell them we sent 15 photos
+friday|leaves|how do I tell them it costs 1500
+friday|leaves|how do I tell them it is 1,200 riyals
+friday|leaves|how do I tell them we have 2 designers and 1 writer
+friday|leaves|كيف أقول لهم عندنا اثنين من المصممين
+friday|leaves|كيف أقول لهم أرسلنا أربع صور
+friday|leaves|كيف أقول لهم إننا أرسلنا ٣ صور
+friday|leaves|ان سے کیسے کہوں کہ ۳ تصویریں بھیجی ہیں
+friday|leaves|ان سے کیسے کہوں کہ تین ہفتے لگیں گے
+friday|leaves|unko kaise kahun ke 3 photos bheji hain
+january|leaves|how do I tell them we share it 50/50
 # Without a day in any rule everything is as before.
 price|leaves|tell them not fri/sat
 price|leaves|tell them jume ko
