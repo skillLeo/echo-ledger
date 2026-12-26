@@ -169,6 +169,23 @@ fn the_price_stays_on_the_card_when_only_the_rule_is_kept_again() {
     assert_eq!(told(&say(&mut checks, 3, ["them", "Fine, the website for 5,000 riyals.", "accept website"])), [json!([id, "answered"])]);
 }
 
+/// Our user takes the rule out of the file while its card is open. The price is still another one than agreed: the card stays, and says
+/// nothing of a rule any more.
+#[test]
+fn the_price_stays_on_the_card_when_its_rule_leaves_the_file() {
+    let mut checks = open(&file(&[rule("r_website")]), None);
+    let first = told(&say(&mut checks, 0, LOW));
+    let id = first[0][0].clone();
+    assert_eq!(first, [json!([id, 6, 4_000])]);
+    checks.shown(id.as_str().expect("an id"));
+    let mut newer = file(&[]);
+    newer["version"] = json!(newer["version"].as_u64().expect("a version") + 1);
+    let out = talk::json(talk::give_pack(&mut checks, &newer));
+    assert_eq!(told(&out), [json!([id, 1, 4_000])], "{out:?}");
+    let card = &out.iter().find_map(|out| out.get("card")).expect("a card")["item"];
+    assert_eq!((&card["vars"]["agreed"]["value"], card["vars"].get("limit"), card.get("private")), (&json!(5_000), None, None));
+}
+
 /// A newer file brings the agreed price while the card of the rule is open: that card says it too, and no second one comes.
 #[test]
 fn a_deal_that_comes_later_stands_on_the_open_card() {

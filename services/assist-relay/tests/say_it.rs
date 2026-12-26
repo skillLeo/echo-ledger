@@ -1417,6 +1417,9 @@ async fn a_value_that_is_said_again_stops_nothing() {
     let ids = [call.ask_help(), call.ask(Reason::EveryLine)];
     call.until_stuck(&claude, 2).await;
     call.said("them-1", "t-hosting", &riyals(300));
+    // And once more in a line of its own: it is the same price, wherever it stands.
+    call.line("them-2", "As I said, the hosting is three hundred riyals.");
+    call.said("them-2", "t-hosting", &riyals(300));
     call.line("me-1", "Three hundred riyals, yes.");
     call.said("me-1", "t-hosting", &riyals(300));
     assert!(call.sayings.keep_good(&call.facts).is_empty());
