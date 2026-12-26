@@ -946,7 +946,7 @@ async fn a_right_price_does_not_turn_red_for_nothing() {
     let mut wrong = Vec::new();
     for (lang, one, unsure, two, third) in [
         ("en", "The rent is 4000 riyals.", "4000", "The rent is 4000 riyals.", "The rent is 4000 riyals and the 2 shops are ready."),
-        ("ar", "الإيجار 4000 ريال.", "4000", "الإيجار 4000 ريال.", "الإيجار 4000 ريال وعندنا اليوم 2 محل جاهز."),
+        ("ar", "الإيجار 4000 ريال.", "4000", "الإيجار 4000 ريال.", "الإيجار 4000 ريال وعندنا 2 محل جاهز."),
         ("ur", "کرایہ 4000 ریال ہے۔", "4000", "کرایہ 4000 ریال ہے۔", "کرایہ 4000 ریال ہے اور 2 دکانیں تیار ہیں۔"),
         ("en", "There is 1 thing left.", "1", "There is one thing left.", "There is one thing left."),
         ("en", "There is one thing left.", "one", "There is 1 thing left.", "There is 1 thing left."),
@@ -1037,14 +1037,13 @@ async fn the_question_about_a_price_in_two_pieces_has_the_words_of_each_ear() {
     }
 }
 
-/// "5000 and 900" of the third engine may be two numbers or one, whatever the two ears heard. It is no yes and is never put together, and the line
-/// is red and never clear. Where one number of it stands in the place of the ears' number, there is a question.
+/// "5000 and 900" of the third engine may be two numbers or one, whatever the two ears heard. It has no vote, and the line is red and never clear.
 #[tokio::test(start_paused = true)]
-async fn two_numbers_of_a_third_engine_are_no_yes() {
+async fn two_numbers_of_a_third_engine_are_no_vote() {
     let two_facts = "The rent is 5000, the fee is 600 dirhams.";
     let price = "The price is 5,600 dirhams now.";
     for (line, unsure, third, wanted, readings) in [
-        (two_facts, "600", "The rent is 5000 and 900 dirhams.", "ask", vec![600, 900]),
+        (two_facts, "600", "The rent is 5000 and 900 dirhams.", "not_checked", vec![600]),
         (price, "5,600", "The price is 7,000, no, 5000 and 900 dirhams now.", "not_checked", vec![5_600]),
         (price, "5,600", "The price is 7,000 or 5000 and 900 dirhams now.", "not_checked", vec![5_600]),
         (
@@ -1064,9 +1063,18 @@ async fn two_numbers_of_a_third_engine_are_no_yes() {
         }
     }
     // Also when the next engine hears what the ears wrote.
-    for late in [false, true] {
-        let end = the_end_with("en", (two_facts, "600", None), two_facts, ["The rent is 5000 and 900 dirhams.", two_facts], late).await;
-        assert_eq!((end.states.last().unwrap().as_str(), end.was_red, end.was_clear), ("ask", true, false), "late {late}: {}", end.line);
+    for (lang, line, unsure, third) in [
+        ("en", two_facts, "600", "The rent is 5000 and 900 dirhams."),
+        ("en", price, "5,600", "The price is 7,000 or 5000 and 900 dirhams now."),
+        ("en", "The price is 5000 riyals.", "5000", "The price is 6000 and 900 riyals."),
+        ("en", "The rent is 4000 riyals now.", "4000", "The rent is 5000, sorry, 7000 riyals now."),
+        ("ar", "السعر 5000 ريال.", "5000", "السعر 6000 و900 ريال."),
+        ("ur", "قیمت 5000 روپے ہے۔", "5000", "قیمت 6000 اور 900 روپے ہے۔"),
+    ] {
+        for (unsure, sound, late) in ways(unsure) {
+            let end = the_end_with(lang, (line, unsure, sound), line, [third, line], late).await;
+            assert_eq!((end.states.last().unwrap().as_str(), end.was_red, end.was_clear), ("not_checked", true, false), "{third}, {sound:?}, late {late}: {}", end.line);
+        }
     }
 }
 
@@ -1906,10 +1914,26 @@ async fn a_piece_of_another_number_at_the_edge_of_the_line_is_no_yes() {
         ("ur", "قیمت 5000 روپے ہے۔", "5000", "قیمت 5000 روپے اور پھر 900 ہے۔"),
         ("ur", "قیمت 5000 روپے ہے۔", "5000", "قیمت 5000 روپے ہے اور پھر 900۔"),
         ("ur", "مدت 1 سال ہے۔", "1", "مدت 1 سال اور تقریباً 6 مہینے ہے۔"),
+        ("en", "The price is 5000 dirhams.", "5000", "The price is 5000 dirhams and we add 900."),
+        ("en", "The price is 5000 dirhams.", "5000", "The price is 5000 dirhams and for the rest 900."),
+        ("en", "The price is 5000 dirhams.", "5000", "The price is 5000 dirhams and as I said 900."),
+        ("ar", "السعر 5000 درهم.", "5000", "السعر 5000 درهم وبعد ذلك 900."),
+        ("ar", "السعر 5000 درهم.", "5000", "السعر 5000 درهم بالإضافة إلى 900."),
+        ("ar", "السعر 5000 درهم.", "5000", "السعر 5000 درهم وعلاوة على ذلك 900."),
+        ("ur", "قیمت 5000 روپے ہے۔", "5000", "قیمت 5000 روپے اور اس کے علاوہ 900 ہے۔"),
+        ("ur", "قیمت 5000 روپے ہے۔", "5000", "قیمت 5000 روپے اور اس کے بعد 900 ہے۔"),
+        ("ur", "قیمت 5000 روپے ہے۔", "5000", "قیمت 5000 روپے اور اس کے ساتھ 900 ہے۔"),
+        ("ur", "قیمت 5000 روپے ہے۔", "5000", "قیمت 5000 روپے اور ساتھ میں 900 ہے۔"),
+        ("ur", "قیمت 5000 روپے ہے۔", "5000", "قیمت 5000 روپے کے ساتھ 900 ہے۔"),
+        // Hundreds and minutes are no things that somebody counts.
+        ("ar", "السعر 5000 درهم.", "5000", "السعر 5000 درهم و9 مئات."),
+        ("ur", "قیمت 5000 روپے ہے۔", "5000", "قیمت 5000 روپے اور 9 سینکڑوں ہے۔"),
+        ("en", "It takes 2 hours.", "2", "It takes 2 hours and 5 minuts."),
         // The second one has a coin of its own, also a small one or one that the engine wrote badly.
         ("en", "The price is 5000 dirhams.", "5000", "The price is 5000 dirhams and 50 fils."),
         ("en", "The price is 5000 dirhams.", "5000", "The price is 5000 dirhams and 900 durhams."),
         ("en", "The price is 5000 dirhams.", "5000", "The price is 5000 dirhams and 9 durhams."),
+        ("en", "The price is 5000 dirhams.", "5000", "The price is 5000 dirhams and 50 terams."),
         ("ur", "مرمت پر 5000 روپے ہے۔", "5000", "مرمت پر 5000 روپے اور 9 لگیں گے۔"),
         // Hundreds, and then tens of something.
         ("en", "It takes 100 now.", "100", "It takes 100 and 20 days now."),
@@ -1970,9 +1994,21 @@ async fn a_number_with_its_own_thing_takes_no_yes_away() {
         ("en", "The price is 5000 riyals.", "5000", "The price is 5000 riyals in 3 parts."),
         ("en", "The price is 5000.", "5000.", "The price is 5000 for 12 months."),
         ("en", "The price is 5000 riyals.", "5000", "The price is 5000 riyals and 3 shops."),
+        ("en", "The price is 5000 riyals.", "5000", "The price is 5000 riyals and 3 shops are ready."),
         ("en", "The price is 5000 now.", "5000", "The price is 5000 and 3 shops are ready now."),
         ("en", "The price is 5000 riyals.", "5000", "The price is 5000 riyals and 6 months are free."),
         ("en", "The price is 5000 riyals now.", "5000", "The price is 5000 riyals now, 2 people signed."),
+        ("en", "The price is 5000 riyals.", "5000", "The price is 5000 riyals and 12 shops are ready."),
+        ("en", "The price is 5000 riyals.", "5000", "The price is 5000 riyals and 20 boxes."),
+        ("en", "The price is 5000 riyals.", "5000", "The price is 5000 riyals and 12 pieces."),
+        ("en", "The price is 5000 riyals.", "5000", "The price is 5000 riyals per 1 shop."),
+        ("ar", "الإيجار 4000 ريال.", "4000", "الإيجار 4000 ريال وعندنا 2 محل جاهز."),
+        ("ar", "السعر 5000 ريال.", "5000", "السعر 5000 ريال و12 محل جاهز."),
+        ("ur", "قیمت 5000 روپے ہے۔", "5000", "قیمت 5000 روپے ہے اور 12 دکانیں تیار ہیں۔"),
+        ("ur", "قیمت 5000 روپے ہے۔", "5000", "قیمت 5000 روپے ہے اور 15 مزدور آئیں گے۔"),
+        ("en", "The price is 5000 riyals.", "5000", "The price is 5000 riyals on 5 January."),
+        // The ears have that number too, further on in the line.
+        ("en", "The rent is 5000 riyals and for the rest of the shops 900.", "5000", "The rent is 5000 riyals and for the rest 900."),
         ("en", "We meet at 5 pm.", "5", "We meet at 5 pm for 2 hours."),
         ("en", "We come on March 15.", "15", "We come on March 15 for 2 days."),
         ("ar", "السعر 5000 ريال.", "5000", "السعر 5000 ريال كل 3 أشهر."),
@@ -2002,7 +2038,6 @@ async fn a_number_with_its_own_thing_takes_no_yes_away() {
 async fn another_number_beside_it_that_no_ear_has_is_no_yes() {
     let mut wrong = Vec::new();
     for (lang, line, unsure, third) in [
-        ("ar", "الإيجار 4000 ريال.", "4000", "الإيجار 4000 ريال وعندنا 2 محل جاهز."),
         ("en", "The rent is 900.", "900.", "The rent is 900 and 2 months are free."),
         ("en", "2 months are free.", "2", "The rent is 900 and 2 months are free."),
         ("ur", "کرایہ 900 ہے۔", "900", "کرایہ 900 اور 2 مہینے مفت ہیں۔"),
@@ -2033,6 +2068,12 @@ async fn another_price_with_a_number_beside_it_is_still_asked() {
         ("ar", "السعر 5000 ريال.", "5000", "السعر 6000 ريال و3 محلات."),
         ("ur", "قیمت 5000 روپے ہے۔", "5000", "قیمت 6000 روپے ہے نو پرابلم۔"),
         ("ur", "قیمت 5000 روپے ہے۔", "5000", "قیمت 6000 روپے ہے اور 3 دکانیں۔"),
+        // One number more before it, or inside the line.
+        ("en", "The price is 5000 riyals.", "5000", "The price for 2 shops is 6000 riyals."),
+        ("en", "The price is 5000 riyals for all of it.", "5000", "The price is 6000 riyals for 2 months for all of it."),
+        ("ar", "السعر 5000 ريال الآن.", "5000", "السعر 6000 ريال كل 3 أشهر الآن."),
+        ("ar", "السعر 5000 ريال.", "5000", "السعر لـ 3 محلات 6000 ريال."),
+        ("ur", "قیمت 5000 روپے ہے۔", "5000", "قیمت 2 دکانوں کی 6000 روپے ہے۔"),
     ] {
         for (unsure, sound, late) in ways(unsure) {
             for thirds in [[third, line], [line, third], [third, third]] {

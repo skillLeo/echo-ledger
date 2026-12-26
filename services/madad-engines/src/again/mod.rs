@@ -178,6 +178,8 @@ struct Round<'a> {
     closed: Vec<&'static str>,
     /// Whose vote is a "no" to the others and no yes for its own number ([`place::Heard::is_only_a_no`]).
     only_no: Vec<String>,
+    /// An engine wrote other numbers, and nobody can say which one is meant ([`place::NoVote::OtherNumbers`]): nothing is clear any more.
+    others: bool,
 }
 
 impl<'a> Round<'a> {
@@ -215,6 +217,7 @@ impl<'a> Round<'a> {
             refused: false,
             closed: Vec::new(),
             only_no: Vec::new(),
+            others: false,
         };
         round.plan();
         round
@@ -417,10 +420,16 @@ impl<'a> Round<'a> {
         let [one, two] = readings;
         let mut is_only_a_no = false;
         let vote = match reply.said {
-            Said::Words(text) => place::heard_at(self.place, &text).map_err(place::NoVote::name).map(|heard| {
-                is_only_a_no = heard.is_only_a_no;
-                heard.vote
-            }),
+            Said::Words(text) => match place::heard_at(self.place, &text) {
+                Ok(heard) => {
+                    is_only_a_no = heard.is_only_a_no;
+                    Ok(heard.vote)
+                }
+                Err(why) => {
+                    self.others |= why == place::NoVote::OtherNumbers;
+                    Err(why.name())
+                }
+            },
             Said::Chose(Choice::A) => Ok(one),
             Said::Chose(Choice::B) => Ok(two),
             // Counted, so that we see how often it was right, but never a vote.
@@ -479,7 +488,7 @@ impl<'a> Round<'a> {
         let enough = |group: &Group<'_>| sure(group) >= self.doubt.need_votes && leads(group) && group.voters.iter().any(|voter| *voter != JUDGE);
         let unreadable = |fact: &Fact| matches!(fact.kind.as_str(), "amount" | "number") && fact.value.num().is_none();
         let state = match (self.doubt.state, &clear) {
-            ("clear", Some(group)) if enough(group) && !fact.as_ref().is_some_and(unreadable) => State::Clear,
+            ("clear", Some(group)) if !self.others && enough(group) && !fact.as_ref().is_some_and(unreadable) => State::Clear,
             _ if groups.len() > 1 && self.place.is_ordinary() => State::Unsure,
             _ if groups.len() > 1 => State::Ask,
             _ if fact.as_ref().is_some_and(unreadable) => return self.not_checked(Why::Unreadable),

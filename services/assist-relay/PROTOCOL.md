@@ -1209,10 +1209,12 @@ is heard. When such a check begins, a `result` of `fact` with `held` says so: fr
 more, and without a yes of the third one the fact ends as `not_checked`. A number is heard again only when it stands in the words
 of each ear one time and in one piece. In two pieces ("5000 and 600" beside 5,600) it is a question at once, with the words of
 each ear, and nobody is paid for it; two times in one line it is red and then `not_checked`. No number is ever put together from
-two pieces here. An answer with another number near it ("5000 and then 900", "1 year and about 6 months", "2 hours and a half") is no
-yes, unless an ear wrote that number there too, or it surely counts something else ("5000 riyals for 12 months", "4000 and 3 shops").
-An answer with another value at the place is a "no" in any case, and both stand in the question; with such a number beside it, it is no
-yes for its own value: two engines that write "8000 riyals and 900" do not make 8,000 clear. "At 5" and "at 5 pm" are one time. Listening again needs the right `again`. What comes of it is a `result` of `fact`: `checking` with the number of `tries`
+two pieces here. An answer with another number near it ("5000 and then 900", "5000 and for the rest 900", "2 hours and a half") is no
+yes, unless an ear wrote that number on that side of its line too, or it surely counts something else ("5000 riyals for 12 months",
+"5000 riyals and 12 shops"). An answer with another value at the place is a "no" in any case, also with more numbers in the line
+("The price for 2 shops is 6000 riyals"), and both stand in the question; with such a number beside it, it is no yes for its own value:
+two engines that write "8000 riyals and 900" do not make 8,000 clear. When nobody can say which of its numbers is meant ("5000, sorry,
+7000", "6000 and 900 riyals" where the ears wrote 5,000), none of them stands in the question, and the ears' value is not clear any more. "At 5" and "at 5 pm" are one time. Listening again needs the right `again`. What comes of it is a `result` of `fact`: `checking` with the number of `tries`
 while it runs, then `clear` when enough different engines agree, and otherwise both readings with `ask` (`unsure` for an
 ordinary word). When nobody may or can listen (no right, switched off, no engine, no sound any more, no money), that
 comes at once. News that is lost with the connection does not come again: the app ends the doubt itself after its six
