@@ -242,7 +242,7 @@ enum Ours {
 fn our_number(known: &Known, at: usize, fact: usize, topic: Option<&String>) -> Option<Ours> {
     let number = &known.lines[at].line.facts[fact];
     let ours = |before: &Seen| {
-        let is_no_offer = |fact: usize| quiet::is_about_what_was_said(known, before, fact) || rules::is_a_limit(before, fact);
+        let is_no_offer = |fact: usize| quiet::is_about_what_was_said(before, fact) || rules::is_a_limit(before, fact);
         let how = |is_asked: bool| if is_asked { Ours::Asked } else { Ours::Said };
         if before.answer().is_some() {
             let its_fact = |said: &Said| before.line.facts.iter().position(|own| Some(&own.id) == said.fact_id.as_ref());

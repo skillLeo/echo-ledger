@@ -135,7 +135,7 @@ pub(crate) fn is_asked_for(known: &Known, seen: &Seen, finding: &Finding) -> boo
     let Some(fact) = seen.line.facts.iter().position(|fact| Some(&fact.id) == finding.fact_id.as_ref()).filter(|_| is_value) else { return false };
     let number = &seen.places[fact];
     let is_question = seen.answer().is_some_and(|answer| answer.act == Act::Question) && !is_told(seen, number);
-    seen.is_asked(number, is_question) && !is_about_what_was_said(known, seen, fact)
+    seen.is_asked(number, is_question) && !is_about_what_was_said(seen, fact) && !was_given(known, seen, fact)
 }
 
 /// "Your email says 4,000 for the website." The first look may call it a question, but the ear wrote a full stop behind it, a word in
@@ -171,6 +171,11 @@ fn also_with_a_not(seen: &Seen, list: List) -> Vec<Range<usize>> {
 
 /// "You gave us the website for 4,000?" is about the number and about us: every word of the part is known. "My friend" and a name
 /// are not, and no list can hold all who may have got it. Nothing in the part wants or supposes, and no "and" begins something else.
+fn was_given(known: &Known, seen: &Seen, fact: usize) -> bool {
+    let is_judged = seen.has_a_not(fact) && seen.holds(List::Judges);
+    !is_judged && also_with_a_not(seen, List::AsksWhatWasGiven).iter().any(|given| gives_it(known, seen, given, &seen.places[fact]))
+}
+
 fn gives_it(known: &Known, seen: &Seen, given: &Range<usize>, number: &Range<usize>) -> bool {
     // "My friend" may be the one who got it.
     const WISHES: [List; 4] = [List::AsksFor, List::Condition, List::Maybe, List::CallsYou];
@@ -226,7 +231,7 @@ fn asks_anew_behind(seen: &Seen, said: &Range<usize>, number: &Range<usize>) -> 
 /// 4,000?" does not: "you said" belongs to the number before. "Is it 4,000?" asks how it stands, unless something in it wants the
 /// value: "is it possible for 4,000?". A "not" asks for a yes, so "isn't 4,000 what you told me?" says it too, but "isn't 4,000
 /// enough?" only asks for an opinion.
-pub(crate) fn is_about_what_was_said(known: &Known, seen: &Seen, fact: usize) -> bool {
+pub(crate) fn is_about_what_was_said(seen: &Seen, fact: usize) -> bool {
     let number = &seen.places[fact];
     let Some(sentence) = seen.sentence_of(number.start) else { return false };
     let places = |list: List| words::find(list, &seen.words, seen.lang).into_iter().map(|(at, _)| at).filter(|at| sentence.words.contains(&at.start));
@@ -236,9 +241,6 @@ pub(crate) fn is_about_what_was_said(known: &Known, seen: &Seen, fact: usize) ->
     let is_not = seen.has_a_not(fact);
     if is_not && places(List::Judges).next().is_some() {
         return false;
-    }
-    if also_with_a_not(seen, List::AsksWhatWasGiven).iter().any(|at| is_free(at) && gives_it(known, seen, at, number)) {
-        return true;
     }
     let said: Vec<Range<usize>> = also_with_a_not(seen, List::AsksWhatWasSaid).into_iter().filter(|at| sentence.words.contains(&at.start) && is_free(at) && !is_supposed(seen, at) && !asks_anew_behind(seen, at, number)).collect();
     let own_part = seen.numbers().map(|(fact, _)| seen.places[fact].end).filter(|end| *end <= number.start && sentence.words.contains(end)).max().unwrap_or(sentence.words.start);
