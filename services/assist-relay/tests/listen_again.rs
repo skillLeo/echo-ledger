@@ -311,6 +311,90 @@ async fn a_fact_in_a_line_that_is_hard_to_hear_is_never_clear_by_two_ears() {
     }
 }
 
+/// The second engine agrees, but only after the line has settled without it. The value it agrees on gets the same check as one that
+/// it heard in time: a third one listens, and our user sees it only when that one heard another number.
+#[tokio::test(start_paused = true)]
+async fn a_second_ear_that_is_late_starts_the_check_that_nobody_sees_too() {
+    for (text, unsure, sound, third, wanted) in [
+        (FOUR, "4000", None, Some(FOUR), "clear"),
+        (FOUR, "4000", None, Some(SIX), "ask"),
+        (FOUR, "", Some("quiet"), Some(FOUR), "clear"),
+        (FOUR, "", Some("quiet"), Some(SIX), "ask"),
+        (FOUR, "", Some("gaps"), Some(FOUR), "clear"),
+        (FOUR, "", Some("gaps"), Some(SIX), "ask"),
+        // Fifteen or fifty needs two ears, and in a line that everybody could hear they are enough.
+        (FIFTEEN, "", Some("normal"), None, "clear"),
+        (FIFTEEN, "", None, None, "clear"),
+    ] {
+        let case = format!("{unsure:?} {sound:?} {third:?}");
+        let relay = relay();
+        relay.stage.does("mai-2.5", says(1_400, text));
+        // Those who are asked in its place, because it is slow, have no answer. Then they are the ones who can listen again.
+        let nobody = fails(0, EngineError::BadAnswer);
+        for other in ["groq-whisper", "gpt-transcribe"] {
+            let then = says(700, third.unwrap_or(text));
+            relay.stage.does_first(other, &[nobody, then]);
+        }
+        let mut app = App::new(&relay, AGAIN).await;
+        app.sound = sound;
+        app.line(text, "en", unsure).await;
+        // 1.45 s after its last word, which was half a second ago.
+        app.pass(1_000).await;
+        let line = app.now_shown();
+        let (state, ears) = (&line["facts"][0]["state"], &line["ears"]);
+        assert_eq!(
+            (state, ears),
+            (&json!("held"), &json!(1)),
+            "{case}: settled alone"
+        );
+        relay.stage.who();
+        app.pass(9_000).await;
+        let states = names(&app);
+        assert_eq!(states.last().unwrap(), wanted, "{case}: {states:?}");
+        assert_eq!(
+            states.contains(&"checking".to_owned()),
+            wanted == "ask",
+            "{case}: {states:?}"
+        );
+        let who = relay.stage.who();
+        assert_eq!(
+            who.first(),
+            third.map(|_| &"groq-whisper"),
+            "{case}: {who:?}"
+        );
+        // It ends, or the question comes, when the third one has answered, and not when the time is over.
+        let second = app.states()[1].0;
+        assert!(second < 4_500, "{case}: {:?}", app.states());
+        if third.is_some() {
+            let ears = app.now_shown()["facts"][0]["ears"].as_u64();
+            assert_eq!(ears, Some(if wanted == "clear" { 3 } else { 2 }), "{case}");
+        }
+    }
+}
+
+/// The answer of the second engine and the settled line pass each other on the way. The relay has the answer first, the app
+/// has its settled line first, and the check begins all the same.
+#[tokio::test(start_paused = true)]
+async fn an_answer_that_meets_the_settled_line_on_its_way_starts_the_check_too() {
+    for (third, wanted) in [(FOUR, "clear"), (SIX, "ask")] {
+        let relay = relay();
+        relay.stage.does("mai-2.5", says(600, FOUR));
+        relay.stage.does("groq-whisper", says(700, third));
+        let mut app = App::new(&relay, AGAIN).await;
+        app.line(FOUR, "en", "4000").await;
+        // The answer waits at the door, and the app does not look.
+        tokio::time::sleep(std::time::Duration::from_millis(1_500)).await;
+        let out = app.keeper.tick(app.now());
+        app.give(out).await;
+        assert_eq!(names(&app).last().unwrap(), "held");
+        app.pass(8_500).await;
+        let states = names(&app);
+        assert_eq!(states.last().unwrap(), wanted, "{states:?}");
+        assert_eq!(relay.stage.who()[..2], ["mai-2.5", "groq-whisper"]);
+        assert!(app.states()[1].0 < 4_500, "{:?}", app.states());
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn arabic_and_urdu_go_the_same_way() {
     for (lang, one, two, value, third) in [
