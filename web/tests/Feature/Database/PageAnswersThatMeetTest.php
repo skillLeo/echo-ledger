@@ -26,9 +26,10 @@ require_once dirname(__DIR__).'/Madad/Support/page_files.php';
 beforeEach(function (): void {
     Livewire::flushState();
     madadOpen(base_path('routes/madad'));
-    pageSwitch(true);
     Storage::fake('recordings');
     saveForEverybody($this);
+    // After it, because it takes back what was saved before: the switch is a row, and without it every page is a 404.
+    pageSwitch(true);
 });
 
 afterEach(fn () => putBackWhatWasThere($this));
