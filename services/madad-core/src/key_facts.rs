@@ -18,7 +18,6 @@ use serde_json::Value as J;
 pub use crate::compare::{Doubt, compare, same, sound_alike, sounds_like_another};
 use crate::data::{number_words, strings};
 use crate::difflib::SequenceMatcher;
-use crate::spelled::{Role, Spelling};
 use crate::text::{Token, fold, is_alpha, is_decimal, is_mark, is_space, slice, strip, tokens, tokens_of};
 use crate::value::{Value, is_int, num_str, num_with_commas, py_floordiv, py_mod, py_round_int, tidy};
 
@@ -103,11 +102,6 @@ pub struct Fact {
     /// The word for its coin is an ordinary one too: "1,200 reels" are 1,200 riyals, or films. Or its number may be two:
     /// "7,000, 200 rupees". Clear only when the other ear heard the coin, or the one number.
     pub late: bool,
-    /// A word of it stands in no list, and only its letters say that it is a number. That is good beside the other ear, and it is no voice
-    /// of its own.
-    pub guessed: bool,
-    /// Its hundreds stand behind the coin, 8000 ريال و900: one price of 8,900, as it is said, and now and then two.
-    pub coin_inside: bool,
     /// With the number before it this may be one number. Two ears decide it.
     pub pieces: Option<Pieces>,
     /// The word behind this number may be its coin. Two ears decide it.
@@ -152,8 +146,6 @@ impl Fact {
             range: None,
             per: None,
             odd: false,
-            guessed: false,
-            coin_inside: false,
             late: false,
             pieces: None,
             coin: None,
@@ -442,8 +434,6 @@ pub struct Words {
     english: HashSet<String>,
     /// ون, فور, تو: ordinary words too, so they are numbers only beside another one of `english`, a hundred or a thousand.
     english_beside: HashMap<String, f64>,
-    /// اینڈ joins two English numbers behind a hundred or a thousand: سکس ہنڈرڈ اینڈ ففٹی is 650.
-    english_and: HashSet<String>,
     weak: HashSet<String>,
     and: HashSet<String>,
     point: HashSet<String>,
@@ -501,8 +491,6 @@ pub struct Words {
     quarter: HashSet<String>,
     skip: Phrases,
     that_one: ThatOne,
-    /// All of its number words, to find the one that a wrong spelling is near to.
-    spellings: Vec<Spelling>,
 }
 
 impl Words {
@@ -527,19 +515,6 @@ impl Words {
             }
         }
         let once = once.into_iter().filter_map(|(short, word)| Some((short, word?.0))).collect();
-        let mut spellings: Vec<Spelling> = Vec::new();
-        for (keys, role) in [
-            (&["value", "hundreds", "joined_scale", "dual_scale"][..], Role::Number),
-            (&["scale"], Role::Scale),
-            (&["prefix_part"], Role::Part),
-            (&["ordinal", "loan_ordinal"], Role::Ordinal),
-        ] {
-            let hundreds = set("hundred").into_iter().map(|w| (w, 100.0)).filter(|_| role == Role::Scale);
-            for (word, value) in keys.iter().flat_map(|k| list(k)).chain(hundreds) {
-                let usual = spellings.iter().find(|s| s.role == role && s.value == value).map_or(&word, |s| &s.usual).clone();
-                spellings.push(Spelling { letters: word.chars().collect(), usual, value, role });
-            }
-        }
         Words {
             lang: lang.to_string(),
             value: map("value"),
@@ -554,7 +529,6 @@ impl Words {
             loan: strings(&src["loan"]).iter().map(|w| f(w)).filter(|w| w.chars().count() >= 4).collect(),
             english: set("english"),
             english_beside: map("english_beside"),
-            english_and: set("english_and"),
             weak: set("weak"),
             and: set("and"),
             point: set("point"),
@@ -597,7 +571,6 @@ impl Words {
                 let sizes = src["foot"]["sizes"].as_array().into_iter().flatten().filter_map(J::as_f64).collect();
                 ThatOne { beside, kind, the, not_after, foot: (sizes, list(&src["foot"]["words"])) }
             },
-            spellings,
         }
     }
 }
@@ -1244,18 +1217,6 @@ fn is_cut(b: &Book, lang: &str, toks: &[Token], i: usize) -> bool {
     scale(&b.words) || (then.latin && scale(&b.en)) || [&b.currency, &b.percent, &b.duration].iter().any(|p| p.at(toks, i + 2, lang == "ar").is_some())
 }
 
-/// A word of another list: money, a week, a day, "after", "not".
-fn is_known(b: &Book, lang: &str, t: &[Token], i: usize) -> bool {
-    let tables = [&b.currency, &b.percent, &b.duration, &b.per, &b.weekday, &b.month, &b.day, &b.prayer, &b.event, &b.before, &b.after, &b.maybe_not];
-    tables.iter().any(|p| p.at(t, i, lang == "ar").is_some()) || b.not.contains(&t[i].word)
-}
-
-/// The number words of a language, or the English ones for a word in Latin letters.
-pub(crate) fn spellings(lang: &str, latin: bool) -> &'static [Spelling] {
-    let b = book(language(lang));
-    if latin && matches!(b.words.lang.as_str(), "ar" | "ur" | "en") { &b.en.spellings } else { &b.words.spellings }
-}
-
 /// What the whole line says about one word of it, found once: every word asks, and a line can be long.
 struct Whole {
     question: bool,
@@ -1461,9 +1422,7 @@ impl<'a> Reader<'a> {
         if l.point.contains(w) {
             return look(K::Point, 0.0, false);
         }
-        let big = |p: usize| self.english_word(p) && (l.hundred.contains(self.word(p)) || l.scale.contains_key(self.word(p)));
-        let and = l.and.contains(w) || l.english_and.contains(w) && i.checked_sub(1).is_some_and(big) && self.english_number(i + 1);
-        if and { look(K::And, 0.0, false) } else { None }
+        if l.and.contains(w) { look(K::And, 0.0, false) } else { None }
     }
 
     /// An English number word in other letters stands there: فيفتي, ہنڈرڈ, پوائنٹ.
@@ -2245,12 +2204,12 @@ impl<'a> Reader<'a> {
     }
 
     /// Two numbers that nobody says one behind the other: together they are one, and the text alone does not say it for sure. Neither of them is
-    /// ever clear, and beside the whole number in the other ear they are that number.
+    /// ever clear, and beside the whole number in the other ear they are one question.
     fn never_two(&self, a: &Fact, b: &Fact) -> Option<Pieces> {
         let (last, first, end) = (self.token_at(a.end - 1)?, self.token_at(b.start)?, self.token_at(b.end - 1)?);
         let is_number = a.kind == "number" && matches!(b.kind.as_str(), "number" | "amount") && first > last;
         let value = is_number.then(|| self.hundreds_unsaid(a, b, (last, first, end)).or_else(|| self.with_word_hundred(a, b, (last, first)))).flatten()?;
-        Some(Pieces { at: (a.start, b.end), value, written: None, alone: false, or: Or::Nothing })
+        Some(Pieces { at: (a.start, b.end), value, written: None, alone: false, or: Or::Said })
     }
 
     /// "Four thousand five fifty" is 4,550 with its "hundred" left out, and no 4,005 and 50. "In two thousand five fifty people came" is a year
@@ -3411,18 +3370,11 @@ impl<'a> Reader<'a> {
         chars.len() >= 4 && l.loan.iter().any(|x| close(x, 0.75)) || chars.len() >= 5 && l.value.keys().filter(|x| x.chars().count() >= 5).any(|x| close(x, 0.8))
     }
 
+    /// A word of another list: money, a week, a day, "after", "not".
     fn known(&self, i: usize) -> bool {
-        is_known(self.b, self.lang, &self.toks, i)
-    }
-
-    /// The words from character `start` to `end` are read as this one.
-    fn say(&mut self, (start, end, word): &Said) {
-        let first = self.toks.iter().position(|t| t.start == *start);
-        let last = self.toks.iter().position(|t| t.end == *end);
-        let (Some(first), Some(last)) = (first, last) else { return };
-        self.toks.drain(first + 1..=last);
-        let t = &mut self.toks[first];
-        (t.word, t.text, t.end) = (word.clone(), slice(&self.chars, *start, *end), *end);
+        let (t, b) = (&self.toks, self.b);
+        let tables = [&b.currency, &b.percent, &b.duration, &b.per, &b.weekday, &b.month, &b.day, &b.prayer, &b.event, &b.before, &b.after, &b.maybe_not];
+        tables.iter().any(|p| p.at(t, i, self.lang == "ar").is_some()) || b.not.contains(self.word(i))
     }
 
     /// Where a number begins that nobody can read whole, although a part of it can be read: سیوون تھاؤزنڈ is no 1000,
@@ -3642,7 +3594,7 @@ impl<'a> Reader<'a> {
                     return Some((Some(Fact::new("amount", whole, Some(&unit.name()))), next));
                 }
                 if let Some((whole, next)) = self.with_hundreds(value, &unit.name(), j + hn) {
-                    return Some((Some(Fact { coin_inside: true, ..Fact::new("amount", whole, Some(&unit.name())) }), next));
+                    return Some((Some(Fact::new("amount", whole, Some(&unit.name()))), next));
                 }
                 let mut f = Fact::new("amount", value, Some(&unit.name())).with_also(&also).sized(range);
                 f.bare = bare;
@@ -4237,44 +4189,10 @@ pub(crate) struct Line {
     pub broken: Option<(usize, usize)>,
     /// What [`answer_at`] says of it.
     pub answer: Option<(&'static str, usize, usize)>,
-    /// The words that were read as others ([`line_said`]).
-    pub said: Vec<Said>,
-}
-
-/// Words of a line that are read as another one: where they stand, in characters, and that word.
-pub(crate) type Said = (usize, usize, String);
-
-impl Line {
-    /// No list has this word: it is no number, no coin, no day and no "not".
-    pub(crate) fn nobody_knows(&self, i: usize, lang: &str) -> bool {
-        let long = self.toks[i].word.chars().count() > 2;
-        long && self.marks[i] == Mark::None && self.is_word(i) && !is_known(book(lang), lang, &self.toks, i)
-    }
-
-    /// Letters only, and not one of the words that would be another one without its hamza.
-    pub(crate) fn is_word(&self, i: usize) -> bool {
-        self.toks[i].word.chars().all(char::is_alphabetic)
-    }
-
-    /// ساتھی, تیرے: ordinary words that are nearly a number word.
-    pub(crate) fn is_like_a_number(&self, i: usize, lang: &str) -> bool {
-        book(lang).words.like_no_number.contains(&self.toks[i].word)
-    }
-
-    /// ساتھ is "with", and seven only in front of a thousand.
-    pub(crate) fn is_with(&self, i: usize, lang: &str) -> bool {
-        book(lang).words.with_before_scale.contains_key(&self.toks[i].word)
-    }
 }
 
 pub(crate) fn line(text: &str, lang: &str) -> Line {
-    line_said(text, lang, &[])
-}
-
-/// [`line`] with some of its words read as others.
-pub(crate) fn line_said(text: &str, lang: &str, said: &[Said]) -> Line {
-    let mut r = Reader::new(text, lang);
-    said.iter().for_each(|one| r.say(one));
+    let r = Reader::new(text, lang);
     let (mut every, weak) = r.facts_and_weak();
     let answer = answer_in(&r, text, &every, &weak);
     every.extend(weak);
@@ -4313,7 +4231,6 @@ pub(crate) fn line_said(text: &str, lang: &str, said: &[Said]) -> Line {
         maybe_not,
         answer,
         every,
-        said: said.to_vec(),
         toks: r.toks.clone(),
         chars: r.chars,
     }

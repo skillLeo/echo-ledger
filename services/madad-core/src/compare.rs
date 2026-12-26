@@ -16,8 +16,7 @@ use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 use crate::difflib::SequenceMatcher;
-use crate::key_facts::{Fact, Line, Mark, Or, Phrases, Pieces, book, guess_lang, is_changed_by_a_letter, language, line, line_said, lists, or_a_thousandth, spellings, which_day};
-use crate::spelled::{Spelling, surely};
+use crate::key_facts::{Fact, Line, Mark, Or, Phrases, Pieces, book, guess_lang, is_changed_by_a_letter, language, line, lists, or_a_thousandth, which_day};
 use crate::text::{Token, slice};
 use crate::value::{Value, py_mod};
 
@@ -475,24 +474,14 @@ pub(crate) fn two_ears_of(first: &str, second: &str, lang: &str, keep: bool) -> 
     let (mut la, mut lb) = (line(first, lang), line(second, lang));
     let listed = |l: Line| l.every.into_iter().filter(|f| !f.weak).collect();
     let ends = |l: &Line| l.toks.iter().map(|t| (t.start, t.end)).collect();
-    if no_line(&la, &lb) {
-        let places = Places { first: ends(&la), second: ends(&lb), beside: None };
-        let (broken, answers) = ([la.broken, lb.broken], [la.answer, lb.answer]);
-        return Compared { doubts: all_doubts(&la), first: listed(la), second: listed(lb), pairs: Vec::new(), alone: Vec::new(), checks: Vec::new(), alike: 0.0, places, broken, answers };
-    }
-    let mut beside = Beside::new(&la.toks, &lb.toks);
-    if as_spelled(&mut lb, second, &la, lang, &|r| beside.place_in_b(r)) {
-        beside = Beside::new(&la.toks, &lb.toks);
-    }
-    if as_spelled(&mut la, first, &lb, lang, &|r| beside.place_in_a(r)) {
-        beside = Beside::new(&la.toks, &lb.toks);
-    }
-    nearly_more(&mut la, lang);
-    nearly_more(&mut lb, lang);
     let places = Places { first: ends(&la), second: ends(&lb), beside: None };
     let (broken, answers) = ([la.broken, lb.broken], [la.answer, lb.answer]);
+    if no_line(&la, &lb) {
+        return Compared { doubts: all_doubts(&la), first: listed(la), second: listed(lb), pairs: Vec::new(), alone: Vec::new(), checks: Vec::new(), alike: 0.0, places, broken, answers };
+    }
     let near = share(&la, &lb);
     let short = places.few_words();
+    let beside = Beside::new(&la.toks, &lb.toks);
     let (broken_a, broken_b) = (in_pieces(&la, &lb, &|own, other| beside.touch(own, other)), in_pieces(&lb, &la, &|own, other| beside.touch(other, own)));
     in_one(&mut la, broken_a, |or| or == Or::Nothing && !keep);
     in_one(&mut lb, broken_b, |or| or != Or::Nothing || keep);
@@ -525,82 +514,6 @@ pub(crate) fn two_ears_of(first: &str, second: &str, lang: &str, keep: bool) -> 
     }
     (out.first, out.second, out.places.beside) = (listed(la), listed(lb), Some(beside));
     out
-}
-
-/// The words that differ around a number, at most so many: in a longer run nobody can say which one belongs to it.
-const AROUND: usize = 8;
-
-/// So many times one line is read anew with another word in it, at most.
-pub(crate) const TRIES: usize = 10;
-
-/// A number word in a spelling that no list has, "چوتر ہزار" beside 74,000, is the number of the other ear when it can be no other number
-/// ([`broken_number`]). It counts only beside an ear that heard it plainly (`Fact::late`). Every other word stays what it was, and the two
-/// ears are a question: "یار ہزار" beside 4,000 is "friend, a thousand". True when a word is read as another one now.
-fn as_spelled(own: &mut Line, text: &str, other: &Line, lang: &str, there: &dyn Fn(&Range<usize>) -> Option<Range<usize>>) -> bool {
-    // where the other ear's numbers stand, in characters: a line that is read anew may have other words
-    let numbers = other.every.iter().filter(|f| COUNT.contains(&f.kind.as_str()) && !f.weak && !f.odd && !f.late);
-    let numbers: Vec<(&Fact, (i64, i64))> = numbers.filter_map(|f| Some((f, there(&span(&other.toks, f)).filter(|r| r.len() <= AROUND).and_then(|r| place(&own.toks, &r))?))).collect();
-    let mut changed = false;
-    let mut tries = TRIES;
-    for (f, (from, to)) in numbers {
-        if own.every.iter().any(|g| g.start < to && from < g.end && same(f, g)) {
-            continue;
-        }
-        let first = own.toks.iter().position(|t| t.start as i64 >= from);
-        let Some(r) = first.map(|first| first..first + own.toks[first..].iter().take_while(|t| t.end as i64 <= to).count()) else { continue };
-        if let Some(line) = read_as(own, text, f, &r, lang, &mut tries) {
-            (*own, changed) = (line, true);
-        }
-    }
-    changed
-}
-
-/// The number of a word that no list has and that is no part of a number or a time already.
-fn broken_number(own: &Line, i: usize, lang: &str) -> Option<&'static Spelling> {
-    let is_read = |g: &Fact| !g.weak && g.value.num().is_some() && g.start <= own.toks[i].start as i64 && own.toks[i].end as i64 <= g.end;
-    let is_strange = language(lang) == "ur" && !own.toks[i].latin && own.nobody_knows(i, lang) && !own.is_like_a_number(i, lang) && !own.every.iter().any(is_read);
-    is_strange.then(|| surely(&own.toks[i].word, spellings(lang, false))).flatten()
-}
-
-/// `own` with one misspelled word of `r` read as a part of the number `f`.
-fn read_as(own: &Line, text: &str, f: &Fact, r: &Range<usize>, lang: &str, tries: &mut usize) -> Option<Line> {
-    for (at, one) in r.clone().filter_map(|i| Some((i, broken_number(own, i, lang)?))) {
-        // a line full of such words costs no more than any other: the rest stays as the ears wrote it
-        *tries = tries.checked_sub(1)?;
-        let (start, end) = (own.toks[at].start, own.toks[at].end);
-        let mut said = own.said.clone();
-        said.push((start, end, one.usual.clone()));
-        let mut line = line_said(text, lang, &said);
-        // a number that was guessed before this one stays a guess
-        for x in own.every.iter().filter(|x| x.guessed) {
-            if let Some(y) = line.every.iter_mut().find(|y| (y.start, y.end) == (x.start, x.end)) {
-                *y = Fact { uid: y.uid, ..x.clone() };
-            }
-        }
-        let (start, end) = (start as i64, end as i64);
-        let Some(n) = line.every.iter().position(|g| !g.weak && g.start <= start && end <= g.end && same(f, g)) else { continue };
-        let g = &line.every[n];
-        // the other facts of the line stand as they stood
-        let is_kept = |x: &Fact| x.start < g.end && g.start < x.end || line.every.iter().any(|y| x.start == y.start && x.value == y.value);
-        // nothing of a number beside it, or one more word before it that nobody can read
-        let is_alone = g.start == start && g.end == end;
-        let is_behind = own.toks.iter().position(|t| t.start as i64 == g.start).and_then(|k| k.checked_sub(1)).is_some_and(|k| k >= r.start && own.nobody_knows(k, lang));
-        if own.every.iter().all(is_kept) && !is_alone && !is_behind {
-            (line.every[n].late, line.every[n].guessed) = (true, true);
-            return Some(line);
-        }
-    }
-    None
-}
-
-/// "چوتر ہزار" is no 1,000 either when both ears wrote it, and "ساتھ لاکھ" may be 7, 60 or "with" and one lakh.
-fn nearly_more(own: &mut Line, lang: &str) {
-    let is_more = |g: &Fact| {
-        let at = span(&own.toks, g).start;
-        g.bare && own.toks[at].gap == " " && at.checked_sub(1).is_some_and(|k| own.is_with(k, lang) || broken_number(own, k, lang).is_some())
-    };
-    let found: Vec<bool> = own.every.iter().map(is_more).collect();
-    own.every.iter_mut().zip(found).filter(|(_, more)| *more).for_each(|(g, _)| (g.odd, g.guessed) = (true, true));
 }
 
 /// A number that an ear wrote in two pieces, and what the other ear has there.

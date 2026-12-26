@@ -18270,32 +18270,6 @@
    "note": "and \"hundred\""
   },
   {
-   "id": "R1418",
-   "lang": "ur",
-   "text": "ریٹ سکس ہنڈرڈ اینڈ ففٹی درہمز ہے",
-   "facts": [
-    [
-     "amount",
-     650,
-     "dirham"
-    ]
-   ],
-   "note": "\"six hundred and fifty\" in Urdu letters is one number"
-  },
-  {
-   "id": "R1419",
-   "lang": "ur",
-   "text": "بجٹ ٹو ہنڈرڈ اینڈ ففٹی تھاؤزن ڈالرز ہے",
-   "facts": [
-    [
-     "amount",
-     250000,
-     "dollar"
-    ]
-   ],
-   "note": "two hundred and fifty thousand"
-  },
-  {
    "id": "R1420",
    "lang": "ur",
    "text": "روم فائیو اینڈ سکس دیکھیں",
@@ -18454,19 +18428,6 @@
     ]
    ],
    "note": "the tenth of September"
-  },
-  {
-   "id": "R1432",
-   "lang": "ur",
-   "text": "اس پر دوہزار دو سو ریال لگے",
-   "facts": [
-    [
-     "amount",
-     2200,
-     "riyal"
-    ]
-   ],
-   "note": "\"two thousand\" in one word"
   },
   {
    "id": "R1433",

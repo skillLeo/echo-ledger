@@ -357,7 +357,7 @@ final class Reader
             isset($l->half[$w]) => ['half', 0.5, false],
             isset($l->quarter[$w]) => ['quarter', 0.25, false],
             isset($l->point[$w]) => ['point', 0, false],
-            isset($l->and[$w]), isset($l->englishAnd[$w]) && $this->isEnglishAnd($i, $l) => ['and', 0, false],
+            isset($l->and[$w]) => ['and', 0, false],
             default => null,
         };
     }
@@ -372,14 +372,6 @@ final class Reader
     private function isEnglishNumber(int $i): bool
     {
         return $this->isEnglishWord($i) || isset($this->b->words->englishBeside[$this->word($i)]);
-    }
-
-    /** An English hundred or thousand before the word, an English number behind it: سکس ہنڈرڈ اینڈ ففٹی. */
-    private function isEnglishAnd(int $i, Words $l): bool
-    {
-        $before = $i > 0 && $this->isEnglishWord($i - 1) ? $this->word($i - 1) : null;
-
-        return $before !== null && (isset($l->hundred[$before]) || isset($l->scale[$before])) && $this->isEnglishNumber($i + 1);
     }
 
     /** The word before is a number or the end of one, with nothing but a space between: مئة وخمسين ألفا. */

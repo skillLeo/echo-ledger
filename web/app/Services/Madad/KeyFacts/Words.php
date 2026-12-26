@@ -41,9 +41,6 @@ final class Words
     /** @var array<string, int|float> ون, فور, تو: ordinary words too, numbers only beside another one of [$english], a hundred or a thousand */
     public readonly array $englishBeside;
 
-    /** @var array<string, true> اینڈ joins two English numbers behind a hundred or a thousand: سکس ہنڈرڈ اینڈ ففٹی is 650 */
-    public readonly array $englishAnd;
-
     /** @var array<string, int|float> English ordinals in the letters of this language: سکسٹینتھ, فيفتينث */
     public readonly array $loanOrdinal;
 
@@ -173,7 +170,6 @@ final class Words
         $this->loan = array_values(array_filter($this->words($src['loan'] ?? []), static fn (string $w): bool => mb_strlen($w) >= 4));
         $this->english = $set('english');
         $this->englishBeside = $map('english_beside');
-        $this->englishAnd = $set('english_and');
         $this->loanOrdinal = $map('loan_ordinal');
         $this->weak = $set('weak');
         $this->weakFirst = $set('weak_first');
