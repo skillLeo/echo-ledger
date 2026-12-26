@@ -323,6 +323,6 @@ final class Belongs
             return Refusal::Doubt;
         }
 
-        return new Value($value->kind, $value->value, $value->fact, $value->per ?? $pers[0] ?? null, $value->soft, $value->tax ?? $tax, $value->time, $value->check);
+        return new Value($value->kind, $value->value, $value->fact, $value->per ?? $pers[0] ?? null, $value->soft, $value->tax ?? $tax, $value->time, $value->check, $value->half);
     }
 }

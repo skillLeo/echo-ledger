@@ -136,7 +136,8 @@ final class TwoValues
     }
 
     /**
-     * Another number for the same thing. 50% and 5,000 do not disagree, and neither do 5,000 riyals and 5,000 SAR.
+     * Another number for the same thing. 50% and 5,000 do not disagree, and neither do 5,000 riyals and 5,000 SAR. The same day at 19:00
+     * and at seven in the morning do, when both say an hour; one whose half of the day nobody knows fits to both.
      *
      * @param  array<string, mixed>  $a
      * @param  array<string, mixed>  $b
@@ -145,7 +146,8 @@ final class TwoValues
     {
         $read = static fn (array $value): Fact => new Fact((string) ($value['kind'] ?? ''), $value['value'] ?? null, isset($value['unit']) ? (string) $value['unit'] : null);
 
-        return ($a['kind'] ?? null) === ($b['kind'] ?? null) && (! KeyFacts::same($read($a), $read($b)) || ($a['per'] ?? null) !== ($b['per'] ?? null));
+        return ($a['kind'] ?? null) === ($b['kind'] ?? null) && (! KeyFacts::same($read($a), $read($b)) || ($a['per'] ?? null) !== ($b['per'] ?? null)
+            || (isset($a['time'], $b['time']) && ! KeyFacts::same(new Fact('time', $a['time'], $a['half'] ?? null), new Fact('time', $b['time'], $b['half'] ?? null))));
     }
 
     /**

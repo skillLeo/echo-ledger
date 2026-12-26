@@ -441,7 +441,7 @@ final class ValueGate
 
         $value = new Value(
             kind: $fact->kind, value: $fact->value ?? '', fact: $fact, per: $per,
-            soft: $fact->soft || self::isRoughly($here, $fact, $free['change']) || Nearby::stands('roughly_in_clause', $here, 'clause'), tax: $tax, time: $time, check: self::isNotOnPage($line, $fact->value) || self::isNotOnPage($line, $time),
+            soft: $fact->soft || self::isRoughly($here, $fact, $free['change']) || Nearby::stands('roughly_in_clause', $here, 'clause'), tax: $tax, time: $time?->value, check: self::isNotOnPage($line, $fact->value) || self::isNotOnPage($line, $time?->value), half: $time?->unit,
         );
         $next = $money && $fact->kind !== 'percent' ? Belongs::nextSentence($here->sentence(PHP_INT_MAX)) : null;
 
@@ -664,12 +664,12 @@ final class ValueGate
 
     // ---- Words that belong to a value -------------------------------------------------------------------------------
 
-    /** The one time said together with the day. */
-    private static function time(Span $quote): int|float|string|null
+    /** The one time said together with the day, when it is known in which half of the day it is. */
+    private static function time(Span $quote): ?Fact
     {
         $times = array_values(array_filter($quote->line->facts(), static fn (Fact $f): bool => $f->kind === 'time' && $quote->holds($f->start, $f->end)));
 
-        return count($times) === 1 && $times[0]->also === [] && $times[0]->unit !== null ? $times[0]->value : null;
+        return count($times) === 1 && $times[0]->also === [] && $times[0]->unit !== null ? $times[0] : null;
     }
 
     /**
