@@ -58,13 +58,13 @@ it('says how far it looked when the call is too long to wait for', function () {
     expect(heardCall(['The website is 5,000 riyals'])->until)->toBeNull();
 });
 
-function ownRules(string $op = 'at_least', int $value = 4500, array $more = []): OwnRules
+function answerRules(string $op = 'at_least', int $value = 4500, array $more = []): OwnRules
 {
     return new OwnRules([['id' => 'r', 'kind' => 'price', 'op' => $op, 'text' => 'RULE', 'topic_id' => null, 'value' => ['kind' => 'amount', 'value' => $value, 'unit' => 'SAR'], ...$more]], '2027-01-05', 'SA');
 }
 
 it('says when a new price breaks a rule, and when it is exactly the limit', function (string $op, int $new, ?bool $breaks) {
-    $says = ownRules($op)->about(['money' => $op === 'at_most' ? 400000 : 500000, 'unit' => 'SAR'], ['money' => $new, 'unit' => 'SAR']);
+    $says = answerRules($op)->about(['money' => $op === 'at_most' ? 400000 : 500000, 'unit' => 'SAR'], ['money' => $new, 'unit' => 'SAR']);
     expect($says)->toBe($breaks === null ? [] : [['text' => 'RULE', 'breaks' => $breaks]]);
 })->with([
     'above the lowest price' => ['at_least', 460000, null], 'the lowest price' => ['at_least', 450000, false], 'one coin below it' => ['at_least', 449999, true],
@@ -73,13 +73,13 @@ it('says when a new price breaks a rule, and when it is exactly the limit', func
 
 it('keeps a rule out of a line that it is not about', function () {
     // 800 for a logo was below 4,500 before, too: the rule is about something else. And riyals say nothing about dollars.
-    expect(ownRules()->about(['money' => 80000, 'unit' => 'SAR'], ['money' => 70000, 'unit' => 'SAR']))->toBe([])
-        ->and(ownRules()->about(['money' => 500000, 'unit' => 'USD'], ['money' => 100000, 'unit' => 'USD']))->toBe([]);
+    expect(answerRules()->about(['money' => 80000, 'unit' => 'SAR'], ['money' => 70000, 'unit' => 'SAR']))->toBe([])
+        ->and(answerRules()->about(['money' => 500000, 'unit' => 'USD'], ['money' => 100000, 'unit' => 'USD']))->toBe([]);
 });
 
 it('finds the number of a private rule in what would leave the account, however it is written', function (string $words, bool $isTold) {
     $body = ['points' => [['id' => 'price', 'value' => ['money' => 500000, 'unit' => 'SAR']]]];
-    expect(ownRules()->isToldIn($words, $body))->toBe($isTold);
+    expect(answerRules()->isToldIn($words, $body))->toBe($isTold);
 })->with([
     ['My lowest is 4,500 SAR', true], ['4500', true], ['4 500 is my limit', true], ['4.500,00 SAR', true], ['٤٬٥٠٠ ريال', true], ['four thousand five hundred riyals', true],
     ['4.5k is the least', true], ['أقل سعر أربعة آلاف وخمسمئة ريال', true],
@@ -87,5 +87,5 @@ it('finds the number of a private rule in what would leave the account, however 
 ]);
 
 it('lets a number go that stands on the page anyway', function () {
-    expect(ownRules()->isToldIn('I can do 4,500 SAR', ['points' => [['id' => 'price', 'value' => ['money' => 450000, 'unit' => 'SAR']]]]))->toBeFalse();
+    expect(answerRules()->isToldIn('I can do 4,500 SAR', ['points' => [['id' => 'price', 'value' => ['money' => 450000, 'unit' => 'SAR']]]]))->toBeFalse();
 });
