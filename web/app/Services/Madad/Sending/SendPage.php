@@ -185,9 +185,10 @@ final class SendPage
         $now = self::of($this->pageId, $this->workspaceId, $this->owner) ?? throw new CannotSend('ended', 'page');
         $links = app(PageLinks::class);
         $link = $links->current($this->pageId, $this->workspaceId, (int) $this->owner->id, $order->to);
-        // Another address, another phone or other digits: the first ones may have been somebody else's, so the link that went there ends.
+        // Each number and each address has a link of its own: the one before may have been somebody else's, so what went there ends. Other
+        // digits are another phone too.
         $isOtherPhone = $link !== null && $phone !== null && $this->isOtherPhone($link, $order->to, $phone);
-        $isElsewhere = $isOtherPhone || ($email !== null && $link?->email !== null && strcasecmp($email, $link->email) !== 0) || ($last4 !== null && $link?->last4 !== null && $last4 !== $link->last4);
+        $isElsewhere = $isOtherPhone || ($email !== null && $link !== null && strcasecmp($email, (string) $link->email) !== 0) || ($last4 !== null && $link?->last4 !== null && $last4 !== $link->last4);
         // Typed digits count first. Those that are saved stay with the person, also when only their address was wrong.
         $locks = $order->locks ?? $link->locks ?? true;
         $digits = $last4 ?? ($isOtherPhone ? null : $link?->last4) ?? ($locks ? self::endOf($phone) : null);
@@ -223,14 +224,10 @@ final class SendPage
         };
     }
 
-    /** Whether [$phone] is not the one [$link] went to. Not known, as the owner picked the chat in WhatsApp: its last digits tell, else it is another. */
+    /** Whether [$link] is not known to have gone to [$phone]: it went to another one, by email, or to a chat the owner picked in WhatsApp. */
     private function isOtherPhone(ClientAgreementLink $link, string $person, PhoneNumber $phone): bool
     {
-        return match (true) {
-            $link->phone_mark !== null => ! hash_equals($link->phone_mark, $this->markOf($person, $phone)),
-            $link->last4 !== null => $link->last4 !== self::endOf($phone),
-            default => $link->sent_by === How::WhatsApp,
-        };
+        return $link->phone_mark === null || ! hash_equals($link->phone_mark, $this->markOf($person, $phone));
     }
 
     /** A number as a mark that only this server can make, for one person of one page: the number itself is not kept. */

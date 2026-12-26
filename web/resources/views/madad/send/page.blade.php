@@ -80,6 +80,7 @@
                         <input class="field" id="email-{{ $person['id'] }}" name="email[{{ $person['id'] }}]" type="text" inputmode="email" dir="ltr" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="254" value="{{ $was('email', $person['id'], $person['email']) }}" @if ($bad('email', $person['id'])) aria-invalid="true" autofocus @endif>
                     </div>
                 @endforeach
+                @if (array_filter(array_column($people, 'link')) !== [])<p class="hint" data-of="whatsapp email">{{ $say('first_ends') }}</p>@endif
                 @if (! $mails)<p class="note" data-of="email">{{ $say('no_mail') }}</p>@endif
 
                 @if (count($languages) > 1)
@@ -114,7 +115,7 @@
                         <div data-digits="{{ $person['id'] }}" @if (! $locks || ! $picked($person)) hidden @endif>
                             <label class="label" for="last4-{{ $person['id'] }}">{{ $say('last4_of', ['person' => $person['first']]) }}</label>
                             <input class="field short" id="last4-{{ $person['id'] }}" name="last4[{{ $person['id'] }}]" type="text" inputmode="numeric" dir="ltr" autocomplete="off" maxlength="4" value="{{ $was('last4', $person['id']) }}" @if ($bad('last4', $person['id'])) aria-invalid="true" autofocus @endif>
-                            @if ($person['link']?->last4 !== null)<p class="hint">{{ $say('last4_kept') }}</p>@endif
+                            @if ($person['link']?->last4 !== null)<p class="hint">{{ $say('last4_kept', ['digits' => $person['link']->last4]) }}</p>@endif
                         </div>
                     @endforeach
                 </div>
