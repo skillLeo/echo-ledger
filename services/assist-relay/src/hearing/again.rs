@@ -19,9 +19,9 @@ use std::time::Duration;
 use futures_util::future::{AbortHandle, Abortable};
 use futures_util::stream::{FuturesUnordered, StreamExt};
 use madad_core::compare::{Doubt, same};
-use madad_core::key_facts::{self, Fact as Core, guess_lang};
+use madad_core::key_facts::{self, Fact as Core, Pieces, guess_lang};
 use madad_core::names::NameList;
-use madad_core::text::tokens;
+use madad_core::text::{slice, tokens};
 use madad_engines::again::{
     self as engines_again, Checking, Clips, Done, Ear, Highest, InCall, Limit, Place, Why,
 };
@@ -362,10 +362,11 @@ pub(super) fn bytes(line: &Record) -> usize {
 /// and that the app keeps `held` for one more check. It makes the others clear itself, and says so when they are in doubt. Without this
 /// check two ears would be enough for a price that ear 1 was not sure of, or that nobody could hear well.
 pub(super) fn both_heard(line: &mut Record, data: &Value) -> Vec<Open> {
-    let found: Vec<Fact> = data
+    let mut found: Vec<Fact> = data
         .get("facts")
         .and_then(|facts| Vec::deserialize(facts).ok())
         .unwrap_or_default();
+    join_pieces(line, &mut found);
     // The same line is a bad one for the app's keeper: contract, 5.
     let is_bad = matches!(
         line.sound,
@@ -393,6 +394,49 @@ pub(super) fn both_heard(line: &mut Record, data: &Value) -> Vec<Open> {
     }
     let is_new = |open: &Open| both.contains(&open.fact.id);
     open(line).into_iter().filter(is_new).collect()
+}
+
+/// "5000 and 600 dirhams" were two facts of the line until the second engine wrote 5,600. From now on they are one, with the id and on the
+/// words that the app's keeper gives it.
+fn join_pieces(line: &mut Record, found: &mut [Fact]) {
+    let ids: Vec<String> = found.iter().map(|fact| fact.id.clone()).collect();
+    for whole in found.iter_mut().filter(|fact| fact.readings.len() == 1) {
+        let is_of_it =
+            |old: &Fact| old.id == whole.id || (is_piece(old, whole) && !ids.contains(&old.id));
+        let pieces: Vec<&Fact> = line.facts.iter().filter(|old| is_of_it(old)).collect();
+        let is_free = |old: &&Fact| old.state == State::Held && old.range.is_none();
+        let (2.., Some(first)) = (pieces.len(), pieces.first()) else {
+            continue;
+        };
+        if !pieces.iter().all(is_free) {
+            continue;
+        }
+        let of_it = pieces.iter().find(|old| old.id == whole.id);
+        let id = of_it.unwrap_or(first).id.clone();
+        let place = |[from, to]: [usize; 2], old: &&Fact| {
+            [from.min(old.in_shown[0]), to.max(old.in_shown[1])]
+        };
+        let one = Fact {
+            id: id.clone(),
+            state: State::Held,
+            in_shown: pieces.iter().fold(first.in_shown, place),
+            ..whole.clone()
+        };
+        let at = line.facts.iter().position(|old| is_of_it(old));
+        line.facts.retain(|old| !is_of_it(old));
+        line.facts.insert(at.unwrap_or(0), one);
+        whole.id = id;
+    }
+}
+
+/// Whether `old` is a piece of the number `whole`: its words are some of the words of this one.
+fn is_piece(old: &Fact, whole: &Fact) -> bool {
+    let is_number = |fact: &Fact| matches!(fact.kind.as_str(), "amount" | "number");
+    let is_within = |([from, to], [start, end]): ([usize; 2], [usize; 2])| {
+        start <= from && to <= end && [from, to] != [start, end]
+    };
+    let places = old.in_heard.zip(whole.in_heard);
+    is_number(old) && is_number(whole) && places.is_some_and(is_within)
 }
 
 /// Whether a fact that belongs to this one is in this state: the other end of its range, or the "a month" of an amount.
@@ -561,7 +605,8 @@ impl Near {
 }
 
 /// What the reading `wanted` is in this ear's own text: the fact of the shared rules, with its place there. The record is read by
-/// the same rules, so the same words give the same value again.
+/// the same rules, so the same words give the same value again. Not always of the same kind: "4000" is a number and "4000 riyals" an
+/// amount, and for two ears they are one value.
 fn written(
     wanted: &Reading,
     kind: &str,
@@ -578,25 +623,30 @@ fn written(
         end_ms: 1,
         words: &[],
     };
-    let is_wanted = |fact: &&Fact| {
-        fact.kind == kind
-            && fact
-                .readings
-                .first()
-                .is_some_and(|own| is_same(own, wanted, kind))
+    let is_wanted = |own: &Reading, own_kind: &str| {
+        let is_other_kind = || {
+            !is_words(kind)
+                && !is_words(own_kind)
+                && facts::same(&as_fact(own, own_kind), &as_fact(wanted, kind))
+        };
+        match own_kind == kind {
+            true => is_same(own, wanted, kind),
+            false => is_other_kind(),
+        }
     };
-    let found = facts::finished(&line, names)
-        .1
+    let all = facts::finished(&line, names).1;
+    let found = all
         .iter()
-        .filter(is_wanted)
-        .filter_map(|fact| Some(in_chars(text, fact.in_heard?)))
-        .min_by_key(|at| near.far(*at, len));
+        .filter_map(|fact| Some((fact, fact.readings.first()?, in_chars(text, fact.in_heard?))))
+        .filter(|(fact, own, _)| is_wanted(own, &fact.kind))
+        .min_by_key(|(fact, _, at)| (near.far(*at, len), fact.kind != kind));
     // A name that is on no list and an ordinary word are no facts for the reader: they stand there as they are.
     let (start, end) = match found {
-        Some(at) => at,
+        Some((_, _, at)) => at,
         None if is_words(kind) => words_in(text, &wanted.text, lang, near)?,
-        None => return None,
+        None => return in_two(&all, is_wanted, text, lang, near),
     };
+    let (kind, wanted) = found.map_or((kind, wanted), |(fact, own, _)| (fact.kind.as_str(), own));
     let words: String = text.chars().skip(start).take(end - start).collect();
     let mut fact = if is_words(kind) {
         // A yes and a no are compared by their words, like a name: the shared rules have no value for them.
@@ -620,6 +670,57 @@ fn written(
     };
     (fact.text, fact.start, fact.end) = (words, start as i64, end as i64);
     Some(fact)
+}
+
+/// The number that this ear wrote in two pieces, "5000 and 600 dirhams", when `is_wanted` says that it is this one: one fact on the
+/// words of both. `all`: the facts of the text, where each piece is one.
+fn in_two(
+    all: &[Fact],
+    is_wanted: impl Fn(&Reading, &str) -> bool,
+    text: &str,
+    lang: &str,
+    near: Near,
+) -> Option<Core> {
+    let chars: Vec<char> = text.chars().collect();
+    let as_one = |last: Core| {
+        let pieces = last.pieces.as_ref()?;
+        let place = (last.start, last.end);
+        let of_record = all.iter().find(|fact| {
+            let at = fact.in_heard.map(|at| in_chars(text, at));
+            fact.kind == last.kind
+                && at.is_some_and(|(from, to)| (from as i64) < place.1 && place.0 < to as i64)
+        })?;
+        let whole = Reading {
+            value: Some(json!(pieces.value)),
+            ..of_record.readings.first()?.clone()
+        };
+        let at = (
+            usize::try_from(pieces.at.0).ok()?,
+            usize::try_from(last.end).ok()?,
+        );
+        is_wanted(&whole, &last.kind).then(|| {
+            let mut one = Core {
+                value: pieces.value.into(),
+                start: pieces.at.0,
+                text: slice(&chars, at.0, at.1),
+                with_one: None,
+                ..last.clone()
+            };
+            one.also.clear();
+            (at, one)
+        })
+    };
+    let read = key_facts::read(text, Some(lang)).into_iter();
+    read.filter_map(as_one)
+        .min_by_key(|(at, _)| near.far(*at, chars.len()))
+        .map(|(_, one)| one)
+}
+
+/// Whether this is a number that [`in_two`] put together.
+fn is_in_two(fact: &Core) -> bool {
+    let has_both =
+        |pieces: &Pieces| pieces.at.0 == fact.start && fact.value.num() == Some(pieces.value);
+    fact.pieces.as_ref().is_some_and(has_both)
 }
 
 fn is_words(kind: &str) -> bool {
@@ -820,9 +921,11 @@ fn nothing() -> Reading {
 /// in the place of its own. `None`: it makes no fact of the same sort there.
 fn as_read(open: &Open, place: &Place, heard: &Core, names: &NameList) -> Option<Reading> {
     let ears = [(0, Some(&place.ear1)), (1, place.ear2.as_ref())];
+    // Not between two pieces of a number: there another number would have no place.
+    let whole = |ear: &Ear| ear.fact.clone().filter(|fact| !is_in_two(fact));
     let (k, ear, own) = ears
         .into_iter()
-        .find_map(|(k, ear)| Some((k, ear?, ear?.fact.as_ref()?)))?;
+        .find_map(|(k, ear)| Some((k, ear?, whole(ear?)?)))?;
     let beside = open
         .fact
         .readings
@@ -1280,6 +1383,41 @@ mod tests {
             assert!(with(wrong).is_err(), "{n}");
         }
         assert!(toml::from_str::<AgainConfig>("usd_per_cal = 0.3").is_err());
+    }
+
+    /// The value stands in the line two times, and only at the wrong place with the kind that the reading has.
+    #[test]
+    fn a_reading_is_found_at_its_own_place_however_this_ear_wrote_it() {
+        let reading = |value: u32, unit: Option<&str>| Reading {
+            kind: None,
+            value: Some(json!(value)),
+            unit: unit.map(str::to_owned),
+            text: value.to_string(),
+            ears: 2,
+        };
+        let names = NameList::new(&[]);
+        let find = |wanted: &Reading, kind: &str, text: &str, near: Near| {
+            let found = written(wanted, kind, text, "en", &names, near)?;
+            Some((found.kind, found.start, found.text))
+        };
+        let line = "We make 4000 pieces and the rent is 4000 riyals now.";
+        let (bare, coin) = (reading(4_000, None), reading(4_000, Some("riyal")));
+        let rent = Some(("amount".to_owned(), 36, "4000 riyals".to_owned()));
+        for near in [Near::Share(0.75), Near::Place((36, 40))] {
+            assert_eq!(find(&bare, "number", line, near), rent);
+            assert_eq!(find(&coin, "amount", line, near), rent);
+        }
+        let pieces = Some(("number".to_owned(), 8, "4000".to_owned()));
+        assert_eq!(find(&bare, "number", line, Near::Share(0.16)), pieces);
+
+        let line = "The price is 5000 and 600 dirhams.";
+        let (whole, last) = (reading(5_600, Some("dirham")), reading(600, Some("dirham")));
+        let near = Near::Share(0.4);
+        let both = Some(("amount".to_owned(), 13, "5000 and 600 dirhams".to_owned()));
+        assert_eq!(find(&whole, "amount", line, near), both);
+        let one = Some(("amount".to_owned(), 22, "600 dirhams".to_owned()));
+        assert_eq!(find(&last, "amount", line, near), one);
+        assert_eq!(find(&reading(5_900, None), "amount", line, near), None);
     }
 
     #[tokio::test(start_paused = true)]

@@ -372,16 +372,285 @@ async fn a_second_ear_that_is_late_starts_the_check_that_nobody_sees_too() {
     }
 }
 
+/// What both ears heard as one value, and wrote in two ways: a third one listens, in time and late, and nobody sees it unless that one
+/// heard another number. `ways`: how the line goes for ear 1, a word it was not sure of or a sound that nobody could hear well.
+async fn gets_the_quiet_check(
+    lang: &str,
+    (one, unsure): (&'static str, &str),
+    two: &'static str,
+    (third, wanted): (&'static str, &str),
+) -> Vec<String> {
+    let mut wrong = Vec::new();
+    for (sound, unsure) in [(None, unsure), (Some("quiet"), "")] {
+        for late in [false, true] {
+            let relay = relay();
+            relay
+                .stage
+                .does("mai-2.5", says(if late { 1_400 } else { 600 }, two));
+            // Those who are asked in the place of a slow ear 2 have no answer. Then they are the ones who can listen again.
+            let nobody = fails(0, EngineError::BadAnswer);
+            for other in ["groq-whisper", "gpt-transcribe"] {
+                let then = says(700, third);
+                let does = if late { vec![nobody, then] } else { vec![then] };
+                relay.stage.does_first(other, &does);
+            }
+            let mut app = App::new(&relay, AGAIN).await;
+            app.sound = sound;
+            app.line(one, lang, unsure).await;
+            app.pass(1_000).await;
+            let before = relay.stage.who().len();
+            let was_alone = app.now_shown()["ears"] == json!(1);
+            app.pass(9_000).await;
+            let states = names(&app);
+            let asked = before + relay.stage.who().len();
+            let facts = app.now_shown()["facts"].as_array().unwrap().clone();
+            let is_right = states.last().unwrap() == wanted
+                && states.contains(&"checking".to_owned()) == (wanted == "ask")
+                && !(wanted == "ask" && states.contains(&"clear".to_owned()))
+                && was_alone == late
+                && facts.len() == 1
+                && facts[0]["ears"] == json!(if wanted == "clear" { 3 } else { 2 })
+                // One clip more, and not one for each piece of the number.
+                && asked == if late { 3 } else { 2 };
+            if !is_right {
+                wrong.push(format!(
+                    "{one} / {two} / {third}, {sound:?}, late {late}: {asked} asked, {:?}, {facts:?}",
+                    app.states()
+                ));
+            }
+        }
+    }
+    wrong
+}
+
+/// "4000" and "4000 riyals" are one price for two ears, also when only one of them wrote the coin. That is no reason to hear it no
+/// third time.
+#[tokio::test(start_paused = true)]
+async fn a_price_that_only_one_ear_wrote_with_its_coin_gets_its_check_too() {
+    let mut wrong = Vec::new();
+    for (lang, bare, coin, other) in [
+        (
+            "en",
+            "The rent is 4000 now.",
+            "The rent is 4000 riyals now.",
+            "The rent is 6000 riyals now.",
+        ),
+        (
+            "ar",
+            "الإيجار 4000 الآن.",
+            "الإيجار 4000 ريال الآن.",
+            "الإيجار 6000 ريال الآن.",
+        ),
+        (
+            "ur",
+            "کرایہ اب 4000 ہے۔",
+            "کرایہ اب 4000 ریال ہے۔",
+            "کرایہ اب 6000 ریال ہے۔",
+        ),
+    ] {
+        for (one, two) in [(bare, coin), (coin, bare)] {
+            for third in [(bare, "clear"), (coin, "clear"), (other, "ask")] {
+                wrong.extend(gets_the_quiet_check(lang, (one, "4000"), two, third).await);
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// "5000 and 600 dirhams" is 5,600 when the other ear wrote it in one. It is one price then, and gets one check.
+#[tokio::test(start_paused = true)]
+async fn a_price_that_one_ear_wrote_in_two_gets_its_check_too() {
+    let mut wrong = Vec::new();
+    for (lang, (pieces, unsure), whole, other) in [
+        (
+            "en",
+            ("The price is 5000 and 600 dirhams.", "600"),
+            "The price is 5,600 dirhams.",
+            "The price is 5,900 dirhams.",
+        ),
+        (
+            "ar",
+            ("السعر 5000 و600 درهم.", "و600"),
+            "السعر 5,600 درهم.",
+            "السعر 5,900 درهم.",
+        ),
+        (
+            "ur",
+            ("قیمت 5000 اور 600 درہم ہے۔", "600"),
+            "قیمت 5,600 درہم ہے۔",
+            "قیمت 5,900 درہم ہے۔",
+        ),
+    ] {
+        for third in [(whole, "clear"), (other, "ask")] {
+            for ((one, unsure), two) in [((pieces, unsure), whole), ((whole, "5,600"), pieces)] {
+                wrong.extend(gets_the_quiet_check(lang, (one, unsure), two, third).await);
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// What a third engine cannot help with stays a question or stays not checked. It is never clear.
+#[tokio::test(start_paused = true)]
+async fn a_price_written_in_two_ways_is_never_clear_when_nobody_can_say_which() {
+    let (bare, coin) = ("The rent is 4000 now.", "The rent is 4000 riyals now.");
+    let pieces = "The price is 200 and 50 dirhams.";
+    for (one, unsure, two, third, asked) in [
+        // A bare 4000 fits the riyals and the dollars, so it is a vote for none of them.
+        (bare, "4000", coin, says(700, "The rent is 4000 dollars now."), 2),
+        (coin, "4000", bare, says(700, "The rent is 4000 dollars now."), 2),
+        // One price or two? Whoever hears it once more does not know it either.
+        (pieces, "50", pieces, says(700, "The price is 250 dirhams."), 1),
+        (pieces, "50", pieces, says(700, pieces), 1),
+    ] {
+        let relay = relay();
+        relay.stage.does("mai-2.5", says(600, two));
+        for other in ["groq-whisper", "gpt-transcribe"] {
+            relay.stage.does(other, third);
+        }
+        let mut app = App::new(&relay, AGAIN).await;
+        app.line(one, "en", unsure).await;
+        app.pass(10_000).await;
+        let states = names(&app);
+        assert!(!states.contains(&"clear".to_owned()), "{one} / {two}: {states:?}");
+        assert_eq!(relay.stage.who().len(), asked, "{one} / {two}: {states:?}");
+    }
+}
+
+/// When nobody answers the check, the line ends as it does when both ears wrote the price in the same way. Without the right to listen
+/// again, or with the checks off, nobody is asked.
+#[tokio::test(start_paused = true)]
+async fn a_check_that_nobody_answers_or_that_is_not_allowed_ends_the_same_however_the_price_is_written() {
+    for late in [false, true] {
+        for (rights, asked) in [(AGAIN, None), (EAR2, Some(if late { 2 } else { 1 }))] {
+            let mut ends = Vec::new();
+            for (one, unsure, two) in [
+                ("The rent is 4000 riyals now.", "4000", "The rent is 4000 riyals now."),
+                ("The rent is 4000 now.", "4000", "The rent is 4000 riyals now."),
+                ("The rent is 4000 riyals now.", "4000", "The rent is 4000 now."),
+                ("The price is 5000 and 600 dirhams.", "600", "The price is 5,600 dirhams."),
+            ] {
+                let relay = relay();
+                relay
+                    .stage
+                    .does("mai-2.5", says(if late { 1_400 } else { 600 }, two));
+                for other in ["groq-whisper", "gpt-transcribe"] {
+                    relay.stage.does(other, fails(300, EngineError::Network));
+                }
+                let mut app = App::new(&relay, rights).await;
+                app.line(one, "en", unsure).await;
+                app.pass(10_000).await;
+                let who = relay.stage.who().len();
+                assert!(asked.is_none_or(|asked| asked == who), "{one}: {who}");
+                ends.push((names(&app).last().unwrap().clone(), who));
+            }
+            assert!(ends.iter().all(|end| *end == ends[0]), "late {late}, {rights:?}: {ends:?}");
+        }
+    }
+}
+
+/// The same value stands in the line two times. The third engine is asked about the one that ear 1 was not sure of.
+#[tokio::test(start_paused = true)]
+async fn of_two_prices_with_one_value_the_right_one_is_checked() {
+    let (one, two) = (
+        "We make 4000 pieces and the rent is 4000 now.",
+        "We make 4000 pieces and the rent is 4000 riyals now.",
+    );
+    for (one, two, third, wanted) in [
+        (one, two, "We make 4000 pieces and the rent is 6000 riyals now.", ["clear", "ask"]),
+        (two, one, "We make 4000 pieces and the rent is 6000 riyals now.", ["clear", "ask"]),
+        (one, two, "We make 6000 pieces and the rent is 4000 riyals now.", ["ask", "clear"]),
+        (two, one, "We make 6000 pieces and the rent is 4000 riyals now.", ["ask", "clear"]),
+    ] {
+        // The coin stands on the screen in one of these two, and in the other one it does not.
+        for (sound, unsure) in [(Some("quiet"), ""), (None, "4000")] {
+            let relay = relay();
+            relay.stage.does("mai-2.5", says(600, two));
+            for other in ["groq-whisper", "gpt-transcribe"] {
+                relay.stage.does(other, says(700, third));
+            }
+            let mut app = App::new(&relay, AGAIN).await;
+            app.sound = sound;
+            app.line(one, "en", unsure).await;
+            app.pass(10_000).await;
+            let line = app.now_shown();
+            let facts = line["facts"].as_array().unwrap();
+            let states: Vec<&Value> = facts.iter().map(|fact| &fact["state"]).collect();
+            assert_eq!(states, wanted, "{one} / {two} / {third}, {sound:?}: {line}");
+        }
+    }
+}
+
+/// 24 long lines with a price that both ears heard well. Ear 2 hears each of them once, and nobody else is paid for it. Only a coin that
+/// one ear did not write needs a third one (the shared rules hold such a price), and that is one clip for each of these lines.
+#[tokio::test(start_paused = true)]
+async fn long_lines_that_both_ears_heard_well_cost_nothing_more() {
+    let en = |price: &str| {
+        format!("So as we said last week in the office, the rent for the first shop is {price} now, and everything else in the contract stays as it is.")
+    };
+    let ar = |price: &str| {
+        format!("مثل ما قلنا في المكتب الأسبوع الماضي الإيجار {price} الآن وكل شيء آخر في العقد يبقى كما هو.")
+    };
+    let ur = |price: &str| {
+        format!("جیسا کہ ہم نے پچھلے ہفتے دفتر میں کہا تھا دکان کا کرایہ اب {price} ہے اور معاہدے میں باقی سب کچھ ویسا ہی ہے۔")
+    };
+    let mut lines = Vec::new();
+    for (lang, one, two, more) in [
+        ("en", en("4000 riyals"), en("4000 riyals"), 0),
+        ("en", en("5000 and 600 dirhams"), en("5,600 dirhams"), 0),
+        ("en", en("4000"), en("4000"), 0),
+        ("en", en("4000"), en("4000 riyals"), 1),
+        ("ar", ar("4000 ريال"), ar("4000 ريال"), 0),
+        ("ar", ar("5000 و600 درهم"), ar("5,600 درهم"), 0),
+        ("ar", ar("4000"), ar("4000"), 0),
+        ("ar", ar("4000"), ar("4000 ريال"), 1),
+        ("ur", ur("4000 ریال"), ur("4000 ریال"), 0),
+        ("ur", ur("5000 اور 600 درہم"), ur("5,600 درہم"), 0),
+        ("ur", ur("4000"), ur("4000"), 0),
+        ("ur", ur("4000"), ur("4000 ریال"), 1),
+    ] {
+        let (one, two): (&'static str, &'static str) = (one.leak(), two.leak());
+        lines.extend([(lang, one, two, more), (lang, two, one, more)]);
+    }
+    assert_eq!(lines.len(), 24);
+    let relay = relay();
+    let mut app = App::new(&relay, AGAIN).await;
+    for (lang, one, two, more) in lines {
+        for engine in ["mai-2.5", "groq-whisper"] {
+            relay.stage.does(engine, says(600, two));
+        }
+        app.line(one, lang, "").await;
+        app.pass(3_000).await;
+        let who = relay.stage.who();
+        assert_eq!(who.len(), 1 + more, "{one} / {two}: {who:?}");
+        let line = app.now_shown();
+        let facts = line["facts"].as_array().unwrap();
+        assert!(facts.iter().all(|fact| fact["state"] == "clear"), "{line}");
+    }
+}
+
 /// The answer of the second engine and the settled line pass each other on the way. The relay has the answer first, the app
 /// has its settled line first, and the check begins all the same.
 #[tokio::test(start_paused = true)]
 async fn an_answer_that_meets_the_settled_line_on_its_way_starts_the_check_too() {
-    for (third, wanted) in [(FOUR, "clear"), (SIX, "ask")] {
+    let (bare, coin) = ("The rent is 4000 now.", "The rent is 4000 riyals now.");
+    let (pieces, whole) = (
+        "The price is 5000 and 600 dirhams.",
+        "The price is 5,600 dirhams.",
+    );
+    for (one, unsure, two, third, wanted) in [
+        (FOUR, "4000", FOUR, FOUR, "clear"),
+        (FOUR, "4000", FOUR, SIX, "ask"),
+        (bare, "4000", coin, coin, "clear"),
+        (bare, "4000", coin, "The rent is 6000 riyals now.", "ask"),
+        (pieces, "600", whole, whole, "clear"),
+        (pieces, "600", whole, "The price is 5,900 dirhams.", "ask"),
+    ] {
         let relay = relay();
-        relay.stage.does("mai-2.5", says(600, FOUR));
+        relay.stage.does("mai-2.5", says(600, two));
         relay.stage.does("groq-whisper", says(700, third));
         let mut app = App::new(&relay, AGAIN).await;
-        app.line(FOUR, "en", "4000").await;
+        app.line(one, "en", unsure).await;
         // The answer waits at the door, and the app does not look.
         tokio::time::sleep(std::time::Duration::from_millis(1_500)).await;
         let out = app.keeper.tick(app.now());
