@@ -181,6 +181,13 @@ return [
         'a_minute' => 30,
     ],
 
+    // Whether papers are read into facts. Off: no paper is read, counted or paid for, one in the middle waits with what it has,
+    // and calls are read as before. What was found in papers already stays. Anything but a clear no keeps it on. After changing
+    // it on a server, run `php artisan config:cache` and restart the queue workers.
+    'MX-20' => [
+        'papers' => filter_var(env('MADAD_PAPERS', true), FILTER_VALIDATE_BOOL, FILTER_NULL_ON_FAILURE) ?? true,
+    ],
+
     // The checks and their steps.
     'MM-06c' => [
     ],

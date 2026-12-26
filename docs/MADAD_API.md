@@ -587,6 +587,9 @@ No address starts it; the server does, for the person who made the project:
 - **Its price:** 6 US cents for each question of up to five pages and 3 for each page, several papers added up one by one: more than was paid for
   the first ones, never less.
 - **Once:** the very same paper twice in one project is read once.
+- **A switch of its own:** `MADAD_PAPERS=false` (then `php artisan config:cache` and `php artisan queue:restart`) stops papers and
+  nothing else: none is read, counted or paid for, one that waits or is in the middle keeps its place with the reason `off`, and calls are
+  read as before. The list of papers says `ai_unavailable`. What was found in papers already stays. On again, what waited goes on.
 - A paper that is deleted takes along what it said, also what the person answered. One that moves to another project is
   forgotten in the old one and counts as new there, or as old when it came more than 7 days ago.
 

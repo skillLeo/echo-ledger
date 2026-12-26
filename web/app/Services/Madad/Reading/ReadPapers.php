@@ -39,6 +39,17 @@ final class ReadPapers
         private readonly PaperReader $reader,
     ) {}
 
+    /** Papers have a switch of their own (config/madad.php): off, calls are read as before and no paper is. */
+    public static function isOn(): bool
+    {
+        return config('madad.MX-20.papers') !== false;
+    }
+
+    private static function isOpen(): bool
+    {
+        return self::isOn() && ReadForFacts::isOpen();
+    }
+
     /** ClientFile::saved: a paper can be read now, or it went to another project (RequestSubmissionChanges). */
     public static function saved(ClientFile $paper): void
     {
@@ -47,7 +58,7 @@ final class ReadPapers
         if (is_string($from)) {
             self::gone($paper, $from);
         }
-        if ((is_string($from) || $isReady) && ReadForFacts::isOpen()) {
+        if ((is_string($from) || $isReady) && self::isOpen()) {
             self::later($paper->id, static fn (self $papers) => $papers->arrived($paper->id));
         }
     }
@@ -56,7 +67,7 @@ final class ReadPapers
     public static function sent(RequestUpload $upload): void
     {
         $paper = $upload->wasChanged('client_file_id') ? $upload->client_file_id : null;
-        if ($paper !== null && ReadForFacts::isOpen()) {
+        if ($paper !== null && self::isOpen()) {
             self::later($paper, static fn (self $papers) => $papers->arrived($paper));
         }
     }
@@ -71,7 +82,7 @@ final class ReadPapers
         self::later($paper->id, static function (self $papers) use ($paper, $project): void {
             $file = Client::acrossPeople()->whereKey($project)->where(['workspace_id' => $paper->workspace_id, 'user_id' => $paper->user_id])->first();
             $copies = $file === null ? [] : ProjectFacts::of($file->id, (int) $file->workspace_id, (int) $file->user_id)->forgetPaper($paper->id);
-            foreach (ReadForFacts::isOpen() ? $copies : [] as $copy) {
+            foreach (self::isOpen() ? $copies : [] as $copy) {
                 $papers->arrived($copy);
             }
         });
@@ -177,7 +188,7 @@ final class ReadPapers
     /** The person's own file, with the page of it and the AI notes on. */
     private function mayRead(Client $file, User $person): bool
     {
-        return (int) $file->user_id === (int) $person->id && ReadForFacts::isOpen() && $this->flags->active(InterfaceFlags::MD_PEOPLE, $person, (int) $file->workspace_id) && $this->reading->mayAsk($file, $person);
+        return (int) $file->user_id === (int) $person->id && self::isOpen() && $this->flags->active(InterfaceFlags::MD_PEOPLE, $person, (int) $file->workspace_id) && $this->reading->mayAsk($file, $person);
     }
 
     private function door(Client $file): ProjectFacts

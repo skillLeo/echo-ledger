@@ -123,6 +123,9 @@ final class PaperReader
         if ($taken['lost']) {
             return $over('failed', 'lost');
         }
+        if (! ReadPapers::isOn()) {
+            return $over('waiting', 'off', false); // It keeps its place and its parts, and what waits behind it goes on.
+        }
         try {
             if ($bytes === null) {
                 return $over('failed', 'gone');

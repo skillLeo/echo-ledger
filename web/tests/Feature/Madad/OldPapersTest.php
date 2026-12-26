@@ -137,7 +137,7 @@ it('says so when Madad\'s own month does not hold it, without a sum, and reads n
     spendPlan($this->w['user'], (int) $this->w['client']->workspace_id, 'pro');
     [$one, $two] = [yesPaper($this->w, 'One', 11), yesPaper($this->w, 'Two', 12)];
     yesRun();
-    spendBooked($this->w, 'client_call_facts', 1000 - 34);
+    spendBooked($this->w, 'client_call_facts', 1000 - 52);
     yesAsk($this->w, ['paper_ids' => [$one->id, $two->id], 'usd' => 1.05])->assertForbidden()->assertJson(['code' => 'ai_budget_reached', 'message' => Spending::TOO_MUCH]);
     yesRun();
     expect($this->model->asked)->toBe([])->and(Spending::TOO_MUCH)->not->toMatch('/[0-9$]/');
@@ -208,6 +208,7 @@ it('reads nothing while the notes are off, without a key, or while the reading i
     'the file' => [fn (array $w) => $w['client']->update(['ai_notes' => false]), 409, 'ai_notes_off'],
     'no key' => [fn (array $w) => app(CredentialVault::class)->put('anthropic', 'api_key', ''), 409, 'ai_unavailable'],
     'no model' => [fn (array $w) => app()->offsetUnset(FactModel::class), 409, 'ai_unavailable'],
+    'the switch of the papers' => [fn () => config(['madad.MX-20.papers' => false]), 409, 'ai_unavailable'],
     'the switch of the reading' => [fn (array $w) => app(AiSteps::class)->set(Paying::STEP, false, 60_000, 5, 50, (int) $w['user']->id), 409, 'ai_unavailable'],
     'no credits' => [fn () => app(SettingsRepository::class)->set('client_ai.monthly_usd', 0.0), 403, 'ai_budget_reached'],
 ]);

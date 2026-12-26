@@ -344,6 +344,61 @@ describe('a new paper', function (): void {
     });
 });
 
+describe('the switch of the papers', function (): void {
+    it('lets no paper be read, counted or paid for while it is off, and calls as before; on again, what waited is read', function () {
+        $waited = papersPaste($this->w);
+        config(['madad.MX-20.papers' => false]);
+        $this->travel(20)->minutes();
+        $new = papersPaste($this->w, 'The app is 3,000 riyals.');
+        $old = papersOld($this->w, papersOfPages(11));
+        $session = CaptureSession::factory()->create(['user_id' => $this->w['user']->id, 'client_id' => $this->w['client']->id, 'workspace_id' => $this->w['client']->workspace_id, 'started_at' => now()->subMinutes(12), 'ended_at' => now()->subMinutes(2)]);
+        $words = $session->transcripts()->create(['kind' => TranscriptKind::Final, 'provider' => 'groq', 'status' => TranscriptStatus::Completed, 'language' => 'en', 'text' => 'x',
+            'segments' => [['channel' => 1, 'speaker' => 'Me', 'start_ms' => 0, 'end_ms' => 4000, 'text' => PAPER_SAYS]]]);
+        ProjectFacts::of($this->w['client']->id, $this->w['client']->workspace_id, $this->w['user']->id)->waits(CallReader::source($session, $words));
+        $price = $this->papers->priceOf($this->w['client'], $this->w['user']);
+        ReadForFacts::start($this->w['client']);
+        papersRun();
+
+        // The paper is the older one of the two: the call behind it is read all the same.
+        expect($this->model->sources)->toBe(['call'])->and(paperState($waited, 'tries'))->toBe(['state' => 'waiting', 'reason' => 'off', 'tries' => 0])
+            ->and([paperState($new), paperState($old)])->toBe([null, null])->and($price)->toBe(['papers' => 0, 'pages' => 0, 'usd' => 0.0, 'counting' => 0])
+            ->and(ClientFact::query()->withoutGlobalScopes()->whereNotNull('client_file_id')->count())->toBe(0);
+
+        config(['madad.MX-20.papers' => true]);
+        $this->travel(11)->minutes();
+        ReadForFacts::start($this->w['client']);
+        papersRun();
+        expect(paperFacts($waited))->toBe(['L1 website-price 5000 ok'])->and($this->model->sources)->toBe(['call', 'document']);
+    });
+
+    it('keeps what a paper gave already, and stops a long one in the middle, which goes on from there', function () {
+        $paper = papersPaste($this->w, "The app is 3,000 riyals.\n".papersOfPages(10));
+        $parts = 0;
+        $this->model->during = function () use (&$parts): void {
+            $parts++ === 0 ? config(['madad.MX-20.papers' => false]) : null;
+        };
+        papersRun();
+        $asked = count($this->model->asked);
+        expect($asked)->toBe(1)->and(paperState($paper, 'parts'))->toBe(['state' => 'waiting', 'reason' => 'off', 'parts' => 1])->and(paperFacts($paper))->toBe(['L1 app-price 3000 ok']);
+
+        config(['madad.MX-20.papers' => true]);
+        $this->travel(11)->minutes();
+        ReadForFacts::start($this->w['client']);
+        papersRun();
+        expect(paperState($paper))->toBe(['state' => 'read', 'reason' => null])->and(paperFacts($paper))->toHaveCount(2)
+            ->and(array_unique(array_map(static fn (array $lines): string => $lines[0], $this->model->asked)))->toHaveCount(count($this->model->asked));
+    });
+
+    it('is on without a word, and only a clear no turns it off', function (?string $says, bool $isOn) {
+        $says === null ? putenv('MADAD_PAPERS') : putenv("MADAD_PAPERS={$says}");
+        try {
+            expect((require config_path('madad.php'))['MX-20']['papers'])->toBe($isOn);
+        } finally {
+            putenv('MADAD_PAPERS');
+        }
+    })->with([[null, true], ['true', true], ['perhaps', true], ['false', false], ['0', false], ['off', false]]);
+});
+
 describe('a paper that came through a request link', function (): void {
     it('costs its owner nothing before their yes, however short it is', function (int $pages) {
         $paper = papersFromStranger($this->w, papersOfPages($pages));
