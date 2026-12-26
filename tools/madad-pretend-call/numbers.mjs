@@ -86,7 +86,12 @@ function read(text) {
     if (group !== null || total > 0) found.push(total + (group ?? 0));
     [total, group] = [0, null];
   };
-  for (const [word] of westernDigits(text.replace(PERCENT, '%')).matchAll(new RegExp(`${DIGITS}|[\\p{L}\\p{M}]+`, 'gu'))) {
+  const words = westernDigits(text.replace(PERCENT, '%'));
+  let to = 0;
+  for (const { 0: word, index } of words.matchAll(new RegExp(`${DIGITS}|[\\p{L}\\p{M}]+`, 'gu'))) {
+    // A comma or a dash between two numbers: "2000, and 800" and "6,000 - 7,000" are two of them.
+    if (/^\s*[,،؛;–—-]\s/.test(words.slice(to, index))) end();
+    to = index + word.length;
     const { value, times, part, and, teen, link } = numberWord(word);
     if (part || (times && group === null && total === 0 && unknown)) return undefined;
     unknown = value === undefined && !times && !link;
@@ -122,6 +127,9 @@ function timesIn(text) {
   if (written.length > 0) return written;
   const [first, second, ...more] = numbersIn(text);
   if (first === undefined || more.length > 0) return [];
+  // "15 past 3" is 3:15, and "15 to 8" is 7:45.
+  const said = second !== undefined && first < 60 && /\p{L}/u.test(text) && text.match(/\d\s+(?:minutes?\s+)?(past|after|to|before)\s+\d/i)?.[1].toLowerCase();
+  if (said) return [(clock(second, 0) + (said === 'past' || said === 'after' ? first : 720 - first)) % 720];
   return [second === undefined && first > 99 ? clock(Math.floor(first / 100), first % 100) : clock(first, second ?? 0)];
 }
 
@@ -152,6 +160,13 @@ export function saysTheSame(fact, words) {
   const units = [...words.matchAll(/[\p{L}\p{M}]+|[$£]/gu)].map(([word]) => UNITS.get(fold(word)) ?? (/^[A-Z]{3}$/.test(word) ? word : undefined));
   const fits = fact.kind === 'percent' ? !units.some(Boolean) : !percent && units.every((unit) => fact.kind === 'time' || sameUnit(unit, fact.unit));
   return said.length === 1 && said[0] && fits;
+}
+
+/** Whether an ear wrote this number in two pieces: "2000, and 800" for 2,800, "8 40,000" for 48,000, "9 to 7,000" for 97,000. */
+export function inPieces({ kind, value }, words) {
+  const [first, second, ...more] = numbersIn(words);
+  if (!['number', 'amount'].includes(kind) || second === undefined || more.length > 0) return false;
+  return [first + second, first * 1000 + second, Number(`${first}${second}`)].includes(value);
 }
 
 /** The places in the list of the numbers that say this value: one, or two for "nine fifty". Nothing when none does. */

@@ -4,7 +4,7 @@
 
 import { readFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
-import { countSaid, isNumber, numbersIn, sameUnit, saysAnother, saysTheSame } from './numbers.mjs';
+import { countSaid, inPieces, isNumber, numbersIn, sameUnit, saysAnother, saysTheSame } from './numbers.mjs';
 
 /** Of the states of its facts a line has the first one here (section 5). */
 export const WORST_FIRST = ['ask', 'checking', 'unsure', 'not_checked', 'held', 'clear'];
@@ -97,7 +97,9 @@ function standing(text, place, fact) {
 function heardAt({ heard, shown }, fact) {
   const first = { ...fact, readings: fact.readings.slice(0, 1) };
   const there = standing(heard.text, fact.in_heard, first);
-  if (there || !shown.names) return there;
+  if (there) return there;
+  if (inPieces(readingsOf(first)[0], at(heard.text, fact.in_heard))) return readingsOf(first)[0];
+  if (!shown.names) return undefined;
   const apart = at(heard.text, fact.in_heard).replace(/م[وؤبش]|(?<=\p{L}{2})م[اى](?!\p{L})/gu, (not) => ` ${not.replace('ؤ', 'و')} `).trim();
   const [reading] = readingsOf(first);
   return whereIs(reading.text, apart) >= 0 || saysTheSame({ range: fact.range, ...reading }, apart) ? reading : undefined;
@@ -256,7 +258,7 @@ function checkTranslation({ id: lineId, shown, translation, facts }, doubts, ref
       : value === null ? readings.some((reading) => typeof reading.value === 'number' && numbers.includes(reading.value))
       : saysAnother({ ...fact, value: (standing(shown.text, fact.in_shown, fact) ?? fact).value }, words);
     if (wrong) refuse('translation', `${lineId}: in_translation ${written(place)} of ${id} says another number, and there is no doubt`);
-    if (settled && state === 'ask' && countSaid(readingsOf(fact), text) < 2) refuse('question', `${id} is an open question, and the translation does not hold two of its readings`);
+    if (settled && state === 'ask' && Math.max(...[text, words].map((all) => countSaid(readingsOf(fact), all))) < 2) refuse('question', `${id} is an open question, and the translation does not hold two of its readings`);
   }
 }
 
@@ -482,6 +484,8 @@ function checkLater({ type, data, before, final, fact, sure }, refuse) {
   }
   // The old words of a fact never stand in a finished translation without a mark. A name or a word may look the same in both.
   if (translation?.state !== 'settled' || !translation.text || !fact.in_translation || ['name', 'word', 'code'].includes(fact.kind)) return;
+  // A "not" in question has only its own word there, and the state of the fact marks it at `in_translation`.
+  if (fact.kind === 'not' && fact.state === 'ask') return;
   const old = before.facts.find((one) => one.id === fact.id);
   const doubted = translation.doubt?.some((doubt) => doubt.fact_id === fact.id || overlap(doubt.at, fact.in_translation));
   if (!doubted && old.in_translation && at(before.translation.text, old.in_translation) === at(translation.text, fact.in_translation)) {

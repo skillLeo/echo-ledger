@@ -368,6 +368,8 @@ class Check {
       this.must(`${id} settled`, LIMIT.settled, 'limit', `${id} is not settled 1.5 s after its end`, since(LIMIT.settled));
       if (translation?.state === 'moving') this.must(`${id} translation`, LIMIT.untranslated, 'limit', `${id}: 6.0 s after its end nobody says whether it has a translation`, since(LIMIT.untranslated));
     }
+    // A piece that went into the number beside it waits for nothing any more.
+    for (const { id: fact } of before?.facts ?? []) if (!facts.some((one) => one.id === fact)) this.limits.delete(fact);
     if (type === 'line.settled') {
       this.limits.delete(`${id} settled`);
       this.took.settled.push(this.now - end);

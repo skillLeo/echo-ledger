@@ -287,7 +287,8 @@ fact:  held ─► clear
   it, or when our user taps one. The other side saying a reading closes nothing. In a line that was cut only the tap does, and
   so it is when one reading says that nothing was said ("Did you say 15%?"): a number in a later line does not tell that it was in this one too.
 - **In `ask` both readings stand in the texts**: `shown.text` and `translation.text` hold "15% or 50%?" in their language, and `in_shown` and
-  `in_translation` cover it. No reader builds this sentence.
+  `in_translation` cover it. No reader builds this sentence. Only a "not" keeps its own word in the translation, marked at `in_translation`:
+  what the other ear heard instead of it has no translation.
 - **A late answer** never changes the words of a settled line. But until 6.0 s after the end of the line, an ear that hears another value, another name or a
   "not" still opens a doubt (`fact.checking`, `by: "ears"`), also on a `clear` fact or as a new one. After that only our user's Listen again does.
 - **When nobody can hear a line again** (`not_heard_again`, section 9), nothing waits for it. A fact for which one ear is enough is `clear`. Every other

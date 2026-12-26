@@ -295,6 +295,17 @@ describe('check of a whole call', () => {
     ]) assert.deepEqual(broken(quietCall(states)), rule ? [rule] : [], JSON.stringify(states));
   });
 
+  test('a line is settled 1.5 s after its end, and one that comes later than that in the moment in which it ends', () => {
+    const line = { id: 'them-1', side: 'them', n: 1, start_ms: 2100, end_ms: 3000, lang: 'en', heard: { text: 'Good morning.' }, shown: { text: 'Good morning.', from: 'ear1' }, facts: [] };
+    const call = (final_ms, settled_ms) => {
+      const [header, before, live, ...end] = quietCall();
+      const row = (type, at_ms, data) => ({ v: 1, type, call: 'c_quiet', at_ms, data });
+      const rows = [before, live, row('line.final', final_ms, { line: { ...line, rev: 1, state: 'held', ears: 1 } }), row('line.settled', settled_ms, { line: { ...line, rev: 2, state: 'clear', ears: 2, ear2: { ms: 300, agrees: true } }, changed: false }), ...end];
+      return [header, ...rows.map((one, i) => ({ ...one, seq: i + 1 }))];
+    };
+    for (const [final_ms, settled_ms, rules] of [[3400, 4500, []], [3400, 4600, ['limit']], [7000, 7000, []], [7000, 7100, ['limit']]]) assert.deepEqual(broken(call(final_ms, settled_ms)), rules, `${final_ms} ${settled_ms}`);
+  });
+
   test('a field the contract does not know is refused only when asked for', () => {
     const rows = quietCall([['live', 0, { data: { mood: 'calm' } }], ['ended', 9000]]);
     assert.deepEqual(checkCall(saved(rows)).notes.map(({ text }) => text), ['1 fields are not in the contract; --strict names them']);
@@ -353,6 +364,12 @@ describe('check of a line', () => {
     for (const heard of ['15%', 'fifteen percent', '١٥٪', 'خمسة عشر بالمئة', 'پندرہ فیصد']) assert.deepEqual(record(line(heard)), [], heard);
     for (const heard of ['50%', 'fifty percent', 'خمسون بالمئة', 'fifteen riyals', 'fifteen or fifty percent']) assert.deepEqual(record(line(heard)), ['covers'], heard);
     assert.deepEqual(record(line('fifteen percent', '50%')), ['readings'], 'a question would show another number');
+    for (const [words, value, wrong] of [
+      ['at 15 past 3', 195, false], ['at 15 to 8', 465, false], ['at 15 past 3', 180, true], ['at 15 to 8', 495, true], ['at 3:15', 195, false],
+    ]) assert.equal(saysAnother({ kind: 'time', value: { min: value } }, words), wrong, `${words} ${value}`);
+    for (const [words, values] of [['2,800 dirhams or 2000, and 800 dirhams?', [2800, 800]], ['6,000 - 7,000 ريال أو 67,000 ريال؟', [7000, 67_000]]]) {
+      assert.equal(countSaid(values.map((value) => ({ kind: 'amount', value })), words), 2, words);
+    }
   });
 
   test('while a fact is in doubt its value is the one that stands in the text', () => {
@@ -483,7 +500,40 @@ describe('check of a line', () => {
     assert.deepEqual(step('fact.not_checked', as('checking'), after), []);
     const other = { ...heard, value: 50_000, text: '50,000 درہم' };
     assert.deepEqual(step('fact.not_checked', as('checking'), as('not_checked', { readings: [heard, other] })), ['fact-state'], 'another value');
-    assert.deepEqual(step('fact.not_checked', as('checking'), as('not_checked', { ears: 2, readings: [{ ...heard, ears: 2 }] })), ['fact-state'], 'the same value');
+    assert.deepEqual(step('fact.not_checked', as('checking'), as('not_checked', { ears: 2, readings: [{ ...heard, ears: 2 }] })), [], 'the same value, and its quiet check did not say yes');
+  });
+
+  test('a number that ear 1 wrote in two pieces becomes one fact while both are held, and no other fact goes', () => {
+    const [text, now] = ['It is 5000, and 600 dirhams, not 700.', 'It is 5,600 dirhams, not 700.'];
+    const piece = (n, kind, words, value, more = {}) => {
+      const place = [text.indexOf(words), text.indexOf(words) + words.length];
+      return { id: `them-3/f${n}`, kind, value, state: 'held', ears: 1, tries: 0, in_heard: place, in_shown: place, sound: [5100, 5900], readings: [{ value, text: words, ears: 1 }], ...more };
+    };
+    const pieces = () => [piece(1, 'number', '5000', 5000), piece(2, 'amount', '600 dirhams', 600, { unit: 'dirham' }), piece(3, 'not', 'not', 'not')];
+    const line = (facts, shown = { text }) => ({ ...heardTwice('them-3', 5000, 'x'), state: 'held', heard: { text }, shown: { from: 'ear1', ...shown }, facts });
+    const all = [text.indexOf('5000'), text.indexOf(' dirhams') + 8];
+    const whole = (more = {}) => ({
+      ...piece(2, 'amount', '600 dirhams', 5600, { unit: 'dirham' }), in_heard: all, in_shown: [6, 19], ears: 2, readings: [{ value: 5600, unit: 'dirham', text: '5,600 dirhams', ears: 2 }], ...more,
+    });
+    const not = { ...pieces()[2], in_shown: [now.indexOf('not'), now.indexOf('not') + 3] };
+    const step = (before, facts, type = 'line.settled', data = {}) => rulesOf((refuse) => checkStep({
+      type, data: { line: line(facts, { text: now, names: true }), changed: true, ...data }, before: line(before), highest: 3, sure: new Set(),
+    }, refuse));
+    assert.deepEqual(record(line([whole(), not], { text: now, names: true })), [], 'its place in what was heard covers both pieces');
+    assert.deepEqual(step(pieces(), [whole(), not]), []);
+    const other = (n, more) => pieces().map((fact, i) => (i === n ? { ...fact, ...more } : fact));
+    for (const [why, before, facts] of [
+      ['somebody has used a piece', other(0, { state: 'clear', ears: 2, readings: [{ value: 5000, text: '5000', ears: 2 }] }), [whole(), not]],
+      ['no other ear heard it whole', pieces(), [whole({ ears: 1, readings: [{ value: 5600, unit: 'dirham', text: '5,600 dirhams', ears: 1 }] }), not]],
+      ['its place does not cover the piece', pieces(), [whole({ in_heard: pieces()[1].in_heard }), not]],
+      ['the "not" is no piece of it', pieces(), [whole()]],
+    ]) assert.ok(step(before, facts).includes('fact-list'), why);
+
+    // Later it goes only in the message about the one that stays, and until then it is held.
+    const same = (fact) => ({ ...fact, in_shown: fact.in_heard });
+    const later = (fact_id) => rulesOf((refuse) => checkStep({ type: 'fact.clear', data: { line: line([same(whole({ state: 'clear' })), pieces()[2]]), fact_id, by: 'ear2' }, before: line(pieces()), highest: 3, sure: new Set() }, refuse));
+    assert.deepEqual(later('them-3/f2'), []);
+    assert.ok(later('them-3/f3').includes('fact-list'), 'a message about another fact');
   });
 
   test('in a line that was cut only a tap makes a value clear, each value by itself', () => {
@@ -508,7 +558,7 @@ describe('check of a line', () => {
     assert.deepEqual(both('line.settled', ['held', 'held'], open, { has: cut }), [['cut'], []], 'come too late');
 
     // Two ears are enough in a whole line, and nobody has to tap in it.
-    assert.deepEqual(both('fact.not_checked', ['held', 'held'], ['not_checked', 'held']), [['fact-state'], []]);
+    assert.deepEqual(both('fact.not_checked', ['held', 'held'], ['not_checked', 'held']), [[], []], 'its quiet check had begun and did not say yes');
     assert.deepEqual(both('fact.clear', open, ['clear', 'not_checked'], { by: 'tap', has: {} }), [['fact-state'], []]);
     assert.deepEqual(both('fact.clear', ['held', 'held'], ['clear', 'held'], { by: 'ear2' }), [[], ['cut']]);
 

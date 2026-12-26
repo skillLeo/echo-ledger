@@ -235,6 +235,7 @@ fn a_question_says_every_word_of_its_place() {
         let asked = line["facts"].as_array().expect("facts").iter().find(|fact| fact["state"] == "ask").unwrap_or_else(|| panic!("no question: {line}"));
         let said: Vec<&str> = asked["readings"].as_array().expect("readings").iter().filter_map(|r| r["text"].as_str()).collect();
         assert_eq!((said.as_slice(), line["shown"]["text"].as_str()), (both.as_slice(), Some(screen)), "{line}");
+        assert_eq!(at(one, serde_json::from_value(asked["in_heard"].clone()).expect("a place")), both[0], "in what was heard it has the same words: {line}");
     }
 }
 
