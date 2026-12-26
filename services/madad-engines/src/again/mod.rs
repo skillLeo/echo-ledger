@@ -176,6 +176,8 @@ struct Round<'a> {
     refused: bool,
     /// The engines and judges that sent nothing ([`Said::NotSent`]). They are not asked again, and are no tries.
     closed: Vec<&'static str>,
+    /// Whose vote is a "no" to the others and no yes for its own number ([`place::Heard::is_only_a_no`]).
+    only_no: Vec<String>,
 }
 
 impl<'a> Round<'a> {
@@ -212,6 +214,7 @@ impl<'a> Round<'a> {
             sent: false,
             refused: false,
             closed: Vec::new(),
+            only_no: Vec::new(),
         };
         round.plan();
         round
@@ -412,8 +415,12 @@ impl<'a> Round<'a> {
         self.sent |= price.get().is_some();
         self.refused |= matches!(reply.said, Said::Nothing("no_money" | "no_price"));
         let [one, two] = readings;
+        let mut is_only_a_no = false;
         let vote = match reply.said {
-            Said::Words(text) => place::heard_at(self.place, &text).map_err(place::NoVote::name),
+            Said::Words(text) => place::heard_at(self.place, &text).map_err(place::NoVote::name).map(|heard| {
+                is_only_a_no = heard.is_only_a_no;
+                heard.vote
+            }),
             Said::Chose(Choice::A) => Ok(one),
             Said::Chose(Choice::B) => Ok(two),
             // Counted, so that we see how often it was right, but never a vote.
@@ -426,6 +433,11 @@ impl<'a> Round<'a> {
         match vote {
             Ok(vote) => {
                 self.ballot.put(&voter, vote);
+                // One engine, one vote: what it said before counts no more.
+                self.only_no.retain(|name| *name != voter);
+                if is_only_a_no {
+                    self.only_no.push(voter.clone());
+                }
                 self.doubt.votes = self.ballot.values();
                 self.doubt.shown = self.ballot.value_of(&self.place.ear1.fact);
                 match self.doubt.votes.iter().find(|(name, _)| *name == voter) {
@@ -460,7 +472,11 @@ impl<'a> Round<'a> {
         let fact = clear.as_ref().and_then(|group| group.fact(sameness));
         // The rules end a check as clear when nobody disagrees, also when nobody else has answered. Here that is "not
         // checked": the votes that the place needs must be there, and never the judge's alone.
-        let enough = |group: &Group<'_>| group.voters.len() >= self.doubt.need_votes && group.voters.iter().any(|voter| *voter != JUDGE);
+        // Who wrote a number with another one beside it has said no to the ears, and does not count for its own number.
+        let sure = |group: &Group<'_>| group.voters.iter().filter(|voter| !self.only_no.iter().any(|name| name == *voter)).count();
+        let rival = |group: &Group<'_>| groups.iter().filter(|other| other.voters != group.voters).map(|other| other.voters.len()).max();
+        let leads = |group: &Group<'_>| rival(group).is_none_or(|rival| sure(group) >= rival + self.doubt.need_lead);
+        let enough = |group: &Group<'_>| sure(group) >= self.doubt.need_votes && leads(group) && group.voters.iter().any(|voter| *voter != JUDGE);
         let unreadable = |fact: &Fact| matches!(fact.kind.as_str(), "amount" | "number") && fact.value.num().is_none();
         let state = match (self.doubt.state, &clear) {
             ("clear", Some(group)) if enough(group) && !fact.as_ref().is_some_and(unreadable) => State::Clear,

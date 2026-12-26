@@ -716,12 +716,23 @@ async fn the_end(
     third: &'static str,
     late: bool,
 ) -> End {
+    the_end_with(lang, (one, unsure, sound), two, [third, third], late).await
+}
+
+/// The same with two third engines that do not write the same.
+async fn the_end_with(
+    lang: &str,
+    (one, unsure, sound): (&'static str, &str, Option<&'static str>),
+    two: &'static str,
+    thirds: [&'static str; 2],
+    late: bool,
+) -> End {
     let relay = relay();
     relay
         .stage
         .does("mai-2.5", says(if late { 1_400 } else { 600 }, two));
     let nobody = fails(0, EngineError::BadAnswer);
-    for other in ["groq-whisper", "gpt-transcribe"] {
+    for (other, third) in ["groq-whisper", "gpt-transcribe"].into_iter().zip(thirds) {
         let then = says(700, third);
         let does = if late { vec![nobody, then, then] } else { vec![then] };
         relay.stage.does_first(other, &does);
@@ -935,7 +946,7 @@ async fn a_right_price_does_not_turn_red_for_nothing() {
     let mut wrong = Vec::new();
     for (lang, one, unsure, two, third) in [
         ("en", "The rent is 4000 riyals.", "4000", "The rent is 4000 riyals.", "The rent is 4000 riyals and the 2 shops are ready."),
-        ("ar", "الإيجار 4000 ريال.", "4000", "الإيجار 4000 ريال.", "الإيجار 4000 ريال وعندنا 2 محل جاهز."),
+        ("ar", "الإيجار 4000 ريال.", "4000", "الإيجار 4000 ريال.", "الإيجار 4000 ريال وعندنا اليوم 2 محل جاهز."),
         ("ur", "کرایہ 4000 ریال ہے۔", "4000", "کرایہ 4000 ریال ہے۔", "کرایہ 4000 ریال ہے اور 2 دکانیں تیار ہیں۔"),
         ("en", "There is 1 thing left.", "1", "There is one thing left.", "There is one thing left."),
         ("en", "There is one thing left.", "one", "There is 1 thing left.", "There is 1 thing left."),
@@ -1026,13 +1037,14 @@ async fn the_question_about_a_price_in_two_pieces_has_the_words_of_each_ear() {
     }
 }
 
-/// "5000 and 900" of the third engine may be two numbers or one, whatever the two ears heard. It has no vote, and the line is red and never clear.
+/// "5000 and 900" of the third engine may be two numbers or one, whatever the two ears heard. It is no yes and is never put together, and the line
+/// is red and never clear. Where one number of it stands in the place of the ears' number, there is a question.
 #[tokio::test(start_paused = true)]
-async fn two_numbers_of_a_third_engine_are_no_vote() {
+async fn two_numbers_of_a_third_engine_are_no_yes() {
     let two_facts = "The rent is 5000, the fee is 600 dirhams.";
     let price = "The price is 5,600 dirhams now.";
     for (line, unsure, third, wanted, readings) in [
-        (two_facts, "600", "The rent is 5000 and 900 dirhams.", "not_checked", vec![600]),
+        (two_facts, "600", "The rent is 5000 and 900 dirhams.", "ask", vec![600, 900]),
         (price, "5,600", "The price is 7,000, no, 5000 and 900 dirhams now.", "not_checked", vec![5_600]),
         (price, "5,600", "The price is 7,000 or 5000 and 900 dirhams now.", "not_checked", vec![5_600]),
         (
@@ -1045,12 +1057,16 @@ async fn two_numbers_of_a_third_engine_are_no_vote() {
         (price, "5,600", "The price is 5000 and 900 dirhams, 7,000 dirhams now.", "not_checked", vec![5_600]),
     ] {
         for late in [false, true] {
-            let (states, was_red, shown) = after_the_check("en", (line, unsure, None), line, third, late).await;
-            assert_eq!((states.last().unwrap().as_str(), was_red), (wanted, true), "late {late}: {shown}");
-            let fact = shown["facts"].as_array().unwrap().last().unwrap();
-            let values = fact["readings"].as_array().unwrap().iter().map(|one| one["value"].clone());
-            assert_eq!(values.collect::<Vec<_>>(), readings, "late {late}: {shown}");
+            let end = the_end("en", (line, unsure, None), line, third, late).await;
+            assert_eq!((end.states.last().unwrap().as_str(), end.was_red, end.was_clear), (wanted, true, false), "late {late}: {}", end.line);
+            let values = end.last()["readings"].as_array().unwrap().iter().map(|one| one["value"].clone());
+            assert_eq!(values.collect::<Vec<_>>(), readings, "late {late}: {}", end.line);
         }
+    }
+    // Also when the next engine hears what the ears wrote.
+    for late in [false, true] {
+        let end = the_end_with("en", (two_facts, "600", None), two_facts, ["The rent is 5000 and 900 dirhams.", two_facts], late).await;
+        assert_eq!((end.states.last().unwrap().as_str(), end.was_red, end.was_clear), ("ask", true, false), "late {late}: {}", end.line);
     }
 }
 
@@ -1836,6 +1852,68 @@ async fn a_piece_of_another_number_at_the_edge_of_the_line_is_no_yes() {
         ("ur", "قیمت 5000 ہے۔", "5000", "قیمت 5000 اور 900 درہم ہے۔"),
         ("ur", "900 درہم قیمت ہے۔", "900", "5000 اور 900 درہم قیمت ہے۔"),
         ("ur", "مدت 2 سال ہے۔", "2", "مدت 2 سال اور 6 مہینے ہے۔"),
+        // The coin stands behind the first piece.
+        ("en", "The price is 5000 dirhams.", "5000", "The price is 5000 dirhams and 900."),
+        ("en", "The price is 5000 dirhams now.", "5000", "The price is 5000 dirhams and 900 now."),
+        ("en", "The price is 5 thousand dirhams.", "5", "The price is 5 thousand dirhams and 5 hundred."),
+        ("en", "The price is $5000 now.", "$5000", "The price is $5000 and 900 now."),
+        ("en", "The price is 5000 dirhams.", "5000", "The price is 5000 dirhams and 900 dirhams."),
+        ("ar", "السعر 5000 درهم.", "5000", "السعر 5000 درهم و900."),
+        ("ur", "قیمت 5000 روپے ہے۔", "5000", "قیمت 5000 روپے اور 900 ہے۔"),
+        // A comma or a plus.
+        ("en", "It takes 1 year.", "1", "It takes 1 year, 6 months."),
+        ("en", "6 months is it.", "6", "1 year, 6 months is it."),
+        ("en", "It takes 1 year.", "1", "It takes 1 year plus 6 months."),
+        ("en", "The price is 5000 now.", "5000", "The price is 5000 plus 900 dirhams now."),
+        ("ar", "6 أشهر هي المدة.", "6", "سنة، و6 أشهر هي المدة."),
+        ("ur", "مدت 1 سال ہے۔", "1", "مدت 1 سال، 6 مہینے ہے۔"),
+        ("en", "The price is 5000 dirhams.", "5000", "The price is 5000 dirhams, and 900."),
+        ("ar", "السعر 5000 درهم.", "5000", "السعر 5000 درهم، و900."),
+        ("ur", "قیمت 5000 روپے ہے۔", "5000", "قیمت 5000 روپے، اور 900 ہے۔"),
+        // No word at all.
+        ("en", "It takes 2 hours.", "2", "It takes 2 hours 30 minutes."),
+        ("en", "The price is 5000 dirhams.", "5000", "The price is 5000 dirhams 900."),
+        // The big ones.
+        ("en", "The price is 1 million riyals.", "1", "The price is 1 million riyals and 500 thousand."),
+        ("en", "The price is 2 million.", "2", "The price is 2 million and 300 thousand."),
+        ("en", "The price is 2 lakh rupees.", "2", "The price is 2 lakh rupees and 50 thousand."),
+        ("ar", "السعر 1 مليون ريال.", "1", "السعر 1 مليون ريال و500 ألف."),
+        ("ur", "قیمت 2 لاکھ روپے ہے۔", "2", "قیمت 2 لاکھ روپے اور 50 ہزار ہے۔"),
+        // A half.
+        ("en", "It takes 1 year.", "1", "It takes 1 year and a half."),
+        ("en", "It takes 3 months.", "3", "It takes 3 months and a half."),
+        ("en", "It takes 2 hours now.", "2", "It takes 2 hours and a half now."),
+        ("ar", "المدة 2 سنة.", "2", "المدة 2 سنة ونصف."),
+        ("ur", "مدت 1 سال ہے۔", "1", "مدت 1 سال اور آدھا ہے۔"),
+        // More words between the two.
+        ("en", "The price is 5000 dirhams.", "5000", "The price is 5000 dirhams and then 900."),
+        ("en", "The price is 5000 dirhams.", "5000", "The price is 5000 dirhams and uh 900."),
+        ("en", "The price is 5000 dirhams.", "5000", "The price is 5000 dirhams and also 900."),
+        ("en", "The price is 5000 dirhams.", "5000", "The price is 5000 dirhams and another 900."),
+        ("en", "The price is 5000 dirhams.", "5000", "The price is 5000 dirhams and I think 900."),
+        ("en", "The price is 5000 dirhams.", "5000", "The price is 5000 dirhams only and 900."),
+        ("en", "The price is 5000 dirhams.", "5000", "The price is 5000 dirhams and on top of that 900."),
+        ("en", "The price is 5000 dirhams.", "5000", "The price is 5000 dirhams for you all and then 900."),
+        ("en", "The price is 5000.", "5000.", "The price is 5000 UAE dirhams and 900."),
+        ("en", "The price is 5000.", "5000.", "The price is 5000 and then 900 dirhams."),
+        ("en", "900 dirhams is the price.", "900", "5000 and then 900 dirhams is the price."),
+        ("en", "It takes 1 year.", "1", "It takes 1 year and about 6 months."),
+        ("en", "It takes 2 hours.", "2", "It takes 2 hours and maybe 30 minutes."),
+        ("en", "I can wait 6 years.", "6", "I can wait 6 years and about a half for the money."),
+        ("ar", "السعر 5000 درهم.", "5000", "السعر 5000 درهم و بعدين 900."),
+        ("ar", "السعر 5000 درهم.", "5000", "السعر 5000 درهم وفوق هذا 900."),
+        ("ar", "المدة 2 سنة.", "2", "المدة 2 سنة وحوالي 6 أشهر."),
+        ("ur", "قیمت 5000 روپے ہے۔", "5000", "قیمت 5000 روپے اور پھر 900 ہے۔"),
+        ("ur", "قیمت 5000 روپے ہے۔", "5000", "قیمت 5000 روپے ہے اور پھر 900۔"),
+        ("ur", "مدت 1 سال ہے۔", "1", "مدت 1 سال اور تقریباً 6 مہینے ہے۔"),
+        // The second one has a coin of its own, also a small one or one that the engine wrote badly.
+        ("en", "The price is 5000 dirhams.", "5000", "The price is 5000 dirhams and 50 fils."),
+        ("en", "The price is 5000 dirhams.", "5000", "The price is 5000 dirhams and 900 durhams."),
+        ("en", "The price is 5000 dirhams.", "5000", "The price is 5000 dirhams and 9 durhams."),
+        ("ur", "مرمت پر 5000 روپے ہے۔", "5000", "مرمت پر 5000 روپے اور 9 لگیں گے۔"),
+        // Hundreds, and then tens of something.
+        ("en", "It takes 100 now.", "100", "It takes 100 and 20 days now."),
+        ("ar", "المدة 20 سنة.", "20", "المدة 5 و20 سنة."),
     ] {
         for (unsure, sound, late) in ways(unsure) {
             let end = the_end(lang, (line, unsure, sound), line, third, late).await;
@@ -1858,25 +1936,167 @@ async fn a_piece_of_another_number_at_the_edge_of_the_line_is_no_yes() {
     assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
 }
 
-/// Another thing behind the "and" is no piece: the price is confirmed.
+/// Other words past the line, or in the place of the ones beside it, take no yes away. Neither does a number that the ears have there too.
 #[tokio::test(start_paused = true)]
-async fn another_thing_behind_an_and_past_the_line_takes_no_yes_away() {
+async fn other_words_beside_a_number_take_no_yes_away() {
     let mut wrong = Vec::new();
     for (lang, line, unsure, third) in [
         ("en", "It takes 1 year and 6 months.", "6", "It takes 1 year and 6 months."),
         ("ar", "المدة 2 سنة و6 أشهر.", "و6", "المدة 2 سنة و6 أشهر."),
         ("ur", "مدت 2 سال اور 6 مہینے ہے۔", "6", "مدت 2 سال اور 6 مہینے ہے۔"),
-        ("en", "The price is 5000 now.", "5000", "The price is 5000 and 3 shops are ready now."),
-        ("en", "The price is 5000 riyals.", "5000", "The price is 5000 riyals and 3 shops are ready."),
-        ("en", "The price is 5000 riyals.", "5000", "The price is 5000 riyals and 6 months are free."),
-        ("ar", "السعر 5000 ريال.", "5000", "السعر 5000 ريال و3 محلات جاهزة."),
-        ("ur", "قیمت 5000 روپے ہے۔", "5000", "قیمت 5000 روپے ہے اور 3 دکانیں تیار ہیں۔"),
+        ("en", "The price is 5000 riyals.", "5000", "The price is 5000 riyals and we start on Monday."),
+        ("en", "The price is 5000 riyals.", "5000", "Okay so the price is 5000 riyals. We need 12 shops."),
+        ("en", "So for the whole shop the price is 5000 now.", "5000", "So for the whole shop the prize was 5000 dirhams no."),
+        ("en", "It is 15 percent.", "15", "It is 15 percent. And 40 boxes."),
+        ("ar", "السعر 5000 ريال.", "5000", "السعر 5000 ريال وهذا كل شيء عندنا."),
+        ("ur", "قیمت 5000 روپے ہے۔", "5000", "قیمت 5000 روپے ہے اور ہم کل آئیں گے۔"),
     ] {
         for (unsure, sound, late) in ways(unsure) {
             let end = the_end(lang, (line, unsure, sound), line, third, late).await;
             if end.was_red || end.states.iter().any(|state| state != "clear") {
                 wrong.push(format!("{line} / {third}, {sound:?}, late {late}: {:?}, red {}", end.states, end.was_red));
             }
+        }
+    }
+    assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// A number beside it that counts something else for sure is no piece of it: the yes stays.
+#[tokio::test(start_paused = true)]
+async fn a_number_with_its_own_thing_takes_no_yes_away() {
+    let mut wrong = Vec::new();
+    for (lang, line, unsure, third) in [
+        ("en", "The price is 5000 riyals.", "5000", "The price is 5000 riyals for 12 months."),
+        ("en", "The price is 5000 riyals.", "5000", "The price is 5000 riyals in 3 parts."),
+        ("en", "The price is 5000.", "5000.", "The price is 5000 for 12 months."),
+        ("en", "The price is 5000 riyals.", "5000", "The price is 5000 riyals and 3 shops."),
+        ("en", "The price is 5000 now.", "5000", "The price is 5000 and 3 shops are ready now."),
+        ("en", "The price is 5000 riyals.", "5000", "The price is 5000 riyals and 6 months are free."),
+        ("en", "The price is 5000 riyals now.", "5000", "The price is 5000 riyals now, 2 people signed."),
+        ("en", "We meet at 5 pm.", "5", "We meet at 5 pm for 2 hours."),
+        ("en", "We come on March 15.", "15", "We come on March 15 for 2 days."),
+        ("ar", "السعر 5000 ريال.", "5000", "السعر 5000 ريال كل 3 أشهر."),
+        ("ar", "السعر 5000 ريال.", "5000", "السعر 5000 ريال لمدة 12 شهر."),
+        ("ar", "السعر 5000 ريال.", "5000", "السعر 5000 ريال و3 محلات جاهزة."),
+        ("ur", "قیمت 5000 روپے ہے۔", "5000", "قیمت 5000 روپے ہے اور 3 دکانیں تیار ہیں۔"),
+        ("ur", "قیمت 5000 روپے ہے۔", "5000", "قیمت 5000 روپے ہے 12 مہینے کے لیے۔"),
+        // Small words that are numbers too: "for this very reason", "no problem", "so".
+        ("ur", "قیمت 5000 روپے ہے۔", "5000", "قیمت 5000 روپے ہے اسی لیے۔"),
+        ("ur", "قیمت 5000 روپے ہے۔", "5000", "قیمت 5000 روپے ہے نو پرابلم۔"),
+        ("ur", "قیمت 5000 روپے ہے۔", "5000", "قیمت 5000 روپے ہے۔ سو ہم کل آئیں گے۔"),
+        ("ur", "قیمت 5000 روپے ہے۔", "5000", "ہاں جی سو قیمت 5000 روپے ہے۔"),
+        ("ur-Latn", "Qeemat 5000 rupay hai.", "5000", "Qeemat 5000 rupay hai do din baad."),
+    ] {
+        for (unsure, sound, late) in ways(unsure) {
+            let end = the_end(lang, (line, unsure, sound), line, third, late).await;
+            if end.was_red || end.states.iter().any(|state| state != "clear") {
+                wrong.push(format!("{line} / {third}, {sound:?}, late {late}: {:?}, red {}", end.states, end.was_red));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// Another number right beside it that no ear has is no yes when nobody can be sure that it counts something else: "900 and 2 months" may be 902.
+#[tokio::test(start_paused = true)]
+async fn another_number_beside_it_that_no_ear_has_is_no_yes() {
+    let mut wrong = Vec::new();
+    for (lang, line, unsure, third) in [
+        ("ar", "الإيجار 4000 ريال.", "4000", "الإيجار 4000 ريال وعندنا 2 محل جاهز."),
+        ("en", "The rent is 900.", "900.", "The rent is 900 and 2 months are free."),
+        ("en", "2 months are free.", "2", "The rent is 900 and 2 months are free."),
+        ("ur", "کرایہ 900 ہے۔", "900", "کرایہ 900 اور 2 مہینے مفت ہیں۔"),
+        ("en", "It takes 1 year.", "1", "It takes 1 year. And 6 months."),
+    ] {
+        for (unsure, sound, late) in ways(unsure) {
+            let end = the_end(lang, (line, unsure, sound), line, third, late).await;
+            if !end.was_red || end.was_clear {
+                wrong.push(format!("{line} / {third}, {sound:?}, late {late}: {:?}, red {}", end.states, end.was_red));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// A number beside it takes only a yes away. A third engine that writes another price is a "no" with or without one, so there is a question, also
+/// when the next engine hears what the ears wrote.
+#[tokio::test(start_paused = true)]
+async fn another_price_with_a_number_beside_it_is_still_asked() {
+    let mut wrong = Vec::new();
+    for (lang, line, unsure, third) in [
+        ("en", "The price is 5000 riyals.", "5000", "The price is 6000 riyals for 2 months."),
+        ("en", "The price is 5000 riyals.", "5000", "The price is 6000 riyals and 3 shops."),
+        ("en", "The price is 5000 riyals.", "5000", "The price is 5900 riyals and 3 shops."),
+        ("en", "The price is 5000 riyals.", "5000", "The price is 6000 riyals and 900."),
+        ("en", "It takes 1 year.", "1", "It takes 4 years and 6 months."),
+        ("ar", "السعر 5000 ريال.", "5000", "السعر 6000 ريال كل 3 أشهر."),
+        ("ar", "السعر 5000 ريال.", "5000", "السعر 6000 ريال و3 محلات."),
+        ("ur", "قیمت 5000 روپے ہے۔", "5000", "قیمت 6000 روپے ہے نو پرابلم۔"),
+        ("ur", "قیمت 5000 روپے ہے۔", "5000", "قیمت 6000 روپے ہے اور 3 دکانیں۔"),
+    ] {
+        for (unsure, sound, late) in ways(unsure) {
+            for thirds in [[third, line], [line, third], [third, third]] {
+                let end = the_end_with(lang, (line, unsure, sound), line, thirds, late).await;
+                let is_yes_first = thirds[0] == line;
+                let (is_asked, texts) = (end.states == ["ask"], end.texts());
+                // Who answers first with a yes ends the check, as before.
+                let is_right = if is_yes_first { is_asked || end.states == ["clear"] } else { is_asked && end.was_red && !end.was_clear && texts.len() == 2 };
+                if !is_right {
+                    wrong.push(format!("{line} / {thirds:?}, {sound:?}, late {late}: {:?} {texts:?}, red {}", end.states, end.was_red));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// "8000 riyals and 900" is a "no" to 4000 and no yes for 8,000: it may be 8,900. So two engines that both write it make nothing clear, whether
+/// the two ears did not agree, or there was one ear only and our user wants to have it heard again. 4000 and 6000 sound like no other number, so
+/// one vote more would be enough.
+#[tokio::test(start_paused = true)]
+async fn two_engines_with_the_same_piece_of_a_price_make_nothing_clear() {
+    let mut wrong = Vec::new();
+    for (lang, one, unsure, two, third) in [
+        ("en", "The price is 4000 riyals.", "4000", "The price is 6000 riyals.", "The price is 8000 riyals and 900."),
+        ("en", "The price is 4000.", "4000.", "The price is 6000.", "The price is 8000 and 900 dirhams."),
+        ("en", "It takes 4 years.", "4", "It takes 6 years.", "It takes 8 years and 6 months."),
+        ("ar", "السعر 4000 ريال.", "4000", "السعر 6000 ريال.", "السعر 8000 ريال و900."),
+        ("ur", "قیمت 4000 روپے ہے۔", "4000", "قیمت 6000 روپے ہے۔", "قیمت 8000 روپے اور 900 ہے۔"),
+    ] {
+        // Ear 2 hears it again, and another company: both write it, or only one of them does and the other one has the plain number.
+        let plain = match lang {
+            "en" if one.contains("riyals") => "The price is 8000 riyals.",
+            "en" if one.contains("years") => "It takes 8 years.",
+            "en" => "The price is 8000.",
+            "ar" => "السعر 8000 ريال.",
+            _ => "قیمت 8000 روپے ہے۔",
+        };
+        for (again, other) in [(third, third), (plain, third), (third, plain)] {
+            let relay = relay();
+            two_heard(&relay, again, other);
+            relay.stage.does_first("mai-2.5", &[says(600, two), says(700, again)]);
+            let mut app = App::new(&relay, AGAIN).await;
+            app.line(one, lang, "").await;
+            app.pass(10_000).await;
+            let states = names(&app);
+            if states.contains(&"clear".to_owned()) || states.last().unwrap() != "ask" {
+                wrong.push(format!("{one} / {two} / {again} / {other}: {states:?} {}", shown(&app)));
+            }
+        }
+        // One ear, and our user asks.
+        let relay = relay();
+        let mut app = App::new(&relay, AGAIN).await;
+        app.line(one, lang, unsure).await;
+        app.pass(8_000).await;
+        for engine in ["mai-2.5", "groq-whisper"] {
+            relay.stage.does(engine, says(700, third));
+        }
+        let at = app.now_shown()["facts"][0]["in_shown"].clone();
+        app.command("line.listen_again", json!({"line_id": "them-1", "at": at})).await;
+        app.pass(5_000).await;
+        let states = names(&app);
+        if states.contains(&"clear".to_owned()) || !states.contains(&"checking".to_owned()) {
+            wrong.push(format!("{one} / one ear / {third}: {states:?} {}", shown(&app)));
         }
     }
     assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
@@ -1890,6 +2110,12 @@ async fn a_small_number_that_counts_nothing_may_be_a_piece_of_the_price() {
         ("en", "The rent is 4000 and 5."),
         ("en", "The rent is 4000 and 5 now."),
         ("en", "The rent is 4000 and 5, and the shops are ready."),
+        ("en", "The rent is 4000 and 5 monthly."),
+        ("en", "The rent is 4000 and 5 exactly."),
+        ("en", "The rent is 4000 and 5 sir."),
+        ("en", "The rent is 4000 and 5 thanks."),
+        ("ar", "الإيجار 4000 و5 شهريا."),
+        ("ur", "کرایہ 4000 اور 5 بنتا ہے۔"),
         ("ar", "الإيجار 4000 و5."),
         ("ar", "الإيجار 4000 و5 الآن."),
         ("ur", "کرایہ 4000 اور 5 ہے۔"),
@@ -2128,7 +2354,19 @@ async fn made_up_pieces_of_another_number(lang: &'static str, seed: u64, count: 
             2 => (format!("{small}00"), format!("{ten} {thousand}"), coin.to_owned()),
             _ => (format!("{} {years}", 3 + make.below(7)), (3 + make.below(7)).to_string(), months.to_owned()),
         };
-        let whole = format!("{first}{and}{last} {behind}");
+        let is_time = behind == months;
+        // "and", "plus" or a comma, and now and then the coin behind the first piece too, or only there.
+        let and = match (lang, make.below(4), is_time) {
+            ("en", 0, _) => " plus ",
+            ("ur", 0, true) => "، ",
+            ("en", 1, true) => ", ",
+            _ => and,
+        };
+        let whole = match (is_time || last.contains(' '), make.below(3)) {
+            (false, 0) => format!("{first} {behind}{and}{last}"),
+            (false, 1) => format!("{first} {behind}{and}{last} {behind}"),
+            _ => format!("{first}{and}{last} {behind}"),
+        };
         let is_first = make.below(2) == 0;
         let own = match (is_first, make.below(2)) {
             (true, 0) if behind != months => format!("{first} {behind}"),
