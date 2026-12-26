@@ -366,17 +366,18 @@ it('says with a number of a sheet what else its row says in words', function () 
     ])->and(paperFact($lines, 'Rates!C2', 'Rate SAR: 340'))->toBe('offered amount 340 SAR per piece');
 });
 
-it('is sure of a price whose currency stands in the head of its column only when the sheet shows both for certain', function (bool $head, bool $number, bool $first, string $gives) {
+it('is sure of a price whose currency stands in the head of its column only when the sheet shows both for certain', function (bool $head, bool $number, bool $first, string $gives, string $name = 'Type 7') {
     $cell = static fn (string $at, string $text, bool $exact = true): SheetCell => new SheetCell('Rates', $at, SheetCell::TEXT, $text, exact: $exact);
 
     $lines = DocumentLines::ofSheet(new SheetFile(PopplerTool::OK, [
-        $cell('A1', 'Work'), $cell('B1', 'Rate SAR', $head), $cell('A2', 'Type 7', $first), $cell('B2', '340', $number), $cell('A3', 'Cards'), $cell('B3', '4,500'),
+        $cell('A1', 'Work'), $cell('B1', 'Rate SAR', $head), $cell('A2', $name, $first), $cell('B2', '340', $number), $cell('A3', 'Cards'), $cell('B3', '4,500'),
     ]));
 
     expect(paperFact($lines, 'Rates!B2', 'Rate SAR: 340'))->toBe($gives);
 })->with([
     'both' => [true, true, true, 'offered amount 340 SAR'],
     'the head can show something else' => [false, true, true, 'offered amount 340 SAR (waits)'],
+    'the head can, and its currency stands in the name of the thing too' => [false, true, true, 'offered amount 340 SAR (waits)', 'Rate SAR'],
     'the number can' => [true, false, true, 'offered amount 340 SAR (waits)'],
     'only the name of the thing can' => [true, true, false, 'offered amount 340 SAR'],
 ]);

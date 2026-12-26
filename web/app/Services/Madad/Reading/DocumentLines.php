@@ -259,7 +259,7 @@ final class DocumentLines
                     $shown = array_filter(array_merge(...$parts), static fn (?SheetCell $part): bool => $part !== null && $part->exact && $part->kind !== SheetCell::OTHER);
                     $ref = mb_strlen($cell->place()) <= self::MAX_REF ? $cell->place() : "S{$number}!{$cell->at}";
                     $lines[] = self::numbered($ref, self::cells(array_map(static fn (array $part): array => [$part[0]?->text, $part[1]->text], $parts)), null, $isPlain,
-                        static fn (Fact $fact, string $words): bool => self::isShown($words, $shown, $cell), $asked);
+                        static fn (Fact $fact, string $words): bool => self::isShown($words, $shown, $isHead ? null : $heads[$column] ?? null, $cell), $asked);
                 }
             }
         }
@@ -305,16 +305,19 @@ final class DocumentLines
 
     /**
      * Whether the sheet surely shows these words: in one of the cells that show what they hold, or, when the currency stands in the head
-     * of the column ("Rate SAR: 340"), the head in one of them and the number in its own cell [$own].
+     * of the column ("Rate SAR: 340"), one half in that very head and the other one in its own cell. Both have to be among them: the
+     * same word in another cell of the row says nothing about this price.
      *
      * @param  array<int, SheetCell>  $shown
      */
-    private static function isShown(string $words, array $shown, SheetCell $own): bool
+    private static function isShown(string $words, array $shown, ?SheetCell $head, SheetCell $own): bool
     {
-        $isIn = static fn (string $part, array $cells): bool => array_any($cells, static fn (SheetCell $cell): bool => str_contains($cell->text, $part));
-        [$head, $number] = [...explode(': ', $words, 2), null];
+        if (array_any($shown, static fn (SheetCell $cell): bool => str_contains($cell->text, $words))) {
+            return true;
+        }
+        [$first, $second] = [...explode(': ', $words, 2), null];
 
-        return $isIn($words, $shown) || ($number !== null && $isIn($head, $shown) && in_array($own, $shown, true) && $isIn($number, [$own]));
+        return $second !== null && $head !== null && in_array($head, $shown, true) && str_contains($head->text, $first) && in_array($own, $shown, true) && str_contains($own->text, $second);
     }
 
     private static function hasNumber(string $text): bool
