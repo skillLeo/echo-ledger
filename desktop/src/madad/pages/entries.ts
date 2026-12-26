@@ -9,7 +9,7 @@ import type { Known, Learned } from "./data";
 type Side = "me" | "them";
 export interface Entry {
   id: string;
-  topic: { names: Names };
+  topic: { id?: string; names: Names };
   /** Who named the value or promised it. Missing for a document. */
   by?: Side;
   /** Who said yes to it: not always the other one, so a sentence about a yes needs this and never `by`. */
