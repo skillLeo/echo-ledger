@@ -1,13 +1,15 @@
 //! What comes back in. A page can say anything, also things written for a machine to obey. So nothing of the model's
 //! sentence is shown, and of a page only one sentence, after these checks:
 //!
-//! - The value is read by our own number reader from the words the page is quoted with, and the model's sentence must say
-//!   the same value. A number that stands only in the model's sentence is not shown.
-//! - The quote is about the subject, the country and the year that were asked, and not about an exemption, the past or a plan.
+//! - The value is read by our own number reader from the words the page is quoted with, and the model must say the same
+//!   value. A number that stands only in the model's sentence is not shown.
+//! - The quote is about the subject, the country and the year that were asked, and not about an exemption, the past, a plan
+//!   or a part of the country.
 //! - The page stands among the search's results, on an ordinary https address.
 //! - No link, address, phone number, order or hidden sign in the quote or the title; otherwise the page is not used at all.
 //!   (The site's own name may stand there: "VAT rates - GOV.UK".)
-//! - An official page is enough alone; of other pages two different sites must say the same. Two values: not sure.
+//! - An official page is enough alone; of other pages two different sites must say the same. Two values: not sure, also when
+//!   they stand on one page ("2 and 3 December") or the second one is that of a part of the country.
 
 use madad_core::key_facts::{self, Fact, guess_lang};
 use madad_core::text;
@@ -16,6 +18,7 @@ use serde_json::Value as J;
 use crate::data::{Kind, Names, Sign, TABLE, What};
 use crate::phrases::{Hit, Word, sentences, words};
 use crate::question::{Date, Search};
+use crate::request::NOT_FOUND;
 
 const LONGEST_QUOTE: usize = 300;
 const LONGEST_TITLE: usize = 120;
@@ -156,6 +159,36 @@ pub struct Found {
     pub day: Date,
 }
 
+/// The rule that refused a page the model quotes, in the order they are asked. For the counts of whoever measures; our user reads "I am
+/// not sure" for all of them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Rule {
+    /// Not among the results, no ordinary address, or no words.
+    NoPage,
+    /// A sign that is not in the list, a link, a number to call, an order.
+    Unsafe,
+    /// The page of a rate is not of today.
+    Old,
+    /// No sentence with a number or a day of the asked kind.
+    NoNumber,
+    Subject,
+    Country,
+    /// It speaks of a city, a state or a zone of the country.
+    Part,
+    /// An exemption, the past, a plan.
+    AnotherCase,
+    Bounds,
+    Not,
+    /// Two values in one sentence, or in two sentences of the quote.
+    TwoValues,
+    Year,
+    /// The model's own words do not say it.
+    NotSaid,
+    TooLong,
+    /// Another number belongs to it: "2 and 3 December".
+    Joined,
+}
+
 /// A page the model quotes.
 struct Page {
     found: Found,
@@ -194,20 +227,33 @@ pub(crate) fn read(answer: &J, search: &Search) -> Result<Found, Why> {
         _ => {}
     }
 
+    let texts: Vec<&str> = blocks.iter().filter(|b| b["type"] == "text").filter_map(|b| b["text"].as_str()).collect();
+    let whole = texts.concat();
+    // What we told it to say when no page has the value, or the pages do not agree.
+    if whole.contains(NOT_FOUND) {
+        return Err(Why::NoValue);
+    }
+    let whole = Text::read(&whole);
     let mut pages: Vec<Page> = Vec::new();
+    let (mut parts, mut is_joined) = (Vec::new(), false);
     for block in blocks.iter().filter(|b| b["type"] == "text") {
-        let said = block["text"].as_str().unwrap_or_default();
+        let said = Said { here: Text::read(block["text"].as_str().unwrap_or_default()), whole: &whole };
         for quoted in block["citations"].as_array().into_iter().flatten() {
             // The address and the title come from the result, not from the citation.
             let result = results.iter().find(|r| quoted["type"] == "web_search_result_location" && r["url"].is_string() && r["url"] == quoted["url"]);
-            if let Some(page) = result.and_then(|r| page(said, quoted["cited_text"].as_str()?, r, search)) {
-                pages.push(page);
+            match result.ok_or(Rule::NoPage).and_then(|r| page(&said, quoted["cited_text"].as_str().ok_or(Rule::NoPage)?, r, search, &mut parts)) {
+                Ok(page) => pages.push(page),
+                Err(rule) => is_joined |= rule == Rule::Joined,
             }
         }
     }
+    // The page has the answer, and it is two: a second search could only find one half of it.
+    if is_joined {
+        return Err(Why::TwoValues);
+    }
 
     let first = pages.first().ok_or(Why::NoValue)?;
-    if pages.iter().any(|p| p.found.value != first.found.value) {
+    if pages.iter().map(|p| &p.found.value).chain(&parts).any(|value| !same(value, &first.found.value)) {
         return Err(Why::TwoValues);
     }
     if let Some(official) = pages.iter().find(|p| p.found.official) {
@@ -216,46 +262,69 @@ pub(crate) fn read(answer: &J, search: &Search) -> Result<Found, Why> {
     if pages.iter().any(|p| !one_owner(&p.owner, &first.owner)) { Ok(first.found.clone()) } else { Err(Why::NoValue) }
 }
 
-fn page(said: &str, cited: &str, result: &J, search: &Search) -> Option<Page> {
+/// What the model says around a quote. The company cuts its sentence into pieces: "The rate is 15%, according to", and then the name of
+/// a site that quotes its page.
+struct Said<'a> {
+    here: Text,
+    whole: &'a Text,
+}
+
+/// `parts`: takes the values that the page gives for a part of the country.
+fn page(said: &Said, cited: &str, result: &J, search: &Search, parts: &mut Vec<Value>) -> Result<Page, Rule> {
     let table = &*TABLE;
-    let address = Address::read(result["url"].as_str()?)?;
-    let cited = clean(cited)?;
-    let whole = clean(result["title"].as_str()?)?;
+    let address = result["url"].as_str().and_then(Address::read).ok_or(Rule::NoPage)?;
+    let cited = clean(cited).ok_or(Rule::Unsafe)?;
+    let whole = clean(result["title"].as_str().ok_or(Rule::NoPage)?).ok_or(Rule::Unsafe)?;
     let own = without_page_names(&whole);
     if !harmless(&cited, &address) || !harmless(&own, &address) {
-        return None;
+        return Err(Rule::Unsafe);
     }
     // Shown is what was checked. "Contact us" alone, with nothing behind it to turn to, is only the name of the page.
     let title = if own.is_empty() { whole } else { own };
     let about_title = Text::read(&title);
     if title.is_empty() || too_many_digits(&title, &about_title.facts) {
-        return None;
+        return Err(Rule::Unsafe);
     }
-    if search.subject == table.exchange && !fresh(result["page_age"].as_str()?, search.today) {
-        return None;
+    if search.subject == table.exchange && !result["page_age"].as_str().is_some_and(|age| fresh(age, search.today)) {
+        return Err(Rule::Old);
     }
     let country = &table.countries[search.country];
     let official = country.sites.iter().any(|site| address.under(site));
     let at_home = official || country.ends.iter().any(|end| address.host.ends_with(end.as_str()));
-    let about = About { title: about_title, at_home, search };
-    let said = Text::read(said);
+    let is_part = about_title.is_part || country.part_sites.iter().any(|site| address.under(site));
+    let about = About { title: about_title, at_home, is_part, search };
 
     let mut found: Vec<(Value, Bound, String)> = Vec::new();
+    let mut refused = Rule::NoNumber;
     for sentence in sentences(&cited) {
         let text = Text::read(&sentence);
-        if let Some((value, bound)) = about.value(&text)
-            && about.says(&said, &value)
-            && !found.iter().any(|(v, ..)| *v == value)
-        {
-            found.push((value, bound, sentence));
+        match about.value(&text) {
+            Ok((value, _)) if !about.says(said, &value) => refused = refused.max(Rule::NotSaid),
+            Ok((value, ..)) if found.iter().any(|(v, ..)| *v == value) => {}
+            Ok((value, bound)) => found.push((value, bound, sentence)),
+            Err(rule) => {
+                let values = values(&text, search);
+                if !values.is_empty() {
+                    refused = refused.max(rule);
+                }
+                if rule == Rule::Part {
+                    parts.extend(values);
+                }
+            }
         }
     }
-    let [(value, bound, quote)] = <[_; 1]>::try_from(found).ok()?;
+    if refused == Rule::Joined {
+        return Err(refused);
+    }
+    if found.len() > 1 {
+        return Err(Rule::TwoValues);
+    }
+    let (value, bound, quote) = found.pop().ok_or(refused)?;
     if too_many_digits(&quote, &Text::read(&quote).facts) {
-        return None;
+        return Err(Rule::Unsafe);
     }
     let subject = &table.subjects[search.subject];
-    Some(Page {
+    Ok(Page {
         owner: address.owner(),
         found: Found {
             subject: &subject.names,
@@ -264,9 +333,9 @@ fn page(said: &str, cited: &str, result: &J, search: &Search) -> Option<Page> {
             value,
             bound,
             quote_lang: guess_lang(&quote),
-            quote: short(&quote, LONGEST_QUOTE)?,
+            quote: short(&quote, LONGEST_QUOTE).ok_or(Rule::TooLong)?,
             site: address.site().to_owned(),
-            title: short(&title, LONGEST_TITLE)?,
+            title: short(&title, LONGEST_TITLE).ok_or(Rule::TooLong)?,
             url: address.url(),
             official,
             day: search.today,
@@ -276,19 +345,24 @@ fn page(said: &str, cited: &str, result: &J, search: &Search) -> Option<Page> {
 
 /// A text of a page, read once.
 struct Text {
+    chars: Vec<char>,
     words: Vec<Word>,
     hits: Vec<Hit<What>>,
     signs: Vec<Hit<Sign>>,
     facts: Vec<Fact>,
+    /// It names a part of a country.
+    is_part: bool,
 }
 
 impl Text {
     fn read(text: &str) -> Text {
         let words = words(text);
         Text {
+            chars: text.chars().collect(),
             hits: TABLE.find(&words),
             signs: TABLE.signs.scan(&words),
             facts: key_facts::read(text, Some(guess_lang(text))),
+            is_part: !TABLE.parts.scan(&words).is_empty(),
             words,
         }
     }
@@ -317,34 +391,39 @@ impl Text {
 struct About<'a> {
     title: Text,
     at_home: bool,
+    /// The title or the site speaks for a part of the country.
+    is_part: bool,
     search: &'a Search,
 }
 
 impl About<'_> {
     /// The one value of the sentence, when the sentence answers the question.
-    fn value(&self, text: &Text) -> Option<(Value, Bound)> {
+    fn value(&self, text: &Text) -> Result<(Value, Bound), Rule> {
         let table = &*TABLE;
         let kind = self.search.kind();
-        self.right_subject(text)?;
-        self.right_country(text)?;
+        self.right_subject(text).ok_or(Rule::Subject)?;
+        self.right_country(text).ok_or(Rule::Country)?;
+        if (self.is_part || text.is_part) && self.search.subject != table.exchange {
+            return Err(Rule::Part);
+        }
 
         // An exemption, the past, a plan: another case, whatever the number is.
         let another = |text: &Text| {
             text.signs.iter().any(|h| match h.what {
                 Sign::AnotherCase => !text.in_date(h),
-                Sign::AnotherCaseNotForTime => kind != Kind::Time,
+                Sign::AnotherCaseNotForTime => kind != Kind::Time && !text.is_between_weekdays(h),
                 _ => false,
             })
         };
         if another(text) || another(&self.title) {
-            return None;
+            return Err(Rule::AnotherCase);
         }
         // "Not more than 90 days" says a bound; any other "not" can turn the sentence round.
         let bound = match (text.sign(Sign::AtLeast), text.sign(Sign::AtMost)) {
             (false, false) => Bound::Exact,
             (true, false) => Bound::AtLeast,
             (false, true) => Bound::AtMost,
-            (true, true) => return None,
+            (true, true) => return Err(Rule::Bounds),
         };
         let in_bound = |f: &Fact| {
             text.signs.iter().filter(|h| matches!(h.what, Sign::AtLeast | Sign::AtMost)).any(|h| {
@@ -352,20 +431,27 @@ impl About<'_> {
             })
         };
         if text.facts.iter().any(|f| f.kind == "not" && !in_bound(f)) {
-            return None;
+            return Err(Rule::Not);
         }
 
         let mut values = values(text, self.search);
         values.dedup();
-        let [value] = <[Value; 1]>::try_from(values).ok()?;
+        let [value] = <[Value; 1]>::try_from(values).map_err(|values| if values.is_empty() { Rule::NoNumber } else { Rule::TwoValues })?;
+        if text.is_joined(kind) {
+            return Err(Rule::Joined);
+        }
+        // A page that names one day or three speaks of a part of the people, or of a part of the country.
+        if matches!(&value, Value::Weekdays(days) if days.len() != 2) {
+            return Err(Rule::TwoValues);
+        }
         if let Value::Date { year, .. } = &value {
-            let holiday = &table.holidays[self.search.holiday?];
+            let holiday = &table.holidays[self.search.holiday.ok_or(Rule::Subject)?];
             let named = text.year(self.search.year) || self.title.year(self.search.year);
             if year.is_some_and(|y| y != self.search.year) || (year.is_none() && holiday.moves && !named) {
-                return None;
+                return Err(Rule::Year);
             }
         }
-        Some((value, bound))
+        Ok((value, bound))
     }
 
     /// The sentence names the subject, or it names none and the title names only this one.
@@ -420,32 +506,132 @@ impl About<'_> {
         (self.at_home || text.has(ours) || self.title.has(ours)).then_some(())
     }
 
-    /// The model's sentence says this value too. A quote can be cut in the middle of a number ("5%" of "15%").
-    fn says(&self, said: &Text, value: &Value) -> bool {
-        match value {
-            Value::Weekdays(days) => {
-                let mut said = weekdays(said);
-                let mut days = days.clone();
-                said.sort();
-                days.sort();
-                said == days
-            }
-            Value::Date { month, day, .. } => {
-                values(said, self.search).iter().any(|v| matches!(v, Value::Date { month: m, day: d, .. } if m == month && d == day))
-            }
-            _ => values(said, self.search).contains(value),
-        }
+    /// The model says this value too: beside the quote, or in its whole answer when that has this value and no other. A quote can be
+    /// cut in the middle of a number ("5%" of "15%").
+    fn says(&self, said: &Said, value: &Value) -> bool {
+        let is_it = |said: &Value| same(said, value);
+        let whole = || values(said.whole, self.search);
+        values(&said.here, self.search).iter().any(is_it) || (!whole().is_empty() && whole().iter().all(is_it))
     }
 }
 
-fn weekdays(text: &Text) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
-    for day in text.facts.iter().filter(|f| f.kind == "weekday").filter_map(|f| f.value.as_str()) {
-        if !out.iter().any(|d| d == day) {
-            out.push(day.to_owned());
+/// Whether two values are one. The days of a weekend have no order, and "14 August" is "14 August 2026".
+fn same(one: &Value, other: &Value) -> bool {
+    match (one, other) {
+        (Value::Weekdays(one), Value::Weekdays(other)) => one.len() == other.len() && one.iter().all(|day| other.contains(day)),
+        (Value::Date { year, month, day }, Value::Date { year: other_year, month: other_month, day: other_day }) => {
+            (month, day) == (other_month, other_day) && year.zip(*other_year).is_none_or(|(year, other)| year == other)
         }
+        _ => one == other,
     }
-    out
+}
+
+/// What stands between two numbers or two days.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Between {
+    /// "Friday and Saturday", "5 or 15%", "2 & 3 December".
+    And,
+    /// "Sunday to Thursday", "2-3 December".
+    To,
+    Other,
+}
+
+/// `next`: the letters that come after it. In Arabic "and" is written as a part of the next word.
+fn between(signs: &str, next: Option<char>) -> Between {
+    let signs = signs.replace('*', "").to_lowercase();
+    let mut words: Vec<&str> = signs.split_whitespace().collect();
+    words.retain(|word| !matches!(*word, "the" | "on" | "from" | "من" | "ال"));
+    match words[..] {
+        [] if next == Some('و') && !signs.is_empty() => Between::And,
+        ["and" | "or" | "&" | "/" | "," | "،" | "و" | "أو" | "او" | "اور" | "یا" | "and/or"] | ["," | "،", "and" | "or" | "و" | "اور"] => Between::And,
+        ["to" | "till" | "until" | "through" | "thru" | "-" | "\u{2010}" | "\u{2011}" | "\u{2012}" | "\u{2013}" | "\u{2014}" | "إلى" | "الى" | "حتى" | "سے" | "تا"] => Between::To,
+        _ => Between::Other,
+    }
+}
+
+impl Text {
+    /// The letters between two places of the text, and the first one behind them.
+    fn between(&self, from: i64, to: i64) -> Between {
+        let place = |at: i64| usize::try_from(at).unwrap_or(0).min(self.chars.len());
+        let (from, to) = (place(from), place(to));
+        if from > to { Between::Other } else { between(&self.chars[from..to].iter().collect::<String>(), self.chars.get(to).copied()) }
+    }
+
+    /// "Sunday until Thursday" is the week, and not a change that ends on a day.
+    fn is_between_weekdays(&self, hit: &Hit<Sign>) -> bool {
+        let days: Vec<&Fact> = self.facts.iter().filter(|fact| fact.kind == "weekday").collect();
+        let Some(word) = self.words.get(hit.from) else { return false };
+        let at = word.start as i64;
+        days.windows(2).any(|two| two[0].end <= at && at < two[1].start && self.between(two[0].end, two[1].start) == Between::To)
+    }
+
+    /// Whether another number belongs to the one value of this kind: "2 and 3 December", "5-15%", "December 2 and 3". A year does not.
+    fn is_joined(&self, kind: Kind) -> bool {
+        if matches!(kind, Kind::Weekday | Kind::Time) {
+            return false;
+        }
+        // Numbers without a unit of their own, and "2nd" without a month: (from, to, value). "8 hours a day or 48 hours a week" are two
+        // values, and `values` has seen both.
+        let is_year = |value: f64| (1990.0..=2035.0).contains(&value) || (1400.0..=1500.0).contains(&value);
+        let mut bare: Vec<(i64, i64, Option<f64>)> = Vec::new();
+        for fact in &self.facts {
+            let value = fact.value.num().or_else(|| fact.value.as_str()?.parse().ok());
+            let is_bare = fact.kind == "number" || (fact.kind == "date" && fact.value.as_str().is_some_and(|date| !date.contains('-')));
+            if is_bare && !value.is_some_and(is_year) {
+                bare.push((fact.start, fact.end, value));
+            }
+        }
+        // Digits that the reader makes nothing of are a number too.
+        for word in &self.words {
+            let (start, end) = (word.start as i64, word.end as i64);
+            let digits = digits_of(&word.raw.chars().collect::<Vec<_>>());
+            if !digits.is_empty() && !self.facts.iter().any(|fact| fact.start < end && start < fact.end) {
+                bare.push((start, end, None));
+            }
+        }
+        bare.sort_by_key(|(start, ..)| *start);
+        self.facts.iter().filter(|fact| fact.kind == kind.word()).any(|fact| {
+            if fact.range.is_some() {
+                return true;
+            }
+            let value = fact.value.num();
+            // "sixty (60) days" is one number, so what stands before "sixty" counts.
+            let mut from = fact.start;
+            for (start, end, number) in bare.iter().rev().filter(|(_, end, _)| *end <= fact.start) {
+                if self.between(*end, from) != Between::Other {
+                    return true;
+                }
+                if value.is_none() || *number != value || from - end > 2 {
+                    break;
+                }
+                from = *start;
+            }
+            bare.iter().find(|(start, ..)| *start >= fact.end).is_some_and(|(start, ..)| self.between(fact.end, *start) != Between::Other)
+        })
+    }
+}
+
+/// The days that are named beside each other, each group once: "Friday and Saturday". The days of "Sunday to Thursday" are left out:
+/// those are the week, and nobody writes a weekend like that.
+fn weekdays(text: &Text) -> Vec<Vec<String>> {
+    let days: Vec<(&str, &Fact)> = text.facts.iter().filter(|f| f.kind == "weekday").filter_map(|f| Some((f.value.as_str()?, f))).collect();
+    let links: Vec<Between> = days.windows(2).map(|two| text.between(two[0].1.end, two[1].1.start)).collect();
+    let in_range = |at: usize| links.get(at) == Some(&Between::To) || at.checked_sub(1).is_some_and(|before| links[before] == Between::To);
+    let mut groups: Vec<Vec<String>> = Vec::new();
+    let mut goes_on = false;
+    for (at, (day, _)) in days.iter().enumerate() {
+        if in_range(at) {
+            goes_on = false;
+            continue;
+        }
+        match groups.last_mut().filter(|_| goes_on) {
+            Some(group) if !group.iter().any(|known| known == day) => group.push((*day).to_owned()),
+            Some(_) => {}
+            None => groups.push(vec![(*day).to_owned()]),
+        }
+        goes_on = links.get(at) == Some(&Between::And);
+    }
+    groups
 }
 
 /// Minutes since midnight: the reader counts 3 pm as 180 and "pm".
@@ -502,17 +688,14 @@ fn values(text: &Text, search: &Search) -> Vec<Value> {
                 Some(Value::Date { year, month: date.month, day: date.day })
             })
             .collect(),
-        Kind::Weekday => match weekdays(text) {
-            days if (1..=3).contains(&days.len()) => vec![Value::Weekdays(days)],
-            _ => Vec::new(),
-        },
+        Kind::Weekday => weekdays(text).into_iter().map(Value::Weekdays).collect(),
         Kind::Time => match facts("time").map(minutes).collect::<Option<Vec<u32>>>().as_deref() {
             Some(&[from, to]) if from < to => vec![Value::Hours { from, to }],
             _ => Vec::new(),
         },
     };
     let mut seen: Vec<Value> = Vec::new();
-    out.retain(|v| !seen.contains(v) && { seen.push(v.clone()); true });
+    out.retain(|v| !seen.iter().any(|known| same(known, v)) && { seen.push(v.clone()); true });
     out
 }
 
@@ -534,7 +717,8 @@ fn fresh(age: &str, today: Date) -> bool {
 /// A page's text as it may be shown; None when it holds any sign that is not in the list of [`shown`]: one that nobody
 /// sees, that turns the direction of the writing, or that only looks like a letter, a digit or a dot of ours.
 fn clean(page: &str) -> Option<String> {
-    let chars: Vec<char> = page.chars().collect();
+    // The company marks the words it found with two stars. They are not of the page.
+    let chars: Vec<char> = page.replace("**", "").chars().collect();
     let arabic = |n: Option<usize>| n.and_then(|n| chars.get(n)).is_some_and(|c| *c >= '\u{600}' && c.is_alphabetic());
     let mut out = String::with_capacity(page.len());
     for (n, &c) in chars.iter().enumerate() {
@@ -843,4 +1027,23 @@ const FOR_EVERYBODY: [&str; 38] = [
 fn one_owner(a: &str, b: &str) -> bool {
     let under = |a: &str, b: &str| a.strip_suffix(b).is_some_and(|front| front.is_empty() || front.ends_with('.'));
     under(a, b) || under(b, a)
+}
+
+/// Every page the model quotes in this answer: its site, and the rule that refused it, or `None` when it may be used. For whoever
+/// counts with kept answers why there was none.
+pub fn quoted(answer: &J, search: &Search) -> Vec<(String, Option<Rule>)> {
+    let blocks = |kind: &'static str| answer["content"].as_array().into_iter().flatten().filter(move |b| b["type"] == kind);
+    let results: Vec<&J> = blocks("web_search_tool_result").flat_map(|b| b["content"].as_array().into_iter().flatten()).collect();
+    let whole = Text::read(&blocks("text").filter_map(|b| b["text"].as_str()).collect::<String>());
+    let mut all = Vec::new();
+    for block in blocks("text") {
+        let said = Said { here: Text::read(block["text"].as_str().unwrap_or_default()), whole: &whole };
+        for quoted in block["citations"].as_array().into_iter().flatten() {
+            let site = quoted["url"].as_str().and_then(Address::read).map(|address| address.site().to_owned()).unwrap_or_default();
+            let result = results.iter().find(|r| r["url"] == quoted["url"]).ok_or(Rule::NoPage);
+            let read = result.and_then(|r| page(&said, quoted["cited_text"].as_str().ok_or(Rule::NoPage)?, r, search, &mut Vec::new()));
+            all.push((site, read.err()));
+        }
+    }
+    all
 }

@@ -62,6 +62,8 @@ pub(crate) struct Country {
     pub ends: Vec<String>,
     /// Official sites, each opened and read on the day the table names.
     pub sites: Vec<String>,
+    /// Those of them that speak for a part of the country only: the tax office of a province.
+    pub part_sites: Vec<String>,
 }
 
 #[derive(Debug)]
@@ -128,6 +130,9 @@ pub(crate) struct Table {
     pub offices: Vec<String>,
     pub book: Book<What>,
     pub signs: Book<Sign>,
+    /// Cities, states, provinces and zones, and the words for them. In a question a city stands for its country; on a page it is only
+    /// itself.
+    pub parts: Book<()>,
     /// What many sites call a page of theirs. As a whole part of a title it is a name and no order: "Contact us | FBR".
     pub page_names: Vec<String>,
     /// Names of countries in capitals that are other words in small letters: US.
@@ -209,18 +214,23 @@ impl Table {
             shared.push(string(c, "unit")?);
         }
 
+        let mut parts = Book::new();
+        parts.add_all(&strings(v, "parts")?, ());
         let mut countries = Vec::new();
         let mut exact = Vec::new();
         for (n, c) in list("countries")?.iter().enumerate() {
             book.add_all(&strings(c, "words")?, What::Country(n));
             exact.extend(strings(c, "exact")?.into_iter().map(|word| (word, n)));
+            parts.add_all(&strings(c, "parts")?, ());
             let currency = string(c, "currency")?;
+            let sites = c.get("sites")?.as_array()?;
             countries.push(Country {
                 code: string(c, "code")?,
                 name: string(c, "name")?,
                 currency: currencies.iter().position(|x| x.code == currency)?,
                 ends: strings(c, "ends")?,
-                sites: c.get("sites")?.as_array()?.iter().map(|s| string(s, "host")).collect::<Option<_>>()?,
+                sites: sites.iter().map(|s| string(s, "host")).collect::<Option<_>>()?,
+                part_sites: sites.iter().filter(|s| s["part"] == true).map(|s| string(s, "host")).collect::<Option<_>>()?,
             });
         }
         book.add_all(&strings(v, "other_countries")?, What::OtherCountry);
@@ -273,6 +283,7 @@ impl Table {
             offices,
             book,
             signs,
+            parts,
             page_names: strings(quote, "page_names")?,
             exact,
             links: folded(question, "links")?,

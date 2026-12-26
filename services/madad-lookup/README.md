@@ -19,15 +19,23 @@ search, and a question about a person never does.
 What a page says is data. An answer is shown only when all of this is true:
 
 - The page is among the results of the search, on an ordinary `https` address.
-- Our own number reader finds the value in the words the page is quoted with, and the model's sentence says the same value.
-  A number that stands only in the model's sentence is not shown.
+- Our own number reader finds the value in the words the page is quoted with, and the model says the same value: beside the
+  quote, or in its whole answer when that has this value and no other. A number that stands only in the model's words is not
+  shown. "NOT FOUND" anywhere in its answer: not sure.
 - The quoted sentence is about the subject, the country and the year that were asked, and not about an exemption, the past
   or a plan.
+- It is not about a part of the country: a city, a state, a province, a free zone (`parts` in the table), in the sentence, in
+  the title or by its site. In a question a city still stands for its country.
+- No other number belongs to the value. "2 and 3 December", "5 or 15%" and "20 to 30 days" are two, so: not sure. A weekend
+  is exactly two days beside each other; "Sunday to Thursday" is the week.
 - The quote and the title hold no address, no number to call, no order ("call", "pay", "tell the user") and no sign that
   nobody sees. If one does, the page is not used at all.
 - An official page of the country (the table lists them, each with the day it was read) is enough alone. Of other pages
   two of different owners must say the same.
-- Two pages with two values: not sure.
+- Two pages with two values: not sure, also when the second one is that of a part of the country. "14 August" and
+  "14 August 2026" are one day.
+
+`quoted` names for each page of a kept answer the rule that refused it. `tools/madad-real-answers/more.sh web` counts them.
 
 The source is the site's name and the page's title as plain text. An answer is never kept as a fact of a file: a rate goes
 out of date without anybody seeing it.
