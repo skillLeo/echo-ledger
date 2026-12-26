@@ -250,6 +250,10 @@ final class Body
 
                 continue;
             }
+            // Only the value of a line changes, never its words: "5,000 SAR" with "that wasnt agreed" beside it is no price.
+            if (isset($change['text']) && (isset($change['value']) || isset($body['points'][$at]['value']))) {
+                throw new Refused(Reason::WordsDiffer);
+            }
             $line = [...$body['points'][$at], ...array_intersect_key($change, ['text' => 0])];
             if (($line['tag'] ?? null) === self::STANDARD) {
                 unset($line['tag']);

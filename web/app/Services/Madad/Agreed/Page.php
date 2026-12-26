@@ -225,9 +225,8 @@ final class Page
     }
 
     /**
-     * Answers the changes that were asked for, every one: "accept", "keep", or ['offer' => value], with 'text' when the words of
-     * the line say the old value. It makes a new version. When every change was accepted as it was asked, that is the page they
-     * said yes to already.
+     * Answers the changes that were asked for, every one: "accept", "keep", or ['offer' => value]. It makes a new version. When
+     * every change was accepted as it was asked, that is the page they said yes to already.
      *
      * @param  array<string, mixed>  $answers  by the id of the change
      * @param  string  $seen  standing() when the owner looked
@@ -488,27 +487,25 @@ final class Page
             // The lower price was only for the later day.
             return array_all($change['only_if'] ?? [], static fn (string $other): bool => ($answers[$other] ?? null) === 'accept') ? $change : throw new Refused(Reason::NeedsCondition);
         }
-        // Their words were for their value. With the owner's value the line has the owner's words, or the ones it had.
-        $words = array_intersect_key($how, ['text' => 0]);
         if (is_array($change['line'])) {
-            return [...$change, 'line' => [...$change['line'], ...$words, 'value' => $how['offer']]];
+            return [...$change, 'line' => [...$change['line'], 'value' => $how['offer']]];
         }
 
-        // Another day instead of taking the line out: then it stays, with that day.
-        return [...array_diff_key($change, ['text' => 0]), ...$words, 'kind' => 'change', 'value' => $how['offer']];
+        // Another day instead of taking the line out: then it stays, with that day and with the words it had.
+        return [...array_diff_key($change, ['text' => 0]), 'kind' => 'change', 'value' => $how['offer']];
     }
 
-    /** @return string|array{offer: Value, text?: array<string, string>} what the owner answered to one change, with only what an answer can have */
+    /** @return string|array{offer: Value} what the owner answered to one change, with only what an answer can have */
     private static function answerTo(mixed $how): string|array
     {
         if ($how === 'accept' || $how === 'keep') {
             return $how;
         }
-        if (! is_array($how) || ! isset($how['offer']) || array_diff_key($how, ['offer' => 0, 'text' => 0]) !== []) {
+        if (! is_array($how) || ! isset($how['offer']) || count($how) !== 1) {
             throw new Refused(Reason::UnknownAnswer);
         }
 
-        return ['offer' => Body::value($how['offer']), ...(isset($how['text']) ? ['text' => Body::words($how['text'])] : [])];
+        return ['offer' => Body::value($how['offer'])];
     }
 
     /**
