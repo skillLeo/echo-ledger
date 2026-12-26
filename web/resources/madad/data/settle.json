@@ -9495,6 +9495,62 @@
    "clear": 2,
    "word": null,
    "shown": "الساعة 8:10، أكتوبر بارد"
+  },
+  {
+   "id": "W862",
+   "name": "one ear writes 950 in digits and the other with the English \"and\" in Urdu letters: it is clear",
+   "lang": "ur",
+   "ear1": "Brochure 950 riyals کا ہے",
+   "ear2": "بروشر نائن ہنڈرڈ اینڈ ففٹی ریال کا ہے",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 1,
+   "word": null,
+   "shown": "Brochure 950 riyals کا ہے"
+  },
+  {
+   "id": "W863",
+   "name": "one ear writes 200 and 50,000 and the other an \"and\" in Urdu letters: 250,000 or two numbers, never clear",
+   "lang": "ur",
+   "ear1": "Brochure 200 and 50,000 riyals کا ہے",
+   "ear2": "بروشر ٹو ہنڈرڈ اینڈ ففٹی تھاؤزن ریال کا ہے",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 1,
+   "clear": 0,
+   "word": null,
+   "shown": "Brochure 200 and 50,000 riyals کا ہے"
+  },
+  {
+   "id": "W864",
+   "name": "one ear writes a plain \"not\" and the other \"busy\" in one word: the \"not\" is clear",
+   "lang": "ar",
+   "ear1": "المكيف مو شغال",
+   "ear2": "المكيف مشغال",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 1,
+   "word": null,
+   "shown": "المكيف مو شغال"
+  },
+  {
+   "id": "W865",
+   "name": "the 4th of July in digits, and with فورت in the other ear: it is clear",
+   "lang": "ur",
+   "ear1": "وزٹ 4 جولائی کو ہے",
+   "ear2": "وزٹ فورت آف جولائی کو ہے",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 1,
+   "word": null,
+   "shown": "وزٹ 4 جولائی کو ہے"
   }
  ]
 }

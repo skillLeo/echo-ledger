@@ -2453,10 +2453,10 @@ impl<'a> Reader<'a> {
     /// "سارے 6,000" is "all 6,000" or six and a half thousand, "ساتھ لاکھ" nearly always سات لاکھ: clear only when the other ear heard
     /// it plainly.
     fn perhaps_another(&self, facts: &mut Vec<Fact>) {
-        // فورت is "fourth" and the half of Fortnite: a day only beside its month, and never a clear one
+        // فورت is "fourth" and the half of Fortnite: a day only beside its month, and clear only when the other ear wrote it plainly
         let fourth = |f: &Fact| f.kind == "date" && self.words_of(f).any(|k| self.b.perhaps[8].contains(self.word(k)));
         facts.retain(|f| !fourth(f) || f.value.as_str().is_some_and(|v| v.contains('-')));
-        facts.iter_mut().filter(|f| fourth(f)).for_each(|f| f.odd = true);
+        facts.iter_mut().filter(|f| fourth(f)).for_each(|f| f.late = true);
         for f in facts.iter_mut().filter(|f| matches!(f.kind.as_str(), "amount" | "number" | "percent" | "duration")) {
             let Some(at) = self.token_at(f.start) else { continue };
             let l = self.lists(at)[0];
@@ -2466,7 +2466,7 @@ impl<'a> Reader<'a> {
             // 56,00 dirhams: fifty six, or 5,600 with its comma in a wrong place
             f.late |= self.words_of(f).any(|k| odd_comma(self.word(k)));
             // ٹو ہنڈرڈ اینڈ ففٹی: a 200 and a 50, or 250
-            f.odd |= self.words_of(f).any(|k| self.lists(k)[0].english_and.contains(self.word(k)));
+            f.late |= self.words_of(f).any(|k| self.lists(k)[0].english_and.contains(self.word(k)));
             // ستر and ستتر, 70 and 77, are one word for an engine: two ears wrote 70 for a 77 two times of six
             f.late |= self.lang == "ur" && self.b.perhaps[2].contains(self.word(at).split([',', '٬']).next().unwrap_or_default());
         }
@@ -2725,7 +2725,8 @@ impl<'a> Reader<'a> {
             let lone = self.lang.starts_with("ur") && i > 0 && nor(i) && self.number(i + 1).is_some() && !(0..i).any(nor);
             // العيال مشغالين, "busy", or مش شغالين, "do not work"
             let busy = self.lang == "ar" && w.strip_prefix('م').is_some_and(|w| self.b.perhaps[7].contains(w));
-            f.odd = most || lone || busy || self.lang == "ar" && w == "غير" && self.begins_part(i) && self.is_change_for(i + 1);
+            f.late = busy;
+            f.odd = most || lone || self.lang == "ar" && w == "غير" && self.begins_part(i) && self.is_change_for(i + 1);
             return Some((Some(f), i + 1));
         }
         if self.lang == "ar" {
@@ -2749,10 +2750,10 @@ impl<'a> Reader<'a> {
         (alone[1].word == "ما" && self.b.not_skip.at(&alone, 0, false).is_some_and(|(_, n)| n == 2)).then_some(2)
     }
 
-    /// Words that are a "not" or none: never clear, and the other language need not have it.
+    /// Words that are a "not" or none: clear only when the other ear has a plain one, and the other language need not have it.
     fn maybe_a_not(&self) -> Fact {
         let mut f = Fact::new("not", "not", None);
-        (f.soft, f.odd) = (true, true);
+        (f.soft, f.late) = (true, true);
         f
     }
 

@@ -523,6 +523,8 @@ struct Broken {
     pieces: Pieces,
     /// The other ear wrote pieces of the same number: what else the two may be. `None`: it wrote the whole number.
     both: Option<Or>,
+    /// The other ear's number is not clear by itself.
+    late: bool,
 }
 
 /// The numbers that an engine wrote in two pieces, "200 and 50 dirhams", "9 to 7,000": the other ear has 250 there, or two pieces as well.
@@ -535,11 +537,14 @@ fn in_pieces(own: &Line, other: &Line, touch: &dyn Fn(&Range<usize>, &Range<usiz
         let Some(p) = b.pieces.as_ref().filter(|p| is_free && a.start <= p.at.0 && a.end > p.at.0) else { continue };
         let r = span(&own.toks, a).start..span(&own.toks, b).end;
         let near = |g: &&Fact| COUNT.contains(&g.kind.as_str()) && touch(&r, &span(&other.toks, g));
-        let there = other.every.iter().filter(near).find_map(|g| match &g.pieces {
-            Some(q) if q.value == p.value => (p.alone && q.alone).then_some(Some(or_of_two(p.or, q.or))),
-            _ => (g.value.num() == Some(p.value)).then_some(None),
+        let there = other.every.iter().filter(near).find_map(|g| {
+            let both = match &g.pieces {
+                Some(q) if q.value == p.value => (p.alone && q.alone).then_some(Some(or_of_two(p.or, q.or))),
+                _ => (g.value.num() == Some(p.value)).then_some(None),
+            };
+            both.map(|both| (both, g.late))
         });
-        out.extend(there.map(|both| Broken { at, pieces: p.clone(), both }));
+        out.extend(there.map(|(both, late)| Broken { at, pieces: p.clone(), both, late }));
     }
     out
 }
@@ -550,16 +555,18 @@ fn or_of_two(a: Or, b: Or) -> Or {
     if a == b { a } else if a == Or::Said || b == Or::Said { Or::Said } else { Or::Two }
 }
 
-/// Makes one fact of the two pieces, on the words of both. When the other ear wrote the number in one, it is this number. When both wrote
+/// Makes one fact of the two pieces, on the words of both. When the other ear wrote the number in one, it is this number, and as sure as
+/// that ear's. When both wrote
 /// pieces, or when the pieces may be a range, one side says the number (`is_whole`) and the other one what stands there, with the value of
 /// the second piece: then the two are a doubt, and nobody takes one of them for sure.
 fn in_one(own: &mut Line, broken: Vec<Broken>, is_whole: impl Fn(Or) -> bool) {
     let Line { every, chars, .. } = own;
-    for Broken { at, pieces: p, both } in broken.into_iter().rev() {
+    for Broken { at, pieces: p, both, late } in broken.into_iter().rev() {
         let first = every.remove(at - 1);
         let f = &mut every[at - 1];
         let whole = both.map_or(p.or != Or::Said, &is_whole);
         (f.start, f.with_one, f.range) = (first.start, None, None);
+        f.late |= late;
         f.also.clear();
         f.text = slice(chars, f.start as usize, f.end as usize);
         if f.unit.is_none() && first.kind == "amount" {
