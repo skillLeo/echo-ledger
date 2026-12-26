@@ -1820,5 +1820,13 @@
 {"w": "a looser rule for a price, a day or a yes keeps its reason", "l": "ar", "t": ["them: بكم الطماطم اليوم؟", "me: بعشرة ريال اليوم.", "them: اتفقنا."], "c": [["L2", "بعشرة ريال", "price", ["الطماطم"], "L3", "اتفقنا"]], "x": "accepted amount 10 riyal"},
 {"w": "a looser rule for a price, a day or a yes keeps its reason", "l": "en", "t": ["me: 500 riyals a full day."], "c": [["L1", "500 riyals a full day", "price", ["hall"]]], "x": "offered amount 500 riyal per day"},
 {"w": "a looser rule for a price, a day or a yes keeps its reason", "l": "en", "t": ["me: 500 riyals a whole week."], "c": [["L1", "500 riyals a whole week", "price", ["hall"]]], "x": "offered amount 500 riyal per week"},
-{"w": "a looser rule for a price, a day or a yes keeps its reason", "l": "en", "t": ["me: Ninety riyals a very good price."], "c": [["L1", "Ninety riyals a very good price", "price", ["hall"]]], "x": "offered amount 90 riyal"}
+{"w": "a looser rule for a price, a day or a yes keeps its reason", "l": "en", "t": ["me: Ninety riyals a very good price."], "c": [["L1", "Ninety riyals a very good price", "price", ["hall"]]], "x": "offered amount 90 riyal"},
+{"w": "a looser rule for a price, a day or a yes keeps its reason", "l": "en", "t": ["me: The hall is 900 riyals.", "them: Hmm.", "me: Tell me when you come.", "them: One moment.", "them: Seven thirty.", "me: Seven thirty, okay."], "c": [["L5", "Seven thirty", "price", ["hall"], "L6", "okay"]], "x": "-"},
+{"w": "a looser rule for a price, a day or a yes keeps its reason", "l": "en", "t": ["me: The curtain is 700 riyals, and if you take ten, I bring it back up."], "c": [["L1", "700 riyals", "price", ["curtain"]]], "x": "-"},
+{"w": "a looser rule for a price, a day or a yes keeps its reason", "l": "ur", "t": ["me: پردہ 700 روپے، آج لیا تو 700 ہی۔"], "c": [["L1", "700 روپے", "price", ["پردہ"]]], "x": "-"},
+{"w": "a looser rule for a price, a day or a yes keeps its reason", "l": "en", "t": ["me: 900 riyals a real bargain."], "c": [["L1", "900 riyals", "price", ["setup"]]], "x": "offered amount 900 riyal"},
+{"w": "a looser rule for a price, a day or a yes keeps its reason", "l": "ar", "t": ["me: التركيب 900 ريال للـ month الجاي."], "c": [["L1", "900 ريال", "price", ["التركيب"]]], "x": "offered amount 900 riyal"},
+{"w": "a looser rule for a price, a day or a yes keeps its reason", "l": "en", "t": ["me: When can you come?", "them: Monday, the car is at the garage."], "c": [["L2", "Monday", "date", ["visit"]]], "x": "-"},
+{"w": "a looser rule for a price, a day or a yes keeps its reason", "l": "en", "t": ["me: The curtain is 700 riyals, and if you take ten, I make it 650."], "c": [["L1", "700 riyals", "price", ["curtain"]]], "x": "offered amount 700 riyal"},
+{"w": "a looser rule for a price, a day or a yes keeps its reason", "l": "en", "t": ["me: The setup is 900 riyals, monthly, seventy."], "c": [["L1", "900 riyals", "price", ["setup"]]], "x": "offered amount 900 riyal"}
 ]

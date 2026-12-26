@@ -277,7 +277,8 @@ final class Belongs
             $isJoined = $lang === 'ar' && $token->latin && $front !== null && $isTouching($front->end, $token->start);
             $per = $token->latin ? self::ofNoun($token->word) : null;
             $isMonth = $token->word === 'الشهر' || ($isJoined && $front->word === 'ال' && ! in_array($per, [null, 'piece'], true));
-            if ($isJoined && $front->word === 'لل' && $per !== null) {
+            // «للـ month الجاي» is for the next month.
+            if ($isJoined && $front->word === 'لل' && $per !== null && ! ($per !== 'piece' && $next !== null && str_starts_with($next->word, 'ال') && $isTouching($token->end, $next->start))) {
                 $found[] = [$front->start, $token->end, $per];
             } elseif ($lang === 'ar' && $isMonth) {
                 // It begins what is said: «أول الشهر بثمانمية» is a day to pay.
@@ -343,7 +344,7 @@ final class Belongs
                 $isWhole = $timeAt($noun) !== null || $isNumber || (! Nearby::isInside($noun, $end, $known) && ($next === null || Nearby::isInside($next[0], $next[1], $known)));
                 if ($time !== null) {
                     $found[] = [$noun - mb_strlen(ltrim($article[0]), 'UTF-8'), $next[1], $time];
-                } elseif ($isWhole && ! Words::startsWith('no_piece', mb_substr($line->text, $noun, null, 'UTF-8'), $lang)) {
+                } elseif ($isWhole && ! array_any([$noun, $next[0] ?? $noun], static fn (int $at): bool => Words::startsWith('no_piece', mb_substr($line->text, $at, null, 'UTF-8'), $lang))) {
                     $found[] = [$noun - mb_strlen(ltrim($article[0]), 'UTF-8'), $end, self::each($area, $noun)];
                 }
             }

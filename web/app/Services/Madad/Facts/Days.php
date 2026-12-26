@@ -124,8 +124,8 @@ final class Days
 
     /**
      * "When can you deliver it?" – "On the ninth of May.": the other side has just asked for the day, so it is the day of what they asked
-     * about. "Can you come on Monday?" – "Monday, I am travelling.": with anything more in the line it can be a no. Behind a "when" it may
-     * say more, but nothing about us or that nothing is open. "Sunday is bad. Monday?" asks for one too. "When did you open?" asks for a day that is over.
+     * about. "Can you come on Monday?" – "Monday, I am travelling.": with anything more in the line it can be a no. Behind a "when" a whole
+     * date may have more beside it, but nothing about us or that nothing is open. "Sunday is bad. Monday?" asks for one too. "When did you open?" asks for a day that is over.
      *
      * @param  list<Line>  $before
      */
@@ -139,7 +139,8 @@ final class Days
         [$text, $lang] = [$last->text, $last->lang()];
         $all = new Span($line, 0, mb_strlen($line->text, 'UTF-8'));
         $isAlone = self::isAlone($line);
-        $isFree = $isAlone || (in_array($line->lang(), ['en', 'ar'], true) && preg_match(self::OF_US, $line->text) !== 1 && Nearby::nots($all) === [] && ! Words::has('called_off', $line->text, $line->lang()));
+        $isDate = array_any($line->facts(), static fn (Fact $fact): bool => $here->touches($fact->start, $fact->end) && $fact->kind === 'date');
+        $isFree = $isAlone || ($isDate && in_array($line->lang(), ['en', 'ar'], true) && ! Words::has('hesitates', $line->text, $line->lang()) && preg_match(self::OF_US, $line->text) !== 1 && Nearby::nots($all) === [] && ! Words::has('called_off', $line->text, $line->lang()));
 
         return array_any(Sentences::parts($text), static function (array $part) use ($last, $text, $lang, $isAlone, $isFree): bool {
             $asked = new Span($last, $part[0], $part[1]);
