@@ -47,7 +47,7 @@ const USAGE = `usage: node tools/madad-whole-call/cli.mjs <command> [--call ${CA
   build      builds the two Rust programs, and plays nothing
   run        plays the calls and says what came of them; exit code 0 when only what is known to be missing is missing
   start      starts the server, the relay and the companies in --folder, and leaves them standing, for an app or for "play". With
-             --real soniox,groq (or soniox,assemblyai) the keys come on standard input, a line for each company: soniox=<key>
+             --real soniox,groq the keys come on standard input, a line for each company: soniox=<key>
   play       plays the call "${TEST_CALL}", or the folder of --call, into what stands in --folder, and says what must be seen
   stop       ends what stands in --folder, and looks that nothing is left
   voices     lets the voices of --voices say the calls ${REAL_CALLS.join()}, each into a folder of --folder; nothing is played aloud

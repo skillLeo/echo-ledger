@@ -42,9 +42,10 @@ return (static function (): Application {
         if (! in_array('groq', $real, true)) {
             config(['madad.MA-14a.limits.groq' => ['a_minute' => 400, 'a_day' => 20_000]]);
         } // else its real limits hold: past them it says no to everybody who has this account
-        if (in_array('assemblyai', $real, true)) {
+        if (in_array('assemblyai', $real, true) && getenv('MADAD_STANDS') !== '1') {
             // No customer's sound goes to AssemblyAI, and none does here: the voices of such a run are a computer's, the
-            // database lives as long as the run, and the key it holds is a made-up one (way-out.mjs).
+            // database lives as long as the run, and the key it holds is a made-up one (way-out.mjs). A machine that stands is
+            // for an app, and there a person may speak: it stays not allowed.
             $rights = 'madad.MA-04d.rights';
             config(['madad.MA-04d.engines_not_allowed' => array_values(array_diff((array) config('madad.MA-04d.engines_not_allowed'), ['assemblyai'])),
                 "{$rights}.ear2.engines" => ['assemblyai'], "{$rights}.again.engines" => ['assemblyai']]);
