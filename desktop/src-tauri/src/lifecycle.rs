@@ -223,7 +223,7 @@ impl Slots {
             slot.asked_at = Some(now);
             return true;
         }
-        *slot = Slot { hidden: slot.hidden, ..Slot::default() };
+        *slot = Slot { hidden: slot.hidden, heard: slot.heard, ..Slot::default() };
         false
     }
 }
@@ -516,7 +516,11 @@ pub fn on_destroyed(app: &AppHandle, label: &str) {
 /// for it. The main window only when the person had it on the screen: put away or minimised it is as closed, and the
 /// next open builds it where they were. Waits for the main thread, so never called on it.
 pub fn lost<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>) {
-    let (Some(label), Some(state)) = (known(window.label()), window.app_handle().try_state::<WindowLifecycle>()) else { return };
+    let (Some(label), Some(state)) = (known(window.label()), window.app_handle().try_state::<WindowLifecycle>()) else {
+        // A recording's own window, Live Translate's: gone instead of empty, with what its closing does; opened again by hand.
+        let _ = window.destroy();
+        return;
+    };
     let again = label != MAIN || (window.is_visible().unwrap_or(false) && !window.is_minimized().unwrap_or(false));
     // Built again by itself, not opened by the person: what keeps the main window off the screen still does.
     state.main_quiet.fetch_or(label == MAIN, std::sync::atomic::Ordering::SeqCst);
@@ -529,6 +533,13 @@ pub fn lost<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>) {
 /// How often a page of `label` said that it listens, the ones loaded again and built again too.
 pub fn times_heard(app: &AppHandle, label: &str) -> u64 {
     slots(app).0.get(label).map_or(0, |slot| slot.heard)
+}
+
+/// [`times_heard`] of this window; none for one whose page never says it, or that is closing or gone.
+pub fn heard_from<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>) -> Option<u64> {
+    let (label, state) = (known(window.label())?, window.app_handle().try_state::<WindowLifecycle>()?);
+    let slots = state.inner().slots.lock().unwrap_or_else(|p| p.into_inner());
+    slots.0.get(label).filter(|slot| matches!(slot.phase, Phase::Creating | Phase::Ready)).map(|slot| slot.heard)
 }
 
 fn schedule_expiry(app: &AppHandle, label: &'static str, generation: u64) {
@@ -933,6 +944,7 @@ mod tests {
         slots.destroyed(MAIN, now);
         slots.show(MAIN, "open", now);
         assert!(slots.ready(MAIN, now).first, "a new window");
+        assert_eq!(slots.0[MAIN].heard, 3, "counted on, so a new window is never taken for a page that is not back");
         let code = include_str!("lifecycle.rs");
         let ready = &code[code.find("pub fn ready(app: &AppHandle").unwrap()..];
         assert!(ready[..ready.find("\n}\n").unwrap()].contains("if ready.first {\n            reveal_main("));

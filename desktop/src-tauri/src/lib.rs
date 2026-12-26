@@ -733,6 +733,15 @@ pub fn run() {
     {
         builder = builder.menu(app_menu::build).activate_ignoring_other_apps(app_life::takes_focus_at_launch(autostart, smoke_dir.is_some()));
     }
+    // A page whose process ended (Windows: `page_life::watch`).
+    #[cfg(target_os = "macos")]
+    {
+        builder = builder.on_web_content_process_terminate(|page| {
+            if let Some(window) = page.app_handle().get_webview_window(page.label()) {
+                page_life::ended(window);
+            }
+        });
+    }
     let app = builder
         .plugin(shortcuts::plugin())
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec!["--autostart"])))

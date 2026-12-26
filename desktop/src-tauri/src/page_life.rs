@@ -1,14 +1,18 @@
 //! A window's page runs in a process of its own, and that process can end while EchoLedger runs: a crash, a computer out
 //! of memory, a person who ends it in Task Manager. Recording never depends on it (`audio`), but the window stays empty
-//! until its page is loaded again. On a Mac the window library does that by itself. On Windows nothing did: the window
-//! stayed empty for as long as it was open. So each window EchoLedger builds is watched here (`privacy::window`):
-//! - its page's process ended: the page is loaded again, and reads the state of now as it does when it starts;
-//! - the browser process under every window ended: WebView2 has closed them all, and nothing in them can be loaded
-//!   again, so each one that is still asked for is built again (`lifecycle::lost`).
+//! until its page is loaded again. On Windows nothing did that. On a Mac the window library asked for it once and never
+//! looked whether it worked: a page that ended twice within a second stayed away (macOS 15, December 2026). So
+//! EchoLedger does it itself, on both:
+//! - a page's process ended: the page is loaded again, and reads the state of now as it does when it starts. One that
+//!   does not say within [`BACK_AFTER`] that it listens is loaded once more, then its window is built again;
+//! - the browser process under every window ended (Windows): WebView2 has closed them all, and nothing in them can be
+//!   loaded again, so each one that is still asked for is built again (`lifecycle::lost`).
 //!
 //! A page that only answers slowly is left alone, and WebView2 starts its helper processes (graphics, sound) again
 //! itself.
 
+use std::collections::HashMap;
+use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 use tauri::{Runtime, WebviewWindow};
@@ -17,16 +21,86 @@ use tauri::{Runtime, WebviewWindow};
 pub const AT_ONCE: usize = 3;
 pub const LATELY: Duration = Duration::from_secs(60);
 pub const LATER: Duration = Duration::from_secs(30);
+/// How long a page that is loaded again may take to say that it listens.
+pub const BACK_AFTER: Duration = Duration::from_secs(10);
 
-/// How long a page that ended `now` waits before it is loaded again (pure); `ends` are its ends before, kept here. One
-/// that ends each time it is loaded must not take the processor from a running recording.
-pub fn wait(ends: &mut Vec<Instant>, now: Instant) -> Duration {
-    ends.retain(|end| now.saturating_duration_since(*end) < LATELY);
-    ends.push(now);
-    if ends.len() <= AT_ONCE { Duration::ZERO } else { LATER }
+/// The ends of one window's page: the late ones, and how many there ever were.
+#[derive(Debug, Default)]
+pub struct Ends {
+    late: Vec<Instant>,
+    count: u64,
 }
 
-/// Watches the window's processes for as long as it is open (Windows; a Mac's window library does it itself).
+impl Ends {
+    /// The page ended `now`: which end it is, and how long it waits before it is loaded again (pure). One that ends each
+    /// time it is loaded must not take the processor from a running recording.
+    pub fn another(&mut self, now: Instant) -> (u64, Duration) {
+        self.late.retain(|end| now.saturating_duration_since(*end) < LATELY);
+        self.late.push(now);
+        self.count += 1;
+        (self.count, if self.late.len() <= AT_ONCE { Duration::ZERO } else { LATER })
+    }
+}
+
+/// By the window's label.
+static ENDS: LazyLock<Mutex<HashMap<String, Ends>>> = LazyLock::new(Mutex::default);
+
+fn ends() -> std::sync::MutexGuard<'static, HashMap<String, Ends>> {
+    ENDS.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// What comes next, [`BACK_AFTER`] after a page was loaded again (pure).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Next {
+    /// It is back, or it ended once more and that end is seen to by itself, or this window's page never says it listens.
+    Nothing,
+    LoadAgain,
+    BuildAgain,
+}
+
+/// `tries` is how often it was loaded since it ended, `heard` how often its page had said that it listens then and now.
+pub fn next(tries: u32, heard: Option<(u64, u64)>, ended_again: bool) -> Next {
+    match heard {
+        Some((then, now)) if now <= then && !ended_again => {
+            if tries < 2 {
+                Next::LoadAgain
+            } else {
+                Next::BuildAgain
+            }
+        }
+        _ => Next::Nothing,
+    }
+}
+
+/// The process of `window`'s page ended. Returns at once: the page is never loaded from inside the system's own event.
+pub fn ended<R: Runtime>(window: WebviewWindow<R>) {
+    let (end, wait) = ends().entry(window.label().to_string()).or_default().another(Instant::now());
+    let then = crate::lifecycle::heard_from(&window);
+    eprintln!("[echoledger] the page of the {} window ended; it is loaded again in {} s", window.label(), wait.as_secs());
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(wait).await;
+        let mut tries = 0;
+        loop {
+            if let Err(e) = window.reload() {
+                eprintln!("[echoledger] the page of the {} window could not be loaded again: {e}", window.label());
+            }
+            tries += 1;
+            tokio::time::sleep(BACK_AFTER).await;
+            let ended_again = ends().get(window.label()).is_some_and(|ends| ends.count != end);
+            match next(tries, then.zip(crate::lifecycle::heard_from(&window)), ended_again) {
+                Next::Nothing => return,
+                Next::LoadAgain => eprintln!("[echoledger] the page of the {} window is not back after {} s: once more", window.label(), BACK_AFTER.as_secs()),
+                Next::BuildAgain => {
+                    eprintln!("[echoledger] the page of the {} window does not come back: the window is built again", window.label());
+                    tauri::async_runtime::spawn_blocking(move || crate::lifecycle::lost(&window));
+                    return;
+                }
+            }
+        }
+    });
+}
+
+/// Watches the window's processes for as long as it is open (Windows; a Mac tells the app: `lib.rs`).
 pub fn watch<R: Runtime>(window: &WebviewWindow<R>) {
     #[cfg(windows)]
     {
@@ -36,23 +110,14 @@ pub fn watch<R: Runtime>(window: &WebviewWindow<R>) {
                 COREWEBVIEW2_PROCESS_FAILED_KIND, COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED, COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED,
             };
             use webview2_com::ProcessFailedEventHandler;
-            let mut ends = Vec::new();
             let heard = ProcessFailedEventHandler::create(Box::new(move |_, args| {
                 let Some(args) = args else { return Ok(()) };
                 let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND::default();
                 // SAFETY: WebView2's own event, read on the thread it is given on.
                 unsafe { args.ProcessFailedKind(&mut kind)? };
-                // Never from inside the event: WebView2 is still in the middle of it.
                 let window = watched.clone();
                 if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED {
-                    let wait = wait(&mut ends, Instant::now());
-                    eprintln!("[echoledger] the page of the {} window ended; it is loaded again in {} s", window.label(), wait.as_secs());
-                    tauri::async_runtime::spawn(async move {
-                        tokio::time::sleep(wait).await;
-                        if let Err(e) = window.reload() {
-                            eprintln!("[echoledger] the page of the {} window could not be loaded again: {e}", window.label());
-                        }
-                    });
+                    ended(window);
                 } else if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED {
                     eprintln!("[echoledger] the browser under the {} window ended", window.label());
                     tauri::async_runtime::spawn_blocking(move || crate::lifecycle::lost(&window));
@@ -76,7 +141,7 @@ pub fn watch<R: Runtime>(window: &WebviewWindow<R>) {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Under {
     Pages,
-    /// The one process under every window (Windows; a Mac's web views share none that a page's window depends on).
+    /// The one process under every window (Windows only).
     Browser,
 }
 
@@ -193,24 +258,42 @@ mod tests {
     fn a_page_that_ended_is_loaded_again_at_once_and_one_that_keeps_ending_waits() {
         let start = Instant::now();
         let at = |seconds: u64| start + Duration::from_secs(seconds);
-        let mut ends = Vec::new();
-        assert_eq!([0, 1, 2].map(|s| wait(&mut ends, at(s))), [Duration::ZERO; 3], "also when it ends again while it loads");
-        assert_eq!(wait(&mut ends, at(3)), LATER);
-        assert_eq!(wait(&mut ends, at(34)), LATER, "still ending at every load");
+        let mut ends = Ends::default();
+        assert_eq!([0, 1, 2].map(|s| ends.another(at(s))), [(1, Duration::ZERO), (2, Duration::ZERO), (3, Duration::ZERO)], "also when it ends again while it loads");
+        assert_eq!(ends.another(at(3)), (4, LATER));
+        assert_eq!(ends.another(at(34)), (5, LATER), "still ending at every load");
         // A quiet minute: as new, and nothing is kept of a long day.
-        assert_eq!(wait(&mut ends, at(34 + LATELY.as_secs())), Duration::ZERO);
-        assert_eq!(ends.len(), 1);
+        assert_eq!(ends.another(at(34 + LATELY.as_secs())), (6, Duration::ZERO));
+        assert_eq!(ends.late.len(), 1);
     }
 
     #[test]
-    fn every_window_is_watched() {
+    fn a_page_that_does_not_come_back_is_loaded_once_more_and_then_its_window_is_built_again() {
+        assert_eq!(next(1, Some((1, 2)), false), Next::Nothing, "it said that it listens");
+        assert_eq!(next(1, Some((1, 1)), false), Next::LoadAgain);
+        assert_eq!(next(2, Some((1, 1)), false), Next::BuildAgain);
+        assert_eq!(next(2, Some((1, 2)), false), Next::Nothing);
+        // Two ends at once: only the later one goes on, so no window is built twice.
+        assert_eq!(next(1, Some((1, 1)), true), Next::Nothing);
+        assert_eq!(next(2, Some((1, 1)), true), Next::Nothing);
+        assert_eq!(next(1, None, false), Next::Nothing, "a window whose page never says it, or one that is gone");
+        // Both steps fit into what the smoke test waits.
+        assert!(BACK_AFTER * 2 < crate::smoke::BACK_WITHIN);
+    }
+
+    #[test]
+    fn every_window_is_watched_on_both_systems() {
         let privacy = include_str!("privacy/mod.rs");
         let window = &privacy[privacy.find("pub fn window<'a").unwrap()..];
         assert!(window[..window.find("\n}\n").unwrap()].contains("crate::page_life::watch(&window);"), "the one place where windows are built");
         let own = include_str!("page_life.rs");
         let watch = &own[own.find("pub fn watch<").unwrap()..own.find("pub enum Under").unwrap()];
-        for step in ["add_ProcessFailed(", "window.reload()", "crate::lifecycle::lost(&window)"] {
+        for step in ["add_ProcessFailed(", "ended(window)", "crate::lifecycle::lost(&window)"] {
             assert!(watch.contains(step), "{step}");
         }
+        let lib = include_str!("lib.rs");
+        let mac = lib.find("builder = builder.on_web_content_process_terminate(").expect("a Mac's");
+        assert!(lib[..mac].trim_end().ends_with("#[cfg(target_os = \"macos\")]\n    {"));
+        assert!(lib[mac..].split("});").next().unwrap().contains("page_life::ended(window)"));
     }
 }
