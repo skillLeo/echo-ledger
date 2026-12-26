@@ -246,11 +246,11 @@ export class Machine {
     const host = `127.0.0.1:${this.far?.port}`;
     // As its page says it: with each answer Groq tells what is left of the 100 clips of its day.
     let left = GROQ_A_DAY;
-    const withDay = (answer) => Object.assign(answer.headers, { 'x-ratelimit-limit-requests': String(GROQ_A_DAY), 'x-ratelimit-remaining-requests': String(left = Math.max(0, left - 1)) });
-    const ask = practice && ((options, came) => askPlain({ ...options, agent: false, host: '127.0.0.1', port: this.far.port, headers: { ...options.headers, host } }, (answer) => {
-      if (options.host === 'api.groq.com') withDay(answer);
-      came(answer);
-    }));
+    const withDay = ({ headers }) => Object.assign(headers, { 'x-ratelimit-limit-requests': String(GROQ_A_DAY), 'x-ratelimit-remaining-requests': String(left = Math.max(0, left - 1)) });
+    const ask = practice && ((options, came) => {
+      const out = askPlain({ ...options, agent: false, host: '127.0.0.1', port: this.far.port, headers: { ...options.headers, host } }, came);
+      return options.host === 'api.groq.com' ? out.prependOnceListener('response', withDay) : out; // before anybody reads the answer
+    });
     // The day of the real account is no business of a practice.
     const file = practice ? join(this.folder, 'groq-today.json') : groq_day;
     return WayOut.start({ keys, most_usd, pretend: this.companies.port, ...(ask && { ask }), ...(file && { day: readDay(file), told: (day) => keepDay(file, day) }) });

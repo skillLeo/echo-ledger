@@ -336,6 +336,16 @@ test('the pretend Groq of a practice says what is left too, and no practice touc
   form.append('model', 'whisper-large-v3');
   form.append('file', new Blob([Buffer.alloc(64)]), 'clip.wav');
   await (await fetch(`http://127.0.0.1:${read(folder).ports.companies}/openai/v1/audio/transcriptions`, { method: 'POST', body: form })).text();
+  // The same door leads to all the others, each asked in its own way: a key, a stream, and a model whose answer is read as it comes.
+  const at = `127.0.0.1:${read(folder).ports.companies}`;
+  const lent = await fetch(`http://${at}/v1/auth/temporary-api-key`, { method: 'POST', headers: { authorization: 'Bearer pretend', 'content-type': 'application/json' }, body: JSON.stringify({ usage_type: 'transcribe_websocket', expires_in_seconds: 600 }) });
+  assert.equal(lent.status, 201);
+  const stream = new WebSocket(`ws://${at}/transcribe-websocket`, { headers: { authorization: `Bearer ${(await lent.json()).api_key}` } });
+  assert.ok(await new Promise((done) => { [stream.onopen, stream.onerror] = [() => done(true), () => done(false)]; }));
+  stream.close();
+  const model = await fetch(`http://${at}/v1/messages`, { method: 'POST', headers: { 'x-api-key': 'pretend', 'anthropic-version': '2023-06-01', 'content-type': 'application/json' }, body: JSON.stringify({ model: 'claude-haiku-5-5', max_tokens: 300, messages: [{ role: 'user', content: 'What is this line about?' }] }) });
+  assert.deepEqual([model.status, (await model.json()).type], [200, 'message']);
+  assert.ok(lives(read(folder).keeper.pid));
   const { rows } = await stop({ folder });
   assert.ok(rows.some(([, what, count]) => what === 'asked at Groq' && /^1 time.*99 of 100 left today/.test(count)), JSON.stringify(rows));
   assert.equal(existsSync(groq_day), false);
