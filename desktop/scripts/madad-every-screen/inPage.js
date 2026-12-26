@@ -39,7 +39,7 @@ window.madadMeasures = (() => {
   let isWindow = false;
   /** The place that cuts what leaves it, for each axis, and whether one can scroll there. */
   function clipOf(el) {
-    const clip = { left: -Infinity, right: Infinity, top: -Infinity, bottom: Infinity, scrollsX: false, scrollsY: false, by: null };
+    const clip = { left: -Infinity, right: Infinity, top: -Infinity, bottom: Infinity, scrollsX: false, scrollsY: false, by: null, held: { top: -Infinity, bottom: Infinity } };
     // What <body> says of its overflow is about the window, not about its own box: a page that goes on below the window is not cut there.
     const goesOn = !isWindow && styleOf(document.documentElement).overflowY === "visible";
     for (let at = el; at && at !== document.documentElement; at = at.parentElement) {
@@ -51,7 +51,11 @@ window.madadMeasures = (() => {
       }
       if (style.overflowY !== "visible" && !(goesOn && at === document.body)) {
         if (/auto|scroll/.test(style.overflowY) && at.scrollHeight > at.clientHeight + 1) clip.scrollsY = true;
-        else if (!clip.by) clip.by = at;
+        else {
+          clip.by ??= at;
+          // A box inside a list cuts its words in every place of the list: scrolling does not bring them back.
+          if (!clip.scrollsY) clip.held = { top: Math.max(clip.held.top, b.top), bottom: Math.min(clip.held.bottom, b.bottom) };
+        }
         clip.top = Math.max(clip.top, b.top); clip.bottom = Math.min(clip.bottom, b.bottom);
       }
       if (style.position === "fixed") break;
@@ -364,9 +368,10 @@ window.madadMeasures = (() => {
       const shown = (cut) => `"${say(piece.text)}" is cut ${cut}`;
       const inside = piece.bottom > clip.top + 1 && piece.top < clip.bottom - 1;
       // A list that scrolls shows half a line at its edge. A line that is wholly away is not cut.
-      if (inside && !clip.scrollsY && !piece.parent.closest(".mdb")) {
-        const above = clip.top - piece.top;
-        const below = piece.bottom - clip.bottom;
+      const [edge, least] = clip.scrollsY ? [clip.held, 0.25] : [clip, 1];
+      if (piece.bottom > edge.top + least && piece.top < edge.bottom - least && !piece.parent.closest(".mdb")) {
+        const above = edge.top - piece.top;
+        const below = piece.bottom - edge.bottom;
         if (above > 1 || below > 1) found.push(finding(piece.parent, shown(above > below ? `at the top by ${Math.round(above)} (${by})` : `at the bottom by ${Math.round(below)} (${by})`), piece));
       }
       const side = Math.max(clip.left - piece.left, piece.right - clip.right);
@@ -647,8 +652,8 @@ window.madadMeasures = (() => {
 
   /** What is said or read out: Urdu stands in Nastaliq there. All other words are the window's own, in the plain face (menuText.ts). */
   const SAID = ".mdw-big, .mdw-small, .mdc-quote, .mdc-say, .mdc-meaning, .mdc-point-says, .mdp-say, .mdp-meaning, .mdp-message > :last-child, .mdp-card-side, .mdg-sentence, .mdg-meaning, .mdg-proof, .mdg-their-words, .mdw-ask-q, .mdy-say, .mdy-meaning, .el-people-said";
-  /** A value is a word that was said ("after Maghrib") or one of ours ("Not said yet"). */
-  const EITHER = ".mdc-tile-value, .mdg-value, .mdc-line, .mdx-line, .mdx-quiet, .mdb-face, .mdb-who";
+  /** A value is a word that was said ("after Maghrib") or one of ours ("Not said yet"). A language is chosen by its own name for itself. */
+  const EITHER = ".mdy-languages, .mdc-tile-value, .mdg-value, .mdc-line, .mdx-line, .mdx-quiet, .mdb-face, .mdb-who";
   /** "said", "own", or "" where it can be both. A proof without quote marks is a date or a title, not words of the call. */
   /** The note under a caption line in Nastaliq keeps the face of its line. */
   const underUrdu = (el) => Boolean(el.closest(".mdw-note")?.closest(".mdw-line")?.querySelector(".mdw-big[data-face=ur], .mdw-small[data-face=ur]"));

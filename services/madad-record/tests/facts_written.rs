@@ -292,6 +292,23 @@ fn a_number_in_two_pieces_is_one_when_ear_2_is_late() {
     }
 }
 
+/// A line that was hard to hear is not settled by two ears alone, also when the late one makes one price of two pieces.
+#[test]
+fn a_number_in_two_pieces_of_a_bad_line_waits_for_its_quiet_check() {
+    let one = "It is 200 and 50 dirhams today.";
+    for sound in ["quiet", "clipped", "gaps"] {
+        let mut call = Call::new("en", "ar", &[]);
+        call.put(2_100, "end", json!({"side": "them", "ear_line": 1, "start_ms": 1_000, "end_ms": 2_000, "text": one, "lang": "en", "sound": sound}));
+        call.until(3_600);
+        call.heard(3_700, "It is 250 dirhams today.");
+        let settled = call.now();
+        assert!(settled["facts"].as_array().expect("facts").iter().all(|fact| fact["state"] != "clear"), "{settled}");
+        call.until(30_000);
+        let ends: Vec<(&Value, &Value)> = call.now()["facts"].as_array().expect("facts").iter().take(2).map(|fact| (&fact["value"], &fact["state"])).collect();
+        assert_eq!(ends, [(&json!(200), &json!("not_checked")), (&json!(50), &json!("not_checked"))], "{sound}: nobody checked it, so nobody uses it");
+    }
+}
+
 /// Every way in which the shared lists know a word to be written: "(a|b|)" is one of these letters, or none.
 fn spellings(pattern: &str) -> Vec<String> {
     let Some((before, rest)) = pattern.split_once('(') else { return vec![pattern.to_string()] };

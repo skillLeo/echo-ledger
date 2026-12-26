@@ -253,6 +253,9 @@ button.mdf-file:not([aria-disabled="true"]):hover, .mdf-adjust:hover, .mdf-icon-
 .mdt-window > span:not(.mdf-holder) { flex: 1; min-inline-size: 0; }
 .mdt-window .mdp-act { inline-size: auto; }
 .mdt :is(.mdt-window, .mdt-windows) :is(strong, bdi.mdt-quiet) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A window's name runs in its own direction and stands on the page's side, under the app it belongs to. */
+.mdt[dir="rtl"] bdi.mdt-quiet { text-align: right; }
+.mdt[dir="ltr"] bdi.mdt-quiet { text-align: left; }
 .mdt :is(.mdt-window, .mdt-windows) strong { font-weight: 600; }
 /* A long list scrolls by itself, so the title and the switch stay. */
 .mdt-windows { display: flex; flex-direction: column; max-block-size: calc(var(--el-space-64) * 5); overflow: hidden auto; border: var(--mdf-line); border-radius: var(--el-radius-lg); }
