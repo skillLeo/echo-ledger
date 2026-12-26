@@ -23,7 +23,8 @@ class CallTicketTest {
     private val api = ApiClient(server.baseUrl, pins = emptyList(), token = "7|eld_0123456789abcdef")
     private val picked = Picked()
     private var nowMs = 50_000L
-    private val tickets = ServerTickets({ true }, { "01JCALL" }, { listOf("sha256/pin") }, picked, Choice { nowMs }) { session, person, again ->
+    private val choice = Choice { nowMs }
+    private val tickets = ServerTickets({ true }, { "01JCALL" }, { listOf("sha256/pin") }, picked, choice) { session, person, again ->
         api.callTicket(session, me = "ur", them = "ar-AE", person, again)
     }
 
