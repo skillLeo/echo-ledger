@@ -185,10 +185,10 @@ final class SendPage
         $now = self::of($this->pageId, $this->workspaceId, $this->owner) ?? throw new CannotSend('ended', 'page');
         $links = app(PageLinks::class);
         $link = $links->current($this->pageId, $this->workspaceId, (int) $this->owner->id, $order->to);
-        // Each number and each address has a link of its own: the one before may have been somebody else's, so what went there ends. Other
-        // digits are another phone too.
+        // Each way, each number and each address has a link of its own: the one before may have been somebody else's, so what went there
+        // ends. Other digits are another phone too.
         $isOtherPhone = $link !== null && $phone !== null && $this->isOtherPhone($link, $order->to, $phone);
-        $isElsewhere = $isOtherPhone || ($email !== null && $link !== null && strcasecmp($email, (string) $link->email) !== 0) || ($last4 !== null && $link?->last4 !== null && $last4 !== $link->last4);
+        $isElsewhere = $isOtherPhone || ($link !== null && $link->sent_by !== $order->how) || ($email !== null && $link !== null && strcasecmp($email, (string) $link->email) !== 0) || ($last4 !== null && $link?->last4 !== null && $last4 !== $link->last4);
         // Typed digits count first. Those that are saved stay with the person, also when only their address was wrong.
         $locks = $order->locks ?? $link->locks ?? true;
         $digits = $last4 ?? ($isOtherPhone ? null : $link?->last4) ?? ($locks ? self::endOf($phone) : null);

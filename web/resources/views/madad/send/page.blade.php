@@ -80,7 +80,7 @@
                         <input class="field" id="email-{{ $person['id'] }}" name="email[{{ $person['id'] }}]" type="text" inputmode="email" dir="ltr" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="254" value="{{ $was('email', $person['id'], $person['email']) }}" @if ($bad('email', $person['id'])) aria-invalid="true" autofocus @endif>
                     </div>
                 @endforeach
-                @if (array_filter(array_column($people, 'link')) !== [])<p class="hint" data-of="whatsapp email">{{ $say('first_ends') }}</p>@endif
+                @if (array_filter(array_column($people, 'link')) !== [])<p class="hint" data-of="whatsapp email link">{{ $say('first_ends') }}</p>@endif
                 @if (! $mails)<p class="note" data-of="email">{{ $say('no_mail') }}</p>@endif
 
                 @if (count($languages) > 1)

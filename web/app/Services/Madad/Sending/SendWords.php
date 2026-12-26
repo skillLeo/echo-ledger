@@ -29,12 +29,8 @@ final class SendWords
     {
         $dot = '[.\x{3002}\x{FF0E}\x{FF61}\x{FE52}\x{2024}]';
 
-        // The address of a computer too: four numbers up to 255. A price or a day stays as it is written.
-        $text = (string) preg_replace_callback("/(?<!\d)\d{1,3}(?:{$dot}\d{1,3}){3}(?!\d)/u", static function (array $numbers) use ($dot): string {
-            $isAddress = filter_var((string) preg_replace("/{$dot}/u", '.', $numbers[0]), FILTER_VALIDATE_IP) !== false;
-
-            return $isAddress ? (string) preg_replace("/{$dot}/u", '$0 ', $numbers[0]) : $numbers[0];
-        }, str_replace('://', ': ', $text));
+        // The address of a computer too: four short numbers or more. A price or a day has three at most and stays as it is written.
+        $text = (string) preg_replace_callback("/(?<!\d)\d{1,3}(?:{$dot}\d{1,3}){3,}(?!\d)/u", static fn (array $numbers): string => (string) preg_replace("/{$dot}/u", '$0 ', $numbers[0]), str_replace('://', ': ', $text));
 
         return (string) preg_replace("/(?:(?<!\d){$dot}|{$dot}(?!\d))(?=[^\s\p{P}])/u", '$0 ', $text);
     }

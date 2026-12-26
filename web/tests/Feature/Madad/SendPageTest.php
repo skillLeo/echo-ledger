@@ -355,11 +355,11 @@ it('reads no word of the owner as a link, a picture or a tag in the email', func
 
 it('makes no link of anything that looks like an address in the owner\'s words or name', function () {
     $w = sendWorld('website', ['james'], ['people' => [['name' => ['en' => 'evil.example Al Amri']]]]);
-    $words = "Hi.Please look, BAD.EXAMPLE or 10.0.0.1 or bad\u{FF0E}Example or bad\u{3002}Example or bad\u{200D}.\u{200D}Example or ba\u{0301}d\u{0301}.Example, 3.5 or 1.000.000 or 05.01.2027.";
+    $words = "Hi.Please look, BAD.EXAMPLE or 10.0.0.1 or 08.8.8.8 or bad\u{FF0E}Example or bad\u{3002}Example or bad\u{200D}.\u{200D}Example or ba\u{0301}d\u{0301}.Example, 3.5 or 1.000.000 or 05.01.2027.";
     sendPress($w, ['how' => 'email', 'email' => ['james' => 'james@example.test'], 'last4' => ['james' => '4711'], 'message' => $words])->assertRedirect();
     Mail::assertQueued(PageAfterCallMail::class, function (PageAfterCallMail $mail): bool {
         foreach ([(string) $mail->render(), sendMailText($mail)] as $part) {
-            expect($part)->toContain('Hi. Please')->toContain('3.5 or 1.000.000 or 05.01.2027.')->toContain('10. 0. 0. 1')->not->toMatch('/(?:evil|b\p{M}*a\p{M}*d\p{M}*)\p{Cf}*[.\x{3002}\x{FF0E}]\p{Cf}*example/iu')->not->toContain('10.0.0.1');
+            expect($part)->toContain('Hi. Please')->toContain('3.5 or 1.000.000 or 05.01.2027.')->toContain('10. 0. 0. 1 or 08. 8. 8. 8')->not->toMatch('/(?:evil|b\p{M}*a\p{M}*d\p{M}*)\p{Cf}*[.\x{3002}\x{FF0E}]\p{Cf}*example/iu')->not->toContain('10.0.0.1');
         }
 
         return true;
@@ -389,6 +389,13 @@ it('ends the link that went to a wrong address or phone when the right one gets 
     sendGet($w, ['again' => 'james'])->assertSee('the first link stops working')->assertSee("\u{2068}4711\u{2069} is saved");
     sendPress($w, [...$email, 'email' => ['james' => 'james@example.test'], 'last4' => ['james' => '']])->assertRedirect();
     pageGet($phone)->assertNotFound();
+    pageGet($mail = sendToken($w))->assertOk();
+    // Also when it is not known where it goes now: a chat that is picked in WhatsApp, or a link to copy.
+    sendPress($w, ['phone' => ['james' => '']])->assertStatus(303);
+    pageGet($mail)->assertNotFound();
+    pageGet($chat = sendToken($w))->assertOk();
+    sendPress($w, ['how' => 'link'])->assertRedirect();
+    pageGet($chat)->assertNotFound();
     pageGet(sendToken($w))->assertOk();
 });
 
