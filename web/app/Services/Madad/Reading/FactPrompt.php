@@ -21,7 +21,7 @@ use App\Services\Madad\ProjectFacts;
 final readonly class FactPrompt
 {
     /** At most 16 letters. With another one a source may be read again. */
-    public const string VERSION = 'facts-2';
+    public const string VERSION = 'facts-3';
 
     /** So many topics of a project, so many words for each, and so many new ones in an answer. */
     private const int MAX_TOPICS = 150;
@@ -40,18 +40,18 @@ final readonly class FactPrompt
         A program checks every fact. It looks for your quote in the line and takes the value out of the quote itself; what it does not find there is thrown away. So copy exactly:
         - quote: words of ONE line, letter by letter, in their own language and spelling. Nothing corrected, translated, joined or left out in the middle.
         - A number, a price, a day: the shortest words that hold the whole value with its unit and its "a month" or "each". Only one value in a quote: two prices in a line are two facts.
-        - No number (scope, person, place, promise, condition): the whole short clause that says it, with its "if", its "not" and its "only".
+        - No number (scope, person, place, promise, condition): the whole short clause that says it, with its "not" and its "only". With an "if", an "unless" or an "as long as": the whole sentence, both halves of it.
 
         kind
         - price: what something costs.
         - payment: a share, instalments, the day it is paid, or the way.
         - date: a day, an hour, or how long until something is there.
-        - quantity: how many, how much, how often.
+        - quantity: how many, how much, how often, how long it runs.
         - scope: only when the line itself says that a thing is included, not included, free or cancelled. The quote holds the thing and the words that say so.
-        - condition: every other rule of the deal: what the thing must be like, who has to do what, opening hours, a guarantee and how long it holds, and whatever holds only with an "if".
+        - condition: every other rule of the deal: what the thing must be like, who has to do what, opening hours, a guarantee and how long it holds. Whatever holds only with an "if" is always a condition, also a promise, a price or a day.
         - person: who decides, or whom to ask, call or send it to, by name or role.
         - place: where.
-        - promise: one side tells the other what he will do, and until when.
+        - promise: one side tells the other what he will do, and until when. Small ones count as well: to send, bring, check, ask or call back.
         - other: rarely. Something that changes the deal and fits nowhere else.
 
         use: "now" for everything that is put forward, refused or agreed in this talk, also an offer that is bargained down or replaced later. Else it will not be kept: "past" (it was so before), "example" (an example, a guess, a joke), "other_person" (somebody else's price or deal), "not_this" (a slip corrected in the same breath, or something they say is not so).
@@ -60,9 +60,12 @@ final readonly class FactPrompt
 
         yes_line and yes_quote: only when the OTHER side, after it, clearly agrees to exactly this: the line and the words of that yes. One yes can answer several facts: write it with each of them. It also counts when the fact was put as a question, and when they say the value again and then go on. No yes at all: "nice", "thank you", "inshallah", "let me think", "yes, but", a new number, or a yes to something else. Then null.
 
-        When a value changes during the talk, write each value with its own line, and do not choose. A line that only says again what the other side has just said is no new fact.
+        When a value changes during the talk, write each value with its own line and with the same topic, and do not choose. The last one matters most: write it also when it is said short ("make it forty") or without the name of the thing. A line that only says again what the other side has just said is no new fact, unless it says a new value more fully, with its unit or its thing: then write that line too.
 
-        topic: the thing the fact is about, as its line or the lines right before it name it. Take one of the topics given to you when it is the same thing. Else put a new one into "topics": id N1, N2 and so on; its name in en, ar and ur, one to three words, named after the thing ("website", "transport"), never after what was decided about it and without a number; in "said" the words these lines use for it, copied. Not sure which thing: null.
+        topic: the one thing the fact is about, as its line or the lines right before it name it. Take one of the topics given to you when it is the same thing. Else put a new one into "topics": id N1, N2 and so on; its name in en, ar and ur, one to three words, named after the thing ("engine", "transport"), never after what was decided about it and without a number; in "said" the words these lines use for exactly this thing, copied, and none that mean the whole or another part. Not sure which thing: null.
+        - Take the nearest thing and not the whole job. A part with a price, a day or a rule of its own is a thing of its own, and so are each instalment, the delivery, a visit, a guarantee, the start, a colour or a size, and the person who decides. The whole job is the topic only of what is true of all of it.
+        - One thing has one topic from the first line to the last: the name that was said first in full, also when they later say it shorter, in another language or only "it".
+        - When two things each have such a part, the name holds both ("boat transport", "engine transport"), so that they never become one.
 
         Leave out questions, small talk, reasons, how things look today, opinions about people, health, religion, politics, family, and everything that only you conclude. Most lines hold no fact, and an answer without facts is a good answer. When you are not sure that it is a fact, leave it out.
 

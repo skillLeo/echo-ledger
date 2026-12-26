@@ -62,7 +62,7 @@ it('shows every kind with what stops when it is off, and no switch that can be u
         expect(substr_count($text, app(AiSteps::class)->row($id)['name']))->toBeGreaterThan(0);
     }
     $page->assertFormFieldDoesNotExist('asks.second_look.on')->assertFormFieldDoesNotExist('asks.judge.on')
-        ->assertSet('data.asks.first_look', ['on' => false, 'seconds' => 3.5, 'asks' => 1000, 'cents' => 320]);
+        ->assertSet('data.asks.first_look', ['on' => false, 'seconds' => 3.5, 'asks' => 1000, 'cents' => 110]);
 });
 
 it('has words of its own for each kind', function () {
@@ -84,7 +84,7 @@ it('switches a kind on and off with its limits, and says who did it and when', f
     ($this->openPage)()->fillForm(['asks' => ['first_look' => ['on' => false]]])->call('save')->assertHasNoFormErrors();
     expect(($this->row)('first_look'))->toMatchArray(['on' => false, 'timeout_ms' => 1500, 'most_asks' => 800, 'most_cents' => 12])
         ->and(AuditEvent::query()->where('event', 'settings_changed')->orderBy('id')->pluck('summary')->all())->toBe([
-            'AI in calls: First look off → on, 3.5 → 1.5 s, 1000 → 800 questions, 320 → 12 cents', 'AI in calls: First look on → off, 1.5 s, 800 questions, 12 cents',
+            'AI in calls: First look off → on, 3.5 → 1.5 s, 1000 → 800 questions, 110 → 12 cents', 'AI in calls: First look on → off, 1.5 s, 800 questions, 12 cents',
         ]);
 });
 
@@ -245,10 +245,10 @@ it('says what happens at a limit, and counts what all limits together cost for o
     app(AiSteps::class)->set('first_look', true, 1200, 1000, 15, 0);
     $this->signInAsAdmin();
     $page = ($this->openPage)();
-    expect(($this->text)($page))->toContain('it is quiet for the rest of that call')->toContain('together: US$8.60 for one call at the most. The kinds that are on now: US$0.15.');
+    expect(($this->text)($page))->toContain('it is quiet for the rest of that call')->toContain('One call costs US$1.50 at the most, all together')->toContain('The limits of all kinds together: US$4.05. The kinds that are on now: US$0.15.');
 
     $page->fillForm(['asks' => ['first_look' => ['cents' => 1000], 'sentence' => ['on' => true]]])->call('save')->assertHasNoFormErrors();
-    expect(($this->text)($page))->toContain('together: US$18.45 for one call at the most. The kinds that are on now: US$11.30.');
+    expect(($this->text)($page))->toContain('One call costs US$1.50 at the most, all together')->toContain('The limits of all kinds together: US$13.90. The kinds that are on now: US$10.90.');
 });
 
 it('shows a kind whose saved number is out of its range as off, as calls have it, and says why', function (string $part, int $saved, string $id, string $name) {
@@ -303,7 +303,7 @@ it('says beside a kind which numbers are the usual ones when others are saved, a
     app(AiSteps::class)->set('first_look', true, ...[...array_values(app(AiSteps::class)->usual('first_look')), 0]);
     $this->signInAsAdmin();
     app()->setLocale($locale);
-    $says = __(CallAiSteps::USUAL, ['seconds' => '290', 'asks' => '40', 'cents' => '400']);
+    $says = __(CallAiSteps::USUAL, ['seconds' => '290', 'asks' => '40', 'cents' => '150']);
     expect($says)->not->toMatch('/:[a-z]/')->toMatch($locale === 'ur' ? '/\p{Arabic}/u' : '/^Other numbers/');
 
     $page = ($this->openPage)()->assertSetStrict('data.asks.after_call', ['on' => false, 'seconds' => 180.0, 'asks' => 3, 'cents' => 65]);
@@ -313,7 +313,7 @@ it('says beside a kind which numbers are the usual ones when others are saved, a
     $page->fillForm(['asks' => ['after_call' => ['on' => true]]])->call('save')->assertHasNoFormErrors();
     expect(($this->row)('after_call'))->toMatchArray(['on' => true, 'timeout_ms' => 180_000, 'most_asks' => 3, 'most_cents' => 65])->and(($this->text)($page))->toContain($says);
 
-    $page->fillForm(['asks' => ['after_call' => ['seconds' => 290, 'asks' => 40, 'cents' => 400]]])->call('save')->assertHasNoFormErrors();
+    $page->fillForm(['asks' => ['after_call' => ['seconds' => 290, 'asks' => 40, 'cents' => 150]]])->call('save')->assertHasNoFormErrors();
     expect(($this->row)('after_call'))->toMatchArray(['on' => true, ...app(AiSteps::class)->usual('after_call')])->and(($this->text)($page))->not->toContain($says);
 })->with(['en', 'ur']);
 
@@ -324,7 +324,7 @@ it('says what its limits do in Urdu too', function () {
     app()->setLocale('ur');
     $text = ($this->text)(($this->openPage)());
 
-    $filled = ['all' => 'US$8.60', 'on' => 'US$0.00', 'fields' => 'Most questions in one call'];
+    $filled = ['call' => 'US$1.50', 'all' => 'US$4.05', 'on' => 'US$0.00', 'fields' => 'Most questions in one call'];
     foreach (CallAiSteps::LIMITS as $sentence) {
         $said = __($sentence, $filled);
         expect($said)->toMatch('/\p{Arabic}/u')->not->toMatch('/:[a-z]/')->and($text)->toContain($said)->not->toContain(__($sentence, $filled, 'en'));

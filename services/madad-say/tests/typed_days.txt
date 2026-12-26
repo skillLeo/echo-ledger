@@ -1,0 +1,2299 @@
+# What people type, most of it with a day in it: "fri/sat", "15 ko nahi", slips and all. While a rule is about a day, every one of these stays
+# here. Before the sign: the rules without a day with which it stays here too, and must go on to. 0 no rule, a 7,000 riyals, p 15 percent,
+# n the number 5, c 10 in the morning, w a price and "keep the partnership with Zahid secret". Everything is invented.
+-|tell them not fri/sat
+-|tell them not on Fri-Sat
+-|tell them not on Fri–Sat
+-|tell them not fri&sat
+-|tell them not fri+sat
+-|tell them not fri,sat
+-|tell them not (fri)
+-|tell them not "fri"
+-|tell them not fri/
+-|tell them not sat/fri/sun
+-|tell them not Fr/Sa
+-|tell them not thu_fri
+-|tell them not friday/saturday
+-|tell them we are free mon-thu
+-|tell them we are free monday to thursday
+-|tell them we can meet from sunday till thursday
+-|tell them any day after thursday is bad
+-|tell them any day but not before saturday
+-|unko batao jumeraat ke baad nahi
+-|tell them not on the weekend
+-|tell them no wknd
+-|قل لهم ليس الجمعة/السبت
+-|قل لهم من الأحد إلى الخميس
+-|ان سے کہو جمعہ/ہفتہ نہیں
+-|how do I tell them jume ko
+-|unko kaise kahun ke jume ko nahi
+-|unko batao jummay ko nahi
+-|unko batao jumey ko nahi
+-|unko batao jumeko nahi
+-|unko batao jummako nahi
+-|unko batao juma'a ko nahi
+-|unko batao jummaa ko nahi
+-|unko batao jumuah ko nahi
+-|unko batao jomma ko nahi
+-|unko batao jume ke din nahi
+-|unko batao jum ko nahi
+-|kaif agool lahum mo yoom al jum3a
+-|kaif agool lahum mo yoom eljom3a
+-|kaif agool lahum mesh el gom3a
+-|kaif agool lahum mesh gumaa
+-|tell them not on frday
+-|tell them not on firday
+-|tell them not on fryday
+-|tell them not on fridayy
+-|tell them not on Fridey
+-|tell them not on fr1day
+-|tell them not on fri day
+-|tell them not on f.r.i.
+-|tell them not on F R I
+-|tell them not on Fris
+-|tell them not on ｆｒｉ
+-|tell them not on fr
+-|unko batao FRI ko nahi
+-|قل لهم مو جمعه
+-|قل لهم مو يوم الجمعه
+-|قل لهم مو جمعة
+-|ان سے کہو جمعه کو نہیں
+-|ان سے کہو جمعےکو نہیں
+-|ان سے کہو جمعہ۔
+-|tell them not on friyae
+-|unko batao jhuma ko nahi
+-|unko batao jimma tak nahi
+-|tell them not 15.01.27
+-|tell them not 15/1
+p|tell them not on 15-01
+-|tell them not 150127
+-|tell them not 2027-01-15
+-|tell them not thu/fri
+-|unko batao jumrat ko nahi
+-|unko batao jumaraat ko nahi
+-|unko batao jume raat ko nahi
+n|kaif agool lahum mo al 5amees
+-|kaif agool lahum mo khamis
+-|tell them not on thrusday
+-|tell them not on thirsday
+-|unko batao haftay ko nahi
+-|unko batao saneechar ko nahi
+-|kaif agool lahum mo essabt
+-|tell them not on satuday
+-|tell them not on sat.
+-|unko batao itvaar ko nahi
+-|kaif agool lahum mo el7ad
+-|tell them not on sundy
+-|tell them not sat/sun
+-|unko batao peer/mangal nahi
+-|unko batao pir ko nahi
+-|kaif agool lahum mo el etnein
+-|tell them not on munday
+-|unko batao mungal ko nahi
+-|kaif agool lahum mo el talat
+-|tell them not on tusday
+-|unko batao budhwar ko nahi
+-|unko batao bud ko nahi
+-|kaif agool lahum mo el arbe3a
+-|tell them not on wensday
+-|tell them 20.01.27
+-|tell them 20.01.2027
+-|tell them 20.1.27
+-|tell them 20.01.
+-|tell them (20.01.27)
+-|tell them 20-01-27
+-|tell them 20/01/27
+-|tell them 20_01_27
+-|tell them 20\01\27
+-|tell them 20|1
+-|tell them 20,01,27
+-|tell them 20 01 27
+-|tell them 20 . 01 . 27
+-|tell them 20:01:27
+-|tell them 1/20
+-|tell them 01.20.27
+-|tell them 27.01.20
+-|tell them 2027/1/20
+-|tell them 20270120
+-|tell them 200127
+-|tell them 2001
+-|tell them not before 01/27
+-|tell them 20jan
+-|tell them jan20
+-|tell them 20-jan-27
+-|tell them 20th/21st
+-|tell them the 20th
+-|tell them the 2oth
+-|tell them the twentieth
+-|tell them the twentyth of januray
+-|tell them in janury
+-|tell them ٢٠.٠١.٢٧
+-|tell them ۲۰۔۰۱
+-|قل لهم ٢٠/١
+-|ان سے کہو ۲۰/۱ کو
+-|unko bees ko batao
+-|unko bees tareekh batao
+-|unko beess tarikh batao
+-|unko biis tarik batao
+-|unko 20 ko batao
+-|tell them not wed/thu
+-|unko budhwar ko batao
+-|unko janwari mein batao
+-|unko jenvary mein batao
+-|how do I tell them not before may
+-|tell them we can start in may
+-|unko kaise kahun ke may mein
+-|how do I tell them we are busy until may
+-|unko mayi mein batao
+-|tell them 1.5.
+-|tell them 1/5/27
+-|tell them not tmrw
+-|tell them not tomorow
+-|tell them not tommorrow
+-|tell them not 2moro
+-|tell them not tmr
+-|tell them not 16.12.26
+-|unko batao kal nahi
+-|kaif agool lahum mo bukra
+-|kaif agool lahum mo bokrah
+-|unko batao jume ko nahi
+-|tell them not friday
+-|tell them not before fri.
+-|tell them not before fri/sat
+-|tell them not on Fri
+-|unko batao jume ko
+-|tell them 18.12.
+-|tell them 18.12.26
+-|tell them not before the 18th
+-|tell them wed.
+-|tell them 16.12.
+aw|tell them 7, 000
+aw|tell them 7. thousand
+aw|unko saat, hazar batao
+aw|ان سے کہو سات, ہزار
+p|tell them 15. jan
+p|tell them 15, january
+p|tell them jan, 15
+p|ان سے کہو 15. جنوری
+-|اتوار سے جمعرات تک آ سکتے ہیں
+-|جمعرات کے بعد نہیں
+-|ہفتے سے پہلے نہیں
+-|ہفتہ یا اتوار کو نہیں
+-|پیر تا جمعرات ٹھیک ہے
+-|منڈے سے تھرسڈے تک ٹھیک ہے
+-|پیر سے بدھ تک
+-|من الاثنين الى الخميس
+-|قبل السبت لا
+-|ليس في نهاية الأسبوع
+-|مو آخر الأسبوع
+-|مو الويكند
+-|مو الويك اند
+-|ویک اینڈ پر نہیں
+-|ہفتے کے آخر میں نہیں
+-|not on the week end
+-|not on the week-end
+-|not at the end of the week
+p|not 15.jan
+p|not 15/jan
+p|not 15.jan.27
+p|not 15 janury
+-|not 15 of jan
+-|not the 15 th of january
+p|not january the 15
+p|not 15 1
+-|not 1501
+-|not 15,01
+p|not 15, 01
+p|not on 15
+p|not by 15
+p|15 ko nahi
+p|15ko nahi
+-|15 tareekh ko nahi
+-|15 tarikh nahi
+p|pandrah ko nahi
+-|pandra tareekh nahi
+p|۱۵ کو نہیں
+p|پندرہ کو نہیں
+-|۱۵ تاریخ نہیں
+p|يوم 15 لا
+p|يوم ١٥ لا
+p|تاريخ ١٥ لا
+p|١٥ كانون الثاني لا
+p|15 شباط لا
+-|في كانون الثاني
+-|بكانون الثاني
+-|not in kanun
+-|١٢ شعبان
+-|the day b4 saturday
+-|the day be4 saturday
+-|one day past thursday
+-|the day following thursday
+-|jumeraat se agle din
+-|kl nahi
+-|kall nahi
+-|not the next day
+-|agle din nahi
+-|اگلے دن نہیں
+-|مو اليوم التالي
+-|not tmrw/today
+-|parso nahi
+-|prso nahi
+-|not in 2 days
+-|tell them the 22nd does not work
+-|not the 8th
+-|jan 22 is bad for us
+-|22 january theek nahi
+c|22-1 nahi
+-|22.1. geht nicht
+-|baees january ko nahi
+-|22 tareekh ko hum band hain
+-|۲۲ جنوری ٹھیک نہیں
+-|بائیس جنوری کو نہیں
+-|بائیس تاریخ کو نہیں
+0apncw|٢٢ يناير ما يناسبنا
+0apncw|يوم ٢٢ ما نقدر
+-|الثاني والعشرين من يناير لا
+-|we are closed from thursday evening until saturday
+-|only monday to thursday works
+-|mon-thu only
+-|sun - thu please
+-|hum sirf peer se jumerat kaam karte hain
+-|ہم صرف پیر سے جمعرات تک کام کرتے ہیں
+-|نعمل من الأحد إلى الخميس فقط
+-|الجمعه مو مناسب
+-|يوم جمعة لا
+-|f r i d a y is bad
+-|FRIDAY!!! no
+-|frday no
+-|firday no
+-|fridya no
+-|juma ke din nahi
+0apncw|jummah prayer day is not possible
+0apncw|the prayer day is not possible
+-|the day after thursday is bad
+-|thursday ke agle din nahi
+-|جمعرات کے اگلے دن نہیں
+-|اليوم اللي بعد الخميس لا
+-|not at the weekend
+-|weekend pe nahi
+-|chutti wale din nahi
+-|not on our day off
+-|not before the twentieth
+-|20th no
+-|bees january se pehle nahi
+-|بیس جنوری سے پہلے نہیں
+-|قبل العشرين من يناير لا
+-|20/1/27 no
+-|2027-01-20 no
+-|jan twenty no
+-|the 20 no
+-|end of january no
+n|in five weeks no
+-|tommorow no
+-|tmr no
+-|tmrw is bad
+-|2moro no
+-|bukra la
+-|غدا لا
+-|غداً لا يناسب
+-|آنے والا کل نہیں
+-|kal nhi
+-|the 22nd is bad
+-|not the 5th please
+-|on our off day no
+-|چھٹی کے دن نہیں
+-|مو يوم العطلة
+-|يوم اجازتنا لا
+-|جمعرات سے اگلے دن نہیں
+-|how do I ask who comes to the meeting on monday
+-|tomoz is thursday
+-|we have 2 or 18
+-|on the 18 people come
+-|in 3 weeks
+n|by 5 people say
+-|tomoz is bad
+-|نهاية الأسبوع
+p|15 janury
+-|15,01
+-|كانون الثاني
+0apncw|tell her we cannot do the 18th
+0apncw|we can't do dec 18
+-|18 dec is out
+-|18/12 is out
+-|18th december is out
+-|december eighteenth is out
+-|the eighteenth is out
+-|the twenty second is out
+-|the twenty-second is out
+-|the fifteenth of jan is out
+-|on the eighteenth we are closed
+-|not on eighteen
+-|not on the 18
+-|not the 18
+-|18 is out
+-|anything but the 18th please
+-|between thursday and saturday we are closed
+-|we are off after thursday
+-|end of the week is out
+-|the last working day is out
+-|tgif is out
+-|we only work sunday through thursday
+-|sat to thu only
+-|we close thursday night and open saturday morning
+-|in three days is out
+-|3 days from now is out
+-|in 10 days is out
+-|two days after wednesday is out
+-|the day before the weekend
+-|christmas day is out
+-|25 december is out
+-|xmas is out
+-|good friday is out
+-|black friday is out
+-|FRI. is out
+-|fri: closed
+-|fri=closed
+-|fri; sat closed
+-|closed fri...
+-|fri-closed
+-|fr. closed
+-|friday's closed
+-|f-r-i-d-a-y closed
+-|fri🙏closed
+-|🚫fri
+-|fri\sat closed
+-|fr!day closed
+-|fr*day closed
+-|friiiiday closed
+-|ffriday closed
+-|fridaay closed
+-|friady closed
+-|froday closed
+-|fdiday closed
+-|friay closed
+-|firdays closed
+-|jumma mubarak wala din band
+-|juma band hai
+-|jumma band hai
+-|jumuah closed
+-|jummah closed
+-|jumatul mubarak band
+-|jumme se pehle bhej den ge
+-|jumeraat tak bhejna hai baad mein nahi
+-|jumerat k bad nahi
+-|hafte se pehle nahi
+-|agle jume nahi
+-|is jume nahi
+-|har jumay chutti hoti hai
+-|chutti ka din hai us din nahi
+-|18 december nahi
+-|athara december nahi
+-|atharah tareekh nahi
+-|athara ko nahi
+-|18 dec ko nahi
+-|namaz e juma ke waqt nahi
+-|teen din baad nahi
+-|الجمعة ما نشتغل
+-|جمعه ما نشتغل
+-|الجمعهه ما نشتغل
+-|الجمعات ما نشتغل
+-|الجمع ما نشتغل
+-|كل جمعة ما نشتغل
+-|يوم الجمعه ما نشتغل
+-|ليوم الجمعة لا
+-|وبالجمعة لا
+-|بعد الخميس ما نشتغل
+-|بعد يوم الخميس ما نشتغل
+-|قبل يوم السبت ما نشتغل
+-|من السبت للخميس بس
+-|من الأحد للخميس بس
+-|الخميس والسبت بس
+-|الويك إند ما نشتغل
+-|ويكند ما نشتغل
+-|نهاية الاسبوع ما نشتغل
+-|عطلة نهاية الأسبوع
+-|١٨ ديسمبر لا
+-|١٨ ديسمبر ما يناسب
+-|١٨/١٢ ما يناسب
+-|١٨-١٢ ما يناسب
+-|ثمانية عشر ديسمبر لا
+-|ثمنطعش ديسمبر لا
+-|يوم ثمنطعش لا
+-|١٨ كانون الأول لا
+-|١٨ دجنبر لا
+-|يوم الإجازة لا
+-|بعد ثلاثة أيام لا
+-|جمعہ کو بند ہے
+-|جمعے کو بند ہے
+-|جمعے والے دن بند ہے
+-|جمعتہ المبارک کو بند ہے
+-|جمعۃ المبارک کو بند ہے
+-|جمعہ بند
+-|جمعوں کو بند
+-|جمہ کو بند
+-|جمعا کو بند
+-|جمعرات کی شام کے بعد نہیں
+-|جمعرات اور ہفتہ کے بیچ والا دن نہیں
+-|ہفتے سے جمعرات تک
+-|سنیچر سے پہلے نہیں
+-|پیر سے جمعرات
+-|18 دسمبر کو نہیں
+-|۱۸ دسمبر نہیں
+-|اٹھارہ دسمبر نہیں
+-|اٹھارہ تاریخ نہیں
+-|اٹھارہ کو نہیں
+-|۱۸/۱۲ نہیں
+-|تین دن بعد نہیں
+-|ویکینڈ پر نہیں
+-|چھٹی والے دن نہیں
+-|فرائڈے نہیں
+-|فرائیڈے نہیں
+-|فرایڈے نہیں
+-|jumeraat/jumma band
+-|thurs. closed
+-|thr closed
+-|thirsty closed on thursay
+-|thursay closed
+-|جمعرات بند
+-|خمیس بند
+-|الخميس لا
+-|17 dec no
+-|بدھ کے بعد نہیں
+-|day before friday no
+-|friday se ek din pehle nahi
+-|jume se pehle nahi
+-|itwar band
+-|اتوار بند
+-|الاحد لا
+-|الأحد لا
+-|سنڈے بند
+-|20.12. no
+-|weekend no
+-|اتوار/پیر بند
+-|sonday closed
+-|پیر بند
+-|peer band
+-|سوموار بند
+-|monady closed
+-|21 dec closed
+-|بعد الأحد لا
+-|بدھ بند
+-|budh band
+-|wednessday closed
+-|الأربعاء لا
+-|الاربعا لا
+-|اربعاء لا
+-|منگل بند
+-|mangal band
+-|الثلاثاء لا
+-|الثلاثا لا
+-|tuesady closed
+-|ہفتہ بند
+-|hafta band
+-|السبت لا
+-|saturaday closed
+-|satrday closed
+-|jumme ke baad nahi
+-|سنیچر بند
+-|the 20ieth no
+-|20 يناير لا
+-|عشرين يناير لا
+-|بيوم ٢٠ لا
+-|20 جنوری نہیں
+-|20.Jan.27
+-|Jan-20
+-|20 / 1
+-|20 -01- 27
+-|xx-20
+-|1st month 20
+-|jan the 20th
+-|mid january no
+-|next month no
+-|wed 20
+-|janurary 20
+-|jaunary no
+-|in jan 27
+-|two zero january
+-|2 weeks after 6 jan
+-|XX January
+-|جنوري لا
+-|جنوری نہیں
+-|يناير لا
+-|شهر واحد لا
+-|شهر 1 لا
+-|march 5
+-|5 march
+-|5/3
+-|5.3.27
+-|5.3
+-|3/5
+-|the 5th
+-|the fifth
+-|paanch march
+n|panch ko nahi
+-|in march
+n|marsh 5
+-|مارچ میں نہیں
+-|في مارس لا
+-|٥ مارس
+-|آذار لا
+-|tomorrow no
+-|tomoz no
+-|tmw no
+-|tom no
+-|kal nai
+-|کل نہیں
+-|بكرا لا
+-|بكره لا
+-|باچر لا
+-|باكر لا
+-|غدوة لا
+-|wed no
+-|بدھ نہیں
+c|in 24 hours no
+-|16 dec no
+-|the 16th no
+-|day after today no
+-|today no
+-|2day no
+-|aaj nahi
+-|آج نہیں
+-|اليوم لا
+-|tonight no
+-|tdy no
+-|15 dec no
+-|friday no
+-|juma ko nahi
+-|جمعہ کو نہیں
+-|not before 18 dec
+-|tuesday no
+-|22 dec no
+-|agle hafte nahi
+-|ramzan mein nahi
+-|ramdan no
+-|في رمضان لا
+-|رمضان میں نہیں
+-|rozon mein nahi
+-|جمعتہ المبارک کو نہیں
+-|ان سے کیسے کہوں کہ جمعتہ المبارک کو ہم بند ہیں
+-|جمعة المبارک کو نہیں
+-|جمعہ مبارک کے دن نہیں
+-|جمعتہ کو نہیں
+-|جمعتہ المبارک
+-|جمعة المباركة لا
+-|jumma tul mubarak ko nahi
+-|jumatul mubarak ko nahi
+-|jummatul mubarak ko nahi
+-|jumma-tul-mubarik nahi
+-|juma tul mubarak nahi
+-|جمعوں کو نہیں
+-|jumon ko nahi
+-|في الجمع لا
+-|أيام الجمعة لا
+-|أيام الجمع لا
+-|كيف أقول لهم بعد يوم الخميس لا يناسب
+-|بعد يوم الخميس لا
+-|قبل يوم السبت لا
+-|حتى يوم الخميس بس
+-|لغاية الخميس بس
+-|لغاية يوم الخميس بس
+0apncw|لحد الخميس بس
+-|بعد مساء الخميس لا
+-|بين الخميس والسبت لا
+-|ما عدا الخميس
+-|اليوم الذي يلي الخميس لا
+-|اليوم التالي للخميس لا
+-|عقب الخميس لا
+-|ورا الخميس لا
+-|جمعرات کے دن کے بعد نہیں
+-|جمعرات کے فورا بعد نہیں
+-|صرف جمعرات تک
+-|جمعرات تک ہی
+-|ہفتہ کے دن سے پہلے نہیں
+-|ہفتے والے دن سے پہلے نہیں
+-|after thursday night no
+-|after next thursday no
+-|after this thursday no
+-|before next saturday no
+-|before this saturday no
+-|until late thursday
+-|thursday is the last day
+-|thursday at the latest
+-|no later than thursday
+-|thursday or earlier
+-|saturday or later
+-|saturday at the earliest
+-|jumeraat ki shaam ke baad nahi
+-|jumerat ke din ke baad nahi
+-|jumerat ki raat tak
+-|بعد يوم الأربعاء لا
+-|before next friday no
+-|قبل يوم الجمعة لا
+-|بعد يوم الأحد لا
+-|قبل يوم الاثنين لا
+-|پیر کے دن سے پہلے نہیں
+-|the 18 is out
+-|the twenty-fifth is out
+-|the twenty-ninth is out
+-|on the twenty-second we are closed
+-|not until the twenty-second
+-|الثاني والعشرين لا
+-|يوم الثاني والعشرين لا
+-|بائیسویں کو نہیں
+c|22ویں کو نہیں
+c|22 والے دن نہیں
+c|22 wale din nahi
+-|22 dec nahi
+c|day 22 no
+-|22 december and 25 december
+-|twenty no
+-|1/27 no
+-|month 1 no
+-|jaunary
+-|janaury
+-|جنورى
+-|جنوری
+-|جنوى
+-|ینایر
+-|ينايير
+-|mach
+-|mrach
+-|marhc
+-|مارس
+-|مارچ
+-|tomoz
+-|tomo no
+-|tmo no
+-|tomorrw no
+-|tomorro no
+-|tomrow no
+-|tomorow no
+-|2morrow no
+-|2mrw no
+-|toomorrow no
+-|tomrrow no
+-|tomorroe no
+-|torromow no
+-|the day after today no
+-|day after no
+-|one day later
+-|in one day
+-|in a day
+-|kal subah nahi
+-|aane wala kal nahi
+-|الغد لا
+-|بالغد لا
+-|يوم غد لا
+-|بكره الصبح لا
+-|غداة لا
+-|بعد يوم لا
+-|ایک دن بعد نہیں
+-|mmonday is closed
+-|mnday is closed
+-|mnoday is closed
+-|moday is closed
+-|modnay is closed
+-|monady is closed
+-|monay is closed
+-|monda is closed
+-|mondaay is closed
+-|mondayy is closed
+-|mondday is closed
+-|mondy is closed
+-|mondya is closed
+-|monnday is closed
+-|moonday is closed
+-|omnday is closed
+-|osmwar is closed
+-|smowar is closed
+-|smwar is closed
+-|somar is closed
+-|somawr is closed
+-|sommwar is closed
+-|somwa is closed
+-|somwaar is closed
+-|somwarr is closed
+-|somwr is closed
+-|somwra is closed
+-|somwwar is closed
+-|soomwar is closed
+-|sowar is closed
+-|sowmar is closed
+-|ssomwar is closed
+-|tesday is closed
+-|teusday is closed
+-|ttuesday is closed
+-|tueday is closed
+-|tuedsay is closed
+-|tueesday is closed
+-|tuesady is closed
+-|tuesay is closed
+-|tuesda is closed
+-|tuesdaay is closed
+-|tuesdayy is closed
+-|tuesdday is closed
+-|tuesdy is closed
+-|tuesdya is closed
+-|tuessday is closed
+-|tusday is closed
+-|tuseday is closed
+-|tuuesday is closed
+-|utesday is closed
+-|amngal is closed
+-|maangal is closed
+-|magal is closed
+-|magnal is closed
+-|managl is closed
+-|manal is closed
+-|manga is closed
+-|mangaal is closed
+-|mangall is closed
+-|manggal is closed
+-|mangl is closed
+-|mangla is closed
+-|manngal is closed
+-|mmangal is closed
+-|mnagal is closed
+-|mngal is closed
+-|ewdnesday is closed
+-|wdenesday is closed
+-|wdnesday is closed
+-|weddnesday is closed
+-|wedensday is closed
+-|wedesday is closed
+-|wedneday is closed
+-|wednedsay is closed
+-|wedneesday is closed
+-|wednesady is closed
+-|wednesay is closed
+-|wednesda is closed
+-|wednesdaay is closed
+-|wednesdayy is closed
+-|wednesdday is closed
+-|wednesdy is closed
+-|wednesdya is closed
+-|wednessday is closed
+-|wednnesday is closed
+-|wednsday is closed
+-|wednseday is closed
+-|weednesday is closed
+-|wendesday is closed
+-|wenesday is closed
+-|wwednesday is closed
+-|htursday is closed
+-|thhursday is closed
+-|thrsday is closed
+-|thrusday is closed
+-|thurday is closed
+-|thurdsay is closed
+-|thurrsday is closed
+-|thursady is closed
+-|thursay is closed
+-|thursda is closed
+-|thursdaay is closed
+-|thursdayy is closed
+-|thursdday is closed
+-|thursdy is closed
+-|thursdya is closed
+-|thurssday is closed
+-|thusday is closed
+-|thusrday is closed
+-|thuursday is closed
+-|tthursday is closed
+-|tuhrsday is closed
+-|tursday is closed
+-|jjumeraat is closed
+-|jmeraat is closed
+-|jmueraat is closed
+-|juemraat is closed
+-|jueraat is closed
+-|jumeaat is closed
+-|jumearat is closed
+-|jumeeraat is closed
+-|jumeraa is closed
+-|jumeraaat is closed
+-|jumeraatt is closed
+-|jumerat is closed
+-|jumerata is closed
+-|jumerraat is closed
+-|jummeraat is closed
+-|jumraat is closed
+-|jumreaat is closed
+-|juumeraat is closed
+-|ujmeraat is closed
+-|hkamees is closed
+-|kahmees is closed
+-|kamees is closed
+-|khaamees is closed
+-|khaees is closed
+-|khaemes is closed
+-|khamee is closed
+-|khameees is closed
+-|khameess is closed
+-|khames is closed
+-|khamese is closed
+-|khammees is closed
+-|khhamees is closed
+-|khmaees is closed
+-|khmees is closed
+-|kkhamees is closed
+-|ffriday is closed
+-|fiday is closed
+-|firday is closed
+-|frday is closed
+-|frdiay is closed
+-|friady is closed
+-|friay is closed
+-|frida is closed
+-|fridaay is closed
+-|fridayy is closed
+-|fridday is closed
+-|fridy is closed
+-|fridya is closed
+-|friiday is closed
+-|frriday is closed
+-|rfiday is closed
+-|jjumuah is closed
+-|jmuah is closed
+-|jmuuah is closed
+-|jumah is closed
+-|jumauh is closed
+-|jummuah is closed
+-|jumua is closed
+-|jumuaah is closed
+-|jumuahh is closed
+-|jumuh is closed
+-|jumuha is closed
+-|jumuuah is closed
+-|juuah is closed
+-|juumah is closed
+-|juumuah is closed
+-|ujmuah is closed
+-|asturday is closed
+-|saaturday is closed
+-|satrday is closed
+-|satruday is closed
+-|satturday is closed
+-|satuday is closed
+-|satudray is closed
+-|saturady is closed
+-|saturay is closed
+-|saturda is closed
+-|saturdaay is closed
+-|saturdayy is closed
+-|saturdday is closed
+-|saturdy is closed
+-|saturdya is closed
+-|saturrday is closed
+-|satuurday is closed
+-|saurday is closed
+-|sautrday is closed
+-|ssaturday is closed
+-|staurday is closed
+-|sturday is closed
+-|snday is closed
+-|snuday is closed
+-|ssunday is closed
+-|suday is closed
+-|sudnay is closed
+-|sunady is closed
+-|sunay is closed
+-|sunda is closed
+-|sundaay is closed
+-|sundayy is closed
+-|sundday is closed
+-|sundy is closed
+-|sundya is closed
+-|sunnday is closed
+-|suunday is closed
+-|usnday is closed
+-|we cannot come on the twelfth
+0apncw|the eleventh is not possible
+-|is 25 fine for them
+-|25 is fine
+-|say no to 1st january
+-|between 17 and 19 we are away
+-|from 17 until 19 we are away
+-|17-19 we are away
+-|17 to 19 no
+-|we only work until thursday noon
+-|anything but thursday plus one
+-|thursday night is the last time
+-|saturday morning at the earliest
+-|we rest one day before saturday
+-|the fifth working day
+-|namaz e juma ki wajah se nahi
+-|jumma mubarak wale din nahi
+-|jumeraat raat ke baad band
+-|hafte ko khulega us se pehle nahi
+-|25 december ko nahi
+-|pachees ko nahi
+-|pachees tareekh nahi
+-|25 ko nai ho sakta
+-|athara wale din nahi
+-|18 aur 19 nahi
+-|جمعے والے دن نہیں
+-|جمعۃ المبارک نہیں
+-|ہفتے کی صبح سے پہلے نہیں
+-|پچیس کو نہیں
+-|۲۵ والے دن نہیں
+-|اٹھارہ اور انیس نہیں
+-|يوم الجمعه بعد الصلاه لا
+-|ليلة الخميس وبعدها لا
+-|السبت أول يوم
+-|٢٥ ما يناسب
+-|الخامس والعشرين لا
+-|الثامن عشر لا يناسب
+-|من ١٧ إلى ١٩ لا
+0apncw|خمسة وعشرين ما نقدر
+-|يوم العطلة الأسبوعية
+-|firday is bad
+-|fridaay is bad
+-|thrusday is the last
+-|satuday is the first
+-|الجمعا لا
+-|الخمييس آخر
+-|جمعرت آخری
+-|20 is the end
+-|twenty is the end
+-|the 20th or later
+-|after nineteen no
+-|janurary no
+-|jan end no
+-|jan ke aakhir tak nahi
+-|جنوری کے آخر تک نہیں
+-|نهاية يناير لا
+-|bees ek nahi
+-|1/20 no
+-|wednesday no
+-|budh ko nahi
+-|tmrrw no
+-|16 no
+-|kal tak nahi
+-|ہفتے کی صبح تک نہیں
+-|jama ko nahi
+-|between 17 and 19 office is closed
+-|between 17 and 19 the office is closed
+-|from 17 to 19 team is away
+-|17 to 19 office closed
+-|17 and 19 clients are away
+-|the 18 team is not free
+-|the 18 clients are busy
+-|the 18 people are away
+-|between 17 and 19 people are away
+-|17 to 19 people are away
+-|from the 17 to the 19 we are away
+-|18 office is closed
+-|18 team busy hai
+-|18 designer nahi hai
+-|18 shop band hai
+-|the eighteenth team is away
+-|۱۸ ڈیزائنر نہیں ہے
+-|۱۸ ویڈیو نہیں بنے گی
+-|jama hum nahi aa sakte
+-|jama ho to nahi
+-|jama hoga nahi
+-|jama kar lenge
+-|jamma hum band hain
+p|15 ہفتہ نہیں
+p|15 hafta nahi
+-|How do I tell them that we need two more days?
+-|How do I politely say no?
+-|how do I thank them for the good work
+-|how do I ask them for the photos and the logo
+-|how do I tell them the first draft is ready
+-|how do I tell them the website is 5,000
+n|how do I tell them it is 5.000 riyals
+-|how do I tell them it is 12 500 riyals
+-|how do I tell them I did not get it
+-|how do I tell them we sent 3 photos and 2 videos
+-|how do I say sorry for the late reply
+-|how do I ask them if they had time to read it
+-|how do I tell them I just sat down with the team
+-|tell them it is not finished
+-|tell them it depends on the design
+-|how do I ask what they need from us
+-|unko kaise bataun ke photos late hain
+-|unko kaise kahun ke kaam ho gaya hai
+-|unko shukriya kaise kahun
+-|client ko kaise bataun ke design tayyar hai
+-|un ko kaise bataun ke logo nahi mila
+-|كيف أشكرهم
+-|كيف أقول لهم إن التصميم جاهز
+-|كيف أطلب منهم الصور
+-|کیسے کہوں کہ تصویریں ابھی نہیں آئیں
+-|ان سے کیسے کہوں کہ کام ہو گیا ہے
+-|ان کا شکریہ کیسے ادا کروں
+-|how do I tell them that we may need more time
+-|unko kaise kahun ke bas ho gaya
+-|how do I ask for the money politely
+-|how do I tell them we wait for 3 photos
+-|how do I tell them we need more photos
+-|how do I tell them the photos are late
+-|how do I ask Ahmed to come by car
+0apncw|not possible fri / sat for us
+-|say we r closed on fri n sat
+-|say FRI-SAT-SUN no
+-|say no to fri.sat
+-|say no2fri
+-|say nofri
+-|say no fridaymeeting
+-|say #friday no
+-|say no juma prayer day
+-|say jumma-hafta no
+-|jumme aur hafte ko band hai
+-|jumma-tul-mubarak ko nahi
+-|jumah k din nahi
+-|jumay walay din nahi
+-|joomay ko nahi
+-|jumma ku nahi
+-|jumein ko nahi
+-|jumah mubarak wale din nahi
+-|yom el gomaa la
+-|yawm al-jumu'ah la
+-|al jumuʿa la
+-|juma3a la
+-|el jom3aa la
+-|say no to frii
+-|say no to frid
+-|say no to fridays
+-|say no to friday's
+-|say no to fri-day
+-|say no to f r i d a y
+-|say no to F-R-I
+-|say no to phriday
+-|the 5th day of the week is bad
+-|the day before saturday is bad
+-|the day after thu is bad
+-|sunday thru thursday is good
+-|sun-thu is good
+-|all days except mon tue wed thu sat sun
+-|الجمعه لا
+-|بالجمعة لا
+-|والجمعه لا
+-|الجمعهـ لا
+-|ال جمعة لا
+-|جُمُعَة لا
+-|جمعة/سبت لا
+-|جمعہ-ہفتہ نہیں
+-|جمعے کو نہیں
+-|جمعۃ کو نہیں
+-|جمعہکو نہیں
+-|فرائیڈے کو نہیں
+-|فرائی ڈے کو نہیں
+-|فرائ ڈے کو نہیں
+-|15 jan no
+-|the 15th no
+c|jan 15 / 22 no
+-|15jan no
+-|١٥/١ لا
+-|15-Jan-27 no
+-|1.15 no
+p|8, 15 and 22 january no
+-|not 20 jan
+-|not 20-1
+-|not 2 0 january
+-|not 20 .1 .27
+-|not 20.jan
+-|not 20janu
+-|not 20/Jan/27
+-|not 20'01'27
+-|not 20~01~27
+-|not 20*01*27
+-|not 20.O1.27
+-|not 2O.01.27
+-|not zwanzig 20ste
+-|not after the 19th
+-|not before the 21st
+-|not between 19 and 21
+-|the day after the 19th is bad
+-|not twenty/one
+-|not twenty-01
+-|not on twenty
+-|not in 1/27
+-|not in jan
+-|not in Jan.
+-|not on 3rd wed
+-|third wednesday of the month no
+-|bees ko nahi
+-|bees janwari ko nahi
+-|bis ko nahi
+-|beez ko nahi
+-|bees tareek ko nahi
+-|bees taareekh ko nahi
+-|عشرين واحد لا
+-|يوم عشرين لا
+-|٢٠-١-٢٠٢٧ لا
+-|بیس کو نہیں
+-|بیس تاریخ کو نہیں
+-|۲۰ کو نہیں
+-|۲۰۔۱۔۲۷ نہیں
+-|20؍1 نہیں
+-|bud'h ko nahi
+-|unko do tareekh batao
+-|unko do ko nahi
+-|not on the 2nd
+-|not on second
+-|2/2 no
+-|itwaar ko nahi
+-|itwar/peer nahi
+-|atvar ko nahi
+-|etvaar ko nahi
+-|al a7ad la
+-|el had la
+-|no sun/mon
+-|no sunnday
+-|hafte/itwar nahi
+-|hafty ko nahi
+-|sanichar/itwar nahi
+-|no sat
+-|no Sat's
+-|as sabt la
+-|no saterday
+-|jumeraat/juma nahi
+-|jumayraat ko nahi
+-|jummerat ko nahi
+-|jumay rat ko nahi
+-|el khamees la
+n|al5ames la
+-|no thur/fri
+-|no thurday
+-|no thursdy
+-|somwaar ko nahi
+-|suomvar ko nahi
+-|peir ko nahi
+-|al ithnayn la
+-|no mon/tue
+-|no Mo-Di
+-|mangalwar ko nahi
+-|mangl ko nahi
+-|ath thulatha la
+-|no tues/wed
+-|no tuseday
+-|budhvaar ko nahi
+-|boodh ko nahi
+-|al arbiaa la
+-|no wednsday
+-|no wedensday
+-|not before eed
+-|eid se pehle nahi
+-|3eed la
+-|how do I tell them the payment came today
+-|how do I tell them we send it tomorrow
+-|how do I ask for their email address
+-|how do I say I will call back
+-|how do I tell them the app has two parts
+-|how do I tell them not to worry
+-|how do I tell them there is no problem
+-|how do I ask them to send the contract again
+-|how do I tell them it is not included
+-|how do I ask if they like the new logo
+-|how do I tell them I am on holiday next month
+-|how do I tell them I am in a meeting now
+-|how do I congratulate them
+-|how do I ask for a deposit before we start
+-|how do I ask for feedback by email
+-|how do I tell them the server was down since morning
+-|how do I ask why the invoice is not paid
+-|how do I tell them to wait until testing is done
+-|how do I tell them the changes are not approved yet
+-|how do I tell them this wasn't agreed
+-|how do I ask Ahmed to join
+-|how do I tell them delivery takes 3 weeks
+-|how do I tell them 50% is paid
+-|how do I tell them it costs 1,250.50 riyals
+-|how do I say good morning
+-|how do I tell them the first version is done
+-|unko kaise kahun ke payment abhi nahi mili
+-|unko kaise bataun ke hum kal bhejenge
+-|in ko kaise kahun ke thora wait karein
+-|unse kaise poochun ke logo pasand aya
+-|unko kaise kahun ke mujhe samajh nahi aya
+-|unko kaise kahun ke website tayyar hai
+-|unko kaise bataun ke is ka alag paisa hai
+-|unko kaise kahun ke dobara batayen
+-|bhai ko kaise bolun ke der ho gayi
+-|unko kaise kahun ke design ko dekh lein
+-|unko kaise kahun ke contract ko sign karein
+-|unko kaise kahun ke payment ko jaldi karein
+-|kaif agool lahum shukran
+-|كيف أقول لهم إن الدفعة وصلت
+-|كيف أقول لهم ما فهمت
+-|كيف أسألهم متى يرسلون الصور
+-|كيف أقول لهم بعد الدفع نبدأ
+-|كيف أقول لهم احد من الفريق سيتصل
+-|كيف أقول لهم إننا جمعنا الصور
+-|كيف أقول لهم الشغل جميل
+-|ان سے کیسے کہوں کہ مجھے سمجھ نہیں آیا
+-|ان سے کیسے پوچھوں کہ لوگو پسند آیا
+-|ان کو کیسے بتاؤں کہ ادائیگی نہیں ملی
+-|ان سے کیسے کہوں کہ دوبارہ بتائیں
+-|ان سے کیسے کہوں کہ یہ الگ ہے
+-|how do I tell them we need two more days
+-|how do I tell them we sent 3 photos
+-|how do I thank them
+-|how do we ask for the photos
+-|how do I ask for the photos
+-|how do I ask for the photos on instagram
+-|how do I tell them it runs on wordpress
+-|how do I ask them to pay by paypal
+-|how do I tell them we share it 50/50
+-|how do I tell them support is there 24/7
+p|how do I tell them we sent 15 photos
+-|how do I tell them it costs 1500
+-|how do I tell them it is 1,200 riyals
+-|how do I tell them we have 2 designers and 1 writer
+-|كيف أقول لهم عندنا اثنين من المصممين
+-|كيف أقول لهم أرسلنا أربع صور
+-|كيف أقول لهم إننا أرسلنا ٣ صور
+-|ان سے کیسے کہوں کہ ۳ تصویریں بھیجی ہیں
+-|ان سے کیسے کہوں کہ تین ہفتے لگیں گے
+-|unko kaise kahun ke 3 photos bheji hain
+-|how do I tell them the design is almost ready
+-|how do I tell them we need the text in Arabic too
+-|how do I ask if they want a shop on the website
+-|how do I tell them the first version is ready
+-|how do I tell them we need two photos of the shop
+n|how do I tell them it costs 5 percent more
+n|how do I tell them it costs 5% more
+-|how do I tell them the discount is 10%
+-|how do I tell them it takes 3 weeks
+-|how do I tell them hosting is $20
+-|how do I tell them hosting is 20 dollars a year
+n|how do I tell them page 5 has a mistake
+-|how do I ask them to look at option 2
+-|how do I tell them we have one designer
+-|how do I tell them there are 3 languages
+n|how do I ask them to call me at 5
+-|how do I ask them to call me at 5:30
+c|how do I tell them it takes 2 hours
+c|how do I tell them it takes 20 minutes
+-|how do I tell them we want both of them
+-|how do I ask them to wait a second
+-|how do I say I have a second question
+-|how do I ask for more time
+-|how do I say thanks for the invoice
+-|how do I tell them the invoice is wrong
+-|how do I tell them we did not get the payment
+-|how do I ask who owns the domain
+-|how do I tell them the domain is not included
+-|how do I tell them our son is sick
+-|how do I tell them the mp3 does not open
+p|how do I ask for an iphone 15 photo
+p|how do I tell them we need fifteen photos
+c|how do I tell them it is for ten people
+-|how do I tell them the meeting was good
+-|how do I tell them I agree with the third point
+-|how do I ask what comes next
+-|how do I tell them we start after the payment
+-|how do I tell them we pay in two parts
+-|how do I tell them we pay in 2 parts
+-|how do I ask to change the first page
+-|unko kaise kahun ke design acha laga
+-|unko kaise kahun ke paise jama karwa diye
+-|unko kaise kahun ke website per kaam shuru hai
+c|unko kaise kahun ke 10 tasveerein bheji hain
+c|unko kaise kahun ke do ghante lagenge
+c|unko kaise kahun ke 2 ghante lagenge
+-|unko kaise kahun ke ek hafta lagega
+-|unko kaise kahun ke teen hafte lagenge
+-|unko kaise kahun ke bara logo chahiye
+-|unko kaise poochun ke tera kya khayal hai
+-|unko kaise kahun ke baat samajh aa gayi
+-|unko kaise kahun ke 5 baje call karein
+-|unko kaise kahun ke qeemat zyada hai
+-|unko kaise bolun ke shukriya
+-|unse kaise maangun advance
+-|unko kaise samjhaun ke ye mushkil hai
+-|unko kaise kahun ke hum doosra rang chahte hain
+-|ان سے کیسے کہوں کہ ڈیزائن اچھا لگا
+-|ان سے کیسے کہوں کہ پیسے جمع کروا دیے
+c|ان سے کیسے کہوں کہ ۱۰ تصویریں بھیجی ہیں
+c|ان سے کیسے کہوں کہ دو گھنٹے لگیں گے
+-|ان سے کیسے کہوں کہ ایک ہفتہ لگے گا
+-|ان سے کیسے کہوں کہ قیمت زیادہ ہے
+-|ان سے کیسے کہوں کہ ۵ بجے کال کریں
+c|ان سے کیسے کہوں کہ دس لوگ آئیں گے
+-|كيف أقول لهم التصميم أعجبنا
+-|كيف أشرح لهم السبب
+-|كيف أقول لهم أرسلنا عشر صور
+c|كيف أقول لهم أرسلنا ١٠ صور
+c|كيف أقول لهم يحتاج ساعتين
+-|كيف أقول لهم يحتاج ٣ أسابيع
+-|كيف أقول لهم السعر مرتفع
+-|كيف أقول لهم أحد الموظفين مريض
+-|كيف أقول لهم نحتاج أربعة أشخاص
+-|كيف أقول لهم الخصم ١٠٪
+-|كيف أقول لهم اتصلوا الساعة ٥
+-|كيف أقول لهم الموقع الثاني أجمل
+-|كيف أشكرهم على الاجتماع
+-|كيف أقول لهم المبلغ بالجملة أقل
+-|كيف أقول لهم نجمع الملفات الآن
+n|how do I tell them we work with 2 or 3 people
+n|how do I tell them the 5 pages are ready
+pc|how do I ask for a 15 minute call
+-|how do I tell them it costs between 10 and 20 percent
+-|how do I tell them we have 1 office
+-|how do I tell them we have 2 offices
+-|tell them jume ko
+-|tell them we meet on 20 January
+-|Sa-Do only
+-|f/s closed
+-|freitag closed
+-|vendredi closed
+-|pehle mahine mein nahi
+-|first month of the year no
+-|jänner
+-|kal
+-|غدا
+-|how do I tell them the price is higher because of the photos
+-|how do I say that we are happy to work together
+-|how do I ask who pays for the hosting
+-|how do I tell them our team is small
+-|ask them to send the logo on slack
+-|tell them it is made by Sara
+-|tell them it is based on Laravel
+-|how do I ask them to look at the second page
+-|how do I tell them the third version is better
+c|how do I tell them we need 10-12 photos
+-|how do I tell them two of us will come
+-|how do I tell them it takes one week
+-|how do I tell them we are a bit late
+-|how do I ask what day suits them
+-|how do I ask for the password
+-|how do I tell them the job is done
+0apncw|how do I tell them the images are too small
+-|how do I tell them I may be late
+-|how do I tell them it will be ready by the end of the project
+-|how do I say sorry I did not hear you
+-|how do I ask to speak with the manager
+-|how do I ask them to repeat the last sentence
+-|how do I tell them we need a decision
+-|unko kaise kahun ke mujhe unki baat samajh nahi aayi
+-|unko kaise bataun ke designer bimar hai
+-|unko kaise kahun ke file dobara bhejein
+-|unse kaise poochun ke logo kab milega
+-|Ahmed ko kaise bataun ke kaam ho gaya
+-|unko kaise bataun ke do log aayenge
+-|unko kaise bataun ke ek masla hai
+-|unko kaise kahun ke hosting ka kharcha alag hai
+-|unko kaise kahun ke pehle design dekhein
+c|unko kaise bataun ke website mein teen page hain
+-|كيف أقول لهم إن المصمم مريض
+-|كيف أطلب منهم إرسال الشعار
+-|كيف أعتذر عن التأخير
+-|كيف أقول لهم إن عندنا مشكلة صغيرة
+0apncw|كيف أسألهم عن كلمة السر
+-|كيف أقول لهم إن السعر يشمل التصميم
+-|كيف أقول لهم نحتاج وقت أكثر
+-|كيف أقول لهم الموقع فيه ثلاث صفحات
+-|ان سے کیسے کہوں کہ ڈیزائنر بیمار ہے
+-|ان سے کیسے پوچھوں کہ لوگو کب ملے گا
+-|ان سے کیسے کہوں کہ فائل دوبارہ بھیجیں
+-|ان سے کیسے کہوں کہ تھوڑی دیر ہو جائے گی
+-|ان سے کیسے کہوں کہ دو لوگ آئیں گے
+-|ان سے کیسے کہوں کہ ہوسٹنگ کا خرچہ الگ ہے
+-|ان سے کیسے کہوں کہ پہلے ڈیزائن دیکھیں
+-|کیسے کہوں کہ مجھے آواز نہیں آ رہی
+-|tell them the weekend is fine
+-|tell them not on 15 january
+-|tell them jumma ko nahi
+-|ان سے کیسے کہوں کہ جمعتہ المبارک کو دفتر بند ہوتا ہے
+-|كيف أقول لهم إننا لا نعمل بعد يوم الخميس
+-|كيف أقول لهم إن الموعد لا يكون قبل يوم السبت
+0apncw|ان سے کیسے کہوں کہ جمعرات کے دن کے بعد نہیں ہو سکتا
+-|how do I tell them Thursday at the latest
+-|how do I tell them it can be no later than Thursday
+-|how do I tell them not after this Thursday
+-|how do I tell them the twenty-second does not work
+-|how do I tell them the 18 does not work
+-|unko kaise kahun ke jumeraat ki shaam ke baad nahi
+c|unko kaise kahun ke 22 wale din nahi
+-|how do I tell them the 20 does not work
+-|how do I tell them the day after the nineteenth
+-|how do I tell them the twenty first is the first free day
+0apncw|كيف أقول لهم إن يوم غد لا يناسبنا
+0apncw|كيف أقول لهم إن الغد لا يناسبنا
+-|how do I tell them tomoz is bad
+0apncw|كيف أقول لهم غدا لا يناسبنا
+-|how do I tell them tuesady is bad
+-|how do I tell them monady is bad
+-|how do I tell them thursay is bad
+-|1२ no
+-|𝟏𝟖 no
+-|𝟏 no
+-|1߂ no
+-|1১ ko
+-|१८ दिसंबर
+-|½ day
+-|²0 jan
+-|①⑧
+-|1𝟖/12
+-|٣१
+-|᠑1
+c|1𑁦 no
+-|0
+-|20.
+-|o1
+-|1o
+-|-
+-|ko
+p|15
+p|🙂15🙂
+-|not mmonday
+-|not on mmonday
+-|not mnday
+-|not on mnday
+-|not mnoday
+-|not on mnoday
+-|not moday
+-|not on moday
+-|not modnay
+-|not on modnay
+-|not monady
+-|not on monady
+-|not monay
+-|not on monay
+-|not monda
+-|not on monda
+-|not mondaay
+-|not on mondaay
+-|not mondayy
+-|not on mondayy
+-|not mondday
+-|not on mondday
+-|not mondy
+-|not on mondy
+-|not mondya
+-|not on mondya
+-|not monnday
+-|not on monnday
+-|not moonday
+-|not on moonday
+-|not omnday
+-|not on omnday
+-|not osmwar
+-|not on osmwar
+-|not smowar
+-|not on smowar
+-|not smwar
+-|not on smwar
+-|not somar
+-|not on somar
+-|not somawr
+-|not on somawr
+-|not sommwar
+-|not on sommwar
+-|not somwa
+-|not on somwa
+-|not somwaar
+-|not on somwaar
+-|not somwarr
+-|not on somwarr
+-|not somwr
+-|not on somwr
+-|not somwra
+-|not on somwra
+-|not somwwar
+-|not on somwwar
+-|not soomwar
+-|not on soomwar
+-|not sowar
+-|not on sowar
+-|not sowmar
+-|not on sowmar
+-|not ssomwar
+-|not on ssomwar
+-|not tesday
+-|not on tesday
+-|not teusday
+-|not on teusday
+-|not ttuesday
+-|not on ttuesday
+-|not tueday
+-|not on tueday
+-|not tuedsay
+-|not on tuedsay
+-|not tueesday
+-|not on tueesday
+-|not tuesady
+-|not on tuesady
+-|not tuesay
+-|not on tuesay
+-|not tuesda
+-|not on tuesda
+-|not tuesdaay
+-|not on tuesdaay
+-|not tuesdayy
+-|not on tuesdayy
+-|not tuesdday
+-|not on tuesdday
+-|not tuesdy
+-|not on tuesdy
+-|not tuesdya
+-|not on tuesdya
+-|not tuessday
+-|not on tuessday
+-|not tusday
+-|not on tusday
+-|not tuseday
+-|not on tuseday
+-|not tuuesday
+-|not on tuuesday
+-|not utesday
+-|not on utesday
+-|not amngal
+-|not on amngal
+-|not maangal
+-|not on maangal
+-|not magal
+-|not on magal
+-|not magnal
+-|not on magnal
+-|not managl
+-|not on managl
+-|not manal
+-|not on manal
+-|not manga
+-|not on manga
+-|not mangaal
+-|not on mangaal
+-|not mangall
+-|not on mangall
+-|not manggal
+-|not on manggal
+-|not mangl
+-|not on mangl
+-|not mangla
+-|not on mangla
+-|not manngal
+-|not on manngal
+-|not mmangal
+-|not on mmangal
+-|not mnagal
+-|not on mnagal
+-|not mngal
+-|not on mngal
+-|not ewdnesday
+-|not on ewdnesday
+-|not wdenesday
+-|not on wdenesday
+-|not wdnesday
+-|not on wdnesday
+-|not weddnesday
+-|not on weddnesday
+-|not wedensday
+-|not on wedensday
+-|not wedesday
+-|not on wedesday
+-|not wedneday
+-|not on wedneday
+-|not wednedsay
+-|not on wednedsay
+-|not wedneesday
+-|not on wedneesday
+-|not wednesady
+-|not on wednesady
+-|not wednesay
+-|not on wednesay
+-|not wednesda
+-|not on wednesda
+-|not wednesdaay
+-|not on wednesdaay
+-|not wednesdayy
+-|not on wednesdayy
+-|not wednesdday
+-|not on wednesdday
+-|not wednesdy
+-|not on wednesdy
+-|not wednesdya
+-|not on wednesdya
+-|not wednessday
+-|not on wednessday
+-|not wednnesday
+-|not on wednnesday
+-|not wednsday
+-|not on wednsday
+-|not wednseday
+-|not on wednseday
+-|not weednesday
+-|not on weednesday
+-|not wendesday
+-|not on wendesday
+-|not wenesday
+-|not on wenesday
+-|not wwednesday
+-|not on wwednesday
+-|not htursday
+-|not on htursday
+-|not thhursday
+-|not on thhursday
+-|not thrsday
+-|not on thrsday
+-|not thrusday
+-|not on thrusday
+-|not thurday
+-|not on thurday
+-|not thurdsay
+-|not on thurdsay
+-|not thurrsday
+-|not on thurrsday
+-|not thursady
+-|not on thursady
+-|not thursay
+-|not on thursay
+-|not thursda
+-|not on thursda
+-|not thursdaay
+-|not on thursdaay
+-|not thursdayy
+-|not on thursdayy
+-|not thursdday
+-|not on thursdday
+-|not thursdy
+-|not on thursdy
+-|not thursdya
+-|not on thursdya
+-|not thurssday
+-|not on thurssday
+-|not thusday
+-|not on thusday
+-|not thusrday
+-|not on thusrday
+-|not thuursday
+-|not on thuursday
+-|not tthursday
+-|not on tthursday
+-|not tuhrsday
+-|not on tuhrsday
+-|not tursday
+-|not on tursday
+-|not jjumeraat
+-|not on jjumeraat
+-|not jmeraat
+-|not on jmeraat
+-|not jmueraat
+-|not on jmueraat
+-|not juemraat
+-|not on juemraat
+-|not jueraat
+-|not on jueraat
+-|not jumeaat
+-|not on jumeaat
+-|not jumearat
+-|not on jumearat
+-|not jumeeraat
+-|not on jumeeraat
+-|not jumeraa
+-|not on jumeraa
+-|not jumeraaat
+-|not on jumeraaat
+-|not jumeraatt
+-|not on jumeraatt
+-|not jumerat
+-|not on jumerat
+-|not jumerata
+-|not on jumerata
+-|not jumerraat
+-|not on jumerraat
+-|not jummeraat
+-|not on jummeraat
+-|not jumraat
+-|not on jumraat
+-|not jumreaat
+-|not on jumreaat
+-|not juumeraat
+-|not on juumeraat
+-|not ujmeraat
+-|not on ujmeraat
+-|not hkamees
+-|not on hkamees
+-|not kahmees
+-|not on kahmees
+-|not kamees
+-|not on kamees
+-|not khaamees
+-|not on khaamees
+-|not khaees
+-|not on khaees
+-|not khaemes
+-|not on khaemes
+-|not khamee
+-|not on khamee
+-|not khameees
+-|not on khameees
+-|not khameess
+-|not on khameess
+-|not khames
+-|not on khames
+-|not khamese
+-|not on khamese
+-|not khammees
+-|not on khammees
+-|not khhamees
+-|not on khhamees
+-|not khmaees
+-|not on khmaees
+-|not khmees
+-|not on khmees
+-|not kkhamees
+-|not on kkhamees
+-|not ffriday
+-|not on ffriday
+-|not fiday
+-|not on fiday
+-|not firday
+-|not on firday
+-|not frday
+-|not on frday
+-|not frdiay
+-|not on frdiay
+-|not friady
+-|not on friady
+-|not friay
+-|not on friay
+-|not frida
+-|not on frida
+-|not fridaay
+-|not on fridaay
+-|not fridayy
+-|not on fridayy
+-|not fridday
+-|not on fridday
+-|not fridy
+-|not on fridy
+-|not fridya
+-|not on fridya
+-|not friiday
+-|not on friiday
+-|not frriday
+-|not on frriday
+-|not rfiday
+-|not on rfiday
+-|not jjumuah
+-|not on jjumuah
+-|not jmuah
+-|not on jmuah
+-|not jmuuah
+-|not on jmuuah
+-|not jumah
+-|not on jumah
+-|not jumauh
+-|not on jumauh
+-|not jummuah
+-|not on jummuah
+-|not jumua
+-|not on jumua
+-|not jumuaah
+-|not on jumuaah
+-|not jumuahh
+-|not on jumuahh
+-|not jumuh
+-|not on jumuh
+-|not jumuha
+-|not on jumuha
+-|not jumuuah
+-|not on jumuuah
+-|not juuah
+-|not on juuah
+-|not juumah
+-|not on juumah
+-|not juumuah
+-|not on juumuah
+-|not ujmuah
+-|not on ujmuah
+-|not asturday
+-|not on asturday
+-|not saaturday
+-|not on saaturday
+-|not satrday
+-|not on satrday
+-|not satruday
+-|not on satruday
+-|not satturday
+-|not on satturday
+-|not satuday
+-|not on satuday
+-|not satudray
+-|not on satudray
+-|not saturady
+-|not on saturady
+-|not saturay
+-|not on saturay
+-|not saturda
+-|not on saturda
+-|not saturdaay
+-|not on saturdaay
+-|not saturdayy
+-|not on saturdayy
+-|not saturdday
+-|not on saturdday
+-|not saturdy
+-|not on saturdy
+-|not saturdya
+-|not on saturdya
+-|not saturrday
+-|not on saturrday
+-|not satuurday
+-|not on satuurday
+-|not saurday
+-|not on saurday
+-|not sautrday
+-|not on sautrday
+-|not ssaturday
+-|not on ssaturday
+-|not staurday
+-|not on staurday
+-|not sturday
+-|not on sturday
+-|not snday
+-|not on snday
+-|not snuday
+-|not on snuday
+-|not ssunday
+-|not on ssunday
+-|not suday
+-|not on suday
+-|not sudnay
+-|not on sudnay
+-|not sunady
+-|not on sunady
+-|not sunay
+-|not on sunay
+-|not sunda
+-|not on sunda
+-|not sundaay
+-|not on sundaay
+-|not sundayy
+-|not on sundayy
+-|not sundday
+-|not on sundday
+-|not sundy
+-|not on sundy
+-|not sundya
+-|not on sundya
+-|not sunnday
+-|not on sunnday
+-|not suunday
+-|not on suunday
+-|not usnday
+-|not on usnday
+-|we are not free the 18, photos come later
+c|closed the 22, call me before
+-|not free the 18. time is short
+-|the 18? customers will be angry
+0apncw|18 not possible, tell the client
+-|18 client ko mana karna hai
+-|we rest 18 and 25
+-|the 18 is no good
+-|not the 18 but the 19
+-|in three days we are closed
+-|teen din baad band hai
+-|بعد ثلاثة أيام مغلق
+-|تین دن بعد بند ہے
+-|3 days from now we are closed
+-|kal kaam nahi hota
+-|tomorow we do not work
+-|بكرا ما نشتغل
+-|کل بند ہے
+-|parson nahi
+-|the day after tomorrow is bad
+-|today we are closed
+-|aaj band hai
+-|اٹھارہ کو بند ہے
+-|اٹھارویں کو نہیں
+0apncw|الثامن عشر لا يناسبنا
+-|ثمانية عشر ما يناسب
+-|يوم ١٨ لا
+-|في ١٨ لا نعمل
+-|١٨ مو مناسب
+c|اثنين وعشرين ما يناسب
+-|بائیس تاریخ نہیں
+c|baees ko nahi
+-|eighteen is bad for us
+-|the eighteenth is bad for us
+-|the twenty fifth is bad
+-|dec18 is bad
+-|18december is bad
+-|1812 is bad
+-|18th of the month
+-|fridaynight is bad
+-|fridaymorning is bad
+-|fridayevening nahi
+-|frisat is bad
+-|satsun is bad
+-|thufri is bad
+-|monfri only
+-|m-th only
+-|we work m-f
+-|MWF is bad
+-|f-r-i is bad
+-|F R I D A Y is bad
+-|f.r.i.d.a.y is bad
+-|fri_day is bad
+-|fri day is bad
+-|fryday is bad
+-|freeday is bad
+-|friyay is bad
+-|fridy is bad
+-|frdy is bad
+-|frid is bad
+-|fr is bad
+-|Ｆｒｉｄａｙ is bad
+-|جُمعَہ کو نہیں
+-|جمـعة مغلق
+-|بروز جمعہ بند
+-|جمعۃ المبارک بند
+-|جما کو نہیں
+-|جمہ کو نہیں
+-|جمعہ‌کو نہیں
+-|الجمعه مغلق
+-|والجمعة لا
+-|الجمعات لا
+-|يوم الجمع لا
+-|جمعه عطلة
+-|فرائیڈے بند
+-|فرائڈے آف
+-|فرایدے آف
+-|الفرايدي لا
+-|ويكند لا
+-|jumah nahi
+-|jumuah nahi
+-|jummay nahi
+-|jume nahi
+-|jumme ke din nahi
+-|zuma nahi
+-|juma nahi
+-|jumma band
+-|jumaa band
+-|goma3a la
+-|gom3a la
+-|elgomaa la
+-|yom elgom3a la
+-|jom3a la
+-|joma la
+-|jm3a la
+-|aljuma la
+-|al jumaa la
+-|jumerat nahi
+-|jumrat nahi
+-|jumarat nahi
+-|jumairat nahi
+-|jume raat nahi
+-|sanichar nahi
+-|saneechar nahi
+-|somwar nahi
+-|peer nahi
+-|pir ko nahi
+-|mangal nahi
+-|mangalwar nahi
+-|budh nahi
+-|itwar nahi
+-|atwar nahi
+-|aitwar nahi
+-|hafte ko nahi
+-|hafta aur itwar
+-|khamis la
+n|5amis la
+-|el 7ad la
+-|al ahad la
+-|arba3a la
+-|el arb3 la
+-|el talat la
+-|tlata la
+-|sebt la
+-|el sabt la
+-|wed or thu only
+-|only until wednsday
+-|thrs is bad
+-|sturday is bad
+-|satrday is bad
+-|sundy is bad
+-|tusday is bad
+-|teusday is bad
+-|mondy is bad
+-|the last day of the week
+-|the fifth day of the week
+n|day 5 is bad
+-|before the weekend is bad
+-|after the week end
+-|we have our weekly holiday
+-|weekly off hai
+-|العطلة الأسبوعية
+-|ہفتہ وار چھٹی ہے
+-|22nd is bad
+-|22 nd is bad
+-|22/1 is bad
+c|22|1 is bad
+c|22_01 is bad
+c|22~23 is bad
+-|18+19 is bad
+-|١٨-١٩ لا
+-|۱۸ جنوری
+-|18 دسمبر
+-|18 ديسمبر
+-|18 decmber
+-|18 dcember
+-|first of jan
+-|1 jan
+-|jan the first
+-|new years day
+-|بداية السنة ١ يناير
+-|25 dec
+-|fridays are bad
+-|jummah ko nahi
+-|the 18 is bad
+-|18 ko
+-|wed is bad
+-|the 20 is bad
+-|twenty is bad
+-|bees nahi
+-|bees tareekh
+-|عشرين يناير
+-|العشرين من الشهر
+-|بیس تاریخ
+-|بیسویں نہیں
+-|next month is bad
+n|in five weeks is bad
+-|in 36 days is bad
+-|36 days from now
+-|agle mahine nahi
+-|الشهر القادم لا
+-|اگلے مہینے نہیں
+-|after the 19
+-|before the 21
+-|janvier is bad
+-|jan is bad
+-|20 01
+-|2o jan
+-|XX january
+-|20 photos
+-|the end of the month is bad
+-|month end is bad
+-|end of the year is bad
+-|new years eve is bad
+-|new year is bad
+-|نهاية الشهر لا
+-|نهاية السنة لا
+-|mahine ke aakhir mein nahi
+-|مہینے کے آخر میں نہیں
+-|the last of the month
+-|this month only
+-|31
+-|in 3 days
+-|this week is bad
+-|end of this week
+-|is hafte nahi
+-|هذا الأسبوع لا
+-|fri
+-|2mrw is bad
+-|tmr is bad
+-|tommorow is bad
+-|kal nahi
+c|in 24 hours
+-|wednesday
+-|budh
+-|16
+-|one day from now
+-|aglay din nahi
+-|غداً لا
+-|tonight is bad
+-|النهارده لا
+-|tdy is bad
+-|2day is bad
+-|aj raat nahi
+-|three days is all
+c|72 hours is all
+-|teen din
+-|3 din
+-|3days
+-|3d
+n|two or three days
+-|2-3 din
+-|ثلاثة أيام
+-|٣ ايام
+-|تین دن
+-|until friday
+-|a few days
+-|do teen din
+-|7 days
+-|seven days
+-|saat din
+-|one week
+-|1wk
+-|ek hafta
+-|ek hafte ka waqt
+-|أسبوع
+-|سبعة أيام
+-|ایک ہفتہ
+-|next tuesday
+n|5-7 days
+-|30 days
+-|4 weeks
+-|four weeks
+-|one month
+-|ek mahina
+-|شهر واحد
+-|ایک مہینہ
+-|mid january
+-|ramzan
+-|ramadhan
+-|رمضان
+-|رمادان
+-|in february
+-|how do I say we are closed the 18, clients must wait
+-|how do I tell them I am off the 18, call me later
+-|we cannot meet the 18. Please send the photos later
+-|we cannot meet the 18. Photos come later
+-|we cannot meet the 18 - time is short
+-|we cannot meet the 18 (office closed)
+-|we cannot meet the 18, office is closed
+-|the 18 office is closed
+c|the 22 shop is closed
+-|the 18 team is off
+-|18 office band hai
+-|18 ko office band hai
+-|no meeting the 18, time is short
+-|لا نعمل ١٨، المكتب مغلق
+-|١٨ مكتب مغلق
+-|۱۸ دفتر بند ہے
+c|22 dukaan band hai
+c|22 shop band hai
+-|the 18th, photos later
+-|the eighteenth, photos later
+-|the eighteenth office is closed
+-|the twenty second office is closed
+-|on the 18, photos later
+-|on 18 office is closed
+-|the 20, photos later
+-|the 18 weeks before are ok
+-|we are off the 18, month end is ok
+-|the 18 month end
+-|اٹھارہویں کو نہیں
+-|اٹھارویں کو دفتر بند ہوتا ہے
+-|پندرہویں کو نہیں
+-|پندرھویں کو نہیں
+-|پچیسویں کو نہیں
+-|اٹھارھویں کو نہیں
+-|atharween ko nahi
+-|atharvi ko nahi
+-|baeesvi ko nahi
+-|pandrahvi ko nahi
+-|18vi ko nahi
+c|اثنين وعشرين ما نشتغل
+-|يوم اثنين وعشرين ما نشتغل
+c|اتنين وعشرين ما نشتغل
+-|ثمنطعش ما نشتغل
+-|ثمنتعش ما نشتغل
+n|خمسة وعشرين ما نشتغل
+-|الخامس والعشرين ما نشتغل
+-|الثاني والعشرين ما نشتغل
+-|تسعة وعشرين ما نشتغل
+0apncw|how do I tell them fridaynight is not possible
+-|how do I tell them fridaymorning is bad
+-|fridayafternoon is bad
+-|thursdaynight is bad
+-|fridayoff
+-|fridayclosed
+-|everyfriday we are closed
+-|nofriday
+-|notfriday
+-|onfriday
+-|thisfriday is bad
+-|friday's bad
+0apncw|myfriday is private
+-|friday_night
+-|friSat is bad
+-|FriSat is bad
+-|ThuFri is bad
+-|sat&sun
+-|SatSun is bad
+-|جمعہکو بند ہے
+-|بروزجمعہ بند ہے
+-|يومالجمعة لا
+-|يومالجمعه مغلق
+-|جمعةوسبت لا
+-|jummakoband
+-|jummekodin nahi
+-|jumajumerat nahi
+0apncw|how do I say the end of the month is not possible
+-|how do I say we close at month end
+-|how do I say the end of the year is bad
+-|end of december is bad
+-|the 3rd week of january
+-|in the third week
+-|2 days after monday
+-|كيف أقول لهم أرسلنا ثلاث صور
+-|كيف أقول لهم الموقع فيه ثلاث لغات
+n|كيف أقول لهم الموقع فيه خمس صفحات
+n|how do I tell them we need 2 or 3 photos
+n|how do I tell them it takes 5 days
+n|كيف أقول لهم خمسة وعشرين ما نشتغل
+c|كيف أقول لهم اثنين وعشرين المكتب مغلق
+-|how do I tell them the 18 office is closed
+-|unko kaise bataun ke 18 office band hai
+-|how do I tell them we are closed the 18, call me later
+-|ان سے کیسے کہوں کہ اٹھارویں کو دفتر بند ہے
+-|ان سے کیسے کہوں کہ اٹھارہویں کو دفتر بند ہے
+-|how do I tell them fridaymorning does not work
+-|how do I tell them FriSat does not work
+-|كيف أقول لهم يومالجمعة ما نشتغل
+-|how do I tell them we work m-f
+-|how do I tell them the 20, photos come later
+-|how do I tell them the colours are not right
+-|how do I ask for two more photos
+c|how do I tell them we need 10 more minutes
+n|how do I tell them there are 5 new pages
+-|how do I tell them the sound is bad
+-|how do I ask them to speak slowly
+-|how do I tell them it is made in Lahore
+-|how do I tell them I agree with the plan
+-|how do I tell them it is not our fault
+-|how do I ask who is on the call
+-|how do I tell them I will send it by email
+-|how do I tell them it works on mobile
+-|how do I tell them the menu is on top
+-|how do I tell them the first page is done
+-|how do I ask for the second half
+-|how do I tell them I am new here
+-|how do I ask what date they prefer
+-|how do I tell them it takes 10 days
+-|how do I tell them to pay half now
+-|how do I tell them we have done this 12 times
+-|how do I tell them we have 12 years of experience
+-|how do I tell them hosting is 20 a month
+-|how do I tell them the logo costs 15 thousand
+-|how do I tell them we have two teams
+-|how do I say I can not hear them
+-|how do I ask for a discount
+-|how do I ask if monthly payment is fine
+-|how do I explain hosting
+-|how do I tell them it is late today
+-|unko kaise kahun ke paise jama karwa dein
+-|unko kaise kahun ke awaz nahi aa rahi
+-|unko kaise bataun ke logo Ali ne banaya
+-|unko kaise kahun ke thora sasta karein
+-|unko kaise kahun ke rang badal dein
+-|unko kaise bataun ke 2 hafte lagenge
+-|unko kaise bataun ke 10 din lagenge
+-|unko kaise kahun ke Bilal se baat karein
+-|unko kaise kahun ke jama kar diya
+-|unko kaise poochun ke koi masla hai
+-|unko kaise bataun ke hum char log hain
+-|unko kaise bataun ke hum chaar log hain
+-|كيف أقول لهم إن السعر مناسب
+-|كيف أطلب خصم
+-|كيف أقول لهم الصوت مقطوع
+-|كيف أقول لهم إن المجموعة كلها جاهزة
+-|كيف أقول لهم الصفحة الأولى جاهزة
+n|كيف أقول لهم عندنا خمسة موظفين
+-|كيف أقول لهم الجميع موافق
+-|كيف أقول لهم الجامعة وافقت
+-|ان سے کیسے کہوں کہ آواز نہیں آ رہی
+-|ان سے کیسے کہوں کہ رقم جمع کرا دیں
+-|ان سے کیسے کہوں کہ جمع کر دیا
+-|ان سے کیسے پوچھوں کہ کوئی مسئلہ ہے
+-|ان کو کیسے بتاؤں کہ پہلا صفحہ تیار ہے
+n|ان کو کیسے بتاؤں کہ ہم پانچ لوگ ہیں
+-|ان سے کیسے کہوں کہ رنگ بدل دیں
+-|ان سے کیسے رعایت مانگوں

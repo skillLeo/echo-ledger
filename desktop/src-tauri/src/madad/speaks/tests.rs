@@ -123,6 +123,37 @@ async fn an_ear_that_is_not_opened_is_asked_for_again_after_the_next_lines() {
     assert_eq!(app.now.lock().unwrap().pair.speaks.as_deref(), Some("ar"));
 }
 
+/// Six changes a call are for those that were done. An ear that is refused was none of them.
+#[tokio::test]
+async fn refused_ears_do_not_use_up_the_changes_of_a_call() {
+    let app = App::records("c_1", Some("en"), false);
+    *app.refuses.lock().unwrap() = 7;
+    let watch = watch(&app);
+    says(&watch, Side::Them, "ar", 1..100).await;
+    assert_eq!(app.asked().await.len(), 8, "seven that were refused, and the one that was opened");
+    assert_eq!(app.now.lock().unwrap().pair.speaks.as_deref(), Some("ar"));
+}
+
+#[tokio::test]
+async fn a_refusal_of_the_call_before_counts_for_nothing_in_the_next_one() {
+    let app = App::records("c_1", Some("en"), false);
+    let watch = watch(&app);
+    says(&watch, Side::Them, "ar", 1..3).await;
+    watch.known().failed(&"c_0".into(), Side::Them);
+    says(&watch, Side::Them, "ar", 3..4).await;
+    assert_eq!(app.asked().await, ["en read, ar spoken, Heard { from_ms: 1000 }"], "the count went on");
+}
+
+/// The engine is as sure of itself in the wrong language as in the right one (measured on 26 December).
+#[tokio::test]
+async fn a_call_set_to_the_wrong_language_gets_the_right_one_though_the_engine_is_sure() {
+    let app = App::records("c_1", Some("ar"), true);
+    let watch = watch(&app);
+    says(&watch, Side::Them, "ur", 1..4).await;
+    says(&watch, Side::Them, "ur", 4..7).await;
+    assert_eq!(app.asked().await, ["en read, ar spoken, Heard { from_ms: 3000 }", "en read, ur spoken, Heard { from_ms: 4000 }"]);
+}
+
 #[tokio::test]
 async fn a_picked_language_stays_and_is_only_kept_to_less_strictly_when_it_is_heard_badly() {
     let app = App::records("c_1", Some("en"), true);

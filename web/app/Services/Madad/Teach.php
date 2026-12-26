@@ -187,7 +187,7 @@ final readonly class Teach
             'ms' => null,
             'state' => match (true) {
                 $file->status === 'extracting' => 'reading',
-                $file->status !== 'ready', str_starts_with($file->mime, 'image/') => 'unread',
+                $file->status !== 'ready' => 'unread',
                 default => self::SEEN[$read ?? ''] ?? null,
             },
         ];

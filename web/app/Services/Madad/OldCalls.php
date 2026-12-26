@@ -10,13 +10,11 @@ use App\Models\CaptureSession;
 use App\Models\Client;
 use App\Models\Transcript;
 use App\Models\User;
-use App\Services\ClientAi\ClientWorkspace;
 use App\Services\Madad\Facts\Line;
 use App\Services\Madad\Facts\Lines;
 use App\Services\Madad\Reading\CallReader;
-use App\Services\Madad\Reading\FactModel;
-use App\Services\Madad\Reading\Paying;
 use App\Services\Madad\Reading\ReadForFacts;
+use App\Services\Madad\Reading\ReadingCredits;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
@@ -32,7 +30,7 @@ use Illuminate\Support\Str;
  * @phpstan-type Price array{calls: int, minutes: int, usd: float}
  * @phpstan-type Said array{text: string, language: string|null, at_ms: int}
  * @phpstan-type Question array{recording_id: string, name: string, at: string, usd: float, voices: list<array{voice: string, lines: list<Said>}>}
- * @phpstan-type Shown array{price: Price, offer: Price|null, credits_left_usd: float, left_out: int, done: int, waiting: int, asked: bool, failed: list<array{why: string, calls: int}>, waits_for: string|null, questions: list<Question>, off: array{code: string, message: string}|null}
+ * @phpstan-type Shown array{price: Price, offer: Price|null, credits_left_usd: float, left_out: int, too_long: int, done: int, waiting: int, asked: bool, failed: list<array{why: string, calls: int}>, waits_for: string|null, questions: list<Question>, off: array{code: string, message: string}|null}
  */
 final readonly class OldCalls
 {
@@ -46,12 +44,12 @@ final readonly class OldCalls
 
     private const LETTERS = 140;
 
-    private function __construct(private Client $file, private User $person, private ProjectFacts $door, private ReadForFacts $reading, private ClientWorkspace $workspace) {}
+    private function __construct(private Client $file, private User $person, private ProjectFacts $door, private ReadForFacts $reading, private ReadingCredits $credits) {}
 
     /** Those of [$file], for its own person only: the caller has checked who asks. */
     public static function of(Client $file, User $person): self
     {
-        return new self($file, $person, ProjectFacts::of($file->id, (int) $file->workspace_id, (int) $file->user_id), app(ReadForFacts::class), app(ClientWorkspace::class));
+        return new self($file, $person, ProjectFacts::of($file->id, (int) $file->workspace_id, (int) $file->user_id), app(ReadForFacts::class), app(ReadingCredits::class));
     }
 
     /** @return Shown */
@@ -60,8 +58,12 @@ final readonly class OldCalls
         $done = $waiting = 0;
         $failed = [];
         $waitsFor = null;
-        foreach ($this->door->howFar() as ['state' => $state, 'reason' => $reason, 'calls' => $calls]) {
-            // Corrected words are looked at again by code: the call was read. Without a day it was never asked for.
+        $unread = $this->reading->unread($this->file);
+        $tooLong = array_values(array_diff(array_column($this->door->unreadCalls(), 'capture_session_id'), array_column($unread, 'capture_session_id')));
+        $unread = array_column($unread, 'ms');
+        foreach ($this->door->howFar($tooLong) as ['state' => $state, 'reason' => $reason, 'calls' => $calls]) {
+            // Corrected words are looked at again by code: the call was read. Without a day it was never asked for. One of
+            // `too_long` is only that, whatever stopped it.
             if (in_array($state, ['waiting', 'reading'], true) && $reason !== 'edited') {
                 $waiting += $calls;
                 $waitsFor = ['money' => 'credits', 'key' => 'ai'][$reason] ?? $waitsFor;
@@ -72,16 +74,16 @@ final readonly class OldCalls
                 $done += $calls;
             }
         }
-        $refusal = $this->refusal();
-        $unread = array_column($this->door->unreadCalls(), 'ms');
+        $refusal = $this->refusal($unread);
         $left = $this->left();
         $asked = $this->asksAlready();
 
         return [
             'price' => ReadForFacts::priceFor($unread),
-            'offer' => $refusal !== null || $asked ? null : self::offer($unread, $left),
+            'offer' => $refusal !== null || $asked ? null : self::offer($unread, $this->pays()),
             'credits_left_usd' => $left,
             'left_out' => $this->leftOut(),
+            'too_long' => count($tooLong),
             'done' => $done,
             'waiting' => $waiting,
             'asked' => $asked,
@@ -113,12 +115,12 @@ final readonly class OldCalls
 
     private function readNow(int $calls, float $usd): void
     {
-        $unread = array_column($this->door->unreadCalls(), 'ms');
+        $unread = array_column($this->reading->unread($this->file), 'ms');
         // Another device was first: its calls wait already, or the last of them is read now. A second yes adds nothing.
         if ($this->asksAlready() || ($unread === [] && $this->shown()['waiting'] > 0)) {
             return;
         }
-        $offer = self::offer($unread, $this->left());
+        $offer = self::offer($unread, $this->pays());
         if ($offer === null || $calls > $offer['calls'] || $this->reading->readOld($this->file, $this->person, $usd, $calls) === null) {
             throw $this->priceChanged($offer);
         }
@@ -171,6 +173,9 @@ final readonly class OldCalls
             if ($refusal !== null) {
                 throw $refusal;
             }
+            if (! $this->reading->canReadAgain($recording, $words)) {
+                throw new ApiError(409, 'too_long', 'This call is too long to be read once more. What was read stays.');
+            }
             if (self::again($recording) > $usd) {
                 throw $this->priceChanged(null);
             }
@@ -181,20 +186,25 @@ final readonly class OldCalls
         throw new ApiError(409, 'being_read', 'This call is being read right now. Answer again when it is done.');
     }
 
-    /** Why no call of this file can be read now, or null. The words are for the person. */
-    private function refusal(): ?ApiError
+    /**
+     * Why no call of this file can be read now, or null. The words are for the person.
+     *
+     * @param  list<int>|null  $unread  how long each unread call is, when that was looked up already
+     */
+    private function refusal(?array $unread = null): ?ApiError
     {
-        try {
-            $this->workspace->assertCanWriteNotes((int) $this->file->workspace_id);
-        } catch (ApiError $e) {
-            return $e;
-        }
-        // Admin > AI in calls has a switch of its own for the reading: while it is off nothing would wait, and the button would do nothing.
-        if (! app()->bound(FactModel::class) || ! app(Paying::class)->isOn()) {
-            return new ApiError(409, 'ai_unavailable', ClientWorkspace::NOT_SET_UP);
-        }
+        $why = $this->credits->whyNot($this->file, 'AI notes are off for this project. Turn them on to read its calls.');
+        $newest = array_slice($unread ?? array_column($this->reading->unread($this->file), 'ms'), 0, 1);
+        // The credits pay the newest call, and Madad's own month does not: nobody is told that credits are missing.
+        $isMonth = $why === null && $newest !== [] && self::offer($newest, $this->left()) !== null && self::offer($newest, $this->pays()) === null;
 
-        return $this->file->ai_notes ? null : new ApiError(409, 'ai_notes_off', 'AI notes are off for this project. Turn them on to read its calls.');
+        return $isMonth ? new ApiError(403, 'ai_budget_reached', Spending::USED_UP) : $why;
+    }
+
+    /** What the credits and Madad's own month (Spending) both hold, in USD. */
+    private function pays(): float
+    {
+        return min($this->left(), $this->credits->ofMonth($this->file));
     }
 
     /**
@@ -223,12 +233,9 @@ final readonly class OldCalls
             ->where('status', SessionStatus::Completed)->whereNotNull('origin')->count();
     }
 
-    /** What is left of the month's AI credits, never more than there is: rounded down to the cent. */
     private function left(): float
     {
-        ['spent_usd' => $spent, 'budget_usd' => $budget] = $this->workspace->budget((int) $this->file->workspace_id);
-
-        return max(0.0, floor(round(($budget - $spent) * 100, 4)) / 100);
+        return $this->credits->left($this->file);
     }
 
     /** @param  Price|null  $offer */
@@ -274,7 +281,8 @@ final readonly class OldCalls
         $recording = CaptureSession::acrossPeople()->whereKey($recordingId)
             ->where(['client_id' => $this->file->id, 'workspace_id' => $this->file->workspace_id, 'user_id' => $this->file->user_id])->first();
         $words = $recording?->finalTranscript()->first();
-        if ($recording === null || $words === null || ! self::hasTwo($words)) {
+        // An answer that would be paid and not reach the end is not asked for: what was read stays.
+        if ($recording === null || $words === null || ! self::hasTwo($words) || ($wasRead && ! $this->reading->canReadAgain($recording, $words))) {
             return null;
         }
         $lines = array_filter(Lines::ofCall($words->segments ?? []), static fn (Line $line): bool => $line->clear);

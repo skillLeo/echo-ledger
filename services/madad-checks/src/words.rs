@@ -50,6 +50,17 @@ pub(crate) enum List {
     AsksWhatWas,
     /// "you said", "wasn't it", اتفقنا, کہا تھا: a question about what was said, also with a "can" in it.
     AsksWhatWasSaid,
+    /// "You gave me", "you forgot", "diya tha": what was said only when it reaches the number, for they also have other objects:
+    /// "you gave me a good offer, can it be 4,000?".
+    AsksWhatWasGiven,
+    /// "you win", أقبل, "koi masla nahi": our user says yes to what they want. No other rule takes it for a yes.
+    OurYes,
+    /// "give you that", "for that price", نسويه, دیتا: small words beside our own yes.
+    BesideOurYes,
+    /// "keep", "leave it at", خلها, یہی: beside our own yes only with the number itself. "Okay, let's keep the price" is a no.
+    BesideOurNumber,
+    /// "says", "gave me", مكتوب, یاد: a sentence that tells what was said or written.
+    Tells,
     /// "can", "what if", ممكن, سکتی: a question for something that is not agreed.
     AsksFor,
     /// "fair", "a lot", كثير, کافی: a "not" beside it only asks for his opinion.
@@ -118,7 +129,7 @@ pub(crate) enum List {
 }
 
 impl List {
-    pub const ALL: [List; 50] = [
+    pub const ALL: [List; 55] = [
         List::Included,
         List::ForFree,
         List::Part,
@@ -136,6 +147,11 @@ impl List {
         List::AsksFirst,
         List::AsksWhatWas,
         List::AsksWhatWasSaid,
+        List::AsksWhatWasGiven,
+        List::OurYes,
+        List::BesideOurYes,
+        List::BesideOurNumber,
+        List::Tells,
         List::AsksFor,
         List::Judges,
         List::CallsYou,
@@ -190,6 +206,11 @@ impl List {
             List::AsksFirst => "asks_first",
             List::AsksWhatWas => "asks_what_was",
             List::AsksWhatWasSaid => "asks_what_was_said",
+            List::AsksWhatWasGiven => "asks_what_was_given",
+            List::OurYes => "our_yes",
+            List::BesideOurYes => "beside_our_yes",
+            List::BesideOurNumber => "beside_our_number",
+            List::Tells => "tells",
             List::AsksFor => "asks_for",
             List::Judges => "judges",
             List::CallsYou => "calls_you",
@@ -283,6 +304,10 @@ fn lists(lang: &str) -> &'static HashMap<List, Phrases<&'static str>> {
                     for phrase in strings(&table["lists"][list.key()][writing]) {
                         if writing == lang || !not_in.contains(&phrase) {
                             phrases.put(&phrase, lang, false, writing);
+                        }
+                        // People write "kahe thay" and "kahe the". Alone it is the English word.
+                        if let Some(verb) = phrase.strip_suffix(" thay").filter(|_| writing == "ur-Latn") {
+                            phrases.put(&format!("{verb} the"), lang, false, writing);
                         }
                     }
                 }

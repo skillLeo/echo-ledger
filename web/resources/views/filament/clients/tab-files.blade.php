@@ -47,6 +47,11 @@
         <div><button type="submit" class="el-pill el-pill-primary" wire:loading.attr="disabled" wire:target="addInstructions">{{ __('Add instructions') }}</button></div>
     </form>
 
+    @if (\App\Livewire\Madad\OldCalls::shownFor($client))
+        {{-- The long and older files that wait for a yes to their price. Made anew when a file comes, goes or can be read. --}}
+        @livewire(\App\Livewire\Madad\OldPapers::class, ['clientId' => (string) $client->id], key('old-papers-'.$client->id.'-'.md5($files->map(fn (\App\Models\ClientFile $f): string => $f->id.$f->status)->implode('|'))))
+    @endif
+
     <section aria-labelledby="files-heading">
         <h3 id="files-heading" class="el-section-header">{{ __('Files') }}</h3>
         @if ($files->isEmpty())

@@ -285,6 +285,11 @@ final class Book
             'event_always' => $true($w['event_near']['always']), // Ramadan and the quarters of a year need no such word
             'past' => $folded($w['clock_minutes']['past']),
             'to' => $folded($w['clock_minutes']['to']),
+            // half past, quarter to; all but "to" also in other letters: ہاف پاسٹ
+            'part_of_hour_half' => $folded($w['clock_minutes']['parts']['half']),
+            'part_of_hour_quarter' => $folded($w['clock_minutes']['parts']['quarter']),
+            'part_of_hour_past' => $folded($w['clock_minutes']['parts']['past']),
+            'part_of_hour_to' => $folded($w['clock_minutes']['parts']['to']),
             'time_near' => $folded($w['time_near']['words']),
             'no_hour' => $folded($w['no_hour']['words']), // "the euro is at 4.10": a rate
             // march, may; in Arabic جون is a man's name

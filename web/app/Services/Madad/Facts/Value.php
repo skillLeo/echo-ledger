@@ -14,8 +14,9 @@ final readonly class Value
      * @param  string|null  $per  hour, day, week, month, year or piece
      * @param  bool  $soft  "about five thousand": may be shown, never compared or agreed
      * @param  string|null  $tax  plus | included, when it was said
-     * @param  int|float|string|null  $time  the time said with a day, in minutes after midnight
+     * @param  int|float|string|null  $time  the time said with a day as the number reader has it: minutes of its half of the day, 720 at twelve
      * @param  bool  $check  the second reader of the page did not find this number: the person must look at the page
+     * @param  string|null  $half  am | pm, of $time: 19:00 is 420 and pm
      */
     public function __construct(
         public string $kind,
@@ -26,6 +27,7 @@ final readonly class Value
         public ?string $tax = null,
         public int|float|string|null $time = null,
         public bool $check = false,
+        public ?string $half = null,
     ) {}
 
     /** @return array<string, int|float|string|bool> without what was not said */
@@ -33,7 +35,7 @@ final readonly class Value
     {
         return array_filter([
             'kind' => $this->kind, 'value' => $this->value, 'unit' => $this->fact?->unit, 'per' => $this->per,
-            'soft' => $this->soft ?: null, 'tax' => $this->tax, 'time' => $this->time,
+            'soft' => $this->soft ?: null, 'tax' => $this->tax, 'time' => $this->time, 'half' => $this->half,
         ], static fn (mixed $part): bool => $part !== null);
     }
 }

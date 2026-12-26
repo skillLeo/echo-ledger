@@ -1,6 +1,6 @@
 # The checks
 
-Version 1.8. How code decides during a call whether a card is right: a price that is not the agreed one, something else than a few minutes ago, extra work inside a price.
+Version 1.9. How code decides during a call whether a card is right: a price that is not the agreed one, something else than a few minutes ago, extra work inside a price.
 Crate `services/madad-checks`. It stands on three things: the call record ([MADAD_CONTRACT.md](MADAD_CONTRACT.md)), the call pack with the first look and the comparison
 ([MADAD_PACK.md](MADAD_PACK.md)), and the number reader (`services/madad-core`).
 
@@ -90,7 +90,7 @@ A counting number on a topic with a deal, and not the same value.
 | Case | What happens |
 |---|---|
 | Their side says it, whatever the act is, except small talk and what is only asked (section 8) | card |
-| Our side says it | card only for a `statement` with a word like "agreed", "said", "was": our own slip. Every other value of ours is remembered as our offer |
+| Our side says it | card only for a `statement` with a word like "agreed", "said", "was": our own slip. "Yes, 4,000 was last year" is about something else. Every other value of ours is remembered as our offer |
 | Their value lies between the deal and one of our own offers | quiet: they take what we offered. Beyond our offer: card |
 | The change is good for our user (`kind` of the file says whose good it is) and nothing was added | quiet |
 | The value is the deal of another topic, or the sum of the deals | card only when a word of this topic stands in the line |
@@ -159,9 +159,13 @@ in the order of speech, and the lines behind it are checked once more. What it s
 5. **"Not important"** closes the topic for this call, unless the value moves further away. **"Wrong"** closes it for the whole call.
 6. A fact, a line or a deal it stands on changes: the card goes first (`fact_changed`, `line_gone`), then the line is checked again.
 7. **Only asked for.** "Can the website be 4,000?", "What if we take a hundred?" say of nothing that it was agreed: no card from checks 1 and 2, and an open card stays as it is. It is said, and the card comes,
-   - at once when a question only hangs on ("so it is 4,000, right?", and any other three words or fewer behind the last comma), or when it is about what was said ("wasn't it 4,000?", "you said it could be 4,000, didn't you?": a "can" or an "if" in it changes nothing), or about how it stands ("is the website 4,000?", but not "is it possible for 4,000?");
+   - at once when a question only hangs on ("so it is 4,000, right?", and any other three words or fewer behind the last comma), or when it is about what was said ("wasn't it 4,000?", "you said it could be 4,000, didn't you?": a "can" or an "if" in it changes nothing), or about how it stands ("is the website 4,000?", but not "is it possible for 4,000?"). A question that began with a question word does not hang on ("what do I get for 4,000, only the website?");
+   - at once when it is no question at all, although the first look calls it one: a sentence with a full stop that tells what was said or written ("you wrote 4,000 for the website", list `tells`) and has no asking word. A full stop alone proves nothing, because the ear loses question marks;
    - when our side answers with a yes (section 9) within two lines, and later when the yes names the number again. It is a yes to their newest number only, and behind another question of theirs it answers that one;
    - when "Agreed in the call" makes the value the deal, also when nobody heard our yes.
+
+   What was said must be said, of this number and to us. "What if you gave us the website for 4,000?" and "I wish you offered it" only suppose it, and in "you said the website is nice, but could it be 4,000?" something new is asked behind it. "We never agreed on 4,000" says the opposite, "did we not agree on 4,000?" says it.
+   The few phrases of the list `asks_what_was_given` ("you gave us", "did you write", «عطيتني», "likhe thay") also fit other things and other people ("you gave me a good offer", "you gave my friend the website for 4,000"). They count only when every word of the part is known: the number, the topic, small words. A name or "my friend" is not, and then it stays quiet.
    A card that our own yes raised stays when that yes becomes the new deal, because our user has to see what it changed. It goes when they say the old price again or another one.
 
 7. **One number, one card.** A number that breaks a rule of our user and is another one than before gives the private card of the rule. The earlier value is its second line, with its proof. Two rules about one number are one
@@ -178,7 +182,11 @@ that grow onto a word. Each list carries the date of its native check. A word is
 **In the checks a yes is counted by every word of the answer, not by one.** "Okay, I will ask my boss" and "yes, that is too much" begin with a yes. No list can name everything that takes a yes back, so it is the other way round: every word
 must be known to belong to a yes. Those are the yes itself (`answer` of `madad-core`), a filler, the same value again, the name of the topic, and the words of the list `with_yes` ("that works for me", "let's do it"). One word
 more, and it is no yes. The same holds for a price that nobody has read (section 7). When the same person goes on within 4 seconds, no word of `hesitates`, `condition` or `rejected` and no other number may follow.
-Behind a question that wants a value (section 8, point 7) some words more are a yes: "I can do that", "إي", "ہو جائے گا" (list `yes_to_a_wish`).
+Behind a question that wants a value (section 8, point 7) some words more are a yes: "I can do that", "إي", "ہو جائے گا" (list `yes_to_a_wish`). For our own yes alone there are three lists more: `our_yes` ("you win", «أقبل», "koi masla nahi"), `beside_our_yes`, phrases
+such as "can have it", "for that price", «بهالسعر», and `beside_our_number`, such as "leave it at", "let's say", خلها. The last ones count only with the number itself: "okay, let's keep it at 4,000" is a yes, "okay, let's keep the price" is a no.
+So "okay, you can have it for that price" is a yes, and "okay, you can have a think about it" is none, because of "think". A word that is a yes only with its "no" stands there only with it: "no problem", never "problem". Write whole phrases into these lists, no small words: "say", "keep" and "ki baat" alone made a yes of "okay, you say 4,000" and "website ki baat karte hain" (let's talk about it).
+An answer without a number that names a price and does not say which one is no yes either: "okay, that is the price", «جی، قیمت یہی ہے». «طيب» is an "okay" only with the number behind it. "Kyun nahi" and "aise hi karte hain" are a yes only when nothing else stands in their part: "aap kyun nahi maante hain" asks why. What says "you" is no yes of ours: "aap ko masla nahi". No other rule reads these three. In Arabic the "it" may grow onto what I or we do («نعتمدها»).
+An answer that begins with "can you" is a question of ours, also without its mark.
 
 **In the agreement it is counted by the whole line.** A deal that nobody made is worse than a card too many, and words that are harmless alone are not harmless together: "he agrees" is somebody else's yes, "if it is good, then
 done" is a condition. So the whole line must be a known form of a yes, from its first word to its last, and both ears must have heard one. The forms stand in
@@ -224,6 +232,7 @@ The words stand in `data/day_words.json` (`god_willing`, `soft_yes`, `we_will_se
 
 | Version | Date | Why |
 |---|---|---|
+| 1.9 | 2026-12-27 | A sentence that tells what was written is no question, and what is only supposed or was given for something else is no claim (section 8, point 7) · our own yes may be built of more phrases (section 9) · "you offered me 4,000" is about our price, "a company offered me 4,000" is not · a year ago is no slip of ours · promises: who asks for it has not got it, "is still open", "to be paid" is not paid, but "is not unpaid", "the photos are outstanding", "hum photos bhejenge" (we will send them) and "you said we'd have them by now, and we do" open nothing · a rule `never` speaks when they ask to get the thing |
 | 1.8 | 2026-12-26 | The newest number wins, read or not, and a card that had to go for it stands again as the same one (section 7) · a number they refuse is no price · a price for one piece counts when the file has a price for one piece |
 | 1.7 | 2026-12-26 | Real answers of the first look take 1.1 to 2.9 seconds. After 1.2 the line goes the way without the model (`not_yet`), and an answer until 3.5 still counts (section 7) · no `Gone` for a card that nobody was told of |
 | 1.6 | 2026-12-26 | Agreed in the call: a yes is a known form of the whole line, and so is the line behind it · "I take that back" at any time · a "no" keeps the deal only behind a question that names something else · another number around a tap · a price without "per month" is paid once |

@@ -69,11 +69,18 @@ return [
 
     // Sound pieces to the relay: the ticket of a captioned call (App\Services\Madad\CallTicket).
     'MA-04d' => [
-        // US cents for the checks of one person: in a month, and in one call, however many tickets it gets. First guesses,
-        // until real calls are measured. The first look and the sentences of an hour cost more than one call may spend:
-        // tests/Feature/Madad/CallCostsTest.php says for how long it lasts.
+        // US cents (App\Services\Madad\Spending), as the owner decided on 26 December 2026. What the AI of one call may cost
+        // all together: its checks, however many tickets it gets, and its reading after it. An hour of everything costs more:
+        // tests/Feature/Madad/CallCostsTest.php says for how long it lasts, and the relay which questions end first.
+        'ticket_cents' => 150,
+        // Of that, kept for the reading of the finished call while finished calls are read: an hour of talk is read in four
+        // questions of about 10 cents, and each one leaves only when its highest price is free.
+        'after_call_cents' => 85,
+        'after_call_question' => ['most' => 55, 'usual' => 10],
+        // What one person's month may cost: the checks during calls.
         'month_cents' => 300,
-        'ticket_cents' => 50,
+        // A plan that is named here has a month in which everything Madad asks counts: calls, finished calls, papers, sentences.
+        'month_cents_all' => ['pro' => 1000],
         'tickets_per_minute' => 30,
         // What each right needs (App\Services\Madad\CallRights): its flag, its plan feature, and one row open of these kinds at
         // one of these companies (MA-14a).
@@ -166,6 +173,14 @@ return [
         'poppler' => env('MADAD_POPPLER_DIR'),
     ],
 
+    // Papers that wait for a yes to their price (App\Services\Madad\OldPapers).
+    'MM-03d' => [
+        // The newest ones a list shows and one yes can be for. The others follow when these are read.
+        'most_papers' => 50,
+        // Yes from one app, a minute.
+        'a_minute' => 30,
+    ],
+
     // The checks and their steps.
     'MM-06c' => [
     ],
@@ -186,6 +201,7 @@ return [
             'two_meanings' => 'two meanings', 'year' => 'a year', 'beside_a_phone_number' => 'beside a phone number',
             'part_or_change' => 'a part or a change of a price', 'several_values' => 'several values in one line',
             'day_not_meant' => 'a day named in passing', 'day_off_only_for_banks' => 'a day off for banks only',
+            'day_off_is_switched_off' => 'warnings about a day off are switched off',
             'day_off_said_by_themselves' => 'they said the day off themselves', 'day_off_is_on_a_card' => 'the day off is on a card already',
             'word_told_before' => 'a word explained before',
         ],
@@ -206,24 +222,25 @@ return [
     // What a call may ask a model for (App\Services\Madad\AiSteps). Nothing is switched on here: that is Admin › AI in calls.
     'MM-14b' => [
         // The models of each kind, the second only when the first has no answer that can be used, and the numbers its row
-        // begins with: at least 2.9 times what the made-up hour of `php artisan echoledger:call-costs` takes of it. Three
-        // kinds are not in that hour, so nothing stands behind their numbers yet: short_reply, missed and keep_warm. A kind
-        // that is not here cannot be switched on.
+        // begins with. Its money is at least what the made-up hour of `php artisan echoledger:call-costs` takes of it, and never
+        // more than one call may cost all together (MA-04d); its questions are 2.9 times those of that hour. Three kinds are not
+        // in that hour, so nothing stands behind their numbers yet: short_reply, missed and keep_warm. A kind that is not here
+        // cannot be switched on.
         'asks' => [
             'translation' => ['models' => ['claude-haiku-5-5', 'claude-sonnet-5-6'], 'timeout_ms' => 2000, 'most_asks' => 200, 'most_cents' => 5],
             // A line waits 1.2 seconds for it, whatever stands here. An answer that comes later may still bring its card.
             // In 121 made-up calls Sonnet 5.6 found 55 of 56 cards and named no wrong one, Haiku 5.5 found 39 (26 December 2026).
-            'first_look' => ['models' => ['claude-sonnet-5-6'], 'timeout_ms' => 3500, 'most_asks' => 1000, 'most_cents' => 320],
-            'sentence' => ['models' => ['claude-opus-5-5'], 'timeout_ms' => 1500, 'most_asks' => 75, 'most_cents' => 130],
-            'short_reply' => ['models' => ['claude-sonnet-5-6'], 'timeout_ms' => 1500, 'most_asks' => 400, 'most_cents' => 200],
+            'first_look' => ['models' => ['claude-sonnet-5-6'], 'timeout_ms' => 3500, 'most_asks' => 1000, 'most_cents' => 110],
+            'sentence' => ['models' => ['claude-opus-5-5'], 'timeout_ms' => 1500, 'most_asks' => 75, 'most_cents' => 90],
+            'short_reply' => ['models' => ['claude-sonnet-5-6'], 'timeout_ms' => 1500, 'most_asks' => 400, 'most_cents' => 50],
             'answer' => ['models' => ['claude-opus-5-5'], 'timeout_ms' => 6000, 'most_asks' => 10, 'most_cents' => 45],
             'before_call' => ['models' => ['claude-opus-5-5'], 'timeout_ms' => 20000, 'most_asks' => 3, 'most_cents' => 30],
             'missed' => ['models' => ['claude-haiku-5-5'], 'timeout_ms' => 1500, 'most_asks' => 20, 'most_cents' => 5],
-            // Its limits hold a loop, not a reading: a call that reaches one goes on the night after. The most one question can
-            // cost is about 50 cents.
-            'after_call' => ['models' => ['claude-opus-5-5'], 'timeout_ms' => 290000, 'most_asks' => 40, 'most_cents' => 400],
+            // Its limits hold a loop, not a reading: a call that reaches one goes on the night after. What the whole call may cost
+            // holds for good (MA-04d).
+            'after_call' => ['models' => ['claude-opus-5-5'], 'timeout_ms' => 290000, 'most_asks' => 40, 'most_cents' => 150],
             // One small question for each model whose cache is kept.
-            'keep_warm' => ['models' => ['claude-haiku-5-5', 'claude-opus-5-5', 'claude-sonnet-5-6'], 'timeout_ms' => 2000, 'most_asks' => 60, 'most_cents' => 30],
+            'keep_warm' => ['models' => ['claude-haiku-5-5', 'claude-opus-5-5', 'claude-sonnet-5-6'], 'timeout_ms' => 2000, 'most_asks' => 60, 'most_cents' => 15],
         ],
     ],
 

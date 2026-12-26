@@ -13,6 +13,7 @@ use App\Services\Madad\FirstEar;
 use App\Services\Madad\KeyFacts\KeyFacts;
 use App\Services\Madad\KeyFacts\Text;
 use App\Services\Madad\ProjectFacts;
+use App\Services\Madad\Spending;
 use App\Services\Usage\BudgetGuard;
 use App\Services\Usage\PaidCall;
 use Illuminate\Support\Facades\Cache;
@@ -36,7 +37,7 @@ final readonly class NameForms
     /** How many names one question holds. The rest comes with the next one, right behind it. */
     private const AT_ONCE = 40;
 
-    public function __construct(private NameWriter $writer, private AiSteps $steps, private BudgetGuard $budget) {}
+    public function __construct(private NameWriter $writer, private AiSteps $steps, private BudgetGuard $budget, private Spending $spending) {}
 
     /** The id of the topic that keeps the forms of [$name]: the same for every way to write its letters. */
     public static function idOf(string $name): string
@@ -99,7 +100,7 @@ final readonly class NameForms
         $new = array_slice($new, 0, self::AT_ONCE);
         $names = array_column($new, 1);
         // What is asked before a call, and the small model itself, both in Admin.
-        $may = $names === [] || $this->budget->aiStopped() ? null : $this->steps->ask('before_call', 0, 0.0, NameWriter::mostCents($names));
+        $may = $names === [] || $this->budget->aiStopped() || $this->spending->isUsedUp($file) ? null : $this->steps->ask('before_call', 0, 0.0, NameWriter::mostCents($names));
         if ($may === null || $this->steps->openModels([NameWriter::MODEL]) === []) {
             return 0;
         }

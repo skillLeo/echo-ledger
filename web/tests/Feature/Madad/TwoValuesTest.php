@@ -86,3 +86,19 @@ it('asks one question at a time, about what was said last', function () {
     Known::of($story['file'])->door->askedAbout($topics['app']->id);
     expect(twoAsked($story)[0])->toBe('website');
 });
+
+it('asks about two hours of one day with the hour in both, and not when they are the same hour', function (array $hour, ?array $asked) {
+    $story = packStory();
+    $topic = packTopic($story['file'], 'meeting', 'date', ['en' => 'Meeting']);
+    $day = static fn (array $hour): array => ['value' => ['kind' => 'date', 'value' => '14-1', ...$hour]];
+    packDeal($story['calls']['first'], $topic, 1000, 'We meet on 14 January at 7 pm.', 0, $day(['time' => 420, 'half' => 'pm']));
+    packWaits($story['calls']['third'], $topic, 1000, 'So, 14 January then.', 0, $day($hour));
+
+    $ask = TwoValues::ask(Known::of($story['file']->fresh()));
+    expect($ask === null ? null : array_map(static fn (array $fact): array => [$fact['value'], $fact['time'] ?? null], $ask['facts']))->toBe($asked);
+})->with([
+    'seven in the morning' => [['time' => 420, 'half' => 'am'], [[['kind' => 'date', 'value' => ['day' => 14, 'month' => 1]], ['min' => 420, 'half' => 'am']], [['kind' => 'date', 'value' => ['day' => 14, 'month' => 1]], ['min' => 420, 'half' => 'pm']]]],
+    'the same hour' => [['time' => 420, 'half' => 'pm'], null],
+    'an hour without its half' => [['time' => 420], null],
+    'no hour' => [[], null],
+]);

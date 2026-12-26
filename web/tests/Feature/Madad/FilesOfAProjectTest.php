@@ -22,6 +22,7 @@ use Tests\Feature\Api\Support\InteractsWithDeviceApi;
 uses(InteractsWithDeviceApi::class);
 
 require_once __DIR__.'/../Api/Support/client_workspace_helpers.php';
+require_once __DIR__.'/Support/photos.php';
 
 /*
 | Excel sheets and photos of papers in a project (MM-03f): kept as what their own bytes are, read once, found by Ask, and
@@ -97,35 +98,10 @@ function zipOf(array $parts): string
     return $bytes;
 }
 
-/** A small picture whose header says it has this many pixels. */
-function pictureThatSays(int $width, int $height): string
-{
-    ob_start();
-    imagepng(imagecreatetruecolor(10, 10));
-    $png = (string) ob_get_clean();
-
-    return substr($png, 0, 16).pack('NN', $width, $height).substr($png, 24);
-}
-
 /** How a photo of an iPhone begins: a box that names its kind, and the kinds it can be read as. No picture is in it. */
 function heicPhoto(string $kind = 'heic'): string
 {
     return "\0\0\0\x18ftyp{$kind}\0\0\0\0mif1heic".str_repeat("\0", 64);
-}
-
-/** A photo as a phone keeps it: lying on its side, with a note to turn it and the place where it was taken. Its top is red. */
-function phonePhoto(): string
-{
-    $image = imagecreatetruecolor(600, 300);
-    imagefill($image, 0, 0, (int) imagecolorallocate($image, 255, 255, 255));
-    // Turned right by a quarter, the left edge is the top.
-    imagefilledrectangle($image, 0, 0, 40, 299, (int) imagecolorallocate($image, 255, 0, 0));
-    ob_start();
-    imagejpeg($image, null, 95);
-    $jpeg = (string) ob_get_clean();
-    $exif = "Exif\0\0MM\x00\x2A".pack('N', 8).pack('n', 1).pack('nnN', 0x0112, 3, 1).pack('n', 6)."\0\0".pack('N', 0).'GPS 24.7136 46.6753';
-
-    return substr($jpeg, 0, 2)."\xFF\xE1".pack('n', strlen($exif) + 2).$exif.substr($jpeg, 2);
 }
 
 it('reads an Excel file by code: sheet by sheet, each cell with its place, nothing that is hidden, and nothing is paid', function () {

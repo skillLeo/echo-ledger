@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { compare, count, print, range, readAnswers, sameValue } from './madad-facts/count.mjs';
 import { end, endOf, print as printEnd } from './madad-facts/end.mjs';
 import { printTable, table } from './madad-facts/gates.mjs';
+import { causes, print as printWhy } from './madad-facts/why.mjs';
 
 const sources = readAnswers(fileURLToPath(new URL('./madad-facts/example', import.meta.url)));
 const [call, paper, locked] = ['ex-call', 'ex-paper', 'ex-locked'].map((id) => sources.find((source) => source.id === id));
@@ -343,5 +344,35 @@ describe('what stands in the file at the end', () => {
     assert.match(text, /\nen +2 +2 \(100\)/);
     assert.match(text, /\nall +2 +2 \(100\)/);
     assert.match(text, /Not read: 1 not asked yet/);
+  });
+  describe('why a fact is not right: one cause for each', () => {
+    const claim = (more = {}) => ({ ref: 'L3', quote: '340 riyals', kind: 'price', use: 'now', topics: ['ink'], topic_kept: true, why: null, ...more });
+    const why = (rows, said = [], source = talk) => causes(source, rows, said).map((one) => `${one.answer.id} ${one.cause} ${one.by}`);
+    test('nobody pointed at it, or a rule held it back', () => {
+      assert.deepEqual(why([row(1200, 1)]), ['ink a nothing at its line']);
+      assert.deepEqual(why([row(1200, 1)], [claim({ why: 'if' })]), ['ink b if']);
+      // Another line is no claim of it.
+      assert.deepEqual(why([row(1200, 1)], [claim({ ref: 'L4', quote: '1,000 riyals' })]), ['ink a nothing at its line']);
+    });
+    test('the right fact at another thing, and another value', () => {
+      assert.deepEqual(why([row(1200, 1), ink(), paid({ topic: 'printer', topics: ['printer'] })], [], half), ['half c another thing']);
+      assert.deepEqual(why([row(1200, 1), ink(), paid({ value: { kind: 'percent', value: 40 } })], [], half), ['half d another value']);
+    });
+    test('a yes nobody gave takes a fact away only when its value is missing too, so there are as many causes as facts that are not right', () => {
+      const yes = { status: 'accepted', answer: { segment_index: 4, quote: 'No, I do not agree.' } };
+      const rows = [[row(1200, 1), ink()], [row(1200, 1), ink(yes)], [row(1200, 1), ink(), paid({ value: null, kind: 'condition', ...yes })], [row(1200, 1)], []];
+      assert.deepEqual(why(rows[1], [], half), ['half a nothing at its line']);
+      assert.deepEqual(why(rows[2], [], half), ['half d a yes nobody gave']);
+      for (const some of rows) {
+        const { sum: { facts, right } } = endOf(half, some, []);
+        assert.equal(causes(half, some).length, facts - right);
+      }
+    });
+    test('the table has a row for each cause and no sentence of a call', () => {
+      const text = printWhy(causes(talk, [row(1200, 1)], [claim({ why: 'if' })]));
+      assert.match(text, /\| b: if \| 1 \| 1 \|/);
+      assert.match(text, /\| all \| 1 \| 1 \|$/);
+      assert.doesNotMatch(text, /riyals|ink/);
+    });
   });
 });

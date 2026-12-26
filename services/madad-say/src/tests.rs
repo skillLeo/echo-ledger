@@ -971,10 +971,111 @@ fn what_our_user_types_stays_here_when_it_tells_a_rule() {
     for text in ["tell them about the partnership with Zahid until spring", "unko bees tareekh batao", "tell them 20.01."] {
         assert!(with_words(text), "{text}");
     }
-    assert!(!with_words("tell them about the partnership"));
+    // While one of the rules is about a day, nothing leaves. With the price alone these do.
+    let with_partner = typed(json!([{"text": "keep the partnership with Zahid until all is paid", "value": {"kind": "amount", "value": 70, "unit": "SAR"}}]));
+    assert!(with_words("tell them about the partnership") && !with_partner("tell them about the partnership"));
+    let with_price = typed(json!([{"topic": "t-website", "text": "never below 4,500 for the website", "value": {"kind": "amount", "value": 4500, "unit": "SAR"}}]));
     for text in ["How do I tell them that we need two more days?", "How do I politely say no?", "كيف أشكرهم", "unko kaise bataun ke photos late hain", "کیسے کہوں کہ تصویریں ابھی نہیں آئیں", "tell them the website is 5,000"] {
-        assert!(!with_rules(text), "{text}");
+        assert!(with_rules(text) && !with_price(text), "{text}");
     }
+}
+
+/// `tests/typed_days.txt`: what people type, and with which rules without a day it stays here.
+fn typed_texts() -> Vec<(&'static str, &'static str)> {
+    let rows = include_str!("../tests/typed_days.txt").lines().filter(|row| !row.starts_with('#'));
+    rows.map(|row| row.split_once('|').unwrap_or_else(|| panic!("{row}"))).collect()
+}
+
+/// `tests/day_rules.txt`: the words of rules that have a price for their value.
+fn worded_rules(kind: &str) -> Vec<J> {
+    let rows = include_str!("../tests/day_rules.txt").lines().filter_map(|row| row.split_once('|')).filter(|(of, _)| *of == kind);
+    rows.map(|(_, text)| json!([{"text": text, "value": {"kind": "amount", "value": 7000, "unit": "SAR"}}])).collect()
+}
+
+#[test]
+fn nothing_that_was_typed_leaves_while_a_rule_is_about_a_day() {
+    let of = |value: J| json!([{"text": "x", "value": value}]);
+    let mut rules: Vec<J> = [
+        json!({"kind": "weekday", "value": "friday"}),
+        json!({"kind": "date", "value": {"day": 20, "month": 1, "year": 2027}}),
+        json!({"kind": "date", "value": {"day": 20}}),
+        json!({"kind": "date", "value": {"day": 1, "month": "ramadan"}}),
+        json!({"kind": "month", "value": 1}),
+        json!({"kind": "day", "value": "2027-01-20"}),
+        json!({"kind": "day", "value": "tomorrow"}),
+        json!({"kind": "day", "value": "next week"}),
+        json!({"kind": "day", "value": "weekend"}),
+        json!({"kind": "day", "value": "month end"}),
+        json!({"kind": "event", "value": "eid", "unit": "before"}),
+        json!({"kind": "event", "value": "q1"}),
+        json!({"kind": "duration", "value": 3, "unit": "day"}),
+        json!({"kind": "duration", "value": 1, "unit": "week"}),
+        json!({"kind": "duration", "value": 20, "unit": "hour"}),
+        // A kind that no code knows can be a day too.
+        json!({"kind": "weekend", "value": "weekend"}),
+    ]
+    .map(of)
+    .into();
+    // The website saves "never on the 18" as a bare number, and says that it is a date only when the person picked that.
+    rules.push(json!([{"text": "never on the 18", "value": {"kind": "number", "value": 18}}]));
+    rules.push(json!([{"text": "never on the 18", "kind": "date", "value": {"kind": "number", "value": 18}}]));
+    rules.push(json!([{"text": "at least 3 wks", "kind": "other", "value": {"kind": "number", "value": 3}}]));
+    rules.push(json!([{"text": "x", "kind": "date", "value": {"kind": "amount", "value": 7000, "unit": "SAR"}}]));
+    // Only words, and no value that a code can compare.
+    let words = ["not at the weekend", "not at month end", "not tomorrow", "مو نهاية الأسبوع", "مو نهاية الشهر", "مو بكرة", "ویک اینڈ پر نہیں", "مہینے کے آخر میں نہیں", "کل نہیں", "something that nobody can read"];
+    rules.extend(words.map(|text| json!([{ "text": text }])));
+    rules.extend(worded_rules("day"));
+    // One rule about a day among others is enough.
+    rules.push(json!([{"text": "x", "value": {"kind": "amount", "value": 7000, "unit": "SAR"}}, {"text": "x", "value": {"kind": "weekday", "value": "friday"}}]));
+    let texts = typed_texts();
+    assert!(texts.len() > 2000 && rules.len() > 150, "{} texts, {} rules", texts.len(), rules.len());
+    let mut wrong = Vec::new();
+    for rule in rules {
+        let stays = typed(rule.clone());
+        let left: Vec<&str> = texts.iter().map(|(_, text)| *text).chain(["How do I politely say no?", "كيف أشكرهم", "unko kaise bataun ke photos late hain", ""]).filter(|text| !stays(text)).collect();
+        if !left.is_empty() {
+            wrong.push(format!("{} leave with {rule}: {:?}", left.len(), left[0]));
+        }
+    }
+    assert!(wrong.is_empty(), "{} rules:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+#[test]
+fn without_a_rule_about_a_day_everything_is_as_it_was() {
+    let money = json!({"kind": "amount", "value": 7000, "unit": "SAR"});
+    let of = |value: J| json!([{"text": "x", "value": value}]);
+    let kinds = [
+        ('0', json!([])),
+        ('a', of(money.clone())),
+        ('p', of(json!({"kind": "percent", "value": 15}))),
+        ('n', json!([{"text": "x", "kind": "quantity", "value": {"kind": "number", "value": 5}}])),
+        ('c', of(json!({"kind": "time", "value": {"min": 600, "half": "am"}}))),
+        ('w', json!([{"text": "keep the partnership with Zahid secret", "value": money}])),
+    ];
+    let texts = typed_texts();
+    std::thread::scope(|all| {
+        for (sign, rule) in &kinds {
+            let texts = &texts;
+            all.spawn(move || {
+                let stays = typed(rule.clone());
+                let wrong: Vec<&str> = texts.iter().filter(|(with, text)| stays(text) != with.contains(*sign)).map(|(_, text)| *text).collect();
+                assert!(wrong.is_empty(), "{sign}: {} are not as they were: {:?}", wrong.len(), &wrong[..wrong.len().min(5)]);
+            });
+        }
+    });
+    // Words about a price are no words about a day.
+    let priced = worded_rules("price");
+    assert!(priced.len() > 30);
+    let mut wrong = Vec::new();
+    for rule in priced {
+        let stays = typed(rule.clone());
+        for text in ["How do I politely say no?", "how do I tell them Friday is not good", "tell them 15 january", "كيف أشكرهم", "unko kaise bataun ke photos late hain", "کیسے کہوں کہ تصویریں ابھی نہیں آئیں"] {
+            if stays(text) {
+                wrong.push(format!("{text} with {rule}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 /// Nobody has written a rule down, and the words are one.

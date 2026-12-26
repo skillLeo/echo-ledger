@@ -58,14 +58,14 @@ function readCallDoor(array $w): ProjectFacts
  * What a model says about the call of [$w] goes through the gates into its file.
  *
  * @param  list<Claim>  $claims
- * @param  array<string, array{0: string, 1: string}>  $topics  key => name and kind
+ * @param  array<string, array{0: string, 1: string, 2?: list<string>}>  $topics  key => name, kind and the words the call has for it
  * @param  array<string, mixed>  $taken
  */
 function readCallSaved(array $w, array $taken, array $claims, array $topics, ?Closure $same = null, bool $first = true, bool $last = true): ?int
 {
     $lines = Lines::ofCall($w['transcript']->segments);
     $known = array_map(NamedTopic::known(...), array_column(readCallDoor($w)->topics(), null, 'id'));
-    $said = new Claims($claims, [...$known, ...array_filter(array_map(fn (array $topic): ?NamedTopic => NamedTopic::fresh($topic[1], ['en' => $topic[0]], [], $lines), $topics))]);
+    $said = new Claims($claims, [...$known, ...array_filter(array_map(fn (array $topic): ?NamedTopic => NamedTopic::fresh($topic[1], ['en' => $topic[0]], $topic[2] ?? [], $lines), $topics))]);
     $said = $said->where($lines);
 
     return (new Saver)->save(readCallDoor($w), $taken, $said, Gates::run('call', $lines, $said->claims, $w['session']->started_at), fn (Found $found): array => [
@@ -263,4 +263,59 @@ it('keeps a topic with a very long name, and with one in Arabic only', function 
     expect($slugs)->toHaveCount(2)->each->toMatch('/^[a-z0-9]+(?:-[a-z0-9]+)*-price$/')
         ->and(max(array_map(strlen(...), $slugs)))->toBeLessThanOrEqual(40)
         ->and(Transcript::query()->count())->toBe(1);
+});
+
+/** The first call about two orders, each with an advance of its own, and the call after it. */
+const READ_CALL_ADVANCES = [
+    ['Me', 'The website is five thousand riyals. The advance for the website is 50 percent.'],
+    ['Client', 'Good.'],
+    ['Me', 'The app is three thousand riyals. The advance for the app is 30 percent.'],
+];
+
+/** @return list<string> the payments of the file of [$w]: the topic, the percent, and whether it waits for the person */
+function readCallPayments(array $w): array
+{
+    $slugs = array_column(readCallDoor($w)->topics(), 'slug', 'id');
+    $of = fn (array $facts, string $how): array => array_map(fn (array $fact): string => "{$slugs[$fact['topic_id']]} {$fact['value']['value']}{$how}", array_filter($facts, fn (array $fact): bool => $fact['kind'] === 'payment'));
+    $rows = [...$of(readCallDoor($w)->facts(), ''), ...$of(readCallDoor($w)->doubts(), ' waits')];
+    sort($rows);
+
+    return $rows;
+}
+
+/** @return array<string, mixed> [$w] with one more call in the same file */
+function readCallNext(array $w): array
+{
+    $session = CaptureSession::factory()->create(['user_id' => $w['user']->id, 'client_id' => $w['client']->id, 'workspace_id' => $w['client']->workspace_id, 'started_at' => now()->subDays(3)]);
+
+    return [...$w, 'session' => $session, 'transcript' => factsTranscript($session)];
+}
+
+it('keeps the advance of each of two orders at its own thing, in this call and in the next one', function () {
+    $w = factsWorld();
+    $topics = ['web' => ['Website', 'price'], 'app' => ['App', 'price'], 'webpay' => ['Website advance', 'payment', ['advance for the website']], 'apppay' => ['App advance', 'payment', ['advance for the app']]];
+    $claims = [new Claim('L1', 'five thousand riyals', 'price', 'offered', topic: 'web'), new Claim('L1', '50 percent', 'payment', 'offered', topic: 'webpay'),
+        new Claim('L3', 'three thousand riyals', 'price', 'offered', topic: 'app'), new Claim('L3', '30 percent', 'payment', 'offered', topic: 'apppay')];
+    // Read one time, and once more.
+    foreach (['h1', 'h2'] as $hash) {
+        [, $taken] = readCallTaken($w, READ_CALL_ADVANCES, $hash);
+        readCallSaved($w, $taken, $claims, $topics);
+        expect(readCallFile($w))->toBe(['app-advance-payment 30 offered', 'app-price 3000 offered', 'website-advance-payment 50 offered', 'website-price 5000 offered'])
+            ->and(readCallPayments($w))->toBe(['app-advance-payment 30', 'website-advance-payment 50']);
+    }
+
+    // The next call names one of them anew. Its advance meets the one of the same thing, and the other one hears nothing of it.
+    $next = readCallNext($w);
+    [, $taken] = readCallTaken($next, [['Me', 'The advance for the app is 40 percent.'], ['Client', 'Good.']]);
+    readCallSaved($next, $taken, [new Claim('L1', '40 percent', 'payment', 'offered', topic: 'new')], ['new' => ['app advance', 'payment', ['advance for the app']]]);
+    expect(array_values(array_filter(array_column(readCallDoor($w)->topics(), 'slug'), fn (string $slug): bool => str_ends_with($slug, '-payment'))))->toHaveCount(2)
+        ->and(readCallPayments($w))->toContain('website-advance-payment 50')->toContain('app-advance-payment 30');
+});
+
+it('never puts one advance in the place of another one without a word when a model calls both only "advance"', function () {
+    $w = factsWorld();
+    [, $taken] = readCallTaken($w, READ_CALL_ADVANCES);
+    readCallSaved($w, $taken, [new Claim('L1', '50 percent', 'payment', 'offered', topic: 'one'), new Claim('L3', '30 percent', 'payment', 'offered', topic: 'two')], ['one' => ['Advance', 'payment'], 'two' => ['Advance', 'payment']]);
+
+    expect(readCallPayments($w))->toBe(['advance-payment 30', 'advance-payment 50']);
 });

@@ -1,7 +1,7 @@
 //! How often the checks speak in ordinary talk, and how often they are right (docs/MADAD_CHECKS.md, section 8): invented calls
 //! with their answer sheets in, **only numbers out**, because some of these calls are a secret of the one who measures.
 //!
-//! `cargo run --release --example hours -- CALLS PACKS [--look sheet|careless|wild|none] [--said-counts] [--where]`
+//! `cargo run --release --example hours -- CALLS PACKS [--look sheet|careless|wild|none] [--said-counts] [--days-off] [--where]`
 //!
 //! `CALLS` holds `<id>.json`: the lines with their times, the few moments where a card is right, the moments that only look like
 //! one, and for every number whose point it is and how it was said. `PACKS` holds `<id>.pack.json`, what the server knows before
@@ -13,6 +13,8 @@
 //!   every topic in a sentence for a part of the price.
 //! - `wild`: the same, and every number that belongs to nothing goes to a topic of its kind.
 //! - `none`: no answer ever comes.
+//!
+//! `--days-off`: with the cards of check 4, also while the product does not show them.
 //!
 //! `--said-counts`: what the file only holds as said, not as agreed, is compared too. `--where`: line, check and point of every card, for
 //! the open calls only.
@@ -49,6 +51,7 @@ enum Looks {
 struct Options {
     looks: Looks,
     said_counts: bool,
+    days_off: bool,
     says_where: bool,
 }
 
@@ -78,12 +81,13 @@ struct Tally {
 }
 
 fn main() -> ExitCode {
-    let mut options = Options { looks: Looks::Sheet, said_counts: false, says_where: false };
+    let mut options = Options { looks: Looks::Sheet, said_counts: false, days_off: false, says_where: false };
     let mut folders = Vec::new();
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--said-counts" => options.said_counts = true,
+            "--days-off" => options.days_off = true,
             "--where" => options.says_where = true,
             "--look" => {
                 options.looks = match args.next().as_deref() {
@@ -114,7 +118,7 @@ fn main() -> ExitCode {
 }
 
 fn usage() -> ExitCode {
-    eprintln!("hours CALLS PACKS [--look sheet|careless|wild|none] [--said-counts] [--where]");
+    eprintln!("hours CALLS PACKS [--look sheet|careless|wild|none] [--said-counts] [--days-off] [--where]");
     ExitCode::from(2)
 }
 
@@ -133,7 +137,7 @@ fn measure(name: &str, call: &Value, mut pack: Value, options: &Options, tally: 
         }
     }
     let sheet = Sheet { call, pack: &pack, looks: options.looks };
-    let mut checks = Checks::new();
+    let mut checks = if options.days_off { Checks::with_days_off() } else { Checks::new() };
     let offset = if call["tz"] == "Asia/Karachi" { "+05:00" } else { "+03:00" };
     let country = if call["tz"] == "Asia/Karachi" { "PK" } else { "SA" };
     let side = json!({"lang": sheet.language(), "tz": call["tz"], "country": country});

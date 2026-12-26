@@ -221,6 +221,16 @@ it('takes no number out of a key that is a hash, and still reads what stands bes
     expect($this->search->cache(['7321']))->toEqualCanonicalizing(['cache 3a7321a979ef2ed3b2da1626fc47bbad: 7321', 'cache price-7321: 7321']);
 });
 
+it('takes no number out of a random code in a table, and still finds it beside one, in a longer number and as a word', function (): void {
+    $code = '3a7321a979ef2ed3b2da1626fc47bbad3a7321a979ef2ed3b2da1626fc47bbad';
+    expect(MarkerSearch::in(['token' => $code], ['7321']))->toBe([])
+        ->and(MarkerSearch::in(['token' => $code.' 7321'], ['7321']))->toBe(['7321'])
+        ->and(MarkerSearch::in(['token' => $code.'7321'], ['7321']))->toBe(['7321'])
+        ->and(MarkerSearch::in('0300 1237321', ['7321']))->toBe(['7321'])
+        ->and(MarkerSearch::in(str_repeat('7321', 16), ['7321']))->toBe(['7321'])
+        ->and(MarkerSearch::in($code, ['a979ef2e']))->toBe(['a979ef2e']);
+});
+
 it('leaves encrypted values shut when it looks at the raw database only', function (): void {
     markerAssist(['summary' => PLANTED]);
 

@@ -142,7 +142,10 @@ it('says Read, Reading or Could not read, and nothing where it is not known', fu
     'a document that was read' => [fn (array $w) => teachRead($w, 'read', file: teachDocument($w)), 'read'],
     'a document whose text is taken out now' => [fn (array $w) => teachDocument($w, ['status' => 'extracting', 'pages' => null]), 'reading'],
     'a document that could not be opened' => [fn (array $w) => teachDocument($w, ['status' => 'failed']), 'unread'],
-    'a picture without words' => [fn (array $w) => teachDocument($w, ['mime' => 'image/png', 'name' => 'Desk.png', 'text' => null]), 'unread'],
+    'a photo that was read' => [fn (array $w) => teachRead($w, 'read', file: teachDocument($w, ['mime' => 'image/png', 'name' => 'Offer.png'])), 'read'],
+    'a photo without words' => [fn (array $w) => teachRead($w, 'skipped', file: teachDocument($w, ['mime' => 'image/png', 'name' => 'Desk.png', 'text' => null])), 'read'],
+    'a photo that could not be opened' => [fn (array $w) => teachRead($w, 'failed', file: teachDocument($w, ['mime' => 'image/png', 'name' => 'Desk.png', 'text' => null])), 'unread'],
+    'a photo nobody began to read' => [fn (array $w) => teachDocument($w, ['mime' => 'image/png', 'name' => 'Desk.png', 'text' => null]), null],
 ]);
 
 it('reads a call again after its words were written again', function (): void {

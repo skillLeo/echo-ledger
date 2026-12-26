@@ -108,7 +108,14 @@ final class QuoteGate
             $at = $i;
         }
 
-        return $at === null ? Refusal::Quote : new Span($line, $places[$at], $places[$at + $length - 1] + 1);
+        if ($at === null) {
+            return Refusal::Quote;
+        }
+        // The last letter of «مساء» and «الثلاثاء» is none to whoever compares, and it still belongs to the word.
+        $to = $places[$at + $length - 1] + 1;
+        $behind = preg_match('/^[\p{L}\p{M}]+/u', mb_substr($line->text, $to, null, 'UTF-8'), $word) === 1 ? $word[0] : '';
+
+        return new Span($line, $places[$at], $to + ($behind !== '' && self::letters($behind, $lang)[0] === [] ? mb_strlen($behind, 'UTF-8') : 0));
     }
 
     /**

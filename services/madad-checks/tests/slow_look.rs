@@ -100,6 +100,12 @@ fn the_rest_comes_on_the_card_that_is_open() {
 /// They have named another day meanwhile. That line said nothing for a topic, and still it answers.
 #[test]
 fn a_day_off_that_is_no_plan_any_more_has_no_card() {
+    let open_call = || {
+        let mut checks = Checks::with_days_off();
+        state(&mut checks, &call(Some("p_test")), 0);
+        talk::give_pack(&mut checks, &pack());
+        checks
+    };
     let friday = "Can we do it on Friday the 15th of January?";
     let mut checks = open_call();
     let (id, _) = slow(&mut checks, "them-1", 1_000, friday);

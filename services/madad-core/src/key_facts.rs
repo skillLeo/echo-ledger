@@ -712,6 +712,8 @@ pub struct Book {
     /// ten past five, twenty to six; پانچ بج کر دس منٹ, پانچ بجنے میں دس منٹ
     past: HashSet<String>,
     to: HashSet<String>,
+    /// "half", "quarter", "past" and "to" of an hour, all but "to" also in other letters: ہاف پاسٹ.
+    parts: [HashSet<String>; 4],
     past_ur: Phrases,
     to_ur: Phrases,
     /// "meeting at nine forty five"
@@ -927,6 +929,7 @@ impl Book {
             but_next: folded(&m["answer_but"]["next"]),
             past: folded(&w["clock_minutes"]["past"]),
             to: folded(&w["clock_minutes"]["to"]),
+            parts: ["half", "quarter", "past", "to"].map(|part| folded(&w["clock_minutes"]["parts"][part])),
             past_ur: Phrases::new(&Ordered::yes(&list(&w["clock_minutes"]["ur_past"])), lang),
             to_ur: Phrases::new(&Ordered::yes(&list(&w["clock_minutes"]["ur_to"])), lang),
             time_near: folded(&w["time_near"]["words"]),
@@ -2192,6 +2195,45 @@ impl<'a> Reader<'a> {
             let before = facts[..n].last().into_iter().chain(weak.iter().filter(|w| w.start < start)).max_by_key(|f| f.start);
             facts[n].pieces = before.and_then(|a| self.as_one(a, &facts[n]));
         }
+        for n in 1..facts.len() {
+            if let Some(one) = self.never_two(&facts[n - 1], &facts[n]) {
+                facts[n].pieces = Some(one);
+                (facts[n - 1].odd, facts[n].odd) = (true, true);
+            }
+        }
+    }
+
+    /// Two numbers that nobody says one behind the other: together they are one, and the text alone does not say it for sure. Neither of them is
+    /// ever clear, and beside the whole number in the other ear they are one question.
+    fn never_two(&self, a: &Fact, b: &Fact) -> Option<Pieces> {
+        let (last, first, end) = (self.token_at(a.end - 1)?, self.token_at(b.start)?, self.token_at(b.end - 1)?);
+        let is_number = a.kind == "number" && matches!(b.kind.as_str(), "number" | "amount") && first > last;
+        let value = is_number.then(|| self.hundreds_unsaid(a, b, (last, first, end)).or_else(|| self.with_word_hundred(a, b, (last, first)))).flatten()?;
+        Some(Pieces { at: (a.start, b.end), value, written: None, alone: false, or: Or::Said })
+    }
+
+    /// "Four thousand five fifty" is 4,550 with its "hundred" left out, and no 4,005 and 50. "In two thousand five fifty people came" is a year
+    /// and people.
+    fn hundreds_unsaid(&self, a: &Fact, b: &Fact, (last, first, end): (usize, usize, usize)) -> Option<f64> {
+        let (x, y) = (a.value.num().filter(|x| is_int(*x) && *x >= 1000.0)?, b.value.num().filter(|y| is_int(*y) && *y >= 10.0)?);
+        let in_words = [last, first].iter().all(|n| !first_is_digit(self.word(*n)));
+        let is_year = (1900.0..2100.0).contains(&x) && b.kind == "number" && self.thing_after(end);
+        let ones = py_mod(x, 1000.0);
+        if first != last + 1 || !strip(&self.toks[first].gap).is_empty() || !in_words || is_year {
+            return None;
+        }
+        // in Arabic letters "five fifty" is 550 already
+        if ones == 0.0 { (100.0..1000.0).contains(&y).then_some(x + y) } else { (ones < 10.0 && y < 100.0).then_some(x + ones * 99.0 + y) }
+    }
+
+    /// "4000 and 5 hundred riyals": an engine that writes the thousands in digits and the hundred as a word. "4000 and 500 riyals" may be two
+    /// prices.
+    fn with_word_hundred(&self, a: &Fact, b: &Fact, (last, first): (usize, usize)) -> Option<f64> {
+        let digits = |n: usize| read_digits(self.word(n)).map(|(v, _)| v).filter(|_| first_is_digit(self.word(n)));
+        let (x, y) = (digits(last).filter(|x| a.value.num() == Some(*x) && *x >= 1000.0 && py_mod(*x, 1000.0) == 0.0)?, digits(first).filter(|y| (1.0..10.0).contains(y))?);
+        let and = first == last + 2 && self.look(last + 1).is_some_and(|k| k.kind == K::And) || first == last + 1 && self.look(first).is_some_and(|k| k.and);
+        let is_hundred = b.kind == "amount" && b.value.num() == Some(y * 100.0) && !first_is_digit(self.word(first + 1));
+        (and && is_hundred).then_some(x + y * 100.0)
     }
 
     /// The two as one number that an engine wrote in two pieces, as it sounds.
@@ -2275,7 +2317,8 @@ impl<'a> Reader<'a> {
 
     /// "8، و60,000" and "8 40,000" are 68,000 and 48,000 in Arabic, and "35. ألف" is 35,000: a comma, a full stop or a lost و inside of one
     /// number. Not behind a word that has a number of its own: "package 8, 40,000 riyals". "8 و60,000" without a comma stays two numbers:
-    /// the 8 may be a day or a count, and nobody can tell it from the words in front.
+    /// the 8 may be a day or a count, and nobody can tell it from the words in front. Only right behind "the price" it is none of them: there the
+    /// two are one question beside 68,000 in the other ear, and not one for each piece.
     fn ones_apart(&self, a: &Fact, b: &Fact, (last, first): (usize, usize)) -> Option<Pieces> {
         if self.lang != "ar" || a.start != self.toks[last].start as i64 || self.has_own_number(last) {
             return None;
@@ -2290,8 +2333,11 @@ impl<'a> Reader<'a> {
             let written = format!("{} {}", self.toks[last].text, self.toks[first].text);
             return Some(Pieces { at, value: x * k.v + b.value.num()? - k.v, written: Some(written), alone: true, or: Or::Nothing });
         }
+        // not behind بـ, which is "on" as well
+        let behind_price = |n: usize| self.word(n).chars().count() > 2 && self.b.late_price[0].contains(self.word(n));
+        let is_price = and && !cut(last + 1) && gap(last).is_empty() && gap(last + 1).is_empty() && last.checked_sub(1).is_some_and(behind_price);
         let is_apart = match (and, first == last + 1) {
-            (true, _) => cut(last + 1) && gap(first).is_empty(),
+            (true, _) => (cut(last + 1) || is_price) && gap(first).is_empty(),
             (_, true) => if k.and { cut(first) } else { gap(first).is_empty() },
             _ => false,
         };
@@ -2304,8 +2350,8 @@ impl<'a> Reader<'a> {
             return None;
         }
         let written = if in_digits { x * size + y } else { x + y };
-        let or = if !and && !k.and && x == 1.0 { Or::Said } else { Or::Nothing };
-        Some(Pieces { at, value: x * size + value, written: self.in_one_piece([last, first], written), alone: true, or })
+        let or = if is_price || !and && !k.and && x == 1.0 { Or::Said } else { Or::Nothing };
+        Some(Pieces { at, value: x * size + value, written: self.in_one_piece([last, first], written), alone: !is_price, or })
     }
 
     /// The word before this number has a number of its own: room 5, package 8, the 3rd of a month, 7 o'clock.
@@ -2439,6 +2485,9 @@ impl<'a> Reader<'a> {
             if counted && number(at, 20.0, 90.0) && number(at - 1, 1.0, 9.0) && before.is_none_or(|p| facts[p].kind != "per") {
                 facts[n].odd = true;
                 before.into_iter().for_each(|p| facts[p].odd = true);
+                // أربعة آلاف خمسة خمسين: the thousand in front of them too
+                let thousand = before.and_then(|p| p.checked_sub(1)).filter(|p| at > 1 && facts[*p].kind == "number" && facts[*p].value.num() >= Some(1000.0));
+                thousand.filter(|p| self.token_at(facts[*p].end - 1) == Some(at - 2) && strip(&self.toks[at - 1].gap).is_empty()).into_iter().for_each(|p| facts[p].odd = true);
             }
         }
     }
@@ -2793,15 +2842,12 @@ impl<'a> Reader<'a> {
                 return Some(self.time_fact(hours, minute_word(next).unwrap_or(next), i));
             }
         }
-        if matches!(t[i].word.as_str(), "half" | "quarter")
-            && i + 2 < t.len()
-            && matches!(t[i + 1].word.as_str(), "past" | "to")
+        if let Some(part) = self.part_of_hour(i)
             && let Some(n) = self.number(i + 2)
             && (1.0..=12.0).contains(&n.value)
+            && (t[i].latin || !self.has_unit_after(n.next) && !self.thing_after(n.next - 1))
         {
-            let part = if t[i].word == "half" { 0.5 } else { 0.25 };
-            let hours = n.value + if t[i + 1].word == "past" { part } else { -part };
-            return Some(self.time_fact(hours, n.next, i));
+            return Some(self.time_fact(n.value + part, n.next, i));
         }
         // "half eight" is 8:30 in Britain; not "a half eight", "one and a half eight", "half eight hundred"
         if t[i].word == "half"
@@ -2817,6 +2863,15 @@ impl<'a> Reader<'a> {
             return Some(self.time_fact(n.value + 0.5, n.next, i));
         }
         None
+    }
+
+    /// "half past" and "quarter to", the first also in other letters: ہاف پاسٹ. What it adds to the hour. کوارٹر ٹو is "quarter two" and a house as
+    /// well, so it is no time.
+    fn part_of_hour(&self, i: usize) -> Option<f64> {
+        let [half, quarter, past, to] = &self.b.parts;
+        let (part, side) = (self.word(i), self.word(i + 1));
+        let part = if half.contains(part) { 0.5 } else { quarter.contains(part).then_some(0.25)? };
+        if past.contains(side) { Some(part) } else { to.contains(side).then_some(-part) }
     }
 
     /// على سبع, قبل ثنتين ونص, لين عشر, من تسع لخمس: the Gulf leaves الساعة out. Such a word stands before the hour; `Some(true)`
