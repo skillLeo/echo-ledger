@@ -36,3 +36,17 @@ it('leaves years, counts and whole numbers alone', function (string $lang, strin
     'Urdu' => ['ur', 'قیمت چار ہزار پانچ سو پچاس روپے ہے', [[4550, false]]],
     'Arabic' => ['ar', 'السعر أربعة آلاف وخمسة وخمسين ريال', [[4055, false]]],
 ]);
+
+it('gives no sure number for thousands in digits and a hundred in words', function (string $lang, string $text, array $facts) {
+    expect(heldBack($text, $lang))->toEqual($facts);
+})->with([
+    'English' => ['en', 'It costs 4000 and 5 hundred riyals', [[4000, true], [500, true]]],
+    'Arabic' => ['ar', 'السعر 4000 و5 مئة ريال', [[4000, true], [500, true]]],
+    'Urdu' => ['ur', 'قیمت 4000 اور 5 سو روپے ہے', [[4000, true], [500, true]]],
+    'Urdu in Latin letters' => ['ur-Latn', 'qeemat 4000 aur 5 sau rupay hai', [[4000, true], [500, true]]],
+    'all in words' => ['en', 'It costs four thousand and five hundred riyals', [[4500, false]]],
+    'Arabic in words' => ['ar', 'السعر ألف وخمسمئة ريال', [[1500, false]]],
+    'two prices' => ['en', 'It costs 5,000 riyals and 300 riyals for delivery', [[5000, false], [300, false]]],
+    'two counts' => ['en', 'We need 2,000 chairs and 500 tables', [[2000, false], [500, false]]],
+    'two counts, one in words' => ['en', 'We need 2,000 chairs and 5 hundred tables', [[2000, false], [500, false]]],
+]);

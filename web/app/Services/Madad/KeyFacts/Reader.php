@@ -495,7 +495,7 @@ final class Reader
             [$last, $first, $end] = [$this->tokenAt($a->end - 1), $this->tokenAt($b->start), $this->tokenAt($b->end - 1)];
             if ($a->kind === 'number' && in_array($b->kind, ['number', 'amount'], true) && $x !== null && $y !== null && $last !== null && $first !== null && $end !== null
                 && Text::isWhole($x) && Text::isWhole($y) && $x >= 1000
-                && $this->isHundredUnsaid($b, $x, $y, $last, $first, $end)) {
+                && ($this->isHundredUnsaid($b, $x, $y, $last, $first, $end) || $this->isWordHundred($b, $x, $y, $last, $first))) {
                 $a->odd = $b->odd = true;
             }
         }
@@ -513,6 +513,18 @@ final class Reader
 
         return $first === $last + 1 && $this->joined($first) && $inWords && ! $isYear
             && ($ones == 0 ? $y >= 100 && $y < 1000 : $ones < 10 && $y >= 10 && $y < 100);
+    }
+
+    /**
+     * "4000 and 5 hundred riyals": an engine that writes the thousands in digits and the hundred as a word. "4000 and 500 riyals" may be two
+     * prices.
+     */
+    private function isWordHundred(Fact $b, float $x, float $y, int $last, int $first): bool
+    {
+        $and = ($first === $last + 2 && ($this->look($last + 1)[0] ?? '') === 'and') || ($first === $last + 1 && ($this->look($first)[2] ?? false));
+        $inDigits = Text::startsWithDigit($this->word($last)) && Text::startsWithDigit($this->word($first)) && ! Text::startsWithDigit($this->word($first + 1));
+
+        return $and && $inDigits && $b->kind === 'amount' && Text::mod($x, 1000) == 0 && (float) $this->word($first) * 100 === $y && $y < 1000;
     }
 
     /** السعر ريال 11500: a coin that belongs to no number before it, and the digits behind it count nothing. */

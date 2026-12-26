@@ -2249,7 +2249,7 @@ impl<'a> Reader<'a> {
     fn never_two(&self, a: &Fact, b: &Fact) -> Option<Pieces> {
         let (last, first, end) = (self.token_at(a.end - 1)?, self.token_at(b.start)?, self.token_at(b.end - 1)?);
         let is_number = a.kind == "number" && matches!(b.kind.as_str(), "number" | "amount") && first > last;
-        let value = is_number.then(|| self.hundreds_unsaid(a, b, (last, first, end))).flatten()?;
+        let value = is_number.then(|| self.hundreds_unsaid(a, b, (last, first, end)).or_else(|| self.with_word_hundred(a, b, (last, first)))).flatten()?;
         Some(Pieces { at: (a.start, b.end), value, written: None, alone: false, or: Or::Nothing })
     }
 
@@ -2265,6 +2265,16 @@ impl<'a> Reader<'a> {
         }
         // in Arabic letters "five fifty" is 550 already
         if ones == 0.0 { (100.0..1000.0).contains(&y).then_some(x + y) } else { (ones < 10.0 && y < 100.0).then_some(x + ones * 99.0 + y) }
+    }
+
+    /// "4000 and 5 hundred riyals": an engine that writes the thousands in digits and the hundred as a word. "4000 and 500 riyals" may be two
+    /// prices.
+    fn with_word_hundred(&self, a: &Fact, b: &Fact, (last, first): (usize, usize)) -> Option<f64> {
+        let digits = |n: usize| read_digits(self.word(n)).map(|(v, _)| v).filter(|_| first_is_digit(self.word(n)));
+        let (x, y) = (digits(last).filter(|x| a.value.num() == Some(*x) && *x >= 1000.0 && py_mod(*x, 1000.0) == 0.0)?, digits(first).filter(|y| (1.0..10.0).contains(y))?);
+        let and = first == last + 2 && self.look(last + 1).is_some_and(|k| k.kind == K::And) || first == last + 1 && self.look(first).is_some_and(|k| k.and);
+        let is_hundred = b.kind == "amount" && b.value.num() == Some(y * 100.0) && !first_is_digit(self.word(first + 1));
+        (and && is_hundred).then_some(x + y * 100.0)
     }
 
     /// The two as one number that an engine wrote in two pieces, as it sounds.
