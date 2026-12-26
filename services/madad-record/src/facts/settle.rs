@@ -58,7 +58,8 @@ pub(super) fn with_ear2(job: &SecondEar, ear2: &Ear2Words, names: &NameList, lat
     }
     // "200 and 50 dirhams" becomes one price here when ear 2 wrote 250. Not in a line that has settled: it keeps its facts. And Urdu in
     // Latin letters is read with its own words, which the comparison does not know.
-    let (mut ones, mut twos) = if late || one.lang != two.lang {
+    let is_one_way = one.lang == two.lang;
+    let (mut ones, mut twos) = if late || !is_one_way {
         (read(&one, names), read(&two, names))
     } else {
         (read_beside(&one, names, take(&mut heard.ones)), read_beside(&two, names, take(&mut heard.twos)))
@@ -71,7 +72,9 @@ pub(super) fn with_ear2(job: &SecondEar, ear2: &Ear2Words, names: &NameList, lat
     let (on_screen, other) = if heard.show_second { ((&mut two, &twos), (&mut one, &ones)) } else { ((&mut one, &ones), (&mut two, &twos)) };
     on_screen.0.usual = usual(&heard.written, on_screen.1);
     if other.1.iter().any(|piece| piece.kind != "name") {
-        other.0.usual = usual(&ears::written(other.0, None, None), other.1);
+        // The comparison has these words already, unless one ear wrote Urdu in Latin letters.
+        let words = Some(take(&mut heard.other)).filter(|words| is_one_way && !words.text.is_empty());
+        other.0.usual = usual(&words.unwrap_or_else(|| ears::written(other.0, None, None)), other.1);
     }
     let there = Together::new(&one, &two);
     let pair = Pair { back: there.turned(), there, one, two, ones, twos };

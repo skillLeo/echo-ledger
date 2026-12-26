@@ -70,7 +70,7 @@ pub struct Found {
 }
 
 /// A line with its names written the way the list writes them, and what moved (`NameList::write_with_map`).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Written {
     pub text: String,
     /// The names that are written differently now, in the order of the line. They never overlap.
