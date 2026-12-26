@@ -2236,6 +2236,35 @@ impl<'a> Reader<'a> {
             let before = facts[..n].last().into_iter().chain(weak.iter().filter(|w| w.start < start)).max_by_key(|f| f.start);
             facts[n].pieces = before.and_then(|a| self.as_one(a, &facts[n]));
         }
+        for n in 1..facts.len() {
+            if let Some(one) = self.never_two(&facts[n - 1], &facts[n]) {
+                facts[n].pieces = Some(one);
+                (facts[n - 1].odd, facts[n].odd) = (true, true);
+            }
+        }
+    }
+
+    /// Two numbers that nobody says one behind the other: together they are one, and the text alone does not say it for sure. Neither of them is
+    /// ever clear, and beside the whole number in the other ear they are that number.
+    fn never_two(&self, a: &Fact, b: &Fact) -> Option<Pieces> {
+        let (last, first, end) = (self.token_at(a.end - 1)?, self.token_at(b.start)?, self.token_at(b.end - 1)?);
+        let is_number = a.kind == "number" && matches!(b.kind.as_str(), "number" | "amount") && first > last;
+        let value = is_number.then(|| self.hundreds_unsaid(a, b, (last, first, end))).flatten()?;
+        Some(Pieces { at: (a.start, b.end), value, written: None, alone: false, or: Or::Nothing })
+    }
+
+    /// "Four thousand five fifty" is 4,550 with its "hundred" left out, and no 4,005 and 50. "In two thousand five fifty people came" is a year
+    /// and people.
+    fn hundreds_unsaid(&self, a: &Fact, b: &Fact, (last, first, end): (usize, usize, usize)) -> Option<f64> {
+        let (x, y) = (a.value.num().filter(|x| is_int(*x) && *x >= 1000.0)?, b.value.num().filter(|y| is_int(*y) && *y >= 10.0)?);
+        let in_words = [last, first].iter().all(|n| !first_is_digit(self.word(*n)));
+        let is_year = (1900.0..2100.0).contains(&x) && b.kind == "number" && self.thing_after(end);
+        let ones = py_mod(x, 1000.0);
+        if first != last + 1 || !strip(&self.toks[first].gap).is_empty() || !in_words || is_year {
+            return None;
+        }
+        // in Arabic letters "five fifty" is 550 already
+        if ones == 0.0 { (100.0..1000.0).contains(&y).then_some(x + y) } else { (ones < 10.0 && y < 100.0).then_some(x + ones * 99.0 + y) }
     }
 
     /// The two as one number that an engine wrote in two pieces, as it sounds.
@@ -2487,6 +2516,9 @@ impl<'a> Reader<'a> {
             if counted && number(at, 20.0, 90.0) && number(at - 1, 1.0, 9.0) && before.is_none_or(|p| facts[p].kind != "per") {
                 facts[n].odd = true;
                 before.into_iter().for_each(|p| facts[p].odd = true);
+                // أربعة آلاف خمسة خمسين: the thousand in front of them too
+                let thousand = before.and_then(|p| p.checked_sub(1)).filter(|p| at > 1 && facts[*p].kind == "number" && facts[*p].value.num() >= Some(1000.0));
+                thousand.filter(|p| self.token_at(facts[*p].end - 1) == Some(at - 2) && strip(&self.toks[at - 1].gap).is_empty()).into_iter().for_each(|p| facts[p].odd = true);
             }
         }
     }
