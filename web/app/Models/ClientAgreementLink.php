@@ -38,6 +38,7 @@ use Illuminate\Support\Carbon;
  * @property int $wrong
  * @property int $pause_until in seconds, as time() counts them
  * @property bool $locks whether it asks for the last four digits after a day
+ * @property string|null $phone_mark tells the number WhatsApp opened with from another one; it is not the number
  * @property How|null $sent_by how its owner sent it; null: not from Send (App\Services\Madad\Sending)
  * @property Carbon|null $said_sent_at when the owner said that they pressed Send in WhatsApp
  * @property Carbon|null $mail_failed_at when the mail server refused the last email with it
@@ -52,9 +53,9 @@ class ClientAgreementLink extends Model
 
     protected $fillable = ['workspace_id', 'user_id', 'client_id', 'agreement_id', 'token_hash', 'last_sent_at', 'last_answer_at', 'ends_at', 'withdrawn_at',
         'person', 'must_answer', 'language', 'email', 'last4', 'secret', 'wrong', 'pause_until',
-        'locks', 'sent_by', 'said_sent_at', 'mail_failed_at', 'press_asked_at', 'reminder_asked_at', 'reminders'];
+        'locks', 'phone_mark', 'sent_by', 'said_sent_at', 'mail_failed_at', 'press_asked_at', 'reminder_asked_at', 'reminders'];
 
-    protected $hidden = ['token_hash', 'email', 'last4', 'secret'];
+    protected $hidden = ['token_hash', 'email', 'last4', 'secret', 'phone_mark'];
 
     /** @var array<string, mixed> */
     protected $attributes = ['must_answer' => true, 'wrong' => 0, 'pause_until' => 0, 'locks' => true, 'reminders' => 0];

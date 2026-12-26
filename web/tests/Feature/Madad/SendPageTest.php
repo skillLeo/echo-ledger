@@ -312,6 +312,12 @@ it('sends one email from our own address in the owner\'s name, and an answer to 
     'Urdu' => ['ur', 'خالد العمری (بذریعہ EchoLedger)', 'خلاصہ کھولیں'],
 ]);
 
+/** What stands behind /m/a/ in the link of [$person] now. */
+function sendToken(array $w, string $person = 'james'): string
+{
+    return basename((string) app(PageLinks::class)->address(sendLink($w, $person)));
+}
+
 /** The text part of [$mail], in its language. */
 function sendMailText(PageAfterCallMail $mail): string
 {
@@ -349,16 +355,16 @@ it('reads no word of the owner as a link, a picture or a tag in the email', func
 
 it('makes no link of anything that looks like an address in the owner\'s words or name', function () {
     $w = sendWorld('website', ['james'], ['people' => [['name' => ['en' => 'evil.example Al Amri']]]]);
-    $words = "Hi.Please look, BAD.EXAMPLE or 10.0.0.1 or bad\u{FF0E}Example or bad\u{3002}Example.";
+    $words = "Hi.Please look, BAD.EXAMPLE or 10.0.0.1 or bad\u{FF0E}Example or bad\u{3002}Example or bad\u{200D}.\u{200D}Example or ba\u{0301}d\u{0301}.Example, 3.5.";
     sendPress($w, ['how' => 'email', 'email' => ['james' => 'james@example.test'], 'last4' => ['james' => '4711'], 'message' => $words])->assertRedirect();
     Mail::assertQueued(PageAfterCallMail::class, function (PageAfterCallMail $mail): bool {
         foreach ([(string) $mail->render(), sendMailText($mail)] as $part) {
-            expect($part)->toContain("Hi.\u{200C}Please")->not->toMatch('/(?:evil|bad)[.\x{3002}\x{FF0E}]example/iu')->not->toContain('10.0.0.1');
+            expect($part)->toContain('Hi. Please')->toContain('3.5.')->toContain('10. 0. 0. 1')->not->toMatch('/(?:evil|b\p{M}*a\p{M}*d\p{M}*)\p{Cf}*[.\x{3002}\x{FF0E}]\p{Cf}*example/iu')->not->toContain('10.0.0.1');
         }
 
         return true;
     });
-    foreach (["bad\u{FF0E}com", "https\u{FF1A}//x", 'bad.рф/x'] as $link) {
+    foreach (["bad\u{FF0E}com", "https\u{FF1A}//x", 'bad.рф/x', "bad\u{0301}.com", "bad\u{200D}.com", "bad.\u{200D}com"] as $link) {
         sendPress(sendWorld(), ['how' => 'email', 'email' => ['james' => 'james@example.test'], 'last4' => ['james' => '4711'], 'message' => $link])->assertStatus(422)->assertSee('take the link out');
     }
 });
@@ -378,6 +384,62 @@ it('ends the link that went to a wrong address or phone when the right one gets 
     expect(basename((string) app(PageLinks::class)->address(sendLink($w))))->toBe($right);
     sendPress($w, ['phone' => ['james' => '+966 50 123 9999']])->assertStatus(303);
     pageGet($right)->assertNotFound();
+});
+
+it('keeps the lines of the message in both parts of the email', function () {
+    $w = sendWorld();
+    sendPress($w, ['how' => 'email', 'email' => ['james' => 'james@example.test'], 'last4' => ['james' => '4711'], 'message' => "Hello James,\nplease look at it.\n\nKhalid"])->assertRedirect();
+    Mail::assertQueued(PageAfterCallMail::class, function (PageAfterCallMail $mail): bool {
+        [$html, $text] = [(string) $mail->render(), sendMailText($mail)];
+        expect($text)->toMatch('/Hello James,\s*\nplease look at it\.\s*\n\s*Khalid/')->toMatch('/Call summary from .+\n\s*Please say yes/')
+            ->and($html)->toMatch('~Hello James,<br>\s*please look at it\.<br>\s*<br>\s*Khalid~');
+
+        return true;
+    });
+});
+
+it('keeps the digits that are saved when only the address was wrong', function () {
+    $w = sendWorld();
+    sendPress($w, ['how' => 'email', 'email' => ['james' => 'stranger@example.test'], 'last4' => ['james' => '4711']])->assertRedirect();
+    $wrong = sendToken($w);
+    sendPress($w, ['how' => 'email', 'email' => ['james' => 'james@example.test'], 'last4' => ['james' => '']])->assertRedirect();
+    $this->travel(25)->hours();
+    pageGet($wrong)->assertNotFound();
+    pageGet($right = sendToken($w))->assertSee('name="digits"', false);
+    pagePost($right, ['answer' => 'digits', 'digits' => '4711'])->assertOk()->assertSee('name="fingerprint"', false);
+});
+
+it('tells one number from another with the lock off too, and keeps none', function () {
+    $w = sendWorld();
+    $open = ['locks' => '0'];
+    sendPress($w, [...$open, 'phone' => ['james' => '+966 50 123 4711']])->assertStatus(303);
+    $first = sendToken($w);
+    // The same number again, written in another way: the same link. The same last four digits are not the same number.
+    sendPress($w, [...$open, 'phone' => ['james' => '00966501234711']])->assertStatus(303);
+    expect(sendToken($w))->toBe($first)->and(json_encode(DB::table('client_agreement_links')->get()))->not->toContain('501234711');
+    sendPress($w, [...$open, 'phone' => ['james' => '+44 7700 904711']])->assertStatus(303);
+    pageGet($first)->assertNotFound();
+    // From the page that waits nothing is said about the lock: it stays off.
+    sendPress($w, ['has_lock' => null, 'locks' => null, 'phone' => ['james' => '+44 7700 900123']])->assertStatus(303);
+    expect(sendLink($w)->locks)->toBeFalse();
+    $this->travel(25)->hours();
+    pageGet(sendToken($w))->assertOk()->assertDontSee('name="digits"', false);
+});
+
+it('offers no other number than the one it went to, and a second message changes neither the link nor its digits', function () {
+    $w = sendWorld();
+    ClientContact::query()->create(['client_id' => $w['client']->id, 'name' => 'James Carter', 'phone' => '+44 7700 900111']);
+    sendPress($w)->assertStatus(303); // typed: another number than the one of the project
+    $token = sendToken($w);
+    $this->travel(25)->hours();
+    $page = sendGet($w)->assertSee('Did you press Send in WhatsApp?')->assertDontSee('900111');
+    $again = ['seen' => Str::match('/name="seen" value="([0-9a-f]{64})"/', $page->getContent()), 'press' => 'no', 'how' => 'whatsapp', 'to' => 'james', 'language' => 'en', 'phone' => ['james' => '']];
+    $this->actingAs($w['user'], 'web')->post('/madad/pages/'.$w['page'].'/send', $again)->assertStatus(303)->assertRedirectContains('https://wa.me/?text=');
+    expect(sendToken($w))->toBe($token)->and(sendLink($w)->last4)->toBe('4711');
+    // The number of the project is offered where it is the one that was used.
+    sendPress($w, ['phone' => ['james' => '+44 7700 900111']])->assertStatus(303);
+    $this->travel(25)->hours();
+    sendGet($w)->assertSee('Did you press Send in WhatsApp?')->assertSee('900111');
 });
 
 it('sends no email to an address that is none, without a mail server, or when it is too many', function () {
@@ -408,9 +470,13 @@ it('tells the owner when the mail server refused the email', function () {
         return true;
     });
     sendGet($w)->assertSee('The email did not go out')->assertDontSee('You sent the email');
-    // Sent again: the old refusal is over.
+    // The same form with another address is another email.
     sendPress($w, ['how' => 'email', 'email' => ['james' => 'james.right@example.test'], 'last4' => ['james' => '4711']])->assertRedirect();
     sendGet($w)->assertDontSee('did not go out')->assertSee('You sent the email');
+    // The mail server says no late, and the owner has sent the same link in WhatsApp since: that one did go out.
+    sendPress($w)->assertStatus(303);
+    Mail::queued(PageAfterCallMail::class)->last()->failed(new RuntimeException('550 no such user'));
+    sendGet($w)->assertSee('You opened WhatsApp')->assertDontSee('did not go out');
 });
 
 // ---- The link, the files, the lock -------------------------------------------------------------------------------------

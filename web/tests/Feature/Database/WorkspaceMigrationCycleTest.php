@@ -2642,7 +2642,7 @@ it('adds how a link was sent, leaves the links that are there as they were, and 
     $db = cycleConnection();
     $schema = $db->getSchemaBuilder();
     $columns = fn (): array => $schema->getColumnListing('client_agreement_links');
-    $new = ['locks', 'sent_by', 'said_sent_at', 'mail_failed_at', 'press_asked_at', 'reminder_asked_at', 'reminders'];
+    $new = ['locks', 'phone_mark', 'sent_by', 'said_sent_at', 'mail_failed_at', 'press_asked_at', 'reminder_asked_at', 'reminders'];
     cycleArtisan('migrate:fresh');
     $everything = $columns();
     cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_LINK_SENT)]);
@@ -2658,7 +2658,7 @@ it('adds how a link was sent, leaves the links that are there as they were, and 
     cycleArtisan('migrate');
     $link = (array) $db->table('client_agreement_links')->first();
     expect($columns())->toEqualCanonicalizing($everything)->and(array_diff_key($link, array_flip($new)))->toBe($row)
-        ->and([(int) $link['locks'], $link['sent_by'], $link['said_sent_at'], $link['mail_failed_at'], $link['press_asked_at'], $link['reminder_asked_at'], (int) $link['reminders']])->toBe([1, null, null, null, null, null, 0]);
+        ->and([(int) $link['locks'], $link['phone_mark'], $link['sent_by'], $link['said_sent_at'], $link['mail_failed_at'], $link['press_asked_at'], $link['reminder_asked_at'], (int) $link['reminders']])->toBe([1, null, null, null, null, null, null, 0]);
     cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_LINK_SENT)]);
     expect((array) $db->table('client_agreement_links')->first())->toBe($row);
     cycleArtisan('migrate');

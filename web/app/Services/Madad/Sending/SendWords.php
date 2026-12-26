@@ -21,10 +21,18 @@ final class SendWords
         return $with === [] ? $words : strtr($words, array_combine(array_map(static fn (string $name): string => ':'.$name, array_keys($with)), array_values($with)));
     }
 
-    /** [$text] with nothing in it that a mail program turns into a link by itself: a sign nobody sees stands after each dot inside a word. */
+    /**
+     * [$text] with nothing in it that a mail program turns into a link by itself: a space stands after each dot that a word follows.
+     * A sign nobody sees is not enough, as a browser takes it out of an address again. 3.5 stays 3.5.
+     */
     public static function unlinked(string $text): string
     {
-        return (string) preg_replace('/(?<=[\p{L}\p{N}-])[.\x{3002}\x{FF0E}\x{FF61}](?=[\p{L}\p{N}])/u', "$0\u{200C}", $text);
+        $dot = '[.\x{3002}\x{FF0E}\x{FF61}\x{FE52}\x{2024}]';
+
+        // An address of four numbers too.
+        $text = (string) preg_replace_callback("/\d+(?:{$dot}\d+){2,}/u", static fn (array $numbers): string => (string) preg_replace("/{$dot}/u", '$0 ', $numbers[0]), str_replace('://', ': ', $text));
+
+        return (string) preg_replace("/(?:(?<!\d){$dot}|{$dot}(?!\d))(?=[^\s\p{P}])/u", '$0 ', $text);
     }
 
     public static function isRightToLeft(string $language): bool

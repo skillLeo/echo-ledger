@@ -3,13 +3,14 @@
     HTML with no empty line in them, so nothing in them is read as Markdown; they are escaped, and nothing in them becomes a link.
 --}}
 @php
-    $lines = fn (string $text): string => implode('<br>', array_map(e(...), explode("\n", $text)));
+    $lines = fn (string $text): string => implode("<br>\n", array_map(e(...), explode("\n", $text)));
 @endphp
 <x-mail::message :privacy="$say('mail_privacy')" :terms="$say('mail_terms')">
 <p>{!! $lines($says) !!}</p>
 
 <x-mail::panel>
-<p style="margin: 0;">{{ $say('mail_box') }}<br><strong>{{ $say('mail_ask') }}</strong></p>
+<p style="margin: 0;">{{ $say('mail_box') }}<br>
+<strong>{{ $say('mail_ask') }}</strong></p>
 </x-mail::panel>
 
 <x-mail::button :url="$url">

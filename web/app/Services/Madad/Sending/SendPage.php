@@ -114,7 +114,7 @@ final class SendPage
             $asks = $sent === null || ! $answers || $answer !== null || ! $this->page->state()->isOut() ? null : $this->asks($sent, $id);
             $reminder = $asks === 'reminder' ? $this->reminder() : ['is' => null, 'from' => null];
             $people[] = ['id' => $id, 'name' => $name, 'first' => FirstName::of($name) ?? $name, 'answers' => $answers,
-                'phone' => (string) $contact?->phone, 'email' => (string) ($link->email ?? $contact?->email), 'language' => $sent->language ?? $contact?->language, 'link' => $sent, 'address' => $sent === null ? null : app(PageLinks::class)->address($sent),
+                'phone' => $this->phoneFor($sent, $id, (string) $contact?->phone), 'email' => (string) ($link->email ?? $contact?->email), 'language' => $sent->language ?? $contact?->language, 'link' => $sent, 'address' => $sent === null ? null : app(PageLinks::class)->address($sent),
                 'sent_at' => $sent?->last_sent_at->getTimestamp(), 'opened_at' => $this->openedAt($id), 'answer' => $answer, 'asks' => $asks, 'reminder' => $reminder['is'], 'reminder_from' => $reminder['from']];
         }
 
@@ -185,7 +185,13 @@ final class SendPage
         $now = self::of($this->pageId, $this->workspaceId, $this->owner) ?? throw new CannotSend('ended', 'page');
         $links = app(PageLinks::class);
         $link = $links->current($this->pageId, $this->workspaceId, (int) $this->owner->id, $order->to);
-        if ($order->locks !== false && $last4 === null && ($link === null || ($order->locks === true && $link->last4 === null))) {
+        // Another address, another phone or other digits: the first ones may have been somebody else's, so the link that went there ends.
+        $isOtherPhone = $link !== null && $phone !== null && $this->isOtherPhone($link, $order->to, $phone);
+        $isElsewhere = $isOtherPhone || ($email !== null && $link?->email !== null && strcasecmp($email, $link->email) !== 0) || ($last4 !== null && $link?->last4 !== null && $last4 !== $link->last4);
+        // Typed digits count first. Those that are saved stay with the person, also when only their address was wrong.
+        $locks = $order->locks ?? $link->locks ?? true;
+        $digits = $last4 ?? ($isOtherPhone ? null : $link?->last4) ?? ($locks ? self::endOf($phone) : null);
+        if ($locks && $digits === null) {
             throw new CannotSend('last4_needed', 'last4');
         }
         $isAgain = $order->press !== '' && Cache::has($this->pressKey($order));
@@ -200,12 +206,10 @@ final class SendPage
         }
         $now->sendPage($order);
 
-        // Another address or another phone: the first one may have been somebody else's, so the link that went there ends.
-        $isElsewhere = $link !== null && (($email !== null && $link->email !== null && strcasecmp($email, $link->email) !== 0) || ($last4 !== null && $link->last4 !== null && $last4 !== $link->last4));
         if ($link === null || $isElsewhere || ! app(AgreementLinks::class)->sentAgain($link)) {
-            ['link' => $link] = $links->make($this->pageId, $this->projectId(), $this->workspaceId, (int) $this->owner->id, $order->to, $last4, $email, $order->language);
+            ['link' => $link] = $links->make($this->pageId, $this->projectId(), $this->workspaceId, (int) $this->owner->id, $order->to, $digits, $email, $order->language);
         }
-        $link->refresh()->update([...($last4 === null ? [] : ['last4' => $last4]), ...($email === null ? [] : ['email' => $email]), ...($order->locks === null ? [] : ['locks' => $order->locks]), 'language' => $order->language, 'sent_by' => $order->how,
+        $link->refresh()->update(['last4' => $digits, 'locks' => $locks, ...($email === null ? [] : ['email' => $email]), ...($phone === null ? [] : ['phone_mark' => $this->markOf($order->to, $phone)]), 'language' => $order->language, 'sent_by' => $order->how,
             'said_sent_at' => null, 'mail_failed_at' => null, 'press_asked_at' => null, 'reminder_asked_at' => null, 'reminders' => $link->reminders + ($order->isReminder && ! $isAgain ? 1 : 0)]);
         $address = $links->address($link) ?? throw new CannotSend('failed');
         if ($order->press !== '') {
@@ -217,6 +221,29 @@ final class SendPage
             How::Email => $this->mail($order, $text, $address, (string) $email, $link),
             How::Link => null,
         };
+    }
+
+    /** Whether [$phone] is not the one [$link] went to. Not known, as the owner picked the chat in WhatsApp: its last digits tell, else it is another. */
+    private function isOtherPhone(ClientAgreementLink $link, string $person, PhoneNumber $phone): bool
+    {
+        return match (true) {
+            $link->phone_mark !== null => ! hash_equals($link->phone_mark, $this->markOf($person, $phone)),
+            $link->last4 !== null => $link->last4 !== self::endOf($phone),
+            default => $link->sent_by === How::WhatsApp,
+        };
+    }
+
+    /** A number as a mark that only this server can make, for one person of one page: the number itself is not kept. */
+    private function markOf(string $person, PhoneNumber $phone): string
+    {
+        return hash_hmac('sha256', $this->pageId.'|'.$person.'|'.$phone->written(), (string) config('app.key'));
+    }
+
+    private static function endOf(?PhoneNumber $phone): ?string
+    {
+        $end = substr((string) preg_replace('/\D+/', '', (string) $phone?->written()), -4);
+
+        return strlen($end) === 4 ? $end : null;
     }
 
     /** The first press sends the page itself, with who must say yes. After it both stay as they are. */
@@ -318,6 +345,14 @@ final class SendPage
         return $found->count() === 1 ? $found->first() : null;
     }
 
+    /** The number to offer for [$person]: the one in the project, unless the link went to another one. That one is not kept, so none is offered. */
+    private function phoneFor(?ClientAgreementLink $sent, string $person, string $inProject): string
+    {
+        $phone = $inProject === '' ? null : PhoneNumber::read($inProject);
+
+        return $sent?->sent_by === How::WhatsApp && ($phone === null || $this->isOtherPhone($sent, $person, $phone)) ? '' : $inProject;
+    }
+
     // ---- What was typed ------------------------------------------------------------------------------------------------
 
     private function message(Order $order): string
@@ -331,7 +366,8 @@ final class SendPage
         }
         // The email goes out from our address, so it is never a door to somebody else's page. This is the friendly no; what still
         // looks like an address is no link in the email either (SendWords::unlinked).
-        if ($order->how === How::Email && preg_match('~://|(?<![\p{L}\p{N}])www\.|[\p{L}\p{N}-]\.(?:[a-z]{2,}(?![\p{L}\p{N}])|\p{L}{2,}/)~u', (string) Normalizer::normalize($text, Normalizer::FORM_KC)) === 1) {
+        $bare = (string) preg_replace('/[\p{M}\p{Cf}]+/u', '', (string) Normalizer::normalize($text, Normalizer::FORM_KD));
+        if ($order->how === How::Email && preg_match('~://|(?<![\p{L}\p{N}])www\.|[\p{L}\p{N}_-]\.(?:[a-z]{2,}(?![\p{L}\p{N}])|\p{L}{2,}/)~u', $bare) === 1) {
             throw new CannotSend('no_links', 'message');
         }
 
@@ -371,14 +407,11 @@ final class SendPage
         return strlen($email) <= 254 && filter_var($email, FILTER_VALIDATE_EMAIL) !== false ? $email : throw new CannotSend('bad_email', 'email');
     }
 
-    /** The four digits for the lock: typed, else the last ones of the number WhatsApp opens. Null: none were given now. */
+    /** The four digits for the lock as they were typed. Null: none were. */
     private function last4(Order $order): ?string
     {
-        if ($order->locks === false) {
-            return null;
-        }
-        $digits = trim($order->last4) === '' ? substr((string) preg_replace('/\D+/', '', (string) $this->phone($order)?->written()), -4) : PageText::plainDigits(trim($order->last4));
-        if ($digits === '') {
+        $digits = PageText::plainDigits(trim($order->last4));
+        if ($order->locks === false || $digits === '') {
             return null;
         }
 
@@ -403,7 +436,7 @@ final class SendPage
     private function mail(Order $order, string $text, string $address, string $email, ClientAgreementLink $link): null
     {
         try {
-            Mail::to($email)->locale($order->language)->queue(new PageAfterCallMail($order->language, FirstName::plain($this->name($this->page->owner, $order->language)), (string) $this->owner->email, $text, $address, $link->id));
+            Mail::to($email)->locale($order->language)->queue(new PageAfterCallMail($order->language, FirstName::plain($this->name($this->page->owner, $order->language)), (string) $this->owner->email, $text, $address, $link->id, $link->last_sent_at->getTimestamp()));
         } catch (Throwable $e) {
             report($e);
             Cache::forget($this->pressKey($order));
@@ -428,6 +461,6 @@ final class SendPage
 
     private function pressKey(Order $order): string
     {
-        return 'madad-page-press:'.$this->pageId.':'.hash('sha256', $order->press.'|'.$order->to.'|'.$order->how->value);
+        return 'madad-page-press:'.$this->pageId.':'.hash('sha256', implode('|', [$order->press, $order->to, $order->how->value, $order->email, $order->message]));
     }
 }

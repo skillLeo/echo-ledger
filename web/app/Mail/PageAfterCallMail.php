@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Mail;
 
 use App\Models\ClientAgreementLink;
+use App\Services\Madad\Sending\How;
 use App\Services\Madad\Sending\SendWords;
 use App\Support\Brand;
 use Illuminate\Mail\Mailables\Address;
@@ -25,6 +26,7 @@ final class PageAfterCallMail extends AccountMail
         public readonly string $words,
         public readonly string $url,
         public readonly string $linkId,
+        public readonly int $sentAt,
     ) {}
 
     public function envelope(): Envelope
@@ -36,10 +38,13 @@ final class PageAfterCallMail extends AccountMail
         );
     }
 
-    /** The mail server said no each time: the page "Send" tells its owner. */
+    /** The mail server said no each time: the page "Send" tells its owner, unless they have sent the link once more since. */
     public function failed(Throwable $e): void
     {
-        ClientAgreementLink::acrossPeople()->find($this->linkId)?->update(['mail_failed_at' => now()]);
+        $link = ClientAgreementLink::acrossPeople()->find($this->linkId);
+        if ($link?->sent_by === How::Email && $link->last_sent_at->getTimestamp() === $this->sentAt) {
+            $link->update(['mail_failed_at' => now()]);
+        }
     }
 
     protected function subjectLine(): string
