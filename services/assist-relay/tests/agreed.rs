@@ -190,6 +190,19 @@ async fn agree_on(relay: &Relay, app: &mut App, offer: &'static str) {
     assert_eq!(state(app), "agreed");
 }
 
+/// Both agree on the website and then on the hosting, and the server has both. What they say right after a yes still belongs to
+/// that yes, so the second price comes later.
+async fn agree_on_both(relay: &Relay, server: &Server) -> App {
+    let mut app = agree(relay).await;
+    later(&mut app, 10_000).await;
+    has_saved(server, 1).await;
+    agree_on(relay, &mut app, HOSTING).await;
+    later(&mut app, 10_000).await;
+    let saved = has_saved(server, 2).await.remove(1);
+    assert_eq!(topics(&saved["items"]), ["t-website", "t-hosting"]);
+    app
+}
+
 /// Every row of the deal as the windows have it.
 fn rows(app: &App) -> &[Value] {
     let items = &newest(app, "agreed.changed").expect("a deal")["items"];
@@ -356,6 +369,9 @@ async fn a_relay_that_begins_in_the_call_goes_on_with_the_deal() {
         saved["keeps"][0].get("deal").is_none(),
         "nobody here heard what it was"
     );
+    // The server keeps it only when it has this one.
+    let version = |of: &str| saved[of][0]["version"].clone();
+    assert_eq!((version("keeps"), version("items")), (json!(1), json!(1)));
 
     // A new price for the first one: the record takes the new yes, as its version is higher.
     agree_on(&relay, &mut app, LESS).await;
@@ -366,6 +382,151 @@ async fn a_relay_that_begins_in_the_call_goes_on_with_the_deal() {
         (topics(&saved["items"]).len(), saved.get("keeps")),
         (2, None)
     );
+}
+
+/// Our user says by hand that they agree to a new price while no relay is there. The server still has the old one, and it is
+/// told which version the app has, though nothing is agreed after that.
+#[tokio::test]
+async fn a_yes_by_hand_while_no_relay_was_there_is_not_the_old_price() {
+    let (first, before) = world().await;
+    let mut app = agree(&first).await;
+    later(&mut app, 10_000).await;
+    let saved = has_saved(&before, 1).await.remove(0);
+    assert_eq!(saved["items"][0]["version"], 1);
+
+    say(&first, &mut app, Side::Them, LESS).await;
+    app.command("agreed.read_back", json!({})).await;
+    app.pass(100).await;
+    say(&first, &mut app, Side::Me, LESS).await;
+    assert_eq!(state(&app), "waiting_them");
+    app.put("relay", json!("away")).await;
+    app.command("agreed.they_said_yes", json!({})).await;
+    let website = ("t-website".to_owned(), 2, 4_500.0);
+    assert_eq!(points(&app), [website.clone()]);
+
+    let (relay, server) = world().await;
+    app.moves_to(&relay, &with_file(2, "p_1", 1)).await;
+    app.pass(300).await;
+    assert_eq!(points(&app), [website]);
+    // The relay before may still be sending its last one: it tries again after half a minute at the latest.
+    later(&mut app, 30_000).await;
+    assert_eq!(server.saved(), Vec::<Value>::new());
+    later(&mut app, 10_000).await;
+    let saved = has_saved(&server, 1).await.remove(0);
+    assert_eq!(saved["items"], json!([]));
+    assert_eq!(topics(&saved["keeps"]), ["t-website"]);
+    let kept = &saved["keeps"][0];
+    let by_hand = &rows(&app)[0]["deal"]["proof"][2];
+    assert_eq!((&kept["version"], by_hand["kind"].as_str()), (&json!(2), Some("user")));
+    assert_eq!(kept["yes"], by_hand["at"]);
+    assert_ne!(kept["yes"], Value::Null);
+    // Said once.
+    later(&mut app, 60_000).await;
+    assert_eq!(server.saved().len(), 1);
+}
+
+/// The call ends before the server was told: then it is told at once.
+#[tokio::test]
+async fn what_the_app_has_from_before_is_told_at_the_end_too() {
+    let (first, _) = world().await;
+    let mut app = agree(&first).await;
+    let (relay, server) = world().await;
+    app.moves_to(&relay, &with_file(2, "p_1", 1)).await;
+    app.pass(300).await;
+    let mut over = newest(&app, "call.state").expect("a state").clone();
+    over["state"] = json!("ended");
+    app.put("call", over).await;
+    let saved = has_saved(&server, 1).await.remove(0);
+    assert_eq!((&saved["items"], topics(&saved["keeps"])), (&json!([]), vec!["t-website"]));
+}
+
+/// The same relay is back after our user said by hand that they agree. Another point was agreed here meanwhile, and the server
+/// has the older price.
+#[tokio::test]
+async fn a_yes_by_hand_while_this_relay_was_away_takes_the_old_price_out() {
+    let (relay, server) = world().await;
+    let mut app = agree_on_both(&relay, &server).await;
+
+    say(&relay, &mut app, Side::Them, LESS).await;
+    app.command("agreed.read_back", json!({})).await;
+    app.pass(100).await;
+    say(&relay, &mut app, Side::Me, LESS).await;
+    app.put("relay", json!("away")).await;
+    app.command("agreed.they_said_yes", json!({})).await;
+    app.moves_to(&relay, &with_file(2, "p_1", 1)).await;
+    app.pass(300).await;
+    let website = ("t-website".to_owned(), 2, 4_500.0);
+    assert!(points(&app).contains(&website), "{:?}", points(&app));
+
+    later(&mut app, 60_000).await;
+    let saved = server.saved();
+    let last = saved.last().expect("a message");
+    let has_old = |item: &Value| item["deal"]["value"]["value"] == json!(5_000);
+    assert!(!last["items"].as_array().unwrap().iter().any(has_old), "{last:#}");
+    let keeps_old = |kept: &Value| kept["id"] == "t-website" && kept["version"] == json!(1);
+    assert!(!last["keeps"].as_array().is_some_and(|keeps| keeps.iter().any(keeps_old)), "{last:#}");
+    assert!(saved.len() > 2, "the server is told");
+}
+
+/// A line of the deal is taken back while no relay is there. The app does not have it as agreed any more, and the server is told.
+#[tokio::test]
+async fn a_deal_that_the_app_lost_while_no_relay_was_there_is_told() {
+    let (first, before) = world().await;
+    let mut app = agree(&first).await;
+    later(&mut app, 10_000).await;
+    has_saved(&before, 1).await;
+    app.put("relay", json!("away")).await;
+    let line = newest(&app, "line.settled").expect("their yes")["line"].clone();
+    assert_eq!(line["side"], "them");
+    let gone = json!({"side": "them", "ear_line": line["start_ms"], "reason": "echo"});
+    app.put("gone", gone).await;
+    assert_ne!(state(&app), "agreed");
+
+    let (relay, server) = world().await;
+    app.moves_to(&relay, &with_file(2, "p_1", 1)).await;
+    app.pass(300).await;
+    later(&mut app, 40_000).await;
+    let saved = has_saved(&server, 1).await.remove(0);
+    assert_eq!((&saved["items"], saved.get("keeps")), (&json!([]), None));
+}
+
+/// The server takes two messages with one time for the same message. So one that says less than the yes before it has its own.
+#[tokio::test]
+async fn a_point_that_goes_after_the_yes_is_told_in_a_message_of_its_own() {
+    let (relay, server) = world().await;
+    let mut app = agree_on_both(&relay, &server).await;
+    let hosting = rows(&app).iter().find(|item| item["topic"]["id"] == "t-hosting");
+    let id = hosting.expect("the hosting")["id"].clone();
+    app.command("agreed.remove", json!({"item_id": id})).await;
+    app.pass(300).await;
+    assert_eq!(points(&app), [("t-website".to_owned(), 1, 5_000.0)]);
+    later(&mut app, 10_000).await;
+    let saved = has_saved(&server, 3).await;
+    assert_eq!(topics(&saved[2]["items"]), ["t-website"]);
+    let at = |of: &Value| of["agreed_at"].as_str().unwrap().to_owned();
+    assert!(at(&saved[2]) > at(&saved[1]), "{} {}", at(&saved[1]), at(&saved[2]));
+}
+
+/// They take the second yes back at once. The first price counts again, by the count that the app has now and by its own yes.
+#[tokio::test]
+async fn an_older_price_that_counts_again_goes_with_the_count_of_the_app() {
+    let (relay, server) = world().await;
+    let mut app = agree(&relay).await;
+    later(&mut app, 10_000).await;
+    let first = has_saved(&server, 1).await.remove(0);
+    agree_on(&relay, &mut app, LESS).await;
+    say(&relay, &mut app, Side::Them, "No wait, that is too much.").await;
+    assert_eq!(points(&app), [("t-website".to_owned(), 2, 5_000.0)]);
+    later(&mut app, 10_000).await;
+    let again = has_saved(&server, 2).await.remove(1);
+    let of = |saved: &Value| {
+        let item = &saved["items"][0];
+        let deal = &item["deal"];
+        (item["version"].as_u64(), deal["value"]["value"].as_f64(), deal["proof"][2]["line_id"].clone())
+    };
+    let yes = of(&first).2;
+    assert_eq!(of(&first), (Some(1), Some(5_000.0), yes.clone()));
+    assert_eq!(of(&again), (Some(2), Some(5_000.0), yes));
 }
 
 /// Our user takes out what was agreed before this relay was there: the server is told, though nothing else is agreed.

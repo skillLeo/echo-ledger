@@ -20,6 +20,7 @@ use Illuminate\Database\Query\Grammars\SQLiteGrammar;
 use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Exceptions;
@@ -92,7 +93,7 @@ function dealItem(int $amount = 4500, array $more = []): array
 /** A second point: half of it before the work starts, our user's yes and theirs by hand. */
 function dealDeposit(int $percent = 50): array
 {
-    return ['topic' => ['id' => 'first-payment', 'names' => ['en' => 'First payment', 'ar' => 'الدفعة الأولى', 'ur' => 'پہلی ادائیگی']],
+    return ['id' => 'ag-2', 'version' => 1, 'topic' => ['id' => 'first-payment', 'names' => ['en' => 'First payment', 'ar' => 'الدفعة الأولى', 'ur' => 'پہلی ادائیگی']],
         'words' => ['en' => "{$percent}%", 'ar' => "{$percent}%", 'ur' => "{$percent}%"],
         'deal' => ['value' => ['kind' => 'percent', 'value' => $percent], 'proof' => [
             dealLine('me', 9, 90_000, "We need {$percent}% first."),
@@ -259,6 +260,19 @@ it('makes a changed deal version 2 and leaves version 1 as it was', function ():
     expect(dealsOf($this->file)[2]['shown']['en']['points'])->toBe([['Website', '4,500 SAR']])->and(dealsOf($this->file)[2]['root_id'])->toBe($one['id']);
 });
 
+it('keeps the time of the yes when a point only goes, or an older value counts again', function (): void {
+    $times = fn (): array => array_map(static fn (array $deal): string => $deal['agreed_at']->toTimeString(), dealsOf($this->file));
+    sendDeal(dealBody($this->call, [dealItem(5000), dealDeposit()], '2027-01-05T11:10:00+03:00'))->assertJsonPath('version', 1);
+    sendDeal(dealBody($this->call, [dealItem(5000)], '2027-01-05T11:12:00+03:00'))->assertJsonPath('version', 2);
+    // Counted once more in the app, on the same yes.
+    sendDeal(dealBody($this->call, [dealItem(5000, ['version' => 2])], '2027-01-05T11:14:00+03:00'))->assertJsonPath('version', 3);
+    expect($times())->toBe(['08:10:00', '08:10:00', '08:10:00']);
+    // A new line of theirs, or another price, is a new yes.
+    sendDeal(dealBody($this->call, [dealItem(5000, ['version' => 3, 'deal' => ['proof' => [2 => ['line_id' => 'them-31']]]])], '2027-01-05T11:16:00+03:00'))->assertJsonPath('version', 4);
+    sendDeal(dealBody($this->call, [dealItem(4500, ['version' => 4, 'deal' => ['proof' => [2 => ['line_id' => 'them-31']]]])], '2027-01-05T11:18:00+03:00'))->assertJsonPath('version', 5);
+    expect(array_slice($times(), 3))->toBe(['08:16:00', '08:18:00']);
+});
+
 it('takes another point for another deal, also when it has the same value', function (): void {
     sendDeal(dealBody($this->call, [dealItem(5000)]))->assertOk()->assertJsonPath('version', 1);
     $deposit = dealItem(5000, ['topic' => ['id' => 'deposit', 'names' => ['en' => 'Deposit', 'ar' => 'العربون', 'ur' => 'بیعانہ']]]);
@@ -345,10 +359,10 @@ it('goes on with what still stands when the version after it was taken back', fu
         ->and($deal['shown']['en']['points'])->toBe([['Website', '4,300 SAR'], ['First payment', '50%']])->and(dealsSaved())->toBe(3);
 });
 
-/** A topic as the relay names it when another relay heard the deal: without a value. */
-function dealKept(string $id = 'website', string $name = 'Website'): array
+/** A topic as the relay names it when another relay heard the deal: which one the app has, and never its value. */
+function dealKept(string $id = 'website', string $name = 'Website', int $version = 1, string $yes = 'them-12'): array
 {
-    return ['id' => $id, 'names' => ['en' => $name, 'ar' => $name, 'ur' => $name]];
+    return ['id' => $id, 'version' => $version, 'yes' => $yes, 'names' => ['en' => $name, 'ar' => $name, 'ur' => $name]];
 }
 
 describe('a relay that was started again in the call', function (): void {
@@ -374,6 +388,77 @@ describe('a relay that was started again in the call', function (): void {
         // And without its name it goes, as before.
         sendDeal(dealBody($this->call, [dealDeposit()], '2027-01-05T11:24:00+03:00'))->assertJsonPath('version', 4);
         expect(($this->shown)())->toBe([['First payment', '50%']]);
+    });
+
+    it('keeps nothing that the app has in another way', function (int $version, string $yes, array $items, array $left): void {
+        // Our user said by hand that both agree to 4,300 while no relay was there, and only the app has it. Or the app never
+        // heard of the newest yes, or an older one counts there again. Better nothing agreed there than a wrong number.
+        sendDeal(dealBody($this->call, [dealItem(4500, ['version' => 2]), dealDeposit()], '2027-01-05T11:20:00+03:00'))->assertJsonPath('version', 2);
+        $kept = ['keeps' => [dealKept(version: $version, yes: $yes), dealKept('first-payment', 'First payment', yes: '2027-01-05T11:19:50+03:00')]];
+        sendDeal(dealBody($this->call, $items, '2027-01-05T11:21:00+03:00', $kept))->assertOk();
+        $stand = array_values(array_filter(dealsOf($this->file), fn (array $deal): bool => $deal['withdrawn_at'] === null));
+        expect(end($stand)['shown']['en']['points'])->toBe($left);
+    })->with([
+        'the same' => [2, 'them-12', [], [['Website', '4,500 SAR'], ['First payment', '50%']]],
+        'a newer one' => [3, '2027-01-05T11:20:30+03:00', [], [['First payment', '50%']]],
+        'an older one' => [1, 'them-12', [], [['First payment', '50%']]],
+        'the same count, and another yes' => [2, 'them-8', [], [['First payment', '50%']]],
+        'a newer one, and something else is agreed' => fn (): array => [3, 'them-20', [dealItem(300, ['topic' => ['id' => 'hosting', 'names' => ['en' => 'Hosting', 'ar' => 'الاستضافة', 'ur' => 'ہوسٹنگ']]])],
+            [['First payment', '50%'], ['Hosting', '300 SAR']]],
+    ]);
+
+    it('keeps nothing of a name whose version or yes cannot be right, and takes the rest of the message', function (array $bad): void {
+        sendDeal(dealBody($this->call, [dealItem(4500), dealDeposit()], '2027-01-05T11:20:00+03:00'))->assertJsonPath('version', 2);
+        $kept = [array_filter([...dealKept(), ...$bad], static fn (mixed $value): bool => $value !== null), dealKept('first-payment', 'First payment', yes: '2027-01-05T11:19:50+03:00')];
+        sendDeal(dealBody($this->call, [], '2027-01-05T11:21:00+03:00', ['keeps' => $kept]))->assertOk()->assertJsonPath('version', 3);
+        expect(($this->shown)())->toBe([['First payment', '50%']]);
+        // Also when it is the only one: then all of the call is taken back.
+        sendDeal(dealBody($this->call, [], '2027-01-05T11:22:00+03:00', ['keeps' => [$kept[0]]]))->assertOk()->assertJsonPath('saved', false);
+        expect(DB::table('client_agreements')->whereNull('withdrawn_at')->count())->toBe(0);
+    })->with([
+        'no version' => [['version' => null]],
+        'version 0' => [['version' => 0]],
+        'a version in words' => [['version' => '1']],
+        'no yes' => [['yes' => null]],
+        'our own line' => [['yes' => 'me-12']],
+        'no line and no time' => [['yes' => 'them-12, and more']],
+        'a list' => [['yes' => ['them-12']]],
+        'far too long' => [['yes' => str_repeat('them-12', 500)]],
+    ]);
+
+    it('keeps a value that both said yes to once more', function (int $version, string $yes): void {
+        // They named another price in between, and then it was this one again. The app has the newer yes, and so has the server.
+        $again = dealItem(4500, ['version' => $version, 'deal' => ['proof' => [2 => ['line_id' => $yes]]]]);
+        sendDeal(dealBody($this->call, [$again], '2027-01-05T11:21:00+03:00'))->assertOk()->assertJsonPath('saved', true)->assertJsonPath('version', 2);
+        sendDeal(dealBody($this->call, [$again], '2027-01-05T11:21:30+03:00'))->assertOk()->assertJsonPath('saved', false)->assertJsonPath('version', 2);
+        sendDeal(dealBody($this->call, [dealDeposit()], '2027-01-05T11:22:00+03:00', ['keeps' => [dealKept(version: $version, yes: $yes)]]))->assertJsonPath('version', 3);
+        expect(($this->shown)())->toBe([['Website', '4,500 SAR'], ['First payment', '50%']]);
+        // By its older yes it is not known any more.
+        sendDeal(dealBody($this->call, [dealDeposit()], '2027-01-05T11:23:00+03:00', ['keeps' => [dealKept()]]))->assertJsonPath('version', 4);
+        expect(($this->shown)())->toBe([['First payment', '50%']]);
+    })->with(['a newer yes' => [2, 'them-31'], 'the same count, and another line' => [1, 'them-31']]);
+
+    it('lets no older message of the relay before undo what the app has', function (): void {
+        $old = dealBody($this->call, [dealItem(4500)], '2027-01-05T11:19:50+03:00');
+        sendDeal(dealBody($this->call, [], '2027-01-05T11:21:00+03:00', ['keeps' => [dealKept(version: 2, yes: '2027-01-05T11:20:30+03:00')]]))->assertOk();
+        sendDeal($old)->assertOk()->assertJsonPath('saved', false);
+        sendDeal(dealBody($this->call, [dealDeposit()], '2027-01-05T11:22:00+03:00'))->assertJsonPath('saved', true);
+        sendDeal(dealBody($this->call, [dealItem(5000)], '2027-01-05T11:20:00+03:00'))->assertStatus(409)->assertJsonPath('code', 'older_agreement');
+        expect(($this->shown)())->toBe([['First payment', '50%']]);
+    });
+
+    it('takes back all of the call when the app has every point in another version', function (): void {
+        sendDeal(dealBody($this->call, [], '2027-01-05T11:21:00+03:00', ['keeps' => [dealKept(version: 2)]]))->assertOk()
+            ->assertExactJson(['saved' => false, 'agreement' => $this->first, 'version' => 1]);
+        expect(DB::table('client_agreements')->whereNull('withdrawn_at')->count())->toBe(0);
+        // One that was saved before the versions stood there is not kept either.
+        $old = sendDeal(dealBody($this->call, [dealItem(4500)], '2027-01-05T11:22:00+03:00'))->assertJsonPath('saved', true)->json('agreement');
+        $row = ClientAgreement::query()->withoutGlobalScopes()->findOrFail($old);
+        $lines = $row->lines;
+        unset($lines['points'][0]['version']);
+        DB::table('client_agreements')->where('id', $old)->update(['lines' => Crypt::encryptString((string) json_encode($lines))]);
+        sendDeal(dealBody($this->call, [], '2027-01-05T11:23:00+03:00', ['keeps' => [dealKept()]]))->assertOk()->assertJsonPath('agreement', $old);
+        expect(DB::table('client_agreements')->whereNull('withdrawn_at')->count())->toBe(0);
     });
 
     it('makes no deal of a name', function (): void {
@@ -414,7 +499,7 @@ describe('a relay that was started again in the call', function (): void {
         'no list' => ['website'],
         'not a topic' => [['website']],
         'with a value' => fn () => [[...dealKept(), 'deal' => dealItem()['deal']]],
-        'a name in one language' => [[['id' => 'website', 'names' => ['en' => 'Website']]]],
+        'a name in one language' => [[['id' => 'website', 'version' => 1, 'yes' => 'them-12', 'names' => ['en' => 'Website']]]],
         'too many' => fn () => array_map(static fn (int $n): array => dealKept("t-{$n}", "Point {$n}"), range(1, 65)),
     ]);
 });
@@ -842,7 +927,7 @@ it('lets no word of a call out: not into a log, an answer, an error report or an
     };
 
     // In the place of every field, down to the last one.
-    $fields = array_keys(array_diff_key(Arr::dot($good), ['items.0.id' => 0, 'items.0.version' => 0])); // these two are not read
+    $fields = array_keys(array_diff_key(Arr::dot($good), ['items.0.id' => 0])); // this one is not read
     expect(count($fields))->toBeGreaterThan(35);
     foreach ($fields as $field) {
         $body = $good;

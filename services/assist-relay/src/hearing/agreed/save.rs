@@ -24,6 +24,9 @@ const SETTLES: Duration = Duration::from_secs(10);
 /// Between two tries when the server cannot be reached or is busy: the first wait, then twice as long each time.
 const FIRST_WAIT: Duration = Duration::from_secs(1);
 const LONGEST_WAIT: Duration = Duration::from_secs(30);
+/// Which agreements the app has from before this relay. The relay before may still be sending the newest of them, and tries at
+/// least once in [`LONGEST_WAIT`]: its word has to be there first, or it would come after this one and stand.
+const NEWS: Duration = Duration::from_secs(40);
 /// So long after the end of a call the server still takes its agreement.
 const TAKEN_AFTER: Duration = Duration::from_secs(10 * 60);
 
@@ -37,10 +40,19 @@ pub(super) struct Agreement {
     pub at: String,
     /// The points as the server takes them. None: nothing is agreed any more.
     pub items: Vec<Value>,
-    /// The topics that were agreed in this call before this relay was there. The server keeps them as it has them.
+    /// The topics that were agreed in this call before this relay was there, each with its version and its yes. The server
+    /// keeps them as it has them, and none that it has in another version.
     pub keeps: Vec<Value>,
     /// One of them is not agreed any more. The server has it from another relay, so it has to be told in any case.
     pub is_less: bool,
+    /// Nobody told the server yet which versions these are. That is told in any case too, after [`NEWS`] or with the next yes.
+    pub is_news: bool,
+}
+
+impl Agreement {
+    fn has_to_be_told(&self) -> bool {
+        self.is_less || self.is_news
+    }
 }
 
 /// The points of an agreement, and the topics it keeps.
@@ -109,7 +121,7 @@ async fn run(
 ) {
     // The points the server has for this record. `None`: a try had no good end, so nobody knows.
     let mut there: Option<There> = Some(There::default());
-    // Only an agreement waits. What takes one back never does, so nothing can come between.
+    // Only an agreement waits, and what was agreed before. What takes one back never does, so nothing can come between.
     let mut waits: Option<(Instant, Agreement, u64)> = None;
     loop {
         let due = waits.as_ref().map(|(due, ..)| *due);
@@ -125,21 +137,29 @@ async fn run(
         let (order, given) = order.map_or((None, 0), |(order, given)| (Some(order), given));
         match order {
             Some(Order::Now(mut agreement)) => {
-                // What still waits may take a point out that the server has from another relay. That is told in any case.
-                agreement.is_less |= waits.take().is_some_and(|(_, waiting, _)| waiting.is_less);
+                // What still waits may be about a point that the server has from another relay. That is told in any case.
+                if let Some((_, waiting, _)) = waits.take() {
+                    agreement.is_less |= waiting.is_less;
+                    agreement.is_news |= waiting.is_news;
+                }
                 // Said again before it left, or back to what the server has: there is nothing to tell.
                 let is_there = |(items, keeps): &There| {
                     *items == agreement.items && (items.is_empty() || *keeps == agreement.keeps)
                 };
-                if !agreement.is_less && there.as_ref().is_some_and(is_there) {
+                if !agreement.has_to_be_told() && there.as_ref().is_some_and(is_there) {
                     continue;
                 }
-                if agreement.items.is_empty() {
+                let wait = match (agreement.items.is_empty(), agreement.is_less) {
+                    (false, _) => Some(SETTLES),
+                    (true, false) if agreement.is_news => Some(NEWS),
+                    (true, _) => None,
+                };
+                if let Some(wait) = wait {
+                    waits = Some((Instant::now() + wait, agreement, given));
+                } else {
                     there = way(&server, &call, &orders, &stops)
                         .send(agreement, given)
                         .await;
-                } else {
-                    waits = Some((Instant::now() + SETTLES, agreement, given));
                 }
             }
             Some(Order::OtherFile) => (waits, there) = (None, Some(There::default())),

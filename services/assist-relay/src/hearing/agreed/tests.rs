@@ -552,6 +552,43 @@ fn of_a_deal_from_before_only_the_names_of_its_points_count() {
     assert!(keeps(&talk).is_empty() && talk.has_green_card());
 }
 
+/// Both agreed on a new value that no card has words for. The older one of the same point does not stay with the server.
+#[test]
+fn a_deal_without_words_leaves_no_older_one_saved() {
+    let deal = |value: Value| {
+        let deal = json!({"value": value, "proof": []});
+        let items = json!([{"id": "ag-1", "version": 1, "topic": names_of("t-website"), "deal": deal}]);
+        serde_json::from_value::<Agreed>(json!({"state": "agreed", "file_id": "p_james", "items": items})).unwrap()
+    };
+    let price = deal(json!({"kind": "amount", "value": 5_000, "unit": "SAR"}));
+    let without_words = deal(json!({"kind": "yesno", "value": "yes"}));
+    let here = ["ag-1".to_owned()];
+    let mut talk = Talk::new("en");
+    talk.agreed.save(&without_words, &here, Vec::new());
+    assert!(talk.agreed.wanted[0].is_empty());
+    talk.agreed.save(&price, &here, Vec::new());
+    assert_eq!(talk.agreed.wanted[0].len(), 1);
+    talk.agreed.save(&without_words, &here, Vec::new());
+    assert!(talk.agreed.wanted[0].is_empty());
+}
+
+/// The server would refuse all of the message for such a name.
+#[test]
+fn a_name_that_no_card_can_have_is_left_out() {
+    let named = |id: &str, ar: &str| {
+        let names = json!({"en": "Website", "ar": ar, "ur": ""});
+        let known = json!({"id": "ag-1", "version": 2, "topic": {"id": id, "names": names}, "deal": {"proof": [
+            {"kind": "this_call", "line_id": "them-9", "said_by": "them"}]}});
+        kept(&serde_json::from_value(known).unwrap())
+    };
+    let good = json!({"id": "t-1", "names": {"en": "Website", "ar": "الموقع", "ur": "Website"}, "version": 2, "yes": "them-9"});
+    assert_eq!(named("t-1", "الموقع"), Some(good));
+    for bad in ["الموقع\u{202e}", "\u{2066}الموقع", "الم\nوقع", "الموقع\u{7f}"] {
+        assert_eq!(named("t-1", bad), None, "{bad:?}");
+    }
+    assert_eq!(named("", "الموقع"), None);
+}
+
 #[test]
 fn a_corrected_line_or_fact_is_no_yes() {
     for kind in [

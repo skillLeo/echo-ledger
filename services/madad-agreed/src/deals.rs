@@ -105,7 +105,7 @@ struct Point {
 }
 
 /// The deal as the readers have it, which points they keep, and which topics the server keeps.
-type Sent = (Agreed, Vec<String>, Vec<Topic>);
+type Sent = (Agreed, Vec<String>, Vec<KnownPoint>);
 
 struct Made {
     round: u32,
@@ -318,7 +318,8 @@ impl Deals {
     /// both agreed on it before this relay was there, or when our user confirmed their yes by hand while it was away. Then the
     /// readers keep what they have of it, and what is said from now on is counted on from there.
     ///
-    /// An app can say anything here. So it says which points there are, and nothing of it is a value, a state or a yes.
+    /// An app can say anything here. So it says which points there are and by which name their yes goes, and nothing of it is a
+    /// value, a state or a yes that counts here.
     pub fn goes_on(&mut self, now: Now, points: Vec<KnownPoint>) -> Vec<Out> {
         let mut out = Vec::new();
         if self.file_id.is_none() {
@@ -334,6 +335,7 @@ impl Deals {
             is_new |= self.know(now, n, known);
         }
         if !is_new {
+            self.send(Reason::FactChanged, &mut out);
             return out;
         }
         let is_known = |offered: &Offered| self.is_known(offered.point);
@@ -352,6 +354,10 @@ impl Deals {
     fn know(&mut self, now: Now, n: u32, known: KnownPoint) -> bool {
         if let Some(old) = self.known.iter_mut().find(|old| old.id == known.id) {
             let is_later = known.version > old.version;
+            if known.version >= old.version {
+                // Its yes may be gone in the app, for a line that changed there.
+                old.yes = known.yes;
+            }
             if is_later {
                 old.version = known.version;
                 self.outdated.insert(known.id.clone());
@@ -1263,8 +1269,7 @@ impl Deals {
         let keeps: Vec<String> = self.known.iter().map(|known| known.id.clone()).collect();
         let is_there =
             |known: &&KnownPoint| known.version > 0 && !self.outdated.contains(&known.id);
-        let before = self.known.iter().filter(is_there);
-        let before: Vec<Topic> = before.map(|known| known.topic.clone()).collect();
+        let before: Vec<KnownPoint> = self.known.iter().filter(is_there).cloned().collect();
         let is_empty = |(deal, keeps, _): &Sent| {
             deal.state == State::None && deal.items.is_empty() && keeps.is_empty()
         };
