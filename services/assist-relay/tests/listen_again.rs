@@ -1357,6 +1357,36 @@ async fn every_sort_of_fact_is_found_again_and_the_right_words_stand_there() {
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
+/// Gulf Arabic for "not" in a line that the engine calls English: the loop reads the line in one language and cannot find the word again.
+/// Then nobody votes, and our user is asked, with both readings.
+#[tokio::test(start_paused = true)]
+async fn a_not_in_another_language_than_its_line_is_asked_and_never_voted_on() {
+    let (with, without) = (
+        "The breakfast مو included this week.",
+        "The breakfast included this week.",
+    );
+    for (one, two) in [(with, without), (without, with)] {
+        for right in [with, without] {
+            let relay = relay();
+            relay
+                .stage
+                .does_first("mai-2.5", &[says(600, two), says(700, right)]);
+            relay.stage.does("groq-whisper", says(900, right));
+            let mut app = App::new(&relay, AGAIN).await;
+            app.line(one, "en", "").await;
+            app.pass(10_000).await;
+            let line = app.now_shown();
+            let facts = line["facts"].as_array().unwrap();
+            let [fact] = &facts[..] else {
+                panic!("{one} / {two}: {facts:?}")
+            };
+            let ears: Vec<&Value> = fact["readings"].as_array().unwrap().iter().map(|reading| &reading["ears"]).collect();
+            assert_eq!(fact["state"], "ask", "{one} / {two}, right: {right}: {fact}");
+            assert_eq!(ears, [1, 1], "{one} / {two}, right: {right}: {fact}");
+        }
+    }
+}
+
 // ---- Our user ----
 
 #[tokio::test(start_paused = true)]

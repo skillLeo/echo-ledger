@@ -341,6 +341,11 @@ fn stands_in(piece: &Piece, own: &Text, other: &Text) -> bool {
     end == first + 1 && (0..other.words.len()).any(|n| row(other, n) == row(own, first))
 }
 
+fn is_next_to(text: &Text, a: Span, b: Span) -> bool {
+    let (a, b) = (text.words_at(a), text.words_at(b));
+    a.1 == b.0 || b.1 == a.0
+}
+
 impl Pair<'_> {
     fn compare(&self, heard: &Heard) -> Outcome {
         let mut both = self.the_same(heard);
@@ -352,20 +357,24 @@ impl Pair<'_> {
         let mut open = Vec::new();
         self.names(heard, &mut left, &mut right, &mut open);
         self.values(heard, &mut left, &mut right, &mut open);
-        // A "no" that is said twice needs its partner once. A "not" that the other ear has nowhere is a doubt, also where the shared rules
-        // see none because that ear wrote a word there that may hold one: nobody has heard it a second time.
-        let nowhere = |piece: &Piece, own: &Text, other: &Text| piece.kind == "not" && !both.iter().any(|(i, _)| self.ones[*i].kind == "not") && !stands_in(piece, own, other);
+        // A "no" that is said twice ("لا ما نقدر") needs its partner once. Every other "not" that the other ear has nowhere is a doubt, also
+        // where the shared rules see none because that ear wrote a word there that may hold one: nobody has heard it a second time.
+        let nowhere = |piece: &Piece, own: &Text, other: &Text, shared: &[Span]| {
+            piece.kind == "not" && !shared.iter().any(|at| is_next_to(own, piece.at, *at)) && !stands_in(piece, own, other)
+        };
+        let nots = |pieces: &[Piece], of: fn(&(usize, usize)) -> usize| -> Vec<Span> { both.iter().map(|pair| &pieces[of(pair)]).filter(|piece| piece.kind == "not").map(|piece| piece.at).collect() };
+        let (first_nots, second_nots) = (nots(&self.ones, |pair| pair.0), nots(&self.twos, |pair| pair.1));
         let mut alone = Vec::new();
         for i in (0..self.ones.len()).filter(|i| left[*i]) {
             let differs = heard.differs.iter().filter_map(|d| d.first.as_ref());
-            if self.settled(&self.ones[i], differs) && !nowhere(&self.ones[i], &self.one, &self.two) {
+            if self.settled(&self.ones[i], differs) && !nowhere(&self.ones[i], &self.one, &self.two, &first_nots) {
                 alone.push(i);
             } else {
                 open.push((Side::Fact(i), Side::Nothing));
             }
         }
         let second = |j: &usize| self.settled(&self.twos[*j], heard.differs.iter().filter_map(|d| d.second.as_ref()));
-        open.extend((0..self.twos.len()).filter(|j| right[*j] && (!second(j) || nowhere(&self.twos[*j], &self.two, &self.one))).map(|j| (Side::Nothing, Side::Fact(j))));
+        open.extend((0..self.twos.len()).filter(|j| right[*j] && (!second(j) || nowhere(&self.twos[*j], &self.two, &self.one, &second_nots))).map(|j| (Side::Nothing, Side::Fact(j))));
         Outcome { both, open, alone }
     }
 

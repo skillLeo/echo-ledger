@@ -116,6 +116,12 @@ fn all(text: &Text, names: &NameList, maybe: &[Span], shared: Vec<Core>) -> Look
     for at in maybe {
         put(&mut found, Piece { covers: vec![*at], ..Piece::new("not", Some(json!("not")), *at) });
     }
+    for at in &text.nots {
+        // Beside what the line has in its own language, never in place of it.
+        if !found.iter().any(|piece| overlap(piece.at, *at)) {
+            put(&mut found, Piece { covers: vec![*at], ..Piece::new("not", Some(json!("not")), *at) });
+        }
+    }
     if let Some(answer) = answer(text) {
         put(&mut found, answer);
     }

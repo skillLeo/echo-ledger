@@ -594,6 +594,11 @@ fn settle(lang: &str, one: &str, other: &str, unsure: &str) -> Settled {
     with_ear2(&job(one, lang, words(one, &unsure), &names), &ear2(other), &names)
 }
 
+/// "clear amount 250 «two-fifty» [...]" without the words it stands on.
+fn kinds_and_values(rows: &[String]) -> Vec<&str> {
+    rows.iter().map(|row| row.split(" «").next().unwrap()).collect()
+}
+
 fn short(settled: &Settled) -> Vec<String> {
     settled.facts.iter().map(|f| settled_row(f, &settled.shown.text)).collect()
 }
@@ -981,28 +986,70 @@ fn a_line_in_two_languages_is_read_with_the_words_of_both() {
         assert!(matches!(&nots(&both)[..], [one] if one.starts_with("clear")), "{line}: {:#?}", short(&both));
         assert_eq!(finished(&heard(line, "en"), &names()).1.iter().filter(|f| f.kind == "not").count(), 1, "{line}");
     }
+    // One word of Arabic or Urdu, a name too, takes nothing from what the English lists know, and gives nothing else its value.
+    for (line, fact) in [
+        ("The price is two-fifty a month, يا محمد.", "clear number 250 "),
+        ("The price is one fifty, علی.", "clear number 150 "),
+        ("بھائی one thirty thousand dollars", "clear amount 130000 dollar "),
+        ("يعني we need it by the end of March.", "clear month 3 "),
+    ] {
+        let both = short(&settle("en", line, line, ""));
+        assert!(both.iter().any(|row| row.starts_with(fact)), "{line}: {both:#?}");
+        let plain: String = line.chars().filter(|c| c.is_ascii()).collect();
+        assert_eq!(kinds_and_values(&both), kinds_and_values(&short(&settle("en", plain.trim(), plain.trim(), ""))), "{line}");
+    }
+    let settled = settle("en", "محمد we donot agree", "محمد we do agree", "");
+    assert!(short(&settled).iter().any(|row| row.starts_with("checking")), "{:#?}", short(&settled));
     // Digits and marks of Arabic alone are no Arabic words, and English words in it are read as before.
     for (line, facts) in [("Pay ٥٠٠٠ riyals، please", 1), ("The minimum 54 كرسي before the 15th of February.", 2)] {
         assert_eq!(finished(&heard(line, "en"), &names()).1.len(), facts, "{line}");
     }
 }
 
+/// Every English line of the shared list, with a name in Arabic letters behind it and a word of Urdu before it: they do what an English
+/// word does there. (Not nothing at all: "at 5.30" is a time only at the end of a line.)
+#[test]
+fn a_word_of_arabic_or_urdu_changes_no_fact_of_an_english_line() {
+    let data: Value = serde_json::from_str(include_str!("../../madad-core/data/key_facts.json")).unwrap();
+    let rows = data["read"].as_array().unwrap().iter().filter(|row| row["lang"] == "en").map(|row| row["text"].as_str().unwrap());
+    let lines: Vec<&str> = rows.filter(|text| text.is_ascii()).collect();
+    assert!(lines.len() > 300, "{}", lines.len());
+    let facts = |line: &str| short(&settle("en", line, line, ""));
+    let mut changed = Vec::new();
+    for line in lines {
+        let behind = |word: &str| facts(&format!("{} {word}", line.trim_end_matches('.')));
+        let before = |word: &str| facts(&format!("{word} {line}"));
+        for (mixed, plain) in [(behind("محمد"), behind("friend")), (before("بھائی"), before("friend"))] {
+            if kinds_and_values(&mixed) != kinds_and_values(&plain) {
+                changed.push(format!("{line}: {:?} and not {:?}", kinds_and_values(&mixed), kinds_and_values(&plain)));
+            }
+        }
+    }
+    assert!(changed.is_empty(), "{}:\n{}", changed.len(), changed.join("\n"));
+}
+
 /// The shared rules leave a "not" alone where the other ear wrote a word that may hold one. It was grey then, though the two ears had
 /// written two things.
 #[test]
 fn a_not_that_only_one_ear_has_is_always_a_doubt() {
-    for (line, other) in [
-        ("الورشة مب فاتحة اليوم.", "الورشة مبفاتحة اليوم."),
-        ("ميوسف، خالد يدفع اليوم.", "موسى فخالد يدفع اليوم."),
-        ("السعر ما ينفع اليوم.", "السعر ينفع اليوم."),
+    // How many "not" of the line both ears have.
+    for (line, other, both_have) in [
+        ("الورشة مب فاتحة اليوم.", "الورشة مبفاتحة اليوم.", 0),
+        ("ميوسف، خالد يدفع اليوم.", "موسى فخالد يدفع اليوم.", 0),
+        ("السعر ما ينفع اليوم.", "السعر ينفع اليوم.", 0),
+        // Another "not", that both ears have, says nothing about this one.
+        ("السعر مو ثابت.", "السعر موثابت.", 0),
+        ("ما عندنا مشكلة. السعر مو ثابت.", "ما عندنا مشكلة. السعر موثابت.", 1),
+        ("السعر مو ثابت. ما عندنا مشكلة.", "السعر موثابت. ما عندنا مشكلة.", 1),
     ] {
         for (one, two) in [(line, other), (other, line)] {
             let names = names();
             let job = job(one, "ar", words(one, &[]), &names);
             for settled in [with_ear2(&job, &ear2(two), &names), with_late_ear2(&job, &ear2(two), &names)] {
                 let nots = settled.facts.iter().filter(|f| f.kind == "not" || f.readings.iter().any(|r| r.kind.as_deref() == Some("not")));
-                let alone: Vec<String> = nots.filter(|f| state(f) != "checking").map(|f| settled_row(f, &settled.shown.text)).collect();
-                assert!(alone.is_empty(), "{one} / {two}: {alone:?}");
+                let (shared, alone): (Vec<&Fact>, Vec<&Fact>) = nots.partition(|f| f.readings.iter().any(|r| r.ears == 2));
+                assert_eq!(shared.len(), both_have, "{one} / {two}: {:?}", short(&settled));
+                assert!(!alone.is_empty() && alone.iter().all(|f| state(f) == "checking"), "{one} / {two}: {:?}", short(&settled));
             }
         }
     }
