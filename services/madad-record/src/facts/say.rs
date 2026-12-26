@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::sync::OnceLock;
 
 use madad_core::data::strings;
+use madad_core::key_facts::Fact as Core;
 use madad_core::text::digit_value;
 use madad_core::value::{is_int, num_str};
 use serde_json::Value;
@@ -56,6 +57,9 @@ pub(super) fn button(text: &Text, pieces: &[Piece], k: usize) -> String {
     let piece = &pieces[k];
     let heard = || text.written(piece.at);
     let Some(v) = piece.number() else { return heard() };
+    if piece.core.as_ref().is_some_and(Core::is_as_written) {
+        return heard(); // "9 to 7,000 rupees" is not 7,000
+    }
     match piece.kind.as_str() {
         "percent" => format!("{}%", digits(v, false)),
         "number" => digits(v, true),
@@ -234,6 +238,9 @@ fn around_digits(v: f64, text: &str) -> Option<(String, String)> {
 fn written(kind: &str, reading: &Reading, lang: &str, speech: &Speech) -> Option<Said> {
     let kind = reading.kind.as_deref().unwrap_or(kind);
     let value = reading.value.as_ref()?;
+    if let Some(said) = as_written(kind, reading, lang, speech) {
+        return Some(said);
+    }
     if counts(kind) {
         return number(kind, value.as_f64()?, reading, lang, speech);
     }
@@ -257,6 +264,33 @@ fn written(kind: &str, reading: &Reading, lang: &str, speech: &Speech) -> Option
         "name" | "code" => name.filter(|n| fits(n, lang))?.to_string(),
         _ => return None,
     }))
+}
+
+/// The two pieces of a number as an ear wrote them, "9 to 7,000 rupees": never only its last piece. In another language both numbers.
+fn as_written(kind: &str, reading: &Reading, lang: &str, speech: &Speech) -> Option<Said> {
+    let (v, own) = (reading.value.as_ref()?.as_f64().filter(|_| counts(kind))?, latin_digits(reading.text.trim()));
+    let found = numbers_of(&own);
+    let [first, .., last] = found.as_slice() else { return None };
+    if fits(&own, lang) {
+        return Some(Said::only(own));
+    }
+    let last_one = number(kind, v, &Reading { text: String::new(), ..reading.clone() }, lang, speech)?;
+    let between = match (&last.range, language(lang)) {
+        (Some(_), _) => " - ",
+        (None, "ar" | "ur") => "، ",
+        _ => ", ",
+    };
+    Some(Said::only(format!("{}{between}{}", digits(first.value.num()?, false), last_one.all())))
+}
+
+/// See [`super::in_pieces`].
+pub(super) fn in_pieces(kind: &str, reading: &Reading) -> bool {
+    counts(kind) && numbers_of(&latin_digits(&reading.text)).len() > 1
+}
+
+fn numbers_of(words: &str) -> Vec<Core> {
+    let all = madad_core::key_facts::read(words, Some(madad_core::key_facts::guess_lang(words)));
+    all.into_iter().filter(|f| counts(&f.kind) && f.value.num().is_some()).collect()
 }
 
 fn number(kind: &str, v: f64, reading: &Reading, lang: &str, speech: &Speech) -> Option<Said> {
@@ -394,11 +428,12 @@ fn ask(kind: &str, (a, b): Pair, lang: &str) -> Option<String> {
     };
     let one = |r: &Reading| r.kind.as_deref().unwrap_or(kind).to_string();
     let same_kind = one(a) == one(b);
+    let in_pieces = [a, b].iter().any(|r| in_pieces(&one(r), r));
     let own = match (&a.value, &b.value) {
         _ if kind == "not" => None,
         (Some(Value::Null), _) => did_you_say(kind, b, lang, speech),
         (_, Some(Value::Null)) => did_you_say(kind, a, lang, speech),
-        (Some(x), Some(y)) if same_kind && counts(&one(a)) => two_numbers((a, x), (b, y), speech),
+        (Some(x), Some(y)) if same_kind && counts(&one(a)) && !in_pieces => two_numbers((a, x), (b, y), speech),
         (Some(x), Some(y)) if same_kind && one(a) == "time" => two_times(x, y, speech),
         (Some(x), Some(y)) if same_kind && one(a) == "date" => two_dates(x, y, speech),
         (Some(x), Some(y)) if same_kind && one(a) == "yesno" && [x, y].iter().all(|v| matches!(v.as_str(), Some("yes" | "no"))) => {

@@ -212,7 +212,8 @@ impl Check<'_> {
                 (Some(a), Some(b)) => Ok((a.0.min(b.0), a.1.max(b.1))),
                 (one, two) => Err(one.or(two)),
             };
-            let place = place.or_else(|one| self.whole_question(k).ok_or(one));
+            // "9, 7,000 rupees or 97,000 rupees?" begins before the first value.
+            let place = self.whole_question(k).map_or(place, Ok);
             for n in 0..self.said.len() {
                 let at = self.said[n].at;
                 let near = place.map_or_else(|one| one.is_some_and(|o| overlap(o, at)), |p| overlap(p, at));

@@ -218,13 +218,91 @@ async fn a_check_that_nobody_sees_ends_clear_or_brings_the_red_line() {
     }
 }
 
-/// "8-1000 riyals": eight thousand, or 8 to 1,000? Both ears wrote the same, and still nobody has heard a value. To hear the
+/// "9 to 7,000 rupees" in both ears is 97,000, or nobody knows what. An engine that hears it once more writes the same two pieces, so
+/// no third one is paid: our user is asked at once, with the words that were heard.
+#[tokio::test(start_paused = true)]
+async fn a_price_in_two_pieces_is_asked_at_once() {
+    for (one, two, lang, readings) in [
+        ("The rent is 9 to 7,000 rupees.", "The rent is 9-7 thousand rupees.", "en", [97_000, 7_000]),
+        ("It is 6 to 7,000 dollars.", "It is 67,000 dollars.", "en", [7_000, 67_000]),
+        ("It is 67,000 dollars.", "It is 6 to 7,000 dollars.", "en", [67_000, 7_000]),
+        ("It is 8-1000 riyals.", "It is 8-1000 riyals.", "en", [81_000, 1_000]),
+        ("It costs 6-6,000 dollars.", "It costs 6-6,000 dollars.", "en", [66_000, 6_000]),
+        ("السعر 8، و60,000 درهم.", "السعر ثمانية، وستين ألف درهم.", "ar", [68_000, 60_000]),
+    ] {
+        // In time, and when the line has settled without ear 2 already.
+        for (after, unsure) in [(600, ""), (600, "7,000 60,000"), (1_700, "")] {
+            let relay = relay();
+            relay.stage.does("mai-2.5", says(after, two));
+            relay.stage.does("groq-whisper", says(500, two));
+            let mut app = App::new(&relay, AGAIN).await;
+            app.line(one, lang, unsure).await;
+            app.pass(after + 700).await;
+            let states = names(&app);
+            assert_eq!(states.last().map(String::as_str), Some("ask"), "{one}, {after}: at once: {states:?}");
+            app.pass(10_000).await;
+            let states = names(&app);
+            assert_eq!(states.last().map(String::as_str), Some("ask"), "{one}, {after}: {states:?}");
+            assert!(!states.contains(&"clear".to_owned()), "{one}, {after}: {states:?}");
+            let who = relay.stage.who();
+            // While ear 2 was not there, a third one began the quiet check of the line. What it heard closes nothing.
+            let most = if after > 1_000 { 2 } else { 1 };
+            assert!(who.len() <= most, "{one}, {after}: nobody listens again, {who:?}");
+            let shown = app.now_shown();
+            let [fact] = shown["facts"].as_array().unwrap().as_slice() else {
+                panic!("{one}, {after}: one price: {shown}")
+            };
+            let mut values: Vec<u64> = fact["readings"].as_array().unwrap().iter().map(|one| one["value"].as_u64().unwrap()).collect();
+            let mut wanted = readings.to_vec();
+            if after > 1_000 {
+                // The words of a settled line are the first reading.
+                values.sort_unstable();
+                wanted.sort_unstable();
+            }
+            assert_eq!(values, wanted, "{one}, {after}: {fact}");
+        }
+    }
+}
+
+/// Ear 2 never answered, or answered with nothing. Who hears "9 to 7,000" once more, or writes the same two pieces, never makes a clear
+/// 7,000 of it.
+#[tokio::test(start_paused = true)]
+async fn a_price_in_two_pieces_without_ear_2_is_never_clear() {
+    for (one, whole, lang) in [
+        ("The rent is 9 to 7,000 rupees.", "The rent is 97,000 rupees.", "en"),
+        ("It is 6 to 7,000 dollars.", "It is 67,000 dollars.", "en"),
+        ("Fitting is 200 and 50 dirhams.", "Fitting is 250 dirhams.", "en"),
+        ("السعر 8، و60,000 درهم.", "السعر 68 ألف درهم.", "ar"),
+    ] {
+        for (ear2, third, unsure) in [
+            (fails(300, EngineError::Network), one, ""),
+            (fails(300, EngineError::Network), one, "7,000 50 60,000"),
+            (fails(300, EngineError::Network), whole, "7,000 50 60,000"),
+            (says(300, ""), one, ""),
+            (says(300, ""), whole, "7,000 50 60,000"),
+        ] {
+            let relay = relay();
+            relay.stage.does("mai-2.5", ear2);
+            for engine in ["groq-whisper", "gpt-transcribe", "sada"] {
+                relay.stage.does(engine, says(500, third));
+            }
+            let mut app = App::new(&relay, AGAIN).await;
+            app.line(one, lang, unsure).await;
+            app.pass(10_000).await;
+            let shown = app.now_shown();
+            for fact in shown["facts"].as_array().unwrap() {
+                let is_whole = fact["value"].as_u64().is_some_and(|value| [97_000, 67_000, 250, 68_000].contains(&value));
+                assert!(fact["state"] != "clear" || is_whole, "{one} / {third} / {unsure}: {shown}");
+            }
+        }
+    }
+}
+
+/// "3hirtwo", "8-1000 ريال": both ears wrote the same, and still nobody has heard a value. To hear the
 /// same words once more settles nothing, so nobody is asked, and the window says that it was not checked.
 #[tokio::test(start_paused = true)]
 async fn the_relay_never_calls_a_number_clear_that_is_written_as_nobody_says_it() {
     for (line, lang) in [
-        ("It is 8-1000 riyals.", "en"),
-        ("It costs 6-6,000 dollars.", "en"),
         ("The rent is 3hirtwo thousand riyals.", "en"),
         ("السعر 8-1000 ريال.", "ar"),
         ("قیمت 8-1000 ریال ہے۔", "ur"),

@@ -231,6 +231,7 @@ final class Book
             'except' => $make($true($both($m['except']['words']))),
             'except_soft' => $make($true($both($m['except']['soft']))), // "apart from", کے علاوہ: may be said without one
             'except_skip' => $make($true($both($m['except']['skip']))), // اس کے علاوہ is "besides"
+            'change_please' => $make($true($m['change_it']['please'])), // غير السعر من فضلك is "change the price, please"
             'nobody' => $make($true($both($m['nobody']['words']))),
             'nobody_first' => $make($true($both($m['nobody']['first']))), // ولا ريال, only where a part of the line begins
         ];
@@ -331,6 +332,8 @@ final class Book
             'name_before_not' => array_fill_keys($m['name_before_not']['names'][$lang] ?? [], true),
             'as_it_seems' => $all($m['name_before_not']['not_before'][$lang] ?? []),
             'not_listed' => $folded($m['not_prefix']['listed']),
+            'change_what' => $folded($m['change_it']['what']),
+            'change_to' => $folded($m['change_it']['to']),
             'reply_no' => $folded($m['reply_no']['words']),
             'reply_then' => $folded($m['reply_no']['then']),
             'only' => $folded($m['maybe_not']['only'][$lang] ?? []),

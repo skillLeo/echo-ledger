@@ -118,15 +118,17 @@ fn cases() {
     assert!(changed >= 25, "only {changed} cases write something in another way");
 }
 
-/// What each ear heard is told as it was compared: two pieces of one number are one fact when the other ear wrote the number, or when both
-/// wrote the pieces and it may be one. Everything else is what the reader reads.
+/// What each ear heard is told as it was compared: two pieces of one number are one fact when the other ear wrote the number. When both wrote
+/// the pieces, one says the number and the other one what stands there. Everything else is what the reader reads.
 #[test]
 fn what_each_ear_heard() {
     let said = |facts: &[Fact]| facts.iter().map(|f| format!("{} {}{} «{}»{}", f.kind, value(Some(f)), f.unit.as_deref().unwrap_or(""), f.text, if f.late { " late" } else { "" })).collect::<Vec<_>>().join(" · ");
     let rows = [
         ("en", "It is 200 and 50 dirhams.", "It is 250 dirhams.", "amount 250dirham «200 and 50 dirhams»", "amount 250dirham «250 dirhams»"),
         ("en", "It is 250 dirhams.", "It is 200 and 50 dirhams.", "amount 250dirham «250 dirhams»", "amount 250dirham «200 and 50 dirhams»"),
-        ("en", "Fitting is 100 and 50 dirhams.", "Fitting is 100 and 50 dirhams.", "amount 150dirham «100 and 50 dirhams» late", "amount 150dirham «100 and 50 dirhams» late"),
+        ("en", "Fitting is 100 and 50 dirhams.", "Fitting is 100 and 50 dirhams.", "amount 50dirham «100 and 50 dirhams»", "amount 150dirham «100 and 50 dirhams»"),
+        ("en", "The rent is 9 to 7,000 rupees.", "The rent is 9-7 thousand rupees.", "amount 97000rupee «9 to 7,000 rupees»", "amount 7000rupee «9-7 thousand rupees»"),
+        ("en", "The rent is 6 to 7,000 rupees.", "The rent is 67,000 rupees.", "amount 7000rupee «6 to 7,000 rupees»", "amount 67000rupee «67,000 rupees»"),
         ("en", "Take 200 and 50 dirhams.", "Take 200 and 15 dirhams.", "number 200 «200» · amount 50dirham «50 dirhams»", "number 200 «200» · amount 15dirham «15 dirhams»"),
         ("en", "We made 1,200 reels.", "We made 1,200 riyals.", "amount 1200riyal «1,200 reels» late", "amount 1200riyal «1,200 riyals»"),
         ("ar", "السعر 2000، و800 درهم والتسليم موكراتشي.", "السعر 2,800 درهم والتسليم مو كراتشي.", "amount 2800dirham «2000، و800 درهم» · not \"not\" «مو»", "amount 2800dirham «2,800 درهم» · not \"not\" «مو»"),

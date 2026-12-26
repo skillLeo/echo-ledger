@@ -18216,6 +18216,470 @@
     ]
    ],
    "note": "before a hundred it is no \"again\""
+  },
+  {
+   "id": "R1448",
+   "lang": "ar",
+   "text": "12.500 دينار كويتي",
+   "facts": [
+    [
+     "amount",
+     12.5,
+     "KWD"
+    ]
+   ],
+   "note": "Kuwait writes three digits after the point"
+  },
+  {
+   "id": "R1449",
+   "lang": "ar",
+   "text": "12.500 ريال عماني",
+   "facts": [
+    [
+     "amount",
+     12.5,
+     "OMR"
+    ]
+   ],
+   "note": "Oman too"
+  },
+  {
+   "id": "R1450",
+   "lang": "en",
+   "text": "BHD 1.250",
+   "facts": [
+    [
+     "amount",
+     1.25,
+     "BHD"
+    ]
+   ],
+   "note": "Bahrain too"
+  },
+  {
+   "id": "R1451",
+   "lang": "ar",
+   "text": "غيّر الموعد إلى الخميس",
+   "facts": [
+    [
+     "weekday",
+     "thursday",
+     null
+    ]
+   ],
+   "note": "change, not a no"
+  },
+  {
+   "id": "R1452",
+   "lang": "ar",
+   "text": "غير السعر من فضلك",
+   "facts": [],
+   "note": "change the price, not a no"
+  },
+  {
+   "id": "R1453",
+   "lang": "ar",
+   "text": "12.500 ريال",
+   "facts": [
+    [
+     "amount",
+     12500,
+     "riyal"
+    ]
+   ],
+   "note": "nobody else writes three digits after the point"
+  },
+  {
+   "id": "R1454",
+   "lang": "ar",
+   "text": "12,500 دينار",
+   "facts": [
+    [
+     "amount",
+     12500,
+     "dinar"
+    ]
+   ],
+   "note": "with a comma it is a thousand"
+  },
+  {
+   "id": "R1455",
+   "lang": "ar",
+   "text": "السعر 12.500 دينار",
+   "facts": [
+    [
+     "amount",
+     12.5,
+     "dinar"
+    ]
+   ],
+   "note": "in the Gulf a dinar is from Kuwait or Bahrain"
+  },
+  {
+   "id": "R1456",
+   "lang": "en",
+   "text": "the fee is KD 3.750 a month",
+   "facts": [
+    [
+     "amount",
+     3.75,
+     "KWD"
+    ],
+    [
+     "per",
+     "month",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1457",
+   "lang": "ar",
+   "text": "من 10.500 إلى 12.500 دينار كويتي",
+   "facts": [
+    [
+     "amount",
+     10.5,
+     "KWD"
+    ],
+    [
+     "amount",
+     12.5,
+     "KWD"
+    ]
+   ],
+   "note": "both ends of the range"
+  },
+  {
+   "id": "R1458",
+   "lang": "en",
+   "text": "KWD 10.500 to 12.500",
+   "facts": [
+    [
+     "amount",
+     10.5,
+     "KWD"
+    ],
+    [
+     "amount",
+     12.5,
+     "KWD"
+    ]
+   ],
+   "note": "the coin in front belongs to both ends"
+  },
+  {
+   "id": "R1459",
+   "lang": "ar",
+   "text": "1.250.000 دينار كويتي",
+   "facts": [
+    [
+     "amount",
+     1250000,
+     "KWD"
+    ]
+   ],
+   "note": "two points are thousands"
+  },
+  {
+   "id": "R1460",
+   "lang": "ar",
+   "text": "0.500 دينار كويتي",
+   "facts": [
+    [
+     "amount",
+     0.5,
+     "KWD"
+    ]
+   ]
+  },
+  {
+   "id": "R1461",
+   "lang": "ar",
+   "text": "غير الموعد إلى الخميس",
+   "facts": [
+    [
+     "weekday",
+     "thursday",
+     null
+    ]
+   ],
+   "note": "the same without its double letter"
+  },
+  {
+   "id": "R1462",
+   "lang": "ar",
+   "text": "لو سمحت غير السعر",
+   "facts": [],
+   "note": "the please in front"
+  },
+  {
+   "id": "R1463",
+   "lang": "ar",
+   "text": "غير السعر كل شي تمام",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": "apart from the price: without a please it stays a not"
+  },
+  {
+   "id": "R1464",
+   "lang": "ar",
+   "text": "السعر ثلاثمية ريال غير الضريبة لو سمحت",
+   "facts": [
+    [
+     "amount",
+     300,
+     "riyal"
+    ],
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": "without the tax, please"
+  },
+  {
+   "id": "R1465",
+   "lang": "ar",
+   "text": "التطبيق غير مشمول في السعر",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": "not included"
+  },
+  {
+   "id": "R1466",
+   "lang": "ar",
+   "text": "الخدمة غير المشمولة",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1467",
+   "lang": "ar",
+   "text": "السعر 8 و60 ألف درهم",
+   "facts": [
+    [
+     "amount",
+     68000,
+     "dirham"
+    ]
+   ],
+   "note": "Arabic says the ones first"
+  },
+  {
+   "id": "R1468",
+   "lang": "ar",
+   "text": "السعر 8 و 60 ألف درهم",
+   "facts": [
+    [
+     "amount",
+     68000,
+     "dirham"
+    ]
+   ]
+  },
+  {
+   "id": "R1469",
+   "lang": "ar",
+   "text": "السعر واحد و90,000 درهم",
+   "facts": [
+    [
+     "amount",
+     91000,
+     "dirham"
+    ]
+   ],
+   "note": "the thousand is in the digits"
+  },
+  {
+   "id": "R1470",
+   "lang": "ar",
+   "text": "السعر 5 و70 درهم",
+   "facts": [
+    [
+     "amount",
+     75,
+     "dirham"
+    ]
+   ]
+  },
+  {
+   "id": "R1471",
+   "lang": "ar",
+   "text": "السعر 8 و60 ألف و500 درهم",
+   "facts": [
+    [
+     "amount",
+     68500,
+     "dirham"
+    ]
+   ]
+  },
+  {
+   "id": "R1472",
+   "lang": "ar",
+   "text": "خصم 5 و20 بالمية",
+   "facts": [
+    [
+     "percent",
+     25,
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1473",
+   "lang": "ar",
+   "text": "مية وخمسة و70 ألف ريال",
+   "facts": [
+    [
+     "amount",
+     175000,
+     "riyal"
+    ]
+   ]
+  },
+  {
+   "id": "R1474",
+   "lang": "ar",
+   "text": "غرفة 5 و70 كرسي",
+   "facts": [
+    [
+     "number",
+     5,
+     null
+    ],
+    [
+     "number",
+     70,
+     null
+    ]
+   ],
+   "note": "room 5, and 70 chairs"
+  },
+  {
+   "id": "R1475",
+   "lang": "ar",
+   "text": "الباقة 8 و60 ألف درهم",
+   "facts": [
+    [
+     "number",
+     8,
+     null
+    ],
+    [
+     "amount",
+     60000,
+     "dirham"
+    ]
+   ],
+   "note": "package 8 has a number of its own"
+  },
+  {
+   "id": "R1476",
+   "lang": "ar",
+   "text": "بين 5 و20 درهم",
+   "facts": [
+    [
+     "amount",
+     5,
+     "dirham"
+    ],
+    [
+     "amount",
+     20,
+     "dirham"
+    ]
+   ],
+   "note": "two ends"
+  },
+  {
+   "id": "R1477",
+   "lang": "ar",
+   "text": "الساعة 5 و20 دقيقة",
+   "facts": [
+    [
+     "time",
+     300,
+     null
+    ],
+    [
+     "duration",
+     20,
+     "minute"
+    ]
+   ],
+   "note": "a time"
+  },
+  {
+   "id": "R1478",
+   "lang": "ar",
+   "text": "5 و20 يناير",
+   "facts": [
+    [
+     "number",
+     5,
+     null
+    ],
+    [
+     "date",
+     "20-1",
+     null
+    ]
+   ],
+   "note": "two days of one month"
+  },
+  {
+   "id": "R1479",
+   "lang": "ar",
+   "text": "عندنا 5 و30",
+   "facts": [
+    [
+     "number",
+     5,
+     null
+    ],
+    [
+     "number",
+     30,
+     null
+    ]
+   ],
+   "note": "may be half past five"
+  },
+  {
+   "id": "R1480",
+   "lang": "ar",
+   "text": "السعر 8، و60 ألف درهم",
+   "facts": [
+    [
+     "number",
+     8,
+     null
+    ],
+    [
+     "amount",
+     60000,
+     "dirham"
+    ]
+   ],
+   "note": "behind a comma one ear alone reads two"
   }
  ],
  "compare": [
@@ -22165,6 +22629,74 @@
      null
     ]
    ]
+  },
+  {
+   "id": "C359",
+   "lang": "ar",
+   "first": "السعر 12.500 دينار كويتي",
+   "second": "السعر 12,500 دينار كويتي",
+   "second_lang": null,
+   "doubts": [
+    [
+     "amount",
+     12.5,
+     12500
+    ]
+   ]
+  },
+  {
+   "id": "C360",
+   "lang": "ar",
+   "first": "السعر 12.500 دينار كويتي",
+   "second": "السعر 12.5 دينار كويتي",
+   "second_lang": null,
+   "doubts": []
+  },
+  {
+   "id": "C361",
+   "lang": "ar",
+   "first": "السعر 12.500 دينار كويتي",
+   "second": "The price is 12.500 KWD",
+   "second_lang": "en",
+   "doubts": []
+  },
+  {
+   "id": "C362",
+   "lang": "ar",
+   "first": "السعر 12.500 دينار كويتي",
+   "second": "The price is 12,500 KWD",
+   "second_lang": "en",
+   "doubts": [
+    [
+     "amount",
+     12.5,
+     12500
+    ]
+   ]
+  },
+  {
+   "id": "C363",
+   "lang": "ar",
+   "first": "غيّر السعر من فضلك",
+   "second": "Change the price, please",
+   "second_lang": "en",
+   "doubts": []
+  },
+  {
+   "id": "C364",
+   "lang": "ar",
+   "first": "غير السعر من فضلك",
+   "second": "Change the price, please",
+   "second_lang": "en",
+   "doubts": []
+  },
+  {
+   "id": "C365",
+   "lang": "ar",
+   "first": "السعر 8 و60 ألف درهم",
+   "second": "The price is 68,000 dirhams",
+   "second_lang": "en",
+   "doubts": []
   }
  ],
  "alike": [
