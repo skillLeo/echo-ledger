@@ -92,6 +92,22 @@ test('a clip goes to Groq with the real key, and counts for ten seconds at least
   assert.equal(way.asked[0].audio_ms, 10_000);
 });
 
+test('a web page in a browser on this computer gets nothing out, and costs nothing', async () => {
+  await open();
+  const from = (method, path, headers) => new Promise((came, failed) => {
+    const on = askPlain({ host: '127.0.0.1', port: way.port, method, path, headers }, (answer) => { answer.resume(); came(answer.statusCode); });
+    on.once('upgrade', (answer, socket) => { socket.destroy(); came(101); }).once('error', failed).end();
+  });
+  const here = `127.0.0.1:${way.port}`;
+  const { json } = await lend();
+  const [before, stream] = [asked.length, { authorization: `Bearer ${json.api_key}`, connection: 'Upgrade', upgrade: 'websocket', 'sec-websocket-version': '13', 'sec-websocket-key': 'dGhlIHNhbXBsZSBub25jZQ==' }];
+  for (const strange of [{ host: here, origin: 'https://example.com' }, { host: here, origin: 'null' }, { host: 'example.com' }, { host: `example.com:${way.port}` }]) {
+    for (const [method, path] of [['POST', '/v1/transcribe'], ['POST', '/v1/auth/temporary-api-key'], ['POST', '/v1/messages']]) assert.equal(await from(method, path, { ...strange, authorization: MADE_UP }), 403, path);
+    assert.equal(await from('GET', '/transcribe-websocket', { ...stream, ...strange }), 403);
+  }
+  assert.deepEqual([asked.length, near.requests().length], [before, 0]);
+});
+
 test('a stream goes to Soniox with the key it was lent, which nobody in the run sees', async () => {
   await open();
   const { status, json, text } = await lend();
