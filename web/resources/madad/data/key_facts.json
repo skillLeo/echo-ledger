@@ -19273,6 +19273,208 @@
      "dirham"
     ]
    ]
+  },
+  {
+   "id": "R1514",
+   "lang": "en",
+   "text": "The rent is four thousand, and five hundred is the deposit",
+   "facts": [
+    [
+     "number",
+     4000,
+     null
+    ],
+    [
+     "number",
+     500,
+     null
+    ]
+   ],
+   "note": "two prices: no 4,500"
+  },
+  {
+   "id": "R1515",
+   "lang": "en",
+   "text": "It is between four thousand and five hundred riyals",
+   "facts": [
+    [
+     "number",
+     4000,
+     null
+    ],
+    [
+     "amount",
+     500,
+     "riyal"
+    ]
+   ],
+   "note": "two ends"
+  },
+  {
+   "id": "R1516",
+   "lang": "en",
+   "text": "It is between SAR 4 thousand and 500",
+   "facts": [
+    [
+     "amount",
+     4000,
+     "SAR"
+    ],
+    [
+     "number",
+     500,
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1517",
+   "lang": "en",
+   "text": "I paid four thousand and five hundred is left",
+   "facts": [
+    [
+     "number",
+     4000,
+     null
+    ],
+    [
+     "number",
+     500,
+     null
+    ]
+   ],
+   "note": "perhaps one number, perhaps two: both are odd"
+  },
+  {
+   "id": "R1518",
+   "lang": "en",
+   "text": "Four thousand and five hundred is the rent",
+   "facts": [
+    [
+     "number",
+     4500,
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1519",
+   "lang": "en",
+   "text": "The price is four thousand and five hundred riyals a month",
+   "facts": [
+    [
+     "amount",
+     4500,
+     "riyal"
+    ],
+    [
+     "per",
+     "month",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1520",
+   "lang": "ar",
+   "text": "السعر بين أربعة آلاف وخمسمية ريال",
+   "facts": [
+    [
+     "number",
+     4000,
+     null
+    ],
+    [
+     "amount",
+     500,
+     "riyal"
+    ]
+   ],
+   "note": "two ends"
+  },
+  {
+   "id": "R1521",
+   "lang": "ar",
+   "text": "بين 4000 ريال و5 مئة",
+   "facts": [
+    [
+     "amount",
+     4000,
+     "riyal"
+    ],
+    [
+     "number",
+     500,
+     null
+    ]
+   ],
+   "note": "two ends"
+  },
+  {
+   "id": "R1522",
+   "lang": "ar",
+   "text": "الإيجار أربعة آلاف وخمسمية العربون",
+   "facts": [
+    [
+     "number",
+     4000,
+     null
+    ],
+    [
+     "number",
+     500,
+     null
+    ]
+   ],
+   "note": "perhaps one number, perhaps two: both are odd"
+  },
+  {
+   "id": "R1523",
+   "lang": "ur",
+   "text": "قیمت چار ہزار اور پانچ سو روپے کے درمیان ہے",
+   "facts": [
+    [
+     "number",
+     4000,
+     null
+    ],
+    [
+     "amount",
+     500,
+     "rupee"
+    ]
+   ],
+   "note": "two ends"
+  },
+  {
+   "id": "R1524",
+   "lang": "ur",
+   "text": "کرایہ چار ہزار اور پانچ سو روپے ڈپازٹ ہے",
+   "facts": [
+    [
+     "number",
+     4000,
+     null
+    ],
+    [
+     "amount",
+     500,
+     "rupee"
+    ]
+   ],
+   "note": "perhaps one number, perhaps two: both are odd"
+  },
+  {
+   "id": "R1525",
+   "lang": "ur-Latn",
+   "text": "qeemat chaar hazar aur paanch sau rupay hai",
+   "facts": [
+    [
+     "amount",
+     4500,
+     "rupee"
+    ]
+   ]
   }
  ],
  "compare": [

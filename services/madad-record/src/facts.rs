@@ -4,6 +4,7 @@
 //!
 //! Pure functions: the same words always give the same facts. No text, whatever is in it, may make them panic.
 
+use madad_core::key_facts::Fact as Core;
 use madad_core::names::NameList;
 
 use crate::input::{HeardWord, Settled};
@@ -106,13 +107,17 @@ pub fn as_shown(words: &str, other: &str, lang: &str, names: &NameList) -> Strin
     ears::written(&words, Some(&other), None).text
 }
 
-/// Whether the words at this place are no value that anybody says ("8-1000 riyals", "3hirtwo"). Who hears them once more has
-/// still not heard a value.
-pub fn nobody_says(text: &str, lang: &str, place: Place) -> bool {
+/// Whether the words of a fact in this text are no value that anybody says ("8-1000 riyals", "3hirtwo"). Who hears them once more has
+/// still not heard a value. "2000، و800 درهم" is one when the fact is 2,800: an ear wrote that number in one, so no button has these words.
+pub fn nobody_says(text: &str, lang: &str, fact: &Fact) -> bool {
     let text = text::Text::new(text, lang);
-    let Some(span) = text.span(place) else { return false };
+    let Some(span) = text.span(fact.in_shown) else { return false };
     let found = read::read(&text, &NameList::new(&[]));
-    found.iter().any(|piece| read::overlap(piece.at, span) && piece.core.as_ref().is_some_and(|core| core.odd))
+    let mut there = found.iter().filter(|piece| read::overlap(piece.at, span)).filter_map(|piece| piece.core.as_ref());
+    let value = fact.value.as_ref().and_then(serde_json::Value::as_f64);
+    let is_whole = |core: &Core| core.pieces.as_ref().is_some_and(|p| p.or.is_never_clear() && Some(p.value) == value);
+    let is_in_one = || !fact.readings.iter().any(|reading| in_pieces(&fact.kind, reading));
+    !(there.clone().any(is_whole) && is_in_one()) && there.any(|core| core.odd)
 }
 
 /// Whether a reading has the words of two numbers, "9 to 7,000 rupees", or a dinar that may be a thousandth, "750.000 دينار". Whoever hears

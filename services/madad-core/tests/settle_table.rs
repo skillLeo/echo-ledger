@@ -188,3 +188,67 @@ fn ones_in_front_of_the_thousands_are_never_added_in_silence() {
         }
     }
 }
+
+/// "4000 and 5 hundred riyals": hundreds that follow a number of thousands within three words are one price with it, or two, and no
+/// text says which. In every order of number, coin, comma, full stop, "and" and number, with the ears turned round, in time and
+/// late, neither of the two is ever clear, and there is a question. With one ear only they wait. Without a list of forms: a new
+/// way to write it that is silent fails here.
+#[test]
+fn hundreds_behind_a_thousand_are_never_silent() {
+    // before the price, thousands, hundreds, coin, "and", the whole number
+    type Language<'a> = (&'a str, &'a str, &'a [&'a str], &'a [&'a str], &'a str, &'a [&'a str], &'a str);
+    let languages: [Language; 4] = [
+        ("en", "The price is ", &["4000", "4,000", "4 thousand", "4k", "four thousand"], &["5 hundred", "500", "five hundred"], "riyals", &["and ", "", "uh and ", "so and "], "4,500"),
+        ("ar", "السعر ", &["4000", "4 آلاف", "٤٠٠٠", "أربعة آلاف"], &["5 مئة", "500", "خمسمية"], "ريال", &["و", "", "يعني و"], "4,500"),
+        ("ur", "قیمت ", &["4000", "4 ہزار", "چار ہزار"], &["5 سو", "500", "پانچ سو"], "روپے", &["اور ", "", "جی اور "], "4,500"),
+        ("ur-Latn", "qeemat ", &["4000", "4 hazar", "char hazar"], &["5 sau", "500", "paanch sau"], "rupay", &["aur ", "", "ji aur "], "4,500"),
+    ];
+    let half = |f: &Fact| [4000.0, 500.0].iter().any(|v| f.value == Value::Num(*v));
+    let whole = |f: &Fact| f.value == Value::Num(4500.0);
+    let (mut bad, mut pairs) = (Vec::new(), 0);
+    for (lang, front, thousands, hundreds, coin, ands, number) in languages {
+        let comma = if lang == "en" || lang == "ur-Latn" { "," } else { "،" };
+        let mut ways = Vec::new();
+        for x in thousands {
+            for y in hundreds {
+                for and in ands {
+                    for mark in ["", comma, "."] {
+                        for (x, y) in [(format!("{x} {coin}"), y.to_string()), (x.to_string(), format!("{y} {coin}")), (x.to_string(), y.to_string())] {
+                            for behind in ["", if lang == "en" { " for delivery" } else { "" }] {
+                                ways.push(format!("{front}{x}{mark} {and}{y}{behind}"));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        ways.sort();
+        ways.dedup();
+        let is_one = |text: &str| madad_core::key_facts::read(text, Some(lang)).iter().any(whole);
+        let pieces: Vec<&String> = ways.iter().filter(|text| !is_one(text)).collect();
+        assert!(pieces.len() * 2 > ways.len(), "{lang}: the reader joins {} of {}", ways.len() - pieces.len(), ways.len());
+        for (n, one) in pieces.iter().enumerate() {
+            let others = [pieces[(n * 7 + 3) % pieces.len()].to_string(), format!("{front}4,000 {coin}"), format!("{front}500 {coin}"), format!("{front}9,000 {coin}"), format!("{front}{number} {coin}")];
+            for other in [&one.to_string(), &others[n % others.len()]] {
+                for (ear1, ear2) in [(one.as_str(), other.as_str()), (other.as_str(), one.as_str())] {
+                    for late in [None, Some("ear1")] {
+                        pairs += 1;
+                        let s = settle(ear1, Some(ear2), lang, &[], late, None);
+                        let asks = s.doubts.iter().any(|d| d.first.iter().chain(&d.second).any(|f| whole(f) || half(f)));
+                        // the other ear wrote it in one: clear, or it waits because only one of them heard the coin
+                        let is_whole = other.contains(number) && s.clear.iter().chain(&s.quiet).any(whole);
+                        if s.clear.iter().any(half) || !(asks || is_whole) {
+                            bad.push(format!("{lang} {late:?}: {ear1} | {ear2}: {:?}", s.facts.iter().map(|r| (r.state, r.ear1.as_ref().map(|f| f.value.to_string()), r.ear2.as_ref().map(|f| f.value.to_string()))).collect::<Vec<_>>()));
+                        }
+                    }
+                }
+            }
+            let alone = settle(one, None, lang, &[], None, None);
+            if alone.clear.iter().any(half) {
+                bad.push(format!("{lang} one ear: {one}"));
+            }
+        }
+    }
+    assert!(pairs > 10_000, "only {pairs} pairs");
+    assert!(bad.is_empty(), "{} of {pairs} pairs are silent:\n{}", bad.len(), bad.iter().take(40).cloned().collect::<Vec<_>>().join("\n"));
+}

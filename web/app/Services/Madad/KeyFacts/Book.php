@@ -124,7 +124,7 @@ final class Book
         return self::$books[$lang] ??= new self($lang);
     }
 
-    /** @var array{from: int|float, words: array<string, string>, only_before: array<string, array<string, true>>} "reels" behind 1,000 or more: riyals */
+    /** @var array{from: int|float, round: array{0: int|float, 1: int|float}, words: array<string, string>, only_before: array<string, array<string, true>>} "reels" behind 1,000 or more: riyals */
     public readonly array $lateMoney;
 
     /** @var array{letter: string, behind: array<string, true>} 7 ليونيو: the letter in the month's own word, and what stands before the day */
@@ -249,6 +249,7 @@ final class Book
         $all = static fn (array $list): array => array_fill_keys(array_map(static fn (int|string $x): string => Text::fold((string) $x, $lang), $list), true);
         $this->lateMoney = [
             'from' => $u['late_money']['from'],
+            'round' => $u['late_money']['round'],
             'words' => array_combine(
                 array_map(static fn (string $word): string => Text::fold($word, $lang), array_keys($u['late_money']['words'])),
                 array_values($u['late_money']['words']),
@@ -323,6 +324,13 @@ final class Book
             'range' => $folded($d['range_link']['words']),
             'range_from' => $folded($d['range_link']['from']), // "from", "between": such a range is meant as one
             'whole_price' => $folded($u['whole_price']['words']), // لهذا المشروع, مع الضريبة: a price in two pieces is one
+            'price_before' => $folded($u['late_money']['price_before']),
+            // "4000 riyals and 5 hundred chairs", "500 is the deposit": what makes hundreds behind a thousand a number of their own
+            'own_things' => $folded($u['own_hundreds']['things']),
+            'own_is' => $folded($u['own_hundreds']['is']),
+            'own_the' => $folded($u['own_hundreds']['the']),
+            'own_for' => $folded($u['own_hundreds']['for']),
+            'own_before' => $folded([...$u['own_hundreds']['for'], ...$u['own_hundreds']['before']]),
             'not' => $all($both($m['negation'])),
             'not_joined' => $all($joined),
             'not_rough' => $all($rough),

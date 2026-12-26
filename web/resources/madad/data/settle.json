@@ -4343,15 +4343,15 @@
   },
   {
    "id": "W202",
-   "name": "two prices stay two",
+   "name": "two prices, or one of 2,500: hundreds behind a thousand are always a question",
    "lang": "en",
    "ear1": "We have two packages, 2,000 and 500 dirhams.",
    "ear2": "We have two packages, 2,000 and 500 dirhams.",
    "confidence": {},
    "came_from": "ear1",
-   "doubts": 0,
+   "doubts": 1,
    "quiet": 0,
-   "clear": 3,
+   "clear": 1,
    "word": null,
    "shown": "We have two packages, 2,000 and 500 dirhams."
   },
@@ -4413,15 +4413,15 @@
   },
   {
    "id": "W207",
-   "name": "Urdu has no \"and\" inside a number",
+   "name": "5,000 and 200, or 5,200: hundreds behind a thousand are always a question",
    "lang": "ur",
    "ear1": "قیمت 5000 اور 200 روپے ہے۔",
    "ear2": "قیمت 5000 اور 200 روپے ہے۔",
    "confidence": {},
    "came_from": "ear1",
-   "doubts": 0,
+   "doubts": 1,
    "quiet": 0,
-   "clear": 2,
+   "clear": 0,
    "word": null,
    "shown": "قیمت 5000 اور 200 روپے ہے۔"
   },
@@ -8221,6 +8221,1483 @@
    "word": null,
    "shown": "We want 1,300 riyals in total",
    "other": "We want 1,200 reels in total"
+  },
+  {
+   "id": "W524",
+   "name": "4000 and 5 hundred: one price or two, no text says which",
+   "lang": "en",
+   "ear1": "The price is 4000 and 5 hundred riyals",
+   "ear2": "The price is 4000 and 5 hundred riyals",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "The price is 4000 and 5 hundred riyals",
+   "facts": [
+    [
+     "checking",
+     "amount",
+     500,
+     4500,
+     "4000 and 5 hundred riyals",
+     "odd"
+    ]
+   ]
+  },
+  {
+   "id": "W525",
+   "name": "the same with the word thousand",
+   "lang": "en",
+   "ear1": "The price is 4 thousand and 5 hundred riyals",
+   "ear2": "The price is 4 thousand and 5 hundred riyals",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "The price is 4 thousand and 5 hundred riyals",
+   "facts": [
+    [
+     "checking",
+     "amount",
+     500,
+     4500,
+     "4 thousand and 5 hundred riyals",
+     "odd"
+    ]
+   ]
+  },
+  {
+   "id": "W526",
+   "name": "a comma in front of the \"and\"",
+   "lang": "en",
+   "ear1": "The price is 4000, and 5 hundred riyals",
+   "ear2": "The price is 4000, and 5 hundred riyals",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "The price is 4000, and 5 hundred riyals",
+   "facts": [
+    [
+     "checking",
+     "amount",
+     500,
+     4500,
+     "4000, and 5 hundred riyals",
+     "odd"
+    ]
+   ]
+  },
+  {
+   "id": "W527",
+   "name": "the coin in the middle",
+   "lang": "en",
+   "ear1": "The price is 4000 riyals and 5 hundred.",
+   "ear2": "The price is 4000 riyals and 5 hundred.",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "The price is 4000 riyals and 5 hundred.",
+   "facts": [
+    [
+     "checking",
+     "amount",
+     500,
+     4500,
+     "4000 riyals and 5 hundred",
+     "odd"
+    ]
+   ]
+  },
+  {
+   "id": "W528",
+   "name": "all in words, and the coin in the middle",
+   "lang": "en",
+   "ear1": "The price is four thousand riyals and five hundred",
+   "ear2": "The price is four thousand riyals and five hundred",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "The price is four thousand riyals and five hundred",
+   "facts": [
+    [
+     "checking",
+     "amount",
+     500,
+     4500,
+     "four thousand riyals and five hundred",
+     "odd"
+    ]
+   ]
+  },
+  {
+   "id": "W529",
+   "name": "a full stop in the middle",
+   "lang": "en",
+   "ear1": "4000 riyals. And 5 hundred",
+   "ear2": "4000 riyals. And 5 hundred",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "4000 riyals. And 5 hundred",
+   "facts": [
+    [
+     "checking",
+     "amount",
+     500,
+     4500,
+     "4000 riyals. And 5 hundred",
+     "odd"
+    ]
+   ]
+  },
+  {
+   "id": "W530",
+   "name": "a word nobody expects in the middle",
+   "lang": "en",
+   "ear1": "The price is 4000 riyals, you know, and 5 hundred",
+   "ear2": "The price is 4000 riyals, you know, and 5 hundred",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "The price is 4000 riyals, you know, and 5 hundred",
+   "facts": [
+    [
+     "checking",
+     "amount",
+     500,
+     4500,
+     "4000 riyals, you know, and 5 hundred",
+     "odd"
+    ]
+   ]
+  },
+  {
+   "id": "W531",
+   "name": "the coin in front",
+   "lang": "en",
+   "ear1": "The price is SAR 4000 and 5 hundred",
+   "ear2": "The price is SAR 4000 and 5 hundred",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "The price is SAR 4000 and 5 hundred",
+   "facts": [
+    [
+     "checking",
+     "amount",
+     500,
+     4500,
+     "SAR 4000 and 5 hundred",
+     "odd"
+    ]
+   ]
+  },
+  {
+   "id": "W532",
+   "name": "hundreds of thousands behind millions",
+   "lang": "en",
+   "ear1": "The price is 2 million riyals and 5 hundred thousand",
+   "ear2": "The price is 2 million riyals and 5 hundred thousand",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "The price is 2 million riyals and 5 hundred thousand",
+   "facts": [
+    [
+     "checking",
+     "amount",
+     500000,
+     2500000,
+     "2 million riyals and 5 hundred thousand",
+     "odd"
+    ]
+   ]
+  },
+  {
+   "id": "W533",
+   "name": "the same in digits",
+   "lang": "en",
+   "ear1": "We pay 2000000 and 5 hundred thousand riyals",
+   "ear2": "We pay 2000000 and 5 hundred thousand riyals",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "We pay 2000000 and 5 hundred thousand riyals",
+   "facts": [
+    [
+     "checking",
+     "amount",
+     500000,
+     2500000,
+     "2000000 and 5 hundred thousand riyals",
+     "odd"
+    ]
+   ]
+  },
+  {
+   "id": "W534",
+   "name": "nobody says 3,000 like this",
+   "lang": "en",
+   "ear1": "The price is 2.5 thousand and 5 hundred riyals",
+   "ear2": "The price is 2.5 thousand and 5 hundred riyals",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "The price is 2.5 thousand and 5 hundred riyals",
+   "facts": [
+    [
+     "checking",
+     "amount",
+     500,
+     3000,
+     "2.5 thousand and 5 hundred riyals",
+     "odd"
+    ]
+   ]
+  },
+  {
+   "id": "W535",
+   "name": "a word for the whole price behind it",
+   "lang": "en",
+   "ear1": "4000 riyals and 5 hundred is the full rate",
+   "ear2": "4000 riyals and 5 hundred is the full rate",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "4000 riyals and 5 hundred is the full rate",
+   "facts": [
+    [
+     "checking",
+     "amount",
+     500,
+     4500,
+     "4000 riyals and 5 hundred",
+     "odd"
+    ]
+   ]
+  },
+  {
+   "id": "W536",
+   "name": "a verb behind it is no counted thing",
+   "lang": "en",
+   "ear1": "4000 riyals and 5 hundred covers everything",
+   "ear2": "4000 riyals and 5 hundred covers everything",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "4000 riyals and 5 hundred covers everything",
+   "facts": [
+    [
+     "checking",
+     "amount",
+     500,
+     4500,
+     "4000 riyals and 5 hundred",
+     "odd"
+    ]
+   ]
+  },
+  {
+   "id": "W537",
+   "name": "people that may be 12,500",
+   "lang": "en",
+   "ear1": "We have 12 thousand and 5 hundred people",
+   "ear2": "We have 12 thousand and 5 hundred people",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "We have 12 thousand and 5 hundred people",
+   "facts": [
+    [
+     "checking",
+     "number",
+     500,
+     12500,
+     "12 thousand and 5 hundred",
+     "odd"
+    ]
+   ]
+  },
+  {
+   "id": "W538",
+   "name": "\"from\" with an \"and\" has no second end",
+   "lang": "en",
+   "ear1": "We start from 4 thousand and 5 hundred riyals",
+   "ear2": "We start from 4 thousand and 5 hundred riyals",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "We start from 4 thousand and 5 hundred riyals",
+   "facts": [
+    [
+     "checking",
+     "amount",
+     500,
+     4500,
+     "4 thousand and 5 hundred riyals",
+     "odd"
+    ]
+   ]
+  },
+  {
+   "id": "W539",
+   "name": "between 4,500 and 6,000",
+   "lang": "en",
+   "ear1": "It is between 4 thousand and 5 hundred and 6 thousand",
+   "ear2": "It is between 4 thousand and 5 hundred and 6 thousand",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 1,
+   "word": null,
+   "shown": "It is between 4 thousand and 5 hundred and 6 thousand",
+   "facts": [
+    [
+     "checking",
+     "number",
+     500,
+     4500,
+     "4 thousand and 5 hundred",
+     "odd"
+    ],
+    [
+     "clear",
+     "number",
+     6000,
+     6000,
+     "6 thousand"
+    ]
+   ]
+  },
+  {
+   "id": "W540",
+   "name": "all in words, with something that was left",
+   "lang": "en",
+   "ear1": "I paid four thousand and five hundred is left",
+   "ear2": "I paid four thousand and five hundred is left",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "I paid four thousand and five hundred is left",
+   "facts": [
+    [
+     "checking",
+     "number",
+     500,
+     4500,
+     "four thousand and five hundred",
+     "odd"
+    ]
+   ]
+  },
+  {
+   "id": "W541",
+   "name": "hundreds behind a thousand",
+   "lang": "ar",
+   "ear1": "السعر 4000 و5 مئة ريال",
+   "ear2": "السعر 4000 و5 مئة ريال",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "السعر 4000 و5 مئة ريال",
+   "facts": [
+    [
+     "checking",
+     "amount",
+     500,
+     4500,
+     "4000 و5 مئة ريال",
+     "odd"
+    ]
+   ]
+  },
+  {
+   "id": "W542",
+   "name": "the hundreds in one word",
+   "lang": "ar",
+   "ear1": "السعر 4000 وخمسمئة ريال",
+   "ear2": "السعر 4000 وخمسمئة ريال",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "السعر 4000 وخمسمئة ريال",
+   "facts": [
+    [
+     "checking",
+     "amount",
+     500,
+     4500,
+     "4000 وخمسمئة ريال",
+     "odd"
+    ]
+   ]
+  },
+  {
+   "id": "W543",
+   "name": "a comma",
+   "lang": "ar",
+   "ear1": "السعر 4000، و5 مئة ريال",
+   "ear2": "السعر 4000، و5 مئة ريال",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "السعر 4000، و5 مئة ريال",
+   "facts": [
+    [
+     "checking",
+     "amount",
+     500,
+     4500,
+     "4000، و5 مئة ريال",
+     "odd"
+    ]
+   ]
+  },
+  {
+   "id": "W544",
+   "name": "millions, and the coin in the middle",
+   "lang": "ar",
+   "ear1": "السعر 2 مليون ريال و5 مئة ألف",
+   "ear2": "السعر 2 مليون ريال و5 مئة ألف",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "السعر 2 مليون ريال و5 مئة ألف",
+   "facts": [
+    [
+     "checking",
+     "amount",
+     500000,
+     2500000,
+     "2 مليون ريال و5 مئة ألف",
+     "odd"
+    ]
+   ]
+  },
+  {
+   "id": "W545",
+   "name": "Arabic says \"and\" inside the number: 4,500 people",
+   "lang": "ar",
+   "ear1": "نحتاج 4000 و5 مئة شخص",
+   "ear2": "نحتاج 4000 و5 مئة شخص",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "نحتاج 4000 و5 مئة شخص",
+   "facts": [
+    [
+     "checking",
+     "number",
+     500,
+     4500,
+     "4000 و5 مئة",
+     "odd"
+    ]
+   ]
+  },
+  {
+   "id": "W546",
+   "name": "Arabic digits",
+   "lang": "ar",
+   "ear1": "السعر ٤٠٠٠ و٥ مئة ريال",
+   "ear2": "السعر ٤٠٠٠ و٥ مئة ريال",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "السعر ٤٠٠٠ و٥ مئة ريال",
+   "facts": [
+    [
+     "checking",
+     "amount",
+     500,
+     4500,
+     "٤٠٠٠ و٥ مئة ريال",
+     "odd"
+    ]
+   ]
+  },
+  {
+   "id": "W547",
+   "name": "all in words, and the deposit behind it",
+   "lang": "ar",
+   "ear1": "الإيجار أربعة آلاف وخمسمية العربون",
+   "ear2": "الإيجار أربعة آلاف وخمسمية العربون",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "الإيجار أربعة آلاف وخمسمية العربون",
+   "facts": [
+    [
+     "checking",
+     "number",
+     500,
+     4500,
+     "أربعة آلاف وخمسمية",
+     "odd"
+    ]
+   ]
+  },
+  {
+   "id": "W548",
+   "name": "hundreds behind a thousand",
+   "lang": "ur",
+   "ear1": "قیمت 4000 اور 5 سو روپے ہے",
+   "ear2": "قیمت 4000 اور 5 سو روپے ہے",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "قیمت 4000 اور 5 سو روپے ہے",
+   "facts": [
+    [
+     "checking",
+     "amount",
+     500,
+     4500,
+     "4000 اور 5 سو روپے",
+     "odd"
+    ]
+   ]
+  },
+  {
+   "id": "W549",
+   "name": "the word thousand",
+   "lang": "ur",
+   "ear1": "قیمت 4 ہزار اور 5 سو روپے ہے",
+   "ear2": "قیمت 4 ہزار اور 5 سو روپے ہے",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "قیمت 4 ہزار اور 5 سو روپے ہے",
+   "facts": [
+    [
+     "checking",
+     "amount",
+     500,
+     4500,
+     "4 ہزار اور 5 سو روپے",
+     "odd"
+    ]
+   ]
+  },
+  {
+   "id": "W550",
+   "name": "the coin in the middle",
+   "lang": "ur",
+   "ear1": "قیمت 4000 روپے اور 5 سو ہے",
+   "ear2": "قیمت 4000 روپے اور 5 سو ہے",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "قیمت 4000 روپے اور 5 سو ہے",
+   "facts": [
+    [
+     "checking",
+     "amount",
+     500,
+     4500,
+     "4000 روپے اور 5 سو",
+     "odd"
+    ]
+   ]
+  },
+  {
+   "id": "W551",
+   "name": "a comma, and the deposit behind it",
+   "lang": "ur",
+   "ear1": "کرایہ 4 ہزار، اور 5 سو روپے ڈپازٹ ہے",
+   "ear2": "کرایہ 4 ہزار، اور 5 سو روپے ڈپازٹ ہے",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "کرایہ 4 ہزار، اور 5 سو روپے ڈپازٹ ہے",
+   "facts": [
+    [
+     "checking",
+     "amount",
+     500,
+     4500,
+     "4 ہزار، اور 5 سو روپے",
+     "odd"
+    ]
+   ]
+  },
+  {
+   "id": "W552",
+   "name": "two and a half thousand",
+   "lang": "ur",
+   "ear1": "قیمت ڈھائی ہزار اور 5 سو روپے ہے",
+   "ear2": "قیمت ڈھائی ہزار اور 5 سو روپے ہے",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "قیمت ڈھائی ہزار اور 5 سو روپے ہے",
+   "facts": [
+    [
+     "checking",
+     "amount",
+     500,
+     3000,
+     "ڈھائی ہزار اور 5 سو روپے",
+     "odd"
+    ]
+   ]
+  },
+  {
+   "id": "W553",
+   "name": "hundreds behind a thousand",
+   "lang": "ur-Latn",
+   "ear1": "qeemat 4 hazar aur 5 sau rupay hai",
+   "ear2": "qeemat 4 hazar aur 5 sau rupay hai",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "qeemat 4 hazar aur 5 sau rupay hai",
+   "facts": [
+    [
+     "checking",
+     "amount",
+     500,
+     4500,
+     "4 hazar aur 5 sau rupay",
+     "odd"
+    ]
+   ]
+  },
+  {
+   "id": "W554",
+   "name": "the coin in the middle",
+   "lang": "ur-Latn",
+   "ear1": "qeemat 4000 rupay aur 5 sau hai",
+   "ear2": "qeemat 4000 rupay aur 5 sau hai",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "qeemat 4000 rupay aur 5 sau hai",
+   "facts": [
+    [
+     "checking",
+     "amount",
+     500,
+     4500,
+     "4000 rupay aur 5 sau",
+     "odd"
+    ]
+   ]
+  },
+  {
+   "id": "W555",
+   "name": "a price, and the deposit with an \"is\" of its own",
+   "lang": "en",
+   "ear1": "The rent is 4,000 and 500 is the deposit",
+   "ear2": "The rent is 4,000 and 500 is the deposit",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 2,
+   "word": null,
+   "shown": "The rent is 4,000 and 500 is the deposit",
+   "facts": [
+    [
+     "clear",
+     "number",
+     4000,
+     4000,
+     "4,000"
+    ],
+    [
+     "clear",
+     "number",
+     500,
+     500,
+     "500"
+    ]
+   ]
+  },
+  {
+   "id": "W556",
+   "name": "the same all in words is no 4,500",
+   "lang": "en",
+   "ear1": "The rent is four thousand, and five hundred is the deposit",
+   "ear2": "The rent is four thousand, and five hundred is the deposit",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 2,
+   "word": null,
+   "shown": "The rent is four thousand, and five hundred is the deposit",
+   "facts": [
+    [
+     "clear",
+     "number",
+     4000,
+     4000,
+     "four thousand"
+    ],
+    [
+     "clear",
+     "number",
+     500,
+     500,
+     "five hundred"
+    ]
+   ]
+  },
+  {
+   "id": "W557",
+   "name": "between two ends",
+   "lang": "en",
+   "ear1": "It is somewhere between 4 thousand and 5 hundred riyals",
+   "ear2": "It is somewhere between 4 thousand and 5 hundred riyals",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 2,
+   "word": null,
+   "shown": "It is somewhere between 4 thousand and 5 hundred riyals",
+   "facts": [
+    [
+     "clear",
+     "number",
+     4000,
+     4000,
+     "4 thousand"
+    ],
+    [
+     "clear",
+     "amount",
+     500,
+     500,
+     "5 hundred riyals"
+    ]
+   ]
+  },
+  {
+   "id": "W558",
+   "name": "between two ends, all in words",
+   "lang": "en",
+   "ear1": "It is between four thousand and five hundred riyals",
+   "ear2": "It is between four thousand and five hundred riyals",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 2,
+   "word": null,
+   "shown": "It is between four thousand and five hundred riyals",
+   "facts": [
+    [
+     "clear",
+     "number",
+     4000,
+     4000,
+     "four thousand"
+    ],
+    [
+     "clear",
+     "amount",
+     500,
+     500,
+     "five hundred riyals"
+    ]
+   ]
+  },
+  {
+   "id": "W559",
+   "name": "between two ends",
+   "lang": "ar",
+   "ear1": "السعر بين أربعة آلاف وخمسمية ريال",
+   "ear2": "السعر بين أربعة آلاف وخمسمية ريال",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 2,
+   "word": null,
+   "shown": "السعر بين أربعة آلاف وخمسمية ريال",
+   "facts": [
+    [
+     "clear",
+     "number",
+     4000,
+     4000,
+     "أربعة آلاف"
+    ],
+    [
+     "clear",
+     "amount",
+     500,
+     500,
+     "وخمسمية ريال"
+    ]
+   ]
+  },
+  {
+   "id": "W560",
+   "name": "between two ends, with the word behind",
+   "lang": "ur",
+   "ear1": "قیمت 4 ہزار اور 5 سو روپے کے درمیان ہے",
+   "ear2": "قیمت 4 ہزار اور 5 سو روپے کے درمیان ہے",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 2,
+   "word": null,
+   "shown": "قیمت 4 ہزار اور 5 سو روپے کے درمیان ہے",
+   "facts": [
+    [
+     "clear",
+     "number",
+     4000,
+     4000,
+     "4 ہزار"
+    ],
+    [
+     "clear",
+     "amount",
+     500,
+     500,
+     "5 سو روپے"
+    ]
+   ]
+  },
+  {
+   "id": "W561",
+   "name": "each has its own coin",
+   "lang": "en",
+   "ear1": "We pay 4000 riyals and 5 hundred dirhams",
+   "ear2": "We pay 4000 riyals and 5 hundred dirhams",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 2,
+   "word": null,
+   "shown": "We pay 4000 riyals and 5 hundred dirhams",
+   "facts": [
+    [
+     "clear",
+     "amount",
+     4000,
+     4000,
+     "4000 riyals"
+    ],
+    [
+     "clear",
+     "amount",
+     500,
+     500,
+     "5 hundred dirhams"
+    ]
+   ]
+  },
+  {
+   "id": "W562",
+   "name": "money, and chairs",
+   "lang": "en",
+   "ear1": "We pay 4000 riyals and 5 hundred chairs",
+   "ear2": "We pay 4000 riyals and 5 hundred chairs",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 2,
+   "word": null,
+   "shown": "We pay 4000 riyals and 5 hundred chairs",
+   "facts": [
+    [
+     "clear",
+     "amount",
+     4000,
+     4000,
+     "4000 riyals"
+    ],
+    [
+     "clear",
+     "number",
+     500,
+     500,
+     "5 hundred"
+    ]
+   ]
+  },
+  {
+   "id": "W563",
+   "name": "\"or\" stands between them",
+   "lang": "en",
+   "ear1": "Is it 4000 riyals or 5 hundred",
+   "ear2": "Is it 4000 riyals or 5 hundred",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 2,
+   "word": null,
+   "shown": "Is it 4000 riyals or 5 hundred",
+   "facts": [
+    [
+     "clear",
+     "amount",
+     4000,
+     4000,
+     "4000 riyals"
+    ],
+    [
+     "clear",
+     "number",
+     500,
+     500,
+     "5 hundred"
+    ]
+   ]
+  },
+  {
+   "id": "W564",
+   "name": "all in words with nothing behind it is one number",
+   "lang": "en",
+   "ear1": "The price is four thousand and five hundred riyals",
+   "ear2": "The price is four thousand and five hundred riyals",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 1,
+   "word": null,
+   "shown": "The price is four thousand and five hundred riyals",
+   "facts": [
+    [
+     "clear",
+     "amount",
+     4500,
+     4500,
+     "four thousand and five hundred riyals"
+    ]
+   ]
+  },
+  {
+   "id": "W565",
+   "name": "all in words is one number",
+   "lang": "ar",
+   "ear1": "السعر أربعة آلاف وخمسمية ريال",
+   "ear2": "السعر أربعة آلاف وخمسمية ريال",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 1,
+   "word": null,
+   "shown": "السعر أربعة آلاف وخمسمية ريال",
+   "facts": [
+    [
+     "clear",
+     "amount",
+     4500,
+     4500,
+     "أربعة آلاف وخمسمية ريال"
+    ]
+   ]
+  },
+  {
+   "id": "W566",
+   "name": "all in words is one number",
+   "lang": "ur",
+   "ear1": "قیمت چار ہزار اور پانچ سو روپے ہے",
+   "ear2": "قیمت چار ہزار اور پانچ سو روپے ہے",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 1,
+   "word": null,
+   "shown": "قیمت چار ہزار اور پانچ سو روپے ہے",
+   "facts": [
+    [
+     "clear",
+     "amount",
+     4500,
+     4500,
+     "چار ہزار اور پانچ سو روپے"
+    ]
+   ]
+  },
+  {
+   "id": "W567",
+   "name": "the other ear wrote one number, and nothing stands behind it",
+   "lang": "en",
+   "ear1": "The price is 4000 and 5 hundred riyals",
+   "ear2": "The price is 4,500 riyals",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 1,
+   "word": null,
+   "shown": "The price is 4500 riyals",
+   "facts": [
+    [
+     "clear",
+     "amount",
+     4500,
+     4500,
+     "4500 riyals"
+    ]
+   ]
+  },
+  {
+   "id": "W568",
+   "name": "one number in the other ear, and something behind it",
+   "lang": "en",
+   "ear1": "4000 riyals and 5 hundred for delivery",
+   "ear2": "4,500 riyals for delivery",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "4000 riyals and 5 hundred for delivery",
+   "facts": [
+    [
+     "checking",
+     "amount",
+     500,
+     4500,
+     "4000 riyals and 5 hundred",
+     "odd"
+    ]
+   ]
+  },
+  {
+   "id": "W569",
+   "name": "the other ear has only the thousand",
+   "lang": "en",
+   "ear1": "The price is SAR 4000 and 5 hundred",
+   "ear2": "The price is SAR 4,000",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "The price is SAR 4000 and 5 hundred",
+   "facts": [
+    [
+     "checking",
+     "amount",
+     4500,
+     4000,
+     "SAR 4000 and 5 hundred",
+     "odd"
+    ]
+   ]
+  },
+  {
+   "id": "W570",
+   "name": "the ears turned round",
+   "lang": "en",
+   "ear1": "The price is SAR 4,000",
+   "ear2": "The price is SAR 4000 and 5 hundred",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "The price is SAR 4,000",
+   "facts": [
+    [
+     "checking",
+     "amount",
+     4000,
+     4500,
+     "SAR 4,000",
+     "odd"
+    ]
+   ]
+  },
+  {
+   "id": "W571",
+   "name": "the thousands differ",
+   "lang": "ur",
+   "ear1": "قیمت 4000 اور 5 سو روپے ہے",
+   "ear2": "قیمت 9000 اور 5 سو روپے ہے",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "قیمت 4000 اور 5 سو روپے ہے",
+   "facts": [
+    [
+     "checking",
+     "amount",
+     4500,
+     9500,
+     "4000 اور 5 سو روپے",
+     "odd"
+    ]
+   ]
+  },
+  {
+   "id": "W572",
+   "name": "two numbers in one ear, and no proof in the other",
+   "lang": "en",
+   "ear1": "The rent is 4,000 and 500 is the deposit",
+   "ear2": "The rent is 4 thousand and 5 hundred the deposit",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "The rent is 4,000 and 500 is the deposit",
+   "facts": [
+    [
+     "checking",
+     "number",
+     500,
+     4500,
+     "4,000 and 500"
+    ]
+   ]
+  },
+  {
+   "id": "W573",
+   "name": "two prices beside one number",
+   "lang": "en",
+   "ear1": "The rent is 4,000 and 500 is the deposit",
+   "ear2": "The rent is 4,500 is the deposit",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 2,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "The rent is 4,000 and 500 is the deposit",
+   "facts": [
+    [
+     "checking",
+     "number",
+     4000,
+     4500,
+     "4,000"
+    ],
+    [
+     "checking",
+     "number",
+     500,
+     null,
+     "500"
+    ]
+   ]
+  },
+  {
+   "id": "W574",
+   "name": "ear 2 did not answer: both wait",
+   "lang": "en",
+   "ear1": "The price is 4000 and 5 hundred riyals",
+   "ear2": null,
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 2,
+   "clear": 0,
+   "word": null,
+   "shown": "The price is 4000 and 5 hundred riyals",
+   "facts": [
+    [
+     "held",
+     "number",
+     4000,
+     null,
+     "4000",
+     "odd"
+    ],
+    [
+     "held",
+     "amount",
+     500,
+     null,
+     "5 hundred riyals",
+     "odd"
+    ]
+   ]
+  },
+  {
+   "id": "W575",
+   "name": "the second price has its own name",
+   "lang": "en",
+   "ear1": "The website is 5,000 riyals and hosting 300 per month.",
+   "ear2": "The website is 5,000 riyals and hosting 300 per month.",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 3,
+   "word": null,
+   "shown": "The website is 5,000 riyals and hosting 300 per month.",
+   "facts": [
+    [
+     "clear",
+     "amount",
+     5000,
+     5000,
+     "5,000 riyals"
+    ],
+    [
+     "clear",
+     "number",
+     300,
+     300,
+     "300"
+    ],
+    [
+     "clear",
+     "per",
+     "month",
+     "month",
+     "per month"
+    ]
+   ]
+  },
+  {
+   "id": "W576",
+   "name": "the name with its \"and\" in one word",
+   "lang": "ar",
+   "ear1": "الموقع بخمسة آلاف والاستضافة بثلاثمية بالشهر",
+   "ear2": "الموقع بخمسة آلاف والاستضافة بثلاثمية بالشهر",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 3,
+   "word": null,
+   "shown": "الموقع بخمسة آلاف والاستضافة بثلاثمية بالشهر",
+   "facts": [
+    [
+     "clear",
+     "number",
+     5000,
+     5000,
+     "بخمسة آلاف"
+    ],
+    [
+     "clear",
+     "number",
+     300,
+     300,
+     "بثلاثمية"
+    ],
+    [
+     "clear",
+     "per",
+     "month",
+     "month",
+     "بالشهر"
+    ]
+   ]
+  },
+  {
+   "id": "W577",
+   "name": "\"between us\" is no range",
+   "lang": "en",
+   "ear1": "The price is four thousand and five hundred riyals between us",
+   "ear2": "The price is four thousand and five hundred riyals between us",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 1,
+   "word": null,
+   "shown": "The price is four thousand and five hundred riyals between us",
+   "facts": [
+    [
+     "clear",
+     "amount",
+     4500,
+     4500,
+     "four thousand and five hundred riyals"
+    ]
+   ]
+  },
+  {
+   "id": "W578",
+   "name": "\"between us\" in front",
+   "lang": "ur",
+   "ear1": "ہمارے درمیان چار ہزار اور پانچ سو روپے طے ہوئے",
+   "ear2": "ہمارے درمیان چار ہزار اور پانچ سو روپے طے ہوئے",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 1,
+   "word": null,
+   "shown": "ہمارے درمیان چار ہزار اور پانچ سو روپے طے ہوئے",
+   "facts": [
+    [
+     "clear",
+     "amount",
+     4500,
+     4500,
+     "چار ہزار اور پانچ سو روپے"
+    ]
+   ]
+  },
+  {
+   "id": "W579",
+   "name": "\"between us\" behind it",
+   "lang": "en",
+   "ear1": "The price is 4 thousand and 5 hundred riyals between us",
+   "ear2": "The price is 4 thousand and 5 hundred riyals between us",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "The price is 4 thousand and 5 hundred riyals between us",
+   "facts": [
+    [
+     "checking",
+     "amount",
+     500,
+     4500,
+     "4 thousand and 5 hundred riyals",
+     "odd"
+    ]
+   ]
+  },
+  {
+   "id": "W580",
+   "name": "a word that the other ear lost: 43,200, or two prices",
+   "lang": "en",
+   "ear1": "It is 43 thousand the goods and 200 riyals",
+   "ear2": "It is 43,200 riyals",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "It is 43 thousand the goods and 200 riyals",
+   "facts": [
+    [
+     "checking",
+     "amount",
+     200,
+     43200,
+     "43 thousand the goods and 200 riyals",
+     "odd"
+    ]
+   ]
+  },
+  {
+   "id": "W581",
+   "name": "the second button says 4,500 reels",
+   "lang": "en",
+   "ear1": "The price is 4000 and 5 hundred reels",
+   "ear2": "The price is 4000 and 5 hundred reels",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "The price is 4000 and 5 hundred reels",
+   "other": "The price is 4500 reels"
   }
  ]
 }

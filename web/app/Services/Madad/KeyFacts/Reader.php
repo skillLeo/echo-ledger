@@ -433,7 +433,7 @@ final class Reader
      *
      * @return array{0: int|float, 1: int}|null
      */
-    private function withHundreds(int|float $value, string $unit, int $j): ?array
+    private function withHundreds(int $i, int|float $value, string $unit, int $j): ?array
     {
         $and = $this->lang === 'ar' && $value >= 1000 && Text::mod($value, 1000) == 0 ? $this->look($j) : null;
         if ($and === null || ! ($and[2] || $and[0] === 'and')) {
@@ -448,6 +448,7 @@ final class Reader
         $end = $n['next'] + ($same[1] ?? 0);
 
         return ($same === null || (string) $same[0] === $unit) && ($this->endsPart($end) || $this->at('per', $end) !== null || $this->b->has('whole_price', $this->word($end)))
+            && ! $this->areTwoEnds($i, $end)
             ? [$value + $n['value'], $end] : null;
     }
 
@@ -472,6 +473,207 @@ final class Reader
                 $a->odd = $b->odd = true;
             }
         }
+    }
+
+    /**
+     * A number of thousands ("4000", "4 thousand", "2 million") and, within three words, a smaller one of a hundred or more: one
+     * number in two pieces, or two numbers. No text says which, so both are odd, whatever stands between them. No list of the
+     * ways to write it: only what makes two numbers of them for sure is listed.
+     *
+     * @param  list<Fact>  $facts
+     * @param  list<Fact>  $weak
+     */
+    private function hundredsBehind(array $facts, array $weak): void
+    {
+        foreach ($facts as $n => $b) {
+            $before = $n > 0 ? $facts[$n - 1] : null;
+            foreach ($weak as $w) {
+                if ($w->start < $b->start && $w->start > ($before->start ?? -1)) {
+                    $before = $w;
+                }
+            }
+            if ($before === null) {
+                continue;
+            }
+            if ($this->isHundredsBehind($before, $b)) {
+                $before->odd = $b->odd = true;
+                $next = $facts[$n + 1] ?? null;
+                if ($next !== null && $this->goesOnBelow($b, $next)) {
+                    $next->odd = true; // "4000 and 5 hundred and 50 riyals"
+                }
+            }
+            if ($n > 0 && $this->hundredsBeforeThousands($facts[$n - 1], $b)) {
+                $facts[$n - 1]->odd = $b->odd = true;
+            }
+        }
+    }
+
+    private function isHundredsBehind(Fact $a, Fact $b): bool
+    {
+        [$x, $y] = [Text::number($a->value), Text::number($b->value)];
+        [$begin, $last, $first, $end] = [$this->tokenAt($a->start), $this->tokenAt($a->end - 1), $this->tokenAt($b->start), $this->tokenAt($b->end - 1)];
+        if ($x === null || $y === null || $x < 1000 || $begin === null || $last === null || $first === null || $end === null) {
+            return false;
+        }
+        $size = ($a->size ?? 1) >= 1000 ? $a->size : array_find([1000000000, 1000000, 1000], static fn (int $s): bool => Text::mod($x, $s) == 0);
+        $prices = ['number', 'amount'];
+        if ($size === null || $y < 100 || $y >= $size || $first <= $last || $first - $last > 4 || ! in_array($a->kind, $prices, true) || ! in_array($b->kind, $prices, true)) {
+            return false;
+        }
+        [$one, $two] = [$this->lateCoin($a, $last), $this->lateCoin($b, $end)];
+        $behind = $end + ($two && $b->kind === 'number' ? 2 : 1);
+
+        return ! $this->areTwoEnds($begin, $behind)
+            && ! ($first > $last + 1 && $this->isOrTo($first - 1))
+            && ! ($one && $two)
+            && ! $this->countsItsOwn($a, $b, $begin, $end)
+            && ! $this->isAPriceOfItsOwn($begin, $behind)
+            && ! $this->isNamed($last + 1, $first);
+    }
+
+    /** A price, or a number with a word behind it that may be its coin: "500 reels". */
+    private function lateCoin(Fact $f, int $last): bool
+    {
+        $late = $this->b->lateMoney;
+        $v = Text::number($f->value) ?? 0;
+        $word = $this->word($last + 1);
+        $then = $late['only_before'][$word] ?? null;
+
+        return $f->kind === 'amount' || (($v >= $late['from'] || ($v >= $late['round'][0] && Text::mod($v, $late['round'][1]) == 0))
+            && isset($late['words'][$word]) && $this->joined($last + 1)
+            && ($then === null || $last + 2 >= $this->n || ! $this->joined($last + 2) || isset($then[$this->word($last + 2)])));
+    }
+
+    /** The tens behind such hundreds, "5 hundred and 50 riyals": they belong to the same number, or nobody knows. */
+    private function goesOnBelow(Fact $b, Fact $c): bool
+    {
+        [$last, $first, $v] = [$this->tokenAt($b->end - 1), $this->tokenAt($c->start), Text::number($c->value)];
+        if ($last === null || $first === null || $v === null) {
+            return false;
+        }
+        $and = $first === $last + 2 && ($this->look($last + 1)[0] ?? '') === 'and';
+
+        return $b->kind === 'number' && in_array($c->kind, ['number', 'amount'], true) && ($and || $first === $last + 1) && $v >= 1 && $v < 100;
+    }
+
+    /** "between four thousand and five hundred and six thousand" is 4,500 to 6,000, and no 506,000. */
+    private function hundredsBeforeThousands(Fact $a, Fact $b): bool
+    {
+        [$last, $first, $end] = [$this->tokenAt($a->end - 1), $this->tokenAt($b->start), $this->tokenAt($b->end - 1)];
+        if ($last === null || $first === null || $end === null || ($a->size ?? 1) < 1000 || ($b->size ?? 1) < 1000 || ! in_array($a->kind, ['number', 'amount'], true)) {
+            return false;
+        }
+
+        return $first > $last && $first - $last <= 2 && ($this->isAnd($last + 1) || $this->isAnd($first))
+            && array_any(range($first, max($first, $end - 1)), fn (int $n): bool => $n < $end && in_array($this->look($n)[0] ?? '', ['hundred', 'hundreds'], true) && $this->isAnd($n + 1));
+    }
+
+    private function isAnd(int $n): bool
+    {
+        $k = $this->look($n);
+
+        return $k !== null && ($k[0] === 'and' || $k[2]);
+    }
+
+    /**
+     * "between 4 thousand and 5 hundred", in Urdu with the "between" behind: two ends. Not when a third number stands there:
+     * "between 4 thousand and 5 hundred and 6 thousand" is between 4,500 and 6,000. [$behind]: the word behind the second number
+     * and its coin.
+     */
+    private function areTwoEnds(int $begin, int $behind): bool
+    {
+        $between = fn (int $n): bool => isset(Lists::all()->between[$this->word($n)]);
+        $and = fn (int $n): bool => $this->isAnd($n) || $this->isOrTo($n);
+        $number = fn (int $n): bool => ! in_array($this->look($n)[0] ?? 'and', ['and', 'small'], true);
+        $third = ($and($behind) && ($number($behind) || $number($behind + 1))) || ($begin > 1 && $and($begin - 1) && $number($begin - 2));
+
+        // "4 thousand and 5 hundred riyals between us" is one price
+        return ! $third && (str_starts_with($this->lang, 'ur') ? $between($behind) || $between($behind + 1) : $begin > 0 && $between($begin - 1));
+    }
+
+    /** "or", "to": what stands there makes two numbers of those around it. */
+    private function isOrTo(int $n): bool
+    {
+        return $this->b->has('range', $this->word($n)) || isset(Lists::all()->or[$this->word($n)]);
+    }
+
+    /**
+     * "4000 riyals and 5 hundred chairs", "we pay 4000 and 5 hundred chairs": the first is money. "12 thousand and 5 hundred people"
+     * may be 12,500 of them, and in Arabic, that says "and" inside every number, 4000 و500 شخص are 4,500 behind a price too.
+     */
+    private function countsItsOwn(Fact $a, Fact $b, int $begin, int $end): bool
+    {
+        return $b->kind === 'number' && $this->joined($end + 1) && $this->b->has('own_things', $this->word($end + 1))
+            && ($a->kind === 'amount' || ($this->lang !== 'ar' && $this->isPriced($begin)));
+    }
+
+    /** "5,000 riyals and hosting 300 per month": in the words from [$n] to [$first], what the second price is for stands behind the "and". */
+    private function isNamed(int $n, int $first): bool
+    {
+        $begun = false;
+        for ($k = $n; $k < $first; $k++) {
+            $word = $this->word($k);
+            $begun = $begun || $this->beginsPart($k) || ($this->look($k)[0] ?? '') === 'and';
+            if (($begun && $this->b->has('own_before', $word)) || ($this->lang === 'ar' && str_starts_with($word, 'و') && $this->b->has('own_before', mb_substr($word, 1)))) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /** A word for a price stands in the three words before word [$n]: "the rent is about 4,000". */
+    private function isPriced(int $n): bool
+    {
+        for ($k = $n - 1; $k >= max(0, $n - 3) && ! $this->beginsPart($k + 1); $k--) {
+            if ($this->b->has('price_before', $this->word($k))) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /** "The rent is 4,000 and 500 is the deposit": a price with its "is" in front, and the second one with its own behind. */
+    private function isAPriceOfItsOwn(int $begin, int $behind): bool
+    {
+        return $begin > 1
+            && $this->b->has('own_is', $this->word($begin - 1)) && $this->b->has('price_before', $this->word($begin - 2))
+            && array_all([$begin - 1, $begin, $behind, $behind + 1, $behind + 2], $this->joined(...))
+            && $this->b->has('own_is', $this->word($behind)) && $this->b->has('own_the', $this->word($behind + 1)) && $this->b->has('own_for', $this->word($behind + 2));
+    }
+
+    /** Nothing of a second price stands behind the two: the end of this part of the line, "a month", "for this project". */
+    private function endsPrice(int $n): bool
+    {
+        $word = $this->word($n);
+
+        return $this->endsPart($n) || ($this->lang === 'ar' && str_starts_with($word, 'و')) || $this->at('per', $n) !== null
+            || $this->b->has('whole_price', $word) || $this->b->has('limit_clause', $word);
+    }
+
+    /**
+     * "Between four thousand and five hundred", "the rent is four thousand, and five hundred is the deposit": what the grammar
+     * reads as one number are two here, or may be. [$at]: the "and" in the number that begins with word [$i] and ends before
+     * word [$j].
+     */
+    private function fallsApart(int $i, int $at, int $j): bool
+    {
+        $coin = fn (int $n): int => $n + ($this->at('currency', $n)[1] ?? 0);
+        $begin = $i - (array_find(range(1, 3), fn (int $k): bool => $k <= $i && $coin($i - $k) === $i) ?? 0);
+        $behind = $coin($j);
+        if ($this->areTwoEnds($begin, $behind)) {
+            return true;
+        }
+        if ($this->endsPrice($behind)) {
+            return false;
+        }
+        $small = fn (int $n): bool => $this->b->has('own_is', $this->word($n)) || $this->b->has('own_the', $this->word($n));
+        $thing = array_find(range($behind, $behind + 2), static fn (int $n): bool => ! $small($n)) ?? $behind;
+
+        return preg_match('/[,،]/u', $this->toks[$at]->gap) === 1
+            || ($this->b->has('own_is', $this->word($behind)) && ! $this->beginsPart($begin))
+            || (! $this->beginsPart($thing) && $this->b->has('own_for', $this->word($thing)) && $this->isPriced($begin));
     }
 
     /** السعر ريال 11500: a coin that belongs to no number before it, and the digits behind it count nothing. */
@@ -598,6 +800,8 @@ final class Reader
         $mark = null;
         /** @var array{0: int, 1: int|float, 2: int}|null $pair "ten fifteen": where the second number stands, and the first one */
         $pair = null;
+        /** @var array{0: int, 1: int|float, 2: int|float, 3: int}|null $seam the last "and": where it stands, and the number before it */
+        $seam = null;
         $spelled = $this->spelled($i);
         while ($j < $i + self::LONGEST) {
             $k = $this->look($j);
@@ -649,6 +853,7 @@ final class Reader
                 break;
             }
             [$from, $had, $alsoHad] = [$saidAnd ? $j - 1 : $j, $cur !== null, count($also)];
+            [$totalBefore, $scaleBefore] = [$total, $lastScale];
             $step = 0;
             switch ($kind) {
                 case 'digits':
@@ -854,6 +1059,9 @@ final class Reader
             if (! $had && $cur !== null && $lastScale !== null) {
                 $mark = [$from, $alsoHad];
             }
+            if ($scaleBefore !== null && ! $had && $and && ! in_array($kind, ['part', 'half', 'quarter', 'less'], true)) {
+                $seam = [$from, $totalBefore, $scaleBefore, $alsoHad];
+            }
             $hundred = $kind === 'hundred' || $kind === 'hundreds';
             $saidAnd = false;
             $j += $step;
@@ -879,6 +1087,12 @@ final class Reader
             $lastScale /= 100;
             $total += $cur * $lastScale;
             $cur = null;
+        }
+        $behind = $seam === null ? 0 : $total + ($cur ?? 0) - $seam[1];
+        if ($seam !== null && $behind >= 100 && $behind < $seam[2] && $this->fallsApart($i, $seam[0], $j)) {
+            [$j, $total, $lastScale, $keep] = $seam;
+            $cur = null;
+            $also = array_slice($also, 0, $keep);
         }
         if ($j === $i || ($cur === null && $total == 0)) {
             return null;
@@ -1342,6 +1556,7 @@ final class Reader
             $facts[] = $f;
         }
         $this->lateMoney($facts);
+        $this->hundredsBehind($facts, $weak);
         $this->onePriceOrTwo($facts);
         $this->oddRanges($facts);
         $this->lostAnd($facts);
@@ -2690,7 +2905,7 @@ final class Reader
             if ($small !== null) {
                 return [new Fact('amount', $small[0], $unit[0]), $small[1]];
             }
-            $hundreds = $this->withHundreds($value, (string) $unit[0], $j + $unit[1]);
+            $hundreds = $this->withHundreds($i, $value, (string) $unit[0], $j + $unit[1]);
             if ($hundreds !== null) {
                 return [new Fact('amount', $hundreds[0], $unit[0]), $hundreds[1]];
             }

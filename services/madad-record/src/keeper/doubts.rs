@@ -655,7 +655,7 @@ impl Keeper {
         let entry = &self.lines[i];
         let plain = Entry::plain_line(&entry.line, &entry.asked);
         let lang = self.lang_of(&plain);
-        plain.facts.iter().any(|fact| fact.id == fact_id && facts::nobody_says(&plain.shown.text, &lang, fact.in_shown))
+        plain.facts.iter().any(|fact| fact.id == fact_id && facts::nobody_says(&plain.shown.text, &lang, fact))
     }
 
     /// Which reading of a fact stands in the text of the line now (without its question).

@@ -166,6 +166,23 @@ it('calls a number odd that is written as nobody says it, and leaves a range tha
         ->and($odd('التكلفة واحد وثلاثين ألف ريال', 'ar'))->toBe([false]);
 });
 
+it('calls both numbers odd when hundreds stand behind a thousand and no word says that they are two', function (string $text, string $lang, array $odd) {
+    expect(array_map(fn (Fact $f): bool => $f->odd, KeyFacts::read($text, $lang)))->toBe($odd);
+})->with([
+    ['The price is 4000 and 5 hundred riyals', 'en', [true, true]],
+    ['The price is 4 thousand riyals. And 5 hundred', 'en', [true, true]],
+    ['4000 riyals and 5 hundred covers everything', 'en', [true, true]],
+    ['السعر 4000 و5 مئة ريال', 'ar', [true, true]],
+    ['قیمت 4 ہزار روپے اور 5 سو ہے', 'ur', [true, true]],
+    ['qeemat 4 hazar aur 5 sau rupay hai', 'ur-Latn', [true, true]],
+    ['The price is four thousand and five hundred riyals', 'en', [false]],
+    ['The rent is 4,000 and 500 is the deposit', 'en', [false, false]],
+    ['It is between 4 thousand and 5 hundred riyals', 'en', [false, false]],
+    ['We pay 4000 riyals and 5 hundred dirhams', 'en', [false, false]],
+    ['We pay 4000 riyals and 5 hundred chairs', 'en', [false, false]],
+    ['السعر بين 4000 ريال و5 مئة', 'ar', [false, false]],
+]);
+
 it('gives what both texts have, written as nobody says it, only when asked', function () {
     $line = 'It costs 6-6,000 dollars';
     expect(KeyFacts::compare($line, $line, 'en'))->toBe([])

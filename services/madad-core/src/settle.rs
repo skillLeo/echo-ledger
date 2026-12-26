@@ -242,7 +242,8 @@ fn usual_words(mut shown: Written, text: &str, lang: &str, facts: &[Fact], other
     }
     for f in facts {
         let sure = || !f.late || other.iter().any(|g| g.kind == f.kind && g.value == f.value && !g.late);
-        let one = f.pieces.as_ref().filter(|p| f.value.num() == Some(p.value) && sure()).and_then(|p| Some((p.at, p.written.as_ref()?)));
+        // "4000 and 5 hundred reels": only the coin is not sure
+        let one = f.pieces.as_ref().filter(|p| f.value.num() == Some(p.value) && (p.or.is_never_clear() || sure())).and_then(|p| Some((p.at, p.written.as_ref()?)));
         if let Some(((start, end), one)) = one {
             shown.put((start as usize, end as usize), one);
         }

@@ -423,6 +423,41 @@ fn ones_in_front_of_the_thousands_are_never_added() {
     }
 }
 
+/// "4000 and 5 hundred riyals" is one price or two, and no text says which. The line stays red with one question that has the words as
+/// they were heard, also when the other ear comes late. With one whole number in the other ear it is that number.
+#[test]
+fn hundreds_behind_a_thousand_are_asked_as_they_were_heard() {
+    for (lang, one, two, buttons) in [
+        ("en", "The price is 4000 and 5 hundred riyals.", "The price is 4000 and 5 hundred riyals.", ["4000 and 5 hundred riyals", "4,500 riyals"]),
+        ("en", "The price is 4000 riyals and 5 hundred.", "The price is 4000 riyals and 5 hundred.", ["4000 riyals and 5 hundred", "4,500 riyals"]),
+        ("en", "The price is 4000 and 5 hundred reels.", "The price is 4000 and 5 hundred reels.", ["4000 and 5 hundred", "4500 reels"]),
+        ("en", "The price is SAR 4000 and 5 hundred.", "The price is SAR 4,000.", ["SAR 4000 and 5 hundred", "SAR 4,000"]),
+        ("ar", "السعر 4000 و5 مئة ريال.", "السعر 4000 و5 مئة ريال.", ["4000 و5 مئة ريال", "4,500 ريال"]),
+        ("ur", "قیمت 4 ہزار اور 5 سو روپے ہے۔", "قیمت 4 ہزار اور 5 سو روپے ہے۔", ["4 ہزار اور 5 سو روپے", "4,500 روپے"]),
+        ("ur-Latn", "qeemat 4 hazar aur 5 sau rupay hai", "qeemat 4 hazar aur 5 sau rupay hai", ["4 hazar aur 5 sau rupay", "4,500 rupay"]),
+    ] {
+        for how in [with_ear2, with_late_ear2] {
+            let settled = of_two(lang, one, two, how);
+            assert_eq!(settled.shown.text, one, "the words stay");
+            assert_eq!(settled.facts.iter().map(state).collect::<Vec<_>>(), ["checking"], "{one} / {two}");
+            let said: Vec<&str> = settled.facts[0].readings.iter().map(|r| r.text.as_str()).collect();
+            assert_eq!(said, buttons, "{one} / {two}");
+        }
+        for heard_at in [2_900, 3_700] {
+            let mut call = Call::new(lang, if lang == "en" { "ar" } else { "en" }, &[]);
+            call.end(one, lang);
+            call.until(heard_at - 100);
+            call.heard(heard_at, two);
+            call.until(30_000);
+            let line = call.now();
+            let states: Vec<&str> = line["facts"].as_array().expect("facts").iter().filter_map(|fact| fact["state"].as_str()).collect();
+            assert_eq!(states, ["ask"], "{one} / {two}, at {heard_at}: {line}");
+        }
+    }
+    let settled = of_two("en", "The price is 4000 and 5 hundred riyals.", "The price is 4,500 riyals.", with_ear2);
+    assert_eq!(settled.facts.iter().map(|fact| (state(fact), fact.readings[0].text.clone())).collect::<Vec<_>>(), [("clear".into(), "4,500 riyals".into())]);
+}
+
 /// What the live engine really sends for such a price: it is often not sure of a number, of the coin behind it, or of all of it. The
 /// price waits as one then, and two ears are enough at the end. What somebody still says about an old piece changes nothing.
 #[test]

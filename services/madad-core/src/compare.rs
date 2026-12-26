@@ -521,8 +521,16 @@ struct Broken {
     /// The second piece, in `Line::every`.
     at: usize,
     pieces: Pieces,
-    /// The other ear wrote pieces of the same number: what else the two may be. `None`: it wrote the whole number.
-    both: Option<Or>,
+    there: There,
+}
+
+enum There {
+    /// The number in one.
+    Whole,
+    /// Pieces of the same number: what else the two may be.
+    Pieces(Or),
+    /// Something else, or nothing. Only hundreds behind a thousand are looked at then: "SAR 4000 and 5 hundred" beside "SAR 4,000".
+    Other,
 }
 
 /// The numbers that an engine wrote in two pieces, "200 and 50 dirhams", "9 to 7,000": the other ear has 250 there, or two pieces as well.
@@ -534,12 +542,20 @@ fn in_pieces(own: &Line, other: &Line, touch: &dyn Fn(&Range<usize>, &Range<usiz
         let is_free = out.last().is_none_or(|last| last.at + 1 < at);
         let Some(p) = b.pieces.as_ref().filter(|p| is_free && a.start <= p.at.0 && a.end > p.at.0) else { continue };
         let r = span(&own.toks, a).start..span(&own.toks, b).end;
-        let near = |g: &&Fact| COUNT.contains(&g.kind.as_str()) && touch(&r, &span(&other.toks, g));
-        let there = other.every.iter().filter(near).find_map(|g| match &g.pieces {
-            Some(q) if q.value == p.value => (p.alone && q.alone).then_some(Some(or_of_two(p.or, q.or))),
-            _ => (g.value.num() == Some(p.value)).then_some(None),
+        let hundreds = p.or.is_never_clear();
+        // two pieces of the other ear are looked at as the one number that they may be, so that both ears see each other
+        let place = |k: usize, g: &Fact| {
+            let r = span(&other.toks, g);
+            let first = || other.every[..k].last().map_or(r.start, |f| span(&other.toks, f).start);
+            let with_first = g.pieces.as_ref().is_some_and(|q| hundreds || q.or.is_never_clear());
+            if with_first { first()..r.end } else { r }
+        };
+        let near = |(k, g): &(usize, &Fact)| COUNT.contains(&g.kind.as_str()) && touch(&r, &place(*k, g));
+        let there = other.every.iter().enumerate().filter(near).find_map(|(_, g)| match &g.pieces {
+            Some(q) if q.value == p.value => (p.alone && q.alone || hundreds || q.or.is_never_clear()).then_some(There::Pieces(or_of_two(p.or, q.or))),
+            _ => (g.value.num() == Some(p.value) && p.or != Or::Own).then_some(There::Whole),
         });
-        out.extend(there.map(|both| Broken { at, pieces: p.clone(), both }));
+        out.extend(there.or(hundreds.then_some(There::Other)).map(|there| Broken { at, pieces: p.clone(), there }));
     }
     out
 }
@@ -547,7 +563,8 @@ fn in_pieces(own: &Line, other: &Line, touch: &dyn Fn(&Range<usize>, &Range<usiz
 /// What two pieces may be when each ear wrote them in its own way, "6 to 7,000" and "60 7,000": the same for both ears, so that always one
 /// of them says the whole number and the other one its words.
 fn or_of_two(a: Or, b: Or) -> Or {
-    if a == b { a } else if a == Or::Said || b == Or::Said { Or::Said } else { Or::Two }
+    let is_never_clear = a.is_never_clear() || b.is_never_clear();
+    if a == b { a } else if is_never_clear { Or::HundredsAnd } else if a == Or::Said || b == Or::Said { Or::Said } else { Or::Two }
 }
 
 /// Makes one fact of the two pieces, on the words of both. When the other ear wrote the number in one, it is this number. When both wrote
@@ -555,10 +572,14 @@ fn or_of_two(a: Or, b: Or) -> Or {
 /// the second piece: then the two are a doubt, and nobody takes one of them for sure.
 fn in_one(own: &mut Line, broken: Vec<Broken>, is_whole: impl Fn(Or) -> bool) {
     let Line { every, chars, .. } = own;
-    for Broken { at, pieces: p, both } in broken.into_iter().rev() {
+    for Broken { at, pieces: p, there } in broken.into_iter().rev() {
         let first = every.remove(at - 1);
         let f = &mut every[at - 1];
-        let whole = both.map_or(p.or != Or::Said, &is_whole);
+        let whole = match there {
+            There::Whole => !matches!(p.or, Or::Said | Or::HundredsAnd),
+            There::Pieces(or) => is_whole(or),
+            There::Other => true,
+        };
         (f.start, f.with_one, f.range) = (first.start, None, None);
         f.also.clear();
         f.text = slice(chars, f.start as usize, f.end as usize);
@@ -567,7 +588,10 @@ fn in_one(own: &mut Line, broken: Vec<Broken>, is_whole: impl Fn(Or) -> bool) {
         }
         if whole {
             f.value = Value::Num(p.value);
-            (f.odd, f.bare) = (f.odd && p.or == Or::Two, false);
+            (f.odd, f.bare) = (f.odd && p.or == Or::Two || matches!(there, There::Other), false);
+            if let (There::Other, Some(own)) = (&there, &mut f.pieces) {
+                own.written = None; // the screen keeps the words
+            }
         }
         every.iter_mut().filter(|f| f.range.is_some_and(|(uid, _)| uid == first.uid)).for_each(|f| f.range = None);
     }
