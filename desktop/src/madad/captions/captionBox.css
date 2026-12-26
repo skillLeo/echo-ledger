@@ -22,6 +22,11 @@
    did not change; the row gap stays for stayPut.ts, which reads it. */
 .mdb-page > .mdw-lines { display: block; will-change: transform; }
 .mdb-page > .mdw-lines > * + * { margin-block-start: var(--mdw-between); }
+/* On a Mac they get no picture of their own: with 60 lines it is as high as many windows, and each word draws in it. Windows
+   keeps it: there it also decides how the edges of the letters look. */
+[data-platform="macos"] .mdb-page > .mdw-lines { will-change: auto; }
+/* "Listen again" of a line far above (stayPut.ts) is there for the Tab key, but is only drawn when somebody gets to it. */
+[data-far] .mdg-place { content-visibility: auto; contain-intrinsic-size: 1px; }
 /* A row that gets longer goes up, and the row under it stands still (stayPut.ts). Until it has gone up, its new words lie
    behind the one that stands: they come out from under its ground. */
 [data-covers] :is(.mdw-top, .mdw-small, .mdw-big) + :is(.mdw-small, .mdw-big) { position: relative; background: var(--mdb-ground); }

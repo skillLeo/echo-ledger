@@ -80,10 +80,10 @@ export function stayPut(list: Pick<LineList, "ids" | "setHeight" | "forgetHeight
   const rooms = new WeakMap<HTMLElement, number>();
   /** Lines with free room above them: what is left of the place of a line that was taken back. */
   const holes = new Map<HTMLElement, number>();
-  /** Lines far above those that are seen, while the page goes on with the talk. They stay in the page, for whoever copies them
-   *  or listens to the screen, but the browser neither lays them out nor draws them: a word costs as much after three hours as
-   *  in a new call. */
-  const resting = new Set<HTMLElement>();
+  /** Lines far above those that are seen, while the page goes on with the talk. What nobody sees of them is not drawn
+   *  (captionBox.css), so a word costs after three hours what it costs in a new call. Their words stay as they are: whoever
+   *  copies them or listens to the screen has them all. */
+  const far = new Set<HTMLElement>();
 
   let at: Look | undefined;
   /** Where the box was scrolled to when we last knew, and how far the reader has scrolled since, before the page changed. */
@@ -212,25 +212,19 @@ export function stayPut(list: Pick<LineList, "ids" | "setHeight" | "forgetHeight
     filled.forEach(dress);
   }
 
-  function wake(el: HTMLElement) {
-    if (!resting.delete(el)) return;
-    el.style.contentVisibility = el.style.containIntrinsicBlockSize = "";
-  }
-  const wakeAll = () => resting.forEach(wake);
-  /** Everything is in its place, at the end: what stands far above it rests, as high as it is. */
-  function restAbove() {
+  /** At the end, and nothing moves: says which lines stand far above. */
+  function markFar() {
     const upTo = shown.ids.indexOf(places[places.length - 1]?.id) - READY;
-    // First everything is read, then written.
-    const far: [HTMLElement, number][] = [];
     for (let i = 0; i < upTo; i++) {
       const line = lines.get(shown.ids[i])?.el;
-      if (line && !resting.has(line)) far.push([line, heightOf(line) - (holes.get(line) ?? 0)]);
+      if (!line || far.has(line)) continue;
+      far.add(line);
+      line.setAttribute("data-far", "");
     }
-    for (const [line, height] of far) {
-      resting.add(line);
-      line.style.containIntrinsicBlockSize = `${height}px`;
-      line.style.contentVisibility = "auto";
-    }
+  }
+  function noneIsFar() {
+    for (const line of far) line.removeAttribute("data-far");
+    far.clear();
   }
 
   /** The lines that are seen, also those that are only on their way out. */
@@ -397,7 +391,6 @@ export function stayPut(list: Pick<LineList, "ids" | "setHeight" | "forgetHeight
     ahead = 0;
     if (otherSizes) {
       stop();
-      wakeAll();
       list.forgetHeights();
       lines.forEach(({ el }, id) => {
         free(el);
@@ -425,7 +418,7 @@ export function stayPut(list: Pick<LineList, "ids" | "setHeight" | "forgetHeight
       if (!goOn()) return;
       scrollTop = box.scrollTop;
       // While they go up the browser has enough to do: then with the next word.
-      if (!fitting && !moving.size) restAbove();
+      if (!fitting && !moving.size) markFar();
     }
     otherSizes = sudden = false;
     // The older lines fade out at the top: it begins below that.
@@ -470,7 +463,7 @@ export function stayPut(list: Pick<LineList, "ids" | "setHeight" | "forgetHeight
     const now: Look = at ?? { big: all[all.length - 1] };
     if (!at) {
       stop();
-      wakeAll();
+      noneIsFar();
     }
     places = seen();
     const first = places.length ? shown.ids.indexOf(places[places.length - 1].id) : -1;
@@ -552,8 +545,6 @@ export function stayPut(list: Pick<LineList, "ids" | "setHeight" | "forgetHeight
     drawn(id: string, el: HTMLElement | null, isBig = false) {
       const before = lines.get(id);
       if (el) {
-        // It has other words, and maybe another height.
-        wake(el);
         // A line of another size takes only the room it needs.
         if (before && before.isBig !== isBig) free(el);
         lines.set(id, { el, isBig });
@@ -561,7 +552,7 @@ export function stayPut(list: Pick<LineList, "ids" | "setHeight" | "forgetHeight
       } else {
         if (before) {
           holes.delete(before.el);
-          resting.delete(before.el);
+          far.delete(before.el);
         }
         lines.delete(id);
       }

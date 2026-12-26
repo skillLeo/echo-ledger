@@ -346,7 +346,7 @@ export const TESTS = [
   },
   {
     number: 13,
-    name: "A new word after an hour: the browser lays out no more lines for it than in the first minutes",
+    name: "A new word after an hour: no more lines are drawn with all they have than in the first minutes",
     async run({ open, make }) {
       const { page, call } = await open({ call: make("three-hours") });
       const problems = [];
@@ -360,20 +360,20 @@ export const TESTS = [
           const lines = [...box.querySelectorAll(".mdw-line")];
           const { top, bottom } = box.getBoundingClientRect();
           const isSeen = (line) => { const at = line.getBoundingClientRect(); return at.bottom > top && at.top < bottom; };
-          return { lines: lines.length, seen: lines.filter(isSeen).length, laidOut: lines.filter((line) => line.querySelector(".mdw-big").checkVisibility({ contentVisibilityAuto: true })).length };
+          return { lines: lines.length, seen: lines.filter(isSeen).length, whole: lines.filter((line) => line.querySelector(".mdg-again")?.checkVisibility({ contentVisibilityAuto: true })).length };
         }));
         counted.push({ minute, sides });
       }
       const [first, later] = counted.map(({ sides }) => sides);
       need(first.length === 2 && later.every(({ lines }) => lines >= DRAWN), "two sides with more lines than are seen");
-      for (const [i, { lines, seen, laidOut }] of later.entries()) {
+      for (const [i, { lines, seen, whole }] of later.entries()) {
         const side = i ? "them" : "me";
-        if (laidOut === lines) problems.push(`${side}: all ${lines} lines of the page are laid out, ${seen} are seen`);
+        if (whole < seen || whole === lines) problems.push(`${side}: ${whole} of the ${lines} lines of the page are drawn with all they have, ${seen} are seen`);
         // A window may show a line or two more at one moment than at another.
-        if (laidOut > first[i].laidOut + 3) problems.push(`${side}: ${laidOut} lines are laid out after an hour, ${first[i].laidOut} after six minutes`);
+        if (whole > first[i].whole + 3) problems.push(`${side}: ${whole} lines are drawn with all they have after an hour, ${first[i].whole} after six minutes`);
       }
       await call.close();
-      return { problems, number: counted.map(({ minute, sides }) => `after ${minute} minutes ${sides.map(({ lines, seen, laidOut }) => `${laidOut} of ${lines} laid out, ${seen} seen`).join(" and ")}`).join("; ") };
+      return { problems, number: counted.map(({ minute, sides }) => `after ${minute} minutes ${sides.map(({ lines, seen, whole }) => `${whole} of ${lines} with all they have, ${seen} seen`).join(" and ")}`).join("; ") };
     },
   },
   {

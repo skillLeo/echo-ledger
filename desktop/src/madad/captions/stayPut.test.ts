@@ -264,9 +264,9 @@ function column({ height = 500, width = 400, notes = false, webkit = false, fits
     look: () => at,
     fit: () => fit,
     ids: () => room.ids,
-    /** The lines in the page that the browser lays out and draws, and what the others say their height is. */
-    laidOut: () => room.ids.filter((id) => here.get(id)!.el.style.contentVisibility !== "auto"),
-    leftOut: () => room.ids.flatMap((id) => { const { style } = here.get(id)!.el; return style.contentVisibility === "auto" ? [[id, style.containIntrinsicBlockSize]] : []; }),
+    /** The lines in the page that are drawn with all they have, and those far above. */
+    near: () => room.ids.filter((id) => !here.get(id)!.el.hasAttribute("data-far")),
+    far: () => room.ids.filter((id) => here.get(id)!.el.hasAttribute("data-far")),
     /** Where each row that is seen begins, from the top of the box: `l9` for the first one of a line, `l9 row 2`, `l9 note`. */
     seen() {
       const out = new Map<string, number>();
@@ -284,6 +284,8 @@ function column({ height = 500, width = 400, notes = false, webkit = false, fits
     /** Where the newest line ends. */
     end: () => { const line = here.get(room.ids[room.ids.length - 1])!; return line.el.getBoundingClientRect().top + lineHeight(line); },
     height: (id: string) => lineHeight(here.get(id)!),
+    /** The height that is written into the page for each row of a line. */
+    rowHeights: (id: string) => rowsOf(here.get(id)!).map(({ el }) => el.style.minBlockSize),
     /** A row of this line comes out from behind the next one. */
     covers: (id: string) => here.get(id)!.el.hasAttribute("data-covers"),
   };
@@ -896,56 +898,54 @@ describe("a long call costs a new word no more than a short one", () => {
   }
   const seenLines = (it: Column) => [...it.seen().keys()].filter((id) => !id.includes(" "));
 
-  it("the browser lays out the lines that are seen and ten above them, after 30 lines and after 3,000", async () => {
+  it("only the lines that are seen and ten above them are drawn with all they have, after 30 lines and after 3,000", async () => {
     const [short, long] = [await after(30), await after(3000)];
     expect(long.ids().length).toBe(60);
-    expect(long.laidOut().length).toBe(short.laidOut().length);
-    for (const it of [short, long]) expect(it.laidOut()).toEqual(it.ids().slice(-READY - seenLines(it).length));
+    expect(long.near().length).toBe(short.near().length);
+    for (const it of [short, long]) expect(it.near()).toEqual(it.ids().slice(-READY - seenLines(it).length));
     // One more word, and one more line: still as many.
     await long.say({ l3000: 100 });
     await long.say({ l3001: 80 });
     long.frames(REST);
     await long.say({ l3001: 80 });
-    expect(long.laidOut().length).toBe(short.laidOut().length);
+    expect(long.near().length).toBe(short.near().length);
   });
 
-  it("a line that is left out keeps the height it has, so nothing above or below it moves", async () => {
+  it("while the lines go up nothing else is changed: the far ones are told with the next word", async () => {
     const it = await after(40);
-    expect(it.leftOut().length).toBeGreaterThan(20);
-    for (const [id, height] of it.leftOut()) expect(parseFloat(height), id).toBeCloseTo(it.height(id), 3);
-  });
-
-  it("a line far above that gets other words is laid out again, and then has its new height", async () => {
-    const it = await after(40);
-    await it.say({ l3: [80, 60] });
+    const before = it.far();
+    await it.say({ l41: 80 });
+    expect(it.far()).toEqual(before);
     it.frames(REST);
-    expect(new Map(it.leftOut() as [string, string][]).get("l3")).toBe(`${it.height("l3")}px`);
-    expect(it.end()).toBe(500);
+    await it.say({ l41: 80 });
+    expect(it.far().length).toBe(before.length + 1);
   });
 
-  it("whoever scrolls up has every line as it is, and back at the end the far ones are left out again", async () => {
+  it("whoever scrolls up has every line with all it has, and back at the end the far ones are told again", async () => {
     const it = await after(200);
     const before = it.seen();
     await it.scroll(it.box.scrollTop - 100);
-    expect(it.leftOut()).toEqual([]);
+    expect(it.far()).toEqual([]);
     for (const [id, top] of it.seen()) if (before.has(id)) expect(top - before.get(id)!, id).toBeCloseTo(100, 0);
     await it.scroll(1e9);
-    expect([it.look(), it.laidOut().length < 25]).toEqual([{}, true]);
+    expect([it.look(), it.near().length < 25]).toEqual([{}, true]);
   });
 
-  it("other letters or another width: every line is measured anew", async () => {
-    const it = await after(40);
-    await it.letters(1.5);
-    for (const [id, height] of it.leftOut()) expect(parseFloat(height), id).toBeCloseTo(it.height(id), 3);
-    expect(it.leftOut().length).toBeGreaterThan(10);
-    await it.wide(300);
-    expect([it.end(), it.leftOut().length > 10]).toEqual([500, true]);
-  });
-
-  it("a view that shows one line leaves nothing out", async () => {
+  it("a view that shows one line has none that is far", async () => {
     const it = column({ fits: true });
     for (let i = 1; i <= 3; i++) await it.say({ [`l${i}`]: 80 });
-    expect(it.leftOut()).toEqual([]);
+    expect(it.far()).toEqual([]);
+  });
+
+  it("the height of a new row is not written into the page: the browser lays it out once, not twice", async () => {
+    const it = await after(30);
+    await it.say({ l30: 110 });
+    expect(it.rowHeights("l30")).toEqual([""]);
+    // Only when its words need less it is, and nothing comes down.
+    const before = it.seen();
+    await it.say({ l30: 80 });
+    expect(it.rowHeights("l30")).toEqual(["110px"]);
+    expect(movedDown(before, it.seen())).toEqual([]);
   });
 });
 

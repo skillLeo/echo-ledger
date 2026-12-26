@@ -68,9 +68,9 @@ export const MISTAKES = [
   },
   {
     test: 13,
-    what: "the lines far above are laid out for every word",
+    what: "the lines far above are drawn with all they have for every word",
     file: "src/madad/captions/stayPut.ts",
-    from: "line.style.contentVisibility = \"auto\";",
+    from: "line.setAttribute(\"data-far\", \"\");",
     to: "",
   },
   {
