@@ -73,6 +73,7 @@ export function serverSource(lang: PeopleLang, { onChanged = () => undefined, tr
       onChanged();
       return data.id;
     },
+    pagePicture: (id, file, page) => asked(api.personPagePicture(id, file, page)),
     rename: async (id, name) => { await asked(api.updateClient(id, { name })); onChanged(); },
     setLabel: (id, label) => asked(api.personLabel(id, label)),
     setWhere: (id, place) => { const { country, city } = whereAnswer(place === null ? "skip" : { place }); return asked(api.setPersonWhere(id, country, city ?? null)); },

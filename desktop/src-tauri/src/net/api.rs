@@ -1326,6 +1326,17 @@ impl ApiClient {
         Self::parse(resp).await
     }
 
+    /// A page of a paper as a PNG (docs/MADAD_API.md, `…/files/{file}/pages/{page}`), read into memory only. Anything that is no
+    /// PNG is no page.
+    pub async fn people_picture(&self, path: &str) -> AppResult<Vec<u8>> {
+        let resp = self.authed(self.http.get(self.url(&format!("madad/{path}"))))?.send().await?;
+        if !resp.status().is_success() {
+            return Err(Self::error(resp).await);
+        }
+        let png = resp.bytes().await?.to_vec();
+        if png.starts_with(b"\x89PNG\r\n\x1a\n") { Ok(png) } else { Err(AppError::coded("not_available", json!({}))) }
+    }
+
     /// `POST /api/v1/feedback`: an idea, a problem or anything else about the app (`crate::app_feedback`); `201 {"id"}`,
     /// `429 too_many_attempts` with `Retry-After`.
     pub async fn app_feedback(&self, feedback: &crate::app_feedback::AppFeedback) -> AppResult<serde_json::Value> {

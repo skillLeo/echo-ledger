@@ -1343,6 +1343,7 @@ pub fn run() {
             people::person_try,
             people::person_try_rate,
             people::person_text_add,
+            people::person_page_picture,
             people::old_calls,
             people::old_calls_read,
             people::old_calls_stop,

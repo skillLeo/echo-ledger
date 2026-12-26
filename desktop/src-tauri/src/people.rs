@@ -5,6 +5,7 @@
 //! What the person typed (a rule, a correction, a sentence) and what is known about somebody are private: nothing here is logged, and
 //! an error goes to the page as the server's code alone, never with a sentence that could repeat a word of it.
 
+use base64::Engine as _;
 use reqwest::Method;
 use serde_json::{Map, Value, json};
 use tauri::State;
@@ -27,6 +28,14 @@ pub fn path(of: &str, id: &str, rest: &str) -> AppResult<String> {
         return Err(AppError::coded("not_found", json!({})));
     }
     Ok(format!("{of}/{id}{rest}"))
+}
+
+/// The address of one page of a paper (pure): its picture. A paper begins at page 1.
+pub fn page_path(id: &str, file: &str, page: u32) -> AppResult<String> {
+    if page == 0 {
+        return Err(AppError::coded("not_found", json!({})));
+    }
+    project_path(id, &path("/files", file, &format!("/pages/{page}"))?)
 }
 
 /// The answer to a fact (pure): `right`, `not_important`, or `fix` with what is right.
@@ -64,6 +73,13 @@ pub fn refusal(e: AppError) -> AppError {
 async fn ask(state: &State<'_, AppState>, method: Method, path: AppResult<String>, body: Option<Value>) -> AppResult<Value> {
     crate::commands::ensure_unlocked(state)?;
     state.api()?.people(method, &path?, body.as_ref()).await.map_err(refusal)
+}
+
+/// The same way for a picture: first the lock, then the server.
+async fn ask_picture(state: &State<'_, AppState>, path: AppResult<String>) -> AppResult<String> {
+    crate::commands::ensure_unlocked(state)?;
+    let png = state.api()?.people_picture(&path?).await.map_err(refusal)?;
+    Ok(format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png)))
 }
 
 /// Everybody, the calls in no file, and one suggestion for them.
@@ -140,6 +156,12 @@ pub async fn person_try_rate(state: State<'_, AppState>, id: String, check: u8, 
 #[tauri::command]
 pub async fn person_text_add(state: State<'_, AppState>, id: String, text: String) -> AppResult<Value> {
     ask(&state, Method::POST, project_path(&id, "/sources/text"), Some(json!({ "text": text }))).await
+}
+
+/// One page of a paper as a picture (`data:`), for the page to show. It is in memory only, as the server asks (`no-store`).
+#[tauri::command]
+pub async fn person_page_picture(state: State<'_, AppState>, id: String, file: String, page: u32) -> AppResult<String> {
+    ask_picture(&state, page_path(&id, &file, page)).await
 }
 
 /// Earlier calls that nobody read for facts yet: what reading them costs, how far it is, and whose voice is whose.

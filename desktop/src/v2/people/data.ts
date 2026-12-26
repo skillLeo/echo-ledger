@@ -199,6 +199,8 @@ export interface PeopleSource {
   oldCalls?: (id: string) => OldCallsWay;
   list: () => Promise<PeopleList>;
   person: (id: string) => Promise<Person>;
+  /** One page of a paper as a picture (`data:`). Left out: a paper opens in the project's files. */
+  pagePicture?: (id: string, file: string, page: number) => Promise<string>;
   teaching: (id: string) => Promise<Teaching>;
   add: (name: string, label: PersonLabel | null) => Promise<string>;
   rename: (id: string, name: string) => Promise<void>;

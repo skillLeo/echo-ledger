@@ -147,6 +147,16 @@ describe("what a press sends", () => {
     expect(callsOf("client_file_upload").map(({ path }) => path)).toEqual(["/x/Quote.docx", "/x/Quote.docx"]);
   });
 
+  it("asks for one page of a paper, and says why there is none without a word of it", async () => {
+    respondWith("person_page_picture", () => "data:image/png;base64,AA==");
+    expect(await source().pagePicture?.("p1", "file_1", 2)).toBe("data:image/png;base64,AA==");
+    expect(callsOf("person_page_picture")).toEqual([{ id: "p1", file: "file_1", page: 2 }]);
+    for (const [answer, why] of [["page_not_found", "failed"], ["rate_limited", "rate_limited"], ["offline", "offline"]]) {
+      respondWith("person_page_picture", code(answer));
+      expect((await failed(source().pagePicture!("p1", "file_1", 2)))?.why).toBe(why);
+    }
+  });
+
   it("does not say a new person was not saved when only the label did not arrive", async () => {
     respondWith("person_label", code("failed"));
     expect(await source().add("Sara", "client")).toBe("p9");

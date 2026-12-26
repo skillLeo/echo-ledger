@@ -3191,6 +3191,8 @@ export const api = {
   rateTry: (id: string, check: number, good: boolean) => invoke<unknown>("person_try_rate", { id, check, good }),
   /** One more text to learn from, read as a document is. */
   addPersonText: (id: string, text: string) => invoke<unknown>("person_text_add", { id, text }),
+  /** One page of a paper of theirs as a picture (`data:image/png`), kept nowhere. */
+  personPagePicture: (id: string, file: string, page: number) => invoke<string>("person_page_picture", { id, file, page }),
   oldCalls: (id: string) => invoke<unknown>("old_calls", { id }),
   readOldCalls: (id: string, calls: number, usd: number) => invoke<unknown>("old_calls_read", { id, calls, usd }),
   stopOldCalls: (id: string) => invoke<unknown>("old_calls_stop", { id }),
