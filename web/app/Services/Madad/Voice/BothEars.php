@@ -1,0 +1,204 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\Madad\Voice;
+
+use App\Services\Madad\Facts\FromAfar;
+use App\Services\Madad\Facts\Line;
+use App\Services\Madad\Facts\Nearby;
+use App\Services\Madad\Facts\Orders;
+use App\Services\Madad\Facts\QuoteGate;
+use App\Services\Madad\Facts\Sentences;
+use App\Services\Madad\Facts\Span;
+use App\Services\Madad\Facts\Words;
+use App\Services\Madad\KeyFacts\Doubt;
+use App\Services\Madad\KeyFacts\Fact;
+use App\Services\Madad\KeyFacts\KeyFacts;
+use App\Stt\WordAlign;
+
+/**
+ * What two engines heard of one message, side by side. All places are places in the words of the first one; what the second one
+ * heard there is found by lining up the words. Nothing here changes a word.
+ */
+final class BothEars
+{
+    public readonly Line $line;
+
+    private readonly Line $other;
+
+    /** @var list<Doubt> every number, day and "not" that they do not both have */
+    private readonly array $doubts;
+
+    /** @var list<array{word: string, from: int, to: int}> */
+    private readonly array $mine;
+
+    /** @var list<array{word: string, from: int, to: int}> */
+    private readonly array $theirs;
+
+    /** @var list<array{op: string, a: int|null, b: int|null}> */
+    private readonly array $ops;
+
+    public function __construct(Heard $heard)
+    {
+        $this->line = new Line('W', $heard->first);
+        $this->other = new Line('W', $heard->second);
+        $this->doubts = KeyFacts::compare($heard->first, $heard->second, $this->line->lang(), $this->other->lang(), odd: true);
+        [$this->mine, $this->theirs] = [self::words($heard->first), self::words($heard->second)];
+        $this->ops = WordAlign::align(array_column($this->mine, 'word'), array_column($this->theirs, 'word'));
+    }
+
+    /** Where these words stand in what the first one heard; null: he did not say them, or nobody can tell which place is meant. */
+    public function find(string $words): ?Span
+    {
+        $place = $words === '' ? null : QuoteGate::find($this->line, $words);
+
+        return $place instanceof Span ? $place : null;
+    }
+
+    /** What the second one heard at this place. */
+    public function across(Span $here): string
+    {
+        [$from, $to] = $this->beside($here);
+
+        return $from === null ? '' : mb_substr($this->other->text, $this->theirs[$from]['from'], $this->theirs[$to]['to'] - $this->theirs[$from]['from'], 'UTF-8');
+    }
+
+    /** Whether both heard these words, word by word. How a word is written does not count, nor whether a number is in digits. */
+    public function isSame(Span $here): bool
+    {
+        [$from, $to] = $this->beside($here);
+        if ($from === null || $this->doubtsAt($here) !== []) {
+            return false;
+        }
+        $facts = static fn (Line $line, int $start, int $end): array => array_values(array_filter($line->facts(), static fn (Fact $fact): bool => $fact->start >= $start && $fact->end <= $end));
+        $bare = static fn (string $text, int $at, array $facts): string => WordAlign::key(array_reduce(array_reverse($facts), static fn (string $rest, Fact $fact): string => mb_substr($rest, 0, $fact->start - $at, 'UTF-8').' '.mb_substr($rest, $fact->end - $at, null, 'UTF-8'), $text));
+        [$start, $end] = [$this->theirs[$from]['from'], $this->theirs[$to]['to']];
+
+        return $bare($here->text(), $here->from, $facts($this->line, $here->from, $here->to)) === $bare($this->across($here), $start, $facts($this->other, $start, $end));
+    }
+
+    /** @return list<Doubt> what they do not both have at this place; what only the second one heard counts where it would stand */
+    public function doubtsAt(Span $here): array
+    {
+        return array_values(array_filter($this->doubts, fn (Doubt $doubt): bool => $here->touches(...$this->placeOf($doubt))));
+    }
+
+    /** @return array{0: int, 1: int} */
+    public function placeOf(Doubt $doubt): array
+    {
+        if ($doubt->first !== null) {
+            return [$doubt->first->start, $doubt->first->end];
+        }
+        $at = null;
+        foreach ($this->ops as $op) {
+            $at = $op['a'] ?? $at;
+            if ($op['b'] !== null && $doubt->second !== null && $this->theirs[$op['b']]['to'] > $doubt->second->start) {
+                break;
+            }
+        }
+        $word = $this->mine[$at ?? 0] ?? ['from' => 0, 'to' => 0];
+
+        return [$word['from'], $word['to']];
+    }
+
+    /** @return list<Fact> */
+    public function onlySecond(): array
+    {
+        return array_values(array_filter(array_map(static fn (Doubt $doubt): ?Fact => $doubt->first === null ? $doubt->second : null, $this->doubts)));
+    }
+
+    /** The sentence of the second one that holds [$fact]. */
+    public function sentenceOfSecond(Fact $fact): string
+    {
+        return (new Span($this->other, $fact->start, $fact->end))->sentence(PHP_INT_MAX)->text();
+    }
+
+    /**
+     * Somebody speaks to the machine here, in what either of them heard. Nothing of it is a wish, and nor is what comes right
+     * behind it.
+     */
+    public function isOrder(Span $here): bool
+    {
+        $isIn = static function (Line $line, int $from, int $to): bool {
+            $sentences = self::sentences($line);
+            $orders = Orders::among(array_map(static fn (int $n, Span $span): Line => new Line("S{$n}", $span->text(), language: $line->lang()), array_keys($sentences), $sentences));
+
+            return array_any($sentences, static fn (Span $span, int $n): bool => isset($orders["S{$n}"]) && $span->touches($from, $to));
+        };
+        [$from, $to] = $this->beside($here);
+
+        return $isIn($this->line, $here->from, $here->to) || ($from !== null && $isIn($this->other, $this->theirs[$from]['from'], $this->theirs[$to]['to']));
+    }
+
+    /** They ask here: with a question mark that either of them wrote, or with the words of a question. */
+    public function isAsked(Span $here): bool
+    {
+        [$from, $to] = $this->beside($here);
+
+        return $here->isAsked() || Nearby::asks($here) || ($from !== null && Sentences::isAsked($this->other->text, $this->theirs[$to]['to']));
+    }
+
+    /**
+     * Something around these words takes them back or leaves them open: a "not" that is meant for them, a "maybe", an "if", a
+     * laugh, a next sentence that turns them down.
+     *
+     * @param  bool  $mayHang  the "if" is one of the other changes, which is kept with this one
+     */
+    public function isOpen(Span $here, bool $mayHang = false): bool
+    {
+        $sentence = $here->sentence(PHP_INT_MAX);
+        $value = array_find($this->line->facts(), static fn (Fact $fact): bool => $fact->kind !== 'not' && $here->holds($fact->start, $fact->end));
+        $has = fn (string $list): bool => Words::has($list, $sentence->text(), $this->line->lang());
+
+        return Nearby::isDenied($here) || Nearby::isTurnedDown($here) || $has('maybe') || (! $mayHang && $has('condition'))
+            || ($value !== null && FromAfar::find(new Span($this->line, $value->start, $value->end), $value, 'price') !== null);
+    }
+
+    /** @return list<Span> */
+    public static function sentences(Line $line): array
+    {
+        $spans = [];
+        for ($at = 0, $end = mb_strlen($line->text, 'UTF-8'); $at < $end; $at = max($at, $to) + 1) {
+            [$from, $to] = Sentences::around($line->text, $at, $at, clauses: false);
+            if (trim(mb_substr($line->text, $from, $to - $from, 'UTF-8')) !== '') {
+                $spans[] = new Span($line, $from, $to);
+            }
+        }
+
+        return $spans;
+    }
+
+    /** @return array{0: int|null, 1: int|null} the first and the last word of the second one beside [$here] */
+    private function beside(Span $here): array
+    {
+        $inside = [];
+        $after = false;
+        foreach ($this->ops as $op) {
+            if ($op['a'] !== null) {
+                $after = $here->touches($this->mine[$op['a']]['from'], $this->mine[$op['a']]['to']);
+            }
+            // What only the second one heard belongs to the word before it.
+            if ($after && $op['b'] !== null) {
+                $inside[] = $op['b'];
+            }
+        }
+
+        return $inside === [] ? [null, null] : [min($inside), max($inside)];
+    }
+
+    /** @return list<array{word: string, from: int, to: int}> */
+    private static function words(string $text): array
+    {
+        preg_match_all('/\S+/u', $text, $found, PREG_OFFSET_CAPTURE);
+        $words = [];
+        foreach ($found[0] as [$word, $byte]) {
+            if (WordAlign::key($word) !== '') {
+                $from = mb_strlen(substr($text, 0, $byte), 'UTF-8');
+                $words[] = ['word' => $word, 'from' => $from, 'to' => $from + mb_strlen($word, 'UTF-8')];
+            }
+        }
+
+        return $words;
+    }
+}
