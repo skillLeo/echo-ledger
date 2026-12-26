@@ -18,8 +18,9 @@
         document.getElementById('signed-out').hidden = !is || !isOut;
         if (is) last = '';
     };
-    // Signed out meanwhile: trying again can never work.
-    const isOut = (answer) => answer.status === 401 || answer.status === 419;
+    // Signed out meanwhile: trying again can never work. The server says so, or leads to the page where one signs in.
+    const call = location.pathname.split('/page')[0];
+    const isOut = (answer) => answer.status === 401 || answer.status === 419 || (answer.redirected && !new URL(answer.url).pathname.startsWith(call + '/'));
     const go = (address, options = {}, quiet = false) => {
         if (busy) return;
         busy = true;
@@ -54,7 +55,7 @@
         const form = document.getElementById('edit');
         if (!form || text(form) === last) return;
         last = text(form);
-        leaves ? navigator.sendBeacon(form.action, half(form)) : fetch(form.action, { method: 'POST', body: half(form), credentials: 'same-origin', keepalive: true }).then((answer) => { isOut(answer) ? failed(true, true) : !answer.ok ? last = '' : null; }).catch(() => { last = ''; });
+        leaves ? navigator.sendBeacon(form.action, half(form)) : fetch(form.action, { method: 'POST', body: half(form), credentials: 'same-origin', keepalive: true }).then((answer) => { isOut(answer) ? failed(true, true) : answer.status !== 204 ? last = '' : null; }).catch(() => { last = ''; });
     };
     document.addEventListener('input', (event) => {
         if (!event.target.closest('#edit')) return;
