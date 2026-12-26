@@ -310,12 +310,15 @@ fact:  held ─► clear
 | From | To | Limit |
 |---|---|---|
 | a word is spoken | it is in a `line.words` | 0.8 s for 95 of 100 |
-| the line ends | `line.settled` | 1.2 s for 95 of 100, 1.5 s at most. Words that a break held up come later: then in the moment of `line.final` |
+| the line ends | `line.settled` | 1.2 s for 95 of 100, 1.5 s at most |
 | the line ends | the translation is `settled` | 2.0 s, or 3.0 s when a word changed; 6.0 s at most while it is empty |
 | `held` | another state | 6.0 s at most, then it ends as said above |
 | `checking` | `clear`, `ask` or `unsure` | 2.5 s for half of them, 6.0 s at most |
 | the fact is clear | its card | 0.3 s; the sentence to say 3.0 s |
 | both said yes | the green card | 1.0 s |
+
+Words that a break held up, so that their `line.final` comes 1.45 s after the end of the line or later, are heard by the other ear like any others.
+So all times of such a line, also the 6.0 s for a late answer, count from its `line.final` and not from its end.
 
 When a limit is over, the computer wakes up, or the relay comes back without this call, the recording app itself ends what is open: `checking`
 becomes `ask`, or `unsure` for a `word`; `held` ends as said above; an open card goes.

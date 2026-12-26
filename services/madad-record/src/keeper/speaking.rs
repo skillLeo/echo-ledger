@@ -291,6 +291,7 @@ impl Keeper {
             side_lang: speaking.side_lang.clone(),
             ear_line: speaking.ear_line,
             phase: Phase::Speaking,
+            held_up: 0,
             highest: 0,
             sounds: Vec::new(),
             rounds: Vec::new(),
@@ -424,11 +425,14 @@ impl Keeper {
         line.facts = self.with_ids(i, in_order(found));
 
         let sounds = sounds_of(&text, &words, line.start_ms, end_ms);
-        let translating = self.translate_final(&mut line, speaking.live.text(), end.translation.as_deref());
-        let ended_at = self.passed(end_ms);
+        let now = self.now.steady_ms;
+        let held_up = if now >= self.passed(end_ms) + limit::SETTLED { now } else { 0 };
+        let ended_at = self.passed(end_ms).max(held_up);
+        let translating = self.translate_final(&mut line, ended_at, speaking.live.text(), end.translation.as_deref());
         let work = Work { ended_at, held_since: Vec::new(), ear2: false, words, agreed: Vec::new(), asked: Vec::new(), doubts: Vec::new(), translating };
         let entry = &mut self.lines[i];
         entry.phase = Phase::Final;
+        entry.held_up = held_up;
         entry.was_cut = line.cut;
         entry.sounds = sounds;
         entry.work = Some(Box::new(work));

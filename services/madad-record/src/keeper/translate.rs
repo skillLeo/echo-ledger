@@ -462,7 +462,7 @@ impl Keeper {
     }
 
     /// The translation at `line.final`: ear 1's live one, or its finished one when that is there already.
-    pub(super) fn translate_final(&self, line: &mut Line, live: &str, whole: Option<&str>) -> Translating {
+    pub(super) fn translate_final(&self, line: &mut Line, ended_at: u64, live: &str, whole: Option<&str>) -> Translating {
         let Some(before) = line.translation.clone() else { return Translating::default() };
         let whole = whole.map(tidy).filter(|text| !text.is_empty() && units(text) <= MOST_UNITS);
         let settled = |text: String| Translation { lang: before.lang.clone(), text, state: TranslationState::Settled, stable: None, doubt: Vec::new() };
@@ -470,7 +470,6 @@ impl Keeper {
             line.translation = Some(settled(String::new()));
             return Translating::default();
         }
-        let ended_at = self.passed(line.end_ms.unwrap_or(self.at_ms));
         let live_one = (!live.is_empty()).then(|| live.to_string());
         let mut translating = Translating { live: live_one, own: whole.clone(), until: Some(ended_at + limit::TRANSLATED), ..Translating::default() };
         // The readers were told that this much of it does not change any more.
@@ -543,7 +542,7 @@ impl Keeper {
         let Some(translating) = self.lines[i].work.as_mut().map(|work| &mut work.translating) else { return };
         let ready = translating.ready.take();
         if changed {
-            let ended_at = self.passed(line.end_ms.unwrap_or(self.at_ms));
+            let ended_at = self.ended(i);
             let translating = &mut self.lines[i].work_from(ended_at).translating;
             translating.start_again();
             translating.until = Some(ended_at + limit::TRANSLATED_AGAIN);
@@ -719,7 +718,7 @@ impl Keeper {
             self.counts.old_text += 1;
             return;
         }
-        let ended_at = self.passed(entry.line.end_ms.unwrap_or(self.at_ms));
+        let ended_at = self.ended(i);
         self.lines[i].work_from(ended_at);
         self.job_done(i, &text, &made_from, by);
         if self.lines[i].phase == Phase::Final {
@@ -850,7 +849,7 @@ impl Keeper {
             return;
         }
         let until = self.now.steady_ms + limit::TRANSLATED_AGAIN;
-        let ended_at = self.passed(line.end_ms.unwrap_or(self.at_ms));
+        let ended_at = self.ended(i);
         let can_ask = self.relay == Relay::On;
         let plain = Entry::plain_line(line, asked);
         let ready = || self.ready(&plain, &before.lang).map(|text| (text, Translator::Ear1));

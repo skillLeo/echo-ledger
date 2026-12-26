@@ -295,7 +295,7 @@ describe('check of a whole call', () => {
     ]) assert.deepEqual(broken(quietCall(states)), rule ? [rule] : [], JSON.stringify(states));
   });
 
-  test('a line is settled 1.5 s after its end, and one that comes later than that in the moment in which it ends', () => {
+  test('a line is settled 1.5 s after its end, and one that a break held up 1.5 s after its words came', () => {
     const line = { id: 'them-1', side: 'them', n: 1, start_ms: 2100, end_ms: 3000, lang: 'en', heard: { text: 'Good morning.' }, shown: { text: 'Good morning.', from: 'ear1' }, facts: [] };
     const call = (final_ms, settled_ms) => {
       const [header, before, live, ...end] = quietCall();
@@ -303,7 +303,7 @@ describe('check of a whole call', () => {
       const rows = [before, live, row('line.final', final_ms, { line: { ...line, rev: 1, state: 'held', ears: 1 } }), row('line.settled', settled_ms, { line: { ...line, rev: 2, state: 'clear', ears: 2, ear2: { ms: 300, agrees: true } }, changed: false }), ...end];
       return [header, ...rows.map((one, i) => ({ ...one, seq: i + 1 }))];
     };
-    for (const [final_ms, settled_ms, rules] of [[3400, 4500, []], [3400, 4600, ['limit']], [7000, 7000, []], [7000, 7100, ['limit']]]) assert.deepEqual(broken(call(final_ms, settled_ms)), rules, `${final_ms} ${settled_ms}`);
+    for (const [final_ms, settled_ms, rules] of [[3400, 4500, []], [3400, 4600, ['limit']], [7000, 7000, []], [7000, 8500, []], [7000, 8600, ['limit']]]) assert.deepEqual(broken(call(final_ms, settled_ms)), rules, `${final_ms} ${settled_ms}`);
   });
 
   test('a field the contract does not know is refused only when asked for', () => {

@@ -112,6 +112,8 @@ impl Setting {
 
 const LARGEST: usize = 64 * 1024;
 const SETTLED_MS: u64 = 1_500;
+/// Words that come so long after the end of their line were held up by a break: all its times count from then.
+const HELD_UP_MS: u64 = 1_450;
 const OPEN_MS: u64 = 6_000;
 const TRANSLATED_MS: u64 = 3_000;
 const ENDS_MS: u64 = 2_000;
@@ -135,6 +137,8 @@ struct Entry {
     finished: Option<String>,
     /// `cut` of `line.final`.
     was_cut: bool,
+    /// When its words came, if a break held them up. Else 0.
+    held_up: u64,
     /// The facts that were clear before.
     known: HashSet<String>,
     /// The highest number a fact of this line has had.
@@ -647,7 +651,7 @@ impl Judge {
         if kind == "line.final" {
             self.final_words(&line);
         }
-        let new = || Entry { line: line.clone(), phase: Phase::Words, finished: None, was_cut: false, known: HashSet::new(), highest: 0, since: BTreeMap::new(), unseen: BTreeMap::new() };
+        let new = || Entry { line: line.clone(), phase: Phase::Words, finished: None, was_cut: false, held_up: 0, known: HashSet::new(), highest: 0, since: BTreeMap::new(), unseen: BTreeMap::new() };
         let mut entry = old.unwrap_or_else(new);
         entry.unseen = unseen;
         self.time(kind, &line, &mut entry);
@@ -1201,7 +1205,7 @@ impl Judge {
             self.broke("fact-state", id, format!("goes from {before:?} to {:?} in a {kind}", fact.state));
         }
         if kind == "fact.checking" && by == Some("ears") && !matches!(before, Some(State::Held | State::Checking)) {
-            let late = self.now.saturating_sub(self.setting.clock.steady(line.end_ms.unwrap_or(0)));
+            let late = self.now.saturating_sub(self.setting.clock.steady(line.end_ms.unwrap_or(0)).max(entry.held_up));
             if late > OPEN_MS {
                 self.broke("late-doubt", id, format!("is doubted by the ears {late} ms after the end of its line"));
             }
@@ -1271,8 +1275,12 @@ impl Judge {
             return;
         }
         self.done(&format!("{id} ends"));
-        let end = self.setting.clock.steady(line.end_ms.unwrap_or(0));
         let now = self.now;
+        let spoken = self.setting.clock.steady(line.end_ms.unwrap_or(0));
+        if kind == "line.final" && now >= spoken + HELD_UP_MS {
+            entry.held_up = now;
+        }
+        let end = spoken.max(entry.held_up);
         if kind == "line.final" {
             self.must(format!("{id} settled"), now.max(end + SETTLED_MS), "limit", "is not settled 1.5 s after its end");
             if line.translation.as_ref().is_some_and(|translation| translation.state == TranslationState::Moving) {
