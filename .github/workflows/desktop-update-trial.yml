@@ -63,10 +63,10 @@ jobs:
           esac
           # Only a run of this repository's own branch, pushed or started by hand: never a pull request's. A run by hand can
           # hold the one Mac file and not the other, so each file is looked for by its name. The run is green, or, for a
-          # Mac file, the one job that built this file and tried it ($3): the other Mac's job may have been cancelled.
+          # Mac file, the one job that built this file and tried it ($3): the run's other jobs may still run or have failed.
           newest() {
             local runs run result
-            runs=$(gh api -X GET "repos/$GH_REPO/actions/workflows/$1/runs" -f head_sha="$COMMIT" -f status=completed -f per_page=50 \
+            runs=$(gh api -X GET "repos/$GH_REPO/actions/workflows/$1/runs" -f head_sha="$COMMIT" -f per_page=50 \
               --jq '.workflow_runs[] | select(.head_repository.full_name == env.GH_REPO and (.event == "push" or .event == "workflow_dispatch")) | "\(.id):\(.conclusion)"')
             for run in $runs; do
               result=${run#*:}
