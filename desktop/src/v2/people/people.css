@@ -286,9 +286,10 @@
 .el-people-form__told { display: flex; flex-direction: column; gap: var(--el-space-8); color: var(--el-role-text-secondary); }
 .el-people-form__failed { color: var(--el-role-danger-default); }
 
-/* The switch beside the tabs: only when both fit on one line. */
 /* A page of a paper: paper is white, in the dark too. */
 .el-people-paper { display: block; box-sizing: border-box; inline-size: 100%; block-size: auto; border: 1px solid var(--el-role-border-default); border-radius: var(--el-radius-sm); }
+
+/* The switch beside the tabs: only when both fit on one line. */
 @container el-people (min-width: 1100px) {
   .el-people-auto { position: absolute; inset-block-start: 0; inset-inline-end: 0; min-block-size: var(--el-component-button-height); align-items: center; }
 }
