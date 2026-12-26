@@ -1712,9 +1712,9 @@ fn ends_before(place: &Place, third: &str, next: &str) -> (State, Vec<String>) {
     (done.news.state, done.news.readings.iter().filter_map(|reading| Some(reading.fact.as_ref()?.text.clone())).collect())
 }
 
-/// Whether every number of these words says itself what it is: a price with its coin, a percent, years, an hour or a day.
+/// Whether the number of these words is a price with its coin. A percent, years, an hour and a day have none.
 fn has_its_coin(text: &str, lang: &str) -> bool {
-    read(text, Some(lang)).iter().all(|fact| fact.kind != "number")
+    read(text, Some(lang)).iter().any(|fact| fact.kind == "amount")
 }
 
 fn without_times(marked: &str) -> String {
@@ -1753,6 +1753,11 @@ fn a_number_a_second_later_needs_ear_1_too() {
                 if (state == State::Clear) != want {
                     wrong.push(format!("{text} / {next:?}: {state:?} {texts:?}"));
                 }
+            }
+            // In ear 1's own line it needs no coin.
+            let (state, texts) = ends_before(&said_at(lang, &without_times(third), Some((20_600, 21_000))), &text, "");
+            if state != State::Clear {
+                wrong.push(format!("{text} / in its own line: {state:?} {texts:?}"));
             }
         }
     }
@@ -2141,13 +2146,18 @@ fn the_same_digits_of_something_else_in_the_next_line_do_not_count() {
         (price, "no, 7000 and 500 riyals", "No, 7000 and 500 riyals.", true),
         (price_ar, "لا، 7000 و500 ريال", "يعني 7500 ريال.", true),
         (price_ur, "نہیں، 7000 اور 500 روپے", "یعنی 7500 روپے۔", true),
-        // A day without its month is only a number, an hour and a percent say what they are.
+        // A percent, years, an hour and a day have no coin, so nobody knows what they are there: "کل" is tomorrow, yesterday and "in total".
+        (("ur", "ہم پیر کو ملیں گے"), "نہیں، کل ملیں گے", "کل میں بیمار تھا۔", false),
+        (("ur", "ہم پیر کو ملیں گے"), "نہیں، کل ملیں گے", "کل 3 لوگ ہیں۔", false),
+        (("en", "We meet on Monday"), "no, Tuesday", "Tuesday I was ill.", false),
+        (("en", "It takes 2 years"), "no, 3 years", "I have lived here 3 years.", false),
+        (("ar", "نلتقي الساعة 5"), "لا، الساعة 6", "الساعة 6 عندي طبيب.", false),
         (("ar", "نلتقي يوم 15"), "لا، يوم 20", "يوم 20 عندي سفر.", false),
         (("en", "We come on March 15"), "no, the 20th", "The 20th is better.", false),
         (("ur", "ہم 15 تاریخ کو ملیں گے"), "نہیں، 20 تاریخ کو", "20 تاریخ کو چھٹی ہے۔", false),
-        (("en", "We come on March 15"), "no, on March 20", "So on March 20.", true),
-        (("en", "We meet at 5 pm"), "no, at 6 pm", "So at 6 pm.", true),
-        (("en", "I can pay 15 percent"), "no, 50 percent", "So 50 percent.", true),
+        (("en", "We come on March 15"), "no, on March 20", "So on March 20.", false),
+        (("en", "We meet at 5 pm"), "no, at 6 pm", "So at 6 pm.", false),
+        (("en", "I can pay 15 percent"), "no, 50 percent", "So 50 percent.", false),
         (workers, "I mean 50 people", "I mean 50 people.", false),
         (workers, "I mean 50 people", "I mean 50.", false),
         (workers, "I mean 50 people", "I mean 50 boxes.", false),
@@ -2160,6 +2170,11 @@ fn the_same_digits_of_something_else_in_the_next_line_do_not_count() {
         let (done, _) = bench.listen(&quiet(lang, &format!("{line}.")));
         if (done.news.state == State::Clear) != is_clear {
             wrong.push(format!("{third} / {next}: {:?}", done.news.state));
+        }
+        // Whatever it is: when ear 1 has it in its own line, our user sees it. (A number in two pieces has a question of its own there.)
+        let (state, texts) = ends_before(&quiet(lang, third), third, "");
+        if state != State::Clear && read(third, Some(lang)).iter().all(|fact| fact.pieces.is_none()) {
+            wrong.push(format!("{third} / in its own line: {state:?} {texts:?}"));
         }
     }
     assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));

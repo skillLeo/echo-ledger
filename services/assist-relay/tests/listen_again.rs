@@ -2458,6 +2458,42 @@ async fn the_same_digits_of_something_else_in_the_next_line_leave_it_red() {
     assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
 }
 
+/// In ear 1's next line only a coin says that it is the same number. A percent, years, an hour or a day may be those of something else there, also
+/// with the very same words, and "کل" is tomorrow, yesterday and "in total". In its own line each of them leaves the first one clear.
+#[tokio::test(start_paused = true)]
+async fn a_percent_an_hour_or_a_day_in_the_next_line_leaves_it_red() {
+    let mut wrong = Vec::new();
+    for (lang, line, unsure, third, text) in [
+        ("ur", "ہم پیر کو ملیں گے۔", "پیر", "ہم پیر کو ملیں گے، نہیں، کل ملیں گے۔", "کل میں بیمار تھا۔"),
+        ("ur", "ہم پیر کو ملیں گے۔", "پیر", "ہم پیر کو ملیں گے، نہیں، کل ملیں گے۔", "کل 3 لوگ ہیں۔"),
+        ("ur", "ہم پیر کو ملیں گے۔", "پیر", "ہم پیر کو ملیں گے، نہیں، کل ملیں گے۔", "نہیں، کل ملیں گے۔"),
+        ("ur-Latn", "Hum peer ko milenge.", "peer", "Hum peer ko milenge, nahi, kal milenge.", "Kal main beemar tha."),
+        ("en", "We meet on Monday.", "Monday.", "We meet on Monday, no, Tuesday.", "Tuesday I was ill."),
+        ("en", "We come on March 15.", "15.", "We come on March 15, no, on March 16.", "March 16 is my birthday."),
+        ("en", "We meet at 5 pm.", "5", "We meet at 5 pm, no, at 6 pm.", "I must go at 6 pm."),
+        ("en", "The contract is for 2 years.", "2", "The contract is for 2 years, no, 3 years.", "I have lived here 3 years."),
+        ("en", "I can pay 15 percent.", "15", "I can pay 15 percent, no, 50 percent.", "It costs 50 percent more."),
+        ("ar", "نلتقي بكرة.", "بكرة.", "نلتقي بكرة، لا، الثلاثاء.", "الثلاثاء كنت مريض."),
+        ("ar", "المدة 2 سنة.", "2", "المدة 2 سنة، لا، 3 سنوات.", "أنا هنا من 3 سنوات."),
+        ("ar", "أدفع 15 بالمئة.", "15", "أدفع 15 بالمئة، لا، 50 بالمئة.", "زاد السعر 50 بالمئة."),
+        ("ur", "ہم 5 بجے ملیں گے۔", "5", "ہم 5 بجے ملیں گے، نہیں، 6 بجے۔", "6 بجے مجھے جانا ہے۔"),
+    ] {
+        for (unsure, sound, late) in ways(unsure) {
+            let next = Next { side: Side::Them, after_ms: 500, text, is_gone: false };
+            let states = goes_on(lang, (line, unsure, sound), if late { 1_400 } else { 600 }, third, next).await;
+            let names: Vec<&str> = states.iter().map(|(_, state)| state.as_str()).collect();
+            if names.contains(&"clear") || !names.contains(&"checking") {
+                wrong.push(format!("{third} / {text}, {sound:?}, late {late}: {states:?}"));
+            }
+            let end = the_end(lang, (third, unsure, sound), third, third, late).await;
+            if end.line["facts"][0]["state"] != "clear" {
+                wrong.push(format!("{third} in its own line, {sound:?}, late {late}: {}", end.line["facts"]));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
+}
+
 /// The ears do not agree, and the third engine wrote one of the two with a correction behind it. That is a vote for nobody.
 #[tokio::test(start_paused = true)]
 async fn a_corrected_number_decides_nothing_between_two_ears() {
@@ -2582,16 +2618,19 @@ async fn a_next_line_that_does_not_count_makes_nothing_clear() {
     assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
 }
 
-/// Two numbers of one line, each with another one behind it. Each of them is clear only when ear 1 has its own one too.
+/// Two numbers of one line, each with another one behind it. Each of them is clear only when ear 1 has its own one too: the percent has no coin, so
+/// only ear 1's own line can say it.
 #[tokio::test(start_paused = true)]
 async fn two_numbers_of_one_line_wait_for_the_next_line_each_for_its_own() {
     let line = "The price is 5000 riyals and we take 15 percent.";
     let third = "The price is 5000 riyals and we take 15 percent, I mean 7000 riyals and 50 percent.";
-    for (text, want) in [
-        ("I mean 7000 riyals and 50 percent.", ["clear", "clear"]),
-        ("I mean 7000 riyals.", ["clear", "not_checked"]),
-        ("50 percent.", ["not_checked", "clear"]),
-        ("Okay.", ["not_checked", "not_checked"]),
+    for (line, text, want) in [
+        (line, "I mean 7000 riyals and 50 percent.", ["clear", "not_checked"]),
+        (line, "I mean 7000 riyals.", ["clear", "not_checked"]),
+        (line, "50 percent.", ["not_checked", "not_checked"]),
+        (line, "Okay.", ["not_checked", "not_checked"]),
+        ("The price is 5000 riyals and we take 15 percent, I mean 50 percent.", "Okay.", ["not_checked", "clear"]),
+        (third, "Okay.", ["clear", "clear"]),
     ] {
         let relay = relay();
         relay.stage.does_first("mai-2.5", &[says(600, line), says(600, text)]);

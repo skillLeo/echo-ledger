@@ -793,14 +793,10 @@ impl Beside {
     }
 
     /// Whether ear 1's next line says the number of another engine once more, and not something else with the same digits: "We have 7000 people",
-    /// "Extension 7000." A same word behind both does not say it, only a coin does. A percent, years, an hour and a weekday say themselves what
-    /// they are, a day only with its month: "the 20th" is a bare number.
+    /// "Extension 7000." Only a coin says it, no same word behind both and no other sort: "I have lived here 3 years", and the Urdu word for
+    /// tomorrow is yesterday and "in total" too.
     fn is_said_again(&self, other: &Beside) -> bool {
-        [self, other].iter().all(|one| match one.number.kind.as_str() {
-            "number" | "amount" | "code" => one.number.unit.is_some(),
-            "date" => one.number.value.py_str().contains('-'),
-            _ => true,
-        })
+        [self, other].iter().all(|one| one.number.kind == "amount" && one.number.unit.is_some())
     }
 
     fn covers(&self, words: &Range<usize>) -> bool {

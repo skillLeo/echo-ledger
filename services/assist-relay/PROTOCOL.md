@@ -1220,8 +1220,8 @@ the same, so ear 1 must have written the 12 too. A small word that is a number t
 there. The digits alone are not enough. In ear 1's own line a price is no count ("7000 people" is not the 7,000 of "I mean 7000 riyals"), and
 two things are one when they are written nearly alike or have the same word beside them. In its next line the number counts only with a coin
 behind both, and it is the same coin ("7000 riyals" twice): "I mean 7000.", "7000 is better" and "12 shops" may be something else there, like
-"Extension 7000.", so the fact stays red. A percent, years, an hour and a weekday say themselves what they are, a day only with its month. A
-number in two pieces ("7000 and 500 riyals") is put together before it is compared, in ear 1's words too; no such number is ever shown or
+"Extension 7000.", so the fact stays red. A percent, years, an hour or a day has no coin and never counts there ("I have lived here 3 years",
+and "کل" is tomorrow, yesterday and "in total"), only in ear 1's own line. A number in two pieces ("7000 and 500 riyals") is put together before it is compared, in ear 1's words too; no such number is ever shown or
 voted for. An answer of more than 4,000 characters is not read. When the next line is not there yet, the
 fact waits for it within the same six seconds, while the others are asked as always; when nobody is left to ask it is `checking`, so
 red, until the line comes. A next line without the number, or none in time, ends it as `not_checked`, still red. A line that was taken
