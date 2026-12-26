@@ -1747,5 +1747,9 @@
 {"w": "I take three months in advance is no three months that it takes", "l": "en", "t": ["me: And I take two months in advance, then it's monthly."], "c": [["L1", "two months in advance", "payment", ["rent"]]], "x": "offered duration 2 month"},
 {"w": "I take three months in advance is no three months that it takes", "l": "en", "t": ["me: It takes two months until the payment comes."], "c": [["L1", "It takes two months", "payment", ["rent"]]], "x": "-"},
 {"w": "I take three months in advance is no three months that it takes", "l": "ar", "t": ["me: وآخذ شهرين مقدم، وبعدها كل شهر."], "c": [["L1", "وآخذ شهرين مقدم", "payment", ["الإيجار"]]], "x": "offered duration 2 month"},
-{"w": "I take three months in advance is no three months that it takes", "l": "ur", "t": ["me: دو مہینے کا ایڈوانس لیتا ہوں، پھر ہر مہینے۔"], "c": [["L1", "دو مہینے کا ایڈوانس", "payment", ["کرایہ"]]], "x": "offered duration 2 month"}
+{"w": "I take three months in advance is no three months that it takes", "l": "ur", "t": ["me: دو مہینے کا ایڈوانس لیتا ہوں، پھر ہر مہینے۔"], "c": [["L1", "دو مہینے کا ایڈوانس", "payment", ["کرایہ"]]], "x": "offered duration 2 month"},
+{"w": "a bargained price behind one without its coin", "l": "ar", "t": ["me: ليلتين أسويها لك بأربعمية وخمسين الليلة.", "them: أربعمية وعشرين وأكلم الشريك الحين."], "c": [["L2", "أربعمية وعشرين", "price", ["الليلة"]]], "x": "offered number 420"},
+{"w": "a bargained price behind one without its coin", "l": "ar", "t": ["me: القاعة تكفي أربعمية وخمسين شخص.", "them: أربعمية وعشرين وأكلم الشريك الحين."], "c": [["L2", "أربعمية وعشرين", "price", ["القاعة"]]], "x": "-"},
+{"w": "a bargained price behind one without its coin", "l": "ar", "t": ["me: نبدأ بأربعمية وخمسين كرسي.", "them: أربعمية وعشرين وأكلم الشريك الحين."], "c": [["L2", "أربعمية وعشرين", "price", ["القاعة"]]], "x": "-"},
+{"w": "a bargained price behind one without its coin", "l": "ar", "t": ["me: ليلتين أسويها لك بأربعمية وخمسين الليلة.", "them: كم شخص؟", "me: أربعمية وعشرين وأكلم الشريك الحين."], "c": [["L3", "أربعمية وعشرين", "price", ["الليلة"]]], "x": "-"}
 ]

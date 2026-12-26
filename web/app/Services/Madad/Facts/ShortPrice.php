@@ -88,6 +88,13 @@ final class ShortPrice
         return $isIts && $isLast && mb_substr($line->text, $facts[0]->start, 1, 'UTF-8') === 'ب' ? $facts[0] : null;
     }
 
+    /** «بأربعمية وخمسين الليلة»: no riyal was said, but the ب and the "a night" make a price of it. */
+    private static function isPricedNumber(Line $line, Fact $fact): bool
+    {
+        return $line->lang() === 'ar' && $fact->kind === 'number' && $fact->unit === null && is_int($fact->value) && $fact->value >= self::HUNDRED && ! $fact->odd && $fact->also === []
+            && mb_substr($line->text, $fact->start, 1, 'UTF-8') === 'ب' && is_string(Belongs::per(new Span($line, $fact->start, $fact->end), $fact));
+    }
+
     /** The number was proven to be a price by what was said before it, not by its size. */
     public static function isHaggled(Fact $price): bool
     {
@@ -153,7 +160,7 @@ final class ShortPrice
             $end = $n === $own ? $here->from : mb_strlen($line->text, 'UTF-8');
             $isOther = $n !== $own && $topic !== null && isset($topics[$line->ref]) && ! in_array($topic, $topics[$line->ref], true);
             foreach ($isOther ? [] : array_reverse($line->facts()) as $fact) {
-                if ($fact->end <= $end && $fact->kind === 'amount' && is_numeric($fact->value) && $fact->value > 0 && ! $fact->maybe && QuoteGate::isSure(new Span($line, $fact->start, $fact->end))) {
+                if ($fact->end <= $end && ($fact->kind === 'amount' || ($n !== $own && self::isPricedNumber($line, $fact))) && is_numeric($fact->value) && $fact->value > 0 && ! $fact->maybe && QuoteGate::isSure(new Span($line, $fact->start, $fact->end))) {
                     return [[$fact, $line], $asked];
                 }
             }
