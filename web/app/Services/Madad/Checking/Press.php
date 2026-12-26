@@ -78,10 +78,9 @@ final class Press
             $options = CheckPage::options($line, $ask);
             $number = is_string($typed['n'] ?? null) && ctype_digit($typed['n']) ? (int) $typed['n'] : -1;
             $pick = $options[$number] ?? throw new CannotCheck('changed');
-            // Two answers in the call are two whole answers: nothing of the other one stays.
             // A time belongs to its day, but one that the owner typed is theirs.
             $time = isset($pick['date']) ? self::ownTime($check, $line) : [];
-            $change = ['value' => $ask === Problem::TwoAnswers->value ? $pick : [...array_diff_key($line['value'], isset($pick['date']) ? ['time' => 0] : []), ...$pick, ...$time]];
+            $change = ['value' => $ask === Problem::TwoAnswers->value ? self::answer($check, $line, $pick) : [...array_diff_key($line['value'], isset($pick['date']) ? ['time' => 0] : []), ...$pick, ...$time]];
         } elseif ($do === 'day' || $do === 'no_day') {
             $day = $do === 'day' ? PageText::plainDigits(is_string($typed['date'] ?? null) ? $typed['date'] : '') : null;
             if (! $isDay || ($day !== null && ! PageDay::isDay($day))) {
@@ -104,6 +103,31 @@ final class Press
         }
 
         return self::on($work, $line, [...$change, 'done' => [...array_diff($line['asked'], $line['open']), $ask]]);
+    }
+
+    /**
+     * One of two whole answers: it brings all that the answers do not share, and nothing of the other one stays. What nobody
+     * disputes stays, and so does what the owner typed or tapped, where this answer says nothing about it.
+     *
+     * @param  Checked  $line
+     * @param  Value  $pick
+     * @return Value
+     */
+    private static function answer(CheckPage $check, array $line, array $pick): array
+    {
+        [$heard, $between] = [$check->heard($line['id']), self::others($line['options'])];
+        $settled = array_merge(...array_map(static fn (string $ask): array => self::ANSWERED_BY[$ask] ?? [], array_values(array_diff($line['asked'], $line['open']))));
+        $stays = [];
+        foreach ([['money', 'unit'], ['percent', 'of'], ['date'], ['time']] as $part) {
+            $is = array_intersect_key($line['value'], array_flip($part));
+            $isOwn = $is != array_intersect_key($heard, array_flip($part)) || array_intersect($settled, $part) !== [];
+            $stays = $isOwn || array_intersect($between, $part) === [] ? [...$stays, ...$is] : $stays;
+        }
+        // An amount and a part of another price are one or the other, and a time belongs to its day unless the owner typed it.
+        $stays = isset($pick['money']) || isset($pick['percent']) ? array_diff_key($stays, ['money' => 0, 'unit' => 0, 'percent' => 0, 'of' => 0]) : $stays;
+        $stays = isset($pick['date']) ? [...array_diff_key($stays, ['time' => 0]), ...self::ownTime($check, $line)] : $stays;
+
+        return [...$stays, ...$pick];
     }
 
     /**
@@ -308,10 +332,21 @@ final class Press
     {
         $is = static fn (string $field): ?string => is_string($typed[$field] ?? null) ? PageText::plainDigits($typed[$field]) : null;
         $isPart = isset($value['of']) || isset($value['percent']);
-        if (! $isPart && ($money = $is('money')) !== null) {
+        $unit = is_string($typed['unit'] ?? null) ? $typed['unit'] : '';
+        $isSame = static function (string $money) use ($value): bool {
+            try {
+                return isset($value['money'], $value['unit']) && PageMoney::toCoins($money, $value['unit']) === $value['money'];
+            } catch (Refused) {
+                return false;
+            }
+        };
+        // Without a currency only an amount that was not touched stays: for another one nobody guesses it.
+        if (! $isPart && ($money = $is('money')) !== null && ! ($unit === '' && $isSame($money))) {
             $value = array_diff_key($value, ['money' => 0, 'unit' => 0]);
             if ($money !== '') {
-                $unit = is_string($typed['unit'] ?? null) ? $typed['unit'] : '';
+                if ($unit === '') {
+                    throw new CannotCheck('which_unit', 'unit');
+                }
                 try {
                     $value = ['money' => PageMoney::toCoins($money, $unit), 'unit' => $unit, ...$value];
                 } catch (Refused) {

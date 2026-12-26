@@ -196,6 +196,12 @@ it('asks who the other person is when the call does not say it', function () {
     expect(array_column(checkMade($w)['people'], 'name', 'id')['them'])->toBe(['en' => 'Helen Ward']);
 });
 
+it('takes the name in the window of a chat, never the file\'s only contact in its place', function () {
+    $w = checkWorld([checkLine('l1')], call: ['caller_name' => 'Helen Ward', 'caller_source' => 'window_title', 'source_app' => 'whatsapp']);
+    $w['client']->contacts()->create(['name' => 'James Miller']);
+    checkOpen($w)->assertOk()->assertSee('Helen Ward')->assertDontSee('James');
+});
+
 // ---- Its lines ---------------------------------------------------------------------------------------------------------------
 
 it('keeps a percent and its price together: both go or none', function () {
@@ -262,6 +268,39 @@ it('closes only the question that the typed value answers', function (array $ask
         'one of two amounts' => [[$two], $amounts, ['money' => '6,000'], []],
         'a day says nothing about a sound that was not clear' => [[$red], [], ['date' => '2027-01-14'], [$red]],
     ];
+});
+
+it('keeps what the owner settled when one of two answers is tapped after it', function (array $value, array $asks, array $options, ?array $first, string $pick, array $made) {
+    $w = checkWorld([checkLine('l1', ['value' => $value, 'asks' => $asks, 'options' => $options])]);
+    $first === null ?: checkPress($w, $first[0], 'l1', $first[1])->assertStatus(303);
+    checkPress($w, 'pick', 'l1', ['ask' => 'ask two answers in the call', 'n' => $pick])->assertStatus(303);
+    checkNext($w)->assertStatus(303);
+    expect(checkMade($w)['points'][0]['value'])->toEqual($made);
+})->with(function (): array {
+    [$two, $day] = ['ask two answers in the call', 'ask two days are possible'];
+    [$five, $six] = [['money' => 500000, 'unit' => 'SAR'], ['money' => 600000, 'unit' => 'SAR']];
+    $typed = fn (array $with): array => ['edit', ['why' => 'said', 'label' => ['en' => 'Website'], 'money' => '5,000', 'unit' => 'SAR', 'date' => '', 'time' => '', ...$with]];
+
+    return [
+        'a typed day' => [$five, [$two], [$five, $six], $typed(['date' => '2027-01-14']), '1', [...$six, 'date' => '2027-01-14']],
+        'a typed day and time' => [$five, [$two], [$five, $six], $typed(['date' => '2027-01-14', 'time' => '14:00']), '1', [...$six, 'date' => '2027-01-14', 'time' => '14:00']],
+        'a day that nobody disputes' => [[...$five, 'date' => '2027-01-07'], [$two], [$five, $six], null, '1', [...$six, 'date' => '2027-01-07']],
+        'the day of the other answer goes with it' => [[...$five, 'date' => '2027-01-07'], [$two], [[...$five, 'date' => '2027-01-07'], $six], null, '1', $six],
+        'a day that was tapped before' => [[...$five, 'date' => '2027-01-07'], [$day, $two], [[...$five, 'date' => '2027-01-07'], $six], ['pick', ['ask' => $day, 'n' => '0']], '1', [...$six, 'date' => '2027-01-07']],
+        'a typed day where the answers have days' => [[...$five, 'date' => '2027-01-07'], [$two], [[...$five, 'date' => '2027-01-07'], $six], $typed(['date' => '2027-01-14']), '1', [...$six, 'date' => '2027-01-14']],
+    ];
+});
+
+it('asks for the currency where nobody is sure of it, and takes no guess for a typed amount', function () {
+    $w = checkWorld([checkLine('l1', ['asks' => ['ask which money was meant'], 'options' => [['money' => 500000, 'unit' => 'SAR'], ['money' => 500000, 'unit' => 'USD']]])]);
+    $typed = ['why' => 'said', 'label' => ['en' => 'Website'], 'money' => '6,000', 'date' => '', 'time' => ''];
+    checkOpen($w, '?edit=l1')->assertOk()->assertDontSee('value="SAR" selected', false)->assertSee('<option value="" selected', false);
+    checkPress($w, 'edit', 'l1', [...$typed, 'unit' => ''])->assertStatus(422)->assertSee('Which currency?')->assertSee('6,000');
+    checkPress($w, 'edit', 'l1', [...$typed, 'money' => '5,000', 'unit' => '', 'date' => '2027-01-14'])->assertStatus(303); // the amount was not touched
+    checkOpen($w)->assertSee('Which money did you mean?');
+    checkPress($w, 'edit', 'l1', [...$typed, 'unit' => 'USD', 'date' => '2027-01-14'])->assertStatus(303);
+    checkNext($w)->assertStatus(303);
+    expect(checkMade($w)['points'][0]['value'])->toEqual(['money' => 600000, 'unit' => 'USD', 'date' => '2027-01-14']);
 });
 
 it('keeps the time that was typed when a day is tapped after it', function () {
@@ -490,6 +529,8 @@ it('never puts the promise of one person to another', function (array $caller, a
     'nobody knows who, and the file has two' => [['caller_name' => null, 'caller_source' => null], ['James Miller', 'Helen Ward'], false],
     'nobody knows who, and the file has none' => [['caller_name' => null, 'caller_source' => null], [], false],
     'the only person of the file' => [['caller_name' => null, 'caller_source' => null], ['James Miller'], true],
+    'another name in the window, and the file has one' => [['caller_name' => 'Helen Ward', 'caller_source' => 'window_title', 'source_app' => 'whatsapp'], ['James Miller'], false],
+    'a meeting with a title, and the file has one' => [['caller_name' => 'Website weekly', 'caller_source' => 'calendar'], ['James Miller'], false],
 ]);
 
 it('lets whoever may only look at the workspace press nothing', function () {

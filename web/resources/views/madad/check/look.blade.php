@@ -58,7 +58,7 @@
     .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
     .note { padding: 10px 14px; border: 1px solid var(--warnl); border-radius: 14px; background: var(--warnb); color: var(--warn); font-weight: 600; }
 
-    #failed { position: fixed; bottom: 100px; left: 16px; right: 16px; max-width: 460px; margin: 0 auto; z-index: 2; }
+    .over { position: fixed; bottom: 100px; left: 16px; right: 16px; max-width: 460px; margin: 0 auto; z-index: 2; }
     .open-ask { color: var(--warn); font-size: .9375rem; }
     .told .price_dates p > .open-ask { font-weight: 500; }
     .told-line p > .open-ask { display: block; }

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Madad\Checking;
 
+use App\Enums\SourceApp;
 use App\Models\CaptureSession;
 use App\Models\Client;
 use App\Models\User;
@@ -59,6 +60,9 @@ final class CheckPage
     private const ADDED = 'added after the call';
 
     private const MOST_ADDED = 20;
+
+    /** Apps whose window carries the name of the person, as Pack\PackNames has them. */
+    private const CHATS = [SourceApp::WhatsApp, SourceApp::WhatsAppBusiness, SourceApp::WhatsAppWeb];
 
     /** What a tap on an offered answer says; of the rest of the line nothing is settled by it. */
     private const PICKS = [
@@ -319,10 +323,12 @@ final class CheckPage
         }));
     }
 
-    /** The name that a call itself has for the other person; a window and a calendar name a meeting. */
+    /** The name that a call itself has for the other person. A window and a calendar name a meeting, but the window of a chat names the person. */
     private static function caller(CaptureSession $call): ?string
     {
-        return in_array($call->caller_source, ['window_title', 'calendar'], true) || GenericTitles::namesNobody((string) $call->caller_name) ? null : trim((string) $call->caller_name);
+        $isTitle = $call->caller_source === 'calendar' || ($call->caller_source === 'window_title' && ! in_array($call->source_app, self::CHATS, true));
+
+        return $isTitle || GenericTitles::namesNobody((string) $call->caller_name) ? null : trim((string) $call->caller_name);
     }
 
     /** @return list<string> */
@@ -336,7 +342,8 @@ final class CheckPage
     {
         $call = $callId === null || ! $this->isPersonKnown() ? null : CaptureSession::acrossPeople()->whereKey($callId)->where(['user_id' => $this->owner->id, 'workspace_id' => $this->call->workspace_id])->first();
         $contacts = $this->contacts();
-        $was = $call === null ? null : self::caller($call) ?? (count($contacts) === 1 ? $contacts[0] : null);
+        // The only contact of the file stands for a call without any name; a call with another one, wherever it is from, was not theirs.
+        $was = $call === null ? null : self::caller($call) ?? (count($contacts) === 1 && GenericTitles::namesNobody((string) $call->caller_name) ? $contacts[0] : null);
 
         return $was !== null && mb_strtolower($was) === mb_strtolower($this->them());
     }

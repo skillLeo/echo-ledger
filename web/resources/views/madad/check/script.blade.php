@@ -13,15 +13,19 @@
         begin();
     };
     // Without a connection nothing goes: what is typed stays where it is, and is sent again with the next key or press.
-    const failed = (is = true) => {
-        document.getElementById('failed').hidden = !is;
+    const failed = (is = true, isOut = false) => {
+        document.getElementById('failed').hidden = !is || isOut;
+        document.getElementById('signed-out').hidden = !is || !isOut;
         if (is) last = '';
     };
+    // Signed out meanwhile: trying again can never work.
+    const isOut = (answer) => answer.status === 401 || answer.status === 419;
     const go = (address, options = {}, quiet = false) => {
         if (busy) return;
         busy = true;
         const top = scrollY, sent = options.method === 'POST';
         fetch(address, { credentials: 'same-origin', ...options, headers: { Accept: 'text/html' } }).then((answer) => {
+            if (isOut(answer)) return quiet ? null : failed(true, true);
             if (!answer.ok && answer.status !== 422) throw new Error();
             const here = new URL(answer.url);
             return answer.text().then((html) => {
@@ -50,7 +54,7 @@
         const form = document.getElementById('edit');
         if (!form || text(form) === last) return;
         last = text(form);
-        leaves ? navigator.sendBeacon(form.action, half(form)) : fetch(form.action, { method: 'POST', body: half(form), credentials: 'same-origin', keepalive: true }).then((answer) => { if (!answer.ok) last = ''; }).catch(() => { last = ''; });
+        leaves ? navigator.sendBeacon(form.action, half(form)) : fetch(form.action, { method: 'POST', body: half(form), credentials: 'same-origin', keepalive: true }).then((answer) => { isOut(answer) ? failed(true, true) : !answer.ok ? last = '' : null; }).catch(() => { last = ''; });
     };
     document.addEventListener('input', (event) => {
         if (!event.target.closest('#edit')) return;

@@ -3,6 +3,8 @@
     $text = static fn (mixed $is, string $else): string => is_string($is) ? $is : $else;
     $value = $line['value'];
     $isPart = isset($value['percent']);
+    // While it is asked which money was meant, the list does not answer it by itself.
+    $noUnit = in_array('ask which money was meant', $line['open'], true);
 @endphp
 <form method="post" action="{{ $here('.change') }}" class="edit" id="edit" data-keep="{{ $line['id'] }}" lang="{{ $language }}" dir="{{ $dir }}">
     @csrf
@@ -22,12 +24,12 @@
             <label class="short"><span>{{ $say('percent') }}</span><input class="field" name="percent" inputmode="numeric" dir="ltr" autocomplete="off" value="{{ $text($typed['percent'] ?? null, (string) $value['percent']) }}" @if ($error('percent')) aria-invalid="true" @endif></label>
         @elseif (isset($value['money']) || $line['group'] === 'price_dates')
             <label class="short"><span>{{ $say('amount') }}</span><input class="field" name="money" inputmode="decimal" dir="ltr" autocomplete="off" value="{{ $text($typed['money'] ?? null, isset($value['money'], $value['unit']) ? $amount($value['money'], $value['unit']) : '') }}" @if ($error('money')) aria-invalid="true" @endif></label>
-            <label class="short"><span>{{ $say('unit') }}</span><select class="field" name="unit">@foreach ($units as $unit => $name)<option value="{{ $unit }}" @selected($text($typed['unit'] ?? null, $value['unit'] ?? array_column($line['options'], 'unit')[0] ?? 'SAR') === $unit)>{{ $name }}</option>@endforeach</select></label>
+            <label class="short"><span>{{ $say('unit') }}</span><select class="field" name="unit" @if ($error('unit')) aria-invalid="true" @endif>@if ($noUnit)<option value="" @selected($text($typed['unit'] ?? null, '') === '')>—</option>@endif @foreach ($units as $unit => $name)<option value="{{ $unit }}" @selected($text($typed['unit'] ?? null, $noUnit ? '' : $value['unit'] ?? array_column($line['options'], 'unit')[0] ?? 'SAR') === $unit)>{{ $name }}</option>@endforeach</select></label>
         @endif
         <label class="short"><span>{{ $say('date') }}</span><input class="field" type="date" name="date" value="{{ $text($typed['date'] ?? null, $value['date'] ?? '') }}" @if ($error('date')) aria-invalid="true" @endif></label>
         <label class="short"><span>{{ $say('time') }}</span><input class="field" type="time" name="time" value="{{ $text($typed['time'] ?? null, $value['time'] ?? '') }}" @if ($error('time')) aria-invalid="true" @endif></label>
     </div>
-    @foreach (['percent', 'money', 'date', 'time'] as $field)
+    @foreach (['percent', 'money', 'unit', 'date', 'time'] as $field)
         @if ($error($field))<p class="wrong" role="alert">{{ $say($no->word) }}</p>@endif
     @endforeach
     @if ($line['group'] === 'tasks')

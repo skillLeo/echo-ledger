@@ -36,7 +36,8 @@
     @endif
     @yield('page')
 </div>
-<p id="failed" class="note" role="alert" hidden>{{ $say('not_saved') }}</p>
+<p id="failed" class="note over" role="alert" hidden>{{ $say('not_saved') }}</p>
+<p id="signed-out" class="note over" role="alert" hidden>{{ $say('signed_out') }} <a href="">{{ $say('open_again') }}</a></p>
 @if (($sound ?? null) !== null)
     <audio id="sound" preload="none" src="{{ $sound }}"></audio>
 @endif
