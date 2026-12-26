@@ -28,9 +28,6 @@ const DRIFT: i64 = 5_000;
 const SOONER_MS: u64 = 500;
 /// The other side is so far behind the end of a line: then the connection is in time, and this side only has no more sound.
 const OTHER_SIDE_MS: u64 = 500;
-/// No sound of either side for so long, and the call still gets its jobs: the recording stands still. A line waits one second for
-/// its last sound, so it came over a connection that had brought none for a second before.
-const STILL: Duration = Duration::from_secs(2);
 
 /// What cuts a clip out of the ring: [`cut`], or something that breaks in a test.
 pub(super) type Cutter = fn(&Ring, Span, &Known) -> Result<Clip, NoClip>;
@@ -62,6 +59,8 @@ struct Timing {
     soonest: Option<(i64, i64)>,
     /// The newest sound of me and of them.
     last: [Option<Last>; 2],
+    /// The app said that the recording stands still. All sound that it had goes before that.
+    is_still: bool,
 }
 
 /// The newest sound of a side.
@@ -118,9 +117,11 @@ impl Timing {
         self.is_in_time() && self.last[other as usize].as_ref().is_some_and(is_past)
     }
 
-    /// Whether all sound around this place came in the time that is measured, of both sides.
-    fn has_measured(&self, place_ms: u64) -> bool {
-        self.first.is_some_and(|(_, first_ms)| first_ms.saturating_add(OTHER_SIDE_MS) <= place_ms)
+    /// Nothing comes behind this place: the recording stands still, and all sound around the place came in the time that is
+    /// measured.
+    fn is_over(&self, place_ms: u64) -> bool {
+        let is_measured = self.first.is_some_and(|(_, first_ms)| first_ms.saturating_add(OTHER_SIDE_MS) <= place_ms);
+        self.is_still && is_measured && self.is_in_time()
     }
 
     fn is_in_time(&self) -> bool {
@@ -226,19 +227,10 @@ impl CallSound {
         Ok(())
     }
 
-    /// From when on the recording counts as standing still, with all of its sound around `place_ms` here. That is so when
-    /// nothing more comes until then.
-    fn is_still_from(&self, place_ms: u64) -> Option<Instant> {
-        let is_measured = self.timing.is_in_time() && self.timing.has_measured(place_ms);
-        self.newest.filter(|_| is_measured).map(|(came, _)| came + STILL)
-    }
-
-    /// The line of this side up to `to_ms` is here, but perhaps not the end of its last word. When nothing more comes until this
-    /// moment, it is all there.
-    pub(super) fn is_whole_from(&self, side: Side, to_ms: u64) -> Option<Instant> {
-        let until_ms = self.until_ms(side);
-        let is_near = to_ms <= until_ms && until_ms < to_ms.saturating_add(EDGE_MS);
-        self.is_still_from(to_ms).filter(|_| is_near && !self.timing.is_past(side, to_ms))
+    /// The app says that the recording stands still, and has sent all of its sound before that. That no sound comes for a while
+    /// says nothing: a connection that stalls looks the same.
+    pub(super) fn stands_still(&mut self) {
+        self.timing.is_still = true;
     }
 
     /// Up to where the sound of a side has come.
@@ -296,8 +288,7 @@ impl CallSound {
         let known = Known {
             gone_ms: self.gone_ms,
             quiet: quiet.map(|(_, quiet)| *quiet).collect(),
-            is_all: self.timing.is_past(span.side, span.to_ms)
-                || self.is_still_from(span.to_ms).is_some_and(|from| from <= now),
+            is_all: self.timing.is_past(span.side, span.to_ms) || self.timing.is_over(span.to_ms),
         };
         let cutter = self.cutter;
         let ring = std::mem::take(&mut self.ring);
@@ -581,19 +572,21 @@ mod tests {
 
     #[tokio::test]
     async fn over_a_new_connection_nobody_says_that_nothing_more_comes_of_an_older_line() {
-        // Where my sound over the new connection begins and ends, and how long nothing has come since. The line ends at 3,000 ms
-        // with all of their sound that was there before.
-        for (mine_ms, waits_ms, clip) in [
-            (0..0, 5_000, Err("not_yet")),
-            (3_100..5_000, 0, Err("not_yet")),
-            (3_100..5_000, 5_000, Err("not_yet")),
-            (2_600..5_000, 0, Err("not_yet")),
+        // Where my sound over the new connection begins and ends, and whether the recording stands still after it. The line ends at
+        // 3,000 ms with all of their sound that was there before.
+        for (mine_ms, is_still, clip) in [
+            (0..0, true, Err("not_yet")),
+            (3_100..5_000, false, Err("not_yet")),
+            (3_100..5_000, true, Err("not_yet")),
+            (2_600..5_000, false, Err("not_yet")),
             // Mine may have waited in the app while a piece of theirs went and got lost.
-            (3_000..5_000, 5_000, Err("not_yet")),
-            (2_600..5_000, 5_000, Err("not_yet")),
+            (3_000..5_000, true, Err("not_yet")),
+            (2_600..5_000, true, Err("not_yet")),
             // Mine was there well before the line ended, so the connection was too.
-            (2_500..5_000, 0, Ok(())),
-            (2_500..5_000, 5_000, Ok(())),
+            (2_500..5_000, false, Ok(())),
+            (2_500..5_000, true, Ok(())),
+            (2_500..3_100, false, Err("not_yet")),
+            (2_500..3_100, true, Ok(())),
         ] {
             let mut sound = CallSound::new(&Meter::for_all(10_000_000), cut);
             let began = Instant::now();
@@ -604,9 +597,12 @@ mod tests {
             for start_ms in mine_ms.clone().step_by(100) {
                 sends(&mut sound, began, Side::Me, start_ms, start_ms);
             }
-            let now = began + Duration::from_millis(5_000 + waits_ms);
+            if is_still {
+                sound.stands_still();
+            }
+            let now = began + Duration::from_secs(10);
             let got = sound.cut(line(2_000, 3_000), now).await.expect("the cut");
-            assert_eq!(got.map(|_| ()).map_err(|why| why.code()), clip, "mine {mine_ms:?}, {waits_ms}");
+            assert_eq!(got.map(|_| ()).map_err(|why| why.code()), clip, "mine {mine_ms:?}, {is_still}");
         }
     }
 
@@ -682,12 +678,15 @@ mod tests {
             let got = got.map(|_| ()).map_err(|why| why.code());
             assert_eq!(got, clip, "mine lost {lost:?} and is {late_ms} late");
         }
-        // Nobody sends anything any more: the recording was paused right behind the last word. Or its last sound waits somewhere.
-        for (late_ms, waits_ms, clip) in [
-            (0, 1_999, Err("not_yet")),
-            (0, 2_000, Ok(())),
-            (1_000, 2_000, Ok(())),
-            (1_001, 2_000, Err("not_yet")),
+        // Nobody sends anything any more: the recording was paused right behind the last word, and the app says so. Or its last sound
+        // waits somewhere, for however long.
+        for (late_ms, waits_ms, is_still, clip) in [
+            (0, 0, true, Ok(())),
+            (1_000, 0, true, Ok(())),
+            (1_001, 0, true, Err("not_yet")),
+            (0, 1_999, false, Err("not_yet")),
+            (0, 2_000, false, Err("not_yet")),
+            (0, 60_000, false, Err("not_yet")),
         ] {
             let mut sound = CallSound::new(&Meter::for_all(10_000_000), cut);
             let began = Instant::now();
@@ -695,10 +694,13 @@ mod tests {
                 let late_ms = if start_ms == 2_900 { late_ms } else { 0 };
                 sends(&mut sound, began, Side::Them, start_ms, start_ms + late_ms);
             }
+            if is_still {
+                sound.stands_still();
+            }
             let now = began + Duration::from_millis(2_900 + late_ms + waits_ms);
             let got = sound.cut(line(2_000, 3_000), now).await.expect("the cut");
             let got = got.map(|_| ()).map_err(|why| why.code());
-            assert_eq!(got, clip, "{late_ms} late, nothing for {waits_ms}");
+            assert_eq!(got, clip, "{late_ms} late, nothing for {waits_ms}, {is_still}");
         }
     }
 

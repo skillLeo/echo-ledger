@@ -174,6 +174,8 @@ struct Call {
     lost_mine_ms: Vec<u64>,
     /// From here on everything comes so much later.
     slow_from_ms: (u64, u64),
+    /// The live engine ends a line at its own time, however late the sound is.
+    is_end_in_time: bool,
     /// The app's connection has died, and here it is back with a new one. What it says of a line meanwhile goes over that one.
     back_at_ms: Option<u64>,
     /// What our user said while the connection was dead waited in the app, and goes over the new one.
@@ -213,6 +215,7 @@ impl Call {
             lost_ms: Vec::new(),
             lost_mine_ms: Vec::new(),
             slow_from_ms: (u64::MAX, 0),
+            is_end_in_time: false,
             back_at_ms: None,
             is_mine_kept: false,
             pause_ms: None,
@@ -605,7 +608,7 @@ async fn runs(addr: SocketAddr, call: &Call) -> App<MaybeTlsStream<TcpStream>> {
     goes.extend(call.back_at_ms.map(|at_ms| (at_ms, Goes::Back)));
     let first_lost_ms = call.lost_ms.first().copied();
     goes.extend(call.lines.iter().map(|line| {
-        let at_ms = call.goes_at(line.ends_ms) - call.late_ms;
+        let at_ms = if call.is_end_in_time { line.ends_ms } else { call.goes_at(line.ends_ms) - call.late_ms };
         let is_dead = first_lost_ms.is_some_and(|lost_ms| lost_ms < at_ms);
         (at_ms.max(call.back_at_ms.filter(|_| is_dead).unwrap_or(0)), Goes::End(line))
     }));
@@ -715,6 +718,12 @@ async fn a_line_whose_last_sound_is_too_late_reaches_no_engine() {
     for (call, late_ms) in calls.iter_mut().zip([1_150, 1_250, 1_350, 1_450, 1_550, 1_650]) {
         call.late_ms = late_ms;
     }
+    assert!(run_and_look(&calls).await > 0, "no line was too late");
+}
+
+/// Runs calls in which some lines may have no clip, and looks at every clip that left: each holds a line whole. How many lines had
+/// none because their sound was not all there.
+async fn run_and_look(calls: &[Call]) -> usize {
     let calls: Vec<&Call> = calls.iter().collect();
     let (apps, left) = run(&calls).await;
     let (mut wrong, mut known, mut told) = (Vec::new(), vec![false; left.len()], 0);
@@ -724,7 +733,7 @@ async fn a_line_whose_last_sound_is_too_late_reaches_no_engine() {
     }
     wrong.extend(unknown(&left, &known));
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
-    assert!(told > 0, "no line was too late");
+    told
 }
 
 /// The number is the last word of the last line, and its last sound is lost. Everything else is in time, so by the time alone it
@@ -810,21 +819,31 @@ async fn after_a_pause_the_lines_of_a_side_that_sends_no_quiet_reach_the_engines
     assert_eq!(run_and_check(&calls).await, 9 * 5);
 }
 
-/// There is no microphone, and the other side sends only what is said there. No sound at all says that a line is over, so the
-/// relay waits a little longer for it, and every line has its second ear.
+/// The live engine ends a line, and its last piece is still in the app: the connection stalls right before it. That nothing comes
+/// for a while says nothing about the end of the line. The sound comes in time, or late all the time.
 #[tokio::test(flavor = "multi_thread")]
-async fn without_any_sound_of_our_user_the_lines_of_a_side_that_sends_no_quiet_reach_the_engines() {
+async fn a_line_whose_last_piece_waits_in_a_connection_that_stalls_reaches_no_engine_without_it() {
+    let mut calls = Vec::new();
+    for (mut call, last_ms) in without_its_last_sound() {
+        call.late_ms = [0, 450, 900][call.number / 3];
+        call.slow_from_ms = (last_ms, 2_500);
+        call.is_end_in_time = true;
+        calls.push(call);
+    }
+    assert!(run_and_look(&calls).await > 0, "no line was too late");
+}
+
+/// There is no microphone, and the other side sends only what is said there: often nothing says that a line is over. Then it has
+/// no second ear, and never a clip without its last word.
+#[tokio::test(flavor = "multi_thread")]
+async fn without_any_sound_of_our_user_no_line_reaches_an_engine_in_part() {
     let mut calls = calls_made(9, Made::FarApart);
     for call in &mut calls {
         call.is_quiet_unsent = true;
         call.lost_mine_ms = (0..400).map(|n| n * 100).collect();
         call.lines.remove(3);
-        // The first sound of the call is the first word of its first line. Whether there was one before it, nobody knows.
-        call.lost_ms = vec![call.lines[0].from_ms / 100 * 100 - 100];
-        assert_eq!(call.lines.iter().filter(|line| call.is_lost(line)).count(), 1);
     }
-    let whole = run_and_check(&calls).await;
-    assert_eq!(whole, 9 * 3);
+    assert!(run_and_look(&calls).await > 0, "every line was over");
 }
 
 /// The clips that hold no line of any call.

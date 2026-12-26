@@ -151,8 +151,6 @@ struct Waiting {
     asked: SecondEar,
     ready_at_ms: u64,
     give_up: Instant,
-    /// It waits once more, because nothing says yet that its last word is all there.
-    waits_on: bool,
     /// Counts the job's own bytes.
     held: Hold,
 }
@@ -1109,6 +1107,9 @@ impl Call {
             // The clock of the recording stood still meanwhile, or the recording went on without its sound.
             self.sound.starts_anew();
         }
+        if has_sound(before) && state.recording == Recording::Still {
+            self.sound.stands_still();
+        }
         match state.recording {
             Recording::Ended => return self.end(close::ENDED, "ended"),
             Recording::On => self.sound_until = None,
@@ -1191,7 +1192,6 @@ impl Call {
         self.waiting.push_back(Waiting {
             ready_at_ms: asked.line.end_ms.saturating_add(AFTER_MS + PACKET_MS),
             give_up: now + SOUND_WAIT,
-            waits_on: false,
             asked,
             held,
         });
@@ -1565,17 +1565,12 @@ impl Call {
                 sound.until_ms(waiting.asked.line.side) >= waiting.ready_at_ms
                     || waiting.give_up <= now
             };
-            let Some(at) = self.waiting.iter().position(ready) else {
-                return;
-            };
-            let waiting = &mut self.waiting[at];
-            let line = &waiting.asked.line;
-            let is_whole_from = self.sound.is_whole_from(line.side, line.end_ms);
-            if let Some(from) = is_whole_from.filter(|from| !waiting.waits_on && *from > now) {
-                (waiting.give_up, waiting.waits_on) = (from, true);
-                continue;
-            }
-            let Some(waiting) = self.waiting.remove(at) else {
+            let Some(waiting) = self
+                .waiting
+                .iter()
+                .position(ready)
+                .and_then(|at| self.waiting.remove(at))
+            else {
                 return;
             };
             let line_id = waiting.asked.line.id.clone();
