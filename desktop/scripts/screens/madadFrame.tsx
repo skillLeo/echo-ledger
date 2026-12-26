@@ -8,6 +8,7 @@
 //             &missed=said (the answer of "What did I miss?") or 0 (without its button) &again=1 (the button that asks for a line again)
 //             &open=<kind of proof> (it stands open in the side panel) &cannot=headphones|computer|no_sound|coming|ask, with a story
 //             &asked=0|rule (the tab Ask: nothing yet, or an answer that leans on a rule)
+//             &tools=1 (Languages and Look at screen open over their buttons) &langs=changing|failed|unsaid &look=pick|off|secret|answer
 //     small:  the small bar in its three states
 //     signs:  the privacy sign in its seven states
 //     looks:  the seven signs in one amber, beside the choice with a grey and a red one
@@ -20,7 +21,11 @@ import type { ShareLineKind } from "../../src/lib/ipc";
 import { CaptionLine, type PaintedLine } from "../../src/madad/CaptionLine";
 import { AdjustPanel, DragLine, NORMAL, StripChoices, type CallChoices, type Level } from "../../src/madad/adjust";
 import { asChoices, changed, splitWithin } from "../../src/madad/adjust/choices";
-import { FrameView, SideHead, SmallBarView, type Layout, type Moment } from "../../src/madad/frame";
+import { FrameView, SideHead, SmallBarView, type FrameViewProps, type Layout, type Moment, type PrivacyKind } from "../../src/madad/frame";
+import { LanguagesPopUp } from "../../src/madad/frame/Languages";
+import { LookAnswer, LookPopUp } from "../../src/madad/frame/LookAtScreen";
+import type { LookAtScreen, LookedAt } from "../../src/madad/frame/screenLook";
+import type { LanguagesOfCall } from "../../src/madad/live/languages";
 import { After, AfterStrip, AfterStripHead, Before, BeforeStrip, FilePicker, type AfterData, type LearnedAnswer } from "../../src/madad/pages";
 import { FrameIcon } from "../../src/madad/frame/icons";
 import { menuProps } from "../../src/madad/frame/menuText";
@@ -97,6 +102,36 @@ function StoryMiddle({ story: { state: { sides }, me }, stacked, choices: { layo
   );
 }
 
+/** "Languages" and "Look at screen" over their buttons, with what the core would say. `look=ready` (or nothing): a window is picked; `pick`: the
+ *  windows to choose from, two of one app among them; `off`, `secret`; `answer`: what came back, on the right side. */
+const LOOKED_AT: LookedAt = { kind: "window", app: "Google Chrome", title: "Quotation v2 – Harbor Foods" };
+function lookAt(step: string): LookAtScreen {
+  const isOff = step === "off";
+  return {
+    isOffered: true, why: null, isBusy: false, nth: null, step: isOff ? "off" : step === "secret" ? "secret" : step === "pick" ? "pick" : "ready",
+    state: { session_id: "call", on: !isOff, supported: true, window: step === "pick" ? null : LOOKED_AT, busy: false, system_picker: false, secret_pending: step === "secret", unread: false, looks_left: 3, notice: null, permission: true },
+    windows: step === "pick" ? [
+      { id: 7, app: "Google Chrome", title: LOOKED_AT.title, meeting: false }, { id: 9, app: "Google Chrome", title: "Inbox", meeting: false }, { id: 4, app: "Zoom", title: "Harbor Foods weekly", meeting: true },
+    ] : null,
+    seen: step === "answer" ? { stands: "answered", window: LOOKED_AT, say: "The quotation on page 2 says 5,000 SAR for the website. The app has its own price.", where: null, code: [], goesOn: true, isCut: false, why: null } : null,
+    turn: did("turn"), allow: did("allow"), choose: did("choose"), pick: did("pick"), look: async () => false, dontSend: did("dontSend"), watch: () => () => {},
+  };
+}
+const useToolsHere = (privacy: PrivacyKind): Pick<FrameViewProps, "popUps" | "proof"> => {
+  const [isShown, setShown] = useState(true);
+  const close = () => setShown(false);
+  const look = lookAt(params.get("look") ?? "ready");
+  const ended = params.get("langs");
+  const languages: LanguagesOfCall = { now: { me: lang, them: ended === "unsaid" ? null : lang === "en" ? "ar" : "en", choices: ["ar", "en", "ur"] }, isChanging: ended === "changing", ended: ended === "failed" ? "failed" : null, heard: null, pick: did("pick") };
+  return {
+    popUps: {
+      languages: ({ onClose }) => <LanguagesPopUp lang={lang} them={other} languages={languages} onClose={onClose} />,
+      look_at_screen: ({ onClose }) => <LookPopUp lang={lang} assistant="Madad" look={look} privacy={privacy} onClose={onClose} onSent={() => {}} onShow={null} />,
+    },
+    proof: isShown && look.seen && { id: "look_at_screen", label: word("bar.5", lang), onClose: close, body: <LookAnswer lang={lang} assistant="Madad" seen={look.seen} privacy={privacy} onCopy={did("onCopy")} onClose={close} /> },
+  };
+};
+
 /** The proof that the address opens: one of each kind, or the newest finished line of the other side. */
 function openedAtFirst(): Proof | null {
   const kind = params.get("open");
@@ -172,6 +207,8 @@ function WindowBoard() {
   const isOff = (what: string) => (params.get("off") ?? "").split(",").includes(what);
   const pages = params.has("page") && !inCall;
   const privacy = pick("privacy", KINDS);
+  const toolsHere = useToolsHere(privacy);
+  const tools = params.get("tools") === "1" ? toolsHere : null;
   const opened = useOpenProof(privacy, story?.state.file_id, { first: openedAtFirst });
   const [ask, setAsk] = useState("");
   const known = side.file(lang);
@@ -207,7 +244,8 @@ function WindowBoard() {
       stripHead={pages && moment === "after" ? <AfterStripHead lang={lang} assistant="Madad" data={data} /> : moment === "after" ? undefined : <StripChoices lang={lang} level={level} onLevel={setLevel} choices={choices} onChange={change} />}
       stripOpen={!call || stripOpen(call, choices)}
       strip={call ? (as) => <CallStrip lang={lang} as={as} call={call} fact={story.fact} lineStart={(id) => story.store.line(id)?.record.start_ms} choices={choices} privacy={privacy} actions={ACTIONS === NO_ACTIONS ? ACTIONS : { ...ACTIONS, onHear: opened.open, onOpen: opened.open, ...("sentences" in used && { onAnother: null, onAsk: null, onMissed: null }) }} missed={params.get("missed") !== "0"} /> : pages ? (as) => (moment === "before" ? <BeforeStrip lang={lang} as={as} onPractice={() => {}} asks={params.get("asks") === "1"} /> : <AfterStrip lang={lang} assistant="Madad" as={as} data={data} onAnswer={answer} />) : full ? (as) => <><div className="plain-card" data-as={as} /><div className="plain-card" data-as={as} /></> : undefined}
-      proof={opened.proof && { id: proofId(opened.proof), label: proofTitle(opened.proof, lang, other), onClose: opened.close, body: <LineStoreProvider value={story!.store}><OpenedProof proof={opened.proof} lang={lang} digits={choices.digits} name={other} privacy={privacy} onClose={opened.close} /></LineStoreProvider> }}
+      popUps={tools?.popUps}
+      proof={tools?.proof || (opened.proof && { id: proofId(opened.proof), label: proofTitle(opened.proof, lang, other), onClose: opened.close, body: <LineStoreProvider value={story!.store}><OpenedProof proof={opened.proof} lang={lang} digits={choices.digits} name={other} privacy={privacy} onClose={opened.close} /></LineStoreProvider> })}
       panel={(tab) => tab === "file" && (call || (moment === "before" && params.get("file") !== "none")) ? <FilePanel lang={lang} digits={choices.digits} assistant="Madad" name={other} live={moment === "live"} waits={moment === "before"} pack={call?.state.pack} counts={known.counts} items={call?.agreed?.items} facts={known.facts} privacy={privacy} onOpenFile={nothing} />
         : call && tab === "ask" ? <AskPanel lang={lang} digits={choices.digits} assistant="Madad" privacy={privacy} questions={params.get("asked") === "0" ? [] : params.get("asked") === "rule" ? side.leaning(lang) : side.questions(lang)} text={ask} onText={setAsk} onAsk={"sentences" in used ? null : (text) => { did("onAsk")(text); return true; }} why={"sentences" in used ? usedUpWords(call.state, lang) : word(whyNoAsk(call.state), lang)} onHear={opened.open} onOpen={opened.open} /> : full ? <>{Array.from({ length: 14 }, (_, n) => <div key={n} className="plain-row" />)}</> : null} panelShown={choices.panel}
       adjust={(as) => (

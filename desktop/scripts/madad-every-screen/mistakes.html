@@ -83,7 +83,7 @@
       // Three of the same button: the Tab key stops at the newest, the arrow keys go on from there.
       const column = (step) => {
         $("price").insertAdjacentHTML("afterend", `<div class="mdx-row">${[1, 2, 3].map((n) => `<button type="button" class="mdx-again" tabindex="${n === 3 ? 0 : -1}">${T.again} ${n}</button>`).join("")}</div>`);
-        const all = [...document.querySelectorAll(".mdx-again")];
+        const all = [...$("price").nextElementSibling.children];
         all.forEach((one, n) => one.addEventListener("keydown", ({ key }) => {
           const to = all[n + ({ ArrowUp: -step, ArrowDown: step }[key] ?? all.length)];
           if (!to) return;
@@ -175,6 +175,7 @@
         "a-ring-of-shadow": () => { document.head.insertAdjacentHTML("beforeend", "<style>#back:focus-visible { outline: none; box-shadow: 0 0 0 2px #5fd3c4; }</style>"); },
         "busy": () => { $("back").setAttribute("aria-busy", "true"); $("back").style.opacity = ".35"; },
         "arrows-go-on": () => column(1),
+        "arrows-in-two-columns": () => { column(1); column(1); },
         "note-under-an-urdu-line": () => note($("line").parentElement),
         "said-or-own": () => { $("line").className = "mdx-line"; $("line").dataset.face = "ar"; },
       };

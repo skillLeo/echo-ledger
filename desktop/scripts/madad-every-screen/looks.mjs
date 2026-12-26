@@ -75,6 +75,8 @@ export async function endServed() {
   served.clear();
 }
 
+/** A tool of the bottom bar: the first one that opens something is Languages, the second Look at screen (the narrow window has none). */
+const tool = (n) => [`.mdf-bottom button[aria-expanded] >> nth=${n}`];
 const PANEL = ".mdf-top .mdf-icon-button[aria-expanded=false]";
 
 /** whole: it is a window, so it never scrolls as a page. ready: what must stand there first. Of each look: name, query, `open` (what to press
@@ -101,6 +103,12 @@ export const PAGES = {
       { name: "captions only", query: "moment=live&core=1&level=captions", with: story("card"), sizes: ["1440"] },
       { name: "paused", query: "moment=paused&privacy=may_show" },
       { name: "adjust", query: "moment=live&core=1", with: story("card"), open: [".mdf-adjust, .mdf-more-place button, .mdf-bottom button[aria-expanded]", ".mdf-adjust-panel, .mdf-more button >> nth=-1"] },
+      { name: "languages", query: "moment=live&core=1&tools=1", with: story("card"), open: tool(0) },
+      ...["changing", "failed", "unsaid"].map((langs) => ({ name: `languages, ${langs}`, query: `moment=live&core=1&tools=1&langs=${langs}`, with: story("card"), open: tool(0), sizes: ["1440"] })),
+      { name: "look at screen", query: "moment=live&core=1&tools=1", with: story("card"), open: tool(1), sizes: ["1440", "1024"] },
+      ...["pick", "off", "secret"].map((look) => ({ name: `look at screen, ${look}`, query: `moment=live&core=1&tools=1&look=${look}`, with: story("card"), open: tool(1), sizes: ["1440"] })),
+      { name: "look at screen, others see it", query: "moment=live&core=1&tools=1&privacy=visible", with: story("card"), open: tool(1), sizes: ["1440"] },
+      { name: "look at screen, the answer", query: "moment=live&core=1&tools=1&look=answer", with: story("card"), sizes: ["1440", "1024"] },
       { name: "choose the person", query: "moment=live", open: [".mdf-file"], sizes: ["1440", "1024"] },
       { name: "who sees it", query: "moment=live&privacy=visible", open: [".mdf-sign"], sizes: ["1440", "1024"] },
       // At 1024 the panel opens over the page, so its button is pressed first; at 1440 it stands there already.

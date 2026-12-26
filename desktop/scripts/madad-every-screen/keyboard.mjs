@@ -33,7 +33,9 @@ const stopped = () => {
 const toItsColumn = (n) => {
   const el = document.querySelector(`[data-stop="${n}"]`);
   const kind = el && el.tabIndex < 0 && el.classList[0];
-  const stop = kind && [...document.querySelectorAll(`${el.localName}.${CSS.escape(kind)}`)].find((one) => one.tabIndex === 0);
+  // Two columns may each have such a button: its own is the one in the smallest box around both.
+  let stop;
+  for (let box = kind && el.parentElement; box && !stop; box = box.parentElement) stop = [...box.querySelectorAll(`${el.localName}.${CSS.escape(kind)}`)].find((one) => one.tabIndex === 0);
   if (!stop) return false;
   stop.focus();
   return document.activeElement === stop;
